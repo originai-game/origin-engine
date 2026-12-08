@@ -548,6 +548,10 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
         t.select = on;
         t.set |= Text::SELECT;
     }
+    if let Some(trim) = props.text_trim {
+        t.trim = trim;
+        t.set |= Text::TRIM;
+    }
     r.motion = motion_of(style, theme);
     if let Some(nowrap) = props.no_wrap {
         t.nowrap = nowrap;

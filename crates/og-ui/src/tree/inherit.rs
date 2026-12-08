@@ -241,6 +241,19 @@ impl Tree {
                     } else {
                         0.0
                     },
+                    trim: eff.text.trim && field.is_none(),
+                    whitespace: if field.is_some() {
+                        2
+                    } else if eff.text.set & crate::record::Text::WHITESPACE != 0 {
+                        if eff.text.whitespace <= 1 {
+                            1
+                        } else {
+                            eff.text.whitespace
+                        }
+                    } else {
+                        0
+                    },
+                    word_break: eff.text.word_break,
                 },
             );
         }

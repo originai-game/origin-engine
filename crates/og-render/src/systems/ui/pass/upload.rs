@@ -360,6 +360,7 @@ impl UiRenderer {
                     plan.scale,
                     &inputs,
                     false,
+                    false,
                 )
             {
                 groups.filters.insert(plan.index, p);

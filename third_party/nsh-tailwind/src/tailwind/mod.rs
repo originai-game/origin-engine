@@ -709,6 +709,8 @@ pub struct ClassProps {
     pub surface_flags: u16,
     /// Origin Engine: `bg-clip-text` (true) vs box clip (false).
     pub bg_clip_text: Option<bool>,
+    /// Origin Engine: `text-trim` (CSS Inline 3 `text-box-trim` cap/alphabetic optical centering).
+    pub text_trim: Option<bool>,
     /// Origin Engine: `mask-scroll-y` (1), `mask-scroll-x` (2), both (3), none (0).
     pub mask_scroll: Option<u8>,
     /// Origin Engine: `border-gradient-[<gradient>]` or `border-gradient-none`.

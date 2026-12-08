@@ -7,7 +7,7 @@
 //! subtree keeps its slots as they are, unread.
 
 use rune_taffy::{BoxLayout, CompactStyle, LayoutStore, SlotId};
-use taffy::{AvailableSpace, LayoutInput, Size};
+use taffy::{AvailableSpace, LayoutInput, ResolveOrZero, Size};
 
 /// An element's index in its arena.
 pub type Id = u32;
@@ -36,11 +36,11 @@ struct Node {
     walk: u8,
     /// The reconcile that last reached it.
     reached: u64,
-    /// A text leaf's recent measures (min, max and constrained widths), by the
-    /// width given ([`Avail::key`]; `EMPTY`: unused): layout asks the same sizes
-    /// many times, and a measure breaks lines. Cleared when its text or run
-    /// changes.
-    memo: std::cell::Cell<[(u32, f32, f32); MEMO_SLOTS]>,
+    /// A text leaf's recent measures (min, max and constrained widths) plus
+    /// first baseline (`f32::NAN` when none), by the width given
+    /// ([`Avail::key`]; `EMPTY`: unused): layout asks the same sizes many
+    /// times, and a measure breaks lines. Cleared when its text or run changes.
+    memo: std::cell::Cell<[(u32, f32, f32, f32); MEMO_SLOTS]>,
     slot: SlotId,
     /// Released back to [`Arena::free`], awaiting reuse.
     dead: bool,
@@ -65,7 +65,7 @@ fn measure_key(text: &str, run: &Run) -> u64 {
 
 const EMPTY: u32 = u32::MAX - 1;
 const MEMO_SLOTS: usize = 8;
-const NO_MEMO: [(u32, f32, f32); MEMO_SLOTS] = [(EMPTY, 0.0, 0.0); MEMO_SLOTS];
+const NO_MEMO: [(u32, f32, f32, f32); MEMO_SLOTS] = [(EMPTY, 0.0, 0.0, f32::NAN); MEMO_SLOTS];
 
 /// How a text leaf's text runs: what its layout is made from, resolved
 /// from its element's record ([`crate::record::Text`]).
@@ -108,6 +108,12 @@ pub struct Run {
     /// `text-fit`: minimum font size (CSS px) for shrink-to-fit binary search;
     /// `0.0` disables auto-shrinking.
     pub fit_min: f32,
+    /// `text-trim`: optical cap/alphabetic trimming (`text-box-trim`).
+    pub trim: bool,
+    /// `white-space`: 0 unset (preserve-breaks), 1 collapse (`normal`/`nowrap`), 2 pre, 3 pre-wrap, 4 pre-line.
+    pub whitespace: u8,
+    /// `word-break`: 0 normal, 1 break-all, 2 keep-all.
+    pub word_break: u8,
 }
 
 impl Run {
@@ -131,6 +137,9 @@ impl Run {
             field: false,
             vertical: false,
             fit_min: 0.0,
+            trim: false,
+            whitespace: 0,
+            word_break: 0,
         }
     }
 
@@ -149,6 +158,9 @@ impl Run {
             self.transform,
             self.field,
             self.vertical,
+            self.trim,
+            self.whitespace,
+            self.word_break,
         )
             .hash(h);
         self.clamp.hash(h);
@@ -185,9 +197,9 @@ impl Avail {
     }
 }
 
-/// Measures a text leaf (its id, its text and run): its size at the width
-/// it may take.
-pub type Measure<'a> = dyn FnMut(Id, &str, &Run, Avail) -> (f32, f32) + 'a;
+/// Measures a text leaf (its id, its text and run): its `(width, height, first_baseline)`
+/// at the width it may take (`first_baseline` is `f32::NAN` when absent).
+pub type Measure<'a> = dyn FnMut(Id, &str, &Run, Avail) -> (f32, f32, f32) + 'a;
 
 #[derive(Clone, Debug)]
 pub struct Arena {
@@ -464,7 +476,10 @@ impl Arena {
                 && n.text.as_ref().is_some_and(|(t, run)| {
                     memo.iter()
                         .filter(|m| m.0 != EMPTY)
-                        .all(|&(key, w, h)| measure(id, t, run, Avail::of(key)) == (w, h))
+                        .all(|&(key, w, h, b)| {
+                            let (nw, nh, nb) = measure(id, t, run, Avail::of(key));
+                            nw == w && nh == h && nb.to_bits() == b.to_bits()
+                        })
                 });
             if !same {
                 self.nodes[id as usize].memo.set(NO_MEMO);
@@ -615,10 +630,11 @@ impl Arena {
                 // Every leaf gets its own size, padding and limits from its
                 // style; a text leaf's content is its measured run.
                 let text = ctx.and_then(|i| nodes[i].text.as_ref().map(|t| (i, t)));
-                taffy::compute_leaf_layout(
+                let mut first_base: Option<f32> = None;
+                let mut out = taffy::compute_leaf_layout(
                     input,
                     style,
-                    |_, _| 0.0,
+                    rune_taffy::calc::resolve,
                     |known, avail| {
                         let Some((i, (text, run))) = text else {
                             return Size::ZERO;
@@ -644,7 +660,7 @@ impl Arena {
                         let n = &nodes[i];
                         let key = avail.key();
                         let mut memo = n.memo.get();
-                        let (w, h) = match memo.iter().position(|m| m.0 == key) {
+                        let (w, h, base) = match memo.iter().position(|m| m.0 == key) {
                             Some(pos) => {
                                 let entry = memo[pos];
                                 if pos > 0 {
@@ -652,16 +668,19 @@ impl Arena {
                                     memo[0] = entry;
                                     n.memo.set(memo);
                                 }
-                                (entry.1, entry.2)
+                                (entry.1, entry.2, entry.3)
                             }
                             None => {
-                                let (w, h) = measure(i as Id, text, run, avail);
+                                let (w, h, base) = measure(i as Id, text, run, avail);
                                 memo.copy_within(0..MEMO_SLOTS - 1, 1);
-                                memo[0] = (key, w, h);
+                                memo[0] = (key, w, h, base);
                                 n.memo.set(memo);
-                                (w, h)
+                                (w, h, base)
                             }
                         };
+                        if !run.vertical && base.is_finite() {
+                            first_base = Some(base);
+                        }
                         // A one-line field's text is no wider than it may be.
                         let w = match (run.field, avail) {
                             (false, _) | (true, Avail::Max) => w,
@@ -673,7 +692,18 @@ impl Arena {
                             height: known.height.unwrap_or(h),
                         }
                     },
-                )
+                );
+                if let Some(base) = first_base {
+                    let b = taffy::CoreStyle::border(style);
+                    let p = taffy::CoreStyle::padding(style);
+                    let top = b.top.resolve_or_zero(input.parent_size.width, rune_taffy::calc::resolve)
+                        + p.top.resolve_or_zero(input.parent_size.width, rune_taffy::calc::resolve);
+                    out.baselines = taffy::Baselines {
+                        first: Some(top + base),
+                        last: Some(top + base),
+                    };
+                }
+                out
             },
         );
         self.dirty = false;

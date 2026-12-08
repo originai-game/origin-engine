@@ -14,15 +14,19 @@ pub use blob::{
 };
 
 /// The default UI faces, bundled for games with UI documents and drawn
-/// first wherever no game font names a role: Barlow Semi Condensed / Barlow
-/// Condensed / Instrument Sans for crisp game sans & display, Cinzel &
-/// Spectral for ceremonial title & editorial serif, and PT Mono for telemetry.
+/// first wherever no game font names a role: variable Instrument Sans for
+/// crisp multi-weight UI sans, Barlow Condensed / Semi Condensed for game
+/// display punch, variable Newsreader & Spectral for editorial serif,
+/// variable Cinzel for ceremonial titles, variable Fredoka for rounded UI,
+/// and PT Mono for telemetry.
 pub const DEFAULT_FONT_ASSETS: &[&str] = &[
-    "@styles/shared/BarlowSemiCondensed-SemiBold.ttf",
-    "@styles/shared/BarlowCondensed-SemiBold.ttf",
     "@styles/shared/InstrumentSans[wdth,wght].ttf",
-    "@styles/shared/Cinzel-Bold.ttf",
+    "@styles/shared/BarlowCondensed-SemiBold.ttf",
+    "@styles/shared/BarlowSemiCondensed-SemiBold.ttf",
+    "@styles/shared/Newsreader[opsz,wght].ttf",
     "@styles/shared/Spectral-SemiBold.ttf",
+    "@styles/shared/Cinzel[wght].ttf",
+    "@styles/shared/Fredoka[wdth,wght].ttf",
     "@styles/shared/PTMono-Regular.ttf",
 ];
 

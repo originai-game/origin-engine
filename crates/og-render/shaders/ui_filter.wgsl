@@ -50,6 +50,8 @@ const FLAG_STITCH: u32 = 16u;
 const FLAG_FRACTAL: u32 = 32u;
 const FLAG_CLAMP: u32 = 64u;
 const FLAG_MATRIX: u32 = 128u;
+const FLAG_DECODE_IN: u32 = 256u;
+const FLAG_ENCODE_OUT: u32 = 512u;
 
 @vertex
 fn vs_filter(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -75,6 +77,10 @@ fn unpremul(c: vec4<f32>) -> vec4<f32> {
 
 // A premultiplied colour in the primitive's colour space.
 fn space_in(c: vec4<f32>) -> vec4<f32> {
+  if ((f.op.y & FLAG_DECODE_IN) != 0u) {
+    let u = unpremul(c);
+    return vec4<f32>(to_linear(u.rgb) * u.a, u.a);
+  }
   if ((f.op.y & FLAG_SRGB) == 0u) {
     return c;
   }
@@ -83,6 +89,10 @@ fn space_in(c: vec4<f32>) -> vec4<f32> {
 }
 
 fn space_out(c: vec4<f32>) -> vec4<f32> {
+  if ((f.op.y & FLAG_ENCODE_OUT) != 0u) {
+    let u = unpremul(c);
+    return vec4<f32>(to_srgb(u.rgb) * u.a, u.a);
+  }
   if ((f.op.y & FLAG_SRGB) == 0u) {
     return c;
   }
@@ -443,6 +453,21 @@ fn fs_filter(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
       // none, a blur's halving or its scale back up (in1 at another size).
       out = in1_at(p - f.a.xy);
     }
+    case 19u: {
+      // 9-tap Jimenez / Dual-Kawase tent upsample: smooths halved blur mips
+      // back up without bilinear diamond/grid shimmer on frosted glass.
+      let d = 0.5 / max(f.res.x, 1e-4);
+      var sum = in1_at(p) * 4.0;
+      sum += in1_at(p + vec2<f32>(-d, 0.0)) * 2.0;
+      sum += in1_at(p + vec2<f32>( d, 0.0)) * 2.0;
+      sum += in1_at(p + vec2<f32>(0.0, -d)) * 2.0;
+      sum += in1_at(p + vec2<f32>(0.0,  d)) * 2.0;
+      sum += in1_at(p + vec2<f32>(-d, -d));
+      sum += in1_at(p + vec2<f32>( d, -d));
+      sum += in1_at(p + vec2<f32>(-d,  d));
+      sum += in1_at(p + vec2<f32>( d,  d));
+      out = sum * (1.0 / 16.0);
+    }
     case 18u: {
       // A drop shadow (feDropShadow): in1 the blur of in's alpha (at its
       // level), moved a.xy device px and flooded with b (premultiplied),
@@ -656,9 +681,17 @@ fn fs_filter(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
       out = a + in2_at(p) * (1.0 - a.a);
     }
   }
+  // Encode linear blur back to sRGB BEFORE folded colour matrix (which operates in UI encoded space).
+  if ((f.op.y & FLAG_ENCODE_OUT) != 0u) {
+    let u = unpremul(out);
+    out = vec4<f32>(to_srgb(u.rgb) * u.a, u.a);
+  }
   // A colour matrix the next primitive would run on this result alone.
   if ((f.op.y & FLAG_MATRIX) != 0u) {
     out = color_matrix(out);
+  }
+  if ((f.op.y & FLAG_ENCODE_OUT) != 0u) {
+    return out;
   }
   return space_out(out);
 }

@@ -69,11 +69,17 @@ fn fs_bloom_up(in: BloomOut) -> @location(0) vec4<f32> {
   return vec4<f32>(sum * (1.0 / 16.0), 1.0);
 }
 
-// Soft-knee HDR shoulder + sRGB encode for additive composite onto the UI target.
+// Soft-knee HDR shoulder + dithered sRGB encode for additive composite onto the UI target.
+// Applies mild low-tail attenuation to compensate for additive sRGB target inflation
+// and triangular IGN dithering to eliminate concentric 8-bit glow banding.
 @fragment
 fn fs_bloom_composite(in: BloomOut) -> @location(0) vec4<f32> {
   let c = max(textureSample(src_tex, src_sampler, in.uv).rgb, vec3<f32>(0.0));
   let luma = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
   let mapped = c / (1.0 + 0.35 * luma);
-  return vec4<f32>(srgb_encode(mapped), 0.0);
+  // Soften dark-tail gamma inflation when hardware-adding onto sRGB-encoded targets.
+  let encoded = srgb_encode(mapped) * smoothstep(0.0, 0.06, luma);
+  let u = fract(52.9829189 * fract(dot(in.position.xy, vec2<f32>(0.06711056, 0.00583715)))) * 2.0 - 1.0;
+  let dither = sign(u) * (1.0 - sqrt(1.0 - abs(u))) * (1.0 / 255.0);
+  return vec4<f32>(clamp(encoded + vec3<f32>(dither), vec3<f32>(0.0), vec3<f32>(1.0)), 0.0);
 }

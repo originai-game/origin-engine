@@ -1074,6 +1074,13 @@ impl Tree {
                 p.gradients[outer_mask as usize - 1].xf = xf;
             }
             let corner = s.corner_shape;
+            let cshape = corner & 0xf;
+            let effective_r = if (2..=5).contains(&cshape) && s.radius.iter().all(|&v| v <= 0.0) {
+                let d = if cshape == 5 { 4.0 } else { 8.0 };
+                [d; 4]
+            } else {
+                s.radius
+            };
             let surface = s.surface
                 | if self.shown[e].pixelated {
                     og_draw::paint::SURFACE_PIXELATED
@@ -1105,7 +1112,7 @@ impl Tree {
             self.rounds[e] = pround;
             let clip_poly = og_draw::paint::is_clip_shape(corner);
             if cuts || clip_poly {
-                let outer = radii(s.radius, b.w, b.h);
+                let outer = radii(effective_r, b.w, b.h);
                 let inner = [
                     outer[0] - bt.max(bl),
                     outer[1] - bt.max(br),
@@ -1182,8 +1189,8 @@ impl Tree {
                     self.cuts[e] = pcut;
                 }
             }
-            let radius = radii(s.radius, rect[2], rect[3]);
-            let fill_radius = radii(s.radius, fill_rect[2], fill_rect[3]);
+            let radius = radii(effective_r, rect[2], rect[3]);
+            let fill_radius = radii(effective_r, fill_rect[2], fill_rect[3]);
             // Its backdrop filter: a filtered copy of what is under it,
             // drawn under its box, shaped as it is, when the frame's
             // offscreen layer budget took it (`room`).
@@ -1208,8 +1215,19 @@ impl Tree {
                     backdrop: true,
                     material: None,
                 });
+                // Forward procedural surface shading (`surface-rim`, `surface-grain`, etc.)
+                // onto transparent backdrop groups so frosted glass without an opaque fill
+                // still receives edge highlights and film grain.
+                let backdrop_surf = if s.fill[3] <= 0.0
+                    && s.gradient.is_none()
+                    && r.extra_gradients.is_empty()
+                {
+                    surface & 0x1ff
+                } else {
+                    surface & og_draw::paint::SURFACE_PIXELATED
+                };
                 p.quads.push(PaintQuad {
-                    blend: og_draw::paint::pack_quad_flags(0, corner, 0),
+                    blend: og_draw::paint::pack_quad_flags(0, corner, backdrop_surf),
                     alpha: outer_slot,
                     ..quad(
                         PaintKind::Group,
@@ -1565,6 +1583,44 @@ impl Tree {
             } else {
                 [0.0; 4]
             };
+            // When an opaque uniform border covers a curved/shaped edge (>= 1 device px),
+            // inset the background fill by 0.45 device px on bordered edges so the fill
+            // cannot bleed out through the border's 50%-coverage outer AA fringe.
+            let has_border =
+                s.border.iter().any(|&w| w > 0.0) && fill_rect[2] > 0.0 && fill_rect[3] > 0.0;
+            let opaque_border = has_border
+                && r.border_gradient.is_none()
+                && !s.border_distinct
+                && border_color[3] >= 0.99
+                && (fill_radius.iter().any(|&v| v > 0.0) || cshape >= 2);
+            let (bg_rect, bg_radius) = if opaque_border {
+                let inv_s = 1.0 / scale.max(1.0);
+                let half_px = 0.45 * inv_s;
+                let it = if border[0] >= inv_s { half_px } else { 0.0 };
+                let ir = if border[1] >= inv_s { half_px } else { 0.0 };
+                let ib = if border[2] >= inv_s { half_px } else { 0.0 };
+                let il = if border[3] >= inv_s { half_px } else { 0.0 };
+                let r_box = [
+                    fill_rect[0] + il,
+                    fill_rect[1] + it,
+                    (fill_rect[2] - il - ir).max(0.0),
+                    (fill_rect[3] - it - ib).max(0.0),
+                ];
+                let r_rad = if (3..=5).contains(&cshape) {
+                    fill_radius
+                } else {
+                    let shrink = if cshape == 2 { 0.58578644 } else { 1.0 };
+                    [
+                        (fill_radius[0] - it.max(il) * shrink).max(0.0),
+                        (fill_radius[1] - it.max(ir) * shrink).max(0.0),
+                        (fill_radius[2] - ib.max(ir) * shrink).max(0.0),
+                        (fill_radius[3] - ib.max(il) * shrink).max(0.0),
+                    ]
+                };
+                (r_box, r_rad)
+            } else {
+                (fill_rect, fill_radius)
+            };
             // A fill-tinted image takes the fill's colour in its place.
             let fill_tints = image.is_some() && im.tint == crate::record::Tint::Fill;
             if let Some(([hx, hy, hw, hh], hr)) = hole.filter(|_| fill_color[3] > 0.0) {
@@ -1595,8 +1651,8 @@ impl Tree {
             } else if own_text_grad.is_none()
                 && fill_color[3] > 0.0
                 && !fill_tints
-                && fill_rect[2] > 0.0
-                && fill_rect[3] > 0.0
+                && bg_rect[2] > 0.0
+                && bg_rect[3] > 0.0
             {
                 p.quads.push(PaintQuad {
                     uv: if has_bg_grad { [0.0; 4] } else { mark_tint },
@@ -1608,20 +1664,20 @@ impl Tree {
                     },
                     ..quad(
                         PaintKind::Solid,
-                        fill_rect,
+                        bg_rect,
                         clip,
                         fill_color,
-                        fill_radius,
+                        bg_radius,
                         [0.0; 4],
                         0,
                         0,
                     )
                 });
             }
-            if own_text_grad.is_none() && fill_rect[2] > 0.0 && fill_rect[3] > 0.0 {
+            if own_text_grad.is_none() && bg_rect[2] > 0.0 && bg_rect[3] > 0.0 {
                 // Stacked background gradients: extra layers bottom-to-top, then `s.gradient` on top.
                 for (idx, g) in r.extra_gradients.iter().enumerate().rev() {
-                    let gi = p.shaped_gradient(paint_gradient(g, fill_rect), g.stops_in(own_ink));
+                    let gi = p.shaped_gradient(paint_gradient(g, bg_rect), g.stops_in(own_ink));
                     let is_top = s.gradient.is_none() && idx == 0;
                     p.quads.push(PaintQuad {
                         uv: if is_top { mark_tint } else { [0.0; 4] },
@@ -1629,10 +1685,10 @@ impl Tree {
                         blend: if is_top { corner_surf } else { corner_only },
                         ..quad(
                             PaintKind::Gradient,
-                            fill_rect,
+                            bg_rect,
                             clip,
                             [1.0; 4],
-                            fill_radius,
+                            bg_radius,
                             [0.0; 4],
                             gi,
                             0,
@@ -1642,17 +1698,17 @@ impl Tree {
                 if el.path.is_none()
                     && let Some(g) = &s.gradient
                 {
-                    let gi = p.shaped_gradient(paint_gradient(g, fill_rect), g.stops_in(own_ink));
+                    let gi = p.shaped_gradient(paint_gradient(g, bg_rect), g.stops_in(own_ink));
                     p.quads.push(PaintQuad {
                         uv: mark_tint,
                         wipe,
                         blend: corner_surf,
                         ..quad(
                             PaintKind::Gradient,
-                            fill_rect,
+                            bg_rect,
                             clip,
                             [1.0; 4],
-                            fill_radius,
+                            bg_radius,
                             [0.0; 4],
                             gi,
                             0,
@@ -1802,60 +1858,9 @@ impl Tree {
                     );
                 }
             }
-            for &(sh, is_cur) in r.extra_shadows.iter().rev() {
-                if !sh.inset || !sh.shows() {
-                    continue;
-                }
-                let col = if is_cur {
-                    [own_ink[0], own_ink[1], own_ink[2], own_ink[3] * sh.color[3]]
-                } else {
-                    sh.color
-                };
-                if col[3] <= 0.0 {
-                    continue;
-                }
-                let p4 = [sh.offset[0], sh.offset[1], sh.blur, sh.spread];
-                p.quads.push(PaintQuad {
-                    blend: corner_only,
-                    ..quad(
-                        PaintKind::InsetShadow,
-                        fill_rect,
-                        clip,
-                        col,
-                        fill_radius,
-                        p4,
-                        0,
-                        0,
-                    )
-                });
-            }
-            for (k, sh) in shadows.iter().enumerate().rev() {
-                if !sh.inset || !sh.shows() {
-                    continue;
-                }
-                let col =
-                    s.resolve_current(crate::record::Skin::CURRENT_SHADOW0 << k, sh.color, own_ink);
-                if col[3] <= 0.0 {
-                    continue;
-                }
-                let p4 = [sh.offset[0], sh.offset[1], sh.blur, sh.spread];
-                p.quads.push(PaintQuad {
-                    blend: corner_only,
-                    ..quad(
-                        PaintKind::InsetShadow,
-                        fill_rect,
-                        clip,
-                        col,
-                        fill_radius,
-                        p4,
-                        0,
-                        0,
-                    )
-                });
-            }
             // Emit borders even on framed elements (on `fill_rect`), so rarity
             // `border-*` and `border-gradient-*` paint cleanly inside over-bezels.
-            if s.border.iter().any(|&w| w > 0.0) && fill_rect[2] > 0.0 && fill_rect[3] > 0.0 {
+            if has_border {
                 if let Some(bg) = &r.border_gradient {
                     let gi = p.shaped_gradient(paint_gradient(bg, fill_rect), bg.stops_in(own_ink));
                     p.quads.push(PaintQuad {
@@ -1919,11 +1924,9 @@ impl Tree {
                                 )
                             });
                         } else {
-                            let sides = if border_side[3] > 0.0 {
-                                s.border_sides
-                            } else {
-                                0
-                            };
+                            // Keep `s.border_sides` even when `border_side` is transparent
+                            // (`border-t-transparent`) so transparent sides actually cut out!
+                            let sides = s.border_sides;
                             p.quads.push(PaintQuad {
                                 uv: border_side,
                                 wipe,
@@ -1952,6 +1955,89 @@ impl Tree {
                             border_color,
                             fill_radius,
                             border,
+                            0,
+                            0,
+                        )
+                    });
+                }
+            }
+            // Inset shadows & `inset-ring-*` render inside the padding box AFTER borders
+            // (CSS Backgrounds §7.1) so 1px top specular highlights (`shadow-panel`,
+            // `shadow-plate`, `inset-shadow-lit`) are never occluded by a box's border.
+            let (pad_rect, pad_radius) = if has_border {
+                let pr = [
+                    fill_rect[0] + border[3],
+                    fill_rect[1] + border[0],
+                    (fill_rect[2] - border[3] - border[1]).max(0.0),
+                    (fill_rect[3] - border[0] - border[2]).max(0.0),
+                ];
+                let prad = if (3..=5).contains(&cshape) {
+                    fill_radius
+                } else {
+                    let shrink = if cshape == 2 { 0.58578644 } else { 1.0 };
+                    [
+                        (fill_radius[0] - border[0].max(border[3]) * shrink).max(0.0),
+                        (fill_radius[1] - border[0].max(border[1]) * shrink).max(0.0),
+                        (fill_radius[2] - border[2].max(border[1]) * shrink).max(0.0),
+                        (fill_radius[3] - border[2].max(border[3]) * shrink).max(0.0),
+                    ]
+                };
+                (pr, prad)
+            } else {
+                (fill_rect, fill_radius)
+            };
+            if pad_rect[2] > 0.0 && pad_rect[3] > 0.0 {
+                for &(sh, is_cur) in r.extra_shadows.iter().rev() {
+                    if !sh.inset || !sh.shows() {
+                        continue;
+                    }
+                    let col = if is_cur {
+                        [own_ink[0], own_ink[1], own_ink[2], own_ink[3] * sh.color[3]]
+                    } else {
+                        sh.color
+                    };
+                    if col[3] <= 0.0 {
+                        continue;
+                    }
+                    let p4 = [sh.offset[0], sh.offset[1], sh.blur, sh.spread];
+                    p.quads.push(PaintQuad {
+                        wipe,
+                        blend: corner_only,
+                        ..quad(
+                            PaintKind::InsetShadow,
+                            pad_rect,
+                            clip,
+                            col,
+                            pad_radius,
+                            p4,
+                            0,
+                            0,
+                        )
+                    });
+                }
+                for (k, sh) in shadows.iter().enumerate().rev() {
+                    if !sh.inset || !sh.shows() {
+                        continue;
+                    }
+                    let col = s.resolve_current(
+                        crate::record::Skin::CURRENT_SHADOW0 << k,
+                        sh.color,
+                        own_ink,
+                    );
+                    if col[3] <= 0.0 {
+                        continue;
+                    }
+                    let p4 = [sh.offset[0], sh.offset[1], sh.blur, sh.spread];
+                    p.quads.push(PaintQuad {
+                        wipe,
+                        blend: corner_only,
+                        ..quad(
+                            PaintKind::InsetShadow,
+                            pad_rect,
+                            clip,
+                            col,
+                            pad_radius,
+                            p4,
                             0,
                             0,
                         )
@@ -2083,18 +2169,18 @@ impl Tree {
                         let has_sticker = o > 0.0 || dx != 0.0 || dy != 0.0;
                         match face.tones.of(index) {
                             Some(tones) => {
-                                layers.push((index, at(dx, dy), role("icon-shadow"), o));
-                                layers.push((index, square, role("icon-outline"), o));
+                                if has_sticker {
+                                    layers.push((index, at(dx, dy), role("icon-shadow"), o));
+                                    layers.push((index, square, role("icon-outline"), o));
+                                }
                                 for (g, r) in tones {
                                     let c = if r.is_empty() { icon_ink } else { role(r) };
                                     layers.push((*g, square, c, 0.0));
                                 }
                             }
                             None => {
-                                if has_sticker {
-                                    layers.push((index, at(dx, dy), role("icon-shadow"), o));
-                                    layers.push((index, square, role("icon-outline"), o));
-                                }
+                                // Monochrome UI icons (close, chevrons, check, eye, etc.) draw
+                                // cleanly without cartoon sticker outlines or drop shadows.
                                 layers.push((index, square, icon_ink, 0.0));
                             }
                         }
@@ -2234,10 +2320,11 @@ impl Tree {
                         n_blurs += 1;
                     }
                 }
-                let pixel_grid = if shown.pixelated { 12 } else { 0 };
+                let pixel_grid = 0;
+                let pix_flag = if shown.pixelated { 1.0 } else { 0.0 };
                 let look = crate::text::Look {
                     scale,
-                    field: sdf && pixel_grid == 0,
+                    field: sdf && !shown.pixelated,
                     shadows: blurs,
                     shadow_count: n_blurs,
                     stroke: if st.color[3] > 0.0 {
@@ -2346,6 +2433,20 @@ impl Tree {
                     ],
                     clip,
                     color,
+                    wipe: [q.wipe[0], q.wipe[1], pix_flag, q.wipe[3]],
+                    ..*q
+                };
+                let placed_shadow = |q: &PaintQuad, dx: f32, dy: f32, color: Rgba| PaintQuad {
+                    rect: [
+                        q.rect[0] + lx + dx,
+                        q.rect[1] + ly + dy,
+                        q.rect[2],
+                        q.rect[3],
+                    ],
+                    clip,
+                    color,
+                    // `wipe[1] = 1.0` tells `og-ui-paint` to bypass text preblend on shadows/glows.
+                    wipe: [q.wipe[0], 1.0, pix_flag, q.wipe[3]],
                     ..*q
                 };
                 let use_per_char = leaf_reveal.is_some() || any_fx;
@@ -2368,11 +2469,11 @@ impl Tree {
                             };
                             let mut col = c;
                             col[3] *= am;
-                            p.quads.push(placed(q, dx + cdx, dy + cdy, col));
+                            p.quads.push(placed_shadow(q, dx + cdx, dy + cdy, col));
                         }
                     } else {
                         p.quads
-                            .extend(g.shadow[j].iter().map(|q| placed(q, dx, dy, c)));
+                            .extend(g.shadow[j].iter().map(|q| placed_shadow(q, dx, dy, c)));
                     }
                 }
                 // 2. Secondary outer outline (`text-stroke-outer-*`) behind inner stroke.

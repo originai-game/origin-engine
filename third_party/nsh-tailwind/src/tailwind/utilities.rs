@@ -157,6 +157,8 @@ pub(crate) enum PropDecl {
     SurfaceClear(u16),
     /// Origin Engine: `bg-clip-text` (`ClassProps::bg_clip_text`).
     BgClipText(bool),
+    /// Origin Engine: `text-trim` / `text-trim-none` (`ClassProps::text_trim`).
+    TextTrim(bool),
     /// Origin Engine: `mask-scroll-y` / `mask-scroll-x` (`ClassProps::mask_scroll`).
     MaskScrollSet(u8),
     /// Origin Engine: `mask-scroll-none` (`ClassProps::mask_scroll`).
@@ -250,6 +252,7 @@ impl Decl {
                 PropDecl::SurfaceSet(bits) => props.surface_flags |= *bits,
                 PropDecl::SurfaceClear(bits) => props.surface_flags &= !*bits,
                 PropDecl::BgClipText(b) => props.bg_clip_text = Some(*b),
+                PropDecl::TextTrim(b) => props.text_trim = Some(*b),
                 PropDecl::MaskScrollSet(bits) => {
                     props.mask_scroll = Some(props.mask_scroll.unwrap_or(0) | *bits);
                 }
@@ -1944,6 +1947,8 @@ fn keyword(u: &str) -> Option<Vec<Decl>> {
         "bg-clip-border" | "bg-clip-padding" | "bg-clip-content" => {
             Decl::Prop(PropDecl::BgClipText(false))
         }
+        "text-trim" | "text-box-trim" => Decl::Prop(PropDecl::TextTrim(true)),
+        "text-trim-none" => Decl::Prop(PropDecl::TextTrim(false)),
         "mask-scroll-y" => Decl::Prop(PropDecl::MaskScrollSet(1)),
         "mask-scroll-x" => Decl::Prop(PropDecl::MaskScrollSet(2)),
         "mask-scroll-none" => Decl::Prop(PropDecl::MaskScrollClear),

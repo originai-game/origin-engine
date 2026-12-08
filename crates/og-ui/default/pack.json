@@ -1005,12 +1005,12 @@
       ]
     },
     "fontFamily": {
-      "display": "\"Barlow Condensed\", \"Barlow Semi Condensed\", \"Noto Sans SC\", \"Instrument Sans\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
+      "display": "\"Barlow Condensed\", \"Instrument Sans\", \"Barlow Semi Condensed\", \"Noto Sans SC\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
       "mono": "\"PT Mono\", ui-monospace, \"SF Mono\", Menlo, monospace",
-      "rounded": "\"Barlow Semi Condensed\", \"Noto Sans SC\", \"Instrument Sans\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
-      "sans": "\"Barlow Semi Condensed\", \"Noto Sans SC\", \"Instrument Sans\", system-ui, \"PingFang SC\", \"HarmonyOS Sans SC\", \"MiSans\", \"Microsoft YaHei\", sans-serif",
-      "serif": "\"Spectral\", \"Cinzel\", \"Noto Serif SC\", Georgia, serif",
-      "title": "\"Cinzel\", \"Spectral\", \"Noto Serif SC\", Georgia, serif"
+      "rounded": "\"Fredoka\", \"Instrument Sans\", \"Noto Sans SC\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
+      "sans": "\"Instrument Sans\", \"Barlow Semi Condensed\", \"Noto Sans SC\", system-ui, \"PingFang SC\", \"HarmonyOS Sans SC\", \"MiSans\", \"Microsoft YaHei\", sans-serif",
+      "serif": "\"Newsreader\", \"Spectral\", \"Cinzel\", \"Noto Serif SC\", Georgia, serif",
+      "title": "\"Cinzel\", \"Newsreader\", \"Spectral\", \"Noto Serif SC\", Georgia, serif"
     },
     "fontSize": {
       "2xl": [
@@ -1039,11 +1039,11 @@
       ],
       "7xl": [
         60.0,
-        1.0333
+        1.0667
       ],
       "8xl": [
         72.0,
-        1.0
+        1.0556
       ],
       "base": [
         18.0,
@@ -1059,15 +1059,15 @@
       ],
       "display-2xl": [
         64.0,
-        1.0313
+        1.0625
       ],
       "display-3xl": [
         84.0,
-        1.0
+        1.0476
       ],
       "display-4xl": [
         112.0,
-        0.9286
+        1.0357
       ],
       "display-lg": [
         46.0,
@@ -1083,7 +1083,7 @@
       ],
       "display-xl": [
         56.0,
-        1.0357
+        1.0714
       ],
       "lg": [
         20.0,
@@ -1577,19 +1577,19 @@
     },
     "tracking": {
       "2xl": 0.0,
-      "3xl": 0.0,
-      "4xl": 0.0,
-      "5xl": 0.0,
-      "6xl": 0.0,
-      "7xl": 0.0,
-      "8xl": 0.0,
-      "display-2xl": 0.0,
-      "display-3xl": 0.0,
-      "display-4xl": 0.0,
-      "display-lg": 0.0,
-      "display-md": 0.0,
-      "display-sm": 0.0,
-      "display-xl": 0.0,
+      "3xl": -0.015,
+      "4xl": -0.015,
+      "5xl": -0.02,
+      "6xl": -0.02,
+      "7xl": -0.025,
+      "8xl": -0.025,
+      "display-2xl": -0.025,
+      "display-3xl": -0.025,
+      "display-4xl": -0.03,
+      "display-lg": -0.02,
+      "display-md": -0.015,
+      "display-sm": -0.015,
+      "display-xl": -0.02,
       "kicker": 0.18,
       "label": 0.14,
       "lg": 0.08,

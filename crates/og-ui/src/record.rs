@@ -61,6 +61,8 @@ pub struct Text {
     /// `text-fit`: minimum font size (CSS px) to shrink to fit the available
     /// width via binary search; `0.0` disables auto-shrinking.
     pub fit_min: f32,
+    /// `text-trim`: optical vertical centering (CSS Inline 3 `text-box-trim: cap alphabetic`).
+    pub trim: bool,
     /// Which fields its own rules set: bit k for [`Text::WEIGHT`] and on.
     pub set: u32,
     /// Its font size was set by its own rules.
@@ -86,6 +88,7 @@ impl Text {
     pub const WORD_BREAK: u32 = 32768;
     pub const WHITESPACE: u32 = 65536;
     pub const FIT: u32 = 131072;
+    pub const TRIM: u32 = 262144;
 
     /// Its letter spacing at `size`, CSS px.
     pub fn tracking(&self, size: f32) -> f32 {
@@ -161,6 +164,9 @@ impl Text {
         if own(Text::FIT) {
             t.fit_min = self.fit_min;
         }
+        if own(Text::TRIM) {
+            t.trim = self.trim;
+        }
         t.set = parent.set | self.set;
         t.sized = self.sized;
         t
@@ -192,6 +198,7 @@ impl Default for Text {
             select: false,
             vertical: false,
             fit_min: 0.0,
+            trim: false,
             set: 0,
             sized: false,
         }

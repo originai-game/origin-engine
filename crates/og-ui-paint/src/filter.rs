@@ -60,6 +60,10 @@ const FLAG_CLAMP: u32 = 64;
 /// The pass then runs the colour matrix in `m` on its result (a blur's
 /// last pass, for the matrix after it).
 const FLAG_MATRIX: u32 = 128;
+/// Decode sRGB-encoded premultiplied input to linear before filtering.
+const FLAG_DECODE_IN: u32 = 256;
+/// Encode linear premultiplied output back to sRGB (before any folded colour matrix).
+const FLAG_ENCODE_OUT: u32 = 512;
 
 /// The widest deviation a blur pass runs at (device px of its level): a
 /// wider one runs on its input halved until it is this or less, as Skia
@@ -86,6 +90,7 @@ fn shrink(size: (u32, u32), level: u32) -> (u32, u32) {
 /// The ops' codes in ui_filter.wgsl beyond a primitive's.
 const OP_LAYER: u32 = 16;
 const OP_CAPTURE: u32 = 17;
+const OP_TENT_UP: u32 = 19;
 
 /// UiBlend's code in the shaders (src/ui/build.rs).
 fn blend_code(b: UiBlend) -> f32 {
@@ -315,6 +320,7 @@ fn passes(
     clamp: bool,
     keep: bool,
     from: u32,
+    encoded_input: bool,
 ) -> Vec<FilterParams> {
     let scale = frame.scale;
     let space = frame.space;
@@ -356,10 +362,29 @@ fn passes(
     match &p.op {
         UiFilterOp::Blur { std_dev } => {
             let mut out = blur(f, flags, frame, *std_dev, (from, BLUR_SIGMA));
-            let level = out.last().map_or(0.0, |s| s.res[1]);
-            if level > 0.0 && !keep {
-                // Back to the layer's size: an offset of none.
-                out.push(step(f, flags & (FLAG_SRGB | FLAG_CLAMP), 1, [0.0; 2], 0));
+            let level = out.last().map_or(0.0, |s| s.res[1]) as u32;
+            // Progressive 9-tap tent upsampling eliminates blocky bilinear diamond
+            // magnification on wide backdrop blurs (upsample back to at most level 1
+            // when `keep`, or level 0 when full-res output is required).
+            let target_level = if keep { level.min(1) } else { 0 };
+            if level > target_level {
+                for l in (target_level..level).rev() {
+                    out.push(step(
+                        f,
+                        flags & (FLAG_SRGB | FLAG_CLAMP),
+                        OP_TENT_UP,
+                        [0.0; 2],
+                        l,
+                    ));
+                }
+            }
+            if encoded_input && !p.srgb {
+                if let Some(first) = out.first_mut() {
+                    first.op[1] |= FLAG_DECODE_IN;
+                }
+                if let Some(last) = out.last_mut() {
+                    last.op[1] |= FLAG_ENCODE_OUT;
+                }
             }
             if let Some(last) = out.last_mut() {
                 last.subregion = p.subregion;
@@ -1064,6 +1089,7 @@ impl FilterRunner {
         scale: f32,
         inputs: &Inputs<'_>,
         low: bool,
+        encoded_input: bool,
     ) -> Option<Prepared> {
         let mut passes = Vec::new();
         let clamp = matches!(source, Source::Capture(_));
@@ -1149,7 +1175,7 @@ impl FilterRunner {
                 continue;
             }
             let keep = low && kept(primitives, i);
-            let mut steps = self::passes(p, &frame, clamp, keep, at);
+            let mut steps = self::passes(p, &frame, clamp, keep, at, encoded_input);
             if keep
                 && let Some(UiFilterOp::ColorMatrix(m)) = primitives.get(i + 1).map(|p| &p.op)
                 && let Some(last) = steps.last_mut()

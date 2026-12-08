@@ -1,11 +1,11 @@
 /* Type: the font stacks, the scale's steps and the CJK leading. */
 :root {
-  --font-sans: "Barlow Semi Condensed", "Noto Sans SC", "Instrument Sans", system-ui, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", sans-serif;
-  --font-display: "Barlow Condensed", "Barlow Semi Condensed", "Noto Sans SC", "Instrument Sans", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-serif: "Spectral", "Cinzel", "Noto Serif SC", Georgia, serif;
-  --font-title: "Cinzel", "Spectral", "Noto Serif SC", Georgia, serif;
+  --font-sans: "Instrument Sans", "Barlow Semi Condensed", "Noto Sans SC", system-ui, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", sans-serif;
+  --font-display: "Barlow Condensed", "Instrument Sans", "Barlow Semi Condensed", "Noto Sans SC", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-serif: "Newsreader", "Spectral", "Cinzel", "Noto Serif SC", Georgia, serif;
+  --font-title: "Cinzel", "Newsreader", "Spectral", "Noto Serif SC", Georgia, serif;
   --font-mono: "PT Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --font-rounded: "Barlow Semi Condensed", "Noto Sans SC", "Instrument Sans", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-rounded: "Fredoka", "Instrument Sans", "Noto Sans SC", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
   /* `2xs` is the smallest label that still reads: a world nameplate's
      level, a card face's cost. */
   --font-scale-2xs-size: 12px;
@@ -50,46 +50,46 @@
   --font-scale-menu-minor-wide-line-height: 34px;
   --font-scale-3xl-size: 30px;
   --font-scale-3xl-line-height: 34px;
-  --font-scale-3xl-letter-spacing: 0em;
+  --font-scale-3xl-letter-spacing: -0.015em;
   --font-scale-4xl-size: 36px;
   --font-scale-4xl-line-height: 40px;
-  --font-scale-4xl-letter-spacing: 0em;
+  --font-scale-4xl-letter-spacing: -0.015em;
   --font-scale-5xl-size: 42px;
   --font-scale-5xl-line-height: 46px;
-  --font-scale-5xl-letter-spacing: 0em;
+  --font-scale-5xl-letter-spacing: -0.02em;
   --font-scale-6xl-size: 52px;
   --font-scale-6xl-line-height: 56px;
-  --font-scale-6xl-letter-spacing: 0em;
+  --font-scale-6xl-letter-spacing: -0.02em;
   --font-scale-7xl-size: 60px;
-  --font-scale-7xl-line-height: 62px;
-  --font-scale-7xl-letter-spacing: 0em;
+  --font-scale-7xl-line-height: 64px;
+  --font-scale-7xl-letter-spacing: -0.025em;
   --font-scale-8xl-size: 72px;
-  --font-scale-8xl-line-height: 72px;
-  --font-scale-8xl-letter-spacing: 0em;
+  --font-scale-8xl-line-height: 76px;
+  --font-scale-8xl-letter-spacing: -0.025em;
   --font-scale-display-sm-size: 32px;
   --font-scale-display-sm-line-height: 36px;
-  --font-scale-display-sm-letter-spacing: 0em;
+  --font-scale-display-sm-letter-spacing: -0.015em;
   --font-scale-display-md-size: 38px;
   --font-scale-display-md-line-height: 42px;
-  --font-scale-display-md-letter-spacing: 0em;
+  --font-scale-display-md-letter-spacing: -0.015em;
   --font-scale-display-lg-size: 46px;
   --font-scale-display-lg-line-height: 50px;
-  --font-scale-display-lg-letter-spacing: 0em;
+  --font-scale-display-lg-letter-spacing: -0.02em;
   --font-scale-display-xl-size: 56px;
-  --font-scale-display-xl-line-height: 58px;
-  --font-scale-display-xl-letter-spacing: 0em;
+  --font-scale-display-xl-line-height: 60px;
+  --font-scale-display-xl-letter-spacing: -0.02em;
   --font-scale-display-2xl-size: 64px;
-  --font-scale-display-2xl-line-height: 66px;
-  --font-scale-display-2xl-letter-spacing: 0em;
+  --font-scale-display-2xl-line-height: 68px;
+  --font-scale-display-2xl-letter-spacing: -0.025em;
   /* A game's wordmark and headline steps (a title screen's name set in
      type, a VICTORY banner): beyond the editorial ramp, for the one word a
      screen is about. */
   --font-scale-display-3xl-size: 84px;
-  --font-scale-display-3xl-line-height: 84px;
-  --font-scale-display-3xl-letter-spacing: 0em;
+  --font-scale-display-3xl-line-height: 88px;
+  --font-scale-display-3xl-letter-spacing: -0.025em;
   --font-scale-display-4xl-size: 112px;
-  --font-scale-display-4xl-line-height: 104px;
-  --font-scale-display-4xl-letter-spacing: 0em;
+  --font-scale-display-4xl-line-height: 116px;
+  --font-scale-display-4xl-letter-spacing: -0.03em;
   /* Chinese text (any element under lang="zh…"): PingFang and its peers are set
      at zero tracking, and display steps get looser leading because CJK glyphs
      fill the em box. build.mjs emits these as overrides of the --text-*

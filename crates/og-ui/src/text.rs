@@ -642,11 +642,17 @@ fn style<'a>(
         features,
         locale: (!locale.is_empty()).then_some(locale),
         direction,
+        white_space: match run.whitespace {
+            1 => og_text::layout::WhiteSpaceCollapse::Collapse,
+            2 | 3 => og_text::layout::WhiteSpaceCollapse::Preserve,
+            4 | 0 => og_text::layout::WhiteSpaceCollapse::PreserveBreaks,
+            _ => og_text::layout::WhiteSpaceCollapse::PreserveBreaks,
+        },
         wrap: !run.nowrap,
         hyphens: run.hyphens,
-        overflow_wrap: match run.wrap {
-            1 => OverflowWrap::BreakWord,
-            2 => OverflowWrap::Anywhere,
+        overflow_wrap: match (run.wrap, run.word_break) {
+            (2, _) | (0, 1) => OverflowWrap::Anywhere,
+            (1, _) => OverflowWrap::BreakWord,
             _ => OverflowWrap::Normal,
         },
         align: match run.align {
@@ -659,6 +665,14 @@ fn style<'a>(
         },
         ellipsis,
         max_lines: run.clamp,
+        trim: if run.trim {
+            og_text::layout::Trim {
+                start: Some(og_text::layout::Over::Cap),
+                end: Some(og_text::layout::Under::Alphabetic),
+            }
+        } else {
+            og_text::layout::Trim::default()
+        },
         vertical: run.vertical,
         ..Default::default()
     }
@@ -1117,14 +1131,14 @@ impl Texts {
         text: &str,
         run: &Run,
         avail: Avail,
-    ) -> (f32, f32) {
+    ) -> (f32, f32, f32) {
         // An empty text keeps a line, so an empty `Input` keeps its height:
         // its line height, or under `normal` what a space's line takes —
         // measured via `empty_scratch` without mutating `leaves[id]`.
         let boxed = self.leaf(id).is_some_and(|l| !l.rich.boxes.is_empty());
         if text.is_empty() && !boxed {
             if run.line >= 0.0 {
-                return (0.0, run.line);
+                return (0.0, run.line, f32::NAN);
             }
             let key: EmptyLineKey = (
                 fonts.revision(),
@@ -1137,7 +1151,7 @@ impl Texts {
             if let Some((cached, h)) = self.empty_cache
                 && cached == key
             {
-                return (0.0, h);
+                return (0.0, h, f32::NAN);
             }
             let family = run.family.map(|f| f.name());
             let s = style(
@@ -1153,7 +1167,7 @@ impl Texts {
             self.empty_scratch.break_at(fonts, " ", &s, None);
             let h = self.empty_scratch.height();
             self.empty_cache = Some((key, h));
-            return (0.0, h);
+            return (0.0, h, f32::NAN);
         }
         // Under `text-fit`, measure Taffy's intrinsic `Avail::Min` probe on the
         // scratch layout at `fit_min` without clobbering the leaf's fitted scale
@@ -1205,7 +1219,11 @@ impl Texts {
                     },
                 );
                 let width = scratch.content_widths().0.max(scratch.width());
-                return (width, scratch.height());
+                return (
+                    width,
+                    scratch.height(),
+                    scratch.first_baseline().unwrap_or(f32::NAN),
+                );
             }
         }
         let leaf = self.broken(fonts, id, text, run, avail, false);
@@ -1213,7 +1231,11 @@ impl Texts {
             Avail::Min if !run.vertical => leaf.layout.content_widths().0.max(leaf.layout.width()),
             _ => leaf.layout.width(),
         };
-        (width, leaf.layout.height())
+        (
+            width,
+            leaf.layout.height(),
+            leaf.layout.first_baseline().unwrap_or(f32::NAN),
+        )
     }
 
     /// Where the caret before byte `at` of leaf `id`'s raw text stands, as
@@ -1528,7 +1550,12 @@ impl Texts {
                     let use_color = field
                         && matches!(form, Form::Fill)
                         && strikes.is_color(fonts, &strike, g.id);
-                    let raster = if field && !use_color {
+                    // Keep Coverage rasterization for synthetic italic glyphs up to FIELD_OVER
+                    // because MTSDF fields omit shear and would snap italic text upright.
+                    let use_field = field
+                        && !use_color
+                        && !(run.skew.is_some() && strike.size() <= FIELD_OVER);
+                    let raster = if use_field {
                         None
                     } else {
                         strikes.glyph(fonts, atlas, &strike, run.coords, g.id, bin, form, look.ink)

@@ -512,8 +512,11 @@ const PREBLEND_TABLE: usize = 8 * 256;
 /// Skia's text has. Row `l >> 5` serves an ink of luminance `l`
 /// (`computeLuminance` at gamma 1.2, in 8 bits).
 fn preblend_table() -> [u8; PREBLEND_TABLE] {
-    const GAMMA: f32 = 1.2;
-    const CONTRAST: f32 = 0.2;
+    // Physically calibrated game-UI gamma (1.75) and light contrast boost (0.12)
+    // so white-on-dark HUD text retains natural stroke weight instead of losing
+    // 45% linear luminance and dark-on-light text does not bloat.
+    const GAMMA: f32 = 1.75;
+    const CONTRAST: f32 = 0.12;
     let mut table = [0; PREBLEND_TABLE];
     for (row, lut) in table.chunks_mut(256).enumerate() {
         let base = (row as u32) << 5;
@@ -539,11 +542,11 @@ fn preblend_table() -> [u8; PREBLEND_TABLE] {
 }
 
 /// The preblend table row (0..7) for a linear ink colour `rgb`, matching
-/// Skia's `computeLuminance` at gamma 1.2 (top 3 bits of 8).
+/// `preblend_table`'s gamma calibration (top 3 bits of 8).
 fn preblend_row(rgb: [f32; 3]) -> u32 {
-    let s = rgb.map(|v| og_core::color::linear_to_srgb(v).clamp(0.0, 1.0).powf(1.2));
+    let s = rgb.map(|v| og_core::color::linear_to_srgb(v).clamp(0.0, 1.0).powf(1.75));
     let luma = s[0] * 0.2126 + s[1] * 0.7152 + s[2] * 0.0722;
-    (((luma.powf(1.0 / 1.2) * 255.0).round() as u32) >> 5).min(7)
+    (((luma.powf(1.0 / 1.75) * 255.0).round() as u32) >> 5).min(7)
 }
 
 /// Its module: the library every shader may call, then ui_paint.wgsl.
@@ -1862,6 +1865,7 @@ impl PaintRenderer {
             let has_wipe = q.kind == PaintKind::Solid as u32
                 || q.kind == PaintKind::Gradient as u32
                 || q.kind == PaintKind::Border as u32
+                || q.kind == PaintKind::InsetShadow as u32
                 || q.kind == PaintKind::Path as u32;
             let mut g = PaintGpu {
                 // Border secondary side colour, or solid/gradient surface-mark tint hint
@@ -1942,10 +1946,16 @@ impl PaintRenderer {
                 // Carry `bg-clip-text` gradient index + 1 in `w[0]`.
                 g.w[0] = q.wipe[0];
                 if q.a != GlyphTier::Color as u32 {
-                    // Skia's 3-bit preblend luminance row, which a coverage
-                    // raster's and a distance field's coverage both go
-                    // through (g.k[2], the page, is bound, not read).
-                    g.k[2] = preblend_row([q.color[0], q.color[1], q.color[2]]);
+                    // Bits 0..2: preblend luminance row; bit 3 (8): skip preblend
+                    // for text shadows/glows; bit 4 (16): snap UVs for pixelated text.
+                    let mut flags = preblend_row([q.color[0], q.color[1], q.color[2]]);
+                    if q.wipe[1] > 0.5 {
+                        flags |= 8;
+                    }
+                    if q.wipe[2] > 0.5 {
+                        flags |= 16;
+                    }
+                    g.k[2] = flags;
                 }
                 wants = Some(PaintBind::Glyphs(q.a as u8, q.b as u16));
             } else if q.kind == PaintKind::Group as u32 {
@@ -2937,6 +2947,7 @@ impl PaintRenderer {
             scale,
             &inputs,
             false,
+            true,
         ) else {
             return 0;
         };
@@ -3059,6 +3070,7 @@ impl PaintRenderer {
                 origin,
                 scale,
                 &inputs,
+                true,
                 true,
             ) else {
                 return 0;
