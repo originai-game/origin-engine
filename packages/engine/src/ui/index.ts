@@ -19,19 +19,6 @@ export type { Accessor, Context, Signal } from "./signals.ts";
 import type { HostProps, UiChild, UiFrame, UiNode } from "./types.ts";
 export type { HostProps, UiChild, UiEvent, UiFrame, UiMaterialBinding, UiNode } from "./types.ts";
 export {
-  createUiTimeline,
-  type UiEaseFn,
-  type UiEaseName,
-  type UiStaggerFrom,
-  type UiStaggerOptions,
-  type UiTimeline,
-  type UiTimelineOptions,
-  type UiTimelinePosition,
-  type UiTimelineProps,
-  type UiTimelineTarget,
-  type UiTweenOptions,
-} from "./timeline.ts";
-export {
   parseRichMarkup,
   type ParsedRichMarkup,
   type RichCharFx,
