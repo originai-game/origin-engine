@@ -262,22 +262,13 @@ pub(crate) fn run_ui_registration(eng: &Engine, callback: Option<u32>) -> Result
     // flushes those names and must not look like a write by UI registration.
     crate::author::probe::flush_names(eng);
     let before = eng.world()?.world_hash();
-    // `flow`: the TypeScript runtime mounts the built-in FlowScreen first,
-    // unless project.ts's `flow.screen` says the game draws it.
-    let screen = eng
-        .state
-        .borrow()
-        .project
-        .as_ref()
-        .and_then(|p| p.flow.as_ref())
-        .is_some_and(|f| f.screen != Some(og_api::wire::ProjectFlowScreen::Game));
     // An absent callback on reload is still a registration pass: it disposes
     // the presentation IDs removed with the old GameDesc.ui.
     let result = call(
         eng,
         DISPATCH_UI,
         callback.unwrap_or(u32::MAX),
-        json!(if screen { "flow" } else { "" }),
+        json!(null),
     );
     let after = eng.world()?.world_hash();
     let result = if before == after {

@@ -423,7 +423,7 @@ pub enum ProjectProfile {
 
 /// Who draws the project's startup dialogue.
 pub enum ProjectFlowScreen {
-    /// The built-in FlowScreen.
+    /// No built-in screen ships: the game's UI draws the flow either way.
     engine,
     /// The game's own UI.
     game,

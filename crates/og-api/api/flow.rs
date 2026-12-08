@@ -443,7 +443,7 @@ pub fn start(
 ) -> Result<Entity> {
 }
 
-/// The flow project.ts's `flow` object started before GameDesc.start (the engine loads its dialogue, prepares it and starts it, and its FlowScreen draws it unless flow.screen is game): what a playable segment's game passes to og.flow.advance.
+/// The flow project.ts's `flow` object started before GameDesc.start (the engine loads its dialogue, prepares it and starts it; the game's UI draws it): what a playable segment's game passes to og.flow.advance.
 #[og::aliases("the game's flow, main flow, declared flow, story flow entity")]
 #[og::returns("Null without a `flow` line, or once og.flow.stop ended it.")]
 pub fn current(

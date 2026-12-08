@@ -66,7 +66,7 @@ const uiRegistrationReads = new Set([
   "og_i18n_locale", "og_i18n_t", "og_i18n_has",
   "og_i18n_format_number", "og_i18n_format_compact", "og_i18n_format_currency",
   "og_i18n_format_date", "og_i18n_format_time", "og_i18n_format_duration",
-  // What FlowScreen reads as it mounts.
+  // What a flow's UI reads as it mounts.
   "og_flow_current", "og_flow_view", "og_timeline_captions",
   // What a quest log reads as it mounts (useRead).
   "og_story_quest", "og_story_quests",

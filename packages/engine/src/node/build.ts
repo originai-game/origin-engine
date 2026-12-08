@@ -195,8 +195,7 @@ const ADOPT_SITES = `{
  * The files the game's entry reaches, as the bundler resolved its imports
  * (the bundle's metafile, `<out>.graph.json`): the game's own modules and
  * every engine module and string table it imports, by absolute path, with
- * the engine package's root, from each of `roots`: the entry, and the
- * built-in FlowScreen a project's `flow` line mounts. What else the bundle
+ * the engine package's root, from each of `roots`. What else the bundle
  * adds beside the entry (`tools`: the development inspector) is not the
  * game's, but the string tables it imports register at run time all the
  * same, so they join the files. The cook reads it to know
@@ -244,7 +243,6 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
   const gameRoot = projectRoot(absEntry) ?? dirname(absEntry);
   const checkedProject = readProject(gameRoot);
   const languages = new Set((checkedProject?.input.create?.lang ?? ["en"]).map((tag) => new Intl.Locale(tag).language));
-  const flowScreen: string | null = null;
   const localeTables = checkedProject ? readStringTableIndex(gameRoot) : [];
   const localeIds = new Map(localeTables.map(t => [resolve(gameRoot, t.path), t.id]));
   const engine = {
@@ -437,11 +435,7 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
       // build (minified) has no inspector.
       const inspector = (target === "web-live" || target === "web-code" || (target === "native" && !minify) ? 'import "@origingame/engine/ui/hot";\n' : "")
         + (target === "web-live" ? uiNamespaces().map(spec => `import ${JSON.stringify(spec)};`).join("\n") + "\n" : "")
-        + (minify ? "" : `import ${JSON.stringify(join(ENGINE_ROOT, "src/ui/inspector.tsx"))};\n`)
-        // project.ts's `flow`: the engine mounts the built-in FlowScreen, which only such a bundle carries.
-        + (flowScreen
-          ? `import { FlowScreen as __ogFlowScreen } from ${JSON.stringify(flowScreen)};\nimport { flowScreen as __ogFlowSlot } from "@origingame/engine/ui/rt";\n__ogFlowSlot.component = __ogFlowScreen;\n`
-          : "");
+        + (minify ? "" : `import ${JSON.stringify(join(ENGINE_ROOT, "src/ui/inspector.tsx"))};\n`);
       build.onLoad({ filter: /.*/, namespace: "og" }, (a) => ({
         contents:
           a.path === "worker"
@@ -493,7 +487,7 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
     if (maps.link !== false) text = `${text.replace(/\n*$/, "\n")}//# sourceMappingURL=${basename(mapFile)}\n`;
   } else rmSync(mapFile, { force: true });
   await Bun.write(out, text);
-  if (r.metafile) writeFileSync(`${out}.graph.json`, JSON.stringify(reached(r.metafile, flowScreen ? [absEntry, flowScreen] : [absEntry], minify ? [] : [join(ENGINE_ROOT, "src/ui/inspector.tsx")])));
+  if (r.metafile) writeFileSync(`${out}.graph.json`, JSON.stringify(reached(r.metafile, [absEntry], minify ? [] : [join(ENGINE_ROOT, "src/ui/inspector.tsx")])));
   const ms = +(performance.now() - t0).toFixed(1);
   bundleTrace("bundle-end", { ok: true, ms, bytes: new TextEncoder().encode(text).length, bundlerMs, jsxMs: +jsxMs.toFixed(1), jsxCount, cacheable });
   return { ok: true, out, bytes: new TextEncoder().encode(text).length, ms, ...(sourcemap ? { map: mapFile } : {}), ...(cacheInputs ? { cacheable } : {}) };

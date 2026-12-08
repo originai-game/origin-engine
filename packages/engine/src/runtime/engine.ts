@@ -14,9 +14,7 @@ import { rt } from "./state.ts";
 import { QueryImpl, learnBuild } from "./views.ts";
 import { rateOf, rates, uiReactor, uiReactors, worldFor, worlds } from "./world.ts";
 import { decodeWire, encodeWire } from "./wire.ts";
-import { disposeRenderer, mount, readUiState, renderers, runPresentationMounts } from "../ui/index.ts";
-import { flowScreen } from "../ui/rt.ts";
-import type { UiChild } from "../ui/types.ts";
+import { disposeRenderer, readUiState, renderers, runPresentationMounts } from "../ui/index.ts";
 import { disposeInspector, pumpInspector } from "../ui/inspector-host.ts";
 
 // ── the dispatcher ────────────────────────────────────────────────────────
@@ -88,17 +86,8 @@ function dispatchCall(kind: number, engine: number, id: number, query: number, t
     if (kind === DISPATCH_UI) {
       const errors: string[] = [];
       return registeringUi(errors, () => {
-        // "flow": project.ts's `flow`, drawn by the built-in FlowScreen under the game's own UI
-        // (a bundle of a project with the line holds it: node/build.ts).
         const result = uiReactor(world).registerPresentation(() => {
-          runPresentationMounts(engine, () => {
-            if (payload === "flow") {
-              const Screen = flowScreen.component;
-              if (!Screen) throw new Error("project.ts's `flow`: this bundle holds no FlowScreen; bundle the game with og (og run, og build), which adds it for a project with a flow object");
-              mount(world as unknown as Api.World, Screen as (props: Record<string, never>) => UiChild, {});
-            }
-            fn?.(world);
-          });
+          runPresentationMounts(engine, () => fn?.(world));
         });
         if (!result.ok) errors.push(result.reason);
         return errors.length > 0 ? refused(errors.join("\n")) : { ok: true, value: null };

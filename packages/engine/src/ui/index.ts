@@ -216,7 +216,7 @@ export function useViewport(): Accessor<Viewport> {
 export const renderers = new Map<number, Renderer>();
 /** Active unmount callbacks per world so Engine.destroy() tears down every mount cleanly. */
 const activeMounts = new Map<number, Set<() => void>>();
-/** Mounts created during GameDesc.ui / FlowScreen registration, unmounted on hot reload. */
+/** Mounts created during GameDesc.ui registration, unmounted on hot reload. */
 const presentationMounts = new Map<number, Set<() => void>>();
 let capturingPresentation: Set<() => void> | null = null;
 
