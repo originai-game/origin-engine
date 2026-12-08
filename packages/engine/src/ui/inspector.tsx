@@ -68,7 +68,7 @@ function Tool(props: { label: string; on?: boolean | undefined; quiet?: boolean 
       disabled={props.disabled}
       data-on={props.on}
       data-quiet={props.quiet}
-      class={`@Layout.content ${props.class ?? ""}`}
+      class={`flex-none ${props.class ?? ""}`}
       onPress={() => props.onPress()}
     >
       <Text class="whitespace-nowrap">{props.label}</Text>
@@ -80,7 +80,7 @@ function Tool(props: { label: string; on?: boolean | undefined; quiet?: boolean 
 function Chevron(props: { open: boolean }) {
   return (
     <Line
-      class="size-icon-xs @Layout.content stroke-fg-muted stroke-2"
+      class="size-icon-xs flex-none stroke-fg-muted stroke-2"
       viewBox={[14, 14]}
       points={props.open ? [3.4, 5.3, 7, 9, 10.6, 5.3] : [5.3, 3.4, 9, 7, 5.3, 10.6]}
     />
@@ -90,7 +90,7 @@ function Chevron(props: { open: boolean }) {
 /** A check box and its label. */
 function Check(props: { label: string; on: boolean; class?: string | undefined; onPress: () => void }) {
   return (
-    <Checkbox label={props.label} checked={props.on} class={`@Layout.text text-sm text-fg ${props.class ?? ""}`} onCheckedChange={() => props.onPress()}>
+    <Checkbox label={props.label} checked={props.on} class={`min-w-0 shrink text-sm text-fg ${props.class ?? ""}`} onCheckedChange={() => props.onPress()}>
       <Text class="truncate">{props.label}</Text>
     </Checkbox>
   );
@@ -133,13 +133,13 @@ export function Inspector(props: InspectorProps) {
         ref={(node) => send({ kind: "panel", value: node.id })}
         role="dialog"
         label="Inspector"
-        class="@container/inspector relative w-pane-sm max-w-full h-full @Layout.pane phone-portrait:h-auto phone-landscape:h-auto phone-portrait:max-h-2/3 phone-landscape:max-h-full self-end flex-col gap-sm p-md rounded-panel bg-linear-to-b from-layer-3 to-layer-1 inset-ring-hairline inset-ring-border shadow-panel text-fg pointer-events-auto data-collapsed:h-auto"
+        class="@container/inspector relative w-pane-sm max-w-full h-full flex-initial min-w-0 min-h-0 phone-portrait:h-auto phone-landscape:h-auto phone-portrait:max-h-2/3 phone-landscape:max-h-full self-end flex-col gap-sm p-md rounded-panel bg-linear-to-b from-layer-3 to-layer-1 inset-ring-hairline inset-ring-border shadow-panel text-fg pointer-events-auto data-collapsed:h-auto"
         data-collapsed={collapsed()}
       >
         <View class="flex-row flex-wrap items-center gap-xs">
           <Text class="text-base font-semibold whitespace-nowrap">Inspector</Text>
           <Tool label={v().key} quiet tip={v().keyTip} onPress={() => click("Key")} />
-          <View class="@Layout.viewport" />
+          <View class="flex-auto min-w-0 min-h-0" />
           <Text class="text-xs text-fg-muted">Memory only</Text>
           <Tool label={collapsed() ? "Expand" : "Collapse"} quiet onPress={() => collapsed.set(!collapsed())} />
           <Tool label="Close" quiet onPress={() => click("Close")} />
@@ -150,7 +150,7 @@ export function Inspector(props: InspectorProps) {
           <Tool label={v().paused ? "Play" : "Pause"} onPress={() => click("Clock")} />
           <Tool label="Step" disabled={!v().paused} tip="Advance one tick while paused" onPress={() => click("Step")} />
           <Tool label={v().picking ? "Picking…" : "Pick"} on={v().picking} tip="Select what is under the next click in the game" onPress={() => click("Pick")} />
-          <View class="@Layout.viewport" />
+          <View class="flex-auto min-w-0 min-h-0" />
           <Tool label="Undo" disabled={!v().canUndo} tip="Undo the last edit (Ctrl+Z)" onPress={() => click("Undo")} />
           <Tool label="Redo" disabled={!v().canRedo} tip="Redo (Ctrl+Shift+Z)" onPress={() => click("Redo")} />
         </View>
@@ -160,7 +160,7 @@ export function Inspector(props: InspectorProps) {
               <Tab
                 value={tab()[0]}
                 label={tab()[1]}
-                class="@Layout.fill"
+                class="flex-1 min-w-0 min-h-0"
               >
                 <Text>{tab()[1]}</Text>
               </Tab>
@@ -175,12 +175,12 @@ export function Inspector(props: InspectorProps) {
           onChange={(e) => changed("input", e.value)}
         />
         <Show when={v().tab === "entities" || v().tab === "ui"}>
-          <Scroll role="tree" label={v().tab === "ui" ? "UI nodes" : "Entities"} class="max-h-art @Layout.pane" contentClass="flex-col" onScroll={tree.onScroll}>
+          <Scroll role="tree" label={v().tab === "ui" ? "UI nodes" : "Entities"} class="max-h-art flex-initial min-w-0 min-h-0" contentClass="flex-col" onScroll={tree.onScroll}>
             <ListWindow each={v().tree} virtual={tree} key={(r) => r.id}>
               {(r, _index, measure) => (
-                <View onLayout={measure} class="flex-row items-center gap-xs @Layout.content" style={{ paddingStart: `${r().depth}em` }}>
-                  <Show when={r().fold !== "leaf"} fallback={<View class="size-icon @Layout.content" />}>
-                    <Button variant="ghost" size="sm" label={r().label} class="@Layout.content px-xs" onPress={() => click("Fold", r().id)}>
+                <View onLayout={measure} class="flex-row items-center gap-xs flex-none" style={{ paddingStart: `${r().depth}em` }}>
+                  <Show when={r().fold !== "leaf"} fallback={<View class="size-icon flex-none" />}>
+                    <Button variant="ghost" size="sm" label={r().label} class="flex-none px-xs" onPress={() => click("Fold", r().id)}>
                       <Chevron open={r().fold === "open"} />
                     </Button>
                   </Show>
@@ -190,19 +190,19 @@ export function Inspector(props: InspectorProps) {
                     selected={r().selected}
                     data-on={r().selected}
                     data-unnamed={!r().named}
-                    class="@Layout.viewport justify-start text-start data-unnamed:text-fg-muted data-on:bg-layer-3 data-on:border-s-thick data-on:border-accent"
+                    class="flex-auto min-w-0 min-h-0 justify-start text-start data-unnamed:text-fg-muted data-on:bg-layer-3 data-on:border-s-thick data-on:border-accent"
                     onPress={() => click("Label", r().id)}
                   >
                     <Text class="truncate">{r().label}</Text>
                   </Button>
                   <Show when={r().children > 0}>
-                    <Text class="@Layout.content px-1 text-xs text-fg-subtle">{r().children}</Text>
+                    <Text class="flex-none px-1 text-xs text-fg-subtle">{r().children}</Text>
                   </Show>
                 </View>
               )}
             </ListWindow>
           </Scroll>
-          <View class="h-line @Layout.content bg-border" />
+          <View class="h-line flex-none bg-border" />
         </Show>
         <Show when={v().tab === "ui"}>
           <View class="flex-col gap-xs">
@@ -227,20 +227,20 @@ export function Inspector(props: InspectorProps) {
           <Show when={v().tab === "entities"}>
             <Show when={v().head.id !== ""}>
               <View class="flex-row items-center gap-1">
-                <Text class="@Layout.viewport truncate text-sm">{v().head.id}</Text>
+                <Text class="flex-auto min-w-0 min-h-0 truncate text-sm">{v().head.id}</Text>
                 <Text class="text-xs text-fg-subtle">{v().head.raw}</Text>
               </View>
             </Show>
             <Show when={v().prefab.what !== ""}>
               <View class="flex-row items-center gap-1">
-                <Text class="@Layout.viewport truncate text-xs text-info">{v().prefab.what}</Text>
+                <Text class="flex-auto min-w-0 min-h-0 truncate text-xs text-info">{v().prefab.what}</Text>
                 <Tool label="Revert all" quiet disabled={v().prefab.none} tip="Reset live fields to the cooked prefab; source files stay unchanged" onPress={() => click("RevertAll")} />
               </View>
             </Show>
             <For each={v().overrides} key={(o) => o.id}>
               {(o) => (
                 <View class="flex-row items-center gap-xs ps-md">
-                  <Text class="@Layout.viewport truncate text-sm text-fg-muted">{o().text}</Text>
+                  <Text class="flex-auto min-w-0 min-h-0 truncate text-sm text-fg-muted">{o().text}</Text>
                   <Tool label="Revert" quiet tip="Reset this live field only; source files stay unchanged" onPress={() => click("Revert", o().id)} />
                 </View>
               )}
@@ -248,49 +248,49 @@ export function Inspector(props: InspectorProps) {
           </Show>
           <For each={v().sections} key={(s) => s.id}>
             {(s) => (
-              <View class="flex-col gap-1 @Layout.content">
+              <View class="flex-col gap-1 flex-none">
                 <Button variant="ghost" size="sm" label={s().name} expanded={s().open} class="justify-start bg-well" onPress={() => click("Section", s().id)}>
                   <Chevron open={s().open} />
-                  <Text class="@Layout.viewport truncate">{s().name}</Text>
+                  <Text class="flex-auto min-w-0 min-h-0 truncate">{s().name}</Text>
                 </Button>
                 <For each={s().fields} key={(f) => f.id}>
                   {(f) => (
-                    <View class="flex-col @Layout.content">
+                    <View class="flex-col flex-none">
                       <View class="flex-row flex-wrap items-center gap-xs min-h-row">
-                        <View data-on={f().mark} class="size-dot-lg @Layout.content rounded-capsule data-on:bg-fg" />
+                        <View data-on={f().mark} class="size-dot-lg flex-none rounded-capsule data-on:bg-fg" />
                         <Text
                           data-override={f().tone === "override"}
                           data-flash={f().tone === "flash"}
-                          class="w-action @Layout.content @max-md/inspector:w-full whitespace-normal text-xs text-fg-muted data-override:text-info data-flash:text-warn"
+                          class="w-action flex-none @max-md/inspector:w-full whitespace-normal text-xs text-fg-muted data-override:text-info data-flash:text-warn"
                           description={f().doc}
                         >
                           {f().name}
                         </Text>
                         <Show when={f().editor === "slider"}>
-                          <Slider class="@Layout.action.intrinsic" label={f().name} value={f().value} min={f().min} max={f().max} step={f().step} onValueChange={(value) => changed("value", value, f().id)} />
+                          <Slider class="flex-auto" label={f().name} value={f().value} min={f().min} max={f().max} step={f().step} onValueChange={(value) => changed("value", value, f().id)} />
                         </Show>
                         <Show when={f().editor === "check"}>
-                          <Check class="@Layout.action.intrinsic" label={f().name} on={f().on} onPress={() => changed("checked", !f().on, f().id)} />
+                          <Check class="flex-auto" label={f().name} on={f().on} onPress={() => changed("checked", !f().on, f().id)} />
                         </Show>
                         <Show when={f().editor === "pick"}>
-                          <Select class="@Layout.action.intrinsic" label={f().name} value={f().choice} options={f().options.map((value) => ({ value, label: value }))} onValueChange={(value) => changed("current", value, f().id)} />
+                          <Select class="flex-auto" label={f().name} value={f().choice} options={f().options.map((value) => ({ value, label: value }))} onValueChange={(value) => changed("current", value, f().id)} />
                         </Show>
                         <Show when={f().editor === "link"}>
-                          <Button variant="ghost" size="sm" role="link" label={f().text} description="Select this entity" class="@Layout.action.intrinsic justify-start text-info" onPress={() => click("Link", f().id)}>
+                          <Button variant="ghost" size="sm" role="link" label={f().text} description="Select this entity" class="flex-auto justify-start text-info" onPress={() => click("Link", f().id)}>
                             <Text class="truncate">{f().text}</Text>
                           </Button>
                         </Show>
                         <Show when={f().editor === "value"}>
-                          <Text class="@Layout.viewport truncate text-xs text-fg-subtle">{f().text}</Text>
+                          <Text class="flex-auto min-w-0 min-h-0 truncate text-xs text-fg-subtle">{f().text}</Text>
                         </Show>
                         <Show when={f().swatch !== ""}>
-                          <View class="size-icon @Layout.content rounded-control inset-ring-hairline inset-ring-border" style={{ backgroundColor: f().swatch }} />
+                          <View class="size-icon flex-none rounded-control inset-ring-hairline inset-ring-border" style={{ backgroundColor: f().swatch }} />
                         </Show>
                         <For each={f().parts} key={(p) => p.id}>
                           {(p) => (
                             <Input
                               data-narrow={f().editor === "slider"}
-                              class="@Layout.fill py-1 px-1.5 rounded-control bg-well inset-ring-hairline inset-ring-border text-sm text-fg data-narrow:@Layout.pane data-narrow:w-lg"
+                              class="flex-1 min-w-0 min-h-0 py-1 px-1.5 rounded-control bg-well inset-ring-hairline inset-ring-border text-sm text-fg data-narrow:flex-initial min-w-0 min-h-0 data-narrow:w-lg"
                               label={`${f().name} ${p().hint}`}
                               placeholder={p().hint}
                               value={p().text}
@@ -311,7 +311,7 @@ export function Inspector(props: InspectorProps) {
           </For>
           <For each={v().lines} key={(l) => l.id}>
             {(l) => (
-              <Text data-head={l().kind === "head"} data-muted={l().kind === "muted"} class="@Layout.content text-xs text-fg data-head:text-sm data-muted:text-fg-muted">{l().text}</Text>
+              <Text data-head={l().kind === "head"} data-muted={l().kind === "muted"} class="flex-none text-xs text-fg data-head:text-sm data-muted:text-fg-muted">{l().text}</Text>
             )}
           </For>
         </Scroll>
@@ -320,13 +320,13 @@ export function Inspector(props: InspectorProps) {
             <Tool label="Move" on={v().mode === "translate"} tip="Move along an axis or a plane (W); Ctrl snaps to 0.5" onPress={() => click("Move")} />
             <Tool label="Rotate" on={v().mode === "rotate"} tip="Turn about an axis or the view (E); Ctrl snaps to 15°" onPress={() => click("Rotate")} />
             <Tool label="Scale" on={v().mode === "scale"} tip="Scale along the entity's own axes, or all from the centre (R); Ctrl snaps to 0.1" onPress={() => click("Scale")} />
-            <View class="@Layout.viewport" />
+            <View class="flex-auto min-w-0 min-h-0" />
             <Tool label={v().space} quiet tip="Move and rotate along the world's axes or the entity's own" onPress={() => click("Space")} />
           </View>
         </Show>
         <View class="flex-row items-center gap-2">
-          <Text class="@Layout.content text-xs text-fg-subtle">{v().clock}</Text>
-          <Text class="@Layout.viewport truncate text-sm text-fg-muted">{v().status}</Text>
+          <Text class="flex-none text-xs text-fg-subtle">{v().clock}</Text>
+          <Text class="flex-auto min-w-0 min-h-0 truncate text-sm text-fg-muted">{v().status}</Text>
         </View>
         </Scroll>
         </Show>

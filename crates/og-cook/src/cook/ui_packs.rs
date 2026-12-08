@@ -47,7 +47,7 @@ pub(crate) fn fonts(
     languages.extend(
         sources
             .iter()
-            .filter(|s| !s.rel.starts_with("@ui/") && !s.rel.starts_with("@ui-recipes/"))
+            .filter(|s| !s.rel.starts_with("@ui/"))
             .filter_map(|s| s.strings.as_ref().map(|t| t.locale.clone())),
     );
     let text = super::font::game_text(sources, &languages, code);

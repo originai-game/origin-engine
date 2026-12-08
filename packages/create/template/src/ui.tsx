@@ -1,7 +1,6 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
-import { Show, Text, View, mount, packClass, t, useStore, type UiChild } from "@origingame/engine/ui";
-import { Button, HudDock, HudStage, MenuEntry, MenuList, ScreenHold, ScreenStage, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
-import { SettingsPanel, Wordmark } from "@origingame/engine/ui/game";
+import { Show, Text, View, mount, t, useStore, type UiChild } from "@origingame/engine/ui";
+import { Button, MenuEntry, MenuList, SafeFrame, Select, Slider, Switch, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
 import { gameConfig } from "./game-config.ts";
 import screenRoutes from "./screens.tsx";
 import "./locales.ts";
@@ -103,14 +102,15 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
     world,
     () => (
       <Show when={useStore(stores.stack)().at(-1) === "playing"}>
-        <HudStage touch={playingTouch}>
-          <HudDock slot="pause" fallbackZone="top-end" order={-10}>
-            <Button class="hidden pointer-coarse:flex" onPress={() => sendCommand(world, "pause")} label={t("game.paused")}>
+        <SafeFrame class="flex-col justify-between p-5">
+          <View class="flex-row justify-end">
+            <Button class="hidden pointer-coarse:flex pointer-events-auto" onPress={() => sendCommand(world, "pause")} label={t("game.paused")}>
               <Text>{t("game.paused")}</Text>
             </Button>
-          </HudDock>
+          </View>
           {playingHud?.()}
-        </HudStage>
+          {playingTouch?.()}
+        </SafeFrame>
       </Show>
     ),
     {},
@@ -125,13 +125,9 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
       const open = (name: string) => stack().includes(name);
       const layer = (name: string) => (view() === name ? "absolute inset-0" : "hidden");
       const names = gameConfig.languageNames as Record<string, string>;
-      const tagOf = (label: string) => gameConfig.lang.find((l) => names[l] === label) ?? label;
       const resume = () => sendCommand(world, "resume");
       return (
         <View class="absolute inset-0 overflow-hidden" focusGroup="wrap" focusMemory label={gameConfig.name}>
-          <Show when={stack().includes("playing") && view() !== "playing"}>
-            <ScreenHold />
-          </Show>
           {Object.entries(screenRoutes).map(([name, Screen]) => (
             <Show when={open(name)}>
               <View class={layer(name)} modal focusGroup="stop" focusMemory onAction={{ back: () => sendCommand(world, "back") }}>
@@ -140,55 +136,51 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
             </Show>
           ))}
           <Show when={open("title")}>
-            <View class={layer("title")} modal focusGroup="stop" focusMemory>
-              <ScreenStage stageClass="@container/stage" screen="title" keyArt="scene" veil="side" mainClass="items-start justify-center gap-y-2xl">
-                <Wordmark name={gameConfig.name} align="start" size="hero" />
-                <MenuList label={gameConfig.name} wrap>
-                  <MenuEntry id="start" label={t("game.start")} autofocus onPress={() => sendCommand(world, "start")} />
-                  <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
-                </MenuList>
-              </ScreenStage>
+            <View class={`${layer("title")} flex-col justify-center items-start px-14 gap-8 bg-linear-to-r from-black/75 via-black/40 to-transparent`} modal focusGroup="stop" focusMemory>
+              <Text role="heading" level={1} class="font-display text-5xl font-bold tracking-wider text-zinc-50">{gameConfig.name}</Text>
+              <MenuList label={gameConfig.name} wrap>
+                <MenuEntry id="start" label={t("game.start")} autofocus onPress={() => sendCommand(world, "start")} />
+                <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
+              </MenuList>
             </View>
           </Show>
           <Show when={open("paused")}>
-            <View class={layer("paused")} modal focusGroup="stop" focusMemory>
-              <ScreenStage stageClass="@container/stage" screen="paused" veil="side" mainClass="items-start justify-center gap-y-xl" onAction={{ back: resume, start: resume }}>
-                <Text role="heading" level={1} class={`text-display-xl ${packClass("Screen", "heading")}`}>{t("game.paused")}</Text>
-                <MenuList wrap label={t("game.paused")}>
-                  <MenuEntry id="resume" label={t("game.resume")} size="md" autofocus onPress={resume} />
-                  <MenuEntry id="settings" label={t("game.settings")} size="md" onPress={() => showScreen(world, "settings")} />
-                  <MenuEntry id="quit" label={t("game.quit")} size="md" danger minor onPress={() => screens.go(world, "title")} />
-                </MenuList>
-              </ScreenStage>
+            <View class={`${layer("paused")} flex-col justify-center items-start px-14 gap-8 backdrop-blur-md bg-black/60`} modal focusGroup="stop" focusMemory onAction={{ back: resume, start: resume }}>
+              <Text role="heading" level={1} class="font-display text-4xl font-bold tracking-wider text-zinc-50">{t("game.paused")}</Text>
+              <MenuList wrap label={t("game.paused")}>
+                <MenuEntry id="resume" label={t("game.resume")} size="md" autofocus onPress={resume} />
+                <MenuEntry id="settings" label={t("game.settings")} size="md" onPress={() => showScreen(world, "settings")} />
+                <MenuEntry id="quit" label={t("game.quit")} size="md" danger minor onPress={() => screens.go(world, "title")} />
+              </MenuList>
             </View>
           </Show>
           <Show when={open("settings")}>
-            <View class={layer("settings")} modal focusGroup="stop" focusMemory>
-              <SettingsPanel
-                note=""
-                pages={[{ id: "general", name: t("game.general") }]}
-                page="general"
-                pending={false}
-                entries={[
-                  ...(["volume", "music", "effects"] as const).map((id) => ({
-                    id,
-                    page: "general",
-                    name: t(`game.${id}`),
-                    description: t(`game.${id}.about`),
-                    kind: "range" as const,
-                    value: settings()[id],
-                    min: 0,
-                    max: 1,
-                    step: 0.05,
-                  })),
-                  { id: "textScale", page: "general", name: t("game.textScale"), description: t("game.textScale.about"), kind: "range", value: settings().textScale, min: 1, max: 1.5, step: 0.1, format: (v) => `${Math.round(v * 100)}%` },
-                  { id: "reducedMotion", page: "general", name: t("game.reducedMotion"), description: t("game.reducedMotion.about"), kind: "toggle", value: settings().reducedMotion },
-                  { id: "language", page: "general", name: t("game.language"), description: t("game.language.about"), kind: "select", value: names[settings().language] ?? settings().language, options: gameConfig.lang.map((l) => names[l] ?? l) },
-                ]}
-                onChange={(_, id, val) => applySettings(world, { ...settings(), [id]: id === "language" ? tagOf(String(val)) : val })}
-                onDefaults={() => applySettings(world, defaultSettings())}
-                onBack={() => sendCommand(world, "back")}
-              />
+            <View class={`${layer("settings")} flex-col items-center justify-center p-8 backdrop-blur-md bg-black/65`} modal focusGroup="stop" focusMemory onAction={{ back: () => sendCommand(world, "back") }}>
+              <View class="w-[520px] max-w-full flex-col gap-5 p-6 rounded-lg backdrop-blur-md bg-zinc-950/90 border border-white/15 shadow-overlay">
+                <Text role="heading" level={1} class="font-display text-2xl font-semibold text-zinc-50">{t("game.settings")}</Text>
+                <View class="flex-col gap-3">
+                  {(["volume", "music", "effects"] as const).map((id) => (
+                    <View class="flex-col gap-1">
+                      <Text class="text-sm text-zinc-300">{t(`game.${id}`)}</Text>
+                      <Slider value={settings()[id]} min={0} max={1} step={0.05} label={t(`game.${id}`)} formatValue={(v) => `${Math.round(v * 100)}%`} onValueChange={(v) => applySettings(world, { ...settings(), [id]: v })} />
+                    </View>
+                  ))}
+                  <Switch checked={settings().reducedMotion} onCheckedChange={(v) => applySettings(world, { ...settings(), reducedMotion: v })}>{t("game.reducedMotion")}</Switch>
+                  <View class="flex-row items-center justify-between gap-4">
+                    <Text class="text-sm text-zinc-300">{t("game.language")}</Text>
+                    <Select
+                      class="w-48"
+                      value={settings().language}
+                      options={gameConfig.lang.map((l) => ({ value: l, label: names[l] ?? l }))}
+                      onValueChange={(v) => applySettings(world, { ...settings(), language: v })}
+                    />
+                  </View>
+                </View>
+                <View class="flex-row items-center justify-between pt-2 border-t border-white/10">
+                  <Button variant="ghost-muted" onPress={() => applySettings(world, defaultSettings())}>{t("game.defaults")}</Button>
+                  <Button variant="primary" onPress={() => sendCommand(world, "back")}>{t("game.back")}</Button>
+                </View>
+              </View>
             </View>
           </Show>
         </View>

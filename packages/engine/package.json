@@ -54,11 +54,6 @@
       "types": "./src/ui/controls/index.tsx",
       "default": "./src/ui/controls/index.tsx"
     },
-    "./ui/game": {
-      "types": "./src/ui/game/index.tsx",
-      "default": "./src/ui/game/index.tsx"
-    },
-    "./ui/components/*": "./src/ui/components/*",
     "./ui/controls/*": "./src/ui/controls/*",
     "./ui/layout/*": "./src/ui/layout/*",
     "./ui/rt": {

@@ -13,14 +13,11 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
 
-/// Tiered built-in component barrels: `(barrel_dir, import_specifier)`.
-const BARRELS: &[(&str, &str)] = &[
-    (
-        "packages/engine/src/ui/controls",
-        "@origingame/engine/ui/controls",
-    ),
-    ("packages/engine/src/ui/game", "@origingame/engine/ui/game"),
-];
+/// Built-in UI control barrel: `(barrel_dir, import_specifier)`.
+const BARRELS: &[(&str, &str)] = &[(
+    "packages/engine/src/ui/controls",
+    "@origingame/engine/ui/controls",
+)];
 
 /// One prop or field: its name, whether it may be left out, its type as
 /// written and its doc comment.
@@ -386,7 +383,7 @@ fn parse_component(
     Ok(Some(Component {
         name: name.to_string(),
         file,
-        import: "@origingame/engine/ui/game".into(),
+        import: "@origingame/engine/ui/controls".into(),
         kit,
         doc,
         props,

@@ -1,33 +1,18 @@
-import { For, Show, Text, View, createChange, createDetails, createRange, definePrimitive, formatNumber, packClass, type ChangeDetails, type ChangeOptions, type ChangeReason, type UiChild } from "@origingame/engine/ui";
+import { For, Show, Text, View, createChange, createDetails, createRange, definePrimitive, formatNumber, type ChangeDetails, type ChangeOptions, type ChangeReason, type UiChild } from "@origingame/engine/ui";
 
 export interface SliderOptions {
-  /** The value, from `min` to `max`. Given, the game owns it: a press, a drag or a key reports the next one with `onValueChange`. Left out, the slider keeps its own, from `defaultValue`. */
   value?: number | undefined;
-  /** Its first value when the slider keeps its own (no `value`). Default `min`. */
   defaultValue?: number | undefined;
-  /** The low end of the range; default 0. */
   min?: number | undefined;
-  /** The high end of the range; default 100. */
   max?: number | undefined;
-  /** What the value snaps to, and what one arrow key moves it by; default 1, as is anything not above 0. */
   step?: number | undefined;
-  /** It cannot be changed, and its track and thumb take `disabled:` styles. Default false. */
   disabled?: boolean | undefined;
-  /** The value it asks for, snapped to the step, as often as it changes during a drag. */
   onValueChange?: ((value: number, details: ChangeDetails) => void) | undefined;
-  /** The change ended (the pointer lifted, a key's step done): the value it ended at, once. */
   onValueCommit?: ((value: number, details: ChangeDetails) => void) | undefined;
 }
 
 const finite = (v: number | undefined, or: number) => (v !== undefined && Number.isFinite(v) ? v : or);
 
-/**
- * The slider's primitive (ui-sdk's `sliderPrimitive`): `Root` (role
- * slider, full width by default, with `focus-visible:@Focus.ring` and an
- * inset so the thumb never clips at 0% or 100%), `Track`, `Range`,
- * `Segment` (a notch, `data-passed` once the fill reaches it) and
- * `Thumb`, positioned with logical `start:` for right-to-left.
- */
 const SliderPrimitive = definePrimitive({
   name: "Slider",
   options: { value: "number", defaultValue: "number", min: "number", max: "number", step: "number", disabled: "boolean", onValueChange: "callback", onValueCommit: "callback" },
@@ -57,15 +42,16 @@ const SliderPrimitive = definePrimitive({
     };
   },
   slots: (slot) => ({
-    root: slot({ class: "px-3 group/slider flex-row items-center min-h-control-lg rounded-control focus-visible:@Focus.ring", use: (api) => [api.track] }),
-    track: slot({ attrs: (s) => ({ disabled: s.disabled }) }),
-    range: slot({ class: "start-0", attrs: (_s, p) => ({ style: { width: `${p.api.share() * 100}%` } }) }),
+    root: slot({ class: "px-2.5 group/slider flex-row items-center min-h-10 rounded-md focus-visible:outline-2 focus-visible:outline-amber-400/80 disabled:opacity-40", use: (api) => [api.track] }),
+    track: slot({ class: "relative w-full h-2 rounded-full bg-black/55 border border-white/10", attrs: (s) => ({ disabled: s.disabled }) }),
+    range: slot({ class: "absolute inset-y-0 start-0 rounded-full bg-amber-400", attrs: (_s, p) => ({ style: { width: `${p.api.share() * 100}%` } }) }),
     segment: slot<{ value: string; at: number; passed: boolean }>({
+      class: "absolute inset-y-0 w-px bg-black/50 pointer-events-none",
       state: (_s, p) => ({ passed: p.props.passed }),
       attrs: (_s, p) => ({ hidden: true, style: { start: `${p.props.at * 100}%` } }),
     }),
     thumb: slot({
-      class: "rtl:translate-x-1/2 group-focus-visible/slider:scale-110",
+      class: "absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rtl:translate-x-1/2 size-4 rounded-full bg-zinc-100 border border-white/60 shadow-plate group-hover/slider:scale-110 group-focus-visible/slider:scale-110 transition duration-100",
       attrs: (s, p) => ({ disabled: s.disabled, style: { start: `${p.api.share() * 100}%` } }),
     }),
   }),
@@ -73,21 +59,13 @@ const SliderPrimitive = definePrimitive({
 });
 
 export interface SliderProps extends SliderOptions {
-  /** A stable id: the probe's `#id`, and with no `value` its own value is checkpointed. */
   id?: string | undefined;
-  /** What a screen reader calls it ("Music volume"). */
   label?: string | undefined;
-  /** The value as words for screen readers ("80%"); the readout shows it too, over `formatValue`. Empty or absent: the number. */
   valueText?: string | undefined;
-  /** How many segments notches cut the track into, at most 40: by default one per step when there are 2 to 20 steps, else ten; `0` or `1` for a plain track. */
   segments?: number | undefined;
-  /** Draw a centre notch (`true` uses `0` when `min < 0 < max`, else the midpoint; or an explicit origin) and fill from it: a bias, a balance. */
   centerMark?: boolean | number | undefined;
-  /** Where the value shows: `inline` (the default) a big figure after the track, `bubble` over the thumb while it is dragged or focused, `none` when the document shows it. */
   readout?: "inline" | "bubble" | "none" | undefined;
-  /** How the readout writes the value, when `valueText` does not say it; default grouped digits (1,234). */
   formatValue?: ((value: number) => string) | undefined;
-  /** Classes of the document that uses it, after its own; given, they replace its default `w-full`. */
   class?: string | undefined;
 }
 
@@ -102,17 +80,6 @@ function segmentFractions(segments: number | undefined, min: number, max: number
   return n < 2 ? [] : Array.from({ length: n - 1 }, (_, i) => (i + 1) / n!);
 }
 
-/**
- * Lets the player set a number within a range (a volume, a field of view, a balance) by dragging along a track or stepping it, holding the chosen value.
- * A value picked along a track, as a game's options screen draws it: a
- * framed recessed track cut into segments, its gold fill lit from its
- * start (or from its `centerMark`) to an upright steel plate thumb with a
- * grip that turns gold while focused, and the value as a big figure beside
- * it (`readout`). Hold-accelerated keys and d-pad step
- * it; it fills its width, inset so the thumb never clips.
- *
- * Also known as: range slider, volume slider, scrubber, track bar, fader, setting slider.
- */
 export function Slider(props: SliderProps): UiChild {
   const inst = SliderPrimitive.use(() => props);
   const marks = () => segmentFractions(props.segments, inst.api.min(), inst.api.max(), inst.api.step());
@@ -151,21 +118,18 @@ export function Slider(props: SliderProps): UiChild {
           </For>,
           <Show when={centerFraction() !== null}>
             <View
-              class={`absolute inset-y-0 w-line-thick -translate-x-1/2 rtl:translate-x-1/2 pointer-events-none ${packClass("Slider", "center")}`}
+              class="absolute inset-y-0 w-0.5 -translate-x-1/2 rtl:translate-x-1/2 pointer-events-none bg-white/50"
               style={{ start: `${(centerFraction() ?? 0.5) * 100}%` }}
             />
           </Show>,
           inst.part("thumb", {
-            children: [
-              <View class={packClass("Slider", "grip")} />,
+            children: (
               <Show when={readout() === "bubble"}>
-                <View
-                  class={`absolute bottom-full start-1/2 -translate-x-1/2 mb-2 pointer-events-none transition duration-instant ease-out starting:opacity-0 starting:scale-90 hidden group-data-dragging/slider:flex group-focus-visible/slider:flex ${packClass("Slider", "bubble")}`}
-                >
+                <View class="absolute bottom-full start-1/2 -translate-x-1/2 mb-2 px-2 py-0.5 rounded bg-zinc-950/92 border border-white/15 text-xs font-mono text-zinc-100 shadow-plate pointer-events-none hidden group-data-dragging/slider:flex group-focus-visible/slider:flex">
                   <Text class="whitespace-nowrap">{formatted()}</Text>
                 </View>
-              </Show>,
-            ],
+              </Show>
+            ),
           }),
         ],
       }),
@@ -173,25 +137,10 @@ export function Slider(props: SliderProps): UiChild {
 
   return (
     <Show when={readout() === "inline"} fallback={<View class={`flex-row items-center ${props.class ?? "w-full"}`}>{sliderRoot("grow min-w-0")}</View>}>
-      <View class={`flex-row items-center gap-md ${props.class ?? "w-full"}`}>
+      <View class={`flex-row items-center gap-3 ${props.class ?? "w-full"}`}>
         {sliderRoot("grow min-w-0")}
-        <Text class={packClass("Slider", "value")} hidden>{formatted()}</Text>
+        <Text class="min-w-12 text-end text-sm font-mono tabular-nums text-zinc-200" hidden>{formatted()}</Text>
       </View>
     </Show>
   );
 }
-
-const change = () => {};
-
-/** The gallery mounts it inside a panel, where a game puts it. */
-export const ground = "panel";
-
-export const fixtures: Record<string, Partial<SliderProps>> = {
-  volume: { value: 70, label: "Music volume", valueText: "70%", onValueChange: change, class: "w-pane-xs" },
-  stepped: { value: 3, min: 1, max: 5, step: 1, label: "Enemy aggression", formatValue: (v) => ["", "Passive", "Calm", "Alert", "Fierce", "Brutal"][v] ?? "", onValueChange: change, class: "w-pane-xs" },
-  bubble: { value: 90, min: 60, max: 120, step: 1, readout: "bubble", label: "Field of view", formatValue: (v) => `${v}°`, onValueChange: change, class: "w-pane-xs" },
-  bipolar: { value: 18, min: -50, max: 50, step: 1, centerMark: true, label: "Audio balance", onValueChange: change, class: "w-pane-xs" },
-  empty: { value: 0, label: "Screen shake", valueText: "Off", onValueChange: change, class: "w-pane-xs" },
-  full: { value: 100, label: "Brightness", valueText: "100%", onValueChange: change, class: "w-pane-xs" },
-  disabled: { value: 40, label: "Voice chat volume", valueText: "40%", disabled: true, onValueChange: change, class: "w-pane-xs" },
-};

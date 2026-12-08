@@ -9,9 +9,9 @@ Everything you edit is TypeScript; never write Rust.
 
 ## UI & State
 
-- **Tiered imports**: `@origingame/engine/ui` (core primitives, signals, hooks, behaviors), `@origingame/engine/ui/controls` (controls & layout), `@origingame/engine/ui/game` (cross-genre HUD/world/panels). Genre recipes (`LapHud`, `SkillTreePanel`, `FlowShell`, …) copy via `og add ui <recipe>`.
+- **UI imports**: `@origingame/engine/ui` (9 host primitives `View`, `Text`, `Image`, `Icon`, `Scroll`, `Line`, `Path`, `Effect`, `Input`, plus `useTexture`, `mount`, signals, hooks, behaviors) and `@origingame/engine/ui/controls` (`SafeFrame`, `Pressable`, `Button`, `InputGlyph`, `Slider`, `Switch`, `Checkbox`, `Tabs`/`Tab`, `Select`, `MenuList`/`MenuEntry`, `Dialog`, `Tooltip`, `Progress`, `TextField`/`TextArea`, `RichText`, `Viewport3D`, `WorldAnchor`, `defineScreenStack`).
 - **State boundary**: read simulation state directly via `useRecord("player", og.Health)` / `useResource(Score)` (O(1) 0-FFI on idle ticks); keep `useStore` strictly for UI session state (`StateScope::Session`).
-- **Tokens**: use `bg`, `bg-subtle`, `layer-1`..`layer-4`, `hover`, `pressed`, and semantic roles; customize colours in `project.ts` `ui.seeds` or `file.theme`.
+- **Styling**: compose bespoke game UI directly with Tailwind classes, game fonts (`font-display`, `font-serif`, `font-sans`, `font-pixel`, `font-mono`), GPU SDF corners (`corner-cut-*`, `corner-notch-*`, `corner-pixel-*`), frosted 3D glass (`backdrop-blur-*`), and direct `<View frame={{ src, slice, width, fill, contentInset, fillInset }} />` nine-slice artwork.
 - Optional screen routes register in `src/screens.tsx` via `og add screen <name>` and open with `showScreen(world, name)`.
 
 ## Commands & Rules

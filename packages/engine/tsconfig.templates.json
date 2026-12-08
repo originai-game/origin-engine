@@ -6,9 +6,8 @@
   },
   "include": [
     "types/ui/assets.d.ts",
-    "types/ui/pack-slots.d.ts",
-    "src/ui/components/**/*.tsx",
     "src/ui/controls/*.tsx",
+    "src/ui/layout/*.tsx",
     "tests/fixtures/*/assets/ui/*.tsx",
     "../../showcase/*/assets/ui/*.tsx",
     "../create/template/src/**/*.ts",

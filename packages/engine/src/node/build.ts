@@ -117,7 +117,7 @@ function exportNames(path: string, seen = new Set<string>()): string[] {
 }
 
 function uiNamespaces(): string[] {
-  const names = ["@origingame/engine/ui", "@origingame/engine/ui/rt", "@origingame/engine/ui/hot", "@origingame/engine/ui/workbench", "@origingame/engine/ui/controls", "@origingame/engine/ui/game"];
+  const names = ["@origingame/engine/ui", "@origingame/engine/ui/rt", "@origingame/engine/ui/hot", "@origingame/engine/ui/workbench", "@origingame/engine/ui/controls"];
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const file = join(dir, entry.name);
@@ -244,7 +244,7 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
   const gameRoot = projectRoot(absEntry) ?? dirname(absEntry);
   const checkedProject = readProject(gameRoot);
   const languages = new Set((checkedProject?.input.create?.lang ?? ["en"]).map((tag) => new Intl.Locale(tag).language));
-  const flowScreen = checkedProject?.startup.flow ? join(ENGINE_ROOT, "src/ui/components/flow/flow-screen.tsx") : null;
+  const flowScreen: string | null = null;
   const localeTables = checkedProject ? readStringTableIndex(gameRoot) : [];
   const localeIds = new Map(localeTables.map(t => [resolve(gameRoot, t.path), t.id]));
   const engine = {
@@ -320,23 +320,19 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
       // engine component's built-in effect) has nothing to register: its
       // import's default is its id, which og.load.emitter loads.
       const engineUi = join(ENGINE_ROOT, "src", "ui") + sep;
-      const recipesUi = resolve(ENGINE_ROOT, "..", "..", "templates", "ui-recipes") + sep;
       const assets = join(project, "assets") + sep;
       build.onLoad({ filter: /\.ts$/, namespace: "file" }, (a) => {
         const engineTable = a.path.startsWith(engineUi) && a.path.endsWith(".strings.ts");
-        const recipeTable = a.path.startsWith(recipesUi) && a.path.endsWith(".strings.ts");
         const engineEmitter = a.path.startsWith(engineUi) && a.path.endsWith(".particles.ts");
-        if (!engineTable && !recipeTable && !engineEmitter && !localeIds.has(a.path)) return undefined;
+        if (!engineTable && !engineEmitter && !localeIds.has(a.path)) return undefined;
         const id = a.path.startsWith(engineUi)
           ? `@ui/${a.path.slice(engineUi.length)}`
-          : recipeTable
-            ? `@ui-recipes/${a.path.slice(recipesUi.length)}`
-            : localeIds.get(a.path) ?? relative(a.path.startsWith(assets) ? assets : project, a.path);
+          : localeIds.get(a.path) ?? relative(a.path.startsWith(assets) ? assets : project, a.path);
         const name = JSON.stringify(id.split(sep).join("/"));
         if (engineEmitter) return { contents: `export default ${name};\n`, loader: "js" };
         // Only the project's languages bring an engine table's translations.
         // Explicit imports remain explicit; a sibling alone is not demand.
-        const translations = (engineTable || recipeTable) && a.path.endsWith(".en.strings.ts")
+        const translations = engineTable && a.path.endsWith(".en.strings.ts")
           ? readdirSync(dirname(a.path))
               .filter((f) => f.startsWith(basename(a.path, ".en.strings.ts") + ".") && f.endsWith(".strings.ts") && f !== basename(a.path) && /^[a-z]{2,3}(-[A-Za-z0-9]+)*$/.test(f.slice(basename(a.path, ".en.strings.ts").length + 1, -11)))
               .filter((f) => languages.has(new Intl.Locale(f.slice(basename(a.path, ".en.strings.ts").length + 1, -11)).language))
