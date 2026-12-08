@@ -17,6 +17,8 @@
 //! sections mean; `og-cook` defines the asset blobs on top of it.
 
 pub mod lz4;
+pub mod opus;
+pub mod qoa;
 mod refs;
 pub use refs::{OptStrRef, STRINGS_SECTION, SliceRef, StrRef, StringPool};
 

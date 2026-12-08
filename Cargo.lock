@@ -3356,10 +3356,10 @@ name = "og-audio"
 version = "0.1.1"
 dependencies = [
  "cpal",
+ "og-blob",
  "og-core",
  "og-ecs",
  "og-env",
- "opus-pure",
  "proptest",
  "rtrb",
 ]
@@ -3417,6 +3417,7 @@ version = "0.1.1"
 dependencies = [
  "bytemuck",
  "lz4_flex",
+ "opus-pure",
  "proptest",
 ]
 
@@ -3441,7 +3442,6 @@ dependencies = [
  "og-render-data",
  "og-tilemap",
  "og-timeline",
- "opus-pure",
  "proptest",
  "ruzstd",
  "serde",

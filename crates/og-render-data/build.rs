@@ -1,4 +1,4 @@
-//! The WGSL the renderer compiles, as it ships: every file of og-render's
+//! The WGSL the renderer compiles, as it ships: every file of
 //! `shaders/` copied to `$OUT_DIR/shaders/` with its `//` comments removed,
 //! which the `wgsl!` macro (src/lib.rs here and og-render's, through
 //! `DEP_OG_RENDER_SHADERS_OUT`) includes in place of the file itself.
@@ -7,20 +7,18 @@
 //! literals, and these files use no block comments: a `/*` in a line's
 //! code fails the build), so removing it, and the spaces before it, leaves
 //! every token of the module in place and every line where it was: naga
-//! parses the same module, and its messages name the same lines. The
-//! comments were about 100 kB of the lanes wasm and 27 kB of its brotli
-//! (the former test sample
+//! parses the same module, and its messages name the same lines.
 
 use std::path::Path;
 
 fn main() {
-    let dir = Path::new("../og-render/shaders");
-    println!("cargo:rerun-if-changed=../og-render/shaders");
+    let dir = Path::new("shaders");
+    println!("cargo:rerun-if-changed=shaders");
     let out = Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("shaders");
     std::fs::create_dir_all(&out).expect("OUT_DIR/shaders");
     println!("cargo:out={}", out.display());
     let mut entries: Vec<_> = std::fs::read_dir(dir)
-        .expect("og-render's shaders/")
+        .expect("og-render-data's shaders/")
         .map(|e| e.expect("a shaders/ entry").path())
         .filter(|p| p.extension().is_some_and(|e| e == "wgsl"))
         .collect();

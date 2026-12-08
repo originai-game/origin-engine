@@ -61,16 +61,8 @@ pub mod sound;
 pub mod synth;
 pub mod system;
 
-/// The QOA codec: og-bundle's `src/qoa.rs`, compiled into this crate so audio
-/// needs neither og-bundle nor its renderer dependency. The encoder is here
-/// for tests and tools that synthesise sounds.
-#[path = "../../og-bundle/src/qoa.rs"]
-pub mod qoa;
-
-/// Opus sounds: og-bundle's `src/opus.rs` (Opus packets in self-contained
-/// blocks, over the opus-pure codec), compiled into this crate as QOA is.
-#[path = "../../og-bundle/src/opus.rs"]
-pub mod opus;
+/// The QOA and Opus codecs from `og-blob`.
+pub use og_blob::{opus, qoa};
 
 pub use command::{COMMAND_BYTES, Command, Op, TickPacket};
 pub use decode::{DECODE_AHEAD_FRAMES, DECODE_AHEAD_SECONDS, DecodeJob, DecodeStats};

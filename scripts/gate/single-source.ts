@@ -977,7 +977,7 @@ export function checkPlatformNeutrality(root: string): string[] {
   const forbiddenRe = /\b(OriginGame|Origin Point|HOST_EXTENSIONS|macrunner|studio-win|gcp-l4)\b/;
 
   const files = collectProductionSources(root);
-  const shadersDir = join(root, "crates/og-render/shaders");
+  const shadersDir = join(root, "crates/og-render-data/shaders");
   if (existsSync(shadersDir)) {
     files.push(...walkFiles(shadersDir, ".wgsl"));
   }

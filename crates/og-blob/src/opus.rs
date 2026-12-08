@@ -620,10 +620,9 @@ mod tests {
         (0..frames * channels)
             .map(|i| {
                 let (f, c) = ((i / channels) as f64, (i % channels) as f64);
-                let t = f / f64::from(RATE);
-                (12_000.0
-                    * og_core::math::double::sin(std::f64::consts::TAU * (440.0 + 220.0 * c) * t))
-                    as i16
+                let phase = ((440.0 + 220.0 * c) * f / f64::from(RATE)) % 1.0;
+                let tri = 1.0 - 4.0 * (phase - 0.5).abs();
+                (12_000.0 * tri) as i16
             })
             .collect()
     }

@@ -9,16 +9,12 @@ autotests = false
 
 # Pure Rust, no renderer: builds for wasm32-unknown-unknown
 # (`cargo check --target wasm32-unknown-unknown -p og-audio`). The QOA and
-# Opus codecs are og-bundle's own source files (src/lib.rs `mod qoa`, `mod
-# opus`), compiled here so audio does not depend on og-bundle's og-render
-# dependency.
+# Opus codecs live in `og-blob` (data layer, zero GPU deps).
 [dependencies]
+og-blob = { path = "../og-blob" }
 og-core = { path = "../og-core" }
 og-env = { path = "../og-env" }
 og-ecs = { path = "../og-ecs" }
-# Opus sounds' blocks decode with og-bundle's `src/opus.rs`, compiled here
-# by path (`og_audio::opus`), over this codec (pure Rust, no dependencies).
-opus-pure = { workspace = true }
 # Lock-free wait-free SPSC ring buffers for RT-safe audio callbacks (zero unsafe here).
 rtrb = "0.4.1"
 

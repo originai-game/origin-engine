@@ -437,7 +437,7 @@ describe("Rule 7: Platform Neutrality Guard", () => {
           // observed on studio-win
           export const x = 1;
         `,
-        "crates/og-render/shaders/test.wgsl": `
+        "crates/og-render-data/shaders/test.wgsl": `
           // macrunner workaround
         `,
       },
