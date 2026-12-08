@@ -34,11 +34,11 @@ const MenuListPrimitive = definePrimitive({
       },
     }),
     indicator: slot<Lit>({
-      class: (_s, p) => `absolute inset-0 rounded-md pointer-events-none ${p.props.danger ? "bg-red-500/20 border border-red-400/35" : "bg-white/10 border border-white/15"}`,
+      class: (_s, p) => `absolute inset-0 rounded-md pointer-events-none glide-menu transition-layout duration-150 ease-out surface-rim ${p.props.danger ? "bg-red-500/20 border border-red-400/35" : "bg-white/10 border border-white/20"}`,
       present: lit,
     }),
     cursor: slot<Lit>({
-      class: (_s, p) => `absolute start-0 inset-y-2 w-0.5 rounded-full pointer-events-none ${p.props.danger ? "bg-red-400" : "bg-amber-400"}`,
+      class: (_s, p) => `absolute start-0 inset-y-2 w-0.5 rounded-full pointer-events-none glide-menu-bar transition-layout duration-150 ease-out ${p.props.danger ? "bg-red-400" : "bg-white/90"}`,
       present: lit,
     }),
   }),
@@ -88,13 +88,13 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
       <MenuListPrimitive.Indicator id={props.id} danger={props.danger} disabled={props.disabled} />
       <MenuListPrimitive.Cursor id={props.id} danger={props.danger} disabled={props.disabled} />
       <View class="relative flex-1 min-w-0 flex-col">
-        <Text class={`font-display tracking-wide ${props.size === "md" ? "text-base" : "text-lg"} ${props.danger ? "text-red-300" : ""}`}>{props.label}</Text>
+        <Text class={`tracking-wide text-trim ${props.size === "md" ? "text-base" : "text-lg"} ${props.danger ? "text-red-300" : ""}`}>{props.label}</Text>
         <Show when={props.line}>
           <Text class="text-xs text-zinc-400 truncate">{props.line}</Text>
         </Show>
       </View>
       <Show when={!props.minor}>
-        <Icon class="relative size-4 text-zinc-400 group-data-current/entry:text-amber-300" name="chevronRight" />
+        <Icon class="relative size-4 text-zinc-400 group-data-current/entry:text-zinc-50 transition duration-100" name="chevronRight" />
       </Show>
     </MenuListPrimitive.Entry>
   );

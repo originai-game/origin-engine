@@ -79,11 +79,11 @@ const TabsPrimitive = definePrimitive({
       role: "tab",
       focus: "roving",
       class: (s) =>
-        `flex-none whitespace-nowrap relative group/tab flex-row items-center gap-2 px-3.5 py-2 text-sm font-medium tracking-wide transition duration-100 disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-amber-400/80 ${
+        `flex-none whitespace-nowrap relative group/tab flex-row items-center gap-2 px-3.5 py-2 text-sm font-medium tracking-wide transition duration-100 disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-white/75 ${
           s.variant === "pills"
-            ? "rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/5 selected:bg-amber-500/20 selected:text-amber-200 selected:border selected:border-amber-400/40"
+            ? "rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/5 selected:bg-white/15 selected:text-zinc-50 selected:border selected:border-white/25 selected:surface-rim"
             : s.variant === "bar"
-              ? "rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/5 selected:bg-white/10 selected:text-zinc-50"
+              ? "rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/5 selected:bg-white/12 selected:text-zinc-50 selected:surface-rim"
               : "text-zinc-400 hover:text-zinc-100 selected:text-zinc-50"
         }`,
       attrs: () => ({ haptic: "tick" }),
@@ -93,8 +93,8 @@ const TabsPrimitive = definePrimitive({
     mark: slot<{ value: string }>({
       class: (s) =>
         s.orientation === "vertical"
-          ? "absolute inset-y-1 start-0 w-0.5 rounded-full bg-amber-400 pointer-events-none"
-          : "absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-amber-400 pointer-events-none",
+          ? "absolute inset-y-1 start-0 w-0.5 rounded-full bg-white/90 pointer-events-none glide-tabs transition-layout duration-150 ease-out"
+          : "absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-white/90 pointer-events-none glide-tabs transition-layout duration-150 ease-out",
       present: (s, p) => s.variant !== "pills" && s.value === p.key,
     }),
     panel: slot<{ value: string }>({
@@ -136,7 +136,8 @@ export interface TabsProps extends TabsOptions, HostProps {
 export function Tabs(props: TabsProps): UiChild {
   const isScrollable = () => (props.orientation ?? "horizontal") === "horizontal" && props.scrollable !== false;
   const showBumpers = () => (props.bumpers ?? false) && (props.orientation ?? "horizontal") === "horizontal";
-  const hasPanels = () => props.panels !== undefined;
+  // Check descriptor presence without prematurely invoking JSX getter functions.
+  const hasPanels = () => Object.prototype.hasOwnProperty.call(props, "panels") && (typeof props.panels === "function" || props.panels !== undefined);
   let apiRef: { step: (delta: number, event?: UiEvent) => boolean } | undefined;
   const controller = {
     connect(api: { step: (delta: number, event?: UiEvent) => boolean } | undefined) {
@@ -207,6 +208,8 @@ export interface TabProps extends HostProps {
   label?: string | undefined;
   /** Accessible description read after the label. */
   description?: string | undefined;
+  /** Additional Tailwind classes for the active tab indicator bar. */
+  markClass?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
   /** Child UI elements rendered inside this control. */
@@ -215,17 +218,21 @@ export interface TabProps extends HostProps {
 
 /** Individual tab trigger inside a `Tabs` control. */
 export function Tab(props: TabProps): UiChild {
+  const renderChildren = () => {
+    const ch = props.children;
+    return typeof ch === "string" ? <Text class="text-trim">{ch}</Text> : ch;
+  };
   return (
     <TabsPrimitive.Item {...props}>
-      <TabsPrimitive.Mark value={props.value} />
+      <TabsPrimitive.Mark value={props.value} class={props.markClass} />
       <View class="relative flex-row items-center gap-2">
-        {typeof props.children === "string" ? <Text>{props.children}</Text> : props.children}
+        {renderChildren()}
       </View>
       <Show when={props.badge !== undefined && props.badge !== ""}>
-        <Text class="text-xs font-mono text-zinc-400">{String(props.badge)}</Text>
+        <Text class="text-xs font-mono text-trim text-zinc-400">{String(props.badge)}</Text>
       </Show>
       <Show when={props.dot}>
-        <View class="size-1.5 rounded-full bg-amber-400" />
+        <View class="size-1.5 rounded-full bg-white/85" />
       </Show>
     </TabsPrimitive.Item>
   );

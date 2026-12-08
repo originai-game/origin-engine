@@ -16,15 +16,15 @@ const ICON_SIZE = {
 };
 
 const VARIANT: Record<ButtonVariant, string> = {
-  neutral: "rounded-md bg-zinc-900/80 border border-white/15 text-zinc-100 shadow-plate hover:bg-zinc-800/90 hover:border-white/25 active:scale-[0.98]",
-  primary: "rounded-md bg-amber-500/95 border border-amber-300/40 text-zinc-950 font-semibold shadow-plate hover:bg-amber-400 active:scale-[0.98]",
-  danger: "rounded-md bg-red-600/85 border border-red-400/35 text-white shadow-plate hover:bg-red-500 active:scale-[0.98]",
-  warning: "rounded-md bg-amber-600/85 border border-amber-400/35 text-zinc-950 shadow-plate hover:bg-amber-500 active:scale-[0.98]",
-  contrast: "rounded-md bg-zinc-100 border border-white/60 text-zinc-950 shadow-plate hover:bg-white active:scale-[0.98]",
-  outline: "rounded-md bg-transparent border border-white/25 text-zinc-100 hover:bg-white/10 hover:border-white/40 active:scale-[0.98]",
-  ghost: "rounded-md bg-transparent text-zinc-100 hover:bg-white/10 active:scale-[0.98]",
-  "ghost-muted": "rounded-md bg-transparent text-zinc-300 hover:bg-white/10 hover:text-zinc-100 active:scale-[0.98]",
-  "ghost-faint": "rounded-md bg-transparent text-zinc-400 hover:bg-white/5 hover:text-zinc-200 active:scale-[0.98]",
+  neutral: "rounded-md bg-zinc-900/85 border border-white/15 text-zinc-100 surface-rim shadow-raise hover:bg-zinc-800/90 hover:border-white/25 hover:shadow-raise-hover active:translate-y-px data-pressed:bg-white/15 data-pressed:border-white/35 selected:bg-white/15 selected:border-white/35",
+  primary: "rounded-md bg-zinc-100 border border-white/60 text-zinc-950 font-semibold surface-rim shadow-raise hover:bg-white hover:shadow-raise-hover active:translate-y-px data-pressed:bg-zinc-200 selected:bg-white",
+  danger: "rounded-md bg-red-600/90 border border-red-400/40 text-white surface-rim shadow-raise hover:bg-red-500 hover:shadow-raise-hover active:translate-y-px data-pressed:bg-red-700",
+  warning: "rounded-md bg-amber-600/90 border border-amber-400/40 text-zinc-950 font-semibold surface-rim shadow-raise hover:bg-amber-500 hover:shadow-raise-hover active:translate-y-px data-pressed:bg-amber-700",
+  contrast: "rounded-md bg-zinc-100 border border-white/60 text-zinc-950 font-semibold surface-rim shadow-raise hover:bg-white hover:shadow-raise-hover active:translate-y-px",
+  outline: "rounded-md bg-transparent border border-white/25 text-zinc-100 hover:bg-white/10 hover:border-white/40 active:translate-y-px data-pressed:bg-white/15 data-pressed:border-white/45 selected:bg-white/15",
+  ghost: "rounded-md bg-transparent text-zinc-100 hover:bg-white/10 active:translate-y-px data-pressed:bg-white/15 selected:bg-white/15",
+  "ghost-muted": "rounded-md bg-transparent text-zinc-300 hover:bg-white/10 hover:text-zinc-100 active:translate-y-px data-pressed:bg-white/15 data-pressed:text-zinc-50 selected:bg-white/15",
+  "ghost-faint": "rounded-md bg-transparent text-zinc-400 hover:bg-white/5 hover:text-zinc-200 active:translate-y-px data-pressed:bg-white/10 data-pressed:text-zinc-100",
 };
 
 export interface ButtonOptions {
@@ -109,6 +109,14 @@ export function Button(props: ButtonProps): UiChild {
     props.onBlur?.(e);
   };
   const glyphSize = () => (props.size === "sm" ? "sm" : props.size === "lg" ? "lg" : "md");
+  // Evaluate `props.children` once per render pass to avoid leaking orphaned UiNodes.
+  const renderChildren = () => {
+    const ch = props.children;
+    if (typeof ch === "string" || typeof ch === "number") {
+      return <Text class="truncate text-trim">{String(ch)}</Text>;
+    }
+    return ch;
+  };
   return (
     <View
       {...props}
@@ -116,19 +124,19 @@ export function Button(props: ButtonProps): UiChild {
       role={props.role ?? "button"}
       tabIndex={props.disabled ? undefined : (props.tabIndex ?? 0)}
       busy={props.busy || undefined}
-      class={`flex-none min-w-0 flex-row items-center justify-center font-medium tracking-wide transition duration-100 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-amber-400/80 ${SIZE[props.size ?? "md"]} ${VARIANT[props.variant ?? "neutral"]} ${hasHold() ? "relative overflow-hidden" : ""} ${props.class ?? ""}`}
+      class={`flex-none min-w-0 flex-row items-center justify-center font-medium tracking-wide transition duration-100 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-white/75 ${SIZE[props.size ?? "md"]} ${VARIANT[props.variant ?? "neutral"]} ${hasHold() ? "relative overflow-hidden" : ""} ${props.class ?? ""}`}
       onPress={props.onPress ? handlePress : undefined}
       onHold={hasHold() || props.onHold ? handleHold : undefined}
       onBlur={handleBlur}
-      data-pressed={props.pressed}
+      data-pressed={props.pressed || undefined}
       data-holding={holdShare() > 0 || undefined}
     >
       <Show when={hasHold() && holdShare() > 0}>
         <View
-          class="absolute inset-0 origin-left rtl:origin-right pointer-events-none bg-amber-400/25"
+          class="absolute inset-0 origin-left rtl:origin-right pointer-events-none bg-white/20"
           scaleX={holdShare()}
         >
-          <View class="absolute inset-x-0 bottom-0 h-0.5 bg-amber-300" />
+          <View class="absolute inset-x-0 bottom-0 h-0.5 bg-white/80" />
         </View>
       </Show>
       <Show when={props.busy}>
@@ -140,21 +148,17 @@ export function Button(props: ButtonProps): UiChild {
       <Show when={props.leadingIcon && !props.busy}>
         <Icon name={props.leadingIcon!} class={iconClass()} />
       </Show>
-      {typeof props.children === "string" || typeof props.children === "number" ? (
-        <Text class="truncate">{String(props.children)}</Text>
-      ) : (
-        props.children
-      )}
+      {renderChildren()}
       <Show when={props.cost}>
         <View class="flex-row items-center gap-1 ps-2 ms-1 border-s border-white/15 text-sm font-mono opacity-90">
           <Show when={props.costIcon}>
             <Icon name={props.costIcon!} class="size-3.5 shrink-0" />
           </Show>
-          <Text>{props.cost}</Text>
+          <Text class="text-trim">{props.cost}</Text>
         </View>
       </Show>
       <Show when={props.badge}>
-        <Text class="px-1.5 py-0.5 rounded text-xs font-semibold uppercase tracking-wider bg-amber-400/20 text-amber-200">{props.badge}</Text>
+        <Text class="px-1.5 py-0.5 rounded text-xs font-semibold uppercase tracking-wider text-trim bg-white/15 text-zinc-100">{props.badge}</Text>
       </Show>
       <Show when={props.trailingIcon}>
         <Icon name={props.trailingIcon!} class={iconClass()} />

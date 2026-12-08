@@ -17,7 +17,7 @@ export interface FieldOptions {
   onSubmit?: ((e: UiEvent) => void) | undefined;
 }
 
-const INPUT_SURFACE = "rounded-md bg-zinc-950/85 border border-white/15 px-3 py-2 text-sm text-zinc-100 focus-within:border-amber-400/80 focus-visible:border-amber-400/80 aria-invalid:border-red-400 disabled:opacity-40 transition duration-100";
+const INPUT_SURFACE = "rounded-md bg-black/60 border border-white/15 shadow-sunk px-3 py-2 text-sm text-zinc-100 focus-within:border-white/55 focus-visible:border-white/55 aria-invalid:border-red-400 disabled:opacity-40 transition duration-100";
 
 const FieldPrimitive = definePrimitive({
   name: "Field",

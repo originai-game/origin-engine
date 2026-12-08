@@ -27,6 +27,8 @@ export interface ProgressProps {
   class?: string | undefined;
   /** Additional Tailwind classes for the progress bar fill element. */
   fillClass?: string | undefined;
+  /** Additional Tailwind classes for the delayed damage/drain trail element. */
+  trailClass?: string | undefined;
   /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
 }
@@ -112,16 +114,16 @@ export function Progress(props: ProgressProps) {
       valueNow={props.indeterminate ? undefined : percent()}
       busy={props.indeterminate}
       data-critical={isCritical() || undefined}
-      class={`relative overflow-hidden rounded-full bg-black/55 border border-white/10 ${TRACK_SIZE[size()]} ${props.class ?? ""}`}
+      class={`relative overflow-hidden rounded-full bg-black/60 border border-white/10 shadow-sunk ${TRACK_SIZE[size()]} ${props.class ?? ""}`}
     >
       <Show when={effectiveTrail() > 0}>
         <View
-          class="absolute inset-y-0 start-0 pointer-events-none bg-amber-200/45"
+          class={`absolute inset-y-0 start-0 pointer-events-none transition-layout duration-150 ${props.trailClass ?? "bg-white/35"}`}
           style={{ width: `${effectiveTrail()}%` }}
         />
       </Show>
       <View
-        class={`relative h-full rounded-full transition-all duration-100 data-empty:hidden ${isCritical() ? "bg-red-500 animate-pulse" : "bg-amber-400"} ${props.indeterminate ? "w-1/3 animate-pulse" : ""} ${props.fillClass ?? ""}`}
+        class={`relative h-full rounded-full surface-rim transition-layout duration-150 ease-out data-empty:hidden ${props.indeterminate ? "w-1/3 animate-shimmer" : ""} ${props.fillClass ?? "bg-zinc-100"} ${isCritical() ? "bg-red-500 animate-pulse" : ""}`}
         data-empty={!props.indeterminate && percent() <= 0}
         style={props.indeterminate ? undefined : { width: `${percent()}%` }}
       />

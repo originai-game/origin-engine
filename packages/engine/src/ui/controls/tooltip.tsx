@@ -13,7 +13,7 @@ export interface TooltipOptions {
   onOpenChange?: ((open: boolean, details: ChangeDetails) => void) | undefined;
 }
 
-const FRAME_CLASS = "rounded-md backdrop-blur-md bg-zinc-950/92 border border-white/15 px-3 py-2 text-xs text-zinc-100 shadow-plate";
+const FRAME_CLASS = "rounded-md backdrop-blur-md backdrop-saturate-150 bg-zinc-950/92 border border-white/15 surface-rim px-3 py-2 text-xs text-zinc-100 shadow-plate";
 
 const TooltipPrimitive = definePrimitive({
   name: "Tooltip",
@@ -78,11 +78,11 @@ const TooltipPrimitive = definePrimitive({
     }),
     arrow: slot({
       class:
-        "absolute size-2 rotate-45 bg-zinc-950 border-white/15 pointer-events-none hidden " +
-        "group-data-side-top/tooltip:flex group-data-side-top/tooltip:top-full group-data-side-top/tooltip:left-1/2 group-data-side-top/tooltip:-translate-x-1/2 group-data-side-top/tooltip:-translate-y-1/2 " +
-        "group-data-side-bottom/tooltip:flex group-data-side-bottom/tooltip:bottom-full group-data-side-bottom/tooltip:left-1/2 group-data-side-bottom/tooltip:-translate-x-1/2 group-data-side-bottom/tooltip:translate-y-1/2 " +
-        "group-data-side-left/tooltip:flex group-data-side-left/tooltip:left-full group-data-side-left/tooltip:top-1/2 group-data-side-left/tooltip:-translate-x-1/2 group-data-side-left/tooltip:-translate-y-1/2 " +
-        "group-data-side-right/tooltip:flex group-data-side-right/tooltip:right-full group-data-side-right/tooltip:top-1/2 group-data-side-right/tooltip:translate-x-1/2 group-data-side-right/tooltip:-translate-y-1/2",
+        "absolute size-2 rotate-45 bg-zinc-950/92 border border-white/15 pointer-events-none hidden " +
+        "group-data-side-top/tooltip:flex group-data-side-top/tooltip:top-full group-data-side-top/tooltip:left-1/2 group-data-side-top/tooltip:-translate-x-1/2 group-data-side-top/tooltip:-translate-y-1/2 group-data-side-top/tooltip:border-t-transparent group-data-side-top/tooltip:border-l-transparent " +
+        "group-data-side-bottom/tooltip:flex group-data-side-bottom/tooltip:bottom-full group-data-side-bottom/tooltip:left-1/2 group-data-side-bottom/tooltip:-translate-x-1/2 group-data-side-bottom/tooltip:translate-y-1/2 group-data-side-bottom/tooltip:border-b-transparent group-data-side-bottom/tooltip:border-r-transparent " +
+        "group-data-side-left/tooltip:flex group-data-side-left/tooltip:left-full group-data-side-left/tooltip:top-1/2 group-data-side-left/tooltip:-translate-x-1/2 group-data-side-left/tooltip:-translate-y-1/2 group-data-side-left/tooltip:border-l-transparent group-data-side-left/tooltip:border-b-transparent " +
+        "group-data-side-right/tooltip:flex group-data-side-right/tooltip:right-full group-data-side-right/tooltip:top-1/2 group-data-side-right/tooltip:translate-x-1/2 group-data-side-right/tooltip:-translate-y-1/2 group-data-side-right/tooltip:border-r-transparent group-data-side-right/tooltip:border-t-transparent",
     }),
   }),
   agent: { actions: ["dismiss"] },
@@ -107,18 +107,21 @@ export interface TooltipProps extends TooltipOptions {
 export function Tooltip(props: TooltipProps): UiChild {
   const inst = TooltipPrimitive.use(() => props);
   const isInteractive = () => props.interactive === true || props.pinned === true;
-  const hasCompare = () => props.compare !== undefined;
+  const hasCompare = () => Object.prototype.hasOwnProperty.call(props, "compare") && (typeof props.compare === "function" || props.compare !== undefined);
   const renderContent = () => {
-    if (props.content !== undefined) {
-      return typeof props.content === "function" ? props.content() : props.content;
+    const c = props.content;
+    if (c !== undefined) {
+      return typeof c === "function" ? c() : c;
     }
     return <Text>{props.text ?? ""}</Text>;
   };
-  const renderCompare = () => (typeof props.compare === "function" ? props.compare() : props.compare);
+  const renderCompare = () => {
+    const c = props.compare;
+    return typeof c === "function" ? c() : c;
+  };
   return inst.part("root", {
     id: props.id,
     description: props.text,
-    class: props.class,
     get children() {
       return [
         props.children,
@@ -128,10 +131,8 @@ export function Tooltip(props: TooltipProps): UiChild {
               <Show when={props.pinned === true}>{inst.part("outside")}</Show>,
               inst.part("bubble", {
                 class: hasCompare()
-                  ? `${isInteractive() ? "pointer-events-auto" : "pointer-events-none"} max-w-[680px] flex-row items-start gap-2 bg-transparent border-0 p-0 shadow-none backdrop-blur-none`
-                  : isInteractive()
-                    ? "pointer-events-auto"
-                    : "pointer-events-none",
+                  ? `${isInteractive() ? "pointer-events-auto" : "pointer-events-none"} max-w-[680px] flex-row items-start gap-2 bg-transparent border-0 p-0 shadow-none backdrop-blur-none ${props.class ?? ""}`
+                  : `${isInteractive() ? "pointer-events-auto" : "pointer-events-none"} ${props.class ?? ""}`,
                 "data-interactive": isInteractive() || undefined,
                 "data-pinned": props.pinned === true || undefined,
                 get children() {

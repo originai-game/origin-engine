@@ -70,7 +70,7 @@ const SelectPrimitive = definePrimitive({
       role: "combobox",
       focus: "self",
       keys: ["ArrowLeft", "ArrowRight"],
-      class: "group/select flex-row items-center gap-2 min-h-10 px-2.5 rounded-md bg-zinc-900/85 border border-white/15 text-zinc-100 hover:border-white/30 disabled:opacity-40 aria-invalid:border-red-400 focus-visible:outline-2 focus-visible:outline-amber-400/80 transition duration-100",
+      class: "group/select flex-row items-center gap-2 min-h-10 px-2.5 rounded-md bg-zinc-900/85 border border-white/15 surface-rim shadow-plate text-zinc-100 hover:border-white/30 disabled:opacity-40 aria-invalid:border-red-400 focus-visible:outline-2 focus-visible:outline-white/75 transition duration-100",
       attrs: (s, p) => ({ valueText: p.api.chosen()?.label ?? "", disabled: s.disabled, invalid: p.api.invalid() || undefined }),
       use: (api) => [api.popup.trigger],
       on: {
@@ -92,14 +92,14 @@ const SelectPrimitive = definePrimitive({
     outside: slot({ class: "absolute inset-0 pointer-events-auto", present: (s) => s.open, use: (api) => [api.popup.outside] }),
     list: slot({
       role: "listbox",
-      class: "flex-initial min-w-0 min-h-0 z-40 rounded-md backdrop-blur-md bg-zinc-950/92 border border-white/15 shadow-overlay overflow-hidden p-1 pointer-events-auto",
+      class: "flex-initial min-w-0 min-h-0 z-40 rounded-md backdrop-blur-md backdrop-saturate-150 bg-zinc-950/92 border border-white/15 surface-rim shadow-overlay overflow-hidden p-1 pointer-events-auto transition duration-150 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95",
       present: (s) => s.open,
       use: (api) => [api.popup.content, api.bounds],
     }),
     option: slot<{ value: string; disabled?: boolean | undefined }>({
       role: "option",
       focus: "roving",
-      class: "flex-row items-center gap-2 px-3 py-2 rounded text-sm text-zinc-200 hover:bg-white/10 selected:bg-amber-500/15 selected:text-amber-200 disabled:opacity-35 focus-visible:bg-white/10 transition duration-100",
+      class: "flex-row items-center gap-2 px-3 py-2 rounded text-sm text-zinc-200 hover:bg-white/10 selected:bg-white/12 selected:text-zinc-50 disabled:opacity-35 focus-visible:bg-white/10 transition duration-100",
       attrs: (s, p) => ({ selected: s.value === p.key, autofocus: s.value === p.key, disabled: p.props.disabled }),
       press: (e, c) => {
         c.api.pick(c.key, { reason: "item-press", event: e });
@@ -168,7 +168,7 @@ export function Select(props: SelectProps): UiChild {
                               return [
                                 <Text class="flex-1 min-w-0 truncate">{o().label}</Text>,
                                 <Show when={inst.state().value === o().value}>
-                                  <View class="size-1.5 rounded-full bg-amber-400 shrink-0" />
+                                  <Icon name="check" class="size-3.5 text-zinc-100 shrink-0" />
                                 </Show>,
                               ];
                             },

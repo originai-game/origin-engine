@@ -189,7 +189,11 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
     || Math.abs(currentZoom() - 1) > 0.02
     || Math.abs(currentPan().x) > 0.01
     || Math.abs(currentPan().y) > 0.01;
-  const renderOverlay = () => (typeof props.overlay === "function" ? props.overlay() : props.overlay);
+  const hasOverlay = () => Object.prototype.hasOwnProperty.call(props, "overlay") && (typeof props.overlay === "function" || props.overlay !== undefined);
+  const renderOverlay = () => {
+    const o = props.overlay;
+    return typeof o === "function" ? o() : o;
+  };
   const showHint = () => props.hint !== false;
   const hintLabel = () => (typeof props.hint === "string" ? props.hint : t("control.viewport3d.dragToRotate"));
 
@@ -200,7 +204,7 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
       tabIndex={0}
       keys="ArrowLeft ArrowRight ArrowUp ArrowDown Equal Minus NumpadAdd NumpadSubtract KeyR KeyW KeyA KeyS KeyD"
       data-dragging={dragging() || undefined}
-      class={`relative overflow-hidden rounded-lg bg-zinc-950/90 border border-white/10 focus-visible:outline-2 focus-visible:outline-amber-400/80 select-none ${props.class ?? "w-[420px] h-[360px]"}`}
+      class={`relative overflow-hidden rounded-lg bg-zinc-950/90 border border-white/15 surface-rim shadow-panel focus-visible:outline-2 focus-visible:outline-white/75 select-none ${props.class ?? "w-[420px] h-[360px]"}`}
       onLayout={(e) => {
         const b = e.bounds;
         if (!b || b.width <= 0 || b.height <= 0) return;
@@ -275,7 +279,7 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
               style={{ left: `${Math.min(Math.max(h().x, 0.05), 0.95) * 100}%`, top: `${Math.min(Math.max(h().y, 0.05), 0.95) * 100}%` }}
               onPress={(e) => props.onHotspot?.(h().id, e)}
             >
-              <View class={`size-1.5 rounded-full ${h().active ? "bg-zinc-950" : "bg-amber-400 animate-pulse"}`} />
+              <View class={`size-1.5 rounded-full ${h().active ? "bg-zinc-950" : "bg-white/85 animate-pulse"}`} />
               <Text class="text-xs font-semibold whitespace-nowrap">{h().label}</Text>
             </Button>
           )}
@@ -309,14 +313,14 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
         </View>
       </Show>
 
-      <Show when={props.overlay !== undefined}>
+      <Show when={hasOverlay()}>
         <View class="absolute inset-0 pointer-events-none p-4 flex-col justify-between">
           {renderOverlay()}
         </View>
       </Show>
 
       <Show when={showHint()}>
-        <View class="absolute bottom-3 start-1/2 -translate-x-1/2 flex-row items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/70 border border-white/10 pointer-events-none">
+        <View class="absolute bottom-3 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 flex-row items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/70 border border-white/15 surface-rim pointer-events-none">
           <Show when={props.rotateAction} fallback={<Icon name="refresh" class="size-3.5 text-zinc-400" />}>
             <InputGlyph action={props.rotateAction} size="sm" />
           </Show>

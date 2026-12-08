@@ -44,16 +44,16 @@ const SliderPrimitive = definePrimitive({
     };
   },
   slots: (slot) => ({
-    root: slot({ class: "px-2.5 group/slider flex-row items-center min-h-10 rounded-md focus-visible:outline-2 focus-visible:outline-amber-400/80 disabled:opacity-40", use: (api) => [api.track] }),
-    track: slot({ class: "relative w-full h-2 rounded-full bg-black/55 border border-white/10", attrs: (s) => ({ disabled: s.disabled }) }),
-    range: slot({ class: "absolute inset-y-0 start-0 rounded-full bg-amber-400", attrs: (_s, p) => ({ style: { width: `${p.api.share() * 100}%` } }) }),
+    root: slot({ class: "px-2.5 group/slider flex-row items-center min-h-10 rounded-md focus-visible:outline-2 focus-visible:outline-white/75 disabled:opacity-40", use: (api) => [api.track] }),
+    track: slot({ class: "relative w-full h-2 rounded-full bg-black/60 border border-white/10 shadow-sunk", attrs: (s) => ({ disabled: s.disabled }) }),
+    range: slot({ class: "absolute inset-y-0 start-0 rounded-full bg-zinc-100 surface-rim", attrs: (_s, p) => ({ style: { width: `${p.api.share() * 100}%` } }) }),
     segment: slot<{ value: string; at: number; passed: boolean }>({
       class: "absolute inset-y-0 w-px bg-black/50 pointer-events-none",
       state: (_s, p) => ({ passed: p.props.passed }),
       attrs: (_s, p) => ({ hidden: true, style: { start: `${p.props.at * 100}%` } }),
     }),
     thumb: slot({
-      class: "absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rtl:translate-x-1/2 size-4 rounded-full bg-zinc-100 border border-white/60 shadow-plate group-hover/slider:scale-110 group-focus-visible/slider:scale-110 transition duration-100",
+      class: "absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rtl:translate-x-1/2 size-4 rounded-full bg-zinc-100 border border-white/70 surface-rim shadow-raise group-hover/slider:scale-110 group-focus-visible/slider:scale-110 transition duration-100",
       attrs: (s, p) => ({ disabled: s.disabled, style: { start: `${p.api.share() * 100}%` } }),
     }),
   }),
@@ -79,21 +79,17 @@ export interface SliderProps extends SliderOptions {
   class?: string | undefined;
 }
 
-function segmentFractions(segments: number | undefined, min: number, max: number, step: number): number[] {
-  if (max <= min) return [];
-  let n = segments;
-  if (n === undefined) {
-    const steps = Math.round((max - min) / Math.max(step, 1e-6));
-    n = steps >= 2 && steps <= 20 ? steps : 10;
-  }
-  n = Math.min(40, Math.max(0, Math.floor(n)));
-  return n < 2 ? [] : Array.from({ length: n - 1 }, (_, i) => (i + 1) / n!);
+function segmentFractions(segments: number | undefined, min: number, max: number): number[] {
+  // Only render discrete notch ticks when the caller explicitly requests `segments`.
+  if (max <= min || segments === undefined) return [];
+  const n = Math.min(40, Math.max(0, Math.floor(segments)));
+  return n < 2 ? [] : Array.from({ length: n - 1 }, (_, i) => (i + 1) / n);
 }
 
 /** Accessible range slider supporting pointer drag, keyboard stepping, and optional readout. */
 export function Slider(props: SliderProps): UiChild {
   const inst = SliderPrimitive.use(() => props);
-  const marks = () => segmentFractions(props.segments, inst.api.min(), inst.api.max(), inst.api.step());
+  const marks = () => segmentFractions(props.segments, inst.api.min(), inst.api.max());
   const readout = () => props.readout ?? "inline";
   const centerFraction = (): number | null => {
     const cm = props.centerMark;
@@ -136,7 +132,7 @@ export function Slider(props: SliderProps): UiChild {
           inst.part("thumb", {
             children: (
               <Show when={readout() === "bubble"}>
-                <View class="absolute bottom-full start-1/2 -translate-x-1/2 mb-2 px-2 py-0.5 rounded bg-zinc-950/92 border border-white/15 text-xs font-mono text-zinc-100 shadow-plate pointer-events-none hidden group-data-dragging/slider:flex group-focus-visible/slider:flex">
+                <View class="absolute bottom-full start-1/2 -translate-x-1/2 rtl:translate-x-1/2 mb-2 px-2 py-0.5 rounded bg-zinc-950/92 border border-white/15 surface-rim text-xs font-mono text-zinc-100 shadow-plate pointer-events-none hidden group-data-dragging/slider:flex group-focus-visible/slider:flex">
                   <Text class="whitespace-nowrap">{formatted()}</Text>
                 </View>
               </Show>

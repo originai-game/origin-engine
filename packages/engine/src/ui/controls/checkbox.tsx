@@ -1,4 +1,4 @@
-import { Text, createChange, createToggle, definePrimitive, type ChangeDetails, type Checked, type HostProps, type UiChild } from "@origingame/engine/ui";
+import { Icon, Text, createChange, createToggle, definePrimitive, type ChangeDetails, type Checked, type HostProps, type UiChild } from "@origingame/engine/ui";
 
 export interface CheckboxOptions {
   checked?: boolean | undefined;
@@ -40,16 +40,16 @@ const CheckboxPrimitive = definePrimitive({
     root: slot({
       role: "checkbox",
       focus: "self",
-      class: "flex-none group/checkbox flex-row items-center justify-between gap-4 min-h-10 py-1.5 px-3 rounded-md text-base font-medium text-zinc-100 hover:bg-white/5 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-amber-400/80 transition duration-100",
+      class: "flex-none group/checkbox flex-row items-center justify-between gap-4 min-h-10 py-1.5 px-3 rounded-md text-base font-medium text-zinc-100 hover:bg-white/5 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-white/75 transition duration-100",
       attrs: (s) => ({ haptic: "tick", invalid: s.invalid }),
       use: (api) => [api.control],
     }),
     indicator: slot({
-      class: "flex items-center justify-center size-5 shrink-0 rounded bg-zinc-950/80 border border-white/25 checked:bg-amber-500 checked:border-amber-300 aria-invalid:border-red-400 transition duration-100",
+      class: "flex items-center justify-center size-5 shrink-0 rounded bg-black/60 border border-white/25 shadow-sunk checked:bg-zinc-100 checked:border-white/70 checked:surface-rim aria-invalid:border-red-400 transition duration-100",
       attrs: (s) => ({ checked: s.checked, disabled: s.disabled, invalid: s.invalid, hidden: true }),
     }),
-    dash: slot({ class: "w-2.5 h-0.5 rounded-full bg-zinc-950", present: (s) => s.checked === "mixed" }),
-    mark: slot({ class: "size-2.5 rounded-xs bg-zinc-950", present: (s) => s.checked === true }),
+    dash: slot({ class: "w-2.5 h-0.5 rounded-full bg-zinc-950 transition duration-150 starting:scale-50", present: (s) => s.checked === "mixed" }),
+    mark: slot({ class: "flex items-center justify-center text-zinc-950 transition duration-150 starting:scale-50", present: (s) => s.checked === true }),
   }),
   agent: { actions: ["setChecked", "toggle"], args: { setChecked: "boolean" } },
 });
@@ -69,12 +69,18 @@ export interface CheckboxProps extends CheckboxOptions, Omit<HostProps, keyof Ch
 
 /** Accessible checkbox control with keyboard and pointer toggling. */
 export function Checkbox(props: CheckboxProps): UiChild {
+  const renderChildren = () => {
+    const ch = props.children;
+    return typeof ch === "string" ? <Text class="text-trim">{ch}</Text> : ch;
+  };
   return (
     <CheckboxPrimitive.Root {...props}>
-      {typeof props.children === "string" ? <Text>{props.children}</Text> : props.children}
+      {renderChildren()}
       <CheckboxPrimitive.Indicator>
         <CheckboxPrimitive.Dash />
-        <CheckboxPrimitive.Mark />
+        <CheckboxPrimitive.Mark>
+          <Icon name="check" class="size-3.5 text-zinc-950" />
+        </CheckboxPrimitive.Mark>
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   );

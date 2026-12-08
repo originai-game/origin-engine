@@ -97,7 +97,7 @@ export function RichText(props: RichTextProps) {
       tabIndex={0}
       label={span().keyword}
       description={span().gloss}
-      class="flex-row items-center gap-0.5 px-1 rounded bg-white/5 border border-white/10 hover:bg-white/10"
+      class="flex-row items-center gap-0.5 px-0.5 border-b border-current/45 hover:border-current focus-visible:outline-2 focus-visible:outline-white/70"
       onFocus={(e) => props.onKeyword?.(e, span().keyword ?? "")}
       onPress={(e) => props.onKeyword?.(e, span().keyword ?? "")}
     >

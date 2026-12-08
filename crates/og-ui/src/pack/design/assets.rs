@@ -109,34 +109,15 @@ pub(super) fn shapes() -> Value {
 }
 
 /// Input prompt glyphs (`templates/styles/shared/glyphs/`), keyed by og-input glyph names.
+/// Single keyboard keys render as crisp localized text inside `InputGlyph`'s sculpted keycap
+/// so wide keys (`Space`, `Shift`, `Esc`) and pixel fonts stay proportional and cohesive with
+/// mouse and gamepad icon silhouettes.
 pub(super) fn icons_map() -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     let mut put = |name: String, file: &str| {
         out.insert(name, format!("@styles/shared/glyphs/{file}.svg"));
     };
-    for code in og_api::input::KEY_CODES {
-        let lower = code.to_ascii_lowercase();
-        let file = match *code {
-            c if c.starts_with("Key") => format!("key-{}", &lower[3..]),
-            c if c.starts_with("Digit") => format!("key-{}", &c[5..]),
-            c if c.starts_with("Numpad") && c[6..].parse::<u8>().is_ok() => {
-                format!("key-{}", &c[6..])
-            }
-            "ShiftLeft" | "ShiftRight" => "key-shift".into(),
-            "ControlLeft" | "ControlRight" => "key-ctrl".into(),
-            "AltLeft" | "AltRight" => "key-alt".into(),
-            "MetaLeft" | "MetaRight" => "key-meta-win".into(),
-            "NumpadSubtract" => "key-minus".into(),
-            "NumpadDivide" => "key-slash".into(),
-            "NumpadDecimal" => "key-period".into(),
-            "NumpadEnter" => "key-enter".into(),
-            "NumpadEqual" => "key-equal".into(),
-            _ => format!("key-{lower}"),
-        };
-        put(format!("key.{lower}"), &file);
-    }
     for (name, file) in [
-        ("key.command", "key-meta-mac"),
         ("key.wasd", "key-wasd"),
         ("key.arrows", "key-arrows"),
         ("mouse.left", "mouse-left"),
