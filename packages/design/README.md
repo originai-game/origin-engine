@@ -7,13 +7,10 @@ composition and accessibility. [`tokens/`](tokens/) holds one CSS file of
 `crates/og-ui/src/pack/design.rs` or `tests/tokens.test.ts`). The
 default pack has one palette, a dark-toned one.
 
-Every theme has one palette. Its `tone` (`dark` or `light`) says which kind
-of palette the Rust OKLCH perceptual palette engine
-(`crates/og-ui/src/theme/color.rs`) derives from the theme's seeds and
-color variant (`tonal | vibrant | fidelity` with configurable
-`neutralChroma`); it is not a switch. Regions drawn over the live scene use
-the stage roles (`bg-stage`, `text-stage-fg`, `stage-*`), which read over
-art in any theme.
+Regions drawn over the live 3D/2D scene use the dark-stage palette and stage
+roles (`bg-stage`, `text-stage-fg`, `stage-*`) or translucent Tailwind
+utilities (`backdrop-blur-*`, `bg-[#...]/85`), keeping HUD chrome readable over
+any art without an opaque theme override layer.
 
 After editing a token value, regenerate:
 - `crates/og-ui/scripts/gen-tokens.sh` → [`tokens.json`](tokens.json)

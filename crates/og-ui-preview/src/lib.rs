@@ -64,15 +64,7 @@ struct Input {
 }
 
 /// What the class resolver was made for.
-type Resolved = (
-    u64,
-    Settings,
-    bool,
-    SizeClass,
-    Option<[f32; 2]>,
-    bool,
-    bool,
-);
+type Resolved = (u64, Settings, bool, SizeClass, Option<[f32; 2]>, bool, bool);
 
 type TextureSlotMap = Rc<RefCell<BTreeMap<u64, (u32, [f32; 2])>>>;
 

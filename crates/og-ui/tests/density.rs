@@ -26,7 +26,8 @@ fn theme_lengths_follow_density_and_container_independently() {
             .unknown("top-gutter -translate-y-gutter translate-x-gutter")
             .is_empty()
     );
-    let class = "gap-gutter pb-safe-gutter min-h-control w-hud-control max-w-safe-control @sm:gap-1";
+    let class =
+        "gap-gutter pb-safe-gutter min-h-control w-hud-control max-w-safe-control @sm:gap-1";
     assert!(classes.unknown(class).is_empty());
     let resolve = |classes: &mut Classes, window, touch, data| {
         classes.record_data(

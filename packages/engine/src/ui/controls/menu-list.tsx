@@ -45,28 +45,43 @@ const MenuListPrimitive = definePrimitive({
 });
 
 export interface MenuListProps extends MenuListOptions, HostProps {
+  /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Child UI elements rendered inside this control. */
   children?: any;
 }
 
+/** Keyboard- and gamepad-navigable vertical menu list with wrapping focus. */
 export function MenuList(props: MenuListProps): UiChild {
   return <MenuListPrimitive.Root {...props} />;
 }
 
 export interface MenuEntryProps extends HostProps {
+  /** Stable agent/probe identifier (`agentId`). */
   id: string;
+  /** Accessible label read by screen readers and probes. */
   label: string;
+  /** Secondary descriptive line shown below the menu entry label. */
   line?: string | undefined;
+  /** De-emphasizes this entry relative to primary menu entries. */
   minor?: boolean | undefined;
+  /** Styles this entry as a destructive action. */
   danger?: boolean | undefined;
+  /** Control size token (`sm`, `md`, `lg`). */
   size?: "md" | "lg" | undefined;
+  /** Focuses this control automatically when mounted. */
   autofocus?: boolean | undefined;
+  /** Disables interaction and applies disabled styling. */
   disabled?: boolean | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Fired when activated by pointer click, Enter, Space, or confirm action. */
   onPress?: ((e: UiEvent) => void) | undefined;
 }
 
+/** Interactive row inside a `MenuList`. */
 export function MenuEntry(props: MenuEntryProps): UiChild {
   return (
     <MenuListPrimitive.Entry {...props}>

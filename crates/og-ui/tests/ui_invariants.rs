@@ -792,8 +792,16 @@ fn inv8_over_frame_allows_positive_z_child_escape() {
                     id: 3,
                     text: "w-[120px] h-[20px] bg-accent".into(),
                 }),
-                UiOp::Insert(UiInsertOp { parent: 1, child: 2, before: u32::MAX }),
-                UiOp::Insert(UiInsertOp { parent: 1, child: 3, before: u32::MAX }),
+                UiOp::Insert(UiInsertOp {
+                    parent: 1,
+                    child: 2,
+                    before: u32::MAX,
+                }),
+                UiOp::Insert(UiInsertOp {
+                    parent: 1,
+                    child: 3,
+                    before: u32::MAX,
+                }),
             ]);
         } else {
             // Put normal child BEFORE z-10 badge so structural order already matches paint order (self.changed == false).
@@ -814,8 +822,16 @@ fn inv8_over_frame_allows_positive_z_child_escape() {
                     id: 2,
                     text: "relative z-10 w-[40px] h-[16px] bg-warn".into(),
                 }),
-                UiOp::Insert(UiInsertOp { parent: 1, child: 3, before: u32::MAX }),
-                UiOp::Insert(UiInsertOp { parent: 1, child: 2, before: u32::MAX }),
+                UiOp::Insert(UiInsertOp {
+                    parent: 1,
+                    child: 3,
+                    before: u32::MAX,
+                }),
+                UiOp::Insert(UiInsertOp {
+                    parent: 1,
+                    child: 2,
+                    before: u32::MAX,
+                }),
             ]);
         }
         ops.push(UiOp::Insert(UiInsertOp {

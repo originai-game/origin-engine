@@ -4,6 +4,7 @@ import "./switch.en.strings.ts";
 export interface SwitchOptions {
   checked?: boolean | undefined;
   defaultChecked?: boolean | undefined;
+  /** Disables interaction and applies disabled styling. */
   disabled?: boolean | undefined;
   readOnly?: boolean | undefined;
   onCheckedChange?: ((checked: boolean, details: ChangeDetails) => void) | undefined;
@@ -45,15 +46,23 @@ const SwitchPrimitive = definePrimitive({
 });
 
 export interface SwitchProps extends SwitchOptions, Omit<HostProps, keyof SwitchOptions> {
+  /** Stable agent/probe identifier (`agentId`). */
   id?: string | undefined;
+  /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** Accessible description read after the label. */
   description?: string | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Text label displayed when the switch is on. */
   onLabel?: string | undefined;
+  /** Text label displayed when the switch is off. */
   offLabel?: string | undefined;
+  /** Child UI elements rendered inside this control. */
   children?: any;
 }
 
+/** Accessible binary toggle switch control. */
 export function Switch(props: SwitchProps): UiChild {
   const inst = SwitchPrimitive.use(() => props);
   const word = () => (inst.state().checked ? (props.onLabel ?? t("control.switch.on")) : (props.offLabel ?? t("control.switch.off")));

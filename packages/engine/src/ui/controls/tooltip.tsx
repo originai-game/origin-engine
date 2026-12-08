@@ -89,14 +89,21 @@ const TooltipPrimitive = definePrimitive({
 });
 
 export interface TooltipProps extends TooltipOptions {
+  /** Plain text tooltip content. */
   text?: string | undefined;
+  /** Rich UI element tooltip content. */
   content?: UiChild | (() => UiChild) | undefined;
+  /** Optional secondary comparison tooltip element. */
   compare?: UiChild | (() => UiChild) | undefined;
+  /** Stable agent/probe identifier (`agentId`). */
   id?: string | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Child UI elements rendered inside this control. */
   children?: any;
 }
 
+/** Hover- and focus-triggered floating tooltip with viewport clamping. */
 export function Tooltip(props: TooltipProps): UiChild {
   const inst = TooltipPrimitive.use(() => props);
   const isInteractive = () => props.interactive === true || props.pinned === true;

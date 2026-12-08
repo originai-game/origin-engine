@@ -28,40 +28,64 @@ const VARIANT: Record<ButtonVariant, string> = {
 };
 
 export interface ButtonOptions {
+  /** Visual variant of the control. */
   variant?: ButtonVariant | undefined;
+  /** Control size token (`sm`, `md`, `lg`). */
   size?: "sm" | "md" | "lg" | undefined;
   busy?: boolean | undefined;
+  /** Icon name rendered at the start of the field. */
   leadingIcon?: string | undefined;
+  /** Icon name rendered at the end of the field. */
   trailingIcon?: string | undefined;
+  /** Input action name whose active device glyph is rendered. */
   action?: string | undefined;
   cost?: string | undefined;
   costIcon?: string | undefined;
+  /** Optional counter or status badge displayed beside the tab label. */
   badge?: string | undefined;
   hold?: number | undefined;
   holdProgress?: number | undefined;
+  /** Fired when activated by pointer click, Enter, Space, or confirm action. */
   onPress?: ((e: UiEvent) => void) | undefined;
   onHold?: ((e: UiEvent) => void) | undefined;
 }
 
 export interface ButtonProps extends ButtonOptions, HostProps {
+  /** Toggle button pressed state. */
   pressed?: boolean | undefined;
+  /** Whether this control is currently selected. */
   selected?: boolean | undefined;
+  /** Disables interaction and applies disabled styling. */
   disabled?: boolean | undefined;
+  /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** Accessible description read after the label. */
   description?: string | undefined;
+  /** Explicit ARIA role override. */
   role?: string | undefined;
+  /** Stable control name for focus navigation (`focusNext*`). */
   name?: string | undefined;
+  /** Stable agent/probe identifier (`agentId`). */
   id?: string | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Keyboard focus order index (`-1` removes from Tab order). */
   tabIndex?: number | undefined;
+  /** Focuses this control automatically when mounted. */
   autofocus?: boolean | undefined;
+  /** Fired when focus enters this control. */
   onFocus?: ((e: UiEvent) => void) | undefined;
+  /** Fired when a pointer moves over this control. */
   onPointerMove?: ((e: UiEvent) => void) | undefined;
+  /** Fired after holding a press for 0.5 seconds. */
   onLongPress?: ((e: UiEvent) => void) | undefined;
+  /** Input actions handled while this control has focus. */
   onAction?: HostProps["onAction"];
+  /** Child UI elements rendered inside this control. */
   children?: any;
 }
 
+/** Dark-stage-ready interactive button with keyboard, pointer, gamepad, and hold support. */
 export function Button(props: ButtonProps): UiChild {
   const iconClass = () => `${ICON_SIZE[props.size ?? "md"]} shrink-0`;
   const liveHold = createSignal(0);

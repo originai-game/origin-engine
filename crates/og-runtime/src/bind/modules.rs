@@ -22,8 +22,8 @@
 //! audio stream (its resources).
 
 mod ui_config;
-pub(crate) use ui_config::{UiSettings, settings};
 pub use ui_config::og_ui_configure;
+pub(crate) use ui_config::{UiSettings, settings};
 mod ui_desc;
 mod ui_frame;
 pub(crate) use ui_desc::{UiAnswers, sync_frame_header_revs};

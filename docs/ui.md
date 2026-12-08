@@ -57,42 +57,22 @@ an art frame gets no second border.
 
 `project.ts`'s `ui` names pack, layout and seeds, independent of the look at
 runtime (`og.render.applyLook` never mutates the UI). At project creation, each
-look preset in `packages/knowledge/looks/catalogue.json` declares a default
-`uiStyle` and `uiTone` pairing that `og create` writes into `project.ts`
-(`ui.pack` and `ui.seeds`), and callers may override it with `--ui <slug>` (or
-`--ui default`) or by editing `project.ts`. UI drawn over the scene uses the
-stage roles.
+Games style their UI directly with Tailwind utility classes, design tokens from
+`packages/design/tokens/*.css`, built-in curated game fonts (`font-sans`,
+`font-display`, `font-serif`, `font-title`, `font-mono`, `font-rounded`),
+shared game icons and input device glyphs (`templates/styles/shared/`),
+GPU SDF corners, live 3D `backdrop-blur-*`, and direct nine-slice / three-slice
+frames via `<View frame={{ ... }} />`. There is no separate UI theme, style-kit,
+pack-slot, or layout-preset layer; each game owns its visual direction directly
+in TSX and content assets.
 
-The engine ships eight art-directed UI Style Kits under `templates/styles/`
-(`@styles/dark-fantasy`, `@styles/scifi-holo`, `@styles/anime-slash`,
-`@styles/pixel-crisp`, `@styles/wuxia-ink`, `@styles/cozy-wood`,
-`@styles/arcade-pop`, `@styles/tactical-clean`) alongside the neutral default
-pack. Each kit combines multi-layer raster surface art (9-slice frames, button
-plates, meter casings, inventory slots, ornamental dividers and tileable
-background textures) with tuned palette seeds, typography, shape and motion
-tokens. Games may also write their own `file.theme` recipe in `content/styles/`
-(`og add style <name> --value <json>`) using token dimensions
-(`templates/themes/dimensions/`, `og api list --kind dimension`) and a pack
-patch whose `variants` restyle slots.
+### 3.3 Built-in UI assets
 
-The default pack's slots are composed from a surface grammar: `Surface.*`
-(window, band, strip, plate, well, slot, rim, face, key, track, fill, row, tag,
-rule, mark, scrim) and `Type.*` (title, kicker, label, figure, stage). Every
-other slot names them with `@Surface.…` and adds only its own layout. A recipe
-picks a `shape` (which sets `theme.radius` and propagates its corner SDF onto
-`Surface.*`) and an optional `surface` preset (`glass`, `lipped`, `wood`,
-`brushed`, `ink`, `neon`, `pixel`) that dresses the grammar and depth tokens,
-then refines any slot in `pack.variants` or `pack.theme`. A built-in window is
-a band, an optional strip, a body and a foot (`Panel`).
-
-### 3.3 Pack assets
-
-`packages/design/tokens/*.css` generates the default pack
-([design package](../packages/design/README.md)). Shipped Style Kits carry
-their own raster art under `templates/styles/<slug>/art/` (`panel-frame`,
-`button-frame`, `bar-frame`, `slot-frame`, `ornament-divider`, `surface-tex`),
-exposed through `@styles/<slug>` and cooked with the bundle. A game recipe
-supplies any additional resources its components' slots name from the game's
+`packages/design/tokens/*.css` generates the default token table and pack blob
+([design package](../packages/design/README.md)). The cook automatically bundles
+the 6 built-in game fonts, shared icon atlas, input device glyphs, and subtle UI
+SFX from `templates/styles/shared/` (plus CJK fallback fonts when needed). A game
+supplies any custom portraits, icons, key art, or nine-slice frames from its own
 own content.
 
 ### 3.4 Font packs

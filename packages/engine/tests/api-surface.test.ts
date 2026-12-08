@@ -45,7 +45,7 @@ const Every = defineComponent(
   ) as never,
 );
 // A list of handles of one of the kinds rumpus-isle #2 lacked, and one beside it.
-const Fonts = defineComponent("SurfaceFonts", { fonts: engineExports.list(engineExports.Font(), 2), style: engineExports.Style() });
+const Fonts = defineComponent("SurfaceFonts", { fonts: engineExports.list(engineExports.Font(), 2) });
 const Noop = defineSystem("SurfaceNoop", { reads: [Marker] }, () => {});
 const game = og.game({ systems: [Noop] }) as unknown as GameToken;
 

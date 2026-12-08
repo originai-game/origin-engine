@@ -205,7 +205,7 @@ pub fn normalize(
                         .split_once(";base64,")
                         .ok_or_else(|| format!("glTF: unsupported data URI in buffer: {uri}"))?;
                     let decoded = decode_base64(b64)
-                        .ok_or_else(|| format!("glTF: invalid base64 buffer URI"))?;
+                        .ok_or_else(|| "glTF: invalid base64 buffer URI".to_string())?;
                     buffers.push(decoded);
                 } else {
                     buffers.push(resolve(uri)?);
@@ -216,13 +216,7 @@ pub fn normalize(
 
     let mut mn = Vec3::splat(f32::INFINITY);
     let mut mx = Vec3::splat(f32::NEG_INFINITY);
-    fn visit(
-        node: gltf::Node,
-        parent: Mat4,
-        buffers: &[Vec<u8>],
-        mn: &mut Vec3,
-        mx: &mut Vec3,
-    ) {
+    fn visit(node: gltf::Node, parent: Mat4, buffers: &[Vec<u8>], mn: &mut Vec3, mx: &mut Vec3) {
         let local = Mat4::from_cols_array_2d(&node.transform().matrix());
         let world = parent * local;
         if let Some(mesh) = node.mesh() {
@@ -265,11 +259,7 @@ pub fn normalize(
     let s_mn = mn * scale;
     let s_mx = mx * scale;
     let translation = match pivot.unwrap_or(&ModelPivot::Origin) {
-        ModelPivot::Bottom => [
-            -0.5 * (s_mn.x + s_mx.x),
-            -s_mn.y,
-            -0.5 * (s_mn.z + s_mx.z),
-        ],
+        ModelPivot::Bottom => [-0.5 * (s_mn.x + s_mx.x), -s_mn.y, -0.5 * (s_mn.z + s_mx.z)],
         ModelPivot::Center => [
             -0.5 * (s_mn.x + s_mx.x),
             -0.5 * (s_mn.y + s_mx.y),
@@ -277,9 +267,7 @@ pub fn normalize(
         ],
         ModelPivot::Origin => [0.0, 0.0, 0.0],
     };
-    if (scale - 1.0).abs() <= 1e-6
-        && translation.iter().all(|&t| t.abs() <= 1e-6)
-    {
+    if (scale - 1.0).abs() <= 1e-6 && translation.iter().all(|&t| t.abs() <= 1e-6) {
         return Ok(bytes.to_vec());
     }
 
@@ -374,15 +362,12 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
             _ => None,
         }
     };
-    let clean: Vec<u8> = input
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
+    let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     if !clean.len().is_multiple_of(4) {
         return None;
     }
     let mut out = Vec::with_capacity(clean.len() / 4 * 3);
-    for chunk in clean.chunks_exact(4) {
+    for chunk in clean.as_chunks::<4>().0 {
         let a = val(chunk[0])?;
         let b = val(chunk[1])?;
         out.push((a << 2) | (b >> 4));
@@ -505,8 +490,14 @@ mod tests {
         })
         .expect("normalize");
         let (mn, mx) = world_bounds(&out);
-        assert!(mn.y.abs() < 1e-4, "expected min.y == 0.0, got {mn:?}..{mx:?}");
-        assert!((mx.y - 4.0).abs() < 1e-4, "expected max.y == 4.0, got {mn:?}..{mx:?}");
+        assert!(
+            mn.y.abs() < 1e-4,
+            "expected min.y == 0.0, got {mn:?}..{mx:?}"
+        );
+        assert!(
+            (mx.y - 4.0).abs() < 1e-4,
+            "expected max.y == 4.0, got {mn:?}..{mx:?}"
+        );
         assert!(
             ((mn.x + mx.x) * 0.5).abs() < 1e-4 && ((mn.z + mx.z) * 0.5).abs() < 1e-4,
             "expected XZ centered at 0, got {mn:?}..{mx:?}"

@@ -316,7 +316,10 @@ fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
     b.create(1, UiHostTag::View);
     b.class(1, "flex-col items-start size-full gap-8 p-8");
     b.create(2, UiHostTag::View);
-    b.class(2, "w-32 h-12 bg-layer-1 focus-visible:outline-2 focus-visible:outline-accent");
+    b.class(
+        2,
+        "w-32 h-12 bg-layer-1 focus-visible:outline-2 focus-visible:outline-accent",
+    );
     b.listen(2, UiEventKind::Press);
     b.insert(1, 2);
     b.create(3, UiHostTag::View);
@@ -349,14 +352,9 @@ fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
         };
         tree.drawn.quads.iter().filter(ring).count()
     };
-    for (at, (id, w, ring)) in [
-        (2, 128.0, 1),
-        (4, 192.0, 0),
-        (5, 192.0, 0),
-        (6, 160.0, 0),
-    ]
-    .into_iter()
-    .enumerate()
+    for (at, (id, w, ring)) in [(2, 128.0, 1), (4, 192.0, 0), (5, 192.0, 0), (6, 160.0, 0)]
+        .into_iter()
+        .enumerate()
     {
         assert!(tree.key("Tab", false, false, false, false));
         assert_eq!(tree.focused_id(), Some(id));
@@ -1024,7 +1022,10 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
     tree.set_resolver(resolve(layer.clone()));
     let mut b = Batch::default();
     b.create(1, UiHostTag::View);
-    b.class(1, "w-64 h-32 bg-layer-1 material-glass data-muted:material-none");
+    b.class(
+        1,
+        "w-64 h-32 bg-layer-1 material-glass data-muted:material-none",
+    );
     b.create(2, UiHostTag::Effect);
     b.class(2, "size-16 text-fg effect-reward data-muted:effect-none");
     b.insert(1, 2);

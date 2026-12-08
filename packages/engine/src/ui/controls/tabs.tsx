@@ -6,8 +6,10 @@ export type TabsVariant = "bar" | "underline" | "pills";
 export type TabsOrientation = "horizontal" | "vertical";
 
 export interface TabsOptions {
+  /** Current controlled value. */
   value?: string | undefined;
   defaultValue?: string | undefined;
+  /** Visual variant of the control. */
   variant?: TabsVariant | undefined;
   orientation?: TabsOrientation | undefined;
   onValueChange?: ((value: string, details: ChangeDetails) => void) | undefined;
@@ -110,17 +112,27 @@ const TabsPrimitive = definePrimitive({
 });
 
 export interface TabsProps extends TabsOptions, HostProps {
+  /** Stable agent/probe identifier (`agentId`). */
   id?: string | undefined;
+  /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** Allows horizontal scrolling when tabs exceed available width. */
   scrollable?: boolean | undefined;
+  /** Enables gamepad LB/RB tab switching hints. */
   bumpers?: boolean | undefined;
+  /** Tab panel content mapped by tab value. */
   panels?: UiChild | (() => UiChild) | undefined;
+  /** Additional Tailwind classes for the tab strip container. */
   listClass?: string | undefined;
+  /** Additional Tailwind classes for the tab panels container. */
   panelsClass?: string | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Child UI elements rendered inside this control. */
   children?: any;
 }
 
+/** Accessible tab strip and optional panels with roving keyboard and bumper navigation. */
 export function Tabs(props: TabsProps): UiChild {
   const isScrollable = () => (props.orientation ?? "horizontal") === "horizontal" && props.scrollable !== false;
   const showBumpers = () => (props.bumpers ?? false) && (props.orientation ?? "horizontal") === "horizontal";
@@ -183,16 +195,25 @@ export function Tabs(props: TabsProps): UiChild {
 }
 
 export interface TabProps extends HostProps {
+  /** Current controlled value. */
   value: string;
+  /** Disables interaction and applies disabled styling. */
   disabled?: boolean | undefined;
+  /** Optional counter or status badge displayed beside the tab label. */
   badge?: string | number | undefined;
+  /** Shows an unread indicator dot on the tab. */
   dot?: boolean | undefined;
+  /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** Accessible description read after the label. */
   description?: string | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Child UI elements rendered inside this control. */
   children?: any;
 }
 
+/** Individual tab trigger inside a `Tabs` control. */
 export function Tab(props: TabProps): UiChild {
   return (
     <TabsPrimitive.Item {...props}>

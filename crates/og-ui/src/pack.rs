@@ -184,8 +184,8 @@ pub type Sounds = BTreeMap<String, Sound>;
 pub type Haptics = BTreeMap<String, String>;
 
 mod layer;
-use layer::merge;
 pub use layer::Layer;
+use layer::merge;
 
 /// The engine's built-in UI resource & design-token pack.
 #[derive(Clone, Debug)]

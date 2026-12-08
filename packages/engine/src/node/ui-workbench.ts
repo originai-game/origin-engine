@@ -65,7 +65,7 @@ export default og.game({start:startWorkbench});\n`);
 mkdirSync(shadow, { recursive: true });
 write(join(shadow, "og-project.json"), readFileSync(join(source, "og-project.json"), "utf8"));
 write(join(shadow, "project.ts"), `import {defineProject} from '@origingame/engine/author';
-export default defineProject(${JSON.stringify({ name: "UI workbench", id: "ui-workbench", entry: "workbench.ts", create: { form: "2d", lang: project.input.create?.lang ?? ["en"] }, tick: 60, seed: 1, ui: project.input.ui })});\n`);
+export default defineProject(${JSON.stringify({ name: "UI workbench", id: "ui-workbench", entry: "workbench.ts", create: { form: "2d", lang: project.input.create?.lang ?? ["en"] }, tick: 60, seed: 1 })});\n`);
 sync();
 setInterval(() => { try { sync(); } catch (error) { console.error(String(error)); } }, 250);
 const at = process.argv.indexOf("--project");

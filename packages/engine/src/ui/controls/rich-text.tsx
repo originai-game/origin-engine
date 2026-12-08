@@ -28,11 +28,17 @@ export {
 };
 
 export interface RichTextProps {
+  /** Pre-parsed rich text spans to render. */
   spans?: ReadonlyArray<RichSpan> | undefined;
+  /** Inline rich text markup string parsed into styled spans. */
   markup?: string | undefined;
+  /** Typewriter character reveal count (`-1` reveals all). */
   revealChars?: number | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** Fired when a tagged keyword span is activated. */
   onKeyword?: ((e: UiEvent, keyword: string) => void) | undefined;
 }
 
@@ -72,6 +78,7 @@ function needsSeparator(spans: ReadonlyArray<RichSpan>, index: number): boolean 
   return Boolean(prevText || prev.icon || prev.action) && Boolean(currText || curr.icon || curr.action);
 }
 
+/** Inline rich text renderer supporting markup tags, keyword actions, and typewriter reveal. */
 export function RichText(props: RichTextProps) {
   const resolvedSpans = createMemo<ReadonlyArray<RichSpan>>(() => {
     if (props.spans && props.spans.length > 0) return props.spans;

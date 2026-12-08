@@ -406,7 +406,7 @@ describe("Track 2D UI & Text v2 contracts", () => {
           world,
           () => {
             const directHandle = useTexture("ui/hook");
-            expect(directHandle).toBe(20);
+            expect(directHandle as unknown as number).toBe(20);
             const img = element("image");
             bindProp(img, "src", () => "ui/badge");
             const box = element("view");

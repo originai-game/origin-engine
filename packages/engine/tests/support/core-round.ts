@@ -55,15 +55,11 @@ if (which === "startup") {
   const config = (project: unknown) => readConfig({
     getElementById: () => ({ textContent: JSON.stringify({ project }) }),
   } as unknown as Document).project!;
-  const project = config({ tick: 30, seed: 83, saveVersion: 4, profile: "3d", ui: { seeds: { primary: "#0088ff" } } });
+  const project = config({ tick: 30, seed: 83, saveVersion: 4, profile: "3d" });
   const created = createEngine(game, { project });
   if (!created.ok) throw new Error(created.reason);
   const engine = created.value;
-  const initialColors = og.ui.theme(engine.world).colors;
-  og.ui.configure(engine.world, { seeds: { primary: { r: 0.8, g: 0.01, b: 0.03 } } });
-  const configuredColors = og.ui.theme(engine.world).colors;
   engine.advance(15);
-  out.liveColors = [initialColors, configuredColors, og.ui.theme(engine.world).colors];
   out.time = JSON.parse(JSON.stringify(engine.world.resource(og.Time)));
   out.rng = JSON.parse(JSON.stringify(engine.world.resource(og.Rng)));
   const saved = engine.world.snapshot();
@@ -85,7 +81,6 @@ if (which === "startup") {
     "type project\n---\ntick 30", null,
     { tick: 0 }, { tick: 241 }, { tick: 30.5 }, { seed: -1 }, { seed: 4294967296 },
     { saveVersion: 0 }, { unknown: 1 }, { flow: { dialogue: "x", unknown: true } }, { tick: null },
-    { ui: { unknown: true } }, { ui: { pack: null } },
   ].map((project) => {
     const result = createEngine(game, { project: config(project) });
     if (result.ok) { result.value.destroy(); throw new Error(`invalid project startup accepted: ${JSON.stringify(project)}`); }

@@ -6,6 +6,7 @@ export interface WorldAnchorProps extends Omit<HostProps, "anchor" | "lift"> {
   target: Entity | readonly [number, number, number] | null | undefined;
   /** World-space offset added to `target` (e.g. `[0, 2.2, 0]` above a head). */
   offset?: readonly [number, number, number] | undefined;
+  /** Child UI elements rendered inside this control. */
   children?: UiChild;
 }
 

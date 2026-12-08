@@ -3,17 +3,23 @@ import { popupBounds } from "./popup-bounds";
 import "./select.en.strings.ts";
 
 export interface SelectOption {
+  /** Current controlled value. */
   value: string;
+  /** Accessible label read by screen readers and probes. */
   label: string;
+  /** Disables interaction and applies disabled styling. */
   disabled?: boolean | undefined;
 }
 
 export interface SelectOptions {
+  /** Current controlled value. */
   value?: string | undefined;
   defaultValue?: string | undefined;
   options: readonly SelectOption[];
+  /** Placeholder hint displayed when the field is empty. */
   placeholder?: string | undefined;
   open?: boolean | undefined;
+  /** Disables interaction and applies disabled styling. */
   disabled?: boolean | undefined;
   invalid?: boolean | undefined;
   error?: string | undefined;
@@ -105,11 +111,15 @@ const SelectPrimitive = definePrimitive({
 });
 
 export interface SelectProps extends SelectOptions {
+  /** Stable agent/probe identifier (`agentId`). */
   id?: string | undefined;
+  /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
 }
 
+/** Accessible dropdown selection control with keyboard navigation and popup bounds clamping. */
 export function Select(props: SelectProps): UiChild {
   const inst = SelectPrimitive.use(() => props);
   const chosenLabel = () => inst.api.chosen()?.label;

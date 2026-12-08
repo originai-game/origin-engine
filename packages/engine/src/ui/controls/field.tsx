@@ -3,11 +3,13 @@ import { Button } from "./button";
 import "./field.en.strings.ts";
 
 export interface FieldOptions {
+  /** Current controlled value. */
   value?: string | undefined;
   defaultValue?: string | undefined;
   error?: string | undefined;
   invalid?: boolean | undefined;
   maxLength?: number | undefined;
+  /** Disables interaction and applies disabled styling. */
   disabled?: boolean | undefined;
   readOnly?: boolean | undefined;
   required?: boolean | undefined;
@@ -61,22 +63,36 @@ const FieldPrimitive = definePrimitive({
 });
 
 export interface TextFieldProps extends FieldOptions {
+  /** Accessible label read by screen readers and probes. */
   label: string;
+  /** Placeholder hint displayed when the field is empty. */
   placeholder?: string | undefined;
+  /** Accessible description read after the label. */
   description?: string | undefined;
+  /** Input field semantic type (`text`, `password`, `number`, etc.). */
   type?: "text" | "password" | "number" | "email" | "url" | "tel" | "search" | undefined;
+  /** Icon name rendered at the start of the field. */
   leadingIcon?: string | undefined;
+  /** Icon name rendered at the end of the field. */
   trailingIcon?: string | undefined;
+  /** Leading static text prefix inside the field box. */
   prefix?: string | undefined;
+  /** Trailing static text suffix inside the field box. */
   suffix?: string | undefined;
+  /** Shows a button to clear non-empty input. */
   clearable?: boolean | undefined;
+  /** Shows a toggle to reveal masked password text. */
   revealPassword?: boolean | undefined;
+  /** Focuses this control automatically when mounted. */
   autofocus?: boolean | undefined;
+  /** Stable agent/probe identifier (`agentId`). */
   id?: string | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
 }
 
 export interface TextAreaProps extends Omit<TextFieldProps, "type" | "onSubmit" | "leadingIcon" | "trailingIcon" | "prefix" | "suffix" | "clearable" | "revealPassword"> {
+  /** Minimum visible line count for the multiline text area. */
   rows?: number | undefined;
 }
 
@@ -208,10 +224,12 @@ function FieldShell(props: ShellProps): UiChild {
   });
 }
 
+/** Single-line text input field with optional icons, prefix/suffix, and clear button. */
 export function TextField(props: TextFieldProps): UiChild {
   return <FieldShell {...props} />;
 }
 
+/** Multi-line text input area. */
 export function TextArea(props: TextAreaProps): UiChild {
   return <FieldShell {...props} multiline />;
 }

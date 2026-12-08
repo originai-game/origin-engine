@@ -1,13 +1,21 @@
 import { Show, Text, View } from "@origingame/engine/ui";
 
 export interface InputGlyphProps {
+  /** Input action name whose active device glyph is rendered. */
   action?: string | undefined;
+  /** Fallback literal key cap text when no input action is bound. */
   keyLabel?: string | undefined;
+  /** Control size token (`sm`, `md`, `lg`). */
   size?: "sm" | "md" | "lg" | undefined;
+  /** Visual variant of the control. */
   variant?: "cap" | "badge" | undefined;
+  /** Renders a circular gamepad button badge instead of a key cap. */
   pad?: boolean | undefined;
+  /** Toggle button pressed state. */
   pressed?: boolean | undefined;
+  /** Disables interaction and applies disabled styling. */
   disabled?: boolean | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
 }
 
@@ -24,6 +32,7 @@ const BADGE = {
 const PAD = { sm: "min-w-6 aspect-square px-0", md: "min-w-7 aspect-square px-0", lg: "min-w-9 aspect-square px-0" };
 const GLYPH = { sm: "text-xl", md: "text-2xl", lg: "text-3xl" };
 
+/** Renders the active input device glyph for an action or a styled key cap fallback. */
 export function InputGlyph(props: InputGlyphProps) {
   const size = () => props.size ?? "md";
   const badge = () => props.variant === "badge";

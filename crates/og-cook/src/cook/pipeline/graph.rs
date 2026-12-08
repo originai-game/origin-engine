@@ -204,11 +204,12 @@ impl CodeGraph {
             graph
                 .prefixes
                 .extend(refs.computed.iter().map(|c| c.prefix.clone()));
-            graph
-                .ids
-                .extend(refs.literals.into_iter().map(|l| l.value).filter(|v| {
-                    v.starts_with(TABLE_PREFIX) || v.starts_with("@styles/")
-                }));
+            graph.ids.extend(
+                refs.literals
+                    .into_iter()
+                    .map(|l| l.value)
+                    .filter(|v| v.starts_with(TABLE_PREFIX) || v.starts_with("@styles/")),
+            );
             graph.files.push(file);
         }
         // Content imports are replaced by IDs by the bundler (notably the

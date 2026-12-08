@@ -42,7 +42,6 @@ mod rigs;
 mod skin;
 #[path = "template/stories.rs"]
 mod stories;
-#[path = "template/styles.rs"]
 #[path = "template/tables.rs"]
 mod tables;
 #[path = "template/tilesets.rs"]

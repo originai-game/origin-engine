@@ -3,6 +3,7 @@ import { View, type HostProps, type UiChild } from "@origingame/engine/ui";
 export interface SafeFrameProps extends HostProps {
   /** Extra Tailwind classes merged onto the safe-area container (e.g. `flex-col justify-between p-6`). */
   class?: string | undefined;
+  /** Child UI elements rendered inside this control. */
   children?: UiChild;
 }
 

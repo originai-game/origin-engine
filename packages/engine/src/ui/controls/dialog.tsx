@@ -6,8 +6,11 @@ import "./dialog.en.strings.ts";
 export type DialogSize = "sm" | "md" | "lg" | "full";
 
 export interface DialogHint {
+  /** Input action name whose active device glyph is rendered. */
   action?: string | undefined;
+  /** Fallback literal key cap text when no input action is bound. */
   keyLabel?: string | undefined;
+  /** Accessible label read by screen readers and probes. */
   label: string;
 }
 
@@ -51,24 +54,41 @@ export const ModalPrimitive = definePrimitive({
 });
 
 export interface DialogProps extends DialogOptions {
+  /** Stable agent/probe identifier (`agentId`). */
   id?: string | undefined;
+  /** Optional emblem or icon element shown above the title. */
   emblem?: UiChild | (() => UiChild) | undefined;
+  /** Heading text displayed at the top of the control. */
   title?: string | undefined;
+  /** Accessible description read after the label. */
   description?: string | undefined;
+  /** Control size token (`sm`, `md`, `lg`). */
   size?: DialogSize | undefined;
+  /** Shows a close button in the header. */
   showClose?: boolean | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Additional Tailwind classes for the dialog panel container. */
   panelClass?: string | undefined;
+  /** Explicit ARIA role override. */
   role?: "dialog" | "alertdialog" | undefined;
+  /** Hold duration in seconds required to confirm destructive actions. */
   confirmHold?: number | undefined;
+  /** Label for the primary confirmation button. */
   confirmLabel?: string | undefined;
+  /** Visual variant for the confirmation button. */
   confirmVariant?: ButtonVariant | undefined;
+  /** Fired when the primary confirmation action completes. */
   onConfirm?: ((e: UiEvent) => void) | undefined;
+  /** Optional footer input hint badges. */
   hints?: ReadonlyArray<DialogHint> | undefined;
+  /** Custom footer action buttons. */
   actions?: any;
+  /** Child UI elements rendered inside this control. */
   children?: any;
 }
 
+/** Modal dialog overlay with backdrop blur, focus trap, and optional confirm-hold button. */
 export function Dialog(props: DialogProps): UiChild {
   const canClose = () => props.dismissible !== false && props.showClose !== false;
   const hasHeader = () => Boolean(props.title || canClose());

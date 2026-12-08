@@ -5,62 +5,106 @@ import { InputGlyph } from "./input-glyph";
 import "./viewport-3d.en.strings.ts";
 
 export interface Viewport3DHotspot {
+  /** Stable agent/probe identifier (`agentId`). */
   id: string;
+  /** Accessible label read by screen readers and probes. */
   label: string;
+  /** Normalized horizontal position (`0..1`). */
   x: number;
+  /** Normalized vertical position (`0..1`). */
   y: number;
+  /** Whether this item is currently active. */
   active?: boolean | undefined;
 }
 
 export interface Viewport3DLightingPreset {
+  /** Stable agent/probe identifier (`agentId`). */
   id: string;
+  /** Accessible label read by screen readers and probes. */
   label: string;
+  /** Icon name rendered for this preset. */
   icon?: string | undefined;
 }
 
 export interface Viewport3DOrbitState {
+  /** Current camera yaw angle in radians. */
   yaw: number;
+  /** Current camera pitch angle in radians. */
   pitch: number;
+  /** Current camera zoom factor. */
   zoom: number;
+  /** Incremental yaw change in radians. */
   deltaYaw: number;
+  /** Incremental pitch change in radians. */
   deltaPitch: number;
 }
 
 export interface Viewport3DProps {
+  /** Render-target texture handle displayed in the 3D viewport. */
   texture?: Texture | 0 | undefined;
+  /** Current camera yaw angle in radians. */
   yaw?: number | undefined;
+  /** Current camera pitch angle in radians. */
   pitch?: number | undefined;
+  /** Current camera zoom factor. */
   zoom?: number | undefined;
+  /** Minimum clamped camera pitch in radians. */
   minPitch?: number | undefined;
+  /** Maximum clamped camera pitch in radians. */
   maxPitch?: number | undefined;
+  /** Minimum clamped zoom factor. */
   minZoom?: number | undefined;
+  /** Maximum clamped zoom factor. */
   maxZoom?: number | undefined;
+  /** Pointer drag rotation sensitivity. */
   sensitivity?: number | undefined;
+  /** Continuously orbits the preview when idle. */
   autoRotate?: number | undefined;
+  /** Fired when the user orbits the viewport camera. */
   onOrbit?: ((state: Viewport3DOrbitState, event?: UiEvent) => void) | undefined;
+  /** Fired when the user zooms the viewport camera. */
   onZoom?: ((zoom: number, event?: UiEvent) => void) | undefined;
+  /** Fired when the user resets the viewport camera. */
   onReset?: ((event?: UiEvent) => void) | undefined;
+  /** Fired when the viewport layout bounds change. */
   onResize?: ((size: { width: number; height: number }, event: UiEvent) => void) | undefined;
+  /** Enables on-screen virtual stick orbiting on touch devices. */
   stick?: readonly [number, number] | undefined;
+  /** Enables pointer panning in addition to orbiting. */
   pan?: readonly [number, number] | undefined;
+  /** Fired when the user pans the viewport camera. */
   onPan?: ((pan: { x: number; y: number }, event?: UiEvent) => void) | undefined;
+  /** Selectable lighting presets shown in the viewport toolbar. */
   lightingPresets?: ReadonlyArray<Viewport3DLightingPreset> | undefined;
+  /** Active lighting preset identifier. */
   lightingPreset?: string | undefined;
+  /** Fired when the user selects a lighting preset. */
   onLightingPreset?: ((id: string, event: UiEvent) => void) | undefined;
+  /** Interactive 2D markers positioned over the 3D viewport. */
   hotspots?: ReadonlyArray<Viewport3DHotspot> | undefined;
+  /** Fired when a viewport hotspot is activated. */
   onHotspot?: ((id: string, event: UiEvent) => void) | undefined;
+  /** Renders a subtle dark edge vignette over the viewport. */
   vignette?: boolean | undefined;
+  /** Interaction hint caption shown in the viewport corner. */
   hint?: string | false | undefined;
+  /** Gamepad/input axis action used to orbit the viewport. */
   rotateAction?: string | undefined;
+  /** Fallback icon name shown before a texture is ready. */
   placeholderIcon?: string | undefined;
+  /** Fallback label shown before a texture is ready. */
   placeholderLabel?: string | undefined;
+  /** Custom UI overlay rendered on top of the viewport. */
   overlay?: UiChild | (() => UiChild) | undefined;
+  /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
 }
 
 const wrapYaw = (deg: number) => ((deg % 360) + 360) % 360;
 
+/** Interactive 3D preview viewport supporting orbit, zoom, pan, hotspots, and lighting presets. */
 export function Viewport3D(props: Viewport3DProps): UiChild {
   const clock = useClock();
   const internalYaw = createSignal(props.yaw ?? 0);

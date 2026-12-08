@@ -838,7 +838,11 @@ mod tests {
 
     #[test]
     fn ui_path_textures_auto_classify_as_fixed_under_2d_and_pixel() {
-        for rel in ["ui/key-art.png", "demo/ui/portrait.png", "assets/ui/frame.png"] {
+        for rel in [
+            "ui/key-art.png",
+            "demo/ui/portrait.png",
+            "assets/ui/frame.png",
+        ] {
             let s = dummy_texture_source(rel, true);
             let (role, _) = texture_role(&s, &[], true).expect("texture_role");
             assert_eq!(

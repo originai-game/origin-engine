@@ -1660,8 +1660,12 @@ fn gltf_image(
         let max_edge = img.width.max(img.height);
         if !off && k != kind::PIXEL && max_edge > 1024 {
             let scale = 1024.0 / f64::from(max_edge);
-            let w = ((f64::from(img.width) * scale).round() as u32).max(4).next_multiple_of(4);
-            let h = ((f64::from(img.height) * scale).round() as u32).max(4).next_multiple_of(4);
+            let w = ((f64::from(img.width) * scale).round() as u32)
+                .max(4)
+                .next_multiple_of(4);
+            let h = ((f64::from(img.height) * scale).round() as u32)
+                .max(4)
+                .next_multiple_of(4);
             notes.push(format!(
                 "{id}: {}x{} → {w}x{h} (fast dev cook 1024px VRAM cap)",
                 img.width, img.height

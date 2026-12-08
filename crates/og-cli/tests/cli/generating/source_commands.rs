@@ -315,10 +315,7 @@ fn source_commands_generate_and_edit_checked_declarations() {
         "src/screens.tsx",
         "import type { UiChild } from '@origingame/engine/ui';\nexport default {} as Record<string, () => UiChild>;\n",
     );
-    for (kind, name) in [
-        ("hud", "custom-overlay"),
-        ("screen", "custom-journal"),
-    ] {
+    for (kind, name) in [("hud", "custom-overlay"), ("screen", "custom-journal")] {
         let out = call(&["add", kind, name, "--json"]);
         assert!(out.status.success(), "{}", text(&out));
     }

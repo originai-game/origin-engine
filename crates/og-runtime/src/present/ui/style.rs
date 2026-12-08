@@ -15,12 +15,7 @@ pub(crate) fn pack_images(engine: u32) {
         let st = eng.state.borrow();
         let given = &st.ui_desc.sounds;
         match &eng.render.borrow().ui {
-            Some(next)
-                if next.draws
-                    && next
-                        .images_for
-                        .as_ref()
-                        .is_none_or(|s| s != given) => {}
+            Some(next) if next.draws && next.images_for.as_ref().is_none_or(|s| s != given) => {}
             _ => return,
         }
     }
@@ -197,7 +192,9 @@ pub(crate) fn pack_images(engine: u32) {
                             ..Default::default()
                         }));
                     }
-                    _ => warnings.push(format!("og.ui: built-in icon set {src} is not an icon set")),
+                    _ => {
+                        warnings.push(format!("og.ui: built-in icon set {src} is not an icon set"))
+                    }
                 }
             }
             Err(e) => warnings.push(format!("og.ui: built-in icon set {src}: {e}")),
@@ -302,15 +299,19 @@ impl Ui {
         let exact = self.sized.get().then_some(window);
         let rtl = crate::bind::i18n::rtl(engine);
         let roles = crate::present::faces::roles(engine);
-        if self.resolved.as_ref().is_some_and(|(r, h, c, w, l, t, rm)| {
-            *r == roles
-                && *h == high
-                && *c == at
-                && *w == exact
-                && *l == rtl
-                && *t == touch
-                && *rm == reduce_motion
-        }) {
+        if self
+            .resolved
+            .as_ref()
+            .is_some_and(|(r, h, c, w, l, t, rm)| {
+                *r == roles
+                    && *h == high
+                    && *c == at
+                    && *w == exact
+                    && *l == rtl
+                    && *t == touch
+                    && *rm == reduce_motion
+            })
+        {
             return;
         }
         use og_ui::classes::deps;

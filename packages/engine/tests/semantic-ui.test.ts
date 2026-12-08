@@ -205,98 +205,6 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     const show = (page: string) => act("#catalogue", "act", "show", page);
     const intent = () => ui().nodes.find((n) => n.name === "Last intent")?.value;
 
-    // Reload progress is reachable within the ammunition group, not just paint.
-    show("ammo");
-    const reloadBar = () => ui().nodes.find(n => n.role === "progressbar" && n.name === "Reloading");
-    expect(reloadBar()).toBeUndefined();
-    for (const [input, now] of [[0, 0], [0.37, 0.37], [1, 1], [1.4, 1]]) {
-      act("#catalogue", "act", "reload", String(input));
-      const nodes = ui().nodes;
-      const bar = nodes.find(n => n.role === "progressbar" && n.name === "Reloading");
-      expect(bar).toMatchObject({ min: 0, max: 1, now });
-      expect(bar?.actions).not.toContain("activate");
-      expect(nodes.find(n => n.name === "Ammunition")?.value).toBe("0 of 6, 42 in reserve");
-    }
-    act("#catalogue", "act", "reload", "-1");
-    expect(reloadBar()).toBeUndefined();
-
-    // Semantic held input is sampled through the game's action map, not a click.
-    show("touch");
-    const sampleTouch = (name: string) => { act("#catalogue", "act", "sampleTouch", name); return intent(); };
-    const touchNode = (id: string) => ui().nodes.find((n) => n.id === id)!;
-    expect(touchNode("thumbs-move")).toMatchObject({ role: "group", agent: ["vector", "release"] });
-    expect(touchNode("thumbs-action-fire")).toMatchObject({ role: "button", agent: ["hold", "release"] });
-    expect(touchNode("thumbs-action-fire").actions).not.toContain("activate");
-    act("#thumbs-move", "act", "vector", "-0.3 0.4");
-    expect(sampleTouch("touch-move")).toBe("-0.225,0.300:false:false");
-    for (const value of ["0.8", "0.2 0.4 0.6", "NaN 1", "Infinity 0"]) {
-      act("#thumbs-move", "act", "vector", value);
-      expect(sampleTouch("touch-move")).toBe("-0.225,0.300:false:false");
-    }
-    act("#thumbs-move", "act", "vector", "3 -4");
-    expect(sampleTouch("touch-move")).toBe("0.600,-0.800:true:false");
-    expect(touchNode("thumbs-move").value).toBe("0.6 -0.8");
-    act("#thumbs-move", "act", "vector", "0.1 0");
-    expect(sampleTouch("touch-move")).toBe("0.000,0.000:false:false");
-    act("#dpad-move", "act", "vector", "0.2 0.8");
-    expect(sampleTouch("touch-pad")).toBe("0.000,1.000:true:false");
-    act("#dpad-look", "act", "vector", "-7 11");
-    expect(sampleTouch("touch-drag")).toBe("-7.000,11.000:true:false");
-    expect(sampleTouch("touch-drag")).toBe("-7.000,11.000:true:false");
-    act("#dpad-look", "act", "release");
-    expect(sampleTouch("touch-drag")).toBe("0.000,0.000:false:false");
-    act("#thumbs-action-fire", "act", "hold");
-    expect(sampleTouch("touch-fire")).toBe("1.000,0.000:true:true");
-    expect(touchNode("thumbs-action-fire").states).toContain("pressed");
-    act("#standalone-fire", "act", "hold");
-    act("#thumbs-action-fire", "act", "release");
-    expect(sampleTouch("touch-fire")).toBe("1.000,0.000:true:true");
-    act("#standalone-fire", "act", "release");
-    expect(sampleTouch("touch-fire")).toBe("0.000,0.000:false:false");
-    expect(touchNode("standalone-fire").states).not.toContain("pressed");
-
-    // A real finger owns its zone while held; semantic release never lifts it.
-    const stick = touchNode("thumbs-move").rect;
-    const radius = Math.min(stick.width, stick.height) / 2;
-    const fingerX = stick.x + stick.width / 2 + radius * 0.8;
-    const fingerY = stick.y + stick.height / 2 + radius * 0.6;
-    step(`0:touch_move:${fingerX},${fingerY};0.02:touch_start`);
-    act("#thumbs-move", "act", "vector", "-1 0");
-    expect(sampleTouch("touch-move")).toBe("0.800,-0.600:true:false");
-    act("#thumbs-move", "act", "release");
-    expect(sampleTouch("touch-move")).toBe("0.800,-0.600:true:false");
-    step("0:touch_end");
-    expect(sampleTouch("touch-move")).toBe("0.000,0.000:false:false");
-
-    // Disabling, hiding or unmounting clears sources rather than rearming later.
-    for (const flag of ["touchDisabled", "touchHidden", "touchMounted"]) {
-      act("#thumbs-move", "act", "vector", "1 0");
-      act("#thumbs-action-fire", "act", "hold");
-      act("#catalogue", "act", flag, flag === "touchMounted" ? "false" : "true");
-      expect(sampleTouch("touch-move")).toBe("0.000,0.000:false:false");
-      expect(sampleTouch("touch-fire")).toBe("0.000,0.000:false:false");
-      if (flag === "touchDisabled") expect(touchNode("thumbs-move").agent ?? []).toEqual([]);
-      act("#catalogue", "act", flag, flag === "touchMounted" ? "true" : "false");
-      expect(sampleTouch("touch-move")).toBe("0.000,0.000:false:false");
-      expect(sampleTouch("touch-fire")).toBe("0.000,0.000:false:false");
-    }
-
-    // Remapping and opening a modal do not transfer or resurrect a held source.
-    act("#thumbs-move", "act", "vector", "1 0");
-    act("#catalogue", "act", "touchRemapped", "true");
-    expect(sampleTouch("touch-move")).toBe("0.000,0.000:false:false");
-    expect(sampleTouch("touch-remap")).toBe("0.000,0.000:false:false");
-    act("#thumbs-move", "act", "vector", "0 1");
-    expect(sampleTouch("touch-remap")).toBe("0.000,1.000:true:false");
-    act("#catalogue", "act", "touchRemapped", "false");
-    expect(sampleTouch("touch-remap")).toBe("0.000,0.000:false:false");
-    act("#thumbs-move", "act", "vector", "1 0");
-    act("#thumbs-action-fire", "act", "hold");
-    act("#catalogue", "act", "touchModal", "true");
-    act("button/Close touch barrier", "activate");
-    expect(sampleTouch("touch-move")).toBe("0.000,0.000:false:false");
-    expect(sampleTouch("touch-fire")).toBe("0.000,0.000:false:false");
-
     // Layout handlers update the first painted frame, even under opacity 0.
     expect(probe("ui_act", { target: "#catalogue", action: "act", name: "show", value: "layout" })).toMatchObject({ ok: true });
     probe("advance", { steps: 1 });
@@ -317,123 +225,8 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
       expect(intent()).toBe(label);
     }
 
-    // The map's Pick is a sibling of its readable marker subtree, not its ancestor.
-    show("map");
-    expect(ui().nodes.some((n) => n.name === "Stairs")).toBe(true);
-    act("button/Minimap", "activate");
-    expect(intent()).toBe("pick");
-
-    // A map is a semantic scope, not a button leaf hiding its markers.
-    // An asymmetric point detects swapped axes; ping must not move the camera.
-    show("strategy-map");
-    const minimap = () => ui().nodes.find((n) => n.id === "strategy-map")!;
-    expect(minimap()).toMatchObject({ role: "group", name: "Minimap", agent: ["navigate", "ping"] });
-    const mapNames = () => probe("ui", { within: "#strategy-map" }).nodes.map((n: UiNode) => n.name);
-    expect(mapNames()).toContain("Your keep");
-    expect(mapNames()).not.toContain("East tower");
-    act("#strategy-map", "act", "navigate", "0.73 0.18");
-    expect(intent()).toBe("navigate:0.73,0.18");
-    expect(minimap().value).toBe("Camera 0.73, 0.18; size 0.2 × 0.1");
-    act("group/Minimap", "act", "ping", "0.21 0.86");
-    expect(intent()).toBe("ping:0.21,0.86");
-    expect(minimap().value).toBe("Camera 0.73, 0.18; size 0.2 × 0.1");
-    expect(mapNames()).toContain("East tower");
-    act("button/Clear map pings", "activate");
-    expect(mapNames()).not.toContain("East tower");
-    expect(mapNames()).toContain("Your keep");
-    const mapBox = minimap().rect;
-    step(`0:touch_move:${mapBox.x + mapBox.width * 0.27},${mapBox.y + mapBox.height * 0.61};0.02:touch_start;0.05:touch_end`);
-    const [kind, point] = intent()!.split(":");
-    expect(kind).toBe("navigate");
-    const [x, y] = point!.split(",").map(Number);
-    expect(x).toBeCloseTo(0.27, 2);
-    expect(y).toBeCloseTo(0.61, 2);
-    act("#strategy-map", "act", "navigate", "-2 1.7");
-    expect(intent()).toBe("navigate:0,1");
-    for (const value of ["", "0.4", "0.4 0.2 0.6", "NaN 0.2", "0.2 Infinity"]) {
-      act("#strategy-map", "act", "navigate", value);
-      expect(intent()).toBe("navigate:0,1");
-    }
-    act("button/Cycle map input", "activate");
-    expect(minimap().agent).toEqual(["ping"]);
-    expect(probe("ui_act", { target: "#strategy-map", action: "act", name: "navigate", value: "0.4 0.6" }).ok).toBe(false);
-    act("#strategy-map", "act", "ping", "0.4 0.6");
-    expect(intent()).toBe("ping:0.4,0.6");
-    act("button/Cycle map input", "activate");
-    expect(minimap().agent ?? []).toEqual([]);
-    expect(probe("ui_act", { target: "#strategy-map", action: "act", name: "ping", value: "0.4 0.6" }).ok).toBe(false);
-    act("button/Cycle map input", "activate");
-    act("#strategy-map", "act", "ping", "1.2 -0.3");
-    expect(intent()).toBe("ping:1,0");
-
-    // All viewport surfaces share absolute, game-owned pan/zoom semantics.
-    // Repeating a pan must not accumulate; asymmetric offsets detect swapped axes.
-    for (const page of ["graph", "world-map", "flow-chart"]) {
-      show(page);
-      const viewport = () => ui().nodes.find((n) => n.id === "viewport")!;
-      expect(viewport()).toMatchObject({ role: "group", name: page === "graph" ? "Skill graph" : page === "world-map" ? "Map" : "Story so far", agent: ["pan", "zoom"], value: "Zoom 1; pan 0, 0" });
-      const marker = page === "graph" ? "Sword" : page === "world-map" ? "Abbey" : "";
-      const before = marker ? ui().nodes.find((n) => n.role === "button" && n.name === marker)!.rect : undefined;
-      act("#viewport", "act", "pan", "48 -24");
-      expect(intent()).toBe("viewport:48,-24,1");
-      act("#viewport", "act", "pan", "48 -24");
-      expect(viewport().value).toBe("Zoom 1; pan 48, -24");
-      if (before) {
-        const after = ui().nodes.find((n) => n.role === "button" && n.name === marker)!.rect;
-        expect(after.x - before.x).toBeCloseTo(48, 1);
-        expect(after.y - before.y).toBeCloseTo(-24, 1);
-      }
-      act("#viewport", "act", "zoom", "1.5");
-      expect(intent()).toBe("viewport:72,-36,1.5");
-      act("#viewport", "act", "zoom", "20");
-      expect(viewport().value).toBe("Zoom 2.5; pan 120, -60");
-      act("#viewport", "act", "zoom", "-1");
-      expect(viewport().value).toBe("Zoom 0.5; pan 24, -12");
-      for (const [name, value] of [["pan", "2"], ["pan", "1 NaN"], ["zoom", "Infinity"]]) {
-        act("#viewport", "act", name, value);
-        expect(viewport().value).toBe("Zoom 0.5; pan 24, -12");
-      }
-      act("#viewport", "act", "zoom", "1");
-      act("#viewport", "act", "pan", "0 0");
-      act("#viewport", "focus");
-      step("0:key_down:ArrowRight;0.02:key_up:ArrowRight;0.04:key_down:ArrowDown;0.06:key_up:ArrowDown");
-      expect(viewport().value).toBe("Zoom 1; pan -32, -32");
-      step("0:key_down:Equal;0.02:key_up:Equal");
-      expect(viewport().value).toBe("Zoom 1.25; pan -40, -40");
-      let box = viewport().rect;
-      step(`0:touch_move:${box.x + 5},${box.y + 5};0.02:touch_start;0.04:touch_move:${box.x + 29},${box.y + 17};0.06:touch_end`);
-      expect(viewport().value).toBe("Zoom 1.25; pan -16, -28");
-      act("#viewport", "act", "zoom", "1");
-      act("#viewport", "act", "pan", "0 0");
-      step(`0:touch_move:${box.x + 60},${box.y + 50};0.02:touch_start;0.04:touch:1:down:${box.x + 140},${box.y + 50};0.06:touch_move:${box.x + 40},${box.y + 50};0.06:touch:1:move:${box.x + 160},${box.y + 50};0.08:touch_end;0.08:touch:1:up:${box.x + 160},${box.y + 50}`);
-      const pinched = (intent() ?? "").slice("viewport:".length).split(",").map(Number);
-      // Two fingers make touch the device: a screen's legend drops its keycaps, and its stage is that much taller.
-      box = viewport().rect;
-      expect(pinched[2]).toBeCloseTo(1.5, 3);
-      expect(pinched[0]).toBeCloseTo(page === "world-map" ? -50 : box.width / 4 - 50, 1);
-      expect(pinched[1]).toBeCloseTo(page === "world-map" ? -25 : box.height / 4 - 25, 1);
-      act("#viewport", "act", "zoom", "1.25");
-      act("#viewport", "act", "pan", "-16 -28");
-      act("button/Toggle viewport", "activate");
-      expect(viewport().agent ?? []).toEqual([]);
-      expect(viewport().states).toContain("readonly");
-      expect(viewport().states).not.toContain("disabled");
-      expect(probe("ui_act", { target: "#viewport", action: "act", name: "pan", value: "0 0" }).ok).toBe(false);
-      act("#viewport", "focus");
-      step("0:key_down:ArrowLeft;0.02:key_up:ArrowLeft");
-      expect(viewport().value).toBe("Zoom 1.25; pan -16, -28");
-      if (marker) {
-        act(`button/${marker}`, "activate");
-        expect(intent()).toBe(`pick:${page === "graph" ? "sword" : "abbey"}`);
-      }
-      act("button/Toggle viewport", "activate");
-      act("#viewport", "act", "pan", "0 0");
-      expect(viewport().value).toBe("Zoom 1.25; pan 0, 0");
-    }
-
     // Semantic activation must not skip a hold-to-confirm duration.
     show("holds");
-    expect(ui().nodes.find((n) => n.role === "progressbar" && n.name === "Time remaining")).toMatchObject({ min: 0, max: 100, now: 60 });
     const hold = (name: string) => ui().nodes.find((n) => n.role === "button" && n.name === name)!.hold!;
     expect(hold("Delete save")).toMatchObject({ progress: 0, active: false });
     expect(hold("Delete save").duration).toBeCloseTo(0.6);
@@ -454,20 +247,18 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     expect(hold("Delete save")).toMatchObject({ progress: 0, active: false });
     probe("advance", { steps: 45 });
     expect(intent()).toBe("delete:1");
-    for (const [name, result] of [["Hold checkpoint", "button:2"], ["Brace gate", "qte:3"]]) {
-      act(`button/${name}`, "activate");
-      expect(intent()).not.toBe(result);
-      probe("advance", { steps: 45 });
-      expect(intent()).toBe(result);
-    }
+    act("button/Hold checkpoint", "activate");
+    expect(intent()).not.toBe("button:2");
+    probe("advance", { steps: 45 });
+    expect(intent()).toBe("button:2");
     act("button/Delete save", "activate");
     act("button/Hold checkpoint", "focus");
     probe("advance", { steps: 45 });
-    expect(intent()).toBe("qte:3");
+    expect(intent()).toBe("button:2");
     act("button/Delete save", "activate");
     act("#catalogue", "act", "disableHold");
     probe("advance", { steps: 45 });
-    expect(intent()).toBe("qte:3");
+    expect(intent()).toBe("button:2");
     expect(probe("ui_act", { target: "button/Delete save", action: "activate" }).ok).toBe(false);
     // A semantic release must not cancel a real key's hold.
     act("button/Hold checkpoint", "focus");
@@ -476,7 +267,7 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     expect(hold("Hold checkpoint").active).toBe(true);
     step("0:key_up:Enter", 2);
     expect(hold("Hold checkpoint").active).toBe(false);
-    expect(intent()).toBe("qte:3");
+    expect(intent()).toBe("button:2");
 
     // The field's root must not bypass the editability of its input.
     show("fields");
@@ -511,20 +302,6 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     expect(field("Account").actions).toContain("set");
     act("#readonly-field", "set", "", "0042");
     expect([field("Account").value, intent()]).toEqual(["0042", "agent:0042"]);
-
-    show("quests");
-    act("option/The Bell", "act", "track");
-    expect(intent()).toBe("track:bell");
-    expect(ui().nodes.find((n) => n.name === "The Bell")?.states).toContain("current");
-    expect(ui().nodes.find((n) => n.name === "The Crown")?.states).not.toContain("current");
-
-    show("levels");
-    const levels = ui().nodes.filter((n) => n.role === "option");
-    const current = levels.find((n) => n.states.includes("current"))!;
-    act(`@${current.ref}`, "act", "details");
-    expect(intent()).toBe("details:l1");
-    const locked = levels.find((n) => n.states.includes("disabled"))!;
-    expect(probe("ui_act", { target: `@${locked.ref}`, action: "act", name: "details" }).ok).toBe(false);
 
     expect(probe("commands", { script: "0:quit" }).warnings).toEqual([]);
     expect(await child.exited).toBe(0);

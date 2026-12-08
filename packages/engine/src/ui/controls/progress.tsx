@@ -9,20 +9,31 @@ const TRACK_SIZE: Record<ProgressSize, string> = {
 };
 
 export interface ProgressProps {
+  /** Current controlled value. */
   value: number;
+  /** Shows an indeterminate animated bar instead of a fixed fraction. */
   indeterminate?: boolean | undefined;
+  /** Control size token (`sm`, `md`, `lg`). */
   size?: ProgressSize | undefined;
+  /** Enables delayed damage/drain trail indicator. */
   trail?: boolean | undefined;
+  /** Explicit value for the delayed trail indicator. */
   trailValue?: number | undefined;
+  /** Number of discrete visual segments along the track. */
   segments?: number | undefined;
+  /** Applies critical/danger fill styling. */
   critical?: number | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Additional Tailwind classes for the progress bar fill element. */
   fillClass?: string | undefined;
+  /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
 }
 
 const clampPct = (v: number) => (Number.isFinite(v) ? Math.min(Math.max(v, 0), 100) : 0);
 
+/** Horizontal progress bar supporting determinate, segmented, critical, and trail states. */
 export function Progress(props: ProgressProps) {
   const size = () => props.size ?? "md";
   const percent = () => clampPct(props.value);

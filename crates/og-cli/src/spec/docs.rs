@@ -118,9 +118,7 @@ pub fn positional_doc(path: &str, name: &str) -> &'static str {
         }
         ("add system", "name") => "Built-in engine system name to copy into project-owned source.",
         ("add system", "destination") => "Optional destination TypeScript path inside `src/`.",
-        ("add ui", "names") => {
-            "Built-in UI control names to copy into project-owned source."
-        }
+        ("add ui", "names") => "Built-in UI control names to copy into project-owned source.",
         ("add screen", "name") => "Project screen name to scaffold.",
         ("add hud", "name") => "Project HUD component name to scaffold and mount.",
         ("add look", "id") => "Authored look identifier to create under `content/looks/`.",

@@ -10,7 +10,6 @@ import { For, Input, Line, Scroll, Show, Text, View, createSignal, createVirtual
 import { inspector } from "@origingame/engine/ui/rt";
 import { Button } from "./controls/button";
 import { Checkbox } from "./controls/checkbox";
-import { ListWindow } from "./controls/list";
 import { Tabs, Tab } from "./controls/tabs";
 import { Slider } from "./controls/slider";
 import { Select } from "./controls/select";
@@ -176,9 +175,10 @@ export function Inspector(props: InspectorProps) {
         />
         <Show when={v().tab === "entities" || v().tab === "ui"}>
           <Scroll role="tree" label={v().tab === "ui" ? "UI nodes" : "Entities"} class="max-h-art flex-initial min-w-0 min-h-0" contentClass="flex-col" onScroll={tree.onScroll}>
-            <ListWindow each={v().tree} virtual={tree} key={(r) => r.id}>
-              {(r, _index, measure) => (
-                <View onLayout={measure} class="flex-row items-center gap-xs flex-none" style={{ paddingStart: `${r().depth}em` }}>
+            <View class="flex-none" onLayout={tree.lead} style={{ height: `${tree.range().padStart}px` }} />
+            <For each={v().tree.slice(tree.range().start, tree.range().end)} key={(r) => r.id}>
+              {(r, localIndex) => (
+                <View onLayout={tree.measure(() => tree.range().start + localIndex())} class="flex-row items-center gap-xs flex-none" style={{ paddingStart: `${r().depth}em` }}>
                   <Show when={r().fold !== "leaf"} fallback={<View class="size-icon flex-none" />}>
                     <Button variant="ghost" size="sm" label={r().label} class="flex-none px-xs" onPress={() => click("Fold", r().id)}>
                       <Chevron open={r().fold === "open"} />
@@ -200,7 +200,8 @@ export function Inspector(props: InspectorProps) {
                   </Show>
                 </View>
               )}
-            </ListWindow>
+            </For>
+            <View class="flex-none" style={{ height: `${tree.range().padEnd}px` }} />
           </Scroll>
           <View class="h-line flex-none bg-border" />
         </Show>

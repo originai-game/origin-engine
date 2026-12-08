@@ -111,68 +111,67 @@ pub fn og_ui_configure(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
 }
 
 fn apply_ui_desc(eng: &Engine, u: wire::UiDesc) -> Result<(), String> {
-    let atlas_of = |field: &str,
-                    icons: &Option<wire::IconAtlasDesc>|
-     -> Result<Option<IconAtlas>, String> {
-        let Some(icons) = icons else {
-            return Ok(None);
-        };
-        let texture = match icons.texture.map(|t| t as f64) {
-            Some(t) => {
-                let rs = eng.render.borrow();
-                let i = super::assets::index_of(t)
-                    .ok_or_else(|| format!("{field}.texture: {t} is not a texture"))?;
-                Some(
-                    *rs.textures
-                        .get(i)
-                        .ok_or_else(|| format!("{field}.texture: texture {t} is not alive"))?,
-                )
-            }
-            None => None,
-        };
-        let set = match icons.font.map(|h| h as f64) {
-            Some(h) => {
-                let i = super::assets::index_of(h)
-                    .ok_or_else(|| format!("{field}.font: {h} is not a font"))?;
-                let names = eng
-                    .assets
-                    .borrow()
-                    .fonts
-                    .get(i)
-                    .map(|f| f.icons.clone())
-                    .ok_or_else(|| format!("{field}.font: font {h} is not alive"))?;
-                if names.is_empty() {
-                    return Err(format!(
-                        "{field}.font: font {h} is not an icon set (cook SVGs with file.icons)"
-                    ));
+    let atlas_of =
+        |field: &str, icons: &Option<wire::IconAtlasDesc>| -> Result<Option<IconAtlas>, String> {
+            let Some(icons) = icons else {
+                return Ok(None);
+            };
+            let texture = match icons.texture.map(|t| t as f64) {
+                Some(t) => {
+                    let rs = eng.render.borrow();
+                    let i = super::assets::index_of(t)
+                        .ok_or_else(|| format!("{field}.texture: {t} is not a texture"))?;
+                    Some(
+                        *rs.textures
+                            .get(i)
+                            .ok_or_else(|| format!("{field}.texture: texture {t} is not alive"))?,
+                    )
                 }
-                Some((
-                    eng.assets
+                None => None,
+            };
+            let set = match icons.font.map(|h| h as f64) {
+                Some(h) => {
+                    let i = super::assets::index_of(h)
+                        .ok_or_else(|| format!("{field}.font: {h} is not a font"))?;
+                    let names = eng
+                        .assets
                         .borrow()
                         .fonts
                         .get(i)
-                        .and_then(|f| f.face.clone()),
+                        .map(|f| f.icons.clone())
+                        .ok_or_else(|| format!("{field}.font: font {h} is not alive"))?;
+                    if names.is_empty() {
+                        return Err(format!(
+                            "{field}.font: font {h} is not an icon set (cook SVGs with file.icons)"
+                        ));
+                    }
+                    Some((
+                        eng.assets
+                            .borrow()
+                            .fonts
+                            .get(i)
+                            .and_then(|f| f.face.clone()),
+                        names,
+                    ))
+                }
+                None => None,
+            };
+            Ok(Some(match set {
+                Some((face, names)) => IconAtlas {
+                    face,
                     names,
-                ))
-            }
-            None => None,
+                    ..IconAtlas::default()
+                },
+                None => IconAtlas {
+                    texture,
+                    columns: icons.columns.max(1),
+                    rows: icons.rows.max(1),
+                    names: icons.names.clone(),
+                    pictures: icons.pictures,
+                    ..IconAtlas::default()
+                },
+            }))
         };
-        Ok(Some(match set {
-            Some((face, names)) => IconAtlas {
-                face,
-                names,
-                ..IconAtlas::default()
-            },
-            None => IconAtlas {
-                texture,
-                columns: icons.columns.max(1),
-                rows: icons.rows.max(1),
-                names: icons.names.clone(),
-                pictures: icons.pictures,
-                ..IconAtlas::default()
-            },
-        }))
-    };
     let mut atlas = atlas_of("icons", &u.icons)?.unwrap_or_default();
     let mut rs = eng.render.borrow_mut();
     atlas.under = rs.ui_icons.under.take();

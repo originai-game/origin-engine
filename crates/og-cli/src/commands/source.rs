@@ -43,8 +43,8 @@ impl Options {
                 }
                 "--project" => out.root = it.next().ok_or("--project needs a directory")?.into(),
                 "--from" | "--value" | "--batch" | "--pin-at" | "--pin-area" | "--within"
-                | "--clear" | "--wire" | "--builtin" | "--into" | "--extends" | "--mood"
-                | "--to" | "--role" | "--id" | "--seed" | "--pitch" | "--length" | "--volume"
+                | "--clear" | "--wire" | "--builtin" | "--extends" | "--mood" | "--to"
+                | "--role" | "--id" | "--seed" | "--pitch" | "--length" | "--volume"
                 | "--locale" => {
                     let value = it.next().ok_or_else(|| format!("{arg} needs a value"))?;
                     if out.flags.insert(arg.into(), value.into()).is_some() {

@@ -1,11 +1,13 @@
 import { For, Show, Text, View, createChange, createDetails, createRange, definePrimitive, formatNumber, type ChangeDetails, type ChangeOptions, type ChangeReason, type UiChild } from "@origingame/engine/ui";
 
 export interface SliderOptions {
+  /** Current controlled value. */
   value?: number | undefined;
   defaultValue?: number | undefined;
   min?: number | undefined;
   max?: number | undefined;
   step?: number | undefined;
+  /** Disables interaction and applies disabled styling. */
   disabled?: boolean | undefined;
   onValueChange?: ((value: number, details: ChangeDetails) => void) | undefined;
   onValueCommit?: ((value: number, details: ChangeDetails) => void) | undefined;
@@ -59,13 +61,21 @@ const SliderPrimitive = definePrimitive({
 });
 
 export interface SliderProps extends SliderOptions {
+  /** Stable agent/probe identifier (`agentId`). */
   id?: string | undefined;
+  /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** Human-readable value text announced to screen readers. */
   valueText?: string | undefined;
+  /** Number of discrete visual segments along the track. */
   segments?: number | undefined;
+  /** Renders a midpoint tick mark on the slider track. */
   centerMark?: boolean | number | undefined;
+  /** Shows a numeric readout beside the slider. */
   readout?: "inline" | "bubble" | "none" | undefined;
+  /** Formats the numeric slider value for display and screen readers. */
   formatValue?: ((value: number) => string) | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
 }
 
@@ -80,6 +90,7 @@ function segmentFractions(segments: number | undefined, min: number, max: number
   return n < 2 ? [] : Array.from({ length: n - 1 }, (_, i) => (i + 1) / n!);
 }
 
+/** Accessible range slider supporting pointer drag, keyboard stepping, and optional readout. */
 export function Slider(props: SliderProps): UiChild {
   const inst = SliderPrimitive.use(() => props);
   const marks = () => segmentFractions(props.segments, inst.api.min(), inst.api.max(), inst.api.step());

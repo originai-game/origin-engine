@@ -3,7 +3,9 @@ import { Text, createChange, createToggle, definePrimitive, type ChangeDetails, 
 export interface CheckboxOptions {
   checked?: boolean | undefined;
   defaultChecked?: boolean | undefined;
+  /** Shows an indeterminate animated bar instead of a fixed fraction. */
   indeterminate?: boolean | undefined;
+  /** Disables interaction and applies disabled styling. */
   disabled?: boolean | undefined;
   readOnly?: boolean | undefined;
   invalid?: boolean | undefined;
@@ -53,13 +55,19 @@ const CheckboxPrimitive = definePrimitive({
 });
 
 export interface CheckboxProps extends CheckboxOptions, Omit<HostProps, keyof CheckboxOptions> {
+  /** Stable agent/probe identifier (`agentId`). */
   id?: string | undefined;
+  /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** Accessible description read after the label. */
   description?: string | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Child UI elements rendered inside this control. */
   children?: any;
 }
 
+/** Accessible checkbox control with keyboard and pointer toggling. */
 export function Checkbox(props: CheckboxProps): UiChild {
   return (
     <CheckboxPrimitive.Root {...props}>

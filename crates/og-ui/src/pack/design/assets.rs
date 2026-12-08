@@ -65,13 +65,7 @@ pub(super) fn shapes_map() -> BTreeMap<String, NineSlice> {
     );
     out.insert(
         "glow".into(),
-        simple(
-            "@styles/shared/art/glow.png".into(),
-            0.0,
-            None,
-            true,
-            true,
-        ),
+        simple("@styles/shared/art/glow.png".into(), 0.0, None, true, true),
     );
     for name in [
         "sparkle", "glint", "shard", "coin", "ray", "ring", "impact", "shock", "streak", "star",

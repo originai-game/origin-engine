@@ -161,13 +161,13 @@ const USE: GenreNeed = { need: "Things in the world to use: doors, switches, thi
 export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
   "interactive-film": {
     needs: [
-      { need: "The story as a flow of segments: footage, cutscenes, levels and minigames", use: ["flow", "file:dialogue", "FlowScreen"] },
-      { need: "Footage and cutscenes", use: ["video", "file:video", "timeline", "file:timeline", "FlowPicture", "Subtitles"] },
-      { need: "Choices, hotspots and quick-time events", use: ["og.FlowChoice", "og.FlowInspected", "og.FlowQteResult", "FlowChoices"] },
-      { need: "Chapters, the story so far and endings", use: ["og.FlowChapter", "og.FlowEnded", "FlowChaptersPanel", "FlowChartPanel", "FlowGalleryPanel"] },
+      { need: "The story as a flow of segments: footage, cutscenes, levels and minigames", use: ["flow", "file:dialogue"] },
+      { need: "Footage and cutscenes", use: ["video", "file:video", "timeline", "file:timeline"] },
+      { need: "Choices, hotspots and quick-time events", use: ["og.FlowChoice", "og.FlowInspected", "og.FlowQteResult"] },
+      { need: "Chapters, the story so far and endings", use: ["og.FlowChapter", "og.FlowEnded"] },
       SAVES,
     ],
-    ui: ["ConversationBacklog", "QtePrompt", "HoldButton"],
+    ui: ["SafeFrame", "RichText", "Button", "Tabs", "InputGlyph", "Dialog"],
   },
   "action-platformer": {
     needs: [
@@ -178,7 +178,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Animated characters", use: ["anim", "og.Flipbook", "og.Skeleton2D", "og.AnimationGraph"] },
       FEEL, BEST,
     ],
-    ui: ["VitalsPanel", "Pips", "BossBar", "Combo", "DamageNumbers", "Currency", "TouchControls"],
+    ui: ["SafeFrame", "Progress", "WorldAnchor", "InputGlyph", "MenuList"],
   },
   shooter: {
     needs: [
@@ -188,12 +188,12 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Weapons, ammunition and cooldowns", use: ["abilities", "og.systems.abilities", "table"] },
       MINDS, BODIES, ITEMS, FEEL, BEST,
     ],
-    ui: ["Crosshair", "AmmoCounter", "VitalsPanel", "DamageDirection", "HitFeedback", "Killfeed", "MinimapView", "AbilityBar", "PickupFeed", "Loadout", "Scoreboard", "RoundHud", "TouchControls"],
+    ui: ["SafeFrame", "Progress", "WorldAnchor", "InputGlyph", "Tabs", "Dialog"],
   },
   rpg: {
     needs: [HERO, POWERS, FIGHT, { need: "Items, loot and equipment", use: ["inventory", "og.systems.inventory", "table", "file:table"] }, TALK, USE, MINDS,
       { need: "Places", use: ["file:scene", "tilemap", "procgen"] }, SAVES, FEEL],
-    ui: ["VitalsPanel", "PartyFrames", "AbilityBar", "StatusGrid", "TargetFrame", "BossBar", "QuestTracker", "MinimapView", "Compass", "InteractionPrompt", "Conversation", "InventoryPanel", "CharacterSheet", "SkillTreePanel", "QuestJournal", "CraftingPanel", "LootWindow", "Shop", "BattleCommands", "TurnOrder", "WorldMap"],
+    ui: ["SafeFrame", "Progress", "Tabs", "Tooltip", "RichText", "WorldAnchor", "InputGlyph", "Dialog", "Viewport3D"],
   },
   "puzzle-match": {
     needs: [
@@ -204,7 +204,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Swaps, falls and clears in motion", use: ["tween", "vfx", "og.audio.defineCues", "og.audio.cue"] },
       BEST, SAVES,
     ],
-    ui: ["LevelPath", "StarBar", "Pips", "ObjectiveList", "Counter", "Celebration", "Reveal", "Shop", "DailyRewards", "PassTrack"],
+    ui: ["SafeFrame", "Button", "Progress", "Dialog", "Tooltip"],
   },
   "strategy-tower-defense": {
     needs: [
@@ -213,12 +213,12 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Towers, units and waves as data", use: ["table", "file:table"] },
       { need: "Shots, hits and health", use: ["combat", "og.systems.combat", "og.Projectile", "og.Health"] },
       POWERS,
-      { need: "Placing and selecting with a pointer", use: ["input", "og.Pointers", "createLasso"] },
+      { need: "Placing and selecting with a pointer", use: ["input", "og.Pointers", "createArea"] },
       { need: "Many units at once", use: ["og.Crowd", "og.CrowdAnimation"] },
       { need: "What each side sees", use: ["sight"] },
       FEEL, BEST,
     ],
-    ui: ["UnitSelection", "CommandCard", "ProductionQueue", "TacticalMap", "Currency", "HudTimer", "OverheadBars", "BannerQueue"],
+    ui: ["SafeFrame", "Button", "Progress", "Tabs", "Tooltip", "WorldAnchor", "InputGlyph"],
   },
   racing: {
     needs: [
@@ -229,7 +229,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Lap times and the best one kept", use: ["time", "og.platform.best", "og.platform.submitBest"] },
       FEEL,
     ],
-    ui: ["VehicleTelemetry", "LapHud", "TrackMap", "HudTimer", "Scoreboard"],
+    ui: ["SafeFrame", "Progress", "InputGlyph", "MenuList"],
   },
   runner: {
     needs: [
@@ -238,7 +238,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "A course made ahead of the runner, the same from a seed", use: ["procgen", "rng"] },
       ITEMS, FEEL, BEST,
     ],
-    ui: ["Counter", "Pips", "Combo", "Currency", "TouchControls"],
+    ui: ["SafeFrame", "Progress", "InputGlyph", "MenuList"],
   },
   "roguelike-card": {
     needs: [
@@ -250,7 +250,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Plays in motion", use: ["tween", "vfx", "og.audio.defineCues", "og.audio.cue"] },
       SAVES,
     ],
-    ui: ["CardFace", "CardHand", "CardPiles", "TargetingArrow", "HeroButton", "StatusGrid", "VitalsPanel", "NodeGraph", "Reveal"],
+    ui: ["SafeFrame", "Pressable", "Tooltip", "Progress", "RichText", "Dialog"],
   },
   idle: {
     needs: [
@@ -260,26 +260,26 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       SAVES,
       { need: "Feedback: sound cues and motion", use: ["og.audio.defineCues", "og.audio.cue", "tween"] },
     ],
-    ui: ["Currency", "Counter", "GameTile", "Shop", "Celebration", "DailyRewards", "DailyQuests", "Achievements"],
+    ui: ["SafeFrame", "Button", "Progress", "Tabs", "Tooltip", "Dialog"],
   },
   rhythm: {
     needs: [
       { need: "The song's clock and its beats", use: ["audio", "og.Music", "og.MusicBeat"] },
       { need: "Charts as data", use: ["table", "file:table"] },
       { need: "Presses timed on the tick", use: ["input", "og.KeyDown", "og.PointerDown"] },
-      { need: "The player's audio offset", use: ["Slider", "SettingsPanel"] },
+      { need: "The player's audio offset", use: ["Slider", "Switch"] },
       FEEL, BEST,
     ],
-    ui: ["Judgement", "LaneKeys", "Combo", "StarBar", "Counter"],
+    ui: ["SafeFrame", "Progress", "Slider", "InputGlyph", "MenuList"],
   },
   arena: {
     needs: [
       HERO, BODIES, FIGHT, POWERS, MINDS,
       { need: "Rounds between players on one room", use: ["net", "og.Lockstep"] },
-      { need: "Standings", use: ["platform", "Scoreboard"] },
+      { need: "Standings", use: ["platform"] },
       FEEL,
     ],
-    ui: ["Lobby", "PlayerCard", "Scoreboard", "RoundHud", "Killfeed", "VitalsPanel", "AbilityBar", "MinimapView", "Friends", "Chat", "Profile"],
+    ui: ["SafeFrame", "Progress", "WorldAnchor", "InputGlyph", "Tabs", "Dialog"],
   },
   "open-world": {
     needs: [
@@ -288,7 +288,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "A large world loaded in pieces", use: ["stream", "scene"] },
       BODIES, USE, ITEMS, TALK, MINDS, SAVES, FEEL,
     ],
-    ui: ["Compass", "MinimapView", "WorldMap", "Waypoint", "PlaceCard", "InteractionPrompt", "QuestTracker", "Nameplate", "LootLabel", "InventoryPanel"],
+    ui: ["SafeFrame", "Progress", "WorldAnchor", "Tabs", "Tooltip", "InputGlyph", "Dialog"],
   },
 };
 
