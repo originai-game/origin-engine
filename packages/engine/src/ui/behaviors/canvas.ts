@@ -11,14 +11,14 @@ import { batch, createMemo, createSignal, untrack } from "../signals.ts";
 type Why = ChangeOptions<string>;
 
 /** A pan and zoom: `x`, `y` the offset in px, `zoom` the scale. */
-export interface ViewportValue {
+export interface PanViewportValue {
   x: number;
   y: number;
   zoom: number;
 }
 
 /** Optional content bounds for clamping viewport pan offsets. */
-export interface ViewportBounds {
+export interface PanViewportBounds {
   /** Content width in content-space px (origin at 0). */
   width: number;
   /** Content height in content-space px (origin at 0). */
@@ -33,15 +33,15 @@ export interface ViewportBounds {
 
 /**
  * Pan and zoom over content larger than its box (ui-sdk's
- * `createViewport`): a world map, a skill tree, a crafting graph. A drag
+ * `createPanViewport`): a world map, a skill tree, a crafting graph. A drag
  * pans with optional deterministic inertial coasting, the wheel zooms toward
  * the pointer coordinates, a pinch zooms about its focal point, and arrows
  * pan while `+`/`-` zoom about the viewport centre. Exposes both `SlotPiece`
  * (`frame`, `content`) and Direct-TSX (`frameProps()`, `contentProps()`).
  */
-export function createViewport(options: {
-  value: () => ViewportValue;
-  setValue: (value: ViewportValue, why: Why) => boolean;
+export function createPanViewport(options: {
+  value: () => PanViewportValue;
+  setValue: (value: PanViewportValue, why: Why) => boolean;
   minZoom?: (() => number) | undefined;
   maxZoom?: (() => number) | undefined;
   /** Px an arrow pans (48). */
@@ -49,15 +49,15 @@ export function createViewport(options: {
   /** The transform origin in UI input units, for pointer/pinch focal points. */
   origin?: (() => readonly [number, number]) | undefined;
   /** Optional content bounds to clamp pan within the viewport. */
-  bounds?: (() => ViewportBounds | null | undefined) | undefined;
+  bounds?: (() => PanViewportBounds | null | undefined) | undefined;
   /** World time in seconds for velocity estimation during drags. */
   now?: (() => number) | undefined;
   /** Optional exponential inertial damping rate in 1/s (0/omitted disables inertia; e.g. `8` enables smooth coasting). */
   damping?: number | (() => number | undefined) | undefined;
 }) {
   const clampZoom = (z: number) => Math.min(options.maxZoom?.() ?? 4, Math.max(options.minZoom?.() ?? 0.25, z));
-  const from = createSignal<{ x: number; y: number; at: ViewportValue } | null>(null);
-  let pinchStart: { x: number; y: number; at: ViewportValue } | null = null;
+  const from = createSignal<{ x: number; y: number; at: PanViewportValue } | null>(null);
+  let pinchStart: { x: number; y: number; at: PanViewportValue } | null = null;
   let lastPointer: { x: number; y: number } | null = null;
   let frameSize: { width: number; height: number } | null = null;
   let lastDragPos: { x: number; y: number; t: number } | null = null;
@@ -74,7 +74,7 @@ export function createViewport(options: {
     vy = 0;
     coasting.set(false);
   };
-  const clampValue = (next: ViewportValue): ViewportValue => {
+  const clampValue = (next: PanViewportValue): PanViewportValue => {
     const zoom = clampZoom(next.zoom);
     const b = options.bounds?.();
     if (!b || !Number.isFinite(b.width) || !Number.isFinite(b.height)) {
@@ -96,7 +96,7 @@ export function createViewport(options: {
       zoom,
     };
   };
-  const commit = (next: ViewportValue, why: Why) => options.setValue(clampValue(next), why);
+  const commit = (next: PanViewportValue, why: Why) => options.setValue(clampValue(next), why);
   const recordPointer = (e: UiEvent) => {
     if (e.bounds) {
       frameSize = { width: e.bounds.width, height: e.bounds.height };
@@ -317,8 +317,8 @@ export function createViewport(options: {
   };
 }
 
-/** What `createViewport` returns. */
-export type Viewport = ReturnType<typeof createViewport>;
+/** What `createPanViewport` returns. */
+export type PanViewport = ReturnType<typeof createPanViewport>;
 
 /**
  * Only the rows that show (ui-sdk's `createVirtualizer`): a long item

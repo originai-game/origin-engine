@@ -4,7 +4,7 @@ import {
   createDetails,
   createEffect,
   createSignal,
-  createViewport,
+  createPanViewport,
   untrack,
   useClock,
   useWorld,
@@ -12,16 +12,16 @@ import {
   type ChangeOptions,
   type ChangeReason,
   type UiChild,
-  type ViewportBounds,
-  type ViewportValue,
+  type PanViewportBounds,
+  type PanViewportValue,
 } from "@origingame/engine/ui";
 
 /** Props accepted by `PanZoom`. */
 export interface PanZoomProps {
   /** Controlled pan and zoom transform `{ x, y, zoom }`. */
-  value?: ViewportValue | undefined;
+  value?: PanViewportValue | undefined;
   /** Initial pan and zoom transform when uncontrolled (default `{ x: 0, y: 0, zoom: 1 }`). */
-  defaultValue?: ViewportValue | undefined;
+  defaultValue?: PanViewportValue | undefined;
   /** Minimum allowed zoom factor (default `0.25`). */
   minZoom?: number | undefined;
   /** Maximum allowed zoom factor (default `4`). */
@@ -29,11 +29,11 @@ export interface PanZoomProps {
   /** Keyboard arrow pan distance in CSS pixels per step (default `48`). */
   step?: number | undefined;
   /** Optional content bounds used to clamp panning inside the viewport. */
-  bounds?: ViewportBounds | null | undefined;
+  bounds?: PanViewportBounds | null | undefined;
   /** Exponential inertial coasting damping rate in `1/s` (`0` disables inertia, e.g. `8` coasts smoothly). */
   damping?: number | undefined;
   /** Fired whenever pan or zoom changes. */
-  onValueChange?: ((value: ViewportValue, details: ChangeDetails) => void) | undefined;
+  onValueChange?: ((value: PanViewportValue, details: ChangeDetails) => void) | undefined;
   /** Stable agent/probe identifier (`agentId`). */
   id?: string | undefined;
   /** Accessible label read by screen readers and probes. */
@@ -46,13 +46,13 @@ export interface PanZoomProps {
   children?: any;
 }
 
-const DEFAULT_VP: ViewportValue = { x: 0, y: 0, zoom: 1 };
+const DEFAULT_VP: PanViewportValue = { x: 0, y: 0, zoom: 1 };
 
 /** Interactive pan-and-zoom surface supporting drag pan, wheel/pinch focal zoom, bounds clamping, and deterministic inertia. */
 export function PanZoom(props: PanZoomProps): UiChild {
   const world = useWorld();
   const clock = useClock();
-  const internal = createSignal<ViewportValue>(untrack(() => props.value ?? props.defaultValue ?? DEFAULT_VP));
+  const internal = createSignal<PanViewportValue>(untrack(() => props.value ?? props.defaultValue ?? DEFAULT_VP));
 
   const currentValue = () => (props.value !== undefined ? props.value : internal());
   const now = () => {
@@ -60,7 +60,7 @@ export function PanZoom(props: PanZoomProps): UiChild {
     return c.tick * c.dt;
   };
 
-  const setValue = (next: ViewportValue, why: ChangeOptions<string> = {}) => {
+  const setValue = (next: PanViewportValue, why: ChangeOptions<string> = {}) => {
     const cur = untrack(currentValue);
     if (cur.x === next.x && cur.y === next.y && cur.zoom === next.zoom) return false;
     const details = createDetails<ChangeReason>((why.reason ?? "drag") as ChangeReason, {
@@ -73,7 +73,7 @@ export function PanZoom(props: PanZoomProps): UiChild {
     return true;
   };
 
-  const vp = createViewport({
+  const vp = createPanViewport({
     value: currentValue,
     setValue,
     minZoom: () => props.minZoom ?? 0.25,
