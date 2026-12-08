@@ -69,6 +69,10 @@ export interface ButtonProps extends ButtonOptions, HostProps {
   id?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Additional Tailwind classes for auto-wrapped text labels. */
+  labelClass?: string | undefined;
+  /** Additional Tailwind classes for leading and trailing icons. */
+  iconClass?: string | undefined;
   /** Keyboard focus order index (`-1` removes from Tab order). */
   tabIndex?: number | undefined;
   /** Focuses this control automatically when mounted. */
@@ -87,7 +91,7 @@ export interface ButtonProps extends ButtonOptions, HostProps {
 
 /** Dark-stage-ready interactive button with keyboard, pointer, gamepad, and hold support. */
 export function Button(props: ButtonProps): UiChild {
-  const iconClass = () => `${ICON_SIZE[props.size ?? "md"]} shrink-0`;
+  const iconClass = () => `${ICON_SIZE[props.size ?? "md"]} shrink-0 ${props.iconClass ?? ""}`;
   const liveHold = createSignal(0);
   const holdShare = () => {
     const p = props.holdProgress !== undefined ? props.holdProgress : liveHold();
@@ -113,7 +117,7 @@ export function Button(props: ButtonProps): UiChild {
   const renderChildren = () => {
     const ch = props.children;
     if (typeof ch === "string" || typeof ch === "number") {
-      return <Text class="truncate text-trim">{String(ch)}</Text>;
+      return <Text class={`truncate text-trim ${props.labelClass ?? ""}`}>{String(ch)}</Text>;
     }
     return ch;
   };

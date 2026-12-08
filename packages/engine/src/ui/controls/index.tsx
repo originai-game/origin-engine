@@ -1,7 +1,7 @@
 // @origingame/engine/ui/controls: lean, dark-stage-ready interactive mechanism controls and screen/safe-area helpers.
 export { Button, type ButtonOptions, type ButtonProps, type ButtonVariant } from "./button";
 export { Checkbox, type CheckboxProps } from "./checkbox";
-export { Dialog, ModalPrimitive, type DialogProps } from "./dialog";
+export { Dialog, type DialogHint, type DialogProps, type DialogSize } from "./dialog";
 export { TextArea, TextField, type TextAreaProps, type TextFieldProps } from "./field";
 export { InputGlyph, type InputGlyphProps } from "./input-glyph";
 export { MenuEntry, MenuList, type MenuEntryProps, type MenuListProps } from "./menu-list";

@@ -30,7 +30,7 @@ export function WorldAnchor(props: WorldAnchorProps): UiChild {
       {...(hostProps as HostProps)}
       anchor={props.target}
       lift={props.offset}
-      class={`pointer-events-none ${props.class ?? ""}`}
+      class={`group/anchor pointer-events-none ${props.class ?? ""}`}
     >
       {props.children}
     </View>

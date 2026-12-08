@@ -53,11 +53,12 @@ export interface ScreenStackDesc<Name extends string> {
 export interface ScreenStack<Name extends string> {
   /** The world state following the top screen, for GameDesc.states. */
   readonly states: readonly [{ name: string; values: string[]; initial: string }];
-  /** The stack's stores: the screens bottom to top (the last is the one shown), the top screen's route params, and the loaded music slots. */
+  /** The stack's stores: the screens bottom to top (the last is the one shown), the top screen's route params, the per-screen params stack, and the loaded music slots. */
   stores(world: World): {
     scope: UiScope;
     stack: UiWritable<string[]>;
     params: UiWritable<Record<string, unknown>>;
+    paramsStack: UiWritable<Record<string, unknown>[]>;
     music: UiWritable<Record<string, number>>;
   };
   /** The top screen. */
@@ -97,6 +98,7 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
     scope: UiScope;
     stack: UiWritable<string[]>;
     params: UiWritable<Record<string, unknown>>;
+    paramsStack: UiWritable<Record<string, unknown>[]>;
     music: UiWritable<Record<string, number>>;
   };
   const cache = new WeakMap<World, StackStores>();
@@ -108,6 +110,7 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
       scope,
       stack: scope.writable("stack", [desc.initial as string]),
       params: scope.writable("params", {} as Record<string, unknown>),
+      paramsStack: scope.writable("paramsStack", [{}] as Record<string, unknown>[]),
       music: scope.writable("music", {} as Record<string, number>),
     };
     cache.set(world, created);
@@ -166,10 +169,12 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
     }
   };
   // The world follows the stack as it changes: its state, its clock, its input maps, the pointer and the sounds.
-  const show = (world: World, stack: string[], nextParams?: Record<string, unknown>) => {
+  const show = (world: World, stack: string[], nextParamsStack: Record<string, unknown>[]) => {
     const s = stores(world), top = stack.at(-1)!;
+    const aligned = stack.map((_, i) => nextParamsStack[i] ?? {});
     must(s.stack.set(stack));
-    must(s.params.set(nextParams ?? {}));
+    must(s.paramsStack.set(aligned));
+    must(s.params.set(aligned.at(-1) ?? {}));
     must(world.setState(desc.state, top));
     must(og.time.setScale(world, runs(stack) ? 1 : 0));
     const maps = held(stack, "maps");
@@ -184,13 +189,18 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
     const s = stores(world);
     return s.scope.get(s.stack);
   };
+  const currentParams = (world: World) => {
+    const s = stores(world);
+    return s.scope.get(s.paramsStack);
+  };
   return {
     states: [{ name: desc.state, values: names, initial: desc.initial }],
     stores,
     top: (world) => (current(world).at(-1) ?? desc.initial) as Name,
     params: <T extends Record<string, unknown> = Record<string, unknown>>(world: World) => {
       const s = stores(world);
-      return (s.scope.get(s.params) ?? {}) as T;
+      const list = s.scope.get(s.paramsStack);
+      return (list.at(-1) ?? s.scope.get(s.params) ?? {}) as T;
     },
     rule: (screen) => rule(screen),
     transitionClass: (screen) => {
@@ -206,15 +216,25 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
           return "transition-opacity duration-200 ease-out starting:opacity-0 exit:opacity-0";
       }
     },
-    go: (world, screen, params) => show(world, [screen], params),
-    push: (world, screen, params) => show(world, [...current(world), screen], params),
+    go: (world, screen, params) => show(world, [screen], [params ?? {}]),
+    push: (world, screen, params) => show(world, [...current(world), screen], [...currentParams(world), params ?? {}]),
     replace: (world, screen, params) => {
       const stack = current(world);
-      show(world, stack.length > 0 ? [...stack.slice(0, -1), screen] : [screen], params);
+      const pStack = currentParams(world);
+      show(
+        world,
+        stack.length > 0 ? [...stack.slice(0, -1), screen] : [screen],
+        stack.length > 0 ? [...pStack.slice(0, stack.length - 1), params ?? {}] : [params ?? {}],
+      );
     },
     back: (world, home) => {
       const stack = current(world);
-      show(world, stack.length > 1 ? stack.slice(0, -1) : [home], {});
+      const pStack = currentParams(world);
+      if (stack.length > 1) {
+        show(world, stack.slice(0, -1), pStack.slice(0, stack.length - 1));
+      } else {
+        show(world, [home], [{}]);
+      }
     },
     setMusic: (world, slot, sound) => {
       const s = stores(world);

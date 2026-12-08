@@ -1,4 +1,4 @@
-import { For, Show, View, createEffect, createSignal, untrack, useClock } from "@origingame/engine/ui";
+import { For, Show, Text, View, createEffect, createSignal, untrack, useClock } from "@origingame/engine/ui";
 
 export type ProgressSize = "sm" | "md" | "lg";
 
@@ -25,12 +25,22 @@ export interface ProgressProps {
   critical?: number | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Additional Tailwind classes for the progress track container. */
+  trackClass?: string | undefined;
   /** Additional Tailwind classes for the progress bar fill element. */
   fillClass?: string | undefined;
   /** Additional Tailwind classes for the delayed damage/drain trail element. */
   trailClass?: string | undefined;
+  /** Additional Tailwind classes for the visible label text when `showLabel` is set. */
+  labelClass?: string | undefined;
+  /** Additional Tailwind classes for the optional `valueText` readout. */
+  valueClass?: string | undefined;
   /** Accessible label read by screen readers and probes. */
   label?: string | undefined;
+  /** Renders `label` visibly above the progress bar when true. */
+  showLabel?: boolean | undefined;
+  /** Optional formatted value text rendered beside the label and exposed to probes. */
+  valueText?: string | undefined;
 }
 
 const clampPct = (v: number) => (Number.isFinite(v) ? Math.min(Math.max(v, 0), 100) : 0);
@@ -105,16 +115,19 @@ export function Progress(props: ProgressProps) {
     percent() > 0 &&
     percent() <= props.critical;
 
-  return (
+  const hasHeader = () => Boolean((props.showLabel && props.label) || props.valueText);
+
+  const track = (extraClass?: string) => (
     <View
       role="progressbar"
       label={props.label}
+      valueText={props.valueText}
       valueMin={props.indeterminate ? undefined : 0}
       valueMax={props.indeterminate ? undefined : 100}
       valueNow={props.indeterminate ? undefined : percent()}
       busy={props.indeterminate}
       data-critical={isCritical() || undefined}
-      class={`relative overflow-hidden rounded-full bg-black/60 border border-white/10 shadow-sunk ${TRACK_SIZE[size()]} ${props.class ?? ""}`}
+      class={`relative overflow-hidden rounded-full bg-black/60 border border-white/10 shadow-sunk ${TRACK_SIZE[size()]} ${props.trackClass ?? ""} ${extraClass ?? ""}`}
     >
       <Show when={effectiveTrail() > 0}>
         <View
@@ -138,5 +151,23 @@ export function Progress(props: ProgressProps) {
         </For>
       </Show>
     </View>
+  );
+
+  return (
+    <Show when={hasHeader()} fallback={track(props.class)}>
+      <View class={`flex-col gap-1 w-full ${props.class ?? ""}`}>
+        <View class="flex-row items-center justify-between gap-2">
+          <Show when={props.showLabel && props.label}>
+            <Text class={`text-xs font-medium text-zinc-200 ${props.labelClass ?? ""}`}>{props.label}</Text>
+          </Show>
+          <Show when={props.valueText}>
+            <Text class={`ms-auto text-xs font-mono tabular-nums text-zinc-300 ${props.valueClass ?? ""}`}>
+              {props.valueText}
+            </Text>
+          </Show>
+        </View>
+        {track("w-full")}
+      </View>
+    </Show>
   );
 }

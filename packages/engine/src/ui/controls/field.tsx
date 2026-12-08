@@ -1,67 +1,53 @@
-import { Icon, Show, Text, View, apiEvent, createChange, createSignal, definePrimitive, formatNumber, t, type ChangeDetails, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import {
+  Icon,
+  Input,
+  Show,
+  Text,
+  View,
+  apiEvent,
+  createDetails,
+  createSignal,
+  formatNumber,
+  t,
+  untrack,
+  useWorld,
+  type ChangeDetails,
+  type ChangeOptions,
+  type ChangeReason,
+  type UiChild,
+  type UiEvent,
+} from "@origingame/engine/ui";
 import { Button } from "./button";
 import "./field.en.strings.ts";
 
+/** Shared value, validation, and accessibility options for `TextField` and `TextArea`. */
 export interface FieldOptions {
   /** Current controlled value. */
   value?: string | undefined;
+  /** Initial value when uncontrolled. */
   defaultValue?: string | undefined;
+  /** Validation error message; marks the field invalid when non-empty. */
   error?: string | undefined;
+  /** Marks the field invalid even without an error message. */
   invalid?: boolean | undefined;
+  /** Maximum character length allowed in the input. */
   maxLength?: number | undefined;
   /** Disables interaction and applies disabled styling. */
   disabled?: boolean | undefined;
+  /** Prevents editing while still allowing focus and selection. */
   readOnly?: boolean | undefined;
+  /** Marks the field as required for screen readers and probes. */
   required?: boolean | undefined;
+  /** Fired whenever the input text changes. */
   onValueChange?: ((value: string, details: ChangeDetails) => void) | undefined;
+  /** Fired when Enter is pressed on a single-line field or via semantic `submit`. */
   onSubmit?: ((e: UiEvent) => void) | undefined;
 }
 
-const INPUT_SURFACE = "rounded-md bg-black/60 border border-white/15 shadow-sunk px-3 py-2 text-sm text-zinc-100 focus-within:border-white/55 focus-visible:border-white/55 aria-invalid:border-red-400 disabled:opacity-40 transition duration-100";
+const INPUT_SURFACE =
+  "rounded-md bg-black/60 border border-white/15 shadow-sunk px-3 py-2 text-sm text-zinc-100 focus-within:border-white/55 focus-visible:border-white/55 aria-invalid:border-red-400 disabled:opacity-40 transition duration-100";
 
-const FieldPrimitive = definePrimitive({
-  name: "Field",
-  options: { value: "string", defaultValue: "string", error: "string", invalid: "boolean", maxLength: "number", disabled: "boolean", readOnly: "boolean", required: "boolean", onValueChange: "callback", onSubmit: "callback" },
-  state: (o: FieldOptions) => ({ value: o.value ?? o.defaultValue ?? "", disabled: o.disabled === true, readOnly: o.readOnly === true, required: o.required === true }),
-  sync: (o) => ({ ...(o.value === undefined ? {} : { value: o.value }), disabled: o.disabled === true, readOnly: o.readOnly === true, required: o.required === true }),
-  api: (ctx) => {
-    const change = createChange(ctx);
-    const invalid = () => ctx.options().invalid === true || (ctx.options().error ?? "") !== "";
-    const set = (value: string, why = {}) => {
-      if (ctx.options().disabled || ctx.options().readOnly) return false;
-      const max = ctx.options().maxLength;
-      return change("value", max ? value.slice(0, max) : value, why);
-    };
-    const actions = (): ("set" | "clear" | "submit")[] => {
-      const o = ctx.options();
-      if (o.disabled) return [];
-      return [...(o.readOnly ? [] : ["set", "clear"] as const), ...(o.onSubmit ? ["submit"] as const : [])];
-    };
-    const submit = (event: UiEvent = apiEvent(ctx.world, "submit")) => {
-      if (!ctx.options().disabled) ctx.options().onSubmit?.(event);
-    };
-    return { set, invalid, actions, submit, clear: () => set("", { reason: "imperative" }) };
-  },
-  slots: (slot) => ({
-    root: slot({
-      class: "flex-col gap-1.5 w-full",
-      role: "group",
-      attrs: (s, p) => ({ "data-invalid": p.api.invalid(), "data-disabled": s.disabled, disabled: s.disabled }),
-    }),
-    label: slot({ render: "text", class: "text-sm font-medium text-zinc-200 leading-snug" }),
-    control: slot({ render: "input", class: `w-full min-h-10 ${INPUT_SURFACE}`, attrs: (s, p) => ({ value: s.value, invalid: p.api.invalid(), disabled: s.disabled, readOnly: s.readOnly, required: s.required }), on: { change: (e, c) => void c.api.set(e.value, { reason: "input", event: e }), key: (e, c) => { if (e.key === "Enter") c.api.submit(e); } } }),
-    area: slot({ render: "input", class: `w-full min-h-24 ${INPUT_SURFACE}`, attrs: (s, p) => ({ value: s.value, invalid: p.api.invalid(), disabled: s.disabled, readOnly: s.readOnly, required: s.required, multiline: true }), on: { change: (e, c) => void c.api.set(e.value, { reason: "input", event: e }) } }),
-    description: slot({ render: "text", class: "flex-1 min-w-0 text-xs text-zinc-400" }),
-    error: slot({ render: "text", class: "flex-1 min-w-0 text-xs text-red-400", attrs: () => ({ role: "alert" }) }),
-    count: slot<{ max: number }>({
-      render: "text",
-      class: "flex-none text-xs font-mono tabular-nums text-zinc-400 data-over:text-red-400",
-      state: (s, p) => ({ over: s.value.length >= p.props.max }),
-    }),
-  }),
-  agent: { actions: (api) => api.actions() },
-});
-
+/** Props accepted by `TextField`. */
 export interface TextFieldProps extends FieldOptions {
   /** Accessible label read by screen readers and probes. */
   label: string;
@@ -89,9 +75,22 @@ export interface TextFieldProps extends FieldOptions {
   id?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Additional Tailwind classes for the field label text. */
+  labelClass?: string | undefined;
+  /** Additional Tailwind classes for the input box or `<Input>` surface. */
+  inputClass?: string | undefined;
+  /** Additional Tailwind classes for the validation error text. */
+  errorClass?: string | undefined;
+  /** Additional Tailwind classes for the helper description text. */
+  hintClass?: string | undefined;
 }
 
-export interface TextAreaProps extends Omit<TextFieldProps, "type" | "onSubmit" | "leadingIcon" | "trailingIcon" | "prefix" | "suffix" | "clearable" | "revealPassword"> {
+/** Props accepted by `TextArea`. */
+export interface TextAreaProps
+  extends Omit<
+    TextFieldProps,
+    "type" | "onSubmit" | "leadingIcon" | "trailingIcon" | "prefix" | "suffix" | "clearable" | "revealPassword"
+  > {
   /** Minimum visible line count for the multiline text area. */
   rows?: number | undefined;
 }
@@ -109,9 +108,16 @@ type ShellProps = TextAreaProps & {
 };
 
 function FieldShell(props: ShellProps): UiChild {
-  const inst = FieldPrimitive.use(() => props);
+  const world = useWorld();
+  const internal = createSignal(untrack(() => props.value ?? props.defaultValue ?? ""));
   const revealed = createSignal(false);
+
+  const currentValue = () => (props.value !== undefined ? props.value : internal());
+  const disabled = () => props.disabled === true;
+  const readOnly = () => props.readOnly === true;
+  const required = () => props.required === true;
   const hasError = () => (props.error ?? "") !== "";
+  const invalid = () => props.invalid === true || hasError();
   const hasDescription = () => (props.description ?? "") !== "";
   const showFooter = () => hasError() || hasDescription() || Boolean(props.maxLength);
   const showReveal = () => !props.multiline && props.type === "password" && props.revealPassword !== false;
@@ -119,39 +125,102 @@ function FieldShell(props: ShellProps): UiChild {
     !props.multiline &&
     Boolean(props.leadingIcon || props.trailingIcon || props.prefix || props.suffix || props.clearable || showReveal());
   const effectiveType = () => (props.type === "password" && revealed() ? "text" : props.type);
-  const canClear = () =>
-    Boolean(props.clearable) &&
-    inst.state().value.length > 0 &&
-    !inst.state().disabled &&
-    !inst.state().readOnly;
+  const isSecret = () => (props.type === "password" ? !revealed() : undefined);
 
-  return inst.part("root", {
-    id: props.id,
-    class: props.class,
-    label: props.label,
-    children: [
+  const setValue = (raw: string, why: ChangeOptions<string> = {}) => {
+    if (disabled() || readOnly()) return false;
+    const max = props.maxLength;
+    const next = max ? raw.slice(0, max) : raw;
+    if (Object.is(currentValue(), next)) return false;
+    const details = createDetails<ChangeReason>((why.reason ?? "imperative") as ChangeReason, {
+      source: why.source,
+      event: why.event ?? apiEvent(world, "value"),
+    });
+    props.onValueChange?.(next, details);
+    if (details.canceled) return false;
+    if (props.value === undefined) internal.set(next);
+    return true;
+  };
+
+  const canClear = () => Boolean(props.clearable) && currentValue().length > 0 && !disabled() && !readOnly();
+
+  const agentActions = () => {
+    if (disabled()) return "";
+    const list: string[] = [];
+    if (!readOnly()) list.push("set", "clear");
+    if (!props.multiline && props.onSubmit) list.push("submit");
+    return list.join(" ");
+  };
+
+  const onAgent = (e: UiEvent) => {
+    if (disabled()) return;
+    if (e.key === "set") {
+      if (!readOnly()) setValue(e.value, { reason: "imperative", source: "agent", event: e });
+    } else if (e.key === "clear") {
+      if (!readOnly()) setValue("", { reason: "imperative", source: "agent", event: e });
+    } else if (e.key === "submit") {
+      if (!props.multiline) props.onSubmit?.(e);
+    }
+  };
+
+  const handleInputChange = (e: UiEvent) => {
+    const source = (e as { agent?: boolean }).agent ? "agent" : "input";
+    setValue(e.value, { reason: "input", source, event: e });
+  };
+
+  const handleInputKey = (e: UiEvent) => {
+    if (!props.multiline && e.key === "Enter" && !disabled()) {
+      props.onSubmit?.(e);
+    }
+  };
+
+  return (
+    <View
+      role="group"
+      label={props.label}
+      agentId={props.id}
+      agentActions={agentActions()}
+      onAgent={onAgent}
+      disabled={disabled() || undefined}
+      data-disabled={disabled() || undefined}
+      data-invalid={invalid() || undefined}
+      class={`flex-col gap-1.5 w-full ${props.class ?? ""}`}
+    >
       <View class="flex-row items-baseline gap-1">
-        {inst.part("label", { children: props.label })}
-        <Show when={props.required}>
+        <Text class={`text-sm font-medium text-zinc-200 leading-snug ${props.labelClass ?? ""}`}>{props.label}</Text>
+        <Show when={required()}>
           <Text class="text-red-400 font-bold" hidden>*</Text>
         </Show>
-      </View>,
+      </View>
+
       <Show
         when={hasAffordances()}
-        fallback={inst.part(props.multiline ? "area" : "control", {
-          rows: props.multiline ? (props.rows ?? 3) : undefined,
-          label: props.label,
-          description: props.error || props.description,
-          placeholder: props.placeholder,
-          type: effectiveType(),
-          maxLength: props.maxLength,
-          autofocus: props.autofocus,
-        })}
+        fallback={
+          <Input
+            value={currentValue()}
+            label={props.label}
+            description={props.error || props.description}
+            placeholder={props.placeholder}
+            type={props.multiline ? undefined : effectiveType()}
+            secret={props.multiline ? undefined : isSecret()}
+            multiline={props.multiline || undefined}
+            rows={props.multiline ? (props.rows ?? 3) : undefined}
+            maxLength={props.maxLength}
+            autofocus={props.autofocus}
+            invalid={invalid()}
+            disabled={disabled()}
+            readOnly={readOnly()}
+            required={required()}
+            onChange={handleInputChange}
+            onKey={props.multiline ? undefined : handleInputKey}
+            class={`w-full ${props.multiline ? "min-h-24" : "min-h-10"} ${INPUT_SURFACE} ${props.inputClass ?? ""}`}
+          />
+        }
       >
         <View
-          class={`flex-row items-center gap-2 w-full min-h-10 ${INPUT_SURFACE}`}
-          invalid={inst.api.invalid() || undefined}
-          disabled={inst.state().disabled || undefined}
+          invalid={invalid() || undefined}
+          disabled={disabled() || undefined}
+          class={`flex-row items-center gap-2 w-full min-h-10 ${INPUT_SURFACE} ${props.inputClass ?? ""}`}
         >
           <Show when={props.leadingIcon}>
             <Icon name={props.leadingIcon!} class="size-4 text-zinc-400 shrink-0" />
@@ -159,16 +228,23 @@ function FieldShell(props: ShellProps): UiChild {
           <Show when={props.prefix}>
             <Text class="text-sm text-zinc-400 whitespace-nowrap shrink-0">{props.prefix}</Text>
           </Show>
-          {inst.part("control", {
-            class: "flex-1 min-w-0 bg-transparent border-0 p-0 min-h-0 focus-visible:outline-0",
-            label: props.label,
-            description: props.error || props.description,
-            placeholder: props.placeholder,
-            type: effectiveType(),
-            secret: props.type === "password" ? !revealed() : undefined,
-            maxLength: props.maxLength,
-            autofocus: props.autofocus,
-          })}
+          <Input
+            value={currentValue()}
+            label={props.label}
+            description={props.error || props.description}
+            placeholder={props.placeholder}
+            type={effectiveType()}
+            secret={isSecret()}
+            maxLength={props.maxLength}
+            autofocus={props.autofocus}
+            invalid={invalid()}
+            disabled={disabled()}
+            readOnly={readOnly()}
+            required={required()}
+            onChange={handleInputChange}
+            onKey={handleInputKey}
+            class="flex-1 min-w-0 bg-transparent border-0 p-0 min-h-0 text-sm text-zinc-100 focus-visible:outline-0"
+          />
           <Show when={props.suffix}>
             <Text class="text-sm text-zinc-400 whitespace-nowrap shrink-0">{props.suffix}</Text>
           </Show>
@@ -178,7 +254,7 @@ function FieldShell(props: ShellProps): UiChild {
               size="sm"
               class="min-h-0 px-1 py-0.5"
               label={t("control.field.clear")}
-              onPress={(e) => void inst.api.set("", { reason: "clear", event: e })}
+              onPress={(e) => void setValue("", { reason: "clear", source: "input", event: e })}
             >
               <Icon name="close" class="size-3.5" />
             </Button>
@@ -199,37 +275,42 @@ function FieldShell(props: ShellProps): UiChild {
             <Icon name={props.trailingIcon!} class="size-4 text-zinc-400 shrink-0" />
           </Show>
         </View>
-      </Show>,
+      </Show>
+
       <Show when={showFooter()}>
         <View class="flex-row items-start gap-2">
           <Show
             when={hasError()}
             fallback={
               <Show when={hasDescription()}>
-                {inst.part("description", { children: props.description })}
+                <Text class={`flex-1 min-w-0 text-xs text-zinc-400 ${props.hintClass ?? ""}`}>{props.description}</Text>
               </Show>
             }
           >
-            {inst.part("error", { children: props.error })}
+            <Text role="alert" class={`flex-1 min-w-0 text-xs text-red-400 ${props.errorClass ?? ""}`}>
+              {props.error}
+            </Text>
           </Show>
           <Show when={props.maxLength}>
-            {inst.part("count", {
-              max: props.maxLength ?? 0,
-              children: () => `${formatNumber(inst.state().value.length)} / ${formatNumber(props.maxLength ?? 0)}`,
-            })}
+            <Text
+              data-over={currentValue().length >= (props.maxLength ?? 0) || undefined}
+              class="flex-none text-xs font-mono tabular-nums text-zinc-400 data-over:text-red-400"
+            >
+              {`${formatNumber(currentValue().length)} / ${formatNumber(props.maxLength ?? 0)}`}
+            </Text>
           </Show>
         </View>
-      </Show>,
-    ],
-  });
+      </Show>
+    </View>
+  );
 }
 
-/** Single-line text input field with optional icons, prefix/suffix, and clear button. */
+/** Single-line text input field with optional icons, prefix/suffix, clear button, and password reveal toggle. */
 export function TextField(props: TextFieldProps): UiChild {
   return <FieldShell {...props} />;
 }
 
-/** Multi-line text input area. */
+/** Multi-line text input area with label, validation state, and optional character counter. */
 export function TextArea(props: TextAreaProps): UiChild {
   return <FieldShell {...props} multiline />;
 }

@@ -169,7 +169,7 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
                   <View class="flex-row items-center justify-between gap-4">
                     <Text class="text-sm text-zinc-300">{t("game.language")}</Text>
                     <Select
-                      class="w-36"
+                      class="w-48"
                       value={settings().language}
                       options={gameConfig.lang.map((l) => ({ value: l, label: names[l] ?? l }))}
                       onValueChange={(v) => applySettings(world, { ...settings(), language: v })}

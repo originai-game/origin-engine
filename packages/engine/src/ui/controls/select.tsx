@@ -1,115 +1,65 @@
-import { For, Icon, Portal, Scroll, Show, Text, View, createChange, createPopup, definePrimitive, t, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
-import { popupBounds } from "./popup-bounds";
+import {
+  For,
+  Icon,
+  Portal,
+  Scroll,
+  Show,
+  Text,
+  View,
+  apiEvent,
+  createDetails,
+  createPopup,
+  createSignal,
+  t,
+  untrack,
+  useWorld,
+  type ChangeDetails,
+  type ChangeOptions,
+  type ChangeReason,
+  type UiChild,
+  type UiEvent,
+} from "@origingame/engine/ui";
 import "./select.en.strings.ts";
 
+let nextSelectId = 0;
+
+/** One selectable item inside a `Select` dropdown. */
 export interface SelectOption {
-  /** Current controlled value. */
+  /** Machine-readable option value. */
   value: string;
-  /** Accessible label read by screen readers and probes. */
+  /** Human-readable option label shown in the trigger and dropdown list. */
   label: string;
-  /** Disables interaction and applies disabled styling. */
+  /** Disables selecting this individual option. */
   disabled?: boolean | undefined;
 }
 
+/** Shared value, options, and state options for `Select`. */
 export interface SelectOptions {
-  /** Current controlled value. */
+  /** Current controlled selected value. */
   value?: string | undefined;
+  /** Initial selected value when uncontrolled. */
   defaultValue?: string | undefined;
+  /** Available options rendered in the dropdown list. */
   options: readonly SelectOption[];
-  /** Placeholder hint displayed when the field is empty. */
+  /** Placeholder text shown when no option is selected. */
   placeholder?: string | undefined;
+  /** Controlled open state of the dropdown menu. */
   open?: boolean | undefined;
   /** Disables interaction and applies disabled styling. */
   disabled?: boolean | undefined;
+  /** Marks the control invalid even without an error message. */
   invalid?: boolean | undefined;
+  /** Validation error message displayed beneath the trigger. */
   error?: string | undefined;
+  /** Matches the dropdown menu's minimum width to the trigger width (default `true`). */
   matchTriggerWidth?: boolean | undefined;
+  /** Fired when the selected option changes. */
   onValueChange?: ((value: string, details: ChangeDetails) => void) | undefined;
+  /** Fired when the dropdown menu opens or closes. */
   onOpenChange?: ((open: boolean, details: ChangeDetails) => void) | undefined;
 }
 
-const SelectPrimitive = definePrimitive({
-  name: "Select",
-  options: { value: "string", defaultValue: "string", options: "list", placeholder: "string", open: "boolean", disabled: "boolean", invalid: "boolean", error: "string", matchTriggerWidth: "boolean", onValueChange: "callback", onOpenChange: "callback" },
-  state: (o: SelectOptions) => ({ value: o.value ?? o.defaultValue ?? (o.placeholder ? "" : (o.options[0]?.value ?? "")), open: o.open === true, disabled: o.disabled === true }),
-  sync: (o) => ({ disabled: o.disabled === true, ...(o.value === undefined ? {} : { value: o.value }), ...(o.open === undefined ? {} : { open: o.open }) }),
-  api: (ctx) => {
-    const change = createChange(ctx);
-    const live = () => ctx.options().options.filter((o) => !o.disabled);
-    const invalid = () => ctx.options().invalid === true || (ctx.options().error ?? "") !== "";
-    const popup = createPopup({
-      id: ctx.id,
-      open: () => ctx.store().open,
-      setOpen: (open, why) => (!open || !ctx.store.peek().disabled) && change("open", open, why),
-      placement: () => "bottom-start",
-      offset: () => 4,
-      flip: () => true,
-      shift: () => true,
-      matchWidth: () => ctx.options().matchTriggerWidth !== false,
-    });
-    const pick = (value: string, why = {}) => !ctx.store.peek().disabled && change("value", value, why);
-    const step = (by: number, why = {}) => {
-      const list = live();
-      if (ctx.store.peek().disabled || !list.length) return false;
-      const at = Math.max(0, list.findIndex((o) => o.value === ctx.store.peek().value));
-      return pick(list[(at + by + list.length) % list.length]!.value, why);
-    };
-    return {
-      popup,
-      bounds: popupBounds(),
-      invalid,
-      pick,
-      step,
-      chosen: () => ctx.options().options.find((o) => o.value === ctx.store().value),
-      items: () => live().map((o) => ({ value: o.value, label: o.label })),
-    };
-  },
-  slots: (slot) => ({
-    root: slot({ class: "relative flex-col gap-1 h-fit min-w-0 shrink" }),
-    trigger: slot({
-      role: "combobox",
-      focus: "self",
-      keys: ["ArrowLeft", "ArrowRight"],
-      class: "group/select flex-row items-center gap-2 min-h-10 px-2.5 rounded-md bg-zinc-900/85 border border-white/15 surface-rim shadow-plate text-zinc-100 hover:border-white/30 disabled:opacity-40 aria-invalid:border-red-400 focus-visible:outline-2 focus-visible:outline-white/75 transition duration-100",
-      attrs: (s, p) => ({ valueText: p.api.chosen()?.label ?? "", disabled: s.disabled, invalid: p.api.invalid() || undefined }),
-      use: (api) => [api.popup.trigger],
-      on: {
-        key: (e, c) => {
-          if (c.state.open || c.state.disabled) return;
-          if (e.key === "ArrowRight") c.api.step(1, { reason: "list-navigation", event: e });
-          else if (e.key === "ArrowLeft") c.api.step(-1, { reason: "list-navigation", event: e });
-        },
-      },
-    }),
-    arrow: slot<{ value: "previous" | "next" }>({
-      role: "button",
-      focus: { none: "the trigger is the stop: Left and Right step it" },
-      class: "flex-none p-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30",
-      attrs: (s, p) => ({ label: p.key === "previous" ? t("control.select.previous") : t("control.select.next"), disabled: s.disabled || p.api.items().length < 2, haptic: "tick" }),
-      press: (e, c) => { c.api.step(c.key === "previous" ? -1 : 1, { reason: "item-press", event: e }); },
-    }),
-    value: slot({ class: "flex-1 min-w-0 items-center justify-center" }),
-    outside: slot({ class: "absolute inset-0 pointer-events-auto", present: (s) => s.open, use: (api) => [api.popup.outside] }),
-    list: slot({
-      role: "listbox",
-      class: "flex-initial min-w-0 min-h-0 z-40 rounded-md backdrop-blur-md backdrop-saturate-150 bg-zinc-950/92 border border-white/15 surface-rim shadow-overlay overflow-hidden p-1 pointer-events-auto transition duration-150 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95",
-      present: (s) => s.open,
-      use: (api) => [api.popup.content, api.bounds],
-    }),
-    option: slot<{ value: string; disabled?: boolean | undefined }>({
-      role: "option",
-      focus: "roving",
-      class: "flex-row items-center gap-2 px-3 py-2 rounded text-sm text-zinc-200 hover:bg-white/10 selected:bg-white/12 selected:text-zinc-50 disabled:opacity-35 focus-visible:bg-white/10 transition duration-100",
-      attrs: (s, p) => ({ selected: s.value === p.key, autofocus: s.value === p.key, disabled: p.props.disabled }),
-      press: (e, c) => {
-        c.api.pick(c.key, { reason: "item-press", event: e });
-        c.api.popup.close({ reason: "item-press", event: e });
-      },
-    }),
-  }),
-  agent: { actions: ["pick", "step"], select: "pick", closed: true, items: (api) => api.items() },
-});
-
+/** Props accepted by `Select`. */
 export interface SelectProps extends SelectOptions {
   /** Stable agent/probe identifier (`agentId`). */
   id?: string | undefined;
@@ -117,72 +67,189 @@ export interface SelectProps extends SelectOptions {
   label?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
+  /** Additional Tailwind classes for the combobox trigger button. */
+  triggerClass?: string | undefined;
+  /** Additional Tailwind classes for the floating dropdown menu panel. */
+  menuClass?: string | undefined;
+  /** Additional Tailwind classes for each dropdown option row. */
+  optionClass?: string | undefined;
+  /** Additional Tailwind classes for the previous/next step chevron buttons. */
+  chevronClass?: string | undefined;
 }
 
-/** Accessible dropdown selection control with keyboard navigation and popup bounds clamping. */
+/** Accessible dropdown selection control with keyboard stepping, safe-area clamping, and full sub-part styling hooks. */
 export function Select(props: SelectProps): UiChild {
-  const inst = SelectPrimitive.use(() => props);
-  const chosenLabel = () => inst.api.chosen()?.label;
-  return inst.part("root", {
-    id: props.id,
-    class: props.class,
-    get children() {
-      return [
-        inst.part("trigger", {
-          class: "w-full",
-          label: props.label,
-          description: props.error,
-          get children() {
-            return [
-              inst.part("arrow", { value: "previous", children: <Icon name="chevronLeft" class="size-4 rtl:-scale-x-100" /> }),
-              inst.part("value", {
-                children: (
-                  <Text class={`truncate text-sm font-medium ${chosenLabel() === undefined ? "text-zinc-400" : "text-zinc-100"}`}>
-                    {chosenLabel() ?? props.placeholder ?? ""}
-                  </Text>
-                ),
-              }),
-              inst.part("arrow", { value: "next", children: <Icon name="chevronRight" class="size-4 rtl:-scale-x-100" /> }),
-            ];
-          },
-        }),
-        <Show when={(props.error ?? "") !== ""}>
-          <Text class="text-xs text-red-400" role="alert">{props.error}</Text>
-        </Show>,
-        <Show when={inst.state().open}>
-          <Portal layer="popover">
-            {() => [
-              inst.part("outside"),
-              inst.part("list", {
-                label: props.label,
-                get children() {
-                  return (
-                    <Scroll>
-                      <For each={props.options} key={(o) => o.value}>
-                        {(o) =>
-                          inst.part("option", {
-                            value: o().value,
-                            disabled: o().disabled,
-                            label: o().label,
-                            get children() {
-                              return [
-                                <Text class="flex-1 min-w-0 truncate">{o().label}</Text>,
-                                <Show when={inst.state().value === o().value}>
-                                  <Icon name="check" class="size-3.5 text-zinc-100 shrink-0" />
-                                </Show>,
-                              ];
-                            },
-                          })
-                        }
-                      </For>
-                    </Scroll>
-                  );
-                },
-              }),
-            ]}
-          </Portal>
-        </Show>,
-      ];
-    },
+  const world = useWorld();
+  const instanceId = untrack(() => props.id ?? `select-${++nextSelectId}`);
+  const internalValue = createSignal(
+    untrack(() => props.value ?? props.defaultValue ?? (props.placeholder ? "" : (props.options[0]?.value ?? ""))),
+  );
+  const internalOpen = createSignal(untrack(() => props.open === true));
+
+  const disabled = () => props.disabled === true;
+  const invalid = () => props.invalid === true || (props.error ?? "") !== "";
+  const currentValue = () => (props.value !== undefined ? props.value : internalValue());
+  const isOpen = () => (props.open !== undefined ? props.open === true : internalOpen());
+  const liveOptions = () => props.options.filter((o) => !o.disabled);
+  const chosen = () => props.options.find((o) => o.value === currentValue());
+
+  const setOpen = (next: boolean, why: ChangeOptions<string> = {}) => {
+    if (next && disabled()) return false;
+    if (Object.is(isOpen(), next)) return false;
+    const details = createDetails<ChangeReason>((why.reason ?? "imperative") as ChangeReason, {
+      source: why.source,
+      event: why.event ?? apiEvent(world, "open"),
+    });
+    props.onOpenChange?.(next, details);
+    if (details.canceled) return false;
+    if (props.open === undefined) internalOpen.set(next);
+    return true;
+  };
+
+  const pick = (next: string, why: ChangeOptions<string> = {}) => {
+    if (disabled() || Object.is(currentValue(), next)) return false;
+    const details = createDetails<ChangeReason>((why.reason ?? "imperative") as ChangeReason, {
+      source: why.source,
+      event: why.event ?? apiEvent(world, "value"),
+    });
+    props.onValueChange?.(next, details);
+    if (details.canceled) return false;
+    if (props.value === undefined) internalValue.set(next);
+    return true;
+  };
+
+  const step = (by: number, why: ChangeOptions<string> = {}) => {
+    const list = liveOptions();
+    if (disabled() || list.length === 0) return false;
+    const at = Math.max(0, list.findIndex((o) => o.value === currentValue()));
+    return pick(list[(at + by + list.length) % list.length]!.value, why);
+  };
+
+  const popup = createPopup({
+    id: instanceId,
+    open: isOpen,
+    setOpen,
+    placement: () => "bottom-start",
+    offset: () => 4,
+    flip: () => true,
+    shift: () => true,
+    matchWidth: () => props.matchTriggerWidth !== false,
   });
+
+  const onAgent = (e: UiEvent) => {
+    if (disabled()) return;
+    if (e.key === "pick") {
+      pick(e.value, { reason: "imperative", source: "agent", event: e });
+    } else if (e.key === "step") {
+      const delta = Number(e.value) || 1;
+      step(delta, { reason: "list-navigation", source: "agent", event: e });
+    } else if (e.key === "select") {
+      const want = e.value.toLowerCase();
+      const match = liveOptions().find((o) => o.label.toLowerCase() === want || o.value.toLowerCase() === want);
+      if (match) pick(match.value, { reason: "item-press", source: "agent", event: e });
+    }
+  };
+
+  const chosenLabel = () => chosen()?.label;
+
+  return (
+    <View
+      agentId={props.id}
+      agentActions="pick step select"
+      onAgent={onAgent}
+      class={`relative flex-col gap-1 h-fit min-w-0 shrink ${props.class ?? ""}`}
+    >
+      <View
+        {...popup.triggerProps()}
+        role="combobox"
+        tabIndex={disabled() ? undefined : 0}
+        keys="ArrowLeft ArrowRight"
+        label={props.label}
+        description={props.error}
+        valueText={chosenLabel() ?? ""}
+        disabled={disabled() || undefined}
+        invalid={invalid() || undefined}
+        onKey={(e) => {
+          if (isOpen() || disabled()) return;
+          if (e.key === "ArrowRight") step(1, { reason: "list-navigation", source: "input", event: e });
+          else if (e.key === "ArrowLeft") step(-1, { reason: "list-navigation", source: "input", event: e });
+        }}
+        class={`group/select w-full flex-row items-center gap-2 min-h-10 px-2.5 rounded-md bg-zinc-900/85 border border-white/15 surface-rim shadow-plate text-zinc-100 hover:border-white/30 disabled:opacity-40 aria-invalid:border-red-400 focus-visible:outline-2 focus-visible:outline-white/75 transition duration-100 ${props.triggerClass ?? ""}`}
+      >
+        <View
+          role="button"
+          label={t("control.select.previous")}
+          disabled={disabled() || liveOptions().length < 2}
+          haptic="tick"
+          onPress={(e) => {
+            step(-1, { reason: "item-press", source: "input", event: e });
+          }}
+          class={`flex-none p-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30 ${props.chevronClass ?? ""}`}
+        >
+          <Icon name="chevronLeft" class="size-4 rtl:-scale-x-100" />
+        </View>
+        <View class="flex-1 min-w-0 items-center justify-center">
+          <Text class={`truncate text-sm font-medium ${chosenLabel() === undefined ? "text-zinc-400" : "text-zinc-100"}`}>
+            {chosenLabel() ?? props.placeholder ?? ""}
+          </Text>
+        </View>
+        <View
+          role="button"
+          label={t("control.select.next")}
+          disabled={disabled() || liveOptions().length < 2}
+          haptic="tick"
+          onPress={(e) => {
+            step(1, { reason: "item-press", source: "input", event: e });
+          }}
+          class={`flex-none p-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30 ${props.chevronClass ?? ""}`}
+        >
+          <Icon name="chevronRight" class="size-4 rtl:-scale-x-100" />
+        </View>
+      </View>
+
+      <Show when={(props.error ?? "") !== ""}>
+        <Text class="text-xs text-red-400" role="alert">
+          {props.error}
+        </Text>
+      </Show>
+
+      <Show when={isOpen()}>
+        <Portal layer="popover">
+          <View {...popup.outsideProps()} class="absolute inset-0 pointer-events-auto" />
+          <View
+            {...popup.contentProps()}
+            role="listbox"
+            label={props.label}
+            class={`flex-initial min-w-0 min-h-0 z-40 rounded-md backdrop-blur-md backdrop-saturate-150 bg-zinc-950/92 border border-white/15 surface-rim shadow-overlay overflow-hidden p-1 pointer-events-auto transition duration-150 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95 ${props.menuClass ?? ""}`}
+          >
+            <Scroll>
+              <For each={props.options} key={(o) => o.value}>
+                {(o) => (
+                  <View
+                    role="option"
+                    tabIndex={o().disabled ? undefined : 0}
+                    selected={currentValue() === o().value}
+                    autofocus={currentValue() === o().value}
+                    disabled={o().disabled}
+                    label={o().label}
+                    onPress={(e) => {
+                      if (o().disabled) return;
+                      pick(o().value, { reason: "item-press", source: "input", event: e });
+                      popup.close({ reason: "item-press", source: "input", event: e });
+                    }}
+                    class={`flex-row items-center gap-2 px-3 py-2 rounded text-sm text-zinc-200 hover:bg-white/10 selected:bg-white/12 selected:text-zinc-50 disabled:opacity-35 focus-visible:bg-white/10 transition duration-100 ${props.optionClass ?? ""}`}
+                  >
+                    <Text class="flex-1 min-w-0 truncate">{o().label}</Text>
+                    <Show when={currentValue() === o().value}>
+                      <Icon name="check" class="size-3.5 text-zinc-100 shrink-0" />
+                    </Show>
+                  </View>
+                )}
+              </For>
+            </Scroll>
+          </View>
+        </Portal>
+      </Show>
+    </View>
+  );
 }

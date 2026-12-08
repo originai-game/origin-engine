@@ -4,8 +4,12 @@ import {
   Show,
   Text,
   View,
+  createEffect,
   createMemo,
+  createSignal,
   parseRichMarkup,
+  untrack,
+  useClock,
   type ParsedRichMarkup,
   type RichCharFx,
   type RichPause,
@@ -32,8 +36,14 @@ export interface RichTextProps {
   spans?: ReadonlyArray<RichSpan> | undefined;
   /** Inline rich text markup string parsed into styled spans. */
   markup?: string | undefined;
-  /** Typewriter character reveal count (`-1` reveals all). */
+  /** Explicit typewriter character reveal count (`-1` reveals all). Overrides `charsPerSecond`. */
   revealChars?: number | undefined;
+  /** Deterministic typewriter reveal rate in characters per second; honors `<pause=s/>` and `<speed=k>` markup tags. */
+  charsPerSecond?: number | undefined;
+  /** Immediately completes an active `charsPerSecond` typewriter reveal when true. */
+  skipReveal?: boolean | undefined;
+  /** Fired once when a `charsPerSecond` typewriter reveal reaches the end of the text. */
+  onRevealComplete?: (() => void) | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
   /** Accessible label read by screen readers and probes. */
@@ -78,13 +88,136 @@ function needsSeparator(spans: ReadonlyArray<RichSpan>, index: number): boolean 
   return Boolean(prevText || prev.icon || prev.action) && Boolean(currText || curr.icon || curr.action);
 }
 
-/** Inline rich text renderer supporting markup tags, keyword actions, and typewriter reveal. */
+/** Inline rich text renderer supporting markup tags, keyword actions, and deterministic typewriter reveal. */
 export function RichText(props: RichTextProps) {
+  const clock = useClock();
+  const parsed = createMemo<ParsedRichMarkup | null>(() => {
+    if (props.spans && props.spans.length > 0) return null;
+    if (props.markup) return parseRichMarkup(props.markup);
+    return null;
+  });
+
   const resolvedSpans = createMemo<ReadonlyArray<RichSpan>>(() => {
     if (props.spans && props.spans.length > 0) return props.spans;
-    if (props.markup) return parseRichMarkup(props.markup).spans;
-    return [];
+    return parsed()?.spans ?? [];
   });
+
+  const totalChars = createMemo(() => {
+    const p = parsed();
+    if (p) return p.totalChars;
+    let count = 0;
+    for (const s of resolvedSpans()) {
+      if (s.icon || s.action) count += 1;
+      const words = spanWords(s);
+      if (words) count += Array.from(words).length;
+    }
+    return count;
+  });
+
+  const typedChars = createSignal(-1);
+  const typingActive = createSignal(false);
+  let floatChars = 0;
+  let pauseRemaining = 0;
+  let nextPauseIdx = 0;
+  let lastTick = -1;
+  let completed = false;
+
+  createEffect(() => {
+    const rate = props.charsPerSecond ?? 0;
+    const total = totalChars();
+    // Track markup / spans identity so changing dialogue resets the typewriter.
+    props.markup;
+    props.spans;
+    if (props.revealChars !== undefined || rate <= 0 || props.skipReveal || total <= 0) {
+      floatChars = total;
+      pauseRemaining = 0;
+      nextPauseIdx = 0;
+      lastTick = -1;
+      typedChars.set(-1);
+      typingActive.set(false);
+      if (props.skipReveal && rate > 0 && !completed && total > 0) {
+        completed = true;
+        untrack(() => props.onRevealComplete?.());
+      }
+      return;
+    }
+    floatChars = 0;
+    pauseRemaining = 0;
+    nextPauseIdx = 0;
+    lastTick = -1;
+    completed = false;
+    typedChars.set(0);
+    typingActive.set(true);
+  });
+
+  createEffect(() => {
+    if (!typingActive()) return;
+    const c = clock();
+    if (c.tick === lastTick || c.dt <= 0) return;
+    lastTick = c.tick;
+
+    const baseRate = props.charsPerSecond ?? 0;
+    const total = untrack(totalChars);
+    if (baseRate <= 0 || total <= 0) {
+      typingActive.set(false);
+      typedChars.set(-1);
+      return;
+    }
+    const p = untrack(parsed);
+    const pauses = p?.pauses ?? [];
+    const speeds = p?.speeds ?? [];
+
+    let dt = c.dt;
+    while (dt > 0 && floatChars < total) {
+      if (pauseRemaining > 0) {
+        const spent = Math.min(pauseRemaining, dt);
+        pauseRemaining -= spent;
+        dt -= spent;
+        if (pauseRemaining > 0) break;
+      }
+      while (nextPauseIdx < pauses.length && pauses[nextPauseIdx]!.at <= Math.floor(floatChars)) {
+        pauseRemaining += pauses[nextPauseIdx]!.seconds;
+        nextPauseIdx++;
+      }
+      if (pauseRemaining > 0) continue;
+
+      let speedScale = 1;
+      const curIdx = Math.floor(floatChars);
+      for (let i = 0; i < speeds.length; i++) {
+        if (speeds[i]!.at <= curIdx) speedScale = speeds[i]!.scale;
+        else break;
+      }
+      const nextStop =
+        nextPauseIdx < pauses.length ? Math.min(total, pauses[nextPauseIdx]!.at) : total;
+      const step = baseRate * speedScale * dt;
+      if (floatChars + step >= nextStop) {
+        const needed = Math.max(0, nextStop - floatChars);
+        dt -= needed / Math.max(1e-6, baseRate * speedScale);
+        floatChars = nextStop;
+      } else {
+        floatChars += step;
+        dt = 0;
+      }
+    }
+
+    const revealed = Math.min(total, Math.floor(floatChars));
+    if (revealed >= total) {
+      typedChars.set(-1);
+      typingActive.set(false);
+      if (!completed) {
+        completed = true;
+        untrack(() => props.onRevealComplete?.());
+      }
+    } else {
+      typedChars.set(revealed);
+    }
+  });
+
+  const effectiveReveal = () => {
+    if (props.revealChars !== undefined) return props.revealChars;
+    if ((props.charsPerSecond ?? 0) > 0 && !props.skipReveal) return typedChars();
+    return undefined;
+  };
 
   const toneClass = (span: RichSpan) => {
     if (span.color) return `text-[${span.color}]`;
@@ -116,7 +249,7 @@ export function RichText(props: RichTextProps) {
   return (
     <Text
       class={`min-w-0 shrink leading-normal ${props.class ?? ""}`}
-      revealChars={props.revealChars}
+      revealChars={effectiveReveal()}
       label={props.label}
     >
       <For each={resolvedSpans()}>
