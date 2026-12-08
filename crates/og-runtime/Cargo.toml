@@ -34,7 +34,6 @@ og-ui = { path = "../og-ui" }
 og-text = { path = "../og-text", default-features = false }
 # og.load.fontInfo's family, weight and axes, from the font file.
 skrifa = { version = "=0.44.0", default-features = false, features = ["libm"] }
-og-css = { path = "../og-css" }
 og-input = { path = "../og-input" }
 # og.motion's model runs on wgpu (og-anim's `motion`).
 og-anim = { path = "../og-anim", features = ["motion"] }
