@@ -16,6 +16,18 @@ use super::report::{self, array, object};
 use super::source::{Input, Local, extension, load_mesh};
 use super::{Failure, Files, failed};
 
+/// Decimation backend selection.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DecimateBackend {
+    /// Automatic: uses `meshopt` on high-poly meshes (>= 2048 tris, no chart merge), else `qem`.
+    #[default]
+    Auto,
+    /// Attribute-aware meshoptimizer simplification.
+    Meshopt,
+    /// Pure-Rust f64 CAD QEM decimation.
+    Qem,
+}
+
 /// What to decimate. The zero value has no input.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DecimateDesc {
@@ -25,6 +37,8 @@ pub struct DecimateDesc {
     pub import: Import,
     /// The decimation of each level (a ratio or a triangle target).
     pub decimate: Decimate,
+    /// Decimation backend (`auto`, `meshopt`, `qem`).
+    pub backend: DecimateBackend,
     /// Levels of detail, each from the one before; 0 is one level
     /// written to `out` itself. Level k keeps `ratio`^k of the
     /// triangles; with a `target`, level 1 keeps it and each next level
@@ -70,6 +84,11 @@ pub fn decimate(files: &dyn Files, d: &DecimateDesc) -> Result<String, Failure> 
     let mut mesh = load_mesh(files, &d.input, &d.import)?;
     let clips = mesh.clips()?;
     let joined = mesh.take_joined()?;
+    let use_meshopt = match d.backend {
+        DecimateBackend::Meshopt => true,
+        DecimateBackend::Qem => false,
+        DecimateBackend::Auto => d.decimate.merge_charts == 0.0 && joined.triangles.len() >= 2048,
+    };
     let levels = if !d.lod_ratios.is_empty() {
         let falling = d.lod_ratios.windows(2).all(|w| w[1] < w[0]);
         let shares = d.lod_ratios.iter().all(|&r| r > 0.0 && r <= 1.0);
@@ -88,11 +107,27 @@ pub fn decimate(files: &dyn Files, d: &DecimateDesc) -> Result<String, Failure> 
                 ..d.decimate
             })
             .collect();
-        lods(&joined, &each).map_err(failed)?
+        if use_meshopt {
+            og_cook::cook::mesh_ops::lods_solid_meshopt(&joined, &each).map_err(failed)?
+        } else {
+            lods(&joined, &each).map_err(failed)?
+        }
     } else if d.lods == 0 {
-        vec![og_shape_tools::decimate(&joined, &d.decimate).map_err(failed)?]
+        if use_meshopt {
+            vec![
+                og_cook::cook::mesh_ops::decimate_solid_meshopt(&joined, &d.decimate)
+                    .map_err(failed)?,
+            ]
+        } else {
+            vec![og_shape_tools::decimate(&joined, &d.decimate).map_err(failed)?]
+        }
     } else {
-        lods(&joined, &lod_levels(&d.decimate, d.lods)).map_err(failed)?
+        let lv = lod_levels(&d.decimate, d.lods);
+        if use_meshopt {
+            og_cook::cook::mesh_ops::lods_solid_meshopt(&joined, &lv).map_err(failed)?
+        } else {
+            lods(&joined, &lv).map_err(failed)?
+        }
     };
     let (material, defaults, dropped) = mesh.material();
     let mut list = Vec::new();
@@ -140,11 +175,22 @@ pub fn run(a: &Args) -> Result<String, Failure> {
         "--cross-color-borders",
         "--lods",
         "--lod-ratios",
+        "--backend",
         IMPORT_OPTIONS[0],
         IMPORT_OPTIONS[1],
         IMPORT_OPTIONS[2],
         IMPORT_OPTIONS[3],
     ])?;
+    let backend = match a.value(&["--backend"])? {
+        None | Some("auto") => DecimateBackend::Auto,
+        Some("meshopt") => DecimateBackend::Meshopt,
+        Some("qem") => DecimateBackend::Qem,
+        Some(other) => {
+            return Err(Failure::Usage(format!(
+                "--backend: expected meshopt, qem or auto, got {other:?}"
+            )));
+        }
+    };
     let dec = Decimate {
         ratio: a.number("--ratio")?.unwrap_or(0.0),
         target: a.number("--target")?.unwrap_or(0),
@@ -174,6 +220,7 @@ pub fn run(a: &Args) -> Result<String, Failure> {
             input: a.input()?,
             import: a.import()?,
             decimate: dec,
+            backend,
             lods: a.number("--lods")?.unwrap_or(0),
             lod_ratios,
             out: a.out_opt()?,

@@ -149,20 +149,27 @@ pub(crate) fn apply(
             .0;
         }
         if let Some(b) = decimate {
-            solid = tools::decimate(
-                &solid,
-                &Decimate {
-                    target: b.target.unwrap_or(0) as usize,
-                    ratio: b.ratio.unwrap_or(0.0),
-                    max_error: b.max_error.unwrap_or(0.0) * 1000.0,
-                    lock_border: b.lock_border.unwrap_or(false),
-                    merge_charts: b.merge_charts.unwrap_or(0.0),
-                    cross_color_borders: b.cross_color_borders.unwrap_or(false),
-                    ..Default::default()
-                },
-            )
-            .map_err(|e| e.to_string())?
-            .0;
+            let dec = Decimate {
+                target: b.target.unwrap_or(0) as usize,
+                ratio: b.ratio.unwrap_or(0.0),
+                max_error: b.max_error.unwrap_or(0.0) * 1000.0,
+                lock_border: b.lock_border.unwrap_or(false),
+                merge_charts: b.merge_charts.unwrap_or(0.0),
+                cross_color_borders: b.cross_color_borders.unwrap_or(false),
+                ..Default::default()
+            };
+            let use_meshopt = match b.backend {
+                Some(input::DecimateBackend::Meshopt) => true,
+                Some(input::DecimateBackend::Qem) => false,
+                None => dec.merge_charts == 0.0 && solid.triangles.len() >= 2048,
+            };
+            solid = if use_meshopt {
+                super::mesh_ops::decimate_solid_meshopt(&solid, &dec)?.0
+            } else {
+                tools::decimate(&solid, &dec)
+                    .map_err(|e| e.to_string())?
+                    .0
+            };
         }
         if let Some(b) = bake {
             let size = b.size.unwrap_or(1024);
@@ -170,16 +177,30 @@ pub(crate) fn apply(
                 return Err("bake.size must be positive".into());
             }
             solid.uvs = None;
-            tools::unwrap_atlas(
-                &mut solid,
-                &u,
-                &Atlas {
-                    size,
-                    padding: b.padding.unwrap_or(4),
-                    no_turns: false,
-                },
-            )
-            .map_err(|e| e.to_string())?;
+            let use_xatlas = match unwrap.and_then(|x| x.backend) {
+                Some(input::UnwrapBackend::Xatlas) => true,
+                Some(input::UnwrapBackend::Planar) => false,
+                None => !u.conformal && !u.seams,
+            };
+            if use_xatlas {
+                let xu = Unwrap {
+                    resolution: size,
+                    padding: f64::from(b.padding.unwrap_or(4)),
+                    ..u
+                };
+                super::mesh_ops::unwrap_solid_xatlas(&mut solid, &xu)?;
+            } else {
+                tools::unwrap_atlas(
+                    &mut solid,
+                    &u,
+                    &Atlas {
+                        size,
+                        padding: b.padding.unwrap_or(4),
+                        no_turns: false,
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+            }
             let baked = tools::bake(
                 &BakeSource {
                     solid: &source,
@@ -200,11 +221,20 @@ pub(crate) fn apply(
                 solid.colors = None;
             }
             material = baked.material;
-        } else if unwrap.is_some() {
+        } else if let Some(ub) = unwrap {
             if !material.maps().is_empty() {
                 return Err("unwrap on a textured primitive requires bake to retain its authored appearance".into());
             }
-            tools::unwrap(&mut solid, &u).map_err(|e| e.to_string())?;
+            let use_xatlas = match ub.backend {
+                Some(input::UnwrapBackend::Xatlas) => true,
+                Some(input::UnwrapBackend::Planar) => false,
+                None => !u.conformal && !u.seams,
+            };
+            if use_xatlas {
+                super::mesh_ops::unwrap_solid_xatlas(&mut solid, &u)?;
+            } else {
+                tools::unwrap(&mut solid, &u).map_err(|e| e.to_string())?;
+            }
         }
         solids.push(solid);
         materials.push(material);

@@ -29,7 +29,10 @@ pub mod trace;
 pub mod transfer;
 pub mod volume;
 
-pub use atlas::{Atlas, AtlasMesh, AtlasVertex, PackSettings, UnwrapMesh, unwrap};
+pub use atlas::{
+    Atlas, AtlasMesh, AtlasVertex, PackSettings, UnwrapMesh, UnwrapSettings, unwrap,
+    unwrap_with_options,
+};
 pub use atrous::{DenoiseGuide, WelfordLuma};
 pub use lightmap::{Lightmap, LightmapPage};
 pub use mis::{EmissiveLightTable, EmissiveSample, EmissiveTri, power_heuristic};

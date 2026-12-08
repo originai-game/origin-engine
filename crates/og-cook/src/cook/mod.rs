@@ -36,6 +36,7 @@ use systems::{
 };
 mod formats;
 pub use formats::model::ir_cook::{CookedIrOutput, IrCookOptions, cook_model_ir};
+pub use formats::model::mesh_ops;
 pub use formats::model::process::normalize_model_ir;
 #[cfg(feature = "basis")]
 pub use formats::texture::encode_ktx2;

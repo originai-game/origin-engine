@@ -1,0 +1,550 @@
+//! High-poly native mesh processing backends shared by `og-cook` and `og-cli`:
+//!
+//! - [`unwrap_solid_xatlas`]: wraps `og_bake::atlas::unwrap_with_options`
+//!   (vendored deterministic single-threaded `xatlas`) to unwrap organic and
+//!   imported `Solid` meshes with raster-packed charts and high texel
+//!   utilization.
+//! - [`decimate_solid_meshopt`] / [`lods_solid_meshopt`]: wraps
+//!   `meshopt::ffi::meshopt_simplifyWithAttributes` with vertex protection on
+//!   UV, colour and skin-weight seams, preserving per-corner attributes and
+//!   skin bindings at high triangle counts.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use og_bake::{UnwrapMesh, UnwrapSettings, unwrap_with_options};
+use og_shape::math::{DVec2, DVec3};
+use og_shape::mesh::{CornerColors, Skin, Solid, Weights};
+use og_shape_tools::{Blocked, Decimate, DecimateReport, Unwrap, Uvs};
+
+/// Unwraps `solid` in-place using `og-bake`'s vendored deterministic `xatlas`
+/// charter and raster packer, returning [`Uvs`] compatible with
+/// `og_shape_tools::measure` and CLI/cook reports.
+pub fn unwrap_solid_xatlas(solid: &mut Solid, d: &Unwrap) -> Result<Uvs, String> {
+    if solid.triangles.is_empty() {
+        return Err("xatlas unwrap: solid has no triangles".into());
+    }
+    let resolution = if d.resolution == 0 {
+        1024
+    } else {
+        d.resolution.clamp(64, 8192)
+    };
+    let padding = if d.padding == 0.0 {
+        2
+    } else {
+        d.padding.round().clamp(1.0, 64.0) as u32
+    };
+
+    // Build crease-split vertex positions + smooth normals so xatlas places
+    // seams cleanly along hard surface edges without duplicating flat faces.
+    let (groups, group_normals) = og_shape_tools::surface::corner_normals(solid);
+    let mut vert_map: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+    let mut positions: Vec<[f32; 3]> = Vec::new();
+    let mut normals: Vec<[f32; 3]> = Vec::new();
+    let mut indices: Vec<u32> = Vec::with_capacity(solid.triangles.len() * 3);
+    for (ti, tri) in solid.triangles.iter().enumerate() {
+        let g = groups[ti];
+        for k in 0..3 {
+            let vi = tri[k];
+            let gi = g[k];
+            let out_idx = *vert_map.entry((vi, gi)).or_insert_with(|| {
+                let id = positions.len() as u32;
+                let p = solid.positions[vi as usize];
+                let n = group_normals[gi as usize];
+                positions.push([p.x as f32, p.y as f32, p.z as f32]);
+                normals.push([n.x as f32, n.y as f32, n.z as f32]);
+                id
+            });
+            indices.push(out_idx);
+        }
+    }
+
+    let settings = UnwrapSettings {
+        texels_per_unit: 0.0,
+        max_size: resolution,
+        padding,
+        chart_iterations: 1,
+        rotate_charts: true,
+        single_page: true,
+        ..Default::default()
+    };
+    let mesh = UnwrapMesh {
+        positions,
+        normals,
+        indices,
+    };
+    let atlas = unwrap_with_options(std::slice::from_ref(&mesh), &settings)?;
+    let am = &atlas.meshes[0];
+    if am.indices.len() != solid.triangles.len() * 3 {
+        return Err(format!(
+            "xatlas unwrap: expected {} indices, got {}",
+            solid.triangles.len() * 3,
+            am.indices.len()
+        ));
+    }
+
+    let inv_w = 1.0 / (atlas.width.max(1) as f64);
+    let inv_h = 1.0 / (atlas.height.max(1) as f64);
+    let mut corners: Vec<[DVec2; 3]> = Vec::with_capacity(solid.triangles.len());
+    let mut uv_area = 0.0f64;
+    let mut world_area = 0.0f64;
+
+    // Connected components over xatlas output vertex indices identify UV charts.
+    let n_verts = am.vertices.len();
+    let mut parent: Vec<u32> = (0..n_verts as u32).collect();
+    fn find(parent: &mut [u32], mut x: u32) -> u32 {
+        while parent[x as usize] != x {
+            let p = parent[x as usize];
+            parent[x as usize] = parent[p as usize];
+            x = p;
+        }
+        x
+    }
+    let mut union = |a: u32, b: u32| {
+        let ra = find(&mut parent, a);
+        let rb = find(&mut parent, b);
+        if ra != rb {
+            if ra < rb {
+                parent[rb as usize] = ra;
+            } else {
+                parent[ra as usize] = rb;
+            }
+        }
+    };
+
+    for (ti, tri) in solid.triangles.iter().enumerate() {
+        let i0 = am.indices[ti * 3];
+        let i1 = am.indices[ti * 3 + 1];
+        let i2 = am.indices[ti * 3 + 2];
+        union(i0, i1);
+        union(i1, i2);
+        let to_uv = |idx: u32| {
+            let v = am.vertices[idx as usize].uv;
+            // Solid UVs use bottom-left origin; flip v from top-left atlas texels.
+            DVec2::new(
+                (f64::from(v[0]) * inv_w).clamp(0.0, 1.0),
+                (1.0 - f64::from(v[1]) * inv_h).clamp(0.0, 1.0),
+            )
+        };
+        let c = [to_uv(i0), to_uv(i1), to_uv(i2)];
+        uv_area += (c[1] - c[0]).perp_dot(c[2] - c[0]).abs() * 0.5;
+        let [p0, p1, p2] = tri.map(|v| solid.positions[v as usize]);
+        world_area += (p1 - p0).cross(p2 - p0).length() * 0.5;
+        corners.push(c);
+    }
+
+    let mut root_to_chart: BTreeMap<u32, u32> = BTreeMap::new();
+    let mut charts: Vec<u32> = Vec::with_capacity(solid.triangles.len());
+    for ti in 0..solid.triangles.len() {
+        let r = find(&mut parent, am.indices[ti * 3]);
+        let next = root_to_chart.len() as u32;
+        let cid = *root_to_chart.entry(r).or_insert(next);
+        charts.push(cid);
+    }
+    let chart_count = root_to_chart.len();
+    let scale = if world_area > 0.0 && uv_area > 0.0 {
+        (uv_area / world_area).sqrt()
+    } else {
+        0.0
+    };
+
+    solid.uvs = Some(corners.clone());
+    Ok(Uvs {
+        corners,
+        charts,
+        chart_count,
+        scale,
+    })
+}
+
+/// Simplifies `solid` using `meshopt_simplifyWithAttributes` with vertex
+/// protection on UV, colour, surface and skin-weight boundaries, returning a
+/// canonical [`Solid`] and a [`DecimateReport`].
+pub fn decimate_solid_meshopt(
+    solid: &Solid,
+    d: &Decimate,
+) -> Result<(Solid, DecimateReport), String> {
+    let tris_before = solid.triangles.len();
+    if tris_before == 0 {
+        return Err("meshopt decimate: solid has no triangles".into());
+    }
+    if !(d.ratio.is_finite() && (0.0..=1.0).contains(&d.ratio)) {
+        return Err("meshopt decimate: ratio must be in 0..=1".into());
+    }
+    if !(d.max_error.is_finite() && d.max_error >= 0.0) {
+        return Err("meshopt decimate: max_error must be non-negative".into());
+    }
+    let target_tris = if d.target > 0 && d.ratio > 0.0 {
+        d.target.min(((tris_before as f64) * d.ratio).round() as usize)
+    } else if d.target > 0 {
+        d.target
+    } else if d.ratio > 0.0 {
+        ((tris_before as f64) * d.ratio).round() as usize
+    } else {
+        return Err("meshopt decimate: give target or ratio".into());
+    }
+    .max(4)
+    .min(tris_before);
+
+    if target_tris >= tris_before {
+        let mut out = solid.clone();
+        let _ = out.canonicalize();
+        return Ok((
+            out,
+            DecimateReport {
+                triangles_before: tris_before,
+                triangles: tris_before,
+                target: target_tris,
+                error: 0.0,
+                uv_islands: 0,
+                uv_charts: 0,
+                folds_refused: 0,
+                blocked: Blocked::default(),
+            },
+        ));
+    }
+
+    // Compute bounding-box diagonal (mm) for relative meshopt error conversion.
+    let mut lo = DVec3::splat(f64::INFINITY);
+    let mut hi = DVec3::splat(f64::NEG_INFINITY);
+    for &p in &solid.positions {
+        lo = lo.min(p);
+        hi = hi.max(p);
+    }
+    let diag = (hi - lo).length().max(1e-6);
+    let target_error = if d.max_error > 0.0 {
+        (d.max_error / diag).clamp(1e-5, 1.0) as f32
+    } else {
+        1.0f32
+    };
+
+    // Build attribute-split vertex stream so seams across normals, UVs, colours
+    // and surfaces are represented as distinct wedges and protected.
+    let (groups, group_normals) = og_shape_tools::surface::corner_normals(solid);
+    let has_uvs = solid.uvs.is_some();
+    let has_colors = solid.colors.is_some();
+
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    struct VKey {
+        pos: u32,
+        norm: u32,
+        uv: [u32; 2],
+        col: [u32; 4],
+        surface: u32,
+    }
+
+    struct VData {
+        src_pos: u32,
+        pos: [f32; 3],
+        attrs: [f32; 9], // nx, ny, nz, u, v, r, g, b, a
+        uv: DVec2,
+        color: [f32; 4],
+        surface: u32,
+    }
+
+    let mut map: BTreeMap<VKey, u32> = BTreeMap::new();
+    let mut verts: Vec<VData> = Vec::new();
+    let mut indices: Vec<u32> = Vec::with_capacity(tris_before * 3);
+    let mut pos_wedges: BTreeMap<u32, u32> = BTreeMap::new();
+
+    for (ti, tri) in solid.triangles.iter().enumerate() {
+        let g = groups[ti];
+        let surf = solid.surfaces[ti];
+        for k in 0..3 {
+            let vi = tri[k];
+            let gi = g[k];
+            let uv = solid
+                .uvs
+                .as_ref()
+                .map_or(DVec2::ZERO, |u| u[ti][k]);
+            let col = solid
+                .colors
+                .as_ref()
+                .map_or(og_shape::mesh::WHITE, |c| c[ti][k]);
+            let key = VKey {
+                pos: vi,
+                norm: gi,
+                uv: if has_uvs {
+                    [(uv.x as f32 + 0.0).to_bits(), (uv.y as f32 + 0.0).to_bits()]
+                } else {
+                    [0, 0]
+                },
+                col: if has_colors && !d.cross_color_borders {
+                    col.map(|c| (c + 0.0).to_bits())
+                } else {
+                    [0; 4]
+                },
+                surface: surf,
+            };
+            let id = *map.entry(key).or_insert_with(|| {
+                let id = verts.len() as u32;
+                let p = solid.positions[vi as usize];
+                let n = group_normals[gi as usize];
+                verts.push(VData {
+                    src_pos: vi,
+                    pos: [p.x as f32, p.y as f32, p.z as f32],
+                    attrs: [
+                        n.x as f32,
+                        n.y as f32,
+                        n.z as f32,
+                        uv.x as f32,
+                        uv.y as f32,
+                        col[0],
+                        col[1],
+                        col[2],
+                        col[3],
+                    ],
+                    uv,
+                    color: col,
+                    surface: surf,
+                });
+                *pos_wedges.entry(vi).or_insert(0) += 1;
+                id
+            });
+            indices.push(id);
+        }
+    }
+
+    let pos_buf: Vec<[f32; 3]> = verts.iter().map(|v| v.pos).collect();
+    let attr_buf: Vec<[f32; 9]> = verts.iter().map(|v| v.attrs).collect();
+    let mut locked: Vec<u8> = vec![0; verts.len()];
+    // Protect seam wedges (meshopt_SimplifyVertex_Protect = 2) so UV/surface seams
+    // preserve attribute continuity without locking them completely.
+    for (i, v) in verts.iter().enumerate() {
+        if pos_wedges.get(&v.src_pos).copied().unwrap_or(0) > 1 {
+            locked[i] |= 2;
+        }
+    }
+    if d.lock_border {
+        let mut edge_counts: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+        for tri in solid.triangles.iter() {
+            for k in 0..3 {
+                let a = tri[k];
+                let b = tri[(k + 1) % 3];
+                *edge_counts.entry((a.min(b), a.max(b))).or_insert(0) += 1;
+            }
+        }
+        let mut border_pos: BTreeSet<u32> = BTreeSet::new();
+        for ((a, b), c) in edge_counts {
+            if c == 1 {
+                border_pos.insert(a);
+                border_pos.insert(b);
+            }
+        }
+        for (i, v) in verts.iter().enumerate() {
+            if border_pos.contains(&v.src_pos) {
+                locked[i] |= 1;
+            }
+        }
+    }
+
+    let weights: [f32; 9] = [
+        0.5,
+        0.5,
+        0.5,
+        if has_uvs { 1.0 } else { 0.0 },
+        if has_uvs { 1.0 } else { 0.0 },
+        if has_colors { 0.5 } else { 0.0 },
+        if has_colors { 0.5 } else { 0.0 },
+        if has_colors { 0.5 } else { 0.0 },
+        if has_colors { 0.25 } else { 0.0 },
+    ];
+    let mut options = meshopt::SimplifyOptions::Permissive | meshopt::SimplifyOptions::Sparse;
+    if d.lock_border {
+        options |= meshopt::SimplifyOptions::LockBorder;
+    }
+
+    let mut out_indices = vec![0u32; indices.len()];
+    let mut achieved_error = 0.0f32;
+    // SAFETY: `out_indices` has length `indices.len()`, `pos_buf`, `attr_buf`,
+    // and `locked` all have length `verts.len()`, and `weights` has 9 f32s
+    // matching `attr_buf`'s stride of `size_of::<[f32; 9]>()`.
+    let out_count = unsafe {
+        meshopt::ffi::meshopt_simplifyWithAttributes(
+            out_indices.as_mut_ptr(),
+            indices.as_ptr(),
+            indices.len(),
+            pos_buf.as_ptr().cast(),
+            verts.len(),
+            std::mem::size_of::<[f32; 3]>(),
+            attr_buf.as_ptr().cast(),
+            std::mem::size_of::<[f32; 9]>(),
+            weights.as_ptr(),
+            weights.len(),
+            locked.as_ptr(),
+            target_tris * 3,
+            target_error,
+            options.bits(),
+            &mut achieved_error,
+        )
+    };
+    out_indices.truncate(out_count);
+
+    // Reconstruct Solid from surviving attribute-indexed triangles.
+    let mut out = Solid {
+        names: solid.names.clone(),
+        ..Default::default()
+    };
+    let mut src_to_new_pos: BTreeMap<u32, u32> = BTreeMap::new();
+    let mut new_weights: Vec<Weights> = Vec::new();
+    let mut out_uvs: Vec<[DVec2; 3]> = Vec::new();
+    let mut out_colors: Vec<CornerColors> = Vec::new();
+
+    // Map each source position to its first surviving face_tags for tag retention.
+    let mut pos_tags: Vec<og_shape::mesh::Tags> = vec![Default::default(); solid.positions.len()];
+    for (ti, tri) in solid.triangles.iter().enumerate() {
+        let tags = &solid.face_tags[ti];
+        if !tags.is_empty() {
+            for &vi in tri {
+                if pos_tags[vi as usize].is_empty() {
+                    pos_tags[vi as usize] = tags.clone();
+                }
+            }
+        }
+    }
+
+    for tri in out_indices.as_chunks::<3>().0 {
+        let [a, b, c] = *tri;
+        let va = &verts[a as usize];
+        let vb = &verts[b as usize];
+        let vc = &verts[c as usize];
+        if va.src_pos == vb.src_pos || vb.src_pos == vc.src_pos || vc.src_pos == va.src_pos {
+            continue;
+        }
+        let mut map_pos = |src_vi: u32| -> u32 {
+            *src_to_new_pos.entry(src_vi).or_insert_with(|| {
+                let id = out.positions.len() as u32;
+                out.positions.push(solid.positions[src_vi as usize]);
+                if let Some(skin) = &solid.skin {
+                    new_weights.push(skin.weights[src_vi as usize]);
+                }
+                id
+            })
+        };
+        let na = map_pos(va.src_pos);
+        let nb = map_pos(vb.src_pos);
+        let nc = map_pos(vc.src_pos);
+        out.triangles.push([na, nb, nc]);
+        out.surfaces.push(va.surface);
+        out.face_tags.push(pos_tags[va.src_pos as usize].clone());
+        if has_uvs {
+            out_uvs.push([va.uv, vb.uv, vc.uv]);
+        }
+        if has_colors {
+            out_colors.push([va.color, vb.color, vc.color]);
+        }
+    }
+
+    if out.triangles.is_empty() {
+        return Err("meshopt decimate: produced an empty mesh".into());
+    }
+    if has_uvs {
+        out.uvs = Some(out_uvs);
+    }
+    if has_colors {
+        out.colors = Some(out_colors);
+    }
+    if let Some(skin) = &solid.skin {
+        out.skin = Some(Skin {
+            bones: skin.bones.clone(),
+            weights: new_weights,
+        });
+    }
+    let _ = out.canonicalize();
+    let tris_after = out.triangles.len();
+    Ok((
+        out,
+        DecimateReport {
+            triangles_before: tris_before,
+            triangles: tris_after,
+            target: target_tris,
+            error: f64::from(achieved_error) * diag,
+            uv_islands: 0,
+            uv_charts: 0,
+            folds_refused: 0,
+            blocked: Blocked::default(),
+        },
+    ))
+}
+
+/// Generates a chain of LODs using [`decimate_solid_meshopt`], each level
+/// simplified from the previous one.
+pub fn lods_solid_meshopt(
+    solid: &Solid,
+    levels: &[Decimate],
+) -> Result<Vec<(Solid, DecimateReport)>, String> {
+    let total_in = solid.triangles.len();
+    let mut out = Vec::with_capacity(levels.len());
+    let mut current = solid.clone();
+    for d in levels {
+        let target = if d.target > 0 {
+            d.target
+        } else {
+            ((total_in as f64) * d.ratio).round() as usize
+        }
+        .max(4);
+        let step = Decimate {
+            target,
+            ratio: 0.0,
+            ..*d
+        };
+        let (next, mut report) = decimate_solid_meshopt(&current, &step)?;
+        report.triangles_before = total_in;
+        current = next.clone();
+        out.push((next, report));
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_shape::generators::solids::sphere;
+
+    #[test]
+    fn xatlas_unwraps_sphere_with_bounded_uvs_and_high_coverage() {
+        let mut s = sphere(100.0).expect("sphere");
+        let uvs = unwrap_solid_xatlas(
+            &mut s,
+            &Unwrap {
+                resolution: 512,
+                padding: 2.0,
+                ..Default::default()
+            },
+        )
+        .expect("xatlas unwrap");
+        assert!(uvs.chart_count >= 1);
+        assert_eq!(uvs.corners.len(), s.triangles.len());
+        let m = og_shape_tools::measure(&s, &og_shape_tools::Measure::default());
+        let uv_m = m.uv.expect("uv measures");
+        assert_eq!(uv_m.outside, 0, "all xatlas UVs must stay inside [0, 1]^2");
+        assert!(
+            uv_m.coverage > 0.35,
+            "xatlas coverage on sphere should be high, got {}",
+            uv_m.coverage
+        );
+    }
+
+    #[test]
+    fn meshopt_decimates_sphere_preserving_uvs_and_reaching_target() {
+        let mut s = sphere(100.0).expect("sphere");
+        unwrap_solid_xatlas(&mut s, &Unwrap::default()).expect("unwrap");
+        let before = s.triangles.len();
+        assert!(before > 1000);
+        let (low, rep) = decimate_solid_meshopt(
+            &s,
+            &Decimate {
+                ratio: 0.25,
+                ..Default::default()
+            },
+        )
+        .expect("meshopt decimate");
+        assert_eq!(rep.triangles_before, before);
+        assert!(
+            low.triangles.len() < before / 2,
+            "expected significant reduction: {} -> {}",
+            before,
+            low.triangles.len()
+        );
+        assert_eq!(low.uvs.as_ref().map(Vec::len), Some(low.triangles.len()));
+    }
+}

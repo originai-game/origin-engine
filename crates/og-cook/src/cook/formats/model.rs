@@ -18,6 +18,7 @@ mod impostor;
 pub mod ir_cook;
 mod leaf_surface;
 mod lod_bake;
+pub mod mesh_ops;
 mod operand;
 pub(crate) mod orient;
 pub mod plain;

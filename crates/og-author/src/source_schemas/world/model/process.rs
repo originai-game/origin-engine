@@ -30,6 +30,26 @@ input!(Repair {
     min_edge: Option<f64>,
 });
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "lowercase")]
+pub enum DecimateBackend {
+    /// Attribute-aware meshoptimizer QEM simplification (fast, preserves normals/UVs/colors).
+    Meshopt,
+    /// Pure-Rust f64 CAD QEM decimation (preserves face/edge tags and exact self-intersection checks).
+    Qem,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "lowercase")]
+pub enum UnwrapBackend {
+    /// xatlas charting and raster packing (high texel utilization on organic/imported meshes).
+    Xatlas,
+    /// Pure-Rust f64 planar/conformal/seamed unwrapping.
+    Planar,
+}
+
 input!(Decimate {
     /// Zero leaves the triangle-count budget unset.
     target: Option<u32>,
@@ -41,6 +61,7 @@ input!(Decimate {
     #[schemars(range(min = 0, max = 1e9))]
     merge_charts: Option<f64>,
     cross_color_borders: Option<bool>,
+    backend: Option<DecimateBackend>,
 });
 
 input!(Unwrap {
@@ -53,6 +74,7 @@ input!(Unwrap {
     shared: Option<bool>,
     conformal: Option<bool>,
     seams: Option<bool>,
+    backend: Option<UnwrapBackend>,
 });
 
 input!(Bake {

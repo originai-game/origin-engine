@@ -294,16 +294,18 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
         ((fixed.triangles.len() as f64 * d.ratio).round() as usize).max(1)
     };
     let (low, dec) = if budget > 0 && fixed.triangles.len() > budget {
-        let (low, dr) = og_shape_tools::decimate(
-            &fixed,
-            &Decimate {
-                target: budget,
-                merge_charts: d.merge_charts,
-                cross_color_borders: d.cross_color_borders,
-                ..Default::default()
-            },
-        )
-        .map_err(failed)?;
+        let dec_desc = Decimate {
+            target: budget,
+            merge_charts: d.merge_charts,
+            cross_color_borders: d.cross_color_borders,
+            ..Default::default()
+        };
+        let (low, dr) = if d.merge_charts == 0.0 && fixed.triangles.len() >= 2048 {
+            og_cook::cook::mesh_ops::decimate_solid_meshopt(&fixed, &dec_desc)
+                .map_err(failed)?
+        } else {
+            og_shape_tools::decimate(&fixed, &dec_desc).map_err(failed)?
+        };
         (low, report::decimate(&dr))
     } else {
         (fixed, "null".to_string())
@@ -338,7 +340,12 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
     let unwrapped = if let Some((atlas, _)) = &baked {
         atlas.to_json()
     } else if low.uvs.is_none() || d.fresh_uvs {
-        let uvs = og_shape_tools::unwrap(&mut low, &d.unwrap).map_err(failed)?;
+        let uvs = if !d.unwrap.conformal && !d.unwrap.seams {
+            og_cook::cook::mesh_ops::unwrap_solid_xatlas(&mut low, &d.unwrap)
+                .map_err(failed)?
+        } else {
+            og_shape_tools::unwrap(&mut low, &d.unwrap).map_err(failed)?
+        };
         dropped.extend(drop_maps(&mut material));
         report::unwrap(&uvs)
     } else {

@@ -716,13 +716,13 @@ pub fn commands() -> Vec<CommandSpec> {
             "process decimate",
             "decimate",
             "decimate",
-            "out=string ratio=number target=integer max-error=number lock-border merge-charts=number cross-color-borders lods=integer lod-ratios=string unit-mm=number up=string front=string z-up",
+            "out=string ratio=number target=integer max-error=number lock-border merge-charts=number cross-color-borders lods=integer lod-ratios=string backend=string unit-mm=number up=string front=string z-up",
         ),
         (
             "process unwrap",
             "unwrap",
             "unwrap",
-            "out=string angle=number resolution=integer padding=number shared conformal seams unit-mm=number up=string front=string z-up",
+            "out=string angle=number resolution=integer padding=number shared conformal seams backend=string unit-mm=number up=string front=string z-up",
         ),
         (
             "process place",
