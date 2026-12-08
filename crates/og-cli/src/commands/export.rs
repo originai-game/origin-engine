@@ -19,76 +19,130 @@
 //! exported: the impostor, the material variants, the colliders and the
 //! visibility clips.
 
+use crate::action::subprocess::stamp_ok;
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use crate::project::Project;
 use og_anim::cooked::BundleAnim;
 use og_cook::cook::vox::Bin;
 use og_cook::runtime::{Bundle, CookedModel, anim_id, asset_id};
 use og_core::bytemuck;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
-const USAGE: &str = "usage: og export model <content-id|mesh|program> -o <file.glb|obj|stl|usdz|urdf> [--lod N] [--project DIR] [--json]";
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExportModelReq {
+    /// Cooked model content ID, model program, or mesh file.
+    pub input: String,
+    /// Output interchange path (`.glb`, `.obj`, `.stl`, `.usdz`, `.urdf`).
+    pub out: String,
+    /// LOD level for cooked models (default 0).
+    #[serde(default)]
+    pub lod: Option<usize>,
+    /// URDF link density.
+    #[serde(default)]
+    pub density: Option<f64>,
+    /// URDF joint effort limit.
+    #[serde(default)]
+    pub effort: Option<f64>,
+    /// URDF joint velocity limit.
+    #[serde(default)]
+    pub velocity: Option<f64>,
+    /// Texture atlas resolution.
+    #[serde(default)]
+    pub atlas: Option<u32>,
+    /// Include UV statistics.
+    #[serde(default)]
+    pub uvs: bool,
+    /// OBJ unit scale in millimetres.
+    #[serde(default)]
+    pub unit_mm: Option<f64>,
+    /// Up axis.
+    #[serde(default)]
+    pub up: Option<String>,
+    /// Front axis.
+    #[serde(default)]
+    pub front: Option<String>,
+    /// Treat input mesh as Z-up.
+    #[serde(default)]
+    pub z_up: bool,
+}
 
-pub fn run(args: &[&str]) -> ExitCode {
-    let rest = args;
-    if rest.first().is_some_and(|p| Path::new(p).is_file()) {
-        return super::model::execute(rest, super::model::export::run);
-    }
-    let mut asset = None;
-    let mut project = ".".to_string();
-    let mut out = None;
-    let mut lod = 0usize;
-    let mut i = 0;
-    while i < rest.len() {
-        match rest[i] {
-            "--json" => {}
-            "--project" => {
-                let Some(path) = rest.get(i + 1) else {
-                    eprintln!("--project needs a directory");
-                    return ExitCode::from(2);
-                };
-                project = path.to_string();
-                i += 1;
+pub struct ExportModelAction;
+
+impl Action for ExportModelAction {
+    type Req = ExportModelReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "export.model";
+    const CLI_PATH: &'static str = "export model";
+    const SUMMARY: &'static str = "Export a cooked asset or raw model to an interchange file";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: true,
+        variadic: false,
+    }];
+
+    fn run(
+        &self,
+        ctx: &ProjectCtx,
+        req: ExportModelReq,
+    ) -> Result<ActionOutput<Value>, OgCliError> {
+        let resolved_in = ctx.resolve_caller_path(&req.input);
+        if resolved_in.is_file() {
+            let mut argv = vec![
+                resolved_in.to_string_lossy().into_owned(),
+                "--out".to_owned(),
+                ctx.resolve_caller_path(&req.out).to_string_lossy().into_owned(),
+            ];
+            if let Some(v) = req.density {
+                argv.extend(["--density".into(), v.to_string()]);
             }
-            "-o" | "--out" => {
-                let Some(p) = rest.get(i + 1) else {
-                    eprintln!("og export model: -o takes a file. {USAGE}");
-                    return ExitCode::from(2);
-                };
-                out = Some(PathBuf::from(p));
-                i += 1;
+            if let Some(v) = req.effort {
+                argv.extend(["--effort".into(), v.to_string()]);
             }
-            "--lod" => {
-                let Some(n) = rest.get(i + 1).and_then(|v| v.parse().ok()) else {
-                    eprintln!("og export model: --lod takes a level number. {USAGE}");
-                    return ExitCode::from(2);
-                };
-                lod = n;
-                i += 1;
+            if let Some(v) = req.velocity {
+                argv.extend(["--velocity".into(), v.to_string()]);
             }
-            a if a.starts_with('-') => {
-                eprintln!("og export model: unknown option `{a}`. {USAGE}");
-                return ExitCode::from(2);
+            if let Some(v) = req.atlas {
+                argv.extend(["--atlas".into(), v.to_string()]);
             }
-            a if asset.is_none() => asset = Some(a.to_string()),
-            a => project = a.to_string(),
+            if req.uvs {
+                argv.push("--uvs".into());
+            }
+            if let Some(v) = req.unit_mm {
+                argv.extend(["--unit-mm".into(), v.to_string()]);
+            }
+            if let Some(v) = &req.up {
+                argv.extend(["--up".into(), v.clone()]);
+            }
+            if let Some(v) = &req.front {
+                argv.extend(["--front".into(), v.clone()]);
+            }
+            if req.z_up {
+                argv.push("--z-up".into());
+            }
+            return super::model::run_typed(ctx, &argv, &[], super::model::export::run);
         }
-        i += 1;
-    }
-    let (Some(asset), Some(out)) = (asset, out) else {
-        eprintln!("og export model: name the model asset and -o <file.glb>. {USAGE}");
-        return ExitCode::from(2);
-    };
-    match export(Path::new(&project), &asset, &out, lod) {
-        Ok(summary) => {
-            println!("{summary}");
-            ExitCode::SUCCESS
+
+        let project = ctx
+            .root
+            .clone()
+            .unwrap_or_else(|| ctx.caller_cwd.clone());
+        let out = ctx.resolve_caller_path(&req.out);
+        let lod = req.lod.unwrap_or(0);
+        let run_export = || export(&project, &req.input, &out, lod);
+        let summary = match &ctx.confine_root {
+            Some(root) => super::model::source::with_confined_root(root, run_export),
+            None => run_export(),
         }
-        Err(e) => {
-            eprintln!("og export model: {e}");
-            ExitCode::FAILURE
-        }
+        .map_err(|e| OgCliError::new("CLI_EXPORT_ERROR", e))?;
+        let human = summary.to_string();
+        Ok(ActionOutput::new(stamp_ok(summary, true)).with_human(human))
     }
 }
 

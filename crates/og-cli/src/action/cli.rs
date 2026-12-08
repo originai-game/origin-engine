@@ -234,6 +234,14 @@ fn parse_typed_cli_args(
                 input_arg = Some((*val).to_owned());
                 i += 1;
             }
+            "-o" if resolve_schema_key(props, "out").is_some() => {
+                let val = rest
+                    .get(i + 1)
+                    .ok_or_else(|| OgCliError::new("CLI_INVALID_ARGS", "-o requires a value"))?;
+                let key = resolve_schema_key(props, "out").unwrap();
+                map.insert(key, Value::String((*val).to_owned()));
+                i += 1;
+            }
             flag if flag.starts_with("--") => {
                 let raw_name = &flag[2..];
                 let (name_part, inline_val) = match raw_name.split_once('=') {

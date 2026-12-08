@@ -21,10 +21,13 @@
 //! comments are skipped when brackets are matched, and a pattern that does
 //! not match whole is left alone and listed, never guessed at.
 
-use serde_json::json;
+use crate::action::subprocess::stamp_ok;
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::process::ExitCode;
 
 mod rewrite;
 
@@ -1077,72 +1080,70 @@ fn contains_word(s: &str, w: &str) -> bool {
 
 // ── the command ────────────────────────────────────────────────────────────
 
-pub fn run(args: &[&str]) -> ExitCode {
-    let [kind, rest @ ..] = args else {
-        eprintln!("og migrate: {USAGE}");
-        return ExitCode::from(2);
-    };
-    if *kind != "three" {
-        eprintln!("og migrate: `{kind}`: only `three` (a three.js file) is migrated. {USAGE}");
-        return ExitCode::from(2);
-    }
-    let (mut file, mut out, mut write, mut json) = (None, None, false, false);
-    let mut i = 0;
-    while i < rest.len() {
-        match rest[i] {
-            "--write" => write = true,
-            "--json" => json = true,
-            "--out" => {
-                let Some(v) = rest.get(i + 1) else {
-                    eprintln!("og migrate: --out needs a path. {USAGE}");
-                    return ExitCode::from(2);
-                };
-                out = Some(PathBuf::from(v));
-                i += 1;
-            }
-            f if f.starts_with('-') => {
-                eprintln!("og migrate: unknown option `{f}`. {USAGE}");
-                return ExitCode::from(2);
-            }
-            f if file.is_none() => file = Some(PathBuf::from(f)),
-            f => {
-                eprintln!("og migrate: one file at a time (`{f}` too). {USAGE}");
-                return ExitCode::from(2);
-            }
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MigrateThreeReq {
+    /// Path to the three.js `.ts`/`.js` file to rewrite.
+    pub file: String,
+    /// Optional output path (cannot be combined with `--write`).
+    #[serde(default)]
+    pub out: Option<String>,
+    /// Rewrite the input file in place (cannot be combined with `--out`).
+    #[serde(default)]
+    pub write: bool,
+}
+
+pub struct MigrateThreeAction;
+
+impl Action for MigrateThreeAction {
+    type Req = MigrateThreeReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "migrate.three";
+    const CLI_PATH: &'static str = "migrate three";
+    const SUMMARY: &'static str = "Rewrite supported three.js constructs to engine APIs";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "file",
+        required: true,
+        variadic: false,
+    }];
+
+    fn run(
+        &self,
+        ctx: &ProjectCtx,
+        req: MigrateThreeReq,
+    ) -> Result<ActionOutput<Value>, OgCliError> {
+        if req.write && req.out.is_some() {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                format!("--out or --write, not both. {USAGE}"),
+            ));
         }
-        i += 1;
-    }
-    let Some(file) = file else {
-        eprintln!("og migrate: no file. {USAGE}");
-        return ExitCode::from(2);
-    };
-    if write && out.is_some() {
-        eprintln!("og migrate: --out or --write, not both. {USAGE}");
-        return ExitCode::from(2);
-    }
-    let src = match std::fs::read_to_string(&file) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("og migrate: {}: {e}", file.display());
-            return ExitCode::FAILURE;
+        let file = ctx.resolve_caller_path(&req.file);
+        let src = std::fs::read_to_string(&file).map_err(|e| {
+            OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", file.display()))
+        })?;
+        let m = migrate(&src).ok_or_else(|| {
+            OgCliError::new(
+                "CLI_MIGRATE_ERROR",
+                format!(
+                    "{}: imports nothing from three (`import * as THREE from \"three\"` or named imports); nothing to migrate",
+                    file.display()
+                ),
+            )
+        })?;
+        let target = if req.write {
+            Some(file.clone())
+        } else {
+            req.out.as_deref().map(|p| ctx.resolve_caller_path(p))
+        };
+        if let Some(t) = &target {
+            std::fs::write(t, &m.output).map_err(|e| {
+                OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", t.display()))
+            })?;
         }
-    };
-    let Some(m) = migrate(&src) else {
-        eprintln!(
-            "og migrate: {}: imports nothing from three (`import * as THREE from \"three\"` or named imports); nothing to migrate",
-            file.display()
-        );
-        return ExitCode::FAILURE;
-    };
-    let target = if write { Some(file.clone()) } else { out };
-    if let Some(t) = &target
-        && let Err(e) = std::fs::write(t, &m.output)
-    {
-        eprintln!("og migrate: {}: {e}", t.display());
-        return ExitCode::FAILURE;
-    }
-    let count = |k: Kind| m.items.iter().filter(|i| i.kind == k).count();
-    if json {
+        let count = |k: Kind| m.items.iter().filter(|i| i.kind == k).count();
         let mut v = json!({
             "event": "migrate",
             "file": file.display().to_string(),
@@ -1150,38 +1151,44 @@ pub fn run(args: &[&str]) -> ExitCode {
             "rewritten": count(Kind::Rewritten),
             "removed": count(Kind::Removed),
             "manual": count(Kind::Manual),
-            "items": m.items.iter().map(|i| json!({ "line": i.line, "kind": i.kind.as_str(), "three": i.three, "og": i.og, "reference": i.reference })).collect::<Vec<_>>(),
+            "items": m.items.iter().map(|i| json!({
+                "line": i.line,
+                "kind": i.kind.as_str(),
+                "three": i.three,
+                "og": i.og,
+                "reference": i.reference,
+            })).collect::<Vec<_>>(),
         });
         if target.is_none() {
             v["output"] = json!(m.output);
         }
-        println!("{v}");
-        return ExitCode::SUCCESS;
+        let mut report = format!(
+            "og migrate: {}: {} rewritten, {} removed, {} to do by hand{}\n",
+            file.display(),
+            count(Kind::Rewritten),
+            count(Kind::Removed),
+            count(Kind::Manual),
+            target
+                .as_ref()
+                .map_or(String::new(), |t| format!(" -> {}", t.display()))
+        );
+        for i in m.items.iter().filter(|i| i.kind == Kind::Manual) {
+            report.push_str(&format!(
+                "  {}: {} (og api show {})\n      {}\n",
+                i.line, i.og, i.reference, i.three
+            ));
+        }
+        report.push_str("next: move the setup into GameDesc.start(world) and the loop into systems, then `og check`\n");
+        let human = if target.is_some() {
+            report
+        } else {
+            if !ctx.json && ctx.stream_to_stdout {
+                eprint!("{report}");
+            }
+            m.output
+        };
+        Ok(ActionOutput::new(stamp_ok(v, true)).with_human(human))
     }
-    let mut report = format!(
-        "og migrate: {}: {} rewritten, {} removed, {} to do by hand{}\n",
-        file.display(),
-        count(Kind::Rewritten),
-        count(Kind::Removed),
-        count(Kind::Manual),
-        target
-            .as_ref()
-            .map_or(String::new(), |t| format!(" -> {}", t.display()))
-    );
-    for i in m.items.iter().filter(|i| i.kind == Kind::Manual) {
-        report.push_str(&format!(
-            "  {}: {} (og api show {})\n      {}\n",
-            i.line, i.og, i.reference, i.three
-        ));
-    }
-    report.push_str("next: move the setup into GameDesc.start(world) and the loop into systems, then `og check`\n");
-    if target.is_some() {
-        print!("{report}");
-    } else {
-        print!("{}", m.output);
-        eprint!("{report}");
-    }
-    ExitCode::SUCCESS
 }
 
 #[cfg(test)]

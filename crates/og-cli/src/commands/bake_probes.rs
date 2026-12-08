@@ -18,55 +18,85 @@
 //! part of it, the source's hash: `og doctor --project` reports the bakes
 //! whose assets or code changed since.
 
+use crate::action::subprocess::stamp_ok;
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use crate::project::Project;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::Value;
 use std::path::Path;
-use std::process::ExitCode;
 
-const USAGE: &str =
-    "usage: og bake probes [project] [--commands \"t:action[:args];...\"] [--at S] [--size WxH]";
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BakeProbesReq {
+    /// Optional project directory.
+    #[serde(default)]
+    pub input: Option<String>,
+    /// Probe commands to reach the target scene/station (`t:action[:args];...`).
+    #[serde(default)]
+    pub commands: Option<String>,
+    /// Simulation time in seconds at which to capture probes (default 0.5).
+    #[serde(default)]
+    pub at: Option<f64>,
+    /// Capture viewport size `WxH` (default `640x360`).
+    #[serde(default)]
+    pub size: Option<String>,
+}
 
-pub fn run(args: &[&str]) -> ExitCode {
-    match bake(args) {
-        Ok(n) => {
-            println!(
-                "{}",
-                serde_json::json!({"target":"probes","count":n,"out":"cooked/probes"})
-            );
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("og bake probes: {e}");
-            ExitCode::FAILURE
-        }
+pub struct BakeProbesAction;
+
+impl Action for BakeProbesAction {
+    type Req = BakeProbesReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "bake.probes";
+    const CLI_PATH: &'static str = "bake probes";
+    const SUMMARY: &'static str = "Bake reflection probe captures";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: false,
+        variadic: false,
+    }];
+    const LAUNCHER_INPUT_INDEX: Option<usize> = Some(0);
+
+    fn run(
+        &self,
+        ctx: &ProjectCtx,
+        req: BakeProbesReq,
+    ) -> Result<ActionOutput<Value>, OgCliError> {
+        let project = match req.input.as_deref() {
+            Some(p) => ctx.resolve_caller_path(p),
+            None => ctx
+                .root
+                .clone()
+                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+        };
+        let commands = req
+            .commands
+            .as_deref()
+            .unwrap_or("")
+            .trim_end_matches(';')
+            .to_string();
+        let at = req.at.unwrap_or(0.5);
+        let size = req.size.as_deref().unwrap_or("640x360");
+        let (n, mut human) = bake(&project, &commands, at, size)
+            .map_err(|e| OgCliError::new("CLI_BAKE_ERROR", e))?;
+        let payload = serde_json::json!({
+            "target": "probes",
+            "count": n,
+            "out": "cooked/probes",
+        });
+        human.push_str(&payload.to_string());
+        human.push('\n');
+        Ok(ActionOutput::new(stamp_ok(payload, true)).with_human(human))
     }
 }
 
-fn bake(args: &[&str]) -> Result<usize, String> {
-    let mut project = ".";
-    let mut commands = String::new();
-    let mut at = 0.5f64;
-    let mut size = "640x360";
-    let mut it = args.iter();
-    while let Some(&a) = it.next() {
-        let mut value = || {
-            it.next()
-                .copied()
-                .ok_or(format!("{a} takes a value\n{USAGE}"))
-        };
-        match a {
-            "--json" => {}
-            "--commands" => commands = value()?.trim_end_matches(';').to_string(),
-            "--at" => {
-                at = value()?
-                    .parse()
-                    .map_err(|_| format!("--at takes seconds\n{USAGE}"))?
-            }
-            "--size" => size = value()?,
-            s if s.starts_with('-') => return Err(format!("unknown option {s}\n{USAGE}")),
-            s => project = s,
-        }
-    }
-    let p = Project::open(Path::new(project))?;
+fn bake(project: &Path, commands: &str, at: f64, size: &str) -> Result<(usize, String), String> {
+    use std::fmt::Write as _;
+    let p = Project::open(project)?;
     let out = std::env::temp_dir().join(format!("og-bake-probes-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
     let script = format!(
@@ -82,6 +112,7 @@ fn bake(args: &[&str]) -> Result<usize, String> {
         .args(["--headless", "--size", size, "--out"])
         .arg(&out)
         .args(["--commands", &script])
+        .stdout(std::process::Stdio::null())
         .status()
         .map_err(|e| e.to_string())?;
     if !status.success() {
@@ -96,6 +127,7 @@ fn bake(args: &[&str]) -> Result<usize, String> {
     let code = code_hash(&p.root);
     let bundle =
         og_cook::runtime::Bundle::open(&p.root.join("cooked")).map_err(|e| e.to_string())?;
+    let mut human = String::new();
     for pr in &probes {
         let key = pr["key"].as_str().ok_or("a probe without a key")?;
         let three = |k: &str| -> [f32; 3] {
@@ -105,7 +137,7 @@ fn bake(args: &[&str]) -> Result<usize, String> {
             position: three("position"),
             size: three("box"),
             room: pr["room"].as_str().unwrap_or("").to_string(),
-            commands: commands.clone(),
+            commands: commands.to_string(),
             assets: pr["assets"]
                 .as_array()
                 .into_iter()
@@ -128,9 +160,9 @@ fn bake(args: &[&str]) -> Result<usize, String> {
             .collect();
         let file = og_cook::cook::probes::write_probe(&p.root, key, face, &levels, &record)
             .map_err(|e| e.to_string())?;
-        println!("  {key} ({face}²) -> {}", file.display());
+        let _ = writeln!(human, "  {key} ({face}²) -> {}", file.display());
     }
-    Ok(probes.len())
+    Ok((probes.len(), human))
 }
 
 /// The hash of the game's source (every file under `src/`, by path): a

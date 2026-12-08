@@ -583,20 +583,57 @@ static REPLAY_COMPARE_ACTION: TypedAction<replay::ReplayCompareAction> =
     TypedAction(replay::ReplayCompareAction);
 static COST_ACTION: TypedAction<cost::CostAction> = TypedAction(cost::CostAction);
 static BUILD_ACTION: TypedAction<bundle::BuildAction> = TypedAction(bundle::BuildAction);
+static CREATE_ACTION: TypedAction<create::CreateAction> = TypedAction(create::CreateAction);
+static PROCESS_SCRIPT_ACTION: TypedAction<script::ProcessScriptAction> =
+    TypedAction(script::ProcessScriptAction);
+static PROCESS_MESH_ACTION: TypedAction<model::actions::ProcessMeshAction> =
+    TypedAction(model::actions::ProcessMeshAction);
+static PROCESS_REPAIR_ACTION: TypedAction<model::actions::ProcessRepairAction> =
+    TypedAction(model::actions::ProcessRepairAction);
+static PROCESS_DECIMATE_ACTION: TypedAction<model::actions::ProcessDecimateAction> =
+    TypedAction(model::actions::ProcessDecimateAction);
+static PROCESS_UNWRAP_ACTION: TypedAction<model::actions::ProcessUnwrapAction> =
+    TypedAction(model::actions::ProcessUnwrapAction);
+static PROCESS_PLACE_ACTION: TypedAction<model::actions::ProcessPlaceAction> =
+    TypedAction(model::actions::ProcessPlaceAction);
+static PROCESS_COLLIDE_ACTION: TypedAction<model::actions::ProcessCollideAction> =
+    TypedAction(model::actions::ProcessCollideAction);
+static PROCESS_RIG_ACTION: TypedAction<model::actions::ProcessRigAction> =
+    TypedAction(model::actions::ProcessRigAction);
+static PROCESS_PROGRAM_ACTION: TypedAction<model::actions::ProcessProgramAction> =
+    TypedAction(model::actions::ProcessProgramAction);
+static BAKE_MATERIALS_ACTION: TypedAction<materials::BakeMaterialsAction> =
+    TypedAction(materials::BakeMaterialsAction);
+static BAKE_TEXTURES_ACTION: TypedAction<model::actions::BakeTexturesAction> =
+    TypedAction(model::actions::BakeTexturesAction);
+static BAKE_LIGHTMAPS_ACTION: TypedAction<bake_lightmaps::BakeLightmapsAction> =
+    TypedAction(bake_lightmaps::BakeLightmapsAction);
+static BAKE_PROBES_ACTION: TypedAction<bake_probes::BakeProbesAction> =
+    TypedAction(bake_probes::BakeProbesAction);
+static BAKE_PROJ_INIT_ACTION: TypedAction<bake_projection::BakeProjInitAction> =
+    TypedAction(bake_projection::BakeProjInitAction);
+static BAKE_PROJ_PLAN_ACTION: TypedAction<bake_projection::BakeProjPlanAction> =
+    TypedAction(bake_projection::BakeProjPlanAction);
+static BAKE_PROJ_PREPARE_ACTION: TypedAction<bake_projection::BakeProjPrepareAction> =
+    TypedAction(bake_projection::BakeProjPrepareAction);
+static BAKE_PROJ_PROJECT_ACTION: TypedAction<bake_projection::BakeProjProjectAction> =
+    TypedAction(bake_projection::BakeProjProjectAction);
+static BAKE_PROJ_HOLES_ACTION: TypedAction<bake_projection::BakeProjHolesAction> =
+    TypedAction(bake_projection::BakeProjHolesAction);
+static BAKE_PROJ_EXPORT_ACTION: TypedAction<bake_projection::BakeProjExportAction> =
+    TypedAction(bake_projection::BakeProjExportAction);
+static EXPORT_MODEL_ACTION: TypedAction<export::ExportModelAction> =
+    TypedAction(export::ExportModelAction);
+static EXPORT_SFX_ACTION: TypedAction<sfx::ExportSfxAction> =
+    TypedAction(sfx::ExportSfxAction);
+static UPGRADE_ACTION: TypedAction<upgrade::UpgradeAction> = TypedAction(upgrade::UpgradeAction);
+static MIGRATE_THREE_ACTION: TypedAction<migrate::MigrateThreeAction> =
+    TypedAction(migrate::MigrateThreeAction);
+static CACHE_GC_ACTION: TypedAction<cache::CacheGcAction> = TypedAction(cache::CacheGcAction);
 
 const POS_OPT_INPUT: &[PositionalArg] = &[PositionalArg {
     field: "input",
     required: false,
-    variadic: false,
-}];
-const POS_REQ_INPUT: &[PositionalArg] = &[PositionalArg {
-    field: "input",
-    required: true,
-    variadic: false,
-}];
-const POS_REQ_FILE: &[PositionalArg] = &[PositionalArg {
-    field: "file",
-    required: true,
     variadic: false,
 }];
 
@@ -609,12 +646,6 @@ fn api_gen(a: &[&str]) -> ExitCode {
 fn api_check(a: &[&str]) -> ExitCode {
     api::run(&prepend(&["check"], a))
 }
-fn migrate_three(a: &[&str]) -> ExitCode {
-    migrate::run(&prepend(&["three"], a))
-}
-fn cache_gc(a: &[&str]) -> ExitCode {
-    cache::run(&prepend(&["gc"], a))
-}
 fn ws_load(a: &[&str]) -> ExitCode {
     world_server::run(&prepend(&["load"], a))
 }
@@ -624,581 +655,8 @@ fn ws_token(a: &[&str]) -> ExitCode {
 fn ws_cert(a: &[&str]) -> ExitCode {
     world_server::run(&prepend(&["cert"], a))
 }
-fn bake_textures_fn(a: &[&str]) -> ExitCode {
-    model::execute(a, model::bake::run)
-}
-fn process_mesh_fn(a: &[&str]) -> ExitCode {
-    model::execute(a, model::process::run)
-}
-fn process_repair_fn(a: &[&str]) -> ExitCode {
-    model::execute(a, model::repair::run)
-}
-fn process_decimate_fn(a: &[&str]) -> ExitCode {
-    model::execute(a, model::decimate::run)
-}
-fn process_unwrap_fn(a: &[&str]) -> ExitCode {
-    model::execute(a, model::unwrap::run)
-}
-fn process_place_fn(a: &[&str]) -> ExitCode {
-    model::execute(a, model::place::run)
-}
-fn process_collide_fn(a: &[&str]) -> ExitCode {
-    model::execute(a, model::collide::run)
-}
-fn process_rig_fn(a: &[&str]) -> ExitCode {
-    model::execute(a, model::rig::run)
-}
-fn process_program_fn(a: &[&str]) -> ExitCode {
-    model::execute(a, model::build::run)
-}
-fn bake_proj_init(a: &[&str]) -> ExitCode {
-    bake_projection::run(&prepend(&["init"], a))
-}
-fn bake_proj_plan(a: &[&str]) -> ExitCode {
-    bake_projection::run(&prepend(&["plan"], a))
-}
-fn bake_proj_prepare(a: &[&str]) -> ExitCode {
-    bake_projection::run(&prepend(&["prepare"], a))
-}
-fn bake_proj_project(a: &[&str]) -> ExitCode {
-    bake_projection::run(&prepend(&["project"], a))
-}
-fn bake_proj_holes(a: &[&str]) -> ExitCode {
-    bake_projection::run(&prepend(&["holes"], a))
-}
-fn bake_proj_export(a: &[&str]) -> ExitCode {
-    bake_projection::run(&prepend(&["export"], a))
-}
 
 static LEGACY_SPECS: &[LegacySpec] = &[
-    // ── Project bootstrap & core author commands ─────────────────────────────
-    LegacySpec {
-        name: "create",
-        cli_path: "create",
-        summary: "Create a project with a connected menu shell",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[PositionalArg {
-            field: "dir",
-            required: false,
-            variadic: false,
-        }],
-        options: &[
-            OptionDef::str("name"),
-            OptionDef::str("id"),
-            OptionDef::str("premise"),
-            OptionDef::choice("form", &["2d", "2.5d", "3d"]),
-            OptionDef::str("genre"),
-            OptionDef::str("view"),
-            OptionDef::str("look"),
-            OptionDef::str("variant"),
-            OptionDef::str("platform"),
-            OptionDef::str("input"),
-            OptionDef::str("players"),
-            OptionDef::str("lang"),
-            OptionDef::str("music"),
-            OptionDef::str("engine"),
-            OptionDef::flag("force"),
-            OptionDef::flag("no-prompt"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: create::run,
-    },
-    // ── Process family ───────────────────────────────────────────────────────
-    LegacySpec {
-        name: "process.script",
-        cli_path: "process script",
-        summary: "Run a deterministic TypeScript asset generator",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_FILE,
-        options: &[
-            OptionDef::json("params"),
-            OptionDef::int("seed"),
-            OptionDef::rep_str("input"),
-            OptionDef::str("out"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: script::run,
-    },
-    LegacySpec {
-        name: "process.mesh",
-        cli_path: "process mesh",
-        summary: "Process deterministic model geometry",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_INPUT,
-        options: &[
-            OptionDef::str("out"),
-            OptionDef::int("budget"),
-            OptionDef::num("ratio"),
-            OptionDef::num("merge-charts"),
-            OptionDef::flag("cross-color-borders"),
-            OptionDef::flag("intersections"),
-            OptionDef::flag("unwrap"),
-            OptionDef::int("max-texture"),
-            OptionDef::flag("ktx2"),
-            OptionDef::flag("etc1s"),
-            OptionDef::flag("webp"),
-            OptionDef::num("ktx2-rdo"),
-            OptionDef::int("bake"),
-            OptionDef::num("bake-distance"),
-            OptionDef::num("unit-mm"),
-            OptionDef::str("up"),
-            OptionDef::str("front"),
-            OptionDef::flag("z-up"),
-            OptionDef::flag("holes-through"),
-            OptionDef::num("weld"),
-            OptionDef::flag("weld-all"),
-            OptionDef::num("floaters"),
-            OptionDef::num("floater-size"),
-            OptionDef::flag("non-manifold"),
-            OptionDef::int("holes"),
-            OptionDef::num("thicken"),
-            OptionDef::flag("fuse"),
-            OptionDef::num("min-edge"),
-            OptionDef::num("angle"),
-            OptionDef::int("resolution"),
-            OptionDef::int("padding"),
-            OptionDef::flag("shared"),
-            OptionDef::flag("conformal"),
-            OptionDef::flag("seams"),
-            OptionDef::num("turn"),
-            OptionDef::str("size"),
-            OptionDef::str("pivot"),
-            OptionDef::str("longest"),
-            OptionDef::str("height"),
-            OptionDef::str("width"),
-            OptionDef::str("depth"),
-            OptionDef::num("scale"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: process_mesh_fn,
-    },
-    LegacySpec {
-        name: "process.repair",
-        cli_path: "process repair",
-        summary: "Repair model mesh topology",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_INPUT,
-        options: &[
-            OptionDef::str("out"),
-            OptionDef::flag("intersections"),
-            OptionDef::num("unit-mm"),
-            OptionDef::str("up"),
-            OptionDef::str("front"),
-            OptionDef::flag("z-up"),
-            OptionDef::flag("holes-through"),
-            OptionDef::num("weld"),
-            OptionDef::flag("weld-all"),
-            OptionDef::num("floaters"),
-            OptionDef::num("floater-size"),
-            OptionDef::flag("non-manifold"),
-            OptionDef::int("holes"),
-            OptionDef::num("thicken"),
-            OptionDef::flag("fuse"),
-            OptionDef::num("min-edge"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: process_repair_fn,
-    },
-    LegacySpec {
-        name: "process.decimate",
-        cli_path: "process decimate",
-        summary: "Decimate model geometry and generate LODs",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_INPUT,
-        options: &[
-            OptionDef::str("out"),
-            OptionDef::num("ratio"),
-            OptionDef::int("target"),
-            OptionDef::num("max-error"),
-            OptionDef::flag("lock-border"),
-            OptionDef::num("merge-charts"),
-            OptionDef::flag("cross-color-borders"),
-            OptionDef::int("lods"),
-            OptionDef::str("lod-ratios"),
-            OptionDef::str("backend"),
-            OptionDef::num("unit-mm"),
-            OptionDef::str("up"),
-            OptionDef::str("front"),
-            OptionDef::flag("z-up"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: process_decimate_fn,
-    },
-    LegacySpec {
-        name: "process.unwrap",
-        cli_path: "process unwrap",
-        summary: "Unwrap model UV charts",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_INPUT,
-        options: &[
-            OptionDef::str("out"),
-            OptionDef::num("angle"),
-            OptionDef::int("resolution"),
-            OptionDef::int("padding"),
-            OptionDef::flag("shared"),
-            OptionDef::flag("conformal"),
-            OptionDef::flag("seams"),
-            OptionDef::str("backend"),
-            OptionDef::num("unit-mm"),
-            OptionDef::str("up"),
-            OptionDef::str("front"),
-            OptionDef::flag("z-up"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: process_unwrap_fn,
-    },
-    LegacySpec {
-        name: "process.place",
-        cli_path: "process place",
-        summary: "Normalize model scale, pivot and orientation",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_INPUT,
-        options: &[
-            OptionDef::str("out"),
-            OptionDef::num("turn"),
-            OptionDef::str("size"),
-            OptionDef::str("pivot"),
-            OptionDef::str("longest"),
-            OptionDef::str("height"),
-            OptionDef::str("width"),
-            OptionDef::str("depth"),
-            OptionDef::num("scale"),
-            OptionDef::num("unit-mm"),
-            OptionDef::str("up"),
-            OptionDef::str("front"),
-            OptionDef::flag("z-up"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: process_place_fn,
-    },
-    LegacySpec {
-        name: "process.collide",
-        cli_path: "process collide",
-        summary: "Generate convex collision hulls for a model",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_INPUT,
-        options: &[
-            OptionDef::str("out"),
-            OptionDef::int("hulls"),
-            OptionDef::num("concavity"),
-            OptionDef::int("max-vertices"),
-            OptionDef::flag("no-merge"),
-            OptionDef::num("unit-mm"),
-            OptionDef::str("up"),
-            OptionDef::str("front"),
-            OptionDef::flag("z-up"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: process_collide_fn,
-    },
-    LegacySpec {
-        name: "process.rig",
-        cli_path: "process rig",
-        summary: "Bind or verify a model skeleton rig",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_INPUT,
-        options: &[
-            OptionDef::str("out"),
-            OptionDef::str("skeleton"),
-            OptionDef::flag("check-clip"),
-            OptionDef::num("unit-mm"),
-            OptionDef::str("up"),
-            OptionDef::str("front"),
-            OptionDef::flag("z-up"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: process_rig_fn,
-    },
-    LegacySpec {
-        name: "process.program",
-        cli_path: "process program",
-        summary: "Evaluate a procedural model program",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_INPUT,
-        options: &[OptionDef::flag("uvs")],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: process_program_fn,
-    },
-    // ── Bake family ──────────────────────────────────────────────────────────
-    LegacySpec {
-        name: "bake.materials",
-        cli_path: "bake materials",
-        summary: "Bake periodic material maps from authored source images",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_FILE,
-        options: &[],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: materials::bake,
-    },
-    LegacySpec {
-        name: "bake.textures",
-        cli_path: "bake textures",
-        summary: "Bake concept views into model UVs",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_INPUT,
-        options: &[
-            OptionDef::rep_str("project"),
-            OptionDef::str("from"),
-            OptionDef::int("size"),
-            OptionDef::int("view-size"),
-            OptionDef::str("out"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: bake_textures_fn,
-    },
-    LegacySpec {
-        name: "bake.lightmaps",
-        cli_path: "bake lightmaps",
-        summary: "Bake authored static lighting",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_OPT_INPUT,
-        options: &[
-            OptionDef::str("scene"),
-            OptionDef::int("samples"),
-            OptionDef::int("bounces"),
-            OptionDef::num("texels-per-metre"),
-            OptionDef::int("max-size"),
-            OptionDef::num("seconds"),
-            OptionDef::int("threads"),
-            OptionDef::str("sky"),
-            OptionDef::flag("preview"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: Some(0),
-        execute: bake_lightmaps::run,
-    },
-    LegacySpec {
-        name: "bake.probes",
-        cli_path: "bake probes",
-        summary: "Bake reflection probe captures",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_OPT_INPUT,
-        options: &[
-            OptionDef::str("commands"),
-            OptionDef::num("at"),
-            OptionDef::str("size"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: Some(0),
-        execute: bake_probes::run,
-    },
-    LegacySpec {
-        name: "bake.projection.init",
-        cli_path: "bake projection init",
-        summary: "Initialize a projection texture bake run",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[PositionalArg {
-            field: "level",
-            required: true,
-            variadic: false,
-        }],
-        options: &[
-            OptionDef::req_str("run"),
-            OptionDef::int("threads"),
-            OptionDef::int("size"),
-            OptionDef::int("view-size"),
-            OptionDef::num("ratio"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: bake_proj_init,
-    },
-    LegacySpec {
-        name: "bake.projection.plan",
-        cli_path: "bake projection plan",
-        summary: "Plan projection bake camera views",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[],
-        options: &[
-            OptionDef::req_str("run"),
-            OptionDef::int("threads"),
-            OptionDef::int("views"),
-            OptionDef::num("spacing"),
-            OptionDef::int("aerial"),
-            OptionDef::int("roofs"),
-            OptionDef::int("seed"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: bake_proj_plan,
-    },
-    LegacySpec {
-        name: "bake.projection.prepare",
-        cli_path: "bake projection prepare",
-        summary: "Prepare a projection view guide render",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[],
-        options: &[
-            OptionDef::req_str("run"),
-            OptionDef::int("threads"),
-            OptionDef::req_int("view"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: bake_proj_prepare,
-    },
-    LegacySpec {
-        name: "bake.projection.project",
-        cli_path: "bake projection project",
-        summary: "Project an authored image into the bake atlas",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[],
-        options: &[
-            OptionDef::req_str("run"),
-            OptionDef::int("threads"),
-            OptionDef::req_int("view"),
-            OptionDef::req_str("image"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: bake_proj_project,
-    },
-    LegacySpec {
-        name: "bake.projection.holes",
-        cli_path: "bake projection holes",
-        summary: "Find remaining unpainted projection texels",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[],
-        options: &[
-            OptionDef::req_str("run"),
-            OptionDef::int("threads"),
-            OptionDef::int("max"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: bake_proj_holes,
-    },
-    LegacySpec {
-        name: "bake.projection.export",
-        cli_path: "bake projection export",
-        summary: "Export the finished projection atlas and mesh",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[],
-        options: &[
-            OptionDef::req_str("run"),
-            OptionDef::int("threads"),
-            OptionDef::str("out"),
-            OptionDef::int("padding"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: bake_proj_export,
-    },
-    // ── Export, verify & project maintenance ─────────────────────────────────
-    LegacySpec {
-        name: "export.model",
-        cli_path: "export model",
-        summary: "Export a cooked asset or raw model to an interchange file",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_INPUT,
-        options: &[
-            OptionDef::req_str("out"),
-            OptionDef::int("lod"),
-            OptionDef::num("density"),
-            OptionDef::num("effort"),
-            OptionDef::num("velocity"),
-            OptionDef::int("atlas"),
-            OptionDef::flag("uvs"),
-            OptionDef::num("unit-mm"),
-            OptionDef::str("up"),
-            OptionDef::str("front"),
-            OptionDef::flag("z-up"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: export::run,
-    },
-    LegacySpec {
-        name: "export.sfx",
-        cli_path: "export sfx",
-        summary: "Synthesize a procedural sound to WAV",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[PositionalArg {
-            field: "preset",
-            required: true,
-            variadic: false,
-        }],
-        options: &[
-            OptionDef::req_str("out"),
-            OptionDef::int("seed"),
-            OptionDef::num("pitch"),
-            OptionDef::num("length"),
-            OptionDef::num("volume"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: sfx::run,
-    },
-    LegacySpec {
-        name: "upgrade",
-        cli_path: "upgrade",
-        summary: "Update the engine pin and apply current changelog edits",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_OPT_INPUT,
-        options: &[OptionDef::str("to"), OptionDef::flag("dry-run")],
-        image_pointers: &[],
-        launcher_input_index: Some(0),
-        execute: upgrade::run,
-    },
-    LegacySpec {
-        name: "migrate.three",
-        cli_path: "migrate three",
-        summary: "Rewrite supported three.js constructs to engine APIs",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_FILE,
-        options: &[OptionDef::str("out"), OptionDef::flag("write")],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: migrate_three,
-    },
-    LegacySpec {
-        name: "cache.gc",
-        cli_path: "cache gc",
-        summary: "Trim the shared content cache",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[],
-        options: &[OptionDef::int("max-bytes")],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: cache_gc,
-    },
     // ── CLI-only blocking daemons ────────────────────────────────────────────
     LegacySpec {
         name: "dev",
@@ -1466,6 +924,31 @@ pub fn all_actions() -> Vec<RegisteredAction> {
         RegisteredAction::Typed(&REPLAY_COMPARE_ACTION),
         RegisteredAction::Typed(&COST_ACTION),
         RegisteredAction::Typed(&BUILD_ACTION),
+        RegisteredAction::Typed(&CREATE_ACTION),
+        RegisteredAction::Typed(&PROCESS_SCRIPT_ACTION),
+        RegisteredAction::Typed(&PROCESS_MESH_ACTION),
+        RegisteredAction::Typed(&PROCESS_REPAIR_ACTION),
+        RegisteredAction::Typed(&PROCESS_DECIMATE_ACTION),
+        RegisteredAction::Typed(&PROCESS_UNWRAP_ACTION),
+        RegisteredAction::Typed(&PROCESS_PLACE_ACTION),
+        RegisteredAction::Typed(&PROCESS_COLLIDE_ACTION),
+        RegisteredAction::Typed(&PROCESS_RIG_ACTION),
+        RegisteredAction::Typed(&PROCESS_PROGRAM_ACTION),
+        RegisteredAction::Typed(&BAKE_MATERIALS_ACTION),
+        RegisteredAction::Typed(&BAKE_TEXTURES_ACTION),
+        RegisteredAction::Typed(&BAKE_LIGHTMAPS_ACTION),
+        RegisteredAction::Typed(&BAKE_PROBES_ACTION),
+        RegisteredAction::Typed(&BAKE_PROJ_INIT_ACTION),
+        RegisteredAction::Typed(&BAKE_PROJ_PLAN_ACTION),
+        RegisteredAction::Typed(&BAKE_PROJ_PREPARE_ACTION),
+        RegisteredAction::Typed(&BAKE_PROJ_PROJECT_ACTION),
+        RegisteredAction::Typed(&BAKE_PROJ_HOLES_ACTION),
+        RegisteredAction::Typed(&BAKE_PROJ_EXPORT_ACTION),
+        RegisteredAction::Typed(&EXPORT_MODEL_ACTION),
+        RegisteredAction::Typed(&EXPORT_SFX_ACTION),
+        RegisteredAction::Typed(&UPGRADE_ACTION),
+        RegisteredAction::Typed(&MIGRATE_THREE_ACTION),
+        RegisteredAction::Typed(&CACHE_GC_ACTION),
     ];
     for spec in LEGACY_SPECS {
         out.push(RegisteredAction::Legacy(spec));

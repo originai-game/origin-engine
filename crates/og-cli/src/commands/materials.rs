@@ -13,14 +13,14 @@
 //!
 //! Images are relative to the library's owning module's `assets/` directory.
 
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
-
+use crate::action::subprocess::stamp_ok;
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use og_cook::cook::materials::{Request, cache_key, hash, make, requests};
-use serde_json::json;
-
-const USAGE: &str =
-    "usage: og brief materials <library.ts> [--json] | og bake materials <library.ts> [--json]";
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
 
 /// Checked requests, module assets and project root share cook's discovery.
 fn library(path: &str) -> Result<(Vec<Request>, PathBuf, PathBuf), String> {
@@ -123,11 +123,50 @@ fn asset_path(assets: &Path, id: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-fn make_all(path: &str, as_json: bool) -> Result<bool, String> {
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BakeMaterialsReq {
+    /// Path to the `file.materials(...)` library `.ts` file.
+    pub file: String,
+}
+
+pub struct BakeMaterialsAction;
+
+impl Action for BakeMaterialsAction {
+    type Req = BakeMaterialsReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "bake.materials";
+    const CLI_PATH: &'static str = "bake materials";
+    const SUMMARY: &'static str = "Bake periodic material maps from authored source images";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "file",
+        required: true,
+        variadic: false,
+    }];
+
+    fn run(
+        &self,
+        ctx: &ProjectCtx,
+        req: BakeMaterialsReq,
+    ) -> Result<ActionOutput<Value>, OgCliError> {
+        let path = ctx.resolve_caller_path(&req.file);
+        let (ok, payload, human) = make_all(&path.to_string_lossy())
+            .map_err(|e| OgCliError::new("CLI_MATERIALS_ERROR", e))?;
+        Ok(ActionOutput::new(stamp_ok(payload, ok))
+            .with_human(human)
+            .with_exit_code(if ok { 0 } else { 1 }))
+    }
+}
+
+fn make_all(path: &str) -> Result<(bool, Value, String), String> {
+    use std::fmt::Write as _;
     let (rs, assets, root) = library(path)?;
     let cache = root.join(".og/materials");
     std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     let (mut done, mut missing) = (Vec::new(), Vec::new());
+    let mut human = String::new();
     for r in &rs {
         let src = asset_path(&assets, &r.source)?;
         let bytes = match std::fs::read(&src) {
@@ -139,7 +178,7 @@ fn make_all(path: &str, as_json: bool) -> Result<bool, String> {
             Err(e) => return Err(format!("{}: {e}", src.display())),
         };
         let stamp_path = cache.join(format!("{}.json", cache_key(r, &bytes)));
-        let stamp: Option<serde_json::Value> = std::fs::read(&stamp_path)
+        let stamp: Option<Value> = std::fs::read(&stamp_path)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok());
         let intact = if let Some(s) = &stamp {
@@ -156,9 +195,7 @@ fn make_all(path: &str, as_json: bool) -> Result<bool, String> {
             let mut report = stamp.expect("an intact stamp")["report"].clone();
             report["cached"] = true.into();
             report["written"] = json!([]);
-            if !as_json {
-                println!("{}: cached (outputs verified)", r.material);
-            }
+            let _ = writeln!(human, "{}: cached (outputs verified)", r.material);
             done.push(report);
             continue;
         }
@@ -176,24 +213,23 @@ fn make_all(path: &str, as_json: bool) -> Result<bool, String> {
                 written.push(id.clone());
             }
         }
-        if !as_json {
-            println!(
-                "{}: {} x {} ({:.0} x {:.0} texels per metre), seam {:.4} -> {:.4} (inside {:.4}), {}",
-                r.material,
-                m.width,
-                m.height,
-                m.density[0],
-                m.density[1],
-                m.seam_before,
-                m.seam_after,
-                m.interior,
-                if written.is_empty() {
-                    "unchanged".to_string()
-                } else {
-                    format!("wrote {}", written.join(", "))
-                }
-            );
-        }
+        let _ = writeln!(
+            human,
+            "{}: {} x {} ({:.0} x {:.0} texels per metre), seam {:.4} -> {:.4} (inside {:.4}), {}",
+            r.material,
+            m.width,
+            m.height,
+            m.density[0],
+            m.density[1],
+            m.seam_before,
+            m.seam_after,
+            m.interior,
+            if written.is_empty() {
+                "unchanged".to_string()
+            } else {
+                format!("wrote {}", written.join(", "))
+            }
+        );
         let report = json!({
             "material": r.material, "width": m.width, "height": m.height,
             "density": m.density, "seamBefore": m.seam_before, "seamAfter": m.seam_after,
@@ -210,33 +246,15 @@ fn make_all(path: &str, as_json: bool) -> Result<bool, String> {
         .map_err(|e| e.to_string())?;
         done.push(report);
     }
-    if as_json {
-        println!("{}", json!({ "made": done, "missing": missing }));
-    } else {
-        for s in &missing {
-            println!("missing: assets/{s} (not drawn yet: `og brief materials` lists it)");
-        }
+    for s in &missing {
+        let _ = writeln!(
+            human,
+            "missing: assets/{s} (not drawn yet: `og brief materials` lists it)"
+        );
     }
-    Ok(missing.is_empty())
-}
-
-pub fn bake(args: &[&str]) -> ExitCode {
-    execute(args, make_all)
-}
-
-fn execute(args: &[&str], operation: fn(&str, bool) -> Result<bool, String>) -> ExitCode {
-    let as_json = args.contains(&"--json");
-    let rest: Vec<&str> = args.iter().copied().filter(|a| *a != "--json").collect();
-    let result = match rest.as_slice() {
-        [lib] => operation(lib, as_json),
-        _ => Err(USAGE.to_string()),
-    };
-    match result {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::FAILURE,
-        Err(e) => {
-            eprintln!("og materials: {e}");
-            ExitCode::from(2)
-        }
-    }
+    Ok((
+        missing.is_empty(),
+        json!({ "made": done, "missing": missing }),
+        human,
+    ))
 }

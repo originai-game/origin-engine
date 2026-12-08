@@ -1,53 +1,55 @@
+use crate::action::subprocess::stamp_ok;
+use crate::action::{Action, ActionOutput, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use og_cook::cook::cache::{Store, default_path, max_bytes};
-use std::process::ExitCode;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::Value;
 
-pub fn run(args: &[&str]) -> ExitCode {
-    match gc(args) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("og cache: {error}");
-            ExitCode::from(2)
-        }
-    }
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CacheGcReq {
+    /// Maximum shared content cache size in bytes.
+    #[serde(default)]
+    pub max_bytes: Option<u64>,
 }
 
-fn gc(args: &[&str]) -> Result<(), String> {
-    let Some(("gc", rest)) = args.split_first().map(|(first, rest)| (*first, rest)) else {
-        return Err("usage: og cache gc [--max-bytes N] [--json]".into());
-    };
-    let mut cap = max_bytes();
-    let mut json = false;
-    let mut rest = rest.iter().copied();
-    while let Some(arg) = rest.next() {
-        match arg {
-            "--max-bytes" => {
-                cap = rest
-                    .next()
-                    .ok_or("--max-bytes needs an integer")?
-                    .parse()
-                    .map_err(|_| "--max-bytes needs a nonnegative integer")?
-            }
-            "--json" => json = true,
-            _ => return Err(format!("unknown option {arg}")),
-        }
-    }
-    let path = default_path().ok_or("cook cache is disabled or no home directory is available")?;
-    let report = Store::new(path.clone())
-        .gc(cap)
-        .map_err(|e| e.to_string())?;
-    if json {
-        println!(
-            "{}",
-            serde_json::json!({ "path": path, "max_bytes": cap, "before": report.before, "after": report.after, "removed": report.removed })
-        );
-    } else {
-        println!(
+pub struct CacheGcAction;
+
+impl Action for CacheGcAction {
+    type Req = CacheGcReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "cache.gc";
+    const CLI_PATH: &'static str = "cache gc";
+    const SUMMARY: &'static str = "Trim the shared content cache";
+    const SCOPE: Scope = Scope::Author;
+
+    fn run(&self, _ctx: &ProjectCtx, req: CacheGcReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let cap = req.max_bytes.unwrap_or_else(max_bytes);
+        let path = default_path().ok_or_else(|| {
+            OgCliError::new(
+                "CLI_CACHE_ERROR",
+                "cook cache is disabled or no home directory is available",
+            )
+        })?;
+        let report = Store::new(path.clone())
+            .gc(cap)
+            .map_err(|e| OgCliError::new("CLI_CACHE_ERROR", e.to_string()))?;
+        let payload = serde_json::json!({
+            "path": path,
+            "max_bytes": cap,
+            "before": report.before,
+            "after": report.after,
+            "removed": report.removed,
+        });
+        let human = format!(
             "{}: {} → {} bytes; {} files removed (cap {cap})",
             path.display(),
             report.before,
             report.after,
             report.removed
         );
+        Ok(ActionOutput::new(stamp_ok(payload, true)).with_human(human))
     }
-    Ok(())
 }

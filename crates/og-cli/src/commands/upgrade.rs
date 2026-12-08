@@ -17,52 +17,78 @@
 //! Exit status: 0 done (nothing left to edit by hand), 3 done with places
 //! to edit by hand (`manual`), 1 failed (nothing written), 2 usage.
 
+use crate::action::subprocess::stamp_ok;
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use crate::project::{self, Project};
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
-
-const USAGE: &str = "usage: og upgrade [project] [--to <version>] [--dry-run] [--json]";
 
 /// The exit status of an upgrade that left places to edit by hand.
 const NEEDS_EDITS: u8 = 3;
 
-pub fn run(args: &[&str]) -> ExitCode {
-    let mut dir = ".".to_string();
-    let mut to: Option<String> = None;
-    let (mut json_out, mut dry) = (false, false);
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            "--json" => json_out = true,
-            "--dry-run" => dry = true,
-            "--to" => {
-                let Some(v) = args.get(i + 1) else {
-                    eprintln!("og upgrade: --to needs a version. {USAGE}");
-                    return ExitCode::from(2);
-                };
-                to = Some(v.to_string());
-                i += 1;
-            }
-            a if a.starts_with('-') => {
-                eprintln!("og upgrade: unknown option `{a}`. {USAGE}");
-                return ExitCode::from(2);
-            }
-            a => dir = a.to_string(),
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpgradeReq {
+    /// Optional project directory.
+    #[serde(default)]
+    pub input: Option<String>,
+    /// Target engine version (`x.y.z`; defaults to installed version).
+    #[serde(default)]
+    pub to: Option<String>,
+    /// Compute upgrade report without writing any files.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+pub struct UpgradeAction;
+
+impl Action for UpgradeAction {
+    type Req = UpgradeReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "upgrade";
+    const CLI_PATH: &'static str = "upgrade";
+    const SUMMARY: &'static str = "Update the engine pin and apply current changelog edits";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: false,
+        variadic: false,
+    }];
+    const LAUNCHER_INPUT_INDEX: Option<usize> = Some(0);
+
+    fn run(&self, ctx: &ProjectCtx, req: UpgradeReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let dir = match req.input.as_deref() {
+            Some(p) => ctx.resolve_caller_path(p),
+            None => ctx
+                .root
+                .clone()
+                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+        };
+        let dry = req.dry_run || ctx.dry_run;
+        let report = upgrade(&dir, req.to.as_deref(), dry);
+        let status = report["status"].as_str().unwrap_or("failed");
+        let (code, ok) = match status {
+            "done" => (0u8, true),
+            "manual" => (NEEDS_EDITS, false),
+            _ => (1u8, false),
+        };
+        let human = format_text(&report, dry);
+        if status == "failed" && !ctx.json && ctx.stream_to_stdout {
+            eprintln!(
+                "og upgrade: {}",
+                report["reason"].as_str().unwrap_or("failed")
+            );
+            return Ok(ActionOutput::new(stamp_ok(report, false))
+                .with_human("")
+                .with_exit_code(1));
         }
-        i += 1;
-    }
-    let report = upgrade(Path::new(&dir), to.as_deref(), dry);
-    let status = report["status"].as_str().unwrap_or("failed").to_string();
-    if json_out {
-        println!("{report}");
-    } else {
-        print_text(&report, dry);
-    }
-    match status.as_str() {
-        "done" => ExitCode::SUCCESS,
-        "manual" => ExitCode::from(NEEDS_EDITS),
-        _ => ExitCode::FAILURE,
+        Ok(ActionOutput::new(stamp_ok(report, ok))
+            .with_human(human)
+            .with_exit_code(code))
     }
 }
 
@@ -724,17 +750,24 @@ fn engine_package_tsconfig(text: &str) -> Option<Result<String, usize>> {
     Some(Ok(out))
 }
 
-fn print_text(r: &Value, dry: bool) {
+fn format_text(r: &Value, dry: bool) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
     if r["status"] == "failed" {
-        eprintln!("og upgrade: {}", r["reason"].as_str().unwrap_or("failed"));
-        return;
+        let _ = writeln!(
+            out,
+            "og upgrade: {}",
+            r["reason"].as_str().unwrap_or("failed")
+        );
+        return out;
     }
     let s = |v: &Value| v.as_str().unwrap_or("").to_string();
     if r["kind"] == "none" {
-        println!("og upgrade: already on {}", s(&r["to"]));
-        return;
+        let _ = writeln!(out, "og upgrade: already on {}", s(&r["to"]));
+        return out;
     }
-    println!(
+    let _ = writeln!(
+        out,
         "og upgrade: {} -> {} ({}, simulation {}){}",
         s(&r["from"]),
         s(&r["to"]),
@@ -747,10 +780,11 @@ fn print_text(r: &Value, dry: bool) {
         }
     );
     for f in r["edited"].as_array().into_iter().flatten() {
-        println!("  edited   {}", s(f));
+        let _ = writeln!(out, "  edited   {}", s(f));
     }
     for c in r["codemods"].as_array().into_iter().flatten() {
-        println!(
+        let _ = writeln!(
+            out,
             "  rewrote  {}: {} -> {} ({}x, {})",
             s(&c["file"]),
             s(&c["from"]),
@@ -760,7 +794,8 @@ fn print_text(r: &Value, dry: bool) {
         );
     }
     for m in r["manual"].as_array().into_iter().flatten() {
-        println!(
+        let _ = writeln!(
+            out,
             "  edit     {}:{}: {} ({}): {} Fix: {}",
             s(&m["file"]),
             m["line"],
@@ -771,7 +806,8 @@ fn print_text(r: &Value, dry: bool) {
         );
     }
     for m in r["review"].as_array().into_iter().flatten() {
-        println!(
+        let _ = writeln!(
+            out,
             "  review   {} ({}): {} Fix: {}",
             s(&m["member"]),
             s(&m["version"]),
@@ -780,6 +816,7 @@ fn print_text(r: &Value, dry: bool) {
         );
     }
     if !dry {
-        println!("  then: og check, og test");
+        let _ = writeln!(out, "  then: og check, og test");
     }
+    out
 }

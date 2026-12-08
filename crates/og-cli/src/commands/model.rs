@@ -20,8 +20,6 @@
 //! Reports are JSON with keys in a fixed order ([`report`]); errors are
 //! [`Failure`] values. [`args`] reads the command line.
 
-use std::process::ExitCode;
-
 pub mod actions;
 pub mod args;
 pub mod axes;
@@ -107,35 +105,4 @@ pub fn run_typed(
     Ok(crate::action::ActionOutput::new(data)
         .with_human(out)
         .with_images(images))
-}
-
-/// Temporary adapter for remaining model `LegacySpec`s until Phase B3.4.
-pub fn execute(argv: &[&str], operation: fn(&args::Args) -> Result<String, Failure>) -> ExitCode {
-    let owned: Vec<String> = argv.iter().map(|a| a.to_string()).collect();
-    let result = operation(&args::Args::new(&owned));
-    let json = argv.contains(&"--json");
-    match result {
-        Err(Failure::Usage(why)) if json => {
-            println!("{}", serde_json::json!({ "error": why }));
-            ExitCode::from(2)
-        }
-        Err(Failure::Failed(why)) if json => {
-            println!("{}", serde_json::json!({ "error": why }));
-            ExitCode::from(1)
-        }
-        Ok(out) => {
-            if !out.is_empty() {
-                println!("{out}");
-            }
-            ExitCode::SUCCESS
-        }
-        Err(Failure::Usage(why)) => {
-            eprintln!("og: {why}; use og <command> --help");
-            ExitCode::from(2)
-        }
-        Err(Failure::Failed(why)) => {
-            eprintln!("og: {why}");
-            ExitCode::from(1)
-        }
-    }
 }

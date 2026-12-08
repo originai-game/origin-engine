@@ -22,6 +22,9 @@
 //! in `og check` ([`status`]). A re-cook that leaves them alone
 //! (a cooker revision, the raycast BVH, a texture option) keeps the bake.
 
+use crate::action::subprocess::stamp_ok;
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use glam::{Mat4, Quat, Vec2, Vec3};
 use og_bake::{
     BakeProfile, LightmapPage, Material, Mesh, PREVIEW_MARKER, PackSettings, Scene, SkyModel,
@@ -29,9 +32,11 @@ use og_bake::{
 };
 use og_cook::lightmap::{BakedModel, BakedPart, BakedVolume, LightmapFile};
 use og_cook::runtime::{Bundle, ComponentTable, SceneDesc};
+use og_core::reflect::source::schemars::{self, JsonSchema};
 use og_render_data::light::{DirectionalLight, LightDesc, LightKind, LightMobility};
+use serde::Deserialize;
+use serde_json::Value;
 use std::path::Path;
-use std::process::ExitCode;
 use std::time::Instant;
 
 const USAGE: &str = "usage: og bake lightmaps [project] [--samples N] [--bounces N] [--texels-per-metre N] [--max-size N] [--sky R,G,B] [--preview [--seconds S]] [--threads N] [--scene <id>]";
@@ -49,87 +54,107 @@ struct Options {
     scene: Option<String>,
 }
 
-pub fn run(args: &[&str]) -> ExitCode {
-    let rest = args;
-    let mut o = Options {
-        project: ".".into(),
-        samples: 256,
-        bounces: 3,
-        texels: 16.0,
-        max_size: 1024,
-        sky: Vec3::new(0.25, 0.3, 0.38),
-        preview: false,
-        seconds: 0.0,
-        threads: 0,
-        scene: None,
-    };
-    let mut i = 0;
-    while i < rest.len() {
-        let a = rest[i];
-        if a == "--json" {
-            i += 1;
-            continue;
-        }
-        if a == "--preview" {
-            o.preview = true;
-            i += 1;
-            continue;
-        }
-        let flag = a.starts_with("--");
-        let value = if flag { rest.get(i + 1).copied() } else { None };
-        if flag && value.is_none() {
-            eprintln!("og bake lightmaps: {a} takes a value. {USAGE}");
-            return ExitCode::from(2);
-        }
-        let v = value.unwrap_or("");
-        let ok = match a {
-            "--samples" => v.parse().map(|n: u32| o.samples = n.max(1)).is_ok(),
-            "--bounces" => v.parse().map(|n| o.bounces = n).is_ok(),
-            "--texels-per-metre" => v.parse().map(|n| o.texels = n).is_ok(),
-            "--max-size" => v.parse().map(|n| o.max_size = n).is_ok(),
-            "--seconds" => v.parse().map(|n| o.seconds = n).is_ok(),
-            "--threads" => v.parse().map(|n| o.threads = n).is_ok(),
-            "--scene" => {
-                o.scene = Some(v.to_string());
-                true
-            }
-            "--sky" => {
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BakeLightmapsReq {
+    /// Optional project directory.
+    #[serde(default)]
+    pub input: Option<String>,
+    /// Scene content ID filter.
+    #[serde(default)]
+    pub scene: Option<String>,
+    /// Samples per texel (default 256).
+    #[serde(default)]
+    pub samples: Option<u32>,
+    /// Maximum light bounces (default 3).
+    #[serde(default)]
+    pub bounces: Option<u32>,
+    /// Texels per metre (default 16.0).
+    #[serde(default)]
+    pub texels_per_metre: Option<f32>,
+    /// Maximum lightmap page dimension (default 1024).
+    #[serde(default)]
+    pub max_size: Option<u32>,
+    /// Preview bake duration in seconds.
+    #[serde(default)]
+    pub seconds: Option<f32>,
+    /// Worker thread count (0 = auto).
+    #[serde(default)]
+    pub threads: Option<usize>,
+    /// Constant sky RGB triplet (`R,G,B`).
+    #[serde(default)]
+    pub sky: Option<String>,
+    /// Fast GPU preview bake profile (not allowed in release builds).
+    #[serde(default)]
+    pub preview: bool,
+}
+
+pub struct BakeLightmapsAction;
+
+impl Action for BakeLightmapsAction {
+    type Req = BakeLightmapsReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "bake.lightmaps";
+    const CLI_PATH: &'static str = "bake lightmaps";
+    const SUMMARY: &'static str = "Bake authored static lighting";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: false,
+        variadic: false,
+    }];
+    const LAUNCHER_INPUT_INDEX: Option<usize> = Some(0);
+
+    fn run(
+        &self,
+        ctx: &ProjectCtx,
+        req: BakeLightmapsReq,
+    ) -> Result<ActionOutput<Value>, OgCliError> {
+        let project = match req.input.as_deref() {
+            Some(p) => ctx.resolve_caller_path(p),
+            None => ctx
+                .root
+                .clone()
+                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+        };
+        let sky = match req.sky.as_deref() {
+            None => Vec3::new(0.25, 0.3, 0.38),
+            Some(v) => {
                 let c: Vec<f32> = v.split(',').filter_map(|x| x.parse().ok()).collect();
                 match c.as_slice() {
-                    [r, g, b] => {
-                        o.sky = Vec3::new(*r, *g, *b);
-                        true
+                    [r, g, b] => Vec3::new(*r, *g, *b),
+                    _ => {
+                        return Err(OgCliError::new(
+                            "CLI_INVALID_ARGS",
+                            format!("bad value `{v}` for --sky. {USAGE}"),
+                        ));
                     }
-                    _ => false,
                 }
             }
-            _ if a.starts_with('-') => {
-                eprintln!("og bake lightmaps: unknown option `{a}`. {USAGE}");
-                return ExitCode::from(2);
-            }
-            _ => {
-                o.project = a.to_string();
-                true
-            }
         };
-        if !ok {
-            eprintln!("og bake lightmaps: bad value `{v}` for {a}. {USAGE}");
-            return ExitCode::from(2);
-        }
-        i += if flag { 2 } else { 1 };
-    }
-    match bake(&o) {
-        Ok(()) => {
-            println!(
-                "{}",
-                serde_json::json!({"target":"lightmaps","project":o.project,"scene":o.scene,"samples":o.samples,"bounces":o.bounces})
-            );
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("og bake lightmaps: {e}");
-            ExitCode::FAILURE
-        }
+        let o = Options {
+            project: project.display().to_string(),
+            samples: req.samples.map(|n| n.max(1)).unwrap_or(256),
+            bounces: req.bounces.unwrap_or(3),
+            texels: req.texels_per_metre.unwrap_or(16.0),
+            max_size: req.max_size.unwrap_or(1024),
+            sky,
+            preview: req.preview,
+            seconds: req.seconds.unwrap_or(0.0),
+            threads: req.threads.unwrap_or(0),
+            scene: req.scene,
+        };
+        bake(&o).map_err(|e| OgCliError::new("CLI_BAKE_ERROR", e))?;
+        let payload = serde_json::json!({
+            "target": "lightmaps",
+            "project": o.project,
+            "scene": o.scene,
+            "samples": o.samples,
+            "bounces": o.bounces,
+        });
+        let human = payload.to_string();
+        Ok(ActionOutput::new(stamp_ok(payload, true)).with_human(human))
     }
 }
 
