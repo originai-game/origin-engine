@@ -24,6 +24,9 @@ pub(super) struct Bloom {
     levels: Vec<Level>,
     half_uniform: Option<wgpu::Buffer>,
     half_group0: Option<wgpu::BindGroup>,
+    /// The upload whose glow the levels hold: drawn from it again, the
+    /// glow is the same, and only its composite is drawn.
+    kept: Option<Uploaded>,
 }
 
 struct Level {
@@ -205,6 +208,7 @@ impl Bloom {
             levels: Vec::new(),
             half_uniform: None,
             half_group0: None,
+            kept: None,
         }
     }
 
@@ -226,6 +230,7 @@ impl Bloom {
             return;
         }
         self.size = size;
+        self.kept = None;
         self.levels.clear();
         let mut w = (size.0 / 2).max(2);
         let mut h = (size.1 / 2).max(2);
@@ -295,6 +300,16 @@ impl Bloom {
             return 0;
         }
         self.ensure_targets(cx.device, cx.queue, full_size);
+        // A filter group's result is drawn afresh each frame it is not
+        // kept; a glow that reads one is drawn again with it.
+        let key = paint.uploaded.filter(|_| {
+            !paint
+                .glow_runs
+                .iter()
+                .any(|r| matches!(r.bind, PaintBind::Group(_)))
+        });
+        let kept = key.is_some() && self.kept == key;
+        self.kept = None;
         let half_w = (full_size.0 / 2).max(2);
         let half_h = (full_size.1 / 2).max(2);
         if self.half_uniform.is_none() {
@@ -342,93 +357,99 @@ impl Bloom {
         };
 
         let mut draws = 0u32;
-        // 1) Rasterize only glowing quads into half-res linear HDR target.
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("ui paint emissive"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.levels[0].view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(emissive);
-            pass.set_bind_group(0, group0, &[]);
-            for r in &paint.glow_runs {
-                let bound = match r.bind {
-                    PaintBind::Glyphs(tier, page) => {
-                        let Some(p) = paint.glyph_pages[tier as usize].get(page as usize) else {
-                            continue;
-                        };
-                        &p.group
-                    }
-                    PaintBind::Group(k) => {
-                        let Some(g) = fx_results.get(k as usize).and_then(Option::as_ref) else {
-                            continue;
-                        };
-                        g
-                    }
-                    bind => (cx.group1)(bind),
-                };
-                pass.set_bind_group(1, bound, &[]);
-                pass.draw(0..6, r.first..r.first + r.count);
+        // The levels hold this upload's glow already: composite it again.
+        if !kept {
+            // 1) Rasterize only glowing quads into half-res linear HDR target.
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("ui paint emissive"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.levels[0].view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(emissive);
+                pass.set_bind_group(0, group0, &[]);
+                for r in &paint.glow_runs {
+                    let bound = match r.bind {
+                        PaintBind::Glyphs(tier, page) => {
+                            let Some(p) = paint.glyph_pages[tier as usize].get(page as usize)
+                            else {
+                                continue;
+                            };
+                            &p.group
+                        }
+                        PaintBind::Group(k) => {
+                            let Some(g) = fx_results.get(k as usize).and_then(Option::as_ref)
+                            else {
+                                continue;
+                            };
+                            g
+                        }
+                        bind => (cx.group1)(bind),
+                    };
+                    pass.set_bind_group(1, bound, &[]);
+                    pass.draw(0..6, r.first..r.first + r.count);
+                    draws += 1;
+                }
+            }
+            // 2) Downsample pyramid (0 -> 1 -> 2 -> 3).
+            for i in 0..LEVELS - 1 {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("ui bloom down"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.levels[i + 1].view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(down);
+                pass.set_bind_group(0, &self.levels[i].bind, &[]);
+                pass.draw(0..3, 0..1);
+                draws += 1;
+            }
+            // 3) Additive tent upsample (3 -> 2 -> 1 -> 0).
+            for i in (1..LEVELS).rev() {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("ui bloom up"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.levels[i - 1].view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(up);
+                pass.set_bind_group(0, &self.levels[i].bind, &[]);
+                pass.draw(0..3, 0..1);
                 draws += 1;
             }
         }
-        // 2) Downsample pyramid (0 -> 1 -> 2 -> 3).
-        for i in 0..LEVELS - 1 {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("ui bloom down"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.levels[i + 1].view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(down);
-            pass.set_bind_group(0, &self.levels[i].bind, &[]);
-            pass.draw(0..3, 0..1);
-            draws += 1;
-        }
-        // 3) Additive tent upsample (3 -> 2 -> 1 -> 0).
-        for i in (1..LEVELS).rev() {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("ui bloom up"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.levels[i - 1].view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(up);
-            pass.set_bind_group(0, &self.levels[i].bind, &[]);
-            pass.draw(0..3, 0..1);
-            draws += 1;
-        }
+        self.kept = key;
         // 4) Soft-knee HDR additive composite onto the UI target.
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

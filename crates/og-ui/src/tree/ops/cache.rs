@@ -39,9 +39,9 @@ pub(in crate::tree) const GROUP_STATES: u16 = {
 /// Bounded LRU capacity for per-class-string [`ClassMeta`] entries.
 const CLASS_META_CAP: usize = 2048;
 
-/// How many unreferenced inline-styled entries may remain cached before
-/// orphaned ones are evicted and their slot ids recycled.
-const INLINE_ORPHAN_CAP: usize = 64;
+/// How many unreferenced entries may remain cached before orphaned ones
+/// are evicted and their slot ids recycled.
+const ORPHAN_CAP: usize = 64;
 
 /// How many unreferenced `data-*` / `@container` context strings may remain
 /// cached before orphaned ones are evicted and their slot ids recycled.
@@ -59,12 +59,11 @@ pub struct Classes {
     /// Each entry's interaction states its record reads, and its records
     /// under the ones it reads, made the first time they are met.
     tracked: Vec<u16>,
-    /// Live `El::class` references to each entry; inline-styled entries
-    /// whose count drops to 0 are recycled once `orphan_styled` grows past
-    /// [`INLINE_ORPHAN_CAP`].
+    /// Live `El::class` references to each entry; entries whose count
+    /// drops to 0 are recycled once `orphans` grows past [`ORPHAN_CAP`].
     refs: Vec<u32>,
     free: Vec<u32>,
-    orphan_styled: Vec<u32>,
+    orphans: Vec<u32>,
     class_meta: FxHashMap<Box<str>, (ClassMeta, u64)>,
     class_meta_clock: u64,
     stated: FxHashMap<(u32, u16, u32), Record>,
@@ -244,27 +243,21 @@ impl Classes {
             return;
         };
         *r = r.saturating_sub(1);
-        if *r == 0
-            && !self.keys[i as usize].is_empty()
-            && !Self::split(&self.keys[i as usize]).1.is_empty()
-        {
-            self.orphan_styled.push(i);
-            if self.orphan_styled.len() > INLINE_ORPHAN_CAP {
+        if *r == 0 && !self.keys[i as usize].is_empty() {
+            self.orphans.push(i);
+            if self.orphans.len() > ORPHAN_CAP {
                 self.evict_orphans();
             }
         }
     }
 
     fn evict_orphans(&mut self) {
-        let keep = INLINE_ORPHAN_CAP / 2;
-        let drain_end = self.orphan_styled.len().saturating_sub(keep);
+        let keep = ORPHAN_CAP / 2;
+        let drain_end = self.orphans.len().saturating_sub(keep);
         let mut evicted: Vec<u32> = Vec::new();
-        for idx in self.orphan_styled.drain(..drain_end) {
+        for idx in self.orphans.drain(..drain_end) {
             let slot = idx as usize;
-            if self.refs[slot] == 0
-                && !self.keys[slot].is_empty()
-                && !Self::split(&self.keys[slot]).1.is_empty()
-            {
+            if self.refs[slot] == 0 && !self.keys[slot].is_empty() {
                 let key = std::mem::take(&mut self.keys[slot]);
                 self.index.remove(&key);
                 self.presence[slot] = [None, None];

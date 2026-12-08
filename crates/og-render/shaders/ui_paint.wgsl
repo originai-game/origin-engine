@@ -1244,10 +1244,15 @@ fn shade_paint(in: PaintOut, emissive: bool) -> vec4<f32> {
       }
       case 5u: {
         // Outer shadow: Evan Wallace separable 2D rounded-box shadow integral.
+        // Under the box the shadow is wholly hidden: skip its integral.
         let body = edge(sd_shaped_box(in.local, half, q.r, corner_byte), scale);
-        let cov = box_shadow_cov(in.local - q.p.xy, half + vec2<f32>(q.p.w), grown(q.r, q.p.w), corner_byte, q.p.z, scale);
-        a *= cov * (1.0 - body) * radial_wipe(in.local - q.p.xy, q.w, scale);
-        dither = true;
+        if (body >= 1.0) {
+          cut = true;
+        } else {
+          let cov = box_shadow_cov(in.local - q.p.xy, half + vec2<f32>(q.p.w), grown(q.r, q.p.w), corner_byte, q.p.z, scale);
+          a *= cov * (1.0 - body) * radial_wipe(in.local - q.p.xy, q.w, scale);
+          dither = true;
+        }
       }
       case 6u: {
         // Inset shadow: Evan Wallace separable 2D integral inside shaped box.

@@ -65,6 +65,25 @@ impl Tree {
     /// along X and Y, including overflowing descendants and negative/RTL
     /// overflow past the start edge (`min_offset <= [0, 0] <= max_offset`).
     pub(in crate::tree) fn scroll_bounds(&self, e: u32) -> ([f32; 2], [f32; 2]) {
+        // Bounds move only when layout or a batch does: a wheel event or a
+        // fling frame reads them several times between the two.
+        if self.arena.is_dirty() {
+            return self.find_scroll_bounds(e);
+        }
+        let rev = self.arena.rev();
+        if let Some(&(at, min_off, max_off)) = self.scroll_bounds_memo.borrow().get(&e)
+            && at == rev
+        {
+            return (min_off, max_off);
+        }
+        let (min_off, max_off) = self.find_scroll_bounds(e);
+        self.scroll_bounds_memo
+            .borrow_mut()
+            .insert(e, (rev, min_off, max_off));
+        (min_off, max_off)
+    }
+
+    fn find_scroll_bounds(&self, e: u32) -> ([f32; 2], [f32; 2]) {
         let node = self.els[e as usize].node;
         let b = self.arena.box_of(node);
         if self.input.per(e).is_some_and(|p| p.input && p.multiline) {

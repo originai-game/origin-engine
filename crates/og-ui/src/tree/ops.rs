@@ -70,6 +70,7 @@ pub(in crate::tree) use scroll::ScrollParts;
 
 impl Tree {
     fn apply_ops(&mut self, ops: &[UiOp]) -> Result<(), String> {
+        self.scroll_bounds_memo.get_mut().clear();
         // Nodes whose `cue` or `cueKey` changed in this batch: `(el, cue_changed, key_changed)`.
         let mut cue_candidates: Vec<(u32, bool, bool)> = Vec::new();
         for op in ops {
@@ -1433,6 +1434,7 @@ impl Tree {
     /// `RotateRad`, `Opacity`) and `<Scroll>` `SetContentClass` execute with zero
     /// intermediate string allocations.
     pub fn apply_patch_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.scroll_bounds_memo.get_mut().clear();
         use crate::ops_codec::{PatchOp, ScalarProp, decode_ops, to_wire_op};
         let v2_ops = decode_ops(bytes)?;
         let mut buffered: Vec<UiOp> = Vec::new();

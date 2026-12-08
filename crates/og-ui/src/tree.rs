@@ -379,6 +379,9 @@ pub struct Tree {
     /// The theme colours toned icons have asked for, by role, resolved
     /// once a resolver ([`Tree::tone`]).
     tone_colors: std::cell::RefCell<std::collections::HashMap<Box<str>, Rgba>>,
+    /// Each scroller's [`Tree::scroll_bounds`], by element, as of the
+    /// arena revision it was found at; cleared by each op batch.
+    scroll_bounds_memo: std::cell::RefCell<rustc_hash::FxHashMap<u32, ScrollBounds>>,
 }
 
 /// What an element passes down in a frame, as motion shows it: its
@@ -440,6 +443,10 @@ pub type Textures = Box<dyn Fn(f64) -> (u32, [f32; 2])>;
 /// Resolves an IDL TSX material binding against the host's loaded assets.
 pub type Materials =
     Box<dyn Fn(&og_api::wire::UiMaterialBinding) -> Result<og_draw::paint::PaintMaterial, String>>;
+
+/// A scroller's offset range `(min, max)`, as of the arena revision it
+/// was found at ([`Tree::scroll_bounds`]).
+type ScrollBounds = (u64, [f32; 2], [f32; 2]);
 
 impl Default for Tree {
     fn default() -> Self {
@@ -652,6 +659,7 @@ impl Tree {
             caret_blink: true,
             effects: Default::default(),
             tone_colors: Default::default(),
+            scroll_bounds_memo: Default::default(),
             missing: Vec::new(),
             warnings: Vec::new(),
             warned_layers: Vec::new(),

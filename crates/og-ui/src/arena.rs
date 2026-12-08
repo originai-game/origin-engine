@@ -555,8 +555,23 @@ impl Arena {
     }
 
     /// Puts `id` under `parent`, before its child `before` (or last when
-    /// `before` is none or not its child); a node elsewhere moves.
+    /// `before` is none or not its child); a node elsewhere moves. A node
+    /// already there changes nothing.
     pub fn attach(&mut self, id: Id, parent: Id, before: Option<Id>) {
+        if self.nodes[id as usize].parent == parent {
+            let kids = &self.nodes[parent as usize].children;
+            let next = before
+                .and_then(|b| kids.iter().position(|&c| c == b))
+                .map_or(NONE, |at| kids[at]);
+            let after = kids
+                .iter()
+                .position(|&c| c == id)
+                .and_then(|at| kids.get(at + 1).copied())
+                .unwrap_or(NONE);
+            if after == next {
+                return;
+            }
+        }
         self.detach(id);
         let kids = &mut self.nodes[parent as usize].children;
         let at = before
