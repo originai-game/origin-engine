@@ -91,6 +91,8 @@ impl HostState {
         let mut sub = self.ctx.clone();
         sub.json = true;
         sub.fields = None;
+        sub.stream_to_stdout = false;
+        sub.event_sink = None;
         sub
     }
 

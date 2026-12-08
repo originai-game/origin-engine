@@ -91,7 +91,15 @@ pub fn dispatch_action_json(
         ));
     }
     match action {
-        RegisteredAction::Typed(typed) => typed.run_json(ctx, args),
+        RegisteredAction::Typed(typed) => {
+            if let Some(root) = confine {
+                let mut confined = ctx.clone();
+                confined.confine_root = Some(root.to_path_buf());
+                typed.run_json(&confined, args)
+            } else {
+                typed.run_json(ctx, args)
+            }
+        }
         RegisteredAction::Legacy(spec) => invoke_legacy(spec, ctx, args, false, confine),
     }
 }

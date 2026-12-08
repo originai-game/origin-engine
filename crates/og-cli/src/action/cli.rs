@@ -7,12 +7,17 @@
 //!   JSON stream decoding so concurrent MCP / Code Mode calls never collide.
 
 use crate::action::registry::{self, LegacySpec, OptionKind, RegisteredAction};
-use crate::action::{ActionOutput, ErasedAction, FieldMask, ProjectCtx, Scope};
+use crate::action::subprocess::{read_json_stream, read_stderr_stream};
+use crate::action::{
+    ActionOutput, ErasedAction, FieldMask, ProjectCtx, Scope, is_pure_bool_schema,
+    resolve_schema_ref, schema_has_type,
+};
 use crate::output_error::OgCliError;
 use serde_json::{Map, Value, json};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::Arc;
 
 const INNER_ARG: &str = "__og_inner";
 const CONFINED_ENV: &str = "OG_CONFINED_ROOT";
@@ -112,17 +117,27 @@ pub fn og_executable() -> PathBuf {
 fn dispatch_typed_cli(action: &'static dyn ErasedAction, rest: &[&str]) -> ExitCode {
     let json_flag = rest.contains(&"--json");
     let parsed = parse_typed_cli_args(action, rest);
-    let (ctx, raw) = match parsed {
+    let (mut ctx, raw) = match parsed {
         Ok(pair) => pair,
         Err(err) => return emit_typed_error(action.cli_path(), json_flag, err),
     };
+    ctx.stream_to_stdout = true;
+    if ctx.json && ctx.fields.is_none() {
+        ctx.event_sink = Some(Arc::new(|ev: &Value| {
+            let mut out = io::stdout();
+            let _ = writeln!(out, "{ev}");
+            let _ = out.flush();
+        }));
+    }
     match action.run_json(&ctx, raw) {
         Ok(out) => {
             if ctx.json {
                 for ev in &out.events {
                     println!("{ev}");
                 }
-                println!("{}", out.data);
+                if !out.terminal_emitted {
+                    println!("{}", out.data);
+                }
             } else if let Some(human) = out.human {
                 if human.ends_with('\n') || human.is_empty() {
                     print!("{human}");
@@ -172,7 +187,17 @@ fn parse_typed_cli_args(
     while i < rest.len() {
         let tok = rest[i];
         if tok == "--" {
-            positionals.extend(rest[i + 1..].iter().map(|s| (*s).to_owned()));
+            if action.accepts_passthrough() {
+                let tail: Vec<Value> = rest[i + 1..]
+                    .iter()
+                    .map(|s| Value::String((*s).to_owned()))
+                    .collect();
+                let key = resolve_schema_key(props, "passthrough")
+                    .unwrap_or_else(|| "passthrough".to_owned());
+                map.insert(key, Value::Array(tail));
+            } else {
+                positionals.extend(rest[i + 1..].iter().map(|s| (*s).to_owned()));
+            }
             break;
         }
         match tok {
@@ -183,7 +208,7 @@ fn parse_typed_cli_args(
                     map.insert(key, Value::Bool(true));
                 }
             }
-            "--project" => {
+            "--project" if resolve_schema_key(props, "project").is_none() => {
                 let val = rest.get(i + 1).ok_or_else(|| {
                     OgCliError::new("CLI_INVALID_ARGS", "--project requires a directory")
                 })?;
@@ -202,7 +227,7 @@ fn parse_typed_cli_args(
                 );
                 i += 1;
             }
-            "--input" => {
+            "--input" if resolve_schema_key(props, "input").is_none() => {
                 let val = rest.get(i + 1).ok_or_else(|| {
                     OgCliError::new("CLI_INVALID_ARGS", "--input requires JSON, @file, or -")
                 })?;
@@ -218,7 +243,7 @@ fn parse_typed_cli_args(
                 if let Some(negated) = name_part.strip_prefix("no-")
                     && resolve_schema_key(props, name_part).is_none()
                     && let Some(key) = resolve_schema_key(props, negated)
-                    && is_bool_prop(&props[&key])
+                    && is_pure_bool_schema(&schema, &props[&key])
                 {
                     map.insert(key, Value::Bool(false));
                     i += 1;
@@ -231,7 +256,7 @@ fn parse_typed_cli_args(
                     ));
                 };
                 let prop = &props[&key];
-                if is_bool_prop(prop) {
+                if is_pure_bool_schema(&schema, prop) {
                     let b = match inline_val {
                         None => true,
                         Some("true" | "1") => true,
@@ -244,6 +269,20 @@ fn parse_typed_cli_args(
                         }
                     };
                     map.insert(key, Value::Bool(b));
+                } else if is_bool_or_string_prop(&schema, prop) {
+                    let val = match inline_val {
+                        Some("true") => Value::Bool(true),
+                        Some("false") => Value::Bool(false),
+                        Some(v) => Value::String(v.to_owned()),
+                        None => match rest.get(i + 1) {
+                            Some(next) if !next.starts_with('-') => {
+                                i += 1;
+                                Value::String((*next).to_owned())
+                            }
+                            _ => Value::Bool(true),
+                        },
+                    };
+                    map.insert(key, val);
                 } else {
                     let val_str = match inline_val {
                         Some(v) => v,
@@ -258,8 +297,12 @@ fn parse_typed_cli_args(
                             next
                         }
                     };
-                    let coerced = coerce_schema_value(name_part, val_str, prop)?;
-                    if is_array_prop(prop) {
+                    if schema_has_type(&schema, prop, "array") {
+                        let item_schema = array_items_schema(&schema, prop);
+                        let coerced = match item_schema {
+                            Some(item) => coerce_schema_value(&schema, name_part, val_str, item)?,
+                            None => Value::String(val_str.to_owned()),
+                        };
                         match map.get_mut(&key) {
                             Some(Value::Array(arr)) => arr.push(coerced),
                             _ => {
@@ -267,6 +310,7 @@ fn parse_typed_cli_args(
                             }
                         }
                     } else {
+                        let coerced = coerce_schema_value(&schema, name_part, val_str, prop)?;
                         map.insert(key, coerced);
                     }
                 }
@@ -309,7 +353,7 @@ fn parse_typed_cli_args(
             let val_str = &positionals[p_idx];
             p_idx += 1;
             let coerced = if let Some(prop) = props.get(&key) {
-                coerce_schema_value(spec.field, val_str, prop)?
+                coerce_schema_value(&schema, spec.field, val_str, prop)?
             } else {
                 Value::String(val_str.clone())
             };
@@ -399,28 +443,41 @@ fn kebab_to_camel(s: &str) -> String {
     out
 }
 
-fn schema_type_is(prop: &Value, expected: &str) -> bool {
-    match prop.get("type") {
-        Some(Value::String(t)) => t == expected,
-        Some(Value::Array(arr)) => arr.iter().any(|v| v.as_str() == Some(expected)),
-        _ => false,
+fn is_bool_or_string_prop(root: &Value, prop: &Value) -> bool {
+    schema_has_type(root, prop, "boolean") && schema_has_type(root, prop, "string")
+}
+
+fn array_items_schema<'a>(root: &'a Value, prop: &'a Value) -> Option<&'a Value> {
+    let prop = resolve_schema_ref(root, prop);
+    if let Some(items) = prop.get("items") {
+        return Some(items);
     }
+    for key in ["anyOf", "oneOf"] {
+        if let Some(branches) = prop.get(key).and_then(Value::as_array) {
+            for branch in branches {
+                if let Some(items) = array_items_schema(root, branch) {
+                    return Some(items);
+                }
+            }
+        }
+    }
+    None
 }
 
-fn is_bool_prop(prop: &Value) -> bool {
-    schema_type_is(prop, "boolean")
-}
-
-fn is_array_prop(prop: &Value) -> bool {
-    schema_type_is(prop, "array")
-}
-
-fn coerce_schema_value(name: &str, raw: &str, prop: &Value) -> Result<Value, OgCliError> {
-    if schema_type_is(prop, "integer") {
+fn coerce_schema_value(
+    root: &Value,
+    name: &str,
+    raw: &str,
+    prop: &Value,
+) -> Result<Value, OgCliError> {
+    let resolved = resolve_schema_ref(root, prop);
+    if schema_has_type(root, resolved, "integer") && !schema_has_type(root, resolved, "string") {
         raw.parse::<i64>().map(Value::from).map_err(|_| {
             OgCliError::new("CLI_INVALID_ARGS", format!("--{name} requires an integer"))
         })
-    } else if schema_type_is(prop, "number") {
+    } else if schema_has_type(root, resolved, "number")
+        && !schema_has_type(root, resolved, "string")
+    {
         raw.parse::<f64>()
             .ok()
             .filter(|v| v.is_finite())
@@ -429,7 +486,7 @@ fn coerce_schema_value(name: &str, raw: &str, prop: &Value) -> Result<Value, OgC
             .ok_or_else(|| {
                 OgCliError::new("CLI_INVALID_ARGS", format!("--{name} requires a number"))
             })
-    } else if schema_type_is(prop, "boolean") {
+    } else if is_pure_bool_schema(root, resolved) {
         match raw {
             "true" | "1" => Ok(Value::Bool(true)),
             "false" | "0" => Ok(Value::Bool(false)),
@@ -438,8 +495,13 @@ fn coerce_schema_value(name: &str, raw: &str, prop: &Value) -> Result<Value, OgC
                 format!("--{name} requires true or false"),
             )),
         }
-    } else if schema_type_is(prop, "object")
-        || (prop.get("type").is_none() && (raw.starts_with('{') || raw.starts_with('[')))
+    } else if (schema_has_type(root, resolved, "object")
+        && !schema_has_type(root, resolved, "string"))
+        || (resolved.get("type").is_none()
+            && resolved.get("anyOf").is_none()
+            && resolved.get("oneOf").is_none()
+            && resolved.get("enum").is_none()
+            && (raw.starts_with('{') || raw.starts_with('[')))
     {
         serde_json::from_str(raw)
             .map_err(|e| OgCliError::new("CLI_INVALID_ARGS", format!("--{name} must be JSON: {e}")))
@@ -862,119 +924,6 @@ fn err_h_unwrap(res: std::thread::Result<Result<String, String>>) -> Result<Stri
 
 fn exit_code_u8(code: ExitCode) -> u8 {
     if code == ExitCode::SUCCESS { 0 } else { 1 }
-}
-
-fn read_json_stream(
-    mut reader: impl Read,
-    live: bool,
-) -> Result<(Vec<Value>, String, bool), String> {
-    let mut pending = Vec::new();
-    let mut buf = [0u8; 8192];
-    let mut values: Vec<Value> = Vec::new();
-    let mut pending_last: Option<(Value, bool)> = None;
-    let mut diag = String::new();
-
-    let flush_pending =
-        |pending_last: &mut Option<(Value, bool)>, values: &mut Vec<Value>| -> Result<(), String> {
-            if let Some((prev, sent)) = pending_last.take() {
-                if live && !sent {
-                    let mut stdout = io::stdout();
-                    writeln!(stdout, "{prev}").map_err(|e| e.to_string())?;
-                    stdout.flush().map_err(|e| e.to_string())?;
-                } else if !live {
-                    values.push(prev);
-                }
-            }
-            Ok(())
-        };
-
-    loop {
-        let count = match reader.read(&mut buf) {
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            res => res.map_err(|e| e.to_string())?,
-        };
-        let eof = count == 0;
-        pending.extend_from_slice(&buf[..count]);
-
-        loop {
-            let start = pending
-                .iter()
-                .position(|b| !b.is_ascii_whitespace())
-                .unwrap_or(pending.len());
-            pending.drain(..start);
-            if pending.is_empty() {
-                break;
-            }
-            let mut de = serde_json::Deserializer::from_slice(&pending).into_iter::<Value>();
-            match de.next() {
-                Some(Ok(val)) => {
-                    let consumed = de.byte_offset();
-                    if consumed == pending.len() && val.is_number() && !eof {
-                        break;
-                    }
-                    flush_pending(&mut pending_last, &mut values)?;
-                    let wrapped = match val {
-                        Value::Object(_) => val,
-                        Value::Array(_) => json!({ "items": val }),
-                        _ => json!({ "value": val }),
-                    };
-                    let sent =
-                        live && (wrapped.get("event").is_some() || wrapped.get("ok").is_some());
-                    if sent {
-                        let mut stdout = io::stdout();
-                        writeln!(stdout, "{wrapped}").map_err(|e| e.to_string())?;
-                        stdout.flush().map_err(|e| e.to_string())?;
-                    }
-                    pending_last = Some((wrapped, sent));
-                    pending.drain(..consumed);
-                    continue;
-                }
-                Some(Err(e)) if e.is_eof() && !eof => break,
-                _ => {}
-            }
-            let end = match pending.iter().position(|b| *b == b'\n') {
-                Some(idx) => idx + 1,
-                None if eof => pending.len(),
-                None => break,
-            };
-            diag.push_str(&String::from_utf8_lossy(&pending[..end]));
-            if eof && pending[end - 1] != b'\n' {
-                diag.push('\n');
-            }
-            pending.drain(..end);
-        }
-        if eof {
-            break;
-        }
-    }
-
-    let mut last_sent = false;
-    if let Some((last, sent)) = pending_last.take() {
-        values.push(last);
-        last_sent = sent;
-    }
-    Ok((values, diag, last_sent))
-}
-
-fn read_stderr_stream(mut reader: impl Read, live: bool) -> Result<String, String> {
-    let mut buf = [0u8; 8192];
-    let mut out = Vec::new();
-    loop {
-        let count = match reader.read(&mut buf) {
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            res => res.map_err(|e| e.to_string())?,
-        };
-        if count == 0 {
-            break;
-        }
-        out.extend_from_slice(&buf[..count]);
-        if live {
-            let mut stderr = io::stderr();
-            let _ = stderr.write_all(&buf[..count]);
-            let _ = stderr.flush();
-        }
-    }
-    Ok(String::from_utf8_lossy(&out).into_owned())
 }
 
 fn normalize_legacy_keys(spec: &LegacySpec, values: &mut Map<String, Value>) {

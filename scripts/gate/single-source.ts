@@ -345,17 +345,27 @@ function parseActionRegistryFlags(root: string, registryText: string): Set<strin
     flags.add(`--${m[1]!}`);
   }
 
-  // Typed `*Req` struct fields in action/, codemode/, and commands/experiment.rs.
+  // Typed `*Req` struct fields in action/, codemode/, and commands/.
   const reqFiles = [
     ...walkFiles(join(root, "crates/og-cli/src/action"), ".rs"),
     ...walkFiles(join(root, "crates/og-cli/src/codemode"), ".rs"),
-    join(root, "crates/og-cli/src/commands/experiment.rs"),
+    ...walkFiles(join(root, "crates/og-cli/src/commands"), ".rs"),
   ].filter((p) => existsSync(p));
   for (const file of reqFiles) {
     const src = stripRustCfgTest(readFileSync(file, "utf8"));
     for (const sm of src.matchAll(/\bpub\s+struct\s+[A-Za-z0-9_]+Req\s*\{([\s\S]*?)\}/g)) {
-      for (const fm of sm[1]!.matchAll(/\bpub\s+([a-z][a-z0-9_]*)\s*:/g)) {
-        flags.add(`--${fm[1]!.replaceAll("_", "-")}`);
+      const body = sm[1]!;
+      for (const fm of body.matchAll(
+        /(?:#\[serde\([^\]]*rename\s*=\s*"([^"]+)"[^\]]*\)\][\s\S]*?)?\bpub\s+([a-z][a-z0-9_]*)\s*:/g,
+      )) {
+        flags.add(`--${fm[2]!.replaceAll("_", "-")}`);
+        if (fm[1]) {
+          const kebab = fm[1]
+            .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+            .replaceAll("_", "-")
+            .toLowerCase();
+          flags.add(`--${kebab}`);
+        }
       }
     }
   }

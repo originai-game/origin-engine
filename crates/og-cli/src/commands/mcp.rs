@@ -311,6 +311,7 @@ fn dispatch_tool(name: &str, args: &Map<String, Value>) -> Result<ToolExec, OgCl
                 warnings: out.warnings,
                 events: out.events,
                 human: out.human,
+                terminal_emitted: out.terminal_emitted,
                 exit_code: out.exit_code,
             }
         }

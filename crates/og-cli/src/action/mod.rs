@@ -11,14 +11,29 @@ pub mod dispatch;
 pub mod fields;
 pub mod registry;
 pub mod schema;
+pub mod subprocess;
 
 pub use fields::FieldMask;
 
 use crate::output_error::OgCliError;
-use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
-use serde::{Serialize, de::DeserializeOwned};
+use og_core::reflect::source::{
+    InputSchema,
+    schemars::{self, JsonSchema},
+};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
+use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// Optional-value CLI flag that accepts either a bare flag (`true`) or an
+/// explicit string path (e.g. `og cook --report [path]`).
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum BoolOrString {
+    Bool(bool),
+    Path(String),
+}
 
 /// Visibility/lifecycle classification of an action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,7 +44,7 @@ pub enum Scope {
 }
 
 /// Execution context passed explicitly to every action (thread-safe, no global CWD).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ProjectCtx {
     /// Resolved project root containing `og-project.json`, when applicable.
     pub root: Option<PathBuf>,
@@ -41,6 +56,27 @@ pub struct ProjectCtx {
     pub fields: Option<FieldMask>,
     /// Machine-readable JSON output requested.
     pub json: bool,
+    /// Optional filesystem confinement root (set by MCP/Code Mode).
+    pub confine_root: Option<PathBuf>,
+    /// True when executing directly from CLI and streaming output to stdout/stderr.
+    pub stream_to_stdout: bool,
+    /// Optional live NDJSON event sink (CLI `--json` without `--fields`).
+    pub event_sink: Option<Arc<dyn Fn(&Value) + Send + Sync>>,
+}
+
+impl fmt::Debug for ProjectCtx {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProjectCtx")
+            .field("root", &self.root)
+            .field("caller_cwd", &self.caller_cwd)
+            .field("dry_run", &self.dry_run)
+            .field("fields", &self.fields)
+            .field("json", &self.json)
+            .field("confine_root", &self.confine_root)
+            .field("stream_to_stdout", &self.stream_to_stdout)
+            .field("has_event_sink", &self.event_sink.is_some())
+            .finish()
+    }
 }
 
 impl ProjectCtx {
@@ -58,7 +94,24 @@ impl ProjectCtx {
             dry_run,
             fields,
             json,
+            confine_root: None,
+            stream_to_stdout: false,
+            event_sink: None,
         })
+    }
+
+    /// Emit a pre-terminal NDJSON event: streams live when CLI `--json` has an
+    /// active `event_sink`, otherwise buffers into `buffer` for `ActionOutput.events`.
+    pub fn emit_event(&self, event: &Value, buffer: &mut Vec<Value>) {
+        if self.stream_to_stdout
+            && self.json
+            && self.fields.is_none()
+            && let Some(sink) = &self.event_sink
+        {
+            sink(event);
+        } else {
+            buffer.push(event.clone());
+        }
     }
 
     /// Returns the explicit project root or fails cleanly if no `og-project.json` exists.
@@ -121,6 +174,8 @@ pub struct ActionOutput<T> {
     pub events: Vec<Value>,
     /// Optional raw stdout text to emit in human (non-`--json`) CLI mode.
     pub human: Option<String>,
+    /// True when the terminal JSON line was already streamed live to stdout.
+    pub terminal_emitted: bool,
     /// Exit code override (defaults to 0 on Ok).
     pub exit_code: u8,
 }
@@ -133,8 +188,14 @@ impl<T> ActionOutput<T> {
             warnings: Vec::new(),
             events: Vec::new(),
             human: None,
+            terminal_emitted: false,
             exit_code: 0,
         }
+    }
+
+    pub fn with_terminal_emitted(mut self, emitted: bool) -> Self {
+        self.terminal_emitted = emitted;
+        self
     }
 
     pub fn with_images(mut self, paths: impl IntoIterator<Item = PathBuf>) -> Self {
@@ -187,6 +248,8 @@ pub trait Action: Sync {
     const BLOCKING: bool = false;
     /// Optional launcher `project-inputs.json` positional index for project directory input.
     const LAUNCHER_INPUT_INDEX: Option<usize> = None;
+    /// Whether `-- <args...>` after the separator populates a `passthrough` string array.
+    const ACCEPTS_PASSTHROUGH: bool = false;
 
     fn run(&self, ctx: &ProjectCtx, req: Self::Req)
     -> Result<ActionOutput<Self::Resp>, OgCliError>;
@@ -201,6 +264,7 @@ pub trait ErasedAction: Sync {
     fn positionals(&self) -> &'static [PositionalArg];
     fn blocking(&self) -> bool;
     fn launcher_input_index(&self) -> Option<usize>;
+    fn accepts_passthrough(&self) -> bool;
     fn input_schema(&self) -> Value;
     fn output_schema(&self) -> Value;
     fn run_json(&self, ctx: &ProjectCtx, raw: Value) -> Result<ActionOutput<Value>, OgCliError>;
@@ -230,6 +294,9 @@ impl<A: Action> ErasedAction for TypedAction<A> {
     fn launcher_input_index(&self) -> Option<usize> {
         A::LAUNCHER_INPUT_INDEX
     }
+    fn accepts_passthrough(&self) -> bool {
+        A::ACCEPTS_PASSTHROUGH
+    }
     fn input_schema(&self) -> Value {
         InputSchema::<A::Req>::new()
             .map(|s| s.document().clone())
@@ -258,18 +325,82 @@ impl<A: Action> ErasedAction for TypedAction<A> {
             warnings: out.warnings,
             events: out.events,
             human: out.human,
+            terminal_emitted: out.terminal_emitted,
             exit_code: out.exit_code,
         })
     }
 }
 
-/// Extract the top-level boolean flag names from a JSON Schema object.
+/// Convert a camelCase or snake_case schema property name to CLI kebab-case.
+pub fn prop_to_kebab(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 4);
+    for (idx, ch) in name.chars().enumerate() {
+        if ch == '_' {
+            out.push('-');
+        } else if ch.is_ascii_uppercase() {
+            if idx > 0 {
+                out.push('-');
+            }
+            out.push(ch.to_ascii_lowercase());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+pub(crate) fn resolve_schema_ref<'a>(root: &'a Value, prop: &'a Value) -> &'a Value {
+    let mut cur = prop;
+    for _ in 0..8 {
+        if let Some(reference) = cur.get("$ref").and_then(Value::as_str)
+            && let Some(pointer) = reference.strip_prefix('#')
+            && let Some(target) = root.pointer(pointer)
+        {
+            cur = target;
+            continue;
+        }
+        break;
+    }
+    cur
+}
+
+pub(crate) fn schema_has_type(root: &Value, prop: &Value, expected: &str) -> bool {
+    let prop = resolve_schema_ref(root, prop);
+    match prop.get("type") {
+        Some(Value::String(t)) if t == expected => return true,
+        Some(Value::Array(arr)) if arr.iter().any(|v| v.as_str() == Some(expected)) => return true,
+        _ => {}
+    }
+    for key in ["anyOf", "oneOf"] {
+        if let Some(branches) = prop.get(key).and_then(Value::as_array)
+            && branches
+                .iter()
+                .any(|branch| schema_has_type(root, branch, expected))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// True when a property accepts only booleans (or nullable booleans), not unions
+/// like `BoolOrString`.
+pub(crate) fn is_pure_bool_schema(root: &Value, prop: &Value) -> bool {
+    schema_has_type(root, prop, "boolean")
+        && !schema_has_type(root, prop, "string")
+        && !schema_has_type(root, prop, "integer")
+        && !schema_has_type(root, prop, "number")
+        && !schema_has_type(root, prop, "array")
+        && !schema_has_type(root, prop, "object")
+}
+
+/// Extract the top-level pure boolean flag names (in CLI kebab-case) from a JSON Schema.
 pub fn schema_boolean_flags(schema: &Value) -> Vec<String> {
     let mut flags = Vec::new();
     if let Some(props) = schema.get("properties").and_then(Value::as_object) {
         for (name, prop) in props {
-            if prop.get("type").and_then(Value::as_str) == Some("boolean") {
-                flags.push(name.replace('_', "-"));
+            if is_pure_bool_schema(schema, prop) {
+                flags.push(prop_to_kebab(name));
             }
         }
     }
