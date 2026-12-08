@@ -113,35 +113,6 @@ pub(super) fn unknown_classes(p: &Project, report: &mut Report) {
             continue;
         };
         let file = typescript_path(path.strip_prefix(&p.root).unwrap_or(&path));
-        // A `definePrimitive` slot's default classes resolve like any
-        // class (`crate::ui_slots`), in `.ts` files too.
-        for slot in crate::ui_slots::declared(&path, &text) {
-            let Some((class, at)) = slot.class else {
-                continue;
-            };
-            for u in classes.unknown(&class) {
-                let off = at as usize + class.find(&u).unwrap_or(0);
-                let before = &text[..off.min(text.len())];
-                let line = before.matches('\n').count() as u32 + 1;
-                let col = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) as u32 + 1;
-                let near = nearest_class(&u, &names, &mut classes)
-                    .map_or(String::new(), |n| format!(": use `{n}`"));
-                let message = format!(
-                    "unknown class `{u}` in the default classes of slot `{}`{near}",
-                    slot.key
-                );
-                report.raw.push_str(&format!(
-                    "{file}({line},{col}): error OG{UNKNOWN_CLASS}: {message}\n"
-                ));
-                report.diagnostics.push(Diagnostic {
-                    file: Some(file.clone()),
-                    line: Some(line),
-                    col: Some(col),
-                    code: UNKNOWN_CLASS,
-                    message,
-                });
-            }
-        }
         if path.extension().is_some_and(|e| e == "ts") {
             continue;
         }

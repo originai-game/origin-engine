@@ -186,9 +186,14 @@ impl<'a> Visit<'a> for Scan<'_> {
                         // attributes can exist without a JSX prop on this element.
                         if name.contains('[')
                             || frame.data.iter().any(|n| n == name)
-                            || matches!(name, "lit" | "clamped" | "occluded")
+                            || matches!(
+                                name,
+                                "lit" | "clamped" | "occluded" | "readonly" | "aiming" | "cancel"
+                            )
                             || name.starts_with("edge-")
                             || name.starts_with("dir-")
+                            || name.starts_with("side-")
+                            || name.starts_with("lod-")
                         {
                             continue;
                         }

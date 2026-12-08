@@ -746,7 +746,7 @@ impl ClassesCore {
             scanned_states |= st_bits;
             scanned_starting |= has_st;
             scanned_exit |= has_ex;
-            match class {
+            match utility {
                 // A number in its text rolls to a new one on its
                 // transition's curve (the tree's counts).
                 "transition-count" => {
@@ -855,6 +855,16 @@ impl ClassesCore {
                 .enumerate()
                 .find_map(|(i, prefix)| utility.strip_prefix(prefix).map(|n| (i, n)))
             else {
+                // A later `corner-*` clears any earlier `clip-*` in exact rule order.
+                if utility.starts_with("corner-") && !resources[4].0.is_empty() {
+                    let (names, stand) = &mut resources[4];
+                    names.push(Box::from("none"));
+                    if !variants.is_empty() {
+                        stand.push_str(variants);
+                        stand.push(':');
+                    }
+                    stand.push_str(&format!("z-[{}] ", names.len()));
+                }
                 rest.push_str(class);
                 rest.push(' ');
                 continue;
@@ -1762,5 +1772,55 @@ mod tests {
             c.unknown("text-stroke-outer-notacolor"),
             vec!["text-stroke-outer-notacolor"]
         );
+    }
+
+    #[test]
+    fn tailwind_overrides_and_variant_custom_utilities() {
+        let pack = crate::pack::Pack::new(&[crate::pack::Layer::default_pack()]);
+        let mut c = Classes::from_compiled(&pack.compiled_theme(false));
+        let env = Env::default();
+
+        // Variant prefixes on engine-custom utilities pass unknown() cleanly.
+        assert!(
+            c.unknown("hover:tilt motion-reduce:tilt-none md:stagger-40 data-active:glide-tab")
+                .is_empty()
+        );
+
+        // Per-corner and logical radii are cleared by later shorthand `rounded-none`.
+        assert_eq!(c.record("rounded-t-lg rounded-none", &env).skin.radius, [0.0; 4]);
+        assert_eq!(c.record("rounded-s-lg rounded-none", &env).skin.radius, [0.0; 4]);
+
+        // Later physical padding/inset clears earlier logical padding/inset.
+        let p = taffy::Style::from(&c.record("ps-4 p-0", &env).layout).padding;
+        assert_eq!(p.left, taffy::LengthPercentage::length(0.0));
+        let ins = taffy::Style::from(&c.record("start-4 inset-0", &env).layout).inset;
+        assert_eq!(ins.left, taffy::LengthPercentageAuto::length(0.0));
+
+        // Later non-interactive solid bg clears earlier gradient.
+        assert!(
+            c.record("bg-linear-to-b from-zinc-800 to-zinc-900 bg-amber-600", &env)
+                .skin
+                .gradient
+                .is_none()
+        );
+
+        // CSS `border-none` hides borders until `border-solid` restores them.
+        assert_eq!(
+            c.record("border-none border-solid border-2", &env).skin.border,
+            [2.0; 4]
+        );
+
+        // Later `corner-*` clears earlier `clip-*`, and vice versa.
+        assert_eq!(c.record("clip-hex corner-bevel", &env).skin.corner_shape, 2);
+        assert_eq!(
+            c.record("corner-bevel clip-hex", &env).skin.corner_shape,
+            super::clip_shape("hex").unwrap()
+        );
+
+        // `w-md` matches `max-w-md` container width (not hijacked by 32px icon size token).
+        let w = taffy::Style::from(&c.record("w-md", &env).layout).size.width;
+        let max_w = taffy::Style::from(&c.record("max-w-md", &env).layout).max_size.width;
+        assert_eq!(w, taffy::Dimension::length(360.0));
+        assert_eq!(max_w, taffy::LengthPercentageAuto::length(360.0));
     }
 }

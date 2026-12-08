@@ -656,14 +656,15 @@ fn state_backgrounds_show_over_gradients() {
     // A state that sets its own gradient keeps it.
     let s = pressed("bg-linear-to-b from-zinc-700 active:bg-zinc-600 active:from-zinc-500");
     assert_eq!(s.view.effects.as_ref().unwrap().background_images.len(), 1);
-    // A later plain color is not feedback.
+    // A later solid color utility (`md:bg-black`) replaces earlier gradients.
     let (s, _) = styled_with(
         "bg-linear-to-b from-zinc-700 active:bg-zinc-600 md:bg-black",
         ClassEnvironment::default(),
         (1024.0, 768.0),
         state::PRESSED,
     );
-    assert_eq!(s.view.effects.as_ref().unwrap().background_images.len(), 1);
+    assert!(s.view.effects.is_none());
+    assert_eq!(s.view.background_color, Color(0x00_00_00_ff));
     // Plain colors keep CSS's order: the gradient is drawn over them.
     let s = styled("bg-zinc-600 bg-linear-to-b from-zinc-700");
     assert_eq!(s.view.effects.as_ref().unwrap().background_images.len(), 1);

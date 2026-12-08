@@ -611,10 +611,6 @@ pub struct Skin {
     pub blend: u8,
     /// HDR emissive bloom gain (`glow-sm`/`glow`/`glow-lg`/`glow-xl`/`glow-[N]`); `0.0` none.
     pub glow: f32,
-    /// An SVG shape's fill and stroke paint, and its stroke's width.
-    pub paint: Rgba,
-    pub stroke: Rgba,
-    pub stroke_width: f32,
     pub image: Slice,
     /// Bits marking colours that read inherited `currentColor` (`Skin::CURRENT_*`).
     pub current: u16,
@@ -676,9 +672,6 @@ impl Default for Skin {
             opacity: 1.0,
             blend: 0,
             glow: 0.0,
-            paint: [0.0, 0.0, 0.0, 1.0],
-            stroke: [0.0; 4],
-            stroke_width: 1.0,
             image: Slice::default(),
             current: 0,
         }

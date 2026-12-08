@@ -627,8 +627,8 @@ impl Tree {
     /// An `Input`'s class: clean dark-stage field defaults followed by the game's
     /// own classes so author utilities always win.
     pub(in crate::tree) fn field_class(&mut self, e: u32) {
-        const INPUT_BASE: &str = "min-h-control px-3.5 py-2 rounded-lg bg-zinc-950/75 border border-white/12 text-zinc-100 text-base placeholder:text-zinc-500 focus:border-amber-400/60 aria-invalid:border-rose-400/70 disabled:opacity-45";
-        const AREA_BASE: &str = "min-h-24 px-3.5 py-2 rounded-lg bg-zinc-950/75 border border-white/12 text-zinc-100 text-base placeholder:text-zinc-500 focus:border-amber-400/60 aria-invalid:border-rose-400/70 disabled:opacity-45";
+        const INPUT_BASE: &str = "min-h-control px-3.5 py-2 rounded-lg bg-zinc-950/75 border border-white/12 text-zinc-100 text-base placeholder:text-zinc-500 focus:border-white/55 aria-invalid:border-rose-400/70 disabled:opacity-45";
+        const AREA_BASE: &str = "min-h-24 px-3.5 py-2 rounded-lg bg-zinc-950/75 border border-white/12 text-zinc-100 text-base placeholder:text-zinc-500 focus:border-white/55 aria-invalid:border-rose-400/70 disabled:opacity-45";
         let p = &self.input.per[e as usize];
         let base = if p.multiline { AREA_BASE } else { INPUT_BASE };
         let class = if p.own_class.is_empty() {
@@ -639,7 +639,6 @@ impl Tree {
         let old = self.els[e as usize].class;
         let new = self.classes.with(old, true, &class);
         self.swap_class(e, new);
-        self.input.per[e as usize].slot = "".into();
         self.mark_data_subtree(e);
         self.restyle(e);
     }

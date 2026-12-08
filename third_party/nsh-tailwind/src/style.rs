@@ -3953,6 +3953,20 @@ impl Style {
     }
 
     fn set_border_width(&mut self, sides: &[usize], w: Points) {
+        if sides.len() == 4 {
+            self.logical.border_width = [None; 2];
+            self.pending.border_logical = [None; 2];
+        } else {
+            for &side in sides {
+                if side == 3 {
+                    self.logical.border_width[0] = None;
+                    self.pending.border_logical[0] = None;
+                } else if side == 1 {
+                    self.logical.border_width[1] = None;
+                    self.pending.border_logical[1] = None;
+                }
+            }
+        }
         for &side in sides {
             self.pending.border_widths[side] = w;
             if !self.pending.border_hidden {
@@ -3983,6 +3997,17 @@ impl Style {
 
     fn set_border_color(&mut self, sides: &[usize], c: Option<Color>) {
         let c = c.unwrap_or(Color::BLACK);
+        if sides.len() == 4 {
+            self.logical.border_color = [None; 2];
+        } else {
+            for &side in sides {
+                if side == 3 {
+                    self.logical.border_color[0] = None;
+                } else if side == 1 {
+                    self.logical.border_color[1] = None;
+                }
+            }
+        }
         for &side in sides {
             self.view.borders.colors[side] = c;
         }
@@ -4109,6 +4134,11 @@ impl Style {
                 let ins = &mut l.inset;
                 *[&mut ins.top, &mut ins.right, &mut ins.bottom, &mut ins.left][side] = length;
                 self.pending.env.inset[side] = var;
+                if side == 3 {
+                    self.logical.inset[0] = None;
+                } else if side == 1 {
+                    self.logical.inset[1] = None;
+                }
             }
             (
                 K::Margin
@@ -4129,6 +4159,11 @@ impl Style {
                 for &side in edges(key) {
                     *[&mut m.top, &mut m.right, &mut m.bottom, &mut m.left][side] = length;
                     self.pending.env.margin[side] = var;
+                    if side == 3 {
+                        self.logical.margin[0] = None;
+                    } else if side == 1 {
+                        self.logical.margin[1] = None;
+                    }
                 }
             }
             (
@@ -4150,6 +4185,11 @@ impl Style {
                 for &side in edges(key) {
                     *[&mut p.top, &mut p.right, &mut p.bottom, &mut p.left][side] = length;
                     self.pending.env.padding[side] = var;
+                    if side == 3 {
+                        self.logical.padding[0] = None;
+                    } else if side == 1 {
+                        self.logical.padding[1] = None;
+                    }
                 }
             }
             (K::Gap, V::Lp(v)) => {

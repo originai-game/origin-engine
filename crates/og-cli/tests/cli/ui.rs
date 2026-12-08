@@ -475,29 +475,9 @@ fn check_reports_ui_correctness_errors_without_refusing_custom_styles() {
             None,
         ),
         (
-            "theme-owned and fine decorative lengths",
-            r#"<View class="min-h-touch top-xs w-full w-2/5 size-0 size-7 h-px w-[48px] max-w-[320px] top-[3px] p-3 gap-2 -translate-x-1/2" style={{height:43}} />"#,
+            "standard tailwind lengths",
+            r#"<View class="min-h-touch top-xs w-full w-2/5 w-52 size-44 w-[240px] max-w-[320px] top-[3px] p-3 gap-2 -translate-x-1/2" style={{height:200}} />"#,
             None,
-        ),
-        (
-            "oversized class length",
-            r#"<View class="p-3 w-52" />"#,
-            Some((9119, "w-52")),
-        ),
-        (
-            "oversized classList length",
-            r#"<View classList={{"size-44": true}} />"#,
-            Some((9119, "size-44")),
-        ),
-        (
-            "oversized bracket length",
-            r#"<View class="w-[240px]" />"#,
-            Some((9119, "w-[240px]")),
-        ),
-        (
-            "oversized style length",
-            "<View style={{backgroundColor:'#c84020',height:200}} />",
-            Some((9119, "height")),
         ),
         (
             "ignored style property",

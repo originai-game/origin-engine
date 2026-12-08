@@ -6,10 +6,9 @@ use std::path::Path;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, CallExpression, Comment, Declaration, Expression, ObjectPropertyKind, Program,
-    Statement, TSSignature, TSType,
+    Comment, Declaration, Expression, ObjectPropertyKind, Program, Statement,
+    TSInterfaceDeclaration, TSSignature, TSType,
 };
-use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
 
@@ -43,7 +42,6 @@ struct Component {
     props: Vec<Field>,
     /// The file's other interfaces and type literals the props name.
     rows: Vec<(String, Vec<Field>)>,
-    slots: BTreeSet<String>,
     panel: bool,
     fixtures: Vec<String>,
     mocks: Vec<String>,
@@ -123,30 +121,52 @@ fn fields(sigs: &[TSSignature], comments: &[Comment], src: &str) -> Vec<Field> {
         .collect()
 }
 
-/// The `packClass("Slot", "part", "variant")` calls under a file: each as
-/// `Slot.part` or `Slot.part.variant` (`…` for a variant chosen at run time).
-#[derive(Default)]
-struct Slots(BTreeSet<String>);
+/// Base interface names referenced in `interface X extends A, B`.
+fn interface_bases(i: &TSInterfaceDeclaration<'_>) -> Vec<String> {
+    i.extends
+        .iter()
+        .filter_map(|h| match &h.expression {
+            Expression::Identifier(id) => Some(id.name.to_string()),
+            _ => None,
+        })
+        .collect()
+}
 
-impl<'a> Visit<'a> for Slots {
-    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        if let Expression::Identifier(id) = &call.callee
-            && id.name == "packClass"
-        {
-            let words: Vec<String> = call
-                .arguments
-                .iter()
-                .map(|a| match a {
-                    Argument::StringLiteral(s) => s.value.display().to_string(),
-                    _ => "…".to_string(),
-                })
-                .collect();
-            if words.len() >= 2 {
-                self.0.insert(words.join("."));
+/// Flattens fields of `name` including any same-file `extends` bases (base fields first,
+/// child overrides winning on duplicate field names).
+fn resolve_fields(
+    name: &str,
+    types: &[(String, Vec<Field>)],
+    bases: &[(String, Vec<String>)],
+    visiting: &mut Vec<String>,
+) -> Vec<Field> {
+    if visiting.iter().any(|v| v == name) {
+        return Vec::new();
+    }
+    visiting.push(name.to_string());
+    let mut out: Vec<Field> = Vec::new();
+    if let Some((_, parents)) = bases.iter().find(|(n, _)| n == name) {
+        for parent in parents {
+            for f in resolve_fields(parent, types, bases, visiting) {
+                if let Some(existing) = out.iter_mut().find(|e| e.name == f.name) {
+                    *existing = f;
+                } else {
+                    out.push(f);
+                }
             }
         }
-        walk::walk_call_expression(self, call);
     }
+    if let Some((_, own)) = types.iter().find(|(n, _)| n == name) {
+        for f in own {
+            if let Some(existing) = out.iter_mut().find(|e| e.name == f.name) {
+                *existing = f.clone();
+            } else {
+                out.push(f.clone());
+            }
+        }
+    }
+    visiting.pop();
+    out
 }
 
 /// An exported `const`'s initializer, under `as const` and `satisfies`.
@@ -254,6 +274,7 @@ fn parse_component(
     let mut doc = String::new();
     let mut props_type = String::new();
     let mut types: Vec<(String, Vec<Field>)> = Vec::new();
+    let mut bases: Vec<(String, Vec<String>)> = Vec::new();
     for s in &program.body {
         let (decl, at) = match s {
             Statement::ExportDeclaration(e) => (&e.declaration, e.span.start),
@@ -284,6 +305,10 @@ fn parse_component(
                 }
             }
             Declaration::TSInterfaceDeclaration(i) => {
+                let b = interface_bases(i);
+                if !b.is_empty() {
+                    bases.push((i.id.name.to_string(), b));
+                }
                 types.push((i.id.name.to_string(), fields(&i.body.body, comments, src)));
             }
             Declaration::VariableDeclaration(v) => {
@@ -332,6 +357,10 @@ fn parse_component(
         if let Statement::TSInterfaceDeclaration(i) = s
             && !types.iter().any(|(n, _)| n.as_str() == i.id.name.as_str())
         {
+            let b = interface_bases(i);
+            if !b.is_empty() {
+                bases.push((i.id.name.to_string(), b));
+            }
             types.push((i.id.name.to_string(), fields(&i.body.body, comments, src)));
         }
         if let Statement::TSTypeAliasDeclaration(t) = s
@@ -341,25 +370,26 @@ fn parse_component(
             types.push((t.id.name.to_string(), fields(&l.members, comments, src)));
         }
     }
-    let props = types
-        .iter()
-        .position(|(n, _)| *n == props_type)
-        .map(|i| types.remove(i).1)
-        .unwrap_or_default();
+    let props = if props_type.is_empty() {
+        Vec::new()
+    } else {
+        let mut visiting = Vec::new();
+        resolve_fields(&props_type, &types, &bases, &mut visiting)
+    };
+    types.retain(|(n, _)| *n != props_type);
     // The row types the props name, in the order they first appear.
     let mut rows = Vec::new();
     for f in &props {
-        for (n, fs) in &types {
+        for (n, _) in &types {
             let named =
                 f.ty.split(|c: char| !(c.is_alphanumeric() || c == '_'))
                     .any(|w| w == n);
             if named && !rows.iter().any(|(r, _): &(String, Vec<Field>)| r == n) {
-                rows.push((n.clone(), fs.iter().map(Field::clone).collect()));
+                let mut visiting = Vec::new();
+                rows.push((n.clone(), resolve_fields(n, &types, &bases, &mut visiting)));
             }
         }
     }
-    let mut slots = Slots::default();
-    slots.visit_program(program);
     let panel = matches!(exported_const(program, "ground"), Some(Expression::StringLiteral(s)) if s.value == "panel");
     let keys = |name: &str| -> Vec<(String, String)> {
         let Some(Expression::ObjectExpression(o)) = exported_const(program, name) else {
@@ -388,7 +418,6 @@ fn parse_component(
         doc,
         props,
         rows,
-        slots: slots.0,
         panel,
         fixtures: keys("fixtures").into_iter().map(|(k, _)| k).collect(),
         mocks: keys("mocks").into_iter().map(|(k, _)| k).collect(),
@@ -613,10 +642,6 @@ pub fn entries(root: &Path) -> Result<Vec<(String, String)>, String> {
                     cell(&f.doc)
                 );
             }
-        }
-        if !c.slots.is_empty() {
-            let s: Vec<String> = c.slots.iter().map(|s| format!("`{s}`")).collect();
-            let _ = writeln!(out, "\nPack slots: {}.", s.join(", "));
         }
         if c.panel {
             out.push_str("\nA piece of a panel: drawn on a panel's ground.\n");

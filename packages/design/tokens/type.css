@@ -8,33 +8,33 @@
   --font-rounded: "Fredoka", "Instrument Sans", "Noto Sans SC", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
   /* `2xs` is the smallest label that still reads: a world nameplate's
      level, a card face's cost. */
-  --font-scale-2xs-size: 12px;
+  --font-scale-2xs-size: 10px;
   --font-scale-2xs-line-height: 14px;
-  --font-scale-xs-size: 14px;
-  --font-scale-xs-line-height: 18px;
-  --font-scale-meta-size: 15px;
-  --font-scale-meta-line-height: 20px;
-  --font-scale-caption-size: 15px;
-  --font-scale-caption-line-height: 20px;
-  --font-scale-sm-size: 16px;
-  --font-scale-sm-line-height: 22px;
+  --font-scale-xs-size: 12px;
+  --font-scale-xs-line-height: 16px;
+  --font-scale-meta-size: 13px;
+  --font-scale-meta-line-height: 18px;
+  --font-scale-caption-size: 13px;
+  --font-scale-caption-line-height: 18px;
+  --font-scale-sm-size: 14px;
+  --font-scale-sm-line-height: 20px;
   --font-scale-body-size: 16px;
   --font-scale-body-line-height: 22px;
   /* The text the root sets in --font-body: the body step's weight and line
      height (a pack may give a number instead). */
   --font-weight-body: var(--font-weight-regular);
   --line-height-body: var(--font-scale-body-line-height);
-  --font-scale-reading-size: 17px;
-  --font-scale-reading-line-height: 26px;
-  --font-scale-base-size: 18px;
-  --font-scale-base-line-height: 26px;
-  --font-scale-lg-size: 20px;
+  --font-scale-reading-size: 16px;
+  --font-scale-reading-line-height: 24px;
+  --font-scale-base-size: 16px;
+  --font-scale-base-line-height: 24px;
+  --font-scale-lg-size: 18px;
   --font-scale-lg-line-height: 28px;
-  --font-scale-xl-size: 22px;
+  --font-scale-xl-size: 20px;
   --font-scale-xl-line-height: 28px;
   --font-scale-xl-letter-spacing: 0em;
-  --font-scale-2xl-size: 26px;
-  --font-scale-2xl-line-height: 30px;
+  --font-scale-2xl-size: 24px;
+  --font-scale-2xl-line-height: 32px;
   --font-scale-2xl-letter-spacing: 0em;
   /* `title` is a menu row, a results figure or a HUD's leading number. */
   --font-scale-title-size: 28px;

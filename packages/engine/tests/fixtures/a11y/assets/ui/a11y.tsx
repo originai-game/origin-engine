@@ -31,7 +31,7 @@ function Switch(props: { label: string; on: boolean; onToggle: (e: UiEvent) => v
   return (
     <View class="flex-row items-center justify-between w-full min-h-touch gap-3" role="switch" tabIndex={0} checked={props.on} onPress={props.onToggle}>
       <Text>{props.label}</Text>
-      <View class="w-md p-0.5 rounded-capsule bg-tile data-on:bg-accent data-on:items-end" data-on={props.on}>
+      <View class="w-10 p-0.5 rounded-capsule bg-tile data-on:bg-accent data-on:items-end" data-on={props.on}>
         <View class="size-xs rounded-full bg-fg" />
       </View>
     </View>
@@ -43,7 +43,7 @@ function Volume(props: { label: string; value: number; onSet: (e: UiEvent, value
   const set = (e: UiEvent, v: number) => props.onSet(e, Math.min(1, Math.max(0, Math.round(v / STEP) * STEP)));
   return (
     <View class="flex-row items-center w-full gap-4">
-      <Text class="w-3xl">{props.label}</Text>
+      <Text class="w-32">{props.label}</Text>
       <View
         class="grow h-touch justify-center"
         role="slider"

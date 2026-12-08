@@ -179,9 +179,6 @@ pub(super) struct Per {
     pub undo: Vec<Snap>,
     pub redo: Vec<Snap>,
     pub last_edit: (Edit, f64),
-    /// The pack slot its class names (`@Component.slot[.variant]`, from
-    /// `packClass`, without the `@`): the scope of its sounds.
-    pub slot: Box<str>,
     /// `sound`: the pack event the node sounds when it first paints
     /// (empty: none, or sounded already).
     pub cue: Box<str>,
@@ -866,13 +863,7 @@ impl Tree {
         } else {
             0.0
         };
-        let per = self.input.per.get(e as usize);
-        let slot = per.map_or("", |p| &*p.slot);
-        let bare = slot
-            .rsplit_once('.')
-            .map(|x| x.0)
-            .filter(|b| b.contains('.'));
-        let scopes = [Some(slot).filter(|s| !s.is_empty()), bare, Some("")];
+        let scopes = [Some("")];
         if !self.input.sounds.is_empty() {
             let table = &self.input.sounds;
             let cue = std::iter::successors(Some(event), |ev| crate::pack::sound_fallback(ev))

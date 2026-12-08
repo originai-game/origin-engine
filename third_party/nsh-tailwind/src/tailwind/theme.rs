@@ -561,7 +561,7 @@ impl Theme {
         .into_iter()
         .find(|p| bare.starts_with(p))?;
         let name = &bare[prefix.len()..];
-        if prefix == "max-w-" && self.containers.contains_key(name) {
+        if matches!(prefix, "w-" | "min-w-" | "max-w-") && self.containers.contains_key(name) {
             return None;
         }
         let space = !matches!(

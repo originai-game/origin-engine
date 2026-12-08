@@ -213,11 +213,20 @@ impl Decl {
     ) {
         match self {
             Decl::Set(key, value) => {
+                if *key == StyleKey::BorderColor {
+                    props.border_gradient = None;
+                } else if *key == StyleKey::BorderRadius {
+                    style.view.corner_radius = crate::geometry::Corners::default();
+                    style.logical.radius = [None; 4];
+                }
                 let _ = style.apply_value(*key, value);
             }
             // Applied by `ClassList::apply` before the rules.
             Decl::Default(..) | Decl::CurrentColor(_) => {}
             Decl::SetCurrentColor(key, alpha) => {
+                if *key == StyleKey::BorderColor {
+                    props.border_gradient = None;
+                }
                 style.set_color(*key, mixed(parts.current, *alpha));
             }
             Decl::CurrentPart(slot, alpha) => {
@@ -239,6 +248,9 @@ impl Decl {
                 }
             }
             Decl::Style(decl) => {
+                if matches!(decl, StyleDecl::Set(StyleKey::BackgroundImage, _)) {
+                    parts.gradient = None;
+                }
                 let _ = decl.apply(style);
             }
             Decl::Part(part) => parts.push(part.clone()),

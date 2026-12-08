@@ -1039,11 +1039,11 @@ impl ClassList {
                 }
             }
         }
-        // A background color of an interaction state (`active:bg-*`) hides
-        // the gradients unless that state sets one too: drawn over the
-        // color, they would hide the feedback (CSS would keep them).
-        let mut state_background = false;
-        let mut state_image = false;
+        // A later background color (`bg-amber-600`, `md:bg-*`, `active:bg-*`)
+        // hides earlier gradients unless that rule (or a later one) sets a
+        // gradient too: drawn over the color, stale gradients would mask the
+        // override.
+        let mut clear_bg_image = false;
         for rule in &self.rules {
             if rule.cond.pseudo() || !rule.cond.matches(cx, data, container) {
                 continue;
@@ -1053,15 +1053,11 @@ impl ClassList {
                 decl.apply(rule.important, style, props, &mut parts);
             }
             let background = rule.decls.iter().any(Decl::sets_background_color);
-            if rule.cond.interactive() {
-                if background {
-                    state_background = true;
-                    state_image = false;
-                }
-                state_image |= rule.decls.iter().any(Decl::sets_background_image);
+            let image = rule.decls.iter().any(Decl::sets_background_image);
+            if image {
+                clear_bg_image = false;
             } else if background {
-                // A later rule's color (`md:bg-*`) is not feedback.
-                state_background = false;
+                clear_bg_image = true;
             }
         }
         let state_color = style.view.background_color;
@@ -1107,8 +1103,8 @@ impl ClassList {
                 style.apply_current_color(current);
             }
         }
-        // Unless the inline style replaced the state's color.
-        if state_background && !state_image && style.view.background_color == state_color {
+        // Unless the inline style replaced the color.
+        if clear_bg_image && style.view.background_color == state_color {
             style.view.clear_background_images();
         }
     }
