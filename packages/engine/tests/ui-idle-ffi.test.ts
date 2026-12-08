@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import type { World } from "@origingame/engine";
 import { decodeUiPatch, encodeUiPatchReply } from "../src/generated/ui-wire.ts";
-import { CMD_UI_PATCH_SLICE } from "../src/runtime/command-buffer.ts";
+import { CMD_UI_PATCH_SLICE } from "../src/runtime/ui-sync.ts";
 import {
   CMD_BUF_OFFSET,
   FH_CMD_COUNT,

@@ -102,37 +102,6 @@ pub(crate) fn column_rows<'a>(world: &'a World, layout: &'a Layout) -> ColumnRow
     ColumnRows { layout, archetypes }
 }
 
-/// Decoded rows of one component: `(entity bits, value)`.
-pub(crate) fn rows(world: &World, layout: &Layout) -> Vec<(u64, Value)> {
-    // The bytes are read serially (the world is one thread's), each row
-    // packed into one buffer; decoding them is a lane per row natively, the
-    // rows staying in entity order.
-    let rows = column_rows(world, layout);
-    let mut bytes = Vec::new();
-    let cells: Vec<(u64, std::ops::Range<usize>)> = rows
-        .iter()
-        .map(|(e, row)| {
-            let at = bytes.len();
-            row.pack(&mut bytes);
-            (e, at..bytes.len())
-        })
-        .collect();
-    let bytes = bytes.as_slice();
-    if cfg!(target_arch = "wasm32") {
-        // A row's decode is allocations (a JSON map per row), and the lanes
-        // wasm has one allocator behind one lock: 20,000 og.Mesh rows split
-        // over eight Workers spent 116 ms of a 137 ms frame waiting for the
-        // lanes (owed row 50, the former test sample
-        return cells
-            .iter()
-            .map(|(e, at)| (*e, layout.decode(&bytes[at.clone()])))
-            .collect();
-    }
-    og_lanes::map(og_lanes::Site::Extract, &cells, ROW_GRAIN, |(e, at)| {
-        (*e, layout.decode(&bytes[at.clone()]))
-    })
-}
-
 /// Component rows read directly into their generated IDL records.
 pub(crate) fn read_rows<T: crate::host::wire::FromPacked + Default>(
     world: &World,
@@ -267,8 +236,3 @@ pub(crate) fn mesh_rows(world: &World, layout: &Layout) -> Vec<MeshRow> {
         })
         .collect()
 }
-
-/// Rows per lane task when decoding a component's rows natively: a row decodes in
-/// about 0.6 us, so a task is a few hundred microseconds of work and a
-/// component splits from 1,024 rows (500 rows stay serial).
-pub(super) const ROW_GRAIN: usize = 512;

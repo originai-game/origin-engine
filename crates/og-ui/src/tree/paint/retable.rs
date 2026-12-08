@@ -77,15 +77,6 @@ impl Tree {
         self.retained.generation += 1;
         self.retained.serial = self.serial;
         self.retained.same_quads_as = Some(self.quads_serial);
-        // Zero-clone geometry sharing: `drawn_shared` shares `Arc<PaintGeometry>` directly.
-        self.retained_shared.retable_into(
-            &mut self.drawn_shared,
-            &self.retained.transforms,
-            &self.retained.alphas,
-            self.retained.generation,
-            self.retained.serial,
-            self.quads_serial,
-        );
         // On steady-state retable frames where `self.drawn` already holds `quads_serial`,
         // update ONLY transforms + alphas (0 PaintQuad clones, 0 allocations).
         let drawn_matches = (self.drawn.serial == self.quads_serial

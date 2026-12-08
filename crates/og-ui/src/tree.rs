@@ -213,10 +213,6 @@ pub struct Tree {
     /// copy, `retained`, which a frame of motion alone changes in place.
     pub drawn: Paint,
     retained: Paint,
-    /// Shared copy-on-write paint snapshots (`Arc<PaintGeometry>` + `PaintTables`):
-    /// `retable()` shares `geometry` via `Arc::clone` with zero `PaintQuad` clones.
-    pub drawn_shared: paint::SharedPaint,
-    retained_shared: paint::SharedPaint,
     /// Set when a direct scalar transform/opacity (`DirectXf`) changed since last frame:
     /// triggers the zero-relayout `retable()` fast path instead of a full `repaint()`.
     direct_xf_dirty: bool,
@@ -432,7 +428,6 @@ pub use input::{Cue, HapticTable, Play, SoundTable};
 use ops::EventBit;
 pub use ops::{ClassMeta, ClassesResolver, Event as OpEvent, Fired, Resolve, StyleResolver};
 pub(crate) use paint::{ImageProps, Line, PathProps};
-pub use paint::{PaintGeometry, PaintTables, SharedPaint};
 pub use vcursor::{Pad as CursorPad, Pointer as CursorPointer, VirtualCursorDesc};
 
 /// An image's source, a texture handle as the game holds it, as its
@@ -562,11 +557,6 @@ impl Tree {
         self.paint = true;
     }
 
-    /// The retained shared paint snapshot (`Arc<PaintGeometry>` + `PaintTables`).
-    pub fn retained_shared(&self) -> &paint::SharedPaint {
-        &self.retained_shared
-    }
-
     /// An empty tree. Its root passes down the default body text until a
     /// class resolver gives it the theme's ([`Tree::set_resolver`]).
     pub fn new() -> Tree {
@@ -597,8 +587,6 @@ impl Tree {
             fixed_count: 0,
             drawn: Paint::default(),
             retained: Paint::default(),
-            drawn_shared: paint::SharedPaint::default(),
-            retained_shared: paint::SharedPaint::default(),
             direct_xf_dirty: false,
             serial: 0,
             quads_serial: 0,

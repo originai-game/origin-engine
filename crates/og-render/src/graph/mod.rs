@@ -15,7 +15,7 @@ pub mod resources;
 pub use crate::post::plan::pass::FramePass;
 pub use barrier::{BarrierGuard, BarrierOp, PassBarriers};
 pub use compile::{GraphPlan, PassBuilder, RenderGraph};
-pub use node::{NodeId, PreGraphPredicates, PreGraphRuntimeFlags, RenderNode};
+pub use node::{PreGraphPredicates, PreGraphRuntimeFlags};
 pub use resources::{
     BufferAccess, GraphBuffer, GraphError, GraphTarget, PassKey, PassKind, TargetDesc,
     TransientLayoutKey,

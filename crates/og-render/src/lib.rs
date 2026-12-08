@@ -339,8 +339,8 @@ pub use environment::{
 };
 pub use fluid3d::Fluid3d;
 pub use graph::{
-    BarrierGuard, BarrierOp, BufferAccess, GraphBuffer, GraphError, GraphPlan, GraphTarget, NodeId,
-    PassBarriers, PassKey, PassKind, PreGraphPredicates, RenderGraph, RenderNode, TargetDesc,
+    BarrierGuard, BarrierOp, BufferAccess, GraphBuffer, GraphError, GraphPlan, GraphTarget,
+    PassBarriers, PassKey, PassKind, PreGraphPredicates, RenderGraph, TargetDesc,
     TransientLayoutKey,
 };
 #[cfg(not(target_arch = "wasm32"))]

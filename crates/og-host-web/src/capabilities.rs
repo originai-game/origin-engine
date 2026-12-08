@@ -43,23 +43,17 @@ impl CapabilityInvoker for JsCapabilityInvoker {
 
 /// Capabilities compiled directly into this WASM binary (empty in `--no-default-features --features core`).
 pub(crate) fn compiled_in_capabilities() -> Vec<&'static str> {
-    let mut caps = Vec::new();
-    if cfg!(feature = "cap-physics3d") {
-        caps.push(CapabilityId::Physics3d.as_str());
+    if cfg!(feature = "core") {
+        Vec::new()
+    } else {
+        vec![
+            CapabilityId::Physics3d.as_str(),
+            CapabilityId::Nav.as_str(),
+            CapabilityId::Procgen.as_str(),
+            CapabilityId::Story.as_str(),
+            CapabilityId::Motion.as_str(),
+        ]
     }
-    if cfg!(feature = "cap-nav") {
-        caps.push(CapabilityId::Nav.as_str());
-    }
-    if cfg!(feature = "cap-procgen") {
-        caps.push(CapabilityId::Procgen.as_str());
-    }
-    if cfg!(feature = "cap-story") {
-        caps.push(CapabilityId::Story.as_str());
-    }
-    if cfg!(feature = "cap-motion") {
-        caps.push(CapabilityId::Motion.as_str());
-    }
-    caps
 }
 
 /// Wire ABI version expected from every `og-cap-*.wasm` sidecar.

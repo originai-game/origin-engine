@@ -49,29 +49,6 @@ impl PassBarriers {
             BarrierOp::ComputeBufferHazard { .. } => None,
         })
     }
-
-    /// Emits `encoder.transition_resources(...)` for every [`BarrierOp::RasterStorageBuffer`]
-    /// resolved to a live `wgpu::Buffer`.
-    #[allow(dead_code)]
-    pub(crate) fn emit_for_pass<'a, F>(&self, encoder: &mut crate::Encoder, mut resolve: F) -> usize
-    where
-        F: FnMut(GraphBuffer) -> Option<&'a wgpu::Buffer>,
-    {
-        let mut transitions: Vec<wgpu::BufferTransition<&'a wgpu::Buffer>> = Vec::new();
-        for (buf, state) in self.raster_storage_buffers() {
-            if let Some(gpu_buf) = resolve(buf) {
-                transitions.push(wgpu::BufferTransition {
-                    buffer: gpu_buf,
-                    state,
-                });
-            }
-        }
-        let count = transitions.len();
-        if count > 0 {
-            encoder.transition_resources(transitions.into_iter(), std::iter::empty());
-        }
-        count
-    }
 }
 
 /// Synthesizes barriers for every pass in compiled execution order.

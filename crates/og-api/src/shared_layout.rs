@@ -196,40 +196,18 @@ impl CmdHeader {
     }
 }
 
-/// Frozen 12-opcode `TickCommandBuffer` instruction set (Seam 3).
+/// Active `TickCommandBuffer` opcode set.
 #[repr(u16)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CmdOpcode {
-    Spawn = 0x0001,
-    InsertComp = 0x0002,
-    SetCompMask = 0x0003,
-    RemoveComp = 0x0004,
-    Despawn = 0x0005,
-    EmitEvent = 0x0006,
-    SetResourceMask = 0x0007,
-    AudioOp = 0x0008,
-    RenderImmediate = 0x0009,
-    PhysicsOp = 0x000A,
     UiPatchSlice = 0x000B,
-    TagOp = 0x000C,
 }
 
 impl CmdOpcode {
     #[inline]
     pub const fn from_u16(raw: u16) -> Option<Self> {
         match raw {
-            0x0001 => Some(Self::Spawn),
-            0x0002 => Some(Self::InsertComp),
-            0x0003 => Some(Self::SetCompMask),
-            0x0004 => Some(Self::RemoveComp),
-            0x0005 => Some(Self::Despawn),
-            0x0006 => Some(Self::EmitEvent),
-            0x0007 => Some(Self::SetResourceMask),
-            0x0008 => Some(Self::AudioOp),
-            0x0009 => Some(Self::RenderImmediate),
-            0x000A => Some(Self::PhysicsOp),
             0x000B => Some(Self::UiPatchSlice),
-            0x000C => Some(Self::TagOp),
             _ => None,
         }
     }

@@ -125,13 +125,25 @@ impl Model {
 
     /// Deduplicated encoded texture bytes across all active parts' materials.
     pub fn texture_bytes(&self) -> u64 {
-        let mats: Vec<Material> = self
-            .nodes
-            .iter()
-            .enumerate()
-            .filter(|(_, n)| !n.used_up && n.solid.is_some())
-            .map(|(i, _)| self.material_of(Id(i as u32)))
-            .collect();
-        crate::model::shape_ir::dedup_material_texture_bytes(mats.iter())
+        use sha2::{Digest, Sha256};
+        use std::collections::BTreeSet;
+        let mut seen: BTreeSet<[u8; 32]> = BTreeSet::new();
+        let mut total = 0u64;
+        for (i, n) in self.nodes.iter().enumerate() {
+            if n.used_up || n.solid.is_none() {
+                continue;
+            }
+            let mat = self.material_of(Id(i as u32));
+            for (_, tex) in mat.maps() {
+                if tex.bytes.is_empty() {
+                    continue;
+                }
+                let digest: [u8; 32] = Sha256::digest(&tex.bytes).into();
+                if seen.insert(digest) {
+                    total = total.saturating_add(tex.bytes.len() as u64);
+                }
+            }
+        }
+        total
     }
 }

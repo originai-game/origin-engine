@@ -1025,7 +1025,7 @@ impl Ui {
 }
 
 /// Applies a binary `CMD_UI_PATCH_SLICE (0x000B)` payload from `TickCommandBuffer`.
-/// Payload layout matches `TickCommandEncoder::pushUiPatchSlice`:
+/// Payload layout matches `ui-sync.ts::pushUiPatchSlice`:
 /// `[byte_len: u32 (LE)][PatchOp bytes; byte_len]`.
 pub(crate) fn apply_command_slice(
     eng: &crate::engine::Engine,

@@ -1,6 +1,6 @@
-//! Wave 2.2 Track 2D contract tests:
+//! `og-ui` contract tests:
 //! - 1× StyleResolver (`style_probe_count <= 130` for 100 unique classes)
-//! - `Tree::retable()` zero-clone `Arc<PaintGeometry>` sharing + `DirectXf` `ScaleX` fast path
+//! - `Tree::paint()` zero-clone retabling + `DirectXf` `ScaleX` fast path
 //! - Binary `PackBlob` (`default/pack.ogp`) roundtrip & `Theme::from_compiled()` 0-JSON parity
 //! - Native Rust `<Scroll>` single-op creation & child routing
 //! - Binary `PatchOp` (`CMD_UI_PATCH_SLICE`) codec roundtrip
@@ -168,8 +168,9 @@ fn retable_shares_arc_paint_geometry_and_direct_xf_scale_x_zero_clone() {
 
     let (laid1, painted1) = tree.present(&mut fonts, &mut atlas, &icons);
     assert!(laid1 && painted1);
-    let geom_before = tree.drawn_shared.geometry.clone();
-    assert!(!geom_before.quads.is_empty());
+    let quads_before = tree.drawn.quads.clone();
+    let serial_before = tree.drawn.serial;
+    assert!(!quads_before.is_empty());
 
     // Drive `scaleX` via binary `PatchOp::SetScalar` (`CMD_UI_PATCH_SLICE` path).
     let bytes = encode_ops(&[PatchOp::SetScalar {
@@ -182,14 +183,12 @@ fn retable_shares_arc_paint_geometry_and_direct_xf_scale_x_zero_clone() {
     let (laid2, painted2) = tree.present(&mut fonts, &mut atlas, &icons);
     assert!(!laid2, "DirectXf scaleX must bypass Taffy relayout");
     assert!(painted2, "DirectXf scaleX must retable transforms");
-    assert!(
-        tree.retained_shared().shares_geometry(&tree.drawn_shared),
-        "retable() must share Arc<PaintGeometry> with zero geometry cloning"
+    assert_eq!(
+        tree.drawn.same_quads_as,
+        Some(serial_before),
+        "retable() must keep the exact quad geometry serial without repainting quads"
     );
-    assert!(
-        std::sync::Arc::ptr_eq(&geom_before, &tree.drawn_shared.geometry),
-        "drawn_shared must point to the exact same Arc<PaintGeometry> allocation"
-    );
+    assert_eq!(tree.drawn.quads, quads_before);
 }
 
 #[test]

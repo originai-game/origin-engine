@@ -68,19 +68,7 @@ export class OgError extends Error {
   }
 }
 
-export type OgResult<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: OgError };
-
-export function okResult<T>(value: T): OgResult<T> {
-  return { ok: true, value };
-}
-
-export function errResult<T = never>(error: OgError): OgResult<T> {
-  return { ok: false, error };
-}
-
-/** Classifies a legacy wire refusal message into a structured `OgError` when needed. */
+/** Classifies a wire refusal message into a structured `OgError` when needed. */
 export function classifyRefusal(reason: string, fallbackCode: ErrorCode = "INVALID_ARGUMENT"): OgError {
   const lower = reason.toLowerCase();
   let code: ErrorCode = fallbackCode;

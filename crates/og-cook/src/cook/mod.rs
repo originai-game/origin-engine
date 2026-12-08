@@ -27,7 +27,6 @@ use pipeline::{
 mod systems;
 pub use systems::effect::Prepared;
 pub use systems::shader_check::material_shader;
-pub use systems::terrain::{cook_terrain_chunk_blob, cook_world_semantics_blob};
 pub use systems::{animated, look, probes, strings_extract, tilemap, vfx2d};
 use systems::{
     animgraph, behaviour, district, effect, effect_texture, environment, field, flipbook, fracture,
@@ -35,9 +34,7 @@ use systems::{
     table, terrain, vfx,
 };
 mod formats;
-pub use formats::model::ir_cook::{CookedIrOutput, IrCookOptions, cook_model_ir};
 pub use formats::model::mesh_ops;
-pub use formats::model::process::normalize_model_ir;
 #[cfg(feature = "basis")]
 pub use formats::texture::encode_ktx2;
 /// A source image decoded to RGBA8.

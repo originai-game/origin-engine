@@ -16,10 +16,5 @@
 # 4-track Parallel DAG Web Boot (RFC-01 §3.4.5).
 og-render        required
 og-host-web      required publish lanes
-og-cap-physics3d required
-og-cap-nav       required
-og-cap-procgen   required
-og-cap-story     required
-og-cap-motion    required
 variant publish  og-host-web core,publish
 lanes   lanes    og-host-web core,publish

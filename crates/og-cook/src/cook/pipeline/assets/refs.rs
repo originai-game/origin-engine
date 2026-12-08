@@ -36,7 +36,6 @@ pub(super) fn retained(
             | "og.Field"
             | "og.Font"
             | "og.Fracture"
-            | "og.GeometryChunk"
             | "og.Lightmap"
             | "og.Lut"
             | "og.MaterialShader"
@@ -45,7 +44,6 @@ pub(super) fn retained(
             | "og.PostPass"
             | "og.Rig"
             | "og.SoundChunk"
-            | "og.TerrainChunk"
             | "og.UiLayout"
             | "og.UiMaterial"
             | "og.VideoChunk"
@@ -94,7 +92,7 @@ pub(super) fn retained(
         ],
         "og.Scene" => &["#hlod"],
         "og.Texture" => &["#normal", "#sway"],
-        "og.Terrain" | "og.TerrainIndex" => &["#semantics"],
+        "og.Terrain" => &["#semantics"],
         _ => &[],
     };
     out.extend(
@@ -197,19 +195,6 @@ pub(super) fn retained(
         "og.Terrain" => {
             let terrain = bundle.terrain(id, &bytes)?;
             for layer in terrain.layers {
-                out.extend(layer.albedo);
-                out.extend(layer.normal);
-            }
-        }
-        "og.TerrainIndex" => {
-            let index = bundle.terrain_index(id, &bytes)?;
-            for cell in index.cells {
-                out.insert(cell.chunk_id);
-            }
-            if let Some(sem) = index.semantics_id {
-                out.insert(sem);
-            }
-            for layer in index.layers {
                 out.extend(layer.albedo);
                 out.extend(layer.normal);
             }

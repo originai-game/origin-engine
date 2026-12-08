@@ -12,14 +12,10 @@
 //                        revision N, `create` sends revision 0 (only a key
 //                        never written), revision 0 sends none (the last
 //                        write wins); a conflict carries the key's revision.
-//                        A Player with save.* but no store.* (older ones)
-//                        keeps the store in the save's `store` object, read
-//                        with save.read (or save.get) and written back at the
-//                        save's revision; neither: the browser's storage.
+//                        Without store.*: the browser's storage.
 //   leaderboard.submit   leaderboard.submit { score, board, order } → { board, rank, best }
 //   leaderboard.top      leaderboard.top { n, board } → { board, sort, top, me }
 //   leaderboard.around   leaderboard.around { n, board } → { board, sort, entries, me }
-//                        (older Players: leaderboard.top { n: 100 }, cut around me)
 //   telemetry            an `event` named game.custom.<name>
 //   point                point.award { reason, amount } → { granted, balance }
 //   ai.mark              ai.mark { kind, label, model? } → { marked }
@@ -49,7 +45,7 @@
 //                        data: { catalog, version, manifest }, time? }) is a `catalog`
 //                        notice. Notices are hints: the game polls catalog.head.
 
-import { answerLocally, fail, localPlatform, SERVICE_METHODS, type LocalDocument, type LocalPersistence, type PlatformAnswer, type PlatformCall, type PlatformHost, type PlatformLink } from "../src/platform-local.ts";
+import { fail, localPlatform, SERVICE_METHODS, type LocalPersistence, type PlatformAnswer, type PlatformCall, type PlatformHost, type PlatformLink } from "../src/platform-local.ts";
 export { storagePersistence } from "../src/platform-local.ts";
 import type { PlayerResult } from "./player.ts";
 import type { RoomHost } from "../src/web/shell.ts";
@@ -69,12 +65,6 @@ export interface PlayerLink {
   readonly content?: string | undefined;
   request(method: string, args?: Record<string, unknown>): Promise<PlayerResult>;
   event(name: string, attrs?: Record<string, string | number | boolean | null>): void;
-}
-
-type Save = { store?: Record<string, { value: unknown; revision: number }> } & Record<string, unknown>;
-
-function asSave(data: unknown): Save {
-  return data && typeof data === "object" && !Array.isArray(data) ? (data as Save) : {};
 }
 
 /** The Player's `time` on an answer, when it stamped one: og.platform's clock is then the Player's. */
@@ -102,7 +92,6 @@ export function playerPlatform(player: PlayerLink, local: LocalPersistence): Pla
   const fallback = localPlatform(local);
   const has = (m: string) => player.capabilities.includes(m);
   const keyed = STORE.every(has);
-  const saved = (has("save.read") || has("save.get")) && has("save.set");
   const extensions = [
     ...(has("point.award") ? ["point"] : []),
     ...(has("ai.mark") ? ["ai.mark"] : []),
@@ -112,7 +101,7 @@ export function playerPlatform(player: PlayerLink, local: LocalPersistence): Pla
     "telemetry",
     ...(has("leaderboard.submit") ? ["leaderboard.submit"] : []),
     ...(has("leaderboard.top") ? ["leaderboard.top"] : []),
-    ...(has("leaderboard.around") || has("leaderboard.top") ? ["leaderboard.around"] : []),
+    ...(has("leaderboard.around") ? ["leaderboard.around"] : []),
     ...extensions,
     ...(has("catalog.head") ? ["catalog.head"] : []),
     ...SERVICE_METHODS.filter(has),
@@ -136,27 +125,9 @@ export function playerPlatform(player: PlayerLink, local: LocalPersistence): Pla
     return r.ok || r.error.code !== "unavailable" ? fromPlayer(r, (d) => d) : viaLocal(call);
   };
 
-  /** The store in the save's `store` object (a Player with save.* and no store.*). */
-  const savedStore = async (call: PlatformCall): Promise<PlatformAnswer | null> => {
-    const read = has("save.read");
-    const got = await player.request(read ? "save.read" : "save.get");
-    if (!got.ok) return got.error.code === "unavailable" ? viaLocal(call) : fromPlayer(got, () => null);
-    const at = read ? ((got.data ?? {}) as { data?: unknown; revision?: number | null }) : { data: got.data, revision: undefined };
-    const save = asSave(at.data);
-    const doc: LocalDocument = { player: "", store: { ...(save.store ?? {}) }, boards: {}, points: { balance: 0, grants: [] }, marks: [], events: [] };
-    const answer = answerLocally(doc, call);
-    if (call.method !== "store.set" || !answer?.ok) return answer && { ...answer, ...stamp(got) };
-    // Written back at the revision it was read at: a write from another device in between is a conflict.
-    const revision = typeof at.revision === "number" ? at.revision : undefined;
-    const put = await player.request("save.set", { data: { ...save, store: doc.store }, ...(revision === undefined ? {} : { revision }) });
-    if (!put.ok) return fromPlayer(put, () => null);
-    const queued = (put.data as { queued?: boolean } | null)?.queued === true;
-    return { ok: true, data: { ...(answer.data as object), ...(queued ? { queued: true } : {}) }, ...stamp(put.time === undefined ? got : put) };
-  };
-
   const one = async (call: PlatformCall): Promise<PlatformAnswer | null> => {
     const a = call.args;
-    if (STORE.includes(call.method)) return keyed ? keyedStore(call) : saved ? savedStore(call) : viaLocal(call);
+    if (STORE.includes(call.method)) return keyed ? keyedStore(call) : viaLocal(call);
     // The platform's services pass through as they are: same name, same arguments, same answer.
     if (services.has(call.method) || call.method === "catalog.head") return has(call.method) ? fromPlayer(await player.request(call.method, a), (d) => d) : fail("unavailable", `this Player answers no ${call.method}`);
     const n = Math.max(1, Math.min(100, Number(a["count"] ?? 10)));
@@ -173,17 +144,9 @@ export function playerPlatform(player: PlayerLink, local: LocalPersistence): Pla
       case "leaderboard.top":
         if (!has("leaderboard.top")) return fail("unavailable", "this Player answers no leaderboard.top here");
         return fromPlayer(await player.request("leaderboard.top", { n, board: a["board"] }), (d) => board(a, d, "top"));
-      case "leaderboard.around": {
-        if (has("leaderboard.around")) return fromPlayer(await player.request("leaderboard.around", { n, board: a["board"] }), (d) => board(a, d, "entries"));
-        if (!has("leaderboard.top")) return fail("unavailable", "this Player answers no leaderboard.around here");
-        // An older Player: the top 100, cut around the player.
-        return fromPlayer(await player.request("leaderboard.top", { n: 100, board: a["board"] }), (d) => {
-          const b = board(a, d, "top");
-          const at = b.entries.findIndex((e) => e.me);
-          const from = b.me && at >= 0 ? Math.max(0, Math.min(b.entries.length - n, at - Math.floor(n / 2))) : 0;
-          return { ...b, entries: b.entries.slice(from, from + n) };
-        });
-      }
+      case "leaderboard.around":
+        if (!has("leaderboard.around")) return fail("unavailable", "this Player answers no leaderboard.around here");
+        return fromPlayer(await player.request("leaderboard.around", { n, board: a["board"] }), (d) => board(a, d, "entries"));
       case "point":
         if (!has("point.award")) return fail("unavailable", "this Player answers no point.award here");
         return fromPlayer(await player.request("point.award", { reason: a["reason"], amount: a["amount"] ?? 1 }), (d) => {

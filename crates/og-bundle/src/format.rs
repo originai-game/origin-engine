@@ -189,7 +189,6 @@ fn kinds() -> &'static [(&'static str, u64)] {
     KINDS.get_or_init(|| {
         kinds!(
             Model,
-            GeometryChunk,
             Field,
             TextureArray,
             Video,
@@ -230,8 +229,6 @@ fn kinds() -> &'static [(&'static str, u64)] {
             Hlod,
             Lightmap,
             Terrain,
-            TerrainIndex,
-            TerrainChunk,
             WorldSemantics,
             InstanceSet,
             EnvironmentMap,
@@ -285,17 +282,35 @@ macro_rules! row {
     };
 }
 
-pub mod geometry;
 pub mod manifest;
 mod scene_effects;
 mod world;
 pub mod world_semantics;
 
-pub use geometry::*;
 pub use manifest::*;
 pub use scene_effects::*;
 pub use world::*;
 pub use world_semantics::*;
+
+/// Packs 16 little-endian hash bytes into four `u32` words.
+#[inline]
+pub const fn geom_hash_words(hash: &[u8; 16]) -> [u32; 4] {
+    [
+        u32::from_le_bytes([hash[0], hash[1], hash[2], hash[3]]),
+        u32::from_le_bytes([hash[4], hash[5], hash[6], hash[7]]),
+        u32::from_le_bytes([hash[8], hash[9], hash[10], hash[11]]),
+        u32::from_le_bytes([hash[12], hash[13], hash[14], hash[15]]),
+    ]
+}
+
+/// Joins four `u32` words into a 128-bit runtime cache key.
+#[inline]
+pub const fn geom_hash_u128(words: [u32; 4]) -> u128 {
+    (words[0] as u128)
+        | ((words[1] as u128) << 32)
+        | ((words[2] as u128) << 64)
+        | ((words[3] as u128) << 96)
+}
 
 // ── model ────────────────────────────────────────────────────────────────
 
@@ -860,7 +875,6 @@ impl BlobKind for Model {
             VariantMappingRow::schema(),
             ClusterRow::schema(),
             ShapeRow::schema(),
-            GeometryRefRow::schema(),
         ]
     }
 }

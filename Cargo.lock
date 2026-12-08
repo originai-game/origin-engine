@@ -3449,52 +3449,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "og-cap-motion"
-version = "0.1.1"
-dependencies = [
- "og-anim",
- "og-build-id",
- "og-core",
-]
-
-[[package]]
-name = "og-cap-nav"
-version = "0.1.1"
-dependencies = [
- "og-ai",
- "og-build-id",
- "og-core",
-]
-
-[[package]]
-name = "og-cap-physics3d"
-version = "0.1.1"
-dependencies = [
- "og-build-id",
- "og-core",
- "og-physics",
-]
-
-[[package]]
-name = "og-cap-procgen"
-version = "0.1.1"
-dependencies = [
- "og-build-id",
- "og-core",
- "og-shape",
- "og-worldgen",
-]
-
-[[package]]
-name = "og-cap-story"
-version = "0.1.1"
-dependencies = [
- "og-build-id",
- "og-core",
- "og-story",
-]
-
-[[package]]
 name = "og-cli"
 version = "0.1.1"
 dependencies = [
@@ -3544,10 +3498,8 @@ dependencies = [
 name = "og-conform"
 version = "0.1.1"
 dependencies = [
- "blake3",
  "glam 0.34.1",
  "image",
- "og-bundle",
  "og-core",
  "og-render-data",
  "serde",

@@ -1,49 +1,10 @@
-//! Render node abstractions and data-driven predicates for the 13 pre-graph
-//! compute passes.
+//! Data-driven predicates for the 13 pre-graph compute passes.
 //!
 //! Pure 2D scenes activate **zero** 3D pre-graph compute nodes (`PreGraphPredicates::any_active() == false`),
 //! eliminating unconditional compute scheduling overhead on compute-capable devices.
 
-use crate::Caps;
-use crate::graph::{PassBuilder, PassKind};
 use crate::post::FramePass;
 use crate::scene::{Background, RenderScene};
-
-/// Stable identifier for top-level render graph nodes.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum NodeId {
-    // 13 conditional Pre-Graph Compute nodes
-    CrowdCull = 0,
-    CullCounts,
-    Wind,
-    WaterFields,
-    Trails,
-    SkyLut,
-    CloudShadow,
-    Visual,
-    Surfaces,
-    TerrainCorners,
-    CoverField,
-    Grass,
-    Scatter,
-    // Core scene, main, post & after-graph families
-    ScenePrep,
-    MainPass,
-    PostChain,
-    AfterGraph,
-}
-
-/// Self-describing render node interface for strongly-typed graph composition.
-pub trait RenderNode {
-    fn id(&self) -> NodeId;
-    fn pass_kind(&self) -> PassKind;
-    fn required_caps(&self) -> Caps {
-        Caps::NONE
-    }
-    fn is_active(&self, preds: &PreGraphPredicates) -> bool;
-    fn declare(&self, builder: &mut PassBuilder<'_>);
-}
 
 /// Data-driven activation predicates for all 13 pre-graph compute passes.
 ///

@@ -10,7 +10,6 @@ export const MQP2_MAGIC = 0x4d51_5032; // "MQP2"
 export const OGW2_MAGIC_U32 = 0x3257_474f; // "OGW2" little-endian
 
 const textDecoder = new TextDecoder();
-const textEncoder = new TextEncoder();
 
 export interface BinaryArchetypeEntry {
   readonly view: number;
@@ -56,88 +55,6 @@ export function readMqpPage(): BinaryQueryPage {
     archetypes[i] = { view, count, types };
   }
   return { total, tick, epoch, archetypes };
-}
-
-/** Little-endian positional binary writer (`OGW2`). */
-export class PosWriter {
-  #buf: Uint8Array;
-  #view: DataView;
-  #pos = 0;
-
-  constructor(initialCapacity = 256) {
-    this.#buf = new Uint8Array(initialCapacity);
-    this.#view = new DataView(this.#buf.buffer);
-  }
-
-  #ensure(extra: number): void {
-    const need = this.#pos + extra;
-    if (need <= this.#buf.length) return;
-    let cap = this.#buf.length * 2;
-    while (cap < need) cap *= 2;
-    const next = new Uint8Array(cap);
-    next.set(this.#buf.subarray(0, this.#pos));
-    this.#buf = next;
-    this.#view = new DataView(next.buffer);
-  }
-
-  writeU8(v: number): void {
-    this.#ensure(1);
-    this.#buf[this.#pos++] = v & 0xff;
-  }
-
-  writeU16(v: number): void {
-    this.#ensure(2);
-    this.#view.setUint16(this.#pos, v, true);
-    this.#pos += 2;
-  }
-
-  writeU32(v: number): void {
-    this.#ensure(4);
-    this.#view.setUint32(this.#pos, v >>> 0, true);
-    this.#pos += 4;
-  }
-
-  writeI32(v: number): void {
-    this.#ensure(4);
-    this.#view.setInt32(this.#pos, v | 0, true);
-    this.#pos += 4;
-  }
-
-  writeU64(v: number): void {
-    this.#ensure(8);
-    const lo = v >>> 0;
-    const hi = Math.floor(v / 4_294_967_296) >>> 0;
-    this.#view.setUint32(this.#pos, lo, true);
-    this.#view.setUint32(this.#pos + 4, hi, true);
-    this.#pos += 8;
-  }
-
-  writeF32(v: number): void {
-    this.#ensure(4);
-    this.#view.setFloat32(this.#pos, v, true);
-    this.#pos += 4;
-  }
-
-  writeF64(v: number): void {
-    this.#ensure(8);
-    this.#view.setFloat64(this.#pos, v, true);
-    this.#pos += 8;
-  }
-
-  writeBytes(bytes: Uint8Array): void {
-    this.writeU32(bytes.length);
-    this.#ensure(bytes.length);
-    this.#buf.set(bytes, this.#pos);
-    this.#pos += bytes.length;
-  }
-
-  writeStr(s: string): void {
-    this.writeBytes(textEncoder.encode(s));
-  }
-
-  finish(): Uint8Array {
-    return this.#buf.slice(0, this.#pos);
-  }
 }
 
 /** Little-endian positional binary reader (`OGW2`). */

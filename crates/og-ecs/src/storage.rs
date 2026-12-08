@@ -78,14 +78,12 @@ impl Column {
         let size = self.size;
         bytemuck::cast_slice_mut::<Block, u8>(&mut self.blocks)[row * size..(row + 1) * size]
             .copy_from_slice(value);
-        if !self.dirty_all {
-            if !self.dirty_rows.contains(&row) {
-                if self.dirty_rows.len() < SPARSE_DIRTY_LIMIT {
-                    self.dirty_rows.push(row);
-                } else {
-                    self.dirty_all = true;
-                    self.dirty_rows.clear();
-                }
+        if !self.dirty_all && !self.dirty_rows.contains(&row) {
+            if self.dirty_rows.len() < SPARSE_DIRTY_LIMIT {
+                self.dirty_rows.push(row);
+            } else {
+                self.dirty_all = true;
+                self.dirty_rows.clear();
             }
         }
     }

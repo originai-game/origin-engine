@@ -15,18 +15,23 @@ pub(crate) fn dump(engine_id: u32) -> Value {
     };
     present::settle(&eng);
     let goals = lock(&shared(&eng)).clone();
-    let entities = eng
+    let entities: Vec<u64> = eng
         .world_ref()
         .ok()
         .and_then(|world| {
             let state = eng.state.borrow();
             let layout = state.layouts.get(AGENT)?;
-            Some(crate::present::extract::rows(&world, layout))
+            Some(
+                crate::present::extract::column_rows(&world, layout)
+                    .iter()
+                    .map(|(e, _)| e)
+                    .collect(),
+            )
         })
         .unwrap_or_default();
     let agents: Vec<Value> = entities
         .into_iter()
-        .map(|(e, _)| {
+        .map(|e| {
             let a = goals.agents.get(&e).cloned().unwrap_or_default();
             json!({
                 "entity": e as f64,

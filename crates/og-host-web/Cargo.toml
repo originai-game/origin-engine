@@ -10,20 +10,11 @@ description = "Origin Engine web host: the binding symbols as a wasm-bindgen mod
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["cap-physics3d", "cap-nav", "cap-procgen", "cap-story", "cap-motion"]
-# Core WASM build (`og-core.wasm`): excludes optional heavy capabilities
-# (`rapier3d`/`parry3d`, `nav`, `procgen`, `story`, `motion`) that ship as
-# independent async `og-cap-*.wasm` sidecar modules registered via
-# `og_runtime::capability::CapabilityVTable` during 4-track DAG Web Boot.
+default = []
+# Core publish variant flag kept for wasm variant matrix.
 core = []
 # A published game: the commands module and the probe's non-player members are not exported.
 publish = ["og-runtime/publish"]
-# Optional capability gates (enabled in full dev builds; omitted in `--no-default-features --features core,publish`).
-cap-physics3d = []
-cap-nav = []
-cap-procgen = []
-cap-story = []
-cap-motion = []
 
 [dependencies]
 og-api = { path = "../og-api" }

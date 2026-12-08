@@ -237,7 +237,10 @@ fn shared_event_journal_value(event: &SharedHostEvent) -> wire::WireValue {
     );
     match event {
         SharedHostEvent::Host(info) => {
-            map.insert("host".to_string(), wire::WireValue::String(info.host.clone()));
+            map.insert(
+                "host".to_string(),
+                wire::WireValue::String(info.host.clone()),
+            );
         }
         SharedHostEvent::Open(open) => {
             // The token is the provider's credential: never kept in journals.
@@ -247,10 +250,7 @@ fn shared_event_journal_value(event: &SharedHostEvent) -> wire::WireValue {
             );
         }
         SharedHostEvent::Message(msg) => {
-            map.insert(
-                "bytes".to_string(),
-                wire::WireValue::U8(msg.bytes.clone()),
-            );
+            map.insert("bytes".to_string(), wire::WireValue::U8(msg.bytes.clone()));
         }
         SharedHostEvent::Closed(closed) => {
             map.insert(

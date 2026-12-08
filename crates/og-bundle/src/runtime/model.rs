@@ -1540,3 +1540,30 @@ fn dequantize(p: &PrimitiveRow, raw: &[u8]) -> (Vec<Vertex>, Vec<[f32; 4]>) {
     }
     (verts, tangents)
 }
+
+/// Runtime deduplication cache for textures, materials, and cook-time `geom_hash`-keyed meshes.
+#[derive(Default)]
+pub struct GeometryCache {
+    pub(super) textures: BTreeMap<String, TextureHandle>,
+    pub(super) materials: BTreeMap<String, Vec<(MaterialHandle, StandardMaterial)>>,
+    pub(super) meshes: BTreeMap<u128, MeshHandle>,
+    pub(super) lods: BTreeMap<MeshHandle, Vec<(MeshHandle, f32)>>,
+}
+
+impl GeometryCache {
+    pub fn has_texture(&self, id: &str) -> bool {
+        self.textures.contains_key(id)
+    }
+
+    pub fn textures(&self) -> impl Iterator<Item = (&str, TextureHandle)> {
+        self.textures.iter().map(|(id, &h)| (id.as_str(), h))
+    }
+
+    pub fn mesh_by_hash(&self, geom_hash: u128) -> Option<MeshHandle> {
+        self.meshes.get(&geom_hash).copied()
+    }
+
+    pub fn unique_mesh_count(&self) -> usize {
+        self.meshes.len()
+    }
+}

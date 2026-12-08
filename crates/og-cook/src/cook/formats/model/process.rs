@@ -16,15 +16,6 @@ pub(crate) struct TransferInput {
     pub files: crate::cook::model_program::Read,
 }
 
-/// Normalizes a [`og_conform::CookModelIr`] (static OR skinned) directly in
-/// memory without any intermediate GLB round-trip, returning objective QA facts.
-pub fn normalize_model_ir(
-    ir: &mut og_conform::CookModelIr,
-    spec: &og_conform::ModelNormalizeSpec,
-) -> og_conform::AssetQaFacts {
-    og_conform::normalize_ir(ir, spec)
-}
-
 /// The result embeds maps; read dependencies remain attached to the original source.
 pub(crate) fn apply(
     bytes: &[u8],

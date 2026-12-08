@@ -2937,9 +2937,6 @@ impl Tree {
         self.drawn.serial = self.serial;
         self.drawn.same_quads_as = None;
         self.retained.clone_from(&self.drawn);
-        self.retained_shared
-            .capture_full(&self.drawn, self.quads_serial);
-        self.drawn_shared = self.retained_shared.clone();
     }
 }
 
@@ -3294,8 +3291,6 @@ fn flush_over_frame(p: &mut Paint, stacking: &mut super::stacking::Stacking, f: 
 
 mod geom;
 mod retable;
-mod shared;
 use geom::*;
 pub(super) use geom::{affine, descends, escapes_over_frame, radii};
 pub(super) use retable::Placed;
-pub use shared::{PaintGeometry, PaintTables, SharedPaint};

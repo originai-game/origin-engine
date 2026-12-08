@@ -130,19 +130,3 @@ export function localRngNextF64(): number | null {
   const u = localRngNextU32();
   return u === null ? null : u / 4_294_967_296;
 }
-
-/**
- * Pops one pre-allocated deterministic 53-bit Entity ID from `EntityPreAllocPool` (`0x0100..0x1100`).
- * Returns `null` when the pool is exhausted (caller flushes commands or falls back to sync spawn).
- */
-export function popPreAllocEntity(): number | null {
-  const w = words();
-  const head = w[FH_ENTITY_POOL_HEAD]!;
-  const len = w[FH_ENTITY_POOL_LEN]!;
-  if (head >= len || head >= ENTITY_POOL_CAP) return null;
-  const byteOff = ENTITY_POOL_OFFSET + head * 8;
-  const lo = rt.sharedView.getUint32(byteOff, true);
-  const hi = rt.sharedView.getUint32(byteOff + 4, true);
-  w[FH_ENTITY_POOL_HEAD] = head + 1;
-  return lo + hi * 4_294_967_296;
-}

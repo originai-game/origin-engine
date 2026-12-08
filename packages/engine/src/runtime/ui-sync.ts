@@ -2,7 +2,8 @@
 // and on-demand `DISPATCH_UI_CHECKPOINT_CAPTURE = 5` helpers (RFC-04 §3.1-3.3).
 
 import type { UiEventKind, UiHostTag, UiOp } from "../../types/internal.d.ts";
-import { CMD_UI_PATCH_SLICE } from "./command-buffer.ts";
+
+export const CMD_UI_PATCH_SLICE = 0x000b;
 import {
   CMD_BUF_CAP,
   CMD_BUF_OFFSET,

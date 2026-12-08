@@ -158,12 +158,12 @@ test("the Player bridge keeps the contract over a Player with every method and o
   expect([...every.capabilities].sort()).toEqual([...CORE_METHODS, "point", "ai.mark"].sort());
   expect(every.extensions).toEqual(["point", "ai.mark"]);
   expect(r.answers["purchase.buy"]?.[0]).toMatchObject({ ok: true, time: 1_700_000_000_500 });
-  // An older Player: the store from the browser's storage, around from top, no services.
+  // A Player without store.* or leaderboard.around uses local storage for store.* and reports unavailable for unadvertised methods.
   const few = playerPlatform(player(["leaderboard.top"]), memoryPersistence());
   const f = await checkPlatformProvider(few);
   expect(f.problems).toEqual([]);
   expect(f.answers["store.set"]?.[0]).toMatchObject({ ok: true });
-  expect(f.answers["leaderboard.around"]?.[0]).toMatchObject({ ok: true });
+  expect(f.answers["leaderboard.around"]?.[0]).toMatchObject({ ok: false, error: { code: "unavailable" } });
   expect(few.extensions).toEqual([]);
   expect(f.answers["purchase.buy"]?.[0]).toMatchObject({ ok: false, error: { code: "unavailable" } });
 
