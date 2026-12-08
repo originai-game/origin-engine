@@ -322,3 +322,118 @@ fn interrupted_batches_recover_before_any_new_validation() {
         assert_eq!(commit(&root, &edits(), |_| Ok(())).unwrap().len(), 2);
     }
 }
+
+#[test]
+fn plan_apply_create_delete_remove_tree_and_rollback() {
+    use super::{ApplyError, Plan, apply, put, remove_tree};
+
+    let root = project();
+    fs::create_dir_all(root.join("content/pack/nested")).unwrap();
+    fs::write(root.join("content/pack/nested/item.ts"), "export default 1;\n").unwrap();
+
+    // 1. Create new file in new nested directories + remove_tree, then reject in finish -> full rollback.
+    let mut plan = Plan::new();
+    put(
+        &mut plan,
+        &root,
+        "content/new_dir/sub/created.ts",
+        Some(b"export default 42;\n".to_vec()),
+        false,
+    )
+    .unwrap();
+    let removed = remove_tree(&mut plan, &root, "content/pack").unwrap();
+    assert_eq!(removed, vec!["content/pack/nested/item.ts"]);
+
+    let err = apply(&root, &plan, |r| {
+        assert!(r.join("content/new_dir/sub/created.ts").is_file());
+        assert!(!r.join("content/pack").exists());
+        Err::<(), &str>("validation rejected")
+    })
+    .unwrap_err();
+    assert!(matches!(err, ApplyError::Finish("validation rejected")));
+    assert!(!root.join("content/new_dir").exists());
+    assert_eq!(
+        fs::read_to_string(root.join("content/pack/nested/item.ts")).unwrap(),
+        "export default 1;\n"
+    );
+
+    // 2. External edit during finish failure is preserved and journal remains for recovery.
+    let mut plan2 = Plan::new();
+    put(
+        &mut plan2,
+        &root,
+        "content/a.ts",
+        Some(b"export default { mass: 99 };\n".to_vec()),
+        true,
+    )
+    .unwrap();
+    let err2 = apply(&root, &plan2, |r| {
+        fs::write(r.join("content/a.ts"), "external edit during finish").unwrap();
+        Err::<(), &str>("finish failed")
+    })
+    .unwrap_err();
+    assert!(matches!(err2, ApplyError::Rollback { .. }));
+    assert_eq!(
+        fs::read_to_string(root.join("content/a.ts")).unwrap(),
+        "external edit during finish"
+    );
+    // Resolve external edit back to txn's new bytes -> next apply recovers cleanly.
+    fs::write(root.join("content/a.ts"), "export default { mass: 99 };\n").unwrap();
+    let rec = apply(&root, &Plan::new(), |_| Ok::<(), ()>(())).unwrap_err();
+    assert!(matches!(rec, ApplyError::Transaction(ref d) if d[0].code == "recovered-transaction"));
+    assert_original(&root);
+
+    // 3. Successful apply commits created file and removes owned tree cleanly.
+    let (saved, ()) = apply(&root, &plan, |_| Ok::<(), ()>(())).unwrap();
+    assert_eq!(
+        saved,
+        vec![
+            "content/new_dir/sub/created.ts",
+            "content/pack/nested/item.ts"
+        ]
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("content/new_dir/sub/created.ts")).unwrap(),
+        "export default 42;\n"
+    );
+    assert!(!root.join("content/pack").exists());
+    assert!(!root.join(".og/source-transaction.json").exists());
+}
+
+#[test]
+fn plan_apply_crash_recovery_rolls_back_create_and_delete() {
+    use super::{ApplyError, Plan, apply, put, remove_tree};
+
+    let root = project();
+    fs::create_dir_all(root.join("content/old")).unwrap();
+    fs::write(root.join("content/old/gone.ts"), "old bytes").unwrap();
+
+    let mut plan = Plan::new();
+    put(
+        &mut plan,
+        &root,
+        "content/fresh/new.ts",
+        Some(b"new bytes".to_vec()),
+        false,
+    )
+    .unwrap();
+    remove_tree(&mut plan, &root, "content/old").unwrap();
+
+    // Simulate a crash after journal + mutations by failing at finish AND leaving journal intact via checkpoint.
+    CHECKPOINT.with_borrow_mut(|hook| {
+        *hook = Some(Box::new(|phase, path| {
+            if phase == "replaced" && path.ends_with("gone.ts") {
+                return Err(io::Error::other("injected crash after delete"));
+            }
+            Ok(())
+        }));
+    });
+    let err = apply(&root, &plan, |_| Ok::<(), ()>(())).unwrap_err();
+    CHECKPOINT.with_borrow_mut(|hook| *hook = None);
+    assert!(matches!(err, ApplyError::Transaction(_)));
+    assert!(!root.join("content/fresh").exists());
+    assert_eq!(
+        fs::read_to_string(root.join("content/old/gone.ts")).unwrap(),
+        "old bytes"
+    );
+}

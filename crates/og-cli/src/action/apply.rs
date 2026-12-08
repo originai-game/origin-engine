@@ -7,12 +7,10 @@
 //! all sharing one atomic rollback transaction with optional `dryRun` and `cook`.
 
 use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
-use crate::commands::authoring::{
-    paths,
-    transaction::{self, Plan},
-};
+use crate::commands::authoring::{commit as authoring_commit, paths};
 use crate::output_error::OgCliError;
 use og_author::generator::source::{Edit, Source};
+use og_author::source_transaction::{self as transaction, Plan};
 use og_cook::cook::{
     prefab::{self, Flattener},
     source_index, source_project,
@@ -925,7 +923,7 @@ pub fn execute_apply(
     }
 
     if forced_remove {
-        let result = transaction::remove(root, &plan, req.cook)
+        let result = authoring_commit::remove(root, &plan, req.cook)
             .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
         ids.sort();
         ids.dedup();
@@ -938,7 +936,7 @@ pub fn execute_apply(
         return Ok(ActionOutput::new(resp));
     }
 
-    let files = match transaction::commit(root, &plan, req.cook) {
+    let files = match authoring_commit::commit(root, &plan, req.cook) {
         Ok(files) => files,
         Err(err) if !err.diagnostics.is_empty() => {
             let mut resp =
@@ -1007,7 +1005,7 @@ fn stage_gltf_deps(
             .join(local)
             .to_string_lossy()
             .replace('\\', "/");
-        transaction::checked(root, &destination)?;
+        transaction::editable_path(root, &destination)?;
         if Path::new(local).is_absolute() || local.split('/').any(|p| p == "." || p == "..") {
             return Err(format!(
                 "{}: dependency {uri:?} must stay under the model directory; use a self-contained GLB for external paths",
@@ -1100,7 +1098,7 @@ fn install_pack(
         let relative = Path::new(parent).join(pack_rel);
         if stage.0.join(&relative).is_dir() {
             let file = relative.to_string_lossy().replace('\\', "/");
-            let target = transaction::checked(root, &file)?;
+            let target = transaction::editable_path(root, &file)?;
             if target.try_exists().map_err(|e| e.to_string())? && !force {
                 return Err(format!("{file} already exists; set force=true to replace"));
             }

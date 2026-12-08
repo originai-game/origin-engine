@@ -37,3 +37,44 @@ pub fn checked(root: &Path, file: &str) -> io::Result<PathBuf> {
     }
     Ok(path)
 }
+
+/// Validates a project-relative editable path, rejecting hidden segments,
+/// control characters, generated/install roots, and symlinks while allowing
+/// uncreated tail components for new files and directories.
+pub fn editable(root: &Path, file: &str) -> io::Result<PathBuf> {
+    if file.is_empty()
+        || file.contains(['\\', ':', '\0'])
+        || file.chars().any(char::is_control)
+        || file
+            .split('/')
+            .any(|s| s.is_empty() || s.starts_with('.') || s.ends_with(['.', ' ']))
+    {
+        return Err(io::Error::other(
+            "use a canonical project-relative path with no hidden segments or traversal",
+        ));
+    }
+    let mut path = root.to_path_buf();
+    for part in file.split('/') {
+        if matches!(
+            part.to_ascii_lowercase().as_str(),
+            "node_modules" | "cooked" | "og-out" | "dist" | "target"
+        ) {
+            return Err(io::Error::other(
+                "cannot edit an install or generated output",
+            ));
+        }
+        path.push(part);
+        match fs::symlink_metadata(&path) {
+            Ok(m) if m.file_type().is_symlink() => {
+                return Err(io::Error::other(format!(
+                    "{}: refusing a symlink",
+                    path.display()
+                )));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(path)
+}

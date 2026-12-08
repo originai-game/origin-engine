@@ -426,22 +426,15 @@ pub fn write_base(project: &Path, x: &Extract) -> Result<(String, usize), String
                 .join("\n")
         })?;
     } else {
-        use std::io::Write;
         let value = serde_json::json!({"locale":"en", "base":true, "entries":entries});
         let text = format!(
             "import {{ file }} from '@origingame/engine/author';\nexport default file.strings({});\n",
             serde_json::to_string_pretty(&value).expect("string table JSON")
         );
-        let file = project.join(&path);
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        }
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&file)
-            .and_then(|mut f| f.write_all(text.as_bytes()))
-            .map_err(|e| format!("{}: {e}", file.display()))?;
+        let mut plan = source_transaction::Plan::new();
+        source_transaction::put(&mut plan, project, &path, Some(text.into_bytes()), false)?;
+        source_transaction::apply(project, &plan, |_| Ok::<(), String>(()))
+            .map_err(|e| e.to_string())?;
     }
     Ok((path, missing.len()))
 }

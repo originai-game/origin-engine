@@ -1,7 +1,7 @@
 //! Project-relative content path resolution, reference-rewriting move, and
 //! reference-checked removal. Works inside an explicit [`Plan`] with no global CWD.
 
-use super::transaction::{self, Plan};
+use og_author::source_transaction::{self as transaction, Plan};
 use og_cook::cook::{source_index, source_project, ts_refs};
 use std::{
     collections::BTreeSet,
@@ -263,7 +263,7 @@ pub(crate) fn stage_remove(
             .any(|p| owner(project, name).1.starts_with(p))
         {
             let name = name.strip_suffix('/').unwrap_or(name);
-            let path = transaction::checked(root, name)?;
+            let path = transaction::editable_path(root, name)?;
             let meta = std::fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
             if meta.is_dir() {
                 paths.extend(transaction::remove_tree(plan, root, name)?);
