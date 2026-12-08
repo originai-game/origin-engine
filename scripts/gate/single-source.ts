@@ -1177,6 +1177,112 @@ export function checkSimDeterminismFirewall(root: string): string[] {
   return failures;
 }
 
+// ── Rule 10: No Mutilated Comments ("the former test sample") ───────────────
+
+export function checkNoMutilatedComments(root: string): string[] {
+  const failures: string[] = [];
+  const exts = [".rs", ".ts", ".tsx", ".wgsl"];
+  for (const dirName of ["crates", "packages"]) {
+    const dir = join(root, dirName);
+    if (!existsSync(dir)) continue;
+    for (const ext of exts) {
+      for (const file of walkFiles(dir, ext)) {
+        const relPath = rel(root, file);
+        const lines = readFileSync(file, "utf8").split("\n");
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i]!.includes("the former test sample")) {
+            failures.push(`${relPath}:${i + 1}: mutilated comment residue ("the former test sample")`);
+          }
+        }
+      }
+    }
+  }
+  return failures;
+}
+
+// ── Rule 11: No Cross-Crate `#[path = "../.../src/..."]` or Build Script Hacks
+
+export function checkNoCrossCratePathHacks(root: string): string[] {
+  const failures: string[] = [];
+  const cratesDir = join(root, "crates");
+  if (!existsSync(cratesDir)) return failures;
+
+  for (const entry of readdirSync(cratesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const crateDir = join(cratesDir, entry.name);
+
+    const srcDir = join(crateDir, "src");
+    for (const file of walkFiles(srcDir, ".rs")) {
+      const cleaned = stripRustCfgTest(readFileSync(file, "utf8"));
+      const relPath = rel(root, file);
+      const lines = cleaned.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        if (/#\[\s*path\s*=\s*"[^"]*\.\.\/[^"]*\/src\//.test(lines[i]!)) {
+          failures.push(`${relPath}:${i + 1}: cross-crate #[path = ".../src/..."] reach-in; depend on the owning crate instead`);
+        }
+      }
+    }
+
+    const buildRs = join(crateDir, "build.rs");
+    if (existsSync(buildRs)) {
+      const cleaned = stripRustComments(readFileSync(buildRs, "utf8"));
+      const relPath = rel(root, buildRs);
+      const lines = cleaned.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        if (/\.\.\/og-[A-Za-z0-9_-]+\/(?:src|shaders)\b/.test(lines[i]!)) {
+          failures.push(`${relPath}:${i + 1}: build.rs reaches into sibling crate src/ or shaders/; own assets in this crate`);
+        }
+      }
+    }
+  }
+  return failures;
+}
+
+// ── Rule 12: Web Host Never Imports Node Modules ─────────────────────────────
+
+export function checkWebNoNodeImports(root: string): string[] {
+  const failures: string[] = [];
+  const webDir = join(root, "packages/engine/src/web");
+  if (!existsSync(webDir)) return failures;
+
+  for (const ext of [".ts", ".tsx"]) {
+    for (const file of walkFiles(webDir, ext)) {
+      const relPath = rel(root, file);
+      const lines = readFileSync(file, "utf8").split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i]!;
+        if (/^\s*\/\//.test(line)) continue;
+        if (/(?:\bfrom\s+|\bimport\s*\(\s*)["'][^"']*\/node\//.test(line)) {
+          failures.push(`${relPath}:${i + 1}: web module imports from src/node/; move shared code to src/runtime/`);
+        }
+      }
+    }
+  }
+  return failures;
+}
+
+// ── Rule 13: Shell Carries Zero Backward-Compat Shims ────────────────────────
+
+export function checkShellNoCompatShims(root: string): string[] {
+  const failures: string[] = [];
+  const shellDir = join(root, "packages/engine/shell");
+  if (!existsSync(shellDir)) return failures;
+
+  for (const ext of [".ts", ".tsx"]) {
+    for (const file of walkFiles(shellDir, ext)) {
+      const relPath = rel(root, file);
+      const lines = readFileSync(file, "utf8").split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i]!;
+        if (line.includes("older Player") || /\bsavedStore\b/.test(line)) {
+          failures.push(`${relPath}:${i + 1}: removed backward-compat shell shim reintroduced`);
+        }
+      }
+    }
+  }
+  return failures;
+}
+
 // ── Entrypoint ───────────────────────────────────────────────────────────────
 
 export function checkAll(root = process.cwd()): { failures: string[]; summary: string } {
@@ -1190,6 +1296,10 @@ export function checkAll(root = process.cwd()): { failures: string[]; summary: s
     ["platform-neutrality", () => checkPlatformNeutrality(root)],
     ["ui-wire-codec", () => checkUiWireCodecParity(root)],
     ["sim-determinism-firewall", () => checkSimDeterminismFirewall(root)],
+    ["no-mutilated-comments", () => checkNoMutilatedComments(root)],
+    ["no-cross-crate-path-hacks", () => checkNoCrossCratePathHacks(root)],
+    ["web-no-node-imports", () => checkWebNoNodeImports(root)],
+    ["shell-no-compat-shims", () => checkShellNoCompatShims(root)],
   ];
   const failures: string[] = [];
   for (const [name, fn] of checks) {

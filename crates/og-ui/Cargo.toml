@@ -51,6 +51,7 @@ og-env = { path = "../og-env" }
 
 [dev-dependencies]
 image = { workspace = true }
+proptest = { workspace = true }
 
 [[example]]
 name = "gen-pack"
@@ -65,3 +66,7 @@ path = "scripts/gen_tokens.rs"
 [[test]]
 name = "tests"
 path = "tests/it/main.rs"
+
+[[test]]
+name = "proptest_ops_codec"
+path = "tests/proptest_ops_codec.rs"

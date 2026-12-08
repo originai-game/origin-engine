@@ -1,10 +1,10 @@
-//! The cost numbers of the former test sample 200 guards running
+//! AI tick benchmark: 200 guards running
 //! a behaviour tree (flee, bite, chase, patrol) with 120° sight against a
 //! wall ray, on a 64 × 64 grid through og.nav, chasing four moving heroes;
 //! the tick with og.ai thinking every tick, every third tick, and with the
 //! agents inactive (og.nav alone).
 //!
-//!     cargo run --release -p og-ai --example ai_costs > the former test sample
+//!     cargo run --release -p og-ai --example ai_costs
 
 use og_ai::nav::system::Transform;
 use og_ai::nav::{Grid, Nav, NavAgent, NavDesc, Navs, Plane};

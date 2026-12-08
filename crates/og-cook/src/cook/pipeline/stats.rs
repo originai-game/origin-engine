@@ -29,9 +29,8 @@
 //! (`warnings`): a model whose cooked raycast BVH is over that share of its
 //! blob, and at least [`BVH_WARN_BYTES`], pays for a BVH a game that never
 //! raycasts against it can drop with `model { raycast false }`. The 30 %
-//! default is read from the repository's models (the former test sample
-//! NOTES.md): the small ones sit at 6 to 25 %, the large ones that cost a
-//! download at 26 to 49 % (the dropship 38.6 %, 108,384 B).
+//! default is calibrated from the repository's models: small ones sit at 6 to 25 %,
+//! and large ones that cost a download at 26 to 49 % (e.g. dropship 38.6 %, 108,384 B).
 //!
 //! Every output type has its own figures in the report: a sound its
 //! seconds, channels, rate and chunks; a font its glyphs, kerning pairs and

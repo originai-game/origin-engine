@@ -1,7 +1,7 @@
-//! The cost numbers of the former test sample 200 agents on a
+//! Navigation benchmark: 200 agents on a
 //! 256 × 256 grid and on a baked navmesh, path queries, flow fields, the bake.
 //!
-//!     cargo run --release -p og-ai --example nav_costs > the former test sample
+//!     cargo run --release -p og-ai --example nav_costs
 // A benchmark: it times real work with the wall clock.
 #![allow(clippy::disallowed_methods)]
 

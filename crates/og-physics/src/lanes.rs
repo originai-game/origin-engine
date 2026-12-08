@@ -1,9 +1,7 @@
 //! Where og-physics's work runs on the lanes (og-lanes, the `physics`
 //! site): from how many bodies the step goes to the pool for each thread
 //! count, and the grains of the passes og-physics splits itself. Measured
-//! with `examples/lanes_costs.rs` and `examples/soft_lanes_costs.rs`
-//! (the former test sample the former test sample
-//! and the former test sample
+//! with `examples/lanes_costs.rs` and `examples/soft_lanes_costs.rs`.
 
 use std::sync::Mutex;
 
@@ -56,9 +54,8 @@ pub struct Grains {
 }
 
 impl Grains {
-    /// The measured grains for a lanes pool of `threads` threads (M4 Pro;
-    /// the former test sample and the former test sample
-    /// which measured five and six threads apart).
+    /// The measured grains for a lanes pool of `threads` threads (M4 Pro,
+    /// measuring five and six threads apart).
     pub fn measured(threads: u32) -> Grains {
         Grains {
             pool_bodies: match threads {
@@ -72,7 +69,7 @@ impl Grains {
             rows: 1024,
             ragdolls: usize::MAX,
             // Five threads split ropes from eight as four do, six from 16,
-            // seven and up from about 24 (the former test sample
+            // seven and up from about 24.
             rope_work: match threads {
                 0..=5 => 800,
                 6 => 1600,
@@ -196,8 +193,8 @@ pub(crate) enum Soft {
 /// machine now. The grains were measured on an idle machine; on a loaded
 /// one the pool's threads wait to be scheduled while the engine thread
 /// waits for them (The Kestrel Stair's five cloths: 0.93 ms a tick
-/// serially, 2.9 to 4.2 ms on the pool at a load average of 20 to 25,
-/// the former test sample A call that went to the
+/// serially, 2.9 to 4.2 ms on the pool at a load average of 20 to 25).
+/// A call that went to the
 /// pool is measured: when its wall time on the calling thread is no less
 /// than its jobs' own times summed (what running them one after the other
 /// would have taken), the pool did not pay, and the next calls of that

@@ -26,7 +26,7 @@ impl Key for str {
 /// answers `None` as the JSON would). Per-frame extraction resolves the
 /// fields it reads once per layout and reads each [`Row`] by offset, where
 /// a binary search over the names for every read was about 5 % of a 2D
-/// frame (Hollowbell's sprites, the former test sample A slot read
+/// frame. A slot read
 /// from a row of another layout reads that layout's bytes at the offset:
 /// keep a layout's slots beside it.
 #[derive(Clone, Copy, Debug)]

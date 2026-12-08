@@ -2,8 +2,7 @@
 //! gate's other shader tests validate with (shaders.rs), accepts: Tint
 //! refuses a module whole, so every pipeline made from it draws nothing in
 //! a browser (the water, and with it whole frames, drew black in Chrome on
-//! Android: E5's water.json,
-//! the former test sample The browser compile in
+//! Android). The browser compile in
 //! reference-gfx.ts catches these in web-reference; these run in the quick
 //! lane over every module `og_render::shader_sources` gives.
 

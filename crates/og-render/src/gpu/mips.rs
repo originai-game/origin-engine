@@ -147,8 +147,7 @@ impl MipGenerator {
     /// for a texture whose levels are filled every frame
     /// ([`MipGenerator::record_chain`]). Making them each frame was 20
     /// views and 10 bind groups a frame for a 1280 x 720 copy, and a view
-    /// of a texture the GPU is still reading waited for it on lavapipe
-    /// (the former test sample
+    /// of a texture the GPU is still reading waited for it on lavapipe.
     pub(crate) fn chain(&self, device: &wgpu::Device, texture: &wgpu::Texture) -> MipChain {
         let levels = level_views(texture, "mip");
         let groups = levels

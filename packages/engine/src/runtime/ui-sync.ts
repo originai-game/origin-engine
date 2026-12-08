@@ -137,6 +137,9 @@ const BOOL_PROP_CODE: Readonly<Record<string, number>> = {
   modal: 6,
 };
 
+// Tri-state ARIA props distinguish explicit `"false"` (e.g. collapsed/unchecked) from unset `""`.
+const TRISTATE_ARIA_PROPS = new Set(["selected", "checked", "expanded"]);
+
 class ByteWriter {
   private buf: Uint8Array;
   private view: DataView;
@@ -244,7 +247,10 @@ export function encodePatchOpSlice(ops: readonly UiOp[]): Uint8Array | null {
           }
         }
         const boolCode = BOOL_PROP_CODE[op.name];
-        if (boolCode !== undefined && (op.value === "true" || op.value === "false" || op.value === "")) {
+        if (
+          boolCode !== undefined &&
+          (op.value === "true" || op.value === "" || (op.value === "false" && !TRISTATE_ARIA_PROPS.has(op.name)))
+        ) {
           w.u8(0x08);
           w.u32(op.id);
           w.u8(boolCode);

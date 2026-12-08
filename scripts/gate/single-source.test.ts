@@ -7,11 +7,16 @@ import {
   checkAntiShim,
   checkAssetLoadersBijection,
   checkCliSpecAndSessionParity,
+  checkNoCrossCratePathHacks,
+  checkNoMutilatedComments,
   checkPlatformJournalParity,
   checkPlatformNeutrality,
   checkProtocolConstantsParity,
+  checkShellNoCompatShims,
+  checkSimDeterminismFirewall,
   checkSingleOwnerMechanisms,
   checkUiWireCodecParity,
+  checkWebNoNodeImports,
   evalIntExpr,
 } from "./single-source.ts";
 
@@ -32,7 +37,7 @@ function withTempRepo(files: Record<string, string>, fn: (root: string) => void)
 }
 
 describe("single-source gate on real repository", () => {
-  test("passes all 8 structural invariants cleanly with zero violations", () => {
+  test("passes all 13 structural invariants cleanly with zero violations", () => {
     const { failures } = checkAll(REPO_ROOT);
     expect(failures).toEqual([]);
   });
@@ -507,6 +512,121 @@ describe("Rule 8: UI Binary Wire Codec Parity (ops_codec.rs <-> ui-sync.ts)", ()
         expect(failures.some((f) => f.includes("SCALAR_PROP_CODE") && f.includes("scrollToX"))).toBe(true);
         expect(failures.some((f) => f.includes("BOOL_PROP_CODE['modal']"))).toBe(true);
         expect(failures.some((f) => f.includes("BOOL_PROP_CODE") && f.includes("scrollbar"))).toBe(true);
+      },
+    );
+  });
+});
+
+describe("Rule 9: Simulation Determinism Firewall", () => {
+  test("catches ui.viewport() reads in simulation systems and passes when clean", () => {
+    withTempRepo(
+      {
+        "packages/engine/src/systems/cam.ts": `
+          export function step(ui: { viewport(): { height: number } }) {
+            return ui.viewport().height;
+          }
+        `,
+      },
+      (root) => {
+        const failures = checkSimDeterminismFirewall(root);
+        expect(failures.length).toBe(1);
+        expect(failures[0]).toContain("cam.ts:3");
+      },
+    );
+    withTempRepo(
+      {
+        "packages/engine/src/systems/cam.ts": `
+          const CANONICAL_HEIGHT = 720;
+          export const step = () => CANONICAL_HEIGHT;
+        `,
+      },
+      (root) => {
+        expect(checkSimDeterminismFirewall(root)).toEqual([]);
+      },
+    );
+  });
+});
+
+describe("Rule 10: No Mutilated Comments", () => {
+  test("catches 'the former test sample' residue and passes when clean", () => {
+    withTempRepo(
+      {
+        "crates/og-foo/src/lib.rs": "// broken (the former test sample\npub fn x() {}\n",
+        "packages/engine/src/foo.ts": "// ok comment\nexport const x = 1;\n",
+      },
+      (root) => {
+        const failures = checkNoMutilatedComments(root);
+        expect(failures.length).toBe(1);
+        expect(failures[0]).toContain("lib.rs:1");
+      },
+    );
+    withTempRepo(
+      { "crates/og-foo/src/lib.rs": "// clean comment\npub fn x() {}\n" },
+      (root) => {
+        expect(checkNoMutilatedComments(root)).toEqual([]);
+      },
+    );
+  });
+});
+
+describe("Rule 11: No Cross-Crate Path Hacks", () => {
+  test("catches sibling src #[path] and build.rs shader/src reach-ins while allowing IDL api/ reads", () => {
+    withTempRepo(
+      {
+        "crates/og-audio/src/lib.rs": `#[path = "../../og-bundle/src/qoa.rs"]\nmod qoa;\n`,
+        "crates/og-render-data/build.rs": `fn main() { let _ = "../og-render/shaders"; }\n`,
+        "crates/og-author/build.rs": `fn main() { let _ = "../og-api/api"; }\n`,
+      },
+      (root) => {
+        const failures = checkNoCrossCratePathHacks(root);
+        expect(failures.length).toBe(2);
+        expect(failures.some((f) => f.includes("og-audio/src/lib.rs:1"))).toBe(true);
+        expect(failures.some((f) => f.includes("og-render-data/build.rs:1"))).toBe(true);
+      },
+    );
+  });
+});
+
+describe("Rule 12: Web Host Never Imports Node Modules", () => {
+  test("catches src/web importing src/node and passes on src/runtime imports", () => {
+    withTempRepo(
+      {
+        "packages/engine/src/web/worker/calls.ts": `import { readNativeUiFrame } from "../../node/ui-frame.ts";\n`,
+      },
+      (root) => {
+        const failures = checkWebNoNodeImports(root);
+        expect(failures.length).toBe(1);
+        expect(failures[0]).toContain("calls.ts:1");
+      },
+    );
+    withTempRepo(
+      {
+        "packages/engine/src/web/worker/calls.ts": `import { readNativeUiFrame } from "../../runtime/ui-frame.ts";\n`,
+      },
+      (root) => {
+        expect(checkWebNoNodeImports(root)).toEqual([]);
+      },
+    );
+  });
+});
+
+describe("Rule 13: Shell Carries Zero Backward-Compat Shims", () => {
+  test("catches savedStore and older Player fallback in packages/engine/shell", () => {
+    withTempRepo(
+      {
+        "packages/engine/shell/platform.ts": `// older Player fallback\nconst x = savedStore();\n`,
+      },
+      (root) => {
+        const failures = checkShellNoCompatShims(root);
+        expect(failures.length).toBe(2);
+      },
+    );
+    withTempRepo(
+      {
+        "packages/engine/shell/platform.ts": `export const ok = true;\n`,
+      },
+      (root) => {
+        expect(checkShellNoCompatShims(root)).toEqual([]);
       },
     );
   });

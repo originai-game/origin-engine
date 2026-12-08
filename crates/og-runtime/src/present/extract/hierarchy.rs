@@ -8,7 +8,7 @@ use super::*;
 /// Dense by entity index (an entity's slot holds its bits, so a stale or
 /// unknown entity is told apart), read from the columns without decoding a
 /// row: extraction asks it for every drawn entity on every frame, so a
-/// lookup is an index, not a tree walk (owed row 50: 20,000 meshes spent
+/// lookup is an index, not a tree walk (20,000 meshes previously spent
 /// most of their frame in the maps this replaced).
 #[derive(Clone, Default)]
 pub struct Hierarchy {

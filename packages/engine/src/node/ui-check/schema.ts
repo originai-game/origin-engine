@@ -93,7 +93,7 @@ export interface UiMotionFact {
   settling: boolean;
 }
 
-/** Unified Seam 5 pure-fact UI snapshot (`og probe ui_facts` / `og inspect ui`). */
+/** Unified pure-fact UI snapshot (`og probe ui_facts` / `og inspect ui`). */
 export interface UiFacts {
   tick: number;
   viewport: {

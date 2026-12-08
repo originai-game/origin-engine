@@ -1,9 +1,9 @@
 // The browser reference tiers of the effect and overlay frames:
-// the former test sample's five stations (every E1 effect, each under the
+// five showcase stations (every E1 effect, each under the
 // screen-space HUD and og.ui badge the overlay pass draws) rendered in
 // headless Chrome on WebGPU (the engine's only web tier) at
 // 1280×720, DPR 1, from the dev web export's engine Worker, and compared
-// with the former test sample (`webgpu`) when
+// with the committed `webgpu` reference when
 // that frame is committed there, else with the recording tier's (`RECORDING`,
 // png.ts; Metal's for a project whose references predate the move to the GPU
 // host), under og-tests' rule
@@ -42,7 +42,7 @@
 // cells a row; --record composes and writes the sheet): og-ui's kit in
 // reference-ui.ts.
 //
-// --looks runs the former test sample's looks station instead of its five
+// --looks runs the looks station instead of the five
 // stations: tests/looks-script.ts's commands (the playtest's, without its
 // screenshots and quit) in one run, one shot per preset of the catalogue at
 // its screenshot's tick (37), each compared with references/<tier>/
@@ -68,9 +68,9 @@
 // --firefox [<path>] (bidi.ts; WebGPU opens a window), or Chrome on an Android
 // phone with --android [<serial>] (cdp.ts Browser.android; its tier is
 // webgpu-android, judged against webgpu-android, else webgpu, else the recording tier, a
-// webgpu-android frame recorded only for a legitimate difference:
-// the former test sample or Safari with --safari (webdriver.ts; its
-// tier is webgpu-safari, judged the same way: the former test sample
+// webgpu-android frame recorded only for a legitimate difference;
+// or Safari with --safari (webdriver.ts; its
+// tier is webgpu-safari, judged the same way).
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";

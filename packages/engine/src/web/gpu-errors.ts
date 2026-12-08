@@ -6,8 +6,8 @@
 // a GPUInternalError (gfx-rs/wgpu#9914; fixed upstream by #9919, in no
 // release yet). An internal error is how a driver refuses a valid pipeline
 // it cannot compile: Chrome on the Pixel 10's PowerVR refuses the
-// visibility buffer's resolve so (og-render meshlet_gpu/vis.rs,
-// the former test sample and the renderer's `internal`
+// visibility buffer's resolve so (og-render meshlet_gpu/vis.rs),
+// and the renderer's `internal`
 // scope around it then panicked the wasm instead of turning the visibility
 // buffer off. wgpu is used as published (AGENTS.md), so the Worker hands such
 // an error to wgpu as a GPUValidationError carrying its message, which the

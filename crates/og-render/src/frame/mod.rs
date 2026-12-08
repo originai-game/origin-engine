@@ -392,8 +392,7 @@ impl Frustum {
 
 /// Bounds a lane task tests in [`Frustum::test_spheres`]: a test is about
 /// 5 ns, and with the split this small a pool thread that wakes late
-/// still finds work (coarser tasks measured slower at every count,
-/// the former test sample
+/// still finds work (coarser tasks measured slower at every count).
 pub(crate) const CULL_GRAIN: usize = 1024;
 
 /// Bounds from which [`Frustum::test_spheres`] splits across the lanes.
@@ -401,7 +400,7 @@ pub(crate) const CULL_GRAIN: usize = 1024;
 /// machine, milliseconds under load, against 5 ns a bound serially: the
 /// split lost at every count to 65,536 bounds idle and at every count
 /// loaded, and first won at every thread count to eight from 131,072
-/// bounds idle (the former test sample
+/// bounds idle.
 pub(crate) const CULL_LANES_FROM: usize = 131_072;
 
 /// A shadowed local light and its views (six cube faces for a point light,

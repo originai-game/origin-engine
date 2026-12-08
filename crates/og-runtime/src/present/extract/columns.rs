@@ -158,7 +158,7 @@ pub(super) fn handle_index(bits: u64) -> usize {
 
 /// The `og.Mesh` rows in query order, read straight from the columns (a
 /// mesh field decoded to JSON per row cost about a microsecond natively and
-/// several on wasm: owed row 50); the JSON rows when the columns are not
+/// several on wasm); the JSON rows when the columns are not
 /// the IDL's.
 pub(crate) fn mesh_rows(world: &World, layout: &Layout) -> Vec<MeshRow> {
     let columnar = || -> Option<Vec<MeshRow>> {

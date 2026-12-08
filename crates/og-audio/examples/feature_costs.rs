@@ -8,9 +8,8 @@
 //!
 //!     cargo run -p og-audio --example feature_costs
 //!
-//! The numbers in the former test sample are this
-//! example in the dev profile (og-audio at opt-level 0), so they are
-//! ratios to the base more than real-time costs; the release mixer is
+//! Run this example in the dev profile (og-audio at opt-level 0) for ratios to
+//! the base rather than real-time costs; the release mixer is
 //! measured by the perf lane.
 // A benchmark: it times real work with the wall clock.
 #![allow(clippy::disallowed_methods)]

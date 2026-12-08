@@ -28,7 +28,12 @@ og-tween = { path = "../og-tween" }
 og-input = { path = "../og-input" }
 og-physics = { path = "../og-physics" }
 og-audio = { path = "../og-audio" }
+proptest = { workspace = true }
 
 [[test]]
 name = "tests"
 path = "tests/it/main.rs"
+
+[[test]]
+name = "proptest_wire"
+path = "tests/proptest_wire.rs"

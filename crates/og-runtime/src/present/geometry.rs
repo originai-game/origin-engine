@@ -242,8 +242,7 @@ struct ModelRow {
 /// then, from the first raycast of the tick on, the targets composed from
 /// them. Most ticks raycast nothing from a system, and composing every
 /// drawn mesh's world matrix each tick was a tenth of a frame of the
-/// reference scene on the retired WebGL2 tier
-/// (the former test sample
+/// reference scene on the retired WebGL2 tier.
 #[derive(Clone)]
 enum Record {
     /// The og.Mesh rows (shared with the next tick's while they hold) and

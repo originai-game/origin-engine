@@ -51,8 +51,7 @@ fn particles_are_deterministic(path: ParticleSimulation) {
     // first vkEnumeratePhysicalDevices under one lock while another
     // thread's device walks that list under another (debug names, device
     // function lookups), and the walk segfaults on the freed entry
-    // (the former test sample fixed upstream in
-    // 1.4.345). Each renderer is dropped before the next is made.
+    // (fixed upstream in Vulkan 1.4.345). Each renderer is dropped before the next is made.
     // Display frames may switch lit shader variants as they compile.
     // Compare captures, whose full variants do not depend on that timing.
     let capture = |scene: &mut RenderScene, frames, update: fn(&mut RenderScene, u32)| {

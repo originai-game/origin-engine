@@ -362,9 +362,9 @@ impl Semantics {
         let s = self.at(id);
         match prop {
             BoolProp::Disabled => s.disabled = on,
-            BoolProp::Selected => s.selected = Some(on),
-            BoolProp::Checked => s.checked = Some(Toggled::from(on)),
-            BoolProp::Expanded => s.expanded = Some(on),
+            BoolProp::Selected => s.selected = on.then_some(true),
+            BoolProp::Checked => s.checked = on.then_some(Toggled::True),
+            BoolProp::Expanded => s.expanded = on.then_some(true),
             BoolProp::Busy => s.busy = on,
             BoolProp::Invalid => s.invalid = on,
             BoolProp::Modal => s.modal = on,

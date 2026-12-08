@@ -109,7 +109,7 @@ fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
 
     // The schema is static data, one `FieldDecl` per field, that one
     // og-core function turns into a `Schema`: the code that builds it is
-    // compiled once, not once per reflected type (the former test sample
+    // compiled once, not once per reflected type.
     let schema_fields = fields.iter().map(|f| {
         let fname = f.rename.clone().unwrap_or_else(|| f.ident.to_string());
         let ty = &f.ty;

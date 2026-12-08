@@ -310,8 +310,7 @@ fn perf_lights_256() {
 /// Five transmissive objects: every frame copies the opaque scene and
 /// fills its mip chain for them to refract. The copy's view and its
 /// chain's views and bind groups are made with the copy, not each frame
-/// (the former test sample a view made each frame of a
-/// texture still in flight waited for the GPU on lavapipe).
+/// (creating a view each frame of a texture still in flight waited for the GPU on lavapipe).
 #[test]
 #[ignore = "requires GPU; perf"]
 fn perf_materials_physical() {
@@ -327,8 +326,7 @@ fn perf_showcase() {
 /// The capture budget (30 ms per 1280×720 capture
 /// natively): the showcase drawn, read back and encoded as a PNG each
 /// frame, as the probe's `capture` and `screenshot` do. Level-6 zlib took
-/// about 90 ms of a 103 ms capture of Meridian Loop on the M4 Pro
-/// (the former test sample
+/// about 90 ms of a 103 ms capture on the M4 Pro.
 #[test]
 #[ignore = "requires GPU; perf"]
 fn perf_showcase_capture() {

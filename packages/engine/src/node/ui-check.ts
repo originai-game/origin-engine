@@ -1,4 +1,4 @@
-// `og inspect ui` & `checkUi()` v2 (`Seam 5`): zero-guesswork rule engine over
+// `og inspect ui` & `checkUi()`: zero-guesswork rule engine over
 // canonical `UiFacts` (`crates/og-api/api/ui_facts.rs`).
 //
 // Engine Rust code emits pure objective facts only; all finding derivations and

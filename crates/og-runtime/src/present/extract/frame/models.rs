@@ -57,8 +57,7 @@ pub(super) fn models(
     // with its shadow flags (on unless the model says otherwise). A hidden
     // model draws nothing (meridian-loop #14). The rows are read in place
     // by offset, the fields resolved once a frame: decoding each row to
-    // JSON was about a third of Lantern Vale's extraction
-    // (the former test sample
+    // JSON was about a third of scene extraction.
     // Each with its inputs, as the kept list compares them
     // (`crate::present::extract::kept`).
     type Row<'a> = (std::borrow::Cow<'a, Parts>, kept::RowIn);

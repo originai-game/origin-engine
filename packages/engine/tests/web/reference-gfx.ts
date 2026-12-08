@@ -35,8 +35,8 @@
 // --cull-dump writes <scene>.cull.json beside
 // each frame: the GPU cull's buffers after it (args and scan whole, the
 // others hashed per 4 KiB; og-tests-web og_gfx_cull_buffer, dev builds
-// only), for comparing one frame's cull between two browsers
-// (the former test sample --perf-out writes the
+// only), for comparing one frame's cull between two browsers.
+// --perf-out writes the
 // timing JSON to <dir>/<tier>[-cpu-culling]/ instead (evidence runs).
 // Writes <out>/<tier>/<scene>.png, <scene>.diff.png on a mismatch and
 // reference-gfx-<tier>.json (default dist/test-gfx/out). Moved frames are
@@ -74,7 +74,7 @@ const android = androidOf(args);
 const safari = args.includes("--safari") ? safariDriverPath(args) : undefined;
 // A phone's frames (webgpu-android) and Safari's (webgpu-safari) are their own
 // reference tier, falling back to the browsers' webgpu and then the recording tier; recorded
-// only for a legitimate implementation difference (the former test sample
+// only for a legitimate implementation difference.
 const dawn = args.includes("--dawn");
 if (dawn && ("Bun" in globalThis || android || safari || args.includes("--firefox"))) throw new Error("--dawn runs under Node, without a browser: node tests/web/reference-gfx.ts --dawn");
 const tier = dawn ? "webgpu-dawn" : android ? "webgpu-android" : safari ? "webgpu-safari" : "webgpu";
