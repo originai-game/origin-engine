@@ -346,46 +346,6 @@ fn parse_outer_stroke_width(val: &str) -> Option<f32> {
         .filter(|v| v.is_finite() && *v >= 0.0)
 }
 
-/// Parses a `#rgb`, `#rgba`, `#rrggbb`, or `#rrggbbaa` hex string into sRGB `Color`.
-fn parse_hex_color(hex: &str) -> Option<Color> {
-    let h = hex.strip_prefix('#')?;
-    let nib = |b: u8| -> Option<u8> {
-        match b {
-            b'0'..=b'9' => Some(b - b'0'),
-            b'a'..=b'f' => Some(b - b'a' + 10),
-            b'A'..=b'F' => Some(b - b'A' + 10),
-            _ => None,
-        }
-    };
-    let byte = |a: u8, b: u8| Some((nib(a)? << 4) | nib(b)?);
-    let b = h.as_bytes();
-    let (r, g, bl, a) = match b.len() {
-        3 => (nib(b[0])? * 17, nib(b[1])? * 17, nib(b[2])? * 17, 255u8),
-        4 => (
-            nib(b[0])? * 17,
-            nib(b[1])? * 17,
-            nib(b[2])? * 17,
-            nib(b[3])? * 17,
-        ),
-        6 => (
-            byte(b[0], b[1])?,
-            byte(b[2], b[3])?,
-            byte(b[4], b[5])?,
-            255u8,
-        ),
-        8 => (
-            byte(b[0], b[1])?,
-            byte(b[2], b[3])?,
-            byte(b[4], b[5])?,
-            byte(b[6], b[7])?,
-        ),
-        _ => return None,
-    };
-    Some(Color(
-        (u32::from(r) << 24) | (u32::from(g) << 16) | (u32::from(bl) << 8) | u32::from(a),
-    ))
-}
-
 /// Parses `text-stroke-outer-<color>[/<alpha>]` into `(linear_rgba, is_current)`.
 fn parse_outer_stroke_color(theme: &Theme, val: &str) -> Option<(Rgba, bool)> {
     let (base, alpha) = match val.split_once('/') {
@@ -405,7 +365,9 @@ fn parse_outer_stroke_color(theme: &Theme, val: &str) -> Option<(Rgba, bool)> {
         return Some(([1.0, 1.0, 1.0, alpha], true));
     }
     let col = if let Some(inner) = base.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-        parse_hex_color(inner)?
+        Color(u32::from_be_bytes(
+            og_css::color::parse_str(inner).ok()?.literal()?.rgba8(),
+        ))
     } else {
         theme.color(base)?
     };

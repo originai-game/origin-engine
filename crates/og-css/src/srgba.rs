@@ -18,6 +18,12 @@ pub struct Srgba {
 }
 
 impl Srgba {
+    /// Its sRGB bytes `[r, g, b, a]`, alpha rounded to 8 bits.
+    pub fn rgba8(self) -> [u8; 4] {
+        let [r, g, b] = self.rgb;
+        [r, g, b, (self.alpha.clamp(0.0, 1.0) * 255.0).round() as u8]
+    }
+
     /// Linear RGBA (straight alpha), what og-render's sprites and text take:
     /// a P3 colour as extended linear sRGB (a channel may be negative).
     pub fn linear(self) -> [f32; 4] {

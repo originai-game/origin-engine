@@ -10,7 +10,7 @@ pub mod blob;
 pub mod design;
 pub use blob::{
     CompiledTheme, DEFAULT_PACK_BLOB, DensityScale, PACK_BLOB_MAGIC, PACK_BLOB_VERSION, PackBlob,
-    parse_hex_rgba, rgba_to_hex,
+    rgba_to_hex,
 };
 
 /// The default UI faces, bundled for games with UI documents and drawn

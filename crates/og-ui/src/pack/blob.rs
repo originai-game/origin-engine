@@ -96,48 +96,6 @@ pub struct PackBlob {
     pub keyframes: BTreeMap<String, Vec<KeyframeStop>>,
 }
 
-/// Parses `#rgb`, `#rgba`, `#rrggbb`, or `#rrggbbaa` without invoking `og_css`.
-pub fn parse_hex_rgba(text: &str) -> Option<[u8; 4]> {
-    let hex = text.trim().strip_prefix('#')?.as_bytes();
-    let digit = |b: u8| -> Option<u8> {
-        match b {
-            b'0'..=b'9' => Some(b - b'0'),
-            b'a'..=b'f' => Some(b - b'a' + 10),
-            b'A'..=b'F' => Some(b - b'A' + 10),
-            _ => None,
-        }
-    };
-    let pair = |hi: u8, lo: u8| -> Option<u8> { Some((digit(hi)? << 4) | digit(lo)?) };
-    match hex.len() {
-        3 => {
-            let r = digit(hex[0])?;
-            let g = digit(hex[1])?;
-            let b = digit(hex[2])?;
-            Some([(r << 4) | r, (g << 4) | g, (b << 4) | b, 255])
-        }
-        4 => {
-            let r = digit(hex[0])?;
-            let g = digit(hex[1])?;
-            let b = digit(hex[2])?;
-            let a = digit(hex[3])?;
-            Some([(r << 4) | r, (g << 4) | g, (b << 4) | b, (a << 4) | a])
-        }
-        6 => Some([
-            pair(hex[0], hex[1])?,
-            pair(hex[2], hex[3])?,
-            pair(hex[4], hex[5])?,
-            255,
-        ]),
-        8 => Some([
-            pair(hex[0], hex[1])?,
-            pair(hex[2], hex[3])?,
-            pair(hex[4], hex[5])?,
-            pair(hex[6], hex[7])?,
-        ]),
-        _ => None,
-    }
-}
-
 /// Formats `[r, g, b, a]` as `#rrggbb` (when `a == 255`) or `#rrggbbaa`.
 pub fn rgba_to_hex([r, g, b, a]: [u8; 4]) -> String {
     if a == 255 {
@@ -147,15 +105,9 @@ pub fn rgba_to_hex([r, g, b, a]: [u8; 4]) -> String {
     }
 }
 
-/// Parses a color string from a pack theme map (fast hex path, CSS fallback for custom packs).
+/// A colour of a pack theme map, as sRGB bytes.
 fn parse_theme_color(text: &str) -> Option<[u8; 4]> {
-    if let Some(rgba) = parse_hex_rgba(text) {
-        return Some(rgba);
-    }
-    let lit = og_css::color::parse_str(text).ok()?.literal()?;
-    let [r, g, b] = lit.rgb;
-    let a = (lit.alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
-    Some([r, g, b, a])
+    Some(og_css::color::parse_str(text).ok()?.literal()?.rgba8())
 }
 
 impl CompiledTheme {

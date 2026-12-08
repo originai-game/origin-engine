@@ -80,12 +80,7 @@ fn names(files: &[&str]) -> Vec<String> {
 #[cfg(feature = "design-gen")]
 fn hex(text: &str) -> Option<String> {
     let c = og_css::color::parse_str(text).ok()?.literal()?;
-    let [r, g, b] = c.rgb;
-    let a = (c.alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
-    Some(match a {
-        255 => format!("#{r:02x}{g:02x}{b:02x}"),
-        _ => format!("#{r:02x}{g:02x}{b:02x}{a:02x}"),
-    })
+    Some(super::rgba_to_hex(c.rgba8()))
 }
 
 /// The default design palette (`--color-*`) directly from `color.css`.
