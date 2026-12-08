@@ -178,7 +178,9 @@ fn hand_over(
             .find(|s| s.2 != 0 && s.3 == id && world.is_alive(Entity::from_bits(s.2)))?;
         std::mem::replace(&mut slot.2, 0)
     };
-    let (layout, parent) = crate::host::api::component(eng, "og.Parent").ok()?;
+    let (layout, parent) = eng
+        .with_world_mut(world, || crate::host::api::component(eng, "og.Parent"))
+        .ok()?;
     let bytes = layout
         .encode(None, Some(&serde_json::json!({ "entity": owner as f64 })))
         .ok()?;
@@ -204,10 +206,14 @@ fn place(eng: &Engine, world: &mut World, owner: Entity, id: &str) -> Result<Ent
         parent: Some(owner.to_bits()),
         ..Default::default()
     };
-    let root = crate::host::api::spawn(eng, "og.timeline", &desc)?;
-    // The root is the scene's, not one the game spawned.
-    eng.state.borrow_mut().game_spawned.remove(&root.to_bits());
-    if let Err(e) = assets::spawn_scene(eng, &scene, Some(root)) {
+    // The hook holds the world: spawning reaches it through the engine.
+    let (root, spawned) = eng.with_world_mut(world, || {
+        let root = crate::host::api::spawn(eng, "og.timeline", &desc)?;
+        // The root is the scene's, not one the game spawned.
+        eng.state.borrow_mut().game_spawned.remove(&root.to_bits());
+        Ok::<_, String>((root, assets::spawn_scene(eng, &scene, Some(root))))
+    })?;
+    if let Err(e) = spawned {
         remove(eng, world, &[root.to_bits()]);
         return Err(e);
     }
