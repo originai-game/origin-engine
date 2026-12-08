@@ -1,4 +1,4 @@
-import { Icon, Show, Text, View, createSignal, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Show, Text, View, createSignal, omit, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 
 export type ButtonVariant = "neutral" | "primary" | "danger" | "warning" | "outline" | "contrast" | "ghost" | "ghost-muted" | "ghost-faint";
@@ -95,6 +95,22 @@ export interface ButtonProps extends ButtonOptions, HostProps {
   children?: any;
 }
 
+/** Button's own props: drawn by Button, never set on its host. */
+const BUTTON_OWN_KEYS = [
+  "id",
+  "variant",
+  "size",
+  "leadingIcon",
+  "trailingIcon",
+  "action",
+  "cost",
+  "costIcon",
+  "badge",
+  "holdProgress",
+  "labelClass",
+  "iconClass",
+] as const;
+
 /** Dark-stage-ready interactive button with keyboard, pointer, gamepad, and hold support. */
 export function Button(props: ButtonProps): UiChild {
   const iconClass = () => `${ICON_SIZE[props.size ?? "md"]} shrink-0 ${props.iconClass ?? ""}`;
@@ -127,9 +143,10 @@ export function Button(props: ButtonProps): UiChild {
     }
     return ch;
   };
+  const hostProps = omit(props, BUTTON_OWN_KEYS);
   return (
     <View
-      {...props}
+      {...hostProps}
       agentId={props.id}
       role={props.role ?? "button"}
       tabIndex={props.disabled ? undefined : (props.tabIndex ?? 0)}

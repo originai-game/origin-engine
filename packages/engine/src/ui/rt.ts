@@ -680,6 +680,20 @@ export function merge(...sources: unknown[]): Record<string, unknown> {
   });
 }
 
+/**
+ * `props` without `keys`, read through (getters kept): a component spreads
+ * the rest onto its host, so its own props never reach the element.
+ */
+export function omit<T extends object, K extends keyof T>(props: T, keys: readonly K[]): Omit<T, K> {
+  const own = new Set<PropertyKey>(keys);
+  return new Proxy(props, {
+    get: (target, k) => (own.has(k) ? undefined : Reflect.get(target, k)),
+    has: (target, k) => !own.has(k) && Reflect.has(target, k),
+    ownKeys: (target) => Reflect.ownKeys(target).filter((k) => !own.has(k)),
+    getOwnPropertyDescriptor: (target, k) => (own.has(k) ? undefined : Reflect.getOwnPropertyDescriptor(target, k)),
+  });
+}
+
 /** `ref={x}`: a signal is set, a function called with the node; false when neither (the compile assigns). */
 export function ref(target: unknown, node: UiNode, name?: string): boolean {
   if (typeof target === "function") {

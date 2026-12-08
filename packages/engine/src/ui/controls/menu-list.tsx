@@ -5,6 +5,7 @@ import {
   View,
   createContext,
   createSignal,
+  omit,
   provide,
   useContext,
   type HostProps,
@@ -62,8 +63,8 @@ interface MenuListCtx {
 
 const MenuListContext = createContext<MenuListCtx | null>(null);
 
-const LIST_OWN_KEYS = new Set<PropertyKey>(["wrap", "class", "itemClass", "children"]);
-const ENTRY_OWN_KEYS = new Set<PropertyKey>([
+const LIST_OWN_KEYS = ["wrap", "class", "itemClass", "children"] as const;
+const ENTRY_OWN_KEYS = [
   "id",
   "label",
   "line",
@@ -74,7 +75,7 @@ const ENTRY_OWN_KEYS = new Set<PropertyKey>([
   "onFocus",
   "onPointerMove",
   "onPress",
-]);
+] as const;
 
 /** Keyboard- and gamepad-navigable vertical menu list with sliding focus highlight and wrapping navigation. */
 export function MenuList(props: MenuListProps): UiChild {
@@ -87,15 +88,7 @@ export function MenuList(props: MenuListProps): UiChild {
     itemClass: () => props.itemClass,
   };
 
-  const hostProps = new Proxy(props as unknown as Record<string, unknown>, {
-    ownKeys(target) {
-      return Reflect.ownKeys(target).filter((k) => !LIST_OWN_KEYS.has(k));
-    },
-    getOwnPropertyDescriptor(target, k) {
-      if (LIST_OWN_KEYS.has(k)) return undefined;
-      return Reflect.getOwnPropertyDescriptor(target, k);
-    },
-  });
+  const hostProps = omit(props, LIST_OWN_KEYS);
 
   return provide(MenuListContext, ctx, () => (
     <View
@@ -115,15 +108,7 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
   const ctx = useContext(MenuListContext);
   const isLit = () => ctx !== null && ctx.current() === props.id && props.disabled !== true;
 
-  const hostProps = new Proxy(props as unknown as Record<string, unknown>, {
-    ownKeys(target) {
-      return Reflect.ownKeys(target).filter((k) => !ENTRY_OWN_KEYS.has(k));
-    },
-    getOwnPropertyDescriptor(target, k) {
-      if (ENTRY_OWN_KEYS.has(k)) return undefined;
-      return Reflect.getOwnPropertyDescriptor(target, k);
-    },
-  });
+  const hostProps = omit(props, ENTRY_OWN_KEYS);
 
   return (
     <View

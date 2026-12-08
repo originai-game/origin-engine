@@ -1,4 +1,4 @@
-import { View, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { View, omit, type HostProps, type UiChild, type UiEvent } from "@origingame/engine/ui";
 
 export interface PressableProps extends HostProps {
   /** Disables interaction and applies disabled styling. */
@@ -50,9 +50,10 @@ export interface PressableProps extends HostProps {
  * Use for slots, tiles, cards, world labels, and custom hit targets that supply their own visual surface.
  */
 export function Pressable(props: PressableProps): UiChild {
+  const hostProps = omit(props, ["id"]);
   return (
     <View
-      {...props}
+      {...hostProps}
       agentId={props.id}
       role={props.role ?? "button"}
       tabIndex={props.disabled ? undefined : (props.tabIndex ?? 0)}

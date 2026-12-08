@@ -12,7 +12,7 @@ import { type Renderer, Renderer as UiRenderer, RendererContext, type UiNode as 
 import { type Accessor, batch, catchError, createMemo, createRoot, createSignal, onCleanup, provide, untrack, useContext } from "./signals.ts";
 
 export { batch, createContext, createEffect, createMemo, createRenderEffect, createRoot, createSignal, onCleanup, provide, untrack, useContext } from "./signals.ts";
-export { merge } from "./rt.ts";
+export { merge, omit } from "./rt.ts";
 export { useClock, useRead, useRecord, useResource, useWorld, type RecordTarget } from "./reactive.ts";
 export type { Accessor, Context, Signal } from "./signals.ts";
 import type { HostProps, UiChild, UiFrame, UiNode } from "./types.ts";
