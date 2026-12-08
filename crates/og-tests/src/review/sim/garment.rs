@@ -170,6 +170,7 @@ pub(super) fn sim_garment(g: &mut GfxScene) -> Result<(), String> {
         garment: Some(VisualGarment {
             rest: Arc::new(rest.clone()),
             normals: Arc::new(normals),
+            capsules: Arc::new(Vec::new()),
         }),
         ..VisualBody::default()
     };

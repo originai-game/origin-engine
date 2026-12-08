@@ -133,6 +133,18 @@ pub(crate) struct RenderState {
     pub geometries: Vec<MeshHandle>,
     /// Visual convex planes by geometry, rebuilt only when its mesh changes.
     pub convex_planes: BTreeMap<u64, (MeshHandle, u64, std::sync::Arc<[glam::Vec4]>)>,
+    /// Visual trimesh BVHs by geometry, rebuilt only when its mesh changes.
+    pub trimesh_bvhs: BTreeMap<
+        u64,
+        (
+            MeshHandle,
+            u64,
+            std::sync::Arc<[glam::Vec3]>,
+            std::sync::Arc<[[u32; 3]]>,
+            std::sync::Arc<[og_core::bvh::BvhNode]>,
+            std::sync::Arc<[u32]>,
+        ),
+    >,
     /// Model parts by asset handle bits.
     pub models: IdMap<u64, Parts>,
     /// The models' levels of detail by asset handle bits (models with one
@@ -313,6 +325,7 @@ impl RenderState {
             materials: Vec::new(),
             geometries: Vec::new(),
             convex_planes: BTreeMap::new(),
+            trimesh_bvhs: BTreeMap::new(),
             models: IdMap::new(),
             model_lods: IdMap::new(),
             shared: Default::default(),

@@ -57,9 +57,9 @@ pub(crate) struct Weld {
 pub(crate) struct Garments {
     /// Welds by (model asset handle bits, glTF mesh).
     pub welds: BTreeMap<(u64, u32), Weld>,
-    /// Each entity's garment (model asset, mesh, component), as the last
-    /// tick posed it.
-    pub posed: BTreeMap<u64, (u64, u32, Garment)>,
+    /// Each entity's garment (model asset, mesh, component, world capsules),
+    /// as the last tick posed it.
+    pub posed: BTreeMap<u64, (u64, u32, Garment, Vec<og_render::VisualCapsule>)>,
 }
 
 fn key_of(id: &str, mesh: u32) -> u64 {
@@ -337,6 +337,15 @@ pub(crate) fn schedule(
                             }
                         }
                     }
+                    let visual_capsules: Vec<og_render::VisualCapsule> = capsules
+                        .iter()
+                        .map(|c| og_render::VisualCapsule {
+                            a: c.a,
+                            b: c.b,
+                            radius_a: c.radius_a,
+                            radius_b: c.radius_b,
+                        })
+                        .collect();
                     physics.set_garment_pose(
                         e,
                         GarmentPose {
@@ -349,7 +358,10 @@ pub(crate) fn schedule(
                             capsules,
                         },
                     );
-                    rs.fx.garments.posed.insert(e.to_bits(), (asset, g.mesh, g));
+                    rs.fx
+                        .garments
+                        .posed
+                        .insert(e.to_bits(), (asset, g.mesh, g, visual_capsules));
                 }
             }
             Ok(())
@@ -385,7 +397,7 @@ pub(crate) fn deformed(
     skin_index: u32,
 ) -> BTreeMap<usize, (MeshHandle, og_render::DeformedVertices)> {
     let mut out = BTreeMap::new();
-    let Some(&(posed, mesh, garment)) = fx.garments.posed.get(&entity) else {
+    let Some((posed, mesh, garment, capsules)) = fx.garments.posed.get(&entity).cloned() else {
         return out;
     };
     if posed != asset {
@@ -425,6 +437,7 @@ pub(crate) fn deformed(
                 .iter()
                 .map(|n| turn.transform_vector3(*n).normalize_or_zero())
                 .collect(),
+            capsules,
             physics
                 .and_then(|p| p.gravity())
                 .unwrap_or(Vec3::new(0.0, -9.81, 0.0)),
@@ -488,10 +501,16 @@ fn visual_body(
     bind_rest: &[Vec3],
     world: Mat4,
     normals: Vec<Vec3>,
+    capsules: Vec<og_render::VisualCapsule>,
     gravity: Vec3,
     wind: Vec3,
     dt: f32,
 ) -> og_render::VisualBody {
+    let scale = world
+        .to_scale_rotation_translation()
+        .0
+        .abs()
+        .max_element();
     let top = w.rig.rest.iter().fold(f32::MIN, |m, p| m.max(p.y));
     let pin = g.pin_top.max(0.0);
     let max = g.max_distance.max(0.0);
@@ -519,12 +538,16 @@ fn visual_body(
     og_render::VisualBody {
         pinned,
         reach: reach.into(),
-        backstop: g.backstop.max(0.0),
+        backstop: g.backstop.max(0.0) * scale,
+        backstop_radius: g.backstop_radius.max(0.0) * scale,
         substeps: (2 * g.substeps.clamp(1, 16) * g.iterations.clamp(1, 64)).clamp(4, 96),
         keep: og_core::math::damping_keep(g.damping, dt),
         gravity: gravity * g.gravity_scale,
         wind: g.wind + wind,
         gust: g.gust,
+        drag: g.drag,
+        lift: g.lift,
+        density: g.density.max(1e-4),
         radius: g.radius,
         friction: g.friction,
         stiffness: g.stiffness,
@@ -532,6 +555,7 @@ fn visual_body(
         garment: Some(og_render::VisualGarment {
             rest: std::sync::Arc::new(rest),
             normals: std::sync::Arc::new(normals),
+            capsules: std::sync::Arc::new(capsules),
         }),
         ..Default::default()
     }

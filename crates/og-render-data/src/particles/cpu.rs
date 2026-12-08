@@ -273,6 +273,65 @@ pub enum SceneCollider {
         data: crate::TerrainData,
         transform: Mat4,
     },
+    /// A triangle mesh placed by `transform` with a local-space SAH BVH.
+    TriMesh {
+        transform: Mat4,
+        positions: std::sync::Arc<[Vec3]>,
+        indices: std::sync::Arc<[[u32; 3]]>,
+        nodes: std::sync::Arc<[og_core::bvh::BvhNode]>,
+        order: std::sync::Arc<[u32]>,
+    },
+}
+
+/// Closest point on triangle `(a, b, c)` to `p` (Ericson 2005).
+fn closest_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
+    let ab = b - a;
+    let ac = c - a;
+    let ap = p - a;
+    let d1 = ab.dot(ap);
+    let d2 = ac.dot(ap);
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return a;
+    }
+    let bp = p - b;
+    let d3 = ab.dot(bp);
+    let d4 = ac.dot(bp);
+    if d3 >= 0.0 && d4 <= d3 {
+        return b;
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let v = d1 / (d1 - d3);
+        return a + ab * v;
+    }
+    let cp = p - c;
+    let d5 = ab.dot(cp);
+    let d6 = ac.dot(cp);
+    if d6 >= 0.0 && d5 <= d6 {
+        return c;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let v = d2 / (d2 - d6);
+        return a + ac * v;
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        let v = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return b + (c - b) * v;
+    }
+    let denom = va + vb + vc;
+    if denom.abs() < 1e-20 {
+        return a;
+    }
+    let v = vb / denom;
+    let w = vc / denom;
+    a + ab * v + ac * w
+}
+
+fn point_aabb_dist_sq(p: Vec3, lo: Vec3, hi: Vec3) -> f32 {
+    let q = p.clamp(lo, hi);
+    (p - q).length_squared()
 }
 
 /// A [`SceneCollider`] with its inverse transform and unit normal precomputed
@@ -311,6 +370,17 @@ enum PreparedCollider<'a> {
         shape: &'a SceneCollider,
         transform: Mat4,
         inv: Mat4,
+        inv_t: Mat4,
+    },
+    TriMesh {
+        transform: Mat4,
+        inv: Mat4,
+        inv_t: Mat4,
+        positions: &'a [Vec3],
+        indices: &'a [[u32; 3]],
+        nodes: &'a [og_core::bvh::BvhNode],
+        order: &'a [u32],
+        inv_scale: f32,
     },
 }
 
@@ -369,10 +439,37 @@ impl<'a> PreparedCollider<'a> {
                 }
             }
             SceneCollider::Cylinder { transform, .. } | SceneCollider::Convex { transform, .. } => {
+                let inv = transform.inverse();
                 PreparedCollider::Solid {
                     shape: c,
                     transform: *transform,
-                    inv: transform.inverse(),
+                    inv,
+                    inv_t: inv.transpose(),
+                }
+            }
+            SceneCollider::TriMesh {
+                transform,
+                positions,
+                indices,
+                nodes,
+                order,
+            } => {
+                let inv = transform.inverse();
+                let min_axis = transform
+                    .x_axis
+                    .truncate()
+                    .length()
+                    .min(transform.y_axis.truncate().length())
+                    .min(transform.z_axis.truncate().length());
+                PreparedCollider::TriMesh {
+                    transform: *transform,
+                    inv,
+                    inv_t: inv.transpose(),
+                    positions,
+                    indices,
+                    nodes,
+                    order,
+                    inv_scale: 1.0 / min_axis.max(1e-6),
                 }
             }
         }
@@ -436,7 +533,9 @@ impl<'a> PreparedCollider<'a> {
                     inv_t.transform_vector3(n).normalize_or(Vec3::Y)
                 })
             }
-            PreparedCollider::Solid { shape, inv, .. } => {
+            PreparedCollider::Solid {
+                shape, inv, inv_t, ..
+            } => {
                 let l = inv.transform_point3(p);
                 let n = match shape {
                     SceneCollider::Cylinder {
@@ -455,6 +554,9 @@ impl<'a> PreparedCollider<'a> {
                         }
                     }
                     SceneCollider::Convex { planes, .. } => {
+                        if planes.is_empty() {
+                            return None;
+                        }
                         let mut nearest = (f32::NEG_INFINITY, Vec3::ZERO);
                         for plane in planes.iter() {
                             let distance = plane.truncate().dot(l) - plane.w;
@@ -469,7 +571,268 @@ impl<'a> PreparedCollider<'a> {
                     }
                     _ => unreachable!(),
                 };
-                Some(inv.transpose().transform_vector3(n).normalize_or(Vec3::Y))
+                Some(inv_t.transform_vector3(n).normalize_or(Vec3::Y))
+            }
+            PreparedCollider::TriMesh {
+                inv,
+                inv_t,
+                positions,
+                indices,
+                nodes,
+                order,
+                inv_scale,
+                ..
+            } => {
+                if nodes.is_empty() || from == p {
+                    return None;
+                }
+                let l = inv.transform_point3(p);
+                let thick = 0.03 * *inv_scale;
+                let mut best_d2 = thick * thick;
+                let mut best_n = None;
+                let mut stack = [0u32; 64];
+                let mut sp = 1usize;
+                while sp > 0 {
+                    sp -= 1;
+                    let idx = stack[sp] as usize;
+                    let node = nodes[idx];
+                    if point_aabb_dist_sq(l, node.min, node.max) >= best_d2 {
+                        continue;
+                    }
+                    if node.count > 0 {
+                        let start = node.first as usize;
+                        let end = start + node.count as usize;
+                        for &tri_idx in &order[start..end] {
+                            let [ia, ib, ic] = indices[tri_idx as usize];
+                            let (a, b, c) = (
+                                positions[ia as usize],
+                                positions[ib as usize],
+                                positions[ic as usize],
+                            );
+                            let q = closest_on_triangle(l, a, b, c);
+                            let d = l - q;
+                            let d2 = d.length_squared();
+                            if d2 < best_d2 {
+                                best_d2 = d2;
+                                let face_n = (b - a).cross(c - a).normalize_or(Vec3::Y);
+                                let n = if d2 > 1e-12 { d / d2.sqrt() } else { face_n };
+                                best_n = Some(n);
+                            }
+                        }
+                    } else if sp + 2 <= stack.len() {
+                        stack[sp] = node.first;
+                        stack[sp + 1] = (idx + 1) as u32;
+                        sp += 2;
+                    }
+                }
+                best_n.map(|n| inv_t.transform_vector3(n).normalize_or(Vec3::Y))
+            }
+        }
+    }
+
+    /// Analytic segment sweep from `from` to `to`, returning earliest `(t, normal)` in `[0, 1]`.
+    fn sweep(&self, from: Vec3, to: Vec3) -> Option<(f32, Vec3)> {
+        let d = to - from;
+        if d.length_squared() < 1e-12 {
+            return None;
+        }
+        match self {
+            PreparedCollider::Plane { normal, offset } => {
+                if *normal == Vec3::ZERO {
+                    return None;
+                }
+                let d0 = normal.dot(from) - *offset;
+                let d1 = normal.dot(to) - *offset;
+                if d0 >= 0.0 && d1 < 0.0 {
+                    let t = (d0 / (d0 - d1).max(1e-12)).clamp(0.0, 1.0);
+                    Some((t, *normal))
+                } else {
+                    None
+                }
+            }
+            PreparedCollider::Sphere {
+                center,
+                radius_sq,
+                ..
+            } => {
+                let oc = from - *center;
+                let a = d.length_squared();
+                let b = oc.dot(d);
+                let c = oc.length_squared() - *radius_sq;
+                if c <= 0.0 {
+                    return None;
+                }
+                let disc = b * b - a * c;
+                if disc < 0.0 {
+                    return None;
+                }
+                let t = (-b - disc.sqrt()) / a;
+                if (0.0..=1.0).contains(&t) {
+                    let hp = from + d * t;
+                    Some((t, (hp - *center).normalize_or(Vec3::Y)))
+                } else {
+                    None
+                }
+            }
+            PreparedCollider::Box {
+                inv,
+                inv_t,
+                half_extents,
+                ..
+            } => {
+                let ro = inv.transform_point3(from);
+                let rd = inv.transform_vector3(d);
+                let mut tmin = 0.0f32;
+                let mut tmax = 1.0f32;
+                let mut hit_n = Vec3::Y;
+                for k in 0..3 {
+                    if rd[k].abs() < 1e-12 {
+                        if ro[k].abs() > half_extents[k] {
+                            return None;
+                        }
+                    } else {
+                        let inv_d = 1.0 / rd[k];
+                        let mut t0 = (-half_extents[k] - ro[k]) * inv_d;
+                        let mut t1 = (half_extents[k] - ro[k]) * inv_d;
+                        let mut n = Vec3::ZERO;
+                        n[k] = if t0 <= t1 { -1.0 } else { 1.0 };
+                        if t0 > t1 {
+                            std::mem::swap(&mut t0, &mut t1);
+                        }
+                        if t0 > tmin {
+                            tmin = t0;
+                            hit_n = n;
+                        }
+                        tmax = tmax.min(t1);
+                        if tmin > tmax {
+                            return None;
+                        }
+                    }
+                }
+                Some((tmin, inv_t.transform_vector3(hit_n).normalize_or(Vec3::Y)))
+            }
+            PreparedCollider::Solid {
+                shape: SceneCollider::Convex { planes, .. },
+                inv,
+                inv_t,
+                ..
+            } => {
+                if planes.is_empty() {
+                    return None;
+                }
+                let ro = inv.transform_point3(from);
+                let rd = inv.transform_vector3(d);
+                let mut tmin = 0.0f32;
+                let mut tmax = 1.0f32;
+                let mut hit_n = Vec3::Y;
+                for plane in planes.iter() {
+                    let pn = plane.truncate();
+                    let denom = pn.dot(rd);
+                    let dist = pn.dot(ro) - plane.w;
+                    if denom.abs() < 1e-12 {
+                        if dist > 0.0 {
+                            return None;
+                        }
+                    } else {
+                        let t = -dist / denom;
+                        if denom < 0.0 {
+                            if t > tmin {
+                                tmin = t;
+                                hit_n = pn;
+                            }
+                        } else {
+                            tmax = tmax.min(t);
+                        }
+                        if tmin > tmax {
+                            return None;
+                        }
+                    }
+                }
+                Some((tmin, inv_t.transform_vector3(hit_n).normalize_or(Vec3::Y)))
+            }
+            PreparedCollider::TriMesh {
+                inv,
+                inv_t,
+                positions,
+                indices,
+                nodes,
+                order,
+                ..
+            } => {
+                if nodes.is_empty() {
+                    return None;
+                }
+                let ro = inv.transform_point3(from);
+                let rd = inv.transform_vector3(d);
+                let inv_rd = Vec3::new(
+                    if rd.x.abs() > 1e-12 { 1.0 / rd.x } else { f32::INFINITY },
+                    if rd.y.abs() > 1e-12 { 1.0 / rd.y } else { f32::INFINITY },
+                    if rd.z.abs() > 1e-12 { 1.0 / rd.z } else { f32::INFINITY },
+                );
+                let mut best_t = 1.0f32;
+                let mut best_n = None;
+                let mut stack = [0u32; 64];
+                let mut sp = 1usize;
+                while sp > 0 {
+                    sp -= 1;
+                    let idx = stack[sp] as usize;
+                    let node = nodes[idx];
+                    if og_core::bvh::slab(node.min, node.max, ro, inv_rd, best_t).is_none() {
+                        continue;
+                    }
+                    if node.count > 0 {
+                        let start = node.first as usize;
+                        let end = start + node.count as usize;
+                        for &tri_idx in &order[start..end] {
+                            let [ia, ib, ic] = indices[tri_idx as usize];
+                            let c = [
+                                positions[ia as usize],
+                                positions[ib as usize],
+                                positions[ic as usize],
+                            ];
+                            if let Some((t, _, _)) = og_core::bvh::triangle(&c, ro, rd)
+                                && t <= best_t
+                            {
+                                best_t = t;
+                                let mut n = (c[1] - c[0]).cross(c[2] - c[0]).normalize_or(Vec3::Y);
+                                if n.dot(rd) > 0.0 {
+                                    n = -n;
+                                }
+                                best_n = Some(n);
+                            }
+                        }
+                    } else if sp + 2 <= stack.len() {
+                        stack[sp] = node.first;
+                        stack[sp + 1] = (idx + 1) as u32;
+                        sp += 2;
+                    }
+                }
+                best_n.map(|n| (best_t, inv_t.transform_vector3(n).normalize_or(Vec3::Y)))
+            }
+            _ => {
+                // Capsule, Cylinder, HeightField: 4-step segment probe + endpoint fallback.
+                let mut prev_t = 0.0f32;
+                for s in 1..=4 {
+                    let t = s as f32 * 0.25;
+                    let p = from + d * t;
+                    if let Some(n) = self.hit(from + d * prev_t, p) {
+                        let mut lo = prev_t;
+                        let mut hi = t;
+                        let mut out_n = n;
+                        for _ in 0..4 {
+                            let mid = 0.5 * (lo + hi);
+                            if let Some(mn) = self.hit(from + d * lo, from + d * mid) {
+                                hi = mid;
+                                out_n = mn;
+                            } else {
+                                lo = mid;
+                            }
+                        }
+                        return Some((hi, out_n));
+                    }
+                    prev_t = t;
+                }
+                None
             }
         }
     }
@@ -551,6 +914,7 @@ impl<'a> PreparedCollider<'a> {
                 shape,
                 transform,
                 inv,
+                ..
             } => {
                 let mut l = inv.transform_point3(p);
                 match shape {
@@ -573,6 +937,9 @@ impl<'a> PreparedCollider<'a> {
                         Some(transform.transform_point3(l))
                     }
                     SceneCollider::Convex { planes, .. } => {
+                        if planes.is_empty() {
+                            return None;
+                        }
                         let mut nearest = (f32::NEG_INFINITY, Vec3::ZERO);
                         for plane in planes.iter() {
                             let distance = plane.truncate().dot(l) - plane.w;
@@ -590,18 +957,75 @@ impl<'a> PreparedCollider<'a> {
                     _ => unreachable!(),
                 }
             }
+            PreparedCollider::TriMesh {
+                transform,
+                inv,
+                positions,
+                indices,
+                nodes,
+                order,
+                inv_scale,
+                ..
+            } => {
+                if nodes.is_empty() {
+                    return None;
+                }
+                let l = inv.transform_point3(p);
+                let thick = 0.03 * *inv_scale;
+                let mut best_d2 = thick * thick;
+                let mut best_q = None;
+                let mut best_face = Vec3::Y;
+                let mut stack = [0u32; 64];
+                let mut sp = 1usize;
+                while sp > 0 {
+                    sp -= 1;
+                    let idx = stack[sp] as usize;
+                    let node = nodes[idx];
+                    if point_aabb_dist_sq(l, node.min, node.max) >= best_d2 {
+                        continue;
+                    }
+                    if node.count > 0 {
+                        let start = node.first as usize;
+                        let end = start + node.count as usize;
+                        for &tri_idx in &order[start..end] {
+                            let [ia, ib, ic] = indices[tri_idx as usize];
+                            let (a, b, c) = (
+                                positions[ia as usize],
+                                positions[ib as usize],
+                                positions[ic as usize],
+                            );
+                            let q = closest_on_triangle(l, a, b, c);
+                            let d2 = (l - q).length_squared();
+                            if d2 < best_d2 {
+                                best_d2 = d2;
+                                best_q = Some(q);
+                                best_face = (b - a).cross(c - a).normalize_or(Vec3::Y);
+                            }
+                        }
+                    } else if sp + 2 <= stack.len() {
+                        stack[sp] = node.first;
+                        stack[sp + 1] = (idx + 1) as u32;
+                        sp += 2;
+                    }
+                }
+                let q = best_q?;
+                let d = l - q;
+                let n = if d.length_squared() > 1e-12 {
+                    d.normalize()
+                } else {
+                    best_face
+                };
+                Some(transform.transform_point3(q + n * thick))
+            }
         }
     }
 }
 
 /// The collision response of a step from `before` to `pos` (the contract
-/// `bounce_off_colliders` in particles_sim.wgsl follows): the first
-/// collider the step moves into from outside, against its normal, bounces
+/// `bounce_off_colliders` in particles_sim.wgsl follows): the earliest
+/// collider the segment from `before` to `pos` enters from outside bounces
 /// it (one it started inside lets it leave, the others still meet it), then
-/// it is pushed out of every collider in turn. Returns `(touched, impact)`
-/// where `touched` is any inward contact (`vn < 0`, used for `collision
-/// die`) and `impact` exceeds `IMPACT_SPEED` (used for collision events and
-/// sub-emitters so settling particles do not spam events).
+/// it is pushed out of any collider it did not start inside.
 fn collide(
     colliders: &[PreparedCollider<'_>],
     c: ParticleCollision,
@@ -610,27 +1034,35 @@ fn collide(
     vel: &mut Vec3,
     dt: f32,
 ) -> (bool, bool) {
+    let mut best: Option<(f32, Vec3)> = None;
     for collider in colliders {
         if collider.hit(before, before).is_some() {
             continue;
         }
-        let Some(n) = collider.hit(before, *pos) else {
+        let hit = collider
+            .sweep(before, *pos)
+            .or_else(|| collider.hit(before, *pos).map(|n| (1.0, n)));
+        let Some((t, n)) = hit else {
             continue;
         };
-        let vn = vel.dot(n);
-        if vn < 0.0 {
-            let normal_part = n * vn;
-            *vel = (*vel - normal_part) * (1.0 - c.friction) - normal_part * c.bounce;
-            *pos = before + *vel * dt;
-            for other in colliders {
-                if let Some(pushed) = other.push_out(*pos) {
-                    *pos = pushed;
-                }
-            }
-            return (true, -vn > IMPACT_SPEED);
+        if vel.dot(n) < 0.0 && best.is_none_or(|(bt, _)| t < bt) {
+            best = Some((t, n));
         }
     }
-    (false, false)
+    let Some((t, n)) = best else {
+        return (false, false);
+    };
+    let vn = vel.dot(n);
+    let normal_part = n * vn;
+    *vel = (*vel - normal_part) * (1.0 - c.friction) - normal_part * c.bounce;
+    let hit_p = before + (*pos - before) * t;
+    *pos = hit_p + *vel * (dt * (1.0 - t));
+    for other in colliders {
+        if let Some(pushed) = other.push_out(*pos) {
+            *pos = pushed;
+        }
+    }
+    (true, -vn > IMPACT_SPEED)
 }
 
 /// The turbulence's lattice at the render origin `origin` for noise of

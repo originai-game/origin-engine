@@ -71,6 +71,7 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
                 Some(2) => "capsule",
                 Some(3) => "cylinder",
                 Some(4) => "convex",
+                Some(5) => "trimesh",
                 Some(6) => "heightfield",
                 _ => "",
             });
@@ -150,6 +151,83 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
                     planes,
                 }
             }
+            "trimesh" => {
+                let geometry = v.uint(&mesh_s).unwrap_or(0);
+                let Some(&handle) = crate::world::assets::index_of(geometry as f64)
+                    .and_then(|i| rs.geometries.get(i))
+                else {
+                    continue;
+                };
+                let revision = rs.scene.mesh_revision(handle.index());
+                if let Some((old, rev, positions, indices, nodes, order)) =
+                    rs.trimesh_bvhs.get(&geometry)
+                    && *old == handle
+                    && *rev == revision
+                {
+                    rs.scene
+                        .world
+                        .colliders
+                        .push(og_render::SceneCollider::TriMesh {
+                            transform: m,
+                            positions: positions.clone(),
+                            indices: indices.clone(),
+                            nodes: nodes.clone(),
+                            order: order.clone(),
+                        });
+                    continue;
+                }
+                let Some(mesh) = rs.scene.mesh(handle) else {
+                    continue;
+                };
+                let positions: Vec<Vec3> = mesh
+                    .vertices
+                    .iter()
+                    .map(|v| Vec3::from(v.position))
+                    .collect();
+                let indices: Vec<[u32; 3]> = mesh
+                    .indices
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .copied()
+                    .filter(|t| {
+                        t.iter().all(|&i| (i as usize) < positions.len())
+                            && t[0] != t[1]
+                            && t[1] != t[2]
+                            && t[2] != t[0]
+                    })
+                    .collect();
+                if indices.is_empty() {
+                    continue;
+                }
+                let corners: Vec<[Vec3; 3]> = indices
+                    .iter()
+                    .map(|t| t.map(|i| positions[i as usize]))
+                    .collect();
+                let (nodes, order) = og_core::bvh::build(&corners);
+                let positions: std::sync::Arc<[Vec3]> = positions.into();
+                let indices: std::sync::Arc<[[u32; 3]]> = indices.into();
+                let nodes: std::sync::Arc<[og_core::bvh::BvhNode]> = nodes.into();
+                let order: std::sync::Arc<[u32]> = order.into();
+                rs.trimesh_bvhs.insert(
+                    geometry,
+                    (
+                        handle,
+                        revision,
+                        positions.clone(),
+                        indices.clone(),
+                        nodes.clone(),
+                        order.clone(),
+                    ),
+                );
+                og_render::SceneCollider::TriMesh {
+                    transform: m,
+                    positions,
+                    indices,
+                    nodes,
+                    order,
+                }
+            }
             "heightfield" => {
                 let geometry = v.uint(&mesh_s).unwrap_or(0);
                 let Some(data) = super::terrain::field_of_geometry(&rs.terrain, geometry) else {
@@ -168,6 +246,7 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
 /// enabled og.ForceField where the frame places it, while either is drawn.
 pub(super) fn force_fields(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     let pulled = rs.scene.has_visual_bodies()
+        || rs.scene.world.fluids_3d.iter().any(|f| f.visual.is_some())
         || rs.scene.effects.particles.iter().any(|s| {
             rs.scene.emitter(s.emitter).is_some_and(|e| {
                 e.force_fields > 0.0

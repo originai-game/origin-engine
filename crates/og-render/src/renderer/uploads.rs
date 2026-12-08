@@ -355,6 +355,7 @@ impl Renderer {
                 Mat4::IDENTITY,
                 scene.frame.origin,
                 &scene.world.force_fields,
+                &scene.world.water,
                 source,
             );
         }

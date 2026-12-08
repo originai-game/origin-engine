@@ -307,7 +307,7 @@ use systems::terrain;
 use systems::water;
 use visibility::upload;
 pub use visual_fluid::{VisualFluid, at_rest as visual_fluid_at_rest};
-pub use visual_sim::{VisualBody, VisualGarment};
+pub use visual_sim::{VisualBody, VisualCapsule, VisualGarment};
 
 #[cfg(not(target_arch = "wasm32"))]
 use gpu::headless;

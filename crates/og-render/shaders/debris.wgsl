@@ -89,6 +89,12 @@ fn inv_inertia(b: Body, q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
   return qrot(q, b.inv_inertia.xyz * qrot(qconj(q), v));
 }
 
+// The world inertia (per unit mass) applied to `v`.
+fn inertia_mul(b: Body, q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
+  let inv_i = max(b.inv_inertia.xyz, vec3<f32>(1e-6));
+  return qrot(q, qrot(qconj(q), v) / inv_i);
+}
+
 // The generalised inverse mass of a unit-mass body at arm `r` along `n`.
 fn gen_inv_mass(b: Body, q: vec4<f32>, r: vec3<f32>, n: vec3<f32>) -> f32 {
   let rn = cross(r, n);
@@ -102,7 +108,7 @@ fn apply_position(b: Body, x: ptr<function, vec3<f32>>, q: ptr<function, vec4<f3
   *q = normalize(*q + 0.5 * qmul(vec4<f32>(w, 0.0), *q));
 }
 
-fn step_body(i: u32, ticks: u32) {
+fn step_body(i: u32, ticks: u32, first_seen: bool) {
   var b = bodies[i];
   var x = b.pos.xyz;
   var q = b.rot;
@@ -117,6 +123,22 @@ fn step_body(i: u32, ticks: u32) {
   let gravity = vec3<f32>(0.0, -params.step.x, 0.0);
   let friction = b.pos.w;
   let restitution = b.vel.w;
+  // Wake sleeping bodies if their supporting collider was removed or moved.
+  if (((flags & GONE) == 0u) && ((flags & ASLEEP) != 0u) && (ticks > 0u)) {
+    var supported = false;
+    for (var k = 0u; k < n_points; k++) {
+      let local = hull[i * POINTS + k].xyz * b.scale.xyz;
+      let p = x + qrot(q, local) - vec3<f32>(0.0, 0.02, 0.0);
+      if (push_out(p, 0.0, list).hit) {
+        supported = true;
+        break;
+      }
+    }
+    if (!supported) {
+      flags = flags & (~ASLEEP);
+      still = 0.0;
+    }
+  }
   for (var t = 0u; t < ticks; t++) {
     if ((flags & (ASLEEP | GONE)) != 0u) { break; }
     for (var s = 0u; s < substeps; s++) {
@@ -124,6 +146,10 @@ fn step_body(i: u32, ticks: u32) {
       let q_prev = q;
       x = x + h * v + h * h * gravity;
       v = v + h * gravity;
+      // Gyroscopic torque: -I^-1 (w x (I w)) clamped for explicit stability.
+      let iw = inertia_mul(b, q, w);
+      let gyro = -h * inv_inertia(b, q, cross(w, iw));
+      w = w + clamp(gyro, vec3<f32>(-10.0), vec3<f32>(10.0));
       q = normalize(q + 0.5 * h * qmul(vec4<f32>(w, 0.0), q));
       // Contacts: each hull point pushed out of the colliders.
       var normals: array<vec4<f32>, 16>;
@@ -168,7 +194,8 @@ fn step_body(i: u32, ticks: u32) {
       let dq = qmul(q, qconj(q_prev));
       w = 2.0 * dq.xyz / h;
       if (dq.w < 0.0) { w = -w; }
-      // Dynamic friction and restitution at each contact.
+      // Dynamic friction and restitution at each contact: separate normal
+      // and tangential impulses so each uses its own effective mass.
       for (var k = 0u; k < n_points; k++) {
         let c = normals[k];
         if (c.w <= 0.0) { continue; }
@@ -176,20 +203,27 @@ fn step_body(i: u32, ticks: u32) {
         let r = arms[k];
         let vel = v + cross(w, r);
         let vn = dot(n, vel);
-        let vt = vel - n * vn;
-        var dv = vec3<f32>(0.0);
+        if (vn < 0.0) {
+          var e = restitution;
+          if (abs(vn) <= 2.0 * params.step.x * h) { e = 0.0; }
+          let vn_target = max(-e * pre_vn[k], 0.0);
+          let wn = gen_inv_mass(b, q, r, n);
+          let pn = n * ((-vn + vn_target) / max(wn, 1e-12));
+          v = v + pn;
+          w = w + inv_inertia(b, q, cross(r, pn));
+        }
+        let vel2 = v + cross(w, r);
+        let vt = vel2 - n * dot(n, vel2);
         let vt_len = length(vt);
         if (vt_len > 1e-6) {
+          let tdir = vt / vt_len;
+          let wt = gen_inv_mass(b, q, r, tdir);
           // |f_n| h = λn / h.
-          dv = dv - vt / vt_len * min(friction * c.w / h, vt_len);
+          let jt = min(friction * c.w / h, vt_len / max(wt, 1e-12));
+          let pt = -tdir * jt;
+          v = v + pt;
+          w = w + inv_inertia(b, q, cross(r, pt));
         }
-        var e = restitution;
-        if (abs(vn) <= 2.0 * params.step.x * h) { e = 0.0; }
-        dv = dv + n * (-vn + max(-e * pre_vn[k], 0.0));
-        let wn = gen_inv_mass(b, q, r, normalize(dv + vec3<f32>(1e-12)));
-        let p = dv / wn;
-        v = v + p;
-        w = w + inv_inertia(b, q, cross(r, p));
       }
     }
     let speed = length(v);
@@ -210,6 +244,11 @@ fn step_body(i: u32, ticks: u32) {
   b.rot = q;
   b.vel = vec4<f32>(v, b.vel.w);
   b.ang = vec4<f32>(w, still);
+  if (first_seen) {
+    // Avoid motion-vector streak across the whole catch-up path on first draw.
+    b.prev_pos = vec4<f32>(x, 0.0);
+    b.prev_rot = q;
+  }
   b.info.z = flags;
   bodies[i] = b;
 }
@@ -227,12 +266,13 @@ fn step(@builtin(global_invocation_id) id: vec3<u32>) {
   b.prev_rot = b.rot;
   // A body first seen this frame steps from the tick it broke off; the
   // others, this frame's ticks.
+  let first_seen = b.info.w == 1u;
   var ticks = params.counts.y;
-  if (b.info.w == 1u) { ticks = min(b.info.y, MAX_CATCH_UP); }
+  if (first_seen) { ticks = min(b.info.y, MAX_CATCH_UP); }
   b.info.y = 0u;
   b.info.w = 0u;
   bodies[i] = b;
-  step_body(i, ticks);
+  step_body(i, ticks, first_seen);
 }
 
 fn columns(x: vec3<f32>, q: vec4<f32>, s: vec3<f32>, wr: Write) -> array<vec3<f32>, 4> {

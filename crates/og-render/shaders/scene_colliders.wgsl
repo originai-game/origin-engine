@@ -8,10 +8,67 @@
 // visual-body solver.
 
 struct Hit { p: vec3<f32>, n: vec3<f32>, hit: bool }
+struct SweepHit { t: f32, n: vec3<f32>, hit: bool }
 
 fn collider_record(r: u32, k: u32) -> vec4<f32> { return colliders[1u + r * 8u + k]; }
 
 fn collider_word(w: u32) -> f32 { return colliders[w / 4u][w % 4u]; }
+
+fn collider_vec3(w: u32) -> vec3<f32> {
+  return vec3<f32>(collider_word(w), collider_word(w + 1u), collider_word(w + 2u));
+}
+
+fn closest_on_tri(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> {
+  let ab = b - a;
+  let ac = c - a;
+  let ap = p - a;
+  let d1 = dot(ab, ap);
+  let d2 = dot(ac, ap);
+  if (d1 <= 0.0 && d2 <= 0.0) { return a; }
+  let bp = p - b;
+  let d3 = dot(ab, bp);
+  let d4 = dot(ac, bp);
+  if (d3 >= 0.0 && d4 <= d3) { return b; }
+  let vc = d1 * d4 - d3 * d2;
+  if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0) {
+    let v = d1 / (d1 - d3);
+    return a + ab * v;
+  }
+  let cp = p - c;
+  let d5 = dot(ab, cp);
+  let d6 = dot(ac, cp);
+  if (d6 >= 0.0 && d5 <= d6) { return c; }
+  let vb = d5 * d2 - d1 * d6;
+  if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0) {
+    let v = d2 / (d2 - d6);
+    return a + ac * v;
+  }
+  let va = d3 * d6 - d5 * d4;
+  if (va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0) {
+    let v = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+    return b + (c - b) * v;
+  }
+  let denom = va + vb + vc;
+  if (abs(denom) < 1e-20) { return a; }
+  let v = vb / denom;
+  let w = vc / denom;
+  return a + ab * v + ac * w;
+}
+
+fn aabb_dist_sq(p: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> f32 {
+  let d = p - clamp(p, lo, hi);
+  return dot(d, d);
+}
+
+fn ray_aabb_hit(ro: vec3<f32>, inv_rd: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>, limit: f32) -> bool {
+  let t0 = (lo - ro) * inv_rd;
+  let t1 = (hi - ro) * inv_rd;
+  let tmin = min(t0, t1);
+  let tmax = max(t0, t1);
+  let near = max(0.0, max(tmin.x, max(tmin.y, tmin.z)));
+  let far = min(limit, min(tmax.x, min(tmax.y, tmax.z)));
+  return near <= far;
+}
 
 fn collider_unit(v: vec3<f32>) -> vec3<f32> {
   let l = length(v);
@@ -158,17 +215,277 @@ fn push_collider(r: u32, p: vec3<f32>, radius: f32) -> Hit {
       distance /= max(length(wn), 1e-12);
       normal = collider_unit(wn);
     } else {
-      for (var j = 0u; j < bitcast<u32>(head.z); j++) {
-        let at = bitcast<u32>(head.y) + j * 4u;
+      let count = bitcast<u32>(head.z);
+      if (count == 0u) { return h; }
+      let base = bitcast<u32>(head.y);
+      for (var j = 0u; j < count; j++) {
+        let at = base + j * 4u;
         let plane = vec4<f32>(collider_word(at), collider_word(at + 1u), collider_word(at + 2u), collider_word(at + 3u));
         let wn = m0.xyz * plane.x + m1.xyz * plane.y + m2.xyz * plane.z;
         let d = (dot(plane.xyz, l) - plane.w) / max(length(wn), 1e-12);
-        if d > distance { distance = d; normal = collider_unit(wn); }
+        if (d > distance) { distance = d; normal = collider_unit(wn); }
+      }
+      if (distance > 0.0 && distance < radius) {
+        // Refine exterior closest point onto convex half-spaces for accurate edge/corner normals.
+        var q = l;
+        for (var pass_i = 0u; pass_i < 3u; pass_i++) {
+          for (var j = 0u; j < count; j++) {
+            let at = base + j * 4u;
+            let plane = vec4<f32>(collider_word(at), collider_word(at + 1u), collider_word(at + 2u), collider_word(at + 3u));
+            let s = dot(plane.xyz, q) - plane.w;
+            if (s > 0.0) {
+              q -= plane.xyz * (s / max(dot(plane.xyz, plane.xyz), 1e-12));
+            }
+          }
+        }
+        let dl = l - q;
+        if (dot(dl, dl) > 1e-12) {
+          let wn = m0.xyz * dl.x + m1.xyz * dl.y + m2.xyz * dl.z;
+          normal = collider_unit(wn);
+        }
       }
     }
-    if distance < radius { h = Hit(p + normal * (radius - distance), normal, true); }
+    if (distance < radius) { h = Hit(p + normal * (radius - distance), normal, true); }
+  } else if (kind == 7u) {
+    // Local triangle mesh BVH: thin-shell thickness avoids zero-radius pass-through.
+    let nodes_base = bitcast<u32>(head.y);
+    let tris_base = bitcast<u32>(head.z);
+    let node_count = bitcast<u32>(head.w);
+    if (node_count == 0u) { return h; }
+    let m0 = collider_record(r, 1u); let m1 = collider_record(r, 2u); let m2 = collider_record(r, 3u);
+    let f0 = collider_record(r, 4u); let f1 = collider_record(r, 5u); let f2 = collider_record(r, 6u);
+    let inv_scale = collider_record(r, 7u).x;
+    let p4 = vec4<f32>(p, 1.0);
+    let l = vec3<f32>(dot(m0, p4), dot(m1, p4), dot(m2, p4));
+    let eff_r = max(radius, 0.03) * inv_scale;
+    var best_d2 = eff_r * eff_r;
+    var best_q = l;
+    var best_face = vec3<f32>(0.0, 1.0, 0.0);
+    var found = false;
+    var stack: array<u32, 32>;
+    var sp = 1u;
+    stack[0] = 0u;
+    while (sp > 0u) {
+      sp -= 1u;
+      let idx = stack[sp];
+      let nw = nodes_base + idx * 8u;
+      let lo = collider_vec3(nw);
+      let first = bitcast<u32>(collider_word(nw + 3u));
+      let hi = collider_vec3(nw + 4u);
+      let count = bitcast<u32>(collider_word(nw + 7u));
+      if (aabb_dist_sq(l, lo, hi) >= best_d2) { continue; }
+      if (count > 0u) {
+        for (var k = 0u; k < count; k++) {
+          let tw = tris_base + (first + k) * 9u;
+          let a = collider_vec3(tw);
+          let b = collider_vec3(tw + 3u);
+          let c = collider_vec3(tw + 6u);
+          let q = closest_on_tri(l, a, b, c);
+          let d = l - q;
+          let d2 = dot(d, d);
+          if (d2 < best_d2) {
+            best_d2 = d2;
+            best_q = q;
+            best_face = collider_unit(cross(b - a, c - a));
+            found = true;
+          }
+        }
+      } else if (sp + 2u <= 32u) {
+        stack[sp] = first;
+        stack[sp + 1u] = idx + 1u;
+        sp += 2u;
+      }
+    }
+    if (found) {
+      let d = l - best_q;
+      let nl = select(best_face, collider_unit(d), dot(d, d) > 1e-12);
+      let lp = vec4<f32>(best_q + nl * eff_r, 1.0);
+      let wp = vec3<f32>(dot(f0, lp), dot(f1, lp), dot(f2, lp));
+      let wn = collider_unit(m0.xyz * nl.x + m1.xyz * nl.y + m2.xyz * nl.z);
+      h = Hit(wp, wn, true);
+    }
   }
   return h;
+}
+
+// Segment sweep from `before` to `pos` against collider record `r`.
+fn sweep_collider(r: u32, before: vec3<f32>, pos: vec3<f32>) -> SweepHit {
+  let d = pos - before;
+  if (dot(d, d) < 1e-12) { return SweepHit(1.0, vec3<f32>(0.0), false); }
+  let head = collider_record(r, 0u);
+  let kind = bitcast<u32>(head.x);
+  if (kind == 0u) {
+    let pl = collider_record(r, 1u);
+    let d0 = dot(pl.xyz, before) - pl.w;
+    let d1 = dot(pl.xyz, pos) - pl.w;
+    if (d0 >= 0.0 && d1 < 0.0) {
+      return SweepHit(clamp(d0 / max(d0 - d1, 1e-12), 0.0, 1.0), pl.xyz, true);
+    }
+    return SweepHit(1.0, vec3<f32>(0.0), false);
+  }
+  if (kind == 1u) {
+    let s = collider_record(r, 1u);
+    let oc = before - s.xyz;
+    let a = dot(d, d);
+    let b = dot(oc, d);
+    let c = dot(oc, oc) - s.w * s.w;
+    if (c <= 0.0) { return SweepHit(1.0, vec3<f32>(0.0), false); }
+    let disc = b * b - a * c;
+    if (disc < 0.0) { return SweepHit(1.0, vec3<f32>(0.0), false); }
+    let t = (-b - sqrt(disc)) / a;
+    if (t >= 0.0 && t <= 1.0) {
+      return SweepHit(t, collider_unit(before + d * t - s.xyz), true);
+    }
+    return SweepHit(1.0, vec3<f32>(0.0), false);
+  }
+  if (kind == 3u) {
+    let c = collider_record(r, 1u).xyz;
+    let ax = collider_record(r, 2u);
+    let ay = collider_record(r, 3u);
+    let az = collider_record(r, 4u);
+    let half = vec3<f32>(ax.w, ay.w, az.w);
+    let rel = before - c;
+    let ro = vec3<f32>(dot(rel, ax.xyz), dot(rel, ay.xyz), dot(rel, az.xyz));
+    let rd = vec3<f32>(dot(d, ax.xyz), dot(d, ay.xyz), dot(d, az.xyz));
+    var tmin = 0.0;
+    var tmax = 1.0;
+    var hit_n = vec3<f32>(0.0, 1.0, 0.0);
+    for (var k = 0; k < 3; k++) {
+      if (abs(rd[k]) < 1e-12) {
+        if (abs(ro[k]) > half[k]) { return SweepHit(1.0, vec3<f32>(0.0), false); }
+      } else {
+        let inv_d = 1.0 / rd[k];
+        var t0 = (-half[k] - ro[k]) * inv_d;
+        var t1 = (half[k] - ro[k]) * inv_d;
+        var n = vec3<f32>(0.0);
+        n[k] = select(1.0, -1.0, t0 <= t1);
+        if (t0 > t1) { let tmp = t0; t0 = t1; t1 = tmp; }
+        if (t0 > tmin) { tmin = t0; hit_n = n; }
+        tmax = min(tmax, t1);
+        if (tmin > tmax) { return SweepHit(1.0, vec3<f32>(0.0), false); }
+      }
+    }
+    let wn = ax.xyz * hit_n.x + ay.xyz * hit_n.y + az.xyz * hit_n.z;
+    return SweepHit(tmin, collider_unit(wn), true);
+  }
+  if (kind == 6u) {
+    let count = bitcast<u32>(head.z);
+    if (count == 0u) { return SweepHit(1.0, vec3<f32>(0.0), false); }
+    let base = bitcast<u32>(head.y);
+    let m0 = collider_record(r, 1u); let m1 = collider_record(r, 2u); let m2 = collider_record(r, 3u);
+    let b4 = vec4<f32>(before, 1.0);
+    let ro = vec3<f32>(dot(m0, b4), dot(m1, b4), dot(m2, b4));
+    let rd = vec3<f32>(dot(m0.xyz, d), dot(m1.xyz, d), dot(m2.xyz, d));
+    var tmin = 0.0;
+    var tmax = 1.0;
+    var hit_n = vec3<f32>(0.0, 1.0, 0.0);
+    for (var j = 0u; j < count; j++) {
+      let at = base + j * 4u;
+      let pl = vec4<f32>(collider_word(at), collider_word(at + 1u), collider_word(at + 2u), collider_word(at + 3u));
+      let denom = dot(pl.xyz, rd);
+      let dist = dot(pl.xyz, ro) - pl.w;
+      if (abs(denom) < 1e-12) {
+        if (dist > 0.0) { return SweepHit(1.0, vec3<f32>(0.0), false); }
+      } else {
+        let t = -dist / denom;
+        if (denom < 0.0) {
+          if (t > tmin) { tmin = t; hit_n = pl.xyz; }
+        } else {
+          tmax = min(tmax, t);
+        }
+        if (tmin > tmax) { return SweepHit(1.0, vec3<f32>(0.0), false); }
+      }
+    }
+    let wn = m0.xyz * hit_n.x + m1.xyz * hit_n.y + m2.xyz * hit_n.z;
+    return SweepHit(tmin, collider_unit(wn), true);
+  }
+  if (kind == 7u) {
+    let nodes_base = bitcast<u32>(head.y);
+    let tris_base = bitcast<u32>(head.z);
+    let node_count = bitcast<u32>(head.w);
+    if (node_count == 0u) { return SweepHit(1.0, vec3<f32>(0.0), false); }
+    let m0 = collider_record(r, 1u); let m1 = collider_record(r, 2u); let m2 = collider_record(r, 3u);
+    let b4 = vec4<f32>(before, 1.0);
+    let ro = vec3<f32>(dot(m0, b4), dot(m1, b4), dot(m2, b4));
+    let rd = vec3<f32>(dot(m0.xyz, d), dot(m1.xyz, d), dot(m2.xyz, d));
+    let inv_rd = vec3<f32>(
+      select(1e30, 1.0 / rd.x, abs(rd.x) > 1e-12),
+      select(1e30, 1.0 / rd.y, abs(rd.y) > 1e-12),
+      select(1e30, 1.0 / rd.z, abs(rd.z) > 1e-12),
+    );
+    var best_t = 1.0;
+    var best_n = vec3<f32>(0.0, 1.0, 0.0);
+    var found = false;
+    var stack: array<u32, 32>;
+    var sp = 1u;
+    stack[0] = 0u;
+    while (sp > 0u) {
+      sp -= 1u;
+      let idx = stack[sp];
+      let nw = nodes_base + idx * 8u;
+      let lo = collider_vec3(nw);
+      let first = bitcast<u32>(collider_word(nw + 3u));
+      let hi = collider_vec3(nw + 4u);
+      let count = bitcast<u32>(collider_word(nw + 7u));
+      if (!ray_aabb_hit(ro, inv_rd, lo, hi, best_t)) { continue; }
+      if (count > 0u) {
+        for (var k = 0u; k < count; k++) {
+          let tw = tris_base + (first + k) * 9u;
+          let a = collider_vec3(tw);
+          let b = collider_vec3(tw + 3u);
+          let c = collider_vec3(tw + 6u);
+          let e1 = b - a;
+          let e2 = c - a;
+          let pv = cross(rd, e2);
+          let det = dot(e1, pv);
+          if (abs(det) < 1e-12) { continue; }
+          let inv_det = 1.0 / det;
+          let sv = ro - a;
+          let u = dot(sv, pv) * inv_det;
+          if (u < 0.0 || u > 1.0) { continue; }
+          let qv = cross(sv, e1);
+          let v = dot(rd, qv) * inv_det;
+          if (v < 0.0 || u + v > 1.0) { continue; }
+          let t = dot(e2, qv) * inv_det;
+          if (t >= 0.0 && t <= best_t) {
+            best_t = t;
+            var nl = collider_unit(cross(e1, e2));
+            if (dot(nl, rd) > 0.0) { nl = -nl; }
+            best_n = nl;
+            found = true;
+          }
+        }
+      } else if (sp + 2u <= 32u) {
+        stack[sp] = first;
+        stack[sp + 1u] = idx + 1u;
+        sp += 2u;
+      }
+    }
+    if (found) {
+      let wn = m0.xyz * best_n.x + m1.xyz * best_n.y + m2.xyz * best_n.z;
+      return SweepHit(best_t, collider_unit(wn), true);
+    }
+    return SweepHit(1.0, vec3<f32>(0.0), false);
+  }
+  // Capsule, Cylinder, HeightField: 4-step segment probe + bisection.
+  var prev_t = 0.0;
+  for (var s = 1u; s <= 4u; s++) {
+    let t = f32(s) * 0.25;
+    let h = push_collider(r, before + d * t, 0.0);
+    if (h.hit) {
+      var lo = prev_t;
+      var hi = t;
+      var out_n = h.n;
+      for (var bi = 0u; bi < 4u; bi++) {
+        let mid = 0.5 * (lo + hi);
+        let mh = push_collider(r, before + d * mid, 0.0);
+        if (mh.hit) { hi = mid; out_n = mh.n; } else { lo = mid; }
+      }
+      return SweepHit(hi, out_n, true);
+    }
+    prev_t = t;
+  }
+  return SweepHit(1.0, vec3<f32>(0.0), false);
 }
 
 fn push_out(p_in: vec3<f32>, radius: f32, list: u32) -> Hit {

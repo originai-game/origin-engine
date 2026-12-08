@@ -144,6 +144,7 @@ mod h {
     pub const FOAM_KEEP: usize = 55;
     pub const METRE_SPEED: usize = 56;
     pub const SUBSTEPS: usize = 57;
+    pub const ACCEL_SCALE: usize = 58;
     pub const QUOTAS: usize = 59;
     pub const ALIVE: usize = 60;
     pub const QUOTA_TABLE: usize = ALIVE + crate::fields::MAX_CATCH_UP as usize + 1;
@@ -363,6 +364,7 @@ pub(crate) fn header(
     put(&mut w, h::FOAM_KEEP, (-step / 0.8).exp());
     put(&mut w, h::METRE_SPEED, unit / cell);
     w[h::SUBSTEPS] = g.substeps;
+    put(&mut w, h::ACCEL_SCALE, unit * unit / cell);
     // The alive counts: before the frame's first tick, then after each.
     let before = elapsed.saturating_sub(u64::from(plan.steps));
     for k in 0..=plan.steps as usize {
@@ -399,7 +401,7 @@ struct Sim {
     particles: wgpu::Buffer,
     cells: wgpu::Buffer,
     cursor: wgpu::Buffer,
-    group: crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::Buffer)>,
+    group: crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::Buffer, wgpu::Buffer)>,
     last: Option<u64>,
     /// The tick it started at.
     start: u64,
@@ -421,6 +423,7 @@ pub(crate) struct VisualFluids {
     layout: wgpu::BindGroupLayout,
     pipelines: Vec<Deferred<wgpu::ComputePipeline>>,
     colliders: wgpu::Buffer,
+    fields: wgpu::Buffer,
     sims: HashMap<u64, Sim>,
     jobs: Vec<Job>,
     origin: Vec3,
@@ -438,13 +441,13 @@ fn same_spawn(a: &VisualFluid, b: &VisualFluid) -> bool {
 
 impl VisualFluids {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
-        let entries: Vec<_> = (0..6)
+        let entries: Vec<_> = (0..7)
             .map(|binding| wgpu::BindGroupLayoutEntry {
                 binding,
                 visibility: wgpu::ShaderStages::COMPUTE,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Storage {
-                        read_only: binding < 2,
+                        read_only: binding < 2 || binding == 6,
                     },
                     has_dynamic_offset: false,
                     min_binding_size: None,
@@ -495,6 +498,7 @@ impl VisualFluids {
             layout,
             pipelines,
             colliders: collider_buffer(device, 4096),
+            fields: field_buffer(device, 64),
             sims: HashMap::new(),
             jobs: Vec::new(),
             origin: Vec3::ZERO,
@@ -503,7 +507,7 @@ impl VisualFluids {
 
     /// GPU memory its fluids hold.
     pub(crate) fn bytes(&self) -> u64 {
-        self.sims.values().map(Sim::bytes).sum::<u64>() + self.colliders.size()
+        self.sims.values().map(Sim::bytes).sum::<u64>() + self.colliders.size() + self.fields.size()
     }
 
     /// Plans the frame's fluids (`slots`: each with its draw and the first
@@ -516,6 +520,7 @@ impl VisualFluids {
         queue: &wgpu::Queue,
         slots: &[crate::fluid3d::VisualSlot],
         colliders: &[SceneCollider],
+        forces: &og_env::force::Forces,
         tick: u64,
         tick_rate: f32,
         origin: Vec3,
@@ -592,6 +597,14 @@ impl VisualFluids {
         } else {
             vec![u32::MAX; slots.len()]
         };
+        if any_steps {
+            let packed_fields = crate::particles_gpu::pack_fields(forces);
+            let fbytes: &[u8] = bytemuck::cast_slice(&packed_fields);
+            if fbytes.len() as u64 > self.fields.size() {
+                self.fields = field_buffer(device, (fbytes.len() as u64).next_power_of_two());
+            }
+            crate::traffic::write_buffer(queue, &self.fields, 0, fbytes);
+        }
         for ((slot, plan), list) in slots.iter().zip(plans).zip(lists) {
             let f = &slot.fluid;
             let sim = self.sims.get_mut(&f.key).expect("inserted above");
@@ -615,7 +628,11 @@ impl VisualFluids {
                     bytemuck::cast_slice(&[0u32; 4]),
                 );
             }
-            let key = (self.colliders.clone(), instances.clone());
+            let key = (
+                self.colliders.clone(),
+                self.fields.clone(),
+                instances.clone(),
+            );
             let _ = sim.group.get_or_insert_with(key, || {
                 let entries: Vec<_> = [
                     &sim.head,
@@ -624,6 +641,7 @@ impl VisualFluids {
                     &sim.cells,
                     &sim.cursor,
                     instances,
+                    &self.fields,
                 ]
                 .into_iter()
                 .enumerate()
@@ -685,6 +703,18 @@ fn collider_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
         device,
         &wgpu::BufferDescriptor {
             label: Some("visual fluid colliders"),
+            size,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        },
+    )
+}
+
+fn field_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    crate::traffic::create_buffer(
+        device,
+        &wgpu::BufferDescriptor {
+            label: Some("visual fluid force fields"),
             size,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,

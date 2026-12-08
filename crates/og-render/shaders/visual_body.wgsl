@@ -67,6 +67,14 @@ const WORLD: u32 = 40u;   // garment: model to world, 12 words (3x4 rows)
 const MODEL: u32 = 52u;   // garment: world to model, 12 words
 const SHIFT: u32 = 64u;
 const FORCES: u32 = 67u;
+const DRAG_W: u32 = 68u;
+const LIFT_W: u32 = 69u;
+const DENSITY_W: u32 = 70u;
+const BACKSTOP_RADIUS: u32 = 71u;
+const CAPSULES: u32 = 72u;
+const CAPSULE_COUNT: u32 = 73u;
+const WATERS: u32 = 74u;
+const WATER_COUNT: u32 = 75u;
 
 // Kinds.
 const CLOTH: u32 = 0u;
@@ -158,8 +166,8 @@ fn inv_mass(i: u32) -> f32 { return word(body[INV_MASS] + i); }
 // ∝ cos θ sin θ |v|²); a point takes a third of each of its triangles'
 // force over a third of their area. Wind is air velocity; acceleration
 // follows relative speed squared, including motion through still air.
-const DRAG: f32 = 1.0;
-const LIFT: f32 = 0.7;
+// Flat-plate aerodynamic drag and lift coefficients come from the header
+// (DRAG_W, LIFT_W, DENSITY_W), matching CPU XPBD cloth/garment parameters.
 
 // Smooth value noise in [-1, 1] on a unit lattice.
 fn lattice(c: vec3<i32>, salt: u32) -> f32 {
@@ -236,10 +244,10 @@ fn aero(i: u32, h: f32, t: f32) -> vec3<f32> {
         let flow = rel / len;
         let cos_t = dot(n, flow);
         let q = len * len;
-        force += share * q * (DRAG * abs(cos_t) * flow + LIFT * cos_t * (n - flow * cos_t));
+        force += share * q * (word(DRAG_W) * abs(cos_t) * flow + word(LIFT_W) * cos_t * (n - flow * cos_t));
     }
     if area <= 0.0 { return vec3<f32>(0.0); }
-    return force / area;
+    return force / (area * max(word(DENSITY_W), 1e-4));
 }
 
 // ---- scene colliders -------------------------------------------------------
@@ -536,12 +544,43 @@ fn volume(lid: u32, h2: f32) {
     sync();
 }
 
-// Garment: each point within its reach of its skinned target and no
-// further than the backstop behind it (garment.rs's constraints).
+// Tapered skeleton capsule push-out (matches og-physics GarmentCapsule::contact).
+fn push_tapered_capsule(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>, ra: f32, rb: f32, pad: f32) -> vec3<f32> {
+    if max(ra, rb) <= 0.0 { return p; }
+    let axis = b - a;
+    let length_ab = length(axis);
+    let along = select(vec3<f32>(0.0, 1.0, 0.0), axis / length_ab, length_ab > 1e-9);
+    let d = p - a;
+    let u = dot(d, along);
+    let radial = length(d - along * u);
+    let dr = rb - ra;
+    var t = 0.0;
+    if length_ab <= abs(dr) {
+        t = select(0.0, 1.0, rb > ra);
+    } else {
+        t = clamp((u + dr * radial / sqrt(max(length_ab * length_ab - dr * dr, 1e-12))) / length_ab, 0.0, 1.0);
+    }
+    let center = a + axis * t;
+    let radius = ra + dr * t + pad;
+    let delta = p - center;
+    let len = length(delta);
+    if len >= radius { return p; }
+    let fallback = unit(cross(along, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(along.x) < abs(along.y))));
+    let n = select(fallback, delta / len, len > 1e-9);
+    return center + n * radius;
+}
+
+// Garment: each point within its reach of its skinned target, outside its
+// backstop (spherical when BACKSTOP_RADIUS > 0, else planar), and outside
+// tapered skeleton body capsules.
 fn garment_limits(lid: u32, t: f32) {
     let n = body[N];
     let reach = body[REACH];
     let backstop = word(BACKSTOP);
+    let br = word(BACKSTOP_RADIUS);
+    let cap_base = body[CAPSULES];
+    let cap_count = body[CAPSULE_COUNT];
+    let pad = word(RADIUS);
     for (var i = lid; i < n; i += WG) {
         let target_p = mix(state[at_old(i)].xyz, state[at_new(i)].xyz, t);
         let limit = word(reach + i);
@@ -553,12 +592,56 @@ fn garment_limits(lid: u32, t: f32) {
             let len = length(d);
             if len > limit { p = target_p + d * (limit / len); }
             let nrm = unit(mix(state[at_old_normal(i)].xyz, state[at_new_normal(i)].xyz, t));
-            let behind = dot(p - target_p, nrm) + backstop;
-            if behind < 0.0 { p -= nrm * behind; }
+            if br > 0.0 {
+                let center = target_p - nrm * (br + backstop);
+                let bd = p - center;
+                let blen = length(bd);
+                if blen < br {
+                    let bn = select(nrm, bd / blen, blen > 1e-9);
+                    p = center + bn * br;
+                }
+            } else {
+                let behind = dot(p - target_p, nrm) + backstop;
+                if behind < 0.0 { p -= nrm * behind; }
+            }
+            for (var c = 0u; c < cap_count; c++) {
+                let at = cap_base + c * 8u;
+                let ca = vec3<f32>(word(at), word(at + 1u), word(at + 2u));
+                let ra = word(at + 3u);
+                let cb = vec3<f32>(word(at + 4u), word(at + 5u), word(at + 6u));
+                let rb = word(at + 7u);
+                p = push_tapered_capsule(p, ca, cb, ra, rb, pad);
+            }
         }
         state[at_pos(i)] = vec4<f32>(p, 0.0);
     }
     sync();
+}
+
+// Water buoyancy and drag for visual bodies matching CPU XPBD `apply_water`.
+fn water_depth_and_flow(p: vec3<f32>) -> vec4<f32> {
+    let w_count = body[WATER_COUNT];
+    if w_count == 0u { return vec4<f32>(0.0); }
+    let w_base = body[WATERS];
+    var best_depth = 0.0;
+    var best_flow = vec3<f32>(0.0);
+    for (var i = 0u; i < w_count; i++) {
+        let at = w_base + i * 8u;
+        let cx = word(at);
+        let sy = word(at + 1u);
+        let cz = word(at + 2u);
+        let max_depth = word(at + 3u);
+        let hx = word(at + 4u);
+        let hz = word(at + 5u);
+        let depth = sy - p.y;
+        if depth <= 0.0 || depth > max_depth { continue; }
+        if hx >= 0.0 && (abs(p.x - cx) > hx || abs(p.z - cz) > hz) { continue; }
+        if depth > best_depth {
+            best_depth = depth;
+            best_flow = vec3<f32>(word(at + 6u), 0.0, word(at + 7u));
+        }
+    }
+    return vec4<f32>(best_flow, best_depth);
 }
 
 fn collide(lid: u32) {
@@ -637,9 +720,21 @@ fn solve(@builtin(local_invocation_index) lid: u32) {
                 }
                 var a = gravity + field_acceleration(p);
                 if windy { a += state[at_delta(i)].xyz; }
-                let v = (p - state[at_prev(i)].xyz) * keep;
+                var v = (p - state[at_prev(i)].xyz) * keep + a * h2;
+                let wf = water_depth_and_flow(p);
+                if wf.w > 0.0 {
+                    let sub = clamp(wf.w / max(word(RADIUS), 0.08), 0.0, 1.0);
+                    let dens = max(word(DENSITY_W), 0.25);
+                    let is_pressured = (kind == SOFT || kind == RING) && word(PRESSURE) > 0.0;
+                    let ratio = select(min(0.5 / dens, 0.85), min(1.8 / dens, 2.5), is_pressured);
+                    let drag_rate = select(5.0, 4.0, kind == SOFT || kind == RING);
+                    var vel = v / max(h, 1e-6) + (-gravity) * (ratio * sub * h);
+                    let wkeep = exp(-(drag_rate * sub * h));
+                    vel = wf.xyz + (vel - wf.xyz) * wkeep;
+                    v = vel * h;
+                }
                 state[at_prev(i)] = vec4<f32>(p, 0.0);
-                state[at_pos(i)] = vec4<f32>(planar(p + v + a * h2), 0.0);
+                state[at_pos(i)] = vec4<f32>(planar(p + v), 0.0);
             }
             sync();
             distance_constraints(lid, h2);

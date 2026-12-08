@@ -71,8 +71,9 @@ pub struct VisualBody {
     /// target (0: on it). Empty for a surface.
     pub reach: Arc<[f32]>,
     /// A garment's backstop: how far behind its target along the skin's
-    /// normal a point may go.
+    /// normal a point may go, and optional spherical backstop radius (0: planar).
     pub backstop: f32,
+    pub backstop_radius: f32,
     /// Small solver steps per tick, each one pass over the constraints.
     pub substeps: u32,
     /// The share of its velocity a point keeps per tick (the component's
@@ -80,9 +81,13 @@ pub struct VisualBody {
     pub keep: f32,
     /// The acceleration of gravity (og.Physics.gravity times the scale).
     pub gravity: Vec3,
-    /// Air velocity in metres per second, and its gusting.
+    /// Air velocity in metres per second, its gusting, and aerodynamic coefficients.
     pub wind: Vec3,
     pub gust: f32,
+    pub drag: f32,
+    pub lift: f32,
+    /// Material area/volume density (kg/m² or kg/m³), scaling aerodynamics and buoyancy.
+    pub density: f32,
     /// The distance points keep from the scene's colliders (0: none).
     pub radius: f32,
     /// The share of its slide a point touching a collider loses per tick.
@@ -102,13 +107,23 @@ pub struct VisualBody {
     pub garment: Option<VisualGarment>,
 }
 
+/// World-space tapered skeleton capsule for visual garment body collision.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct VisualCapsule {
+    pub a: Vec3,
+    pub b: Vec3,
+    pub radius_a: f32,
+    pub radius_b: f32,
+}
+
 /// A visual garment's shapes this frame, in the world: its welded points'
-/// bind shape where the entity is (the rest lengths) and the skin's
-/// normals at its targets (the backstop's direction).
-#[derive(Clone, Debug, PartialEq)]
+/// bind shape where the entity is (the rest lengths), the skin's normals at
+/// its targets (the backstop's direction), and optional skeleton capsules.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct VisualGarment {
     pub rest: Arc<Vec<Vec3>>,
     pub normals: Arc<Vec<Vec3>>,
+    pub capsules: Arc<Vec<VisualCapsule>>,
 }
 
 impl Default for VisualBody {
@@ -117,11 +132,15 @@ impl Default for VisualBody {
             pinned: Arc::from([]),
             reach: Arc::from([]),
             backstop: 0.0,
+            backstop_radius: 0.0,
             substeps: 16,
             keep: 0.985,
             gravity: Vec3::new(0.0, -9.81, 0.0),
             wind: Vec3::ZERO,
             gust: 0.0,
+            drag: 1.0,
+            lift: 0.7,
+            density: 1.0,
             radius: 0.0,
             friction: 0.0,
             thickness: 0.0,
@@ -384,7 +403,15 @@ mod h {
     pub const MODEL: usize = 52;
     pub const SHIFT: usize = 64;
     pub const FORCES: usize = 67;
-    pub const LEN: usize = 68;
+    pub const DRAG: usize = 68;
+    pub const LIFT: usize = 69;
+    pub const DENSITY: usize = 70;
+    pub const BACKSTOP_RADIUS: usize = 71;
+    pub const CAPSULES: usize = 72;
+    pub const CAPSULE_COUNT: usize = 73;
+    pub const WATERS: usize = 74;
+    pub const WATER_COUNT: usize = 75;
+    pub const LEN: usize = 76;
 }
 
 /// A body's topology as the GPU reads it, and what decides when to build
@@ -638,6 +665,14 @@ pub(crate) fn frame_header(
     f(words, h::PRESSURE, body.pressure.max(0.0));
     words[h::COLLIDER_LIST] = list;
     f(words, h::BACKSTOP, body.backstop.max(0.0));
+    f(words, h::DRAG, body.drag.max(0.0));
+    f(words, h::LIFT, body.lift.max(0.0));
+    f(words, h::DENSITY, body.density.max(1e-4));
+    f(words, h::BACKSTOP_RADIUS, body.backstop_radius.max(0.0));
+    words[h::CAPSULES] = 0;
+    words[h::CAPSULE_COUNT] = 0;
+    words[h::WATERS] = 0;
+    words[h::WATER_COUNT] = 0;
     let model = world.inverse();
     for (at, m) in [(h::WORLD, world), (h::MODEL, model)] {
         let rows = m.transpose().to_cols_array();
@@ -841,6 +876,7 @@ impl VisualPipelines {
         world: Mat4,
         origin: Vec3,
         forces: &og_env::force::Forces,
+        waters: &[crate::WaterBody],
         output: &wgpu::Buffer,
     ) {
         let p = plan(mesh.last, tick);
@@ -895,6 +931,84 @@ impl VisualPipelines {
                 .flatten()
                 .map(|v| v.to_bits()),
         );
+        if let Some(garment) = &body.garment
+            && !garment.capsules.is_empty()
+        {
+            header[h::CAPSULES] = header.len() as u32;
+            header[h::CAPSULE_COUNT] = garment.capsules.len() as u32;
+            for c in garment.capsules.iter() {
+                header.extend(
+                    [
+                        c.a.x,
+                        c.a.y,
+                        c.a.z,
+                        c.radius_a.max(0.0),
+                        c.b.x,
+                        c.b.y,
+                        c.b.z,
+                        c.radius_b.max(0.0),
+                    ]
+                    .into_iter()
+                    .map(f32::to_bits),
+                );
+            }
+        }
+        if !waters.is_empty() {
+            let waters_at = header.len() as u32;
+            let mut count = 0u32;
+            for w in waters {
+                if w.depth <= 0.0 {
+                    continue;
+                }
+                let origin_w = w.transform.transform_point3(Vec3::ZERO);
+                let (cx, sy, cz, hx, hz) = match &w.form {
+                    crate::WaterForm::Sea(s) => {
+                        if s.endless {
+                            (origin_w.x, origin_w.y, origin_w.z, -1.0, -1.0)
+                        } else {
+                            (
+                                origin_w.x,
+                                origin_w.y,
+                                origin_w.z,
+                                s.size.x * 0.5,
+                                s.size.y * 0.5,
+                            )
+                        }
+                    }
+                    crate::WaterForm::Lake(l) => match &l.outline {
+                        crate::LakeOutline::Rect(sz) => (
+                            origin_w.x,
+                            origin_w.y,
+                            origin_w.z,
+                            sz.x * 0.5,
+                            sz.y * 0.5,
+                        ),
+                        crate::LakeOutline::Mesh { field, .. } => {
+                            let (lo, hi) = field.bounds_xz();
+                            let c = (lo + hi) * 0.5;
+                            let h = (hi - lo) * 0.5;
+                            (c.x, field.mean_y(), c.y, h.x, h.y)
+                        }
+                    },
+                    crate::WaterForm::River(r) => {
+                        let (lo, hi) = r.course.bounds_xz();
+                        let c = (lo + hi) * 0.5;
+                        let h = (hi - lo) * 0.5;
+                        (c.x, r.course.mean_y(), c.y, h.x, h.y)
+                    }
+                };
+                header.extend(
+                    [cx, sy, cz, w.depth, hx, hz, 0.0, 0.0]
+                        .into_iter()
+                        .map(f32::to_bits),
+                );
+                count += 1;
+            }
+            if count > 0 {
+                header[h::WATERS] = waters_at;
+                header[h::WATER_COUNT] = count;
+            }
+        }
         if header.len() as u64 * 4 > mesh.body.size() {
             mesh.body = crate::traffic::create_buffer(
                 device,

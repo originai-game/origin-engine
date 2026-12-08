@@ -336,28 +336,43 @@ struct Bounce {
 };
 
 // A step from `before` to `pos` at `vel` against the colliders of `list`
-// (`collide` in particles/cpu.rs, the contract): the first collider the
-// step moves into from outside, against its normal, bounces it (one it
-// started inside lets it leave, the others still meet it), then it is
-// pushed out of every collider in turn.
+// (`collide` in particles/cpu.rs, the contract): the earliest collider the
+// segment enters from outside bounces it (one it started inside lets it
+// leave, the others still meet it), then it is pushed out of any collider
+// it did not start inside.
 fn bounce_off_colliders(list: u32, col: vec4<f32>, before: vec3<f32>, pos: vec3<f32>, vel: vec3<f32>, dt: f32) -> Bounce {
   let l = collider_list(list);
+  var best_t = 2.0;
+  var best_n = vec3<f32>(0.0);
+  var hit_any = false;
   for (var k = 0u; k < l.x; k++) {
     let r = bitcast<u32>(collider_word(l.y + k));
-    if (push_collider(r, before, 0.0).hit) { continue; }
-    let h = push_collider(r, pos, 0.0);
-    if (!h.hit) { continue; }
-    var n = h.n;
-    if (bitcast<u32>(collider_record(r, 0u).x) == 3u) { n = box_entry_normal(r, before); }
-    let vn = dot(vel, n);
-    if (vn < 0.0) {
-      let normal_part = n * vn;
-      let v = (vel - normal_part) * (1.0 - col.z) - normal_part * col.y;
-      var p = before + v * dt;
-      let again = push_out(p, 0.0, list);
-      if (again.hit) { p = again.p; }
-      return Bounce(p, v, true, (-vn) > IMPACT_SPEED);
+    let kind = bitcast<u32>(collider_record(r, 0u).x);
+    if (kind != 7u && push_collider(r, before, 0.0).hit) { continue; }
+    var sw = sweep_collider(r, before, pos);
+    if (!sw.hit) {
+      let h = push_collider(r, pos, 0.0);
+      if (h.hit) {
+        var n = h.n;
+        if (kind == 3u) { n = box_entry_normal(r, before); }
+        sw = SweepHit(1.0, n, true);
+      }
     }
+    if (sw.hit && dot(vel, sw.n) < 0.0 && sw.t < best_t) {
+      best_t = sw.t;
+      best_n = sw.n;
+      hit_any = true;
+    }
+  }
+  if (hit_any) {
+    let vn = dot(vel, best_n);
+    let normal_part = best_n * vn;
+    let v = (vel - normal_part) * (1.0 - col.z) - normal_part * col.y;
+    let hit_p = before + (pos - before) * best_t;
+    var p = hit_p + v * (dt * (1.0 - best_t));
+    let again = push_out(p, 0.0, list);
+    if (again.hit) { p = again.p; }
+    return Bounce(p, v, true, (-vn) > IMPACT_SPEED);
   }
   return Bounce(pos, vel, false, false);
 }

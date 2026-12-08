@@ -490,9 +490,11 @@ impl DebrisLayer {
             .filter(|id| !live.contains_key(id))
             .copied()
             .collect();
+        let mut freed = Vec::new();
         for id in gone {
             if let Some(s) = self.slots.remove(&id) {
                 self.free.push(s);
+                freed.push(s);
             }
         }
         self.free.sort_unstable_by(|a, b| b.cmp(a));
@@ -512,7 +514,30 @@ impl DebrisLayer {
             self.slots.insert(d.id, slot);
             fresh.push((slot, i));
         }
+        freed.retain(|s| self.free.contains(s));
         let gpu = self.gpu(device);
+        // Mark freed slots that were not immediately reused as GONE so the GPU
+        // never keeps stepping stale bodies.
+        for s in freed {
+            let gone_body = BodyGpu {
+                pos: [0.0; 4],
+                rot: [0.0, 0.0, 0.0, 1.0],
+                vel: [0.0; 4],
+                ang: [0.0; 4],
+                prev_pos: [0.0; 4],
+                prev_rot: [0.0, 0.0, 0.0, 1.0],
+                scale: [0.0; 4],
+                inv_inertia: [0.0; 4],
+                home: [0.0; 4],
+                info: [0, 0, 2, 0],
+            };
+            crate::traffic::write_buffer(
+                queue,
+                &gpu.bodies,
+                u64::from(s) * std::mem::size_of::<BodyGpu>() as u64,
+                bytemuck::bytes_of(&gone_body),
+            );
+        }
         // New bodies: their state where they broke off, catching up from
         // there to this tick.
         for &(slot, i) in &fresh {

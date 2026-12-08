@@ -18,7 +18,9 @@
 //! head's y: its first sample's word; z: the z cell size; w: the first
 //! hole-mask word). Kind 5 is a local cylinder (inverse rows, radius and
 //! half-height); kind 6 a local convex (inverse rows, tail plane offset
-//! and count). The tail's planes are outward (normal, offset).
+//! and count). The tail's planes are outward (normal, offset). Kind 7 is a
+//! local triangle mesh BVH (inverse rows, forward rows, inv_scale/tri_count,
+//! tail BVH node offset and leaf-ordered triangle offset).
 
 use crate::particles::SceneCollider;
 use glam::Vec3;
@@ -53,9 +55,61 @@ pub(crate) fn pack(
                     .fold(Vec3::ZERO, |s, v| s + v);
                 (c - r).cmple(hi).all() && (c + r).cmpge(lo).all()
             }
-            SceneCollider::HeightField { .. }
-            | SceneCollider::Cylinder { .. }
-            | SceneCollider::Convex { .. } => true,
+            SceneCollider::Cylinder {
+                transform,
+                radius,
+                half_height,
+            } => {
+                let c = transform.transform_point3(Vec3::ZERO);
+                let ext = Vec3::new(*radius, *half_height, *radius);
+                let r = (0..3)
+                    .map(|k| transform.col(k).truncate().abs() * ext[k])
+                    .fold(Vec3::ZERO, |s, v| s + v);
+                (c - r).cmple(hi).all() && (c + r).cmpge(lo).all()
+            }
+            SceneCollider::Convex { transform, planes } => {
+                if planes.is_empty() {
+                    return false;
+                }
+                let inv = transform.inverse();
+                let wc = (lo + hi) * 0.5;
+                let wr = (hi - lo) * 0.5;
+                let lc = inv.transform_point3(wc);
+                let lr = (0..3)
+                    .map(|k| inv.col(k).truncate().abs() * wr[k])
+                    .fold(Vec3::ZERO, |s, v| s + v);
+                planes
+                    .iter()
+                    .all(|pl| pl.truncate().dot(lc) - pl.truncate().abs().dot(lr) <= pl.w)
+            }
+            SceneCollider::TriMesh {
+                transform, nodes, ..
+            } => {
+                let Some(root) = nodes.first() else {
+                    return false;
+                };
+                let lc = (root.min + root.max) * 0.5;
+                let lr = (root.max - root.min) * 0.5;
+                let c = transform.transform_point3(lc);
+                let r = (0..3)
+                    .map(|k| transform.col(k).truncate().abs() * lr[k])
+                    .fold(Vec3::ZERO, |s, v| s + v);
+                (c - r).cmple(hi).all() && (c + r).cmpge(lo).all()
+            }
+            SceneCollider::HeightField { data, transform } => {
+                let inv = transform.inverse();
+                let wc = (lo + hi) * 0.5;
+                let wr = (hi - lo) * 0.5;
+                let lc = inv.transform_point3(wc);
+                let lr = (0..3)
+                    .map(|k| inv.col(k).truncate().abs() * wr[k])
+                    .fold(Vec3::ZERO, |s, v| s + v);
+                let half = data.size * 0.5;
+                lc.x - lr.x <= half.x
+                    && lc.x + lr.x >= -half.x
+                    && lc.z - lr.z <= half.y
+                    && lc.z + lr.z >= -half.y
+            }
         }
     };
     let mut records: Vec<[[f32; 4]; 8]> = Vec::new();
@@ -196,12 +250,68 @@ pub(crate) fn pack(
                     r[4] = [*radius, *half_height, 0.0, 0.0];
                 }
                 SceneCollider::Convex { transform, planes } => {
+                    if planes.is_empty() {
+                        continue;
+                    }
                     r[0][0] = kind(6);
                     r[0][1] = f32::from_bits(heights.len() as u32);
                     r[0][2] = f32::from_bits(planes.len() as u32);
                     let inv = transform.inverse().transpose().to_cols_array_2d();
                     r[1..4].copy_from_slice(&inv[..3]);
                     heights.extend(planes.iter().flat_map(|p| p.to_array()));
+                }
+                SceneCollider::TriMesh {
+                    transform,
+                    positions,
+                    indices,
+                    nodes,
+                    order,
+                } => {
+                    if nodes.is_empty() || order.is_empty() {
+                        continue;
+                    }
+                    let inv = transform.inverse();
+                    let min_axis = transform
+                        .x_axis
+                        .truncate()
+                        .length()
+                        .min(transform.y_axis.truncate().length())
+                        .min(transform.z_axis.truncate().length());
+                    let inv_scale = 1.0 / min_axis.max(1e-6);
+                    let nodes_at = heights.len() as u32;
+                    for node in nodes.iter() {
+                        heights.extend_from_slice(&[
+                            node.min.x,
+                            node.min.y,
+                            node.min.z,
+                            f32::from_bits(node.first),
+                            node.max.x,
+                            node.max.y,
+                            node.max.z,
+                            f32::from_bits(node.count),
+                        ]);
+                    }
+                    let tris_at = heights.len() as u32;
+                    for &tri_idx in order.iter() {
+                        let [ia, ib, ic] = indices[tri_idx as usize];
+                        let a = positions[ia as usize];
+                        let b = positions[ib as usize];
+                        let c = positions[ic as usize];
+                        heights.extend_from_slice(&[
+                            a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z,
+                        ]);
+                    }
+                    r[0] = [
+                        kind(7),
+                        f32::from_bits(nodes_at),
+                        f32::from_bits(tris_at),
+                        f32::from_bits(nodes.len() as u32),
+                    ];
+                    let inv_rows = inv.transpose().to_cols_array_2d();
+                    let fwd_rows = transform.transpose().to_cols_array_2d();
+                    r[1..4].copy_from_slice(&inv_rows[..3]);
+                    r[4..7].copy_from_slice(&fwd_rows[..3]);
+                    r[7] = [inv_scale, 0.0, 0.0, f32::from_bits(order.len() as u32)];
                 }
             }
             let index = records.len() as u32;
@@ -236,11 +346,15 @@ pub(crate) fn pack(
         0.0,
     ]);
     for mut r in records {
-        if matches!(r[0][0].to_bits(), 4 | 6) {
+        let k = r[0][0].to_bits();
+        if matches!(k, 4 | 6 | 7) {
             r[0][1] = f32::from_bits(r[0][1].to_bits() + heights_at);
         }
-        if r[0][0].to_bits() == 4 {
+        if k == 4 {
             r[0][3] = f32::from_bits(r[0][3].to_bits() + heights_at);
+        }
+        if k == 7 {
+            r[0][2] = f32::from_bits(r[0][2].to_bits() + heights_at);
         }
         out.extend(r);
     }

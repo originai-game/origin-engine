@@ -19,6 +19,7 @@
 @group(0) @binding(3) var<storage, read_write> cells: array<atomic<i32>>;
 @group(0) @binding(4) var<storage, read_write> cursor: array<atomic<u32>>;
 @group(0) @binding(5) var<storage, read_write> instances: array<vec4<f32>>;
+@group(0) @binding(6) var<storage, read> fields: array<vec4<f32>>;
 
 struct Particle {
     // xyz in cells; w 0 not alive, else 1 plus its foam (0 to 1).
@@ -66,6 +67,8 @@ const FOAM_KEEP: u32 = 55u;
 const METRE_SPEED: u32 = 56u;
 // Steps a tick.
 const SUBSTEPS: u32 = 57u;
+// World m/s^2 -> grid cells/time-unit^2 acceleration scale (unit*unit/cell).
+const ACCEL_SCALE: u32 = 58u;
 // The alive counts: before the frame, then after each of its ticks.
 const ALIVE: u32 = 60u;
 // A frame's emission quotas follow its alive counts (header supplies offset).
@@ -274,8 +277,53 @@ fn p2g_2(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 }
 
-// The grid's velocities from its momentum, gravity, and the container's
-// walls (no flow through the outer two cells).
+fn vf_unit(v: vec3<f32>) -> vec3<f32> {
+    let d = dot(v, v);
+    if (d > 1e-20) { return v * inverseSqrt(d); }
+    return vec3<f32>(0.0);
+}
+
+fn vf_quat_turn(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
+    return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+
+fn vf_field_acceleration(p: vec3<f32>) -> vec3<f32> {
+    let count = u32(fields[0].x);
+    if (count == 0u) { return vec3<f32>(0.0); }
+    var a = vec3<f32>(0.0);
+    for (var i = 0u; i < count; i++) {
+        let b = 1u + i * 6u;
+        let at = fields[b];
+        let q = fields[b + 1u];
+        let scale_strength = fields[b + 2u];
+        let direction = fields[b + 3u];
+        let shape = fields[b + 4u];
+        let fade = fields[b + 5u].x;
+        let off = p - at.xyz;
+        var weight = 1.0;
+        if (direction.w > 0.5) {
+            let scale = abs(scale_strength.xyz);
+            var outside = 0.0;
+            if (shape.w > 0.0) {
+                outside = max(length(off) - shape.w * max(scale.x, max(scale.y, scale.z)), 0.0);
+            } else {
+                let local = vf_quat_turn(vec4<f32>(-q.xyz, q.w), off);
+                outside = length(max(abs(local) - abs(shape.xyz) * scale * 0.5, vec3<f32>(0.0)));
+            }
+            if (outside > 0.0) {
+                weight = select(0.0, max(1.0 - outside / max(fade, 1e-12), 0.0), fade > 0.0);
+            }
+        }
+        var d = direction.xyz;
+        if (at.w == 1.0) { d = vf_unit(off); }
+        if (at.w == 2.0) { d = cross(d, vf_unit(off - d * dot(d, off))); }
+        a += d * (scale_strength.w * weight);
+    }
+    return a;
+}
+
+// The grid's velocities from its momentum, gravity, force fields, and the
+// container's walls (no flow through the outer two cells).
 @compute @workgroup_size(64)
 fn update_grid(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= cell_count() { return; }
@@ -287,9 +335,13 @@ fn update_grid(@builtin(global_invocation_id) id: vec3<u32>) {
         grid_value(c + 1u),
         grid_value(c + 2u),
     ) / mass;
-    v += vec(GRAVITY) * DT;
     let d = dims();
     let at = vec3<i32>(i32(id.x) / (d.z * d.y), (i32(id.x) / d.z) % d.y, i32(id.x) % d.z);
+    var acc = vec(GRAVITY);
+    if (u32(fields[0].x) > 0u) {
+        acc += vf_field_acceleration(to_world(vec3<f32>(at) + 0.5)) * word(ACCEL_SCALE);
+    }
+    v += acc * DT;
     let lo = vec3<i32>(vec(WALL_MIN)) - 1;
     let hi = vec3<i32>(vec(WALL_MAX)) + 1;
     for (var k = 0; k < 3; k++) {

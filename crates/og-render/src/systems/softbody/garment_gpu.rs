@@ -313,6 +313,7 @@ fn simulate(
         g.world,
         scene.frame.origin,
         &scene.world.force_fields,
+        &scene.world.water,
         points,
     );
     Some(())

@@ -114,6 +114,10 @@ impl RenderScene {
                     for p in std::sync::Arc::make_mut(&mut shapes.rest) {
                         *p += d;
                     }
+                    for c in std::sync::Arc::make_mut(&mut shapes.capsules) {
+                        c.a += d;
+                        c.b += d;
+                    }
                 }
             }
         }
@@ -297,7 +301,8 @@ impl RenderScene {
                 SceneCollider::Box { transform, .. }
                 | SceneCollider::Cylinder { transform, .. }
                 | SceneCollider::Convex { transform, .. }
-                | SceneCollider::HeightField { transform, .. } => moved(transform, d),
+                | SceneCollider::HeightField { transform, .. }
+                | SceneCollider::TriMesh { transform, .. } => moved(transform, d),
                 SceneCollider::Sphere { center, .. } => *center += d,
                 SceneCollider::Capsule { a, b, .. } => {
                     *a += d;
