@@ -227,6 +227,17 @@ pub fn commands() -> Vec<CommandSpec> {
             prefab::inspect
         ),
         routed!(
+            "inspect vfx",
+            "id",
+            "no-cook",
+            "Read deterministic VFX composition, budget, and compatibility facts",
+            "inspect",
+            "target",
+            "vfx",
+            NO_IMAGES,
+            vfx_inspect::inspect
+        ),
+        routed!(
             "inspect flow",
             "",
             "routes",

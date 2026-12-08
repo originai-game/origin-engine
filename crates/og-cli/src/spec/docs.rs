@@ -79,6 +79,9 @@ pub fn positional_doc(path: &str, name: &str) -> &'static str {
             "Optional substring or asset ID filter for declared/cooked assets."
         }
         ("inspect prefab", "id") => "Prefab content ID to flatten and inspect with provenance.",
+        ("inspect vfx", "id") => {
+            "VFX, emitter, effect, or vfx2d content ID or source path to inspect."
+        }
         ("inspect frame", "png") => "Path to the PNG frame image to measure objectively.",
         ("inspect compare", "reference") => {
             "Reference PNG image path for perceptual and silhouette comparison."

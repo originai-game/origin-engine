@@ -174,6 +174,13 @@ impl CommandSpec {
                 "tree":object_schema(json!({"name":s,"components":record,"children":records,"origins":records,"link":nullable_schema(record.clone())})),
                 "orphans":array_schema(object_schema(json!({"source":s,"line":i,"instance":s,"node":i,"field":s})))
             }),
+            "inspect vfx" => json!({
+                "id":s,"kind":s,"duration":nullable_schema(n.clone()),"looping":nullable_schema(b.clone()),
+                "sustain":nullable_schema(numbers.clone()),"elementCount":i,"eventCount":i,"paramCount":i,
+                "particleSlotBudget":i,"cpuFallbackReasons":strings,"layered2dUnsupported":strings,
+                "uiEffectUnsupported":strings,"colorSources":strings,"unusedParams":strings,
+                "hookShaders":strings,"derivedInlineAssets":strings
+            }),
             "inspect flow" => {
                 json!({"flows":array_schema(object_schema(json!({"dialogue":s,"file":s,"declared":b,"nodes":records,"routes":records,"truncated":b,"unreached":strings,"unreachableNodes":strings,"cycles":records})))})
             }

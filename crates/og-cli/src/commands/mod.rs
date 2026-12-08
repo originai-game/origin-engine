@@ -44,6 +44,7 @@ pub(super) mod style;
 pub(super) mod test;
 pub(super) mod ui;
 pub(super) mod upgrade;
+pub(super) mod vfx_inspect;
 pub(super) mod vfx_preview;
 pub(super) mod video;
 pub(super) mod world_server;

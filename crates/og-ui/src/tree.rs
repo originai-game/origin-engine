@@ -408,7 +408,7 @@ pub(crate) use anchors::{Anchor, CLAMP_MARGIN, Declutter, Occlusion, Placement, 
 pub use anchors::{AnchorTarget, Sighting};
 pub use checkpoint::{InputFieldState, TreeCheckpoint, VirtualCursorCheckpoint};
 use count::Count;
-pub use effect::{EffectPart, EffectSource, EffectSprite};
+pub use effect::{EffectPart, EffectSource, EffectSprite, undrawn_emitter};
 pub(crate) use hit::TOUCH_TARGET;
 pub use input::{Cue, HapticTable, Play, SoundTable};
 use ops::EventBit;
