@@ -71,20 +71,22 @@ export function mountUi(world: World) {
       return (
         <View class="absolute inset-0 overflow-hidden pointer-events-none pixelated" focusGroup="wrap" focusMemory label="Emberwood Cavern">
           <Show when={view() === "title"}>
-            <View class="absolute inset-0 pointer-events-auto pixelated" modal focusGroup="stop" focusMemory>
+            <View class={`absolute inset-0 pointer-events-auto pixelated ${screens.transitionClass("title")}`} modal focusGroup="stop" focusMemory>
               <Image src="base/ui/key-art" class="absolute inset-0 w-full h-full object-cover pixelated" />
-              {/* Stepped dark pixel scrim along left/bottom edge so pixel banner reads crisply with zero blur */}
-              <View class="absolute inset-0 bg-gradient-to-r from-[#0e0a16]/90 via-[#120d1d]/55 to-transparent" />
+              {/* Subtle full-frame dusk tint so key art stays seamless with zero vertical seam */}
+              <View class="absolute inset-0 bg-[#0c0815]/20" />
               <SafeFrame class="justify-center">
                 <View class="flex-col items-start gap-y-5 max-w-lg ps-6">
-                  <View class="flex-col items-start gap-y-3 bg-[#140f21]/92 border-2 border-[#e8a848] corner-pixel px-6 py-5 shadow-plate">
-                    <Text class="text-xs tracking-[0.22em] uppercase text-[#f7c86a]">
-                      16-BIT PIXEL ACTION PLATFORMER
-                    </Text>
-                    <Text role="heading" level={1} class="text-4xl leading-tight tracking-wider uppercase text-[#fff5df]">
+                  <View class="flex-col items-start gap-y-3 bg-[#140e22]/96 border-2 border-t-[#ffe29a] border-l-[#ffe29a] border-b-[#8a4d16] border-r-[#8a4d16] corner-pixel rounded-xs px-6 py-5 shadow-[6px_6px_0_0_rgba(8,5,15,0.92)]">
+                    <View class="px-2 py-0.5 bg-[#2a1f45] border border-[#e8a848]">
+                      <Text class="text-[11px] tracking-[0.18em] uppercase text-[#ffd26a]">
+                        16-BIT PIXEL ACTION PLATFORMER
+                      </Text>
+                    </View>
+                    <Text role="heading" level={1} class="text-4xl leading-tight tracking-wider uppercase text-[#fff5df] text-shadow-lift">
                       Emberwood Cavern
                     </Text>
-                    <Text class="text-sm leading-relaxed text-[#d2c8e8]">
+                    <Text class="text-sm leading-relaxed text-[#d7cde8]">
                       Dash through mossy ruins, cleave patrolling slimes, and gather the lost ember shards.
                     </Text>
                     <View class="pt-2">
@@ -94,9 +96,9 @@ export function mountUi(world: World) {
                         autofocus
                         onPress={play}
                         label={t("shell.newGame")}
-                        class="bg-[#e89d38] hover:bg-[#f7b654] border-2 border-[#fff0c2] corner-pixel px-7 py-2.5"
+                        class="bg-[#e89d38] hover:bg-[#f7b654] border-2 border-t-[#fff4cc] border-l-[#fff4cc] border-b-[#8c4912] border-r-[#8c4912] corner-pixel rounded-xs px-7 py-2.5 shadow-[3px_3px_0_0_rgba(10,6,18,0.92)]"
                       >
-                        <Text class="text-sm font-bold tracking-[0.16em] uppercase text-[#1a1124]">
+                        <Text class="text-sm font-bold tracking-[0.16em] uppercase text-[#1a1124] text-trim">
                           {t("shell.newGame")}
                         </Text>
                       </Button>
@@ -109,15 +111,15 @@ export function mountUi(world: World) {
 
           <Show when={view() === "paused"}>
             <View
-              class="absolute inset-0 bg-[#0d0916]/85 pointer-events-auto pixelated"
+              class={`absolute inset-0 bg-[#0d0916]/88 pointer-events-auto pixelated ${screens.transitionClass("paused")}`}
               modal
               focusGroup="stop"
               focusMemory
               onAction={{ back: play, start: play }}
             >
               <SafeFrame class="items-center justify-center">
-                <View class="flex-col items-center gap-y-5 bg-[#151024]/95 border-2 border-[#e8a848] corner-pixel px-8 py-6 w-pane-xs shadow-plate">
-                  <Text role="heading" level={1} class="text-3xl tracking-widest uppercase text-[#fff5df]">
+                <View class="flex-col items-center gap-y-5 bg-[#151024]/98 border-2 border-t-[#ffe29a] border-l-[#ffe29a] border-b-[#8a4d16] border-r-[#8a4d16] corner-pixel rounded-xs px-8 py-6 w-pane-xs shadow-[6px_6px_0_0_rgba(8,5,15,0.94)]">
+                  <Text role="heading" level={1} class="text-3xl tracking-widest uppercase text-[#fff5df] text-shadow-lift">
                     {t("shell.paused")}
                   </Text>
                   <MenuList wrap label={t("shell.paused")} class="w-full">

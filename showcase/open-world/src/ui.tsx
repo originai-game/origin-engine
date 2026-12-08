@@ -67,22 +67,26 @@ export function mountUi(world: World) {
       return (
         <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label="Vaelen Reach">
           <Show when={view() === "title"}>
-            <View class="absolute inset-0 pointer-events-auto" modal focusGroup="stop" focusMemory>
+            <View class={`absolute inset-0 pointer-events-auto ${screens.transitionClass("title")}`} modal focusGroup="stop" focusMemory>
               <Image src="base/ui/key-art" class="absolute inset-0 w-full h-full object-cover" />
-              <View class="absolute inset-0 bg-gradient-to-r from-[#071118]/92 via-[#091620]/58 to-transparent" />
-              <View class="absolute inset-0 bg-gradient-to-t from-[#060f16]/85 via-transparent to-[#060f16]/30" />
+              <View class="absolute inset-0 bg-gradient-to-r from-[#061018]/92 via-[#091620]/56 to-transparent" />
+              <View class="absolute inset-0 bg-gradient-to-t from-[#050e15]/86 via-transparent to-[#061018]/32" />
               <SafeFrame class="justify-center">
                 <View class="flex-col items-start gap-y-5 max-w-xl ps-6">
                   <View class="flex-row items-center gap-x-3">
-                    <View class="w-10 h-px bg-cyan-300/80" />
-                    <Text class="font-sans text-xs font-semibold tracking-[0.26em] uppercase text-cyan-200/90">
+                    <View class="w-10 h-px bg-gradient-to-r from-cyan-300/95 to-teal-400/20" />
+                    <Text class="font-sans text-xs font-semibold tracking-[0.26em] uppercase text-cyan-200/95 text-shadow-sm">
                       {t("world.quest.title")}
                     </Text>
                   </View>
-                  <Text role="heading" level={1} class="font-title text-6xl leading-none tracking-[0.14em] uppercase text-sky-50">
+                  <Text
+                    role="heading"
+                    level={1}
+                    class="font-title text-6xl leading-none tracking-[0.14em] uppercase bg-gradient-to-b from-white via-sky-50 to-cyan-200 bg-clip-text text-transparent text-shadow-lg"
+                  >
                     Vaelen Reach
                   </Text>
-                  <Text class="font-sans text-base leading-relaxed text-sky-100/80 max-w-md">
+                  <Text class="font-sans text-base leading-relaxed text-sky-100/90 max-w-md text-shadow-sm">
                     Chart the windswept coastal highlands, glide across the sea cliffs, and rekindle the three ancient wayshrines.
                   </Text>
                   <View class="pt-3">
@@ -92,9 +96,9 @@ export function mountUi(world: World) {
                       autofocus
                       onPress={play}
                       label={t("shell.newGame")}
-                      class="bg-cyan-500/90 hover:bg-cyan-400 border border-cyan-200/60 px-9 py-3 rounded-sm shadow-float"
+                      class="corner-cut bg-gradient-to-b from-cyan-400/95 to-teal-600/95 hover:from-cyan-300 hover:to-teal-500 border border-cyan-100/65 surface-rim px-9 py-3 shadow-raise hover:shadow-raise-hover"
                     >
-                      <Text class="font-title text-sm font-bold tracking-[0.18em] uppercase text-[#04141c]">
+                      <Text class="font-title text-sm font-bold tracking-[0.18em] uppercase text-[#04141c] text-trim">
                         {t("shell.newGame")}
                       </Text>
                     </Button>
@@ -106,17 +110,17 @@ export function mountUi(world: World) {
 
           <Show when={view() === "paused"}>
             <View
-              class="absolute inset-0 bg-[#071017]/80 backdrop-blur-md pointer-events-auto"
+              class={`absolute inset-0 bg-[#061018]/78 backdrop-blur-md backdrop-saturate-150 pointer-events-auto ${screens.transitionClass("paused")}`}
               modal
               focusGroup="stop"
               focusMemory
               onAction={{ back: play, start: play }}
             >
               <SafeFrame class="justify-center">
-                <View class="flex-col items-start gap-y-6 ps-6 w-pane-xs">
+                <View class="flex-col items-start gap-y-6 ms-6 p-6 w-pane-xs rounded-lg bg-[#08141e]/84 border border-white/16 border-t-cyan-200/35 surface-rim shadow-float">
                   <View class="flex-col gap-y-2">
-                    <View class="w-10 h-px bg-cyan-400/75" />
-                    <Text role="heading" level={1} class="font-title text-4xl tracking-[0.14em] uppercase text-sky-50">
+                    <View class="w-10 h-px bg-cyan-300/80" />
+                    <Text role="heading" level={1} class="font-title text-3xl tracking-[0.14em] uppercase text-sky-50 text-shadow-sm">
                       {t("shell.paused")}
                     </Text>
                   </View>

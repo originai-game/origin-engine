@@ -68,22 +68,26 @@ export function mountUi(world: World) {
       return (
         <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label="Ashfall Keep">
           <Show when={view() === "title"}>
-            <View class="absolute inset-0 pointer-events-auto" modal focusGroup="stop" focusMemory>
+            <View class={`absolute inset-0 pointer-events-auto ${screens.transitionClass("title")}`} modal focusGroup="stop" focusMemory>
               <Image src="base/ui/key-art" class="absolute inset-0 w-full h-full object-cover" />
-              <View class="absolute inset-0 bg-gradient-to-r from-[#090706]/95 via-[#0b0807]/62 to-transparent" />
-              <View class="absolute inset-0 bg-gradient-to-t from-[#080605]/88 via-transparent to-[#080605]/35" />
+              <View class="absolute inset-0 bg-gradient-to-r from-[#080605]/96 via-[#0c0807]/66 to-transparent" />
+              <View class="absolute inset-0 bg-gradient-to-t from-[#070504]/90 via-transparent to-[#080605]/40" />
               <SafeFrame class="justify-center">
                 <View class="flex-col items-start gap-y-5 max-w-xl ps-6">
                   <View class="flex-row items-center gap-x-3">
-                    <View class="w-10 h-px bg-amber-500/80" />
-                    <Text class="font-title text-xs tracking-[0.28em] uppercase text-amber-400/90">
+                    <View class="w-10 h-px bg-gradient-to-r from-amber-400/90 to-red-700/30" />
+                    <Text class="font-title text-xs tracking-[0.28em] uppercase text-amber-400/95 text-shadow-sm">
                       {t("arena.foe.epithet")}
                     </Text>
                   </View>
-                  <Text role="heading" level={1} class="font-title text-6xl leading-none tracking-[0.14em] uppercase text-stone-100">
+                  <Text
+                    role="heading"
+                    level={1}
+                    class="font-title text-6xl leading-none tracking-[0.14em] uppercase bg-gradient-to-b from-stone-50 via-stone-200 to-stone-400 bg-clip-text text-transparent text-shadow-lg"
+                  >
                     Ashfall Keep
                   </Text>
-                  <Text class="font-serif text-base leading-relaxed text-stone-300/85 max-w-md">
+                  <Text class="font-serif text-base leading-relaxed text-stone-300/90 max-w-md text-shadow-sm">
                     Step into the cinder courtyard and duel the Ashbound Revenant beneath the burning gothic gate.
                   </Text>
                   <View class="pt-3">
@@ -93,9 +97,9 @@ export function mountUi(world: World) {
                       autofocus
                       onPress={play}
                       label={t("shell.newGame")}
-                      class="bg-[#8f261b]/95 hover:bg-[#ad2e20] border border-amber-400/55 px-9 py-3 rounded-sm shadow-float"
+                      class="corner-cut bg-gradient-to-b from-[#9c281c] to-[#681610] hover:from-[#b53022] hover:to-[#7a1a13] border border-amber-300/55 surface-brushed surface-rim px-10 py-3 shadow-raise hover:shadow-raise-hover"
                     >
-                      <Text class="font-title text-sm font-bold tracking-[0.2em] uppercase text-amber-50">
+                      <Text class="font-title text-sm font-bold tracking-[0.2em] uppercase text-amber-50 text-trim">
                         {t("shell.newGame")}
                       </Text>
                     </Button>
@@ -107,17 +111,17 @@ export function mountUi(world: World) {
 
           <Show when={view() === "paused"}>
             <View
-              class="absolute inset-0 bg-[#090706]/80 backdrop-blur-md pointer-events-auto"
+              class={`absolute inset-0 bg-[#080605]/82 backdrop-blur-md pointer-events-auto ${screens.transitionClass("paused")}`}
               modal
               focusGroup="stop"
               focusMemory
               onAction={{ back: play, start: play }}
             >
               <SafeFrame class="justify-center">
-                <View class="flex-col items-start gap-y-6 ps-6 w-pane-xs">
+                <View class="flex-col items-start gap-y-6 ms-6 p-6 w-pane-xs corner-cut bg-[#120d0b]/90 border border-stone-400/25 border-t-amber-300/40 surface-brushed surface-rim shadow-float">
                   <View class="flex-col gap-y-2">
-                    <View class="w-10 h-px bg-amber-500/75" />
-                    <Text role="heading" level={1} class="font-title text-4xl tracking-[0.14em] uppercase text-stone-100">
+                    <View class="w-10 h-px bg-amber-500/80" />
+                    <Text role="heading" level={1} class="font-title text-3xl tracking-[0.16em] uppercase text-stone-100 text-shadow-sm">
                       {t("shell.paused")}
                     </Text>
                   </View>

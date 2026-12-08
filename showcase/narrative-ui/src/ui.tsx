@@ -100,22 +100,26 @@ export function mountUi(world: World) {
       return (
         <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label="The Archivist's Study">
           <Show when={view() === "title"}>
-            <View class="absolute inset-0 pointer-events-auto" modal focusGroup="stop" focusMemory>
+            <View class={`absolute inset-0 pointer-events-auto ${screens.transitionClass("title")}`} modal focusGroup="stop" focusMemory>
               <Image src="base/ui/key-art" class="absolute inset-0 w-full h-full object-cover" />
-              <View class="absolute inset-0 bg-gradient-to-r from-[#0b0806]/95 via-[#0d0907]/70 to-[#0b0806]/25" />
-              <View class="absolute inset-0 bg-gradient-to-t from-[#090605]/85 via-transparent to-[#090605]/40" />
+              <View class="absolute inset-0 bg-gradient-to-r from-[#090604]/96 via-[#0d0906]/72 to-[#0b0806]/20" />
+              <View class="absolute inset-0 bg-gradient-to-t from-[#080504]/90 via-transparent to-[#090605]/45" />
               <SafeFrame class="justify-center">
                 <View class="flex-col items-start gap-y-5 max-w-xl ps-6">
                   <View class="flex-row items-center gap-x-3">
-                    <View class="w-8 h-px bg-amber-400/75" />
-                    <Text class="font-title text-xs tracking-[0.26em] uppercase text-amber-300/90">
+                    <View class="w-10 h-px bg-gradient-to-r from-amber-300/90 to-amber-500/20" />
+                    <Text class="font-title text-xs tracking-[0.28em] uppercase text-amber-300/95 text-shadow-sm">
                       {t("story.chapter.1")}
                     </Text>
                   </View>
-                  <Text role="heading" level={1} class="font-title text-5xl leading-tight tracking-[0.08em] uppercase text-amber-50">
+                  <Text
+                    role="heading"
+                    level={1}
+                    class="font-title text-5xl leading-[1.1] tracking-[0.07em] uppercase bg-gradient-to-b from-[#fff9eb] via-[#f5dcab] to-[#c9974c] bg-clip-text text-transparent text-shadow-lg"
+                  >
                     The Archivist's Study
                   </Text>
-                  <Text class="font-serif text-base leading-relaxed text-amber-100/80 max-w-md">
+                  <Text class="font-serif text-base leading-relaxed text-amber-100/85 max-w-md text-shadow-sm">
                     An antique ledger, a broken crimson seal, and a midnight audit where every line of ink holds a confession.
                   </Text>
                   <View class="pt-3 flex-row items-center gap-x-4">
@@ -125,9 +129,9 @@ export function mountUi(world: World) {
                       autofocus
                       onPress={play}
                       label={t("shell.newGame")}
-                      class="bg-amber-600/95 hover:bg-amber-500 border border-amber-300/50 text-[#120b05] font-title tracking-[0.16em] uppercase px-8 py-3 rounded-sm shadow-float"
+                      class="bg-gradient-to-b from-amber-500 to-amber-700 hover:from-amber-400 hover:to-amber-600 border border-amber-200/60 surface-rim surface-filigree px-9 py-3 rounded-sm shadow-raise hover:shadow-raise-hover"
                     >
-                      <Text class="font-title text-sm font-bold tracking-[0.16em] uppercase text-[#120b05]">
+                      <Text class="font-title text-sm font-bold tracking-[0.18em] uppercase text-[#140c05] text-trim">
                         {t("shell.newGame")}
                       </Text>
                     </Button>
@@ -139,17 +143,17 @@ export function mountUi(world: World) {
 
           <Show when={view() === "paused"}>
             <View
-              class="absolute inset-0 bg-[#0a0705]/78 backdrop-blur-md pointer-events-auto"
+              class={`absolute inset-0 bg-[#090604]/80 backdrop-blur-md backdrop-saturate-125 pointer-events-auto ${screens.transitionClass("paused")}`}
               modal
               focusGroup="stop"
               focusMemory
               onAction={{ back: play, start: play }}
             >
               <SafeFrame class="justify-center">
-                <View class="flex-col items-start gap-y-6 ps-6 w-pane-xs">
+                <View class="flex-col items-start gap-y-6 ms-6 p-6 w-pane-xs rounded-sm bg-[#120c08]/88 border border-amber-200/22 border-t-amber-300/45 surface-grain surface-filigree surface-rim shadow-float">
                   <View class="flex-col gap-y-2">
-                    <View class="w-10 h-px bg-amber-400/70" />
-                    <Text role="heading" level={1} class="font-title text-4xl tracking-[0.12em] uppercase text-amber-50">
+                    <View class="w-10 h-px bg-amber-400/75" />
+                    <Text role="heading" level={1} class="font-title text-3xl tracking-[0.14em] uppercase text-amber-50 text-shadow-sm">
                       {t("shell.paused")}
                     </Text>
                   </View>

@@ -1,6 +1,6 @@
 import { og } from "@origingame/engine";
-import { For, Image, Show, Text, View, t, useRead, useRecord, useResource } from "@origingame/engine/ui";
-import { InputGlyph, SafeFrame } from "@origingame/engine/ui/controls";
+import { For, Icon, Image, Path, Show, Text, View, t, useRead, useRecord, useResource } from "@origingame/engine/ui";
+import { InputGlyph, Progress, SafeFrame } from "@origingame/engine/ui/controls";
 import { ISLAND_SIZE } from "../lib/grotto.ts";
 import { EXPLORER_TUNING, Expedition, Explorer } from "./state.ts";
 import { shrinePositions } from "./world.ts";
@@ -23,7 +23,7 @@ function wrapDelta(rad: number): number {
 }
 
 function toMapPct(v: number): number {
-  return Math.max(6, Math.min(94, (v / ISLAND_SIZE + 0.5) * 100));
+  return Math.max(10, Math.min(90, (v / ISLAND_SIZE + 0.5) * 100));
 }
 
 function formatClock(hour: number): string {
@@ -34,8 +34,8 @@ function formatClock(hour: number): string {
 
 /**
  * 0-FFI reactive exploration HUD:
- * - Minimalist translucent compass ribbon with guaranteed non-overlapping cardinals & shrine pips.
- * - Framed island minimap with live explorer & shrine markers, quest strip, and stamina bar.
+ * - Coastal sea-glass compass ribbon with horizontal edge-fade mask, separated caret, and nearest shrine distance.
+ * - Circular beveled glass minimap with rotating explorer heading vector, quest tracker, and stamina gauge.
  */
 export function ExploreHud() {
   const explorer = useRecord("explorer", Explorer);
@@ -71,10 +71,16 @@ export function ExploreHud() {
       const dist = Math.round(Math.hypot(dx, dz));
       const bearing = ((Math.atan2(dx, -dz) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
       const delta = wrapDelta(bearing - h);
-      const pct = Math.max(6, Math.min(94, 50 + (delta / (Math.PI * 0.52)) * 46));
+      const pct = Math.max(8, Math.min(92, 50 + (delta / (Math.PI * 0.52)) * 46));
       out.push({ id: s.id, pct, discovered: s.discovered, dist });
     }
     return out;
+  };
+
+  const nearestShrineDist = () => {
+    const remaining = compassShrines().filter((s) => !s.discovered);
+    if (remaining.length === 0) return null;
+    return Math.min(...remaining.map((s) => s.dist));
   };
 
   const playerMapX = () => toMapPct(transform()?.position.x ?? 0);
@@ -91,52 +97,63 @@ export function ExploreHud() {
 
   return (
     <SafeFrame class="pointer-events-none">
-      {/* Top-center: Minimalist Compass Ribbon with separated cardinal row and shrine pip track */}
-      <View class="absolute top-5 start-1/2 -translate-x-1/2 w-pane-sm max-w-[46%] flex-col items-center gap-y-1">
-        <View class="w-full h-10 relative overflow-hidden rounded-full backdrop-blur-md bg-[#0a141c]/72 border border-white/15 shadow-plate">
-          {/* Center hairline caret */}
-          <View class="absolute top-0 start-1/2 -translate-x-1/2 w-0.5 h-2.5 bg-cyan-300" />
-          {/* Cardinal labels */}
-          <For each={visibleCardinals()} key={(c) => c.label}>
-            {(c) => (
-              <View
-                class="absolute top-1.5 -translate-x-1/2 items-center"
-                style={{ left: `${c().pct}%` }}
-              >
-                <Text
-                  class={
-                    c().major
-                      ? "font-title text-xs font-bold tracking-wider text-sky-50"
-                      : "font-mono text-[10px] text-sky-200/65"
-                  }
-                >
-                  {c().label}
-                </Text>
-              </View>
-            )}
-          </For>
-          {/* Shrine waypoint diamonds along lower rail (zero overlap with cardinals) */}
-          <For each={compassShrines()} key={(s) => s.id}>
-            {(s) => (
-              <View
-                class="absolute bottom-1.5 -translate-x-1/2 flex-row items-center gap-x-1"
-                style={{ left: `${s().pct}%` }}
-              >
+      {/* Top-center: Coastal Sea-Glass Compass Ribbon with above-bar caret & edge-fade mask */}
+      <View class="absolute top-4 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 w-pane-sm max-w-[44%] flex-col items-center gap-y-1">
+        {/* Crisp center heading caret perched cleanly ABOVE the bar — zero overlap with cardinals */}
+        <View class="w-2 h-2 rotate-45 bg-cyan-300 border border-white/60 shadow-plate -mb-1.5" />
+        <View class="w-full h-10 relative overflow-hidden rounded-full backdrop-blur-md backdrop-saturate-150 bg-[#08141e]/74 border border-white/18 border-t-cyan-200/38 surface-ticks surface-rim shadow-panel">
+          <View class="absolute inset-0 mask-[linear-gradient(90deg,transparent,black_14%,black_86%,transparent)]">
+            {/* Cardinal labels */}
+            <For each={visibleCardinals()} key={(c) => c.label}>
+              {(c) => (
                 <View
-                  class={`w-2 h-2 rotate-45 ${
-                    s().discovered ? "bg-emerald-400" : "bg-amber-300"
-                  }`}
-                />
-              </View>
-            )}
-          </For>
+                  class="absolute top-1.5 -translate-x-1/2 items-center"
+                  style={{ left: `${c().pct}%` }}
+                >
+                  <Text
+                    class={
+                      c().major
+                        ? "font-title text-xs font-bold tracking-wider text-sky-50 text-shadow-sm"
+                        : "font-mono text-[10px] text-sky-200/70"
+                    }
+                  >
+                    {c().label}
+                  </Text>
+                </View>
+              )}
+            </For>
+            {/* Shrine waypoint diamonds along lower rail */}
+            <For each={compassShrines()} key={(s) => s.id}>
+              {(s) => (
+                <View
+                  class="absolute bottom-1.5 -translate-x-1/2 flex-row items-center"
+                  style={{ left: `${s().pct}%` }}
+                >
+                  <View
+                    class={`w-2 h-2 rotate-45 border border-black/50 ${
+                      s().discovered ? "bg-emerald-400" : "bg-amber-300"
+                    }`}
+                  />
+                </View>
+              )}
+            </For>
+          </View>
         </View>
+        {/* Live nearest shrine distance readout */}
+        <Show when={nearestShrineDist() !== null}>
+          <View class="flex-row items-center gap-x-1.5 px-2.5 py-0.5 rounded-full backdrop-blur-sm bg-[#08141e]/68 border border-white/14">
+            <View class="w-1.5 h-1.5 rotate-45 bg-amber-300" />
+            <Text class="font-mono text-[10px] font-semibold text-sky-100/90 tabular-nums text-trim">
+              {`${nearestShrineDist()}m`}
+            </Text>
+          </View>
+        </Show>
       </View>
 
-      {/* Top-start: Minimalist Quest Tracker */}
-      <View class="absolute top-5 start-6 w-pane-xs flex-col gap-y-2 backdrop-blur-md bg-[#0a141c]/72 border border-white/12 border-s-2 border-s-cyan-400/85 rounded-sm px-3.5 py-3 shadow-float">
+      {/* Top-start: Coastal Sea-Glass Quest Tracker */}
+      <View class="absolute top-5 start-6 w-pane-xs flex-col gap-y-2 backdrop-blur-md backdrop-saturate-150 bg-[#08141e]/76 border border-white/15 border-s-2 border-s-cyan-300/90 border-t-white/25 surface-rim rounded-md px-3.5 py-3 shadow-panel">
         <View class="flex-row items-center justify-between gap-x-2">
-          <Text class="font-title text-[10px] tracking-[0.2em] uppercase text-cyan-300/90">
+          <Text class="font-title text-[10px] tracking-[0.2em] uppercase text-cyan-300/95">
             {t("world.objectives")}
           </Text>
           <Text class="font-mono text-xs font-semibold text-cyan-200 tabular-nums">
@@ -148,96 +165,120 @@ export function ExploreHud() {
         </Text>
         <View class="flex-col gap-y-1.5 pt-0.5">
           <View class="flex-row items-center gap-x-2">
-            <View class={`w-2 h-2 rounded-full flex-none ${discoveredCount() >= totalShrines() ? "bg-emerald-400" : "bg-amber-300"}`} />
-            <Text class="flex-1 min-w-0 font-sans text-xs text-sky-100/85 text-start">
+            <Show
+              when={discoveredCount() >= totalShrines()}
+              fallback={<View class="w-2 h-2 rotate-45 bg-amber-300 flex-none" />}
+            >
+              <Icon name="check" class="size-3.5 text-emerald-400 flex-none" />
+            </Show>
+            <Text class="flex-1 min-w-0 font-sans text-xs text-sky-100/90 text-start">
               {t("world.obj.shrines")}
             </Text>
           </View>
           <View class="flex-row items-center gap-x-2">
-            <View class={`w-2 h-2 rounded-full flex-none ${grottoDone() ? "bg-emerald-400" : "bg-sky-300/45"}`} />
-            <Text class="flex-1 min-w-0 font-sans text-xs text-sky-100/75 text-start">
+            <Show
+              when={grottoDone()}
+              fallback={<View class="w-2 h-2 rotate-45 border border-cyan-300/60 bg-cyan-400/20 flex-none" />}
+            >
+              <Icon name="check" class="size-3.5 text-emerald-400 flex-none" />
+            </Show>
+            <Text class="flex-1 min-w-0 font-sans text-xs text-sky-100/80 text-start">
               {t("world.obj.grotto")}
             </Text>
           </View>
         </View>
       </View>
 
-      {/* Top-end: Framed Island Minimap + Weather/Time Pill */}
-      <View class="absolute top-5 end-6 flex-col items-end gap-y-2">
-        <View class="w-36 h-36 rounded-lg overflow-hidden border border-white/25 bg-[#08131b] shadow-float relative">
-          <Image src="base/ui/island-map" class="absolute inset-0 w-full h-full object-cover opacity-90" />
-          <View class="absolute inset-0 border border-cyan-200/15 rounded-lg" />
-          {/* Shrine markers */}
-          <For each={shrines() ?? []} key={(s) => s.id}>
-            {(s) => (
-              <View
-                class={`absolute w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-black/70 ${
-                  s().discovered ? "bg-emerald-400" : "bg-amber-300"
-                }`}
-                style={{ left: `${toMapPct(s().x)}%`, top: `${toMapPct(s().z)}%` }}
+      {/* Top-end: Circular Beveled Glass Minimap + Weather/Time Pill */}
+      <View class="absolute top-5 end-6 flex-col items-center gap-y-2">
+        <View class="relative items-center justify-center">
+          <View class="w-36 h-36 rounded-full overflow-hidden border-2 border-white/28 bg-[#08131b] surface-rim shadow-float relative">
+            <Image src="base/ui/island-map" class="absolute inset-0 w-full h-full object-cover opacity-90" />
+            <View class="absolute inset-1 rounded-full border border-cyan-200/20" />
+            {/* Shrine markers */}
+            <For each={shrines() ?? []} key={(s) => s.id}>
+              {(s) => (
+                <View
+                  class={`absolute w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-black/75 ${
+                    s().discovered ? "bg-emerald-400" : "bg-amber-300"
+                  }`}
+                  style={{ left: `${toMapPct(s().x)}%`, top: `${toMapPct(s().z)}%` }}
+                />
+              )}
+            </For>
+            {/* Rotating directional explorer chevron */}
+            <View
+              class="absolute w-4 h-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
+              style={{ left: `${playerMapX()}%`, top: `${playerMapY()}%` }}
+              rotateRad={headingRad()}
+            >
+              <Path
+                d="M 6 0.5 L 11 11 L 6 8.2 L 1 11 Z"
+                viewBox={[12, 12]}
+                class="w-3.5 h-3.5 fill-cyan-300 stroke-white stroke-[1.2]"
               />
-            )}
-          </For>
-          {/* Explorer marker */}
-          <View
-            class="absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-cyan-300 border-2 border-white shadow-plate"
-            style={{ left: `${playerMapX()}%`, top: `${playerMapY()}%` }}
-          />
+            </View>
+          </View>
+          {/* Crisp North bezel medallion */}
+          <View class="absolute -top-1.5 px-1.5 py-0.5 rounded-full bg-[#08141e]/92 border border-cyan-200/40 shadow-plate">
+            <Text class="font-title text-[9px] font-bold text-cyan-200 leading-none text-trim">N</Text>
+          </View>
         </View>
 
-        <View class="flex-row items-center gap-x-2 backdrop-blur-md bg-[#0a141c]/75 border border-white/15 rounded-full px-3 py-1 shadow-plate">
-          <Text class="font-sans text-[11px] font-semibold tracking-wider uppercase text-cyan-200">
+        <View class="flex-row items-center gap-x-2 backdrop-blur-md backdrop-saturate-150 bg-[#08141e]/78 border border-white/16 border-t-white/28 surface-rim rounded-full px-3 py-1 shadow-panel">
+          <Text class="font-sans text-[11px] font-semibold tracking-wider uppercase text-cyan-200 text-trim">
             {weatherLabel()}
           </Text>
           <View class="w-1 h-1 rounded-full bg-white/35" />
-          <Text class="font-mono text-xs font-semibold text-sky-50 tabular-nums">
+          <Text class="font-mono text-xs font-semibold text-sky-50 tabular-nums text-trim">
             {formatClock(expedition()?.hour ?? 10.5)}
           </Text>
         </View>
       </View>
 
       {/* Bottom-start: Explorer Portrait & Stamina Gauge */}
-      <View class="absolute bottom-6 start-6 w-pane-xs flex-row items-center gap-x-3 backdrop-blur-md bg-[#0a141c]/78 border border-white/15 rounded-sm px-3.5 py-2.5 shadow-float">
+      <View class="absolute bottom-6 start-6 w-pane-xs flex-row items-center gap-x-3 backdrop-blur-md backdrop-saturate-150 bg-[#08141e]/78 border border-white/16 border-t-white/28 surface-rim rounded-lg px-3.5 py-2.5 shadow-panel">
         <Image
           src="base/ui/explorer-portrait"
-          class="w-11 h-11 rounded-full border border-cyan-300/50 object-cover flex-none"
+          class="w-11 h-11 rounded-full border border-cyan-300/55 object-cover flex-none shadow-plate"
         />
         <View class="flex-1 min-w-0 flex-col gap-y-1.5">
           <View class="flex-row items-center justify-between gap-x-2">
-            <Text class="font-sans text-xs font-semibold tracking-wider uppercase text-sky-100/90">
+            <Text class="font-sans text-xs font-semibold tracking-wider uppercase text-sky-100/95">
               {t("world.stamina")}
             </Text>
             <Show when={explorer()?.gliding}>
-              <View class="px-1.5 py-0.5 rounded-xs bg-amber-400/20 border border-amber-300/50">
-                <Text class="font-sans text-[10px] font-semibold uppercase text-amber-200">{t("world.gliding")}</Text>
+              <View class="px-1.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/55">
+                <Text class="font-sans text-[10px] font-semibold uppercase text-amber-200 text-trim">{t("world.gliding")}</Text>
               </View>
             </Show>
             <Show when={!explorer()?.gliding && explorer()?.sprinting}>
-              <View class="px-1.5 py-0.5 rounded-xs bg-cyan-400/20 border border-cyan-300/50">
-                <Text class="font-sans text-[10px] font-semibold uppercase text-cyan-200">{t("world.sprinting")}</Text>
+              <View class="px-1.5 py-0.5 rounded-full bg-cyan-400/20 border border-cyan-300/55">
+                <Text class="font-sans text-[10px] font-semibold uppercase text-cyan-200 text-trim">{t("world.sprinting")}</Text>
               </View>
             </Show>
           </View>
-          <View class="w-full h-2 bg-black/55 border border-white/15 rounded-full overflow-hidden">
-            <View
-              class="h-full bg-gradient-to-r from-cyan-500 to-emerald-300"
-              style={{ width: `${staminaPct()}%` }}
-            />
-          </View>
+          <Progress
+            value={staminaPct()}
+            size="sm"
+            label={t("world.stamina")}
+            class="w-full h-2 bg-black/55 border border-white/15"
+            fillClass="bg-gradient-to-r from-cyan-400 to-emerald-300"
+          />
         </View>
       </View>
 
       {/* Bottom-end: Exploration Key Hints */}
-      <View class="absolute bottom-6 end-6 flex-row items-center gap-x-2.5">
+      <View class="absolute bottom-6 end-6 flex-row items-center gap-x-2">
         {[
           { action: "sprint", label: t("world.hint.sprint") },
           { action: "jump", label: t("world.hint.jump") },
           { action: "weather", label: t("world.hint.weather") },
           { action: "time", label: t("world.hint.time") },
         ].map((h) => (
-          <View class="flex-row items-center gap-x-1.5 px-2.5 py-1 rounded-sm backdrop-blur-sm bg-[#0a141c]/68 border border-white/12">
+          <View class="flex-row items-center gap-x-1.5 px-2.5 py-1 rounded-full backdrop-blur-md bg-[#08141e]/72 border border-white/15 surface-rim">
             <InputGlyph action={h.action} size="sm" />
-            <Text class="font-sans text-[11px] tracking-wider uppercase text-sky-100/85">{h.label}</Text>
+            <Text class="font-sans text-[11px] font-medium tracking-wider uppercase text-sky-100/90 text-shadow-sm">{h.label}</Text>
           </View>
         ))}
       </View>
