@@ -121,23 +121,52 @@ fn fields(sigs: &[TSSignature], comments: &[Comment], src: &str) -> Vec<Field> {
         .collect()
 }
 
-/// Base interface names referenced in `interface X extends A, B`.
-fn interface_bases(i: &TSInterfaceDeclaration<'_>) -> Vec<String> {
+/// One heritage base: `(base_name, omitted_field_names)`.
+fn interface_bases(i: &TSInterfaceDeclaration<'_>, src: &str) -> Vec<(String, Vec<String>)> {
     i.extends
         .iter()
-        .filter_map(|h| match &h.expression {
-            Expression::Identifier(id) => Some(id.name.to_string()),
-            _ => None,
+        .filter_map(|h| {
+            let name = h.type_name.span().source_text(src).trim();
+            if name == "Omit" {
+                let args = h.type_arguments.as_ref()?;
+                let base = args.params.first()?.span().source_text(src).trim();
+                let base_ident = base.split('<').next().unwrap_or(base).trim().to_string();
+                let omitted = args
+                    .params
+                    .get(1)
+                    .map(|p| {
+                        p.span()
+                            .source_text(src)
+                            .split('|')
+                            .filter_map(|part| {
+                                let t = part.trim();
+                                if (t.starts_with('"') && t.ends_with('"'))
+                                    || (t.starts_with('\'') && t.ends_with('\''))
+                                {
+                                    Some(t[1..t.len() - 1].to_string())
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                Some((base_ident, omitted))
+            } else if !name.is_empty() {
+                Some((name.to_string(), Vec::new()))
+            } else {
+                None
+            }
         })
         .collect()
 }
 
 /// Flattens fields of `name` including any same-file `extends` bases (base fields first,
-/// child overrides winning on duplicate field names).
+/// child overrides winning on duplicate field names, respecting `Omit<Base, ...>`).
 fn resolve_fields(
     name: &str,
     types: &[(String, Vec<Field>)],
-    bases: &[(String, Vec<String>)],
+    bases: &[(String, Vec<(String, Vec<String>)>)],
     visiting: &mut Vec<String>,
 ) -> Vec<Field> {
     if visiting.iter().any(|v| v == name) {
@@ -146,8 +175,11 @@ fn resolve_fields(
     visiting.push(name.to_string());
     let mut out: Vec<Field> = Vec::new();
     if let Some((_, parents)) = bases.iter().find(|(n, _)| n == name) {
-        for parent in parents {
+        for (parent, omitted) in parents {
             for f in resolve_fields(parent, types, bases, visiting) {
+                if omitted.iter().any(|o| o == &f.name) {
+                    continue;
+                }
                 if let Some(existing) = out.iter_mut().find(|e| e.name == f.name) {
                     *existing = f;
                 } else {
@@ -274,7 +306,7 @@ fn parse_component(
     let mut doc = String::new();
     let mut props_type = String::new();
     let mut types: Vec<(String, Vec<Field>)> = Vec::new();
-    let mut bases: Vec<(String, Vec<String>)> = Vec::new();
+    let mut bases: Vec<(String, Vec<(String, Vec<String>)>)> = Vec::new();
     for s in &program.body {
         let (decl, at) = match s {
             Statement::ExportDeclaration(e) => (&e.declaration, e.span.start),
@@ -305,7 +337,7 @@ fn parse_component(
                 }
             }
             Declaration::TSInterfaceDeclaration(i) => {
-                let b = interface_bases(i);
+                let b = interface_bases(i, src);
                 if !b.is_empty() {
                     bases.push((i.id.name.to_string(), b));
                 }
@@ -357,7 +389,7 @@ fn parse_component(
         if let Statement::TSInterfaceDeclaration(i) = s
             && !types.iter().any(|(n, _)| n.as_str() == i.id.name.as_str())
         {
-            let b = interface_bases(i);
+            let b = interface_bases(i, src);
             if !b.is_empty() {
                 bases.push((i.id.name.to_string(), b));
             }

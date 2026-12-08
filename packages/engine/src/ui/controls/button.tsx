@@ -32,21 +32,27 @@ export interface ButtonOptions {
   variant?: ButtonVariant | undefined;
   /** Control size token (`sm`, `md`, `lg`). */
   size?: "sm" | "md" | "lg" | undefined;
+  /** Displays a loading spinner and blocks activation while true. */
   busy?: boolean | undefined;
-  /** Icon name rendered at the start of the field. */
+  /** Icon name rendered at the start of the button. */
   leadingIcon?: string | undefined;
-  /** Icon name rendered at the end of the field. */
+  /** Icon name rendered at the end of the button. */
   trailingIcon?: string | undefined;
   /** Input action name whose active device glyph is rendered. */
   action?: string | undefined;
+  /** Optional resource cost label rendered beside the button text. */
   cost?: string | undefined;
+  /** Optional icon name rendered beside `cost`. */
   costIcon?: string | undefined;
-  /** Optional counter or status badge displayed beside the tab label. */
+  /** Optional counter or status badge displayed beside the button text. */
   badge?: string | undefined;
+  /** Hold duration in seconds required before activation completes. */
   hold?: number | undefined;
+  /** Controlled hold completion fraction (`0..1`) overriding internal hold progress. */
   holdProgress?: number | undefined;
   /** Fired when activated by pointer click, Enter, Space, or confirm action. */
   onPress?: ((e: UiEvent) => void) | undefined;
+  /** Fired continuously with progress (`e.value` in `0..1`) while holding this button. */
   onHold?: ((e: UiEvent) => void) | undefined;
 }
 
