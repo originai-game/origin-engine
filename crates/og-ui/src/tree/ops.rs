@@ -1429,43 +1429,131 @@ impl Tree {
         }
     }
 
+    fn apply_scalar_prop(&mut self, e: u32, prop: crate::ops_codec::ScalarProp, value: f32) {
+        use crate::ops_codec::ScalarProp;
+        match prop {
+            ScalarProp::Opacity
+            | ScalarProp::ScaleX
+            | ScalarProp::ScaleY
+            | ScalarProp::TranslateX
+            | ScalarProp::TranslateY
+            | ScalarProp::RotateRad => {
+                if !value.is_finite() {
+                    return;
+                }
+                let name = match prop {
+                    ScalarProp::Opacity => "directOpacity",
+                    ScalarProp::ScaleX => "scaleX",
+                    ScalarProp::ScaleY => "scaleY",
+                    ScalarProp::TranslateX => "translateX",
+                    ScalarProp::TranslateY => "translateY",
+                    ScalarProp::RotateRad => "rotateRad",
+                    _ => unreachable!(),
+                };
+                self.apply_direct_xf_prop(e, name, value);
+            }
+            ScalarProp::Wipe => {
+                let props = self.els[e as usize].image.get_or_insert_with(|| {
+                    Box::new(super::ImageProps {
+                        handle: f64::NAN,
+                        ..Default::default()
+                    })
+                });
+                let next = value.is_finite().then(|| value.clamp(0.0, 1.0));
+                props.wipe = next;
+                let target = next.unwrap_or(1.0);
+                if self.els[e as usize].record.skin.image.wipe != target {
+                    let mut next_rec = self.els[e as usize].record.clone();
+                    next_rec.skin.image.wipe = target;
+                    let old = std::mem::replace(&mut self.els[e as usize].record, next_rec);
+                    let el = &self.els[e as usize];
+                    if el.entering.is_none() {
+                        self.motion.restyle(el.node, &old, &el.record);
+                    }
+                }
+                self.paint = true;
+            }
+            ScalarProp::Hold => {
+                self.input.per[e as usize].hold = value;
+            }
+            ScalarProp::ScrollLeft | ScalarProp::ScrollTop => {
+                let axis = usize::from(matches!(prop, ScalarProp::ScrollTop));
+                let v = value.is_finite().then_some(value);
+                self.els[e as usize].pending_scroll[axis] = v;
+                if v.is_some() {
+                    self.paint = true;
+                }
+            }
+            ScalarProp::Delay => {
+                if self.els[e as usize].effect.is_some() {
+                    self.set_effect_delay(e, value);
+                }
+            }
+        }
+    }
+
+    fn apply_bool_prop(&mut self, e: u32, prop: crate::ops_codec::BoolProp, on: bool) {
+        use crate::ops_codec::BoolProp;
+        let node = self.els[e as usize].node;
+        self.sem.prop_bool(node, prop, on);
+        match prop {
+            BoolProp::Disabled => {
+                let was = self.els[e as usize].disabled;
+                self.els[e as usize].disabled = on;
+                self.set_state(e, DISABLED, on);
+                if was && !on && self.els[e as usize].entering.is_none() {
+                    let cue = self.classes.get("animate-nudge", "");
+                    let lp = self.classes.record(cue, 0, 0).motion.animate;
+                    if let Some(lp) = lp {
+                        let el = &self.els[e as usize];
+                        self.motion.cue(el.node, lp, &el.record.skin);
+                        self.paint = true;
+                    }
+                }
+            }
+            BoolProp::Modal => {
+                self.input.per[e as usize].modal = on;
+                self.input.modal_els.retain(|&m| m != e);
+                if on {
+                    self.input.modal_els.push(e);
+                }
+            }
+            BoolProp::Checked => {
+                self.set_state(e, CHECKED, on);
+                self.set_state(e, INDETERMINATE, false);
+            }
+            BoolProp::Selected => self.set_state(e, SELECTED, on),
+            BoolProp::Expanded => self.set_state(e, EXPANDED, on),
+            BoolProp::Busy => self.set_state(e, BUSY, on),
+            BoolProp::Invalid => self.set_state(e, INVALID, on),
+        }
+    }
+
     /// Decodes and applies a binary `CMD_UI_PATCH_SLICE` (`PatchOp`) payload.
-    /// Direct transform scalars (`ScaleX`, `ScaleY`, `TranslateX`, `TranslateY`,
-    /// `RotateRad`, `Opacity`) and `<Scroll>` `SetContentClass` execute with zero
-    /// intermediate string allocations.
+    /// All 11 `ScalarProp`s, all 7 `BoolProp`s, and `<Scroll>` `SetContentClass`
+    /// execute directly with zero intermediate string formatting or parsing.
     pub fn apply_patch_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
         self.scroll_bounds_memo.get_mut().clear();
-        use crate::ops_codec::{PatchOp, ScalarProp, decode_ops, to_wire_op};
+        use crate::ops_codec::{PatchOp, decode_ops, to_wire_op};
         let v2_ops = decode_ops(bytes)?;
         let mut buffered: Vec<UiOp> = Vec::new();
         for op in v2_ops {
             match op {
-                PatchOp::SetScalar { id, prop, value }
-                    if matches!(
-                        prop,
-                        ScalarProp::Opacity
-                            | ScalarProp::ScaleX
-                            | ScalarProp::ScaleY
-                            | ScalarProp::TranslateX
-                            | ScalarProp::TranslateY
-                            | ScalarProp::RotateRad
-                    ) =>
-                {
+                PatchOp::SetScalar { id, prop, value } => {
                     if !buffered.is_empty() {
                         self.apply(&buffered)?;
                         buffered.clear();
                     }
                     let e = self.op(id)?;
-                    let name = match prop {
-                        ScalarProp::Opacity => "directOpacity",
-                        ScalarProp::ScaleX => "scaleX",
-                        ScalarProp::ScaleY => "scaleY",
-                        ScalarProp::TranslateX => "translateX",
-                        ScalarProp::TranslateY => "translateY",
-                        ScalarProp::RotateRad => "rotateRad",
-                        _ => unreachable!(),
-                    };
-                    self.apply_direct_xf_prop(e, name, value);
+                    self.apply_scalar_prop(e, prop, value);
+                }
+                PatchOp::SetBool { id, prop, value } => {
+                    if !buffered.is_empty() {
+                        self.apply(&buffered)?;
+                        buffered.clear();
+                    }
+                    let e = self.op(id)?;
+                    self.apply_bool_prop(e, prop, value);
                 }
                 PatchOp::SetContentClass { id, text } => {
                     if !buffered.is_empty() {

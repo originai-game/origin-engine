@@ -154,6 +154,71 @@ impl ActiveViewTable {
         Ok(entry)
     }
 
+    /// Borrows all requested fields of `(slot, component_id)` in a single archetype lookup,
+    /// avoiding repeated `O(archetype_pos)` `.nth()` walks per field.
+    pub fn borrow_columns_batch(
+        &mut self,
+        ctx: &SystemContext<'_>,
+        slot: usize,
+        component_id: u32,
+        fields: &[(FieldRef, bool)],
+    ) -> Result<Vec<ActiveColumnBorrow>> {
+        let mut out = Vec::with_capacity(fields.len());
+        let mut cached_view = None;
+        for &(field, writable) in fields {
+            let key = (slot, component_id, field.field);
+            if let Some(&existing) = self.borrows.get(&key) {
+                if writable && !existing.writable {
+                    return Err(Error::with_code(
+                        ErrorCode::ViewBorrowConflict,
+                        format!("column component #{component_id} already borrowed read-only"),
+                    ));
+                }
+                out.push(existing);
+                continue;
+            }
+            if cached_view.is_none() {
+                let arch = self.archetypes.get(slot).ok_or_else(|| {
+                    Error::with_code(
+                        ErrorCode::DeadHandle,
+                        format!("stale archetype view slot {slot}"),
+                    )
+                })?;
+                let view = ctx
+                    .query(arch.query_index)?
+                    .nth(arch.archetype_pos)
+                    .ok_or_else(|| {
+                        Error::with_code(
+                            ErrorCode::DeadHandle,
+                            "archetype no longer present in query",
+                        )
+                    })?;
+                cached_view = Some(view);
+            }
+            let view = cached_view.as_ref().unwrap();
+            let (ptr, len) = if writable {
+                let mut slice = view.write_bytes(field)?;
+                (slice.as_mut_ptr(), slice.len())
+            } else {
+                let slice = view.read_bytes(field)?;
+                (slice.as_ptr() as *mut u8, slice.len())
+            };
+            let entry = ActiveColumnBorrow {
+                ptr,
+                len,
+                writable,
+                mode: if writable {
+                    BorrowMode::Write
+                } else {
+                    BorrowMode::Read
+                },
+            };
+            self.borrows.insert(key, entry);
+            out.push(entry);
+        }
+        Ok(out)
+    }
+
     /// Releases all active column borrows for a specific archetype slot (`ArchetypeView.release()`).
     pub fn release_slot(&mut self, slot: usize) {
         self.borrows.retain(|&(s, _, _), _| s != slot);

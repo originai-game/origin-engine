@@ -95,6 +95,7 @@ impl InstanceRecords {
             instance_upload: upload::DirtyUpload::default(),
             prev_instance_buffer,
             prev_instance_upload: upload::DirtyUpload::default(),
+            prev_scratch: Vec::new(),
             skinned_buffer,
             palette: skin::GpuPalette::new(),
             previous_sway: Vec::new(),

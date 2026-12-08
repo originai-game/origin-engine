@@ -919,6 +919,21 @@ impl Tree {
         true
     }
 
+    /// Sets an `<Effect>`'s `delay` directly from a typed `f32` without string parsing.
+    pub(crate) fn set_effect_delay(&mut self, e: u32, delay: f32) -> bool {
+        let styled = self.els[e as usize].record.effect;
+        let Some(p) = self.els[e as usize].effect.as_deref_mut() else {
+            return false;
+        };
+        p.delay = delay.max(0.0);
+        p.select(styled);
+        if p.wants().is_some() && !self.effects.unresolved.contains(&e) {
+            self.effects.unresolved.push(e);
+        }
+        self.paint = true;
+        true
+    }
+
     pub(in crate::tree) fn restyle_effect(&mut self, e: u32) {
         let el = &mut self.els[e as usize];
         if let Some(p) = el.effect.as_deref_mut()

@@ -167,11 +167,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                 .push((t.constraint, t.target, t.weight));
         }
     }
-    let textures = feel
-        .rig_textures
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let textures = feel.rig_textures.lock().unwrap_or_else(|e| e.into_inner());
     let light_masks = crate::present::fx::light_masks(world, &rs.draw.fx);
     for e in skeletons {
         let Ok(s) = world.get::<Skeleton2D>(e) else {

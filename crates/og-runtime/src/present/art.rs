@@ -425,11 +425,7 @@ fn resource_row<T: FromPacked + Default>(eng: &Engine, name: &str) -> Option<T> 
         .get(name)
         .filter(|l| l.kind == RecordKind::Resource)?
         .clone();
-    let id = st
-        .names_by_id
-        .iter()
-        .position(|n| n == name)
-        .map(|i| og_ecs::SchemaId::from_index(i as u32))?;
+    let id = st.id_by_name.get(name).copied()?;
     drop(st);
     let bytes = match crate::engine::running(eng.id) {
         Some(fr) => {

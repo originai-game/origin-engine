@@ -130,14 +130,10 @@ pub fn og_commands_help(world: u32) -> Vec<crate::host::wire::CommandInfo> {
 
 // ── probe ───────────────────────────────────────────────────────────────────
 
-/// One probe member by name through og-probe's JSON entry, so the typed
-/// binding symbols answer exactly what the WebSocket and the request ring do.
+/// One probe member by name directly through og-probe's in-process dispatcher
+/// (zero JSON-RPC 2.0 string round-trip), matching the WebSocket contract.
 fn member_json(probe: u32, method: &str, params: Value) -> Value {
-    let frame =
-        json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }).to_string();
-    let answer = super::engine::call_rpc(probe, &frame);
-    let v: Value = serde_json::from_str(&answer).unwrap_or(Value::Null);
-    v.get("result").cloned().unwrap_or(Value::Null)
+    super::engine::call_value(probe, method, params).unwrap_or(Value::Null)
 }
 
 /// Only the external probe retains JSON. Its answers use the generated IDL
@@ -182,13 +178,179 @@ pub fn og_runtime_probe_resume(probe: u32) -> bool {
         .unwrap_or(false)
 }
 
+fn convert_injected_input(
+    ev: wire::InjectedInput,
+) -> Option<(og_probe::input::InjectedInput, f32)> {
+    use og_probe::input::{
+        A11yAct, InjectedInput as PInput, KeyAction, Modifiers, PadLayout, PointerAction,
+        PointerButton, RawPad,
+    };
+    let finite = |v: f32| v.is_finite().then_some(v);
+    let clamp_at = |at: Option<f32>| {
+        at.filter(|a| a.is_finite())
+            .map_or(0.0, |a| a.clamp(-1.0, 1.0))
+    };
+    match ev {
+        wire::InjectedInput::Key(k) => {
+            if k.key.is_empty() {
+                return None;
+            }
+            let action = match k.action {
+                wire::KeyAction::Press => KeyAction::Press,
+                wire::KeyAction::Down => KeyAction::Down,
+                wire::KeyAction::Up => KeyAction::Up,
+            };
+            let modifiers = k.modifiers.map_or_else(Modifiers::default, |m| Modifiers {
+                alt: m.alt,
+                control: m.control,
+                platform: m.platform,
+                shift: m.shift,
+            });
+            Some((
+                PInput::Key {
+                    key: k.key,
+                    action,
+                    modifiers,
+                    subtick_q15: 0,
+                },
+                clamp_at(k.at),
+            ))
+        }
+        wire::InjectedInput::Pointer(p) => {
+            let action = match p.action {
+                wire::PointerAction::Click => PointerAction::Click,
+                wire::PointerAction::Move => PointerAction::Move,
+                wire::PointerAction::Down => PointerAction::Down,
+                wire::PointerAction::Up => PointerAction::Up,
+            };
+            let button = match p.button {
+                wire::PointerButton::None => PointerButton::None,
+                wire::PointerButton::Left => PointerButton::Left,
+                wire::PointerButton::Middle => PointerButton::Middle,
+                wire::PointerButton::Right => PointerButton::Right,
+            };
+            Some((
+                PInput::Pointer {
+                    action,
+                    x: finite(p.x)?,
+                    y: finite(p.y)?,
+                    button,
+                    id: p.id.unwrap_or(0),
+                    movement_x: finite(p.movement_x.unwrap_or(0.0))?,
+                    movement_y: finite(p.movement_y.unwrap_or(0.0))?,
+                    subtick_q15: 0,
+                },
+                clamp_at(p.at),
+            ))
+        }
+        wire::InjectedInput::Wheel(w) => Some((
+            PInput::Wheel {
+                x: finite(w.x)?,
+                y: finite(w.y)?,
+                delta_x: finite(w.delta_x)?,
+                delta_y: finite(w.delta_y)?,
+            },
+            0.0,
+        )),
+        wire::InjectedInput::PointerLock(l) => {
+            Some((PInput::PointerLock { locked: l.locked }, 0.0))
+        }
+        wire::InjectedInput::Text(t) => Some((
+            PInput::Text {
+                text: t.text,
+                composing: t.composing.unwrap_or(false),
+            },
+            0.0,
+        )),
+        wire::InjectedInput::A11y(a) => {
+            if a.path.is_empty() {
+                return None;
+            }
+            let action = match a.action {
+                wire::A11yActionKind::Focus => A11yAct::Focus,
+                wire::A11yActionKind::Activate => A11yAct::Activate,
+                wire::A11yActionKind::Increment => A11yAct::Increment,
+                wire::A11yActionKind::Decrement => A11yAct::Decrement,
+                wire::A11yActionKind::Agent => A11yAct::Agent,
+                wire::A11yActionKind::Release => A11yAct::Release,
+            };
+            let name = a.name.unwrap_or_default();
+            if (action == A11yAct::Agent) == name.is_empty() {
+                return None;
+            }
+            Some((
+                PInput::A11y {
+                    action,
+                    path: a.path,
+                    name,
+                    value: a.value.unwrap_or_default(),
+                },
+                0.0,
+            ))
+        }
+        wire::InjectedInput::Gamepad(g) => {
+            let hat = u8::try_from(g.hat.unwrap_or(0)).ok().filter(|h| *h < 16)?;
+            let layout = match g.layout {
+                None | Some(wire::GamepadLayout::Standard) => PadLayout::Standard,
+                Some(wire::GamepadLayout::Web) => PadLayout::Web,
+                Some(wire::GamepadLayout::Linux) => PadLayout::Linux,
+                Some(wire::GamepadLayout::Windows) => PadLayout::Windows,
+                Some(wire::GamepadLayout::Macos) => PadLayout::Mac,
+                Some(wire::GamepadLayout::Xinput) => PadLayout::XInput,
+            };
+            let mut raw = RawPad {
+                pad: g.pad.unwrap_or(0),
+                connected: g.connected.unwrap_or(true),
+                layout,
+                hat,
+                ..RawPad::default()
+            };
+            if let Some(guid) = g.guid.as_deref() {
+                if guid.len() != 32 {
+                    return None;
+                }
+                for (i, b) in raw.guid.iter_mut().enumerate() {
+                    *b = u8::from_str_radix(guid.get(2 * i..2 * i + 2)?, 16).ok()?;
+                }
+            }
+            if let Some(buttons) = g.buttons {
+                if buttons.len() > raw.buttons.len() {
+                    return None;
+                }
+                for (o, v) in raw.buttons.iter_mut().zip(buttons) {
+                    *o = finite(v)?;
+                }
+            }
+            if let Some(axes) = g.axes {
+                if axes.len() > raw.axes.len() {
+                    return None;
+                }
+                for (o, v) in raw.axes.iter_mut().zip(axes) {
+                    *o = finite(v)?;
+                }
+            }
+            Some((PInput::Gamepad(raw), 0.0))
+        }
+    }
+}
+
 pub fn og_runtime_probe_input(probe: u32, event: &[u8]) -> bool {
     let Ok(ev) = wire::decode::<wire::InjectedInput>(Some(event), "event") else {
         return false;
     };
-    member_json(probe, "input", json!({ "event": ev.to_json() }))
-        .as_bool()
-        .unwrap_or(false)
+    let Some((input, at)) = convert_injected_input(ev) else {
+        return false;
+    };
+    let Ok(eng) = engine(probe) else {
+        return false;
+    };
+    if super::engine::tick_boundary(&eng).is_err() {
+        return false;
+    }
+    let accepted =
+        rprobe::with_probe(&eng, true, |p, w| p.input_at(w, &input, at)).unwrap_or(false);
+    rprobe::resync_names(&eng);
+    accepted
 }
 
 pub fn og_runtime_probe_accepted(probe: u32) -> u32 {

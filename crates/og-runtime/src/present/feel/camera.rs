@@ -50,10 +50,10 @@ pub(super) fn camera_system(
     let dt = ctx.time().dt();
     let scaled_dt = ctx.scaled_dt();
     let bytes = ctx.resource_bytes(*cid)?;
-    let mut cam = layout.decode(&bytes);
     let row: record::Camera = layout.read(&bytes).map_err(invalid)?;
     lock(presentation).step_tick(dt, row.trauma_decay, row.punch_decay, row.kick_decay);
-    camera_zone(ctx, r, &mut cam, &row, scaled_dt)?;
+    let mut out = bytes.clone();
+    camera_zone(ctx, r, layout, &mut out, &row, scaled_dt)?;
     // A rail: the camera eases to the rail point nearest the entity.
     let mut rail: Option<(record::CameraRail, Vec3)> = None;
     for a in ctx.query(0)? {
@@ -98,18 +98,25 @@ pub(super) fn camera_system(
             if ortho {
                 next.z = pos.z;
             }
-            cam["position"] = json!({ "x": next.x, "y": next.y, "z": next.z });
+            let mut cam_row = crate::host::codec::RowMut::new(layout, &mut out);
+            cam_row.set_vec3("position", [next.x, next.y, next.z]);
             if !ortho {
                 let q = og_core::facing::camera_look(next, target, og_core::facing::UP);
-                cam["quaternion"] = json!({ "x": q.x, "y": q.y, "z": q.z, "w": q.w });
+                cam_row.set_quat("quaternion", [q.x, q.y, q.z, q.w]);
             }
         }
     }
-    vcam::brain(ctx, engine_id, r, physics, &mut cam, scaled_dt)?;
-    let out = layout
-        .encode(Some(&bytes), Some(&cam))
-        .map_err(|e| Error::new(ErrorKind::Invalid, e))?;
-    ctx.set_resource_bytes(*cid, &out)
+    if r.vcams.is_active(ctx) {
+        let mut cam = layout.decode(&out);
+        vcam::brain(ctx, engine_id, r, physics, &mut cam, scaled_dt)?;
+        out = layout
+            .encode(Some(&out), Some(&cam))
+            .map_err(|e| Error::new(ErrorKind::Invalid, e))?;
+    }
+    if out != bytes {
+        ctx.set_resource_bytes(*cid, &out)?;
+    }
+    Ok(())
 }
 
 /// The og.CameraZone the entity followed by og.Follow2D is in (the highest
@@ -118,7 +125,8 @@ pub(super) fn camera_system(
 pub(super) fn camera_zone(
     ctx: &mut SystemContext<'_>,
     r: &Records,
-    cam: &mut Value,
+    layout: &Layout,
+    out: &mut [u8],
     row: &record::Camera,
     dt: f32,
 ) -> og_core::Result<()> {
@@ -160,17 +168,19 @@ pub(super) fn camera_zone(
     let mut scroll = row.zone_scroll.clamp(0.0, 1.0);
     let mut time = row.zone_scroll_time.max(0.0);
     let mut from_active = row.zone_from_active;
-    let xy = |v: Vec2| json!({ "x": v.x, "y": v.y });
+    let mut cam = crate::host::codec::RowMut::new(layout, out);
     match best {
         Some((_, lo, hi, t)) if !active || lo != lo0 || hi != hi0 => {
             let scrolls = active && t > 0.0;
             from_active = scrolls;
-            cam["zoneFromActive"] = json!(scrolls);
-            cam["zoneFromMin"] = xy(if scrolls { lo0 } else { Vec2::ZERO });
-            cam["zoneFromMax"] = xy(if scrolls { hi0 } else { Vec2::ZERO });
-            cam["zoneActive"] = json!(true);
-            cam["zoneMin"] = xy(lo);
-            cam["zoneMax"] = xy(hi);
+            cam.set_bool("zoneFromActive", scrolls);
+            let from_min = if scrolls { lo0 } else { Vec2::ZERO };
+            let from_max = if scrolls { hi0 } else { Vec2::ZERO };
+            cam.set_vec2("zoneFromMin", [from_min.x, from_min.y]);
+            cam.set_vec2("zoneFromMax", [from_max.x, from_max.y]);
+            cam.set_bool("zoneActive", true);
+            cam.set_vec2("zoneMin", [lo.x, lo.y]);
+            cam.set_vec2("zoneMax", [hi.x, hi.y]);
             scroll = if scrolls { 0.0 } else { 1.0 };
             time = t;
         }
@@ -184,17 +194,17 @@ pub(super) fn camera_zone(
             }
         }
         None => {
-            cam["zoneActive"] = json!(false);
+            cam.set_bool("zoneActive", false);
             from_active = false;
-            cam["zoneFromActive"] = json!(false);
+            cam.set_bool("zoneFromActive", false);
             scroll = 1.0;
         }
     }
     if scroll >= 1.0 && from_active {
-        cam["zoneFromActive"] = json!(false);
+        cam.set_bool("zoneFromActive", false);
     }
-    cam["zoneScroll"] = json!(scroll);
-    cam["zoneScrollTime"] = json!(time);
+    cam.set_f32("zoneScroll", scroll);
+    cam.set_f32("zoneScrollTime", time);
     Ok(())
 }
 

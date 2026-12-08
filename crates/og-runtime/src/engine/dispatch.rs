@@ -106,6 +106,8 @@ pub(crate) struct State {
     pub layouts: BTreeMap<String, Layout>,
     /// Schema name by id index, for archetype type lists.
     pub names_by_id: Vec<String>,
+    /// O(1) reverse map from schema name to `SchemaId`.
+    pub id_by_name: std::collections::HashMap<String, og_ecs::SchemaId>,
     /// Game records only other games of the process name, registered when
     /// this world's game first names one (crate::engine::lazy::ensure).
     pub deferred: std::collections::BTreeSet<String>,

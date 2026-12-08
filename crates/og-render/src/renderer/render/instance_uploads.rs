@@ -96,7 +96,9 @@ impl Renderer {
             let (meshes, materials) = (&self.cache.meshes, &self.cache.materials);
             // Under GPU culling these records start after the sorted ones.
             let offset = if gpu_cull { sorted as usize } else { 0 };
-            let mut prev = vec![instances::GpuTransform::default(); cpu_instances.len()];
+            let prev = &mut self.instances.prev_scratch;
+            prev.clear();
+            prev.resize(cpu_instances.len(), instances::GpuTransform::default());
             for k in drawn.iter().flat_map(|r| r.clone()) {
                 let i = origins[offset + k] as usize;
                 let inst = &scene.objects.instances[i];
@@ -110,7 +112,7 @@ impl Renderer {
                 let sway = previous_sway.get(i).copied().unwrap_or(inst.sway);
                 prev[k].meta_bits = instances::meta_bits(None, sway, inst.receive_shadows);
             }
-            let bytes: &[u8] = bytemuck::cast_slice(&prev);
+            let bytes: &[u8] = bytemuck::cast_slice(prev);
             if grow(
                 &self.device,
                 &mut self.instances.prev_instance_buffer,

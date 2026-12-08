@@ -48,9 +48,16 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
         .as_ref()
         .and_then(|p| p.flow.as_ref())
         .map(|f| f.dialogue.clone());
+    let id_by_name = a
+        .names_by_id
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.clone(), og_ecs::SchemaId::from_index(i as u32)))
+        .collect();
     let state = State {
         layouts: a.layouts,
         names_by_id: a.names_by_id,
+        id_by_name,
         deferred: a.deferred,
         resources: a.resources,
         systems: a.systems,

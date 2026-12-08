@@ -604,30 +604,52 @@ impl Program {
     }
 
     pub fn run_ir_quickjs(&self) -> Result<value::Data, String> {
-        let rt = Runtime::new().map_err(|e| e.to_string())?;
-        // generator/value.rs: four of its largest outputs.
-        rt.set_memory_limit(512 * 1024 * 1024);
-        rt.set_max_stack_size(1024 * 1024);
-        let fuel = Arc::new(AtomicUsize::new(0));
-        rt.set_interrupt_handler(Some(Box::new(move || {
-            fuel.fetch_add(1, Ordering::Relaxed) >= 100_000
-        })));
-        let mut resolver = rquickjs::loader::BuiltinResolver::default();
-        let mut loader = rquickjs::loader::BuiltinLoader::default();
-        for (name, code) in &self.modules {
-            resolver.add_module(name);
-            loader.add_module(name, code.as_bytes().to_vec());
+        thread_local! {
+            static QUICKJS_RT: std::cell::RefCell<Option<(Runtime, Arc<AtomicUsize>)>> =
+                const { std::cell::RefCell::new(None) };
         }
-        rt.set_loader(resolver, loader);
-        // No Date, Performance, OS, filesystem, network, timers or process.
-        let ctx = Context::custom::<(
-            intrinsic::Eval,
-            intrinsic::Json,
-            intrinsic::TypedArrays,
-            intrinsic::MapSet,
-            intrinsic::Promise,
-        )>(&rt)
-        .map_err(|e| e.to_string())?;
+        QUICKJS_RT.with(|slot| {
+            let mut guard = slot.borrow_mut();
+            let (rt, fuel) = match guard.as_mut() {
+                Some(pair) => pair,
+                None => {
+                    let rt = Runtime::new().map_err(|e| e.to_string())?;
+                    // generator/value.rs: four of its largest outputs.
+                    rt.set_memory_limit(512 * 1024 * 1024);
+                    rt.set_max_stack_size(1024 * 1024);
+                    let fuel = Arc::new(AtomicUsize::new(0));
+                    let fuel_cb = Arc::clone(&fuel);
+                    rt.set_interrupt_handler(Some(Box::new(move || {
+                        fuel_cb.fetch_add(1, Ordering::Relaxed) >= 100_000
+                    })));
+                    guard.insert((rt, fuel))
+                }
+            };
+            fuel.store(0, Ordering::Relaxed);
+            let mut resolver = rquickjs::loader::BuiltinResolver::default();
+            let mut loader = rquickjs::loader::BuiltinLoader::default();
+            for (name, code) in &self.modules {
+                resolver.add_module(name);
+                loader.add_module(name, code.as_bytes().to_vec());
+            }
+            rt.set_loader(resolver, loader);
+            // Fresh isolated Context per evaluation: no Date, Performance, OS, filesystem,
+            // network, timers, process, or cross-file global state leakage.
+            let ctx = Context::custom::<(
+                intrinsic::Eval,
+                intrinsic::Json,
+                intrinsic::TypedArrays,
+                intrinsic::MapSet,
+                intrinsic::Promise,
+            )>(rt)
+            .map_err(|e| e.to_string())?;
+            let out = self.run_ir_in_context(&ctx);
+            rt.run_gc();
+            out
+        })
+    }
+
+    fn run_ir_in_context(&self, ctx: &Context) -> Result<value::Data, String> {
         let output = ctx.with(|ctx| -> Result<Vec<u8>, String> {
             let run = || -> rquickjs::Result<Vec<u8>> {
                 ctx.eval::<(), _>(r#"

@@ -188,9 +188,8 @@ pub fn og_render_apply_quality(world: u32, preset: String) -> Result<(), String>
         let has_gi = eng
             .state
             .borrow()
-            .names_by_id
-            .iter()
-            .any(|n| n == crate::present::fx::GLOBAL_ILLUMINATION);
+            .id_by_name
+            .contains_key(crate::present::fx::GLOBAL_ILLUMINATION);
         // Where it has not, the preset's switch waits in the presentation
         // state for it (crate::present::fx::gi_allowed).
         if has_gi {

@@ -980,6 +980,12 @@ pub(crate) fn after_reload(eng: &Engine, swapped: bool) -> Result<(), String> {
         let mut st = eng.state.borrow_mut();
         crate::engine::bump_layout_epoch();
         st.layouts = a.layouts;
+        st.id_by_name = a
+            .names_by_id
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (n.clone(), og_ecs::SchemaId::from_index(i as u32)))
+            .collect();
         st.names_by_id = a.names_by_id;
         st.deferred = a.deferred;
         st.resources = a.resources;
@@ -1080,29 +1086,39 @@ pub fn dev_refresh(engine: u32) -> Result<crate::host::wire::HostDevRefresh, Str
     })
 }
 
-/// One JSON-RPC call through the probe, with the runtime's additions to
-/// `hello` (IDL `Hello.modules`). Returns the answer frame and whether a
-/// reload swapped the world.
-pub(crate) fn answer(
+/// Direct in-process probe invocation with the runtime's additions to `hello`
+/// (IDL `Hello.modules`) and zero JSON-RPC 2.0 `String` round-tripping.
+/// Returns the result value (or RPC error) and whether a reload swapped the world.
+pub(crate) fn invoke_value(
     probe: &mut Probe,
     world: &mut World,
-    call: &og_probe::rpc::Call,
-) -> (String, bool) {
-    let answer = probe.answer(world, call);
-    let method = call.method.as_str();
-    if method != "reload" && method != "hello" {
-        return (answer, false);
-    }
-    let Ok(mut v) = serde_json::from_str::<Value>(&answer) else {
-        return (answer, false);
+    method: &str,
+    params: &Value,
+) -> (Result<Value, og_probe::rpc::RpcError>, bool) {
+    let answered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        probe.invoke(world, method, params)
+    }));
+    let mut res = match answered {
+        Ok(r) => r,
+        Err(panic) => {
+            let detail = panic
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| panic.downcast_ref::<&str>().copied())
+                .unwrap_or("unknown fault");
+            Err(og_probe::rpc::RpcError {
+                code: og_probe::rpc::INTERNAL_ERROR,
+                message: format!("{method} failed: {detail}"),
+            })
+        }
     };
-    if method == "reload" {
-        return (answer, v["result"].is_object());
+    let swapped = method == "reload" && res.as_ref().is_ok_and(Value::is_object);
+    if method == "hello"
+        && let Ok(Value::Object(map)) = &mut res
+    {
+        map.insert("modules".into(), json!(modules()));
     }
-    if v["result"].is_object() {
-        v["result"]["modules"] = json!(modules());
-    }
-    (v.to_string(), false)
+    (res, swapped)
 }
 
 /// Attaches (or detaches) the backend and the probe's capture hook.

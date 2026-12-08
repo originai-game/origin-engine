@@ -9,7 +9,7 @@ use og_api::wire::{
 /// At a tick boundary: pending bundles, a scene waiting for its bundle,
 /// GameDesc.start. `Err` once GameDesc.start has thrown, at this boundary
 /// or an earlier one: no tick runs on the half-built world.
-fn tick_boundary(eng: &Engine) -> Result<(), String> {
+pub(crate) fn tick_boundary(eng: &Engine) -> Result<(), String> {
     let start = trace::start();
     crate::world::assets::resolve_releases(eng);
     let tick = eng.world().map(|w| w.time().tick).unwrap_or(0);
@@ -770,55 +770,55 @@ pub fn take_log(id: u32) -> Vec<EngineLogLine> {
     }
 }
 
-/// Answers one parsed JSON-RPC call (a host's own transport: the native
-/// WebSocket server's `Pending::call`), exactly as [`call_rpc`] does.
-pub fn answer_call(id: u32, call: &og_probe::rpc::Call) -> String {
-    let eng = match engine(id) {
-        Ok(e) => e,
-        Err(e) => {
-            return json!({ "jsonrpc": "2.0", "id": call.id, "error": { "code": og_probe::rpc::INTERNAL_ERROR, "message": e } }).to_string()
-        }
+/// Direct in-process probe call returning a JSON `Value` with zero JSON-RPC 2.0 string round-trip.
+pub fn call_value(id: u32, method: &str, params: Value) -> Result<Value, og_probe::rpc::RpcError> {
+    let internal = |message: String| og_probe::rpc::RpcError {
+        code: og_probe::rpc::INTERNAL_ERROR,
+        message,
     };
+    let eng = engine(id).map_err(internal)?;
     #[cfg(not(feature = "publish"))]
-    if call.method == "advance" {
-        use og_probe::rpc::{INTERNAL_ERROR, error_frame, result_frame, steps};
-        return match steps(&call.params) {
-            Ok(count) => match advance_probe(&eng, count) {
-                Ok(tick) => result_frame(&call.id, json!(tick)),
-                Err(error) => error_frame(&call.id, INTERNAL_ERROR, &format!("advance: {error}")),
-            },
-            Err(error) => error_frame(&call.id, error.code, &error.message),
-        };
+    if method == "advance" {
+        let count = og_probe::rpc::steps(&params)?;
+        return advance_probe(&eng, count)
+            .map(|tick| json!(tick))
+            .map_err(|error| internal(format!("advance: {error}")));
     }
     // `hello` only says who is speaking. The runtime asks it while creating
     // an engine (packages/engine/src/runtime.ts learnBuild), so with
     // `deferStart` it must not run GameDesc.start before the host has
     // attached its renderer and handed over its textures.
-    if call.method != "hello"
-        && let Err(e) = tick_boundary(&eng)
-    {
-        return json!({ "jsonrpc": "2.0", "id": call.id, "error": { "code": og_probe::rpc::INTERNAL_ERROR, "message": e } }).to_string();
+    if method != "hello" {
+        tick_boundary(&eng).map_err(internal)?;
     }
     // `state().timings.triangles` reports the last frame's GPU counts: read
     // them for it alone. Natively the read waits for the GPU, so a call
     // that reports none (a host draining assertion_events every frame)
     // must not pay it; dump_render and a `timings.triangles` check read
     // their own.
-    if call.method == "state" {
+    if method == "state" {
         rprobe::read_counts(&eng);
     }
-    if (call.method == "snapshot" || call.method == "run")
-        && let Err(e) = capture_ui_checkpoint(&eng)
-    {
-        return json!({ "jsonrpc": "2.0", "id": call.id, "error": { "code": og_probe::rpc::INTERNAL_ERROR, "message": e } }).to_string();
+    if method == "snapshot" || method == "run" {
+        capture_ui_checkpoint(&eng).map_err(internal)?;
     }
-    let answer = rprobe::with_probe(&eng, true, |p, w| rprobe::answer(p, w, call));
+    let answer = rprobe::with_probe(&eng, true, |p, w| {
+        rprobe::invoke_value(p, w, method, &params)
+    });
     let swapped = answer.as_ref().is_ok_and(|a| a.1);
     let registered = rprobe::after_reload(&eng, swapped);
     rprobe::resync_names(&eng);
-    match answer.and_then(|answer| registered.map(|()| answer)) {
-        Ok(a) => a.0,
-        Err(e) => json!({ "jsonrpc": "2.0", "id": call.id, "error": { "code": og_probe::rpc::INTERNAL_ERROR, "message": e } }).to_string(),
+    let (res, _) = answer.map_err(internal)?;
+    registered.map_err(internal)?;
+    res
+}
+
+/// Answers one parsed JSON-RPC call (a host's own transport: the native
+/// WebSocket server's `Pending::call`), exactly as [`call_rpc`] does.
+pub fn answer_call(id: u32, call: &og_probe::rpc::Call) -> String {
+    match call_value(id, &call.method, call.params.clone()) {
+        Ok(value) => og_probe::rpc::result_frame(&call.id, value),
+        Err(err) => og_probe::rpc::error_frame(&call.id, err.code, &err.message),
     }
 }
 

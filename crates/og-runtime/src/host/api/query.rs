@@ -114,7 +114,7 @@ pub fn og_engine_component_id(world: u32, component: String) -> u32 {
             st.layouts
                 .get(&component)
                 .filter(|l| l.kind == RecordKind::Component)?;
-            st.names_by_id.iter().position(|n| *n == component)
+            st.id_by_name.get(&component).map(|id| id.index() as usize)
         })
         .map_or(u32::MAX, |i| i as u32)
 }

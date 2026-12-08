@@ -28,10 +28,9 @@ pub(crate) fn write_resource_value(
                     .ok_or_else(|| format!("'{resource}' is not a registered resource"))?
                     .clone();
                 let id = st
-                    .names_by_id
-                    .iter()
-                    .position(|n| n == resource)
-                    .map(|i| SchemaId::from_index(i as u32))
+                    .id_by_name
+                    .get(resource)
+                    .copied()
                     .ok_or_else(|| format!("'{resource}' is not registered with this world"))?;
                 (layout, id)
             };
@@ -196,9 +195,9 @@ pub fn component_layout(
             .filter(|l| l.kind == RecordKind::Component)
             .ok_or_else(|| format!("'{component}' is not a registered component"))?;
         let id = st
-            .names_by_id
-            .iter()
-            .position(|n| n == component)
+            .id_by_name
+            .get(component)
+            .map(|id| id.index() as usize)
             .ok_or_else(|| format!("'{component}' is not registered with this world"))?;
         let (mut fields, size) = layout_fields(layout);
         fields.sort_by(|a, b| a.name.cmp(&b.name));
@@ -411,10 +410,15 @@ pub fn view_columns(view: u32, component: u32) -> Result<Vec<ColumnPtr>, String>
         let mut active = frame.views.borrow_mut();
         // SAFETY: the frame is published while its system runs.
         let ctx = unsafe { frame.ctx() };
-        for c in specs.iter().filter(wanted) {
-            let entry = active
-                .borrow_column(ctx, arch_slot, component, c.field, c.writable)
-                .map_err(|e| taken(e, name))?;
+        let req: Vec<(og_ecs::FieldRef, bool)> = specs
+            .iter()
+            .filter(wanted)
+            .map(|c| (c.field, c.writable))
+            .collect();
+        let entries = active
+            .borrow_columns_batch(ctx, arch_slot, component, &req)
+            .map_err(|e| taken(e, name))?;
+        for entry in entries {
             let ptr = ColumnPtr {
                 ptr: entry.ptr,
                 len: entry.len,

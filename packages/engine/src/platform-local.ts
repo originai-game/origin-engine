@@ -403,6 +403,19 @@ export function localPlatform(
 function localStore(persistence: LocalPersistence, fake: LocalFake | undefined): PlatformHost & { document(): LocalDocument; checkpoint(): LocalCheckpoint; restore(c: LocalCheckpoint): void } {
   let doc = readDocument(persistence.load());
   const faked = fake ? new Fake(fake) : null;
+  const READ_ONLY = new Set([
+    "store.get",
+    "store.list",
+    "leaderboard.top",
+    "leaderboard.around",
+    "purchase.products",
+    "purchase.entitlements",
+    "ad.ready",
+    "achievement.list",
+    "player.get",
+    "friends.list",
+    "invite.list",
+  ]);
   return {
     host: "local",
     capabilities: faked ? faked.capabilities : LOCAL_CAPABILITIES,
@@ -413,13 +426,14 @@ function localStore(persistence: LocalPersistence, fake: LocalFake | undefined):
     restore(c) {
       if (c.text !== null) persistence.save(c.text);
       else persistence.clear();
-      doc = readDocument(persistence.load());
+      doc = readDocument(c.text);
       if (faked && c.fake) faked.restore(c.fake);
     },
     handle(calls, answer, link) {
-      doc = readDocument(persistence.load());
       const answers: Array<[number, PlatformAnswer]> = [];
+      let mutated = false;
       for (const c of calls) {
+        if (!READ_ONLY.has(c.method)) mutated = true;
         const r = SERVICES.has(c.method)
           ? faked
             ? faked.answer(doc, c, link)
@@ -427,14 +441,13 @@ function localStore(persistence: LocalPersistence, fake: LocalFake | undefined):
           : answerLocally(doc, c);
         if (r) answers.push([c.request, r]);
       }
-      persistence.save(writeDocument(doc));
+      if (mutated) persistence.save(writeDocument(doc));
       for (const [request, r] of answers) answer(request, r);
     },
     ...(faked
       ? {
           poll(link: PlatformLink) {
             if (faked.later.length === 0 && !(fake!.notices ?? []).length) return;
-            doc = readDocument(persistence.load());
             if (faked.poll(doc, link)) persistence.save(writeDocument(doc));
           },
         }

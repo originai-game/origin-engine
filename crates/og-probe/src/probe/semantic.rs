@@ -73,6 +73,30 @@ impl UiAct {
     /// The action when a request leaves it out (IDL `UiActRequest.action`).
     pub const DEFAULT_ACTION: &'static str = "focus";
 
+    /// Converts typed [`crate::protocol::UiActParams`] directly into [`UiAct`] without JSON round-tripping.
+    pub fn from_params(p: &crate::protocol::UiActParams) -> Result<UiAct, String> {
+        if p.target.trim().is_empty() {
+            return Err("target must be a selector: a non-empty string".to_owned());
+        }
+        let action = match p.action.as_deref() {
+            None | Some("") => Self::DEFAULT_ACTION.to_owned(),
+            Some(a) => a.to_owned(),
+        };
+        let value = match p.value.as_ref() {
+            None | Some(Value::Null) => String::new(),
+            Some(Value::String(s)) => s.clone(),
+            Some(v @ (Value::Number(_) | Value::Bool(_))) => v.to_string(),
+            Some(_) => return Err("value must be a string".to_owned()),
+        };
+        Ok(UiAct {
+            target: p.target.clone(),
+            action,
+            value,
+            name: p.name.clone().unwrap_or_default(),
+            to: p.to.clone().unwrap_or_default(),
+        })
+    }
+
     /// A `ui_act` request's JSON, as the rpc member and the run op take it:
     /// `target` a non-empty string, `action` a string defaulting to `focus`,
     /// `value`, `name` and `to` text (a number or a bool is its words).

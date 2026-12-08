@@ -30,7 +30,8 @@ use dispatch::{run_condition, run_hook, run_system};
 mod tick;
 #[cfg(not(feature = "publish"))]
 pub(crate) use tick::advance_probe;
-pub use tick::{advance, answer_call, call_rpc, frame, take_log, take_outputs};
+pub(crate) use tick::tick_boundary;
+pub use tick::{advance, answer_call, call_rpc, call_value, frame, take_log, take_outputs};
 pub(crate) use tick::{extract_frame, frame_value};
 mod module_state;
 pub(crate) use crate::registry::Modules;

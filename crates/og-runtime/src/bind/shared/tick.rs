@@ -74,6 +74,12 @@ fn yaw_of(q: &Value) -> f32 {
     og_core::math::double::atan2(2.0 * (w * y + x * z), 1.0 - 2.0 * (x * x + y * y)) as f32
 }
 
+fn quat_arr(yaw: f32) -> [f32; 4] {
+    let h = f64::from(yaw) * 0.5;
+    let (s, c) = og_core::math::double::sin_cos(h);
+    [0.0, s as f32, 0.0, c as f32]
+}
+
 fn quat_of(yaw: f32) -> Value {
     let h = f64::from(yaw) * 0.5;
     let (s, c) = og_core::math::double::sin_cos(h);
@@ -683,8 +689,12 @@ fn message(
                 (s.cell_size, s.proposer.state(seq))
             });
             // The state the server holds, plus what the avatar moved since `seq`.
-            let (old, v) = local_transform(ctx, transform, e)?;
-            let now = vec3(&v["position"]);
+            let mut b = ctx.get_bytes(e, transform.0)?;
+            let now_v = transform
+                .1
+                .read::<og_api::wire::record::Transform>(&b)
+                .map_or(glam::Vec3::ZERO, |t| t.position);
+            let now = [f64::from(now_v.x), f64::from(now_v.y), f64::from(now_v.z)];
             let abs_now = [now[0] + origin[0], now[1] + origin[1], now[2] + origin[2]];
             let held = state.position(cs);
             let since = proposed.map_or([0.0; 3], |p| {
@@ -696,13 +706,8 @@ fn message(
                 held[1] + since[1] - origin[1],
                 held[2] + since[2] - origin[2],
             ];
-            let b = transform
-                .1
-                .encode(
-                    Some(&old),
-                    Some(&json!({ "position": { "x": to[0], "y": to[1], "z": to[2] } })),
-                )
-                .map_err(invalid)?;
+            crate::host::codec::RowMut::new(&transform.1, &mut b)
+                .set_vec3("position", [to[0] as f32, to[1] as f32, to[2] as f32]);
             ctx.set_bytes(e, transform.0, &b)?;
             with(engine_id, |s| {
                 s.last_sent = Some((
@@ -890,21 +895,27 @@ fn draw_remotes(
         let Ok(old) = ctx.get_bytes(e, transform.0) else {
             continue;
         };
-        let at = json!({
-            "position": { "x": p[0] - origin[0], "y": p[1] - origin[1], "z": p[2] - origin[2] },
-            "quaternion": quat_of(yaw),
-        });
-        let b = transform.1.encode(Some(&old), Some(&at)).map_err(invalid)?;
+        let mut b = old.clone();
+        {
+            let mut row = crate::host::codec::RowMut::new(&transform.1, &mut b);
+            row.set_vec3(
+                "position",
+                [
+                    (p[0] - origin[0]) as f32,
+                    (p[1] - origin[1]) as f32,
+                    (p[2] - origin[2]) as f32,
+                ],
+            );
+            row.set_quat("quaternion", quat_arr(yaw));
+        }
         if b != old {
             ctx.set_bytes(e, transform.0, &b)?;
         }
         if jumped.is_some() {
-            let old = ctx.get_bytes(e, remote_id)?;
-            let b = recs
-                .get(REMOTE)?
-                .encode(Some(&old), Some(&json!({ "jumpedTick": tick })))
-                .map_err(invalid)?;
-            ctx.set_bytes(e, remote_id, &b)?;
+            let mut rb = ctx.get_bytes(e, remote_id)?;
+            crate::host::codec::RowMut::new(recs.get(REMOTE)?, &mut rb)
+                .set_f64("jumpedTick", tick as f64);
+            ctx.set_bytes(e, remote_id, &rb)?;
         }
         if let (Some(id), Some(l)) = (avatar_id, recs.layouts.get(&avatar))
             && let Ok(old) = ctx.get_bytes(e, id)

@@ -86,6 +86,7 @@ pub(crate) fn ensure(eng: &Engine, world: &mut World, name: &str) -> Result<(), 
         if st.names_by_id.len() == id.index() as usize {
             st.names_by_id.push(name.to_string());
         }
+        st.id_by_name.insert(name.to_string(), id);
     }
     for need in needs(name) {
         ensure(eng, world, need)?;
@@ -184,7 +185,7 @@ pub(crate) fn before_restore(eng: &Engine, world: &mut World, snapshot: &[u8]) {
 /// restore asked for inside a system waits for the tick's end, where
 /// [`before_restore`] can register it.
 pub(crate) fn snapshot_needs(eng: &Engine, snapshot: &[u8]) -> bool {
-    let has = |n: &str| eng.state.borrow().names_by_id.iter().any(|have| have == n);
+    let has = |n: &str| eng.state.borrow().id_by_name.contains_key(n);
     og_ecs::snapshot_type_names(snapshot)
         .is_ok_and(|names| names.iter().any(|n| is_deferred(eng, n) && !has(n)))
 }

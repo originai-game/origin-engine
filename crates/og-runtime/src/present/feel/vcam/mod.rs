@@ -54,6 +54,16 @@ impl Layouts {
             post: layouts.get(POST).cloned(),
         }
     }
+
+    pub(crate) fn is_active(&self, ctx: &SystemContext<'_>) -> bool {
+        self.vcam.is_some()
+            && self.brain.is_some()
+            && ctx.id_by_name(VCAM).is_ok()
+            && ctx
+                .id_by_name(BRAIN)
+                .ok()
+                .is_some_and(|bid| ctx.has_resource_id(bid).unwrap_or(false))
+    }
 }
 
 /// The lazy grant: og.camera writes the records (and og.PostEffects, for

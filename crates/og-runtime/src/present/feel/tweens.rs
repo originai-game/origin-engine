@@ -14,9 +14,9 @@ pub(super) fn component_schema(eng: &Engine, name: &str) -> Result<(u32, og_core
         .filter(|l| l.kind == super::codec::RecordKind::Component)
         .ok_or_else(|| format!("'{name}' is not a registered component"))?;
     let index = st
-        .names_by_id
-        .iter()
-        .position(|n| n == name)
+        .id_by_name
+        .get(name)
+        .map(|id| id.index() as usize)
         .ok_or_else(|| format!("'{name}' is not registered in this world"))?;
     Ok((index as u32, layout.schema()))
 }

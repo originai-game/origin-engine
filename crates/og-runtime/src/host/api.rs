@@ -149,10 +149,9 @@ pub(crate) fn running_record(
         .cloned()
         .ok_or_else(|| format!("'{name}' is not a registered {}", kind.as_str()))?;
     let id = st
-        .names_by_id
-        .iter()
-        .position(|n| n == name)
-        .map(|i| og_ecs::SchemaId::from_index(i as u32))
+        .id_by_name
+        .get(name)
+        .copied()
         .ok_or_else(|| format!("'{name}' is not registered with this world"))?;
     Ok((layout, id))
 }

@@ -354,6 +354,32 @@ impl Semantics {
         }
         true
     }
+
+    /// Applies a typed [`crate::ops_codec::BoolProp`] directly without string parsing.
+    pub fn prop_bool(&mut self, id: Id, prop: crate::ops_codec::BoolProp, on: bool) {
+        use crate::ops_codec::BoolProp;
+        let was = self.get(id).clone();
+        let s = self.at(id);
+        match prop {
+            BoolProp::Disabled => s.disabled = on,
+            BoolProp::Selected => s.selected = Some(on),
+            BoolProp::Checked => s.checked = Some(Toggled::from(on)),
+            BoolProp::Expanded => s.expanded = Some(on),
+            BoolProp::Busy => s.busy = on,
+            BoolProp::Invalid => s.invalid = on,
+            BoolProp::Modal => s.modal = on,
+        }
+        s.reprint();
+        let modal = s.modal;
+        if *s != was {
+            self.rev += 1;
+            match (was.modal, modal) {
+                (false, true) => self.modals += 1,
+                (true, false) => self.modals -= 1,
+                _ => {}
+            }
+        }
+    }
 }
 
 /// An ARIA role name's AccessKit role; `None` for `none` and

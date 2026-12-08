@@ -384,6 +384,8 @@ pub(crate) struct InstanceRecords {
     pub(crate) prev_instance_buffer: wgpu::Buffer,
     /// What `prev_instance_buffer` holds ([`upload::DirtyUpload`]).
     pub(crate) prev_instance_upload: upload::DirtyUpload,
+    /// Reusable per-frame scratch buffer for previous-frame GPU transforms.
+    pub(crate) prev_scratch: Vec<instances::GpuTransform>,
     pub(crate) skinned_buffer: wgpu::Buffer,
     pub(crate) palette: skin::GpuPalette,
     /// Each instance's sway at the last drawn frame, by instance index

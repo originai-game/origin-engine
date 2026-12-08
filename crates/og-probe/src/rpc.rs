@@ -423,8 +423,7 @@ impl Probe {
             ProbeRequest::Ui(p) => self.ui(world, p.within.as_deref()),
             #[cfg(not(feature = "publish"))]
             ProbeRequest::UiAct(p) => {
-                let raw = to_json_val(method, &p)?;
-                let act = crate::probe::UiAct::from_json(&raw).map_err(RpcError::invalid)?;
+                let act = crate::probe::UiAct::from_params(&p).map_err(RpcError::invalid)?;
                 self.ui_act(world, &act)
             }
             #[cfg(not(feature = "publish"))]

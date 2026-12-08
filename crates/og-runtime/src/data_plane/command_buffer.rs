@@ -134,18 +134,14 @@ pub fn og_engine_flush_commands(world: u32) -> i32 {
 
 /// Executes all queued commands currently residing in `SHARED_BYTES[CMD_BUF_OFFSET..]`.
 pub fn flush_commands_inner(world: u32) -> Result<BatchStats> {
-    let header = frame_header::read();
-    let write_pos = (header.cmd_write_pos as usize).min(CMD_BUF_CAP);
-    let count = header.cmd_count;
+    let (write_pos_raw, count) = frame_header::read_cmd_cursors();
+    let write_pos = (write_pos_raw as usize).min(CMD_BUF_CAP);
     if write_pos == 0 || count == 0 {
         return Ok(BatchStats::default());
     }
     // Copy the command slice out before mutating the world (which may touch SCRATCH).
     let packet = shared::with(|buf| buf[CMD_BUF_OFFSET..CMD_BUF_OFFSET + write_pos].to_vec());
-    frame_header::update(|h| {
-        h.cmd_write_pos = 0;
-        h.cmd_count = 0;
-    });
+    frame_header::reset_cmd_cursors();
 
     let eng = engine(world).map_err(|m| Error::with_code(ErrorCode::InvalidArgument, m))?;
     execute_packet(&eng, &packet, count)

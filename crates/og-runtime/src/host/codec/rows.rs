@@ -289,6 +289,19 @@ impl<'a> RowMut<'a> {
     }
 
     #[inline]
+    pub fn set_vec2<K: Key + ?Sized>(&mut self, key: &K, v: [f32; 2]) -> bool {
+        let Some((f, b)) = self.cell_mut(key) else {
+            return false;
+        };
+        if f.kind != Kind::Vector2 {
+            return false;
+        }
+        b[0..4].copy_from_slice(&v[0].to_le_bytes());
+        b[4..8].copy_from_slice(&v[1].to_le_bytes());
+        true
+    }
+
+    #[inline]
     pub fn set_vec3<K: Key + ?Sized>(&mut self, key: &K, v: [f32; 3]) -> bool {
         let Some((f, b)) = self.cell_mut(key) else {
             return false;

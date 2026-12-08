@@ -14,12 +14,21 @@ use std::sync::Arc;
 /// The column a TableRow field is declared with.
 const COLUMN: &str = "TableRow";
 
+/// One loaded table row with pre-encoded `WireValue` for zero-conversion `og_table_get`.
+#[derive(Clone)]
+struct LoadedRow {
+    id: String,
+    handle: u64,
+    value: Arc<Value>,
+    wire: WireValue,
+}
+
 /// One loaded table.
 #[derive(Clone)]
 struct Loaded {
     schema: String,
     /// Its rows in file order: id, handle and values as the schema reads them.
-    rows: Vec<(String, u64, Arc<Value>)>,
+    rows: Vec<LoadedRow>,
 }
 
 #[derive(Default, Clone)]
@@ -73,36 +82,49 @@ fn build(
     }
     let tables = &eng.modules.table.0;
     let inserted = tables.borrow_mut().loading.insert(id.clone());
-    let rows_result = (|| -> Result<Vec<(String, u64, Arc<Value>)>, String> {
+    let same_layout = t.schema.layout_hash() == layout.schema().layout_hash();
+    let rows_result = (|| -> Result<Vec<LoadedRow>, String> {
         let mut rows = Vec::with_capacity(t.rows.len());
         for (index, row) in t.rows.iter().enumerate() {
-            let mut value =
-                crate::world::assets::migrate(&t.schema, &row.bytes, &layout, &mut Vec::new());
-            if let Some(fields) = t.bindings.get(&index) {
-                match world.as_deref_mut() {
-                    Some(w) => {
-                        crate::world::assets::bind_fields(eng, w, &layout, fields, &mut value)?
+            let has_bindings = t.bindings.contains_key(&index);
+            let canonical = if same_layout && !has_bindings {
+                let value = layout.decode(&row.bytes);
+                layout
+                    .check_ranges(&value)
+                    .map_err(|e| format!("{id}: row '{}': {e}", row.id))?;
+                value
+            } else {
+                let mut value =
+                    crate::world::assets::migrate(&t.schema, &row.bytes, &layout, &mut Vec::new());
+                if let Some(fields) = t.bindings.get(&index) {
+                    match world.as_deref_mut() {
+                        Some(w) => {
+                            crate::world::assets::bind_fields(eng, w, &layout, fields, &mut value)?
+                        }
+                        None => crate::world::assets::bind_fields(
+                            eng,
+                            &mut *eng.world()?,
+                            &layout,
+                            fields,
+                            &mut value,
+                        )?,
                     }
-                    None => crate::world::assets::bind_fields(
-                        eng,
-                        &mut *eng.world()?,
-                        &layout,
-                        fields,
-                        &mut value,
-                    )?,
                 }
-            }
-            layout
-                .check_ranges(&value)
-                .map_err(|e| format!("{id}: row '{}': {e}", row.id))?;
-            let bytes = layout
-                .encode(None, Some(&value))
-                .map_err(|e| format!("{id}: row '{}': {e}", row.id))?;
-            rows.push((
-                row.id.clone(),
-                row_handle(&id, &row.id),
-                Arc::new(layout.decode(&bytes)),
-            ));
+                layout
+                    .check_ranges(&value)
+                    .map_err(|e| format!("{id}: row '{}': {e}", row.id))?;
+                let bytes = layout
+                    .encode(None, Some(&value))
+                    .map_err(|e| format!("{id}: row '{}': {e}", row.id))?;
+                layout.decode(&bytes)
+            };
+            let wire = WireValue::from(canonical.clone());
+            rows.push(LoadedRow {
+                id: row.id.clone(),
+                handle: row_handle(&id, &row.id),
+                value: Arc::new(canonical),
+                wire,
+            });
         }
         Ok(rows)
     })();
@@ -114,16 +136,18 @@ fn build(
         // One handle names one row across every loaded table.
         let tb = tables.borrow();
         let mut mine: BTreeMap<u64, &str> = BTreeMap::new();
-        for (row, h, _) in &rows {
-            if let Some(other) = mine.insert(*h, row) {
+        for r in &rows {
+            if let Some(other) = mine.insert(r.handle, &r.id) {
                 return Err(format!(
-                    "{id}: rows '{other}' and '{row}' hash to one handle: rename one"
+                    "{id}: rows '{other}' and '{}' hash to one handle: rename one",
+                    r.id
                 ));
             }
-            if let Some((p, i)) = tb.by_handle.get(h).filter(|(p, _)| *p != id) {
-                let other = &tb.by_path[p].rows[*i].0;
+            if let Some((p, i)) = tb.by_handle.get(&r.handle).filter(|(p, _)| *p != id) {
+                let other = &tb.by_path[p].rows[*i].id;
                 return Err(format!(
-                    "{id}: row '{row}' hashes to the handle of row '{other}' of {p}: rename one"
+                    "{id}: row '{}' hashes to the handle of row '{other}' of {p}: rename one",
+                    r.id
                 ));
             }
         }
@@ -131,18 +155,18 @@ fn build(
     crate::bind::i18n::base_strings(eng, &t.locale, &t.strings)?;
     let mut tb = tables.borrow_mut();
     if let Some(old) = tb.by_path.remove(&id) {
-        for (_, h, _) in &old.rows {
-            tb.by_handle.remove(h);
+        for r in &old.rows {
+            tb.by_handle.remove(&r.handle);
         }
     }
-    for (i, (_, h, _)) in rows.iter().enumerate() {
-        tb.by_handle.insert(*h, (id.clone(), i));
+    for (i, r) in rows.iter().enumerate() {
+        tb.by_handle.insert(r.handle, (id.clone(), i));
     }
     let info = TableInfo {
         path: id.clone(),
         schema: layout.schema.clone(),
         locale: t.locale.clone(),
-        rows: rows.iter().map(|(r, _, _)| r.clone()).collect(),
+        rows: rows.iter().map(|r| r.id.clone()).collect(),
     };
     tb.by_path.insert(
         id,
@@ -170,8 +194,8 @@ pub(crate) fn bind_row(
             return loaded
                 .rows
                 .iter()
-                .find(|(r, _, _)| r == row)
-                .map(|(_, h, _)| *h)
+                .find(|r| r.id == row)
+                .map(|r| r.handle)
                 .ok_or_else(|| format!("the table {id} has no row '{row}'"));
         }
         if tb.loading.contains(&id) {
@@ -195,13 +219,7 @@ pub(crate) fn bind_row(
     let tb = eng.modules.table.0.borrow();
     tb.by_path
         .get(&id)
-        .and_then(|loaded| {
-            loaded
-                .rows
-                .iter()
-                .find(|(r, _, _)| r == row)
-                .map(|(_, h, _)| *h)
-        })
+        .and_then(|loaded| loaded.rows.iter().find(|r| r.id == row).map(|r| r.handle))
         .ok_or_else(|| format!("the table {id} has no row '{row}'"))
 }
 
@@ -306,8 +324,8 @@ pub fn og_table_row(world: u32, table: String, id: String) -> Result<f64, String
         .ok_or_else(|| format!("the table {path} is not loaded"))?;
     t.rows
         .iter()
-        .find(|(r, _, _)| *r == id)
-        .map(|(_, h, _)| *h as f64)
+        .find(|r| r.id == id)
+        .map(|r| r.handle as f64)
         .ok_or_else(|| format!("the table {path} has no row '{id}'"))
 }
 
@@ -319,7 +337,7 @@ pub fn og_table_rows(world: u32, table: String) -> Result<Vec<f64>, String> {
         .by_path
         .get(&path)
         .ok_or_else(|| format!("the table {path} is not loaded"))?;
-    Ok(t.rows.iter().map(|(_, h, _)| *h as f64).collect())
+    Ok(t.rows.iter().map(|r| r.handle as f64).collect())
 }
 
 pub fn og_table_get(world: u32, row: f64, schema: String) -> Result<WireValue, String> {
@@ -334,7 +352,7 @@ pub fn og_table_get(world: u32, row: f64, schema: String) -> Result<WireValue, S
             t.schema
         ));
     }
-    Ok(t.rows[i].2.as_ref().clone().into())
+    Ok(t.rows[i].wire.clone())
 }
 
 pub fn og_table_name(world: u32, row: f64) -> Result<TableRowName, String> {
@@ -343,7 +361,7 @@ pub fn og_table_name(world: u32, row: f64) -> Result<TableRowName, String> {
     let tb = eng.modules.table.0.borrow();
     let t = &tb.by_path[&path];
     Ok(TableRowName {
-        id: t.rows[i].0.clone(),
+        id: t.rows[i].id.clone(),
         schema: t.schema.clone(),
         table: path.clone(),
     })
@@ -536,7 +554,7 @@ pub(crate) fn probe_tables(eng: &Engine) -> og_probe::protocol::TablesResult {
             path: path.clone(),
             schema: loaded.schema.clone(),
             row_count: loaded.rows.len(),
-            rows: loaded.rows.iter().map(|(id, _, _)| id.clone()).collect(),
+            rows: loaded.rows.iter().map(|r| r.id.clone()).collect(),
             fields,
         });
     }
@@ -558,18 +576,18 @@ pub(crate) fn probe_table_get(
         .ok_or_else(|| format!("table '{id}' is not loaded"))?;
     let mask = params.fields.as_deref();
     if let Some(row_id) = params.row.as_deref() {
-        let (r_id, handle, val) = loaded
+        let row = loaded
             .rows
             .iter()
-            .find(|(r, _, _)| r == row_id)
+            .find(|r| r.id == row_id)
             .ok_or_else(|| format!("table '{id}' has no row '{row_id}'"))?;
         return Ok(TableGetResult {
             table: id,
             schema: loaded.schema.clone(),
             row: Some(TableRowEntry {
-                id: r_id.clone(),
-                handle: *handle,
-                values: project_row_fields(val, mask),
+                id: row.id.clone(),
+                handle: row.handle,
+                values: project_row_fields(&row.value, mask),
             }),
             rows: Vec::new(),
             next_cursor: None,
@@ -583,10 +601,10 @@ pub(crate) fn probe_table_get(
     } else {
         loaded.rows[start..end]
             .iter()
-            .map(|(r_id, handle, val)| TableRowEntry {
-                id: r_id.clone(),
-                handle: *handle,
-                values: project_row_fields(val, mask),
+            .map(|r| TableRowEntry {
+                id: r.id.clone(),
+                handle: r.handle,
+                values: project_row_fields(&r.value, mask),
             })
             .collect()
     };
@@ -614,13 +632,13 @@ pub(crate) fn probe_table_patch(
             .by_path
             .get(&id)
             .ok_or_else(|| format!("table '{id}' is not loaded"))?;
-        let (idx, (_, handle, val)) = loaded
+        let (idx, row) = loaded
             .rows
             .iter()
             .enumerate()
-            .find(|(_, (r, _, _))| r == &params.row)
+            .find(|(_, r)| r.id == params.row)
             .ok_or_else(|| format!("table '{id}' has no row '{}'", params.row))?;
-        (loaded.schema.clone(), idx, *handle, val.clone())
+        (loaded.schema.clone(), idx, row.handle, row.value.clone())
     };
     let layout = component(eng, &schema_name)?;
     let mut merged = current
@@ -643,7 +661,9 @@ pub(crate) fn probe_table_patch(
     let bytes = layout
         .encode(None, Some(&merged_val))
         .map_err(|e| format!("{id}: row '{}': {e}", params.row))?;
-    let canonical = Arc::new(layout.decode(&bytes));
+    let canonical_val = layout.decode(&bytes);
+    let canonical_wire = WireValue::from(canonical_val.clone());
+    let canonical = Arc::new(canonical_val);
     let mut tb = eng.modules.table.0.borrow_mut();
     let loaded = tb
         .by_path
@@ -653,7 +673,8 @@ pub(crate) fn probe_table_patch(
         .rows
         .get_mut(row_index)
         .ok_or_else(|| format!("table '{id}' row '{}' moved", params.row))?;
-    slot.2 = canonical.clone();
+    slot.value = canonical.clone();
+    slot.wire = canonical_wire;
     Ok(TablePatchResult {
         ok: true,
         table: id,
