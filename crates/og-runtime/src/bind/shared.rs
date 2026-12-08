@@ -227,17 +227,56 @@ pub fn og_shared_take(engine: u32) -> Vec<SharedHostOp> {
     with(engine, |s| std::mem::take(&mut s.outbox).into())
 }
 
+/// Converts a decoded `SharedHostEvent` into its credential-free journal `WireValue`
+/// without decoding the input wire buffer a second time.
+fn shared_event_journal_value(event: &SharedHostEvent) -> wire::WireValue {
+    let mut map = std::collections::BTreeMap::new();
+    map.insert(
+        "type".to_string(),
+        wire::WireValue::String(event.tag().to_string()),
+    );
+    match event {
+        SharedHostEvent::Host(info) => {
+            map.insert("host".to_string(), wire::WireValue::String(info.host.clone()));
+        }
+        SharedHostEvent::Open(open) => {
+            // The token is the provider's credential: never kept in journals.
+            map.insert(
+                "transport".to_string(),
+                wire::WireValue::String(open.transport.clone()),
+            );
+        }
+        SharedHostEvent::Message(msg) => {
+            map.insert(
+                "bytes".to_string(),
+                wire::WireValue::U8(msg.bytes.clone()),
+            );
+        }
+        SharedHostEvent::Closed(closed) => {
+            map.insert(
+                "reason".to_string(),
+                wire::WireValue::String(closed.reason.clone()),
+            );
+        }
+        SharedHostEvent::Refused(refused) => {
+            map.insert(
+                "code".to_string(),
+                wire::WireValue::String(refused.code.clone()),
+            );
+            map.insert(
+                "message".to_string(),
+                wire::WireValue::String(refused.message.clone()),
+            );
+        }
+    }
+    wire::WireValue::Object(map)
+}
+
 /// `og_shared_deliver`: one event from the host, applied as the next tick
 /// starts and journaled now with the tick it was handed at.
 pub fn og_shared_deliver(engine: u32, event: &[u8]) -> Result<(), String> {
     let decoded: SharedHostEvent = wire::decode(Some(event), "event")?;
-    // The journal keeps the credential-free WireValue directly so binary
-    // payloads stay Uint8Array losslessly across replays.
-    let mut kept: wire::WireValue = wire::decode(Some(event), "event")?;
-    if let wire::WireValue::Object(ref mut o) = kept {
-        // The token is the provider's credential: never kept.
-        o.remove("token");
-    }
+    let kept = shared_event_journal_value(&decoded);
     crate::host::platform::journal_handed(engine, tick_of(engine), "shared", 0, &kept);
     with(engine, |s| s.inbox.push(SessionInput::Host(decoded)));
     Ok(())

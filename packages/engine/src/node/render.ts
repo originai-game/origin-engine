@@ -28,10 +28,11 @@
 // (the engine's log, warnings) goes to stderr. Outputs of the script's own
 // steps (screenshot, dump_*) are written under --out.
 
-import { mkdirSync, readFileSync, writeFileSync, writeSync } from "node:fs";
+import { mkdirSync, writeFileSync, writeSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { readCommandsFile } from "./commands-file.ts";
 import { attachRenderer, loadNativeHost, native } from "./index.ts";
 import { readProject } from "./project.ts";
 import { openAudio } from "./audio.ts";
@@ -75,7 +76,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--root") root = resolve(next());
   else if (a === "--seed") seed = whole(next());
   else if (a === "--commands") commands = next();
-  else if (a === "--commands-file") commands = readFileSync(next(), "utf8").trim();
+  else if (a === "--commands-file") commands = readCommandsFile(next());
   else if (a === "--size") {
     const m = /^(\d+)x(\d+)$/.exec(next());
     if (!m) fail("--size takes WIDTHxHEIGHT, such as 1280x720");

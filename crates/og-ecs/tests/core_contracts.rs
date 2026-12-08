@@ -347,3 +347,51 @@ fn sparse_tags_avoid_archetype_fragmentation_and_query_plan_caches() {
     assert!(blk.restore_rollback(&*snap));
     assert_eq!(*val.lock().unwrap(), 100);
 }
+
+#[test]
+fn sparse_single_row_diff_on_4096_rows_and_bulk_fallback() {
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    let pos_id = world.register::<Pos>().unwrap();
+    world.track(pos_id).unwrap();
+
+    let mut entities = Vec::with_capacity(4096);
+    for i in 0..4096 {
+        entities.push(
+            world
+                .spawn((Pos {
+                    x: i as f32,
+                    y: 0.0,
+                },))
+                .unwrap(),
+        );
+    }
+
+    world.step().unwrap();
+    world.step().unwrap();
+    let changed_desc = QueryDesc::new().changed::<Pos>();
+    assert_eq!(world.query(&changed_desc).unwrap().entity_count(), 0);
+
+    // Single-row mutation via insert_bytes / set_row must mark only that row changed.
+    let mut bytes = [0u8; 8];
+    bytes[0..4].copy_from_slice(&9999.0f32.to_le_bytes());
+    bytes[4..8].copy_from_slice(&1.0f32.to_le_bytes());
+    world.insert_bytes(entities[2048], pos_id, &bytes).unwrap();
+    world.step().unwrap();
+    assert_eq!(world.query(&changed_desc).unwrap().entity_count(), 1);
+
+    // Next step without mutations must see 0 changed.
+    world.step().unwrap();
+    assert_eq!(world.query(&changed_desc).unwrap().entity_count(), 0);
+
+    // Bulk column slice write must fall back to full scan and catch every mutated row.
+    let x_field = world.field::<Pos>("x").unwrap();
+    {
+        let mut iter = world.query(&QueryDesc::new().write::<Pos>()).unwrap();
+        let view = iter.next().unwrap();
+        let mut xs = view.write::<f32>(x_field).unwrap();
+        xs[10] = -10.0;
+        xs[3000] = -3000.0;
+    }
+    world.step().unwrap();
+    assert_eq!(world.query(&changed_desc).unwrap().entity_count(), 2);
+}

@@ -50,6 +50,7 @@ interface AbilityValue {
 interface StatValue {
   base: number;
   value: number;
+  computed: boolean;
 }
 interface ModifierValue {
   stat: Entity;
@@ -246,7 +247,7 @@ function stepStats(world: World, lists: Lists, gone: ReadonlySet<Entity>): void 
       v *= 1 + percent;
       for (const x of m.multiply.sort(up)) v *= 1 + x;
     }
-    if (Math.fround(v) !== s.value) set(world, e, Stat, { value: v });
+    if (!s.computed || Math.fround(v) !== s.value) set(world, e, Stat, { value: v, computed: true });
   }
 }
 
@@ -300,8 +301,7 @@ export const abilities: readonly SystemToken[] = Object.freeze([abilityList, sta
 export function statValue(world: World, stat: Entity | null, fallback: number): number {
   const s = stat === null ? null : get<StatValue>(world, stat, Stat);
   if (!s) return fallback;
-  // The value is 0 until og.systems.abilities first computes it: read the base meanwhile.
-  return s.value > 0 ? s.value : s.base;
+  return s.computed ? s.value : s.base;
 }
 
 /** The world's tick rate (og.Time.rate). */

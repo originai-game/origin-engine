@@ -92,6 +92,9 @@ pub struct Stat {
     /// Written: the base with its modifiers applied, each tick.
     #[og::readonly]
     pub value: f32,
+    /// Written: true once og.systems.abilities has computed `value`.
+    #[og::readonly]
+    pub computed: bool,
 }
 
 /// A change to an og.Stat, on an entity of its own: a child of an og.Status counts its amount once per stack and goes with it; one without counts once until it is despawned.

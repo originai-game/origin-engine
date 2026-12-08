@@ -1155,6 +1155,28 @@ export function checkUiWireCodecParity(root: string): string[] {
   return failures;
 }
 
+// ── Rule 9: Simulation Determinism Firewall (TS systems never read viewport) ─
+
+export function checkSimDeterminismFirewall(root: string): string[] {
+  const failures: string[] = [];
+  const systemsDir = join(root, "packages/engine/src/systems");
+  if (!existsSync(systemsDir)) return failures;
+  for (const file of walkFiles(systemsDir, ".ts")) {
+    const relPath = rel(root, file);
+    const lines = readFileSync(file, "utf8").split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
+      if (/^\s*\/\//.test(line)) continue;
+      if (/\bui\.viewport\s*\(/.test(line)) {
+        failures.push(
+          `${relPath}:${i + 1}: simulation system reads host ui.viewport() (AGENTS.md §Architecture: rendering never feeds back into simulation)`,
+        );
+      }
+    }
+  }
+  return failures;
+}
+
 // ── Entrypoint ───────────────────────────────────────────────────────────────
 
 export function checkAll(root = process.cwd()): { failures: string[]; summary: string } {
@@ -1167,6 +1189,7 @@ export function checkAll(root = process.cwd()): { failures: string[]; summary: s
     ["anti-shim", () => checkAntiShim(root)],
     ["platform-neutrality", () => checkPlatformNeutrality(root)],
     ["ui-wire-codec", () => checkUiWireCodecParity(root)],
+    ["sim-determinism-firewall", () => checkSimDeterminismFirewall(root)],
   ];
   const failures: string[] = [];
   for (const [name, fn] of checks) {

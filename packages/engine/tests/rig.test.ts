@@ -124,6 +124,34 @@ test("og.abilities.statValue reads a stat's value, then its base, then the fallb
   engine.destroy();
 });
 
+test("og.abilities.statValue preserves zero and negative computed debuff values instead of falling back to base", () => {
+  const engine = start(og.game({
+    systems: [...og.systems.abilities],
+    start(world: World) {
+      const zeroed = must(world.spawn({ name: "speed", bare: true }));
+      must(world.insert(zeroed, og.Stat, { base: 10 }));
+      const slow = must(world.spawn({ name: "root", bare: true }));
+      must(world.insert(slow, og.Modifier, { stat: zeroed, op: "multiply", amount: -1 }));
+
+      const neg = must(world.spawn({ name: "armor", bare: true }));
+      must(world.insert(neg, og.Stat, { base: 10 }));
+      const shred = must(world.spawn({ name: "shred", bare: true }));
+      must(world.insert(shred, og.Modifier, { stat: neg, op: "add", amount: -15 }));
+    },
+  }));
+  const world = engine.world;
+  const speed = world.find("speed") as Entity;
+  const armor = world.find("armor") as Entity;
+  // Before first tick, uncomputed stats still fall back to base.
+  expect(og.abilities.statValue(world, speed, 99)).toBe(10);
+  expect(og.abilities.statValue(world, armor, 99)).toBe(10);
+  expect(engine.advance(1).ok).toBeTrue();
+  // After computation, 0 and -5 must be preserved (not replaced by base=10).
+  expect(og.abilities.statValue(world, speed, 99)).toBe(0);
+  expect(og.abilities.statValue(world, armor, 99)).toBe(-5);
+  engine.destroy();
+});
+
 test("a component reads records, resources and ability facts at each tick boundary, and an unchanged read is the same value", () => {
   const read = {} as {
     mana: ReturnType<typeof useRecord<typeof og.Stat>>;

@@ -20,7 +20,7 @@
 
 import type { Entity, World } from "@origingame/engine";
 import { sincos } from "../math.ts";
-import { calls, defineSystem, ui, BUILTINS, type SystemToken, type Token } from "../runtime.ts";
+import { calls, defineSystem, BUILTINS, type SystemToken, type Token } from "../runtime.ts";
 
 const T = BUILTINS as unknown as Record<string, Token>;
 const Transform = T.Transform!;
@@ -37,6 +37,7 @@ const PI = 3.141592653589793;
 const TAU = 2 * PI;
 const DEG = PI / 180;
 const LOOK_SCALE = 0.003;
+const CANONICAL_VIEWPORT_HEIGHT = 720;
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 /** The fraction of the gap a smoothed follower closes in one tick. */
@@ -244,8 +245,7 @@ export const orbitCamera = defineSystem(
               pointer = { x: i.pointer.x, y: i.pointer.y };
             }
             if (dragging && i.buttonDown("left")) {
-              const height = Math.max(1, (ui.viewport(world as never) as { height: number }).height);
-              const k = (TAU / height) * o.rotateSpeed;
+              const k = (TAU / CANONICAL_VIEWPORT_HEIGHT) * o.rotateSpeed;
               azimuth -= (i.pointer.x - pointer.x) * k;
               polar -= (i.pointer.y - pointer.y) * k;
               pointer = { x: i.pointer.x, y: i.pointer.y };
@@ -597,7 +597,7 @@ export const panCamera = defineSystem(
             pointer = { x: i.pointer.x, y: i.pointer.y };
           }
           if (dragging && i.buttonDown(p.dragButton)) {
-            const height = Math.max(1, (ui.viewport(world as never) as { height: number }).height);
+            const height = CANONICAL_VIEWPORT_HEIGHT;
             const dx = i.pointer.x - pointer.x;
             const dy = i.pointer.y - pointer.y;
             pointer = { x: i.pointer.x, y: i.pointer.y };

@@ -18,6 +18,9 @@ use std::cell::RefCell;
 #[repr(C, align(16))]
 struct Block([u8; 16]);
 
+/// Maximum sparse row indices tracked per column before falling back to a full scan.
+const SPARSE_DIRTY_LIMIT: usize = 64;
+
 /// One field's values for every row of an archetype.
 pub(crate) struct Column {
     size: usize,
@@ -25,6 +28,11 @@ pub(crate) struct Column {
     blocks: Vec<Block>,
     /// Per-world write clock at its last mutable access; never read by the simulation.
     written: u64,
+    /// Sparse rows mutated via [`Self::set_row`] since the last [`Archetype::diff`].
+    dirty_rows: Vec<usize>,
+    /// Set when a bulk slice write (`bytes_mut`, `fill_from`, `extend_from`) or
+    /// sparse overflow occurred, requiring a full-column scan on the next `diff`.
+    dirty_all: bool,
 }
 
 impl Column {
@@ -34,6 +42,8 @@ impl Column {
             rows: 0,
             blocks: Vec::new(),
             written: stamp,
+            dirty_rows: Vec::new(),
+            dirty_all: false,
         }
     }
 
@@ -51,6 +61,8 @@ impl Column {
     #[inline]
     pub fn bytes_mut(&mut self, stamp: u64) -> &mut [u8] {
         self.written = stamp;
+        self.dirty_all = true;
+        self.dirty_rows.clear();
         let len = self.rows * self.size;
         &mut bytemuck::cast_slice_mut(&mut self.blocks)[..len]
     }
@@ -62,8 +74,26 @@ impl Column {
 
     #[inline]
     pub fn set_row(&mut self, row: usize, value: &[u8], stamp: u64) {
+        self.written = stamp;
         let size = self.size;
-        self.bytes_mut(stamp)[row * size..(row + 1) * size].copy_from_slice(value);
+        bytemuck::cast_slice_mut::<Block, u8>(&mut self.blocks)[row * size..(row + 1) * size]
+            .copy_from_slice(value);
+        if !self.dirty_all {
+            if !self.dirty_rows.contains(&row) {
+                if self.dirty_rows.len() < SPARSE_DIRTY_LIMIT {
+                    self.dirty_rows.push(row);
+                } else {
+                    self.dirty_all = true;
+                    self.dirty_rows.clear();
+                }
+            }
+        }
+    }
+
+    #[inline]
+    pub fn clear_dirty_tracking(&mut self) {
+        self.dirty_rows.clear();
+        self.dirty_all = false;
     }
 
     fn resize_rows(&mut self, rows: usize, stamp: u64) {
@@ -90,12 +120,18 @@ impl Column {
                 &mut bytemuck::cast_slice_mut::<Block, u8>(&mut self.blocks)[..self.rows * size];
             buf.copy_within(last * size..(last + 1) * size, row * size);
         }
+        if !self.dirty_rows.is_empty() {
+            self.dirty_all = true;
+            self.dirty_rows.clear();
+        }
         self.resize_rows(last, stamp);
     }
 
     /// Replaces every row with `bytes` (`rows × size` long).
     pub fn fill_from(&mut self, rows: usize, bytes: &[u8], stamp: u64) {
         self.resize_rows(rows, stamp);
+        self.dirty_all = true;
+        self.dirty_rows.clear();
         let len = self.rows * self.size;
         bytemuck::cast_slice_mut::<Block, u8>(&mut self.blocks)[..len].copy_from_slice(bytes);
     }
@@ -104,6 +140,8 @@ impl Column {
     pub fn extend_from(&mut self, rows: usize, bytes: &[u8], stamp: u64) {
         let start = self.rows * self.size;
         self.resize_rows(self.rows + rows, stamp);
+        self.dirty_all = true;
+        self.dirty_rows.clear();
         let len = self.rows * self.size;
         bytemuck::cast_slice_mut::<Block, u8>(&mut self.blocks)[start..len].copy_from_slice(bytes);
     }
@@ -179,7 +217,11 @@ impl Archetype {
             .collect();
         let last_written = self
             .columns_of(position)
-            .map(|c| self.columns[c].get_mut().written())
+            .map(|c| {
+                let col = self.columns[c].get_mut();
+                col.clear_dirty_tracking();
+                col.written()
+            })
             .collect();
         self.ticks[position] = Some(DirtyBitset::new(row_hashes, last_written));
     }
@@ -230,6 +272,8 @@ impl Archetype {
             return 0;
         };
         let mut any_written = false;
+        let mut full_scan = false;
+        let mut sparse_rows: Vec<usize> = Vec::new();
         for (k, c) in range.clone().enumerate() {
             let col = self.columns[c].get_mut();
             let written = col.written();
@@ -238,7 +282,17 @@ impl Archetype {
                 if let Some(lw) = t.last_written.get_mut(k) {
                     *lw = written;
                 }
+                if col.dirty_all {
+                    full_scan = true;
+                } else if !full_scan {
+                    for &r in &col.dirty_rows {
+                        if !sparse_rows.contains(&r) {
+                            sparse_rows.push(r);
+                        }
+                    }
+                }
             }
+            col.clear_dirty_tracking();
         }
         if !any_written {
             return 0;
@@ -247,22 +301,45 @@ impl Archetype {
         let mut changed = 0;
         let cols = &mut self.columns;
         let tick = ChangeTick(stamp);
-        for row in 0..rows {
-            let mut h = og_core::hash::StableHasher::new();
-            for c in range.clone() {
-                h.write(cols[c].get_mut().row(row));
-            }
-            let now_hash = h.finish();
-            if now_hash != t.row_hashes[row] {
-                t.row_hashes[row] = now_hash;
-                if t.changed[row] != stamp {
-                    t.mark_row(row, tick);
-                    changed += 1;
-                } else {
-                    t.set_dirty_bit(row, true);
+        if full_scan {
+            for row in 0..rows {
+                let mut h = og_core::hash::StableHasher::new();
+                for c in range.clone() {
+                    h.write(cols[c].get_mut().row(row));
                 }
-            } else {
-                t.set_dirty_bit(row, false);
+                let now_hash = h.finish();
+                if now_hash != t.row_hashes[row] {
+                    t.row_hashes[row] = now_hash;
+                    if t.changed[row] != stamp {
+                        t.mark_row(row, tick);
+                        changed += 1;
+                    } else {
+                        t.set_dirty_bit(row, true);
+                    }
+                } else {
+                    t.set_dirty_bit(row, false);
+                }
+            }
+        } else {
+            t.clear_all_dirty();
+            for row in sparse_rows {
+                if row >= rows {
+                    continue;
+                }
+                let mut h = og_core::hash::StableHasher::new();
+                for c in range.clone() {
+                    h.write(cols[c].get_mut().row(row));
+                }
+                let now_hash = h.finish();
+                if now_hash != t.row_hashes[row] {
+                    t.row_hashes[row] = now_hash;
+                    if t.changed[row] != stamp {
+                        t.mark_row(row, tick);
+                        changed += 1;
+                    } else {
+                        t.set_dirty_bit(row, true);
+                    }
+                }
             }
         }
         changed
@@ -274,10 +351,30 @@ impl Archetype {
             return;
         }
         let now_hash = self.compute_row_hash_mut(position, row);
+        let range = self.columns_of(position);
         let t = self.ticks[position].as_mut().expect("tracked");
         if now_hash != t.row_hashes[row] {
             t.row_hashes[row] = now_hash;
             t.mark_row(row, ChangeTick(stamp));
+        }
+        // If every column of this component only had `row` pending, advance
+        // `last_written` so the next `diff()` skips scanning in O(1).
+        let mut all_only_row = true;
+        for c in range.clone() {
+            let col = self.columns[c].get_mut();
+            if col.dirty_all || col.dirty_rows.iter().any(|&r| r != row) {
+                all_only_row = false;
+                break;
+            }
+        }
+        if all_only_row {
+            for (k, c) in range.enumerate() {
+                let col = self.columns[c].get_mut();
+                col.clear_dirty_tracking();
+                if let Some(lw) = t.last_written.get_mut(k) {
+                    *lw = col.written();
+                }
+            }
         }
     }
 

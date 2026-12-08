@@ -157,14 +157,13 @@ pub unsafe extern "C" fn og_c_provider_call(request: *const u8, len: u32) -> OgV
         // SAFETY: the caller supplies len readable bytes.
         unsafe { std::slice::from_raw_parts(request, len as usize) }
     };
-    let request = match wire::decode::<NativeProviderCall>(Some(bytes), "provider call") {
-        Ok(request) => wire::encode_value(&request),
-        Err(reason) => return wire_answer(wire::encode_err(&reason)),
-    };
+    if let Err(reason) = wire::decode::<NativeProviderCall>(Some(bytes), "provider call") {
+        return wire_answer(wire::encode_err(&reason));
+    }
     let reply = PROVIDER.with(|s| match s.borrow().as_ref() {
         Some((_, call)) => {
             // SAFETY: the package chose the library, which implements this ABI.
-            let out = unsafe { call(request.as_ptr(), request.len() as u32) };
+            let out = unsafe { call(bytes.as_ptr(), bytes.len() as u32) };
             if out.tag != crate::OG_BYTES || out.ptr.is_null() || out.len == 0 {
                 Err("the provider returned no OGWire result".to_string())
             } else {

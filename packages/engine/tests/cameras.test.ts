@@ -298,3 +298,77 @@ test("FramingCamera advances time deterministically without mutating vcam Transf
   expect(cam.position.z).toBeCloseTo(vcamPos.z, 3);
   engine.destroy();
 });
+
+test("OrbitCamera and PanCamera pointer drags produce identical world_hash across host viewport heights", () => {
+  const runOrbit = (viewportHeight: number) => {
+    const engine = start(
+      og.game({
+        systems: [...og.systems.cameras],
+        start(world: World) {
+          const hero = must(world.spawn({ name: "hero", position: { x: 0, y: 0, z: 0 } }));
+          must(world.insert(hero, og.OrbitCamera, {
+            target: { x: 0, y: 1, z: 0 },
+            distance: 6,
+            azimuth: 0,
+            polar: Math.PI / 2,
+            rotateSpeed: 1,
+          }));
+        },
+      }),
+    );
+    og.ui.previewViewport(engine.world, { ...og.ui.viewport(engine.world), width: 1280, height: viewportHeight });
+    expect(engine.advance(1).ok).toBeTrue();
+    engine.probe.input({ kind: "pointer", action: "down", x: 100, y: 100, button: "left" } as never);
+    expect(engine.advance(1).ok).toBeTrue();
+    engine.probe.input({ kind: "pointer", action: "move", x: 180, y: 140, button: "left" } as never);
+    expect(engine.advance(1).ok).toBeTrue();
+    const hash = (engine.probe.snapshot() as { hash: string }).hash;
+    const orbit = must(engine.world.get(engine.world.find("hero") as Entity, og.OrbitCamera));
+    engine.destroy();
+    return { hash, orbit };
+  };
+
+  const runPan = (viewportHeight: number) => {
+    const engine = start(
+      og.game({
+        systems: [...og.systems.cameras],
+        start(world: World) {
+          const cam = must(world.resource(og.Camera));
+          cam.orthographic = false;
+          cam.fov = 60;
+          cam.zoom = 1;
+          const rig = must(world.spawn({ name: "rig", position: { x: 0, y: 0, z: 0 } }));
+          must(world.insert(rig, og.PanCamera, {
+            dragButton: "right",
+            smoothTime: 0,
+            distance: 20,
+            pitch: Math.PI / 6,
+            yaw: 0,
+          }));
+        },
+      }),
+    );
+    og.ui.previewViewport(engine.world, { ...og.ui.viewport(engine.world), width: 1280, height: viewportHeight });
+    expect(engine.advance(1).ok).toBeTrue();
+    engine.probe.input({ kind: "pointer", action: "down", x: 100, y: 100, button: "right" } as never);
+    expect(engine.advance(1).ok).toBeTrue();
+    engine.probe.input({ kind: "pointer", action: "move", x: 160, y: 150, button: "right" } as never);
+    expect(engine.advance(1).ok).toBeTrue();
+    const hash = (engine.probe.snapshot() as { hash: string }).hash;
+    const pan = must(engine.world.get(engine.world.find("rig") as Entity, og.PanCamera));
+    engine.destroy();
+    return { hash, pan };
+  };
+
+  const orbit720 = runOrbit(720);
+  const orbit1080 = runOrbit(1080);
+  expect(orbit1080.orbit.azimuth).toBeCloseTo(orbit720.orbit.azimuth, 6);
+  expect(orbit1080.orbit.polar).toBeCloseTo(orbit720.orbit.polar, 6);
+  expect(orbit1080.hash).toBe(orbit720.hash);
+
+  const pan720 = runPan(720);
+  const pan1080 = runPan(1080);
+  expect(pan1080.pan.target.x).toBeCloseTo(pan720.pan.target.x, 6);
+  expect(pan1080.pan.target.z).toBeCloseTo(pan720.pan.target.z, 6);
+  expect(pan1080.hash).toBe(pan720.hash);
+});

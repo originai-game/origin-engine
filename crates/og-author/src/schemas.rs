@@ -15,6 +15,7 @@ pub fn engine_schemas() -> Vec<og_core::Schema> {
             "Vector3" | "Color" => FieldType::Vec3,
             "Quaternion" => FieldType::Quat,
             "Entity" | "Geometry" | "Material" | "Asset" | "Texture" => FieldType::U64,
+            "Ease" => FieldType::Ease,
             other => {
                 return serde_json::from_value(serde_json::Value::String(
                     match other {
