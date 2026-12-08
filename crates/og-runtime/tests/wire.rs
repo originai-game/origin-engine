@@ -201,7 +201,7 @@ fn delivery_dependencies_are_pinned_and_asset_identities_are_global() {
         duplicate.join("bundle.ogb"),
     )
     .unwrap();
-    let other = og_load_bundle(engine, duplicate.to_str().unwrap().into()).unwrap() as f64;
+    let other = og_load_bundle(engine, "duplicate".into()).unwrap() as f64;
     assert!(
         og_load_error(engine, other)
             .unwrap()

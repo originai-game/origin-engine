@@ -124,11 +124,13 @@ pub(super) fn poll(assets: &mut Assets, root: usize) {
             };
         }
         if !assets.required.contains_key(&i) {
-            let Payload::Bundle { bundle, dir } = &assets.entries[i].payload else {
+            let Payload::Bundle { bundle, .. } = &assets.entries[i].payload else {
                 continue;
             };
             let requirements = bundle.manifest().requires.clone();
-            let dir = dir.clone();
+            // Resolved from the entry's own path, not its joined directory:
+            // a dependency's entry is joined under the root like any other.
+            let dir = assets.entries[i].path.clone();
             let mut dependencies = Vec::new();
             let mut error = None;
             for requirement in &requirements {
@@ -151,8 +153,8 @@ pub(super) fn poll(assets: &mut Assets, root: usize) {
                     }
                 } else {
                     // Already-open manifests must match this pin as well.
-                    if matches!(assets.entries[j].payload, Payload::Bundle { .. }) {
-                        match read_pinned(&format!("{path}/{MANIFEST}"), &requirement.integrity) {
+                    if let Payload::Bundle { dir, .. } = &assets.entries[j].payload {
+                        match read_pinned(&format!("{dir}/{MANIFEST}"), &requirement.integrity) {
                             Fetch::Ready(_) => {}
                             Fetch::Pending => {
                                 active.remove(&i);
@@ -240,7 +242,8 @@ pub(super) fn reload(assets: &mut Assets) -> Result<(), String> {
     Ok(())
 }
 
-/// Resolve relative manifest paths for files and URLs, without filesystem I/O.
+/// Resolve relative manifest paths for files and URLs, without filesystem I/O:
+/// `dir` is the requiring bundle's entry path, so the result is one too.
 fn dependency_dir(dir: &str, file: &str) -> Result<String, String> {
     let Some(relative) = file.strip_suffix(MANIFEST) else {
         return Err(format!("invalid delivery manifest path {file:?}"));
