@@ -1,4 +1,4 @@
-// A test fixture, not a template (tests/fixtures/README.md): caves, a
+// A test fixture, not a template: caves, a
 // sinkhole and an arch carved into a cooked hill.
 import { defineProject } from "@origingame/engine/author";
 

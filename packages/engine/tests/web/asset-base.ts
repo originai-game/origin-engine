@@ -1,4 +1,4 @@
-// A package served from an asset base (docs/web-export.md §Asset base), in
+// A package served from an asset base, in
 // headless Chrome: a fixture is built with an asset base (webBuild's
 // `publish.assets`, as `og build --assets` gives it), its page served from
 // 127.0.0.1 and its cooked/ from a CDN on localhost (another origin, CORS

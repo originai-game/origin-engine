@@ -1,4 +1,4 @@
-// A test fixture, not a template (tests/fixtures/README.md): two composed
+// A test fixture, not a template: two composed
 // effects (type vfx), a hit and a heal, on a dark ground.
 import { defineProject } from "@origingame/engine/author";
 

@@ -1,4 +1,4 @@
-// Two composed effects (og.vfx, README.md) on a dark ground at dusk: a heal
+// Two composed effects (og.vfx) on a dark ground at dusk: a heal
 // on a target post and a heavy hit beside it. `heal` and `hit` spawn them.
 //
 //   og run tests/fixtures/vfx-hit --commands "0.5:heal;1.2:hit;3:quit"

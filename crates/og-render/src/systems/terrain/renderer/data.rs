@@ -499,8 +499,8 @@ impl TerrainRenderer {
             // The resident tiles' fades step once a tick since the last
             // frame, each once its parent has fully faded in, before this
             // frame's arrivals: a tile's fade is a function of the ticks
-            // since it arrived, never of the frames drawn (docs/design.md
-            // §2.4). A capture draws them settled and steps nothing.
+            // since it arrived, never of the frames drawn.
+            // A capture draws them settled and steps nothing.
             if !self.settled {
                 let per_tick = 1.0 / (scene.frame.tick_rate.max(1e-3) * FADE_SECONDS);
                 for _ in 0..fade_ticks {

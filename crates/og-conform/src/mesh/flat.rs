@@ -1,5 +1,5 @@
-//! Flat colour regions for a flat look's linear mesh textures (docs/art.md
-//! §2.3): a photograph held to `ArtPalette.maxColors` and `rampSteps` keeps
+//! Flat colour regions for a flat look's linear mesh textures:
+//! a photograph held to `ArtPalette.maxColors` and `rampSteps` keeps
 //! its high-frequency detail, so under the frame's bands and print it reads
 //! as speckle. The texture is abstracted into flat shapes the way image
 //! abstraction does it (Winnemöller, Olsen and Gooch 2006, "Real-time video

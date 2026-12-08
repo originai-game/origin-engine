@@ -1,5 +1,5 @@
 //! Footage: a checked `file.video` TS declaration naming an `.mp4`, `.webm` or `.mov`,
-//! cooked by `ffmpeg` (docs/design.md §2.9). A clip (the default, for
+//! cooked by `ffmpeg`. A clip (the default, for
 //! short loops) cooks to
 //!
 //! - `<id>`: an `og.Video` blob ([`format::VideoMeta`]: size, frames, fps,

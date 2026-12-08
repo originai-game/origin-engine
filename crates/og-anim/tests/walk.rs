@@ -1,4 +1,4 @@
-//! The determinism contract of `og.anim` (docs/design.md §2.4): 20 walkers
+//! The determinism contract of `og.anim`: 20 walkers
 //! with state machines, an additive layer, cross-fading players, planar root
 //! motion, blendshapes, 60 IK chains, 60 joint limits, 20 look-ats, 40
 //! foot locks and 20 spring bones for

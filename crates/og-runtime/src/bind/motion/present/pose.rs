@@ -297,8 +297,7 @@ pub(crate) fn palette(
     (!m.is_empty()).then_some(m)
 }
 
-/// The generated pose's layers, in priority order (`docs/design.md` §2.7,
-/// "Priorities"): the authored performance over the generated pose (the
+/// The generated pose's layers, in priority order: the authored performance over the generated pose (the
 /// reaction, the look, the hand contact on the head), then the feet planted
 /// on the generated contacts, which outrank both. A foot the reaction's own
 /// clip steps ([`Performance::stepping`]) is the clip's to move and is not

@@ -1,5 +1,5 @@
 //! The student and the decoder on the CPU, in f32 over PyTorch weight
-//! layouts: the engine's path (docs/design.md §2.7) and the one every other
+//! layouts: the engine's path and the one every other
 //! path is checked against.
 //!
 //! Every value is the same on every host: each sum runs in one fixed order

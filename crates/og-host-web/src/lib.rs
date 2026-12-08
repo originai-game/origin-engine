@@ -1,4 +1,4 @@
-//! Origin Engine web host (`docs/design.md` §2.2, §3.1): the binding symbols
+//! Origin Engine web host: the binding symbols
 //! of `crates/og-api/api/<module>.rs` as a wasm-bindgen module (`origin-engine.wasm`)
 //! over an `og_ecs::World` and the renderer. It runs inside a dedicated
 //! Worker; the main thread transfers it an OffscreenCanvas and pumps input
@@ -189,7 +189,7 @@ pub fn og_web_dev_refresh(engine: u32) -> Vec<u8> {
 }
 
 /// The WebGPU limits a crash report and a boot sample carry (field telemetry,
-/// docs/web-export.md §Source maps and telemetry; `shell/telemetry.ts` GPU_LIMITS), each with
+/// `shell/telemetry.ts` GPU_LIMITS), each with
 /// the device's value.
 const GPU_LIMITS: [&str; 14] = [
     "maxTextureDimension2D",
@@ -436,7 +436,7 @@ pub fn og_web_textures_deferred() -> u32 {
     og_render::textures_deferred()
 }
 
-/// Font-pack faces the locale's chain still waits for (docs/ui.md §3.4):
+/// Font-pack faces the locale's chain still waits for:
 /// the Worker draws the first frame again until none is left.
 #[wasm_bindgen]
 pub fn og_web_fonts_pending() -> u32 {

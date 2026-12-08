@@ -10,7 +10,7 @@
 //
 // A built page starts the Worker from its own file, audio-decoder.js (the
 // build writes `decoderSource()` there), so a Content-Security-Policy of
-// `worker-src 'self'` serves it (docs/web-export.md §Hosting); a host that
+// `worker-src 'self'` serves it; a host that
 // names no file gets it from a `blob:` URL of the same source. Where a
 // Worker cannot start (the constructor throws or the Worker fails to load)
 // no decoder runs and the engine decodes as it mixes.

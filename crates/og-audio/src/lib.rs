@@ -1,4 +1,4 @@
-//! Origin Engine audio (`docs/design.md` §2.7, phase 1 M6).
+//! Origin Engine audio (phase 1 M6).
 //!
 //! Two halves that only meet through the command stream:
 //!

@@ -1,5 +1,5 @@
 // The repository's binary assets live outside Git, in the platform's engine
-// asset store, addressed by their SHA-256 (docs/ci.md §The asset store). A
+// asset store, addressed by their SHA-256. A
 // directory that owns pinned files keeps an `og-assets.json` beside them:
 //
 //   { "files": [{ "path", "sha256", "size", "visibility": "public"|"private", "delivery"?: "on-demand", "source"?, "licence"? }] }

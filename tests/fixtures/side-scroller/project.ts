@@ -1,4 +1,4 @@
-// A test fixture, not a template (tests/fixtures/README.md): a night cave,
+// A test fixture, not a template: a night cave,
 // a knight run by a sprite animation graph, pixel terrain, 2D lights.
 import { defineProject } from "@origingame/engine/author";
 

@@ -2,7 +2,7 @@
 //! [--size WxH] [--out DIR | out.mp4 | out.webm] [--frames png|jpg] [--audio]
 //! [--contact-sheet COLS] [--jobs N] [--seed S] [--json] [--no-check]`
 //!
-//! The video producer (docs/design.md §2.9). The game runs headless on the
+//! The video producer. The game runs headless on the
 //! native host at its own tick (`packages/engine/src/node/render.ts`); the
 //! world is drawn once every `rate / fps` ticks (the fps must divide the
 //! tick rate, else the error names the nearest that do) and that frame is

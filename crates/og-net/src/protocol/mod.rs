@@ -1,4 +1,4 @@
-//! The external relay protocol, one JSON object per frame (docs/design.md §2.8).
+//! The external relay protocol, one JSON object per frame.
 //! The engine's host ABI instead uses host_transport.rs's typed OGWire
 //! contracts; native and web relay clients convert at their network edge.
 //!

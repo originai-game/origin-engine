@@ -19,7 +19,7 @@ pub(crate) struct State {
     /// Font paths of the active chain, as last applied to the UI.
     fonts: Vec<String>,
     warned: BTreeSet<String>,
-    /// The bundle's font packs (docs/ui.md §3.4), read once it is open
+    /// The bundle's font packs, read once it is open
     /// (`None`: not yet).
     packs: Option<Vec<og_i18n::FontPack>>,
     /// Packs loaded beyond the locale's own: a frame drew a character only

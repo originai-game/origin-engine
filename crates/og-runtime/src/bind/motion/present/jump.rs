@@ -12,8 +12,7 @@ pub(crate) const CATCH_UP: f32 = 3.0;
 /// shorter runs with no foot down are strides, not the jump.
 pub(crate) const MIN_FLIGHT: f32 = 0.4;
 
-/// While the simulation's current goal is a jump (`docs/design.md` §2.7,
-/// "Jumps"): the generated frames from the jump's start on are held in the
+/// While the simulation's current goal is a jump: the generated frames from the jump's start on are held in the
 /// agent's clip, and the frame drawn is the one [`flight::retime`] puts at
 /// the simulation's moment of the jump, reached at most [`CATCH_UP`] times
 /// the clip's rate. Until the clip has jumped it plays at its own rate. When

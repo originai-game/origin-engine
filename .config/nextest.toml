@@ -9,7 +9,7 @@
 # - the gate schedules GPU tests by GiB, not a fixed process count. It
 #   appends a profile.gpu override reserving the whole adapter by default.
 #   A measured smaller budget belongs in profile.gpu.overrides here as
-#   threads-required = ceil(peak MiB / 1024); see docs/ci.md §The GPU host.
+#   threads-required = ceil(peak MiB / 1024).
 
 # Determinism runs that step two worlds on two threads take two slots. The
 # 500-body pile reports, never asserts, its seconds, so it needs no more

@@ -1,4 +1,4 @@
-//! Meshlets (docs/design.md §2.6, the realism wave's R1, after
+//! Meshlets (the realism wave's R1, after
 //! three.js#35191's `MeshletDrawingPipeline`): a mesh cut into clusters of
 //! at most [`CLUSTER_TRIANGLES`] triangles, each level of detail its own
 //! clusters, culled one by one on the GPU.

@@ -1,4 +1,4 @@
-//! Shared worlds (IDL `shared`, docs/design.md §2.12) on the runtime, over
+//! Shared worlds (IDL `shared`) on the runtime, over
 //! og-shared's protocol and client view.
 //!
 //! The engine opens no socket. It queues ops for its host (`og_shared_take`:

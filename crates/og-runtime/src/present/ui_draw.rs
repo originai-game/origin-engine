@@ -1,4 +1,4 @@
-//! The assets an element draws with, `og.load.uiMaterial` (`docs/ui.md` §3.3), and their hot reload.
+//! The assets an element draws with, `og.load.uiMaterial`, and their hot reload.
 
 use crate::engine::engine;
 use crate::world::assets::handle;

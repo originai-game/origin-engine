@@ -1,4 +1,4 @@
-// The probe's request ring (docs/design.md §3.4): the shell calls the engine
+// The probe's request ring: the shell calls the engine
 // Worker without a postMessage hop. Two SharedArrayBuffer byte rings, one for
 // request frames (shell → Worker) and one for answer frames (Worker →
 // shell), each carrying JSON-RPC 2.0 text framed as a little-endian u32

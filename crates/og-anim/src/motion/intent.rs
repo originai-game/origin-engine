@@ -1,4 +1,4 @@
-//! The intent API (`docs/design.md` §2.7): game code says what each
+//! The intent API: game code says what each
 //! character should reach next, as a [`Goal`] (one to four target poses
 //! placed in the world), and [`Motion`] fills in the motion from the frames
 //! each character last generated, a span at a time, many characters in one

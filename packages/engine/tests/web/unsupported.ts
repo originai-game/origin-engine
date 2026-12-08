@@ -9,7 +9,7 @@
 // button a reload cannot help; the page threw nothing uncaught; the Worker
 // never started; and the Player heard the report: a `sample` with phase
 // `unsupported`, the reason, the browser and the device (field telemetry,
-// docs/web-export.md §Source maps and telemetry), then `fail` (`engine_start`, not
+// shell/telemetry.ts), then `fail` (`engine_start`, not
 // retryable), and never `ready`.
 //
 //   bun tests/web/unsupported.ts [--chrome <path>] [--evidence <dir>]

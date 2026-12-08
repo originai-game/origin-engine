@@ -20,7 +20,7 @@ pub struct EntityDesc {
     pub line: Option<u32>,
 }
 
-/// An entity's prefab origin (`docs/design.md` §2.5, prefabs): the prefab
+/// An entity's prefab origin (prefabs): the prefab
 /// placed (an index into [`SceneDesc::prefabs`]), the node's index in that
 /// prefab's own entity table, and the entity index of its instance's root.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

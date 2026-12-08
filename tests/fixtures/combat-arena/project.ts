@@ -1,4 +1,4 @@
-// A test fixture, not a template (tests/fixtures/README.md): og.systems.combat
+// A test fixture, not a template: og.systems.combat
 // playing a light-light-heavy combo into a dummy, with a dodge cancel.
 import { defineProject } from "@origingame/engine/author";
 

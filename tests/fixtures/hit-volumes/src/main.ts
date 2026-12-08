@@ -1,4 +1,4 @@
-// og.play (README.md): a walker spun about its feet half a radian a tick,
+// og.play: a walker spun about its feet half a radian a tick,
 // with an og.HitVolume on its left hand (og.BoneAttachment on hand.L), so
 // the hand moves farther in a tick than the volume is thick. Two thin
 // dummies (og.HurtVolume) and a thin wall collider stand on its hand's

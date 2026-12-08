@@ -1,4 +1,4 @@
-// og.shared's sessions in the engine Worker (docs/design.md §2.12). The page's
+// og.shared's sessions in the engine Worker. The page's
 // session provider (provider.ts SessionProvider) names the world server and a
 // token for each connection; the Worker opens the connection itself, so the
 // snapshots never cross the page.

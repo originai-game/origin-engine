@@ -1,4 +1,4 @@
-//! The shared-world protocol (docs/design.md §2.12): binary
+//! The shared-world protocol: binary
 //! messages, one per WebSocket binary frame (later one per WebTransport
 //! datagram or stream frame). The first byte names the message.
 //!

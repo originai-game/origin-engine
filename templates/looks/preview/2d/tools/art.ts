@@ -1,4 +1,4 @@
-// Makes the 2D preview scene's art (templates/looks/preview/README.md): for
+// Makes the 2D preview scene's art: for
 // each look and variant of preview.json's 2D entries and each beat of the
 // scene it has no art for yet, the look's art brief (packages/knowledge's
 // artBrief, in the variant) is sent to the origin gateway's image generator,
@@ -6,7 +6,7 @@
 // and the picture is cut to its subject and brought down to the size the
 // look's contract gives it (four source pixels per logical pixel for the
 // pixel looks, 128 per metre for the others, their tree line 64), into the look's art directory.
-// The cook then conforms it (docs/art.md §2.3).
+// The cook then conforms it.
 //
 //   bun templates/looks/preview/2d/tools/art.ts plan [name ...]               what is missing, with each prompt
 //   bun templates/looks/preview/2d/tools/art.ts make [--jobs N] [--only beat,beat] [--again] [name ...]

@@ -32,7 +32,7 @@ export interface FontPackLanguages {
 }
 
 /**
- * The pack a language is written in (docs/ui.md §3.4): the one naming the
+ * The pack a language is written in: the one naming the
  * tag itself, else its language; Chinese by script, so `zh-TW` takes the
  * traditional pack and never the simplified one. `undefined`: none ships.
  */

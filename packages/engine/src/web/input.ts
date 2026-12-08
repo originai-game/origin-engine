@@ -1,5 +1,5 @@
 // The input ring: the main thread writes page input into a SharedArrayBuffer
-// the engine Worker drains once per frame (docs/design.md §2.2). One slot is
+// the engine Worker drains once per frame. One slot is
 // 16 int32: kind, action, button, key length, x, y, deltaX, deltaY (as f32
 // bits), then up to 32 bytes of the key code; a pointer slot carries its
 // engine pointer id (0 the primary, 1 to 4 further touches) in word 8

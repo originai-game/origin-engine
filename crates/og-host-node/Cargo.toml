@@ -31,7 +31,7 @@ og-runtime = { path = "../og-runtime", default-features = false, features = ["fe
 # Not called here: naming og-physics as the workspace's test build selects
 # it as a member, so asking for it here gives og and the addon
 # the tests' build of og-physics and og-runtime instead of a second one
-# (docs/ci.md §Test binaries). The addon is native and ships both profiles.
+#. The addon is native and ships both profiles.
 og-physics = { path = "../og-physics" }
 og-render = { path = "../og-render" }
 og-probe = { path = "../og-probe", features = ["ws"] }

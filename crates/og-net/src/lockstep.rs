@@ -1,4 +1,4 @@
-//! Deterministic lockstep and rollback over a room (docs/design.md §2.10).
+//! Deterministic lockstep and rollback over a room.
 //!
 //! Every peer runs the whole simulation; what crosses the room is each
 //! player's input, one per tick, and a hash of the world now and then.

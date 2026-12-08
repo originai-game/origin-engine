@@ -11,7 +11,7 @@ use og_input::frame::InputFrame;
 pub(crate) struct UiFrame {
     /// The play surface in CSS px, as the host reports it.
     pub css: Viewport,
-    /// The og-ui unit it lays out in, CSS px (docs/ui.md §2.2).
+    /// The og-ui unit it lays out in, CSS px.
     pub unit: f32,
     /// The tick's input, in units.
     pub input: InputFrame,

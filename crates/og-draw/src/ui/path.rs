@@ -1,4 +1,4 @@
-//! Vector paths at run time (`docs/ui.md` §3.3): [`UiPath`], a kurbo
+//! Vector paths at run time: [`UiPath`], a kurbo
 //! `BezPath` of lines and quadratic and cubic Béziers that og-ui paints
 //! (an SVG `<path>`) with nothing cooked, so a path can change every frame
 //! (a chart, a morph, an imported animation's shapes).

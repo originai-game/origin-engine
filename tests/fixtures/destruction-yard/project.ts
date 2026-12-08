@@ -1,4 +1,4 @@
-// A test fixture, not a template (tests/fixtures/README.md): og.destruction
+// A test fixture, not a template: og.destruction
 // on a brick wall, a concrete pillar and a glass pane.
 import { defineProject } from "@origingame/engine/author";
 

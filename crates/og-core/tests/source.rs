@@ -435,7 +435,7 @@ const bothTags: TaggedSource = { equirect: "west.hdr", ktx2: "east.ktx2" };
         .args(["--ignoreConfig", "--strict", "--noEmit", "input.ts"])
         .current_dir(&dir)
         .output()
-        .expect("the pinned tsrs checker must be installed (docs/ci.md)");
+        .expect("the pinned tsrs checker must be installed");
     assert!(
         check.status.success(),
         "{}\n{}",

@@ -305,7 +305,7 @@ async function run(kind: Kind, isolate: boolean, pipelines: Pipelines, browser: 
 
 /**
  * The in-page host: the Stage overlay injected into a top-level engine page
- * (docs/web-export.md §The og-probe wire) posts to the page's
+ * posts to the page's
  * own window. A page told its own origin answers it; told another, it does not.
  */
 async function inPage(browser: Browser | Safari): Promise<void> {

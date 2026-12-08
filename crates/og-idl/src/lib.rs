@@ -1,5 +1,5 @@
 //! Origin Engine `og-idl`: the IDL (`crates/og-api/api/`), its model,
-//! validator and generators. See `docs/design.md` §3 for what the API is.
+//! validator and generators.
 //!
 //! The flow is [`read`] (text → validated [`Api`]) then [`generate`] (model →
 //! ignored build outputs under `packages/engine/` and the hosts' generated Rust).

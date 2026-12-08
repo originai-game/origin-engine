@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Prose references resolve. In the repository's guidance (AGENTS.md,
- * README.md, docs/*.md, the project template's AGENTS.md): relative links and
+ * README.md, the project template's AGENTS.md): relative links and
  * their anchors, and backticked repository paths (a gitignored, generated path
  * counts). In every tracked text file: a `docs/<f>.md §<n or title>` or
  * `AGENTS.md §<title>` citation names a heading of that file, by number or by
@@ -75,8 +75,8 @@ for (const doc of docs) {
   });
 }
 
-// `docs/ci.md §Lanes`, `` `docs/ui.md` §3.3 ``, `[UI](ui.md) §3.2` (inside
-// docs/), `design §2.4`, `AGENTS.md §Ownership`, also split across comment lines.
+// Citations (`docs/<doc>.md §Section`, `<doc> §2.4`, `AGENTS.md §Ownership`),
+// also split across comment lines: a doc that does not exist fails.
 const DOCS = new Set(tracked.filter(p => /^docs\/[^/]+\.md$/.test(p)).map(p => p.slice(5, -3)));
 const cite = /(?<![\w/.-])((?:\.\.\/)*(?:docs\/)?[\w-]+)(\.md)?`?\)? ?§ ?(?=([^§]{0,120}))/g;
 const citing = git("grep", "-lI", "§", "--", ".", ":!third_party", ":!packages/engine/changelog.json").split("\n").filter(Boolean);
@@ -97,7 +97,7 @@ for (const file of citing) {
     else if (name.startsWith("docs/")) target = name + ".md";
     else if (md && dirname(file) !== "." && existsSync(join(dirname(file), name + ".md")))
       target = normalize(join(dirname(file), name + ".md"));
-    // A bare name cites only in parentheses: "(design §2.7)", not "combat HUD design §4.1".
+    // A bare name cites only in parentheses: "", not "combat HUD design §4.1".
     else if (DOCS.has(name) && (md || text[m.index! - 1] === "(")) target = `docs/${name}.md`;
     else continue;
     if (!/^(docs\/[\w-]+\.md|AGENTS\.md)$/.test(target)) continue;

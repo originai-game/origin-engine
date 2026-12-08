@@ -1,4 +1,4 @@
-// og.systems.combat (README.md): a fighter with a blade (an og.HitVolume
+// og.systems.combat: a fighter with a blade (an og.HitVolume
 // in front of it) plays a light-light-heavy combo into a dummy with 40
 // health and 10 ticks of invulnerability after a hit, then a light it
 // dodges out of in recovery. Every number is here; the engine's systems

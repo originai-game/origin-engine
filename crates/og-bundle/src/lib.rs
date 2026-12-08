@@ -1,5 +1,5 @@
 //! Origin Engine `og-bundle`: the cooked bundle's blob formats and the
-//! runtime loaders that read what og-cook writes (`docs/design.md` §2.5).
+//! runtime loaders that read what og-cook writes.
 //! Hosts read `cooked/bundle.ogb` and its blobs through [`runtime::Bundle`]
 //! without depending on the cook; the container is og-blob's.
 //!

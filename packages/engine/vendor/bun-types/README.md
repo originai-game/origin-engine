@@ -1,7 +1,7 @@
 # bun:test declarations (vendored)
 
 `test.d.ts` is the `bun:test` module of npm `bun-types` at the version its
-first line names, pinned beside bun in docs/ci.md §Toolchain; `vendor/
+first line names, pinned beside bun in scripts/install-tools.sh; `vendor/
 expect-type/` is upstream's, unchanged (Apache-2.0, its licence in
 `index.d.ts`'s header). A playtest file (`*.og.ts`) imports
 `describe`, `test` and `expect` from it: a game's tsconfig names it in
@@ -12,5 +12,5 @@ The file's header lists every local patch and why a game's tsconfig needs
 it. To move bun: copy the new version's `test.d.ts` and
 `vendor/expect-type/`, keep the header with its version updated, reapply
 only the patches the new version still needs (type-check a playtest under
-the template's tsconfig without each), and move `BUN_VERSION` and the
-docs/ci.md row in the same commit.
+the template's tsconfig without each), and move `BUN_VERSION` in the same
+commit.

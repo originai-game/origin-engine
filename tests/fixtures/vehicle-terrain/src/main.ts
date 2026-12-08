@@ -3,8 +3,7 @@
 // "heightfield" collider), with a HUD speed readout (og.ui), a chase
 // camera that eases after the car, tyre smoke while the rear slides
 // (og.ParticleSystem) and skid marks (a ring of og.Decal), and an engine
-// tone whose pitch follows the speed (og.audio.createSound). README.md says
-// which tests read it.
+// tone whose pitch follows the speed (og.audio.createSound).
 //
 //   og run tests/fixtures/vehicle-terrain --commands "0.2:key_down:KeyW;2:key_down:KeyD;3:key_up:KeyD;3.5:quit"
 import { og, math, defineComponent, defineResource, defineSystem, f32, u32 } from "@origingame/engine";

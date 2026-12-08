@@ -1,5 +1,5 @@
-// The install test inside an InstaBox machine (docs/release.md §3 and §4
-// stage D): the development sandbox the platform's threads run on
+// The install test inside an InstaBox machine (release.sh verify
+// --instabox): the development sandbox the platform's threads run on
 // (dashboard.instabox.sh), checked the way an author's machine and the
 // linux-x64 container are, from the release archives.
 //
@@ -40,7 +40,7 @@ const CORE = flag("--core");
 const TEMPLATE = opt("--template") ?? "agent-browser"; // the one template the free plan creates from; a paid plan may name universal
 const MACHINE = opt("--machine");
 const KEEP = flag("--keep");
-const BUN_VERSION = "1.4.5"; // tests/install/Dockerfile's, docs/ci.md §Toolchain
+const BUN_VERSION = "1.4.5"; // tests/install/Dockerfile's, scripts/install-tools.sh's
 const HERE = dirname(new URL(import.meta.url).pathname);
 const PART = 8 << 20;
 const RUN_TIMEOUT_MS = 30 * 60_000;

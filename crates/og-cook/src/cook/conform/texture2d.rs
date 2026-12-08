@@ -1,11 +1,10 @@
-//! Conformance of 2D textures (docs/art.md §2.3, stream A2): every texture
+//! Conformance of 2D textures (stream A2): every texture
 //! a sprite, a flipbook, a tile set or a UI image draws is cooked to the
 //! project's art contract. The source image is never written; the pass
 //! puts the conformed image in the texture's `Source::conformed`, rewrites
 //! the in-memory text of the sheets whose cells it re-lays out, and adds
 //! the index texture (and the rotations and the asset's own palette) as
-//! sources of their own. og-cook's README (§Art conformance) is the
-//! contract of what it writes.
+//! sources of their own.
 //!
 //! Which textures: those a flipbook or a tile set names (cells: its frames
 //! or tiles), those a 2D rig, a UI style or a map's own tileset names (a
@@ -268,7 +267,7 @@ pub(super) fn uses(
     uses
 }
 
-/// What the texture `s` is to conformance (docs/art.md §2.3), and its own
+/// What the texture `s` is to conformance, and its own
 /// `conform` line: the one decision the cook and `og inspect art` share
 /// (`super::texture_roles`). Its own role wins (`conform ui`, `conform
 /// sprite`); then who names it (a UI style, a 2D rig or a map's own tile

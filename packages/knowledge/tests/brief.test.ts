@@ -1,4 +1,4 @@
-// The art brief (scripts/brief.ts, docs/art.md §2.2): the expected sizes and
+// The art brief (scripts/brief.ts): the expected sizes and
 // parameters below are worked out by hand from the looks' numbers (written
 // beside each), never read back from the code under test. The cases are
 // asymmetric: a 2D pixel style and a 3D shape style ask for different things

@@ -1,5 +1,5 @@
 // The release acceptance games' gameplay frames for the GPU review that
-// `scripts/release.sh promote --frames` attests (docs/release.md §3): on a
+// `scripts/release.sh promote --frames` attests: on a
 // machine with a hardware GPU, the 2D platformer (tests/acceptance/platformer)
 // and the 3D showcase/open-world (sky, clouds, terrain and models: the
 // scene NVIDIA's depth bug flattened) drawn by the release's own og, natively

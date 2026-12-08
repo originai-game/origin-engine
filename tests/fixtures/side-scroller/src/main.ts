@@ -1,4 +1,4 @@
-// A night cave (README.md): a hooded knight, a flipbook driven by a sprite
+// A night cave: a hooded knight, a flipbook driven by a sprite
 // animation graph, runs at a slime and slashes; the slash's hit frame blows
 // up the rock mound in front of it (og.PixelTerrain), throwing pieces. Torches
 // and a moon shaft light it (og.Light2D with soft shadows), og.Follow2D

@@ -1,4 +1,4 @@
-//! Local light shadows (`docs/design.md` §2.6): how many point, spot and
+//! Local light shadows: how many point, spot and
 //! rect lights cast shadows in one frame. Their views are tiles of the
 //! shadow atlas (`shadow_atlas.rs`): a spot light one, a point light six
 //! cube faces (those the camera can see drawn), a rect light one a side.

@@ -1,4 +1,4 @@
-//! The inspector's transform gizmo (docs/design.md §3.6): translate,
+//! The inspector's transform gizmo: translate,
 //! rotate and scale handles on the selected entity, in world or local
 //! space, at a constant size on screen, dragged by rays from the camera.
 //! No UI and no engine in it: the view, the handles, what a pointer hits

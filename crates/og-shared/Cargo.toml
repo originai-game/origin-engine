@@ -4,7 +4,7 @@ version = "0.1.1"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Origin Engine shared worlds (docs/design.md §2.12): the protocol, the interest grid, movement rules, token verifiers, `og world-server` and the load test's bots."
+description = "Origin Engine shared worlds: the protocol, the interest grid, movement rules, token verifiers, `og world-server` and the load test's bots."
 
 [features]
 # The server half: `og world-server`, its shard, verifiers, config and the
@@ -30,7 +30,7 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["std", "ring"], optional = true }
 webpki-roots = { version = "1", optional = true }
-# WebTransport (docs/design.md §2.12): datagrams for state, a stream for the rest.
+# WebTransport: datagrams for state, a stream for the rest.
 web-transport-quinn = { version = "0.13", default-features = false, features = ["ring"], optional = true }
 # The server's 4-byte connection ids (quinn does not re-export the generator).
 quinn-proto = { version = "0.11", default-features = false, optional = true }

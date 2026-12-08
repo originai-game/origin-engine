@@ -1,10 +1,10 @@
-// The provider contract (docs/design.md §2.8 Providers): what the page that
+// The provider contract: what the page that
 // hosts a game plugs in to answer og.platform and carry its rooms. A framing
 // host Player (shell/platform.ts, Player protocol 2) and the local document
 // (./platform-local.ts) are providers; so is a portal's, a store's or a
 // mini-game platform's adapter written outside the engine. Game code is
-// the same under each, and never chooses one: the page does
-// (docs/web-export.md §Providers).
+// the same under each, and never chooses one: the page does.
+//
 //
 // The rules every provider keeps: it owns every credential and URL (game
 // code names neither), the ids it hands back are opaque and scoped to the
@@ -23,7 +23,7 @@ import type { Result } from "./runtime/result.ts";
 /** The methods any host answers from its own storage: the store, the leaderboards, telemetry and the catalog. */
 export { CORE_ONLY_METHODS };
 
-/** Purchases, ads, achievements, the player, friends, invites and share (docs/design.md §2.8). */
+/** Purchases, ads, achievements, the player, friends, invites and share. */
 export { SERVICE_METHODS };
 
 /** The methods any store or portal can answer: the core vocabulary — the core-only methods plus the service methods. */
@@ -251,7 +251,7 @@ export const ROOM_MAX_MESSAGE = 64 * 1024;
 export const ROOM_MAX_ENGINE_MESSAGE = 16 << 20;
 
 /**
- * What carries og.platform's rooms (docs/design.md §2.8): the engine's ops in, its events out,
+ * What carries og.platform's rooms: the engine's ops in, its events out,
  * in order. Per sender, messages arrive in the order sent and a `peer_left` after the last of
  * them (lockstep rests on it); a `send` marked `unreliable` may be dropped or overtake others.
  * A refused op is an `error` event naming it.
@@ -307,7 +307,7 @@ function validWebTransport(wt: unknown): wt is SessionWebTransport {
 }
 
 /**
- * What hosts og.shared's sessions (docs/design.md §2.12): asked once per connection, it names
+ * What hosts og.shared's sessions: asked once per connection, it names
  * the world server and a token for it. The engine opens the connection itself (a WebSocket from
  * its Worker) and speaks the world server's protocol over it; the provider owns every URL and
  * credential, so game code is the same under a self-hosted server and a platform's.
@@ -338,7 +338,7 @@ const pageFetch = (url: string, init: { method: string; credentials: string; hea
   (globalThis as unknown as { fetch: (u: string, i: typeof init) => Promise<{ readonly status: number; readonly ok: boolean; json(): Promise<unknown> }> }).fetch(url, init);
 
 /**
- * A game's own token endpoint (self-hosting, docs/web-export.md §Providers): each connection
+ * A game's own token endpoint (self-hosting): each connection
  * POSTs the request as JSON to `url` with the page's cookies and takes `{ url, token }` back
  * (and `webtransport`, as SessionAnswer's, when the server serves it). The
  * endpoint signs a short-lived token for its own player with the world server's secret

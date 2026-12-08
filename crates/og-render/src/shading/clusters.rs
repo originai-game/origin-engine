@@ -1,4 +1,4 @@
-//! Forward+ clustered lighting (`docs/design.md` §2.6).
+//! Forward+ clustered lighting.
 //!
 //! The view is cut into [`CLUSTER_GRID`] clusters: 16 × 9 screen tiles,
 //! each split into 24 slices of view depth (logarithmic between the

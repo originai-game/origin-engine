@@ -1,4 +1,4 @@
-//! A native style pack (docs/ui.md §3.2). A
+//! A native style pack. A
 //! pack is a Tailwind theme, the class strings its components' slots
 //! append, and the fonts, icons and sounds it ships. Packs lay over one
 //! another as layers: the engine's default pack (generated from the design

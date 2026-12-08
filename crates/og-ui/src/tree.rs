@@ -267,7 +267,7 @@ pub struct Tree {
     text_scale: f32,
     /// Characters text was laid out with that no face has, each once,
     /// until [`Tree::take_missing`]: the host loads a font pack that
-    /// covers them (docs/ui.md §3.4), and the text draws in it once it is
+    /// covers them, and the text draws in it once it is
     /// in the collection.
     missing: Vec<char>,
     /// What the host logs once ([`Tree::take_warnings`]), and the nodes

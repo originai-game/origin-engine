@@ -287,7 +287,7 @@ impl Ui {
         self.spans.build_allocations = allocations() - a0;
     }
 
-    /// An op batch of the TS renderer (docs/ui.md §7), applied to
+    /// An op batch of the TS renderer, applied to
     /// the tree now: the first one makes the tree, so a mount pays for its
     /// build while the game loads. Layout subscribers measure here so their
     /// resulting ops settle in the TS flush loop before painting. The reply
@@ -528,19 +528,18 @@ impl Ui {
         layout_settings(tree, engine, &frame, settings.text_scale);
         tree.set_time(time, settings.reduced_motion);
         // The `<Effect>` nodes step to the tick's number, and one that
-        // waits for what it plays reads it from the loaded ones
-        // (docs/ui.md §3.3).
+        // waits for what it plays reads it from the loaded ones.
         tree.set_tick(tick, tps);
         if tree.wants_effects() {
             for line in tree.resolve_effects(effects) {
                 warnings.push(format!(
-                    "og.ui: an <Effect>'s `{line}` does not draw in the UI: its emitters (shape, emission, motion and look over life), flipbooks, glows, sounds, shakes and events do (docs/ui.md §3.3)"
+                    "og.ui: an <Effect>'s `{line}` does not draw in the UI: its emitters (shape, emission, motion and look over life), flipbooks, glows, sounds, shakes and events do"
                 ));
             }
         }
         tree.set_cover(cover, settings.reduced_motion);
-        // Anchored nodes where the tick's camera sees their entity or point
-        // (docs/ui.md §2.2), and whether drawn geometry stands in
+        // Anchored nodes where the tick's camera sees their entity or point,
+        // and whether drawn geometry stands in
         // front of the ones that ask; none without a camera or a world.
         let (w, h) = (v.width, v.height);
         tree.set_world_view(view);

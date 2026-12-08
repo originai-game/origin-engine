@@ -5,7 +5,7 @@
 //! scripts are written without spaces. The engine links none of them: the
 //! cook copies a dictionary out of ICU's compiled data ([`compiled`]) into
 //! an output of a font pack (`<pack>#<dictionary>`, which its index lists)
-//! for each shipped locale that needs it (docs/ui.md §3.4), and the runtime
+//! for each shipped locale that needs it, and the runtime
 //! installs it once it has landed ([`SegmenterRegistry::install_dictionary`]
 //! or [`install`]).
 //!

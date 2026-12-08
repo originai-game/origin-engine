@@ -1,7 +1,7 @@
 // ------------------------------------------------------- the auto-rig's parts
 
 /**
- * The auto-rig's templates (docs/art.md §2.8): a `type rig2d` with `parts`
+ * The auto-rig's templates: a `type rig2d` with `parts`
  * (a layered PSD or a folder of PNGs) and one of these is rigged by the cook.
  */
 export const RIG_TEMPLATES = ["humanoid-side", "humanoid-front", "quadruped", "creature"] as const;
@@ -16,7 +16,7 @@ export interface RigPart {
   readonly layer: string;
   /** Whether the cook refuses the art without it. */
   readonly required: boolean;
-  /** `l` or `r` for a part with a side (docs/art.md §2.8 says what each side is per template), else null. */
+  /** `l` or `r` for a part with a side, else null. */
   readonly side: "l" | "r" | null;
   /** The bone its pixels follow, named for the part; a chain's next bones are `<bone>-2`, `<bone>-3`, ... */
   readonly bone: string;
@@ -157,7 +157,7 @@ const RIG_PARTS = {
 const JOINT_WORDS: Readonly<Record<RigJoint, string>> = { top: "its top", bottom: "its bottom", centre: "its middle", near: "where they meet" };
 
 /**
- * The parts of an auto-rig template (docs/art.md §2.8), back to front: each
+ * The parts of an auto-rig template, back to front: each
  * one's layer name, whether the cook needs it, its side, the bone it drives
  * and the rule that places its joint. Pure; throws naming the four
  * templates for any other name.

@@ -1,4 +1,4 @@
-//! Presentation state stepped by the tick (docs/design.md §2.4): what the
+//! Presentation state stepped by the tick: what the
 //! frames draw that depends on the ticks before the drawn one, kept here as
 //! each tick starts, whether or not a frame is drawn, so a frame and a
 //! capture are functions of the world and this state, never of how many

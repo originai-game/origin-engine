@@ -861,7 +861,7 @@ pub(crate) fn cook_primitive(
         })
         .collect();
     let mut sources: Vec<u32> = (0..positions.len() as u32).collect();
-    // The art contract (docs/art.md §2.3, `conform::mesh`): the vertices
+    // The art contract (`conform::mesh`): the vertices
     // made to meet it before they are welded.
     let conformed = match &opts.conform {
         Some(c) if c.applies(src) => {

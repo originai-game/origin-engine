@@ -1,5 +1,5 @@
 // A Rust panic inside a lane, in headless Chrome: the page must show the
-// crash, not hang (docs/web-export.md §The shell). The lane-panic fixture
+// crash, not hang. The lane-panic fixture
 // (160 skinned walkers, so every tick's animation evaluation splits across
 // the lanes pool: more than two of og-anim's 64-skeleton grains) is
 // built with `og build --publish`'s web half and served with its COOP/COEP,
@@ -70,7 +70,7 @@ function workerSession(browser: Browser, page: Page): Promise<string> {
     const off = browser.on((method, params, session) => {
       if (session !== page.session || method !== "Target.attachedToTarget") return;
       const info = params["targetInfo"] as { type: string; url: string };
-      // A publish build serves it content-hashed, game.<hash>.js (docs/web-export.md §Output layout).
+      // A publish build serves it content-hashed, game.<hash>.js.
       if (info.type === "worker" && /\/game(\.[0-9a-f]+)?\.js/.test(info.url)) {
         clearTimeout(timer);
         off();

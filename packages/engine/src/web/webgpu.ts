@@ -28,7 +28,7 @@ export function webGpuAbsent(): string | null {
  * core adapter wherever it has one. Chrome on a Linux host with an NVIDIA GPU
  * answers a request without a power preference null and one with it the GPU.
  * It asks once, so call it where the page needs the answer, not as it loads
- * (docs/ci.md §The GPU host), and off the page's main thread.
+ *, and off the page's main thread.
  */
 export async function webGpuMissing(lowPower: boolean): Promise<string | null> {
   const absent = webGpuAbsent();

@@ -4,7 +4,7 @@
 use super::*;
 
 /// `rigParts` of @origingame/create-game (the knowledge package's
-/// scripts/brief.ts, docs/art.md §2.8) carries each template's parts as
+/// scripts/brief.ts) carries each template's parts as
 /// data between its `rig-parts` markers: every part, with the fields the
 /// cook rigs it by, and the template's `sides`, equal to these templates,
 /// so neither changes without the other.

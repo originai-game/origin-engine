@@ -61,7 +61,7 @@ impl Renderer {
         // W6: where the near plane crosses a surface the frame is the air's,
         // the waterline pass fogging what lies under it (water.rs).
         // A scene without water asks nothing of the 3D world's engine
-        // module (docs/web-export.md §Modules).
+        // module.
         let line = (!scene_water.is_empty())
             .then(|| {
                 water::waterline(

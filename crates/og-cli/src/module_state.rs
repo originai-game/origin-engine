@@ -1,4 +1,4 @@
-//! State a game keeps outside the world (docs/design.md §2.4): a game
+//! State a game keeps outside the world: a game
 //! file's module-scope `let` or `var` written from a function, or a
 //! module-scope `const` container (`[]`, `{}`, `new Map`, `new Set`, a typed
 //! array) mutated from one, lives in the JS module, not in the world

@@ -497,7 +497,7 @@ mod web {
 
     /// Puts the open scene's frame through colour vision `vision` (`none`
     /// takes the filter off) corrected or simulated (`filter`), as
-    /// UiDesc.colorVision does (docs/ui.md §3.2).
+    /// UiDesc.colorVision does.
     #[wasm_bindgen]
     pub fn og_gfx_color_filter(vision: String, filter: String) -> Result<(), JsValue> {
         let f = color_filter(&vision, &filter)?;

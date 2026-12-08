@@ -6,7 +6,6 @@
 // passes on to og.platform; without one, or
 // where the Player answers no such method, the browser's own storage answers
 // (../src/platform-local.ts over localStorage). The mapping:
-// docs/web-export.md §Platform services.
 //
 //   store.get/set/list   store.get / store.set / store.list, each key with its
 //                        own revision: og.platform's revision N sends
@@ -25,15 +24,15 @@
 //   point                point.award { reason, amount } → { granted, balance }
 //   ai.mark              ai.mark { kind, label, model? } → { marked }
 //   rooms                room.create { name?, capacity? }, room.join { room, name? },
-//                        room.leave {}, room.send { to?, channel?, data? | bytes? }
-//                        (docs/design.md §2.8): a result only acknowledges
+//                        room.leave {}, room.send { to?, channel?, data? | bytes? }:
+//                        a result only acknowledges
 //                        (a failed one becomes the engine's `error` event); every
 //                        room event arrives as a pushed `room` message in the
 //                        engine's own shape (joined, peer_joined, peer_left,
 //                        message, left), in order. A Player without room.join
 //                        carries no rooms: roomInfo's host is `none`.
-//   purchases, ads,      the same method names and arguments (docs/web-export.md,
-//   achievements, the    Platform services): purchase.products/buy/entitlements/consume, ad.ready/
+//   purchases, ads,      the same method names and arguments:
+//   achievements, the    purchase.products/buy/entitlements/consume, ad.ready/
 //   player, friends,     show, achievement.unlock/progress/list, player.get,
 //   invites, share       friends.list, invite.send/list, share; each only where the
 //                        hello lists it, otherwise `unavailable` (never the browser's
@@ -263,7 +262,7 @@ export const HELLO_WAIT_MS = 1500;
 const ROOM_OPS: Record<string, string> = { create: "room.create", join: "room.join", leave: "room.leave", send: "room.send" };
 
 /**
- * The Player's rooms (docs/design.md §2.8), or null for a Player that has none. Ops go
+ * The Player's rooms, or null for a Player that has none. Ops go
  * to it in order without waiting (a send never waits for a join's answer: the Player queues
  * them); `push` takes the events it pushes. A refused op becomes an `error` event naming it.
  */
@@ -298,8 +297,8 @@ export function playerRooms(player: PlayerLink): (RoomHost & { push(event: Recor
 }
 
 /**
- * The providers the page named (`play({ provider })`, else `window.__OG_PROVIDER`;
- * docs/web-export.md §Providers), checked: a part that is not a provider is left out with a
+ * The providers the page named (`play({ provider })`, else `window.__OG_PROVIDER`),
+ * checked: a part that is not a provider is left out with a
  * line for the page's log, a rooms URL becomes relayRooms(url), and in a publish build a
  * `local` platform provider answers the platform services `unavailable` (a published page
  * never fakes a purchase). Each part named takes the place of the browser's storage (the

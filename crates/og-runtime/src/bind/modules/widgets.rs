@@ -4,8 +4,8 @@
 /// drawn by the paint pass at the UI's layer (og-render ui/paint.rs), taken
 /// when it is newer.
 pub(crate) fn emit(rs: &mut super::extract::RenderState) {
-    // The player's colour vision filter over the whole frame (docs/ui.md
-    // §3.2), whether or not the UI draws anything this frame.
+    // The player's colour vision filter over the whole frame,
+    // whether or not the UI draws anything this frame.
     rs.scene.look.color_filter = rs.color_filter;
     if let Some(next) = rs.ui.as_mut() {
         if next.paint.generation > rs.scene.ui.paint.generation {

@@ -1,7 +1,6 @@
 # The shared fonts, icons and sounds: licences
 
-Fonts and icon sheets the generated seed styles draw with (`og add style`,
-docs/ui.md §3.3). They came from the paper and neon packs, which were
+Fonts and icon sheets the generated seed styles draw with (`og add style`). They came from the paper and neon packs, which were
 folded into storybook and cyber (the owner, 2026-11-02); this directory is
 not a style.
 
@@ -10,7 +9,7 @@ not a style.
 | `ink-icons.png` | CC0 1.0 | self-made by the Origin Engine authors: the kit's 32 icons (`templates/ui-kit/tools/make-assets.py`) restyled in ink by `templates/ui-kit/tools/make-styles.py` (deterministic) |
 | `glow-icons.png` | CC0 1.0 | self-made: the same icons restyled as glowing tubes by the same script |
 | `*.ogt` | CC0 1.0 | import settings written by the same script |
-| `icons/game.ts`, `icons/game-names.ts`, `icons/README.md`, `icons/game/*.svg` of the hero and CC0 control/domain icons | CC0 1.0 | self-made by the Origin Engine authors: drawn by `templates/tools/make-game-icons.ts` (deterministic); no generated raster is shipped |
+| `icons/game.ts`, `icons/game-names.ts`, `icons/game/*.svg` of the hero and CC0 control/domain icons | CC0 1.0 | self-made by the Origin Engine authors: drawn by `templates/tools/make-game-icons.ts` (deterministic); no generated raster is shipped |
 | `icons/game/*.svg`, the other icons | CC BY 3.0 (`third_party/game-icons/LICENSE`) | game-icons.net (github.com/game-icons/icons), each icon's author in `third_party/game-icons/ICONS.md`; paths scaled to the 24-unit grid and the background square dropped by the same script. Credited by the engine's credits (`engineCredits`) |
 | `fx/*.png` | CC0 1.0 | self-made: the UI effects' particle textures, drawn by `templates/tools/make-fx-art.ts` (deterministic) |
 | `sfx/default/*.ogg` | Engine licence | Generated for the engine with origin's `generate_sfx` (ElevenLabs text-to-sound, model eleven_text_to_sound_v3) under the Origin platform's commercial account; the prompts and each original's media id are in `templates/tools/master-ui-sounds.ts`, which trims, fades, levels and encodes them (deterministic). No third-party recording is included. |

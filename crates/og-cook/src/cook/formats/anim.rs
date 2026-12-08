@@ -1031,7 +1031,7 @@ fn cook_with(
             30.0
         });
         let rate = rate.clamp(1.0, 120.0);
-        // The art contract's motion (docs/art.md §2.3, `conform::mesh`):
+        // The art contract's motion (`conform::mesh`):
         // sampled at its step rate and held from pose to pose.
         let (rate, step) = match mesh.conform.as_ref().and_then(|c| c.motion.as_ref()) {
             Some(m) => {

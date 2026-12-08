@@ -1,4 +1,4 @@
-// The provider contract (src/provider.ts, docs/design.md §2.8 Providers):
+// The provider contract (src/provider.ts):
 // its vocabulary is the IDL's — platform.rs's list constants, generated into
 // src/generated/vocabulary.ts by `og api gen` (`og api check` holds the
 // generated files to the IDL) and re-exported by provider.ts. The providers

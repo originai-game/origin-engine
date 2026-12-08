@@ -93,7 +93,7 @@ pub trait AnimationEnvironment: Send + Sync {
     }
 }
 
-/// The renderer side of the palette contract (`README.md` §Palette). The
+/// The renderer side of the palette contract. The
 /// host extracts every animated entity's output into its render scene
 /// through this; og-render's skinning input implements it.
 pub trait PaletteSink {
@@ -732,8 +732,8 @@ pub fn install(world: &mut World) -> Result<AnimationSystem> {
 
 /// Where a player whose own `stepFps` is 0 takes its stepped playback
 /// from: an `f32` field of a resource, read every tick inside the system
-/// (og-runtime's `ArtMotion.stepFps` under a project's art contract,
-/// docs/art.md §2.4), so it follows the world as a look changes it and a
+/// (og-runtime's `ArtMotion.stepFps` under a project's art contract),
+/// so it follows the world as a look changes it and a
 /// replay or restore sees what the tick saw. The component is never
 /// written with it.
 #[derive(Clone, Debug, PartialEq, Eq)]

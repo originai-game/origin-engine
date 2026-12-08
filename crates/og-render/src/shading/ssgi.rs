@@ -1,4 +1,4 @@
-//! Screen-space global illumination (`docs/design.md` §2.6): the ambient
+//! Screen-space global illumination: the ambient
 //! occlusion pass's place in the frame, before the main pass
 //! (`FramePass::Ao` drawing `fs_ssgi`, `ssgi.wgsl` after `fxpost.wgsl`).
 //!

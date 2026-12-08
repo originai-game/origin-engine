@@ -1,4 +1,4 @@
-// The built-in UI materials (UiBuiltin, docs/ui.md §3.3), after
+// The built-in UI materials (UiBuiltin), after
 // ui_common.wgsl and ui_material.wgsl: one `material` that switches on the
 // paint group's built-in. Parameters are its four vectors a, b, c, d; time
 // is the UI clock.

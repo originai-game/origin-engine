@@ -944,8 +944,8 @@ pub(crate) const CREATED: &[fn(&Engine, &og_api::wire::EngineCreateOptions)] = &
 /// GameDesc.start waits while one of these holds, as it waits for the
 /// first scene.
 pub(crate) const HOLD_START: &[fn(&Engine) -> bool] = &[
-    // The locale's font-pack faces, which the web fetches after the boot
-    // (docs/ui.md §3.4): an og.load.font of one in start finds it, and
+    // The locale's font-pack faces, which the web fetches after the boot:
+    // an og.load.font of one in start finds it, and
     // the first frame needs them anyway.
     i18n::faces_pending,
 ];

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The perf suite (docs/ci.md §Reference frames; `make perf`): og-tests' frame
+# The perf suite (`make perf`): og-tests' frame
 # times (crates/og-tests/perf/<tier>-<adapter>/), perf profile, each
 # against this machine's committed baseline with a 15 % tolerance; and the
 # wall-clock room stall (packages/engine/tests/rooms.test.ts). The

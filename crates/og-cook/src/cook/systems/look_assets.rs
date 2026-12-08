@@ -51,7 +51,7 @@ pub const PRESETS: &[(&str, &str)] = &[
 /// No built-in variants. A view is a camera/drawing choice, not a look layer.
 pub const VARIANT_LAYERS: &[(&str, &str, &str)] = &[];
 
-/// The moods' layers (`templates/looks/moods/`, docs/art.md §2.10), compiled
+/// The moods' layers (`templates/looks/moods/`), compiled
 /// into the cook: `(mood, None)` is the layer for every style; a keyed entry
 /// replaces it for one preset or `<slug>.<variant>`.
 pub const MOOD_LAYERS: &[(&str, Option<&str>, &str)] = &[

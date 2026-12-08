@@ -1,4 +1,4 @@
-//! The IDL's `platform` module (docs/design.md §2.8): calls game code makes
+//! The IDL's `platform` module: calls game code makes
 //! by method name, answered by the host. A call is queued with a request
 //! number; the host takes the queue (`og_platform_take`), answers each call
 //! (`og_platform_answer`: the web shell through the Player, the native host

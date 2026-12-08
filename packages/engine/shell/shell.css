@@ -1,4 +1,4 @@
-/* The player shell (docs/web-export.md): one ink surface, the canvas laid out
+/* The player shell: one ink surface, the canvas laid out
    by the shell (letterbox or fill), the boot splash, the play gate, the error
    card, the install hint and the "made with" badge. Tokens: brand/tokens.css. */
 html, body {

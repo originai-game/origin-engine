@@ -1,4 +1,4 @@
-// The motion-feet fixture course (README.md): the strider jumps with an og.CharacterController (a
+// The motion-feet fixture course: the strider jumps with an og.CharacterController (a
 // running jump, then up onto a 0.4 m ledge); the stout without one (in
 // place, then forward). The simulation owns every arc; the model draws it.
 import { og } from "@origingame/engine";

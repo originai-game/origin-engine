@@ -1,4 +1,4 @@
-//! Origin Engine's gfx scenes (`docs/ci.md` §Reference frames): every scene
+//! Origin Engine's gfx scenes: every scene
 //! is declared in [`registry`] beside its builder, the reviewed ones under
 //! [`review`] and the timed-only ones in [`perf`], standing in the shared
 //! sets of [`stage`]. [`harness`] renders a scene headless at a fixed size

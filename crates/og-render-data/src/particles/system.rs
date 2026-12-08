@@ -166,8 +166,8 @@ pub struct ParticleTick {
 /// steps a system through the ticks it has not drawn from these, not from
 /// the frame's system alone, so its particles are a function of the ticks:
 /// the same after a frame on every tick, after ticks stepped without frames
-/// and after a restore that brought the history back (docs/design.md §2.4,
-/// presentation). Presentation state: never the world's.
+/// and after a restore that brought the history back.
+/// Presentation state: never the world's.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ParticleHistory {
     pub(crate) ticks: std::collections::VecDeque<ParticleTick>,

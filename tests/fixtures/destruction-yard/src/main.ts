@@ -1,5 +1,5 @@
 // The destruction yard: og.destruction on three props on a static slab,
-// broken on fixed beats (README.md). A brick wall blown at its foot keeps two
+// broken on fixed beats. A brick wall blown at its foot keeps two
 // piers, a concrete pillar struck at its middle falls onto its stump, and a
 // glass pane hit by an iron ball is all shards.
 //

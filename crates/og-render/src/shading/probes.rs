@@ -1,4 +1,4 @@
-//! Reflection probes (`docs/design.md` §2.6): a box of the world whose
+//! Reflection probes: a box of the world whose
 //! reflections come from a cube captured at a point inside it rather than
 //! from the environment map.
 //!

@@ -1,6 +1,6 @@
 #![og::part(ui)]
 
-/// The pointer's shape over an element (CSS cursor's keywords, CSS UI 4 §5.1, docs/ui.md §2), inherited by its subtree.
+/// The pointer's shape over an element (CSS cursor's keywords, CSS UI 4 §5.1), inherited by its subtree.
 pub enum Cursor {
     /// Its parent's; with none set above it, a text control's I-beam, a draggable element's open hand (closed while dragged), a link's hand, else the arrow.
     auto,

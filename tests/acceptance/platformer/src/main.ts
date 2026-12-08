@@ -1,4 +1,4 @@
-// A release acceptance game (docs/release.md §3): a pixel-look platformer.
+// A release acceptance game: a pixel-look platformer.
 // A tilemap at map unit 8 whose tileset reads a chroma-keyed flipbook's
 // #sheet, every tile colliding over its whole cell; a backdrop og.Sprite
 // behind it; a layered og.Vfx glow in front of both; a runner og.Follow2D

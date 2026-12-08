@@ -23,7 +23,7 @@
 //! `hello` requires the exact engine build identity. `ui` and `ui_act`
 //! (`src/probe/semantic.rs`) drive the UI by its accessibility tree. The
 //! members are declared in `crates/og-api/api/commands.rs` and `probe.rs`;
-//! the browser side of the wire is `docs/web-export.md` §The og-probe wire.
+//! the browser side of the wire is `packages/engine/shell/wire.ts`.
 
 // What only the compiled-out members read is unused in a publish build.
 #![cfg_attr(feature = "publish", allow(dead_code, unused_imports))]

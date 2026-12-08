@@ -423,7 +423,7 @@ const TIMED_SLICES: u32 = 64;
 /// The device's rate before any slice was timed, and where the device has
 /// no timestamp queries (a publish build, a virtual GPU): FLOP a
 /// millisecond, 1 TFLOP/s, between the M4 Pro's 1.7 and the satellite's
-/// 0.5 at large batches (`og-motion`'s README).
+/// 0.5 at large batches.
 const FIRST_RATE: f64 = 1.0e9;
 
 /// Timestamp queries around each slice's pass, where the device has them.

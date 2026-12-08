@@ -1,7 +1,6 @@
 // Writes the game's assets/ from the generated art in art/generated/ (both
 // pinned in og-assets.json; neither is in Git). The images were generated
-// with origin's generate_image (gpt-image-2.6) on a flat magenta ground;
-// art/README.md lists their prompts.
+// with origin's generate_image (gpt-image-2.6) on a flat magenta ground.
 //
 //   bun art/prepare.ts            (from showcase/pixel-2d)
 //

@@ -1,5 +1,5 @@
-// Source maps: a game's stack back to its TypeScript (docs/web-export.md
-// §Source maps). `og build` writes a map beside each bundle it makes
+// Source maps: a game's stack back to its TypeScript.
+// `og build` writes a map beside each bundle it makes
 // (`game.js.map`, `play.js.map`; a publish build under `sourcemaps/`, which
 // is never served), and this module is what reads them: the player shell
 // maps a dev page's crash card with it, and the platform maps a stored crash
@@ -179,8 +179,7 @@ export function fileOf(location: string): string {
 
 /**
  * A file name without the content hash a publish build names it by
- * (`game.3f2a9c1e04b7.js` → `game.js`; docs/web-export.md §Output
- * layout); any other name as it is.
+ * (`game.3f2a9c1e04b7.js` → `game.js`); any other name as it is.
  */
 export function unhashed(file: string): string {
   return file.replace(/\.[0-9a-f]{12}(\.[A-Za-z0-9]+)$/, "$1");

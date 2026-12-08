@@ -1,4 +1,4 @@
-//! Mesh levels of detail (docs/design.md §2.6): which of a model's cooked
+//! Mesh levels of detail: which of a model's cooked
 //! levels to draw, from how far each level's error would show on the
 //! screen.
 //!

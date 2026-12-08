@@ -130,7 +130,7 @@ pub struct Report {
     /// a Tiled map's custom property the importer does not read.
     pub warnings: Vec<String>,
     /// What the art contract changed in each asset it conformed, and every
-    /// asset that opted out (docs/art.md §2.3), by asset id.
+    /// asset that opted out, by asset id.
     pub conform: Vec<conform::ConformEntry>,
     pub elapsed_ms: f64,
     /// Each stage of the cook in the order it ran, with its time: `index`
@@ -328,7 +328,7 @@ impl Report {
             s.push_str(&format!("- `{i}`: not an asset, ignored\n"));
         }
         if !self.conform.is_empty() {
-            s.push_str("\n## The art contract\n\nWhat conforming to the project's look changed, and what opted out (docs/art.md §2.3).\n\n| asset | | what |\n|---|---|---|\n");
+            s.push_str("\n## The art contract\n\nWhat conforming to the project's look changed, and what opted out.\n\n| asset | | what |\n|---|---|---|\n");
             for e in &self.conform {
                 s.push_str(&format!(
                     "| {} | {} | {} |\n",

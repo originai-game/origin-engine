@@ -1,4 +1,4 @@
-// The AudioWorklet that plays the engine's mix (docs/design.md §2.2, §2.7;
+// The AudioWorklet that plays the engine's mix (§2.7;
 // crates/og-audio/src/lib.rs). The mixer runs in the engine Worker;
 // this processor only copies its PCM to the output, from a SharedArrayBuffer
 // ring when the page is cross-origin isolated, else from chunks posted on a

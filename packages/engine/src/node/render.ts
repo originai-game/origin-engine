@@ -1,4 +1,4 @@
-// `og render` on the native host (docs/design.md §2.9): the game run
+// `og render` on the native host: the game run
 // headless at its own tick, one frame read back every `rate / fps` ticks,
 // streamed to `og` (crates/og-cli/src/render.rs), which writes the frames,
 // encodes the video and draws the contact sheet. One process of two kinds:

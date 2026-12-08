@@ -162,7 +162,7 @@ pub struct CaptionKey {
 }
 
 /// What is said over time. A caption is text only: where and how it is
-/// drawn belongs to the UI that shows it (`$captions`, docs/ui.md §2).
+/// drawn belongs to the UI that shows it (`$captions`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CaptionTrack {
     pub keys: Vec<CaptionKey>,

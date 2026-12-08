@@ -1,5 +1,5 @@
 //! The UI's haptic patterns: a pattern's pulses, the named presets and
-//! the one each UI event plays (docs/ui.md §3.1).
+//! the one each UI event plays.
 
 /// Pulses in a haptic pattern.
 pub const PULSES: usize = 4;

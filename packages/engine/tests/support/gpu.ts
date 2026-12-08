@@ -21,7 +21,7 @@ if (import.meta.main) {
   }
 }
 
-// The probe enforces hardware rendering (docs/ci.md, AGENTS.md): a host
+// The probe enforces hardware rendering (AGENTS.md): a host
 // with only a software adapter (lavapipe, llvmpipe) leaves its GPU tests
 // skipped, never passed on CPU rendering; OG_RENDERER=none also skips them.
 function unavailable(): string | null {

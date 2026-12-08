@@ -59,7 +59,7 @@ test("checked startup data sets the clock, seed and save contract; replay seed r
     const web = run<Startup>("web", "startup");
     for (const field of ["time", "rng", "defaults", "override", "oldSave", "conflicts", "invalid"] as const) expect(web[field]).toEqual(node[field]);
     // A game that uses no optional module loads none: the publish primary
-    // alone ticks, snapshots and restores it (docs/web-export.md §Modules).
+    // alone ticks, snapshots and restores it.
     const publish = run<Startup & { modules: string[] }>("publish", "startup");
     expect(publish.time).toEqual(node.time);
     expect(publish.modules).toEqual([]);

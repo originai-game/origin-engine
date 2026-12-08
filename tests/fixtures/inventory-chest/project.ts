@@ -1,4 +1,4 @@
-// A test fixture, not a template (tests/fixtures/README.md): og.systems.inventory
+// A test fixture, not a template: og.systems.inventory
 // with a bag, a chest, pickups on a walk and an item table.
 import { defineProject } from "@origingame/engine/author";
 

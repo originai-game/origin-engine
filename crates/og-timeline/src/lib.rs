@@ -1,4 +1,4 @@
-//! Origin Engine timelines and paths (docs/design.md §2.7, "Timeline and
+//! Origin Engine timelines and paths ("Timeline and
 //! paths"): the data and the evaluation, with no ECS. og-runtime owns the
 //! `og.path` and `og.timeline` systems that apply them to a world; og-cook
 //! consumes TS timeline declarations (importing caption files) into blobs.

@@ -1,6 +1,6 @@
 //! `og relay [--port P] [--host <ip>] [--latency MS] [--jitter MS] [--loss PCT]
 //! [--seed N]`: a local WebSocket relay for rooms
-//! (og-net's relay, docs/design.md §2.8), so native runs play together:
+//! (og-net's relay), so native runs play together:
 //! `og run --room ws://127.0.0.1:P/<room>` in two terminals (or two
 //! playtest processes) join room `<room>` and their engines exchange
 //! inputs and hashes through it (og.net's lockstep). It prints one line

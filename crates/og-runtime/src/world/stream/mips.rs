@@ -1,4 +1,4 @@
-//! Texture mip streaming (G3-3 batch 3, `docs/design.md` §2.5).
+//! Texture mip streaming (G3-3 batch 3).
 //!
 //! A texture cooked with `texture { stream true }` (or a model's with
 //! `model { stream_textures true }`) is two outputs: `<id>`, its mip tail

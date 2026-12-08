@@ -31,7 +31,7 @@ og-render = { path = "../og-render" }
 og-render-data = { path = "../og-render-data" }
 glam = { workspace = true }
 og-net = { path = "../og-net", features = ["ws"] }
-# `og world-server` and its load test (docs/design.md §2.12).
+# `og world-server` and its load test.
 og-shared = { path = "../og-shared", features = ["server"] }
 tokio = { version = "1.53", features = ["rt-multi-thread", "signal", "sync", "time"] }
 image = { workspace = true }

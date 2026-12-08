@@ -21,7 +21,7 @@ fi
 og_lock_acquire "$OG_TARGET_DIR" "gate $* ($PWD)"
 export OG_TARGET_DIR
 # Pinned binaries (og-assets.json) are installed before any step reads or compiles them; a
-# verified stat cache makes warm checks sub-second (docs/ci.md §The asset store).
+# verified stat cache makes warm checks sub-second.
 bun scripts/assets.ts ensure >/dev/null
 export OG_GATE_ASSETS_ENSURED=1
 # Heavy Cargo steps are serialized; share the machine between admitted gates,

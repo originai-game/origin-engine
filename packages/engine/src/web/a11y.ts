@@ -147,7 +147,7 @@ export class A11yMirror {
     this.root = root;
     // A native range draws its thumb whatever its own style says. A constructed sheet, not a
     // <style> element: a page's Content-Security-Policy of `style-src 'self'` refuses inline
-    // style elements (docs/web-export.md §Hosting), and it does not govern a constructed sheet.
+    // style elements, and it does not govern a constructed sheet.
     const thumb = new CSSStyleSheet();
     thumb.replaceSync(THUMB);
     doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, thumb];

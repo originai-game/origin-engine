@@ -1,5 +1,5 @@
 //! Automatic hyphenation (CSS Text 4 §6.1 `hyphens: auto`) from
-//! dictionaries a game ships in its font packs (docs/ui.md §3.4): hyph-utf8's
+//! dictionaries a game ships in its font packs: hyph-utf8's
 //! TeX patterns compiled as hypher's finite automata, installed per
 //! language as the runtime reads the packs. A language with no dictionary
 //! installed is not hyphenated.

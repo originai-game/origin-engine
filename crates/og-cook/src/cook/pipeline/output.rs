@@ -1004,7 +1004,7 @@ pub(crate) fn diagnose(
         }
     }
     // The project's look carries the art contract: say which of its
-    // resources it sets (conformance to them is docs/art.md §2.3).
+    // resources it sets (the cook conforms to them).
     if let Some((id, c)) = contract
         && let Some(r) = reports.iter_mut().find(|r| &r.source == id)
     {
@@ -1015,7 +1015,7 @@ pub(crate) fn diagnose(
             format!("the project's look (project.ts): its art contract sets {}", set.join(", "))
         });
     }
-    // The 3D pass's entries (docs/art.md §2.3): per asset, what its
+    // The 3D pass's entries: per asset, what its
     // outputs' lines say, and what it keeps as made; its warnings (frames
     // dropped past ArtMotion.maxFrames) are the cook's too.
     let failed = |rel: &str| reports.iter().any(|r| r.source == rel && r.error.is_some());

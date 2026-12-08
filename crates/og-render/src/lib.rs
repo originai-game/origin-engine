@@ -1,6 +1,6 @@
-//! Origin Engine renderer (`docs/design.md` §2.6) on the wgpu-flash fork:
+//! Origin Engine renderer on the wgpu-flash fork:
 //! `src/renderer/` schedules frames, `shaders/` holds the WGSL. Frames are
-//! reviewed on a real GPU (`docs/ci.md` §The GPU host).
+//! reviewed on a real GPU.
 //!
 //! A wgpu Forward+ renderer: PBR metallic-roughness, one directional light
 //! with three cascaded shadow maps, up to 256 point and spot lights in view,

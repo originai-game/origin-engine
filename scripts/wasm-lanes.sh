@@ -3,7 +3,7 @@
 # packages/engine/scripts/build.sh and the determinism tool
 # (the former test sample all run cargo through it, so the lanes
 # modules the size gate measures are the ones that ship and the ones whose
-# physics the determinism step compares (docs/web-export.md §Lanes).
+# physics the determinism step compares.
 #
 #   scripts/wasm-lanes.sh CARGO_BUILD_ARGS...   cargo build ARGS for wasm32 with atomics
 #   scripts/wasm-lanes.sh check CARGO_ARGS...   cargo check ARGS the same way (the

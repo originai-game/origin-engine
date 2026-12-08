@@ -43,7 +43,7 @@ export const INSTALL_SCRIPT = 'addEventListener("beforeinstallprompt",function(e
 /**
  * index.html: the shell's markup with its marks and configuration inlined, and no inline
  * script or style, so a Content-Security-Policy of `script-src 'self'` and `style-src 'self'`
- * serves it (docs/web-export.md §Hosting): its CSS is `css` (shell.css) and, with a manifest,
+ * serves it: its CSS is `css` (shell.css) and, with a manifest,
  * `install` (install.js) runs in the head. `play`, `css` and `install` are the served names.
  */
 export function pageHtml(o: { settings: ProjectSettings; profile: GameProfile; publish: boolean; config: Record<string, unknown>; icon: string; pwa: boolean; play?: string; css?: string; install?: string }): string {

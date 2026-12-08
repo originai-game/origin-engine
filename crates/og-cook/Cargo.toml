@@ -36,9 +36,9 @@ og-idl = { path = "../og-idl", optional = true }
 # client, so a cook needs no curl on PATH.
 og-net = { path = "../og-net", features = ["http"], optional = true }
 # SHA-384 for the manifest's Subresource Integrity metadata (a package
-# served from another origin, docs/web-export.md §Asset base).
+# served from another origin).
 ring = "0.17"
-# The cooked data the renderer draws (docs/design.md §2.1, "Formats below
+# The cooked data the renderer draws ("Formats below
 # features"), not the renderer.
 og-render-data = { path = "../og-render-data" }
 # The UI's vector shapes and paints and the glyph keys (og-draw's, as

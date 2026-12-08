@@ -1,4 +1,4 @@
-//! Token verifiers (docs/design.md §2.12): a world server checks the token
+//! Token verifiers: a world server checks the token
 //! in a client's `hello` offline, through the one verifier it was started
 //! with, and never calls whoever issued it.
 //!

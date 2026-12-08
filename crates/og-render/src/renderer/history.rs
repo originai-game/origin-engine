@@ -1,5 +1,5 @@
 //! The frame history the display carries from one frame to the next, kept
-//! with a world snapshot (docs/design.md §2.4, presentation checkpoints):
+//! with a world snapshot (presentation checkpoints):
 //! TAA's, SMAA T2x's and FSR's histories, screen-space GI's copy of the lit
 //! image, probe GI's estimator and records, the reflections' accumulation
 //! and the clouds' history, the previous camera, clock, wind and sway

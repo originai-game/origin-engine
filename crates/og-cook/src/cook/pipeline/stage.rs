@@ -935,7 +935,7 @@ pub(crate) fn contract(
 ) -> Result<Contracted, CookError> {
     let assets_dir = project.assets_dir.as_path();
     // The project's look (project.ts's `look`): its art
-    // contract (docs/art.md §2.1), read before anything cooks. A line that
+    // contract, read before anything cooks. A line that
     // names no look of the bundle is that asset's error.
     let mut contract: Option<(String, crate::look::LookFile)> = None;
     // Its `Stylise` paint fields, which the 3D pass paints a model's colour
@@ -1035,7 +1035,7 @@ pub(crate) fn contract(
             }
         }
     }
-    // What the 3D pass keeps as made (docs/art.md §2.3): read before the
+    // What the 3D pass keeps as made: read before the
     // 2D pass, which takes a sheet's own `conform` line out of its text.
     let project_conform = conform::ProjectConform {
         off: project
@@ -1059,7 +1059,7 @@ pub(crate) fn contract(
             mesh_off.insert(s.rel.clone(), why);
         }
     }
-    // Conformance (docs/art.md §2.3): the 2D textures, to the contract.
+    // Conformance: the 2D textures, to the contract.
     let (conformed, mesh_textures) = conform::texture2d::conform(
         &project_conform,
         project.profile,
@@ -1082,7 +1082,7 @@ pub(crate) fn contract(
             mesh_off.insert(s.rel.clone(), why);
         }
     }
-    // The 3D conformance reads the contract (docs/art.md §2.3): every
+    // The 3D conformance reads the contract: every
     // model, the textures it uses, clips and flipbooks are held to it.
     let mut with_contract = options.clone();
     if let Some((id, c)) = &contract {
@@ -1222,7 +1222,7 @@ pub(crate) fn group(
                 .push(s.rel.clone());
         }
     }
-    // Font packs' faces and default UI faces (docs/ui.md §3.4): cooked as
+    // Font packs' faces and default UI faces: cooked as
     // fonts by their own settings, to `<id>.face.ogb`, which the web reads
     // after the boot; text draws from the next face of its fallbacks until one lands.
     let mut pack_faces: BTreeSet<String> = sources

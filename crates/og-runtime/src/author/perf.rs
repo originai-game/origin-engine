@@ -161,7 +161,7 @@ struct Perf {
 }
 
 /// Frames binned by interval and by work ([`take_frames`]): field
-/// telemetry's `frames`, docs/web-export.md §Source maps and telemetry.
+/// telemetry's `frames`.
 #[derive(Clone, Copy, Default)]
 struct Binned {
     interval: [u32; FRAME_BINS.len() + 1],
@@ -671,7 +671,7 @@ pub fn report(
 }
 
 /// The frames recorded since the last call, binned (field telemetry's
-/// `frames`, docs/web-export.md §Source maps and telemetry), as a typed record, or `None` while the
+/// `frames`), as a typed record, or `None` while the
 /// record is off. Only real frames with an interval count; the counts
 /// start again.
 pub fn take_frames(engine: u32) -> Option<og_api::wire::EnginePerfFrames> {

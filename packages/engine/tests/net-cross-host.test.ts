@@ -1,5 +1,4 @@
-// A lockstep session between the native and the web host (docs/design.md
-// §2.10, G2-7): one peer on the napi addon, the other on the wasm module,
+// A lockstep session between the native and the web host: one peer on the napi addon, the other on the wasm module,
 // in one room of `og relay`, playing the rts-commands fixture (a game's own
 // input shape, per-tick commands). Each peer is its own process
 // (tests/support/net-peer.ts) carrying its room over a WebSocket, so both

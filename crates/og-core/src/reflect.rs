@@ -210,7 +210,7 @@ impl FieldSchema {
 }
 
 /// How a field's coordinates move when og.WorldOrigin shifts the world
-/// (R12, `docs/design.md` §2.4).
+/// (R12).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Frame {
     /// A point in the world: every shift moves it.

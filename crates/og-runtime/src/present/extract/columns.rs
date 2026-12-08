@@ -38,7 +38,7 @@ impl ColumnRows<'_> {
 }
 
 /// Whether any entity holds `schema`: the guard before a call into the
-/// engine module that serves it (docs/web-export.md §Modules), so a world
+/// engine module that serves it, so a world
 /// without one never loads that module.
 pub(crate) fn any_rows(world: &World, schema: &str) -> bool {
     let q = QueryDesc {

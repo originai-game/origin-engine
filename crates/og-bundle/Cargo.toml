@@ -21,7 +21,7 @@ basis = ["dep:basis-universal", "dep:ruzstd"]
 [dependencies]
 og-blob = { path = "../og-blob" }
 og-core = { path = "../og-core" }
-# The cooked data the renderer draws (docs/design.md §2.1, "Formats below
+# The cooked data the renderer draws ("Formats below
 # features"), not the renderer.
 og-render-data = { path = "../og-render-data" }
 # The UI's vector shapes and paints and the glyph keys (og-draw's, as

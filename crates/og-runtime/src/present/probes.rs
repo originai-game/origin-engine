@@ -1,5 +1,5 @@
-//! og.ReflectionProbe into the frame (`og_render::ReflectionProbe`,
-//! `docs/design.md` §2.6), the baked captures `og bake probes` wrote into
+//! og.ReflectionProbe into the frame (`og_render::ReflectionProbe`),
+//! the baked captures `og bake probes` wrote into
 //! the cook cache, and the `bake_probes` dump that command reads the
 //! captures back with.
 //!

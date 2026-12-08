@@ -31,7 +31,7 @@ export default file.look({
     groundAlbedo: [0, 0, 0],
     stars: 0,
   },
-  // The art contract (docs/art.md §2.1), from the catalogue entry's palette and
+  // The art contract, from the catalogue entry's palette and
   // assets: black plus 2 to 4 saturated hues; the line is the shape (geometry,
   // not an outline).
   ArtPalette: {

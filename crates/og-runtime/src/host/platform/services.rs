@@ -1,4 +1,4 @@
-//! Platform services (docs/design.md §2.8): purchases and
+//! Platform services: purchases and
 //! entitlements, ads, achievements, the player, friends and invites, and
 //! share. Each is a call on og.platform's channel (a method name and its
 //! arguments; the host attaches the player's game-scoped credential and

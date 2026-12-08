@@ -1,4 +1,4 @@
-// The UI filter scenes the final L4 pass shoots and times (docs/ci.md §The GPU host).
+// The UI filter scenes the final L4 pass shoots and times.
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({

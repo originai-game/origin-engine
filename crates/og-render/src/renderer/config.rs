@@ -622,9 +622,9 @@ impl RenderInfo {
 /// The environment switch that takes the renderer away: `OG_RENDERER=none`
 /// makes every [`Renderer::new`] and [`Renderer::with_surface`] answer
 /// [`RenderError::NoAdapter`], as on a machine with no usable adapter (the
-/// platform's `engine` and `probe` sandboxes, docs/design.md §5), so the
-/// no-renderer path is testable where a GPU is present (docs/ci.md
-/// §Lanes). Software rasterizers are always refused natively. Read
+/// platform's `engine` and `probe` sandboxes), so the
+/// no-renderer path is testable where a GPU is present.
+/// Software rasterizers are always refused natively. Read
 /// natively only; the web always has its canvas's adapter.
 pub const RENDERER_SWITCH: &str = "OG_RENDERER";
 

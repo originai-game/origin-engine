@@ -109,7 +109,7 @@ step_wasm_check() {
 # build makes: `all` (the default: release packing, release-wasm.sh, and a
 # gate run with the browser step) adds every publish and lanes variant;
 # `reference` (web-reference alone) only the 3D publish pair its panic check
-# loads; `dev` (standalone bun-web) none (docs/ci.md §Lanes).
+# loads; `dev` (standalone bun-web) none.
 step_wasm_build() {
   local variants="${OG_WASM_VARIANTS:-all}"
   case "$variants" in all|reference|dev) ;; *) og_err "OG_WASM_VARIANTS must be all, reference or dev, not '$variants'"; return 1 ;; esac
@@ -299,7 +299,7 @@ step_check_conformance() {
 
 # Links, backticked paths and § citations in the guidance resolve (docrefs.ts).
 step_docrefs() {
-  if [ "${FORCE_ALL:-0}" != 1 ] && og_unchanged docrefs docs AGENTS.md README.md packages scripts/gate/docrefs.ts; then
+  if [ "${FORCE_ALL:-0}" != 1 ] && og_unchanged docrefs AGENTS.md README.md packages scripts/gate/docrefs.ts; then
     SKIP_NOTE="unchanged docs inputs"
     echo "SKIPPED docrefs: $SKIP_NOTE"
     return $SKIP
@@ -632,8 +632,8 @@ step_showcase() {
   fi
 }
 
-# The browser tiers in headless Chrome on WebGPU (docs/ci.md §Lanes;
-# `make web-reference`): the former test sample, og-tests'
+# The browser tiers in headless Chrome on WebGPU
+# (`make web-reference`): the former test sample, og-tests'
 # gfx scenes (crates/og-tests-web), Ember Vale, the
 # vehicle-terrain fixture, the lanes' panic and the accessibility mirror. Run explicitly on any host with Chrome.
 #
@@ -668,14 +668,14 @@ web_vehicle_terrain() {
   bun tests/web/reference.ts --project tests/fixtures/vehicle-terrain --playtest tests/drive.og.ts --out dist/test-reference/vehicle-terrain
 }
 # A panic inside a lane reaches the page as a crash within 5 s, not a hang
-# (docs/web-export.md §The shell), and the same fault single-threaded.
+#, and the same fault single-threaded.
 web_lane_panic() { bun tests/web/lane-panic.ts; }
 # Keyed footage (`alpha true`): the video fixture's packed-alpha stream
 # through copyExternalImageToTexture and the fold, its ramp against the
 # host's own blend and the native frame's.
 web_video() { bun tests/web/video-alpha.ts; }
 
-# Safari on this Mac over WebDriver (docs/ci.md §Lanes): the browser tests'
+# Safari on this Mac over WebDriver: the browser tests'
 # lanes with --safari, then `og run --device safari` on a publish build of a
 # 3D showcase and a 2D game. Safari admits one
 # WebDriver session at a time, so the runs are serial; each one's output is
@@ -779,7 +779,7 @@ step_web_reference() {
 
 # og-shape's determinism tests built for wasm32-wasip1 and run under
 # wasmtime: the kernel's f64 arithmetic, own trig and exact predicates must
-# give the web target the bits recorded natively (docs/ci.md §Lanes).
+# give the web target the bits recorded natively.
 # wasmtime comes from scripts/install-tools.sh.
 step_shape_wasm32() {
   skip_unchanged shape-wasm32 "shape-wasm32" "$(bun scripts/gate/inputs.ts crates og-shape)" && return $SKIP

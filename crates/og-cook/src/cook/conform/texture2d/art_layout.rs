@@ -78,8 +78,8 @@ fn named(assets: &Path, id: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// The look's `Stylise` paint fields read as texel space (docs/art.md
-/// §2.3): the 2D pass paints sprites with them, the 3D pass a model's
+/// The look's `Stylise` paint fields read as texel space:
+/// the 2D pass paints sprites with them, the 3D pass a model's
 /// colour textures (`mesh::Conform::paint`). Inactive when the look sets
 /// none of them.
 pub(in crate::cook) fn paint_of(full: &LookFile, assets: &Path) -> Result<Paint, String> {

@@ -1,4 +1,4 @@
-//! Origin Engine light baking (docs/design.md §2.6, `og bake lightmaps`).
+//! Origin Engine light baking (`og bake lightmaps`).
 //!
 //! Pure CPU and native: lightmap UVs from xatlas ([`atlas`]), a BVH
 //! ([`bvh`]), a progressive diffuse path tracer ([`trace`]) that fills

@@ -1,5 +1,4 @@
-//! The direction of the workspace's dependencies (`docs/design.md` §2.1,
-//! Crate layers). [`LAYERS`] names every crate under `crates/`, lowest
+//! The direction of the workspace's dependencies. [`LAYERS`] names every crate under `crates/`, lowest
 //! layer first. A crate depends on a lower layer, or on its own layer;
 //! in the domain layer it depends on no other domain, since what two
 //! domains need of each other is wired in `og-runtime`. A crate missing
@@ -120,7 +119,7 @@ const DOMAINS: &[&[&str]] = &[
     &["og-video", "og-video-wasm"],
 ];
 
-/// Data-layer crates of a different link set (`docs/design.md` §2.1): the
+/// Data-layer crates of a different link set: the
 /// file codecs and offline modeling tools. Only a crate of the tools layer
 /// (or another `TOOLS_ONLY` crate) depends on one, so no runtime module,
 /// domain or host links them (and the web build never carries them).

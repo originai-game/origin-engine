@@ -1,4 +1,4 @@
-// The engine Worker (docs/design.md §2.2): the wasm instance, the renderer on
+// The engine Worker: the wasm instance, the renderer on
 // the OffscreenCanvas the shell transferred, and the game bundle. A game's
 // worker entry is two lines (og build writes it):
 //

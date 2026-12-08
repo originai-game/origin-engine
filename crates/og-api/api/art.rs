@@ -1,4 +1,4 @@
-//! A game's art contract: what every asset of its style holds, as seven resources a look sets beside the render ones (docs/art.md §2.1): ArtPalette, ArtPixels, ArtTexels, ArtShape, ArtLine, ArtMotion and ArtCamera. A style is the assets, not a filter on the frame.
+//! A game's art contract: what every asset of its style holds, as seven resources a look sets beside the render ones: ArtPalette, ArtPixels, ArtTexels, ArtShape, ArtLine, ArtMotion and ArtCamera. A style is the assets, not a filter on the frame.
 //! Every field is no constraint at its zero value, so a look without these blocks cooks and draws as before. Writing them changes neither the frame nor the simulation; the cook reads the contract of project.ts's `look`.
 #![og::module(art, core(ArtRotation, ArtFilter, ArtMips, ArtNormals))]
 
@@ -220,7 +220,7 @@ pub struct ArtLine {
     #[og::min(0)]
     #[og::unit(m)]
     pub distanceFalloff: f32,
-    /// Round a sprite: the brush the cook draws the line into its cells with: diamond (the zero value), circle or square (docs/art.md §2.3).
+    /// Round a sprite: the brush the cook draws the line into its cells with: diamond (the zero value), circle or square.
     pub brush: ArtBrush,
 }
 

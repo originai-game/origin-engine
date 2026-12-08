@@ -1,5 +1,5 @@
-// The JSX compiler without the native addon (`@origingame/engine/jsx`,
-// docs/ui.md §7): crates/og-jsx-wasm, the compiler `og build` runs, as a
+// The JSX compiler without the native addon (`@origingame/engine/jsx`):
+// crates/og-jsx-wasm, the compiler `og build` runs, as a
 // wasm module a browser, a Worker or a bundler plugin loads.
 //
 //   import { loadJsxCompiler } from "@origingame/engine/jsx";

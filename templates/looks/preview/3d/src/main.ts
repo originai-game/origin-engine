@@ -1,4 +1,4 @@
-// The 3D looks' preview scene (templates/looks/preview/README.md): a
+// The 3D looks' preview scene: a
 // traveller with a lamp on a path, a pine, an oak, boulders and a bush, a
 // crate and a street lantern on a meadow that rolls away to hills and a
 // village. Every model is cooked, so the cook conforms each to the look's

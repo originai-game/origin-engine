@@ -40,8 +40,7 @@ pub struct MeshOptions {
     /// default: it takes about 90 bytes a triangle.
     pub collider: bool,
     pub collider_kind: og_physics_data::trimesh::BakeKind,
-    /// The project's art contract as models are held to it (docs/art.md
-    /// §2.3, `conform::mesh`): set by the cook from project.ts's `look`
+    /// The project's art contract as models are held to it (`conform::mesh`): set by the cook from project.ts's `look`
     /// for every asset that does not opt out; `None` conforms nothing.
     pub conform: Option<conform::mesh::Conform>,
     /// Bake the model's octahedral impostor (`model { impostor true
@@ -343,7 +342,7 @@ impl CookOptions {
     }
 }
 
-/// An asset's own conform opt-out (docs/art.md §2.3), in its checked model
+/// An asset's own conform opt-out, in its checked model
 /// declaration or its import settings: why it
 /// keeps its source as made. Read before the 2D pass takes the line out
 /// of a sheet's text.

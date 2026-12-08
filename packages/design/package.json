@@ -24,8 +24,7 @@
   },
   "files": [
     "tokens",
-    "tokens.json",
-    "README.md"
+    "tokens.json"
   ],
   "scripts": {
     "test": "bun test ${OG_BUN_TEST_TIMEOUT:+--timeout=$OG_BUN_TEST_TIMEOUT} tests/"

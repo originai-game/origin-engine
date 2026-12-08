@@ -40,9 +40,9 @@ export interface PlayerEvents {
   gesture?(): void;
   pause?(): void;
   resume?(): void;
-  /** A room event the Player pushed (`kind: "room"`, docs/design.md §2.8): the engine's own shape. */
+  /** A room event the Player pushed (`kind: "room"`): the engine's own shape. */
   room?(event: Record<string, unknown>): void;
-  /** Unasked platform input the Player pushed (`kind: "platform"`, docs/web-export.md, Platform services): `{ kind, data, time? }`. */
+  /** Unasked platform input the Player pushed (`kind: "platform"`): `{ kind, data, time? }`. */
   notice?(notice: { kind: string; data: unknown; time?: number }): void;
 }
 

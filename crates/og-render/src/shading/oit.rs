@@ -1,4 +1,4 @@
-//! Order-independent transparency (`docs/design.md` §2.6): the blended
+//! Order-independent transparency: the blended
 //! surfaces of the main camera (transparent meshes of every material
 //! family, skinned ones, alpha billboards and their drop shadows, and the
 //! particles, effect meshes and strips of an ordered look: emissive,

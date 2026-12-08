@@ -1,6 +1,8 @@
 # Origin Engine
 
-Rust engine, TypeScript API and games. Docs in `docs/`.
+Rust engine, TypeScript API and games. Facts live where they are owned:
+`og api`, command help, and the header of the file that owns them. The
+repository holds no manuals.
 
 ## Ownership
 
@@ -35,7 +37,8 @@ Deterministic: rendering never feeds back into simulation.
 ## Building and checking
 
 Run `scripts/check.sh` before handoff, one Cargo command at a time. Tests
-guard contracts only.
+guard contracts only. One Cargo target directory per checkout: never set a
+private `CARGO_TARGET_DIR` or delete `target/`.
 
 ## Landing
 

@@ -1,7 +1,7 @@
 // A crowd for the lanes: 160 skinned walkers under a camera, so every
 // tick's animation evaluation has enough skeletons (more than two of
 // og-anim's 64-skeleton grains) to split across the lanes pool when the
-// page boots the lanes variant (docs/web-export.md §Lanes).
+// page boots the lanes variant.
 // tests/web/lane-panic.ts injects a panic into one of those lanes and
 // checks that the page reports it. (The fixture was 2,304 boxes for the
 // frustum cull until the cull stopped splitting below 131,072 bounds,

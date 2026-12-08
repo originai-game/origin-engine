@@ -1,4 +1,4 @@
-//! What the device can do, as `docs/design.md` §2.6 Tiers names it: a set
+//! What the device can do, as a tier: a set
 //! of capabilities, never a backend and never a quality setting.
 //!
 //! [`Caps`] is computed once, when the renderer is made, from the adapter's
@@ -276,7 +276,7 @@ impl fmt::Debug for Caps {
 
 /// The tier a renderer is made for ([`crate::RenderDesc::tier`]): a ceiling
 /// on the device's capabilities, so a limited tier's passes run on a full
-/// device too. Not a quality setting (`docs/design.md` §2.6).
+/// device too. Not a quality setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Tier {
     /// Whatever the device can do (WebGPU, Vulkan, Metal, DX12).

@@ -44,8 +44,8 @@
 //! an og-cli change takes the next `og dev`.
 //!
 //! `--web [--host H]` serves the development web build instead and pushes
-//! each edit to the open page ([`web_dev`], src/node/dev-web.ts,
-//! docs/web-export.md §Development).
+//! each edit to the open page ([`web_dev`], src/node/dev-web.ts).
+//!
 
 use crate::check::{Checker, Report};
 use crate::project::{self, Project};
@@ -373,8 +373,7 @@ fn build_addon(repo: &Path) -> Result<(PathBuf, bool), String> {
     let out = std::process::Command::new(cargo)
         .current_dir(repo)
         // og with it: the pair packages/engine/scripts/build.sh builds, which
-        // resolves the features the test build does (docs/ci.md §Test
-        // binaries); og-host-node alone is a third graph, every crate twice.
+        // resolves the features the test build does; og-host-node alone is a third graph, every crate twice.
         .args([
             "build",
             "-p",

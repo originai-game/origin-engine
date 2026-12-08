@@ -1,5 +1,5 @@
 # Provisions the CI container (debian:trixie on ubuntu-latest, release.yml) for
-# scripts/check.sh (docs/ci.md §Lanes): disk, the Rust toolchain and target/
+# scripts/check.sh: disk, the Rust toolchain and target/
 # cache, the system packages, node, and scripts/install-tools.sh's pinned tools.
 # The gate's logic stays in scripts/; this only installs what the scripts expect.
 name: provision
@@ -24,7 +24,7 @@ runs:
 
     # Debian trixie's build packages: Vulkan loader/headers, ALSA headers for
     # cpal (alsa-sys), brotli for the size gate, procps for the gate's pgrep.
-    # (Note: the native renderer refuses software rasterizers; see docs/ci.md §The GPU host.)
+    # (Note: the native renderer refuses software rasterizers.)
     - name: System packages
       shell: bash
       run: |

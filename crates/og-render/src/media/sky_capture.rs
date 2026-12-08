@@ -1,4 +1,4 @@
-//! The live sky (`docs/design.md` §2.6): the image-based light and the
+//! The live sky: the image-based light and the
 //! reflections' fallback (SSR's misses, surfaces outside every probe)
 //! follow a procedural sky as it moves (drifting and flashing clouds, an
 //! aurora, a fast day-night), not only when its sun steps.

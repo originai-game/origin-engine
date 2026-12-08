@@ -1,4 +1,4 @@
-//! Geometry made at run time (`docs/design.md` §2.6): three.js
+//! Geometry made at run time: three.js
 //! `BufferGeometry` from attribute arrays ([`buffer_geometry`]), the
 //! parametric primitives beside box, plane and sphere ([`primitives`]), and
 //! a BVH per geometry for rays against what is drawn ([`bvh`]).

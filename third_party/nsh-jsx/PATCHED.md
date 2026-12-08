@@ -14,8 +14,7 @@ directory has them unchanged; the changes after it are only these:
   `is_host_export` exposes the compiler's primitive classification for linting.
 - oxc 0.153 to 0.157 (the workspace's pin): a string literal's value is a
   `JSStr`, read with `display()`/`as_str()`; `oxc_sourcemap` 9.
-- The primitives are Origin Engine's (`docs/ui.md`
-  §2.1): `View`, `Text`, `Image`, `Icon`, `Scroll`, `Input`, `Line`,
+- The primitives are Origin Engine's: `View`, `Text`, `Image`, `Icon`, `Scroll`, `Input`, `Line`,
   `Particles`
   host elements and the control flow `Show` (`when`, `fallback`, `keyed`,
   compiled to `cond`) and `For` (`each`, `key`, compiled to `each`), all

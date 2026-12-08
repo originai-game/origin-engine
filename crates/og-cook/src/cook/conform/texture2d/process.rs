@@ -365,7 +365,7 @@ fn draw_line(cell: &Rgba, inner: f64, outer: f64, brush: Brush, tile: bool) -> V
     a.into_iter().zip(b).map(|(a, b)| a || b).collect()
 }
 
-/// The index texture (og-cook's README, §Art conformance): the conformed
+/// The index texture: the conformed
 /// colour in RGB, the palette index plus one in alpha (0 transparent).
 fn index_image(img: &Rgba, p: &Palette, ix: Option<&Vec<Option<usize>>>) -> Rgba {
     let mut exact: HashMap<[u8; 3], usize> = HashMap::new();

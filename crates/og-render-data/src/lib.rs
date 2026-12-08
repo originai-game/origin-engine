@@ -1,4 +1,4 @@
-//! Origin Engine render data (`docs/design.md` §2.1, "Formats below
+//! Origin Engine render data ("Formats below
 //! features"): what the renderer draws, as data with no GPU dependency, so
 //! the cook that writes it (og-cook) and the bundle that loads it
 //! (og-bundle) do not link the renderer. og-render draws it and re-exports

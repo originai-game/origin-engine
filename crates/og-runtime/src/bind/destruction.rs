@@ -1,4 +1,4 @@
-//! `og.destruction` (docs/design.md §2.7, "Destruction"): props that break
+//! `og.destruction` ("Destruction"): props that break
 //! into the chunks the cook cut them into (og-cook `cook/fracture.rs`).
 //!
 //! - **The asset** (`<model>#fracture`, og_physics::destruction::FractureAsset) is read

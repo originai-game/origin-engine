@@ -1,4 +1,4 @@
-// The boot rule for the lanes variant (docs/web-export.md §Lanes), shared by
+// The boot rule for the lanes variant, shared by
 // the shell, which starts the variant it picks, and the exported game's
 // service worker (shell/sw.ts), which precaches the variant this rule will
 // pick, so the two never disagree.

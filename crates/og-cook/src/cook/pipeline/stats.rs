@@ -1,5 +1,5 @@
-//! Diagnostics as data (`og cook --report`, `og doctor --project`,
-//! `docs/design.md` §3.4): what each cooked asset holds — triangles and
+//! Diagnostics as data (`og cook --report`, `og doctor --project`):
+//! what each cooked asset holds — triangles and
 //! vertices per LOD, textures with their sizes and encodings, bones and
 //! clips, bytes cooked — read back from `cooked/` through the runtime's own
 //! loaders, and the project's budgets (`budgets { }` in `project.ts`)
@@ -1074,7 +1074,7 @@ pub fn cook_report_json(report: &Report, cooked: &Path, budgets: &Budgets) -> Va
         "assets": assets,
     });
     out["flags"] = Value::Array(total_flags(&out, budgets));
-    // What the art contract changed and what opted out (docs/art.md §2.3).
+    // What the art contract changed and what opted out.
     if !report.conform.is_empty() {
         out["conform"] = report
             .conform

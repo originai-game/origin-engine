@@ -1,4 +1,4 @@
-// A test fixture, not a template (tests/fixtures/README.md): a pressure
+// A test fixture, not a template: a pressure
 // plate's contents (og.physics.sensorContents) as crates cross it.
 import { defineProject } from "@origingame/engine/author";
 

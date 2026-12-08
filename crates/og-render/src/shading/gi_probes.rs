@@ -1,4 +1,4 @@
-//! Probe global illumination (`docs/design.md` §2.6): the irradiance
+//! Probe global illumination: the irradiance
 //! field's live entries (field.rs), relit while the game runs by dynamic
 //! diffuse global illumination (Majercik et al., "Dynamic Diffuse Global
 //! Illumination with Ray-Traced Irradiance Fields", JCGT 2019) in cascades

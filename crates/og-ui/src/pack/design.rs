@@ -306,7 +306,7 @@ fn theme(t: &Tokens, names: &[String]) -> Map<String, Value> {
             }
         }
     }
-    // One rem is the body type step (docs/ui.md, Units), not NSH's 16:
+    // One rem is the body type step, not NSH's 16:
     // a bracketed `[1.143rem]` is 16 px of the design, as `p-4` is.
     if let Some(body) = t.get("--font-scale-body-size").and_then(px) {
         sections.insert("rem".to_owned(), json!(body));

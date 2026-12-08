@@ -1,4 +1,4 @@
-# The executor's platform for the install test (docs/release.md §3):
+# The executor's platform for the install test:
 # node 22 on Debian bookworm, bun beside it, nothing of the engine. The
 # test installs the packages into it from the tarballs or the registry.
 FROM node:22-bookworm-slim

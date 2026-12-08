@@ -1,4 +1,4 @@
-// A release acceptance game (scripts/release.sh verify, docs/release.md §3):
+// A release acceptance game (scripts/release.sh verify):
 // a 2D pixel platformer. art.ts writes its assets/ first.
 import { defineProject, ref } from "@origingame/engine/author";
 

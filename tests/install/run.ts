@@ -1,4 +1,4 @@
-// The install test (docs/release.md §3): what an author does on a machine
+// The install test: what an author does on a machine
 // that has never seen this repository, from the release archives (the
 // download channel's files, scripts/release.sh pack), on this machine and in
 // the linux-x64 container. No npm, no bun install: the og launcher
@@ -409,7 +409,7 @@ function host(): void {
       const styledReport = (JSON.parse(styledUi.stdout.trim().split("\n").at(-1)!) as { report: string }).report;
       verifyStyledUiPaint(step, styledReport, log);
 
-      // 10. Effect packs ship apart from games (docs/art.md §3): a game with none installed cooks and
+      // 10. Effect packs ship apart from games: a game with none installed cooks and
       // builds no file of a bundled vfx pack (the dist's engine/extensions/<pack> of kind vfx), of
       // packages/vfx-packs/ (in a checkout) or of the fixture pack tests/fixtures/vfx-release/spark-pack;
       // the same fixture, installed with og apply (installPack), is in the cook (the check sees a pack when there is one).
@@ -472,7 +472,7 @@ function container(): void {
   const decoder = join(repo, "packages", "engine", "src", "bundle-manifest.ts");
   const mounts = ["-v", `${HERE}:/install:ro`, "-v", `${decoder}:/packages/engine/src/bundle-manifest.ts:ro`, "-v", `${join(repo, "tests", "fixtures", "vfx-release")}:/fixtures/vfx-release:ro`, "-v", `${launcher}:/launcher:ro`, "-v", `${FROM}:/channel/${VERSION}:ro`];
   const inner = ["bun", "/install/run.ts", "--version", VERSION!, "--host-only", "--from", `/channel/${VERSION}`, "--installer", "/launcher/install.sh", ...(CORE ? ["--core"] : []), ...(PUBKEY ? ["--pubkey", PUBKEY] : [])];
-  // The container has no GPU: OG_RENDERER=none (docs/ci.md, Resources and evidence)
+  // The container has no GPU: OG_RENDERER=none (Resources and evidence)
   // runs simulation checks and leaves frames unchecked, rather than failing at the adapter.
   const r = spawnSync("docker", ["run", "--rm", "--platform", "linux/amd64", "-e", "OG_RENDERER=none", ...mounts, "-w", "/tmp", IMAGE, ...inner], { encoding: "utf8", stdio: ["ignore", "inherit", "inherit"], timeout: 60 * 60_000 });
   if (r.status !== 0) step.fail(`the container run exited ${r.status}`);

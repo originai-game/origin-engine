@@ -1,4 +1,4 @@
-//! Streamed video (docs/design.md §2.9, roadmap G3-2): AV1 cooked into the
+//! Streamed video (roadmap G3-2): AV1 cooked into the
 //! engine's own `og.VideoStream` blob (og-bundle) and decoded as it plays.
 //!
 //! - [`ivf`]: the IVF the cook has ffmpeg write, read into temporal units

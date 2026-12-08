@@ -1,4 +1,4 @@
-//! Baked lighting in the lit shaders (docs/design.md §2.6): lightmaps on
+//! Baked lighting in the lit shaders: lightmaps on
 //! static meshes, and the baked regions of the irradiance field for
 //! everything else (field.rs).
 //!

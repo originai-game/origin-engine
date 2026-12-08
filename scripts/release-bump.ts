@@ -1,5 +1,5 @@
 // The one version of the five packages, written everywhere it occurs or
-// checked equal everywhere (docs/release.md §3).
+// checked equal everywhere.
 //
 //   bun scripts/release-bump.ts --next      print the version selected from unreleased changes
 //   bun scripts/release-bump.ts             collect commits and write that version everywhere

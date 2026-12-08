@@ -1,8 +1,7 @@
 //! Origin Engine C ABI host: every binding symbol of
 //! `crates/og-api/api/<module>.rs` as an `extern "C"` entry, for a native
 //! shell that embeds its own JavaScript engine (Hermes on a store package;
-//! `hermes/` is the prototype shell). The third host of `docs/design.md`
-//! §2.1: it adds a wire, not a copy; every binding is
+//! `hermes/` is the prototype shell). The third host: it adds a wire, not a copy; every binding is
 //! `og_runtime::host_impl`'s.
 //!
 //! - `src/generated/glue.rs` (`og api gen`) holds one entry per symbol,

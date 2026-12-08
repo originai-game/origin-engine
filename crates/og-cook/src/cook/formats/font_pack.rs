@@ -1,4 +1,4 @@
-//! A checked TS font-pack declaration (docs/ui.md §3.4) cooked into
+//! A checked TS font-pack declaration cooked into
 //! og-i18n's native `FontPack`: its
 //! languages, its faces' asset ids and the code points their cmaps map.
 //! The faces themselves cook as fonts by their own import settings; the

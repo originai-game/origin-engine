@@ -159,7 +159,7 @@ pub(crate) fn motion(
     // a still frame: its warm-up redraws one scene, so its instances and
     // joints move with nothing but the blur's tick before, and the frames
     // the display drew (or did not draw: `og run --capture-only`) neither
-    // reach it nor are moved by it (docs/design.md §2.4).
+    // reach it nor are moved by it.
     if !interp.display {
         let mut before =
             fx.motion_clock

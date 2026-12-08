@@ -1,5 +1,4 @@
-// @origingame/engine/ui: what a game's TSX imports (docs/ui.md
-// §2.1). The primitives compile away (nsh-jsx makes their host elements
+// @origingame/engine/ui: what a game's TSX imports. The primitives compile away (nsh-jsx makes their host elements
 // in place); these definitions give them their types and serve a primitive used
 // as a value. `mount` puts a component on a world's UI; `useStore` reads a store
 // as a signal; `t` and the formatters read the mount's world.

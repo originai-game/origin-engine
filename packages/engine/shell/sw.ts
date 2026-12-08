@@ -9,7 +9,7 @@
 // engine variants' files)
 // to this file's bundle.
 //
-// The engine comes in two variants (docs/web-export.md §Lanes) and a page
+// The engine comes in two variants and a page
 // boots one by the shell's rule (src/web/lanes.ts `laneChoice`: the build
 // ships lanes, the page is cross-origin isolated, more than two cores). The
 // worker precaches the variant the same rule picks in its own scope (it is
@@ -103,7 +103,7 @@ const choice = laneChoice(variants.lanes.length > 0, (globalThis as { crossOrigi
 const [mine, other] = "threads" in choice ? [variants.lanes, variants.single] : [variants.single, variants.lanes];
 // A cooked file's name may hold a `#` (`m.gltf.tex0#mips.ogb`), which the
 // worker fetches as %23: keyed the same here, not cut off as a fragment.
-// A build on an asset base (docs/web-export.md §Asset base) has `cooked/`
+// A build on an asset base has `cooked/`
 // there: those files are cached under their URL on that origin.
 const packageBase = OG_SW.assets ? new URL(`${OG_SW.assets.replace(/\/$/, "")}/`) : base;
 const href = (f: string) => (/^https?:\/\//.test(f) ? f : new URL(f.replaceAll("#", "%23"), f.startsWith("cooked/") ? packageBase : base).href);

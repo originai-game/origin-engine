@@ -354,7 +354,7 @@ pub(crate) fn cook(
     stamp: u64,
 ) -> Result<(Vec<u8>, Vec<String>), CookError> {
     let mut sheet = sheet(s).map_err(CookError)?;
-    // The art contract's motion (docs/art.md §2.3, `conform::mesh`).
+    // The art contract's motion (`conform::mesh`).
     let conformed = motion.map(|m| m.flipbook(&mut sheet)).unwrap_or_default();
     sheet
         .validate_native()

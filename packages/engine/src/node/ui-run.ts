@@ -1,4 +1,4 @@
-// `og inspect ui` and `og preview ui` (docs/ui.md §6): a game's
+// `og inspect ui` and `og preview ui`: a game's
 // screens laid out over a matrix of cells (breakpoints × locales ×
 // text scale), each cell an engine of its own on the native host driven by
 // a command script as `og run --commands` drives one, its UI frame read

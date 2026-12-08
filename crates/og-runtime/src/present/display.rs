@@ -472,7 +472,7 @@ pub fn set_frame_kind(id: u32, kind: FrameKind) {
 /// only through the probe's captures): a frame steps its ticks, and with
 /// them every presentation state stepped by the tick (og.motion, the
 /// particles' histories), but draws nothing. A capture is a function of
-/// the world and the presentation checkpoint (docs/design.md §2.4), so its
+/// the world and the presentation checkpoint, so its
 /// PNG is the one a run drawing every frame captures. Host-only.
 pub fn set_capture_only(id: u32, on: bool) {
     if let Ok(eng) = engine(id) {

@@ -1,4 +1,4 @@
-//! og.WorldOrigin (R12, `docs/design.md` §2.4): the world's zero follows
+//! og.WorldOrigin (R12): the world's zero follows
 //! its focus, so every place in it stays near zero however far the world
 //! goes.
 //!

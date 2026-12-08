@@ -51,7 +51,7 @@ export interface DownloadSum {
  * build serves, everything fetched before its first frame, and what comes
  * later. A page takes one engine module: the lanes module when the page is
  * cross-origin isolated and the build ships it, else the single-threaded
- * one (docs/web-export.md §Lanes). `total` (every file of the directory)
+ * one. `total` (every file of the directory)
  * is none of these: it counts both engine modules, the licences, the icons
  * and the manifest.
  */
@@ -200,7 +200,7 @@ export const MOTION_MODEL = "cooked/motion/model.ogb";
 export const SOUND_CHUNK = /^cooked\/.*\.chunk\d+\.ogb$/;
 /** A streamed texture's whole chain (og-cook's `<id>#mips`; its tail `<id>` boots): fetched when the texture is big on screen, cached then. */
 export const TEXTURE_MIPS = /^cooked\/.*[.#]mips\.ogb$/;
-/** A font pack's face (og-cook's `<id>.face.ogb`, docs/ui.md §3.4): fetched when the locale's chain or a frame's text first needs it, cached then. */
+/** A font pack's face (og-cook's `<id>.face.ogb`): fetched when the locale's chain or a frame's text first needs it, cached then. */
 export const FONT_FACE = /^cooked\/.*\.face\.ogb$/;
 /** A font pack's ICU word dictionary (og-cook's `<pack>.<dictionary>.words.ogb`): fetched once the bundle is open, never in the boot, cached then. */
 export const WORD_DICTIONARY = /^cooked\/.*\.words\.ogb$/;

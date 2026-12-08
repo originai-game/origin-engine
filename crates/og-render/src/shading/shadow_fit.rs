@@ -1,4 +1,4 @@
-//! The directional light's shadow views (`docs/design.md` 2.6): cascades
+//! The directional light's shadow views: cascades
 //! nested round the camera, and past them the far static view
 //! ([`fit_far`]).
 //!

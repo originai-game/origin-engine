@@ -1,5 +1,5 @@
 //! The engine wasm modules each asset and the bundle need: the manifest's
-//! `modules` lines (docs/web-export.md §Modules). A scene's or prefab's own
+//! `modules` lines. A scene's or prefab's own
 //! are its records' (the IDL's `split`: `RigidBody` is in `physics`); a
 //! dialogue's, a video's and a navmesh's are their kind's; an asset needs
 //! its own and those of every runtime asset its cooked payload references (a scene's

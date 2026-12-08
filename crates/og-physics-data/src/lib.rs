@@ -1,4 +1,4 @@
-//! Origin Engine physics data (`docs/design.md` §2.1, "Formats below
+//! Origin Engine physics data ("Formats below
 //! features"): the meshes colliders are built from ([`MeshDesc`]), a
 //! baked collider's format and its bake ([`bake_collider`]), the
 //! prefractured asset destruction breaks ([`fracture`])

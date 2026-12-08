@@ -344,8 +344,8 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
         };
       });
       // TSX and JSX (the game's and the engine's UI components) compile with
-      // nsh-jsx to the UI renderer's calls (docs/ui.md
-      // §7), after the og.assert sites are placed.
+      // nsh-jsx to the UI renderer's calls,
+      // after the og.assert sites are placed.
       build.onLoad({ filter: /\.[cm]?[jt]sx?$/, namespace: "file" }, (a) => {
         if (a.path.includes(`${sep}node_modules${sep}`)) return undefined;
         const own = a.path.startsWith(project + sep) && !a.path.startsWith(ENGINE_ROOT + sep);

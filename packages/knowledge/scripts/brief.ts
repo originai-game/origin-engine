@@ -1,4 +1,4 @@
-// The art brief (docs/art.md §2.2): a game's look compiled into the request
+// The art brief: a game's look compiled into the request
 // for one asset. `artBrief(look, kind, subject)` is a pure function: from the
 // flattened look (its art blocks, the preset slug it extends, its resolved
 // palette) and the style's catalogue entry it returns the prompt (the
@@ -17,7 +17,7 @@
 //
 // The platform calls it: `artBrief`, `readLook`, `presetLook`, their option
 // and result shapes, `ART_KINDS` and `ART_RESOURCES` are a public contract
-// (README §The art brief), kept stable; a change to any of them is a break.
+// kept stable; a change to any of them is a break.
 // @origingame/create-game re-exports them from this file itself (its
 // bin/knowledge.ts imports it beside create/). It runs where the knowledge
 // package is mounted alone, so it uses only packaged scripts and Node's own modules.

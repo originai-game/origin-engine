@@ -1,5 +1,5 @@
-// The UI without the game runtime (`@origingame/engine/ui/preview`,
-// docs/ui.md §7): crates/og-ui-preview, the retained tree, the text stack
+// The UI without the game runtime (`@origingame/engine/ui/preview`):
+// crates/og-ui-preview, the retained tree, the text stack
 // and the paint pass (no renderer) as a wasm module, behind the transport the
 // TSX renderer already speaks. `mount` is the engine's; what it sends goes
 // to the module instead of an engine.

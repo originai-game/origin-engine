@@ -135,7 +135,7 @@ fn media_kind_inputs_have_checked_typescript_contracts() {
         .args(["--ignoreConfig", "--strict", "--noEmit", "media.ts"])
         .current_dir(&dir)
         .output()
-        .expect("the pinned tsrs checker must be installed (docs/ci.md)");
+        .expect("the pinned tsrs checker must be installed");
     assert!(
         check.status.success(),
         "{}\n{}",

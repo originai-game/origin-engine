@@ -1,4 +1,4 @@
-// Rooms and lockstep on the native host (docs/design.md §2.8, §2.10): `og
+// Rooms and lockstep on the native host: `og
 // relay` and two `og run --room` processes. The lockstep input fixture, each
 // process on its own scripted bot, hashes the same at tick 600, and a peer frozen past
 // stallTimeoutMs is dropped at one tick, then takes its seat back from the

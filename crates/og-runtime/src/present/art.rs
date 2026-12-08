@@ -1,4 +1,4 @@
-//! The art contract at run time (docs/art.md §2.4): what a look's art
+//! The art contract at run time: what a look's art
 //! resources (`ArtLine`, `ArtPixels`, `ArtPalette`, `ArtMotion`,
 //! `ArtCamera`) default on the frame and on the sprites, once the project
 //! names its look in og-project.json (the same canonical content ID
@@ -116,7 +116,7 @@ pub(crate) fn contract(eng: &Engine) -> bool {
         .is_some_and(|p| p.look.is_some())
 }
 
-/// Painted 2D (docs/art.md §2.3): in a 2D project (`create { form "2d" }`) whose look
+/// Painted 2D: in a 2D project (`create { form "2d" }`) whose look
 /// carries the art contract (`LookFile::constrains_art`, the switch the
 /// cook conforms by), the look's paint and watercolour fields are the
 /// cook's, applied in each texture's own texels, and the frame draws

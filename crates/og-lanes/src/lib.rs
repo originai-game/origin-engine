@@ -1,5 +1,5 @@
 //! Lanes: data-parallel work inside one system or one frame step, with the
-//! same results as running it on one thread (docs/design.md §2.2).
+//! same results as running it on one thread.
 //!
 //! v2 upgrades:
 //! - Instance-scoped [`LaneContext`] (`context.rs`) isolates per-engine site

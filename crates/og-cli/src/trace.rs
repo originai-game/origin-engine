@@ -1,4 +1,4 @@
-//! `og run --trace out.json` (`docs/design.md` §3.4): the Chrome trace
+//! `og run --trace out.json`: the Chrome trace
 //! format (the Trace Event Format's JSON object form, which Perfetto and
 //! chrome://tracing open). og writes the cook's spans first, with the
 //! trace's origin; the game process (`packages/engine/src/node/run.ts`,

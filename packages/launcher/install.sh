@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs og, Origin Engine's launcher (docs/release.md §1), into
+# Installs og, Origin Engine's launcher, into
 # ~/.origin/bin/og ($ORIGIN_HOME/bin/og):
 #
 #   curl -fsSL https://origingame.ai/downloads/engine/install.sh | sh

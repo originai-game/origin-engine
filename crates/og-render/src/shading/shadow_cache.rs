@@ -1,4 +1,4 @@
-//! Static shadow caching (`docs/design.md` §2.6): a shadow layer whose
+//! Static shadow caching: a shadow layer whose
 //! view stands still keeps what its static casters drew, and a frame draws
 //! only what moves over it.
 //!

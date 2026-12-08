@@ -1,4 +1,4 @@
-// The release acceptance games (docs/release.md §3): what games do with a
+// The release acceptance games: what games do with a
 // release, beyond the install test's skeletons. `scripts/release.sh verify`
 // runs it from the archives after the install test; every step runs, then
 // any failure fails verify. No GPU: frames are tests/acceptance/frames.ts's.

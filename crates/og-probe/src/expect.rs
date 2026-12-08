@@ -1,6 +1,6 @@
 //! Expectations: assertions a script or a probe program makes about the
 //! world, the frame and the UI as it runs (`expect:` actions, the `expect`
-//! program operation; docs/design.md §3.4). Each is evaluated at the tick it
+//! program operation). Each is evaluated at the tick it
 //! runs and recorded with that tick, what was expected and what was
 //! observed; a host reports them (`og run --json`'s `expectations`) and
 //! fails the run on any failure.

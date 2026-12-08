@@ -276,7 +276,7 @@ export interface PlaytestDesc {
    */
   readonly content?: string;
   /**
-   * Play the script in a room (docs/design.md §2.8, §2.10): the playtest starts a relay
+   * Play the script in a room: the playtest starts a relay
    * (`og relay`, in its own process) and runs `players` processes at once, each `og run
    * --room ws://127.0.0.1:P/<name>` with its own script (`room.commands[i]`, else `commands`)
    * and its own files. The first is the run; the others are `run.peers`. Every process stops

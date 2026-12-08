@@ -1,4 +1,4 @@
-//! Footage (IDL `video`, docs/design.md §2.9): `og.load.video` uploads a
+//! Footage (IDL `video`): `og.load.video` uploads a
 //! cooked video's frames and makes the Texture that shows one of them
 //! (og-render's `FrameTexture`), and loads its sound; the `og.video` system
 //! (after the game's systems, before og.audio) plays every og.VideoPlayer by

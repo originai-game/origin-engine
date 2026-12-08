@@ -1,5 +1,5 @@
-//! `og render --contact-sheet <cols>`: the render's review surface
-//! (docs/design.md §2.9). A grid of `cols` columns and `ceil(cols / 2)` rows
+//! `og render --contact-sheet <cols>`: the render's review surface.
+//! A grid of `cols` columns and `ceil(cols / 2)` rows
 //! of frames spaced evenly over the range (every frame when there are
 //! fewer), each labelled with its time in seconds and its tick, drawn in a
 //! 5x7 pixel font of its own so the sheet needs no font file and is the same

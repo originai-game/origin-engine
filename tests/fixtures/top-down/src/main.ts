@@ -1,4 +1,4 @@
-// A farm at dusk (README.md): a tilemap of grass, paths and tilled plots
+// A farm at dusk: a tilemap of grass, paths and tilled plots
 // (base/tiles/farm-map), crops, fences and props from loose PNGs the cook
 // packs into one texture (base/props/props), trees of a texture each whose
 // leaves og.Wind moves (og.Sprite.sway, trees/*.png.ogt), a farmer walking
@@ -7,7 +7,7 @@
 //
 //   og run tests/fixtures/top-down --size 960x540 --commands "0.3:walk;2.5:quit"
 //
-// Measurement commands (README.md §Numbers): `crowd:N` adds N crop sprites
+// Measurement commands: `crowd:N` adds N crop sprites
 // in view, `lamps:N` swaps the lamps for N shadowed lights in view and
 // `penumbra:R` shows one light of sourceRadius R behind one wall, far from
 // the farm. `wind:S` blows at S m/s and `look:X:Y` turns the camera from the

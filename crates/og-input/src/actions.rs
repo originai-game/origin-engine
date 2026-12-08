@@ -52,7 +52,7 @@ pub const DEFAULT_CONTEXT: &str = "gameplay";
 pub const UI_CONTEXT: &str = "ui";
 
 /// The UI's built-in actions, in [`UI_CONTEXT`]: what the UI's focus,
-/// tabs, dialogs and prompts answer (docs/ui.md §2.1). Every map
+/// tabs, dialogs and prompts answer. Every map
 /// [`install`] makes has them; a game redefines one with its own desc
 /// (og.input.defineAction), and the player rebinds them as any action.
 pub fn ui_actions() -> Vec<ActionDesc> {

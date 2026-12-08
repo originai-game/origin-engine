@@ -1,4 +1,4 @@
-//! Origin Engine animation (docs/design.md §2.7): glTF skins and clips, a
+//! Origin Engine animation: glTF skins and clips, a
 //! blend-tree graph asset with layered state machines, root motion,
 //! two-bone and FABRIK IK, look-at constraints, joint limits, foot locking,
 //! spring bones and blendshapes, evaluated by one deterministic ECS system, `og.anim`.

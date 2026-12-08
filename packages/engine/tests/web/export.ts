@@ -96,7 +96,7 @@ for (const game of ["runner", "match3"]) {
   check(bad.length === 0 && m.files.length > 10, `${game}: og-build.json lists every file with its bytes and sha256`, bad.map((f) => f.path));
   check(m.build === "publish" && m.probe.build === "publish" && m.probe.members.join(",") === "hello,tick,state,pick,entity,input,capture", `${game}: a publish build with the 7 player probe members`, m.probe);
   // Both archetypes are 2D: the page boots the lanes module beside the one
-  // publish module every game ships (docs/web-export.md §Variants).
+  // publish module every game ships.
   const engineDir = join(pkg, "dist", "web-publish");
   // A publish build serves the engine by content-hashed names (m.names).
   const same = (f: string) => {
@@ -163,8 +163,8 @@ const ADAPTERS = "window.__ogAdapters = 0; if (window.GPU) { const r = GPU.proto
 const HINT = "fetch('./manifest.webmanifest').then((r) => r.json()).then((m) => ({ ...__ogTest, offer: `Install ${m.short_name} to play offline`, hidden: document.getElementById('og-install').hidden, text: document.querySelector('#og-install span').textContent, button: document.querySelector('#og-install button').hidden ? null : document.querySelector('#og-install button').textContent }))";
 type Hint = { prompted: boolean; prompts: number; hidden: boolean; text: string; offer: string; button: string | null };
 
-// A platform page's Content-Security-Policy: no inline script or style, no `blob:` Worker
-// (docs/web-export.md §Hosting); `connect-src 'self'` where the platform names its content base.
+// A platform page's Content-Security-Policy: no inline script or style, no `blob:` Worker;
+// `connect-src 'self'` where the platform names its content base.
 const STRICT_CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 // The page's own CSP violations, from the document's start (a Worker's are seen by what it starts).
 const VIOLATIONS = "window.__ogViolations = []; addEventListener('securitypolicyviolation', (e) => __ogViolations.push(`${e.effectiveDirective} ${e.blockedURI}`));";
@@ -411,7 +411,7 @@ try {
       const scale = Math.min(size.dpr, 2);
       check(size.w === 390 * scale && size.h === 844 * scale, `phone: drawn at DPR ${size.dpr} capped at 2 (${390 * scale}×${844 * scale})`, size);
       check(!size.iso && size.button === (size.coarse ? "Tap to start" : "Click to start"), `phone: without isolation, a ${size.coarse ? "touch" : "pointer"} gate`, size);
-      // A phone is no different (docs/web-export.md §The shell): where Chrome prompts, the hint
+      // A phone is no different: where Chrome prompts, the hint
       // offers Install over the gate; where it does not, no hint (and this is not iOS Safari).
       const install = await page.until<Hint>(`${HINT}.then((h) => h.hidden !== h.prompted && h)`, 30_000).catch(() => page.eval<Hint>(HINT));
       check(install.prompted ? !install.hidden && install.text === install.offer && install.button === "Install" : install.hidden, `phone: ${install.prompted ? "Chrome prompted: the install hint names the game and offers Install" : "Chrome made no install prompt: no hint"}`, install);

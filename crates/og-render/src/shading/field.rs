@@ -1,4 +1,4 @@
-//! The irradiance field (`docs/design.md` §2.6): the one store of the
+//! The irradiance field: the one store of the
 //! diffuse light around every lit surface without a lightmap, and the one
 //! sampling of it (gi_sample.wgsl `gi_gather`). Its entries are grids of
 //! probes, each its irradiance over π as first-order harmonics:

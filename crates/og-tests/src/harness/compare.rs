@@ -1,6 +1,6 @@
 //! Frame comparison: a per-pixel tolerance and an RMSE threshold.
 //!
-//! One reference set, any real GPU backend (docs/ci.md §Reference frames):
+//! One reference set, any real GPU backend:
 //! references are recorded on [`RECORDING_TIER`] and kept under
 //! `references/<tier>/`; a frame is judged against its own tier's reference
 //! when one is committed, else the recording tier's. [`tolerance_for`] is the
@@ -13,8 +13,8 @@
 
 use std::path::Path;
 
-/// The backend tier new reference frames are recorded on: Metal (docs/ci.md
-/// §Reference frames). One platform records, so a frame never flip-flops
+/// The backend tier new reference frames are recorded on: Metal.
+/// One platform records, so a frame never flip-flops
 /// between hosts' renderings; the others are held to it under the
 /// cross-platform tolerance until their own frames are recorded.
 pub const RECORDING_TIER: &str = "metal";
@@ -197,8 +197,8 @@ pub fn broken_frame(actual: &[u8]) -> Option<String> {
 /// Why `actual` is broken whatever its reference shows: one flat or
 /// near-flat colour over the whole frame (black or a lost pass, luminance
 /// standard deviation under 0.004 — matching `final-l4-pass.sh`'s `blank()`)
-/// where `reference` is not. A moved frame is reported; a broken one fails
-/// (docs/ci.md §Reference frames).
+/// where `reference` is not. A moved frame is reported; a broken one fails.
+///
 pub fn broken(actual: &[u8], reference: &[u8]) -> Option<String> {
     let (mean, sd) = luma_stats(actual)?;
     let (_, ref_sd) = luma_stats(reference)?;

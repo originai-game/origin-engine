@@ -1,4 +1,4 @@
-//! A 2D texture's normal map (R11, docs/art.md): the `normal` line of its
+//! A 2D texture's normal map (R11): the `normal` line of its
 //! import settings' `texture` block names one, `normal "hero_n.png"` (a
 //! tangent-space normal map beside it, red towards +u, green up the
 //! image), or asks the cook to make one, `normal auto`. Either is cooked

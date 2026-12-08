@@ -43,7 +43,7 @@ pub use game_widgets::{
 };
 
 pub(crate) mod docs;
-/// The tick's camera and anchored entities the UI reads (docs/ui.md §1).
+/// The tick's camera and anchored entities the UI reads.
 pub(crate) mod ui_world;
 
 use crate::engine::{Engine, engine, running};
@@ -230,7 +230,7 @@ pub(crate) fn mount_back(
                         let router = crate::host::input_router::lock(&router_back);
                         next.apply_zone_feedback(router.zone_feedback());
                     }
-                    // The tick's camera and anchored entities (docs/ui.md §1).
+                    // The tick's camera and anchored entities.
                     let view = feed.view(ctx, &viewport_of(engine_id));
                     let glyphs = scene.ui.glyphs.clone();
                     let mut atlas = glyphs.lock().unwrap_or_else(|e| e.into_inner());
@@ -287,7 +287,7 @@ pub(crate) fn mount_back(
                 // The characters the frame's texts draw that their faces lack,
                 // found by the core on the CPU: the same with a renderer or none.
                 // A character an installed font pack covers loads that pack
-                // instead (docs/ui.md §3.4): it draws from the next frame.
+                // instead: it draws from the next frame.
                 if let Ok(eng) = engine(engine_id) {
                     crate::bind::i18n::frame_missed(&eng, &missing);
                 }
@@ -767,8 +767,8 @@ pub(crate) fn set_mesh(eng: &Engine, handle: u64, mesh: MeshDesc) -> Result<(), 
 /// it to physics: a convex or triangle-mesh collider that names it takes it
 /// from physics' mesh source ([`geometry_mesh`]) the first time it is built,
 /// the same geometry [`set_mesh`] would have given. A game that never makes
-/// such a collider never reaches the physics module (docs/web-export.md
-/// §Modules). Refused as [`set_mesh`] refuses it.
+/// such a collider never reaches the physics module.
+/// Refused as [`set_mesh`] refuses it.
 pub(crate) fn note_mesh(eng: &Engine, handle: u64, mesh: MeshDesc) -> Result<(), String> {
     mesh.check(handle).map_err(err)?;
     eng.state.borrow_mut().physics_meshes.insert(handle, mesh);

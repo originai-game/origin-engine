@@ -18,7 +18,7 @@
 //! [`busy`] is the other side of the same barrier: whether any stage, or
 //! the streaming that feeds them, still has work (`og.loading.idle`).
 //!
-//! Presentation only (docs/design.md §2.4): nothing here reaches a tick.
+//! Presentation only: nothing here reaches a tick.
 
 use crate::engine::Engine;
 #[cfg(doc)]
@@ -76,8 +76,8 @@ pub(crate) fn busy(eng: &Engine) -> bool {
 /// model (its manifest's `motion` entry, motion/present/load.rs
 /// `declares`), which loads before any agent needs it. Every world
 /// registers the schema, so this asks for rows, and reads the manifest
-/// here: a game that uses none never loads the `motion` engine module
-/// (docs/web-export.md §Modules).
+/// here: a game that uses none never loads the `motion` engine module.
+///
 pub(crate) fn motion(eng: &Engine) -> bool {
     let declared = {
         let a = eng.assets.borrow();

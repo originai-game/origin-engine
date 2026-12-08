@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// `og`, the launcher (docs/release.md §1): the command an author installs
+// `og`, the launcher: the command an author installs
 // once (install.sh, install.ps1: ~/.origin/bin/og) and runs for every
 // engine version. It reads the version a project pins (og-project.json's
 // engine), makes sure that version is in the cache, and runs that
@@ -34,8 +34,7 @@
 // directory; `$ORIGIN_ENGINE_PUBKEY` replaces the key for a test channel.
 // `$OG_ENGINE_VERSION` runs a version whatever the project pins.
 //
-// An install reports its progress as events (InstallEvent, docs/release.md
-// §1 The launcher's events): JSON Lines on stdout with --json (`og engine
+// An install reports its progress as events (InstallEvent): JSON Lines on stdout with --json (`og engine
 // install --json`, or any command given --json that has to install its
 // engine first), JSON Lines on stderr when stderr is not a terminal, and
 // prose on a terminal. Launcher-owned --json commands end with one result

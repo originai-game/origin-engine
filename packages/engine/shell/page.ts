@@ -1,5 +1,4 @@
-// The player shell: the main thread of an exported game page (docs/design.md
-// §2.2, §4, §6, §9; docs/web-export.md). `og build` inlines the boot markup,
+// The player shell: the main thread of an exported game page. `og build` inlines the boot markup,
 // the brand marks and this page's configuration into index.html and bundles
 // this module as play.js. It owns everything that is not the game:
 //
@@ -85,7 +84,7 @@ export interface ShellConfig {
   /** Fork s61: the progress caption per boot stage (`fetch`, `transcode`, `prime`, `present`); absent: "Loading". */
   readonly stageLabels?: Readonly<Record<string, string>>;
   /**
-   * Who draws the loading screen (project.ts `publish { loading }`, docs/web-export.md §The shell):
+   * Who draws the loading screen (project.ts `publish { loading }`):
    * absent or "engine", the splash until the first frame; "game", the splash while the engine boots, then
    * the game's own frames, the clock running, until og.loading.done (then the gate, with `gate tap`);
    * "page" (fork s61), no splash and the canvas hidden, the clock running, until og.loading.done (then
@@ -101,14 +100,13 @@ export interface ShellConfig {
   /**
    * A publish build's content-hashed names: each file's own name to the
    * name it is served by (`"game.js": "game.3f2a9c1e04b7.js"`); a file it
-   * does not name is served by its own name (docs/web-export.md
-   * §Output layout).
+   * does not name is served by its own name.
+   *
    */
   readonly files: Readonly<Record<string, string>>;
   /**
    * The asset base the build's package is served from (`og build
-   * --assets`, project.ts `publish { assets }`; docs/web-export.md §Asset
-   * base): `base` holds `cooked/`, and `manifest` is the integrity of
+   * --assets`, project.ts `publish { assets }`): `base` holds `cooked/`, and `manifest` is the integrity of
    * `cooked/bundle.ogb`. Absent: `cooked/` next to the page.
    */
   readonly assets?: { readonly base: string; readonly manifest: string };
@@ -150,7 +148,7 @@ export function fileUrl(config: Pick<ShellConfig, "files">, name: string, base: 
 
 const TRACE_PARAM = "trace";
 const LOG_LINES = 200;
-/** Field telemetry's throttle (docs/web-export.md §Source maps and telemetry): a play sample at most this often, on a hidden page after at least the second, at most this many a session. */
+/** Field telemetry's throttle: a play sample at most this often, on a hidden page after at least the second, at most this many a session. */
 const SAMPLE_EVERY_MS = 60_000;
 const SAMPLE_HIDDEN_MS = 10_000;
 const SAMPLES_MAX = 60;
@@ -220,7 +218,7 @@ export function probeParams(member: string, args: unknown[]): Record<string, unk
 
 /** The window events a page hosting the game hears while it loads, also posted to a framing page. */
 export const LOADING_EVENTS: ReadonlySet<string> = new Set(["og:progress", "og:stage", "og:first-frame", "og:loaded", "og:ready", "og:failed"]);
-/** `source` of the messages a framing page receives (docs/web-export.md §The shell). */
+/** `source` of the messages a framing page receives. */
 export const LOADING_SOURCE = "origin-engine";
 
 const zh = /^zh\b/i.test(globalThis.navigator?.language ?? "");
@@ -333,7 +331,7 @@ export interface PlayHandle {
 /** How the page that hosts the game sets it up. */
 export interface PlayOptions {
   /**
-   * The page's providers (`@origingame/engine/provider`, docs/web-export.md §Providers): `platform`
+   * The page's providers (`@origingame/engine/provider`): `platform`
    * answers og.platform where the browser's storage would, `rooms` (a RoomProvider, or an `og
    * relay` URL) carries its rooms where none would, `sessions` (a SessionProvider, or an `og
    * world-server` URL) hosts og.shared's sessions. A Player framing the page still answers
@@ -346,7 +344,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   const config = readConfig();
   const at = (name: string) => fileUrl(config, name, location.href);
   const query = new URLSearchParams(location.search);
-  // A Play link to a room (`?room=<id>`, docs/design.md §2.8): the engine joins it at load
+  // A Play link to a room (`?room=<id>`): the engine joins it at load
   // once a host carries rooms (the Player's room.*), og.RoomJoined answering as for roomJoin.
   const roomLink = query.get("room") ?? undefined;
   const t0 = performance.now();
@@ -431,7 +429,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   // The game draws its loading screen once the engine has booted (bootScreen "game").
   const gameBoot = config.bootScreen === "game";
   // Every page hears the loading as window events, and a page that frames this one (any site, with or
-  // without a Player) as messages: docs/web-export.md §The shell.
+  // without a Player) as messages.
   const framing = (() => {
     try {
       return window.parent && window.parent !== window ? window.parent : null;
@@ -717,7 +715,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
     player.ready();
   };
 
-  // ── field telemetry's samples (docs/web-export.md §Source maps and telemetry) ─────────
+  // ── field telemetry's samples ─────────
   const within = <T>(p: Promise<T>, ms = 1500): Promise<T | null> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     return Promise.race([p.catch(() => null), new Promise<null>((r) => (timer = setTimeout(() => r(null), ms)))]).finally(() => clearTimeout(timer));
@@ -994,7 +992,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
     if (phase === "gate") start();
   };
   playerEvents.gesture = () => void audio.unlock().catch(() => {});
-  // A Player's notices (docs/web-export.md, Platform services) and, on a dev page, the fake's ad pausing the game as the page's own pause does.
+  // A Player's notices (Platform services) and, on a dev page, the fake's ad pausing the game as the page's own pause does.
   playerEvents.notice = (n) => shell.notify(n as PlatformNotice);
   shell.onPlatformPause(pauseFor);
   playerEvents.pause = () => {

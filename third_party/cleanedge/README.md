@@ -9,5 +9,5 @@ to a sampler in `crates/og-cook/src/cook/conform/texture2d/cleanedge.rs`:
 the cook bakes `ArtPixels.rotation prerotated` sprites with it (SLOPE and
 CLEANUP on, highestColor white, similarThreshold 0, lineWidth 1). MIT,
 Copyright (c) 2022 torcado, the notice in `LICENSE` (the shader's own
-header). The runtime filter of docs/art.md §2.4 (A4) uses the same
+header). The runtime filter uses the same
 algorithm under the same notice.

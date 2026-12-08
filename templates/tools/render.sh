@@ -1,6 +1,6 @@
 #!/bin/sh
 # Renders the template's opening to a video with its sound, a contact sheet
-# and frames.json (docs/design.md §2.9):
+# and frames.json:
 #
 #   sh templates/tools/render.sh [project] [out.mp4]
 #

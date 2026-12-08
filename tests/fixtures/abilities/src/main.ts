@@ -1,4 +1,4 @@
-// A hero with two abilities and three stats (README.md): a dash (KeyK) of
+// A hero with two abilities and three stats: a dash (KeyK) of
 // two charges, each back 60 ticks after it went, 12 ticks apart; a fireball
 // (KeyJ) of one charge, back after 90, that costs 20 of 50 mana. The probe's
 // commands apply statuses: poison (stack, at most 3, -2 armour a stack), a

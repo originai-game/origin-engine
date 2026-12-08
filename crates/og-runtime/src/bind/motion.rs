@@ -1,4 +1,4 @@
-//! `og.motion` (docs/design.md §2.7, "Motion generation"): goals for
+//! `og.motion` ("Motion generation"): goals for
 //! humanoids, kept and finished by the simulation, and the engine's motion
 //! model drawing them ([`present`]).
 //!

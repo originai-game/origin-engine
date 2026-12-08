@@ -26,7 +26,7 @@
 // progress in this checkout never reaches the platform. --package mounts the
 // knowledge of an installed @origingame/engine (the directory `bun install`
 // put it in; the package carries this directory as knowledge/): what the
-// platform does at a pinned version (docs/release.md §2).
+// platform does at a pinned version.
 //
 // origin-agent's scripts/knowledge/mount-engine.ts imports `installed`,
 // `mount` and `summary` from the installed package and passes its own

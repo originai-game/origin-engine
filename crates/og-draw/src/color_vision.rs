@@ -1,4 +1,4 @@
-//! Colour vision filters over the presented frame (docs/ui.md §3.2): the
+//! Colour vision filters over the presented frame: the
 //! player's colour-blind mode, simulated or corrected. A filter is one or
 //! two 3×3 matrices in linear sRGB and the plane that picks between them;
 //! [`ColorFilter::apply`] is what the GPU pass (shaders/color_filter.wgsl)

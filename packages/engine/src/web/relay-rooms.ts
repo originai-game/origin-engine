@@ -1,6 +1,6 @@
 // Rooms through an `og relay` over the browser's WebSocket: the web room
-// provider for a page that is not the Player's (docs/web-export.md
-// §Providers). It speaks og-net's protocol (crates/og-net/src/protocol.rs)
+// provider for a page that is not the Player's.
+// It speaks og-net's protocol (crates/og-net/src/protocol.rs)
 // as the native client does (crates/og-net/src/client.rs, `og run --room`):
 //
 // - One connection, opened when the provider is made. A URL with a room in

@@ -1110,12 +1110,12 @@ impl Probe {
         self.host.dump_ui(world)
     }
 
-    /// `dump_ui:layers`: the layer stack alone (docs/ui.md §6).
+    /// `dump_ui:layers`: the layer stack alone.
     pub fn dump_layers(&self, world: &World) -> Value {
         self.host.dump_layers(world)
     }
 
-    /// `dump_ui:motion`: the motion alone (docs/ui.md §6): each element in
+    /// `dump_ui:motion`: the motion alone: each element in
     /// a visual state or animating, with its states, what is moving, what
     /// plays and whether it is leaving.
     pub fn dump_motion(&self, world: &World) -> Value {

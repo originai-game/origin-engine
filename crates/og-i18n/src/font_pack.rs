@@ -1,4 +1,4 @@
-//! Font packs (docs/ui.md §3.4): fonts shipped like the UI packs, one per
+//! Font packs: fonts shipped like the UI packs, one per
 //! script. A checked TS font-extension declaration cooks directly into
 //! this native index (`og.FontPack`): its name,
 //! the languages it is the face of, the asset ids of its faces and the code

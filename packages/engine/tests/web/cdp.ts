@@ -149,7 +149,7 @@ export class Browser {
           "--lang=en-US", "--accept-lang=en-US",
           `--window-size=${o.width ?? 1280},${o.height ?? 720}`, "--hide-scrollbars",
           ...(process.platform === "darwin" ? ["--use-angle=metal"] : []),
-          // OG_WEB_GPU=nvidia: the set docs/ci.md §The GPU host names for the L4, which gives
+          // OG_WEB_GPU=nvidia: the set for the L4 GPU host, which gives
           // WebGPU the NVIDIA adapter (no canvas shows; frames are read back).
           ...(o.webgpu === false
             ? []

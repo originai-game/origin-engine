@@ -389,7 +389,7 @@ impl Renderer {
     }
 
     /// Draws the capture of `scene` into `target`: a pure function of the
-    /// scene (docs/design.md §2.4, presentation), whatever frames were drawn
+    /// scene (presentation), whatever frames were drawn
     /// before it, so a capture is the same after every frame from tick 0,
     /// after ticks stepped without frames and after a restore. The frame
     /// history starts afresh (TAA's and the upscaler's history, the GI and

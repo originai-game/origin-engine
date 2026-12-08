@@ -12,7 +12,7 @@ with no alpha: opaque sprites are keyed by distance from the key colour
 un-mixing the key into straight alpha, its outside cleared by a flood fill
 from the border and its clear body set to a faint even glass tint. The
 sources (the gateway's PNGs) are in the generated-sources archive
-(`docs/ci.md` §The asset store) under `gateway/image/showcase-2d/`.
+ under `gateway/image/showcase-2d/`.
 
 | File | Gateway media id | Source sha256 | Made from it by |
 |---|---|---|---|

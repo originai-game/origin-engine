@@ -1,4 +1,4 @@
-//! Rooms (IDL `platform` room members, docs/design.md §2.8) and lockstep
+//! Rooms (IDL `platform` room members) and lockstep
 //! (IDL `net`, §2.10) on the runtime, over og-net.
 //!
 //! The engine queues room ops for its host (`og_room_take`) and takes the

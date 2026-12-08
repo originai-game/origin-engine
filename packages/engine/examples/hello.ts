@@ -1,4 +1,4 @@
-// The design's hello world (docs/design.md §3.2), written against the
+// The design's hello world, written against the
 // generated declarations. `bun run typecheck` in packages/engine checks it.
 import { og, Vector3, Quaternion, defineComponent, defineSystem, f32, u32 } from "@origingame/engine";
 import type { World } from "@origingame/engine";

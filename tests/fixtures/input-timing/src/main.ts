@@ -1,4 +1,4 @@
-// Two actions (README.md): `tap` (Space) records when in its tick each
+// Two actions: `tap` (Space) records when in its tick each
 // press happened, and `jump` (KeyJ, buffered 6 ticks) is consumed on the
 // ticks a character would land, LANDINGS.
 //

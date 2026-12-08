@@ -25,7 +25,7 @@ export default file.look({
   PostEffects: {
     ao: false,
   },
-  // The art contract (docs/art.md §2.1), from the catalogue entry's palette and
+  // The art contract, from the catalogue entry's palette and
   // assets: 32 to 64 colours in 4- to 6-step ramps; 32 to 48 px characters on 16
   // x 16 tiles at the preset's 270 lines; a 1-pixel dark line inside the sprite.
   ArtPalette: {

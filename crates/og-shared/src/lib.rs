@@ -1,4 +1,4 @@
-//! Origin Engine shared worlds (docs/design.md §2.12): visitors of one
+//! Origin Engine shared worlds: visitors of one
 //! world see each other's avatars in real time, near them only.
 //!
 //! - [`protocol`]: the current binary messages and the quantized avatar state.

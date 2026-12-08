@@ -1,4 +1,4 @@
-//! What `og render` needs of the probe (docs/design.md §2.9): the frame the
+//! What `og render` needs of the probe: the frame the
 //! host drew last, read every frame without the `capture` round trip.
 
 use super::Probe;

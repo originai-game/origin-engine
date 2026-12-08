@@ -1,5 +1,5 @@
-//! Origin Engine `og-cook`: the cook (`assets/` → `cooked/`, `docs/design.md`
-//! §2.5). The runtime loaders that read what it writes are
+//! Origin Engine `og-cook`: the cook (`assets/` → `cooked/`).
+//! The runtime loaders that read what it writes are
 //! og-bundle's, re-exported here under the same paths (`og_cook::runtime`,
 //! `og_cook::format`, ...) for the cook and the tools.
 //!

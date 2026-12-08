@@ -85,10 +85,10 @@ impl RenderScene {
             .unwrap_or_default()
     }
 
-    /// A palette swap (docs/art.md §2.4): the texture `index` shows through
+    /// A palette swap: the texture `index` shows through
     /// row `row` of `palette`, for a sprite or a tile layer to draw instead
     /// of `index`. `index` is an index texture as the cook writes
-    /// `<id>#index` (og-cook README §Art conformance): alpha the palette
+    /// `<id>#index`: alpha the palette
     /// index plus one, 0 a clear texel. `palette` is N rows of colours,
     /// row r's texel i the colour index i takes in that row (team colours,
     /// a hit flash in palette, a day and a night ramp), its alpha too (0

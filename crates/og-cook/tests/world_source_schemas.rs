@@ -894,7 +894,7 @@ const unknownTransform: Geometry = {kind:"mergeGeometries",desc:{parts:[{geometr
         .args(["--ignoreConfig", "--strict", "--noEmit", "inputs.ts"])
         .current_dir(&dir)
         .output()
-        .expect("pinned tsrs checker (docs/ci.md)");
+        .expect("pinned tsrs checker");
     assert!(
         result.status.success(),
         "{}\n{}",
@@ -1093,7 +1093,7 @@ valueSound.samples[0] = 1;
         .args(["--ignoreConfig", "--strict", "--noEmit", "inputs.ts"])
         .current_dir(&dir)
         .output()
-        .expect("pinned tsrs checker (docs/ci.md)");
+        .expect("pinned tsrs checker");
     assert!(
         result.status.success(),
         "{}\n{}",

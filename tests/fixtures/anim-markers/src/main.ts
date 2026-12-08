@@ -1,4 +1,4 @@
-// Where a marker came from (README.md): the walker's walk cross-fading into
+// Where a marker came from: the walker's walk cross-fading into
 // its run over a second, and its wave fading into an even walk and run
 // blend. Every og.AnimationEvent is checked against the weight it carries:
 // in a cross-fade of two clips the heavier is dominant (a tie goes to the

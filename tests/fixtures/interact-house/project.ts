@@ -1,4 +1,4 @@
-// A test fixture, not a template (tests/fixtures/README.md): og.systems.interact
+// A test fixture, not a template: og.systems.interact
 // in two rooms joined by a door on a navmesh link.
 import { defineProject } from "@origingame/engine/author";
 

@@ -1,5 +1,7 @@
 //! The engine's UI: TSX components (@origingame/engine/ui's mount) styled by Tailwind classes and the style pack, laid out and drawn over the frame, and answered to the probe (dump_ui, touch_move_to). These calls configure it and read it back.
 //! Lengths are CSS pixels of the play surface (origin top left, y down), the unit of og.Input and the probe. Input is decided against the previous tick's boxes, so a scripted touch_move_to and a click agree.
+//! The UI is outside the simulation hash: a control reports what the player wants through og.input.intent, and nothing the UI lays out feeds back into the simulation. GameDesc.ui registers it once; a component function runs once, and what changes is read in JSX or through accessors.
+//! The UI's elements, host props, built-ins and behaviors are `og api find` entries. `og check` rejects unknown classes and impossible variants, `og inspect ui` measures layout across screens, locales and breakpoints, `og preview ui` renders contact sheets and filmstrips, and the probe's uiAct and dump_ui drive and read a running game's UI.
 #![og::module(ui, core(Viewport, UiDesc, TextAlign, Insets))]
 
 /// How the lines of a label align.
@@ -365,7 +367,7 @@ pub fn frameDirection() -> String {}
 /// The built-in UI design token values and active accessibility settings of the frame being built.
 pub fn frameTheme() -> UiTheme {}
 
-/// A pad's virtual cursor (docs/ui.md §2.1). The zero value moves at 900 units a second, takes a quarter second from a fine start to full speed, has a half-strength magnet and scrolls 1200 units a second.
+/// A pad's virtual cursor. The zero value moves at 900 units a second, takes a quarter second from a fine start to full speed, has a half-strength magnet and scrolls 1200 units a second.
 #[og::desc]
 pub struct VirtualCursorDesc {
     /// Units a second at full tilt; 0 is 900.
@@ -405,7 +407,7 @@ pub struct VirtualCursor {
 /// The virtual cursor as the last frame left it; null when none is declared.
 pub fn virtualCursor() -> Option<VirtualCursor> {}
 
-/// Play a UI event's feedback (docs/ui.md §3.1): the style pack's pack-wide sound for it (pack.json `sounds`, or og.ui.configure's; confirm and back fall back to press), one of its clips at random with volume and pitch from its ranges, and the event's haptic pattern at the player's strength (setHaptics). Events with a haptic: press, select, cancel, back, tab, toggleOn, toggleOff, sliderTick, confirm, notification, warning, error, success, reward and revealUncommon to revealMythic. Choices use UI state and replay deterministically. An event the pack gives no sound and no haptic plays nothing.
+/// Play a UI event's feedback: the style pack's pack-wide sound for it (pack.json `sounds`, or og.ui.configure's; confirm and back fall back to press), one of its clips at random with volume and pitch from its ranges, and the event's haptic pattern at the player's strength (setHaptics). Events with a haptic: press, select, cancel, back, tab, toggleOn, toggleOff, sliderTick, confirm, notification, warning, error, success, reward and revealUncommon to revealMythic. Choices use UI state and replay deterministically. An event the pack gives no sound and no haptic plays nothing.
 pub fn feedback(
     /// The event's name.
     event: String,

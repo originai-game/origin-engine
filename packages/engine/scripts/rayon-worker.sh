@@ -2,7 +2,7 @@
 # The lanes pool's Worker script, as it ships: wasm-bindgen-rayon's
 # workerHelpers.no-bundler.js (in <dir>/snippets/, beside
 # origin-engine-lanes.js). Two rewrites; the pinned versions stay
-# (docs/ci.md §Toolchain):
+#:
 #
 # - Its start call `pkg.default(data.module, data.memory)` is the
 #   two-argument form wasm-bindgen 0.2.129's glue warns about on every
@@ -16,7 +16,7 @@
 #   without `worker-src blob:` refuses. A helper on the page's origin, as a
 #   built page serves it, now starts its Workers from its own URL; the
 #   `blob:` copy stays for one on another origin, where no Worker can start
-#   from the URL itself (docs/web-export.md §Hosting).
+#   from the URL itself.
 #   File-backed hosts also use the helper URL directly: Bun has no location.
 #   WebKit needs distinct request URLs for simultaneous workers served by
 #   the offline cache. The service worker strips their query for cache lookup.

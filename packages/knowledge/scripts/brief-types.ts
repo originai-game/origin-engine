@@ -1,6 +1,6 @@
 /**
  * The kinds of asset a brief is written for: the game's own (sprite to icon),
- * then the UI's art slots (docs/ui.md §3.3; `UI_KINDS` has each
+ * then the UI's art slots (`UI_KINDS` has each
  * one's spec), the names og-ui's `SlotKind` gives them.
  */
 export const ART_KINDS = [
@@ -13,14 +13,14 @@ export const ART_KINDS = [
 ] as const;
 export type ArtKind = (typeof ART_KINDS)[number];
 
-/** The moods a look takes (`mood "<word>"`, docs/art.md §2.10): og-bundle's MOODS, held equal by the tests. */
+/** The moods a look takes (`mood "<word>"`): og-bundle's MOODS, held equal by the tests. */
 export const MOODS = ["bright", "dark", "warm", "cold", "soft", "high-contrast"] as const;
 export type Mood = (typeof MOODS)[number];
 
 /** How a UI slot fills its rectangle with the art (og-ui's `Fit`). */
 export type UiFit = "cover" | "contain" | "fill" | "nineSlice" | "tile";
 
-/** What an art slot of a UI kind is (docs/ui.md §3.3): og-ui's `SlotKind::info`, held equal by og-ui's tests. */
+/** What an art slot of a UI kind is: og-ui's `SlotKind::info`, held equal by og-ui's tests. */
 export interface UiKindSpec {
   /** The sentence that opens the prompt; `{subject}` is the subject. */
   readonly about: string;
@@ -68,7 +68,7 @@ export const BUTTON_STATES = ["normal", "hover", "pressed", "disabled", "focused
 /** The cells (columns x rows) a grid inventory's item takes. */
 export const ITEM_CELLS: readonly (readonly [number, number])[] = [[1, 1], [1, 2], [2, 3], [2, 4]];
 
-/** Each UI kind's spec (Appendix F of docs/ui.md). */
+/** Each UI kind's spec. */
 export const UI_KINDS = {
   keyArt: ui("Key art of {subject}: the game's title image, a full-bleed scene", ["16:9", "21:9", "9:16"], false, [0.66, 0.45], "cover", { safe: [0, 0, 0.4, 1] }),
   capsule: ui("A store capsule of {subject}: the game's artwork for a store listing, its logo laid over it separately", ["92:43", "77:29", "616:353", "187:224", "2:3", "96:31"], false, [0.5, 0.45], "cover", {
@@ -150,7 +150,7 @@ export interface BriefStyle {
   readonly palette: { readonly size: string; readonly rules: string };
   readonly assets: Readonly<Record<string, string>>;
   readonly artBible: { readonly direction: string; readonly avoid: readonly string[] };
-  /** The preset's variants (`variant "<name>"` in a game's look, docs/art.md §2.11): each one's own text, which the brief reads in place of the style's. */
+  /** The preset's variants (`variant "<name>"` in a game's look): each one's own text, which the brief reads in place of the style's. */
   readonly variants?: readonly BriefVariant[];
   readonly look: {
     readonly profiles: readonly ("2d" | "3d")[];
@@ -214,7 +214,7 @@ export interface BriefOptions {
   readonly medium?: "image" | "model";
 }
 
-/** What a UI kind's art must hold to fit its slot (docs/ui.md §3.3). */
+/** What a UI kind's art must hold to fit its slot. */
 export interface UiParams {
   /** The aspect drawn, `w:h`. */
   readonly aspect: string;
@@ -228,7 +228,7 @@ export interface UiParams {
   readonly nineSlice: { readonly insets: readonly [number, number, number, number]; readonly states: readonly string[] } | null;
   /** An item's cells (columns, rows); null for other kinds. */
   readonly cells: readonly [number, number] | null;
-  /** What the cook's conform pass will do to it under this look (docs/art.md §2.3); empty: nothing. */
+  /** What the cook's conform pass will do to it under this look; empty: nothing. */
   readonly conform: readonly string[];
   /** Made by an image generator; false: rendered by the engine. */
   readonly generated: boolean;

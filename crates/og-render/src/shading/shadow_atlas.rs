@@ -1,4 +1,4 @@
-//! The shadow atlas (`docs/design.md` §2.6): one `Depth32Float` array that
+//! The shadow atlas: one `Depth32Float` array that
 //! every light's casters are drawn into and every lit shader reads through
 //! a comparison sampler (frame.wgsl `shadow_atlas`, shadow_filter.wgsl), so
 //! each read is a hardware 2x2 PCF and the lit pipelines spend one texture

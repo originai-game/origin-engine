@@ -759,7 +759,7 @@ fn step(
     }
     let reg = registry(engine_id);
     // The caption keys showing this tick, in the timelines' order: the
-    // UI's `$captions` (docs/ui.md §2). Nothing here draws them.
+    // UI's `$captions`. Nothing here draws them.
     let mut captions: Vec<crate::host::wire::TimelineCaption> = Vec::new();
     let suppressed_set = std::mem::take(&mut lock(state).suppressed);
     // The plate a `layer under` video shows, and every timeline's own

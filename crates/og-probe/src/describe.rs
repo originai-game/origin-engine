@@ -1,4 +1,4 @@
-//! `describe`: the frame as data (docs/design.md §3.4). The visible
+//! `describe`: the frame as data. The visible
 //! entities with their screen boxes, depth order and occlusion (from the
 //! host's [`crate::SceneView`], the renderer's entity-id pass), their names,
 //! archetypes and labels; the UI elements with their rects and text (the

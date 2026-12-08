@@ -36,7 +36,7 @@ struct Plan {
     #[serde(default)]
     root: Vec<Root>,
     /// The simulation's elevation at each sample (the controller's height
-    /// above its takeoff ground; docs/design.md §2.7 "Jumps"). The fixture
+    /// above its takeoff ground). The fixture
     /// stands in the source's: its lowest foot above that foot's clearance.
     #[serde(default)]
     elevation: Vec<f32>,
@@ -176,7 +176,7 @@ fn aligned(
     output
 }
 
-/// The generated clip on the plan's flight (docs/design.md §2.7, "Jumps"):
+/// The generated clip on the plan's flight ("Jumps"):
 /// retimed so its own takeoff and touchdown (`flight`) fall on the plan's,
 /// its hips at the plan's elevation plus the pose's local height
 /// (`og_anim::motion::flight`). The plan's flight phase is its time fraction,

@@ -95,7 +95,7 @@ og_sha256() {
 # Compressed sizes keyed by content, kept across size checks in this checkout.
 OG_CONTENT_CACHE="$OG_TARGET_DIR/og-wasm-cache"
 
-# --- Path-aware steps (scripts/check.sh, docs/ci.md §Lanes) -----------------
+# --- Path-aware steps (scripts/check.sh) -----------------
 # Each step that passes records the tree it passed on in
 # <target>/og-gate/green/<step>: a git tree of the whole working tree,
 # untracked files included (a private index, so the real one is untouched).

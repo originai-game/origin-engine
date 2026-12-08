@@ -37,8 +37,8 @@ import { webBuildReason } from "./support/web-build.ts";
 
 const STALE_WASM = (await webBuildReason()) !== null;
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
-// A landing's gate builds no publish or lanes module (OG_WASM_VARIANTS=dev,
-// docs/ci.md §Lanes): what loads one skips there and runs in the full lane
+// A landing's gate builds no publish or lanes module (OG_WASM_VARIANTS=dev):
+// what loads one skips there and runs in the full lane
 // and release packing.
 const NO_PUBLISH_WASM = await webBuildReason("web-publish");
 

@@ -641,8 +641,8 @@ fn link_sway(eng: &Engine, id: &str, texture: og_render::TextureHandle) {
     }
 }
 
-/// A palette swap's index texture (docs/art.md §2.4,
-/// `crate::present::art::ArtState::index_of`): `texture` itself when its id is an
+/// A palette swap's index texture
+/// (`crate::present::art::ArtState::index_of`): `texture` itself when its id is an
 /// index texture (`<id>#index`), else the cook's `<id>#index` beside it,
 /// added to the renderer only (never a Texture handle of the game's, so
 /// the handles a game holds are the same with and without the contract).

@@ -1,4 +1,4 @@
-//! One world server's state (docs/design.md §2.12), with no IO: the server
+//! One world server's state, with no IO: the server
 //! hands it what each connection said and takes what to send each one.
 //!
 //! Each tick ([`Shard::step`], `tickHz` a second) it lets lingering avatars
@@ -990,7 +990,7 @@ impl Shard {
     }
 }
 
-/// Shared objects (docs/design.md §2.12): server-owned, changed by clients'
+/// Shared objects: server-owned, changed by clients'
 /// ops in the order they arrive, and sent through the same interest area as
 /// avatars. A client may change an object only within its radius (where it
 /// was and where it goes), at most `eventsPerSecond` ops a second with its

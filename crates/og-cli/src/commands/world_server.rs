@@ -1,5 +1,5 @@
-//! `og world-server`: the shared-world server (og-shared, docs/design.md
-//! §2.12), standalone on any host; `og world-server load`: the load test's
+//! `og world-server`: the shared-world server (og-shared),
+//! standalone on any host; `og world-server load`: the load test's
 //! bot swarm against one, over WebSocket or WebTransport, optionally
 //! shaped; `og world-server token`: an HS256 token for a self-hosted server,
 //! as a game's own token endpoint would sign it; `og world-server cert`: a
@@ -22,7 +22,7 @@ pub const USAGE: &str = "usage: og world-server [--listen ADDR] [--wt-listen ADD
        og world-server cert --out-cert F --out-key F [--name HOST]... [--days N]
        og world-server token --secret-file F --audience GAME --sub PLAYER [--name N] [--world W] [--ttl S]";
 
-/// The design's budgets (docs/design.md §2.12): what `load --gate` holds a run to.
+/// The design's budgets: what `load --gate` holds a run to.
 pub const DOWN_BUDGET: f64 = 8.0 * 1024.0;
 pub const UP_BUDGET: f64 = 1024.0;
 pub const TICK_P99_BUDGET_S: f64 = 0.010;

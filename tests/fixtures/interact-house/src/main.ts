@@ -1,4 +1,4 @@
-// og.systems.interact (README.md): two rooms on one navmesh, split by a
+// og.systems.interact: two rooms on one navmesh, split by a
 // wall at x 9–11 and joined only by a door's off-mesh link, shut at the
 // start. The player stands in the west room and turns between four
 // headings (D): the door to the east (a 30-tick hold), a lever to the

@@ -1,5 +1,5 @@
 // One capture of a project at a tick, produced one of four ways (the
-// presentation gate, docs/design.md §2.4; packages/engine/tests/presentation.test.ts):
+// presentation gate; packages/engine/tests/presentation.test.ts):
 //
 //   every     a display frame on every tick from tick 0, then the capture
 //   capture   no display frame: the ticks are stepped, then the capture
@@ -19,8 +19,8 @@
 //             pass's byte for byte (`checked`, `mismatches`). The ticks are
 //             drawn once before, from the fork's snapshot, and the pipeline
 //             compiles that started settled: a display frame drawn while a
-//             pipeline's full variant compiles may differ in its last bit
-//             (docs/design.md §2.4), which only captures promise; with
+//             pipeline's full variant compiles may differ in its last bit,
+//             which only captures promise; with
 //             --frames <dir>, the first pass's frames as <tick>.rgba there;
 //             with --settle, a small capture before each frame, so og.motion's
 //             results due by the tick have come back as a fork check needs

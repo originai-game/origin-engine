@@ -1,5 +1,5 @@
-//! The run's trace (`og run --trace`, the web shell's trace,
-//! `docs/design.md` §3.4): spans the engine records while tracing is on,
+//! The run's trace (`og run --trace`, the web shell's trace):
+//! spans the engine records while tracing is on,
 //! each where it ran, as Chrome trace events (the Trace Event Format's
 //! `X` and `M` events). Measurement only: nothing in the tick reads it.
 //!

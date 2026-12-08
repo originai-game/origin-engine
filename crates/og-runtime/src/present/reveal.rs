@@ -17,7 +17,7 @@
 //! ramps with the same fade, held and started with the cell's models, as
 //! no proxy shows a light.
 //!
-//! Presentation only (docs/design.md §2.4). Nothing here is world state:
+//! Presentation only. Nothing here is world state:
 //! the settings are kept here, beside the renderer, as og.render.snap's
 //! are; no component is read or written for them, nothing is hashed or
 //! saved, no event is sent, and what a tick does never depends on it.

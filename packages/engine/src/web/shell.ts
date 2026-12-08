@@ -1,4 +1,4 @@
-// The main-thread shell (docs/design.md §2.2): it owns the page, transfers
+// The main-thread shell: it owns the page, transfers
 // the canvas to the engine Worker as an OffscreenCanvas, and pumps input into
 // the SharedArrayBuffer ring when the page is cross-origin isolated (falling
 // back to postMessage otherwise). It never runs game code.
@@ -114,7 +114,7 @@ export interface ShellOptions {
   readonly root?: string;
   /**
    * The integrity of `<root>/cooked/bundle.ogb` (`sha384-…`) when `root` is
-   * an asset base on another origin (docs/web-export.md §Asset base): the
+   * an asset base on another origin: the
    * Worker fetches the manifest against it and every other file against
    * the manifest's own integrity.
    */

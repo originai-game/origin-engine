@@ -209,8 +209,8 @@ fn flatten_asked(
 }
 
 /// The built-in presets flattened, as the knowledge package's `presets/`
-/// carries them for the art brief (`packages/knowledge/scripts/brief.ts`,
-/// docs/art.md §2.2), by file name with its JSON: `<slug>.json` for each
+/// carries them for the art brief (`packages/knowledge/scripts/brief.ts`),
+/// by file name with its JSON: `<slug>.json` for each
 /// preset, its looks laid as a game's look asking for each variant (none
 /// and every one of the preset's) in each mood (its own and every one of
 /// [`crate::look::MOODS`]); `moods.json`, each mood's layer laid as under a
@@ -512,7 +512,7 @@ fn default_numbers(json: &str) -> Vec<f64> {
         .unwrap_or_default()
 }
 
-/// `base` laid in `mood` (docs/art.md §2.10): the mood's layer for `keys`
+/// `base` laid in `mood`: the mood's layer for `keys`
 /// over it, a number moving the base's value (else the field's default) by
 /// the layer's distance from the default, clamped to the field's range and
 /// rounded for a whole-number field; any other value replacing the base's.

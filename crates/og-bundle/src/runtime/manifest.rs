@@ -14,8 +14,8 @@ pub struct ManifestOutput {
     /// FNV-1a of the file's bytes.
     pub hash: u64,
     /// The file's Subresource Integrity metadata (`sha384-<base64>`): what a
-    /// loader checks bytes from another origin against (docs/web-export.md
-    /// §Asset base).
+    /// loader checks bytes from another origin against.
+    ///
     pub integrity: String,
     pub bytes: u64,
     /// The streaming group its asset belongs to (`None`: the first group,
@@ -91,8 +91,8 @@ pub struct ManifestAsset {
     /// sorted; empty: none, and no line): its records' (the IDL's
     /// `split`) and those of every asset it references, a scene's
     /// sub-scenes and prefabs included. og.scene.preload, og.load.scene
-    /// and a timeline's pre-roll fetch them ahead of their first call
-    /// (docs/web-export.md §Modules).
+    /// and a timeline's pre-roll fetch them ahead of their first call.
+    ///
     pub modules: Vec<String>,
     /// Direct cooked content dependencies, including exact subresource IDs.
     /// Hosts fetch their closure before relocating a scene's typed columns.

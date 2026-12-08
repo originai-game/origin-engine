@@ -1,4 +1,4 @@
-//! Baked reflection probes (`og bake probes`, `docs/design.md` §2.6): a
+//! Baked reflection probes (`og bake probes`): a
 //! probe's capture, read back from the native renderer, written as an
 //! environment map blob under the cook cache (`cooked/probes/<key>.ogb`)
 //! and recorded in the manifest as an asset of kind `probe` with no source,

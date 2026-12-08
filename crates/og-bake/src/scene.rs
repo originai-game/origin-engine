@@ -1,8 +1,7 @@
 //! What the tracer sees: the static geometry in world space with its
 //! materials, the lights, and the sky.
 //!
-//! Units and lights are the renderer's (docs/design.md §2.6,
-//! `og_render_data::light`): a light's radiance is its colour times its
+//! Units and lights are the renderer's (`og_render_data::light`): a light's radiance is its colour times its
 //! intensity, a surface lit with irradiance E sends out `albedo / π × E`,
 //! a point or spot light gives `radiance × window / (d² + radius²)` in its
 //! cone ([`LightDesc::falloff`], [`LightDesc::cone`]), a directional light

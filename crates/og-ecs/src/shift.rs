@@ -1,4 +1,4 @@
-//! Moving the world's zero (R12, og.WorldOrigin, `docs/design.md` §2.4):
+//! Moving the world's zero (R12, og.WorldOrigin):
 //! every coordinate that is a place in the world is moved by the same
 //! amount, so a world far from its zero is brought back near it with
 //! nothing in it seeing a change but the numbers.

@@ -1,5 +1,5 @@
 // Uploads one version's download-channel files to the platform
-// (docs/release.md §3; the owner, 2026-11-05: no GitHub release, no npm),
+// (the owner, 2026-11-05: no GitHub release, no npm),
 // which serves them at https://origingame.ai/downloads/engine/<version>/.
 // scripts/release.sh publish runs it after its own checks.
 //

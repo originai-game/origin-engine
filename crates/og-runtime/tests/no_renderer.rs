@@ -1,5 +1,5 @@
 //! The runtime without a renderer (the platform's `engine` and `probe`
-//! sandboxes carry none, docs/design.md §5): the simulation, the probe, the
+//! sandboxes carry none): the simulation, the probe, the
 //! dumps and the world hash are the same as with one, because rendering
 //! never feeds back into simulation; a `screenshot` step writes no PNG and
 //! logs, without a warning, the frame it did not take; `hello` says the tier

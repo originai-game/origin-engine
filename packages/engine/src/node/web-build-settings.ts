@@ -24,7 +24,7 @@ export interface PublishSettings {
   /** The installed app's short name; absent: the name. */
   readonly shortName: string | null;
   /**
-   * Field telemetry (docs/web-export.md §Source maps and telemetry): `on` reports a crash's
+   * Field telemetry: `on` reports a crash's
    * stack, tick and context, the boot's stages, frame-time and hitch counts
    * and load failures to the Player; `off` measures and sends none of it,
    * only the lifecycle protocol 2 needs (`start`, `ready`, `fail`, `crash`
@@ -32,8 +32,8 @@ export interface PublishSettings {
    */
   readonly telemetry: "on" | "off";
   /**
-   * How the web page makes the renderer's frame pipelines (docs/web-export.md
-   * §The shell): `auto` (the default) picks at the adapter, `async` on a
+   * How the web page makes the renderer's frame pipelines:
+   * `auto` (the default) picks at the adapter, `async` on a
    * mobile GPU and `sync` elsewhere (src/web/worker/device.ts `choose`); `sync`
    * with createRenderPipeline when a pass first needs one; `async` with
    * createRenderPipelineAsync, the frame's draws of one still compiling
@@ -44,8 +44,7 @@ export interface PublishSettings {
    */
   readonly pipelines: "auto" | "sync" | "async" | "prewarm";
   /**
-   * Who draws the loading screen (og.loading, docs/web-export.md §The
-   * shell): `engine` (the default) the splash until the first frame;
+   * Who draws the loading screen (og.loading): `engine` (the default) the splash until the first frame;
    * `game` the splash while the engine boots, then the game's own frames
    * until og.loading.done; `page` the hosting page, the canvas hidden
    * until og.loading.done.
@@ -54,7 +53,7 @@ export interface PublishSettings {
   /** The splash's caption per boot stage (`fetch`, `transcode`, `prime`, `present`); null: "Loading". */
   readonly loadingLabels: Readonly<Record<string, string>> | null;
   /**
-   * The asset base (docs/web-export.md §Asset base): the URL whose
+   * The asset base: the URL whose
    * `cooked/` the page boots from instead of its own directory, an https
    * origin (a CDN) or http on localhost; `og build --assets`, else
    * project.ts `publish { assets }`, as og checked it. Null: next to the page.
@@ -67,8 +66,8 @@ export interface PublishSettings {
    */
   readonly content: string | null;
   /**
-   * Where a publish build's split engine modules come from (docs/web-export.md
-   * §Modules): `cdn` (the default) the engine version's directory on
+   * Where a publish build's split engine modules come from:
+   * `cdn` (the default) the engine version's directory on
    * origingame.ai, fetched in CORS mode; `local` copied into the output's
    * `modules/`, for an offline or self-hosted build (`og build --modules local`).
    */

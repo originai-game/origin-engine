@@ -286,8 +286,8 @@ impl RenderBackend for OffscreenBackend {
 /// Without a renderer (no usable adapter, or `OG_RENDERER=none`) the answer
 /// is a refusal naming why, and the play surface is still `width`×`height`
 /// (the viewport a renderer of that size would give, so the UI lays out and
-/// the simulation runs exactly as with one). The engine draws on a GPU only
-/// (docs/design.md §2.6): a run that asked for a renderer fails on a
+/// the simulation runs exactly as with one). The engine draws on a GPU only:
+/// a run that asked for a renderer fails on a
 /// refused adapter (`attachRenderer` in packages/engine's node/index.ts);
 /// only `OG_RENDERER=none` runs on without one, where a `screenshot` step
 /// notes its frame unchecked and `capture` answers null.

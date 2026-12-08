@@ -1,4 +1,4 @@
-# Thin wrapper over scripts/; the scripts are the source of truth (docs/ci.md).
+# Thin wrapper over scripts/; the scripts are the source of truth.
 .PHONY: check quick full fmt clippy test test-quick wasm size bun-native bun-web bun-quick tools perf web-reference list
 
 check:      ; scripts/check.sh
@@ -15,7 +15,7 @@ bun-web:    ; scripts/check.sh bun-web
 bun-quick:  ; scripts/check.sh bun-quick
 tools:      ; scripts/install-tools.sh
 perf:       ; scripts/perf.sh
-# Retained engine and fixture frames in headless Chrome (docs/ci.md); needs Chrome.
+# Retained engine and fixture frames in headless Chrome; needs Chrome.
 # Path-aware like the lanes: skipped when its inputs did not change (scripts/check.sh --all web-reference runs it).
 web-reference: ; scripts/check.sh web-reference
 list:       ; scripts/check.sh --list

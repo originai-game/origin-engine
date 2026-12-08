@@ -1,4 +1,4 @@
-//! Screen-space reflections (`docs/design.md` §2.6): stochastic,
+//! Screen-space reflections: stochastic,
 //! hierarchical and temporally denoised, after FidelityFX SSSR (MIT,
 //! `third_party/fidelityfx-sssr`) and Frostbite's stochastic SSR
 //! (Stachowiak 2015). One graph pass, `FramePass::Ssr`, between the

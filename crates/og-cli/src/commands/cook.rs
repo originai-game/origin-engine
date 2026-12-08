@@ -270,7 +270,7 @@ pub fn summary(r: &Report) -> String {
 }
 
 /// The art contract's lines (`og cook --report`): how many assets it
-/// changed and how many opted out, then one line each (docs/art.md §2.3).
+/// changed and how many opted out, then one line each.
 pub fn conform_lines(r: &Report) -> Vec<String> {
     if r.conform.is_empty() {
         return Vec::new();

@@ -1,5 +1,5 @@
 //! The renderer's frames in another process's window, through shared GPU
-//! memory (`docs/design.md` §2.6, Shared frames): what Origin Desktop's
+//! memory (Shared frames): what Origin Desktop's
 //! Preview draws while the built-in runner runs a game's engine.
 //!
 //! A host that draws frames listens on a socket and names it to the engine

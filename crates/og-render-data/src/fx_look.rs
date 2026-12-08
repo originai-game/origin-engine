@@ -5,7 +5,7 @@
 //! fragment gives the light it sends to the eye (`rgb`, already times its
 //! coverage) and the share of what lies behind it hides (`a`). They are
 //! composited in depth order with every other blended surface (the main
-//! camera's order-independent pass, `docs/design.md` §2.6), so smoke in
+//! camera's order-independent pass), so smoke in
 //! front of a fire dims it and a spark behind smoke shows through it.
 //! Multiply and subtract are order-free and go over the composite; a
 //! distortion bends the image last.

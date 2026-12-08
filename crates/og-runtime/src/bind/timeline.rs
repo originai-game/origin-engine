@@ -1,4 +1,4 @@
-//! The depth S2 modules on the runtime (docs/design.md §2.7, "Timeline and
+//! The depth S2 modules on the runtime ("Timeline and
 //! paths"): `og.path` (paths, og.PathFollower, the og.CameraRail path) and
 //! `og.timeline` (timeline assets, og.Timeline, its events and the
 //! command-channel actions `timeline:<play|seek|pause|resume|stop>`), over

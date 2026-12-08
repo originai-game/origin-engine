@@ -1,4 +1,4 @@
-// A test fixture, not a template (tests/fixtures/README.md): a car driven
+// A test fixture, not a template: a car driven
 // on cooked terrain, its HUD, its chase camera and its effects.
 import { defineProject } from "@origingame/engine/author";
 

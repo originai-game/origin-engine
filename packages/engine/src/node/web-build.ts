@@ -1,5 +1,5 @@
 // `og build`'s web half: the exported game, a self-contained directory any
-// static host serves (docs/web-export.md).
+// static host serves.
 //
 //   bun src/node/web-build.ts --project <dir> --entry <src/main.ts> --out <dist>
 //       [--publish] [--json] [--settings <json>]
@@ -21,7 +21,7 @@
 //   origin-engine.js, origin-engine_bg.wasm   the web host: dist/web (every member, both physics
 //                              profiles), or with --publish the publish variant, dist/web-publish,
 //                              the one every game ships, 2D or 3D: each capability a split module
-//                              loaded on first use (docs/web-export.md §Variants, §Modules)
+//                              loaded on first use
 //   origin-engine-lanes.js, origin-engine-lanes_bg.wasm, snippets/
 //                              (--publish, isolation not "off") the lanes variant, from the
 //                              same directory: wasm atomics, rayon on a pool of
@@ -33,7 +33,7 @@
 //                              cooked/stream/<name>.ogb; a grouped output's own file is left out;
 //                              og.motion's model, cooked/motion/model.ogb, fetched after boot
 //   icons/                     the project's icon, or the brand tile at 192 and 512 px
-//   og-build.json              the build manifest (the Player's contract; shape in docs/web-export.md)
+//   og-build.json              the build manifest (the Player's contract; shape in web-build.ts)
 //   _headers                   COOP/COEP/CORP and caching for static hosts (Netlify/Cloudflare Pages format)
 //   origingame.runtime.json    the platform's isolation declaration, when the project wants isolation
 //   manifest.webmanifest, sw.js   (--publish) the PWA manifest and the offline service worker
@@ -134,7 +134,7 @@ function publishAssets(project: string, cookedManifestBytes: Uint8Array): Publis
   return { ...(value as Omit<PublishAssets, "manifestBytes">), manifestBytes };
 }
 
-/** og-build.json (docs/web-export.md §Output layout). */
+/** og-build.json. */
 export interface BuildManifest {
   readonly engine: { readonly name: "origin-engine"; readonly version: string; readonly pinned: string };
   readonly build: "publish" | "dev";
@@ -149,7 +149,7 @@ export interface BuildManifest {
   /** The engine module as served (`origin-engine_bg.wasm`, content-hashed in a publish build). */
   readonly wasm: string;
   /**
-   * Which engine module `wasm` is (docs/web-export.md §Variants): `full`
+   * Which engine module `wasm` is: `full`
    * (a dev build: every member, both physics profiles), or `publish`, the
    * one publish module every game ships, 2D or 3D, whose capabilities
    * (both physics simulations, the 3D world) are split modules loaded on
@@ -158,14 +158,14 @@ export interface BuildManifest {
    */
   readonly variant: "full" | "publish";
   /**
-   * The lanes variant (docs/web-export.md §Lanes): the same engine built with
+   * The lanes variant: the same engine built with
    * wasm atomics, which the shell boots instead when the page is cross-origin
    * isolated. Null when the build has none (a dev build, isolation "off").
    */
   readonly lanes: { readonly glue: string; readonly wasm: string } | null;
   /**
-   * A publish build's content-hashed names (docs/web-export.md
-   * §Output layout): each file's own name to the name it is served
+   * A publish build's content-hashed names:
+   * each file's own name to the name it is served
    * by (`"game.js": "game.3f2a9c1e04b7.js"`); empty for a dev build.
    */
   readonly names: Readonly<Record<string, string>>;
@@ -174,7 +174,7 @@ export interface BuildManifest {
   readonly probe: { readonly engineBuild: string; readonly build: string; readonly members: readonly string[] };
   readonly crossOriginIsolation: "required" | "preferred" | "off";
   /**
-   * Where the package is served from (docs/web-export.md §Asset base):
+   * Where the package is served from:
    * upload `cooked/` to `<base>/cooked/`, every file under its own name,
    * answering CORS reads from the page's origin; `origin` is what the
    * page's Content-Security-Policy must allow (`connect-src`). Null: the
@@ -188,7 +188,7 @@ export interface BuildManifest {
    */
   readonly content: { readonly base: string; readonly origin: string } | null;
   /**
-   * A split engine's modules (docs/web-export.md §Modules): `referenced`, the
+   * A split engine's modules: `referenced`, the
    * ones the game names, which the boot fetches beside the primary (the
    * rest load on their first call); `base`, where they are served (the
    * engine version's `wasm/<variant>/` on the CDN, or `modules/` in this
@@ -208,14 +208,14 @@ export interface BuildManifest {
   readonly icons: ReadonlyArray<{ readonly src: string; readonly sizes: string; readonly type: "image/png"; readonly source: "project" | "brand" }>;
   readonly pwa: { readonly manifest: string; readonly serviceWorker: string } | null;
   /**
-   * The build's source maps (docs/web-export.md §Source maps): `build`, the
+   * The build's source maps: `build`, the
    * id the shell's crash reports carry (`build`), and each bundle's map. A
    * dev build serves them beside the bundles; a publish build writes them
    * under `sourcemaps/` for the platform to store privately: they are not in
    * `files` or `version`, nor precached, and a host must not serve them.
    */
   readonly sourcemaps: { readonly build: string; readonly served: boolean; readonly maps: ReadonlyArray<{ readonly bundle: string; readonly file: string; readonly map: string; readonly sha256: string }> };
-  /** The Player protocol the shell speaks and over which transports (docs/web-export.md §Top-level HTTP). */
+  /** The Player protocol the shell speaks and over which transports. */
   readonly player: { readonly protocol: 2; readonly transports: readonly ("frame" | "page")[] };
   /** sha256 over the files' paths and hashes: the build's identity (the service worker's cache name). */
   readonly version: string;
@@ -262,7 +262,7 @@ async function bundleScript(entry: string, minify: boolean): Promise<string | { 
 }
 
 /**
- * Where a build's source maps go (docs/web-export.md §Source maps): a dev
+ * Where a build's source maps go: a dev
  * build serves them beside their bundles (`game.js.map`, linked, so the
  * browser's devtools and the crash card map stacks); a publish build writes
  * them under `sourcemaps/`, unlinked, which the build's `_headers` refuse
@@ -281,8 +281,8 @@ function mapOptions(out: string, file: string, publish: boolean): { root?: strin
  */
 const LANES_FILES = ["origin-engine-lanes.js", "origin-engine-lanes_bg.wasm", "snippets"] as const;
 /**
- * The files a publish build names by content (docs/web-export.md
- * §Output layout): every file the page or the engine Worker builds a
+ * The files a publish build names by content:
+ * every file the page or the engine Worker builds a
  * URL for by name, served as `<stem>.<12 hex of its sha256>.<ext>` and
  * cached for a year (`_headers`), so a new build changes the URLs of what
  * changed only. The page and the Worker find them through the page
@@ -377,7 +377,7 @@ export async function webBuild(project: string, entry: string, out: string, publ
   // publish module, whatever the game's profile, and its lanes variant from
   // the same directory. A 2D game's page never downloads rapier3d nor the
   // 3D world, nor a 3D game's rapier2d: each is a split module it loads
-  // only once it uses it (docs/web-export.md §Modules).
+  // only once it uses it.
   const variant: BuildManifest["variant"] = publish ? "publish" : "full";
   const engineDir = join(ENGINE_ROOT, "dist", publish ? "web-publish" : "web");
   for (const f of ["origin-engine.js", "origin-engine_bg.wasm"]) {
@@ -418,7 +418,7 @@ export async function webBuild(project: string, entry: string, out: string, publ
   const lanes = publish && p.isolation !== "off" && missingLanes.length === 0;
   if (missingLanes.length > 0) {
     process.stderr.write(
-      `og build: warning: ${join(engineDir, missingLanes[0]!)} is missing, so this build ships single-threaded (no lanes variant); \`bun run build\` in packages/engine builds it (scripts/build.sh, docs/web-export.md §Lanes)\n`,
+      `og build: warning: ${join(engineDir, missingLanes[0]!)} is missing, so this build ships single-threaded (no lanes variant); \`bun run build\` in packages/engine builds it (scripts/build.sh)\n`,
     );
   }
   if (lanes) {
@@ -489,7 +489,7 @@ export async function webBuild(project: string, entry: string, out: string, publ
     writeFileSync(join(out, "av1", "av1-worker.js"), av1WorkerSource());
   }
   // The shell's CSS, its install hook and the audio decoder's Worker are files, never inline
-  // or `blob:`, so a strict Content-Security-Policy serves them (docs/web-export.md §Hosting).
+  // or `blob:`, so a strict Content-Security-Policy serves them.
   writeFileSync(join(out, "shell.css"), shellCss());
   if (publish) writeFileSync(join(out, "install.js"), INSTALL_SCRIPT);
   writeFileSync(join(out, "audio-decoder.js"), decoderSource());

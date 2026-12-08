@@ -1,5 +1,5 @@
 // The browser's WebGPU compatibility mode, checked without presenting: the
-// final pass's first web-compat leg (docs/ci.md). Linux Chrome's opengles
+// final pass's first web-compat leg. Linux Chrome's opengles
 // adapter crashes its GPU process at a canvas's first present, so this page
 // never configures one: it asks for a compatibility adapter, draws a
 // triangle into a texture, copies it to a buffer and reads it back, and

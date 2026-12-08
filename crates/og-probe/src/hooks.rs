@@ -68,7 +68,7 @@ pub trait Capture {
     fn capture_error(&self) -> Option<String> {
         None
     }
-    /// Keeps the presentation state (docs/design.md §2.4: what frames draw
+    /// Keeps the presentation state (what frames draw
     /// that follows the ticks, such as the particles' ticks and the adapted
     /// auto exposure) with a snapshot the probe takes (`snapshot`, a
     /// sweep's start) as its presentation checkpoint; the answer comes back
@@ -122,7 +122,7 @@ pub trait Capture {
     }
     /// The frame the host's loop drew last, read back as it is in the render
     /// target: no second draw, no PNG, no JSON-RPC (`og render` records one
-    /// every frame, docs/design.md §2.9). `None` before a frame was drawn,
+    /// every frame). `None` before a frame was drawn,
     /// or (a [`Capture::deferred`] host: the web) until the readback of the
     /// frame drawn last has landed: the first call there turns the keeping
     /// of presented frames on, so the reader asks again before the next
@@ -449,7 +449,7 @@ pub struct UiElement {
     pub width: f32,
     pub height: f32,
     /// What the UI module knows of it beyond the above, each an optional
-    /// field of its JSON (docs/ui.md §6): `layer` (the screen whose
+    /// field of its JSON: `layer` (the screen whose
     /// layer it is in), `source` (`src/ui/shop.tsx:42`, the source line that
     /// built it), `bindings` (`[{prop, expr, value}]`), `visualStates`
     /// (`{group: state}`), `edits` (`{prop: value}`, the probe's
@@ -503,7 +503,7 @@ pub trait UiTree {
     }
 
     /// The UI's state beyond its elements, as optional fields of
-    /// `dump_ui` (docs/ui.md §6): `layers` (the layer stack, bottom
+    /// `dump_ui`: `layers` (the layer stack, bottom
     /// first), `motion` (every element in a visual state or with motion
     /// in flight), `actions` (the UI actions, the device used last, the
     /// action bar), `documents` (the documents loaded), `edits` (the

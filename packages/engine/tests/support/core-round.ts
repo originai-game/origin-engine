@@ -89,7 +89,7 @@ if (which === "startup") {
   defaults.destroy();
   replay.value.destroy();
   engine.destroy();
-  // The split modules these games loaded (docs/web-export.md §Modules).
+  // The split modules these games loaded.
   if (host === "publish") out.modules = (await import("../../src/web/host.ts")).loadedCapabilities();
 } else if (which === "rng") {
   const { default: game, Repro } = await import("../fixtures/rng-readonly/src/main.ts");

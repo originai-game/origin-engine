@@ -1,4 +1,4 @@
-//! Prefabs at run time (`docs/design.md` §2.5, G2-1): `og.load.prefab`,
+//! Prefabs at run time (G2-1): `og.load.prefab`,
 //! the `og.PrefabLink` every entity placed from a prefab carries, and
 //! `world.prefabOf`.
 //!

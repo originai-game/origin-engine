@@ -1,4 +1,4 @@
-//! `og inspect ui` and `og preview ui` (docs/ui.md §6): a project's
+//! `og inspect ui` and `og preview ui`: a project's
 //! screens laid out over breakpoints × locales × text scale on
 //! the native host (packages/engine/src/node/ui-run.ts), each cell driven
 //! by a command script. `check` reports every rule of ui-check.ts with the

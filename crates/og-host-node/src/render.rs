@@ -1,4 +1,4 @@
-//! `og render`'s members (docs/design.md §2.9), development only:
+//! `og render`'s members, development only:
 //!
 //! - `og_node_render_frame`: OGWire Result<NativeRenderFrame>, the frame the
 //!   loop drew last with its actual size, read back without drawing it again;

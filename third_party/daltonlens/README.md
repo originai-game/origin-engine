@@ -1,7 +1,7 @@
 # Colour vision simulation and correction
 
 The matrices in `crates/og-render/src/post/color_vision.rs`, applied by
-`crates/og-render/shaders/color_filter.wgsl` (docs/ui.md §3.2).
+`crates/og-render/shaders/color_filter.wgsl`.
 
 - Simulation: libDaltonLens, https://github.com/DaltonLens/libDaltonLens,
   revision `1a01fc1bf8d8dd419af8343b80b05e98ba50a75d`, public domain

@@ -5,7 +5,7 @@ import { presetLook, readLook } from "./brief-look.ts";
 
 const USAGE = `usage: bun brief.ts <kind> "<subject>" [--project <dir> | --look <slug> [--variant <name>] [--mood <mood>]] [--reference <path>]... [--metres <n>] [--aspect <w:h>] [--json]
 
-Prints the request for one asset in the game's style (docs/art.md §2.2): the
+Prints the request for one asset in the game's style: the
 prompt, then the references and the generator's parameters.
   kind         ${ART_KINDS.join(", ")}
   --project    the game whose project.ts names its look (default: .; requires og or OG_BIN)

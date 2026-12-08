@@ -1,5 +1,5 @@
 // Private transport for packing intermediates; never a download channel or publish API.
-// The platform owns authentication, immutable storage and retention (docs/release.md §3).
+// The platform owns authentication, immutable storage and retention.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";

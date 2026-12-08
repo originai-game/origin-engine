@@ -1,5 +1,5 @@
 // A bag (4 slots) carried by a walker, a chest (3 slots) and three pickups
-// on the walker's path (README.md). The walker crosses the pickups' sensors
+// on the walker's path. The walker crosses the pickups' sensors
 // and collects them into the bag; the probe's commands move, split, merge,
 // craft and roll against the two containers. Every tick the Check system
 // counts every item held anywhere, in slots and lying in the world.

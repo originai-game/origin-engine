@@ -7,7 +7,7 @@
 # which scripts/release-wasm.sh writes. Measurements are per download:
 # a page downloads one engine module, never two, so each measured file (the
 # 3D and 2D publish variants and the 3D and 2D lanes variants:
-# docs/web-export.md §Variants and §Lanes) is measured, and the figure
+# scripts/wasm-crates.txt) is measured, and the figure
 # that matters is the largest of them, not their sum. Writes $OG_EVIDENCE_DIR/size-gate.json
 # (each file with its download, and max_brotli_bytes). A module
 # measured before (same SHA-256 and brotli) takes its recorded size, unless

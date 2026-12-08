@@ -1,5 +1,5 @@
 //! The gfx scenes, by id: what `og-gfx` renders, the reference check holds
-//! to its frames (`docs/ci.md` §Reference frames), `tests/perf.rs` times and
+//! to its frames, `tests/perf.rs` times and
 //! the browser (og-tests-web) draws.
 //!
 //! A scene is a [`SceneDef`] declared beside its builder in `review/` (the

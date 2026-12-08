@@ -1,4 +1,4 @@
-//! The inspector for humans (docs/design.md §1, §3.6; roadmap G3-7): a
+//! The inspector for humans (roadmap G3-7): a
 //! panel drawn over a development build's frame showing the world's
 //! entities by og.Parent and the selected one's components, every field
 //! edited through the reflected schema.

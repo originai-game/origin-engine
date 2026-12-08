@@ -1,4 +1,4 @@
-// The 2D looks' preview scene (templates/looks/preview/README.md): one
+// The 2D looks' preview scene: one
 // place drawn in every 2D look, as a game's screen. From the side: a hooded
 // traveller with a lantern on a level's ground (a tilemap) under a floating
 // platform with gems over it, a street lantern, a crate at the foot of a

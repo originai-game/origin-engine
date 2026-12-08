@@ -561,8 +561,8 @@ fn engine_checks(out: &mut Out, cwd: &Path) -> EngineReport {
         ),
         None,
     );
-    // In a project: its pin against the installed package (docs/release.md
-    // §3): compatible when the installed version is in the pin's minor, not
+    // In a project: its pin against the installed package:
+    // compatible when the installed version is in the pin's minor, not
     // older, and no version crossed carries a breaking entry.
     if let Some(root) = cwd
         .ancestors()

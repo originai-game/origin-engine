@@ -1,4 +1,4 @@
-// Draws each look's preview (docs/art.md §2.6): the look's preset scene,
+// Draws each look's preview: the look's preset scene,
 // cooked and run by the engine, so a preview never shows more than a game in
 // that look draws. preview.json says which scene and art each look or
 // variant takes; a scene is copied to target/look-previews/<name>/, its

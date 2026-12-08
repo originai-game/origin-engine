@@ -1,4 +1,4 @@
-// A test fixture, not a template (tests/fixtures/README.md): data tables
+// A test fixture, not a template: data tables
 // (og.table) that name each other's rows, read as the game's components.
 import { defineProject } from "@origingame/engine/author";
 

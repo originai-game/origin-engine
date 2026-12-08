@@ -22,7 +22,7 @@ export default file.look({
     ao: true,
     aoIntensity: 1.2,
   },
-  // The art contract (docs/art.md §2.1), from the catalogue entry's palette and
+  // The art contract, from the catalogue entry's palette and
   // assets: 16 to 32 colours, one per material; characters 300 to 1500
   // triangles, props 50 to 500, flat facets; no textures: with flat normals
   // and no ArtTexels the cook bakes each face one colour (the texture's mean

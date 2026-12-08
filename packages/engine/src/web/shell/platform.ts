@@ -8,7 +8,7 @@ import type { RoomProvider, SessionProvider } from "../../provider.ts";
 import type { RoomHostEvent, RoomHostOp } from "../../../types/internal.d.ts";
 
 /**
- * What carries og.platform's rooms on the web (docs/design.md §2.8): the engine's room ops
+ * What carries og.platform's rooms on the web: the engine's room ops
  * (`{ op: "create" | "join" | "quick" | "leave" | "send", ... }`, og-net's protocol) in, its room events
  * (`joined`, `peer_joined`, `peer_left`, `message`, `left`, `error`) out, in order. The provider
  * contract's RoomProvider (`@origingame/engine/provider`).

@@ -1,4 +1,4 @@
-//! Volumetric fog (docs/design.md §2.6): fog lit as a participating medium.
+//! Volumetric fog: fog lit as a participating medium.
 //!
 //! Where the quality draws it ([`crate::RenderQuality::volumetric_fog`]),
 //! for a perspective camera above water, the scene's [`crate::Fog`] is

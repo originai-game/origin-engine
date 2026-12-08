@@ -1,13 +1,13 @@
 import { join } from "node:path";
 import { checkedProject, readLook } from "./brief-look.ts";
 
-// The audio counterpart of artBrief (docs/art.md §2.9): from a game's music
+// The audio counterpart of artBrief: from a game's music
 // style, mood and genre (project.ts's create choices, or the platform's
 // creation form) and its premise, the request for each music cue and each
 // sound effect the game needs, plus the procedural presets `og cook`
 // synthesises instead (`file.sfx`), so a game is never silent
 // while its generated audio is pending. Pure and deterministic; a public
-// contract beside artBrief (README §The audio brief).
+// contract beside artBrief.
 
 /** The music styles a game is created with (create-game's `CREATION_CHOICES.music`, held equal by its tests). */
 export const MUSIC_STYLES = ["chiptune", "orchestral", "electronic", "ambient", "folk", "rock"] as const;

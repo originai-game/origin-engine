@@ -1,7 +1,7 @@
 //! `og inspect art [--project <dir>] [--title <commands>] [--play <commands>]
 //! [--results <commands>] [--size WxH] [--no-frames] [--json]`:
-//! the project's style measured against its look's art contract
-//! (docs/art.md §2.5).
+//! the project's style measured against its look's art contract.
+//!
 //!
 //! The project is cooked first, then every cooked asset is measured from
 //! `cooked/` itself (never from the cook's notes, which an up-to-date cook

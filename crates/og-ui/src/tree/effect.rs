@@ -1,4 +1,4 @@
-//! `<Effect>` (docs/ui.md §3.3): an engine effect drawn in the UI, the
+//! `<Effect>`: an engine effect drawn in the UI, the
 //! `type particles` emitter og.load.emitter loads or the composed effect
 //! og.load.vfx loads, the same assets og.ParticleSystem and og.Vfx play
 //! in the world. One description and one evaluation, two places it plays:

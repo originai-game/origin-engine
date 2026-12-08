@@ -1,4 +1,4 @@
-//! og-play over the runtime's engines (`docs/design.md` §2.1, mechanisms
+//! og-play over the runtime's engines (mechanisms
 //! that span domains): the poses of og.HitVolume and og.HurtVolume from
 //! the world's simulation matrices (og-anim's posed bones through
 //! og.BoneAttachment), the colliders from og-physics' view of the tick,

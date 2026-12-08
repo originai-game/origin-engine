@@ -3,8 +3,7 @@
 // has the volume's holes; the cave mesh draws with it as an og.TerrainStamp
 // and collides as a trimesh. A ball dropped over the sinkhole falls into
 // the chamber and lands on its floor; an agent walks from the plain down
-// the tunnel into the chamber on the cooked navmesh. README.md says which
-// tests read it.
+// the tunnel into the chamber on the cooked navmesh.
 //
 //   og run tests/fixtures/terrain-caves --commands "1:key_down:KeyV;1.1:key_up:KeyV;6:quit"
 import { og, math, defineResource, defineSystem, f32, u32, NAV_ARRIVED } from "@origingame/engine";

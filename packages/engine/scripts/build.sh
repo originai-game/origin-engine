@@ -5,8 +5,7 @@
 # into dist/web/ (every member, both physics profiles) and dist/web-publish/
 # (the publish variant every game ships, 2D or 3D, with the lanes variant
 # beside it: origin-engine-lanes.js, origin-engine-lanes_bg.wasm, snippets/;
-# wasm atomics, scripts/wasm-lanes.sh, docs/web-export.md §Lanes and
-# §Variants). Honours CARGO_TARGET_DIR.
+# wasm atomics, scripts/wasm-lanes.sh and scripts/wasm-crates.txt). Honours CARGO_TARGET_DIR.
 # Incremental.
 #
 #   sh scripts/build.sh                     dev when the gate has built, else release
@@ -28,7 +27,7 @@
 #   OG_PERF=1 sh scripts/build.sh [--native]  fixed performance profile,
 #                                           never a shipping package
 #
-# Modes (AGENTS.md §Building and checking, docs/ci.md):
+# Modes (AGENTS.md §Building and checking):
 # - OG_PERF=1: the fixed perf profile for both hosts, without release packing.
 # - OG_GATE=1: dev addon and og; the wasm is what the gate's wasm-build and
 #   wasm-bindgen steps left in $OG_WASM_OUT (default <target>/og-wasm).
@@ -218,7 +217,7 @@ if [ -f "$gate_wasm/bindgen/og_host_web/origin-engine_bg.wasm" ] \
       # The pool Workers start the glue with its single-object init (scripts/rayon-worker.sh).
       sh "$here/scripts/rayon-worker.sh" "$here/dist/$2"
     elif [ -n "$lanes_expected" ]; then
-      echo "build.sh: $gate_modules/og_host_web-$1.wasm is missing; prepare all lanes variants again (docs/ci.md §Toolchain)" >&2
+      echo "build.sh: $gate_modules/og_host_web-$1.wasm is missing; prepare all lanes variants again" >&2
       [ "${OG_WASM_STALE:-0}" = 1 ] || exit 1
     fi
   done

@@ -66,8 +66,7 @@ pub const MAX_RECENT_LOGS: usize = 512;
 const MAX_CAPTURE_POLLS: u32 = 120;
 /// What a `screenshot` step logs (not a warning) in a host without a
 /// renderer, followed by ` (<file>)`: the step writes no PNG, and a
-/// playtest reports the frame as unchecked and passes (docs/design.md §5,
-/// the `engine` and `probe` sandboxes carry no renderer).
+/// playtest reports the frame as unchecked and passes (the `engine` and `probe` sandboxes carry no renderer).
 pub const FRAME_UNCHECKED: &str = "screenshot: no renderer, frame unchecked";
 /// `hello.engine` unless the host says otherwise.
 pub const ENGINE_VERSION: &str = concat!("origin-engine ", env!("CARGO_PKG_VERSION"));
@@ -372,8 +371,8 @@ pub fn stamp_of(event: &Value) -> f32 {
 /// og.Time as game code reads it (`world.resource(og.Time)`, a system's
 /// `time`): the clock, its rate, and the time scale the world keeps in
 /// og.TimeScale (scale, hitStopTicks, scaledDt, scaledElapsed).
-/// A resource's fields as JSON by name (a UI viewmodel's reflected root,
-/// docs/ui.md §2.1): `None` for a name that is no resource of the world.
+/// A resource's fields as JSON by name (a UI viewmodel's reflected root):
+/// `None` for a name that is no resource of the world.
 pub fn resource_json(world: &World, name: &str) -> Option<Value> {
     let id = world
         .id_by_name(name)

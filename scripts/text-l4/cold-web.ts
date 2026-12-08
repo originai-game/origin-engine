@@ -1,7 +1,7 @@
 // Web cold time to the first frame with Han text, in Chrome on this machine's GPU:
 //   bun cold-web.ts <og> <chrome> <project> <out-dir>
 // Builds <project> for the web (`og build`, a development build: its probe has `dump`),
-// serves it cold (COOP/COEP, no-store), opens it in headless Chrome with docs/ci.md's
+// serves it cold (COOP/COEP, no-store), opens it in headless Chrome with the gate's
 // timing switches (WebGPU on Vulkan, or Metal on macOS), passes the play gate, and every 50 ms
 // captures the drawn frame: when the first frame landed, when each text line first had
 // ink, any line that had ink and lost it, and when each .face.ogb was served.

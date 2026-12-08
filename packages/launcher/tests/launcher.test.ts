@@ -72,7 +72,7 @@ process.exit(status);
 const unix = process.platform !== "win32";
 
 /**
- * The channel served over HTTP (docs/release.md §1 The launcher's events),
+ * The channel served over HTTP,
  * with hooks that fail a request, cut an archive halfway, and record the
  * Range each archive request asked for.
  */

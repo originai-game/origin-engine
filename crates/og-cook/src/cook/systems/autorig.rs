@@ -1,5 +1,5 @@
 //! Layered-art rigging from explicit, captured PSD/PSB or PNG parts.
-//! The art contract (docs/art.md §2.8) supplies part names and layouts;
+//! The art contract supplies part names and layouts;
 //! this mechanism keeps its atlas, joints and clip construction native.
 use super::texture::Image;
 use crate::cook::source_schemas::media::{clips::Filter, rig2d::Parts};

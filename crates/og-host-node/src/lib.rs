@@ -1,4 +1,4 @@
-//! Origin Engine native host (`docs/design.md` §2.1, §5): the binding
+//! Origin Engine native host: the binding
 //! symbols of `crates/og-api/api/<module>.rs` as a napi addon (`origin-engine.node`),
 //! headless, for `og run` and the executors. `packages/engine/src/node/`
 //! loads it under bun or node.

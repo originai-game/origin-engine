@@ -1,5 +1,5 @@
-//! Where a world server keeps its shared objects across restarts
-//! (docs/design.md §2.12): [`Store`] is what the server needs of one, and
+//! Where a world server keeps its shared objects across restarts:
+//! [`Store`] is what the server needs of one, and
 //! [`FileStore`] keeps them in one file on the server's disk. Another
 //! backend (a database, a provider's storage) implements the same trait.
 //!

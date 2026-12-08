@@ -1,5 +1,5 @@
-//! Painted 2D: the look's `Stylise` paint fields read as texel space
-//! (docs/art.md §2.3), so the stroke follows the sprite, not the screen.
+//! Painted 2D: the look's `Stylise` paint fields read as texel space,
+//! so the stroke follows the sprite, not the screen.
 //! The same steps as the frame's paint pass (stylise.wgsl `paint`), one
 //! algorithm on both sides so the frame and the cook agree:
 //!

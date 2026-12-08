@@ -772,44 +772,4 @@ writeFileSync(
     "| Engine name | game-icons.net icon | Author |\n|---|---|---|\n" +
     credits.map(([n, p]) => `| \`${n}\` | \`${p}\` | ${AUTHORS[p.split("/")[0]!]} |\n`).join(""),
 );
-const sticker = new Set([SHADE, GLOSS, MARK, OUTLINE]);
-writeFileSync(
-  join(OUT, "README.md"),
-  [
-    "# The engine's game icon set",
-    "",
-    "`game.ts` is the icon set `<Icon name>` draws from when the game has no icon of",
-    "that name (the default pack's `iconSet`, docs/ui.md §3.3).",
-    "Every icon sits on a 24-unit grid and is cooked via `resvg::usvg` as a distance",
-    "field at 48 px an em, crisp from 16 to 64 px. `templates/tools/make-game-icons.ts`",
-    "writes this directory; edit the tool, not the files.",
-    "",
-    "## Hero icons (tones)",
-    "",
-    "Our own designs (CC0), drawn as stickers: an `icon-outline` rim and an",
-    "`icon-shadow` drop under the body, which is painted in theme colours, then",
-    "`icon-shade` and `icon-gloss` shapes and `icon-mark` marks over it. A pack",
-    "restyles all of them through those colours (docs/ui.md §3.1, the default",
-    "pack's names); a pack whose own `iconSet` names an icon replaces it.",
-    "",
-    "| Name | Body colours |",
-    "|---|---|",
-    ...Object.entries(HERO).map(([n, body]) => {
-      const roles = [
-        ...new Set([...body.join("").matchAll(/var\(--color-([a-z-]+)\)/g)].map((m) => m[1]!).filter((r) => !sticker.has(r))),
-      ].sort();
-      return `| \`${n}\` | ${roles.map((r) => `\`${r}\``).join(", ") || "the ink (`fill-*` colours it)"} |`;
-    }),
-    "",
-    "## Ink icons",
-    "",
-    "Filled game-icons.net silhouettes (CC BY 3.0; authors in",
-    "`third_party/game-icons/ICONS.md`, credited on the Credits screen), drawn in the",
-    "icon's ink (`text-*`, or `fill-*`).",
-    "",
-    ...BORROWED.map(([kind, items]) => `- **${kind}**: ` + items.map(([n]) => `\`${n}\``).join(", ")),
-    `- **Game controls & extended silhouettes (CC0)**: ` + Object.keys(GAME_INK).map((n) => `\`${n}\``).join(", "),
-    "",
-  ].join("\n"),
-);
 console.log(`${Object.keys(HERO).length} hero icons, ${Object.keys(GAME_INK).length} CC0 game ink, ${credits.length} borrowed, ${names.length} in game.ts`);

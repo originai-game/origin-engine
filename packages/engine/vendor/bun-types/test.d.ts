@@ -1,7 +1,7 @@
 // bun-types 1.4.5: the `bun:test` module of npm `bun-types@1.4.5`
 // (https://github.com/oven-sh/bun, packages/bun-types/test.d.ts, MIT,
-// LICENSE beside this file), the version docs/ci.md §Toolchain pins beside
-// bun.
+// LICENSE beside this file), the version scripts/install-tools.sh pins beside
+// bun (BUN_VERSION).
 //
 // Local patches, each needed for a game's tsconfig (lib ES2022, no DOM or
 // esnext), re-checked on every move; drop one upstream no longer needs:

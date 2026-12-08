@@ -7,8 +7,8 @@
 //! (the source path under `assets/`, `assets/` prefix optional; a glTF's
 //! textures are `<model>#tex<n>`, or [`gltf_texture_id`] where the cook
 //! writes one per image and use), finds the output in the manifest and
-//! refuses a blob whose layout-derived type hash or cook stamp disagrees with it
-//! (`docs/design.md` §2.5). Bytes come from the host (`fetch` on the web); on
+//! refuses a blob whose layout-derived type hash or cook stamp disagrees with it.
+//! Bytes come from the host (`fetch` on the web); on
 //! native targets [`Bundle::open`] and the `load_*` methods read files.
 
 use crate::format::{self, *};
@@ -80,8 +80,8 @@ pub use uncooked::{UncookedGltf, leaf_season};
 /// The manifest's file name inside `cooked/`.
 pub const MANIFEST: &str = "bundle.ogb";
 
-/// The cooked file suffix of a font pack's face (`<id>.face.ogb`, docs/ui.md
-/// §3.4): the web boot leaves these out and the engine reads one when the
+/// The cooked file suffix of a font pack's face (`<id>.face.ogb`):
+/// the web boot leaves these out and the engine reads one when the
 /// locale's chain or a frame's text first needs it.
 pub const FONT_PACK_FACE: &str = "face.ogb";
 

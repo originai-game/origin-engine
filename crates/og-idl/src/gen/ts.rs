@@ -1,6 +1,6 @@
 //! The TypeScript declaration generator: `packages/engine/types/index.d.ts`.
 //!
-//! Mapping (README §TypeScript):
+//! Mapping:
 //! - top-placed module functions and column factories are named exports;
 //!   root-placed functions, every component/resource/event token and every
 //!   namespace-placed module live on the `og` namespace;

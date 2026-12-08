@@ -1,5 +1,4 @@
-//! A generated jump drawn on the simulation's flight (`docs/design.md`
-//! §2.7, "Jumps"): the simulation owns the elevation, the model the pose.
+//! A generated jump drawn on the simulation's flight: the simulation owns the elevation, the model the pose.
 //!
 //! Two pure pieces, the same for every rig and for the presenter and the
 //! offline checks:

@@ -190,10 +190,7 @@ pub fn read(directory: &Path, installed: bool) -> Result<Extension, String> {
             })
         })
     {
-        return Err(format!(
-            "{}: invalid extension manifest (docs/ui.md §5)",
-            path.display()
-        ));
+        return Err(format!("{}: invalid extension manifest", path.display()));
     }
     files(directory)?;
     Ok(Extension {

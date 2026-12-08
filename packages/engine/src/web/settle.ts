@@ -1,5 +1,5 @@
-// The platform's first answers behind the play gate (docs/web-export.md
-// §The shell). The shell takes the game's first tick behind the gate and
+// The platform's first answers behind the play gate.
+// The shell takes the game's first tick behind the gate and
 // holds the clock; og.platform's answers apply at the start of the next
 // tick, so without more ticks a returning player's title would show the
 // defaults (English, no Continue) until the tap. So after the first tick

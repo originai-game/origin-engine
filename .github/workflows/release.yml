@@ -1,4 +1,4 @@
-# The release pack as a matrix (docs/release.md §3): the wasm is the same
+# The release pack as a matrix: the wasm is the same
 # bytes on every platform, so one Linux job builds it (with the linux-x64
 # addon and og by cargo zigbuild, the engine package with its knowledge/,
 # create-game), and the macOS and Windows jobs build only their native addon
@@ -8,7 +8,7 @@
 # the tarballs come back to the orb with `scripts/release.sh fetch <run-id>`
 # which archives and
 # signs them with the project secret OG_ENGINE_MINISIGN_KEY, and `verify`
-# then `publish` run there by hand (docs/release.md §3). Run it from the
+# then `publish` run there by hand. Run it from the
 # Actions tab or `gh workflow run release.yml --ref main`; its logic stays in
 # the scripts so a local pack is the same. Version inputs are committed
 # by `scripts/release.sh bump` before this workflow runs.

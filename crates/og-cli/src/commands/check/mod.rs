@@ -5,7 +5,7 @@
 //!
 //! The checker is tsrs (the Rust port of TypeScript 7), a pinned binary run
 //! as a child process, never linked: an upgrade is a new pinned binary, not
-//! a rebuilt engine (docs/ci.md §Toolchain). It is found in
+//! a rebuilt engine. It is found in
 //! this order: `OG_TSRS` (a file), `node_modules/@tsrs/<platform>/tsrs`
 //! beside the engine package (its `optionalDependencies`), `tsrs` on `PATH`
 //! (`scripts/install-tools.sh`). Without one (Windows, Intel macOS) the

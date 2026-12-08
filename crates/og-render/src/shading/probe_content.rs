@@ -1,5 +1,5 @@
-//! What a reflection probe's capture shows, as one hash
-//! (`docs/design.md` §2.6): the key a baked capture is stored under
+//! What a reflection probe's capture shows, as one hash:
+//! the key a baked capture is stored under
 //! includes it, so a changed room is a different key and its old bake is
 //! never sampled (`og bake probes`, og-runtime's `probes.rs`).
 //!

@@ -1,4 +1,4 @@
-// A test fixture, not a template (tests/fixtures/README.md): a tiled
+// A test fixture, not a template: a tiled
 // generated terrain seen from four views for frame review.
 import { defineProject } from "@origingame/engine/author";
 

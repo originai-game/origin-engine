@@ -1,4 +1,4 @@
-// release-dist's downloadable effect packs (docs/release.md §1): the
+// release-dist's downloadable effect packs: the
 // archive's bytes and entries, its place in manifest.json and SHA256SUMS,
 // and the check that keeps packages/vfx-packs/ out of the engine archives.
 import { afterAll, describe, expect, test } from "bun:test";
@@ -73,7 +73,7 @@ describe("vfx archives", () => {
     expect(manifest.wasm).toEqual(wasmPack.wasm);
     // The shape a platform reads (AGENTS.md §Ownership, RFC-01 §6 manifest.json v2).
     expect(Object.keys(manifest).sort()).toEqual(["checksums", "creation", "looks", "releasedAt", "revision", "signature", "targets", "version", "vfx", "wasm"]);
-    // Origin reads looks.catalogue and looks.previews.<slug> (docs/release.md §1 The looks).
+    // Origin reads looks.catalogue and looks.previews.<slug>.
     expect(manifest.looks).toEqual({
       catalogue: { url: "https://origingame.ai/downloads/engine/0.2.3/looks/catalogue.json", sha256: expect.stringMatching(/^[0-9a-f]{64}$/), size: expect.any(Number) },
       previews: {

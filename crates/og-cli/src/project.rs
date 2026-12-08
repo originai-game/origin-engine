@@ -304,7 +304,7 @@ pub fn engine_package(project: Option<&Path>) -> Option<PathBuf> {
 /// package manager would install it: TypeScript (`moduleResolution
 /// "bundler"`), the bundler and an editor resolve `@origingame/engine` and
 /// its subpaths through it, by the package's `exports`, so package.json is
-/// the one map from specifier to file (docs/release.md §1). Ignored by Git
+/// the one map from specifier to file. Ignored by Git
 /// as `node_modules/`.
 pub const LINK: &str = "node_modules/@origingame/engine";
 
@@ -398,7 +398,7 @@ pub fn semver(v: &str) -> Option<(u64, u64, u64)> {
 }
 
 /// Whether a game pinned at `pinned` runs as written on `installed`, the
-/// version of the engine package at `package` (docs/release.md §3): the same
+/// version of the engine package at `package`: the same
 /// minor (major too), not older, and no version after the pin up to the
 /// installed one carries a breaking entry in the package's changelog.json.
 /// `Err` says why not, naming the breaking versions crossed.
@@ -447,7 +447,7 @@ pub fn own_version() -> &'static str {
 
 /// What `og run`, `og test`, `og build` and `og dev` print to
 /// stderr when the project pins another engine version than the installed
-/// package (docs/release.md §3): the installed package runs; the pin is the
+/// package: the installed package runs; the pin is the
 /// author's record of what the game was written against, and moving it is
 /// an explicit edit (`og upgrade`). `None` when they agree, when the
 /// installed one is compatible, or either is unknown.
@@ -459,7 +459,7 @@ pub fn pin_notice(project: &Project, package: &Path) -> Option<String> {
     }
     let why = compatible(pinned, &installed, package).err()?;
     Some(format!(
-        "og-project.json pins engine \"{pinned}\" and og runs engine {installed}, not compatible ({why}): {installed} runs; `og upgrade --to {installed}` moves the game to it, applies the changelog's codemods and lists what to edit, or run the pinned version through the og launcher (docs/release.md §1)"
+        "og-project.json pins engine \"{pinned}\" and og runs engine {installed}, not compatible ({why}): {installed} runs; `og upgrade --to {installed}` moves the game to it, applies the changelog's codemods and lists what to edit, or run the pinned version through the og launcher"
     ))
 }
 

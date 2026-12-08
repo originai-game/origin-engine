@@ -1,11 +1,11 @@
 //! `og upgrade [project] [--to <version>] [--dry-run] [--json]`: moves a
-//! game to another engine version (docs/release.md §3).
+//! game to another engine version.
 //!
 //! The installed engine package's `changelog.json` says what each version
 //! between the pin (`og-project.json`'s `engine`) and the target (`--to`, else
 //! the installed version) changed: `og upgrade` writes the target into
 //! og-project.json's `engine` field (the one pin: a game has no package.json
-//! dependency on the engine since 0.7.8, docs/release.md §1), applies the
+//! dependency on the engine since 0.7.8), applies the
 //! mechanical rewrites (`codemod`) of the breaking entries it crosses to the
 //! game's source tree, and lists every place the other
 //! breaking entries' identifiers (`find`) appear, with the change and its

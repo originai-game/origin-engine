@@ -17,7 +17,7 @@ pub(crate) fn register_commands(probe: &mut og_probe::Probe, engine_id: u32) {
         "ui",
         og_probe::CommandDesc {
             usage: USAGE.into(),
-            doc: "adjust the UI live (docs/ui.md §6): set a UI material's parameter, fire a UI action".into(),
+            doc: "adjust the UI live: set a UI material's parameter, fire a UI action".into(),
         },
         move |_world, args| command(engine_id, args),
     );

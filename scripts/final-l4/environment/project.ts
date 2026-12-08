@@ -1,4 +1,4 @@
-// The LDR environment scene the final L4 pass shoots (docs/ci.md §The GPU host).
+// The LDR environment scene the final L4 pass shoots.
 import { defineProject } from "@origingame/engine/author";
 
 export default defineProject({

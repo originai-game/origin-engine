@@ -1,4 +1,4 @@
-//! `og bake lightmaps [project]` (docs/design.md §2.6): the baked lighting
+//! `og bake lightmaps [project]`: the baked lighting
 //! of every scene that has static models or irradiance regions.
 //!
 //! The project is cooked first; then, per such scene, its cooked entities

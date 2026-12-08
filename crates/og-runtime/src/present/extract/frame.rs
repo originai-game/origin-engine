@@ -401,7 +401,7 @@ fn effects(
     super::probes::extract_irradiance_regions(world, rs, h);
     // Scattered copies are instances too, keyed by their terrain cell. A
     // world that has loaded no terrain and has no og.Terrain extracts none:
-    // terrain is the 3D world's engine module (docs/web-export.md §Modules).
+    // terrain is the 3D world's engine module.
     if uses_terrain(world, rs) {
         keys.extend(super::terrain::extract(world, rs, h));
     }

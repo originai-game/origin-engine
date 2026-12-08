@@ -1,5 +1,5 @@
 // The public shapes of @origingame/engine/ui: the nodes, children, events
-// and props of the host elements (docs/ui.md §7).
+// and props of the host elements.
 // og api gen emits types/ui.d.ts from src/ui/index.ts, which re-exports these.
 
 import type { Entity, Texture, UiMaterialBinding, UiRect, UiScrollExtents, World } from "@origingame/engine";
@@ -262,7 +262,7 @@ export interface HostProps {
   revealChars?: number | undefined;
   /** Per-character kinetic text effect on `<Text>` or nested rich spans (disabled cleanly under reduced motion). */
   charFx?: "wave" | "shake" | "jitter" | "pop" | "rainbow" | undefined;
-  /** docs/ui.md §2.1. */
+  /** Its WAI-ARIA role: what screen readers and the probe's selectors (`button/Resume`) name it by. */
   role?: string | undefined;
   /** Its name for screen readers and agents (the probe's UI tree); a control with no text of its own needs one. */
   label?: string | undefined;

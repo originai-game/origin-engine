@@ -268,7 +268,7 @@ try {
       }
       globalThis.__og_shots__ = shots;
       // The web's capture is deferred: null means the frame's readback has
-      // not landed yet, ask again (docs/web-export.md); the clock is held,
+      // not landed yet, ask again; the clock is held,
       // so no tick passes between the asks.
       let shot = await shell.probe("capture", { width: ${WIDTH}, height: ${HEIGHT} });
       for (let again = 0; !shot && again < 240; again++) {

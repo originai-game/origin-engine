@@ -1,10 +1,10 @@
-//! og-net: rooms and deterministic lockstep (docs/design.md §2.8, §2.10).
+//! og-net: rooms and deterministic lockstep.
 //!
 //! - [`protocol`]: the room's wire shapes. The engine queues *ops*
 //!   (`create`, `join`, `leave`, `send`) for its host and takes *events*
 //!   back (`joined`, `peer_joined`, `peer_left`, `message`, `left`,
-//!   `error`): the web shell maps them onto the platform's rooms
-//!   (docs/design.md §2.8), the native host onto the relay below. The
+//!   `error`): the web shell maps them onto the platform's rooms,
+//!   the native host onto the relay below. The
 //!   relay speaks exactly these shapes as WebSocket text frames.
 //! - [`state`]: a current world snapshot read without a
 //!   world: the shared hash lockstep compares (the snapshot with each

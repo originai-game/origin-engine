@@ -1,5 +1,5 @@
-//! A texture that shows one frame of footage at a time (og.VideoPlayer,
-//! docs/design.md §2.9): the frames are a texture array's layers, held here
+//! A texture that shows one frame of footage at a time (og.VideoPlayer):
+//! the frames are a texture array's layers, held here
 //! as the device encodes them, and the scene holds one texture of a frame's
 //! size whose contents become the frame shown when it changes. Materials,
 //! sprites, the overlay and UI images sample it as any texture, so footage

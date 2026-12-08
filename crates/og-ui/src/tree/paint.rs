@@ -24,7 +24,7 @@ fn tone(
     c
 }
 
-/// A `<Line>`'s own props (docs/ui.md §7).
+/// A `<Line>`'s own props.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Line {
     /// x, y pairs: CSS px from the box's top left, or units of `view`.
@@ -70,7 +70,7 @@ pub(crate) struct PathProps {
     pub(crate) contain: bool,
 }
 
-/// What an element's props set of its box image (docs/ui.md §3.1):
+/// What an element's props set of its box image:
 /// its source (TSX `src`, .svelte `<img texture>`) and the radial wipe
 /// bound per tick, so a moving share never makes a class string.
 #[derive(Clone, Copy, Debug, Default)]

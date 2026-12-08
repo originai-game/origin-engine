@@ -1,4 +1,4 @@
-//! Area lights and light cookies (docs/design.md §2.6).
+//! Area lights and light cookies.
 //!
 //! A [`crate::LightKind::Rect`] light is clustered with the point and spot
 //! lights and shaded by area.wgsl with linearly transformed cosines (the

@@ -48,7 +48,7 @@ impl LookValue {
 
 /// The resources a look may set, by IDL name (each registers as `og.<name>`):
 /// the frame's render resources, then the art contract (the IDL's `art`
-/// module, docs/art.md §2.1), what every asset of the style holds.
+/// module), what every asset of the style holds.
 pub const LOOK_RESOURCES: [&str; 14] = [
     "RenderSettings",
     "PostEffects",
@@ -88,7 +88,7 @@ pub const ANTIALIAS: [&str; 4] = ["tier", "off", "msaa4", "taa"];
 /// The moods a look takes (`mood "<word>"`; `MOODS` in
 /// `packages/knowledge/scripts/brief.ts`). Each is a
 /// layer of the frame's grading, light and, for a palette-bound style, its
-/// palette (`templates/looks/moods/`), docs/art.md §2.10.
+/// palette (`templates/looks/moods/`).
 pub const MOODS: [&str; 6] = ["bright", "dark", "warm", "cold", "soft", "high-contrast"];
 
 /// The longest `extends` chain the cook follows.
@@ -121,7 +121,7 @@ pub struct LookFile {
     /// The mood: a preset's own, or the one a game's look asks of its
     /// preset; the cooked look carries the mood it was laid in.
     pub mood: Option<String>,
-    /// The variant of the preset the chain reaches (docs/art.md §2.11): one
+    /// The variant of the preset the chain reaches: one
     /// a game's look asks for; the cooked look carries the variant it was
     /// laid in.
     pub variant: Option<String>,
@@ -131,7 +131,7 @@ pub struct LookFile {
 
 impl LookFile {
     /// Whether the look's art blocks ([`ART_RESOURCES`]) set any field off
-    /// its zero value: the art contract's switch (docs/art.md §2.3). Under
+    /// its zero value: the art contract's switch. Under
     /// a look whose art blocks are absent or all at zero the cook conforms
     /// no texture, painted or not, and a painted 2D frame paints on screen.
     pub fn constrains_art(&self) -> bool {

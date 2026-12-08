@@ -11,7 +11,7 @@
 //! capture), minifies, and adds the PWA (`manifest.webmanifest`, `sw.js`).
 //! project.ts's `publish` block is checked here (`publish.rs`) and handed
 //! over as JSON; `packages/engine/src/node/web-build.ts` writes the files
-//! and prints the size table. Layout and contract: docs/web-export.md.
+//! and prints the size table.
 
 use crate::project::{self, Project};
 use std::io::Write;
@@ -61,8 +61,8 @@ pub fn run(args: &[&str]) -> ExitCode {
                 i += 1;
             }
             // The asset base, over project.ts's `publish { assets }`: where
-            // the platform serves this build's cooked/ (docs/web-export.md
-            // §Asset base).
+            // the platform serves this build's cooked/.
+            //
             // The content base, over project.ts's `publish { content }`:
             // where og.load.data reads catalogs.
             flag @ ("--assets" | "--content") => {
@@ -80,8 +80,8 @@ pub fn run(args: &[&str]) -> ExitCode {
                 }
                 i += 1;
             }
-            // Where a publish build's split engine modules come from
-            // (docs/web-export.md §Modules): the CDN (the default) or a copy
+            // Where a publish build's split engine modules come from:
+            // the CDN (the default) or a copy
             // in the output, for an offline or self-hosted build.
             "--modules" => match args.get(i + 1) {
                 Some(&m @ ("cdn" | "local")) => {

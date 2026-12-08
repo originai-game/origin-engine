@@ -1,4 +1,4 @@
-//! The TS renderer's ops applied to the arena (docs/ui.md §7): a
+//! The TS renderer's ops applied to the arena: a
 //! decoded IDL batch, each op patching the element it names. An
 //! op node is an element of the tree like a document's, so layout, text,
 //! icons and paint serve it unchanged; its record comes from its class and

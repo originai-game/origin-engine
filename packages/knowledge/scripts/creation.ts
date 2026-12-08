@@ -340,7 +340,7 @@ export type CreationChoices = { readonly [K in Exclude<ChoiceKey, "view">]: Choi
   readonly view?: View;
   /** Absent: realistic engine rendering, without an art contract. Input `none` clears a selection. */
   readonly look?: string;
-  /** One of the look's variants (docs/art.md §2.11); absent: the look as it is. */
+  /** One of the look's variants; absent: the look as it is. */
   readonly variant?: string;
   readonly lang: readonly string[];
 };

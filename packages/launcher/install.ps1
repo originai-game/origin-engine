@@ -1,4 +1,4 @@
-﻿# Installs og, Origin Engine's launcher (docs/release.md §1), into
+﻿# Installs og, Origin Engine's launcher, into
 # ~\.origin\bin\og.cmd ($env:ORIGIN_HOME\bin\og.cmd):
 #
 #   irm https://origingame.ai/downloads/engine/install.ps1 | iex

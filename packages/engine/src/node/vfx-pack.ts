@@ -1,4 +1,4 @@
-// A downloadable effect pack (docs/release.md §1, docs/art.md §3):
+// A downloadable effect pack:
 // its archive `<version>/vfx/<name>.tar.gz` beside the engine archives,
 // listed in the version's signed SHA256SUMS and named in its manifest.json.
 // scripts/release-dist.ts writes the archives with `packArchive`; `og apply`

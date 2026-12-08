@@ -1,5 +1,5 @@
-//! Render interpolation between ticks (docs/design.md §2.4: "render
-//! interpolates between the last two ticks"; IDL RenderSettings.interpolate).
+//! Render interpolation between the last two ticks (IDL
+//! RenderSettings.interpolate).
 //!
 //! A display frame (`og_engine_frame`) whose accumulator holds part of a
 //! tick draws the world between the last two ticks, by alpha = the

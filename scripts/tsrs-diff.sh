@@ -2,7 +2,7 @@
 # check-conformance: tsrs (og check's checker) held to tsgo, the TypeScript
 # compiler it ports (typescript@TSGO_VERSION, the constant in
 # crates/og-cli/src/commands/check/mod.rs), on the same configs with the same checker
-# count. A tsrs version move runs it before it lands (docs/ci.md §Toolchain).
+# count. A tsrs version move runs it before it lands.
 #
 #   scripts/tsrs-diff.sh [CONFIG...]
 #

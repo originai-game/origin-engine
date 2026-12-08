@@ -1,4 +1,4 @@
-// Field telemetry (docs/web-export.md §Source maps and telemetry): what the shell tells the
+// Field telemetry: what the shell tells the
 // Player about a session beyond its lifecycle, and the fields of a crash
 // report. Everything here is coarse on purpose: a browser's family and major
 // version (never the user-agent string), a device class, the GPU's vendor,

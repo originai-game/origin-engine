@@ -1021,8 +1021,8 @@ pub(crate) fn after_reload(eng: &Engine, swapped: bool) -> Result<(), String> {
 /// before it rebuilds the bundle. Each bundle's manifest is read again; a
 /// model whose cooked output changed loads again under the handle it had;
 /// a timeline plays its edit from the time it had; a UI document or style
-/// whose cooked output changed applies in place, the UI's state kept
-/// (docs/ui.md §6). `fresh_ui`: the UI is a hot reload's new one. Each
+/// whose cooked output changed applies in place, the UI's state kept.
+/// `fresh_ui`: the UI is a hot reload's new one. Each
 /// step's time goes to `laps`.
 fn refresh_assets(eng: &Engine, fresh_ui: bool, laps: &mut Vec<(&'static str, f64)>) {
     let mut t = now_ms();

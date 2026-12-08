@@ -37,7 +37,6 @@
     "template/package.json",
     "template/tsconfig.json",
     "template/gitignore",
-    "template/gitattributes",
-    "README.md"
+    "template/gitattributes"
   ]
 }

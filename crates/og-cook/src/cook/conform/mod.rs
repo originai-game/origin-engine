@@ -1,4 +1,4 @@
-//! Conformance (docs/art.md §2.3): the cook makes every asset meet the
+//! Conformance: the cook makes every asset meet the
 //! project's art contract (project.ts's `look`, flattened, its art
 //! blocks: `look::contract`) as it cooks it. A source is never written:
 //! each pass rewrites the in-memory `Source` the rest of the cook reads
@@ -54,7 +54,7 @@ impl ConformAction {
     }
 }
 
-/// What a texture is to conformance (docs/art.md §2.3): which pass holds
+/// What a texture is to conformance: which pass holds
 /// it to the art contract, and how `og inspect art` measures it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextureRole {
@@ -109,8 +109,8 @@ pub fn texture_roles(root: &Path) -> Result<BTreeMap<String, TextureRole>, Strin
     Ok(out)
 }
 
-/// What a model is to the art contract's face budgets (docs/art.md
-/// §2.3), as it says (`conform character`, `conform effect`): a prop
+/// What a model is to the art contract's face budgets,
+/// as it says (`conform character`, `conform effect`): a prop
 /// unless it says otherwise (or has a skin, which makes it a character).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ModelRole {

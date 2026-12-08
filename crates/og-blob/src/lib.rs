@@ -1,4 +1,4 @@
-//! `.ogb`, the one cooked blob container (`docs/design.md` §2.5).
+//! `.ogb`, the one cooked blob container.
 //!
 //! A blob is a 56-byte header, a section table, a name pool and the section
 //! payloads. The header names what the blob holds (`type_hash`) and what it was cooked from (`cook_stamp`: a hash of the
@@ -11,7 +11,7 @@
 //! - [`Blob::parse`] validates the structure (magic, sizes, bounds,
 //!   alignment, names) and borrows the bytes; [`Blob::open`] also checks the
 //!   type, type hash and cook stamp a loader expects and refuses with the
-//!   path and both values on a mismatch (design §2.5).
+//!   path and both values on a mismatch.
 //!
 //! All integers are little-endian. The crate has no knowledge of what the
 //! sections mean; `og-cook` defines the asset blobs on top of it.

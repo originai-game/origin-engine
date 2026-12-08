@@ -49,7 +49,7 @@
 //! beauty-only variant must never silently replace the requested
 //! diagnostic or omit its inputs. A capture (`Renderer::render_capture`)
 //! draws with the full variants, waiting for them: its bytes are a function
-//! of the world and the presentation state (docs/design.md §2.4), never of
+//! of the world and the presentation state, never of
 //! which variants have compiled, and the variants' binaries differ in their
 //! last bit. The web takes the same path, its compiler the browser's
 //! asynchronous calls: a cold driver compiles each full lit variant for

@@ -1,5 +1,5 @@
 // A pressure plate (a sensor) and three crates walked across it on fixed
-// paths (README.md). Every tick the Plate system checks
+// paths. Every tick the Plate system checks
 // og.physics.sensorContents against where the crates were stepped to and
 // against what og.SensorEntered and og.SensorExited added up to.
 //

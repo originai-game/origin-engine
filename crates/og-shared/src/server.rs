@@ -1,6 +1,6 @@
 //! `og world-server`: a [`Shard`] behind WebSocket connections and, with
-//! [`Server::serve_webtransport`], WebTransport sessions (docs/design.md
-//! §2.12). Standalone: it knows no platform, only its verifier.
+//! [`Server::serve_webtransport`], WebTransport sessions.
+//! Standalone: it knows no platform, only its verifier.
 //!
 //! - WebTransport: the client opens one bidirectional stream, on which
 //!   every message but two crosses as a frame (its length, u32 LE, then

@@ -1,5 +1,5 @@
-// The TSX path's contracts end to end (docs/ui.md
-// §7): nsh-jsx compiles a component to the renderer's calls, the
+// The TSX path's contracts end to end:
+// nsh-jsx compiles a component to the renderer's calls, the
 // renderer writes IDL OGWire ops, a changed signal sends only what changed,
 // and a generated event reply calls the node's handler with the world.
 

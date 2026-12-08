@@ -1,6 +1,5 @@
 // The Player protocol 2 over same-origin HTTP: the transport of a top-level
-// engine page on its play origin (docs/web-export.md §Top-level
-// HTTP). The page is the play page itself, so it does what
+// engine page on its play origin. The page is the play page itself, so it does what
 // the framed Player did around it: it keeps the game-scoped credential
 // (redeeming the Portal's hand-off code from the fragment), sends each call
 // as a same-origin request, keeps the offline outbox, and reports the
@@ -19,8 +18,7 @@
 //
 // Field telemetry rides `crash` and `sample` (./telemetry.ts): the fields a
 // crash report and a sample carry beyond protocol 2's, what the play origin
-// must keep when it files them, and the throttle are docs/web-export.md
-// §Source maps and telemetry.
+// must keep when it files them, and the throttle are telemetry.ts's.
 
 import { fingerprint, timeOf, type PlayerEvents, type PlayerResult } from "./player.ts";
 

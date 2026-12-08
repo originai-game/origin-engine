@@ -1,4 +1,4 @@
-//! og.ui's world-space members (`docs/ui.md` §1, §3.3) and what the
+//! og.ui's world-space members and what the
 //! engine hands og-ui for them each tick: the camera anchored elements
 //! project with and world panels' rays start from, and the poses of the
 //! entities they sit on.

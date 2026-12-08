@@ -1,4 +1,4 @@
-//! Frame-time baselines (`docs/ci.md`: the nightly runs
+//! Frame-time baselines (the nightly runs
 //! `cargo test -p og-tests --release -- --ignored perf`).
 //!
 //! Each test renders a gfx scene (running its per-frame update, e.g. the

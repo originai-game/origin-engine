@@ -317,7 +317,7 @@ async function preloadDirectory(
   }
   // A long sound's chunks (og.SoundChunk) are fetched as its playheads near
   // them, a streamed texture's whole chain (`#mips`) when it is big on screen.
-  // A font pack's faces (`<id>.face.ogb`, docs/ui.md §3.4) when the
+  // A font pack's faces (`<id>.face.ogb`) when the
   // locale's chain or a frame's text first needs them, unless the cook's
   // reference graph says the game may explicitly load them (before start);
   // its word dictionaries (`<pack>.<dictionary>.words.ogb`) once the bundle

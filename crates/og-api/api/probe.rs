@@ -37,7 +37,7 @@ pub struct UiPickRule {
     pub source: String,
 }
 
-/// The UI element under a point (docs/ui.md §6): the topmost one that shows something or takes input; a layout container that draws nothing lets the point through.
+/// The UI element under a point: the topmost one that shows something or takes input; a layout container that draws nothing lets the point through.
 pub struct UiPickElement {
     /// Its id.
     pub id: String,
@@ -630,7 +630,7 @@ pub struct ProbeStreamMemory {
     pub peak: f64,
 }
 
-/// What the engine holds, in one shape on both hosts; a figure a host cannot read is null. A publish page, whose probe has no `memory`, answers the same from the engine Worker (`__runtime_probe__.memory()`, docs/web-export.md).
+/// What the engine holds, in one shape on both hosts; a figure a host cannot read is null. A publish page, whose probe has no `memory`, answers the same from the engine Worker (`__runtime_probe__.memory()`).
 pub struct ProbeMemory {
     /// `web` or `native`.
     pub host: String,
@@ -714,7 +714,7 @@ pub struct SnapshotInfo {
     /// Its size.
     #[og::unit(bytes)]
     pub bytes: u32,
-    /// The presentation hash at that tick, hex (docs/design.md §2.4): of the presentation checkpoint kept beside the world (each particle system's ticks; the renderer's adapted exposure stays on the GPU), outside the world hash. Equal on one host and backend for the same frames; empty without a renderer.
+    /// The presentation hash at that tick, hex: of the presentation checkpoint kept beside the world (each particle system's ticks; the renderer's adapted exposure stays on the GPU), outside the world hash. Equal on one host and backend for the same frames; empty without a renderer.
     pub presentation: String,
 }
 
@@ -977,7 +977,7 @@ pub struct DesyncDump {
     pub diff: WireValue,
 }
 
-/// The UI layer stack alone (docs/ui.md §6).
+/// The UI layer stack alone.
 pub struct LayersDump {
     /// The tick.
     pub tick: u32,
@@ -985,7 +985,7 @@ pub struct LayersDump {
     pub layers: WireValue,
 }
 
-/// The UI motion alone (docs/ui.md §6): each element in a visual state or animating, with its states, what is moving, what plays and whether it is leaving.
+/// The UI motion alone: each element in a visual state or animating, with its states, what is moving, what plays and whether it is leaving.
 pub struct MotionDump {
     /// The tick.
     pub tick: u32,

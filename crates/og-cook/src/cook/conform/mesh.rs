@@ -1,4 +1,4 @@
-//! The 3D rows of docs/art.md §2.3: models, the textures they use, and
+//! The 3D rows of the art contract's conformance: models, the textures they use, and
 //! animation clips and flipbooks, made to meet the project's art contract.
 //!
 //! [`Conform::of`] reads the contract (`look::contract`'s blocks) once per
@@ -1125,7 +1125,7 @@ pub(in crate::cook) fn texture(
     }
     // Every other colour texture (linear, mipped: a photographic ground, a
     // crate) holds to the palette limits too, so a flat look's meshes are
-    // not photographs under its bands (docs/art.md §2.3).
+    // not photographs under its bands.
     if color
         && !lossless
         && (c.max_colors > 0 || c.ramp_steps > 0)

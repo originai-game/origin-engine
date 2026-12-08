@@ -1,6 +1,6 @@
 #!/bin/sh
 # Packs @origingame/engine and its per-platform packages into dist/pack/
-# (docs/release.md §2). Nothing is published.
+#. Nothing is published.
 #
 #   sh scripts/pack.sh               this machine's packages
 #   sh scripts/pack.sh --linux-x64   also @origingame/engine-linux-x64
@@ -39,7 +39,7 @@ cargo run -q -p og-build-id --bin og-build-id-sync -- "$root"
 rm -rf "$out"
 mkdir -p "$out/stage"
 # The pinned files the package ships or copies in (extensions, vendor, the templates'
-# fonts and styles; docs/ci.md §The asset store), each checked against its pin.
+# fonts and styles; scripts/assets.ts), each checked against its pin.
 bun "$root/scripts/assets.ts" ensure "$here" "$root/templates"
 [ "$native_only" = 1 ] || for f in dist/web/origin-engine_bg.wasm dist/web-publish/origin-engine_bg.wasm \
     dist/web-publish/origin-engine-lanes_bg.wasm dist/web-publish/origin-engine-lanes.js dist/web-publish/snippets \
@@ -98,7 +98,7 @@ if [ "$native_only" = 1 ]; then
 fi
 # The knowledge (packages/knowledge's publishable files, the template's text
 # into its scaffold/template first) ships inside the main package as
-# knowledge/ (docs/release.md §2); the copy is ignored by Git.
+# knowledge/; the copy is ignored by Git.
 knowledge="$here/../knowledge"
 (cd "$knowledge" && bun scripts/pack.ts >/dev/null) || { echo "pack: packages/knowledge/scripts/pack.ts failed" >&2; exit 1; }
 rm -rf "$here/knowledge"; mkdir -p "$here/knowledge"

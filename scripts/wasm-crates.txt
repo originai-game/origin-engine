@@ -10,7 +10,7 @@
 # build.sh puts in dist/web-publish).
 # A fourth word `lanes` builds the publish variant again with wasm atomics
 # through scripts/wasm-lanes.sh (the lanes variant, bound as
-# origin-engine-lanes: docs/web-export.md §Lanes).
+# origin-engine-lanes).
 # Optional heavy capabilities ship as explicit async `og-cap-*.wasm` cdylib
 # sidecars registered into `og-host-web` via `CapabilityVTable` during the
 # 4-track Parallel DAG Web Boot (RFC-01 §3.4.5).

@@ -525,7 +525,7 @@ pub struct LookInfo {
     pub name: String,
     /// The looks it builds on, nearest first: asset ids under assets/ and built-in preset slugs.
     pub extends: List<String>,
-    /// The mood it is drawn in (bright, dark, warm, cold, soft or high-contrast): a preset's own, or the one the game's look asked for, whose layer the cook laid over the preset (docs/art.md §2.10); unset for a look that names none.
+    /// The mood it is drawn in (bright, dark, warm, cold, soft or high-contrast): a preset's own, or the one the game's look asked for, whose layer the cook laid over the preset; unset for a look that names none.
     pub mood: Option<String>,
     /// The resources it sets, by IDL name (RenderSettings, PostEffects, Stylise, MaterialStyle, Fog, Sky, Environment, and the art contract's ArtPalette, ArtPixels, ArtTexels, ArtShape, ArtLine, ArtMotion, ArtCamera). Applying it replaces each whole.
     pub resources: List<String>,

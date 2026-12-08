@@ -21,7 +21,7 @@ export default file.look({
     vignette: true,
     vignetteIntensity: 0.2,
   },
-  // The art contract (docs/art.md §2.1), from the catalogue entry's palette and
+  // The art contract, from the catalogue entry's palette and
   // assets: 16 to 32 colours in ramps of three; a 2 px dark warm line round
   // every sprite; characters 96 to 160 px.
   ArtPalette: {

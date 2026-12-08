@@ -103,7 +103,7 @@ function opening(kind: ArtKind, subject: string, medium: "image" | "model", metr
 /**
  * The request for one asset of `kind` showing `subject`, in the look's
  * style: pure, the same look giving the same brief. See the module header
- * and README §The art brief for what each field holds.
+ * for what each field holds.
  */
 export function artBrief(look: BriefLook, kind: ArtKind, subject: string, options: BriefOptions = {}): ArtBrief {
   if (!(ART_KINDS as readonly string[]).includes(kind)) throw new Error(`'${kind}' is not an asset kind: use one of ${ART_KINDS.join(", ")}`);
@@ -241,7 +241,7 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
       if (colours0.length > 0 && bool(palette.strict)) conform.push(`every texel mapped to the nearest of the palette's ${colours0.length} colours${word(palette.dither, "none") !== "none" ? ` with a ${word(palette.dither, "none")} dither` : ""}`);
       if (pixelArt) conform.push(`resampled onto the ${unit > 0 ? `${unit} px per metre ` : ""}pixel grid with a dominant-colour downscale, alpha cut to on or off`);
       if (num(line.width) > 0 && transparent) conform.push(`the look's ${num(line.width)}-pixel outline drawn round the shape`);
-      if (conform.length > 0) lines.push(`Conform: the cook then ${conform.join("; ")} (docs/art.md §2.3): draw for that.`);
+      if (conform.length > 0) lines.push(`Conform: the cook then ${conform.join("; ")}: draw for that.`);
       uiParams = {
         aspect,
         aspects: [...uiSpec.aspects, ...(uiSpec.range ? [`${uiSpec.range[0]}..${uiSpec.range[1]}`] : [])],

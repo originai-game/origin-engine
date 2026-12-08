@@ -1,8 +1,8 @@
 //! The arena as an AccessKit tree (port of rune's `a11y/tree.rs`, MIT,
 //! `third_party/rune-a11y`). What an element is for assistive technology
 //! (its role, name, states and range) is the [`Semantics`] the op applier
-//! writes from a node's tag, its a11y props and its listeners
-//! (docs/ui.md §2.1); its box and text are the arena's.
+//! writes from a node's tag, its a11y props and its listeners;
+//! its box and text are the arena's.
 //!
 //! An update that read nothing changed costs one stamp comparison. Else one
 //! walk over the arena finds the tree's nodes and a fingerprint of all each

@@ -1,4 +1,4 @@
-//! The engine side of `og render` (docs/design.md §2.9): the frame the
+//! The engine side of `og render`: the frame the
 //! host's loop drew last, read back every frame through the probe's
 //! [`og_probe::Capture::frame`] hook (no second draw, no PNG, no JSON-RPC).
 //! A development member: the hosts export it outside `publish` builds only.
