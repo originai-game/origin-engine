@@ -112,7 +112,7 @@ pub(in crate::nav::mesh) fn decode_chf_lz4(lz4: &[u8]) -> Option<CompactHeightfi
     }
     let mut spans = Vec::with_capacity(span_count);
     let mut areas = Vec::with_capacity(span_count);
-    for chunk in raw[spans_off..].chunks_exact(7) {
+    for chunk in raw[spans_off..].as_chunks::<7>().0 {
         let y = u16::from_le_bytes([chunk[0], chunk[1]]);
         let data = u32::from_le_bytes([chunk[2], chunk[3], chunk[4], chunk[5]]);
         spans.push(CompactSpan {
@@ -265,7 +265,11 @@ pub(in crate::nav::mesh) fn build_bv_tree(
     let quant = |v: Vec3, ceil: bool| -> [u16; 3] {
         let f = |a: f32, lo: f32, s: f32| {
             let x = ((a - lo) * s).clamp(0.0, 65535.0);
-            if ceil { x.ceil() as u16 } else { x.floor() as u16 }
+            if ceil {
+                x.ceil() as u16
+            } else {
+                x.floor() as u16
+            }
         };
         [
             f(v.x, bmin.x, q.x),
@@ -730,13 +734,13 @@ fn build_tile_from_chf(chf_in: &CompactHeightfield, params: &NavParams) -> Tile 
             v_arr[k] = pv[n - 1 - k];
             let old_edge = (2 * n - 2 - k) % n;
             let nb = pn[old_edge];
-            nb_arr[k] =
-                if nb == PolygonNavmesh::NO_CONNECTION || (nb & RegionId::BORDER_REGION.bits()) != 0
-                {
-                    NO_NEIGHBOR
-                } else {
-                    nb
-                };
+            nb_arr[k] = if nb == PolygonNavmesh::NO_CONNECTION
+                || (nb & RegionId::BORDER_REGION.bits()) != 0
+            {
+                NO_NEIGHBOR
+            } else {
+                nb
+            };
         }
         let area = recast_to_origin_area(pmesh.areas[pi]);
         let region = pmesh.regions[pi].bits();

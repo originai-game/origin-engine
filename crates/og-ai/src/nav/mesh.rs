@@ -18,8 +18,8 @@ mod links;
 mod path;
 mod query;
 
-pub(crate) use build::encode_chf_lz4;
 pub use crate::nav::shape::Shape;
+pub(crate) use build::encode_chf_lz4;
 pub use links::{Link, LinkKind, PathLink};
 use og_core::IdMap;
 use og_core::glam::{Vec2, Vec3};
@@ -707,8 +707,7 @@ mod tests {
                     "tile {ti} poly {pi} centroid must satisfy Origin CCW winding"
                 );
                 // Verify every intra-tile neighbor edge is symmetric.
-                for e in 0..n {
-                    let nb = poly.neighbors[e];
+                for (e, &nb) in poly.neighbors[..n].iter().enumerate() {
                     if nb != NO_NEIGHBOR {
                         let nb_poly = &tile.polys[nb as usize];
                         let back = (0..nb_poly.vert_count as usize)
@@ -735,7 +734,11 @@ mod tests {
                         }
                         ncur = nl.next;
                     }
-                    assert!(back, "ExtLink {self_ref:#x} -> {:#x} not symmetric", l.target);
+                    assert!(
+                        back,
+                        "ExtLink {self_ref:#x} -> {:#x} not symmetric",
+                        l.target
+                    );
                     cur = l.next;
                 }
             }
@@ -855,9 +858,7 @@ mod tests {
         let start = Vec3::new(1.5, 0.0, 1.5);
         let end = Vec3::new(14.5, 0.0, 14.5);
         let ext = Vec3::splat(1.0);
-        let direct = mesh
-            .find_path(start, end, ext)
-            .expect("direct path exists");
+        let direct = mesh.find_path(start, end, ext).expect("direct path exists");
         let mut q = mesh
             .init_sliced_find_path(start, end, ext, Filter::default())
             .expect("init sliced");
