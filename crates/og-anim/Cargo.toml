@@ -16,7 +16,6 @@ og-lanes = { path = "../og-lanes" }
 og-blob = { path = "../og-blob" }
 og-bundle = { path = "../og-bundle" }
 glam = { workspace = true }
-wide = { version = "1.7", optional = true }
 # og.motion (feature `motion`): the weights are a bundle (one safetensors
 # file, the og-motion-train repository's export), parsed here; the model
 # runs in Rust on the CPU (the engine's path, the same bits on every host)
@@ -44,7 +43,7 @@ source = ["og-core/source"]
 # humanoid motion model (a student distilled from NVIDIA MotionBricks) run
 # on the CPU and on wgpu compute, with the encoding of world poses into its
 # inputs and the decoding of its motion. Without it og-anim links no wgpu.
-motion = ["dep:wgpu", "dep:bytemuck", "dep:serde_json", "dep:safetensors", "dep:wide"]
+motion = ["dep:wgpu", "dep:bytemuck", "dep:serde_json", "dep:safetensors"]
 
 [dev-dependencies]
 serde_json = "1"

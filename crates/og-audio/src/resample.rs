@@ -471,8 +471,9 @@ fn sum(
 
 /// `N` frames' tap pairs summed lane by lane: for each frame, the left and
 /// right of its even taps (lanes 0, 1) and of its odd taps (lanes 2, 3).
-/// SSE2 on x86_64 (four lanes, one add); elsewhere the same operations a
-/// lane at a time, to the same bits.
+/// SSE2 on x86_64, NEON on aarch64, and simd128 on wasm32 (strictly non-FMA
+/// multiply then add); elsewhere the same operations a lane at a time, to the
+/// same bits.
 #[inline(always)]
 fn dot<const N: usize>(rows: [&[[f32; 2]]; N], windows: [&[[f32; 4]]; N]) -> [[f32; 4]; N] {
     let pairs = rows[0].len();
@@ -497,7 +498,51 @@ fn dot<const N: usize>(rows: [&[[f32; 2]]; N], windows: [&[[f32; 4]]; N]) -> [[f
             lanes
         })
     }
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: NEON is in aarch64's baseline; each load reads the 16 bytes of a
+    // `[f32; 4]` (bounds checked above), and `vst1q_f32` writes 16 bytes to `lanes`.
+    unsafe {
+        use std::arch::aarch64::*;
+        let mut acc = [vdupq_n_f32(0.0); N];
+        for t in 0..pairs {
+            for k in 0..N {
+                let r = rows[k][t];
+                let w = vcombine_f32(vdup_n_f32(r[0]), vdup_n_f32(r[1]));
+                let x = vld1q_f32(windows[k][t].as_ptr());
+                acc[k] = vaddq_f32(acc[k], vmulq_f32(w, x));
+            }
+        }
+        acc.map(|a| {
+            let mut lanes = [0.0f32; 4];
+            vst1q_f32(lanes.as_mut_ptr(), a);
+            lanes
+        })
+    }
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    // SAFETY: gated on `target_feature = "simd128"`; `v128_load` and `v128_store`
+    // accept unaligned pointers and read/write 16 bytes within verified `[f32; 4]`.
+    unsafe {
+        use std::arch::wasm32::*;
+        let mut acc = [f32x4_splat(0.0); N];
+        for t in 0..pairs {
+            for k in 0..N {
+                let r = rows[k][t];
+                let w = f32x4(r[0], r[0], r[1], r[1]);
+                let x = v128_load(windows[k][t].as_ptr().cast());
+                acc[k] = f32x4_add(acc[k], f32x4_mul(w, x));
+            }
+        }
+        acc.map(|a| {
+            let mut lanes = [0.0f32; 4];
+            v128_store(lanes.as_mut_ptr().cast(), a);
+            lanes
+        })
+    }
+    #[cfg(not(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        all(target_arch = "wasm32", target_feature = "simd128")
+    )))]
     {
         let mut acc = [[0.0f32; 4]; N];
         for t in 0..pairs {

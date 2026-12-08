@@ -252,6 +252,8 @@ impl Delay {
     }
 
     /// `seconds` of delay (0: off; at most 2 s), its feedback and mix.
+    /// Changing the delay time keeps existing ring contents intact (no zeroing
+    /// click) and never allocates on the RT thread when pre-allocated.
     pub fn set(&mut self, seconds: f32, feedback: f32, mix: f32, rate: f32) {
         let seconds = if seconds.is_finite() {
             seconds.clamp(0.0, 2.0)
@@ -261,11 +263,9 @@ impl Delay {
         let frames = (seconds * rate).round() as usize;
         if frames == 0 {
             self.len = 0;
-            self.at = 0;
-        } else if frames <= self.buf.len() {
-            if frames != self.len {
-                self.buf[..frames].fill([0.0; 2]);
-                self.len = frames;
+        } else if !self.buf.is_empty() {
+            self.len = frames.min(self.buf.len());
+            if self.at >= self.buf.len() {
                 self.at = 0;
             }
         } else {
@@ -292,18 +292,24 @@ impl Delay {
 
     #[inline]
     pub fn process(&mut self, l: f32, r: f32) -> (f32, f32) {
-        if self.len == 0 {
+        let cap = self.buf.len();
+        if self.len == 0 || cap == 0 {
             return (l, r);
         }
         let l = flush_denormal(l);
         let r = flush_denormal(r);
-        let [wl, wr] = self.buf[self.at];
+        let read = if self.at >= self.len {
+            self.at - self.len
+        } else {
+            self.at + cap - self.len
+        };
+        let [wl, wr] = self.buf[read];
         self.buf[self.at] = [
             flush_denormal(l + self.feedback * wl),
             flush_denormal(r + self.feedback * wr),
         ];
         self.at += 1;
-        if self.at == self.len {
+        if self.at == cap {
             self.at = 0;
         }
         (
@@ -485,6 +491,7 @@ pub struct Ducker {
     depth: f32,
     attack: f32,
     release: f32,
+    env_release: f32,
     env: f32,
     gain: f32,
 }
@@ -504,6 +511,7 @@ impl Ducker {
         self.depth = db_to_gain(-depth.abs());
         self.attack = time_coefficient(attack.max(0.001), rate);
         self.release = time_coefficient(release.max(0.005), rate);
+        self.env_release = time_coefficient(0.010, rate);
         if self.gain == 0.0 {
             self.gain = 1.0;
         }
@@ -512,12 +520,17 @@ impl Ducker {
     /// The gain for this frame given the key's peak.
     #[inline]
     pub fn gain(&mut self, key_peak: f32) -> f32 {
-        // A 10 ms peak follower on the key.
-        self.env = if key_peak > self.env {
+        // Sample-rate-independent 10 ms peak follower on the key.
+        let env_k = if self.env_release > 0.0 {
+            self.env_release
+        } else {
+            0.9995
+        };
+        self.env = flush_denormal(if key_peak > self.env {
             key_peak
         } else {
-            self.env * 0.9995
-        };
+            self.env * env_k
+        });
         let target = if self.env > self.threshold {
             self.depth
         } else {
@@ -528,7 +541,7 @@ impl Ducker {
         } else {
             self.release
         };
-        self.gain = target + (self.gain - target) * k;
+        self.gain = flush_denormal(target + (self.gain - target) * k);
         self.gain
     }
 

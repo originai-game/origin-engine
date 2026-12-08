@@ -94,33 +94,39 @@ impl DeviceSink {
             rt_ep,
         );
         let device_latency = Arc::new(AtomicU64::new(0f64.to_bits()));
-        link.attach_rt(sim_tx);
         let err = |e: cpal::StreamError| eprintln!("og-audio: output stream error: {e}");
-        let (lat_f, lat_i) = (device_latency.clone(), device_latency.clone());
         let mut scratch = vec![0.0f32; RT_MAX_BLOCK * 2].into_boxed_slice();
+        macro_rules! build_stream {
+            ($ty:ty) => {{
+                let lat = device_latency.clone();
+                device.build_output_stream::<$ty, _, _>(
+                    &config,
+                    move |out, info| {
+                        lat.store(callback_latency(info).to_bits(), Ordering::Relaxed);
+                        fill(out, channels, &mut mixer, &mut scratch)
+                    },
+                    err,
+                    None,
+                )
+            }};
+        }
         let stream = match supported.sample_format() {
-            cpal::SampleFormat::F32 => device.build_output_stream::<f32, _, _>(
-                &config,
-                move |out, info| {
-                    lat_f.store(callback_latency(info).to_bits(), Ordering::Relaxed);
-                    fill(out, channels, &mut mixer, &mut scratch)
-                },
-                err,
-                None,
-            ),
-            cpal::SampleFormat::I16 => device.build_output_stream::<i16, _, _>(
-                &config,
-                move |out, info| {
-                    lat_i.store(callback_latency(info).to_bits(), Ordering::Relaxed);
-                    fill(out, channels, &mut mixer, &mut scratch)
-                },
-                err,
-                None,
-            ),
+            cpal::SampleFormat::F32 => build_stream!(f32),
+            cpal::SampleFormat::F64 => build_stream!(f64),
+            cpal::SampleFormat::I8 => build_stream!(i8),
+            cpal::SampleFormat::I16 => build_stream!(i16),
+            cpal::SampleFormat::I24 => build_stream!(cpal::I24),
+            cpal::SampleFormat::I32 => build_stream!(i32),
+            cpal::SampleFormat::U8 => build_stream!(u8),
+            cpal::SampleFormat::U16 => build_stream!(u16),
+            cpal::SampleFormat::U32 => build_stream!(u32),
             other => return Err(format!("unsupported device sample format {other:?}")),
         }
         .map_err(|e| format!("output stream: {e}"))?;
         stream.play().map_err(|e| format!("play: {e}"))?;
+        // Attach the simulation side only after the hardware stream is playing
+        // so failed opens never leave the link wired to a dead RT bus.
+        link.attach_rt(sim_tx);
         Ok(DeviceSink {
             _stream: stream,
             _decode_worker: decode_worker,

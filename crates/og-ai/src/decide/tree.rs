@@ -399,12 +399,27 @@ impl Walker<'_, '_> {
                                 }
                             }
                         };
+                        if score <= 0.0 {
+                            score = 0.0;
+                            break;
+                        }
                     }
-                    if current == k + 1 && mem.nodes[c].running {
-                        score += inertia;
-                    }
-                    if score > 0.0 && best.is_none_or(|(b, _)| score > b) {
-                        best = Some((score, k));
+                    // Dave Mark compensation factor so multi-consideration products
+                    // stay comparable to single-consideration options, while preserving
+                    // hard zero vetoes (never bypassed by `inertia`).
+                    if score > 0.0 {
+                        let n = scores.len();
+                        if n > 1 && score < 1.0 {
+                            let mod_factor = 1.0 - 1.0 / (n as f32);
+                            let make_up = (1.0 - score) * mod_factor;
+                            score += make_up * score;
+                        }
+                        if current == k + 1 && mem.nodes[c].running {
+                            score += inertia;
+                        }
+                        if best.is_none_or(|(b, _)| score > b) {
+                            best = Some((score, k));
+                        }
                     }
                 }
                 let Some((_, k)) = best else {
@@ -478,13 +493,23 @@ impl Walker<'_, '_> {
                 let Some(t) = self.point_of(key, mem) else {
                     return Status::Failure;
                 };
-                let away = pos - t;
-                let d = away.length();
+                // Flee strictly in the navigation plane so elevation differences
+                // (e.g. eye height or balconies) do not push targets into the sky/floor.
+                let pos2 = s.plane.to_plane(pos);
+                let away2 = pos2 - s.plane.to_plane(t);
+                let d = away2.length();
                 if d >= *distance {
                     return Status::Success;
                 }
-                let dir = if d > 1e-4 { away / d } else { Vec3::X };
-                self.go(pos + dir * (*distance - d + 1.0), speed, mem);
+                let dir2 = if d > 1e-4 {
+                    away2 / d
+                } else {
+                    og_core::glam::Vec2::X
+                };
+                let dest = s
+                    .plane
+                    .to_world(pos2 + dir2 * (*distance - d + 1.0), s.plane.height(pos));
+                self.go(dest, speed, mem);
                 Status::Running
             }
             Action::Patrol {
@@ -493,16 +518,16 @@ impl Walker<'_, '_> {
                 speed,
                 loops,
             } => {
-                let pts: Vec<Vec3> = self.b.routes[*route]
-                    .1
-                    .iter()
-                    .map(|p| og_core::math::offset(*p, s.origin))
-                    .collect();
+                let raw_pts = &self.b.routes[*route].1;
+                if raw_pts.is_empty() {
+                    return Status::Failure;
+                }
+                let pt_at = |idx: usize| og_core::math::offset(raw_pts[idx], s.origin);
                 if starting {
-                    // Resume at the nearest point.
+                    // Resume at the nearest point without heap-allocating a transformed Vec.
                     let mut best = (f32::MAX, 0usize);
-                    for (k, p) in pts.iter().enumerate() {
-                        let d = p.distance(pos);
+                    for k in 0..raw_pts.len() {
+                        let d = pt_at(k).distance(pos);
                         if d < best.0 {
                             best = (d, k);
                         }
@@ -513,13 +538,13 @@ impl Walker<'_, '_> {
                 if s.tick < mem.nodes[i].until {
                     return Status::Running;
                 }
-                let k = mem.nodes[i].index as usize % pts.len();
-                let t = pts[k];
+                let k = mem.nodes[i].index as usize % raw_pts.len();
+                let t = pt_at(k);
                 if self.arrived_at(t) || pos.distance(t) <= s.stop_distance.max(0.15) {
-                    if !*loops && k + 1 == pts.len() {
+                    if !*loops && k + 1 == raw_pts.len() {
                         return Status::Success;
                     }
-                    mem.nodes[i].index = ((k + 1) % pts.len()) as u32;
+                    mem.nodes[i].index = ((k + 1) % raw_pts.len()) as u32;
                     mem.nodes[i].until = s.tick + self.ticks(*wait);
                     return Status::Running;
                 }
@@ -598,7 +623,8 @@ impl Walker<'_, '_> {
     fn wander_point(&self, home: Vec3, radius: f32, k: u64) -> Vec3 {
         let h = hash3(self.s.entity, self.s.tick, k);
         let a = (h & 0xffff) as f32 / 65536.0 * std::f32::consts::TAU;
-        let r = ((h >> 16) & 0xffff) as f32 / 65536.0 * radius;
+        let u = ((h >> 16) & 0xffff) as f32 / 65536.0;
+        let r = u.sqrt() * radius;
         let (sn, cs) = og_core::math::sin_cos(a);
         let p = self.s.plane;
         p.to_world(

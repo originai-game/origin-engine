@@ -25,8 +25,7 @@
 use crate::event::{GAMEPAD_BUTTONS, GamepadState};
 use crate::glyph::Device;
 pub use og_api::input::{PadLayout, RAW_AXES, RAW_BUTTONS, RawPad};
-use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Half {
@@ -56,8 +55,8 @@ enum Target {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mapping {
     /// The database's name for the pad.
-    pub name: String,
-    entries: Vec<(Source, Target)>,
+    pub name: Cow<'static, str>,
+    entries: Cow<'static, [(Source, Target)]>,
 }
 
 fn target(element: &str) -> Option<Option<Target>> {
@@ -169,31 +168,17 @@ pub fn parse_line(line: &str) -> Result<([u8; 16], Option<PadLayout>, Mapping), 
             }
         }
     }
-    Ok((guid, platform, Mapping { name, entries }))
+    Ok((
+        guid,
+        platform,
+        Mapping {
+            name: Cow::Owned(name),
+            entries: Cow::Owned(entries),
+        },
+    ))
 }
 
-/// og's own lines: the browser's non-standard pads (by vendor, any
-/// product unless one is named) and Windows.Gaming.Input's Gamepad.
-const OG_LINES: &str = "\
-030000005e0400000000000000000000,Xbox Controller,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,lefttrigger:a2,righttrigger:a5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,dpup:-a7,dpdown:+a7,dpleft:-a6,dpright:+a6,leftx:a0,lefty:a1,rightx:a3,righty:a4,platform:Web,
-030000004c050000c405000000000000,PS4 Controller,a:b0,b:b1,x:b3,y:b2,leftshoulder:b4,rightshoulder:b5,lefttrigger:a2,righttrigger:a5,back:b8,start:b9,guide:b10,leftstick:b11,rightstick:b12,dpup:-a7,dpdown:+a7,dpleft:-a6,dpright:+a6,leftx:a0,lefty:a1,rightx:a3,righty:a4,platform:Web,
-030000004c050000cc09000000000000,PS4 Controller,a:b0,b:b1,x:b3,y:b2,leftshoulder:b4,rightshoulder:b5,lefttrigger:a2,righttrigger:a5,back:b8,start:b9,guide:b10,leftstick:b11,rightstick:b12,dpup:-a7,dpdown:+a7,dpleft:-a6,dpright:+a6,leftx:a0,lefty:a1,rightx:a3,righty:a4,platform:Web,
-030000004c050000a00b000000000000,PS4 Controller,a:b0,b:b1,x:b3,y:b2,leftshoulder:b4,rightshoulder:b5,lefttrigger:a2,righttrigger:a5,back:b8,start:b9,guide:b10,leftstick:b11,rightstick:b12,dpup:-a7,dpdown:+a7,dpleft:-a6,dpright:+a6,leftx:a0,lefty:a1,rightx:a3,righty:a4,platform:Web,
-030000004c050000e60c000000000000,PS5 Controller,a:b0,b:b1,x:b3,y:b2,leftshoulder:b4,rightshoulder:b5,lefttrigger:a2,righttrigger:a5,back:b8,start:b9,guide:b10,leftstick:b11,rightstick:b12,dpup:-a7,dpdown:+a7,dpleft:-a6,dpright:+a6,leftx:a0,lefty:a1,rightx:a3,righty:a4,platform:Web,
-030000004c050000f20d000000000000,PS5 Controller,a:b0,b:b1,x:b3,y:b2,leftshoulder:b4,rightshoulder:b5,lefttrigger:a2,righttrigger:a5,back:b8,start:b9,guide:b10,leftstick:b11,rightstick:b12,dpup:-a7,dpdown:+a7,dpleft:-a6,dpright:+a6,leftx:a0,lefty:a1,rightx:a3,righty:a4,platform:Web,
-030000007e0500000000000000000000,Nintendo Switch Pro Controller,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,back:b8,start:b9,leftstick:b10,rightstick:b11,dpup:b12,dpdown:b13,dpleft:b14,dpright:b15,guide:b16,leftx:a0,lefty:a1,rightx:a2,righty:a3,platform:Web,
-030000006d0400000000000000000000,Logitech Gamepad,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,lefttrigger:a2,righttrigger:a5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,dpup:-a7,dpdown:+a7,dpleft:-a6,dpright:+a6,leftx:a0,lefty:a1,rightx:a3,righty:a4,platform:Web,
-030000006f0e00000000000000000000,PDP Xbox Controller,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,lefttrigger:a2,righttrigger:a5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,dpup:-a7,dpdown:+a7,dpleft:-a6,dpright:+a6,leftx:a0,lefty:a1,rightx:a3,righty:a4,platform:Web,
-03000000c62400000000000000000000,PowerA Xbox Controller,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,lefttrigger:a2,righttrigger:a5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,dpup:-a7,dpdown:+a7,dpleft:-a6,dpright:+a6,leftx:a0,lefty:a1,rightx:a3,righty:a4,platform:Web,
-03000000c82d00000000000000000000,8BitDo Xbox Controller,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,lefttrigger:a2,righttrigger:a5,back:b6,start:b7,guide:b8,leftstick:b9,rightstick:b10,dpup:-a7,dpdown:+a7,dpleft:-a6,dpright:+a6,leftx:a0,lefty:a1,rightx:a3,righty:a4,platform:Web,
-00000000000000000000000000000000,Xbox Controller,a:b1,b:b2,x:b0,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,leftstick:b8,rightstick:b9,dpup:b10,dpright:b11,dpdown:b12,dpleft:b13,leftx:a0,lefty:a1~,rightx:a2,lefttrigger:a3,righttrigger:a4,righty:a5~,platform:XInput,
-";
-
-/// The community database, on the platforms whose drivers it describes.
-#[cfg(not(target_arch = "wasm32"))]
-const SDL_DB: &str = include_str!("../../../third_party/SDL_GameControllerDB/gamecontrollerdb.txt");
-#[cfg(target_arch = "wasm32")]
-const SDL_DB: &str = "";
+include!(concat!(env!("OUT_DIR"), "/padmap_db.rs"));
 
 /// A GUID with its CRC and version cleared: how SDL matches a pad whose
 /// firmware differs from the line's.
@@ -206,28 +191,23 @@ fn loose(g: [u8; 16]) -> [u8; 16] {
     g
 }
 
-type Db = HashMap<(PadLayout, [u8; 16]), Mapping>;
+fn layout_code(layout: PadLayout) -> u8 {
+    match layout {
+        PadLayout::Standard => 0,
+        PadLayout::Web => 1,
+        PadLayout::Linux => 2,
+        PadLayout::Windows => 3,
+        PadLayout::Mac => 4,
+        PadLayout::XInput => 5,
+    }
+}
 
-fn db() -> &'static Db {
-    static DB: OnceLock<Db> = OnceLock::new();
-    DB.get_or_init(|| {
-        let mut out = Db::new();
-        // og's lines first: they win over the database's.
-        for line in OG_LINES.lines().chain(SDL_DB.lines()) {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            // A database line this cannot read (a second hat) is skipped:
-            // that pad reads in its raw order.
-            let Ok((guid, Some(layout), m)) = parse_line(line) else {
-                continue;
-            };
-            out.entry((layout, guid)).or_insert_with(|| m.clone());
-            out.entry((layout, loose(guid))).or_insert(m);
-        }
-        out
-    })
+fn lookup(layout: PadLayout, guid: [u8; 16]) -> Option<&'static Mapping> {
+    let key = (layout_code(layout), guid);
+    STATIC_INDEX
+        .binary_search_by_key(&key, |(k, _)| *k)
+        .ok()
+        .map(|pos| &STATIC_MAPPINGS[STATIC_INDEX[pos].1 as usize])
 }
 
 /// The mapping a raw pad reads through: its exact GUID, then without its
@@ -237,7 +217,6 @@ pub fn mapping(raw: &RawPad) -> Option<&'static Mapping> {
     if raw.layout == PadLayout::Standard {
         return None;
     }
-    let db = db();
     let mut vendor = loose(raw.guid);
     vendor[8] = 0;
     vendor[9] = 0;
@@ -246,7 +225,7 @@ pub fn mapping(raw: &RawPad) -> Option<&'static Mapping> {
     }
     [raw.guid, loose(raw.guid), vendor]
         .iter()
-        .find_map(|g| db.get(&(raw.layout, *g)))
+        .find_map(|g| lookup(raw.layout, *g))
 }
 
 /// A pad's family: by its vendor (Microsoft, Sony, Nintendo), else by the
@@ -337,7 +316,7 @@ pub fn map(raw: &RawPad) -> GamepadState {
     };
     match m {
         Some(m) => {
-            for (s, t) in &m.entries {
+            for (s, t) in m.entries.iter() {
                 set(*s, *t);
             }
         }

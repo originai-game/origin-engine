@@ -586,6 +586,12 @@ fn run(
     st.seen_tick.retain(|k, _| alive.contains(k));
     st.heard_tick.retain(|k, _| alive.contains(k));
     st.threats.retain(|k, _| alive.contains(k));
+    for table in st.threats.values_mut() {
+        table.retain_targets(|te| {
+            let e = Entity::from_bits(te);
+            e.generation() == 0 || ctx.is_alive(e)
+        });
+    }
     let behaviours = lock(&sys.behaviours);
     for &e in &agents {
         let key = e.to_bits();
@@ -617,13 +623,14 @@ fn run(
                     |f| plane.to_plane(*f),
                 )
             };
+            let fwd_dir = fwd2.normalize_or_zero();
             let cos_half = og_core::math::cos((p.fov.clamp(0.0, 360.0) * 0.5).to_radians());
             let mut best: Option<(f32, Entity, Vec3)> = None;
-            if p.sight > 0.0 && !target_grid.is_empty() {
+            if p.sight.is_finite() && p.sight > 0.0 && !target_grid.is_empty() {
                 let eye2 = plane.to_plane(eye);
                 let cx = (eye2.x / cell_size).floor() as i32;
                 let cy = (eye2.y / cell_size).floor() as i32;
-                let reach = (p.sight / cell_size).ceil() as i32;
+                let reach = ((p.sight / cell_size).ceil() as i32).clamp(0, 512);
                 for gy in (cy - reach)..=(cy + reach) {
                     for gx in (cx - reach)..=(cx + reach) {
                         let Some(bucket) = target_grid.get(&(gx, gy)) else {
@@ -639,9 +646,9 @@ fn run(
                             if dist > p.sight {
                                 continue;
                             }
-                            if p.fov < 360.0 && fwd2 != Vec2::ZERO && dist > 1e-4 {
+                            if p.fov < 360.0 && fwd_dir != Vec2::ZERO && dist > 1e-4 {
                                 let dir = plane.to_plane(d).normalize_or_zero();
-                                if dir.dot(fwd2.normalize()) < cos_half {
+                                if dir.dot(fwd_dir) < cos_half {
                                     continue;
                                 }
                             }
@@ -669,6 +676,13 @@ fn run(
                     p.target = te.to_bits();
                     p.last_seen = tp;
                     st.seen_tick.insert(key, tick);
+                    st.threats
+                        .entry(key)
+                        .or_default()
+                        .add_threat(te.to_bits(), 1.0 / rate.max(1.0), tick);
+                    st.squads
+                        .set(p.team, "lastTarget", Value::Entity(te.to_bits()));
+                    st.squads.set(p.team, "lastTargetPosition", Value::Vec(tp));
                 }
                 None => {
                     p.sees = false;
@@ -678,6 +692,9 @@ fn run(
                         .map_or(NEVER, |t| (tick - t) as f32 / rate);
                     if since > p.memory {
                         p.target = 0;
+                    }
+                    if let Some(table) = st.threats.get_mut(&key) {
+                        table.decay(1.0 / rate.max(1.0), 0.25);
                     }
                 }
             }
@@ -689,17 +706,24 @@ fn run(
                     .map_or(NEVER, |t| (tick - t) as f32 / rate)
             };
             p.heard = false;
-            let mut loudest: Option<(f32, Vec3)> = None;
+            let mut loudest: Option<(f32, f32, Vec3)> = None;
             for (nz, makers) in noises.iter().zip(&makers) {
-                if makers.contains(&key) {
+                if makers.contains(&key) || !nz.loudness.is_finite() || nz.loudness <= 0.0 {
                     continue;
                 }
                 let d = nz.position.distance(pos);
-                if d <= p.hearing * nz.loudness && loudest.is_none_or(|(ld, _)| d < ld) {
-                    loudest = Some((d, nz.position));
+                if d <= p.hearing * nz.loudness {
+                    // Select by perceived loudness (`loudness / max(d, 0.1)`), breaking
+                    // ties by shorter distance.
+                    let perceived = nz.loudness / d.max(0.1);
+                    if loudest.is_none_or(|(lp, ld, _)| {
+                        perceived > lp || (perceived == lp && d < ld)
+                    }) {
+                        loudest = Some((perceived, d, nz.position));
+                    }
                 }
             }
-            if let Some((_, at)) = loudest {
+            if let Some((_, _, at)) = loudest {
                 p.heard = true;
                 p.heard_at = at;
                 st.heard_tick.insert(key, tick);
@@ -769,6 +793,9 @@ fn run(
             }
             Some(world_position(ctx, t))
         };
+        let top_threat = st.threats.get(&key).and_then(ThreatTable::top);
+        let squad_id = perception.map_or(0, |p| p.team);
+        let squads = &st.squads;
         let elapsed = (tick - mem.state_since) as f64 / rate as f64;
         let resolve = |k: &str, mem: &AgentMem| -> Option<Value> {
             let p = perception;
@@ -788,6 +815,8 @@ fn run(
                     Some(p) if p.target != 0 => Value::Entity(p.target),
                     _ => Value::Entity(0),
                 }),
+                "topThreat" => Some(Value::Entity(top_threat.map_or(0, |t| t.entity))),
+                "topThreatScore" => Some(Value::Num(top_threat.map_or(0.0, |t| t.threat as f64))),
                 "targetPosition" => Some(Value::Vec(target_pos.unwrap_or(pos))),
                 "targetDistance" => Some(Value::Num(
                     target_pos.map_or(NEVER as f64, |t| t.distance(pos) as f64),
@@ -797,11 +826,17 @@ fn run(
                 "heardAt" => Some(Value::Vec(p.map_or(pos, |p| p.heard_at))),
                 "sinceHeard" => Some(Value::Num(p.map_or(NEVER, |p| p.since_heard) as f64)),
                 "elapsed" => Some(Value::Num(elapsed)),
-                _ => mem
-                    .keys
-                    .get(k)
-                    .copied()
-                    .or_else(|| read_field(ctx, table, e, k)),
+                _ => {
+                    if let Some(sk) = k.strip_prefix("squad.")
+                        && let Some(v) = squads.get(squad_id, sk)
+                    {
+                        return Some(v);
+                    }
+                    mem.keys
+                        .get(k)
+                        .copied()
+                        .or_else(|| read_field(ctx, table, e, k))
+                }
             }
         };
         let senses = Senses {

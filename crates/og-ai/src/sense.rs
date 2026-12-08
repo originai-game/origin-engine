@@ -266,6 +266,11 @@ impl ThreatTable {
         self.entries.retain(|e| e.entity != entity);
     }
 
+    /// Retains only entries whose target entity satisfies `keep`.
+    pub fn retain_targets(&mut self, mut keep: impl FnMut(u64) -> bool) {
+        self.entries.retain(|e| keep(e.entity));
+    }
+
     pub fn clear(&mut self) {
         self.entries.clear();
     }

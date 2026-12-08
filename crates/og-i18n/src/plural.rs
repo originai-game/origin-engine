@@ -96,14 +96,18 @@ fn category(locale: &str, n: f64, ordinal: bool) -> PluralCategory {
     }
 }
 
-/// `n` as an ordinal in `language` (a primary subtag): `1st`, `22nd`,
-/// `1er`/`2e`, `1.`, `1.º`, `第1`, `1번째`. CLDR's ordinal categories for
+/// `n` as an ordinal in `locale` (a BCP-47 tag or primary subtag): `1st`,
+/// `22nd`, `1er`/`2e`, `1.`, `1.º`, `第1`, `1번째`. CLDR's ordinal categories for
 /// English (one 1, 21; two 2, 22; few 3, 23; other), the others by their
 /// one written form. Integers; a fraction is cut toward zero.
-pub fn format_ordinal(n: f64, language: &str) -> String {
+pub fn format_ordinal(n: f64, locale: &str) -> String {
+    if !n.is_finite() {
+        return n.to_string();
+    }
     let i = n.trunc() as i64;
     let a = i.unsigned_abs();
-    match language {
+    let lang = crate::locale::language(locale);
+    match lang.as_str() {
         "en" => {
             let suffix = match (a % 10, a % 100) {
                 (1, x) if x != 11 => "st",

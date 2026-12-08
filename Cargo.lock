@@ -3341,7 +3341,6 @@ dependencies = [
  "serde",
  "serde_json",
  "wgpu",
- "wide 1.7.1",
 ]
 
 [[package]]

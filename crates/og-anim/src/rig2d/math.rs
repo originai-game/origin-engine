@@ -3,59 +3,16 @@
 const PI: f64 = std::f64::consts::PI;
 pub(super) const DEG: f64 = PI / 180.0;
 
-/// sin and cos of `x` with basic arithmetic only (the camera systems' series).
+/// sin and cos of `x` via `og_core::math::double::sin_cos`.
+#[inline]
 pub fn sincos(x: f64) -> (f64, f64) {
-    let q = (x / (PI / 2.0)).round();
-    let r = x - q * (PI / 2.0);
-    let r2 = r * r;
-    let mut s = 1.0 / 1_307_674_368_000.0;
-    for d in [6_227_020_800.0, 39_916_800.0, 362_880.0, 5040.0, 120.0, 6.0] {
-        s = s * -r2 + 1.0 / d;
-    }
-    let s = r - r * r2 * s;
-    let mut c = 1.0 / 87_178_291_200.0;
-    for d in [479_001_600.0, 3_628_800.0, 40_320.0, 720.0, 24.0, 2.0] {
-        c = c * -r2 + 1.0 / d;
-    }
-    let c = 1.0 - r2 * c;
-    match (q as i64).rem_euclid(4) {
-        0 => (s, c),
-        1 => (c, -s),
-        2 => (-s, -c),
-        _ => (-c, s),
-    }
+    og_core::math::double::sin_cos(x)
 }
 
-fn atan_small(x: f64) -> f64 {
-    let x2 = x * x;
-    let mut s = 0.0;
-    for n in (0..=22).rev() {
-        s = s * -x2 + 1.0 / (2 * n + 1) as f64;
-    }
-    x * s
-}
-
-fn atan_unit(x: f64) -> f64 {
-    if x > 0.414_213_562_373_095_03 {
-        PI / 4.0 + atan_small((x - 1.0) / (x + 1.0))
-    } else {
-        atan_small(x)
-    }
-}
-
-/// atan2(y, x) with basic arithmetic only.
+/// atan2(y, x) via `og_core::math::double::atan2`.
+#[inline]
 pub fn atan2(y: f64, x: f64) -> f64 {
-    if x == 0.0 && y == 0.0 {
-        return 0.0;
-    }
-    let (ax, ay) = (x.abs(), y.abs());
-    let a = if ay <= ax {
-        atan_unit(ay / ax)
-    } else {
-        PI / 2.0 - atan_unit(ax / ay)
-    };
-    let r = if x < 0.0 { PI - a } else { a };
-    if y < 0.0 { -r } else { r }
+    og_core::math::double::atan2(y, x)
 }
 
 pub(super) use og_core::math::wrap_angle_f64 as wrap;

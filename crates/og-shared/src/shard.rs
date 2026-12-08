@@ -352,7 +352,9 @@ impl Motion {
 }
 
 /// The avatars in each cell of each world: session, slot and position.
-type Grid = Fast<(u32, i32, i32), Vec<(u64, u32, [f64; 3])>>;
+/// Spatial interest grid keyed by client-influenced `(world, cell_x, cell_z)`.
+/// Uses `std::collections::HashMap` (SipHash) to prevent algorithmic HashDoS.
+type Grid = HashMap<(u32, i32, i32), Vec<(u64, u32, [f64; 3])>>;
 
 /// How often a client's set is chosen again, in ticks (5 Hz at 20 Hz).
 pub const REFRESH_TICKS: u64 = 4;
@@ -394,7 +396,7 @@ impl Shard {
             viewers: Fast::default(),
             worlds: HashMap::new(),
             next_world: 0,
-            grid: Fast::default(),
+            grid: Grid::default(),
             session_seed: seed,
             session_count: 0,
             closed: Vec::new(),

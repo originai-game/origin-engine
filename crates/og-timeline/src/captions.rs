@@ -61,24 +61,87 @@ fn parse_time(s: &str, allow_mmss: bool) -> Option<f32> {
     Some((f64::from(h) * 3600.0 + f64::from(m) * 60.0 + f64::from(sec) + frac) as f32)
 }
 
-/// Extracts `<font color="...">` attribute value if present.
+/// Extracts `<font color="...">` attribute value if present (case-insensitive,
+/// tolerating whitespace around `=` and avoiding substring matches like `bgcolor=`).
 fn parse_font_color(tag: &str) -> Option<String> {
-    let lower = tag.to_ascii_lowercase();
-    let idx = lower.find("color=")?;
-    let rest = tag[idx + 6..].trim_start();
-    if let Some(q) = rest.strip_prefix('"').and_then(|r| r.split('"').next()) {
-        return Some(q.trim().to_string());
+    let bytes = tag.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let name_start = i;
+        while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'-' || bytes[i] == b'_') {
+            i += 1;
+        }
+        let name = &tag[name_start..i];
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i < bytes.len() && bytes[i] == b'=' {
+            i += 1;
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            let val = if i < bytes.len() && (bytes[i] == b'"' || bytes[i] == b'\'') {
+                let quote = bytes[i];
+                i += 1;
+                let vstart = i;
+                while i < bytes.len() && bytes[i] != quote {
+                    i += 1;
+                }
+                let v = &tag[vstart..i];
+                if i < bytes.len() {
+                    i += 1;
+                }
+                v
+            } else {
+                let vstart = i;
+                while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
+                    i += 1;
+                }
+                &tag[vstart..i]
+            };
+            if name.eq_ignore_ascii_case("color") {
+                let trimmed = val.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+        } else if name_start == i {
+            i += 1;
+        }
     }
-    if let Some(q) = rest.strip_prefix('\'').and_then(|r| r.split('\'').next()) {
-        return Some(q.trim().to_string());
+    None
+}
+
+/// Decodes a standard HTML/XML entity starting at `&` (`s[0] == '&'`).
+/// Returns `(decoded_char, consumed_bytes)` on success.
+fn decode_entity(s: &str) -> Option<(char, usize)> {
+    let rest = s.strip_prefix('&')?;
+    let semi = rest.find(';')?;
+    if semi == 0 || semi > 12 {
+        return None;
     }
-    Some(
-        rest.split(|c: char| c.is_whitespace() || c == '>')
-            .next()
-            .unwrap_or("")
-            .to_string(),
-    )
-    .filter(|s| !s.is_empty())
+    let body = &rest[..semi];
+    let ch = match body {
+        "amp" => '&',
+        "lt" => '<',
+        "gt" => '>',
+        "quot" => '"',
+        "apos" => '\'',
+        "nbsp" => '\u{00a0}',
+        _ if body.starts_with("#x") || body.starts_with("#X") => {
+            let code = u32::from_str_radix(&body[2..], 16).ok()?;
+            char::from_u32(code)?
+        }
+        _ if body.starts_with('#') => {
+            let code = body[1..].parse::<u32>().ok()?;
+            char::from_u32(code)?
+        }
+        _ => return None,
+    };
+    Some((ch, semi + 2))
 }
 
 /// Parses whitelisted caption markup into plain text, speaker, placement, and
@@ -126,20 +189,20 @@ pub fn parse_markup(raw: &str) -> (String, String, String, Vec<CaptionSpan>) {
             } else if lower == "/i" {
                 close_span(&mut stack, "emphasis", scalar_pos, &mut spans);
                 true
-            } else if let Some(val) = inside
-                .strip_prefix("color=")
-                .or_else(|| inside.strip_prefix("COLOR="))
-            {
-                stack.push(("color".into(), scalar_pos, val.trim().to_string()));
+            } else if lower == "u" {
+                stack.push(("underline".into(), scalar_pos, String::new()));
+                true
+            } else if lower == "/u" {
+                close_span(&mut stack, "underline", scalar_pos, &mut spans);
+                true
+            } else if lower.starts_with("color=") {
+                stack.push(("color".into(), scalar_pos, inside[6..].trim().to_string()));
                 true
             } else if lower == "/color" {
                 close_span(&mut stack, "color", scalar_pos, &mut spans);
                 true
-            } else if let Some(val) = inside
-                .strip_prefix("ruby=")
-                .or_else(|| inside.strip_prefix("RUBY="))
-            {
-                stack.push(("ruby".into(), scalar_pos, val.trim().to_string()));
+            } else if lower.starts_with("ruby=") {
+                stack.push(("ruby".into(), scalar_pos, inside[5..].trim().to_string()));
                 true
             } else if lower == "/ruby" {
                 close_span(&mut stack, "ruby", scalar_pos, &mut spans);
@@ -184,7 +247,13 @@ pub fn parse_markup(raw: &str) -> (String, String, String, Vec<CaptionSpan>) {
             } else if lower == "/b" {
                 close_span(&mut stack, "strong", scalar_pos, &mut spans);
                 true
-            } else if lower == "u" || lower == "/u" || lower == "/v" {
+            } else if lower == "u" {
+                stack.push(("underline".into(), scalar_pos, String::new()));
+                true
+            } else if lower == "/u" {
+                close_span(&mut stack, "underline", scalar_pos, &mut spans);
+                true
+            } else if lower == "/v" {
                 true
             } else if lower == "font" || lower.starts_with("font ") {
                 let color = parse_font_color(inside).unwrap_or_default();
@@ -215,6 +284,14 @@ pub fn parse_markup(raw: &str) -> (String, String, String, Vec<CaptionSpan>) {
                 i += end_rel + 1;
                 continue;
             }
+        }
+        if ch == '&'
+            && let Some((decoded, consumed)) = decode_entity(&raw[i..])
+        {
+            out.push(decoded);
+            scalar_pos += 1;
+            i += consumed;
+            continue;
         }
         out.push(ch);
         scalar_pos += 1;

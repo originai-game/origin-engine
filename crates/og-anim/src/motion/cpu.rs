@@ -134,9 +134,88 @@ fn block<const R: usize, const O: usize>(x: [&[f32]; R], w: [&[f32]; O]) -> [[f3
     finish(x, w, n * LANES, acc)
 }
 
-/// [`block`] in portable Rust (x86 SSE and non-simd128 wasm fallback).
+/// [`block`] on `x86_64` with AVX (strictly non-FMA `_mm256_mul_ps` +
+/// `_mm256_add_ps`, lane for lane identical to [`dot`]).
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx")]
+unsafe fn block_avx<const R: usize, const O: usize>(x: [&[f32]; R], w: [&[f32]; O]) -> [[f32; O]; R] {
+    use std::arch::x86_64::{
+        __m256, _mm256_add_ps, _mm256_loadu_ps, _mm256_mul_ps, _mm256_setzero_ps,
+        _mm256_storeu_ps,
+    };
+    let k = w[0].len();
+    let n = k / LANES;
+    assert!(x.iter().chain(&w).all(|r| r.len() == k));
+    let mut acc = [[[0.0f32; LANES]; O]; R];
+    // SAFETY: Caller verified `avx` via `is_x86_feature_detected!("avx")`;
+    // every load reads 8 f32s within `k >= n * LANES` checked above.
+    unsafe {
+        let mut sums = [[_mm256_setzero_ps(); O]; R];
+        let (xp, wp) = (x.map(<[f32]>::as_ptr), w.map(<[f32]>::as_ptr));
+        for j in 0..n {
+            let off = j * LANES;
+            let wv: [__m256; O] = std::array::from_fn(|o| _mm256_loadu_ps(wp[o].add(off)));
+            for r in 0..R {
+                let xv = _mm256_loadu_ps(xp[r].add(off));
+                for o in 0..O {
+                    sums[r][o] = _mm256_add_ps(sums[r][o], _mm256_mul_ps(xv, wv[o]));
+                }
+            }
+        }
+        for r in 0..R {
+            for o in 0..O {
+                _mm256_storeu_ps(acc[r][o].as_mut_ptr(), sums[r][o]);
+            }
+        }
+    }
+    finish(x, w, n * LANES, acc)
+}
+
+/// [`block`] on `x86_64` with baseline SSE2 (non-FMA `_mm_mul_ps` +
+/// `_mm_add_ps`, lane for lane identical to [`dot`]).
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "sse2")]
+unsafe fn block_sse2<const R: usize, const O: usize>(x: [&[f32]; R], w: [&[f32]; O]) -> [[f32; O]; R] {
+    use std::arch::x86_64::{
+        __m128, _mm_add_ps, _mm_loadu_ps, _mm_mul_ps, _mm_setzero_ps, _mm_storeu_ps,
+    };
+    let k = w[0].len();
+    let n = k / LANES;
+    assert!(x.iter().chain(&w).all(|r| r.len() == k));
+    let mut acc = [[[0.0f32; LANES]; O]; R];
+    // SAFETY: SSE2 is guaranteed on all x86_64 targets; every load reads 4 f32s
+    // within `k >= n * LANES` checked above.
+    unsafe {
+        let mut lo = [[_mm_setzero_ps(); O]; R];
+        let mut hi = lo;
+        let (xp, wp) = (x.map(<[f32]>::as_ptr), w.map(<[f32]>::as_ptr));
+        for j in 0..n {
+            let off = j * LANES;
+            let wl: [__m128; O] = std::array::from_fn(|o| _mm_loadu_ps(wp[o].add(off)));
+            let wh: [__m128; O] = std::array::from_fn(|o| _mm_loadu_ps(wp[o].add(off + 4)));
+            for r in 0..R {
+                let xl = _mm_loadu_ps(xp[r].add(off));
+                let xh = _mm_loadu_ps(xp[r].add(off + 4));
+                for o in 0..O {
+                    lo[r][o] = _mm_add_ps(lo[r][o], _mm_mul_ps(xl, wl[o]));
+                    hi[r][o] = _mm_add_ps(hi[r][o], _mm_mul_ps(xh, wh[o]));
+                }
+            }
+        }
+        for r in 0..R {
+            for o in 0..O {
+                _mm_storeu_ps(acc[r][o].as_mut_ptr(), lo[r][o]);
+                _mm_storeu_ps(acc[r][o].as_mut_ptr().add(4), hi[r][o]);
+            }
+        }
+    }
+    finish(x, w, n * LANES, acc)
+}
+
+/// [`block`] in portable Rust (non-simd128 wasm and non-x86_64/aarch64 fallback).
 #[cfg(not(any(
     target_arch = "aarch64",
+    target_arch = "x86_64",
     all(target_arch = "wasm32", target_feature = "simd128")
 )))]
 #[inline(always)]
@@ -198,6 +277,8 @@ fn linear_into(x: &[f32], rows: usize, w: &[f32], b: &[f32], y: &mut Vec<f32>) {
     let row = |r: usize| &x[r * k..(r + 1) * k];
     let weights = |o: usize| &w[o * k..(o + 1) * k];
     let mut put = |r: usize, o: usize, v: f32| y[r * out + o] = b[o] + v;
+    #[cfg(target_arch = "x86_64")]
+    let use_avx = std::arch::is_x86_feature_detected!("avx");
     let mut o = 0;
     while o < out {
         let outputs = if o + BLOCK_OUTPUTS <= out {
@@ -214,10 +295,18 @@ fn linear_into(x: &[f32], rows: usize, w: &[f32], b: &[f32], y: &mut Vec<f32>) {
             };
             macro_rules! run {
                 ($rs:literal, $os:literal) => {{
-                    let s = block::<$rs, $os>(
-                        std::array::from_fn(|i| row(r + i)),
-                        std::array::from_fn(|i| weights(o + i)),
-                    );
+                    let xs = std::array::from_fn(|i| row(r + i));
+                    let ws = std::array::from_fn(|i| weights(o + i));
+                    #[cfg(target_arch = "x86_64")]
+                    let s = if use_avx {
+                        // SAFETY: `use_avx` checked `is_x86_feature_detected!("avx")` once above.
+                        unsafe { block_avx::<$rs, $os>(xs, ws) }
+                    } else {
+                        // SAFETY: SSE2 is part of the baseline x86_64 ABI.
+                        unsafe { block_sse2::<$rs, $os>(xs, ws) }
+                    };
+                    #[cfg(not(target_arch = "x86_64"))]
+                    let s = block::<$rs, $os>(xs, ws);
                     for (i, v) in s.iter().enumerate() {
                         for (j, v) in v.iter().enumerate() {
                             put(r + i, o + j, *v);
@@ -280,19 +369,8 @@ fn layer_norm(x: &mut [f32], width: usize, w: &[f32], b: &[f32]) {
 }
 
 fn relu(x: &mut [f32]) {
-    use wide::f32x4;
-    let zero = f32x4::ZERO;
-    let mut i = 0;
-    let n = x.len();
-    while i + 4 <= n {
-        let v = f32x4::new([x[i], x[i + 1], x[i + 2], x[i + 3]]).max(zero);
-        let out: [f32; 4] = v.into();
-        x[i..i + 4].copy_from_slice(&out);
-        i += 4;
-    }
-    while i < n {
-        x[i] = x[i].max(0.0);
-        i += 1;
+    for v in x.iter_mut() {
+        *v = v.max(0.0);
     }
 }
 

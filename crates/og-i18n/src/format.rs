@@ -141,11 +141,162 @@ fn native(text: String, d: &LocaleData) -> String {
         .collect()
 }
 
+/// Regional deltas layered atop a base language [`LocaleData`] so common
+/// regional variants (`en-GB`, `de-CH`, `fr-CA`, `es-MX`, `pt-PT`, etc.)
+/// format dates, times, separators, and currencies according to CLDR without
+/// duplicating whole month/day/compact tables.
+#[derive(Clone, Copy)]
+struct RegionalOverride {
+    tag: &'static str,
+    decimal: Option<&'static str>,
+    group: Option<&'static str>,
+    currency: Option<&'static str>,
+    date: Option<[&'static str; 4]>,
+    time: Option<[&'static str; 2]>,
+}
+
+const REGIONAL_OVERRIDES: &[RegionalOverride] = &[
+    RegionalOverride {
+        tag: "en-GB",
+        decimal: None,
+        group: None,
+        currency: Some("¤#,##0.00"),
+        date: Some(["EEEE, d MMMM y", "d MMMM y", "d MMM y", "dd/MM/y"]),
+        time: Some(["HH:mm:ss", "HH:mm"]),
+    },
+    RegionalOverride {
+        tag: "en-AU",
+        decimal: None,
+        group: None,
+        currency: Some("¤#,##0.00"),
+        date: Some(["EEEE, d MMMM y", "d MMMM y", "d MMM y", "d/M/yy"]),
+        time: Some(["h:mm:ss\u{202f}a", "h:mm\u{202f}a"]),
+    },
+    RegionalOverride {
+        tag: "en-CA",
+        decimal: None,
+        group: None,
+        currency: Some("¤#,##0.00"),
+        date: Some(["EEEE, MMMM d, y", "MMMM d, y", "MMM d, y", "y-MM-dd"]),
+        time: None,
+    },
+    RegionalOverride {
+        tag: "de-CH",
+        decimal: Some("."),
+        group: Some("’"),
+        currency: Some("¤\u{a0}#,##0.00;¤-#,##0.00"),
+        date: Some(["EEEE, d. MMMM y", "d. MMMM y", "dd.MM.y", "dd.MM.yy"]),
+        time: Some(["HH:mm:ss", "HH:mm"]),
+    },
+    RegionalOverride {
+        tag: "fr-CA",
+        decimal: None,
+        group: None,
+        currency: Some("#,##0.00\u{a0}¤"),
+        date: Some(["EEEE d MMMM y", "d MMMM y", "d MMM y", "y-MM-dd"]),
+        time: Some(["HH 'h' mm 'min' ss 's'", "HH 'h' mm"]),
+    },
+    RegionalOverride {
+        tag: "fr-CH",
+        decimal: Some("."),
+        group: Some("\u{202f}"),
+        currency: Some("#,##0.00\u{a0}¤"),
+        date: Some(["EEEE, d MMMM y", "d MMMM y", "d MMM y", "dd.MM.yy"]),
+        time: Some(["HH:mm:ss", "HH:mm"]),
+    },
+    RegionalOverride {
+        tag: "es-MX",
+        decimal: Some("."),
+        group: Some(","),
+        currency: Some("¤#,##0.00"),
+        date: Some([
+            "EEEE, d 'de' MMMM 'de' y",
+            "d 'de' MMMM 'de' y",
+            "d MMM y",
+            "dd/MM/yy",
+        ]),
+        time: Some(["h:mm:ss\u{202f}a", "h:mm\u{202f}a"]),
+    },
+    RegionalOverride {
+        tag: "es-AR",
+        decimal: Some(","),
+        group: Some("."),
+        currency: Some("¤\u{a0}#,##0.00"),
+        date: Some([
+            "EEEE, d 'de' MMMM 'de' y",
+            "d 'de' MMMM 'de' y",
+            "d MMM y",
+            "d/M/yy",
+        ]),
+        time: Some(["HH:mm:ss", "HH:mm"]),
+    },
+    RegionalOverride {
+        tag: "pt-PT",
+        decimal: Some(","),
+        group: Some("\u{a0}"),
+        currency: Some("#,##0.00\u{a0}¤"),
+        date: Some([
+            "EEEE, d 'de' MMMM 'de' y",
+            "d 'de' MMMM 'de' y",
+            "dd/MM/y",
+            "dd/MM/yy",
+        ]),
+        time: Some(["HH:mm:ss", "HH:mm"]),
+    },
+    RegionalOverride {
+        tag: "ar-SA",
+        decimal: Some("."),
+        group: Some(","),
+        currency: Some("\u{200f}#,##0.00\u{a0}¤"),
+        date: Some(["EEEE، d MMMM y", "d MMMM y", "dd\u{200f}/MM\u{200f}/y", "d\u{200f}/M\u{200f}/y"]),
+        time: Some(["h:mm:ss a", "h:mm a"]),
+    },
+];
+
+fn regional(locale: &str) -> Option<&'static RegionalOverride> {
+    let tag = canonical(locale);
+    REGIONAL_OVERRIDES.iter().find(|r| r.tag == tag)
+}
+
+/// Full ISO-4217 minor-unit digits (0 for zero-decimal, 3 for dinar/rial/etc.,
+/// default 2).
+fn iso4217_digits(code: &str) -> usize {
+    match code {
+        "BIF" | "CLP" | "COP" | "DJF" | "GNF" | "HUF" | "IDR" | "ISK" | "JPY" | "KMF"
+        | "KRW" | "PYG" | "RWF" | "UGX" | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
+        "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
+        _ => crate::cldr::CURRENCIES
+            .iter()
+            .find(|c| c.code == code)
+            .map_or(2, |c| c.digits as usize),
+    }
+}
+
 /// `n.abs()` with `fraction` digits (fewer when `trim`: trailing zeros
 /// dropped), its whole part grouped as `grouping` says, in ASCII digits
-/// with the locale's separators.
-fn digits(n: f64, fraction: usize, trim: bool, grouping: (u8, u8), d: &LocaleData) -> String {
-    let text = format!("{:.*}", fraction, n.abs());
+/// with the locale's separators. Uses `fixed_decimal::Decimal` for exact,
+/// host-independent decimal rounding.
+fn digits_with_seps(
+    n: f64,
+    fraction: usize,
+    trim: bool,
+    grouping: (u8, u8),
+    d: &LocaleData,
+    decimal_sep: &str,
+    group_sep: &str,
+) -> String {
+    let text = if let Ok(mut dec) = n.abs().to_string().parse::<fixed_decimal::Decimal>() {
+        let pos = -(fraction as i16);
+        dec.round(pos);
+        if !trim && fraction > 0 {
+            dec.pad_end(pos);
+        } else if trim {
+            dec.trim_end();
+        }
+        dec.to_string()
+    } else {
+        format!("{:.*}", fraction, n.abs())
+    };
     let (int, frac) = text.split_once('.').unwrap_or((&text, ""));
     let frac = if trim {
         frac.trim_end_matches('0')
@@ -170,16 +321,20 @@ fn digits(n: f64, fraction: usize, trim: bool, grouping: (u8, u8), d: &LocaleDat
         let mut from = 0;
         for &cut in cuts.iter().rev() {
             out.push_str(&int[from..cut]);
-            out.push_str(d.group);
+            out.push_str(group_sep);
             from = cut;
         }
         out.push_str(&int[from..]);
     }
     if !frac.is_empty() {
-        out.push_str(d.decimal);
+        out.push_str(decimal_sep);
         out.push_str(frac);
     }
     out
+}
+
+fn digits(n: f64, fraction: usize, trim: bool, grouping: (u8, u8), d: &LocaleData) -> String {
+    digits_with_seps(n, fraction, trim, grouping, d, d.decimal, d.group)
 }
 
 /// Pseudo locales deliberately expand formatted text for layout testing.
@@ -327,12 +482,17 @@ pub fn format_decimal(value: f64, decimals: Option<u8>, grouping: bool, locale: 
         return finish(value.to_string(), locale);
     }
     let d = data(locale);
-    let body = digits(
+    let reg = regional(locale);
+    let dec_sep = reg.and_then(|r| r.decimal).unwrap_or(d.decimal);
+    let grp_sep = reg.and_then(|r| r.group).unwrap_or(d.group);
+    let body = digits_with_seps(
         value,
         decimals.unwrap_or(3).min(20) as usize,
         decimals.is_none(),
         if grouping { d.grouping } else { (0, 0) },
         d,
+        dec_sep,
+        grp_sep,
     );
     let nonzero = body.chars().any(|c| c.is_ascii_digit() && c != '0');
     let sign = if value < 0.0 && nonzero { d.minus } else { "" };
@@ -344,18 +504,28 @@ pub fn format_integer(value: f64, locale: &str) -> String {
     format_decimal(value, Some(0), true, locale)
 }
 
-/// Percentage formatted from a ratio (`0.5` -> `50%`) using the locale's
-/// decimal separator, grouping, sign and native digits.
+/// Percentage formatted from a ratio (`0.5` -> `50%`) using CLDR percent
+/// sign placement, decimal separator, grouping, sign and native digits.
 pub fn format_percent(value: f64, locale: &str) -> String {
     if !value.is_finite() {
         return finish(value.to_string(), locale);
     }
     let scaled = value * 100.0;
     let d = data(locale);
-    let body = digits(scaled, 3, true, d.grouping, d);
+    let reg = regional(locale);
+    let dec_sep = reg.and_then(|r| r.decimal).unwrap_or(d.decimal);
+    let grp_sep = reg.and_then(|r| r.group).unwrap_or(d.group);
+    let body = digits_with_seps(scaled, 3, true, d.grouping, d, dec_sep, grp_sep);
     let nonzero = body.chars().any(|c| c.is_ascii_digit() && c != '0');
     let sign = if scaled < 0.0 && nonzero { d.minus } else { "" };
-    finish(native(format!("{sign}{body}%"), d), locale)
+    let formatted = match language(locale).as_str() {
+        "tr" => format!("{sign}%{body}"),
+        "ar" | "fa" => format!("{sign}{body}\u{066a}"),
+        "fr" | "de" | "fi" | "sv" | "cs" | "sk" | "hr" | "sl" | "et" | "lv" | "lt" | "ru"
+        | "uk" | "be" | "nb" | "da" => format!("{sign}{body}\u{a0}%"),
+        _ => format!("{sign}{body}%"),
+    };
+    finish(native(formatted, d), locale)
 }
 
 /// A number written short: "1.2K", "12K", "1.2M" in en, "1,2 Mio." in de,
@@ -456,6 +626,9 @@ pub fn format_compact_with_precision(value: f64, decimals: Option<u8>, locale: &
 /// does not know is written as itself with two digits.
 pub fn format_currency(amount: f64, code: &str, locale: &str) -> String {
     let d = data(locale);
+    let reg = regional(locale);
+    let dec_sep = reg.and_then(|r| r.decimal).unwrap_or(d.decimal);
+    let grp_sep = reg.and_then(|r| r.group).unwrap_or(d.group);
     let code = code.trim().to_ascii_uppercase();
     let known = crate::cldr::CURRENCIES.iter().find(|c| c.code == code);
     let symbol = d
@@ -465,25 +638,46 @@ pub fn format_currency(amount: f64, code: &str, locale: &str) -> String {
         .map(|(_, s)| *s)
         .or(known.map(|c| c.symbol))
         .unwrap_or(&code);
-    let fraction = known.map_or(2, |c| c.digits as usize);
+    let fraction = iso4217_digits(&code);
     if !amount.is_finite() {
         return amount.to_string();
     }
-    // The pattern's number: from its first '#' or '0' to its last '0'.
-    let p = d.currency;
-    let start = p.find(['#', '0']).unwrap_or(0);
-    let end = p.rfind('0').map_or(p.len(), |i| i + 1);
-    let number = digits(amount, fraction, false, pattern_grouping(&p[start..end]), d);
-    let (before, after) = (&p[..start], &p[end..]);
+    let full_pattern = reg.and_then(|r| r.currency).unwrap_or(d.currency);
+    let (pos_pat, neg_pat) = match full_pattern.split_once(';') {
+        Some((p, n)) => (p, Some(n)),
+        None => (full_pattern, None),
+    };
+    let start_pos = pos_pat.find(['#', '0']).unwrap_or(0);
+    let end_pos = pos_pat.rfind('0').map_or(pos_pat.len(), |i| i + 1);
+    let number = digits_with_seps(
+        amount,
+        fraction,
+        false,
+        pattern_grouping(&pos_pat[start_pos..end_pos]),
+        d,
+        dec_sep,
+        grp_sep,
+    );
     let zero = !number.chars().any(|c| c.is_ascii_digit() && c != '0');
-    // A minus leads the number, or the symbol right before it.
-    let minus = if amount < 0.0 && !zero { d.minus } else { "" };
-    let text = if minus.is_empty() {
-        format!("{before}{number}{after}")
-    } else if before.ends_with('¤') {
-        format!("{minus}{before}{number}{after}")
+    let is_neg = amount < 0.0 && !zero;
+    let text = if is_neg && let Some(np) = neg_pat {
+        let ns = np.find(['#', '0']).unwrap_or(0);
+        let ne = np.rfind('0').map_or(np.len(), |i| i + 1);
+        format!(
+            "{}{number}{}",
+            np[..ns].replace('-', d.minus),
+            np[ne..].replace('-', d.minus)
+        )
     } else {
-        format!("{before}{minus}{number}{after}")
+        let (before, after) = (&pos_pat[..start_pos], &pos_pat[end_pos..]);
+        let minus = if is_neg { d.minus } else { "" };
+        if minus.is_empty() {
+            format!("{before}{number}{after}")
+        } else if before.ends_with('¤') {
+            format!("{minus}{before}{number}{after}")
+        } else {
+            format!("{before}{minus}{number}{after}")
+        }
     };
     finish(native(text.replace('¤', symbol), d), locale)
 }
@@ -583,6 +777,8 @@ fn pattern(p: &str, seconds: f64, offset_minutes: i32, d: &LocaleData) -> String
             'y' | 'Y' | 'u' => {
                 if n == 2 {
                     out.push_str(&pad(year.rem_euclid(100) as u32, 2));
+                } else if n >= 4 && year >= 0 {
+                    out.push_str(&format!("{year:0width$}", width = n));
                 } else {
                     out.push_str(&year.to_string());
                 }
@@ -605,7 +801,31 @@ fn pattern(p: &str, seconds: f64, offset_minutes: i32, d: &LocaleData) -> String
                     out.push_str(d.days_short[weekday as usize]);
                 }
             }
-            'a' | 'b' | 'B' => out.push_str(if hour < 12 { d.am } else { d.pm }),
+            'a' => out.push_str(if hour < 12 { d.am } else { d.pm }),
+            'b' => {
+                if hour == 0 && minute == 0 {
+                    out.push_str("midnight");
+                } else if hour == 12 && minute == 0 {
+                    out.push_str("noon");
+                } else {
+                    out.push_str(if hour < 12 { d.am } else { d.pm });
+                }
+            }
+            'B' => {
+                let period = if d.tag == "en" {
+                    match hour {
+                        0..=5 | 21..=23 => "at night",
+                        6..=11 => "in the morning",
+                        12..=17 => "in the afternoon",
+                        _ => "in the evening",
+                    }
+                } else if hour < 12 {
+                    d.am
+                } else {
+                    d.pm
+                };
+                out.push_str(period);
+            }
             'h' => out.push_str(&pad(h12, n)),
             'K' => out.push_str(&pad(hour % 12, n)),
             'H' => out.push_str(&pad(hour, n)),
@@ -625,11 +845,13 @@ fn pattern(p: &str, seconds: f64, offset_minutes: i32, d: &LocaleData) -> String
 /// the game passes in).
 pub fn format_date(time_ms: f64, offset_minutes: i32, style: DateStyle, locale: &str) -> String {
     let d = data(locale);
+    let reg_date = regional(locale).and_then(|r| r.date);
+    let dates = reg_date.as_ref().unwrap_or(&d.date);
     let p = match style {
-        DateStyle::Full => d.date[0],
-        DateStyle::Long => d.date[1],
-        DateStyle::Medium => d.date[2],
-        DateStyle::Short => d.date[3],
+        DateStyle::Full => dates[0],
+        DateStyle::Long => dates[1],
+        DateStyle::Medium => dates[2],
+        DateStyle::Short => dates[3],
         DateStyle::MonthYear => d.month_year,
         DateStyle::MonthName => "LLLL",
         DateStyle::Weekday => "EEEE",
@@ -642,7 +864,9 @@ pub fn format_date(time_ms: f64, offset_minutes: i32, style: DateStyle, locale: 
 /// [`format_date`] takes its moment.
 pub fn format_time(time_ms: f64, offset_minutes: i32, style: TimeStyle, locale: &str) -> String {
     let d = data(locale);
-    let p = d.time[match style {
+    let reg_time = regional(locale).and_then(|r| r.time);
+    let times = reg_time.as_ref().unwrap_or(&d.time);
+    let p = times[match style {
         TimeStyle::Medium => 0,
         TimeStyle::Short => 1,
     }];

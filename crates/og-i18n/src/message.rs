@@ -130,8 +130,23 @@ impl Parser<'_> {
                             text.push('\'');
                             self.at += 1;
                         }
-                        Some('{' | '}' | '#' | '|') => {
+                        Some('{' | '}' | '|') => {
                             // A quoted run, to the next lone apostrophe.
+                            while let Some(q) = self.peek() {
+                                self.at += 1;
+                                if q == '\'' {
+                                    if self.peek() == Some('\'') {
+                                        text.push('\'');
+                                        self.at += 1;
+                                        continue;
+                                    }
+                                    break;
+                                }
+                                text.push(q);
+                            }
+                        }
+                        Some('#') if in_plural => {
+                            // `#` is only syntax-significant inside a plural/selectordinal scope.
                             while let Some(q) = self.peek() {
                                 self.at += 1;
                                 if q == '\'' {
@@ -153,7 +168,7 @@ impl Parser<'_> {
                         out.push(Part::Text(std::mem::take(&mut text)));
                     }
                     self.at += 1;
-                    out.push(self.argument()?);
+                    out.push(self.argument(in_plural)?);
                 }
                 '}' if nested => break,
                 '}' => return self.err("an unmatched '}' (write '}' quoted: '}')"),
@@ -176,7 +191,7 @@ impl Parser<'_> {
         Ok(out)
     }
 
-    fn argument(&mut self) -> Result<Part, MessageError> {
+    fn argument(&mut self, in_plural: bool) -> Result<Part, MessageError> {
         self.skip_ws();
         let name = self.word();
         if name.is_empty() {
@@ -271,6 +286,7 @@ impl Parser<'_> {
                         let plural = kind == "plural" || kind == "selectordinal";
                         let ordinal = kind == "selectordinal";
                         let mut offset = 0.0;
+                        let mut seen_offset = false;
                         let mut cases = Vec::new();
                         loop {
                             self.skip_ws();
@@ -286,10 +302,22 @@ impl Parser<'_> {
                             }
                             let sel = self.word();
                             if plural && let Some(o) = sel.strip_prefix("offset:") {
-                                offset = o.parse().map_err(|_| MessageError {
+                                if !cases.is_empty() || seen_offset {
+                                    return self.err(
+                                        "'offset:' must appear once before any plural cases",
+                                    );
+                                }
+                                let parsed: f64 = o.parse().map_err(|_| MessageError {
                                     at: self.at,
                                     reason: format!("'offset:{o}' is not a number"),
                                 })?;
+                                if !parsed.is_finite() {
+                                    return self.err(format!(
+                                        "'offset:{o}' must be a finite number"
+                                    ));
+                                }
+                                offset = parsed;
+                                seen_offset = true;
                                 continue;
                             }
                             if sel.is_empty() {
@@ -312,7 +340,9 @@ impl Parser<'_> {
                                     .err(format!("the case '{sel}' needs '{{' and its message"));
                             }
                             self.at += 1;
-                            let body = self.parts(plural, true)?;
+                            // Inside a `select` nested inside a `plural`, `#` still refers
+                            // to the enclosing plural's value per ICU MessageFormat rules.
+                            let body = self.parts(plural || in_plural, true)?;
                             if self.peek() != Some('}') {
                                 return self.err(format!("the case '{sel}' is not closed"));
                             }

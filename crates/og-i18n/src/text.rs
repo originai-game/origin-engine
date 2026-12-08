@@ -19,11 +19,14 @@ pub fn uppercase(text: &str, locale: &str) -> String {
         .into_owned()
 }
 
-/// Hebrew, Arabic, Syriac, Thaana, NKo, Samaritan, Mandaic, Arabic
-/// supplements and presentation forms: strong right-to-left.
+/// Strong right-to-left characters (UAX #9 Bidi_Class R or AL) via ICU4X.
 pub fn is_rtl_char(c: char) -> bool {
-    matches!(c as u32,
-        0x0590..=0x08ff | 0xfb1d..=0xfdff | 0xfe70..=0xfeff | 0x10800..=0x10fff | 0x1e800..=0x1efff)
+    use icu_properties::CodePointMapData;
+    use icu_properties::props::BidiClass;
+    matches!(
+        CodePointMapData::<BidiClass>::new().get(c),
+        BidiClass::RightToLeft | BidiClass::ArabicLetter
+    )
 }
 
 /// Scripts whose letters change shape with their neighbours or combine:
@@ -35,11 +38,6 @@ pub fn needs_shaping(c: char) -> bool {
         | 0x1780..=0x17ff | 0x1100..=0x11ff | 0xfb50..=0xfdff | 0xfe70..=0xfeff)
 }
 
-/// Strong left-to-right: letters of the scripts that write that way.
-fn is_ltr_strong(c: char) -> bool {
-    c.is_alphabetic() && !is_rtl_char(c)
-}
-
 /// Whether `c` is one of the bidi formatting characters a text may carry
 /// (marks, embeddings, overrides and isolates, U+200E–F, U+202A–E,
 /// U+2066–9): they steer the bidi algorithm and are never drawn.
@@ -47,27 +45,34 @@ pub fn is_bidi_control(c: char) -> bool {
     matches!(c as u32, 0x200e..=0x200f | 0x202a..=0x202e | 0x2066..=0x2069)
 }
 
-/// The direction of a paragraph: its first strong character's, or
-/// `default`, skipping what an isolate (U+2066–8 to U+2069) holds (UAX #9
-/// P2), so game text isolated inside a string does not set its direction.
+/// The direction of a paragraph: its first strong character's (UAX #9 P2/P3
+/// via ICU4X `BidiClass`), or `default`, skipping what an isolate
+/// (U+2066–8 to U+2069) holds so game text isolated inside a string does not
+/// set its direction.
 pub fn paragraph_direction(text: &str, default: Direction) -> Direction {
+    use icu_properties::CodePointMapData;
+    use icu_properties::props::BidiClass;
+    let bidi = CodePointMapData::<BidiClass>::new();
     let mut depth = 0usize;
     for c in text.chars() {
         match c as u32 {
-            0x2066..=0x2068 => depth += 1,
-            0x2069 => depth = depth.saturating_sub(1),
-            0x200e if depth == 0 => return Direction::Ltr,
-            0x200f if depth == 0 => return Direction::Rtl,
+            0x2066..=0x2068 => {
+                depth += 1;
+                continue;
+            }
+            0x2069 => {
+                depth = depth.saturating_sub(1);
+                continue;
+            }
             _ => {}
         }
         if depth > 0 {
             continue;
         }
-        if is_rtl_char(c) && c.is_alphabetic() {
-            return Direction::Rtl;
-        }
-        if is_ltr_strong(c) {
-            return Direction::Ltr;
+        match bidi.get(c) {
+            BidiClass::RightToLeft | BidiClass::ArabicLetter => return Direction::Rtl,
+            BidiClass::LeftToRight => return Direction::Ltr,
+            _ => {}
         }
     }
     default
