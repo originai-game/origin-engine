@@ -88,35 +88,16 @@ pub fn unwrap_solid_xatlas(solid: &mut Solid, d: &Unwrap) -> Result<Uvs, String>
     let mut uv_area = 0.0f64;
     let mut world_area = 0.0f64;
 
-    // Connected components over xatlas output vertex indices identify UV charts.
-    let n_verts = am.vertices.len();
-    let mut parent: Vec<u32> = (0..n_verts as u32).collect();
-    fn find(parent: &mut [u32], mut x: u32) -> u32 {
-        while parent[x as usize] != x {
-            let p = parent[x as usize];
-            parent[x as usize] = parent[p as usize];
-            x = p;
-        }
-        x
-    }
-    let mut union = |a: u32, b: u32| {
-        let ra = find(&mut parent, a);
-        let rb = find(&mut parent, b);
-        if ra != rb {
-            if ra < rb {
-                parent[rb as usize] = ra;
-            } else {
-                parent[ra as usize] = rb;
-            }
-        }
-    };
-
+    let mut raw_to_chart: BTreeMap<u32, u32> = BTreeMap::new();
+    let mut charts: Vec<u32> = Vec::with_capacity(solid.triangles.len());
     for (ti, tri) in solid.triangles.iter().enumerate() {
         let i0 = am.indices[ti * 3];
         let i1 = am.indices[ti * 3 + 1];
         let i2 = am.indices[ti * 3 + 2];
-        union(i0, i1);
-        union(i1, i2);
+        let raw_chart = am.vertices[i0 as usize].chart;
+        let next = raw_to_chart.len() as u32;
+        let cid = *raw_to_chart.entry(raw_chart).or_insert(next);
+        charts.push(cid);
         let to_uv = |idx: u32| {
             let v = am.vertices[idx as usize].uv;
             // Solid UVs use bottom-left origin; flip v from top-left atlas texels.
@@ -131,16 +112,7 @@ pub fn unwrap_solid_xatlas(solid: &mut Solid, d: &Unwrap) -> Result<Uvs, String>
         world_area += (p1 - p0).cross(p2 - p0).length() * 0.5;
         corners.push(c);
     }
-
-    let mut root_to_chart: BTreeMap<u32, u32> = BTreeMap::new();
-    let mut charts: Vec<u32> = Vec::with_capacity(solid.triangles.len());
-    for ti in 0..solid.triangles.len() {
-        let r = find(&mut parent, am.indices[ti * 3]);
-        let next = root_to_chart.len() as u32;
-        let cid = *root_to_chart.entry(r).or_insert(next);
-        charts.push(cid);
-    }
-    let chart_count = root_to_chart.len();
+    let chart_count = raw_to_chart.len();
     let scale = if world_area > 0.0 && uv_area > 0.0 {
         (uv_area / world_area).sqrt()
     } else {

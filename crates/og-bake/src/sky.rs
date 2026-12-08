@@ -5,7 +5,7 @@
 //! remain bit-identical across CPU architectures and operating systems.
 
 use glam::{Vec2, Vec3};
-use og_core::math::{acos, atan2, cos, exp, pow, sin, sin_cos};
+use og_core::math::{acos, atan2, exp, pow, sin, sin_cos};
 use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
@@ -24,8 +24,6 @@ pub struct EquirectEnv {
     pixels: Vec<Vec3>,
     /// Marginal CDF over rows (`height` entries, normalized to `[0, 1]`).
     marginal_cdf: Vec<f32>,
-    /// Row weights normalized by `total_weight`.
-    marginal_pdf: Vec<f32>,
     /// Conditional CDF per row (`height * width` entries, normalized per row).
     conditional_cdf: Vec<f32>,
     /// Per-texel joint weight `luminance * sin(theta)` normalized by `total_weight`.
@@ -73,12 +71,9 @@ impl EquirectEnv {
             0.0
         };
         let mut marginal_cdf = vec![0.0f32; h];
-        let mut marginal_pdf = vec![0.0f32; h];
         let mut running = 0.0f32;
         for y in 0..h {
-            let p = row_sums[y] * inv_total;
-            marginal_pdf[y] = p;
-            running += p;
+            running += row_sums[y] * inv_total;
             marginal_cdf[y] = running;
         }
         if let Some(last) = marginal_cdf.last_mut() {
@@ -113,7 +108,6 @@ impl EquirectEnv {
             height: h as u32,
             pixels,
             marginal_cdf,
-            marginal_pdf,
             conditional_cdf,
             joint_weight,
             total_weight,
@@ -410,6 +404,6 @@ fn eval_nishita_upper(
     // Subtle night/twilight zenith floor so sunset/night skies stay finite & smooth.
     let horizon = pow(1.0 - dir.y.clamp(0.0, 1.0), 3.0);
     let twilight = Vec3::new(0.008, 0.012, 0.024) * (1.0 - 0.5 * horizon);
-    let sun_above = cos(acos(sun_dir.y.clamp(-1.0, 1.0))).max(0.0);
+    let sun_above = sun_dir.y.clamp(0.0, 1.0);
     (scatter + twilight * (1.0 - 0.8 * sun_above)).max(Vec3::ZERO)
 }

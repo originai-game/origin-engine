@@ -84,6 +84,92 @@ pub fn triangle(c: &[Vec3; 3], origin: Vec3, dir: Vec3) -> Option<(f32, f32, f32
     (t >= 0.0).then_some((t, u, v))
 }
 
+/// Small inline traversal stack (zero heap allocation up to depth 64) that
+/// spills seamlessly to a `Vec` on deep/skewed trees so subtrees are never dropped.
+pub struct TraversalStack {
+    inline: [u32; 64],
+    len: usize,
+    spill: Vec<u32>,
+}
+
+impl TraversalStack {
+    #[inline]
+    pub fn with_root(root: u32) -> Self {
+        let mut inline = [0u32; 64];
+        inline[0] = root;
+        Self {
+            inline,
+            len: 1,
+            spill: Vec::new(),
+        }
+    }
+
+    #[inline]
+    pub fn push(&mut self, v: u32) {
+        if self.len < self.inline.len() {
+            self.inline[self.len] = v;
+            self.len += 1;
+        } else {
+            self.spill.push(v);
+        }
+    }
+
+    #[inline]
+    pub fn pop(&mut self) -> Option<u32> {
+        if let Some(v) = self.spill.pop() {
+            return Some(v);
+        }
+        if self.len > 0 {
+            self.len -= 1;
+            Some(self.inline[self.len])
+        } else {
+            None
+        }
+    }
+}
+
+/// Closest point on triangle `c = [a, b, c]` to `p`, with barycentric weights
+/// `(u, v)` of `b` and `c` (Ericson, Real-Time Collision Detection §5.1.5).
+pub fn closest_on_triangle(c: &[Vec3; 3], p: Vec3) -> (Vec3, f32, f32) {
+    let [a, b, cc] = *c;
+    let (ab, ac, ap) = (b - a, cc - a, p - a);
+    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return (a, 0.0, 0.0);
+    }
+    let bp = p - b;
+    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return (b, 1.0, 0.0);
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let u = d1 / (d1 - d3);
+        return (a + ab * u, u, 0.0);
+    }
+    let cp = p - cc;
+    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return (cc, 0.0, 1.0);
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let v = d2 / (d2 - d6);
+        return (a + ac * v, 0.0, v);
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        let v = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return (b + (cc - b) * v, 1.0 - v, v);
+    }
+    let sum = va + vb + vc;
+    if sum.abs() < 1e-30 {
+        return (a, 0.0, 0.0);
+    }
+    let (u, v) = (vb / sum, vc / sum);
+    (a + ab * u + ac * v, u, v)
+}
+
 fn bounds_of(tris: &[u32], corners: &[[Vec3; 3]]) -> (Vec3, Vec3) {
     let mut lo = Vec3::splat(f32::INFINITY);
     let mut hi = Vec3::splat(f32::NEG_INFINITY);

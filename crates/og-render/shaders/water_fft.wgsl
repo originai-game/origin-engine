@@ -10,8 +10,7 @@
 // (∂H/∂x)², (∂H/∂z)², ∂H/∂x ∂H/∂z).
 //
 // The spectrum's layout and its time folding (a e^{∓iωt}, ω = 2π m / 4096 s, the product m · phase split for
-// float32) after goldflag/blue-water-sea-and-sky's ocean/shaders/fft.wgsl (MIT, Copyright (c) 2026 Bill Yang; notices:
-// third_party/ocean/).
+// float32) after goldflag/blue-water-sea-and-sky's ocean/shaders/fft.wgsl (MIT, Copyright (c) 2026 Bill Yang).
 
 struct FftParams {
   // x: the cascades.

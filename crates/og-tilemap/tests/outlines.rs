@@ -49,9 +49,9 @@ fn spatial_grid_chunk_outline_cancels_interior_and_cross_chunk_edges() {
     for cy in 0..2 {
         for cx in 0..2 {
             let outline = chunk_outline(&s, 0, cx, cy, 1);
-            // Each corner 16x16 chunk of a solid 32x32 map owns only its two outer
-            // map edges (16 + 16 = 32 unit-length segments), zero interior/shared edges.
-            assert_eq!(outline.segments.len(), 32);
+            // Each corner 16x16 chunk of a solid 32x32 map owns only its two merged
+            // outer map edges (2 segments of length 16 each), zero interior/shared edges.
+            assert_eq!(outline.segments.len(), 2);
             for [a, b] in outline.segments {
                 let pa = outline.positions[a as usize];
                 let pb = outline.positions[b as usize];

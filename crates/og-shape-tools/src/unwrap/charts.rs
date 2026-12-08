@@ -34,30 +34,25 @@ pub(crate) fn cells(t: &[DVec2; 3], size: f64) -> impl Iterator<Item = Cell> {
 pub(crate) fn charts(s: &Solid, d: &Unwrap) -> Result<Uvs, UnwrapError> {
     let (resolution, padding) = check(s, d)?;
     let (mut charts, mut chart_of, flat) = form(s, d);
-    let n = s.triangles.len();
-    // Each chart turned to its smallest box, laid wide, from the origin;
-    // packed; then checked exactly in its final coordinates. Rounding in
-    // the turn and the scale can push two triangles that only touched
-    // into a sliver of overlap: such a triangle leaves for a chart of its
-    // own, and the charts are packed again.
-    let projected = flat.clone();
-    let mut local = vec![[DVec2::ZERO; 3]; n];
-    let mut sizes: Vec<DVec2> = charts
-        .iter()
-        .map(|m| lay(m, &projected, &mut local))
-        .collect();
-    let pad = padding / f64::from(resolution);
-    let mut corners = vec![[DVec2::ZERO; 3]; n];
+    let pad_px = padding.ceil().max(1.0) as u32;
+    if pad_px >= resolution {
+        return Err(UnwrapError::TooManyCharts(charts.len()));
+    }
+    let atlas = crate::atlas::Atlas {
+        size: resolution,
+        padding: pad_px,
+        no_turns: true,
+    };
+    let mut corners = Vec::new();
     let mut scale = 0.0;
     for round in 0..16 {
-        let (at, sc) = pack_all(&sizes, pad).ok_or(UnwrapError::TooManyCharts(charts.len()))?;
-        scale = sc;
-        for (c, members) in charts.iter().enumerate() {
-            let at = at[c] + DVec2::splat(pad / 2.0);
-            for &i in members {
-                corners[i as usize] = local[i as usize].map(|q| at + q * scale);
-            }
-        }
+        let packed = crate::atlas::pack(&flat, &chart_of, &[], &atlas).map_err(|e| match e {
+            crate::atlas::AtlasError::TooManyCharts(n) => UnwrapError::TooManyCharts(n),
+            crate::atlas::AtlasError::Empty => UnwrapError::Empty,
+            other => UnwrapError::BadDesc(other.to_string()),
+        })?;
+        corners = packed.uvs;
+        scale = packed.scale / f64::from(resolution);
         let mut leaving: Vec<u32> = Vec::new();
         for members in &charts {
             for (i, j) in overlapping(members, &corners) {
@@ -91,10 +86,6 @@ pub(crate) fn charts(s: &Solid, d: &Unwrap) -> Result<Uvs, UnwrapError> {
                 chart_of[i as usize] = c as u32;
             }
         }
-        sizes = charts
-            .iter()
-            .map(|m| lay(m, &projected, &mut local))
-            .collect();
     }
     Ok(Uvs {
         corners,

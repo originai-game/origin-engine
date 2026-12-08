@@ -36,7 +36,7 @@ struct Quad {
     uv: [f32; 4],
     frames: [u32; 2],
     total: f32,
-    padding: f32,
+    flags: u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -54,7 +54,7 @@ fn pack(chunk: &TileChunk) -> (Vec<Quad>, Vec<Frame>) {
             uv: q.uv,
             frames: [0, 0],
             total: 0.0,
-            padding: 0.0,
+            flags: u32::from(q.diagonal),
         })
         .collect();
     let mut frames = Vec::new();

@@ -14,9 +14,8 @@ fn index(n: usize, x: usize, y: usize, z: usize) -> usize {
     (z * n + y) * n + x
 }
 fn sample<const C: usize>(n: usize, p: [f32; 3], at: impl Fn(usize) -> [f32; C]) -> [f32; C] {
-    if p.iter().any(|v| *v < 0.0 || *v > (n - 1) as f32) {
-        return [0.0; C];
-    }
+    let hi = (n - 1) as f32;
+    let p = p.map(|v| if v.is_finite() { v.clamp(0.0, hi) } else { 0.0 });
     let a = p.map(|v| v.floor() as usize);
     let f = std::array::from_fn::<_, 3, _>(|i| p[i] - a[i] as f32);
     let mut out = [0.0; C];

@@ -63,74 +63,10 @@ pub struct ShorePoint {
 /// and small enough that a grid's squared indices add to it exactly.
 const FAR: f64 = 1e12;
 
-/// Felzenszwalb–Huttenlocher's lower envelope of parabolas over `f` (the
-/// squared distance of each sample along one line), in place.
-fn edt_1d(f: &mut [f64], v: &mut [usize], z: &mut [f64], d: &mut [f64]) {
-    let n = f.len();
-    if n == 0 {
-        return;
-    }
-    let mut k = 0usize;
-    v[0] = 0;
-    z[0] = -f64::INFINITY;
-    z[1] = f64::INFINITY;
-    for q in 1..n {
-        let qf = q as f64;
-        // The parabolas the new one hides are dropped (z[0] is -∞, so the
-        // first is never).
-        let s = loop {
-            let pf = v[k] as f64;
-            let s = ((f[q] + qf * qf) - (f[v[k]] + pf * pf)) / (2.0 * qf - 2.0 * pf);
-            if s <= z[k] && k > 0 {
-                k -= 1;
-            } else {
-                break s;
-            }
-        };
-        k += 1;
-        v[k] = q;
-        z[k] = s;
-        z[k + 1] = f64::INFINITY;
-    }
-    k = 0;
-    for (q, out) in d.iter_mut().enumerate().take(n) {
-        let qf = q as f64;
-        while z[k + 1] < qf {
-            k += 1;
-        }
-        let p = v[k] as f64;
-        *out = (qf - p) * (qf - p) + f[v[k]];
-    }
-    f.copy_from_slice(&d[..n]);
-}
-
 /// The squared distance (in cells) of every sample to the nearest one
 /// `target` holds, over a `columns` × `rows` grid.
 fn edt(target: &[bool], columns: usize, rows: usize) -> Vec<f64> {
-    let mut g: Vec<f64> = target.iter().map(|&t| if t { 0.0 } else { FAR }).collect();
-    let n = columns.max(rows);
-    let (mut f, mut v, mut z, mut d) = (
-        vec![0.0; n],
-        vec![0usize; n],
-        vec![0.0; n + 1],
-        vec![0.0; n],
-    );
-    for r in 0..rows {
-        let line = &mut f[..columns];
-        line.copy_from_slice(&g[r * columns..(r + 1) * columns]);
-        edt_1d(line, &mut v, &mut z, &mut d);
-        g[r * columns..(r + 1) * columns].copy_from_slice(line);
-    }
-    for c in 0..columns {
-        for r in 0..rows {
-            f[r] = g[r * columns + c];
-        }
-        edt_1d(&mut f[..rows], &mut v, &mut z, &mut d);
-        for r in 0..rows {
-            g[r * columns + c] = f[r];
-        }
-    }
-    g
+    og_core::edt::distance_squared_2d(target, columns, rows, [1.0, 1.0], FAR)
 }
 
 pub(crate) use og_core::math::smoothstep;

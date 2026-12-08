@@ -121,51 +121,14 @@ pub fn exposure(lattice: &Lattice, height: &Field<f32>, toward: [f32; 3]) -> Fie
     })
 }
 
-/// arctan(x) in degrees, x ≥ 0: two half-angle reductions to |x| ≤
-/// tan(π/16), then its series (error under 1e-9 rad).
+/// arctan(x) in degrees, deterministic via `og_core::math::atan`.
 pub(crate) fn atan_degrees(x: f32) -> f32 {
-    let (x, flip) = if x > 1.0 { (1.0 / x, true) } else { (x, false) };
-    let x1 = x / (1.0 + (1.0 + x * x).sqrt());
-    let x2 = x1 / (1.0 + (1.0 + x1 * x1).sqrt());
-    let s = x2 * x2;
-    let series = x2
-        * (1.0 - s * (1.0 / 3.0 - s * (1.0 / 5.0 - s * (1.0 / 7.0 - s * (1.0 / 9.0 - s / 11.0)))));
-    let a = 4.0 * series;
-    let a = if flip {
-        std::f32::consts::FRAC_PI_2 - a
-    } else {
-        a
-    };
-    a * (180.0 / std::f32::consts::PI)
+    og_core::math::atan(x) * (180.0 / std::f32::consts::PI)
 }
 
-/// The natural logarithm of a positive finite `x`, without platform `libm`:
-/// `x = m · 2^e` with `m` in [√½, √2), then `ln m = 2 atanh s`,
-/// `s = (m - 1) / (m + 1)`, by its series to s¹³ (|s| ≤ 0.172, error under
-/// 1e-11), in f64.
+/// Natural logarithm, deterministic via `og_core::math::ln`.
 pub(crate) fn ln(x: f32) -> f32 {
-    let mut x = f64::from(x);
-    let mut e = 0i64;
-    if x < f64::from(f32::MIN_POSITIVE) {
-        x *= (1u64 << 52) as f64;
-        e -= 52;
-    }
-    let bits = x.to_bits();
-    e += ((bits >> 52) & 0x7ff) as i64 - 1023;
-    let mut m = f64::from_bits((bits & 0x000f_ffff_ffff_ffff) | 0x3ff0_0000_0000_0000);
-    if m > std::f64::consts::SQRT_2 {
-        m *= 0.5;
-        e += 1;
-    }
-    let s = (m - 1.0) / (m + 1.0);
-    let s2 = s * s;
-    let series = 2.0
-        * s
-        * (1.0
-            + s2 * (1.0 / 3.0
-                + s2 * (1.0 / 5.0
-                    + s2 * (1.0 / 7.0 + s2 * (1.0 / 9.0 + s2 * (1.0 / 11.0 + s2 / 13.0))))));
-    (e as f64 * std::f64::consts::LN_2 + series) as f32
+    og_core::math::ln(x)
 }
 
 /// `f`, computed over a larger halo, cut to `region` (a stage's outputs

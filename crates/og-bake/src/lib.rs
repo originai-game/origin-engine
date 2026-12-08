@@ -47,6 +47,21 @@ pub use scene::{Image, Material, Mesh, Scene};
 pub use sky::{EquirectEnv, SkyModel};
 pub use volume::{MAX_PROBES, ResolvedVolumeGrid, Volume, VolumeDesc};
 
+/// Resolves worker thread count (`0` queries hardware parallelism, fallback `4`).
+pub(crate) fn resolve_threads(n: usize) -> usize {
+    if n == 0 {
+        std::thread::available_parallelism().map_or(4, |n| n.get())
+    } else {
+        n
+    }
+    .max(1)
+}
+
+/// Chunk size for evenly partitioning `len` items across `threads` workers.
+pub(crate) fn par_chunk_size(len: usize, threads: usize) -> usize {
+    len.div_ceil(threads.max(1)).max(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

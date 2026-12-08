@@ -41,11 +41,9 @@ use crate::intersect::tris_overlap_2d;
 
 mod charts;
 mod conformal;
-mod pack;
 mod seams;
 pub(crate) use charts::*;
 pub(crate) use conformal::*;
-pub(crate) use pack::*;
 pub(crate) use seams::*;
 
 /// How to unwrap. The zero value is a 66° chart angle, a 1024-texel

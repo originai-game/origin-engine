@@ -1,7 +1,7 @@
 //! A placed map's current cells: terrain resolution, deterministic edits,
 //! snapshots, collision rectangles and draw chunks.
 
-use crate::map::{FLIP_X, FLIP_Y, Orientation, TILE_MASK, TilemapAsset, cell_center};
+use crate::map::{FLIP_DIAGONAL, FLIP_X, FLIP_Y, Orientation, TILE_MASK, TilemapAsset, cell_center};
 use crate::tileset::{Collision, Terrain, Tileset};
 use glam::Vec2;
 use og_core::{Error, ErrorKind, Result};
@@ -81,6 +81,8 @@ pub struct TileQuad {
     pub min: Vec2,
     pub size: Vec2,
     pub uv: [f32; 4],
+    /// Whether the tile's UVs are diagonally transposed (Tiled `FLIP_DIAGONAL`).
+    pub diagonal: bool,
 }
 
 /// An animated tile of a chunk: which quad, its frames' regions and durations.
@@ -582,13 +584,15 @@ pub fn chunk_quads(
     let px = state.asset.unit / state.asset.tile_width_px.max(1) as f32;
     let image = Vec2::new(ts.tile_width as f32, ts.tile_height as f32) * px;
     type Frames = (Arc<[[f32; 4]]>, Arc<[f32]>);
-    let mut anims: BTreeMap<(u32, bool, bool), Frames> = BTreeMap::new();
+    let mut anims: BTreeMap<(u32, bool, bool, bool), Frames> = BTreeMap::new();
     let (w, h) = (state.asset.width, state.asset.height);
     for y in cy * CHUNK..((cy + 1) * CHUNK).min(h) {
         for x in cx * CHUNK..((cx + 1) * CHUNK).min(w) {
             let Some((t, fx, fy)) = state.tile(layer, x, y) else {
                 continue;
             };
+            let diagonal = state.layers[layer].resolved[(y * w + x) as usize] & FLIP_DIAGONAL != 0;
+            let (ux, uy) = if diagonal { (fy, fx) } else { (fx, fy) };
             let index = out.quads.len() as u32;
             out.quads.push(TileQuad {
                 min: if ortho {
@@ -598,16 +602,17 @@ pub fn chunk_quads(
                     Vec2::new(c.x - image.x * 0.5, c.y - size.y * 0.5)
                 },
                 size: if ortho { size } else { image },
-                uv: flipped(ts.uv(t, texture_w, texture_h), fx, fy),
+                uv: flipped(ts.uv(t, texture_w, texture_h), ux, uy),
+                diagonal,
             });
             if let Some(a) = ts.tiles.get(&t).and_then(|d| d.anim.as_ref()) {
                 let (frames, durations) = anims
-                    .entry((t, fx, fy))
+                    .entry((t, fx, fy, diagonal))
                     .or_insert_with(|| {
                         (
                             a.frames
                                 .iter()
-                                .map(|&f| flipped(ts.uv(f, texture_w, texture_h), fx, fy))
+                                .map(|&f| flipped(ts.uv(f, texture_w, texture_h), ux, uy))
                                 .collect(),
                             a.durations.iter().copied().collect(),
                         )

@@ -3621,14 +3621,15 @@ dependencies = [
  "read-fonts 0.47.0",
  "resvg",
  "ring",
+ "roxmltree",
  "rquickjs",
  "ruzstd",
  "serde",
  "serde_json",
  "skera",
+ "skrifa 0.50.0",
  "symphonia",
  "tempfile",
- "ttf-parser",
 ]
 
 [[package]]
@@ -3636,6 +3637,7 @@ name = "og-core"
 version = "0.1.1"
 dependencies = [
  "bytemuck",
+ "crc32fast",
  "glam 0.34.1",
  "jsonschema",
  "og-core-derive",
@@ -3838,6 +3840,7 @@ name = "og-interop"
 version = "0.1.1"
 dependencies = [
  "draco-core",
+ "gltf",
  "image",
  "og-bundle",
  "og-core",
@@ -4164,6 +4167,7 @@ name = "og-tilemap"
 version = "0.1.1"
 dependencies = [
  "glam 0.34.1",
+ "i_overlay",
  "og-core",
 ]
 

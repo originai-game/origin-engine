@@ -10,6 +10,7 @@ autotests = false
 [dependencies]
 og-core = { path = "../og-core" }
 glam = { workspace = true }
+i_overlay = { version = "9.1.0", default-features = false }
 
 [[test]]
 name = "tests"

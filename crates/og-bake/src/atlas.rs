@@ -114,12 +114,13 @@ impl From<&PackSettings> for UnwrapSettings {
     }
 }
 
-/// One output vertex: the input vertex it copies, its page and its uv in
-/// texels of that page.
+/// One output vertex: the input vertex it copies, its page, its chart index
+/// within the mesh, and its uv in texels of that page.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AtlasVertex {
     pub xref: u32,
     pub page: u32,
+    pub chart: u32,
     pub uv: [f32; 2],
 }
 
@@ -331,6 +332,7 @@ pub fn repack(
                     .map(|v| AtlasVertex {
                         xref: v.xref,
                         page: v.atlas_index.max(0) as u32,
+                        chart: v.chart_index.max(0) as u32,
                         uv: v.uv,
                     })
                     .collect(),
@@ -472,6 +474,7 @@ fn generate(
                     .map(|v| AtlasVertex {
                         xref: v.xref,
                         page: v.atlas_index.max(0) as u32,
+                        chart: v.chart_index.max(0) as u32,
                         uv: v.uv,
                     })
                     .collect(),

@@ -695,14 +695,63 @@ impl Fbm {
         )
     }
 
-    /// Fractal analytic gradient in 2D (`[value, dv/dx, dv/dy]`), using
-    /// Perlin analytic derivatives across octaves.
+    #[inline]
+    fn sample_deriv2(&self, seed: u32, x: f32, y: f32) -> [f32; 3] {
+        match self.kind {
+            NoiseKind::Perlin => perlin2_deriv(seed, x, y),
+            NoiseKind::Simplex
+            | NoiseKind::Worley
+            | NoiseKind::WorleyEdge
+            | NoiseKind::Ridged
+            | NoiseKind::Billow => {
+                const H: f32 = 1e-3;
+                const INV_2H: f32 = 0.5 / H;
+                let v = self.sample_one(seed, x, y, 0.0, true);
+                let dx = (self.sample_one(seed, x + H, y, 0.0, true)
+                    - self.sample_one(seed, x - H, y, 0.0, true))
+                    * INV_2H;
+                let dy = (self.sample_one(seed, x, y + H, 0.0, true)
+                    - self.sample_one(seed, x, y - H, 0.0, true))
+                    * INV_2H;
+                [v, dx, dy]
+            }
+        }
+    }
+
+    #[inline]
+    fn sample_deriv3(&self, seed: u32, x: f32, y: f32, z: f32) -> [f32; 4] {
+        match self.kind {
+            NoiseKind::Perlin => perlin3_deriv(seed, x, y, z),
+            NoiseKind::Simplex
+            | NoiseKind::Worley
+            | NoiseKind::WorleyEdge
+            | NoiseKind::Ridged
+            | NoiseKind::Billow => {
+                const H: f32 = 1e-3;
+                const INV_2H: f32 = 0.5 / H;
+                let v = self.sample_one(seed, x, y, z, false);
+                let dx = (self.sample_one(seed, x + H, y, z, false)
+                    - self.sample_one(seed, x - H, y, z, false))
+                    * INV_2H;
+                let dy = (self.sample_one(seed, x, y + H, z, false)
+                    - self.sample_one(seed, x, y - H, z, false))
+                    * INV_2H;
+                let dz = (self.sample_one(seed, x, y, z + H, false)
+                    - self.sample_one(seed, x, y, z - H, false))
+                    * INV_2H;
+                [v, dx, dy, dz]
+            }
+        }
+    }
+
+    /// Fractal gradient in 2D (`[value, dv/dx, dv/dy]`), dispatching on `self.kind`
+    /// (analytic for Perlin, central-difference for other noise kinds).
     pub fn deriv2(&self, x: f32, y: f32) -> [f32; 3] {
         let (mut v, mut gx, mut gy) = (0.0f32, 0.0f32, 0.0f32);
         let (mut amp, mut norm, mut f) = (1.0f32, 0.0f32, self.frequency);
         for o in 0..self.octaves.clamp(1, 16) {
             let s = self.seed.wrapping_add(o.wrapping_mul(0x9e37_79b9));
-            let d = perlin2_deriv(s, x * f, y * f);
+            let d = self.sample_deriv2(s, x * f, y * f);
             v += d[0] * amp;
             gx += d[1] * amp * f;
             gy += d[2] * amp * f;
@@ -717,13 +766,13 @@ impl Fbm {
         }
     }
 
-    /// Fractal analytic gradient in 3D (`[value, dv/dx, dv/dy, dv/dz]`).
+    /// Fractal gradient in 3D (`[value, dv/dx, dv/dy, dv/dz]`), dispatching on `self.kind`.
     pub fn deriv3(&self, x: f32, y: f32, z: f32) -> [f32; 4] {
         let (mut v, mut gx, mut gy, mut gz) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
         let (mut amp, mut norm, mut f) = (1.0f32, 0.0f32, self.frequency);
         for o in 0..self.octaves.clamp(1, 16) {
             let s = self.seed.wrapping_add(o.wrapping_mul(0x9e37_79b9));
-            let d = perlin3_deriv(s, x * f, y * f, z * f);
+            let d = self.sample_deriv3(s, x * f, y * f, z * f);
             v += d[0] * amp;
             gx += d[1] * amp * f;
             gy += d[2] * amp * f;
@@ -746,15 +795,17 @@ impl Fbm {
     }
 
     /// Fractal divergence-free 3D curl vector at `(x, y, z)`.
+    /// Uses non-colliding channel salts so potential channels never overlap
+    /// with octave stride `o * 0x9e37_79b9`.
     pub fn curl3(&self, x: f32, y: f32, z: f32) -> [f32; 3] {
         let a = self.deriv3(x, y, z);
         let b = Fbm {
-            seed: self.seed.wrapping_add(0x9e37_79b9),
+            seed: self.seed ^ 0x517c_c1b7,
             ..*self
         }
         .deriv3(x, y, z);
         let c = Fbm {
-            seed: self.seed.wrapping_add(0x3c6e_f372),
+            seed: self.seed ^ 0x27d4_eb2d,
             ..*self
         }
         .deriv3(x, y, z);

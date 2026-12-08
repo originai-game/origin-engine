@@ -17,7 +17,7 @@
 //! the coarser one hands over. Every angular frequency is a whole multiple
 //! of 2π / [`FOLD`] (so the shader takes the time modulo it without f32
 //! phase drift). After goldflag/blue-water-sea-and-sky's `spectrum.rs`
-//! (MIT, Copyright (c) 2026 Bill Yang; notice: third_party/ocean/).
+//! (MIT, Copyright (c) 2026 Bill Yang).
 
 use og_env::ocean::{SeaSource, SeaSpectrum};
 use std::f64::consts::{LN_2, PI};

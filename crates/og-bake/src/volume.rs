@@ -132,12 +132,7 @@ pub fn bake(scene: &Scene, desc: &VolumeDesc, profile: &BakeProfile) -> Volume {
         desc.min + step * Vec3::new(x as f32, y as f32, z as f32)
     };
     let samples = samples.max(16);
-    let threads = if threads == 0 {
-        std::thread::available_parallelism().map_or(4, |n| n.get())
-    } else {
-        threads
-    }
-    .max(1);
+    let threads = crate::resolve_threads(threads);
     // Per probe: the radiance harmonics (L00, L1-1, L10, L11 per channel)
     // and whether it lies inside geometry.
     #[cfg(feature = "gpu-preview")]
@@ -153,7 +148,7 @@ pub fn bake(scene: &Scene, desc: &VolumeDesc, profile: &BakeProfile) -> Volume {
 
     if out.len() != n {
         out = vec![([Vec3::ZERO; 4], false); n];
-        let chunk = n.div_ceil(threads).max(1);
+        let chunk = crate::par_chunk_size(n, threads);
         std::thread::scope(|s| {
             for (c, slice) in out.chunks_mut(chunk).enumerate() {
                 let tracer = &tracer;

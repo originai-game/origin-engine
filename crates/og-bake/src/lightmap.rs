@@ -65,14 +65,6 @@ struct Texel {
     interior: bool,
 }
 
-fn find_root(parent: &mut [u32], mut x: u32) -> u32 {
-    while parent[x as usize] != x {
-        parent[x as usize] = parent[parent[x as usize] as usize];
-        x = parent[x as usize];
-    }
-    x
-}
-
 /// Rasterises the atlas: per page, the texels its triangles cover, with
 /// their world point and normals. `meshes[i]` is the scene mesh atlas
 /// mesh `i` was charted from.
@@ -80,34 +72,14 @@ fn rasterise(scene: &Scene, atlas: &Atlas, meshes: &[usize]) -> Vec<Texel> {
     let (w, h) = (atlas.width as i32, atlas.height as i32);
     let pages = atlas.pages as usize;
     let mut slots: Vec<Option<Texel>> = vec![None; pages * (w * h) as usize];
-    let mut next_chart = 1u32;
+    let mut chart_base = 1u32;
     for (am, &si) in atlas.meshes.iter().zip(meshes) {
         let src = &scene.meshes[si];
-        // Connected components in `am.indices` correspond 1-to-1 with xatlas UV
-        // charts because xatlas splits vertices along chart seams.
-        let mut parent: Vec<u32> = (0..am.vertices.len() as u32).collect();
+        let mut max_chart = 0u32;
         for tri in am.indices.as_chunks::<3>().0 {
-            let r0 = find_root(&mut parent, tri[0]);
-            let r1 = find_root(&mut parent, tri[1]);
-            let r2 = find_root(&mut parent, tri[2]);
-            if r1 != r0 {
-                parent[r1 as usize] = r0;
-            }
-            if r2 != r0 {
-                parent[r2 as usize] = r0;
-            }
-        }
-        let mut chart_of = vec![0u32; am.vertices.len()];
-        for i in 0..am.vertices.len() {
-            let r = find_root(&mut parent, i as u32) as usize;
-            if chart_of[r] == 0 {
-                chart_of[r] = next_chart;
-                next_chart = next_chart.wrapping_add(1).max(1);
-            }
-            chart_of[i] = chart_of[r];
-        }
-        for tri in am.indices.as_chunks::<3>().0 {
-            let chart = chart_of[tri[0] as usize];
+            let raw_chart = am.vertices[tri[0] as usize].chart;
+            max_chart = max_chart.max(raw_chart);
+            let chart = chart_base.wrapping_add(raw_chart).max(1);
             let v = [tri[0], tri[1], tri[2]].map(|i| am.vertices[i as usize]);
             let page = v[0].page;
             let uv = v.map(|x| Vec2::from(x.uv));
@@ -174,6 +146,7 @@ fn rasterise(scene: &Scene, atlas: &Atlas, meshes: &[usize]) -> Vec<Texel> {
                 }
             }
         }
+        chart_base = chart_base.wrapping_add(max_chart.saturating_add(1)).max(1);
     }
     slots.into_iter().flatten().collect()
 }
@@ -247,12 +220,7 @@ pub fn bake(
     let statics = tracer.has_static();
     let texels = rasterise(scene, atlas, meshes);
     let n = texels.len();
-    let threads = if req_threads == 0 {
-        std::thread::available_parallelism().map_or(4, |n| n.get())
-    } else {
-        req_threads
-    }
-    .max(1);
+    let threads = crate::resolve_threads(req_threads);
     // Per texel: radiance sum, Welford online luminance stats, luminance-weighted
     // arriving direction, and count of samples that started inside geometry.
     let mut sums = vec![Vec3::ZERO; n];
@@ -304,7 +272,7 @@ pub fn bake(
     if !gpu_ran {
         while done < total {
             let count = pass.min(total - done);
-            let chunk = n.div_ceil(threads).max(1);
+            let chunk = crate::par_chunk_size(n, threads);
             std::thread::scope(|s| {
                 for ((((ts, sum), welf), dir), ins) in texels
                     .chunks(chunk)

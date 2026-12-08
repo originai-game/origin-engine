@@ -496,8 +496,9 @@ fn other_stats(bundle: &Bundle, id: &str, ty: &str) -> Result<Option<(String, Va
                     "glyphs": f
                         .file
                         .as_deref()
-                        .and_then(|b| ttf_parser::Face::parse(b, 0).ok())
-                        .map_or(f.meta.glyph_count, |face| u32::from(face.number_of_glyphs())),
+                        .and_then(|b| read_fonts::FontRef::from_index(b, 0).ok())
+                        .and_then(|face| read_fonts::TableProvider::maxp(&face).ok())
+                        .map_or(f.meta.glyph_count, |m| u32::from(m.num_glyphs())),
                     "fileBytes": f.file.as_ref().map_or(0, |b| b.len()),
                     "icons": f.names.len(),
                 }),

@@ -117,15 +117,23 @@ pub fn cook(
     );
     let subset =
         skera::subset_font(&source, &plan).map_err(|e| CookError(format!("font subset: {e}")))?;
-    let face = ttf_parser::Face::parse(&subset, 0).map_err(|e| CookError(format!("font: {e}")))?;
-    let upem = f32::from(face.units_per_em());
+    use read_fonts::TableProvider;
+    use skrifa::MetadataProvider;
+    let face = skrifa::FontRef::from_index(&subset, 0)
+        .map_err(|e| CookError(format!("font: {e}")))?;
+    let m = face.metrics(
+        skrifa::instance::Size::unscaled(),
+        skrifa::instance::LocationRef::default(),
+    );
+    let upem = f32::from(m.units_per_em).max(1.0);
+    let num_glyphs = face.maxp().map_or(0, |t| t.num_glyphs());
     let meta = FontMeta {
-        units_per_em: u32::from(face.units_per_em()),
+        units_per_em: u32::from(m.units_per_em),
         em_px: 0.0,
         px_range: 0.0,
-        ascender: f32::from(face.ascender()) / upem,
-        descender: f32::from(face.descender()) / upem,
-        line_gap: f32::from(face.line_gap()) / upem,
+        ascender: m.ascent / upem,
+        descender: m.descent / upem,
+        line_gap: m.leading / upem,
         glyph_count: 0,
         page_count: 0,
         page_width: 0,
@@ -138,7 +146,7 @@ pub fn cook(
         .table("kerning", &Vec::<KernRow>::new(), row_hash::<KernRow>());
     let mut note = format!(
         "{} glyphs, {} bytes ({} before subsetting)",
-        face.number_of_glyphs(),
+        num_glyphs,
         subset.len(),
         bytes.len()
     );
@@ -163,9 +171,10 @@ pub fn cook(
 /// The share of a face's outline points, over its ASCII glyphs, that
 /// lie off a `grid`-cell em, and how many points there are: a pixel font
 /// drawn on its grid has none off it.
-fn off_grid(face: &ttf_parser::Face, wanted: &[u32], grid: u32) -> (usize, usize) {
+fn off_grid(face: &skrifa::FontRef<'_>, wanted: &[u32], grid: u32) -> (usize, usize) {
+    use skrifa::MetadataProvider;
     struct Points(Vec<(f32, f32)>);
-    impl ttf_parser::OutlineBuilder for Points {
+    impl skrifa::outline::OutlinePen for Points {
         fn move_to(&mut self, x: f32, y: f32) {
             self.0.push((x, y));
         }
@@ -180,11 +189,25 @@ fn off_grid(face: &ttf_parser::Face, wanted: &[u32], grid: u32) -> (usize, usize
         }
         fn close(&mut self) {}
     }
-    let cell = f32::from(face.units_per_em()) / grid as f32;
+    let upem = face
+        .metrics(
+            skrifa::instance::Size::unscaled(),
+            skrifa::instance::LocationRef::default(),
+        )
+        .units_per_em;
+    let cell = f32::from(upem) / grid as f32;
+    let charmap = face.charmap();
+    let outlines = face.outline_glyphs();
     let mut pts = Points(Vec::new());
     for &cp in wanted.iter().filter(|&&cp| cp < 0x80) {
-        if let Some(g) = char::from_u32(cp).and_then(|c| face.glyph_index(c)) {
-            face.outline_glyph(g, &mut pts);
+        if let Some(g) = charmap.map(cp)
+            && let Some(outline) = outlines.get(g)
+        {
+            let settings = skrifa::outline::DrawSettings::unhinted(
+                skrifa::instance::Size::unscaled(),
+                skrifa::instance::LocationRef::default(),
+            );
+            let _ = outline.draw(settings, &mut pts);
         }
     }
     let off = |v: f32| ((v / cell) - (v / cell).round()).abs() > 0.02;

@@ -21,6 +21,7 @@ source = ["dep:schemars", "dep:jsonschema", "dep:serde_path_to_error"]
 og-core-derive = { path = "../og-core-derive" }
 glam = { workspace = true }
 bytemuck = { workspace = true }
+crc32fast = "1.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

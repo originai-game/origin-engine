@@ -124,10 +124,8 @@ pub fn denoise(page: &[[f32; 4]], guide: &DenoiseGuide<'_>, w: usize, h: usize) 
     let mut cur_var = guide.variance.to_vec();
     let mut next_var = vec![0.0f32; w * h];
 
-    let threads = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .min(h.max(1));
-    let rows_per_chunk = h.div_ceil(threads).max(1);
+    let threads = crate::resolve_threads(0).min(h.max(1));
+    let rows_per_chunk = crate::par_chunk_size(h, threads);
 
     for &step in &ATROUS_STEPS {
         let step_plane = plane_scale * step as f32;
@@ -259,10 +257,8 @@ pub fn denoise_direction(
     let mut cur = page.to_vec();
     let mut next = page.to_vec();
 
-    let threads = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .min(h.max(1));
-    let rows_per_chunk = h.div_ceil(threads).max(1);
+    let threads = crate::resolve_threads(0).min(h.max(1));
+    let rows_per_chunk = crate::par_chunk_size(h, threads);
 
     for &step in &ATROUS_STEPS {
         let step_plane = plane_scale * step as f32;

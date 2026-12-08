@@ -481,7 +481,7 @@ pub fn png(image: &RgbaImage) -> Vec<u8> {
     let mut out = z.finish().expect("a Vec takes every write");
     let len = (out.len() - idat - 8) as u32;
     out[idat..idat + 4].copy_from_slice(&len.to_be_bytes());
-    let crc = crc32(&out[idat + 4..]);
+    let crc = og_core::crc32::crc32(&out[idat + 4..]);
     out.extend_from_slice(&crc.to_be_bytes());
     png_chunk(&mut out, b"IEND", &[]);
     out
@@ -569,50 +569,6 @@ fn png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     let at = out.len();
     out.extend_from_slice(kind);
     out.extend_from_slice(data);
-    let crc = crc32(&out[at..]);
+    let crc = og_core::crc32::crc32(&out[at..]);
     out.extend_from_slice(&crc.to_be_bytes());
-}
-
-/// CRC-32 (ISO-HDLC, PNG's) sixteen bytes at a time: a byte-at-a-time
-/// table was a third of the encode once deflate was fast. The tables are
-/// made on first use, not stored in the module.
-fn crc32(data: &[u8]) -> u32 {
-    static TABLES: std::sync::OnceLock<Box<[[u32; 256]; 16]>> = std::sync::OnceLock::new();
-    let t = TABLES.get_or_init(|| {
-        let mut t = Box::new([[0u32; 256]; 16]);
-        for (n, entry) in t[0].iter_mut().enumerate() {
-            let mut c = n as u32;
-            for _ in 0..8 {
-                c = if c & 1 != 0 {
-                    0xedb8_8320 ^ (c >> 1)
-                } else {
-                    c >> 1
-                };
-            }
-            *entry = c;
-        }
-        for k in 1..16 {
-            for n in 0..256 {
-                let p = t[k - 1][n];
-                t[k][n] = (p >> 8) ^ t[0][(p & 0xff) as usize];
-            }
-        }
-        t
-    });
-    let mut c = !0u32;
-    let (blocks, rest) = data.as_chunks::<16>();
-    for b in blocks {
-        let x = c ^ u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-        c = t[15][(x & 0xff) as usize]
-            ^ t[14][((x >> 8) & 0xff) as usize]
-            ^ t[13][((x >> 16) & 0xff) as usize]
-            ^ t[12][(x >> 24) as usize];
-        for (i, &byte) in b.iter().enumerate().skip(4) {
-            c ^= t[15 - i][byte as usize];
-        }
-    }
-    for &b in rest {
-        c = t[0][((c ^ u32::from(b)) & 0xff) as usize] ^ (c >> 8);
-    }
-    !c
 }

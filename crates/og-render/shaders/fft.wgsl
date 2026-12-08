@@ -8,8 +8,7 @@
 //
 // The transform (bit-reversed loads, radix-2 butterflies in shared memory,
 // two complex signals per texel) is ported from Noniv/web-ocean's
-// js/wgsl/sim.js (MIT, Copyright (c) 2026 Maksymilian Dendura; notice:
-// third_party/ocean/).
+// js/wgsl/sim.js (MIT, Copyright (c) 2026 Maksymilian Dendura).
 
 fn cmul(a: vec2<f32>, b: vec2<f32>) -> vec2<f32> { return vec2<f32>(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
 fn mul_i(a: vec2<f32>) -> vec2<f32> { return vec2<f32>(-a.y, a.x); }

@@ -387,6 +387,8 @@ pub struct TileQuad {
     pub size: glam::Vec2,
     /// `[u0, v0, u1, v1]`, v down (a flipped tile swaps u or v).
     pub uv: [f32; 4],
+    /// Whether the tile's UVs are diagonally transposed (Tiled `FLIP_DIAGONAL`).
+    pub diagonal: bool,
 }
 
 /// An animated quad of a chunk: its uv cycles through `uvs`, each held for

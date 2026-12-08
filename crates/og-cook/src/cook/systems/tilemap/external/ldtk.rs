@@ -6,21 +6,56 @@ pub fn import_ldtk(
     settings: &MapSettings,
     known: &dyn Fn(&str) -> bool,
 ) -> Result<TilemapAsset, String> {
+    import_ldtk_with(text, settings, known, &|_| None)
+}
+
+/// An LDtk project (`.ldtk`): one level into a map, resolving `.ldtkl` files
+/// via `read_file` when `externalLevels` is enabled.
+pub fn import_ldtk_with(
+    text: &str,
+    settings: &MapSettings,
+    known: &dyn Fn(&str) -> bool,
+    read_file: FileResolver<'_>,
+) -> Result<TilemapAsset, String> {
     let j: Value = serde_json::from_str(text).map_err(|e| format!("LDtk JSON: {e}"))?;
-    if j.get("externalLevels").and_then(Value::as_bool) == Some(true) {
-        return Err("the project saves levels in separate files: untick 'Save levels to separate files' in LDtk".into());
-    }
+    let external_levels = j
+        .get("externalLevels")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let levels = j
         .get("levels")
         .and_then(Value::as_array)
         .ok_or("the project has no levels")?;
-    let level = match &settings.level {
+    let level_stub = match &settings.level {
         Some(id) => levels
             .iter()
             .find(|l| st(l, "identifier") == id)
             .ok_or_else(|| format!("the project has no level '{id}'"))?,
         None => levels.first().ok_or("the project has no levels")?,
     };
+    let external_level: Option<Value> = if external_levels
+        && level_stub
+            .get("layerInstances")
+            .and_then(Value::as_array)
+            .is_none()
+    {
+        let rel = st(level_stub, "externalRelPath");
+        if rel.is_empty() {
+            return Err("the external level has no 'externalRelPath'".into());
+        }
+        let raw = read_file(rel).ok_or_else(|| {
+            format!("LDtk external level file '{rel}' could not be read beside the .ldtk project")
+        })?;
+        let ltext = std::str::from_utf8(&raw)
+            .map_err(|_| format!("LDtk external level '{rel}' is not UTF-8"))?;
+        Some(
+            serde_json::from_str(ltext)
+                .map_err(|e| format!("LDtk external level '{rel}' JSON: {e}"))?,
+        )
+    } else {
+        None
+    };
+    let level = external_level.as_ref().unwrap_or(level_stub);
     let instances = level
         .get("layerInstances")
         .and_then(Value::as_array)

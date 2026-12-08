@@ -756,19 +756,6 @@ pub fn usda_clips(
     Ok(out)
 }
 
-/// Standard IEEE 802.3 CRC-32 for uncompressed USDZ zip headers.
-fn zip_crc32(bytes: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &b in bytes {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
-        }
-    }
-    !crc
-}
-
 /// A stage and its maps as one `.usdz` file: a zip archive with
 /// nothing compressed, the stage first under `stage_name` (a `.usda`
 /// name), each file's bytes starting at a multiple of 64, as the
@@ -780,7 +767,7 @@ pub fn usdz(usd: &Usd, stage_name: &str) -> Vec<u8> {
         .chain(usd.textures.iter().map(|(n, b)| (n.as_str(), b.as_slice())));
     let mut count = 0u16;
     for (name, bytes) in files {
-        let crc = zip_crc32(bytes);
+        let crc = og_core::crc32::crc32(bytes);
         let at = out.len();
         // Padding goes in an extra field (an id, a length, zeros), which
         // cannot be 1 to 3 bytes long.

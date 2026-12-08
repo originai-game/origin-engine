@@ -398,8 +398,7 @@ pub struct EffectMesh {
 /// unless its edges are raised along +z: a cone, a tube), three rows of
 /// vertices round it (the outer edge, a middle band and the inner edge),
 /// each with its own colour, u along the arc and v 0 at the outer edge, 0.5
-/// at the band, 1 at the inner (Effekseer's ring, `RingRendererBase.h`, MIT,
-/// `third_party/effekseer/`).
+/// at the band, 1 at the inner (after Effekseer's `RingRendererBase.h`, MIT).
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EffectRing {
     /// The inner radius (0 to 16; past 1 the inner edge lies outside).

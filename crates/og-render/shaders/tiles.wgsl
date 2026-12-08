@@ -5,7 +5,7 @@ struct TileQuad {
   uv: vec4<f32>,
   frames: vec2<u32>,
   total: f32,
-  padding: f32,
+  flags: u32,
 };
 struct TileFrame { uv: vec4<f32>, duration: vec4<f32> };
 struct TileParams {
@@ -22,7 +22,7 @@ fn tile_quad(i: u32) -> TileQuad {
   let a = textureLoad(tile_quads, data_at(i * 3u), 0);
   let b = textureLoad(tile_quads, data_at(i * 3u + 1u), 0);
   let c = textureLoad(tile_quads, data_at(i * 3u + 2u), 0);
-  return TileQuad(bitcast<vec4<f32>>(a), bitcast<vec4<f32>>(b), c.xy, bitcast<f32>(c.z), 0.0);
+  return TileQuad(bitcast<vec4<f32>>(a), bitcast<vec4<f32>>(b), c.xy, bitcast<f32>(c.z), c.w);
 }
 
 fn tile_frame(i: u32) -> TileFrame {
@@ -51,7 +51,8 @@ fn vs_tile(@builtin(vertex_index) vi: u32, @builtin(instance_index) qi: u32) -> 
   let world = tile_params.origin_time.xyz + tile_params.axis_x.xyz * local.x + tile_params.axis_y.xyz * local.y;
   var o: SpriteOut;
   o.clip = frame.view_proj * vec4f(world, 1.0);
-  o.uv = vec2f(mix(uv.x, uv.z, c.x), mix(uv.w, uv.y, c.y));
+  let tc = select(vec2f(c.x, 1.0 - c.y), vec2f(1.0 - c.y, c.x), (q.flags & 1u) != 0u);
+  o.uv = vec2f(mix(uv.x, uv.z, tc.x), mix(uv.y, uv.w, tc.y));
   o.color = tile_params.color;
   o.fx = vec3f(0.0, tile_params.light.x, 0.0);
   o.corner = c;

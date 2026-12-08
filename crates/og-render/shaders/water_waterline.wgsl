@@ -2,7 +2,7 @@
 // water_surface.wgsl).
 //
 // Where the camera's near plane crosses a body's surface, each pixel is above or under the water by where its point
-// on the near plane lies against the surface there (Crest's underwater curtain and meniscus, MIT, third_party/ocean/):
+// on the near plane lies against the surface there (after Crest's underwater curtain and meniscus, MIT):
 // the frame was drawn with the air's fog (camera.rs), and here what lies under the surface is seen through the body's
 // water as media.wgsl `underwater_path` sees it from an eye at the surface (its scattering and extinction colour by
 // colour, the daylight falling off with depth), with a meniscus along the line between them, the thin, dark lens of

@@ -9,7 +9,7 @@
 //! threads only where their order cannot show. The same inputs make the
 //! same heightfield bit for bit on every host.
 
-use og_core::noise::perlin2;
+use og_core::noise::{Fbm, NoiseKind, perlin2};
 use og_render_data::terrain::MAX_TERRAIN_LAYERS;
 
 use crate::region::{Field, Lattice};
@@ -473,29 +473,31 @@ fn noise(
     let (wide, tall) = (cols + 2 * halo, rows + 2 * halo);
     let mut v = vec![0.0f32; wide * tall];
     let at = |i: usize, n: usize| (i as f32 - halo as f32) / (n - 1) as f32;
+    let warp_o = n.octaves.clamp(1, 4);
+    let warp_x = Fbm {
+        seed: seed ^ 0x5bd1_e995,
+        kind: NoiseKind::Perlin,
+        octaves: warp_o,
+        frequency: 1.0,
+        lacunarity: n.lacunarity,
+        gain: n.gain,
+    };
+    let warp_y = Fbm {
+        seed: seed ^ 0x1b87_3593,
+        kind: NoiseKind::Perlin,
+        octaves: warp_o,
+        frequency: 1.0,
+        lacunarity: n.lacunarity,
+        gain: n.gain,
+    };
     for r in 0..tall {
         for c in 0..wide {
             let (u, w) = (at(c, cols), at(r, rows));
             let mut x = u * sx / longer * n.frequency;
             let mut y = w * sz / longer * n.frequency;
             if n.warp > 0.0 {
-                let o = n.octaves.clamp(1, 4);
-                let (qx, _) = fbm(
-                    seed ^ 0x5bd1_e995,
-                    x + 5.2,
-                    y + 1.3,
-                    o,
-                    n.lacunarity,
-                    n.gain,
-                );
-                let (qy, _) = fbm(
-                    seed ^ 0x1b87_3593,
-                    x + 1.7,
-                    y + 9.2,
-                    o,
-                    n.lacunarity,
-                    n.gain,
-                );
+                let qx = warp_x.at(x + 5.2, y + 1.3, 0.0, true);
+                let qy = warp_y.at(x + 1.7, y + 9.2, 0.0, true);
                 x += n.warp * qx;
                 y += n.warp * qy;
             }

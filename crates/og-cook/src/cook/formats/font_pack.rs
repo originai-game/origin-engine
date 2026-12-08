@@ -133,14 +133,11 @@ pub(crate) fn bind(
             let font = fonts.get(asset.as_str()).ok_or_else(|| {
                 CookError(format!("{}: '{id}' is not a scanned font", source.rel))
             })?;
-            let face = ttf_parser::Face::parse(&font.bytes, 0)
+            use skrifa::MetadataProvider;
+            let face = skrifa::FontRef::from_index(&font.bytes, 0)
                 .map_err(|e| CookError(format!("{}: font '{id}': {e}", source.rel)))?;
-            if let Some(cmap) = face.tables().cmap {
-                for sub in cmap.subtables {
-                    if sub.is_unicode() {
-                        sub.codepoints(|c| points.push(c));
-                    }
-                }
+            for (cp, _) in face.charmap().mappings() {
+                points.push(cp);
             }
             hashes.push_str(&format!("{asset}={:016x}\n", font.hash));
             faces.push(asset);

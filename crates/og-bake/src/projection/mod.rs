@@ -39,14 +39,7 @@ pub use view::{ClayLight, GBuffer, Sample, ViewKind, ViewSpec, clay};
 use std::sync::Mutex;
 
 /// Worker threads: `n`, or the machine's when 0.
-pub(crate) fn resolve_threads(n: usize) -> usize {
-    if n == 0 {
-        std::thread::available_parallelism().map_or(4, |n| n.get())
-    } else {
-        n
-    }
-    .max(1)
-}
+pub(crate) use crate::resolve_threads;
 
 /// Fills `out[i]` with `f(i, &mut out[i])` on `threads` workers, in chunks
 /// handed out as workers free up (rows of a frame differ in cost).

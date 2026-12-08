@@ -19,7 +19,10 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 mod external;
-pub use external::{import, import_ldtk, import_tiled, references, tiled_unread};
+pub use external::{
+    FileResolver, import, import_ldtk, import_ldtk_with, import_tiled, import_tiled_with,
+    import_with, references, references_with, tiled_unread,
+};
 
 /// The `tilemap { ... }` block of a map's import settings.
 #[derive(Clone, Debug, Default)]
@@ -479,11 +482,25 @@ impl Job for TilesetJob<'_> {
 
 pub(crate) static TILEMAP: KindDef = KindDef {
     name: "tilemap",
-    extensions: &["tmj", "ldtk"],
+    extensions: &["tmj", "tmx", "ldtk"],
     by_content: false,
     streams: false,
     plan: plan_tilemap,
 };
+
+fn read_sibling(source_path: &std::path::Path, assets_dir: &std::path::Path, rel: &str) -> Option<Vec<u8>> {
+    let rel_path = std::path::Path::new(rel);
+    if rel_path.is_absolute() {
+        return None;
+    }
+    let candidate = source_path.parent()?.join(rel_path);
+    let canon_root = std::fs::canonicalize(assets_dir).ok()?;
+    let canon = std::fs::canonicalize(&candidate).ok()?;
+    if !canon.starts_with(&canon_root) {
+        return None;
+    }
+    std::fs::read(&canon).ok()
+}
 
 fn plan_tilemap<'a>(
     cx: &Cx<'a>,
@@ -492,7 +509,9 @@ fn plan_tilemap<'a>(
     hash: [u8; 8],
     outs: &mut Vec<Out<'a>>,
 ) {
-    let Cx { known, .. } = *cx;
+    let Cx {
+        known, assets_dir, ..
+    } = *cx;
     let PlanState { early_errors, .. } = state;
     match MapSettings::from_input(s.settings.tilemap()) {
         Ok(m) => {
@@ -505,7 +524,13 @@ fn plan_tilemap<'a>(
                     })
                     .collect()
             } else {
-                references(&s.rel, &s.bytes, &m, &|id| known.contains(id))
+                references_with(
+                    &s.rel,
+                    &s.bytes,
+                    &m,
+                    &|id| known.contains(id),
+                    &|rel| read_sibling(&s.path, assets_dir, rel),
+                )
             };
             let st = stamp(
                 &[Area::Data],
@@ -520,7 +545,7 @@ fn plan_tilemap<'a>(
                 s.rel.clone(),
                 format::Tilemap::NAME,
                 st,
-                Box::new(TilemapJob(s, m)),
+                Box::new(TilemapJob(s, m, assets_dir.to_path_buf())),
             ));
         }
         Err(e) => early_errors.push((s.rel.clone(), "tilemap", e)),
@@ -528,17 +553,24 @@ fn plan_tilemap<'a>(
 }
 
 /// A map's one output.
-struct TilemapJob<'a>(&'a Source, MapSettings);
+struct TilemapJob<'a>(&'a Source, MapSettings, std::path::PathBuf);
 
 impl Job for TilemapJob<'_> {
     fn cook(&self, p: &Planned, ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
-        let TilemapJob(s, m) = self;
+        let TilemapJob(s, m, assets_dir) = self;
         let Exec { known, .. } = ex;
         let imported;
         let map = if let Some(map) = &s.tilemap {
             map
         } else {
-            imported = import(&s.rel, &s.bytes, m, &|id| known.contains(id)).map_err(CookError)?;
+            imported = import_with(
+                &s.rel,
+                &s.bytes,
+                m,
+                &|id| known.contains(id),
+                &|rel| read_sibling(&s.path, assets_dir, rel),
+            )
+            .map_err(CookError)?;
             &imported
         };
         cook_tilemap(map, p.stamp)

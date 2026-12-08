@@ -96,76 +96,12 @@ pub struct Site {
 }
 
 /// Distance in metres from each sample to the nearest sample where `wet`
-/// (Felzenszwalb and Huttenlocher's exact Euclidean transform, by rows then
-/// columns); 1e9 with none.
+/// (Felzenszwalb and Huttenlocher's exact Euclidean transform, shared in
+/// `og_core::edt`); 1e9 with none.
 pub fn distance(lattice: &Lattice, wet: &Field<bool>) -> Field<f32> {
     let (cols, rows) = (wet.region.columns(), wet.region.rows());
     const FAR: f64 = 1e18;
-    // One dimension: squared distances `f` along samples `spacing` apart.
-    let pass = |f: &[f64], spacing: f64| -> Vec<f64> {
-        let n = f.len();
-        let (mut v, mut z) = (vec![0usize; n], vec![0f64; n + 1]);
-        let mut k = 0usize;
-        z[0] = f64::NEG_INFINITY;
-        z[1] = f64::INFINITY;
-        let p = |q: usize| q as f64 * spacing;
-        let mut first = None;
-        for q in 0..n {
-            if f[q] >= FAR {
-                continue;
-            }
-            if first.is_none() {
-                first = Some(q);
-                v[0] = q;
-                continue;
-            }
-            loop {
-                let r = v[k];
-                let s = ((f[q] + p(q) * p(q)) - (f[r] + p(r) * p(r))) / (2.0 * (p(q) - p(r)));
-                if s <= z[k] && k > 0 {
-                    k -= 1;
-                    continue;
-                }
-                if s <= z[k] {
-                    // k == 0 and q dominates everywhere left of it.
-                    v[0] = q;
-                    z[1] = f64::INFINITY;
-                    break;
-                }
-                k += 1;
-                v[k] = q;
-                z[k] = s;
-                z[k + 1] = f64::INFINITY;
-                break;
-            }
-        }
-        if first.is_none() {
-            return vec![FAR; n];
-        }
-        let mut out = vec![0f64; n];
-        let mut j = 0usize;
-        for (q, o) in out.iter_mut().enumerate() {
-            while z[j + 1] < p(q) {
-                j += 1;
-            }
-            let d = p(q) - p(v[j]);
-            *o = d * d + f[v[j]];
-        }
-        out
-    };
-    let mut d2 = vec![FAR; cols * rows];
-    for r in 0..rows {
-        let row: Vec<f64> = (0..cols)
-            .map(|c| if wet.at(c, r) { 0.0 } else { FAR })
-            .collect();
-        d2[r * cols..(r + 1) * cols].copy_from_slice(&pass(&row, lattice.spacing[0]));
-    }
-    for c in 0..cols {
-        let col: Vec<f64> = (0..rows).map(|r| d2[r * cols + c]).collect();
-        for (r, v) in pass(&col, lattice.spacing[1]).into_iter().enumerate() {
-            d2[r * cols + c] = v;
-        }
-    }
+    let d2 = og_core::edt::distance_squared_2d(&wet.data, cols, rows, lattice.spacing, FAR);
     Field {
         region: wet.region,
         data: d2

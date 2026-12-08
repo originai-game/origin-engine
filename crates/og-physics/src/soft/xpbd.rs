@@ -695,50 +695,11 @@ impl ClothState {
     }
 }
 
-/// Closest point on a triangle, with barycentric weights (Ericson 2005).
+/// Closest point on a triangle, with barycentric weights.
+#[inline]
 fn closest(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> (Vec3, [f32; 3]) {
-    let ab = b - a;
-    let ac = c - a;
-    let ap = p - a;
-    let d1 = ab.dot(ap);
-    let d2 = ac.dot(ap);
-    if d1 <= 0.0 && d2 <= 0.0 {
-        return (a, [1.0, 0.0, 0.0]);
-    }
-    let bp = p - b;
-    let d3 = ab.dot(bp);
-    let d4 = ac.dot(bp);
-    if d3 >= 0.0 && d4 <= d3 {
-        return (b, [0.0, 1.0, 0.0]);
-    }
-    let vc = d1 * d4 - d3 * d2;
-    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
-        let v = d1 / (d1 - d3);
-        return (a + ab * v, [1.0 - v, v, 0.0]);
-    }
-    let cp = p - c;
-    let d5 = ab.dot(cp);
-    let d6 = ac.dot(cp);
-    if d6 >= 0.0 && d5 <= d6 {
-        return (c, [0.0, 0.0, 1.0]);
-    }
-    let vb = d5 * d2 - d1 * d6;
-    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
-        let v = d2 / (d2 - d6);
-        return (a + ac * v, [1.0 - v, 0.0, v]);
-    }
-    let va = d3 * d6 - d5 * d4;
-    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
-        let v = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-        return (b + (c - b) * v, [0.0, 1.0 - v, v]);
-    }
-    let denom = va + vb + vc;
-    if denom.abs() < 1e-20 {
-        return (a, [1.0, 0.0, 0.0]);
-    }
-    let v = vb / denom;
-    let z = vc / denom;
-    (a + ab * v + ac * z, [1.0 - v - z, v, z])
+    let (q, u, v) = og_core::bvh::closest_on_triangle(&[a, b, c], p);
+    (q, [1.0 - u - v, u, v])
 }
 
 /// Vertex/triangle and edge/edge contacts using flat sorted cell arrays

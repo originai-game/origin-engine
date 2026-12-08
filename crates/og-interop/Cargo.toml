@@ -13,6 +13,7 @@ og-shape = { path = "../og-shape" }
 og-shape-tools = { path = "../og-shape-tools" }
 og-bundle = { path = "../og-bundle" }
 image = { workspace = true, features = ["webp"] }
+gltf = { version = "1.4.1", default-features = false }
 serde_json = { version = "1.0.154", default-features = false, features = ["std", "float_roundtrip"] }
 draco-core = { version = "2.3.3", default-features = false, features = ["decoder", "edgebreaker_valence_decode", "legacy_bitstream_decode"] }
 

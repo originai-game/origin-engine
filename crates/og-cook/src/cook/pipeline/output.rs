@@ -989,10 +989,13 @@ pub(crate) fn diagnose(
         }
     }
     // A Tiled map's custom properties the importer does not read.
-    for s in sources
-        .iter()
-        .filter(|s| s.kind == &tilemap::TILEMAP && s.rel.to_ascii_lowercase().ends_with(".tmj"))
-    {
+    for s in sources.iter().filter(|s| {
+        if s.kind != &tilemap::TILEMAP {
+            return false;
+        }
+        let lower = s.rel.to_ascii_lowercase();
+        lower.ends_with(".tmj") || lower.ends_with(".tmx")
+    }) {
         for what in tilemap::tiled_unread(&String::from_utf8_lossy(&s.bytes)) {
             warnings.push(format!("assets/{}: {what}", s.rel));
             if let Some(r) = reports.iter_mut().find(|r| r.source == s.rel) {

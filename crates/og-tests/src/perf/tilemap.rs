@@ -116,6 +116,7 @@ fn tilemap_256() -> RenderScene {
                             min: t.min,
                             size: t.size,
                             uv: t.uv,
+                            diagonal: t.diagonal,
                         })
                         .collect(),
                     animated: q

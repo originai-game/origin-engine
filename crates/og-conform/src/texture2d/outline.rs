@@ -2,8 +2,8 @@
 //! Pixelorama's OutlineInline effect
 //! (src/Shaders/Effects/OutlineInline.gdshaderinc at 4ed451de, itself
 //! based on godotshaders.com's 2D outline/inline), from a fragment shader
-//! to texels. MIT, Copyright (c) 2019-present Orama Interactive and
-//! contributors: the notice is third_party/pixelorama/LICENSE.
+//! to texels (MIT, Copyright (c) 2019-present Orama Interactive and
+//! contributors).
 //!
 //! As there: a texel takes the line when it is transparent (outside) or
 //! opaque (inside) and a texel of the other kind lies under the brush

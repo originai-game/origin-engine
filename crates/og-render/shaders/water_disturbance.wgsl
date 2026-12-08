@@ -18,7 +18,7 @@
 //
 // Prepended by the grid's side (N points, LOGN = log2 N, HALF = N / 2: a workgroup's threads), the library and
 // fft.wgsl, whose transform is ported from Noniv/web-ocean's js/wgsl/sim.js (MIT, Copyright (c) 2026 Maksymilian
-// Dendura; notice: third_party/ocean/).
+// Dendura).
 
 struct Params {
   // x: the grid's side (points, N), y: its cell (m), z: the step's dt (s), w: the waves' damping (1/s)

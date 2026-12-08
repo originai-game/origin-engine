@@ -108,6 +108,7 @@ fn cave_layer(
                     min: Vec2::new(x as f32, y as f32),
                     size: Vec2::ONE,
                     uv: [u, 0.0, u + 0.25, 1.0],
+                    diagonal: false,
                 });
             }
         }

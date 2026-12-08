@@ -84,38 +84,17 @@ pub(crate) struct Doc<'a> {
 /// read is [`ImportError::Unsupported`].
 pub fn import_gltf(bytes: &[u8], resolve: Resolve) -> Result<Imported, ImportError> {
     let (json_bytes, bin) = if bytes.starts_with(b"glTF") {
-        let u32_at = |i: usize| -> Result<u32, ImportError> {
-            bytes
-                .get(i..i + 4)
-                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-                .ok_or_else(|| fmt_err("GLB is cut short"))
-        };
-        if u32_at(4)? != 2 {
-            return Err(ImportError::Unsupported(
-                "a GLB container other than version 2".into(),
-            ));
-        }
-        let total = (u32_at(8)? as usize).min(bytes.len());
-        let mut at = 12;
-        let (mut json, mut bin) = (None, None);
-        while at + 8 <= total {
-            let len = u32_at(at)? as usize;
-            let kind = u32_at(at + 4)?;
-            let body = bytes
-                .get(at + 8..at + 8 + len)
-                .ok_or_else(|| fmt_err("a GLB chunk runs past the end"))?;
-            match kind {
-                0x4E4F_534A if json.is_none() => json = Some(body),
-                0x004E_4942 if bin.is_none() => bin = Some(body.to_vec()),
-                _ => {}
+        let glb = gltf::Glb::from_slice(bytes).map_err(|e| match e {
+            gltf::Error::Binary(gltf::binary::Error::Version(_)) => {
+                ImportError::Unsupported("a GLB container other than version 2".into())
             }
-            at += 8 + len.div_ceil(4) * 4;
-        }
-        (json.ok_or_else(|| fmt_err("GLB has no JSON chunk"))?, bin)
+            other => fmt_err(format!("GLB: {other}")),
+        })?;
+        (glb.json, glb.bin.map(|b| b.into_owned()))
     } else {
-        (bytes, None)
+        (std::borrow::Cow::Borrowed(bytes), None)
     };
-    let json = jsonread::parse(json_bytes).map_err(|e| fmt_err(format!("glTF JSON: {e}")))?;
+    let json = jsonread::parse(&json_bytes).map_err(|e| fmt_err(format!("glTF JSON: {e}")))?;
     let version = json.get("asset").get("version").str().unwrap_or("");
     if !version.starts_with("2.") {
         return Err(ImportError::Unsupported(format!(

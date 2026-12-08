@@ -10,7 +10,7 @@ use og_core::{Error, ErrorKind, Result};
 pub const FLIP_X: u32 = 1 << 31;
 /// Cell bit: the tile is mirrored top to bottom.
 pub const FLIP_Y: u32 = 1 << 30;
-/// Cell bit: Tiled's diagonal flip, which maps refuse.
+/// Cell bit: Tiled's diagonal flip (anti-diagonal transpose applied before `FLIP_X`/`FLIP_Y`).
 pub const FLIP_DIAGONAL: u32 = 1 << 29;
 /// The tile id + 1 of a cell.
 pub const TILE_MASK: u32 = FLIP_DIAGONAL - 1;
@@ -30,7 +30,7 @@ pub struct Layer {
     /// Index into [`TilemapAsset::tilesets`].
     pub tileset: u32,
     /// `width * height` cells, row 0 the top row. Tile layers: 0 empty, else
-    /// (tile id + 1) | [`FLIP_X`] | [`FLIP_Y`]. Terrain layers: 0 empty, 1 filled.
+    /// (tile id + 1) | [`FLIP_X`] | [`FLIP_Y`] | [`FLIP_DIAGONAL`]. Terrain layers: 0 empty, 1 filled.
     pub cells: Vec<u32>,
     /// A terrain layer: the name of its tileset's terrain, which resolves
     /// filled cells to tiles.
@@ -318,14 +318,6 @@ impl TilemapAsset {
                         format!("terrain layer '{}' holds {c}; its cells are 0 or 1", l.name),
                     ));
                 }
-            } else if l.cells.iter().any(|c| c & FLIP_DIAGONAL != 0) {
-                return Err(err(
-                    0,
-                    format!(
-                        "layer '{}' has a diagonally flipped (rotated) tile, which maps do not support",
-                        l.name
-                    ),
-                ));
             }
         }
         if self
