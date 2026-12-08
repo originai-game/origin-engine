@@ -102,7 +102,7 @@ pub(crate) type Registry = Arc<Mutex<Vec<Arc<Loaded>>>>;
 
 /// og.vfx on one engine: the effects its world loaded.
 #[derive(Clone, Default)]
-pub(crate) struct ModuleState(Registry);
+pub(crate) struct ModuleState(pub(crate) Registry);
 
 pub(crate) use og_core::lock;
 
@@ -287,13 +287,18 @@ pub(crate) fn load(eng: &crate::engine::Engine, path: &str) -> Result<usize, Str
     {
         return Ok(i);
     }
-    let (vfx, owner) = {
+    let (mut vfx, owner) = {
         let assets = eng.assets.borrow();
         let owner = assets.source(&id, None).ok();
         let (bytes, bundle) = assets.blob(&id)?;
         let vfx = bundle.vfx(&id, bytes.bytes()).map_err(|e| e.to_string())?;
         (vfx, owner)
     };
+    if vfx.elements.iter().any(|e| e.color_source.is_some())
+        && let Some(ctx) = crate::present::look::active_color_context(eng)
+    {
+        vfx.resolve_colors(&ctx);
+    }
     let links = vfx
         .elements
         .iter()

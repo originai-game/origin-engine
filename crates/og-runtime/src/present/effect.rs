@@ -42,7 +42,7 @@ pub(crate) fn load_effect_index(eng: &crate::engine::Engine, path: &str) -> Resu
             .map_err(|e| e.to_string())?;
         (native, owner)
     };
-    let material = native
+    let mut material = native
         .bind(&mut og_bundle::effect::EffectLinks {
             texture: &mut |tex| {
                 let i = crate::world::assets::load_texture(eng, tex)?;
@@ -57,6 +57,11 @@ pub(crate) fn load_effect_index(eng: &crate::engine::Engine, path: &str) -> Resu
             },
         })
         .map_err(|e| format!("{id}: {e}"))?;
+    if let Some(src) = material.color_source
+        && let Some(ctx) = crate::present::look::active_color_context(eng)
+    {
+        material.color = src.resolve(&ctx);
+    }
     let mut rs = eng.render.borrow_mut();
     let h = rs.scene.add_effect_material(material);
     rs.effects.handles.push(h);

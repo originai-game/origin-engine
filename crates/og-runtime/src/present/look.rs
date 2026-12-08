@@ -317,7 +317,86 @@ pub(crate) fn apply(eng: &Engine, index: usize) -> Result<(), String> {
         }
     }
     eng.render.borrow_mut().fx.look.applied = Some(index);
+    if let Some(ctx) = active_color_context(eng) {
+        apply_look_colors(eng, &ctx);
+    }
     Ok(())
+}
+
+/// Canonical VFX colour context (`outline_color`, palette `accents`, `mood`
+/// tint) derived from the currently applied look, if any.
+pub(crate) fn active_color_context(eng: &Engine) -> Option<og_render::LookColorContext> {
+    let file = {
+        let rs = eng.render.borrow();
+        let index = rs.fx.look.applied?;
+        rs.fx.look.looks.get(index)?.file.clone()
+    };
+    let assets = eng.assets.borrow();
+    Some(file.color_context_with(|path| {
+        let id = og_bundle::runtime::asset_id(path);
+        let (bytes, bundle) = assets.blob(id).ok()?;
+        bundle.palette(id, bytes.bytes()).ok()
+    }))
+}
+
+/// Re-resolves every loaded emitter, effect material, composed VFX, and hosted
+/// particle definition that carries a semantic `color_source` against `ctx`.
+fn apply_look_colors(eng: &Engine, ctx: &og_render::LookColorContext) {
+    eng.render.borrow_mut().scene.reapply_look_colors(ctx);
+    {
+        let mut reg = crate::bind::vfx::lock(&eng.modules.vfx.0);
+        for entry in reg.iter_mut() {
+            if entry.vfx.elements.iter().any(|e| e.color_source.is_some()) {
+                let mut vfx = entry.vfx.clone();
+                vfx.resolve_colors(ctx);
+                *entry = std::sync::Arc::new(crate::bind::vfx::Loaded {
+                    id: entry.id.clone(),
+                    bundle: entry.bundle,
+                    vfx,
+                    links: entry.links.clone(),
+                    lives: entry.lives.clone(),
+                    has_emitters: entry.has_emitters,
+                    has_sim_elements: entry.has_sim_elements,
+                });
+            }
+        }
+    }
+    {
+        let host = crate::bind::particles::shared(eng);
+        let mut hosted = crate::bind::particles::lock(&host);
+        for def in hosted.emitters.values_mut() {
+            let needs = def.emitter.color_source.is_some()
+                || def
+                    .subs
+                    .iter()
+                    .any(|s| s.as_ref().is_some_and(|e| e.color_source.is_some()));
+            if needs {
+                let mut emitter = def.emitter.clone();
+                if let Some(src) = emitter.color_source {
+                    emitter.color = src.resolve(ctx);
+                }
+                let subs = def
+                    .subs
+                    .iter()
+                    .map(|s| {
+                        s.as_ref().map(|e| {
+                            let mut e = e.clone();
+                            if let Some(src) = e.color_source {
+                                e.color = src.resolve(ctx);
+                            }
+                            e
+                        })
+                    })
+                    .collect();
+                *def = std::sync::Arc::new(crate::bind::particles::Definition {
+                    handle: def.handle,
+                    emitter,
+                    subs,
+                    points: def.points.clone(),
+                });
+            }
+        }
+    }
 }
 
 /// `og.load.lookInfo`.

@@ -959,6 +959,8 @@ pub(crate) fn contract(
     // Its `Stylise` paint fields, which the 3D pass paints a model's colour
     // textures with in texel space (painterly 3D).
     let mut mesh_paint = None;
+    // Its resolved Look / Mood colour context for VFX `$lookOutline` and `colorSource`.
+    let mut vfx_look_ctx: Option<og_render_data::LookColorContext> = None;
     let project_look = project.source.input.look.as_ref().map(|look| match look {
         source_schemas::procedural::LookBase::Asset(reference) => {
             content.outputs[&reference.id].asset.clone()
@@ -977,6 +979,25 @@ pub(crate) fn contract(
                 let c = look::contract(s, assets_dir, &|id| known.contains(id))
                     .map_err(|e| CookError(format!("assets/{id}: {e} (project.ts's look)")))?;
                 if let Ok(full) = look::flattened(s, assets_dir, &|id| known.contains(id)) {
+                    let palette = |p: &str| -> Option<Vec<[u8; 3]>> {
+                        if let Some(src) = sources
+                            .iter()
+                            .find(|s| s.rel == p && s.kind == &look::PALETTE)
+                        {
+                            return crate::look::parse_palette(
+                                &src.path.to_string_lossy(),
+                                &String::from_utf8_lossy(&src.bytes),
+                            )
+                            .ok();
+                        }
+                        let bytes = match look::builtin(p) {
+                            Some((_, b)) => b.to_vec(),
+                            None => std::fs::read(assets_dir.join(crate::runtime::asset_id(p)))
+                                .ok()?,
+                        };
+                        crate::look::parse_palette(p, &String::from_utf8_lossy(&bytes)).ok()
+                    };
+                    vfx_look_ctx = Some(full.color_context_with(palette));
                     match conform::texture2d::paint_of(&full, assets_dir) {
                         Ok(p) => mesh_paint = p.active().then_some(p),
                         Err(e) => early_errors.push((id.clone(), "look", e)),
@@ -994,6 +1015,41 @@ pub(crate) fn contract(
                 "look",
                 format!("project.ts's `look` names assets/{id}, which does not exist"),
             )),
+        }
+    }
+    // Resolve semantic Look / Mood colour bindings (`$lookOutline` in `file.vfx2d`
+    // and `colorSource` in `file.vfx` / `file.effect` / `file.particles`) against
+    // the active project Look before texture conformance and planning.
+    if let Some(look_ctx) = &vfx_look_ctx {
+        let mut sheet_updates: Vec<(String, Vec<u8>)> = Vec::new();
+        for s in sources.iter_mut() {
+            if let Some(fx) = s.fx.as_mut() {
+                fx.resolve_colors(look_ctx);
+            }
+            if s.flipbook.is_some()
+                && let Ok(val) = s.input::<serde_json::Value>()
+                && val
+                    .get("recipe")
+                    .and_then(|r| r.get("outlineColor"))
+                    .and_then(serde_json::Value::as_str)
+                    == Some("$lookOutline")
+            {
+                match vfx2d::build_with_look(&s.rel, &val, Some(look_ctx)) {
+                    Ok(built) => {
+                        let sheet_rel = animated::sheet_texture_id(&s.rel);
+                        s.flipbook = Some(built.sheet);
+                        s.conformed = Some(std::sync::Arc::new(built.png.clone()));
+                        sheet_updates.push((sheet_rel, built.png));
+                    }
+                    Err(e) => s.error = Some(e),
+                }
+            }
+        }
+        for (sheet_rel, png) in sheet_updates {
+            if let Some(tex) = sources.iter_mut().find(|s| s.rel == sheet_rel) {
+                tex.bytes = png;
+                tex.hash = source_hash(tex);
+            }
         }
     }
     // What the 3D pass keeps as made (docs/art.md §2.3): read before the

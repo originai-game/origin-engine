@@ -642,3 +642,185 @@ fn og_vfx_tick_throughput_benchmark() {
         elapsed_ms / 120.0
     );
 }
+
+#[test]
+fn apply_look_updates_existing_and_newly_loaded_vfx_colors() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("og-runtime-vfx-look-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    crate::init_project(&root);
+    let write = |path: &str, body: &str| {
+        let p = root.join("content").join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(
+            p,
+            format!("import {{file,ref}} from '@origingame/engine/author';\nexport default {body};\n"),
+        )
+        .unwrap();
+    };
+    write(
+        "looks/warm.ts",
+        "file.look({mood:'warm',ArtLine:{width:1,color:'#ff4000'}})",
+    );
+    write(
+        "looks/cold.ts",
+        "file.look({mood:'cold',ArtLine:{width:1,color:'#0080ff'}})",
+    );
+    for suffix in ["a", "b"] {
+        write(
+            &format!("fx/em_{suffix}.ts"),
+            "file.particles({rate:20,lifetime:[0.5,0.5],color:{kind:'lookOutline'}})",
+        );
+        write(
+            &format!("fx/mat_{suffix}.ts"),
+            "file.effect({color:{kind:'moodTinted',base:[1,1,1,1],moodWeight:1}})",
+        );
+        write(
+            &format!("fx/vfx_{suffix}.ts"),
+            "file.vfx({duration:2,looping:true,elements:[{life:2,node:{kind:'light',intensity:5,color:{kind:'lookOutline'}}}]})",
+        );
+    }
+    let report = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+
+    #[derive(Default)]
+    struct ColorSnap {
+        emitter_colors: Vec<[f32; 4]>,
+        effect_colors: Vec<[f32; 4]>,
+        light_colors: Vec<glam::Vec3>,
+    }
+    struct ColorRecorder(Rc<RefCell<ColorSnap>>);
+    impl RenderBackend for ColorRecorder {
+        fn tier(&self) -> String {
+            "none".into()
+        }
+        fn size(&self) -> (u32, u32) {
+            (64, 64)
+        }
+        fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+            let mut s = self.0.borrow_mut();
+            s.emitter_colors = scene
+                .effects
+                .particles
+                .iter()
+                .filter_map(|p| scene.emitter(p.emitter).map(|e| e.color))
+                .collect();
+            s.effect_colors = scene
+                .effect_materials()
+                .iter()
+                .map(|m| m.color)
+                .collect();
+            s.light_colors = scene
+                .lighting
+                .lights
+                .iter()
+                .map(|l| l.color)
+                .collect();
+            Ok(())
+        }
+        fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<og_render::RgbaImage> {
+            None
+        }
+    }
+
+    let seen = Seen::default();
+    set_hooks(Rc::new(Game(seen)));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&wire(json!({ "seed": 7 }))));
+    let options = wire(json!({ "root": root.to_str().unwrap() }));
+    let engine = og_engine_create(game, &options).unwrap();
+    let snap = Rc::new(RefCell::new(ColorSnap::default()));
+    set_render_backend(engine, Some(Box::new(ColorRecorder(snap.clone())))).unwrap();
+    ticks(engine, 1);
+
+    // Load pair A BEFORE applying any look.
+    let em_a = og_runtime::og_load_emitter(engine, "base/fx/em_a".into()).unwrap();
+    let _mat_a = og_runtime::og_load_effect(engine, "base/fx/mat_a".into()).unwrap();
+    let vfx_a = og_load_vfx(engine, "base/fx/vfx_a".into()).unwrap();
+    let pe_a = og_runtime::og_world_spawn(engine, None).unwrap() as f64;
+    og_runtime::og_world_insert(
+        engine,
+        pe_a,
+        "og.ParticleSystem".into(),
+        Some(&wire(json!({ "emitter": em_a }))),
+    )
+    .unwrap();
+    let _ve_a = og_vfx_spawn(engine, Some(&wire(json!({ "asset": vfx_a })))).unwrap();
+
+    let warm = og_runtime::og_load_look(engine, "base/looks/warm".into()).unwrap();
+    let cold = og_runtime::og_load_look(engine, "base/looks/cold".into()).unwrap();
+
+    // Apply warm look: pair A updates to warm orange-red outline and warm mood.
+    og_runtime::og_render_apply_look(engine, warm as f64).unwrap();
+    ticks(engine, 2);
+    {
+        let s = snap.borrow();
+        assert!(
+            s.emitter_colors.iter().any(|c| c[0] > 0.8 && c[2] < 0.05),
+            "warm look must update loaded emitter color, got {:?}",
+            s.emitter_colors
+        );
+        assert!(
+            s.effect_colors.iter().any(|c| c[0] > c[2]),
+            "warm look must update loaded effect material color, got {:?}",
+            s.effect_colors
+        );
+        assert!(
+            s.light_colors.iter().any(|c| c.x > 0.8 && c.z < 0.05),
+            "warm look must update loaded Vfx light color, got {:?}",
+            s.light_colors
+        );
+    }
+
+    // Switch to cold look: pair A updates dynamically to blue outline and cold mood.
+    og_runtime::og_render_apply_look(engine, cold as f64).unwrap();
+    ticks(engine, 2);
+    {
+        let s = snap.borrow();
+        assert!(
+            s.emitter_colors.iter().any(|c| c[2] > 0.8 && c[0] < 0.05),
+            "cold look must re-resolve loaded emitter color, got {:?}",
+            s.emitter_colors
+        );
+        assert!(
+            s.effect_colors.iter().any(|c| c[2] > c[0]),
+            "cold look must re-resolve loaded effect material color, got {:?}",
+            s.effect_colors
+        );
+        assert!(
+            s.light_colors.iter().any(|c| c.z > 0.8 && c.x < 0.05),
+            "cold look must re-resolve loaded Vfx light color, got {:?}",
+            s.light_colors
+        );
+    }
+
+    // Load pair B AFTER cold look is already active: must resolve immediately on load.
+    let em_b = og_runtime::og_load_emitter(engine, "base/fx/em_b".into()).unwrap();
+    let _mat_b = og_runtime::og_load_effect(engine, "base/fx/mat_b".into()).unwrap();
+    let vfx_b = og_load_vfx(engine, "base/fx/vfx_b".into()).unwrap();
+    let pe_b = og_runtime::og_world_spawn(engine, None).unwrap() as f64;
+    og_runtime::og_world_insert(
+        engine,
+        pe_b,
+        "og.ParticleSystem".into(),
+        Some(&wire(json!({ "emitter": em_b }))),
+    )
+    .unwrap();
+    let _ve_b = og_vfx_spawn(engine, Some(&wire(json!({ "asset": vfx_b })))).unwrap();
+    ticks(engine, 2);
+    {
+        let s = snap.borrow();
+        assert_eq!(s.emitter_colors.len(), 2);
+        assert!(
+            s.emitter_colors.iter().all(|c| c[2] > 0.8 && c[0] < 0.05),
+            "emitter loaded after applyLook must inherit active cold look: {:?}",
+            s.emitter_colors
+        );
+        assert!(
+            s.light_colors.len() >= 2 && s.light_colors.iter().all(|c| c.z > 0.8 && c.x < 0.05),
+            "vfx loaded after applyLook must inherit active cold look: {:?}",
+            s.light_colors
+        );
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

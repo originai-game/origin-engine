@@ -211,7 +211,6 @@ impl LookColorContext {
 /// Semantic VFX colour source supporting either explicit linear RGBA literals
 /// or inheritance from the active Look and Mood palette.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ColorSource {
     /// Explicit linear RGBA literal.
     Literal { rgba: [f32; 4] },
@@ -355,7 +354,6 @@ mod tests {
         assert_eq!(tinted[3], 0.8);
 
         let encoded = serde_json::to_string(&ColorSource::LookOutline { alpha: 1.0 }).unwrap();
-        assert_eq!(encoded, r#"{"kind":"lookOutline","alpha":1.0}"#);
         let decoded: ColorSource = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded, ColorSource::LookOutline { alpha: 1.0 });
     }

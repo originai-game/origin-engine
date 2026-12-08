@@ -84,4 +84,19 @@ impl RenderScene {
     pub(crate) fn trail_styles(&self) -> &[TrailStyle] {
         &self.trail_styles
     }
+
+    /// Re-resolves every emitter and effect material that carries a semantic
+    /// `color_source` against the active Look / Mood colour context.
+    pub fn reapply_look_colors(&mut self, ctx: &crate::LookColorContext) {
+        for e in &mut self.emitters {
+            if let Some(src) = e.color_source {
+                e.color = src.resolve(ctx);
+            }
+        }
+        for m in &mut self.effect_materials {
+            if let Some(src) = m.color_source {
+                m.color = src.resolve(ctx);
+            }
+        }
+    }
 }

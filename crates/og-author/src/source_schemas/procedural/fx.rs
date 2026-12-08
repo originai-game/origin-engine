@@ -618,15 +618,24 @@ impl VfxInput {
                     color,
                     intensity,
                     distance,
-                } => K::Light {
-                    color: color.unwrap_or([1.0; 3]),
-                    intensity: intensity
-                        .as_ref()
-                        .map(value)
-                        .transpose()?
-                        .unwrap_or(render::EffectValue::Constant(1.0)),
-                    distance: distance.unwrap_or(5.0),
-                },
+                } => {
+                    let resolved = match color {
+                        None => [1.0; 3],
+                        Some(v) => {
+                            color_source = v.source();
+                            v.resolve_default()?
+                        }
+                    };
+                    K::Light {
+                        color: resolved,
+                        intensity: intensity
+                            .as_ref()
+                            .map(value)
+                            .transpose()?
+                            .unwrap_or(render::EffectValue::Constant(1.0)),
+                        distance: distance.unwrap_or(5.0),
+                    }
+                }
                 N::Decal {
                     uv,
                     size,

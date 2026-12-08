@@ -199,6 +199,92 @@ impl LookFile {
             .filter(|r| self.blocks.iter().any(|b| b.resource == *r))
             .collect()
     }
+
+    /// Extracts the canonical [`og_render_data::LookColorContext`] (outline
+    /// colour, palette accents, and mood tint) from this flattened look.
+    /// `palette` optionally loads palette files named by `ArtPalette.colors`.
+    pub fn color_context_with(
+        &self,
+        palette: impl Fn(&str) -> Option<Vec<[u8; 3]>>,
+    ) -> og_render_data::LookColorContext {
+        let defaults = og_render_data::LookColorContext::default();
+        let parse_rgb = |vals: &[LookValue]| -> Option<[f32; 3]> {
+            if let Some(hex) = vals.first().and_then(LookValue::as_str)
+                && let Some([r, g, b]) = hex_to_linear(hex)
+            {
+                return Some([r as f32, g as f32, b as f32]);
+            }
+            if vals.len() >= 3
+                && let (Some(r), Some(g), Some(b)) =
+                    (vals[0].as_f32(), vals[1].as_f32(), vals[2].as_f32())
+                && r.is_finite()
+                && g.is_finite()
+                && b.is_finite()
+            {
+                return Some([r, g, b]);
+            }
+            None
+        };
+        let block_field = |res: &str, field: &str| -> Option<&[LookValue]> {
+            self.blocks
+                .iter()
+                .find(|b| b.resource == res)
+                .and_then(|b| b.get(field))
+        };
+        let outline_color = block_field("ArtLine", "color")
+            .and_then(parse_rgb)
+            .or_else(|| block_field("MaterialStyle", "outlineColor").and_then(parse_rgb))
+            .or_else(|| block_field("PostEffects", "outlineColor").and_then(parse_rgb))
+            .unwrap_or(defaults.outline_color);
+
+        let mut palette_colors = Vec::new();
+        if let Some(vals) = block_field("ArtPalette", "colors") {
+            for v in vals {
+                let Some(s) = v.as_str() else {
+                    continue;
+                };
+                if let Some([r, g, b]) = hex_to_linear(s) {
+                    palette_colors.push([r as f32, g as f32, b as f32]);
+                } else if let Some(swatches) = palette(s) {
+                    for [r, g, b] in swatches {
+                        palette_colors.push([
+                            og_core::color::srgb_to_linear_f64(f64::from(r) / 255.0) as f32,
+                            og_core::color::srgb_to_linear_f64(f64::from(g) / 255.0) as f32,
+                            og_core::color::srgb_to_linear_f64(f64::from(b) / 255.0) as f32,
+                        ]);
+                    }
+                }
+            }
+        }
+        let mut accents = Vec::new();
+        if let Some(indices) = block_field("ArtPalette", "accents") {
+            for v in indices {
+                if let Some(i) = v.as_f64()
+                    && i >= 0.0
+                    && let Some(&c) = palette_colors.get(i as usize)
+                {
+                    accents.push(c);
+                }
+            }
+        }
+        if accents.is_empty() {
+            accents = if palette_colors.is_empty() {
+                defaults.accents
+            } else {
+                palette_colors
+            };
+        }
+        og_render_data::LookColorContext::from_mood(
+            self.mood.as_deref().unwrap_or(""),
+            outline_color,
+            accents,
+        )
+    }
+
+    /// Convenience wrapper over [`Self::color_context_with`] without external palette files.
+    pub fn color_context(&self) -> og_render_data::LookColorContext {
+        self.color_context_with(|_| None)
+    }
 }
 
 /// The profile a project draws and simulates in: its creation form's
@@ -292,4 +378,56 @@ pub fn parse_palette(name: &str, text: &str) -> Result<Vec<[u8; 3]>, String> {
         return Err("the palette holds no colours".into());
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn color_context_extracts_outline_palette_accents_and_mood() {
+        let look = LookFile {
+            mood: Some("cold".into()),
+            blocks: vec![
+                LookBlock {
+                    resource: "ArtLine".into(),
+                    fields: vec![(
+                        "color".into(),
+                        vec![
+                            LookValue::Number(0.1),
+                            LookValue::Number(0.5),
+                            LookValue::Number(0.9),
+                        ],
+                        1,
+                    )],
+                },
+                LookBlock {
+                    resource: "ArtPalette".into(),
+                    fields: vec![
+                        (
+                            "colors".into(),
+                            vec![LookValue::String("base/pal".into())],
+                            2,
+                        ),
+                        (
+                            "accents".into(),
+                            vec![LookValue::Number(1.0), LookValue::Number(0.0)],
+                            3,
+                        ),
+                    ],
+                },
+            ],
+            ..Default::default()
+        };
+        let ctx = look.color_context_with(|id| {
+            assert_eq!(id, "base/pal");
+            Some(vec![[255, 0, 0], [0, 255, 0]])
+        });
+        assert_eq!(ctx.outline_color, [0.1, 0.5, 0.9]);
+        // Accent 0 is palette index 1 (green), accent 1 is palette index 0 (red).
+        assert!(ctx.accents[0][1] > 0.99 && ctx.accents[0][0] < 0.01);
+        assert!(ctx.accents[1][0] > 0.99 && ctx.accents[1][1] < 0.01);
+        let cold = og_render_data::LookColorContext::from_mood("cold", [0.0; 3], vec![]);
+        assert_eq!(ctx.mood_tint, cold.mood_tint);
+    }
 }

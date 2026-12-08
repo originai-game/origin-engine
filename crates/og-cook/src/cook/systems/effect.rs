@@ -15,6 +15,24 @@ pub enum Prepared {
 }
 
 impl Prepared {
+    /// Resolves any semantic Look / Mood colour bindings (`color_source`)
+    /// against `ctx` while preserving `color_source` for dynamic runtime look swaps.
+    pub(crate) fn resolve_colors(&mut self, ctx: &og_render_data::LookColorContext) {
+        match self {
+            Self::Vfx(v) => v.resolve_colors(ctx),
+            Self::Effect(e) => {
+                if let Some(src) = e.data.color_source {
+                    e.data.color = src.resolve(ctx);
+                }
+            }
+            Self::Emitter(em) => {
+                if let Some(src) = em.data.color_source {
+                    em.data.color = src.resolve(ctx);
+                }
+            }
+        }
+    }
+
     fn bytes(&self) -> Result<Vec<u8>, String> {
         match self {
             Self::Emitter(v) => v.to_bytes(),

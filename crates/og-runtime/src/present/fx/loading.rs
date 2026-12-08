@@ -81,7 +81,12 @@ pub(crate) fn load_emitter(eng: &crate::engine::Engine, path: &str) -> Result<us
     eng.render.borrow_mut().fx.loading.push(id.clone());
     let parsed = bind_emitter(eng, &native);
     eng.render.borrow_mut().fx.loading.pop();
-    let (emitter, array) = parsed.map_err(|e| format!("{id}: {e}"))?;
+    let (mut emitter, array) = parsed.map_err(|e| format!("{id}: {e}"))?;
+    if let Some(src) = emitter.color_source
+        && let Some(ctx) = crate::present::look::active_color_context(eng)
+    {
+        emitter.color = src.resolve(&ctx);
+    }
     let mut rs = eng.render.borrow_mut();
     let host = crate::bind::particles::shared(eng);
     rs.fx.host = Some(host.clone());

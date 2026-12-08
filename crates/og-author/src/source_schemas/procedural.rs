@@ -706,8 +706,37 @@ pub enum ColorInput {
     Source(ColorSourceInput),
 }
 
-/// Semantic VFX colour binding inherited from the active Look / Mood palette.
+/// Explicit linear RGB literal or semantic Look / Mood colour inheritance (for lights).
 #[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(untagged)]
+pub enum RgbColorInput {
+    Rgb([f32; 3]),
+    Source(ColorSourceInput),
+}
+
+impl RgbColorInput {
+    pub fn source(&self) -> Option<og_render_data::ColorSource> {
+        match self {
+            RgbColorInput::Rgb(_) => None,
+            RgbColorInput::Source(src) => ColorInput::Source(ColorSourceInput::from_ref(src)).source(),
+        }
+    }
+
+    pub fn resolve_default(&self) -> Result<[f32; 3], String> {
+        match self {
+            RgbColorInput::Rgb(rgb) => Ok(*rgb),
+            RgbColorInput::Source(_) => {
+                let src = self.source().unwrap();
+                src.validate()?;
+                Ok(src.resolve_rgb(&og_render_data::LookColorContext::default()))
+            }
+        }
+    }
+}
+
+/// Semantic VFX colour binding inherited from the active Look / Mood palette.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ColorSourceInput {
@@ -729,6 +758,12 @@ pub enum ColorSourceInput {
         #[schemars(range(min = 0, max = 1))]
         mood_weight: f32,
     },
+}
+
+impl ColorSourceInput {
+    fn from_ref(src: &Self) -> Self {
+        *src
+    }
 }
 
 impl ColorInput {
@@ -1158,7 +1193,7 @@ pub enum VfxNode {
         stretch: Option<String>,
     },
     Light {
-        color: Option<[f32; 3]>,
+        color: Option<RgbColorInput>,
         intensity: Option<EffectValue>,
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         distance: Option<f32>,

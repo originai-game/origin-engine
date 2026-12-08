@@ -269,3 +269,180 @@ fn checked_vfx_timeline_preserves_native_fields_and_seeded_draws() {
             .is_err_and(|e| e.contains("write time 0"))
     );
 }
+
+#[test]
+fn look_and_mood_colors_resolve_at_cook_and_recook_on_change() {
+    use og_anim::cooked::BundleAnim;
+    use og_bundle::runtime::Bundle;
+
+    let temp = crate::temp::TempDir::new("og-cook-vfx-look");
+    let root = temp.as_path();
+    crate::init_project(root);
+    let write = |rel: &str, text: &str| {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    write("assets/palettes/pal.hex", "ff3300\n00cc88\n");
+    write(
+        "content/look.ts",
+        "import {file,ref} from '@origingame/engine/author';\n\
+         export default file.look({\n\
+           mood:'cold',\n\
+           ArtLine:{width:1,color:'#40f0ff'},\n\
+           ArtPalette:{colors:ref('base/palettes/pal'),accents:[1,0]},\n\
+         });\n",
+    );
+    write(
+        "project.ts",
+        "import {defineProject,ref} from '@origingame/engine/author';\n\
+         export default defineProject({id:'vfx-look',name:'vfx-look',entry:'src/main.ts',look:ref('base/look')});\n",
+    );
+    write(
+        "content/fx/slash2d.ts",
+        "import {file} from '@origingame/engine/author';\n\
+         export default file.vfx2d({\n\
+           recipe:{\n\
+             w:16,h:16,frames:4,fps:12,outline:'outside',outlineColor:'$lookOutline',\n\
+             layers:[{type:'flash',r:0.6,dur:1}]\n\
+           }\n\
+         });\n",
+    );
+    write(
+        "content/fx/sparks.ts",
+        "import {file} from '@origingame/engine/author';\n\
+         export default file.particles({\n\
+           rate:20,lifetime:[0.2,0.2],\n\
+           color:{kind:'lookAccent',index:0,alpha:0.9}\n\
+         });\n",
+    );
+    write(
+        "content/fx/mat.ts",
+        "import {file} from '@origingame/engine/author';\n\
+         export default file.effect({\n\
+           color:{kind:'moodTinted',base:[1,1,1,0.8],moodWeight:1}\n\
+         });\n",
+    );
+    write(
+        "content/fx/combo.ts",
+        "import {file} from '@origingame/engine/author';\n\
+         export default file.vfx({\n\
+           duration:0.5,\n\
+           elements:[\n\
+             {life:0.5,node:{kind:'light',color:{kind:'lookAccent',index:1}}},\n\
+             {life:0.5,node:{kind:'glow',color:{kind:'lookOutline',alpha:0.75}}}\n\
+           ]\n\
+         });\n",
+    );
+
+    let opts = og_cook::CookOptions::default();
+    let report = og_cook::cook_project(root, &opts).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    // 1. vfx2d `$lookOutline` baked with cyan (#40f0ff), not default dark brown (#2a1a10).
+    let sheet = bundle.load_flipbook("base/fx/slash2d").unwrap();
+    let tex = bundle
+        .load_texture(&sheet.texture)
+        .unwrap()
+        .to_texture_data()
+        .unwrap();
+    let has_cyan = tex
+        .rgba
+        .chunks_exact(4)
+        .any(|p| p[3] > 200 && p[0] < 100 && p[1] > 200 && p[2] > 200);
+    assert!(
+        has_cyan,
+        "vfx2d sheet with $lookOutline must contain cyan outline pixels from Look ArtLine.color"
+    );
+
+    // 2. Emitter accent[0] = palette index 1 (#00cc88 -> green-cyan, high G, ~0 R) and keeps color_source.
+    let sparks = bundle
+        .emitter("base/fx/sparks", &bundle.read("base/fx/sparks").unwrap())
+        .unwrap();
+    assert_eq!(
+        sparks.data.color_source,
+        Some(r::ColorSource::LookAccent {
+            index: 0,
+            alpha: 0.9
+        })
+    );
+    assert!(
+        sparks.data.color[0] < 0.02 && sparks.data.color[1] > 0.5 && sparks.data.color[2] > 0.2,
+        "sparks color should resolve to palette[1] #00cc88, got {:?}",
+        sparks.data.color
+    );
+
+    // 3. Effect moodTinted with cold mood (blue > red) and keeps color_source.
+    let mat = bundle
+        .effect("base/fx/mat", &bundle.read("base/fx/mat").unwrap())
+        .unwrap();
+    assert!(mat.data.color_source.is_some());
+    assert!(
+        mat.data.color[2] > mat.data.color[0],
+        "cold mood effect should have blue > red, got {:?}",
+        mat.data.color
+    );
+
+    // 4. Composed VFX light (accent[1] = palette[0] #ff3300 -> red > green) and glow (lookOutline cyan).
+    let combo = bundle
+        .vfx("base/fx/combo", &bundle.read("base/fx/combo").unwrap())
+        .unwrap();
+    assert!(combo.elements[0].color_source.is_some());
+    assert!(combo.elements[1].color_source.is_some());
+    match &combo.elements[0].kind {
+        og_bundle::vfx::VfxKind::Light { color, .. } => {
+            assert!(
+                color[0] > 0.9 && color[1] < 0.1 && color[2] < 0.02,
+                "light color should resolve to palette[0] #ff3300, got {:?}",
+                color
+            );
+        }
+        other => panic!("expected light, got {other:?}"),
+    }
+    match &combo.elements[1].kind {
+        og_bundle::vfx::VfxKind::Glow { color, .. } => {
+            assert!(
+                color[0] < 0.1 && color[1] > 0.8 && color[2] > 0.9 && (color[3] - 0.75).abs() < 1e-4,
+                "glow color should resolve to cyan outline with alpha 0.75, got {:?}",
+                color
+            );
+        }
+        other => panic!("expected glow, got {other:?}"),
+    }
+
+    // 5. Changing the Look invalidates stamps and updates cooked sheet & FX colours.
+    write(
+        "content/look.ts",
+        "import {file,ref} from '@origingame/engine/author';\n\
+         export default file.look({\n\
+           mood:'warm',\n\
+           ArtLine:{width:1,color:'#ff00aa'},\n\
+           ArtPalette:{colors:ref('base/palettes/pal'),accents:[0,1]},\n\
+         });\n",
+    );
+    let report2 = og_cook::cook_project(root, &opts).unwrap();
+    assert!(report2.ok(), "{:?}", report2.errors());
+    let bundle2 = Bundle::open(&root.join("cooked")).unwrap();
+    let tex2 = bundle2
+        .load_texture(&sheet.texture)
+        .unwrap()
+        .to_texture_data()
+        .unwrap();
+    let has_magenta = tex2
+        .rgba
+        .chunks_exact(4)
+        .any(|p| p[3] > 200 && p[0] > 200 && p[1] < 40 && p[2] > 120);
+    assert!(
+        has_magenta,
+        "recooked vfx2d sheet must pick up new magenta #ff00aa outline"
+    );
+    let mat2 = bundle2
+        .effect("base/fx/mat", &bundle2.read("base/fx/mat").unwrap())
+        .unwrap();
+    assert!(
+        mat2.data.color[0] > mat2.data.color[2],
+        "warm mood effect should have red > blue after recook, got {:?}",
+        mat2.data.color
+    );
+}
