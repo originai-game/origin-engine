@@ -1,4 +1,4 @@
-//! Origin Engine navigation (design §2.7): pathfinding on grids and on a
+//! Origin Engine navigation: pathfinding on grids and on a
 //! Detour-grade tiled navmesh (built via `rerecast`), flow fields for crowds,
 //! steering behaviours, and the `og.nav` system that moves agents, all
 //! deterministic (ordered ties, scalar math, the engine's own trigonometry)

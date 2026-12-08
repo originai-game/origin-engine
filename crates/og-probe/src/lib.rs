@@ -1,5 +1,5 @@
 //! Origin Engine `og-probe`: the command channel and the probe, over a world
-//! the host owns (design §3.4; IDL `commands`, `probe`).
+//! the host owns (IDL `commands`, `probe`).
 //!
 //! | item | what it is |
 //! |---|---|
@@ -67,5 +67,7 @@ pub use probe::{
     UiAct, resource_json, served_members, time_json,
 };
 pub use protocol::{DebugView, FrameTelemetry, PROTOCOL_VERSION, ProbeRequest, ProbeResponse};
+#[cfg(feature = "schema")]
+pub use protocol::{ProbeMemberSchema, member_schema};
 #[cfg(not(feature = "publish"))]
 pub use seam5_hooks::{Seam5Facts, TableProbe};

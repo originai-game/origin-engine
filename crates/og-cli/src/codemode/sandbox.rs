@@ -2,16 +2,18 @@
 //!
 //! Enforces strict memory (64 MiB), stack (2 MiB), and wall-clock timeout
 //! (default 30s, max 120s) limits while exposing the synchronous `og` host SDK
-//! backed by [`PersistentProbeClient`] and the typed [`crate::action`] kernel.
+//! backed by [`probe::ProbeClient`] and [`crate::action::dispatch`].
+//!
+//! Async scripts and `export default async () => ...` are fully supported:
+//! QuickJS pending jobs are drained and returned Promises are awaited/unwrapped
+//! (with rejections surfacing as `CODEMODE_RUNTIME_ERROR`).
 
-use crate::action::apply::{ApplyReq, execute_apply};
-use crate::action::cli::invoke_legacy;
-use crate::action::registry::{self, RegisteredAction};
-use crate::action::schema::{SchemaAction, SchemaReq};
-use crate::action::{Action, ActionOutput, ProjectCtx};
-use crate::codemode::probe_client::PersistentProbeClient;
+use crate::action::dispatch::{
+    dispatch_action_json, dispatch_api_search, dispatch_inspect, dispatch_verify,
+};
+use crate::action::{ActionOutput, ProjectCtx};
 use crate::codemode::transpile::ts_to_js;
-use crate::commands::{experiment, game, probe};
+use crate::commands::probe::{self, ProbeClient};
 use crate::output_error::OgCliError;
 use og_core::reflect::source::schemars::{self, JsonSchema};
 use rquickjs::{CatchResultExt, Context, Exception, Function, Module, Runtime};
@@ -62,7 +64,7 @@ pub struct EvalResp {
 
 struct HostState {
     ctx: ProjectCtx,
-    probe: PersistentProbeClient,
+    probe: ProbeClient,
     allow_write: bool,
     confine_root: Option<PathBuf>,
     logs: Vec<String>,
@@ -83,6 +85,20 @@ impl HostState {
         if !self.images.contains(&path) {
             self.images.push(path);
         }
+    }
+
+    fn sub_ctx(&self) -> ProjectCtx {
+        let mut sub = self.ctx.clone();
+        sub.json = true;
+        sub.fields = None;
+        sub
+    }
+
+    fn collect_output(&mut self, out: ActionOutput<Value>) -> Value {
+        for img in out.images {
+            self.push_image(img);
+        }
+        out.data
     }
 
     fn validate_image_path(&self, raw: &str) -> Result<PathBuf, String> {
@@ -116,6 +132,8 @@ impl HostState {
     }
 
     fn dispatch(&mut self, op: &str, args: Value) -> Result<Value, String> {
+        let sub_ctx = self.sub_ctx();
+        let confine = self.confine_root.as_deref();
         match op {
             "probe" => {
                 let method = args
@@ -129,52 +147,10 @@ impl HostState {
                     .and_then(|p| u16::try_from(p).ok());
                 self.probe.call(method, params, port)
             }
-            "game.start" => {
-                let root = self.ctx.require_root().map_err(|e| e.message)?;
-                let port = args
-                    .get("port")
-                    .and_then(Value::as_u64)
-                    .and_then(|p| u16::try_from(p).ok())
-                    .unwrap_or(probe::DEFAULT_PORT);
-                let timeout = args.get("timeout").and_then(Value::as_u64).unwrap_or(30);
-                let headed = args.get("headed").and_then(Value::as_bool).unwrap_or(false);
-                let no_check = args
-                    .get("noCheck")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                let st = game::start(root, port, timeout, !headed, no_check)?;
-                serde_json::to_value(st).map_err(|e| e.to_string())
-            }
-            "game.status" => {
-                let root = self.ctx.require_root().map_err(|e| e.message)?;
-                let port = args
-                    .get("port")
-                    .and_then(Value::as_u64)
-                    .and_then(|p| u16::try_from(p).ok())
-                    .unwrap_or(probe::DEFAULT_PORT);
-                let st = game::status(root, port)?;
-                serde_json::to_value(st).map_err(|e| e.to_string())
-            }
-            "game.logs" => {
-                let root = self.ctx.require_root().map_err(|e| e.message)?;
-                let port = args
-                    .get("port")
-                    .and_then(Value::as_u64)
-                    .and_then(|p| u16::try_from(p).ok())
-                    .unwrap_or(probe::DEFAULT_PORT);
-                let tail = args.get("tail").and_then(Value::as_u64).map(|n| n as usize);
-                let logs = game::logs(root, port, tail)?;
-                serde_json::to_value(logs).map_err(|e| e.to_string())
-            }
-            "game.stop" => {
-                let root = self.ctx.require_root().map_err(|e| e.message)?;
-                let port = args
-                    .get("port")
-                    .and_then(Value::as_u64)
-                    .and_then(|p| u16::try_from(p).ok())
-                    .unwrap_or(probe::DEFAULT_PORT);
-                let stopped = game::stop(root, port)?;
-                serde_json::to_value(stopped).map_err(|e| e.to_string())
+            "game.start" | "game.status" | "game.logs" | "game.stop" => {
+                let out =
+                    dispatch_action_json(op, &sub_ctx, args, confine).map_err(|e| e.message)?;
+                Ok(self.collect_output(out))
             }
             "apply" => {
                 if !self.allow_write {
@@ -183,10 +159,9 @@ impl HostState {
                             .into(),
                     );
                 }
-                let req: ApplyReq = serde_json::from_value(args)
-                    .map_err(|e| format!("invalid apply request: {e}"))?;
-                let out = execute_apply(&self.ctx, req, Some("apply")).map_err(|e| e.message)?;
-                serde_json::to_value(out.data).map_err(|e| e.to_string())
+                let out = dispatch_action_json("apply", &sub_ctx, args, confine)
+                    .map_err(|e| e.message)?;
+                Ok(self.collect_output(out))
             }
             "inspect" => {
                 let target = args
@@ -194,17 +169,9 @@ impl HostState {
                     .and_then(Value::as_str)
                     .ok_or("inspect requires string `target`")?;
                 let inner = args.get("args").cloned().unwrap_or_else(|| json!({}));
-                let action_name = match target {
-                    "doctor" => "doctor".to_string(),
-                    "brief" => "brief".to_string(),
-                    t if t.starts_with("preview_") => {
-                        format!("preview.{}", &t["preview_".len()..])
-                    }
-                    t if t.starts_with("preview.") => t.to_string(),
-                    t if t.starts_with("inspect.") => t.to_string(),
-                    other => format!("inspect.{other}"),
-                };
-                self.call_legacy(&action_name, inner)
+                let out =
+                    dispatch_inspect(&sub_ctx, target, inner, confine).map_err(|e| e.message)?;
+                Ok(self.collect_output(out))
             }
             "verify" => {
                 let mode = args
@@ -212,92 +179,30 @@ impl HostState {
                     .and_then(Value::as_str)
                     .ok_or("verify requires string `mode`")?;
                 let inner = args.get("args").cloned().unwrap_or_else(|| json!({}));
-                if mode == "experiment" {
-                    let req: experiment::ExperimentReq = serde_json::from_value(inner)
-                        .map_err(|e| format!("invalid experiment request: {e}"))?;
-                    let out = experiment::run_experiment(&self.ctx, req).map_err(|e| e.message)?;
-                    return serde_json::to_value(out.data).map_err(|e| e.to_string());
-                }
-                let action_name = match mode {
-                    "replay_record" => "replay.record",
-                    "replay_compare" => "replay.compare",
-                    other => other,
-                };
-                self.call_legacy(action_name, inner)
+                let out = dispatch_verify(&sub_ctx, mode, inner, confine, false)
+                    .map_err(|e| e.message)?;
+                Ok(self.collect_output(out))
             }
             "experiment" => {
-                let req: experiment::ExperimentReq = serde_json::from_value(args)
-                    .map_err(|e| format!("invalid experiment request: {e}"))?;
-                let out = experiment::run_experiment(&self.ctx, req).map_err(|e| e.message)?;
-                serde_json::to_value(out.data).map_err(|e| e.to_string())
+                let out = dispatch_action_json("experiment", &sub_ctx, args, confine)
+                    .map_err(|e| e.message)?;
+                Ok(self.collect_output(out))
             }
             "search" => {
-                let scope = args.get("scope").and_then(Value::as_str).unwrap_or("api");
-                match scope {
-                    "dts" => {
-                        Ok(json!({ "ok": true, "dts": crate::action::schema::og_tools_dts() }))
-                    }
-                    "schema" | "probe" => {
-                        let op = args
-                            .get("op")
-                            .or_else(|| args.get("query"))
-                            .and_then(Value::as_str)
-                            .map(|s| {
-                                if scope == "probe" && !s.starts_with("probe.") {
-                                    format!("probe.{s}")
-                                } else {
-                                    s.to_owned()
-                                }
-                            });
-                        let out = SchemaAction
-                            .run(&self.ctx, SchemaReq { op, dts: false })
-                            .map_err(|e| e.message)?;
-                        Ok(out.data)
-                    }
-                    _ => {
-                        if let Some(entry) = args.get("entry").and_then(Value::as_str) {
-                            let mut map = serde_json::Map::new();
-                            map.insert("entry".into(), json!(entry));
-                            if let Some(k) = args.get("kind") {
-                                map.insert("kind".into(), k.clone());
-                            }
-                            if let Some(all) = args.get("all") {
-                                map.insert("all".into(), all.clone());
-                            }
-                            self.call_legacy("api.show", Value::Object(map))
-                        } else if let Some(query) = args.get("query").and_then(Value::as_str)
-                            && !query.trim().is_empty()
-                        {
-                            let words: Vec<Value> = query
-                                .split_whitespace()
-                                .map(|w| Value::String(w.to_owned()))
-                                .collect();
-                            let mut map = serde_json::Map::new();
-                            map.insert("words".into(), Value::Array(words));
-                            if let Some(k) = args.get("kind") {
-                                map.insert("kind".into(), k.clone());
-                            }
-                            if let Some(lim) = args.get("limit") {
-                                map.insert("limit".into(), lim.clone());
-                            }
-                            self.call_legacy("api.find", Value::Object(map))
-                        } else {
-                            let mut map = serde_json::Map::new();
-                            if let Some(k) = args.get("kind") {
-                                map.insert("kind".into(), k.clone());
-                            }
-                            self.call_legacy("api.list", Value::Object(map))
-                        }
-                    }
+                let map = args.as_object().ok_or("search requires an object")?;
+                if map.contains_key("scope") {
+                    return Err(
+                        "`og.search` searches API docs only; use `og.schema(op?, { dts?, filter? })` for schemas and TypeScript declarations"
+                            .into(),
+                    );
                 }
+                let out = dispatch_api_search(&sub_ctx, map, confine).map_err(|e| e.message)?;
+                Ok(self.collect_output(out))
             }
             "schema" => {
-                let op = args.get("op").and_then(Value::as_str).map(str::to_owned);
-                let dts = args.get("dts").and_then(Value::as_bool).unwrap_or(false);
-                let out = SchemaAction
-                    .run(&self.ctx, SchemaReq { op, dts })
+                let out = dispatch_action_json("schema", &sub_ctx, args, confine)
                     .map_err(|e| e.message)?;
-                Ok(out.data)
+                Ok(self.collect_output(out))
             }
             "attachImage" => {
                 let raw = args
@@ -310,27 +215,6 @@ impl HostState {
             }
             other => Err(format!("unknown host op `{other}`")),
         }
-    }
-
-    fn call_legacy(&mut self, action_name: &str, args: Value) -> Result<Value, String> {
-        let Some(RegisteredAction::Legacy(spec)) = registry::find_by_name(action_name) else {
-            return Err(format!("unknown action `{action_name}`"));
-        };
-        if spec.blocking {
-            return Err(format!(
-                "blocking command `{}` is not allowed in Code Mode",
-                spec.cli_path
-            ));
-        }
-        let mut sub_ctx = self.ctx.clone();
-        sub_ctx.json = true;
-        sub_ctx.fields = None;
-        let out = invoke_legacy(spec, &sub_ctx, args, false, self.confine_root.as_deref())
-            .map_err(|e| e.message)?;
-        for img in out.images {
-            self.push_image(img);
-        }
-        Ok(out.data)
     }
 }
 
@@ -376,11 +260,7 @@ pub fn run_codemode(
 
     let host = Rc::new(RefCell::new(HostState {
         ctx: ctx.clone(),
-        probe: PersistentProbeClient::new(
-            port,
-            Duration::from_millis(timeout_ms),
-            ctx.root.clone(),
-        ),
+        probe: ProbeClient::new(port, Duration::from_millis(timeout_ms), ctx.root.clone()),
         allow_write: req.allow_write,
         confine_root,
         logs: Vec::new(),
@@ -421,11 +301,15 @@ pub fn run_codemode(
             .catch(&qctx)
             .map_err(format_caught)?;
 
-        let result_val: rquickjs::Value<'_> = if transpiled.is_module {
+        let mut result_val: rquickjs::Value<'_> = if transpiled.is_module {
             let module = Module::declare(qctx.clone(), "codemode.js", transpiled.js.as_str())
                 .catch(&qctx)
                 .map_err(format_caught)?;
-            let (evaluated, _promise) = module.eval().catch(&qctx).map_err(format_caught)?;
+            let (evaluated, mod_promise) = module.eval().catch(&qctx).map_err(format_caught)?;
+            mod_promise
+                .finish::<()>()
+                .catch(&qctx)
+                .map_err(format_caught)?;
             if transpiled.has_default_export {
                 let exported: rquickjs::Value<'_> = evaluated
                     .get("default")
@@ -442,12 +326,19 @@ pub fn run_codemode(
                 rquickjs::Value::new_undefined(qctx.clone())
             }
         } else {
-            let val: rquickjs::Value<'_> = qctx
-                .eval(transpiled.js.as_str())
+            qctx.eval(transpiled.js.as_str())
+                .catch(&qctx)
+                .map_err(format_caught)?
+        };
+
+        // Unwrap Promises returned by `async () => ...` or async expressions, draining microtasks.
+        while let Some(promise) = result_val.as_promise().cloned() {
+            result_val = promise
+                .finish::<rquickjs::Value<'_>>()
                 .catch(&qctx)
                 .map_err(format_caught)?;
-            val
-        };
+        }
+        while qctx.execute_pending_job() {}
 
         qctx.globals()
             .set("__og_eval_out", result_val)
@@ -549,8 +440,10 @@ const BOOTSTRAP_JS: &str = r#"
       if (prop in target) return target[prop];
       if (typeof prop !== "string") return undefined;
       const method = toSnake(prop);
-      return function (params) {
-        return invoke("probe", { method: method, params: params || {} });
+      return function (params, port) {
+        var payload = { method: method, params: params || {} };
+        if (port !== undefined) payload.port = port;
+        return invoke("probe", payload);
       };
     }
   });
@@ -572,7 +465,12 @@ const BOOTSTRAP_JS: &str = r#"
       else if (query && typeof query === "object") Object.assign(payload, query);
       return invoke("search", payload);
     },
-    schema: function (op) { return invoke("schema", op ? { op: op } : {}); },
+    schema: function (op, opts) {
+      var payload = Object.assign({}, opts || {});
+      if (typeof op === "string") payload.op = op;
+      else if (op && typeof op === "object") Object.assign(payload, op);
+      return invoke("schema", payload);
+    },
     attachImage: function (path) { return invoke("attachImage", { path: path }); }
   });
 })();

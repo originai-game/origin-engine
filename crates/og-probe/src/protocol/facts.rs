@@ -7,6 +7,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct SpatialFilter {
     pub point: [f32; 3],
@@ -14,6 +22,14 @@ pub struct SpatialFilter {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectParams {
     pub points: Vec<[f32; 3]>,
@@ -35,6 +51,14 @@ pub struct ProjectedPoint {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct UnprojectParams {
     pub screen_px: [f32; 2],
@@ -50,6 +74,14 @@ pub struct UnprojectResult {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct RaycastParams {
     pub origin: [f32; 3],
@@ -76,6 +108,14 @@ pub struct RaycastHit {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum OverlapShape {
     #[serde(rename_all = "camelCase")]
@@ -87,6 +127,14 @@ pub enum OverlapShape {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct OverlapParams {
     pub shape: OverlapShape,
@@ -100,6 +148,14 @@ pub struct OverlapParams {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct EcsQueryParams {
     #[serde(default)]
@@ -135,6 +191,14 @@ pub struct EcsQueryResult {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct EcsDiffParams {
     pub since_tick: u64,
@@ -166,6 +230,14 @@ pub struct EcsDiffResult {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct TraceEventsParams {
     #[serde(default)]
@@ -198,6 +270,14 @@ pub struct TraceEventsResult {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct ClearanceParams {
     pub entity: String,
@@ -227,6 +307,14 @@ pub struct ClearanceResult {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptureStripParams {
     pub every_ticks: u32,
@@ -263,6 +351,14 @@ pub struct CaptureStripResult {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct UiFactsParams {
     #[serde(default)]
@@ -274,6 +370,14 @@ pub struct UiFactsParams {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct WorldSemanticsParams {
     #[serde(default)]
@@ -287,6 +391,14 @@ pub struct WorldSemanticsParams {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(untagged)]
 pub enum WaitCondition {
     /// Wait for a standard `expect` predicate string (e.g. `{ "expect": "entity:player.Health.hp<50" }`).
@@ -302,6 +414,14 @@ pub enum WaitCondition {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct WaitUntilParams {
     pub condition: WaitCondition,
@@ -356,6 +476,14 @@ pub struct TablesResult {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct TableGetParams {
     pub table: String,
@@ -391,6 +519,14 @@ pub struct TableGetResult {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct TablePatchParams {
     pub table: String,

@@ -2,42 +2,12 @@
 
 use og_core::reflect::Schema;
 use og_ecs::World;
-use serde::{Deserialize, Serialize};
+pub(crate) use og_probe::protocol::{ComponentDelta, EcsDiffParams, EcsDiffResult};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// Maximum historical ticks retained per engine for [`EcsDiffTracker`].
 const DIFF_HISTORY_TICKS: usize = 64;
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct EcsDiffParams {
-    pub since_tick: u64,
-    #[serde(default)]
-    pub components: Vec<String>,
-    pub limit: Option<u32>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ComponentDelta {
-    pub entity: String,
-    pub component: String,
-    pub changed_fields: Vec<String>,
-    pub current: Value,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct EcsDiffResult {
-    pub from_tick: u64,
-    pub to_tick: u64,
-    pub spawned: Vec<String>,
-    pub despawned: Vec<String>,
-    pub modified: Vec<ComponentDelta>,
-    pub resources_modified: Vec<String>,
-    pub truncated: bool,
-}
 
 #[derive(Clone, Debug)]
 struct TickCheckpoint {

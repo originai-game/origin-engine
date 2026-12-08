@@ -94,9 +94,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         cmd.arg("--root").arg(&p.root);
     }
     // The repros replay in a fresh `og run` of this binary.
-    if let Ok(exe) = std::env::current_exe() {
-        cmd.env("OG_EXPLORE_OG", exe);
-    }
+    cmd.env("OG_EXPLORE_OG", crate::action::cli::og_executable());
     match cmd.status() {
         Ok(s) => match s.code() {
             Some(c) => ExitCode::from(c.clamp(0, 255) as u8),

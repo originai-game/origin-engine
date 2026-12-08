@@ -1,5 +1,5 @@
 //! The shell's input ring: the SharedArrayBuffer the main thread writes page
-//! input into and the engine Worker drains once per frame (design §2.2;
+//! input into and the engine Worker drains once per frame (
 //! written by `packages/engine/src/web/input.ts`, whose layout this module
 //! decodes and must match).
 //!

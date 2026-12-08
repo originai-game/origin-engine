@@ -64,6 +64,14 @@ pub struct PassTimingFact {
 
 /// Query parameters for `og-probe` `frame_telemetry` RPC.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct FrameTelemetryParams {
     #[serde(default)]

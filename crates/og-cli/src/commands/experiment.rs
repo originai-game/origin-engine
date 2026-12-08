@@ -7,7 +7,7 @@
 
 use crate::action::cli::og_executable;
 use crate::action::{Action, ActionOutput, ProjectCtx, Scope};
-use crate::codemode::probe_client::PersistentProbeClient;
+use crate::commands::probe::ProbeClient;
 use crate::output_error::OgCliError;
 use og_core::reflect::source::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -60,6 +60,9 @@ pub struct ExperimentReq {
     /// Optional fixed-step advance budget after commands (default 60).
     #[serde(default)]
     pub max_ticks: Option<u64>,
+    /// Optional early-stop `wait_until` condition (`{ expect: "..." }` or `{ event: "..." }`).
+    #[serde(default)]
+    pub wait_until: Option<Value>,
     /// Parallel worker limit (defaults to min(available_parallelism, 4)).
     #[serde(default)]
     pub jobs: Option<usize>,
@@ -213,6 +216,7 @@ pub fn run_experiment(
     let exe = og_executable();
     let commands = req.commands.clone();
     let reads = req.reads.clone();
+    let wait_until = req.wait_until.clone();
 
     std::thread::scope(|scope| {
         for _ in 0..jobs {
@@ -222,6 +226,7 @@ pub fn run_experiment(
             let exe = exe.clone();
             let commands = commands.clone();
             let reads = reads.clone();
+            let wait_until = wait_until.clone();
             scope.spawn(move || {
                 loop {
                     let next = {
@@ -231,8 +236,16 @@ pub fn run_experiment(
                     let Some((vi, si, variant, seed)) = next else {
                         break;
                     };
-                    let outcome =
-                        run_one_seed(&exe, &root, &variant, seed, &commands, &reads, max_ticks);
+                    let outcome = run_one_seed(
+                        &exe,
+                        &root,
+                        &variant,
+                        seed,
+                        &commands,
+                        &reads,
+                        max_ticks,
+                        wait_until.as_ref(),
+                    );
                     results
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
@@ -291,6 +304,7 @@ fn allocate_ephemeral_port() -> Result<u16, String> {
     Ok(port)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_one_seed(
     exe: &Path,
     root: &Path,
@@ -299,8 +313,11 @@ fn run_one_seed(
     commands: &str,
     reads: &[String],
     max_ticks: u64,
+    wait_until: Option<&Value>,
 ) -> SeedRunOutcome {
-    match run_one_seed_inner(exe, root, variant, seed, commands, reads, max_ticks) {
+    match run_one_seed_inner(
+        exe, root, variant, seed, commands, reads, max_ticks, wait_until,
+    ) {
         Ok(outcome) => outcome,
         Err(err) => SeedRunOutcome {
             seed,
@@ -315,6 +332,7 @@ fn run_one_seed(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_one_seed_inner(
     exe: &Path,
     root: &Path,
@@ -323,6 +341,7 @@ fn run_one_seed_inner(
     commands: &str,
     reads: &[String],
     max_ticks: u64,
+    wait_until: Option<&Value>,
 ) -> Result<SeedRunOutcome, String> {
     let port = allocate_ephemeral_port()?;
     let mut cmd = Command::new(exe);
@@ -345,7 +364,7 @@ fn run_one_seed_inner(
         .map_err(|e| format!("failed to spawn headless game: {e}"))?;
     let mut guard = ChildGuard(Some(child));
 
-    let mut client = PersistentProbeClient::new(port, Duration::from_secs(15), Some(root.into()));
+    let mut client = ProbeClient::new(port, Duration::from_secs(15), Some(root.into()));
 
     // Wait for probe readiness.
     let deadline = Instant::now() + Duration::from_secs(60);
@@ -393,7 +412,14 @@ fn run_one_seed_inner(
     if !commands.trim().is_empty() {
         client.call("commands", json!({ "script": commands }), None)?;
     }
-    if max_ticks > 0 {
+    if let Some(condition) = wait_until {
+        let cap = u32::try_from(max_ticks).unwrap_or(u32::MAX).max(1);
+        let _ = client.call(
+            "wait_until",
+            json!({ "condition": condition, "maxTicks": cap }),
+            None,
+        )?;
+    } else if max_ticks > 0 {
         let _ = client.call("advance", json!({ "steps": max_ticks }), None);
     }
 
@@ -401,7 +427,15 @@ fn run_one_seed_inner(
     let mut read_values = Vec::with_capacity(reads.len());
     for target in reads {
         if let Ok(val) = client.call("get", json!({ "target": target }), None) {
-            read_values.push((target.as_str(), val));
+            // `probe.get` returns `{ ok: true, value: <v> }` (or `{ ok: false, reason }`).
+            // Unwrap the envelope so metrics record under `<target>` rather than `<target>.value` / `<target>.ok`.
+            if let Some(ok) = val.get("ok").and_then(Value::as_bool) {
+                if ok && let Some(inner) = val.get("value") {
+                    read_values.push((target.as_str(), inner.clone()));
+                }
+            } else {
+                read_values.push((target.as_str(), val));
+            }
         }
     }
     let assertions = client

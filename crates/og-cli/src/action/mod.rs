@@ -7,6 +7,7 @@
 
 pub mod apply;
 pub mod cli;
+pub mod dispatch;
 pub mod fields;
 pub mod registry;
 pub mod schema;

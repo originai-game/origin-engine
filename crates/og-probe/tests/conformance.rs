@@ -1,10 +1,8 @@
 //! Current probe conformance through the transport-free JSON entry: every
-//! member, every refusal rule, every malformed-call code, as
-//! `origin/packages/contracts/src/probe.ts` and `engine/docs/probe-wire.md`
-//! fix them. A refusal is `result: false` or `result: null`; `error` is only
-//! for a malformed call (-32700, -32600, -32602), an unknown method (-32601)
-//! or a fault (-32603). The whole exchange is written to
-//! `$CARGO_TARGET_TMPDIR/conformance-transcript.json`.
+//! member, every refusal rule, every malformed-call code. A refusal is
+//! `result: false` or `result: null`; `error` is only for a malformed call
+//! (-32700, -32600, -32602), an unknown method (-32601) or a fault (-32603).
+//! The whole exchange is written to `$CARGO_TARGET_TMPDIR/conformance-transcript.json`.
 #![cfg(not(feature = "publish"))]
 
 use crate::support;
@@ -722,4 +720,33 @@ fn dump_forwards_id_and_args_to_parameterized_subsystem_handlers() {
             "data": { "entity": "player", "args": ["player", "blackboard"] }
         })
     );
+}
+
+#[cfg(feature = "schema")]
+#[test]
+fn member_schema_covers_every_member_and_emits_typescript() {
+    for &method in MEMBERS {
+        let info = og_probe::member_schema(method)
+            .unwrap_or_else(|| panic!("missing member_schema for `{method}`"));
+        assert_eq!(info.method, method);
+        assert!(
+            !info.summary.trim().is_empty(),
+            "empty summary for `{method}`"
+        );
+        if !info.takes_no_params {
+            let type_name = format!("Probe_{method}_Params");
+            let ts = og_core::reflect::source::typescript(&info.params_schema, &type_name)
+                .unwrap_or_else(|e| {
+                    panic!(
+                        "og_core::reflect::source::typescript failed for `{method}`: {e}\nschema={}",
+                        info.params_schema
+                    )
+                });
+            assert!(
+                ts.contains(&format!("export type {type_name}")),
+                "unexpected TS output for `{method}`: {ts}"
+            );
+        }
+    }
+    assert!(og_probe::member_schema("nonexistent_probe_rpc").is_none());
 }

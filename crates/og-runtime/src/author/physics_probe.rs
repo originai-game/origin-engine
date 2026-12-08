@@ -12,89 +12,10 @@ use og_physics::{
     OverlapDesc, QueryFilter, RaycastAllDesc, RaycastDesc, SHAPE_BOX, SHAPE_CAPSULE, SHAPE_SPHERE,
     ShapeDesc,
 };
-use serde::{Deserialize, Serialize};
-
-/// Parameters for the Seam 5 `clearance` read-only probe.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ClearanceParams {
-    pub entity: String,
-    pub max_probe_distance: Option<f32>,
-}
-
-/// One active penetrating contact involving the probed entity.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct PenetrationFact {
-    pub other_entity: String,
-    pub depth_m: f32,
-    pub point: [f32; 3],
-    pub normal: [f32; 3],
-}
-
-/// Pure objective spatial alignment and ground-clearance facts for an entity.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ClearanceResult {
-    pub entity: String,
-    pub collider_world_aabb: Option<[[f32; 3]; 2]>,
-    pub visual_mesh_world_aabb: Option<[[f32; 3]; 2]>,
-    /// Signed distance from the collider bottom to the nearest supporting
-    /// surface below (positive = airborne, 0 = flush, negative = penetrating).
-    pub ground_clearance_m: Option<f32>,
-    pub ground_entity: Option<String>,
-    /// Signed delta `collider_min_y - visual_mesh_min_y` in metres.
-    pub collider_vs_mesh_bottom_delta_m: Option<f32>,
-    pub penetrating_contacts: Vec<PenetrationFact>,
-}
-
-/// Parameters for the Seam 5 `raycast` read-only probe.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RaycastParams {
-    pub origin: [f32; 3],
-    pub dir: [f32; 3],
-    pub max_distance: f32,
-    pub layer_mask: Option<u32>,
-    pub include_sensors: Option<bool>,
-    pub max_hits: Option<u32>,
-}
-
-/// One hit returned by [`raycast_probe`].
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RaycastHitFact {
-    pub entity: String,
-    pub collider_index: u32,
-    pub distance: f32,
-    pub point: [f32; 3],
-    pub normal: [f32; 3],
-    pub sensor: bool,
-    pub layer: u32,
-}
-
-/// Query shape for [`overlap_probe`].
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub(crate) enum OverlapShape {
-    #[serde(rename_all = "camelCase")]
-    Sphere { radius: f32 },
-    #[serde(rename_all = "camelCase")]
-    Box { half_extents: [f32; 3] },
-    #[serde(rename_all = "camelCase")]
-    Capsule { half_height: f32, radius: f32 },
-}
-
-/// Parameters for the Seam 5 `overlap` read-only probe.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct OverlapParams {
-    pub shape: OverlapShape,
-    pub position: [f32; 3],
-    pub rotation: Option<[f32; 4]>,
-    pub layer_mask: Option<u32>,
-    pub include_sensors: Option<bool>,
-}
+pub(crate) use og_probe::protocol::{
+    ClearanceParams, ClearanceResult, OverlapParams, OverlapShape, PenetrationFact, RaycastHit,
+    RaycastParams,
+};
 
 fn entity_label(world: &World, bits: u64) -> String {
     let e = Entity::from_bits(bits);
@@ -295,7 +216,7 @@ pub(crate) fn raycast_probe(
     engine_id: u32,
     world: &World,
     params: &RaycastParams,
-) -> Result<Vec<RaycastHitFact>, String> {
+) -> Result<Vec<RaycastHit>, String> {
     let eng = engine(engine_id)?;
     let Some(phys) = eng.state.borrow().physics.clone() else {
         return Ok(Vec::new());
@@ -333,7 +254,7 @@ pub(crate) fn raycast_probe(
         .map(|h| {
             let bits = h.entity.to_bits();
             let meta = colliders.iter().find(|c| c.entity == bits);
-            RaycastHitFact {
+            RaycastHit {
                 entity: entity_label(world, bits),
                 collider_index: meta.map_or(0, |c| c.index),
                 distance: h.distance,

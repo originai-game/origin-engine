@@ -137,7 +137,8 @@ fn probe_ready(port: u16) -> Option<(Option<u64>, Option<String>)> {
         return None;
     }
     let build = hello
-        .pointer("/result/engineBuild")
+        .pointer("/result/hostBuildId")
+        .or_else(|| hello.pointer("/result/build"))
         .and_then(|v| v.as_str())
         .map(str::to_owned);
     let tick = probe::call_with_timeout(port, "tick", json!({}), Duration::from_millis(400))
@@ -210,7 +211,7 @@ pub fn start(
         .map_err(|e| format!("{}: {e}", log_file.display()))?;
     let log_err = log_out.try_clone().map_err(|e| e.to_string())?;
 
-    let exe = std::env::current_exe().map_err(|e| format!("cannot locate og binary: {e}"))?;
+    let exe = crate::action::cli::og_executable();
     let mut cmd = Command::new(exe);
     cmd.arg("run")
         .arg(&root)

@@ -21,6 +21,8 @@ gltf = ["dep:gltf"]
 # What a module's entry points reach of the shared shading (reach.rs):
 # og-render's capability table and `og check`, never the runtime.
 reach = ["dep:naga"]
+# JSON Schema derivation for tooling (`og-cli` / `og-probe/schema`), never runtime/wasm.
+schema = ["og-core/source"]
 
 [dependencies]
 # Reflection: StandardMaterial's schema is og-core's.

@@ -1,4 +1,4 @@
-//! Origin Engine motion generation (design §2.7, planned): a pose-conditioned
+//! Origin Engine motion generation: a pose-conditioned
 //! humanoid motion model, a student distilled from NVIDIA MotionBricks.
 //!
 //! Given each character's four most recent poses and one to four target

@@ -76,8 +76,13 @@ for (const doc of docs) {
 }
 
 // Citations (`docs/<doc>.md §Section`, `<doc> §2.4`, `AGENTS.md §Ownership`),
-// also split across comment lines: a doc that does not exist fails.
-const DOCS = new Set(tracked.filter(p => /^docs\/[^/]+\.md$/.test(p)).map(p => p.slice(5, -3)));
+// also split across comment lines: a doc that does not exist fails, including
+// bare parenthetical citations to retired manuals removed from `docs/`.
+const RETIRED_DOCS = ["design", "ui", "art", "ci", "release", "web-export"];
+const DOCS = new Set([
+  ...RETIRED_DOCS,
+  ...tracked.filter(p => /^docs\/[^/]+\.md$/.test(p)).map(p => p.slice(5, -3)),
+]);
 const cite = /(?<![\w/.-])((?:\.\.\/)*(?:docs\/)?[\w-]+)(\.md)?`?\)? ?§ ?(?=([^§]{0,120}))/g;
 const citing = git("grep", "-lI", "§", "--", ".", ":!third_party", ":!packages/engine/changelog.json").split("\n").filter(Boolean);
 for (const file of citing) {

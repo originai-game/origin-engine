@@ -106,6 +106,18 @@ pub enum ApplyOp {
         #[serde(default)]
         unset: bool,
     },
+    /// Append a scatter pin edit (`pinAt` or `pinArea`) to a scatter content declaration.
+    PinScatter {
+        id: String,
+        #[serde(default)]
+        pin_at: Option<String>,
+        #[serde(default)]
+        pin_area: Option<String>,
+        #[serde(default)]
+        within: Option<f64>,
+        #[serde(default)]
+        clear: Option<f64>,
+    },
     /// Import raw binary media (PNG/GLB/WAV/MP4/GIF...) into assets/ + checked content declarations.
     ImportAsset {
         paths: Vec<String>,
@@ -238,9 +250,23 @@ enum PatchOutcome {
     Diagnostic(og_author::generator::source::Diagnostic),
 }
 
-fn target_file(root: &Path, project: &source_project::Project, id: &str) -> Result<String, String> {
+fn target_file(
+    root: &Path,
+    project: &source_project::Project,
+    plan: &Plan,
+    id: &str,
+) -> Result<String, String> {
     if id == "project" {
         return Ok("project.ts".into());
+    }
+    if let Ok(candidate) = paths::content_file(project, id)
+        && let Some(change) = plan.get(&candidate)
+    {
+        return if change.after.is_some() {
+            Ok(candidate)
+        } else {
+            Err(format!("content ID {id} was removed earlier in this batch"))
+        };
     }
     let index = source_index::Index::open(root, project).map_err(|e| e.to_string())?;
     index
@@ -248,6 +274,18 @@ fn target_file(root: &Path, project: &source_project::Project, id: &str) -> Resu
         .get(id)
         .map(|e| e.file.clone())
         .ok_or_else(|| format!("unknown content ID {id}"))
+}
+
+fn plan_text_overrides(plan: &Plan) -> BTreeMap<String, String> {
+    let mut overrides = BTreeMap::new();
+    for (file, change) in plan.iter() {
+        if let Some(bytes) = &change.after
+            && let Ok(text) = std::str::from_utf8(bytes)
+        {
+            overrides.insert(file.clone(), text.to_owned());
+        }
+    }
+    overrides
 }
 
 fn apply_source_patch(
@@ -456,7 +494,7 @@ pub fn execute_apply(
                         ));
                     }
                 };
-                let file = target_file(root, &project, &table)
+                let file = target_file(root, &project, &plan, &table)
                     .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
                 let text = transaction::text(&plan, root, &file)
                     .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
@@ -497,7 +535,8 @@ pub fn execute_apply(
                         ));
                     }
                 };
-                let documents = prefab::documents(root, &BTreeMap::new())
+                let overrides = plan_text_overrides(&plan);
+                let documents = prefab::documents(root, &overrides)
                     .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
                 let doc = documents.get(&scene).ok_or_else(|| {
                     OgCliError::new(
@@ -579,10 +618,71 @@ pub fn execute_apply(
                         ));
                     }
                 };
-                let file = target_file(root, &project, &id)
+                let file = target_file(root, &project, &plan, &id)
                     .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
                 if let PatchOutcome::Diagnostic(diag) =
                     apply_source_patch(&mut plan, root, &file, &pointer, effective)
+                        .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?
+                {
+                    return Ok(
+                        ActionOutput::new(ApplyResp::source_diagnostic(diag)).with_exit_code(1)
+                    );
+                }
+                ids.push(id);
+            }
+            ApplyOp::PinScatter {
+                id,
+                pin_at,
+                pin_area,
+                within,
+                clear,
+            } => {
+                if pin_at.is_some() == pin_area.is_some() {
+                    return Err(OgCliError::new(
+                        "CLI_INVALID_ARGS",
+                        "pinScatter requires exactly one of `pinAt` or `pinArea`",
+                    ));
+                }
+                if pin_area.is_some() && within.is_some() {
+                    return Err(OgCliError::new(
+                        "CLI_INVALID_ARGS",
+                        "`within` only applies to `pinAt`",
+                    ));
+                }
+                let file = target_file(root, &project, &plan, &id)
+                    .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
+                let text = transaction::text(&plan, root, &file)
+                    .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
+                transaction::put(&mut plan, root, &file, Some(text.as_bytes().to_vec()), true)
+                    .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
+                let within_str = within.map(|v| v.to_string());
+                let clear_str = clear.map(|v| v.to_string());
+                let edit = crate::gen_preview::pin_edit(
+                    root,
+                    &id,
+                    pin_at.as_deref(),
+                    pin_area.as_deref(),
+                    within_str.as_deref(),
+                    clear_str.as_deref(),
+                )
+                .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
+                let source = Source::new(&file, &text);
+                let (pointer, value) = match source
+                    .field("/edits")
+                    .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e.to_string()))?
+                    .value
+                {
+                    Some(Value::Array(edits)) => (format!("/edits/{}", edits.len()), edit),
+                    Some(_) => {
+                        return Err(OgCliError::new(
+                            "CLI_SOURCE_ERROR",
+                            format!("{file}: edits is not a literal list"),
+                        ));
+                    }
+                    None => ("/edits".into(), json!([edit])),
+                };
+                if let PatchOutcome::Diagnostic(diag) =
+                    apply_source_patch(&mut plan, root, &file, &pointer, Some(value))
                         .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?
                 {
                     return Ok(
@@ -838,8 +938,20 @@ pub fn execute_apply(
         return Ok(ActionOutput::new(resp));
     }
 
-    let files = transaction::commit(root, &plan, req.cook)
-        .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
+    let files = match transaction::commit(root, &plan, req.cook) {
+        Ok(files) => files,
+        Err(err) if !err.diagnostics.is_empty() => {
+            let mut resp =
+                ApplyResp::success(kind_label, Vec::new(), Vec::new(), Vec::new(), false);
+            resp.ok = false;
+            resp.code = Some("CLI_CHECK_FAILED".into());
+            resp.error = Some(err.message);
+            resp.validated = Some(false);
+            resp.diagnostics = Some(err.diagnostics);
+            return Ok(ActionOutput::new(resp).with_exit_code(1));
+        }
+        Err(err) => return Err(OgCliError::new("CLI_SOURCE_ERROR", err.message)),
+    };
     if let Ok(candidate) = source_project::Project::open(root)
         && let Ok(index) = source_index::Index::open(root, &candidate)
     {
@@ -1113,7 +1225,27 @@ impl Action for SetAction {
 
     fn run(&self, ctx: &ProjectCtx, req: SetReq) -> Result<ActionOutput<ApplyResp>, OgCliError> {
         if req.pin_at.is_some() || req.pin_area.is_some() {
-            return run_scatter_pin(ctx, req);
+            if req.unset || req.values.len() != 1 {
+                return Err(OgCliError::new(
+                    "CLI_INVALID_ARGS",
+                    "pin requires one scatter ID and no --unset",
+                ));
+            }
+            return execute_apply(
+                ctx,
+                ApplyReq {
+                    ops: vec![ApplyOp::PinScatter {
+                        id: req.values[0].clone(),
+                        pin_at: req.pin_at,
+                        pin_area: req.pin_area,
+                        within: req.within,
+                        clear: req.clear,
+                    }],
+                    dry_run: ctx.dry_run,
+                    cook: req.cook,
+                },
+                Some("set"),
+            );
         }
         let mut ops = Vec::new();
         if let Some(batch) = req.batch {
@@ -1276,90 +1408,6 @@ impl Action for SetAction {
             Some("set"),
         )
     }
-}
-
-fn run_scatter_pin(ctx: &ProjectCtx, req: SetReq) -> Result<ActionOutput<ApplyResp>, OgCliError> {
-    if req.unset || req.values.len() != 1 {
-        return Err(OgCliError::new(
-            "CLI_INVALID_ARGS",
-            "pin requires one scatter ID and no --unset",
-        ));
-    }
-    if req.pin_at.is_some() == req.pin_area.is_some() {
-        return Err(OgCliError::new(
-            "CLI_INVALID_ARGS",
-            "give exactly one of --pin-at and --pin-area",
-        ));
-    }
-    if req.pin_area.is_some() && req.within.is_some() {
-        return Err(OgCliError::new(
-            "CLI_INVALID_ARGS",
-            "--within only applies to --pin-at",
-        ));
-    }
-    let root = ctx.require_root()?;
-    let id = &req.values[0];
-    let project = source_project::Project::open(root)
-        .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e.to_string()))?;
-    let file =
-        target_file(root, &project, id).map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
-    let mut plan = Plan::new();
-    let text = transaction::text(&plan, root, &file)
-        .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
-    transaction::put(&mut plan, root, &file, Some(text.as_bytes().to_vec()), true)
-        .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
-    let within_str = req.within.map(|v| v.to_string());
-    let clear_str = req.clear.map(|v| v.to_string());
-    let edit = crate::gen_preview::pin_edit(
-        root,
-        id,
-        req.pin_at.as_deref(),
-        req.pin_area.as_deref(),
-        within_str.as_deref(),
-        clear_str.as_deref(),
-    )
-    .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
-    let source = Source::new(&file, &text);
-    let (pointer, value) = match source
-        .field("/edits")
-        .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e.to_string()))?
-        .value
-    {
-        Some(Value::Array(edits)) => (format!("/edits/{}", edits.len()), edit),
-        Some(_) => {
-            return Err(OgCliError::new(
-                "CLI_SOURCE_ERROR",
-                format!("{file}: edits is not a literal list"),
-            ));
-        }
-        None => ("/edits".into(), json!([edit])),
-    };
-    if let PatchOutcome::Diagnostic(diag) =
-        apply_source_patch(&mut plan, root, &file, &pointer, Some(value))
-            .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?
-    {
-        return Ok(ActionOutput::new(ApplyResp::source_diagnostic(diag)).with_exit_code(1));
-    }
-    if ctx.dry_run {
-        let mut resp = ApplyResp::success(
-            Some("set"),
-            vec![id.clone()],
-            plan.planned_files(),
-            Vec::new(),
-            false,
-        );
-        resp.dry_run = Some(true);
-        return Ok(ActionOutput::new(resp));
-    }
-    let files = transaction::commit(root, &plan, req.cook)
-        .map_err(|e| OgCliError::new("CLI_SOURCE_ERROR", e))?;
-    Ok(ActionOutput::new(ApplyResp::success(
-        Some("set"),
-        vec![id.clone()],
-        files,
-        Vec::new(),
-        req.cook,
-    )))
 }
 
 fn read_input_source(ctx: &ProjectCtx, file: &str) -> Result<String, OgCliError> {

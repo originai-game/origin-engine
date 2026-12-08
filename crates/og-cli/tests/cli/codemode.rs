@@ -130,3 +130,40 @@ fn codemode_enforces_timeout_memory_limit_and_write_gate() {
     assert_eq!(val["ok"], false);
     assert_eq!(val["error"]["code"], "SANDBOX_WRITE_DISABLED", "{val}");
 }
+
+/// Code Mode awaits returned Promises (`export default async () => ...`) and surfaces rejections.
+#[test]
+fn codemode_unwraps_promises_and_surfaces_rejections() {
+    let resolved = og()
+        .args([
+            "eval",
+            "export default async () => { const x = await Promise.resolve(41); return { answer: x + 1 }; };",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(resolved.status.success(), "{}", text(&resolved));
+    let val: Value = serde_json::from_slice(&resolved.stdout).unwrap();
+    assert_eq!(val["ok"], true, "{val}");
+    assert_eq!(val["value"]["answer"], 42, "{val}");
+
+    let rejected = og()
+        .args([
+            "eval",
+            "export default async () => { throw new Error('boom-async'); };",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(!rejected.status.success(), "{}", text(&rejected));
+    let err: Value = serde_json::from_slice(&rejected.stdout).unwrap();
+    assert_eq!(err["ok"], false, "{err}");
+    assert_eq!(err["error"]["code"], "CODEMODE_RUNTIME_ERROR", "{err}");
+    assert!(
+        err["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("boom-async"),
+        "{err}"
+    );
+}

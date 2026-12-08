@@ -14,6 +14,8 @@ ws = ["dep:tungstenite"]
 # A published game: only hello, tick, state, pick, entity, input and capture answer;
 # every other member is -32601, as if it did not exist.
 publish = []
+# JSON Schema derivation for `og-cli` (`og schema` / Code Mode `og-tools.d.ts`).
+schema = ["og-core/source", "og-render-data/schema"]
 
 [dependencies]
 og-api = { path = "../og-api" }

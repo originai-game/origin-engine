@@ -169,18 +169,41 @@ pub(crate) fn remove_tree(
     Ok(files)
 }
 
-pub(crate) fn validate(root: &Path) -> Result<(), String> {
+pub(crate) struct CommitError {
+    pub message: String,
+    pub diagnostics: Vec<serde_json::Value>,
+}
+
+impl From<String> for CommitError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            diagnostics: Vec::new(),
+        }
+    }
+}
+
+pub(crate) fn validate(root: &Path) -> Result<(), CommitError> {
     // Use the same structural and TypeScript gate as run/build/test, inside
     // the source transaction so a rejected install restores every source.
-    let package = crate::project::engine_package(Some(root)).ok_or(crate::project::NO_ENGINE)?;
-    let report = crate::check::gate(&crate::project::Project::open(root)?, &package, false)?;
+    let package = crate::project::engine_package(Some(root))
+        .ok_or_else(|| CommitError::from(crate::project::NO_ENGINE.to_string()))?;
+    let project = crate::project::Project::open(root)?;
+    let report = crate::check::gate(&project, &package, false)?;
     if report.ok() {
         Ok(())
     } else {
-        Err(format!(
-            "{} error(s) in the check with this change; nothing written",
-            report.diagnostics.len()
-        ))
+        let diagnostics = report.json()["diagnostics"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        Err(CommitError {
+            message: format!(
+                "{} error(s) in the check with this change; nothing written",
+                report.diagnostics.len()
+            ),
+            diagnostics,
+        })
     }
 }
 
@@ -254,16 +277,27 @@ fn write(
 }
 
 /// Compare the entire read set under the same lock as inspector source edits.
-/// Rollback restores original bytes if validation or the optional cook rejects.
-pub(crate) fn commit(root: &Path, plan: &Plan, cook: bool) -> Result<Vec<String>, String> {
-    apply(root, plan, |root| {
-        validate(root)?;
+/// Rollback restores original bytes if validation or the optional cook rejects,
+/// preserving structured check diagnostics on failure.
+pub(crate) fn commit(root: &Path, plan: &Plan, cook: bool) -> Result<Vec<String>, CommitError> {
+    let mut validation_diagnostics: Vec<serde_json::Value> = Vec::new();
+    let res = apply(root, plan, |root| {
+        if let Err(err) = validate(root) {
+            validation_diagnostics = err.diagnostics;
+            return Err(err.message);
+        }
         if cook {
             crate::cook::cook(root, 0, false)?;
         }
         Ok(())
-    })
-    .map(|(files, ())| files)
+    });
+    match res {
+        Ok((files, ())) => Ok(files),
+        Err(message) => Err(CommitError {
+            message,
+            diagnostics: validation_diagnostics,
+        }),
+    }
 }
 
 pub(crate) struct Removal {

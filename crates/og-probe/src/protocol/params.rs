@@ -11,6 +11,14 @@ use og_render_data::DebugView;
 
 /// Handshake request aligned with `og-build-id` (`HOST_BUILD_ID` + optional `SIM_ABI_ID`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct HelloParams {
     pub host_build_id: String,
@@ -34,6 +42,14 @@ pub struct HelloResult {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct PickParams {
     pub x: f32,
@@ -41,18 +57,42 @@ pub struct PickParams {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct EntityParams {
     pub id: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct InputParams {
     pub event: Value,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct ScreenRegion {
     pub x: f32,
@@ -62,6 +102,14 @@ pub struct ScreenRegion {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptureParams {
     #[serde(default)]
@@ -81,6 +129,14 @@ pub struct CaptureParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct AdvanceParams {
     pub steps: u64,
@@ -88,6 +144,14 @@ pub struct AdvanceParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct RunProgramParams {
     /// Steps in `{ method, params }` or `{ op, ... }` form.
@@ -105,6 +169,14 @@ fn default_true() -> bool {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadParams {
     #[serde(default)]
@@ -113,6 +185,14 @@ pub struct ReadParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct SetParams {
     pub target: String,
@@ -121,6 +201,14 @@ pub struct SetParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct PatchParams {
     pub id: String,
@@ -130,6 +218,14 @@ pub struct PatchParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct GetParams {
     pub target: String,
@@ -137,6 +233,14 @@ pub struct GetParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct ExpectParams {
     pub what: String,
@@ -144,6 +248,14 @@ pub struct ExpectParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct AssertionsParams {
     #[serde(default)]
@@ -152,6 +264,14 @@ pub struct AssertionsParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct LogsParams {
     #[serde(default)]
@@ -160,6 +280,14 @@ pub struct LogsParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct DescribeParams {
     #[serde(default)]
@@ -168,6 +296,14 @@ pub struct DescribeParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct MarksParams {
     #[serde(default)]
@@ -186,6 +322,14 @@ pub struct MarksParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct VisibleParams {
     pub id: String,
@@ -193,6 +337,14 @@ pub struct VisibleParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct UiTreeParams {
     #[serde(default)]
@@ -201,6 +353,14 @@ pub struct UiTreeParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct UiActParams {
     pub target: String,
@@ -211,17 +371,19 @@ pub struct UiActParams {
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
-    pub text: Option<String>,
-    #[serde(default)]
     pub to: Option<String>,
-    #[serde(default)]
-    pub amount: Option<f64>,
-    #[serde(default)]
-    pub duration_ms: Option<u32>,
 }
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct ListenParams {
     #[serde(default)]
@@ -230,6 +392,14 @@ pub struct ListenParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptureViewsParams {
     pub views: Vec<Value>,
@@ -243,6 +413,14 @@ pub struct CaptureViewsParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct SweepParams {
     pub id: String,
@@ -257,11 +435,27 @@ pub struct SweepParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapshotParams {}
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreParams {
     pub id: String,
@@ -269,11 +463,27 @@ pub struct RestoreParams {
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct TimelineParams {}
 
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct CommandsParams {
     pub script: String,
@@ -282,6 +492,14 @@ pub struct CommandsParams {
 /// Uniform dump request forwarding `id` and `args` to all registered `dump_<what>` handlers.
 #[cfg(not(feature = "publish"))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 pub struct DumpParams {
     pub what: String,

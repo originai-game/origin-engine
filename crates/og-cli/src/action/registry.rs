@@ -119,22 +119,14 @@ impl Action for ProbeAction {
             return Err(OgCliError::new("PROBE_RPC_ERROR", msg).with_context(err.clone()));
         }
         let mut result = answer.get("result").cloned().unwrap_or(Value::Null);
-        let has_binary = result.get("png").is_some()
-            || result.get("wav").is_some()
-            || (matches!(req.method.as_str(), "capture_views" | "sweep")
-                && result.get("frames").is_some());
-        let mut images = Vec::new();
-        if has_binary {
-            let dest = match req.out.as_deref() {
-                Some(o) => ctx.resolve_caller_path(o),
-                None => {
-                    let tick = result.get("tick").and_then(|v| v.as_u64());
-                    probe::default_capture_path(ctx.root.as_deref(), &req.method, tick)
-                }
-            };
-            images = probe::extract_binaries(&req.method, &mut result, &dest)
-                .map_err(|e| OgCliError::new("PROBE_IO_ERROR", e))?;
-        }
+        let out_override = req.out.as_deref().map(|o| ctx.resolve_caller_path(o));
+        let images = probe::extract_binaries_if_present(
+            &req.method,
+            &mut result,
+            out_override.as_deref(),
+            ctx.root.as_deref(),
+        )
+        .map_err(|e| OgCliError::new("PROBE_IO_ERROR", e))?;
         let human = serde_json::to_string_pretty(&result).unwrap_or_default();
         let data = if ctx.json {
             let refused = probe::is_refusal(&req.method, &result);
@@ -561,31 +553,6 @@ const POS_REQ_FILE: &[PositionalArg] = &[PositionalArg {
     variadic: false,
 }];
 
-const API_KINDS: &[&str] = &[
-    "module",
-    "fn",
-    "record",
-    "type",
-    "member",
-    "const",
-    "value",
-    "column",
-    "component",
-    "behavior",
-    "ui",
-    "file",
-    "screen",
-    "control",
-    "system",
-    "genre",
-    "look",
-    "vfx",
-    "font",
-    "sfx",
-    "commands",
-    "creation",
-];
-
 fn prepend<'a>(head: &[&'a str], tail: &[&'a str]) -> Vec<&'a str> {
     head.iter().chain(tail).copied().collect()
 }
@@ -744,7 +711,7 @@ static LEGACY_SPECS: &[LegacySpec] = &[
         scope: Scope::Author,
         blocking: false,
         positionals: &[],
-        options: &[OptionDef::choice("kind", API_KINDS)],
+        options: &[OptionDef::choice("kind", &crate::api_lookup::KINDS)],
         image_pointers: &[],
         launcher_input_index: None,
         execute: api_list,
@@ -761,7 +728,7 @@ static LEGACY_SPECS: &[LegacySpec] = &[
             variadic: true,
         }],
         options: &[
-            OptionDef::choice("kind", API_KINDS),
+            OptionDef::choice("kind", &crate::api_lookup::KINDS),
             OptionDef::int("limit"),
         ],
         image_pointers: &[],
@@ -779,7 +746,10 @@ static LEGACY_SPECS: &[LegacySpec] = &[
             required: true,
             variadic: false,
         }],
-        options: &[OptionDef::choice("kind", API_KINDS), OptionDef::flag("all")],
+        options: &[
+            OptionDef::choice("kind", &crate::api_lookup::KINDS),
+            OptionDef::flag("all"),
+        ],
         image_pointers: &[],
         launcher_input_index: None,
         execute: api_show,

@@ -8,11 +8,15 @@
 #[cfg(not(feature = "publish"))]
 pub mod facts;
 pub mod params;
+#[cfg(feature = "schema")]
+pub mod schema;
 
 #[cfg(not(feature = "publish"))]
 pub use facts::*;
 pub use og_render_data::{DebugView, FrameTelemetry, FrameTelemetryParams};
 pub use params::*;
+#[cfg(feature = "schema")]
+pub use schema::{ProbeMemberSchema, member_schema};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

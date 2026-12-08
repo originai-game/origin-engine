@@ -1,4 +1,4 @@
-//! Origin Engine AI as data (design §2.7): behaviour trees and state
+//! Origin Engine AI as data: behaviour trees and state
 //! machines compiled from named definitions, perception, per-agent
 //! blackboards, and the `og.ai` system that thinks for every `og.AiAgent`
 //! and moves it through [`nav`]. Deterministic: agents think in query order,

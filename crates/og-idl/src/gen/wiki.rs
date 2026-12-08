@@ -1,4 +1,4 @@
-//! The wiki generator (design §3.1): `packages/knowledge/wiki/`, a short
+//! The wiki generator: `packages/knowledge/wiki/`, a short
 //! `index.md` of the modules, one overview page per module (its
 //! contents with signatures and one-line summaries, its values, column kinds
 //! and constants) and one small page per function, record, interface and

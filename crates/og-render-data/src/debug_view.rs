@@ -11,6 +11,14 @@ use serde::{Deserialize, Serialize};
 /// Contains zero taste judgments; every variant exposes raw shading, geometry,
 /// temporal, or lighting facts for agent debugging.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "schema",
+    derive(og_core::reflect::source::schemars::JsonSchema)
+)]
+#[cfg_attr(
+    feature = "schema",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
 #[serde(rename_all = "camelCase")]
 #[repr(u32)]
 pub enum DebugView {

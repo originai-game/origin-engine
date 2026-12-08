@@ -75,7 +75,7 @@ fn bake(args: &[&str]) -> Result<usize, String> {
         if commands.is_empty() { "" } else { ";" },
         at + 0.05
     );
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = crate::action::cli::og_executable();
     let status = std::process::Command::new(exe)
         .arg("run")
         .arg(&p.root)

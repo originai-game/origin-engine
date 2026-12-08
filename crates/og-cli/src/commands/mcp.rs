@@ -4,20 +4,21 @@
 //!   with total `tools/list` payload `< 5 KiB`.
 //! - Dispatches every `tools/call` concurrently via `tokio::task::spawn_blocking` with a
 //!   serialized stdout writer channel (zero `dup2`, zero `set_current_dir`).
+//! - Delegates routing to [`crate::action::dispatch`] so MCP and Code Mode share one
+//!   canonical implementation with uniform `ctx.fields` projection.
 //! - Inlines up to [`MAX_INLINE_IMAGES`] PNG blocks strictly from [`ActionOutput::images`],
 //!   validated beneath canonical `project_root` OR canonical `caller_cwd`.
 
-use crate::action::apply::{ApplyReq, execute_apply};
-use crate::action::cli::invoke_legacy;
-use crate::action::registry::{self, RegisteredAction};
-use crate::action::schema::{SchemaAction, SchemaReq, og_tools_dts};
-use crate::action::{Action, ActionOutput, FieldMask, ProjectCtx};
+use crate::action::dispatch::{
+    INSPECT_TARGETS, VERIFY_MODES, dispatch_action_json, dispatch_inspect, dispatch_search,
+    dispatch_verify,
+};
+use crate::action::{ActionOutput, FieldMask, ProjectCtx};
 use crate::codemode::{EvalReq, run_codemode};
-use crate::commands::{experiment, game, probe};
 use crate::output_error::OgCliError;
 use serde_json::{Map, Value, json};
 use std::io::{BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 /// Maximum PNG image blocks inlined per MCP `tools/call`.
@@ -151,8 +152,10 @@ pub fn mcp_tools() -> Vec<Value> {
                     "kind": { "type": "string" },
                     "entry": { "type": "string" },
                     "op": { "type": "string" },
+                    "filter": { "type": "string" },
                     "limit": { "type": "integer" },
                     "all": { "type": "boolean" },
+                    "fields": { "type": "string" },
                     "project": { "type": "string" }
                 },
                 "additionalProperties": false
@@ -160,7 +163,7 @@ pub fn mcp_tools() -> Vec<Value> {
         }),
         json!({
             "name": "execute",
-            "description": "Run TypeScript/JS in an isolated Rust sandbox with persistent `og.probe` WS, `og.game`, `og.apply`, `og.inspect`, `og.verify`, `og.experiment`, `og.search`, and `og.attachImage`. Call `search({scope:'dts'})` for exact types.",
+            "description": "Run TypeScript/JS in an isolated Rust sandbox with persistent `og.probe` WS, `og.game`, `og.apply`, `og.inspect`, `og.verify`, `og.experiment`, `og.search`, `og.schema`, and `og.attachImage`. Call `search({scope:'dts'})` for exact types.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -168,6 +171,7 @@ pub fn mcp_tools() -> Vec<Value> {
                     "timeoutMs": { "type": "integer" },
                     "port": { "type": "integer" },
                     "allowWrite": { "type": "boolean" },
+                    "fields": { "type": "string" },
                     "project": { "type": "string" }
                 },
                 "required": ["code"],
@@ -176,13 +180,14 @@ pub fn mcp_tools() -> Vec<Value> {
         }),
         json!({
             "name": "apply",
-            "description": "Atomically apply authoring ops (`write`, `patchTable`, `patchScene`, `patchLiteral`, `importAsset`, `installPack`, `syncStrings`, `move`, `remove`) with check+cook rollback and optional `dryRun`.",
+            "description": "Atomically apply authoring ops (`write`, `patchTable`, `patchScene`, `patchLiteral`, `pinScatter`, `importAsset`, `installPack`, `syncStrings`, `move`, `remove`) with check+cook rollback and optional `dryRun`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "ops": { "type": "array", "items": { "type": "object" }, "minItems": 1 },
                     "dryRun": { "type": "boolean" },
                     "cook": { "type": "boolean" },
+                    "fields": { "type": "string" },
                     "project": { "type": "string" }
                 },
                 "required": ["ops"],
@@ -197,7 +202,7 @@ pub fn mcp_tools() -> Vec<Value> {
                 "properties": {
                     "mode": {
                         "type": "string",
-                        "enum": ["check", "test", "build", "cook", "explore", "replay_record", "replay_compare", "cost", "render", "run", "experiment"]
+                        "enum": VERIFY_MODES
                     },
                     "args": { "type": "object" },
                     "fields": { "type": "string" },
@@ -215,12 +220,7 @@ pub fn mcp_tools() -> Vec<Value> {
                 "properties": {
                     "target": {
                         "type": "string",
-                        "enum": [
-                            "project", "assets", "prefab", "vfx", "flow", "i18n", "ui", "art",
-                            "frame", "compare", "model", "sprite", "video", "doctor", "brief",
-                            "preview_ui", "preview_vfx", "preview_terrain", "preview_model",
-                            "game_status", "game_logs"
-                        ]
+                        "enum": INSPECT_TARGETS
                     },
                     "args": { "type": "object" },
                     "fields": { "type": "string" },
@@ -284,29 +284,53 @@ struct ToolExec {
     output: ActionOutput<Value>,
 }
 
+fn strip_envelope_keys(args: &Map<String, Value>) -> Value {
+    let mut stripped = args.clone();
+    stripped.remove("project");
+    stripped.remove("fields");
+    Value::Object(stripped)
+}
+
 fn dispatch_tool(name: &str, args: &Map<String, Value>) -> Result<ToolExec, OgCliError> {
     let ctx = build_ctx(args)?;
     let confine = ctx.caller_cwd.clone();
     let output = match name {
-        "search" => run_search(&ctx, args, &confine)?,
+        "search" => dispatch_search(&ctx, args, Some(&confine))?,
         "execute" => {
-            let mut stripped = args.clone();
-            stripped.remove("project");
-            let req: EvalReq = serde_json::from_value(Value::Object(stripped))
+            let req: EvalReq = serde_json::from_value(strip_envelope_keys(args))
                 .map_err(|e| OgCliError::new("CLI_INVALID_ARGS", e.to_string()))?;
             let out = run_codemode(&ctx, req, Some(confine))?;
-            to_value_output(out)?
+            let mut data = serde_json::to_value(out.data)
+                .map_err(|e| OgCliError::new("CLI_SERIALIZE_ERROR", e.to_string()))?;
+            if let Some(mask) = &ctx.fields {
+                data = mask.apply(data);
+            }
+            ActionOutput {
+                data,
+                images: out.images,
+                warnings: out.warnings,
+                events: out.events,
+                human: out.human,
+                exit_code: out.exit_code,
+            }
         }
-        "apply" => {
-            let mut stripped = args.clone();
-            stripped.remove("project");
-            let req: ApplyReq = serde_json::from_value(Value::Object(stripped))
-                .map_err(|e| OgCliError::new("CLI_INVALID_ARGS", e.to_string()))?;
-            let out = execute_apply(&ctx, req, Some("apply"))?;
-            to_value_output(out)?
+        "apply" => dispatch_action_json("apply", &ctx, strip_envelope_keys(args), Some(&confine))?,
+        "verify" => {
+            let mode = args
+                .get("mode")
+                .and_then(Value::as_str)
+                .ok_or_else(|| OgCliError::new("CLI_INVALID_ARGS", "verify requires `mode`"))?;
+            let inner = args.get("args").cloned().unwrap_or_else(|| json!({}));
+            dispatch_verify(&ctx, mode, inner, Some(&confine), true)?
         }
-        "verify" => run_verify(&ctx, args, &confine)?,
-        "inspect" => run_inspect(&ctx, args, &confine)?,
+        "inspect" => {
+            let target = args
+                .get("target")
+                .and_then(Value::as_str)
+                .ok_or_else(|| OgCliError::new("CLI_INVALID_ARGS", "inspect requires `target`"))?;
+            let inner = args.get("args").cloned().unwrap_or_else(|| json!({}));
+            dispatch_inspect(&ctx, target, inner, Some(&confine))?
+        }
         other => {
             return Err(OgCliError::new(
                 "MCP_UNKNOWN_TOOL",
@@ -317,193 +341,6 @@ fn dispatch_tool(name: &str, args: &Map<String, Value>) -> Result<ToolExec, OgCl
         }
     };
     Ok(ToolExec { ctx, output })
-}
-
-fn to_value_output<T: serde::Serialize>(
-    out: ActionOutput<T>,
-) -> Result<ActionOutput<Value>, OgCliError> {
-    let data = serde_json::to_value(out.data)
-        .map_err(|e| OgCliError::new("CLI_SERIALIZE_ERROR", e.to_string()))?;
-    Ok(ActionOutput {
-        data,
-        images: out.images,
-        warnings: out.warnings,
-        events: out.events,
-        human: out.human,
-        exit_code: out.exit_code,
-    })
-}
-
-fn run_search(
-    ctx: &ProjectCtx,
-    args: &Map<String, Value>,
-    confine: &Path,
-) -> Result<ActionOutput<Value>, OgCliError> {
-    let scope = args.get("scope").and_then(Value::as_str).unwrap_or("api");
-    match scope {
-        "dts" => Ok(ActionOutput::new(json!({
-            "ok": true,
-            "dts": og_tools_dts()
-        }))),
-        "schema" | "probe" => {
-            let op = args
-                .get("op")
-                .or_else(|| args.get("query"))
-                .and_then(Value::as_str)
-                .map(|s| {
-                    if scope == "probe" && !s.starts_with("probe.") {
-                        format!("probe.{s}")
-                    } else {
-                        s.to_owned()
-                    }
-                });
-            SchemaAction.run(ctx, SchemaReq { op, dts: false })
-        }
-        "api" => {
-            if let Some(entry) = args.get("entry").and_then(Value::as_str) {
-                let mut m = Map::new();
-                m.insert("entry".into(), json!(entry));
-                if let Some(k) = args.get("kind") {
-                    m.insert("kind".into(), k.clone());
-                }
-                if let Some(all) = args.get("all") {
-                    m.insert("all".into(), all.clone());
-                }
-                call_legacy_action("api.show", ctx, Value::Object(m), confine)
-            } else if let Some(query) = args.get("query").and_then(Value::as_str)
-                && !query.trim().is_empty()
-            {
-                let words: Vec<Value> = query
-                    .split_whitespace()
-                    .map(|w| Value::String(w.to_owned()))
-                    .collect();
-                let mut m = Map::new();
-                m.insert("words".into(), Value::Array(words));
-                if let Some(k) = args.get("kind") {
-                    m.insert("kind".into(), k.clone());
-                }
-                if let Some(lim) = args.get("limit") {
-                    m.insert("limit".into(), lim.clone());
-                }
-                call_legacy_action("api.find", ctx, Value::Object(m), confine)
-            } else {
-                let mut m = Map::new();
-                if let Some(k) = args.get("kind") {
-                    m.insert("kind".into(), k.clone());
-                }
-                call_legacy_action("api.list", ctx, Value::Object(m), confine)
-            }
-        }
-        other => Err(OgCliError::new(
-            "CLI_INVALID_ARGS",
-            format!("unknown search scope `{other}`"),
-        )),
-    }
-}
-
-fn run_verify(
-    ctx: &ProjectCtx,
-    args: &Map<String, Value>,
-    confine: &Path,
-) -> Result<ActionOutput<Value>, OgCliError> {
-    let mode = args
-        .get("mode")
-        .and_then(Value::as_str)
-        .ok_or_else(|| OgCliError::new("CLI_INVALID_ARGS", "verify requires `mode`"))?;
-    let inner = args.get("args").cloned().unwrap_or_else(|| json!({}));
-    if mode == "experiment" {
-        let req: experiment::ExperimentReq = serde_json::from_value(inner)
-            .map_err(|e| OgCliError::new("CLI_INVALID_ARGS", e.to_string()))?;
-        let out = experiment::run_experiment(ctx, req)?;
-        return to_value_output(out);
-    }
-    let action_name = match mode {
-        "check" | "test" | "build" | "cook" | "explore" | "cost" | "render" | "run" => mode,
-        "replay_record" => "replay.record",
-        "replay_compare" => "replay.compare",
-        other => {
-            return Err(OgCliError::new(
-                "CLI_INVALID_ARGS",
-                format!("unknown verify mode `{other}`"),
-            ));
-        }
-    };
-    call_legacy_action(action_name, ctx, inner, confine)
-}
-
-fn run_inspect(
-    ctx: &ProjectCtx,
-    args: &Map<String, Value>,
-    confine: &Path,
-) -> Result<ActionOutput<Value>, OgCliError> {
-    let target = args
-        .get("target")
-        .and_then(Value::as_str)
-        .ok_or_else(|| OgCliError::new("CLI_INVALID_ARGS", "inspect requires `target`"))?;
-    let inner = args.get("args").cloned().unwrap_or_else(|| json!({}));
-    match target {
-        "game_status" => {
-            let root = ctx.require_root()?;
-            let port = inner
-                .get("port")
-                .and_then(Value::as_u64)
-                .and_then(|p| u16::try_from(p).ok())
-                .unwrap_or(probe::DEFAULT_PORT);
-            let st =
-                game::status(root, port).map_err(|e| OgCliError::new("GAME_STATUS_FAILED", e))?;
-            let data = serde_json::to_value(st)
-                .map_err(|e| OgCliError::new("CLI_SERIALIZE_ERROR", e.to_string()))?;
-            Ok(ActionOutput::new(data))
-        }
-        "game_logs" => {
-            let root = ctx.require_root()?;
-            let port = inner
-                .get("port")
-                .and_then(Value::as_u64)
-                .and_then(|p| u16::try_from(p).ok())
-                .unwrap_or(probe::DEFAULT_PORT);
-            let tail = inner
-                .get("tail")
-                .and_then(Value::as_u64)
-                .map(|n| n as usize);
-            let logs =
-                game::logs(root, port, tail).map_err(|e| OgCliError::new("GAME_LOGS_FAILED", e))?;
-            let data = serde_json::to_value(logs)
-                .map_err(|e| OgCliError::new("CLI_SERIALIZE_ERROR", e.to_string()))?;
-            Ok(ActionOutput::new(data))
-        }
-        "doctor" => call_legacy_action("doctor", ctx, inner, confine),
-        "brief" => call_legacy_action("brief", ctx, inner, confine),
-        t if t.starts_with("preview_") => {
-            let name = format!("preview.{}", &t["preview_".len()..]);
-            call_legacy_action(&name, ctx, inner, confine)
-        }
-        other => {
-            let name = format!("inspect.{other}");
-            call_legacy_action(&name, ctx, inner, confine)
-        }
-    }
-}
-
-fn call_legacy_action(
-    name: &str,
-    ctx: &ProjectCtx,
-    inner: Value,
-    confine: &Path,
-) -> Result<ActionOutput<Value>, OgCliError> {
-    let Some(RegisteredAction::Legacy(spec)) = registry::find_by_name(name) else {
-        return Err(OgCliError::new(
-            "CLI_INVALID_ARGS",
-            format!("unknown action `{name}`"),
-        ));
-    };
-    if spec.blocking {
-        return Err(OgCliError::new(
-            "MCP_BLOCKING_COMMAND",
-            format!("blocking command `{}` is rejected over MCP", spec.cli_path),
-        ));
-    }
-    invoke_legacy(spec, ctx, inner, false, Some(confine))
 }
 
 fn format_tool_result(exec: Result<ToolExec, OgCliError>) -> Value {
@@ -621,14 +458,23 @@ mod tests {
         assert_eq!(dts_resp["isError"], false);
         let dts = dts_resp["structuredContent"]["dts"].as_str().unwrap();
         assert!(dts.contains("OgProbeClient"));
+        assert!(dts.contains("ProbeTablePatchParams"));
         assert!(dts.contains("tablePatch"));
 
         let schema_resp = handle(&json!({
             "method": "tools/call",
-            "params": { "name": "search", "arguments": { "scope": "probe", "op": "table_patch" } }
+            "params": {
+                "name": "search",
+                "arguments": { "scope": "probe", "op": "table_patch", "fields": "method,summary" }
+            }
         }))
         .expect("search probe schema");
         assert_eq!(schema_resp["isError"], false);
         assert_eq!(schema_resp["structuredContent"]["method"], "table_patch");
+        assert!(
+            schema_resp["structuredContent"]
+                .get("requestSchema")
+                .is_none()
+        );
     }
 }

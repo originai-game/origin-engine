@@ -121,4 +121,19 @@ export default og.game({
         buffed_mean > base_mean,
         "buffed damage (25) must produce higher facts.total than baseline (10): base={base_mean}, buffed={buffed_mean} ({resp})"
     );
+    // `reads: ["Tally.total"]` must unwrap `probe.get`'s `{ ok, value }` envelope cleanly.
+    let base_read = variants[0]["numeric"]["Tally.total"]["mean"]
+        .as_f64()
+        .unwrap_or_else(|| panic!("baseline Tally.total unwrapped read missing: {resp}"));
+    let buffed_read = variants[1]["numeric"]["Tally.total"]["mean"]
+        .as_f64()
+        .unwrap_or_else(|| panic!("buffed Tally.total unwrapped read missing: {resp}"));
+    assert!(
+        buffed_read > base_read,
+        "buffed Tally.total ({buffed_read}) must exceed baseline ({base_read})"
+    );
+    assert!(
+        variants[0]["booleans"].get("Tally.total.ok").is_none(),
+        "probe.get envelope must not leak Tally.total.ok into booleans: {resp}"
+    );
 }

@@ -1,5 +1,5 @@
 //! The command channel's grammar, registry entries, reports and outputs
-//! (design §3.4). Execution lives on [`crate::Probe`].
+//! Command-channel script grammar and registry. Execution lives on [`crate::Probe`].
 //!
 //! ```text
 //! script := step (';' step)*            whitespace around steps is ignored, empty steps too
@@ -229,7 +229,7 @@ impl CommandInfo {
     }
 }
 
-/// The actions the engine ships: name, usage, doc (design §3.4, IDL
+/// The actions the engine ships: name, usage, doc (IDL
 /// `commands.CoreAction`, plus `help`).
 pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (

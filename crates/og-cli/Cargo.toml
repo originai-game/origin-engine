@@ -42,8 +42,8 @@ tungstenite = { version = "=0.30.0", default-features = false, features = ["hand
 # `og check`'s class check over a game's TSX.
 og-ui = { path = "../og-ui" }
 nsh-jsx = { path = "../../third_party/nsh-jsx" }
-# og inspect compare's FLIP and the agents' captures (og-probe's frame module).
-og-probe = { path = "../og-probe", default-features = false }
+# og inspect compare's FLIP and the agents' captures (og-probe's frame module + schema).
+og-probe = { path = "../og-probe", default-features = false, features = ["schema"] }
 # `og check`'s module-scope state check (src/module_state.rs), at og-cook's versions.
 oxc_allocator = "=0.157.0"
 oxc_ast = "=0.157.0"

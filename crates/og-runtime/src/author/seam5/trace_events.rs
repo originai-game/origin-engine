@@ -3,39 +3,12 @@
 use og_core::Layout;
 use og_core::reflect::Schema;
 use og_ecs::{Entity, World};
-use serde::{Deserialize, Serialize};
+pub(crate) use og_probe::protocol::{TraceEventEntry, TraceEventsParams, TraceEventsResult};
 use serde_json::{Map, Value};
 use std::collections::{BTreeSet, VecDeque};
 
 /// Maximum buffered ECS events kept per engine in [`TraceEventRing`].
 pub(crate) const TRACE_EVENT_CAPACITY: usize = 4_096;
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct TraceEventEntry {
-    pub tick: u64,
-    pub seq: u32,
-    pub event: String,
-    pub entity: Option<String>,
-    pub payload: Value,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct TraceEventsParams {
-    pub since_tick: Option<u64>,
-    pub types: Option<Vec<String>>,
-    pub entity: Option<String>,
-    pub limit: Option<u32>,
-    pub clear: Option<bool>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct TraceEventsResult {
-    pub events: Vec<TraceEventEntry>,
-    pub dropped: u64,
-}
 
 pub(crate) struct TraceEventRing {
     capacity: usize,

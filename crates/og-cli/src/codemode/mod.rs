@@ -1,7 +1,6 @@
 //! Pure-Rust Code Mode (`oxc` TypeScript transpilation + `rquickjs` isolated sandbox +
 //! persistent loopback `og-probe` WebSocket client).
 
-pub mod probe_client;
 pub mod sandbox;
 pub mod transpile;
 

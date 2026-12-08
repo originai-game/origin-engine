@@ -595,7 +595,7 @@ pub(crate) fn web_dev(
     allow_data_loss: bool,
     workbench: Option<bool>,
 ) -> ExitCode {
-    let og = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("og"));
+    let og = crate::action::cli::og_executable();
     let mut cmd = project::bun(
         package,
         if workbench.is_some() {

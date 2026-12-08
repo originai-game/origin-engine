@@ -5,15 +5,8 @@
 //! `world_semantics`) to the Track 3B runtime providers without introducing any
 //! crate-layer cycle.
 
-use super::{
-    EcsDiffParams as RtEcsDiffParams, TraceEventsParams as RtTraceEventsParams,
-    WorldSemanticsProvider, ecs_diff, frame_telemetry, trace_events, ui_facts,
-};
-use crate::author::physics_probe::{
-    ClearanceParams as RtClearanceParams, OverlapParams as RtOverlapParams,
-    OverlapShape as RtOverlapShape, RaycastParams as RtRaycastParams, clearance, overlap_probe,
-    raycast_probe,
-};
+use super::{WorldSemanticsProvider, ecs_diff, frame_telemetry, trace_events, ui_facts};
+use crate::author::physics_probe::{clearance, overlap_probe, raycast_probe};
 use crate::engine::engine;
 use crate::present::extract::extract;
 use crate::ui_frame::UiFactsParams as RtUiFactsParams;
@@ -22,10 +15,10 @@ use og_bundle::format::{WorldSemanticsNear, WorldSemanticsParams as RtWorldSeman
 use og_ecs::World;
 use og_probe::Seam5Facts;
 use og_probe::protocol::{
-    ClearanceParams, ClearanceResult, ComponentDelta, EcsDiffParams, EcsDiffResult, FrameTelemetry,
-    FrameTelemetryParams, OverlapParams, OverlapShape, PenetrationFact, ProjectParams,
-    ProjectedPoint, RaycastHit, RaycastParams, TraceEventEntry, TraceEventsParams,
-    TraceEventsResult, UiFactsParams, UnprojectParams, UnprojectResult, WorldSemanticsParams,
+    ClearanceParams, ClearanceResult, EcsDiffParams, EcsDiffResult, FrameTelemetry,
+    FrameTelemetryParams, OverlapParams, ProjectParams, ProjectedPoint, RaycastHit, RaycastParams,
+    TraceEventsParams, TraceEventsResult, UiFactsParams, UnprojectParams, UnprojectResult,
+    WorldSemanticsParams,
 };
 use serde_json::Value;
 
@@ -146,49 +139,11 @@ impl Seam5Facts for RuntimeSeam5Facts {
     }
 
     fn raycast(&self, world: &World, params: &RaycastParams) -> Result<Vec<RaycastHit>, String> {
-        let rt = RtRaycastParams {
-            origin: params.origin,
-            dir: params.dir,
-            max_distance: params.max_distance,
-            layer_mask: params.layer_mask,
-            include_sensors: params.include_sensors,
-            max_hits: params.max_hits,
-        };
-        let hits = raycast_probe(self.engine, world, &rt)?;
-        Ok(hits
-            .into_iter()
-            .map(|h| RaycastHit {
-                entity: h.entity,
-                collider_index: h.collider_index,
-                distance: h.distance,
-                point: h.point,
-                normal: h.normal,
-                sensor: h.sensor,
-                layer: h.layer,
-            })
-            .collect())
+        raycast_probe(self.engine, world, params)
     }
 
     fn overlap(&self, world: &World, params: &OverlapParams) -> Result<Vec<String>, String> {
-        let shape = match params.shape {
-            OverlapShape::Sphere { radius } => RtOverlapShape::Sphere { radius },
-            OverlapShape::Box { half_extents } => RtOverlapShape::Box { half_extents },
-            OverlapShape::Capsule {
-                half_height,
-                radius,
-            } => RtOverlapShape::Capsule {
-                half_height,
-                radius,
-            },
-        };
-        let rt = RtOverlapParams {
-            shape,
-            position: params.position,
-            rotation: params.rotation,
-            layer_mask: params.layer_mask,
-            include_sensors: params.include_sensors,
-        };
-        overlap_probe(self.engine, world, &rt)
+        overlap_probe(self.engine, world, params)
     }
 
     fn clearance(
@@ -196,56 +151,11 @@ impl Seam5Facts for RuntimeSeam5Facts {
         world: &World,
         params: &ClearanceParams,
     ) -> Result<ClearanceResult, String> {
-        let rt = RtClearanceParams {
-            entity: params.entity.clone(),
-            max_probe_distance: params.max_probe_distance,
-        };
-        let res = clearance(self.engine, world, &rt)?;
-        Ok(ClearanceResult {
-            entity: res.entity,
-            collider_world_aabb: res.collider_world_aabb,
-            visual_mesh_world_aabb: res.visual_mesh_world_aabb,
-            ground_clearance_m: res.ground_clearance_m,
-            ground_entity: res.ground_entity,
-            collider_vs_mesh_bottom_delta_m: res.collider_vs_mesh_bottom_delta_m,
-            penetrating_contacts: res
-                .penetrating_contacts
-                .into_iter()
-                .map(|p| PenetrationFact {
-                    other_entity: p.other_entity,
-                    depth_m: p.depth_m,
-                    point: p.point,
-                    normal: p.normal,
-                })
-                .collect(),
-        })
+        clearance(self.engine, world, params)
     }
 
     fn diff(&self, world: &World, params: &EcsDiffParams) -> Result<EcsDiffResult, String> {
-        let rt = RtEcsDiffParams {
-            since_tick: params.since_tick,
-            components: params.components.clone(),
-            limit: params.limit,
-        };
-        let res = ecs_diff(self.engine, world, &rt);
-        Ok(EcsDiffResult {
-            from_tick: res.from_tick,
-            to_tick: res.to_tick,
-            spawned: res.spawned,
-            despawned: res.despawned,
-            modified: res
-                .modified
-                .into_iter()
-                .map(|m| ComponentDelta {
-                    entity: m.entity,
-                    component: m.component,
-                    changed_fields: m.changed_fields,
-                    current: m.current,
-                })
-                .collect(),
-            resources_modified: res.resources_modified,
-            truncated: res.truncated,
-        })
+        Ok(ecs_diff(self.engine, world, params))
     }
 
     fn trace_events(
@@ -253,28 +163,7 @@ impl Seam5Facts for RuntimeSeam5Facts {
         _world: &World,
         params: &TraceEventsParams,
     ) -> Result<TraceEventsResult, String> {
-        let rt = RtTraceEventsParams {
-            since_tick: params.since_tick,
-            types: params.types.clone(),
-            entity: params.entity.clone(),
-            limit: params.limit,
-            clear: params.clear,
-        };
-        let res = trace_events(self.engine, &rt);
-        Ok(TraceEventsResult {
-            events: res
-                .events
-                .into_iter()
-                .map(|e| TraceEventEntry {
-                    tick: e.tick,
-                    seq: e.seq,
-                    event: e.event,
-                    entity: e.entity,
-                    payload: e.payload,
-                })
-                .collect(),
-            dropped: res.dropped,
-        })
+        Ok(trace_events(self.engine, params))
     }
 
     fn ui_facts(&self, _world: &World, params: &UiFactsParams) -> Result<Value, String> {

@@ -548,7 +548,7 @@ fn capture(
     let dir = root.join("og-out/style").join(dir);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = crate::action::cli::og_executable();
     let mut cmd = std::process::Command::new(exe);
     cmd.arg("run")
         .arg(root)

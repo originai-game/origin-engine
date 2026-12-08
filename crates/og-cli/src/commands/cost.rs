@@ -175,7 +175,7 @@ struct Run {
 fn one_run(a: &Args, on: bool, k: usize, dir: &Path) -> Result<Run, String> {
     let trace: PathBuf = dir.join(format!("{}-{k}.json", if on { "on" } else { "off" }));
     let load = load();
-    let exe = std::env::current_exe().map_err(|e| format!("og cost: this og's path: {e}"))?;
+    let exe = crate::action::cli::og_executable();
     let status = std::process::Command::new(exe)
         .arg("run")
         .arg(&a.project)
