@@ -1,12 +1,34 @@
 // @origingame/engine/ui/controls: lean, dark-stage-ready interactive mechanism controls and screen/safe-area helpers.
 export { Button, type ButtonOptions, type ButtonProps, type ButtonVariant } from "./button";
-export { Checkbox, type CheckboxProps } from "./checkbox";
-export { Dialog, type DialogHint, type DialogProps, type DialogSize } from "./dialog";
-export { TextArea, TextField, type TextAreaProps, type TextFieldProps } from "./field";
+export { Checkbox, type CheckboxOptions, type CheckboxProps } from "./checkbox";
+export {
+  ContextMenu,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  type ContextMenuItemProps,
+  type ContextMenuLabelProps,
+  type ContextMenuProps,
+  type ContextMenuSeparatorProps,
+} from "./context-menu";
+export { Dialog, type DialogHint, type DialogOptions, type DialogProps, type DialogSize } from "./dialog";
+export { TextArea, TextField, type FieldOptions, type TextAreaProps, type TextFieldProps } from "./field";
 export { InputGlyph, type InputGlyphProps } from "./input-glyph";
-export { MenuEntry, MenuList, type MenuEntryProps, type MenuListProps } from "./menu-list";
+export { KeybindCapture, type KeybindCaptureProps } from "./keybind-capture";
+export { MenuEntry, MenuList, type MenuEntryProps, type MenuListOptions, type MenuListProps } from "./menu-list";
+export { PanZoom, type PanZoomProps } from "./pan-zoom";
+export { Popover, type PopoverProps } from "./popover";
 export { Pressable, type PressableProps } from "./pressable";
-export { Progress, type ProgressProps } from "./progress";
+export { Progress, type ProgressProps, type ProgressSize } from "./progress";
+export { RadialMenu, type RadialMenuItem, type RadialMenuProps } from "./radial-menu";
+export { RadialProgress, type RadialProgressProps, type RadialProgressSize } from "./radial-progress";
+export {
+  RadioGroup,
+  RadioItem,
+  type RadioGroupProps,
+  type RadioGroupVariant,
+  type RadioItemProps,
+} from "./radio-group";
 export {
   RichText,
   parseRichMarkup,
@@ -18,14 +40,35 @@ export {
   type RichTone,
   type RichTextProps,
 } from "./rich-text";
-export { Select, type SelectOption, type SelectProps } from "./select";
-export { Slider, type SliderProps } from "./slider";
-export { Switch, type SwitchProps } from "./switch";
-export { Tab, Tabs, type TabProps, type TabsProps } from "./tabs";
-export { Tooltip, type TooltipProps } from "./tooltip";
-export { Viewport3D, type Viewport3DHotspot, type Viewport3DLightingPreset, type Viewport3DOrbitState, type Viewport3DProps } from "./viewport-3d";
+export { Select, type SelectOption, type SelectOptions, type SelectProps } from "./select";
+export { Slider, type SliderOptions, type SliderProps } from "./slider";
+export { Switch, type SwitchOptions, type SwitchProps } from "./switch";
+export { Tab, Tabs, type TabProps, type TabsOptions, type TabsOrientation, type TabsProps, type TabsVariant } from "./tabs";
+export { Toaster, type ToasterPosition, type ToasterProps } from "./toaster";
+export { Tooltip, type TooltipOptions, type TooltipProps } from "./tooltip";
+export {
+  Viewport3D,
+  type Viewport3DHotspot,
+  type Viewport3DLightingPreset,
+  type Viewport3DOrbitState,
+  type Viewport3DProps,
+} from "./viewport-3d";
+export {
+  VirtualJoystick,
+  type VirtualJoystickKind,
+  type VirtualJoystickProps,
+  type VirtualJoystickSize,
+} from "./virtual-joystick";
+export { VirtualList, type VirtualListProps } from "./virtual-list";
 export { WorldAnchor, type WorldAnchorProps } from "./world-anchor";
 
 // Layout & screen navigation
 export { SafeFrame, type SafeFrameProps } from "../layout/safe-frame";
-export { defineScreenStack, type ScreenMix, type ScreenRule, type ScreenStack, type ScreenStackDesc, type ScreenTransition } from "../layout/screen-stack";
+export {
+  defineScreenStack,
+  type ScreenMix,
+  type ScreenRule,
+  type ScreenStack,
+  type ScreenStackDesc,
+  type ScreenTransition,
+} from "../layout/screen-stack";

@@ -1,5 +1,5 @@
 import { For, Image, Scroll, Show, Text, View, t, useRead, useResource, useStore, useWorld } from "@origingame/engine/ui";
-import { Button, InputGlyph, Pressable, Progress, RichText, SafeFrame, Tab, Tabs } from "@origingame/engine/ui/controls";
+import { Button, InputGlyph, Pressable, Progress, RadioGroup, RadioItem, RichText, SafeFrame, Tab, Tabs } from "@origingame/engine/ui/controls";
 import { ARTIFACT_ENTRIES, CLUE_ENTRIES, Investigation, NODE_CHOICES, NOTE_ENTRIES, STUDY_CONSTANTS, type JournalEntryDef } from "./state.ts";
 import { readFlowSnapshot, sendChoice } from "./story.ts";
 import { narrativeUiStores, setStudyLocale } from "./ui.tsx";
@@ -137,26 +137,27 @@ export function NarrativeHud() {
 
       {/* Top-end: Locale switcher, direction indicator & Inspector's Folio toggle */}
       <View class="absolute top-5 end-6 flex-row items-center gap-x-2 backdrop-blur-md backdrop-saturate-125 bg-[#120c08]/86 border border-amber-200/22 border-t-amber-300/38 surface-rim rounded-sm px-2.5 py-1.5 shadow-panel pointer-events-auto">
-        <View class="flex-row items-center gap-x-1" role="group" label={t("shell.language")}>
+        <RadioGroup
+          variant="segmented"
+          orientation="horizontal"
+          value={language()}
+          onValueChange={(lang) => setLocale(lang)}
+          label={t("shell.language")}
+          class="bg-transparent border-0 p-0 gap-x-1"
+          itemClass="px-2.5 py-1 rounded-sm text-xs font-semibold text-amber-100/80 hover:bg-amber-200/12 checked:bg-amber-500/95 checked:text-[#140c05] checked:border checked:border-amber-200/65"
+        >
           {LOCALE_BUTTONS.map((loc) => (
-            <Button
+            <RadioItem
               id={`locale-${loc.tag}`}
-              size="sm"
-              variant={language() === loc.tag ? "primary" : "ghost"}
-              onPress={() => setLocale(loc.tag)}
+              value={loc.tag}
               label={loc.label}
-              class={
-                language() === loc.tag
-                  ? "bg-amber-500/95 text-[#140c05] border border-amber-200/65 px-2.5 py-1 rounded-sm"
-                  : "text-amber-100/80 hover:bg-amber-200/12 px-2.5 py-1 rounded-sm"
-              }
             >
               <Text class={`text-xs font-semibold text-trim ${language() === loc.tag ? "text-[#140c05]" : "text-amber-100/85"}`}>
                 {loc.label}
               </Text>
-            </Button>
+            </RadioItem>
           ))}
-        </View>
+        </RadioGroup>
         <View class="h-4 w-px bg-amber-200/20" />
         <View class="px-2 py-0.5 rounded-sm border border-amber-200/20 bg-black/40">
           <Text class="font-mono text-[10px] font-semibold tracking-wider text-amber-200/85 text-trim">

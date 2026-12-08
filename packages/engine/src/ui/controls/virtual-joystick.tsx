@@ -1,0 +1,93 @@
+import {
+  Show,
+  TouchPrimitive,
+  View,
+  type UiChild,
+} from "@origingame/engine/ui";
+
+/** Native touch input mode for `VirtualJoystick`. */
+export type VirtualJoystickKind = "stick" | "pad" | "button";
+
+/** Preset diameter size for `VirtualJoystick`. */
+export type VirtualJoystickSize = "sm" | "md" | "lg";
+
+const RING_SIZE: Record<VirtualJoystickSize, string> = {
+  sm: "size-24",
+  md: "size-32",
+  lg: "size-40",
+};
+
+const KNOB_SIZE: Record<VirtualJoystickSize, string> = {
+  sm: "size-10",
+  md: "size-12",
+  lg: "size-14",
+};
+
+/** Props accepted by `VirtualJoystick`. */
+export interface VirtualJoystickProps {
+  /** Input action name driven by this touch control (e.g. `"move"`). */
+  action: string;
+  /** Native touch zone mode (`"stick"`, `"pad"`, or `"button"`; default `"stick"`). */
+  kind?: VirtualJoystickKind | undefined;
+  /** Optional two-axis aim action driven when dragging from `kind="button"`. */
+  aim?: string | undefined;
+  /** Dead-zone ratio `0..0.95` before deflection registers (default `0.15`). */
+  deadZone?: number | undefined;
+  /** Centers a `stick` zone where the finger lands rather than at rest center. */
+  floating?: boolean | undefined;
+  /** Disables the touch zone and clears any active semantic input. */
+  disabled?: boolean | undefined;
+  /** Preset diameter token (`"sm"`, `"md"`, `"lg"`). Overridable via `class`. */
+  size?: VirtualJoystickSize | undefined;
+  /** Stable agent/probe identifier (`agentId`). */
+  id?: string | undefined;
+  /** Accessible label read by screen readers and probes. */
+  label?: string | undefined;
+  /** Additional Tailwind utility classes applied to the outer touch zone container. */
+  class?: string | undefined;
+  /** Additional Tailwind classes applied to the visual outer ring. */
+  ringClass?: string | undefined;
+  /** Additional Tailwind classes applied to the native finger-tracked `knob` element. */
+  knobClass?: string | undefined;
+  /** Optional custom content rendered inside the knob or button surface. */
+  children?: any;
+}
+
+/** Native touch joystick, directional pad, or aimed action button backed by `TouchPrimitive` and hardware-tracked `knob`. */
+export function VirtualJoystick(props: VirtualJoystickProps): UiChild {
+  const kind = () => props.kind ?? "stick";
+  const size = () => props.size ?? "md";
+
+  return (
+    <TouchPrimitive.Root
+      id={props.id}
+      label={props.label ?? props.action}
+      kind={kind()}
+      action={props.action}
+      aim={props.aim}
+      deadZone={props.deadZone}
+      floating={props.floating}
+      disabled={props.disabled}
+      class={`relative flex items-center justify-center rounded-full pointer-events-auto select-none disabled:opacity-35 ${RING_SIZE[size()]} ${props.class ?? ""}`}
+    >
+      <View
+        class={`absolute inset-0 rounded-full bg-zinc-950/55 border border-white/20 surface-rim shadow-sunk pointer-events-none ${props.ringClass ?? ""}`}
+      />
+      <Show
+        when={kind() !== "button"}
+        fallback={
+          <View class={`relative flex items-center justify-center pointer-events-none ${props.knobClass ?? ""}`}>
+            {props.children}
+          </View>
+        }
+      >
+        <View
+          knob
+          class={`relative flex items-center justify-center rounded-full bg-zinc-100/85 border border-white/70 surface-rim shadow-raise pointer-events-none ${KNOB_SIZE[size()]} ${props.knobClass ?? ""}`}
+        >
+          {props.children}
+        </View>
+      </Show>
+    </TouchPrimitive.Root>
+  );
+}
