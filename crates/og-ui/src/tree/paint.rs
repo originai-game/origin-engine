@@ -1218,14 +1218,12 @@ impl Tree {
                 // Forward procedural surface shading (`surface-rim`, `surface-grain`, etc.)
                 // onto transparent backdrop groups so frosted glass without an opaque fill
                 // still receives edge highlights and film grain.
-                let backdrop_surf = if s.fill[3] <= 0.0
-                    && s.gradient.is_none()
-                    && r.extra_gradients.is_empty()
-                {
-                    surface & 0x1ff
-                } else {
-                    surface & og_draw::paint::SURFACE_PIXELATED
-                };
+                let backdrop_surf =
+                    if s.fill[3] <= 0.0 && s.gradient.is_none() && r.extra_gradients.is_empty() {
+                        surface & 0x1ff
+                    } else {
+                        surface & og_draw::paint::SURFACE_PIXELATED
+                    };
                 p.quads.push(PaintQuad {
                     blend: og_draw::paint::pack_quad_flags(0, corner, backdrop_surf),
                     alpha: outer_slot,

@@ -1552,9 +1552,8 @@ impl Texts {
                         && strikes.is_color(fonts, &strike, g.id);
                     // Keep Coverage rasterization for synthetic italic glyphs up to FIELD_OVER
                     // because MTSDF fields omit shear and would snap italic text upright.
-                    let use_field = field
-                        && !use_color
-                        && !(run.skew.is_some() && strike.size() <= FIELD_OVER);
+                    let use_field =
+                        field && !use_color && !(run.skew.is_some() && strike.size() <= FIELD_OVER);
                     let raster = if use_field {
                         None
                     } else {

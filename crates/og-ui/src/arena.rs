@@ -474,12 +474,10 @@ impl Arena {
             let same = !self.structure
                 && memo[0].0 != EMPTY
                 && n.text.as_ref().is_some_and(|(t, run)| {
-                    memo.iter()
-                        .filter(|m| m.0 != EMPTY)
-                        .all(|&(key, w, h, b)| {
-                            let (nw, nh, nb) = measure(id, t, run, Avail::of(key));
-                            nw == w && nh == h && nb.to_bits() == b.to_bits()
-                        })
+                    memo.iter().filter(|m| m.0 != EMPTY).all(|&(key, w, h, b)| {
+                        let (nw, nh, nb) = measure(id, t, run, Avail::of(key));
+                        nw == w && nh == h && nb.to_bits() == b.to_bits()
+                    })
                 });
             if !same {
                 self.nodes[id as usize].memo.set(NO_MEMO);
@@ -696,8 +694,11 @@ impl Arena {
                 if let Some(base) = first_base {
                     let b = taffy::CoreStyle::border(style);
                     let p = taffy::CoreStyle::padding(style);
-                    let top = b.top.resolve_or_zero(input.parent_size.width, rune_taffy::calc::resolve)
-                        + p.top.resolve_or_zero(input.parent_size.width, rune_taffy::calc::resolve);
+                    let top = b
+                        .top
+                        .resolve_or_zero(input.parent_size.width, rune_taffy::calc::resolve)
+                        + p.top
+                            .resolve_or_zero(input.parent_size.width, rune_taffy::calc::resolve);
                     out.baselines = taffy::Baselines {
                         first: Some(top + base),
                         last: Some(top + base),
