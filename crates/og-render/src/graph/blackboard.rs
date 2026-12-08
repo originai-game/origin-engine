@@ -67,7 +67,6 @@ pub(super) struct EffectsBoard {
     pub kept_key: Option<overlay::KeptOverlay>,
     pub overlay_frame: Option<overlay::OverlayFrame>,
     pub overlay_fresh: bool,
-    pub glass_on: bool,
     pub color_filter: Option<og_draw::ColorFilter>,
     pub routed: bool,
     pub line_frame: lines::LineFrame,

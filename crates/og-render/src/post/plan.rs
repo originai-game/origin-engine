@@ -77,7 +77,6 @@ pub(crate) fn build_graph(passes: &[FramePass], cfg: &GraphConfig) -> RenderGrap
             | FramePass::Ssr
             | FramePass::Glow
             | FramePass::ViewportViews
-            | FramePass::UiLayers
             | FramePass::Overlay
             | FramePass::HdrOutput => scene::declare,
             FramePass::DepthMips

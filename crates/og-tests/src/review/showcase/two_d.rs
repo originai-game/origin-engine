@@ -16,7 +16,7 @@ use og_render::{
     Background, Camera, ColorCurve, ColorSpace, Curve, EmitterShape, FxLook, Glow, Light2d,
     Light2dKind, Lighting2d, Occluder2d, Overlay, ParticleEmitter, ParticleNoise, ParticleRender,
     ParticleSystem, RenderScene, SheetMode, Sprite, SpriteBlend, SpriteFx, SpriteSheet, Text,
-    TextureHandle, TileChunk, TileLayer, TileQuad, UiMode, UiShape,
+    TextureHandle, TileChunk, TileLayer, TileQuad,
 };
 use std::sync::Arc;
 
@@ -616,31 +616,13 @@ fn add_sanctum_lighting_and_fx(scene: &mut RenderScene, torch_tips: [Vec2; 3]) {
     scene.look.post.glow = Some(Glow::default());
 }
 
-/// Adds the crisp screen-space pixel-action HUD overlay (vitals, zone plate, loot & boss bar).
+/// Adds the screen-space pixel-action HUD overlay: the vitals, zone, loot
+/// and boss text and the relic counter's crystal.
 fn add_sanctum_hud(scene: &mut RenderScene) -> Result<(), String> {
     let font = crate::stage::text::load_font(scene)?;
     let (crystal_tex, crystal_aspect) = painted(scene, "crystal");
     let mut o = Overlay::new(1280.0, 720.0, 0.0);
 
-    let bg = [0.025, 0.032, 0.055, 0.86];
-    let gold_border = [0.78, 0.64, 0.36, 0.72];
-    let track = [0.07, 0.08, 0.12, 0.95];
-
-    let rect = |o: &mut Overlay, r: [f32; 4], radius: f32, color: [f32; 4], layer: i32| {
-        let mut s = UiShape::rect(r, radius, color);
-        s.layer = layer;
-        o.ui.shapes.push(s);
-    };
-    let panel = |o: &mut Overlay, r: [f32; 4], radius: f32, border: [f32; 4], layer: i32| {
-        rect(o, r, radius, bg, layer);
-        let mut stroke = UiShape::rect(r, radius, border);
-        stroke.mode = UiMode::Stroke(og_render::UiStroke {
-            width: 1.5,
-            ..Default::default()
-        });
-        stroke.layer = layer + 1;
-        o.ui.shapes.push(stroke);
-    };
     let text = |s: &str, x: f32, y: f32, size: f32, color: [f32; 4], layer: i32| Text {
         position: Vec3::new(x, y, 0.0),
         size,
@@ -649,8 +631,7 @@ fn add_sanctum_hud(scene: &mut RenderScene) -> Result<(), String> {
         ..font.text(s)
     };
 
-    // Top-left hero vitals panel (HP + Mana).
-    panel(&mut o, [24.0, 22.0, 286.0, 88.0], 8.0, gold_border, 0);
+    // Top-left hero vitals.
     o.texts.push(text(
         "KNIGHT  ·  LV 14",
         42.0,
@@ -667,31 +648,8 @@ fn add_sanctum_hud(scene: &mut RenderScene) -> Result<(), String> {
         [0.85, 0.88, 0.95, 0.9],
         2,
     ));
-    rect(&mut o, [42.0, 56.0, 250.0, 14.0], 5.0, track, 2);
-    rect(
-        &mut o,
-        [42.0, 56.0, 220.0, 14.0],
-        5.0,
-        [0.86, 0.20, 0.22, 1.0],
-        3,
-    );
-    rect(&mut o, [42.0, 78.0, 250.0, 10.0], 4.0, track, 2);
-    rect(
-        &mut o,
-        [42.0, 78.0, 198.0, 10.0],
-        4.0,
-        [0.24, 0.64, 0.98, 1.0],
-        3,
-    );
 
-    // Top-center zone plate.
-    panel(
-        &mut o,
-        [462.0, 22.0, 356.0, 40.0],
-        18.0,
-        [0.46, 0.66, 0.92, 0.55],
-        0,
-    );
+    // Top-center zone.
     o.texts.push(text(
         "SUNKEN SANCTUM  ·  DEPTH III",
         516.0,
@@ -702,7 +660,6 @@ fn add_sanctum_hud(scene: &mut RenderScene) -> Result<(), String> {
     ));
 
     // Top-right relic counter with pixel-art crystal icon.
-    panel(&mut o, [1048.0, 22.0, 208.0, 58.0], 8.0, gold_border, 0);
     o.sprites.push(Sprite {
         texture: Some(crystal_tex),
         position: Vec3::new(1066.0, 31.0, 0.0),
@@ -716,14 +673,7 @@ fn add_sanctum_hud(scene: &mut RenderScene) -> Result<(), String> {
     o.texts
         .push(text("2,480", 1178.0, 58.0, 18.0, [1.0, 0.84, 0.36, 1.0], 2));
 
-    // Compact bottom-center boss encounter gauge.
-    panel(
-        &mut o,
-        [390.0, 650.0, 500.0, 48.0],
-        8.0,
-        [0.84, 0.28, 0.36, 0.72],
-        0,
-    );
+    // Bottom-center boss encounter.
     o.texts.push(text(
         "SANCTUM WARDEN",
         574.0,
@@ -732,14 +682,6 @@ fn add_sanctum_hud(scene: &mut RenderScene) -> Result<(), String> {
         [0.98, 0.84, 0.86, 0.95],
         2,
     ));
-    rect(&mut o, [410.0, 678.0, 460.0, 10.0], 4.0, track, 2);
-    rect(
-        &mut o,
-        [410.0, 678.0, 312.0, 10.0],
-        4.0,
-        [0.84, 0.16, 0.32, 1.0],
-        3,
-    );
 
     scene.ui.overlay = Some(o);
     Ok(())

@@ -133,10 +133,9 @@ impl FramePass {
     pub(crate) fn timed(self) -> Timed {
         match self {
             _ if self.pre_graph() => Timed::OwnQueries,
-            FramePass::ViewportViews
-            | FramePass::UiLayers
-            | FramePass::Overlay
-            | FramePass::HdrOutput => Timed::WhenDrawn,
+            FramePass::ViewportViews | FramePass::Overlay | FramePass::HdrOutput => {
+                Timed::WhenDrawn
+            }
             _ => Timed::Always,
         }
     }
@@ -161,9 +160,7 @@ pub(crate) enum Timed {
 pub(crate) struct AfterGraph {
     /// Viewport views (split-screen) over the frame.
     pub viewport_views: bool,
-    /// UI layers, drawn into their own targets.
-    pub ui_layers: bool,
-    /// The overlay, the glass and the lines among it.
+    /// The overlay, the paint and the lines among it.
     pub overlay: bool,
     /// The HDR output's encode.
     pub hdr_output: bool,
@@ -493,14 +490,11 @@ pub(crate) fn frame_passes(d: &PassDecisions<'_>, caps: Caps) -> Vec<FramePass> 
     if d.upscale {
         push(FramePass::Upscale);
     }
-    // Over the finished frame (after_graph.rs): the viewport views under
-    // the UI layers, the overlay over them, then the HDR output's encode.
+    // Over the finished frame (after_graph.rs): the viewport views, the
+    // overlay over them, then the HDR output's encode.
     let a = d.after;
     if a.viewport_views {
         push(FramePass::ViewportViews);
-    }
-    if a.ui_layers {
-        push(FramePass::UiLayers);
     }
     if a.overlay {
         push(FramePass::Overlay);

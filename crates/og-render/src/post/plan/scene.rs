@@ -79,10 +79,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 .read_buf(GraphBuffer::CoverField, BufferAccess::StorageRead)
                 .write_buf(GraphBuffer::ScatterDraw, BufferAccess::StorageWrite);
         }
-        FramePass::ViewportViews
-        | FramePass::UiLayers
-        | FramePass::Overlay
-        | FramePass::HdrOutput => {
+        FramePass::ViewportViews | FramePass::Overlay | FramePass::HdrOutput => {
             g.pass(key, PassKind::Raster, &[], &[GraphTarget::Output]);
         }
         FramePass::Cascade(_)

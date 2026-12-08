@@ -207,15 +207,10 @@ impl Renderer {
             || !custom_posts.is_empty();
         let ui_depth = scene
             .ui
-            .overlay
-            .as_ref()
-            .is_some_and(|o| o.ui.needs_depth())
-            || scene
-                .ui
-                .paint
-                .rounds
-                .iter()
-                .any(|r| r.invert == og_draw::paint::ROUND_DEPTH);
+            .paint
+            .rounds
+            .iter()
+            .any(|r| r.invert == og_draw::paint::ROUND_DEPTH);
         // Walked once, every instance: a still town's 94,784 compared twice
         // a frame was a tenth of its render call. Open to SSR/SSGI too so
         // moving objects carry valid motion vectors even without TAA.
@@ -257,7 +252,7 @@ impl Renderer {
             // Water and 3D fluids read the depth below them.
             || !scene_water.is_empty()
             || fluids_3d
-            // UI occluders and draped layers (UiList::needs_depth).
+            // The UI paint's depth-tested rounds (paint::ROUND_DEPTH).
             || ui_depth
             // Depth-aware cloud raymarching and bilateral over-opaque compositing
             // need scene linear depth whenever clouds coexist with 3D geometry.

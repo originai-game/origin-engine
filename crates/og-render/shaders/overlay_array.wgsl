@@ -1,7 +1,7 @@
 // Overlay sprites drawn from a layer of a texture array (Overlay::sprite_arrays):
 // overlay.wgsl's screen-space quads (CSS pixels, origin top left, y down,
 // clipped, alpha blended over the finished frame) sampling a
-// texture_2d_array, the layer in the instance's effect.w (which overlay
+// texture_2d_array, the layer in the instance's `layer` (which overlay
 // sprites leave unused), so every overlay sprite of one array is one
 // instanced draw whichever layer each shows.
 
@@ -21,8 +21,7 @@ struct OverlayIn {
   @location(2) uv_rect: vec4<f32>,            // u0, v0, u1, v1 (v down)
   @location(3) color: vec4<f32>,
   @location(4) clip: vec4<f32>,               // x0, y0, x1, y1 in CSS px
-  @location(5) effect: vec4<f32>,             // w: the layer
-  @location(6) effect_color: vec4<f32>,       // unused
+  @location(5) layer: f32,
 };
 
 struct OverlayOut {
@@ -49,7 +48,7 @@ fn vs(@builtin(vertex_index) vi: u32, s: OverlayIn) -> OverlayOut {
   o.uv = vec2<f32>(mix(s.uv_rect.x, s.uv_rect.z, c.x), mix(s.uv_rect.y, s.uv_rect.w, c.y));
   o.color = s.color;
   o.clip = s.clip * overlay.output.z;
-  o.layer = u32(max(s.effect.w, 0.0) + 0.5);
+  o.layer = u32(max(s.layer, 0.0) + 0.5);
   return o;
 }
 

@@ -8,11 +8,11 @@ use og_draw::ui::UI_MATERIAL_PARAMS;
 /// struct MaterialInput { uv: vec2<f32>, pixel: vec2<f32>, size: vec2<f32>, time: f32 }
 /// ```
 ///
-/// returning the composite's straight-alpha linear colour at `m.uv` (0..1
-/// over the layer's rectangle, `size` CSS px, `pixel` the CSS px within it).
-/// It reads the layer with `layer(uv)` (straight alpha, linear) and
+/// returning the straight-alpha linear colour at `m.uv` (0..1 over the
+/// painted subtree's rectangle, `size` CSS px, `pixel` the CSS px within
+/// it). It reads the subtree with `layer(uv)` (straight alpha, linear) and
 /// `layer_texel()` (the uv of one CSS px), and its parameters (at most
-/// [`UI_MATERIAL_PARAMS`], set per layer in [`UiLayer::params`]) from `p`.
+/// [`UI_MATERIAL_PARAMS`], set per paint group) from `p`.
 /// The cook validates it with naga for Metal, Vulkan and DX12.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UiMaterialShader {
@@ -74,43 +74,35 @@ impl UiMaterialShader {
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct LayerParams {
+    /// The subtree's rectangle: x, y, width, height in CSS px.
     pub rect: [f32; 4],
     pub params: [[f32; 4]; UI_MATERIAL_PARAMS],
+    /// x: the built-in material's code (ui_builtin.wgsl's `switch`), z:
+    /// the UI clock in seconds.
     pub info: [f32; 4],
-    pub mask_uv: [f32; 4],
     /// Used UV extent (xy) and half a target texel (zw).
     pub sample_uv: [f32; 4],
-    /// A projected layer's drape (`info.w` 1, 2 on its plane only,
-    /// [`og_draw::ui::UiDrape`]): its
-    /// rows `a` with the scale's x and y and the reach in w, then its
-    /// rows `b`.
-    pub drape: [[f32; 4]; 6],
 }
 
 pub const UI_MATERIAL_WGSL: &str = wgsl!("ui_material.wgsl");
 pub const UI_BUILTIN_WGSL: &str = wgsl!("ui_builtin.wgsl");
-pub const UI_BLEND_WGSL: &str = wgsl!("ui_blend.wgsl");
 pub const UI_BLEND_MODES_WGSL: &str = wgsl!("ui_blend_modes.wgsl");
 
 /// The module the built-in UI materials (`ui_builtin.wgsl`) compile to:
-/// common UI prelude, blend modes, material prelude, and the built-in switch.
+/// the common UI prelude, the material prelude and the built-in switch.
 pub fn ui_builtin_module_source() -> String {
     let mut s = String::from(crate::LIBRARY_WGSL);
     s.push_str(UI_COMMON_WGSL);
-    s.push_str(UI_BLEND_MODES_WGSL);
-    s.push_str(UI_BLEND_WGSL);
     s.push_str(UI_MATERIAL_WGSL);
     s.push_str(UI_BUILTIN_WGSL);
     s
 }
 
-/// The module a custom UI material compiles to: the UI pass's common code,
-/// the composite's prelude, its `Params` and its code.
+/// The module a custom UI material compiles to: the common UI prelude, the
+/// material prelude, its `Params` and its code.
 pub fn ui_material_module_source(material: &UiMaterialShader) -> String {
     let mut s = String::from(crate::LIBRARY_WGSL);
     s.push_str(UI_COMMON_WGSL);
-    s.push_str(UI_BLEND_MODES_WGSL);
-    s.push_str(UI_BLEND_WGSL);
     s.push_str(UI_MATERIAL_WGSL);
     s.push_str("struct Params {\n");
     if material.params.is_empty() {
@@ -138,9 +130,9 @@ pub fn ui_material_module_source(material: &UiMaterialShader) -> String {
     s
 }
 
-/// A sample custom material (`tests/shaders.rs` validates it; og-tests'
-/// `ui-layers` draws it): the layer's colours turned into a duotone of two
-/// parameters by their luminance, with a moving band.
+/// A sample custom material (og-render's `shader_sources` validates it):
+/// the subtree's colours turned into a duotone of two parameters by their
+/// luminance, with a moving band.
 pub fn example_ui_material() -> UiMaterialShader {
     let param = |name: &str, kind, default| ShaderParam {
         name: name.into(),
@@ -169,6 +161,6 @@ const DUOTONE_WGSL: &str = "fn material(m: MaterialInput, p: Params) -> vec4<f32
 }
 ";
 
-/// The code every UI module starts with: the frame uniform, the clip and
-/// gradient tables, the signed distance functions and the paints.
+/// The code the overlay's and the UI materials' modules start with: the
+/// overlay's frame uniform and the sRGB and ink helpers.
 pub const UI_COMMON_WGSL: &str = wgsl!("ui_common.wgsl");

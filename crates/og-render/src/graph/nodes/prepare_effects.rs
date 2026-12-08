@@ -190,11 +190,7 @@ impl Renderer {
                 height: self.out_height,
                 scale: overlay::OverlayRenderer::scale(self.out_height, o).to_bits(),
                 revisions: og_core::hash::hash_words(
-                    scene
-                        .texture_revisions()
-                        .iter()
-                        .chain(scene.texture_array_revisions())
-                        .copied(),
+                    scene.texture_array_revisions().iter().copied(),
                 ),
                 textures: self.cache.textures.len(),
             })
@@ -210,13 +206,6 @@ impl Renderer {
                 o,
                 self.cache.textures.len(),
                 array_layers,
-                |t| scene.target_texture(t),
-                |t| scene.texture_orientation(t),
-                overlay::OverlayTarget {
-                    scale: overlay::OverlayRenderer::scale(self.out_height, o),
-                    width: self.out_width,
-                    height: self.out_height,
-                },
                 {
                     let atlas = scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());
                     og_draw::glyphs::GlyphTier::ALL.map(|t| atlas.pages(t).1.max(1) as f32)
@@ -224,12 +213,12 @@ impl Renderer {
             )?),
             (None, _) => None,
         };
-        let glass_on = self.prepare_frame_overlay(scene, &overlay_frame);
+        let paint_reads = self.prepare_frame_overlay(scene, &overlay_frame);
         let color_filter = scene
             .look
             .color_filter
             .filter(|_| self.glass_targets.is_some());
-        let routed = glass_on || color_filter.is_some();
+        let routed = paint_reads || color_filter.is_some();
         let line_frame = self.prepare_frame_lines(scene, &prep.cam);
         let arenas = self.build_sprite_arenas(SpriteArenaInputs {
             scene,
@@ -302,7 +291,6 @@ impl Renderer {
             kept_key,
             overlay_frame,
             overlay_fresh,
-            glass_on,
             color_filter,
             routed,
             line_frame,

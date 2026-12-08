@@ -26,10 +26,6 @@ pub(super) struct UploadFrameInputs<'a> {
     pub light_slots: &'a crate::light2d::LightSlots,
 }
 
-pub(super) struct UploadFrameOutputs {
-    pub ui_uniform: Option<[f32; 12]>,
-}
-
 impl Renderer {
     /// Uploads the frame's skinned, sprite and overlay data.
     #[allow(clippy::too_many_lines)]
@@ -52,7 +48,7 @@ impl Renderer {
             overlay_fresh,
             light_slots,
         }: UploadFrameInputs<'_>,
-    ) -> UploadFrameOutputs {
+    ) {
         if !skinned_data.is_empty() || crowd_gpu {
             grow_and_write(
                 &self.device,
@@ -96,7 +92,6 @@ impl Renderer {
             "sprites",
             sprite_instances,
         );
-        let mut ui_uniform = None;
         if let (Some(of), Some(o)) = (overlay_frame, &scene.ui.overlay) {
             if overlay_fresh {
                 self.overlay.upload.write(
@@ -114,10 +109,13 @@ impl Renderer {
                 !self.output_format.has_srgb_suffix()
                     && self.output_format != HDR_FORMAT
                     && !self.has_linear_view(target),
-                self.output_format,
-                self.info.wide_gamut,
             );
-            ui_uniform = Some(u);
+            crate::traffic::write_buffer(
+                &self.queue,
+                &self.overlay.uniform,
+                0,
+                bytemuck::cast_slice(&u),
+            );
         }
         // The glyph atlas's pages the paint arena, the world's and the
         // overlay's text draw from: the plots that changed.
@@ -175,6 +173,5 @@ impl Renderer {
                 ambient_2d.z,
             ]),
         );
-        UploadFrameOutputs { ui_uniform }
     }
 }

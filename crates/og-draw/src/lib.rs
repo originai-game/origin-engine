@@ -2,10 +2,10 @@
 //! the scene, as plain data. og-ui writes it and og-render draws it, so
 //! the UI never links the renderer.
 //!
-//! - [`Overlay`]: screen-space sprites, text, glass panels and clip
-//!   rectangles, and the UI pass's [`ui::UiList`].
+//! - [`Overlay`]: screen-space sprites, text and clip rectangles.
 //! - [`paint::Paint`]: og-ui's paint arena, drawn by the paint pass.
-//! - [`ui`]: the UI pass's shapes, paints, layers, filters and paths.
+//! - [`ui`]: the blend modes, materials, filters and paths the paint arena
+//!   draws through.
 //! - The resource handles ([`TextureHandle`], ...) a scene
 //!   gives what is added to it.
 //! - [`ColorFilter`]: the colour vision filter over the presented frame.
@@ -26,13 +26,7 @@ pub use kurbo;
 pub use range_limit::RangeLimit;
 pub use sprites::*;
 pub use ui::{
-    UI_GRADIENT_STOPS, UI_MATERIAL_PARAMS, UI_QUAD_LAYER_MAX, UiAlign, UiBackground,
-    UiBackgroundSize, UiBlend, UiBorderImage, UiBuiltin, UiCap, UiClip, UiColorMatrix, UiCorner,
-    UiCssCorners, UiDrape, UiEdge, UiElevation, UiFillRule, UiFilter, UiFilterComposite,
-    UiFilterInput, UiFilterOp, UiFilterPrimitive, UiFit, UiGeometry, UiGlass, UiGlassFallback,
-    UiGlassShadow, UiGlassStyle, UiGlassWeight, UiGradient, UiGradientImage, UiGradientKind,
-    UiGround, UiImage, UiJoin, UiLayer, UiLight, UiList, UiMask, UiMaterial, UiMaterialHandle,
-    UiMode, UiOccluder, UiOrientation, UiPaint, UiPath, UiRepeat, UiShape, UiSpread, UiStop,
-    UiStroke, UiTransfer, flatten_cubic, glam_vec2, kurbo_point, oklab, oklab_to_linear,
-    parse_svg_path, polylines, square_to_quad, ui_scrim,
+    UI_MATERIAL_PARAMS, UiBlend, UiBuiltin, UiFillRule, UiFilter, UiFilterComposite, UiFilterInput,
+    UiFilterOp, UiFilterPrimitive, UiLight, UiMaterialHandle, UiOrientation, UiPath, UiTransfer,
+    flatten_cubic, parse_svg_path, polylines,
 };

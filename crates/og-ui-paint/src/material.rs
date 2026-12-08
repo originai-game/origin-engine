@@ -1,6 +1,6 @@
-//! Custom and built-in GPU UI materials over retained subtrees, using the
-//! overlay material's source and uniform ABI. Targets and pipelines survive
-//! unchanged frames.
+//! Custom and built-in GPU UI materials over retained subtrees
+//! (ui_material.wgsl's prelude and `LayerParams`). Targets and pipelines
+//! survive unchanged frames.
 
 use super::*;
 use og_draw::paint::PaintMaterial;
@@ -136,7 +136,7 @@ impl Materials {
         let (key, pipeline, info_x) = if binding.builtin != UiBuiltin::None {
             self.warm_builtin(cx.device);
             let pipeline = self.builtin_pipeline.as_ref()?.ready()?.clone();
-            (BUILTIN_KEY, pipeline, -builtin_code(binding.builtin))
+            (BUILTIN_KEY, pipeline, builtin_code(binding.builtin))
         } else {
             let shader = cx.materials.get(binding.shader.index())?;
             let key = binding.shader.index();
@@ -144,7 +144,7 @@ impl Materials {
             if made != shader {
                 return None;
             }
-            (key, pipeline.ready()?.clone(), -100.0)
+            (key, pipeline.ready()?.clone(), 0.0)
         };
         if self.targets.len() <= index {
             self.targets.resize_with(index + 1, || None);
@@ -187,7 +187,6 @@ impl Materials {
             params: binding.params,
             info: [info_x, 0.0, cx.time, 0.0],
             sample_uv: [1.0, 1.0, 0.5 / size.0 as f32, 0.5 / size.1 as f32],
-            ..Default::default()
         };
         og_gpu::traffic::write_buffer(cx.queue, &target.uniform, 0, bytemuck::bytes_of(&params));
         if target

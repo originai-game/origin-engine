@@ -17,8 +17,7 @@ use og_render::{
     Bloom, Burst, Camera, ColorCurve, ColorSpace, Curve, Decal, EmitterShape, FxLook, Ink,
     LightDesc, LightKind, LightMobility, MaterialStyle, Mips, Outline, Overlay, ParticleAlign,
     ParticleEmitter, ParticleSystem, Projection, RenderScene, Ribbon, RibbonPoint, RibbonUv,
-    Sprite, StandardMaterial, Text, TextureData, TextureFilter, TextureHandle, UiMode, UiShape,
-    shapes,
+    Sprite, StandardMaterial, Text, TextureData, TextureFilter, TextureHandle, shapes,
 };
 
 const ARENA_Y: f32 = 0.72;
@@ -434,30 +433,14 @@ fn add_combat_vfx(scene: &mut RenderScene) {
     ));
 }
 
-/// Adds the crisp stylised combat HUD overlay (health bars, timer & combo badge).
+/// Adds the stylised combat HUD overlay: the fighters' names, the round
+/// and timer, and the combo badge's text and accent bar.
 fn add_duel_hud(scene: &mut RenderScene) -> Result<(), String> {
     let font = crate::stage::text::load_font(scene)?;
     let mut o = Overlay::new(1280.0, 720.0, 0.0);
 
-    let ink_bg = [0.04, 0.035, 0.075, 0.88];
     let gold = [0.98, 0.80, 0.24, 1.0];
-    let track = [0.10, 0.10, 0.16, 0.95];
 
-    let rect = |o: &mut Overlay, r: [f32; 4], radius: f32, color: [f32; 4], layer: i32| {
-        let mut s = UiShape::rect(r, radius, color);
-        s.layer = layer;
-        o.ui.shapes.push(s);
-    };
-    let card = |o: &mut Overlay, r: [f32; 4], radius: f32, border: [f32; 4], layer: i32| {
-        rect(o, r, radius, ink_bg, layer);
-        let mut stroke = UiShape::rect(r, radius, border);
-        stroke.mode = UiMode::Stroke(og_render::UiStroke {
-            width: 2.5,
-            ..Default::default()
-        });
-        stroke.layer = layer + 1;
-        o.ui.shapes.push(stroke);
-    };
     let text = |s: &str, x: f32, y: f32, size: f32, color: [f32; 4], layer: i32| Text {
         position: Vec3::new(x, y, 0.0),
         size,
@@ -466,14 +449,7 @@ fn add_duel_hud(scene: &mut RenderScene) -> Result<(), String> {
         ..font.text(s)
     };
 
-    // Left hero vitals card.
-    card(
-        &mut o,
-        [28.0, 22.0, 444.0, 82.0],
-        8.0,
-        [0.32, 0.82, 1.0, 0.92],
-        0,
-    );
+    // Left hero.
     o.texts.push(text(
         "KAZE  ·  AZURE BLADE",
         48.0,
@@ -482,30 +458,13 @@ fn add_duel_hud(scene: &mut RenderScene) -> Result<(), String> {
         [0.76, 0.94, 1.0, 1.0],
         2,
     ));
-    rect(&mut o, [48.0, 58.0, 404.0, 16.0], 4.0, track, 2);
-    rect(
-        &mut o,
-        [48.0, 58.0, 340.0, 16.0],
-        4.0,
-        [0.22, 0.78, 1.0, 1.0],
-        3,
-    );
-    rect(&mut o, [48.0, 80.0, 290.0, 9.0], 3.0, gold, 3);
 
-    // Center round & timer emblem.
-    card(&mut o, [548.0, 22.0, 184.0, 68.0], 14.0, gold, 0);
+    // Center round and timer.
     o.texts.push(text("ROUND 2", 602.0, 46.0, 14.0, gold, 2));
     o.texts
         .push(text("47", 622.0, 79.0, 30.0, [1.0, 0.98, 0.92, 1.0], 2));
 
-    // Right rival vitals card with white damage-flash trailing segment.
-    card(
-        &mut o,
-        [808.0, 22.0, 444.0, 82.0],
-        8.0,
-        [1.0, 0.34, 0.32, 0.92],
-        0,
-    );
+    // Right rival.
     o.texts.push(text(
         "KURO  ·  CRIMSON ONI",
         1032.0,
@@ -514,37 +473,8 @@ fn add_duel_hud(scene: &mut RenderScene) -> Result<(), String> {
         [1.0, 0.76, 0.74, 1.0],
         2,
     ));
-    rect(&mut o, [828.0, 58.0, 404.0, 16.0], 4.0, track, 2);
-    rect(
-        &mut o,
-        [942.0, 58.0, 290.0, 16.0],
-        4.0,
-        [1.0, 0.94, 0.80, 0.95],
-        3,
-    );
-    rect(
-        &mut o,
-        [996.0, 58.0, 236.0, 16.0],
-        4.0,
-        [0.94, 0.22, 0.24, 1.0],
-        4,
-    );
-    rect(
-        &mut o,
-        [1018.0, 80.0, 214.0, 9.0],
-        3.0,
-        [1.0, 0.56, 0.22, 1.0],
-        3,
-    );
 
-    // Bottom-right comic combo badge.
-    card(
-        &mut o,
-        [1020.0, 586.0, 232.0, 102.0],
-        10.0,
-        [0.02, 0.015, 0.04, 1.0],
-        0,
-    );
+    // Bottom-right combo badge.
     o.sprites.push(Sprite {
         texture: None,
         position: Vec3::new(1020.0, 586.0, 0.0),

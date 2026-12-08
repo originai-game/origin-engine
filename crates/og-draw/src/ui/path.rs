@@ -1,11 +1,11 @@
 //! Vector paths at run time (`docs/ui.md` §3.3): [`UiPath`], a kurbo
-//! `BezPath` of lines and quadratic and cubic Béziers drawn as a [`super::UiGeometry::Path`]
-//! with nothing cooked, so a path can change every frame (a chart, a morph,
-//! an imported animation's shapes).
+//! `BezPath` of lines and quadratic and cubic Béziers that og-ui paints
+//! (an SVG `<path>`) with nothing cooked, so a path can change every frame
+//! (a chart, a morph, an imported animation's shapes).
 //!
-//! The pass draws a path as every other shape: a signed distance evaluated
-//! per pixel, so its fill, outline strokes, shadows and glows take the same
-//! paints and effects at any scale. The CPU side ([`PathGpu`]) turns its
+//! The paint pass draws a path as a signed distance evaluated per pixel
+//! (`ui_paint.wgsl`), so its fill and strokes keep their edges at any
+//! scale. The CPU side ([`PathGpu`]) turns its
 //! cubics into quadratics (kurbo's `CubicBez::to_quads`) and sorts the
 //! curves into horizontal bands (Slug's banding); the fragment gathers the
 //! curves of its band only: the distance to each (Inigo Quilez's closed
@@ -41,12 +41,12 @@ pub struct Quad {
 }
 
 /// A point as kurbo's.
-pub fn kurbo_point(v: Vec2) -> Point {
+fn kurbo_point(v: Vec2) -> Point {
     Point::new(f64::from(v.x), f64::from(v.y))
 }
 
 /// A kurbo point as glam's.
-pub fn glam_vec2(p: Point) -> Vec2 {
+fn glam_vec2(p: Point) -> Vec2 {
     Vec2::new(p.x as f32, p.y as f32)
 }
 
@@ -233,8 +233,7 @@ pub fn parse_svg_path(d: &str) -> Result<BezPath, String> {
 
 /// Path elements flattened by kurbo into polylines no further than
 /// `tolerance` from the curves, each with whether it closes: what a line
-/// along the path (a [`super::UiGeometry::Polyline`] with joins and caps)
-/// draws. A point repeated in place is dropped (a joint of no length has
+/// along the path with joins and caps follows. A point repeated in place is dropped (a joint of no length has
 /// no direction for its miter), as is a closed contour's last point where
 /// it is its first.
 pub fn polylines(path: impl IntoIterator<Item = PathEl>, tolerance: f32) -> Vec<(Vec<Vec2>, bool)> {
@@ -321,7 +320,7 @@ fn quad(a: Vec2, c: Vec2, b: Vec2) -> Quad {
     }
 }
 
-/// What a path writes into the pass's point table, in the shape's local
+/// What a path writes into the paint pass's path table, in its local
 /// space: its curves, two records each (p0 p1; p2 and 1 for a line), a
 /// header (the curves' box; the first band's top and the margin), a head
 /// per band (where its curve list starts, its length), then the lists,

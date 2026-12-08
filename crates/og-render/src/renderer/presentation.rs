@@ -96,7 +96,7 @@ pub struct GpuMemory {
     /// Textures drawn into: the scene's render targets
     /// (`RenderScene::add_render_target`), the frame graph's targets at
     /// the scene's size (render scale included), the output, TAA's
-    /// history, the shadow maps, the transmission copy, the UI's glass,
+    /// history, the shadow maps, the transmission copy, the UI's backdrop source,
     /// the reflection probes' faces and the volumetric fog's froxels.
     pub render_targets: u64,
     /// The renderer's own buffers: instances, uniforms and light tables.

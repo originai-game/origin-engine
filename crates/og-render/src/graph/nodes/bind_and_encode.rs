@@ -407,11 +407,6 @@ impl Renderer {
                     to: finished,
                 },
             );
-            plans.ui_layers = UiLayersPass::bind(
-                self,
-                &mut frames.ui_layers,
-                (scene, fx.overlay_frame.as_ref()),
-            );
             plans.overlay = OverlayPass::bind(
                 self,
                 &mut frames.overlay,
@@ -420,7 +415,6 @@ impl Renderer {
                     cam: &prep.cam,
                     overlay_frame: fx.overlay_frame.as_ref(),
                     line_frame: &fx.line_frame,
-                    glass_on: fx.glass_on,
                     color_filter: fx.color_filter,
                     to: finished,
                 },

@@ -1,7 +1,7 @@
 //! SVG filter graphs over UI layers (Filter Effects 1 §9-15): a
-//! [`UiFilter`] on a [`og_draw::ui::UiLayer`] runs its primitives over what the
+//! [`UiFilter`] on a paint group's layer runs its primitives over what the
 //! layer drew (SourceGraphic) once it is drawn, or over what lies under it
-//! for a backdrop layer ([`og_draw::ui::UiLayer::backdrop`]), each a full-target
+//! for a backdrop group, each a full-target
 //! pass into a result of the layer's size (`shaders/ui_filter.wgsl`; a
 //! wide blur's inner passes run on its input halved), and
 //! the layer composites the last result instead of what it drew. The
@@ -92,7 +92,7 @@ const OP_LAYER: u32 = 16;
 const OP_CAPTURE: u32 = 17;
 const OP_TENT_UP: u32 = 19;
 
-/// UiBlend's code in the shaders (src/ui/build.rs).
+/// UiBlend's code in the shaders (ui_blend_modes.wgsl): its discriminant.
 fn blend_code(b: UiBlend) -> f32 {
     b as u32 as f32
 }

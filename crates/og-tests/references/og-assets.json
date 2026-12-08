@@ -217,12 +217,6 @@
       "visibility": "public"
     },
     {
-      "path": "vulkan/mini-game-ui-shapes.png",
-      "sha256": "9ab08f489814d5cfc4ae58f5a5044a129b6b64c585909760c873c4bed280f7f5",
-      "size": 56718,
-      "visibility": "public"
-    },
-    {
       "path": "vulkan/particles.png",
       "sha256": "e2a88fe18513f0b8dfa2d8d769823e5c5f1698a4459c4d3fa5df957e0e59fb27",
       "size": 679040,
@@ -382,54 +376,6 @@
       "path": "vulkan/trails-beams.png",
       "sha256": "29a3ec3950db5367c31cc1efe47bd8d39c9da94b4b5d280bd35eed51a42c9438",
       "size": 719625,
-      "visibility": "public"
-    },
-    {
-      "path": "vulkan/ui-glass-bright.png",
-      "sha256": "6f74aeff4a694b1f7100a834b9fb92b8675041a5876544782e0b0472df3a2013",
-      "size": 240176,
-      "visibility": "public"
-    },
-    {
-      "path": "vulkan/ui-glass-busy.png",
-      "sha256": "463221f74857fe1b6356d8ca2a448a8aa79f4bfffa92e5ad7d687868b3fbea89",
-      "size": 150497,
-      "visibility": "public"
-    },
-    {
-      "path": "vulkan/ui-glass-dark.png",
-      "sha256": "79d1a52e1b54f9b2ff9ec9223e7ce5adb0ac049b0900ff321a0b111b643e6524",
-      "size": 336504,
-      "visibility": "public"
-    },
-    {
-      "path": "vulkan/ui-glass-dialog.png",
-      "sha256": "773303b1a35ba90dea2b2066a6dbe34785117ae89b046037d69b29358be4b278",
-      "size": 239315,
-      "visibility": "public"
-    },
-    {
-      "path": "vulkan/ui-glass-fallback.png",
-      "sha256": "e322b2a815c6c03b0a39345cf9f097859641a70c3a0bf23cc0d46604479bcfe1",
-      "size": 293223,
-      "visibility": "public"
-    },
-    {
-      "path": "vulkan/ui-ground.png",
-      "sha256": "a6ed246da0bb8db7a39a996c1bf516b81cc97d75dddf6df50fecaf8b5261ac00",
-      "size": 116345,
-      "visibility": "public"
-    },
-    {
-      "path": "vulkan/ui-paths.png",
-      "sha256": "7ad673600f5090e9038bc611879e06e6ab1fef97bc815dbf26fb16dcf2d29a6e",
-      "size": 58796,
-      "visibility": "public"
-    },
-    {
-      "path": "vulkan/ui-shapes.png",
-      "sha256": "9ab08f489814d5cfc4ae58f5a5044a129b6b64c585909760c873c4bed280f7f5",
-      "size": 56718,
       "visibility": "public"
     },
     {
@@ -826,54 +772,6 @@
       "path": "webgpu-dawn/trails-beams.png",
       "sha256": "6b4c911aa586b7747fb16b5c4e2f1fd362c80e117d8402dc58f6b55d6f59d17e",
       "size": 791822,
-      "visibility": "public"
-    },
-    {
-      "path": "webgpu-dawn/ui-glass-bright.png",
-      "sha256": "909b261000afc41e492e14215f682263773570e3e5244e447200616b4152fa67",
-      "size": 234406,
-      "visibility": "public"
-    },
-    {
-      "path": "webgpu-dawn/ui-glass-busy.png",
-      "sha256": "e6aa6f773b56e9200c8e16d9b6c125fe6f0131f5f690dd7f1bf6463003d26f5a",
-      "size": 143964,
-      "visibility": "public"
-    },
-    {
-      "path": "webgpu-dawn/ui-glass-dark.png",
-      "sha256": "b0340953932ed967503784e20f0c7781bab8664480ad25c0aa4db796a18fbfcb",
-      "size": 328042,
-      "visibility": "public"
-    },
-    {
-      "path": "webgpu-dawn/ui-glass-dialog.png",
-      "sha256": "dd919b9a77bd4a9e2e55132b59e859c55167cce179a81bbb875d139b48e7259c",
-      "size": 227867,
-      "visibility": "public"
-    },
-    {
-      "path": "webgpu-dawn/ui-glass-fallback.png",
-      "sha256": "2428ec248255f96eca0987f79fd86e41e48b278649eb7b26af7b28002c433398",
-      "size": 287391,
-      "visibility": "public"
-    },
-    {
-      "path": "webgpu-dawn/ui-ground.png",
-      "sha256": "40f074d2f6b9315fa8de0af1b40a8a891cbadf70fef8f3482e166776b01e9887",
-      "size": 164874,
-      "visibility": "public"
-    },
-    {
-      "path": "webgpu-dawn/ui-paths.png",
-      "sha256": "0fbe84287fe46dc0ddece3bcc6ae1e7dad942d9e889ed5ec514c06faaa0c8a70",
-      "size": 59307,
-      "visibility": "public"
-    },
-    {
-      "path": "webgpu-dawn/ui-shapes.png",
-      "sha256": "725a24739d6b3e119e4934d95cdaf7840e6e80471c7e7d8c6325c9a7503b8964",
-      "size": 55926,
       "visibility": "public"
     },
     {

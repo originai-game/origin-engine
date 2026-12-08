@@ -49,11 +49,9 @@ impl RenderScene {
         self.texture_normals.iter().any(Option::is_some)
     }
 
-    /// Turns `texture` upright where a UI image that honours its
-    /// orientation draws it ([`og_draw::UiImage::orient`], CSS
-    /// `image-orientation: from-image`): the orientation its source image
-    /// carries (EXIF), which the texels keep as stored. `false` for a
-    /// handle of another scene.
+    /// Records the orientation `texture`'s source image carries (EXIF, CSS
+    /// `image-orientation: from-image`), which the texels keep as stored.
+    /// No pass reads it yet. `false` for a handle of another scene.
     pub fn set_texture_orientation(
         &mut self,
         texture: TextureHandle,

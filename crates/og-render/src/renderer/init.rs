@@ -751,9 +751,8 @@ impl Renderer {
             offscreen_linear.or(surface_linear),
             &sprite_layout,
         );
-        let ui = ui::pass::UiRenderer::new(&device, &queue, &overlay, &sprite_layout);
         let paint = ui::paint::PaintRenderer::new(&device, output_format, &sprite_layout);
-        let glass = glass::GlassPasses::new(&device, &queue, output_format);
+        let glass = glass::GlassPasses::new(&device, output_format);
         let lines = lines::LineRenderer::new(
             &device,
             &material_layout,
@@ -895,7 +894,6 @@ impl Renderer {
             default_white,
             default_normal,
             overlay,
-            ui,
             paint,
             glass,
             glass_targets: None,

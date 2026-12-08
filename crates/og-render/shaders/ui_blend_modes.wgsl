@@ -1,6 +1,5 @@
-// Compositing and Blending 1's blend modes (src/ui/pass.rs): functions
-// only, shared by the UI's blends (ui_blend.wgsl) and feBlend
-// (ui_filter.wgsl).
+// Compositing and Blending 1's blend modes: functions only, for feBlend
+// and a paint group's blend (ui_filter.wgsl, og-ui-paint's filter.rs).
 
 // Hard light (Compositing and Blending 1 §10.1.6): multiply or screen by
 // the source; overlay is it with source and backdrop swapped.
@@ -9,7 +8,7 @@ fn hard_light(b: f32, s: f32) -> f32 {
 }
 
 // The separable modes (Compositing and Blending 1 §10.1), backdrop `b`
-// and source `s` in 0..1; `mode` is UiBlend's code (src/ui/build.rs).
+// and source `s` in 0..1; `mode` is UiBlend's code (its discriminant).
 fn blend_channel(b: f32, s: f32, mode: u32) -> f32 {
   switch mode {
     case 1u: { return b * s; }

@@ -174,16 +174,9 @@ pub use pipeline_cache::set_pipeline_cache_dir;
 pub use pipeline_features::LitFeatures;
 pub use systems::ui;
 pub use ui::{
-    UI_GRADIENT_STOPS, UI_MATERIAL_PARAMS, UI_QUAD_LAYER_MAX, UiAlign, UiBackground,
-    UiBackgroundSize, UiBlend, UiBorderImage, UiBuiltin, UiCap, UiClip, UiColorMatrix, UiCorner,
-    UiCssCorners, UiDrape, UiEdge, UiElevation, UiFillRule, UiFilter, UiFilterComposite,
-    UiFilterInput, UiFilterOp, UiFilterPrimitive, UiFit, UiGeometry, UiGlass, UiGlassFallback,
-    UiGlassShadow, UiGlassStyle, UiGlassWeight, UiGradient, UiGradientImage, UiGradientKind,
-    UiGround, UiImage, UiJoin, UiLayer, UiLight, UiList, UiMask, UiMaterial, UiMaterialHandle,
-    UiMaterialShader, UiMode, UiOccluder, UiOrientation, UiPaint, UiPath, UiRepeat, UiShape,
-    UiSpread, UiStop, UiStroke, UiTransfer, example_ui_material, flatten_cubic, glam_vec2,
-    kurbo_point, oklab, oklab_to_linear, polylines, square_to_quad, ui_material_module_source,
-    ui_scrim,
+    UI_MATERIAL_PARAMS, UiBlend, UiBuiltin, UiFillRule, UiFilter, UiFilterComposite, UiFilterInput,
+    UiFilterOp, UiFilterPrimitive, UiLight, UiMaterialHandle, UiMaterialShader, UiOrientation,
+    UiPath, UiTransfer, example_ui_material, flatten_cubic, polylines, ui_material_module_source,
 };
 
 /// Fork s63: the bytes a display frame uploads at most before it defers
@@ -639,10 +632,9 @@ pub struct Renderer {
     canvas_stats: (Option<(usize, u64)>, [f32; 2]),
     default_normal: wgpu::TextureView,
     overlay: overlay::OverlayRenderer,
-    /// The UI pass's pipelines, tables and layers (src/ui/pass.rs).
-    ui: ui::pass::UiRenderer,
     paint: ui::paint::PaintRenderer,
-    /// The overlay's glass: its passes, and its textures for the output's size.
+    /// The glass source the frame is routed through (`post/glass.rs`): its
+    /// passes, and its textures for the output's size.
     glass: glass::GlassPasses,
     glass_targets: Option<glass::GlassTargets>,
     cache: SceneCache,

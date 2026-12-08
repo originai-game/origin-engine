@@ -25,7 +25,6 @@ pub mod sky;
 pub mod stylise;
 pub mod terrain;
 pub mod two_d;
-pub mod ui;
 pub mod vegetation;
 pub mod views;
 pub mod water;
@@ -52,7 +51,6 @@ pub const SCENES: &[&[SceneDef]] = &[
     fx::SCENES,
     sim::SCENES,
     two_d::SCENES,
-    ui::SCENES,
     stylise::SCENES,
     geometry::SCENES,
 ];
@@ -67,7 +65,6 @@ pub const NATIVE: &[&[SceneDef]] = &[
     vegetation::NATIVE,
     meshlet::NATIVE,
     two_d::NATIVE,
-    ui::NATIVE,
     geometry::NATIVE,
     assets::NATIVE,
 ];

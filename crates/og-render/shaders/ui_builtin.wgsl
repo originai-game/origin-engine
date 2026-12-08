@@ -1,7 +1,7 @@
 // The built-in UI materials (UiBuiltin, docs/ui.md §3.3), after
 // ui_common.wgsl and ui_material.wgsl: one `material` that switches on the
-// layer's kind. Parameters are the layer's four vectors a, b, c, d; time is
-// the UI clock.
+// paint group's built-in. Parameters are its four vectors a, b, c, d; time
+// is the UI clock.
 
 struct Params {
   a: vec4<f32>,
@@ -20,7 +20,7 @@ fn material_params() -> Params {
 }
 
 fn material(m: MaterialInput, p: Params) -> vec4<f32> {
-  let kind = u32(abs(layer_params.info.x));
+  let kind = u32(layer_params.info.x);
   let texel = layer_texel();
   switch kind {
     case 1u: {
@@ -145,11 +145,8 @@ fn material(m: MaterialInput, p: Params) -> vec4<f32> {
         }
       }
       let c = sum / wsum;
-      var rgb = c.rgb / max(c.a, 1e-5);
-      if (layer_params.info.x < 0.0) {
-        rgb = srgb_decode(rgb);
-      }
-      return vec4<f32>(rgb, c.a);
+      // Retained paint is encoded and premultiplied (layer_premultiplied).
+      return vec4<f32>(srgb_decode(c.rgb / max(c.a, 1e-5)), c.a);
     }
     case 10u: {
       // Colour matrix (CSS's filter functions): rows a, b, c over the

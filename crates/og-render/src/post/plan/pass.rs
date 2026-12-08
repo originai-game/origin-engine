@@ -264,10 +264,9 @@ pub enum FramePass {
     SmaaResolve,
     Upscale,
     /// The passes over the finished frame (renderer/render/after_graph.rs):
-    /// the viewport views, the UI layers, the overlay with the glass and
-    /// the lines drawn among it, and the HDR output's encode.
+    /// the viewport views, the overlay with the paint and the lines drawn
+    /// among it, and the HDR output's encode.
     ViewportViews,
-    UiLayers,
     Overlay,
     HdrOutput,
 }
@@ -496,7 +495,6 @@ impl FramePass {
             FramePass::SmaaResolve => "smaa-resolve".into(),
             FramePass::Upscale => "upscale".into(),
             FramePass::ViewportViews => "views".into(),
-            FramePass::UiLayers => "ui-layers".into(),
             FramePass::Overlay => "overlay".into(),
             FramePass::HdrOutput => "hdr-output".into(),
         }

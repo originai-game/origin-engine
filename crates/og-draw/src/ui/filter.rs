@@ -1,4 +1,4 @@
-//! SVG filter graphs over UI layers.
+//! SVG filter graphs over the paint pass's group layers.
 
 use super::UiBlend;
 use crate::TextureHandle;
@@ -155,8 +155,8 @@ pub enum UiFilterOp {
         uv: [f32; 4],
         rect: [f32; 4],
     },
-    /// `feImage` of an element (`href="#id"`): layer `layer` of the
-    /// list, drawn where it lies on the screen and composited nowhere
+    /// `feImage` of an element (`href="#id"`): the filter's input layer
+    /// `layer`, drawn where it lies on the screen and composited nowhere
     /// else; transparent outside its rect. It draws before this filter
     /// runs.
     Layer { layer: u32 },

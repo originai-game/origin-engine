@@ -64,7 +64,7 @@ impl Renderer {
         ProbesPass::upload(self, &mut frames.probes, moved);
         ViewPass::upload(self, &mut frames.view, moved);
 
-        let uploads = self.upload_frame(UploadFrameInputs {
+        self.upload_frame(UploadFrameInputs {
             scene,
             target,
             crowd_gpu: prep.crowd_gpu,
@@ -293,17 +293,13 @@ impl Renderer {
                     .view_plans
                     .iter()
                     .any(|p| matches!(p.dest, views::Dest::Viewport(_))),
-                ui_layers: fx
-                    .overlay_frame
-                    .as_ref()
-                    .is_some_and(|of| !of.layers.is_empty()),
                 overlay: (fx.routed && self.glass_targets.is_some())
                     || fx.line_frame.overlay.1 > 0
                     || !scene.ui.paint.is_empty()
                     || fx
                         .overlay_frame
                         .as_ref()
-                        .is_some_and(|of| !of.main_runs().is_empty()),
+                        .is_some_and(|of| !of.runs.is_empty()),
                 hdr_output: self.display.is_some() && matches!(target, RenderTarget::Surface),
             },
         });
@@ -355,13 +351,12 @@ impl Renderer {
             taa: prep.taa,
             slot,
         });
-        self.upload_ui(UploadUiInputs {
-            scene,
-            overlay_frame: &fx.overlay_frame,
-            overlay_fresh: fx.overlay_fresh,
-            ui_uniform: uploads.ui_uniform,
-            glass_on: fx.glass_on,
-        });
+        // The paint's depth rounds read the graph's view depth.
+        let depth = self
+            .graph
+            .try_view(GraphTarget::LinDepth)
+            .unwrap_or(&self.post.far_depth);
+        self.paint.set_scene_depth(&self.device, Some(depth));
         let surface_frame = self.acquire_surface_frame(target, cw.cull.gpu_cull)?;
         self.update_fx_groups(
             scene,

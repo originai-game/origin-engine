@@ -35,7 +35,6 @@
 /vulkan/mini-game-gltf-reference.png
 /vulkan/mini-game-materials.png
 /vulkan/mini-game-tilemap-lit.png
-/vulkan/mini-game-ui-shapes.png
 /vulkan/particles.png
 /vulkan/plant-scatter.png
 /vulkan/point-spot-lights.png
@@ -63,14 +62,6 @@
 /vulkan/text-msdf.png
 /vulkan/tilemap-lit.png
 /vulkan/trails-beams.png
-/vulkan/ui-glass-bright.png
-/vulkan/ui-glass-busy.png
-/vulkan/ui-glass-dark.png
-/vulkan/ui-glass-dialog.png
-/vulkan/ui-glass-fallback.png
-/vulkan/ui-ground.png
-/vulkan/ui-paths.png
-/vulkan/ui-shapes.png
 /vulkan/views-split.png
 /vulkan/visual-garment.png
 /vulkan/volumetric-fog.png
@@ -137,14 +128,6 @@
 /webgpu-dawn/text-msdf.png
 /webgpu-dawn/tilemap-lit.png
 /webgpu-dawn/trails-beams.png
-/webgpu-dawn/ui-glass-bright.png
-/webgpu-dawn/ui-glass-busy.png
-/webgpu-dawn/ui-glass-dark.png
-/webgpu-dawn/ui-glass-dialog.png
-/webgpu-dawn/ui-glass-fallback.png
-/webgpu-dawn/ui-ground.png
-/webgpu-dawn/ui-paths.png
-/webgpu-dawn/ui-shapes.png
 /webgpu-dawn/views-split.png
 /webgpu-dawn/volumetric-fog.png
 /webgpu-dawn/water-ocean.png

@@ -1,6 +1,6 @@
-// Colour-blind modes on the web (docs/ui.md §3.2): the renderer's colour
+// Colour-blind modes on the web: the renderer's colour
 // vision pass over two of og-tests' scenes (materials-physical and
-// ui-shapes@mini-game, crates/og-tests/src/registry.rs) drawn by
+// materials@mini-game, crates/og-tests/src/registry.rs) drawn by
 // crates/og-tests-web in headless Chrome on WebGPU, once unfiltered and once
 // for each colour vision and filter. Each filtered frame must be the CPU
 // filter (`og_render::ColorFilter::apply_srgb8`) of the unfiltered one within
@@ -63,7 +63,7 @@ try {
   await tab.until("globalThis.__gfx || globalThis.__gfx_error", 60_000);
   const failed = await tab.eval<string | undefined>("globalThis.__gfx_error");
   if (failed) throw new Error(`the module did not load: ${failed}`);
-  for (const scene of ["materials-physical", "ui-shapes@mini-game"]) {
+  for (const scene of ["materials-physical", "materials@mini-game"]) {
     const result = await tab.eval<{ adapter: string; rows: Row[]; restored: boolean }>(`(async () => {
       const gfx = globalThis.__gfx;
       const o = JSON.parse(await gfx.og_gfx_open(${JSON.stringify(scene)}));

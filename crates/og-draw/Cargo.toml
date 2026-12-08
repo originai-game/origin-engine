@@ -4,7 +4,7 @@ version = "0.1.1"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Origin Engine draw commands: the overlay's sprites, text and UI shapes, the resource handles they name and the colour vision filter, as plain data that og-ui writes and og-render draws."
+description = "Origin Engine draw commands: the overlay's sprites and text, og-ui's paint arena, the resource handles they name and the colour vision filter, as plain data that og-ui writes and og-render draws."
 
 [dependencies]
 og-core = { path = "../og-core" }

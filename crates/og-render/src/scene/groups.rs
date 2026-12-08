@@ -45,7 +45,7 @@ pub struct SceneUi {
     /// quads read: whoever paints fills it, the paint pass uploads the
     /// plots whose pixels changed.
     pub glyphs: og_draw::glyphs::SharedAtlas,
-    /// Custom materials UI layers composite through
+    /// Custom materials the paint's material groups draw with
     /// ([`RenderScene::add_ui_material`]).
     pub ui_materials: Vec<crate::ui::UiMaterialShader>,
 }

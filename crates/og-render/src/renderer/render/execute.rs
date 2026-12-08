@@ -171,8 +171,8 @@ impl Renderer {
                             _ => Caps::NONE,
                         },
                 ),
-                // Over the finished frame: what the device has (the glass's
-                // pyramid and copies), checked against the device alone.
+                // Over the finished frame: what the device has (the glass
+                // source's copies), checked against the device alone.
                 Timed::WhenDrawn => {
                     encoder.expect(caps, caps);
                     tail.get_or_insert_with(crate::deferred::Skipping::open);

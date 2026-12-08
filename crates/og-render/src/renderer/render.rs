@@ -141,8 +141,6 @@ use stylise_frame::{PrepareFrameStyliseInputs, PrepareFrameStyliseOutputs};
 mod fsr_frame;
 mod post_resources;
 use fsr_frame::PrepareFsrInputs;
-mod ui_upload;
-use ui_upload::UploadUiInputs;
 mod graph_prepare;
 use graph_prepare::PrepareGraphInputs;
 mod frame_stats;
@@ -154,8 +152,7 @@ mod frame_binds;
 use frame_binds::BindFrameInputs;
 mod after_graph;
 use after_graph::{
-    FinishedFrame, HdrOutputPass, OverlayPass, OverlayPlan, UiLayersPass, ViewportViewsPass,
-    ViewportViewsPlan,
+    FinishedFrame, HdrOutputPass, OverlayPass, OverlayPlan, ViewportViewsPass, ViewportViewsPlan,
 };
 mod submit_frame;
 use submit_frame::SubmitFrameInputs;

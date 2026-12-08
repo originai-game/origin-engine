@@ -1,8 +1,8 @@
 //! The passes over the finished frame, the graph's last nodes, each timed
 //! as the graph's passes are and listed only in a frame where it drew
 //! (`Timed::WhenDrawn`), so the UI's budget reads from
-//! `gpuPasses`: the viewport views over the finished frame, the UI layers,
-//! the glass and the lines drawn among the overlay, the overlay itself,
+//! `gpuPasses`: the viewport views over the finished frame, the lines
+//! drawn under the overlay, the overlay and the paint pass among its runs,
 //! and the HDR output's encode, in that order. Everything here is drawn
 //! again each frame: a display frame may skip a draw here whose pipeline is
 //! not ready (gpu/deferred.rs).
@@ -111,51 +111,12 @@ impl Pass for ViewportViewsPass {
     }
 }
 
-pub(super) struct UiLayersPass;
-
-impl Pass for UiLayersPass {
-    const DESC: PassDesc = PassDesc {
-        pass: FramePass::UiLayers,
-        name: "ui-layers",
-        needs: Caps::NONE,
-    };
-    type State = ();
-    type Frame = ();
-    type PlanIn<'a> = ();
-    type UploadIn<'a> = ();
-    /// The scene and its overlay's frame.
-    type BindIn<'f> = (&'f RenderScene, Option<&'f crate::overlay::OverlayFrame>);
-    /// The scene and its overlay's frame, which has layers.
-    type Plan<'f> = (&'f RenderScene, &'f crate::overlay::OverlayFrame);
-
-    fn state(_: &Renderer) -> &Self::State {
-        &()
-    }
-
-    fn bind<'f>(
-        _: &'f Renderer,
-        _: &'f mut (),
-        (scene, overlay): Self::BindIn<'f>,
-    ) -> Option<Self::Plan<'f>> {
-        overlay
-            .filter(|of| !of.layers.is_empty())
-            .map(|of| (scene, of))
-    }
-
-    /// UI layers (src/ui/pass.rs): each drawn into its own target before
-    /// the overlay that composites it.
-    fn encode<'f>(_: &(), &(scene, of): &Self::Plan<'f>, _: FramePass, cx: &mut EncodeCx<'_, 'f>) {
-        cx.stats.draw_calls += cx.ctx.r.draw_ui_layers(cx.encoder, scene, of);
-    }
-}
-
-/// A frame's overlay, and the glass and lines drawn among it.
+/// A frame's overlay, and the lines and the paint drawn among it.
 pub(super) struct OverlayPlan<'f> {
     pub scene: &'f RenderScene,
     pub cam: &'f frame::CameraFrame,
     pub overlay_frame: Option<&'f crate::overlay::OverlayFrame>,
     pub line_frame: &'f crate::lines::LineFrame,
-    pub glass_on: bool,
     pub color_filter: Option<crate::ColorFilter>,
     pub to: FinishedFrame<'f>,
 }
@@ -183,14 +144,11 @@ impl Pass for OverlayPass {
         Some(plan)
     }
 
-    /// Glass over overlay content (src/glass.rs): when overlay runs come
-    /// before a glass run (or a UI backdrop), the overlay draws into the
-    /// glass source, the pyramid is rebuilt before each such run, and the
-    /// source is copied to the output at the end. Otherwise the source is
-    /// copied and blurred once, before the overlay, which draws into the
-    /// output. A UI blend that reads what is under it always draws into
-    /// the source, copied before it to what it reads, and so does a
-    /// backdrop layer, which captures the source before its composite.
+    /// The overlay over the finished frame. A frame routed through the
+    /// glass source (src/post/glass.rs) draws it there when the paint
+    /// reads what is under it or a colour filter reads the whole frame,
+    /// and copies the source to the output at the end; otherwise the
+    /// source is copied first and the overlay draws into the output.
     fn encode<'f>(_: &(), plan: &OverlayPlan<'f>, _: FramePass, cx: &mut EncodeCx<'_, 'f>) {
         let r = cx.ctx.r;
         let (encoder, stats) = (&mut *cx.encoder, &mut *cx.stats);
@@ -199,7 +157,6 @@ impl Pass for OverlayPass {
             cam,
             overlay_frame,
             line_frame,
-            glass_on,
             color_filter,
             to:
                 FinishedFrame {
@@ -210,38 +167,14 @@ impl Pass for OverlayPass {
                     output_texture,
                 },
         } = plan;
-        let runs: &[overlay::OverlayRun] = overlay_frame.map_or(&[], |f| f.main_runs());
-        let captures: Vec<(usize, u32)> = overlay_frame.map_or(Vec::new(), |f| {
-            runs.iter()
-                .enumerate()
-                .filter_map(|(i, r)| f.capture(r).map(|k| (i, k)))
-                .collect()
-        });
+        let runs: &[overlay::OverlayRun] = overlay_frame.map_or(&[], |f| &f.runs);
         let decode = !r.output_format.has_srgb_suffix() && r.output_format != HDR_FORMAT;
-        let mut rebuilds = Vec::new();
-        let mut copies = Vec::new();
         let mut layered = None;
         let mut paint_to = paint_view;
         if let (Some(g), true) = (&r.glass_targets, routed) {
-            rebuilds = glass::rebuilds(
-                &runs
-                    .iter()
-                    .map(|r| r.source.needs_pyramid())
-                    .collect::<Vec<_>>(),
-            );
-            copies = glass::rebuilds(
-                &runs
-                    .iter()
-                    .map(|r| r.source.needs_copy())
-                    .collect::<Vec<_>>(),
-            );
-            // A colour filter keeps the whole overlay in the source too.
-            let over_content = rebuilds.first().is_some_and(|&i| i > 0)
-                || rebuilds.len() > 1
-                || !copies.is_empty()
-                || !captures.is_empty()
-                || color_filter.is_some()
-                || r.paint.reads_target_uploaded();
+            // A colour filter keeps the whole overlay in the source, and
+            // so does a paint that reads what is under it.
+            let over_content = color_filter.is_some() || r.paint.reads_target_uploaded();
             // The overlay draws into the source through the view it blends in.
             layered = match (over_content, overlay_view) {
                 (false, _) => None,
@@ -255,19 +188,13 @@ impl Pass for OverlayPass {
                     true => Some(&g.source_view),
                     false => g.source_encoded_view.as_ref(),
                 };
-            }
-            if layered.is_none() {
-                // The source as it is now to the output: filtered (only the
-                // scene, where the overlay has no view into the source),
-                // and the pyramid where glass reads it.
+            } else {
+                // The source as it is now to the output, filtered (only the
+                // scene, where the overlay has no view into the source).
                 stats.draw_calls += match &color_filter {
                     Some(f) => r.glass.filter(&r.queue, encoder, g, output, f, decode),
                     None => r.glass.blit(encoder, g, output),
                 };
-                if glass_on {
-                    stats.draw_calls += r.glass.pyramid(&r.queue, encoder, g, decode);
-                }
-                rebuilds.clear();
             }
         }
         // Lines over the finished frame (debug draw, screen lines), under
@@ -291,8 +218,7 @@ impl Pass for OverlayPass {
             stats.draw_calls += r.lines.draw_overlay(encoder, target, srgb_view, line_frame);
         }
         // The overlay: over the finished frame, in the output (or its sRGB
-        // view), or in the glass source when what it draws reads what is
-        // under it.
+        // view), or in the glass source the frame is routed through.
         // og-ui's paint arena draws at the UI's layer: after the runs
         // under it, before a game's screen layers over it (ui/paint.rs),
         // blending encoded values: in the overlay's pass where that does
@@ -348,12 +274,8 @@ impl Pass for OverlayPass {
             _ => None,
         };
         let paint_at = overlay_frame.map_or(0, |f| f.ui_at).min(runs.len());
-        let group0 = r.ui_main_group();
-        if (!runs.is_empty() && group0.is_some()) || paint {
-            let kind = match overlay_view {
-                Some(_) => ui::pass::TargetKind::Linear,
-                None => ui::pass::TargetKind::Output,
-            };
+        if !runs.is_empty() || paint {
+            let linear = overlay_view.is_some();
             let target = layered.unwrap_or(overlay_view.unwrap_or(output));
             // The texture under `target`, which the paint pass's layer
             // copies to blend over in encoded values.
@@ -361,26 +283,12 @@ impl Pass for OverlayPass {
                 Some(_) => r.glass_targets.as_ref().map(|g| g.source()),
                 None => output_texture,
             };
-            // The runs between the pyramid's builds and the target's copies,
-            // each in a pass of its own: before run `at`, what `events`
-            // lists (true: a pyramid, false: a copy).
-            let mut events: Vec<(usize, bool)> = rebuilds
-                .iter()
-                .map(|&i| (i, true))
-                .chain(copies.iter().map(|&i| (i, false)))
-                .collect();
-            og_core::sort::sort_by_key(&mut events, |e| *e);
-            let mut cuts: Vec<usize> = events
-                .iter()
-                .map(|e| e.0)
-                .chain(captures.iter().map(|c| c.0))
-                .collect();
-            og_core::sort::sort_by_key(&mut cuts, |c| *c);
+            // The runs under the paint and those over it, each in a pass
+            // of its own.
+            let mut cuts: Vec<usize> = Vec::new();
             if paint {
                 cuts.push(paint_at);
             }
-            og_core::sort::sort_by_key(&mut cuts, |c| *c);
-            cuts.dedup();
             cuts.push(runs.len());
             let mut from = 0;
             let mut painted = !paint;
@@ -422,24 +330,8 @@ impl Pass for OverlayPass {
                     } else if paint_here && paint_own.is_none() {
                         stats.draw_calls += r.paint.composite(&mut pass, behind.is_some());
                     }
-                    if let (true, Some(group0)) = (to > from, group0) {
-                        stats.draw_calls +=
-                            r.draw_overlay_runs(&mut pass, scene, &runs[from..to], group0, kind);
-                    }
-                }
-                // What the runs from `to` read, as the target stands now.
-                if let Some(g) = r.glass_targets.as_ref() {
-                    for &(_, pyramid) in events.iter().filter(|e| e.0 == to) {
-                        stats.draw_calls += if pyramid {
-                            r.glass.pyramid(&r.queue, encoder, g, decode)
-                        } else {
-                            r.glass.copy_behind(encoder, g)
-                        };
-                    }
-                    if layered.is_some() {
-                        for &(_, k) in captures.iter().filter(|c| c.0 == to) {
-                            stats.draw_calls += r.record_capture(encoder, k);
-                        }
+                    if to > from {
+                        stats.draw_calls += r.draw_overlay_runs(&mut pass, &runs[from..to], linear);
                     }
                 }
                 from = to;

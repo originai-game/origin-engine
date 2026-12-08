@@ -22,7 +22,7 @@ use og_env::ocean::Shore;
 use og_render::{
     Camera, CirrusLayer, CloudLayer, Clouds, ColorSpace, Fog, Grass, GrassDraw, LightDesc,
     LightKind, Mips, Overlay, Projection, RenderScene, Sprite, Terrain, TerrainControl,
-    TerrainData, TerrainLayer, Text, UiMode, UiPaint, UiShape, Wind,
+    TerrainData, TerrainLayer, Text, Wind,
 };
 use std::sync::Arc;
 
@@ -532,29 +532,12 @@ fn update(scene: &mut RenderScene, frame: u32) {
     tick_all(scene, START_TICK + frame as u64);
 }
 
-/// `showcase@hud`: Sleek post-UI HUD overlay drawn cleanly after post-processing
-/// (compass ribbon, vitals bars, objective badge).
+/// `showcase@hud`: a post-UI HUD overlay drawn after post-processing: the
+/// vitals, compass and objective text and the objective's accent bar.
 pub(super) fn with_hud(g: &mut GfxScene) -> Result<(), String> {
     let scene = &mut g.scene;
     let font = crate::stage::text::load_font(scene)?;
     let mut o = Overlay::new(1280.0, 720.0, 0.0);
-
-    let card_bg = [0.02, 0.026, 0.036, 0.78];
-    let card_border = [0.78, 0.66, 0.44, 0.45];
-    let bar_track = [0.06, 0.07, 0.09, 0.9];
-
-    let push_panel = |o: &mut Overlay, r: [f32; 4], radius: f32, layer: i32| {
-        let mut fill = UiShape::rect(r, radius, card_bg);
-        fill.layer = layer;
-        o.ui.shapes.push(fill);
-        let mut stroke = UiShape::rect(r, radius, card_border);
-        stroke.mode = UiMode::Stroke(og_render::UiStroke {
-            width: 1.5,
-            ..Default::default()
-        });
-        stroke.layer = layer + 1;
-        o.ui.shapes.push(stroke);
-    };
     let text = |s: &str, x: f32, y: f32, size: f32, color: [f32; 4], layer: i32| Text {
         position: Vec3::new(x, y, 0.0),
         size,
@@ -563,8 +546,7 @@ pub(super) fn with_hud(g: &mut GfxScene) -> Result<(), String> {
         ..font.text(s)
     };
 
-    // Top-left vitals bar (HP + Stamina).
-    push_panel(&mut o, [28.0, 24.0, 296.0, 92.0], 10.0, 0);
+    // Top-left vitals.
     o.texts.push(text(
         "WARDEN",
         46.0,
@@ -581,22 +563,8 @@ pub(super) fn with_hud(g: &mut GfxScene) -> Result<(), String> {
         [0.85, 0.88, 0.92, 0.85],
         2,
     ));
-    let mut hp_bg = UiShape::rect([46.0, 62.0, 260.0, 14.0], 6.0, bar_track);
-    hp_bg.layer = 2;
-    o.ui.shapes.push(hp_bg);
-    let mut hp_fill = UiShape::rect([46.0, 62.0, 224.0, 14.0], 6.0, [0.86, 0.22, 0.16, 1.0]);
-    hp_fill.layer = 3;
-    o.ui.shapes.push(hp_fill);
 
-    let mut st_bg = UiShape::rect([46.0, 84.0, 260.0, 10.0], 5.0, bar_track);
-    st_bg.layer = 2;
-    o.ui.shapes.push(st_bg);
-    let mut st_fill = UiShape::rect([46.0, 84.0, 188.0, 10.0], 5.0, [0.92, 0.68, 0.18, 1.0]);
-    st_fill.layer = 3;
-    o.ui.shapes.push(st_fill);
-
-    // Top-center compass ribbon with golden headland beacon pip.
-    push_panel(&mut o, [450.0, 24.0, 380.0, 42.0], 21.0, 0);
+    // Top-center compass.
     o.texts.push(text(
         "W    ·    NW    ·    N    ·    NE    ·    E",
         482.0,
@@ -605,13 +573,8 @@ pub(super) fn with_hud(g: &mut GfxScene) -> Result<(), String> {
         [0.92, 0.94, 0.96, 0.9],
         2,
     ));
-    let mut pip = UiShape::rect([606.0, 58.0, 10.0, 10.0], 5.0, [1.0, 0.76, 0.22, 1.0]);
-    pip.paint = UiPaint::Solid([1.0, 0.76, 0.22, 1.0]);
-    pip.layer = 3;
-    o.ui.shapes.push(pip);
 
-    // Top-right objective badge.
-    push_panel(&mut o, [968.0, 24.0, 284.0, 72.0], 10.0, 0);
+    // Top-right objective.
     o.sprites.push(Sprite {
         texture: None,
         position: Vec3::new(986.0, 40.0, 0.0),
