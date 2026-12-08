@@ -628,12 +628,10 @@ impl Motion {
         }
         let Some(i) = at else { return };
         let l = &mut self.live[i];
-        if spec.props & LAYOUT == 0 {
-            if l.tracks & FLIP_BIT != 0 {
-                self.store.remove(n, FLIP_PROP);
-                l.tracks &= !FLIP_BIT;
-                l.flip = [0.0, 0.0, 1.0, 1.0];
-            }
+        if spec.props & LAYOUT == 0 && l.tracks & FLIP_BIT != 0 {
+            self.store.remove(n, FLIP_PROP);
+            l.tracks &= !FLIP_BIT;
+            l.flip = [0.0, 0.0, 1.0, 1.0];
         }
         if spec.animate.is_none() {
             l.since = f64::NAN;
