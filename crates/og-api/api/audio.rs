@@ -671,6 +671,10 @@ pub struct ReverbZone {
     #[og::max(1)]
     #[og::readonly]
     pub weight: f32,
+    /// A user bus (4 to 15, declared by an og.AudioBusNode) whose reverb send the zone sets instead of `bus`; 0 sets `bus`.
+    #[og::min(0)]
+    #[og::max(15)]
+    pub userBus: u32,
 }
 
 /// A musical clock: tempo, metre and where bar 1 starts. The og.music system (before og.audio) writes the bar and beat and the times of the next beat and bar line every tick, and sends MusicBeat for every beat; an AudioSource whose startAt is nextBar starts on the bar line to the sample, so stems started together stay in step and a stinger lands on the downbeat.

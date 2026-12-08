@@ -96,6 +96,6 @@ pub use sound::{
     chunks_wanted,
 };
 pub use system::{
-    AudioDesc, AudioLink, Occluder, SYSTEM_NAME, enable_volumes, install, link, publish_link,
-    restored, retire_link,
+    AudioDesc, AudioLink, Occluder, OcclusionSample, SYSTEM_NAME, enable_volumes, install, link,
+    publish_link, restored, retire_link,
 };

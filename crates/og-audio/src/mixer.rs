@@ -500,10 +500,12 @@ pub struct Mixer {
     listen: Option<Listen>,
     atomic_stats: Option<Arc<AtomicMixStats>>,
     rt: Option<AudioRtEndpoints>,
-    /// Recycled `History` and `Hrtf` allocations for 0-alloc voice starts on the RT thread.
+    /// Recycled `History`, `Hrtf`, and `Delay` allocations for 0-alloc RT operation.
     hist_pool: Vec<History>,
     #[allow(clippy::vec_box)]
     hrtf_pool: Vec<Box<Hrtf>>,
+    #[allow(clippy::vec_box)]
+    delay_pool: Vec<Box<Delay>>,
     /// Voices resample by the windowed sinc (`og.Audio.resampler` sinc, the
     /// default), else linearly.
     sinc: bool,
@@ -518,7 +520,7 @@ struct BusChain {
     eq: [Biquad; 3],
     drive: Drive,
     comp: Compressor,
-    delay: Delay,
+    delay: Option<Box<Delay>>,
     duck: Ducker,
     reverb: f32,
     /// Any insert is on (else the bus passes straight through).
@@ -543,7 +545,7 @@ impl Default for BusChain {
             eq: [Biquad::default(); 3],
             drive: Drive::default(),
             comp: Compressor::default(),
-            delay: Delay::default(),
+            delay: None,
             duck: Ducker::default(),
             reverb: 0.0,
             active: false,
@@ -552,7 +554,8 @@ impl Default for BusChain {
 }
 
 impl BusChain {
-    fn set(&mut self, param: u32, value: f32, rate: f32) {
+    #[allow(clippy::vec_box)]
+    fn set(&mut self, param: u32, value: f32, rate: f32, delay_pool: &mut Vec<Box<Delay>>) {
         let Some(slot) = self.params.get_mut(param as usize) else {
             return;
         };
@@ -584,12 +587,24 @@ impl BusChain {
                 0.7,
                 rate,
             ),
-            fx::DELAY | fx::DELAY_FEEDBACK | fx::DELAY_MIX => self.delay.set(
-                at(fx::DELAY),
-                at(fx::DELAY_FEEDBACK),
-                at(fx::DELAY_MIX),
-                rate,
-            ),
+            fx::DELAY | fx::DELAY_FEEDBACK | fx::DELAY_MIX => {
+                let secs = at(fx::DELAY);
+                let fb = at(fx::DELAY_FEEDBACK);
+                let mix = at(fx::DELAY_MIX);
+                if secs > 0.0 && secs.is_finite() {
+                    let delay = self.delay.get_or_insert_with(|| {
+                        delay_pool.pop().unwrap_or_else(|| {
+                            Box::new(Delay::with_capacity((2.0 * rate).round() as usize))
+                        })
+                    });
+                    delay.set(secs, fb, mix, rate);
+                } else if let Some(mut old) = self.delay.take() {
+                    old.set(0.0, 0.0, 0.0, rate);
+                    if delay_pool.len() < delay_pool.capacity() {
+                        delay_pool.push(old);
+                    }
+                }
+            }
             fx::DISTORTION | fx::DISTORTION_MIX => {
                 self.drive.set(at(fx::DISTORTION), at(fx::DISTORTION_MIX))
             }
@@ -625,7 +640,7 @@ impl BusChain {
             || self.duck.key.is_some()
             || self.eq.iter().any(Biquad::on)
             || self.drive.on()
-            || self.delay.on();
+            || self.delay.as_deref().is_some_and(Delay::on);
     }
 
     /// The inserts on one frame, but ducking (high-pass, low-pass, the
@@ -639,7 +654,11 @@ impl BusChain {
         }
         (l, r) = self.drive.process(l, r);
         (l, r) = self.comp.process(l, r);
-        self.delay.process(l, r)
+        if let Some(d) = &mut self.delay {
+            d.process(l, r)
+        } else {
+            (l, r)
+        }
     }
 }
 
@@ -685,6 +704,9 @@ impl Mixer {
             hist_pool: (0..PREALLOC_DSP_POOL).map(|_| History::new()).collect(),
             hrtf_pool: (0..PREALLOC_DSP_POOL)
                 .map(|_| Box::new(Hrtf::new(desc.sample_rate as f32)))
+                .collect(),
+            delay_pool: (0..4)
+                .map(|_| Box::new(Delay::with_capacity((2.0 * desc.sample_rate as f32).round() as usize)))
                 .collect(),
             sinc: true,
         }
@@ -923,7 +945,7 @@ impl Mixer {
                                     v.retarget(&chain, ramp.max(v.ramp));
                                 }
                             }
-                            k => self.chains[b].set(k, c.gain, rate),
+                            k => self.chains[b].set(k, c.gain, rate, &mut self.delay_pool),
                         }
                         if let Some(r) = &mut self.reverb {
                             r.set(self.room, self.damping);

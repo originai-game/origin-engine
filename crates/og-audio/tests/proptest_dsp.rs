@@ -3,7 +3,7 @@
 //! filter/reverb/compressor parameters must never panic and must emit strictly
 //! finite output samples (no permanent NaN latching).
 
-use og_audio::dsp::{Band, Biquad, Compressor, Delay, Drive, OnePole, Reverb};
+use og_audio::dsp::{Band, Biquad, Compressor, Delay, Drive, Hrtf, OnePole, Reverb};
 use proptest::prelude::*;
 
 fn hostile_f32() -> impl Strategy<Value = f32> {
@@ -91,6 +91,22 @@ proptest! {
         rev.process_add(&input, &mut out);
         for s in out {
             prop_assert!(s.is_finite(), "Reverb emitted non-finite sample: {s}");
+        }
+    }
+
+    #[test]
+    fn hrtf_stays_finite_under_hostile_directions_and_samples(
+        dx in hostile_f32(),
+        dy in hostile_f32(),
+        dz in hostile_f32(),
+        ramp in 0u32..512,
+        samples in prop::collection::vec(hostile_f32(), 16..64),
+    ) {
+        let mut hrtf = Hrtf::new(48_000.0);
+        hrtf.set([dx, dy, dz], ramp);
+        for x in samples {
+            let (l, r) = hrtf.process(x);
+            prop_assert!(l.is_finite() && r.is_finite(), "Hrtf emitted non-finite: {l}, {r}");
         }
     }
 }

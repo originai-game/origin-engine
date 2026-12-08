@@ -179,6 +179,8 @@ struct Wanted {
     /// The HRTF panner's direction in the listener's frame; zero on the
     /// stereo panner.
     direction: Vec3,
+    /// Smoothed fractional occlusion in 0..1.
+    occlusion: f32,
 }
 
 /// The lower of two cutoffs, 0 being open.
@@ -217,6 +219,21 @@ struct Motion {
     tick_rate: u32,
 }
 
+/// Applies fractional occlusion (`0..1`) to direct `gain` and log-linear `lowpass`.
+fn apply_occlusion(gain: &mut f32, lowpass: &mut f32, audio: &Audio, occ: f32) {
+    let occ = occ.clamp(0.0, 1.0);
+    if occ <= 1e-4 {
+        return;
+    }
+    let occ_gain = audio.occlusion_gain.clamp(0.0, 1.0);
+    *gain *= 1.0 + (occ_gain - 1.0) * occ;
+    let occ_cut = audio.occlusion_cutoff.clamp(20.0, 20_000.0);
+    let hi = og_core::math::ln(20_000.0);
+    let lo = og_core::math::ln(occ_cut);
+    let cut = og_core::math::exp(hi + (lo - hi) * occ);
+    *lowpass = min_cutoff(*lowpass, cut);
+}
+
 #[allow(clippy::too_many_arguments)]
 fn wanted(
     ctx: &SystemContext<'_>,
@@ -226,6 +243,7 @@ fn wanted(
     ear: &Ear,
     audio: &Audio,
     occluder: Option<&Occluder>,
+    prev_occlusion: Option<f32>,
     motion: Motion,
     rate: u32,
     frames: u64,
@@ -239,6 +257,7 @@ fn wanted(
     };
     let mut pitch = clamp_pitch(s.pitch);
     let (mut position, mut direction) = (Vec3::ZERO, Vec3::ZERO);
+    let mut occlusion = 0.0f32;
     if s.spatial {
         let t = places.world(ctx, e).unwrap_or_default();
         let p = t.position;
@@ -260,9 +279,24 @@ fn wanted(
         }
         flags |= FLAG_SPATIAL as u32;
         lowpass = min_cutoff(lowpass, distance_cutoff(p.distance(ear.position), s));
-        if s.occlude && occluder.is_some_and(|o| o(p, ear.position, e, ear.entity)) {
-            gain *= audio.occlusion_gain.clamp(0.0, 1.0);
-            lowpass = min_cutoff(lowpass, audio.occlusion_cutoff.clamp(20.0, 20_000.0));
+        if s.occlude {
+            let target_occ = occluder
+                .map(|o| o(p, ear.position, e, ear.entity).occlusion.clamp(0.0, 1.0))
+                .unwrap_or(0.0);
+            occlusion = match prev_occlusion {
+                Some(prev) => {
+                    let dt = 1.0 / motion.tick_rate.max(1) as f32;
+                    let alpha = 1.0 - og_core::math::exp(-dt / 0.08);
+                    let next = prev + (target_occ - prev) * alpha;
+                    if (next - target_occ).abs() < 1e-4 {
+                        target_occ
+                    } else {
+                        next.clamp(0.0, 1.0)
+                    }
+                }
+                None => target_occ,
+            };
+            apply_occlusion(&mut gain, &mut lowpass, audio, occlusion);
         }
     }
     let to_frames = |sec: f32| -> u32 {
@@ -295,6 +329,7 @@ fn wanted(
         lowpass,
         position,
         direction,
+        occlusion,
     }
 }
 
@@ -643,9 +678,9 @@ fn standing(priority: u32, gain: f32, newness: u64) -> Standing {
 }
 
 /// The reverb zones around a listener at `ear` (query 5): each zone's
-/// weight written back when it changed, and the strongest (ties to the
-/// first in query order) easing the shared reverb's room and damping in
-/// `room` and its bus's send in `chosen` towards its own by its weight.
+/// weight written back when it changed, and overlapping zones blended by
+/// their weights across all 16 buses (`0..MAX_BUSES`), easing the shared
+/// reverb's room/damping and each targeted bus's send smoothly from open air.
 fn zones(
     ctx: &SystemContext<'_>,
     places: &Places,
@@ -654,7 +689,14 @@ fn zones(
     room: &mut Audio,
 ) -> Result<()> {
     let entities: Vec<Entity> = ctx.query(5)?.flat_map(|a| a.entities().to_vec()).collect();
-    let mut best: Option<(ReverbZone, f32)> = None;
+    let mut w_sum = 0.0f32;
+    let mut w_max = 0.0f32;
+    let mut room_acc = 0.0f32;
+    let mut damp_acc = 0.0f32;
+    let mut bus_w_sum = [0.0f32; MAX_BUSES];
+    let mut bus_w_max = [0.0f32; MAX_BUSES];
+    let mut bus_send_acc = [0.0f32; MAX_BUSES];
+
     for e in entities {
         let z = ctx.get::<ReverbZone>(e)?;
         // og.Volume is the game's to add (enable_volumes): a zone without
@@ -664,23 +706,47 @@ fn zones(
         if w.to_bits() != z.weight.to_bits() {
             ctx.set(e, ReverbZone { weight: w, ..z })?;
         }
-        if w > 0.0 && best.is_none_or(|(_, b)| w > b) {
-            best = Some((z, w));
+        if w > 0.0 {
+            w_sum += w;
+            w_max = w_max.max(w);
+            room_acc += z.room.clamp(0.0, 1.0) * w;
+            damp_acc += z.damping.clamp(0.0, 1.0) * w;
+            let b = if z.user_bus >= BUS_COUNT as u32 && (z.user_bus as usize) < MAX_BUSES {
+                z.user_bus as usize
+            } else {
+                z.bus.min(BUS_COUNT as u32 - 1) as usize
+            };
+            bus_w_sum[b] += w;
+            bus_w_max[b] = bus_w_max[b].max(w);
+            bus_send_acc[b] += z.send.clamp(0.0, 1.0) * w;
         }
     }
-    let Some((z, w)) = best else {
+    if w_sum <= 0.0 {
         return Ok(());
-    };
-    let ease = |open: f32, zone: f32| open + (zone.clamp(0.0, 1.0) - open) * w;
-    room.reverb_room = ease(room.reverb_room.clamp(0.0, 1.0), z.room);
-    room.reverb_damping = ease(room.reverb_damping.clamp(0.0, 1.0), z.damping);
-    let b = z.bus.min(BUS_COUNT as u32 - 1) as usize;
-    let mut f = chosen[b].unwrap_or(AudioBusFx {
-        bus: b as u32,
-        ..AudioBusFx::default()
-    });
-    f.reverb = ease(f.reverb.clamp(0.0, 1.0), z.send);
-    chosen[b] = Some(f);
+    }
+    let blend = w_max.clamp(0.0, 1.0);
+    let room_target = room_acc / w_sum;
+    let damp_target = damp_acc / w_sum;
+    let open_room = room.reverb_room.clamp(0.0, 1.0);
+    let open_damp = room.reverb_damping.clamp(0.0, 1.0);
+    room.reverb_room = open_room + (room_target - open_room) * blend;
+    room.reverb_damping = open_damp + (damp_target - open_damp) * blend;
+
+    for b in 0..MAX_BUSES {
+        if bus_w_sum[b] <= 0.0 {
+            continue;
+        }
+        let b_blend = bus_w_max[b].clamp(0.0, 1.0);
+        let send_target = bus_send_acc[b] / bus_w_sum[b];
+        let mut f = chosen[b].unwrap_or(AudioBusFx {
+            bus: if b < BUS_COUNT { b as u32 } else { 0 },
+            user_bus: if b >= BUS_COUNT { b as u32 } else { 0 },
+            ..AudioBusFx::default()
+        });
+        let open_send = f.reverb.clamp(0.0, 1.0);
+        f.reverb = open_send + (send_target - open_send) * b_blend;
+        chosen[b] = Some(f);
+    }
     Ok(())
 }
 
@@ -951,7 +1017,17 @@ pub(super) fn run(
             tick_rate,
         };
         let w = wanted(
-            ctx, &places, e, &s, &ear, &audio, occluder, motion, rate, frames,
+            ctx,
+            &places,
+            e,
+            &s,
+            &ear,
+            &audio,
+            occluder,
+            Some(p.occlusion),
+            motion,
+            rate,
+            frames,
         );
         let changed = w.gain != p.gain
             || w.pan != p.pan
@@ -1028,6 +1104,7 @@ pub(super) fn run(
         p.lowpass = w.lowpass;
         p.position = w.position;
         p.direction = w.direction;
+        p.occlusion = w.occlusion;
         ctx.set(e, p)?;
     }
 
@@ -1061,7 +1138,7 @@ pub(super) fn run(
             tick_rate,
         };
         let w = wanted(
-            ctx, &places, e, &s, &ear, &audio, occluder, motion, rate, frames,
+            ctx, &places, e, &s, &ear, &audio, occluder, None, motion, rate, frames,
         );
         let delay = if s.start_at > t0 {
             s.start_at - t0
@@ -1282,6 +1359,7 @@ pub(super) fn run(
                 position: w.position,
                 direction: w.direction,
                 is_virtual,
+                occlusion: w.occlusion,
             },
         )?;
     }
@@ -1319,10 +1397,11 @@ pub(super) fn run(
                 }
             }
             let src_entity = req.entity.unwrap_or_else(|| Entity::from_bits(0));
-            if req.occlude && occluder.is_some_and(|o| o(pos, ear.position, src_entity, ear.entity))
+            if req.occlude
+                && let Some(o) = occluder
             {
-                gain *= audio.occlusion_gain.clamp(0.0, 1.0);
-                lowpass = min_cutoff(lowpass, audio.occlusion_cutoff.clamp(20.0, 20_000.0));
+                let occ = o(pos, ear.position, src_entity, ear.entity).occlusion;
+                apply_occlusion(&mut gain, &mut lowpass, &audio, occ);
             }
         }
         let voice = stream.next_voice;

@@ -232,12 +232,25 @@ impl Biquad {
 #[derive(Clone, Debug, Default)]
 pub struct Delay {
     buf: Vec<[f32; 2]>,
+    len: usize,
     at: usize,
     feedback: f32,
     mix: f32,
 }
 
 impl Delay {
+    /// Pre-allocates a delay buffer for up to `max_frames` frames so runtime
+    /// `set` calls within capacity never allocate on the audio RT thread.
+    pub fn with_capacity(max_frames: usize) -> Self {
+        Delay {
+            buf: vec![[0.0; 2]; max_frames],
+            len: 0,
+            at: 0,
+            feedback: 0.0,
+            mix: 0.0,
+        }
+    }
+
     /// `seconds` of delay (0: off; at most 2 s), its feedback and mix.
     pub fn set(&mut self, seconds: f32, feedback: f32, mix: f32, rate: f32) {
         let seconds = if seconds.is_finite() {
@@ -246,8 +259,19 @@ impl Delay {
             0.0
         };
         let frames = (seconds * rate).round() as usize;
-        if frames != self.buf.len() {
+        if frames == 0 {
+            self.len = 0;
+            self.at = 0;
+        } else if frames <= self.buf.len() {
+            if frames != self.len {
+                self.buf[..frames].fill([0.0; 2]);
+                self.len = frames;
+                self.at = 0;
+            }
+        } else {
+            // Only reached when constructed via `Default::default()` without pre-allocation.
             self.buf = vec![[0.0; 2]; frames];
+            self.len = frames;
             self.at = 0;
         }
         self.feedback = if feedback.is_finite() {
@@ -263,12 +287,12 @@ impl Delay {
     }
 
     pub fn on(&self) -> bool {
-        !self.buf.is_empty() && self.mix > 0.0
+        self.len > 0 && self.mix > 0.0
     }
 
     #[inline]
     pub fn process(&mut self, l: f32, r: f32) -> (f32, f32) {
-        if self.buf.is_empty() {
+        if self.len == 0 {
             return (l, r);
         }
         let l = flush_denormal(l);
@@ -279,7 +303,7 @@ impl Delay {
             flush_denormal(r + self.feedback * wr),
         ];
         self.at += 1;
-        if self.at == self.buf.len() {
+        if self.at == self.len {
             self.at = 0;
         }
         (
@@ -513,61 +537,89 @@ impl Ducker {
     }
 }
 
-const COMBS: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
-const ALLPASSES: [usize; 4] = [556, 441, 341, 225];
-const SPREAD: usize = 23;
+/// Coprime 8-channel FDN delay lengths (in frames at 48 kHz) chosen for dense,
+/// flutter-free modal spacing without metallic comb resonances.
+const FDN_LENS_48K: [usize; 8] = [1487, 1699, 1933, 2179, 2447, 2741, 3067, 3433];
+/// 6-tap stereo early reflection delays (milliseconds) and alternating polarity gains.
+const ER_DELAYS_MS: [f32; 6] = [7.1, 11.3, 15.7, 19.9, 24.3, 30.7];
+const ER_GAINS_L: [f32; 6] = [0.28, -0.14, 0.22, -0.10, 0.16, -0.08];
+const ER_GAINS_R: [f32; 6] = [0.14, -0.26, 0.10, -0.20, 0.08, -0.15];
+/// Unitary normalization `1 / sqrt(8)` for the 8×8 Walsh-Hadamard matrix.
+const HADAMARD_8_NORM: f32 = 0.353_553_38;
 
 #[derive(Clone, Debug)]
-struct Comb {
+struct FdnLine {
     buf: Vec<f32>,
     at: usize,
-    store: f32,
+    damp_state: f32,
 }
 
-impl Comb {
+impl FdnLine {
+    fn new(len: usize) -> Self {
+        FdnLine {
+            buf: vec![0.0; len.max(1)],
+            at: 0,
+            damp_state: 0.0,
+        }
+    }
+
     #[inline]
-    fn process(&mut self, x: f32, feedback: f32, damp: f32) -> f32 {
-        let x = flush_denormal(x);
-        let y = flush_denormal(self.buf[self.at]);
-        self.store = flush_denormal(y * (1.0 - damp) + self.store * damp);
-        self.buf[self.at] = flush_denormal(x + self.store * feedback);
+    fn read(&self) -> f32 {
+        flush_denormal(self.buf[self.at])
+    }
+
+    #[inline]
+    fn write(&mut self, x: f32) {
+        self.buf[self.at] = flush_denormal(x);
         self.at += 1;
         if self.at == self.buf.len() {
             self.at = 0;
         }
-        y
     }
 }
 
-#[derive(Clone, Debug)]
-struct Allpass {
-    buf: Vec<f32>,
-    at: usize,
-}
-
-impl Allpass {
-    #[inline]
-    fn process(&mut self, x: f32) -> f32 {
-        let x = flush_denormal(x);
-        let b = flush_denormal(self.buf[self.at]);
-        let y = flush_denormal(-x + b);
-        self.buf[self.at] = flush_denormal(x + b * 0.5);
-        self.at += 1;
-        if self.at == self.buf.len() {
-            self.at = 0;
+/// Fast unitary 8×8 Walsh-Hadamard transform (`H_8 / sqrt(8)`): 3 butterfly stages,
+/// orthogonal and energy-preserving (`||H x||_2 == ||x||_2`).
+#[inline]
+fn hadamard8(x: &mut [f32; 8]) {
+    // Stage 1 (stride 1)
+    for i in (0..8).step_by(2) {
+        let (a, b) = (x[i], x[i + 1]);
+        x[i] = a + b;
+        x[i + 1] = a - b;
+    }
+    // Stage 2 (stride 2)
+    for i in (0..8).step_by(4) {
+        for j in 0..2 {
+            let (a, b) = (x[i + j], x[i + j + 2]);
+            x[i + j] = a + b;
+            x[i + j + 2] = a - b;
         }
-        y
+    }
+    // Stage 3 (stride 4)
+    for j in 0..4 {
+        let (a, b) = (x[j], x[j + 4]);
+        x[j] = (a + b) * HADAMARD_8_NORM;
+        x[j + 4] = (a - b) * HADAMARD_8_NORM;
     }
 }
 
-/// A Schroeder–Moorer reverb (the Freeverb tunings, scaled to the rate):
-/// eight damped combs and four all-passes per channel, the right channel's
-/// lines 23 samples longer. The buses' reverb sends feed it; its wet output
-/// returns into master.
+/// True-stereo 8-channel unitary Hadamard Feedback Delay Network (FDN) reverb
+/// with pre-delay and 6-tap stereo early reflections.
+///
+/// All buffers are pre-allocated in [`Reverb::new`] (zero RT allocations).
+/// The unitary Hadamard feedback matrix with per-line damping and feedback
+/// strictly `< 0.985` guarantees passive energy decay (`spectral radius < 1`)
+/// with smooth, decorrelated stereo diffusion.
 #[derive(Clone, Debug)]
 pub struct Reverb {
-    combs: [Vec<Comb>; 2],
-    allpasses: [Vec<Allpass>; 2],
+    pre_delay: Vec<[f32; 2]>,
+    pre_at: usize,
+    er_buf: Vec<[f32; 2]>,
+    er_at: usize,
+    er_taps: [usize; 6],
+    er_lp: [f32; 2],
+    lines: [FdnLine; 8],
     feedback: f32,
     damp: f32,
     /// Frames of silence fed since the last input (the tail is skipped once it has died).
@@ -577,34 +629,24 @@ pub struct Reverb {
 
 impl Reverb {
     pub fn new(rate: u32) -> Reverb {
-        let scale = rate as f32 / 44_100.0;
-        let len = |n: usize, ch: usize| (((n + ch * SPREAD) as f32 * scale) as usize).max(1);
-        let combs = [0, 1].map(|ch| {
-            COMBS
-                .iter()
-                .map(|&n| Comb {
-                    buf: vec![0.0; len(n, ch)],
-                    at: 0,
-                    store: 0.0,
-                })
-                .collect()
-        });
-        let allpasses = [0, 1].map(|ch| {
-            ALLPASSES
-                .iter()
-                .map(|&n| Allpass {
-                    buf: vec![0.0; len(n, ch)],
-                    at: 0,
-                })
-                .collect()
-        });
+        let rate_f = rate.max(1) as f32;
+        let scale = rate_f / 48_000.0;
+        let pre_len = ((0.018 * rate_f).round() as usize).max(1);
+        let er_taps = ER_DELAYS_MS.map(|ms| ((ms * 0.001 * rate_f).round() as usize).max(1));
+        let er_len = er_taps.iter().copied().max().unwrap_or(1) + 2;
+        let lines = FDN_LENS_48K.map(|n| FdnLine::new(((n as f32 * scale).round() as usize).max(1)));
         let mut r = Reverb {
-            combs,
-            allpasses,
+            pre_delay: vec![[0.0; 2]; pre_len],
+            pre_at: 0,
+            er_buf: vec![[0.0; 2]; er_len],
+            er_at: 0,
+            er_taps,
+            er_lp: [0.0; 2],
+            lines,
             feedback: 0.0,
             damp: 0.0,
             quiet: u32::MAX,
-            tail: rate * 8,
+            tail: rate.saturating_mul(8),
         };
         r.set(0.6, 0.4);
         r
@@ -612,41 +654,99 @@ impl Reverb {
 
     /// Room size and damping, 0..1 each.
     pub fn set(&mut self, room: f32, damping: f32) {
-        self.feedback = 0.7 + 0.28 * room.clamp(0.0, 1.0);
-        self.damp = 0.4 * damping.clamp(0.0, 1.0);
+        let room = if room.is_finite() {
+            room.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let damping = if damping.is_finite() {
+            damping.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        // Strictly < 0.985 so spectral radius < 1 even at room = 1.0.
+        self.feedback = 0.68 + 0.28 * room;
+        self.damp = 0.12 + 0.65 * damping;
     }
 
-    /// Adds the wet signal of `input` (interleaved stereo) into `out`.
+    /// Adds the true-stereo wet signal of `input` (interleaved stereo) into `out`.
     pub fn process_add(&mut self, input: &[f32], out: &mut [f32]) {
+        let er_len = self.er_buf.len();
+        let pre_len = self.pre_delay.len();
+        let er_mix = 0.22f32;
+        let late_scale = 0.14f32;
+        let er_lp_a = 1.0 - self.damp * 0.5;
+
         for (i, o) in input
             .as_chunks::<2>()
             .0
             .iter()
             .zip(out.as_chunks_mut::<2>().0.iter_mut())
         {
-            if i[0] != 0.0 || i[1] != 0.0 {
+            let in_l = flush_denormal(i[0]);
+            let in_r = flush_denormal(i[1]);
+            if in_l != 0.0 || in_r != 0.0 {
                 self.quiet = 0;
             } else if self.quiet >= self.tail {
                 continue;
             } else {
                 self.quiet += 1;
             }
-            let x = (i[0] + i[1]) * 0.015;
-            for ((combs, allpasses), o) in self
-                .combs
-                .iter_mut()
-                .zip(&mut self.allpasses)
-                .zip(o.iter_mut())
-            {
-                let mut acc = 0.0;
-                for c in combs {
-                    acc += c.process(x, self.feedback, self.damp);
-                }
-                for a in allpasses {
-                    acc = a.process(acc);
-                }
-                *o += acc;
+
+            // 1. 6-tap stereo early reflections
+            self.er_buf[self.er_at] = [in_l, in_r];
+            let mut er_l = 0.0f32;
+            let mut er_r = 0.0f32;
+            for t in 0..6 {
+                let idx = (self.er_at + er_len - self.er_taps[t]) % er_len;
+                let [sl, sr] = self.er_buf[idx];
+                er_l += sl * ER_GAINS_L[t] + sr * (ER_GAINS_L[t] * 0.35);
+                er_r += sr * ER_GAINS_R[t] + sl * (ER_GAINS_R[t] * 0.35);
             }
+            self.er_at += 1;
+            if self.er_at == er_len {
+                self.er_at = 0;
+            }
+            self.er_lp[0] = flush_denormal(self.er_lp[0] + er_lp_a * (er_l - self.er_lp[0]));
+            self.er_lp[1] = flush_denormal(self.er_lp[1] + er_lp_a * (er_r - self.er_lp[1]));
+
+            // 2. Pre-delay into 8-channel unitary Hadamard FDN
+            let [pd_l, pd_r] = self.pre_delay[self.pre_at];
+            self.pre_delay[self.pre_at] = [in_l, in_r];
+            self.pre_at += 1;
+            if self.pre_at == pre_len {
+                self.pre_at = 0;
+            }
+
+            let mut taps = [0.0f32; 8];
+            for (k, line) in self.lines.iter_mut().enumerate() {
+                let raw = line.read();
+                let damped = flush_denormal(raw * (1.0 - self.damp) + line.damp_state * self.damp);
+                line.damp_state = damped;
+                taps[k] = damped;
+            }
+
+            let mut mixed = taps;
+            hadamard8(&mut mixed);
+
+            // True-stereo injection: even channels from L, odd channels from R.
+            let inj_l = flush_denormal(pd_l * 0.35);
+            let inj_r = flush_denormal(pd_r * 0.35);
+            for (k, line) in self.lines.iter_mut().enumerate() {
+                let inj = if k & 1 == 0 { inj_l } else { inj_r };
+                line.write(inj + mixed[k] * self.feedback);
+            }
+
+            // Decorrelated stereo tap-out
+            let late_l =
+                (taps[0] + taps[2] + taps[4] + taps[6] - taps[1] + taps[3] - taps[5] + taps[7])
+                    * late_scale;
+            let late_r =
+                (taps[1] + taps[3] + taps[5] + taps[7] + taps[0] - taps[2] + taps[4] - taps[6])
+                    * late_scale;
+
+            o[0] = flush_denormal(o[0] + self.er_lp[0] * er_mix + late_l);
+            o[1] = flush_denormal(o[1] + self.er_lp[1] * er_mix + late_r);
         }
     }
 }
@@ -660,39 +760,138 @@ pub const HEAD_SPEED_OF_SOUND: f32 = 343.0;
 /// `ALPHA_MIN` at `THETA_MIN` from the ear's axis (150°).
 const ALPHA_MIN: f32 = 0.1;
 const THETA_MIN: f32 = 5.0 * PI / 6.0;
-/// Frames of the HRTF's delay line (a power of two): the farthest ear's
-/// delay, (a/c)(1 + π/2) = 0.66 ms, is 126 frames at 192 kHz.
-const HRTF_LINE: usize = 128;
+/// Frames of the HRTF's delay line (power of two): holds both the farthest ear's
+/// ITD (0.66 ms) and the elevation-dependent torso reflection (up to 1.7 ms at 192 kHz = 326 frames).
+const HRTF_LINE: usize = 512;
 
-/// The HRTF panner of one voice, for headphones: Brown and Duda's
-/// spherical-head model ("A Structural Model for Binaural Sound Synthesis",
-/// IEEE Trans. Speech and Audio Processing 6(5), 1998), its head part. For
-/// each ear, with θ the angle between the source's direction and the ear's
-/// axis (the listener's ±X):
+/// One mono direct-form-II transposed biquad section with coefficient ramping
+/// for click-free, zero-allocation pinna filtering inside [`Hrtf`].
+#[derive(Clone, Copy, Debug)]
+struct MonoBiquad {
+    b: [f32; 3],
+    a: [f32; 2],
+    b_to: [f32; 3],
+    a_to: [f32; 2],
+    b_step: [f32; 3],
+    a_step: [f32; 2],
+    s1: f32,
+    s2: f32,
+}
+
+impl Default for MonoBiquad {
+    fn default() -> Self {
+        MonoBiquad {
+            b: [1.0, 0.0, 0.0],
+            a: [0.0, 0.0],
+            b_to: [1.0, 0.0, 0.0],
+            a_to: [0.0, 0.0],
+            b_step: [0.0; 3],
+            a_step: [0.0; 2],
+            s1: 0.0,
+            s2: 0.0,
+        }
+    }
+}
+
+impl MonoBiquad {
+    fn peak_coeffs(freq: f32, gain_db: f32, q: f32, rate: f32) -> ([f32; 3], [f32; 2]) {
+        if gain_db.abs() < 1e-4 || freq <= 0.0 || rate <= 0.0 {
+            return ([1.0, 0.0, 0.0], [0.0, 0.0]);
+        }
+        let a = og_core::math::pow(10.0, gain_db / 40.0);
+        let w = 2.0 * PI * clamp_cutoff(freq, rate) / rate;
+        let (s, c) = og_core::math::sin_cos(w);
+        let alpha = s / (2.0 * q.max(0.1));
+        let a0 = 1.0 + alpha / a;
+        (
+            [(1.0 + alpha * a) / a0, (-2.0 * c) / a0, (1.0 - alpha * a) / a0],
+            [(-2.0 * c) / a0, (1.0 - alpha / a) / a0],
+        )
+    }
+
+    fn high_shelf_coeffs(freq: f32, gain_db: f32, rate: f32) -> ([f32; 3], [f32; 2]) {
+        if gain_db.abs() < 1e-4 || freq <= 0.0 || rate <= 0.0 {
+            return ([1.0, 0.0, 0.0], [0.0, 0.0]);
+        }
+        let a = og_core::math::pow(10.0, gain_db / 40.0);
+        let w = 2.0 * PI * clamp_cutoff(freq, rate) / rate;
+        let (s, c) = og_core::math::sin_cos(w);
+        let alpha = s * 0.5 * std::f32::consts::SQRT_2;
+        let k = 2.0 * a.sqrt() * alpha;
+        let a0 = (a + 1.0) - (a - 1.0) * c + k;
+        (
+            [
+                (a * ((a + 1.0) + (a - 1.0) * c + k)) / a0,
+                (-2.0 * a * ((a - 1.0) + (a + 1.0) * c)) / a0,
+                (a * ((a + 1.0) + (a - 1.0) * c - k)) / a0,
+            ],
+            [
+                (2.0 * ((a - 1.0) - (a + 1.0) * c)) / a0,
+                ((a + 1.0) - (a - 1.0) * c - k) / a0,
+            ],
+        )
+    }
+
+    fn set_target(&mut self, b: [f32; 3], a: [f32; 2], ramp: u32) {
+        self.b_to = b;
+        self.a_to = a;
+        if ramp == 0 {
+            self.b = b;
+            self.a = a;
+        } else {
+            let r = ramp as f32;
+            for k in 0..3 {
+                self.b_step[k] = (b[k] - self.b[k]) / r;
+            }
+            for k in 0..2 {
+                self.a_step[k] = (a[k] - self.a[k]) / r;
+            }
+        }
+    }
+
+    #[inline]
+    fn step_ramp(&mut self, done: bool) {
+        if done {
+            self.b = self.b_to;
+            self.a = self.a_to;
+        } else {
+            for k in 0..3 {
+                self.b[k] += self.b_step[k];
+            }
+            for k in 0..2 {
+                self.a[k] += self.a_step[k];
+            }
+        }
+    }
+
+    #[inline]
+    fn process(&mut self, x: f32) -> f32 {
+        let x = flush_denormal(x);
+        let y = flush_denormal(self.b[0] * x + self.s1);
+        self.s1 = flush_denormal(self.b[1] * x - self.a[0] * y + self.s2);
+        self.s2 = flush_denormal(self.b[2] * x - self.a[1] * y);
+        y
+    }
+}
+
+/// Full 3D binaural HRTF panner for headphones, implementing all three stages
+/// of Brown & Duda's structural model ("A Structural Model for Binaural Sound
+/// Synthesis", IEEE Trans. Speech and Audio Processing 6(5), 1998):
 ///
-/// - **ITD** (Woodworth's formula, offset so the near ear has none):
-///   `(a/c)(1 − cos θ)` for θ < π/2, `(a/c)(1 + θ − π/2)` past it, read
-///   from a delay line with linear interpolation;
-/// - **head shadow** (ILD): the one-pole, one-zero filter
-///   `H(s) = (1 + α(θ)·s/2ω₀) / (1 + s/2ω₀)`, `ω₀ = c/a`,
-///   `α(θ) = (1 + α_min/2) + (1 − α_min/2)·cos(θ/θ_min·π)` with α_min 0.1
-///   and θ_min 150°, by the bilinear transform: flat at low frequencies, up
-///   to +6 dB above about 1 kHz at the near ear, down to −20 dB at the far
-///   one (with the bright spot behind the head).
+/// 1. **Spherical head**: Woodworth ITD delay line + Brown-Duda ILD head-shadow
+///    one-pole/one-zero filter per ear;
+/// 2. **Pinna spectral cues**: elevation-sweeping primary notch (N1, ~5.0–10.6 kHz)
+///    plus front/back concha resonance & rear pinna high-frequency shadow;
+/// 3. **Torso / shoulder reflection**: elevation-dependent delayed low-passed echo
+///    (~0.7–1.7 ms) tapped from the shared delay line.
 ///
-/// The pinna and shoulder echoes of the paper are not modelled, so a source
-/// moves between the ears convincingly but front and back, and up and down,
-/// are not told apart (as with the stereo panner). The output is scaled by
-/// √½ so a centred source carries the low-frequency power of the
-/// equal-power panner's. Coefficients and delays glide linearly over the
-/// ramp a direction change asks for; the angle is og-core's deterministic
-/// `atan2` and `cos`, the rest plain f32 arithmetic.
+/// All transcendentals use `og_core::math` so Native and WASM32 produce
+/// bit-identical audio hashes, and all state is inline (zero RT allocations).
 #[derive(Clone, Debug)]
 pub struct Hrtf {
     line: [f32; HRTF_LINE],
     at: usize,
-    /// Per ear (left, right): the delay in frames, the zero's b0 and b1,
-    /// and their targets and per-frame steps.
+    /// Per ear (left, right): ITD delay in frames, head-shadow b0/b1, and ramps.
     delay: [f32; 2],
     b0: [f32; 2],
     b1: [f32; 2],
@@ -702,9 +901,20 @@ pub struct Hrtf {
     delay_step: [f32; 2],
     b0_step: [f32; 2],
     b1_step: [f32; 2],
+    /// Per ear pinna filter cascade: [0] elevation notch N1, [1] front/back concha peak, [2] rear shadow shelf.
+    pinna: [[MonoBiquad; 3]; 2],
+    /// Torso reflection delay (frames) and gain + linear ramp + 1-pole ~1.8 kHz LPF state.
+    torso_delay: f32,
+    torso_delay_to: f32,
+    torso_delay_step: f32,
+    torso_gain: f32,
+    torso_gain_to: f32,
+    torso_gain_step: f32,
+    torso_lp_a: f32,
+    torso_lp_z: f32,
     ramp: u32,
     a1: f32,
-    /// Filter state per ear: the last input and output.
+    /// Head-shadow filter state per ear.
     x1: [f32; 2],
     y1: [f32; 2],
     /// 2·rate·τ of the bilinear transform (`rate · a / c`).
@@ -715,7 +925,9 @@ pub struct Hrtf {
 impl Hrtf {
     /// A panner at `rate`, looking straight ahead until `set`.
     pub fn new(rate: f32) -> Hrtf {
+        let rate = rate.max(1.0);
         let k = rate * HEAD_RADIUS / HEAD_SPEED_OF_SOUND;
+        let torso_lp_a = 1.0 - og_core::math::exp(-2.0 * PI * clamp_cutoff(1800.0, rate) / rate);
         let mut h = Hrtf {
             line: [0.0; HRTF_LINE],
             at: 0,
@@ -728,6 +940,15 @@ impl Hrtf {
             delay_step: [0.0; 2],
             b0_step: [0.0; 2],
             b1_step: [0.0; 2],
+            pinna: [[MonoBiquad::default(); 3]; 2],
+            torso_delay: 0.0,
+            torso_delay_to: 0.0,
+            torso_delay_step: 0.0,
+            torso_gain: 0.0,
+            torso_gain_to: 0.0,
+            torso_gain_step: 0.0,
+            torso_lp_a,
+            torso_lp_z: 0.0,
             ramp: 0,
             a1: (1.0 - k) / (1.0 + k),
             x1: [0.0; 2],
@@ -763,12 +984,34 @@ impl Hrtf {
     /// Points the panner at `dir` (the listener's frame: x right, y up, z
     /// behind; normalised here), gliding there over `ramp` frames (0: at once).
     pub fn set(&mut self, dir: [f32; 3], ramp: u32) {
-        let n = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
+        let valid = dir[0].is_finite() && dir[1].is_finite() && dir[2].is_finite();
+        let n = if valid {
+            (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt()
+        } else {
+            0.0
+        };
         let dir = if n > 1e-6 {
             [dir[0] / n, dir[1] / n, dir[2] / n]
         } else {
             [0.0, 0.0, -1.0]
         };
+
+        // Elevation in [-pi/2, +pi/2], frontness in [-1, +1] (-Z is front).
+        let horiz = (dir[0] * dir[0] + dir[2] * dir[2]).sqrt();
+        let elev = og_core::math::atan2(dir[1], horiz);
+        let elev_norm = (elev / (PI * 0.5)).clamp(-1.0, 1.0);
+        let front = (-dir[2]).clamp(-1.0, 1.0);
+
+        // Pinna N1 notch sweeps monotonically from ~5.0 kHz (below) to ~10.6 kHz (above).
+        let n1_freq = (7800.0 + 2800.0 * elev_norm).clamp(4200.0, (self.rate * 0.42).max(4200.0));
+        // Concha peak at 4.2 kHz (+2 dB front, -5 dB back) + rear pinna shadow above 5.5 kHz.
+        let concha_db = if front >= 0.0 {
+            2.0 * front
+        } else {
+            5.0 * front
+        };
+        let rear_shadow_db = -4.0 * (-front).max(0.0);
+
         for (e, side) in [(0, -1.0), (1, 1.0)] {
             let (d, b0, b1) = self.ear(dir, side);
             self.delay_to[e] = d;
@@ -784,6 +1027,31 @@ impl Hrtf {
                 self.b0_step[e] = (b0 - self.b0[e]) / r;
                 self.b1_step[e] = (b1 - self.b1[e]) / r;
             }
+
+            // Ipsilateral ear receives stronger pinna notch than contralateral shadowed ear.
+            let ipsi = 0.65 + 0.35 * (dir[0] * side).clamp(-1.0, 1.0);
+            let n1_db = -8.5 * ipsi.clamp(0.3, 1.0);
+            let (nb, na) = MonoBiquad::peak_coeffs(n1_freq, n1_db, 3.0, self.rate);
+            let (cb, ca) = MonoBiquad::peak_coeffs(4200.0, concha_db, 1.1, self.rate);
+            let (sb, sa) = MonoBiquad::high_shelf_coeffs(5500.0, rear_shadow_db, self.rate);
+            self.pinna[e][0].set_target(nb, na, ramp);
+            self.pinna[e][1].set_target(cb, ca, ramp);
+            self.pinna[e][2].set_target(sb, sa, ramp);
+        }
+
+        // Torso reflection: ~0.7 ms overhead to ~1.7 ms below, strongest near horizon/upper.
+        let torso_sec = 0.0007 + 0.0005 * (1.0 - dir[1].clamp(-1.0, 1.0));
+        let t_delay = (torso_sec * self.rate).clamp(1.0, (HRTF_LINE - 2) as f32);
+        let t_gain = 0.16 * (0.5 + 0.5 * (1.0 - dir[1].abs()));
+        self.torso_delay_to = t_delay;
+        self.torso_gain_to = t_gain;
+        if ramp == 0 {
+            self.torso_delay = t_delay;
+            self.torso_gain = t_gain;
+        } else {
+            let r = ramp as f32;
+            self.torso_delay_step = (t_delay - self.torso_delay) / r;
+            self.torso_gain_step = (t_gain - self.torso_gain) / r;
         }
         self.ramp = ramp;
     }
@@ -792,11 +1060,13 @@ impl Hrtf {
     #[inline]
     pub fn process(&mut self, x: f32) -> (f32, f32) {
         const MASK: usize = HRTF_LINE - 1;
+        let x = flush_denormal(x);
         self.line[self.at] = x;
         if self.ramp > 0 {
             self.ramp -= 1;
+            let done = self.ramp == 0;
             for e in 0..2 {
-                if self.ramp == 0 {
+                if done {
                     self.delay[e] = self.delay_to[e];
                     self.b0[e] = self.b0_to[e];
                     self.b1[e] = self.b1_to[e];
@@ -805,8 +1075,29 @@ impl Hrtf {
                     self.b0[e] += self.b0_step[e];
                     self.b1[e] += self.b1_step[e];
                 }
+                for stage in &mut self.pinna[e] {
+                    stage.step_ramp(done);
+                }
+            }
+            if done {
+                self.torso_delay = self.torso_delay_to;
+                self.torso_gain = self.torso_gain_to;
+            } else {
+                self.torso_delay += self.torso_delay_step;
+                self.torso_gain += self.torso_gain_step;
             }
         }
+
+        // Shared elevation-dependent torso reflection (tapped from delay line + 1.8 kHz LPF).
+        let td = self.torso_delay;
+        let ti = td as usize;
+        let tf = td - ti as f32;
+        let ts0 = self.line[(self.at + HRTF_LINE - ti) & MASK];
+        let ts1 = self.line[(self.at + HRTF_LINE - ti - 1) & MASK];
+        let torso_raw = flush_denormal(ts0 + (ts1 - ts0) * tf);
+        self.torso_lp_z = flush_denormal(self.torso_lp_z + self.torso_lp_a * (torso_raw - self.torso_lp_z));
+        let torso = flush_denormal(self.torso_lp_z * self.torso_gain);
+
         let mut out = [0.0f32; 2];
         for (e, o) in out.iter_mut().enumerate() {
             let d = self.delay[e];
@@ -815,12 +1106,16 @@ impl Hrtf {
             let s0 = self.line[(self.at + HRTF_LINE - i) & MASK];
             let s1 = self.line[(self.at + HRTF_LINE - i - 1) & MASK];
             let delayed = flush_denormal(s0 + (s1 - s0) * f);
-            let y = flush_denormal(
+            let head = flush_denormal(
                 self.b0[e] * delayed + self.b1[e] * self.x1[e] - self.a1 * self.y1[e],
             );
             self.x1[e] = delayed;
-            self.y1[e] = y;
-            *o = y * std::f32::consts::FRAC_1_SQRT_2;
+            self.y1[e] = head;
+            let mut y = head;
+            for stage in &mut self.pinna[e] {
+                y = stage.process(y);
+            }
+            *o = flush_denormal((y + torso) * std::f32::consts::FRAC_1_SQRT_2);
         }
         self.at = (self.at + 1) & MASK;
         (out[0], out[1])
@@ -860,5 +1155,86 @@ mod dsp_stability_tests {
             assert!(s.is_finite());
             assert!(s == 0.0 || s.abs() >= 1e-20);
         }
+    }
+
+    fn hrtf_tone_rms(dir: [f32; 3], freq_hz: f32) -> f32 {
+        let rate = 48_000.0f32;
+        let mut h = Hrtf::new(rate);
+        h.set(dir, 0);
+        let mut sum_sq = 0.0f32;
+        let warmup = 512usize;
+        let measure = 2048usize;
+        for i in 0..(warmup + measure) {
+            let x = og_core::math::sin(2.0 * PI * freq_hz * i as f32 / rate);
+            let (l, r) = h.process(x);
+            if i >= warmup {
+                sum_sq += 0.5 * (l * l + r * r);
+            }
+        }
+        (sum_sq / measure as f32).sqrt()
+    }
+
+    #[test]
+    fn hrtf_3d_distinguishes_front_back_and_elevation() {
+        // Front (-Z) vs Back (+Z) at concha/pinna band (4.2 kHz): front must be clearly louder.
+        let front_4k = hrtf_tone_rms([0.0, 0.0, -1.0], 4200.0);
+        let back_4k = hrtf_tone_rms([0.0, 0.0, 1.0], 4200.0);
+        assert!(
+            front_4k > back_4k * 1.35,
+            "front ({front_4k:.4}) should exceed rear ({back_4k:.4}) at 4.2 kHz"
+        );
+
+        // Elevation notch N1 sweeps from ~5.0 kHz (below) to ~10.6 kHz (above).
+        let below_5k = hrtf_tone_rms([0.0, -1.0, 0.0], 5000.0);
+        let above_5k = hrtf_tone_rms([0.0, 1.0, 0.0], 5000.0);
+        let below_10k = hrtf_tone_rms([0.0, -1.0, 0.0], 10_600.0);
+        let above_10k = hrtf_tone_rms([0.0, 1.0, 0.0], 10_600.0);
+        assert!(
+            below_5k < above_5k * 0.75,
+            "below source should notch 5 kHz ({below_5k:.4} vs above {above_5k:.4})"
+        );
+        assert!(
+            above_10k < below_10k * 0.75,
+            "above source should notch 10.6 kHz ({above_10k:.4} vs below {below_10k:.4})"
+        );
+    }
+
+    #[test]
+    fn fdn_reverb_is_stereo_decorrelated_passive_and_sleeps_on_silence() {
+        let mut rev = Reverb::new(48_000);
+        rev.set(1.0, 0.2);
+
+        // Stereo impulse on Left channel only.
+        let mut inp = vec![0.0f32; 48_000 * 2];
+        inp[0] = 1.0;
+        let mut out = vec![0.0f32; 48_000 * 2];
+        rev.process_add(&inp, &mut out);
+
+        let mut energy_l = 0.0f32;
+        let mut energy_r = 0.0f32;
+        let mut diff_lr = 0.0f32;
+        let mut peak = 0.0f32;
+        for ch in out.as_chunks::<2>().0 {
+            energy_l += ch[0] * ch[0];
+            energy_r += ch[1] * ch[1];
+            diff_lr += (ch[0] - ch[1]).abs();
+            peak = peak.max(ch[0].abs()).max(ch[1].abs());
+        }
+        assert!(energy_l > 0.01 && energy_r > 0.01, "both L and R must carry wet energy");
+        assert!(diff_lr > 1.0, "L and R wet tails must be stereo decorrelated");
+        assert!(peak < 2.0 && peak.is_finite(), "FDN must remain passively bounded at room=1.0, peak={peak}");
+
+        // Feed 9 seconds of silence; final block must sleep cleanly with exact zeros.
+        let zeros = vec![0.0f32; 48_000 * 2];
+        for _ in 0..9 {
+            let mut block = vec![0.0f32; 48_000 * 2];
+            rev.process_add(&zeros, &mut block);
+        }
+        let mut after_sleep = vec![0.0f32; 2048];
+        rev.process_add(&zeros[..2048], &mut after_sleep);
+        assert!(
+            after_sleep.iter().all(|&x| x == 0.0),
+            "reverb should sleep after tail duration of silence"
+        );
     }
 }

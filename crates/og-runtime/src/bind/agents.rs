@@ -82,21 +82,82 @@ fn ray(
     .flatten()
 }
 
-/// og.audio's occlusion: whether a collider stands between a source and
-/// the listener. Excludes the source entity directly in the physics query and
-/// ignores hits on the listener's own entity so large colliders (bosses,
-/// vehicles) never self-occlude.
+/// og.audio's fractional 5-ray acoustic occlusion bundle:
+/// - Center `raycast_all` counts multi-wall transmission layers between source and listener;
+/// - 4 perpendicular diffraction rays (`±0.35 m` along orthonormal right/up) measure edge diffraction.
+/// Excludes both source and listener entities so large colliders never self-occlude.
 pub(crate) fn occluder(physics: &PhysicsSystem) -> og_audio::Occluder {
     let p = physics.clone();
     Arc::new(move |from, to, source_entity, listener_entity| {
         let d = to - from;
         let dist = d.length();
         if dist < 1e-3 {
-            return false;
+            return og_audio::OcclusionSample::default();
         }
         let dir = d / dist;
-        let hit = ray(&p, from, dir, dist, 0, source_entity);
-        hit.is_some_and(|h| listener_entity.is_none_or(|l| l != h.entity))
+        let not_listener = |e: og_ecs::Entity| listener_entity.is_none_or(|l| l != e);
+
+        // 1. Center multi-wall ray via raycast_all.
+        let center_hits = p
+            .tick_query()
+            .ok()
+            .and_then(|q| {
+                q.raycast_all(&og_physics::RaycastAllDesc {
+                    ray: RaycastDesc {
+                        origin: from,
+                        direction: dir,
+                        max_distance: dist,
+                        solid: true,
+                        filter: QueryFilter {
+                            mask: 0,
+                            include_sensors: false,
+                            exclude: Some(source_entity),
+                            kind_flags: 0,
+                        },
+                    },
+                    max_hits: 8,
+                })
+                .ok()
+            })
+            .map_or(0usize, |hits| {
+                hits.into_iter().filter(|h| not_listener(h.entity)).count()
+            });
+        let center_occ = (center_hits as f32 * 0.45).clamp(0.0, 1.0);
+
+        // 2. 4 perpendicular offset diffraction rays (±0.35 m around axis).
+        let up_ref = if dir.y.abs() < 0.9 {
+            og_core::glam::Vec3::Y
+        } else {
+            og_core::glam::Vec3::X
+        };
+        let right = dir.cross(up_ref).normalize_or(og_core::glam::Vec3::X);
+        let up = right.cross(dir).normalize_or(og_core::glam::Vec3::Y);
+        const OFFSET: f32 = 0.35;
+        let offsets = [
+            right * OFFSET,
+            -right * OFFSET,
+            up * OFFSET,
+            -up * OFFSET,
+        ];
+        let mut side_blocked = 0u32;
+        for off in offsets {
+            let start = from + off;
+            let seg = to - start;
+            let seg_len = seg.length();
+            if seg_len < 1e-3 {
+                continue;
+            }
+            let hit = ray(&p, start, seg / seg_len, seg_len, 0, source_entity);
+            if hit.is_some_and(|h| not_listener(h.entity)) {
+                side_blocked += 1;
+            }
+        }
+        let obstruction = side_blocked as f32 * 0.25;
+        let occlusion = (0.65 * center_occ + 0.35 * obstruction).clamp(0.0, 1.0);
+        og_audio::OcclusionSample {
+            occlusion,
+            obstruction,
+        }
     })
 }
 

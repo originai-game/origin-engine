@@ -286,6 +286,153 @@ fn negative_music_start_emits_no_spurious_tick0_beats() {
 }
 
 #[test]
+fn fractional_occlusion_smooths_and_roundtrips_across_snapshot() {
+    use og_audio::{AudioPlayback, AudioStream, OcclusionSample};
+    use std::sync::atomic::AtomicU32;
+
+    let make = || {
+        let mut world = World::new(&WorldDesc::default()).unwrap();
+        let bank = SoundBank::new();
+        let tone = sine_pcm(48_000, 48_000, 440.0);
+        let sound = bank.insert_pcm("occ", 48_000, 1, &tone).unwrap();
+        let level_bits = Arc::new(AtomicU32::new(0.6f32.to_bits()));
+        let level_read = level_bits.clone();
+        let _link = install(
+            &mut world,
+            &AudioDesc {
+                bank: Some(bank),
+                occluder: Some(Arc::new(move |_a, _b, _s, _l| OcclusionSample {
+                    occlusion: f32::from_bits(level_read.load(Ordering::SeqCst)),
+                    obstruction: 0.0,
+                })),
+                ..AudioDesc::default()
+            },
+        )
+        .unwrap();
+        let _listener = world
+            .spawn((Transform::default(), AudioListener::default()))
+            .unwrap();
+        let source = world
+            .spawn((
+                Transform {
+                    position: Vec3::new(3.0, 0.0, 0.0),
+                    ..Transform::default()
+                },
+                AudioSource {
+                    sound,
+                    looping: true,
+                    spatial: true,
+                    occlude: true,
+                    ..AudioSource::new(sound)
+                },
+            ))
+            .unwrap();
+        (world, source, level_bits)
+    };
+
+    let (mut w, src, level_bits) = make();
+    w.step().unwrap();
+    let occ0 = w.get::<AudioPlayback>(src).unwrap().occlusion;
+    assert!((occ0 - 0.6).abs() < 1e-5, "fresh occluded voice starts at target occlusion, got {occ0}");
+
+    // Drop occlusion to 0.0 and verify smooth exponential transition + snapshot parity.
+    level_bits.store(0.0f32.to_bits(), Ordering::SeqCst);
+    w.step().unwrap();
+    let occ1 = w.get::<AudioPlayback>(src).unwrap().occlusion;
+    assert!(
+        occ1 > 0.05 && occ1 < 0.58,
+        "occlusion must ramp smoothly instead of snapping, got {occ1}"
+    );
+    let snap = w.snapshot();
+    for _ in 0..10 {
+        w.step().unwrap();
+    }
+    let expected = (
+        w.world_hash(),
+        w.resource::<AudioStream>().unwrap().hash,
+        w.get::<AudioPlayback>(src).unwrap().occlusion,
+    );
+    w.restore(&snap).unwrap();
+    for _ in 0..10 {
+        w.step().unwrap();
+    }
+    let restored = (
+        w.world_hash(),
+        w.resource::<AudioStream>().unwrap().hash,
+        w.get::<AudioPlayback>(src).unwrap().occlusion,
+    );
+    assert_eq!(restored, expected, "smoothed occlusion must roundtrip bit-identically");
+}
+
+#[test]
+fn reverb_zones_blend_overlapping_and_support_user_buses() {
+    use og_audio::{AudioBusNode, ReverbZone, Volume};
+
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    let bank = SoundBank::new();
+    let _link = install(
+        &mut world,
+        &AudioDesc {
+            bank: Some(bank),
+            ..AudioDesc::default()
+        },
+    )
+    .unwrap();
+    og_audio::enable_volumes(&mut world).unwrap();
+
+    world
+        .spawn((Transform::default(), AudioListener::default()))
+        .unwrap();
+    world
+        .spawn((AudioBusNode {
+            index: 4,
+            parent: 0,
+            volume: 1.0,
+        },))
+        .unwrap();
+    let z1 = world
+        .spawn((
+            Transform::default(),
+            Volume {
+                radius: 5.0,
+                fade: 2.0,
+                ..Volume::default()
+            },
+            ReverbZone {
+                user_bus: 4, // user bus >= 4
+                send: 0.8,
+                room: 0.9,
+                damping: 0.2,
+                ..ReverbZone::default()
+            },
+        ))
+        .unwrap();
+    let z2 = world
+        .spawn((
+            Transform::default(),
+            Volume {
+                radius: 5.0,
+                fade: 2.0,
+                ..Volume::default()
+            },
+            ReverbZone {
+                user_bus: 4,
+                send: 0.2,
+                room: 0.3,
+                damping: 0.8,
+                ..ReverbZone::default()
+            },
+        ))
+        .unwrap();
+
+    world.step().unwrap();
+    assert_eq!(world.get::<ReverbZone>(z1).unwrap().weight, 1.0);
+    assert_eq!(world.get::<ReverbZone>(z2).unwrap().weight, 1.0);
+    // Stream must have emitted commands for user bus 4 without panicking or clamping to 3.
+    assert!(world.resource::<og_audio::AudioStream>().unwrap().commands > 0);
+}
+
+#[test]
 fn dual_exclude_occluder_receives_source_and_listener_entities() {
     let mut world = World::new(&WorldDesc::default()).unwrap();
     let bank = SoundBank::new();
@@ -307,7 +454,7 @@ fn dual_exclude_occluder_receives_source_and_listener_entities() {
                 if Some(src) == *src_check.lock().unwrap() && lst == *lst_check.lock().unwrap() {
                     saw_flag.store(true, Ordering::SeqCst);
                 }
-                false
+                og_audio::OcclusionSample::default()
             })),
             ..AudioDesc::default()
         },

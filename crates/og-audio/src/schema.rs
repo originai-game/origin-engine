@@ -385,6 +385,9 @@ pub struct AudioPlayback {
     /// Virtual: past the voice cap with og.AudioSource.virtualize, silent in the mixer while its playhead runs on.
     #[reflect(name = "virtual")]
     pub is_virtual: bool,
+    /// Smoothed acoustic occlusion factor in 0..1 (0: clear, 1: fully occluded).
+    #[reflect(min = 0, max = 1)]
+    pub occlusion: f32,
 }
 
 /// Engine-owned: the command stream's running hash and counters. Being a
@@ -633,6 +636,9 @@ pub struct ReverbZone {
     /// each tick: 1 inside, 0 past the fade).
     #[reflect(min = 0, max = 1)]
     pub weight: f32,
+    /// A user bus (4 to 15, declared by an og.AudioBusNode) whose reverb send the zone sets instead of `bus`; 0 sets `bus`.
+    #[reflect(name = "userBus", min = 0, max = 15)]
+    pub user_bus: u32,
 }
 
 impl Default for ReverbZone {
@@ -643,6 +649,7 @@ impl Default for ReverbZone {
             room: 0.85,
             damping: 0.3,
             weight: 0.0,
+            user_bus: 0,
         }
     }
 }

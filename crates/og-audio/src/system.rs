@@ -36,11 +36,21 @@ pub const SYSTEM_NAME: &str = "og.audio";
 /// dropped (about 17 s at 60 Hz). Capture retains every packet.
 pub const MAX_QUEUED_PACKETS: usize = 1024;
 
-/// Whether something solid stands between a source and the listener (the
-/// host casts a physics ray); `og.AudioSource.occlude` asks it. Receives
-/// `(source_pos, listener_pos, source_entity, listener_entity)` so both
-/// endpoints' own colliders are excluded (fixing large-collider self-occlusion).
-pub type Occluder = Arc<dyn Fn(Vec3, Vec3, Entity, Option<Entity>) -> bool + Send + Sync>;
+/// Fractional acoustic occlusion & diffraction result returned by [`Occluder`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OcclusionSample {
+    /// 0.0 = unobstructed, 1.0 = fully occluded (direct attenuation + low-pass).
+    pub occlusion: f32,
+    /// 0.0 = open air, 1.0 = fully obstructed (diffracted / indirect path attenuation).
+    pub obstruction: f32,
+}
+
+/// Evaluates fractional acoustic occlusion between a source and the listener
+/// (the host casts a 5-ray multi-wall + diffraction bundle); `og.AudioSource.occlude`
+/// asks it. Receives `(source_pos, listener_pos, source_entity, listener_entity)`
+/// so both endpoints' own colliders are excluded.
+pub type Occluder =
+    Arc<dyn Fn(Vec3, Vec3, Entity, Option<Entity>) -> OcclusionSample + Send + Sync>;
 
 /// How audio joins a world.
 #[derive(Clone, Default)]
