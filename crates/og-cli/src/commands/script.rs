@@ -56,7 +56,7 @@ fn execute(args: &[&str]) -> Result<serde_json::Value, String> {
         }
     }
     let root = Path::new(root).canonicalize().map_err(|e| e.to_string())?;
-    // CommandSpec resolves caller files; the deterministic realm names its
+    // The action dispatcher resolves caller files; the deterministic realm names its
     // captured inputs relative to a closed root, including in the cache key.
     for path in std::iter::once(&mut spec.script).chain(spec.inputs.values_mut()) {
         if Path::new(path).is_absolute() {

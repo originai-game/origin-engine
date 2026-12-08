@@ -1,13 +1,13 @@
 //! `og inspect ui` and `og preview ui` (docs/ui.md §6): a project's
-//! screens laid out over styles × layouts × breakpoints × locales × text scale on
+//! screens laid out over breakpoints × locales × text scale on
 //! the native host (packages/engine/src/node/ui-run.ts), each cell driven
 //! by a command script. `check` reports every rule of ui-check.ts with the
 //! element paths, what was found and the prop that sets it, and every
 //! measure (contrast, text size, touch target, text scale, primary actions,
 //! element count) with no bar, into DIR/check.json and check.txt (default
 //! `<project>/og-out/ui-check`); it exits 0 when it ran, whatever it found,
-//! and 1 when it could not run; `preview` writes a contact sheet per screen,
-//! style and layout, plus index.json (default `<project>/og-out/ui-preview`), or with
+//! and 1 when it could not run; `preview` writes a contact sheet per screen
+//! plus index.json (default `<project>/og-out/ui-preview`), or with
 //! `--film` a filmstrip of a motion at chosen times.
 //!
 //! Without `--screen`, every screen the project declares: project.ts's
@@ -23,15 +23,12 @@ use std::process::{Command, ExitCode};
 
 pub mod extensions;
 
-const USAGE: &str = "usage: og inspect ui [--project <dir>] [--screen <name>[=<commands>]]... [--show <template>] [--styles a,b] [--style-cmd <template>] [--layouts @layouts/standard,base/ui/hud] [--breakpoints desktop,ultrawide,phonePortrait,phoneLandscape,tablet] [--locales game,pseudo,<cjk>,<rtl>] [--scales 100,150] [--high-contrast] [--settle S] [--out DIR] [--json]\n       og preview ui [same options] [--film <commands> --at t,...]";
+const USAGE: &str = "usage: og inspect ui [--project <dir>] [--screen <name>[=<commands>]]... [--show <template>] [--breakpoints desktop,ultrawide,phonePortrait,phoneLandscape,tablet] [--locales game,pseudo,<cjk>,<rtl>] [--scales 100,150] [--high-contrast] [--settle S] [--out DIR] [--json]\n       og preview ui [same options] [--film <commands> --at t,...]";
 
 /// Options forwarded to ui-run.ts with their value.
-const VALUED: [&str; 11] = [
+const VALUED: [&str; 8] = [
     "--screen",
     "--show",
-    "--styles",
-    "--style-cmd",
-    "--layouts",
     "--breakpoints",
     "--locales",
     "--scales",
@@ -227,9 +224,6 @@ pub fn spawn(
     }
     for t in &playtests {
         cmd.arg("--playtest").arg(t);
-    }
-    if let Some(code) = crate::session::try_run(&p.root, package, &cmd)? {
-        return Ok(code);
     }
     cmd.status()
         .map(project::exit_of)

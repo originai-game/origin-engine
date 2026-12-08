@@ -383,7 +383,7 @@ pub(crate) fn scan_with(
                     "style" => early_errors.push((
                         rel.clone(),
                         "style",
-                        "style.ogt is removed; export file.pack or file.theme from content/**/*.ts and load its canonical ID with og.load.style".into(),
+                        "style.ogt is removed; style UI elements directly with Tailwind utilities, built-in game fonts, and <View frame={{ ... }} />".into(),
                     )),
                     t if super::author::KINDS.iter().any(|(name, _)| *name == t) => {
                         early_errors.push((

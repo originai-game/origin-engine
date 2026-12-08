@@ -1,5 +1,5 @@
-//! Unified structured CLI/MCP error envelope (`OgCliError`, `SourceLocation`,
-//! `CommandOutcome`) shared across all `og` commands.
+//! Unified structured CLI/MCP error envelope (`OgCliError`, `SourceLocation`)
+//! shared across all `og` commands.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -27,14 +27,13 @@ pub struct OgCliError {
     pub code: String,
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub location: Option<SourceLocation>,
+    pub location: Option<Box<SourceLocation>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub context: Option<Value>,
+    pub context: Option<Box<Value>>,
 }
 
-#[allow(dead_code)]
 impl OgCliError {
     pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
@@ -46,27 +45,8 @@ impl OgCliError {
         }
     }
 
-    pub fn with_fix(mut self, fix: impl Into<String>) -> Self {
-        self.fix = Some(fix.into());
-        self
-    }
-
-    pub fn with_location(
-        mut self,
-        file: impl Into<String>,
-        line: Option<u32>,
-        col: Option<u32>,
-    ) -> Self {
-        self.location = Some(SourceLocation {
-            file: file.into(),
-            line,
-            col,
-        });
-        self
-    }
-
     pub fn with_context(mut self, context: Value) -> Self {
-        self.context = Some(context);
+        self.context = Some(Box::new(context));
         self
     }
 
@@ -76,10 +56,10 @@ impl OgCliError {
         let trimmed = raw.trim();
         let (message, truncated_bytes) = cap_stderr(trimmed, MAX_STDERR_BYTES);
         let context = (truncated_bytes > 0).then(|| {
-            json!({
+            Box::new(json!({
                 "truncatedBytes": truncated_bytes,
                 "originalBytes": trimmed.len(),
-            })
+            }))
         });
         Self {
             code: "CLI_INTERNAL_STDERR".into(),
@@ -93,24 +73,6 @@ impl OgCliError {
     pub fn to_value(&self) -> Value {
         serde_json::to_value(self).expect("OgCliError serializes")
     }
-}
-
-/// Terminal JSON envelope for any command (success or structured failure).
-#[allow(dead_code)]
-#[derive(Clone, Debug, Serialize)]
-#[serde(untagged)]
-pub enum CommandOutcome<T: Serialize> {
-    Ok {
-        ok: bool,
-        #[serde(flatten)]
-        data: T,
-    },
-    Err {
-        ok: bool,
-        error: OgCliError,
-        #[serde(skip_serializing_if = "Vec::is_empty")]
-        diagnostics: Vec<OgCliError>,
-    },
 }
 
 /// Caps `text` to at most `max_bytes` UTF-8 bytes, keeping head and tail frames.

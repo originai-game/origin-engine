@@ -35,7 +35,7 @@ struct Component {
     name: String,
     /// Its file, from the repository root.
     file: String,
-    /// Its public package import path (`@origingame/engine/ui/controls` or `@origingame/engine/ui/game`).
+    /// Its public package import path (`@origingame/engine/ui/controls`).
     import: String,
     /// Where it is filed: the components' kit (`hud`), `controls` or `screens`.
     kit: String,
@@ -582,8 +582,8 @@ pub fn entries(root: &Path) -> Result<Vec<(String, String)>, String> {
         let _ = writeln!(out, "{}", c.doc);
         let _ = writeln!(
             out,
-            "\n`import {{ {} }} from \"{}\"` (kit `{}`, `{}`). `og add ui {}` copies its source into the game's `src/ui/`, the game's own to change.",
-            c.name, c.import, c.kit, c.file, c.name
+            "\n`import {{ {} }} from \"{}\"` (kit `{}`, `{}`). Import directly or author a project-owned variant under `src/ui/`.",
+            c.name, c.import, c.kit, c.file
         );
         if !c.props.is_empty() {
             out.push_str("\n| Prop | Type | What |\n|---|---|---|\n");

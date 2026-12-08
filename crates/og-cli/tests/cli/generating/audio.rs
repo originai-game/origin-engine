@@ -153,28 +153,50 @@ fn generated_pcm_cooks_as_an_authored_sound() {
         .unwrap();
     assert_eq!(decoded(), silence.samples);
 
-    // Distinct canonical IDs let the generated declaration and listening WAV
+    // Distinct canonical IDs let the authored declaration and listening WAV
     // coexist while describing the same sound.
-    for args in [
-        &["add", "sfx", "laser", "--id", "base/preset"][..],
-        &[
+    let preset_source = og_cook::cook::sfx::preset_ts(
+        "laser",
+        og_cook::cook::sfx::Variation {
+            seed: 23,
+            pitch: 1.17,
+            length: 0.6,
+            volume: 0.65,
+        },
+    );
+    let apply_req = serde_json::json!({
+        "ops": [{
+            "op": "write",
+            "path": "content/preset.ts",
+            "content": preset_source
+        }]
+    });
+    let applied = og()
+        .args(["apply", "--input", &apply_req.to_string(), "--json"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(applied.status.success(), "{}", text(&applied));
+    let generated = og()
+        .args([
             "export",
             "sfx",
             "laser",
             "--out",
             "assets/listening-preset.wav",
-        ][..],
-    ] {
-        let generated = og()
-            .args(args)
-            .args([
-                "--seed", "23", "--pitch", "1.17", "--length", "0.6", "--volume", "0.65",
-            ])
-            .current_dir(&root)
-            .output()
-            .unwrap();
-        assert!(generated.status.success(), "{}", text(&generated));
-    }
+            "--seed",
+            "23",
+            "--pitch",
+            "1.17",
+            "--length",
+            "0.6",
+            "--volume",
+            "0.65",
+        ])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(generated.status.success(), "{}", text(&generated));
     std::fs::write(root.join("content/recording.ts"), "import {file} from '@origingame/engine/author';export default file.import({kind:'sound',source:'assets/listening-preset.wav'});").unwrap();
     let out = cook();
     assert!(out.status.success(), "{}", text(&out));

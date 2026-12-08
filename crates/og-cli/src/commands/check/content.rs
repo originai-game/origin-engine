@@ -1,5 +1,7 @@
-//! Project content contract validation (`OG9115`–`OG9118`): prefabs,
-//! styles, translations, and flow cuts, with clickable source locations.
+//! Project content contract validation (`OG9115`–`OG9118`, `OG9122`): prefabs,
+//! translations, flow cuts, and tables, with clickable source locations.
+
+pub const TABLE_CODE: u32 = 9122;
 
 use super::{Diagnostic, Report};
 use crate::project::Project;
@@ -117,7 +119,7 @@ pub fn content(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
                     9117,
                     Some("project.ts".into()),
                     None,
-                    "translations are used but no string table is declared; run `og add strings --sync`".into(),
+                    "translations are used but no string table is declared; run `og apply` with `syncStrings`".into(),
                 );
             }
             for table in x.tables {
@@ -181,5 +183,176 @@ pub fn content(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
         }
         Err(message) => error_at(&p.root, report, 9118, None, None, message),
     }
+    validate_tables(&p.root, report);
     findings
+}
+
+/// Evaluate all `file.table` declarations and validate unique row IDs,
+/// component schemas, and cross-table `TableRow` references without running
+/// full asset cooking (`OG9122`).
+fn validate_tables(root: &Path, report: &mut Report) {
+    use og_cook::cook::{
+        source_content::Evaluator, source_index::Index, source_project::Project as SourceProject,
+        source_records::Records,
+    };
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let Ok(project) = SourceProject::open(root) else {
+        return;
+    };
+    let Ok(index) = Index::open(root, &project) else {
+        return;
+    };
+    let table_entries: Vec<_> = index
+        .entries
+        .values()
+        .filter(|e| e.factory == "table")
+        .collect();
+    if table_entries.is_empty() {
+        return;
+    }
+    let records = match Records::open(root, &project) {
+        Ok(r) => r,
+        Err(e) => {
+            error_at(root, report, TABLE_CODE, Some("project.ts".into()), None, e);
+            return;
+        }
+    };
+    let mut evaluator = Evaluator::default();
+    let mut evaluated = Vec::new();
+    let mut row_ids: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for entry in &table_entries {
+        let contextual = records
+            .contexts
+            .get(&entry.module)
+            .and_then(|c| c.schema("table"));
+        match evaluator.evaluate(root, &project, entry, &BTreeMap::new(), contextual) {
+            Ok(content) => {
+                let Ok(json) = content.data().decode::<serde_json::Value>() else {
+                    continue;
+                };
+                let value = json.get("value").unwrap_or(&json);
+                let mut ids = BTreeSet::new();
+                if let Some(rows) = value.get("rows").and_then(|v| v.as_array()) {
+                    for (idx, row) in rows.iter().enumerate() {
+                        let id = row.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                        if id.is_empty() {
+                            error_at(
+                                root,
+                                report,
+                                TABLE_CODE,
+                                Some(entry.file.clone()),
+                                None,
+                                format!("{}: row {idx} has an empty id", entry.id),
+                            );
+                        } else if !ids.insert(id.to_owned()) {
+                            error_at(
+                                root,
+                                report,
+                                TABLE_CODE,
+                                Some(entry.file.clone()),
+                                Some(id),
+                                format!("{}: duplicate row id '{id}'", entry.id),
+                            );
+                        }
+                    }
+                }
+                row_ids.insert(entry.id.clone(), ids);
+                evaluated.push((entry, value.clone()));
+            }
+            Err(diag) => {
+                error_at(
+                    root,
+                    report,
+                    TABLE_CODE,
+                    Some(format!(
+                        "{}:{}:{}",
+                        diag.file, diag.location.line, diag.location.column
+                    )),
+                    None,
+                    diag.message,
+                );
+            }
+        }
+    }
+    // Cross-table TableRow reference integrity check.
+    for (entry, value) in &evaluated {
+        let Some(record_name) = value.get("record").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(decl) = records.declarations.get(record_name) else {
+            error_at(
+                root,
+                report,
+                TABLE_CODE,
+                Some(entry.file.clone()),
+                Some(record_name),
+                format!(
+                    "{}: record '{record_name}' is not declared in project.schemas",
+                    entry.id
+                ),
+            );
+            continue;
+        };
+        let Some(rows) = value.get("rows").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        for row in rows {
+            let row_id = row.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let Some(values) = row.get("values").and_then(|v| v.as_object()) else {
+                continue;
+            };
+            for (field, val) in values {
+                let is_table_row = decl
+                    .record
+                    .fields
+                    .iter()
+                    .any(|f| f.name == *field && f.kind == "TableRow")
+                    || decl
+                        .schema
+                        .pointer(&format!("/properties/{field}/x-og-handle-column"))
+                        .and_then(|v| v.as_str())
+                        == Some("TableRow")
+                    || decl
+                        .schema
+                        .pointer(&format!("/properties/{field}/items/x-og-handle-column"))
+                        .and_then(|v| v.as_str())
+                        == Some("TableRow");
+                if !is_table_row {
+                    continue;
+                }
+                let items: Vec<&serde_json::Value> = if let Some(arr) = val.as_array() {
+                    arr.iter().collect()
+                } else {
+                    vec![val]
+                };
+                for item in items {
+                    let Some(target_row) = item.get("row").and_then(|v| v.as_str()) else {
+                        continue;
+                    };
+                    let target_table = item
+                        .get("table")
+                        .and_then(|t| t.get("$ogRef"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(&entry.id);
+                    if !row_ids
+                        .get(target_table)
+                        .is_some_and(|ids| ids.contains(target_row))
+                    {
+                        error_at(
+                            root,
+                            report,
+                            TABLE_CODE,
+                            Some(entry.file.clone()),
+                            Some(target_row),
+                            format!(
+                                "{}: row '{row_id}' field '{field}' references missing row '{target_row}' in table '{target_table}'",
+                                entry.id
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

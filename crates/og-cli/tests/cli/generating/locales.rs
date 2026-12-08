@@ -15,10 +15,7 @@ fn typed_locale_tools_sync_and_copy_without_overwriting_sources() {
         "project.ts",
         "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'locales',id:'locales',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
     );
-    write(
-        "src/main.ts",
-        "import {SettingsPanel} from '@origingame/engine/ui/components/system/settings.tsx';export {SettingsPanel};",
-    );
+    write("src/main.ts", "export default {};\n");
     let declaration = "import {file} from '@origingame/engine/author';\n// keep this comment and spacing\nexport default file.strings({locale:'en',base:true,entries:{keep:'Untouched'}});\n";
     write("modules/north/content/labels.ts", declaration);
     write(
@@ -36,11 +33,16 @@ fn typed_locale_tools_sync_and_copy_without_overwriting_sources() {
             .output()
             .unwrap()
     };
-    let out = run(&["add", "strings", "--sync", "--json"]);
+    let out = run(&[
+        "apply",
+        "--input",
+        r#"{"ops":[{"op":"syncStrings","sync":true}]}"#,
+        "--json",
+    ]);
     assert!(out.status.success(), "{}", text(&out));
     let synced = terminal_json(&out);
     assert_eq!(synced["ok"], true, "{}", text(&out));
-    assert_eq!(synced["kind"], "strings", "{}", text(&out));
+    assert_eq!(synced["kind"], "apply", "{}", text(&out));
     let saved = std::fs::read_to_string(root.join("modules/north/content/labels.ts")).unwrap();
     assert!(saved.contains("// keep this comment and spacing"));
     assert!(saved.contains("keep:'Untouched'"));
@@ -199,7 +201,12 @@ fn typed_locale_tools_sync_and_copy_without_overwriting_sources() {
     );
     let computed = "import {file} from '@origingame/engine/author';import {entries} from '../lib/messages.ts';export default file.strings({locale:'en',base:true,entries});";
     write("modules/north/content/labels.ts", computed);
-    let out = run(&["add", "strings", "--sync", "--json"]);
+    let out = run(&[
+        "apply",
+        "--input",
+        r#"{"ops":[{"op":"syncStrings","sync":true}]}"#,
+        "--json",
+    ]);
     assert!(
         !out.status.success() && text(&out).contains("computed-source"),
         "{}",
@@ -221,7 +228,26 @@ fn typed_locale_tools_sync_and_copy_without_overwriting_sources() {
         serde_json::json!([{"id":"north/labels","path":"modules/north/content/labels.ts"}])
     );
     write("modules/north/content/labels.ts", declaration);
-    let out = run(&["add", "ui", "system/settings"]);
+    let write_ui_req = serde_json::json!({
+        "ops": [
+            {
+                "op": "write",
+                "path": "src/ui/system/settings.tsx",
+                "content": "import { Button } from '@origingame/engine/ui/controls/button.tsx';\nimport { t } from '@origingame/engine/ui';\nexport function Settings() { return <Button>{t('game.screen.settings.title')}</Button>; }\n"
+            },
+            {
+                "op": "write",
+                "path": "content/ui/system/settings.en.strings.ts",
+                "content": "import { file } from '@origingame/engine/author';\nexport default file.strings({ locale: 'en', entries: { 'game.screen.settings.title': 'Settings' } });\n"
+            },
+            {
+                "op": "write",
+                "path": "content/ui/system/settings.zh-CN.strings.ts",
+                "content": "import { file } from '@origingame/engine/author';\nexport default file.strings({ locale: 'zh-CN', entries: { 'game.screen.settings.title': '设置' } });\n"
+            }
+        ]
+    });
+    let out = run(&["apply", "--input", &write_ui_req.to_string(), "--json"]);
     assert!(out.status.success(), "{}", text(&out));
     assert!(root.join("src/ui/system/settings.tsx").is_file());
     let copied = std::fs::read_to_string(root.join("src/ui/system/settings.tsx")).unwrap();
@@ -304,7 +330,12 @@ fn typed_locale_tools_sync_and_copy_without_overwriting_sources() {
         std::fs::remove_file(root.join(file)).unwrap();
     }
     let before = std::fs::read(root.join("src/ui/system/settings.tsx")).unwrap();
-    let out = run(&["add", "ui", "system/settings"]);
+    let out = run(&[
+        "apply",
+        "--input",
+        r#"{"ops":[{"op":"write","path":"src/ui/system/settings.tsx","content":"export const overwrite = true;\n"}]}"#,
+        "--json",
+    ]);
     assert!(!out.status.success(), "{}", text(&out));
     assert_eq!(
         std::fs::read(root.join("src/ui/system/settings.tsx")).unwrap(),
@@ -319,9 +350,19 @@ fn typed_locale_tools_sync_and_copy_without_overwriting_sources() {
     );
     write("project.ts", &configuration);
     let english = std::fs::read(root.join("content/ui/system/settings.en.strings.ts")).unwrap();
-    let out = run(&["add", "strings", "--locale", "fr", "--json"]);
+    let out = run(&[
+        "apply",
+        "--input",
+        r#"{"ops":[{"op":"syncStrings","locale":"fr"}]}"#,
+        "--json",
+    ]);
     assert!(out.status.success(), "{}", text(&out));
-    let out = run(&["add", "strings", "--locale", "fr", "--sync", "--json"]);
+    let out = run(&[
+        "apply",
+        "--input",
+        r#"{"ops":[{"op":"syncStrings","locale":"fr","sync":true}]}"#,
+        "--json",
+    ]);
     assert!(out.status.success(), "{}", text(&out));
     assert_eq!(
         std::fs::read_to_string(root.join("project.ts")).unwrap(),

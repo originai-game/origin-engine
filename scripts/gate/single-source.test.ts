@@ -46,14 +46,19 @@ describe("single-source gate on real repository", () => {
   });
 });
 
-describe("Rule 1: CLI Spec <-> Implementation & Session Reject Parity", () => {
+describe("Rule 1: CLI Action Registry <-> Implementation Parity", () => {
   const validFixture = {
-    "crates/og-cli/src/spec/catalogue.rs": `
-      const RUN_OPTIONS: &str = "headless port=integer";
-      pub fn commands() {
-        c!("run", "", RUN_OPTIONS, "run", run::run);
-        c!("cook", "", "pack=string fast", "cook", cook::run);
-      }
+    "crates/og-cli/src/action/registry.rs": `
+      static LEGACY_SPECS: &[LegacySpec] = &[
+        LegacySpec {
+          options: &[
+            OptionDef::flag("headless"),
+            OptionDef::int("port"),
+            OptionDef::str("pack"),
+            OptionDef::flag("fast"),
+          ],
+        },
+      ];
     `,
     "crates/og-cli/src/commands/cook.rs": `
       pub fn run(args: &[&str]) {
@@ -70,21 +75,9 @@ describe("Rule 1: CLI Spec <-> Implementation & Session Reject Parity", () => {
         if let Some("--headless") = arg {}
       }
     `,
-    "crates/og-cli/src/commands/session.rs": `
-      pub(crate) const REJECTED_SESSION_FLAGS: &[&str] = &[
-        "--port",
-        "--watch",
-      ];
-    `,
-    "packages/engine/src/node/session-protocol.ts": `
-      export const REJECTED_SESSION_FLAGS = [
-        "--port",
-        "--watch",
-      ] as const;
-    `,
   };
 
-  test("passes on valid CLI spec and matching REJECTED_SESSION_FLAGS", () => {
+  test("passes on valid CLI action registry", () => {
     withTempRepo(validFixture, (root) => {
       expect(checkCliSpecAndSessionParity(root)).toEqual([]);
     });
@@ -108,25 +101,6 @@ describe("Rule 1: CLI Spec <-> Implementation & Session Reject Parity", () => {
       (root) => {
         const failures = checkCliSpecAndSessionParity(root);
         expect(failures.some((f) => f.includes("cook.rs:5") && f.includes("--secret-island"))).toBe(true);
-      },
-    );
-  });
-
-  test("fails when Rust and TS REJECTED_SESSION_FLAGS drift", () => {
-    withTempRepo(
-      {
-        ...validFixture,
-        "packages/engine/src/node/session-protocol.ts": `
-          export const REJECTED_SESSION_FLAGS = [
-            "--port",
-            "--extra-ts-only",
-          ] as const;
-        `,
-      },
-      (root) => {
-        const failures = checkCliSpecAndSessionParity(root);
-        expect(failures.some((f) => f.includes("session-protocol.ts") && f.includes("--watch"))).toBe(true);
-        expect(failures.some((f) => f.includes("session.rs") && f.includes("--extra-ts-only"))).toBe(true);
       },
     );
   });

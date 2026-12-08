@@ -44,7 +44,9 @@ fn og_api_path() -> &'static str {
 mod cli {
     use super::*;
 
+    mod codemode;
     mod create;
+    mod experiment;
     mod generating;
     mod maintenance;
     mod probe;

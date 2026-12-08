@@ -68,4 +68,4 @@ pub use probe::{
 };
 pub use protocol::{DebugView, FrameTelemetry, PROTOCOL_VERSION, ProbeRequest, ProbeResponse};
 #[cfg(not(feature = "publish"))]
-pub use seam5_hooks::Seam5Facts;
+pub use seam5_hooks::{Seam5Facts, TableProbe};

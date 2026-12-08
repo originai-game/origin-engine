@@ -35,11 +35,11 @@
 //      mount.ts --package into a stand-in origin-agent knowledge/ tree, then --check
 //   8. a project with an MP3 sound (fixtures/tone.mp3): og run cooks it, plays
 //      it (og.AudioPlayback's playhead at 0.5 s) and the mix is not silent
-//   9. core default needs no style pack; a generated theme cooks with
-//      shared fonts/icons and its declared CJK fallback from the installed engine's styles/
+//   9. default TSX UI cooks with shared built-in fonts/icons and declared CJK
+//      fallback from the installed engine's styles/
 //  10. no effect pack in a game that installs none: the demo's cook and build carry no file of a bundled
 //      vfx pack, packages/vfx-packs/ or the fixture pack (tests/fixtures/vfx-release); that pack, once
-//      og add vfx installs it, is in the cook
+//      og apply (installPack) installs it, is in the cook
 //
 // --container builds tests/install/Dockerfile (node 22, bun) and runs this
 // script inside it with --host-only and OG_RENDERER=none (it has no GPU), the
@@ -399,35 +399,20 @@ function host(): void {
       const before = stylePacks(core);
       if (before.size) step.fail(`core default cooked style assets: ${[...before].join(", ")}`);
       const styledGame = scaffold(step, work, "demo-style", "--name", "Demo Style");
-      writeFileSync(
-        join(styledGame, "src", "main.ts"),
-        `import { og } from "@origingame/engine";
-import { mount } from "@origingame/engine/ui";
-import { PauseScreen, fixtures, type PauseScreenProps } from "@origingame/engine/ui/screens/pause.tsx";
-
-export default og.game({
-  ui(world) {
-    mount(world, () => PauseScreen(fixtures.default as PauseScreenProps), {}, { layer: "menu" });
-  },
-});
-`,
-      );
-      project(styledGame);
-      og(step, styledGame, "add", "style", "install-check", "--value", '{"about":"Glossy toy plastic.","color":{"source":"#e0185f","accent":"#ffd23a","neutral":"#5b3fb0","variant":"vibrant","tone":"light","neutralChroma":0.068},"shape":"round","type":"bubble","motion":"bouncy","effects":"sheen","sound":"cute","icons":"sticker","density":"touch","layout":"centered"}');
-      if (!existsSync(join(styledGame, "content", "styles", "install-check.ts"))) step.fail("og add style install-check wrote no content/styles/install-check.ts");
+      og(step, styledGame, "cook", ".");
       const after = stylePacks(styledGame);
-      if (!after.has("shared") || !after.has("cjk")) step.fail("a generated theme needs its shared assets and declared CJK fallback");
+      if (!after.has("shared")) step.fail("default TSX UI needs its shared built-in fonts and icons");
       const others = [...after].filter((p) => p !== "shared" && p !== "cjk");
-      if (others.length) step.fail(`a generated style cooked other packs: ${others.join(", ")}`);
-      const styledUi = run(step, [...ogCmd, "inspect", "ui", "--project", ".", "--styles", "base/styles/install-check", "--breakpoints", "desktop", "--locales", "game", "--scales", "100", "--json"], styledGame, { allowFail: true });
-      if (styledUi.status !== 0) step.fail(`og inspect ui --styles base/styles/install-check exited ${styledUi.status}\n${styledUi.stderr.slice(-2000)}`);
+      if (others.length) step.fail(`default TSX UI cooked unexpected style assets: ${others.join(", ")}`);
+      const styledUi = run(step, [...ogCmd, "inspect", "ui", "--project", ".", "--breakpoints", "desktop", "--locales", "game", "--scales", "100", "--json"], styledGame, { allowFail: true });
+      if (styledUi.status !== 0) step.fail(`og inspect ui exited ${styledUi.status}\n${styledUi.stderr.slice(-2000)}`);
       const styledReport = (JSON.parse(styledUi.stdout.trim().split("\n").at(-1)!) as { report: string }).report;
       verifyStyledUiPaint(step, styledReport, log);
 
       // 10. Effect packs ship apart from games (docs/art.md §3): a game with none installed cooks and
       // builds no file of a bundled vfx pack (the dist's engine/extensions/<pack> of kind vfx), of
       // packages/vfx-packs/ (in a checkout) or of the fixture pack tests/fixtures/vfx-release/spark-pack;
-      // the same fixture, installed with og add vfx, is in the cook (the check sees a pack when there is one).
+      // the same fixture, installed with og apply (installPack), is in the cook (the check sees a pack when there is one).
       step = new Step("10 no effect pack in a game that installs none");
       const fixture = join(HERE, "..", "fixtures", "vfx-release", "spark-pack");
       if (!existsSync(join(fixture, "extension.json"))) step.fail(`no fixture pack at ${fixture}`);
@@ -457,9 +442,9 @@ export default og.game({
         }
       }
       if (leaks.length) step.fail(`a game with no effect pack ships pack files:\n  ${leaks.join("\n  ")}`);
-      og(step, runner, "add", "vfx", fixture, "--project", ".");
+      og(step, runner, "apply", "--input", JSON.stringify({ ops: [{ op: "installPack", kind: "vfx", pack: fixture }] }), "--project", ".");
       og(step, runner, "cook", ".");
-      if (!readManifest(runner).assets.some((a) => a.source === "base/vfx/spark-pack/burst")) step.fail("og add vfx of the fixture pack cooked no base/vfx/spark-pack/burst: the check above cannot see a pack");
+      if (!readManifest(runner).assets.some((a) => a.source === "base/vfx/spark-pack/burst")) step.fail("og apply (installPack) of the fixture pack cooked no base/vfx/spark-pack/burst: the check above cannot see a pack");
       log(`   ${packDirs.length} pack(s) checked (${packNames.join(", ")}), ${packBytes.size} file(s): none in demo's cooked/ or dist/; spark-pack cooks once added`);
 
       // 11. Offline `og test --host web` with bundled Dawn WebGPU (zero `bun add webgpu` / network calls).

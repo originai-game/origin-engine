@@ -23,7 +23,7 @@ declare const Bun: {
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(pkg, "..", "..");
 const game = join(pkg, "tests/fixtures/loadout");
-const env = { ...process.env, OG_BIN: ogBin(), OG_ENGINE_PACKAGE: pkg, OG_RENDERER: "none", OG_SESSION: "0" };
+const env = { ...process.env, OG_BIN: ogBin(), OG_ENGINE_PACKAGE: pkg, OG_RENDERER: "none" };
 
 interface UiNode { ref: string; role: string; name: string; value: string; states: string[]; actions: string[]; id?: string; agent?: string[]; hold?: { duration: number; progress: number; active: boolean }; rect: { x: number; y: number; width: number; height: number } }
 interface UiTree { ok: boolean; focus: string; nodes: UiNode[] }

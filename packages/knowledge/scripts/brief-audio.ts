@@ -97,7 +97,7 @@ export interface SfxPresetBrief {
   readonly volume: number;
   /** `content/audio/<id>.ts`, relative to the project root. */
   readonly file: string;
-  /** The `file.sfx` declaration, as `og add sfx <preset>` writes it. */
+  /** Standalone `file.sfx` TypeScript declaration ready to write under `content/audio/`. */
   readonly ts: string;
 }
 

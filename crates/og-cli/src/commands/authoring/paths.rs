@@ -1,15 +1,14 @@
-use super::{
-    Options,
-    transaction::{self, Plan},
-};
+//! Project-relative content path resolution, reference-rewriting move, and
+//! reference-checked removal. Works inside an explicit [`Plan`] with no global CWD.
+
+use super::transaction::{self, Plan};
 use og_cook::cook::{source_index, source_project, ts_refs};
-use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
 };
 
-pub(super) fn content_file(project: &source_project::Project, id: &str) -> Result<String, String> {
+pub(crate) fn content_file(project: &source_project::Project, id: &str) -> Result<String, String> {
     let (module, stem) = id
         .split_once('/')
         .ok_or("use a canonical content ID, module/path")?;
@@ -27,7 +26,7 @@ pub(super) fn content_file(project: &source_project::Project, id: &str) -> Resul
     })
 }
 
-pub(super) fn typescript(root: &Path) -> Result<Vec<String>, String> {
+pub(crate) fn typescript(root: &Path) -> Result<Vec<String>, String> {
     source_project::files(root)
         .map_err(|e| e.to_string())?
         .into_iter()
@@ -64,7 +63,7 @@ fn normalize(path: &Path) -> Option<PathBuf> {
     Some(out)
 }
 
-pub(super) fn relative(from: &Path, to: &Path) -> String {
+pub(crate) fn relative(from: &Path, to: &Path) -> String {
     let from: Vec<_> = from.components().collect();
     let to: Vec<_> = to.components().collect();
     let same = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
@@ -82,7 +81,10 @@ pub(super) fn relative(from: &Path, to: &Path) -> String {
     }
 }
 
-fn owner<'p, 'f>(project: &'p source_project::Project, file: &'f str) -> (&'p str, &'f str) {
+pub(crate) fn owner<'p, 'f>(
+    project: &'p source_project::Project,
+    file: &'f str,
+) -> (&'p str, &'f str) {
     project
         .modules
         .iter()
@@ -99,23 +101,20 @@ fn owner<'p, 'f>(project: &'p source_project::Project, file: &'f str) -> (&'p st
         .expect("every project has a base module")
 }
 
-pub(super) fn move_source(options: Options) -> Result<Value, String> {
-    options.allow(&[])?;
-    if options.unset || options.force {
-        return Err("mv does not take --force or --unset".into());
-    }
-    let [from, to] = options.words.as_slice() else {
-        return Err(
-            "use og mv <assets/path|content-id> <destination> [--project DIR] [--json]".into(),
-        );
-    };
+/// Stage a move of an asset path or content ID into `plan`, rewriting static TS references.
+pub(crate) fn stage_move(
+    root: &Path,
+    project: &source_project::Project,
+    plan: &mut Plan,
+    from: &str,
+    to: &str,
+) -> Result<(Vec<String>, Vec<String>), String> {
     if from == to {
         return Err("source and destination are the same".into());
     }
-    let project = source_project::Project::open(&options.root).map_err(|e| e.to_string())?;
-    let index = source_index::Index::open(&options.root, &project).map_err(|e| e.to_string())?;
-    let (from_module, from_local) = owner(&project, from);
-    let (to_module, to_local) = owner(&project, to);
+    let index = source_index::Index::open(root, project).map_err(|e| e.to_string())?;
+    let (from_module, from_local) = owner(project, from);
+    let (to_module, to_local) = owner(project, to);
     let raw = from_local.starts_with("assets/");
     let (old, new) = if raw {
         if !to_local.starts_with("assets/") || from_module != to_module {
@@ -123,30 +122,56 @@ pub(super) fn move_source(options: Options) -> Result<Value, String> {
                 "raw asset destinations must stay under their source module's assets/".into(),
             );
         }
-        (from.clone(), to.clone())
+        (from.to_string(), to.to_string())
     } else {
         let entry = index
             .entries
             .get(from)
             .ok_or("unknown content ID; raw asset paths start with assets/")?;
-        (entry.file.clone(), content_file(&project, to)?)
+        (entry.file.clone(), content_file(project, to)?)
     };
-    let bytes = transaction::read(&options.root, &old)?.ok_or("source does not exist")?;
-    if transaction::read(&options.root, &new)?.is_some() {
+    let bytes = match plan.get(&old) {
+        Some(c) => c.after.clone(),
+        None => transaction::read(root, &old)?,
+    }
+    .ok_or("source does not exist")?;
+    let dest_exists = match plan.get(&new) {
+        Some(c) => c.after.is_some(),
+        None => transaction::read(root, &new)?.is_some(),
+    };
+    if dest_exists {
         return Err(format!("{new}: exists"));
     }
-    let mut plan = Plan::new();
-    transaction::put(&mut plan, &options.root, &old, None, true)?;
-    transaction::put(&mut plan, &options.root, &new, Some(bytes), false)?;
+    transaction::put(plan, root, &old, None, true)?;
+    transaction::put(plan, root, &new, Some(bytes), false)?;
+
     let mut wired = Vec::new();
-    for file in typescript(&options.root)? {
-        let text = std::fs::read_to_string(transaction::checked(&options.root, &file)?)
-            .map_err(|e| e.to_string())?;
-        let refs = ts_refs::parse(Path::new(&file), &text)?;
-        let destination = if file == old { &new } else { &file };
+    let mut ts_files: BTreeSet<String> = typescript(root)?.into_iter().collect();
+    for (file, change) in plan.iter() {
+        if (file.ends_with(".ts") || file.ends_with(".tsx")) && change.after.is_some() {
+            ts_files.insert(file.clone());
+        }
+    }
+    for file in ts_files {
+        let source_file = if file == new { &old } else { &file };
+        let text = if file == new {
+            match plan.get(&new).and_then(|c| c.after.as_ref()) {
+                Some(b) => String::from_utf8(b.clone()).map_err(|e| format!("{new}: {e}"))?,
+                None => continue,
+            }
+        } else if file == old {
+            continue;
+        } else {
+            match transaction::text(plan, root, &file) {
+                Ok(t) => t,
+                Err(_) => continue,
+            }
+        };
+        let refs = ts_refs::parse(Path::new(source_file), &text)?;
+        let destination = &file;
         let mut replacements = Vec::new();
         for literal in refs.literals {
-            let same_module = owner(&project, &file).0 == from_module;
+            let same_module = owner(project, source_file).0 == from_module;
             let mut value = if !raw || same_module {
                 renamed(&literal.value, from, to)
             } else {
@@ -163,7 +188,7 @@ pub(super) fn move_source(options: Options) -> Result<Value, String> {
             }
             if value.is_none() && literal.value.starts_with('.') {
                 let resolved = normalize(
-                    &Path::new(&file)
+                    &Path::new(source_file)
                         .parent()
                         .unwrap_or(Path::new(""))
                         .join(&literal.value),
@@ -171,7 +196,7 @@ pub(super) fn move_source(options: Options) -> Result<Value, String> {
                 if let Some(resolved) = resolved {
                     let matched = resolved == Path::new(&old)
                         || PathBuf::from(format!("{}.ts", resolved.display())) == Path::new(&old);
-                    if matched || file == old {
+                    if matched || *source_file == old {
                         let target = if matched { Path::new(&new) } else { &resolved };
                         let mut next = relative(
                             Path::new(destination).parent().unwrap_or(Path::new("")),
@@ -200,36 +225,33 @@ pub(super) fn move_source(options: Options) -> Result<Value, String> {
         for (range, value) in replacements.into_iter().rev() {
             text.replace_range(range, &value);
         }
-        transaction::put(
-            &mut plan,
-            &options.root,
-            destination,
-            Some(text.into_bytes()),
-            true,
-        )?;
+        transaction::put(plan, root, destination, Some(text.into_bytes()), true)?;
         wired.push(destination.clone());
     }
-    let files = transaction::commit(&options.root, &plan)?;
-    Ok(json!({"ok":true,"kind":"mv","ids":[from,to],"files":files,"wired":wired,"cooked":true}))
+    Ok((vec![from.to_string(), to.to_string()], wired))
 }
 
-pub(super) fn remove(options: Options) -> Result<Value, String> {
-    options.allow(&[])?;
-    if options.unset {
-        return Err("rm does not take --unset".into());
+pub(crate) struct StagedRemoval {
+    pub ids: BTreeSet<String>,
+    pub referenced_by: BTreeSet<String>,
+    pub blocked_in_use: bool,
+}
+
+/// Stage removal of content IDs, project-owned paths, or installed extensions into `plan`.
+pub(crate) fn stage_remove(
+    root: &Path,
+    project: &source_project::Project,
+    plan: &mut Plan,
+    targets: &[String],
+    force: bool,
+) -> Result<StagedRemoval, String> {
+    if targets.is_empty() {
+        return Err("remove requires at least one target".into());
     }
-    if options.words.is_empty() {
-        return Err(
-            "use og rm <content-id|project-owned-path|extension-name> [--force] [--project DIR] [--json]"
-                .into(),
-        );
-    }
-    let project = source_project::Project::open(&options.root).map_err(|e| e.to_string())?;
-    let index = source_index::Index::open(&options.root, &project).map_err(|e| e.to_string())?;
+    let index = source_index::Index::open(root, project).map_err(|e| e.to_string())?;
     let mut paths = BTreeSet::new();
     let mut ids = BTreeSet::new();
-    let mut plan = Plan::new();
-    for name in &options.words {
+    for name in targets {
         if let Some(entry) = index.entries.get(name) {
             paths.insert(entry.file.clone());
             ids.insert(name.clone());
@@ -238,45 +260,40 @@ pub(super) fn remove(options: Options) -> Result<Value, String> {
                 "src/", "server/", "content/", "assets/", "sources/", "tests/", "lib/",
             ]
             .iter()
-            .any(|p| owner(&project, name).1.starts_with(p))
+            .any(|p| owner(project, name).1.starts_with(p))
         {
             let name = name.strip_suffix('/').unwrap_or(name);
-            let path = transaction::checked(&options.root, name)?;
+            let path = transaction::checked(root, name)?;
             let meta = std::fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
             if meta.is_dir() {
-                paths.extend(transaction::remove_tree(&mut plan, &options.root, name)?);
+                paths.extend(transaction::remove_tree(plan, root, name)?);
             } else {
                 paths.insert(name.to_owned());
             }
         } else {
-            let extension = crate::ui::extensions::discover(&options.root)?
+            let extension = crate::ui::extensions::discover(root)?
                 .into_iter()
                 .find(|e| e.installed && e.manifest.name == *name)
                 .ok_or("unknown content ID, project-owned path or installed extension")?;
             let family = match extension.manifest.kind.as_str() {
                 "materials" => "materials",
-                "style" => "styles",
                 "font" => "fonts",
                 _ => "vfx",
             };
             let mut roots = vec![
                 extension.directory,
-                options.root.join(format!("content/{family}/{name}")),
+                root.join(format!("content/{family}/{name}")),
             ];
             if extension.manifest.kind == "materials" {
-                roots.push(options.root.join(format!("sources/{family}/{name}")));
+                roots.push(root.join(format!("sources/{family}/{name}")));
             }
             for directory in roots {
                 let directory = directory
-                    .strip_prefix(&options.root)
+                    .strip_prefix(root)
                     .map_err(|e| e.to_string())?
                     .to_string_lossy()
                     .replace('\\', "/");
-                paths.extend(transaction::remove_tree(
-                    &mut plan,
-                    &options.root,
-                    &directory,
-                )?);
+                paths.extend(transaction::remove_tree(plan, root, &directory)?);
             }
         }
     }
@@ -289,15 +306,15 @@ pub(super) fn remove(options: Options) -> Result<Value, String> {
         return Err("no owned files to remove".into());
     }
     let mut referenced_by = BTreeSet::new();
-    for file in typescript(&options.root)? {
+    for file in typescript(root)? {
         if paths.contains(&file) {
             continue;
         }
-        let text = std::fs::read_to_string(transaction::checked(&options.root, &file)?)
-            .map_err(|e| e.to_string())?;
+        let text = match transaction::text(plan, root, &file) {
+            Ok(t) => t,
+            Err(_) => continue,
+        };
         let refs = ts_refs::parse(Path::new(&file), &text)?;
-        // A computed loader is still a use. Conservatively refuse when its
-        // known prefix can address one of these IDs (empty means any ID).
         if refs
             .computed
             .iter()
@@ -312,8 +329,8 @@ pub(super) fn remove(options: Options) -> Result<Value, String> {
                 .chain(paths.iter())
                 .any(|id| renamed(value, id, "").is_some())
                 || paths.iter().any(|p| {
-                    let (module, local) = owner(&project, p);
-                    module == owner(&project, &file).0
+                    let (module, local) = owner(project, p);
+                    module == owner(project, &file).0
                         && local.starts_with("assets/")
                         && (renamed(value, local, "").is_some()
                             || renamed(value, local.strip_prefix("assets/").unwrap(), "").is_some())
@@ -335,20 +352,19 @@ pub(super) fn remove(options: Options) -> Result<Value, String> {
             }
         }
     }
-    if !referenced_by.is_empty() && !options.force {
-        return Ok(json!({"ok":false,"code":"in_use","referencedBy":referenced_by}));
+    if !referenced_by.is_empty() && !force {
+        return Ok(StagedRemoval {
+            ids,
+            referenced_by,
+            blocked_in_use: true,
+        });
     }
     for path in &paths {
-        transaction::put(&mut plan, &options.root, path, None, true)?;
+        transaction::put(plan, root, path, None, true)?;
     }
-    if options.force {
-        let result = transaction::remove(&options.root, &plan)?;
-        return Ok(json!({
-            "ok":true,"kind":"rm","ids":ids,"files":result.files,"wired":[],
-            "cooked":result.cooked,"validated":result.validated,"diagnostics":result.diagnostics,
-            "referencedBy":referenced_by
-        }));
-    }
-    let files = transaction::commit(&options.root, &plan)?;
-    Ok(json!({"ok":true,"kind":"rm","ids":ids,"files":files,"wired":[],"cooked":true}))
+    Ok(StagedRemoval {
+        ids,
+        referenced_by,
+        blocked_in_use: false,
+    })
 }

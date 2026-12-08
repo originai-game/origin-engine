@@ -1,7 +1,7 @@
 # vfx-release
 
 A downloadable effect pack and the release around it, for the tests of
-`og add vfx <pack>`'s download (docs/art.md §3). Not a project: the
+`og apply` (`installPack` kind `vfx`) download (docs/art.md §3). Not a project: the
 fixtures step never runs it.
 
 - `spark-pack/`: a `kind vfx` pack of two checked effects (`content/burst.ts`, a

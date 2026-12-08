@@ -10,8 +10,9 @@ use crate::protocol::{
     CaptureStripParams, CaptureStripResult, ClearanceParams, ClearanceResult, DebugView,
     EcsDiffParams, EcsDiffResult, EcsQueryParams, EcsQueryResult, EntityRow, FrameTelemetry,
     FrameTelemetryParams, OverlapParams, ProjectParams, ProjectedPoint, RaycastHit, RaycastParams,
-    StripTile, TraceEventsParams, TraceEventsResult, UiFactsParams, UnprojectParams,
-    UnprojectResult, WaitCondition, WaitUntilParams, WaitUntilResult, WorldSemanticsParams,
+    StripTile, TableGetParams, TableGetResult, TablePatchParams, TablePatchResult, TablesResult,
+    TraceEventsParams, TraceEventsResult, UiFactsParams, UnprojectParams, UnprojectResult,
+    WaitCondition, WaitUntilParams, WaitUntilResult, WorldSemanticsParams,
 };
 
 /// Default page size for `query`.
@@ -245,6 +246,41 @@ impl Probe {
             .as_ref()
             .ok_or_else(|| "this host has no world_semantics provider".to_string())?
             .world_semantics(world, params)
+    }
+
+    /// List loaded runtime data tables with their reflected field schemas.
+    pub fn tables(&self, world: &World) -> Result<TablesResult, String> {
+        self.host
+            .table_probe
+            .as_ref()
+            .ok_or_else(|| "this host has no table provider".to_string())?
+            .tables(world)
+    }
+
+    /// Read one row or paginated rows from a loaded runtime data table.
+    pub fn table_get(
+        &self,
+        world: &World,
+        params: &TableGetParams,
+    ) -> Result<TableGetResult, String> {
+        self.host
+            .table_probe
+            .as_ref()
+            .ok_or_else(|| "this host has no table provider".to_string())?
+            .table_get(world, params)
+    }
+
+    /// Patch fields of one row in memory (never mutates source files; rolled back by restore).
+    pub fn table_patch(
+        &self,
+        world: &World,
+        params: &TablePatchParams,
+    ) -> Result<TablePatchResult, String> {
+        self.host
+            .table_probe
+            .as_ref()
+            .ok_or_else(|| "this host has no table provider".to_string())?
+            .table_patch(world, params)
     }
 
     /// Captures `count` frames spaced `every_ticks` apart and composites them

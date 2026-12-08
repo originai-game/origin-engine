@@ -86,7 +86,7 @@ fn go(args: &[&str]) -> Result<(), String> {
                 write(path, &wav(&render(name, v).expect("a listed preset")))?;
             } else {
                 return Err(format!(
-                    "--out must name a .wav; declarations use og add sfx. {USAGE}"
+                    "--out must name a .wav; author `file.sfx(...)` TypeScript declarations directly via `og apply`. {USAGE}"
                 ));
             }
             println!(

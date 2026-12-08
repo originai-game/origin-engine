@@ -128,7 +128,7 @@ function uiNamespaces(): string[] {
       }
     }
   };
-  for (const dir of ["components", "controls", "game", "screens", "layout"]) walk(join(ENGINE_ROOT, "src/ui", dir));
+  for (const dir of ["controls", "layout"]) walk(join(ENGINE_ROOT, "src/ui", dir));
   return names;
 }
 

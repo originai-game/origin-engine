@@ -3,20 +3,65 @@
 //! loopback WebSocket at `ws://127.0.0.1:<port>/probe`.
 //!
 //! Prints the result as JSON; `--raw` prints the whole answer frame. A
-//! `capture` or `marks` result's PNG is written to `--out` (default
-//! `capture.png`) and the printed result carries its path instead of the
-//! base64; each frame of `capture_views` or `sweep` is written beside it as
-//! `<stem>-<view>.png` (`capture-0.png`, ...) and carries its path the same
-//! way; a `listen` result's WAV is written to `--out` (default `listen.wav`).
-//! A refusal (`false`, `null`) is a result and exits 0; a JSON-RPC error exits 1.
+//! `capture` or `marks` result's PNG is written to `--out` (defaulting to a
+//! unique file under `.og/tmp/`) and the printed result carries its path
+//! instead of the base64; each frame of `capture_views` or `sweep` is written
+//! beside it as `<stem>-<view>.png` and carries its path the same way; a
+//! `listen` result's WAV is written to `--out` (defaulting under `.og/tmp/`).
+//! Explicit business refusals (`false`, `null`, `{ ok: false }`) and JSON-RPC
+//! errors exit non-zero (with a structured error envelope under `--json`).
 
 use std::net::{SocketAddr, TcpStream};
-use std::process::ExitCode;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tungstenite::Message;
 
 pub const DEFAULT_PORT: u16 = 47800;
 pub const DEFAULT_TIMEOUT_SECS: u64 = 30;
+
+/// Methods where `false` or `null` represents an explicit business refusal.
+pub fn is_refusal(method: &str, result: &serde_json::Value) -> bool {
+    match result {
+        serde_json::Value::Bool(false) => {
+            matches!(method, "patch" | "input" | "pause" | "resume" | "restore")
+        }
+        serde_json::Value::Null => matches!(
+            method,
+            "pick"
+                | "pick_ui"
+                | "entity"
+                | "bounds"
+                | "visible"
+                | "capture"
+                | "capture_views"
+                | "capture_strip"
+                | "marks"
+                | "sweep"
+                | "reload"
+                | "snapshot"
+                | "dump"
+                | "commands"
+                | "listen"
+                | "memory"
+        ),
+        serde_json::Value::Object(map) => map.get("ok") == Some(&serde_json::Value::Bool(false)),
+        _ => false,
+    }
+}
+
+/// Generates a non-clobbering default capture path under `<root>/.og/tmp/`.
+pub fn default_capture_path(root: Option<&Path>, method: &str, tick: Option<u64>) -> PathBuf {
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let base = root
+        .map(|r| r.join(".og/tmp"))
+        .unwrap_or_else(|| PathBuf::from(".og/tmp"));
+    let _ = std::fs::create_dir_all(&base);
+    let ext = if method == "listen" { "wav" } else { "png" };
+    let t = tick.unwrap_or(0);
+    base.join(format!("{method}-{t}-{}-{seq}.{ext}", std::process::id()))
+}
 
 /// One call with an explicit connect/read/write timeout: the answer frame as JSON.
 pub fn call_with_timeout(
@@ -67,45 +112,54 @@ pub fn call_with_timeout(
 
 /// Decodes and writes base64 PNG/WAV payloads (`capture`, `marks`,
 /// `capture_views`, `sweep`, `listen`) to files and replaces the base64
-/// strings in `result` with their file paths. Returns the raw base64 PNGs
-/// written (in order) so MCP can also return them as image blocks.
-pub(super) fn extract_binaries(
+/// strings in `result` with their file paths. Returns the paths of written
+/// PNG files (in order) for `ActionOutput.images`.
+pub(crate) fn extract_binaries(
     method: &str,
     result: &mut serde_json::Value,
-    out: &str,
-) -> Result<Vec<String>, String> {
-    let mut images = Vec::new();
+    out: &Path,
+) -> Result<Vec<PathBuf>, String> {
+    let mut image_paths = Vec::new();
+    let out_str = out.to_string_lossy().into_owned();
     if let Some(png) = result
         .get("png")
         .and_then(|p| p.as_str())
         .map(str::to_owned)
     {
-        let bytes =
-            decode_base64(&png).ok_or_else(|| "the capture's PNG is not base64".to_string())?;
-        std::fs::write(out, &bytes).map_err(|e| format!("cannot write {out}: {e}"))?;
-        result["png"] = serde_json::json!(out);
-        images.push(png);
+        let bytes = og_core::base64::decode(&png)
+            .ok_or_else(|| "the capture's PNG is not base64".to_string())?;
+        if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(out, &bytes).map_err(|e| format!("cannot write {out_str}: {e}"))?;
+        result["png"] = serde_json::json!(out_str);
+        image_paths.push(out.to_path_buf());
     }
     if matches!(method, "capture_views" | "sweep")
         && let Some(frames) = result.get_mut("frames").and_then(|f| f.as_array_mut())
     {
-        let at = std::path::Path::new(out);
-        let stem = at.file_stem().and_then(|s| s.to_str()).unwrap_or("capture");
+        let stem = out
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("capture");
+        if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
+            let _ = std::fs::create_dir_all(parent);
+        }
         for (i, frame) in frames.iter_mut().enumerate() {
             let Some(png) = frame.get("png").and_then(|p| p.as_str()).map(str::to_owned) else {
                 continue;
             };
-            let bytes =
-                decode_base64(&png).ok_or_else(|| format!("frame {i}'s PNG is not base64"))?;
+            let bytes = og_core::base64::decode(&png)
+                .ok_or_else(|| format!("frame {i}'s PNG is not base64"))?;
             let view = frame
                 .get("view")
                 .and_then(|v| v.as_u64())
                 .unwrap_or(i as u64);
-            let file = at.with_file_name(format!("{stem}-{view}.png"));
+            let file = out.with_file_name(format!("{stem}-{view}.png"));
             std::fs::write(&file, &bytes)
                 .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
             frame["png"] = serde_json::json!(file.to_string_lossy());
-            images.push(png);
+            image_paths.push(file);
         }
     }
     if let Some(wav) = result
@@ -113,146 +167,19 @@ pub(super) fn extract_binaries(
         .and_then(|w| w.as_str())
         .map(str::to_owned)
     {
-        let wav_out = if out == "capture.png" {
-            "listen.wav"
+        let wav_path = if out_str.ends_with(".png") {
+            out.with_extension("wav")
         } else {
-            out
+            out.to_path_buf()
         };
-        let bytes =
-            decode_base64(&wav).ok_or_else(|| "the listen WAV is not base64".to_string())?;
-        std::fs::write(wav_out, &bytes).map_err(|e| format!("cannot write {wav_out}: {e}"))?;
-        result["wav"] = serde_json::json!(wav_out);
-    }
-    Ok(images)
-}
-
-pub(super) fn decode_base64(s: &str) -> Option<Vec<u8>> {
-    let val = |c: u8| -> Option<u32> {
-        Some(match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        } as u32)
-    };
-    let bytes: Vec<u8> = s.bytes().filter(|c| !c.is_ascii_whitespace()).collect();
-    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    for chunk in bytes.chunks(4) {
-        let mut n = 0u32;
-        let mut pad = 0;
-        for &c in chunk {
-            if c == b'=' {
-                pad += 1;
-                n <<= 6;
-            } else {
-                n = (n << 6) | val(c)?;
-            }
+        if let Some(parent) = wav_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            let _ = std::fs::create_dir_all(parent);
         }
-        n <<= 6 * (4 - chunk.len() as u32);
-        let b = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
-        out.extend_from_slice(&b[..3 - pad.min(2)]);
+        let bytes = og_core::base64::decode(&wav)
+            .ok_or_else(|| "the listen WAV is not base64".to_string())?;
+        std::fs::write(&wav_path, &bytes)
+            .map_err(|e| format!("cannot write {}: {e}", wav_path.display()))?;
+        result["wav"] = serde_json::json!(wav_path.to_string_lossy());
     }
-    Some(out)
-}
-
-pub fn run(args: &[&str]) -> ExitCode {
-    let mut port = std::env::var("OG_PROBE_PORT")
-        .ok()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(DEFAULT_PORT);
-    let mut timeout_secs = std::env::var("OG_PROBE_TIMEOUT")
-        .ok()
-        .and_then(|t| t.parse::<u64>().ok())
-        .filter(|&s| s > 0)
-        .unwrap_or(DEFAULT_TIMEOUT_SECS);
-    let mut out = "capture.png".to_string();
-    let mut raw = false;
-    let mut positional = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            "--json" => {}
-            "--port" => {
-                let Some(p) = args.get(i + 1).and_then(|p| p.parse().ok()) else {
-                    eprintln!("og probe: --port takes a port number");
-                    return ExitCode::from(2);
-                };
-                port = p;
-                i += 1;
-            }
-            "--out" => {
-                let Some(o) = args.get(i + 1) else {
-                    eprintln!("og probe: --out takes a path");
-                    return ExitCode::from(2);
-                };
-                out = o.to_string();
-                i += 1;
-            }
-            "--timeout" => {
-                let Some(s) = args
-                    .get(i + 1)
-                    .and_then(|t| t.parse::<u64>().ok())
-                    .filter(|&s| s > 0)
-                else {
-                    eprintln!("og probe: --timeout takes positive seconds");
-                    return ExitCode::from(2);
-                };
-                timeout_secs = s;
-                i += 1;
-            }
-            "--raw" => raw = true,
-            a => positional.push(a),
-        }
-        i += 1;
-    }
-    let (method, params) = match positional.as_slice() {
-        [m] => (*m, serde_json::json!({})),
-        [m, p] => match serde_json::from_str(p) {
-            Ok(v) => (*m, v),
-            Err(e) => {
-                eprintln!(
-                    "og probe: the params are not JSON ({e}); write them as one argument, such as '{{\"steps\": 60}}'"
-                );
-                return ExitCode::from(2);
-            }
-        },
-        _ => {
-            eprintln!("og probe: expected `<method> [params-json]`; run `og probe --help`");
-            return ExitCode::from(2);
-        }
-    };
-    let answer = match call_with_timeout(port, method, params, Duration::from_secs(timeout_secs)) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("og probe: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    if raw {
-        println!("{answer}");
-    } else if let Some(err) = answer.get("error") {
-        eprintln!(
-            "og probe: {method}: error {}: {}",
-            err["code"],
-            err["message"].as_str().unwrap_or("")
-        );
-        return ExitCode::FAILURE;
-    } else {
-        let mut result = answer.get("result").cloned().unwrap_or_default();
-        if let Err(e) = extract_binaries(method, &mut result, &out) {
-            eprintln!("og probe: {e}");
-            return ExitCode::FAILURE;
-        }
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&result).unwrap_or_default()
-        );
-    }
-    if answer.get("error").is_some() {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    }
+    Ok(image_paths)
 }

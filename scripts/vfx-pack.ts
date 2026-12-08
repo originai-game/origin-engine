@@ -191,7 +191,11 @@ function scratchGame(pack: string, og: string): { root: string; game: string; na
   const made = spawnSync("bun", [join(ROOT, "packages/create/bin/create.ts"), game, ...form], { encoding: "utf8", env: { ...process.env, OG_BIN: og } });
   if (made.status !== 0) fail(made.stdout + made.stderr);
   mkdirSync(join(game, "assets"), { recursive: true });
-  const r = spawnSync(og, ["add", "vfx", pack, "--project", game, "--any-engine"], { encoding: "utf8" });
+  const r = spawnSync(
+    og,
+    ["apply", "--input", JSON.stringify({ ops: [{ op: "installPack", kind: "vfx", pack, anyEngine: true }] }), "--project", game],
+    { encoding: "utf8" },
+  );
   if (r.status !== 0) fail(r.stdout + r.stderr);
   return { root, game, name: ext.name };
 }

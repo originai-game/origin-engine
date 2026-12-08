@@ -9,21 +9,29 @@ use std::{
 };
 
 #[derive(Clone)]
-pub(super) struct Change {
+pub(crate) struct Change {
     pub file: String,
     pub before: Option<Vec<u8>>,
     pub after: Option<Vec<u8>>,
 }
 
 #[derive(Default)]
-pub(super) struct Plan {
+pub(crate) struct Plan {
     changes: BTreeMap<String, Change>,
     directories: BTreeSet<String>,
 }
 
 impl Plan {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    pub(crate) fn planned_files(&self) -> Vec<String> {
+        self.changes
+            .values()
+            .filter(|c| c.before != c.after)
+            .map(|c| c.file.clone())
+            .collect()
     }
 }
 
@@ -41,7 +49,7 @@ impl DerefMut for Plan {
     }
 }
 
-pub(super) fn checked(root: &Path, file: &str) -> Result<PathBuf, String> {
+pub(crate) fn checked(root: &Path, file: &str) -> Result<PathBuf, String> {
     if file.is_empty()
         || file.contains(['\\', ':', '\0'])
         || file.chars().any(char::is_control)
@@ -74,7 +82,7 @@ pub(super) fn checked(root: &Path, file: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-pub(super) fn read(root: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn read(root: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
     let path = checked(root, file)?;
     match fs::read(&path) {
         Ok(bytes) => Ok(Some(bytes)),
@@ -83,7 +91,7 @@ pub(super) fn read(root: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-pub(super) fn put(
+pub(crate) fn put(
     plan: &mut Plan,
     root: &Path,
     file: &str,
@@ -109,7 +117,7 @@ pub(super) fn put(
     Ok(())
 }
 
-pub(super) fn text(plan: &Plan, root: &Path, file: &str) -> Result<String, String> {
+pub(crate) fn text(plan: &Plan, root: &Path, file: &str) -> Result<String, String> {
     let bytes = match plan.get(file) {
         Some(c) => c.after.clone(),
         None => read(root, file)?,
@@ -121,7 +129,7 @@ pub(super) fn text(plan: &Plan, root: &Path, file: &str) -> Result<String, Strin
 /// Snapshot only this explicitly owned tree, without following symlinks or
 /// accepting generated/hidden paths. Later additions are not in the read set
 /// and survive: directory cleanup uses rmdir, never a recursive delete.
-pub(super) fn remove_tree(
+pub(crate) fn remove_tree(
     plan: &mut Plan,
     root: &Path,
     directory: &str,
@@ -161,7 +169,7 @@ pub(super) fn remove_tree(
     Ok(files)
 }
 
-pub(super) fn validate(root: &Path) -> Result<(), String> {
+pub(crate) fn validate(root: &Path) -> Result<(), String> {
     // Use the same structural and TypeScript gate as run/build/test, inside
     // the source transaction so a rejected install restores every source.
     let package = crate::project::engine_package(Some(root)).ok_or(crate::project::NO_ENGINE)?;
@@ -246,17 +254,19 @@ fn write(
 }
 
 /// Compare the entire read set under the same lock as inspector source edits.
-/// Rollback restores original bytes if validation or the single cook rejects.
-pub(super) fn commit(root: &Path, plan: &Plan) -> Result<Vec<String>, String> {
+/// Rollback restores original bytes if validation or the optional cook rejects.
+pub(crate) fn commit(root: &Path, plan: &Plan, cook: bool) -> Result<Vec<String>, String> {
     apply(root, plan, |root| {
         validate(root)?;
-        crate::cook::cook(root, 0, false)?;
+        if cook {
+            crate::cook::cook(root, 0, false)?;
+        }
         Ok(())
     })
     .map(|(files, ())| files)
 }
 
-pub(super) struct Removal {
+pub(crate) struct Removal {
     pub files: Vec<String>,
     pub cooked: bool,
     pub validated: bool,
@@ -266,7 +276,7 @@ pub(super) struct Removal {
 /// Unlike ordinary edits, forced deletion commits content diagnostics. A
 /// checker failure is not a successful check; an inability to run the cooker
 /// remains an error and restores both sources and the previous cooked state.
-pub(super) fn remove(root: &Path, plan: &Plan) -> Result<Removal, String> {
+pub(crate) fn remove(root: &Path, plan: &Plan, cook: bool) -> Result<Removal, String> {
     let (files, (cooked, validated, diagnostics)) = apply(root, plan, |root| {
         let package =
             crate::project::engine_package(Some(root)).ok_or(crate::project::NO_ENGINE)?;
@@ -276,6 +286,9 @@ pub(super) fn remove(root: &Path, plan: &Plan) -> Result<Removal, String> {
             .as_array()
             .cloned()
             .unwrap_or_default();
+        if !cook {
+            return Ok((false, check.ok(), diagnostics));
+        }
         let mut backup = CookBackup::new(root)?;
         let result: Result<_, String> = (|| {
             if !check.ok() {

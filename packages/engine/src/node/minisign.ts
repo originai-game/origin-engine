@@ -1,6 +1,6 @@
 // Minisign verification, the one implementation for both callers: the
 // launcher (`packages/launcher/og.ts`, whose installers carry this file
-// beside it) and `og add vfx` (`src/node/vfx-pack.ts`). It verifies the
+// beside it) and `og apply` (`installPack`, `src/node/vfx-pack.ts`). It verifies the
 // release archives' `SHA256SUMS.minisig` (docs/release.md §1) and a vfx
 // pack's signature (`docs/art.md §3`).
 

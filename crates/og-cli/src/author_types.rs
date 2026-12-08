@@ -1,6 +1,5 @@
 //! Project-local author types and isolated per-module checker configurations.
-//! This stage evaluates metadata/schema declarations and the project's style
-//! packs (for their slot names), never other content or game code.
+//! This stage evaluates metadata/schema declarations, never other content or game code.
 use crate::commands::check::Target;
 use og_cook::cook::{
     source_index::Index, source_project::Project, source_records::Records, source_server,

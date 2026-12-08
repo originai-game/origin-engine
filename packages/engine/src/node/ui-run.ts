@@ -119,8 +119,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   if (!entry || !root || !out) fail("--entry, --root and --out are required");
   const outDir = resolve(out!);
   mkdirSync(join(outDir, "cells"), { recursive: true });
-  const inputRoot = control.inputRoot ?? root!;
-  const project = readProject(inputRoot)?.startup;
+  const project = readProject(root!)?.startup;
   const show = opt("--show") ?? "show:{screen}";
   /** A screen of the matrix: its name, the commands that reach it, and when it is captured (default the settle time). */
   const screens: Array<{ name: string; commands: string; at?: number }> = opts("--screen").map((s) => {
@@ -130,7 +129,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   const bps = list("--breakpoints", "desktop,ultrawide,phonePortrait,phoneLandscape,tablet");
   for (const b of bps) if (!BREAKPOINTS[b]) fail(`--breakpoints: '${b}' is not one of ${Object.keys(BREAKPOINTS).join(", ")}`);
   // The locales: the game's own, pseudo, then a CJK and a right-to-left one the game has strings for.
-  const have = readProject(inputRoot) ? [...new Set(readStringTables(inputRoot).map(t => t.locale))] : [];
+  const have = readProject(root!) ? [...new Set(readStringTables(root!).map(t => t.locale))] : [];
   const cjk = have.find((l) => /^(ja|zh|ko)/.test(l)) ?? "ja";
   const rtl = have.find((l) => /^(ar|he|fa|ur)/.test(l)) ?? "ar";
   const locales = list("--locales", `game,pseudo,${cjk},${rtl}`).map((l) => (l === "game" ? "" : l));
@@ -144,10 +143,6 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   const highContrast = argv.includes("--high-contrast");
 
   loadNativeHost();
-  if (control.inputRoot) {
-    native().og_node_input_root(resolve(root!), control.inputRoot);
-    cleanup.push(() => native().og_node_input_root(null, null));
-  }
   const extras = native();
   if (typeof extras.og_node_ui_frame !== "function") fail("this native addon has no og_node_ui_frame: rebuild it (packages/engine/scripts/build.sh)");
   if (typeof extras.og_node_resident === "function") {

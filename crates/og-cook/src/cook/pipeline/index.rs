@@ -250,12 +250,14 @@ impl Index {
             &crate::format::Area::ALL,
             "index-entry-font-demand",
             &[format!(
-                "{options:?} {:?} {}",
+                "{options:?} {:?} {} {:?} {:?}",
                 super::texture::encoder_name(&options.texture),
                 // Internal mesh algorithms move the per-output stamps
                 // without changing a user option. Do not bypass their
                 // comparison through the unchanged-project fast path.
-                options.mesh.describe()
+                options.mesh.describe(),
+                super::look::styles_dir(),
+                super::look::fonts_dir(),
             )
             .as_bytes()],
         );

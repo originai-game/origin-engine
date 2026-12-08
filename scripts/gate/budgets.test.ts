@@ -6,8 +6,8 @@ test("scripts/budgets.txt defines all required hard and warning thresholds", () 
   expect(b.wasm_core_brotli_warn_bytes).toBe(1_310_720);
   expect(b.wasm_core_brotli_hard_bytes).toBe(1_572_864);
   expect(b.wasm_full_brotli_hard_bytes).toBe(4_194_304);
-  expect(b.mcp_tools_list_max_count).toBe(26);
-  expect(b.mcp_tools_list_max_bytes).toBe(49_152);
+  expect(b.mcp_tools_list_max_count).toBe(5);
+  expect(b.mcp_tools_list_max_bytes).toBe(5_120);
 });
 
 test("WASM budgets pass below warn, warn between warn and hard, and fail above hard", () => {
@@ -71,15 +71,15 @@ test("WASM budgets pass below warn, warn between warn and hard, and fail above h
 test("MCP budgets enforce tool count and serialized byte hard caps", () => {
   const b = loadBudgets();
 
-  const ok = checkMcpBudgets({ tools: Array.from({ length: 24 }, (_, i) => ({ name: `tool_${i}` })) }, b);
+  const ok = checkMcpBudgets({ tools: Array.from({ length: 5 }, (_, i) => ({ name: `tool_${i}` })) }, b);
   expect(ok.ok).toBe(true);
   expect(ok.errors).toHaveLength(0);
 
-  const tooMany = checkMcpBudgets({ tools: Array.from({ length: 27 }, (_, i) => ({ name: `tool_${i}` })) }, b);
+  const tooMany = checkMcpBudgets({ tools: Array.from({ length: 6 }, (_, i) => ({ name: `tool_${i}` })) }, b);
   expect(tooMany.ok).toBe(false);
   expect(tooMany.errors[0]).toContain("MCP tools/list count hard budget exceeded");
 
-  const tooBig = checkMcpBudgets({ tools: [{ name: "huge", description: "x".repeat(50_000) }] }, b);
+  const tooBig = checkMcpBudgets({ tools: [{ name: "huge", description: "x".repeat(6_000) }] }, b);
   expect(tooBig.ok).toBe(false);
   expect(tooBig.errors[0]).toContain("MCP tools/list size hard budget exceeded");
 });

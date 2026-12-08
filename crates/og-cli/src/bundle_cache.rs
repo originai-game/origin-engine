@@ -25,7 +25,7 @@ impl BundleCache {
     pub fn open(project: &Project, package: &Path, out: &Path) -> Option<Self> {
         // Unix change times catch same-size edits with a restored modification
         // time. Other hosts keep the existing uncached preparation path.
-        if !cfg!(unix) || std::env::var("OG_SESSION").as_deref() == Ok("0") {
+        if !cfg!(unix) {
             return None;
         }
         for name in ["BUN_OPTIONS", "NODE_OPTIONS"] {

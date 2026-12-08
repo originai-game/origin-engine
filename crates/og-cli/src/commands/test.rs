@@ -2,8 +2,7 @@
 //! (crate::check), its bun tests (`*.test.ts`), then each playtest file
 //! `tests/*.og.ts` in its own `bun test` (`packages/engine/src/node/playtest-run.ts`):
 //! a bun:test file whose tests `await runPlaytest({ commands })`, each call
-//! running through the warm `OG_SESSION` worker pool (or a fresh headless
-//! process when `OG_SESSION=0`) on the bundle built here.
+//! running in an isolated headless process on the bundle built here.
 //! A test that made no assertion fails. Fails when anything fails, and when
 //! there was nothing to run. A type error fails the run and the
 //! playtests do not run (there is no bundle); the bun tests still do.
@@ -353,16 +352,8 @@ pub fn run(args: &[&str]) -> ExitCode {
         };
         let _results_guard = TempDirGuard(results_dir.clone());
         let results = results_dir;
-        let session_args = match crate::session::playtest_args(&p.root, &package) {
-            Ok(args) => args,
-            Err(e) => {
-                eprintln!("og test: {e}");
-                return ExitCode::FAILURE;
-            }
-        };
         let command = |i: usize, t: &PathBuf| {
             let mut cmd = project::bun(&package, "src/node/playtest-run.ts");
-            cmd.args(&session_args);
             cmd.arg("--file").arg(t).arg("--entry").arg(&bundle);
             cmd.arg("--result").arg(results.join(format!("{i}.json")));
             if p.manifest {

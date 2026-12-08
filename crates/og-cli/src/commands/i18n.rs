@@ -6,7 +6,7 @@ use og_cook::cook::strings_extract::{Extract, Use};
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: og inspect i18n [--project <dir>] [--tables [--builtins | --index]] [--json]; synchronize with og add strings --sync; validate with og check";
+const USAGE: &str = "usage: og inspect i18n [--project <dir>] [--tables [--builtins | --index]] [--json]; synchronize with og apply (syncStrings); validate with og check";
 
 /// Literal calls to the engine's translation functions, resolved by import
 /// identity so aliases work and local/shadowed `t` functions do not count.
@@ -286,7 +286,9 @@ fn go(args: &[&str]) -> Result<(), String> {
             println!("error: {p}: {e}");
         }
         if x.tables.is_empty() {
-            println!("no string table (`og add strings --sync` starts content/strings/en.ts)");
+            println!(
+                "no string table (run `og apply` with `syncStrings` to create content/strings/en.ts)"
+            );
         }
         for t in &x.tables {
             let base = if t.base { " (base)" } else { "" };

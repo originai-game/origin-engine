@@ -9,6 +9,7 @@
 use crate::protocol::{
     ClearanceParams, ClearanceResult, EcsDiffParams, EcsDiffResult, FrameTelemetry,
     FrameTelemetryParams, OverlapParams, ProjectParams, ProjectedPoint, RaycastHit, RaycastParams,
+    TableGetParams, TableGetResult, TablePatchParams, TablePatchResult, TablesResult,
     TraceEventsParams, TraceEventsResult, UiFactsParams, UnprojectParams, UnprojectResult,
     WorldSemanticsParams,
 };
@@ -81,5 +82,28 @@ pub trait Seam5Facts {
         _params: &WorldSemanticsParams,
     ) -> Result<Value, String> {
         Err("this host has no world_semantics provider".into())
+    }
+}
+
+/// Dev-only runtime data-table provider wired by `og-runtime` (never mutates source files).
+pub trait TableProbe {
+    fn tables(&self, _world: &World) -> Result<TablesResult, String> {
+        Err("this host has no table provider".into())
+    }
+
+    fn table_get(
+        &self,
+        _world: &World,
+        _params: &TableGetParams,
+    ) -> Result<TableGetResult, String> {
+        Err("this host has no table provider".into())
+    }
+
+    fn table_patch(
+        &self,
+        _world: &World,
+        _params: &TablePatchParams,
+    ) -> Result<TablePatchResult, String> {
+        Err("this host has no table provider".into())
     }
 }

@@ -564,6 +564,20 @@ impl Probe {
             ProbeRequest::WaitUntil(p) => {
                 to_json_val(method, self.wait_until(world, &p).map_err(internal)?)?
             }
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::Tables {} => {
+                to_json_val(method, self.tables(world).map_err(RpcError::invalid)?)?
+            }
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::TableGet(p) => to_json_val(
+                method,
+                self.table_get(world, &p).map_err(RpcError::invalid)?,
+            )?,
+            #[cfg(not(feature = "publish"))]
+            ProbeRequest::TablePatch(p) => to_json_val(
+                method,
+                self.table_patch(world, &p).map_err(RpcError::invalid)?,
+            )?,
         })
     }
 

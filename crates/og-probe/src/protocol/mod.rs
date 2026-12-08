@@ -127,6 +127,12 @@ pub enum ProbeRequest {
     WorldSemantics(WorldSemanticsParams),
     #[cfg(not(feature = "publish"))]
     WaitUntil(WaitUntilParams),
+    #[cfg(not(feature = "publish"))]
+    Tables {},
+    #[cfg(not(feature = "publish"))]
+    TableGet(TableGetParams),
+    #[cfg(not(feature = "publish"))]
+    TablePatch(TablePatchParams),
 }
 
 impl ProbeRequest {
@@ -228,6 +234,12 @@ impl ProbeRequest {
             Self::WorldSemantics(_) => "world_semantics",
             #[cfg(not(feature = "publish"))]
             Self::WaitUntil(_) => "wait_until",
+            #[cfg(not(feature = "publish"))]
+            Self::Tables {} => "tables",
+            #[cfg(not(feature = "publish"))]
+            Self::TableGet(_) => "table_get",
+            #[cfg(not(feature = "publish"))]
+            Self::TablePatch(_) => "table_patch",
         }
     }
 
@@ -260,6 +272,12 @@ pub enum ProbeResponse {
     FrameTelemetry(FrameTelemetry),
     #[cfg(not(feature = "publish"))]
     WaitUntil(WaitUntilResult),
+    #[cfg(not(feature = "publish"))]
+    Tables(TablesResult),
+    #[cfg(not(feature = "publish"))]
+    TableGet(TableGetResult),
+    #[cfg(not(feature = "publish"))]
+    TablePatch(TablePatchResult),
     Value(Value),
 }
 

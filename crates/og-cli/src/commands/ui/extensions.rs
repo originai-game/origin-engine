@@ -156,29 +156,12 @@ pub fn read(directory: &Path, installed: bool) -> Result<Extension, String> {
         ));
     }
     let path = directory.join("extension.json");
-    if !path.exists() && style_pack(directory) {
-        let name = directory
-            .file_name()
-            .and_then(|n| n.to_str())
-            .ok_or("style directory needs a UTF-8 basename")?;
-        let description = style_description(directory);
-        let manifest = serde_json::from_value(serde_json::json!({
-            "kind": "style", "name": name,
-            "version": "0.0.0", "description": description
-        }))
-        .map_err(|e| e.to_string())?;
-        return Ok(Extension {
-            manifest,
-            directory: directory.into(),
-            installed,
-        });
-    }
     let manifest: Manifest = serde_json::from_slice(
         &std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?,
     )
     .map_err(|e| format!("{}: {e}", path.display()))?;
     let m = &manifest;
-    if !matches!(m.kind.as_str(), "materials" | "style" | "vfx" | "font")
+    if !matches!(m.kind.as_str(), "materials" | "vfx" | "font")
         || !m.name.starts_with(|c: char| c.is_ascii_lowercase())
         || !m
             .name
@@ -220,28 +203,15 @@ pub fn read(directory: &Path, installed: bool) -> Result<Extension, String> {
     })
 }
 
-/// Style packs are removed; returns false.
-pub fn style_pack(_directory: &Path) -> bool {
-    false
-}
-
-fn style_description(_directory: &Path) -> String {
-    String::new()
-}
-
 pub fn discover(project: &Path) -> Result<Vec<Extension>, String> {
     let mut roots = Vec::new();
     if let Some(package) = crate::project::engine_package(Some(project)) {
         roots.push((package.join("extensions"), false));
     }
-    if let Some(styles) = og_cook::cook::look::styles_dir() {
-        roots.push((styles.to_path_buf(), false));
-    }
     if let Some(fonts) = og_cook::cook::look::fonts_dir() {
         roots.push((fonts.to_path_buf(), false));
     }
     roots.push((project.join("assets/materials"), true));
-    roots.push((project.join("assets/styles"), true));
     roots.push((project.join("assets/vfx"), true));
     roots.push((project.join("assets/fonts"), true));
     let mut extensions = BTreeMap::new();
@@ -256,7 +226,7 @@ pub fn discover(project: &Path) -> Result<Vec<Extension>, String> {
             .map_err(|e| e.to_string())?;
         dirs.sort();
         for dir in dirs {
-            if !dir.join("extension.json").is_file() && !style_pack(&dir) {
+            if !dir.join("extension.json").is_file() {
                 continue;
             }
             let extension = read(&dir, installed)?;
@@ -284,7 +254,6 @@ pub(crate) fn install(extension: &Extension, project: &Path) -> Result<PathBuf, 
     }
     let family = match extension.manifest.kind.as_str() {
         "materials" => "materials",
-        "style" => "styles",
         "font" => "fonts",
         _ => "vfx",
     };
@@ -308,16 +277,6 @@ pub(crate) fn install(extension: &Extension, project: &Path) -> Result<PathBuf, 
                 "sources",
                 project
                     .join("sources/materials")
-                    .join(&extension.manifest.name),
-            ),
-        ]
-    } else if extension.manifest.kind == "style" {
-        vec![
-            ("metadata", target.clone()),
-            (
-                "content",
-                project
-                    .join("content/styles")
                     .join(&extension.manifest.name),
             ),
         ]
@@ -371,12 +330,6 @@ pub(crate) fn install(extension: &Extension, project: &Path) -> Result<PathBuf, 
                     ("content", local)
                 } else if let Ok(local) = file.strip_prefix("sources") {
                     ("sources", local)
-                } else {
-                    ("metadata", file.as_path())
-                }
-            } else if extension.manifest.kind == "style" {
-                if file.extension().is_some_and(|e| e == "ts") {
-                    ("content", file.as_path())
                 } else {
                     ("metadata", file.as_path())
                 }

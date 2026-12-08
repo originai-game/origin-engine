@@ -248,8 +248,8 @@ export function createProject(options: CreateOptions): Created {
     cpSync(join(template, file), target);
     written.push(relative(dir, target));
   }
-  // The font packs its languages are written in, as `og add font` installs
-  // them (assets/fonts/<pack>/); og.i18n puts them in the fallback chain.
+  // The font packs its languages are written in, matching `og apply` (`installPack`);
+  // og.i18n puts them in the fallback chain.
   const available = readPacks(packs);
   for (const name of new Set(choices.lang.map((l) => fontPackFor(l, available)).filter((n) => n !== undefined))) {
     const pack = available.find((p) => p.name === name)!.dir;
@@ -270,7 +270,7 @@ export function createProject(options: CreateOptions): Created {
   const builtinTables = readStringTables(template, true);
   const chinese: Record<string, string> = {
     "game.start": "开始游戏", "game.paused": "已暂停", "game.resume": "继续游玩",
-    "game.settings": "设置", "game.back": "返回", "game.quit": "返回标题",
+    "game.settings": "设置", "game.defaults": "恢复默认", "game.back": "返回", "game.quit": "返回标题",
     "game.general": "通用", "game.volume": "主音量", "game.volume.about": "整个游戏的音量。",
     "game.music": "音乐音量", "game.music.about": "音乐的音量。",
     "game.effects": "音效音量", "game.effects.about": "音效和菜单提示音的音量。",

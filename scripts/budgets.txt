@@ -10,5 +10,5 @@ wasm_full_brotli_hard_bytes 4194304
 wasm_core_brotli_bytes 1572864
 
 # MCP `tools/list` hard caps.
-mcp_tools_list_max_count 26
-mcp_tools_list_max_bytes 49152
+mcp_tools_list_max_count 5
+mcp_tools_list_max_bytes 5120

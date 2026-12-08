@@ -107,17 +107,16 @@ for f in $(bun -e 'console.log(require(process.argv[1]).files.join(" "))' "$know
   cp -R "$knowledge/$f" "$here/knowledge/$f"
 done
 rm -rf "$here/knowledge/scripts/sync-rules.ts" "$here/knowledge/scaffold/template/node_modules"
-# The built-in UI styles (templates/styles: each pack's CSS, the art its CSS
-# names, fonts, licences) ship as files in styles/, read by og's cook
+# The built-in shared/CJK UI assets (templates/styles/{shared,cjk}: fonts,
+# icons, HUD fx, licences) ship as files in styles/, read by og's cook
 # (og-cook's look_styles.rs) rather than compiled into og; the copy is
-# ignored by Git. A pack is a directory with an extension.json or a CSS file,
-# as og add style reads it (og-cli's extensions.rs css_pack).
+# ignored by Git.
 rm -rf "$here/styles"
 for pack in "$here"/../../templates/styles/*/; do
   name=$(basename "$pack")
   case "$name" in
     shared|cjk) ;;
-    *) [ -f "$pack/extension.json" ] || ls "$pack"*.css >/dev/null 2>&1 || continue ;;
+    *) continue ;;
   esac
   mkdir -p "$here/styles/$name"
   # Preserve nested assets and each extension's authoring skill.
@@ -132,7 +131,7 @@ done
 bun "$root/scripts/assets.ts" on-demand "$root/templates" styles "$here/styles"
 # The font packs (templates/fonts: one directory per script, its faces,
 # import settings, manifest and licence) ship as files in fonts/, which
-# og add font and og create --lang install from; the copy is ignored by Git.
+# og apply (installPack) and og create --lang install from; the copy is ignored by Git.
 rm -rf "$here/fonts"
 mkdir -p "$here/fonts"
 for pack in "$here"/../../templates/fonts/*/; do

@@ -27,6 +27,8 @@ pub(crate) struct Host {
     pub(super) register: Option<RegisterFn>,
     #[cfg(not(feature = "publish"))]
     pub(crate) seam5: Option<Box<dyn crate::seam5_hooks::Seam5Facts>>,
+    #[cfg(not(feature = "publish"))]
+    pub(crate) table_probe: Option<Box<dyn crate::seam5_hooks::TableProbe>>,
 }
 
 /// Whether the next tick runs: the holds and the host's hooks around a tick.

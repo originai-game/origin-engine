@@ -3,11 +3,10 @@
  * Single-source, anti-island, and anti-shim structural invariants (fast < 1s,
  * zero Cargo invocation, runs in `quick`):
  *
- * 1. CLI Spec <-> Implementation & Session Reject Parity:
+ * 1. CLI Action Registry <-> Implementation Parity:
  *    - Every CLI flag match arm in `crates/og-cli/src/commands/**` and
- *      `crates/og-cli/src/device.rs` is declared in `spec/catalogue.rs`.
- *    - `REJECTED_SESSION_FLAGS` in Rust (`commands/session.rs`) and TS
- *      (`node/session.ts`) are identical sets.
+ *      `crates/og-cli/src/device.rs` is declared in `action/registry.rs`
+ *      or a typed `*Req` struct.
  * 2. Platform Journal Kinds Parity (Rust <-> TS Replay):
  *    - Every `journal_handed(` / `.handed(` literal kind across
  *      `crates/og-runtime/src/**` is in `JOURNAL_KINDS` (`host/platform.rs`).
@@ -321,55 +320,44 @@ function extractStringArray(
   return { values, line };
 }
 
-// ── Rule 1: CLI Spec <-> Implementation & Session Reject Parity ──────────────
+// ── Rule 1: CLI Action Registry <-> Implementation Parity ────────────────────
 
-const GLOBAL_CLI_FLAGS = new Set(["--help", "-h", "--json", "--project", "--version"]);
+const GLOBAL_CLI_FLAGS = new Set([
+  "--help",
+  "-h",
+  "--json",
+  "--project",
+  "--version",
+  "--dry-run",
+  "--fields",
+  "--input",
+  "--no-cook",
+]);
 
-function parseSpecCatalogueFlags(catalogueText: string): Set<string> {
-  const cleaned = stripRustCfgTest(catalogueText);
+function parseActionRegistryFlags(root: string, registryText: string): Set<string> {
+  const cleaned = stripRustCfgTest(registryText);
   const flags = new Set<string>(GLOBAL_CLI_FLAGS);
 
-  function addOptionsString(optStr: string): void {
-    for (const tok of optStr.split(/\s+/)) {
-      if (!tok) continue;
-      const clean = tok.split("=")[0]!.replace(/[!?]$/, "");
-      if (/^[a-z][a-z0-9-]*$/.test(clean)) {
-        flags.add(`--${clean}`);
+  // Typed OptionDef::*("flag-name") declarations in action/registry.rs.
+  for (const m of cleaned.matchAll(
+    /\bOptionDef::(?:flag|str|req_str|opt_str|rep_str|int|req_int|num|json|choice)\(\s*"([a-z][a-z0-9-]*)"/g,
+  )) {
+    flags.add(`--${m[1]!}`);
+  }
+
+  // Typed `*Req` struct fields in action/, codemode/, and commands/experiment.rs.
+  const reqFiles = [
+    ...walkFiles(join(root, "crates/og-cli/src/action"), ".rs"),
+    ...walkFiles(join(root, "crates/og-cli/src/codemode"), ".rs"),
+    join(root, "crates/og-cli/src/commands/experiment.rs"),
+  ].filter((p) => existsSync(p));
+  for (const file of reqFiles) {
+    const src = stripRustCfgTest(readFileSync(file, "utf8"));
+    for (const sm of src.matchAll(/\bpub\s+struct\s+[A-Za-z0-9_]+Req\s*\{([\s\S]*?)\}/g)) {
+      for (const fm of sm[1]!.matchAll(/\bpub\s+([a-z][a-z0-9_]*)\s*:/g)) {
+        flags.add(`--${fm[1]!.replaceAll("_", "-")}`);
       }
     }
-  }
-
-  // Named option string constants (e.g. RUN_OPTIONS, MODEL_PREVIEW).
-  const consts = new Map<string, string>();
-  for (const m of cleaned.matchAll(/\bconst\s+([A-Z0-9_]+)\s*:\s*&str\s*=\s*"([^"]*)"\s*;/g)) {
-    consts.set(m[1]!, m[2]!);
-    addOptionsString(m[2]!);
-  }
-
-  // concat_api_options! macro base + extra options.
-  for (const m of cleaned.matchAll(/macro_rules!\s+concat_api_options\s*\{[\s\S]*?concat!\(\s*"([^"]*)"/g)) {
-    addOptionsString(m[1]!);
-  }
-  for (const m of cleaned.matchAll(/\bconcat_api_options!\(\s*"([^"]*)"\s*\)/g)) {
-    addOptionsString(m[1]!);
-  }
-
-  // direct!/routed!/blocking!/c!/add! macro forms in spec/catalogue.rs.
-  for (const m of cleaned.matchAll(/\b(?:c|direct|routed|blocking|add)!\(\s*"[^"]*"\s*,\s*"[^"]*"\s*,\s*"([^"]*)"/g)) {
-    addOptionsString(m[1]!);
-  }
-
-  // Tuple tables: (path, step_or_pos, options[, execute]) and (path, options, execute).
-  for (const m of cleaned.matchAll(/\(\s*"[^"]*"\s*,\s*"[^"]*"\s*,\s*"([^"]*)"\s*(?:,|\))/g)) {
-    addOptionsString(m[1]!);
-  }
-  for (const m of cleaned.matchAll(/\(\s*"(?:relay|world-server[^"]*|api [^"]*)"\s*,\s*"([^"]*)"/g)) {
-    addOptionsString(m[1]!);
-  }
-
-  // Explicit CommandSpec { ..., options: "..." } literals.
-  for (const m of cleaned.matchAll(/\boptions\s*:\s*"([^"]*)"/g)) {
-    addOptionsString(m[1]!);
   }
 
   return flags;
@@ -377,14 +365,14 @@ function parseSpecCatalogueFlags(catalogueText: string): Set<string> {
 
 export function checkCliSpecAndSessionParity(root: string): string[] {
   const failures: string[] = [];
-  const cataloguePath = join(root, "crates/og-cli/src/spec/catalogue.rs");
-  if (!existsSync(cataloguePath)) {
-    return [`crates/og-cli/src/spec/catalogue.rs:1: missing CLI spec catalogue`];
+  const registryPath = join(root, "crates/og-cli/src/action/registry.rs");
+  if (!existsSync(registryPath)) {
+    return [`crates/og-cli/src/action/registry.rs:1: missing typed CLI action registry`];
   }
 
-  const specFlags = parseSpecCatalogueFlags(readFileSync(cataloguePath, "utf8"));
+  const specFlags = parseActionRegistryFlags(root, readFileSync(registryPath, "utf8"));
   if (specFlags.size <= GLOBAL_CLI_FLAGS.size) {
-    failures.push(`crates/og-cli/src/spec/catalogue.rs:1: failed to parse declared CLI options`);
+    failures.push(`crates/og-cli/src/action/registry.rs:1: failed to parse declared CLI options`);
     return failures;
   }
 
@@ -416,53 +404,9 @@ export function checkCliSpecAndSessionParity(root: string): string[] {
           seenOnLine.add(flag);
           if (!specFlags.has(flag)) {
             failures.push(
-              `${rel(root, file)}:${i + 1}: CLI flag '${flag}' is parsed in implementation but not declared in crates/og-cli/src/spec/catalogue.rs`,
+              `${rel(root, file)}:${i + 1}: CLI flag '${flag}' is parsed in implementation but not declared in crates/og-cli/src/action/registry.rs`,
             );
           }
-        }
-      }
-    }
-  }
-
-  // REJECTED_SESSION_FLAGS exact set parity between Rust and TS.
-  const rustSessionPath = join(root, "crates/og-cli/src/commands/session.rs");
-  const tsSessionPath = join(root, "packages/engine/src/node/session-protocol.ts");
-  if (!existsSync(rustSessionPath)) {
-    failures.push(`crates/og-cli/src/commands/session.rs:1: missing Rust session command`);
-  } else if (!existsSync(tsSessionPath)) {
-    failures.push(`packages/engine/src/node/session-protocol.ts:1: missing TS session host`);
-  } else {
-    const rustSrc = stripRustCfgTest(readFileSync(rustSessionPath, "utf8"));
-    const tsSrc = readFileSync(tsSessionPath, "utf8");
-    const rustFlags = extractStringArray(
-      rustSrc,
-      /\bconst\s+REJECTED_SESSION_FLAGS\s*:\s*&\[\s*&str\s*\]\s*=\s*&\[([\s\S]*?)\]\s*;/,
-    );
-    const tsFlags = extractStringArray(
-      tsSrc,
-      /\bconst\s+REJECTED_SESSION_FLAGS\s*=\s*\[([\s\S]*?)\](?:\s+as\s+const)?\s*;/,
-    );
-    if (!rustFlags || rustFlags.values.length === 0) {
-      failures.push(`crates/og-cli/src/commands/session.rs:1: missing REJECTED_SESSION_FLAGS`);
-    }
-    if (!tsFlags || tsFlags.values.length === 0) {
-      failures.push(`packages/engine/src/node/session-protocol.ts:1: missing REJECTED_SESSION_FLAGS`);
-    }
-    if (rustFlags && tsFlags) {
-      const rustSet = new Set(rustFlags.values);
-      const tsSet = new Set(tsFlags.values);
-      for (const f of rustSet) {
-        if (!tsSet.has(f)) {
-          failures.push(
-            `packages/engine/src/node/session-protocol.ts:${tsFlags.line}: REJECTED_SESSION_FLAGS missing '${f}' present in crates/og-cli/src/commands/session.rs:${rustFlags.line}`,
-          );
-        }
-      }
-      for (const f of tsSet) {
-        if (!rustSet.has(f)) {
-          failures.push(
-            `crates/og-cli/src/commands/session.rs:${rustFlags.line}: REJECTED_SESSION_FLAGS missing '${f}' present in packages/engine/src/node/session-protocol.ts:${tsFlags.line}`,
-          );
         }
       }
     }

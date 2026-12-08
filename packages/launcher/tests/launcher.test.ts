@@ -327,7 +327,7 @@ describe.if(unix)("install events", () => {
     const localLink = join(cwd, "node_modules/@origingame/engine");
     const foreignLink = join(game, "node_modules/@origingame/engine");
     const localArgs = [
-      ["add", "asset", foreignAsset],
+      ["apply", "--input", JSON.stringify({ ops: [{ op: "importAsset", source: foreignAsset }] })],
       ["brief", "texture", "wall", "--reference", foreignAsset],
       ["build", "--out", game],
       ["run", "--out", foreignAsset],

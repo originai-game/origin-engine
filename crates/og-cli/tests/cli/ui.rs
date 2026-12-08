@@ -24,9 +24,10 @@ fn vfx_pack_installs_checked_pixel_effects_and_cooks() {
     let declaration = "import {file} from '@origingame/engine/author';export default file.vfx2d({recipe:{w:8,h:12,frames:3,layers:[{type:'burst'}]}});";
     write("pack/content/hit.ts", declaration);
     let add = || {
-        og().args(["add", "vfx"])
-            .arg(dir.join("pack"))
-            .arg("--project")
+        let req = serde_json::json!({
+            "ops": [{ "op": "installPack", "kind": "vfx", "pack": dir.join("pack") }]
+        });
+        og().args(["apply", "--input", &req.to_string(), "--json", "--project"])
             .arg(&dir)
             .output()
             .unwrap()
@@ -71,10 +72,17 @@ fn vfx_pack_installs_checked_pixel_effects_and_cooks() {
     // Force replaces the entire owned set, pruning old declarations and
     // their cooked entries rather than merging versions of the same pack.
     std::fs::remove_file(dir.join("pack/content/legacy/obsolete.ts")).unwrap();
+    let force_req = serde_json::json!({
+        "ops": [{ "op": "installPack", "kind": "vfx", "pack": dir.join("pack"), "force": true }]
+    });
     let out = og()
-        .args(["add", "vfx"])
-        .arg(dir.join("pack"))
-        .args(["--force", "--json", "--project"])
+        .args([
+            "apply",
+            "--input",
+            &force_req.to_string(),
+            "--json",
+            "--project",
+        ])
         .arg(&dir)
         .output()
         .unwrap();
@@ -121,9 +129,10 @@ fn font_pack_installs_typed_content_and_cooks() {
     std::fs::write(dir.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'fonts',id:'fonts',entry:'src/main.ts'});").unwrap();
     let source = repo().join("templates/fonts/latin");
     let add = || {
-        og().args(["add", "font"])
-            .arg(&source)
-            .arg("--project")
+        let req = serde_json::json!({
+            "ops": [{ "op": "installPack", "kind": "font", "pack": &source }]
+        });
+        og().args(["apply", "--input", &req.to_string(), "--json", "--project"])
             .arg(&dir)
             .output()
             .unwrap()
@@ -165,9 +174,14 @@ fn material_pack_installs_checked_sources_and_cooks() {
     std::fs::write(dir.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
     std::fs::write(dir.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'materials',id:'materials',entry:'src/main.ts'});").unwrap();
     let add = || {
-        og().args(["add", "style"])
-            .arg(repo().join("packages/engine/extensions/materials"))
-            .arg("--project")
+        let req = serde_json::json!({
+            "ops": [{
+                "op": "installPack",
+                "kind": "materials",
+                "pack": repo().join("packages/engine/extensions/materials")
+            }]
+        });
+        og().args(["apply", "--input", &req.to_string(), "--json", "--project"])
             .arg(&dir)
             .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
             .output()
@@ -274,7 +288,7 @@ fn serve(root: PathBuf) -> String {
     url
 }
 
-/// `og add vfx <name>`, for a pack that is neither a directory nor bundled
+/// `og apply` (`installPack` kind `vfx`), for a pack that is neither a directory nor bundled
 /// nor installed, downloads it from this engine's release: a downloads tree
 /// written by scripts/release-dist.ts's own code (the fixture
 /// tests/fixtures/vfx-release, signed with a test key) served over HTTP.
@@ -320,8 +334,11 @@ fn vfx_add_downloads_a_signed_pack_and_refuses_anything_else() {
             .to_string()
     };
     let add = |case: &str, pack: &str, key: Option<&str>| {
+        let req = serde_json::json!({
+            "ops": [{ "op": "installPack", "kind": "vfx", "pack": pack }]
+        });
         let mut c = og();
-        c.args(["add", "vfx", pack, "--project"])
+        c.args(["apply", "--input", &req.to_string(), "--project"])
             .arg(&project)
             .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
             .env("ORIGIN_ENGINE_DOWNLOADS", format!("{url}/{case}"))
@@ -382,7 +399,7 @@ fn vfx_add_downloads_a_signed_pack_and_refuses_anything_else() {
 
     // A pack the release does not offer.
     let (code, out) = add("good", "no-such-pack", Some(&key));
-    assert_eq!(code, Some(2), "{out}");
+    assert_eq!(code, Some(1), "{out}");
     assert!(
         out.contains("has no downloadable vfx pack `no-such-pack` (it has spark-pack)"),
         "{out}"
@@ -391,7 +408,7 @@ fn vfx_add_downloads_a_signed_pack_and_refuses_anything_else() {
 
     // The engine's own key (no test key): the test release is not signed by it.
     let (code, out) = add("good", "spark-pack", None);
-    assert_eq!(code, Some(2), "{out}");
+    assert_eq!(code, Some(1), "{out}");
     assert!(out.contains("not the engine's F6CC11AC12997D89"), "{out}");
     nothing_left("another key", &out);
 
@@ -403,7 +420,7 @@ fn vfx_add_downloads_a_signed_pack_and_refuses_anything_else() {
     bytes[mid] ^= 1;
     std::fs::write(&archive, bytes).unwrap();
     let (code, out) = add("archive", "spark-pack", Some(&key));
-    assert_eq!(code, Some(2), "{out}");
+    assert_eq!(code, Some(1), "{out}");
     assert!(out.contains("the signed SHA256SUMS says"), "{out}");
     nothing_left("tampered archive", &out);
 
@@ -420,7 +437,7 @@ fn vfx_add_downloads_a_signed_pack_and_refuses_anything_else() {
     )
     .unwrap();
     let (code, out) = add("sums", "spark-pack", Some(&key));
-    assert_eq!(code, Some(2), "{out}");
+    assert_eq!(code, Some(1), "{out}");
     assert!(out.contains("SHA256SUMS.minisig does not verify"), "{out}");
     nothing_left("tampered SHA256SUMS", &out);
 
@@ -430,7 +447,7 @@ fn vfx_add_downloads_a_signed_pack_and_refuses_anything_else() {
     ] {
         let key = channel(case, &["--evil", case]);
         let (code, out) = add(case, "spark-pack", Some(&key));
-        assert_eq!(code, Some(2), "{case}: {out}");
+        assert_eq!(code, Some(1), "{case}: {out}");
         assert!(out.contains(want), "{case}: {out}");
         assert!(out.contains("nothing written"), "{case}: {out}");
         nothing_left(case, &out);
@@ -542,65 +559,4 @@ fn check_reports_ui_correctness_errors_without_refusing_custom_styles() {
             assert!(diagnostics.is_empty(), "{case}: {report}");
         }
     }
-}
-
-/// Every built-in component, screen and control copies into a game with one
-/// `og add ui`, and the game still checks with the copies in it; a component's
-/// own name finds its file.
-#[test]
-fn every_builtin_ui_file_copies_into_a_game_and_checks() {
-    let dir = TempDir::new("og-ui-eject");
-    std::fs::create_dir_all(dir.join("src")).unwrap();
-    std::fs::write(dir.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
-    std::fs::write(dir.join("project.ts"), "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'eject',id:'eject',entry:'src/main.ts'});").unwrap();
-    std::fs::write(dir.join("src/main.ts"), "").unwrap();
-    let ui = repo().join("packages/engine/src/ui");
-    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                walk(&path, out);
-            } else if path.extension().is_some_and(|x| x == "tsx") {
-                out.push(path);
-            }
-        }
-    }
-    let mut names = Vec::new();
-    for (folder, prefix) in [("components", ""), ("controls", "controls/")] {
-        let mut files = Vec::new();
-        walk(&ui.join(folder), &mut files);
-        for file in files {
-            let stem = file
-                .strip_prefix(ui.join(folder))
-                .unwrap()
-                .with_extension("");
-            let stem = stem.to_string_lossy().replace('\\', "/");
-            if stem != "index" {
-                names.push(format!("{prefix}{stem}"));
-            }
-        }
-    }
-    names.sort();
-    assert!(names.len() > 100, "{names:?}");
-    let add = |names: &[String]| {
-        og().args(["add", "ui"])
-            .args(names)
-            .arg("--project")
-            .arg(&dir)
-            .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
-            .output()
-            .unwrap()
-    };
-    let out = add(&names);
-    assert!(out.status.success(), "{}", text(&out));
-    for name in &names {
-        assert!(
-            dir.join("src/ui").join(format!("{name}.tsx")).is_file(),
-            "{name}"
-        );
-    }
-    std::fs::remove_file(dir.join("src/ui/hud/stat-bar.tsx")).unwrap();
-    let out = add(&["StatBar".to_string(), "--force".to_string()]);
-    assert!(out.status.success(), "{}", text(&out));
-    assert!(dir.join("src/ui/hud/stat-bar.tsx").is_file());
 }

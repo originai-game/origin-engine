@@ -12,9 +12,9 @@ Everything you edit is TypeScript; never write Rust.
 - **UI imports**: `@origingame/engine/ui` (9 host primitives `View`, `Text`, `Image`, `Icon`, `Scroll`, `Line`, `Path`, `Effect`, `Input`, plus `useTexture`, `mount`, signals, hooks, behaviors) and `@origingame/engine/ui/controls` (`SafeFrame`, `Pressable`, `Button`, `InputGlyph`, `Slider`, `Switch`, `Checkbox`, `Tabs`/`Tab`, `Select`, `MenuList`/`MenuEntry`, `Dialog`, `Tooltip`, `Progress`, `TextField`/`TextArea`, `RichText`, `Viewport3D`, `WorldAnchor`, `defineScreenStack`).
 - **State boundary**: read simulation state directly via `useRecord("player", og.Health)` / `useResource(Score)` (O(1) 0-FFI on idle ticks); keep `useStore` strictly for UI session state (`StateScope::Session`).
 - **Styling**: compose bespoke game UI directly with Tailwind classes, game fonts (`font-display`, `font-serif`, `font-sans`, `font-pixel`, `font-mono`), GPU SDF corners (`corner-cut-*`, `corner-notch-*`, `corner-pixel-*`), frosted 3D glass (`backdrop-blur-*`), and direct `<View frame={{ src, slice, width, fill, contentInset, fillInset }} />` nine-slice artwork.
-- Optional screen routes register in `src/screens.tsx` via `og add screen <name>` and open with `showScreen(world, name)`.
+- Optional screen routes register directly in `src/screens.tsx` and open with `showScreen(world, name)`.
 
 ## Commands & Rules
 
-- `og check`, `og test`, `og dev`, `og run --headless --commands "..."`, `og build`, `og preview ui`, `og inspect ui`; author with `og add`/`set`/`mv`/`rm`.
+- `og check`, `og test`, `og dev`, `og run --headless --commands "..."`, `og build`, `og preview ui`, `og inspect ui`, `og game`, `og eval`, `og experiment`, `og schema`; author atomically with `og apply`/`set`/`mv`/`rm`.
 - Fix every `OG91xx` error. Compose custom widgets with `definePrimitive` + behaviors. Keep simulation deterministic (`og.rng`, `og.Time`; never `Math.random()` or wall clock).

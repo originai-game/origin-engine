@@ -94,7 +94,7 @@ const above = (v: string, version: string) => {
 /**
  * What would refuse or misdescribe `version` once released: a tracked
  * og-project.json that is no version site above (its pin would go stale),
- * and a minimum engine above it: an extension's `minEngine` (og add refuses
+ * and a minimum engine above it: an extension's `minEngine` (`og apply` refuses
  * the version), a vfx pack's assets.json `engine.version` (written from the
  * same spec field by scripts/vfx-pack.ts) and a script's literal `minEngine`
  * or `engine` pin (the next pack or scratch project it writes).

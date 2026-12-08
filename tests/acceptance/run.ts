@@ -14,12 +14,10 @@
 //               casts og.physics.castRay at the edges of floor, step and
 //               pillar cells, each hitting the cell's full face; its og.Vfx
 //               is layered at sprite layer 20, in front of the backdrop and tiles
-//   budgets     og build --publish of new en games (a pixel and a candy recipe; candy's
-//               theme declares CJK fallbacks) and a zh game: each boot
-//               download under BOOT_BUDGET; the en games ship no CJK face
-//               beyond the look's own text face, the zh game ships its
-//               NotoSansSC face
-//   vfx         og add vfx of every pack, each into a new game: the release
+//   budgets     og build --publish of new en and zh games: each boot
+//               download under BOOT_BUDGET; the en game ships no CJK face,
+//               the zh game ships its NotoSansSC face
+//   vfx         og apply (installPack kind vfx) of every pack, each into a new game: the release
 //               manifest's downloadable packs (from the channel) or, with
 //               --og, packages/vfx-packs/, and every bundled pack of kind vfx;
 //               then og check and og cook of that game
@@ -97,18 +95,14 @@ function platformerStep(e: Engine): void {
 
 function budgetsStep(e: Engine): void {
   const problems: string[] = [];
-  // Two recipes a game might write. The pixel type sets its text in Fusion Pixel, a face of @styles/cjk/ that also carries Latin: its own face, not a CJK fallback.
-  const pixel = '{"about":"Retro pixel.","color":{"source":"#257a2e","accent":"#ffd23d","neutral":"#6b3415","variant":"fidelity","tone":"light","neutralChroma":0.084},"shape":"pixel","type":"pixel","motion":"stepped","effects":"pixel-burst","sound":"chiptune","icons":"pixel","layout":"compact"}';
-  const candy = '{"about":"Glossy toy plastic.","color":{"source":"#e0185f","accent":"#ffd23a","neutral":"#5b3fb0","variant":"vibrant","tone":"light","neutralChroma":0.068},"shape":"round","type":"bubble","motion":"bouncy","effects":"sheen","sound":"cute","icons":"sticker","density":"touch","layout":"centered"}';
-  const cases = [["en-pixel", "en", pixel, /FusionPixel12-/], ["en-candy", "en", candy, null], ["zh", "zh", candy, null]] as const;
-  for (const [name, lang, recipe, textFace] of cases) {
+  const cases = [["en", "en"], ["zh", "zh"]] as const;
+  for (const [name, lang] of cases) {
     run(e, [...e.og, "create", name, "--name", name, ...(e.release ? ["--engine", e.version] : []), "--lang", lang, "--no-prompt"], e.work);
     const game = join(e.work, name);
-    run(e, [...e.og, "add", "style", "ui", "--value", recipe, "--activate"], game);
     const built = run(e, [...e.og, "build", ".", "--publish", "--json"], game).stdout.trim().split("\n").at(-1)!;
     const b = JSON.parse(built) as { files: Array<{ path: string; bytes: number }>; fontPreloads?: Array<{ path: string }>; downloads: { boot: { single: { compressed: number } } } };
     const boot = b.downloads.boot.single.compressed;
-    const isCjk = (path: string) => CJK_FACE.test(path) && !textFace?.test(path);
+    const isCjk = (path: string) => CJK_FACE.test(path);
     const cjk = b.files.filter((f) => isCjk(f.path));
     log(`   ${name}: boot ${boot} B (brotli-11), CJK faces ${cjk.map((f) => `${f.path} ${f.bytes} B`).join(", ") || "none"}`);
     if (boot > BOOT_BUDGET) problems.push(`${name}: the boot download is ${boot} B, over ${BOOT_BUDGET}`);
@@ -128,21 +122,22 @@ function vfxStep(e: Engine): void {
     if (existsSync(m) && (JSON.parse(readFileSync(m, "utf8")) as { kind?: string }).kind === "vfx") packs.push(name);
   }
   if (e.release) {
-    // The downloadable packs the release lists; og add vfx fetches each from the channel and verifies it.
+    // The downloadable packs the release lists; og apply (installPack) fetches each from the channel and verifies it.
     const manifest = JSON.parse(readFileSync(join(e.from!, "manifest.json"), "utf8")) as { vfx?: Record<string, unknown> };
     packs.push(...Object.keys(manifest.vfx ?? {}).sort());
   } else {
     const dir = join(REPO, "packages", "vfx-packs");
     for (const name of readdirSync(dir).sort()) if (existsSync(join(dir, name, "extension.json"))) packs.push(join(dir, name));
   }
-  // A game of its own per pack: og add cooks the whole game, so packs added one after another grow slower each time.
+  // A game of its own per pack: og apply cooks the whole game, so packs added one after another grow slower each time.
   const failed: string[] = [];
   for (const pack of packs) {
     const name = `vfx-${pack.split(/[\\/]/).at(-1)}`;
     try {
       run(e, [...e.og, "create", name, "--name", name, ...(e.release ? ["--engine", e.version] : []), "--no-prompt"], e.work);
       const game = join(e.work, name);
-      run(e, [...e.og, "add", "vfx", pack, "--project", "."], game);
+      const req = JSON.stringify({ ops: [{ op: "installPack", kind: "vfx", pack }] });
+      run(e, [...e.og, "apply", "--input", req, "--project", "."], game);
       run(e, [...e.og, "check", "."], game);
       run(e, [...e.og, "cook", "."], game);
       rmSync(game, { recursive: true, force: true });

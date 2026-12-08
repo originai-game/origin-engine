@@ -27,7 +27,7 @@
 //! The run is `-p <config> --noEmit --pretty false --checkers N` in the
 //! project directory, with compiler-owned incremental state under `.og/check`
 //! when available. A per-config file lock serializes its readers/writers;
-//! `OG_SESSION=0` and the cancellable dev checks stay stateless.
+//! cancellable dev checks stay stateless.
 //! N is `min(4, cores)` unless `--checkers` or `OG_CHECKERS` say otherwise.
 //! Exit status 0 is clean; 1 to 4 is a finished check whose
 //! diagnostics are on stdout; anything else, a signal, or a non-zero
@@ -288,7 +288,7 @@ fn project_dirs(p: &Project) -> Vec<PathBuf> {
 
 /// Full project code + content contract suite shared by `og check`, `og dev`,
 /// `og run`, `og test` and `og build` so dev reloads never silently diverge
-/// from the static gate (`OG9101`–`OG9120`).
+/// from the static gate (`OG9101`–`OG9122`).
 pub fn run_incremental(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
     project_contracts(p, report)
 }

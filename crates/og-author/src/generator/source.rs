@@ -235,6 +235,68 @@ impl Source {
         })
     }
 
+    /// Resolve a `file.table` row's field by literal row `id` into an RFC 6901
+    /// JSON Pointer (`/rows/<index>/values/<field>`). Refuses computed `rows`
+    /// arrays, non-literal row objects/IDs, duplicate IDs, or missing rows with
+    /// exact source locations.
+    pub fn table_row_field_pointer(&self, row_id: &str, field: &str) -> Result<String, Diagnostic> {
+        let escaped_field = field.replace('~', "~0").replace('/', "~1");
+        self.with_root("/rows", |root, _, kind, references| {
+            if kind != Some("table") {
+                return Err(fail(
+                    "invalid-source",
+                    root.span(),
+                    "expected a `file.table(...)` declaration",
+                ));
+            }
+            let Expression::ObjectExpression(obj) = root.get_inner_expression() else {
+                return Err(computed(root.span()));
+            };
+            let props = properties(obj)?;
+            let Some(rows_prop) = props.get("rows") else {
+                return Err(fail("missing-row", obj.span, "table has no `rows` array"));
+            };
+            let Expression::ArrayExpression(array) = rows_prop.value.get_inner_expression() else {
+                return Err(computed(rows_prop.value.span()));
+            };
+            let mut matched: Option<(usize, Span)> = None;
+            for (index, element) in array.elements.iter().enumerate() {
+                let Some(expr) = element.as_expression() else {
+                    return Err(computed(element.span()));
+                };
+                let Expression::ObjectExpression(row_obj) = expr.get_inner_expression() else {
+                    return Err(computed(expr.span()));
+                };
+                let row_props = properties(row_obj)?;
+                let Some(id_prop) = row_props.get("id") else {
+                    return Err(computed(row_obj.span));
+                };
+                let id_val = literal(&id_prop.value, references)?;
+                let Some(id_str) = id_val.as_str() else {
+                    return Err(computed(id_prop.value.span()));
+                };
+                if id_str == row_id {
+                    if matched.is_some() {
+                        return Err(fail(
+                            "duplicate-row",
+                            row_obj.span,
+                            format!("table has more than one row with id '{row_id}'"),
+                        ));
+                    }
+                    matched = Some((index, row_obj.span));
+                }
+            }
+            let Some((index, _)) = matched else {
+                return Err(fail(
+                    "missing-row",
+                    array.span,
+                    format!("table has no literal row with id '{row_id}'"),
+                ));
+            };
+            Ok(format!("/rows/{index}/values/{escaped_field}"))
+        })
+    }
+
     /// Map many evaluated paths in one parse/tree walk. A computed/ambiguous
     /// ancestor supplies its expression span, never a claim of writability or
     /// an invented location in an imported helper. Does not decode literals.
@@ -1074,4 +1136,66 @@ fn single_quoted(json: &str) -> String {
     }
     out.push('\'');
     out
+}
+
+#[cfg(test)]
+mod table_row_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn table_row_field_pointer_locates_and_patches_literal_row() {
+        let src = r#"import { file } from "@origingame/engine/author";
+export default file.table({
+  record: "Enemy",
+  rows: [
+    { id: "slime", values: { hp: 30, damage: 5 } },
+    { id: "goblin", values: { hp: 60, damage: 12 } },
+  ],
+});
+"#;
+        let source = Source::new("content/enemies.ts", src);
+        let ptr = source
+            .table_row_field_pointer("goblin", "hp")
+            .expect("pointer");
+        assert_eq!(ptr, "/rows/1/values/hp");
+        let old = source.field(&ptr).expect("field");
+        assert_eq!(old.value, Some(json!(60.0)));
+        let patched = source
+            .patch(
+                src,
+                &[Edit {
+                    path: ptr,
+                    expected: old.value,
+                    value: json!(75),
+                }],
+            )
+            .expect("patch");
+        assert!(patched.contains("hp: 75"));
+        assert!(patched.contains("hp: 30"));
+    }
+
+    #[test]
+    fn table_row_field_pointer_reports_missing_and_computed_rows() {
+        let missing = Source::new(
+            "content/enemies.ts",
+            r#"import { file } from "@origingame/engine/author";
+export default file.table({ record: "Enemy", rows: [{ id: "slime", values: { hp: 30 } }] });"#,
+        );
+        let err = missing
+            .table_row_field_pointer("boss", "hp")
+            .expect_err("missing row");
+        assert_eq!(err.code, "missing-row");
+
+        let computed = Source::new(
+            "content/enemies.ts",
+            r#"import { file } from "@origingame/engine/author";
+const rows = [{ id: "slime", values: { hp: 30 } }];
+export default file.table({ record: "Enemy", rows });"#,
+        );
+        let err = computed
+            .table_row_field_pointer("slime", "hp")
+            .expect_err("computed rows");
+        assert_eq!(err.code, "computed-source");
+    }
 }

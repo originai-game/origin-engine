@@ -26,6 +26,37 @@ use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+#[cfg(not(feature = "publish"))]
+struct RuntimeTableProbe {
+    engine: u32,
+}
+
+#[cfg(not(feature = "publish"))]
+impl og_probe::TableProbe for RuntimeTableProbe {
+    fn tables(&self, _world: &World) -> Result<og_probe::protocol::TablesResult, String> {
+        let eng = engine(self.engine)?;
+        Ok(crate::bind::table::probe_tables(&eng))
+    }
+
+    fn table_get(
+        &self,
+        _world: &World,
+        params: &og_probe::protocol::TableGetParams,
+    ) -> Result<og_probe::protocol::TableGetResult, String> {
+        let eng = engine(self.engine)?;
+        crate::bind::table::probe_table_get(&eng, params)
+    }
+
+    fn table_patch(
+        &self,
+        _world: &World,
+        params: &og_probe::protocol::TablePatchParams,
+    ) -> Result<og_probe::protocol::TablePatchResult, String> {
+        let eng = engine(self.engine)?;
+        crate::bind::table::probe_table_patch(&eng, params)
+    }
+}
+
 /// The probe's renderer hook: the frame of the world as handed in, drawn
 /// offscreen through the host's backend.
 pub(crate) struct RuntimeCapture {
@@ -69,9 +100,15 @@ impl Capture for RuntimeCapture {
                 }
             });
         }
-        self.render
+        let id = self
+            .render
             .try_borrow_mut()
-            .map_or(0, |mut rs| crate::present::presentation::save(&mut rs))
+            .map_or(0, |mut rs| crate::present::presentation::save(&mut rs));
+        #[cfg(not(feature = "publish"))]
+        if let Ok(eng) = engine(self.engine) {
+            crate::bind::table::checkpoint(&eng, id);
+        }
+        id
     }
 
     fn validate_restore(&self, state: u64) -> og_core::Result<()> {
@@ -89,6 +126,10 @@ impl Capture for RuntimeCapture {
         }
         if let Ok(mut rs) = self.render.try_borrow_mut() {
             crate::present::presentation::restore(&mut rs, state);
+        }
+        #[cfg(not(feature = "publish"))]
+        if let Ok(eng) = engine(self.engine) {
+            crate::bind::table::restore(&eng, state);
         }
     }
 
@@ -762,6 +803,8 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
     probe.set_seam5_facts(Box::new(crate::author::seam5::RuntimeSeam5Facts {
         engine: id,
     }));
+    #[cfg(not(feature = "publish"))]
+    probe.set_table_probe(Box::new(RuntimeTableProbe { engine: id }));
     // expect:frame: its reference, a path in the project, read through the
     // host (from disk natively; a web host has only the files it fetched).
     #[cfg(not(feature = "publish"))]

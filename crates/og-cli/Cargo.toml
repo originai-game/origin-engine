@@ -16,7 +16,8 @@ og-anim = { path = "../og-anim" }
 og-api = { path = "../og-api" }
 og-idl = { path = "../og-idl" }
 og-i18n = { path = "../og-i18n" }
-og-core = { path = "../og-core" }
+og-core = { path = "../og-core", features = ["source"] }
+og-author = { path = "../og-author" }
 og-build-id = { path = "../og-build-id" }
 og-cook = { path = "../og-cook" }
 # Model processing, inspection, preview, baking and export kernels and file formats.
@@ -32,13 +33,12 @@ glam = { workspace = true }
 og-net = { path = "../og-net", features = ["ws"] }
 # `og world-server` and its load test (docs/design.md §2.12).
 og-shared = { path = "../og-shared", features = ["server"] }
-tokio = { version = "1.53", features = ["rt-multi-thread", "signal", "time"] }
+tokio = { version = "1.53", features = ["rt-multi-thread", "signal", "sync", "time"] }
 image = { workspace = true }
 gltf = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
-# `og add style` starts a new style from the prototype's palette and radii.
 # `og check`'s class check over a game's TSX.
 og-ui = { path = "../og-ui" }
 nsh-jsx = { path = "../../third_party/nsh-jsx" }
@@ -48,9 +48,12 @@ og-probe = { path = "../og-probe", default-features = false }
 oxc_allocator = "=0.157.0"
 oxc_ast = "=0.157.0"
 oxc_ast_visit = "=0.157.0"
+oxc_codegen = "=0.157.0"
 oxc_parser = "=0.157.0"
 oxc_semantic = "=0.157.0"
 oxc_span = "=0.157.0"
+oxc_transformer = "=0.157.0"
+rquickjs = { version = "=0.14.0", features = ["loader"] }
 
 [dev-dependencies]
 hound = "3.5.1"

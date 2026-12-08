@@ -182,8 +182,6 @@ if (import.meta.main) {
       OG_PLAYTEST_ROOT: root ? resolve(root) : "",
       OG_PLAYTEST_OUT: out,
       OG_PLAYTEST_RESULT: results,
-      OG_PLAYTEST_SESSION_SOCKET: opt("--session-socket") ?? "",
-      OG_PLAYTEST_SESSION_BUILD: opt("--session-build") ?? "",
     },
     stdin: "ignore",
     stdout: "pipe",

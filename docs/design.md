@@ -100,5 +100,7 @@ The engine's shell owns the page ([web export](web-export.md)).
 
 ## 5. Executors
 
-[`og-cli/src/spec.rs`](../crates/og-cli/src/spec.rs) owns commands, help and
-MCP schemas.
+[`og-cli/src/action`](../crates/og-cli/src/action/mod.rs) owns typed CLI
+actions, help and runtime schemas; [`og-cli/src/commands/mcp.rs`](../crates/og-cli/src/commands/mcp.rs)
+and [`og-cli/src/codemode`](../crates/og-cli/src/codemode/mod.rs) own the
+5-tool MCP surface and Rust Code Mode sandbox.

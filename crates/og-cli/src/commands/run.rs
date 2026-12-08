@@ -400,18 +400,6 @@ pub fn run(args: &[&str]) -> ExitCode {
     if a.gpu_serial {
         cmd.env("OG_GPU_SERIAL", "1");
     }
-    // A profile or a serial GPU is this run's own process's, never the
-    // resident host's.
-    if a.profile.is_none() && !a.gpu_serial {
-        match crate::session::try_run(&p.root, &package, &cmd) {
-            Ok(Some(code)) => return code,
-            Ok(None) => {}
-            Err(error) => {
-                eprintln!("og run: {error}");
-                return ExitCode::FAILURE;
-            }
-        }
-    }
     let code = supervise(cmd, a.port.is_some());
     if let Some(profile) = &a.profile
         && let Err(e) = profile_markdown(&package, profile)

@@ -43,6 +43,9 @@ pub const RUN_OPS: &[&str] = &[
     "frame_telemetry",
     "world_semantics",
     "listen",
+    "tables",
+    "table_get",
+    "table_patch",
 ];
 
 impl Probe {

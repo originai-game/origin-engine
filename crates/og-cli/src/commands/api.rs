@@ -121,7 +121,7 @@ fn api_gen(root: &Path, wiki: bool) -> ExitCode {
         }
     }
     if !wiki {
-        files.push(crate::spec::launcher_project_inputs());
+        files.push(crate::action::schema::launcher_project_inputs());
         match author_declarations() {
             Ok(file) => files.push(file),
             Err(e) => {
@@ -335,7 +335,7 @@ fn reference_pages(
         let path = format!("reference/vfx-{name}.md");
         index.push_str(&format!("- [`vfx:{name}`]({path})\n"));
         let mut body = format!(
-            "<!-- Generated from crates/og-api/api/ and checked effect pack catalogues by og api gen. -->\n\n<a id=\"vfx-{name}\"></a>\n### `vfx:{name}`\n\n{} {} pack. Install with `og add vfx {name}`; list effects with `og api list --kind vfx`.\n\n",
+            "<!-- Generated from crates/og-api/api/ and checked effect pack catalogues by og api gen. -->\n\n<a id=\"vfx-{name}\"></a>\n### `vfx:{name}`\n\n{} {} pack. Install via `og apply` (`installPack` kind `vfx`, pack `{name}`); list effects with `og api list --kind vfx`.\n\n",
             pack.manifest.description,
             if pack.bundled {
                 "Bundled"
@@ -364,7 +364,7 @@ fn reference_pages(
                         .join(", ")
                 })
                 .unwrap_or_default();
-            body.push_str(&format!("<a id=\"vfx-{}\"></a>\n### `base/vfx/{name}/{path}`\n\n{title}: {category} effect in the {name} pack ({keywords}). Install with `og add vfx {name}`, then preview with `og preview vfx base/vfx/{name}/{path} --no-cost`.\n\n", path.replace('/', "-")));
+            body.push_str(&format!("<a id=\"vfx-{}\"></a>\n### `base/vfx/{name}/{path}`\n\n{title}: {category} effect in the {name} pack ({keywords}). Install via `og apply` (`installPack` kind `vfx`, pack `{name}`), then preview with `og preview vfx base/vfx/{name}/{path} --no-cost`.\n\n", path.replace('/', "-")));
         }
         files.push(og_idl::Generated {
             path: format!("{}/{path}", og_idl::WIKI_DIR),

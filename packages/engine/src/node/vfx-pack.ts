@@ -1,8 +1,8 @@
 // A downloadable effect pack (docs/release.md §1, docs/art.md §3):
 // its archive `<version>/vfx/<name>.tar.gz` beside the engine archives,
 // listed in the version's signed SHA256SUMS and named in its manifest.json.
-// scripts/release-dist.ts writes the archives with `packArchive`; `og add vfx
-// <name>` runs this file to fetch one:
+// scripts/release-dist.ts writes the archives with `packArchive`; `og apply`
+// (`installPack` kind `vfx`) runs this file to fetch one:
 //
 //   bun src/node/vfx-pack.ts fetch <name> <engine version> <into>
 //
@@ -66,7 +66,7 @@ function fail(why: string): never {
 
 // ---------------------------------------------------------------- the archive
 
-/** The files a pack installs, sorted: what og add vfx copies (no hidden files, nothing under preview/); refuses links. */
+/** The files a pack installs, sorted: what `og apply` (`installPack` kind `vfx`) copies (no hidden files, nothing under preview/); refuses links. */
 export function packFiles(dir: string): string[] {
   const out: string[] = [];
   const walk = (rel: string) => {

@@ -124,8 +124,8 @@ fn every_member_answers_the_current_contract() {
     assert_eq!(hello["members"], json!(MEMBERS));
     assert_eq!(
         MEMBERS.len(),
-        51,
-        "og-probe members (read + 13 Seam 5 facts)"
+        54,
+        "og-probe members (read + 13 Seam 5 facts + 3 table RPCs)"
     );
     t.err("observe", json!({}), METHOD_NOT_FOUND);
     t.err("save_scene", json!({"write":true}), -32601);

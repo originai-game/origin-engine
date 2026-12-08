@@ -12,7 +12,7 @@ pub use og_audio::synth::{
     render, render_desc, render_layers, render_layers_f32,
 };
 
-/// A standalone declaration for `og add sfx`, using the same factory as hand authors.
+/// A standalone `file.sfx` declaration using the same factory as hand authors.
 pub fn preset_ts(name: &str, v: Variation) -> String {
     format!(
         "import {{ file }} from '@origingame/engine/author';\n\nexport default file.sfx({{\n  preset: {name:?},\n  seed: {},\n  pitch: {},\n  length: {},\n  volume: {},\n}});\n",

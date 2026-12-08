@@ -584,9 +584,7 @@ impl Checker {
     /// A cache is optional: read-only and bare temporary targets still check.
     fn incremental(&self, target: &Target) -> Option<(std::fs::File, PathBuf)> {
         use std::hash::{Hash, Hasher};
-        if std::env::var("OG_SESSION").as_deref() == Ok("0")
-            || !target.config.starts_with(&target.root)
-        {
+        if !target.config.starts_with(&target.root) {
             return None;
         }
         let mut hash = std::hash::DefaultHasher::new();

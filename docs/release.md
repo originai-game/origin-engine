@@ -135,7 +135,7 @@ through `og-repro-rustc`, so its bytes do not depend on the build host. The
    ([`tests/acceptance/run.ts`](../tests/acceptance/run.ts), whose header
    lists its assertions; `--og <path>` runs it on a dev engine): a pixel
    platformer's cooked tiles, ray-probed collision and layered og.Vfx, boot
-   budgets and CJK fonts of en and zh publish builds, `og add vfx` of every
+   budgets and CJK fonts of en and zh publish builds, `og apply` (`installPack` kind `vfx`) of every
    pack, and `og check` and `og cook` of every showcase/ project. On a
    [GPU host](ci.md#the-gpu-host), `bun tests/acceptance/frames.ts --from
    dist/release/<v> --version <v>` writes the platformer's and

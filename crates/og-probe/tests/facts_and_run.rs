@@ -173,7 +173,7 @@ fn query_paginates_more_than_256_entities_without_truncation() {
 
 #[test]
 fn seam5_rpcs_wait_until_capture_strip_and_33_op_run() {
-    assert_eq!(RUN_OPS.len(), 33);
+    assert_eq!(RUN_OPS.len(), 36);
     let mut h = build(7, true);
     h.probe.set_seam5_facts(Box::new(MockSeam5));
 
@@ -231,4 +231,97 @@ fn seam5_rpcs_wait_until_capture_strip_and_33_op_run() {
     // With stopOnFail: false, step 10 still executed after step 9 refused.
     assert_eq!(batch["results"].as_array().unwrap().len(), 10);
     assert_eq!(batch["results"][9]["value"], json!(100.0));
+}
+
+struct MockTableProbe(std::cell::RefCell<serde_json::Map<String, Value>>);
+
+impl og_probe::TableProbe for MockTableProbe {
+    fn tables(&self, _world: &World) -> Result<og_probe::protocol::TablesResult, String> {
+        Ok(og_probe::protocol::TablesResult {
+            tables: vec![og_probe::protocol::TableSummary {
+                path: "base/items".into(),
+                schema: "Item".into(),
+                row_count: 1,
+                rows: vec!["sword".into()],
+                fields: vec![og_probe::protocol::TableFieldMeta {
+                    name: "damage".into(),
+                    kind: "u32".into(),
+                    min: Some(1.0),
+                    max: Some(999.0),
+                    step: Some(1.0),
+                    tunable: true,
+                    unit: None,
+                    variants: Vec::new(),
+                    list: None,
+                }],
+            }],
+        })
+    }
+
+    fn table_get(
+        &self,
+        _world: &World,
+        params: &og_probe::protocol::TableGetParams,
+    ) -> Result<og_probe::protocol::TableGetResult, String> {
+        if params.table != "base/items" {
+            return Err(format!("unknown table {}", params.table));
+        }
+        let val = Value::Object(self.0.borrow().clone());
+        Ok(og_probe::protocol::TableGetResult {
+            table: "base/items".into(),
+            schema: "Item".into(),
+            row: Some(og_probe::protocol::TableRowEntry {
+                id: "sword".into(),
+                handle: 42,
+                values: val,
+            }),
+            rows: Vec::new(),
+            next_cursor: None,
+        })
+    }
+
+    fn table_patch(
+        &self,
+        _world: &World,
+        params: &og_probe::protocol::TablePatchParams,
+    ) -> Result<og_probe::protocol::TablePatchResult, String> {
+        let mut map = self.0.borrow_mut();
+        for (k, v) in &params.values {
+            map.insert(k.clone(), v.clone());
+        }
+        Ok(og_probe::protocol::TablePatchResult {
+            ok: true,
+            table: params.table.clone(),
+            row: params.row.clone(),
+            handle: 42,
+            values: Value::Object(map.clone()),
+        })
+    }
+}
+
+#[test]
+fn table_probe_rpcs_list_read_and_patch() {
+    let mut h = build(9, false);
+    let mut init = serde_json::Map::new();
+    init.insert("damage".into(), json!(12));
+    h.probe
+        .set_table_probe(Box::new(MockTableProbe(std::cell::RefCell::new(init))));
+    let listed = h.result("tables", json!({}));
+    assert_eq!(listed["tables"][0]["path"], json!("base/items"));
+    let got = h.result(
+        "table_get",
+        json!({ "table": "base/items", "row": "sword" }),
+    );
+    assert_eq!(got["row"]["values"]["damage"], json!(12));
+    let patched = h.result(
+        "table_patch",
+        json!({ "table": "base/items", "row": "sword", "values": { "damage": 25 } }),
+    );
+    assert_eq!(patched["ok"], json!(true));
+    assert_eq!(patched["values"]["damage"], json!(25));
+    let after = h.result(
+        "table_get",
+        json!({ "table": "base/items", "row": "sword" }),
+    );
+    assert_eq!(after["row"]["values"]["damage"], json!(25));
 }

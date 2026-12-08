@@ -125,6 +125,9 @@ pub const MEMBERS: &[&str] = &[
     "frame_telemetry",
     "world_semantics",
     "wait_until",
+    "tables",
+    "table_get",
+    "table_patch",
 ];
 
 /// The player-facing members a `publish` build keeps.
@@ -465,6 +468,8 @@ impl Probe {
                 register: None,
                 #[cfg(not(feature = "publish"))]
                 seam5: None,
+                #[cfg(not(feature = "publish"))]
+                table_probe: None,
             },
             names: Names,
             checks: state::Checks {
@@ -557,6 +562,12 @@ impl Probe {
     #[cfg(not(feature = "publish"))]
     pub fn set_seam5_facts(&mut self, seam5: Box<dyn crate::seam5_hooks::Seam5Facts>) {
         self.host.seam5 = Some(seam5);
+    }
+
+    /// Dev-only runtime data-table provider (`tables`, `table_get`, `table_patch`).
+    #[cfg(not(feature = "publish"))]
+    pub fn set_table_probe(&mut self, provider: Box<dyn crate::seam5_hooks::TableProbe>) {
+        self.host.table_probe = Some(provider);
     }
 
     /// Reads `expect:frame` references (project-relative paths).

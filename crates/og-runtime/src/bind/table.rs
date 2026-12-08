@@ -8,20 +8,21 @@ use og_core::table::{Table, row_handle};
 use og_ecs::World;
 use serde_json::{Map, Value};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 /// The column a TableRow field is declared with.
 const COLUMN: &str = "TableRow";
 
 /// One loaded table.
+#[derive(Clone)]
 struct Loaded {
     schema: String,
     /// Its rows in file order: id, handle and values as the schema reads them.
     rows: Vec<(String, u64, Arc<Value>)>,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Tables {
     by_path: BTreeMap<String, Loaded>,
     /// Every loaded row by handle: its table and index, across all tables.
@@ -30,9 +31,12 @@ struct Tables {
     loading: BTreeSet<String>,
 }
 
-/// og.table on one engine: the tables loaded into it.
+/// Maximum number of probe table checkpoints retained (matches `presentation::KEPT`).
+const CHECKPOINT_CAP: usize = 16;
+
+/// og.table on one engine: the tables loaded into it and probe checkpoints.
 #[derive(Default)]
-pub(crate) struct ModuleState(RefCell<Tables>);
+pub(crate) struct ModuleState(RefCell<Tables>, RefCell<VecDeque<(u64, Tables)>>);
 
 fn asset_id(path: &str) -> String {
     og_bundle::runtime::asset_id(path).to_string()
@@ -443,4 +447,218 @@ pub fn og_table_missing(world: u32) -> Vec<MissingRow> {
         Ok(out)
     })()
     .unwrap_or_default()
+}
+
+/// Snapshot the currently loaded runtime tables under checkpoint `id`.
+#[cfg(not(feature = "publish"))]
+pub(crate) fn checkpoint(eng: &Engine, id: u64) {
+    if id == 0 {
+        return;
+    }
+    let snap = eng.modules.table.0.borrow().clone();
+    let mut ring = eng.modules.table.1.borrow_mut();
+    if let Some(existing) = ring.iter_mut().find(|(k, _)| *k == id) {
+        existing.1 = snap;
+        return;
+    }
+    ring.push_back((id, snap));
+    while ring.len() > CHECKPOINT_CAP {
+        ring.pop_front();
+    }
+}
+
+/// Restore runtime tables from checkpoint `id` without consuming it (supports repeated loops).
+#[cfg(not(feature = "publish"))]
+pub(crate) fn restore(eng: &Engine, id: u64) {
+    if id == 0 {
+        return;
+    }
+    let found = eng
+        .modules
+        .table
+        .1
+        .borrow()
+        .iter()
+        .find(|(k, _)| *k == id)
+        .map(|(_, snap)| snap.clone());
+    if let Some(snap) = found {
+        *eng.modules.table.0.borrow_mut() = snap;
+    }
+}
+
+#[cfg(not(feature = "publish"))]
+fn project_row_fields(value: &Value, fields: Option<&[String]>) -> Value {
+    let Some(mask) = fields else {
+        return value.clone();
+    };
+    let Some(obj) = value.as_object() else {
+        return value.clone();
+    };
+    let mut out = Map::new();
+    for key in mask {
+        if let Some(v) = obj.get(key) {
+            out.insert(key.clone(), v.clone());
+        }
+    }
+    Value::Object(out)
+}
+
+#[cfg(not(feature = "publish"))]
+pub(crate) fn probe_tables(eng: &Engine) -> og_probe::protocol::TablesResult {
+    use og_probe::protocol::{TableFieldMeta, TableSummary, TablesResult};
+
+    let tb = eng.modules.table.0.borrow();
+    let state = eng.state.borrow();
+    let mut tables = Vec::with_capacity(tb.by_path.len());
+    for (path, loaded) in &tb.by_path {
+        let fields = state
+            .layouts
+            .get(&loaded.schema)
+            .map(|layout| {
+                layout
+                    .fields
+                    .iter()
+                    .map(|f| TableFieldMeta {
+                        name: f.name.clone(),
+                        kind: f.column.clone(),
+                        min: f.min,
+                        max: f.max,
+                        step: f.step,
+                        tunable: f.tunable,
+                        unit: f.unit.clone(),
+                        variants: f.variants.clone(),
+                        list: f.ty.list_of().map(|(_, n)| n as u32),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        tables.push(TableSummary {
+            path: path.clone(),
+            schema: loaded.schema.clone(),
+            row_count: loaded.rows.len(),
+            rows: loaded.rows.iter().map(|(id, _, _)| id.clone()).collect(),
+            fields,
+        });
+    }
+    TablesResult { tables }
+}
+
+#[cfg(not(feature = "publish"))]
+pub(crate) fn probe_table_get(
+    eng: &Engine,
+    params: &og_probe::protocol::TableGetParams,
+) -> Result<og_probe::protocol::TableGetResult, String> {
+    use og_probe::protocol::{TableGetResult, TableRowEntry};
+
+    let id = asset_id(&params.table);
+    let tb = eng.modules.table.0.borrow();
+    let loaded = tb
+        .by_path
+        .get(&id)
+        .ok_or_else(|| format!("table '{id}' is not loaded"))?;
+    let mask = params.fields.as_deref();
+    if let Some(row_id) = params.row.as_deref() {
+        let (r_id, handle, val) = loaded
+            .rows
+            .iter()
+            .find(|(r, _, _)| r == row_id)
+            .ok_or_else(|| format!("table '{id}' has no row '{row_id}'"))?;
+        return Ok(TableGetResult {
+            table: id,
+            schema: loaded.schema.clone(),
+            row: Some(TableRowEntry {
+                id: r_id.clone(),
+                handle: *handle,
+                values: project_row_fields(val, mask),
+            }),
+            rows: Vec::new(),
+            next_cursor: None,
+        });
+    }
+    let start = params.cursor.unwrap_or(0) as usize;
+    let limit = params.limit.unwrap_or(128).clamp(1, 1024) as usize;
+    let end = loaded.rows.len().min(start.saturating_add(limit));
+    let rows = if start >= loaded.rows.len() {
+        Vec::new()
+    } else {
+        loaded.rows[start..end]
+            .iter()
+            .map(|(r_id, handle, val)| TableRowEntry {
+                id: r_id.clone(),
+                handle: *handle,
+                values: project_row_fields(val, mask),
+            })
+            .collect()
+    };
+    let next_cursor = (end < loaded.rows.len()).then_some(end as u32);
+    Ok(TableGetResult {
+        table: id,
+        schema: loaded.schema.clone(),
+        row: None,
+        rows,
+        next_cursor,
+    })
+}
+
+#[cfg(not(feature = "publish"))]
+pub(crate) fn probe_table_patch(
+    eng: &Engine,
+    params: &og_probe::protocol::TablePatchParams,
+) -> Result<og_probe::protocol::TablePatchResult, String> {
+    use og_probe::protocol::TablePatchResult;
+
+    let id = asset_id(&params.table);
+    let (schema_name, row_index, handle, current) = {
+        let tb = eng.modules.table.0.borrow();
+        let loaded = tb
+            .by_path
+            .get(&id)
+            .ok_or_else(|| format!("table '{id}' is not loaded"))?;
+        let (idx, (_, handle, val)) = loaded
+            .rows
+            .iter()
+            .enumerate()
+            .find(|(_, (r, _, _))| r == &params.row)
+            .ok_or_else(|| format!("table '{id}' has no row '{}'", params.row))?;
+        (loaded.schema.clone(), idx, *handle, val.clone())
+    };
+    let layout = component(eng, &schema_name)?;
+    let mut merged = current
+        .as_object()
+        .cloned()
+        .ok_or_else(|| format!("{id}: row '{}' is not an object", params.row))?;
+    for (k, v) in &params.values {
+        if !layout.fields.iter().any(|f| f.name == *k) {
+            return Err(format!(
+                "{id}: row '{}': schema '{schema_name}' has no field '{k}'",
+                params.row
+            ));
+        }
+        merged.insert(k.clone(), v.clone());
+    }
+    let merged_val = Value::Object(merged);
+    layout
+        .check_ranges(&merged_val)
+        .map_err(|e| format!("{id}: row '{}': {e}", params.row))?;
+    let bytes = layout
+        .encode(None, Some(&merged_val))
+        .map_err(|e| format!("{id}: row '{}': {e}", params.row))?;
+    let canonical = Arc::new(layout.decode(&bytes));
+    let mut tb = eng.modules.table.0.borrow_mut();
+    let loaded = tb
+        .by_path
+        .get_mut(&id)
+        .ok_or_else(|| format!("table '{id}' was unloaded"))?;
+    let slot = loaded
+        .rows
+        .get_mut(row_index)
+        .ok_or_else(|| format!("table '{id}' row '{}' moved", params.row))?;
+    slot.2 = canonical.clone();
+    Ok(TablePatchResult {
+        ok: true,
+        table: id,
+        row: params.row.clone(),
+        handle,
+        values: (*canonical).clone(),
+    })
 }

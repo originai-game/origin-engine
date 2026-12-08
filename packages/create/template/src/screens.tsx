@@ -1,4 +1,4 @@
 import type { UiChild } from "@origingame/engine/ui";
 
-// Project-owned screens installed by `og add screen`.
+// Project-owned screen routes opened with showScreen(world, name).
 export default {} as Record<string, () => UiChild>;

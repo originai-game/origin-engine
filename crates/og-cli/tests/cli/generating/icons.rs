@@ -1,4 +1,20 @@
 use super::*;
+use std::io::{Read, Write};
+use std::net::TcpListener;
+
+fn copy_dir_all(src: &Path, dst: &Path) {
+    std::fs::create_dir_all(dst).unwrap();
+    for entry in std::fs::read_dir(src).unwrap() {
+        let entry = entry.unwrap();
+        let ty = entry.file_type().unwrap();
+        let target = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_all(&entry.path(), &target);
+        } else if ty.is_file() {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
 
 /// The public icon author/cook/load path preserves aliases and module ownership,
 /// refreshes external SVG inputs, and ships the default set without an OGT path.
@@ -111,6 +127,10 @@ fn typed_icons_load_module_svg_aliases_and_builtin_styles() {
     // A UI TSX project automatically pulls in the shared built-in icon atlas and fonts,
     // using the same VM and native baker as the game's own content.
     write("src/ui.tsx", "export function Hud() { return null; }\n");
+    write(
+        "src/main.ts",
+        "import { Hud } from './ui.tsx'; export default { ui: Hud };\n",
+    );
     for _ in 0..2 {
         let out = cook();
         assert!(out.status.success(), "{}", text(&out));
@@ -126,7 +146,12 @@ fn typed_icons_load_module_svg_aliases_and_builtin_styles() {
     // Installed styles can live in an arbitrarily named directory outside the
     // project. Both imported TS and native SVG inputs invalidate its checkpoint.
     let styles = TempDir::new("og-external-icon-styles");
+    copy_dir_all(
+        &repo().join("templates/styles/shared"),
+        &styles.join("shared"),
+    );
     let icons = styles.join("shared/icons");
+    let _ = std::fs::remove_dir_all(&icons);
     std::fs::create_dir_all(&icons).unwrap();
     std::fs::write(
         icons.join("game.ts"),
@@ -185,9 +210,12 @@ fn pinned_style_files_install_on_first_use() {
         "project.ts",
         "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'pinned',id:'pinned',entry:'src/main.ts'});",
     );
-    write("src/main.ts", "export default {};");
     write("src/ui.tsx", "export function Hud() { return null; }\n");
-    let face = repo().join("templates/styles/shared/InstrumentSans-Regular.ttf");
+    write(
+        "src/main.ts",
+        "import { Hud } from './ui.tsx'; export default { ui: Hud };\n",
+    );
+    let face = repo().join("templates/styles/shared/InstrumentSans[wdth,wght].ttf");
     let bytes = std::fs::read(&face).unwrap();
     let digest = Command::new("bun")
         .args(["-e", "console.log(require('node:crypto').createHash('sha256').update(require('node:fs').readFileSync(process.argv[1])).digest('hex'))"])
@@ -198,19 +226,37 @@ fn pinned_style_files_install_on_first_use() {
     assert_eq!(sha256.len(), 64, "{}", text(&digest));
     // The packed styles: the declaration without its font, and the listing.
     let styles = TempDir::new("og-pinned-style-engine");
-    std::fs::create_dir_all(styles.join("shared")).unwrap();
-    std::fs::copy(
-        repo().join("templates/styles/shared/InstrumentSans-Regular.ttf.ts"),
-        styles.join("shared/InstrumentSans-Regular.ttf.ts"),
-    )
-    .unwrap();
+    copy_dir_all(
+        &repo().join("templates/styles/shared"),
+        &styles.join("shared"),
+    );
+    std::fs::remove_file(styles.join("shared/InstrumentSans[wdth,wght].ttf")).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!(
+        "http://127.0.0.1:{}/InstrumentSans.ttf",
+        listener.local_addr().unwrap().port()
+    );
+    let served_bytes = bytes.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut stream = stream;
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                served_bytes.len()
+            );
+            let _ = stream.write_all(&served_bytes);
+        }
+    });
     let listing = |sha256: &str| {
         std::fs::write(
             styles.join("on-demand.json"),
             format!(
-                r#"{{"files":[{{"path":"shared/InstrumentSans-Regular.ttf","bytes":{},"sha256":"{sha256}","url":{:?}}}]}}"#,
+                r#"{{"files":[{{"path":"shared/InstrumentSans[wdth,wght].ttf","bytes":{},"sha256":"{sha256}","url":{:?}}}]}}"#,
                 bytes.len(),
-                face.to_string_lossy()
+                url
             ),
         )
         .unwrap();
@@ -242,7 +288,7 @@ fn pinned_style_files_install_on_first_use() {
         assert_eq!(std::fs::read(&installed).unwrap(), bytes);
         let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
         bundle
-            .load_font("@styles/shared/InstrumentSans-Regular.ttf")
+            .load_font("@styles/shared/InstrumentSans[wdth,wght].ttf")
             .unwrap();
     }
 }

@@ -17,7 +17,6 @@ declare const Bun: {
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(pkg, "..", "..");
-// Reuse the resident session across subcommands so repeated invocations skip cold host startup.
 const env = { ...process.env, OG_BIN: ogBin(), OG_ENGINE_PACKAGE: pkg, OG_RENDERER: "none" };
 let root = "";
 let game = "";

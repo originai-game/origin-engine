@@ -24,7 +24,6 @@ import { FrameUnchecked, PLAYTEST_CLOCK, type PlaytestAssertions, type PlaytestC
 import { loadNativeHost, native } from "./index.ts";
 import { decodePng } from "./png.ts";
 import { readProject } from "./project.ts";
-import { runInSession } from "./session-client.ts";
 import { type GameServerDef, type RunningGameServer, startGameServer } from "../server/index.ts";
 import { decodeWire } from "../runtime/wire.ts";
 import type { Result } from "../runtime/result.ts";
@@ -261,14 +260,6 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
     return summary;
   };
   const spawn = async (c: string[], what: string): Promise<Summary | null> => {
-    try {
-      const shared = await runInSession(c.slice(2), process.env.OG_PLAYTEST_SESSION_SOCKET, process.env.OG_PLAYTEST_SESSION_BUILD, undefined, "run", env);
-      if (shared) return summarise(shared.exitCode, shared.stdout, shared.stderr, what);
-    } catch (error) {
-      // A lost reply can follow persistent store writes. Never replay it alone.
-      failures.push(`${what}: ${error instanceof Error ? error.message : String(error)}`);
-      return null;
-    }
     const r = Bun.spawnSync(c, { env, stdout: "pipe", stderr: "pipe" });
     return summarise(r.exitCode, new TextDecoder().decode(r.stdout), new TextDecoder().decode(r.stderr), what);
   };

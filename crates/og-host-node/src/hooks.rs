@@ -1,7 +1,6 @@
 //! The runtime's hooks on this host: the JavaScript dispatcher, the
 //! retirement of handed-out column buffers, and files.
 
-use crate::resident;
 use crate::wire::{LIVE, NodeBytes, NodeFunction, env, ok};
 use napi::bindgen_prelude::{FromNapiValue, ToNapiValue};
 use napi::sys;
@@ -137,7 +136,7 @@ impl Hooks for NodeHooks {
     }
 
     fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
-        match std::fs::read(self.asset_file(path)) {
+        match std::fs::read(path) {
             Ok(bytes) => Fetch::Ready(bytes),
             Err(e) => Fetch::Failed(e.to_string()),
         }
@@ -146,9 +145,5 @@ impl Hooks for NodeHooks {
     /// A read here completes at once: nothing is ever on its way.
     fn fetching(&self, _path: &str) -> bool {
         false
-    }
-
-    fn asset_file(&self, path: &str) -> String {
-        resident::asset_file(path)
     }
 }

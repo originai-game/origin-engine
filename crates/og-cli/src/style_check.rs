@@ -155,31 +155,19 @@ pub fn opt_outs_of(report: &og_cook::Report) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The textures whose layout the cook keeps: those a 2D rig or a UI style
-/// names (true for a UI style's), read from their sources (the game's under assets/, a built-in
-/// style's from the engine).
-fn fixed_layouts(root: &Path, bundle: &Bundle) -> Vec<(String, bool)> {
+/// The textures whose layout the cook keeps: those a 2D rig names, read
+/// from their sources under assets/.
+fn fixed_layouts(root: &Path, bundle: &Bundle) -> Vec<String> {
     let assets = &bundle.manifest().assets;
     let mut out = Vec::new();
-    for a in assets
-        .iter()
-        .filter(|a| a.kind == "rig2d" || a.kind == "style")
-    {
-        let text = match og_cook::cook::look::styles()
-            .iter()
-            .find(|f| f.id() == a.source)
-        {
-            Some(f) => String::from_utf8_lossy(f.bytes()).to_string(),
-            None => {
-                std::fs::read_to_string(root.join("assets").join(&a.source)).unwrap_or_default()
-            }
-        };
+    for a in assets.iter().filter(|a| a.kind == "rig2d") {
+        let text = std::fs::read_to_string(root.join("assets").join(&a.source)).unwrap_or_default();
         let dir = a.source.rsplit_once('/').map_or("", |(d, _)| d);
         for t in assets.iter().filter(|t| t.kind == "texture") {
             let (tdir, name) = t.source.rsplit_once('/').unwrap_or(("", &t.source));
             let quoted = |n: &str| text.contains(&format!("\"{n}\""));
             if quoted(&t.source) || (tdir == dir && quoted(name)) {
-                out.push((t.source.clone(), a.kind == "style"));
+                out.push(t.source.clone());
             }
         }
     }
@@ -284,12 +272,8 @@ pub fn measure(
                 };
             let mut a = if sprite {
                 let cells = tiles.get(&o.id).map_or(&[][..], Vec::as_slice);
-                let layout = fixed.iter().find(|(f, _)| f == &o.id);
-                let mut a = judge_sprite(&c, &o.id, &img, lossy, layout.is_some(), cells);
-                if layout.is_some_and(|(_, ui)| *ui) {
-                    a.measures["ui"] = json!(true);
-                }
-                a
+                let layout = fixed.iter().any(|f| f == &o.id);
+                judge_sprite(&c, &o.id, &img, lossy, layout, cells)
             } else {
                 judge_texture(&c, &o.id, &img, t.is_pixel_art(), t.meta.levels, lossy)
             };

@@ -274,7 +274,7 @@ export function writeVfxArchives(dir: string, version: string, packs: string): R
     const m = JSON.parse(readFileSync(join(packs, name, "extension.json"), "utf8")) as { kind?: string; name?: string; version?: string; minEngine?: string };
     if (m.kind !== "vfx" || m.name !== name || !/^\d+\.\d+\.\d+$/.test(m.version ?? "")) throw new Error(`${join(packs, name)}/extension.json is not the vfx pack ${name} at an x.y.z version`);
     const bytes = packArchive(join(packs, name), name);
-    if (bytes.length > MAX_ARCHIVE) throw new Error(`${archivePath(name)} is ${bytes.length} bytes; og add vfx takes at most ${MAX_ARCHIVE}`);
+    if (bytes.length > MAX_ARCHIVE) throw new Error(`${archivePath(name)} is ${bytes.length} bytes; og apply (installPack) takes at most ${MAX_ARCHIVE}`);
     mkdirSync(join(dir, "vfx"), { recursive: true });
     writeFileSync(join(dir, archivePath(name)), bytes);
     out[name] = { url: `${DOWNLOADS}/${version}/${archivePath(name)}`, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length, version: m.version!, minEngine: m.minEngine ?? null };

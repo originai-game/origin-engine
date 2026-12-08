@@ -434,7 +434,7 @@ export function checkUiFacts(facts: UiFacts, cell: UiCell, opts: CheckOptions = 
         unit: "CSS px²",
         measured: `${r1(outside)} CSS px² outside the safe area (${safe.map(r1).join(", ")})`,
         prop: `${el.path}: insets / padding`,
-        fix: "inset with p-hud / p-safe or wrap the screen in <ScreenStage> / <HudStage>",
+        fix: "inset with p-hud / p-safe or wrap the screen in <SafeFrame>",
       });
     }
     const c = v.covered;
@@ -446,7 +446,7 @@ export function checkUiFacts(facts: UiFacts, cell: UiCell, opts: CheckOptions = 
           rect: under,
           measured: `${r1(under[2])}×${r1(under[3])} CSS px under shell covered rect ${c.map(r1).join(", ")}`,
           prop: `${el.path}: placement`,
-          fix: "inset with p-hud / p-safe (or <ScreenStage> / <HudStage>) to clear Viewport.covered",
+          fix: "inset with p-hud / p-safe (or <SafeFrame>) to clear Viewport.covered",
         });
       }
     }

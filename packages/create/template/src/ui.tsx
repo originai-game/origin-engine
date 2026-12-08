@@ -156,7 +156,7 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
           </Show>
           <Show when={open("settings")}>
             <View class={`${layer("settings")} flex-col items-center justify-center p-8 backdrop-blur-md bg-black/65`} modal focusGroup="stop" focusMemory onAction={{ back: () => sendCommand(world, "back") }}>
-              <View class="w-[520px] max-w-full flex-col gap-5 p-6 rounded-lg backdrop-blur-md bg-zinc-950/90 border border-white/15 shadow-overlay">
+              <View class="w-full max-w-[520px] flex-col gap-5 p-6 rounded-lg backdrop-blur-md bg-zinc-950/90 border border-white/15 shadow-overlay">
                 <Text role="heading" level={1} class="font-display text-2xl font-semibold text-zinc-50">{t("game.settings")}</Text>
                 <View class="flex-col gap-3">
                   {(["volume", "music", "effects"] as const).map((id) => (
@@ -169,7 +169,7 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
                   <View class="flex-row items-center justify-between gap-4">
                     <Text class="text-sm text-zinc-300">{t("game.language")}</Text>
                     <Select
-                      class="w-48"
+                      class="w-36"
                       value={settings().language}
                       options={gameConfig.lang.map((l) => ({ value: l, label: names[l] ?? l }))}
                       onValueChange={(v) => applySettings(world, { ...settings(), language: v })}

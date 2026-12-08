@@ -94,8 +94,9 @@ has the same word boundaries as authored text.
 
 ## 4. Shipped catalogue
 
-Built-ins are found with `og api find`; `og add ui` and `og add screen` copy
-them into the game as project-owned code. Full-screen layouts own their
+Built-ins are found with `og api find` and imported directly from
+`@origingame/engine/ui` or `@origingame/engine/ui/controls` (or authored as
+project-owned code in `src/ui/` and `src/screens.tsx`). Full-screen layouts own their
 safe-area padding; do not inset them again.
 
 A built-in is in the catalogue because many kinds of game need what it does,

@@ -9,6 +9,7 @@ export default file.strings({
     "game.paused": "Paused",
     "game.resume": "Resume",
     "game.settings": "Settings",
+    "game.defaults": "Defaults",
     "game.back": "Back",
     "game.quit": "Quit to Title",
     "game.general": "General",

@@ -120,7 +120,6 @@ export interface RunOutput {
 
 export interface RunControl {
   signal?: AbortSignal;
-  inputRoot?: string;
 }
 
 /** Runs sequentially in one host, destroying every run-owned resource on exit. */
@@ -266,10 +265,6 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     const addonStart = unixMs();
     loadNativeHost();
     const extras = native();
-    if (root && control.inputRoot) {
-      extras.og_node_input_root(root, control.inputRoot);
-      cleanup.push(() => extras.og_node_input_root(null, null));
-    }
     hostPhase("addon-load", addonStart);
     /** Takes the engine's spans (each where it ran) onto the trace; `last` waits for the GPU's frames in flight. */
     function takeTrace(engineId: number, last = false): void {
@@ -320,7 +315,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       abi.og_engine_trace(BEFORE_ENGINE, true);
       cleanup.push(() => abi.og_engine_trace(BEFORE_ENGINE, false));
     }
-    const project = readProject(projectFile ?? control.inputRoot ?? root)?.startup;
+    const project = readProject(projectFile ?? root)?.startup;
     if (sharedTokenFile !== undefined && shared === undefined) fail("--shared-token-file goes with --shared <ws://host:port/>");
     // A traced run that renders takes its --ticks one frame each: a trace is of the frames, and ticks advanced at once
     // draw none.
