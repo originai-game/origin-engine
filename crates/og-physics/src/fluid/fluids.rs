@@ -45,6 +45,7 @@ pub(super) fn fluid_set(
 /// alone or with the others of its group, as the 2D fluids are grouped:
 /// each set from its own particles, side by side on the lanes as
 /// [`soft`] steps the 2D ones.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn fluids3(
     scene: &Scene,
     settings: &Physics,
@@ -52,6 +53,7 @@ pub(super) fn fluids3(
     air: &og_env::air::Air,
     dt: f32,
     reactions: &Reactions,
+    handles: &Handles<'_>,
     sim: &mut Sim,
 ) {
     use crate::fluid::Fluid3State;
@@ -63,6 +65,7 @@ pub(super) fn fluids3(
     sim.fluids3.retain(|e, _| live.contains(e));
     let point_world = PointWorld {
         world: &sim.world,
+        handles: Some(handles),
         forces,
         air,
         surfaces: &[],

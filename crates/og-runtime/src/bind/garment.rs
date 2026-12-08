@@ -65,8 +65,8 @@ pub(crate) struct Garments {
 fn key_of(id: &str, mesh: u32) -> u64 {
     // FNV-1a: stable across hosts and runs.
     let mut h = og_core::hash::StableHasher::new();
-    // Rebuild saved authoring-space constraints with bind-space lengths.
-    h.write(b"bind-rest:1");
+    // Rebuild saved authoring-space constraints with quantized weld & manifold dedup.
+    h.write(b"bind-rest:2");
     h.write(id.as_bytes());
     h.write_u32(mesh);
     h.finish()
@@ -86,7 +86,8 @@ pub(crate) fn weld(
     if prims.is_empty() {
         return None;
     }
-    let mut at: BTreeMap<[u32; 3], u32> = BTreeMap::new();
+    let mut at: BTreeMap<[i64; 3], u32> = BTreeMap::new();
+    let mut seen_tris: std::collections::BTreeSet<[u32; 3]> = std::collections::BTreeSet::new();
     let mut rig = GarmentRig::default();
     let mut w = Weld {
         key: key_of(&info.id, mesh),
@@ -108,17 +109,28 @@ pub(crate) fn weld(
         let mut of = Vec::with_capacity(data.vertices.len());
         let mut side = Vec::with_capacity(data.vertices.len());
         for (v, vx) in data.vertices.iter().enumerate() {
-            let bits = vx.position.map(f32::to_bits);
+            // Quantize to 1e-5 m so floating-point seam jitter and -0.0 weld cleanly.
+            let key = vx.position.map(|x| (x * 1e5).round() as i64);
             let n = Vec3::from(vx.normal);
-            let k = *at.entry(bits).or_insert_with(|| {
-                rig.rest.push(Vec3::from(vx.position));
-                // Red times alpha: alpha keeps the garment's colours (an
-                // opaque material does not show it).
-                rig.freedom.push(vx.color[0] * vx.color[3]);
-                w.skin.push((stream.joints[v], stream.weights[v]));
-                w.normal.push(n);
-                rig.rest.len() as u32 - 1
-            });
+            // Red times alpha: alpha keeps the garment's colours (an
+            // opaque material does not show it).
+            let freedom = vx.color[0] * vx.color[3];
+            let k = match at.entry(key) {
+                std::collections::btree_map::Entry::Occupied(e) => {
+                    let k = *e.get();
+                    rig.freedom[k as usize] = rig.freedom[k as usize].min(freedom);
+                    k
+                }
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    let k = rig.rest.len() as u32;
+                    rig.rest.push(Vec3::from(vx.position));
+                    rig.freedom.push(freedom);
+                    w.skin.push((stream.joints[v], stream.weights[v]));
+                    w.normal.push(n);
+                    e.insert(k);
+                    k
+                }
+            };
             side.push(if n.dot(w.normal[k as usize]) < 0.0 {
                 -1.0
             } else {
@@ -128,8 +140,18 @@ pub(crate) fn weld(
         }
         for t in data.indices.as_chunks::<3>().0 {
             let get = |i: u32| of.get(i as usize).copied();
-            if let (Some(a), Some(b), Some(c)) = (get(t[0]), get(t[1]), get(t[2])) {
-                rig.triangles.push([a, b, c]);
+            if let (Some(a), Some(b), Some(c)) = (get(t[0]), get(t[1]), get(t[2]))
+                && a != b
+                && b != c
+                && c != a
+            {
+                // Deduplicate opposite-wound back-face triangles so two-sided
+                // garments keep a single-sheet manifold for bending constraints.
+                let mut canon = [a, b, c];
+                canon.sort_unstable();
+                if seen_tris.insert(canon) {
+                    rig.triangles.push([a, b, c]);
+                }
             }
         }
         w.point_of.push(of);

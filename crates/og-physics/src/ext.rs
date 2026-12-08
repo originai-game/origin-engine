@@ -10,7 +10,7 @@
 //! each one's joint) hold what the profiles do differently.
 
 use super::mover::Mover;
-use super::sim::Sim;
+use super::sim::{Handles, Sim};
 use super::{
     DIM, angvel, flat, heightfield_surface, joint_frame, pose, rp, surface_only, unangvel, unpose,
     unv, v,

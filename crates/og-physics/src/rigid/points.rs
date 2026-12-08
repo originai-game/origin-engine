@@ -43,6 +43,7 @@ pub(crate) fn apply_reactions(reactions: Reactions, bodies: &mut rp::RigidBodySe
 
 pub(crate) struct PointWorld<'a> {
     pub world: &'a rp::PhysicsWorld,
+    pub handles: Option<&'a Handles<'a>>,
     pub forces: &'a og_env::force::Forces,
     pub air: &'a og_env::air::Air,
     pub surfaces: &'a [(Entity, Vec3, WaterSurface)],
@@ -194,6 +195,19 @@ impl<'a> Near<'a> {
             entity,
         });
     }
+
+    fn dynamic_body(&self, entity: u64) -> Option<(rp::RigidBodyHandle, &rp::RigidBody)> {
+        if let Some(handles) = self.world.handles {
+            let &h = handles.get(&entity)?;
+            let rb = self.world.world.bodies.get(h)?;
+            return rb.is_dynamic().then_some((h, rb));
+        }
+        self.world
+            .world
+            .bodies
+            .iter()
+            .find(|(_, rb)| rb.user_data as u64 == entity && rb.is_dynamic())
+    }
 }
 
 /// Winding of a closed 2D polyline in its own plane, independent of edge
@@ -250,24 +264,13 @@ impl Solids for Near<'_> {
         ))
     }
     fn inverse_mass(&self, entity: u64) -> f32 {
-        self.world
-            .world
-            .bodies
-            .iter()
-            .find(|(_, rb)| rb.user_data as u64 == entity && rb.is_dynamic())
-            .map_or(0.0, |(_, rb)| {
-                let mass = rb.mass();
-                if mass > 0.0 { 1.0 / mass } else { 0.0 }
-            })
+        self.dynamic_body(entity).map_or(0.0, |(_, rb)| {
+            let mass = rb.mass();
+            if mass > 0.0 { 1.0 / mass } else { 0.0 }
+        })
     }
     fn reaction(&self, entity: u64, point: Vec3, impulse: Vec3, displacement: Vec3) {
-        if let Some((h, _)) = self
-            .world
-            .world
-            .bodies
-            .iter()
-            .find(|(_, rb)| rb.user_data as u64 == entity && rb.is_dynamic())
-        {
+        if let Some((h, _)) = self.dynamic_body(entity) {
             self.world
                 .reactions
                 .lock()

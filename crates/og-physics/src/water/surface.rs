@@ -55,6 +55,9 @@ impl SurfaceState {
 
     /// One of the grids at a world xz, bilinear; zero outside the square.
     fn sample(&self, grid: &[f32], centre: Vec3, x: f32, z: f32) -> f32 {
+        if !(self.size > 0.0 && self.size.is_finite()) {
+            return 0.0;
+        }
         let n = self.n();
         let cell = self.size / (n - 1) as f32;
         let u = (x - (centre.x - self.size * 0.5)) / cell;
@@ -78,11 +81,20 @@ impl SurfaceState {
         centre: Vec3,
         floaters: &[Floater],
     ) -> Vec<Crossing> {
+        let mut crossings = Vec::new();
+        if !(self.size > 0.0
+            && dt > 0.0
+            && w.depth > 0.0
+            && self.size.is_finite()
+            && dt.is_finite()
+            && w.depth.is_finite())
+        {
+            return crossings;
+        }
         let n = self.n();
         let cell = self.size / (n - 1) as f32;
         let half = self.size * 0.5;
         self.depth = w.depth;
-        let mut crossings = Vec::new();
         let mut seen = IdMap::new();
         for f in floaters {
             if f.max.x < centre.x - half
@@ -145,11 +157,21 @@ impl SurfaceState {
             }
         }
         self.under = seen;
-        // CFL substeps preserve the requested speed, including fine grids.
-        let c = w.wave_speed.max(0.0);
-        let steps = (2.0 * c * dt / cell).ceil().max(1.0) as u32;
+        // CFL substeps preserve the requested speed up to MAX_CFL_STEPS,
+        // capping effective wave speed so explicit updates never violate CFL.
+        const MAX_CFL_STEPS: u32 = 32;
+        let max_c = 0.5 * cell * MAX_CFL_STEPS as f32 / dt;
+        let c = if w.wave_speed.is_finite() {
+            w.wave_speed.max(0.0).min(max_c)
+        } else {
+            0.0
+        };
+        let steps = ((2.0 * c * dt / cell).ceil().max(1.0) as u32).min(MAX_CFL_STEPS);
         let sub_dt = dt / steps as f32;
         let k = c * c / (cell * cell) * sub_dt;
+        let base_damping = w.damping.max(0.0);
+        let sponge_damping = w.sponge_damping.max(0.0);
+        let interior_keep = og_core::math::exp(-base_damping * sub_dt);
         for _ in 0..steps {
             let h = &self.heights;
             for j in 0..n {
@@ -161,15 +183,12 @@ impl SurfaceState {
                     let down = h[(j + 1).min(n - 1) * n + i];
                     let lap = left + right + up + down - 4.0 * h[at];
                     let edge = i.min(j).min(n - 1 - i).min(n - 1 - j) as f32 * cell;
-                    let sponge = if w.sponge_width > 0.0 {
-                        (1.0 - edge / w.sponge_width).max(0.0)
+                    let keep = if w.sponge_width > 0.0 && edge < w.sponge_width {
+                        let sponge = 1.0 - edge / w.sponge_width;
+                        og_core::math::exp(-(base_damping + sponge_damping * sponge * sponge) * sub_dt)
                     } else {
-                        0.0
+                        interior_keep
                     };
-                    let keep = og_core::math::exp(
-                        -(w.damping.max(0.0) + w.sponge_damping.max(0.0) * sponge * sponge)
-                            * sub_dt,
-                    );
                     self.velocities[at] = (self.velocities[at] + lap * k) * keep;
                 }
             }
@@ -178,5 +197,35 @@ impl SurfaceState {
             }
         }
         crossings
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn surface_caps_cfl_substeps_and_handles_zero_size() {
+        let w_zero = WaterSurface {
+            resolution: 16,
+            size: 0.0,
+            depth: 2.0,
+            ..WaterSurface::default()
+        };
+        let mut state = SurfaceState::new(&w_zero);
+        let _ = state.step(&w_zero, 1.0 / 60.0, Vec3::ZERO, &[]);
+        assert_eq!(state.height_at(Vec3::ZERO, 0.0, 0.0), 0.0);
+
+        let w_fast = WaterSurface {
+            resolution: 32,
+            size: 1.0,
+            depth: 2.0,
+            wave_speed: 1e6,
+            ..WaterSurface::default()
+        };
+        let mut state = SurfaceState::new(&w_fast);
+        state.heights[16 * 32 + 16] = 0.25;
+        let _ = state.step(&w_fast, 1.0 / 60.0, Vec3::ZERO, &[]);
+        assert!(state.heights.iter().all(|h| h.is_finite() && h.abs() < 10.0));
     }
 }

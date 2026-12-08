@@ -518,10 +518,19 @@ pub(crate) fn ragdolls(
     scene: &crate::gather::Scene,
     dt: f32,
     sim: &mut Sim,
+    handles: &sim::Handles<'_>,
     shared: &Shared,
     out: &mut crate::StepOut,
 ) -> Result<()> {
-    ragdoll::ragdolls(scene, dt, sim, &shared.rigs, &shared.ragdoll_targets, out)
+    ragdoll::ragdolls(
+        scene,
+        dt,
+        sim,
+        handles,
+        &shared.rigs,
+        &shared.ragdoll_targets,
+        out,
+    )
 }
 
 #[allow(clippy::duplicate_mod)]
@@ -653,6 +662,7 @@ mod tests {
     ) -> ext::PointWorld<'a> {
         ext::PointWorld {
             world,
+            handles: None,
             forces,
             air,
             surfaces: &[],

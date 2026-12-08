@@ -8,7 +8,7 @@
 
 use crate::MeshDesc;
 use crate::schema::{SOFT_BOX, SOFT_MESH, SoftBody};
-use crate::xpbd::{Solids, link};
+use crate::xpbd::{ScratchCell, Solids, link};
 use og_core::glam::{Quat, Vec3};
 use og_core::{Error, ErrorKind, Result};
 use serde::{Deserialize, Serialize};
@@ -50,6 +50,16 @@ impl SoftKey {
     }
 }
 
+#[derive(Debug, Default)]
+struct SoftScratch {
+    w: Vec<f32>,
+    grads: Vec<Vec3>,
+    before: Vec<Vec3>,
+    edge_lambda: Vec<f32>,
+    tetra_lambda: Vec<f32>,
+    rest_tet_volumes: Vec<f32>,
+}
+
 /// A soft volume's points as the last step left them, and the surface they
 /// were built as.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -70,6 +80,8 @@ pub(crate) struct SoftState {
     /// The volume (2D: area) at rest.
     pub rest_volume: f32,
     flat: bool,
+    #[serde(skip)]
+    scratch: ScratchCell<SoftScratch>,
 }
 
 /// The midpoint of edge (a, b) of an icosphere being divided, made once.
@@ -194,7 +206,7 @@ fn welded(mesh: &MeshDesc) -> (Vec<Vec3>, Vec<[u32; 3]>) {
         .iter()
         .map(|p| {
             *index
-                .entry(p.to_array().map(f32::to_bits))
+                .entry(p.to_array().map(|x| if x == 0.0 { 0.0f32.to_bits() } else { x.to_bits() }))
                 .or_insert_with(|| {
                     points.push(*p);
                     points.len() as u32 - 1
@@ -375,6 +387,7 @@ impl SoftState {
             edges,
             rest_volume,
             flat,
+            scratch: ScratchCell::default(),
         })
     }
 
@@ -443,32 +456,48 @@ impl SoftState {
             0.0
         };
         let thickness = soft.thickness.max(0.0);
-        let mut w: Vec<f32> = self
-            .inv_mass
-            .iter()
-            .map(|&w| {
-                if soft.density > 0.0 {
-                    w / soft.density
-                } else {
-                    0.0
-                }
-            })
-            .collect();
-        for &i in &self.pinned {
-            w[i as usize] = 0.0;
+        let mut scratch = std::mem::take(&mut self.scratch.0);
+        scratch.w.clear();
+        scratch.w.reserve(n);
+        for &inv_m in &self.inv_mass {
+            scratch.w.push(if soft.density > 0.0 {
+                inv_m / soft.density
+            } else {
+                0.0
+            });
         }
-        let mut grads = vec![Vec3::ZERO; n];
+        for &i in &self.pinned {
+            scratch.w[i as usize] = 0.0;
+        }
+        let sum_w: f32 = scratch.w.iter().copied().sum();
+        let use_tetra = !flat && soft.tetra_stiffness > 0.0 && soft.pressure > 0.0;
+        if use_tetra && scratch.rest_tet_volumes.len() != self.triangles.len() {
+            let rest_center = centroid(&self.rest);
+            scratch.rest_tet_volumes.clear();
+            scratch.rest_tet_volumes.reserve(self.triangles.len());
+            for ids in &self.triangles {
+                let [ra, rb, rc] = ids.map(|i| self.rest[i as usize] - rest_center);
+                scratch.rest_tet_volumes.push(ra.dot(rb.cross(rc)) / 6.0);
+            }
+        }
+        scratch.grads.clear();
+        scratch.grads.resize(n, Vec3::ZERO);
         for _ in 0..substeps {
-            let before = self.points.clone();
-            let mut edge_lambda = vec![0.0; self.edges.len()];
+            scratch.before.clear();
+            scratch.before.extend_from_slice(&self.points);
+            scratch.edge_lambda.clear();
+            scratch.edge_lambda.resize(self.edges.len(), 0.0);
             let mut volume_lambda = 0.0;
-            let mut tetra_lambda = vec![0.0; self.triangles.len()];
+            if use_tetra {
+                scratch.tetra_lambda.clear();
+                scratch.tetra_lambda.resize(self.triangles.len(), 0.0);
+            }
+            for &pin in &self.pinned {
+                let i = pin as usize;
+                self.points[i] = origin + rotation * self.rest[i];
+            }
             for i in 0..n {
-                if self.pinned.binary_search(&(i as u32)).is_ok() {
-                    self.points[i] = origin + rotation * self.rest[i];
-                    continue;
-                }
-                if w[i] == 0.0 {
+                if scratch.w[i] == 0.0 {
                     continue;
                 }
                 self.velocities[i] = self.velocities[i] * keep
@@ -502,10 +531,10 @@ impl SoftState {
                             a,
                             b,
                             rest,
-                            (w[a], w[b]),
+                            (scratch.w[a], scratch.w[b]),
                             stiffness,
                             ds,
-                            &mut edge_lambda[k],
+                            &mut scratch.edge_lambda[k],
                         );
                     }
                 }
@@ -515,29 +544,37 @@ impl SoftState {
                         volume_stiffness,
                         ds,
                         &mut volume_lambda,
-                        &w,
-                        &mut grads,
+                        &scratch.w,
+                        &mut scratch.grads,
                     );
                 }
-                if !flat && soft.tetra_stiffness > 0.0 && soft.pressure > 0.0 {
-                    self.restore_tetrahedra(soft, ds, &w, &mut tetra_lambda);
+                if use_tetra {
+                    self.restore_tetrahedra(
+                        soft,
+                        ds,
+                        &scratch.w,
+                        sum_w,
+                        &scratch.rest_tet_volumes,
+                        &mut scratch.tetra_lambda,
+                    );
                 }
             }
             for i in 0..n {
-                self.velocities[i] = (self.points[i] - before[i]) / ds;
-                if w[i] > 0.0 && thickness > 0.0 {
+                self.velocities[i] = (self.points[i] - scratch.before[i]) / ds;
+                if scratch.w[i] > 0.0 && thickness > 0.0 {
                     solids.collide_point(
                         &mut self.points[i],
                         &mut self.velocities[i],
                         thickness,
                         soft.friction.clamp(0.0, 1.0),
-                        1.0 / w[i],
+                        1.0 / scratch.w[i],
                         ds,
                     );
                     self.points[i] = planar(self.points[i]);
                 }
             }
         }
+        self.scratch.0 = scratch;
     }
 
     /// One pass of the volume constraint (Müller et al. 2007): every point
@@ -590,45 +627,62 @@ impl SoftState {
     }
 
     /// Hydrostatic Neo-Hookean energy (J - 1)^2 over the centroid fan.
-    /// The virtual centroid's gradient is distributed over every vertex,
-    /// so it is not an immovable world-space anchor.
-    fn restore_tetrahedra(&mut self, soft: &SoftBody, h: f32, w: &[f32], lambda: &mut [f32]) {
-        let rest_center = centroid(&self.rest);
+    /// The virtual centroid's gradient is distributed over every vertex via
+    /// deferred `global_shift`, keeping the pass exact in O(T + N) time.
+    fn restore_tetrahedra(
+        &mut self,
+        soft: &SoftBody,
+        h: f32,
+        w: &[f32],
+        sum_w: f32,
+        rest_volumes: &[f32],
+        lambda: &mut [f32],
+    ) {
         let n = self.points.len();
+        if n == 0 {
+            return;
+        }
+        let inv_n = 1.0 / n as f32;
+        let anchor = self.points[0];
+        let mut local_offset_sum = self
+            .points
+            .iter()
+            .fold(Vec3::ZERO, |s, p| s + (*p - anchor));
+        let mut global_shift = Vec3::ZERO;
         for (k, ids) in self.triangles.iter().enumerate() {
-            let ids = ids.map(|i| i as usize);
-            let [ra, rb, rc] = ids.map(|i| self.rest[i] - rest_center);
-            let rest = ra.dot(rb.cross(rc)) / 6.0;
+            let rest = rest_volumes[k];
             if rest.abs() < 1e-12 {
                 continue;
             }
-            let center = centroid(&self.points);
-            let [a, b, c] = ids.map(|i| self.points[i] - center);
+            let ids = ids.map(|i| i as usize);
+            let center = anchor + (local_offset_sum + global_shift * sum_w) * inv_n;
+            let [a, b, c] = ids.map(|i| self.points[i] + global_shift * w[i] - center);
             let volume = a.dot(b.cross(c)) / 6.0;
+            let inv_6rest = 1.0 / (6.0 * rest);
             let gradients = [
-                b.cross(c) / (6.0 * rest),
-                c.cross(a) / (6.0 * rest),
-                a.cross(b) / (6.0 * rest),
+                b.cross(c) * inv_6rest,
+                c.cross(a) * inv_6rest,
+                a.cross(b) * inv_6rest,
             ];
-            let reference = (gradients[0] + gradients[1] + gradients[2]) / n as f32;
+            let reference = (gradients[0] + gradients[1] + gradients[2]) * inv_n;
             let alpha = 1.0 / (soft.tetra_stiffness * h * h * rest.abs());
-            let mut denom = alpha;
-            let gradient = |i: usize| {
-                let mut g = -reference;
-                for k in 0..3 {
-                    if ids[k] == i {
-                        g += gradients[k];
-                    }
-                }
-                g
-            };
-            for (i, &wi) in w.iter().enumerate() {
-                denom += wi * gradient(i).length_squared();
+            let w_tri = w[ids[0]] + w[ids[1]] + w[ids[2]];
+            let mut denom = alpha + (sum_w - w_tri).max(0.0) * reference.length_squared();
+            for m in 0..3 {
+                denom += w[ids[m]] * (gradients[m] - reference).length_squared();
             }
             let dl = (-(volume / rest - soft.pressure) - alpha * lambda[k]) / denom;
             lambda[k] += dl;
-            for (i, &wi) in w.iter().enumerate() {
-                self.points[i] += gradient(i) * (wi * dl);
+            global_shift -= reference * dl;
+            for m in 0..3 {
+                let dp = gradients[m] * (w[ids[m]] * dl);
+                self.points[ids[m]] += dp;
+                local_offset_sum += dp;
+            }
+        }
+        if global_shift != Vec3::ZERO {
+            for (p, &wi) in self.points.iter_mut().zip(w.iter()) {
+                *p += global_shift * wi;
             }
         }
     }

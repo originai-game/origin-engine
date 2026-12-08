@@ -8,7 +8,7 @@ use crate::vehicle_wheels::{Spec, specs};
 use crate::{StepOut, WheelPose};
 use og_core::Result;
 use og_core::glam::{Quat, Vec2, Vec3};
-use og_core::math::{atan, atan2, cos, exp, quat_from_axis_angle, sin, sin_cos};
+use og_core::math::{atan2, cos, exp, quat_from_axis_angle, sin, sin_cos};
 use rapier3d::parry::query::{ShapeCastOptions, cast_shapes};
 use rp::BoundingVolume as _;
 use serde::{Deserialize, Serialize};
@@ -165,18 +165,28 @@ fn cast(
     wheel.side_speed = 0.0;
     let own = rb.colliders().first().map(|h| &world.colliders[*h]);
     let own_hook = own.and_then(|c| hook(scene, c));
-    let shape = if cast == 0 {
-        None
+    enum CastShape {
+        Ray,
+        Ball(rp::Ball),
+        Cylinder(rp::Cylinder),
+    }
+    let cast_shape = if cast == 0 {
+        CastShape::Ray
     } else if cast == 2 {
-        Some(rp::SharedShape::cylinder(s.radius * 0.25, s.radius))
+        CastShape::Cylinder(rp::Cylinder::new(s.radius * 0.25, s.radius))
     } else {
-        Some(rp::SharedShape::ball(s.radius))
+        CastShape::Ball(rp::Ball::new(s.radius))
+    };
+    let shape_ref: Option<&dyn rp::Shape> = match &cast_shape {
+        CastShape::Ray => None,
+        CastShape::Ball(b) => Some(b),
+        CastShape::Cylinder(c) => Some(c),
     };
     let orientation = p.rotation
         * super::rot(quat_from_axis_angle(Vec3::Y, wheel.steering))
         * super::rot(quat_from_axis_angle(Vec3::Z, std::f32::consts::FRAC_PI_2));
     let start = rp::Pose::from_parts(hard, orientation);
-    let sweep_aabb = if let Some(ref shape) = shape {
+    let sweep_aabb = if let Some(shape) = shape_ref {
         let end = rp::Pose::from_parts(hard + down * max, orientation);
         shape.compute_aabb(&start).merged(&shape.compute_aabb(&end))
     } else {
@@ -215,7 +225,7 @@ fn cast(
     for (handle, c) in qp.intersect_aabb_conservative(sweep_aabb) {
         let other_hook = hook(scene, c);
         let pos = collider_pose(world, c);
-        let hit = match shape.as_ref() {
+        let hit = match shape_ref {
             None => c
                 .shape()
                 .cast_ray_and_get_normal(&pos, &rp::Ray::new(hard, down), max + s.radius, true)
@@ -232,7 +242,7 @@ fn cast(
                 c.shape(),
                 &start,
                 down,
-                shape.as_ref(),
+                shape,
                 ShapeCastOptions {
                     max_time_of_impact: max,
                     compute_impact_geometry_on_penetration: true,
@@ -353,17 +363,24 @@ pub(crate) fn vehicles(
         let up = unv(rb.rotation() * v(Vec3::Y));
         let speed = unv(rb.linvel()).dot(unv(rb.rotation() * v(Vec3::Z)));
         let velocity = unv(rb.linvel());
-        let aero = -velocity * velocity.length() * veh.aero_drag.max(0.0)
-            - up * speed * speed * veh.aero_downforce.max(0.0);
-        rb.apply_impulse(v(aero * dt), false);
         let mass = rb.mass();
+        // Implicit quadratic drag: v' = v / (1 + aero_drag * |v| * dt / mass),
+        // never overshooting or reversing velocity at high speed or large dt.
+        let drag_k = veh.aero_drag.max(0.0) * velocity.length() * dt / mass.max(1.0e-6);
+        let drag_impulse = -velocity * mass * (drag_k / (1.0 + drag_k));
+        let downforce_impulse = -up * speed * speed * veh.aero_downforce.max(0.0) * dt;
+        rb.apply_impulse(v(drag_impulse + downforce_impulse), false);
         let base_steer = -veh.steer.clamp(-1.0, 1.0) * veh.max_steer
             / (1.0 + veh.steering_fade.max(0.0) * speed.abs());
         for (s, wheel) in state.specs.iter().zip(&mut state.wheels) {
             let angle = base_steer * s.steer;
             let ackermann = if angle.abs() > 1.0e-5 && veh.wheel_base > 0.0 {
                 let (sine, cosine) = sin_cos(angle);
-                atan(veh.wheel_base / (veh.wheel_base * cosine / sine - s.mount.x))
+                // atan2 with positive clamped denominator prevents pole sign-flip on tight turns.
+                atan2(
+                    veh.wheel_base * sine,
+                    (veh.wheel_base * cosine - s.mount.x * sine).max(1.0e-4),
+                )
             } else {
                 angle
             };
@@ -371,17 +388,29 @@ pub(crate) fn vehicles(
             wheel.inertia = 0.5 * veh.wheel_mass.max(0.01) * s.radius * s.radius;
             cast(scene, &sim.world, chassis, s, wheel, veh.wheel_cast);
         }
-        // Pair opposite mounts on each axle once, independent of child entity order.
+        // Pair each right-side wheel with its closest unpaired left-side mirror
+        // (-mount.x) on the same axle, independent of child entity order.
         let mut anti_roll = vec![0.0; state.wheels.len()];
+        let mut paired = vec![false; state.wheels.len()];
         for (i, a) in state.specs.iter().enumerate() {
-            if a.mount.x <= 0.0 {
+            if a.mount.x <= 0.0 || paired[i] {
                 continue;
             }
-            if let Some(j) = state
+            if let Some((j, _)) = state
                 .specs
                 .iter()
-                .position(|b| b.mount.x < 0.0 && (a.mount.z - b.mount.z).abs() < 1.0e-4)
+                .enumerate()
+                .filter(|&(j, b)| {
+                    !paired[j] && b.mount.x < 0.0 && (a.mount.z - b.mount.z).abs() < 1.0e-4
+                })
+                .min_by(|(_, b1), (_, b2)| {
+                    (b1.mount.x + a.mount.x)
+                        .abs()
+                        .total_cmp(&(b2.mount.x + a.mount.x).abs())
+                })
             {
+                paired[i] = true;
+                paired[j] = true;
                 let force = veh.anti_roll_stiffness.max(0.0)
                     * (state.wheels[i].compression - state.wheels[j].compression);
                 anti_roll[i] += force;

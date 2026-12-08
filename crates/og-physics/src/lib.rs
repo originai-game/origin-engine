@@ -13,11 +13,11 @@
 //! | [`Joint`] | fixed, hinge (limits, motor), slider, spring, rope and ball joints between bodies or to the world |
 //! | [`CharacterController`], [`PlatformerController`], [`CharacterEvent`] | virtual characters moved before rigid integration: slopes, steps, snapping, platforms; the 2D platformer's coyote time, buffer, variable jump, wall jumps, one-way platforms, corner correction |
 //! | [`Vehicle`], [`WheelPose`] | the 3D raycast car and the 2D wheel-joint car; [`PhysicsSystem::vehicle_wheels`] |
-//! | [`Rope`], [`Cloth`] | Verlet ropes and cloth pinned to entities, colliding with solids; [`PhysicsSystem::rope_points`], [`PhysicsSystem::cloth_points`] |
-//! | [`SoftBody`] | PBD soft volumes (edges and a volume constraint), colliding with solids; [`PhysicsSystem::soft_body_points`] |
-//! | [`Fluid2D`] | a 2D particle fluid (double density relaxation); [`PhysicsSystem::fluid_particles`] |
-//! | [`Fluid3D`] | a 3D particle fluid (double density relaxation, spatial hash); [`PhysicsSystem::fluid3d_particles`] |
-//! | [`WaterSurface`], [`WaterLine`], [`Splash`] | height-field water (3D) and a 2D spring line, splashed by and floating bodies; og.Water (lake, sea, river) is crossed, cut and answered through the same path (`water`) |
+//! | [`Rope`], [`Cloth`] | XPBD ropes and cloth pinned to entities, colliding with solids; [`PhysicsSystem::rope_points`], [`PhysicsSystem::cloth_points`] |
+//! | [`SoftBody`] | XPBD soft volumes (edges, volume, and hydrostatic Neo-Hookean constraints), colliding with solids; [`PhysicsSystem::soft_body_points`] |
+//! | [`Fluid2D`] | a 2D Position Based Fluid (PBF, spatial hash); [`PhysicsSystem::fluid_particles`] |
+//! | [`Fluid3D`] | a 3D Position Based Fluid (PBF, spatial hash); [`PhysicsSystem::fluid3d_particles`] |
+//! | [`WaterSurface`], [`WaterLine`], [`Splash`] | height-field water (3D) and a 1D Saint-Venant shallow-water line (2D), splashed by and floating bodies; og.Water (lake, sea, river) is crossed, cut and answered through the same path (`water`) |
 //! | [`Ragdoll`], [`RagdollRig`] | capsule bones and joints (ball joints in 3D, hinges about z in 2D) from a host-registered rig, blended between animation and physics |
 //!
 //! Everything beyond rigid bodies lives in the same rapier world and the
@@ -38,7 +38,7 @@
 //! | `rigid/` | the rapier world: bodies, colliders, the step, sleep, joints, scene queries, the air's drag, the debug lines |
 //! | `character/` | the controllers' move, the 2D platformer, ragdolls |
 //! | `vehicle/` | the raycast car, the 2D wheel-joint car, the drivetrain |
-//! | `soft/` | Verlet ropes and cloth, PBD soft volumes, garments |
+//! | `soft/` | XPBD ropes, cloth, soft volumes, and garments |
 //! | `fluid/` | the 2D and 3D particle fluids |
 //! | `water/` | og.Water's bodies, height-field surfaces and lines, wakes, buoyancy |
 //! | `destruction/` | bond health, Blast's stress solver, islands, the 2D pixel terrain (no rapier) |

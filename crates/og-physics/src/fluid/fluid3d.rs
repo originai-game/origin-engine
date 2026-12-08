@@ -117,8 +117,22 @@ impl Fluid3State {
         self.carry -= whole;
         let room = cap.saturating_sub(self.positions.len());
         let new = (whole as usize).min(room);
+        if new == 0 {
+            return;
+        }
         let at = centre + rotation * fluid.emit_offset;
         let r = fluid.emit_radius.max(0.0);
+        let separation = fluid.radius.max(solve::MIN_RADIUS) * 0.05;
+        let sep2 = separation * separation;
+        // Pre-filter existing particles to the emitter's world-space AABB so
+        // overlap checks are O(new * local) instead of O(new * total).
+        let bound = Vec3::splat(r * 1.732_050_9 + separation);
+        let mut nearby: Vec<Vec3> = self
+            .positions
+            .iter()
+            .copied()
+            .filter(|p| (*p - at).abs().cmple(bound).all())
+            .collect();
         let velocity = if fluid.emit_velocity.is_finite() {
             rotation * fluid.emit_velocity
         } else {
@@ -133,14 +147,13 @@ impl Fluid3State {
             ) * (2.0 * r);
             let candidate = at + rotation * k;
             self.emitted = self.emitted.wrapping_add(1);
-            let separation = fluid.radius.max(solve::MIN_RADIUS) * 0.05;
-            if self
-                .positions
+            if nearby
                 .iter()
-                .any(|p| (*p - candidate).length_squared() < separation * separation)
+                .any(|p| (*p - candidate).length_squared() < sep2)
             {
                 continue;
             }
+            nearby.push(candidate);
             self.positions.push(candidate);
             self.velocities.push(velocity);
             if self.slot != u32::MAX {

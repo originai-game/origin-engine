@@ -85,7 +85,7 @@ impl Sim {
         }
         let mut out = StepOut::default();
         super::super::vehicles(scene, 0.0, &mut sim, &handles, &mut out)?;
-        super::super::ragdolls(scene, 0.0, &mut sim, shared, &mut out)?;
+        super::super::ragdolls(scene, 0.0, &mut sim, &handles, shared, &mut out)?;
         sim.ext.hooked = !scene.hooks.is_empty();
         sim.ext.last_hooks = scene.hooks.clone();
         for (_, body) in sim.world.bodies.iter_mut() {

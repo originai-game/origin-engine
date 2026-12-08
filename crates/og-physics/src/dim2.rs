@@ -376,10 +376,19 @@ pub(crate) fn ragdolls(
     scene: &crate::gather::Scene,
     dt: f32,
     sim: &mut Sim,
+    handles: &sim::Handles<'_>,
     shared: &Shared,
     out: &mut crate::StepOut,
 ) -> Result<()> {
-    ragdoll::ragdolls(scene, dt, sim, &shared.rigs, &shared.ragdoll_targets, out)
+    ragdoll::ragdolls(
+        scene,
+        dt,
+        sim,
+        handles,
+        &shared.rigs,
+        &shared.ragdoll_targets,
+        out,
+    )
 }
 
 /// Geometric description of a 2D Rapier collider shape for Seam X-12 `ColliderFact`.

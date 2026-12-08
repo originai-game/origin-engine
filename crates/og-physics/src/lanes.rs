@@ -339,3 +339,23 @@ pub(crate) fn for_each_chunk<P: Send, V: Send>(
         f(*at, p, v)
     });
 }
+
+/// `f(first index, chunk)` on the chunks of one slice that [`ranges`] cuts,
+/// side by side on the lanes when there are several.
+pub(crate) fn for_each_chunk_one<P: Send>(
+    items: &mut [P],
+    grain: usize,
+    f: impl Fn(usize, &mut [P]) + Sync + Send,
+) {
+    let n = items.len();
+    let size = ranges(n, grain).first().map_or(1, |r| r.len().max(1));
+    let mut parts: Vec<(usize, &mut [P])> = items
+        .chunks_mut(size)
+        .enumerate()
+        .map(|(k, p)| (k * size, p))
+        .collect();
+    og_lanes::for_each_mut(og_lanes::Site::Physics, &mut parts, 1, |part| {
+        let (at, p) = part;
+        f(*at, p)
+    });
+}

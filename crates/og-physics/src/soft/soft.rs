@@ -44,6 +44,7 @@ pub(crate) fn soft(
     tick: u64,
     shared: &mut crate::Shared,
     sim: &mut Sim,
+    handles: &Handles<'_>,
     out: &mut StepOut,
     laps: &mut crate::stats::Laps,
 ) -> Result<()> {
@@ -63,6 +64,7 @@ pub(crate) fn soft(
     let reactions = Reactions::default();
     let point_world = PointWorld {
         world: &sim.world,
+        handles: Some(handles),
         forces,
         air,
         surfaces: &scene.surfaces,
@@ -362,7 +364,7 @@ pub(crate) fn soft(
         sim.fluids.extend(taken);
     }
     laps.lap(Phase::Fluids);
-    fluids3(scene, settings, forces, air, dt, &reactions, sim);
+    fluids3(scene, settings, forces, air, dt, &reactions, handles, sim);
     apply_reactions(reactions, &mut sim.world.bodies);
     sim.world
         .bodies

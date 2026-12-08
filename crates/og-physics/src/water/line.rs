@@ -62,6 +62,9 @@ impl LineState {
     /// The springs' heights or speeds at world `x`, between two springs;
     /// zero off the line.
     fn sample(&self, springs: &[f32], centre: Vec2, x: f32) -> f32 {
+        if !(self.width > 0.0 && self.width.is_finite()) {
+            return 0.0;
+        }
         let n = self.n();
         let step = self.width / (n - 1) as f32;
         let u = (x - (centre.x - self.width * 0.5)) / step;
@@ -87,7 +90,13 @@ impl LineState {
         self.depth = w.depth;
         let mut crossings = Vec::new();
         let mut seen = IdMap::new();
-        if w.depth <= 0.0 || dt <= 0.0 {
+        if !(w.depth > 0.0
+            && dt > 0.0
+            && self.width > 0.0
+            && w.depth.is_finite()
+            && dt.is_finite()
+            && self.width.is_finite())
+        {
             self.heights.fill(0.0);
             self.velocities.fill(0.0);
             self.momentum.fill(0.0);
@@ -129,20 +138,27 @@ impl LineState {
             let u = if h > 1e-6 { m / h } else { 0.0 };
             (h, u, u.abs() + (g * h).sqrt())
         };
+        const MAX_CFL_STEPS: u32 = 64;
         let mut remaining = dt;
         let mut flux = vec![(0.0, 0.0); n + 1];
-        while remaining > 0.0 {
+        for _ in 0..MAX_CFL_STEPS {
+            if !(remaining > 0.0) {
+                break;
+            }
             let speed = self
                 .heights
                 .iter()
                 .zip(&self.momentum)
                 .map(|(&h, &m)| state(w.depth + h, m).2)
                 .fold(0.0, f32::max);
-            let sub_dt = if speed > 0.0 {
+            let sub_dt = if speed > 0.0 && speed.is_finite() {
                 remaining.min(0.45 * step / speed)
             } else {
                 remaining
             };
+            if !(sub_dt > 0.0 && sub_dt.is_finite()) {
+                break;
+            }
             for (i, flux) in flux.iter_mut().enumerate() {
                 let l = i.saturating_sub(1);
                 let r = i.min(n - 1);
@@ -180,5 +196,35 @@ impl LineState {
             self.velocities[i] = (self.heights[i] - before[i]) / dt;
         }
         crossings
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_handles_zero_width_and_extreme_speed_without_hanging() {
+        let w_zero = WaterLine {
+            columns: 16,
+            width: 0.0,
+            depth: 2.0,
+            ..WaterLine::default()
+        };
+        let mut state = LineState::new(&w_zero);
+        let _ = state.step(&w_zero, 1.0 / 60.0, 9.81, Vec2::ZERO, &[]);
+        assert_eq!(state.height_at(Vec2::ZERO, 0.0), 0.0);
+
+        let w_extreme = WaterLine {
+            columns: 64,
+            width: 0.1,
+            depth: 2.0,
+            ..WaterLine::default()
+        };
+        let mut state = LineState::new(&w_extreme);
+        state.momentum[32] = 1e6;
+        let _ = state.step(&w_extreme, 1.0 / 60.0, 9.81, Vec2::ZERO, &[]);
+        assert!(state.heights.iter().all(|h| h.is_finite()));
+        assert!(state.momentum.iter().all(|m| m.is_finite()));
     }
 }

@@ -468,7 +468,7 @@ fn step_here(
     laps.lap(Phase::Sync);
     ext::sync_joints(scene, sim, &handles)?;
     laps.lap(Phase::Joints);
-    super::ragdolls(scene, dt, sim, shared, &mut out)?;
+    super::ragdolls(scene, dt, sim, &handles, shared, &mut out)?;
     laps.lap(Phase::Ragdolls);
     let mut cuts = ext::water(
         scene,
@@ -612,7 +612,7 @@ fn step_here(
     out.sleep = sleep::report(scene, &sim.world, &handles, &asleep);
     super::ragdoll_readout(scene, sim, &shared.rigs, &mut out);
     laps.lap(Phase::Readout);
-    ext::soft(scene, settings, dt, tick, shared, sim, &mut out, &mut laps)?;
+    ext::soft(scene, settings, dt, tick, shared, sim, &handles, &mut out, &mut laps)?;
     // Deferred soft/fluid reaction impulses can wake a body this tick.
     out.sleep = sleep::report(scene, &sim.world, &handles, &asleep);
     ext::joint_values(sim, &mut out);

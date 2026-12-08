@@ -215,6 +215,12 @@ pub(crate) fn bend(
     }
 }
 
+#[derive(Debug, Default)]
+struct RopeScratch {
+    before: Vec<Vec3>,
+    lambda: Vec<f32>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct RopeState {
     pub segments: u32,
@@ -222,6 +228,8 @@ pub(crate) struct RopeState {
     pub velocities: Vec<Vec3>,
     pub inv_mass: Vec<f32>,
     broken: Vec<bool>,
+    #[serde(skip)]
+    scratch: ScratchCell<RopeScratch>,
 }
 impl RopeState {
     pub fn new(rope: &Rope, start: Vec3, end: Option<Vec3>) -> Self {
@@ -235,6 +243,7 @@ impl RopeState {
             velocities: vec![Vec3::ZERO; n + 1],
             inv_mass: vec![0.0; n + 1],
             broken: vec![false; n],
+            scratch: ScratchCell::default(),
         }
     }
     #[allow(clippy::too_many_arguments)]
@@ -255,7 +264,9 @@ impl RopeState {
         }
         let steps = rope.substeps.min(16);
         let h = dt / steps as f32;
+        let keep = keep_per_substep(rope.damping, dt, steps);
         let last = self.points.len() - 1;
+        let rest_segment = rope.length.max(0.0) / last as f32;
         self.inv_mass.fill(if rope.mass > 0.0 {
             1.0 / rope.mass
         } else {
@@ -276,8 +287,11 @@ impl RopeState {
         let from = [self.points[0], self.points[last]];
         let mut displacement = [Vec3::ZERO; 2];
         let mut reactive_velocity = [Vec3::ZERO; 2];
+        let scratch = &mut self.scratch.0;
+        let iters = rope.iterations.min(64);
         for s in 0..steps {
-            let before = self.points.clone();
+            scratch.before.clear();
+            scratch.before.extend_from_slice(&self.points);
             let t = (s + 1) as f32 / steps as f32;
             displacement[0] += reactive_velocity[0] * h;
             self.points[0] = from[0] + (start - from[0]) * t + displacement[0];
@@ -289,7 +303,7 @@ impl RopeState {
                 if w == 0.0 || i == 0 || (i == last && end.is_some()) {
                     continue;
                 }
-                self.velocities[i] *= keep_per_substep(rope.damping, dt, steps);
+                self.velocities[i] *= keep;
                 self.velocities[i] += (gravity * rope.gravity_scale
                     + rope.wind
                     + solids.acceleration(self.points[i])
@@ -311,17 +325,21 @@ impl RopeState {
                 }
                 self.points[i] = planar(self.points[i] + self.velocities[i] * h, flat, start.z);
             }
-            let mut lambda = vec![0.0; last];
-            for _ in 0..rope.iterations.min(64) {
-                for (i, l) in lambda.iter_mut().enumerate() {
+            scratch.lambda.clear();
+            scratch.lambda.resize(last, 0.0);
+            for iter in 0..iters {
+                let rev = iter % 2 == 1;
+                for step_idx in 0..last {
+                    let i = if rev { last - 1 - step_idx } else { step_idx };
                     if self.broken[i] {
                         continue;
                     }
+                    let l = &mut scratch.lambda[i];
                     let impulse = link(
                         &mut self.points,
                         i,
                         i + 1,
-                        rope.length.max(0.0) / last as f32,
+                        rest_segment,
                         (self.inv_mass[i], self.inv_mass[i + 1]),
                         rope.stiffness,
                         h,
@@ -337,12 +355,13 @@ impl RopeState {
                         reactive_velocity[1] += impulse * self.inv_mass[last];
                         displacement[1] += impulse * (self.inv_mass[last] * h);
                     }
-                    if rope.break_force > 0.0 && l.abs() / (h * h) > rope.break_force {
+                    // Tension yields negative lambda; compression cannot snap a rope.
+                    if rope.break_force > 0.0 && *l < 0.0 && (-*l) / (h * h) > rope.break_force {
                         self.broken[i] = true;
                     }
                 }
             }
-            for (i, old) in before.iter().enumerate() {
+            for (i, old) in scratch.before.iter().enumerate() {
                 self.velocities[i] = (self.points[i] - *old) / h;
                 if self.inv_mass[i] == 0.0
                     || i == 0
@@ -380,10 +399,10 @@ pub(crate) fn pinned(pins: u32, x: u32, y: u32, cols: u32) -> bool {
 }
 
 /// Non-serialized scratch wrapper that compares equal to any other instance and
-/// clones to `Default`, keeping `ClothState`'s derived `PartialEq`/`Serialize`
+/// clones to `Default`, keeping state snapshots' derived `PartialEq`/`Serialize`
 /// bit-identical to pre-scratch snapshots.
 #[derive(Debug, Default)]
-struct ScratchCell<T>(T);
+pub(crate) struct ScratchCell<T>(pub(crate) T);
 
 impl<T: Default> Clone for ScratchCell<T> {
     fn clone(&self) -> Self {
@@ -962,5 +981,51 @@ mod xpbd_perf_tests {
         let hash = og_core::hash::hash_bytes(og_core::bytemuck::cast_slice(&state.points));
         eprintln!("BENCH cloth_16x16_20ticks: {elapsed_ms:.2} ms (hash={hash:#018x})");
         assert!(state.points.iter().all(|p| p.is_finite()));
+    }
+
+    #[test]
+    fn rope_breaks_under_tension_only_not_compression() {
+        let rope = Rope {
+            segments: 2,
+            length: 4.0,
+            stiffness: 10_000.0,
+            mass: 1.0,
+            break_force: 10.0,
+            substeps: 1,
+            iterations: 4,
+            ..Rope::default()
+        };
+        // Compressed endpoints (3.0 m < 4.0 m rest length) must NOT break.
+        let mut compressed = RopeState::new(&rope, Vec3::ZERO, Some(Vec3::new(3.0, 0.0, 0.0)));
+        compressed.step(
+            &rope,
+            1.0 / 60.0,
+            Vec3::ZERO,
+            1,
+            Vec3::ZERO,
+            Some(Vec3::new(3.0, 0.0, 0.0)),
+            false,
+            &NoSolids,
+        );
+        assert!(
+            compressed.broken.iter().all(|&b| !b),
+            "compression must not break rope"
+        );
+        // Stretched endpoints (6.0 m > 4.0 m rest length) MUST break.
+        let mut stretched = RopeState::new(&rope, Vec3::ZERO, Some(Vec3::new(4.0, 0.0, 0.0)));
+        stretched.step(
+            &rope,
+            1.0 / 60.0,
+            Vec3::ZERO,
+            1,
+            Vec3::ZERO,
+            Some(Vec3::new(6.0, 0.0, 0.0)),
+            false,
+            &NoSolids,
+        );
+        assert!(
+            stretched.broken.iter().any(|&b| b),
+            "excessive tension must break rope"
+        );
     }
 }

@@ -23,7 +23,7 @@ pub(crate) struct RagdollState {
     stepped: bool,
     last: Vec<(Vec3, Quat)>,
     rig: Vec<u32>,
-    tuned: Vec<u32>,
+    tuned: Option<[u32; 6]>,
     owner: Option<rp::RigidBodyHandle>,
 }
 
@@ -161,7 +161,7 @@ fn build(
         stepped: false,
         last: targets.to_vec(),
         rig: rig_key(rig),
-        tuned: Vec::new(),
+        tuned: None,
         owner,
     };
     tune(w, &mut state, rig, r);
@@ -170,7 +170,7 @@ fn build(
 
 /// Tunables update existing bodies/colliders/joints without losing momentum.
 fn tune(w: &mut rp::PhysicsWorld, s: &mut RagdollState, rig: &RagdollRig, r: &Ragdoll) {
-    let key = vec![
+    let key = [
         r.mass.to_bits(),
         r.thickness.to_bits(),
         r.joint_limit.to_bits(),
@@ -178,10 +178,10 @@ fn tune(w: &mut rp::PhysicsWorld, s: &mut RagdollState, rig: &RagdollRig, r: &Ra
         r.layers,
         r.mask,
     ];
-    if key == s.tuned {
+    if s.tuned == Some(key) {
         return;
     }
-    s.tuned = key;
+    s.tuned = Some(key);
     let total: f32 = rig
         .bones
         .iter()
@@ -246,6 +246,7 @@ pub(crate) fn ragdolls(
     scene: &Scene,
     dt: f32,
     sim: &mut Sim,
+    handles: &super::sim::Handles<'_>,
     rigs: &IdMap<u64, Arc<RagdollRig>>,
     targets: &IdMap<u64, Vec<(Vec3, Quat)>>,
     out: &mut StepOut,
@@ -278,17 +279,9 @@ pub(crate) fn ragdolls(
             ));
         }
         let rig_key = rig_key(rig);
-        // `sim.bodies` is completed-step tracking: newly inserted owners
-        // are not there yet. Read live bodies, excluding this rig's bones.
-        let owner = sim
-            .world
-            .bodies
-            .iter()
-            .find(|(h, b)| {
-                b.user_data == key as u128
-                    && sim.ragdolls.get(&key).is_none_or(|s| !s.bones.contains(h))
-            })
-            .map(|(h, _)| h);
+        // `handles` holds all live entity rigid bodies (never ragdoll bones),
+        // giving O(1) owner lookup even on the first tick before `sim.bodies`.
+        let owner = handles.get(&key).copied();
         if sim.ragdolls.get(&key).is_none_or(|s| s.rig != rig_key) {
             if let Some(s) = sim.ragdolls.remove(&key) {
                 remove(&mut sim.world, &s);
@@ -313,7 +306,7 @@ pub(crate) fn ragdolls(
         let goal = r.weight.clamp(0.0, 1.0);
         r.blend += (goal - r.blend).clamp(-rate, rate);
         let active = goal > 0.0 || r.blend > 0.0;
-        let total_mass: f32 = state
+        let activating_mass: f32 = state
             .bones
             .iter()
             .enumerate()
@@ -323,6 +316,22 @@ pub(crate) fn ragdolls(
             })
             .map(|(_, &h)| sim.world.bodies[h].mass())
             .sum();
+        let active_mass: f32 = if activating_mass > 0.0 {
+            activating_mass
+        } else {
+            state
+                .bones
+                .iter()
+                .enumerate()
+                .filter(|(i, h)| {
+                    r.bone_mask.as_slice().contains(&(*i as u32))
+                        && sim.world.bodies[**h].is_dynamic()
+                })
+                .map(|(_, &h)| sim.world.bodies[h].mass())
+                .sum()
+        };
+        let impulse_already_dynamic =
+            activating_mass == 0.0 && r.impulse != Vec3::ZERO && dt > 0.0;
         state.dynamic = false;
         for (i, &h) in state.bones.iter().enumerate() {
             let dynamic = active && r.bone_mask.as_slice().contains(&(i as u32));
@@ -352,10 +361,15 @@ pub(crate) fn ragdolls(
                     super::ragdoll_angvel(rb, angular);
                     if dt > 0.0 {
                         rb.apply_impulse(
-                            v(r.impulse * (rb.mass() / total_mass.max(f32::MIN_POSITIVE))),
+                            v(r.impulse * (rb.mass() / active_mass.max(f32::MIN_POSITIVE))),
                             true,
                         );
                     }
+                } else if impulse_already_dynamic {
+                    rb.apply_impulse(
+                        v(r.impulse * (rb.mass() / active_mass.max(f32::MIN_POSITIVE))),
+                        true,
+                    );
                 }
             } else {
                 if rb.is_dynamic() {

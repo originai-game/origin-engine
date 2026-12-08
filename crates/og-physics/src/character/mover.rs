@@ -100,10 +100,13 @@ impl Mover<'_> {
         if dist <= 0.0 {
             return None;
         }
-        let mut ignored = Vec::new();
-        loop {
+        const MAX_RECASTS: usize = 32;
+        let mut ignored = [rp::ColliderHandle::invalid(); MAX_RECASTS];
+        let mut ignored_len = 0usize;
+        while ignored_len < MAX_RECASTS {
+            let ignored_slice = &ignored[..ignored_len];
             let predicate = |h, c: &rp::Collider| {
-                !ignored.contains(&h)
+                !ignored_slice.contains(&h)
                     && self.allowed(c)
                     && self.qp.filter.predicate.is_none_or(|p| p(h, c))
             };
@@ -146,7 +149,8 @@ impl Mover<'_> {
                         || dir.dot(ow) >= 0.0
                         || side < -self.skin))
             {
-                ignored.push(handle);
+                ignored[ignored_len] = handle;
+                ignored_len += 1;
                 continue;
             }
             return Some(Hit {
@@ -156,6 +160,7 @@ impl Mover<'_> {
                 toi: hit.time_of_impact,
             });
         }
+        None
     }
 
     /// Four projected Gauss-Seidel MTD passes. Keep the recovery normals:
@@ -211,7 +216,8 @@ impl Mover<'_> {
     fn slide(&self, centre: Vec3, motion: Vec3, walking: bool, out: &mut Travel) -> Vec3 {
         let mut delta = Vec3::ZERO;
         let mut rem = flat(motion);
-        let mut planes: Vec<Vec3> = Vec::new();
+        let mut planes = [Vec3::ZERO; 8];
+        let mut plane_count = 0usize;
         for _ in 0..8 {
             let len = rem.length();
             if len < 1e-6 {
@@ -228,8 +234,9 @@ impl Mover<'_> {
             let advance = (hit.toi - self.skin).clamp(0.0, len);
             delta += dir * advance;
             let left = rem - dir * advance;
-            if planes.iter().all(|p| p.dot(n) < 0.999) {
-                planes.push(n);
+            if planes[..plane_count].iter().all(|p| p.dot(n) < 0.999) {
+                planes[plane_count] = n;
+                plane_count += 1;
             }
             let mut next = left - n * left.dot(n).min(0.0);
             let ny = n.dot(self.up);
@@ -241,13 +248,14 @@ impl Mover<'_> {
                 let wall = (n - self.up * ny).normalize_or_zero();
                 next = left - wall * left.dot(wall).min(0.0);
             }
-            for a in 0..planes.len() {
-                if next.dot(planes[a]) >= -1e-5 {
+            let active = &planes[..plane_count];
+            for &plane in active {
+                if next.dot(plane) >= -1e-5 || plane.dot(n) > 0.999 {
                     continue;
                 }
-                let crease = planes[a].cross(n).normalize_or_zero();
+                let crease = plane.cross(n).normalize_or_zero();
                 next = crease * left.dot(crease);
-                if planes.iter().any(|p| next.dot(*p) < -1e-5) {
+                if active.iter().any(|p| next.dot(*p) < -1e-5) {
                     next = Vec3::ZERO;
                 }
             }

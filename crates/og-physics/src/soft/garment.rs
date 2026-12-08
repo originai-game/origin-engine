@@ -80,6 +80,18 @@ pub struct GarmentPoints {
     pub points: Vec<Vec3>,
     pub targets: Vec<Vec3>,
 }
+#[derive(Debug, Default)]
+struct GarmentScratch {
+    w: Vec<f32>,
+    from: Vec<Vec3>,
+    target: Vec<Vec3>,
+    before: Vec<Vec3>,
+    lambda: Vec<f32>,
+    bending: Vec<f32>,
+    contact_offsets: Vec<u32>,
+    contacts: Vec<Vec3>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct GarmentState {
     pub key: (u64, u32),
@@ -90,6 +102,8 @@ pub(crate) struct GarmentState {
     reach: Vec<f32>,
     edges: Vec<(u32, u32, f32)>,
     bends: Vec<Bend>,
+    #[serde(skip)]
+    scratch: xpbd::ScratchCell<GarmentScratch>,
 }
 impl GarmentRig {
     pub fn check(&self) -> Result<()> {
@@ -143,6 +157,7 @@ impl GarmentState {
                 .map(|(a, b)| (a, b, (rig.rest[b as usize] - rig.rest[a as usize]).length()))
                 .collect(),
             bends: xpbd::bends(&rig.rest, &rig.triangles),
+            scratch: xpbd::ScratchCell::default(),
         }
     }
     pub fn hold(&mut self, pose: &GarmentPose) {
@@ -176,29 +191,40 @@ impl GarmentState {
         }
         let steps = g.substeps.min(16);
         let h = dt / steps as f32;
-        let from = std::mem::replace(&mut self.targets, pose.targets.clone());
-        let w: Vec<f32> = self
-            .inv_mass
-            .iter()
-            .enumerate()
-            .map(|(i, &w)| {
+        let keep = xpbd::keep_per_substep(g.damping, dt, steps);
+        let iters = g.iterations.min(64);
+        let scratch = &mut self.scratch.0;
+        scratch.from.clear();
+        scratch.from.extend_from_slice(&self.targets);
+        self.targets.clone_from(&pose.targets);
+        scratch.w.clear();
+        scratch.w.reserve(n);
+        for (i, &inv_m) in self.inv_mass.iter().enumerate() {
+            scratch.w.push(
                 if self.reach[i] * g.max_distance <= 0.0 || g.density <= 0.0 || scale == 0.0 {
                     0.0
                 } else {
-                    w / (g.density * scale * scale)
-                }
-            })
-            .collect();
+                    inv_m / (g.density * scale * scale)
+                },
+            );
+        }
         for s in 0..steps {
             let t = (s + 1) as f32 / steps as f32;
-            let target: Vec<Vec3> = (0..n)
-                .map(|i| from[i] + (pose.targets[i] - from[i]) * t)
-                .collect();
-            let before = self.points.clone();
-            let mut contacts = vec![Vec::new(); n];
+            scratch.target.clear();
+            scratch.target.reserve(n);
             for i in 0..n {
-                if w[i] == 0.0 {
-                    self.points[i] = target[i];
+                scratch
+                    .target
+                    .push(scratch.from[i] + (pose.targets[i] - scratch.from[i]) * t);
+            }
+            scratch.before.clear();
+            scratch.before.extend_from_slice(&self.points);
+            scratch.contacts.clear();
+            scratch.contact_offsets.clear();
+            scratch.contact_offsets.resize(n + 1, 0);
+            for i in 0..n {
+                if scratch.w[i] == 0.0 {
+                    self.points[i] = scratch.target[i];
                     continue;
                 }
                 let p = self.points[i];
@@ -211,9 +237,7 @@ impl GarmentState {
                         g.drag,
                         g.lift,
                     ) / g.density;
-                self.velocities[i] = self.velocities[i]
-                    * xpbd::keep_per_substep(g.damping, dt, steps)
-                    + acceleration * h;
+                self.velocities[i] = self.velocities[i] * keep + acceleration * h;
                 if let Some((depth, wvel, wacc)) = solids.water(p) {
                     let ratio = (0.5 / g.density.max(0.25)).min(0.85);
                     xpbd::apply_water(
@@ -230,9 +254,12 @@ impl GarmentState {
                 }
                 self.points[i] += self.velocities[i] * h;
             }
-            let mut lambda = vec![0.0; self.edges.len()];
-            let mut bending = vec![0.0; self.bends.len()];
-            for _ in 0..g.iterations.min(64) {
+            scratch.lambda.clear();
+            scratch.lambda.resize(self.edges.len(), 0.0);
+            scratch.bending.clear();
+            scratch.bending.resize(self.bends.len(), 0.0);
+            for iter in 0..iters {
+                let record_contacts = iter + 1 == iters;
                 for (k, &(a, b, rest)) in self.edges.iter().enumerate() {
                     let (a, b) = (a as usize, b as usize);
                     xpbd::link(
@@ -240,29 +267,41 @@ impl GarmentState {
                         a,
                         b,
                         rest * scale,
-                        (w[a], w[b]),
+                        (scratch.w[a], scratch.w[b]),
                         g.stiffness,
                         h,
-                        &mut lambda[k],
+                        &mut scratch.lambda[k],
                     );
                 }
                 for (k, b) in self.bends.iter().enumerate() {
-                    xpbd::bend(&mut self.points, &w, b, g.bending, h, &mut bending[k]);
+                    xpbd::bend(
+                        &mut self.points,
+                        &scratch.w,
+                        b,
+                        g.bending,
+                        h,
+                        &mut scratch.bending[k],
+                    );
                 }
                 for i in 0..n {
-                    if w[i] == 0.0 {
+                    if record_contacts {
+                        scratch.contact_offsets[i] = scratch.contacts.len() as u32;
+                    }
+                    if scratch.w[i] == 0.0 {
                         continue;
                     }
                     let reach = self.reach[i] * g.max_distance.max(0.0) * scale;
-                    let off = self.points[i] - target[i];
+                    let off = self.points[i] - scratch.target[i];
                     let len = off.length();
                     if len > reach {
-                        self.points[i] = target[i] + off * (reach / len);
-                        contacts[i].push(-off / len);
+                        self.points[i] = scratch.target[i] + off * (reach / len);
+                        if record_contacts {
+                            scratch.contacts.push(-off / len);
+                        }
                     }
                     let r = g.backstop_radius.max(0.0) * scale;
                     if r > 0.0 {
-                        let center = target[i]
+                        let center = scratch.target[i]
                             - pose.normals[i].normalize_or_zero()
                                 * (r + g.backstop.max(0.0) * scale);
                         let d = self.points[i] - center;
@@ -274,7 +313,9 @@ impl GarmentState {
                                 pose.normals[i].normalize_or_zero()
                             };
                             self.points[i] = center + normal * r;
-                            contacts[i].push(normal);
+                            if record_contacts {
+                                scratch.contacts.push(normal);
+                            }
                         }
                     }
                     for capsule in &pose.capsules {
@@ -282,25 +323,32 @@ impl GarmentState {
                             capsule.contact(self.points[i], g.radius.max(0.0) * scale)
                         {
                             self.points[i] = p;
-                            contacts[i].push(normal);
+                            if record_contacts {
+                                scratch.contacts.push(normal);
+                            }
                         }
                     }
                 }
+                if record_contacts {
+                    scratch.contact_offsets[n] = scratch.contacts.len() as u32;
+                }
             }
             for i in 0..n {
-                self.velocities[i] = (self.points[i] - before[i]) / h;
-                let skin_velocity = (pose.targets[i] - from[i]) / dt;
-                for &normal in &contacts[i] {
+                self.velocities[i] = (self.points[i] - scratch.before[i]) / h;
+                let skin_velocity = (pose.targets[i] - scratch.from[i]) / dt;
+                let c0 = scratch.contact_offsets[i] as usize;
+                let c1 = scratch.contact_offsets[i + 1] as usize;
+                for &normal in &scratch.contacts[c0..c1] {
                     let into = (self.velocities[i] - skin_velocity).dot(normal).min(0.0);
                     self.velocities[i] -= normal * into;
                 }
-                if w[i] > 0.0 && g.radius > 0.0 {
+                if scratch.w[i] > 0.0 && g.radius > 0.0 {
                     solids.collide_point(
                         &mut self.points[i],
                         &mut self.velocities[i],
                         g.radius * scale,
                         g.friction.clamp(0.0, 1.0),
-                        1.0 / w[i],
+                        1.0 / scratch.w[i],
                         h,
                     );
                 }

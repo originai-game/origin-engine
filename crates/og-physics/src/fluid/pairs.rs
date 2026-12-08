@@ -31,49 +31,100 @@ const FORWARD: [[i32; 3]; 14] = [
     [1, 1, 1],
 ];
 
-/// The neighbour pairs of one substep: for each particle `i`, the
-/// particles `j > i` closer than the radius, in a fixed order
-/// (`start[i]..start[i + 1]` into `pairs`).
-pub(crate) struct Pairs {
-    pub start: Vec<u32>,
-    pub pairs: Vec<u32>,
+/// Complete, index-sorted particle neighbourhoods in flat CSR layout:
+/// particle `i`'s neighbours are `adj[offsets[i]..offsets[i + 1]]`, sorted
+/// ascending so per-particle reductions are independent of lane scheduling.
+#[derive(Default)]
+pub(crate) struct Neighbours {
+    pub offsets: Vec<u32>,
+    pub adj: Vec<u32>,
 }
+
+impl Neighbours {
+    #[inline]
+    pub fn of(&self, i: usize) -> &[u32] {
+        &self.adj[self.offsets[i] as usize..self.offsets[i + 1] as usize]
+    }
+}
+
+/// Reusable working buffers for spatial-hash pair search and CSR transpose.
+pub(crate) struct PairsScratch<V> {
+    cells: Vec<[i32; 3]>,
+    first: Vec<u32>,
+    fill: Vec<u32>,
+    sorted: Vec<u32>,
+    packed: Vec<(V, [i32; 3])>,
+}
+
+impl<V> Default for PairsScratch<V> {
+    fn default() -> Self {
+        Self {
+            cells: Vec::new(),
+            first: Vec::new(),
+            fill: Vec::new(),
+            sorted: Vec::new(),
+            packed: Vec::new(),
+        }
+    }
+}
+
+/// Spatial-hash neighbour search.
+pub(crate) struct Pairs;
 
 impl Pairs {
     /// Builds the spatial hash (a bucket per cell of size `h`, at least
-    /// twice as many buckets as particles) and finds the pairs: each
-    /// particle against its own cell and the cells after it (half the
-    /// cells around, so each pair is met once), the bucket's other cells
-    /// (hash collisions) told apart by their coordinates. The search runs
-    /// by ranges of particles on the lanes from two grains of them
-    /// (`crate::lanes::ranges`), the ranges' pairs joined in particle
-    /// order: the pairs a single thread finds, in its order.
-    pub fn find<V: Point>(positions: &[V], h: f32) -> Pairs {
+    /// twice as many buckets as particles) and fills `out` with complete,
+    /// index-sorted CSR neighbourhoods. Each particle tests its own cell and
+    /// the forward cells after it (half the cells around, so each pair is met
+    /// once), with bucket hash collisions separated by cell coordinates.
+    pub fn find_neighbours<V: Point>(
+        positions: &[V],
+        h: f32,
+        scratch: &mut PairsScratch<V>,
+        out: &mut Neighbours,
+    ) {
         let n = positions.len();
+        out.offsets.clear();
+        out.offsets.resize(n + 1, 0);
+        out.adj.clear();
+        if n == 0 {
+            return;
+        }
         let inv = 1.0 / h;
         let table = (2 * n).max(16).next_power_of_two();
         let mask = table as u32 - 1;
-        let cells: Vec<[i32; 3]> = positions.iter().map(|p| p.cell(inv)).collect();
+        scratch.cells.clear();
+        scratch.cells.reserve(n);
+        for p in positions {
+            scratch.cells.push(p.cell(inv));
+        }
         // Counting sort: each bucket's particles in index order, their
         // cells and positions packed alongside.
-        let mut first = vec![0u32; table + 1];
-        for c in &cells {
-            first[bucket_of(*c, mask) as usize + 1] += 1;
+        scratch.first.clear();
+        scratch.first.resize(table + 1, 0);
+        for c in &scratch.cells {
+            scratch.first[bucket_of(*c, mask) as usize + 1] += 1;
         }
         for k in 0..table {
-            first[k + 1] += first[k];
+            scratch.first[k + 1] += scratch.first[k];
         }
-        let mut fill = first.clone();
-        let mut sorted = vec![0u32; n];
-        let mut packed = vec![(V::ZERO, [0i32; 3]); n];
-        for (i, c) in cells.iter().enumerate() {
+        scratch.fill.clear();
+        scratch.fill.extend_from_slice(&scratch.first);
+        scratch.sorted.resize(n, 0);
+        scratch.packed.resize(n, (V::ZERO, [0i32; 3]));
+        for (i, c) in scratch.cells.iter().enumerate() {
             let b = bucket_of(*c, mask) as usize;
-            sorted[fill[b] as usize] = i as u32;
-            packed[fill[b] as usize] = (positions[i], *c);
-            fill[b] += 1;
+            let dst = scratch.fill[b] as usize;
+            scratch.sorted[dst] = i as u32;
+            scratch.packed[dst] = (positions[i], *c);
+            scratch.fill[b] += 1;
         }
         let h2 = h * h;
-        // Each pair once, as (lower, higher); then grouped by the lower.
+        let cells = &scratch.cells;
+        let first = &scratch.first;
+        let sorted = &scratch.sorted;
+        let packed = &scratch.packed;
+        // Each pair once, as (lower, higher); then transposed directly into CSR.
         let search = |particles: std::ops::Range<usize>| {
             let mut found: Vec<(u32, u32)> = Vec::with_capacity(particles.len() * 24);
             for i in particles {
@@ -96,45 +147,35 @@ impl Pairs {
             }
             found
         };
-        let mut parts = crate::lanes::map_ranges(n, V::grain(), search);
-        let found = if parts.len() == 1 {
-            parts.pop().unwrap_or_default()
-        } else {
-            parts.concat()
-        };
-        let mut start = vec![0u32; n + 1];
-        for &(i, _) in &found {
-            start[i as usize + 1] += 1;
-        }
-        for k in 0..n {
-            start[k + 1] += start[k];
-        }
-        let mut fill = start.clone();
-        let mut pairs = vec![0u32; found.len()];
-        for &(i, j) in &found {
-            pairs[fill[i as usize] as usize] = j;
-            fill[i as usize] += 1;
-        }
-        Pairs { start, pairs }
-    }
-
-    pub fn of(&self, i: usize) -> &[u32] {
-        &self.pairs[self.start[i] as usize..self.start[i + 1] as usize]
-    }
-
-    /// Transpose the half-pairs into complete, index-sorted neighbourhoods.
-    /// Each particle owns its reduction, independently of lane boundaries.
-    pub fn neighbours(&self, n: usize) -> Vec<Vec<usize>> {
-        let mut neighbours = vec![Vec::new(); n];
-        for i in 0..n {
-            for &j in self.of(i) {
-                neighbours[i].push(j as usize);
-                neighbours[j as usize].push(i);
+        let parts = crate::lanes::map_ranges(n, V::grain(), search);
+        let mut total_edges = 0usize;
+        for part in &parts {
+            total_edges += part.len() * 2;
+            for &(i, j) in part {
+                out.offsets[i as usize + 1] += 1;
+                out.offsets[j as usize + 1] += 1;
             }
         }
-        for row in &mut neighbours {
-            row.sort_unstable();
+        for k in 0..n {
+            out.offsets[k + 1] += out.offsets[k];
         }
-        neighbours
+        scratch.fill.clear();
+        scratch.fill.extend_from_slice(&out.offsets);
+        out.adj.resize(total_edges, 0);
+        for part in &parts {
+            for &(i, j) in part {
+                let di = scratch.fill[i as usize] as usize;
+                out.adj[di] = j;
+                scratch.fill[i as usize] += 1;
+                let dj = scratch.fill[j as usize] as usize;
+                out.adj[dj] = i;
+                scratch.fill[j as usize] += 1;
+            }
+        }
+        for i in 0..n {
+            let start = out.offsets[i] as usize;
+            let end = out.offsets[i + 1] as usize;
+            out.adj[start..end].sort_unstable();
+        }
     }
 }
