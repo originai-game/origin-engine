@@ -6,7 +6,7 @@
 //! the exact `serde::Deserialize` structs in `crates/og-probe/src/protocol/`).
 
 use crate::action::dispatch::{CODEMODE_VERIFY_MODES, INSPECT_TARGETS};
-use crate::action::registry::{self, RegisteredAction};
+use crate::action::registry;
 use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
 use crate::output_error::OgCliError;
 use og_core::reflect::source::schemars::{self, JsonSchema};
@@ -315,12 +315,7 @@ pub fn launcher_project_inputs() -> og_idl::Generated {
         let Some(input_index) = action.launcher_input_index() else {
             continue;
         };
-        let mut flags: Vec<String> = match action {
-            RegisteredAction::Typed(t) => crate::action::schema_boolean_flags(&t.input_schema()),
-            RegisteredAction::Legacy(l) => {
-                l.boolean_flags().into_iter().map(str::to_owned).collect()
-            }
-        };
+        let mut flags = crate::action::schema_boolean_flags(&action.input_schema());
         if !flags.iter().any(|f| f == "json") {
             flags.push("json".into());
         }

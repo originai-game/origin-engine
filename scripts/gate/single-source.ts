@@ -334,16 +334,8 @@ const GLOBAL_CLI_FLAGS = new Set([
   "--no-cook",
 ]);
 
-function parseActionRegistryFlags(root: string, registryText: string): Set<string> {
-  const cleaned = stripRustCfgTest(registryText);
+function parseActionRegistryFlags(root: string): Set<string> {
   const flags = new Set<string>(GLOBAL_CLI_FLAGS);
-
-  // Typed OptionDef::*("flag-name") declarations in action/registry.rs.
-  for (const m of cleaned.matchAll(
-    /\bOptionDef::(?:flag|str|req_str|opt_str|rep_str|int|req_int|num|json|choice)\(\s*"([a-z][a-z0-9-]*)"/g,
-  )) {
-    flags.add(`--${m[1]!}`);
-  }
 
   // Typed `*Req` struct fields in action/, codemode/, and commands/.
   const reqFiles = [
@@ -380,7 +372,7 @@ export function checkCliSpecAndSessionParity(root: string): string[] {
     return [`crates/og-cli/src/action/registry.rs:1: missing typed CLI action registry`];
   }
 
-  const specFlags = parseActionRegistryFlags(root, readFileSync(registryPath, "utf8"));
+  const specFlags = parseActionRegistryFlags(root);
   if (specFlags.size <= GLOBAL_CLI_FLAGS.size) {
     failures.push(`crates/og-cli/src/action/registry.rs:1: failed to parse declared CLI options`);
     return failures;

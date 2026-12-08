@@ -394,16 +394,6 @@ fn print_findings(findings: &[serde_json::Value], to_stderr: bool) {
     }
 }
 
-/// `gate`, and `Err` on a type error as well: what stops a bundle.
-pub fn require(p: &Project, package: &Path, json: bool) -> Result<Report, String> {
-    let report = gate(p, package, json)?;
-    if report.ok() {
-        Ok(report)
-    } else {
-        Err(refusal(&report))
-    }
-}
-
 pub fn refusal(report: &Report) -> String {
     format!(
         "{} error(s) in the check; fix them or pass --no-check",

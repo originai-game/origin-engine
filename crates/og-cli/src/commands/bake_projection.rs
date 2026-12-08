@@ -35,23 +35,6 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-pub const USAGE: &str = "usage: og bake projection <step> --run <dir> [options]
-  init <level.glb> [--size N] [--view-size N] [--ratio R]
-                     load the level (y up; without TEXCOORD_0 it is charted
-                     by xatlas) and rasterise its texels
-  plan [--views N] [--spacing M] [--aerial N] [--roofs N] [--seed N]
-                     choose the cameras in paint order into plan.json
-  prepare --view K   render view K against the texture so far: state.png,
-                     edit.png (white: paint here), prepare.json (mode, parts)
-  project --view K --image <painted.png>
-                     composite the model's painting and project it
-  holes [--max N]    add the hole view that sees the most unpainted pixels
-                     to plan.json (prints its index, or null)
-  export [--out <file.glb>] [--padding N]
-                     texture.png (gutters padded) and the level with it as
-                     every material's base colour
-  options: --threads N (0: the machine's)";
-
 struct Args {
     positional: Vec<String>,
     flags: Vec<(String, String)>,

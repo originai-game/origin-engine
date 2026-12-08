@@ -43,6 +43,9 @@ pub enum Scope {
     EngineRepo,
 }
 
+/// Live NDJSON event sink callback (CLI `--json` without `--fields`).
+pub type EventSink = Arc<dyn Fn(&Value) + Send + Sync>;
+
 /// Execution context passed explicitly to every action (thread-safe, no global CWD).
 #[derive(Clone)]
 pub struct ProjectCtx {
@@ -61,7 +64,7 @@ pub struct ProjectCtx {
     /// True when executing directly from CLI and streaming output to stdout/stderr.
     pub stream_to_stdout: bool,
     /// Optional live NDJSON event sink (CLI `--json` without `--fields`).
-    pub event_sink: Option<Arc<dyn Fn(&Value) + Send + Sync>>,
+    pub event_sink: Option<EventSink>,
 }
 
 impl fmt::Debug for ProjectCtx {

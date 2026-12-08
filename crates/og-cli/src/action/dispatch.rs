@@ -2,11 +2,10 @@
 //! (`codemode/sandbox.rs`), and `og-tools.d.ts` (`action/schema.rs`).
 //!
 //! Single source of truth for `INSPECT_TARGETS`, `VERIFY_MODES`, `search`,
-//! `inspect`, `verify`, and typed/legacy JSON dispatch (uniform `ctx.fields`
+//! `inspect`, `verify`, and typed JSON dispatch (uniform `ctx.fields`
 //! projection and blocking-command enforcement).
 
-use crate::action::cli::invoke_legacy;
-use crate::action::registry::{self, RegisteredAction};
+use crate::action::registry;
 use crate::action::{ActionOutput, ProjectCtx};
 use crate::output_error::OgCliError;
 use serde_json::{Map, Value, json};
@@ -67,7 +66,7 @@ pub const CODEMODE_VERIFY_MODES: &[&str] = &[
     "run",
 ];
 
-/// Dispatch any registered action (typed or legacy) by canonical name with uniform
+/// Dispatch any registered typed action by canonical name with uniform
 /// schema validation, `ctx.fields` projection, and blocking-command rejection.
 pub fn dispatch_action_json(
     name: &str,
@@ -90,17 +89,12 @@ pub fn dispatch_action_json(
             ),
         ));
     }
-    match action {
-        RegisteredAction::Typed(typed) => {
-            if let Some(root) = confine {
-                let mut confined = ctx.clone();
-                confined.confine_root = Some(root.to_path_buf());
-                typed.run_json(&confined, args)
-            } else {
-                typed.run_json(ctx, args)
-            }
-        }
-        RegisteredAction::Legacy(spec) => invoke_legacy(spec, ctx, args, false, confine),
+    if let Some(root) = confine {
+        let mut confined = ctx.clone();
+        confined.confine_root = Some(root.to_path_buf());
+        action.run_json(&confined, args)
+    } else {
+        action.run_json(ctx, args)
     }
 }
 

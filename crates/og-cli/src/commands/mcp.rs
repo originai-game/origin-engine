@@ -13,13 +13,41 @@ use crate::action::dispatch::{
     INSPECT_TARGETS, VERIFY_MODES, dispatch_action_json, dispatch_inspect, dispatch_search,
     dispatch_verify,
 };
-use crate::action::{ActionOutput, FieldMask, ProjectCtx};
+use crate::action::{Action, ActionOutput, FieldMask, ProjectCtx, Scope};
 use crate::codemode::{EvalReq, run_codemode};
 use crate::output_error::OgCliError;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
+
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct McpReq {}
+
+pub struct McpAction;
+
+impl Action for McpAction {
+    type Req = McpReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "mcp";
+    const CLI_PATH: &'static str = "mcp";
+    const SUMMARY: &'static str = "Serve the 5-tool agent-native MCP server over stdio";
+    const SCOPE: Scope = Scope::Author;
+    const BLOCKING: bool = true;
+
+    fn run(&self, _ctx: &ProjectCtx, _req: McpReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let code = run(&[]);
+        let ok = code == ExitCode::SUCCESS;
+        Ok(ActionOutput::new(json!({ "ok": ok }))
+            .with_human("")
+            .with_terminal_emitted(true)
+            .with_exit_code(if ok { 0 } else { 1 }))
+    }
+}
 
 /// Maximum PNG image blocks inlined per MCP `tools/call`.
 pub const MAX_INLINE_IMAGES: usize = 8;

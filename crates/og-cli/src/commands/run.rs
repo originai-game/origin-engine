@@ -517,56 +517,6 @@ pub fn prepare_traced_ctx(
     Ok(bundle)
 }
 
-/// Type-check when `check` (the diagnostics printed, as the `check` event
-/// with `json`), bundle, and cook (when the project has assets) with the
-/// bundle's import graph; the bundle's path.
-pub fn prepare(
-    p: &Project,
-    package: &Path,
-    check: bool,
-    json: bool,
-) -> Result<project::NativeBundle, String> {
-    prepare_traced(p, package, check, json, None)
-}
-
-/// [`prepare`], and with `trace` the trace's first part written there: its
-/// origin (now) and the cook's spans (`trace.rs`).
-pub fn prepare_traced(
-    p: &Project,
-    package: &Path,
-    check: bool,
-    json: bool,
-    trace: Option<&Path>,
-) -> Result<project::NativeBundle, String> {
-    let origin = crate::trace::epoch_ms();
-    if check {
-        crate::check::require(p, package, json)?;
-    }
-    // The bundle first: its import graph is the cook's input (what the
-    // code reaches decides the built-in UI and string tables it carries).
-    let bundle = project::bundle_native(p, package)?;
-    let mut cook_spans = Vec::new();
-    if p.has_assets() {
-        let code = og_cook::cook::CodeGraph::read(&project::graph_of(&bundle), &p.root)?;
-        let report = crate::cook::cook_with(&p.root, 0, false, false, true, code)?;
-        cook_spans = crate::trace::cook_events(&report, origin, origin);
-        let cooked = report
-            .assets
-            .iter()
-            .flat_map(|a| a.outputs.iter())
-            .filter(|o| o.cooked)
-            .count();
-        if cooked > 0 {
-            eprintln!("{}", crate::cook::summary(&report));
-        }
-    }
-    if let Some(path) = trace {
-        crate::trace::write_prelude(path, cook_spans, origin)?;
-    }
-    Ok(bundle)
-}
-
-
 /// Lines of the game process's stderr kept for the report when it dies.
 const TAIL_LINES: usize = 40;
 

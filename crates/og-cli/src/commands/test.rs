@@ -114,10 +114,7 @@ impl Action for TestAction {
         let invalid = |msg: &str| OgCliError::new("CLI_INVALID_ARGS", msg);
         let project_path = match req.input.as_deref() {
             Some(p) => ctx.resolve_caller_path(p),
-            None => ctx
-                .root
-                .clone()
-                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+            None => ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone()),
         };
 
         // Web replays are TS tooling, use no GPU, and run the same Worker in
@@ -174,7 +171,9 @@ impl Action for TestAction {
         }
         let affected = match req.affected.as_deref() {
             Some(v) if v.is_empty() || v.starts_with('-') => {
-                return Err(invalid("--affected needs a Git revision (for example HEAD)"));
+                return Err(invalid(
+                    "--affected needs a Git revision (for example HEAD)",
+                ));
             }
             other => other,
         };
@@ -190,8 +189,8 @@ impl Action for TestAction {
             Some(_) => return Err(invalid("--jobs needs 'auto' or a number from 1")),
         };
 
-        let p = Project::open(&project_path)
-            .map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
+        let p =
+            Project::open(&project_path).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
         let package = project::engine_package(Some(&p.root))
             .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", project::NO_ENGINE))?;
         if let Some(n) = project::pin_notice(&p, &package) {
@@ -285,8 +284,7 @@ impl Action for TestAction {
 
         let mut adapter_errors = std::collections::BTreeSet::new();
         if p.has_assets() {
-            crate::cook::cook_fast(&p.root, 0)
-                .map_err(|e| OgCliError::new("CLI_COOK_ERROR", e))?;
+            crate::cook::cook_fast(&p.root, 0).map_err(|e| OgCliError::new("CLI_COOK_ERROR", e))?;
         }
 
         let mut events: Vec<Value> = Vec::new();
@@ -463,10 +461,11 @@ impl Action for TestAction {
                         ));
                     }
                 };
-                if !live_stream && !captured_stdout.is_empty() {
-                    if let Ok((evs, _, _)) = read_json_stream(captured_stdout.as_slice(), false) {
-                        events.extend(evs);
-                    }
+                if !live_stream
+                    && !captured_stdout.is_empty()
+                    && let Ok((evs, _, _)) = read_json_stream(captured_stdout.as_slice(), false)
+                {
+                    events.extend(evs);
                 }
                 let mut suite_unchecked = 0;
                 let mut suite_ms = 0u64;

@@ -18,7 +18,7 @@
 //! playtests take screenshots of, else the start screen.
 
 use crate::action::subprocess::run_bun_action;
-use crate::action::{Action, ActionOutput, ProjectCtx, Scope};
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
 use crate::output_error::OgCliError;
 use crate::project::{self, Project};
 use og_core::reflect::source::schemars::{self, JsonSchema};
@@ -314,60 +314,51 @@ fn run_ui_action(
     run_bun_action(&mut cmd, ctx, &["/frames", "/sheets", "/film"])
 }
 
-/// Persistent UI-only Worker; discovery parses TSX without running the game's entry.
-pub fn live(args: &[&str]) -> ExitCode {
-    let mut root = ".";
-    let mut port = "47810";
-    let mut host = "127.0.0.1";
-    let builtin = args.contains(&"--builtin");
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            "--port" | "--host" | "--project" if i + 1 < args.len() => {
-                match args[i] {
-                    "--port" => port = args[i + 1],
-                    "--host" => host = args[i + 1],
-                    _ => root = args[i + 1],
-                }
-                i += 1;
-            }
-            "--list" | "--json" | "--builtin" => {}
-            a if !a.starts_with('-') => root = a,
-            a => {
-                eprintln!("og ui: unknown option {a}");
-                return ExitCode::from(2);
-            }
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UiReq {
+    /// Optional project directory.
+    #[serde(default)]
+    pub input: Option<String>,
+    /// Print the UI workbench component catalogue and exit.
+    #[serde(default)]
+    pub list: bool,
+    /// Include built-in engine UI components.
+    #[serde(default)]
+    pub builtin: bool,
+    /// Workbench HTTP port (default 47810).
+    #[serde(default)]
+    pub port: Option<u16>,
+    /// Workbench bind host (default `127.0.0.1`).
+    #[serde(default)]
+    pub host: Option<String>,
+}
+
+pub struct UiAction;
+
+impl Action for UiAction {
+    type Req = UiReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "ui";
+    const CLI_PATH: &'static str = "ui";
+    const SUMMARY: &'static str = "Develop isolated UI fixtures and mocks in a live workbench";
+    const SCOPE: Scope = Scope::Author;
+    const BLOCKING: bool = true;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: false,
+        variadic: false,
+    }];
+    const LAUNCHER_INPUT_INDEX: Option<usize> = Some(0);
+
+    fn run(&self, ctx: &ProjectCtx, req: UiReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let mut scoped = ctx.clone();
+        if let Some(dir) = req.input.as_deref() {
+            scoped.root = Some(ctx.resolve_caller_path(dir));
         }
-        i += 1;
+        run_live_typed(&scoped, req.list, req.builtin, req.port, req.host.as_deref())
     }
-    let result = (|| -> Result<ExitCode, String> {
-        let p = Project::open(Path::new(root))?;
-        let package = project::engine_package(Some(&p.root)).ok_or(project::NO_ENGINE)?;
-        if args.contains(&"--list") {
-            let ui = package.join("src/ui");
-            let catalogue =
-                crate::ui_components::workbench(&p.root, builtin.then_some(ui.as_path()))?;
-            println!(
-                "{}",
-                serde_json::to_string(&catalogue).map_err(|e| e.to_string())?
-            );
-            return Ok(ExitCode::SUCCESS);
-        }
-        Ok(crate::dev::web_dev(
-            &p,
-            &package,
-            port,
-            host,
-            None,
-            false,
-            false,
-            Some(builtin),
-        ))
-    })();
-    result.unwrap_or_else(|error| {
-        eprintln!("og ui: {error}");
-        ExitCode::FAILURE
-    })
 }
 
 /// Named capture scripts from the checked project.ts configuration.

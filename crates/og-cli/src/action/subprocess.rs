@@ -9,7 +9,7 @@ use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
 /// Execute a Bun (or external JSON/NDJSON-emitting) child command directly
-/// without spawning an intermediate `og __og_inner` wrapper.
+/// without spawning an intermediate wrapper process.
 ///
 /// - In plain human CLI mode (`!ctx.json && ctx.fields.is_none() && ctx.stream_to_stdout`),
 ///   inherits stdio directly so interactive/colorized output streams untouched.

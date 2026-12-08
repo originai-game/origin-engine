@@ -47,9 +47,14 @@
 //! each edit to the open page ([`web_dev`], src/node/dev-web.ts).
 //!
 
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
 use crate::check::{Checker, Report};
+use crate::output_error::OgCliError;
 use crate::project::{self, Project};
 use crate::relay::{self, Target};
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -654,74 +659,126 @@ pub(crate) fn web_dev(
     }
 }
 
-pub fn run(args: &[&str]) -> ExitCode {
-    let mut project = ".".to_string();
-    let mut port = crate::probe::DEFAULT_PORT.to_string();
-    let mut exit_after: Option<usize> = None;
-    let mut json = false;
-    let mut engine_mode = false;
-    let mut web = false;
-    let mut reset_db = false;
-    let mut allow_data_loss = false;
-    let mut port_given = false;
-    let mut host = "127.0.0.1".to_string();
-    let mut host_origin: Option<String> = None;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            "--web" => web = true,
-            "--reset-db" => reset_db = true,
-            "--allow-data-loss" => allow_data_loss = true,
-            "--host" => {
-                let Some(v) = args.get(i + 1) else {
-                    eprintln!("og dev: --host needs a value");
-                    return ExitCode::from(2);
-                };
-                host = v.to_string();
-                i += 1;
-            }
-            "--host-origin" => {
-                let Some(v) = args.get(i + 1) else {
-                    eprintln!("og dev: --host-origin needs a value");
-                    return ExitCode::from(2);
-                };
-                let Some(valid) = validate_host_origin(v) else {
-                    eprintln!(
-                        "og dev: --host-origin must be a plain http:// or https:// origin (got `{v}`)"
-                    );
-                    return ExitCode::from(2);
-                };
-                host_origin = Some(valid);
-                i += 1;
-            }
-            "--port" | "--exit-after" => {
-                let Some(v) = args.get(i + 1) else {
-                    eprintln!("og dev: {} needs a value", args[i]);
-                    return ExitCode::from(2);
-                };
-                if args[i] == "--port" {
-                    port = v.to_string();
-                    port_given = true;
-                } else {
-                    exit_after = v.parse().ok();
-                    if exit_after.is_none() {
-                        eprintln!("og dev: --exit-after takes a number");
-                        return ExitCode::from(2);
-                    }
-                }
-                i += 1;
-            }
-            "--json" => json = true,
-            "--engine" => engine_mode = true,
-            a if a.starts_with('-') => {
-                eprintln!("og dev: unknown option `{a}`");
-                return ExitCode::from(2);
-            }
-            a => project = a.to_string(),
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DevReq {
+    /// Optional project directory.
+    #[serde(default)]
+    pub input: Option<String>,
+    /// Serve the development web build instead of the native loop.
+    #[serde(default)]
+    pub web: bool,
+    /// Probe or web server port.
+    #[serde(default)]
+    pub port: Option<u16>,
+    /// Bind host for `--web` (default `127.0.0.1`).
+    #[serde(default)]
+    pub host: Option<String>,
+    /// Opt-in host origin for `--web` (`http://...` or `https://...`).
+    #[serde(default)]
+    pub host_origin: Option<String>,
+    /// Stop after N reloads/restarts (native loop only).
+    #[serde(default)]
+    pub exit_after: Option<usize>,
+    /// Watch engine crates and hot-restart on native addon rebuilds.
+    #[serde(default)]
+    pub engine: bool,
+    /// Reset the dev server database on startup.
+    #[serde(default)]
+    pub reset_db: bool,
+    /// Allow destructive schema changes on the dev server database.
+    #[serde(default)]
+    pub allow_data_loss: bool,
+}
+
+pub struct DevAction;
+
+impl Action for DevAction {
+    type Req = DevReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "dev";
+    const CLI_PATH: &'static str = "dev";
+    const SUMMARY: &'static str = "Watch, rebuild and hot-reload the project";
+    const SCOPE: Scope = Scope::Author;
+    const BLOCKING: bool = true;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: false,
+        variadic: false,
+    }];
+    const LAUNCHER_INPUT_INDEX: Option<usize> = Some(0);
+
+    fn run(&self, ctx: &ProjectCtx, req: DevReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let host_origin = match req.host_origin.as_deref() {
+            None => None,
+            Some(v) => Some(validate_host_origin(v).ok_or_else(|| {
+                OgCliError::new(
+                    "CLI_INVALID_ARGS",
+                    format!(
+                        "--host-origin must be a plain http:// or https:// origin (got `{v}`)"
+                    ),
+                )
+            })?),
+        };
+        if req.web && (req.engine || req.exit_after.is_some()) {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "--web: --engine and --exit-after are the native loop's",
+            ));
         }
-        i += 1;
+        if !req.web && host_origin.is_some() {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "--host-origin is only valid with --web",
+            ));
+        }
+        let dir = match req.input.as_deref() {
+            Some(p) => ctx.resolve_caller_path(p),
+            None => ctx
+                .root
+                .clone()
+                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+        };
+        let code = run_dev_loop(
+            ctx,
+            &dir,
+            req.port,
+            req.host.as_deref().unwrap_or("127.0.0.1"),
+            host_origin.as_deref(),
+            req.exit_after,
+            req.engine,
+            req.web,
+            req.reset_db,
+            req.allow_data_loss,
+        );
+        let ok = code == ExitCode::SUCCESS;
+        Ok(ActionOutput::new(json!({ "ok": ok }))
+            .with_human("")
+            .with_terminal_emitted(ctx.json)
+            .with_exit_code(if ok { 0 } else { 1 }))
     }
-    let p = match Project::open(Path::new(&project)) {
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_dev_loop(
+    ctx: &ProjectCtx,
+    dir: &Path,
+    port_opt: Option<u16>,
+    host: &str,
+    host_origin: Option<&str>,
+    exit_after: Option<usize>,
+    engine_mode: bool,
+    web: bool,
+    reset_db: bool,
+    allow_data_loss: bool,
+) -> ExitCode {
+    let json = ctx.json;
+    let port_given = port_opt.is_some();
+    let port = port_opt
+        .map(|p| p.to_string())
+        .unwrap_or_else(|| crate::probe::DEFAULT_PORT.to_string());
+    let p = match Project::open(dir) {
         Ok(p) if p.manifest => p,
         Ok(p) => {
             eprintln!(
@@ -743,26 +800,19 @@ pub fn run(args: &[&str]) -> ExitCode {
         eprintln!("og dev: {n}");
     }
     if web {
-        if engine_mode || exit_after.is_some() {
-            eprintln!("og dev --web: --engine and --exit-after are the native loop's");
-            return ExitCode::from(2);
-        }
         return web_dev(
             &p,
             &package,
             if port_given { &port } else { WEB_PORT },
-            &host,
-            host_origin.as_deref(),
+            host,
+            host_origin,
             reset_db,
             allow_data_loss,
             None,
         );
     }
-    if host_origin.is_some() {
-        eprintln!("og dev: --host-origin is only valid with --web");
-        return ExitCode::from(2);
-    }
-    let bundle = match crate::run::prepare(&p, &package, false, json) {
+    let mut events = Vec::new();
+    let bundle = match crate::run::prepare_with_ctx(&p, &package, false, ctx, &mut events) {
         Ok(b) => b,
         Err(e) => {
             eprintln!("og dev: {e}");

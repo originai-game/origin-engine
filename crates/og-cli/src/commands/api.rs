@@ -3,65 +3,98 @@
 //! (`packages/knowledge/wiki/`), and the look presets flattened by og-cook
 //! for its art brief (`packages/knowledge/presets/`).
 
+use crate::action::{Action, ActionOutput, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// `og api gen [--wiki] [--root <dir>]` or `og api check [--root <dir>]`.
-pub fn run(args: &[&str]) -> ExitCode {
-    match args {
-        ["gen", rest @ ..] => {
-            let wiki = rest.contains(&"--wiki");
-            let rest: Vec<&str> = rest.iter().copied().filter(|a| *a != "--wiki").collect();
-            match root_option(&rest) {
-                Ok(root) => api_gen(&root, wiki),
-                Err(code) => code,
-            }
-        }
-        [cmd @ ("find" | "show" | "list"), rest @ ..] => crate::api_lookup::run(cmd, rest),
-        ["check", rest @ ..] => {
-            let no_examples = rest.contains(&"--no-examples");
-            let rest: Vec<&str> = rest
-                .iter()
-                .copied()
-                .filter(|a| *a != "--no-examples")
-                .collect();
-            match root_option(&rest) {
-                Ok(root) => api_check(&root, !no_examples),
-                Err(code) => code,
-            }
-        }
-        _ => {
-            eprintln!(
-                "og api: expected `og api find`, `og api show`, `og api list`, `og api gen` or `og api check`; run `og --help` for the options."
-            );
-            ExitCode::from(2)
-        }
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ApiGenReq {
+    /// Regenerate only the wiki pages.
+    #[serde(default)]
+    pub wiki: bool,
+    /// Optional engine repository root directory.
+    #[serde(default)]
+    pub root: Option<String>,
+}
+
+pub struct ApiGenAction;
+
+impl Action for ApiGenAction {
+    type Req = ApiGenReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "api.gen";
+    const CLI_PATH: &'static str = "api gen";
+    const SUMMARY: &'static str =
+        "Regenerate IDL, author schemas, wiki and launcher project inputs";
+    const SCOPE: Scope = Scope::EngineRepo;
+    const BLOCKING: bool = true;
+
+    fn run(&self, ctx: &ProjectCtx, req: ApiGenReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let root = resolve_repo_root(ctx, req.root.as_deref())?;
+        let code = api_gen(&root, req.wiki);
+        let ok = code == ExitCode::SUCCESS;
+        Ok(ActionOutput::new(json!({ "ok": ok }))
+            .with_human("")
+            .with_terminal_emitted(ctx.json)
+            .with_exit_code(if ok { 0 } else { 1 }))
     }
 }
 
-/// `--root <dir>`, or the nearest ancestor of the current directory that holds the IDL.
-fn root_option(rest: &[&str]) -> Result<PathBuf, ExitCode> {
-    match rest {
-        [] => {
-            let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-            crate::find_root(&cwd).ok_or_else(|| {
-                eprintln!(
-                    "og api: no {} above {}; run inside the engine repository or pass --root <dir>.",
-                    og_idl::IDL_PATH,
-                    cwd.display()
-                );
-                ExitCode::from(2)
-            })
-        }
-        ["--root", dir] => Ok(PathBuf::from(dir)),
-        _ => {
-            eprintln!(
-                "og api: unexpected arguments `{}`; the options are --root <dir> (and --wiki for `og api gen`).",
-                rest.join(" ")
-            );
-            Err(ExitCode::from(2))
-        }
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ApiCheckReq {
+    /// Optional engine repository root directory.
+    #[serde(default)]
+    pub root: Option<String>,
+    /// Skip checking worked examples.
+    #[serde(default)]
+    pub no_examples: bool,
+}
+
+pub struct ApiCheckAction;
+
+impl Action for ApiCheckAction {
+    type Req = ApiCheckReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "api.check";
+    const CLI_PATH: &'static str = "api check";
+    const SUMMARY: &'static str =
+        "Validate IDL, author schemas, UI declarations and worked examples";
+    const SCOPE: Scope = Scope::EngineRepo;
+    const BLOCKING: bool = true;
+
+    fn run(&self, ctx: &ProjectCtx, req: ApiCheckReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let root = resolve_repo_root(ctx, req.root.as_deref())?;
+        let code = api_check(&root, !req.no_examples);
+        let ok = code == ExitCode::SUCCESS;
+        Ok(ActionOutput::new(json!({ "ok": ok }))
+            .with_human("")
+            .with_terminal_emitted(ctx.json)
+            .with_exit_code(if ok { 0 } else { 1 }))
     }
+}
+
+fn resolve_repo_root(ctx: &ProjectCtx, root: Option<&str>) -> Result<PathBuf, OgCliError> {
+    if let Some(dir) = root {
+        return Ok(ctx.resolve_caller_path(dir));
+    }
+    crate::find_root(&ctx.caller_cwd).ok_or_else(|| {
+        OgCliError::new(
+            "CLI_INVALID_ARGS",
+            format!(
+                "no {} above {}; run inside the engine repository or pass --root <dir>.",
+                og_idl::IDL_PATH,
+                ctx.caller_cwd.display()
+            ),
+        )
+    })
 }
 
 /// Writes every generated file, or with `wiki` only the wiki pages, and

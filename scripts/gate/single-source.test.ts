@@ -50,16 +50,12 @@ describe("single-source gate on real repository", () => {
 describe("Rule 1: CLI Action Registry <-> Implementation Parity", () => {
   const validFixture = {
     "crates/og-cli/src/action/registry.rs": `
-      static LEGACY_SPECS: &[LegacySpec] = &[
-        LegacySpec {
-          options: &[
-            OptionDef::flag("headless"),
-            OptionDef::int("port"),
-            OptionDef::str("pack"),
-            OptionDef::flag("fast"),
-          ],
-        },
-      ];
+      pub struct SampleReq {
+        pub headless: bool,
+        pub port: Option<u16>,
+        pub pack: Option<String>,
+        pub fast: bool,
+      }
     `,
     "crates/og-cli/src/commands/cook.rs": `
       pub fn run(args: &[&str]) {
