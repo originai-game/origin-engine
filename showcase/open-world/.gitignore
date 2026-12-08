@@ -9,12 +9,19 @@ node_modules/
 /assets/fonts/latin/en.hyph
 /assets/models/boulder.glb
 /assets/models/cottage.glb
+/assets/models/explorer.glb
+/assets/models/glider.glb
 /assets/models/lantern.glb
+/assets/models/pine-tree.glb
 /assets/models/ruin.glb
+/assets/models/wayshrine.glb
 /assets/terrain/textures/aerial_grass_rock_diff_1k.jpg
 /assets/terrain/textures/aerial_grass_rock_nor_gl_1k.jpg
 /assets/terrain/textures/forest_ground_04_diff_1k.jpg
 /assets/terrain/textures/forest_ground_04_nor_gl_1k.jpg
 /assets/terrain/textures/rock_face_03_grey_1k.jpg
 /assets/terrain/textures/rock_face_03_nor_gl_1k.jpg
+/assets/ui/explorer-portrait.png
+/assets/ui/island-map.png
+/assets/ui/key-art.png
 # og-assets end

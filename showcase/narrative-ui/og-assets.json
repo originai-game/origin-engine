@@ -17,6 +17,78 @@
       "sha256": "be2bcb386cb777a191813f68b995d0c22fbf30783ac52a0ad2489c8ebd7fd354",
       "size": 26947,
       "visibility": "public"
+    },
+    {
+      "path": "assets/models/bookshelf.glb",
+      "sha256": "c3bad2be7834488a0d0110072175fb5b6e8f497442530bf1071cff49d805ea4a",
+      "size": 12078960,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/brass-lamp.glb",
+      "sha256": "3430fcb6c711409666f5a9d95217d943e961a2a11a7e163577c039dd33edca46",
+      "size": 10027516,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/oak-desk.glb",
+      "sha256": "6abf6dc5a4b06de8acf91bfa496605367bf26d6f4b3013a5245a219ba76370ae",
+      "size": 13737680,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/reliquary.glb",
+      "sha256": "09b01c97da1b310634b0f60dbcacd0615f9a3a67c3a2da6835159066ba3fe13d",
+      "size": 18725948,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/study-stone-floor.png",
+      "sha256": "7845bceff2dc3dbe42e905a43e9f64d27e275a0741be737d0f7c92593748f3d1",
+      "size": 583590,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/study-wood-wall.png",
+      "sha256": "602b0525371e9561ae89dbf0f3d940f8297fdcb9cea473fc4bd38fc933c05eb7",
+      "size": 469781,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/item-brass-key.png",
+      "sha256": "978e8787051e8eed960357da0132abd54b1093a2acdde1990b0025b798fbf2d1",
+      "size": 34088,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/item-cipher-lens.png",
+      "sha256": "a1c124167c34b7ccdf0462e05252121bbd8e369aa3d688f3a3146011a28d4bff",
+      "size": 35057,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/item-margin-ink.png",
+      "sha256": "5dfb74f6ce5b92c30a6ca5bb9a2cf706ba3a710c42dc1b9cf6a49c842f956335",
+      "size": 42168,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/item-wax-seal.png",
+      "sha256": "26e0f93c0138b40c052a0dab50f5e3432a705389a636b9ea8fd6aa1568ead5b6",
+      "size": 36301,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/key-art.png",
+      "sha256": "017fca1f1dc1ee4dd1b6ad610c5cf4452258ea50db8f23960766ef4330df2a1a",
+      "size": 1760436,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/solen-portrait.png",
+      "sha256": "22139b4a7bde457ab31b6f08cf804555c8bbaf5a14503d2fc1d8836a754715ae",
+      "size": 133229,
+      "visibility": "public"
     }
   ]
 }

@@ -12,14 +12,6 @@ export default defineProject({
     paused: "0:show:paused",
   },
   look: ref("base/looks/realistic-indoor"),
-  ui: {
-    pack: ref("@styles/cozy-wood"),
-    seeds: {
-      primary: "#c99244",
-      accent: "#8c4a2f",
-      neutral: "#3d2e24",
-    },
-  },
   publish: { probe: "player", out: "dist", gate: "none" },
   create: {
     form: "3d",

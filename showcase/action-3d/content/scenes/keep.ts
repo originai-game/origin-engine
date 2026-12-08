@@ -18,6 +18,8 @@ export default file.scene({
         ref("base/models/barrel"),
         ref("base/models/crate"),
         ref("base/models/lantern"),
+        ref("base/models/gothic-arch"),
+        ref("base/models/war-banner"),
         ref("base/textures/flagstone-diff"),
         ref("base/textures/flagstone-arm"),
         ref("base/textures/flagstone-nor"),

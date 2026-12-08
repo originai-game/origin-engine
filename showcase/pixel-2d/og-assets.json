@@ -271,6 +271,36 @@
       "visibility": "public"
     },
     {
+      "path": "assets/ui/hero-portrait.png",
+      "sha256": "8469c667c3f9b6fc75a7dbe8df3429e65bf64f9d9929cb0df33143daa7a76724",
+      "size": 11047,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/icon-dash.png",
+      "sha256": "656f5a39a28e8a4550bb4057c28f673b753fdad32f305c9eb18ea4ca4339f1dc",
+      "size": 2022,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/icon-heart.png",
+      "sha256": "31037393aa3255e53ed8bc64ae61eacf118921db940dc1dc2e17ac7ffcf39fb5",
+      "size": 1896,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/icon-shard.png",
+      "sha256": "508065c9453593b9cca2b68800780e28249d4eab58f666469e8868e6cf99428e",
+      "size": 1306,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/key-art.png",
+      "sha256": "0ef92bcbb243afef20fec15024a9b9e8352d44be8d3537d98feecd54047f2e7d",
+      "size": 561663,
+      "visibility": "public"
+    },
+    {
       "path": "assets/vfx/pixel-scenario/assets.json",
       "sha256": "d07dd1d5c74e9c2b79eea22e938682f79846b59731219c0aa31f488f044b2f32",
       "size": 58318,

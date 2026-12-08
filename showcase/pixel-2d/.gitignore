@@ -50,6 +50,11 @@ node_modules/
 /assets/sway/ferns.png
 /assets/sway/flower-bush.png
 /assets/tiles/terrain.png
+/assets/ui/hero-portrait.png
+/assets/ui/icon-dash.png
+/assets/ui/icon-heart.png
+/assets/ui/icon-shard.png
+/assets/ui/key-art.png
 /assets/vfx/pixel-scenario/assets.json
 /assets/vfx/pixel-scenario/extension.json
 /assets/wisp/fly.png

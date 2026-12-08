@@ -14,14 +14,6 @@ export default defineProject({
     paused: "0:show:paused",
   },
   look: ref("base/looks/action-3d"),
-  ui: {
-    pack: ref("@styles/dark-fantasy"),
-    seeds: {
-      primary: "#d99b38",
-      accent: "#a83232",
-      neutral: "#2d241c",
-    },
-  },
   publish: { probe: "player", out: "dist", gate: "none" },
   create: {
     form: "3d",

@@ -140,6 +140,56 @@ export function buildCourtyard(world: World): void {
     }
   }
 
+  // Hero architectural focal point: Gothic Ash Gate archway along the north wall (pivot: bottom, height: 5.2m).
+  const archAsset = og.load.gltf(world, "base/models/gothic-arch");
+  if (archAsset.ok) {
+    const arch = world.instantiate(archAsset.value, {
+      name: "ash-gate-arch",
+      position: { x: 0, y: 0, z: -11.35 },
+      scale: { x: 1.15, y: 1.0, z: 1.0 },
+    });
+    if (arch.ok) {
+      const gateGlow = world.spawn({ name: "ash-gate-glow", position: { x: 0, y: 3.1, z: -10.5 } });
+      if (gateGlow.ok) {
+        world.insert(gateGlow.value, og.PointLight, { color: { r: 1, g: 0.48, b: 0.2 }, intensity: 18, distance: 14, radius: 0.4, castShadow: false });
+      }
+    }
+  }
+
+  // Tattered keep war banners flanking the north gate and side battlements (pivot: bottom, height: 4.1m).
+  const bannerAsset = og.load.gltf(world, "base/models/war-banner");
+  if (bannerAsset.ok) {
+    const bannerPlacements: ReadonlyArray<{ x: number; z: number; yaw: number }> = [
+      { x: -5.2, z: -11.45, yaw: 0 },
+      { x: 5.2, z: -11.45, yaw: 0 },
+      { x: -11.45, z: -3.4, yaw: Math.PI * 0.5 },
+      { x: 11.45, z: -3.4, yaw: -Math.PI * 0.5 },
+    ];
+    for (const [i, b] of bannerPlacements.entries()) {
+      world.instantiate(bannerAsset.value, {
+        name: `war-banner-${i}`,
+        position: { x: b.x, y: 0, z: b.z },
+        quaternion: yawQuaternion(b.yaw),
+      });
+    }
+  }
+
+  // Perimeter courtyard dressing kept strictly outside the central [-6.5..6.5] combat lane.
+  const barrelAsset = og.load.gltf(world, "base/models/barrel");
+  const crateAsset = og.load.gltf(world, "base/models/crate");
+  const lanternAsset = og.load.gltf(world, "base/models/lantern");
+  for (const [i, [x, z, yaw]] of ([[-10.4, -9.8, 0.4], [10.4, -9.8, -0.5], [-10.5, 9.6, 1.1], [10.5, 9.6, -1.2]] as const).entries()) {
+    if (barrelAsset.ok) {
+      world.instantiate(barrelAsset.value, { name: `barrel-${i}`, position: { x, y: 0, z }, quaternion: yawQuaternion(yaw) });
+    }
+    if (crateAsset.ok) {
+      world.instantiate(crateAsset.value, { name: `crate-${i}`, position: { x: x + (x < 0 ? 1.1 : -1.1), y: 0, z: z + (z < 0 ? -0.4 : 0.4) }, quaternion: yawQuaternion(yaw * 0.7) });
+    }
+    if (lanternAsset.ok) {
+      world.instantiate(lanternAsset.value, { name: `lantern-${i}`, position: { x: x + (x < 0 ? 1.1 : -1.1), y: 0.92, z: z + (z < 0 ? -0.4 : 0.4) } });
+    }
+  }
+
   const sun = world.spawn({ name: "sun", quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: -0.45, y: -0.6, z: 0.65 }) });
   if (sun.ok) world.insert(sun.value, og.DirectionalLight, { color: { r: 0.95, g: 0.84, b: 0.72 }, intensity: 1.6, castShadow: true, shadowDistance: 36 });
   const dayNight = world.resource(og.DayNight);
@@ -156,7 +206,7 @@ export function defineCombatInputs(world: World): void {
   og.input.defineAction(world, { name: "attack", label: "Attack", actionMap: "gameplay", bufferTicks: 10, bindings: [{ control: "mouse.left" }, { control: "KeyJ" }, { control: "pad.x" }] });
   og.input.defineAction(world, { name: "heavy", label: "Heavy", actionMap: "gameplay", bufferTicks: 10, bindings: [{ control: "mouse.right" }, { control: "KeyK" }, { control: "pad.y" }] });
   og.input.defineAction(world, { name: "dodge", label: "Dodge", actionMap: "gameplay", bufferTicks: 8, bindings: [{ control: "Space" }, { control: "KeyL" }, { control: "pad.a" }] });
-  og.input.defineAction(world, { name: "parry", label: "Parry", actionMap: "gameplay", bufferTicks: 6, bindings: [{ control: "KeyF" }, { control: "KeyQ" }, { control: "pad.rb" }] });
+  og.input.defineAction(world, { name: "parry", label: "Parry", actionMap: "gameplay", bufferTicks: 6, bindings: [{ control: "KeyF" }, { control: "KeyQ" }, { control: "pad.rightBumper" }] });
 }
 
 export function buildFighters(world: World): void {

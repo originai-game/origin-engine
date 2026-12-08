@@ -1,7 +1,6 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
-import { Show, Text, View, mount, packClass, t, useStore } from "@origingame/engine/ui";
-import { Button, HudStage, MenuEntry, MenuList, ScreenHold, ScreenStage, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
-import { Wordmark } from "@origingame/engine/ui/game";
+import { Image, Show, Text, View, mount, t, useStore } from "@origingame/engine/ui";
+import { Button, MenuEntry, MenuList, SafeFrame, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
 import { PlatformerHud } from "./hud.tsx";
 import "../content/strings/game.en.ts";
 
@@ -25,7 +24,11 @@ export const gameCommands = {
 };
 
 export function startUi(world: World) {
-  og.ui.configure(world, { unitScale: 0 });
+  const hudFont = og.load.font(world, "base/fonts/hud");
+  og.ui.configure(world, {
+    unitScale: 0,
+    ...(hudFont.ok ? { font: hudFont.value } : {}),
+  });
   og.i18n.setLocale(world, "en");
   og.input.defineAction(world, { name: "session.pause", kind: "button", actionMap: "session", locked: true, bindings: [{ control: "Escape" }, { control: "pad.start" }] });
   screens.go(world, "title");
@@ -48,47 +51,81 @@ export function mountUi(world: World) {
   const stackStore = screens.stores(world).stack;
   const play = () => og.input.intent(world, UiAction, { action: "show", value: "playing" });
   const toTitle = () => og.input.intent(world, UiAction, { action: "show", value: "title" });
+
   mount(
     world,
     () => (
       <Show when={useStore(stackStore)().at(-1) === "playing"}>
-        <HudStage>
-          <PlatformerHud />
-        </HudStage>
+        <PlatformerHud />
       </Show>
     ),
     {},
     { layer: "hud" },
   );
+
   mount(
     world,
     () => {
       const stack = useStore(stackStore);
       const view = () => stack().at(-1) ?? "title";
       return (
-        <View class="absolute inset-0 overflow-hidden" focusGroup="wrap" focusMemory label="Emberwood Cavern">
-          <Show when={stack().includes("playing") && view() !== "playing"}>
-            <ScreenHold />
-          </Show>
+        <View class="absolute inset-0 overflow-hidden pointer-events-none pixelated" focusGroup="wrap" focusMemory label="Emberwood Cavern">
           <Show when={view() === "title"}>
-            <View class="absolute inset-0" modal focusGroup="stop" focusMemory>
-              <ScreenStage screen="title" keyArt="scene" veil="side" mainClass="items-start justify-center gap-y-2xl">
-                <Wordmark name="Emberwood Cavern" tagline={t("cavern.title")} align="start" size="hero" />
-                <Button variant="primary" size="lg" autofocus onPress={play} label={t("shell.newGame")}>
-                  <Text>{t("shell.newGame")}</Text>
-                </Button>
-              </ScreenStage>
+            <View class="absolute inset-0 pointer-events-auto pixelated" modal focusGroup="stop" focusMemory>
+              <Image src="base/ui/key-art" class="absolute inset-0 w-full h-full object-cover pixelated" />
+              {/* Stepped dark pixel scrim along left/bottom edge so pixel banner reads crisply with zero blur */}
+              <View class="absolute inset-0 bg-gradient-to-r from-[#0e0a16]/90 via-[#120d1d]/55 to-transparent" />
+              <SafeFrame class="justify-center">
+                <View class="flex-col items-start gap-y-5 max-w-lg ps-6">
+                  <View class="flex-col items-start gap-y-3 bg-[#140f21]/92 border-2 border-[#e8a848] corner-pixel px-6 py-5 shadow-plate">
+                    <Text class="text-xs tracking-[0.22em] uppercase text-[#f7c86a]">
+                      16-BIT PIXEL ACTION PLATFORMER
+                    </Text>
+                    <Text role="heading" level={1} class="text-4xl leading-tight tracking-wider uppercase text-[#fff5df]">
+                      Emberwood Cavern
+                    </Text>
+                    <Text class="text-sm leading-relaxed text-[#d2c8e8]">
+                      Dash through mossy ruins, cleave patrolling slimes, and gather the lost ember shards.
+                    </Text>
+                    <View class="pt-2">
+                      <Button
+                        variant="primary"
+                        size="lg"
+                        autofocus
+                        onPress={play}
+                        label={t("shell.newGame")}
+                        class="bg-[#e89d38] hover:bg-[#f7b654] border-2 border-[#fff0c2] corner-pixel px-7 py-2.5"
+                      >
+                        <Text class="text-sm font-bold tracking-[0.16em] uppercase text-[#1a1124]">
+                          {t("shell.newGame")}
+                        </Text>
+                      </Button>
+                    </View>
+                  </View>
+                </View>
+              </SafeFrame>
             </View>
           </Show>
+
           <Show when={view() === "paused"}>
-            <View class="absolute inset-0" modal focusGroup="stop" focusMemory>
-              <ScreenStage screen="paused" veil="side" mainClass="items-start justify-center gap-y-xl" onAction={{ back: play, start: play }}>
-                <Text role="heading" level={1} class={`text-display-xl ${packClass("Screen", "heading")}`}>{t("shell.paused")}</Text>
-                <MenuList wrap label={t("shell.paused")}>
-                  <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
-                  <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={toTitle} />
-                </MenuList>
-              </ScreenStage>
+            <View
+              class="absolute inset-0 bg-[#0d0916]/85 pointer-events-auto pixelated"
+              modal
+              focusGroup="stop"
+              focusMemory
+              onAction={{ back: play, start: play }}
+            >
+              <SafeFrame class="items-center justify-center">
+                <View class="flex-col items-center gap-y-5 bg-[#151024]/95 border-2 border-[#e8a848] corner-pixel px-8 py-6 w-pane-xs shadow-plate">
+                  <Text role="heading" level={1} class="text-3xl tracking-widest uppercase text-[#fff5df]">
+                    {t("shell.paused")}
+                  </Text>
+                  <MenuList wrap label={t("shell.paused")} class="w-full">
+                    <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
+                    <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={toTitle} />
+                  </MenuList>
+                </View>
+              </SafeFrame>
             </View>
           </Show>
         </View>

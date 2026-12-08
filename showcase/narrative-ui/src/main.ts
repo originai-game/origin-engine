@@ -1,7 +1,7 @@
 import { og, type World } from "@origingame/engine";
 import { Investigation } from "./state.ts";
 import { StudyStory, defineStudyInputs, readFlowSnapshot, startStudyStory } from "./story.ts";
-import { StudyAmbience, buildStudy } from "./study.ts";
+import { buildStudy } from "./study.ts";
 import { UiRouter, gameCommands, gameStates, mountUi, narrativeUiStores, startUi } from "./ui.tsx";
 
 function studyFacts(world: World) {
@@ -34,7 +34,7 @@ function studyFacts(world: World) {
 export default og.game({
   states: gameStates,
   resources: [Investigation],
-  systems: [UiRouter, StudyStory, StudyAmbience],
+  systems: [UiRouter, StudyStory],
   commands: gameCommands,
   start(world) {
     defineStudyInputs(world);

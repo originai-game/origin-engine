@@ -8,4 +8,16 @@ node_modules/
 /assets/fonts/chinese-simplified/NotoSansSC-Regular.ttf
 /assets/fonts/latin/NotoSans-Latin.ttf
 /assets/fonts/latin/en.hyph
+/assets/models/bookshelf.glb
+/assets/models/brass-lamp.glb
+/assets/models/oak-desk.glb
+/assets/models/reliquary.glb
+/assets/textures/study-stone-floor.png
+/assets/textures/study-wood-wall.png
+/assets/ui/item-brass-key.png
+/assets/ui/item-cipher-lens.png
+/assets/ui/item-margin-ink.png
+/assets/ui/item-wax-seal.png
+/assets/ui/key-art.png
+/assets/ui/solen-portrait.png
 # og-assets end

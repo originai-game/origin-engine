@@ -12,14 +12,6 @@ export default defineProject({
     paused: "0:show:paused",
   },
   look: ref("base/look"),
-  ui: {
-    pack: ref("@styles/pixel-crisp"),
-    seeds: {
-      primary: "#e8a038",
-      accent: "#d9534f",
-      neutral: "#3c354c",
-    },
-  },
   publish: { probe: "player", out: "dist", gate: "none" },
   create: {
     form: "2d",

@@ -25,15 +25,39 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/explorer.glb",
+      "sha256": "a3281c9b47121dd8c9a24532e4d0a9102933687e895dc820e897ee063502ea38",
+      "size": 8627196,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/glider.glb",
+      "sha256": "2cf06c68f7c0a11ae104fd014de6675eaa8ed18273f5e6fde631e0aad6730c35",
+      "size": 14060292,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/lantern.glb",
       "sha256": "0ac02152f06eb1640fb344448ca1f54290036eefbe113359d1b74c2fe38c8b97",
       "size": 304412,
       "visibility": "public"
     },
     {
+      "path": "assets/models/pine-tree.glb",
+      "sha256": "844eaddc4ddf11b2b346818cf437a90d9fdbae17a61c830653c48e732d157b2c",
+      "size": 13335216,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/ruin.glb",
       "sha256": "9595e8ddfd99b64588f4a8a6a7f733493168dd3982cf43f03c290addd0fa3ffe",
       "size": 6057808,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/wayshrine.glb",
+      "sha256": "d0f7412172c10b76cee4dc77912a76e1905cd306728a13b8c76f3cbab82b7757",
+      "size": 10194708,
       "visibility": "public"
     },
     {
@@ -70,6 +94,24 @@
       "path": "assets/terrain/textures/rock_face_03_nor_gl_1k.jpg",
       "sha256": "077fba3895cf8cc656b5a7c956f1a67a62116a69e897c1a92ca7dcab6967de24",
       "size": 657054,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/explorer-portrait.png",
+      "sha256": "e3be35135d9b17060116d6c76745e22cc4dfe4933e826ad039fb26664f09e329",
+      "size": 161855,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/island-map.png",
+      "sha256": "354af6313d7826e51e8f696da7e04491d76250742d2f6ebb0b2dda1fa2f6472a",
+      "size": 660515,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/key-art.png",
+      "sha256": "fc88155f33401b638f8792a40836d65a5ece6faa0f6d6e66f931b9c4a325c169",
+      "size": 2075370,
       "visibility": "public"
     }
   ]

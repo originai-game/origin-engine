@@ -1,7 +1,6 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
-import { Show, Text, View, mount, packClass, t, useStore } from "@origingame/engine/ui";
-import { Button, HudStage, MenuEntry, MenuList, ScreenHold, ScreenStage, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
-import { Wordmark } from "@origingame/engine/ui/game";
+import { Image, Show, Text, View, mount, t, useStore } from "@origingame/engine/ui";
+import { Button, MenuEntry, MenuList, SafeFrame, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
 import { CombatHud } from "./hud.tsx";
 import "../content/strings/game.en.ts";
 import "../content/strings/game.zh-CN.ts";
@@ -49,47 +48,85 @@ export function mountUi(world: World) {
   const stackStore = screens.stores(world).stack;
   const play = () => og.input.intent(world, UiAction, { action: "show", value: "playing" });
   const toTitle = () => og.input.intent(world, UiAction, { action: "show", value: "title" });
+
   mount(
     world,
     () => (
       <Show when={useStore(stackStore)().at(-1) === "playing"}>
-        <HudStage>
-          <CombatHud />
-        </HudStage>
+        <CombatHud />
       </Show>
     ),
     {},
     { layer: "hud" },
   );
+
   mount(
     world,
     () => {
       const stack = useStore(stackStore);
       const view = () => stack().at(-1) ?? "title";
       return (
-        <View class="absolute inset-0 overflow-hidden" focusGroup="wrap" focusMemory label="Ashfall Keep">
-          <Show when={stack().includes("playing") && view() !== "playing"}>
-            <ScreenHold />
-          </Show>
+        <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label="Ashfall Keep">
           <Show when={view() === "title"}>
-            <View class="absolute inset-0" modal focusGroup="stop" focusMemory>
-              <ScreenStage screen="title" keyArt="scene" veil="side" mainClass="items-start justify-center gap-y-2xl">
-                <Wordmark name="Ashfall Keep" tagline={t("arena.foe.epithet")} align="start" size="hero" />
-                <Button variant="primary" size="lg" autofocus onPress={play} label={t("shell.newGame")}>
-                  <Text>{t("shell.newGame")}</Text>
-                </Button>
-              </ScreenStage>
+            <View class="absolute inset-0 pointer-events-auto" modal focusGroup="stop" focusMemory>
+              <Image src="base/ui/key-art" class="absolute inset-0 w-full h-full object-cover" />
+              <View class="absolute inset-0 bg-gradient-to-r from-[#090706]/95 via-[#0b0807]/62 to-transparent" />
+              <View class="absolute inset-0 bg-gradient-to-t from-[#080605]/88 via-transparent to-[#080605]/35" />
+              <SafeFrame class="justify-center">
+                <View class="flex-col items-start gap-y-5 max-w-xl ps-6">
+                  <View class="flex-row items-center gap-x-3">
+                    <View class="w-10 h-px bg-amber-500/80" />
+                    <Text class="font-title text-xs tracking-[0.28em] uppercase text-amber-400/90">
+                      {t("arena.foe.epithet")}
+                    </Text>
+                  </View>
+                  <Text role="heading" level={1} class="font-title text-6xl leading-none tracking-[0.14em] uppercase text-stone-100">
+                    Ashfall Keep
+                  </Text>
+                  <Text class="font-serif text-base leading-relaxed text-stone-300/85 max-w-md">
+                    Step into the cinder courtyard and duel the Ashbound Revenant beneath the burning gothic gate.
+                  </Text>
+                  <View class="pt-3">
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      autofocus
+                      onPress={play}
+                      label={t("shell.newGame")}
+                      class="bg-[#8f261b]/95 hover:bg-[#ad2e20] border border-amber-400/55 px-9 py-3 rounded-sm shadow-float"
+                    >
+                      <Text class="font-title text-sm font-bold tracking-[0.2em] uppercase text-amber-50">
+                        {t("shell.newGame")}
+                      </Text>
+                    </Button>
+                  </View>
+                </View>
+              </SafeFrame>
             </View>
           </Show>
+
           <Show when={view() === "paused"}>
-            <View class="absolute inset-0" modal focusGroup="stop" focusMemory>
-              <ScreenStage screen="paused" veil="side" mainClass="items-start justify-center gap-y-xl" onAction={{ back: play, start: play }}>
-                <Text role="heading" level={1} class={`text-display-xl ${packClass("Screen", "heading")}`}>{t("shell.paused")}</Text>
-                <MenuList wrap label={t("shell.paused")}>
-                  <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
-                  <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={toTitle} />
-                </MenuList>
-              </ScreenStage>
+            <View
+              class="absolute inset-0 bg-[#090706]/80 backdrop-blur-md pointer-events-auto"
+              modal
+              focusGroup="stop"
+              focusMemory
+              onAction={{ back: play, start: play }}
+            >
+              <SafeFrame class="justify-center">
+                <View class="flex-col items-start gap-y-6 ps-6 w-pane-xs">
+                  <View class="flex-col gap-y-2">
+                    <View class="w-10 h-px bg-amber-500/75" />
+                    <Text role="heading" level={1} class="font-title text-4xl tracking-[0.14em] uppercase text-stone-100">
+                      {t("shell.paused")}
+                    </Text>
+                  </View>
+                  <MenuList wrap label={t("shell.paused")} class="w-full">
+                    <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
+                    <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={toTitle} />
+                  </MenuList>
+                </View>
+              </SafeFrame>
             </View>
           </Show>
         </View>

@@ -1,7 +1,6 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
-import { Show, Text, View, mount, packClass, t, useStore } from "@origingame/engine/ui";
-import { Button, HudStage, MenuEntry, MenuList, ScreenHold, ScreenStage, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
-import { Wordmark } from "@origingame/engine/ui/game";
+import { Image, Show, Text, View, mount, t, useStore } from "@origingame/engine/ui";
+import { Button, MenuEntry, MenuList, SafeFrame, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
 import { ExploreHud } from "./hud.tsx";
 import "../content/strings/game.en.ts";
 
@@ -48,47 +47,85 @@ export function mountUi(world: World) {
   const stackStore = screens.stores(world).stack;
   const play = () => og.input.intent(world, UiAction, { action: "show", value: "playing" });
   const toTitle = () => og.input.intent(world, UiAction, { action: "show", value: "title" });
+
   mount(
     world,
     () => (
       <Show when={useStore(stackStore)().at(-1) === "playing"}>
-        <HudStage>
-          <ExploreHud />
-        </HudStage>
+        <ExploreHud />
       </Show>
     ),
     {},
     { layer: "hud" },
   );
+
   mount(
     world,
     () => {
       const stack = useStore(stackStore);
       const view = () => stack().at(-1) ?? "title";
       return (
-        <View class="absolute inset-0 overflow-hidden" focusGroup="wrap" focusMemory label="Vaelen Reach">
-          <Show when={stack().includes("playing") && view() !== "playing"}>
-            <ScreenHold />
-          </Show>
+        <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label="Vaelen Reach">
           <Show when={view() === "title"}>
-            <View class="absolute inset-0" modal focusGroup="stop" focusMemory>
-              <ScreenStage screen="title" keyArt="scene" veil="side" mainClass="items-start justify-center gap-y-2xl">
-                <Wordmark name="Vaelen Reach" tagline={t("world.quest.title")} align="start" size="hero" />
-                <Button variant="primary" size="lg" autofocus onPress={play} label={t("shell.newGame")}>
-                  <Text>{t("shell.newGame")}</Text>
-                </Button>
-              </ScreenStage>
+            <View class="absolute inset-0 pointer-events-auto" modal focusGroup="stop" focusMemory>
+              <Image src="base/ui/key-art" class="absolute inset-0 w-full h-full object-cover" />
+              <View class="absolute inset-0 bg-gradient-to-r from-[#071118]/92 via-[#091620]/58 to-transparent" />
+              <View class="absolute inset-0 bg-gradient-to-t from-[#060f16]/85 via-transparent to-[#060f16]/30" />
+              <SafeFrame class="justify-center">
+                <View class="flex-col items-start gap-y-5 max-w-xl ps-6">
+                  <View class="flex-row items-center gap-x-3">
+                    <View class="w-10 h-px bg-cyan-300/80" />
+                    <Text class="font-sans text-xs font-semibold tracking-[0.26em] uppercase text-cyan-200/90">
+                      {t("world.quest.title")}
+                    </Text>
+                  </View>
+                  <Text role="heading" level={1} class="font-title text-6xl leading-none tracking-[0.14em] uppercase text-sky-50">
+                    Vaelen Reach
+                  </Text>
+                  <Text class="font-sans text-base leading-relaxed text-sky-100/80 max-w-md">
+                    Chart the windswept coastal highlands, glide across the sea cliffs, and rekindle the three ancient wayshrines.
+                  </Text>
+                  <View class="pt-3">
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      autofocus
+                      onPress={play}
+                      label={t("shell.newGame")}
+                      class="bg-cyan-500/90 hover:bg-cyan-400 border border-cyan-200/60 px-9 py-3 rounded-sm shadow-float"
+                    >
+                      <Text class="font-title text-sm font-bold tracking-[0.18em] uppercase text-[#04141c]">
+                        {t("shell.newGame")}
+                      </Text>
+                    </Button>
+                  </View>
+                </View>
+              </SafeFrame>
             </View>
           </Show>
+
           <Show when={view() === "paused"}>
-            <View class="absolute inset-0" modal focusGroup="stop" focusMemory>
-              <ScreenStage screen="paused" veil="side" mainClass="items-start justify-center gap-y-xl" onAction={{ back: play, start: play }}>
-                <Text role="heading" level={1} class={`text-display-xl ${packClass("Screen", "heading")}`}>{t("shell.paused")}</Text>
-                <MenuList wrap label={t("shell.paused")}>
-                  <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
-                  <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={toTitle} />
-                </MenuList>
-              </ScreenStage>
+            <View
+              class="absolute inset-0 bg-[#071017]/80 backdrop-blur-md pointer-events-auto"
+              modal
+              focusGroup="stop"
+              focusMemory
+              onAction={{ back: play, start: play }}
+            >
+              <SafeFrame class="justify-center">
+                <View class="flex-col items-start gap-y-6 ps-6 w-pane-xs">
+                  <View class="flex-col gap-y-2">
+                    <View class="w-10 h-px bg-cyan-400/75" />
+                    <Text role="heading" level={1} class="font-title text-4xl tracking-[0.14em] uppercase text-sky-50">
+                      {t("shell.paused")}
+                    </Text>
+                  </View>
+                  <MenuList wrap label={t("shell.paused")} class="w-full">
+                    <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
+                    <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={toTitle} />
+                  </MenuList>
+                </View>
+              </SafeFrame>
             </View>
           </Show>
         </View>

@@ -379,6 +379,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/props/gothic-arch.glb",
+      "sha256": "3bf815aa38bb0b9f6135d8b430174112f3417bed2652264b193591a4f8f69b7b",
+      "size": 9992516,
+      "visibility": "public"
+    },
+    {
       "path": "assets/props/lantern/Lantern_01.bin",
       "sha256": "cb0c7eaaea361546201ba1c4324581ac7147c221851657b6e23d2f854beabe49",
       "size": 864852,
@@ -415,6 +421,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/props/war-banner.glb",
+      "sha256": "0372bccfadb0915edd9110b5901aa96a28a136e3cc66cf93d99317714b2b6bcf",
+      "size": 8130052,
+      "visibility": "public"
+    },
+    {
       "path": "assets/textures/flagstone/arm.jpg",
       "sha256": "66674e9eac9ac60e2124890f63fde95b967f9e1c6f5ee3b07df77cdb9e024457",
       "size": 645382,
@@ -448,6 +460,48 @@
       "path": "assets/textures/stone-brick/nor.jpg",
       "sha256": "abbe21b776a34c3cc815ba219406ceaebc52d0f645fbae50265ef237c0756151",
       "size": 1038103,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/icon-dodge.png",
+      "sha256": "d68a04c0eba9ba6a0df5b4fa692d7d1054aadb693ff0fec0d8c8630817f2f86d",
+      "size": 40342,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/icon-heavy.png",
+      "sha256": "a7d5c2c0648e76b75baf53a1d6493cdcfea3608a9cab1feb0592099377003773",
+      "size": 38105,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/icon-parry.png",
+      "sha256": "dfc4344811d937b28c6091b58fba62de236c749d58bd1ea4080e3271aefb3a38",
+      "size": 39824,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/icon-slash.png",
+      "sha256": "252c4036ef923362d07a5f027a4ce2e623aac83f3ef2435df6c682122baf8db2",
+      "size": 37081,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/key-art.png",
+      "sha256": "29281e11a5a24c2fd7138019002d3b9538ac8a0e775c99f11f749b578e4f0435",
+      "size": 1914288,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/knight-portrait.png",
+      "sha256": "c7f0c2ee3d3663a9fe05814c6fd01a90e8ce2c9b77ac8bc5438153dd9cd71794",
+      "size": 139975,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/revenant-portrait.png",
+      "sha256": "fff7a086823fc004dc22a7001633b7628a72920d5602ec74631e3932674d7743",
+      "size": 137180,
       "visibility": "public"
     },
     {

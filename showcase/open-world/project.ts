@@ -12,14 +12,6 @@ export default defineProject({
     paused: "0:show:paused",
   },
   look: ref("base/looks/realistic-outdoor"),
-  ui: {
-    pack: ref("@styles/tactical-clean"),
-    seeds: {
-      primary: "#22b8cf",
-      accent: "#f59f00",
-      neutral: "#2b3640",
-    },
-  },
   publish: { probe: "player", out: "dist", gate: "none" },
   create: {
     form: "3d",

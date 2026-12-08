@@ -17,6 +17,24 @@ const ROCK_SPOTS: ReadonlyArray<[number, number, number]> = [
   [-44, -8, 1.7],
 ];
 
+// Coastal pines placed strictly outside the |x| <= 8, z in [-20..16] shrine sprint lane.
+const PINE_SPOTS: ReadonlyArray<[number, number, number, number]> = [
+  [-13, -6, 5.2, 0.3],
+  [-16, -15, 5.8, 1.1],
+  [-11, -22, 4.8, 2.2],
+  [12, -8, 5.4, -0.6],
+  [16, -18, 6.0, 0.9],
+  [11, -24, 4.9, 1.8],
+  [-14, 4, 5.1, -1.2],
+  [15, 4, 5.5, 2.5],
+  [-24, -18, 6.2, 0.5],
+  [26, -20, 5.7, -0.9],
+  [-22, 16, 4.6, 1.4],
+  [24, 18, 5.3, -2.0],
+  [-36, -12, 5.9, 0.2],
+  [36, -14, 5.6, 2.9],
+];
+
 function sampleGround(world: World, data: TerrainData, x: number, z: number): number {
   const hit = og.terrain.sample(world, { data, origin: { x: 0, y: 0, z: 0 }, x, z });
   return hit.ok ? hit.value.height : SEA_LEVEL + 4;
@@ -102,7 +120,10 @@ export function buildIslandWorld(world: World): void {
   }
 
   const ruinAsset = og.load.gltf(world, "base/models/ruin");
-  const lanternAsset = og.load.gltf(world, "base/models/lantern");
+  const wayshrineAsset = og.load.gltf(world, "base/models/wayshrine");
+  const pineAsset = og.load.gltf(world, "base/models/pine-tree");
+  const explorerAsset = og.load.gltf(world, "base/models/explorer");
+  const gliderAsset = og.load.gltf(world, "base/models/glider");
   const boulderAsset = og.load.gltf(world, "base/models/boulder");
   const cottageAsset = og.load.gltf(world, "base/models/cottage");
 
@@ -114,15 +135,20 @@ export function buildIslandWorld(world: World): void {
     const shrineRes = world.spawn({ name: `shrine-${i}`, position: { x: target.x, y, z: target.z } });
     if (!shrineRes.ok) continue;
     const sEnt = shrineRes.value;
-    if (lanternAsset.ok) {
-      world.instantiate(lanternAsset.value, { name: `shrine-${i}/lantern`, parent: sEnt, position: { x: 0, y: 1.8, z: 0 } });
+    if (wayshrineAsset.ok) {
+      // Grounded monolith (pivot: bottom, height: 3.4m).
+      world.instantiate(wayshrineAsset.value, {
+        name: `shrine-${i}/monolith`,
+        parent: sEnt,
+        position: { x: 0, y: -0.08, z: 0 },
+      });
     } else if (pillarGeo.ok && pillarMat.ok) {
       world.insert(sEnt, og.Mesh, { geometry: pillarGeo.value, material: pillarMat.value, castShadow: true, receiveShadow: true });
     }
-    const light = world.spawn({ name: `shrine-${i}/beacon`, parent: sEnt, position: { x: 0, y: 2.6, z: 0 } });
+    const light = world.spawn({ name: `shrine-${i}/beacon`, parent: sEnt, position: { x: 0, y: 3.1, z: 0 } });
     const beaconLight = light.ok ? light.value : (0 as Entity);
     if (light.ok) {
-      world.insert(light.value, og.PointLight, { color: { r: 0.25, g: 0.9, b: 0.75 }, intensity: 4, distance: 16 });
+      world.insert(light.value, og.PointLight, { color: { r: 0.25, g: 0.92, b: 0.82 }, intensity: 8, distance: 18 });
     }
     world.insert(sEnt, Shrine, { index: i, title: target.title, discovered: false, beaconLight });
   }
@@ -142,6 +168,20 @@ export function buildIslandWorld(world: World): void {
       world.instantiate(boulderAsset.value, { name: `boulder-${idx}`, position: { x: bx, y: by - 0.2, z: bz }, scale: { x: scale, y: scale, z: scale } });
     }
   }
+  if (pineAsset.ok) {
+    for (const [idx, [px, pz, scale, yaw]] of PINE_SPOTS.entries()) {
+      const py = sampleGround(world, data, px, pz);
+      if (py <= SEA_LEVEL + 0.6) continue;
+      // pine-tree is normalized to pivot: bottom, height: 5.6m.
+      const s = scale / 5.6;
+      world.instantiate(pineAsset.value, {
+        name: `pine-${idx}`,
+        position: { x: px, y: py - 0.15, z: pz },
+        quaternion: { x: 0, y: Math.sin(yaw * 0.5), z: 0, w: Math.cos(yaw * 0.5) },
+        scale: { x: s, y: s, z: s },
+      });
+    }
+  }
 
   // Spawn the explorer on dry ground 10 m from the first shrine, oriented straight toward it.
   const first = shrineTargets[0]!;
@@ -150,31 +190,41 @@ export function buildIslandWorld(world: World): void {
   const startZ = first.z + offsetZ;
   const startY = sampleGround(world, data, startX, startZ) + 0.1;
   const initialAzimuth = offsetZ > 0 ? 0 : Math.PI;
+  const initialHeading = offsetZ > 0 ? Math.PI : 0;
 
-  const explorerRes = world.spawn({ name: "explorer", position: { x: startX, y: startY, z: startZ } });
+  const explorerRes = world.spawn({
+    name: "explorer",
+    position: { x: startX, y: startY, z: startZ },
+    quaternion: { x: 0, y: Math.sin(initialHeading * 0.5), z: 0, w: Math.cos(initialHeading * 0.5) },
+  });
   if (!explorerRes.ok) throw new Error(explorerRes.reason);
   const explorer = explorerRes.value;
 
-  const bodyGeo = og.render.capsuleGeometry(world, { radius: 0.34, height: 1.1 });
-  const bodyMat = og.render.standardMaterial(world, { color: { r: 0.22, g: 0.48, b: 0.44 }, roughness: 0.65 });
-  if (bodyGeo.ok && bodyMat.ok) {
-    const body = world.spawn({ name: "explorer/body", parent: explorer, position: { x: 0, y: 0.9, z: 0 } });
-    if (body.ok) world.insert(body.value, og.Mesh, { geometry: bodyGeo.value, material: bodyMat.value, castShadow: true, receiveShadow: true });
+  if (explorerAsset.ok) {
+    // Grounded explorer (pivot: bottom, height: 1.75m).
+    world.instantiate(explorerAsset.value, {
+      name: "explorer/body",
+      parent: explorer,
+      position: { x: 0, y: 0, z: 0 },
+    });
   }
 
-  // Glider wing child (hidden on ground via zero scale, spreads cleanly when gliding).
-  const wingGeo = og.render.boxGeometry(world, { width: 2.6, height: 0.08, depth: 0.9 });
-  const wingMat = og.render.standardMaterial(world, { color: { r: 0.88, g: 0.72, b: 0.36 }, roughness: 0.55 });
+  // Glider wing wrapper (hidden on ground via zero scale, spreads cleanly when gliding).
   let wingEntity = 0 as Entity;
-  if (wingGeo.ok && wingMat.ok) {
-    const wing = world.spawn({ name: "explorer/glider", parent: explorer, position: { x: 0, y: 2.1, z: 0 }, scale: { x: 0.001, y: 0.001, z: 0.001 } });
-    if (wing.ok) {
-      wingEntity = wing.value;
-      world.insert(wing.value, og.Mesh, { geometry: wingGeo.value, material: wingMat.value, castShadow: true });
+  const wing = world.spawn({ name: "explorer/glider", parent: explorer, position: { x: 0, y: 1.95, z: 0 }, scale: { x: 0.001, y: 0.001, z: 0.001 } });
+  if (wing.ok) {
+    wingEntity = wing.value;
+    if (gliderAsset.ok) {
+      world.instantiate(gliderAsset.value, {
+        name: "explorer/glider-mesh",
+        parent: wingEntity,
+        position: { x: 0, y: 0, z: 0 },
+        scale: { x: 2.6, y: 2.6, z: 2.6 },
+      });
     }
   }
 
-  world.insert(explorer, Explorer, { wingEntity });
+  world.insert(explorer, Explorer, { wingEntity, heading: initialHeading });
   world.insert(explorer, og.Collider, { shape: "capsule", radius: 0.34, height: 1.1, offset: { x: 0, y: 0.9, z: 0 }, layers: 2 });
   world.insert(explorer, og.CharacterController, {
     mass: 75,
