@@ -1,9 +1,6 @@
 //! Domain schema contracts: closed inputs, complete tagged geometry and real TS.
 use super::temp;
-use og_cook::cook::source_schemas::{
-    self,
-    world::{geometry::Geometry, pack},
-};
+use og_cook::cook::source_schemas::{self, world::geometry::Geometry};
 use og_core::reflect::source::typescript;
 use serde_json::json;
 
@@ -786,10 +783,8 @@ table.rows[0].values.power = 2;
 }
 
 #[test]
-fn geometry_and_pack_author_contracts() {
+fn geometry_author_contracts() {
     let geometry = Geometry::schema();
-    let pack = pack::schema();
-    assert_eq!(source_schemas::schema("pack"), Some(pack.document()));
     let mut geometries = Vec::new();
     for kind in [
         "boxGeometry",
@@ -876,54 +871,13 @@ fn geometry_and_pack_author_contracts() {
         assert!(geometry.decode(wrong.clone()).is_err(), "accepted {wrong}");
     }
 
-    let valid_pack = json!({
-        "tone":"dark", "seeds":{"primary":"#abc"},
-        "theme":{
-            "spacing":4, "rem":16,
-            "colors":{"brand":{"100":"#abc", "DEFAULT":"#def"}},
-            "fontSize":{"body":[16,1.4]}, "fontFamily":{"sans":"Inter"},
-            "ease":{"spring":[0.2,0,0,1]}, "radius":{"card":8}
-        },
-        "fonts":[{"$ogRef":"base/font/body"}],
-        "icons":{"coin":{"$ogRef":"base/texture/coin"}},
-        "iconSet":{"$ogRef":"base/icons/menu"},
-        "materials":{"glass":{"$ogRef":"base/fx/holo"}},
-        "effects":{"reward":{"$ogRef":"base/fx/confetti"}},
-        "images":{"panel":{"src":{"$ogRef":"base/texture/panel"},"slice":[1,2,3,4],
-            "repeat":"tile","width":[2,3,4,5]}},
-        "sounds":{"press":{"clips":[{"$ogRef":"base/sound/press"}],"volume":[0.4,0.8]},
-            "Button.root":{"hover":{"volume":0}}},
-        "haptics":{"press":"tap","Button.root":{"error":"warning"}},
-        "variants":{"Button.root":"px-2"}
-    });
-    pack.decode(valid_pack.clone()).unwrap();
-    for wrong in [
-        json!({"theme":{"colours":{}}}),
-        json!({"theme":{"spacing":{"small":2}}}),
-        json!({"theme":{"fontSize":{"body":[12,1.5,3]}}}),
-        json!({"theme":{"ease":{"spring":[0,1]}}}),
-        json!({"seeds":{"primary":{"light":"#abc","dark":"#def"}}}),
-        json!({"scheme":"dark"}),
-        json!({"images":{"panel":{"src":{"$ogRef":"base/texture/panel"},"slice":[1,-2,3,4]}}}),
-        json!({"fonts":["base/font/body"]}),
-        json!({"materials":{"glass":"base/fx/holo"}}),
-        json!({"effects":{"reward":{"light":{"$ogRef":"base/fx/confetti"},"dark":{"$ogRef":"base/fx/confetti"}}}}),
-        json!({"haptics":{"press":"shake"}}),
-        json!({"sounds":{"Button.root":{"typo":{"volume":0}}}}),
-        json!({"unknown":true}),
-    ] {
-        assert!(pack.decode(wrong.clone()).is_err(), "accepted {wrong}");
-    }
-
     // Every geometry is assigned against the emitted discriminated union, not
     // merely compiled as an untyped literal. @ts-expect-error must itself fail
     // when the declaration accidentally widens a rejected input.
     let mut ts = typescript(geometry.document(), "Geometry").unwrap();
-    ts.push_str(&typescript(pack.document(), "Pack").unwrap());
     for (i, value) in geometries.iter().enumerate() {
         ts.push_str(&format!("const geometry{i}: Geometry = {value};\n"));
     }
-    ts.push_str(&format!("const pack: Pack = {valid_pack};\n"));
     ts.push_str(r##"
 // @ts-expect-error A descriptor belongs to its geometry discriminator.
 const wrongDesc: Geometry = {kind:"boxGeometry",desc:{radius:2}};
@@ -933,18 +887,6 @@ const handle: Geometry = {kind:"modelGeometry",desc:{source:1}};
 const missingOperand: Geometry = {kind:"csgGeometry",desc:{a:{geometry:geometry0}}};
 // @ts-expect-error Transform fields come from actual engine reflection.
 const unknownTransform: Geometry = {kind:"mergeGeometries",desc:{parts:[{geometry:geometry0,transform:{typo:3}}]}};
-// @ts-expect-error Theme section names are closed.
-const themeTypo: Pack = {theme:{colours:{}}};
-// @ts-expect-error Font size is a number or an exact two-number tuple.
-const badSize: Pack = {theme:{fontSize:{body:[12,1.5,3]}}};
-// @ts-expect-error A seed scheme pair needs both sides.
-const halfPair: Pack = {seeds:{primary:{light:"#abc"}}};
-// @ts-expect-error Fonts are content references, never raw paths.
-const path: Pack = {fonts:["fonts/body.ttf"]};
-// @ts-expect-error Typed haptic presets reject arbitrary words.
-const haptic: Pack = {haptics:{press:"shake"}};
-// @ts-expect-error Author inputs are immutable.
-pack.scheme = "light";
 "##);
     let dir = temp::TempDir::new("world-source-schema");
     std::fs::write(dir.join("inputs.ts"), ts).unwrap();

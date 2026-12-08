@@ -204,7 +204,7 @@ pub fn normalize(
                     let (_, b64) = rest
                         .split_once(";base64,")
                         .ok_or_else(|| format!("glTF: unsupported data URI in buffer: {uri}"))?;
-                    let decoded = decode_base64(b64)
+                    let decoded = og_core::base64::decode(b64)
                         .ok_or_else(|| "glTF: invalid base64 buffer URI".to_string())?;
                     buffers.push(decoded);
                 } else {
@@ -349,38 +349,6 @@ pub fn normalize(
         out.resize(total, 0);
     }
     Ok(out)
-}
-
-fn decode_base64(input: &str) -> Option<Vec<u8>> {
-    let val = |b: u8| -> Option<u8> {
-        match b {
-            b'A'..=b'Z' => Some(b - b'A'),
-            b'a'..=b'z' => Some(b - b'a' + 26),
-            b'0'..=b'9' => Some(b - b'0' + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
-    };
-    let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-    if !clean.len().is_multiple_of(4) {
-        return None;
-    }
-    let mut out = Vec::with_capacity(clean.len() / 4 * 3);
-    for chunk in clean.as_chunks::<4>().0 {
-        let a = val(chunk[0])?;
-        let b = val(chunk[1])?;
-        out.push((a << 2) | (b >> 4));
-        if chunk[2] != b'=' {
-            let c = val(chunk[2])?;
-            out.push((b << 4) | (c >> 2));
-            if chunk[3] != b'=' {
-                let d = val(chunk[3])?;
-                out.push((c << 6) | d);
-            }
-        }
-    }
-    Some(out)
 }
 
 #[cfg(test)]

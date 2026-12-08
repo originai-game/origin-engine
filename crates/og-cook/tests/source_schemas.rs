@@ -1131,8 +1131,54 @@ fn schema_bound_references_ignore_json_and_preserve_container_constraints() {
     for kind in source_schemas::all() {
         ReferenceSchema::new((kind.schema)()).unwrap_or_else(|e| panic!("{}: {e}", kind.name));
     }
-    let schema = source_schemas::world::pack::schema();
-    let references = ReferenceSchema::new(schema).unwrap();
+    let ref_doc = InputSchema::<ContentRef>::new().unwrap().document().clone();
+    let schema = InputSchema::<serde_json::Value>::from_document(json!({
+        "type": "object",
+        "properties": {
+            "about": true,
+            "fonts": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/ref", "x-og-ref-kinds": ["font"] }
+            },
+            "icons": {
+                "type": "object",
+                "additionalProperties": { "$ref": "#/$defs/ref", "x-og-ref-kinds": ["texture"] }
+            },
+            "materials": {
+                "type": "object",
+                "additionalProperties": { "$ref": "#/$defs/ref", "x-og-ref-kinds": ["ui-material"] }
+            },
+            "effects": {
+                "type": "object",
+                "additionalProperties": { "$ref": "#/$defs/ref", "x-og-ref-kinds": ["particles", "vfx"] }
+            },
+            "images": {
+                "type": "object",
+                "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                        "src": { "$ref": "#/$defs/ref", "x-og-ref-kinds": ["texture"] },
+                        "slice": { "type": "number" }
+                    }
+                }
+            },
+            "sounds": {
+                "type": "object",
+                "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                        "clips": {
+                            "type": "array",
+                            "items": { "$ref": "#/$defs/ref", "x-og-ref-kinds": ["sound"] }
+                        }
+                    }
+                }
+            }
+        },
+        "$defs": { "ref": ref_doc }
+    }))
+    .unwrap();
+    let references = ReferenceSchema::new(&schema).unwrap();
     let value = json!({
         "about":{"$ogRef":"this is author JSON", "nested":[{"$ogRef":"also JSON"}]},
         "fonts":[{"$ogRef":"base/font/body"}],
