@@ -1001,10 +1001,9 @@ pub(crate) fn colliders_from_memory(
                                         .collect()
                                 })
                                 .collect();
-                            og_physics_data::trimesh::bake_compound_hulls(mesh, &hull_pts)
-                                .map_err(|e| {
-                                    CookError(format!("primitive {i}: collider: {}", e.reason()))
-                                })?
+                            og_physics_data::trimesh::bake_compound_hulls(mesh, &hull_pts).map_err(
+                                |e| CookError(format!("primitive {i}: collider: {}", e.reason())),
+                            )?
                         }
                         Err(_) => og_physics_data::trimesh::bake_collider(
                             mesh,

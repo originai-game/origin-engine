@@ -301,8 +301,7 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
             ..Default::default()
         };
         let (low, dr) = if d.merge_charts == 0.0 && fixed.triangles.len() >= 2048 {
-            og_cook::cook::mesh_ops::decimate_solid_meshopt(&fixed, &dec_desc)
-                .map_err(failed)?
+            og_cook::cook::mesh_ops::decimate_solid_meshopt(&fixed, &dec_desc).map_err(failed)?
         } else {
             og_shape_tools::decimate(&fixed, &dec_desc).map_err(failed)?
         };
@@ -341,8 +340,7 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
         atlas.to_json()
     } else if low.uvs.is_none() || d.fresh_uvs {
         let uvs = if !d.unwrap.conformal && !d.unwrap.seams {
-            og_cook::cook::mesh_ops::unwrap_solid_xatlas(&mut low, &d.unwrap)
-                .map_err(failed)?
+            og_cook::cook::mesh_ops::unwrap_solid_xatlas(&mut low, &d.unwrap).map_err(failed)?
         } else {
             og_shape_tools::unwrap(&mut low, &d.unwrap).map_err(failed)?
         };

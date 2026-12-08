@@ -333,7 +333,10 @@ fn fractional_occlusion_smooths_and_roundtrips_across_snapshot() {
     let (mut w, src, level_bits) = make();
     w.step().unwrap();
     let occ0 = w.get::<AudioPlayback>(src).unwrap().occlusion;
-    assert!((occ0 - 0.6).abs() < 1e-5, "fresh occluded voice starts at target occlusion, got {occ0}");
+    assert!(
+        (occ0 - 0.6).abs() < 1e-5,
+        "fresh occluded voice starts at target occlusion, got {occ0}"
+    );
 
     // Drop occlusion to 0.0 and verify smooth exponential transition + snapshot parity.
     level_bits.store(0.0f32.to_bits(), Ordering::SeqCst);
@@ -361,7 +364,10 @@ fn fractional_occlusion_smooths_and_roundtrips_across_snapshot() {
         w.resource::<AudioStream>().unwrap().hash,
         w.get::<AudioPlayback>(src).unwrap().occlusion,
     );
-    assert_eq!(restored, expected, "smoothed occlusion must roundtrip bit-identically");
+    assert_eq!(
+        restored, expected,
+        "smoothed occlusion must roundtrip bit-identically"
+    );
 }
 
 #[test]

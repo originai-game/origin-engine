@@ -319,9 +319,10 @@ fn orca_idle_blocker_yields_and_vertical_floors_are_isolated() {
         tile_size: 32,
         ..Default::default()
     };
-    let mesh = og_ai::nav::NavMesh::build_flat(params, Vec3::new(-6.0, 0.0, -6.0), 48, 48, |x, z| {
-        x < 2 || z < 2 || x >= 46 || z >= 46
-    });
+    let mesh =
+        og_ai::nav::NavMesh::build_flat(params, Vec3::new(-6.0, 0.0, -6.0), 48, 48, |x, z| {
+            x < 2 || z < 2 || x >= 46 || z >= 46
+        });
     let mut navs = Navs::default();
     let h = navs.insert(Nav::Mesh(Box::new(mesh)));
     let mut w = World::new(&WorldDesc {
@@ -383,7 +384,10 @@ fn orca_idle_blocker_yields_and_vertical_floors_are_isolated() {
             blocker_moved = true;
         }
     }
-    assert!(blocker_moved, "idle crowd blocker should yield to oncoming mover");
+    assert!(
+        blocker_moved,
+        "idle crowd blocker should yield to oncoming mover"
+    );
     assert_eq!(w.get::<NavAgent>(mover).unwrap().status, STATUS_ARRIVED);
 
     // 3D vertical floor isolation: two free-space agents 3.5 m apart vertically do NOT deflect.
@@ -540,7 +544,10 @@ fn off_mesh_link_lifecycle_filter_cancel_and_snapshot_parity() {
         w.step().unwrap();
         for ev in w.pending_events::<NavLinkReached>().unwrap() {
             assert_eq!(ev.link, 7);
-            assert!(ev.reverse, "crossing from end to start must set reverse=true");
+            assert!(
+                ev.reverse,
+                "crossing from end to start must set reverse=true"
+            );
             assert!((ev.duration - 0.5).abs() < 1e-4);
             saw_reached = true;
         }
@@ -597,12 +604,20 @@ fn off_mesh_link_lifecycle_filter_cancel_and_snapshot_parity() {
             assert!(sysc.cancel_link(ec));
             cancelled = true;
         }
-        if wc.pending_events::<NavLinkAborted>().unwrap().iter().any(|ev| ev.link == 7) {
+        if wc
+            .pending_events::<NavLinkAborted>()
+            .unwrap()
+            .iter()
+            .any(|ev| ev.link == 7)
+        {
             saw_aborted = true;
             break;
         }
     }
-    assert!(cancelled && saw_aborted, "cancel_link must emit NavLinkAborted");
+    assert!(
+        cancelled && saw_aborted,
+        "cancel_link must emit NavLinkAborted"
+    );
 
     // 3. NavFilter excluding link area 3 refuses to cross link 7.
     let (mut wf, _, hf) = build_scene(3);

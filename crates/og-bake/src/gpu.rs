@@ -130,7 +130,7 @@ impl GpuContext {
             ..Default::default()
         }))
         .ok()?;
-        let max_storage_binding = device.limits().max_storage_buffer_binding_size as u64;
+        let max_storage_binding = device.limits().max_storage_buffer_binding_size;
         Some(Self {
             device,
             queue,
@@ -138,7 +138,12 @@ impl GpuContext {
         })
     }
 
-    fn create_storage_init(&self, label: &str, bytes: &[u8], read_write: bool) -> Option<wgpu::Buffer> {
+    fn create_storage_init(
+        &self,
+        label: &str,
+        bytes: &[u8],
+        read_write: bool,
+    ) -> Option<wgpu::Buffer> {
         let size = (bytes.len() as u64).max(16);
         if size > self.max_storage_binding {
             return None;
@@ -329,7 +334,12 @@ fn pack_scene(scene: &Scene, tracer: &Tracer<'_>) -> PackedScene {
             LightKind::Point => {
                 let flags = 1u32 | is_static;
                 lights.push(LightGpu {
-                    pos_flags: [l.position.x, l.position.y, l.position.z, f32::from_bits(flags)],
+                    pos_flags: [
+                        l.position.x,
+                        l.position.y,
+                        l.position.z,
+                        f32::from_bits(flags),
+                    ],
                     rad_range: [rad.x, rad.y, rad.z, l.range],
                     p0: [0.0, 0.0, 0.0, l.radius],
                     p1: [0.0; 4],
@@ -344,7 +354,12 @@ fn pack_scene(scene: &Scene, tracer: &Tracer<'_>) -> PackedScene {
                 let axis = direction.normalize_or(Vec3::NEG_Y);
                 let (cos_outer, cos_inner) = spot_cone(angle_degrees, penumbra);
                 lights.push(LightGpu {
-                    pos_flags: [l.position.x, l.position.y, l.position.z, f32::from_bits(flags)],
+                    pos_flags: [
+                        l.position.x,
+                        l.position.y,
+                        l.position.z,
+                        f32::from_bits(flags),
+                    ],
                     rad_range: [rad.x, rad.y, rad.z, l.range],
                     p0: [axis.x, axis.y, axis.z, cos_outer],
                     p1: [0.0, 0.0, l.radius, cos_inner],
@@ -358,7 +373,12 @@ fn pack_scene(scene: &Scene, tracer: &Tracer<'_>) -> PackedScene {
                 let flags = 3u32 | is_static | if two_sided { 16u32 } else { 0u32 };
                 let area = 4.0 * half_width.cross(half_height).length();
                 lights.push(LightGpu {
-                    pos_flags: [l.position.x, l.position.y, l.position.z, f32::from_bits(flags)],
+                    pos_flags: [
+                        l.position.x,
+                        l.position.y,
+                        l.position.z,
+                        f32::from_bits(flags),
+                    ],
                     rad_range: [rad.x, rad.y, rad.z, l.range],
                     p0: [half_width.x, half_width.y, half_width.z, area],
                     p1: [half_height.x, half_height.y, half_height.z, 0.0],
@@ -379,7 +399,12 @@ fn pack_scene(scene: &Scene, tracer: &Tracer<'_>) -> PackedScene {
     let mut emissives = Vec::with_capacity(entries.len().max(1));
     for (i, e) in entries.iter().enumerate() {
         emissives.push(EmissiveGpu {
-            p0_prob: [e.positions[0].x, e.positions[0].y, e.positions[0].z, probs[i]],
+            p0_prob: [
+                e.positions[0].x,
+                e.positions[0].y,
+                e.positions[0].z,
+                probs[i],
+            ],
             p1_alias: [
                 e.positions[1].x,
                 e.positions[1].y,
@@ -423,7 +448,12 @@ fn pack_scene(scene: &Scene, tracer: &Tracer<'_>) -> PackedScene {
     }
     let env_offset = media.len() as u32;
     let (sky_info, sky_p0, sky_p1, sky_p2) = match &scene.sky {
-        SkyModel::Constant(c) => ([0, 0, 0, env_offset], [c.x, c.y, c.z, 0.0], [0.0; 4], [0.0; 4]),
+        SkyModel::Constant(c) => (
+            [0, 0, 0, env_offset],
+            [c.x, c.y, c.z, 0.0],
+            [0.0; 4],
+            [0.0; 4],
+        ),
         SkyModel::Nishita {
             sun_dir,
             sun_radiance,
@@ -479,13 +509,15 @@ fn pack_scene(scene: &Scene, tracer: &Tracer<'_>) -> PackedScene {
     }
 }
 
+type PackedSceneMeta = (u32, u32, u32, [u32; 4], [f32; 4], [f32; 4], [f32; 4]);
+
 struct GpuPipeline {
     ctx: GpuContext,
     params_buf: wgpu::Buffer,
     scene_bg: wgpu::BindGroup,
     work_bgl: wgpu::BindGroupLayout,
     pipeline: wgpu::ComputePipeline,
-    packed_meta: (u32, u32, u32, [u32; 4], [f32; 4], [f32; 4], [f32; 4]),
+    packed_meta: PackedSceneMeta,
 }
 
 impl GpuPipeline {
@@ -679,34 +711,42 @@ pub(crate) fn bake_lightmap(
 
     let mut work_in = Vec::with_capacity(n * 3);
     for t in texels {
-        work_in.push([t.position.x, t.position.y, t.position.z, f32::from_bits(t.page)]);
+        work_in.push([
+            t.position.x,
+            t.position.y,
+            t.position.z,
+            f32::from_bits(t.page),
+        ]);
         work_in.push([t.normal.x, t.normal.y, t.normal.z, f32::from_bits(t.index)]);
         work_in.push([t.face.x, t.face.y, t.face.z, 0.0]);
     }
     let work_out_zero = vec![[0.0f32; 4]; n * 3];
 
-    let in_buf = pipe
-        .ctx
-        .create_storage_init("og-bake-lm-in", bytemuck::cast_slice(&work_in), false)?;
+    let in_buf =
+        pipe.ctx
+            .create_storage_init("og-bake-lm-in", bytemuck::cast_slice(&work_in), false)?;
     let out_buf = pipe.ctx.create_storage_init(
         "og-bake-lm-out",
         bytemuck::cast_slice(&work_out_zero),
         true,
     )?;
-    let work_bg = pipe.ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("og-bake-lm-work-bg"),
-        layout: &pipe.work_bgl,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: in_buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: out_buf.as_entire_binding(),
-            },
-        ],
-    });
+    let work_bg = pipe
+        .ctx
+        .device
+        .create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("og-bake-lm-work-bg"),
+            layout: &pipe.work_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: in_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: out_buf.as_entire_binding(),
+                },
+            ],
+        });
 
     let flags = u32::from(tracer.has_static()) | (u32::from(tracer.has_alpha_cutout()) << 1);
     let seed_lo = (base_seed & 0xFFFF_FFFF) as u32;
@@ -808,28 +848,31 @@ pub(crate) fn bake_volume(
 
     let work_in: Vec<[f32; 4]> = positions.iter().map(|p| [p.x, p.y, p.z, 0.0]).collect();
     let work_out_zero = vec![[0.0f32; 4]; n * 4];
-    let in_buf = pipe
-        .ctx
-        .create_storage_init("og-bake-vol-in", bytemuck::cast_slice(&work_in), false)?;
+    let in_buf =
+        pipe.ctx
+            .create_storage_init("og-bake-vol-in", bytemuck::cast_slice(&work_in), false)?;
     let out_buf = pipe.ctx.create_storage_init(
         "og-bake-vol-out",
         bytemuck::cast_slice(&work_out_zero),
         true,
     )?;
-    let work_bg = pipe.ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("og-bake-vol-work-bg"),
-        layout: &pipe.work_bgl,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: in_buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: out_buf.as_entire_binding(),
-            },
-        ],
-    });
+    let work_bg = pipe
+        .ctx
+        .device
+        .create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("og-bake-vol-work-bg"),
+            layout: &pipe.work_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: in_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: out_buf.as_entire_binding(),
+                },
+            ],
+        });
 
     let flags = u32::from(tracer.has_static()) | (u32::from(tracer.has_alpha_cutout()) << 1);
     let seed_lo = (base_seed & 0xFFFF_FFFF) as u32;

@@ -81,12 +81,10 @@ fn put_traverse(w: &mut ByteWriter<'_>, t: &Traverse) {
     w.vec3(t.to);
     w.f32(t.elapsed);
     w.f32(t.duration);
-    w.u8(
-        u8::from(t.game)
-            | (u8::from(t.finished) << 1)
-            | (u8::from(t.reverse) << 2)
-            | (u8::from(t.cancelled) << 3),
-    );
+    w.u8(u8::from(t.game)
+        | (u8::from(t.finished) << 1)
+        | (u8::from(t.reverse) << 2)
+        | (u8::from(t.cancelled) << 3));
     w.u32(t.corner);
     w.u64(t.land);
 }

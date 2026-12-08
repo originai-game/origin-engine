@@ -210,7 +210,8 @@ mod tests {
     #[test]
     fn pfm_roundtrips_hdr_and_signed_normals() {
         let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("og-bake-pfm-test-{}-{seq}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("og-bake-pfm-test-{}-{seq}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("create temp dir");
         let path = dir.join("roundtrip.pfm");
         let pixels = vec![

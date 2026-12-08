@@ -634,7 +634,8 @@ impl Reverb {
         let pre_len = ((0.018 * rate_f).round() as usize).max(1);
         let er_taps = ER_DELAYS_MS.map(|ms| ((ms * 0.001 * rate_f).round() as usize).max(1));
         let er_len = er_taps.iter().copied().max().unwrap_or(1) + 2;
-        let lines = FDN_LENS_48K.map(|n| FdnLine::new(((n as f32 * scale).round() as usize).max(1)));
+        let lines =
+            FDN_LENS_48K.map(|n| FdnLine::new(((n as f32 * scale).round() as usize).max(1)));
         let mut r = Reverb {
             pre_delay: vec![[0.0; 2]; pre_len],
             pre_at: 0,
@@ -738,12 +739,12 @@ impl Reverb {
             }
 
             // Decorrelated stereo tap-out
-            let late_l =
-                (taps[0] + taps[2] + taps[4] + taps[6] - taps[1] + taps[3] - taps[5] + taps[7])
-                    * late_scale;
-            let late_r =
-                (taps[1] + taps[3] + taps[5] + taps[7] + taps[0] - taps[2] + taps[4] - taps[6])
-                    * late_scale;
+            let late_l = (taps[0] + taps[2] + taps[4] + taps[6] - taps[1] + taps[3] - taps[5]
+                + taps[7])
+                * late_scale;
+            let late_r = (taps[1] + taps[3] + taps[5] + taps[7] + taps[0] - taps[2] + taps[4]
+                - taps[6])
+                * late_scale;
 
             o[0] = flush_denormal(o[0] + self.er_lp[0] * er_mix + late_l);
             o[1] = flush_denormal(o[1] + self.er_lp[1] * er_mix + late_r);
@@ -804,7 +805,11 @@ impl MonoBiquad {
         let alpha = s / (2.0 * q.max(0.1));
         let a0 = 1.0 + alpha / a;
         (
-            [(1.0 + alpha * a) / a0, (-2.0 * c) / a0, (1.0 - alpha * a) / a0],
+            [
+                (1.0 + alpha * a) / a0,
+                (-2.0 * c) / a0,
+                (1.0 - alpha * a) / a0,
+            ],
             [(-2.0 * c) / a0, (1.0 - alpha / a) / a0],
         )
     }
@@ -1095,7 +1100,8 @@ impl Hrtf {
         let ts0 = self.line[(self.at + HRTF_LINE - ti) & MASK];
         let ts1 = self.line[(self.at + HRTF_LINE - ti - 1) & MASK];
         let torso_raw = flush_denormal(ts0 + (ts1 - ts0) * tf);
-        self.torso_lp_z = flush_denormal(self.torso_lp_z + self.torso_lp_a * (torso_raw - self.torso_lp_z));
+        self.torso_lp_z =
+            flush_denormal(self.torso_lp_z + self.torso_lp_a * (torso_raw - self.torso_lp_z));
         let torso = flush_denormal(self.torso_lp_z * self.torso_gain);
 
         let mut out = [0.0f32; 2];
@@ -1220,9 +1226,18 @@ mod dsp_stability_tests {
             diff_lr += (ch[0] - ch[1]).abs();
             peak = peak.max(ch[0].abs()).max(ch[1].abs());
         }
-        assert!(energy_l > 0.01 && energy_r > 0.01, "both L and R must carry wet energy");
-        assert!(diff_lr > 1.0, "L and R wet tails must be stereo decorrelated");
-        assert!(peak < 2.0 && peak.is_finite(), "FDN must remain passively bounded at room=1.0, peak={peak}");
+        assert!(
+            energy_l > 0.01 && energy_r > 0.01,
+            "both L and R must carry wet energy"
+        );
+        assert!(
+            diff_lr > 1.0,
+            "L and R wet tails must be stereo decorrelated"
+        );
+        assert!(
+            peak < 2.0 && peak.is_finite(),
+            "FDN must remain passively bounded at room=1.0, peak={peak}"
+        );
 
         // Feed 9 seconds of silence; final block must sleep cleanly with exact zeros.
         let zeros = vec![0.0f32; 48_000 * 2];

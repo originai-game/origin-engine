@@ -51,7 +51,10 @@ fn crowd_velocity(
     let mut yield_pref = Vec2::ZERO;
     let wants_idle_yield = idle_or_arrived && preferred.length_squared() < 1e-4 && speed > 0.0;
     if k > 0 {
-        for n in view.index.nearest([p.x, p.y, 0.0], (k + 1).saturating_mul(2).min(64)) {
+        for n in view
+            .index
+            .nearest([p.x, p.y, 0.0], (k + 1).saturating_mul(2).min(64))
+        {
             let Some(&j) = view.at.get(&n.entity.to_bits()) else {
                 continue;
             };
@@ -80,8 +83,7 @@ fn crowd_velocity(
                     let odir = if ov.length_squared() > 1e-2 {
                         ov.normalize()
                     } else {
-                        (plane.to_plane(other.agent.target) - view.positions[j])
-                            .normalize_or_zero()
+                        (plane.to_plane(other.agent.target) - view.positions[j]).normalize_or_zero()
                     };
                     if odir.length_squared() > 1e-4 && to_me.dot(odir) > 0.0 {
                         let perp = Vec2::new(-odir.y, odir.x);
@@ -98,11 +100,7 @@ fn crowd_velocity(
                 Some(oc) => {
                     let ws = c.weight.clamp(0.0, 1.0);
                     let wo = oc.weight.clamp(0.0, 1.0);
-                    let mut s = if ws + wo > 1e-6 {
-                        ws / (ws + wo)
-                    } else {
-                        0.5
-                    };
+                    let mut s = if ws + wo > 1e-6 { ws / (ws + wo) } else { 0.5 };
                     // Idle/arrived doorway blockers yield smoothly to oncoming movers.
                     if idle_or_arrived && other.agent.seeking {
                         s = (s + 0.35).min(0.95);

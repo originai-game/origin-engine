@@ -166,9 +166,7 @@ pub(crate) fn apply(
             solid = if use_meshopt {
                 super::mesh_ops::decimate_solid_meshopt(&solid, &dec)?.0
             } else {
-                tools::decimate(&solid, &dec)
-                    .map_err(|e| e.to_string())?
-                    .0
+                tools::decimate(&solid, &dec).map_err(|e| e.to_string())?.0
             };
         }
         if let Some(b) = bake {

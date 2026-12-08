@@ -706,7 +706,11 @@ impl Mixer {
                 .map(|_| Box::new(Hrtf::new(desc.sample_rate as f32)))
                 .collect(),
             delay_pool: (0..4)
-                .map(|_| Box::new(Delay::with_capacity((2.0 * desc.sample_rate as f32).round() as usize)))
+                .map(|_| {
+                    Box::new(Delay::with_capacity(
+                        (2.0 * desc.sample_rate as f32).round() as usize,
+                    ))
+                })
                 .collect(),
             sinc: true,
         }

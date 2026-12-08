@@ -683,8 +683,14 @@ pub(crate) fn cook_navmesh(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
             profile_links.push((*id, l));
         }
         let mut own = Vec::new();
-        let (w, polys, tiles) =
-            navmesh_blob(&baked_grid, &params, &areas, &profile_links, stamp, &mut own)?;
+        let (w, polys, tiles) = navmesh_blob(
+            &baked_grid,
+            &params,
+            &areas,
+            &profile_links,
+            stamp,
+            &mut own,
+        )?;
         baked.push((*name, baked_grid.meta, w, polys, tiles, own));
     }
     let (_, meta, mut w, polys, tiles, own) = baked.remove(0);

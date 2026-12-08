@@ -406,12 +406,7 @@ macro_rules! __og_host_bindings_simulation {
             fn og_nav_profiles(&self, world: u32, path: String) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_nav_profiles(world, path))
             }
-            fn og_nav_load_for_radius(
-                &self,
-                world: u32,
-                path: String,
-                radius: f64,
-            ) -> Self::Bytes {
+            fn og_nav_load_for_radius(&self, world: u32, path: String, radius: f64) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_nav_load_for_radius(
                     world,
                     path,

@@ -67,6 +67,7 @@ const SIGMA_DIR: f32 = 0.5;
 
 /// Chart-isolated 3×3 Gaussian variance estimate around `(x, y)` (SVGF §4.2).
 #[inline]
+#[allow(clippy::too_many_arguments)]
 fn filtered_variance(
     cur: &[[f32; 4]],
     cur_var: &[f32],
@@ -161,7 +162,8 @@ pub fn denoise(page: &[[f32; 4]], guide: &DenoiseGuide<'_>, w: usize, h: usize) 
                             let p0 = positions[i];
                             let col0 = Vec3::new(cur_ref[i][0], cur_ref[i][1], cur_ref[i][2]);
                             let l0 = luminance(col0);
-                            let var0 = filtered_variance(cur_ref, cur_var_ref, charts, w, h, x, y, c0);
+                            let var0 =
+                                filtered_variance(cur_ref, cur_var_ref, charts, w, h, x, y, c0);
                             let luma_denom = SIGMA_LUMA * var0.sqrt() + 1e-3;
 
                             let mut sum_col = Vec3::ZERO;

@@ -143,13 +143,8 @@ pub fn bake(scene: &Scene, desc: &VolumeDesc, profile: &BakeProfile) -> Volume {
     #[cfg(feature = "gpu-preview")]
     let mut out: Vec<([Vec3; 4], bool)> = if is_preview {
         let positions: Vec<Vec3> = (0..n).map(at).collect();
-        if let Some(gpu_out) =
-            crate::gpu::bake_volume(scene, &tracer, &positions, samples, bounces, seed)
-        {
-            gpu_out
-        } else {
-            Vec::new()
-        }
+        crate::gpu::bake_volume(scene, &tracer, &positions, samples, bounces, seed)
+            .unwrap_or_default()
     } else {
         Vec::new()
     };

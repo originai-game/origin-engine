@@ -174,7 +174,8 @@ pub fn decimate_solid_meshopt(
         return Err("meshopt decimate: max_error must be non-negative".into());
     }
     let target_tris = if d.target > 0 && d.ratio > 0.0 {
-        d.target.min(((tris_before as f64) * d.ratio).round() as usize)
+        d.target
+            .min(((tris_before as f64) * d.ratio).round() as usize)
     } else if d.target > 0 {
         d.target
     } else if d.ratio > 0.0 {
@@ -252,10 +253,7 @@ pub fn decimate_solid_meshopt(
         for k in 0..3 {
             let vi = tri[k];
             let gi = g[k];
-            let uv = solid
-                .uvs
-                .as_ref()
-                .map_or(DVec2::ZERO, |u| u[ti][k]);
+            let uv = solid.uvs.as_ref().map_or(DVec2::ZERO, |u| u[ti][k]);
             let col = solid
                 .colors
                 .as_ref()

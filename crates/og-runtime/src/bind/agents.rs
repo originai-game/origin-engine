@@ -87,6 +87,7 @@ fn ray(
 /// og.audio's fractional 5-ray acoustic occlusion bundle:
 /// - Center `raycast_all` counts multi-wall transmission layers between source and listener;
 /// - 4 perpendicular diffraction rays (`±0.35 m` along orthonormal right/up) measure edge diffraction.
+///
 /// Excludes both source and listener entities so large colliders never self-occlude.
 pub(crate) fn occluder(physics: &PhysicsSystem) -> og_audio::Occluder {
     let p = physics.clone();
@@ -135,12 +136,7 @@ pub(crate) fn occluder(physics: &PhysicsSystem) -> og_audio::Occluder {
         let right = dir.cross(up_ref).normalize_or(og_core::glam::Vec3::X);
         let up = right.cross(dir).normalize_or(og_core::glam::Vec3::Y);
         const OFFSET: f32 = 0.35;
-        let offsets = [
-            right * OFFSET,
-            -right * OFFSET,
-            up * OFFSET,
-            -up * OFFSET,
-        ];
+        let offsets = [right * OFFSET, -right * OFFSET, up * OFFSET, -up * OFFSET];
         let mut side_blocked = 0u32;
         for off in offsets {
             let start = from + off;

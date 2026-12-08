@@ -394,11 +394,7 @@ fn pca_axes(verts: &[DVec3]) -> [DVec3; 3] {
     a[2][0] = a[0][2];
     a[2][1] = a[1][2];
 
-    let mut eig = [
-        [1.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0],
-        [0.0, 0.0, 1.0],
-    ];
+    let mut eig = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     // Deterministic Jacobi rotations (no transcendentals: algebraic tan/cos/sin).
     for _ in 0..24 {
         let mut p = 0;
@@ -557,7 +553,15 @@ fn best_immediate_score(p: &Piece) -> (f64, f64) {
     // Fast lookahead over PCA + deepest concave normal + world axes.
     let pca = pca_axes(&p.hull.positions);
     let mut normals: Vec<DVec3> = Vec::with_capacity(7);
-    for n in [pca[0], pca[1], pca[2], DVec3::X, DVec3::Y, DVec3::Z, p.deepest.2] {
+    for n in [
+        pca[0],
+        pca[1],
+        pca[2],
+        DVec3::X,
+        DVec3::Y,
+        DVec3::Z,
+        p.deepest.2,
+    ] {
         if let Some(u) = canonical_unit(n)
             && normals.iter().all(|o| o.dot(u).abs() < 0.98)
         {

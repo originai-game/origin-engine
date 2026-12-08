@@ -728,7 +728,11 @@ const COMBAT: [&str; 8] = [
 /// Lazy records registered together: naming one registers the rest.
 pub(crate) const TOGETHER: &[&[&str]] = &[
     &["og.TimeGroup", "og.TimeGroups"],
-    &["og.NavLinkReached", "og.NavLinkCompleted", "og.NavLinkAborted"],
+    &[
+        "og.NavLinkReached",
+        "og.NavLinkCompleted",
+        "og.NavLinkAborted",
+    ],
     &[crate::world::origin::RESOURCE, crate::world::origin::EVENT],
     &crate::bind::story::RECORDS,
     &crate::present::feel::vcam::RECORDS,

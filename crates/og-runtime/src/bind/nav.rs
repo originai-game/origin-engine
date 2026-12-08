@@ -1107,7 +1107,10 @@ mod tests {
             Some("boss")
         );
         assert_eq!(select_profile_for_radius(&[], 0.4), None);
-        assert_eq!(select_profile_for_radius(&[(0.4, String::new())], 0.3), None);
+        assert_eq!(
+            select_profile_for_radius(&[(0.4, String::new())], 0.3),
+            None
+        );
     }
 
     #[test]
@@ -1198,7 +1201,10 @@ mod tests {
                         &Filter::default(),
                     )
                     .expect("start should be on navmesh");
-                assert!(p.complete, "open door link should bridge wall on handle {h}");
+                assert!(
+                    p.complete,
+                    "open door link should bridge wall on handle {h}"
+                );
             }
             for h in [h_small, h_large] {
                 let Some(Nav::Mesh(m)) = n.get_mut(h) else {
