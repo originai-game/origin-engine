@@ -109,8 +109,8 @@ fn gamut_clip(c: vec3<f32>, p3: bool) -> vec3<f32> {
 // clipping what is left moves it less than a just-noticeable difference
 // (deltaEOK 0.02), so a ramp leaving the gamut keeps its lightness and hue
 // and shows no crease where a clip would turn its hue. A colour inside is
-// itself; one at or past white or black is white or black. The same
-// search as og-css's gamut_map, on the GPU per pixel.
+// itself; one at or past white or black is white or black (CSS Color 4 §13.2
+// binary search, on the GPU per pixel).
 fn gamut_map(lab: vec3<f32>, p3: bool) -> vec3<f32> {
   let rgb = oklab_decode(lab);
   if (gamut_inside(rgb, p3)) {

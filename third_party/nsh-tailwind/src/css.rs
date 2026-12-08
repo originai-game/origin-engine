@@ -413,11 +413,11 @@ pub(crate) fn with_current_color(s: &str, color: Color) -> String {
     out
 }
 
-/// Parses a CSS color.
-pub(crate) fn color(s: &str) -> Option<Color> {
+/// Parses a CSS color, preserving float precision (including sub-8-bit alpha).
+pub(crate) fn color_rgba(s: &str) -> Option<crate::Rgba> {
     let s = s.trim();
     if let Some(hex) = s.strip_prefix('#') {
-        return parse_hex(hex.as_bytes());
+        return parse_hex(hex.as_bytes()).map(crate::Rgba::from);
     }
     if let Some(open) = s.find('(') {
         let name = s[..open].trim().to_ascii_lowercase();
@@ -427,7 +427,7 @@ pub(crate) fn color(s: &str) -> Option<Color> {
             "hsl" | "hsla" => hsl(args),
             "oklch" => oklab(args, true),
             "oklab" => oklab(args, false),
-            "color-mix" => color_mix(args),
+            "color-mix" => color_mix(args).map(crate::Rgba::from),
             _ => None,
         };
     }
@@ -439,12 +439,17 @@ pub(crate) fn color(s: &str) -> Option<Color> {
         s
     };
     if name == "transparent" {
-        return Some(Color::TRANSPARENT);
+        return Some(crate::Rgba::from(Color::TRANSPARENT));
     }
     crate::css_named::NAMED
         .binary_search_by(|(n, _)| (*n).cmp(name))
         .ok()
-        .map(|i| Color(crate::css_named::NAMED[i].1))
+        .map(|i| crate::Rgba::from(Color(crate::css_named::NAMED[i].1)))
+}
+
+/// Parses a CSS color into packed `0xRRGGBBAA`.
+pub(crate) fn color(s: &str) -> Option<Color> {
+    color_rgba(s).map(crate::Rgba::to_packed)
 }
 
 #[inline]
@@ -505,7 +510,7 @@ fn channels(args: &str) -> Option<([&str; 3], f32)> {
     Some((c, alpha))
 }
 
-fn rgb(args: &str) -> Option<Color> {
+fn rgb(args: &str) -> Option<crate::Rgba> {
     let (c, a) = channels(args)?;
     let channel = |s: &str| -> Option<f32> {
         match s.strip_suffix('%') {
@@ -513,10 +518,15 @@ fn rgb(args: &str) -> Option<Color> {
             None => number(s).map(|n| n / 255.0),
         }
     };
-    Some(from_unit(channel(c[0])?, channel(c[1])?, channel(c[2])?, a))
+    Some(rgba_from_unit(
+        channel(c[0])?,
+        channel(c[1])?,
+        channel(c[2])?,
+        a,
+    ))
 }
 
-fn hsl(args: &str) -> Option<Color> {
+fn hsl(args: &str) -> Option<crate::Rgba> {
     let (c, a) = channels(args)?;
     let h = angle(c[0]).or_else(|| number(c[0]))?.rem_euclid(360.0);
     let pct = |s: &str| -> Option<f32> {
@@ -524,12 +534,12 @@ fn hsl(args: &str) -> Option<Color> {
     };
     let (s, l) = (pct(c[1])?, pct(c[2])?);
     let (r, g, b) = crate::color::hsl_to_rgb(h, s, l);
-    Some(from_unit(r, g, b, a))
+    Some(rgba_from_unit(r, g, b, a))
 }
 
 /// `oklch(L C H)` (`polar`) or `oklab(L a b)`, to sRGB with clamped
 /// channels.
-fn oklab(args: &str, polar: bool) -> Option<Color> {
+fn oklab(args: &str, polar: bool) -> Option<crate::Rgba> {
     let (c, alpha) = channels(args)?;
     let l = match c[0].strip_suffix('%') {
         Some(p) => number(p)? / 100.0,
@@ -554,13 +564,24 @@ fn oklab(args: &str, polar: bool) -> Option<Color> {
         };
         (axis(c[1])?, axis(c[2])?)
     };
-    Some(oklab_to_color(l, a, b, alpha))
+    let (r, g, b) = crate::color::oklab_to_rgb(l, a, b);
+    Some(rgba_from_unit(r, g, b, alpha))
 }
 
 /// OKLab to sRGB (Björn Ottosson's matrices).
 pub(crate) fn oklab_to_color(l: f32, a: f32, b: f32, alpha: f32) -> Color {
     let (r, g, b) = crate::color::oklab_to_rgb(l, a, b);
     from_unit(r, g, b, alpha)
+}
+
+fn rgba_from_unit(r: f32, g: f32, b: f32, a: f32) -> crate::Rgba {
+    use crate::color::byte;
+    crate::Rgba {
+        r: f32::from(byte(r)) / 255.0,
+        g: f32::from(byte(g)) / 255.0,
+        b: f32::from(byte(b)) / 255.0,
+        a: a.clamp(0.0, 1.0),
+    }
 }
 
 fn from_unit(r: f32, g: f32, b: f32, a: f32) -> Color {

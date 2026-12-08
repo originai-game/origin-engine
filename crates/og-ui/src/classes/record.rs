@@ -6,12 +6,12 @@ use super::*;
 /// A packed sRGB colour (`0xRRGGBBAA`) as linear RGBA, straight alpha.
 pub(super) fn linear(c: Color) -> Rgba {
     let [r, g, b, a] = c.0.to_be_bytes();
-    og_css::Srgba {
-        rgb: [r, g, b],
-        alpha: f32::from(a) / 255.0,
-        p3: None,
-    }
-    .linear()
+    [
+        og_core::color::srgb8_to_linear(r),
+        og_core::color::srgb8_to_linear(g),
+        og_core::color::srgb8_to_linear(b),
+        f32::from(a) / 255.0,
+    ]
 }
 
 fn fraction(l: &DefiniteLength) -> Option<f32> {

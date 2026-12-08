@@ -2,7 +2,7 @@
 // Emits 3-way identities with zero external crates and zero JS script duplication:
 // - `OG_SIM_ABI_ID`: deterministic simulation crates + reflection layouts (Cargo DAG closure)
 // - `OG_HOST_BUILD_ID` (and `OG_BUILD_ID`): full host + JS runtime ABI
-// - `OG_BUILD_<AREA>` (18 areas): Cargo-DAG-derived cook area hashes (auto-covers `og-css` etc.)
+// - `OG_BUILD_<AREA>` (18 areas): Cargo-DAG-derived cook area hashes (auto-covers `nsh-tailwind` etc.)
 
 #[path = "build/dag.rs"]
 mod dag;
@@ -253,7 +253,7 @@ fn main() {
         fs::write(&module, &ts_source).expect("og-build-id: write build-identity.ts");
     }
 
-    // 3. COOK_AREA_ID[18]: Cargo-DAG closure per cook area (auto-covers og-css etc.).
+    // 3. COOK_AREA_ID[18]: Cargo-DAG closure per cook area (auto-covers nsh-tailwind etc.).
     let owned: Vec<&str> = dag::AREAS
         .iter()
         .flat_map(|(_, inputs)| inputs.iter().copied())

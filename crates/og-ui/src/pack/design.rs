@@ -79,8 +79,8 @@ fn names(files: &[&str]) -> Vec<String> {
 /// A resolved colour as `#rrggbb` or `#rrggbbaa`.
 #[cfg(feature = "design-gen")]
 fn hex(text: &str) -> Option<String> {
-    let c = og_css::color::parse_str(text).ok()?.literal()?;
-    Some(super::rgba_to_hex(c.rgba8()))
+    let c = nsh_tailwind::style::Color::parse(text)?;
+    Some(super::rgba_to_hex(c.0.to_be_bytes()))
 }
 
 /// The default design palette (`--color-*`) directly from `color.css`.

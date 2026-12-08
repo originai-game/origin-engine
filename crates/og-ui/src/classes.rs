@@ -365,9 +365,7 @@ fn parse_outer_stroke_color(theme: &Theme, val: &str) -> Option<(Rgba, bool)> {
         return Some(([1.0, 1.0, 1.0, alpha], true));
     }
     let col = if let Some(inner) = base.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-        Color(u32::from_be_bytes(
-            og_css::color::parse_str(inner).ok()?.literal()?.rgba8(),
-        ))
+        Color::parse(&inner.replace('_', " "))?
     } else {
         theme.color(base)?
     };

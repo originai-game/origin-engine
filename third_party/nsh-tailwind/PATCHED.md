@@ -120,6 +120,9 @@ the changes after it are only these:
   `ClassEnvironment`, `Condition`, `Decl`, `deps` and the variants have no
   light/dark (`dark:` is an unknown variant). Tests that exercised it are
   dropped or rewritten.
+- `css.rs` adds `color_rgba` returning float `Rgba` directly so `Rgba::try_from(&str)`
+  preserves sub-8-bit channel/alpha precision instead of round-tripping through packed
+  `Color`, while `css::color` packs via `Rgba::to_packed`.
 
 Its own tests (`tailwind/tests.rs`, `geometry/tests.rs`, `style.rs`) run
 unchanged otherwise.

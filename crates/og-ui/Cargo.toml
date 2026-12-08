@@ -15,7 +15,6 @@ source = ["og-core/source"]
 design-gen = []
 
 [dependencies]
-og-css = { path = "../og-css" }
 # Text layout and glyph rasters: the engine's one text stack (og-text).
 og-text = { path = "../og-text" }
 # Its draw commands name fonts and textures by og-draw's handles.

@@ -2,7 +2,7 @@
 //! - [`SIM_ABI`]: Cargo-DAG closure of deterministic simulation crates + TS math.
 //! - [`HOST_BUILD`] (re-exported as [`ENGINE`]): full host + JS runtime ABI.
 //! - [`COOK`]: 18 Cargo-DAG-derived cook area hashes (auto-covering transitive
-//!   workspace and `third_party` dependencies such as `crates/og-css`).
+//!   workspace and `third_party` dependencies such as `third_party/nsh-tailwind`).
 //!
 //! Only top-level host and CLI crates (`og-cli`, `og-host-node`, `og-host-web`,
 //! `og-host-c`) depend on this crate and call [`init`] on startup.
@@ -114,7 +114,7 @@ mod tests {
         let root = workspace_root();
         let workspace_dag = dag::build_workspace_dag(root);
 
-        // Verify `ui` area automatically includes `crates/og-css` via Cargo DAG.
+        // Verify `ui` area automatically includes `third_party/nsh-tailwind` via Cargo DAG.
         let ui_inputs = dag::AREAS
             .iter()
             .find(|(name, _)| *name == "ui")
@@ -122,8 +122,8 @@ mod tests {
             .1;
         let ui_closure = dag::expand_roots(&workspace_dag, ui_inputs);
         assert!(
-            ui_closure.contains("crates/og-css"),
-            "ui area Cargo DAG closure must automatically include crates/og-css; got {ui_closure:?}"
+            ui_closure.contains("third_party/nsh-tailwind"),
+            "ui area Cargo DAG closure must automatically include third_party/nsh-tailwind; got {ui_closure:?}"
         );
 
         // Collect the union of all 18 cook areas' DAG closures + shared roots.

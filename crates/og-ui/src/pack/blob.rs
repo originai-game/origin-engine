@@ -97,17 +97,13 @@ pub struct PackBlob {
 }
 
 /// Formats `[r, g, b, a]` as `#rrggbb` (when `a == 255`) or `#rrggbbaa`.
-pub fn rgba_to_hex([r, g, b, a]: [u8; 4]) -> String {
-    if a == 255 {
-        format!("#{r:02x}{g:02x}{b:02x}")
-    } else {
-        format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
-    }
+pub fn rgba_to_hex(rgba: [u8; 4]) -> String {
+    og_core::color::hex_string(rgba)
 }
 
 /// A colour of a pack theme map, as sRGB bytes.
 fn parse_theme_color(text: &str) -> Option<[u8; 4]> {
-    Some(og_css::color::parse_str(text).ok()?.literal()?.rgba8())
+    Some(nsh_tailwind::style::Color::parse(text)?.0.to_be_bytes())
 }
 
 impl CompiledTheme {

@@ -232,9 +232,7 @@ impl TryFrom<&'_ str> for Rgba {
     /// A CSS color: hex (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`),
     /// `rgb()`, `hsl()`, `oklch()`, `oklab()` or a name.
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        Color::parse(value)
-            .map(Rgba::from)
-            .ok_or_else(|| ColorParseError(value.into()))
+        crate::css::color_rgba(value).ok_or_else(|| ColorParseError(value.into()))
     }
 }
 

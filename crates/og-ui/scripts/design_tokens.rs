@@ -452,15 +452,14 @@ fn colour(table: &Tokens, name: &str) -> Result<String, String> {
     let text = table
         .get(name)
         .ok_or_else(|| format!("{name} does not resolve (a var() no token sets, or a cycle)"))?;
-    let c = og_css::color::parse_str(text)
-        .map_err(|e| format!("{name}: `{text}`: {e}"))?
-        .literal()
-        .ok_or_else(|| format!("{name}: `{text}` is not a colour of its own"))?;
-    let [r, g, b] = c.rgb;
-    Ok(if c.alpha >= 1.0 {
+    let c: nsh_tailwind::Rgba = text
+        .parse()
+        .map_err(|e| format!("{name}: `{text}`: {e}"))?;
+    let [r, g, b, _] = c.to_packed().0.to_be_bytes();
+    Ok(if c.a >= 1.0 {
         format!("#{r:02x}{g:02x}{b:02x}")
     } else {
-        format!("rgb({r} {g} {b} / {})", (c.alpha * 1000.0).round() / 1000.0)
+        format!("rgb({r} {g} {b} / {})", (c.a * 1000.0).round() / 1000.0)
     })
 }
 

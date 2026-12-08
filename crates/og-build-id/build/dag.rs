@@ -3,7 +3,7 @@
 //!
 //! Zero external build-dependencies: parses path dependencies (`crates/*` and
 //! `third_party/*`) directly from every workspace manifest so no manual area
-//! list can ever omit a transitive dependency (e.g., `og-css` under `ui`).
+//! list can ever omit a transitive dependency (e.g., `nsh-tailwind` under `ui`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -64,7 +64,7 @@ pub const SHARED_COOK_ROOTS: &[&str] = &[
 
 /// The 18 cook source areas. Each entry lists its direct entry files/crates;
 /// transitive workspace & `third_party` Cargo dependencies are expanded
-/// automatically from `Cargo.toml` manifests (e.g., `og-ui` -> `og-css`).
+/// automatically from `Cargo.toml` manifests (e.g., `og-ui` -> `nsh-tailwind`).
 pub const AREAS: &[(&str, &[&str])] = &[
     ("blob", SHARED_COOK_ROOTS),
     (
