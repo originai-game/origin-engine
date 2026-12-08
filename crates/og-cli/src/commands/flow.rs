@@ -12,44 +12,50 @@
 //! node's condition is marked `condition`: it is taken only when the
 //! story's variables send it that way.
 
+use crate::action::subprocess::stamp_ok;
+use crate::action::{Action, ActionOutput, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use crate::project::Project;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
 use serde_json::Value;
-use std::path::Path;
-use std::process::ExitCode;
+use std::fmt::Write as _;
 
-pub fn inspect(args: &[&str]) -> ExitCode {
-    let routes = args.contains(&"--routes");
-    let json = args.contains(&"--json");
-    let dir = args
-        .iter()
-        .find(|a| !a.starts_with('-'))
-        .copied()
-        .unwrap_or(".");
-    let result = Project::open(Path::new(dir)).and_then(|p| {
-        if routes {
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InspectFlowReq {
+    /// Enumerate every route from start to ending instead of listing nodes.
+    #[serde(default)]
+    pub routes: bool,
+}
+
+pub struct InspectFlowAction;
+
+impl Action for InspectFlowAction {
+    type Req = InspectFlowReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "inspect.flow";
+    const CLI_PATH: &'static str = "inspect flow";
+    const SUMMARY: &'static str = "Read story segments and reachable routes";
+    const SCOPE: Scope = Scope::Author;
+
+    fn run(&self, ctx: &ProjectCtx, req: InspectFlowReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let root = ctx.require_root()?;
+        let p = Project::open(root).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
+        let facts = if req.routes {
             og_cook::cook::flow::routes(&p.root)
         } else {
             og_cook::cook::flow::list(&p.root)
         }
-    });
-    let facts = match result {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("og inspect flow: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&facts).unwrap_or_default()
-        );
-    } else if routes {
-        print_routes(&facts);
-    } else {
-        print_list(&facts);
+        .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        let human = if req.routes {
+            format_routes(&facts)
+        } else {
+            format_list(&facts)
+        };
+        Ok(ActionOutput::new(stamp_ok(facts, true)).with_human(human))
     }
-    ExitCode::SUCCESS
 }
 
 fn s(v: &Value) -> String {
@@ -60,10 +66,12 @@ fn s(v: &Value) -> String {
     }
 }
 
-fn print_list(facts: &Value) {
+fn format_list(facts: &Value) -> String {
+    let mut out = String::new();
     let flows = facts["flows"].as_array().cloned().unwrap_or_default();
     if flows.is_empty() {
-        println!(
+        let _ = writeln!(
+            out,
             "og inspect flow: no dialogue under assets/ has a flow node (an `og-flow` header)"
         );
     }
@@ -73,7 +81,7 @@ fn print_list(facts: &Value) {
         } else {
             ""
         };
-        println!("{} ({}){declared}", s(&f["dialogue"]), s(&f["file"]));
+        let _ = writeln!(out, "{} ({}){declared}", s(&f["dialogue"]), s(&f["file"]));
         for n in f["nodes"].as_array().into_iter().flatten() {
             let seg = &n["segment"];
             let w = &seg["window"];
@@ -93,7 +101,8 @@ fn print_list(facts: &Value) {
                 .as_str()
                 .map(|e| format!(" ending {e}"))
                 .unwrap_or_default();
-            println!(
+            let _ = writeln!(
+                out,
                 "  {}: {} {} {}s {timing}{end}",
                 s(&n["node"]),
                 s(&seg["id"]),
@@ -105,7 +114,8 @@ fn print_list(facts: &Value) {
                     .as_str()
                     .map(|o| format!("#outcome:{o}"))
                     .unwrap_or_else(|| format!("choice {}", s(&c["index"])));
-                println!(
+                let _ = writeln!(
+                    out,
                     "    {how} -> {}",
                     c["to"]
                         .as_array()
@@ -114,22 +124,26 @@ fn print_list(facts: &Value) {
                 );
             }
             if let Some(next) = n["next"].as_array().filter(|t| !t.is_empty()) {
-                println!(
+                let _ = writeln!(
+                    out,
                     "    cut -> {}",
                     next.iter().map(s).collect::<Vec<_>>().join(", ")
                 );
             }
             for p in n["problems"].as_array().into_iter().flatten() {
-                println!("    ! {}", s(p));
+                let _ = writeln!(out, "    ! {}", s(p));
             }
         }
     }
+    out
 }
 
-fn print_routes(facts: &Value) {
+fn format_routes(facts: &Value) -> String {
+    let mut out = String::new();
     for f in facts["flows"].as_array().into_iter().flatten() {
         let routes = f["routes"].as_array().cloned().unwrap_or_default();
-        println!(
+        let _ = writeln!(
+            out,
             "{} ({}): {} route(s){}",
             s(&f["dialogue"]),
             s(&f["file"]),
@@ -157,7 +171,8 @@ fn print_routes(facts: &Value) {
                     format!("{} {take}{cond}", s(&st["node"]))
                 })
                 .collect();
-            println!(
+            let _ = writeln!(
+                out,
                 "  -> {} ({}): {}",
                 s(&r["end"]),
                 s(&r["ending"]),
@@ -165,13 +180,15 @@ fn print_routes(facts: &Value) {
             );
         }
         if let Some(u) = f["unreached"].as_array().filter(|u| !u.is_empty()) {
-            println!(
+            let _ = writeln!(
+                out,
                 "  ! no route reaches ending(s) {}",
                 u.iter().map(s).collect::<Vec<_>>().join(", ")
             );
         }
         if let Some(u) = f["unreachableNodes"].as_array().filter(|u| !u.is_empty()) {
-            println!(
+            let _ = writeln!(
+                out,
                 "  ! unreachable node(s) {}",
                 u.iter().map(s).collect::<Vec<_>>().join(", ")
             );
@@ -181,7 +198,8 @@ fn print_routes(facts: &Value) {
                 .iter()
                 .map(|c| format!("{} -> {}", s(&c["from"]), s(&c["to"])))
                 .collect();
-            println!("  cycle(s): {}", list.join(", "));
+            let _ = writeln!(out, "  cycle(s): {}", list.join(", "));
         }
     }
+    out
 }

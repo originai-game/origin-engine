@@ -536,3 +536,225 @@ pub fn run(cmd: &str, args: &[&str]) -> ExitCode {
     println!("`og api show <name>` prints one in full.");
     ExitCode::SUCCESS
 }
+
+// ── Typed Actions: api.list, api.find, api.show ──────────────────────────────
+
+use crate::action::subprocess::stamp_ok;
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+fn open_wiki(ctx: &ProjectCtx) -> Result<(PathBuf, SearchIndex), OgCliError> {
+    let base = ctx.root.as_deref().or(Some(ctx.caller_cwd.as_path()));
+    let dir = wiki_dir_for(base).ok_or_else(|| {
+        OgCliError::new(
+            "CLI_NOT_FOUND",
+            format!(
+                "no API reference found: {}; or set OG_WIKI_DIR to the knowledge package's wiki/",
+                crate::project::NO_ENGINE
+            ),
+        )
+    })?;
+    let ix = index(&dir)
+        .map_err(|e| OgCliError::new("CLI_IO_ERROR", format!("cannot read {}: {e}", dir.display())))?;
+    Ok((dir, ix))
+}
+
+fn validate_kind(kind: Option<&str>) -> Result<Option<&str>, OgCliError> {
+    if let Some(k) = kind
+        && !KINDS.contains(&k)
+    {
+        return Err(OgCliError::new(
+            "CLI_INVALID_ARGS",
+            format!("--kind is one of {}", KINDS.join(", ")),
+        ));
+    }
+    Ok(kind)
+}
+
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ApiListReq {
+    /// Optional entry kind filter.
+    #[serde(default)]
+    pub kind: Option<String>,
+}
+
+pub struct ApiListAction;
+
+impl Action for ApiListAction {
+    type Req = ApiListReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "api.list";
+    const CLI_PATH: &'static str = "api list";
+    const SUMMARY: &'static str = "List API entries and built-in catalogues";
+    const SCOPE: Scope = Scope::Author;
+
+    fn run(&self, ctx: &ProjectCtx, req: ApiListReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let kind = validate_kind(req.kind.as_deref())?;
+        let (_dir, ix) = open_wiki(ctx)?;
+        let val = list_value(&ix, kind);
+        let mut human = String::new();
+        for want in KINDS {
+            let key = group(want);
+            let Some(rows) = val[&key].as_array().filter(|rows| !rows.is_empty()) else {
+                continue;
+            };
+            let _ = writeln!(human, "{key} ({}):", rows.len());
+            for row in rows {
+                let _ = writeln!(
+                    human,
+                    "  {} — {}",
+                    row["name"].as_str().unwrap_or(""),
+                    row["summary"].as_str().unwrap_or("")
+                );
+            }
+        }
+        Ok(ActionOutput::new(stamp_ok(val, true)).with_human(human))
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ApiFindReq {
+    /// Search words.
+    pub words: Vec<String>,
+    /// Optional entry kind filter.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Maximum number of entries to return (default 12).
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+pub struct ApiFindAction;
+
+impl Action for ApiFindAction {
+    type Req = ApiFindReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "api.find";
+    const CLI_PATH: &'static str = "api find";
+    const SUMMARY: &'static str = "Find API entries and built-in assets";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "words",
+        required: true,
+        variadic: true,
+    }];
+
+    fn run(&self, ctx: &ProjectCtx, req: ApiFindReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let kind = validate_kind(req.kind.as_deref())?;
+        let query = req.words.join(" ");
+        if query.trim().is_empty() {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "expected words to look for, e.g. `og api find character controller`",
+            ));
+        }
+        let limit = req.limit.unwrap_or(12);
+        let (_dir, ix) = open_wiki(ctx)?;
+        let hits = find(&ix, &query, kind);
+        let rows: Vec<Value> = hits
+            .iter()
+            .take(limit)
+            .map(|(d, score)| {
+                json!({
+                    "name": d.name, "kind": d.kind, "page": format!("{}.md", d.page),
+                    "summary": d.summary,
+                    "score": (score.score * 10000.0).round() / 10000.0,
+                    "bm25": score.bm25.map(|b| (b * 1000.0).round() / 1000.0),
+                    "cosine": (f64::from(score.cosine) * 1000.0).round() / 1000.0,
+                })
+            })
+            .collect();
+        let ok = !hits.is_empty();
+        let data = json!({ "ok": ok, "query": query, "total": hits.len(), "entries": rows });
+        let mut human = String::new();
+        if hits.is_empty() {
+            let _ = writeln!(
+                human,
+                "og api find: nothing matches `{query}`; try fewer or other words."
+            );
+        } else {
+            for (d, _) in hits.iter().take(limit) {
+                let _ = writeln!(
+                    human,
+                    "{}  ({}, {}) — {}",
+                    d.name,
+                    d.kind,
+                    module_of(&d.page),
+                    d.summary
+                );
+            }
+            if hits.len() > limit {
+                let _ = writeln!(
+                    human,
+                    "… {} more; narrow the words or pass --kind or --limit.",
+                    hits.len() - limit
+                );
+            }
+            let _ = writeln!(human, "`og api show <name>` prints one in full.");
+        }
+        Ok(ActionOutput::new(data)
+            .with_human(human)
+            .with_exit_code(if ok { 0 } else { 1 }))
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ApiShowReq {
+    /// Entry or module name to display.
+    pub entry: String,
+    /// Optional entry kind filter.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Include advanced/non-core members for modules.
+    #[serde(default)]
+    pub all: bool,
+}
+
+pub struct ApiShowAction;
+
+impl Action for ApiShowAction {
+    type Req = ApiShowReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "api.show";
+    const CLI_PATH: &'static str = "api show";
+    const SUMMARY: &'static str =
+        "Read an API entry, catalogue, creation matrix or command vocabulary";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "entry",
+        required: true,
+        variadic: false,
+    }];
+
+    fn run(&self, ctx: &ProjectCtx, req: ApiShowReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let kind = validate_kind(req.kind.as_deref())?;
+        let query = req.entry.trim();
+        if query.is_empty() {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "expected a name, e.g. `og api show og.CharacterController`, or a module, e.g. `og api show input`",
+            ));
+        }
+        let (dir, ix) = open_wiki(ctx)?;
+        let json_str = show_formatted(&dir, &ix, query, kind, req.all, true)
+            .map_err(|e| OgCliError::new("CLI_NOT_FOUND", e))?;
+        let val: Value = serde_json::from_str(&json_str)
+            .map_err(|e| OgCliError::new("CLI_SERIALIZE_ERROR", e.to_string()))?;
+        let human = if ctx.json {
+            String::new()
+        } else {
+            show_formatted(&dir, &ix, query, kind, req.all, false)
+                .map_err(|e| OgCliError::new("CLI_NOT_FOUND", e))?
+        };
+        Ok(ActionOutput::new(stamp_ok(val, true)).with_human(human))
+    }
+}

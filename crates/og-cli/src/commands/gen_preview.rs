@@ -32,23 +32,9 @@
 //!
 //! `--json` prints the report (with `out`, the directory) on stdout.
 //!
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::path::Path;
 
 use crate::contact_sheet;
-
-const USAGE: &str =
-    "usage: og preview terrain <terrain> [--project <dir>] [--stage NAME|all] [--out DIR] [--json]";
-
-pub fn preview(args: &[&str]) -> ExitCode {
-    match render(args) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("og preview terrain: {e}");
-            ExitCode::FAILURE
-        }
-    }
-}
 
 /// The current scatter placements expressed as one authored pin edit.
 /// This computes facts only; `og set` owns the transaction and cook.
@@ -135,86 +121,115 @@ pub(crate) fn pin_edit(
     Ok(edit)
 }
 
-fn render(args: &[&str]) -> Result<(), String> {
-    let (mut positional, mut stage, mut out, mut as_json) = (Vec::new(), None, None, false);
-    let mut it = args.iter();
-    while let Some(&a) = it.next() {
-        match a {
-            "--stage" => stage = Some(it.next().ok_or(USAGE)?.to_string()),
-            "--out" => out = Some(PathBuf::from(it.next().ok_or(USAGE)?)),
-            "--json" => as_json = true,
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
-            }
-            f if f.starts_with('-') => return Err(format!("unknown flag {f}\n{USAGE}")),
-            _ => positional.push(a.to_string()),
-        }
-    }
-    let (asset, dir) = match positional.as_slice() {
-        [asset] => (asset.clone(), None),
-        [asset, dir] => (asset.clone(), Some(dir.clone())),
-        _ => return Err(USAGE.into()),
-    };
-    let start = std::path::absolute(dir.as_deref().unwrap_or(".")).map_err(|e| e.to_string())?;
-    let root = start
-        .ancestors()
-        .find(|d| d.join("og-project.json").is_file())
-        .ok_or_else(|| format!("{} is not under a project", start.display()))?
-        .to_path_buf();
-    // A path to the terrain's file counts from the working directory.
-    let asset = match std::path::absolute(&asset)
-        .ok()
-        .filter(|p| p.is_file())
-        .and_then(|p| p.strip_prefix(&root).ok().map(Path::to_path_buf))
+use og_core::reflect::source::schemars::{self, JsonSchema};
+
+#[derive(Clone, Debug, serde::Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PreviewTerrainReq {
+    /// Terrain asset ID or file path.
+    pub id: String,
+    /// Optional stage name to stop at.
+    #[serde(default)]
+    pub stage: Option<String>,
+    /// Output directory for stage PNGs, `sheet.png`, and `preview.json`.
+    #[serde(default)]
+    pub out: Option<String>,
+}
+
+pub struct PreviewTerrainAction;
+
+impl crate::action::Action for PreviewTerrainAction {
+    type Req = PreviewTerrainReq;
+    type Resp = serde_json::Value;
+
+    const NAME: &'static str = "preview.terrain";
+    const CLI_PATH: &'static str = "preview terrain";
+    const SUMMARY: &'static str = "Render terrain generation stages and measurements";
+    const SCOPE: crate::action::Scope = crate::action::Scope::Author;
+    const POSITIONALS: &'static [crate::action::PositionalArg] = &[crate::action::PositionalArg {
+        field: "id",
+        required: true,
+        variadic: false,
+    }];
+
+    fn run(
+        &self,
+        ctx: &crate::action::ProjectCtx,
+        req: PreviewTerrainReq,
+    ) -> Result<crate::action::ActionOutput<serde_json::Value>, crate::output_error::OgCliError>
     {
-        Some(rel) => rel.to_string_lossy().replace('\\', "/"),
-        None => asset,
-    };
-    let preview = og_cook::cook::preview::terrain(&root, &asset, stage.as_deref())?;
-    let id = preview.report["terrain"]
-        .as_str()
-        .unwrap_or("terrain")
-        .to_owned();
-    let out = out.unwrap_or_else(|| root.join("og-out/gen-preview").join(id.replace('/', "_")));
-    if out.starts_with(root.join("assets")) || out.starts_with(root.join("content")) {
-        return Err(format!(
-            "{}: previews are for review, not sources: write them outside assets/ and content/",
-            out.display()
-        ));
-    }
-    let mut cells = Vec::new();
-    for img in &preview.images {
-        let path = out.join(&img.file);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        use crate::output_error::OgCliError;
+        use std::fmt::Write as _;
+
+        let root = ctx.require_root()?;
+        let root = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
+        let candidate = ctx.resolve_caller_path(&req.id);
+        let asset = if candidate.is_file()
+            && let Ok(rel) = candidate.strip_prefix(&root)
+        {
+            rel.to_string_lossy().replace('\\', "/")
+        } else {
+            req.id.clone()
+        };
+        let preview = og_cook::cook::preview::terrain(&root, &asset, req.stage.as_deref())
+            .map_err(|e| OgCliError::new("CLI_PREVIEW_ERROR", e))?;
+        let id = preview.report["terrain"]
+            .as_str()
+            .unwrap_or("terrain")
+            .to_owned();
+        let out = req.out.as_deref().map_or_else(
+            || root.join("og-out/gen-preview").join(id.replace('/', "_")),
+            |o| ctx.resolve_caller_path(o),
+        );
+        if out.starts_with(root.join("assets")) || out.starts_with(root.join("content")) {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                format!(
+                    "{}: previews are for review, not sources: write them outside assets/ and content/",
+                    out.display()
+                ),
+            ));
         }
-        img.image
-            .save(&path)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        let (w, h) = img.image.dimensions();
-        cells.push((
-            contact_sheet::thumbnail(w, h, img.image.as_raw().clone()),
-            img.label.clone(),
-        ));
-    }
-    let sheet = out.join("sheet.png");
-    contact_sheet::sheet(&cells, 4)
-        .save(&sheet)
-        .map_err(|e| format!("{}: {e}", sheet.display()))?;
-    let mut report = preview.report;
-    report["images"]
-        .as_array_mut()
-        .expect("the images' list")
-        .push("sheet.png".into());
-    let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
-    std::fs::write(out.join("preview.json"), text + "\n").map_err(|e| e.to_string())?;
-    if as_json {
-        report["out"] = out.display().to_string().into();
-        println!("{report}");
-    } else {
+        let mut cells = Vec::new();
+        let mut written_images = Vec::new();
+        for img in &preview.images {
+            let path = out.join(&img.file);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| {
+                    OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", parent.display()))
+                })?;
+            }
+            img.image.save(&path).map_err(|e| {
+                OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", path.display()))
+            })?;
+            if path.extension().is_some_and(|e| e == "png") {
+                written_images.push(path);
+            }
+            let (w, h) = img.image.dimensions();
+            cells.push((
+                contact_sheet::thumbnail(w, h, img.image.as_raw().clone()),
+                img.label.clone(),
+            ));
+        }
+        let sheet = out.join("sheet.png");
+        contact_sheet::sheet(&cells, 4)
+            .save(&sheet)
+            .map_err(|e| OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", sheet.display())))?;
+        written_images.push(sheet.clone());
+        let mut report = preview.report;
+        report["images"]
+            .as_array_mut()
+            .expect("the images' list")
+            .push("sheet.png".into());
+        let text = serde_json::to_string_pretty(&report)
+            .map_err(|e| OgCliError::new("CLI_SERIALIZE_ERROR", e.to_string()))?;
+        std::fs::write(out.join("preview.json"), text + "\n")
+            .map_err(|e| OgCliError::new("CLI_IO_ERROR", e.to_string()))?;
+
+        let mut human = String::new();
         let f = &report["final"];
-        println!(
+        let _ = writeln!(
+            human,
             "{id}: {} x {} samples, heights {} to {} m, slope mean {} deg (p90 {}), {} stage(s) in {} ms",
             report["samples"][0],
             report["samples"][1],
@@ -226,7 +241,8 @@ fn render(args: &[&str]) -> Result<(), String> {
             report["timings"]["stagesMs"],
         );
         for s in report["stages"].as_array().into_iter().flatten() {
-            println!(
+            let _ = writeln!(
+                human,
                 "  {:<10} {:>9} ms  heights {} to {} m  change {}",
                 s["stage"].as_str().unwrap_or(""),
                 s["ms"],
@@ -238,7 +254,11 @@ fn render(args: &[&str]) -> Result<(), String> {
                 )),
             );
         }
-        println!("wrote {} ({})", out.display(), sheet.display());
+        let _ = writeln!(human, "wrote {} ({})", out.display(), sheet.display());
+        report["out"] = out.display().to_string().into();
+        report["ok"] = serde_json::json!(true);
+        Ok(crate::action::ActionOutput::new(report)
+            .with_human(human)
+            .with_images(written_images))
     }
-    Ok(())
 }

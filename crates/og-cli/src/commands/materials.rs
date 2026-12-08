@@ -54,7 +54,8 @@ fn library(path: &str) -> Result<(Vec<Request>, PathBuf, PathBuf), String> {
     Ok((requests(input)?, assets, root))
 }
 
-fn brief_requests(path: &str, as_json: bool) -> Result<bool, String> {
+pub(crate) fn brief_data(path: &str) -> Result<(serde_json::Value, String), String> {
+    use std::fmt::Write as _;
     let (rs, _, root) = library(path)?;
     let package = crate::project::engine_package(Some(&root)).ok_or(crate::project::NO_ENGINE)?;
     let script = [
@@ -65,6 +66,7 @@ fn brief_requests(path: &str, as_json: bool) -> Result<bool, String> {
     .find(|p| p.is_file())
     .ok_or("engine package has no knowledge/scripts/brief.ts")?;
     let mut list = Vec::new();
+    let mut human = String::new();
     for r in &rs {
         // Use the one public artBrief, including the project's look and
         // accepted style. Never keep a second prompt builder in Rust.
@@ -90,23 +92,20 @@ fn brief_requests(path: &str, as_json: bool) -> Result<bool, String> {
         }
         let art: serde_json::Value =
             serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
-        if !as_json {
-            println!(
-                "{} -> assets/{}\n{}\n",
-                r.material,
-                r.source,
-                art["prompt"].as_str().unwrap_or("")
-            );
-        }
+        let _ = writeln!(
+            human,
+            "{} -> assets/{}\n{}\n",
+            r.material,
+            r.source,
+            art["prompt"].as_str().unwrap_or("")
+        );
         let request_hash = hash(&serde_json::to_vec(&art).map_err(|e| e.to_string())?);
         list.push(json!({ "material": r.material, "source": r.source, "tile": r.tile, "requestHash": request_hash, "brief": art }));
     }
-    if as_json {
-        println!("{}", json!({ "requests": list }));
-    } else if rs.is_empty() {
-        println!("og materials: no material states a brief");
+    if rs.is_empty() {
+        let _ = writeln!(human, "og materials: no material states a brief");
     }
-    Ok(true)
+    Ok((json!({ "ok": true, "requests": list }), human))
 }
 
 /// Walk only within assets/, never through a directory or file symlink.
@@ -219,10 +218,6 @@ fn make_all(path: &str, as_json: bool) -> Result<bool, String> {
         }
     }
     Ok(missing.is_empty())
-}
-
-pub fn brief(args: &[&str]) -> ExitCode {
-    execute(args, brief_requests)
 }
 
 pub fn bake(args: &[&str]) -> ExitCode {

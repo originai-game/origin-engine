@@ -114,6 +114,18 @@ pub fn run_human_or_json(
         .with_exit_code(exit_code)
 }
 
+/// Stamp `"ok"` onto an object JSON payload (wrapping non-objects identically to
+/// `read_json_stream`).
+pub fn stamp_ok(val: Value, ok: bool) -> Value {
+    let mut obj = match val {
+        Value::Object(_) => val,
+        Value::Array(items) => json!({ "items": items }),
+        other => json!({ "value": other }),
+    };
+    obj["ok"] = json!(ok);
+    obj
+}
+
 /// Decode concatenated JSON objects / NDJSON lines from `reader`.
 pub(crate) fn read_json_stream(
     mut reader: impl Read,

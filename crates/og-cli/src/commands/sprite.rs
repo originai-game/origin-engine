@@ -8,96 +8,118 @@
 //! the border does not reach, `--holes` keys them). Numbers only; no thresholds (`og-cook`'s
 //! `cook::animated` defines each).
 
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use og_cook::cook::animated::{self, Border, Inspection, Key};
-use serde_json::json;
-use std::path::Path;
-use std::process::ExitCode;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::{Value, json};
 
-const USAGE: &str = "usage: og inspect sprite <file.gif|.webp|.png|content/sheet.ts> [--key auto|off|#rrggbb] [--tolerance T] [--holes] [--out <frames.png>] [--json]";
-
-pub fn inspect(args: &[&str]) -> ExitCode {
-    match go(args) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("og inspect sprite: {e}");
-            ExitCode::from(1)
-        }
-    }
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InspectSpriteReq {
+    /// Input sprite file (`.gif`, `.webp`, `.png`, or `content/sheet.ts`).
+    pub input: String,
+    /// Chroma-key mode: `"auto"`, `"off"`, or `"#rrggbb"`.
+    #[serde(default)]
+    pub key: Option<String>,
+    /// Keying color tolerance in `0.0..=0.5` (default 0.1).
+    #[serde(default)]
+    pub tolerance: Option<f32>,
+    /// Key interior color pockets in addition to border-connected pixels.
+    #[serde(default)]
+    pub holes: bool,
+    /// Optional PNG path to write the keyed frame strip.
+    #[serde(default)]
+    pub out: Option<String>,
 }
 
-fn go(rest: &[&str]) -> Result<(), String> {
-    let mut file = None;
-    let mut key = None;
-    let mut tolerance = 0.1f32;
-    let mut as_json = false;
-    let mut holes = false;
-    let mut out = None;
-    let mut i = 0;
-    while i < rest.len() {
-        match rest[i] {
-            "--json" => as_json = true,
-            "--holes" => holes = true,
-            "--key" => {
-                i += 1;
-                key = Some(match rest.get(i).copied() {
-                    Some("auto") => Key::Auto,
-                    Some("off") => Key::Off,
-                    Some(h) => Key::Colour(
-                        animated::parse_hex(h).ok_or(format!("--key {h}: auto, off or #rrggbb"))?,
-                    ),
-                    None => return Err(USAGE.into()),
-                });
-            }
-            "--out" => {
-                i += 1;
-                out = Some(*rest.get(i).ok_or(USAGE)?);
-            }
-            "--tolerance" => {
-                i += 1;
-                tolerance = rest
-                    .get(i)
-                    .and_then(|t| t.parse().ok())
-                    .filter(|t| (0.0..=0.5).contains(t))
-                    .ok_or("--tolerance is 0 to 0.5")?;
-            }
-            f if !f.starts_with('-') && file.is_none() => file = Some(f),
-            _ => return Err(USAGE.into()),
+pub struct InspectSpriteAction;
+
+impl Action for InspectSpriteAction {
+    type Req = InspectSpriteReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "inspect.sprite";
+    const CLI_PATH: &'static str = "inspect sprite";
+    const SUMMARY: &'static str = "Measure sprite frames, alpha and loop seams";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: true,
+        variadic: false,
+    }];
+
+    fn run(
+        &self,
+        ctx: &ProjectCtx,
+        req: InspectSpriteReq,
+    ) -> Result<ActionOutput<Value>, OgCliError> {
+        let tolerance = req.tolerance.unwrap_or(0.1);
+        if !(0.0..=0.5).contains(&tolerance) {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "--tolerance is 0 to 0.5",
+            ));
         }
-        i += 1;
-    }
-    let file = Path::new(file.ok_or(USAGE)?);
-    let report = if file.extension().is_some_and(|e| e == "ts") {
-        let built = animated::build_file(file)?;
-        if let Some(out) = out {
-            std::fs::write(out, &built.png).map_err(|e| format!("{out}: {e}"))?;
-        }
-        animated::inspect_built(&built)
-    } else {
-        let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let anim = animated::decode(&bytes)?;
-        // By default the border's flat colour is keyed when it has one.
-        let key = key.unwrap_or(
-            match animated::border(&anim.frames[0].rgba, anim.width, anim.height) {
-                Border::Flat { share, .. } if share >= 0.5 => Key::Auto,
-                _ => Key::Off,
-            },
-        );
-        let report = animated::inspect(&anim, key, tolerance, holes)?;
-        if let Some(out) = out {
-            strip(&anim, report.keyed, tolerance, holes, out)?;
-        }
-        report
-    };
-    if as_json {
+        let key = match req.key.as_deref() {
+            None => None,
+            Some("auto") => Some(Key::Auto),
+            Some("off") => Some(Key::Off),
+            Some(h) => Some(Key::Colour(animated::parse_hex(h).ok_or_else(|| {
+                OgCliError::new(
+                    "CLI_INVALID_ARGS",
+                    format!("--key {h}: auto, off or #rrggbb"),
+                )
+            })?)),
+        };
+        let file = ctx.resolve_caller_path(&req.input);
+        let out_path = req.out.as_deref().map(|o| ctx.resolve_caller_path(o));
+        let report = if file.extension().is_some_and(|e| e == "ts") {
+            let built = animated::build_file(&file)
+                .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+            if let Some(ref out) = out_path {
+                std::fs::write(out, &built.png).map_err(|e| {
+                    OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", out.display()))
+                })?;
+            }
+            animated::inspect_built(&built)
+        } else {
+            let bytes = std::fs::read(&file).map_err(|e| {
+                OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", file.display()))
+            })?;
+            let anim = animated::decode(&bytes)
+                .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+            let key = key.unwrap_or(
+                match animated::border(&anim.frames[0].rgba, anim.width, anim.height) {
+                    Border::Flat { share, .. } if share >= 0.5 => Key::Auto,
+                    _ => Key::Off,
+                },
+            );
+            let report = animated::inspect(&anim, key, tolerance, req.holes)
+                .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+            if let Some(ref out) = out_path {
+                strip(&anim, report.keyed, tolerance, req.holes, &out.to_string_lossy())
+                    .map_err(|e| OgCliError::new("CLI_IO_ERROR", e))?;
+            }
+            report
+        };
         let mut result = to_json(&report, tolerance);
-        if let Some(out) = out {
-            result["out"] = json!(out);
+        result["ok"] = json!(true);
+        let mut images = Vec::new();
+        if let Some(ref out_str) = req.out {
+            result["out"] = json!(out_str);
+            if let Some(ref p) = out_path
+                && p.extension().is_some_and(|e| e == "png")
+            {
+                images.push(p.clone());
+            }
         }
-        println!("{}", serde_json::to_string_pretty(&result).expect("json"));
-    } else {
-        print!("{}", text(&file.display().to_string(), &report, tolerance));
+        let human = text(&req.input, &report, tolerance);
+        Ok(ActionOutput::new(result)
+            .with_human(human)
+            .with_images(images))
     }
-    Ok(())
 }
 
 /// The frames side by side, keyed as they were measured.

@@ -2,11 +2,200 @@
 //! keys a project's dialogues, quests and data tables show, checked against its string
 //! tables per locale (og-cook's `strings_extract`).
 
+use crate::action::{Action, ActionOutput, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use og_cook::cook::strings_extract::{Extract, Use};
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::fmt::Write as _;
 use std::path::Path;
-use std::process::ExitCode;
 
-const USAGE: &str = "usage: og inspect i18n [--project <dir>] [--tables [--builtins | --index]] [--json]; synchronize with og apply (syncStrings); validate with og check";
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InspectI18nReq {
+    /// Output checked string tables instead of key usage summary.
+    #[serde(default)]
+    pub tables: bool,
+    /// List built-in engine UI string tables (requires `tables`).
+    #[serde(default)]
+    pub builtins: bool,
+    /// List table IDs and paths only without loading entries (requires `tables`).
+    #[serde(default)]
+    pub index: bool,
+}
+
+pub struct InspectI18nAction;
+
+impl Action for InspectI18nAction {
+    type Req = InspectI18nReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "inspect.i18n";
+    const CLI_PATH: &'static str = "inspect i18n";
+    const SUMMARY: &'static str = "Read string usage or checked string tables";
+    const SCOPE: Scope = Scope::Author;
+
+    fn run(&self, ctx: &ProjectCtx, req: InspectI18nReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let root = ctx.require_root()?;
+        if req.tables {
+            if req.builtins && req.index {
+                return Err(OgCliError::new(
+                    "CLI_INVALID_ARGS",
+                    "--builtins and --index cannot be combined",
+                ));
+            }
+            if req.index {
+                let project = og_cook::cook::source_project::Project::open(root)
+                    .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e.to_string()))?;
+                let index = og_cook::cook::source_index::Index::open(root, &project)
+                    .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e.to_string()))?;
+                let tables: Vec<_> = index
+                    .entries
+                    .values()
+                    .filter(|entry| entry.factory == "strings")
+                    .map(|entry| json!({"id": entry.id, "path": entry.file}))
+                    .collect();
+                let data = json!({ "ok": true, "tables": tables });
+                let human = json!({ "tables": tables }).to_string();
+                return Ok(ActionOutput::new(data).with_human(human));
+            }
+            let (tables, index) = if req.builtins {
+                let engine = crate::project::engine_package(Some(root))
+                    .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", crate::project::NO_ENGINE))?;
+                let ui = engine.join("src/ui");
+                let mut tables = Vec::new();
+                for path in og_cook::cook::source_project::files(&ui)
+                    .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e.to_string()))?
+                {
+                    if !path.to_string_lossy().ends_with(".strings.ts") {
+                        continue;
+                    }
+                    let file = path
+                        .strip_prefix(&ui)
+                        .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e.to_string()))?
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    let table = og_cook::cook::strings_extract::read_builtin(&ui, &file)
+                        .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+                    tables.push((file, table));
+                }
+                (tables, None)
+            } else {
+                let project = og_cook::cook::source_project::Project::open(root)
+                    .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e.to_string()))?;
+                let index = og_cook::cook::source_index::Index::open(root, &project)
+                    .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e.to_string()))?;
+                let tables = og_cook::cook::strings_extract::read_tables(root, &project, &index)
+                    .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+                (tables, Some(index))
+            };
+            let tables: Vec<_> = tables
+                .into_iter()
+                .map(|(path, t)| {
+                    let id = index
+                        .as_ref()
+                        .map(|i| i.files[&path].clone())
+                        .unwrap_or_else(|| format!("@ui/{path}"));
+                    let entries: std::collections::BTreeMap<_, _> = t
+                        .entries
+                        .into_iter()
+                        .map(|(k, (text, _))| (k, text))
+                        .collect();
+                    json!({
+                        "id": id, "path": path, "locale": t.locale, "base": t.base,
+                        "direction": t.direction.as_str(), "fallback": t.fallback,
+                        "fonts": t.fonts, "entries": entries,
+                    })
+                })
+                .collect();
+            let human = json!({ "tables": &tables }).to_string();
+            let data = json!({ "ok": true, "tables": tables });
+            return Ok(ActionOutput::new(data).with_human(human));
+        }
+
+        if req.builtins || req.index {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "--builtins and --index require --tables",
+            ));
+        }
+        let x = extract(root).map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        let keys: serde_json::Map<String, Value> = x
+            .keys
+            .iter()
+            .map(|(k, v)| (k.clone(), json!({ "args": v.args, "sources": v.sources })))
+            .collect();
+        let tables: Vec<Value> = x
+            .tables
+            .iter()
+            .map(|t| {
+                json!({
+                    "locale": t.locale, "base": t.base, "path": t.path,
+                    "missing": t.missing,
+                    "unpassed": t.unpassed.iter().map(|(k, a)| json!({ "key": k, "arg": a })).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        let errors: Vec<Value> = x
+            .errors
+            .iter()
+            .map(|(p, e)| json!({ "path": p, "error": e }))
+            .collect();
+        let data = json!({
+            "ok": true,
+            "keys": keys, "stories": x.stories, "tables": tables,
+            "uses": x.uses.iter().map(|usage| json!({"key": usage.key, "args": usage.args, "source": usage.source})).collect::<Vec<_>>(),
+            "errors": errors, "complete": x.complete(),
+        });
+        let mut human = String::new();
+        let _ = writeln!(
+            human,
+            "og inspect i18n: {} key(s) in {} dialogue(s) and quest(s)",
+            x.keys.len(),
+            x.stories.len()
+        );
+        for (k, v) in &x.keys {
+            let args = if v.args.is_empty() {
+                String::new()
+            } else {
+                format!(" {{{}}}", v.args.join("} {"))
+            };
+            let _ = writeln!(human, "  {k}{args}  ({})", v.sources.join(", "));
+        }
+        for (p, e) in &x.errors {
+            let _ = writeln!(human, "error: {p}: {e}");
+        }
+        if x.tables.is_empty() {
+            let _ = writeln!(
+                human,
+                "no string table (run `og apply` with `syncStrings` to create content/strings/en.ts)"
+            );
+        }
+        for t in &x.tables {
+            let base = if t.base { " (base)" } else { "" };
+            if t.missing.is_empty() && t.unpassed.is_empty() {
+                let _ = writeln!(human, "{}{base} {}: complete", t.locale, t.path);
+                continue;
+            }
+            let _ = writeln!(
+                human,
+                "{}{base} {}: {} missing, {} argument(s) absent at a use",
+                t.locale,
+                t.path,
+                t.missing.len(),
+                t.unpassed.len()
+            );
+            for k in &t.missing {
+                let _ = writeln!(human, "  missing {k}");
+            }
+            for (k, a) in &t.unpassed {
+                let _ = writeln!(human, "  {k} takes {{{a}}}, missing at a known use");
+            }
+        }
+        Ok(ActionOutput::new(data).with_human(human))
+    }
+}
 
 /// Literal calls to the engine's translation functions, resolved by import
 /// identity so aliases work and local/shadowed `t` functions do not count.
@@ -152,174 +341,4 @@ pub fn extract(root: &Path) -> Result<Extract, String> {
         table.unpassed.dedup();
     }
     Ok(x)
-}
-
-fn go(args: &[&str]) -> Result<(), String> {
-    if args.contains(&"--tables") {
-        let (mut root, mut builtins, mut index_only) = (".", false, false);
-        for arg in args {
-            match *arg {
-                "--tables" => {}
-                "--builtins" => builtins = true,
-                "--index" => index_only = true,
-                "--json" => {}
-                p if !p.starts_with('-') => root = p,
-                p => return Err(format!("unknown option {p}. {USAGE}")),
-            }
-        }
-        if builtins && index_only {
-            return Err(USAGE.into());
-        }
-        let root = Path::new(root);
-        if index_only {
-            let project =
-                og_cook::cook::source_project::Project::open(root).map_err(|e| e.to_string())?;
-            let index = og_cook::cook::source_index::Index::open(root, &project)
-                .map_err(|e| e.to_string())?;
-            let tables: Vec<_> = index
-                .entries
-                .values()
-                .filter(|entry| entry.factory == "strings")
-                .map(|entry| serde_json::json!({"id":entry.id,"path":entry.file}))
-                .collect();
-            println!("{}", serde_json::json!({"tables":tables}));
-            return Ok(());
-        }
-        let (tables, index) = if builtins {
-            let engine =
-                crate::project::engine_package(Some(root)).ok_or(crate::project::NO_ENGINE)?;
-            let ui = engine.join("src/ui");
-            let mut tables = Vec::new();
-            for path in og_cook::cook::source_project::files(&ui).map_err(|e| e.to_string())? {
-                if !path.to_string_lossy().ends_with(".strings.ts") {
-                    continue;
-                }
-                let file = path
-                    .strip_prefix(&ui)
-                    .map_err(|e| e.to_string())?
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                tables.push((
-                    file.clone(),
-                    og_cook::cook::strings_extract::read_builtin(&ui, &file)?,
-                ));
-            }
-            (tables, None)
-        } else {
-            let project =
-                og_cook::cook::source_project::Project::open(root).map_err(|e| e.to_string())?;
-            let index = og_cook::cook::source_index::Index::open(root, &project)
-                .map_err(|e| e.to_string())?;
-            (
-                og_cook::cook::strings_extract::read_tables(root, &project, &index)?,
-                Some(index),
-            )
-        };
-        let tables: Vec<_> = tables.into_iter().map(|(path,t)| {
-            let id = index.as_ref().map(|i| i.files[&path].clone()).unwrap_or_else(|| format!("@ui/{path}"));
-            let entries: std::collections::BTreeMap<_,_> = t.entries.into_iter().map(|(k,(text,_))| (k,text)).collect();
-            serde_json::json!({"id":id,"path":path,"locale":t.locale,"base":t.base,"direction":t.direction.as_str(),"fallback":t.fallback,"fonts":t.fonts,"entries":entries})
-        }).collect();
-        println!("{}", serde_json::json!({"tables":tables}));
-        return Ok(());
-    }
-    let (mut project, mut json) = (".", false);
-    for a in args {
-        match *a {
-            "--json" => json = true,
-            a if !a.starts_with("--") => project = a,
-            other => return Err(format!("unknown option `{other}`. {USAGE}")),
-        }
-    }
-    let root = Path::new(project);
-    let x = extract(root)?;
-    if json {
-        let keys: serde_json::Map<String, serde_json::Value> = x
-            .keys
-            .iter()
-            .map(|(k, v)| {
-                (
-                    k.clone(),
-                    serde_json::json!({ "args": v.args, "sources": v.sources }),
-                )
-            })
-            .collect();
-        let tables: Vec<serde_json::Value> = x
-            .tables
-            .iter()
-            .map(|t| {
-                serde_json::json!({
-                    "locale": t.locale, "base": t.base, "path": t.path,
-                    "missing": t.missing,
-                    "unpassed": t.unpassed.iter().map(|(k, a)| serde_json::json!({ "key": k, "arg": a })).collect::<Vec<_>>(),
-                })
-            })
-            .collect();
-        let errors: Vec<serde_json::Value> = x
-            .errors
-            .iter()
-            .map(|(p, e)| serde_json::json!({ "path": p, "error": e }))
-            .collect();
-        println!(
-            "{}",
-            serde_json::json!({
-                "keys": keys, "stories": x.stories, "tables": tables,
-                "uses": x.uses.iter().map(|usage| serde_json::json!({"key":usage.key,"args":usage.args,"source":usage.source})).collect::<Vec<_>>(),
-                "errors": errors, "complete": x.complete(),
-            })
-        );
-    } else {
-        println!(
-            "og inspect i18n: {} key(s) in {} dialogue(s) and quest(s)",
-            x.keys.len(),
-            x.stories.len()
-        );
-        for (k, v) in &x.keys {
-            let args = if v.args.is_empty() {
-                String::new()
-            } else {
-                format!(" {{{}}}", v.args.join("} {"))
-            };
-            println!("  {k}{args}  ({})", v.sources.join(", "));
-        }
-        for (p, e) in &x.errors {
-            println!("error: {p}: {e}");
-        }
-        if x.tables.is_empty() {
-            println!(
-                "no string table (run `og apply` with `syncStrings` to create content/strings/en.ts)"
-            );
-        }
-        for t in &x.tables {
-            let base = if t.base { " (base)" } else { "" };
-            if t.missing.is_empty() && t.unpassed.is_empty() {
-                println!("{}{base} {}: complete", t.locale, t.path);
-                continue;
-            }
-            println!(
-                "{}{base} {}: {} missing, {} argument(s) absent at a use",
-                t.locale,
-                t.path,
-                t.missing.len(),
-                t.unpassed.len()
-            );
-            for k in &t.missing {
-                println!("  missing {k}");
-            }
-            for (k, a) in &t.unpassed {
-                println!("  {k} takes {{{a}}}, missing at a known use");
-            }
-        }
-    }
-    Ok(())
-}
-
-pub fn inspect(args: &[&str]) -> ExitCode {
-    match go(args) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("og inspect i18n: {e}");
-            ExitCode::from(2)
-        }
-    }
 }

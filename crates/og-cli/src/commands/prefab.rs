@@ -1,52 +1,105 @@
 //! Prefab inspection shares the cook's checked native tree.
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use og_cook::cook::prefab::{self, Flattener, Node};
-use serde_json::json;
-use std::{path::PathBuf, process::ExitCode};
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::fmt::Write as _;
 
-const USAGE: &str =
-    "usage: og inspect prefab <prefab> [--scene <id> --instance <name>] [--project <dir>] [--json]";
-
-pub fn inspect(args: &[&str]) -> ExitCode {
-    match inspect_prefab(args) {
-        Ok(code) => code,
-        Err(error) => {
-            eprintln!("og: {error}");
-            ExitCode::from(2)
-        }
-    }
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InspectPrefabReq {
+    /// Prefab content ID to flatten and inspect.
+    pub id: String,
+    /// Optional scene content ID containing an instance of the prefab.
+    #[serde(default)]
+    pub scene: Option<String>,
+    /// Instance name inside `scene` (must be paired with `scene`).
+    #[serde(default)]
+    pub instance: Option<String>,
 }
 
-type ParsedArgs<'a> = (Vec<&'a str>, Vec<(&'a str, &'a str)>);
+pub struct InspectPrefabAction;
 
-fn parse_args<'a>(args: &[&'a str], allowed: &[&str]) -> Result<ParsedArgs<'a>, String> {
-    let mut pos = Vec::new();
-    let mut flags = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        let a = args[i];
-        if a.starts_with('-') {
-            if !allowed.contains(&a) {
-                return Err(format!("unknown option `{a}`. {USAGE}"));
+impl Action for InspectPrefabAction {
+    type Req = InspectPrefabReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "inspect.prefab";
+    const CLI_PATH: &'static str = "inspect prefab";
+    const SUMMARY: &'static str = "Read a flattened prefab and value provenance";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "id",
+        required: true,
+        variadic: false,
+    }];
+
+    fn run(
+        &self,
+        ctx: &ProjectCtx,
+        req: InspectPrefabReq,
+    ) -> Result<ActionOutput<Value>, OgCliError> {
+        let root = ctx.require_root()?;
+        let all = prefab::documents(root, &Default::default())
+            .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        let schemas = all
+            .values()
+            .flat_map(|d| d.records.iter().map(|(n, r)| (n.clone(), r.schema.clone())))
+            .collect();
+        let mut f = Flattener::new(&all, &schemas);
+        let node = match (req.scene.as_deref(), req.instance.as_deref()) {
+            (Some(scene), Some(instance)) => {
+                let doc = all
+                    .get(scene)
+                    .filter(|d| !d.prefab)
+                    .ok_or_else(|| OgCliError::new("CLI_NOT_FOUND", format!("no checked scene {scene}")))?;
+                f.scene(scene, doc)
+                    .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e.0))?
+                    .iter()
+                    .flat_map(|r| r.walk())
+                    .find(|(_, n)| {
+                        n.name == instance
+                            && n.link
+                                .as_ref()
+                                .is_some_and(|l| l.node == 0 && l.prefab == req.id)
+                    })
+                    .map(|(_, n)| n.clone())
+                    .ok_or_else(|| {
+                        OgCliError::new(
+                            "CLI_NOT_FOUND",
+                            format!("{scene} has no instance {instance:?} of {}", req.id),
+                        )
+                    })?
             }
-            let Some(&v) = args.get(i + 1) else {
-                return Err(format!("{a} needs a value. {USAGE}"));
-            };
-            flags.push((a, v));
-            i += 2;
-        } else {
-            pos.push(a);
-            i += 1;
+            (None, None) => f
+                .prefab(&req.id)
+                .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e.0))?,
+            _ => {
+                return Err(OgCliError::new(
+                    "CLI_INVALID_ARGS",
+                    "--scene and --instance go together",
+                ));
+            }
+        };
+        let data = json!({
+            "ok": true,
+            "prefab": req.id,
+            "scene": req.scene,
+            "instance": req.instance,
+            "tree": tree_json(&node),
+            "orphans": f.orphans.iter().map(|orphan| json!({
+                "source": orphan.source, "line": orphan.line, "instance": orphan.instance,
+                "node": orphan.node, "field": orphan.field,
+            })).collect::<Vec<_>>(),
+        });
+        let mut human = format_tree(&node);
+        for orphan in &f.orphans {
+            let _ = writeln!(human, "// warning: {orphan}");
         }
+        Ok(ActionOutput::new(data).with_human(human))
     }
-    Ok((pos, flags))
-}
-
-fn flag<'a>(flags: &[(&'a str, &'a str)], name: &str) -> Option<&'a str> {
-    flags
-        .iter()
-        .rev()
-        .find(|(k, _)| *k == name)
-        .map(|(_, v)| *v)
 }
 
 /// Flatten every checked scene and prefab, including orphaned overrides.
@@ -75,7 +128,7 @@ pub fn validate(root: &std::path::Path) -> Result<Vec<String>, String> {
 
 /// The flattened tree's current native facts, with tuple-keyed provenance
 /// represented as records so no component or field name needs escaping.
-fn tree_json(node: &Node) -> serde_json::Value {
+fn tree_json(node: &Node) -> Value {
     json!({
         "name": node.name,
         "model": node.model,
@@ -95,7 +148,8 @@ fn tree_json(node: &Node) -> serde_json::Value {
     })
 }
 
-fn print(node: &Node) {
+fn format_tree(node: &Node) -> String {
+    let mut out = String::new();
     for (path, n) in node.walk() {
         let depth = if path.is_empty() {
             0
@@ -103,7 +157,7 @@ fn print(node: &Node) {
             path.matches('/').count() + 1
         };
         let pad = "  ".repeat(depth);
-        println!("{pad}entity {:?}", n.name);
+        let _ = writeln!(out, "{pad}entity {:?}", n.name);
         let origin = |c: &str, f: &str| {
             n.origins
                 .get(&(c.into(), f.into()))
@@ -111,77 +165,19 @@ fn print(node: &Node) {
         };
         for (field, value) in [("model", n.model.as_ref()), ("scene", n.subscene.as_ref())] {
             if let Some(value) = value {
-                println!("{pad}  {field}: {value:?} // {}", origin(field, ""));
+                let _ = writeln!(out, "{pad}  {field}: {value:?} // {}", origin(field, ""));
             }
         }
         if let Some(value) = n.static_model {
-            println!("{pad}  static: {value} // {}", origin("static", ""));
+            let _ = writeln!(out, "{pad}  static: {value} // {}", origin("static", ""));
         }
         for (component, fields) in &n.components {
-            println!("{pad}  {component} {{");
+            let _ = writeln!(out, "{pad}  {component} {{");
             for (field, value) in fields {
-                println!("{pad}    {field}: {value} // {}", origin(component, field));
+                let _ = writeln!(out, "{pad}    {field}: {value} // {}", origin(component, field));
             }
-            println!("{pad}  }}");
+            let _ = writeln!(out, "{pad}  }}");
         }
     }
-}
-
-fn inspect_prefab(args: &[&str]) -> Result<ExitCode, String> {
-    let as_json = args.contains(&"--json");
-    let args: Vec<_> = args.iter().copied().filter(|a| *a != "--json").collect();
-    let (pos, flags) = parse_args(&args, &["--project", "--scene", "--instance"])?;
-    let root = PathBuf::from(flag(&flags, "--project").unwrap_or("."));
-    let [id] = pos[..] else {
-        return Err(USAGE.into());
-    };
-    let all = prefab::documents(&root, &Default::default())?;
-    let schemas = all
-        .values()
-        .flat_map(|d| d.records.iter().map(|(n, r)| (n.clone(), r.schema.clone())))
-        .collect();
-    let mut f = Flattener::new(&all, &schemas);
-    let node = match (flag(&flags, "--scene"), flag(&flags, "--instance")) {
-        (Some(scene), Some(instance)) => {
-            let doc = all
-                .get(scene)
-                .filter(|d| !d.prefab)
-                .ok_or_else(|| format!("no checked scene {scene}"))?;
-            f.scene(scene, doc)
-                .map_err(|e| e.0)?
-                .iter()
-                .flat_map(|r| r.walk())
-                .find(|(_, n)| {
-                    n.name == instance
-                        && n.link
-                            .as_ref()
-                            .is_some_and(|l| l.node == 0 && l.prefab == id)
-                })
-                .map(|(_, n)| n.clone())
-                .ok_or_else(|| format!("{scene} has no instance {instance:?} of {id}"))?
-        }
-        (None, None) => f.prefab(id).map_err(|e| e.0)?,
-        _ => return Err("--scene and --instance go together".into()),
-    };
-    if as_json {
-        println!(
-            "{}",
-            json!({
-                "prefab": id,
-                "scene": flag(&flags, "--scene"),
-                "instance": flag(&flags, "--instance"),
-                "tree": tree_json(&node),
-                "orphans": f.orphans.iter().map(|orphan| json!({
-                    "source": orphan.source, "line": orphan.line, "instance": orphan.instance,
-                    "node": orphan.node, "field": orphan.field,
-                })).collect::<Vec<_>>(),
-            })
-        );
-    } else {
-        print(&node);
-        for orphan in &f.orphans {
-            println!("// warning: {orphan}");
-        }
-    }
-    Ok(ExitCode::SUCCESS)
+    out
 }

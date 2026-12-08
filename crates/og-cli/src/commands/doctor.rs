@@ -13,7 +13,7 @@
 //! Static content contracts belong to `og check`; asset measurements to `og cook --report`.
 
 use std::path::Path;
-use std::process::{Command, ExitCode};
+use std::process::Command;
 
 struct Tool {
     name: &'static str,
@@ -100,10 +100,10 @@ const TOOLS: &[Tool] = &[
     },
 ];
 
-/// Where the checks go: lines on stdout, or one JSON object (`--json`).
+/// Where the checks go: buffered human lines and structured JSON checks.
 struct Out {
-    json: bool,
     checks: Vec<serde_json::Value>,
+    human: String,
     problems: usize,
 }
 
@@ -111,72 +111,72 @@ impl Out {
     /// One check: `status` (ok, missing, differs, broken, optional, skipped,
     /// none), what it is about, the detail and, for a problem, its fix.
     fn check(&mut self, status: &str, name: &str, detail: &str, fix: Option<String>) {
+        use std::fmt::Write as _;
         if matches!(status, "missing" | "differs" | "broken") {
             self.problems += 1;
         }
-        if self.json {
-            let mut c = serde_json::json!({ "status": status, "name": name, "detail": detail });
-            if let Some(f) = &fix {
-                c["fix"] = serde_json::json!(f);
-            }
-            self.checks.push(c);
-        } else {
-            println!("{status:<8} {name:<13} {detail}");
-            if let Some(f) = fix {
-                println!("         fix: {f}");
-            }
+        let mut c = serde_json::json!({ "status": status, "name": name, "detail": detail });
+        if let Some(f) = &fix {
+            c["fix"] = serde_json::json!(f);
+        }
+        self.checks.push(c);
+        let _ = writeln!(self.human, "{status:<8} {name:<13} {detail}");
+        if let Some(f) = fix {
+            let _ = writeln!(self.human, "         fix: {f}");
         }
     }
 
-    fn say(&self, line: &str) {
-        if !self.json {
-            println!("{line}");
-        }
+    fn say(&mut self, line: &str) {
+        self.human.push_str(line);
+        self.human.push('\n');
     }
 }
 
-pub fn run(args: &[&str]) -> ExitCode {
-    let json = args.contains(&"--json");
-    let require_checked = args.contains(&"--require-checked");
-    let mut project = None;
-    let mut args = args.iter();
-    while let Some(arg) = args.next() {
-        match *arg {
-            "--json" | "--require-checked" => {}
-            "--project" => match args.next().filter(|a| !a.starts_with('-')) {
-                Some(dir) => project = Some(Path::new(dir)),
-                None => {
-                    eprintln!("og doctor: --project needs a directory");
-                    return ExitCode::from(2);
-                }
-            },
-            a => {
-                eprintln!(
-                    "og doctor: unexpected argument `{a}`; usage: og doctor [--project <dir>] [--json]"
-                );
-                return ExitCode::from(2);
-            }
-        }
+use og_core::reflect::source::schemars::{self, JsonSchema};
+
+#[derive(Clone, Debug, Default, serde::Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DoctorReq {
+    /// Fail when renderer check is unchecked or CPU-fallback (`vulkan-cpu`).
+    #[serde(default)]
+    pub require_checked: bool,
+}
+
+pub struct DoctorAction;
+
+impl crate::action::Action for DoctorAction {
+    type Req = DoctorReq;
+    type Resp = serde_json::Value;
+
+    const NAME: &'static str = "doctor";
+    const CLI_PATH: &'static str = "doctor";
+    const SUMMARY: &'static str = "Inspect host tools and engine pin compatibility";
+    const SCOPE: crate::action::Scope = crate::action::Scope::Author;
+
+    fn run(
+        &self,
+        ctx: &crate::action::ProjectCtx,
+        req: DoctorReq,
+    ) -> Result<crate::action::ActionOutput<serde_json::Value>, crate::output_error::OgCliError>
+    {
+        let cwd = match &ctx.root {
+            Some(r) => r.canonicalize().unwrap_or_else(|_| r.clone()),
+            None => ctx.caller_cwd.clone(),
+        };
+        let (report, human, ok) = run_doctor(&cwd, req.require_checked);
+        Ok(crate::action::ActionOutput::new(report)
+            .with_human(human)
+            .with_exit_code(if ok { 0 } else { 1 }))
     }
+}
+
+fn run_doctor(cwd: &Path, require_checked: bool) -> (serde_json::Value, String, bool) {
     let mut out = Out {
-        json,
         checks: Vec::new(),
+        human: String::new(),
         problems: 0,
     };
-    let cwd = match project {
-        Some(dir) => match dir.canonicalize() {
-            Ok(dir) if dir.join("og-project.json").is_file() => dir,
-            _ => {
-                eprintln!(
-                    "og doctor: {}: no project directory with og-project.json",
-                    dir.display()
-                );
-                return ExitCode::from(2);
-            }
-        },
-        None => std::env::current_dir().unwrap_or_else(|_| ".".into()),
-    };
-    let root = crate::find_root(&cwd);
+    let root = crate::find_root(cwd);
     let toolchain = root.as_deref().and_then(rust_channel);
     let bindgen = root.as_deref().and_then(wasm_bindgen_lock);
     let tsrs = root.as_deref().and_then(tsrs_version);
@@ -198,7 +198,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         )),
     }
 
-    let bun = version_of("bun", root.as_deref().unwrap_or(&cwd)).is_some();
+    let bun = version_of("bun", root.as_deref().unwrap_or(cwd)).is_some();
     for tool in TOOLS {
         if tool.repo_only && root.is_none() {
             out.check(
@@ -213,13 +213,13 @@ pub fn run(args: &[&str]) -> ExitCode {
             Pin::RustToolchain => toolchain.as_deref(),
             Pin::WasmBindgenLock => bindgen.as_deref(),
             Pin::TsrsVersion => {
-                tsrs_check(&mut out, tool, tsrs.as_deref(), &cwd);
+                tsrs_check(&mut out, tool, tsrs.as_deref(), cwd);
                 continue;
             }
             Pin::None => None,
         };
         // rustup resolves rust-toolchain.toml from the working directory.
-        let dir = root.as_deref().unwrap_or(&cwd);
+        let dir = root.as_deref().unwrap_or(cwd);
         let mut found = version_of(tool.name, dir);
         if found.is_some()
             && matches!(tool.pin, Pin::RustToolchain)
@@ -335,38 +335,32 @@ pub fn run(args: &[&str]) -> ExitCode {
             Some("brew install ffmpeg, or apt install ffmpeg".into()),
         ),
     }
-    let engine = engine_checks(&mut out, &cwd);
+    let engine = engine_checks(&mut out, cwd);
     let unchecked_count = usize::from(
         engine.renderer["ok"].as_bool() == Some(false)
             || engine.renderer["tier"].as_str() == Some("vulkan-cpu"),
     );
     let ok = out.problems == 0 && (!require_checked || unchecked_count == 0);
-    if out.json {
-        let report = serde_json::json!({
-            "og": crate::project::own_version(),
-            "repository": root.as_ref().map(|r| r.display().to_string()),
-            "checks": out.checks,
-            "engine": engine.version.as_ref().map(|v| serde_json::json!({ "version": v, "path": engine.path })),
-            "pin": engine.pin,
-            "renderer": engine.renderer,
-            "problems": out.problems,
-            "uncheckedCount": unchecked_count,
-            "ok": ok,
-        });
-        println!("{report}");
-    } else if out.problems == 0 {
-        println!("all tools present.");
+    let report = serde_json::json!({
+        "og": crate::project::own_version(),
+        "repository": root.as_ref().map(|r| r.display().to_string()),
+        "checks": out.checks,
+        "engine": engine.version.as_ref().map(|v| serde_json::json!({ "version": v, "path": engine.path })),
+        "pin": engine.pin,
+        "renderer": engine.renderer,
+        "problems": out.problems,
+        "uncheckedCount": unchecked_count,
+        "ok": ok,
+    });
+    if out.problems == 0 {
+        out.say("all tools present.");
     } else {
-        println!(
+        out.say(&format!(
             "{} problem(s); each line above names its fix.",
             out.problems
-        );
+        ));
     }
-    if ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    }
+    (report, out.human, ok)
 }
 
 /// The third word of `<tool> -version`'s first line (ffmpeg's tools).

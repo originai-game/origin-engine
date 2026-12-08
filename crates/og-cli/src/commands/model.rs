@@ -22,6 +22,7 @@
 
 use std::process::ExitCode;
 
+pub mod actions;
 pub mod args;
 pub mod axes;
 pub mod bake;
@@ -70,8 +71,45 @@ pub fn failed(e: impl std::fmt::Display) -> Failure {
     Failure::Failed(e.to_string())
 }
 
-/// Adapt a registered operation to CLI reporting, without redispatching a
-/// private command name. The registry chooses the operation exactly once.
+/// Execute a model operation in-process with optional filesystem confinement
+/// (`ctx.confine_root`), structured JSON output, and explicit PNG image paths.
+pub fn run_typed(
+    ctx: &crate::action::ProjectCtx,
+    argv: &[String],
+    image_pointers: &[&str],
+    operation: fn(&args::Args) -> Result<String, Failure>,
+) -> Result<crate::action::ActionOutput<serde_json::Value>, crate::output_error::OgCliError> {
+    use crate::output_error::OgCliError;
+    let args = args::Args::new(argv);
+    let result = match &ctx.confine_root {
+        Some(root) => source::with_confined_root(root, || operation(&args)),
+        None => operation(&args),
+    };
+    let out = match result {
+        Ok(text) => text,
+        Err(Failure::Usage(why)) => return Err(OgCliError::new("CLI_INVALID_ARGS", why)),
+        Err(Failure::Failed(why)) => return Err(OgCliError::new("CLI_MODEL_ERROR", why)),
+    };
+    let parsed: serde_json::Value = if out.trim().is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::from_str(&out).unwrap_or_else(|_| serde_json::json!({ "value": out.clone() }))
+    };
+    let data = crate::action::subprocess::stamp_ok(parsed, true);
+    let mut base_dirs = Vec::new();
+    if let Some(root) = &ctx.root {
+        base_dirs.push(root.clone());
+    }
+    if !base_dirs.contains(&ctx.caller_cwd) {
+        base_dirs.push(ctx.caller_cwd.clone());
+    }
+    let images = crate::action::registry::extract_image_paths(&data, image_pointers, &base_dirs);
+    Ok(crate::action::ActionOutput::new(data)
+        .with_human(out)
+        .with_images(images))
+}
+
+/// Temporary adapter for remaining model `LegacySpec`s until Phase B3.4.
 pub fn execute(argv: &[&str], operation: fn(&args::Args) -> Result<String, Failure>) -> ExitCode {
     let owned: Vec<String> = argv.iter().map(|a| a.to_string()).collect();
     let result = operation(&args::Args::new(&owned));

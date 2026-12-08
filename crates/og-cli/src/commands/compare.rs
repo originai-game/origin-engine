@@ -40,11 +40,9 @@
 //! the same two files give the same numbers and the same sheet bytes.
 
 use image::{Rgba, RgbaImage};
+use og_core::reflect::source::schemars::{self, JsonSchema};
 use serde_json::json;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
-
-const USAGE: &str = "usage: og inspect compare <reference.png> <render.png> [--mask <mask.png>] [--align] [--key <ΔE00>] [--sheet <out.png>] [--flip <out.png>] [--ppd P] [--regions N] [--json]";
 
 /// The side a FLIP region starts from: a twentieth of the frame's shorter
 /// side, at least 16 pixels (og-probe's `frame::flip::region_side`).
@@ -52,158 +50,146 @@ fn region_side(w: u32, h: u32) -> u32 {
     og_probe::frame::flip::region_side(w, h)
 }
 
-/// What `og inspect compare` was asked.
-#[derive(Debug, PartialEq)]
-struct Args {
-    reference: PathBuf,
-    render: PathBuf,
-    mask: Option<PathBuf>,
-    align: bool,
-    key: f64,
-    sheet: Option<PathBuf>,
-    flip: Option<PathBuf>,
-    ppd: f32,
-    regions: usize,
-    json: bool,
+#[derive(Clone, Debug, serde::Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InspectCompareReq {
+    /// Reference image path.
+    pub reference: String,
+    /// Render image path to compare against `reference`.
+    pub render: String,
+    /// Optional mask image path.
+    #[serde(default)]
+    pub mask: Option<String>,
+    /// Align silhouette centroids/scale before comparing.
+    #[serde(default)]
+    pub align: bool,
+    /// Background key ΔE00 threshold (default 8.0).
+    #[serde(default)]
+    pub key: Option<f64>,
+    /// Output contact sheet PNG path.
+    #[serde(default)]
+    pub sheet: Option<String>,
+    /// Output FLIP heat map PNG path.
+    #[serde(default)]
+    pub flip: Option<String>,
+    /// Pixels per degree for FLIP (default 67.0).
+    #[serde(default)]
+    pub ppd: Option<f32>,
+    /// Number of worst FLIP regions to crop (0..=32, default 4).
+    #[serde(default)]
+    pub regions: Option<usize>,
 }
 
-fn parse(args: &[&str]) -> Result<Args, String> {
-    let mut paths = Vec::new();
-    let (mut mask, mut sheet, mut align, mut json, mut key) = (None, None, false, false, 8.0);
-    let (mut flip, mut ppd, mut regions) = (None, og_probe::frame::flip::DEFAULT_PPD, 4);
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            "--align" => align = true,
-            "--json" => json = true,
-            flag @ ("--mask" | "--sheet" | "--key" | "--flip" | "--ppd" | "--regions") => {
-                let v = args
-                    .get(i + 1)
-                    .ok_or_else(|| format!("{flag} needs a value. {USAGE}"))?;
-                match flag {
-                    "--mask" => mask = Some(PathBuf::from(v)),
-                    "--sheet" => sheet = Some(PathBuf::from(v)),
-                    "--flip" => flip = Some(PathBuf::from(v)),
-                    "--ppd" => {
-                        ppd = v
-                            .parse()
-                            .ok()
-                            .filter(|p: &f32| p.is_finite() && *p > 0.0)
-                            .ok_or_else(|| {
-                                format!("--ppd {v}: pixels per degree above 0, such as 67")
-                            })?
-                    }
-                    "--regions" => {
-                        regions = v
-                            .parse()
-                            .ok()
-                            .filter(|n: &usize| *n <= 32)
-                            .ok_or_else(|| format!("--regions {v}: a count from 0 to 32"))?
-                    }
-                    _ => {
-                        key = v
-                            .parse()
-                            .ok()
-                            .filter(|k: &f64| k.is_finite() && *k > 0.0)
-                            .ok_or_else(|| format!("--key {v}: a ΔE00 above 0, such as 8"))?
-                    }
-                }
-                i += 1;
-            }
-            other if other.starts_with('-') => {
-                return Err(format!("unknown option `{other}`. {USAGE}"));
-            }
-            path => paths.push(PathBuf::from(path)),
+pub struct InspectCompareAction;
+
+impl crate::action::Action for InspectCompareAction {
+    type Req = InspectCompareReq;
+    type Resp = serde_json::Value;
+
+    const NAME: &'static str = "inspect.compare";
+    const CLI_PATH: &'static str = "inspect compare";
+    const SUMMARY: &'static str = "Compare silhouettes, colour and perceptual error";
+    const SCOPE: crate::action::Scope = crate::action::Scope::Author;
+    const POSITIONALS: &'static [crate::action::PositionalArg] = &[
+        crate::action::PositionalArg {
+            field: "reference",
+            required: true,
+            variadic: false,
+        },
+        crate::action::PositionalArg {
+            field: "render",
+            required: true,
+            variadic: false,
+        },
+    ];
+
+    fn run(
+        &self,
+        ctx: &crate::action::ProjectCtx,
+        req: InspectCompareReq,
+    ) -> Result<crate::action::ActionOutput<serde_json::Value>, crate::output_error::OgCliError>
+    {
+        use crate::output_error::OgCliError;
+        use std::fmt::Write as _;
+
+        let key = req.key.unwrap_or(8.0);
+        if !key.is_finite() || key <= 0.0 {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                format!("--key {key}: a ΔE00 above 0, such as 8"),
+            ));
         }
-        i += 1;
-    }
-    let [reference, render] = <[PathBuf; 2]>::try_from(paths).map_err(|p| {
-        format!(
-            "two images, the reference and the render ({} given). {USAGE}",
-            p.len()
-        )
-    })?;
-    Ok(Args {
-        reference,
-        render,
-        mask,
-        align,
-        key,
-        sheet,
-        flip,
-        ppd,
-        regions,
-        json,
-    })
-}
-
-pub fn run(args: &[&str]) -> ExitCode {
-    let a = match parse(args) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("og inspect compare: {e}");
-            return ExitCode::from(2);
+        let ppd = req.ppd.unwrap_or(og_probe::frame::flip::DEFAULT_PPD);
+        if !ppd.is_finite() || ppd <= 0.0 {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                format!("--ppd {ppd}: pixels per degree above 0, such as 67"),
+            ));
         }
-    };
-    match compare_files(&a) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("og inspect compare: {e}");
-            ExitCode::FAILURE
+        let regions = req.regions.unwrap_or(4);
+        if regions > 32 {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                format!("--regions {regions}: a count from 0 to 32"),
+            ));
         }
-    }
-}
-
-fn load(path: &Path) -> Result<RgbaImage, String> {
-    Ok(image::open(path)
-        .map_err(|e| format!("{}: {e}", path.display()))?
-        .to_rgba8())
-}
-
-fn compare_files(a: &Args) -> Result<(), String> {
-    let reference = load(&a.reference)?;
-    let render = load(&a.render)?;
-    let mask = a.mask.as_deref().map(load).transpose()?;
-    let c = compare(&reference, &render, mask.as_ref(), a.align, a.key)?;
-    let sheet_path = a.sheet.clone().unwrap_or_else(|| {
-        let stem = a
-            .render
-            .file_stem()
-            .map_or("render".into(), |s| s.to_string_lossy().into_owned());
-        a.render.with_file_name(format!("{stem}.sheet.png"))
-    });
-    sheet(&reference, &c)
-        .save(&sheet_path)
-        .map_err(|e| format!("{}: {e}", sheet_path.display()))?;
-    let heat_path = a.flip.clone().unwrap_or_else(|| {
-        let stem = a
-            .render
-            .file_stem()
-            .map_or("render".into(), |s| s.to_string_lossy().into_owned());
-        a.render.with_file_name(format!("{stem}.flip.png"))
-    });
-    let flip = flip_files(&reference, &c.render, a.ppd, a.regions, &heat_path)?;
-    if a.json {
+        let reference_path = ctx.resolve_caller_path(&req.reference);
+        let render_path = ctx.resolve_caller_path(&req.render);
+        let mask_path = req.mask.as_deref().map(|p| ctx.resolve_caller_path(p));
+        let reference = load(&reference_path).map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        let render = load(&render_path).map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        let mask = mask_path
+            .as_deref()
+            .map(load)
+            .transpose()
+            .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        let c = compare(&reference, &render, mask.as_ref(), req.align, key)
+            .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        let sheet_path = req.sheet.as_deref().map_or_else(
+            || {
+                let stem = render_path
+                    .file_stem()
+                    .map_or("render".into(), |s| s.to_string_lossy().into_owned());
+                render_path.with_file_name(format!("{stem}.sheet.png"))
+            },
+            |p| ctx.resolve_caller_path(p),
+        );
+        sheet(&reference, &c)
+            .save(&sheet_path)
+            .map_err(|e| OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", sheet_path.display())))?;
+        let heat_path = req.flip.as_deref().map_or_else(
+            || {
+                let stem = render_path
+                    .file_stem()
+                    .map_or("render".into(), |s| s.to_string_lossy().into_owned());
+                render_path.with_file_name(format!("{stem}.flip.png"))
+            },
+            |p| ctx.resolve_caller_path(p),
+        );
+        let flip = flip_files(&reference, &c.render, ppd, regions, &heat_path)
+            .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
         let mut v = c.to_json();
+        v["ok"] = json!(true);
         v["sheet"] = json!(sheet_path.display().to_string());
-        v["flip"] = flip;
-        println!("{v}");
-    } else {
-        print!("{}", c.report());
-        println!("sheet {}", sheet_path.display());
-        println!(
+        v["flip"] = flip.clone();
+
+        let mut human = c.report();
+        let _ = writeln!(human, "sheet {}", sheet_path.display());
+        let _ = writeln!(
+            human,
             "FLIP at {:.2} px/deg: mean {:.4}, p50 {:.4}, p95 {:.4}, p99 {:.4}, max {:.4}",
-            a.ppd,
+            ppd,
             flip["mean"].as_f64().unwrap_or(0.0),
             flip["p50"].as_f64().unwrap_or(0.0),
             flip["p95"].as_f64().unwrap_or(0.0),
             flip["p99"].as_f64().unwrap_or(0.0),
             flip["max"].as_f64().unwrap_or(0.0)
         );
-        println!("heat map {}", heat_path.display());
+        let _ = writeln!(human, "heat map {}", heat_path.display());
         for r in flip["regions"].as_array().into_iter().flatten() {
             let b = &r["rect"];
-            println!(
+            let _ = writeln!(
+                human,
                 "  region {}x{} at {},{}: mean {:.4}, max {:.4}  {}",
                 b["width"],
                 b["height"],
@@ -214,8 +200,16 @@ fn compare_files(a: &Args) -> Result<(), String> {
                 r["file"].as_str().unwrap_or("")
             );
         }
+        Ok(crate::action::ActionOutput::new(v)
+            .with_human(human)
+            .with_images([sheet_path, heat_path]))
     }
-    Ok(())
+}
+
+fn load(path: &Path) -> Result<RgbaImage, String> {
+    Ok(image::open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .to_rgba8())
 }
 
 fn frame_of(img: &RgbaImage) -> og_probe::frame::Rgba {

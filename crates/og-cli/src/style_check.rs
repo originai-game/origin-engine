@@ -73,7 +73,6 @@ use og_cook::runtime::{Bundle, CookedModel};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 mod contract;
 mod measures;
@@ -83,8 +82,6 @@ pub use contract::*;
 pub use measures::*;
 use measures::{LINE_RGB, pct, srgb8};
 pub use output::*;
-
-const USAGE: &str = "usage: og inspect art [--project <dir>] [--title <commands>] [--play <commands>] [--results <commands>] [--size WxH | --sizes desktop,phone,...] [--no-frames] [--json]";
 
 /// The catalogue of styles (the knowledge package's), to name the slug a look builds on.
 const CATALOGUE: &str = include_str!("../../../packages/knowledge/looks/catalogue.json");
@@ -605,188 +602,162 @@ pub fn run_tier(stdout: &str) -> Option<String> {
 
 // ── the command ─────────────────────────────────────────────────────────────
 
-struct Args {
-    project: String,
-    flags: BTreeMap<String, String>,
-    size: Option<String>,
-    sizes: Option<String>,
-    frames: bool,
-    json: bool,
+use og_core::reflect::source::schemars::{self, JsonSchema};
+
+#[derive(Clone, Debug, Default, serde::Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InspectArtReq {
+    /// Override command script for the `title` screen.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Override command script for the `play` screen.
+    #[serde(default)]
+    pub play: Option<String>,
+    /// Override command script for the `results` screen.
+    #[serde(default)]
+    pub results: Option<String>,
+    /// Viewport preset list (`desktop,phone,...`).
+    #[serde(default)]
+    pub sizes: Option<String>,
+    /// Single viewport size (`WxH`).
+    #[serde(default)]
+    pub size: Option<String>,
+    /// Skip frame capture and only measure static art contract assets.
+    #[serde(default)]
+    pub no_frames: bool,
+    /// Optional built-in style name.
+    #[serde(default)]
+    pub builtin_style: Option<String>,
 }
 
-fn parse(args: &[&str]) -> Result<Args, String> {
-    let mut a = Args {
-        project: ".".into(),
-        flags: BTreeMap::new(),
-        size: None,
-        sizes: None,
-        frames: true,
-        json: false,
-    };
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            "--json" => a.json = true,
-            "--no-frames" => a.frames = false,
-            f @ ("--title" | "--play" | "--results" | "--size" | "--sizes") => {
-                let Some(v) = args.get(i + 1) else {
-                    return Err(format!("{f} needs a value. {USAGE}"));
-                };
-                if f == "--size" {
-                    a.size = Some(v.to_string());
-                } else if f == "--sizes" {
-                    a.sizes = Some(v.to_string());
-                } else {
-                    a.flags.insert(f[2..].to_string(), v.to_string());
-                }
-                i += 1;
-            }
-            f if f.starts_with('-') => return Err(format!("unknown option `{f}`. {USAGE}")),
-            p => a.project = p.to_string(),
-        }
-        i += 1;
-    }
-    if a.size.is_some() && a.sizes.is_some() {
-        return Err(format!("--size and --sizes: give one. {USAGE}"));
-    }
-    Ok(a)
-}
+pub struct InspectArtAction;
 
-pub fn run(args: &[&str]) -> ExitCode {
-    let a = match parse(args) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("og inspect art: {e}");
-            return ExitCode::from(2);
+impl crate::action::Action for InspectArtAction {
+    type Req = InspectArtReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "inspect.art";
+    const CLI_PATH: &'static str = "inspect art";
+    const SUMMARY: &'static str = "Measure art against the project's authored look contract";
+    const SCOPE: crate::action::Scope = crate::action::Scope::Author;
+
+    fn run(
+        &self,
+        ctx: &crate::action::ProjectCtx,
+        req: InspectArtReq,
+    ) -> Result<crate::action::ActionOutput<Value>, crate::output_error::OgCliError> {
+        use crate::output_error::OgCliError;
+        if req.size.is_some() && req.sizes.is_some() {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "--size and --sizes: give one",
+            ));
         }
-    };
-    let root = PathBuf::from(&a.project);
-    if !root.join("og-project.json").is_file() {
-        eprintln!(
-            "og inspect art: {} is not a project (no og-project.json)",
-            root.display()
-        );
-        return ExitCode::FAILURE;
-    }
-    let root = std::path::absolute(&root).unwrap_or(root);
-    let look = match declared_look(&root) {
-        Ok(Some(id)) => id,
-        Ok(None) => {
-            if a.json {
-                println!("{}", json!({ "contract": null, "message": NO_CONTRACT }));
-            } else {
-                println!("og inspect art: {NO_CONTRACT}");
+        let _ = req.builtin_style;
+        let root = ctx.require_root()?;
+        let root = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
+        let mut flags = BTreeMap::new();
+        if let Some(v) = req.title {
+            flags.insert("title".into(), v);
+        }
+        if let Some(v) = req.play {
+            flags.insert("play".into(), v);
+        }
+        if let Some(v) = req.results {
+            flags.insert("results".into(), v);
+        }
+        let look = match declared_look(&root) {
+            Ok(Some(id)) => id,
+            Ok(None) => {
+                return Ok(crate::action::ActionOutput::new(json!({
+                    "ok": true,
+                    "contract": null,
+                    "message": NO_CONTRACT,
+                }))
+                .with_human(format!("og inspect art: {NO_CONTRACT}\n")));
             }
-            return ExitCode::SUCCESS;
-        }
-        Err(e) => {
-            eprintln!("og inspect art: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let cooked = match crate::cook::cook_fast(&root, 0) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("og inspect art: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let measured =
-        match contract_of(&root, &look).and_then(|c| measure(&root, c, opt_outs_of(&cooked))) {
-            Ok(m) => m,
-            Err(e) => {
-                eprintln!("og inspect art: {e}");
-                return ExitCode::FAILURE;
-            }
+            Err(e) => return Err(OgCliError::new("CLI_INSPECT_ERROR", e)),
         };
-    let mut frames = Vec::new();
-    let mut frame_errors = Vec::new();
-    let sizes = match (&a.sizes, &a.size) {
-        (Some(s), _) => match viewports(s, portrait(&root)) {
-            Ok(v) => v,
-            Err(e) => {
-                eprintln!("og inspect art: {e}");
-                return ExitCode::from(2);
-            }
-        },
-        (None, Some(s)) => vec![(s.clone(), s.clone())],
-        (None, None) => vec![("desktop".to_string(), "1280x720".to_string())],
-    };
-    let mut cov = Coverage {
-        viewports: sizes.iter().map(|(n, _)| n.clone()).collect(),
-        ..Coverage::default()
-    };
-    // What would be captured, and the scenes nothing reaches, said with or without frames.
-    let scripts = match screens(&root, &a.flags) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("og inspect art: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    cov.screens = scripts.iter().map(|(n, _)| n.clone()).collect();
-    match uncovered_scenes(&root, &cov.screens) {
-        Ok(u) => cov.uncovered = u,
-        Err(e) => {
-            eprintln!("og inspect art: {e}");
-            return ExitCode::FAILURE;
-        }
-    }
-    if a.frames {
-        let palette = measured
-            .contract
-            .palette
-            .as_ref()
-            .map(|(_, p)| p.as_slice());
-        for (screen, script) in &scripts {
-            for (viewport, size) in &sizes {
-                // One viewport keeps og-out/style/<screen>/; several, one directory each.
-                let dir = if a.sizes.is_some() {
-                    format!("{screen}@{viewport}")
-                } else {
-                    screen.clone()
-                };
-                match capture(&root, &dir, screen, script, Some(size)) {
-                    Ok((pngs, tier)) => {
-                        // The camera the screen was captured with.
-                        let camera = pngs
-                            .first()
-                            .and_then(|p| p.parent())
-                            .and_then(|d| std::fs::read_to_string(d.join(CAMERA_FILE)).ok())
-                            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-                            .map(|v| v["value"].clone());
-                        for p in pngs {
-                            match measure_frame(screen, viewport, tier.as_deref(), &p, palette) {
-                                Ok(mut f) => {
-                                    if let Some(cam) = &camera {
-                                        let (m, checks) = judge_camera(&measured.contract, cam);
-                                        f.camera = m;
-                                        f.camera_checks = checks;
+        let cooked = crate::cook::cook_fast(&root, 0)
+            .map_err(|e| OgCliError::new("CLI_COOK_ERROR", e))?;
+        let measured = contract_of(&root, &look)
+            .and_then(|c| measure(&root, c, opt_outs_of(&cooked)))
+            .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        let mut frames = Vec::new();
+        let mut frame_errors = Vec::new();
+        let mut image_paths = Vec::new();
+        let sizes = match (&req.sizes, &req.size) {
+            (Some(s), _) => viewports(s, portrait(&root))
+                .map_err(|e| OgCliError::new("CLI_INVALID_ARGS", e))?,
+            (None, Some(s)) => vec![(s.clone(), s.clone())],
+            (None, None) => vec![("desktop".to_string(), "1280x720".to_string())],
+        };
+        let mut cov = Coverage {
+            viewports: sizes.iter().map(|(n, _)| n.clone()).collect(),
+            ..Coverage::default()
+        };
+        let scripts = screens(&root, &flags)
+            .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        cov.screens = scripts.iter().map(|(n, _)| n.clone()).collect();
+        cov.uncovered = uncovered_scenes(&root, &cov.screens)
+            .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        if !req.no_frames {
+            let palette = measured
+                .contract
+                .palette
+                .as_ref()
+                .map(|(_, p)| p.as_slice());
+            for (screen, script) in &scripts {
+                for (viewport, size) in &sizes {
+                    let dir = if req.sizes.is_some() {
+                        format!("{screen}@{viewport}")
+                    } else {
+                        screen.clone()
+                    };
+                    match capture(&root, &dir, screen, script, Some(size)) {
+                        Ok((pngs, tier)) => {
+                            let camera = pngs
+                                .first()
+                                .and_then(|p| p.parent())
+                                .and_then(|d| std::fs::read_to_string(d.join(CAMERA_FILE)).ok())
+                                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                                .map(|v| v["value"].clone());
+                            for p in pngs {
+                                image_paths.push(p.clone());
+                                match measure_frame(screen, viewport, tier.as_deref(), &p, palette)
+                                {
+                                    Ok(mut f) => {
+                                        if let Some(cam) = &camera {
+                                            let (m, checks) =
+                                                judge_camera(&measured.contract, cam);
+                                            f.camera = m;
+                                            f.camera_checks = checks;
+                                        }
+                                        frames.push(f)
                                     }
-                                    frames.push(f)
+                                    Err(e) => frame_errors.push(e),
                                 }
-                                Err(e) => frame_errors.push(e),
                             }
                         }
+                        Err(e) => frame_errors.push(e),
                     }
-                    Err(e) => frame_errors.push(e),
                 }
             }
         }
-    }
-    if a.json {
-        println!("{}", to_json(&measured, &frames, &frame_errors, &cov));
-    } else {
-        println!("og inspect art --project {}", root.display());
-        print!("{}", report(&measured, &frames, &frame_errors, &cov));
-    }
-    let camera_off = frames.iter().any(|f| f.camera_checks.iter().any(|c| !c.ok));
-    if !frame_errors.is_empty() {
-        ExitCode::FAILURE
-    } else if measured.off_contract().is_empty() && !camera_off {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(3)
+        let ok = frame_errors.is_empty();
+        let data = crate::action::subprocess::stamp_ok(
+            to_json(&measured, &frames, &frame_errors, &cov),
+            ok,
+        );
+        let human = format!(
+            "og inspect art --project {}\n{}",
+            root.display(),
+            report(&measured, &frames, &frame_errors, &cov)
+        );
+        Ok(crate::action::ActionOutput::new(data)
+            .with_human(human)
+            .with_images(image_paths)
+            .with_exit_code(if ok { 0 } else { 1 }))
     }
 }
 

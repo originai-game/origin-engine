@@ -10,29 +10,129 @@
 
 mod study;
 
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use og_cook::cook::video::ffmpeg_bin;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::Command;
 
-const USAGE: &str = "usage: og inspect video <path> [--edges] [--out <dir>]";
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InspectVideoReq {
+    /// Video clip (`.mp4`, `.webm`, `.mov`) or `file.video` TS declaration.
+    pub input: String,
+    /// Extract first and last frames only (`<stem>.first.png`, `<stem>.last.png`).
+    #[serde(default)]
+    pub edges: bool,
+    /// Sampling interval in seconds (default 0.25).
+    #[serde(default)]
+    pub interval: Option<f64>,
+    /// Comma-separated explicit timestamps in seconds to capture.
+    #[serde(default)]
+    pub at: Option<String>,
+    /// Rolling window duration in seconds (default 3.0).
+    #[serde(default)]
+    pub window: Option<f64>,
+    /// Cut-change threshold in `0..=1` (default 0.35).
+    #[serde(default)]
+    pub cut_change: Option<f64>,
+    /// Output directory for frames and contact sheet.
+    #[serde(default)]
+    pub out: Option<String>,
+}
 
-pub fn inspect(args: &[&str]) -> ExitCode {
-    let edges_only = args.contains(&"--edges");
-    let rest = args
-        .iter()
-        .copied()
-        .filter(|arg| *arg != "--edges")
-        .collect::<Vec<_>>();
-    let operation = if edges_only { edges } else { study::run };
-    match operation(&rest) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!(
-                "og inspect video{}: {e}",
-                if edges_only { " --edges" } else { "" }
-            );
-            ExitCode::FAILURE
+pub struct InspectVideoAction;
+
+impl Action for InspectVideoAction {
+    type Req = InspectVideoReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "inspect.video";
+    const CLI_PATH: &'static str = "inspect video";
+    const SUMMARY: &'static str = "Study video frames or extract its edges";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: true,
+        variadic: false,
+    }];
+
+    fn run(
+        &self,
+        ctx: &ProjectCtx,
+        req: InspectVideoReq,
+    ) -> Result<ActionOutput<Value>, OgCliError> {
+        let path = ctx.resolve_caller_path(&req.input);
+        let out = req.out.as_deref().map(|o| ctx.resolve_caller_path(o));
+        if req.edges {
+            let (media, max_seconds) =
+                resolve(&path).map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .ok_or_else(|| OgCliError::new("CLI_INVALID_ARGS", "the path has no name"))?;
+            let dir =
+                out.unwrap_or_else(|| media.parent().unwrap_or(Path::new(".")).to_path_buf());
+            std::fs::create_dir_all(&dir).map_err(|e| {
+                OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", dir.display()))
+            })?;
+            let first = dir.join(format!("{stem}.first.png"));
+            let last = dir.join(format!("{stem}.last.png"));
+            write_frame(&media, Edge::First, max_seconds, &first)
+                .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+            write_frame(&media, Edge::Last, max_seconds, &last)
+                .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+            let data = json!({ "ok": true, "first": first, "last": last });
+            let human = json!({ "first": &first, "last": &last }).to_string();
+            return Ok(ActionOutput::new(data)
+                .with_human(human)
+                .with_images([first, last]));
         }
+        let interval = req.interval.unwrap_or(0.25);
+        if !interval.is_finite() || interval <= 0.0 {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "--interval expects a positive number",
+            ));
+        }
+        let window = req.window.unwrap_or(3.0);
+        if !window.is_finite() || window <= 0.0 {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "--window expects a positive number",
+            ));
+        }
+        let cut_change = req.cut_change.unwrap_or(0.35);
+        if !cut_change.is_finite() || !(0.0..=1.0).contains(&cut_change) {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "--cut-change must be in 0..1",
+            ));
+        }
+        let mut at = Vec::new();
+        if let Some(at_str) = &req.at {
+            for t in at_str.split(',') {
+                let n: f64 = t.trim().parse().map_err(|_| {
+                    OgCliError::new("CLI_INVALID_ARGS", format!("--at expects a number, got '{t}'"))
+                })?;
+                if !n.is_finite() || n < 0.0 {
+                    return Err(OgCliError::new(
+                        "CLI_INVALID_ARGS",
+                        "--at expects nonnegative numbers",
+                    ));
+                }
+                at.push(n);
+            }
+        }
+        let (doc, sheet) = study::run_typed(&path, out, interval, window, cut_change, &at)
+            .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        let human = doc.to_string();
+        Ok(ActionOutput::new(crate::action::subprocess::stamp_ok(doc, true))
+            .with_human(human)
+            .with_images([sheet]))
     }
 }
 
@@ -70,47 +170,6 @@ fn resolve(path: &Path) -> Result<(PathBuf, Option<f64>), String> {
         module.join(decl.source),
         decl.max_seconds.is_finite().then_some(decl.max_seconds),
     ))
-}
-
-fn edges(args: &[&str]) -> Result<(), String> {
-    let mut path = None;
-    let mut out = None;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            "--json" => {
-                i += 1;
-            }
-            "--out" => {
-                out = Some(PathBuf::from(
-                    args.get(i + 1).ok_or("--out takes a directory")?,
-                ));
-                i += 2;
-            }
-            a if a.starts_with("--") => return Err(format!("unknown option '{a}'; {USAGE}")),
-            a => {
-                if path.is_some() {
-                    return Err(USAGE.into());
-                }
-                path = Some(PathBuf::from(a));
-                i += 1;
-            }
-        }
-    }
-    let path = path.ok_or(USAGE)?;
-    let (media, max_seconds) = resolve(&path)?;
-    let stem = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .ok_or("the path has no name")?;
-    let dir = out.unwrap_or_else(|| media.parent().unwrap_or(Path::new(".")).to_path_buf());
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let first = dir.join(format!("{stem}.first.png"));
-    let last = dir.join(format!("{stem}.last.png"));
-    write_frame(&media, Edge::First, max_seconds, &first)?;
-    write_frame(&media, Edge::Last, max_seconds, &last)?;
-    println!("{}", serde_json::json!({"first":first,"last":last}));
-    Ok(())
 }
 
 enum Edge {

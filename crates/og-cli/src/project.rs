@@ -219,31 +219,37 @@ pub fn snapshot(root: &Path) -> Result<serde_json::Value, String> {
     }))
 }
 
-pub fn run(args: &[&str]) -> std::process::ExitCode {
-    if args.iter().any(|arg| *arg != "--json") {
-        eprintln!("usage: og inspect project [--project <dir>] [--json]");
-        return std::process::ExitCode::from(2);
-    }
-    let path = Path::new(".");
-    let result = crate::author_types::root(path)
-        .ok_or_else(|| format!("{}: no og-project.json project", path.display()))
-        .and_then(|root| snapshot(&root));
-    match result {
-        Ok(value) => {
-            if args.contains(&"--json") {
-                println!("{value}");
-            } else {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&value).expect("project snapshot")
-                );
-            }
-            std::process::ExitCode::SUCCESS
-        }
-        Err(error) => {
-            eprintln!("og inspect project: {error}");
-            std::process::ExitCode::FAILURE
-        }
+use og_core::reflect::source::schemars::{self, JsonSchema};
+
+#[derive(Clone, Debug, Default, serde::Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InspectProjectReq {}
+
+pub struct InspectProjectAction;
+
+impl crate::action::Action for InspectProjectAction {
+    type Req = InspectProjectReq;
+    type Resp = serde_json::Value;
+
+    const NAME: &'static str = "inspect.project";
+    const CLI_PATH: &'static str = "inspect project";
+    const SUMMARY: &'static str = "Read checked author configuration and host startup facts";
+    const SCOPE: crate::action::Scope = crate::action::Scope::Author;
+
+    fn run(
+        &self,
+        ctx: &crate::action::ProjectCtx,
+        _req: InspectProjectReq,
+    ) -> Result<crate::action::ActionOutput<serde_json::Value>, crate::output_error::OgCliError>
+    {
+        let root = ctx.require_root()?;
+        let value = snapshot(root)
+            .map_err(|e| crate::output_error::OgCliError::new("CLI_PROJECT_ERROR", e))?;
+        let human = serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string());
+        Ok(
+            crate::action::ActionOutput::new(crate::action::subprocess::stamp_ok(value, true))
+                .with_human(human),
+        )
     }
 }
 

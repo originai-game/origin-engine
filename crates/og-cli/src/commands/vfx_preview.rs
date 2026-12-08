@@ -72,13 +72,178 @@
 //! holds every number; they are printed as a table, or with `--json` as one
 //! array. These are facts: the game author decides what is too big or too slow.
 
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use crate::project::{self, Project};
 use image::RgbaImage;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
-const USAGE: &str = "usage: og preview vfx <effect-id|content/effect.ts>... [--project DIR] [--out DIR] [--size WxH] [--stage dusk|day] [--project-look | --look content-id] [--scene content-id] [--position x,y,z] [--camera px,py,pz,tx,ty,tz,fov] [--quality low|medium|high] [--no-cost | --cost-only | --together] [--keep] [--json]";
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PreviewVfxReq {
+    /// One or more VFX content IDs or `content/*.ts` file paths.
+    pub effects: Vec<String>,
+    /// Output directory for JSON records and contact sheets.
+    #[serde(default)]
+    pub out: Option<String>,
+    /// Render size `<width>x<height>` (default `960x540`).
+    #[serde(default)]
+    pub size: Option<String>,
+    /// Preview stage lighting: `"dusk"` or `"day"`.
+    #[serde(default)]
+    pub stage: Option<String>,
+    /// Preview using the project's declared look.
+    #[serde(default)]
+    pub project_look: bool,
+    /// Explicit look content ID.
+    #[serde(default)]
+    pub look: Option<String>,
+    /// Explicit scene content ID.
+    #[serde(default)]
+    pub scene: Option<String>,
+    /// Spawn position `x,y,z`.
+    #[serde(default)]
+    pub position: Option<String>,
+    /// Camera `px,py,pz,tx,ty,tz,fov`.
+    #[serde(default)]
+    pub camera: Option<String>,
+    /// Graphics quality preset: `"low"`, `"medium"`, or `"high"`.
+    #[serde(default)]
+    pub quality: Option<String>,
+    /// Skip GPU cost timing pass.
+    #[serde(default)]
+    pub no_cost: bool,
+    /// Run GPU cost timing pass only.
+    #[serde(default)]
+    pub cost_only: bool,
+    /// Place all 3D effects together on one grid.
+    #[serde(default)]
+    pub together: bool,
+    /// Keep scratch preview project directory.
+    #[serde(default)]
+    pub keep: bool,
+}
+
+pub struct PreviewVfxAction;
+
+impl Action for PreviewVfxAction {
+    type Req = PreviewVfxReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "preview.vfx";
+    const CLI_PATH: &'static str = "preview vfx";
+    const SUMMARY: &'static str = "Render effects and report their measured extent and cost";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "effects",
+        required: true,
+        variadic: true,
+    }];
+
+    fn run(
+        &self,
+        ctx: &ProjectCtx,
+        req: PreviewVfxReq,
+    ) -> Result<ActionOutput<Value>, OgCliError> {
+        let a = args_from_req(ctx, req).map_err(|e| OgCliError::new("CLI_INVALID_ARGS", e))?;
+        let (records, human) = go_typed(&a).map_err(|(code, e)| {
+            let err_code = if code == 2 {
+                "CLI_INVALID_ARGS"
+            } else {
+                "CLI_PREVIEW_ERROR"
+            };
+            OgCliError::new(err_code, e)
+        })?;
+        let mut images = Vec::new();
+        for r in &records {
+            if let Some(sheet) = r["sheet"].as_str() {
+                let p = PathBuf::from(sheet);
+                if p.extension().is_some_and(|e| e == "png") && p.is_file() {
+                    images.push(p);
+                }
+            }
+        }
+        Ok(ActionOutput::new(json!({ "ok": true, "items": records }))
+            .with_human(human)
+            .with_images(images))
+    }
+}
+
+fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
+    let root = ctx
+        .require_root()
+        .map_err(|e| e.message)?
+        .to_string_lossy()
+        .into_owned();
+    let cost = !req.no_cost;
+    let look = req.look.unwrap_or_default();
+    if req.effects.is_empty()
+        || (req.cost_only && !cost)
+        || (req.together && (req.cost_only || !cost))
+        || (req.project_look && !look.is_empty())
+    {
+        return Err("invalid preview vfx option combination".into());
+    }
+    let size = match req.size.as_deref() {
+        Some(v) => v
+            .split_once('x')
+            .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+            .filter(|&(w, h): &(u32, u32)| w >= 16 && h >= 16)
+            .ok_or_else(|| format!("--size {v}: <width>x<height>"))?,
+        None => (960, 540),
+    };
+    let quality = match req.quality.as_deref() {
+        None => String::new(),
+        Some(v @ ("low" | "medium" | "high")) => v.to_owned(),
+        Some(v) => return Err(format!("--quality {v}: low, medium or high")),
+    };
+    let stage = match req.stage.as_deref() {
+        None => "dusk".to_owned(),
+        Some(v @ ("dusk" | "day")) => v.to_owned(),
+        Some(v) => return Err(format!("--stage {v}: dusk or day")),
+    };
+    let position = match req.position.as_deref() {
+        Some(v) => coordinates(v)?,
+        None => [0.0; 3],
+    };
+    let camera = match req.camera.as_deref() {
+        Some(v) => {
+            let cam = coordinates::<7>(v)?;
+            if !(0.0 < cam[6] && cam[6] < 180.0) || cam[..3] == cam[3..6] {
+                return Err(
+                    "--camera needs distinct position/target and fov >0..<180 degrees".into(),
+                );
+            }
+            Some(cam)
+        }
+        None => None,
+    };
+    let out = req
+        .out
+        .as_deref()
+        .map(|o| ctx.resolve_caller_path(o).to_string_lossy().into_owned());
+    Ok(Args {
+        effects: req.effects,
+        project: root,
+        out,
+        size,
+        cost,
+        cost_only: req.cost_only,
+        quality,
+        stage,
+        keep: req.keep,
+        together: req.together,
+        project_look: req.project_look,
+        look,
+        scene: req.scene.unwrap_or_default(),
+        position,
+        camera,
+    })
+}
 
 mod measure;
 
@@ -143,7 +308,6 @@ struct Args {
     size: (u32, u32),
     cost: bool,
     cost_only: bool,
-    json: bool,
     /// The graphics preset the stage applies ("": none).
     quality: String,
     /// The shown stage: "dusk" or "day".
@@ -155,88 +319,6 @@ struct Args {
     scene: String,
     position: [f64; 3],
     camera: Option<[f64; 7]>,
-}
-
-fn parse(args: &[&str]) -> Result<Args, String> {
-    let mut a = Args {
-        effects: Vec::new(),
-        project: ".".into(),
-        out: None,
-        size: (960, 540),
-        cost: true,
-        cost_only: false,
-        json: false,
-        quality: String::new(),
-        stage: "dusk".into(),
-        keep: false,
-        together: false,
-        project_look: false,
-        look: String::new(),
-        scene: String::new(),
-        position: [0.0; 3],
-        camera: None,
-    };
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            "--json" => a.json = true,
-            "--no-cost" => a.cost = false,
-            "--cost-only" => a.cost_only = true,
-            "--keep" => a.keep = true,
-            "--together" => a.together = true,
-            "--project-look" => a.project_look = true,
-            flag @ ("--project" | "--out" | "--size" | "--quality" | "--stage" | "--look"
-            | "--scene" | "--position" | "--camera") => {
-                let Some(v) = args.get(i + 1) else {
-                    return Err(format!("{flag} needs a value. {USAGE}"));
-                };
-                match flag {
-                    "--project" => a.project = v.to_string(),
-                    "--out" => a.out = Some(v.to_string()),
-                    "--look" => a.look = v.to_string(),
-                    "--scene" => a.scene = v.to_string(),
-                    "--position" => a.position = coordinates(v)?,
-                    "--camera" => {
-                        let camera = coordinates::<7>(v)?;
-                        if !(0.0 < camera[6] && camera[6] < 180.0) || camera[..3] == camera[3..6] {
-                            return Err(
-                                "--camera needs distinct position/target and fov >0..<180 degrees"
-                                    .into(),
-                            );
-                        }
-                        a.camera = Some(camera);
-                    }
-                    "--quality" if matches!(*v, "low" | "medium" | "high") => {
-                        a.quality = v.to_string()
-                    }
-                    "--quality" => return Err(format!("--quality {v}: low, medium or high")),
-                    "--stage" if matches!(*v, "dusk" | "day") => a.stage = v.to_string(),
-                    "--stage" => return Err(format!("--stage {v}: dusk or day")),
-                    _ => {
-                        let size = v
-                            .split_once('x')
-                            .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
-                            .filter(|&(w, h): &(u32, u32)| w >= 16 && h >= 16);
-                        a.size = size.ok_or_else(|| format!("--size {v}: <width>x<height>"))?;
-                    }
-                }
-                i += 1;
-            }
-            other if other.starts_with('-') => {
-                return Err(format!("unknown option `{other}`. {USAGE}"));
-            }
-            other => a.effects.push(other.to_string()),
-        }
-        i += 1;
-    }
-    if a.effects.is_empty()
-        || (a.cost_only && !a.cost)
-        || (a.together && (a.cost_only || !a.cost))
-        || (a.project_look && !a.look.is_empty())
-    {
-        return Err(USAGE.into());
-    }
-    Ok(a)
 }
 
 fn coordinates<const N: usize>(text: &str) -> Result<[f64; N], String> {
@@ -1041,8 +1123,7 @@ fn core_of(record: &Value) -> Option<Bounds> {
     })
 }
 
-fn go(args: &[&str]) -> Result<Vec<Value>, (u8, String)> {
-    let a = parse(args).map_err(|e| (2, e))?;
+fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
     let fail = |e: String| (1, e);
     let p = Project::open(Path::new(&a.project)).map_err(fail)?;
     if !p.manifest {
@@ -1176,27 +1257,28 @@ fn go(args: &[&str]) -> Result<Vec<Value>, (u8, String)> {
         if !a.keep {
             let _ = std::fs::remove_dir_all(&scratch);
         }
-        if !a.json {
-            let f = &record["frame"];
-            println!(
-                "{} effects at once, {} m apart, at {} on {}: GPU +{} ms at the peak, +{} ms typical, over an empty frame of {} ms",
-                effects.len(),
-                SPACING,
-                record["size"].as_str().unwrap_or_default(),
-                record["renderer"].as_str().unwrap_or("?"),
-                f["peakMs"],
-                f["typicalMs"],
-                f["emptyMs"]
+        let mut human = String::new();
+        let f = &record["frame"];
+        let _ = writeln!(
+            human,
+            "{} effects at once, {} m apart, at {} on {}: GPU +{} ms at the peak, +{} ms typical, over an empty frame of {} ms",
+            effects.len(),
+            SPACING,
+            record["size"].as_str().unwrap_or_default(),
+            record["renderer"].as_str().unwrap_or("?"),
+            f["peakMs"],
+            f["typicalMs"],
+            f["emptyMs"]
+        );
+        for (name, r) in record["passes"].as_object().into_iter().flatten() {
+            let _ = writeln!(
+                human,
+                "  {name}: +{} ms peak, +{} ms typical (empty {} ms)",
+                r["peakMs"], r["typicalMs"], r["emptyMs"]
             );
-            for (name, r) in record["passes"].as_object().into_iter().flatten() {
-                println!(
-                    "  {name}: +{} ms peak, +{} ms typical (empty {} ms)",
-                    r["peakMs"], r["typicalMs"], r["emptyMs"]
-                );
-            }
-            println!("  sheet {}", record["sheet"].as_str().unwrap_or_default());
         }
-        return Ok(vec![record]);
+        let _ = writeln!(human, "  sheet {}", record["sheet"].as_str().unwrap_or_default());
+        return Ok((vec![record], human));
     }
     let mut records: Vec<Value> = Vec::new();
     if a.cost_only {
@@ -1289,80 +1371,66 @@ fn go(args: &[&str]) -> Result<Vec<Value>, (u8, String)> {
     if !a.keep {
         let _ = std::fs::remove_dir_all(&scratch);
     }
-    if !a.json {
-        for r in &records {
-            let b = &r["bounds"];
-            let size = if r["type"] == "vfx2d" {
-                "a pixel effect, drawn at whole screen pixels".to_string()
-            } else if b.is_null() {
-                "nothing measurable".to_string()
-            } else {
-                format!(
-                    "{} x {} x {} m{}, {}",
-                    b["size"][0],
-                    b["size"][1],
-                    b["size"][2],
-                    if b["clipped"] == true {
-                        " at least"
-                    } else {
-                        ""
-                    },
-                    if b["anchor"] == "centre" {
-                        "about its origin (anchor centre)"
-                    } else {
-                        "standing on its origin (anchor ground)"
-                    }
-                )
-            };
-            let length = if r["loop"] == true {
-                "loops".to_string()
-            } else {
-                format!("{} s", r["durationSeconds"])
-            };
-            let impact = r["impactSeconds"]
-                .as_f64()
-                .map_or(String::new(), |t| format!(", impact at {t} s"));
-            println!(
-                "{}: {length}{impact}; {size}",
-                r["effect"].as_str().unwrap_or_default()
+    let mut human = String::new();
+    for r in &records {
+        let b = &r["bounds"];
+        let size = if r["type"] == "vfx2d" {
+            "a pixel effect, drawn at whole screen pixels".to_string()
+        } else if b.is_null() {
+            "nothing measurable".to_string()
+        } else {
+            format!(
+                "{} x {} x {} m{}, {}",
+                b["size"][0],
+                b["size"][1],
+                b["size"][2],
+                if b["clipped"] == true {
+                    " at least"
+                } else {
+                    ""
+                },
+                if b["anchor"] == "centre" {
+                    "about its origin (anchor centre)"
+                } else {
+                    "standing on its origin (anchor ground)"
+                }
+            )
+        };
+        let length = if r["loop"] == true {
+            "loops".to_string()
+        } else {
+            format!("{} s", r["durationSeconds"])
+        };
+        let impact = r["impactSeconds"]
+            .as_f64()
+            .map_or(String::new(), |t| format!(", impact at {t} s"));
+        let _ = writeln!(
+            human,
+            "{}: {length}{impact}; {size}",
+            r["effect"].as_str().unwrap_or_default()
+        );
+        let _ = writeln!(
+            human,
+            "  draws {}, particle slots {}",
+            r["draws"], r["peakParticles"]
+        );
+        if let Some(c) = r["cost"].as_object() {
+            let ms = &c["peakFrameMs"];
+            let _ = writeln!(
+                human,
+                "  GPU +{} ms at its peak over an empty frame of {} ms (simulation {}, blended pass +{}) at {} on {}",
+                ms["total"],
+                c["baselineMs"],
+                ms["sim"],
+                ms["transparent"],
+                c["size"].as_str().unwrap_or_default(),
+                c["renderer"].as_str().unwrap_or("?")
             );
-            println!(
-                "  draws {}, particle slots {}",
-                r["draws"], r["peakParticles"]
-            );
-            if let Some(c) = r["cost"].as_object() {
-                let ms = &c["peakFrameMs"];
-                println!(
-                    "  GPU +{} ms at its peak over an empty frame of {} ms (simulation {}, blended pass +{}) at {} on {}",
-                    ms["total"],
-                    c["baselineMs"],
-                    ms["sim"],
-                    ms["transparent"],
-                    c["size"].as_str().unwrap_or_default(),
-                    c["renderer"].as_str().unwrap_or("?")
-                );
-            }
-            for w in r["warnings"].as_array().into_iter().flatten() {
-                println!("  warning: {}", w.as_str().unwrap_or_default());
-            }
-            println!("  sheet {}", r["sheet"].as_str().unwrap_or_default());
         }
+        for w in r["warnings"].as_array().into_iter().flatten() {
+            let _ = writeln!(human, "  warning: {}", w.as_str().unwrap_or_default());
+        }
+        let _ = writeln!(human, "  sheet {}", r["sheet"].as_str().unwrap_or_default());
     }
-    Ok(records)
-}
-
-pub fn run(args: &[&str]) -> ExitCode {
-    let json = args.contains(&"--json");
-    match go(args) {
-        Ok(records) => {
-            if json {
-                println!("{}", Value::Array(records));
-            }
-            ExitCode::SUCCESS
-        }
-        Err((code, e)) => {
-            eprintln!("og preview vfx: {e}");
-            ExitCode::from(code)
-        }
-    }
+    Ok((records, human))
 }

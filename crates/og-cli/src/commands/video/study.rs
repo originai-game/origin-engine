@@ -190,65 +190,15 @@ fn timeline(media: &Path, limit: Option<f64>) -> Result<Timeline, String> {
     })
 }
 
-fn number(word: &str, option: &str, zero: bool) -> Result<f64, String> {
-    let n: f64 = word
-        .parse()
-        .map_err(|_| format!("{option}: expected seconds/number"))?;
-    if !n.is_finite() || n < 0.0 || (!zero && n == 0.0) {
-        return Err(format!(
-            "{option}: expected a finite {} number",
-            if zero { "nonnegative" } else { "positive" }
-        ));
-    }
-    Ok(n)
-}
-
-pub(super) fn run(args: &[&str]) -> Result<(), String> {
-    let (mut path, mut out) = (None, None);
-    let (mut interval, mut window, mut cut) = (0.25, 3.0, 0.35);
-    let mut at = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        let option = args[i];
-        match option {
-            "--json" => {
-                i += 1;
-            }
-            "--out" | "--interval" | "--at" | "--window" | "--cut-change" => {
-                let value = args
-                    .get(i + 1)
-                    .ok_or_else(|| format!("{option} needs a value"))?;
-                match option {
-                    "--out" => out = Some(PathBuf::from(value)),
-                    "--interval" => interval = number(value, option, false)?,
-                    "--window" => window = number(value, option, false)?,
-                    "--cut-change" => {
-                        cut = number(value, option, true)?;
-                        if cut > 1.0 {
-                            return Err("--cut-change must be in 0..1".into());
-                        }
-                    }
-                    _ => {
-                        for t in value.split(',') {
-                            at.push(number(t, option, true)?);
-                        }
-                    }
-                }
-                i += 2;
-            }
-            a if a.starts_with('-') => {
-                return Err(format!("unknown option '{a}'; see og inspect video --help"));
-            }
-            a => {
-                if path.replace(PathBuf::from(a)).is_some() {
-                    return Err("study takes one clip".into());
-                }
-                i += 1;
-            }
-        }
-    }
-    let path = path.ok_or("expected a clip; see og inspect video --help")?;
-    let (media, limit) = resolve(&path)?;
+pub(super) fn run_typed(
+    path: &Path,
+    out: Option<PathBuf>,
+    interval: f64,
+    window: f64,
+    cut: f64,
+    at: &[f64],
+) -> Result<(Value, PathBuf), String> {
+    let (media, limit) = resolve(path)?;
     let t = timeline(&media, limit)?;
     if at.iter().any(|s| *s >= t.duration) {
         return Err(format!("--at times must be before {:.9}s", t.duration));
@@ -488,6 +438,5 @@ pub(super) fn run(args: &[&str]) -> Result<(), String> {
         serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())? + "\n",
     )
     .map_err(|e| e.to_string())?;
-    println!("{doc}");
-    Ok(())
+    Ok((doc, dir.join("contact-sheet.png")))
 }

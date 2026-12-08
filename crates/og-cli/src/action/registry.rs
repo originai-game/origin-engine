@@ -531,6 +531,46 @@ static EVAL_ACTION: TypedAction<crate::codemode::EvalAction> =
     TypedAction(crate::codemode::EvalAction);
 static EXPERIMENT_ACTION: TypedAction<crate::commands::experiment::ExperimentAction> =
     TypedAction(crate::commands::experiment::ExperimentAction);
+static DOCTOR_ACTION: TypedAction<doctor::DoctorAction> = TypedAction(doctor::DoctorAction);
+static API_LIST_ACTION: TypedAction<crate::api_lookup::ApiListAction> =
+    TypedAction(crate::api_lookup::ApiListAction);
+static API_FIND_ACTION: TypedAction<crate::api_lookup::ApiFindAction> =
+    TypedAction(crate::api_lookup::ApiFindAction);
+static API_SHOW_ACTION: TypedAction<crate::api_lookup::ApiShowAction> =
+    TypedAction(crate::api_lookup::ApiShowAction);
+static BRIEF_ACTION: TypedAction<brief::BriefAction> = TypedAction(brief::BriefAction);
+static INSPECT_PROJECT_ACTION: TypedAction<project::InspectProjectAction> =
+    TypedAction(project::InspectProjectAction);
+static INSPECT_ASSETS_ACTION: TypedAction<assets::InspectAssetsAction> =
+    TypedAction(assets::InspectAssetsAction);
+static INSPECT_PREFAB_ACTION: TypedAction<prefab::InspectPrefabAction> =
+    TypedAction(prefab::InspectPrefabAction);
+static INSPECT_VFX_ACTION: TypedAction<vfx_inspect::InspectVfxAction> =
+    TypedAction(vfx_inspect::InspectVfxAction);
+static INSPECT_FLOW_ACTION: TypedAction<flow::InspectFlowAction> =
+    TypedAction(flow::InspectFlowAction);
+static INSPECT_I18N_ACTION: TypedAction<i18n::InspectI18nAction> =
+    TypedAction(i18n::InspectI18nAction);
+static INSPECT_UI_ACTION: TypedAction<ui::InspectUiAction> = TypedAction(ui::InspectUiAction);
+static INSPECT_ART_ACTION: TypedAction<crate::style_check::InspectArtAction> =
+    TypedAction(crate::style_check::InspectArtAction);
+static INSPECT_FRAME_ACTION: TypedAction<frame::InspectFrameAction> =
+    TypedAction(frame::InspectFrameAction);
+static INSPECT_COMPARE_ACTION: TypedAction<compare::InspectCompareAction> =
+    TypedAction(compare::InspectCompareAction);
+static INSPECT_MODEL_ACTION: TypedAction<model::actions::InspectModelAction> =
+    TypedAction(model::actions::InspectModelAction);
+static INSPECT_SPRITE_ACTION: TypedAction<sprite::InspectSpriteAction> =
+    TypedAction(sprite::InspectSpriteAction);
+static INSPECT_VIDEO_ACTION: TypedAction<video::InspectVideoAction> =
+    TypedAction(video::InspectVideoAction);
+static PREVIEW_UI_ACTION: TypedAction<ui::PreviewUiAction> = TypedAction(ui::PreviewUiAction);
+static PREVIEW_VFX_ACTION: TypedAction<vfx_preview::PreviewVfxAction> =
+    TypedAction(vfx_preview::PreviewVfxAction);
+static PREVIEW_TERRAIN_ACTION: TypedAction<gen_preview::PreviewTerrainAction> =
+    TypedAction(gen_preview::PreviewTerrainAction);
+static PREVIEW_MODEL_ACTION: TypedAction<model::actions::PreviewModelAction> =
+    TypedAction(model::actions::PreviewModelAction);
 
 const POS_OPT_INPUT: &[PositionalArg] = &[PositionalArg {
     field: "input",
@@ -542,11 +582,6 @@ const POS_REQ_INPUT: &[PositionalArg] = &[PositionalArg {
     required: true,
     variadic: false,
 }];
-const POS_REQ_ID: &[PositionalArg] = &[PositionalArg {
-    field: "id",
-    required: true,
-    variadic: false,
-}];
 const POS_REQ_FILE: &[PositionalArg] = &[PositionalArg {
     field: "file",
     required: true,
@@ -555,15 +590,6 @@ const POS_REQ_FILE: &[PositionalArg] = &[PositionalArg {
 
 fn prepend<'a>(head: &[&'a str], tail: &[&'a str]) -> Vec<&'a str> {
     head.iter().chain(tail).copied().collect()
-}
-fn api_list(a: &[&str]) -> ExitCode {
-    api::run(&prepend(&["list"], a))
-}
-fn api_find(a: &[&str]) -> ExitCode {
-    api::run(&prepend(&["find"], a))
-}
-fn api_show(a: &[&str]) -> ExitCode {
-    api::run(&prepend(&["show"], a))
 }
 fn api_gen(a: &[&str]) -> ExitCode {
     api::run(&prepend(&["gen"], a))
@@ -591,9 +617,6 @@ fn ws_token(a: &[&str]) -> ExitCode {
 }
 fn ws_cert(a: &[&str]) -> ExitCode {
     world_server::run(&prepend(&["cert"], a))
-}
-fn preview_model_fn(a: &[&str]) -> ExitCode {
-    model::execute(a, model::preview::run)
 }
 fn bake_textures_fn(a: &[&str]) -> ExitCode {
     model::execute(a, model::bake::run)
@@ -691,97 +714,6 @@ static LEGACY_SPECS: &[LegacySpec] = &[
         image_pointers: &[],
         launcher_input_index: Some(0),
         execute: check::run,
-    },
-    LegacySpec {
-        name: "doctor",
-        cli_path: "doctor",
-        summary: "Inspect host tools and engine pin compatibility",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[],
-        options: &[OptionDef::flag("require-checked")],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: doctor::run,
-    },
-    LegacySpec {
-        name: "api.list",
-        cli_path: "api list",
-        summary: "List API entries and built-in catalogues",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[],
-        options: &[OptionDef::choice("kind", &crate::api_lookup::KINDS)],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: api_list,
-    },
-    LegacySpec {
-        name: "api.find",
-        cli_path: "api find",
-        summary: "Find API entries and built-in assets",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[PositionalArg {
-            field: "words",
-            required: true,
-            variadic: true,
-        }],
-        options: &[
-            OptionDef::choice("kind", &crate::api_lookup::KINDS),
-            OptionDef::int("limit"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: api_find,
-    },
-    LegacySpec {
-        name: "api.show",
-        cli_path: "api show",
-        summary: "Read an API entry, catalogue, creation matrix or command vocabulary",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[PositionalArg {
-            field: "entry",
-            required: true,
-            variadic: false,
-        }],
-        options: &[
-            OptionDef::choice("kind", &crate::api_lookup::KINDS),
-            OptionDef::flag("all"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: api_show,
-    },
-    LegacySpec {
-        name: "brief",
-        cli_path: "brief",
-        summary: "Produce an art, audio or material creation brief from the project look",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[
-            PositionalArg {
-                field: "target",
-                required: true,
-                variadic: false,
-            },
-            PositionalArg {
-                field: "subject",
-                required: false,
-                variadic: false,
-            },
-        ],
-        options: &[
-            OptionDef::rep_str("reference"),
-            OptionDef::num("metres"),
-            OptionDef::str("aspect"),
-            OptionDef::str("role"),
-            OptionDef::str("premise"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: brief::run,
     },
     LegacySpec {
         name: "run",
@@ -912,361 +844,6 @@ static LEGACY_SPECS: &[LegacySpec] = &[
         image_pointers: &[],
         launcher_input_index: Some(0),
         execute: cook::run,
-    },
-    // ── Inspect family ───────────────────────────────────────────────────────
-    LegacySpec {
-        name: "inspect.project",
-        cli_path: "inspect project",
-        summary: "Read checked author configuration and host startup facts",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[],
-        options: &[],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: project::run,
-    },
-    LegacySpec {
-        name: "inspect.assets",
-        cli_path: "inspect assets",
-        summary: "Query declarations or cooked assets and their references",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[PositionalArg {
-            field: "query",
-            required: false,
-            variadic: false,
-        }],
-        options: &[
-            OptionDef::str("kind"),
-            OptionDef::str("group"),
-            OptionDef::flag("unused"),
-            OptionDef::flag("refs"),
-            OptionDef::flag("by"),
-            OptionDef::flag("dupes"),
-            OptionDef::int("near"),
-            OptionDef::flag("no-cook"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: assets::run,
-    },
-    LegacySpec {
-        name: "inspect.prefab",
-        cli_path: "inspect prefab",
-        summary: "Read a flattened prefab and value provenance",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_ID,
-        options: &[OptionDef::str("scene"), OptionDef::str("instance")],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: prefab::inspect,
-    },
-    LegacySpec {
-        name: "inspect.vfx",
-        cli_path: "inspect vfx",
-        summary: "Read deterministic VFX composition, budget, and compatibility facts",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_ID,
-        options: &[OptionDef::flag("no-cook")],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: vfx_inspect::inspect,
-    },
-    LegacySpec {
-        name: "inspect.flow",
-        cli_path: "inspect flow",
-        summary: "Read story segments and reachable routes",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[],
-        options: &[OptionDef::flag("routes")],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: flow::inspect,
-    },
-    LegacySpec {
-        name: "inspect.i18n",
-        cli_path: "inspect i18n",
-        summary: "Read string usage or checked string tables",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[],
-        options: &[
-            OptionDef::flag("tables"),
-            OptionDef::flag("builtins"),
-            OptionDef::flag("index"),
-        ],
-        image_pointers: &[],
-        launcher_input_index: None,
-        execute: i18n::inspect,
-    },
-    LegacySpec {
-        name: "inspect.ui",
-        cli_path: "inspect ui",
-        summary: "Measure UI layout across screens, locales and breakpoints",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[],
-        options: &[
-            OptionDef::rep_str("screen"),
-            OptionDef::str("show"),
-            OptionDef::str("breakpoints"),
-            OptionDef::str("locales"),
-            OptionDef::str("scales"),
-            OptionDef::flag("high-contrast"),
-            OptionDef::num("settle"),
-            OptionDef::str("out"),
-            OptionDef::flag("require-checked"),
-        ],
-        image_pointers: &["/frames", "/sheets", "/film"],
-        launcher_input_index: None,
-        execute: ui::inspect,
-    },
-    LegacySpec {
-        name: "inspect.art",
-        cli_path: "inspect art",
-        summary: "Measure art against the project's authored look contract",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[],
-        options: &[
-            OptionDef::str("title"),
-            OptionDef::str("play"),
-            OptionDef::str("results"),
-            OptionDef::str("sizes"),
-            OptionDef::str("size"),
-            OptionDef::flag("no-frames"),
-            OptionDef::str("builtin-style"),
-        ],
-        image_pointers: &["/frames"],
-        launcher_input_index: None,
-        execute: inspect::art,
-    },
-    LegacySpec {
-        name: "inspect.frame",
-        cli_path: "inspect frame",
-        summary: "Measure objective frame facts",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[PositionalArg {
-            field: "png",
-            required: true,
-            variadic: false,
-        }],
-        options: &[
-            OptionDef::str("region"),
-            OptionDef::str("against"),
-            OptionDef::choice("units", &["px", "fraction"]),
-            OptionDef::str("metric"),
-            OptionDef::int("rows"),
-            OptionDef::flag("require-checked"),
-        ],
-        image_pointers: &["/image"],
-        launcher_input_index: None,
-        execute: frame::run,
-    },
-    LegacySpec {
-        name: "inspect.compare",
-        cli_path: "inspect compare",
-        summary: "Compare silhouettes, colour and perceptual error",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[
-            PositionalArg {
-                field: "reference",
-                required: true,
-                variadic: false,
-            },
-            PositionalArg {
-                field: "render",
-                required: true,
-                variadic: false,
-            },
-        ],
-        options: &[
-            OptionDef::str("mask"),
-            OptionDef::flag("align"),
-            OptionDef::num("key"),
-            OptionDef::str("sheet"),
-            OptionDef::str("flip"),
-            OptionDef::num("ppd"),
-            OptionDef::int("regions"),
-        ],
-        image_pointers: &["/sheet", "/flip/heatMap"],
-        launcher_input_index: None,
-        execute: compare::run,
-    },
-    LegacySpec {
-        name: "inspect.model",
-        cli_path: "inspect model",
-        summary: "Measure a model and compare requested views",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_INPUT,
-        options: &[
-            OptionDef::flag("posed"),
-            OptionDef::flag("axes"),
-            OptionDef::rep_str("compare"),
-            OptionDef::str("view"),
-            OptionDef::flag("intersections"),
-            OptionDef::num("unit-mm"),
-            OptionDef::str("up"),
-            OptionDef::str("front"),
-            OptionDef::flag("z-up"),
-            OptionDef::flag("uvs"),
-        ],
-        image_pointers: &["/views"],
-        launcher_input_index: None,
-        execute: inspect::model,
-    },
-    LegacySpec {
-        name: "inspect.sprite",
-        cli_path: "inspect sprite",
-        summary: "Measure sprite frames, alpha and loop seams",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_INPUT,
-        options: &[
-            OptionDef::str("key"),
-            OptionDef::num("tolerance"),
-            OptionDef::flag("holes"),
-            OptionDef::str("out"),
-        ],
-        image_pointers: &["/out"],
-        launcher_input_index: None,
-        execute: sprite::inspect,
-    },
-    LegacySpec {
-        name: "inspect.video",
-        cli_path: "inspect video",
-        summary: "Study video frames or extract its edges",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_INPUT,
-        options: &[
-            OptionDef::flag("edges"),
-            OptionDef::num("interval"),
-            OptionDef::str("at"),
-            OptionDef::num("window"),
-            OptionDef::num("cut-change"),
-            OptionDef::str("out"),
-        ],
-        image_pointers: &["/first", "/last", "/sheet"],
-        launcher_input_index: None,
-        execute: video::inspect,
-    },
-    // ── Preview family ───────────────────────────────────────────────────────
-    LegacySpec {
-        name: "preview.ui",
-        cli_path: "preview ui",
-        summary: "Render UI contact sheets or a timed filmstrip",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[],
-        options: &[
-            OptionDef::rep_str("screen"),
-            OptionDef::str("show"),
-            OptionDef::str("breakpoints"),
-            OptionDef::str("locales"),
-            OptionDef::str("scales"),
-            OptionDef::flag("high-contrast"),
-            OptionDef::num("settle"),
-            OptionDef::str("film"),
-            OptionDef::str("at"),
-            OptionDef::str("out"),
-            OptionDef::flag("require-checked"),
-            OptionDef::flag("live"),
-            OptionDef::flag("list"),
-            OptionDef::flag("builtin"),
-            OptionDef::int("port"),
-            OptionDef::str("host"),
-        ],
-        image_pointers: &["/frames", "/sheets", "/film"],
-        launcher_input_index: None,
-        execute: ui::preview,
-    },
-    LegacySpec {
-        name: "preview.vfx",
-        cli_path: "preview vfx",
-        summary: "Render effects and report their measured extent and cost",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: &[PositionalArg {
-            field: "effects",
-            required: true,
-            variadic: true,
-        }],
-        options: &[
-            OptionDef::str("out"),
-            OptionDef::str("size"),
-            OptionDef::choice("stage", &["dusk", "day"]),
-            OptionDef::flag("project-look"),
-            OptionDef::str("look"),
-            OptionDef::str("scene"),
-            OptionDef::str("position"),
-            OptionDef::str("camera"),
-            OptionDef::choice("quality", &["low", "medium", "high"]),
-            OptionDef::flag("no-cost"),
-            OptionDef::flag("cost-only"),
-            OptionDef::flag("together"),
-            OptionDef::flag("keep"),
-        ],
-        image_pointers: &["/items"],
-        launcher_input_index: None,
-        execute: vfx_preview::run,
-    },
-    LegacySpec {
-        name: "preview.terrain",
-        cli_path: "preview terrain",
-        summary: "Render terrain generation stages and measurements",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_ID,
-        options: &[OptionDef::str("stage"), OptionDef::str("out")],
-        image_pointers: &["/images", "/out", "/sheet"],
-        launcher_input_index: None,
-        execute: gen_preview::preview,
-    },
-    LegacySpec {
-        name: "preview.model",
-        cli_path: "preview model",
-        summary: "Render model turntables, views or UV layouts",
-        scope: Scope::Author,
-        blocking: false,
-        positionals: POS_REQ_INPUT,
-        options: &[
-            OptionDef::req_str("out"),
-            OptionDef::str("views"),
-            OptionDef::int("width"),
-            OptionDef::int("height"),
-            OptionDef::int("columns"),
-            OptionDef::num("elevation"),
-            OptionDef::num("azimuth"),
-            OptionDef::flag("no-edges"),
-            OptionDef::flag("no-ground"),
-            OptionDef::num("fov"),
-            OptionDef::flag("unlit"),
-            OptionDef::flag("each"),
-            OptionDef::flag("uv"),
-            OptionDef::int("uv-size"),
-            OptionDef::str("clip"),
-            OptionDef::str("morph"),
-            OptionDef::num("time"),
-            OptionDef::int("frames"),
-            OptionDef::str("env"),
-            OptionDef::flag("axes"),
-            OptionDef::num("unit-mm"),
-            OptionDef::str("up"),
-            OptionDef::str("front"),
-            OptionDef::flag("z-up"),
-            OptionDef::flag("uvs"),
-        ],
-        image_pointers: &["/images"],
-        launcher_input_index: None,
-        execute: preview_model_fn,
     },
     // ── Process family ───────────────────────────────────────────────────────
     LegacySpec {
@@ -2104,6 +1681,28 @@ pub fn all_actions() -> Vec<RegisteredAction> {
         RegisteredAction::Typed(&GAME_STOP_ACTION),
         RegisteredAction::Typed(&EVAL_ACTION),
         RegisteredAction::Typed(&EXPERIMENT_ACTION),
+        RegisteredAction::Typed(&DOCTOR_ACTION),
+        RegisteredAction::Typed(&API_LIST_ACTION),
+        RegisteredAction::Typed(&API_FIND_ACTION),
+        RegisteredAction::Typed(&API_SHOW_ACTION),
+        RegisteredAction::Typed(&BRIEF_ACTION),
+        RegisteredAction::Typed(&INSPECT_PROJECT_ACTION),
+        RegisteredAction::Typed(&INSPECT_ASSETS_ACTION),
+        RegisteredAction::Typed(&INSPECT_PREFAB_ACTION),
+        RegisteredAction::Typed(&INSPECT_VFX_ACTION),
+        RegisteredAction::Typed(&INSPECT_FLOW_ACTION),
+        RegisteredAction::Typed(&INSPECT_I18N_ACTION),
+        RegisteredAction::Typed(&INSPECT_UI_ACTION),
+        RegisteredAction::Typed(&INSPECT_ART_ACTION),
+        RegisteredAction::Typed(&INSPECT_FRAME_ACTION),
+        RegisteredAction::Typed(&INSPECT_COMPARE_ACTION),
+        RegisteredAction::Typed(&INSPECT_MODEL_ACTION),
+        RegisteredAction::Typed(&INSPECT_SPRITE_ACTION),
+        RegisteredAction::Typed(&INSPECT_VIDEO_ACTION),
+        RegisteredAction::Typed(&PREVIEW_UI_ACTION),
+        RegisteredAction::Typed(&PREVIEW_VFX_ACTION),
+        RegisteredAction::Typed(&PREVIEW_TERRAIN_ACTION),
+        RegisteredAction::Typed(&PREVIEW_MODEL_ACTION),
     ];
     for spec in LEGACY_SPECS {
         out.push(RegisteredAction::Legacy(spec));

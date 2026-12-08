@@ -1,125 +1,159 @@
-//! Asset queries and source moves.
+//! Asset queries (`og inspect assets`).
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use og_cook::cook::assets::Index;
-use serde_json::json;
-use std::path::PathBuf;
-use std::process::ExitCode;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::fmt::Write as _;
+use std::path::Path;
 
-pub fn run(args: &[&str]) -> ExitCode {
-    match query(args) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("og inspect assets: {e}");
-            ExitCode::from(2)
-        }
-    }
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InspectAssetsReq {
+    /// Optional substring filter over asset IDs and source paths.
+    #[serde(default)]
+    pub query: Option<String>,
+    /// Filter by asset kind or factory.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Filter by streaming/delivery group.
+    #[serde(default)]
+    pub group: Option<String>,
+    /// Show only unreachable/unused assets.
+    #[serde(default)]
+    pub unused: bool,
+    /// Include outgoing asset references.
+    #[serde(default)]
+    pub refs: bool,
+    /// Include incoming referrers.
+    #[serde(default)]
+    pub by: bool,
+    /// Report exact or perceptually near duplicate assets.
+    #[serde(default)]
+    pub dupes: bool,
+    /// Hamming distance threshold (0..=64) for perceptual near-duplicates (requires `dupes`).
+    #[serde(default)]
+    pub near: Option<u32>,
+    /// Read declarations only without cooking.
+    #[serde(default)]
+    pub no_cook: bool,
 }
 
-fn query(args: &[&str]) -> Result<(), String> {
-    let mut root = PathBuf::from(".");
-    let (mut kind, mut group, mut text) = (None, None, None);
-    let (mut unused, mut refs, mut by, mut dupes, mut json_output) =
-        (false, false, false, false, false);
-    let mut near = None;
-    let mut no_cook = false;
-    let mut args = args.iter().copied();
-    while let Some(arg) = args.next() {
-        match arg {
-            "--project" => root = PathBuf::from(args.next().ok_or("--project needs a directory")?),
-            "--kind" => kind = Some(args.next().ok_or("--kind needs an asset kind")?),
-            "--group" => group = Some(args.next().ok_or("--group needs a streaming group")?),
-            "--unused" => unused = true,
-            "--refs" => refs = true,
-            "--by" => by = true,
-            "--dupes" => dupes = true,
-            "--json" => json_output = true,
-            "--no-cook" => no_cook = true,
-            "--near" => {
-                let value: u32 = args
-                    .next()
-                    .ok_or("--near needs a Hamming distance (0..64)")?
-                    .parse()
-                    .map_err(|_| "--near needs a Hamming distance (0..64)")?;
-                if value > 64 {
-                    return Err("--near must be 0..64".into());
-                }
-                near = Some(value);
+pub struct InspectAssetsAction;
+
+impl Action for InspectAssetsAction {
+    type Req = InspectAssetsReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "inspect.assets";
+    const CLI_PATH: &'static str = "inspect assets";
+    const SUMMARY: &'static str = "Query declarations or cooked assets and their references";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "query",
+        required: false,
+        variadic: false,
+    }];
+
+    fn run(
+        &self,
+        ctx: &ProjectCtx,
+        req: InspectAssetsReq,
+    ) -> Result<ActionOutput<Value>, OgCliError> {
+        if let Some(n) = req.near {
+            if n > 64 {
+                return Err(OgCliError::new("CLI_INVALID_ARGS", "--near must be 0..64"));
             }
-            flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
-            value => {
-                if text.replace(value).is_some() {
-                    return Err("supply one search text".into());
+            if !req.dupes {
+                return Err(OgCliError::new(
+                    "CLI_INVALID_ARGS",
+                    "--near requires --dupes",
+                ));
+            }
+        }
+        let root = ctx.require_root()?;
+        if req.no_cook {
+            if req.dupes || req.near.is_some() || req.group.is_some() {
+                return Err(OgCliError::new(
+                    "CLI_INVALID_ARGS",
+                    "--no-cook reads declarations only; duplicates and delivery groups require cooked facts",
+                ));
+            }
+            let (data, human) = declarations(
+                root,
+                req.kind.as_deref(),
+                req.query.as_deref(),
+                req.unused,
+                req.refs,
+                req.by,
+            )
+            .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+            return Ok(ActionOutput::new(data).with_human(human));
+        }
+
+        crate::cook::cook(root, 0, false).map_err(|e| OgCliError::new("CLI_COOK_ERROR", e))?;
+        let index = Index::read(root).map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        let reachable = index.reachable();
+        let text = req.query.as_deref().map(str::to_lowercase);
+        let rows: Vec<_> = index
+            .assets
+            .iter()
+            .filter(|a| {
+                req.kind.as_deref().is_none_or(|k| a.kind == k)
+                    && req.group.as_deref().is_none_or(|g| a.group.as_deref() == Some(g))
+                    && (!req.unused || !reachable.contains(&a.id))
+                    && text.as_ref().is_none_or(|t| {
+                        a.id.to_lowercase().contains(t) || a.source.to_lowercase().contains(t)
+                    })
+            })
+            .collect();
+        let mut duplicates = Vec::new();
+        if req.dupes {
+            for (i, a) in rows.iter().enumerate() {
+                for b in &rows[i + 1..] {
+                    let distance = if a.file == b.file {
+                        Some(0)
+                    } else if a.kind == b.kind {
+                        a.perceptual
+                            .zip(b.perceptual)
+                            .map(|(x, y)| (x ^ y).count_ones())
+                    } else {
+                        None
+                    };
+                    if a.file == b.file || req.near.is_some_and(|n| distance.is_some_and(|d| d <= n))
+                    {
+                        duplicates.push(json!({"left": a.id, "right": b.id, "exact": a.file == b.file, "distance": distance}));
+                    }
                 }
             }
         }
-    }
-    if near.is_some() && !dupes {
-        return Err("--near requires --dupes".into());
-    }
-    if no_cook {
-        if dupes || near.is_some() || group.is_some() {
-            return Err("--no-cook reads declarations only; duplicates and delivery groups require cooked facts".into());
-        }
-        return declarations(&root, kind, text, unused, refs, by, json_output);
-    }
-    crate::cook::cook(&root, 0, false)?;
-    let index = Index::read(&root)?;
-    let reachable = index.reachable();
-    let text = text.map(str::to_lowercase);
-    let rows: Vec<_> = index
-        .assets
-        .iter()
-        .filter(|a| {
-            kind.is_none_or(|k| a.kind == k)
-                && group.is_none_or(|g| a.group.as_deref() == Some(g))
-                && (!unused || !reachable.contains(&a.id))
-                && text.as_ref().is_none_or(|t| {
-                    a.id.to_lowercase().contains(t) || a.source.to_lowercase().contains(t)
-                })
-        })
-        .collect();
-    let mut duplicates = Vec::new();
-    if dupes {
-        for (i, a) in rows.iter().enumerate() {
-            for b in &rows[i + 1..] {
-                let distance = if a.file == b.file {
-                    Some(0)
-                } else if a.kind == b.kind {
-                    a.perceptual
-                        .zip(b.perceptual)
-                        .map(|(x, y)| (x ^ y).count_ones())
-                } else {
-                    None
-                };
-                if a.file == b.file || near.is_some_and(|n| distance.is_some_and(|d| d <= n)) {
-                    duplicates.push(json!({"left": a.id, "right": b.id, "exact": a.file == b.file, "distance": distance}));
-                }
-            }
-        }
-    }
-    if json_output {
         let assets: Vec<_> = rows
             .iter()
             .map(|a| {
                 let mut value = json!(a);
                 value["unused"] = json!(!reachable.contains(&a.id));
                 value["perceptual"] = json!(a.perceptual.map(|h| format!("{h:016x}")));
-                if !refs {
+                if !req.refs {
                     value.as_object_mut().expect("asset object").remove("refs");
                 }
-                if by {
+                if req.by {
                     value["by"] = json!(index.referenced_by(&a.id));
                 }
                 value
             })
             .collect();
-        println!(
-            "{}",
-            json!({"assets": assets, "duplicates": duplicates, "computed": index.computed})
-        );
-    } else {
-        if dupes {
-            for pair in duplicates {
-                println!(
+        let data = json!({
+            "ok": true,
+            "assets": assets,
+            "duplicates": duplicates,
+            "computed": index.computed,
+        });
+        let mut human = String::new();
+        if req.dupes {
+            for pair in &duplicates {
+                let _ = writeln!(
+                    human,
                     "{}\t{}\t{}\tdistance {}",
                     pair["left"].as_str().unwrap(),
                     pair["right"].as_str().unwrap(),
@@ -132,8 +166,9 @@ fn query(args: &[&str]) -> Result<(), String> {
                 );
             }
         } else {
-            for a in rows {
-                println!(
+            for a in &rows {
+                let _ = writeln!(
+                    human,
                     "{}\t{}\t{} bytes\t{}{}",
                     a.id,
                     a.kind,
@@ -145,44 +180,45 @@ fn query(args: &[&str]) -> Result<(), String> {
                         "\tunused"
                     }
                 );
-                if refs {
+                if req.refs {
                     for id in &a.refs {
-                        println!("  -> {id}");
+                        let _ = writeln!(human, "  -> {id}");
                     }
                 }
-                if by {
+                if req.by {
                     for id in index.referenced_by(&a.id) {
-                        println!("  <- {id}");
+                        let _ = writeln!(human, "  <- {id}");
                     }
                 }
             }
         }
-        for c in &index.computed {
-            eprintln!(
-                "{}:{}: {}; retaining {}",
-                c.source,
-                c.line,
-                c.reason,
-                if c.prefix.is_empty() {
-                    "all assets".into()
-                } else {
-                    format!("prefix {:?}", c.prefix)
-                }
-            );
+        if !ctx.json {
+            for c in &index.computed {
+                eprintln!(
+                    "{}:{}: {}; retaining {}",
+                    c.source,
+                    c.line,
+                    c.reason,
+                    if c.prefix.is_empty() {
+                        "all assets".into()
+                    } else {
+                        format!("prefix {:?}", c.prefix)
+                    }
+                );
+            }
         }
+        Ok(ActionOutput::new(data).with_human(human))
     }
-    Ok(())
 }
 
 fn declarations(
-    root: &std::path::Path,
+    root: &Path,
     kind: Option<&str>,
     query: Option<&str>,
     unused: bool,
     refs: bool,
     by: bool,
-    as_json: bool,
-) -> Result<(), String> {
+) -> Result<(Value, String), String> {
     use og_cook::cook::{source_index, source_project, ts_refs};
     use std::collections::{BTreeMap, BTreeSet};
     let project = source_project::Project::open(root).map_err(|e| e.to_string())?;
@@ -230,26 +266,46 @@ fn declarations(
             break;
         }
     }
-    let assets=index.entries.values().filter(|e|kind.is_none_or(|k|e.kind==k||e.factory==k) && query.is_none_or(|q|e.id.contains(q)||e.file.contains(q)) && (!unused||!reachable.contains(&e.id))).map(|e| {
-        let mut value=json!({"id":e.id,"source":e.file,"kind":e.kind,"factory":e.factory,"unused":!reachable.contains(&e.id)});
-        if refs {value["refs"]=json!(edges.get(&e.id).cloned().unwrap_or_default());}
-        if by {value["by"]=json!(edges.iter().filter(|(_,v)|v.contains(&e.id)).map(|(k,_)|k).collect::<Vec<_>>());}
-        value
-    }).collect::<Vec<_>>();
-    if as_json {
-        println!(
-            "{}",
-            json!({"assets":assets,"cooked":false,"references":"static literals"})
+    let assets: Vec<Value> = index
+        .entries
+        .values()
+        .filter(|e| {
+            kind.is_none_or(|k| e.kind == k || e.factory == k)
+                && query.is_none_or(|q| e.id.contains(q) || e.file.contains(q))
+                && (!unused || !reachable.contains(&e.id))
+        })
+        .map(|e| {
+            let mut value = json!({"id":e.id,"source":e.file,"kind":e.kind,"factory":e.factory,"unused":!reachable.contains(&e.id)});
+            if refs {
+                value["refs"] = json!(edges.get(&e.id).cloned().unwrap_or_default());
+            }
+            if by {
+                value["by"] = json!(
+                    edges
+                        .iter()
+                        .filter(|(_, v)| v.contains(&e.id))
+                        .map(|(k, _)| k)
+                        .collect::<Vec<_>>()
+                );
+            }
+            value
+        })
+        .collect();
+    let mut human = String::new();
+    for e in &assets {
+        let _ = writeln!(
+            human,
+            "{}\t{}\t{}",
+            e["id"].as_str().unwrap_or(""),
+            e["kind"].as_str().unwrap_or(""),
+            e["source"].as_str().unwrap_or("")
         );
-    } else {
-        for e in assets {
-            println!(
-                "{}\t{}\t{}",
-                e["id"].as_str().unwrap_or(""),
-                e["kind"].as_str().unwrap_or(""),
-                e["source"].as_str().unwrap_or("")
-            );
-        }
     }
-    Ok(())
+    let data = json!({
+        "ok": true,
+        "assets": assets,
+        "cooked": false,
+        "references": "static literals",
+    });
+    Ok((data, human))
 }

@@ -2,17 +2,57 @@
 //! read-only engineering facts for a `file.vfx`, `file.particles`, `file.effect`,
 //! or `file.vfx2d` asset. Reports objective facts only (zero taste scores).
 
+use crate::action::subprocess::stamp_ok;
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use og_anim::cooked::BundleAnim;
 use og_cook::fx::cooked::{Effect, Emitter, Resource};
 use og_cook::runtime::Bundle;
 use og_cook::vfx::{Vfx, VfxKind};
+use og_core::reflect::source::schemars::{self, JsonSchema};
 use og_render_data::{ColorSource, ParticleRender, SubTrigger};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::fmt::Write as _;
+use std::path::Path;
 
-const USAGE: &str = "usage: og inspect vfx <id> [--project <dir>] [--no-cook] [--json]";
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InspectVfxReq {
+    /// Content ID or file path of the VFX asset.
+    pub id: String,
+    /// Skip incremental cook before inspecting the bundle.
+    #[serde(default)]
+    pub no_cook: bool,
+}
+
+pub struct InspectVfxAction;
+
+impl Action for InspectVfxAction {
+    type Req = InspectVfxReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "inspect.vfx";
+    const CLI_PATH: &'static str = "inspect vfx";
+    const SUMMARY: &'static str =
+        "Read deterministic VFX composition, budget, and compatibility facts";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "id",
+        required: true,
+        variadic: false,
+    }];
+
+    fn run(&self, ctx: &ProjectCtx, req: InspectVfxReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let root = ctx.require_root()?;
+        let facts = collect_facts(root, &req.id, req.no_cook)
+            .map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        let val = serde_json::to_value(&facts)
+            .map_err(|e| OgCliError::new("CLI_SERIALIZE_ERROR", e.to_string()))?;
+        Ok(ActionOutput::new(stamp_ok(val, true)).with_human(format_human(&facts)))
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,66 +73,6 @@ pub(crate) struct VfxFacts {
     pub unused_params: Vec<String>,
     pub hook_shaders: Vec<String>,
     pub derived_inline_assets: Vec<String>,
-}
-
-pub fn inspect(args: &[&str]) -> ExitCode {
-    match run(args) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("og inspect vfx: {error}");
-            ExitCode::from(2)
-        }
-    }
-}
-
-fn run(args: &[&str]) -> Result<(), String> {
-    let mut id: Option<&str> = None;
-    let mut project = PathBuf::from(".");
-    let mut no_cook = false;
-    let mut json_out = false;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            "--project" => {
-                let Some(&dir) = args.get(i + 1) else {
-                    return Err(format!("--project needs a directory. {USAGE}"));
-                };
-                project = PathBuf::from(dir);
-                i += 2;
-            }
-            "--no-cook" => {
-                no_cook = true;
-                i += 1;
-            }
-            "--json" => {
-                json_out = true;
-                i += 1;
-            }
-            a if a.starts_with('-') => {
-                return Err(format!("unknown option `{a}`. {USAGE}"));
-            }
-            a => {
-                if id.is_some() {
-                    return Err(format!("unexpected extra argument `{a}`. {USAGE}"));
-                }
-                id = Some(a);
-                i += 1;
-            }
-        }
-    }
-    let Some(raw_id) = id else {
-        return Err(USAGE.to_string());
-    };
-    let facts = collect_facts(&project, raw_id, no_cook)?;
-    if json_out {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&facts).map_err(|e| e.to_string())?
-        );
-    } else {
-        print_human(&facts);
-    }
-    Ok(())
 }
 
 fn normalize_id(raw: &str) -> String {
@@ -507,57 +487,66 @@ fn facts_from_effect(id: &str, ef: &Effect) -> VfxFacts {
     }
 }
 
-fn print_human(f: &VfxFacts) {
-    println!("vfx: {} ({})", f.id, f.kind);
+fn format_human(f: &VfxFacts) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "vfx: {} ({})", f.id, f.kind);
     if let Some(d) = f.duration {
-        println!(
+        let _ = writeln!(
+            out,
             "  duration: {d}s, looping: {}, sustain: {:?}",
             f.looping.unwrap_or(false),
             f.sustain
         );
     }
-    println!(
+    let _ = writeln!(
+        out,
         "  elements: {}, events: {}, params: {}, particle slots: {}",
         f.element_count, f.event_count, f.param_count, f.particle_slot_budget
     );
     if !f.cpu_fallback_reasons.is_empty() {
-        println!(
+        let _ = writeln!(
+            out,
             "  cpuFallbackReasons: {}",
             f.cpu_fallback_reasons.join(", ")
         );
     }
     if !f.layered2d_unsupported.is_empty() {
-        println!(
+        let _ = writeln!(
+            out,
             "  layered2dUnsupported: {}",
             f.layered2d_unsupported.join(", ")
         );
     }
     if !f.ui_effect_unsupported.is_empty() {
-        println!(
+        let _ = writeln!(
+            out,
             "  uiEffectUnsupported: {}",
             f.ui_effect_unsupported.join(", ")
         );
     }
     if !f.color_sources.is_empty() {
-        println!("  colorSources: {}", f.color_sources.join(", "));
+        let _ = writeln!(out, "  colorSources: {}", f.color_sources.join(", "));
     }
     if !f.unused_params.is_empty() {
-        println!("  unusedParams: {}", f.unused_params.join(", "));
+        let _ = writeln!(out, "  unusedParams: {}", f.unused_params.join(", "));
     }
     if !f.hook_shaders.is_empty() {
-        println!("  hookShaders: {}", f.hook_shaders.join(", "));
+        let _ = writeln!(out, "  hookShaders: {}", f.hook_shaders.join(", "));
     }
     if !f.derived_inline_assets.is_empty() {
-        println!(
+        let _ = writeln!(
+            out,
             "  derivedInlineAssets: {}",
             f.derived_inline_assets.join(", ")
         );
     }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     fn init_temp_project(name: &str) -> PathBuf {
         let root =

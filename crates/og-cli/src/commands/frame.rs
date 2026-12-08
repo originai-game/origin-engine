@@ -30,9 +30,6 @@
 //! a usage error, 1 when the image cannot be read or the region lies off it.
 
 use serde_json::{Value, json};
-use std::process::ExitCode;
-
-const USAGE: &str = "usage: og inspect frame <png> [--region x,y,w,h] [--against x,y,w,h] [--units px|fraction] [--metric contrast,highpass,mean,ramp] [--rows N] [--json]";
 
 /// Every metric, in the order they print.
 pub const METRICS: [&str; 4] = ["contrast", "highpass", "mean", "ramp"];
@@ -379,89 +376,110 @@ fn text(image: &str, v: &Value) -> String {
     s
 }
 
-pub fn run(rest: &[&str]) -> ExitCode {
-    let mut image = None;
-    let mut reg = None;
-    let mut against = None;
-    let mut fraction = false;
-    let mut metrics: Vec<&str> = METRICS.to_vec();
-    let mut rows = 10u32;
-    let mut as_json = false;
-    let mut i = 0;
-    while i < rest.len() {
-        let value = rest.get(i + 1).copied();
-        match (rest[i], value) {
-            ("--json", _) => {
-                as_json = true;
-                i += 1;
-                continue;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+
+#[derive(Clone, Debug, serde::Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InspectFrameReq {
+    /// PNG or image file path to measure.
+    pub png: String,
+    /// Region `x,y,w,h` in pixels or fractions.
+    #[serde(default)]
+    pub region: Option<String>,
+    /// Reference comparison region `x,y,w,h`.
+    #[serde(default)]
+    pub against: Option<String>,
+    /// Coordinate units: `"px"` or `"fraction"`.
+    #[serde(default)]
+    pub units: Option<String>,
+    /// Comma-separated metric list (`contrast,highpass,mean,ramp`).
+    #[serde(default)]
+    pub metric: Option<String>,
+    /// Row band height for `ramp` (default 10).
+    #[serde(default)]
+    pub rows: Option<u32>,
+    /// Kept for parity with checked gates (frame measurement is always checked).
+    #[serde(default)]
+    pub require_checked: bool,
+}
+
+pub struct InspectFrameAction;
+
+impl crate::action::Action for InspectFrameAction {
+    type Req = InspectFrameReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "inspect.frame";
+    const CLI_PATH: &'static str = "inspect frame";
+    const SUMMARY: &'static str = "Measure objective frame facts";
+    const SCOPE: crate::action::Scope = crate::action::Scope::Author;
+    const POSITIONALS: &'static [crate::action::PositionalArg] = &[crate::action::PositionalArg {
+        field: "png",
+        required: true,
+        variadic: false,
+    }];
+
+    fn run(
+        &self,
+        ctx: &crate::action::ProjectCtx,
+        req: InspectFrameReq,
+    ) -> Result<crate::action::ActionOutput<Value>, crate::output_error::OgCliError> {
+        use crate::output_error::OgCliError;
+        let fraction = match req.units.as_deref() {
+            None | Some("px") => false,
+            Some("fraction") => true,
+            Some(other) => {
+                return Err(OgCliError::new(
+                    "CLI_INVALID_ARGS",
+                    format!("--units must be `px` or `fraction`, got `{other}`"),
+                ));
             }
-            ("--require-checked", _) => {
-                i += 1;
-                continue;
-            }
-            ("--region", Some(v)) => reg = Some(v),
-            ("--against", Some(v)) => against = Some(v),
-            ("--units", Some(v @ ("px" | "fraction"))) => fraction = v == "fraction",
-            ("--metric", Some(v)) => {
-                metrics = v.split(',').map(str::trim).collect();
-                if let Some(bad) = metrics.iter().find(|m| !METRICS.contains(m)) {
-                    eprintln!(
-                        "og inspect frame: no metric `{bad}`; it takes {}",
-                        METRICS.join(", ")
-                    );
-                    return ExitCode::from(2);
+        };
+        let metrics: Vec<&str> = match req.metric.as_deref() {
+            Some(v) => {
+                let list: Vec<&str> = v.split(',').map(str::trim).collect();
+                if let Some(bad) = list.iter().find(|m| !METRICS.contains(m)) {
+                    return Err(OgCliError::new(
+                        "CLI_INVALID_ARGS",
+                        format!("no metric `{bad}`; it takes {}", METRICS.join(", ")),
+                    ));
                 }
+                list
             }
-            ("--rows", Some(v)) => match v.parse::<u32>() {
-                Ok(n) if n > 0 => rows = n,
-                _ => {
-                    eprintln!("og inspect frame: --rows takes a whole number above 0");
-                    return ExitCode::from(2);
-                }
-            },
-            (a, _) if a.starts_with('-') => {
-                eprintln!("og inspect frame: `{a}` (or its value) is not an option. {USAGE}");
-                return ExitCode::from(2);
+            None => METRICS.to_vec(),
+        };
+        let rows = match req.rows {
+            Some(0) => {
+                return Err(OgCliError::new(
+                    "CLI_INVALID_ARGS",
+                    "--rows takes a whole number above 0",
+                ));
             }
-            (a, _) if image.is_none() => {
-                image = Some(a);
-                i += 1;
-                continue;
-            }
-            (a, _) => {
-                eprintln!("og inspect frame: one image only (`{a}`). {USAGE}");
-                return ExitCode::from(2);
-            }
-        }
-        i += 2;
+            Some(n) => n,
+            None => 10,
+        };
+        let _ = req.require_checked;
+        let resolved = ctx.resolve_caller_path(&req.png);
+        let path_str = resolved.to_string_lossy().into_owned();
+        let f = open(&path_str).map_err(|e| OgCliError::new("CLI_INSPECT_ERROR", e))?;
+        let rect = |s: Option<&str>| s.map(|s| region(s, fraction, f.w, f.h)).transpose();
+        let r = rect(req.region.as_deref())
+            .map_err(|e| OgCliError::new("CLI_INVALID_ARGS", e))?
+            .unwrap_or([0, 0, f.w, f.h]);
+        let a = rect(req.against.as_deref())
+            .map_err(|e| OgCliError::new("CLI_INVALID_ARGS", e))?;
+        let mut v = measure(&f, r, a, &metrics, rows);
+        v["ok"] = json!(true);
+        v["image"] = json!(req.png);
+        v["uncheckedCount"] = json!(0);
+        let human = text(&req.png, &v);
+        let images = if resolved.extension().is_some_and(|e| e == "png") && resolved.is_file() {
+            vec![resolved]
+        } else {
+            Vec::new()
+        };
+        Ok(crate::action::ActionOutput::new(v)
+            .with_human(human)
+            .with_images(images))
     }
-    let Some(image) = image else {
-        eprintln!("og inspect frame: name the image. {USAGE}");
-        return ExitCode::from(2);
-    };
-    let f = match open(image) {
-        Ok(f) => f,
-        Err(e) => {
-            eprintln!("og inspect frame: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let rect = |s: Option<&str>| s.map(|s| region(s, fraction, f.w, f.h)).transpose();
-    let (r, a) = match (rect(reg), rect(against)) {
-        (Ok(r), Ok(a)) => (r.unwrap_or([0, 0, f.w, f.h]), a),
-        (Err(e), _) | (_, Err(e)) => {
-            eprintln!("og inspect frame: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let mut v = measure(&f, r, a, &metrics, rows);
-    v["image"] = json!(image);
-    v["uncheckedCount"] = json!(0);
-    if as_json {
-        println!("{v}");
-    } else {
-        print!("{}", text(image, &v));
-    }
-    ExitCode::SUCCESS
 }
