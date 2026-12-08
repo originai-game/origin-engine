@@ -1,5 +1,5 @@
-//! What a host answers its UI of the surface, the resolved layout and its
-//! localization, as the IDL's records (`og.ui.viewport`, `useLayout`,
+//! What a host answers its UI of the surface and its
+//! localization, as the IDL's records (`og.ui.viewport`,
 //! `og.i18n`): every host converts here.
 
 use og_api::wire;
@@ -34,106 +34,6 @@ pub fn viewport(v: &Viewport, max_aspect: f32) -> wire::Viewport {
             og_ui_model::Breakpoint::Desktop => wire::Breakpoint::Desktop,
         },
         hud: Some(rect(&v.hud_rect(max_aspect))),
-    }
-}
-
-pub fn layout(r: &crate::layout::ResolvedLayout) -> wire::UiLayout {
-    use crate::layout::{
-        HudTouchClearance, HudZone, LayoutAlign, LayoutDensity, LayoutFlowDirection, LayoutMeasure,
-        ScreenArrangement,
-    };
-    wire::UiLayout {
-        id: r.id.clone(),
-        density: match r.density {
-            LayoutDensity::Auto => wire::UiDensity::Auto,
-            LayoutDensity::Compact => wire::UiDensity::Compact,
-            LayoutDensity::Comfortable => wire::UiDensity::Comfortable,
-            LayoutDensity::Touch => wire::UiDensity::Touch,
-            LayoutDensity::Pad => wire::UiDensity::Pad,
-        },
-        hud: wire::UiHudLayout {
-            max_aspect: r.hud.max_aspect,
-            margin: r.hud.margin,
-            gap: r.hud.gap,
-            touch_clearance: match r.hud.touch_clearance {
-                HudTouchClearance::Stack => wire::UiTouchClearance::Stack,
-                HudTouchClearance::Inset => wire::UiTouchClearance::Inset,
-                HudTouchClearance::Overlay => wire::UiTouchClearance::Overlay,
-            },
-            slots: r
-                .hud
-                .slots
-                .iter()
-                .map(|(k, s)| {
-                    (
-                        k.clone(),
-                        wire::UiHudSlot {
-                            zone: match s.zone {
-                                HudZone::TopStart => wire::UiHudZone::TopStart,
-                                HudZone::TopCenter => wire::UiHudZone::TopCenter,
-                                HudZone::TopEnd => wire::UiHudZone::TopEnd,
-                                HudZone::CenterStart => wire::UiHudZone::CenterStart,
-                                HudZone::Center => wire::UiHudZone::Center,
-                                HudZone::CenterEnd => wire::UiHudZone::CenterEnd,
-                                HudZone::BottomStart => wire::UiHudZone::BottomStart,
-                                HudZone::BottomCenter => wire::UiHudZone::BottomCenter,
-                                HudZone::BottomEnd => wire::UiHudZone::BottomEnd,
-                                HudZone::Floating => wire::UiHudZone::Floating,
-                            },
-                            order: s.order,
-                            gap: s.gap,
-                            align: match s.align {
-                                LayoutAlign::Start => wire::UiLayoutAlign::Start,
-                                LayoutAlign::Center => wire::UiLayoutAlign::Center,
-                                LayoutAlign::End => wire::UiLayoutAlign::End,
-                                LayoutAlign::Stretch => wire::UiLayoutAlign::Stretch,
-                            },
-                            direction: match s.direction {
-                                LayoutFlowDirection::Row => wire::UiFlowDirection::Row,
-                                LayoutFlowDirection::Column => wire::UiFlowDirection::Column,
-                            },
-                            compact: s.compact,
-                            scale: s.scale,
-                            opacity: s.opacity,
-                            hidden: s.hidden,
-                        },
-                    )
-                })
-                .collect(),
-        },
-        screens: r
-            .screens
-            .iter()
-            .map(|(k, s)| {
-                (
-                    k.clone(),
-                    wire::UiScreenRule {
-                        arrangement: match s.arrangement {
-                            ScreenArrangement::RailStart => wire::UiScreenArrangement::RailStart,
-                            ScreenArrangement::RailEnd => wire::UiScreenArrangement::RailEnd,
-                            ScreenArrangement::Center => wire::UiScreenArrangement::Center,
-                            ScreenArrangement::Split => wire::UiScreenArrangement::Split,
-                            ScreenArrangement::BottomStack => {
-                                wire::UiScreenArrangement::BottomStack
-                            }
-                            ScreenArrangement::Sheet => wire::UiScreenArrangement::Sheet,
-                        },
-                        measure: match s.measure {
-                            LayoutMeasure::Xs => wire::UiLayoutMeasure::Xs,
-                            LayoutMeasure::Sm => wire::UiLayoutMeasure::Sm,
-                            LayoutMeasure::Md => wire::UiLayoutMeasure::Md,
-                            LayoutMeasure::Lg => wire::UiLayoutMeasure::Lg,
-                            LayoutMeasure::Xl => wire::UiLayoutMeasure::Xl,
-                            LayoutMeasure::Full => wire::UiLayoutMeasure::Full,
-                        },
-                        padding: s.padding,
-                        gap: s.gap,
-                        show_aside: s.show_aside,
-                        show_footer: s.show_footer,
-                    },
-                )
-            })
-            .collect(),
     }
 }
 

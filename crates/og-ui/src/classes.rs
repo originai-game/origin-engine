@@ -81,8 +81,6 @@ pub struct Classes {
 
 struct ClassesCore {
     theme: Theme,
-    /// The pack's variant class strings by `Component.slot[.variant]`.
-    variants: std::collections::BTreeMap<String, String>,
     /// The pack's nine-slice images by name ([`nine_slice`]).
     images: std::collections::BTreeMap<String, Slice>,
     materials: std::collections::BTreeMap<String, Option<og_draw::paint::PaintMaterial>>,
@@ -139,17 +137,6 @@ impl StyleResolver for ClassesResolver {
     fn tone(&self, role: &str) -> Rgba {
         self.classes.borrow().tone(role)
     }
-}
-
-/// Whether `class` is a pack-slot token (`@Component.slot[.variant]`, starting
-/// with an ASCII uppercase letter) rather than a Tailwind `@container` marker
-/// or `@sm:` / `@[400px]:` container query variant.
-pub(crate) fn is_pack_slot(class: &str) -> Option<&str> {
-    let key = class.strip_prefix('@')?;
-    key.as_bytes()
-        .first()
-        .is_some_and(u8::is_ascii_uppercase)
-        .then_some(key)
 }
 
 fn merge_thresholds(dst: &mut Vec<f32>, add: Vec<f32>) {
@@ -655,7 +642,6 @@ impl Classes {
         Classes {
             core: ClassesCore {
                 theme,
-                variants: Default::default(),
                 images: Default::default(),
                 materials: Default::default(),
                 effects: Default::default(),
@@ -668,14 +654,6 @@ impl Classes {
             },
             lists: ParsedCache::default(),
         }
-    }
-
-    /// The pack's variants (`Pack::variants`), which `@Component.slot` and
-    /// `@Component.slot.variant` tokens in a class string stand for
-    /// (`packClass` at runtime): the slot's classes, then the variant's.
-    pub fn set_variants(&mut self, variants: std::collections::BTreeMap<String, String>) {
-        self.core.variants = variants;
-        self.lists.entries.clear();
     }
 
     /// The pack's nine-slice images by name ([`nine_slice`]): a
@@ -731,74 +709,7 @@ impl Classes {
 }
 
 impl ClassesCore {
-    /// `classes` with its `@Component.slot[.variant]` tokens replaced by the
-    /// variants they name; Tailwind `@container` markers and `@sm:` container
-    /// queries stay untouched, while unknown pack slots stay so they report.
-    fn expand(&self, classes: &str) -> Option<String> {
-        if !classes.contains('@') {
-            return None;
-        }
-        let mut out = String::with_capacity(classes.len() * 4);
-        self.expand_into(classes, "", &mut Vec::new(), &mut out)
-            .then_some(out)
-    }
-
-    // Composed slots keep the active pack's definitions rather than copying
-    // another slot's defaults. Leave an unknown or cyclic reference intact
-    // so the ordinary class diagnostic reports it.
-    fn expand_into(
-        &self,
-        classes: &str,
-        prefix: &str,
-        stack: &mut Vec<String>,
-        out: &mut String,
-    ) -> bool {
-        let mut any_slot = false;
-        for class in classes.split_ascii_whitespace() {
-            let (local_prefix, slot) = class
-                .rfind(":@")
-                .map_or(("", class), |i| (&class[..i + 1], &class[i + 1..]));
-            let Some(key) = is_pack_slot(slot) else {
-                out.push_str(prefix);
-                out.push_str(class);
-                out.push(' ');
-                continue;
-            };
-            any_slot = true;
-            if stack.iter().any(|ancestor| ancestor == key) {
-                out.push_str(prefix);
-                out.push_str(class);
-                out.push(' ');
-                continue;
-            }
-            let combined = format!("{prefix}{local_prefix}");
-            stack.push(key.to_owned());
-            let end = key.match_indices('.').nth(1).map_or(key.len(), |(i, _)| i);
-            match (self.variants.get(&key[..end]), self.variants.get(key)) {
-                (Some(slot), own) => {
-                    self.expand_into(slot, &combined, stack, out);
-                    if end < key.len()
-                        && let Some(own) = own
-                    {
-                        self.expand_into(own, &combined, stack, out);
-                    }
-                }
-                (None, Some(own)) => {
-                    self.expand_into(own, &combined, stack, out);
-                }
-                (None, None) => {
-                    out.push_str(prefix);
-                    out.push_str(class);
-                    out.push(' ');
-                }
-            }
-            stack.pop();
-        }
-        any_slot
-    }
-
     fn parse_entry(&mut self, classes: &str, stamp: u64) -> Parsed {
-        let expanded = self.expand(classes);
         let mut rest = String::new();
         let mut resources: [(Vec<Box<str>>, String); 8] = Default::default();
         let mut custom_anim_names: Vec<Box<str>> = Vec::new();
@@ -822,11 +733,7 @@ impl ClassesCore {
         let mut scanned_states = 0u16;
         let mut scanned_starting = false;
         let mut scanned_exit = false;
-        for class in expanded
-            .as_deref()
-            .unwrap_or(classes)
-            .split_ascii_whitespace()
-        {
+        for class in classes.split_ascii_whitespace() {
             match class {
                 "group" => groups.push(String::new()),
                 "@container" => containers.push(String::new()),

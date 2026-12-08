@@ -766,13 +766,6 @@ pub(crate) fn build(
                 *value = output.asset.clone();
             }
         }
-        // project.ts's built-in layout is an engine ID, not a ref.
-        let ui = project.input.ui.as_ref();
-        if let Some(crate::cook::source_schemas::procedural::UiLayout::Builtin(id)) =
-            ui.and_then(|ui| ui.layout.as_ref())
-        {
-            values.push(id.clone());
-        }
         let refs: BTreeSet<_> = values.into_iter().collect();
         index.roots.extend(refs.iter().cloned());
         index.users.insert("project.ts".into(), refs);

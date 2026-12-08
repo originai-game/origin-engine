@@ -70,8 +70,8 @@ const uiRegistrationReads = new Set([
   "og_flow_current", "og_flow_view", "og_timeline_captions",
   // What a quest log reads as it mounts (useRead).
   "og_story_quest", "og_story_quests",
-  // The surface and resolved layout ScreenStage and HudStage read as they mount.
-  "og_ui_viewport", "og_ui_layout",
+  // The surface viewport SafeFrame and useViewport read as they mount.
+  "og_ui_viewport",
   // Render-side asset loads during UI mount (particles, textures, frames): kept by path, never mutate simulation state.
   "og_load_emitter", "og_load_texture", "og_load_texture_array",
 ]);

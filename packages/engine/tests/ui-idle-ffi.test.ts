@@ -14,7 +14,6 @@ import {
   FH_CMD_COUNT,
   FH_CMD_WRITE_POS,
   FH_FLAGS,
-  FH_LAYOUT_REV,
   FH_LOCALE_REV,
   FH_MAGIC_VERSION,
   FH_STORE_RESTORED_REV,
@@ -38,7 +37,6 @@ const EMPTY_REPLY = encodeUiPatchReply({ events: [], refusal: "", checkpoint: nu
 interface MockCounters {
   uiPatch: number;
   viewport: number;
-  layout: number;
   locale: number;
 }
 
@@ -58,11 +56,10 @@ function installMockHost(worldId: number): {
   words[FH_MAGIC_VERSION] = FRAME_HEADER_MAGIC_VERSION;
   words[FH_LOCALE_REV] = 1;
   words[FH_VIEWPORT_REV] = 1;
-  words[FH_LAYOUT_REV] = 1;
   words[FH_UI_EVENTS_PENDING] = 0;
   words[FH_STORE_RESTORED_REV] = 0;
 
-  const counters: MockCounters = { uiPatch: 0, viewport: 0, layout: 0, locale: 0 };
+  const counters: MockCounters = { uiPatch: 0, viewport: 0, locale: 0 };
   const viewportWire = encodeWire({
     width: 1280,
     height: 720,
@@ -70,13 +67,6 @@ function installMockHost(worldId: number): {
     safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
     breakpoint: "desktop",
     hudBand: { x: 0, y: 0, width: 1280, height: 720 },
-  });
-  const layoutWire = encodeWire({
-    id: "default",
-    breakpoint: "desktop",
-    ultrawide: false,
-    hud: { gap: 8, slots: {} },
-    screens: {},
   });
   const localeWire = encodeWire({
     requested: "en",
@@ -95,10 +85,6 @@ function installMockHost(worldId: number): {
     og_ui_viewport: () => {
       counters.viewport++;
       return viewportWire;
-    },
-    og_ui_layout: () => {
-      counters.layout++;
-      return layoutWire;
     },
     og_i18n_locale: () => {
       counters.locale++;
@@ -165,7 +151,6 @@ describe("Track 2D UI & Text v2 contracts", () => {
     // Reset FFI counters after initial mount & first sync.
     env.counters.uiPatch = 0;
     env.counters.viewport = 0;
-    env.counters.layout = 0;
     env.counters.locale = 0;
 
     for (let tick = 0; tick < 120; tick++) {
@@ -176,15 +161,13 @@ describe("Track 2D UI & Text v2 contracts", () => {
 
     expect(env.counters.uiPatch).toBe(0);
     expect(env.counters.viewport).toBe(0);
-    expect(env.counters.layout).toBe(0);
     expect(env.counters.locale).toBe(0);
 
-    // Advancing viewport_rev triggers only og_ui_viewport (not locale or layout).
+    // Advancing viewport_rev triggers only og_ui_viewport (not locale).
     env.words[FH_VIEWPORT_REV] = 2;
     readUiState(ui, 9101);
     expect(env.counters.viewport).toBe(1);
     expect(env.counters.locale).toBe(0);
-    expect(env.counters.layout).toBe(0);
 
     // Setting ui_events_pending > 0 wakes ui.flush() immediately.
     env.words[FH_UI_EVENTS_PENDING] = 1;

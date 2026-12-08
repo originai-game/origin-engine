@@ -20,10 +20,8 @@ pub const FONT_ROLES: [&str; 4] = ["sans", "display", "mono", "rounded"];
 
 /// What a resolver is made for.
 pub struct ResolverDesc<'a> {
-    /// The layers merged: the default pack, a style's and seeds over it.
+    /// The engine's default UI pack (shared icons, glyphs, shapes, sounds, design tokens).
     pub pack: Pack,
-    /// The active layout's slot overrides, over the pack's variants.
-    pub layout_variants: BTreeMap<String, String>,
     /// Each text role's CSS family list ([`FONT_ROLES`]), where the host
     /// configured fonts; all empty keeps the theme's.
     pub font_roles: [String; 4],
@@ -146,7 +144,6 @@ impl StyleResolver for PackStyleResolver {
 pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
     let ResolverDesc {
         pack,
-        layout_variants,
         font_roles,
         high_contrast,
         touch,
@@ -173,11 +170,6 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
             .compiled_theme(high_contrast)
             .with_font_roles(&font_roles);
         let mut classes = Classes::from_compiled(&compiled);
-        // `packClass` at runtime: `@Component.slot[.variant]` tokens, with the
-        // active layout's slot overrides applied over the pack's variants.
-        let mut variants = pack.variants().clone();
-        variants.extend(layout_variants.clone());
-        classes.set_variants(variants);
         // `nine-<name>`: the pack's images, their textures loaded ahead.
         classes.set_images(
             pack.images()

@@ -169,7 +169,6 @@ pub const AREAS: &[(&str, &[&str])] = &[
             "crates/og-ui-model",
             "crates/og-ui",
             "crates/og-cook/src/cook/ui_packs.rs",
-            "crates/og-cook/src/cook/ui_layouts.rs",
         ],
     ),
     (

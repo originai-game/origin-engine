@@ -84,7 +84,6 @@ pub(crate) const ASSET_LOADERS: &[(&str, &str)] = &[
         "og_load_image_pixels",
         "static:read-only pixel query on an uncooked image handle",
     ),
-    ("og_load_layout", "bundle"),
     ("og_load_look", "bundle"),
     (
         "og_load_look_info",
@@ -117,7 +116,6 @@ pub(crate) const ASSET_LOADERS: &[(&str, &str)] = &[
         "static:read-only query on a loaded sound",
     ),
     ("og_load_status", "static:read-only load status query"),
-    ("og_load_style", "bundle"),
     ("og_load_texture", "bundle"),
     ("og_load_texture_array", "bundle"),
     ("og_load_tilemap", "bundle"),
@@ -306,8 +304,6 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
         flipbooks: BTreeSet<u64>,
         tilemaps: BTreeSet<u64>,
         rigs2d: BTreeSet<u64>,
-        styles: BTreeSet<usize>,
-        layouts: BTreeSet<usize>,
         instance_sets: BTreeSet<usize>,
         instance_set_handles: BTreeSet<u64>,
         skeleton_handles: BTreeSet<u64>,
@@ -492,19 +488,6 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
             .map(|(&h, _)| h)
             .collect();
 
-        let styles: BTreeSet<usize> = a
-            .style_bundles
-            .iter()
-            .filter(|(_, owner)| **owner == bundle)
-            .map(|(&i, _)| i)
-            .collect();
-        let layouts: BTreeSet<usize> = a
-            .layout_bundles
-            .iter()
-            .filter(|(_, owner)| **owner == bundle)
-            .map(|(&i, _)| i)
-            .collect();
-
         let instance_sets: BTreeSet<usize> = rs
             .terrain
             .instance_bundles
@@ -653,8 +636,6 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
             flipbooks,
             tilemaps,
             rigs2d,
-            styles,
-            layouts,
             instance_sets,
             instance_set_handles,
             skeleton_handles,
@@ -1148,20 +1129,6 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
             f.icons.clear();
             f.face = None;
         }
-    }
-    for &i in &ba.styles {
-        if let Some(s) = a.styles.get_mut(i) {
-            s.id.clear();
-            s.files.clear();
-            s.fallback_fonts.clear();
-        }
-        a.style_bundles.remove(&i);
-    }
-    for &i in &ba.layouts {
-        if let Some(l) = a.layouts.get_mut(i) {
-            l.id.clear();
-        }
-        a.layout_bundles.remove(&i);
     }
     for &h in &ba.flipbooks {
         a.flipbook_bundles.remove(&h);

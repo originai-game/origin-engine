@@ -78,7 +78,6 @@ fn nearest_class(
 fn class_resolver(pack: &og_ui::pack::Pack) -> Result<og_ui::classes::Classes, String> {
     use og_ui::classes::{Classes, nine_slice};
     let (mut classes, _) = Classes::new(Some(&pack.theme_json()))?;
-    classes.set_variants(pack.variants().clone());
     classes.set_effects(pack, |_| None, |_| None);
     classes.set_images(
         pack.images()
@@ -89,24 +88,9 @@ fn class_resolver(pack: &og_ui::pack::Pack) -> Result<og_ui::classes::Classes, S
     Ok(classes)
 }
 
-/// The default layer and the exact pack ID declared by the active look.
-fn project_style_layers(project_root: &Path) -> Result<Vec<og_ui::pack::Layer>, ()> {
-    use og_ui::pack::Layer;
-    let mut layers = vec![Layer::default_pack()];
-    let look_style = og_cook::cook::look::project_ui_style(project_root).map_err(|_| ())?;
-    if let Some(style_id) = look_style.as_deref() {
-        let mut styles = og_cook::cook::ui_packs::project_styles(project_root).map_err(|_| ())?;
-        layers.push(styles.remove(style_id).ok_or(())?.layer);
-    }
-    Ok(layers)
-}
-
-/// Check against the default pack under the project look's theme/style and the
-/// game's own pack, using the same class resolver as runtime rather than a
-/// parallel parser contract.
+/// Check against the engine's built-in Tailwind design tokens using the same
+/// class resolver as runtime rather than a parallel parser contract.
 pub(super) fn unknown_classes(p: &Project, report: &mut Report) {
-    // The game's code and its UI components, where the template's
-    // tsconfig reads TSX.
     let mut files = Vec::new();
     crate::project::sources(p.entry.parent().unwrap_or(&p.root), &mut files);
     crate::project::sources(&p.root.join("assets/ui"), &mut files);
@@ -119,11 +103,7 @@ pub(super) fn unknown_classes(p: &Project, report: &mut Report) {
     if files.is_empty() {
         return;
     }
-    let Ok(layers) = project_style_layers(&p.root) else {
-        // The cook refuses the malformed pack/theme and says why.
-        return;
-    };
-    let pack = og_ui::pack::Pack::new(&layers);
+    let pack = og_ui::pack::Pack::default_pack();
     let Ok(mut classes) = class_resolver(&pack) else {
         return;
     };

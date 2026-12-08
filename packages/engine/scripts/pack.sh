@@ -128,20 +128,8 @@ for pack in "$here"/../../templates/styles/*/; do
 done
 [ -f "$here/styles/shared/LICENSES.md" ] || { echo "pack: shared style assets were not copied into styles/" >&2; exit 1; }
 # The styles' large files a game may never use stay out of the package: og's
-# cook installs one from the asset store when a game first names it
-# (og-cook's look_styles.rs pinned_source).
+# cook installs one from the asset store when a game first names it.
 bun "$root/scripts/assets.ts" on-demand "$root/templates" styles "$here/styles"
-# The theme dimension values (templates/themes/dimensions) ship in
-# themes/, beside styles/: og's cook compiles a game's theme.json against
-# them (og-cook's ui_themes.rs). The copy is ignored by Git.
-rm -rf "$here/themes"
-cp -R "$here/../../templates/themes" "$here/themes"
-[ -d "$here/themes/dimensions/shape" ] || { echo "pack: theme dimensions were not copied into themes/" >&2; exit 1; }
-# The built-in UI layout presets (templates/layouts) ship in layouts/,
-# beside themes/: og's cook resolves @layouts/<slug> against them.
-rm -rf "$here/layouts"
-cp -R "$here/../../templates/layouts" "$here/layouts"
-[ -f "$here/layouts/standard.layout.ts" ] || { echo "pack: built-in layouts were not copied into layouts/" >&2; exit 1; }
 # The font packs (templates/fonts: one directory per script, its faces,
 # import settings, manifest and licence) ship as files in fonts/, which
 # og add font and og create --lang install from; the copy is ignored by Git.

@@ -7,7 +7,7 @@
 // batch through og_engine_ui_patch and dispatches the events of its reply to
 // the handlers by node id. Nodes are plain handles: their state lives in Rust.
 
-import type { World, UiLayout, UiMaterialBinding, UiRect, UiScrollExtents, Viewport } from "@origingame/engine";
+import type { World, UiMaterialBinding, UiRect, UiScrollExtents, Viewport } from "@origingame/engine";
 import type { UiOp, UiHostTag, UiEventKind } from "../../types/internal.d.ts";
 import { decodeUiPatchReply, encodeUiPatch } from "../generated/ui-wire.ts";
 import { abi } from "../runtime/host.ts";
@@ -104,11 +104,9 @@ export class Renderer {
   /** How many of the recorded string tables this world was sent. */
   private tablesSent = 0;
   private viewportBytes: Uint8Array | null = null;
-  private layoutBytes: Uint8Array | null = null;
   /** Last FrameHeader revision counters synced by `readUiState()` (-1 until first sync). */
   lastLocaleRev = -1;
   lastViewportRev = -1;
-  lastLayoutRev = -1;
   private readonly useFrameHeaderGate: boolean;
   errors: string[] = [];
   /**
@@ -125,8 +123,6 @@ export class Renderer {
   readonly locale = createSignal("");
   /** Current UI viewport, updated only when wire bytes change. */
   readonly viewport = createSignal<Viewport | null>(null, { equals: false });
-  /** Current resolved declarative UI layout, updated only when wire bytes change. */
-  readonly layout = createSignal<UiLayout | null>(null, { equals: false });
 
   private readonly transport: Transport;
   readonly world: World;
@@ -147,12 +143,6 @@ export class Renderer {
     if (bytesEqual(this.viewportBytes, bytes)) return;
     this.viewportBytes = bytes;
     this.viewport.set(decode(bytes));
-  }
-
-  syncLayout(bytes: Uint8Array, decode: (b: Uint8Array) => UiLayout): void {
-    if (bytesEqual(this.layoutBytes, bytes)) return;
-    this.layoutBytes = bytes;
-    this.layout.set(decode(bytes));
   }
 
   /** Whether ops were written since the last flush. */
@@ -271,10 +261,8 @@ export class Renderer {
     this.errors.length = 0;
     this.ops.length = 0;
     this.viewportBytes = null;
-    this.layoutBytes = null;
     this.lastLocaleRev = -1;
     this.lastViewportRev = -1;
-    this.lastLayoutRev = -1;
   }
   private forget(id: number): void {
     for (const kid of this.kids.get(id) ?? []) this.forget(kid);

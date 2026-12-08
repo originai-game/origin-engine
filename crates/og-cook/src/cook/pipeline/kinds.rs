@@ -164,8 +164,6 @@ pub(crate) static SYSTEMS: &[&[&KindDef]] = &[
     tilemap::KINDS,
     rig2d::KINDS,
     flipbook::KINDS,
-    ui_packs::KINDS,
-    ui_layouts::KINDS,
     video::KINDS,
     texture_array::KINDS,
     font::KINDS,

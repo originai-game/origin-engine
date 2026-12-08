@@ -43,7 +43,6 @@ mod skin;
 #[path = "template/stories.rs"]
 mod stories;
 #[path = "template/styles.rs"]
-mod styles;
 #[path = "template/tables.rs"]
 mod tables;
 #[path = "template/tilesets.rs"]

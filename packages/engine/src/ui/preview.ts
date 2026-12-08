@@ -61,8 +61,6 @@ export interface UiPreview {
   attach(canvas: OffscreenCanvas): Promise<Result<void>>;
   surface(surface: UiPreviewSurface): void;
   settings(settings: UiPreviewSettings): void;
-  /** A cooked style pack's data over the default pack; null for the default alone. */
-  pack(bytes: Uint8Array | null): Result<void>;
   /** A font file texts draw from, in the order given. */
   font(bytes: Uint8Array): Result<void>;
   /** Loads a cooked icon atlas (`fontBytes` + `cellsBin`) for `<Icon>` rendering. */
@@ -102,7 +100,6 @@ interface Glue {
   og_ui_preview_attach(canvas: OffscreenCanvas): Promise<Uint8Array>;
   og_ui_preview_surface(width: number, height: number, dpr: number, top: number, right: number, bottom: number, left: number): void;
   og_ui_preview_settings(highContrast: boolean, reducedMotion: boolean, coarsePointer: boolean, textScale: number, rtl: boolean, language: string): void;
-  og_ui_preview_pack(bytes?: Uint8Array | null): Uint8Array;
   og_ui_preview_font(bytes: Uint8Array): Uint8Array;
   og_ui_preview_icon_atlas(fontBytes: Uint8Array, cellsBin: Uint8Array): Uint8Array;
   og_ui_preview_texture(name: string, handle: bigint, width: number, height: number, rgba: Uint8Array): Uint8Array;
@@ -111,7 +108,6 @@ interface Glue {
   og_ui_preview_composition(preedit?: string | null): void;
   og_ui_preview_patch(bytes: Uint8Array): Uint8Array;
   og_ui_preview_viewport(): Uint8Array;
-  og_ui_preview_layout(): Uint8Array;
   og_ui_preview_locale(): Uint8Array;
   og_ui_preview_bundle(manifest: Uint8Array): Uint8Array;
   og_ui_preview_strings(id: string, bytes: Uint8Array): Uint8Array;
@@ -142,7 +138,6 @@ export async function loadUiPreview(wasm?: UiPreviewWasm): Promise<UiPreview> {
   bindUiHost("UI preview", {
     og_engine_ui_patch: (_world: number, bytes: Uint8Array) => glue.og_ui_preview_patch(bytes),
     og_ui_viewport: () => glue.og_ui_preview_viewport(),
-    og_ui_layout: () => glue.og_ui_preview_layout(),
     og_i18n_locale: () => glue.og_ui_preview_locale(),
     og_i18n_t: (_world: number, key: string, args?: Uint8Array | null) => glue.og_ui_preview_t(key, args),
     og_i18n_has: (_world: number, key: string) => glue.og_ui_preview_has(key),
@@ -177,7 +172,6 @@ export async function loadUiPreview(wasm?: UiPreviewWasm): Promise<UiPreview> {
       glue.og_ui_preview_settings(settings.highContrast, settings.reducedMotion, settings.coarsePointer, settings.textScale, settings.rtl, settings.language);
       sync();
     },
-    pack: (bytes) => decodeWire<Result<void>>(glue.og_ui_preview_pack(bytes)),
     font: (bytes) => decodeWire<Result<void>>(glue.og_ui_preview_font(bytes)),
     iconAtlas: (fontBytes, cellsBin) => decodeWire<Result<void>>(glue.og_ui_preview_icon_atlas(fontBytes, cellsBin)),
     texture: (name, handle, width, height, rgba) =>

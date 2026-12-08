@@ -95,8 +95,6 @@ pub struct UiDesc {
     pub fallbackFonts: List<Font>,
     /// Standard or high contrast. The page's prefers-contrast: more takes high contrast too (Viewport.highContrast).
     pub contrast: Contrast,
-    /// The seed colours the whole palette is derived from, over the style's (docs/ui.md §3.1): a faction's or the time of day's, given again at run time to restyle the whole UI. Given whole: a seed left out takes the style's. null keeps the style's seeds.
-    pub seeds: Option<UiSeeds>,
     /// Transitions only fade; sheens stop. The page's prefers-reduced-motion turns it on too (Viewport.reducedMotion).
     pub reducedMotion: bool,
     /// The player's text size (a settings screen's slider): every text size and leading is multiplied by it and the layout grows around the text, never clipping it. 1 is the style's sizes, 1.5 the largest (a larger one lays out at 1.5).
@@ -125,216 +123,8 @@ pub struct UiDesc {
     pub icons: Option<IconAtlasDesc>,
     /// Pictures rich text draws inline by name ([img=<name>]): a portrait in a line of dialogue, an item's art in a tooltip. Any texture, not only the icon atlas's cells; each one em tall at its aspect, in its own colours.
     pub images: List<UiInlineImage>,
-    /// A UI style from og.load.style: its palette, radii, type ramp, fonts, icons, slots, motion and sounds replace the default style (fonts, icons and a primary colour given here still win); null is the default style, the design language the engine shares with origin-agent.
-    pub style: Option<Style>,
-    /// A UI layout from og.load.layout: declarative screen arrangements, HUD docking slots, touch clearance, ultrawide cap, density and breakpoint overrides laid over the style's layout and engine defaults; null clears back to the style's layout.
-    pub layout: Option<Layout>,
-    /// Sounds for UI events (they win over the style's).
+    /// Sounds for UI events (they win over the defaults).
     pub sounds: Option<UiSounds>,
-}
-
-/// Target control and spacing density resolved from the active UI layout and style pack.
-pub enum UiDensity {
-    /// Follow the viewport and pointer class.
-    auto,
-    /// Tighter control heights and margins.
-    compact,
-    /// Generous spacing for menus and desktop reading.
-    comfortable,
-    /// 44-point touch-friendly hit targets.
-    touch,
-    /// Gamepad-oriented generous spacing.
-    pad,
-}
-
-/// Semantic docking region inside a HudStage or anchor for a HudRegion.
-pub enum UiHudZone {
-    /// Top-leading corner of the HUD band.
-    #[og::name("top-start")]
-    topStart,
-    /// Top-centre edge of the HUD band.
-    #[og::name("top-center")]
-    topCenter,
-    /// Top-trailing corner of the HUD band.
-    #[og::name("top-end")]
-    topEnd,
-    /// Middle-leading edge of the HUD band.
-    #[og::name("center-start")]
-    centerStart,
-    /// Centre of the HUD band (interaction prompts, crosshairs).
-    center,
-    /// Middle-trailing edge of the HUD band.
-    #[og::name("center-end")]
-    centerEnd,
-    /// Bottom-leading corner of the HUD band.
-    #[og::name("bottom-start")]
-    bottomStart,
-    /// Bottom-centre edge of the HUD band.
-    #[og::name("bottom-center")]
-    bottomCenter,
-    /// Bottom-trailing corner of the HUD band.
-    #[og::name("bottom-end")]
-    bottomEnd,
-    /// Free-floating layer inside the HUD band.
-    floating,
-}
-
-/// How bottom HUD slots clear on-screen touch controls on coarse-pointer surfaces.
-pub enum UiTouchClearance {
-    /// Bottom corner slots sit in a dedicated row above the touch band.
-    stack,
-    /// Bottom slots gain extra bottom padding above the touch band.
-    inset,
-    /// Touch controls overlay without shifting bottom HUD slots.
-    overlay,
-}
-
-/// Cross-axis alignment inside a HUD zone or screen region.
-pub enum UiLayoutAlign {
-    /// Align to the leading edge.
-    start,
-    /// Centre along the cross axis.
-    center,
-    /// Align to the trailing edge.
-    end,
-    /// Stretch to fill the cross axis.
-    stretch,
-}
-
-/// Stacking direction inside a HUD slot or zone.
-pub enum UiFlowDirection {
-    /// Lay children out horizontally.
-    row,
-    /// Stack children vertically.
-    column,
-}
-
-/// Spatial arrangement of a ScreenStage.
-pub enum UiScreenArrangement {
-    /// Leading rail anchored to the start edge with optional trailing aside.
-    #[og::name("rail-start")]
-    railStart,
-    /// Trailing rail anchored to the end edge with optional leading aside.
-    #[og::name("rail-end")]
-    railEnd,
-    /// Centred single column bounded by measure.
-    center,
-    /// Two-column split (main and aside).
-    split,
-    /// Bottom-anchored stack (portrait menus, loading footers).
-    #[og::name("bottom-stack")]
-    bottomStack,
-    /// Full-width bottom sheet anchored to the bottom edge.
-    sheet,
-}
-
-/// Primary column width cap for a ScreenStage.
-pub enum UiLayoutMeasure {
-    /// Extra-narrow rail (about 20 rem).
-    xs,
-    /// Narrow rail (about 26 rem).
-    sm,
-    /// Medium column (about 34 rem).
-    md,
-    /// Wide column (about 48 rem).
-    lg,
-    /// Extra-wide stage (about 64 rem).
-    xl,
-    /// Full HUD band width.
-    full,
-}
-
-/// Resolved placement and presentation rules for one named HUD slot at the active breakpoint.
-pub struct UiHudSlot {
-    /// Semantic docking zone.
-    pub zone: UiHudZone,
-    /// Ordering inside the docking zone (ascending).
-    pub order: i32,
-    /// Gap between items inside the slot, in CSS px.
-    #[og::unit(cssPx)]
-    pub gap: f32,
-    /// Cross-axis alignment.
-    pub align: UiLayoutAlign,
-    /// Stacking direction.
-    pub direction: UiFlowDirection,
-    /// Compact presentation requested for the active breakpoint.
-    pub compact: bool,
-    /// Uniform visual scale multiplier.
-    pub scale: f32,
-    /// Opacity multiplier, 0 to 1.
-    pub opacity: f32,
-    /// Whether the slot is hidden at the active breakpoint.
-    pub hidden: bool,
-}
-
-/// Resolved HUD band topology at the active breakpoint.
-pub struct UiHudLayout {
-    /// Maximum HUD aspect ratio on ultrawide screens; 0 disables capping.
-    pub maxAspect: f32,
-    /// Outer safe margin inside the HUD band, in CSS px.
-    #[og::unit(cssPx)]
-    pub margin: f32,
-    /// Default gap between HUD items, in CSS px.
-    #[og::unit(cssPx)]
-    pub gap: f32,
-    /// How bottom HUD slots clear on-screen touch controls.
-    pub touchClearance: UiTouchClearance,
-    /// Resolved named HUD slots (`vitals`, `minimap`, `abilities`, `ammo`, …).
-    pub slots: Map<UiHudSlot>,
-}
-
-/// Resolved ScreenStage layout rule for one screen role at the active breakpoint.
-pub struct UiScreenRule {
-    /// Spatial arrangement.
-    pub arrangement: UiScreenArrangement,
-    /// Width cap for the primary content column.
-    pub measure: UiLayoutMeasure,
-    /// Stage outer padding, in CSS px.
-    #[og::unit(cssPx)]
-    pub padding: f32,
-    /// Gap between stage sections, in CSS px.
-    #[og::unit(cssPx)]
-    pub gap: f32,
-    /// Whether the secondary aside rail is shown at the active breakpoint.
-    pub showAside: bool,
-    /// Whether the in-flow footer bar is shown at the active breakpoint.
-    pub showFooter: bool,
-}
-
-/// Resolved declarative UI layout for the active viewport size class (engine defaults → active style pack's layout → configured layout).
-pub struct UiLayout {
-    /// Active layout asset ID, or empty for engine/pack defaults.
-    pub id: String,
-    /// Resolved control and spacing density.
-    pub density: UiDensity,
-    /// Resolved HUD topology and docking slots.
-    pub hud: UiHudLayout,
-    /// Resolved screen stage rules by screen role (`main-menu`, `pause`, `settings`, …).
-    pub screens: Map<UiScreenRule>,
-}
-
-/// The colours a UI palette is derived from (packages/design/tokens/seed.css): every ground, ink, accent, state, status and team colour follows them, the palette keeping its text and team inks at 4.5:1, its focus ring and rims at 3:1 and teams 1 to 6 apart under every colour vision whatever they are. Each a linear RGB colour (`color.fromHex(0xc8102e)` for a hex or CSS colour); a seed left out or null takes the style's.
-#[og::aliases(
-    "seed colour, brand colour, accent colour, palette, retint, faction colour, primary colour"
-)]
-#[og::desc]
-pub struct UiSeeds {
-    /// The brand: the primary fill, its hover and pressed tones, its soft wash and the ink on it.
-    pub primary: Option<Color>,
-    /// The second accent: the highlight ink (emphasised text, a badge, the current tab), the accent role and the focus ring. The style's, which by default follows primary.
-    pub accent: Option<Color>,
-    /// The tint of the grounds, surfaces, lines, fills and inks: its hue, its chroma up to 0.04 (OKLCH). The style's, which by default is primary's hue at chroma up to 0.012.
-    pub neutral: Option<Color>,
-    /// The danger hue (errors, damage, a destructive button).
-    pub danger: Option<Color>,
-    /// The warning hue.
-    pub warn: Option<Color>,
-    /// The success hue (the ok state, healing).
-    pub success: Option<Color>,
-    /// The information hue.
-    pub info: Option<Color>,
-    /// Picks the first team (`--team1` to `--team8`): of six colours every colour vision tells apart (vermilion, yellow, bluish green, blue, violet, reddish purple), the one nearest its hue; teams 2 to 6 follow in Okabe-Ito order, 7 and 8 are fixed.
-    pub team: Option<Color>,
 }
 
 /// Sounds the UI plays through og-audio (the ui bus) on its events; null is silent.
@@ -374,8 +164,6 @@ pub struct UiTheme {
     pub blur: Map<f32>,
     /// The motion durations by name (instant, fast, base, slow, spring, bounce, …: `--motion-duration-*`), in milliseconds.
     pub durations: Map<f32>,
-    /// The configured style's name; empty for the default style.
-    pub style: String,
     /// The variant in effect: high when the game asked for it or the page prefers more contrast.
     pub contrast: Contrast,
     /// Transitions only fade: the game asked for it or the page prefers reduced motion. A game's own animations read it to keep their state changes and drop their movement.
@@ -409,18 +197,11 @@ pub fn viewport(
 ) -> Viewport {
 }
 
-/// The style values the UI draws with.
+/// The built-in UI design token values and active accessibility settings.
 pub fn theme(
     /// The world.
     world: World,
 ) -> UiTheme {
-}
-
-/// The resolved UI layout (screen arrangements, HUD docking slots, touch clearance, density) for this tick's viewport.
-pub fn layout(
-    /// The world.
-    world: World,
-) -> UiLayout {
 }
 
 /// A named attribute range in plain text for presentation stores and rich text. Offsets count Unicode scalar values, not UTF-8 bytes, JavaScript UTF-16 code units or grapheme clusters. Unknown names and properties remain game data. A character span may cover the complete Speaker: prefix, including its separator. Text is never reinterpreted as markup.
@@ -581,11 +362,8 @@ pub fn seconds() -> f64 {}
 /// The writing direction of the frame being built, `ltr` or `rtl` (og.i18n's locale sets it): code that draws its own arrows, chevrons or progress along a line mirrors them by it; layout mirrors rows and insets itself.
 pub fn frameDirection() -> String {}
 
-/// The style values of the frame being built: og.ui.theme without the world, for code that only builds UI (the components and patterns).
+/// The built-in UI design token values and active accessibility settings of the frame being built.
 pub fn frameTheme() -> UiTheme {}
-
-/// The resolved UI layout of the frame being built: og.ui.layout without the world, for ScreenStage, HudStage and layout hooks.
-pub fn frameLayout() -> UiLayout {}
 
 /// A pad's virtual cursor (docs/ui.md §2.1). The zero value moves at 900 units a second, takes a quarter second from a fine start to full speed, has a half-strength magnet and scrolls 1200 units a second.
 #[og::desc]

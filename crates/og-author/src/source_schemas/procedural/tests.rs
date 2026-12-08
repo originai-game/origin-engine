@@ -261,20 +261,7 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
         "preserve": {"$ogRef": "base/field/cliffs"}, "tile": 16,
         "layers": [{"albedo": {"$ogRef": "base/texture/rock"}, "roughness": 0.4, "normalStrength": 2.3}]
     });
-    let theme = json!({
-        "about": "Cold brass", "extends": {"$ogRef": "base/theme/common"},
-        "density": "compact", "type": "editorial", "shape": "cut",
-        "color": {"source": "oklch(0.7 0.2 25)", "tone": "dark", "neutralChroma": 0.06},
-        "pack": {
-            "tone": "dark", "variants": {"Button.plate": "px-3"},
-            "theme": {"duration": {"flash": 160}, "colors": {"accent": "#aa7711"}},
-            "fonts": [{"$ogRef": "base/font/display"}]
-        }
-    });
-    let fixtures = [
-        ("terrain", "TerrainInput", terrain),
-        ("theme", "ThemeInput", theme),
-    ];
+    let fixtures = [("terrain", "TerrainInput", terrain)];
     let mut declarations = String::new();
     for (kind, name, value) in &fixtures {
         (source_schemas::get(kind).unwrap().schema)()
@@ -312,9 +299,6 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
         panic!("the second edit flattens")
     };
     assert_eq!((flatten.strength, flatten.height), (1.0, None));
-    let decoded = ThemeInput::schema().decode(fixtures[1].2.clone()).unwrap();
-    assert_eq!(decoded.typeface.as_deref(), Some("editorial"));
-    assert_eq!(decoded.pack.unwrap().fonts[0].id, "base/font/display");
 
     for (name, value) in [
         (
@@ -360,15 +344,6 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
             "/generate/stages/5/edits/1",
             json!({"kind": "flatten", "strength": 1.5}),
         ),
-        ("theme", "/pack", json!("{\"tone\":\"dark\"}")),
-        (
-            "theme",
-            "/pack",
-            json!({"theme": {"duration": {"flash": "fast"}}}),
-        ),
-        ("theme", "/color", json!({"tone": "auto"})),
-        ("theme", "/color/neutralChroma", json!(0.5)),
-        ("theme", "/extends", json!(12)),
     ] {
         let mut invalid = fixtures.iter().find(|f| f.0 == kind).unwrap().2.clone();
         *invalid.pointer_mut(pointer).unwrap() = wrong;
@@ -380,19 +355,12 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
         );
     }
     declarations.push_str(r#"
-const recipe: ThemeInput = { shape: "round", color: { tone: "light", neutralChroma: 0.07 } };
-// @ts-expect-error A recipe states its surfaces in pack.variants; it picks no material.
-const badThemeMaterial: ThemeInput = { material: "plastic" };
-// @ts-expect-error A recipe extends another recipe of its project by ref; the engine ships none to name.
-const builtinTheme: ThemeInput = { extends: "@themes/candy" };
 // @ts-expect-error A heightfield is structured data, not an embedded script path.
 const badTerrainSource: TerrainInput = { source: { kind: "heightfield", field: "generate.ts" } };
 // @ts-expect-error Geometry comes from the shared model schema, not arbitrary mesh JSON.
 const badTerrainStamp: TerrainInput = { generate: {}, edits: [{ kind: "stamp", geometry: { kind: "boxGeometry", desc: { width: "3" } } }] };
 // @ts-expect-error Reflected placements retain fixed tuple lengths.
 const badTerrainTransform: TerrainInput = { generate: {}, edits: [{ kind: "stamp", geometry: { kind: "boxGeometry", desc: {} }, transform: { position: [1, 2] } }] };
-// @ts-expect-error Pack numerical scales retain E2's input type.
-const badThemePack: ThemeInput = { pack: { theme: { duration: { flash: "fast" } } } };
 // @ts-expect-error Nested author data is readonly.
 validTerrainInput.generate.seed = 2;
 "#);

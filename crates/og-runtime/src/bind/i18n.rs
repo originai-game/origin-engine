@@ -28,8 +28,6 @@ pub(crate) struct State {
     /// Pack faces of the chain still being fetched (the web reads a pack's
     /// faces on demand, not at boot): the chain is applied again as they land.
     pending: Vec<String>,
-    /// The style pack's faces still being fetched, likewise.
-    styling: Vec<String>,
     /// The packs' ICU word dictionaries still being fetched, by dictionary
     /// and output id (the web reads them after the boot): each is installed
     /// as it lands, and text is laid out again with it.
@@ -263,29 +261,11 @@ pub(crate) fn apply(eng: &Engine) -> Result<(), String> {
         }
     }
     faces.splice(0..0, lead);
-    // The style pack's files, in its order, by the same rule: one still
-    // being fetched joins when it lands, and text draws from the next
-    // face meanwhile.
-    let (mut style, mut styling) = (Vec::new(), Vec::new());
-    for p in crate::present::faces::style_files(eng) {
-        if eng
-            .assets
-            .borrow()
-            .pending(og_bundle::runtime::asset_id(&p))
-        {
-            styling.push(p);
-            continue;
-        }
-        style.push(
-            crate::world::assets::load_font(eng, &p).map_err(|e| format!("font '{p}': {e}"))?,
-        );
-    }
     with(eng.id, |s| {
         s.fonts = drawn;
         s.pending = pending;
-        s.styling = styling;
     });
-    crate::present::faces::configure(eng, &style, &faces);
+    crate::present::faces::configure(eng, &faces);
     Ok(())
 }
 
@@ -294,15 +274,7 @@ pub(crate) fn apply(eng: &Engine) -> Result<(), String> {
 /// draws in them with no call of its own. Cheap after the first time.
 pub(crate) fn ensure_packs(eng: &Engine) {
     install_words(eng);
-    if let Some(waiting) = with(eng.id, |s| {
-        s.packs.as_ref().map(|_| {
-            s.pending
-                .iter()
-                .chain(&s.styling)
-                .cloned()
-                .collect::<Vec<_>>()
-        })
-    }) {
+    if let Some(waiting) = with(eng.id, |s| s.packs.as_ref().map(|_| s.pending.clone())) {
         // A pack face fetched since: the chain takes it.
         let landed = {
             let assets = eng.assets.borrow();
@@ -432,38 +404,7 @@ fn install_words(eng: &Engine) {
 /// installed pack not yet in the chain covers load that pack (the
 /// locale's CJK forms first) and are answered as drawn from next frame;
 /// the rest are returned, still missing.
-pub(crate) fn resolve_missing(eng: &Engine, mut missing: Vec<char>) -> Vec<char> {
-    // Only the active style can supply a fallback. Its tiny cmap metadata
-    // is resident with the layer; the face's bytes are not requested until
-    // a character actually needs them.
-    let style = eng
-        .state
-        .borrow()
-        .ui_desc
-        .style
-        .and_then(|h| crate::world::assets::index_of(h as f64));
-    let mut style_added = false;
-    if let Some(i) = style {
-        let mut assets = eng.assets.borrow_mut();
-        if let Some(style) = assets.styles.get_mut(i) {
-            let mut fresh = BTreeSet::new();
-            missing.retain(|c| {
-                if let Some(font) = style.fallback_fonts.iter().find(|f| {
-                    !style.files.contains(&f.id)
-                        && f.coverage.iter().any(|r| r.contains(&(*c as u32)))
-                }) {
-                    fresh.insert(font.id.clone());
-                    return false;
-                }
-                true
-            });
-            style_added = !fresh.is_empty();
-            style.files.extend(fresh);
-        }
-    }
-    if style_added && let Err(e) = apply(eng) {
-        note(eng.id, format!("style fonts: {e}"));
-    }
+pub(crate) fn resolve_missing(eng: &Engine, missing: Vec<char>) -> Vec<char> {
     let locale = language(eng.id);
     let (out, added) = with(eng.id, |s| {
         let Some(packs) = s.packs.as_deref().filter(|p| !p.is_empty()) else {
@@ -504,7 +445,7 @@ pub(crate) fn resolve_missing(eng: &Engine, mut missing: Vec<char>) -> Vec<char>
 pub(crate) fn resolve_missing_chars(eng: &Engine, missing: Vec<char>) -> Vec<char> {
     let left = resolve_missing(eng, missing);
     // A face still being fetched may have the rest: none is missing yet.
-    if with(eng.id, |s| !s.pending.is_empty() || !s.styling.is_empty()) {
+    if with(eng.id, |s| !s.pending.is_empty()) {
         return Vec::new();
     }
     left
@@ -546,7 +487,7 @@ pub fn fonts_pending() -> u32 {
         .map(|&id| {
             with(id, |s| {
                 if !s.missed.is_empty() {
-                    (s.pending.len() + s.styling.len()) as u32
+                    s.pending.len() as u32
                 } else {
                     0
                 }

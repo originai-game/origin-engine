@@ -9,7 +9,6 @@ import type { AnyComponent, AnyResource, Entity, World } from "@origingame/engin
 import { encodeUiPatchReply } from "../src/generated/ui-wire.ts";
 import {
   FH_FLAGS,
-  FH_LAYOUT_REV,
   FH_LOCALE_REV,
   FH_MAGIC_VERSION,
   FH_VIEWPORT_REV,
@@ -59,7 +58,6 @@ function createMockEnv(worldId: number): MockEnv {
   words[FH_MAGIC_VERSION] = FRAME_HEADER_MAGIC_VERSION;
   words[FH_LOCALE_REV] = 1;
   words[FH_VIEWPORT_REV] = 1;
-  words[FH_LAYOUT_REV] = 1;
   words[FH_WORLD_CHANGE_REV] = 0;
 
   const viewportWire = encodeWire({
@@ -67,10 +65,6 @@ function createMockEnv(worldId: number): MockEnv {
     safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
     breakpoint: "desktop",
     hudBand: { x: 0, y: 0, width: 1280, height: 720 },
-  });
-  const layoutWire = encodeWire({
-    id: "default", breakpoint: "desktop", ultrawide: false,
-    hud: { gap: 8, slots: {} }, screens: {},
   });
   const localeWire = encodeWire({
     requested: "en", active: "en", direction: "ltr",
@@ -80,7 +74,6 @@ function createMockEnv(worldId: number): MockEnv {
   const abiImpl: Record<string, (...args: unknown[]) => unknown> = {
     og_engine_ui_patch: () => EMPTY_REPLY,
     og_ui_viewport: () => viewportWire,
-    og_ui_layout: () => layoutWire,
     og_i18n_locale: () => localeWire,
   };
   const abiProxy = new Proxy(abiImpl, {

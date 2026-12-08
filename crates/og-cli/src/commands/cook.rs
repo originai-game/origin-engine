@@ -198,13 +198,6 @@ fn selected_cook(
     let mut options = options(root, threads, false, code_graph(root)?)?.with_fast(fast);
     options.pack = pack.map(str::to_owned);
     options.ui_only = ui_only;
-    if ui_only {
-        options.code.ids.extend(
-            og_cook::cook::ui_layouts::builtin_slugs()
-                .into_iter()
-                .map(|s| format!("@layouts/{s}")),
-        );
-    }
     checked_cook(root, &options)
 }
 

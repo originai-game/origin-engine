@@ -8,7 +8,7 @@
 use crate::host::wire;
 use og_ui::pack::Pack;
 use og_ui::tree::Tree;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -28,16 +28,10 @@ pub(crate) struct Spans {
 }
 
 pub(crate) struct Ui {
-    /// The style pack the resolver lays over the defaults (its id), if any.
-    pack: Option<String>,
-    /// The composed declarative UI layout active on this tree (engine defaults
-    /// → active style pack → configured `UiDesc.layout`), refreshed on resolve.
-    layout: og_ui::layout::Layout,
     tree: Option<Tree>,
     /// What the tree's class resolver was made for ([`Ui::sized`]): the
-    /// pack, the layout, the seeds ([`configured_seeds`]),
-    /// high contrast, the UI box's size class and its exact size when a class
-    /// reads it.
+    /// font roles, high contrast, the UI box's size class and its exact size
+    /// when a class reads it.
     resolved: Option<Resolved>,
     /// Whether a class the resolver resolved reads the window's exact size
     /// (`w-screen`, `h-[16vh]`): then every resize resolves again.
@@ -49,11 +43,10 @@ pub(crate) struct Ui {
     dynamic_widths: Rc<RefCell<Vec<f32>>>,
     /// Dynamic `@container` query width thresholds shared with the tree.
     container_widths: Rc<RefCell<Vec<f32>>>,
-    /// The pack images' texture slots by `src`, and the style and
-    /// configured sounds (UiDesc.sounds) they and the sound table were
-    /// loaded for ([`pack_images`]).
+    /// The default pack images' texture slots by `src`, and the configured
+    /// sounds (UiDesc.sounds) they and the sound table were loaded for ([`pack_images`]).
     images: BTreeMap<String, u32>,
-    images_for: Option<(Option<String>, Option<wire::UiSounds>)>,
+    images_for: Option<Option<wire::UiSounds>>,
     /// The pack's glyph art (its `icons`), texture slots by og-input's
     /// glyph name (`xbox.a`, `key.keye`), loaded with its images.
     icons: BTreeMap<String, u32>,
@@ -146,10 +139,7 @@ pub(crate) use checkpoint::{
 };
 pub use probe::CheckPaint;
 use style::{Resolved, TextureSize};
-pub(crate) use style::{
-    active_layout, configured_seeds, durations, glyph_of, layout_id, pack_compiled_theme,
-    pack_images, pack_layer, style_id,
-};
+pub(crate) use style::{durations, glyph_of, pack_compiled_theme, pack_images};
 
 /// Engine `engine`'s UI frame, as og.ui.begin recorded it last; the
 /// default without the engine.
@@ -166,18 +156,16 @@ fn layout_settings(
     engine: u32,
     frame: &crate::bind::modules::UiFrame,
     text_scale: f32,
-    layout: &og_ui::layout::Layout,
 ) {
     let v = frame.viewport();
     tree.resize(v.width, v.height);
     let safe = v.env_insets();
-    let max_aspect = layout.hud.max_aspect.unwrap_or(og_ui_model::HUD_MAX_ASPECT);
-    let hud = v.hud_insets(max_aspect);
+    let hud = v.hud_insets(og_ui_model::HUD_MAX_ASPECT);
     tree.set_insets(
         [safe.top, safe.right, safe.bottom, safe.left],
         [hud.top, hud.right, hud.bottom, hud.left],
     );
-    tree.set_density(layout.density.and_then(|d| d.as_token()));
+    tree.set_density(None);
     let dpr = if frame.css.dpr > 0.0 {
         frame.css.dpr
     } else {
@@ -199,11 +187,7 @@ fn settings_of(engine: u32) -> crate::bind::modules::UiSettings {
             let f = eng.state.borrow().ui_frame.clone();
             crate::bind::modules::settings(&eng, &f.css, f.unit)
         }
-        Err(_) => crate::bind::modules::UiSettings::of(
-            &wire::UiDesc::default(),
-            String::new(),
-            (false, false),
-        ),
+        Err(_) => crate::bind::modules::UiSettings::of(&wire::UiDesc::default(), (false, false)),
     }
 }
 
@@ -219,8 +203,6 @@ impl Ui {
 
     pub(crate) fn new() -> Ui {
         Ui {
-            pack: None,
-            layout: og_ui::layout::Layout::builtin_default(),
             tree: None,
             resolved: None,
             sized: Rc::default(),
@@ -297,9 +279,6 @@ impl Ui {
             super::ui_draw::resolve_material(&materials.borrow(), text)
         }));
         self.tree = Some(tree);
-        // Before the first op batch, so its records are the pack's from
-        // its first frame.
-        self.pack = style_id(engine);
         self.resolved = None;
         self.resolve(engine);
         // A new arena: the mirror is sent its whole tree again.
@@ -320,15 +299,13 @@ impl Ui {
         faces: &mut super::faces::Faces,
     ) -> og_api::wire::UiPatchReply {
         let settings = settings_of(engine);
-        self.pack = style_id(engine);
         self.build(engine, &crate::author::probe::now_ms);
         self.resolve(engine);
-        let layout = &self.layout;
         let tree = self.tree.as_mut().expect("built above");
         match tree.apply(ops) {
             Ok(()) => {
                 if tree.has_layout_listeners() {
-                    layout_settings(tree, engine, &frame_of(engine), settings.text_scale, layout);
+                    layout_settings(tree, engine, &frame_of(engine), settings.text_scale);
                     tree.measure(&mut faces.collection);
                 }
                 og_api::wire::UiPatchReply {
@@ -500,9 +477,6 @@ impl Ui {
         self.time = time as f32;
         let mut warnings = std::mem::take(&mut self.held);
         let settings = settings_of(engine);
-        // The game's pack over the defaults: a switch resolves every
-        // node's classes again ([`Ui::resolve`]).
-        self.pack = style_id(engine);
         // A timeline's transition covers the frame with no UI mounted too:
         // an empty tree draws it.
         let cover = self.cover.take();
@@ -551,7 +525,7 @@ impl Ui {
             tree.repaint_images();
         }
         let v = frame.viewport();
-        layout_settings(tree, engine, &frame, settings.text_scale, &self.layout);
+        layout_settings(tree, engine, &frame, settings.text_scale);
         tree.set_time(time, settings.reduced_motion);
         // The `<Effect>` nodes step to the tick's number, and one that
         // waits for what it plays reads it from the loaded ones
@@ -1088,7 +1062,6 @@ pub(crate) fn apply_command_slice(
         } = &mut *rs;
         let next = ui.get_or_insert_with(|| Box::new(Ui::new()));
         next.sync_materials(ui_draw, scene);
-        next.pack = style_id(world);
         next.build(world, &crate::author::probe::now_ms);
         next.resolve(world);
         let tree = next.tree.as_mut().expect("built above");

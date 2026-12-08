@@ -3,13 +3,13 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, wri
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lookForms } from "./creation.ts";
-import { CREATION_CHOICES, FILM_GENRE, FORM_VIEWS, formOf, genrePointers, inferCreationChoices, parseCreationInput, profileOf, readStringTables, UI_STYLES } from "./knowledge.ts";
+import { CREATION_CHOICES, FILM_GENRE, FORM_VIEWS, formOf, genrePointers, inferCreationChoices, parseCreationInput, profileOf, readStringTables } from "./knowledge.ts";
 import type { CreationChoices, CreationInput, GenrePointers, View } from "./knowledge.ts";
 import { fontPackFor } from "./languages.ts";
 import type { FontPackLanguages } from "./languages.ts";
 
-export { CREATION_CHOICES, CREATION_FIELDS, creationSchema, defaultView, FILM_GENRE, FORM_VIEWS, formOf, GENRE_GUIDES, GENRE_VIEWS, genrePointers, inferCreationChoices, parseCreationInput, UI_STYLE_LABELS, UI_STYLES } from "./knowledge.ts";
-export type { CreationChoices, CreationInput, Form, Genre, GenreGuide, GenreNeed, GenrePointerNeed, GenrePointers, UiStyle, View } from "./knowledge.ts";
+export { CREATION_CHOICES, CREATION_FIELDS, creationSchema, defaultView, FILM_GENRE, FORM_VIEWS, formOf, GENRE_GUIDES, GENRE_VIEWS, genrePointers, inferCreationChoices, parseCreationInput } from "./knowledge.ts";
+export type { CreationChoices, CreationInput, Form, Genre, GenreGuide, GenreNeed, GenrePointerNeed, GenrePointers, View } from "./knowledge.ts";
 export { creationCompat, creationDocument, lookForms, previewSlots } from "./creation.ts";
 export type { CreationCompat, CreationDocument, PreviewFile, PreviewSlot } from "./creation.ts";
 export { canonicalTag, fontPackFor, isRtl, localeScript } from "./languages.ts";
@@ -54,12 +54,6 @@ export interface Style {
   readonly descriptor: string;
   readonly premise: Readonly<Record<string, string>>;
   readonly look: { readonly presetReady: boolean; readonly support: string; readonly profiles: readonly Profile[]; readonly views: readonly string[]; readonly mood: string; readonly missing: readonly string[] };
-  /** The default shipped UI Style Kit slug paired with this look (`@styles/<uiStyle>`). */
-  readonly uiStyle?: string;
-  /** The paired UI surface tone (`dark` or `light`). */
-  readonly uiTone?: "dark" | "light";
-  /** The seed colours a game created in this style gives its UI (project.ts's `ui.seeds`). */
-  readonly uiSeeds?: Readonly<Record<string, string>>;
   readonly preview?: string;
   readonly variants?: readonly { readonly name: string; readonly title: string; readonly descriptor: string; readonly mood: string }[];
 }
@@ -294,16 +288,8 @@ export function createProject(options: CreateOptions): Created {
     read(english.entries);
     const isSimplifiedZh = /^zh(?:$|[-_])/i.test(locale) && !/(?:^|[-_])(hant|tw|hk|mo)(?:$|[-_])/i.test(locale);
     for (const table of [
-      "components/system/settings", "components/system/save-load", "components/system/loading",
-      "components/system/controls", "components/system/credits",
-      "components/flow/flow-screen", "components/flow/flow-choices", "components/flow/flow-chart",
-      "components/flow/flow-chapters", "components/flow/flow-gallery",
-      "components/panels/node-graph",
-      "components/hud/touch-controls", "components/hud/stat-bar", "components/hud/ammo-counter",
-      "components/hud/crosshair", "components/hud/quest-tracker", "components/hud/combo",
-      "components/panels/inventory-panel", "components/panels/inventory-parts", "components/panels/conversation",
-      "components/world/world", "components/world/minimap-view",
-      "components/base/notification", "controls/dialog", "controls/field",
+      "controls/dialog", "controls/field", "controls/select",
+      "controls/switch", "controls/tabs", "controls/viewport-3d",
     ]) {
       const en = builtinTables.find(t => t.path === `${table}.en.strings.ts`);
       if (!en) throw new Error(`no built-in ${table} English table`);
@@ -323,18 +309,7 @@ export function createProject(options: CreateOptions): Created {
     writeFileSync(join(dir, look), `import { file } from "@origingame/engine/author";\nexport default file.look(${JSON.stringify({ extends: [choices.look], ...(choices.variant === undefined ? {} : {variant: choices.variant}) }, null, 2)});\n`);
     written.push(look);
   }
-  // The UI is the project's, not the look's at runtime: og create pairs a look
-  // with its default Style Kit (`@styles/<uiStyle>`) and seed colours, unless
-  // overridden via `--ui <slug>` (or `--ui default` for the neutral pack).
-  const lookStyle = choices.look === undefined ? undefined : readCatalogue(options.catalogue).find(s => s.slug === choices.look);
-  const seeds = lookStyle?.uiSeeds;
-  const explicitUi = options.choices?.ui;
-  const uiStyle = explicitUi === "default" ? undefined : (choices.ui ?? lookStyle?.uiStyle);
-  const uiEntries: string[] = [];
-  if (uiStyle !== undefined && uiStyle !== "default") uiEntries.push(`    pack: ref(${JSON.stringify(`@styles/${uiStyle}`)}),`);
-  if (seeds) uiEntries.push(`    seeds: ${JSON.stringify(seeds)},`);
-  const uiBlock = uiEntries.length ? `  ui: {\n${uiEntries.join("\n")}\n  },\n` : "";
-  const needsRef = choices.look !== undefined || (uiStyle !== undefined && uiStyle !== "default");
+  const needsRef = choices.look !== undefined;
   const manifest = join(dir, "og-project.json");
   const metadata = JSON.parse(readFileSync(manifest, "utf8"));
   writeFileSync(manifest, `${JSON.stringify({ engine: metadata.engine }, null, 2)}\n`);
@@ -345,7 +320,7 @@ export function createProject(options: CreateOptions): Created {
   tick: 60,
   seed: 1,
   screens: ${JSON.stringify(Object.fromEntries(["title", "playing", "paused", "settings"].map(name => [name, `0:show:${name}`])), null, 2)},
-${choices.look === undefined ? "" : `  look: ref(${JSON.stringify(`base/looks/${id}`)}),\n`}${uiBlock}  publish: { probe: "player", out: "dist", gate: "none" },
+${choices.look === undefined ? "" : `  look: ref(${JSON.stringify(`base/looks/${id}`)}),\n`}  publish: { probe: "player", out: "dist", gate: "none" },
   create: ${JSON.stringify(choices, null, 2)},
 });\n`);
   const pkg = join(dir, "package.json");
@@ -358,7 +333,7 @@ ${choices.look === undefined ? "" : `  look: ref(${JSON.stringify(`base/looks/${
 /** Resolves the target directory from CLI arguments identically for both `og create` and `packages/launcher`. */
 export function resolveTargetDir(argv: readonly string[]): string {
   let dir: string | undefined, name: string | undefined, id: string | undefined;
-  const valueFlags = new Set(["--name", "--id", "--premise", "--look", "--variant", "--ui", "--lang", "--engine", ...Object.keys(CREATION_CHOICES).map((k) => `--${k}`)]);
+  const valueFlags = new Set(["--name", "--id", "--premise", "--look", "--variant", "--lang", "--engine", ...Object.keys(CREATION_CHOICES).map((k) => `--${k}`)]);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (valueFlags.has(a)) {
@@ -372,27 +347,23 @@ export function resolveTargetDir(argv: readonly string[]): string {
   return resolve(dir ?? id ?? (name ? slug(name) : "origin-game"));
 }
 
-const USAGE = `usage: create [dir] [--name "Name"] [--id slug] [--premise "one line"] [--form 2d|2.5d|3d] [--look slug] [--ui slug] [--force]
+const USAGE = `usage: create [dir] [--name "Name"] [--id slug] [--premise "one line"] [--form 2d|2.5d|3d] [--look slug] [--force]
 
 Writes an Origin Engine project (default: ./origin-game).
 The create block configures the project's platform, input and languages.
 Without a look, rendering uses the engine defaults, with no stylised art contract.
 Only --look or explicit style words select stylisation; genres never do. --look none clears it.
-With a look, project.ts pairs its default UI Style Kit (@styles/<slug>) and seed colours; pass
---ui <slug> to choose another kit (or --ui default for the neutral pack), or write your own
-file.theme recipe (og api show file:theme). The project has no gameplay:
-og api show <genre> --kind genre lists what a genre's games usually need.
+The project has no gameplay: og api show <genre> --kind genre lists what a genre's games usually need.
   --form      2d, 2.5d or 3d: the world's form, the view one of the form's
-  --genre --view --look --variant --ui --platform --input --players --lang --music
+  --genre --view --look --variant --platform --input --players --lang --music
               creation choices; --lang en,zh accepts comma-separated tags. A look must
-              draw the form; a variant must be one of the look's. --ui accepts default
-              or a shipped Style Kit (${UI_STYLES.join(", ")}). --mood is refused:
+              draw the form; a variant must be one of the look's. --mood is refused:
               a look draws in its own mood (write mood "<word>" in the look file)
   --no-prompt accept inferred choices without prompting (it never prompts without a terminal)
   --force     overwrite skeleton files in a nonempty directory
   --json      print the created directory, identity, choices and file list as JSON; never prompt`;
 
-const FIELDS = ["form", "genre", "view", "look", "variant", "ui", "platform", "input", "players", "lang", "music"] as const;
+const FIELDS = ["form", "genre", "view", "look", "variant", "platform", "input", "players", "lang", "music"] as const;
 
 function main(argv: string[]): number {
   let dir: string | undefined, name: string | undefined, id: string | undefined, premise: string | undefined;
@@ -413,7 +384,6 @@ function main(argv: string[]): number {
     else if (a === "--no-prompt") ask = false;
     else if (a === "--json") asJson = true;
     else if (a === "--mood") throw new Error('--mood is no longer a creation choice: a look draws in its own mood (its preset\'s or variant\'s); to change it, write mood "<word>" in the game\'s look file');
-    else if (a === "--ui") choices.ui = value();
     else if (a === "--look" || a === "--variant" || a === "--lang" || Object.keys(CREATION_CHOICES).some(key => a === `--${key}`)) choices[a.slice(2)] = a === "--lang" ? value().split(",") : value();
     else if (a === "-h" || a === "--help") { console.log(USAGE); return 0; }
     else if (a.startsWith("-")) throw new Error(`unknown option ${a}. ${USAGE}`);
@@ -429,16 +399,16 @@ function main(argv: string[]): number {
       const styles = readCatalogue();
       const variants = (styles.find(s => s.slug === now.look)?.variants ?? []).map(v => v.name);
       if (key === "variant" && !variants.length) continue;
-      if (key !== "look" && key !== "lang" && key !== "variant" && key !== "ui" && CREATION_CHOICES[key].length === 1) {
+      if (key !== "look" && key !== "lang" && key !== "variant" && CREATION_CHOICES[key].length === 1) {
         choices[key] = CREATION_CHOICES[key][0];
         continue;
       }
       const suggested = now[key];
-      const values = key === "look" ? ["none (Realistic, engine default)", ...creationLooks()].join(", ") : key === "variant" ? `${variants.join(", ")} (empty: none)` : key === "ui" ? ["default", ...UI_STYLES].join(", ") : key === "lang" ? "comma-separated language tags" : key === "view" ? FORM_VIEWS[now.form].join(", ") : CREATION_CHOICES[key].join(", ");
+      const values = key === "look" ? ["none (Realistic, engine default)", ...creationLooks()].join(", ") : key === "variant" ? `${variants.join(", ")} (empty: none)` : key === "lang" ? "comma-separated language tags" : key === "view" ? FORM_VIEWS[now.form].join(", ") : CREATION_CHOICES[key].join(", ");
       for (;;) {
         const answer = globalThis.prompt(`${key}: ${values}`, Array.isArray(suggested) ? suggested.join(",") : String(suggested ?? ""));
         if (answer === null) throw new Error("creation cancelled");
-        if ((key === "variant" || key === "look" || key === "ui") && answer === "") break;
+        if ((key === "variant" || key === "look") && answer === "") break;
         try {
           const next = { ...choices, ...parseCreationInput({ [key]: key === "lang" ? answer.split(",") : answer }) };
           resolveCreationChoices(premise, parseCreationInput(next));
@@ -450,7 +420,7 @@ function main(argv: string[]): number {
   }
   const made = createProject({ dir: dir ?? id ?? (name ? slug(name) : "origin-game"), ...(name === undefined ? {} : { name }), ...(id === undefined ? {} : { id }), ...(premise === undefined ? {} : { premise }), choices: parseCreationInput(choices), force });
   if (asJson) { console.log(JSON.stringify({ ok: true, ...made })); return 0; }
-  console.log(`Created ${made.name} (${made.id}) in ${relative(process.cwd(), made.dir) || "."}: ${made.files.length} files.\nThe engine pin is in og-project.json; name, look, UI colours and creation choices are in project.ts. Build the game with the engine API (og api show ${made.choices.genre} --kind genre lists what its genre usually needs), then run og check and og run .`);
+  console.log(`Created ${made.name} (${made.id}) in ${relative(process.cwd(), made.dir) || "."}: ${made.files.length} files.\nThe engine pin is in og-project.json; name, look and creation choices are in project.ts. Build the game with the engine API (og api show ${made.choices.genre} --kind genre lists what its genre usually needs), then run og check and og run .`);
   return 0;
 }
 

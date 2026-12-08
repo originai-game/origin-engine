@@ -16,8 +16,7 @@ use og_i18n::{BundleStrings, Localization};
 use og_render_data::ui::UiMaterialShader;
 use og_text::fonts::{Collection, FaceId, GenericFamily};
 use og_ui::icons::{Cell as IconCellData, IconAtlas, IconFace, Tones};
-use og_ui::layout::Layout;
-use og_ui::pack::{Layer, Pack, PackBlob};
+use og_ui::pack::{Pack, PackBlob};
 use og_ui::resolver::{self, ResolverDesc, SizeClass};
 use og_ui::tree::Tree;
 use og_ui_model::Viewport;
@@ -67,7 +66,6 @@ struct Input {
 /// What the class resolver was made for.
 type Resolved = (
     u64,
-    u64,
     Settings,
     bool,
     SizeClass,
@@ -88,9 +86,6 @@ pub struct Preview {
     /// The surface in CSS px, as the page reports it.
     css: Viewport,
     settings: Settings,
-    /// The cooked pack over the default one, and how many were set.
-    pack: Option<Layer>,
-    packs: u64,
     /// Monotonic revision bumped whenever textures, materials, or effects change.
     assets_rev: u64,
     /// Uploaded preview textures by JS handle -> (1-based slot, [width, height]).
@@ -108,7 +103,6 @@ pub struct Preview {
     next_effect_handle: u64,
     /// Active IME composition preedit text, if any.
     composition: Option<String>,
-    layout: Layout,
     resolved: Option<Resolved>,
     sized: Rc<Cell<bool>>,
     widths: Vec<f32>,
@@ -166,8 +160,6 @@ impl Preview {
             icon_sets_loaded: 0,
             css: Viewport::new(1280.0, 720.0),
             settings: Settings::default(),
-            pack: None,
-            packs: 0,
             assets_rev: 0,
             textures,
             texture_slots: BTreeMap::new(),
@@ -179,7 +171,6 @@ impl Preview {
             effect_blobs: BTreeMap::new(),
             next_effect_handle: 1,
             composition: None,
-            layout: Layout::builtin_default(),
             resolved: None,
             sized: Rc::default(),
             widths: Vec::new(),
@@ -236,14 +227,6 @@ impl Preview {
     /// The localization `t` and the formatters read.
     pub fn localization(&self) -> &Localization {
         &self.l
-    }
-
-    /// A cooked pack's data over the default pack; `None` leaves the default alone.
-    pub fn set_pack(&mut self, bytes: Option<&[u8]>) -> Result<(), String> {
-        self.pack = bytes.map(Layer::from_bytes).transpose()?;
-        self.packs += 1;
-        self.set_generics();
-        Ok(())
     }
 
     /// A font file: texts draw from the faces in the order they came.
@@ -413,8 +396,9 @@ impl Preview {
         let default_families = &PackBlob::default_cached().theme.font_family;
         let base = default_families.get("sans").cloned().unwrap_or_default();
         let family = |key: &str| {
-            let own = self.pack.as_ref().and_then(|l| l.font_family(key));
-            own.or_else(|| default_families.get(key).cloned())
+            default_families
+                .get(key)
+                .cloned()
                 .map_or_else(|| base.clone(), |list| format!("{list}, {base}"))
         };
         let (sans, mono, rounded, serif) = (
@@ -437,25 +421,11 @@ impl Preview {
         self.css.zoomed(self.unit())
     }
 
-    fn max_aspect(&self) -> f32 {
-        self.layout
-            .hud
-            .max_aspect
-            .unwrap_or(og_ui_model::HUD_MAX_ASPECT)
-    }
-
     pub fn viewport_wire(&self) -> Vec<u8> {
-        wire::encode_value(&og_ui::wire::viewport(&self.viewport(), self.max_aspect()))
-    }
-
-    pub fn layout_wire(&self) -> Vec<u8> {
-        let v = self.viewport();
-        let ultrawide = og_ui::classes::is_ultrawide(v.width, v.height);
-        wire::encode_value(&og_ui::wire::layout(&self.layout.resolve(
-            String::new(),
-            v.breakpoint(),
-            ultrawide,
-        )))
+        wire::encode_value(&og_ui::wire::viewport(
+            &self.viewport(),
+            og_ui_model::HUD_MAX_ASPECT,
+        ))
     }
 
     pub fn locale_wire(&self) -> Vec<u8> {
@@ -476,7 +446,6 @@ impl Preview {
         let at = resolver::size_class(&self.widths, &self.dynamic_widths.borrow(), window);
         let exact = self.sized.get().then_some(window);
         let key = (
-            self.packs,
             self.assets_rev,
             self.settings.clone(),
             v.high_contrast,
@@ -488,14 +457,10 @@ impl Preview {
         if self.resolved.as_ref() == Some(&key) {
             return;
         }
-        let pack = match &self.pack {
-            Some(overlay) => Pack::new(&[PackBlob::default_cached().to_layer(), overlay.clone()]),
-            None => Pack::from_blob(PackBlob::default_cached()),
-        };
+        let pack = Pack::from_blob(PackBlob::default_cached());
         let sized = Rc::new(Cell::new(false));
         let (resolve, widths) = resolver::resolver(ResolverDesc {
             pack,
-            layout_variants: self.layout.variants.clone(),
             font_roles: Default::default(),
             high_contrast: v.high_contrast,
             touch,
@@ -513,20 +478,19 @@ impl Preview {
         self.sized = sized;
         let at = resolver::size_class(&widths, &self.dynamic_widths.borrow(), window);
         self.widths = widths;
-        self.resolved = Some((key.0, key.1, key.2, key.3, at, exact, key.6, key.7));
+        self.resolved = Some((key.0, key.1, key.2, at, exact, key.5, key.6));
     }
 
     fn settle(&mut self) {
         let v = self.viewport();
         self.tree.resize(v.width, v.height);
         let safe = v.env_insets();
-        let hud = v.hud_insets(self.max_aspect());
+        let hud = v.hud_insets(og_ui_model::HUD_MAX_ASPECT);
         self.tree.set_insets(
             [safe.top, safe.right, safe.bottom, safe.left],
             [hud.top, hud.right, hud.bottom, hud.left],
         );
-        self.tree
-            .set_density(self.layout.density.and_then(|d| d.as_token()));
+        self.tree.set_density(None);
         let dpr = if self.css.dpr > 0.0 {
             self.css.dpr
         } else {

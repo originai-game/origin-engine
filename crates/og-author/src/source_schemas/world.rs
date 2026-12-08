@@ -5,12 +5,10 @@ pub mod bake;
 pub mod district;
 pub mod geometry;
 pub mod import;
-pub mod layout;
 pub mod localization;
 pub mod materials;
 pub mod model;
 pub mod model_program;
-pub mod pack;
 pub(crate) mod records;
 pub mod scene;
 pub mod source_data;
@@ -53,14 +51,6 @@ pub(super) const KINDS: &[Kind] = &[
     Kind {
         name: "font-extension",
         schema: || localization::FontExtensionInput::schema(),
-    },
-    Kind {
-        name: "pack",
-        schema: || pack::schema(),
-    },
-    Kind {
-        name: "layout",
-        schema: || layout::schema(),
     },
     Kind {
         name: "field",

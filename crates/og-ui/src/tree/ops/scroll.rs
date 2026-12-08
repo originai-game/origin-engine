@@ -7,8 +7,12 @@
 
 use super::*;
 
-const VBAR_CLASS: &str = "@Scrollbar.track group-data-overflow-x/scroll:bottom-3.5";
-const HBAR_CLASS: &str = "@Scrollbar.track.horizontal group-data-overflow-y/scroll:end-3.5";
+const VBAR_CLASS: &str = "absolute z-10 top-1 bottom-1 end-0.5 w-2.5 flex-col items-center pointer-coarse:w-1.5 group-data-overflow-x/scroll:bottom-3.5";
+const HBAR_CLASS: &str = "absolute z-10 start-1 end-1 bottom-0.5 h-2.5 flex-row items-center pointer-coarse:h-1.5 group-data-overflow-y/scroll:end-3.5";
+const VTHUMB_CLASS: &str = "w-1 rounded-full bg-white/25 transition duration-instant hover:scale-x-150 hover:bg-white/45 active:scale-x-150 active:bg-white/60";
+const HTHUMB_CLASS: &str = "h-1 rounded-full bg-white/25 transition duration-instant hover:scale-y-150 hover:bg-white/45 active:scale-y-150 active:bg-white/60";
+const VIEWPORT_BASE_CLASS: &str = "flex-auto min-w-0 min-h-0";
+const DOCUMENT_BASE_CLASS: &str = "flex-col flex-none w-full min-h-full";
 
 /// Internal child element indices and scrollbar state owned by a `UiHostTag::Scroll` host.
 #[derive(Clone, Debug)]
@@ -55,7 +59,7 @@ impl Tree {
         self.sem
             .prop(self.els[v_track as usize].node, "role", "scrollbar");
         self.mark(v_track, "axis-y", true);
-        self.apply_internal_class(v_thumb, "@Scrollbar.thumb");
+        self.apply_internal_class(v_thumb, VTHUMB_CLASS);
         self.set_internal_thumb(v_thumb, ".");
 
         // Configure horizontal track & thumb.
@@ -64,7 +68,7 @@ impl Tree {
         self.sem
             .prop(self.els[h_track as usize].node, "role", "scrollbar");
         self.mark(h_track, "axis-x", true);
-        self.apply_internal_class(h_thumb, "@Scrollbar.thumb.horizontal");
+        self.apply_internal_class(h_thumb, HTHUMB_CLASS);
         self.set_internal_thumb(h_thumb, ".");
 
         self.els[scroll as usize].scroll = Some(Box::new(ScrollParts {
@@ -162,10 +166,10 @@ impl Tree {
                 if explicit_fixed_size && !wants_grow {
                     format!("group/scroll min-w-0 min-h-0 {}", p.own_class)
                 } else {
-                    format!("group/scroll @Layout.viewport {}", p.own_class)
+                    format!("group/scroll {VIEWPORT_BASE_CLASS} {}", p.own_class)
                 }
             }
-            Some(_) => "group/scroll @Layout.viewport".to_owned(),
+            Some(_) => format!("group/scroll {VIEWPORT_BASE_CLASS}"),
             None => return,
         };
         let old = self.els[scroll as usize].class;
@@ -198,9 +202,12 @@ impl Tree {
                 ""
             };
             let cls = if p.content_class.is_empty() {
-                format!("@Layout.document{width_cls}{gutter_v}{gutter_h}")
+                format!("{DOCUMENT_BASE_CLASS}{width_cls}{gutter_v}{gutter_h}")
             } else {
-                format!("@Layout.document{width_cls}{gutter_v}{gutter_h} {}", p.content_class)
+                format!(
+                    "{DOCUMENT_BASE_CLASS}{width_cls}{gutter_v}{gutter_h} {}",
+                    p.content_class
+                )
             };
             (p.doc, cls)
         }) else {

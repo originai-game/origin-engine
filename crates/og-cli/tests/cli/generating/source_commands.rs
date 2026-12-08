@@ -315,85 +315,23 @@ fn source_commands_generate_and_edit_checked_declarations() {
         "src/screens.tsx",
         "import type { UiChild } from '@origingame/engine/ui';\nexport default {} as Record<string, () => UiChild>;\n",
     );
-    for (kind, name, layout) in [
-        ("hud", "custom-overlay", "@layouts/corners"),
-        ("screen", "custom-journal", "@layouts/corners"),
+    for (kind, name) in [
+        ("hud", "custom-overlay"),
+        ("screen", "custom-journal"),
     ] {
         let out = call(&["add", kind, name, "--json"]);
         assert!(out.status.success(), "{}", text(&out));
-        let snapshot = call(&["inspect", "project", "--json"]);
-        assert!(snapshot.status.success(), "{}", text(&snapshot));
-        assert_eq!(terminal_json(&snapshot)["input"]["ui"]["layout"], layout);
     }
     let hud = std::fs::read_to_string(root.join("src/ui/hud/custom-overlay.tsx")).unwrap();
-    assert!(hud.contains("<HudStage />") && hud.contains("layer: 'hud'"));
+    assert!(hud.contains("SafeFrame") && hud.contains("layer: 'hud'"));
     let screen = std::fs::read_to_string(root.join("src/ui/screens/custom-journal.tsx")).unwrap();
-    assert!(screen.contains("<ScreenStage screen=\"custom-journal\" />"));
+    assert!(screen.contains("SafeFrame"));
     let snapshot = call(&["inspect", "project", "--json"]);
     assert!(snapshot.status.success(), "{}", text(&snapshot));
     assert_eq!(
         terminal_json(&snapshot)["input"]["screens"]["custom-journal"],
         "0:show:custom-journal"
     );
-    let out = call(&["set", "project", "/ui/layout", "--unset", "--json"]);
-    assert!(out.status.success(), "{}", text(&out));
-    let out = call(&["add", "screen", "custom-codex", "--json"]);
-    assert!(out.status.success(), "{}", text(&out));
-    let snapshot = call(&["inspect", "project", "--json"]);
-    assert!(snapshot.status.success(), "{}", text(&snapshot));
-    assert_eq!(
-        terminal_json(&snapshot)["input"]["ui"]["layout"],
-        "@layouts/standard"
-    );
-    // Ejecting/wiring a built-in screen with onBack wires showScreen(world, 'playing').
-    let out = call(&[
-        "add",
-        "screen",
-        "settings-copy",
-        "--builtin",
-        "SettingsPanel",
-        "--json",
-    ]);
-    assert!(out.status.success(), "{}", text(&out));
-    let routes = std::fs::read_to_string(root.join("src/screens.tsx")).unwrap();
-    assert!(
-        routes.contains("showScreen as")
-            && routes.contains("'playing')")
-            && routes.contains("onBack="),
-        "expected showScreen + onBack wiring in screens.tsx, got:\n{routes}"
-    );
-    // Restore no explicit selection for the layout authoring checks below.
-    let out = call(&["set", "project", "/ui/layout", "--unset", "--json"]);
-    assert!(out.status.success(), "{}", text(&out));
-    let out = call(&["add", "layout", "@layouts/editorial", "--json"]);
-    assert!(out.status.success(), "{}", text(&out));
-    let event = terminal_json(&out);
-    assert_eq!(event["kind"], "layout");
-    assert_eq!(event["wired"], json!(["project.ts/ui/layout"]));
-    assert_eq!(event["cooked"], true);
-    let snapshot = call(&["inspect", "project", "--json"]);
-    assert!(snapshot.status.success(), "{}", text(&snapshot));
-    assert_eq!(
-        terminal_json(&snapshot)["input"]["ui"]["layout"],
-        json!({"$ogRef":"base/layouts/editorial"})
-    );
-    assert!(root.join("content/layouts/editorial.ts").is_file());
-    let project = std::fs::read(root.join("project.ts")).unwrap();
-    let out = call(&[
-        "add",
-        "layout",
-        "@layouts/corners",
-        "--into",
-        "src/ui/composition.tsx",
-        "--json",
-    ]);
-    assert!(
-        !out.status.success(),
-        "accepted --into for a spatial layout"
-    );
-    assert!(text(&out).contains("--into"), "{}", text(&out));
-    assert!(!root.join("content/layouts/corners.ts").exists());
-    assert_eq!(std::fs::read(root.join("project.ts")).unwrap(), project);
     std::fs::write(
         caller.join("input.svg"),
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="#c84020"/></svg>"##,

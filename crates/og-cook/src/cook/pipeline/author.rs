@@ -48,9 +48,6 @@ pub(crate) const KINDS: &[(&str, Kind)] = &[
     ("quest", &story::QUEST),
     ("materials", &district::MATERIALS),
     ("look", &look::LOOK),
-    ("pack", &ui_packs::PACK),
-    ("theme", &ui_packs::PACK),
-    ("layout", &ui_layouts::LAYOUT),
 ];
 
 /// Bind project-only canonical refs through actual scanned domain entries.
@@ -70,20 +67,6 @@ pub(crate) fn bindings(
     let index = source_index::Index::open(root, project).map_err(|e| CookError(e.to_string()))?;
     let mut graph = source_content::GraphBuilder::new(project, &index);
     let mut outputs = catalogue(root, sources, &mut graph)?;
-    // Built-in engine UI Style Kits (`@styles/<slug>`) are declared under
-    // templates/styles/<slug>/pack.ts and referenced from project.ts `ui.pack`.
-    for slug in look::style_slugs() {
-        let id = format!("@styles/{slug}");
-        graph.insert_engine_asset(&id, "pack");
-        outputs.insert(
-            id.clone(),
-            source_content::Output {
-                entry: id.clone(),
-                kind: "pack".into(),
-                asset: id,
-            },
-        );
-    }
     // The static content index owns primary TS output identities. Bootstrap
     // resolves these without running content; cooking later checks their data.
     for entry in index.entries.values() {
@@ -865,12 +848,6 @@ pub(crate) fn sources(
         .collect();
     let mut lightmap_scenes = BTreeSet::new();
     for source in sources.iter_mut() {
-        if source.kind == &ui_packs::PACK {
-            let mut layer = ui_packs::pack_layer(source)?;
-            layer.bind_assets(|id| graph.outputs.get(id).map(|o| o.asset.clone()));
-            source.bytes = layer.to_bytes().map_err(CookError)?;
-            source.hash = hash_bytes(&source.bytes);
-        }
         if let Some(asset) = &mut source.story {
             asset
                 .map_resources(|kind, id| {

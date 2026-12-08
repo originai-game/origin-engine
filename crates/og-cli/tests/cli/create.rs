@@ -191,9 +191,6 @@ fn create_without_a_terminal_writes_the_chosen_look() {
     assert_eq!(manifest["input"]["id"], "neon-run");
     assert_eq!(manifest["startup"]["look"], "base/looks/neon-run");
     assert_eq!(manifest["input"]["create"]["look"], "neon");
-    // At creation, a look pairs its default Style Kit (`@styles/<uiStyle>`) and seed colours in project.ts.
-    assert_eq!(manifest["startup"]["ui"]["pack"], "@styles/scifi-holo");
-    assert_eq!(manifest["startup"]["ui"]["seeds"]["primary"], "#36f1ff");
     assert!(game.join("content/looks/neon-run.ts").is_file());
     assert_eq!(
         std::fs::read_to_string(game.join("notes.txt")).unwrap(),

@@ -271,11 +271,6 @@ pub fn og_ui_preview_settings(
 }
 
 #[wasm_bindgen]
-pub fn og_ui_preview_pack(bytes: Option<Vec<u8>>) -> Vec<u8> {
-    wire::encode_result(with(|s| s.preview.set_pack(bytes.as_deref())))
-}
-
-#[wasm_bindgen]
 pub fn og_ui_preview_font(bytes: Vec<u8>) -> Vec<u8> {
     wire::encode_result(with(|s| s.preview.add_font(bytes)))
 }
@@ -334,11 +329,6 @@ pub fn og_ui_preview_patch(bytes: &[u8]) -> Vec<u8> {
 #[wasm_bindgen]
 pub fn og_ui_preview_viewport() -> Vec<u8> {
     with(|s| s.preview.viewport_wire())
-}
-
-#[wasm_bindgen]
-pub fn og_ui_preview_layout() -> Vec<u8> {
-    with(|s| s.preview.layout_wire())
 }
 
 #[wasm_bindgen]

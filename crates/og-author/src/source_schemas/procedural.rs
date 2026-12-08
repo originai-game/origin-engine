@@ -38,9 +38,7 @@ macro_rules! words {
 }
 
 pub mod terrain;
-pub mod theme;
 pub use terrain::TerrainInput;
-pub use theme::ThemeInput;
 
 /// Offline texture transport input; all appearance values are explicit.
 /// Atlas dimensions, total work and nonzero light direction are domain checks.
@@ -1439,14 +1437,6 @@ pub enum LookBase {
     Preset(String),
     Asset(#[schemars(extend("x-og-ref-kinds" = ["look"]))] ContentRef),
 }
-#[derive(Debug, Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(untagged)]
-pub enum UiLayout {
-    /// A built-in spatial layout preset: `@layouts/<slug>`.
-    Builtin(#[schemars(regex(pattern = "^@layouts/[a-z0-9]+(-[a-z0-9]+)*$"))] String),
-    Asset(#[schemars(extend("x-og-ref-kinds" = ["layout"]))] ContentRef),
-}
 pub(super) const KINDS: &[Kind] = &[
     Kind {
         name: "effect-texture",
@@ -1483,10 +1473,6 @@ pub(super) const KINDS: &[Kind] = &[
     Kind {
         name: "terrain",
         schema: || TerrainInput::schema(),
-    },
-    Kind {
-        name: "theme",
-        schema: || ThemeInput::schema(),
     },
 ];
 

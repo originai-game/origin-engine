@@ -162,12 +162,6 @@ pub(crate) fn reachable_sources(
             .map(|s| crate::runtime::asset_id(s).to_owned()),
     );
     roots.extend(code.ids.iter().cloned());
-    // project.ts's built-in layout (project assets are content roots).
-    if let Some(source_schemas::procedural::UiLayout::Builtin(id)) =
-        project.input.ui.as_ref().and_then(|ui| ui.layout.as_ref())
-    {
-        roots.insert(id.clone());
-    }
     for prefix in &code.prefixes {
         roots.extend(
             known
@@ -199,13 +193,7 @@ pub(crate) fn reachable_sources(
                 .or_default()
                 .insert(sheet.texture.clone());
         }
-        if source.kind == &ui_packs::PACK {
-            let layer = ui_packs::pack_layer(source)?;
-            edges
-                .entry(source.rel.clone())
-                .or_default()
-                .extend(layer.assets().into_iter().map(str::to_owned));
-        } else if source.kind == &look::LOOK {
+        if source.kind == &look::LOOK {
             let look = crate::look::LookFile::from_bytes(&source.bytes).map_err(CookError)?;
             let refs = edges.entry(source.rel.clone()).or_default();
             for block in look.blocks {
@@ -287,7 +275,7 @@ pub(crate) fn scan_project(
     let assets_dir = &project.assets_dir;
     let (
         look::Prepared {
-            content: mut prepared,
+            content: prepared,
             looks,
         },
         look_sources,
@@ -295,39 +283,14 @@ pub(crate) fn scan_project(
         assets_dir.parent().expect("project assets directory"),
         &project.source,
     )?;
-    let root = assets_dir.parent().expect("project assets directory");
-    let styles = ui_packs::project(
-        root,
-        &project.source,
-        &mut prepared,
-        code.ids.iter().map(String::as_str),
-    )?;
-    let ui_packs::Sources {
-        sources: pack_sources,
-        inputs: pack_inputs,
-    } = ui_packs::sources(root, &prepared, styles)?;
-    let layouts = ui_layouts::project(
-        root,
-        &project.source,
-        &mut prepared,
-        code.ids.iter().map(String::as_str),
-    )?;
-    let ui_layouts::Sources {
-        sources: layout_sources,
-        inputs: layout_inputs,
-    } = ui_layouts::sources(root, &prepared, layouts)?;
     let Scan {
         mut sources,
         ignored,
         early_errors,
-        mut external,
+        external,
         warnings,
-    } = scan::scan_with(assets_dir, read_file, code, &looks, &pack_sources)?;
+    } = scan::scan_with(assets_dir, read_file, code, &looks)?;
     sources.extend(look_sources);
-    sources.extend(pack_sources);
-    sources.extend(layout_sources);
-    external.extend(pack_inputs);
-    external.extend(layout_inputs);
     let consumed: BTreeSet<String> = BTreeSet::new();
     Ok((
         Scanned {
@@ -1236,8 +1199,8 @@ pub(crate) fn group(
     early_errors: &mut Vec<EarlyError>,
     threads: usize,
     delivery: &super::delivery::Delivery<'_>,
-    content: &source_content::Graph,
-    code: &CodeGraph,
+    _content: &source_content::Graph,
+    _code: &CodeGraph,
 ) -> Grouped {
     // Streaming groups (phase 3): every scene's, read before anything cooks.
     let (mut groups, mut group_of) = plan_groups(sources, known, early_errors, threads, delivery);
@@ -1259,81 +1222,14 @@ pub(crate) fn group(
                 .push(s.rel.clone());
         }
     }
-    // A style's private resources travel with it. Shared resources remain
-    // independent: putting one into an arbitrary group's pack would make
-    // another style depend on that group's residency. Optional fallback
-    // faces stay lazy even when the style itself is streamed.
-    let mut users: BTreeMap<String, BTreeSet<Option<String>>> = BTreeMap::new();
-    for source in sources.iter().filter(|s| s.kind == &ui_packs::PACK) {
-        if let Ok(layer) = ui_packs::pack_layer(source) {
-            for id in layer
-                .assets()
-                .into_iter()
-                .filter(|id| !layer.fallback_fonts.iter().any(|f| f.id == *id))
-            {
-                users
-                    .entry(id.to_owned())
-                    .or_default()
-                    .insert(group_of.get(&source.rel).cloned());
-            }
-        }
-    }
-    for source in sources.iter().filter(|s| s.kind != &ui_packs::PACK) {
-        if let Some(node) = content.nodes.get(&source.rel) {
-            for reference in &node.references {
-                if let Some(users) = users.get_mut(&reference.target) {
-                    users.insert(group_of.get(&source.rel).cloned());
-                }
-            }
-        }
-    }
-    let default = og_ui::pack::Layer::default_pack();
-    let default_assets = default.assets();
-    for (id, users) in &mut users {
-        if code.text.contains(id)
-            || code.prefixes.iter().any(|p| id.starts_with(p))
-            || content.roots.iter().any(|r| r.target == *id)
-            || code.tsx
-                && (og_ui::pack::DEFAULT_FONT_ASSETS.contains(&id.as_str())
-                    || default_assets.contains(&id.as_str()))
-        {
-            users.insert(None);
-        }
-    }
-    for (id, users) in users {
-        if users.len() == 1
-            && let Some(Some(group)) = users.first()
-            && !group_of.contains_key(&id)
-        {
-            group_of.insert(id.clone(), group.clone());
-            groups
-                .get_mut(group)
-                .expect("declared group")
-                .assets
-                .push(id);
-        }
-    }
-    // Font packs' faces and every face a style pack's `fonts` names
-    // (docs/ui.md §3.4): cooked as fonts by their own settings, to
-    // `<id>.face.ogb`, which the web reads after the boot; text draws
-    // from the next face of its fallbacks until one lands.
+    // Font packs' faces and default UI faces (docs/ui.md §3.4): cooked as
+    // fonts by their own settings, to `<id>.face.ogb`, which the web reads
+    // after the boot; text draws from the next face of its fallbacks until one lands.
     let mut pack_faces: BTreeSet<String> = sources
         .iter()
         .filter(|s| s.kind == &font_pack::FONT_PACK)
         .flat_map(font_pack::faces)
         .collect();
-    for s in sources.iter().filter(|s| s.kind == &ui_packs::PACK) {
-        let Ok(layer) = ui_packs::pack_layer(s) else {
-            continue;
-        };
-        pack_faces.extend(
-            layer
-                .fonts
-                .iter()
-                .chain(layer.fallback_fonts.iter().map(|f| &f.id))
-                .map(|f| crate::runtime::asset_id(f).to_owned()),
-        );
-    }
     for face in og_ui::pack::DEFAULT_FONT_ASSETS {
         if sources.iter().any(|s| s.rel == *face) {
             pack_faces.insert(face.to_string());

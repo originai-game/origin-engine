@@ -47,64 +47,6 @@ use std::path::Path;
 mod author;
 pub(crate) use author::{Prepared, project as prepare};
 
-/// The explicit built-in file.pack declarations.
-pub fn style_slugs() -> Vec<&'static str> {
-    let mut out: Vec<&'static str> = styles()
-        .iter()
-        .filter_map(|f| {
-            let (dir, file) = f.id().strip_prefix("@styles/")?.rsplit_once('/')?;
-            (!dir.contains('/') && file == "pack.ts").then_some(dir)
-        })
-        .collect();
-    out.sort();
-    out.dedup();
-    out
-}
-
-/// A final canonical pack ID. Engine namespaces are explicit; project
-/// identities must be declared, never inferred from style directories.
-pub fn resolve_style(name: &str, own: &dyn Fn(&str) -> bool) -> Result<String, String> {
-    let builtin = name
-        .strip_prefix("@styles/")
-        .is_some_and(|n| style_slugs().contains(&n));
-    if builtin || !name.starts_with('@') && own(name) {
-        Ok(name.into())
-    } else {
-        Err(format!(
-            "ui '{name}': not a pack the project declares (a `file.theme` recipe or a `file.pack`)"
-        ))
-    }
-}
-
-/// The project's UI pack (project.ts's `ui.pack`) by bundle ID:
-/// `None`, the default pack. A project pack must be a declared pack.
-pub fn project_ui_style(root: &Path) -> Result<Option<String>, String> {
-    let project = crate::cook::source_project::Project::open(root).map_err(|e| e.to_string())?;
-    let Some(pack) = project.input.ui.as_ref().and_then(|ui| ui.pack.as_ref()) else {
-        return Ok(None);
-    };
-    let name = &pack.id;
-    let index =
-        crate::cook::source_index::Index::open(root, &project).map_err(|e| e.to_string())?;
-    resolve_style(name, &|id| {
-        index.entries.get(id).is_some_and(|e| e.kind == "pack")
-    })
-    .map(Some)
-}
-
-/// The files of a built-in pack directory, by bundle ID.
-pub fn style_files(id: &str) -> Vec<(&'static str, &'static [u8])> {
-    if !id.starts_with("@styles/") {
-        return Vec::new();
-    }
-    let dir = format!("{}/", id.trim_end_matches('/'));
-    styles()
-        .iter()
-        .filter(|f| f.id().starts_with(&dir))
-        .map(StyleFile::pair)
-        .collect()
-}
-
 /// Built-in resources and their import declarations, by exact output ID.
 pub fn resource_files<'a>(
     ids: impl IntoIterator<Item = &'a str>,

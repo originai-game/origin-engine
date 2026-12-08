@@ -96,7 +96,7 @@ pub fn ui_frame(engine: u32) -> Result<NativeUiFrame, String> {
             covered: vec![c.x, c.y, c.width, c.height],
             breakpoint: vp.breakpoint().name().to_string(),
         },
-        style: theme.style,
+        style: String::new(),
         contrast: theme.contrast,
         sounds,
         primary,

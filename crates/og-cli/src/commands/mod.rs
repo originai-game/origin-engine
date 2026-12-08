@@ -40,7 +40,6 @@ pub(super) mod session;
 pub(super) mod sfx;
 pub(super) mod source;
 pub(super) mod sprite;
-pub(super) mod style;
 pub(super) mod test;
 pub(super) mod ui;
 pub(super) mod upgrade;

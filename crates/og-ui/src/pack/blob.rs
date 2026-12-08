@@ -5,7 +5,7 @@
 //! [`CompiledTheme`] tables that can be queried directly without touching
 //! `serde_json` or CSS parsers.
 
-use super::{FrameLayer, FrameMode, Haptics, IconSheet, Layer, NineSlice, Sound, Sounds, Tone};
+use super::{FrameLayer, FrameMode, Haptics, IconSheet, Layer, NineSlice, Sound, Sounds};
 use crate::motion::KeyframeStop;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 pub const PACK_BLOB_MAGIC: [u8; 4] = *b"OGPK";
 
 /// Binary format version for [`PackBlob`].
-pub const PACK_BLOB_VERSION: u32 = 5;
+pub const PACK_BLOB_VERSION: u32 = 6;
 
 /// Pre-compiled binary default pack, embedded directly in the binary.
 pub const DEFAULT_PACK_BLOB: &[u8] = include_bytes!("../../default/pack.ogp");
@@ -78,13 +78,11 @@ pub struct CompiledTheme {
     pub stroke: BTreeMap<String, f32>,
 }
 
-/// Binary-serializable style pack payload (`default/pack.ogp`).
+/// Binary-serializable default engine pack payload (`default/pack.ogp`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PackBlob {
-    pub tone: Option<Tone>,
     pub theme: CompiledTheme,
     pub contrast: CompiledTheme,
-    pub variants: BTreeMap<String, String>,
     pub fonts: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub icon_set: Option<String>,
@@ -795,10 +793,8 @@ impl PackBlob {
     /// Converts a [`Layer`] into a binary-serializable [`PackBlob`].
     pub fn from_layer(layer: &Layer) -> PackBlob {
         PackBlob {
-            tone: layer.tone,
             theme: CompiledTheme::from_map(&layer.theme),
             contrast: CompiledTheme::from_map(&layer.contrast),
-            variants: layer.variants.clone(),
             fonts: layer.fonts.clone(),
             icons: layer.icons.clone(),
             icon_set: layer.icon_set.clone(),
@@ -815,10 +811,8 @@ impl PackBlob {
     /// Reconstructs a [`Layer`] from this binary [`PackBlob`].
     pub fn to_layer(&self) -> Layer {
         Layer {
-            tone: self.tone,
             theme: self.theme.to_map(),
             contrast: self.contrast.to_map(),
-            variants: self.variants.clone(),
             fonts: self.fonts.clone(),
             icons: self.icons.clone(),
             icon_set: self.icon_set.clone(),
@@ -829,23 +823,16 @@ impl PackBlob {
             sounds: self.sounds.clone(),
             haptics: self.haptics.clone(),
             keyframes: self.keyframes.clone(),
-            ..Layer::default()
         }
     }
 
-    /// Serializes to deterministic little-endian `OGPK` v5 bytes.
+    /// Serializes to deterministic little-endian `OGPK` v6 bytes.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut w = Writer(Vec::with_capacity(64 * 1024));
         w.0.extend_from_slice(&PACK_BLOB_MAGIC);
         w.u32(PACK_BLOB_VERSION);
-        w.u8(match self.tone {
-            None => 0,
-            Some(Tone::Dark) => 1,
-            Some(Tone::Light) => 2,
-        });
         w.theme(&self.theme);
         w.theme(&self.contrast);
-        w.map_str(&self.variants);
         w.u32(self.fonts.len() as u32);
         for f in &self.fonts {
             w.str(f);
@@ -953,7 +940,7 @@ impl PackBlob {
         w.0
     }
 
-    /// Decodes a binary `OGPK` v5 pack blob with zero JSON parsing.
+    /// Decodes a binary `OGPK` v6 pack blob with zero JSON parsing.
     pub fn from_bytes(bytes: &[u8]) -> Result<PackBlob, String> {
         let mut r = Reader { buf: bytes, pos: 0 };
         let magic = r.take(4)?;
@@ -966,15 +953,8 @@ impl PackBlob {
                 "pack blob version {version} (expected {PACK_BLOB_VERSION})"
             ));
         }
-        let tone = match r.u8()? {
-            0 => None,
-            1 => Some(Tone::Dark),
-            2 => Some(Tone::Light),
-            t => return Err(format!("invalid tone tag {t}")),
-        };
         let theme = r.theme()?;
         let contrast = r.theme()?;
-        let variants = r.map_str()?;
         let n_fonts = r.u32()? as usize;
         let mut fonts = Vec::with_capacity(n_fonts);
         for _ in 0..n_fonts {
@@ -1121,10 +1101,8 @@ impl PackBlob {
             ));
         }
         Ok(PackBlob {
-            tone,
             theme,
             contrast,
-            variants,
             fonts,
             icons,
             icon_set,

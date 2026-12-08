@@ -2,7 +2,9 @@
 :root {
   --font-sans: "Barlow Semi Condensed", "Noto Sans SC", "Instrument Sans", system-ui, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", sans-serif;
   --font-display: "Barlow Condensed", "Barlow Semi Condensed", "Noto Sans SC", "Instrument Sans", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-serif: "Spectral", "Cinzel", "Noto Serif SC", Georgia, serif;
+  --font-title: "Cinzel", "Spectral", "Noto Serif SC", Georgia, serif;
+  --font-mono: "PT Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --font-rounded: "Barlow Semi Condensed", "Noto Sans SC", "Instrument Sans", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
   /* `2xs` is the smallest label that still reads: a world nameplate's
      level, a card face's cost. */

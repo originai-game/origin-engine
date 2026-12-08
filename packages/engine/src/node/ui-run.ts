@@ -1,5 +1,5 @@
 // `og inspect ui` and `og preview ui` (docs/ui.md §6): a game's
-// screens laid out over a matrix of cells (styles × layouts × breakpoints × locales ×
+// screens laid out over a matrix of cells (breakpoints × locales ×
 // text scale), each cell an engine of its own on the native host driven by
 // a command script as `og run --commands` drives one, its UI frame read
 // (`og_node_ui_frame`) and its frame captured. `check` runs the checker
@@ -10,8 +10,6 @@
 //
 //   bun src/node/ui-run.ts check|preview --entry <bundle> --root <project> --out <dir>
 //       [--screen <name>[=<commands>]]... [--show <template, default show:{screen}>]
-//       [--styles a,b] [--style-cmd <template, default style:{style}>]
-//       [--layouts @layouts/standard,base/ui/hud]
 //       [--breakpoints desktop,ultrawide,phonePortrait,phoneLandscape,tablet] [--locales game,pseudo,ja,ar]
 //       [--scales 100,150] [--high-contrast] [--settle S] [--film <commands> --at t,t,...] [--json]
 //
@@ -129,9 +127,6 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     const eq = s.indexOf("=");
     return eq < 0 ? { name: s, commands: show.replaceAll("{screen}", s) } : { name: s.slice(0, eq), commands: s.slice(eq + 1) };
   });
-  const styles = list("--styles", "");
-  const styleCmd = opt("--style-cmd") ?? "style:{style}";
-  const layouts = list("--layouts", "");
   const bps = list("--breakpoints", "desktop,ultrawide,phonePortrait,phoneLandscape,tablet");
   for (const b of bps) if (!BREAKPOINTS[b]) fail(`--breakpoints: '${b}' is not one of ${Object.keys(BREAKPOINTS).join(", ")}`);
   // The locales: the game's own, pseudo, then a CJK and a right-to-left one the game has strings for.
@@ -185,7 +180,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   };
 
   /**
-   * Boots one engine for `(bp, locale, steps)` and runs every `(layout, scale)` variant
+   * Boots one engine for `(bp, locale, steps)` and runs every text-scale variant
    * against the same live engine instance (reusing GPU device, textures, and world state).
    */
   const runSessionVariants = async (
@@ -193,7 +188,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     locale: string,
     steps: string[],
     targetAt: number,
-    variants: ReadonlyArray<{ layout: string; scale: number }>,
+    variants: ReadonlyArray<{ scale: number }>,
   ): Promise<Array<{ frame: UiFrameSnapshot | null; image: Image | null; warnings: string[]; tier: string }>> => {
     const vp = BREAKPOINTS[bp]!;
     let engine: Engine | undefined;
@@ -223,23 +218,10 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
         extras.og_node_capture_only(engine.id, true);
       }
 
-      const loadedLayouts = new Map<string, unknown>();
-      const resolveLayout = (layoutId: string) => {
-        if (!layoutId) return undefined;
-        if (loadedLayouts.has(layoutId)) return loadedLayouts.get(layoutId);
-        const loaded = og.load.layout(engine!.world, layoutId);
-        if (!loaded.ok) fail(`--layouts: '${layoutId}': ${loaded.reason}`);
-        loadedLayouts.set(layoutId, loaded.value);
-        return loaded.value;
-      };
-
       // Pre-apply the first variant before stepping the scenario script so initial layout matches.
       const first = variants[0];
-      if (first) {
-        const cfg: Record<string, unknown> = {};
-        if (first.scale !== 100) cfg.textScale = first.scale / 100;
-        if (first.layout) cfg.layout = resolveLayout(first.layout);
-        if (Object.keys(cfg).length > 0) og.ui.configure(engine.world, cfg as never);
+      if (first && first.scale !== 100) {
+        og.ui.configure(engine.world, { textScale: first.scale / 100 } as never);
       }
 
       const orderedSteps = [...steps].sort((a, b) => parseFloat(a) - parseFloat(b));
@@ -292,9 +274,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       for (const [idx, variant] of variants.entries()) {
         const warnings = idx === 0 ? [...baseWarnings] : [];
         if (idx > 0) {
-          const cfg: Record<string, unknown> = { textScale: variant.scale / 100 };
-          if (variant.layout) cfg.layout = resolveLayout(variant.layout);
-          og.ui.configure(engine.world, cfg as never);
+          og.ui.configure(engine.world, { textScale: variant.scale / 100 } as never);
           for (let s = 0; s < 2; s++) {
             const a = engine.frame(1000 / engine.rate);
             if (!a.ok) {
@@ -313,7 +293,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   };
 
   /** Run a cell's script, then read its UI frame and captures (used by --film). */
-  const runCell = async (bp: string, locale: string, steps: string[], shots: Array<{ at: number; name: string }>, scale = 100, layout = ""): Promise<{ frame: UiFrameSnapshot | null; images: Map<string, Image>; warnings: string[]; tier: string }> => {
+  const runCell = async (bp: string, locale: string, steps: string[], shots: Array<{ at: number; name: string }>, scale = 100): Promise<{ frame: UiFrameSnapshot | null; images: Map<string, Image>; warnings: string[]; tier: string }> => {
     const vp = BREAKPOINTS[bp]!;
     let engine: Engine | undefined;
     const warnings: string[] = [];
@@ -334,11 +314,6 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       }
       // The player's text size: configure keeps it through the game's own configure calls.
       if (scale !== 100) og.ui.configure(engine.world, { textScale: scale / 100 });
-      if (layout) {
-        const loaded = og.load.layout(engine.world, layout);
-        if (!loaded.ok) fail(`--layouts: '${layout}': ${loaded.reason}`);
-        og.ui.configure(engine.world, { layout: loaded.value });
-      }
       og.ui.previewViewport(engine.world, { width: vp.width, height: vp.height, dpr: vp.dpr, safeArea: vp.safeArea, coarsePointer: vp.coarsePointer, highContrast, breakpoint: bp } as never);
       const hasL1Capture =
         tier !== "none" &&
@@ -468,11 +443,10 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     const at = list("--at", "0,0.1,0.2,0.3,0.4,0.5").map(Number);
     const bp = bps[0]!;
     const screen = screens[0]!;
-    const base = [...(styles[0] ? timed(styleCmd.replaceAll("{style}", styles[0])) : []), ...timed(screen.commands)];
+    const base = timed(screen.commands);
     const start = Math.max(settle, 0);
     const steps = [...base, ...timed(film, start)];
-    const layout = layouts[0] ?? "";
-    const r = await runCell(bp, locales[0] ?? "", steps, at.map((t, i) => ({ at: Number((start + t).toFixed(4)), name: `film-${i}` })), 100, layout);
+    const r = await runCell(bp, locales[0] ?? "", steps, at.map((t, i) => ({ at: Number((start + t).toFixed(4)), name: `film-${i}` })), 100);
     const rate = 60;
     const cells: SheetCell[] = at.map((t, i) => ({ image: r.images.get(`film-${i}`) ?? null, lines: [`+${t}S`, `TICK ${Math.round((start + t) * rate)}`] }));
     const img = sheet(cells, at.length, 360, `FILM ${screen.name} ${bp}: ${film}`.slice(0, 120));
@@ -480,35 +454,32 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     writeFileSync(file, encodePng(img));
     const software = r.tier === "vulkan-cpu";
     const uncheckedCount = software ? at.length : at.filter((_, i) => !r.images.has(`film-${i}`)).length;
-    const index = { film, screen: screen.name, layout, breakpoint: bp, start, tier: r.tier, uncheckedCount, frames: at.map((t, i) => ({ t, tick: Math.round((start + t) * rate), shown: r.images.has(`film-${i}`) })), warnings: r.warnings };
+    const index = { film, screen: screen.name, breakpoint: bp, start, tier: r.tier, uncheckedCount, frames: at.map((t, i) => ({ t, tick: Math.round((start + t) * rate), shown: r.images.has(`film-${i}`) })), warnings: r.warnings };
     writeFileSync(join(outDir, "film.json"), JSON.stringify(index, null, 1) + "\n");
     process.stdout.write(argv.includes("--json") ? JSON.stringify({ film: file, index: join(outDir, "film.json"), uncheckedCount }) + "\n" : `${command}: filmstrip ${file}\n`);
     if (uncheckedCount > 0) process.stderr.write(`${command}: ${uncheckedCount} GPU captures unchecked${software ? " (software adapter vulkan-cpu)" : ""}\n`);
     return argv.includes("--require-checked") && uncheckedCount > 0 ? 1 : 0;
   }
 
-  // The matrix: boot one live engine per (screen, style, breakpoint, locale) and
-  // reuse it across all (layout × scale) variants on the resident GPU.
+  // The matrix: boot one live engine per (screen, breakpoint, locale) and
+  // reuse it across all text-scale variants on the resident GPU.
   const cells: Cell[] = [];
   const all: UiFinding[] = [];
   const measures: UiMeasure[] = [];
   const images: Image[] = [];
   const t0 = performance.now();
-  const styleList = styles.length ? styles : [""];
-  const layoutList = layouts.length ? layouts : [""];
-  for (const screen of screens) for (const style of styleList) for (const bp of bps) for (const locale of locales) {
+  for (const screen of screens) for (const bp of bps) for (const locale of locales) {
     const activeScales = scales.filter((scale) => !(scale !== 100 && !scalesGiven && locale !== "" && locale !== "pseudo"));
-    const variants: Array<{ layout: string; scale: number }> = [];
-    for (const layout of layoutList) for (const scale of activeScales) variants.push({ layout, scale });
+    const variants: Array<{ scale: number }> = activeScales.map((scale) => ({ scale }));
     if (variants.length === 0) continue;
-    const steps = [...(style ? timed(styleCmd.replaceAll("{style}", style)) : []), ...timed(screen.commands)];
+    const steps = timed(screen.commands);
     const results = await runSessionVariants(bp, locale, steps, screen.at ?? settle, variants);
-    const unscaledByLayout = new Map<string, UiFrameSnapshot>();
+    let unscaledFrame: UiFrameSnapshot | null = null;
     for (let vi = 0; vi < variants.length; vi++) {
-      const { layout, scale } = variants[vi]!;
+      const { scale } = variants[vi]!;
       const run = results[vi]!;
       const r = { frame: run.frame, image: run.image };
-      const cell: UiCell = { screen: screen.name, breakpoint: bp, locale, style, layout, scale, highContrast };
+      const cell: UiCell = { screen: screen.name, breakpoint: bp, locale, style: "", layout: "", scale, highContrast };
       const index = cells.length;
       const uiFrame = join("cells", `${index}.uiframe.json`);
       const img = r.image;
@@ -522,11 +493,8 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
         writeFileSync(join(outDir, uiFrame), JSON.stringify(r.frame));
         found = checkFrame(r.frame, cell);
         measures.push(...measureFrame(r.frame, cell, { image: img }));
-        if (scale === 100) unscaledByLayout.set(layout, r.frame);
-        else {
-          const base = unscaledByLayout.get(layout);
-          if (base) measures.push(...measureScale(base, r.frame, cell));
-        }
+        if (scale === 100) unscaledFrame = r.frame;
+        else if (unscaledFrame) measures.push(...measureScale(unscaledFrame, r.frame, cell));
       }
       // Each finding's place carries the cell's frame, so a reviewer opens the frame the box is on.
       const size = BREAKPOINTS[bp]!;
@@ -547,21 +515,21 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   const project_ = basename(resolve(root!));
   const rules = RULES.map((r) => (r.kind === "finding" ? { ...r, findings: findings.filter((f) => f.rule === r.id).length } : { ...r, measures: measures.filter((m) => m.measure === r.id).length }));
   // Every cell's frame, so a reader holds a finding's `at` against the frame it was measured on.
-  const frames = cells.map((c) => ({ cell: cellName(c), screen: c.screen, layout: c.layout, breakpoint: c.breakpoint, viewport: [BREAKPOINTS[c.breakpoint]!.width, BREAKPOINTS[c.breakpoint]!.height], frame: c.frame ? join(outDir, c.frame) : null }));
+  const frames = cells.map((c) => ({ cell: cellName(c), screen: c.screen, breakpoint: c.breakpoint, viewport: [BREAKPOINTS[c.breakpoint]!.width, BREAKPOINTS[c.breakpoint]!.height], frame: c.frame ? join(outDir, c.frame) : null }));
   writeFileSync(join(outDir, "check.json"), JSON.stringify({ project: project_, cells: cells.length, uncheckedCount, findings, measures, rules, frames, cellList: cells.map((c) => ({ index: c.index, cell: cellName(c), dpr: c.dpr, frame: c.frame, uiFrame: c.uiFrame })) }, null, 1) + "\n");
-  writeFileSync(join(outDir, "check.txt"), formatText(findings, `og inspect ui: ${project_}, ${cells.length} cell(s) (${screens.length} screen(s) × ${Math.max(1, styles.length)} style(s) × ${Math.max(1, layouts.length)} layout(s) × ${bps.length} breakpoint(s) × ${locales.length} locale(s) × ${scales.length} scale(s))`, measures));
+  writeFileSync(join(outDir, "check.txt"), formatText(findings, `og inspect ui: ${project_}, ${cells.length} cell(s) (${screens.length} screen(s) × ${bps.length} breakpoint(s) × ${locales.length} locale(s) × ${scales.length} scale(s))`, measures));
   if (mode === "preview") {
-    // One sheet per screen, style and layout: a row per breakpoint, a column per locale and scale.
+    // One sheet per screen: a row per breakpoint, a column per locale and scale.
     const sheets: string[] = [];
-    for (const screen of screens) for (const style of styles.length ? styles : [""]) for (const layout of layouts.length ? layouts : [""]) {
-      const mine = cells.filter((c) => c.screen === screen.name && c.style === style && c.layout === layout);
+    for (const screen of screens) {
+      const mine = cells.filter((c) => c.screen === screen.name);
       const sc: SheetCell[] = mine.map((c) => ({ image: images[c.index] ?? null, flagged: c.findings > 0, lines: [`#${c.index} ${c.breakpoint} ${c.locale || "GAME"}${c.scale !== 100 ? ` ${c.scale}%` : ""}`, `${c.findings} FINDING${c.findings === 1 ? "" : "S"}`] }));
-      const img = sheet(sc, locales.length * scales.length, 480, `${screen.name}${style ? ` ${style}` : ""}${layout ? ` ${layout}` : ""}`);
-      const file = join(outDir, `sheet-${screen.name}${style ? `-${style}` : ""}${layout ? `-${encodeURIComponent(layout)}` : ""}.png`);
+      const img = sheet(sc, locales.length * scales.length, 480, screen.name);
+      const file = join(outDir, `sheet-${screen.name}.png`);
       writeFileSync(file, encodePng(img));
       sheets.push(file);
     }
-    writeFileSync(join(outDir, "index.json"), JSON.stringify({ project: project_, sheets: sheets.map((s) => basename(s)), axes: { screens: screens.map((s) => s.name), styles, layouts, breakpoints: bps, locales: locales.map((l) => l || "game"), scales }, cells: cells.map((c) => ({ ...c, locale: c.locale || "game" })) }, null, 1) + "\n");
+    writeFileSync(join(outDir, "index.json"), JSON.stringify({ project: project_, sheets: sheets.map((s) => basename(s)), axes: { screens: screens.map((s) => s.name), breakpoints: bps, locales: locales.map((l) => l || "game"), scales }, cells: cells.map((c) => ({ ...c, locale: c.locale || "game" })) }, null, 1) + "\n");
     if (argv.includes("--json")) process.stdout.write(JSON.stringify({ sheets, index: join(outDir, "index.json"), cells: cells.length, findings: findings.length, uncheckedCount }) + "\n");
     else process.stdout.write(`${command}: ${cells.length} cell(s) in ${((performance.now() - t0) / 1000).toFixed(1)} s; ${sheets.map((s) => basename(s)).join(", ")}; ${join(outDir, "index.json")}\n`);
     return exitCode;

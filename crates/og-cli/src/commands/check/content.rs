@@ -90,27 +90,6 @@ pub(super) fn error_at(
     });
 }
 
-/// Resolve a content identity (such as a style id returned by `style::validate_project`)
-/// to its project-relative source file path when indexed.
-fn content_file(root: &Path, id: &str) -> String {
-    if root.join(id).is_file() {
-        return id.to_string();
-    }
-    if let Ok(project) = og_cook::cook::source_project::Project::open(root)
-        && let Ok(index) = og_cook::cook::source_index::Index::open(root, &project)
-        && let Some(entry) = index.entries.get(id)
-    {
-        let module_root = &project.modules[&entry.module].root;
-        let rel = if module_root == "." || module_root.is_empty() {
-            entry.file.clone()
-        } else {
-            format!("{}/{}", module_root.trim_end_matches('/'), entry.file)
-        };
-        return rel;
-    }
-    id.to_string()
-}
-
 /// All content contracts in the project gate. Findings retain cut facts;
 /// source/contract failures enter the refusing diagnostics.
 /// No cook or gameplay process is started here.
@@ -125,20 +104,6 @@ pub fn content(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
             }
         }
         Err(message) => error_at(&p.root, report, 9115, None, None, message),
-    }
-    match crate::style::validate_project(&p.root) {
-        Ok(problems) => {
-            for (id, message) in problems {
-                let file = content_file(&p.root, &id);
-                let token = message
-                    .split('\'')
-                    .nth(1)
-                    .or_else(|| message.split('`').nth(1))
-                    .map(str::to_owned);
-                error_at(&p.root, report, 9116, Some(file), token.as_deref(), message);
-            }
-        }
-        Err(message) => error_at(&p.root, report, 9116, None, None, message),
     }
     match crate::i18n::extract(&p.root) {
         Ok(x) => {

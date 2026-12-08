@@ -3394,7 +3394,6 @@ dependencies = [
  "og-render-data",
  "og-story",
  "og-timeline",
- "og-ui",
  "oxc_allocator",
  "oxc_ast",
  "oxc_ast_visit",

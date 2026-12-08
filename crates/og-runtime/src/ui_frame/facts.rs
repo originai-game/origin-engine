@@ -450,7 +450,7 @@ pub fn ui_facts(engine: u32, params: &UiFactsParams) -> Result<UiFacts, String> 
     Ok(UiFacts {
         tick,
         viewport,
-        style: theme.style,
+        style: String::new(),
         contrast: match theme.contrast {
             og_api::wire::Contrast::High => "high".into(),
             og_api::wire::Contrast::Standard => "standard".into(),

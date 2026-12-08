@@ -62,24 +62,9 @@ impl Faces {
     }
 }
 
-/// The font files of engine `eng`'s style pack (its `fonts`), first first.
-pub(crate) fn style_files(eng: &Engine) -> Vec<String> {
-    let style = eng
-        .state
-        .borrow()
-        .ui_desc
-        .style
-        .and_then(|h| crate::world::assets::index_of(h as f64));
-    style
-        .and_then(|i| eng.assets.borrow().styles.get(i).map(|s| s.files.clone()))
-        .unwrap_or_default()
-}
-
-/// Sets engine `eng`'s roles and fallbacks from its UiDesc, its style
-/// pack, `style_fonts` (the pack's files fetched so far) and `chain`: the
-/// default face, then the locale's fonts in order (loaded fonts by
-/// index). Called whenever one of them changes, or a file lands.
-pub(crate) fn configure(eng: &Engine, style_fonts: &[usize], chain: &[usize]) {
+/// Sets engine `eng`'s roles and fallbacks from its UiDesc and `chain`: the
+/// default faces, then the locale's fonts in order (loaded fonts by index).
+pub(crate) fn configure(eng: &Engine, chain: &[usize]) {
     let desc = eng.state.borrow().ui_desc.clone();
     let font_of = |field: &str| {
         match field {
@@ -87,16 +72,10 @@ pub(crate) fn configure(eng: &Engine, style_fonts: &[usize], chain: &[usize]) {
             "displayFont" => desc.display_font,
             "monoFont" => desc.mono_font,
             "roundedFont" => desc.rounded_font,
-            "style" => desc.style,
             _ => None,
         }
         .and_then(|h| crate::world::assets::index_of(h as f64))
     };
-    // The style's own families for each role.
-    let style = font_of("style");
-    let layer = style
-        .and_then(|i| eng.assets.borrow().styles.get(i).map(|s| s.id.clone()))
-        .and_then(|id| super::ui::pack_layer(eng.id, &id));
     let default = Layer::default_pack();
     let mut rs = eng.render.borrow_mut();
     let faces = &mut rs.ui_faces;
@@ -113,9 +92,6 @@ pub(crate) fn configure(eng: &Engine, style_fonts: &[usize], chain: &[usize]) {
         let id = i.and_then(|i| faces.face(eng, i));
         push(&mut fallback, id);
     }
-    // A role's list: the game's font for it, the style's families, then
-    // the list of the role it falls back to (rounded to display, display
-    // and mono to sans); the default pack's sans ends them all.
     let mut roles: [String; 4] = Default::default();
     for (k, (key, field)) in ROLES.into_iter().enumerate() {
         let mut list: Vec<String> = Vec::new();
@@ -125,19 +101,16 @@ pub(crate) fn configure(eng: &Engine, style_fonts: &[usize], chain: &[usize]) {
                 list.push(format!("\"{}\"", name.replace('"', "")));
             }
         }
-        list.extend(layer.as_ref().and_then(|l| l.font_family(key)));
-        match k {
-            0 => list.extend(default.font_family(key)),
-            3 => list.push(roles[1].clone()),
-            _ => list.push(roles[0].clone()),
+        list.extend(default.font_family(key));
+        if k > 0 && list.is_empty() {
+            list.push(roles[0].clone());
         }
         roles[k] = list.join(", ");
     }
-    let serif = layer
-        .as_ref()
-        .and_then(|l| l.font_family("serif"))
+    let serif = default
+        .font_family("serif")
         .map_or_else(|| roles[0].clone(), |s| format!("{s}, {}", roles[0]));
-    for &i in style_fonts.iter().chain(chain) {
+    for &i in chain {
         let id = faces.face(eng, i);
         push(&mut fallback, id);
     }

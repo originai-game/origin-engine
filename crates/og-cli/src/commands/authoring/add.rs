@@ -356,95 +356,6 @@ fn extension(options: &Options, plan: &mut Plan, kind: &str, name: &str) -> Resu
     Ok(true)
 }
 
-/// Copies the built-ins `names` into the game in one staging tree, so two
-/// copies the same game file imports are both rewired in it.
-fn eject(
-    options: &Options,
-    plan: &mut Plan,
-    kind: &str,
-    names: &[&str],
-) -> Result<Vec<String>, String> {
-    let package =
-        crate::project::engine_package(Some(&options.root)).ok_or(crate::project::NO_ENGINE)?;
-    let stage = Staging::new(&options.root, true)?;
-    let (name, more) = names.split_first().expect("a built-in name");
-    let mut rewired = std::collections::BTreeSet::new();
-    for other in more {
-        let done =
-            crate::ui::eject::eject_from(&package.join("src/ui"), other, &stage.0, options.force)?;
-        rewired.extend(done.rewired);
-    }
-    let builtin = options.flag("--builtin").unwrap_or(name);
-    let source_name = match kind {
-        "hud" if !builtin.starts_with("hud/") => format!("hud/{builtin}"),
-        _ => builtin.into(),
-    };
-    let done = crate::ui::eject::eject_from(
-        &package.join("src/ui"),
-        &source_name,
-        &stage.0,
-        options.force,
-    )?;
-    if options.flag("--builtin").is_some() {
-        if name.is_empty()
-            || !name
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
-        {
-            return Err("screen/HUD names use letters, digits, - and _".into());
-        }
-        let family = if kind == "screen" { "screens" } else { "hud" };
-        let target = stage.0.join(format!("src/ui/{family}/{name}.tsx"));
-        if done.copy != target {
-            if target.exists() && !options.force {
-                return Err(format!("{}: exists", target.display()));
-            }
-            for file in paths::typescript(&stage.0)? {
-                let path = stage.0.join(file);
-                let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-                let old = paths::relative(path.parent().unwrap(), &done.copy);
-                let new = paths::relative(path.parent().unwrap(), &target);
-                let mut edits = ts_refs::parse(&path, &text)?
-                    .literals
-                    .into_iter()
-                    .filter_map(|l| {
-                        let value = if l.value == old {
-                            Some(new.clone())
-                        } else if l.value == old.trim_end_matches(".tsx") {
-                            Some(new.trim_end_matches(".tsx").to_owned())
-                        } else {
-                            None
-                        };
-                        value.map(|v| (l.range, json!(v).to_string()))
-                    })
-                    .collect::<Vec<_>>();
-                edits.sort_by_key(|(r, _)| r.start);
-                edits.dedup_by(|a, b| a.0 == b.0);
-                let mut changed = text;
-                for (range, value) in edits.into_iter().rev() {
-                    changed.replace_range(range, &value);
-                }
-                fs::write(path, changed).map_err(|e| e.to_string())?;
-            }
-            fs::create_dir_all(target.parent().unwrap()).map_err(|e| e.to_string())?;
-            fs::rename(&done.copy, target).map_err(|e| e.to_string())?;
-        }
-    }
-    rewired.extend(done.rewired);
-    let rewired = rewired
-        .iter()
-        .map(|p| {
-            p.strip_prefix(&stage.0)
-                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                .map_err(|e| e.to_string())
-        })
-        .collect::<Result<_, _>>()?;
-    // Existing game imports are deliberate rewrites, not --force replacements.
-    // The ejector itself checked every copy/table collision in the staging tree.
-    stage.merge(&options.root, plan, true)?;
-    Ok(rewired)
-}
-
 pub(super) fn execute(mut options: Options) -> Result<Value, String> {
     if options.words.as_slice() == ["strings"] {
         options.words.push("game".into());
@@ -461,10 +372,8 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
             "--mood",
             "--activate",
         ],
-        Some("style") => &["--value", "--from", "--wire", "--activate"],
         Some("scene") => &["--value", "--from", "--wire", "--activate"],
-        Some("screen" | "hud") => &["--builtin"],
-        Some("layout") => &["--into"],
+        Some("screen" | "hud") => &[],
         Some("asset") => &["--to", "--role"],
         Some("vfx") => &["--any-engine", "--value", "--from"],
         Some("sfx") => &["--id", "--seed", "--pitch", "--length", "--volume"],
@@ -606,103 +515,37 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
                 options.force,
             )?;
         }
-        "ui" | "screen" | "hud" => {
+        "screen" | "hud" => {
             if options.flag("--from").is_some() || options.flag("--value").is_some() {
-                return Err("UI copies take built-in names, not --from or --value".into());
+                return Err("screen/HUD scaffolds take a name, not --from or --value".into());
             }
-            if kind != "ui" && !rest.is_empty() {
-                return Err(format!(
-                    "og add {kind} takes one name; og add ui copies several built-ins at once"
-                ));
+            if !rest.is_empty() {
+                return Err(format!("og add {kind} takes one name"));
             }
-            let package = crate::project::engine_package(Some(&options.root))
-                .ok_or(crate::project::NO_ENGINE)?;
-            let builtin = match kind {
-                "hud" => package.join(format!("src/ui/components/hud/{name}.tsx")),
-                _ => PathBuf::new(),
-            };
-            if kind != "ui" && options.flag("--builtin").is_none() && !builtin.is_file() {
-                if name.is_empty()
-                    || !name
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
-                {
-                    return Err("screen/HUD names use letters, digits, - and _".into());
-                }
-                let family = if kind == "screen" { "screens" } else { "hud" };
-                let export = if kind == "screen" { "Screen" } else { "Hud" };
-                let file = format!("src/ui/{family}/{name}.tsx");
-                let text = if kind == "hud" {
-                    "import type { World } from '@origingame/engine';\nimport { mount } from '@origingame/engine/ui';\nimport { HudStage } from '@origingame/engine/ui/controls';\n\nexport function Hud() {\n  return <HudStage />;\n}\n\nexport function mountHud(world: World) {\n  return mount(world, Hud, {}, { layer: 'hud' });\n}\n".into()
-                } else {
-                    format!(
-                        "import {{ ScreenStage }} from '@origingame/engine/ui/controls';\n\nexport function {export}() {{\n  return <ScreenStage screen={name:?} />;\n}}\n"
-                    )
-                };
-                transaction::put(
-                    &mut plan,
-                    &options.root,
-                    &file,
-                    Some(text.into_bytes()),
-                    options.force,
-                )?;
-                // Stages read the active project layout; neither accepts a
-                // layout prop. Supply a default only when none is configured.
-                if project
-                    .input
-                    .ui
-                    .as_ref()
-                    .and_then(|ui| ui.layout.as_ref())
-                    .is_none()
-                {
-                    wire(
-                        &mut plan,
-                        &options.root,
-                        "/ui/layout",
-                        json!(if kind == "screen" {
-                            "@layouts/standard"
-                        } else {
-                            "@layouts/corners"
-                        }),
-                        false,
-                    )?;
-                    wired.push("project.ts/ui/layout".into());
-                }
-            } else if kind == "ui"
-                && rest.is_empty()
-                && extension(&options, &mut plan, "materials", name)?
+            if name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
             {
-            } else {
-                let names: Vec<&str> = std::iter::once(name.as_str())
-                    .chain(rest.iter().map(String::as_str))
-                    .collect();
-                let mut eject_names = Vec::new();
-                for &item in &names {
-                    if kind == "ui"
-                        && let Some(recipe) = crate::commands::ui::recipes::try_scaffold(
-                            &options.root,
-                            &package,
-                            item,
-                        )?
-                    {
-                        for (rel_path, bytes) in recipe.files {
-                            transaction::put(
-                                &mut plan,
-                                &options.root,
-                                &rel_path,
-                                Some(bytes),
-                                options.force,
-                            )?;
-                        }
-                        wired.push(format!("recipe:{}", recipe.entry.name));
-                    } else {
-                        eject_names.push(item);
-                    }
-                }
-                if !eject_names.is_empty() {
-                    wired.extend(eject(&options, &mut plan, kind, &eject_names)?);
-                }
+                return Err("screen/HUD names use letters, digits, - and _".into());
             }
+            let family = if kind == "screen" { "screens" } else { "hud" };
+            let export = if kind == "screen" { "Screen" } else { "Hud" };
+            let file = format!("src/ui/{family}/{name}.tsx");
+            let text = if kind == "hud" {
+                "import type { World } from '@origingame/engine';\nimport { mount, View } from '@origingame/engine/ui';\nimport { SafeFrame } from '@origingame/engine/ui/layout';\n\nexport function Hud() {\n  return <SafeFrame class=\"pointer-events-none\"><View /></SafeFrame>;\n}\n\nexport function mountHud(world: World) {\n  return mount(world, Hud, {}, { layer: 'hud' });\n}\n".into()
+            } else {
+                format!(
+                    "import {{ View }} from '@origingame/engine/ui';\nimport {{ SafeFrame }} from '@origingame/engine/ui/layout';\n\nexport function {export}() {{\n  return <SafeFrame class=\"items-center justify-center\"><View /></SafeFrame>;\n}}\n"
+                )
+            };
+            transaction::put(
+                &mut plan,
+                &options.root,
+                &file,
+                Some(text.into_bytes()),
+                options.force,
+            )?;
             if kind == "screen" {
                 wired.push(super::screen::install(&options, &mut plan, name)?);
                 config = Some((
@@ -710,12 +553,6 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
                     json!(format!("0:show:{name}")),
                 ));
             }
-        }
-        "layout" => {
-            if !rest.is_empty() {
-                return Err("layout takes one @layouts/preset".into());
-            }
-            wired.extend(super::layout::install(&options, &mut plan, name)?);
         }
         "asset" => {
             for from in std::iter::once(name).chain(rest.iter()) {
@@ -920,45 +757,6 @@ pub(super) fn execute(mut options: Options) -> Result<Value, String> {
             stage.merge(&options.root, &mut plan, true)?;
             wired.extend(plan.keys().filter(|file| **file != target).cloned());
             ids.push(id);
-        }
-        "style" if options.flag("--value").is_none() && options.flag("--from").is_none() => {
-            if !rest.is_empty() {
-                return Err("style takes one name".into());
-            }
-            if !extension(&options, &mut plan, "style", name)? {
-                return Err(format!(
-                    "og add style {name}: the game writes its recipe; give --value <json> (its colours and one value per dimension: `og api show file:theme`, `og api list --kind dimension`) or --from <file> to copy a recipe file"
-                ));
-            }
-            // A material-only extension installs shaders/material declarations,
-            // not a UI pack. Only an actual theme declaration may activate one,
-            // including a theme shipped alongside a materials extension.
-            for change in plan.values().filter(|change| {
-                change.file.starts_with("content/") && change.file.ends_with(".ts")
-            }) {
-                let Some(bytes) = &change.after else {
-                    continue;
-                };
-                let text =
-                    std::str::from_utf8(bytes).map_err(|e| format!("{}: {e}", change.file))?;
-                if Source::new(&change.file, text)
-                    .content_kind()
-                    .map_err(|e| e.to_string())?
-                    != "theme"
-                {
-                    continue;
-                }
-                let id = format!(
-                    "base/{}",
-                    change
-                        .file
-                        .trim_start_matches("content/")
-                        .trim_end_matches(".ts")
-                );
-                config = Some(("/ui/pack".into(), json!({"$ogRef":id})));
-                ids.push(id);
-                break;
-            }
         }
         "sfx" => {
             if !rest.is_empty()

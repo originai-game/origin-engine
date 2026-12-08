@@ -1,5 +1,5 @@
 {
-  "about": "Eleven optional look presets spanning realistic, cinematic, painterly, graphic and retro styles; Lookless Realistic remains the engine default with no look and is offered by creation.json. Each style has one plain slug, one preset, a default UI style kit and tone pairing (uiStyle/uiTone), a UI seed pair, an art direction and frame checks. Views select how a look is drawn, never a variant or another style. A game's file.look extends [\"<slug>\"]. No retired slugs or variants are aliases. preview is the engine-rendered 960x540 previews/<slug>.webp relative to knowledge/. look.layers names frame, conform, runtime and authored requirements; support is content when authored art is needed, full when all other layers are implemented, partial otherwise. look.views lists only views the style draws. look.mood is the preset's mood; games may select any of the six base moods. checks and intended are read by the critic; intended describes deliberate traits without naming the style. The descriptions are original, not imitations of games or studios.",
+  "about": "Eleven optional look presets spanning realistic, cinematic, painterly, graphic and retro styles; Lookless Realistic remains the engine default with no look and is offered by creation.json. Each style has one plain slug, one preset, an art direction and frame checks. Views select how a look is drawn, never a variant or another style. A game's file.look extends [\"<slug>\"]. No retired slugs or variants are aliases. preview is the engine-rendered 960x540 previews/<slug>.webp relative to knowledge/. look.layers names frame, conform, runtime and authored requirements; support is content when authored art is needed, full when all other layers are implemented, partial otherwise. look.views lists only views the style draws. look.mood is the preset's mood; games may select any of the six base moods. checks and intended are read by the critic; intended describes deliberate traits without naming the style. The descriptions are original, not imitations of games or studios.",
   "categories": {
     "low-poly": "Low-poly",
     "cartoon": "Cartoon",
@@ -13,7 +13,7 @@
     "ink-comic": "Ink Comic",
     "retro-handheld": "Retro Handheld"
   },
-  "artBibleTemplate": "Art bible for {title}. Premise: {premise}. Camera: {camera}; platform and display size: {platform}. Style: {name} ({descriptor}) Direction: {direction} Palette: {palette}. Asset specs: {assets}. UI: project.ts's ui, independent of the look at runtime: og create pairs the look with its default Style Kit (@styles/<uiStyle>) and seed colours there, and the game may override with --ui or write its own file.theme recipe; applying a look never mutates the UI. Avoid: {avoid}. Proof: og-project.json selects the game's look as {look}, extending \"{slug}\"; capture the title, play and results screens with og run in the selected view and check each against: {checks}. Every later asset is made inside this bible; a request for one asset never redesigns the style.",
+  "artBibleTemplate": "Art bible for {title}. Premise: {premise}. Camera: {camera}; platform and display size: {platform}. Style: {name} ({descriptor}) Direction: {direction} Palette: {palette}. Asset specs: {assets}. UI: games style their own TSX components directly with Tailwind utilities, built-in game fonts, icons, glyphs, and <View frame={{ ... }} />; applying a look never mutates the UI. Avoid: {avoid}. Proof: og-project.json selects the game's look as {look}, extending \"{slug}\"; capture the title, play and results screens with og run in the selected view and check each against: {checks}. Every later asset is made inside this bible; a request for one asset never redesigns the style.",
   "styles": [
     {
       "slug": "low-poly",
@@ -34,9 +34,6 @@
         "views": ["isometric-2.5d", "third-person-3d", "first-person-3d"], "mood": "bright",
         "primitives": ["StandardMaterialDesc.flatShading", "MaterialStyle.surface", "ArtShape.bevel", "PostEffects.ao", "Fog", "Sky"], "missing": []
       },
-      "uiStyle": "cozy-wood",
-      "uiTone": "light",
-      "uiSeeds": { "primary": "#2f9c8a", "neutral": "#8a8577" },
       "palette": {"size": "16 to 32 colours", "rules": "One clean colour per material; saturated accents and warm light, cooler quieter distance."},
       "assets": {"logicalResolution": "native output", "spriteScale": "chunky figures 1 to 2 m", "faceBudget": "props 50 to 500 triangles, characters 300 to 1500", "outlinePx": "0", "textureDensity": "flat colour or one palette texture"},
       "artBible": {"direction": "Combine economical planar silhouettes with the tactile clarity of toy pieces: broad facets, tiny edge highlights, bright local colour and soft contact shadows. Keep every playable surface sharp.", "avoid": ["smooth high-poly forms that hide facets", "photographic textures", "tilt-shift blur across the playfield", "paper grain or folded-card construction"]}
@@ -65,9 +62,6 @@
           {"kind": "backdrop", "what": "simple layered colour planes, lighter and less contrasted than the characters, composed for the selected side or top-down view"}
         ]
       },
-      "uiStyle": "arcade-pop",
-      "uiTone": "light",
-      "uiSeeds": { "primary": "#ff7a1a", "accent": "#2563eb", "neutral": "#8a7560" },
       "palette": {"size": "16 to 32 colours", "rules": "Three tones per material; saturated characters, softer backgrounds; contours dark warm brown."},
       "assets": {"logicalResolution": "native output", "spriteScale": "2D characters 96 to 160 px", "faceBudget": "3D props and characters under 30000 triangles", "outlinePx": "2 warm dark", "textureDensity": "2D illustrations at 1x; 3D flat-colour or lightly drawn textures"},
       "artBible": {"direction": "One cartoon language across drawings and volumes: clean flat fills, warm contours, expressive exaggerated silhouettes and readable staging. Retain the comic's strong crease accents, not its gritty hatching or print noise.", "avoid": ["photographic lighting", "airbrushed gradients", "dense hatching", "gritty surface marks"]}
@@ -96,9 +90,6 @@
           {"kind": "backdrop", "what": "a side-view painted animation background with luminous sky and quiet layered distance, clear staging behind the character"}
         ]
       },
-      "uiStyle": "anime-slash",
-      "uiTone": "dark",
-      "uiSeeds": { "primary": "#d8a84e", "neutral": "#1d1f33" },
       "palette": {"size": "24 to 48 colours", "rules": "Two decisive tones per material, cool indigo shadows, warm light and restrained luminous accents."},
       "assets": {"logicalResolution": "native output", "spriteScale": "2D characters 192 to 320 px", "faceBudget": "3D props and characters 15000 to 40000 triangles", "outlinePx": "2.5, thinning with distance in 3D", "textureDensity": "flat or lightly painted, up to 2048 texels"},
       "artBible": {"direction": "Precise animation drawing and expressive silhouettes, cool-tinted cel shadows, restrained fine contours and layered luminous scenery. Draw side-view sprites as illustration; build 3D characters for clean shadow bands.", "avoid": ["photographic skin", "gritty ink hatching", "heavy black rims", "blown-out faces"]}
@@ -121,9 +112,6 @@
         "layers": ["frame", "conform", "runtime"], "profiles": ["2d"], "views": ["side-2d", "top-down-2d"], "mood": "bright",
         "primitives": ["Stylise.pixelHeight", "Stylise.pixelSnap", "Antialias off", "sprite layers for parallax"], "missing": []
       },
-      "uiStyle": "pixel-crisp",
-      "uiTone": "dark",
-      "uiSeeds": { "primary": "#3b5dc9", "accent": "#ffcd75", "neutral": "#333c57" },
       "palette": {"size": "32 to 64 colours", "rules": "Four to six tone ramps; cool shadows and warm highlights; characters saturated, paths and floors quieter."},
       "assets": {"logicalResolution": "480 x 270", "spriteScale": "16 x 16 tiles, 24 to 48 px characters", "faceBudget": "none (2D)", "outlinePx": "1 dark logical pixel, selectively broken by light", "textureDensity": "1 texel per logical pixel"},
       "artBible": {"direction": "A single strict grid in both views: stepped volume, strong playable silhouettes, layered side-view parallax or overhead paths with upright characters sorted by their feet. The view is a camera and drawing choice, not a variant.", "avoid": ["antialiased or mixed-resolution sprites", "blur", "decoration hiding walkable paths"]}
@@ -152,9 +140,6 @@
           {"kind": "character", "what": "a recognisable luminous silhouette with black interior, one outline hue and one accent, no shaded textures"}
         ]
       },
-      "uiStyle": "scifi-holo",
-      "uiTone": "dark",
-      "uiSeeds": { "primary": "#36f1ff", "accent": "#ff2bd6", "neutral": "#1a1830" },
       "palette": {"size": "black plus 2 to 4 saturated hues", "rules": "One meaning per hue; white only at the hottest tiny centres."},
       "assets": {"logicalResolution": "native output", "spriteScale": "line widths 1 to 3 px", "faceBudget": "line geometry", "outlinePx": "the line is the shape", "textureDensity": "none (emissive colour)"},
       "artBible": {"direction": "Luminous lines on black, grids for space, controlled particle accents and bloom that never obscures the line work.", "avoid": ["filled shaded surfaces", "grey backgrounds", "too many hues", "halos hiding the silhouette"]}
@@ -178,9 +163,6 @@
         "views": ["isometric-2.5d", "third-person-3d", "first-person-3d"], "mood": "warm",
         "primitives": ["Sky", "Fog", "RenderSettings.toneMapping", "RenderSettings.contactShadows", "RenderSettings.screenSpaceGi", "PostEffects.ao"], "missing": []
       },
-      "uiStyle": "tactical-clean",
-      "uiTone": "dark",
-      "uiSeeds": { "primary": "#d48a3c", "accent": "#3b82a6", "neutral": "#5a5c54" },
       "palette": {"size": "natural full-spectrum PBR", "rules": "Physically plausible albedos (0.04 to 0.85 linear), warm sunlit highlights and cool sky-filled shadows."},
       "assets": {"logicalResolution": "native output", "spriteScale": "real-world metres", "faceBudget": "props up to 40000 triangles, characters up to 60000", "outlinePx": "0", "textureDensity": "256 texels/m, up to 2048 px PBR maps"},
       "artBible": {"direction": "Grounded outdoor realism anchored in physical sky light, natural surface roughness variation, soft contact shadows and crisp atmospheric depth.", "avoid": ["oversaturated cartoon albedos", "pure black shadows", "plastic uniform roughness", "artificial outlines"]}
@@ -204,9 +186,6 @@
         "views": ["isometric-2.5d", "third-person-3d", "first-person-3d"], "mood": "warm",
         "primitives": ["RenderSettings.bakedLighting", "RenderSettings.autoExposure", "PostEffects.ssr", "PostEffects.ao", "Environment"], "missing": []
       },
-      "uiStyle": "tactical-clean",
-      "uiTone": "dark",
-      "uiSeeds": { "primary": "#c4944e", "accent": "#6a8ea8", "neutral": "#4c4640" },
       "palette": {"size": "natural full-spectrum PBR", "rules": "Warm architectural neutrals, calibrated wood/stone/metal roughness and focused practical light accents."},
       "assets": {"logicalResolution": "native output", "spriteScale": "real-world architectural scale", "faceBudget": "props up to 50000 triangles, characters up to 60000", "outlinePx": "0", "textureDensity": "512 texels/m, up to 2048 px PBR maps"},
       "artBible": {"direction": "Tactile interior realism driven by motivated light sources, rich indirect bounce, clear material roughness separation and disciplined interior exposure.", "avoid": ["unmotivated flat fill light", "light leaks through closed walls", "noisy blown-out bloom", "overly matte metals"]}
@@ -230,9 +209,6 @@
         "views": ["third-person-3d", "first-person-3d", "isometric-2.5d"], "mood": "high-contrast",
         "primitives": ["RenderSettings.toneMapping", "RenderSettings.bloom", "PostEffects.depthOfField", "PostEffects.vignette", "PostEffects.filmGrain", "PostEffects.chromaticAberration"], "missing": []
       },
-      "uiStyle": "dark-fantasy",
-      "uiTone": "dark",
-      "uiSeeds": { "primary": "#e09f3e", "accent": "#387898", "neutral": "#2b303a" },
       "palette": {"size": "cinematic full-spectrum PBR", "rules": "Restrained midtone saturation, cool deep shadows and warm amber key/highlight accents."},
       "assets": {"logicalResolution": "native output", "spriteScale": "real-world metres", "faceBudget": "props up to 60000 triangles, characters up to 80000", "outlinePx": "0", "textureDensity": "512 texels/m, up to 2048 px PBR maps"},
       "artBible": {"direction": "Feature-film staging with motivated key/rim separation, disciplined ACES contrast, gentle optical imperfections and tactile surface micro-detail.", "avoid": ["flat even illumination", "heavy neon oversaturation", "excessive blur hiding gameplay targets", "hard cartoon outlines"]}
@@ -256,9 +232,6 @@
         "views": ["side-2d", "top-down-2d", "isometric-2.5d", "third-person-3d", "first-person-3d"], "mood": "soft",
         "primitives": ["Stylise.paintRadius", "Stylise.paintCanvas", "Stylise.watercolorEdgeDarkening", "Stylise.watercolorGranulation", "Stylise.watercolorDilution", "Stylise.paintCanvasSpace"], "missing": []
       },
-      "uiStyle": "wuxia-ink",
-      "uiTone": "light",
-      "uiSeeds": { "primary": "#c96f53", "accent": "#4d8b8c", "neutral": "#8c7f70" },
       "palette": {"size": "24 to 48 colours", "rules": "Luminous midtones, warm cream paper highlights, translucent tinted shadows and restrained dark accents."},
       "assets": {"logicalResolution": "native output", "spriteScale": "painterly illustration", "faceBudget": "props up to 25000 triangles, characters up to 30000", "outlinePx": "0 (pigment edge rims)", "textureDensity": "128 texels/m, soft painted colour maps"},
       "artBible": {"direction": "Hand-painted watercolour illustration where pigment pools at wash edges, cold-press paper breathes through bright tones and dark shadows stay airy and warm.", "avoid": ["harsh black outlines", "photographic pore detail", "metallic chrome glare", "hard pixel edges"]}
@@ -282,9 +255,6 @@
         "views": ["side-2d", "top-down-2d", "isometric-2.5d", "third-person-3d", "first-person-3d"], "mood": "high-contrast",
         "primitives": ["MaterialStyle.toon", "MaterialStyle.outlineWidth", "Stylise.ink", "Stylise.halftone", "Stylise.hatching", "Stylise.paintCanvas"], "missing": []
       },
-      "uiStyle": "arcade-pop",
-      "uiTone": "light",
-      "uiSeeds": { "primary": "#e03c31", "accent": "#f2c12e", "neutral": "#1d1a24" },
       "palette": {"size": "16 to 32 colours", "rules": "Deep ink shadows, bold primary accents, crisp warm rim highlights and toned paper whites."},
       "assets": {"logicalResolution": "native output", "spriteScale": "bold comic silhouettes", "faceBudget": "props up to 30000 triangles, characters up to 35000", "outlinePx": "2.8 ink exterior + tonal crease lines", "textureDensity": "clean graphic fills, minimal noisy grain"},
       "artBible": {"direction": "Punchy graphic-novel artwork combining bold ink linework, deep cel shadow shapes, Ben-Day halftone shadows and subtle printed paper grain.", "avoid": ["soft airbrushed gradients", "photographic noise", "washed-out low contrast", "thin barely visible lines"]}
@@ -308,9 +278,6 @@
         "views": ["side-2d", "top-down-2d"], "mood": "soft",
         "primitives": ["Stylise.pixelHeight", "Stylise.palette", "Stylise.dither", "ArtPalette.strict", "Antialias off"], "missing": []
       },
-      "uiStyle": "pixel-crisp",
-      "uiTone": "light",
-      "uiSeeds": { "primary": "#3d6234", "accent": "#84a440", "neutral": "#14261b" },
       "palette": {"size": "4 colours (handheld4 ramp)", "rules": "Strict four-tone value ramp from deep ink to lit LCD screen; ordered Bayer dithering for intermediate tones."},
       "assets": {"logicalResolution": "320 x 180", "spriteScale": "16 x 16 tiles, 16 to 32 px characters", "faceBudget": "none (2D)", "outlinePx": "1 dark logical pixel inside", "textureDensity": "1 texel per logical pixel"},
       "artBible": {"direction": "Authentic pocket-handheld pixel craft built on four clear value steps, clean 16x16 tile grammar, bold silhouettes and ordered dithering.", "avoid": ["anti-aliasing", "smooth gradients", "off-palette hues", "mixed pixel scales"]}

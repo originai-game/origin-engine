@@ -4,8 +4,6 @@ use std::{io::Read, path::PathBuf, process::ExitCode};
 
 #[path = "authoring/add.rs"]
 mod add;
-#[path = "authoring/layout.rs"]
-mod layout;
 #[path = "authoring/paths.rs"]
 mod paths;
 #[path = "authoring/screen.rs"]

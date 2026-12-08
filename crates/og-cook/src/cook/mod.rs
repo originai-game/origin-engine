@@ -58,9 +58,7 @@ pub mod conform;
 pub mod flow;
 pub mod materials;
 pub use conform::{ConformAction, ConformEntry};
-pub mod ui_layouts;
 pub mod ui_packs;
-pub mod ui_themes;
 
 use execute::run;
 pub use graph::CodeGraph;
@@ -738,7 +736,6 @@ fn authored(
         // its UI pack. An explicit preview look is an ordinary selected
         // declaration for the stage.
         project.source.input.look = None;
-        project.source.input.ui = None;
     }
     laps.lap("project");
     let threads = if options.threads == 0 {

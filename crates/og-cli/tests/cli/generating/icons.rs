@@ -108,10 +108,9 @@ fn typed_icons_load_module_svg_aliases_and_builtin_styles() {
         text(&out)
     );
     std::fs::remove_file(root.join("assets/old.ogt")).unwrap();
-    // A style pack pulls in a typed built-in declaration and its imported names,
+    // A UI TSX project automatically pulls in the shared built-in icon atlas and fonts,
     // using the same VM and native baker as the game's own content.
-    let pack = "import {file,ref} from '@origingame/engine/author'; export default file.pack({iconSet:ref('@styles/shared/icons/game.ts'),variants:{'Layout.pane':'p-4','Panel.window':'@Layout.pane hover:@Layout.pane'}});";
-    write("content/styles/test.ts", pack);
+    write("src/ui.tsx", "export function Hud() { return null; }\n");
     for _ in 0..2 {
         let out = cook();
         assert!(out.status.success(), "{}", text(&out));
@@ -124,23 +123,6 @@ fn typed_icons_load_module_svg_aliases_and_builtin_styles() {
         assert!(font.file.is_none());
         assert!(bundle.read("@styles/shared/icons/game.ogt").is_err());
     }
-    for (classes, diagnostic) in [
-        ("@Missing.slot", "@Missing.slot"),
-        ("nine-missing-art", "nine-missing-art"),
-        ("@Panel.window", "@Layout.pane"),
-    ] {
-        write(
-            "content/styles/test.ts",
-            &pack.replace("'Layout.pane':'p-4'", &format!("'Layout.pane':'{classes}'")),
-        );
-        let out = cook();
-        assert!(
-            !out.status.success(),
-            "invalid composed pack accepted: {classes}"
-        );
-        assert!(text(&out).contains(diagnostic), "{}", text(&out));
-    }
-    write("content/styles/test.ts", pack);
     // Installed styles can live in an arbitrarily named directory outside the
     // project. Both imported TS and native SVG inputs invalidate its checkpoint.
     let styles = TempDir::new("og-external-icon-styles");
@@ -204,10 +186,7 @@ fn pinned_style_files_install_on_first_use() {
         "import {defineProject} from '@origingame/engine/author'; export default defineProject({name:'pinned',id:'pinned',entry:'src/main.ts'});",
     );
     write("src/main.ts", "export default {};");
-    write(
-        "content/styles/test.ts",
-        "import {file,ref} from '@origingame/engine/author'; export default file.pack({fonts:[ref('@styles/shared/InstrumentSans-Regular.ttf')]});",
-    );
+    write("src/ui.tsx", "export function Hud() { return null; }\n");
     let face = repo().join("templates/styles/shared/InstrumentSans-Regular.ttf");
     let bytes = std::fs::read(&face).unwrap();
     let digest = Command::new("bun")

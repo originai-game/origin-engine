@@ -128,7 +128,7 @@ impl og_probe::UiTree for MaterialProbe {
     }
 
     fn style(&self, _world: &og_ecs::World) -> Option<String> {
-        Some(crate::present::ui::style_id(self.engine).unwrap_or_default())
+        Some(String::new())
     }
 
     fn extra(&self, _world: &og_ecs::World) -> Option<serde_json::Map<String, Value>> {

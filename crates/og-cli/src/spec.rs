@@ -66,7 +66,7 @@ impl CommandSpec {
             "inspect compare" => "reference render mask sheet flip",
             "inspect model" => "input compare=",
             "inspect sprite" | "inspect video" => "input out",
-            "inspect ui" | "preview ui" | "preview style" | "preview vfx" | "preview terrain"
+            "inspect ui" | "preview ui" | "preview vfx" | "preview terrain"
             | "probe" | "explore" => "out",
             "preview model" => "input out env",
             "process script" => "file input= out",

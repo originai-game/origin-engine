@@ -79,9 +79,8 @@ fn layout_events_report_local_boxes_not_camera_transforms() {
 fn pack_tree() -> Tree {
     let mut t = Tree::new();
     t.resize(800.0, 600.0);
-    let pack = og_ui::pack::Pack::new(&[og_ui::pack::Layer::default_pack()]);
-    let mut classes = og_ui::classes::Classes::from_compiled(&pack.compiled_theme(false));
-    classes.set_variants(pack.variants().clone());
+    let pack = og_ui::pack::Pack::default_pack();
+    let classes = og_ui::classes::Classes::from_compiled(&pack.compiled_theme(false));
     let env = og_ui::classes::Env {
         window: [800.0, 600.0],
         ..Default::default()
@@ -164,9 +163,9 @@ fn scroll_documents_keep_auto_panes_and_clipped_grid_cards_intrinsic() {
     b.insert(0, 1);
     for (viewport, content_height) in [(2, 400), (5, 80)] {
         b.create(viewport, UiHostTag::Scroll);
-        b.class(viewport, "@Layout.viewport");
+        b.class(viewport, "flex-auto min-w-0 min-h-0");
         b.create(viewport + 1, UiHostTag::View);
-        b.class(viewport + 1, "@Layout.document");
+        b.class(viewport + 1, "flex-col flex-none w-full min-h-full");
         b.create(viewport + 2, UiHostTag::View);
         b.style(viewport + 2, &format!("height:{content_height}px"));
         b.insert(viewport + 1, viewport + 2);
@@ -176,11 +175,11 @@ fn scroll_documents_keep_auto_panes_and_clipped_grid_cards_intrinsic() {
     // Four cards, two rows, each with 48 points of art and 40 of controls.
     // Clipping the art must not let the document squeeze those rows.
     b.create(10, UiHostTag::Scroll);
-    b.class(10, "absolute left-90 w-80 h-30 @Layout.viewport");
+    b.class(10, "absolute left-90 w-80 h-30 flex-auto min-w-0 min-h-0");
     b.create(11, UiHostTag::View);
-    b.class(11, "@Layout.document");
+    b.class(11, "flex-col flex-none w-full min-h-full");
     b.create(12, UiHostTag::View);
-    b.class(12, "@Layout.grid grid-cols-2 gap-0");
+    b.class(12, "grid flex-none min-w-0 grid-cols-2 gap-0");
     for card in [13, 16, 19, 22] {
         b.create(card, UiHostTag::View);
         b.class(card, "overflow-hidden");
@@ -200,21 +199,21 @@ fn scroll_documents_keep_auto_panes_and_clipped_grid_cards_intrinsic() {
     b.class(30, "absolute top-70 w-80 h-12 flex-row items-center");
     for (id, minimum) in [(31, 37), (32, 41)] {
         b.create(id, UiHostTag::View);
-        b.class(id, &format!("min-h-[{minimum}px] @Layout.action"));
+        b.class(id, &format!("min-h-[{minimum}px] flex-1 basis-0"));
         b.insert(30, id);
     }
     b.insert(0, 30);
     // A no-wrap rail nested in the document must expose its overflow to
     // the viewport, so keyboard focus can reveal its final item.
     b.create(40, UiHostTag::Scroll);
-    b.class(40, "absolute top-90 w-80 h-20 @Layout.viewport");
+    b.class(40, "absolute top-90 w-80 h-20 flex-auto min-w-0 min-h-0");
     b.create(41, UiHostTag::View);
-    b.class(41, "@Layout.document");
+    b.class(41, "flex-col flex-none w-fit min-w-full min-h-full");
     b.create(42, UiHostTag::View);
-    b.class(42, "@Layout.content flex-row flex-nowrap");
+    b.class(42, "flex-none flex-row flex-nowrap");
     for id in 43..47 {
         b.create(id, UiHostTag::View);
-        b.class(id, "@Layout.content w-45 h-16");
+        b.class(id, "flex-none w-45 h-16");
         b.listen(id, UiEventKind::Press);
         b.insert(42, id);
     }
@@ -227,7 +226,7 @@ fn scroll_documents_keep_auto_panes_and_clipped_grid_cards_intrinsic() {
     b.class(50, "absolute left-90 top-90 w-44 h-20 flex-row flex-wrap");
     for id in [51, 53] {
         b.create(id, UiHostTag::View);
-        b.class(id, "@Layout.action min-h-8");
+        b.class(id, "flex-1 basis-0 min-h-8");
         b.create(id + 1, UiHostTag::View);
         b.class(id + 1, "w-30 h-8");
         b.insert(id, id + 1);
@@ -297,13 +296,11 @@ fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
     // outline, and the pack's ring stays off the bar.
     use og_ui::{
         classes::{Classes, Env},
-        pack::{Layer, Pack},
+        pack::Pack,
     };
-    // The default pack with its slots.
     let mut tree = pack_tree();
-    let pack = Pack::new(&[Layer::default_pack()]);
-    let mut classes = Classes::from_compiled(&pack.compiled_theme(false));
-    classes.set_variants(pack.variants().clone());
+    let pack = Pack::default_pack();
+    let classes = Classes::from_compiled(&pack.compiled_theme(false));
     tree.set_resolver(Box::new(og_ui::classes::ClassesResolver::new(
         classes,
         Env {
@@ -325,9 +322,12 @@ fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
     b.create(3, UiHostTag::View);
     b.class(3, "w-48");
     b.insert(1, 3);
-    for (id, slot) in [(4, "@MenuList.entry"), (5, "@MenuList.entry.danger")] {
+    for (id, cls) in [
+        (4, "w-48 h-10 bg-white/10 focus-visible:outline-0"),
+        (5, "w-48 h-10 bg-rose-500/20 focus-visible:outline-0"),
+    ] {
         b.create(id, UiHostTag::View);
-        b.class(id, slot);
+        b.class(id, cls);
         b.prop(id, "data-current", "true");
         b.listen(id, UiEventKind::Press);
         b.insert(3, id);
@@ -990,24 +990,14 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
         classes::{Classes, Env},
         pack::{Layer, Pack},
     };
-    let layer = Layer::from_input(
-        serde_json::from_value(serde_json::json!({
-            "materials":{"glass":"base/frost"},
-            "effects":{"reward":"base/snow"},
-            "variants":{"Test.frame":"material-glass data-muted:material-none",
-                        "Test.particles":"effect-reward data-muted:effect-none"}
-        }))
-        .unwrap(),
-        Clone::clone,
-    )
-    .unwrap();
-    let layer = Layer::from_bytes(&layer.to_bytes().unwrap()).unwrap();
+    let mut layer = Layer::default();
+    layer.materials.insert("glass".into(), "base/frost".into());
+    layer.effects.insert("reward".into(), "base/snow".into());
     assert_eq!(layer.assets(), ["base/frost", "base/snow"]);
     let resolve = |layer: Layer| -> og_ui::tree::Resolve {
         let pack = Pack::new(&[Layer::default_pack(), layer]);
         let classes = {
             let mut classes = Classes::from_compiled(&pack.compiled_theme(false));
-            classes.set_variants(pack.variants().clone());
             classes.set_effects(
                 &pack,
                 |src| {
@@ -1018,7 +1008,7 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
                 },
                 |src| Some(if src == "base/sparks" { 202 } else { 101 }),
             );
-            assert!(classes.unknown("@Test.frame @Test.particles").is_empty());
+            assert!(classes.unknown("material-glass effect-reward").is_empty());
             assert_eq!(classes.unknown("material-absent"), ["material-absent"]);
             classes
         };
@@ -1034,9 +1024,9 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
     tree.set_resolver(resolve(layer.clone()));
     let mut b = Batch::default();
     b.create(1, UiHostTag::View);
-    b.class(1, "w-64 h-32 bg-layer-1 @Test.frame");
+    b.class(1, "w-64 h-32 bg-layer-1 material-glass data-muted:material-none");
     b.create(2, UiHostTag::Effect);
-    b.class(2, "size-16 text-fg @Test.particles");
+    b.class(2, "size-16 text-fg effect-reward data-muted:effect-none");
     b.insert(1, 2);
     b.insert(0, 1);
     tree.apply(b.ops()).unwrap();

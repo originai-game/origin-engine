@@ -229,7 +229,6 @@ impl CommandSpec {
             "inspect video" => json!({
                 "sheet":s,"first":s,"last":s,"source":s,"media":record,"duration":n,"samples":records,"at":records,"cuts":records,"changes":records,"windows":records,"palette":record
             }),
-            "preview style" => json!({"out":s,"index":s,"runs":records}),
             "preview vfx" => json!({"items":array_schema(object_schema(json!({
                 "effect":s,"type":s,"sheet":s,"durationSeconds":n,"loop":b,"impactSeconds":nullable_schema(n.clone()),"shownSeconds":n,"frameSeconds":numbers,
                 "bounds":nullable_schema(record.clone()),"core":nullable_schema(record.clone()),"draws":i,"peakParticles":i,"warnings":strings,"cost":nullable_schema(record.clone())

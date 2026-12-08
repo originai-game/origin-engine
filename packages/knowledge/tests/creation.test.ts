@@ -14,16 +14,11 @@ test("creation offers the lookless engine default and only explicit style words 
     expect(resolveCreationChoices("pixel adventure", { form, look: "none" }).look).toBeUndefined();
   }
   expect(() => resolveCreationChoices("", { variant: "paper" })).toThrow("requires a look");
-  // --ui accepts shipped Style Kits or "default" (which clears to omitted), and rejects unknown slugs.
-  expect(resolveCreationChoices("", { ui: "pixel-crisp" }).ui).toBe("pixel-crisp");
-  expect(resolveCreationChoices("", { ui: "default" }).ui).toBeUndefined();
-  expect(() => resolveCreationChoices("", { ui: "nonexistent" } as never)).toThrow("ui: choose default");
   const doc = creationDocument();
   expect(doc).not.toHaveProperty("schemaVersion");
   expect(doc.options.look[0]).toMatchObject({ id: "none", label: { en: "Realistic (engine default)", "zh-CN": "写实（引擎默认）" }, preview: { path: "previews/realistic-default.webp" }, variants: [] });
   expect(doc.schema.required).not.toContain("look");
-  expect(doc.schema.required).not.toContain("ui");
-  expect(doc.options.ui.map(o => o.id)).toContain("dark-fantasy");
+  expect(doc.options).not.toHaveProperty("ui");
   for (const choices of Object.values(doc.defaults.byForm)) expect(choices.look).toBeUndefined();
 
   for (const [words, look] of [["low poly", "low-poly"], ["toy", "low-poly"], ["低模赛车", "low-poly"], ["comic", "cartoon"], ["漫画射击", "cartoon"], ["卡通", "cartoon"], ["霓虹", "neon"], ["anime", "anime"], ["二次元冒险", "anime"]]) {

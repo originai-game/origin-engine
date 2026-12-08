@@ -94,13 +94,6 @@ pub const MOODS: [&str; 6] = ["bright", "dark", "warm", "cold", "soft", "high-co
 /// The longest `extends` chain the cook follows.
 pub const MAX_EXTENDS: usize = 8;
 
-/// The UI's seed colours a project names (og-project.json's
-/// `ui.seeds { primary "#rrggbb" }`): og-ui's `Seeds` (IDL `UiSeeds`), each
-/// an sRGB hex colour. Not a look's: a look is the scene alone.
-pub const UI_SEEDS: [&str; 8] = [
-    "primary", "accent", "neutral", "danger", "warn", "success", "info", "team",
-];
-
 /// One resource block: its IDL name and its fields in file order, each with
 /// its values as written (numbers, `true`/`false`, a variant word, or a
 /// string: an asset id or an sRGB hex colour).

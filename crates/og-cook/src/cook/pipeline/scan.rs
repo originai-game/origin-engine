@@ -55,7 +55,6 @@ pub(crate) fn scan(assets_dir: &Path) -> Result<Scan, CookError> {
         &|path| std::fs::read(path),
         &CodeGraph::default(),
         &BTreeMap::new(),
-        &[],
     )
 }
 
@@ -69,7 +68,6 @@ pub(crate) fn scan_with(
     read_file: &(impl Fn(&Path) -> std::io::Result<Vec<u8>> + Sync),
     code: &CodeGraph,
     looks: &BTreeMap<String, crate::look::LookFile>,
-    packs: &[Source],
 ) -> Result<Scan, CookError> {
     let mut files = Vec::new();
     if assets_dir.exists() {
@@ -77,8 +75,7 @@ pub(crate) fn scan_with(
             .map_err(|e| CookError(format!("{}: {e}", assets_dir.display())))?;
     }
     // The engine's built-in assets the looks name join the bundle under
-    // their reserved ids (`@canvas/paper.png`, every file of
-    // `@styles/pixel/`), once each, read from the cook itself.
+    // their reserved ids (`@canvas/paper.png`, etc.), once each.
     let mut builtins: BTreeMap<String, std::borrow::Cow<'static, [u8]>> = BTreeMap::new();
     for look in looks.values() {
         for (id, bytes) in look::builtin_files(look) {
@@ -86,12 +83,6 @@ pub(crate) fn scan_with(
         }
     }
     let mut early_errors: Vec<(String, &'static str, String)> = Vec::new();
-    for source in packs.iter().filter(|s| s.kind == &ui_packs::PACK) {
-        let layer = ui_packs::pack_layer(source)?;
-        for (id, bytes) in look::resource_files(layer.assets()) {
-            builtins.insert(id.to_string(), std::borrow::Cow::Borrowed(bytes));
-        }
-    }
     for (id, bytes) in look::resource_files(code.ids.iter().map(String::as_str)) {
         builtins.insert(id.to_owned(), std::borrow::Cow::Borrowed(bytes));
     }
@@ -138,36 +129,17 @@ pub(crate) fn scan_with(
         for f in look::styles().iter().filter(|f| drawn.contains(f.id())) {
             builtins.insert(f.id().to_owned(), std::borrow::Cow::Borrowed(f.bytes()));
         }
-        let mut nine = code.nine.clone();
-        // The packs the bundle holds (the game's own, a look's built-in
-        // one): the classes their variants write, and the images they have.
-        let layers: Vec<og_ui::pack::Layer> = packs
-            .iter()
-            .filter(|s| s.kind == &ui_packs::PACK)
-            .map(ui_packs::pack_layer)
-            .collect::<Result<_, _>>()?;
-        // The default pack's own slots too: a component that names a slot
-        // (`packClass("Ring", "fill")`) draws the shapes its default
-        // dressing names, which its code never writes.
-        nine.extend(super::graph::nine_names(
-            std::iter::once(&pack)
-                .filter(|_| code.tsx)
-                .chain(&layers)
-                .flat_map(|l| l.variants.values().map(String::as_str)),
-        ));
-        // A class whose image no pack the bundle holds has draws nothing:
+        let nine = code.nine.clone();
+        // A class whose image the default pack lacks draws nothing:
         // the cook says so, rather than leave the art missing silently.
-        let have: BTreeSet<&str> = std::iter::once(&pack)
-            .chain(&layers)
-            .flat_map(|l| l.images.keys().map(String::as_str))
-            .collect();
+        let have: BTreeSet<&str> = pack.images.keys().map(String::as_str).collect();
         for name in &nine {
             if !name.is_empty()
                 && name != og_ui::pack::NINE_NONE
                 && !have.iter().any(|image| image.starts_with(name.as_str()))
             {
                 warnings.push(format!(
-                    "`nine-{name}` names no image in the default pack or a pack the game holds: it draws nothing"
+                    "`nine-{name}` names no built-in shape image: use `<View frame={{ ... }} />` for custom frame art"
                 ));
             }
         }

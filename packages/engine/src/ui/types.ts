@@ -12,29 +12,7 @@ declare global {
     interface IntrinsicElements {}
     interface ElementChildrenAttribute { children: {} }
   }
-  namespace OgUi {
-    /**
-     * The style pack slots `packClass` may name, one member per token:
-     * `"Button.plate"`, `"Button.plate.primary"`. `og api gen` declares the
-     * default pack's and `og check` the project pack's; a slot from a pack
-     * loaded another way is declared the same way, in a `.d.ts` of the game:
-     * `declare namespace OgUi { interface PackSlots { "Hud.frame": true } }`.
-     */
-    interface PackSlots {}
-  }
 }
-
-type PackToken = keyof OgUi.PackSlots & string;
-// Each takes the tokens as a type parameter so the conditional distributes over them.
-type ComponentOf<T> = T extends `${infer C}.${string}` ? C : never;
-type SlotOf<T, C extends string> = T extends `${C}.${infer S}` ? (S extends `${infer Slot}.${string}` ? Slot : S) : never;
-type VariantOf<T, C extends string, S extends string> = T extends `${C}.${S}.${infer V}` ? V : never;
-/** A component a style pack dresses (`Button` of `Button.plate`). */
-export type PackComponent = ComponentOf<PackToken>;
-/** A slot of pack component `C` (`plate` of `Button.plate`). */
-export type PackSlot<C extends string> = SlotOf<PackToken, C>;
-/** A variant of slot `S` of pack component `C` (`primary` of `Button.plate.primary`). */
-export type PackVariant<C extends string, S extends string> = VariantOf<PackToken, C, S>;
 
 /** A node the renderer made: a handle on the UI tree's node `id`. */
 export interface UiNode {
@@ -97,7 +75,7 @@ export interface UiFrame {
 
 /** What every host element takes. Every optional prop also takes `undefined`. */
 export interface HostProps {
-  /** Its classes: utilities (`flex gap-2 text-ink`) and pack slots (`packClass`). `og check` reports one the engine does not know. */
+  /** Its Tailwind utility classes (`flex gap-2 text-ink`). `og check` reports any unknown token. */
   class?: string | undefined;
   /** Direct nine-slice / three-slice frame box model on this element. */
   frame?: UiFrame | null | undefined;
@@ -258,14 +236,10 @@ export interface HostProps {
   /** The binding glyph of this input action (a Text's content): the pack's icon for it on the last-used device, an ink mask one em square, else its name (`E`, `LB`). */
   glyph?: string | undefined;
   /**
-   * The pack event this node sounds when it first paints, once: the sound
-   * its pack slot has for it (the slot `packClass` names in its class),
-   * else the pack's own, and none when the pack has neither; an event the
-   * pack has no clip for sounds the nearest it has (toggle and tab:
-   * select, purchase: confirm, levelup and unlock: reward, countdown: press,
-   * tick, step and swipe: select, notify: open). These
-   * are the events no input fires; a control's hover, press, select,
-   * confirm, cancel and back sound by themselves.
+   * The UI sound event this node plays when it first paints, once (from the
+   * engine's built-in UI SFX bank; fallback mapping: toggle and tab -> select,
+   * purchase -> confirm, levelup and unlock -> reward, countdown -> press,
+   * tick, step and swipe -> select, notify -> open).
    */
   sound?: "open" | "close" | "error" | "reward" | "toggle" | "tab" | "levelup" | "purchase" | "countdown" | "tick" | "step" | "swipe" | "notify" | "unlock" | undefined;
   /** The pack sound event played once when this node is removed from the tree (for example `"close"` on a dialog, sheet, popover or menu). */

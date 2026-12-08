@@ -87,7 +87,6 @@ fn mcp_tools_list_is_compact_typed_and_excludes_blocking_daemons() {
         "test",
         "probe",
         "preview ui",
-        "preview style",
         "preview vfx",
         "preview terrain",
         "preview model",

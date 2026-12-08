@@ -119,13 +119,11 @@ pub fn positional_doc(path: &str, name: &str) -> &'static str {
         ("add system", "name") => "Built-in engine system name to copy into project-owned source.",
         ("add system", "destination") => "Optional destination TypeScript path inside `src/`.",
         ("add ui", "names") => {
-            "UI recipe names (from `templates/ui-recipes/recipes.json`) or built-in UI component/control names."
+            "Built-in UI control names to copy into project-owned source."
         }
-        ("add screen", "name") => "Project screen name to scaffold and wire into the shell.",
+        ("add screen", "name") => "Project screen name to scaffold.",
         ("add hud", "name") => "Project HUD component name to scaffold and mount.",
-        ("add layout", "preset") => "Presentation layout preset name to install.",
         ("add look", "id") => "Authored look identifier to create under `content/looks/`.",
-        ("add style", "name") => "UI style recipe or extension name to install.",
         ("add scene", "id") => "Scene content identifier to create and register.",
         ("add prefab", "id") => "Prefab content identifier to create.",
         ("add prefab", "entity") => {

@@ -116,19 +116,9 @@ export function workbenchCall(method: string, args: Data = {}): unknown {
   switch (method) {
     case "select": choose(args); break;
     case "stores": stores(args); break;
-    case "presentation": {
-      const style = args.theme ? og.load.style(world, args.theme) : { ok: true as const, value: null };
-      const layout = args.layout ? og.load.layout(world, args.layout) : { ok: true as const, value: null };
-      if (!style.ok) throw new Error(style.reason);
-      if (!layout.ok) throw new Error(layout.reason);
-      const result = og.ui.configure(world, { style: style.value, layout: layout.value });
-      if (!result.ok) throw new Error(result.reason);
-      break;
-    }
     case "environment": {
-      const { locale, device: selectedDevice, primary, ...ui } = args;
+      const { locale, device: selectedDevice, primary: _primary, ...ui } = args;
       if (selectedDevice !== undefined) device = selectedDevice;
-      if (primary !== undefined) ui.seeds = { primary: color.fromHex(Number.parseInt(String(primary).replace(/^#/, ""), 16)) };
       if (ui.viewport) viewport = ui.viewport;
       delete ui.viewport;
       if (viewport) og.ui.previewViewport(world, { ...og.ui.viewport(world), ...viewport, coarsePointer: device === "touch" });

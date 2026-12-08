@@ -4,7 +4,7 @@
 // as a value. `mount` puts a component on a world's UI; `useStore` reads a store
 // as a signal; `t` and the formatters read the mount's world.
 
-import type { ParticleEmitter, Texture, UiHudSlot, UiLayout, VfxAsset, Viewport, World } from "@origingame/engine";
+import type { ParticleEmitter, Texture, VfxAsset, Viewport, World } from "@origingame/engine";
 import { abi } from "../runtime/host.ts";
 import { isFrameHeaderActive, readUiHeaderRevs } from "../runtime/ui-sync.ts";
 import { decodeWire, encodeWireOpt } from "../runtime/wire.ts";
@@ -16,8 +16,8 @@ export { batch, createContext, createEffect, createMemo, createRenderEffect, cre
 export { merge } from "./rt.ts";
 export { useClock, useRead, useRecord, useResource, useWorld, type RecordTarget } from "./reactive.ts";
 export type { Accessor, Context, Signal } from "./signals.ts";
-import type { HostProps, PackComponent, PackSlot, PackVariant, UiChild, UiFrame, UiNode } from "./types.ts";
-export type { HostProps, PackComponent, PackSlot, PackVariant, UiChild, UiEvent, UiFrame, UiMaterialBinding, UiNode } from "./types.ts";
+import type { HostProps, UiChild, UiFrame, UiNode } from "./types.ts";
+export type { HostProps, UiChild, UiEvent, UiFrame, UiMaterialBinding, UiNode } from "./types.ts";
 export {
   createUiTimeline,
   type UiEaseFn,
@@ -210,24 +210,6 @@ export function ErrorBoundary(props: { fallback: UiChild | ((error: unknown, res
 }
 
 /**
- * The pack's classes for a component's slot (and its variant): put it last
- * in the slot's `class`. It answers a `@Component.slot[.variant]` token that
- * the UI's class resolver replaces with the pack's strings; the cook folds a
- * call with literal arguments into the strings themselves.
- *
- * The component and slot are checked against `OgUi.PackSlots`, the slots the
- * default pack and the project's pack declare, and so is a variant written
- * as a literal. A variant computed at run time (a `string`: a tone or rarity
- * from game data) is not checked: one the pack does not declare takes the
- * slot's own dressing.
- */
-export function packClass<C extends PackComponent, S extends PackSlot<C>, V extends string>(component: C, slot: S, variant: (V & (string extends V ? unknown : never)) | undefined): string;
-export function packClass<C extends PackComponent, S extends PackSlot<C>>(component: C, slot: S, variant?: PackVariant<C, S> | undefined): string;
-export function packClass(component: string, slot: string, variant?: string | undefined): string {
-  return variant ? `@${component}.${slot}.${variant}` : `@${component}.${slot}`;
-}
-
-/**
  * The active UI viewport (width, height, DPR, safe area, breakpoint and HUD
  * band), updated reactively at tick boundaries when the surface changes.
  * Read inside a mount.
@@ -240,51 +222,6 @@ export function useViewport(): Accessor<Viewport> {
     ui.syncViewport(abi().og_ui_viewport(wid), (b) => decodeWire<Viewport>(b));
   }
   return () => ui.viewport()!;
-}
-
-/**
- * The resolved declarative UI layout for the active viewport breakpoint
- * (engine defaults → active style pack → configured `file.layout`), updated
- * reactively when the viewport breakpoint, style or layout changes. Read inside
- * a mount.
- */
-export function useLayout(): Accessor<UiLayout> {
-  const ui = useContext(RendererContext);
-  if (!ui) throw new Error("og.ui: useLayout is read inside a mount");
-  const wid = idOf(ui.world);
-  if (ui.layout() === null) {
-    ui.syncLayout(abi().og_ui_layout(wid), (b) => decodeWire<UiLayout>(b));
-  }
-  return () => ui.layout()!;
-}
-
-/**
- * The resolved HUD slot placement rule for `name` at the active breakpoint
- * (zone, order, gap, align, direction, compact, scale, opacity, hidden).
- * Unknown slot names fall back to a visible default in `top-start`, compact
- * on phones as the layout's own slots are.
- */
-export function useHudSlot(name: string | Accessor<string>): Accessor<UiHudSlot> {
-  const layout = useLayout();
-  const viewport = useViewport();
-  return createMemo(() => {
-    const key = typeof name === "function" ? name() : name;
-    const current = layout();
-    const phone = viewport().breakpoint === "phonePortrait" || viewport().breakpoint === "phoneLandscape";
-    return (
-      current.hud.slots[key] ?? {
-        zone: "top-start",
-        order: 0,
-        gap: current.hud.gap,
-        align: "start",
-        direction: "column",
-        compact: phone,
-        scale: 1,
-        opacity: 1,
-        hidden: false,
-      }
-    );
-  });
 }
 
 /** Each world's renderer: its op buffer and handlers. */
@@ -351,39 +288,29 @@ export function readLocale(ui: Renderer, world: number): void {
   ui.locale.set(`${locale.active}|${locale.locales.join(",")}|${locale.generation}`);
 }
 
-/** @internal Syncs locale, viewport, and resolved layout into `ui`'s reactive signals in one batch.
+/** @internal Syncs locale and viewport into `ui`'s reactive signals in one batch.
  * Zero-FFI on idle ticks when `FrameHeader` revision counters are unchanged. */
 export function readUiState(ui: Renderer, world: number): void {
   if (isFrameHeaderActive()) {
     const revs = readUiHeaderRevs();
     const localeChanged = revs.localeRev !== ui.lastLocaleRev;
     const viewportChanged = revs.viewportRev !== ui.lastViewportRev;
-    const layoutChanged = revs.layoutRev !== ui.lastLayoutRev;
-    if (!localeChanged && !viewportChanged && !layoutChanged) return;
+    if (!localeChanged && !viewportChanged) return;
     batch(() => {
       if (localeChanged) {
         readLocale(ui, world);
         ui.lastLocaleRev = revs.localeRev;
       }
-      if (viewportChanged || layoutChanged) {
-        const h = abi();
-        if (viewportChanged) {
-          ui.syncViewport(h.og_ui_viewport(world), (b) => decodeWire<Viewport>(b));
-          ui.lastViewportRev = revs.viewportRev;
-        }
-        if (layoutChanged) {
-          ui.syncLayout(h.og_ui_layout(world), (b) => decodeWire<UiLayout>(b));
-          ui.lastLayoutRev = revs.layoutRev;
-        }
+      if (viewportChanged) {
+        ui.syncViewport(abi().og_ui_viewport(world), (b) => decodeWire<Viewport>(b));
+        ui.lastViewportRev = revs.viewportRev;
       }
     });
     return;
   }
   batch(() => {
     readLocale(ui, world);
-    const h = abi();
-    ui.syncViewport(h.og_ui_viewport(world), (b) => decodeWire<Viewport>(b));
-    ui.syncLayout(h.og_ui_layout(world), (b) => decodeWire<UiLayout>(b));
+    ui.syncViewport(abi().og_ui_viewport(world), (b) => decodeWire<Viewport>(b));
   });
 }
 

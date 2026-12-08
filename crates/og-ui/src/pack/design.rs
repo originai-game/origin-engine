@@ -88,14 +88,9 @@ fn hex(text: &str) -> Option<String> {
     })
 }
 
-/// The design palette (`--color-*`), derived from `seeds` via the Rust
-/// OKLCH perceptual palette engine as a dark or a light palette (`dark`),
-/// or directly from `color.css` when no custom seeds are given.
+/// The default design palette (`--color-*`) directly from `color.css`.
 #[cfg(feature = "design-gen")]
-pub fn colors(seeds: &str, dark: bool) -> Map<String, Value> {
-    if !seeds.trim().is_empty() {
-        return crate::theme::palette_from_seed_css(seeds, dark);
-    }
+pub fn colors() -> Map<String, Value> {
     let t = table(&PALETTE);
     let mut out = Map::new();
     for n in names(&PALETTE) {
@@ -252,7 +247,7 @@ fn theme(t: &Tokens, names: &[String]) -> Map<String, Value> {
             if let Ok(w) = v.parse::<u16>() {
                 put("fontWeight", name, json!(w));
             }
-        } else if let Some(name) = ["sans", "display", "mono", "rounded"]
+        } else if let Some(name) = ["sans", "display", "serif", "title", "mono", "rounded"]
             .iter()
             .find(|f| n == &format!("--font-{f}"))
         {
@@ -326,16 +321,12 @@ fn theme(t: &Tokens, names: &[String]) -> Map<String, Value> {
 #[cfg(feature = "design-gen")]
 mod assets;
 #[cfg(feature = "design-gen")]
-mod slots;
-#[cfg(feature = "design-gen")]
-use assets::{Timing, icons, shapes, sounds};
-#[cfg(feature = "design-gen")]
-pub use slots::SLOTS;
+use assets::{icons, shapes, sounds};
 
 /// What the theme takes in high contrast: the entries of the
 /// `:root[data-contrast=more]` tokens' theme that differ from the plain one.
 #[cfg(feature = "design-gen")]
-fn contrast(names: &[String]) -> Value {
+fn contrast_map(names: &[String]) -> Map<String, Value> {
     let t = table(&FILES);
     let (plain, more) = (theme(&t, names), theme(&t.table(true), names));
     let mut out = Map::new();
@@ -349,34 +340,54 @@ fn contrast(names: &[String]) -> Value {
             out.insert(section, Value::Object(changed));
         }
     }
-    Value::Object(out)
+    out
+}
+
+/// Builds the engine's default [`super::PackBlob`] directly from design tokens and shared assets.
+#[cfg(feature = "design-gen")]
+pub fn default_pack_blob() -> super::PackBlob {
+    let names = names(&FILES);
+    let theme_map = theme(&table(&FILES), &names);
+    let contrast_map = contrast_map(&names);
+    let mut materials = std::collections::BTreeMap::new();
+    materials.insert(
+        "celebrate-light".to_owned(),
+        "@styles/shared/fx/reward.ui-material.ts".to_owned(),
+    );
+    materials.insert(
+        "celebrate-scrim".to_owned(),
+        "@styles/shared/fx/reward-scrim.ui-material.ts".to_owned(),
+    );
+    let effects = EFFECTS
+        .iter()
+        .map(|(name, file, _)| ((*name).to_owned(), format!("@styles/shared/fx/{file}.ts")))
+        .collect();
+    let mut sounds_map = std::collections::BTreeMap::new();
+    sounds_map.insert(String::new(), assets::sounds_map());
+    super::PackBlob {
+        theme: super::CompiledTheme::from_map(&theme_map),
+        contrast: super::CompiledTheme::from_map(&contrast_map),
+        fonts: Vec::new(),
+        icons: assets::icons_map(),
+        icon_set: Some("@styles/shared/icons/game.ts".to_owned()),
+        icon_sheet: None,
+        images: assets::shapes_map(),
+        materials,
+        effects,
+        sounds: sounds_map,
+        haptics: std::collections::BTreeMap::new(),
+        keyframes: std::collections::BTreeMap::new(),
+    }
 }
 
 /// `default/pack.json`: the design tokens as a pack.
 #[cfg(feature = "design-gen")]
 pub fn default_pack_json() -> String {
     let names = names(&FILES);
-    let motion = table(&[MOTION]);
     let pack = json!({
         "about": "The engine's default pack, generated from packages/design/tokens/*.css by crates/og-ui/scripts/gen-pack.sh; never edit it by hand. Theme names are the tokens' without their prefix: --color-fg-muted is the colour fg-muted, --radius-card the radius card, --font-scale-body-size the font size body.",
         "theme": theme(&table(&FILES), &names),
-        "contrast": contrast(&names),
-        "variants": SLOTS.iter().flat_map(|area| area.iter()).map(|&(slot, dress)| {
-            let dress = match slot {
-                "Press.feedback" => Timing(&motion).press(),
-                "Screen.frame" => Timing(&motion).screen(),
-                "Modal.frame" => Timing(&motion).modal(),
-                "Modal.scrim" => Timing(&motion).scrim(),
-                "List.cascade" => Timing(&motion).cascade(),
-                "Count.roll" => Timing(&motion).count(),
-                "Tab.indicator" => Timing(&motion).indicator("tab"),
-                "Cursor.glide" => Timing(&motion).glide(),
-                "Bar.fill" => Timing(&motion).bar(),
-                "Bar.trail" => Timing(&motion).trail(),
-                _ => dress.to_owned(),
-            };
-            (slot.to_string(), json!(dress))
-        }).collect::<Map<_, _>>(),
+        "contrast": Value::Object(contrast_map(&names)),
         "images": shapes(),
         "materials": {
             "celebrate-light": "@styles/shared/fx/reward.ui-material.ts",
@@ -608,27 +619,12 @@ mod tests {
         );
     }
 
-    /// A recipe's classes are checked when it cooks; the default pack's are checked here.
+    /// Verifies the default theme parses cleanly with zero ignored entries.
     #[test]
-    fn every_default_slot_is_made_of_classes() {
-        let pack = crate::pack::Pack::new(&[crate::pack::Layer::default_pack()]);
-        let (mut classes, ignored) =
+    fn default_theme_parses_cleanly() {
+        let pack = crate::pack::Pack::default_pack();
+        let (_, ignored) =
             crate::classes::Classes::new(Some(&pack.theme_json())).expect("the default theme");
         assert!(ignored.is_empty(), "the default theme: {ignored:?}");
-        classes.set_variants(pack.variants().clone());
-        classes.set_effects(&pack, |_| None, |_| None);
-        classes.set_images(
-            pack.images()
-                .iter()
-                .map(|(name, image)| (name.clone(), crate::classes::nine_slice(image, 0)))
-                .collect(),
-        );
-        let mut unknown = Vec::new();
-        for (key, class) in pack.variants() {
-            for u in classes.unknown(class) {
-                unknown.push(format!("{key}: `{u}`"));
-            }
-        }
-        assert!(unknown.is_empty(), "not classes: {}", unknown.join("; "));
     }
 }

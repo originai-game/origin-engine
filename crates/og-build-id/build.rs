@@ -15,7 +15,6 @@ use std::path::Path;
 
 const EXCLUDED_ENGINE_FILES: &[&str] = &[
     "packages/engine/src/build-identity.ts",
-    "packages/engine/src/node/gallery.ts",
     "packages/engine/src/node/probe-capture.ts",
     "packages/engine/src/node/ui-run.ts",
     "packages/engine/src/node/ui-check.ts",
@@ -77,7 +76,7 @@ fn walk(root: &Path, dir: &str, out: &mut Vec<String>) {
         if dir == "crates" && matches!(name, "og-tests" | "og-tests-web") {
             continue;
         }
-        if dir == "packages/engine/src/node" && matches!(name, "gallery-sheets" | "ui-check") {
+        if dir == "packages/engine/src/node" && name == "ui-check" {
             continue;
         }
         let rel = format!("{dir}/{name}");

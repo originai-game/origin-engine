@@ -220,18 +220,13 @@ pub fn read(directory: &Path, installed: bool) -> Result<Extension, String> {
     })
 }
 
-/// Whether `directory` carries a checked pack or theme declaration.
-pub fn style_pack(directory: &Path) -> bool {
-    directory.join("pack.ts").is_file()
-        || directory.join(og_cook::cook::ui_themes::RECIPE).is_file()
+/// Style packs are removed; returns false.
+pub fn style_pack(_directory: &Path) -> bool {
+    false
 }
 
-fn style_description(directory: &Path) -> String {
-    if directory.join(og_cook::cook::ui_themes::RECIPE).is_file() {
-        "UI theme recipe".into()
-    } else {
-        "UI style pack".into()
-    }
+fn style_description(_directory: &Path) -> String {
+    String::new()
 }
 
 pub fn discover(project: &Path) -> Result<Vec<Extension>, String> {

@@ -11,14 +11,13 @@ const PROBE_IMAGES: &[&str] = &["/image", "/images", "/sheet", "/file", "/png", 
 const UI_IMAGES: &[&str] = &["/frames", "/sheets", "/film"];
 const COMPARE_IMAGES: &[&str] = &["/sheet", "/flip/heatMap"];
 const VIDEO_IMAGES: &[&str] = &["/first", "/last", "/sheet"];
-const PREVIEW_STYLE_IMAGES: &[&str] = &["/out", "/sheet", "/sheets", "/images"];
 const PREVIEW_TERRAIN_IMAGES: &[&str] = &["/images", "/out", "/sheet"];
 
 pub fn commands() -> Vec<CommandSpec> {
     macro_rules! concat_api_options {
         ($extra:literal) => {
             concat!(
-                "kind=module|fn|record|type|member|const|value|column|component|behavior|ui|file|screen|control|layout|system|genre|look|theme|dimension|vfx|font|sfx|commands|creation",
+                "kind=module|fn|record|type|member|const|value|column|component|behavior|ui|file|screen|control|system|genre|look|vfx|font|sfx|commands|creation",
                 $extra
             )
         };
@@ -262,7 +261,7 @@ pub fn commands() -> Vec<CommandSpec> {
         routed!(
             "inspect ui",
             "",
-            "screen=string... show=string styles=string layouts=string style-cmd=string breakpoints=string locales=string scales=string high-contrast settle=number out=string require-checked",
+            "screen=string... show=string breakpoints=string locales=string scales=string high-contrast settle=number out=string require-checked",
             "Measure UI layout across screens, locales and breakpoints",
             "inspect",
             "target",
@@ -336,28 +335,17 @@ pub fn commands() -> Vec<CommandSpec> {
             VIDEO_IMAGES,
             video::inspect
         ),
-        // ── Routed: preview (5 -> 1) ────────────────────────────────────────
+        // ── Routed: preview (4 -> 1) ────────────────────────────────────────
         routed!(
             "preview ui",
             "",
-            "screen=string... show=string styles=string layouts=string style-cmd=string breakpoints=string locales=string scales=string high-contrast settle=number film=string at=string out=string require-checked live list builtin port=integer host=string",
+            "screen=string... show=string breakpoints=string locales=string scales=string high-contrast settle=number film=string at=string out=string require-checked live list builtin port=integer host=string",
             "Render UI contact sheets or a timed filmstrip",
             "preview",
             "target",
             "ui",
             UI_IMAGES,
             ui::preview
-        ),
-        routed!(
-            "preview style",
-            "",
-            "styles=string only=string sizes=string out=string art no-art",
-            "Render component and shell style sheets",
-            "preview",
-            "target",
-            "style",
-            PREVIEW_STYLE_IMAGES,
-            style::review::run
         ),
         routed!(
             "preview vfx",
@@ -638,22 +626,10 @@ pub fn commands() -> Vec<CommandSpec> {
         "Create a project HUD component"
     );
     add!(
-        "layout",
-        "preset",
-        "into=string force",
-        "Install a typed presentation layout"
-    );
-    add!(
         "look",
         "id",
         "extends=string mood=string value=json from=string wire=string activate force",
         "Create an authored look, optionally activating it"
-    );
-    add!(
-        "style",
-        "name",
-        "from=string value=json wire=string activate force",
-        "Write the game's UI recipe or install a style extension"
     );
     add!(
         "scene",

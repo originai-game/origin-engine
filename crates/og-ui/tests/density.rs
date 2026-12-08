@@ -1,52 +1,32 @@
-//! Named theme lengths survive cooking and select layout density on both
-//! sides of the automatic breakpoints, without overriding explicit classes.
-use og_ui::{
-    classes::{Classes, Env},
-    pack::{Layer, Pack, input::PackInput},
-};
+//! Named theme lengths select layout density on both sides of the automatic
+//! breakpoints, without overriding explicit classes.
+use og_ui::classes::{Classes, Env};
 use rune_taffy::prelude::{Dimension, LengthPercentage, LengthPercentageAuto};
 use taffy::style::CoreStyle;
 
 #[test]
-fn cooked_pack_lengths_follow_density_and_container_independently() {
-    let input: PackInput = serde_json::from_str(
-        r#"{
-        "theme": {
-            "space": { "gutter": { "compact": 7, "comfortable": 19, "touch": 23, "pad": 31 } },
-            "size": {
-                "control": { "compact": 29, "comfortable": 37, "touch": 47, "pad": 53 },
-                "hud-control": 173,
-                "safe-control": 83
-            }
-        },
-        "variants": {
-            "Test.frame": "@Test.spacing @Test.control",
-            "Test.spacing": "gap-gutter pb-safe-gutter",
-            "Test.control": "min-h-control w-hud-control max-w-safe-control",
-            "Test.narrow": "gap-1",
-            "Test.cycle": "@Test.cycle"
+fn theme_lengths_follow_density_and_container_independently() {
+    let theme_json = r#"{
+        "space": { "gutter": { "compact": 7, "comfortable": 19, "touch": 23, "pad": 31 } },
+        "size": {
+            "control": { "compact": 29, "comfortable": 37, "touch": 47, "pad": 53 },
+            "hud-control": 173,
+            "safe-control": 83
         }
-    }"#,
-    )
-    .unwrap();
-    let layer = Layer::from_input(input, Clone::clone).unwrap();
-    let layer = Layer::from_bytes(&layer.to_bytes().unwrap()).unwrap();
-    let pack = Pack::new(&[layer]);
-    let (mut classes, ignored) = Classes::new(Some(&pack.theme_json())).unwrap();
+    }"#;
+    let (mut classes, ignored) = Classes::new(Some(theme_json)).unwrap();
     assert!(ignored.is_empty(), "{ignored:?}");
-    classes.set_variants(pack.variants().clone());
     assert_eq!(
         classes.unknown("compact:p-2 narrow:flex-col"),
         ["compact:p-2", "narrow:flex-col"]
     );
-    assert_eq!(classes.unknown("@Test.cycle"), ["@Test.cycle"]);
     // Offsets, including transforms, take named space steps.
     assert!(
         classes
             .unknown("top-gutter -translate-y-gutter translate-x-gutter")
             .is_empty()
     );
-    let class = "@Test.frame @sm:@Test.narrow";
+    let class = "gap-gutter pb-safe-gutter min-h-control w-hud-control max-w-safe-control @sm:gap-1";
     assert!(classes.unknown(class).is_empty());
     let resolve = |classes: &mut Classes, window, touch, data| {
         classes.record_data(

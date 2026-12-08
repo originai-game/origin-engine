@@ -525,16 +525,6 @@ fn evaluated_content_resolves_snapshot_scoped_references() {
         "import {file} from '@origingame/engine/author'; export default file.vfx2d({recipe:{layers:[{type:'burst'}]}});",
     );
     write(
-        "content/theme.ts",
-        "import {file} from '@origingame/engine/author'; export default file.theme({});",
-    );
-    let theme = "import {file,ref} from '@origingame/engine/author'; export default file.theme({extends:ref('base/theme')});";
-    write("content/child-theme.ts", theme);
-    write(
-        "content/pack.ts",
-        "import {file} from '@origingame/engine/author'; export default file.pack({});",
-    );
-    write(
         "content/font.ts",
         "import {file} from '@origingame/engine/author'; export default file.import({kind:'font',source:'assets/body.ttf'});",
     );
@@ -553,7 +543,6 @@ fn evaluated_content_resolves_snapshot_scoped_references() {
         ("base/texture", "effect-texture", "texture"),
         ("base/sound", "sfx", "sound"),
         ("base/pixel", "vfx2d", "flipbook"),
-        ("base/theme", "theme", "pack"),
         ("base/fonts", "font-extension", "font-pack"),
     ] {
         assert_eq!(index.entries[id].factory, factory);
@@ -575,13 +564,6 @@ fn evaluated_content_resolves_snapshot_scoped_references() {
             variant,
             "base/program",
             "base/program#lod",
-            "factory",
-        ),
-        (
-            "content/child-theme.ts",
-            theme,
-            "base/theme",
-            "base/pack",
             "factory",
         ),
         (

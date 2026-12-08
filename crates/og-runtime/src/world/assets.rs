@@ -171,12 +171,6 @@ pub(crate) struct Assets {
     pub sound_handles: Vec<u64>,
     /// Source bundle index for cooked sounds (keyed by `sounds` index).
     pub sound_bundles: BTreeMap<usize, usize>,
-    /// og.load.style's styles, by handle index, and their source bundles.
-    pub styles: Vec<crate::bind::modules::LoadedStyle>,
-    pub style_bundles: BTreeMap<usize, usize>,
-    /// og.load.layout's layouts, by handle index, and their source bundles.
-    pub layouts: Vec<crate::bind::modules::LoadedLayout>,
-    pub layout_bundles: BTreeMap<usize, usize>,
     /// Source bundle indices for feel assets (keyed by minted handle).
     pub flipbook_bundles: BTreeMap<u64, usize>,
     pub tilemap_bundles: BTreeMap<u64, usize>,

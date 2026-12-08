@@ -132,7 +132,7 @@ impl Tree {
                         self.field_class(e);
                         continue;
                     }
-                    // A native `<Scroll>` keeps `group/scroll @Layout.viewport`.
+                    // A native `<Scroll>` keeps `group/scroll flex-auto min-w-0 min-h-0`.
                     if class && self.els[e as usize].scroll.is_some() {
                         self.set_scroll_class(e, text);
                         continue;
@@ -143,15 +143,6 @@ impl Tree {
                             || self.classes.groups(old).next().is_some());
                     let new = self.classes.with(old, class, text);
                     self.swap_class(e, new);
-                    if class {
-                        let slot = text
-                            .split_whitespace()
-                            .find_map(crate::classes::is_pack_slot);
-                        let per = &mut self.input.per[e as usize];
-                        if *per.slot != *slot.unwrap_or("") {
-                            per.slot = slot.unwrap_or("").into();
-                        }
-                    }
                     self.restyle(e);
                     if class {
                         if old_desc {
@@ -210,9 +201,9 @@ impl Tree {
                             self.els[e as usize].disabled = on;
                             self.set_state(e, DISABLED, on);
                             // A control drawn disabled that becomes ready
-                            // calls for attention once (`Attention.cue`).
+                            // calls for attention once (`animate-nudge`).
                             if was && !on && self.els[e as usize].entering.is_none() {
-                                let cue = self.classes.get("@Attention.cue", "");
+                                let cue = self.classes.get("animate-nudge", "");
                                 let lp = self.classes.record(cue, 0, 0).motion.animate;
                                 if let Some(lp) = lp {
                                     let el = &self.els[e as usize];

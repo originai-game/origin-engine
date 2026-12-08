@@ -282,15 +282,6 @@ pub(super) fn retained(
                 })
                 .map_err(|e| invalid(&blob, e))?;
         }
-        "og.UiPack" => {
-            let data = bundle.pack_data(id, &bytes)?;
-            let layer =
-                og_ui::pack::Layer::from_bytes(&data).map_err(|reason| LoadError::Invalid {
-                    path: id.into(),
-                    reason,
-                })?;
-            out.extend(layer.assets().into_iter().map(str::to_owned));
-        }
         "og.Sound" => {
             for n in 1..bundle.sound(id, &bytes)?.meta.chunk_count {
                 out.insert(crate::runtime::chunk_id(id, n));

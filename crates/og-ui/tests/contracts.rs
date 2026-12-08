@@ -41,9 +41,8 @@ impl StyleResolver for CountingResolver {
 
 #[test]
 fn style_probe_count_100_unique_classes_at_most_130() {
-    let pack = Pack::new(&[Layer::default_pack()]);
-    let mut classes = Classes::from_compiled(&pack.compiled_theme(false));
-    classes.set_variants(pack.variants().clone());
+    let pack = Pack::default_pack();
+    let classes = Classes::from_compiled(&pack.compiled_theme(false));
     let resolve_calls = Rc::new(Cell::new(0usize));
     let meta_calls = Rc::new(Cell::new(0usize));
 
@@ -194,35 +193,22 @@ fn retable_shares_arc_paint_geometry_and_direct_xf_scale_x_zero_clone() {
 }
 
 #[test]
-fn pack_blob_roundtrip_and_theme_from_compiled_zero_json_parity() {
+fn pack_blob_roundtrip_and_compiled_theme_zero_json_parity() {
     let default_blob = PackBlob::default_cached();
     assert!(!default_blob.theme.colors.is_empty());
     assert!(!default_blob.theme.duration_ms.is_empty());
-    assert!(!default_blob.variants.is_empty());
+    assert!(default_blob.theme.font_family.contains_key("serif"));
+    assert!(default_blob.theme.font_family.contains_key("title"));
+    assert!(default_blob.theme.font_family.contains_key("mono"));
 
     // Binary roundtrip equality.
     let encoded = default_blob.to_bytes();
     let decoded = PackBlob::from_bytes(&encoded).expect("roundtrip PackBlob");
     assert_eq!(*default_blob, decoded);
 
-    // Parity with JSON-parsed DEFAULT_PACK.
-    let json_input: og_ui::pack::input::PackInput =
-        serde_json::from_str(og_ui::pack::design::DEFAULT_PACK).unwrap();
-    let json_layer = Layer::from_input(json_input, Clone::clone).unwrap();
-    assert_eq!(default_blob.variants, json_layer.variants);
-    assert_eq!(default_blob.icons, json_layer.icons);
-    assert_eq!(default_blob.icon_set, json_layer.icon_set);
-    assert_eq!(default_blob.materials, json_layer.materials);
-    assert_eq!(default_blob.effects, json_layer.effects);
-    assert_eq!(default_blob.images, json_layer.images);
-    assert_eq!(default_blob.sounds, json_layer.sounds);
-
-    // `Theme::from_compiled` + `Classes::from_compiled` resolve identically to JSON.
-    let compiled_theme = og_ui::theme::Theme::from_compiled(&default_blob.theme);
-    assert!(compiled_theme.layer().is_ok());
-
+    // `Classes::from_compiled` resolves identically to JSON theme.
     let mut from_compiled = Classes::from_compiled(&default_blob.theme);
-    let pack = Pack::new(&[json_layer]);
+    let pack = Pack::default_pack();
     let (mut from_json, _) = Classes::new(Some(&pack.theme_json())).unwrap();
     let env = Env {
         window: [1280.0, 720.0],
@@ -233,21 +219,12 @@ fn pack_blob_roundtrip_and_theme_from_compiled_zero_json_parity() {
         from_compiled.record(sample, &env),
         from_json.record(sample, &env)
     );
-
-    // Direct OKLCH -> sRGB8 hex conversion works without CSS string parsing.
-    let hex_str = og_ui::theme::hex(og_ui::theme::Lch {
-        l: 0.72,
-        c: 0.16,
-        h: 85.0,
-    });
-    assert!(hex_str.starts_with('#') && hex_str.len() == 7);
 }
 
 #[test]
 fn native_scroll_creates_internal_document_and_scrollbars_from_one_op() {
-    let pack = Pack::new(&[Layer::default_pack()]);
-    let mut classes = Classes::from_compiled(&pack.compiled_theme(false));
-    classes.set_variants(pack.variants().clone());
+    let pack = Pack::default_pack();
+    let classes = Classes::from_compiled(&pack.compiled_theme(false));
     let mut tree = Tree::new();
     tree.resize(400.0, 300.0);
     tree.set_resolver(Box::new(ClassesResolver::new(

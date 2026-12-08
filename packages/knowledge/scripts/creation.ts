@@ -80,33 +80,6 @@ export const CHOICE_LABELS = {
   },
 } satisfies { [K in ChoiceKey]: Record<(typeof CREATION_CHOICES)[K][number], Copy> };
 
-/** Shipped art-directed UI Style Kits under templates/styles/<slug>/. */
-export const UI_STYLES = [
-  "dark-fantasy",
-  "scifi-holo",
-  "anime-slash",
-  "pixel-crisp",
-  "wuxia-ink",
-  "cozy-wood",
-  "arcade-pop",
-  "tactical-clean",
-] as const;
-
-export type UiStyle = (typeof UI_STYLES)[number];
-
-/** Bilingual copy for the optional UI Style Kit choice (`default` clears to the neutral pack). */
-export const UI_STYLE_LABELS: Record<"default" | UiStyle, Copy> = {
-  default: ["Default", "默认", "The engine's neutral default UI pack.", "引擎中性默认 UI 风格包。"],
-  "dark-fantasy": ["Dark Fantasy", "暗黑奇幻", "Tarnished bronze and wrought-iron filigree frames on dark slate parchment.", "做旧青铜与锻铁花纹边框，配暗石羊皮底纹。"],
-  "scifi-holo": ["Sci-Fi Holo", "科幻全息", "Chamfered titanium frames with glowing cyan telemetry accents and micro-grid surfaces.", "倒角钛金边框、青色全息高亮与精密六角微网格。"],
-  "anime-slash": ["Anime Slash", "二次元切角", "High-contrast kinetic diagonal cuts, crisp strokes and vibrant cel-shaded accents.", "高对比度锐利斜切、清脆描边与活力动画色阶。"],
-  "pixel-crisp": ["Pixel Crisp", "像素锐利", "Strict pixel-grid 16-bit bevelled RPG frames with hard outlines and zero blur.", "严格像素网格的 16-bit 斜角 RPG 边框与硬描边。"],
-  "wuxia-ink": ["Wuxia Ink", "水墨武侠", "Calligraphic sumi brushwork, vermilion seal accents and warm xuan rice-paper grain.", "浓墨书法笔触、朱砂印章点缀与暖色宣纸肌理。"],
-  "cozy-wood": ["Cozy Wood", "田园木艺", "Warm carved oak trim, sunlit cream parchment and tactile rounded craft accents.", "温润雕花橡木边框、暖奶油羊皮底纹与手作质感。"],
-  "arcade-pop": ["Arcade Pop", "街机弹跳", "Bold glossy comic contours, punchy primary colours and energetic stepped highlights.", "粗犷漫画轮廓、亮眼原色与动感高光阶梯。"],
-  "tactical-clean": ["Tactical Clean", "战术极简", "Disciplined military HUD brackets, crisp technical hairlines and high-legibility matte plates.", "克制军事 HUD 括号、锐利刻度线与高可读哑光面板。"],
-};
-
 export function localized([en, zh, enDescription, zhDescription]: Copy) {
   return { label: { en, "zh-CN": zh }, description: { en: enDescription, "zh-CN": zhDescription } };
 }
@@ -355,7 +328,7 @@ export function formOf(view: View): Form {
 }
 
 /** The create block's fields, in its order. */
-export const CREATION_FIELDS = ["form", "genre", "view", "look", "variant", "ui", "platform", "input", "players", "lang", "music"] as const;
+export const CREATION_FIELDS = ["form", "genre", "view", "look", "variant", "platform", "input", "players", "lang", "music"] as const;
 
 /** A game's default view: its genre's first view of its form. */
 export function defaultView(genre: Genre, form: Form, views: readonly string[] = FORM_VIEWS[form]): View | undefined {
@@ -369,8 +342,6 @@ export type CreationChoices = { readonly [K in Exclude<ChoiceKey, "view">]: Choi
   readonly look?: string;
   /** One of the look's variants (docs/art.md §2.11); absent: the look as it is. */
   readonly variant?: string;
-  /** Optional shipped UI Style Kit slug (`@styles/<slug>`); absent uses the look's paired default or neutral pack. Input `default` forces neutral. */
-  readonly ui?: UiStyle | "default";
   readonly lang: readonly string[];
 };
 export type CreationInput = { -readonly [K in keyof CreationChoices]?: CreationChoices[K] };
@@ -392,7 +363,7 @@ export function creationSchema(looks: readonly string[]) {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     type: "object",
     additionalProperties: false,
-    required: CREATION_FIELDS.filter(k => k !== "variant" && k !== "view" && k !== "look" && k !== "ui"),
+    required: CREATION_FIELDS.filter(k => k !== "variant" && k !== "view" && k !== "look"),
     properties: {
       ...Object.fromEntries(Object.entries(CHOICE_LABELS).map(([key, labels]) => [key, {
         type: "string", enum: Object.keys(labels),
@@ -403,12 +374,6 @@ export function creationSchema(looks: readonly string[]) {
         return [slug, copy ? { label: { "zh-CN": copy[0] }, description: { "zh-CN": copy[1] } } : {}];
       })) },
       variant: { type: "string", pattern: SLUG, description: "One of the look's variants (the document's compat.looks[look].variants)." },
-      ui: {
-        type: "string",
-        enum: ["default", ...UI_STYLES],
-        default: "default",
-        "x-labels": Object.fromEntries(Object.entries(UI_STYLE_LABELS).map(([value, copy]) => [value, localized(copy)])),
-      },
       lang: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", pattern: "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$" } },
     },
     // A game's view is one of its form's; every genre but interactive-film names one.
@@ -428,10 +393,6 @@ export function parseCreationInput(value: unknown): CreationInput {
     if (key === "mood") {
       // Removed from the creation choices (the owner, 2026-11-20): a look draws in its own declared mood.
       throw new Error('mood is no longer a creation choice: a look draws in its own mood (its preset\'s or variant\'s); to change it, write mood "<word>" in the game\'s look file');
-    } else if (key === "ui") {
-      if (typeof item !== "string" || (item !== "default" && !(UI_STYLES as readonly string[]).includes(item))) {
-        throw new Error(`ui: choose default, ${UI_STYLES.join(", ")}`);
-      }
     } else if (key === "look" || key === "variant") {
       if (typeof item !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item)) throw new Error(`${key} must be a catalogue slug`);
     } else if (key === "lang") {
@@ -470,10 +431,8 @@ export function inferCreationChoices(premise: string, input: CreationInput = {},
   const look = pick("look", undefined);
   const noLook = look === undefined || look === "none";
   const variant = noLook ? validated.variant : (validated.variant ?? fallback.variant);
-  const ui = validated.ui ?? fallback.ui;
-  const noUi = ui === undefined || ui === "default";
   return {
-    form, genre, ...(view === undefined ? {} : { view }), ...(noLook ? {} : { look }), ...(variant === undefined ? {} : { variant }), ...(noUi ? {} : { ui }),
+    form, genre, ...(view === undefined ? {} : { view }), ...(noLook ? {} : { look }), ...(variant === undefined ? {} : { variant }),
     platform,
     input: pick("input", platform.startsWith("phone-") ? "touch" : "keyboard-mouse"),
     players, lang, music: pick("music", "ambient"),
