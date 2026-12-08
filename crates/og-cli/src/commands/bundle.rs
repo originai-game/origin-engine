@@ -13,12 +13,173 @@
 //! over as JSON; `packages/engine/src/node/web-build.ts` writes the files
 //! and prints the size table.
 
+use crate::action::subprocess::run_bun_action;
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use crate::project::{self, Project};
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::Value;
 use std::io::Write;
 use std::path::Path;
-use std::process::ExitCode;
 
-const USAGE: &str = "usage: og build [project] [--publish] [--out DIR] [--assets URL] [--content URL] [--modules cdn|local] [--json] [--no-check]";
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BuildReq {
+    /// Optional project directory.
+    #[serde(default)]
+    pub input: Option<String>,
+    /// Build minified publish/PWA release bundle (always type-checked).
+    #[serde(default)]
+    pub publish: bool,
+    /// Output directory (default `<project>/dist` or `publish.out`).
+    #[serde(default)]
+    pub out: Option<String>,
+    /// Asset base URL override for `cooked/`.
+    #[serde(default)]
+    pub assets: Option<String>,
+    /// Content base URL override for `og.load.data`.
+    #[serde(default)]
+    pub content: Option<String>,
+    /// Split engine module delivery: `"cdn"` or `"local"`.
+    #[serde(default)]
+    pub modules: Option<String>,
+    /// Skip type-checking (forbidden with `--publish`).
+    #[serde(default)]
+    pub no_check: bool,
+}
+
+pub struct BuildAction;
+
+impl Action for BuildAction {
+    type Req = BuildReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "build";
+    const CLI_PATH: &'static str = "build";
+    const SUMMARY: &'static str = "Cook, check and build a web export";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: false,
+        variadic: false,
+    }];
+    const LAUNCHER_INPUT_INDEX: Option<usize> = Some(0);
+
+    fn run(&self, ctx: &ProjectCtx, req: BuildReq) -> Result<ActionOutput<Value>, OgCliError> {
+        build_trace("cli-start");
+        let check = !req.no_check;
+        if req.publish && !check {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "--publish builds what players get and is always type-checked; drop --no-check",
+            ));
+        }
+        let assets = match req.assets.as_deref() {
+            Some(a) => Some(
+                crate::publish::asset_base(a)
+                    .map_err(|why| OgCliError::new("CLI_INVALID_ARGS", format!("--assets {why}")))?,
+            ),
+            None => None,
+        };
+        let content = match req.content.as_deref() {
+            Some(c) => Some(
+                crate::publish::asset_base(c)
+                    .map_err(|why| OgCliError::new("CLI_INVALID_ARGS", format!("--content {why}")))?,
+            ),
+            None => None,
+        };
+        let modules = match req.modules.as_deref() {
+            None => None,
+            Some(m @ ("cdn" | "local")) => Some(m),
+            Some(_) => {
+                return Err(OgCliError::new(
+                    "CLI_INVALID_ARGS",
+                    "--modules takes cdn or local",
+                ));
+            }
+        };
+        let dir = match req.input.as_deref() {
+            Some(p) => ctx.resolve_caller_path(p),
+            None => ctx
+                .root
+                .clone()
+                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+        };
+        let p = Project::open(&dir).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
+        if !p.manifest {
+            return Err(OgCliError::new(
+                "CLI_NO_PROJECT",
+                format!(
+                    "{} is not a project (no og-project.json); og build makes a play page from a project",
+                    p.root.display()
+                ),
+            ));
+        }
+        let mut settings = crate::publish::settings(&p.root)
+            .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
+        if let Some(a) = assets {
+            settings["publish"]["assets"] = serde_json::json!(a);
+        }
+        if let Some(c) = content {
+            settings["publish"]["content"] = serde_json::json!(c);
+        }
+        if let Some(m) = modules {
+            settings["publish"]["modules"] = serde_json::json!(m);
+        }
+        let package = project::engine_package(Some(&p.root))
+            .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", project::NO_ENGINE))?;
+        let mut events = Vec::new();
+        prepare_web_ctx(&p, &package, req.publish, check, ctx, &mut events, "og build")
+            .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
+        let out = req
+            .out
+            .as_deref()
+            .map_or_else(|| p.root.join(&p.out), |o| ctx.resolve_caller_path(o));
+        let mut cmd = web_build(&p, &package, &settings, &out, req.publish);
+        cmd.current_dir(&p.root);
+        if ctx.json || ctx.fields.is_some() || !ctx.stream_to_stdout {
+            cmd.arg("--json");
+        }
+        build_trace("export-spawn");
+        let mut result = run_bun_action(&mut cmd, ctx, &[])?;
+        if !events.is_empty() {
+            events.extend(result.events);
+            result.events = events;
+        }
+        Ok(result)
+    }
+}
+
+pub fn prepare_web_ctx(
+    p: &Project,
+    package: &Path,
+    publish: bool,
+    check: bool,
+    ctx: &ProjectCtx,
+    events: &mut Vec<Value>,
+    label: &str,
+) -> Result<(), String> {
+    if let Some(n) = project::pin_notice(p, package) {
+        eprintln!("{label}: {n}");
+    }
+    reject_preview_lightmaps(&p.root).map_err(|e| format!("{label}: {e}"))?;
+    if p.has_assets() {
+        build_trace("cook-start");
+        let r = crate::cook::code_graph(&p.root)
+            .and_then(|code| crate::cook::cook_with(&p.root, 0, true, publish, false, code))?;
+        if !ctx.json && ctx.stream_to_stdout {
+            println!("{}", crate::cook::summary(&r));
+        }
+        build_trace("cook-complete");
+    }
+    if check {
+        build_trace("check-start");
+        crate::check::require_with_ctx(p, package, ctx, events)
+            .map_err(|e| format!("{label}: {e}"))?;
+    }
+    Ok(())
+}
 
 fn build_trace(event: &str) {
     if let Some(path) = std::env::var_os("OG_BUILD_TRACE")
@@ -34,161 +195,6 @@ fn build_trace(event: &str) {
         let row = serde_json::json!({"event": event, "pid": std::process::id(), "at": at});
         let _ = file.write_all(format!("{row}\n").as_bytes());
     }
-}
-
-pub fn run(args: &[&str]) -> ExitCode {
-    build_trace("cli-start");
-    let mut project = ".".to_string();
-    let mut publish = false;
-    let mut json = false;
-    let mut check = true;
-    let mut out = None;
-    let mut assets = None;
-    let mut content = None;
-    let mut modules = None;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            "--publish" => publish = true,
-            "--json" => json = true,
-            "--no-check" => check = false,
-            "--out" => {
-                let Some(o) = args.get(i + 1) else {
-                    eprintln!("og build: --out takes a directory. {USAGE}");
-                    return ExitCode::from(2);
-                };
-                out = Some(o.to_string());
-                i += 1;
-            }
-            // The asset base, over project.ts's `publish { assets }`: where
-            // the platform serves this build's cooked/.
-            //
-            // The content base, over project.ts's `publish { content }`:
-            // where og.load.data reads catalogs.
-            flag @ ("--assets" | "--content") => {
-                let Some(a) = args.get(i + 1) else {
-                    eprintln!("og build: {flag} takes a URL. {USAGE}");
-                    return ExitCode::from(2);
-                };
-                match crate::publish::asset_base(a) {
-                    Ok(a) if flag == "--assets" => assets = Some(a),
-                    Ok(a) => content = Some(a),
-                    Err(why) => {
-                        eprintln!("og build: {flag} {why}");
-                        return ExitCode::from(2);
-                    }
-                }
-                i += 1;
-            }
-            // Where a publish build's split engine modules come from:
-            // the CDN (the default) or a copy
-            // in the output, for an offline or self-hosted build.
-            "--modules" => match args.get(i + 1) {
-                Some(&m @ ("cdn" | "local")) => {
-                    modules = Some(m);
-                    i += 1;
-                }
-                _ => {
-                    eprintln!("og build: --modules takes cdn or local. {USAGE}");
-                    return ExitCode::from(2);
-                }
-            },
-            a if a.starts_with('-') => {
-                eprintln!("og build: unknown option `{a}`. {USAGE}");
-                return ExitCode::from(2);
-            }
-            a => project = a.to_string(),
-        }
-        i += 1;
-    }
-    if publish && !check {
-        eprintln!(
-            "og build: --publish builds what players get and is always type-checked; drop --no-check"
-        );
-        return ExitCode::from(2);
-    }
-    let p = match Project::open(Path::new(&project)) {
-        Ok(p) if p.manifest => p,
-        Ok(p) => {
-            eprintln!(
-                "og build: {} is not a project (no og-project.json); og build makes a play page from a project",
-                p.root.display()
-            );
-            return ExitCode::FAILURE;
-        }
-        Err(e) => {
-            eprintln!("og build: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let mut settings = match crate::publish::settings(&p.root) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("og build: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    if let Some(a) = assets {
-        settings["publish"]["assets"] = serde_json::json!(a);
-    }
-    if let Some(c) = content {
-        settings["publish"]["content"] = serde_json::json!(c);
-    }
-    if let Some(m) = modules {
-        settings["publish"]["modules"] = serde_json::json!(m);
-    }
-    let Some(package) = project::engine_package(Some(&p.root)) else {
-        eprintln!("og build: {}", project::NO_ENGINE);
-        return ExitCode::FAILURE;
-    };
-    if let Err(e) = prepare_web(&p, &package, publish, check, json, "og build") {
-        eprintln!("{e}");
-        return ExitCode::FAILURE;
-    }
-    let out = out.unwrap_or_else(|| p.root.join(&p.out).display().to_string());
-    let mut cmd = web_build(&p, &package, &settings, Path::new(&out), publish);
-    if json {
-        cmd.arg("--json");
-    }
-    build_trace("export-spawn");
-    match cmd.status() {
-        Ok(s) => project::exit_of(s),
-        Err(e) => {
-            eprintln!("og build: {} ({e})", project::NO_BUN);
-            ExitCode::FAILURE
-        }
-    }
-}
-
-/// Shared preparation for web exports (`og build`, `og run --device`):
-/// engine pin notice, web cook (with `publish` overrides and code graph),
-/// and type/content/style check when `check` is true.
-pub(crate) fn prepare_web(
-    p: &Project,
-    package: &Path,
-    publish: bool,
-    check: bool,
-    json: bool,
-    label: &str,
-) -> Result<(), String> {
-    if let Some(n) = project::pin_notice(p, package) {
-        eprintln!("{label}: {n}");
-    }
-    reject_preview_lightmaps(&p.root).map_err(|e| format!("{label}: {e}"))?;
-    if p.has_assets() {
-        build_trace("cook-start");
-        let r = crate::cook::code_graph(&p.root)
-            .and_then(|code| crate::cook::cook_with(&p.root, 0, true, publish, false, code))?;
-        if !json {
-            println!("{}", crate::cook::summary(&r));
-        }
-        build_trace("cook-complete");
-    }
-    if check {
-        build_trace("check-start");
-        crate::check::require(p, package, json).map_err(|e| format!("{label}: {e}"))?;
-    }
-    Ok(())
 }
 
 /// `web-build.ts` writing the export of `p` (cooked already) into `out`,
@@ -322,13 +328,23 @@ mod tests {
         .unwrap();
 
         let p = Project::open(&dir).expect("temp project opens");
-        // Without check (and with no assets/), prepare_web succeeds.
-        prepare_web(&p, &pkg_dir, false, false, true, "og build")
-            .expect("prepare_web without check succeeds");
+        let ctx = ProjectCtx::from_env(Some(&dir), false, None, true).expect("ctx");
+        let mut events = Vec::new();
+        // Without check (and with no assets/), prepare_web_ctx succeeds.
+        prepare_web_ctx(&p, &pkg_dir, false, false, &ctx, &mut events, "og build")
+            .expect("prepare_web_ctx without check succeeds");
         // With check = true (as `og build --publish` and `og run --device` require),
-        // prepare_web rejects the broken TypeScript file with the caller's label.
-        let err = prepare_web(&p, &pkg_dir, true, true, true, "og run --device")
-            .expect_err("prepare_web with check=true must fail on type error");
+        // prepare_web_ctx rejects the broken TypeScript file with the caller's label.
+        let err = prepare_web_ctx(
+            &p,
+            &pkg_dir,
+            true,
+            true,
+            &ctx,
+            &mut events,
+            "og run --device",
+        )
+        .expect_err("prepare_web_ctx with check=true must fail on type error");
         assert!(
             err.starts_with("og run --device: "),
             "expected label prefix, got: {err}"

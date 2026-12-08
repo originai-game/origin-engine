@@ -24,10 +24,546 @@
 //! counts them, and they never change the exit status unless
 //! `--require-checked` is requested.
 
+use crate::action::registry;
+use crate::action::subprocess::{read_json_stream, run_bun_action};
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use crate::project::{self, Project};
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::Command;
 use std::time::Instant;
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum JobsSpec {
+    Num(usize),
+    Str(String),
+}
+
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TestReq {
+    /// Optional project directory.
+    #[serde(default)]
+    pub input: Option<String>,
+    /// Case-sensitive substring filter on project-relative suite paths.
+    #[serde(default)]
+    pub filter: Option<String>,
+    /// Repeatable substring patterns of suites to skip.
+    #[serde(default)]
+    pub skip: Vec<String>,
+    /// Git revision base for affected-only suite selection.
+    #[serde(default)]
+    pub affected: Option<String>,
+    /// Parallel playtest worker count (`"auto"` or positive integer).
+    #[serde(default)]
+    pub jobs: Option<JobsSpec>,
+    /// Skip type checking before running tests.
+    #[serde(default)]
+    pub no_check: bool,
+    /// Fail if any GPU frame or expectation check is unchecked.
+    #[serde(default)]
+    pub require_checked: bool,
+    /// Run web host replay (`"web"`).
+    #[serde(default)]
+    pub host: Option<String>,
+    /// Tick count for `--host web`.
+    #[serde(default)]
+    pub ticks: Option<u64>,
+    /// Random seed for `--host web`.
+    #[serde(default)]
+    pub seed: Option<i64>,
+    /// Input script file for `--host web`.
+    #[serde(default)]
+    pub inputs: Option<String>,
+    /// Screenshot capture path for `--host web`.
+    #[serde(default)]
+    pub capture: Option<String>,
+    /// Frame dimensions `WxH` for `--host web`.
+    #[serde(default)]
+    pub size: Option<String>,
+    /// Warmup frame count for `--host web`.
+    #[serde(default)]
+    pub frames: Option<u32>,
+    /// Repeatable setup actions (`action[:arg]`) for `--host web`.
+    #[serde(default)]
+    pub setup: Vec<String>,
+}
+
+pub struct TestAction;
+
+impl Action for TestAction {
+    type Req = TestReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "test";
+    const CLI_PATH: &'static str = "test";
+    const SUMMARY: &'static str = "Run project tests in parallel or validate the web host";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: false,
+        variadic: false,
+    }];
+    const LAUNCHER_INPUT_INDEX: Option<usize> = Some(0);
+
+    fn run(&self, ctx: &ProjectCtx, req: TestReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let invalid = |msg: &str| OgCliError::new("CLI_INVALID_ARGS", msg);
+        let project_path = match req.input.as_deref() {
+            Some(p) => ctx.resolve_caller_path(p),
+            None => ctx
+                .root
+                .clone()
+                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+        };
+
+        // Web replays are TS tooling, use no GPU, and run the same Worker in
+        // JSC and V8. Dispatch before selecting the native hardware harness.
+        if let Some(host) = &req.host {
+            let package = project::engine_package(Some(&project_path))
+                .or_else(|| project::engine_package(None))
+                .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", project::NO_ENGINE))?;
+            let mut cmd = project::bun(&package, "src/node/web-test.ts");
+            cmd.arg(&project_path).args(["--host", host]);
+            if req.no_check {
+                cmd.arg("--no-check");
+            }
+            if let Some(v) = req.ticks {
+                cmd.args(["--ticks", &v.to_string()]);
+            }
+            if let Some(v) = req.seed {
+                cmd.args(["--seed", &v.to_string()]);
+            }
+            if let Some(v) = &req.inputs {
+                cmd.arg("--inputs").arg(ctx.resolve_caller_path(v));
+            }
+            if let Some(v) = &req.capture {
+                cmd.arg("--capture").arg(ctx.resolve_caller_path(v));
+            }
+            if let Some(v) = &req.size {
+                cmd.args(["--size", v]);
+            }
+            if let Some(v) = req.frames {
+                cmd.args(["--frames", &v.to_string()]);
+            }
+            for s in &req.setup {
+                cmd.args(["--setup", s]);
+            }
+            if ctx.json || ctx.fields.is_some() || !ctx.stream_to_stdout {
+                cmd.arg("--json");
+            }
+            return run_bun_action(&mut cmd, ctx, &["/capture", "/shots"]);
+        }
+
+        let started = Instant::now();
+        let check = !req.no_check;
+        let require_checked = req.require_checked;
+        let filter = match req.filter.as_deref() {
+            Some(v) if v.is_empty() || v.starts_with('-') => {
+                return Err(invalid("--filter needs a nonempty suite path substring"));
+            }
+            other => other,
+        };
+        for s in &req.skip {
+            if s.is_empty() || s.starts_with('-') {
+                return Err(invalid("--skip needs a nonempty suite path substring"));
+            }
+        }
+        let affected = match req.affected.as_deref() {
+            Some(v) if v.is_empty() || v.starts_with('-') => {
+                return Err(invalid("--affected needs a Git revision (for example HEAD)"));
+            }
+            other => other,
+        };
+        let jobs = match &req.jobs {
+            None => auto_jobs(),
+            Some(JobsSpec::Num(n)) if *n > 0 => *n,
+            Some(JobsSpec::Str(s)) if s == "auto" => auto_jobs(),
+            Some(JobsSpec::Str(s)) => s
+                .parse::<usize>()
+                .ok()
+                .filter(|&n| n > 0)
+                .ok_or_else(|| invalid("--jobs needs 'auto' or a number from 1"))?,
+            Some(_) => return Err(invalid("--jobs needs 'auto' or a number from 1")),
+        };
+
+        let p = Project::open(&project_path)
+            .map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
+        let package = project::engine_package(Some(&p.root))
+            .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", project::NO_ENGINE))?;
+        if let Some(n) = project::pin_notice(&p, &package) {
+            eprintln!("og test: {n}");
+        }
+        let mut unit = Vec::new();
+        files(&p.root, ".test.ts", &mut unit);
+        let mut playtests = Vec::new();
+        files(&p.root.join("tests"), ".og.ts", &mut playtests);
+        let rel = |path: &PathBuf| {
+            path.strip_prefix(&p.root)
+                .expect("discovered tests are inside the project")
+                .to_string_lossy()
+                .replace('\\', "/")
+        };
+        if let Some(filter) = filter {
+            let matches = |path: &PathBuf| rel(path).contains(filter);
+            unit.retain(matches);
+            playtests.retain(matches);
+            if unit.is_empty() && playtests.is_empty() {
+                return Err(OgCliError::new(
+                    "CLI_NO_TESTS",
+                    format!("no suite paths match --filter `{filter}`"),
+                ));
+            }
+        }
+        if !req.skip.is_empty() {
+            let kept = |path: &PathBuf| {
+                let r = rel(path);
+                !req.skip.iter().any(|s| r.contains(s.as_str()))
+            };
+            unit.retain(kept);
+            playtests.retain(kept);
+            if unit.is_empty() && playtests.is_empty() {
+                return Err(OgCliError::new(
+                    "CLI_NO_TESTS",
+                    format!("--skip `{}` leaves no suites", req.skip.join("`, `")),
+                ));
+            }
+        }
+        if unit.is_empty() && playtests.is_empty() {
+            return Err(OgCliError::new(
+                "CLI_NO_TESTS",
+                format!(
+                    "{} has no tests: add tests/*.og.ts playtests (see the template's tests/smoke.og.ts) or *.test.ts files",
+                    p.root.display()
+                ),
+            ));
+        }
+
+        let live_stream = ctx.stream_to_stdout && ctx.fields.is_none();
+        let emit_json = ctx.json || !live_stream;
+
+        let mut counts = SuiteAccounting::default();
+        if let Some(base) = affected {
+            #[derive(serde::Deserialize)]
+            struct Selection {
+                selected: std::collections::BTreeSet<PathBuf>,
+                reason: String,
+            }
+            let selection = project::bun(&package, "src/node/affected.ts")
+                .arg(&p.root)
+                .arg(&p.entry)
+                .arg(base)
+                .args(unit.iter().chain(&playtests))
+                .output();
+            let selection = match selection {
+                Ok(output) if output.status.success() => {
+                    serde_json::from_slice::<Selection>(&output.stdout).map_err(|e| e.to_string())
+                }
+                Ok(output) => Err(String::from_utf8_lossy(&output.stderr).into_owned()),
+                Err(error) => Err(error.to_string()),
+            };
+            let selection = selection.map_err(|error| {
+                OgCliError::new(
+                    "CLI_COMMAND_FAILED",
+                    format!("affected selection failed: {error}"),
+                )
+            })?;
+            let total = unit.len() + playtests.len();
+            unit.retain(|file| selection.selected.contains(file));
+            playtests.retain(|file| selection.selected.contains(file));
+            counts.skip(total - unit.len() - playtests.len());
+            if live_stream {
+                eprintln!(
+                    "og test: {} unaffected suite(s) skipped: {}",
+                    counts.skipped, selection.reason
+                );
+            }
+        }
+
+        let mut adapter_errors = std::collections::BTreeSet::new();
+        if p.has_assets() {
+            crate::cook::cook_fast(&p.root, 0)
+                .map_err(|e| OgCliError::new("CLI_COOK_ERROR", e))?;
+        }
+
+        let mut events: Vec<Value> = Vec::new();
+        let checked = if check {
+            match crate::check::gate_with_ctx(&p, &package, ctx, &mut events) {
+                Ok(r) => {
+                    if !r.ok() {
+                        if live_stream {
+                            eprintln!("og test: {}", crate::check::refusal(&r));
+                        }
+                        counts.record_check_failure();
+                    }
+                    Some(Ok(r))
+                }
+                Err(e) => {
+                    if live_stream {
+                        eprintln!("og test: {e}");
+                    }
+                    counts.record_check_failure();
+                    Some(Err(e))
+                }
+            }
+        } else {
+            None
+        };
+        let check_failed = match &checked {
+            Some(Ok(r)) => !r.ok(),
+            Some(Err(_)) => true,
+            None => false,
+        };
+
+        let say = |line: String| {
+            if !live_stream {
+                return;
+            }
+            if ctx.json {
+                eprintln!("{line}");
+            } else {
+                println!("{line}");
+            }
+        };
+
+        let mut suites: Vec<Value> = Vec::new();
+        let mut shots: Vec<String> = Vec::new();
+        let mut total_cases: usize = 0;
+
+        if !unit.is_empty() {
+            say(format!("og test: bun test ({} file(s))", unit.len()));
+            let unit_started = Instant::now();
+            let unit_res = if live_stream {
+                Command::new("bun")
+                    .arg("test")
+                    .args(&unit)
+                    .current_dir(&p.root)
+                    .stdout(if ctx.json {
+                        std::process::Stdio::from(std::io::stderr())
+                    } else {
+                        std::process::Stdio::inherit()
+                    })
+                    .status()
+                    .map(|s| s.success())
+            } else {
+                Command::new("bun")
+                    .arg("test")
+                    .args(&unit)
+                    .current_dir(&p.root)
+                    .output()
+                    .map(|o| o.status.success())
+            };
+            let ok = unit_res
+                .map_err(|e| OgCliError::new("CLI_NO_BUN", format!("{} ({e})", project::NO_BUN)))?;
+            counts.record_unit(ok);
+            let unit_ms = unit_started.elapsed().as_millis() as u64;
+            let file_label = if unit.len() == 1 {
+                rel(&unit[0])
+            } else {
+                format!("*.test.ts ({} files)", unit.len())
+            };
+            let status_str = if ok { "passed" } else { "failed" };
+            total_cases += unit.len();
+            suites.push(serde_json::json!({
+                "file": file_label,
+                "ok": ok,
+                "durationMs": unit_ms,
+                "workerId": 0,
+                "cases": unit.iter().map(|u| serde_json::json!({
+                    "name": rel(u),
+                    "status": status_str,
+                    "durationMs": unit_ms,
+                })).collect::<Vec<_>>(),
+            }));
+        }
+
+        if !playtests.is_empty() && check_failed {
+            counts.skip(playtests.len());
+            say(format!(
+                "og test: the {} playtest(s) did not run: the type check failed",
+                playtests.len()
+            ));
+        } else if !playtests.is_empty() {
+            let bundle = crate::run::prepare_with_ctx(&p, &package, false, ctx, &mut events)
+                .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
+            struct TempDirGuard(PathBuf);
+            impl Drop for TempDirGuard {
+                fn drop(&mut self) {
+                    let _ = std::fs::remove_dir_all(&self.0);
+                }
+            }
+            static TEST_TMP_SEQ: std::sync::atomic::AtomicU64 =
+                std::sync::atomic::AtomicU64::new(0);
+            let results_dir = {
+                let seq = TEST_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::DirBuilderExt;
+                    // SAFETY: `geteuid()` is a pure POSIX query with no memory preconditions.
+                    let uid = unsafe { libc::geteuid() };
+                    let base = std::env::temp_dir().join(format!("og-uid-{uid}"));
+                    let mut b = std::fs::DirBuilder::new();
+                    b.recursive(true).mode(0o700);
+                    let _ = b.create(&base);
+                    base.join(format!("og-test-{}-{seq}", std::process::id()))
+                }
+                #[cfg(not(unix))]
+                {
+                    std::env::temp_dir().join(format!("og-test-{}-{seq}", std::process::id()))
+                }
+            };
+            let _results_guard = TempDirGuard(results_dir.clone());
+            let results = results_dir;
+            let command = |i: usize, t: &PathBuf| {
+                let mut cmd = project::bun(&package, "src/node/playtest-run.ts");
+                cmd.arg("--file").arg(t).arg("--entry").arg(&bundle);
+                cmd.arg("--result").arg(results.join(format!("{i}.json")));
+                if p.manifest {
+                    cmd.arg("--root").arg(&p.root);
+                }
+                if emit_json {
+                    cmd.arg("--json");
+                }
+                cmd
+            };
+            let statuses = if jobs == 1 || playtests.len() <= 1 {
+                let mut statuses = Vec::new();
+                for (i, t) in playtests.iter().enumerate() {
+                    if live_stream {
+                        let status = command(i, t).status();
+                        let started_ok = status.is_ok();
+                        statuses.push(status.map(|s| (s.success(), 0usize, Vec::new())));
+                        if !started_ok {
+                            break;
+                        }
+                    } else {
+                        let out = command(i, t).output();
+                        let started_ok = out.is_ok();
+                        statuses.push(out.map(|o| (o.status.success(), 0usize, o.stdout)));
+                        if !started_ok {
+                            break;
+                        }
+                    }
+                }
+                statuses
+            } else {
+                parallel(&playtests, jobs, live_stream, command)
+            };
+            for (i, status) in statuses.iter().enumerate() {
+                let (suite_ok, worker_id, captured_stdout) = match status {
+                    Ok(triple) => triple,
+                    Err(e) => {
+                        let _ = std::fs::remove_dir_all(&results);
+                        return Err(OgCliError::new(
+                            "CLI_NO_BUN",
+                            format!("{} ({e})", project::NO_BUN),
+                        ));
+                    }
+                };
+                if !live_stream && !captured_stdout.is_empty() {
+                    if let Ok((evs, _, _)) = read_json_stream(captured_stdout.as_slice(), false) {
+                        events.extend(evs);
+                    }
+                }
+                let mut suite_unchecked = 0;
+                let mut suite_ms = 0u64;
+                let mut suite_cases = Vec::new();
+                if let Ok(bytes) = std::fs::read(results.join(format!("{i}.json")))
+                    && let Ok(result) = serde_json::from_slice::<Value>(&bytes)
+                {
+                    suite_unchecked = result["uncheckedCount"]
+                        .as_u64()
+                        .map(|n| n as usize)
+                        .unwrap_or_else(|| result["unchecked"].as_array().map_or(0, Vec::len));
+                    suite_ms = result["durationMs"]
+                        .as_u64()
+                        .or_else(|| result["ms"].as_u64())
+                        .unwrap_or(0);
+                    if let Some(cases) = result["cases"].as_array() {
+                        suite_cases = cases.clone();
+                    }
+                    if let Some(suite_shots) = result["shots"].as_array() {
+                        for s in suite_shots.iter().filter_map(|v| v.as_str()) {
+                            if !shots.iter().any(|existing| existing == s) {
+                                shots.push(s.to_owned());
+                            }
+                        }
+                    }
+                    if let Some(errors) = result["adapterErrors"].as_array() {
+                        adapter_errors
+                            .extend(errors.iter().filter_map(|v| v.as_str().map(str::to_owned)));
+                    }
+                }
+                total_cases += suite_cases.len();
+                suites.push(serde_json::json!({
+                    "file": rel(&playtests[i]),
+                    "ok": *suite_ok,
+                    "durationMs": suite_ms,
+                    "workerId": *worker_id,
+                    "cases": suite_cases,
+                }));
+                counts.record_playtest(*suite_ok, suite_unchecked);
+            }
+            let _ = std::fs::remove_dir_all(&results);
+        }
+
+        let total = counts.total();
+        let passed = counts.passed;
+        let failed = counts.failed;
+        let unchecked_suites = counts.unchecked_suites;
+        let unchecked = counts.unchecked;
+        let skipped = counts.skipped;
+        let ok = counts.ok(require_checked);
+        let test_event = serde_json::json!({
+            "event": "test",
+            "ok": ok,
+            "host": "native",
+            "jobs": jobs,
+            "durationMs": started.elapsed().as_millis() as u64,
+            "simAbiId": og_core::build_identity::sim_abi(),
+            "summary": {
+                "suites": total,
+                "cases": total_cases,
+                "passed": passed,
+                "failed": failed,
+                "skipped": skipped,
+                "uncheckedSuites": unchecked_suites,
+                "uncheckedCount": unchecked,
+            },
+            "suites": suites,
+            "shots": shots,
+            "renderer": if adapter_errors.is_empty() { Value::Null } else { serde_json::json!("none") },
+            "adapterError": adapter_errors.first(),
+            "adapterErrors": adapter_errors,
+            "check": match &checked {
+                Some(Ok(r)) => r.brief(),
+                Some(Err(e)) => serde_json::json!({ "ok": false, "error": e }),
+                None => Value::Null,
+            },
+        });
+        let summary_line = format!(
+            "og test: {passed} suite(s) passed, {failed} failed, {unchecked_suites} unchecked, {skipped} skipped; {unchecked} GPU frame/expectation checks unchecked"
+        );
+        if ctx.json && live_stream {
+            eprintln!("{summary_line}");
+        }
+
+        let mut base_dirs = vec![p.root.clone()];
+        if !base_dirs.contains(&ctx.caller_cwd) {
+            base_dirs.push(ctx.caller_cwd.clone());
+        }
+        let images = registry::extract_image_paths(&test_event, &["/shots"], &base_dirs);
+
+        Ok(ActionOutput::new(test_event)
+            .with_events(events)
+            .with_images(images)
+            .with_human(summary_line)
+            .with_exit_code(if ok { 0 } else { 1 }))
+    }
+}
 
 fn auto_jobs() -> usize {
     let cpus = std::thread::available_parallelism()
@@ -56,436 +592,15 @@ pub(crate) fn files(dir: &Path, suffix: &str, out: &mut Vec<PathBuf>) {
     }
 }
 
-pub fn run(args: &[&str]) -> ExitCode {
-    // Web replays are TS tooling, use no GPU, and run the same Worker in
-    // JSC and V8. Dispatch before selecting the native hardware harness.
-    if args.contains(&"--host") {
-        let Some(package) = project::engine_package(None) else {
-            eprintln!("og test: {}", project::NO_ENGINE);
-            return ExitCode::FAILURE;
-        };
-        return match project::bun(&package, "src/node/web-test.ts")
-            .args(args)
-            .status()
-        {
-            Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
-            Err(error) => {
-                eprintln!("og test: cannot start web replay: {error}");
-                ExitCode::FAILURE
-            }
-        };
-    }
-    let started = Instant::now();
-    let mut project = ".";
-    let mut json = false;
-    let mut check = true;
-    let mut require_checked = false;
-    let mut filter = None;
-    let mut skip: Vec<&str> = Vec::new();
-    let mut affected = None;
-    let mut jobs = auto_jobs();
-    let mut args = args.iter();
-    while let Some(a) = args.next() {
-        match *a {
-            "--json" => json = true,
-            "--no-check" => check = false,
-            "--require-checked" => require_checked = true,
-            "--affected" => {
-                let Some(base) = args.next().filter(|v| !v.is_empty() && !v.starts_with('-'))
-                else {
-                    eprintln!("og test: --affected needs a Git revision (for example HEAD)");
-                    return ExitCode::from(2);
-                };
-                affected = Some(*base);
-            }
-            "--filter" => {
-                let Some(value) = args.next().filter(|v| !v.is_empty() && !v.starts_with('-'))
-                else {
-                    eprintln!("og test: --filter needs a nonempty suite path substring");
-                    return ExitCode::from(2);
-                };
-                filter = Some(*value);
-            }
-            "--skip" => {
-                let Some(value) = args.next().filter(|v| !v.is_empty() && !v.starts_with('-'))
-                else {
-                    eprintln!("og test: --skip needs a nonempty suite path substring");
-                    return ExitCode::from(2);
-                };
-                skip.push(value);
-            }
-            "--jobs" => {
-                let Some(raw) = args.next() else {
-                    eprintln!("og test: --jobs needs 'auto' or a number from 1");
-                    return ExitCode::from(2);
-                };
-                if *raw == "auto" {
-                    jobs = auto_jobs();
-                } else if let Some(n) = raw.parse::<usize>().ok().filter(|&n| n > 0) {
-                    jobs = n;
-                } else {
-                    eprintln!("og test: --jobs needs 'auto' or a number from 1");
-                    return ExitCode::from(2);
-                }
-            }
-            a if a.starts_with('-') => {
-                eprintln!(
-                    "og test: unknown option `{a}`. usage: og test [project] [--filter <path>] [--skip <path>] [--jobs auto|N] [--json] [--no-check]"
-                );
-                return ExitCode::from(2);
-            }
-            a => project = a,
-        }
-    }
-    let p = match Project::open(Path::new(project)) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("og test: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let Some(package) = project::engine_package(Some(&p.root)) else {
-        eprintln!("og test: {}", project::NO_ENGINE);
-        return ExitCode::FAILURE;
-    };
-    if let Some(n) = project::pin_notice(&p, &package) {
-        eprintln!("og test: {n}");
-    }
-    let mut unit = Vec::new();
-    files(&p.root, ".test.ts", &mut unit);
-    let mut playtests = Vec::new();
-    files(&p.root.join("tests"), ".og.ts", &mut playtests);
-    let rel = |path: &PathBuf| {
-        path.strip_prefix(&p.root)
-            .expect("discovered tests are inside the project")
-            .to_string_lossy()
-            .replace('\\', "/")
-    };
-    if let Some(filter) = filter {
-        let matches = |path: &PathBuf| rel(path).contains(filter);
-        unit.retain(matches);
-        playtests.retain(matches);
-        if unit.is_empty() && playtests.is_empty() {
-            eprintln!("og test: no suite paths match --filter `{filter}`");
-            return ExitCode::FAILURE;
-        }
-    }
-    if !skip.is_empty() {
-        let kept = |path: &PathBuf| {
-            let r = rel(path);
-            !skip.iter().any(|s| r.contains(s))
-        };
-        unit.retain(kept);
-        playtests.retain(kept);
-        if unit.is_empty() && playtests.is_empty() {
-            eprintln!("og test: --skip `{}` leaves no suites", skip.join("`, `"));
-            return ExitCode::FAILURE;
-        }
-    }
-    if unit.is_empty() && playtests.is_empty() {
-        eprintln!(
-            "og test: {} has no tests: add tests/*.og.ts playtests (see the template's tests/smoke.og.ts) or *.test.ts files",
-            p.root.display()
-        );
-        return ExitCode::FAILURE;
-    }
-    let mut counts = SuiteAccounting::default();
-    if let Some(base) = affected {
-        #[derive(serde::Deserialize)]
-        struct Selection {
-            selected: std::collections::BTreeSet<PathBuf>,
-            reason: String,
-        }
-        let selection = project::bun(&package, "src/node/affected.ts")
-            .arg(&p.root)
-            .arg(&p.entry)
-            .arg(base)
-            .args(unit.iter().chain(&playtests))
-            .output();
-        let selection = match selection {
-            Ok(output) if output.status.success() => {
-                serde_json::from_slice::<Selection>(&output.stdout).map_err(|e| e.to_string())
-            }
-            Ok(output) => Err(String::from_utf8_lossy(&output.stderr).into_owned()),
-            Err(error) => Err(error.to_string()),
-        };
-        let selection = match selection {
-            Ok(selection) => selection,
-            Err(error) => {
-                eprintln!("og test: affected selection failed: {error}");
-                return ExitCode::FAILURE;
-            }
-        };
-        let total = unit.len() + playtests.len();
-        unit.retain(|file| selection.selected.contains(file));
-        playtests.retain(|file| selection.selected.contains(file));
-        counts.skip(total - unit.len() - playtests.len());
-        eprintln!(
-            "og test: {} unaffected suite(s) skipped: {}",
-            counts.skipped, selection.reason
-        );
-    }
-    let mut adapter_errors = std::collections::BTreeSet::new();
-    // --no-check skips types, never freshness (unit tests can read cooked data too).
-    if p.has_assets()
-        && let Err(e) = crate::cook::cook_fast(&p.root, 0)
-    {
-        eprintln!("og test: {e}");
-        return ExitCode::FAILURE;
-    }
-    let checked = if check {
-        match crate::check::gate(&p, &package, json) {
-            Ok(r) => {
-                if !r.ok() {
-                    eprintln!("og test: {}", crate::check::refusal(&r));
-                    counts.record_check_failure();
-                }
-                Some(Ok(r))
-            }
-            Err(e) => {
-                eprintln!("og test: {e}");
-                counts.record_check_failure();
-                Some(Err(e))
-            }
-        }
-    } else {
-        None
-    };
-    let check_failed = match &checked {
-        Some(Ok(r)) => !r.ok(),
-        Some(Err(_)) => true,
-        None => false,
-    };
-    // With --json stdout is the events alone; the prose goes to stderr.
-    let say = |line: String| {
-        if json {
-            eprintln!("{line}");
-        } else {
-            println!("{line}");
-        }
-    };
-    let mut suites: Vec<serde_json::Value> = Vec::new();
-    let mut shots: Vec<String> = Vec::new();
-    let mut total_cases: usize = 0;
-    if !unit.is_empty() {
-        say(format!("og test: bun test ({} file(s))", unit.len()));
-        let unit_started = Instant::now();
-        match Command::new("bun")
-            .arg("test")
-            .args(&unit)
-            .current_dir(&p.root)
-            .stdout(if json {
-                std::process::Stdio::from(std::io::stderr())
-            } else {
-                std::process::Stdio::inherit()
-            })
-            .status()
-        {
-            Ok(s) => {
-                let ok = s.success();
-                counts.record_unit(ok);
-                let unit_ms = unit_started.elapsed().as_millis() as u64;
-                let file_label = if unit.len() == 1 {
-                    rel(&unit[0])
-                } else {
-                    format!("*.test.ts ({} files)", unit.len())
-                };
-                let status_str = if ok { "passed" } else { "failed" };
-                total_cases += unit.len();
-                suites.push(serde_json::json!({
-                    "file": file_label,
-                    "ok": ok,
-                    "durationMs": unit_ms,
-                    "workerId": 0,
-                    "cases": unit.iter().map(|u| serde_json::json!({
-                        "name": rel(u),
-                        "status": status_str,
-                        "durationMs": unit_ms,
-                    })).collect::<Vec<_>>(),
-                }));
-            }
-            Err(e) => {
-                eprintln!("og test: {} ({e})", project::NO_BUN);
-                return ExitCode::FAILURE;
-            }
-        }
-    }
-    if !playtests.is_empty() && check_failed {
-        counts.skip(playtests.len());
-        say(format!(
-            "og test: the {} playtest(s) did not run: the type check failed",
-            playtests.len()
-        ));
-    } else if !playtests.is_empty() {
-        let bundle = match crate::run::prepare(&p, &package, false, json) {
-            Ok(b) => b,
-            Err(e) => {
-                eprintln!("og test: {e}");
-                return ExitCode::FAILURE;
-            }
-        };
-        // Each playtest file's result line, for the frames it left unchecked.
-        struct TempDirGuard(PathBuf);
-        impl Drop for TempDirGuard {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        static TEST_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let results_dir = {
-            let seq = TEST_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::DirBuilderExt;
-                // SAFETY: `geteuid()` is a pure POSIX query with no memory preconditions.
-                let uid = unsafe { libc::geteuid() };
-                let base = std::env::temp_dir().join(format!("og-uid-{uid}"));
-                let mut b = std::fs::DirBuilder::new();
-                b.recursive(true).mode(0o700);
-                let _ = b.create(&base);
-                base.join(format!("og-test-{}-{seq}", std::process::id()))
-            }
-            #[cfg(not(unix))]
-            {
-                std::env::temp_dir().join(format!("og-test-{}-{seq}", std::process::id()))
-            }
-        };
-        let _results_guard = TempDirGuard(results_dir.clone());
-        let results = results_dir;
-        let command = |i: usize, t: &PathBuf| {
-            let mut cmd = project::bun(&package, "src/node/playtest-run.ts");
-            cmd.arg("--file").arg(t).arg("--entry").arg(&bundle);
-            cmd.arg("--result").arg(results.join(format!("{i}.json")));
-            if p.manifest {
-                cmd.arg("--root").arg(&p.root);
-            }
-            if json {
-                cmd.arg("--json");
-            }
-            cmd
-        };
-        let statuses = if jobs == 1 || playtests.len() <= 1 {
-            let mut statuses = Vec::new();
-            for (i, t) in playtests.iter().enumerate() {
-                let status = command(i, t).status();
-                let started_ok = status.is_ok();
-                statuses.push(status.map(|s| (s.success(), 0usize)));
-                if !started_ok {
-                    break;
-                }
-            }
-            statuses
-        } else {
-            parallel(&playtests, jobs, command)
-        };
-        for (i, status) in statuses.iter().enumerate() {
-            let (suite_ok, worker_id) = match status {
-                Ok(pair) => *pair,
-                Err(e) => {
-                    eprintln!("og test: {} ({e})", project::NO_BUN);
-                    let _ = std::fs::remove_dir_all(&results);
-                    return ExitCode::FAILURE;
-                }
-            };
-            let mut suite_unchecked = 0;
-            let mut suite_ms = 0u64;
-            let mut suite_cases = Vec::new();
-            if let Ok(bytes) = std::fs::read(results.join(format!("{i}.json")))
-                && let Ok(result) = serde_json::from_slice::<serde_json::Value>(&bytes)
-            {
-                suite_unchecked = result["uncheckedCount"]
-                    .as_u64()
-                    .map(|n| n as usize)
-                    .unwrap_or_else(|| result["unchecked"].as_array().map_or(0, Vec::len));
-                suite_ms = result["durationMs"]
-                    .as_u64()
-                    .or_else(|| result["ms"].as_u64())
-                    .unwrap_or(0);
-                if let Some(cases) = result["cases"].as_array() {
-                    suite_cases = cases.clone();
-                }
-                if let Some(suite_shots) = result["shots"].as_array() {
-                    for s in suite_shots.iter().filter_map(|v| v.as_str()) {
-                        if !shots.iter().any(|existing| existing == s) {
-                            shots.push(s.to_owned());
-                        }
-                    }
-                }
-                if let Some(errors) = result["adapterErrors"].as_array() {
-                    adapter_errors
-                        .extend(errors.iter().filter_map(|v| v.as_str().map(str::to_owned)));
-                }
-            }
-            total_cases += suite_cases.len();
-            suites.push(serde_json::json!({
-                "file": rel(&playtests[i]),
-                "ok": suite_ok,
-                "durationMs": suite_ms,
-                "workerId": worker_id,
-                "cases": suite_cases,
-            }));
-            counts.record_playtest(suite_ok, suite_unchecked);
-        }
-        let _ = std::fs::remove_dir_all(&results);
-    }
-    let total = counts.total();
-    let passed = counts.passed;
-    let failed = counts.failed;
-    let unchecked_suites = counts.unchecked_suites;
-    let unchecked = counts.unchecked;
-    let skipped = counts.skipped;
-    let ok = counts.ok(require_checked);
-    if json {
-        println!(
-            "{}",
-            serde_json::json!({
-                "event": "test",
-                "ok": ok,
-                "host": "native",
-                "jobs": jobs,
-                "durationMs": started.elapsed().as_millis() as u64,
-                "simAbiId": og_core::build_identity::sim_abi(),
-                "summary": {
-                    "suites": total,
-                    "cases": total_cases,
-                    "passed": passed,
-                    "failed": failed,
-                    "skipped": skipped,
-                    "uncheckedSuites": unchecked_suites,
-                    "uncheckedCount": unchecked,
-                },
-                "suites": suites,
-                "shots": shots,
-                "renderer": if adapter_errors.is_empty() { serde_json::Value::Null } else { serde_json::json!("none") },
-                "adapterError": adapter_errors.first(),
-                "adapterErrors": adapter_errors,
-                "check": match &checked {
-                    Some(Ok(r)) => r.brief(),
-                    // A checker that failed.
-                    Some(Err(e)) => serde_json::json!({ "ok": false, "error": e }),
-                    None => serde_json::Value::Null,
-                },
-            })
-        );
-    }
-    say(format!(
-        "og test: {passed} suite(s) passed, {failed} failed, {unchecked_suites} unchecked, {skipped} skipped; {unchecked} GPU frame/expectation checks unchecked"
-    ));
-    if ok {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    }
-}
-
 /// Runs each playtest's command, `jobs` at a time, and prints each one's
 /// output whole once it and every playtest before it have ended, so the
-/// log reads in the playtests' order. Returns `(ok, worker_id)` per suite.
+/// log reads in the playtests' order. Returns `(ok, worker_id, captured_stdout)` per suite.
 fn parallel(
     playtests: &[PathBuf],
     jobs: usize,
+    live_stream: bool,
     command: impl Fn(usize, &PathBuf) -> Command + Sync,
-) -> Vec<std::io::Result<(bool, usize)>> {
+) -> Vec<std::io::Result<(bool, usize, Vec<u8>)>> {
     use std::io::Write;
     use std::sync::atomic::{AtomicUsize, Ordering};
     let next = AtomicUsize::new(0);
@@ -510,9 +625,13 @@ fn parallel(
             done[i] = Some((worker_id, output));
             while let Some(Some((wid, output))) = done.get_mut(statuses.len()).map(Option::take) {
                 statuses.push(output.map(|o| {
-                    let _ = std::io::stdout().write_all(&o.stdout);
-                    let _ = std::io::stderr().write_all(&o.stderr);
-                    (o.status.success(), wid)
+                    if live_stream {
+                        let _ = std::io::stdout().write_all(&o.stdout);
+                        let _ = std::io::stderr().write_all(&o.stderr);
+                        (o.status.success(), wid, Vec::new())
+                    } else {
+                        (o.status.success(), wid, o.stdout)
+                    }
                 }));
             }
         }

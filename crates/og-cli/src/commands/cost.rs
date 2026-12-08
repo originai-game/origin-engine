@@ -20,9 +20,13 @@
 //! range the runs allow. A run without GPU timestamps has no frame span:
 //! the command says so and stops.
 
+use crate::action::subprocess::stamp_ok;
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 const USAGE: &str = "usage: og cost [project] --off \"<og run options>\" [--on \"<og run options>\"] [--runs N] [--ticks A..B] [--json] [-- <og run options for both>]";
 
@@ -32,78 +36,133 @@ const MIN_RUNS: usize = 4;
 /// compiles are not the frame.
 const FIRST_TICK: u64 = 60;
 
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CostReq {
+    /// Optional project directory.
+    #[serde(default)]
+    pub input: Option<String>,
+    /// `og run` options turning the feature off (required).
+    #[serde(default)]
+    pub off: Option<String>,
+    /// `og run` options turning the feature on.
+    #[serde(default)]
+    pub on: Option<String>,
+    /// Runs per side (at least 4, default 4).
+    #[serde(default)]
+    pub runs: Option<usize>,
+    /// Tick interval `A..B` to read GPU frame spans over.
+    #[serde(default)]
+    pub ticks: Option<String>,
+    /// Common `og run` options passed after `--` to every run.
+    #[serde(default)]
+    pub passthrough: Vec<String>,
+}
+
+pub struct CostAction;
+
+impl Action for CostAction {
+    type Req = CostReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "cost";
+    const CLI_PATH: &'static str = "cost";
+    const SUMMARY: &'static str = "Measure the frame cost of an authored feature";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: false,
+        variadic: false,
+    }];
+    const ACCEPTS_PASSTHROUGH: bool = true;
+    const LAUNCHER_INPUT_INDEX: Option<usize> = Some(0);
+
+    fn run(&self, ctx: &ProjectCtx, req: CostReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let off_raw = req.off.as_deref().ok_or_else(|| {
+            OgCliError::new(
+                "CLI_INVALID_ARGS",
+                format!("--off is required: what turns the feature off. {USAGE}"),
+            )
+        })?;
+        let runs_count = req.runs.unwrap_or(MIN_RUNS);
+        if runs_count < MIN_RUNS {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                format!(
+                    "--runs {runs_count}: at least {MIN_RUNS} a side, or one busy run moves the median"
+                ),
+            ));
+        }
+        let ticks = match req.ticks.as_deref() {
+            None => None,
+            Some(v) => {
+                let (s, e) = v.split_once("..").ok_or_else(|| {
+                    OgCliError::new("CLI_INVALID_ARGS", format!("--ticks {v}: A..B. {USAGE}"))
+                })?;
+                let parse_u64 = |t: &str| {
+                    t.parse::<u64>().map_err(|_| {
+                        OgCliError::new("CLI_INVALID_ARGS", format!("--ticks {v}: A..B"))
+                    })
+                };
+                let (s, e) = (parse_u64(s)?, parse_u64(e)?);
+                if s >= e {
+                    return Err(OgCliError::new(
+                        "CLI_INVALID_ARGS",
+                        format!("--ticks {v}: A before B"),
+                    ));
+                }
+                Some((s, e))
+            }
+        };
+        let project = match req.input.as_deref() {
+            Some(p) => ctx.resolve_caller_path(p),
+            None => ctx
+                .root
+                .clone()
+                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+        };
+        let a = Args {
+            project,
+            on: req.on.as_deref().map(words).unwrap_or_default(),
+            off: words(off_raw),
+            common: req.passthrough,
+            runs: runs_count,
+            ticks,
+            caller_cwd: ctx.caller_cwd.clone(),
+        };
+        let dir = std::env::temp_dir().join(format!("og-cost-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| OgCliError::new("CLI_IO_ERROR", format!("{}: {e}", dir.display())))?;
+        let mut runs = Vec::new();
+        let mut seen = [0usize; 2];
+        for on in order(a.runs) {
+            let k = seen[usize::from(on)];
+            seen[usize::from(on)] += 1;
+            if !ctx.json && ctx.stream_to_stdout {
+                eprintln!("og cost: {} run {} of {}", side(on), k + 1, a.runs);
+            }
+            let r = one_run(&a, on, k, &dir)
+                .map_err(|e| OgCliError::new("CLI_COMMAND_FAILED", e))?;
+            runs.push(r);
+        }
+        let rep = report(&runs, a.ticks);
+        let human = text(&rep);
+        Ok(ActionOutput::new(stamp_ok(rep, true)).with_human(human))
+    }
+}
+
 struct Args {
-    project: String,
+    project: PathBuf,
     on: Vec<String>,
     off: Vec<String>,
     common: Vec<String>,
     runs: usize,
     ticks: Option<(u64, u64)>,
-    json: bool,
+    caller_cwd: PathBuf,
 }
 
 fn words(s: &str) -> Vec<String> {
     s.split_whitespace().map(str::to_string).collect()
-}
-
-fn parse(args: &[&str]) -> Result<Args, String> {
-    let mut a = Args {
-        project: ".".into(),
-        on: Vec::new(),
-        off: Vec::new(),
-        common: Vec::new(),
-        runs: MIN_RUNS,
-        ticks: None,
-        json: false,
-    };
-    let mut off = None;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            "--" => {
-                a.common = args[i + 1..].iter().map(|s| s.to_string()).collect();
-                break;
-            }
-            "--json" => a.json = true,
-            flag @ ("--on" | "--off" | "--runs" | "--ticks") => {
-                let v = args
-                    .get(i + 1)
-                    .ok_or_else(|| format!("{flag} needs a value. {USAGE}"))?;
-                match flag {
-                    "--on" => a.on = words(v),
-                    "--off" => off = Some(words(v)),
-                    "--runs" => {
-                        a.runs = v
-                            .parse()
-                            .map_err(|_| format!("--runs {v}: a number. {USAGE}"))?;
-                        if a.runs < MIN_RUNS {
-                            return Err(format!(
-                                "--runs {v}: at least {MIN_RUNS} a side, or one busy run moves the median"
-                            ));
-                        }
-                    }
-                    _ => {
-                        let (s, e) = v
-                            .split_once("..")
-                            .ok_or_else(|| format!("--ticks {v}: A..B. {USAGE}"))?;
-                        let n =
-                            |t: &str| t.parse::<u64>().map_err(|_| format!("--ticks {v}: A..B"));
-                        let (s, e) = (n(s)?, n(e)?);
-                        if s >= e {
-                            return Err(format!("--ticks {v}: A before B"));
-                        }
-                        a.ticks = Some((s, e));
-                    }
-                }
-                i += 1;
-            }
-            f if f.starts_with("--") => return Err(format!("unknown option {f}. {USAGE}")),
-            p => a.project = p.to_string(),
-        }
-        i += 1;
-    }
-    a.off = off.ok_or_else(|| format!("--off is required: what turns the feature off. {USAGE}"))?;
-    Ok(a)
 }
 
 /// One run's frames: each GPU frame's span (ms) begun between the starts
@@ -177,6 +236,7 @@ fn one_run(a: &Args, on: bool, k: usize, dir: &Path) -> Result<Run, String> {
     let load = load();
     let exe = crate::action::cli::og_executable();
     let status = std::process::Command::new(exe)
+        .current_dir(&a.caller_cwd)
         .arg("run")
         .arg(&a.project)
         .args(["--headless", "--trace"])
@@ -233,43 +293,6 @@ fn order(runs: usize) -> Vec<bool> {
         .collect()
 }
 
-pub fn run(args: &[&str]) -> ExitCode {
-    let a = match parse(args) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("og cost: {e}");
-            return ExitCode::from(2);
-        }
-    };
-    let dir = std::env::temp_dir().join(format!("og-cost-{}", std::process::id()));
-    if let Err(e) = std::fs::create_dir_all(&dir) {
-        eprintln!("og cost: {}: {e}", dir.display());
-        return ExitCode::FAILURE;
-    }
-    let mut runs = Vec::new();
-    let mut seen = [0usize; 2];
-    for on in order(a.runs) {
-        let k = seen[usize::from(on)];
-        seen[usize::from(on)] += 1;
-        if !a.json {
-            eprintln!("og cost: {} run {} of {}", side(on), k + 1, a.runs);
-        }
-        match one_run(&a, on, k, &dir) {
-            Ok(r) => runs.push(r),
-            Err(e) => {
-                eprintln!("{e}");
-                return ExitCode::FAILURE;
-            }
-        }
-    }
-    let report = report(&runs, a.ticks);
-    if a.json {
-        println!("{report}");
-    } else {
-        print!("{}", text(&report));
-    }
-    ExitCode::SUCCESS
-}
 
 fn report(runs: &[Run], ticks: Option<(u64, u64)>) -> Value {
     let of = |on: bool| {

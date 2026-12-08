@@ -1,158 +1,248 @@
-//! `og replay record [project] --commands "<script>" | --commands-file <f>
-//! [--ticks N] [--seed S] [--clock <UTC ms>] [--locale <tag>]
-//! [--platform-fake <file.json> | --platform-journal <journal.json>] [--keyframe-every K]
-//! [--loads <journal.json>] [--content <dir>] --out <trace.json> [--json]`
-//!
-//! `--loads` records with a journal of uncooked loads (og.load.completions,
-//! as a web session reported it) put in place at its ticks; the trace keeps
-//! the run's journal as `loads`, and compare replays it. `--platform-journal`
-//! records with a session's og.platform.journal (on the web, when the page's
-//! answers and notices arrived), each handed back at its tick; the trace
-//! keeps it, and compare hands it back the same way. `--content <dir>`
-//! is the content base og.load.data reads, as `og run`'s; a data load's
-//! journal entry carries its file's integrity, so a replay that reads other
-//! bytes fails that load instead of drifting.
-//!
-//! `og replay compare <trace.json> [project] [--content <dir>] [--json]`
-//!
-//! Cross-version deterministic replay: `record` runs the game as `og run
-//! --no-render --commands` does (cook, type-check, bundle; one tick per
-//! frame) and writes a trace of the world's portable hash after every tick
-//! (og-net's `Snapshot::portable_hash`), with the world's save every K
-//! ticks (default 30) and at the last one; `compare` replays a trace's
-//! script, seed, clock and locale with the installed engine (on the
-//! trace's entry of the project, default the current directory) and
-//! reports the first tick whose hash differs, with og-net's diff of the
-//! first keyframe from there. The trace keeps the platform's journal (every
-//! answer and notice with its tick), which compare feeds back instead of a
-//! live host; `--platform-fake` scripts the recording's platform services as
-//! `og run`'s does. `packages/engine/src/node/replay.ts` has the
-//! trace's and the report's shapes. Exit 0 (compare: the same), 3 (compare:
-//! diverged), 1 a failure, 2 a usage error.
+//! `og replay record` and `og replay compare`: cross-version deterministic replay.
 
+use crate::action::subprocess::run_bun_action;
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use crate::project::{self, Project};
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::Value;
+use std::path::Path;
 
-const USAGE: &str = "usage: og replay record [project] --commands \"t:action[:args];...\" | --commands-file <f> [--ticks N] [--seed S] [--clock <UTC ms>] [--locale <tag>] [--platform-fake <file.json> | --platform-journal <journal.json>] [--keyframe-every K] [--loads <journal.json>] [--content <dir>] --out <trace.json> [--json]\n       og replay compare <trace.json> [project] [--content <dir>] [--json]";
-
-/// What `og replay` was asked.
-struct Args {
-    project: String,
-    /// `compare`'s trace (absolute).
-    compare: Option<PathBuf>,
-    /// `record`'s trace (absolute).
-    out: Option<PathBuf>,
-    forward: Vec<String>,
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReplayRecordReq {
+    /// Optional project directory.
+    #[serde(default)]
+    pub input: Option<String>,
+    /// Output trace JSON path.
+    pub out: String,
+    /// Inline command script (`t:action[:args];...`).
+    #[serde(default)]
+    pub commands: Option<String>,
+    /// Path to a command script file.
+    #[serde(default)]
+    pub commands_file: Option<String>,
+    /// Number of ticks to simulate.
+    #[serde(default)]
+    pub ticks: Option<u64>,
+    /// RNG seed.
+    #[serde(default)]
+    pub seed: Option<i64>,
+    /// Fixed UTC clock timestamp in milliseconds.
+    #[serde(default)]
+    pub clock: Option<i64>,
+    /// Locale tag.
+    #[serde(default)]
+    pub locale: Option<String>,
+    /// Platform fake service script JSON path.
+    #[serde(default)]
+    pub platform_fake: Option<String>,
+    /// Recorded platform journal JSON path.
+    #[serde(default)]
+    pub platform_journal: Option<String>,
+    /// Keyframe snapshot interval in ticks (default 30).
+    #[serde(default)]
+    pub keyframe_every: Option<u64>,
+    /// Recorded uncooked-load journal JSON path.
+    #[serde(default)]
+    pub loads: Option<String>,
+    /// Content base directory for `og.load.data`.
+    #[serde(default)]
+    pub content: Option<String>,
 }
 
-fn parse(args: &[&str]) -> Result<Args, String> {
-    let (record, rest) = match args {
-        ["record", rest @ ..] => (true, rest),
-        ["compare", rest @ ..] => (false, rest),
-        _ => return Err(USAGE.into()),
-    };
-    let mut a = Args {
-        project: ".".into(),
-        compare: None,
-        out: None,
-        forward: Vec::new(),
-    };
-    let mut commands = false;
-    let mut positional = Vec::new();
-    let mut i = 0;
-    while i < rest.len() {
-        match rest[i] {
-            "--json" => a.forward.push("--json".into()),
-            // Both sides read the same catalogs; a file whose bytes moved fails its integrity.
-            "--content" => {
-                let Some(v) = rest.get(i + 1) else {
-                    return Err(format!("--content needs a value. {USAGE}"));
-                };
-                let path = std::path::absolute(v).map_err(|e| format!("--content {v}: {e}"))?;
-                a.forward
-                    .extend(["--content".into(), path.display().to_string()]);
-                i += 1;
-            }
-            flag @ ("--commands" | "--commands-file" | "--ticks" | "--seed" | "--clock"
-            | "--locale" | "--keyframe-every" | "--loads" | "--out" | "--platform-fake"
-            | "--platform-journal")
-                if record =>
-            {
-                let Some(v) = rest.get(i + 1) else {
-                    return Err(format!("{flag} needs a value. {USAGE}"));
-                };
-                match flag {
-                    "--out" => {
-                        a.out = Some(std::path::absolute(v).map_err(|e| format!("--out {v}: {e}"))?)
-                    }
-                    "--platform-fake" | "--platform-journal" => {
-                        let path =
-                            std::path::absolute(v).map_err(|e| format!("{flag} {v}: {e}"))?;
-                        a.forward
-                            .extend([flag.to_string(), path.display().to_string()]);
-                    }
-                    "--loads" => {
-                        let path =
-                            std::path::absolute(v).map_err(|e| format!("--loads {v}: {e}"))?;
-                        a.forward
-                            .extend(["--loads".into(), path.display().to_string()]);
-                    }
-                    "--commands-file" => {
-                        std::fs::read_to_string(v)
-                            .map_err(|e| format!("--commands-file {v}: {e}"))?;
-                        let path = std::path::absolute(v)
-                            .map_err(|e| format!("--commands-file {v}: {e}"))?;
-                        a.forward.extend([flag.into(), path.display().to_string()]);
-                        commands = true;
-                    }
-                    _ => {
-                        commands |= flag == "--commands";
-                        a.forward.extend([flag.to_string(), v.to_string()]);
-                    }
-                }
-                i += 1;
-            }
-            other if other.starts_with('-') => {
-                return Err(format!("unknown option `{other}`. {USAGE}"));
-            }
-            other => positional.push(other),
-        }
-        i += 1;
-    }
-    if record {
-        match positional.as_slice() {
-            [] => {}
-            [p] => a.project = p.to_string(),
-            _ => return Err(format!("one project at most. {USAGE}")),
-        }
-        if !commands {
-            return Err(format!(
-                "og replay record needs --commands or --commands-file. {USAGE}"
+pub struct ReplayRecordAction;
+
+impl Action for ReplayRecordAction {
+    type Req = ReplayRecordReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "replay.record";
+    const CLI_PATH: &'static str = "replay record";
+    const SUMMARY: &'static str = "Record a deterministic replay trace";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: false,
+        variadic: false,
+    }];
+    const LAUNCHER_INPUT_INDEX: Option<usize> = Some(0);
+
+    fn run(
+        &self,
+        ctx: &ProjectCtx,
+        req: ReplayRecordReq,
+    ) -> Result<ActionOutput<Value>, OgCliError> {
+        if req.commands.is_none() && req.commands_file.is_none() {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "og replay record needs --commands or --commands-file",
             ));
         }
-        if a.out.is_none() {
-            return Err(format!(
-                "og replay record needs --out <trace.json>. {USAGE}"
-            ));
+        let dir = match req.input.as_deref() {
+            Some(p) => ctx.resolve_caller_path(p),
+            None => ctx
+                .root
+                .clone()
+                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+        };
+        let p = Project::open(&dir).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
+        let package = project::engine_package(Some(&p.root))
+            .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", project::NO_ENGINE))?;
+        if let Some(n) = project::pin_notice(&p, &package) {
+            eprintln!("og replay: {n}");
         }
-    } else {
-        match positional.as_slice() {
-            [t] => a.compare = Some(std::path::absolute(t).map_err(|e| format!("{t}: {e}"))?),
-            [t, p] => {
-                a.compare = Some(std::path::absolute(t).map_err(|e| format!("{t}: {e}"))?);
-                a.project = p.to_string();
-            }
-            _ => return Err(format!("og replay compare takes a trace. {USAGE}")),
+        let mut quiet_ctx = ctx.clone();
+        quiet_ctx.json = false;
+        let mut events = Vec::new();
+        let bundle = crate::run::prepare_with_ctx(&p, &package, true, &quiet_ctx, &mut events)
+            .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
+
+        let out = ctx.resolve_caller_path(&req.out);
+        let entry = p.entry.strip_prefix(&p.root).unwrap_or(&p.entry);
+        let mut cmd = project::bun(&package, "src/node/replay.ts");
+        cmd.current_dir(&p.root)
+            .arg("--entry")
+            .arg(&bundle)
+            .arg("--record")
+            .arg(&out)
+            .arg("--project-entry")
+            .arg(entry.to_string_lossy().replace('\\', "/"));
+        if p.manifest {
+            cmd.arg("--root").arg(&p.root);
         }
+        if let Some(v) = &req.commands {
+            cmd.args(["--commands", v]);
+        }
+        if let Some(v) = &req.commands_file {
+            let path = ctx.resolve_caller_path(v);
+            std::fs::read_to_string(&path).map_err(|e| {
+                OgCliError::new("CLI_IO_ERROR", format!("--commands-file {v}: {e}"))
+            })?;
+            cmd.arg("--commands-file").arg(&path);
+        }
+        if let Some(v) = req.ticks {
+            cmd.args(["--ticks", &v.to_string()]);
+        }
+        if let Some(v) = req.seed {
+            cmd.args(["--seed", &v.to_string()]);
+        }
+        if let Some(v) = req.clock {
+            cmd.args(["--clock", &v.to_string()]);
+        }
+        if let Some(v) = &req.locale {
+            cmd.args(["--locale", v]);
+        }
+        if let Some(v) = &req.platform_fake {
+            cmd.arg("--platform-fake").arg(ctx.resolve_caller_path(v));
+        }
+        if let Some(v) = &req.platform_journal {
+            cmd.arg("--platform-journal")
+                .arg(ctx.resolve_caller_path(v));
+        }
+        if let Some(v) = req.keyframe_every {
+            cmd.args(["--keyframe-every", &v.to_string()]);
+        }
+        if let Some(v) = &req.loads {
+            cmd.arg("--loads").arg(ctx.resolve_caller_path(v));
+        }
+        if let Some(v) = &req.content {
+            cmd.arg("--content").arg(ctx.resolve_caller_path(v));
+        }
+        if ctx.json || ctx.fields.is_some() || !ctx.stream_to_stdout {
+            cmd.arg("--json");
+        }
+        run_bun_action(&mut cmd, ctx, &[])
     }
-    Ok(a)
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReplayCompareReq {
+    /// Recorded replay trace JSON path.
+    pub trace: String,
+    /// Optional project directory.
+    #[serde(default)]
+    pub input: Option<String>,
+    /// Content base directory for `og.load.data`.
+    #[serde(default)]
+    pub content: Option<String>,
+}
+
+pub struct ReplayCompareAction;
+
+impl Action for ReplayCompareAction {
+    type Req = ReplayCompareReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "replay.compare";
+    const CLI_PATH: &'static str = "replay compare";
+    const SUMMARY: &'static str = "Compare a replay trace against the current engine";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[
+        PositionalArg {
+            field: "trace",
+            required: true,
+            variadic: false,
+        },
+        PositionalArg {
+            field: "input",
+            required: false,
+            variadic: false,
+        },
+    ];
+    const LAUNCHER_INPUT_INDEX: Option<usize> = Some(1);
+
+    fn run(
+        &self,
+        ctx: &ProjectCtx,
+        req: ReplayCompareReq,
+    ) -> Result<ActionOutput<Value>, OgCliError> {
+        let trace = ctx.resolve_caller_path(&req.trace);
+        let dir = match req.input.as_deref() {
+            Some(p) => ctx.resolve_caller_path(p),
+            None => ctx
+                .root
+                .clone()
+                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+        };
+        let mut p = Project::open(&dir).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
+        let entry = trace_entry(&trace).map_err(|e| OgCliError::new("CLI_REPLAY_ERROR", e))?;
+        p.entry = p.root.join(entry);
+        let package = project::engine_package(Some(&p.root))
+            .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", project::NO_ENGINE))?;
+        if let Some(n) = project::pin_notice(&p, &package) {
+            eprintln!("og replay: {n}");
+        }
+        let mut quiet_ctx = ctx.clone();
+        quiet_ctx.json = false;
+        let mut events = Vec::new();
+        let bundle = crate::run::prepare_with_ctx(&p, &package, true, &quiet_ctx, &mut events)
+            .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
+        let mut cmd = project::bun(&package, "src/node/replay.ts");
+        cmd.current_dir(&p.root)
+            .arg("--entry")
+            .arg(&bundle)
+            .arg("--compare")
+            .arg(&trace);
+        if p.manifest {
+            cmd.arg("--root").arg(&p.root);
+        }
+        if let Some(v) = &req.content {
+            cmd.arg("--content").arg(ctx.resolve_caller_path(v));
+        }
+        if ctx.json || ctx.fields.is_some() || !ctx.stream_to_stdout {
+            cmd.arg("--json");
+        }
+        run_bun_action(&mut cmd, ctx, &[])
+    }
 }
 
 /// The trace's entry, relative to its project.
 fn trace_entry(trace: &Path) -> Result<String, String> {
     let text = std::fs::read_to_string(trace).map_err(|e| format!("{}: {e}", trace.display()))?;
-    let v: serde_json::Value =
+    let v: Value =
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", trace.display()))?;
     if v["kind"] != "og-replay" {
         return Err(format!("{} is not an og replay trace", trace.display()));
@@ -161,75 +251,4 @@ fn trace_entry(trace: &Path) -> Result<String, String> {
         .as_str()
         .map(str::to_string)
         .ok_or_else(|| format!("{} names no project entry", trace.display()))
-}
-
-pub fn run(args: &[&str]) -> ExitCode {
-    let a = match parse(args) {
-        Ok(a) => a,
-        Err(e) => {
-            eprintln!("og replay: {e}");
-            return ExitCode::from(2);
-        }
-    };
-    let mut p = match Project::open(Path::new(&a.project)) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("og replay: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    if let Some(trace) = &a.compare {
-        match trace_entry(trace) {
-            Ok(entry) => p.entry = p.root.join(entry),
-            Err(e) => {
-                eprintln!("og replay: {e}");
-                return ExitCode::FAILURE;
-            }
-        }
-    }
-    let Some(package) = project::engine_package(Some(&p.root)) else {
-        eprintln!("og replay: {}", project::NO_ENGINE);
-        return ExitCode::FAILURE;
-    };
-    if let Some(n) = project::pin_notice(&p, &package) {
-        eprintln!("og replay: {n}");
-    }
-    let bundle = match crate::run::prepare(&p, &package, true, false) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("og replay: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let mut cmd = project::bun(&package, "src/node/replay.ts");
-    cmd.arg("--entry").arg(&bundle).args(&a.forward);
-    if p.manifest {
-        cmd.arg("--root").arg(&p.root);
-    }
-    match (&a.compare, &a.out) {
-        (Some(trace), _) => {
-            cmd.arg("--compare").arg(trace);
-        }
-        (None, Some(out)) => {
-            let entry = p.entry.strip_prefix(&p.root).unwrap_or(&p.entry);
-            cmd.arg("--record")
-                .arg(out)
-                .arg("--project-entry")
-                .arg(entry.to_string_lossy().replace('\\', "/"));
-        }
-        (None, None) => unreachable!("parse requires --out for record"),
-    }
-    match cmd.status() {
-        Ok(s) => match s.code() {
-            Some(c) => ExitCode::from(c.clamp(0, 255) as u8),
-            None => {
-                eprintln!("og replay: the game process was killed ({s})");
-                ExitCode::FAILURE
-            }
-        },
-        Err(e) => {
-            eprintln!("og replay: {} ({e})", project::NO_BUN);
-            ExitCode::FAILURE
-        }
-    }
 }

@@ -102,18 +102,6 @@ pub fn run_bun_action(
         .with_exit_code(exit_u8))
 }
 
-/// Helper for pure-Rust actions producing both structured JSON and human text.
-pub fn run_human_or_json(
-    _ctx: &ProjectCtx,
-    data: Value,
-    human: String,
-    exit_code: u8,
-) -> ActionOutput<Value> {
-    ActionOutput::new(data)
-        .with_human(human)
-        .with_exit_code(exit_code)
-}
-
 /// Stamp `"ok"` onto an object JSON payload (wrapping non-objects identically to
 /// `read_json_stream`).
 pub fn stamp_ok(val: Value, ok: bool) -> Value {

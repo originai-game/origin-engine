@@ -1,111 +1,137 @@
 //! `og explore [project] [--seconds S] [--ticks N] [--memory MB] [--jobs N]
 //! [--seed S] [--horizon T] [--out DIR] [--web auto|on|off] [--first] [--no-shrink] [--json]`
-//!
-//! A search of the game's states for invariant violations and for the
-//! `reachable`/`sometimes`/`each` sites its playtests do not reach: the game
-//! is prepared as `og run` prepares it (cook, type-check, bundle), then
-//! `packages/engine/src/node/explore.ts` searches, shrinks each finding to a
-//! minimal input trace, replays it from tick 0 in this process, in a fresh
-//! `og run` and on the web host, and writes report.json, a repro and a
-//! bun:test playtest per finding into --out (default <project>/og-out/explore).
-//! Exit 0 (whatever was found: the report says it), 1 a failure, 2 a usage error.
 
+use crate::action::subprocess::run_bun_action;
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
+use crate::output_error::OgCliError;
 use crate::project::{self, Project};
-use std::path::Path;
-use std::process::ExitCode;
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
+use serde_json::Value;
 
-const USAGE: &str = "usage: og explore [project] [--seconds S] [--ticks N] [--memory MB] [--jobs N] [--seed S] [--horizon T] [--out DIR] [--web auto|on|off] [--first] [--no-shrink] [--json]";
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExploreReq {
+    /// Optional project directory.
+    #[serde(default)]
+    pub input: Option<String>,
+    /// Time budget in seconds.
+    #[serde(default)]
+    pub seconds: Option<f64>,
+    /// Tick budget.
+    #[serde(default)]
+    pub ticks: Option<u64>,
+    /// Memory budget in megabytes.
+    #[serde(default)]
+    pub memory: Option<u64>,
+    /// Parallel search worker count.
+    #[serde(default)]
+    pub jobs: Option<u32>,
+    /// Random seed.
+    #[serde(default)]
+    pub seed: Option<i64>,
+    /// Search horizon in ticks.
+    #[serde(default)]
+    pub horizon: Option<u64>,
+    /// Output directory (default `<project>/og-out/explore`).
+    #[serde(default)]
+    pub out: Option<String>,
+    /// Web host verification mode: `"auto"`, `"on"`, or `"off"`.
+    #[serde(default)]
+    pub web: Option<String>,
+    /// Stop on the first finding.
+    #[serde(default)]
+    pub first: bool,
+    /// Disable counterexample shrinking.
+    #[serde(default)]
+    pub no_shrink: bool,
+}
 
-pub fn run(args: &[&str]) -> ExitCode {
-    let mut project = ".".to_string();
-    let mut out: Option<std::path::PathBuf> = None;
-    let mut forward: Vec<String> = Vec::new();
-    let mut positional = 0;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            flag @ ("--json" | "--no-shrink" | "--first") => forward.push(flag.into()),
-            flag @ ("--seconds" | "--ticks" | "--memory" | "--jobs" | "--seed" | "--horizon"
-            | "--web" | "--out") => {
-                let Some(v) = args.get(i + 1) else {
-                    eprintln!("og explore: {flag} needs a value. {USAGE}");
-                    return ExitCode::from(2);
-                };
-                if flag == "--out" {
-                    match std::path::absolute(v) {
-                        Ok(p) => out = Some(p),
-                        Err(e) => {
-                            eprintln!("og explore: --out {v}: {e}");
-                            return ExitCode::from(2);
-                        }
-                    }
-                } else {
-                    forward.extend([flag.to_string(), v.to_string()]);
-                }
-                i += 1;
-            }
-            other if other.starts_with('-') => {
-                eprintln!("og explore: unknown option `{other}`. {USAGE}");
-                return ExitCode::from(2);
-            }
-            other => {
-                positional += 1;
-                if positional > 1 {
-                    eprintln!("og explore: one project at most. {USAGE}");
-                    return ExitCode::from(2);
-                }
-                project = other.to_string();
-            }
+pub struct ExploreAction;
+
+impl Action for ExploreAction {
+    type Req = ExploreReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "explore";
+    const CLI_PATH: &'static str = "explore";
+    const SUMMARY: &'static str = "Search game states for invariant failures and uncovered sites";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: false,
+        variadic: false,
+    }];
+    const LAUNCHER_INPUT_INDEX: Option<usize> = Some(0);
+
+    fn run(&self, ctx: &ProjectCtx, req: ExploreReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let dir = match req.input.as_deref() {
+            Some(p) => ctx.resolve_caller_path(p),
+            None => ctx
+                .root
+                .clone()
+                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+        };
+        let p = Project::open(&dir).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
+        let package = project::engine_package(Some(&p.root))
+            .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", project::NO_ENGINE))?;
+        if let Some(n) = project::pin_notice(&p, &package) {
+            eprintln!("og explore: {n}");
         }
-        i += 1;
-    }
-    let p = match Project::open(Path::new(&project)) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("og explore: {e}");
-            return ExitCode::FAILURE;
+        let mut events = Vec::new();
+        let bundle = crate::run::prepare_with_ctx(&p, &package, true, ctx, &mut events)
+            .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e))?;
+        let out = req
+            .out
+            .as_deref()
+            .map_or_else(|| p.root.join("og-out").join("explore"), |o| ctx.resolve_caller_path(o));
+        let mut cmd = project::bun(&package, "src/node/explore.ts");
+        cmd.current_dir(&p.root)
+            .arg("--entry")
+            .arg(&bundle)
+            .arg("--out")
+            .arg(&out)
+            .arg("--project")
+            .arg(if p.manifest { &p.root } else { &p.entry });
+        if p.manifest {
+            cmd.arg("--root").arg(&p.root);
         }
-    };
-    let Some(package) = project::engine_package(Some(&p.root)) else {
-        eprintln!("og explore: {}", project::NO_ENGINE);
-        return ExitCode::FAILURE;
-    };
-    if let Some(n) = project::pin_notice(&p, &package) {
-        eprintln!("og explore: {n}");
-    }
-    let json = forward.iter().any(|f| f == "--json");
-    let bundle = match crate::run::prepare(&p, &package, true, json) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("og explore: {e}");
-            return ExitCode::FAILURE;
+        if let Some(v) = req.seconds {
+            cmd.args(["--seconds", &v.to_string()]);
         }
-    };
-    let out = out.unwrap_or_else(|| p.root.join("og-out").join("explore"));
-    let mut cmd = project::bun(&package, "src/node/explore.ts");
-    cmd.arg("--entry")
-        .arg(&*bundle)
-        .arg("--out")
-        .arg(&out)
-        .arg("--project")
-        .arg(if p.manifest { &p.root } else { &p.entry })
-        .args(&forward);
-    if p.manifest {
-        cmd.arg("--root").arg(&p.root);
-    }
-    // The repros replay in a fresh `og run` of this binary.
-    cmd.env("OG_EXPLORE_OG", crate::action::cli::og_executable());
-    match cmd.status() {
-        Ok(s) => match s.code() {
-            Some(c) => ExitCode::from(c.clamp(0, 255) as u8),
-            None => {
-                eprintln!("og explore: the search process was killed ({s})");
-                ExitCode::FAILURE
-            }
-        },
-        Err(e) => {
-            eprintln!("og explore: {} ({e})", project::NO_BUN);
-            ExitCode::FAILURE
+        if let Some(v) = req.ticks {
+            cmd.args(["--ticks", &v.to_string()]);
         }
+        if let Some(v) = req.memory {
+            cmd.args(["--memory", &v.to_string()]);
+        }
+        if let Some(v) = req.jobs {
+            cmd.args(["--jobs", &v.to_string()]);
+        }
+        if let Some(v) = req.seed {
+            cmd.args(["--seed", &v.to_string()]);
+        }
+        if let Some(v) = req.horizon {
+            cmd.args(["--horizon", &v.to_string()]);
+        }
+        if let Some(v) = &req.web {
+            cmd.args(["--web", v]);
+        }
+        if req.first {
+            cmd.arg("--first");
+        }
+        if req.no_shrink {
+            cmd.arg("--no-shrink");
+        }
+        if ctx.json || ctx.fields.is_some() || !ctx.stream_to_stdout {
+            cmd.arg("--json");
+        }
+        cmd.env("OG_EXPLORE_OG", crate::action::cli::og_executable());
+        let mut result = run_bun_action(&mut cmd, ctx, &[])?;
+        if !events.is_empty() {
+            events.extend(result.events);
+            result.events = events;
+        }
+        Ok(result)
     }
 }

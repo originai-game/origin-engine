@@ -43,13 +43,19 @@
 //! `--commands` given too) with the range `--to` defaulting to the
 //! checked TS timeline's `duration`. The name is its canonical content ID.
 
+use crate::action::registry;
+use crate::action::subprocess::stamp_ok;
+use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
 use crate::contact_sheet;
 use crate::keyframes::{self, KeyframeArgs, Picker};
+use crate::output_error::OgCliError;
 use crate::project::{self, Project};
+use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, ExitCode, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 
 const USAGE: &str = "usage: og render [project] --commands \"t:action[:args];...\" | --commands-file <f> | --timeline <name> [--fps F] [--from S] [--to S] [--size WxH] [--out DIR|out.mp4|out.webm] [--frames png|jpg] [--audio] [--contact-sheet COLS] [--keyframes [--keyframe-change F] [--keyframe-gap S]] [--jobs N] [--seed S] [--json] [--no-check]";
 
@@ -68,148 +74,639 @@ pub enum Container {
     Webm,
 }
 
-/// What `og render` was asked.
-#[derive(Clone, Debug, PartialEq)]
-pub struct RenderArgs {
-    pub project: String,
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RenderReq {
+    /// Optional project directory.
+    #[serde(default)]
+    pub input: Option<String>,
+    /// Inline probe command script (`t:action[:args];...`).
+    #[serde(default)]
     pub commands: Option<String>,
+    /// File containing probe commands.
+    #[serde(default)]
+    pub commands_file: Option<String>,
+    /// Canonical content ID of an indexed TS timeline to play.
+    #[serde(default)]
     pub timeline: Option<String>,
-    pub fps: u32,
-    pub from: f64,
+    /// Output frame rate (must divide tick rate; default 30).
+    #[serde(default)]
+    pub fps: Option<u32>,
+    /// Start time in seconds (default 0.0).
+    #[serde(default)]
+    pub from: Option<f64>,
+    /// End time in seconds (defaults to timeline duration when `--timeline` is set).
+    #[serde(default)]
     pub to: Option<f64>,
-    pub size: (u32, u32),
+    /// Frame dimensions `WIDTHxHEIGHT` (default `1280x720`).
+    #[serde(default)]
+    pub size: Option<String>,
+    /// Output directory or `.mp4`/`.webm` video path.
+    #[serde(default)]
     pub out: Option<String>,
-    pub frames: Option<FrameFormat>,
+    /// Frame image format: `"png"` or `"jpg"`.
+    #[serde(default)]
+    pub frames: Option<String>,
+    /// Render and mux audio WAV.
+    #[serde(default)]
     pub audio: bool,
+    /// Write a review contact sheet with this many columns.
+    #[serde(default)]
     pub contact_sheet: Option<u32>,
-    pub keyframes: Option<KeyframeArgs>,
-    pub jobs: u32,
-    pub seed: Option<String>,
-    pub json: bool,
-    pub check: bool,
+    /// Extract keyframes and `timeline.json`.
+    #[serde(default)]
+    pub keyframes: bool,
+    /// Mean FLIP change threshold for keyframes `(0, 1]`.
+    #[serde(default)]
+    pub keyframe_change: Option<f32>,
+    /// Minimum gap in seconds between keyframes.
+    #[serde(default)]
+    pub keyframe_gap: Option<f64>,
+    /// Parallel render worker count (default 1).
+    #[serde(default)]
+    pub jobs: Option<u32>,
+    /// Deterministic RNG seed.
+    #[serde(default)]
+    pub seed: Option<i64>,
+    /// Skip type checking before bundling.
+    #[serde(default)]
+    pub no_check: bool,
 }
 
-pub fn parse(args: &[&str]) -> Result<RenderArgs, String> {
-    let mut r = RenderArgs {
-        project: ".".into(),
-        commands: None,
-        timeline: None,
-        fps: 30,
-        from: 0.0,
-        to: None,
-        size: (1280, 720),
-        out: None,
-        frames: None,
-        audio: false,
-        contact_sheet: None,
-        keyframes: None,
-        jobs: 1,
-        seed: None,
-        json: false,
-        check: true,
-    };
-    let mut i = 0;
-    while i < args.len() {
-        let flag = args[i];
-        let mut value = || -> Result<&str, String> {
-            i += 1;
-            args.get(i)
-                .copied()
-                .ok_or_else(|| format!("{flag} needs a value. {USAGE}"))
+pub struct RenderAction;
+
+impl Action for RenderAction {
+    type Req = RenderReq;
+    type Resp = Value;
+
+    const NAME: &'static str = "render";
+    const CLI_PATH: &'static str = "render";
+    const SUMMARY: &'static str = "Render a scripted run to frames, video and a contact sheet";
+    const SCOPE: Scope = Scope::Author;
+    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
+        field: "input",
+        required: false,
+        variadic: false,
+    }];
+    const LAUNCHER_INPUT_INDEX: Option<usize> = Some(0);
+
+    fn run(&self, ctx: &ProjectCtx, req: RenderReq) -> Result<ActionOutput<Value>, OgCliError> {
+        let invalid = |msg: String| OgCliError::new("CLI_INVALID_ARGS", msg);
+        let fail = |msg: String| OgCliError::new("CLI_COMMAND_FAILED", msg);
+
+        let commands = if let Some(file) = req.commands_file.as_deref() {
+            let path = ctx.resolve_caller_path(file);
+            Some(
+                std::fs::read_to_string(&path)
+                    .map_err(|e| invalid(format!("--commands-file {file}: {e}")))?
+                    .lines()
+                    .filter(|line| {
+                        !line.trim().is_empty() && !line.trim_start().starts_with('#')
+                    })
+                    .collect::<Vec<_>>()
+                    .join(";")
+                    .trim()
+                    .to_string(),
+            )
+        } else {
+            req.commands.clone()
         };
-        let seconds = |v: &str| -> Result<f64, String> {
-            v.parse::<f64>()
-                .ok()
-                .filter(|s| s.is_finite() && *s >= 0.0)
-                .ok_or_else(|| format!("{flag} takes seconds, 0 or more, not `{v}`"))
+
+        let fps = match req.fps {
+            None => 30,
+            Some(n) if n > 0 => n,
+            Some(n) => {
+                return Err(invalid(format!(
+                    "--fps takes a whole number above 0, not `{n}`"
+                )));
+            }
         };
-        let count = |v: &str| -> Result<u32, String> {
-            v.parse::<u32>()
-                .ok()
-                .filter(|n| *n > 0)
-                .ok_or_else(|| format!("{flag} takes a whole number above 0, not `{v}`"))
+        let from = match req.from {
+            None => 0.0,
+            Some(s) if s.is_finite() && s >= 0.0 => s,
+            Some(s) => {
+                return Err(invalid(format!(
+                    "--from takes seconds, 0 or more, not `{s}`"
+                )));
+            }
         };
-        match flag {
-            "--commands" => r.commands = Some(value()?.to_string()),
-            "--commands-file" => {
-                let v = value()?;
-                r.commands = Some(
-                    std::fs::read_to_string(v)
-                        .map_err(|e| format!("--commands-file {v}: {e}"))?
-                        .lines()
-                        .filter(|line| {
-                            !line.trim().is_empty() && !line.trim_start().starts_with('#')
-                        })
-                        .collect::<Vec<_>>()
-                        .join(";")
-                        .trim()
-                        .to_string(),
-                );
+        let to_arg = match req.to {
+            None => None,
+            Some(s) if s.is_finite() && s >= 0.0 => Some(s),
+            Some(s) => {
+                return Err(invalid(format!(
+                    "--to takes seconds, 0 or more, not `{s}`"
+                )));
             }
-            "--timeline" => r.timeline = Some(value()?.to_string()),
-            "--fps" => r.fps = count(value()?)?,
-            "--from" => r.from = seconds(value()?)?,
-            "--to" => r.to = Some(seconds(value()?)?),
-            "--size" => {
-                let v = value()?;
-                r.size = v
-                    .split_once('x')
-                    .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
-                    .filter(|&(w, h): &(u32, u32)| w > 0 && h > 0 && w <= 8192 && h <= 8192)
-                    .ok_or_else(|| {
-                        format!("--size takes WIDTHxHEIGHT, such as 1280x720, not `{v}`")
-                    })?;
+        };
+        let size = match req.size.as_deref() {
+            None => (1280, 720),
+            Some(v) => v
+                .split_once('x')
+                .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                .filter(|&(w, h): &(u32, u32)| w > 0 && h > 0 && w <= 8192 && h <= 8192)
+                .ok_or_else(|| {
+                    invalid(format!(
+                        "--size takes WIDTHxHEIGHT, such as 1280x720, not `{v}`"
+                    ))
+                })?,
+        };
+        let frames_fmt = match req.frames.as_deref() {
+            None => None,
+            Some("png") => Some(FrameFormat::Png),
+            Some("jpg" | "jpeg") => Some(FrameFormat::Jpg),
+            Some(v) => {
+                return Err(invalid(format!("--frames takes png or jpg, not `{v}`")));
             }
-            "--out" => r.out = Some(value()?.to_string()),
-            "--frames" => {
-                r.frames = Some(match value()? {
-                    "png" => FrameFormat::Png,
-                    "jpg" | "jpeg" => FrameFormat::Jpg,
-                    v => return Err(format!("--frames takes png or jpg, not `{v}`")),
-                })
+        };
+        let contact_sheet_cols = match req.contact_sheet {
+            None => None,
+            Some(n) if n > 0 => Some(n),
+            Some(n) => {
+                return Err(invalid(format!(
+                    "--contact-sheet takes a whole number above 0, not `{n}`"
+                )));
             }
-            "--audio" => r.audio = true,
-            "--contact-sheet" => r.contact_sheet = Some(count(value()?)?),
-            "--keyframes" => {
-                r.keyframes.get_or_insert_with(KeyframeArgs::default);
+        };
+        let mut keyframes_cfg = req.keyframes.then(KeyframeArgs::default);
+        if let Some(c) = req.keyframe_change {
+            if !(c.is_finite() && c > 0.0 && c <= 1.0) {
+                return Err(invalid(format!(
+                    "--keyframe-change takes a mean FLIP above 0 up to 1, such as 0.02, not `{c}`"
+                )));
             }
-            "--keyframe-change" => {
-                let v = value()?;
-                r.keyframes.get_or_insert_with(KeyframeArgs::default).change = v
-                    .parse::<f32>()
-                    .ok()
-                    .filter(|c| c.is_finite() && *c > 0.0 && *c <= 1.0)
-                    .ok_or_else(|| {
-                        format!("--keyframe-change takes a mean FLIP above 0 up to 1, such as 0.02, not `{v}`")
-                    })?;
-            }
-            "--keyframe-gap" => {
-                let v = value()?;
-                r.keyframes.get_or_insert_with(KeyframeArgs::default).gap = seconds(v)?;
-            }
-            "--jobs" => r.jobs = count(value()?)?,
-            "--seed" => r.seed = Some(value()?.to_string()),
-            "--json" => r.json = true,
-            "--no-check" => r.check = false,
-            f if f.starts_with('-') => return Err(format!("unknown option `{f}`. {USAGE}")),
-            p => r.project = p.to_string(),
+            keyframes_cfg.get_or_insert_with(KeyframeArgs::default).change = c;
         }
-        i += 1;
-    }
-    if r.commands.is_none() && r.timeline.is_none() {
-        return Err(format!(
-            "say what plays: --commands, --commands-file or --timeline. {USAGE}"
+        if let Some(g) = req.keyframe_gap {
+            if !(g.is_finite() && g >= 0.0) {
+                return Err(invalid(format!(
+                    "--keyframe-gap takes seconds, 0 or more, not `{g}`"
+                )));
+            }
+            keyframes_cfg.get_or_insert_with(KeyframeArgs::default).gap = g;
+        }
+        let jobs_req = match req.jobs {
+            None => 1,
+            Some(n) if n > 0 => n,
+            Some(n) => {
+                return Err(invalid(format!(
+                    "--jobs takes a whole number above 0, not `{n}`"
+                )));
+            }
+        };
+
+        if commands.is_none() && req.timeline.is_none() {
+            return Err(invalid(format!(
+                "say what plays: --commands, --commands-file or --timeline. {USAGE}"
+            )));
+        }
+        if req.timeline.is_none() && to_arg.is_none() {
+            return Err(invalid(
+                "--to names where the render ends, in seconds (--timeline defaults it to the timeline's duration)".into(),
+            ));
+        }
+        if let Some(to) = to_arg
+            && to <= from
+        {
+            return Err(invalid(format!("--to {to} is not after --from {from}")));
+        }
+
+        let project_path = match req.input.as_deref() {
+            Some(p) => ctx.resolve_caller_path(p),
+            None => ctx
+                .root
+                .clone()
+                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+        };
+        let p = Project::open(&project_path).map_err(fail)?;
+        let package = project::engine_package(Some(&p.root))
+            .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", project::NO_ENGINE))?;
+        if let Some(n) = project::pin_notice(&p, &package) {
+            eprintln!("og render: {n}");
+        }
+
+        let mut script = commands.unwrap_or_default();
+        let mut to = to_arg;
+        if let Some(name) = &req.timeline {
+            let play = format!("0:timeline:play:{name}");
+            script = if script.is_empty() {
+                play
+            } else {
+                format!("{play};{script}")
+            };
+            if to.is_none() {
+                to = Some(timeline_duration(&p.root, name).map_err(fail)?);
+            }
+        }
+        let to = to.expect("validated above");
+        if to <= from {
+            return Err(invalid(format!("--to {to} is not after --from {from}")));
+        }
+        let total = ((to - from) * f64::from(fps)).round().max(1.0) as u32;
+        let ff = ffmpeg();
+        let out = match req.out.as_deref() {
+            Some(o) => ctx.resolve_caller_path(o),
+            None => p.root.join("og-out/render"),
+        };
+        let layout = Layout::of(&out, frames_fmt, ff.is_some());
+        if out.extension().is_some_and(|e| e == "mp4" || e == "webm") && ff.is_none() {
+            eprintln!(
+                "og render: no ffmpeg (OG_FFMPEG or PATH; og doctor): writing the frames to {} instead of {}",
+                layout
+                    .frames
+                    .as_ref()
+                    .map_or(String::new(), |f| f.0.display().to_string()),
+                out.display()
+            );
+        }
+        if layout.video.is_some() && (size.0 % 2 == 1 || size.1 % 2 == 1) {
+            return Err(invalid(format!(
+                "--size {}x{}: a video's width and height are even (yuv420p)",
+                size.0, size.1
+            )));
+        }
+        std::fs::create_dir_all(&layout.dir)
+            .map_err(|e| fail(format!("{}: {e}", layout.dir.display())))?;
+        if let Some((d, _)) = &layout.frames {
+            let _ = std::fs::remove_dir_all(d);
+            std::fs::create_dir_all(d).map_err(|e| fail(format!("{}: {e}", d.display())))?;
+        }
+        let mut events = Vec::new();
+        let bundle = crate::run::prepare_with_ctx(&p, &package, !req.no_check, ctx, &mut events)
+            .map_err(fail)?;
+        let work = std::env::temp_dir().join(format!("og-render-{}", std::process::id()));
+        std::fs::create_dir_all(&work).map_err(|e| fail(e.to_string()))?;
+        let commands_file = work.join("commands.txt");
+        std::fs::write(&commands_file, &script).map_err(|e| fail(e.to_string()))?;
+
+        let seed_str = req.seed.map(|s| s.to_string());
+        let base = |extra: &[String]| -> Command {
+            let mut c = project::bun(&package, "src/node/render.ts");
+            c.arg("--entry").arg(&bundle);
+            if p.manifest {
+                c.arg("--root").arg(&p.root);
+            }
+            c.args(["--fps", &fps.to_string(), "--from", &from.to_string()])
+                .args(["--size", &format!("{}x{}", size.0, size.1)])
+                .arg("--commands-file")
+                .arg(&commands_file)
+                .args(["--warmup", &WARMUP.to_string()])
+                .args(["--clock", "1767225600000"])
+                .arg("--out")
+                .arg(layout.file("outputs"));
+            if let Some(s) = &seed_str {
+                c.args(["--seed", s]);
+            }
+            c.args(extra);
+            c
+        };
+        let jobs = jobs_req.min(total);
+        let per = total.div_ceil(jobs);
+        let picks = contact_sheet_cols
+            .map(|cols| contact_sheet::picks(total as usize, cols))
+            .unwrap_or_default();
+        let wav = req.audio.then(|| layout.file("audio.wav"));
+        let t0 = std::time::Instant::now();
+
+        let mut leader = None;
+        if jobs > 1
+            && let Some(w) = &wav
+        {
+            let extra = vec![
+                "--leader".to_string(),
+                "--end".into(),
+                total.to_string(),
+                "--audio".into(),
+                w.display().to_string(),
+            ];
+            let mut cmd = base(&extra);
+            cmd.stdout(Stdio::piped());
+            leader = Some(
+                cmd.spawn()
+                    .map_err(|e| fail(format!("{} ({e})", project::NO_BUN)))?,
+            );
+        }
+        let plan = |j: u32| -> JobPlan {
+            let first = j * per;
+            let count = per.min(total - first);
+            let mut extra = vec![
+                "--first".to_string(),
+                first.to_string(),
+                "--count".into(),
+                count.to_string(),
+            ];
+            if jobs == 1
+                && let Some(w) = &wav
+            {
+                extra.push("--audio".into());
+                extra.push(w.display().to_string());
+            }
+            JobPlan {
+                cmd: base(&extra),
+                layout: layout.clone(),
+                picks: picks.clone(),
+                segment: match (&ff, &layout.video) {
+                    (Some((bin, _)), Some((_, c))) => Some((
+                        bin.clone(),
+                        work.join(format!(
+                            "segment{j}.{}",
+                            if *c == Container::Mp4 { "mp4" } else { "webm" }
+                        )),
+                        *c,
+                    )),
+                    _ => None,
+                },
+                size,
+                fps,
+                picker: keyframes_cfg.map(|k| Picker::new(k, &layout.dir)),
+            }
+        };
+        let handles: Vec<_> = (0..jobs)
+            .map(|j| {
+                let pj = plan(j);
+                std::thread::spawn(move || run_job(pj))
+            })
+            .collect();
+        let mut leader_end = Value::Null;
+        if let Some(mut l) = leader {
+            let mut stdout = l.stdout.take().expect("piped");
+            while let Some((head, _)) = read_record(&mut stdout).map_err(fail)? {
+                if head["kind"] == "end" {
+                    leader_end = head;
+                }
+            }
+            let s = l.wait().map_err(|e| fail(e.to_string()))?;
+            if !s.success() || leader_end.is_null() {
+                return Err(fail(format!(
+                    "the leader process failed ({s}); its stderr is above"
+                )));
+            }
+        }
+        let mut outs = Vec::new();
+        for h in handles {
+            outs.push(
+                h.join()
+                    .map_err(|_| fail("a job thread panicked".into()))?
+                    .map_err(fail)?,
+            );
+        }
+        let elapsed = t0.elapsed().as_secs_f64();
+
+        let end = if leader_end.is_null() {
+            outs.last().expect("one job at least").end.clone()
+        } else {
+            leader_end.clone()
+        };
+        let mut warnings: Vec<String> = Vec::new();
+        for o in &outs {
+            for w in o.end["warnings"].as_array().into_iter().flatten() {
+                if let Some(w) = w.as_str()
+                    && !warnings.iter().any(|x| x == w)
+                {
+                    warnings.push(w.to_string());
+                }
+            }
+        }
+        let frames: Vec<FrameMeta> = outs.iter().flat_map(|o| o.frames.iter().cloned()).collect();
+
+        let mut video_file = None;
+        if let (Some((bin, _)), Some((path, c))) = (&ff, &layout.video) {
+            let ext = if *c == Container::Mp4 { "mp4" } else { "webm" };
+            let segments: Vec<PathBuf> = (0..jobs)
+                .map(|j| work.join(format!("segment{j}.{ext}")))
+                .collect();
+            let silent = work.join(format!("video.{ext}"));
+            if segments.len() == 1 {
+                std::fs::rename(&segments[0], &silent).map_err(|e| fail(e.to_string()))?;
+            } else {
+                let list = work.join("segments.txt");
+                let text: String = segments
+                    .iter()
+                    .map(|s| format!("file '{}'\n", s.display()))
+                    .collect();
+                std::fs::write(&list, text).map_err(|e| fail(e.to_string()))?;
+                ffmpeg_run(
+                    bin,
+                    &[
+                        "-f",
+                        "concat",
+                        "-safe",
+                        "0",
+                        "-i",
+                        &list.to_string_lossy(),
+                        "-c",
+                        "copy",
+                        &silent.to_string_lossy(),
+                    ],
+                )
+                .map_err(fail)?;
+            }
+            match &wav {
+                Some(w) => {
+                    let codec = if *c == Container::Mp4 {
+                        ["-c:a", "aac", "-b:a", "192k"]
+                    } else {
+                        ["-c:a", "libopus", "-b:a", "160k"]
+                    };
+                    let mut args = vec![
+                        "-i",
+                        silent.to_str().unwrap_or_default(),
+                        "-i",
+                        w.to_str().unwrap_or_default(),
+                        "-map",
+                        "0:v",
+                        "-map",
+                        "1:a",
+                        "-c:v",
+                        "copy",
+                    ];
+                    args.extend(codec);
+                    args.extend(["-shortest", path.to_str().unwrap_or_default()]);
+                    ffmpeg_run(bin, &args).map_err(fail)?;
+                }
+                None => {
+                    std::fs::copy(&silent, path).map_err(|e| fail(e.to_string()))?;
+                }
+            }
+            video_file = Some(path.clone());
+        }
+
+        let mut timeline_file = None;
+        if keyframes_cfg.is_some() {
+            let mut kept = Vec::new();
+            let mut kf_events = Vec::new();
+            let last = outs.len() - 1;
+            for (j, o) in outs.iter_mut().enumerate() {
+                if let Some(mut picker) = o.picker.take() {
+                    if j == last {
+                        picker.end().map_err(fail)?;
+                    }
+                    kept.append(&mut picker.kept);
+                    kf_events.append(&mut picker.events);
+                }
+            }
+            let head = json!({
+                "rate": end["rate"],
+                "fps": fps,
+                "fromTick": end["fromTick"],
+                "ticksPerFrame": end["step"],
+                "frames": frames.len(),
+                "width": size.0,
+                "height": size.1,
+                "commands": script,
+                "framesJson": "frames.json",
+            });
+            let (path, _) = keyframes::write(&layout.dir, kept, kf_events, head).map_err(fail)?;
+            timeline_file = Some(path);
+        }
+
+        let mut sheet_file = None;
+        if let Some(cols) = contact_sheet_cols {
+            let mut thumbs: Vec<_> = outs
+                .iter_mut()
+                .flat_map(|o| std::mem::take(&mut o.thumbs))
+                .collect();
+            thumbs.sort_by_key(|t| t.0);
+            let cells: Vec<_> = thumbs
+                .into_iter()
+                .map(|(_, img, label)| (img, label))
+                .collect();
+            let path = layout.file("contact-sheet.png");
+            contact_sheet::sheet(&cells, cols)
+                .save(&path)
+                .map_err(|e| fail(format!("{}: {e}", path.display())))?;
+            sheet_file = Some(path);
+        }
+
+        let rel = |path: &Path| {
+            path.strip_prefix(&layout.dir)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .into_owned()
+        };
+        let manifest = json!({
+            "fps": fps,
+            "rate": end["rate"],
+            "from": from,
+            "to": to,
+            "fromTick": end["fromTick"],
+            "ticksPerFrame": end["step"],
+            "width": size.0,
+            "height": size.1,
+            "commands": script,
+            "jobs": jobs,
+            "tier": outs[0].end["tier"],
+            "hash": end["hash"],
+            "frames": frames.iter().map(|f| {
+                let mut v = json!({ "index": f.index, "tick": f.tick, "time": f.time, "sha256": f.sha256 });
+                if let Some(file) = &f.file { v["file"] = json!(file); }
+                v
+            }).collect::<Vec<_>>(),
+            "audio": wav.as_ref().map(|w| json!({ "file": rel(w), "sha256": end["wavSha256"] })),
+            "video": video_file.as_ref().map(|v| rel(v)),
+            "contactSheet": sheet_file.as_ref().map(|s| rel(s)),
+            "timeline": timeline_file.as_ref().map(|t| rel(t)),
+            "warnings": warnings,
+        });
+        let manifest_path = layout.file("frames.json");
+        std::fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(&manifest).unwrap_or_default() + "\n",
+        )
+        .map_err(|e| fail(format!("{}: {e}", manifest_path.display())))?;
+        let _ = std::fs::remove_dir_all(&work);
+
+        let complete = (frames.len() as u32) >= total;
+        if !complete {
+            warnings.push(format!("{} of {total} frames were rendered", frames.len()));
+        }
+        let mut summary = stamp_ok(
+            json!({
+                "event": "render",
+                "frames": frames.len(),
+                "expected": total,
+                "seconds": elapsed,
+                "framesPerSecond": frames.len() as f64 / elapsed.max(1e-9),
+                "framesJson": manifest_path,
+                "video": video_file,
+                "contactSheet": sheet_file,
+                "timeline": timeline_file,
+                "audio": wav,
+                "ffmpeg": ff.as_ref().map(|f| f.1.clone()),
+                "warnings": warnings,
+            }),
+            complete,
+        );
+        if !complete {
+            summary["error"] = OgCliError::new(
+                "CLI_COMMAND_FAILED",
+                format!("{} of {total} frames: the script quit before --to", frames.len()),
+            )
+            .to_value();
+        }
+
+        let mut base_dirs = vec![p.root.clone(), layout.dir.clone()];
+        if !base_dirs.contains(&ctx.caller_cwd) {
+            base_dirs.push(ctx.caller_cwd.clone());
+        }
+        let mut images = registry::extract_image_paths(
+            &summary,
+            &["/contactSheet", "/frames", "/keyframes"],
+            &base_dirs,
+        );
+        if let Some(sheet) = &sheet_file
+            && sheet.is_file()
+            && !images.contains(sheet)
+        {
+            images.push(sheet.clone());
+        }
+
+        let mut human = format!(
+            "og render: {} frames ({}x{} at {} fps, {}s to {}s) in {:.1}s ({:.2} frames/s) on {}\n",
+            frames.len(),
+            size.0,
+            size.1,
+            fps,
+            from,
+            to,
+            elapsed,
+            frames.len() as f64 / elapsed.max(1e-9),
+            outs[0].end["tier"].as_str().unwrap_or("?")
+        );
+        for (what, path) in [
+            ("video", &video_file),
+            ("contact sheet", &sheet_file),
+            ("timeline", &timeline_file),
+            ("audio", &wav),
+        ] {
+            if let Some(path) = path {
+                human.push_str(&format!("  {what:<13} {}\n", path.display()));
+            }
+        }
+        if let Some((d, _)) = &layout.frames {
+            human.push_str(&format!("  {:<13} {}\n", "frames", d.display()));
+        }
+        human.push_str(&format!(
+            "  {:<13} {}\n",
+            "frames.json",
+            manifest_path.display()
         ));
+        for w in &warnings {
+            human.push_str(&format!("  {w}\n"));
+        }
+        if !complete && !ctx.json && ctx.stream_to_stdout {
+            eprintln!(
+                "og render: {} of {total} frames: the script quit before --to",
+                frames.len()
+            );
+        }
+
+        Ok(ActionOutput::new(summary)
+            .with_events(events)
+            .with_images(images)
+            .with_human(human)
+            .with_exit_code(if complete { 0 } else { 1 }))
     }
-    if r.timeline.is_none() && r.to.is_none() {
-        return Err("--to names where the render ends, in seconds (--timeline defaults it to the timeline's duration)".into());
-    }
-    if let Some(to) = r.to
-        && to <= r.from
-    {
-        return Err(format!("--to {to} is not after --from {}", r.from));
-    }
-    Ok(r)
 }
 
 /// Where a render writes.
@@ -512,428 +1009,4 @@ fn run_job(mut p: JobPlan) -> Result<JobOut, String> {
     Ok(out)
 }
 
-pub fn run(args: &[&str]) -> ExitCode {
-    match render(args) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err((code, e)) => {
-            eprintln!("og render: {e}");
-            ExitCode::from(code)
-        }
-    }
-}
 
-fn render(args: &[&str]) -> Result<(), (u8, String)> {
-    let a = parse(args).map_err(|e| (2, e))?;
-    let fail = |e: String| (1u8, e);
-    let p = Project::open(Path::new(&a.project)).map_err(fail)?;
-    let package = project::engine_package(Some(&p.root)).ok_or((1, project::NO_ENGINE.into()))?;
-    if let Some(n) = project::pin_notice(&p, &package) {
-        eprintln!("og render: {n}");
-    }
-    // --timeline: the play action first, the range its duration.
-    let mut script = a.commands.clone().unwrap_or_default();
-    let mut to = a.to;
-    if let Some(name) = &a.timeline {
-        let play = format!("0:timeline:play:{name}");
-        script = if script.is_empty() {
-            play
-        } else {
-            format!("{play};{script}")
-        };
-        if to.is_none() {
-            to = Some(timeline_duration(&p.root, name).map_err(fail)?);
-        }
-    }
-    let to = to.expect("parse requires --to without --timeline");
-    if to <= a.from {
-        return Err((2, format!("--to {to} is not after --from {}", a.from)));
-    }
-    let total = ((to - a.from) * f64::from(a.fps)).round().max(1.0) as u32;
-    let ff = ffmpeg();
-    let out = a
-        .out
-        .clone()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| p.root.join("og-out/render"));
-    let out = std::path::absolute(&out).map_err(|e| fail(e.to_string()))?;
-    let layout = Layout::of(&out, a.frames, ff.is_some());
-    if out.extension().is_some_and(|e| e == "mp4" || e == "webm") && ff.is_none() {
-        eprintln!(
-            "og render: no ffmpeg (OG_FFMPEG or PATH; og doctor): writing the frames to {} instead of {}",
-            layout
-                .frames
-                .as_ref()
-                .map_or(String::new(), |f| f.0.display().to_string()),
-            out.display()
-        );
-    }
-    if layout.video.is_some() && (a.size.0 % 2 == 1 || a.size.1 % 2 == 1) {
-        return Err((
-            2,
-            format!(
-                "--size {}x{}: a video's width and height are even (yuv420p)",
-                a.size.0, a.size.1
-            ),
-        ));
-    }
-    std::fs::create_dir_all(&layout.dir)
-        .map_err(|e| fail(format!("{}: {e}", layout.dir.display())))?;
-    if let Some((d, _)) = &layout.frames {
-        // A previous render's frames would mix with these.
-        let _ = std::fs::remove_dir_all(d);
-        std::fs::create_dir_all(d).map_err(|e| fail(format!("{}: {e}", d.display())))?;
-    }
-    let bundle = crate::run::prepare(&p, &package, a.check, a.json).map_err(fail)?;
-    let work = std::env::temp_dir().join(format!("og-render-{}", std::process::id()));
-    std::fs::create_dir_all(&work).map_err(|e| fail(e.to_string()))?;
-    // The composed script can exceed the OS's per-argument limit, even
-    // when the caller supplied it through --commands-file.
-    let commands_file = work.join("commands.txt");
-    std::fs::write(&commands_file, &script).map_err(|e| fail(e.to_string()))?;
-
-    let base = |extra: &[String]| -> Command {
-        let mut c = project::bun(&package, "src/node/render.ts");
-        c.arg("--entry").arg(&bundle);
-        if p.manifest {
-            c.arg("--root").arg(&p.root);
-        }
-        c.args(["--fps", &a.fps.to_string(), "--from", &a.from.to_string()])
-            .args(["--size", &format!("{}x{}", a.size.0, a.size.1)])
-            .arg("--commands-file")
-            .arg(&commands_file)
-            .args(["--warmup", &WARMUP.to_string()])
-            // Reproducible like a playtest: og.platform.now starts at 2026-01-01.
-            .args(["--clock", "1767225600000"])
-            .arg("--out")
-            .arg(layout.file("outputs"));
-        if let Some(s) = &a.seed {
-            c.args(["--seed", s]);
-        }
-        c.args(extra);
-        c
-    };
-    let jobs = a.jobs.min(total);
-    let per = total.div_ceil(jobs);
-    let picks = a
-        .contact_sheet
-        .map(|cols| contact_sheet::picks(total as usize, cols))
-        .unwrap_or_default();
-    let wav = a.audio.then(|| layout.file("audio.wav"));
-    let t0 = std::time::Instant::now();
-
-    // The leader, for --jobs N with --audio: the audio of the whole range.
-    let mut leader = None;
-    if jobs > 1
-        && let Some(w) = &wav
-    {
-        let extra = vec![
-            "--leader".to_string(),
-            "--end".into(),
-            total.to_string(),
-            "--audio".into(),
-            w.display().to_string(),
-        ];
-        let mut cmd = base(&extra);
-        cmd.stdout(Stdio::piped());
-        leader = Some(
-            cmd.spawn()
-                .map_err(|e| fail(format!("{} ({e})", project::NO_BUN)))?,
-        );
-    }
-    let plan = |j: u32| -> JobPlan {
-        let first = j * per;
-        let count = per.min(total - first);
-        let mut extra = vec![
-            "--first".to_string(),
-            first.to_string(),
-            "--count".into(),
-            count.to_string(),
-        ];
-        if jobs == 1
-            && let Some(w) = &wav
-        {
-            extra.push("--audio".into());
-            extra.push(w.display().to_string());
-        }
-        JobPlan {
-            cmd: base(&extra),
-            layout: layout.clone(),
-            picks: picks.clone(),
-            segment: match (&ff, &layout.video) {
-                (Some((bin, _)), Some((_, c))) => Some((
-                    bin.clone(),
-                    work.join(format!(
-                        "segment{j}.{}",
-                        if *c == Container::Mp4 { "mp4" } else { "webm" }
-                    )),
-                    *c,
-                )),
-                _ => None,
-            },
-            size: a.size,
-            fps: a.fps,
-            picker: a.keyframes.map(|k| Picker::new(k, &layout.dir)),
-        }
-    };
-    // Every job runs at once, beside the leader.
-    let handles: Vec<_> = (0..jobs)
-        .map(|j| {
-            let pj = plan(j);
-            std::thread::spawn(move || run_job(pj))
-        })
-        .collect();
-    let mut leader_end = Value::Null;
-    if let Some(mut l) = leader {
-        let mut stdout = l.stdout.take().expect("piped");
-        while let Some((head, _)) = read_record(&mut stdout).map_err(fail)? {
-            if head["kind"] == "end" {
-                leader_end = head;
-            }
-        }
-        let s = l.wait().map_err(|e| fail(e.to_string()))?;
-        if !s.success() || leader_end.is_null() {
-            return Err(fail(format!(
-                "the leader process failed ({s}); its stderr is above"
-            )));
-        }
-    }
-    let mut outs = Vec::new();
-    for h in handles {
-        outs.push(
-            h.join()
-                .map_err(|_| fail("a job thread panicked".into()))?
-                .map_err(fail)?,
-        );
-    }
-    let elapsed = t0.elapsed().as_secs_f64();
-
-    // The last part ends where a single job would; with --audio the leader
-    // ran on through the last frame's span, as a single job does.
-    let end = if leader_end.is_null() {
-        outs.last().expect("one job at least").end.clone()
-    } else {
-        leader_end.clone()
-    };
-    let mut warnings: Vec<String> = Vec::new();
-    for o in &outs {
-        for w in o.end["warnings"].as_array().into_iter().flatten() {
-            if let Some(w) = w.as_str()
-                && !warnings.iter().any(|x| x == w)
-            {
-                warnings.push(w.to_string());
-            }
-        }
-    }
-    let frames: Vec<FrameMeta> = outs.iter().flat_map(|o| o.frames.iter().cloned()).collect();
-
-    // The video: segments concatenated, then the audio muxed in.
-    let mut video_file = None;
-    if let (Some((bin, _)), Some((path, c))) = (&ff, &layout.video) {
-        let ext = if *c == Container::Mp4 { "mp4" } else { "webm" };
-        let segments: Vec<PathBuf> = (0..jobs)
-            .map(|j| work.join(format!("segment{j}.{ext}")))
-            .collect();
-        let silent = work.join(format!("video.{ext}"));
-        if segments.len() == 1 {
-            std::fs::rename(&segments[0], &silent).map_err(|e| fail(e.to_string()))?;
-        } else {
-            let list = work.join("segments.txt");
-            let text: String = segments
-                .iter()
-                .map(|s| format!("file '{}'\n", s.display()))
-                .collect();
-            std::fs::write(&list, text).map_err(|e| fail(e.to_string()))?;
-            ffmpeg_run(
-                bin,
-                &[
-                    "-f",
-                    "concat",
-                    "-safe",
-                    "0",
-                    "-i",
-                    &list.to_string_lossy(),
-                    "-c",
-                    "copy",
-                    &silent.to_string_lossy(),
-                ],
-            )
-            .map_err(fail)?;
-        }
-        match &wav {
-            Some(w) => {
-                let codec = if *c == Container::Mp4 {
-                    ["-c:a", "aac", "-b:a", "192k"]
-                } else {
-                    ["-c:a", "libopus", "-b:a", "160k"]
-                };
-                let mut args = vec![
-                    "-i",
-                    silent.to_str().unwrap_or_default(),
-                    "-i",
-                    w.to_str().unwrap_or_default(),
-                    "-map",
-                    "0:v",
-                    "-map",
-                    "1:a",
-                    "-c:v",
-                    "copy",
-                ];
-                args.extend(codec);
-                args.extend(["-shortest", path.to_str().unwrap_or_default()]);
-                ffmpeg_run(bin, &args).map_err(fail)?;
-            }
-            None => {
-                std::fs::copy(&silent, path).map_err(|e| fail(e.to_string()))?;
-            }
-        }
-        video_file = Some(path.clone());
-    }
-
-    // The key frames and their timeline.
-    let mut timeline_file = None;
-    if a.keyframes.is_some() {
-        let mut kept = Vec::new();
-        let mut events = Vec::new();
-        let last = outs.len() - 1;
-        for (j, o) in outs.iter_mut().enumerate() {
-            if let Some(mut picker) = o.picker.take() {
-                if j == last {
-                    picker.end().map_err(fail)?;
-                }
-                kept.append(&mut picker.kept);
-                events.append(&mut picker.events);
-            }
-        }
-        let head = json!({
-            "rate": end["rate"],
-            "fps": a.fps,
-            "fromTick": end["fromTick"],
-            "ticksPerFrame": end["step"],
-            "frames": frames.len(),
-            "width": a.size.0,
-            "height": a.size.1,
-            "commands": script,
-            "framesJson": "frames.json",
-        });
-        let (path, _) = keyframes::write(&layout.dir, kept, events, head).map_err(fail)?;
-        timeline_file = Some(path);
-    }
-
-    // The contact sheet.
-    let mut sheet_file = None;
-    if let Some(cols) = a.contact_sheet {
-        let mut thumbs: Vec<_> = outs
-            .iter_mut()
-            .flat_map(|o| std::mem::take(&mut o.thumbs))
-            .collect();
-        thumbs.sort_by_key(|t| t.0);
-        let cells: Vec<_> = thumbs
-            .into_iter()
-            .map(|(_, img, label)| (img, label))
-            .collect();
-        let path = layout.file("contact-sheet.png");
-        contact_sheet::sheet(&cells, cols)
-            .save(&path)
-            .map_err(|e| fail(format!("{}: {e}", path.display())))?;
-        sheet_file = Some(path);
-    }
-
-    let rel = |p: &Path| {
-        p.strip_prefix(&layout.dir)
-            .unwrap_or(p)
-            .to_string_lossy()
-            .into_owned()
-    };
-    let manifest = json!({
-        "fps": a.fps,
-        "rate": end["rate"],
-        "from": a.from,
-        "to": to,
-        "fromTick": end["fromTick"],
-        "ticksPerFrame": end["step"],
-        "width": a.size.0,
-        "height": a.size.1,
-        "commands": script,
-        "jobs": jobs,
-        "tier": outs[0].end["tier"],
-        "hash": end["hash"],
-        "frames": frames.iter().map(|f| {
-            let mut v = json!({ "index": f.index, "tick": f.tick, "time": f.time, "sha256": f.sha256 });
-            if let Some(file) = &f.file { v["file"] = json!(file); }
-            v
-        }).collect::<Vec<_>>(),
-        "audio": wav.as_ref().map(|w| json!({ "file": rel(w), "sha256": end["wavSha256"] })),
-        "video": video_file.as_ref().map(|v| rel(v)),
-        "contactSheet": sheet_file.as_ref().map(|s| rel(s)),
-        "timeline": timeline_file.as_ref().map(|t| rel(t)),
-        "warnings": warnings,
-    });
-    let manifest_path = layout.file("frames.json");
-    std::fs::write(
-        &manifest_path,
-        serde_json::to_string_pretty(&manifest).unwrap_or_default() + "\n",
-    )
-    .map_err(|e| fail(format!("{}: {e}", manifest_path.display())))?;
-    let _ = std::fs::remove_dir_all(&work);
-
-    if (frames.len() as u32) < total {
-        warnings.push(format!("{} of {total} frames were rendered", frames.len()));
-    }
-    let summary = json!({
-        "event": "render",
-        "frames": frames.len(),
-        "expected": total,
-        "seconds": elapsed,
-        "framesPerSecond": frames.len() as f64 / elapsed.max(1e-9),
-        "framesJson": manifest_path,
-        "video": video_file,
-        "contactSheet": sheet_file,
-        "timeline": timeline_file,
-        "audio": wav,
-        "ffmpeg": ff.as_ref().map(|f| f.1.clone()),
-        "warnings": warnings,
-    });
-    if a.json {
-        println!("{summary}");
-    } else {
-        println!(
-            "og render: {} frames ({}x{} at {} fps, {}s to {}s) in {:.1}s ({:.2} frames/s) on {}",
-            frames.len(),
-            a.size.0,
-            a.size.1,
-            a.fps,
-            a.from,
-            to,
-            elapsed,
-            frames.len() as f64 / elapsed.max(1e-9),
-            outs[0].end["tier"].as_str().unwrap_or("?")
-        );
-        for (what, path) in [
-            ("video", &video_file),
-            ("contact sheet", &sheet_file),
-            ("timeline", &timeline_file),
-            ("audio", &wav),
-        ] {
-            if let Some(p) = path {
-                println!("  {what:<13} {}", p.display());
-            }
-        }
-        if let Some((d, _)) = &layout.frames {
-            println!("  {:<13} {}", "frames", d.display());
-        }
-        println!("  {:<13} {}", "frames.json", manifest_path.display());
-        for w in &warnings {
-            println!("  {w}");
-        }
-    }
-    if (frames.len() as u32) < total {
-        return Err((
-            1,
-            format!(
-                "{} of {total} frames: the script quit before --to",
-                frames.len()
-            ),
-        ));
-    }
-    Ok(())
-}

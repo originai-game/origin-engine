@@ -39,7 +39,7 @@
 
 use crate::project::{self, Project, typescript_path};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Command, Stdio};
 use std::time::Instant;
 
 mod content;
@@ -245,6 +245,47 @@ impl Report {
     }
 }
 
+/// `gate`, routing the `check` event through `ctx.emit_event` (zero direct stdout in MCP/Code Mode).
+pub fn gate_with_ctx(
+    p: &Project,
+    package: &Path,
+    ctx: &crate::action::ProjectCtx,
+    events: &mut Vec<serde_json::Value>,
+) -> Result<Report, String> {
+    let (checker, note) = Checker::find(Some(package), None)?;
+    if let Some(n) = note {
+        eprintln!("og check: {n}");
+    }
+    let targets = Target::all(p)?;
+    let mut report = Report::combine(targets.iter().map(|t| checker.check(t, default_checkers())))?;
+    let findings = project_contracts(p, &mut report);
+    if ctx.json || !ctx.stream_to_stdout {
+        let mut event = report.json();
+        event["findings"] = serde_json::json!(findings);
+        ctx.emit_event(&event, events);
+    } else {
+        eprint!("{}", report.raw);
+        print_findings(&findings, true);
+        eprintln!("{}", report.summary());
+    }
+    Ok(report)
+}
+
+/// `gate_with_ctx`, returning `Err` on diagnostics so callers stop before bundling.
+pub fn require_with_ctx(
+    p: &Project,
+    package: &Path,
+    ctx: &crate::action::ProjectCtx,
+    events: &mut Vec<serde_json::Value>,
+) -> Result<Report, String> {
+    let report = gate_with_ctx(p, package, ctx, events)?;
+    if report.ok() {
+        Ok(report)
+    } else {
+        Err(refusal(&report))
+    }
+}
+
 /// The check `og run`, `og test` and `og build` make before bundling:
 /// prints the diagnostics (the `check` event with `json`) and returns the
 /// report; `Err` when no checker could check.
@@ -322,7 +363,9 @@ fn project_contracts(p: &Project, report: &mut Report) -> Vec<serde_json::Value>
     content(p, report)
 }
 
-fn print_findings(findings: &[serde_json::Value], to_stderr: bool) {
+fn format_findings(findings: &[serde_json::Value]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
     for f in findings {
         let text = if f["code"] == "flow-cut" {
             format!("flow cut {}: {}", f["dialogue"], f["cut"])
@@ -337,11 +380,17 @@ fn print_findings(findings: &[serde_json::Value], to_stderr: bool) {
                     .unwrap_or_default()
             )
         };
-        if to_stderr {
-            eprintln!("{text}");
-        } else {
-            println!("{text}");
-        }
+        let _ = writeln!(out, "{text}");
+    }
+    out
+}
+
+fn print_findings(findings: &[serde_json::Value], to_stderr: bool) {
+    let text = format_findings(findings);
+    if to_stderr {
+        eprint!("{text}");
+    } else {
+        print!("{text}");
     }
 }
 
@@ -362,130 +411,135 @@ pub fn refusal(report: &Report) -> String {
     )
 }
 
-pub fn run(args: &[&str]) -> ExitCode {
-    let mut path = ".".to_string();
-    let mut json = false;
-    let mut checkers = None;
-    let mut tool = None;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            "--json" => json = true,
-            "--require-checked" => {} // Type checking never skips a GPU check.
-            flag @ ("--checkers" | "--tool") => {
-                let Some(v) = args.get(i + 1) else {
-                    eprintln!("og check: {flag} needs a value");
-                    return ExitCode::from(2);
-                };
-                if flag == "--checkers" {
-                    match v.parse::<usize>() {
-                        Ok(n) if n > 0 => checkers = Some(n),
-                        _ => {
-                            eprintln!("og check: --checkers takes a number above 0");
-                            return ExitCode::from(2);
-                        }
-                    }
-                } else {
-                    tool = match *v {
-                        "tsrs" => Some(Tool::Tsrs),
-                        "tsgo" => Some(Tool::Tsgo),
-                        _ => {
-                            eprintln!("og check: --tool is tsrs or tsgo");
-                            return ExitCode::from(2);
-                        }
-                    };
-                }
-                i += 1;
-            }
-            a if a.starts_with('-') => {
-                eprintln!("og check: unknown option `{a}`");
-                return ExitCode::from(2);
-            }
-            a => path = a.to_string(),
+use og_core::reflect::source::schemars::{self, JsonSchema};
+
+#[derive(Clone, Debug, Default, serde::Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CheckReq {
+    /// Optional project directory, entry file, or `tsconfig.json` path.
+    #[serde(default)]
+    pub input: Option<String>,
+    /// Number of parallel checker workers (default auto).
+    #[serde(default)]
+    pub checkers: Option<usize>,
+    /// Type-checker backend: `"tsrs"` or `"tsgo"`.
+    #[serde(default)]
+    pub tool: Option<String>,
+    /// Kept for checked-gate flag parity (type checking never skips GPU checks).
+    #[serde(default)]
+    pub require_checked: bool,
+}
+
+pub struct CheckAction;
+
+impl crate::action::Action for CheckAction {
+    type Req = CheckReq;
+    type Resp = serde_json::Value;
+
+    const NAME: &'static str = "check";
+    const CLI_PATH: &'static str = "check";
+    const SUMMARY: &'static str = "Type-check and validate project sources";
+    const SCOPE: crate::action::Scope = crate::action::Scope::Author;
+    const POSITIONALS: &'static [crate::action::PositionalArg] = &[crate::action::PositionalArg {
+        field: "input",
+        required: false,
+        variadic: false,
+    }];
+    const LAUNCHER_INPUT_INDEX: Option<usize> = Some(0);
+
+    fn run(
+        &self,
+        ctx: &crate::action::ProjectCtx,
+        req: CheckReq,
+    ) -> Result<crate::action::ActionOutput<serde_json::Value>, crate::output_error::OgCliError>
+    {
+        use crate::output_error::OgCliError;
+        let _ = req.require_checked;
+        if let Some(0) = req.checkers {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "--checkers takes a number above 0",
+            ));
         }
-        i += 1;
-    }
-    let fail = |e: String| {
-        eprintln!("og check: {e}");
-        ExitCode::FAILURE
-    };
-    let path = Path::new(&path);
-    let author_root = crate::author_types::root(path);
-    // Standalone configurations stay as is; projects use all isolated modules
-    // and still run the same game diagnostics as bare entries.
-    let as_config = author_root.is_none()
-        && (path.extension().is_some_and(|e| e == "json")
-            || (path.is_dir()
-                && !path.join("og-project.json").is_file()
-                && path.join("tsconfig.json").is_file()));
-    let mut project = None;
-    let (targets, package) = if as_config {
-        let target = match Target::config(path) {
-            Ok(t) => t,
-            Err(e) => return fail(e),
+        let tool = match req.tool.as_deref() {
+            None => None,
+            Some("tsrs") => Some(Tool::Tsrs),
+            Some("tsgo") => Some(Tool::Tsgo),
+            Some(_) => {
+                return Err(OgCliError::new(
+                    "CLI_INVALID_ARGS",
+                    "--tool is tsrs or tsgo",
+                ));
+            }
         };
-        let package = project::engine_package(Some(&target.root));
-        (vec![target], package)
-    } else {
-        let path = if path.extension().is_some_and(|e| e == "json") {
-            author_root.as_deref().unwrap_or(path)
+        let path = match req.input.as_deref() {
+            Some(p) => ctx.resolve_caller_path(p),
+            None => ctx
+                .root
+                .clone()
+                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+        };
+        let author_root = crate::author_types::root(&path);
+        let as_config = author_root.is_none()
+            && (path.extension().is_some_and(|e| e == "json")
+                || (path.is_dir()
+                    && !path.join("og-project.json").is_file()
+                    && path.join("tsconfig.json").is_file()));
+        let mut project = None;
+        let (targets, package) = if as_config {
+            let target =
+                Target::config(&path).map_err(|e| OgCliError::new("CLI_CHECK_ERROR", e))?;
+            let package = project::engine_package(Some(&target.root));
+            (vec![target], package)
         } else {
-            path
+            let path = if path.extension().is_some_and(|e| e == "json") {
+                author_root.as_deref().unwrap_or(&path)
+            } else {
+                &path
+            };
+            let p = Project::open(path).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
+            let package = project::engine_package(Some(&p.root));
+            let targets =
+                Target::all(&p).map_err(|e| OgCliError::new("CLI_CHECK_ERROR", e))?;
+            project = Some(p);
+            (targets, package)
         };
-        let p = match Project::open(path) {
-            Ok(p) => p,
-            Err(e) => return fail(e),
+        let (checker, note) = Checker::find(package.as_deref(), tool)
+            .map_err(|e| OgCliError::new("CLI_CHECK_ERROR", e))?;
+        if let Some(n) = note {
+            eprintln!("og check: {n}");
+        }
+        let mut report = Report::combine(
+            targets
+                .iter()
+                .map(|target| checker.check(target, req.checkers.unwrap_or_else(default_checkers))),
+        )
+        .map_err(|e| OgCliError::new("CLI_CHECK_ERROR", e))?;
+        let findings = if let Some(p) = &project {
+            project_contracts(p, &mut report)
+        } else {
+            let target = &targets[0];
+            missing_tables(
+                &target.root,
+                std::slice::from_ref(&target.root),
+                &mut report,
+            );
+            crate::ui_data::check(&target.root, &[&target.root], &mut report);
+            crate::ui_styles::check(&target.root, &[&target.root], &mut report);
+            Vec::new()
         };
-        let package = project::engine_package(Some(&p.root));
-        let targets = match Target::all(&p) {
-            Ok(t) => t,
-            Err(e) => return fail(e),
-        };
-        project = Some(p);
-        (targets, package)
-    };
-    let (checker, note) = match Checker::find(package.as_deref(), tool) {
-        Ok(c) => c,
-        Err(e) => return fail(e),
-    };
-    if let Some(n) = note {
-        eprintln!("og check: {n}");
-    }
-    let mut report = match Report::combine(
-        targets
-            .iter()
-            .map(|target| checker.check(target, checkers.unwrap_or_else(default_checkers))),
-    ) {
-        Ok(r) => r,
-        Err(e) => return fail(e),
-    };
-    let findings = if let Some(p) = &project {
-        project_contracts(p, &mut report)
-    } else {
-        // A configuration (packages/engine): every source under it, so an
-        // engine component's bad import fails the engine's own typecheck.
-        let target = &targets[0];
-        missing_tables(
-            &target.root,
-            std::slice::from_ref(&target.root),
-            &mut report,
-        );
-        crate::ui_data::check(&target.root, &[&target.root], &mut report);
-        crate::ui_styles::check(&target.root, &[&target.root], &mut report);
-        Vec::new()
-    };
-    if json {
+        let ok = report.ok();
         let mut event = report.json();
         event["findings"] = serde_json::json!(findings);
-        println!("{event}");
-    } else {
-        print!("{}", report.raw);
-        print_findings(&findings, false);
-        println!("{}", report.summary());
-    }
-    if report.ok() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
+        event["ok"] = serde_json::json!(ok);
+        let human = format!(
+            "{}{}{}\n",
+            report.raw,
+            format_findings(&findings),
+            report.summary()
+        );
+        Ok(crate::action::ActionOutput::new(event)
+            .with_human(human)
+            .with_exit_code(if ok { 0 } else { 1 }))
     }
 }

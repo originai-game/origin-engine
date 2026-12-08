@@ -39,8 +39,6 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
-const USAGE: &str = "usage: og cook [project] [--pack ID] [--threads N] [--report [out.md|out.json]] [--json] [--ui-only] [--fast] [--watch [--exit-after N]]";
-
 /// Where `og cook --report` writes the diagnostics by default, under the
 /// project (`og doctor --project` reads it there).
 pub const COOK_REPORT: &str = "og-out/cook-report.json";
@@ -483,133 +481,174 @@ fn watch(
     }
 }
 
-pub fn run(args: &[&str]) -> ExitCode {
-    let mut project = ".".to_string();
-    let mut pack = None;
-    let mut threads = 0;
-    let mut report = None;
-    let mut report_json = None;
-    let mut slowest = false;
-    let mut json = false;
-    let mut watching = false;
-    let mut ui_only = false;
-    let mut fast = false;
-    let mut exit_after = None;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i] {
-            "--pack" => {
-                let Some(id) = args.get(i + 1).filter(|id| !id.starts_with('-')) else {
-                    eprintln!("og cook: --pack takes an ID. {USAGE}");
-                    return ExitCode::from(2);
-                };
-                pack = Some(*id);
-                i += 1;
-            }
-            "--threads" => {
-                let Some(n) = args.get(i + 1).and_then(|v| v.parse().ok()) else {
-                    eprintln!("og cook: --threads takes a number. {USAGE}");
-                    return ExitCode::from(2);
-                };
-                threads = n;
-                i += 1;
-            }
-            "--report" => {
-                slowest = true;
-                // The path is optional: a file ending in .md.
-                if let Some(p) = args.get(i + 1).filter(|p| p.ends_with(".md")) {
-                    report = Some(p.to_string());
-                    i += 1;
-                } else if let Some(p) = args.get(i + 1).filter(|p| p.ends_with(".json")) {
-                    report_json = Some(std::path::PathBuf::from(p));
-                    i += 1;
-                }
-            }
-            "--json" => json = true,
-            "--watch" => watching = true,
-            "--ui-only" => ui_only = true,
-            "--fast" => fast = true,
-            "--exit-after" => {
-                let Some(n) = args.get(i + 1).and_then(|v| v.parse().ok()) else {
-                    eprintln!("og cook: --exit-after takes a number. {USAGE}");
-                    return ExitCode::from(2);
-                };
-                exit_after = Some(n);
-                i += 1;
-            }
-            a if a.starts_with('-') => {
-                eprintln!("og cook: unknown option `{a}`. {USAGE}");
-                return ExitCode::from(2);
-            }
-            a => project = a.to_string(),
+use og_core::reflect::source::schemars::{self, JsonSchema};
+
+#[derive(Clone, Debug, Default, serde::Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CookReq {
+    /// Optional project directory.
+    #[serde(default)]
+    pub input: Option<String>,
+    /// Optional streaming pack ID filter.
+    #[serde(default)]
+    pub pack: Option<String>,
+    /// Number of worker threads (0 = auto).
+    #[serde(default)]
+    pub threads: Option<usize>,
+    /// Write slowest-asset cook report (bare flag, `.md` path, or `.json` path).
+    #[serde(default)]
+    pub report: Option<crate::action::BoolOrString>,
+    /// Watch project sources and re-cook incrementally.
+    #[serde(default)]
+    pub watch: bool,
+    /// Stop watching after N incremental cooks (with `--watch`).
+    #[serde(default)]
+    pub exit_after: Option<usize>,
+    /// Cook UI assets only.
+    #[serde(default)]
+    pub ui_only: bool,
+    /// Use fast dev cook mode.
+    #[serde(default)]
+    pub fast: bool,
+}
+
+pub struct CookAction;
+
+impl crate::action::Action for CookAction {
+    type Req = CookReq;
+    type Resp = serde_json::Value;
+
+    const NAME: &'static str = "cook";
+    const CLI_PATH: &'static str = "cook";
+    const SUMMARY: &'static str = "Incrementally prepare project content";
+    const SCOPE: crate::action::Scope = crate::action::Scope::Author;
+    const POSITIONALS: &'static [crate::action::PositionalArg] = &[crate::action::PositionalArg {
+        field: "input",
+        required: false,
+        variadic: false,
+    }];
+    const LAUNCHER_INPUT_INDEX: Option<usize> = Some(0);
+
+    fn run(
+        &self,
+        ctx: &crate::action::ProjectCtx,
+        req: CookReq,
+    ) -> Result<crate::action::ActionOutput<serde_json::Value>, crate::output_error::OgCliError>
+    {
+        use crate::action::BoolOrString;
+        use crate::output_error::OgCliError;
+        use std::fmt::Write as _;
+
+        if req.watch && !ctx.stream_to_stdout && req.exit_after.is_none() {
+            return Err(OgCliError::new(
+                "MCP_BLOCKING_COMMAND",
+                "cook --watch blocks indefinitely unless --exit-after is set",
+            ));
         }
-        i += 1;
-    }
-    let p = match Project::open(Path::new(&project)) {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("og cook: {e}");
-            return ExitCode::FAILURE;
+        let dir = match req.input.as_deref() {
+            Some(p) => ctx.resolve_caller_path(p),
+            None => ctx
+                .root
+                .clone()
+                .unwrap_or_else(|| ctx.caller_cwd.clone()),
+        };
+        let p = Project::open(&dir).map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
+        if !p.has_assets() {
+            return Err(OgCliError::new(
+                "CLI_COOK_ERROR",
+                format!("{} has no assets/ to cook", p.root.display()),
+            ));
         }
-    };
-    if !p.has_assets() {
-        eprintln!("og cook: {} has no assets/ to cook", p.root.display());
-        return ExitCode::FAILURE;
-    }
-    match selected_cook(&p.root, threads, pack, ui_only, fast) {
-        Ok(r) => {
-            if let Some(path) = report
-                && let Err(e) = std::fs::write(&path, r.to_markdown())
-            {
-                eprintln!("og cook: cannot write {path}: {e}");
-                return ExitCode::FAILURE;
+        let threads = req.threads.unwrap_or(0);
+        let (slowest, report_md, report_json) = match req.report {
+            None | Some(BoolOrString::Bool(false)) => (false, None, None),
+            Some(BoolOrString::Bool(true)) => (true, None, None),
+            Some(BoolOrString::Path(p_str)) => {
+                let resolved = ctx.resolve_caller_path(&p_str);
+                if p_str.ends_with(".md") {
+                    (true, Some(resolved), None)
+                } else if p_str.ends_with(".json") {
+                    (true, None, Some(resolved))
+                } else {
+                    (true, Some(resolved), None)
+                }
             }
-            if slowest {
-                let path = report_json.unwrap_or_else(|| p.root.join(COOK_REPORT));
-                match write_cook_report(&p.root, &r, &path) {
-                    Ok(warnings) => {
-                        for w in warnings {
-                            eprintln!("og cook: warning: {w}");
-                        }
+        };
+        match selected_cook(&p.root, threads, req.pack.as_deref(), req.ui_only, req.fast) {
+            Ok(r) => {
+                let mut human = String::new();
+                if let Some(path) = report_md {
+                    std::fs::write(&path, r.to_markdown()).map_err(|e| {
+                        OgCliError::new(
+                            "CLI_IO_ERROR",
+                            format!("cannot write {}: {e}", path.display()),
+                        )
+                    })?;
+                }
+                if slowest {
+                    let path = report_json.unwrap_or_else(|| p.root.join(COOK_REPORT));
+                    let warnings = write_cook_report(&p.root, &r, &path)
+                        .map_err(|e| OgCliError::new("CLI_COOK_ERROR", e))?;
+                    for w in warnings {
+                        eprintln!("og cook: warning: {w}");
                     }
-                    Err(e) => {
-                        eprintln!("og cook: cook-report.json: {e}");
-                        return ExitCode::FAILURE;
+                    let _ = writeln!(human, "wrote {}", path.display());
+                }
+                if req.watch {
+                    if !ctx.json && ctx.stream_to_stdout {
+                        println!("{}", summary(&r));
                     }
+                    let code = watch(
+                        &p.root,
+                        threads,
+                        req.pack.as_deref(),
+                        req.ui_only,
+                        req.fast,
+                        ctx.json,
+                        req.exit_after,
+                    );
+                    let ok = code == ExitCode::SUCCESS;
+                    return Ok(crate::action::ActionOutput::new(serde_json::json!({ "ok": ok }))
+                        .with_human("")
+                        .with_terminal_emitted(ctx.json)
+                        .with_exit_code(if ok { 0 } else { 1 }));
                 }
-                if !json {
-                    println!("wrote {}", path.display());
-                }
-            }
-            if watching {
-                if !json {
-                    println!("{}", summary(&r));
-                }
-                return watch(&p.root, threads, pack, ui_only, fast, json, exit_after);
-            }
-            if json {
-                println!("{}", r.to_json());
-            } else {
-                println!("{}", summary(&r));
+                let _ = writeln!(human, "{}", summary(&r));
                 if slowest {
                     for line in slowest_lines(&r) {
-                        println!("{line}");
+                        let _ = writeln!(human, "{line}");
                     }
                     for line in conform_lines(&r) {
-                        println!("{line}");
+                        let _ = writeln!(human, "{line}");
                     }
                 }
+                let val: serde_json::Value = serde_json::from_str(&r.to_json())
+                    .unwrap_or_else(|_| serde_json::json!({}));
+                Ok(
+                    crate::action::ActionOutput::new(crate::action::subprocess::stamp_ok(
+                        val, true,
+                    ))
+                    .with_human(human),
+                )
             }
-            ExitCode::SUCCESS
-        }
-        // A watch keeps going: the next change may fix the failing asset.
-        Err(e) if watching => {
-            eprintln!("{e}");
-            watch(&p.root, threads, pack, ui_only, fast, json, exit_after)
-        }
-        Err(e) => {
-            eprintln!("{e}");
-            ExitCode::FAILURE
+            Err(e) if req.watch => {
+                eprintln!("{e}");
+                let code = watch(
+                    &p.root,
+                    threads,
+                    req.pack.as_deref(),
+                    req.ui_only,
+                    req.fast,
+                    ctx.json,
+                    req.exit_after,
+                );
+                let ok = code == ExitCode::SUCCESS;
+                Ok(crate::action::ActionOutput::new(serde_json::json!({ "ok": ok }))
+                    .with_human("")
+                    .with_terminal_emitted(ctx.json)
+                    .with_exit_code(if ok { 0 } else { 1 }))
+            }
+            Err(e) => Err(OgCliError::new("CLI_COOK_ERROR", e)),
         }
     }
 }
