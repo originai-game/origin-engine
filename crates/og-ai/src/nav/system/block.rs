@@ -30,6 +30,8 @@ struct Saved {
     tile_salts: BTreeMap<u64, Vec<u16>>,
     /// Active time-sliced navmesh A* queries per agent.
     sliced: IdMap<u64, (u64, SlicedPathQuery)>,
+    /// Per agent stuck progress tracker (`stuck_ticks`, `last_progress_pos`).
+    stuck: IdMap<u64, (u32, Vec3)>,
 }
 
 /// The edit count each grid or navmesh had when its newest path was
@@ -68,6 +70,8 @@ mod tag {
     pub const TILE_SALTS: u16 = 8;
     /// Active time-sliced navmesh A* queries (`State::sliced`), when non-empty.
     pub const SLICED_QUERIES: u16 = 9;
+    /// Per-agent stuck progress tracker (`stuck_ticks`, `last_progress_pos`).
+    pub const STUCK: u16 = 10;
 }
 
 fn put_traverse(w: &mut ByteWriter<'_>, t: &Traverse) {
@@ -77,7 +81,12 @@ fn put_traverse(w: &mut ByteWriter<'_>, t: &Traverse) {
     w.vec3(t.to);
     w.f32(t.elapsed);
     w.f32(t.duration);
-    w.u8(u8::from(t.game) | u8::from(t.finished) << 1);
+    w.u8(
+        u8::from(t.game)
+            | (u8::from(t.finished) << 1)
+            | (u8::from(t.reverse) << 2)
+            | (u8::from(t.cancelled) << 3),
+    );
     w.u32(t.corner);
     w.u64(t.land);
 }
@@ -97,6 +106,8 @@ fn get_traverse(r: &mut ByteReader<'_>) -> Result<Traverse> {
         duration,
         game: flags & 1 != 0,
         finished: flags & 2 != 0,
+        reverse: flags & 4 != 0,
+        cancelled: flags & 8 != 0,
         corner: r.u32()?,
         land: r.u64()?,
     })
@@ -146,7 +157,7 @@ fn link_json(l: &Link) -> serde_json::Value {
     serde_json::json!({
         "start": v3(l.start), "end": v3(l.end), "kind": format!("{:?}", l.kind),
         "bidirectional": l.bidirectional, "cost": l.cost, "open": l.open,
-        "duration": l.duration, "game": l.game,
+        "duration": l.duration, "game": l.game, "area": l.area,
     })
 }
 
@@ -154,6 +165,7 @@ fn traverse_json(t: &Traverse) -> serde_json::Value {
     serde_json::json!({
         "link": t.link, "kind": format!("{:?}", t.kind), "from": v3(t.from), "to": v3(t.to),
         "elapsed": t.elapsed, "duration": t.duration, "game": t.game, "finished": t.finished,
+        "reverse": t.reverse, "cancelled": t.cancelled,
         "corner": t.corner, "land": t.land,
     })
 }
@@ -406,6 +418,22 @@ impl StateBlock for NavBlock {
                 }
                 sections.push((tag::SLICED_QUERIES, b));
             }
+            let stuck: Vec<(&u64, &PathState)> = st
+                .paths
+                .iter()
+                .filter(|(_, p)| p.stuck_ticks > 0 || p.last_progress_pos != Vec3::ZERO)
+                .collect();
+            if !stuck.is_empty() {
+                let mut b = Vec::new();
+                let mut x = ByteWriter::new(&mut b);
+                x.u32(stuck.len() as u32);
+                for (k, p) in stuck {
+                    x.u64(*k);
+                    x.u32(p.stuck_ticks);
+                    x.vec3(p.last_progress_pos);
+                }
+                sections.push((tag::STUCK, b));
+            }
             og_ecs::trailer::write(out, &sections);
         };
         write_into(&mut buf);
@@ -435,6 +463,8 @@ impl StateBlock for NavBlock {
                 status: r.u32()?,
                 links: Vec::new(),
                 traverse: None,
+                stuck_ticks: 0,
+                last_progress_pos: Vec3::ZERO,
             };
             paths.insert(k, p);
         }
@@ -477,6 +507,7 @@ impl StateBlock for NavBlock {
         let mut plan_cursor = 0u32;
         let mut tile_salts = BTreeMap::new();
         let mut sliced = IdMap::new();
+        let mut stuck = IdMap::new();
         for (t, body) in og_ecs::trailer::read(SYSTEM_NAME, r.rest())? {
             let mut r = ByteReader::new(body, "the og.nav state block");
             if t == tag::ORIGIN {
@@ -502,6 +533,14 @@ impl StateBlock for NavBlock {
                     let h = r.u64()?;
                     let q = SlicedPathQuery::read(&mut r)?;
                     sliced.insert(k, (h, q));
+                }
+            }
+            if t == tag::STUCK {
+                for _ in 0..r.u32()? {
+                    let k = r.u64()?;
+                    let ticks = r.u32()?;
+                    let pos = r.vec3()?;
+                    stuck.insert(k, (ticks, pos));
                 }
             }
             if t == tag::ROWS_DOWN {
@@ -586,6 +625,7 @@ impl StateBlock for NavBlock {
             plan_cursor,
             tile_salts,
             sliced,
+            stuck,
         }))
     }
 
@@ -608,6 +648,12 @@ impl StateBlock for NavBlock {
             if let Some(p) = st.paths.get_mut(&k) {
                 p.links = links;
                 p.traverse = traverse;
+            }
+        }
+        for (k, (stuck_ticks, last_progress_pos)) in saved.stuck {
+            if let Some(p) = st.paths.get_mut(&k) {
+                p.stuck_ticks = stuck_ticks;
+                p.last_progress_pos = last_progress_pos;
             }
         }
         let mut navs = lock(&self.0.navs);
@@ -692,6 +738,9 @@ impl StateBlock for NavBlock {
                 t.from = s.moved(t.from);
                 t.to = s.moved(t.to);
             }
+            if p.stuck_ticks > 0 || p.last_progress_pos != Vec3::ZERO {
+                p.last_progress_pos = s.moved(p.last_progress_pos);
+            }
         }
         st.origin = s.moved(st.origin);
     }
@@ -732,7 +781,11 @@ impl StateBlock for NavBlock {
                     .field("poly", Field::of(&p.poly))
                     .field("status", Field::of(&p.status))
                     .field("links", Field::of(&links))
-                    .field("traverse", Field::of(&traverse.as_ref().map(traverse_json))),
+                    .field("traverse", Field::of(&traverse.as_ref().map(traverse_json)))
+                    .field(
+                        "stuckTicks",
+                        Field::of(&saved.stuck.get(k).map_or(p.stuck_ticks, |&(t, _)| t)),
+                    ),
             );
         }
         for (h, costs) in &saved.grids {

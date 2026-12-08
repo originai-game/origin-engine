@@ -161,6 +161,8 @@ pub struct Link {
     pub duration: Option<f32>,
     pub open: Option<bool>,
     pub traverse: Option<Traverse>,
+    #[schemars(range(max = 63))]
+    pub area: Option<u8>,
 }
 
 #[derive(Deserialize, JsonSchema)]

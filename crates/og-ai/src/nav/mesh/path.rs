@@ -389,7 +389,7 @@ impl NavMesh {
                         continue;
                     }
                     let there = area_of(nb);
-                    if !l.open || nb == cur || filter.excludes(there) {
+                    if !l.open || nb == cur || filter.excludes(there) || filter.excludes(l.area) {
                         continue;
                     }
                     let ni = scratch.idx(nb);
@@ -403,7 +403,7 @@ impl NavMesh {
                     };
                     let ng = gc
                         + pos.distance(a) * here
-                        + l.path_cost()
+                        + l.path_cost() * filter.cost(l.area)
                         + if nb == eref {
                             b.distance(ept) * filter.cost(there)
                         } else {
@@ -609,7 +609,12 @@ impl NavMesh {
                         continue;
                     };
                     let there = np.area;
-                    if !l.open || nb == cur || q.filter.excludes(there) || q.closed.contains(&nb) {
+                    if !l.open
+                        || nb == cur
+                        || q.filter.excludes(there)
+                        || q.filter.excludes(l.area)
+                        || q.closed.contains(&nb)
+                    {
                         continue;
                     }
                     let (a, b) = if reverse {
@@ -619,7 +624,7 @@ impl NavMesh {
                     };
                     let ng = gc
                         + pos.distance(a) * here
-                        + l.path_cost()
+                        + l.path_cost() * q.filter.cost(l.area)
                         + if nb == eref {
                             b.distance(ept) * q.filter.cost(there)
                         } else {

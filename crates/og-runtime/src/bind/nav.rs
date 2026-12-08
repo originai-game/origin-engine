@@ -75,23 +75,82 @@ fn filter(d: &PathDesc) -> Filter {
     }
 }
 
-/// A navmesh edit on mesh handle `mesh`: what it rebuilt.
+/// Sibling loaded navmesh handles sharing the same cooked asset id (for dynamic edit fan-out).
+fn sibling_handles_in(m: &crate::bind::agents::Modules, primary: u64) -> Vec<u64> {
+    let Some(asset) = m.nav_handle_asset.get(&primary) else {
+        return Vec::new();
+    };
+    m.nav_asset_siblings
+        .get(asset)
+        .map(|list| {
+            list.iter()
+                .copied()
+                .filter(|&h| h != primary)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+}
+
+fn sibling_handles(world: u32, primary: u64) -> Vec<u64> {
+    crate::bind::agents::with(world, |m| sibling_handles_in(m, primary)).unwrap_or_default()
+}
+
+/// Records `h` as a loaded profile handle of cooked navmesh `asset_id` so dynamic
+/// edits (`setObstacle`, `carve`, `setArea`, `setLink`, `setLinkOpen`) synchronize
+/// automatically across sibling profiles.
+fn register_nav_handle_in(agents: &mut crate::bind::agents::Modules, asset_id: &str, h: u64) {
+    agents.nav_handle_asset.insert(h, asset_id.to_owned());
+    let list = agents
+        .nav_asset_siblings
+        .entry(asset_id.to_owned())
+        .or_default();
+    if !list.contains(&h) {
+        list.push(h);
+    }
+}
+
+fn register_nav_handle(eng: &Engine, asset_id: &str, h: u64) {
+    let mut agents = eng.modules.agents.borrow_mut();
+    register_nav_handle_in(&mut agents, asset_id, h);
+}
+
+fn apply_edit_with_siblings(
+    n: &mut og_ai::nav::Navs,
+    primary: u64,
+    siblings: &[u64],
+    mut edit: impl FnMut(&mut NavMesh) -> Vec<usize>,
+) -> Result<NavRebuild, String> {
+    let out = match n.get_mut(primary) {
+        Some(Nav::Mesh(m)) => {
+            let tiles = edit(m);
+            rebuild(tiles, m)
+        }
+        _ => {
+            return Err(format!(
+                "{primary} is not a navmesh (og.nav.load, og.nav.build)"
+            ));
+        }
+    };
+    for &sib in siblings {
+        if let Some(Nav::Mesh(m)) = n.get_mut(sib) {
+            let _ = edit(m);
+        }
+    }
+    Ok(out)
+}
+
+/// A navmesh edit on mesh handle `mesh` (fanned out to any loaded sibling profiles
+/// of the same cooked navmesh asset): returns what `mesh` itself rebuilt.
 fn edit_mesh(
     world: u32,
     mesh: f64,
-    edit: impl FnOnce(&mut NavMesh) -> Vec<usize>,
+    edit: impl FnMut(&mut NavMesh) -> Vec<usize>,
 ) -> Result<NavRebuild, String> {
+    let primary = handle(mesh);
+    let siblings = sibling_handles(world, primary);
     let n = navs(world)?;
     let mut n = lock(&n);
-    match n.get_mut(handle(mesh)) {
-        Some(Nav::Mesh(m)) => {
-            let tiles = edit(m);
-            Ok(rebuild(tiles, m))
-        }
-        _ => Err(format!(
-            "{mesh} is not a navmesh (og.nav.load, og.nav.build)"
-        )),
-    }
+    apply_edit_with_siblings(&mut n, primary, &siblings, edit)
 }
 
 pub fn og_nav_carve(
@@ -104,7 +163,7 @@ pub fn og_nav_carve(
         let s = wire::decode::<Option<NavShape>>(desc, "shape")?
             .map(shape)
             .transpose()?;
-        edit_mesh(world, mesh, |m| m.carve(id, s))
+        edit_mesh(world, mesh, |m| m.carve(id, s.clone()))
     })()
 }
 
@@ -124,7 +183,7 @@ pub fn og_nav_set_area(
             }
             None => None,
         };
-        edit_mesh(world, mesh, |m| m.set_area(id, a))
+        edit_mesh(world, mesh, |m| m.set_area(id, a.clone()))
     })()
 }
 
@@ -407,10 +466,11 @@ fn link_desc(d: NavLinkDesc) -> og_ai::nav::Link {
         open: d.open,
         duration: d.duration.max(0.0),
         game: d.game,
+        area: d.area.min(63) as u8,
     }
 }
 
-/// og.NavLinkReached joins the world (a lazy record) once a mesh has a link.
+/// og.NavLinkReached / Completed / Aborted join the world (lazy records) once a mesh has a link.
 fn links_used(world: u32) -> Result<(), String> {
     let eng = engine(world)?;
     crate::engine::lazy::ensure(
@@ -431,33 +491,51 @@ pub fn og_nav_set_link(
         if l.is_some() {
             links_used(world)?;
         }
+        let primary = handle(mesh);
+        let siblings = sibling_handles(world, primary);
         let n = navs(world)?;
         let mut n = lock(&n);
-        match n.get_mut(handle(mesh)) {
-            Some(Nav::Mesh(m)) => Ok(m.set_link(id, l)),
-            _ => Err(format!(
-                "{mesh} is not a navmesh (og.nav.load, og.nav.build)"
-            )),
+        let res = match n.get_mut(primary) {
+            Some(Nav::Mesh(m)) => m.set_link(id, l.clone()),
+            _ => {
+                return Err(format!(
+                    "{mesh} is not a navmesh (og.nav.load, og.nav.build)"
+                ));
+            }
+        };
+        for sib in siblings {
+            if let Some(Nav::Mesh(m)) = n.get_mut(sib) {
+                let _ = m.set_link(id, l.clone());
+            }
         }
+        Ok(res)
     })()
 }
 
 pub fn og_nav_set_link_open(world: u32, mesh: f64, id: u32, open: bool) -> Result<(), String> {
     (|| {
+        let primary = handle(mesh);
+        let siblings = sibling_handles(world, primary);
         let n = navs(world)?;
         let mut n = lock(&n);
-        match n.get_mut(handle(mesh)) {
+        match n.get_mut(primary) {
             Some(Nav::Mesh(m)) => {
-                if m.set_link_open(id, open) {
-                    Ok(())
-                } else {
-                    Err(format!("navmesh {mesh} has no link {id}"))
+                if !m.set_link_open(id, open) {
+                    return Err(format!("navmesh {mesh} has no link {id}"));
                 }
             }
-            _ => Err(format!(
-                "{mesh} is not a navmesh (og.nav.load, og.nav.build)"
-            )),
+            _ => {
+                return Err(format!(
+                    "{mesh} is not a navmesh (og.nav.load, og.nav.build)"
+                ));
+            }
         }
+        for sib in siblings {
+            if let Some(Nav::Mesh(m)) = n.get_mut(sib) {
+                let _ = m.set_link_open(id, open);
+            }
+        }
+        Ok(())
     })()
 }
 
@@ -466,6 +544,15 @@ pub fn og_nav_finish_link(world: u32, entity: f64) -> bool {
         m.nav
             .as_ref()
             .is_some_and(|n| n.finish_link(Entity::from_bits(handle(entity))))
+    })
+    .unwrap_or(false)
+}
+
+pub fn og_nav_cancel_link(world: u32, entity: f64) -> bool {
+    crate::bind::agents::with(world, |m| {
+        m.nav
+            .as_ref()
+            .is_some_and(|n| n.cancel_link(Entity::from_bits(handle(entity))))
     })
     .unwrap_or(false)
 }
@@ -625,7 +712,74 @@ fn mesh_info(h: u64, m: &NavMesh) -> NavMeshInfo {
         max,
         cell_size: m.meta.params.cell_size,
         profile: String::new(),
+        agent_radius: m.meta.params.agent_radius,
+        agent_height: m.meta.params.agent_height,
+        agent_climb: m.meta.params.agent_climb,
+        max_slope: m.meta.params.max_slope,
+        profiles: Vec::new(),
     }
+}
+
+pub fn og_nav_profiles(world: u32, path: String) -> Result<Vec<String>, String> {
+    engine(world).and_then(|eng| {
+        let id = og_bundle::runtime::asset_id(&path).to_string();
+        let assets = eng.assets.borrow();
+        let (bytes, bundle) = assets.blob(&id)?;
+        bundle
+            .navmesh_profiles(&id, bytes.bytes())
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// Selects the smallest navmesh profile whose `agent_radius >= radius`,
+/// falling back to the largest profile when `radius` exceeds every profile.
+/// Returns `None` for an empty profile list or when the chosen profile is unnamed (`""`).
+fn select_profile_for_radius(profiles: &[(f32, String)], radius: f32) -> Option<String> {
+    let mut best_fit: Option<(f32, &str)> = None;
+    let mut largest: Option<(f32, &str)> = None;
+    for (r, name) in profiles {
+        if *r >= radius && best_fit.is_none_or(|(br, _)| *r < br) {
+            best_fit = Some((*r, name.as_str()));
+        }
+        if largest.is_none_or(|(lr, _)| *r > lr) {
+            largest = Some((*r, name.as_str()));
+        }
+    }
+    best_fit
+        .or(largest)
+        .map(|(_, n)| n.to_owned())
+        .filter(|n| !n.is_empty())
+}
+
+pub fn og_nav_load_for_radius(
+    world: u32,
+    path: String,
+    radius: f32,
+) -> Result<crate::host::wire::NavMeshInfo, String> {
+    let chosen = engine(world).and_then(|eng| {
+        let id = og_bundle::runtime::asset_id(&path).to_string();
+        let assets = eng.assets.borrow();
+        let (bytes, bundle) = assets.blob(&id)?;
+        let names = bundle
+            .navmesh_profiles(&id, bytes.bytes())
+            .map_err(|e| e.to_string())?;
+        if names.is_empty() {
+            return Ok(None);
+        }
+        let mut profiles = Vec::with_capacity(names.len());
+        for name in &names {
+            let Some(pbytes) = bundle
+                .navmesh_profile(&id, bytes.bytes(), name)
+                .map_err(|e| e.to_string())?
+            else {
+                continue;
+            };
+            let (field, _) = bundle.navmesh(&id, pbytes).map_err(|e| e.to_string())?;
+            profiles.push((field.params.agent_radius, name.clone()));
+        }
+        Ok(select_profile_for_radius(&profiles, radius))
+    })?;
+    og_nav_load(world, path, chosen)
 }
 
 pub fn og_nav_load(
@@ -636,7 +790,7 @@ pub fn og_nav_load(
     engine(world).and_then(|eng| {
         let id = og_bundle::runtime::asset_id(&path).to_string();
         let want = profile.unwrap_or_default();
-        let (field, tiles, areas, links, profile, owner) = {
+        let (field, tiles, areas, links, profile, all_profiles, owner) = {
             let assets = eng.assets.borrow();
             let owner = assets.source(&id, None).ok();
             let (bytes, bundle) = assets.blob(&id)?;
@@ -668,11 +822,11 @@ pub fn og_nav_load(
                 .navmesh_links(&id, bytes)
                 .map_err(|e| e.to_string())?;
             let profile = if want.is_empty() {
-                names.into_iter().next().unwrap_or_default()
+                names.first().cloned().unwrap_or_default()
             } else {
                 want
             };
-            (field, tiles, areas, links, profile, owner)
+            (field, tiles, areas, links, profile, names, owner)
         };
         let mesh = NavMesh::from_tiles_with_areas(field, tiles, areas)
             .ok_or_else(|| {
@@ -691,7 +845,9 @@ pub fn og_nav_load(
         let mut info = mesh_info(0, &mesh);
         info.mesh = n.insert(Nav::Mesh(Box::new(mesh)));
         info.profile = profile;
+        info.profiles = all_profiles;
         drop(n);
+        register_nav_handle(&eng, &id, info.mesh);
         if let Some(b) = owner {
             eng.modules
                 .agents
@@ -703,13 +859,19 @@ pub fn og_nav_load(
     })
 }
 
-/// Loads a cooked navmesh's default profile once per engine asset id for scene
-/// and prefab `Navigation` column bindings, sharing the handle across agents.
+/// Loads a cooked navmesh profile (`asset` or `asset#profile`) once per
+/// `(asset_id, profile)` key for scene and prefab `Navigation` column bindings,
+/// sharing the handle across agents.
 pub(crate) fn bind_navmesh(eng: &Engine, world: &mut World, path: &str) -> Result<u64, String> {
-    let id = og_bundle::runtime::asset_id(path).to_string();
+    let (raw_path, want_profile) = match path.split_once('#') {
+        Some((p, prof)) => (p, prof),
+        None => (path, ""),
+    };
+    let id = og_bundle::runtime::asset_id(raw_path).to_string();
+    let cache_key = format!("{id}#{want_profile}");
     {
         let agents = eng.modules.agents.borrow();
-        if let Some(&h) = agents.nav_assets.get(&id)
+        if let Some(&h) = agents.nav_assets.get(&cache_key)
             && lock(&agents.navs).get(h).is_some()
         {
             return Ok(h);
@@ -720,9 +882,15 @@ pub(crate) fn bind_navmesh(eng: &Engine, world: &mut World, path: &str) -> Resul
         let owner = assets.source(&id, None).ok();
         let (bytes, bundle) = assets.blob(&id)?;
         let bytes = bundle
-            .navmesh_profile(&id, bytes.bytes(), "")
+            .navmesh_profile(&id, bytes.bytes(), want_profile)
             .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("{id} has no default navmesh profile"))?;
+            .ok_or_else(|| {
+                if want_profile.is_empty() {
+                    format!("{id} has no default navmesh profile")
+                } else {
+                    format!("{id} has no navmesh profile '{want_profile}'")
+                }
+            })?;
         let (field, tiles) = bundle.navmesh(&id, bytes).map_err(|e| e.to_string())?;
         let areas = bundle
             .navmesh_areas(&id, bytes)
@@ -744,12 +912,16 @@ pub(crate) fn bind_navmesh(eng: &Engine, world: &mut World, path: &str) -> Resul
             <og_ai::nav::NavLinkReached as og_core::Reflect>::NAME,
         )?;
     }
-    let mut agents = eng.modules.agents.borrow_mut();
-    let h = lock(&agents.navs).insert(Nav::Mesh(Box::new(mesh)));
-    agents.nav_assets.insert(id, h);
-    if let Some(b) = owner {
-        agents.nav_bundles.insert(h, b);
-    }
+    let h = {
+        let mut agents = eng.modules.agents.borrow_mut();
+        let h = lock(&agents.navs).insert(Nav::Mesh(Box::new(mesh)));
+        agents.nav_assets.insert(cache_key, h);
+        if let Some(b) = owner {
+            agents.nav_bundles.insert(h, b);
+        }
+        h
+    };
+    register_nav_handle(eng, &id, h);
     Ok(h)
 }
 
@@ -816,17 +988,7 @@ pub fn og_nav_set_obstacle(
             min: b.min,
             max: b.max,
         });
-        let n = navs(world)?;
-        let mut n = lock(&n);
-        match n.get_mut(handle(mesh)) {
-            Some(Nav::Mesh(m)) => {
-                let tiles = m.set_obstacle(id, o);
-                Ok(rebuild(tiles, m))
-            }
-            _ => Err(format!(
-                "{mesh} is not a navmesh (og.nav.load, og.nav.build)"
-            )),
-        }
+        edit_mesh(world, mesh, |m| m.set_obstacle(id, o))
     })()
 }
 
@@ -910,4 +1072,157 @@ pub(crate) fn enable_crowds(w: &mut World) -> og_core::Result<()> {
 
 pub(crate) fn enable_links(w: &mut World) -> og_core::Result<()> {
     og_ai::nav::enable_links(w)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_ai::nav::{Filter, Link, LinkKind};
+
+    #[test]
+    fn select_profile_picks_smallest_fit_and_falls_back_to_largest() {
+        let profiles = vec![
+            (0.35_f32, "human".to_owned()),
+            (1.20_f32, "boss".to_owned()),
+            (0.75_f32, "ogre".to_owned()),
+        ];
+        assert_eq!(
+            select_profile_for_radius(&profiles, 0.20).as_deref(),
+            Some("human")
+        );
+        assert_eq!(
+            select_profile_for_radius(&profiles, 0.35).as_deref(),
+            Some("human")
+        );
+        assert_eq!(
+            select_profile_for_radius(&profiles, 0.50).as_deref(),
+            Some("ogre")
+        );
+        assert_eq!(
+            select_profile_for_radius(&profiles, 1.10).as_deref(),
+            Some("boss")
+        );
+        assert_eq!(
+            select_profile_for_radius(&profiles, 2.50).as_deref(),
+            Some("boss")
+        );
+        assert_eq!(select_profile_for_radius(&[], 0.4), None);
+        assert_eq!(select_profile_for_radius(&[(0.4, String::new())], 0.3), None);
+    }
+
+    #[test]
+    fn sibling_profiles_fan_out_dynamic_obstacles_and_links() {
+        let mut modules = crate::bind::agents::Modules::default();
+        let make_mesh = |radius: f32| {
+            let params = NavParams {
+                cell_size: 0.25,
+                agent_radius: radius,
+                agent_height: 2.0,
+                tile_size: 16,
+                ..NavParams::default()
+            };
+            NavMesh::build_flat(params, Vec3::ZERO, 32, 32, |x, z| {
+                x == 0 || z == 0 || x == 31 || z == 31
+            })
+        };
+
+        let (h_small, h_large) = {
+            let mut n = lock(&modules.navs);
+            let s = n.insert(Nav::Mesh(Box::new(make_mesh(0.35))));
+            let l = n.insert(Nav::Mesh(Box::new(make_mesh(0.85))));
+            (s, l)
+        };
+        register_nav_handle_in(&mut modules, "nav/arena", h_small);
+        register_nav_handle_in(&mut modules, "nav/arena", h_large);
+
+        assert_eq!(sibling_handles_in(&modules, h_small), vec![h_large]);
+        assert_eq!(sibling_handles_in(&modules, h_large), vec![h_small]);
+
+        // Fan-out a full-width blocking wall obstacle across both profiles.
+        let siblings = sibling_handles_in(&modules, h_small);
+        {
+            let mut n = lock(&modules.navs);
+            let wall = Some(Obstacle {
+                min: Vec3::new(3.5, -1.0, 0.0),
+                max: Vec3::new(4.5, 3.0, 8.0),
+            });
+            apply_edit_with_siblings(&mut n, h_small, &siblings, |m| m.set_obstacle(1, wall))
+                .expect("wall edit should succeed");
+
+            let extent = Vec3::new(2.0, 2.0, 2.0);
+            for h in [h_small, h_large] {
+                let Some(Nav::Mesh(m)) = n.get(h) else {
+                    panic!("missing mesh {h}");
+                };
+                let p = m
+                    .find_path_filtered(
+                        Vec3::new(1.5, 0.0, 4.0),
+                        Vec3::new(6.5, 0.0, 4.0),
+                        extent,
+                        &Filter::default(),
+                    )
+                    .expect("start should be on navmesh");
+                assert!(
+                    !p.complete,
+                    "blocking wall should disconnect path on sibling handle {h}"
+                );
+            }
+
+            // Add a door link bridging the wall on both profiles, then toggle open -> false -> true.
+            let door = Link {
+                start: Vec3::new(2.5, 0.0, 4.0),
+                end: Vec3::new(5.5, 0.0, 4.0),
+                kind: LinkKind::Door,
+                bidirectional: true,
+                cost: 1.0,
+                open: true,
+                duration: 0.0,
+                game: false,
+                area: 0,
+            };
+            for h in [h_small, h_large] {
+                let Some(Nav::Mesh(m)) = n.get_mut(h) else {
+                    panic!("missing mesh {h}");
+                };
+                assert!(m.set_link(10, Some(door.clone())));
+            }
+            for h in [h_small, h_large] {
+                let Some(Nav::Mesh(m)) = n.get(h) else {
+                    panic!("missing mesh {h}");
+                };
+                let p = m
+                    .find_path_filtered(
+                        Vec3::new(1.5, 0.0, 4.0),
+                        Vec3::new(6.5, 0.0, 4.0),
+                        extent,
+                        &Filter::default(),
+                    )
+                    .expect("start should be on navmesh");
+                assert!(p.complete, "open door link should bridge wall on handle {h}");
+            }
+            for h in [h_small, h_large] {
+                let Some(Nav::Mesh(m)) = n.get_mut(h) else {
+                    panic!("missing mesh {h}");
+                };
+                assert!(m.set_link_open(10, false));
+            }
+            for h in [h_small, h_large] {
+                let Some(Nav::Mesh(m)) = n.get(h) else {
+                    panic!("missing mesh {h}");
+                };
+                let p = m
+                    .find_path_filtered(
+                        Vec3::new(1.5, 0.0, 4.0),
+                        Vec3::new(6.5, 0.0, 4.0),
+                        extent,
+                        &Filter::default(),
+                    )
+                    .expect("start should be on navmesh");
+                assert!(
+                    !p.complete,
+                    "closed door link should block path on handle {h}"
+                );
+            }
+        }
+    }
 }

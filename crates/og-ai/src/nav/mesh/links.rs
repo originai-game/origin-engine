@@ -52,6 +52,8 @@ pub struct Link {
     pub duration: f32,
     /// The game moves the agent across and says when it is over.
     pub game: bool,
+    /// NavMesh area id (`0..=63`) respected by `og.NavFilter` (`excluded` & `areaCosts`).
+    pub area: u8,
 }
 
 impl Link {
@@ -82,11 +84,12 @@ impl Link {
         out.push(
             u8::from(self.bidirectional) | u8::from(self.open) << 1 | u8::from(self.game) << 2,
         );
+        out.push(self.area);
     }
 
     /// Reads one link off the front of `b`.
     pub fn read(b: &mut &[u8]) -> Option<Link> {
-        if b.len() < 34 {
+        if b.len() < 35 {
             return None;
         }
         let f = |i: usize| f32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap());
@@ -100,8 +103,9 @@ impl Link {
             bidirectional: flags & 1 != 0,
             open: flags & 2 != 0,
             game: flags & 4 != 0,
+            area: b[34],
         };
-        *b = &b[34..];
+        *b = &b[35..];
         Some(l)
     }
 }

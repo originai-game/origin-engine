@@ -347,6 +347,7 @@ fn scene_triangles(
                             .and_then(serde_json::Value::as_bool)
                             .unwrap_or(false),
                         game: false,
+                        area: 0,
                     },
                 ));
             }
@@ -595,6 +596,7 @@ fn links(input: &[input::Link]) -> Result<Vec<(u32, og_ai::nav::Link)>, CookErro
                     duration: link.duration.unwrap_or(0.0).max(0.0),
                     open: link.open.unwrap_or(true),
                     game: matches!(link.traverse, Some(input::Traverse::Game)),
+                    area: link.area.unwrap_or(0).min(63),
                 },
             ))
         })
@@ -617,14 +619,13 @@ pub(crate) fn cook_navmesh(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
     }
     areas_list.extend(areas(&input.areas));
     let areas = areas_list;
-    let mut links = links(&input.links)?;
-    for (id, l) in &prepared.doors {
-        if links.iter().any(|(i, _)| i == id) {
+    let authored_links = links(&input.links)?;
+    for (id, _) in &prepared.doors {
+        if authored_links.iter().any(|(i, _)| i == id) {
             return Err(prepared.error(format!(
                 "link id {id} is a link line's and a door's in its scene"
             )));
         }
-        links.push((*id, l.clone()));
     }
     let mut profiles = Vec::new();
     let mut names = BTreeSet::new();
@@ -669,9 +670,21 @@ pub(crate) fn cook_navmesh(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
             max_error: input.max_error.unwrap_or(1.3),
         };
         let baked_grid = og_ai::nav::bake::bake(&tris, &params, bounds).map_err(CookError)?;
+        // Scale cooked og.Door link endpoints outward per profile so wider agents land
+        // outside the eroded doorway border cleanly.
+        let half_span = (params.agent_radius + 0.35).max(0.6);
+        let mut profile_links = authored_links.clone();
+        for (id, door) in &prepared.doors {
+            let mut l = door.clone();
+            let mid = (l.start + l.end) * 0.5;
+            let dir = (l.end - l.start).normalize_or(Vec3::Z);
+            l.start = mid - dir * half_span;
+            l.end = mid + dir * half_span;
+            profile_links.push((*id, l));
+        }
         let mut own = Vec::new();
         let (w, polys, tiles) =
-            navmesh_blob(&baked_grid, &params, &areas, &links, stamp, &mut own)?;
+            navmesh_blob(&baked_grid, &params, &areas, &profile_links, stamp, &mut own)?;
         baked.push((*name, baked_grid.meta, w, polys, tiles, own));
     }
     let (_, meta, mut w, polys, tiles, own) = baked.remove(0);

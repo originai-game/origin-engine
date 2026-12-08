@@ -31,6 +31,8 @@ pub struct Neighbour {
     /// The solving agent's share of avoiding it: its own weight against
     /// another crowd agent, 1 against one that does not avoid.
     pub share: f32,
+    /// The neighbour's entity seed for symmetric margin inflation.
+    pub seed: u64,
 }
 
 /// What one agent solves for.
@@ -39,6 +41,9 @@ pub struct Agent {
     pub position: Vec2,
     pub velocity: Vec2,
     pub radius: f32,
+    /// Clearance radius kept from navmesh boundary walls (smaller than `radius`
+    /// on Recast navmeshes whose borders are already eroded by `agent_radius`).
+    pub wall_radius: f32,
     /// The velocity it wants (its path's, steering's).
     pub preferred: Vec2,
     pub max_speed: f32,
@@ -75,6 +80,7 @@ fn normalize(a: Vec2) -> Vec2 {
 pub fn velocity(agent: &Agent, walls: &[(Vec2, Vec2)], neighbours: &[Neighbour], dt: f32) -> Vec2 {
     let agent = &Agent {
         radius: agent.radius * (1.0 + margin(agent.seed)),
+        wall_radius: agent.wall_radius.max(0.0),
         ..*agent
     };
     let mut lines: Vec<Line> = Vec::with_capacity(walls.len() + neighbours.len());
@@ -91,7 +97,7 @@ pub fn velocity(agent: &Agent, walls: &[(Vec2, Vec2)], neighbours: &[Neighbour],
             } else {
                 (a, b)
             };
-            let r = agent.radius;
+            let r = agent.wall_radius;
             let (rel1, rel2) = (a - agent.position, b - agent.position);
             let covered = lines.iter().any(|l| {
                 det(rel1 * inv - l.point, l.direction) - inv * r >= -EPSILON
@@ -112,7 +118,7 @@ pub fn velocity(agent: &Agent, walls: &[(Vec2, Vec2)], neighbours: &[Neighbour],
                 agent,
                 n.position - agent.position,
                 agent.velocity - n.velocity,
-                agent.radius + n.radius,
+                agent.radius + n.radius * (1.0 + margin(n.seed)),
                 n.share,
                 agent.horizon,
                 inv_dt,
@@ -125,7 +131,10 @@ pub fn velocity(agent: &Agent, walls: &[(Vec2, Vec2)], neighbours: &[Neighbour],
     let mut result = Vec2::ZERO;
     let fail = program2(&lines, max, agent.preferred, false, &mut result);
     if fail < lines.len() {
-        program3(&lines, hard, fail, max, &mut result);
+        // When `fail < hard`, conflicting wall lines (e.g. acute corners or narrow
+        // doorways) are themselves infeasible; cap hard lines to `fail` so program3
+        // finds the least-violating escape velocity instead of freezing at zero.
+        program3(&lines, hard.min(fail), fail, max, &mut result);
     }
     result
 }
@@ -265,14 +274,26 @@ fn pair_line(
         let w_len_sq = abs_sq(w);
         let d1 = dot(w, p);
         if d1 < 0.0 && d1 * d1 > r_sq * w_len_sq {
-            // Onto the cut-off circle.
+            // Onto the cut-off circle. When approaching nearly head-on (collinear `p` and `w`),
+            // apply a smooth deterministic right-hand tilt so symmetric agents pass laterally
+            // instead of braking/bouncing along the connecting line forever.
             let w_len = w_len_sq.sqrt();
-            let unit = if w_len > 0.0 { w / w_len } else { Vec2::ZERO };
+            let mut unit = if w_len > 0.0 { w / w_len } else { Vec2::ZERO };
+            if w_len > 0.0 {
+                let dist = dist_sq.sqrt();
+                let sin_abs = det(p, w).abs() / (dist * w_len);
+                if sin_abs < 0.15 {
+                    let k = 0.08 * (1.0 - sin_abs / 0.15);
+                    unit = normalize(unit + Vec2::new(unit.y, -unit.x) * k);
+                }
+            }
             (Vec2::new(unit.y, -unit.x), unit * (r * inv_tau - w_len))
         } else {
-            // Onto a leg of the cone.
+            // Onto a leg of the cone, with a mild right-hand passing bias when
+            // agents meet nearly head-on to prevent symmetric hallway hesitation.
             let leg = (dist_sq - r_sq).sqrt();
-            let dir = if det(p, w) > 0.0 {
+            let bias = -0.05 * dist_sq.sqrt() * w_len_sq.sqrt();
+            let dir = if det(p, w) >= bias {
                 Vec2::new(p.x * leg - p.y * r, p.x * r + p.y * leg) / dist_sq
             } else {
                 -Vec2::new(p.x * leg + p.y * r, -p.x * r + p.y * leg) / dist_sq

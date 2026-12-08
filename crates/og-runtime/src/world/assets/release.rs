@@ -1101,6 +1101,14 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
         let mut agents = eng.modules.agents.borrow_mut();
         for &h in &ba.nav_handles {
             agents.nav_bundles.remove(&h);
+            if let Some(asset) = agents.nav_handle_asset.remove(&h)
+                && let Some(sibs) = agents.nav_asset_siblings.get_mut(&asset)
+            {
+                sibs.retain(|&x| x != h);
+                if sibs.is_empty() {
+                    agents.nav_asset_siblings.remove(&asset);
+                }
+            }
         }
         agents.nav_assets.retain(|_, h| !ba.nav_handles.contains(h));
         for &h in &ba.behaviour_handles {

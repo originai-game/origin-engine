@@ -35,8 +35,9 @@ pub use mesh::{
     PathLink, PathScratch, Poly, PolyRef, Shape, SlicedPathQuery, SlicedStatus, Tile,
 };
 pub use system::{
-    Crowd, Nav, NavAgent, NavDesc, NavFilter, NavLinkReached, NavSystem, Navs, OFF_PATH,
-    PLANS_PER_TICK, Plan, Plane, Raycaster, STATUS_ARRIVED, STATUS_IDLE, STATUS_MOVING,
-    STATUS_ON_LINK, STATUS_PARTIAL, STATUS_UNREACHABLE, SYSTEM_NAME, SharedNavs, Steering,
-    Traverse, enable_crowds, enable_filters, enable_links, install, plan, plan_with_scratch,
+    Crowd, Nav, NavAgent, NavDesc, NavFilter, NavLinkAborted, NavLinkCompleted, NavLinkReached,
+    NavSystem, Navs, OFF_PATH, PLANS_PER_TICK, Plan, Plane, Raycaster, STATUS_ARRIVED, STATUS_IDLE,
+    STATUS_MOVING, STATUS_ON_LINK, STATUS_PARTIAL, STATUS_UNREACHABLE, SYSTEM_NAME, SharedNavs,
+    Steering, Traverse, enable_crowds, enable_filters, enable_links, install, plan,
+    plan_with_scratch,
 };

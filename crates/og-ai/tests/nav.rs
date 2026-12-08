@@ -136,3 +136,507 @@ fn two_hundred_agents_cross_a_256_grid_and_replay_identically_after_a_snapshot()
         "the restored world diverged"
     );
 }
+
+fn flat_navmesh_with_doorway(door_half_width: f32, agent_radius: f32) -> og_ai::nav::NavMesh {
+    let params = og_ai::nav::NavParams {
+        cell_size: 0.2,
+        agent_radius,
+        agent_height: 1.8,
+        tile_size: 32,
+        ..Default::default()
+    };
+    let origin = Vec3::new(-6.0, 0.0, -6.0);
+    let cs = params.cell_size;
+    let (w, d) = (60u32, 60u32);
+    // Wall along x = 0 with a doorway spanning [-door_half_width, +door_half_width] in z,
+    // already eroded by agent_radius as Recast does.
+    let rc = params.radius_cells();
+    og_ai::nav::NavMesh::build_flat(params, origin, w, d, |x, z| {
+        if x < rc || z < rc || x + rc >= w || z + rc >= d {
+            return true;
+        }
+        let wx = origin.x + (x as f32 + 0.5) * cs;
+        let wz = origin.z + (z as f32 + 0.5) * cs;
+        let in_wall = wx.abs() <= 0.3 + agent_radius;
+        let in_door = wz.abs() <= (door_half_width - agent_radius).max(0.0);
+        in_wall && !in_door
+    })
+}
+
+#[test]
+fn orca_narrow_doorway_and_head_on_corridor_avoid_deadlock() {
+    use og_ai::nav::system::Transform;
+    use og_ai::nav::{Crowd, NavSystem, enable_crowds};
+
+    // 1. Narrow doorway (~2.4 * r total width -> ~0.4*r remaining on eroded navmesh).
+    let r = 0.4f32;
+    let mesh = flat_navmesh_with_doorway(r * 1.6, r);
+    let mut navs = Navs::default();
+    let h = navs.insert(Nav::Mesh(Box::new(mesh)));
+    let navs = Arc::new(Mutex::new(navs));
+    let mut w = World::new(&WorldDesc {
+        tick_rate: 60,
+        seed: 11,
+    })
+    .unwrap();
+    let _sys: NavSystem = install(
+        &mut w,
+        navs,
+        NavDesc {
+            plane: Plane::Xz,
+            raycast: None,
+            plans_per_tick: 32,
+        },
+    )
+    .unwrap();
+    enable_crowds(&mut w).unwrap();
+
+    let e = w
+        .spawn((
+            Transform {
+                position: Vec3::new(-3.0, 0.0, 0.0),
+                ..Default::default()
+            },
+            NavAgent {
+                nav: h,
+                target: Vec3::new(3.0, 0.0, 0.0),
+                seeking: true,
+                radius: r,
+                speed: 3.5,
+                stop_distance: 0.25,
+                ..Default::default()
+            },
+            Crowd::default(),
+        ))
+        .unwrap();
+    for _ in 0..300 {
+        w.step().unwrap();
+    }
+    assert_eq!(
+        w.get::<NavAgent>(e).unwrap().status,
+        STATUS_ARRIVED,
+        "agent should pass through narrow doorway without wall-pinning deadlock (pos={:?})",
+        w.get::<Transform>(e).unwrap().position
+    );
+
+    // 2. Two agents swapping places head-on inside a narrow corridor (~3.2 * r wide).
+    let corr_params = og_ai::nav::NavParams {
+        cell_size: 0.2,
+        agent_radius: r,
+        agent_height: 1.8,
+        tile_size: 32,
+        ..Default::default()
+    };
+    let origin = Vec3::new(-5.0, 0.0, -3.0);
+    let cs = corr_params.cell_size;
+    let corr_mesh = og_ai::nav::NavMesh::build_flat(corr_params, origin, 50, 30, |x, z| {
+        let wx = origin.x + (x as f32 + 0.5) * cs;
+        let wz = origin.z + (z as f32 + 0.5) * cs;
+        wx < -4.2 || wx > 4.2 || wz.abs() > 0.75
+    });
+    let mut navs2 = Navs::default();
+    let h2 = navs2.insert(Nav::Mesh(Box::new(corr_mesh)));
+    let mut w2 = World::new(&WorldDesc {
+        tick_rate: 60,
+        seed: 12,
+    })
+    .unwrap();
+    install(
+        &mut w2,
+        Arc::new(Mutex::new(navs2)),
+        NavDesc {
+            plane: Plane::Xz,
+            raycast: None,
+            plans_per_tick: 32,
+        },
+    )
+    .unwrap();
+    enable_crowds(&mut w2).unwrap();
+
+    let a = w2
+        .spawn((
+            Transform {
+                position: Vec3::new(-3.0, 0.0, 0.0),
+                ..Default::default()
+            },
+            NavAgent {
+                nav: h2,
+                target: Vec3::new(3.0, 0.0, 0.0),
+                seeking: true,
+                radius: r,
+                speed: 3.0,
+                stop_distance: 0.3,
+                ..Default::default()
+            },
+            Crowd::default(),
+        ))
+        .unwrap();
+    let b = w2
+        .spawn((
+            Transform {
+                position: Vec3::new(3.0, 0.0, 0.0),
+                ..Default::default()
+            },
+            NavAgent {
+                nav: h2,
+                target: Vec3::new(-3.0, 0.0, 0.0),
+                seeking: true,
+                radius: r,
+                speed: 3.0,
+                stop_distance: 0.3,
+                ..Default::default()
+            },
+            Crowd::default(),
+        ))
+        .unwrap();
+    for _ in 0..480 {
+        w2.step().unwrap();
+    }
+    assert_eq!(
+        w2.get::<NavAgent>(a).unwrap().status,
+        STATUS_ARRIVED,
+        "head-on corridor agent A should pass and arrive (pos={:?})",
+        w2.get::<Transform>(a).unwrap().position
+    );
+    assert_eq!(
+        w2.get::<NavAgent>(b).unwrap().status,
+        STATUS_ARRIVED,
+        "head-on corridor agent B should pass and arrive (pos={:?})",
+        w2.get::<Transform>(b).unwrap().position
+    );
+}
+
+#[test]
+fn orca_idle_blocker_yields_and_vertical_floors_are_isolated() {
+    use og_ai::nav::system::Transform;
+    use og_ai::nav::{Crowd, enable_crowds};
+
+    // Open flat mesh.
+    let params = og_ai::nav::NavParams {
+        cell_size: 0.25,
+        agent_radius: 0.4,
+        agent_height: 1.8,
+        tile_size: 32,
+        ..Default::default()
+    };
+    let mesh = og_ai::nav::NavMesh::build_flat(params, Vec3::new(-6.0, 0.0, -6.0), 48, 48, |x, z| {
+        x < 2 || z < 2 || x >= 46 || z >= 46
+    });
+    let mut navs = Navs::default();
+    let h = navs.insert(Nav::Mesh(Box::new(mesh)));
+    let mut w = World::new(&WorldDesc {
+        tick_rate: 60,
+        seed: 13,
+    })
+    .unwrap();
+    install(
+        &mut w,
+        Arc::new(Mutex::new(navs)),
+        NavDesc {
+            plane: Plane::Xz,
+            raycast: None,
+            plans_per_tick: 32,
+        },
+    )
+    .unwrap();
+    enable_crowds(&mut w).unwrap();
+
+    // Idle crowd blocker standing at (0, 0, 0) yields as mover walks from (-3,0,0) -> (3,0,0).
+    let blocker = w
+        .spawn((
+            Transform {
+                position: Vec3::new(0.0, 0.0, 0.0),
+                ..Default::default()
+            },
+            NavAgent {
+                nav: h,
+                seeking: false,
+                radius: 0.4,
+                speed: 3.0,
+                ..Default::default()
+            },
+            Crowd::default(),
+        ))
+        .unwrap();
+    let mover = w
+        .spawn((
+            Transform {
+                position: Vec3::new(-3.0, 0.0, 0.0),
+                ..Default::default()
+            },
+            NavAgent {
+                nav: h,
+                target: Vec3::new(3.0, 0.0, 0.0),
+                seeking: true,
+                radius: 0.4,
+                speed: 3.0,
+                stop_distance: 0.25,
+                ..Default::default()
+            },
+            Crowd::default(),
+        ))
+        .unwrap();
+    let mut blocker_moved = false;
+    for _ in 0..240 {
+        w.step().unwrap();
+        if w.get::<Transform>(blocker).unwrap().position.length() > 0.05 {
+            blocker_moved = true;
+        }
+    }
+    assert!(blocker_moved, "idle crowd blocker should yield to oncoming mover");
+    assert_eq!(w.get::<NavAgent>(mover).unwrap().status, STATUS_ARRIVED);
+
+    // 3D vertical floor isolation: two free-space agents 3.5 m apart vertically do NOT deflect.
+    let mut w_vert = World::new(&WorldDesc {
+        tick_rate: 60,
+        seed: 14,
+    })
+    .unwrap();
+    install(
+        &mut w_vert,
+        Arc::new(Mutex::new(Navs::default())),
+        NavDesc {
+            plane: Plane::Xz,
+            raycast: None,
+            plans_per_tick: 32,
+        },
+    )
+    .unwrap();
+    enable_crowds(&mut w_vert).unwrap();
+
+    let low = w_vert
+        .spawn((
+            Transform {
+                position: Vec3::new(-2.0, 0.0, 0.0),
+                ..Default::default()
+            },
+            NavAgent {
+                nav: 0,
+                target: Vec3::new(2.0, 0.0, 0.0),
+                seeking: true,
+                radius: 0.5,
+                speed: 3.0,
+                ..Default::default()
+            },
+            Crowd::default(),
+        ))
+        .unwrap();
+    let high = w_vert
+        .spawn((
+            Transform {
+                position: Vec3::new(2.0, 3.5, 0.0),
+                ..Default::default()
+            },
+            NavAgent {
+                nav: 0,
+                target: Vec3::new(-2.0, 3.5, 0.0),
+                seeking: true,
+                radius: 0.5,
+                speed: 3.0,
+                ..Default::default()
+            },
+            Crowd::default(),
+        ))
+        .unwrap();
+    for _ in 0..120 {
+        w_vert.step().unwrap();
+        assert!(
+            w_vert.get::<Transform>(low).unwrap().position.z.abs() < 1e-4,
+            "lower-floor agent must not be deflected by upper-floor agent"
+        );
+        assert!(
+            w_vert.get::<Transform>(high).unwrap().position.z.abs() < 1e-4,
+            "upper-floor agent must not be deflected by lower-floor agent"
+        );
+    }
+}
+
+#[test]
+fn off_mesh_link_lifecycle_filter_cancel_and_snapshot_parity() {
+    use og_ai::nav::system::Transform;
+    use og_ai::nav::{
+        Link, LinkKind, NavFilter, NavLinkAborted, NavLinkCompleted, NavLinkReached,
+        STATUS_ON_LINK, enable_filters, enable_links,
+    };
+
+    let build_scene = |area: u8| {
+        let params = og_ai::nav::NavParams {
+            cell_size: 0.25,
+            agent_radius: 0.3,
+            agent_height: 1.8,
+            tile_size: 32,
+            ..Default::default()
+        };
+        // Two islands separated by an unwalkable chasm along x in [-1, 1].
+        let mut mesh =
+            og_ai::nav::NavMesh::build_flat(params, Vec3::new(-5.0, 0.0, -3.0), 40, 24, |x, z| {
+                let wx = -5.0 + (x as f32 + 0.5) * 0.25;
+                let wz = -3.0 + (z as f32 + 0.5) * 0.25;
+                wx < -4.2 || wx > 4.2 || wz.abs() > 2.2 || wx.abs() < 1.0
+            });
+        let linked = mesh.set_link(
+            7,
+            Some(Link {
+                start: Vec3::new(-1.5, 0.0, 0.0),
+                end: Vec3::new(1.5, 0.0, 0.0),
+                kind: LinkKind::Jump,
+                bidirectional: true,
+                cost: 0.0,
+                open: true,
+                duration: 0.5,
+                game: false,
+                area,
+            }),
+        );
+        assert!(linked, "both ends of jump link should snap to islands");
+        let mut navs = Navs::default();
+        let h = navs.insert(Nav::Mesh(Box::new(mesh)));
+        let mut w = World::new(&WorldDesc {
+            tick_rate: 60,
+            seed: 21,
+        })
+        .unwrap();
+        let sys = install(
+            &mut w,
+            Arc::new(Mutex::new(navs)),
+            NavDesc {
+                plane: Plane::Xz,
+                raycast: None,
+                plans_per_tick: 32,
+            },
+        )
+        .unwrap();
+        enable_links(&mut w).unwrap();
+        enable_filters(&mut w).unwrap();
+        (w, sys, h)
+    };
+
+    // 1. Complete crossing in reverse (end -> start): verifies Reached(reverse=true),
+    //    link_progress advancement, face_movement rotation, Completed, and snapshot parity!
+    let (mut w, _sys, h) = build_scene(3);
+    let e = w
+        .spawn((
+            Transform {
+                position: Vec3::new(3.0, 0.0, 0.0),
+                ..Default::default()
+            },
+            NavAgent {
+                nav: h,
+                target: Vec3::new(-3.0, 0.0, 0.0),
+                seeking: true,
+                speed: 4.0,
+                face_movement: true,
+                stop_distance: 0.25,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+
+    let mut saw_reached = false;
+    let mut saw_progress = false;
+    let mut saw_completed = false;
+    let mut mid_snap = None;
+    for t in 0..240 {
+        w.step().unwrap();
+        for ev in w.pending_events::<NavLinkReached>().unwrap() {
+            assert_eq!(ev.link, 7);
+            assert!(ev.reverse, "crossing from end to start must set reverse=true");
+            assert!((ev.duration - 0.5).abs() < 1e-4);
+            saw_reached = true;
+        }
+        for ev in w.pending_events::<NavLinkCompleted>().unwrap() {
+            assert_eq!(ev.link, 7);
+            assert!(ev.reverse);
+            saw_completed = true;
+        }
+        let ag = w.get::<NavAgent>(e).unwrap();
+        if ag.status == STATUS_ON_LINK && ag.link_progress > 0.2 && ag.link_progress < 0.8 {
+            assert_eq!(ag.active_link, 7);
+            assert_eq!(ag.active_link_kind, LinkKind::Jump as u32);
+            saw_progress = true;
+            if mid_snap.is_none() {
+                mid_snap = Some((t, w.snapshot()));
+            }
+        }
+    }
+    assert!(saw_reached && saw_progress && saw_completed);
+    assert_eq!(w.get::<NavAgent>(e).unwrap().status, STATUS_ARRIVED);
+
+    // Snapshot taken mid-crossing restores bit-identically (incl. reverse flag in CROSSING).
+    let (snap_tick, bytes) = mid_snap.expect("mid-crossing snapshot");
+    let end_hash = w.world_hash();
+    let (mut w_r, _, _) = build_scene(3);
+    w_r.restore(&bytes).unwrap();
+    for _ in (snap_tick + 1)..240 {
+        w_r.step().unwrap();
+    }
+    assert_eq!(w_r.world_hash(), end_hash);
+
+    // 2. cancelLink aborts mid-crossing and emits NavLinkAborted.
+    let (mut wc, sysc, hc) = build_scene(0);
+    let ec = wc
+        .spawn((
+            Transform {
+                position: Vec3::new(-3.0, 0.0, 0.0),
+                ..Default::default()
+            },
+            NavAgent {
+                nav: hc,
+                target: Vec3::new(3.0, 0.0, 0.0),
+                seeking: true,
+                speed: 4.0,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    let mut cancelled = false;
+    let mut saw_aborted = false;
+    for _ in 0..120 {
+        wc.step().unwrap();
+        if !cancelled && wc.get::<NavAgent>(ec).unwrap().status == STATUS_ON_LINK {
+            assert!(sysc.cancel_link(ec));
+            cancelled = true;
+        }
+        if wc.pending_events::<NavLinkAborted>().unwrap().iter().any(|ev| ev.link == 7) {
+            saw_aborted = true;
+            break;
+        }
+    }
+    assert!(cancelled && saw_aborted, "cancel_link must emit NavLinkAborted");
+
+    // 3. NavFilter excluding link area 3 refuses to cross link 7.
+    let (mut wf, _, hf) = build_scene(3);
+    let mut excluded = og_core::List::new();
+    let _ = excluded.push(3);
+    let ef = wf
+        .spawn((
+            Transform {
+                position: Vec3::new(-3.0, 0.0, 0.0),
+                ..Default::default()
+            },
+            NavAgent {
+                nav: hf,
+                target: Vec3::new(3.0, 0.0, 0.0),
+                seeking: true,
+                speed: 4.0,
+                ..Default::default()
+            },
+            NavFilter {
+                area_costs: og_core::List::new(),
+                excluded,
+            },
+        ))
+        .unwrap();
+    for _ in 0..120 {
+        wf.step().unwrap();
+        assert_ne!(
+            wf.get::<NavAgent>(ef).unwrap().status,
+            STATUS_ON_LINK,
+            "excluded link area must not be crossed"
+        );
+    }
+    assert!(
+        wf.get::<Transform>(ef).unwrap().position.x < -0.5,
+        "agent must remain on west island when jump link area is excluded"
+    );
+}

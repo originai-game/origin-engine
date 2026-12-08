@@ -403,6 +403,21 @@ macro_rules! __og_host_bindings_simulation {
             ) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_nav_load(world, path, profile))
             }
+            fn og_nav_profiles(&self, world: u32, path: String) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_profiles(world, path))
+            }
+            fn og_nav_load_for_radius(
+                &self,
+                world: u32,
+                path: String,
+                radius: f64,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_load_for_radius(
+                    world,
+                    path,
+                    radius as f32,
+                ))
+            }
             fn og_nav_build(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_nav_build(world, desc.as_deref()))
             }
@@ -475,6 +490,9 @@ macro_rules! __og_host_bindings_simulation {
             }
             fn og_nav_finish_link(&self, world: u32, entity: f64) -> bool {
                 $crate::og_nav_finish_link(world, entity)
+            }
+            fn og_nav_cancel_link(&self, world: u32, entity: f64) -> bool {
+                $crate::og_nav_cancel_link(world, entity)
             }
             fn og_nav_nearest(
                 &self,

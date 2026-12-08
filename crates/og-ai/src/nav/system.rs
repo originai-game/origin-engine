@@ -69,13 +69,66 @@ pub struct NavLinkReached {
     pub end: Vec3,
     /// The game moves the agent across (`og.nav.finishLink` ends it).
     pub game: bool,
+    /// True when crossing from the link's `end` to its `start`.
+    pub reverse: bool,
+    /// Expected crossing duration in seconds.
+    #[reflect(unit = "s")]
+    pub duration: f32,
 }
 
-/// Registers `og.NavLinkReached` and grants og.nav its sends: what a host
-/// calls the first time a navmesh has an off-mesh link.
+/// Sent when an agent finishes crossing an off-mesh link and lands on the far side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
+#[reflect(name = "og.NavLinkCompleted")]
+pub struct NavLinkCompleted {
+    /// The agent.
+    pub agent: u64,
+    /// The navmesh.
+    pub mesh: u64,
+    /// The link's id.
+    pub link: u32,
+    /// Its kind: 0 jump, 1 ladder, 2 door, 3 teleport.
+    pub kind: u32,
+    /// Where the agent left the surface, and where it landed.
+    pub start: Vec3,
+    pub end: Vec3,
+    /// True when crossed from `end` to `start`.
+    pub reverse: bool,
+}
+
+/// Sent when an off-mesh link crossing is cancelled or interrupted before landing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
+#[reflect(name = "og.NavLinkAborted")]
+pub struct NavLinkAborted {
+    /// The agent.
+    pub agent: u64,
+    /// The navmesh.
+    pub mesh: u64,
+    /// The link's id.
+    pub link: u32,
+    /// Its kind: 0 jump, 1 ladder, 2 door, 3 teleport.
+    pub kind: u32,
+    /// Where the crossing started, and where it would have landed.
+    pub start: Vec3,
+    pub end: Vec3,
+    /// True when crossing from `end` to `start`.
+    pub reverse: bool,
+}
+
+/// Registers `og.NavLinkReached`, `og.NavLinkCompleted` and `og.NavLinkAborted`
+/// and grants og.nav their sends: what a host calls the first time a navmesh
+/// has an off-mesh link.
 pub fn enable_links(world: &mut World) -> Result<()> {
     world.register::<NavLinkReached>()?;
-    world.grant(SYSTEM_NAME, &[NavLinkReached::NAME])
+    world.register::<NavLinkCompleted>()?;
+    world.register::<NavLinkAborted>()?;
+    world.grant(
+        SYSTEM_NAME,
+        &[
+            NavLinkReached::NAME,
+            NavLinkCompleted::NAME,
+            NavLinkAborted::NAME,
+        ],
+    )
 }
 
 /// An agent part way across a link.
@@ -91,6 +144,10 @@ pub struct Traverse {
     /// The game moves it; `finished` once the game said it is over.
     pub game: bool,
     pub finished: bool,
+    /// True when crossing from the link's `end` to its `start`.
+    pub reverse: bool,
+    /// Set by `og.nav.cancelLink` to abort on the next tick.
+    pub cancelled: bool,
     /// The path corner the link starts at.
     pub corner: u32,
     /// The polygon it lands on.
@@ -189,6 +246,15 @@ pub struct NavAgent {
     pub remaining: f32,
     /// Paths planned so far (written by og.nav).
     pub plans: u32,
+    /// Id of the off-mesh link currently being crossed when `status == NAV_ON_LINK` (written by og.nav).
+    #[reflect(name = "activeLink")]
+    pub active_link: u32,
+    /// Kind of the active off-mesh link (0 jump, 1 ladder, 2 door, 3 teleport; written by og.nav).
+    #[reflect(name = "activeLinkKind")]
+    pub active_link_kind: u32,
+    /// Normalized crossing progress in 0..1 while `status == NAV_ON_LINK` (written by og.nav).
+    #[reflect(name = "linkProgress", min = 0, max = 1)]
+    pub link_progress: f32,
 }
 
 impl Default for NavAgent {
@@ -213,6 +279,9 @@ impl Default for NavAgent {
             waypoint: Vec3::ZERO,
             remaining: 0.0,
             plans: 0,
+            active_link: 0,
+            active_link_kind: 0,
+            link_progress: 0.0,
         }
     }
 }
@@ -654,6 +723,10 @@ pub struct PathState {
     pub links: Vec<PathLink>,
     /// The link it is crossing now.
     pub traverse: Option<Traverse>,
+    /// Consecutive ticks without meaningful progress while actively moving.
+    pub stuck_ticks: u32,
+    /// Last position where progress was observed (world space).
+    pub last_progress_pos: Vec3,
 }
 
 impl Default for PathState {
@@ -669,6 +742,8 @@ impl Default for PathState {
             status: 0,
             links: Vec::new(),
             traverse: None,
+            stuck_ticks: 0,
+            last_progress_pos: Vec3::ZERO,
         }
     }
 }
@@ -766,6 +841,31 @@ impl NavSystem {
             }
             _ => false,
         }
+    }
+
+    /// Cancels an active off-mesh link crossing (`og.nav.cancelLink`): emits
+    /// `og.NavLinkAborted` and re-snaps the agent to the surface on the next tick.
+    pub fn cancel_link(&self, e: Entity) -> bool {
+        let mut st = lock(&self.state);
+        match st
+            .paths
+            .get_mut(&e.to_bits())
+            .and_then(|p| p.traverse.as_mut())
+        {
+            Some(t) => {
+                t.cancelled = true;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Consecutive ticks an agent has made no progress while moving (for diagnostics / Seam 5).
+    pub fn stuck_ticks(&self, e: Entity) -> u32 {
+        lock(&self.state)
+            .paths
+            .get(&e.to_bits())
+            .map_or(0, |p| p.stuck_ticks)
     }
 
     /// Every agent's path now, by entity bits (the debug view's `nav`).

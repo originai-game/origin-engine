@@ -33,14 +33,25 @@ fn crowd_velocity(
     mesh: Option<(&NavMesh, PolyRef, Vec3)>,
     plane: Plane,
     dt: f32,
+    stuck_ticks: u32,
+    idle_or_arrived: bool,
 ) -> Vec2 {
     let row = &view.rows[i];
     let p = view.positions[i];
     let radius = row.agent.radius.max(0.0);
+    // Recast navmesh borders are already eroded by `mesh.meta.params.agent_radius`:
+    // subtracting it avoids double-counting wall clearance in narrow doorways.
+    let wall_radius = match mesh {
+        Some((m, _, _)) => (radius - m.meta.params.agent_radius).max(0.05),
+        None => radius,
+    };
+    let vertical_limit = mesh.map_or(2.0, |(m, _, _)| m.meta.params.agent_height.max(1.5));
     let k = c.neighbours.min(32) as usize;
     let mut neighbours = Vec::with_capacity(k);
+    let mut yield_pref = Vec2::ZERO;
+    let wants_idle_yield = idle_or_arrived && preferred.length_squared() < 1e-4 && speed > 0.0;
     if k > 0 {
-        for n in view.index.nearest([p.x, p.y, 0.0], k + 1) {
+        for n in view.index.nearest([p.x, p.y, 0.0], (k + 1).saturating_mul(2).min(64)) {
             let Some(&j) = view.at.get(&n.entity.to_bits()) else {
                 continue;
             };
@@ -48,22 +59,79 @@ fn crowd_velocity(
                 continue;
             }
             let other = &view.rows[j];
+            // 3D vertical floor isolation: agents on stacked floors do not avoid each other.
+            if (plane.height(row.pos) - plane.height(other.pos)).abs() > vertical_limit {
+                continue;
+            }
             let r = other.agent.radius.max(0.0);
             let reach = radius + r + c.horizon * (speed + other.agent.speed.max(0.0));
             if n.distance > f64::from(reach) || neighbours.len() == k {
                 continue;
             }
+            if wants_idle_yield
+                && other.agent.seeking
+                && matches!(other.agent.status, STATUS_MOVING | STATUS_PARTIAL)
+            {
+                let to_me = p - view.positions[j];
+                let dist = to_me.length();
+                let yield_reach = (radius + r) * 2.5;
+                if dist > 1e-4 && dist < yield_reach {
+                    let ov = view.velocities[j];
+                    let odir = if ov.length_squared() > 1e-2 {
+                        ov.normalize()
+                    } else {
+                        (plane.to_plane(other.agent.target) - view.positions[j])
+                            .normalize_or_zero()
+                    };
+                    if odir.length_squared() > 1e-4 && to_me.dot(odir) > 0.0 {
+                        let perp = Vec2::new(-odir.y, odir.x);
+                        let lat = to_me.dot(perp);
+                        if lat.abs() < (radius + r) * 1.3 {
+                            let side = if lat > 1e-3 { 1.0 } else { -1.0 };
+                            let strength = (1.0 - dist / yield_reach) * 0.6 * speed;
+                            yield_pref += perp * (side * strength);
+                        }
+                    }
+                }
+            }
+            let share = match other.crowd {
+                Some(oc) => {
+                    let ws = c.weight.clamp(0.0, 1.0);
+                    let wo = oc.weight.clamp(0.0, 1.0);
+                    let mut s = if ws + wo > 1e-6 {
+                        ws / (ws + wo)
+                    } else {
+                        0.5
+                    };
+                    // Idle/arrived doorway blockers yield smoothly to oncoming movers.
+                    if idle_or_arrived && other.agent.seeking {
+                        s = (s + 0.35).min(0.95);
+                    }
+                    // Stalled agents break symmetry deterministically by entity id.
+                    if stuck_ticks >= 30 && row.e.to_bits() > other.e.to_bits() {
+                        s = (s + 0.25).min(0.95);
+                    }
+                    s
+                }
+                None => 1.0,
+            };
             neighbours.push(crate::steer::orca::Neighbour {
                 position: view.positions[j],
                 velocity: view.velocities[j],
                 radius: r,
-                share: other.crowd.map_or(1.0, |_| c.weight.clamp(0.0, 1.0)),
+                share,
+                seed: other.e.to_bits(),
             });
         }
     }
+    let effective_preferred = if wants_idle_yield && yield_pref.length_squared() > 1e-6 {
+        yield_pref.clamp_length_max(speed)
+    } else {
+        preferred
+    };
     let walls: Vec<(Vec2, Vec2)> = match mesh {
         Some((m, poly, k)) if c.obstacle_horizon > 0.0 => m
-            .walls_near(poly, row.pos - k, radius + c.obstacle_horizon * speed)
+            .walls_near(poly, row.pos - k, wall_radius + c.obstacle_horizon * speed)
             .into_iter()
             .map(|(a, b)| {
                 (
@@ -79,7 +147,8 @@ fn crowd_velocity(
             position: p,
             velocity: view.velocities[i],
             radius,
-            preferred,
+            wall_radius,
+            preferred: effective_preferred,
             max_speed: speed,
             horizon: c.horizon,
             obstacle_horizon: c.obstacle_horizon,
@@ -89,6 +158,38 @@ fn crowd_velocity(
         &neighbours,
         dt,
     )
+}
+
+fn turn_toward(
+    have_q: og_core::glam::Quat,
+    v2: Vec2,
+    plane: Plane,
+    turn_speed: f32,
+    dt: f32,
+) -> og_core::glam::Quat {
+    let yaw = match plane {
+        Plane::Xz => og_core::facing::heading_of(v2.x, v2.y),
+        Plane::Xy => og_core::facing::heading_2d(v2),
+    };
+    let axis = match plane {
+        Plane::Xz => og_core::facing::UP,
+        Plane::Xy => og_core::facing::SPIN_2D,
+    };
+    let want = og_core::math::quat_from_axis_angle(axis, yaw);
+    let have = have_q.normalize();
+    let angle = 2.0 * og_core::math::acos(have.dot(want).abs().clamp(0.0, 1.0));
+    let max = turn_speed * dt;
+    if angle <= max || angle < 1e-5 {
+        want
+    } else {
+        // A yaw step about the plane's axis through og-core's
+        // deterministic math (glam's slerp uses the host's sinf and
+        // drifted an ulp between Windows and Linux): the current
+        // heading, turned towards `yaw` by at most `max`.
+        let heading = 2.0 * og_core::math::atan2(have.xyz().dot(axis), have.w);
+        let delta = og_core::math::wrap_angle(yaw - heading);
+        og_core::math::quat_from_axis_angle(axis, heading + delta.clamp(-max, max))
+    }
 }
 
 pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) -> Result<()> {
@@ -169,9 +270,16 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             .iter()
             .map(|r| plane.to_plane(r.vel.map_or(r.agent.velocity, |v| v.linear)))
             .collect();
+        // Exclude agents currently mid-traversal on an off-mesh link so jumpers/climbers
+        // do not ghost-block walking agents on the surface.
         let points = rows
             .iter()
             .zip(&positions)
+            .filter(|(r, _)| {
+                !paths
+                    .get(&r.e.to_bits())
+                    .is_some_and(|ps| ps.traverse.is_some())
+            })
             .map(|(r, p)| (r.e, [p.x, p.y, 0.0]))
             .collect();
         let index: BTreeMap<u64, usize> = rows
@@ -429,8 +537,10 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         }
     }
     *plan_cursor = next_cursor as u32;
-    // Links reached this tick, in agent order (og.NavLinkReached).
+    // Links reached, completed, and aborted this tick, in agent order.
     let mut reached: Vec<NavLinkReached> = Vec::new();
+    let mut completed: Vec<NavLinkCompleted> = Vec::new();
+    let mut aborted: Vec<NavLinkAborted> = Vec::new();
     let mut others: Vec<Vec2> = Vec::new();
     for (i, row) in rows.iter().enumerate() {
         let Row {
@@ -454,9 +564,51 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         let k2 = plane.to_plane(k);
         let ps = paths.entry(key).or_default();
         let nav = navs.get(agent.nav);
-        // Part way across a link: the crossing goes on whatever the agent is
-        // told, and nothing else moves it (the game, for a game crossing).
+        // Part way across a link: the crossing goes on unless cancelled/interrupted
+        // (and nothing else moves it; the game moves it for a `game` crossing).
         if let Some(mut tr) = ps.traverse {
+            let link_closed = !tr.game
+                && matches!(
+                    nav,
+                    Some(Nav::Mesh(m)) if m.off_mesh_link(tr.link).is_none_or(|l| !l.open)
+                );
+            let should_abort = tr.cancelled || !agent.seeking || !agent.drive || link_closed;
+            if should_abort {
+                ps.traverse = None;
+                ps.corners.clear();
+                ps.links.clear();
+                ps.stuck_ticks = 0;
+                ps.last_progress_pos = pos;
+                if let Some(Nav::Mesh(m)) = nav {
+                    ps.poly = locate(m, ps.poly, pos - k, agent.radius);
+                }
+                aborted.push(NavLinkAborted {
+                    agent: key,
+                    mesh: agent.nav,
+                    link: tr.link,
+                    kind: tr.kind as u32,
+                    start: tr.from,
+                    end: tr.to,
+                    reverse: tr.reverse,
+                });
+                agent.velocity = Vec3::ZERO;
+                agent.status = if agent.seeking {
+                    STATUS_MOVING
+                } else {
+                    STATUS_IDLE
+                };
+                agent.active_link = 0;
+                agent.active_link_kind = 0;
+                agent.link_progress = 0.0;
+                if let Some(mut v) = vel
+                    && v.linear != Vec3::ZERO
+                {
+                    v.linear = Vec3::ZERO;
+                    ctx.set(e, v)?;
+                }
+                ctx.set(e, agent)?;
+                continue;
+            }
             let over = if tr.game {
                 tr.finished
             } else {
@@ -480,13 +632,50 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                 ps.traverse = None;
                 ps.next = (tr.corner + 2).min(ps.corners.len().saturating_sub(1) as u32);
                 ps.poly = tr.land;
+                ps.stuck_ticks = 0;
+                ps.last_progress_pos = at;
                 agent.status = STATUS_MOVING;
+                agent.active_link = 0;
+                agent.active_link_kind = 0;
+                agent.link_progress = 0.0;
+                completed.push(NavLinkCompleted {
+                    agent: key,
+                    mesh: agent.nav,
+                    link: tr.link,
+                    kind: tr.kind as u32,
+                    start: tr.from,
+                    end: tr.to,
+                    reverse: tr.reverse,
+                });
             } else {
                 ps.traverse = Some(tr);
+                ps.stuck_ticks = 0;
+                ps.last_progress_pos = at;
                 agent.status = STATUS_ON_LINK;
+                agent.active_link = tr.link;
+                agent.active_link_kind = tr.kind as u32;
+                agent.link_progress = if tr.duration > 0.0 {
+                    (tr.elapsed / tr.duration).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
             }
+            let mut changed_t = false;
             if t.position != at {
                 t.position = at;
+                changed_t = true;
+            }
+            if agent.face_movement {
+                let travel = plane.to_plane(tr.to - tr.from);
+                if travel.length_squared() > 1e-4 {
+                    let q = turn_toward(t.quaternion, travel, plane, agent.turn_speed, dt);
+                    if q != t.quaternion {
+                        t.quaternion = q;
+                        changed_t = true;
+                    }
+                }
+            }
+            if changed_t {
                 ctx.set(e, t)?;
             }
             if let Some(mut v) = vel
@@ -498,6 +687,9 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             ctx.set(e, agent)?;
             continue;
         }
+        agent.active_link = 0;
+        agent.active_link_kind = 0;
+        agent.link_progress = 0.0;
         let mut status = if agent.seeking {
             STATUS_MOVING
         } else {
@@ -591,6 +783,8 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                                         duration,
                                         game: l.game,
                                         finished: false,
+                                        reverse: pl.reverse,
+                                        cancelled: false,
                                         corner: pl.corner,
                                         land,
                                     });
@@ -602,8 +796,13 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                                         start: a,
                                         end: b,
                                         game: l.game,
+                                        reverse: pl.reverse,
+                                        duration,
                                     });
                                     agent.status = STATUS_ON_LINK;
+                                    agent.active_link = pl.link;
+                                    agent.active_link_kind = l.kind as u32;
+                                    agent.link_progress = 0.0;
                                     agent.velocity = Vec3::ZERO;
                                     agent.waypoint = b;
                                     if let Some(mut v) = vel
@@ -766,8 +965,16 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             ctx.set(e, agent)?;
             continue;
         }
+        // Keep polygon reference fresh for physics-driven (`og.Velocity`) agents
+        // so `walls_near` always sees walls around the body's live position.
+        if vel.is_some()
+            && let Some(Nav::Mesh(m)) = nav
+        {
+            ps.poly = locate(m, ps.poly, pos - k, agent.radius);
+        }
         // Velocity and position.
         let speed_cap = agent.speed.max(0.0);
+        let idle_or_arrived = !agent.seeking || status == STATUS_ARRIVED;
         if let (Some(c), Some((velocities, index, at))) = (crowding, &crowd) {
             desired = crowd_velocity(
                 &CrowdView {
@@ -787,6 +994,8 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                 },
                 plane,
                 dt,
+                ps.stuck_ticks,
+                idle_or_arrived,
             );
         }
         v2 = steer::accelerate(
@@ -829,6 +1038,25 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                 }
             }
         }
+        // Persist progress/stuck tracking for deadlock recovery & Seam 5 diagnostics.
+        let check_pos = if vel.is_some() { pos } else { new_pos };
+        if agent.seeking && matches!(status, STATUS_MOVING | STATUS_PARTIAL) {
+            if ps.stuck_ticks == 0 && ps.last_progress_pos == Vec3::ZERO {
+                ps.last_progress_pos = check_pos;
+            }
+            if check_pos.distance(ps.last_progress_pos) > 0.15 {
+                ps.last_progress_pos = check_pos;
+                ps.stuck_ticks = 0;
+            } else {
+                ps.stuck_ticks = ps.stuck_ticks.saturating_add(1);
+                if ps.stuck_ticks > 0 && ps.stuck_ticks.is_multiple_of(60) {
+                    ps.age = u32::MAX;
+                }
+            }
+        } else {
+            ps.stuck_ticks = 0;
+            ps.last_progress_pos = check_pos;
+        }
         agent.velocity = plane.to_world(v2, 0.0);
         agent.status = status;
         let mut t = ctx.get::<Transform>(e)?;
@@ -836,29 +1064,7 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         t.position = new_pos;
         let mut changed_rot = false;
         if agent.face_movement && v2.length_squared() > 0.0025 {
-            let yaw = match plane {
-                Plane::Xz => og_core::facing::heading_of(v2.x, v2.y),
-                Plane::Xy => og_core::facing::heading_2d(v2),
-            };
-            let axis = match plane {
-                Plane::Xz => og_core::facing::UP,
-                Plane::Xy => og_core::facing::SPIN_2D,
-            };
-            let want = og_core::math::quat_from_axis_angle(axis, yaw);
-            let have = t.quaternion.normalize();
-            let angle = 2.0 * og_core::math::acos(have.dot(want).abs().clamp(0.0, 1.0));
-            let max = agent.turn_speed * dt;
-            let q = if angle <= max || angle < 1e-5 {
-                want
-            } else {
-                // A yaw step about the plane's axis through og-core's
-                // deterministic math (glam's slerp uses the host's sinf and
-                // drifted an ulp between Windows and Linux): the current
-                // heading, turned towards `yaw` by at most `max`.
-                let heading = 2.0 * og_core::math::atan2(have.xyz().dot(axis), have.w);
-                let delta = og_core::math::wrap_angle(yaw - heading);
-                og_core::math::quat_from_axis_angle(axis, heading + delta.clamp(-max, max))
-            };
+            let q = turn_toward(t.quaternion, v2, plane, agent.turn_speed, dt);
             changed_rot = q != t.quaternion;
             t.quaternion = q;
         }
@@ -870,6 +1076,16 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
     if !reached.is_empty() && ctx.id_by_name(NavLinkReached::NAME).is_ok() {
         for r in reached {
             ctx.send(r)?;
+        }
+    }
+    if !completed.is_empty() && ctx.id_by_name(NavLinkCompleted::NAME).is_ok() {
+        for c in completed {
+            ctx.send(c)?;
+        }
+    }
+    if !aborted.is_empty() && ctx.id_by_name(NavLinkAborted::NAME).is_ok() {
+        for a in aborted {
+            ctx.send(a)?;
         }
     }
     Ok(())

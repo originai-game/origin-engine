@@ -83,9 +83,17 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: "og.AiActionStopped",
         enable: |w, _| crate::bind::ai::enable_action_stopped(w),
     },
-    // G2-4: og.nav sends it once a navmesh has an off-mesh link.
+    // G2-4: og.nav sends them once a navmesh has an off-mesh link (TOGETHER).
     Lazy {
         name: "og.NavLinkReached",
+        enable: |w, _| crate::bind::nav::enable_links(w),
+    },
+    Lazy {
+        name: "og.NavLinkCompleted",
+        enable: |w, _| crate::bind::nav::enable_links(w),
+    },
+    Lazy {
+        name: "og.NavLinkAborted",
         enable: |w, _| crate::bind::nav::enable_links(w),
     },
     // G2-7: og.net sends them once a world runs lockstep in a room.
@@ -720,6 +728,7 @@ const COMBAT: [&str; 8] = [
 /// Lazy records registered together: naming one registers the rest.
 pub(crate) const TOGETHER: &[&[&str]] = &[
     &["og.TimeGroup", "og.TimeGroups"],
+    &["og.NavLinkReached", "og.NavLinkCompleted", "og.NavLinkAborted"],
     &[crate::world::origin::RESOURCE, crate::world::origin::EVENT],
     &crate::bind::story::RECORDS,
     &crate::present::feel::vcam::RECORDS,

@@ -163,7 +163,11 @@ pub(crate) fn ai_agent_fact(
         .ok()
         .filter(|n| n.seeking)
         .map(|n| n.target.to_array());
-    ai.agent_fact(e, target, 0).ok_or_else(|| {
+    let stuck_ticks = crate::bind::agents::with(engine_id, |m| {
+        m.nav.as_ref().map_or(0, |n| n.stuck_ticks(e))
+    })
+    .unwrap_or(0);
+    ai.agent_fact(e, target, stuck_ticks).ok_or_else(|| {
         format!("{entity_str} has not thought: it needs an og.AiAgent with a loaded behaviour")
     })
 }

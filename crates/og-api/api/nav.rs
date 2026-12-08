@@ -133,6 +133,17 @@ pub struct NavAgent {
     /// Paths planned so far (written by og.nav).
     #[og::readonly]
     pub plans: u32,
+    /// Id of the off-mesh link currently being crossed when status is NAV_ON_LINK (written by og.nav).
+    #[og::readonly]
+    pub activeLink: u32,
+    /// Kind of the active off-mesh link: 0 jump, 1 ladder, 2 door, 3 teleport (written by og.nav).
+    #[og::readonly]
+    pub activeLinkKind: u32,
+    /// Normalized crossing progress in 0..1 while status is NAV_ON_LINK (written by og.nav).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::readonly]
+    pub linkProgress: f32,
 }
 
 /// Steering behaviours an og.NavAgent adds to its path following, each by weight (0 is off): flee, wander, pursue, evade, separation from other agents and avoidance of colliders ahead (three physics rays).
@@ -316,6 +327,9 @@ pub struct NavLinkDesc {
     pub duration: f32,
     /// The game moves the agent across (an animation, a cutscene): og.nav holds it at the start until og.nav.finishLink, then lands it at the end.
     pub game: bool,
+    /// Navmesh area id (0 to 63) checked against og.NavFilter (excluded and areaCosts); 0 is ground.
+    #[og::max(63)]
+    pub area: u32,
 }
 
 /// An agent reached an off-mesh link and started across it (systems read it the tick after): play the jump or the climb here. With `game`, move it and call og.nav.finishLink when it is over.
@@ -339,6 +353,57 @@ pub struct NavLinkReached {
     pub end: Vector3,
     /// The game moves it across.
     pub game: bool,
+    /// True when crossing from the link's end to its start.
+    pub reverse: bool,
+    /// Expected crossing duration in seconds.
+    #[og::unit(s)]
+    pub duration: f32,
+}
+
+/// An agent finished crossing an off-mesh link and landed on the far side.
+#[og::event]
+pub struct NavLinkCompleted {
+    /// The agent.
+    pub agent: Entity,
+    /// The navmesh.
+    pub mesh: Navigation,
+    /// The link's id.
+    pub link: u32,
+    /// Its NavLinkKind, by index: 0 jump, 1 ladder, 2 door, 3 teleport.
+    pub kind: u32,
+    /// Where the agent left the surface.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    pub start: Vector3,
+    /// Where it landed.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    pub end: Vector3,
+    /// True when crossed from the link's end to its start.
+    pub reverse: bool,
+}
+
+/// An off-mesh link crossing was cancelled (og.nav.cancelLink) or interrupted (seeking/drive cleared or link closed) before landing.
+#[og::event]
+pub struct NavLinkAborted {
+    /// The agent.
+    pub agent: Entity,
+    /// The navmesh.
+    pub mesh: Navigation,
+    /// The link's id.
+    pub link: u32,
+    /// Its NavLinkKind, by index: 0 jump, 1 ladder, 2 door, 3 teleport.
+    pub kind: u32,
+    /// Where the crossing started.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    pub start: Vector3,
+    /// Where it would have landed.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    pub end: Vector3,
+    /// True when crossing from the link's end to its start.
+    pub reverse: bool,
 }
 
 /// What a NavShape is.
@@ -653,6 +718,20 @@ pub struct NavMeshInfo {
     pub cellSize: f32,
     /// The agent profile it was baked for (og.nav.load's profile); empty for a navmesh of one unnamed agent and for og.nav.build.
     pub profile: String,
+    /// Agent radius baked into this navmesh.
+    #[og::unit(m)]
+    pub agentRadius: f32,
+    /// Agent height baked into this navmesh.
+    #[og::unit(m)]
+    pub agentHeight: f32,
+    /// Maximum step-up climb baked into this navmesh.
+    #[og::unit(m)]
+    pub agentClimb: f32,
+    /// Maximum walkable slope angle in degrees.
+    #[og::unit(deg)]
+    pub maxSlope: f32,
+    /// All profile names present in the cooked navmesh asset (empty for og.nav.build).
+    pub profiles: List<String>,
 }
 
 /// What an obstacle change rebuilt.
@@ -775,6 +854,28 @@ pub fn load(
 ) -> Result<NavMeshInfo> {
 }
 
+/// Lists every agent profile baked into a cooked navmesh asset.
+#[og::returns("Refused for a path that is not a cooked navmesh.")]
+pub fn profiles(
+    /// The world.
+    world: World,
+    /// The canonical navmesh content ID.
+    path: String,
+) -> Result<List<String>> {
+}
+
+/// Loads the baked agent profile from a cooked navmesh that best fits `radius` (the smallest profile with agentRadius >= radius, or the largest available profile).
+#[og::returns("Refused for a path that is not a cooked navmesh.")]
+pub fn loadForRadius(
+    /// The world.
+    world: World,
+    /// The canonical navmesh content ID.
+    path: String,
+    /// Desired agent radius in metres.
+    radius: f32,
+) -> Result<NavMeshInfo> {
+}
+
 /// A navmesh over a flat floor with boxes carved out, built now: for procedural levels (a level with slopes and stairs is baked at cook time with og.nav.load).
 #[og::returns("Refused for an empty floor.")]
 pub fn build(
@@ -867,6 +968,16 @@ pub fn setLinkOpen(
 /// End a crossing the game moves (NavLinkDesc.game): the agent lands at the link's end as og.nav next runs and goes on along its path.
 #[og::returns("False when it is not crossing such a link.")]
 pub fn finishLink(
+    /// The world.
+    world: World,
+    /// The agent.
+    entity: Entity,
+) -> bool {
+}
+
+/// Cancel an active off-mesh link crossing: emits og.NavLinkAborted, re-snaps the agent to the surface on the next tick, and forces a re-plan.
+#[og::returns("False when the agent is not currently crossing a link.")]
+pub fn cancelLink(
     /// The world.
     world: World,
     /// The agent.

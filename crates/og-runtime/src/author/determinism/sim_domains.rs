@@ -125,12 +125,14 @@ pub fn ai_hash() -> u64 {
                     velocity: vel[j],
                     radius: 0.45,
                     share: 0.5,
+                    seed: (j as u64) + 1,
                 })
                 .collect();
             let agent = orca::Agent {
                 position: pos[i],
                 velocity: vel[i],
                 radius: 0.45,
+                wall_radius: 0.45,
                 preferred,
                 max_speed: 2.5,
                 horizon: 2.0,
