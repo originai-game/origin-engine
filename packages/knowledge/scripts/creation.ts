@@ -213,7 +213,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Towers, units and waves as data", use: ["table", "file:table"] },
       { need: "Shots, hits and health", use: ["combat", "og.systems.combat", "og.Projectile", "og.Health"] },
       POWERS,
-      { need: "Placing and selecting with a pointer", use: ["input", "og.Pointers", "createArea"] },
+      { need: "Placing and selecting with a pointer", use: ["input", "og.Pointers", "createDragDrop"] },
       { need: "Many units at once", use: ["og.Crowd", "og.CrowdAnimation"] },
       { need: "What each side sees", use: ["sight"] },
       FEEL, BEST,

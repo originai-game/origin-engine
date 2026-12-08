@@ -1,15 +1,12 @@
 // Ported from ui-sdk (vercel-labs/ui, Apache-2.0, third_party/ui-sdk/LICENSE):
-// packages/core/src/foundation/drag-and-drop/{reorder,transfer,auto-scroll}.ts,
-// direct-manipulation/{move,resize,area,spans,swipe-actions,repeat,hold}.ts,
-// number/{steps,scale}.ts and motion/sector.ts. og-ui carries a drag
-// itself (`draggable`, `dropTarget`, with the keys, `confirm` and `back`
-// carrying it too); these turn its facts into the changes a game states.
-// The game behaviors (hold to confirm, radial selection, scrubbing, drag and
-// drop between containers) are new here, in ui-sdk's shape.
+// packages/core/src/foundation/drag-and-drop/reorder.ts,
+// direct-manipulation/{move,hold}.ts, number/{steps,scale}.ts and motion/sector.ts.
+// og-ui carries drags, holds, and focus natively; these behaviors bridge those
+// engine facts into reactive signals and Direct-TSX prop builders.
 
-import type { UiEvent } from "../types.ts";
+import type { HostProps, UiEvent } from "../types.ts";
 import type { ChangeOptions } from "./change.ts";
-import type { SlotPiece } from "./primitive.ts";
+import { reactiveProps, type SlotPiece } from "./primitive.ts";
 import { RendererContext } from "../rt.ts";
 import { createSignal, untrack, useContext } from "../signals.ts";
 
@@ -32,7 +29,7 @@ export function snap(value: number, min: number, max: number, step: number): num
   return Number(Math.min(max, Math.max(min, v)).toFixed(decimals));
 }
 
-/** The keys a range value steps by (ui-sdk's `number/keys`): the arrows one step, Page Up and Down a tenth, Home and End the ends. */
+/** The keys a range value steps by (ui-sdk's `number/keys`): arrows along its axis one step, Page Up/Down a tenth, Home/End the ends. */
 export function stepKey(key: string, value: number, min: number, max: number, step: number, vertical = false): number | undefined {
   const big = Math.max(step, (max - min) / 10);
   switch (key) {
@@ -75,13 +72,16 @@ export interface RangeOptions {
   accelerate?: boolean | undefined;
 }
 
+const HORIZ_KEYS = "ArrowLeft ArrowRight PageUp PageDown Home End";
+const VERT_KEYS = "ArrowUp ArrowDown PageUp PageDown Home End";
+
 /**
  * A value along a track (ui-sdk's `createMove` on one axis, the slider's
  * logic): a press or drag sets it from where the pointer is on the track,
- * the arrow keys, Page Up and Down, Home and End step it with hold acceleration
- * when repeated continuously, and the d-pad steps it too (og-ui sends
- * Left and Right to a focused slider). Its piece goes on the track; `share()`
- * is where the thumb sits, 0 to 1.
+ * axis-matching arrows, Page Up/Down, Home and End step it with hold
+ * acceleration when repeated continuously, leaving perpendicular arrows free
+ * for focus navigation. Exposes both `track` (SlotPiece) and `trackProps()`
+ * (Direct-TSX).
  */
 export function createRange(options: RangeOptions) {
   const vertical = () => options.vertical?.() ?? false;
@@ -133,51 +133,69 @@ export function createRange(options: RangeOptions) {
     const t = vertical() ? 1 - (e.y - by) / (bh || 1) : (e.x - bx) / (bw || 1);
     return options.min() + Math.min(1, Math.max(0, t)) * (options.max() - options.min());
   };
-  const KEYS = "ArrowLeft ArrowRight ArrowUp ArrowDown PageUp PageDown Home End";
+  const onPointerDown = (e: UiEvent) => {
+    if (options.disabled?.()) return;
+    resetStreak();
+    dragging.set(true);
+    set(fromPointer(e), { reason: "drag", event: e });
+  };
+  const onPointerMove = (e: UiEvent) => {
+    if (dragging()) set(fromPointer(e), { reason: "drag", event: e });
+  };
+  const onPointerUp = (e: UiEvent) => {
+    if (!dragging()) return;
+    dragging.set(false);
+    options.onCommit?.(options.value(), { reason: "drag", event: e });
+  };
+  const onBlur = () => {
+    dragging.set(false);
+    resetStreak();
+  };
+  const onKey = (e: UiEvent) => {
+    if (options.disabled?.()) return;
+    const effectiveStep = acceleratedStep(e.key);
+    const v = stepKey(e.key, options.value(), options.min(), options.max(), effectiveStep, vertical());
+    if (v === undefined) return;
+    set(v, { reason: "step", event: e });
+    options.onCommit?.(options.value(), { reason: "step", event: e });
+    return false;
+  };
+  const host = (): Partial<HostProps> => ({
+    role: "slider",
+    tabIndex: 0,
+    keys: vertical() ? VERT_KEYS : HORIZ_KEYS,
+    valueMin: options.min(),
+    valueMax: options.max(),
+    valueNow: options.value(),
+    disabled: options.disabled?.(),
+    "data-orientation": vertical() ? "vertical" : "horizontal",
+    "data-dragging": dragging() || undefined,
+  });
   const track: SlotPiece<object, unknown, unknown> = {
-    host: () => ({
-      role: "slider",
-      tabIndex: 0,
-      keys: KEYS,
-      valueMin: options.min(),
-      valueMax: options.max(),
-      valueNow: options.value(),
-      disabled: options.disabled?.(),
-      "data-orientation": vertical() ? "vertical" : "horizontal",
-      "data-dragging": dragging() || undefined,
-    }),
+    host,
     on: {
-      pointerDown: (e) => {
-        if (options.disabled?.()) return;
-        resetStreak();
-        dragging.set(true);
-        set(fromPointer(e), { reason: "drag", event: e });
-      },
-      pointerMove: (e) => {
-        if (dragging()) set(fromPointer(e), { reason: "drag", event: e });
-      },
-      pointerUp: (e) => {
-        if (!dragging()) return;
-        dragging.set(false);
-        options.onCommit?.(options.value(), { reason: "drag", event: e });
-      },
-      blur: () => {
-        dragging.set(false);
-        resetStreak();
-      },
-      key: (e) => {
-        if (options.disabled?.()) return;
-        const effectiveStep = acceleratedStep(e.key);
-        const v = stepKey(e.key, options.value(), options.min(), options.max(), effectiveStep, vertical());
-        if (v === undefined) return;
-        set(v, { reason: "step", event: e });
-        options.onCommit?.(options.value(), { reason: "step", event: e });
-        return false;
-      },
+      pointerDown: onPointerDown,
+      pointerMove: onPointerMove,
+      pointerUp: onPointerUp,
+      blur: onBlur,
+      key: onKey,
     },
   };
+  /** Direct-TSX host props for the interactive slider track. */
+  const trackProps = (): Partial<HostProps> =>
+    reactiveProps(() => ({
+      ...host(),
+      onPointerDown,
+      onPointerMove,
+      onPointerUp,
+      onBlur,
+      onKey: (e) => { onKey(e); },
+    }));
   return {
     track,
+    trackProps,
+    /** Reactive signal: true while pointer-dragging the track. */
+    dragging,
     share: () => {
       const lo = options.min(), hi = options.max();
       return hi > lo ? (Math.min(hi, Math.max(lo, options.value())) - lo) / (hi - lo) : 0;
@@ -192,170 +210,66 @@ export function createRange(options: RangeOptions) {
 export type Range = ReturnType<typeof createRange>;
 
 /**
- * A value in two dimensions (ui-sdk's `createArea`): a colour's saturation
- * and lightness, a stick's calibration, a minimap's look point. A drag sets
- * both from the pointer in the box; the arrows step x and y.
- */
-export function createArea(options: {
-  value: () => readonly [number, number];
-  setValue: (value: [number, number], why: Why) => boolean;
-  step?: (() => number) | undefined;
-}) {
-  let dragging = false;
-  const step = () => options.step?.() ?? 0.01;
-  const clamp = (v: number) => Math.min(1, Math.max(0, v));
-  const at = (e: UiEvent): [number, number] => {
-    const [bx, by, bw, bh] = boxOf(e);
-    return [clamp((e.x - bx) / (bw || 1)), clamp((e.y - by) / (bh || 1))];
-  };
-  const area: SlotPiece<object, unknown, unknown> = {
-    host: () => ({ role: "slider", tabIndex: 0, keys: "ArrowLeft ArrowRight ArrowUp ArrowDown", valueText: options.value().map((v) => Math.round(v * 100)).join(", ") }),
-    on: {
-      pointerDown: (e) => {
-        dragging = true;
-        options.setValue(at(e), { reason: "drag", event: e });
-      },
-      pointerMove: (e) => {
-        if (dragging) options.setValue(at(e), { reason: "drag", event: e });
-      },
-      pointerUp: () => {
-        dragging = false;
-      },
-      key: (e) => {
-        const [x, y] = options.value();
-        const d: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-        const m = d[e.key];
-        if (!m) return;
-        options.setValue([clamp(x + m[0] * step()), clamp(y + m[1] * step())], { reason: "step", event: e });
-        return false;
-      },
-    },
-  };
-  return { area };
-}
-
-/**
- * Ranges on one track (ui-sdk's `createSpans`): a level range filter, a
- * day-night schedule, a timeline's clips. Each thumb is one end; a thumb
- * cannot pass its neighbour, and `minGap` keeps them apart.
- */
-export function createSpans(options: {
-  values: () => readonly number[];
-  setValues: (values: number[], why: Why) => boolean;
-  min: () => number;
-  max: () => number;
-  step: () => number;
-  minGap?: (() => number) | undefined;
-}) {
-  const setAt = (i: number, v: number, why: Why) => {
-    const vals = [...options.values()];
-    const gap = options.minGap?.() ?? 0;
-    const lo = i > 0 ? vals[i - 1]! + gap : options.min();
-    const hi = i < vals.length - 1 ? vals[i + 1]! - gap : options.max();
-    const next = snap(Math.min(hi, Math.max(lo, v)), options.min(), options.max(), options.step());
-    if (next === vals[i]) return false;
-    vals[i] = next;
-    return options.setValues(vals, why);
-  };
-  /** One thumb's piece, keyed by its index (`id={String(i)}`). */
-  const thumb: SlotPiece<object, unknown, unknown> = {
-    host: (_s, part) => {
-      const i = Number(part.key);
-      return { role: "slider", tabIndex: 0, keys: "ArrowLeft ArrowRight PageUp PageDown Home End", valueMin: options.min(), valueMax: options.max(), valueNow: options.values()[i] };
-    },
-    on: {
-      key: (e, c) => {
-        const i = Number(c.key);
-        const v = stepKey(e.key, options.values()[i] ?? 0, options.min(), options.max(), options.step());
-        if (v === undefined) return;
-        setAt(i, v, { reason: "step", event: e });
-        return false;
-      },
-    },
-  };
-  return { thumb, setAt };
-}
-
-/**
- * Repeat on hold (ui-sdk's `bindRepeat`): a held stepper, a held shop
- * "+1", a scroll arrow. It acts once on press, again after `delay` (0.4
- * s), then every `interval` (0.05 s), by the world's clock: call `tick`
- * each tick with the time. A held `confirm` repeats as a held press does.
- */
-export function createRepeat(options: { run: (why: Why) => void; now: () => number; delay?: number | undefined; interval?: number | undefined; disabled?: (() => boolean) | undefined }) {
-  const since = createSignal<number | null>(null);
-  let next = 0;
-  let count = 0;
-  const begin = (e: UiEvent) => {
-    if (options.disabled?.()) return;
-    since.set(options.now());
-    next = since()! + (options.delay ?? 0.4);
-    count = 0;
-    options.run({ reason: "press", event: e });
-  };
-  const end = () => {
-    since.set(null);
-  };
-  const button: SlotPiece<object, unknown, unknown> = {
-    host: () => ({ "data-repeating": since() !== null || undefined }),
-    on: { pointerDown: (e) => begin(e), pointerUp: () => end(), blur: () => end() },
-  };
-  return {
-    button,
-    /** Starts and stops a repeat by hand (a held gamepad button the game reads). */
-    begin,
-    end,
-    tick() {
-      if (since() === null || options.disabled?.()) return;
-      const t = options.now();
-      const iv = options.interval ?? 0.05;
-      // Count up to the time now without looping on a long frame.
-      let n = 0;
-      while (t >= next && n++ < 8) {
-        count++;
-        next += Math.max(0.016, iv * Math.max(0.25, 1 - count * 0.02));
-        options.run({ reason: "repeat" });
-      }
-    },
-    held: () => since() !== null,
-  };
-}
-
-/** What `createRepeat` returns. */
-export type Repeat = ReturnType<typeof createRepeat>;
-
-/**
  * Hold to confirm (ui-sdk's `bindHold`, with a game's commitment): a
  * destructive action (sell all, delete save, skip cutscene) completes only
- * after the press, Space, Enter or `confirm` is held `seconds`. og-ui
- * runs the hold (`hold`, `onHold`): `progress()` is 0 to 1 for a ring or
- * a fill, it falls back to 0 when let go early, and the change reports
- * `reason: "hold"`.
+ * after the press, Space, Enter, `confirm`, or optional `action` (`holdAction`)
+ * is held `seconds`. `progress()` is a reactive signal in `0..1`.
  */
-export function createHoldConfirm(options: { seconds: () => number; onConfirm: (why: Why) => void; disabled?: (() => boolean) | undefined }) {
-  let progress = 0;
+export function createHoldConfirm(options: {
+  seconds: () => number;
+  onConfirm: (why: Why) => void;
+  disabled?: (() => boolean) | undefined;
+  /** Optional input action name that drives this hold via native `holdAction`. */
+  action?: (() => string | undefined) | undefined;
+}) {
+  const progress = createSignal(0);
   const listeners = new Set<(p: number) => void>();
+  const setProgress = (p: number) => {
+    progress.set(p);
+    listeners.forEach((l) => l(p));
+  };
+  const onHold = (e: UiEvent) => {
+    const p = Number(e.value) || 0;
+    setProgress(p);
+    if (p >= 1) {
+      setProgress(0);
+      if (!options.disabled?.()) options.onConfirm({ reason: "hold", event: e });
+    }
+    return false;
+  };
+  const host = (): Partial<HostProps> => {
+    const p = progress();
+    const disabled = options.disabled?.();
+    return {
+      hold: disabled ? 0 : options.seconds(),
+      holdAction: disabled ? undefined : options.action?.(),
+      "data-holding": p > 0 || undefined,
+      valueNow: Math.round(p * 100),
+      valueMin: 0,
+      valueMax: 100,
+    };
+  };
   const button: SlotPiece<object, unknown, unknown> = {
-    host: () => ({ hold: options.disabled?.() ? 0 : options.seconds(), "data-holding": progress > 0 || undefined, valueNow: Math.round(progress * 100), valueMin: 0, valueMax: 100 }),
+    host,
     on: {
-      hold: (e) => {
-        progress = Number(e.value) || 0;
-        listeners.forEach((l) => l(progress));
-        if (progress >= 1) {
-          progress = 0;
-          listeners.forEach((l) => l(0));
-          if (!options.disabled?.()) options.onConfirm({ reason: "hold", event: e });
-        }
-        return false;
-      },
+      hold: onHold,
       // A held control presses when it completes; the confirm above is its press.
       press: () => false,
     },
   };
+  /** Direct-TSX host props for a hold-to-confirm button. */
+  const buttonProps = (): Partial<HostProps> =>
+    reactiveProps(() => ({
+      ...host(),
+      onHold: (e) => { onHold(e); },
+      onPress: () => {},
+    }));
   return {
     button,
-    progress: () => progress,
-    /** Hears the progress as it moves (a component keeps it in a signal). */
+    buttonProps,
+    /** Reactive signal accessor for hold progress (`0..1`). */
+    progress,
+    /** Hears the progress as it moves. */
     subscribe: (run: (p: number) => void) => {
       listeners.add(run);
       return () => listeners.delete(run);
@@ -369,9 +283,10 @@ export type HoldConfirm = ReturnType<typeof createHoldConfirm>;
 /**
  * Radial selection (a weapon wheel, an emote wheel, a quick-chat ring):
  * `count` sectors round a centre, the first at `start` radians (0 up),
- * clockwise. The stick's angle past `deadZone` (0.35) picks a sector; the
- * pointer's angle from the wheel's centre does too; the arrows and the
- * d-pad step round it; letting the stick go, `confirm` or a press picks.
+ * clockwise. Stick deflection past `deadZone` (0.35) picks a sector with
+ * exit hysteresis (`deadZone * 0.7`) to prevent threshold chatter; pointer
+ * angle from the wheel's centre selects too; arrows/d-pad step round; letting
+ * the stick go, `confirm`, or a press picks.
  */
 export function createRadial(options: {
   count: () => number;
@@ -394,7 +309,10 @@ export function createRadial(options: {
   /** The angle of a stick or offset `x`, `y` (y up), clockwise from up. */
   const angleOf = (x: number, y: number) => Math.atan2(x, y);
   const stick = (x: number, y: number, why: Why = {}) => {
-    const out = Math.hypot(x, y) >= (options.deadZone ?? 0.35);
+    const enter = options.deadZone ?? 0.35;
+    const exit = enter * 0.7;
+    const mag = Math.hypot(x, y);
+    const out = wasOut ? mag >= exit : mag >= enter;
     if (out) {
       const s = sector(angleOf(x, y));
       if (s !== options.highlighted()) options.setHighlighted(s, { reason: "list-navigation", ...why });
@@ -404,37 +322,45 @@ export function createRadial(options: {
     }
     wasOut = out;
   };
-  const wheel: SlotPiece<object, unknown, unknown> = {
-    host: () => ({ role: "listbox", label: undefined, keys: "ArrowLeft ArrowRight ArrowUp ArrowDown Enter", tabIndex: 0, "data-highlighted": options.highlighted() ?? undefined }),
-    on: {
-      pointerMove: (e) => {
-        const [bx, by, bw, bh] = boxOf(e);
-        const dx = e.x - (bx + bw / 2), dy = by + bh / 2 - e.y;
-        if (Math.hypot(dx, dy) < Math.min(bw, bh) * 0.15) return;
-        const s = sector(angleOf(dx, dy));
-        if (s !== options.highlighted()) options.setHighlighted(s, { reason: "item-hover", event: e });
-      },
-      press: (e) => {
-        const h = options.highlighted();
-        if (h !== null) options.onPick(h, { reason: "item-press", event: e });
-      },
-      key: (e) => {
-        const n = Math.max(1, options.count());
-        const h = options.highlighted() ?? -1;
-        if (e.key === "ArrowRight" || e.key === "ArrowDown") options.setHighlighted((h + 1 + n) % n, { reason: "list-navigation", event: e });
-        else if (e.key === "ArrowLeft" || e.key === "ArrowUp") options.setHighlighted((h - 1 + n) % n, { reason: "list-navigation", event: e });
-        else if (e.key === "Enter" && h >= 0) options.onPick(h, { reason: "item-press", event: e });
-        else return;
-        return false;
-      },
-    },
+  const onWheelMove = (e: UiEvent) => {
+    const [bx, by, bw, bh] = boxOf(e);
+    const dx = e.x - (bx + bw / 2), dy = by + bh / 2 - e.y;
+    if (Math.hypot(dx, dy) < Math.min(bw, bh) * 0.15) return;
+    const s = sector(angleOf(dx, dy));
+    if (s !== options.highlighted()) options.setHighlighted(s, { reason: "item-hover", event: e });
   };
+  const onWheelPress = (e: UiEvent) => {
+    const h = options.highlighted();
+    if (h !== null) options.onPick(h, { reason: "item-press", event: e });
+  };
+  const onWheelKey = (e: UiEvent) => {
+    const n = Math.max(1, options.count());
+    const h = options.highlighted() ?? -1;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") options.setHighlighted((h + 1 + n) % n, { reason: "list-navigation", event: e });
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") options.setHighlighted((h - 1 + n) % n, { reason: "list-navigation", event: e });
+    else if (e.key === "Enter" && h >= 0) options.onPick(h, { reason: "item-press", event: e });
+    else return;
+    return false;
+  };
+  const wheelHost = (): Partial<HostProps> => ({
+    role: "listbox",
+    keys: "ArrowLeft ArrowRight ArrowUp ArrowDown Enter",
+    tabIndex: 0,
+    "data-highlighted": options.highlighted() ?? undefined,
+  });
+  const wheel: SlotPiece<object, unknown, unknown> = {
+    host: wheelHost,
+    on: { pointerMove: onWheelMove, press: onWheelPress, key: onWheelKey },
+  };
+  const itemHost = (i: number): Partial<HostProps> => ({
+    role: "option",
+    selected: options.highlighted() === i,
+    "data-highlighted": options.highlighted() === i || undefined,
+    "data-angle": Math.round(((start + (i * Math.PI * 2) / Math.max(1, options.count())) * 180) / Math.PI),
+  });
   /** Each sector's piece, keyed by its index: `data-highlighted`, and its place round the wheel as `data-angle` (degrees). */
   const item: SlotPiece<object, unknown, unknown> = {
-    host: (_s, part) => {
-      const i = Number(part.key);
-      return { role: "option", selected: options.highlighted() === i, "data-highlighted": options.highlighted() === i || undefined, "data-angle": Math.round(((start + (i * Math.PI * 2) / Math.max(1, options.count())) * 180) / Math.PI) };
-    },
+    host: (_s, part) => itemHost(Number(part.key)),
     on: {
       pointerMove: (e, c) => {
         const i = Number(c.key);
@@ -447,81 +373,35 @@ export function createRadial(options: {
       },
     },
   };
+  /** Direct-TSX host props for the radial wheel container. */
+  const wheelProps = (): Partial<HostProps> =>
+    reactiveProps(() => ({
+      ...wheelHost(),
+      onPointerMove: onWheelMove,
+      onPress: onWheelPress,
+      onKey: (e) => { onWheelKey(e); },
+    }));
+  /** Direct-TSX host props for sector `index`. */
+  const itemProps = (index: number): Partial<HostProps> =>
+    reactiveProps(() => ({
+      ...itemHost(index),
+      onPointerMove: (e) => {
+        if (options.highlighted() !== index) options.setHighlighted(index, { reason: "item-hover", event: e });
+      },
+      onPress: (e) => {
+        options.onPick(index, { reason: "item-press", event: e });
+      },
+    }));
   /** Where sector `i`'s centre sits on a circle of `radius` px, from the wheel's centre (x right, y down). */
   const place = (i: number, radius: number): [number, number] => {
     const a = start + (i * Math.PI * 2) / Math.max(1, options.count());
     return [Math.sin(a) * radius, -Math.cos(a) * radius];
   };
-  return { wheel, item, stick, sector, place };
+  return { wheel, item, wheelProps, itemProps, stick, sector, place };
 }
 
 /** What `createRadial` returns. */
 export type Radial = ReturnType<typeof createRadial>;
-
-/**
- * Scrubbing a value (a replay's timeline, a photo mode's time of day, a
- * map's zoom): a horizontal drag anywhere on the part moves the value by
- * its distance, `perPixel` a px; a stick or held arrow moves it faster the
- * longer it is held (`accel`). Unlike a slider there is no track to hit:
- * the drag is relative.
- */
-export function createScrub(options: {
-  value: () => number;
-  setValue: (value: number, why: Why) => boolean;
-  min: () => number;
-  max: () => number;
-  perPixel?: (() => number) | undefined;
-  /** Units a second a held arrow or stick moves it at first; it doubles each second held. */
-  speed?: (() => number) | undefined;
-  now: () => number;
-}) {
-  const from = createSignal<{ x: number; value: number } | null>(null);
-  let held: { dir: number; since: number; last: number } | null = null;
-  const clamp = (v: number) => Math.min(options.max(), Math.max(options.min(), v));
-  const set = (v: number, why: Why) => {
-    const next = clamp(v);
-    return next !== options.value() && options.setValue(next, why);
-  };
-  const scrubber: SlotPiece<object, unknown, unknown> = {
-    host: () => ({ role: "slider", tabIndex: 0, keys: "ArrowLeft ArrowRight", valueMin: options.min(), valueMax: options.max(), valueNow: options.value(), "data-scrubbing": from() !== null || undefined }),
-    on: {
-      pointerDown: (e) => {
-        from.set({ x: e.x, value: options.value() });
-      },
-      pointerMove: (e) => {
-        const start = from();
-        if (start) set(start.value + (e.x - start.x) * (options.perPixel?.() ?? 1), { reason: "drag", event: e });
-      },
-      pointerUp: () => {
-        from.set(null);
-      },
-      blur: () => { from.set(null); held = null; },
-      key: (e) => {
-        const dir = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-        if (!dir) return;
-        const t = options.now();
-        if (!held || held.dir !== dir || t - held.last > 0.25) held = { dir, since: t, last: t };
-        const elapsed = t - held.since;
-        const rate = (options.speed?.() ?? 1) * 2 ** Math.min(6, elapsed);
-        const dt = Math.max(1 / 30, t - held.last);
-        held.last = t;
-        set(options.value() + dir * rate * dt, { reason: "step", event: e });
-        return false;
-      },
-    },
-  };
-  return {
-    scrubber,
-    /** Moves it by a stick's deflection `x` (-1 to 1) for `dt` seconds. */
-    stick(x: number, dt: number) {
-      if (Math.abs(x) < 0.2) return;
-      set(options.value() + x * (options.speed?.() ?? 1) * dt * 4, { reason: "drag" });
-    },
-  };
-}
-
-/** What `createScrub` returns. */
-export type Scrub = ReturnType<typeof createScrub>;
 
 /** Where a drop lands: the container's id and the slot in it. */
 export interface DropPlace {
@@ -539,16 +419,20 @@ export interface DragFacts {
 /** What a drop does with what is already there. */
 export type DropMode = "swap" | "stack" | "replace" | "refuse";
 
+/** Live drag ghost geometry for rendering a floating dragged-item preview. */
+export interface DragGhost {
+  item: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /**
  * Drag and drop between containers (an inventory grid, a stash, equip
- * slots, a hotbar, a loot window), by pointer, touch, keys and gamepad:
- * og-ui carries the item (a press past the slop, or Enter, Space or
- * `confirm` on a focused one; Escape or `back` puts it back) and reports
- * the target it is let go on. The game states the rule: `accept` says
- * whether the item may go there (a helmet in the head slot), and `occupied`
- * what the target holds; the drop then calls `onMove` with what moved and
- * whether it swapped. Slots carry `data-accepts` while a drag would be
- * accepted there, `data-refuses` while not, so the pack lights them.
+ * slots, a hotbar, a loot window), by pointer, touch, keys and gamepad.
+ * `carried()`, `over()`, and `ghost()` are reactive signals; `slotProps(id)`
+ * works directly in TSX while `slot` supports `definePrimitive`.
  */
 export function createDragDrop(options: {
   /** The slot holding `item`, or undefined. */
@@ -564,8 +448,9 @@ export function createDragDrop(options: {
   /** The item being carried changed (null when none). */
   onCarry?: ((item: string | null) => void) | undefined;
 }) {
-  let carried: string | null = null;
-  let over: string | null = null;
+  const carried = createSignal<string | null>(null);
+  const over = createSignal<string | null>(null);
+  const ghost = createSignal<DragGhost | null>(null);
   const parse = (id: string): DropPlace | undefined => {
     const at = id.indexOf("/");
     return at > 0 ? { container: id.slice(0, at), slot: id.slice(at + 1) } : undefined;
@@ -599,48 +484,64 @@ export function createDragDrop(options: {
   };
   const listeners = new Set<() => void>();
   const changed = () => listeners.forEach((l) => l());
+  const onDragStart = (e: UiEvent) => {
+    carried.set(e.key);
+    const [, , bw, bh] = boxOf(e);
+    ghost.set({ item: e.key, x: e.x, y: e.y, width: bw, height: bh });
+    options.onCarry?.(e.key);
+    changed();
+  };
+  const onDragMove = (e: UiEvent) => {
+    const g = untrack(ghost);
+    if (g) ghost.set({ ...g, x: e.x, y: e.y });
+    const nextOver = e.value || null;
+    if (untrack(over) !== nextOver) {
+      over.set(nextOver);
+      changed();
+    }
+  };
+  const onDragEnd = (e: UiEvent) => {
+    const item = e.key;
+    const to = parse(e.value);
+    carried.set(null);
+    over.set(null);
+    ghost.set(null);
+    options.onCarry?.(null);
+    if (to) drop(item, to, { reason: "drop", event: e });
+    changed();
+  };
+  const slotHost = (key: string): Partial<HostProps> => {
+    const place = parse(key);
+    const item = place ? options.occupant(place) : undefined;
+    const c = carried();
+    const verdict = c !== null && place ? allowed(c, place) : undefined;
+    return {
+      dropTarget: key,
+      draggable: item,
+      tabIndex: 0,
+      "data-filled": item !== undefined || undefined,
+      "data-carried": (item !== undefined && item === c) || undefined,
+      "data-over": over() === key || undefined,
+      "data-accepts": verdict === true || undefined,
+      "data-refuses": verdict === false || undefined,
+    };
+  };
   /** A slot's piece, keyed `container/slot` (its `id`): a drop target, and its item draggable. */
   const slot: SlotPiece<object, unknown, unknown> = {
-    host: (_s, part) => {
-      const place = parse(part.key);
-      const item = place ? options.occupant(place) : undefined;
-      const verdict = carried !== null && place ? allowed(carried, place) : undefined;
-      return {
-        dropTarget: part.key,
-        draggable: item,
-        tabIndex: 0,
-        "data-filled": item !== undefined || undefined,
-        "data-carried": (item !== undefined && item === carried) || undefined,
-        "data-over": over === part.key || undefined,
-        "data-accepts": verdict === true || undefined,
-        "data-refuses": verdict === false || undefined,
-      };
-    },
-    on: {
-      dragStart: (e) => {
-        carried = e.key;
-        options.onCarry?.(carried);
-        changed();
-      },
-      dragMove: (e) => {
-        if (over !== (e.value || null)) {
-          over = e.value || null;
-          changed();
-        }
-      },
-      dragEnd: (e) => {
-        const item = e.key;
-        const to = parse(e.value);
-        carried = null;
-        over = null;
-        options.onCarry?.(null);
-        if (to) drop(item, to, { reason: "drop", event: e });
-        changed();
-      },
-    },
+    host: (_s, part) => slotHost(part.key),
+    on: { dragStart: onDragStart, dragMove: onDragMove, dragEnd: onDragEnd },
   };
+  /** Direct-TSX host props for slot `id` (`"container/slot"`). */
+  const slotProps = (id: string): Partial<HostProps> =>
+    reactiveProps(() => ({
+      ...slotHost(id),
+      onDragStart,
+      onDragMove,
+      onDragEnd,
+    }));
   return {
     slot,
+    slotProps,
     /** Moves `item` to `container/slot` as a drop would (the probe's `drag`, a game's auto-sort). */
     drop: (item: string, to: string, why: Why = {}) => {
       const place = parse(to);
@@ -650,8 +551,13 @@ export function createDragDrop(options: {
       const place = parse(to);
       return place ? allowed(item, place) : false;
     },
-    carried: () => carried,
-    /** Hears carry and hover changes, so a component redraws `data-accepts`. */
+    /** Reactive signal accessor for the carried item id, or null. */
+    carried,
+    /** Reactive signal accessor for the hovered drop target id, or null. */
+    over,
+    /** Reactive signal accessor for the floating drag ghost bounds, or null. */
+    ghost,
+    /** Hears carry and hover changes. */
     subscribe: (run: () => void) => {
       listeners.add(run);
       return () => listeners.delete(run);
@@ -664,20 +570,15 @@ export type DragDrop = ReturnType<typeof createDragDrop>;
 
 /**
  * Reordering a list by drag and by keys (ui-sdk's `createReorder`): a
- * loadout's order, a party's marching order, a playlist. A drag of an item
- * onto another puts it in that one's place. By keys and the gamepad,
- * og-ui carries it: Enter, Space or `confirm` picks the focused one
- * up, the arrows move among the places, and the same puts it down. Each
- * move reports the new
- * order with `reason: "drag"` or `"step"`, and `message` says where it went
- * for screen readers ("Bow moved to 2 of 4").
+ * loadout's order, a party's marching order, a playlist. Exposes both `item`
+ * (SlotPiece) and `itemProps(key)` (Direct-TSX).
  */
 export function createReorder(options: {
   order: () => readonly string[];
   setOrder: (order: string[], why: Why) => boolean;
   label?: ((key: string) => string) | undefined;
 }) {
-  let lastMessage = "";
+  const lastMessage = createSignal("");
   const move = (key: string, to: number, why: Why) => {
     const order = [...options.order()];
     const from = order.indexOf(key);
@@ -687,106 +588,39 @@ export function createReorder(options: {
     order.splice(from, 1);
     order.splice(at, 0, key);
     const done = options.setOrder(order, why);
-    if (done) lastMessage = `${options.label?.(key) ?? key} moved to ${at + 1} of ${order.length}`;
+    if (done) lastMessage.set(`${options.label?.(key) ?? key} moved to ${at + 1} of ${order.length}`);
     return done;
   };
-  const item: SlotPiece<object, unknown, unknown> = {
-    host: (_s, part) => ({ draggable: part.key, dropTarget: `reorder/${part.key}`, tabIndex: 0, description: "sortable" }),
-    on: {
-      dragEnd: (e) => {
-        const target = e.value.startsWith("reorder/") ? e.value.slice(8) : "";
-        if (!target || target === e.key) return;
-        move(e.key, options.order().indexOf(target), { reason: "drag", event: e });
-      },
-    },
+  const onDragEnd = (e: UiEvent) => {
+    const target = e.value.startsWith("reorder/") ? e.value.slice(8) : "";
+    if (!target || target === e.key) return;
+    move(e.key, options.order().indexOf(target), { reason: "drag", event: e });
   };
+  const itemHost = (key: string): Partial<HostProps> => ({
+    draggable: key,
+    dropTarget: `reorder/${key}`,
+    tabIndex: 0,
+    description: "sortable",
+  });
+  const item: SlotPiece<object, unknown, unknown> = {
+    host: (_s, part) => itemHost(part.key),
+    on: { dragEnd: onDragEnd },
+  };
+  /** Direct-TSX host props for sortable item `key`. */
+  const itemProps = (key: string): Partial<HostProps> =>
+    reactiveProps(() => ({
+      ...itemHost(key),
+      onDragEnd,
+    }));
   return {
     item,
+    itemProps,
     move: (key: string, to: number, why: Why = {}) => move(key, to, why),
     moveBefore: (key: string, before: string, why: Why = {}) => move(key, options.order().indexOf(before), why),
-    message: () => lastMessage,
+    /** Reactive signal accessor for the last screen-reader reorder announcement. */
+    message: lastMessage,
   };
 }
 
 /** What `createReorder` returns. */
 export type Reorder = ReturnType<typeof createReorder>;
-
-/**
- * Moving items between two lists (ui-sdk's `createTransfer`): a party
- * picker's bench and squad, a crafting queue. `transfer(keys, to)` moves
- * them, `canTransfer` checks a cap.
- */
-export function createTransfer(options: {
-  lists: () => Record<string, readonly string[]>;
-  setLists: (lists: Record<string, string[]>, why: Why) => boolean;
-  max?: ((list: string) => number | undefined) | undefined;
-}) {
-  const canTransfer = (keys: readonly string[], to: string) => {
-    const cap = options.max?.(to);
-    const now = options.lists()[to] ?? [];
-    return cap === undefined || now.length + keys.filter((k) => !now.includes(k)).length <= cap;
-  };
-  return {
-    canTransfer,
-    transfer(keys: readonly string[], to: string, why: Why = {}) {
-      if (!canTransfer(keys, to)) return false;
-      const next: Record<string, string[]> = {};
-      for (const [name, list] of Object.entries(options.lists())) next[name] = list.filter((k) => !keys.includes(k));
-      next[to] = [...(next[to] ?? []), ...keys];
-      return options.setLists(next, why);
-    },
-  };
-}
-
-/**
- * Swipe actions on a row (ui-sdk's `createSwipeActions`): a mail row's
- * archive, a quest's abandon. A swipe left or right past `threshold` px
- * runs that side's action; the keys run them from the row's buttons.
- */
-export function createSwipeActions(options: { onSwipe: (side: "left" | "right", why: Why) => void; sides?: readonly ("left" | "right")[] | undefined }) {
-  const row: SlotPiece<object, unknown, unknown> = {
-    on: {
-      swipe: (e) => {
-        const side = e.key === "left" || e.key === "right" ? e.key : undefined;
-        if (side && (options.sides ?? ["left", "right"]).includes(side)) {
-          options.onSwipe(side, { reason: "swipe", event: e });
-          return false;
-        }
-        return;
-      },
-    },
-  };
-  return { row };
-}
-
-/**
- * Resizing a panel by its handle (ui-sdk's `createResize`): a splitter
- * between a map and its sidebar, a chat window's edge. A drag of the handle
- * moves the size by its distance, clamped; the arrows step it.
- */
-export function createResize(options: { size: () => number; setSize: (size: number, why: Why) => boolean; min: () => number; max: () => number; step?: (() => number) | undefined; vertical?: (() => boolean) | undefined }) {
-  let from: { at: number; size: number } | null = null;
-  const clamp = (v: number) => Math.min(options.max(), Math.max(options.min(), v));
-  const handle: SlotPiece<object, unknown, unknown> = {
-    host: () => ({ role: "separator", tabIndex: 0, keys: "ArrowLeft ArrowRight ArrowUp ArrowDown Home End", valueMin: options.min(), valueMax: options.max(), valueNow: options.size(), "data-orientation": options.vertical?.() ? "horizontal" : "vertical" }),
-    on: {
-      pointerDown: (e) => {
-        from = { at: options.vertical?.() ? e.y : e.x, size: options.size() };
-      },
-      pointerMove: (e) => {
-        if (from) options.setSize(clamp(from.size + (options.vertical?.() ? e.y : e.x) - from.at), { reason: "drag", event: e });
-      },
-      pointerUp: () => {
-        from = null;
-      },
-      key: (e) => {
-        const s = options.step?.() ?? 16;
-        const v = stepKey(e.key, options.size(), options.min(), options.max(), s, options.vertical?.() ?? false);
-        if (v === undefined) return;
-        options.setSize(clamp(v), { reason: "step", event: e });
-        return false;
-      },
-    },
-  };
-  return { handle };
-}

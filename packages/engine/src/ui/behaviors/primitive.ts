@@ -7,10 +7,15 @@
 
 import type { World } from "@origingame/engine";
 import { uiReactor } from "../../runtime/world.ts";
-import { RendererContext, element, insert, spread } from "../rt.ts";
+import { RendererContext, element, insert, merge, spread } from "../rt.ts";
 import { type Accessor, createContext, createMemo, createSignal, onCleanup, provide, untrack, useContext } from "../signals.ts";
 import type { HostProps, UiChild, UiEvent, UiNode } from "../types.ts";
 import { type ChangeSource, withSource } from "./change.ts";
+
+/** Wraps a reactive host-prop builder into a tracked Proxy so `<View {...fn()} />` updates live under `spread()`. */
+export function reactiveProps<T extends object>(read: () => T): T {
+  return merge(createMemo(read)) as T;
+}
 
 /** A primitive's state: read it by calling it (tracked), `peek` untracked, `set` a patch. */
 export interface Store<S extends object> {
@@ -134,24 +139,10 @@ export interface SlotDef<S extends object, A, P> extends SlotPiece<S, A, P> {
   /**
    * Its default classes, written in theme tokens (`flex-row gap-2
    * rounded-control bg-layer-1`), or a function of state and the part (a
-   * size's padding). The pack's `@Name.slot[.variant]` follows them, then
-   * the author's `class`, so a pack restyles the slot and the author has
-   * the last word. Only a literal is what `og check` resolves.
+   * size's padding). The author's `class` follows them so the author always
+   * has the last word.
    */
   class?: string | ((state: S, part: PartInfo<A, P>) => string) | undefined;
-  /**
-   * The pack slot it is dressed by, when not its key: the `root` of a
-   * button is `@Button.plate` with `pack: "plate"`. A dotted name dresses
-   * it as another component's slot every pack already draws
-   * (`pack: "Slot.frame"`, `"Row.frame"` with variant `selected`), so a
-   * composed component takes each pack's look with no slot of its own. A
-   * literal, which `og check` and packs read.
-   */
-  pack?: string | undefined;
-  /** The pack variant now (`equipped`, `locked`), or undefined for the slot's base. */
-  variant?: ((state: S, part: PartInfo<A, P>) => string | undefined) | undefined;
-  /** The variants `variant` can answer, for `og check` and the gallery. */
-  variants?: readonly string[] | undefined;
   /**
    * Behaviors' pieces, merged under the slot's own props and handlers. A
    * behavior made per instance in `api` is reached through it:
@@ -167,14 +158,12 @@ export interface SlotDef<S extends object, A, P> extends SlotPiece<S, A, P> {
 /** The `slot` helper `slots` receives: it types a slot's props from its definition. */
 export type SlotFactory<S extends object, A> = <P extends object = {}>(def: SlotDef<S, A, P>) => SlotDef<S, A, P>;
 
-/** What `og check` and the style gallery read of a primitive's slot. */
+/** What `og check` reads of a primitive's slot. */
 export interface SlotInfo {
-  /** Its pack slot: `pack`, else its key; with a dot, another component's slot it is dressed as. */
+  /** The slot's key name. */
   readonly slot: string;
   /** Its default classes. */
   readonly default: string;
-  /** The variants it declares. */
-  readonly variants: readonly string[];
   readonly role: string | undefined;
 }
 
@@ -278,11 +267,11 @@ const EVENT_PROPS: Record<Exclude<keyof SlotEvents<object, unknown, unknown>, "a
 };
 
 /** The host props a part forwards from its author's props; others (a slot's own props, the Root's options) stay out of the tree. */
-const HOST_KEYS = new Set(("class material classList style ref onPress onTap onPointerDown onPointerMove onPointerEnter onPointerLeave onPointerUp onWheel onFocus onBlur onKey keys onChange " +
-  "onLongPress onHold hold autofocus focusGroup focusMemory focusRoving focusCursor focusNextUp focusNextDown focusNextLeft focusNextRight draggable dropTarget dropAccept onDragStart onDragMove onDragEnd onDrop onPinch " +
-  "onRotate onSwipe onContextMenu onScroll onLayout onArrive onCue onAgent agentActions agentId scrollbar touchStick floatingStick touchLook touchPad touchButton touchAim touchCancel deadZone knob onAction disabled required " +
+const HOST_KEYS = new Set(("class frame material classList style scaleX scaleY translateX translateY rotateRad directOpacity contentClass ref onPress onTap onPointerDown onPointerMove onPointerEnter onPointerLeave onPointerUp onWheel onFocus onBlur onKey keys onChange " +
+  "onLongPress onHold hold holdAction autofocus focusGroup focusMemory focusRoving focusCursor focusNextUp focusNextDown focusNextLeft focusNextRight draggable dropTarget dropAccept onDragStart onDragMove onDragEnd onDrop onPinch " +
+  "onRotate onSwipe onContextMenu onScroll onLayout onArrive onCue onAgent agentActions agentId scrollbar scrollTop scrollLeft touchStick floatingStick touchLook touchPad touchButton touchAim touchCancel deadZone knob onAction disabled required " +
   "tabIndex glyph sound exitSound haptic cue cueKey trauma revealChars charFx role label description checked pressed selected expanded busy invalid current hidden modal level live " +
-  "valueMin valueMax valueNow valueText wipe wipeStart wipeCcw anchor anchorPin anchorPlacement anchorOffset anchorFlip anchorMatchWidth anchorConstrainSize anchorSafeArea flyTo flyTime flyDelay flyArc lift occlusion worldSize worldNormal declutter priority clamp clampMargin edgeRotate scaleAt scaleMin " +
+  "valueMin valueMax valueNow valueText wipe wipeStart wipeCcw wipeRound anchor anchorPin anchorPlacement anchorOffset anchorFlip anchorMatchWidth anchorConstrainSize anchorSafeArea flyTo flyTime flyDelay flyArc lift occlusion worldSize worldNormal declutter priority clamp clampMargin edgeRotate scaleAt scaleMin " +
   "scaleMax maxDistance lod name spotlight src ruby placeholder type inputMode autoComplete secret multiline rows maxLength readOnly").split(" "));
 
 const counts = new WeakMap<object, Map<string, number>>();
@@ -554,9 +543,8 @@ export function definePrimitive<O extends object, S extends object, A, Slots ext
     name: def.name,
     agent: def.agent,
     slots: Object.entries(slots).map(([slot, d]) => ({
-      slot: d.pack ?? slot,
+      slot,
       default: typeof d.class === "string" ? d.class : "",
-      variants: d.variants ?? [],
       role: typeof d.role === "string" ? d.role : undefined,
     })),
     Root,

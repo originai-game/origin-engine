@@ -133,6 +133,8 @@ export interface HostProps {
   onHold?: Handler;
   /** How long a press must be held for `onHold` to complete, in seconds. */
   hold?: number | undefined;
+  /** Optional input action name whose hold drives this node's `hold` timer (instead of requiring `"confirm"`). */
+  holdAction?: string | undefined;
   /** Takes focus when it appears (a dialog's first control); pass a string key to re-trigger focus when the key changes. */
   autofocus?: boolean | string | undefined;
   /** Its focusable descendants are one group for the arrows and the d-pad: they move among its members first; at its edge `"stop"` leaves it for the control beyond, `"wrap"` goes round inside it. */
@@ -209,6 +211,10 @@ export interface HostProps {
   onAgent?: Handler;
   /** A `Scroll`'s own bar (`Scrollbar.track`, `Scrollbar.thumb`): its thumb follows the scroll and drags it; `false` hides it, `"x"` or `"y"` shows only that axis. Default true. */
   scrollbar?: boolean | "x" | "y" | undefined;
+  /** Programmatic vertical scroll offset in CSS px on a `<Scroll>` container. */
+  scrollTop?: number | undefined;
+  /** Programmatic horizontal scroll offset in CSS px on a `<Scroll>` container. */
+  scrollLeft?: number | undefined;
   /** An on-screen stick: its box feeds this input action's x and y (from its centre, y up, over the radius of the ring its `knob` node rides in), with no handler. Like `touchPad` and `touchButton`, it is `active:` while a touch holds it. */
   touchStick?: string | undefined;
   /** Centre a `touchStick` where its finger lands: its knob's ring moves there from where it rests. Its box remains the activation zone. */
@@ -307,6 +313,8 @@ export interface HostProps {
   wipeStart?: number | undefined;
   /** `wipe` runs counterclockwise. */
   wipeCcw?: boolean | undefined;
+  /** Draw circular radial-wipe border rings with analytic semicircular endcaps (`sd_arc_round`). */
+  wipeRound?: boolean | undefined;
   /**
    * Sits on an entity or a world point `[x, y, z]` instead of in its
    * parent's flow: its box's top left at that point as the tick's camera

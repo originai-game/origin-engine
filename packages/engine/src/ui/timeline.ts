@@ -317,10 +317,10 @@ export function createUiTimeline(options: UiTimelineOptions = {}): UiTimeline {
       cur.scaleY = DEFAULTS.scaleY;
       cur.rotate = DEFAULTS.rotate;
       cur.opacity = DEFAULTS.opacity;
-      // Apply `from` starting pose before the segment starts.
+      // Apply `from` / `fromTo` starting pose before the segment starts.
       for (const seg of segments) {
         if (seg.target !== target) continue;
-        if (seg.mode === "from" && t < seg.start) {
+        if ((seg.mode === "from" || seg.mode === "fromTo") && t < seg.start) {
           for (const ch of CHANNELS) {
             const v = seg.from[ch];
             if (v !== undefined) cur[ch] = v;

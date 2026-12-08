@@ -26,9 +26,7 @@ export const Loadout = definePrimitive({
       use: (api) => [api.roving.item],
       props: { id: "key" },
       class: "flex-row gap-2 p-2 rounded-control",
-      variants: ["equipped"],
       attrs: (s, p) => ({ selected: s.value === p.key }),
-      variant: (s, p) => (s.value === p.key ? "equipped" : undefined),
       press: (_e, c) => {
         c.api.equip(c.key);
       },

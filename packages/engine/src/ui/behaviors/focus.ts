@@ -5,8 +5,8 @@
 // (crates/og-ui/src/nav.rs), keeps the modal stack, and checkpoints both.
 // These behaviors only declare groups and ask for focus through host props.
 
-import type { UiEvent } from "../types.ts";
-import type { HostOut, PartInfo, SlotPiece, Store } from "./primitive.ts";
+import type { HostProps, UiEvent } from "../types.ts";
+import { reactiveProps, type HostOut, type PartInfo, type SlotPiece, type Store } from "./primitive.ts";
 
 /** Which arrows move inside a roving group: Up and Down, Left and Right, or all four (a grid, a rating). */
 export type Orientation = "vertical" | "horizontal" | "both";
@@ -82,6 +82,18 @@ export function createRovingFocus<S extends FocusState>(store: Store<S>, options
     if (options.loop?.()) return keys[(next + keys.length) % keys.length];
     return keys[Math.max(0, Math.min(keys.length - 1, next))];
   };
+  const handleItemKey = (key: string, e: UiEvent) => {
+    const keys = live();
+    if (e.key === "Home" && keys[0]) focus(keys[0]);
+    else if (e.key === "End" && keys.length) focus(keys[keys.length - 1]!);
+    else if (ARROWS[orientation()].includes(e.key) && !(options.loop?.() ?? false) && orientation() !== "both") {
+      // A list's ends stop, rather than leaving the list as the layout would.
+      const prev = e.key === "ArrowUp" || e.key === "ArrowLeft";
+      const to = step(key, prev ? -1 : 1);
+      if (to && to !== key) focus(to);
+    } else return;
+    return false;
+  };
   const group: SlotPiece<S, unknown, unknown> = {
     host: () => ({
       focusGroup: options.loop?.() ? "wrap" : "stop",
@@ -100,25 +112,41 @@ export function createRovingFocus<S extends FocusState>(store: Store<S>, options
       focus: (_e, c) => {
         if (st.peek().focused !== c.key) st.set({ focused: c.key });
       },
-      key: (e, c) => {
-        const keys = live();
-        if (e.key === "Home" && keys[0]) focus(keys[0]);
-        else if (e.key === "End" && keys.length) focus(keys[keys.length - 1]!);
-        else if (ARROWS[orientation()].includes(e.key) && !(options.loop?.() ?? false) && orientation() !== "both") {
-          // A list's ends stop, rather than leaving the list as the layout would.
-          const prev = e.key === "ArrowUp" || e.key === "ArrowLeft";
-          const to = step(c.key, prev ? -1 : 1);
-          if (to && to !== c.key) focus(to);
-        } else return;
-        return false;
-      },
+      key: (e, c) => handleItemKey(c.key, e),
     },
   };
+  /** Direct-TSX host props for the roving group container. */
+  const groupProps = (): Partial<HostProps> =>
+    reactiveProps(() => ({
+      focusGroup: options.loop?.() ? "wrap" : "stop",
+      focusRoving: true,
+      focusMemory: options.remember ?? true,
+      "data-orientation": orientation(),
+    }));
+  /** Direct-TSX host props for a roving item with `key`. */
+  const itemProps = (key: string): Partial<HostProps> =>
+    reactiveProps(() => {
+      const ask = st().focusAsk;
+      const own = orientation() === "both" || options.loop?.() ? [] : ARROWS[orientation()];
+      return {
+        tabIndex: 0,
+        keys: ["Home", "End", ...own].join(" "),
+        autofocus: ask && ask.key === key ? ask.ask : undefined,
+        onFocus: () => {
+          if (st.peek().focused !== key) st.set({ focused: key });
+        },
+        onKey: (e) => { handleItemKey(key, e); },
+      };
+    });
   return {
     /** The group's piece: put it on the slot around the items. */
     group,
     /** Each item's piece. */
     item,
+    /** Direct-TSX host props for the group container. */
+    groupProps,
+    /** Direct-TSX host props for one item. */
+    itemProps,
     /** The key with the stop now. */
     current: () => st.peek().focused,
     /** Moves the stop and the focus to `key`. */
@@ -201,6 +229,15 @@ export function createGridFocus<S extends FocusState>(store: Store<S>, options: 
   };
   const DIRS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
   const focus = (key: string) => focusKey(st, key);
+  const handleCellKey = (key: string, e: UiEvent) => {
+    const d = DIRS[e.key];
+    const isCtrl = Boolean((e as { ctrl?: boolean }).ctrl) || e.key.startsWith("Ctrl+") || e.value === "ctrl";
+    const baseKey = e.key.startsWith("Ctrl+") ? e.key.slice(5) : e.key;
+    const to = d ? move(key, d[0], d[1]) : edge(key, baseKey, isCtrl);
+    if (d && !to) return; // the layout takes it on, out of the grid
+    if (to) focus(to);
+    return to ? false : undefined;
+  };
   const group: SlotPiece<S, unknown, unknown> = {
     host: () => ({ focusGroup: options.wrap?.() ? "wrap" : "stop", focusRoving: true, focusMemory: true }),
   };
@@ -213,16 +250,29 @@ export function createGridFocus<S extends FocusState>(store: Store<S>, options: 
       focus: (_e, c) => {
         if (st.peek().focused !== c.key) st.set({ focused: c.key });
       },
-      key: (e, c) => {
-        const d = DIRS[e.key];
-        const to = d ? move(c.key, d[0], d[1]) : edge(c.key, e.key, false);
-        if (d && !to) return; // the layout takes it on, out of the grid
-        if (to) focus(to);
-        return to ? false : undefined;
-      },
+      key: (e, c) => handleCellKey(c.key, e),
     },
   };
-  return { group, cell, focus, move, where, current: () => st.peek().focused };
+  const groupProps = (): Partial<HostProps> =>
+    reactiveProps(() => ({
+      focusGroup: options.wrap?.() ? "wrap" : "stop",
+      focusRoving: true,
+      focusMemory: true,
+    }));
+  const cellProps = (key: string): Partial<HostProps> =>
+    reactiveProps(() => {
+      const ask = st().focusAsk;
+      return {
+        tabIndex: 0,
+        keys: GRID_KEYS,
+        autofocus: ask && ask.key === key ? ask.ask : undefined,
+        onFocus: () => {
+          if (st.peek().focused !== key) st.set({ focused: key });
+        },
+        onKey: (e) => { handleCellKey(key, e); },
+      };
+    });
+  return { group, cell, groupProps, cellProps, focus, move, where, current: () => st.peek().focused };
 }
 
 /** What `createGridFocus` returns. */
@@ -269,7 +319,10 @@ export function createSpatialNav(options?: SpatialNavOptions) {
  */
 export function createFocusTrap(options: { active: () => boolean; onBack?: ((e: UiEvent) => void) | undefined }) {
   const trap: SlotPiece<object, unknown, unknown> = {
-    host: () => ({ modal: options.active(), focusGroup: "wrap" }),
+    host: () => {
+      const active = options.active();
+      return { modal: active, focusGroup: active ? "wrap" : undefined };
+    },
     on: {
       action: {
         back: (e) => {
@@ -280,27 +333,24 @@ export function createFocusTrap(options: { active: () => boolean; onBack?: ((e: 
       },
     },
   };
-  return { trap };
-}
-
-/**
- * Where the focus goes when the part that has it leaves (ui-sdk's
- * `createFocusRecovery`): a slot sold out of a shop, an item dropped from
- * a list, a toast dismissed. Call `removed(key, keys)` with the key that
- * left and the keys before it left; the focus moves to the next one, else
- * the previous, else `fallback`.
- */
-export function createFocusRecovery<S extends FocusState>(store: Store<S>, options?: { fallback?: (() => string | undefined) | undefined }) {
-  const st = store as unknown as Store<FocusState>;
-  return {
-    removed(key: string, before: readonly string[], after: readonly string[]) {
-      if (st.peek().focused !== key) return;
-      const at = before.indexOf(key);
-      const next = before.slice(at + 1).find((k) => after.includes(k)) ?? before.slice(0, Math.max(0, at)).reverse().find((k) => after.includes(k)) ?? options?.fallback?.();
-      if (next) focusKey(st, next);
-      else st.set({ focused: null });
-    },
-  };
+  /** Direct-TSX host props for the focus-trapping container. */
+  const trapProps = (): Partial<HostProps> =>
+    reactiveProps(() => {
+      const active = options.active();
+      return {
+        modal: active,
+        focusGroup: active ? "wrap" : undefined,
+        onAction: options.onBack
+          ? {
+              back: (e) => {
+                if (!options.active()) return;
+                options.onBack?.(e);
+              },
+            }
+          : undefined,
+      };
+    });
+  return { trap, trapProps };
 }
 
 /** The `PartInfo` key helper, re-exported for slots that compare keys. */

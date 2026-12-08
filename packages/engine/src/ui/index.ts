@@ -83,7 +83,7 @@ export const Image = host<HostProps & { src?: Texture | string | 0 | undefined }
 /** One glyph of the pack's icon set by `name`, an em square in the ink of its `text-<colour>` class. */
 export const Icon = host<HostProps & { name?: string | undefined }>("icon");
 /** A bounded viewport around an intrinsic document. `class` sizes the viewport; `contentClass` arranges its children. */
-export const Scroll = host<HostProps & { contentClass?: string | undefined }>("scroll");
+export const Scroll = host<HostProps & { contentClass?: string | undefined; scrollTop?: number | undefined; scrollLeft?: number | undefined }>("scroll");
 /**
  * A polyline in its box: `points` are x, y pairs in CSS px from the box's
  * top left, stroked by `stroke-*` classes (colour and width; the ink and 1

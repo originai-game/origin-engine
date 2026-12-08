@@ -496,7 +496,7 @@ export function spread(node: UiNode, props: Record<string, unknown> | null | und
     const next = new Map<string, unknown>();
     for (const key of Object.keys(props)) if (key !== "children" && !skip.includes(key)) next.set(key, props[key]);
     for (const key of prev.keys()) if (!next.has(key)) prop(node, key, undefined);
-    for (const [key, value] of next) if (!prev.has(key) || !Object.is(prev.get(key), value)) prop(node, key, value);
+    for (const [key, value] of next) if (!prev.has(key) || !propEqual(key, prev.get(key), value)) prop(node, key, value);
     prev = next;
   });
 }
