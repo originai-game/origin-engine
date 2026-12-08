@@ -14,7 +14,7 @@ import { pumpShared } from "./shared.ts";
 import type { Run } from "./run.ts";
 import { hot } from "../../ui/hot.ts";
 import { workbenchCall } from "../../ui/workbench.ts";
-import { readNativeUiFrame } from "../../node/ui-frame.ts";
+import { readNativeUiFrame } from "../../runtime/ui-frame.ts";
 
 export type Calls = Record<string, (e: Engine, args: unknown[]) => unknown>;
 

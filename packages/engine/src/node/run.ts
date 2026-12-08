@@ -775,26 +775,25 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       // responding to this line must not lose its first change.
       if (listening !== undefined) process.stdout.write(`probe: ws://127.0.0.1:${listening}/probe\n`);
       const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-      // Waits until `deadline` (performance.now() time) and lands on it: a timer wakes late, by up to a few
-      // milliseconds (bun on macOS: 3 to 10 ms), which a frame sleeping out its rest would add to every frame. The
-      // timer sleeps to `early` milliseconds before the deadline, yielding to the watcher and sockets, and the rest
-      // is spun. `early` learns the timer's lateness: one millisecond more than the latest seen, decaying back toward
-      // two milliseconds while the timer keeps time. Host pacing only: elapsed is still measured, so ticks and
-      // hashes are the same.
-      let early = 2;
+      // Waits until `deadline` (performance.now() time) and lands on it without burning a full frame in a spin loop.
+      // Sleeps while more than 1.5 ms remain (yielding to watchers and sockets) and caps the final alignment spin to <= 1.5 ms.
+      // Host pacing only: elapsed is still measured, so ticks and hashes are the same.
+      const MAX_SPIN_MS = 1.5;
+      let early = 1.0;
       const paceTo = async (deadline: number) => {
-        // Even an overdue frame must yield to I/O. An already-fulfilled
-        // async return only runs microtasks, starving watchers and sockets;
-        // a late timer can also leave `early` at tickMs until we yield again.
-        const sleepFor = Math.max(0, deadline - early - performance.now());
-        const due = performance.now() + sleepFor;
-        if (sleepFor > 0) await sleep(sleepFor);
-        // Poll I/O without adding the minimum timer delay to an overdue frame.
-        else await setImmediate();
-        const late = performance.now() - due;
-        early = Math.min(tickMs, Math.max(2, late + 1, early * 0.95));
+        let yielded = false;
+        while (deadline - performance.now() > MAX_SPIN_MS) {
+          const sleepFor = Math.max(1, Math.floor(deadline - early - performance.now()));
+          const due = performance.now() + sleepFor;
+          await sleep(sleepFor);
+          yielded = true;
+          const late = performance.now() - due;
+          early = Math.min(MAX_SPIN_MS, Math.max(0.5, late + 0.5, early * 0.95));
+        }
+        // Even an overdue frame must yield to I/O so watchers and sockets are never starved.
+        if (!yielded) await setImmediate();
         while (performance.now() < deadline) {
-          // spin
+          // short <= 1.5 ms tail alignment
         }
       };
       let last = performance.now();

@@ -84,12 +84,17 @@ pub fn rotation(front: Axis, up: Axis) -> [f32; 4] {
     glam::Quat::from_mat3(&turn).normalize().to_array()
 }
 
-/// The glTF (a `.glb`'s bytes or a `.gltf`'s text) with each scene's roots
-/// under one node turning `front` to +Z and `up` to +Y.
-pub fn apply(bytes: &[u8], front: Axis, up: Axis) -> Result<Vec<u8>, String> {
+/// Wraps each scene's roots under a wrapper node produced by `make_wrapper`,
+/// preserving existing node/mesh/skin indices, and re-packs as `.gltf` or `.glb`.
+fn wrap_scene_roots(
+    bytes: &[u8],
+    context: &str,
+    multi_scene_reason: &str,
+    make_wrapper: impl Fn(Vec<Value>) -> Value,
+) -> Result<Vec<u8>, String> {
     let (text, bin) = super::plain::chunks(bytes)?;
     let mut json: Value =
-        serde_json::from_slice(text).map_err(|e| format!("glTF: {e} (orienting the model)"))?;
+        serde_json::from_slice(text).map_err(|e| format!("glTF: {e} ({context})"))?;
     let nodes = json["nodes"].as_array().map_or(0, Vec::len);
     // The roots of each scene; a file without scenes is one scene of the
     // nodes no node holds.
@@ -111,23 +116,22 @@ pub fn apply(bytes: &[u8], front: Axis, up: Axis) -> Result<Vec<u8>, String> {
         }
     };
     // A node has one parent: two scenes sharing a root cannot both hold it
-    // under their own turn.
+    // under their own wrapper.
     let mut seen = std::collections::BTreeSet::new();
     for r in scenes.iter().flatten() {
         if !seen.insert(r.as_u64()) {
             return Err(format!(
-                "glTF: node {r} is a root of more than one scene; front and up turn each scene's roots, so a node can be in one scene only"
+                "glTF: node {r} is a root of more than one scene; {multi_scene_reason}"
             ));
         }
     }
-    let rotation = rotation(front, up);
     if json.get("nodes").and_then(Value::as_array).is_none() {
         json["nodes"] = json!([]);
     }
     let list = json["nodes"].as_array_mut().expect("an array");
     let mut wrappers = Vec::new();
     for roots in scenes.drain(..) {
-        list.push(json!({ "name": NODE, "rotation": rotation, "children": roots }));
+        list.push(make_wrapper(roots));
         wrappers.push(list.len() - 1);
     }
     match json.get_mut("scenes").and_then(Value::as_array_mut) {
@@ -141,8 +145,12 @@ pub fn apply(bytes: &[u8], front: Axis, up: Axis) -> Result<Vec<u8>, String> {
             json["scene"] = json!(0);
         }
     }
-    let mut text = serde_json::to_vec(&json).map_err(|e| e.to_string())?;
-    if bin.is_none() && !bytes.starts_with(b"glTF") {
+    pack_glb_chunks(&json, bin, bytes.starts_with(b"glTF"))
+}
+
+fn pack_glb_chunks(json: &Value, bin: Option<Vec<u8>>, was_glb: bool) -> Result<Vec<u8>, String> {
+    let mut text = serde_json::to_vec(json).map_err(|e| e.to_string())?;
+    if bin.is_none() && !was_glb {
         return Ok(text);
     }
     while !text.len().is_multiple_of(4) {
@@ -165,6 +173,18 @@ pub fn apply(bytes: &[u8], front: Axis, up: Axis) -> Result<Vec<u8>, String> {
         out.resize(total, 0);
     }
     Ok(out)
+}
+
+/// The glTF (a `.glb`'s bytes or a `.gltf`'s text) with each scene's roots
+/// under one node turning `front` to +Z and `up` to +Y.
+pub fn apply(bytes: &[u8], front: Axis, up: Axis) -> Result<Vec<u8>, String> {
+    let rotation = rotation(front, up);
+    wrap_scene_roots(
+        bytes,
+        "orienting the model",
+        "front and up turn each scene's roots, so a node can be in one scene only",
+        |roots| json!({ "name": NODE, "rotation": rotation, "children": roots }),
+    )
 }
 
 /// The node pivot/height normalization is held in.
@@ -271,84 +291,19 @@ pub fn normalize(
         return Ok(bytes.to_vec());
     }
 
-    let (text, bin) = super::plain::chunks(bytes)?;
-    let mut json: Value =
-        serde_json::from_slice(text).map_err(|e| format!("glTF: {e} (normalizing the model)"))?;
-    let nodes = json["nodes"].as_array().map_or(0, Vec::len);
-    let mut scenes: Vec<Vec<Value>> = match json.get("scenes").and_then(Value::as_array) {
-        Some(s) => s
-            .iter()
-            .map(|s| s["nodes"].as_array().cloned().unwrap_or_default())
-            .collect(),
-        None => {
-            let mut held = vec![false; nodes];
-            for n in json["nodes"].as_array().into_iter().flatten() {
-                for c in n["children"].as_array().into_iter().flatten() {
-                    if let Some(c) = c.as_u64().filter(|&c| (c as usize) < nodes) {
-                        held[c as usize] = true;
-                    }
-                }
-            }
-            vec![(0..nodes).filter(|&n| !held[n]).map(|n| json!(n)).collect()]
-        }
-    };
-    let mut seen = std::collections::BTreeSet::new();
-    for r in scenes.iter().flatten() {
-        if !seen.insert(r.as_u64()) {
-            return Err(format!(
-                "glTF: node {r} is a root of more than one scene; pivot/height normalize each scene's roots, so a node can be in one scene only"
-            ));
-        }
-    }
-    if json.get("nodes").and_then(Value::as_array).is_none() {
-        json["nodes"] = json!([]);
-    }
-    let list = json["nodes"].as_array_mut().expect("an array");
-    let mut wrappers = Vec::new();
-    for roots in scenes.drain(..) {
-        list.push(json!({
-            "name": NORMALIZE_NODE,
-            "translation": translation,
-            "scale": [scale, scale, scale],
-            "children": roots,
-        }));
-        wrappers.push(list.len() - 1);
-    }
-    match json.get_mut("scenes").and_then(Value::as_array_mut) {
-        Some(s) => {
-            for (scene, w) in s.iter_mut().zip(&wrappers) {
-                scene["nodes"] = json!([w]);
-            }
-        }
-        None => {
-            json["scenes"] = json!([{ "nodes": [wrappers[0]] }]);
-            json["scene"] = json!(0);
-        }
-    }
-    let mut text = serde_json::to_vec(&json).map_err(|e| e.to_string())?;
-    if bin.is_none() && !bytes.starts_with(b"glTF") {
-        return Ok(text);
-    }
-    while !text.len().is_multiple_of(4) {
-        text.push(b' ');
-    }
-    let bin = bin.unwrap_or_default();
-    let padded = bin.len().next_multiple_of(4);
-    let total = 12 + 8 + text.len() + if bin.is_empty() { 0 } else { 8 + padded };
-    let mut out = Vec::with_capacity(total);
-    out.extend_from_slice(b"glTF");
-    out.extend_from_slice(&2u32.to_le_bytes());
-    out.extend_from_slice(&(total as u32).to_le_bytes());
-    out.extend_from_slice(&(text.len() as u32).to_le_bytes());
-    out.extend_from_slice(b"JSON");
-    out.extend_from_slice(&text);
-    if !bin.is_empty() {
-        out.extend_from_slice(&(padded as u32).to_le_bytes());
-        out.extend_from_slice(b"BIN\0");
-        out.extend_from_slice(&bin);
-        out.resize(total, 0);
-    }
-    Ok(out)
+    wrap_scene_roots(
+        bytes,
+        "normalizing the model",
+        "pivot/height normalize each scene's roots, so a node can be in one scene only",
+        |roots| {
+            json!({
+                "name": NORMALIZE_NODE,
+                "translation": translation,
+                "scale": [scale, scale, scale],
+                "children": roots,
+            })
+        },
+    )
 }
 
 #[cfg(test)]

@@ -879,20 +879,13 @@ pub(crate) fn flattened(
     resolve(s, known)
 }
 
-/// The art contract of the look `s` (project.ts's `look`): the look
-/// flattened over its chain and checked, with only its art resources'
-/// blocks (`crate::look::ART_RESOURCES`), which the cook reads before any
-/// asset of the game cooks. An error is the look's own (its cook reports it
-/// too).
-pub(crate) fn contract(
-    s: &Source,
-    _root: &Path,
-    known: &dyn Fn(&str) -> bool,
-) -> Result<LookFile, String> {
-    let mut look = resolve(s, known)?;
+/// Projects an already-flattened look to its art contract blocks
+/// (`crate::look::ART_RESOURCES`) without re-parsing or re-walking extends.
+pub(crate) fn contract_from(full: &LookFile) -> LookFile {
+    let mut look = full.clone();
     look.blocks
         .retain(|b| crate::look::ART_RESOURCES.contains(&b.resource.as_str()));
-    Ok(look)
+    look
 }
 
 /// Cooks one checked look patch.

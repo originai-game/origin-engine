@@ -30,7 +30,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { placeAssertions } from "./assert-sites.ts";
 import { loadAddon } from "./addon.ts";
-import { projectRoot, readProject, readStringTableIndex } from "./project.ts";
+import { projectRoot, readProject, readStringTableIndex, type CheckedProject } from "./project.ts";
 import { decodeWire } from "../runtime/wire.ts";
 import type { Result } from "../runtime/result.ts";
 import type { NativeJsxOutput } from "../../types/internal.d.ts";
@@ -222,8 +222,22 @@ export function reached(meta: Metafile, roots: readonly string[], tools: readonl
   return { engine: ENGINE_ROOT, files: [...files].filter((f) => isAbsolute(f)).sort() };
 }
 
+/** Pre-inspected project metadata passed by callers that already read the project. */
+export interface PreloadedProject {
+  readonly project?: CheckedProject | null;
+  readonly stringTables?: readonly { id: string; path: string }[];
+}
+
 /** Bundle `entry` (whose default export is `og.game(...)`) into `out`, its source map into `<out>.map`. */
-export async function bundleGame(entry: string, out: string, target: "native" | "web" | "script" | "web-live" | "web-code" = "native", minify = false, maps: MapOptions = {}, cacheInputs?: ReadonlySet<string>): Promise<Bundled> {
+export async function bundleGame(
+  entry: string,
+  out: string,
+  target: "native" | "web" | "script" | "web-live" | "web-code" = "native",
+  minify = false,
+  maps: MapOptions = {},
+  cacheInputs?: ReadonlySet<string>,
+  preloaded?: PreloadedProject,
+): Promise<Bundled> {
   const t0 = performance.now();
   bundleTrace("bundle-start", { entry, target });
   let bundlerMs = 0;
@@ -241,9 +255,9 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
     } catch { cacheable = false; }
   }
   const gameRoot = projectRoot(absEntry) ?? dirname(absEntry);
-  const checkedProject = readProject(gameRoot);
+  const checkedProject = preloaded && "project" in preloaded ? (preloaded.project ?? undefined) : readProject(gameRoot);
   const languages = new Set((checkedProject?.input.create?.lang ?? ["en"]).map((tag) => new Intl.Locale(tag).language));
-  const localeTables = checkedProject ? readStringTableIndex(gameRoot) : [];
+  const localeTables = preloaded?.stringTables !== undefined ? preloaded.stringTables : (checkedProject ? readStringTableIndex(gameRoot) : []);
   const localeIds = new Map(localeTables.map(t => [resolve(gameRoot, t.path), t.id]));
   const engine = {
     name: "origin-engine",

@@ -135,12 +135,19 @@ impl Project {
 /// Checked bootstrap data for host tools. No game or content entry executes,
 /// and nothing is written back to the ordinary JSON project file.
 pub fn snapshot(root: &Path) -> Result<serde_json::Value, String> {
+    let project = source_project::Project::open(root).map_err(|e| e.to_string())?;
+    snapshot_of(root, &project)
+}
+
+fn snapshot_of(
+    root: &Path,
+    project: &source_project::Project,
+) -> Result<serde_json::Value, String> {
     use og_api::wire::{ProjectStartup, ToJson};
     use og_cook::cook::source_schemas::procedural::LookBase;
     use serde_json::json;
 
-    let project = source_project::Project::open(root).map_err(|e| e.to_string())?;
-    let assets = og_cook::cook::project_assets(root, &project).map_err(|e| e.to_string())?;
+    let assets = og_cook::cook::project_assets(root, project).map_err(|e| e.to_string())?;
     let asset = |id: &str, kind: &str| -> Result<String, String> {
         let output = assets
             .get(id)
@@ -543,6 +550,31 @@ pub fn graph_of(out: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// Preloads checked project metadata and string-table index into a child Bun
+/// bundler command so it does not spawn recursive `og inspect` subprocesses.
+pub fn attach_preloaded(command: &mut Command, project: &Project) {
+    if !project.manifest {
+        return;
+    }
+    let Ok(checked) = source_project::Project::open(&project.root) else {
+        return;
+    };
+    if let Ok(snap) = snapshot_of(&project.root, &checked) {
+        let payload = serde_json::json!({ "root": project.root, "data": snap });
+        command.env("OG_PRELOADED_PROJECT_JSON", payload.to_string());
+    }
+    if let Ok(index) = og_cook::cook::source_index::Index::open(&project.root, &checked) {
+        let tables: Vec<_> = index
+            .entries
+            .values()
+            .filter(|entry| entry.factory == "strings")
+            .map(|entry| serde_json::json!({ "id": entry.id, "path": entry.file }))
+            .collect();
+        let payload = serde_json::json!({ "root": project.root, "data": tables });
+        command.env("OG_PRELOADED_STRINGS_JSON", payload.to_string());
+    }
+}
+
 /// Only a live watch session replaces its own bundle.
 pub fn bundle_native_to(project: &Project, package: &Path, out: &Path) -> Result<(), String> {
     let cache = crate::bundle_cache::BundleCache::open(project, package, out);
@@ -550,6 +582,7 @@ pub fn bundle_native_to(project: &Project, package: &Path, out: &Path) -> Result
         return Ok(());
     }
     let mut command = bun(package, "src/node/build.ts");
+    attach_preloaded(&mut command, project);
     command
         .arg("--entry")
         .arg(&project.entry)

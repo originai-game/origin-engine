@@ -33,6 +33,7 @@ import { createHash } from "node:crypto";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { bundleGame } from "./build.ts";
 import { readProject } from "./project.ts";
+import { watchDirs } from "./watch.ts";
 import { settingsOf, webBuild } from "./web-build.ts";
 import { checkFrame, measureFrame, type UiCell, type UiFrameSnapshot } from "./ui-check.ts";
 
@@ -492,7 +493,7 @@ async function bundleCode(edits: string[]): Promise<void> {
   }
 }
 
-setInterval(() => {
+watchDirs([project], () => {
   if (building || editing) return;
   const pm = projectInputs();
   if (changed(seenProject, pm).length || [...seenProject.keys()].some(k => !pm.has(k))) {
@@ -509,7 +510,7 @@ setInterval(() => {
   const shown = edits;
   void bundleCode(shown);
   void check(shown);
-}, 30);
+}, { debounceMs: 30 });
 
 // ── serving ─────────────────────────────────────────────────────────────────
 

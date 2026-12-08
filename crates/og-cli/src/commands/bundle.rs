@@ -212,6 +212,7 @@ pub fn web_build(
     publish: bool,
 ) -> std::process::Command {
     let mut cmd = project::bun(package, "src/node/web-build.ts");
+    project::attach_preloaded(&mut cmd, p);
     cmd.arg("--project")
         .arg(&p.root)
         .arg("--entry")

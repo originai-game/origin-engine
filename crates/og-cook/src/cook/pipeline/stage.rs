@@ -958,9 +958,10 @@ pub(crate) fn contract(
                 // does, instead of cooking the project without it and again
                 // once it is fixed (a mistyped mood recooked every model
                 // texture twice).
-                let c = look::contract(s, assets_dir, &|id| known.contains(id))
+                let full = look::flattened(s, assets_dir, &|id| known.contains(id))
                     .map_err(|e| CookError(format!("assets/{id}: {e} (project.ts's look)")))?;
-                if let Ok(full) = look::flattened(s, assets_dir, &|id| known.contains(id)) {
+                let c = look::contract_from(&full);
+                {
                     let palette = |p: &str| -> Option<Vec<[u8; 3]>> {
                         if let Some(src) = sources
                             .iter()

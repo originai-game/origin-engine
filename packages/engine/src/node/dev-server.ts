@@ -11,6 +11,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type GameServerDef, type RunningGameServer, startGameServer } from "../server/index.ts";
+import { watchDirs } from "./watch.ts";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -206,20 +207,23 @@ async function doReload(edits: string[]): Promise<void> {
   }
 }
 
-const timer = setInterval(() => {
+const watchRoots = [project];
+const entryDir = dirname(entry);
+if (!entryDir.startsWith(project + sep) && entryDir !== project) watchRoots.push(entryDir);
+const stopWatch = watchDirs(watchRoots, () => {
   const now = watchSnapshot();
   const edits = diffStamps(seen, now);
   if (edits.length > 0) {
     seen = now;
     void doReload(edits);
   }
-}, 50);
+}, { debounceMs: 40 });
 
 let shuttingDown = false;
 async function shutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
-  clearInterval(timer);
+  stopWatch();
   try {
     await running.stop();
   } catch {

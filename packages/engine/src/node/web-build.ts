@@ -54,7 +54,7 @@ import { ENGINE_BUILD } from "../build-identity.ts";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { referencedCapabilities } from "./modules.ts";
-import { readProject } from "./project.ts";
+import { readProject, readStringTableIndex } from "./project.ts";
 import { CAPABILITY_NAMES, type CapabilityName, type CapabilitySpec } from "../web/capabilities.ts";
 import bindingsJson from "../../types/bindings.json" with { type: "json" };
 import { fileURLToPath } from "node:url";
@@ -399,11 +399,17 @@ export async function webBuild(project: string, entry: string, out: string, publ
   mkdirSync(out, { recursive: true });
   replaced = true;
 
+  // Inspect project metadata and string-table index once per build and reuse across all bundleGame calls.
+  const checkedProject = readProject(project);
+  const localeTables = checkedProject ? readStringTableIndex(project) : [];
+  const preloadedGame = { project: checkedProject ?? null, stringTables: localeTables };
+  const preloadedScript = { project: null, stringTables: [] as const };
+
   // Source maps name the game's files relative to the project and the engine's as `@origingame/engine/<path>`.
-  const game = await bundleGame(entry, join(out, "game.js"), live && !publish ? "web-live" : "web", publish, { root: project, ...mapOptions(out, "game.js", publish) });
+  const game = await bundleGame(entry, join(out, "game.js"), live && !publish ? "web-live" : "web", publish, { root: project, ...mapOptions(out, "game.js", publish) }, undefined, preloadedGame);
   if (!game.ok) return fail(`bundling ${entry}: ${game.reason}`);
   for (const [file, src] of [["play.js", join(here, "..", "web", "play.ts")], ["audio-worklet.js", join(here, "..", "web", "audio-worklet.ts")]] as const) {
-    const b = await bundleGame(src, join(out, file), "script", publish, { root: project, ...mapOptions(out, file, publish) });
+    const b = await bundleGame(src, join(out, file), "script", publish, { root: project, ...mapOptions(out, file, publish) }, undefined, preloadedScript);
     if (!b.ok) return fail(`bundling ${file}: ${b.reason}`);
   }
   const gameGraphFile = join(out, "game.js.graph.json");
@@ -563,7 +569,6 @@ export async function webBuild(project: string, entry: string, out: string, publ
   // The build id a crash report names: the bundles whose stacks the maps resolve.
   const bundles = ["game.js", "play.js", "audio-worklet.js"];
   const buildId = sha256(bundles.map((f) => `${f}\0${sha256(new Uint8Array(readFileSync(join(out, served(f)))))}\n`).join("")).slice(0, 16);
-  const checkedProject = readProject(project);
   const projectServer = (checkedProject?.input as { server?: { entry?: string; contract?: string; db?: string } } | undefined)?.server;
   const serverEntry = projectServer?.entry ? resolve(project, projectServer.entry) : null;
   const hasServer = Boolean(serverEntry && existsSync(serverEntry));

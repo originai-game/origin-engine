@@ -673,7 +673,7 @@ pub(crate) fn load_with(
         warnings: plain_warnings,
     } = plain::plain_with(bytes, read)?;
     let root: gltf::json::Root =
-        serde_json::from_value(json.clone()).map_err(|e| format!("glTF: {e}"))?;
+        serde::Deserialize::deserialize(&json).map_err(|e| format!("glTF: {e}"))?;
     let doc = gltf::Document::from_json(root).map_err(|e| format!("glTF: {e}"))?;
     let mut external = external;
     for (b, data) in doc.buffers().zip(&buffers) {

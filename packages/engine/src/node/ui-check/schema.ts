@@ -1,10 +1,7 @@
-// ── Seam 5 canonical UiFacts & checker schemas ─────────────────────────────
+// Canonical UiFacts and checker schemas.
+import type { Rect4, UiElementDump, UiFrameSnapshot, UiTextOverflowPolicy } from "../../runtime/ui-frame.ts";
 
-/** [x, y, width, height], CSS px. */
-export type Rect4 = [number, number, number, number];
-
-/** Authored text overflow policy on a retained UI text element. */
-export type UiTextOverflowPolicy = "wrap" | "clip" | "ellipsis" | "fitShrink";
+export type { Rect4, UiElementDump, UiFrameSnapshot, UiTextOverflowPolicy };
 
 /** Retained UI host element tag (`crates/og-api/api/ui_wire.rs`). */
 export type UiHostTag = "view" | "text" | "image" | "icon" | "scroll" | "input" | "line" | "effect" | "path" | "placeholder";
@@ -130,86 +127,12 @@ export interface UiFacts {
   warnings: string[];
 }
 
-/** One element as `dump_ui` / `NativeUiFrame` lists it. */
-export interface UiElementDump {
-  id: string;
-  parent: string;
-  path?: string;
-  kind?: string;
-  disabled?: boolean;
-  clipped?: boolean;
-  text: string;
-  role?: string;
-  name?: string;
-  states?: string[];
-  opaque?: boolean;
-  detail?: Record<string, unknown>;
-  /** Typed fields when produced by v2 producers. */
-  modal?: boolean;
-  modalDepth?: number;
-  isVisual?: boolean;
-  isTouchControl?: boolean;
-  hasInteractiveFeedback?: boolean;
-  hasTooltip?: boolean;
-  focusable?: boolean;
-  textOverflow?: UiTextOverflowPolicy;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 /** What `dump_ui` writes. */
 export interface UiDump {
   tick: number;
   surface?: { width: number; height: number; dpr: number } | null;
   style?: string | null;
   elements: UiElementDump[];
-}
-
-/** Native wire reading of a laid-out UI frame (`crates/og-runtime/src/ui_frame.rs`). */
-export interface UiFrameSnapshot {
-  viewport: {
-    width: number;
-    height: number;
-    dpr: number;
-    safeArea: [number, number, number, number];
-    coarsePointer: boolean;
-    highContrast: boolean;
-    reducedMotion: boolean;
-    covered: Rect4;
-    breakpoint: string;
-  };
-  style: string;
-  contrast: "standard" | "high";
-  sounds: Record<string, boolean>;
-  primary: number[][];
-  elements: UiElementDump[];
-  overlaps: Array<{ path: string; other: string; rect: Rect4; inFlow: boolean }>;
-  dense?: string[];
-  sideways?: string[];
-  scrolls?: Array<{ path: string; rect: Rect4; offsetY: number; viewHeight: number; contentHeight: number }>;
-  stats: { elements: number; rebuilt: number; laidOut: number; keptCommands: number };
-  draws: number;
-  texts: Array<{
-    text: string;
-    size: number;
-    bounds: Rect4;
-    clip: Rect4;
-    color: number[];
-    source?: { path: string | null; clipped: boolean };
-  }>;
-  fills: Array<{ rect: Rect4; color: number[] }>;
-  grounds?: number[][];
-  dimInks?: number[][];
-  a11y: {
-    navigation?: boolean;
-    focused: string;
-    focusOrder: string[];
-    nodes: Array<{ path: string; role: string; states: string[]; rect: Rect4 }>;
-  };
-  motion: Array<{ path: string; states: Array<[string, string]> }>;
-  warnings: string[];
 }
 
 /** Where a frame was taken: the screen and the cell of the sheet. */

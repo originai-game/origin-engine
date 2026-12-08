@@ -20,6 +20,7 @@
 
 import type { Entity, World } from "@origingame/engine";
 import { calls, defineSystem, BUILTINS, type SystemToken, type Token } from "../runtime.ts";
+import { rotate } from "./cameras.ts";
 
 const T = BUILTINS as unknown as Record<string, Token>;
 const Interactable = T.Interactable!;
@@ -105,18 +106,6 @@ function must<V>(r: unknown): V {
   const g = r as Got<V>;
   if (!g.ok) throw new Error(`og.interact: ${g.reason}`);
   return g.value;
-}
-
-/** q * v * q^-1. */
-function rotate(q: Q, v: V3): V3 {
-  const tx = 2 * (q.y * v.z - q.z * v.y);
-  const ty = 2 * (q.z * v.x - q.x * v.z);
-  const tz = 2 * (q.x * v.y - q.y * v.x);
-  return {
-    x: v.x + q.w * tx + (q.y * tz - q.z * ty),
-    y: v.y + q.w * ty + (q.z * tx - q.x * tz),
-    z: v.z + q.w * tz + (q.x * ty - q.y * tx),
-  };
 }
 
 const add = (a: V3, b: V3): V3 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });

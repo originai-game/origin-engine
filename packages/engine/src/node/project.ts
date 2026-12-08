@@ -1,6 +1,6 @@
 // Host tools consume the Rust bootstrap reader. Never import/eval project.ts
 // in Bun, parse it with regexes, or cache a snapshot across commands/edits.
-import { existsSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -36,12 +36,39 @@ export function ogBin(): string {
   }
 }
 
+function samePath(a: string, b: string): boolean {
+  const ra = resolve(a);
+  const rb = resolve(b);
+  if (ra === rb) return true;
+  try {
+    return realpathSync(ra) === realpathSync(rb);
+  } catch {
+    return false;
+  }
+}
+
+function preloadedEnv<T>(envName: string, root: string): T | undefined {
+  const raw = process.env[envName];
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as { root?: unknown; data?: unknown };
+    if (typeof parsed.root === "string" && samePath(parsed.root, root) && "data" in parsed) {
+      return parsed.data as T;
+    }
+  } catch {
+    // Ignore malformed preloaded payloads and fall back to og inspect.
+  }
+  return undefined;
+}
+
 export function readStringTables(root: string, builtins = false, og = ogBin()) {
   return stringTables.readStringTables(root, builtins, og);
 }
 
-export function readStringTableIndex(root: string, og = ogBin()) {
-  return stringTables.readStringTableIndex(root, og);
+export function readStringTableIndex(root: string, og?: string) {
+  const preloaded = preloadedEnv<readonly { id: string; path: string }[]>("OG_PRELOADED_STRINGS_JSON", root);
+  if (preloaded !== undefined) return preloaded;
+  return stringTables.readStringTableIndex(root, og ?? ogBin());
 }
 
 export interface CheckedProject {
@@ -67,6 +94,8 @@ export function readProject(from: string | undefined): CheckedProject | undefine
   if (from === undefined) return undefined;
   const root = projectRoot(from);
   if (!root) return undefined;
+  const preloaded = preloadedEnv<CheckedProject>("OG_PRELOADED_PROJECT_JSON", root);
+  if (preloaded !== undefined) return preloaded;
   const result = spawnSync(ogBin(), ["inspect", "project", "--project", root, "--json"], {encoding: "utf8"});
   return readOgJson<CheckedProject>(result);
 }

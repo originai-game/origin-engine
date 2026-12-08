@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSy
 import { spawnSync } from "node:child_process";
 import { dirname, join, relative, resolve } from "node:path";
 import { readProject, ogBin } from "./project.ts";
+import { watchDirs } from "./watch.ts";
 import type { WorkbenchEntry } from "../ui/workbench.ts";
 
 const arg = (name: string) => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
@@ -67,7 +68,7 @@ write(join(shadow, "og-project.json"), readFileSync(join(source, "og-project.jso
 write(join(shadow, "project.ts"), `import {defineProject} from '@origingame/engine/author';
 export default defineProject(${JSON.stringify({ name: "UI workbench", id: "ui-workbench", entry: "workbench.ts", create: { form: "2d", lang: project.input.create?.lang ?? ["en"] }, tick: 60, seed: 1 })});\n`);
 sync();
-setInterval(() => { try { sync(); } catch (error) { console.error(String(error)); } }, 250);
+watchDirs([source], () => { try { sync(); } catch (error) { console.error(String(error)); } }, { debounceMs: 100 });
 const at = process.argv.indexOf("--project");
 if (at >= 0) process.argv[at + 1] = shadow;
 else process.argv.push("--project", shadow);
