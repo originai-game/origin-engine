@@ -293,6 +293,24 @@ impl<'a> Tracer<'a> {
             || self.scene.lights.iter().any(|l| s(l.mobility))
     }
 
+    #[cfg(feature = "gpu-preview")]
+    #[inline]
+    pub(crate) fn bvh(&self) -> &Bvh {
+        &self.bvh
+    }
+
+    #[cfg(feature = "gpu-preview")]
+    #[inline]
+    pub(crate) fn triangles(&self) -> &[(u32, [u32; 3])] {
+        &self.triangles
+    }
+
+    #[cfg(feature = "gpu-preview")]
+    #[inline]
+    pub(crate) fn has_alpha_cutout(&self) -> bool {
+        self.has_alpha_cutout
+    }
+
     /// Calls `f` with the irradiance each light sends `origin` on a surface
     /// facing it and the unit direction towards it, unshadowed (the renderer's
     /// falloff and cone, `LightDesc::falloff` and `LightDesc::cone`; one

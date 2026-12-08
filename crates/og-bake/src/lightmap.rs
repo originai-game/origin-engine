@@ -16,7 +16,8 @@
 //! so a baked wall keeps its relief where only bounced light reaches it.
 
 use crate::atlas::Atlas;
-use crate::atrous::{DenoiseGuide, WelfordLuma, denoise};
+use crate::atrous::{DenoiseGuide, WelfordLuma, denoise, denoise_direction};
+use crate::oidn;
 use crate::profile::BakeProfile;
 use crate::scene::Scene;
 use crate::sky::luminance;
@@ -260,82 +261,125 @@ pub fn bake(
     let mut inside = vec![0u32; n];
     let pass = pass_size.clamp(1, total);
     let mut done = 0;
-    while done < total {
-        let count = pass.min(total - done);
-        let chunk = n.div_ceil(threads).max(1);
-        std::thread::scope(|s| {
-            for ((((ts, sum), welf), dir), ins) in texels
-                .chunks(chunk)
-                .zip(sums.chunks_mut(chunk))
-                .zip(welfords.chunks_mut(chunk))
-                .zip(along.chunks_mut(chunk))
-                .zip(inside.chunks_mut(chunk))
-            {
-                let tracer = &tracer;
-                s.spawn(move || {
-                    for ((((t, sum), welf), dir), ins) in ts
-                        .iter()
-                        .zip(sum.iter_mut())
-                        .zip(welf.iter_mut())
-                        .zip(dir.iter_mut())
-                        .zip(ins.iter_mut())
-                    {
-                        let seed = base_seed ^ ((t.page as u64) << 40) ^ t.index as u64;
-                        let mut shift = Rng::new(seed);
-                        let offset = Vec2::new(shift.next_f32(), shift.next_f32());
-                        let origin = t.position + t.face * tracer.epsilon * 4.0;
-                        for i in done..done + count {
-                            // Strictly per-(texel, sample) RNG so output is
-                            // bit-identical across pass sizes and thread counts.
-                            let mut rng = Rng::new(
-                                seed.wrapping_mul(0x2545_F491_4F6C_DD1D)
-                                    .wrapping_add((i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)),
-                            );
-                            let mut d = cosine_dir(t.normal, r2(i, offset));
-                            if d.dot(t.face) <= 0.0 {
-                                d = (d - t.face * d.dot(t.face) * 1.01).normalize_or(t.face);
-                            }
-                            let (l, back) = tracer.radiance(origin, d, &mut rng);
-                            let mut sample_e = l;
-                            *ins += back as u32;
-                            // A cosine-weighted sample's share of the
-                            // irradiance is its radiance.
-                            let lum = luminance(l);
-                            dir.0 += d * lum;
-                            dir.1 += lum;
-                            // A static light's direct light is the bake's
-                            // too (one sample of each rect light a pass).
-                            if statics {
-                                tracer.arriving(
-                                    origin,
-                                    Some(t.normal),
-                                    true,
-                                    &mut rng,
-                                    &mut |e, to| {
-                                        let e = e * t.normal.dot(to) / std::f32::consts::PI;
-                                        sample_e += e;
-                                        let lum = luminance(e);
-                                        dir.0 += to * lum;
-                                        dir.1 += lum;
-                                    },
+
+    #[cfg(feature = "gpu-preview")]
+    let gpu_ran = if is_preview {
+        let gpu_texels: Vec<crate::gpu::GpuTexel> = texels
+            .iter()
+            .map(|t| crate::gpu::GpuTexel {
+                page: t.page,
+                index: t.index,
+                position: t.position,
+                normal: t.normal,
+                face: t.face,
+            })
+            .collect();
+        if let Some(res) = crate::gpu::bake_lightmap(
+            scene,
+            &tracer,
+            &gpu_texels,
+            total,
+            pass,
+            bounces,
+            base_seed,
+            max_seconds,
+            started,
+            progress,
+        ) {
+            sums = res.sums;
+            welfords = res.welfords;
+            along = res.along;
+            inside = res.inside;
+            done = res.done;
+            true
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    #[cfg(not(feature = "gpu-preview"))]
+    let gpu_ran = false;
+
+    if !gpu_ran {
+        while done < total {
+            let count = pass.min(total - done);
+            let chunk = n.div_ceil(threads).max(1);
+            std::thread::scope(|s| {
+                for ((((ts, sum), welf), dir), ins) in texels
+                    .chunks(chunk)
+                    .zip(sums.chunks_mut(chunk))
+                    .zip(welfords.chunks_mut(chunk))
+                    .zip(along.chunks_mut(chunk))
+                    .zip(inside.chunks_mut(chunk))
+                {
+                    let tracer = &tracer;
+                    s.spawn(move || {
+                        for ((((t, sum), welf), dir), ins) in ts
+                            .iter()
+                            .zip(sum.iter_mut())
+                            .zip(welf.iter_mut())
+                            .zip(dir.iter_mut())
+                            .zip(ins.iter_mut())
+                        {
+                            let seed = base_seed ^ ((t.page as u64) << 40) ^ t.index as u64;
+                            let mut shift = Rng::new(seed);
+                            let offset = Vec2::new(shift.next_f32(), shift.next_f32());
+                            let origin = t.position + t.face * tracer.epsilon * 4.0;
+                            for i in done..done + count {
+                                // Strictly per-(texel, sample) RNG so output is
+                                // bit-identical across pass sizes and thread counts.
+                                let mut rng = Rng::new(
+                                    seed.wrapping_mul(0x2545_F491_4F6C_DD1D).wrapping_add(
+                                        (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15),
+                                    ),
                                 );
+                                let mut d = cosine_dir(t.normal, r2(i, offset));
+                                if d.dot(t.face) <= 0.0 {
+                                    d = (d - t.face * d.dot(t.face) * 1.01).normalize_or(t.face);
+                                }
+                                let (l, back) = tracer.radiance(origin, d, &mut rng);
+                                let mut sample_e = l;
+                                *ins += back as u32;
+                                // A cosine-weighted sample's share of the
+                                // irradiance is its radiance.
+                                let lum = luminance(l);
+                                dir.0 += d * lum;
+                                dir.1 += lum;
+                                // A static light's direct light is the bake's
+                                // too (one sample of each rect light a pass).
+                                if statics {
+                                    tracer.arriving(
+                                        origin,
+                                        Some(t.normal),
+                                        true,
+                                        &mut rng,
+                                        &mut |e, to| {
+                                            let e = e * t.normal.dot(to) / std::f32::consts::PI;
+                                            sample_e += e;
+                                            let lum = luminance(e);
+                                            dir.0 += to * lum;
+                                            dir.1 += lum;
+                                        },
+                                    );
+                                }
+                                *sum += sample_e;
+                                welf.update(luminance(sample_e));
                             }
-                            *sum += sample_e;
-                            welf.update(luminance(sample_e));
                         }
-                    }
-                });
+                    });
+                }
+            });
+            done += count;
+            let secs = started.elapsed().as_secs_f32();
+            progress(done, total, secs);
+            // Wall-clock early exit is ONLY permitted in PreviewGpu; CanonicalCpu
+            // always runs all `total` samples deterministically.
+            if let Some(limit) = max_seconds
+                && secs >= limit
+            {
+                break;
             }
-        });
-        done += count;
-        let secs = started.elapsed().as_secs_f32();
-        progress(done, total, secs);
-        // Wall-clock early exit is ONLY permitted in PreviewGpu; CanonicalCpu
-        // always runs all `total` samples deterministically.
-        if let Some(limit) = max_seconds
-            && secs >= limit
-        {
-            break;
         }
     }
     let (w, h) = (atlas.width as usize, atlas.height as usize);
@@ -369,7 +413,8 @@ pub fn bake(
         charts[p][idx] = t.chart;
         variances[p][idx] = welfords[i].variance();
     }
-    // 4-pass edge-stopping à-trous wavelet denoiser over each page.
+    // 4-pass SVGF variance-guided edge-stopping à-trous wavelet denoiser over each page
+    // (with optional external Intel OIDN bridge for PreviewGpu only).
     if do_denoise {
         for p in 0..pages.len() {
             let texel_size = estimate_texel_size(&positions[p], &charts[p], w, h);
@@ -380,8 +425,13 @@ pub fn bake(
                 variance: &variances[p],
                 texel_size,
             };
-            pages[p] = denoise(&pages[p], &guide, w, h);
-            directions[p] = denoise(&directions[p], &guide, w, h);
+            pages[p] = if is_preview {
+                oidn::try_denoise(&pages[p], &normals[p], w, h)
+                    .unwrap_or_else(|| denoise(&pages[p], &guide, w, h))
+            } else {
+                denoise(&pages[p], &guide, w, h)
+            };
+            directions[p] = denoise_direction(&directions[p], &guide, w, h);
         }
     }
     for page in pages.iter_mut().chain(&mut directions) {

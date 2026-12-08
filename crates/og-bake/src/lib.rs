@@ -19,8 +19,11 @@
 pub mod atlas;
 pub mod atrous;
 pub mod bvh;
+#[cfg(feature = "gpu-preview")]
+pub mod gpu;
 pub mod lightmap;
 pub mod mis;
+pub mod oidn;
 pub mod profile;
 pub mod projection;
 pub mod scene;
@@ -414,6 +417,156 @@ mod tests {
                 &format!("// {PREVIEW_MARKER}\nexport default file.lightmap({{}});")
             )
             .is_err()
+        );
+    }
+
+    #[cfg(feature = "gpu-preview")]
+    #[test]
+    fn gpu_preview_lightmap_and_volume_converge_to_canonical_cpu() {
+        use og_render_data::light::{LightDesc, LightKind, LightMobility};
+
+        let floor = Mesh {
+            positions: vec![
+                Vec3::new(-2.0, 0.0, -2.0),
+                Vec3::new(2.0, 0.0, -2.0),
+                Vec3::new(2.0, 0.0, 2.0),
+                Vec3::new(-2.0, 0.0, 2.0),
+            ],
+            normals: vec![Vec3::Y; 4],
+            indices: vec![0, 2, 1, 0, 3, 2],
+            material: 0,
+            lightmapped: true,
+            ..Default::default()
+        };
+        let lamp = Mesh {
+            positions: vec![
+                Vec3::new(-0.5, 2.0, -0.5),
+                Vec3::new(0.5, 2.0, -0.5),
+                Vec3::new(0.5, 2.0, 0.5),
+                Vec3::new(-0.5, 2.0, 0.5),
+            ],
+            normals: vec![Vec3::NEG_Y; 4],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            material: 1,
+            ..Default::default()
+        };
+        let scene = Scene {
+            meshes: vec![floor, lamp],
+            materials: vec![
+                Material {
+                    base_color: Vec3::splat(0.75),
+                    ..Default::default()
+                },
+                Material {
+                    base_color: Vec3::ZERO,
+                    emissive: Vec3::new(8.0, 6.0, 4.0),
+                    double_sided: true,
+                    ..Default::default()
+                },
+            ],
+            lights: vec![LightDesc {
+                kind: LightKind::Point,
+                position: Vec3::new(0.0, 1.5, 0.0),
+                color: Vec3::new(0.8, 0.9, 1.0),
+                intensity: 6.0,
+                range: 10.0,
+                radius: 0.1,
+                cast_shadows: false,
+                mobility: LightMobility::Static,
+            }],
+            sky: SkyModel::Constant(Vec3::new(0.25, 0.35, 0.5)),
+            ..Default::default()
+        };
+        let unwrap_mesh = vec![UnwrapMesh {
+            positions: scene.meshes[0]
+                .positions
+                .iter()
+                .map(|p| p.to_array())
+                .collect(),
+            normals: scene.meshes[0]
+                .normals
+                .iter()
+                .map(|n| n.to_array())
+                .collect(),
+            indices: scene.meshes[0].indices.clone(),
+        }];
+        let atlas = unwrap(
+            &unwrap_mesh,
+            &PackSettings {
+                texels_per_unit: 4.0,
+                max_size: 32,
+                ..Default::default()
+            },
+        )
+        .expect("unwrap");
+
+        let cpu_profile = BakeProfile::CanonicalCpu {
+            samples: 64,
+            pass: 32,
+            bounces: 2,
+            denoise: true,
+            threads: 4,
+            seed: 99,
+        };
+        let gpu_profile = BakeProfile::PreviewGpu {
+            target_samples: 64,
+            max_seconds: 0.0,
+            bounces: 2,
+            seed: 99,
+        };
+        let lm_cpu = lightmap::bake(&scene, &atlas, &[0], &cpu_profile, &mut |_, _, _| {});
+        let lm_gpu = lightmap::bake(&scene, &atlas, &[0], &gpu_profile, &mut |_, _, _| {});
+        assert!(lm_gpu.is_preview);
+        assert_eq!(lm_gpu.samples, 64);
+
+        let mean_rgb = |lm: &Lightmap| -> Vec3 {
+            let mut sum = Vec3::ZERO;
+            let mut cnt = 0.0f32;
+            for px in &lm.pages[0].irradiance {
+                if px[3] >= 0.99 {
+                    sum += Vec3::new(px[0], px[1], px[2]);
+                    cnt += 1.0;
+                }
+            }
+            sum / cnt.max(1.0)
+        };
+        let m_cpu = mean_rgb(&lm_cpu);
+        let m_gpu = mean_rgb(&lm_gpu);
+        assert!(
+            m_cpu.min_element() > 0.1 && m_gpu.min_element() > 0.1,
+            "both CPU ({m_cpu:?}) and GPU ({m_gpu:?}) must receive positive light"
+        );
+        let rel_err = (m_gpu - m_cpu).length() / m_cpu.length().max(1e-4);
+        assert!(
+            rel_err < 0.15,
+            "GPU preview mean irradiance ({m_gpu:?}) diverged from CanonicalCpu ({m_cpu:?}) by {:.1}%",
+            rel_err * 100.0
+        );
+
+        let vol_desc = VolumeDesc {
+            min: Vec3::new(-1.0, 0.3, -1.0),
+            max: Vec3::new(1.0, 1.3, 1.0),
+            spacing: 1.0,
+        };
+        let v_cpu = volume::bake(&scene, &vol_desc, &cpu_profile);
+        let v_gpu = volume::bake(&scene, &vol_desc, &gpu_profile);
+        assert!(v_gpu.is_preview);
+        assert_eq!(v_cpu.probes.len(), v_gpu.probes.len());
+        let avg_vol = |v: &Volume| -> Vec3 {
+            let sum: Vec3 = v
+                .probes
+                .iter()
+                .map(|p| volume::irradiance(p, Vec3::Y))
+                .sum();
+            sum / v.probes.len().max(1) as f32
+        };
+        let vc = avg_vol(&v_cpu);
+        let vg = avg_vol(&v_gpu);
+        let vol_err = (vg - vc).length() / vc.length().max(1e-4);
+        assert!(
+            vol_err < 0.15,
+            "GPU preview volume ({vg:?}) diverged from CanonicalCpu ({vc:?}) by {:.1}%",
+            vol_err * 100.0
         );
     }
 }

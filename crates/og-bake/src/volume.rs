@@ -140,49 +140,67 @@ pub fn bake(scene: &Scene, desc: &VolumeDesc, profile: &BakeProfile) -> Volume {
     .max(1);
     // Per probe: the radiance harmonics (L00, L1-1, L10, L11 per channel)
     // and whether it lies inside geometry.
-    let mut out: Vec<([Vec3; 4], bool)> = vec![([Vec3::ZERO; 4], false); n];
-    let chunk = n.div_ceil(threads).max(1);
-    std::thread::scope(|s| {
-        for (c, slice) in out.chunks_mut(chunk).enumerate() {
-            let tracer = &tracer;
-            s.spawn(move || {
-                for (k, probe) in slice.iter_mut().enumerate() {
-                    let i = c * chunk + k;
-                    let p = at(i);
-                    let mut rng = Rng::new(seed ^ (i as u64).wrapping_mul(0x9E37_79B9));
-                    let turn = rng.next_f32() * std::f32::consts::TAU;
-                    let mut sh = [Vec3::ZERO; 4];
-                    let mut back = 0;
-                    for j in 0..samples {
-                        let d = fibonacci(j, samples, turn);
-                        let (l, inside) = tracer.radiance(p, d, &mut rng);
-                        back += inside as u32;
-                        sh[0] += l * Y0;
-                        sh[1] += l * (Y1 * d.y);
-                        sh[2] += l * (Y1 * d.z);
-                        sh[3] += l * (Y1 * d.x);
-                    }
-                    let w = 4.0 * std::f32::consts::PI / samples as f32;
-                    let mut sh = sh.map(|c| c * w);
-                    // The static lights' direct light: each a lobe of
-                    // irradiance from its direction (rect lights sampled
-                    // at STATIC_SAMPLES points).
-                    if statics {
-                        let k = 1.0 / STATIC_SAMPLES as f32;
-                        for _ in 0..STATIC_SAMPLES {
-                            tracer.arriving(p, None, true, &mut rng, &mut |e, l| {
-                                sh[0] += e * (Y0 * k);
-                                sh[1] += e * (Y1 * l.y * k);
-                                sh[2] += e * (Y1 * l.z * k);
-                                sh[3] += e * (Y1 * l.x * k);
-                            });
-                        }
-                    }
-                    *probe = (sh, back * 10 > samples * 3);
-                }
-            });
+    #[cfg(feature = "gpu-preview")]
+    let mut out: Vec<([Vec3; 4], bool)> = if is_preview {
+        let positions: Vec<Vec3> = (0..n).map(at).collect();
+        if let Some(gpu_out) =
+            crate::gpu::bake_volume(scene, &tracer, &positions, samples, bounces, seed)
+        {
+            gpu_out
+        } else {
+            Vec::new()
         }
-    });
+    } else {
+        Vec::new()
+    };
+    #[cfg(not(feature = "gpu-preview"))]
+    let mut out: Vec<([Vec3; 4], bool)> = Vec::new();
+
+    if out.len() != n {
+        out = vec![([Vec3::ZERO; 4], false); n];
+        let chunk = n.div_ceil(threads).max(1);
+        std::thread::scope(|s| {
+            for (c, slice) in out.chunks_mut(chunk).enumerate() {
+                let tracer = &tracer;
+                s.spawn(move || {
+                    for (k, probe) in slice.iter_mut().enumerate() {
+                        let i = c * chunk + k;
+                        let p = at(i);
+                        let mut rng = Rng::new(seed ^ (i as u64).wrapping_mul(0x9E37_79B9));
+                        let turn = rng.next_f32() * std::f32::consts::TAU;
+                        let mut sh = [Vec3::ZERO; 4];
+                        let mut back = 0;
+                        for j in 0..samples {
+                            let d = fibonacci(j, samples, turn);
+                            let (l, inside) = tracer.radiance(p, d, &mut rng);
+                            back += inside as u32;
+                            sh[0] += l * Y0;
+                            sh[1] += l * (Y1 * d.y);
+                            sh[2] += l * (Y1 * d.z);
+                            sh[3] += l * (Y1 * d.x);
+                        }
+                        let w = 4.0 * std::f32::consts::PI / samples as f32;
+                        let mut sh = sh.map(|c| c * w);
+                        // The static lights' direct light: each a lobe of
+                        // irradiance from its direction (rect lights sampled
+                        // at STATIC_SAMPLES points).
+                        if statics {
+                            let k = 1.0 / STATIC_SAMPLES as f32;
+                            for _ in 0..STATIC_SAMPLES {
+                                tracer.arriving(p, None, true, &mut rng, &mut |e, l| {
+                                    sh[0] += e * (Y0 * k);
+                                    sh[1] += e * (Y1 * l.y * k);
+                                    sh[2] += e * (Y1 * l.z * k);
+                                    sh[3] += e * (Y1 * l.x * k);
+                                });
+                            }
+                        }
+                        *probe = (sh, back * 10 > samples * 3);
+                    }
+                });
+            }
+        });
+    }
     // Probes inside geometry: the mean of their valid neighbours, ring by ring.
     let mut src = vec![([Vec3::ZERO; 4], false); n];
     for _ in 0..8 {

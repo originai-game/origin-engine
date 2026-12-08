@@ -23,7 +23,7 @@ og-cook = { path = "../og-cook" }
 og-shape = { path = "../og-shape" }
 og-shape-tools = { path = "../og-shape-tools" }
 og-interop = { path = "../og-interop" }
-og-bake = { path = "../og-bake" }
+og-bake = { path = "../og-bake", features = ["gpu-preview"] }
 og-env = { path = "../og-env" }
 og-render = { path = "../og-render" }
 # Light and material data for baking and exporting.

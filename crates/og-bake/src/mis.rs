@@ -174,6 +174,24 @@ impl EmissiveLightTable {
         self.total_power
     }
 
+    #[cfg(feature = "gpu-preview")]
+    #[inline]
+    pub(crate) fn entries(&self) -> &[EmissiveTri] {
+        &self.entries
+    }
+
+    #[cfg(feature = "gpu-preview")]
+    #[inline]
+    pub(crate) fn prob(&self) -> &[f32] {
+        &self.prob
+    }
+
+    #[cfg(feature = "gpu-preview")]
+    #[inline]
+    pub(crate) fn alias(&self) -> &[u32] {
+        &self.alias
+    }
+
     /// Samples one point uniformly on a triangle selected proportionally to
     /// `area * luminance(emissive)` in O(1) via the Walker alias table.
     pub fn sample(&self, u_select: f32, u_tri: Vec2) -> Option<EmissiveSample> {

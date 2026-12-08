@@ -9,8 +9,8 @@ description = "Origin Engine light baking: lightmap UVs from xatlas, determinist
 
 [features]
 default = []
-# Optional GPU preview integration flag (CanonicalCpu always remains zero-GPU).
-gpu-preview = []
+# Optional GPU compute path-tracing preview backend (CanonicalCpu always remains zero-GPU).
+gpu-preview = ["dep:wgpu", "dep:bytemuck", "dep:pollster"]
 
 [dependencies]
 # The triangle BVH's build and ray tests.
@@ -18,6 +18,15 @@ og-core = { path = "../og-core" }
 # The lights, as the renderer draws them (og_render_data::light).
 og-render-data = { path = "../og-render-data" }
 glam = { workspace = true }
+wgpu = { workspace = true, optional = true }
+bytemuck = { workspace = true, features = ["derive"], optional = true }
+pollster = { workspace = true, optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+wgpu = { workspace = true, features = ["metal", "vulkan", "dx12"], optional = true }
+
+[target.'cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))'.dependencies]
+wgpu = { workspace = true, features = ["static-dxc"], optional = true }
 
 [build-dependencies]
 cc = "1.0"

@@ -100,6 +100,18 @@ impl Bvh {
         self.corners.is_empty()
     }
 
+    #[cfg(feature = "gpu-preview")]
+    #[inline]
+    pub(crate) fn nodes(&self) -> &[BvhNode] {
+        &self.nodes
+    }
+
+    #[cfg(feature = "gpu-preview")]
+    #[inline]
+    pub(crate) fn order(&self) -> &[u32] {
+        &self.order
+    }
+
     fn slab(node: &BvhNode, origin: Vec3, inv: Vec3, t_max: f32) -> Option<f32> {
         slab(node.min, node.max, origin, inv, t_max)
     }

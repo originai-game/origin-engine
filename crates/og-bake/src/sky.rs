@@ -128,6 +128,12 @@ impl EquirectEnv {
         self.height
     }
 
+    #[cfg(feature = "gpu-preview")]
+    #[inline]
+    pub(crate) fn pixels(&self) -> &[Vec3] {
+        &self.pixels
+    }
+
     /// Evaluates bilinear-filtered linear radiance for unit direction `dir`.
     pub fn eval(&self, dir: Vec3) -> Vec3 {
         let d = dir.normalize_or(Vec3::Y);

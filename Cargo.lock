@@ -3412,10 +3412,13 @@ dependencies = [
 name = "og-bake"
 version = "0.1.1"
 dependencies = [
+ "bytemuck",
  "cc",
  "glam 0.34.1",
  "og-core",
  "og-render-data",
+ "pollster",
+ "wgpu",
 ]
 
 [[package]]
