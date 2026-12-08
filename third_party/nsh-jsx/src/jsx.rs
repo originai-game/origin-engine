@@ -78,6 +78,7 @@ pub(crate) const PRIMITIVES: &[(&str, &str, Compiled)] = &[
     (UI, "Input", Compiled::Host("input")),
     (UI, "Line", Compiled::Host("line")),
     (UI, "Effect", Compiled::Host("effect")),
+    (UI, "Path", Compiled::Host("path")),
     (UI, "Show", Compiled::Show),
     (UI, "For", Compiled::For),
 ];
@@ -87,7 +88,6 @@ const GLOBALS: &[&str] = &[];
 
 /// The renderer's functions compiled code calls (imported as `_$<name>`).
 const HELPERS: &[&str] = &[
-    "list",
     "element",
     "text",
     "append",

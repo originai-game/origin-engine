@@ -317,10 +317,10 @@ impl Tree {
                             p.secret = p.secret_prop.unwrap_or(v == "password");
                             self.show_value(e);
                         }
-                        "inputMode" | "inputmode" if self.input.per[e as usize].input => {
+                        "inputMode" if self.input.per[e as usize].input => {
                             self.input.per[e as usize].input_mode = value.trim().into();
                         }
-                        "autoComplete" | "autocomplete" if self.input.per[e as usize].input => {
+                        "autoComplete" if self.input.per[e as usize].input => {
                             self.input.per[e as usize].autocomplete = value.trim().into();
                         }
                         "secret" if self.input.per[e as usize].input => {
@@ -350,11 +350,11 @@ impl Tree {
                             self.field_class(e);
                             self.inherit(e);
                         }
-                        "maxLength" | "maxlength" if self.input.per[e as usize].input => {
+                        "maxLength" if self.input.per[e as usize].input => {
                             self.input.per[e as usize].max_length =
                                 value.trim().parse::<usize>().unwrap_or(0);
                         }
-                        "readOnly" | "readonly" if self.input.per[e as usize].input => {
+                        "readOnly" if self.input.per[e as usize].input => {
                             let on = !matches!(value, "" | "false" | "0" | "null");
                             self.input.per[e as usize].read_only = on;
                             // `data-readonly:` classes draw it.

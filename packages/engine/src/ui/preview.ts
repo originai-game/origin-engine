@@ -22,7 +22,7 @@
 import type { World } from "@origingame/engine";
 import { bindUiHost } from "../runtime/host.ts";
 import type { Result } from "../runtime/result.ts";
-import { decodeWire } from "../runtime/wire.ts";
+import { decodeWire, encodeWire } from "../runtime/wire.ts";
 import { worldFor } from "../runtime/world.ts";
 import { mount, readUiState, renderers, type UiChild } from "./index.ts";
 
@@ -147,6 +147,8 @@ export async function loadUiPreview(wasm?: UiPreviewWasm): Promise<UiPreview> {
     og_i18n_format_date: (_world: number, timeMs: number, format?: Uint8Array | null) => glue.og_ui_preview_format_date(timeMs, format),
     og_i18n_format_time: (_world: number, timeMs: number, format?: Uint8Array | null) => glue.og_ui_preview_format_time(timeMs, format),
     og_i18n_format_duration: (_world: number, seconds: number, style?: string | null) => glue.og_ui_preview_format_duration(seconds, style),
+    og_ui_feedback: () => {},
+    og_load_texture: () => encodeWire({ ok: false, reason: "textures are not available in UI preview" }),
   });
   const world = worldFor(WORLD) as unknown as World;
   let surface: Required<UiPreviewSurface> = { width: 1280, height: 720, dpr: 1, safeArea: { top: 0, right: 0, bottom: 0, left: 0 } };

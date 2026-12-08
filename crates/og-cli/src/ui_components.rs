@@ -818,30 +818,40 @@ pub fn runtime(root: &Path) -> Result<Vec<(String, String)>, String> {
     let index =
         std::fs::read_to_string(root.join(RUNTIME)).map_err(|e| format!("{RUNTIME}: {e}"))?;
     let dir = RUNTIME.rsplit_once('/').map_or("", |(dir, _)| dir);
-    // The module itself, then each file it re-exports names from.
+    // The module itself, then each local file it re-exports names from (parsed via `oxc_parser`,
+    // supporting multi-line `export { ... } from "./..."` declarations).
     let mut sources: Vec<(String, Option<BTreeSet<String>>)> = vec![(RUNTIME.into(), None)];
-    for line in index.lines() {
-        let Some(rest) = line.strip_prefix("export ") else {
-            continue;
-        };
-        let rest = rest.strip_prefix("type ").unwrap_or(rest);
-        let Some((names, from)) = rest
-            .strip_prefix('{')
-            .and_then(|r| r.split_once("} from \"./"))
-        else {
-            continue;
-        };
-        let file = format!("{dir}/{}", from.trim_end().trim_end_matches([';', '"']));
-        let names = names.split(',').map(|n| {
-            let trimmed = n.trim();
-            trimmed
-                .strip_prefix("type ")
-                .map_or(trimmed, str::trim)
-                .to_string()
-        });
-        match sources.iter_mut().find(|(f, _)| *f == file) {
-            Some((_, Some(wanted))) => wanted.extend(names),
-            _ => sources.push((file, Some(names.collect()))),
+    {
+        let alloc = Allocator::default();
+        let parsed = Parser::new(&alloc, &index, SourceType::ts()).parse();
+        if parsed.diagnostics.has_errors() {
+            return Err(format!("{RUNTIME}: does not parse"));
+        }
+        for stmt in &parsed.program.body {
+            let Statement::ExportFromDeclaration(decl) = stmt else {
+                continue;
+            };
+            let Some(spec) = decl
+                .source
+                .value
+                .as_str()
+                .and_then(|s| s.strip_prefix("./"))
+            else {
+                continue;
+            };
+            let file = format!("{dir}/{spec}");
+            let names: Vec<String> = decl
+                .specifiers
+                .iter()
+                .map(|s| s.local.name().to_string())
+                .collect();
+            if names.is_empty() {
+                continue;
+            }
+            match sources.iter_mut().find(|(f, _)| *f == file) {
+                Some((_, Some(wanted))) => wanted.extend(names),
+                _ => sources.push((file, Some(names.into_iter().collect()))),
+            }
         }
     }
     let mut out: Vec<(String, String)> = Vec::new();

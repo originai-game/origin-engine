@@ -345,7 +345,7 @@ pub(super) fn collect_live_stats(
     let laid_out_nodes = (next.spans.elements as u32).max(element_count);
     let stats = UiFrameStats {
         elements: element_count,
-        ops_applied: next.spans.allocations as u32,
+        ops_applied: next.spans.ops_applied.max(next.pending_ops),
         laid_out_nodes,
         layout_passes: u8::from(next.spans.layout > 0.0 || laid_out_nodes > 0),
         paint_quads: (paint.quads.len() as u32).max(paint_draws),

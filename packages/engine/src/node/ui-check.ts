@@ -631,12 +631,16 @@ export function measureUiFacts(facts: UiFacts, cell: UiCell, opts: MeasureOption
         height: e.height * scale,
       })),
     };
+    const srgbToLinear = (c: number): number => {
+      const s = Math.max(0, Math.min(1, c / 255));
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    };
     const textsForPixels = facts.textLines.map((l) => ({
       text: l.laidText,
       size: l.drawnFontSize,
       bounds: l.bounds,
       clip: l.clip,
-      color: l.inkSrgb.map((c, idx) => (idx < 3 ? c / 255 : c / 255)),
+      color: l.inkSrgb.map((c, idx) => (idx < 3 ? srgbToLinear(c) : c / 255)),
       source: { path: l.sourcePath, clipped: byPath.get(l.sourcePath)?.clipped ?? false },
     }));
     const high = cell.highContrast || v.highContrast || facts.contrast === "high";

@@ -7,6 +7,7 @@ import {
   createContext,
   createDetails,
   createSignal,
+  omit,
   onCleanup,
   provide,
   t,
@@ -100,18 +101,6 @@ interface TabsCtx {
 
 const TabsContext = createContext<TabsCtx | null>(null);
 
-const TAB_OWN_KEYS = new Set<PropertyKey>([
-  "value",
-  "disabled",
-  "badge",
-  "dot",
-  "markClass",
-  "class",
-  "children",
-  "onFocus",
-  "onPress",
-]);
-
 /** Accessible tab strip and optional panels with roving focus, gliding indicator, and bumper cycling. */
 export function Tabs(props: TabsProps): UiChild {
   const world = useWorld();
@@ -184,9 +173,12 @@ export function Tabs(props: TabsProps): UiChild {
     }
   };
 
+  const rootHostProps = omit(props, ["value", "label"]);
+
   const tabList = (extraClass?: string) =>
     provide(TabsContext, ctx, () => (
       <View
+        {...(hasPanels() ? undefined : (rootHostProps as HostProps))}
         role="tablist"
         agentId={props.id}
         agentActions="select"
@@ -255,6 +247,7 @@ export function Tabs(props: TabsProps): UiChild {
   return (
     <Show when={hasPanels()} fallback={header(props.class)}>
       <View
+        {...(rootHostProps as HostProps)}
         onAction={tabActions()}
         class={`${orientation() === "vertical" ? "flex-row" : "flex-col"} gap-3 max-w-full ${props.class ?? ""}`}
       >
@@ -280,15 +273,7 @@ export function Tab(props: TabProps): UiChild {
   const variant = () => ctx?.variant() ?? "underline";
   const orientation = () => ctx?.orientation() ?? "horizontal";
 
-  const hostProps = new Proxy(props as unknown as Record<string, unknown>, {
-    ownKeys(target) {
-      return Reflect.ownKeys(target).filter((k) => !TAB_OWN_KEYS.has(k));
-    },
-    getOwnPropertyDescriptor(target, k) {
-      if (TAB_OWN_KEYS.has(k)) return undefined;
-      return Reflect.getOwnPropertyDescriptor(target, k);
-    },
-  });
+  const hostProps = omit(props, ["value"]);
 
   const renderChildren = () => {
     const ch = props.children;

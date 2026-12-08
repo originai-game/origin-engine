@@ -511,6 +511,8 @@ impl Tree {
         el.text.clear();
         el.attrs.clear();
         el.line = None;
+        el.path = None;
+        el.material = None;
         el.effect = None;
         el.anchor = None;
         el.image = None;

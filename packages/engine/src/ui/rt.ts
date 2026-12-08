@@ -28,9 +28,55 @@ import {
 } from "./signals.ts";
 
 const TAGS: readonly UiHostTag[] = ["view", "text", "image", "scroll", "input", "icon", "line", "effect", "path"];
-/** IDL event names and their handler props. */
-const EVENTS = ["onPress", "onTap", "onPointerDown", "onPointerMove", "onPointerEnter", "onPointerLeave", "onPointerUp", "onWheel", "onFocus", "onBlur", "onKey", "onChange", "onAction", "onLongPress", "onHold", "onDragStart", "onDragMove", "onDragEnd", "onDrop", "onPinch", "onRotate", "onSwipe", "onContextMenu", "onScroll", "onAgent", "onLayout", "onArrive", "onCue"] as const;
-const EVENT_KIND = new Map<string, UiEventKind>(EVENTS.map(name => [name, (name[2]!.toLowerCase() + name.slice(3)) as UiEventKind]));
+/** @internal IDL event names and their handler props. */
+export const EVENTS = ["onPress", "onTap", "onPointerDown", "onPointerMove", "onPointerEnter", "onPointerLeave", "onPointerUp", "onWheel", "onFocus", "onBlur", "onKey", "onChange", "onAction", "onLongPress", "onHold", "onDragStart", "onDragMove", "onDragEnd", "onDrop", "onPinch", "onRotate", "onSwipe", "onContextMenu", "onScroll", "onAgent", "onLayout", "onArrive", "onCue"] as const;
+/** @internal Handler prop name -> wire UiEventKind map. */
+export const EVENT_KIND = new Map<string, UiEventKind>(EVENTS.map(name => [name, (name[2]!.toLowerCase() + name.slice(3)) as UiEventKind]));
+
+/**
+ * @internal Exhaustive set of non-event host element props accepted by `og-ui` (`ops.rs`, `a11y.rs`, `rt.ts`).
+ * Single source of truth used by `spread()` and `definePrimitive` (`behaviors/primitive.ts`).
+ */
+export const HOST_PROPS: ReadonlySet<string> = new Set([
+  // Core / renderer-handled
+  "ref", "class", "classList", "style", "src", "frame", "material", "points", "viewBox",
+  // Direct transforms, layers & scroll
+  "scaleX", "scaleY", "translateX", "translateY", "rotateRad", "directOpacity",
+  "layer", "contentClass", "scrollbar", "scrollTop", "scrollLeft",
+  // Focus, input actions, drag/drop & touch zones
+  "disabled", "tabIndex", "modal", "actions", "agentActions", "agentId", "keys",
+  "autofocus", "hold", "holdAction",
+  "touchStick", "touchPad", "touchButton", "touchLook", "touchCancel",
+  "floatingStick", "touchAim", "deadZone", "knob",
+  "focusGroup", "focusMemory", "focusRoving", "focusCursor",
+  "focusNextUp", "focusNextDown", "focusNextLeft", "focusNextRight",
+  "draggable", "dropTarget", "dropAccept", "pinned", "thumb",
+  // Text input (`<Input>`)
+  "value", "placeholder", "type", "inputMode", "autoComplete", "secret",
+  "multiline", "rows", "maxLength", "readOnly",
+  // Vector, path, effect, text & icon
+  "closed", "fit", "d", "fillRule", "effect", "seed", "delay", "restart", "unit",
+  "ruby", "revealChars", "charFx", "glyph", "name", "spotlight",
+  // Audio, haptics & motion juice cues
+  "sound", "exitSound", "haptic", "cue", "cueKey", "trauma",
+  // Radial wipe
+  "wipe", "wipeStart", "wipeCcw", "wipeRound",
+  // World/UI anchoring, flight & 3D diegetic panels
+  "anchor", "anchorPin", "anchorPlacement", "anchorOffset", "anchorFlip",
+  "anchorMatchWidth", "anchorConstrainSize", "anchorSafeArea",
+  "flyTo", "flyTime", "flyDelay", "flyArc",
+  "lift", "occlusion", "worldSize", "worldNormal", "declutter", "priority",
+  "clamp", "clampMargin", "edgeRotate", "scaleAt", "scaleMin", "scaleMax", "maxDistance", "lod",
+  // Accessibility (`a11y.rs`)
+  "role", "label", "description", "valueText", "checked", "pressed", "selected",
+  "expanded", "busy", "invalid", "required", "hidden", "current", "level", "live",
+  "valueMin", "valueMax", "valueNow",
+]);
+
+/** @internal Returns true when `key` is a valid host element prop, event handler, or `data-*` attribute. */
+export function isHostProp(key: string): boolean {
+  return HOST_PROPS.has(key) || EVENT_KIND.has(key) || key.startsWith("data-");
+}
 const APPEND = 0xffff_ffff;
 
 function bytesEqual(a: Uint8Array | null, b: Uint8Array): boolean {
@@ -438,13 +484,20 @@ export function prop(node: UiNode, name: string, value: unknown): void {
 
 const UNSET = Symbol("unset");
 
+const ARRAY_HOST_PROPS = new Set(["points", "viewBox", "lift", "worldSize", "worldNormal", "lod"]);
+
 function propEqual(name: string, a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
-  if (name === "frame" && a !== null && b !== null && typeof a === "object" && typeof b === "object") {
+  if ((name === "frame" || name === "material") && a !== null && b !== null && typeof a === "object" && typeof b === "object") {
     return JSON.stringify(a) === JSON.stringify(b);
   }
+  if (ARRAY_HOST_PROPS.has(name) && Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+    return true;
+  }
   if (
-    (name === "classList" || name === "style") &&
+    (name === "classList" || name === "style" || name === "onAction") &&
     a !== null &&
     b !== null &&
     typeof a === "object" &&
@@ -493,7 +546,7 @@ export function spread(node: UiNode, props: Record<string, unknown> | null | und
   let prev = new Map<string, unknown>();
   createRenderEffect(() => {
     const next = new Map<string, unknown>();
-    for (const key of Object.keys(props)) if (key !== "children" && !skip.includes(key)) next.set(key, props[key]);
+    for (const key of Object.keys(props)) if (key !== "children" && !skip.includes(key) && isHostProp(key)) next.set(key, props[key]);
     for (const key of prev.keys()) if (!next.has(key)) prop(node, key, undefined);
     for (const [key, value] of next) if (!prev.has(key) || !propEqual(key, prev.get(key), value)) prop(node, key, value);
     prev = next;

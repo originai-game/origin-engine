@@ -28,10 +28,9 @@ pub enum ScalarProp {
     RotateRad = 5,
     Wipe = 6,
     Hold = 7,
-    StrokeWidth = 8,
-    ScrollToX = 9,
-    ScrollToY = 10,
-    Delay = 11,
+    ScrollLeft = 8,
+    ScrollTop = 9,
+    Delay = 10,
 }
 
 impl ScalarProp {
@@ -45,16 +44,18 @@ impl ScalarProp {
             5 => Self::RotateRad,
             6 => Self::Wipe,
             7 => Self::Hold,
-            8 => Self::StrokeWidth,
-            9 => Self::ScrollToX,
-            10 => Self::ScrollToY,
-            11 => Self::Delay,
+            8 => Self::ScrollLeft,
+            9 => Self::ScrollTop,
+            10 => Self::Delay,
             _ => return None,
         })
     }
 }
 
 /// Typed boolean property IDs for `PatchOp::SetBool` (`0x08`).
+/// Only pure presence/boolean flags belong here (props like `scrollbar`, `trap`,
+/// `focus`, `occlusion`, `clamp`, `edge` take string modes or distinct `"false"`
+/// semantics and must travel via `PatchOp::SetProp`).
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoolProp {
@@ -64,14 +65,7 @@ pub enum BoolProp {
     Expanded = 3,
     Busy = 4,
     Invalid = 5,
-    Trap = 6,
-    Modal = 7,
-    Focus = 8,
-    Scrollbar = 9,
-    Occlusion = 10,
-    Clamp = 11,
-    Edge = 12,
-    Restart = 13,
+    Modal = 6,
 }
 
 impl BoolProp {
@@ -83,14 +77,7 @@ impl BoolProp {
             3 => Self::Expanded,
             4 => Self::Busy,
             5 => Self::Invalid,
-            6 => Self::Trap,
-            7 => Self::Modal,
-            8 => Self::Focus,
-            9 => Self::Scrollbar,
-            10 => Self::Occlusion,
-            11 => Self::Clamp,
-            12 => Self::Edge,
-            13 => Self::Restart,
+            6 => Self::Modal,
             _ => return None,
         })
     }
@@ -103,14 +90,7 @@ impl BoolProp {
             Self::Expanded => "expanded",
             Self::Busy => "busy",
             Self::Invalid => "invalid",
-            Self::Trap => "trap",
             Self::Modal => "modal",
-            Self::Focus => "focus",
-            Self::Scrollbar => "scrollbar",
-            Self::Occlusion => "occlusion",
-            Self::Clamp => "clamp",
-            Self::Edge => "edge",
-            Self::Restart => "restart",
         }
     }
 }
@@ -571,9 +551,8 @@ pub fn to_wire_op(op: PatchOp) -> UiOp {
                 ScalarProp::RotateRad => "rotateRad",
                 ScalarProp::Wipe => "wipe",
                 ScalarProp::Hold => "hold",
-                ScalarProp::StrokeWidth => "strokeWidth",
-                ScalarProp::ScrollToX => "scrollToX",
-                ScalarProp::ScrollToY => "scrollToY",
+                ScalarProp::ScrollLeft => "scrollLeft",
+                ScalarProp::ScrollTop => "scrollTop",
                 ScalarProp::Delay => "delay",
             };
             UiOp::SetProp(UiPropOp {

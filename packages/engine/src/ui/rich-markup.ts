@@ -1,3 +1,4 @@
+/** Semantic or rarity colour tone accepted by `RichSpan` and `<tone>` rich markup tags. */
 export type RichTone =
   | "fg"
   | "muted"
@@ -14,6 +15,7 @@ export type RichTone =
   | "legendary"
   | "mythic";
 
+/** Per-character kinetic animation effect accepted by `RichSpan` and rich markup tags. */
 export type RichCharFx = "wave" | "shake" | "jitter" | "pop" | "rainbow";
 
 /** One run of a RichText: words in one style, an icon, a key prompt, or a glossary keyword. */
@@ -46,6 +48,7 @@ export interface RichSpan {
   noSpace?: boolean | undefined;
 }
 
+/** Typewriter pause marker emitted by `<pause=s/>` in rich markup. */
 export interface RichPause {
   /** Character index where the pause fires. */
   at: number;
@@ -53,6 +56,7 @@ export interface RichPause {
   seconds: number;
 }
 
+/** Typewriter speed multiplier marker emitted by `<speed=k>` in rich markup. */
 export interface RichSpeed {
   /** Character index where the speed multiplier takes effect. */
   at: number;
@@ -60,11 +64,17 @@ export interface RichSpeed {
   scale: number;
 }
 
+/** Parsed result of `parseRichMarkup`, containing styled spans and typewriter timing cues. */
 export interface ParsedRichMarkup {
+  /** Ordered styled text, icon, keycap, and keyword spans. */
   spans: RichSpan[];
+  /** Character-indexed pauses emitted by `<pause=s/>` tags. */
   pauses: RichPause[];
+  /** Character-indexed speed multipliers emitted by `<speed=k>` tags. */
   speeds: RichSpeed[];
+  /** Total visible character count across all spans. */
   totalChars: number;
+  /** Flattened plain-text string with markup tags stripped. */
   plainText: string;
 }
 

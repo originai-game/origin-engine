@@ -144,35 +144,37 @@ const UNKNOWN_CLASS: u32 = 9105;
 /// The diagnostic code of a string table a source imports that is not there.
 const MISSING_TABLE: u32 = 9106;
 
-/// Companion declarations a source imports for their effect (locale TS tables
-/// or the not-yet-migrated built-in particle documents),
+/// Companion locale string table imports (`*.strings.ts`) parsed via `oxc_parser`,
 /// each with its 1-based line and column.
-fn table_imports(text: &str) -> Vec<(u32, u32, &str)> {
+fn table_imports(path: &Path, text: &str) -> Vec<(u32, u32, String)> {
+    let alloc = oxc_allocator::Allocator::default();
+    let source_type = oxc_span::SourceType::from_path(path).unwrap_or_else(|_| {
+        if path.extension().and_then(|e| e.to_str()) == Some("tsx") {
+            oxc_span::SourceType::tsx()
+        } else {
+            oxc_span::SourceType::ts()
+        }
+    });
+    let parsed = oxc_parser::Parser::new(&alloc, text, source_type).parse();
     let mut out = Vec::new();
-    for (i, line) in text.lines().enumerate() {
-        // A statement, not an import a comment or a string quotes.
-        let Some(stmt) = line.trim_start().strip_prefix("import") else {
+    for stmt in &parsed.program.body {
+        let oxc_ast::ast::Statement::ImportDeclaration(decl) = stmt else {
             continue;
         };
-        let mut rest = stmt.trim_start();
-        // A default import of the table (`import strings from "./x.en.strings.ts"`).
-        if !rest.starts_with(['"', '\''])
-            && let Some(at) = rest.find(" from ")
-        {
-            rest = rest[at + " from ".len()..].trim_start();
+        let Some(spec) = decl.source.value.as_str() else {
+            continue;
+        };
+        if !spec.ends_with(".strings.ts") {
+            continue;
         }
-        let Some(quote) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') else {
-            continue;
-        };
-        let body = &rest[1..];
-        let Some(end) = body.find(quote) else {
-            continue;
-        };
-        let spec = &body[..end];
-        if spec.ends_with(".ogt") || spec.ends_with(".strings.ts") {
-            let col = line.len() - rest.len() + 1;
-            out.push((i as u32 + 1, col as u32 + 1, spec));
-        }
+        let offset = (decl.source.span.start as usize).min(text.len());
+        let prefix = &text[..offset];
+        let line = prefix.bytes().filter(|&b| b == b'\n').count() as u32 + 1;
+        let col = prefix
+            .rsplit_once('\n')
+            .map_or(prefix.len(), |(_, tail)| tail.len()) as u32
+            + 1;
+        out.push((line, col, spec.to_owned()));
     }
     out
 }
@@ -193,8 +195,8 @@ pub(super) fn missing_tables(root: &Path, dirs: &[PathBuf], report: &mut Report)
             continue;
         };
         let dir = path.parent().unwrap_or(root);
-        for (line, col, spec) in table_imports(&text) {
-            if !spec.starts_with('.') || dir.join(spec).is_file() {
+        for (line, col, spec) in table_imports(&path, &text) {
+            if !spec.starts_with('.') || dir.join(&spec).is_file() {
                 continue;
             }
             let file = typescript_path(path.strip_prefix(root).unwrap_or(&path));

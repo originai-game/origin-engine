@@ -997,6 +997,162 @@ export function checkPlatformNeutrality(root: string): string[] {
   return failures;
 }
 
+// ── Rule 8: UI Binary Wire Codec Parity (Rust ops_codec.rs <-> TS ui-sync.ts) ─
+
+function parseTsCodeMap(src: string, constName: string): Map<string, number> | null {
+  const re = new RegExp(`\\bconst\\s+${constName}\\b[^=]*=\\s*\\{([\\s\\S]*?)\\}\\s*;`);
+  const m = re.exec(src);
+  if (!m) return null;
+  const out = new Map<string, number>();
+  for (const entry of m[1]!.matchAll(/([A-Za-z0-9_]+)\s*:\s*(\d+)/g)) {
+    out.set(entry[1]!, Number(entry[2]!));
+  }
+  return out;
+}
+
+function parseRustEnumDiscriminants(src: string, enumName: string): Map<string, number> | null {
+  const re = new RegExp(`\\bpub\\s+enum\\s+${enumName}\\s*\\{([\\s\\S]*?)\\}`);
+  const m = re.exec(src);
+  if (!m) return null;
+  const out = new Map<string, number>();
+  for (const entry of m[1]!.matchAll(/([A-Za-z0-9_]+)\s*=\s*(\d+)/g)) {
+    out.set(entry[1]!, Number(entry[2]!));
+  }
+  return out;
+}
+
+function parseRustMatchToU8(src: string, fnName: string, enumPrefix: string): Map<string, number> | null {
+  const re = new RegExp(`\\bfn\\s+${fnName}\\b[\\s\\S]*?match\\s+[^{]+\\{([\\s\\S]*?)\\}`);
+  const m = re.exec(src);
+  if (!m) return null;
+  const out = new Map<string, number>();
+  const armRe = new RegExp(`${enumPrefix}::([A-Za-z0-9_]+)\\s*=>\\s*(\\d+)`, "g");
+  for (const entry of m[1]!.matchAll(armRe)) {
+    const pascal = entry[1]!;
+    const camel = pascal[0]!.toLowerCase() + pascal.slice(1);
+    out.set(camel, Number(entry[2]!));
+  }
+  return out;
+}
+
+function parseRustVariantPropNames(
+  src: string,
+  anchorRe: RegExp,
+  variantPrefix: string,
+): Map<string, string> | null {
+  const m = anchorRe.exec(src);
+  if (!m) return null;
+  const out = new Map<string, string>();
+  const armRe = new RegExp(`${variantPrefix}::([A-Za-z0-9_]+)\\s*=>\\s*"([^"]+)"`, "g");
+  for (const entry of m[1]!.matchAll(armRe)) {
+    out.set(entry[1]!, entry[2]!);
+  }
+  return out;
+}
+
+function compareCodeMaps(
+  table: string,
+  rustMap: Map<string, number>,
+  tsMap: Map<string, number>,
+  failures: string[],
+): void {
+  for (const [key, rustCode] of rustMap) {
+    if (!tsMap.has(key)) {
+      failures.push(
+        `packages/engine/src/runtime/ui-sync.ts: ${table} missing '${key}: ${rustCode}' from crates/og-ui/src/ops_codec.rs`,
+      );
+    } else if (tsMap.get(key) !== rustCode) {
+      failures.push(
+        `packages/engine/src/runtime/ui-sync.ts: ${table}['${key}'] is ${tsMap.get(key)}, expected ${rustCode} from crates/og-ui/src/ops_codec.rs`,
+      );
+    }
+  }
+  for (const [key, tsCode] of tsMap) {
+    if (!rustMap.has(key)) {
+      failures.push(
+        `packages/engine/src/runtime/ui-sync.ts: ${table} has extra '${key}: ${tsCode}' absent from crates/og-ui/src/ops_codec.rs`,
+      );
+    }
+  }
+}
+
+export function checkUiWireCodecParity(root: string): string[] {
+  const failures: string[] = [];
+  const rustPath = join(root, "crates/og-ui/src/ops_codec.rs");
+  const tsPath = join(root, "packages/engine/src/runtime/ui-sync.ts");
+  if (!existsSync(rustPath)) {
+    return [`crates/og-ui/src/ops_codec.rs:1: missing ops_codec.rs`];
+  }
+  if (!existsSync(tsPath)) {
+    return [`packages/engine/src/runtime/ui-sync.ts:1: missing ui-sync.ts`];
+  }
+
+  const rustSrc = stripRustCfgTest(readFileSync(rustPath, "utf8"));
+  const tsSrc = readFileSync(tsPath, "utf8");
+
+  const rustTags = parseRustMatchToU8(rustSrc, "tag_to_u8", "UiHostTag");
+  const tsTags = parseTsCodeMap(tsSrc, "TAG_CODE");
+  if (!rustTags || !tsTags || rustTags.size === 0) {
+    failures.push(`crates/og-ui/src/ops_codec.rs: failed to parse tag_to_u8 / TAG_CODE`);
+  } else {
+    compareCodeMaps("TAG_CODE", rustTags, tsTags, failures);
+  }
+
+  const rustEvents = parseRustMatchToU8(rustSrc, "event_to_u8", "UiEventKind");
+  const tsEvents = parseTsCodeMap(tsSrc, "EVENT_CODE");
+  if (!rustEvents || !tsEvents || rustEvents.size === 0) {
+    failures.push(`crates/og-ui/src/ops_codec.rs: failed to parse event_to_u8 / EVENT_CODE`);
+  } else {
+    compareCodeMaps("EVENT_CODE", rustEvents, tsEvents, failures);
+  }
+
+  const scalarVariants = parseRustEnumDiscriminants(rustSrc, "ScalarProp");
+  const scalarNames = parseRustVariantPropNames(
+    rustSrc,
+    /PatchOp::SetScalar\s*\{[^}]*\}\s*=>\s*\{\s*let\s+name\s*=\s*match\s+prop\s*\{([\s\S]*?)\};/,
+    "ScalarProp",
+  );
+  const tsScalars = parseTsCodeMap(tsSrc, "SCALAR_PROP_CODE");
+  if (!scalarVariants || !scalarNames || !tsScalars || scalarVariants.size === 0) {
+    failures.push(`crates/og-ui/src/ops_codec.rs: failed to parse ScalarProp / SCALAR_PROP_CODE`);
+  } else {
+    const rustScalars = new Map<string, number>();
+    for (const [variant, code] of scalarVariants) {
+      const propName = scalarNames.get(variant);
+      if (!propName) {
+        failures.push(`crates/og-ui/src/ops_codec.rs: ScalarProp::${variant} missing in to_wire_op`);
+      } else {
+        rustScalars.set(propName, code);
+      }
+    }
+    compareCodeMaps("SCALAR_PROP_CODE", rustScalars, tsScalars, failures);
+  }
+
+  const boolVariants = parseRustEnumDiscriminants(rustSrc, "BoolProp");
+  const boolNames = parseRustVariantPropNames(
+    rustSrc,
+    /\bpub\s+fn\s+prop_name\b[\s\S]*?match\s+self\s*\{([\s\S]*?)\}/,
+    "Self",
+  );
+  const tsBools = parseTsCodeMap(tsSrc, "BOOL_PROP_CODE");
+  if (!boolVariants || !boolNames || !tsBools || boolVariants.size === 0) {
+    failures.push(`crates/og-ui/src/ops_codec.rs: failed to parse BoolProp / BOOL_PROP_CODE`);
+  } else {
+    const rustBools = new Map<string, number>();
+    for (const [variant, code] of boolVariants) {
+      const propName = boolNames.get(variant);
+      if (!propName) {
+        failures.push(`crates/og-ui/src/ops_codec.rs: BoolProp::${variant} missing in prop_name`);
+      } else {
+        rustBools.set(propName, code);
+      }
+    }
+    compareCodeMaps("BOOL_PROP_CODE", rustBools, tsBools, failures);
+  }
+
+  return failures;
+}
+
 // ── Entrypoint ───────────────────────────────────────────────────────────────
 
 export function checkAll(root = process.cwd()): { failures: string[]; summary: string } {
@@ -1008,6 +1164,7 @@ export function checkAll(root = process.cwd()): { failures: string[]; summary: s
     ["single-owner", () => checkSingleOwnerMechanisms(root)],
     ["anti-shim", () => checkAntiShim(root)],
     ["platform-neutrality", () => checkPlatformNeutrality(root)],
+    ["ui-wire-codec", () => checkUiWireCodecParity(root)],
   ];
   const failures: string[] = [];
   for (const [name, fn] of checks) {

@@ -16,7 +16,7 @@ export function readNativeUiFrame(bytes: Uint8Array): Result<UiFrameSnapshot> {
       ...f,
       viewport: { ...f.viewport, safeArea: rect(f.viewport.safeArea), covered: rect(f.viewport.covered) },
       primary: f.primary.map((color) => [...color]),
-      elements: f.elements.map(({ detail, ...e }) => ({ ...detail, ...e, states: [...e.states] })),
+      elements: f.elements.map(({ detail, ...e }) => ({ ...detail, ...e, detail, states: [...e.states] })),
       overlaps: f.overlaps.map((o) => ({ ...o, rect: rect(o.rect) })),
       texts: f.texts.map(({ source, ...t }) => ({
         ...t, bounds: rect(t.bounds), clip: rect(t.clip), color: [...t.color],

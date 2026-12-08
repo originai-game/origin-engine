@@ -316,7 +316,7 @@ impl Semantics {
             "expanded" => s.expanded = flag(),
             "busy" => s.busy = flag() == Some(true),
             "invalid" => s.invalid = flag() == Some(true),
-            "readOnly" | "readonly" => s.read_only = flag() == Some(true),
+            "readOnly" => s.read_only = flag() == Some(true),
             "required" => s.required = flag() == Some(true),
             "hidden" => s.hidden = flag() == Some(true),
             "modal" => s.modal = flag() == Some(true),

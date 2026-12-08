@@ -5,8 +5,10 @@ import {
   Text,
   View,
   createEffect,
+  createMemo,
   createRadial,
   createSignal,
+  merge,
   untrack,
   type UiChild,
 } from "@origingame/engine/ui";
@@ -148,7 +150,7 @@ export function RadialMenu(props: RadialMenuProps): UiChild {
             const isActive = () => highlighted() === index();
             return (
               <View
-                {...radial.itemProps(index())}
+                {...merge(createMemo(() => radial.itemProps(index())))}
                 label={item().label}
                 disabled={item().disabled}
                 style={pos()}

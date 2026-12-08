@@ -5,7 +5,6 @@ import {
   View,
   createContext,
   createSignal,
-  omit,
   provide,
   useContext,
   type HostProps,
@@ -63,20 +62,6 @@ interface MenuListCtx {
 
 const MenuListContext = createContext<MenuListCtx | null>(null);
 
-const LIST_OWN_KEYS = ["wrap", "class", "itemClass", "children"] as const;
-const ENTRY_OWN_KEYS = [
-  "id",
-  "label",
-  "line",
-  "minor",
-  "danger",
-  "size",
-  "class",
-  "onFocus",
-  "onPointerMove",
-  "onPress",
-] as const;
-
 /** Keyboard- and gamepad-navigable vertical menu list with sliding focus highlight and wrapping navigation. */
 export function MenuList(props: MenuListProps): UiChild {
   const current = createSignal<string | null>(null);
@@ -88,11 +73,9 @@ export function MenuList(props: MenuListProps): UiChild {
     itemClass: () => props.itemClass,
   };
 
-  const hostProps = omit(props, LIST_OWN_KEYS);
-
   return provide(MenuListContext, ctx, () => (
     <View
-      {...(hostProps as HostProps)}
+      {...(props as HostProps)}
       role="menu"
       focusGroup={props.wrap ? "wrap" : "stop"}
       focusMemory
@@ -108,11 +91,9 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
   const ctx = useContext(MenuListContext);
   const isLit = () => ctx !== null && ctx.current() === props.id && props.disabled !== true;
 
-  const hostProps = omit(props, ENTRY_OWN_KEYS);
-
   return (
     <View
-      {...(hostProps as HostProps)}
+      {...(props as HostProps)}
       role="button"
       agentId={props.id}
       name={props.id}

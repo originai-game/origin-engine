@@ -317,20 +317,3 @@ impl Pack {
 /// `nine-none`: no nine-slice art, so a state can drop the art an earlier
 /// `nine-<name>` gave (`data-kind-owned:nine-none`) and its fill shows.
 pub const NINE_NONE: &str = "none";
-
-/// The names of the nine-slice art `classes` gives (`nine-<name>`, under
-/// any variant: `hover:nine-plate-lit`), [`NINE_NONE`] left out, and the
-/// classes without any `nine-` class.
-pub fn split_nine(classes: &str) -> (Vec<&str>, String) {
-    let mut names = Vec::new();
-    let mut rest = Vec::new();
-    for class in classes.split_whitespace() {
-        let utility = class.rsplit(':').next().unwrap_or(class);
-        match utility.strip_prefix("nine-") {
-            Some(NINE_NONE) => {}
-            Some(name) => names.push(name),
-            None => rest.push(class),
-        }
-    }
-    (names, rest.join(" "))
-}

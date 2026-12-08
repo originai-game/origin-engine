@@ -208,8 +208,8 @@ const Plain = ({ a }: { a: number }) => a + 1;
         assert_eq!(
             found[0].message(),
             "Title takes its props apart (`{ text, size }`): each is read once, when Title runs, \
-             and does not follow changes; take `props` and read `props.text` where it is used \
-             (`split(props, [...])` to pass the rest on)"
+             and does not follow changes; take `props` and read `props.text` where it is used; \
+             forward reactive props with a JSX spread"
         );
     }
 }

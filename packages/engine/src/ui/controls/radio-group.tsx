@@ -6,6 +6,7 @@ import {
   createContext,
   createDetails,
   createSignal,
+  omit,
   provide,
   untrack,
   useContext,
@@ -79,30 +80,6 @@ interface RadioGroupCtx {
 
 const RadioGroupContext = createContext<RadioGroupCtx | null>(null);
 
-const GROUP_OWN_KEYS = new Set<PropertyKey>([
-  "value",
-  "defaultValue",
-  "variant",
-  "orientation",
-  "disabled",
-  "onValueChange",
-  "id",
-  "class",
-  "itemClass",
-  "indicatorClass",
-  "labelClass",
-  "children",
-]);
-
-const ITEM_OWN_KEYS = new Set<PropertyKey>([
-  "value",
-  "id",
-  "disabled",
-  "class",
-  "children",
-  "onPress",
-]);
-
 /** Accessible radio selection group supporting list, segmented pill bar, and card variants with roving focus. */
 export function RadioGroup(props: RadioGroupProps): UiChild {
   const world = useWorld();
@@ -135,15 +112,7 @@ export function RadioGroup(props: RadioGroupProps): UiChild {
     select,
   };
 
-  const hostProps = new Proxy(props as unknown as Record<string, unknown>, {
-    ownKeys(target) {
-      return Reflect.ownKeys(target).filter((k) => !GROUP_OWN_KEYS.has(k));
-    },
-    getOwnPropertyDescriptor(target, k) {
-      if (GROUP_OWN_KEYS.has(k)) return undefined;
-      return Reflect.getOwnPropertyDescriptor(target, k);
-    },
-  });
+  const hostProps = omit(props, ["value"]);
 
   const groupBase = () => {
     const dir = orientation() === "horizontal" ? "flex-row items-center" : "flex-col items-stretch";
@@ -187,15 +156,7 @@ export function RadioItem(props: RadioItemProps): UiChild {
   const isDisabled = () => props.disabled === true || ctx?.disabled() === true;
   const variant = () => ctx?.variant() ?? "list";
 
-  const hostProps = new Proxy(props as unknown as Record<string, unknown>, {
-    ownKeys(target) {
-      return Reflect.ownKeys(target).filter((k) => !ITEM_OWN_KEYS.has(k));
-    },
-    getOwnPropertyDescriptor(target, k) {
-      if (ITEM_OWN_KEYS.has(k)) return undefined;
-      return Reflect.getOwnPropertyDescriptor(target, k);
-    },
-  });
+  const hostProps = omit(props, ["value"]);
 
   const baseClass = () => {
     if (variant() === "segmented") {

@@ -55,26 +55,6 @@ export interface CheckboxProps extends CheckboxOptions, Omit<HostProps, keyof Ch
   children?: any;
 }
 
-const OWN_KEYS = new Set<PropertyKey>([
-  "checked",
-  "defaultChecked",
-  "indeterminate",
-  "disabled",
-  "readOnly",
-  "invalid",
-  "onCheckedChange",
-  "id",
-  "class",
-  "boxClass",
-  "checkClass",
-  "labelClass",
-  "children",
-  "onPress",
-  "onAgent",
-  "agentId",
-  "agentActions",
-]);
-
 /** Accessible checkbox control with keyboard, pointer, and indeterminate state support. */
 export function Checkbox(props: CheckboxProps): UiChild {
   const world = useWorld();
@@ -116,16 +96,6 @@ export function Checkbox(props: CheckboxProps): UiChild {
     }
   };
 
-  const hostProps = new Proxy(props as unknown as Record<string, unknown>, {
-    ownKeys(target) {
-      return Reflect.ownKeys(target).filter((k) => !OWN_KEYS.has(k));
-    },
-    getOwnPropertyDescriptor(target, k) {
-      if (OWN_KEYS.has(k)) return undefined;
-      return Reflect.getOwnPropertyDescriptor(target, k);
-    },
-  });
-
   const renderChildren = () => {
     const ch = props.children;
     return typeof ch === "string" || typeof ch === "number" ? (
@@ -137,7 +107,7 @@ export function Checkbox(props: CheckboxProps): UiChild {
 
   return (
     <View
-      {...(hostProps as HostProps)}
+      {...(props as HostProps)}
       role="checkbox"
       agentId={props.id}
       agentActions="setChecked toggle"

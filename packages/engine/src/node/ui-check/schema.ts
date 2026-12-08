@@ -7,7 +7,7 @@ export type Rect4 = [number, number, number, number];
 export type UiTextOverflowPolicy = "wrap" | "clip" | "ellipsis" | "fitShrink";
 
 /** Retained UI host element tag (`crates/og-api/api/ui_wire.rs`). */
-export type UiHostTag = "view" | "text" | "image" | "icon" | "scroll" | "input" | "line" | "effect" | "placeholder";
+export type UiHostTag = "view" | "text" | "image" | "icon" | "scroll" | "input" | "line" | "effect" | "path" | "placeholder";
 
 /** Scroll container geometry and offset facts in CSS pixels. */
 export interface UiScrollFact {

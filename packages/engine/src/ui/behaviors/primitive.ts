@@ -7,7 +7,7 @@
 
 import type { World } from "@origingame/engine";
 import { uiReactor } from "../../runtime/world.ts";
-import { RendererContext, element, insert, merge, spread } from "../rt.ts";
+import { EVENT_KIND, RendererContext, element, insert, isHostProp, merge, spread } from "../rt.ts";
 import { type Accessor, createContext, createMemo, createSignal, onCleanup, provide, untrack, useContext } from "../signals.ts";
 import type { HostProps, UiChild, UiEvent, UiNode } from "../types.ts";
 import { type ChangeSource, withSource } from "./change.ts";
@@ -113,7 +113,7 @@ export interface SlotPiece<S extends object, A, P> {
 }
 
 /** The host element a part renders. */
-export type PartElement = "view" | "text" | "scroll" | "image" | "icon" | "input";
+export type PartElement = "view" | "text" | "scroll" | "image" | "icon" | "input" | "line" | "effect" | "path";
 
 /** How a part takes focus: `self` (a Tab stop of its own), `roving` (a member of its group's one stop), or `{ none }` with the reason another part takes it. */
 export type SlotFocus = "self" | "roving" | { none: string };
@@ -257,22 +257,10 @@ export interface PrimitiveDef<O extends object, S extends object, A, Slots exten
   agent?: AgentSpec<A> | undefined;
 }
 
-const EVENT_PROPS: Record<Exclude<keyof SlotEvents<object, unknown, unknown>, "action">, string> = {
-  press: "onPress", tap: "onTap", key: "onKey", focus: "onFocus", blur: "onBlur", change: "onChange",
-  pointerDown: "onPointerDown", pointerMove: "onPointerMove", pointerUp: "onPointerUp", wheel: "onWheel",
-  pointerEnter: "onPointerEnter", pointerLeave: "onPointerLeave",
-  longPress: "onLongPress", hold: "onHold", dragStart: "onDragStart", dragMove: "onDragMove", dragEnd: "onDragEnd",
-  drop: "onDrop", pinch: "onPinch", rotate: "onRotate", swipe: "onSwipe", contextMenu: "onContextMenu", scroll: "onScroll",
-  layout: "onLayout",
-};
-
-/** The host props a part forwards from its author's props; others (a slot's own props, the Root's options) stay out of the tree. */
-const HOST_KEYS = new Set(("class frame material classList style scaleX scaleY translateX translateY rotateRad directOpacity contentClass ref onPress onTap onPointerDown onPointerMove onPointerEnter onPointerLeave onPointerUp onWheel onFocus onBlur onKey keys onChange " +
-  "onLongPress onHold hold holdAction autofocus focusGroup focusMemory focusRoving focusCursor focusNextUp focusNextDown focusNextLeft focusNextRight draggable dropTarget dropAccept onDragStart onDragMove onDragEnd onDrop onPinch " +
-  "onRotate onSwipe onContextMenu onScroll onLayout onArrive onCue onAgent agentActions agentId scrollbar scrollTop scrollLeft touchStick floatingStick touchLook touchPad touchButton touchAim touchCancel deadZone knob onAction disabled required " +
-  "tabIndex glyph sound exitSound haptic cue cueKey trauma revealChars charFx role label description checked pressed selected expanded busy invalid current hidden modal level live " +
-  "valueMin valueMax valueNow valueText wipe wipeStart wipeCcw wipeRound anchor anchorPin anchorPlacement anchorOffset anchorFlip anchorMatchWidth anchorConstrainSize anchorSafeArea flyTo flyTime flyDelay flyArc lift occlusion worldSize worldNormal declutter priority clamp clampMargin edgeRotate scaleAt scaleMin " +
-  "scaleMax maxDistance lod name spotlight src ruby placeholder type inputMode autoComplete secret multiline rows maxLength readOnly").split(" "));
+const EVENT_PROPS: readonly [Exclude<keyof SlotEvents<object, unknown, unknown>, "action">, string][] =
+  [...EVENT_KIND.entries()]
+    .filter(([propName]) => propName !== "onAction" && propName !== "onAgent" && propName !== "onArrive" && propName !== "onCue")
+    .map(([propName, kind]) => [kind as Exclude<keyof SlotEvents<object, unknown, unknown>, "action">, propName]);
 
 const counts = new WeakMap<object, Map<string, number>>();
 
@@ -370,7 +358,7 @@ function renderPart<S extends object, A>(inst: Built<S, A>, slotName: string, us
     };
     // Stable handlers: one per event, reading the slot's and the author's at dispatch.
     const handlers: Record<string, (e: UiEvent) => void> = {};
-    for (const [event, propName] of Object.entries(EVENT_PROPS) as [keyof typeof EVENT_PROPS, string][]) {
+    for (const [event, propName] of EVENT_PROPS) {
       const own = [...pieces.map((p) => p.on?.[event]), def.on?.[event], event === "press" && typeof def.press === "function" ? def.press : undefined];
       if (own.some(Boolean)) handlers[propName] = (e) => run(e, user[propName], own);
     }
@@ -442,7 +430,7 @@ function renderPart<S extends object, A>(inst: Built<S, A>, slotName: string, us
       for (const k of Object.keys(user)) {
         if (k === "children" || k === "class" || k === "onAction" || handlers[k] || (options && k in options)) continue;
         const v = user[k];
-        const host = HOST_KEYS.has(k) || k.startsWith("data-") || (k === "value" && def.render === "input");
+        const host = isHostProp(k) && (k !== "value" || def.render === "input");
         if (host && v !== undefined) out[k] = v;
       }
       const own = typeof def.class === "function" ? def.class(s, info) : def.class;

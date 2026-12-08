@@ -15,19 +15,10 @@ export interface SafeFrameProps extends HostProps {
  * caller padding stacks inside the safe area instead of clobbering `p-safe`.
  */
 export function SafeFrame(props: SafeFrameProps): UiChild {
-  const hostProps = new Proxy(props as unknown as Record<string, unknown>, {
-    ownKeys(t) {
-      return Reflect.ownKeys(t).filter((k) => k !== "class" && k !== "children");
-    },
-    getOwnPropertyDescriptor(t, k) {
-      if (k === "class" || k === "children") return undefined;
-      return Reflect.getOwnPropertyDescriptor(t, k);
-    },
-  });
   return (
     <View class="absolute inset-0 pointer-events-none p-safe">
       <View
-        {...(hostProps as HostProps)}
+        {...props}
         class={`relative size-full pointer-events-none ${props.class ?? ""}`}
       >
         {props.children}

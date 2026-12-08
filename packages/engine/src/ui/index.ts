@@ -308,8 +308,10 @@ export function Portal(props: { layer: UiLayer; class?: string | undefined; chil
   const ui = useContext(RendererContext);
   if (!ui) throw new Error("og.ui: Portal is used inside a mount");
   const root = ui.element("view");
-  ui.setClass(root, `absolute inset-0 grid grid-cols-1 grid-rows-1 pointer-events-none ${props.class ?? ""}`);
-  spread(root, { get layer() { return props.layer; } });
+  spread(root, {
+    get class() { return `absolute inset-0 grid grid-cols-1 grid-rows-1 pointer-events-none ${props.class ?? ""}`; },
+    get layer() { return props.layer; },
+  });
   insert(root, () => props.children);
   ui.insert(0, root, null);
   onCleanup(() => ui.remove(0, root));

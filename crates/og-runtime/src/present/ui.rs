@@ -25,6 +25,7 @@ pub(crate) struct Spans {
     pub layout: f64,
     pub allocations: usize,
     pub elements: usize,
+    pub ops_applied: u32,
 }
 
 pub(crate) struct Ui {
@@ -129,6 +130,7 @@ pub(crate) struct Ui {
     haptics: Vec<og_ui_model::Haptic>,
     feedback_rng: u64,
     pub(crate) haptic_strength: f32,
+    pub(crate) pending_ops: u32,
 }
 
 mod checkpoint;
@@ -233,6 +235,7 @@ impl Ui {
             haptics: Vec::new(),
             feedback_rng: 0,
             haptic_strength: 1.0,
+            pending_ops: 0,
             a11y: og_ui::a11y::Tree::new(),
             textures: Rc::default(),
             materials: Rc::default(),
@@ -304,6 +307,7 @@ impl Ui {
         let tree = self.tree.as_mut().expect("built above");
         match tree.apply(ops) {
             Ok(()) => {
+                self.pending_ops = self.pending_ops.saturating_add(ops.len() as u32);
                 if tree.has_layout_listeners() {
                     layout_settings(tree, engine, &frame_of(engine), settings.text_scale);
                     tree.measure(&mut faces.collection);
@@ -840,6 +844,7 @@ impl Ui {
         self.spans.layout = t2 - t1;
         self.spans.allocations = allocated;
         self.spans.elements = tree.len();
+        self.spans.ops_applied = std::mem::take(&mut self.pending_ops);
         warnings
     }
 
@@ -1069,6 +1074,10 @@ pub(crate) fn apply_command_slice(
         let tree = next.tree.as_mut().expect("built above");
         tree.apply_patch_bytes(slice)
             .map_err(|msg| og_core::Error::with_code(og_core::ErrorCode::InvalidArgument, msg))?;
+        if let Some(hdr) = slice.get(..4) {
+            let count = u32::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]);
+            next.pending_ops = next.pending_ops.saturating_add(count);
+        }
         next.take_strings()
     };
     if !tables.is_empty() {

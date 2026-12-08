@@ -105,11 +105,13 @@ impl<'a> Visit<'a> for Checker<'_> {
         let JSXAttributeName::Identifier(name) = &attr.name else {
             return walk::walk_jsx_attribute(self, attr);
         };
-        match (name.name.as_str(), &attr.value) {
-            ("class" | "contentClass", Some(JSXAttributeValue::StringLiteral(s))) => {
+        let attr_name = name.name.as_str();
+        let is_class_prop = attr_name == "class" || attr_name.ends_with("Class");
+        match (attr_name, &attr.value) {
+            (_, Some(JSXAttributeValue::StringLiteral(s))) if is_class_prop => {
                 self.classes(&s.value.display().to_string(), s.span.start + 1);
             }
-            ("class" | "contentClass", Some(JSXAttributeValue::ExpressionContainer(c))) => {
+            (_, Some(JSXAttributeValue::ExpressionContainer(c))) if is_class_prop => {
                 if let Some(e) = c.expression.as_expression() {
                     self.expression(e);
                 }
@@ -149,14 +151,17 @@ export function A(p: { on: boolean }) {
   return (
     <View class="p-4 bg-blu-500">
       <Text class={p.on ? "text-white" : "txt-black"} classList={{ "opacity-50": p.on, nope: p.on }} />
-      <View class={`flex ${p.on ? "gap-2" : ""} wat bg-${p.on}-500 x${p.on}`} />
+      <View class={`flex ${p.on ? "gap-2" : ""} wat bg-${p.on}-500 x${p.on}`} labelClass="p-2 bogus-tw" />
     </View>
   );
 }
 "#;
         let found = unknown_classes("a.tsx", source, &Theme::default());
         let names: Vec<&str> = found.iter().map(|u| u.class.as_str()).collect();
-        assert_eq!(names, ["bg-blu-500", "txt-black", "nope", "wat"]);
+        assert_eq!(
+            names,
+            ["bg-blu-500", "txt-black", "nope", "wat", "bogus-tw"]
+        );
         assert_eq!((found[0].line, found[0].column), (5, 22));
     }
 

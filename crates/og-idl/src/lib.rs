@@ -378,9 +378,7 @@ pub const UI_SOURCE: &str = "packages/engine/src/ui/index.ts";
 /// `@origingame/engine/ui` as a game's type check reads it: the declarations
 /// tsrs (`tsrs`, the pinned checker) emits from [`UI_SOURCE`] and the modules
 /// it imports, as `packages/engine/types/ui.d.ts` and `types/ui/<name>.d.ts`,
-/// with `types/ui/assets.d.ts` declaring particle asset-ID imports and
-/// `types/ui/pack-slots.d.ts` holding `pack_slots`, the default pack's
-/// `OgUi.PackSlots` that `packClass` is checked against.
+/// with `types/ui/assets.d.ts` declaring particle asset-ID imports.
 /// Typed locale imports need no
 /// ambient declaration. What is marked `@internal` is left out; an import of
 /// anything outside `src/ui/`, which would put the engine's host code in a

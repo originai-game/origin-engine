@@ -269,10 +269,10 @@ fn native_scroll_creates_internal_document_and_scrollbars_from_one_op() {
             child: 1,
             before: u32::MAX,
         },
-        PatchOp::SetBool {
+        PatchOp::SetProp {
             id: 1,
-            prop: BoolProp::Scrollbar,
-            value: false,
+            name: "scrollbar".into(),
+            value: "false".into(),
         },
     ]);
     tree.apply_patch_bytes(&bytes)
@@ -285,6 +285,22 @@ fn native_scroll_creates_internal_document_and_scrollbars_from_one_op() {
         .expect("child inside scroll document laid out");
     assert!(scroll_box[2] > 0.0 && scroll_box[3] > 0.0);
     assert!(child_box[3] > scroll_box[3]);
+    // Verify `scrollbar="false"` suppresses scrollbar quads compared to `scrollbar="true"`.
+    let quads_hidden = tree.drawn.quads.len();
+    let show_bytes = encode_ops(&[PatchOp::SetProp {
+        id: 1,
+        name: "scrollbar".into(),
+        value: "true".into(),
+    }]);
+    tree.apply_patch_bytes(&show_bytes)
+        .expect("enable scrollbar");
+    let (_, painted_on) = tree.present(&mut fonts, &mut atlas, &icons);
+    assert!(painted_on);
+    let quads_shown = tree.drawn.quads.len();
+    assert!(
+        quads_hidden < quads_shown,
+        "scrollbar=false must paint fewer quads than scrollbar=true ({quads_hidden} vs {quads_shown})"
+    );
 }
 
 #[test]

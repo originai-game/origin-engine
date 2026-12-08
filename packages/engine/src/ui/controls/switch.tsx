@@ -55,26 +55,6 @@ export interface SwitchProps extends SwitchOptions, Omit<HostProps, keyof Switch
   children?: any;
 }
 
-const OWN_KEYS = new Set<PropertyKey>([
-  "checked",
-  "defaultChecked",
-  "disabled",
-  "readOnly",
-  "onCheckedChange",
-  "id",
-  "class",
-  "trackClass",
-  "thumbClass",
-  "labelClass",
-  "onLabel",
-  "offLabel",
-  "children",
-  "onPress",
-  "onAgent",
-  "agentId",
-  "agentActions",
-]);
-
 /** Accessible binary toggle switch control with full `HostProps` forwarding and sub-part styling hooks. */
 export function Switch(props: SwitchProps): UiChild {
   const world = useWorld();
@@ -107,16 +87,6 @@ export function Switch(props: SwitchProps): UiChild {
     }
   };
 
-  const hostProps = new Proxy(props as unknown as Record<string, unknown>, {
-    ownKeys(target) {
-      return Reflect.ownKeys(target).filter((k) => !OWN_KEYS.has(k));
-    },
-    getOwnPropertyDescriptor(target, k) {
-      if (OWN_KEYS.has(k)) return undefined;
-      return Reflect.getOwnPropertyDescriptor(target, k);
-    },
-  });
-
   const word = () => (isChecked() ? (props.onLabel ?? t("control.switch.on")) : (props.offLabel ?? t("control.switch.off")));
   const showWord = () => props.onLabel !== undefined || props.offLabel !== undefined;
   const renderChildren = () => {
@@ -130,7 +100,7 @@ export function Switch(props: SwitchProps): UiChild {
 
   return (
     <View
-      {...(hostProps as HostProps)}
+      {...(props as HostProps)}
       role="switch"
       agentId={props.id}
       agentActions="setChecked toggle"

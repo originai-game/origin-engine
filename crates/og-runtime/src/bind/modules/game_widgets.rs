@@ -1,10 +1,12 @@
 use super::*;
 use crate::host::wire;
 
-/// Runs `f` on the TSX UI of the engine whose frame is open, made when it
-/// has none yet; outside a frame, warns as any og.ui frame call does.
-fn on_next(call: &str, f: impl FnOnce(&mut crate::present::ui::Ui)) {
-    let Some(eng) = super::ui_desc::building(call) else {
+/// Runs `f` on the active UI engine (works during UI build AND inside TSX event handlers).
+fn on_next(_call: &str, f: impl FnOnce(&mut crate::present::ui::Ui)) {
+    let Some(engine_id) = super::ui_desc::ui_engine() else {
+        return;
+    };
+    let Ok(eng) = engine(engine_id) else {
         return;
     };
     let mut rs = eng.render.borrow_mut();

@@ -121,10 +121,9 @@ const SCALAR_PROP_CODE: Readonly<Record<string, number>> = {
   rotateRad: 5,
   wipe: 6,
   hold: 7,
-  strokeWidth: 8,
-  scrollToX: 9,
-  scrollToY: 10,
-  delay: 11,
+  scrollLeft: 8,
+  scrollTop: 9,
+  delay: 10,
 };
 
 const BOOL_PROP_CODE: Readonly<Record<string, number>> = {
@@ -134,14 +133,7 @@ const BOOL_PROP_CODE: Readonly<Record<string, number>> = {
   expanded: 3,
   busy: 4,
   invalid: 5,
-  trap: 6,
-  modal: 7,
-  focus: 8,
-  scrollbar: 9,
-  occlusion: 10,
-  clamp: 11,
-  edge: 12,
-  restart: 13,
+  modal: 6,
 };
 
 class ByteWriter {
@@ -252,7 +244,6 @@ export function encodePatchOpSlice(ops: readonly UiOp[]): Uint8Array | null {
         }
         const boolCode = BOOL_PROP_CODE[op.name];
         if (boolCode !== undefined && (op.value === "true" || op.value === "false" || op.value === "")) {
-          // `scrollbar` accepts "x" / "y" strings too; only pure booleans take SetBool.
           w.u8(0x08);
           w.u32(op.id);
           w.u8(boolCode);

@@ -90,7 +90,7 @@ export function RadialProgress(props: RadialProgressProps): UiChild {
       <Show when={fraction() > 0}>
         <View
           wipe={fraction()}
-          wipeStart={props.startAngle ?? 0}
+          wipeStart={((props.startAngle ?? 0) * Math.PI) / 180}
           wipeCcw={props.ccw === true}
           wipeRound={props.roundCap !== false}
           class={`absolute inset-0 rounded-full border-zinc-100 pointer-events-none ${props.fillClass ?? ""}`}

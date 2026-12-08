@@ -11,6 +11,7 @@ import {
   checkPlatformNeutrality,
   checkProtocolConstantsParity,
   checkSingleOwnerMechanisms,
+  checkUiWireCodecParity,
   evalIntExpr,
 } from "./single-source.ts";
 
@@ -31,7 +32,7 @@ function withTempRepo(files: Record<string, string>, fn: (root: string) => void)
 }
 
 describe("single-source gate on real repository", () => {
-  test("passes all 7 structural invariants cleanly with zero violations", () => {
+  test("passes all 8 structural invariants cleanly with zero violations", () => {
     const { failures } = checkAll(REPO_ROOT);
     expect(failures).toEqual([]);
   });
@@ -451,6 +452,65 @@ describe("Rule 7: Platform Neutrality Guard", () => {
         expect(failures.some((f) => f.includes("lib.rs:3") && f.includes("Origin Point"))).toBe(true);
         expect(failures.some((f) => f.includes("host.ts:2") && f.includes("studio-win"))).toBe(true);
         expect(failures.some((f) => f.includes("test.wgsl:2") && f.includes("macrunner"))).toBe(true);
+      },
+    );
+  });
+});
+
+describe("Rule 8: UI Binary Wire Codec Parity (ops_codec.rs <-> ui-sync.ts)", () => {
+  const validFixture = {
+    "crates/og-ui/src/ops_codec.rs": `
+      pub enum ScalarProp { Opacity = 0, ScrollLeft = 1 }
+      pub enum BoolProp { Disabled = 0, Modal = 1 }
+      impl BoolProp {
+        pub fn prop_name(self) -> &'static str {
+          match self { Self::Disabled => "disabled", Self::Modal => "modal" }
+        }
+      }
+      fn tag_to_u8(t: UiHostTag) -> u8 { match t { UiHostTag::View => 0, UiHostTag::Path => 1 } }
+      fn event_to_u8(e: UiEventKind) -> u8 { match e { UiEventKind::Press => 0 } }
+      pub fn to_wire_op(op: PatchOp) -> UiOp {
+        match op {
+          PatchOp::SetScalar { id, prop, value } => {
+            let name = match prop {
+              ScalarProp::Opacity => "directOpacity",
+              ScalarProp::ScrollLeft => "scrollLeft",
+            };
+          }
+        }
+      }
+    `,
+    "packages/engine/src/runtime/ui-sync.ts": `
+      const TAG_CODE = { view: 0, path: 1 };
+      const EVENT_CODE = { press: 0 };
+      const SCALAR_PROP_CODE = { directOpacity: 0, scrollLeft: 1 };
+      const BOOL_PROP_CODE = { disabled: 0, modal: 1 };
+    `,
+  };
+
+  test("passes on matching Rust ops_codec.rs and TS ui-sync.ts tables", () => {
+    withTempRepo(validFixture, (root) => {
+      expect(checkUiWireCodecParity(root)).toEqual([]);
+    });
+  });
+
+  test("catches drifted codes or phantom props between Rust and TS", () => {
+    withTempRepo(
+      {
+        ...validFixture,
+        "packages/engine/src/runtime/ui-sync.ts": `
+          const TAG_CODE = { view: 0, path: 1 };
+          const EVENT_CODE = { press: 0 };
+          const SCALAR_PROP_CODE = { directOpacity: 0, scrollToX: 1 };
+          const BOOL_PROP_CODE = { disabled: 0, modal: 2, scrollbar: 3 };
+        `,
+      },
+      (root) => {
+        const failures = checkUiWireCodecParity(root);
+        expect(failures.some((f) => f.includes("SCALAR_PROP_CODE") && f.includes("scrollLeft"))).toBe(true);
+        expect(failures.some((f) => f.includes("SCALAR_PROP_CODE") && f.includes("scrollToX"))).toBe(true);
+        expect(failures.some((f) => f.includes("BOOL_PROP_CODE['modal']"))).toBe(true);
+        expect(failures.some((f) => f.includes("BOOL_PROP_CODE") && f.includes("scrollbar"))).toBe(true);
       },
     );
   });
