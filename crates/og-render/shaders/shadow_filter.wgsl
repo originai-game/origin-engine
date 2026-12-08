@@ -117,3 +117,7 @@ fn shadow_layered(r: ShadowRect, uv: vec2<f32>, refs: vec4<f32>, radius: vec4<f3
   }
   return clamp(1.0 - hidden, 0.0, 1.0);
 }
+
+//#if SHADOW_PCSS
+//#hook shadow_pcss_impl
+//#endif

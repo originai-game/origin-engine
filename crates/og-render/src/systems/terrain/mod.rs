@@ -505,6 +505,8 @@ pub(crate) struct TerrainPipelines<'a> {
     pub samples: u32,
     /// Use a linear storage buffer for `terrain_corners` (`Caps::VERTEX_STORAGE`).
     pub vertex_storage: bool,
+    /// Enable `Tier::Full` PCSS blocker-search shadows (`ShaderDefines::SHADOW_PCSS`).
+    pub pcss: bool,
 }
 
 /// The lit, prepass and shadow pipelines of the terrain group layout

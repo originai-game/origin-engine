@@ -87,7 +87,7 @@ pub(crate) fn features(scene: &crate::RenderScene) -> crate::pipeline_features::
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add(
         "water surface",
-        pipelines::surface_source(crate::pipeline_features::Features::NONE),
+        pipelines::surface_source(crate::pipeline_features::Features::NONE, false),
     );
     waves::shader_sources(add);
     foam::shader_sources(add);

@@ -64,8 +64,12 @@ struct GrassFill {
 @group(0) @binding(4) var<storage, read_write> tally: array<atomic<u32>>;
 // The pool of every chunk's blades: a data texture (data_texture.rs),
 // which the vertex stage reads.
+//#if !VERTEX_STORAGE
 @group(0) @binding(5) var pool: texture_storage_2d<rgba32uint, write>;
 fn grass_store_blade(i: u32, words: vec4<u32>) { textureStore(pool, data_at(i), words); }
+//#else
+//#hook grass_blades_write
+//#endif
 // The field's maps over the terrain's extent (Grass.densityMap, heightMap;
 // white without), sampled linearly.
 @group(2) @binding(0) var grass_density_map: texture_2d<f32>;

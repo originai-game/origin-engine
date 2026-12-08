@@ -6,23 +6,20 @@ use super::*;
 /// group at group 2 with the screen AO, and the decals.
 const SHADING: crate::Shading = crate::Shading::lit().weather().effects(2).decals();
 
-const BLADE_TEX_DECL: &str = "@group(1) @binding(1) var grass_blades: texture_2d<u32>;\nfn grass_blade_word(i: u32) -> vec4<u32> { return textureLoad(grass_blades, data_at(i), 0); }";
 const BLADE_BUF_DECL: &str = "@group(1) @binding(1) var<storage, read> grass_blades: array<vec4<u32>>;\nfn grass_blade_word(i: u32) -> vec4<u32> { return grass_blades[i]; }";
 
-const FILL_TEX_DECL: &str = "@group(0) @binding(5) var pool: texture_storage_2d<rgba32uint, write>;\nfn grass_store_blade(i: u32, words: vec4<u32>) { textureStore(pool, data_at(i), words); }";
 const FILL_BUF_DECL: &str = "@group(0) @binding(5) var<storage, read_write> pool: array<vec4<u32>>;\nfn grass_store_blade(i: u32, words: vec4<u32>) { pool[i] = words; }";
 
 fn grass_blade_wgsl(vertex_storage: bool) -> String {
+    use og_gpu::shader_composer::{ShaderComposeRequest, ShaderDefines, compose};
     let base = wgsl!("cover_blades_vertex.wgsl");
-    if vertex_storage {
-        assert!(
-            base.contains(BLADE_TEX_DECL),
-            "cover_blades_vertex.wgsl missing expected texture blade binding"
-        );
-        base.replacen(BLADE_TEX_DECL, BLADE_BUF_DECL, 1)
-    } else {
-        base.to_string()
-    }
+    compose(&ShaderComposeRequest {
+        source: base,
+        defines: ShaderDefines::NONE.with(ShaderDefines::VERTEX_STORAGE, vertex_storage),
+        hooks: &[("grass_blades_read", BLADE_BUF_DECL)],
+        ..ShaderComposeRequest::new(base)
+    })
+    .expect("valid cover_blades_vertex WGSL composition")
 }
 
 /// The grass lit module: the frame, the shared shading, then the blades.
@@ -64,16 +61,15 @@ pub(crate) fn shadow_source(vertex_storage: bool) -> String {
 /// The chunks' fill module over a terrain's group (`vertex_storage`: the
 /// pool a linear storage buffer instead of a 2D `rgba32uint` DataTexture).
 pub(crate) fn fill_source(vertex_storage: bool) -> String {
+    use og_gpu::shader_composer::{ShaderComposeRequest, ShaderDefines, compose};
     let base = wgsl!("cover_blades_fill.wgsl");
-    let fill = if vertex_storage {
-        assert!(
-            base.contains(FILL_TEX_DECL),
-            "cover_blades_fill.wgsl missing expected storage texture binding"
-        );
-        base.replacen(FILL_TEX_DECL, FILL_BUF_DECL, 1)
-    } else {
-        base.to_string()
-    };
+    let fill = compose(&ShaderComposeRequest {
+        source: base,
+        defines: ShaderDefines::NONE.with(ShaderDefines::VERTEX_STORAGE, vertex_storage),
+        hooks: &[("grass_blades_write", FILL_BUF_DECL)],
+        ..ShaderComposeRequest::new(base)
+    })
+    .expect("valid cover_blades_fill WGSL composition");
     [
         crate::LIBRARY_WGSL,
         crate::wind::WIND_COMMON_WGSL,
@@ -274,6 +270,7 @@ impl GrassRenderer {
             filter: crate::pipeline_features::Features::NONE,
             off: p.off,
             vertex_storage: p.vertex_storage,
+            pcss: p.pcss,
             pipelines: None,
             fill: None,
             tile: crate::buffer_init(
@@ -321,7 +318,8 @@ impl GrassRenderer {
         device: &wgpu::Device,
     ) -> crate::deferred::Deferred<[wgpu::RenderPipeline; 3]> {
         let device = device.clone();
-        let (off, samples, vertex_storage) = (self.off, self.samples, self.vertex_storage);
+        let (off, samples, vertex_storage, pcss) =
+            (self.off, self.samples, self.vertex_storage, self.pcss);
         let filter = self.filter.filter_constant();
         let (lit_layout, prepass_layout, shadow_layout) = (
             self.lit_layout.clone(),
@@ -339,7 +337,7 @@ impl GrassRenderer {
                     },
                 )
             };
-            let lit_module = module("grass", off.leave_out(lit_source(vertex_storage)));
+            let lit_module = module("grass", off.compose_lit(lit_source(vertex_storage), pcss));
             let shadow_module = module("grass shadow", shadow_source(vertex_storage));
             let lit = crate::hdr_pipeline_with(
                 device,

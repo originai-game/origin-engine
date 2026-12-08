@@ -866,22 +866,43 @@ fn coc(d: f32, y: f32) -> f32 {
   return select(blur, -blur, off < 0.0);
 }
 
-// Half resolution: the lit image (2x2 average) and its circle of confusion.
+// Half resolution: CoC-weighted 2x2 downsample of the lit image and its circle
+// of confusion so sharp foreground edges do not contaminate blurred background.
 @fragment
 fn fs_dof_coc(in: VsOut) -> @location(0) vec4<f32> {
   let full = vec2<i32>(in.pos.xy) * 2;
-  var c = vec3<f32>(0.0);
-  var nearest = 1e30;
+  let max_p = vec2<i32>(textureDimensions(tex_a)) - 1;
+  var cols: array<vec3<f32>, 4>;
+  var cocs: array<f32, 4>;
+  var min_coc = 1e30;
+  var max_abs_coc = -1.0;
+  var dominant_coc = 0.0;
   for (var i = 0; i < 4; i++) {
     let q = full + vec2<i32>(i & 1, i >> 1u);
-    c += textureLoad(tex_a, clamp(q, vec2<i32>(0), vec2<i32>(textureDimensions(tex_a)) - 1), 0).rgb;
-    nearest = min(nearest, depth_at(q));
+    cols[i] = textureLoad(tex_a, clamp(q, vec2<i32>(0), max_p), 0).rgb;
+    let ci = coc(depth_at(q), in.uv.y);
+    cocs[i] = ci;
+    min_coc = min(min_coc, ci);
+    if (abs(ci) > max_abs_coc) {
+      max_abs_coc = abs(ci);
+      dominant_coc = ci;
+    }
   }
-  return vec4<f32>(c * 0.25, coc(nearest, in.uv.y));
+  let out_coc = select(dominant_coc, min_coc, min_coc < 0.0);
+  var col_sum = vec3<f32>(0.0);
+  var w_sum = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let same_field = select(0.1, 1.0, (cocs[i] < 0.0) == (out_coc < 0.0));
+    let w = same_field / (1.0 + abs(cocs[i] - out_coc));
+    col_sum += cols[i] * w;
+    w_sum += w;
+  }
+  return vec4<f32>(col_sum / max(w_sum, 1e-4), out_coc);
 }
 
-// The gather: a golden-angle disc of taps; a tap counts when its own
-// circle covers this pixel (near taps bleed over sharp ones, far taps do not).
+// The gather: IGN-rotated golden-angle disc with separated near-field and
+// far-field accumulation (near taps bleed over sharp pixels; far taps do not
+// bleed into foreground halos).
 @fragment
 fn fs_dof_blur(in: VsOut) -> @location(0) vec4<f32> {
   let size = vec2<f32>(textureDimensions(tex_a));
@@ -890,15 +911,18 @@ fn fs_dof_blur(in: VsOut) -> @location(0) vec4<f32> {
   let c0 = center.a;
   let taps = u32(fxp.dof2.x);
   let max_r = fxp.dof.z * 0.5;
-  // Every pixel gathers: a foreground's blur reaches an in-focus pixel from
-  // anywhere within max_r, which no handful of probes can rule out.
-  var sum = center.rgb;
-  var weight = 1.0;
-  var near = 0.0;
-  // Incremental golden-angle rotation avoids per-tap cos/sin transcendentals.
+  let c0_lum = dot(center.rgb, LUMA);
+  let c0_boost = 1.0 + 2.0 * clamp(c0_lum - 1.0, 0.0, 4.0);
+  var far_sum = select(vec3<f32>(0.0), center.rgb * c0_boost, c0 >= 0.0);
+  var far_w = select(0.0, c0_boost, c0 >= 0.0);
+  var near_sum = select(vec3<f32>(0.0), center.rgb * c0_boost, c0 < 0.0);
+  var near_w = select(0.0, c0_boost, c0 < 0.0);
+  var near_hits = select(0.0, 1.0, c0 < 0.0);
+  // Incremental golden-angle rotation with per-pixel IGN jitter breaks spiral banding.
   const GA_COS: f32 = -0.73736888;
   const GA_SIN: f32 = 0.67549029;
-  var dir = vec2<f32>(1.0, 0.0);
+  let rot = ign(in.pos.xy) * 2.0 * PI;
+  var dir = vec2<f32>(cos(rot), sin(rot));
   let inv_taps = 1.0 / f32(max(taps, 1u));
   for (var k = 0u; k < taps; k++) {
     let r = sqrt((f32(k) + 0.5) * inv_taps) * max_r;
@@ -906,19 +930,27 @@ fn fs_dof_blur(in: VsOut) -> @location(0) vec4<f32> {
     dir = vec2<f32>(dir.x * GA_COS - dir.y * GA_SIN, dir.x * GA_SIN + dir.y * GA_COS);
     let s = textureSampleLevel(tex_a, fx_linear, uv, 0.0);
     let cs = s.a;
-    var reach = abs(cs);
-    if (cs >= 0.0) { reach = min(cs, abs(c0)); }
-    let w = clamp(reach - r + 1.0, 0.0, 1.0);
     // Bright taps weigh more: visible bokeh.
     let lum = dot(s.rgb, LUMA);
     let boost = 1.0 + 2.0 * clamp(lum - 1.0, 0.0, 4.0);
-    sum += s.rgb * w * boost;
-    weight += w * boost;
-    if (cs < 0.0) { near += w; }
+    if (cs < 0.0) {
+      let w = clamp(-cs - r + 1.0, 0.0, 1.0);
+      near_sum += s.rgb * w * boost;
+      near_w += w * boost;
+      near_hits += w;
+    } else {
+      let reach = min(cs, max(c0, 0.0));
+      let w = clamp(reach - r + 1.0, 0.0, 1.0);
+      far_sum += s.rgb * w * boost;
+      far_w += w * boost;
+    }
   }
-  let near_cover = clamp(near * inv_taps * 3.0, 0.0, 1.0);
+  let far_col = select(center.rgb, far_sum / max(far_w, 1e-4), far_w > 1e-4);
+  let near_col = select(far_col, near_sum / max(near_w, 1e-4), near_w > 1e-4);
+  let near_cover = clamp(near_hits * inv_taps * 3.0, 0.0, 1.0);
+  let col = mix(far_col, near_col, select(near_cover, 1.0, c0 < 0.0));
   let a = max(clamp(abs(c0) - 0.5, 0.0, 1.0), near_cover);
-  return vec4<f32>(sum / weight, a);
+  return vec4<f32>(col, a);
 }
 
 // The gather's post-filter (half resolution): its taps lie about

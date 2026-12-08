@@ -81,6 +81,7 @@ fn tile_shadow(t: ShadowTile, source: vec3<f32>, size: f32, p: vec3<f32>, n: vec
   if (!wide) { return shadow_read(r, a.uv, a.depth); }
   let kind = OG_SHADOW_FILTER;
   if (kind == SHADOW_LAYERED && size > 0.0) {
+//#if !SHADOW_PCSS
     let bands = LOCAL_BANDS * dist;
     let refs = vec4<f32>(
       a.depth,
@@ -92,6 +93,9 @@ fn tile_shadow(t: ShadowTile, source: vec3<f32>, size: f32, p: vec3<f32>, n: vec
     let spread = size * middles / max(vec4<f32>(dist) - middles, vec4<f32>(1e-3));
     let radius = clamp(spread / texel, vec4<f32>(1.0), vec4<f32>(LOCAL_MAX_PENUMBRA));
     return shadow_layered(r, a.uv, refs, radius, 4u, shadow_turn(a.uv / shadow_texel()));
+//#else
+//#hook shadow_local_pcss
+//#endif
   }
   if (kind == SHADOW_HARD) { return shadow_read(r, a.uv, a.depth); }
   return shadow_tent(r, a.uv, a.depth);

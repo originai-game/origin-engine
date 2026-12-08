@@ -17,15 +17,18 @@ use crate::pipeline_features::{Features, Variants};
 /// then the wave composer's, the foam field's and the water's own parts.
 /// It reads no screen occlusion. Without the features in `off` (a renderer
 /// made without them).
-pub(crate) fn surface_source(off: Features) -> String {
-    off.leave_out(crate::assemble(
-        &[
-            crate::FRAME_WGSL,
-            &crate::Shading::lit().rain().text(),
-            &surface_parts(),
-        ],
-        &[crate::Capability::ScreenAo],
-    ))
+pub(crate) fn surface_source(off: Features, pcss: bool) -> String {
+    off.compose_lit(
+        crate::assemble(
+            &[
+                crate::FRAME_WGSL,
+                &crate::Shading::lit().rain().text(),
+                &surface_parts(),
+            ],
+            &[crate::Capability::ScreenAo],
+        ),
+        pcss,
+    )
 }
 
 /// The water's own parts, after the shared shading.
@@ -101,8 +104,9 @@ impl WaterPipelines {
         layout: &wgpu::BindGroupLayout,
         off: Features,
         samples: u32,
+        pcss: bool,
     ) -> WaterPipelines {
-        let module = crate::deferred::module(device, "water", surface_source(off));
+        let module = crate::deferred::module(device, "water", surface_source(off, pcss));
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("water"),
             bind_group_layouts: &[Some(frame_layout), Some(layout)],

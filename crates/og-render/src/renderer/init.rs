@@ -561,6 +561,7 @@ impl Renderer {
             frame_layout: &frame_layout,
             off,
             samples,
+            pcss: info.tier == Tier::Full,
         });
         // Dual-slot video / camera plate bind group layout and uniforms (plate.wgsl).
         let plate_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

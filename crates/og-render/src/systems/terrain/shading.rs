@@ -114,22 +114,19 @@ const TERRAIN_VERTEX_WGSL: &str = wgsl!("terrain_vertex.wgsl");
 /// (`fx.rs`: the trample map after them).
 const SHADING: crate::Shading = crate::Shading::lit().weather().effects(3).decals();
 
-const CORNERS_TEX_DECL: &str = "@group(2) @binding(1) var terrain_corners: texture_2d<u32>;\nfn corner_load(idx: u32) -> vec4<u32> { return textureLoad(terrain_corners, data_at(idx), 0); }";
 const CORNERS_BUF_DECL: &str = "@group(2) @binding(1) var<storage, read> terrain_corners: array<vec4<u32>>;\nfn corner_load(idx: u32) -> vec4<u32> { return terrain_corners[idx]; }";
 
-const CORNERS_OUT_TEX_DECL: &str = "@group(0) @binding(0) var corners_out: texture_storage_2d<rgba32uint, write>;\nfn corner_store(idx: u32, v: vec4<u32>) { textureStore(corners_out, data_at(idx), v); }";
 const CORNERS_OUT_BUF_DECL: &str = "@group(0) @binding(0) var<storage, read_write> corners_out: array<vec4<u32>>;\nfn corner_store(idx: u32, v: vec4<u32>) { corners_out[idx] = v; }";
 
 fn terrain_vertex_wgsl(vertex_storage: bool) -> String {
-    if vertex_storage {
-        assert!(
-            TERRAIN_VERTEX_WGSL.contains(CORNERS_TEX_DECL),
-            "terrain_vertex.wgsl missing expected texture corner binding"
-        );
-        TERRAIN_VERTEX_WGSL.replacen(CORNERS_TEX_DECL, CORNERS_BUF_DECL, 1)
-    } else {
-        TERRAIN_VERTEX_WGSL.to_string()
-    }
+    use og_gpu::shader_composer::{ShaderComposeRequest, ShaderDefines, compose};
+    compose(&ShaderComposeRequest {
+        source: TERRAIN_VERTEX_WGSL,
+        defines: ShaderDefines::NONE.with(ShaderDefines::VERTEX_STORAGE, vertex_storage),
+        hooks: &[("terrain_corners_read", CORNERS_BUF_DECL)],
+        ..ShaderComposeRequest::new(TERRAIN_VERTEX_WGSL)
+    })
+    .expect("valid terrain_vertex WGSL composition")
 }
 
 /// The far canopy's lift as the lit module's vertex stage reads it: the
@@ -184,17 +181,16 @@ pub(crate) fn terrain_far_bake_source() -> String {
 
 /// The corner cache's writer module.
 pub(crate) fn terrain_corners_source(vertex_storage: bool) -> String {
+    use og_gpu::shader_composer::{ShaderComposeRequest, ShaderDefines, compose};
     let vertex = terrain_vertex_wgsl(vertex_storage);
-    let corners = wgsl!("terrain_corners.wgsl");
-    let corners = if vertex_storage {
-        assert!(
-            corners.contains(CORNERS_OUT_TEX_DECL),
-            "terrain_corners.wgsl missing expected storage texture binding"
-        );
-        corners.replacen(CORNERS_OUT_TEX_DECL, CORNERS_OUT_BUF_DECL, 1)
-    } else {
-        corners.to_string()
-    };
+    let corners_src = wgsl!("terrain_corners.wgsl");
+    let corners = compose(&ShaderComposeRequest {
+        source: corners_src,
+        defines: ShaderDefines::NONE.with(ShaderDefines::VERTEX_STORAGE, vertex_storage),
+        hooks: &[("terrain_corners_write", CORNERS_OUT_BUF_DECL)],
+        ..ShaderComposeRequest::new(corners_src)
+    })
+    .expect("valid terrain_corners WGSL composition");
     format!(
         "{}{}{TERRAIN_WGSL}{TERRAIN_LAYERS_WGSL}{vertex}{corners}",
         crate::LIBRARY_WGSL,

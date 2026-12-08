@@ -2,10 +2,18 @@
 // uniform) and its dissolve noise; the physical pipelines bind
 // material_physical.wgsl instead.
 //#if !BINDLESS
+//#if !ARRAY_MAPS
 @group(1) @binding(1) var base_color_tex: texture_2d<f32>;
+//#else
+//#hook array_base_color_decl
+//#endif
 @group(1) @binding(2) var metalness_tex: texture_2d<f32>;
 @group(1) @binding(3) var roughness_tex: texture_2d<f32>;
+//#if !ARRAY_MAPS
 @group(1) @binding(4) var normal_tex: texture_2d<f32>;
+//#else
+//#hook array_normal_decl
+//#endif
 @group(1) @binding(5) var emissive_tex: texture_2d<f32>;
 @group(1) @binding(6) var ao_tex: texture_2d<f32>;
 @group(1) @binding(7) var material_sampler: sampler;

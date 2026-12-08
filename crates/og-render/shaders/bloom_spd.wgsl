@@ -28,6 +28,11 @@ struct Post {
 @group(0) @binding(3) var aux_tex: texture_2d<f32>;
 @group(0) @binding(4) var glow_tex: texture_2d<f32>;    // 2D glow (prefilter)
 @group(0) @binding(5) var level: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(6) var level_b: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(7) var level_c: texture_storage_2d<rgba16float, write>;
+
+var<workgroup> spd_tile: array<vec3<f32>, 128>;
+var<workgroup> spd_tile2: array<vec3<f32>, 32>;
 
 fn bloom_source_size() -> vec2<f32> {
   return vec2<f32>(textureDimensions(source));
@@ -68,6 +73,62 @@ fn cs_bloom_prefilter(@builtin(global_invocation_id) id: vec3<u32>) {
 fn cs_bloom_down(@builtin(global_invocation_id) id: vec3<u32>) {
   if (any(id.xy >= textureDimensions(level))) { return; }
   textureStore(level, id.xy, vec4<f32>(downsample13(level_uv(id.xy)), 1.0));
+}
+
+// Compat-safe 3-mip-per-dispatch SPD downsample: 128 threads (`16x8`) compute
+// level `i` via the 13-tap Jimenez filter, then reduce in workgroup shared
+// memory to write levels `i + 1` (`8x4`) and `i + 2` (`4x2`) in one pass.
+@compute @workgroup_size(16, 8, 1)
+fn cs_bloom_spd3(
+  @builtin(workgroup_id) wg: vec3<u32>,
+  @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+  let lx = lid.x;
+  let ly = lid.y;
+  let g1 = wg.xy * vec2<u32>(16u, 8u) + lid.xy;
+  let d1 = textureDimensions(level);
+  let c1 = min(g1, d1 - vec2<u32>(1u));
+  let uv1 = (vec2<f32>(c1) + 0.5) / vec2<f32>(d1);
+  let v1 = downsample13(uv1);
+  if (g1.x < d1.x && g1.y < d1.y) {
+    textureStore(level, g1, vec4<f32>(v1, 1.0));
+  }
+  spd_tile[ly * 16u + lx] = v1;
+  workgroupBarrier();
+
+  if ((lx & 1u) == 0u && (ly & 1u) == 0u) {
+    let idx00 = ly * 16u + lx;
+    let v2 = 0.25 * (
+      spd_tile[idx00]
+      + spd_tile[idx00 + 1u]
+      + spd_tile[idx00 + 16u]
+      + spd_tile[idx00 + 17u]
+    );
+    let g2 = wg.xy * vec2<u32>(8u, 4u) + vec2<u32>(lx >> 1u, ly >> 1u);
+    let d2 = textureDimensions(level_b);
+    if (g2.x < d2.x && g2.y < d2.y) {
+      textureStore(level_b, g2, vec4<f32>(v2, 1.0));
+    }
+    spd_tile2[(ly >> 1u) * 8u + (lx >> 1u)] = v2;
+  }
+  workgroupBarrier();
+
+  if ((lx & 3u) == 0u && (ly & 3u) == 0u) {
+    let bx = lx >> 1u;
+    let by = ly >> 1u;
+    let idx2 = by * 8u + bx;
+    let v3 = 0.25 * (
+      spd_tile2[idx2]
+      + spd_tile2[idx2 + 1u]
+      + spd_tile2[idx2 + 8u]
+      + spd_tile2[idx2 + 9u]
+    );
+    let g3 = wg.xy * vec2<u32>(4u, 2u) + vec2<u32>(lx >> 2u, ly >> 2u);
+    let d3 = textureDimensions(level_c);
+    if (g3.x < d3.x && g3.y < d3.y) {
+      textureStore(level_c, g3, vec4<f32>(v3, 1.0));
+    }
+  }
 }
 
 // The smaller level's tent (`source`) added onto this one's downsample

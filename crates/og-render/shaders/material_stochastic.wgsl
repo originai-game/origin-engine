@@ -80,35 +80,42 @@ fn stochastic_amount(size: vec2<u32>, gx: vec2<f32>, gy: vec2<f32>) -> f32 {
 // `at` with the pixel's uv gradients `dx`, `dy`, scaled by the frame's
 // texture_grad_scale (frame.wgsl: under a temporal upscale, the level the
 // output's pixels need), here alone, so every map of every path takes it.
+//#if !ARRAY_MAPS
+fn sample_base_grad(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> { return textureSampleGrad(base_color_tex, material_sampler, uv, gx, gy); }
+fn sample_normal_grad(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> { return textureSampleGrad(normal_tex, material_sampler, uv, gx, gy); }
+//#else
+//#hook array_map_grad_samplers
+//#endif
+
 fn base_texel(at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
   let gx = dx * texture_grad_scale();
   let gy = dy * texture_grad_scale();
-  let ordinary = textureSampleGrad(base_color_tex, material_sampler, at, gx, gy);
+  let ordinary = sample_base_grad(at, gx, gy);
   let amount = stochastic_amount(textureDimensions(base_color_tex), gx, gy);
   if (amount <= 0.0) { return ordinary; }
   let grid = stochastic_grid(at);
   let qa = at + grid.a;
   let qb = at + grid.b;
   let qc = at + grid.c;
-  let a = textureSampleGrad(base_color_tex, material_sampler, qa, gx, gy);
-  let b = textureSampleGrad(base_color_tex, material_sampler, qb, gx, gy);
-  let c = textureSampleGrad(base_color_tex, material_sampler, qc, gx, gy);
+  let a = sample_base_grad(qa, gx, gy);
+  let b = sample_base_grad(qb, gx, gy);
+  let c = sample_base_grad(qc, gx, gy);
   return mix(ordinary, stochastic_blend(a, b, c, grid.weights, 0u), amount);
 }
 
 fn normal_texel(at: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
   let gx = dx * texture_grad_scale();
   let gy = dy * texture_grad_scale();
-  let ordinary = textureSampleGrad(normal_tex, material_sampler, at, gx, gy);
+  let ordinary = sample_normal_grad(at, gx, gy);
   let amount = stochastic_amount(textureDimensions(normal_tex), gx, gy);
   if (amount <= 0.0) { return ordinary; }
   let grid = stochastic_grid(at);
   let qa = at + grid.a;
   let qb = at + grid.b;
   let qc = at + grid.c;
-  let a = textureSampleGrad(normal_tex, material_sampler, qa, gx, gy);
-  let b = textureSampleGrad(normal_tex, material_sampler, qb, gx, gy);
-  let c = textureSampleGrad(normal_tex, material_sampler, qc, gx, gy);
+  let a = sample_normal_grad(qa, gx, gy);
+  let b = sample_normal_grad(qb, gx, gy);
+  let c = sample_normal_grad(qc, gx, gy);
   return mix(ordinary, stochastic_blend(a, b, c, grid.weights, 3u), amount);
 }
 

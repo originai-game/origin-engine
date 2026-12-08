@@ -73,7 +73,7 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
         );
         add(
             &format!("pbr array maps{planars}"),
-            crate::material::array_lit_source(&crate::lit_source_with(&hooks, planar)),
+            crate::material::array_lit_source(&crate::lit_source_with(&hooks, planar), false),
         );
     }
     add("physical", crate::physical_source(&hooks));
@@ -255,11 +255,26 @@ pub(crate) fn mechanism_sources(out: &mut Vec<ShaderSource>) {
     for (planars, planar) in planar_variants() {
         out.push(ShaderSource {
             label: format!("pbr bindless{planars}"),
-            wgsl: crate::bindless::bindless_lit_source(&crate::lit_source_with(&hooks, planar)),
+            wgsl: crate::bindless::bindless_lit_source(
+                &crate::lit_source_with(&hooks, planar),
+                true,
+            ),
             constants: vec![("ANALYTIC".to_string(), 1.0), ("DISCARD".to_string(), 0.0)],
             needs: crate::Caps::BINDLESS_TEXTURES | crate::Caps::VERTEX_STORAGE,
         });
     }
+    // Tier::Full PCSS blocker-search shadow variants (`ShaderDefines::SHADOW_PCSS`).
+    out.push(ShaderSource::with_caps(
+        "pbr (pcss)",
+        crate::pipeline_features::Features::NONE
+            .compose_lit(crate::lit_source_with(&hooks, false), true),
+        crate::Caps::VERTEX_STORAGE,
+    ));
+    out.push(ShaderSource::with_caps(
+        "pbr array maps (pcss)",
+        crate::material::array_lit_source(&crate::lit_source_with(&hooks, false), true),
+        crate::Caps::VERTEX_STORAGE,
+    ));
 }
 
 /// `out` and its modules' variants.

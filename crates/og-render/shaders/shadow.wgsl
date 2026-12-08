@@ -40,6 +40,9 @@ struct SkinIn {
 };
 struct VsOut {
   @builtin(position) clip: vec4<f32>,
+//#if ARRAY_MAPS
+//#hook array_shadow_out
+//#endif
   @location(0) world: vec3<f32>,
   @location(1) uv: vec2<f32>,
   @location(2) local_pos: vec3<f32>,
@@ -65,12 +68,14 @@ fn shadow_vertex(model: mat4x4<f32>, v: VertexIn) -> VsOut {
 
 // `look`: the instance's look (pbr.wgsl `InstanceFxIn`), read for how much
 // of an instance fading in is hidden.
+//#if !ARRAY_MAPS
 @vertex
 fn vs(v: VertexIn, i: InstanceIn, @location(8) look: vec4<u32>) -> VsOut {
   var o = shadow_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), v);
   o.hidden = look_hidden(look);
   return o;
 }
+//#endif
 
 // Casters whose shadow needs nothing of their material (not skinned, no
 // dissolve, no material shader): the position alone in, its depth alone
@@ -171,10 +176,12 @@ fn shadow_dissolve(in: VsOut) {
 // dissolved pixels, those under the material's alpha cutoff (leaf and
 // grass cards) and those past a blended surface's hashed coverage cast no
 // shadow.
+//#if !ARRAY_MAPS
 @fragment
 fn fs_dissolve(in: VsOut) {
   shadow_dissolve(in);
 }
+//#endif
 
 // Casters with a material shader: what its surface_color cuts below the
 // alpha test or past its hashed coverage (and the dissolve) casts no

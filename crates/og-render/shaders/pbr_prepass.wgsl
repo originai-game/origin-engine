@@ -12,11 +12,13 @@ struct PrepassTargets {
   @location(3) motion_depth: f32,
 };
 
+//#if !ARRAY_MAPS
 @fragment
 fn fs_prepass(in: PrepassOut, @builtin(front_facing) front_facing: bool) -> PrepassTargets {
   hook_front = select(-1.0, 1.0, front_facing);
   return prepass_targets(in);
 }
+//#endif
 
 // What the prepass writes for a fragment (`fs_prepass`, and
 // `fs_prepass_lean`, which may drop the discard: DISCARD in pbr_fs.wgsl).

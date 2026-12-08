@@ -224,10 +224,10 @@ impl Renderer {
                 &self.device,
                 &self.frame_layout,
                 &self.palette_layout,
-                self.info
-                    .without
-                    .features()
-                    .leave_out(physical_source(&hooks::default_hooks())),
+                self.info.without.features().compose_lit(
+                    physical_source(&hooks::default_hooks()),
+                    self.info.tier == Tier::Full,
+                ),
             ));
         }
         let textures = &self.cache.textures;

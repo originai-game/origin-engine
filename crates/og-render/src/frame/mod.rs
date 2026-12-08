@@ -426,6 +426,8 @@ pub(crate) struct LocalView {
     pub view_proj: Mat4,
     pub frustum: Frustum,
     pub lens: f32,
+    pub near: f32,
+    pub far: f32,
     pub slot: Option<usize>,
 }
 
@@ -587,6 +589,8 @@ pub(crate) fn local_lights(
                     view_proj,
                     frustum: Frustum::from_view_proj(view_proj),
                     lens: 2.0 * (0.5 * fov).to_radians().tan() / budget.tile_side.max(1) as f32,
+                    near,
+                    far: range,
                     slot: None,
                 }
             };

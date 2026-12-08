@@ -112,9 +112,11 @@ impl WaterRenderer {
         off: Features,
         samples: u32,
         compute: bool,
+        pcss: bool,
     ) -> WaterRenderer {
         let binds = WaterBinds::new(device, queue);
-        let pipelines = WaterPipelines::new(device, frame_layout, &binds.layout, off, samples);
+        let pipelines =
+            WaterPipelines::new(device, frame_layout, &binds.layout, off, samples, pcss);
         WaterRenderer {
             compute,
             pipelines,

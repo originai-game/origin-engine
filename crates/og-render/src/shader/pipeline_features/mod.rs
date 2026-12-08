@@ -174,7 +174,77 @@ impl Features {
         }
         features
     }
+}
 
+/// `Tier::Full`-only PCSS blocker-search + variable-penumbra PCF hooks
+/// (`ShaderDefines::SHADOW_PCSS`, `shadow_filter.wgsl`, `shadow_sun.wgsl`,
+/// `shadow_local.wgsl`). Never enabled under `Tier::Compat` where `textureLoad`
+/// on `texture_depth` is forbidden.
+pub(crate) const SHADOW_PCSS_HOOKS: &[(&str, &str)] = &[
+    (
+        "shadow_pcss_impl",
+        "fn shadow_depth_at(r: ShadowRect, uv: vec2<f32>) -> f32 {\n\
+           let dims = vec2<i32>(textureDimensions(shadow_atlas));\n\
+           let clamped = clamp(uv, r.lo, r.hi);\n\
+           let coord = clamp(vec2<i32>(clamped * vec2<f32>(dims)), vec2<i32>(0), dims - vec2<i32>(1));\n\
+           return textureLoad(shadow_atlas, coord, i32(r.layer), 0);\n\
+         }\n\
+         \n\
+         fn shadow_blocker_search(r: ShadowRect, uv: vec2<f32>, ref_depth: f32, search_radius: f32, turn: f32) -> vec2<f32> {\n\
+           let texel = shadow_texel();\n\
+           var blocker_sum = 0.0;\n\
+           var blocker_count = 0.0;\n\
+           for (var i = 0u; i < 8u; i++) {\n\
+             let d = shadow_depth_at(r, uv + vogel(i, 8u, search_radius, turn) * texel);\n\
+             if (d < ref_depth) {\n\
+               blocker_sum += d;\n\
+               blocker_count += 1.0;\n\
+             }\n\
+           }\n\
+           if (blocker_count <= 0.0) { return vec2<f32>(0.0, 0.0); }\n\
+           return vec2<f32>(blocker_sum / blocker_count, blocker_count);\n\
+         }\n\
+         \n\
+         fn shadow_pcss_pcf(r: ShadowRect, uv: vec2<f32>, ref_depth: f32, radius: f32, turn: f32) -> f32 {\n\
+           if (radius <= 1.5) { return shadow_tent(r, uv, ref_depth); }\n\
+           let texel = shadow_texel();\n\
+           var lit = 0.0;\n\
+           for (var i = 0u; i < 8u; i++) {\n\
+             lit += shadow_read(r, uv + vogel(i, 8u, radius, turn) * texel, ref_depth);\n\
+           }\n\
+           return lit * 0.125;\n\
+         }",
+    ),
+    (
+        "shadow_sun_pcss",
+        "  let turn = shadow_turn(at.uv / shadow_texel());\n\
+           let search = clamp(frame.shadow.x * 6.0 / at.texel, 2.0, 24.0);\n\
+           let blockers = shadow_blocker_search(r, at.uv, at.depth, search, turn);\n\
+           if (blockers.y <= 0.0) {\n\
+             lit = 1.0;\n\
+           } else {\n\
+             let blocker_dist = max((at.depth - blockers.x) / max(at.per_metre, 1e-6), 0.0);\n\
+             let penumbra = clamp(frame.shadow.x * blocker_dist / at.texel, 1.0, 24.0);\n\
+             lit = shadow_pcss_pcf(r, at.uv, at.depth, penumbra, turn + 0.785398);\n\
+           }",
+    ),
+    (
+        "shadow_local_pcss",
+        "  let near = t.lens.y;\n\
+           let far = t.lens.z;\n\
+           let z_recv = (near * far) / max(far - a.depth * (far - near), 1e-6);\n\
+           let turn = shadow_turn(a.uv / shadow_texel());\n\
+           let search = clamp(size * max(z_recv - near, 0.0) / max(z_recv * texel, 1e-6), 2.0, LOCAL_MAX_PENUMBRA);\n\
+           let blockers = shadow_blocker_search(r, a.uv, a.depth, search, turn);\n\
+           if (blockers.y <= 0.0) { return 1.0; }\n\
+           let z_block = (near * far) / max(far - blockers.x * (far - near), 1e-6);\n\
+           let penumbra_world = size * max(z_recv - z_block, 0.0) / max(z_block, 1e-3);\n\
+           let penumbra = clamp(penumbra_world / max(texel, 1e-6), 1.0, LOCAL_MAX_PENUMBRA);\n\
+           return shadow_pcss_pcf(r, a.uv, a.depth, penumbra, turn + 0.785398);",
+    ),
+];
+
+impl Features {
     /// `source` (a WGSL module) with the overrides of the features in
     /// `self` false: every pipeline made from it, natively and on the web,
     /// then has their code folded away. A renderer made without them
@@ -184,26 +254,36 @@ impl Features {
     /// and the weather's (its noise, masks, ripples and snow) is the largest,
     /// so [`crate::WEATHER_SURFACE_STUB`] takes its place via `ShaderComposer`.
     pub(crate) fn leave_out(self, source: String) -> String {
+        self.compose_lit(source, false)
+    }
+
+    /// Composes `source` with `self` left out and optional `Tier::Full`
+    /// PCSS blocker-search shadows (`ShaderDefines::SHADOW_PCSS`).
+    pub(crate) fn compose_lit(self, source: String, pcss: bool) -> String {
+        use og_gpu::shader_composer::{ShaderComposeRequest, ShaderDefines, compose};
         let mut disabled = Vec::with_capacity(NAMES.len());
         for &(bit, name) in &NAMES {
             if self.contains(bit) {
                 disabled.push(name);
             }
         }
-        let defines = if self.contains(Features::WEATHER) {
-            og_gpu::shader_composer::ShaderDefines::WEATHER_EXCLUDED
-        } else {
-            og_gpu::shader_composer::ShaderDefines::NONE
-        };
-        if disabled.is_empty() && defines == og_gpu::shader_composer::ShaderDefines::NONE {
+        let defines = ShaderDefines::NONE
+            .with(ShaderDefines::WEATHER_EXCLUDED, self.contains(Features::WEATHER))
+            .with(ShaderDefines::SHADOW_PCSS, pcss);
+        if !pcss && disabled.is_empty() && defines == ShaderDefines::NONE {
             return source;
         }
-        og_gpu::shader_composer::compose(&og_gpu::shader_composer::ShaderComposeRequest {
+        let mut hooks = Vec::with_capacity(1 + SHADOW_PCSS_HOOKS.len());
+        hooks.push(("weather_surface_stub", crate::WEATHER_SURFACE_STUB));
+        if pcss {
+            hooks.extend_from_slice(SHADOW_PCSS_HOOKS);
+        }
+        compose(&ShaderComposeRequest {
             source: &source,
             defines,
             disabled_overrides: &disabled,
-            hooks: &[("weather_surface_stub", crate::WEATHER_SURFACE_STUB)],
-            ..og_gpu::shader_composer::ShaderComposeRequest::new(&source)
+            hooks: &hooks,
+            ..ShaderComposeRequest::new(&source)
         })
         .expect("valid pipeline_features WGSL composition")
     }

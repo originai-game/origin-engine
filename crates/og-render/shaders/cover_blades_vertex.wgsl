@@ -48,8 +48,12 @@ struct GrassUniform {
 @group(1) @binding(0) var<uniform> grass: GrassUniform;
 // The pool of the chunks' blades (cover_blades_fill.wgsl), a data texture
 // (data_texture.rs).
+//#if !VERTEX_STORAGE
 @group(1) @binding(1) var grass_blades: texture_2d<u32>;
 fn grass_blade_word(i: u32) -> vec4<u32> { return textureLoad(grass_blades, data_at(i), 0); }
+//#else
+//#hook grass_blades_read
+//#endif
 // Per draw: x its chunk's first blade in the pool, y and z its corner
 // (the terrain's space, f32 bits).
 @group(1) @binding(2) var<uniform> grass_records: array<vec4<u32>, 2048>;

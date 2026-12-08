@@ -160,6 +160,7 @@ fn world_dy(p: vec3<f32>) -> vec3<f32> {
 }
 
 //#if !BINDLESS
+//#if !ARRAY_MAPS
 @fragment
 fn fs(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
   hook_front = select(-1.0, 1.0, front_facing);
@@ -193,6 +194,7 @@ fn fs_oit_front(in: VertexOut, @builtin(front_facing) front_facing: bool) -> Oit
   let c = lit_fragment(in);
   return oit_hybrid(c, in.clip);
 }
+//#endif
 
 // Lightweight alpha-only evaluation for `Oit::Mark` passes: skips lighting,
 // shadows, local lights, IBL, GI, SSR, decals, weathering, and fog.
@@ -241,12 +243,14 @@ fn lit_alpha_mark(in: VertexOut) -> f32 {
   return select(select(1.0, coverage, a2c), base.a, (mode & 4u) != 0u);
 }
 
+//#if !ARRAY_MAPS
 @fragment
 fn fs_oit_mark(in: VertexOut, @builtin(front_facing) front_facing: bool) {
   hook_front = select(-1.0, 1.0, front_facing);
   oit_pass = true;
   oit_front_mark(in.clip, lit_alpha_mark(in));
 }
+//#endif
 //#endif
 
 // The lit shading of a fragment (`fs`, and `fs_lean`).
@@ -428,10 +432,14 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
         if (ANALYTIC) {
           let gx = analytic_grad(UV_MAP, uv, analytic_uv.xy) * 64.0;
           let gy = analytic_grad(UV_MAP, uv, analytic_uv.zw) * 64.0;
-          coarse_sample = textureSampleGrad(base_color_tex, material_sampler, base_uv, gx, gy);
+          coarse_sample = sample_base_grad(base_uv, gx, gy);
         } else {
 //#if !BINDLESS
+//#if !ARRAY_MAPS
           coarse_sample = textureSampleBias(base_color_tex, material_sampler, base_uv, 6.0);
+//#else
+//#hook array_coarse_bias
+//#endif
 //#else
 //#hook bindless_coarse_sample_fallback
 //#endif

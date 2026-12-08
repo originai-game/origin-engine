@@ -1,6 +1,6 @@
 // The array-map variant of the shadow module (material.rs
-// `array_shadow_source`): appended after its `vs` and `fs_dissolve` were
-// renamed `*_standard` (its lean casters read no map).
+// `array_shadow_source`): appended after `og_gpu::shader_composer` composes
+// `ShaderDefines::ARRAY_MAPS` (omitting standard `vs` and `fs_dissolve`).
 
 var<private> map_layer: u32;
 var<private> normal_layer: u32;

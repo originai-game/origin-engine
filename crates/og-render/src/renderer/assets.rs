@@ -217,7 +217,11 @@ impl Renderer {
             let (lit, shadow) = custom::module_sources(&scene.shaders()[index], self.planar_slot());
             // Without the features the renderer is made without
             // (pipeline_features.rs), in every pipeline made from it.
-            let lit = self.info.without.features().leave_out(lit);
+            let lit = self
+                .info
+                .without
+                .features()
+                .compose_lit(lit, self.info.tier == Tier::Full);
             let module = shader(&self.device, "pbr (material shader)", lit);
             self.cache.shaders.push(module);
             let module = shader(&self.device, "shadow (material shader)", shadow);
@@ -562,8 +566,11 @@ impl Renderer {
                     self.info
                         .without
                         .features()
-                        .leave_out(lit_source_with(&hooks::default_hooks(), self.planar_slot())),
-                    shadow_source(&hooks::default_hooks()),
+                        .leave_out(material::array_lit_source(
+                            &lit_source_with(&hooks::default_hooks(), self.planar_slot()),
+                            self.info.tier == Tier::Full,
+                        )),
+                    material::array_shadow_source(&shadow_source(&hooks::default_hooks())),
                 ));
             }
             // A colour/texture edit rebuilds the group, not the vertex's
@@ -603,7 +610,7 @@ impl Renderer {
                         self.info
                             .without
                             .features()
-                            .leave_out(physical_source(&hooks)),
+                            .compose_lit(physical_source(&hooks), self.info.tier == Tier::Full),
                     );
                     self.cache.physical_shaders.insert(sh.index(), module);
                 }
@@ -706,10 +713,10 @@ impl Renderer {
                         &self.frame_layout,
                         &self.fx_layout,
                         self.info.without.features().leave_out(
-                            crate::bindless::bindless_lit_source(&lit_source_with(
-                                &hooks::default_hooks(),
-                                planar,
-                            )),
+                            crate::bindless::bindless_lit_source(
+                                &lit_source_with(&hooks::default_hooks(), planar),
+                                self.info.tier == Tier::Full,
+                            ),
                         ),
                     )
                 });

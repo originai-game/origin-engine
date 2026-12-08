@@ -48,6 +48,7 @@ impl Renderer {
         }: WorldGroundInputs<'_>,
     ) -> WorldGroundOutputs {
         let terrain_vertex_storage = info.caps.contains(Caps::VERTEX_STORAGE);
+        let pcss = info.tier == Tier::Full;
         let terrain_fx = terrain::fx::TerrainFx::new(device, terrain_vertex_storage);
         let cover_field = crate::systems::cover::field::CoverField::new(device, vegetation_compute);
         let (device, queue) = (device.clone(), queue.clone());
@@ -67,6 +68,7 @@ impl Renderer {
                         off,
                         samples,
                         vertex_storage: terrain_vertex_storage,
+                        pcss,
                     },
                 )
             }))
@@ -89,7 +91,7 @@ impl Renderer {
                         shadow_layout: &shadow_layout,
                         fx_layout: &fx_layout,
                         lit_wgsl: Box::new(move |hooks: &str| {
-                            off.leave_out(scatter_lit_source(hooks, kept_depth))
+                            off.compose_lit(scatter_lit_source(hooks, kept_depth), pcss)
                         }),
                         samples,
                         wind_field: wind,
@@ -118,6 +120,7 @@ impl Renderer {
                         trample,
                         off,
                         vertex_storage: grass_vertex_storage,
+                        pcss,
                     },
                 )
             }))

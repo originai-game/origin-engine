@@ -390,6 +390,8 @@ pub(crate) struct GrassPipelines<'a> {
     /// storage buffers per compute stage: stores compacted blades in a linear
     /// storage buffer instead of a 2D rgba32uint DataTexture.
     pub vertex_storage: bool,
+    /// Enable `Tier::Full` PCSS blocker-search shadows (`ShaderDefines::SHADOW_PCSS`).
+    pub pcss: bool,
 }
 
 /// What a frame's grass is prepared for: the main camera.
@@ -427,6 +429,8 @@ pub(crate) struct GrassRenderer {
     /// The pool in a linear storage buffer on `Tier::Full`
     /// (`Caps::VERTEX_STORAGE`), a `DataTexture` on `Tier::Compat`.
     vertex_storage: bool,
+    /// Enable `Tier::Full` PCSS blocker-search shadows (`ShaderDefines::SHADOW_PCSS`).
+    pcss: bool,
     /// The lit, prepass and shadow pipelines, asked for the first frame a
     /// field is in the scene (gpu/deferred.rs).
     pipelines: Option<crate::deferred::Deferred<[wgpu::RenderPipeline; 3]>>,

@@ -35,7 +35,7 @@ pub(crate) struct BindlessMaterialGpu {
 /// (`Caps::BINDLESS_TEXTURES | Caps::VERTEX_STORAGE`) from the standard lit
 /// module via [`og_gpu::shader_composer`], preserving bit-identical PBR
 /// shading via `lit_fragment` with zero fragile `.replace()` surgery.
-pub(crate) fn bindless_lit_source(standard: &str) -> String {
+pub(crate) fn bindless_lit_source(standard: &str, pcss: bool) -> String {
     use og_gpu::shader_composer::{ShaderComposeRequest, ShaderDefines, compose};
     let material_bindings = format!(
         "struct BindlessMaterial {{\n\
@@ -96,9 +96,12 @@ pub(crate) fn bindless_lit_source(standard: &str) -> String {
     let mut all_hooks = hooks.to_vec();
     all_hooks.push(("bindless_dh_fallback", "        dh = vec2<f32>(0.0);"));
     all_hooks.push(("bindless_weather_fallback", "    weathered = Weathered();"));
+    if pcss {
+        all_hooks.extend_from_slice(crate::pipeline_features::SHADOW_PCSS_HOOKS);
+    }
     let body = compose(&ShaderComposeRequest {
         source: standard,
-        defines: ShaderDefines::BINDLESS,
+        defines: ShaderDefines::BINDLESS.with(ShaderDefines::SHADOW_PCSS, pcss),
         hooks: &all_hooks,
         ident_rewrites: &[
             ("base_color_tex", "bindless_textures[bindless_tex0.x]"),

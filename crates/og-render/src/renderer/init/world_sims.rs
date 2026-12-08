@@ -12,6 +12,7 @@ pub(super) struct WorldSimsInputs<'a> {
     pub frame_layout: &'a wgpu::BindGroupLayout,
     pub off: pipeline_features::Features,
     pub samples: u32,
+    pub pcss: bool,
 }
 
 pub(super) struct WorldSimsOutputs {
@@ -39,6 +40,7 @@ impl Renderer {
             frame_layout,
             off,
             samples,
+            pcss,
         }: WorldSimsInputs<'_>,
     ) -> WorldSimsOutputs {
         let surfaces = flags
@@ -63,7 +65,15 @@ impl Renderer {
                 (device.clone(), queue.clone(), frame_layout.clone());
             let compute = flags.contains(wgpu::DownlevelFlags::COMPUTE_SHADERS);
             OnDemand::new(Box::new(move || {
-                water::WaterRenderer::new(&device, &queue, &frame_layout, off, samples, compute)
+                water::WaterRenderer::new(
+                    &device,
+                    &queue,
+                    &frame_layout,
+                    off,
+                    samples,
+                    compute,
+                    pcss,
+                )
             }))
         };
         // The vegetation's wind field (G2), simulated where compute runs.

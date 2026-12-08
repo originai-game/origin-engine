@@ -33,8 +33,12 @@
 // A data texture (data_texture.rs), as the vertex stage reads no storage
 // under WebGPU's compatibility mode; swapped to a linear storage buffer on
 // Tier::Full (`Caps::VERTEX_STORAGE`, terrain/shading.rs).
+//#if !VERTEX_STORAGE
 @group(2) @binding(1) var terrain_corners: texture_2d<u32>;
 fn corner_load(idx: u32) -> vec4<u32> { return textureLoad(terrain_corners, data_at(idx), 0); }
+//#else
+//#hook terrain_corners_read
+//#endif
 
 fn corner_pack(v: vec2<f32>) -> u32 {
   return pack_f16x2(v);

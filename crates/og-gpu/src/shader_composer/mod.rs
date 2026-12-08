@@ -42,6 +42,8 @@ impl ShaderDefines {
     pub const SKINNED: Self = Self(1 << 8);
     pub const ARRAY_MAPS: Self = Self(1 << 9);
     pub const WASM_TARGET: Self = Self(1 << 10);
+    pub const VERTEX_STORAGE: Self = Self(1 << 11);
+    pub const SHADOW_PCSS: Self = Self(1 << 12);
 
     #[inline]
     pub const fn bits(self) -> u32 {
@@ -76,6 +78,8 @@ impl ShaderDefines {
             "SKINNED" => Some(Self::SKINNED),
             "ARRAY_MAPS" => Some(Self::ARRAY_MAPS),
             "WASM_TARGET" => Some(Self::WASM_TARGET),
+            "VERTEX_STORAGE" => Some(Self::VERTEX_STORAGE),
+            "SHADOW_PCSS" => Some(Self::SHADOW_PCSS),
             _ => None,
         }
     }

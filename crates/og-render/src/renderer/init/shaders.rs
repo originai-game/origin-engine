@@ -62,14 +62,17 @@ impl Renderer {
         // The features the renderer is made without are in none of the
         // modules that carry their code (pipeline_features.rs).
         let off = info.without.features();
+        let pcss = info.tier == Tier::Full;
         let pbr_shader = deferred::module(
             device,
             "pbr",
-            off.leave_out(lit_source_with(&hooks::default_hooks(), planar)),
+            off.compose_lit(lit_source_with(&hooks::default_hooks(), planar), pcss),
         );
         let sky_shader = deferred::module(device, "sky", off.leave_out(sky_source()));
-        let sprite_shader = deferred::module(device, "sprite", off.leave_out(sprite_source()));
-        let ribbon_shader = deferred::module(device, "ribbon", off.leave_out(ribbon_source()));
+        let sprite_shader =
+            deferred::module(device, "sprite", off.compose_lit(sprite_source(), pcss));
+        let ribbon_shader =
+            deferred::module(device, "ribbon", off.compose_lit(ribbon_source(), pcss));
         let shadow_shader =
             deferred::module(device, "shadow", shadow_source(&hooks::default_hooks()));
         let pipeline_layout = |label: &str, layouts: &[&wgpu::BindGroupLayout]| {

@@ -6,7 +6,7 @@ use super::*;
 
 struct ComputeBloom {
     prefilter: Pair,
-    downs: Vec<crate::post::bloom_spd::LevelDispatch>,
+    downs: Vec<crate::post::bloom_spd::DownDispatch>,
     ups: Vec<crate::post::bloom_spd::LevelDispatch>,
 }
 

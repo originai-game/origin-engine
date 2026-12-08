@@ -309,174 +309,86 @@ fn uv_rows(t: &[UvTransform; 5]) -> [[f32; 4]; 10] {
 const PBR_ARRAY_WGSL: &str = wgsl!("pbr_array.wgsl");
 const SHADOW_ARRAY_WGSL: &str = wgsl!("shadow_array.wgsl");
 
-/// `text` with `from` replaced by `to`, which must occur: a variant built
-/// from the standard module's text fails loudly (the shader tests build
-/// every module) when that text moves, never silently.
-fn replace_once(text: &str, from: &str, to: &str, what: &str) -> String {
-    assert!(
-        text.contains(from),
-        "the array-map variant cannot find {what} in the standard module"
-    );
-    text.replacen(from, to, 1)
-}
-
-/// Every `textureSample(<texture>, material_sampler, <coords>)` in `text`
-/// with `layer` as its array index.
-fn sample_layer(text: &str, texture: &str, layer: &str) -> String {
-    let call = format!("textureSample({texture}, material_sampler, ");
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    let mut found = 0;
-    while let Some(at) = rest.find(&call) {
-        let args = at + call.len();
-        let close = args + rest[args..].find(')').expect("a closing parenthesis");
-        out.push_str(&rest[..close]);
-        out.push_str(", ");
-        out.push_str(layer);
-        rest = &rest[close..];
-        found += 1;
-    }
-    out.push_str(rest);
-    // `textureSampleBias(<texture>, material_sampler, <coords>, <bias>)`
-    // (the material style's surface) and `textureSampleGrad(<texture>,
-    // material_sampler, <coords>, <ddx>, <ddy>)` (the visibility buffer's
-    // resolve, pbr_fs.wgsl `ANALYTIC`): the layer goes after the coords,
-    // which hold no comma.
-    for kind in ["Bias", "Grad"] {
-        let call = format!("textureSample{kind}({texture}, material_sampler, ");
-        let text = std::mem::take(&mut out);
-        let mut rest = text.as_str();
-        while let Some(at) = rest.find(&call) {
-            let args = at + call.len();
-            let comma = args
-                + rest[args..]
-                    .find(',')
-                    .expect("an argument after the coords");
-            out.push_str(&rest[..comma]);
-            out.push_str(", ");
-            out.push_str(layer);
-            rest = &rest[comma..];
-            found += 1;
-        }
-        out.push_str(rest);
-    }
-    assert!(found > 0, "the standard module samples {texture} nowhere");
-    out
-}
-
 /// The standard lit module's source (`lit_source`, the built-in hooks) as
-/// its array-map variant: the base colour (binding 1) and the normal map
-/// (binding 4) become 2D arrays sampled at the fragment's layers, the
-/// vertex outputs carry the instance's layer, flat, and the entry points
-/// `vs`, `fs`, `vs_prepass` and `fs_prepass` are `pbr_array.wgsl`'s (the
-/// skinned ones are unchanged: a skinned instance takes its material's
-/// layers). Nothing else changes, so the pixels are the standard path's
-/// where the layer holds the same image.
-pub(crate) fn array_lit_source(standard: &str) -> String {
-    let mut s = standard.to_string();
-    for (binding, name) in [(1, "base_color_tex"), (4, "normal_tex")] {
-        s = replace_once(
-            &s,
-            &format!("@group(1) @binding({binding}) var {name}: texture_2d<f32>;"),
-            &format!("@group(1) @binding({binding}) var {name}: texture_2d_array<f32>;"),
-            name,
-        );
+/// its array-map variant: composed via [`og_gpu::shader_composer`] with
+/// `ShaderDefines::ARRAY_MAPS` (converting `base_color_tex` and `normal_tex`
+/// to 2D arrays sampled at `map_layer` and `normal_layer`, adding flat `layer`
+/// to `VertexOut` and `PrepassOut`, and replacing the standard entry points
+/// with `pbr_array.wgsl`'s).
+pub(crate) fn array_lit_source(standard: &str, pcss: bool) -> String {
+    use og_gpu::shader_composer::{ShaderComposeRequest, ShaderDefines, compose};
+    let mut hooks: Vec<(&'static str, &str)> = vec![
+        (
+            "array_base_color_decl",
+            "@group(1) @binding(1) var base_color_tex: texture_2d_array<f32>;",
+        ),
+        (
+            "array_normal_decl",
+            "@group(1) @binding(4) var normal_tex: texture_2d_array<f32>;",
+        ),
+        (
+            "array_map_grad_samplers",
+            "fn sample_base_grad(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> { return textureSampleGrad(base_color_tex, material_sampler, uv, map_layer, gx, gy); }\n\
+             fn sample_normal_grad(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> { return textureSampleGrad(normal_tex, material_sampler, uv, normal_layer, gx, gy); }",
+        ),
+        (
+            "array_coarse_bias",
+            "          coarse_sample = textureSampleBias(base_color_tex, material_sampler, base_uv, map_layer, 6.0);",
+        ),
+        (
+            "array_vertex_out",
+            "  // The instance's texture-array layer plus one (0: the material's).\n  @location(7) @interpolate(flat, either) layer: u32,",
+        ),
+        (
+            "array_prepass_out",
+            "  // The instance's texture-array layer plus one (0: the material's).\n  @location(7) @interpolate(flat, either) layer: u32,",
+        ),
+    ];
+    if pcss {
+        hooks.extend_from_slice(crate::pipeline_features::SHADOW_PCSS_HOOKS);
     }
-    s = sample_layer(&s, "base_color_tex", "map_layer");
-    s = sample_layer(&s, "normal_tex", "normal_layer");
-    for out in ["VertexOut", "PrepassOut"] {
-        s = replace_once(
-            &s,
-            &format!("struct {out} {{\n  @builtin(position) clip: vec4<f32>,\n"),
-            &format!(
-                "struct {out} {{\n  @builtin(position) clip: vec4<f32>,\n  // The instance's texture-array layer plus one (0: the material's).\n  @location(7) @interpolate(flat, either) layer: u32,\n"
-            ),
-            out,
-        );
-    }
-    for (stage, signature) in [
-        (
-            "@vertex",
-            "vs(v: VertexIn, i: InstanceIn, k: InstanceFxIn) -> VertexOut {",
-        ),
-        (
-            "@fragment",
-            "fs(in: VertexOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {",
-        ),
-        (
-            "@fragment",
-            "fs_oit(in: VertexOut, @builtin(front_facing) front_facing: bool) -> OitOutput {",
-        ),
-        (
-            "@fragment",
-            "fs_oit_list(in: VertexOut, @builtin(front_facing) front_facing: bool, @builtin(sample_mask) mask: u32) -> OitOutput {",
-        ),
-        (
-            "@fragment",
-            "fs_oit_front(in: VertexOut, @builtin(front_facing) front_facing: bool) -> OitOutput {",
-        ),
-        (
-            "@fragment",
-            "fs_oit_mark(in: VertexOut, @builtin(front_facing) front_facing: bool) {",
-        ),
-        (
-            "@vertex",
-            "vs_prepass(v: VertexIn, i: InstanceIn, prev: PrevIn, k: InstanceFxIn) -> PrepassOut {",
-        ),
-        (
-            "@fragment",
-            "fs_prepass(in: PrepassOut, @builtin(front_facing) front_facing: bool) -> PrepassTargets {",
-        ),
-    ] {
-        let (name, rest) = signature.split_once('(').expect("a signature");
-        s = replace_once(
-            &s,
-            &format!("{stage}\nfn {signature}"),
-            &format!("{stage}\nfn {name}_standard({rest}"),
-            name,
-        );
-    }
+    let mut s = compose(&ShaderComposeRequest {
+        source: standard,
+        defines: ShaderDefines::ARRAY_MAPS.with(ShaderDefines::SHADOW_PCSS, pcss),
+        hooks: &hooks,
+        ..ShaderComposeRequest::new(standard)
+    })
+    .expect("valid array-map lit WGSL composition");
     s.push_str(PBR_ARRAY_WGSL);
     s
 }
 
 /// The shadow module's source (`shadow_source`, the built-in hooks) as its
-/// array-map variant: binding 1 (`base_color_tex`) and binding 4 (`normal_tex`)
-/// become 2D arrays matching `ArrayMaps::layout`, `VsOut` carries the instance
-/// layer, and `vs` and `fs_dissolve` are wrapped by `shadow_array.wgsl`.
+/// array-map variant: composed via [`og_gpu::shader_composer`] with
+/// `ShaderDefines::ARRAY_MAPS` and `shadow_array.wgsl`.
 pub(crate) fn array_shadow_source(standard: &str) -> String {
-    let mut s = standard.to_string();
-    for (binding, name) in [(1, "base_color_tex"), (4, "normal_tex")] {
-        s = replace_once(
-            &s,
-            &format!("@group(1) @binding({binding}) var {name}: texture_2d<f32>;"),
-            &format!("@group(1) @binding({binding}) var {name}: texture_2d_array<f32>;"),
-            name,
-        );
-    }
-    s = sample_layer(&s, "base_color_tex", "map_layer");
-    s = sample_layer(&s, "normal_tex", "normal_layer");
-    s = replace_once(
-        &s,
-        "struct VsOut {\n  @builtin(position) clip: vec4<f32>,\n",
-        "struct VsOut {\n  @builtin(position) clip: vec4<f32>,\n  @location(6) @interpolate(flat, either) layer: u32,\n",
-        "VsOut",
-    );
-    for (stage, signature) in [
+    use og_gpu::shader_composer::{ShaderComposeRequest, ShaderDefines, compose};
+    let hooks: [(&'static str, &str); 4] = [
         (
-            "@vertex",
-            "vs(v: VertexIn, i: InstanceIn, @location(8) look: vec4<u32>) -> VsOut {",
+            "array_base_color_decl",
+            "@group(1) @binding(1) var base_color_tex: texture_2d_array<f32>;",
         ),
-        ("@fragment", "fs_dissolve(in: VsOut) {"),
-    ] {
-        let (name, rest) = signature.split_once('(').expect("a signature");
-        s = replace_once(
-            &s,
-            &format!("{stage}\nfn {signature}"),
-            &format!("{stage}\nfn {name}_standard({rest}"),
-            name,
-        );
-    }
+        (
+            "array_normal_decl",
+            "@group(1) @binding(4) var normal_tex: texture_2d_array<f32>;",
+        ),
+        (
+            "array_map_grad_samplers",
+            "fn sample_base_grad(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> { return textureSampleGrad(base_color_tex, material_sampler, uv, map_layer, gx, gy); }\n\
+             fn sample_normal_grad(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>) -> vec4<f32> { return textureSampleGrad(normal_tex, material_sampler, uv, normal_layer, gx, gy); }",
+        ),
+        (
+            "array_shadow_out",
+            "  @location(6) @interpolate(flat, either) layer: u32,",
+        ),
+    ];
+    let mut s = compose(&ShaderComposeRequest {
+        source: standard,
+        defines: ShaderDefines::ARRAY_MAPS,
+        hooks: &hooks,
+        ..ShaderComposeRequest::new(standard)
+    })
+    .expect("valid array-map shadow WGSL composition");
     s.push_str(SHADOW_ARRAY_WGSL);
     s
 }
@@ -622,12 +534,8 @@ impl ArrayMaps {
             layout,
             layouts,
             shadow_layouts,
-            module: crate::shader(device, "pbr (array maps)", array_lit_source(&lit_source)),
-            shadow_module: crate::shader(
-                device,
-                "shadow (array maps)",
-                array_shadow_source(&shadow_source),
-            ),
+            module: crate::shader(device, "pbr (array maps)", lit_source),
+            shadow_module: crate::shader(device, "shadow (array maps)", shadow_source),
             lit: Default::default(),
             prepass: Default::default(),
             shadow: Default::default(),

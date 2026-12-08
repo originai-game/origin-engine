@@ -58,7 +58,11 @@ impl MeshletGpu {
             self.vis_buffer.clear_pipelines();
             self.lit_module = Some((
                 planar,
-                crate::deferred::module(device, "pbr meshlet", off.leave_out(lit_source(planar))),
+                crate::deferred::module(
+                    device,
+                    "pbr meshlet",
+                    off.compose_lit(lit_source(planar), true),
+                ),
             ));
         }
         let module = &self.lit_module.as_ref().expect("made above").1;

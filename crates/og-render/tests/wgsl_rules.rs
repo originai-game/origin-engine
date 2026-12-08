@@ -819,7 +819,14 @@ mod compat {
         }
     }
 
-    fn images(module: &Module, f: &Function, info: &FunctionInfo, at: &str, out: &mut Vec<String>) {
+    fn images(
+        module: &Module,
+        f: &Function,
+        info: &FunctionInfo,
+        at: &str,
+        compat_reachable: bool,
+        out: &mut Vec<String>,
+    ) {
         let class = |h: naga::Handle<naga::Expression>| match *info[h].ty.inner_with(&module.types)
         {
             TypeInner::Image { class, .. } => Some(class),
@@ -832,7 +839,9 @@ mod compat {
                     ..
                 } => out.push(format!("{at}: a fine derivative")),
                 E::ImageLoad { image, .. } => {
-                    if let Some(ImageClass::Depth { multi: false }) = class(image) {
+                    if compat_reachable
+                        && let Some(ImageClass::Depth { multi: false }) = class(image)
+                    {
                         out.push(format!("{at}: textureLoad of a texture_depth"));
                     }
                 }
@@ -878,14 +887,21 @@ mod compat {
         }
         for (h, f) in module.functions.iter() {
             let at = f.name.as_deref().unwrap_or("?");
-            images(module, f, &info[h], at, &mut out);
+            images(module, f, &info[h], at, compat_reachable, &mut out);
         }
         let vertex_storage = needs.contains(og_render::Caps::VERTEX_STORAGE)
             || VERTEX_STORAGE_MODULES.iter().any(|m| label.starts_with(m));
         let max_wg = if compat_reachable { 128 } else { 256 };
         for (i, ep) in module.entry_points.iter().enumerate() {
             let at = ep.name.as_str();
-            images(module, &ep.function, info.get_entry_point(i), at, &mut out);
+            images(
+                module,
+                &ep.function,
+                info.get_entry_point(i),
+                at,
+                compat_reachable,
+                &mut out,
+            );
             // Storage a stage reaches, its callees' included: none in a
             // vertex stage (unless gated by Caps::VERTEX_STORAGE), four buffers
             // and four textures in a fragment one on Compat (eight on Full).
@@ -1159,6 +1175,8 @@ fn composer_matrix_passes_naga_validation() {
     let mut saw_crowd_subgroup = false;
     let mut saw_oit_list = false;
     let mut saw_without = false;
+    let mut saw_pcss = false;
+    let mut saw_array_maps = false;
 
     for s in &sources {
         let caps = crate::shaders::capabilities_for(s.needs);
@@ -1206,6 +1224,22 @@ fn composer_matrix_passes_naga_validation() {
                 s.label
             );
         }
+        if s.label.contains("(pcss)") {
+            saw_pcss = true;
+            assert!(
+                !s.wgsl.contains("//#"),
+                "{} left unresolved //# directive",
+                s.label
+            );
+        }
+        if s.label.contains("array maps") {
+            saw_array_maps = true;
+            assert!(
+                !s.wgsl.contains("//#"),
+                "{} left unresolved //# directive",
+                s.label
+            );
+        }
     }
     assert!(saw_bindless, "shader_sources missing bindless variant");
     assert!(saw_cull_compat, "shader_sources missing compat cull");
@@ -1219,6 +1253,8 @@ fn composer_matrix_passes_naga_validation() {
         saw_without,
         "shader_sources missing RenderDesc::without variant"
     );
+    assert!(saw_pcss, "shader_sources missing Tier::Full PCSS variant");
+    assert!(saw_array_maps, "shader_sources missing array maps variant");
 }
 
 /// Guards against reintroducing fragile WGSL `.replace()` string surgery in any
@@ -1233,6 +1269,9 @@ fn zero_fragile_wgsl_replace_calls() {
         manifest_dir.join("src/shader/pipeline_features/mod.rs"),
         manifest_dir.join("src/shader/pipeline_features/variants.rs"),
         manifest_dir.join("src/shading/oit.rs"),
+        manifest_dir.join("src/shading/material.rs"),
+        manifest_dir.join("src/systems/terrain/shading.rs"),
+        manifest_dir.join("src/systems/cover/blades/renderer.rs"),
     ];
     for path in files {
         let src = std::fs::read_to_string(&path)

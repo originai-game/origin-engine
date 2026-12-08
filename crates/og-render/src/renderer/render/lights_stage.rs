@@ -73,7 +73,7 @@ impl Renderer {
                         .slot
                         .filter(|&s| s < atlas.tiles())
                         .map_or([0.0; 4], |s| atlas.tile_rect(s)),
-                    lens: [face.lens, 0.0, 0.0, 0.0],
+                    lens: [face.lens, face.near, face.far, 0.0],
                 });
             }
         }

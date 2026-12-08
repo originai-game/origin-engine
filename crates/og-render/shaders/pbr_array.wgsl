@@ -1,10 +1,10 @@
 // The array-map variant of the standard lit module (material.rs
-// `array_lit_source`): appended to it after its base colour and normal
-// textures became 2D arrays sampled at `map_layer` and `normal_layer`,
-// VertexOut and PrepassOut gained the flat `layer`, and its `vs`, `fs`,
-// `vs_prepass` and `fs_prepass` were renamed `*_standard`. These take
-// their place, so the lit and prepass pipeline builders make the array
-// pipelines from this module unchanged.
+// `array_lit_source`): appended after `og_gpu::shader_composer` composes
+// `ShaderDefines::ARRAY_MAPS` (converting base colour and normal textures to
+// 2D arrays sampled at `map_layer` and `normal_layer`, adding flat `layer` to
+// VertexOut and PrepassOut, and omitting the standard `vs`/`fs`/`vs_prepass`/
+// `fs_prepass`/`fs_oit*` entry points). These take their place, so the lit and
+// prepass pipeline builders make the array pipelines from this module unchanged.
 //
 // An instance of an array-map material carries its layer plus one beside
 // its transform in the instance stream (instances.rs `GpuTransform::layer`,

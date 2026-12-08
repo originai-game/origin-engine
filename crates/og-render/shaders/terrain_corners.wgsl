@@ -3,8 +3,12 @@
 // invocation each, dispatched per level with its level slot bound.
 // Prepended by terrain.wgsl, terrain_layers.wgsl and terrain_vertex.wgsl.
 
+//#if !VERTEX_STORAGE
 @group(0) @binding(0) var corners_out: texture_storage_2d<rgba32uint, write>;
 fn corner_store(idx: u32, v: vec4<u32>) { textureStore(corners_out, data_at(idx), v); }
+//#else
+//#hook terrain_corners_write
+//#endif
 
 // A corner's height (the terrain's space) is the one a level of its step
 // draws at its clamped grid point: the field's, displaced near the camera

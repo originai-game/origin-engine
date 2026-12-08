@@ -160,7 +160,9 @@ impl TerrainRenderer {
                 count: None,
             }
         });
-        let lit_source = p.off.leave_out(terrain_lit_source(p.vertex_storage));
+        let lit_source = p
+            .off
+            .compose_lit(terrain_lit_source(p.vertex_storage), p.pcss);
         let passes = terrain_passes(
             device,
             TerrainPassLayouts {
