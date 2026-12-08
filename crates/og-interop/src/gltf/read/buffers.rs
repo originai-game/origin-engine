@@ -164,30 +164,6 @@ pub(crate) fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-pub(crate) fn base64(s: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(s.len() / 4 * 3);
-    let (mut acc, mut bits) = (0u32, 0u32);
-    for c in s.bytes() {
-        let v = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' | b'-' => 62,
-            b'/' | b'_' => 63,
-            b'=' | b'\n' | b'\r' | b' ' => continue,
-            _ => return None,
-        };
-        acc = (acc << 6) | u32::from(v);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((acc >> bits) as u8);
-            acc &= (1 << bits) - 1;
-        }
-    }
-    Some(out)
-}
-
 /// The bytes a URI names: a `data:` URI decoded, or the resolver's file.
 pub(crate) fn fetch(uri: &str, resolve: Resolve) -> Result<Vec<u8>, ImportError> {
     if let Some(rest) = uri.strip_prefix("data:") {
@@ -195,7 +171,8 @@ pub(crate) fn fetch(uri: &str, resolve: Resolve) -> Result<Vec<u8>, ImportError>
             .split_once(',')
             .ok_or_else(|| fmt_err("a data URI without ','"))?;
         if head.ends_with(";base64") {
-            return base64(data).ok_or_else(|| fmt_err("a data URI that is not base64"));
+            return og_core::base64::decode(data)
+                .ok_or_else(|| fmt_err("a data URI that is not base64"));
         }
         return Ok(percent_decode(data).into_bytes());
     }

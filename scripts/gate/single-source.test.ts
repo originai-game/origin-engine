@@ -304,6 +304,10 @@ describe("Rule 5: Single-Owner Mechanism Guards", () => {
     `,
     "crates/og-tilemap/src/lib.rs": `pub fn build_colliders() {}`,
     "crates/og-shape-tools/src/surface.rs": `pub fn corner_normals() {}`,
+    "crates/og-core/src/base64.rs": `pub fn base64() {}`,
+    "crates/og-audio/src/resample.rs": `pub fn sin_pi() {} pub fn bessel_i0() {}`,
+    "crates/og-core/src/marching_tets.rs": `pub const KUHN_TETS: usize = 6; pub fn smin() {}`,
+    "crates/og-shape/src/model/sdf_blend.rs": `pub use og_core::marching_tets::{smax, smin};`,
     "crates/og-runtime/src/host/platform/system.rs": `
       pub(crate) fn dump(engine: u32) -> Value {
         let x = v.to_json();
@@ -346,6 +350,12 @@ describe("Rule 5: Single-Owner Mechanism Guards", () => {
           const CREASE_DEGREES: f64 = 35.0;
           fn corner_normals() {}
         `,
+        "crates/og-net/src/protocol/ognt.rs": `pub struct Header;`,
+        "crates/og-net/src/rollback_ring.rs": `pub struct RollbackRing;`,
+        "crates/og-cook/src/tiled.rs": `fn base64(s: &str) {}`,
+        "crates/og-cook/src/audio.rs": `fn sin_pi(x: f64) -> f64 { x }\nfn bessel_i0(x: f64) -> f64 { x }`,
+        "crates/og-worldgen/src/volume.rs": `const KUHN_TETS: usize = 6;\nfn smin(a: f64, b: f64) -> f64 { a }`,
+        "crates/og-audio/src/rt/ring.rs": `pub struct SpscRing<T>(Vec<T>);`,
         "crates/og-runtime/src/host/platform/host_side.rs": `
           fn save(v: WireValue) { let _ = v.to_json(); }
         `,
@@ -366,6 +376,14 @@ describe("Rule 5: Single-Owner Mechanism Guards", () => {
         expect(failures.some((f) => f.includes("collide.rs:4") && f.includes("collision_rects"))).toBe(true);
         expect(failures.some((f) => f.includes("shade.rs:2") && f.includes("CREASE_DEGREES"))).toBe(true);
         expect(failures.some((f) => f.includes("shade.rs:3") && f.includes("corner_normals"))).toBe(true);
+        expect(failures.some((f) => f.includes("ognt.rs"))).toBe(true);
+        expect(failures.some((f) => f.includes("rollback_ring.rs"))).toBe(true);
+        expect(failures.some((f) => f.includes("tiled.rs:1") && f.includes("fn base64("))).toBe(true);
+        expect(failures.some((f) => f.includes("audio.rs:1") && f.includes("sin_pi"))).toBe(true);
+        expect(failures.some((f) => f.includes("audio.rs:2") && f.includes("bessel_i0"))).toBe(true);
+        expect(failures.some((f) => f.includes("volume.rs:1") && f.includes("KUHN_TETS"))).toBe(true);
+        expect(failures.some((f) => f.includes("volume.rs:2") && f.includes("fn smin"))).toBe(true);
+        expect(failures.some((f) => f.includes("ring.rs:1") && f.includes("SpscRing"))).toBe(true);
         expect(failures.some((f) => f.includes("host_side.rs:2") && f.includes(".to_json()"))).toBe(true);
         expect(failures.some((f) => f.includes("state.rs:4") && f.includes("debug_assert!"))).toBe(true);
       },

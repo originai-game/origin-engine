@@ -832,6 +832,60 @@ export function checkSingleOwnerMechanisms(root: string): string[] {
     }
   }
 
+  // 5c-2. Single-owner algorithm & dead-module guards across crates/:
+  //   - Deleted dead net modules (`ognt.rs`, `rollback_ring.rs`) cannot return.
+  //   - Inline `fn base64(` belongs only in `crates/og-core/src/base64.rs`.
+  //   - Resampler math `fn sin_pi` / `fn bessel_i0` belongs only in `crates/og-audio/src/resample.rs`.
+  //   - Marching-tets `const KUHN_TETS` / `fn smin` belongs only in `crates/og-core/src/marching_tets.rs`.
+  //   - Hand-rolled `struct SpscRing` is forbidden in `crates/og-audio/src/` (use `rtrb`).
+  for (const deadFile of [
+    "crates/og-net/src/protocol/ognt.rs",
+    "crates/og-net/src/rollback_ring.rs",
+  ]) {
+    if (existsSync(join(root, deadFile))) {
+      failures.push(`${deadFile}: deleted unwired net module must not be reintroduced`);
+    }
+  }
+  for (const file of walkFiles(join(root, "crates"), ".rs")) {
+    const relPath = rel(root, file);
+    if (!relPath.includes("/src/")) continue;
+    const cleaned = stripRustCfgTest(readFileSync(file, "utf8"));
+    const lines = cleaned.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
+      if (relPath !== "crates/og-core/src/base64.rs" && /\bfn\s+base64\s*\(/.test(line)) {
+        failures.push(
+          `${relPath}:${i + 1}: inline 'fn base64(' outside og-core/src/base64.rs is forbidden (use og_core::base64)`,
+        );
+      }
+      if (relPath !== "crates/og-audio/src/resample.rs") {
+        const rm = /\bfn\s+(sin_pi|bessel_i0)\b/.exec(line);
+        if (rm) {
+          failures.push(
+            `${relPath}:${i + 1}: duplicate resampler math 'fn ${rm[1]}' outside og-audio/src/resample.rs is forbidden`,
+          );
+        }
+      }
+      if (relPath !== "crates/og-core/src/marching_tets.rs") {
+        if (/\bconst\s+KUHN_TETS\b/.test(line)) {
+          failures.push(
+            `${relPath}:${i + 1}: duplicate 'const KUHN_TETS' outside og-core/src/marching_tets.rs is forbidden`,
+          );
+        }
+        if (/\bfn\s+smin\b/.test(line)) {
+          failures.push(
+            `${relPath}:${i + 1}: duplicate 'fn smin' outside og-core/src/marching_tets.rs is forbidden`,
+          );
+        }
+      }
+      if (relPath.startsWith("crates/og-audio/src/") && /\bstruct\s+SpscRing\b/.test(line)) {
+        failures.push(
+          `${relPath}:${i + 1}: hand-rolled 'struct SpscRing' is forbidden in og-audio (use rtrb)`,
+        );
+      }
+    }
+  }
+
   // 5d. `.to_json()` in crates/og-runtime/src/host/platform/ forbidden outside `fn dump(`.
   const platformDirFiles = walkFiles(join(root, "crates/og-runtime/src/host/platform"), ".rs");
   const platformRootFile = join(root, "crates/og-runtime/src/host/platform.rs");

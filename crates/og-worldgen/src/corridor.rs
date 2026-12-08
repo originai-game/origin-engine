@@ -260,17 +260,7 @@ impl Section {
     }
 }
 
-fn smin(a: f64, b: f64, k: f64) -> f64 {
-    if k <= 0.0 {
-        return a.min(b);
-    }
-    let h = (k - (a - b).abs()).max(0.0) / k;
-    a.min(b) - h * h * k * 0.25
-}
-
-fn smax(a: f64, b: f64, k: f64) -> f64 {
-    -smin(-a, -b, k)
-}
+use og_core::marching_tets::{smax, smin};
 
 fn smoothstep(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);

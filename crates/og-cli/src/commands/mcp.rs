@@ -123,7 +123,7 @@ pub(crate) fn handle(message: &Value) -> Result<Value, String> {
                             blocks.push(json!({
                                 "type": "image",
                                 "mimeType": "image/png",
-                                "data": base64(&bytes)
+                                "data": og_core::base64::encode(&bytes)
                             }));
                             attached += 1;
                         }
@@ -186,24 +186,6 @@ fn images(value: &Value, paths: &mut Vec<String>, base: &std::path::Path) {
         }
         _ => {}
     }
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = (u32::from(chunk[0]) << 16)
-            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
-            | u32::from(*chunk.get(2).unwrap_or(&0));
-        for k in 0..4 {
-            out.push(if k <= chunk.len() {
-                A[(n >> (18 - 6 * k) & 63) as usize] as char
-            } else {
-                '='
-            });
-        }
-    }
-    out
 }
 
 #[cfg(test)]
