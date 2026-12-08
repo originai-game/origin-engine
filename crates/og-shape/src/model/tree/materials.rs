@@ -108,9 +108,9 @@ impl Model {
     }
 
     /// UV measures of part `name` as exported: its UVs divided by its
-    /// material's map size (`crate::tools::measure`). `None` for a part
+    /// material's map size (`crate::scene::uv_measures`). `None` for a part
     /// without UVs or no such part.
-    pub fn uv_measures(&self, name: &str) -> Option<crate::tools::UvMeasures> {
+    pub fn uv_measures(&self, name: &str) -> Option<crate::scene::UvMeasures> {
         let id = self.find(name)?;
         let mut s = self.solid_of(id).ok()?.clone();
         let (material, size) = self.mapped_of(id);
@@ -119,7 +119,8 @@ impl Model {
                 *q /= size;
             }
         }
-        crate::tools::measure(&s, &crate::tools::Measure::default()).uv
+        let uvs = s.uvs.as_deref()?;
+        Some(crate::scene::uv_measures(uvs, 1024))
     }
 
     /// Deduplicated encoded texture bytes across all active parts' materials.

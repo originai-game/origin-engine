@@ -31,6 +31,7 @@ const SIM_DATA_CRATES = new Set([
   "og-interop",
   "og-physics-data",
   "og-shape",
+  "og-shape-tools",
   "og-tilemap",
   "og-timeline",
   "og-worldgen",

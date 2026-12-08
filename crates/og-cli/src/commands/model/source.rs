@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use og_interop::import;
 use og_shape::mesh::Solid;
 use og_shape::model::Model;
-use og_shape::tools::{Import, Imported, Material, Part, Scene, apply_transform, join};
+use og_shape_tools::{Import, Imported, Material, Part, Scene, apply_transform, join};
 
 use super::{Failure, failed};
 
@@ -405,7 +405,7 @@ impl Mesh {
             .collect()
     }
 
-    /// Every part placed and joined into one solid (`og_shape::tools::join`).
+    /// Every part placed and joined into one solid (`og_shape_tools::join`).
     pub fn joined(&self) -> Result<Solid, Failure> {
         if self.imported.parts.is_empty() {
             return Err(Failure::Failed(format!(
@@ -417,7 +417,7 @@ impl Mesh {
     }
 
     /// [`Mesh::joined`], giving up the parts' solids
-    /// (`og_shape::tools::join_owned`): for a command that goes on with the
+    /// (`og_shape_tools::join_owned`): for a command that goes on with the
     /// joined solid alone. Their names, materials and transforms stay;
     /// [`Mesh::clips`] is asked before this.
     pub fn take_joined(&mut self) -> Result<Solid, Failure> {
@@ -427,13 +427,13 @@ impl Mesh {
                 self.name
             )));
         }
-        og_shape::tools::join_owned(&mut self.imported.parts).map_err(failed)
+        og_shape_tools::join_owned(&mut self.imported.parts).map_err(failed)
     }
 
     /// The file's clips on the joined solid's skeleton
-    /// (`og_shape::tools::join_clips`); empty for a file without any.
+    /// (`og_shape_tools::join_clips`); empty for a file without any.
     pub fn clips(&self) -> Result<Vec<og_shape::mesh::SkinClip>, Failure> {
-        og_shape::tools::join_clips(&self.imported.parts).map_err(failed)
+        og_shape_tools::join_clips(&self.imported.parts).map_err(failed)
     }
 
     /// The material the joined solid is written with, the glTF factors

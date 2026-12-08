@@ -31,7 +31,7 @@
 
 use image::RgbaImage;
 use og_shape::mesh::Solid;
-use og_shape::tools::{ColorSpace, Material, Part, Scene};
+use og_shape_tools::{ColorSpace, Material, Part, Scene};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -165,7 +165,7 @@ fn id_of(p: [u8; 3]) -> Option<usize> {
     (c[0] | c[1] << 5 | c[2] << 10).checked_sub(1)
 }
 
-fn rgba(i: og_shape::tools::Image) -> Result<RgbaImage, Failure> {
+fn rgba(i: og_shape_tools::Image) -> Result<RgbaImage, Failure> {
     RgbaImage::from_raw(i.width, i.height, i.rgba)
         .ok_or_else(|| Failure::Failed("the view's image has the wrong size".into()))
 }

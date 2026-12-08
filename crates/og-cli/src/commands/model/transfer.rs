@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use og_bake::projection::{PartTransfer, Texels, Transfer, fill_unpainted, padded};
-use og_shape::tools::Scene;
+use og_shape_tools::Scene;
 use serde_json::{Value, json};
 
 use super::bake::{encode, surface, write};

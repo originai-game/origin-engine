@@ -34,7 +34,7 @@ mod tree;
 
 pub use crate::boolean::{BoolOp, BoolReport};
 pub use crate::math::Frame;
-pub use crate::tools::{Interfering, JointKind, Material, Mimic, Placement, Preview};
+pub use crate::scene::{Interfering, JointKind, Material, Mimic, Placement};
 pub use checked::loft;
 pub use constraints::{ConstraintError, ConstraintGraph, PartState, SpatialConstraint};
 pub use error::ModelError;

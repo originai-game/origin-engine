@@ -12,7 +12,7 @@
 //! fracture chunks all turn together and no index the file holds moves.
 //! The axes read as `og process place --front/--up` reads them.
 
-use og_shape::tools::Axis;
+use og_shape_tools::Axis;
 use serde_json::{Value, json};
 
 /// The node the turn is held in.

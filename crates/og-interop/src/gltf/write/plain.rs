@@ -9,17 +9,17 @@ use std::fmt;
 
 use og_shape::mesh::Solid;
 
-use og_shape::tools::export::{ExportError, Material};
+use og_shape_tools::export::{ExportError, Material};
 
 use crate::gltf::write::{extension_fields, gltf_uv, map_indices, material_json, texture_json};
-use og_shape::tools::image::Texture;
-use og_shape::tools::json::{Json, f32n};
-use og_shape::tools::surface::{METRES, y_up};
+use og_shape_tools::image::Texture;
+use og_shape_tools::json::{Json, f32n};
+use og_shape_tools::surface::{METRES, y_up};
 
 /// What to write besides the geometry. The zero value writes a mesh named
 /// `mesh` with three.js's default material and no texture. Texture
 /// coordinates are the solid's own ([`Solid::uvs`], from import or
-/// [`og_shape::tools::unwrap()`]), and so are vertex colours ([`Solid::colors`]).
+/// [`og_shape_tools::unwrap()`]), and so are vertex colours ([`Solid::colors`]).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PlainGlb<'a> {
     /// The node's and the mesh's name; "" is `mesh`.
@@ -32,7 +32,7 @@ pub struct PlainGlb<'a> {
     /// is not written: the material takes `name`, as the mesh does.
     pub material: Option<&'a Material>,
     /// Write `TANGENT` (on a solid with UVs): each vertex's unit tangent
-    /// along +u and its handedness, as [`og_shape::tools::bake()`] computes them, so a
+    /// along +u and its handedness, as [`og_shape_tools::bake()`] computes them, so a
     /// viewer shades a baked normal map in the frame it was baked in.
     pub tangents: bool,
 }
@@ -126,8 +126,8 @@ pub fn glb_plain(s: &Solid, d: &PlainGlb) -> Result<Vec<u8>, PlainGlbError> {
     let maps = map_indices(&material, "", uvs.is_some(), &mut textures).map_err(as_plain)?;
     let (material_json, used) = material_json(&material, name, maps).map_err(as_plain)?;
     // Normals per crease group (within a vertex's surface).
-    let (groups, normal) = og_shape::tools::surface::corner_normals(s);
-    let frames = (d.tangents && uvs.is_some()).then(|| og_shape::tools::surface::corner_frames(s));
+    let (groups, normal) = og_shape_tools::surface::corner_normals(s);
+    let frames = (d.tangents && uvs.is_some()).then(|| og_shape_tools::surface::corner_frames(s));
     let mut tan: Vec<[f32; 4]> = Vec::new();
     type Key = (u32, u32, u64, u64, [u32; 4]);
     let mut ids: BTreeMap<Key, u32> = BTreeMap::new();

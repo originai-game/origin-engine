@@ -50,7 +50,7 @@ fn unorm16(v: f32, lo: f32, scale: f32) -> u16 {
 }
 
 /// Generates MikkTSpace tangent frames for flat triangle corners via
-/// `og_shape::tools::mikk::tangents` (deterministic f64 MikkTSpace without the
+/// `og_shape_tools::mikk::tangents` (deterministic f64 MikkTSpace without the
 /// `mikktspace` / `glam 0.15` dependency).
 pub(crate) fn generate_tangents(v: &mut [FVertex]) -> bool {
     if v.is_empty() || !v.len().is_multiple_of(3) {
@@ -104,7 +104,7 @@ pub(crate) fn generate_tangents(v: &mut [FVertex]) -> bool {
             og_core::glam::DVec2::new(f64::from(tri[2].uv[0]), f64::from(1.0 - tri[2].uv[1])),
         ]);
     }
-    let out = og_shape::tools::mikk::tangents(&positions, &normals, &uvs);
+    let out = og_shape_tools::mikk::tangents(&positions, &normals, &uvs);
     for (f, tri) in v.as_chunks_mut::<3>().0.iter_mut().enumerate() {
         for i in 0..3 {
             let (t, w) = out[f][i];

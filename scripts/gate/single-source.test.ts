@@ -303,7 +303,7 @@ describe("Rule 5: Single-Owner Mechanism Guards", () => {
       fn enc(g: G) { material::NormalEncoding::of(g.format, g.normal_ra); }
     `,
     "crates/og-tilemap/src/lib.rs": `pub fn build_colliders() {}`,
-    "crates/og-shape/src/tools/surface.rs": `pub fn corner_normals() {}`,
+    "crates/og-shape-tools/src/surface.rs": `pub fn corner_normals() {}`,
     "crates/og-runtime/src/host/platform/system.rs": `
       pub(crate) fn dump(engine: u32) -> Value {
         let x = v.to_json();
@@ -342,7 +342,7 @@ describe("Rule 5: Single-Owner Mechanism Guards", () => {
           fn map_colliders() {}
           fn collision_rects() {}
         `,
-        "crates/og-shape/src/tools/preview/shade.rs": `
+        "crates/og-shape-tools/src/preview/shade.rs": `
           const CREASE_DEGREES: f64 = 35.0;
           fn corner_normals() {}
         `,

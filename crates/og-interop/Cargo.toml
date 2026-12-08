@@ -10,6 +10,7 @@ description = "Thin interop exporters (glTF/GLB, USD, URDF, OBJ, STL) and shared
 [dependencies]
 og-core = { path = "../og-core" }
 og-shape = { path = "../og-shape" }
+og-shape-tools = { path = "../og-shape-tools" }
 og-bundle = { path = "../og-bundle" }
 image = { workspace = true, features = ["webp"] }
 serde_json = { version = "1.0.154", default-features = false, features = ["std", "float_roundtrip"] }

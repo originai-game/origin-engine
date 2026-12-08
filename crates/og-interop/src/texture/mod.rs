@@ -7,8 +7,8 @@ use image::ImageEncoder;
 use og_bundle::format::{TextureMeta, codec, kind};
 use og_bundle::ktx2;
 use og_bundle::runtime::CookedTexture;
-use og_shape::tools::image::Texture;
-use og_shape::tools::preview::Image;
+use og_shape_tools::image::Texture;
+use og_shape_tools::preview::Image;
 
 mod budget;
 pub mod decode;

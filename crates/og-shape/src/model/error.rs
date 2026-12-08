@@ -8,7 +8,7 @@ use crate::boolean::BoolError;
 use crate::edit::EditError;
 use crate::generators::solids::GenError;
 use crate::profile::ProfileError;
-use crate::tools::ExportError;
+use crate::scene::ExportError;
 
 /// Why a model operation could not be honoured. Nothing is changed when
 /// an operation returns one.
@@ -106,7 +106,7 @@ pub enum ModelError {
     /// A clip is refused: its name, and why.
     Clip(String, String),
     /// The parts' UVs could not be packed into one atlas.
-    Atlas(crate::tools::AtlasError),
+    Atlas(String),
     /// A program could not be read (where, and what was wrong).
     Program(String),
     /// A field of an operation is missing or holds the wrong kind of value
@@ -292,12 +292,6 @@ impl From<crate::skin::RigError> for ModelError {
 impl From<crate::mesh::MorphError> for ModelError {
     fn from(e: crate::mesh::MorphError) -> Self {
         ModelError::Morph(e)
-    }
-}
-
-impl From<crate::tools::AtlasError> for ModelError {
-    fn from(e: crate::tools::AtlasError) -> Self {
-        ModelError::Atlas(e)
     }
 }
 

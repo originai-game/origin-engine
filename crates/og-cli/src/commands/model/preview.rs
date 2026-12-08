@@ -7,13 +7,13 @@
 //! each keeps its base-colour map.
 //!
 //! The report (stdout, JSON) lists every PNG written with what it shows:
-//! the cameras (`og_shape::tools::ViewCamera`, in the scene's frame and in
+//! the cameras (`og_shape_tools::ViewCamera`, in the scene's frame and in
 //! the GLB's), or a UV view's mapping from pixels to UVs; and the maps
 //! not drawn, with why.
 
 use std::path::{Path, PathBuf};
 
-use og_shape::tools::{Part, Preview, Scene, UvView, ViewCamera, uv_view};
+use og_shape_tools::{Part, Preview, Scene, UvView, ViewCamera, uv_view};
 
 use super::args::{Args, IMPORT_OPTIONS};
 use super::export::written;
@@ -22,7 +22,7 @@ use super::source::{Local, Source, load_uvs};
 use super::{Failure, Files, failed, views};
 
 /// The views and how to lay them out. The zero value is the kernel's
-/// default turntable (`og_shape::tools::Preview`) in one row.
+/// default turntable (`og_shape_tools::Preview`) in one row.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PreviewDesc {
     /// The views.
@@ -49,7 +49,7 @@ pub struct PreviewDesc {
     pub frames: u32,
     /// A picture of what is all round the scene, to light it by in
     /// place of the plain sky over the ground ([`environment`]).
-    pub environment: Option<og_shape::tools::Environment>,
+    pub environment: Option<og_shape_tools::Environment>,
     /// The engine's axes drawn over each view at the model's origin,
     /// labelled (`--axes`, [`super::axes`]): which way it faces.
     pub axes: bool,
@@ -61,14 +61,14 @@ pub struct PreviewDesc {
 pub fn environment(
     files: &dyn Files,
     path: &Path,
-) -> Result<og_shape::tools::Environment, Failure> {
+) -> Result<og_shape_tools::Environment, Failure> {
     let bytes = files.read(path)?;
     let why = |e: String| Failure::Usage(format!("{}: {e}", path.display()));
     if bytes.starts_with(b"#?") {
-        return og_shape::tools::Environment::from_hdr(&bytes).map_err(why);
+        return og_shape_tools::Environment::from_hdr(&bytes).map_err(why);
     }
     let image = og_interop::texture::decode(&bytes).map_err(|e| why(e.to_string()))?;
-    og_shape::tools::Environment::from_image(&image)
+    og_shape_tools::Environment::from_image(&image)
         .ok_or_else(|| why("a picture with no light in it".into()))
 }
 
@@ -138,9 +138,9 @@ pub fn with_scene<T>(
             let built = m.build().map_err(failed)?;
             let mut scene = built.scene();
             // Procedural surfaces drawn as the cook paints them.
-            let painted = og_shape::tools::paint_scene(
+            let painted = og_shape_tools::paint_scene(
                 &scene,
-                &og_shape::tools::Paint::default(),
+                &og_shape_tools::Paint::default(),
                 &og_interop::texture::decode::CODEC,
             )
             .map_err(|e| Failure::Failed(e.to_string()))?;
@@ -434,7 +434,7 @@ fn render_pose(
                 undrawn: array(&undrawn),
             });
         }
-        let v = og_shape::tools::views_in(
+        let v = og_shape_tools::views_in(
             scene,
             &d.preview,
             d.environment.as_ref(),
@@ -484,7 +484,7 @@ fn render_pose(
                 d.columns
             };
             vec![(
-                og_interop::texture::encode_png(&og_shape::tools::sheet(&v.images, columns)),
+                og_interop::texture::encode_png(&og_shape_tools::sheet(&v.images, columns)),
                 object(&[
                     ("columns", columns.to_string()),
                     ("cameras", array(&cameras)),

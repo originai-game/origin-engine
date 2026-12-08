@@ -811,21 +811,23 @@ export function checkSingleOwnerMechanisms(root: string): string[] {
       }
     }
   }
-  for (const file of walkFiles(join(root, "crates/og-shape/src"), ".rs")) {
-    const relPath = rel(root, file);
-    const cleaned = stripRustCfgTest(readFileSync(file, "utf8"));
-    const lines = cleaned.split("\n");
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]!;
-      if (/\bCREASE_DEGREES\b/.test(line)) {
-        failures.push(
-          `${relPath}:${i + 1}: deleted duplicate constant 'CREASE_DEGREES' must not be reintroduced (use surface::CREASE)`,
-        );
-      }
-      if (relPath !== "crates/og-shape/src/tools/surface.rs" && /\bfn\s+corner_normals\b/.test(line)) {
-        failures.push(
-          `${relPath}:${i + 1}: duplicate 'fn corner_normals' outside tools/surface.rs must not be reintroduced`,
-        );
+  for (const dir of ["crates/og-shape/src", "crates/og-shape-tools/src"]) {
+    for (const file of walkFiles(join(root, dir), ".rs")) {
+      const relPath = rel(root, file);
+      const cleaned = stripRustCfgTest(readFileSync(file, "utf8"));
+      const lines = cleaned.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i]!;
+        if (/\bCREASE_DEGREES\b/.test(line)) {
+          failures.push(
+            `${relPath}:${i + 1}: deleted duplicate constant 'CREASE_DEGREES' must not be reintroduced (use surface::CREASE)`,
+          );
+        }
+        if (relPath !== "crates/og-shape-tools/src/surface.rs" && /\bfn\s+corner_normals\b/.test(line)) {
+          failures.push(
+            `${relPath}:${i + 1}: duplicate 'fn corner_normals' outside og-shape-tools/src/surface.rs must not be reintroduced`,
+          );
+        }
       }
     }
   }

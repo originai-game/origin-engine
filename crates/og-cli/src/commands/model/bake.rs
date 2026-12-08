@@ -38,7 +38,7 @@ use image::RgbaImage;
 use og_bake::projection::{
     GBuffer, Level, Paint, Texels, ViewKind, ViewSpec, fill_unpainted, padded, project, silhouette,
 };
-use og_shape::tools::{Import, Material, Part, Scene, Texture, ViewCamera};
+use og_shape_tools::{Import, Material, Part, Scene, Texture, ViewCamera};
 use serde_json::{Value, json};
 
 use super::args::Args;

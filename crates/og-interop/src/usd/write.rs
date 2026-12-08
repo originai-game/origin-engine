@@ -15,10 +15,10 @@ use std::collections::BTreeSet;
 use og_shape::mesh::SkinClip;
 use og_shape::mesh::skin::{Mat4, affine_inverse, frame_inverse_matrix, frame_matrix, mat_mul};
 
-use og_shape::tools::export::{ColorSpace, ExportError, Material, Scene, check_joints};
+use og_shape_tools::export::{ColorSpace, ExportError, Material, Scene, check_joints};
 
 use crate::gltf::write::{decompose, linear};
-use og_shape::tools::surface::triangle_normals;
+use og_shape_tools::surface::triangle_normals;
 
 /// A scene as USD.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -542,7 +542,7 @@ pub fn usda_clips(
         let glow = m.emissive.map(|c| to_linear(c) * strength);
         let mut shaders = String::new();
         let mut inputs = String::new();
-        let mut file_of = |kind: &str, t: &og_shape::tools::Texture| -> Option<String> {
+        let mut file_of = |kind: &str, t: &og_shape_tools::Texture| -> Option<String> {
             let ext = match t.mime.as_str() {
                 "image/png" => "png",
                 "image/jpeg" => "jpg",
@@ -833,7 +833,7 @@ mod tests {
     use super::*;
     use og_shape::math::DVec3;
     use og_shape::mesh::Solid;
-    use og_shape::tools::export::Part;
+    use og_shape_tools::export::Part;
 
     fn hinged(angle_deg: f64) -> Solid {
         let t = og_core::math::double::to_radians(angle_deg);

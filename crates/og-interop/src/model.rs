@@ -3,7 +3,7 @@
 
 use og_shape::mesh::Solid;
 use og_shape::model::{Model, ModelError};
-use og_shape::tools::Material;
+use og_shape_tools::Material;
 
 /// What [`Model::glb_atlas`] wrote.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -11,7 +11,7 @@ pub struct AtlasExport {
     /// The GLB.
     pub glb: Vec<u8>,
     /// The packing: where each island went, and the atlas's measures.
-    pub atlas: og_shape::tools::AtlasReport,
+    pub atlas: og_shape_tools::AtlasReport,
     /// Materials the packed parts share, once alike ones are merged.
     pub materials: usize,
     /// Parts with UVs left out of the atlas: their material has a map.
@@ -25,14 +25,14 @@ pub trait ModelFiles {
     fn glb(&self) -> Result<Vec<u8>, ModelError>;
 
     /// The model as GLB ([`ModelFiles::glb`]) with its parts' UVs packed into
-    /// one atlas (`og_shape::tools::repack`: every UV island of every part
+    /// one atlas (`og_shape_tools::repack`: every UV island of every part
     /// with UVs and a material without maps, at one texel density, on
     /// `d`'s grid), and parts whose materials then agree (names aside)
     /// sharing one material, named after the first. A part whose material
     /// has a map keeps its own UVs (its map was painted for them) and its
     /// material: [`AtlasExport::own`] names it. Joints, placements and
     /// names are as [`ModelFiles::glb`] writes them.
-    fn glb_atlas(&self, d: &og_shape::tools::Atlas) -> Result<AtlasExport, ModelError>;
+    fn glb_atlas(&self, d: &og_shape_tools::Atlas) -> Result<AtlasExport, ModelError>;
 
     /// The model's meshes as OBJ text, at its pose when one is set (the
     /// header then ends `posed`; [`Model::mesh_placement`]), else at rest.
@@ -72,14 +72,14 @@ impl ModelFiles for Model {
     }
 
     /// The model as GLB ([`ModelFiles::glb`]) with its parts' UVs packed into
-    /// one atlas (`og_shape::tools::repack`: every UV island of every part
+    /// one atlas (`og_shape_tools::repack`: every UV island of every part
     /// with UVs and a material without maps, at one texel density, on
     /// `d`'s grid), and parts whose materials then agree (names aside)
     /// sharing one material, named after the first. A part whose material
     /// has a map keeps its own UVs (its map was painted for them) and its
     /// material: [`AtlasExport::own`] names it. Joints, placements and
     /// names are as [`ModelFiles::glb`] writes them.
-    fn glb_atlas(&self, d: &og_shape::tools::Atlas) -> Result<AtlasExport, ModelError> {
+    fn glb_atlas(&self, d: &og_shape_tools::Atlas) -> Result<AtlasExport, ModelError> {
         let built = self.build()?;
         let mut scene = built.scene();
         let packed = pack(&scene, d)?;
@@ -147,7 +147,7 @@ pub struct Packed {
     /// atlas's UVs and the name its material takes.
     pub parts: Vec<(usize, Solid, String)>,
     /// The packing.
-    pub atlas: og_shape::tools::AtlasReport,
+    pub atlas: og_shape_tools::AtlasReport,
     /// Materials the packed parts share.
     pub materials: usize,
     /// Parts with UVs left out: their material has a map.
@@ -156,7 +156,7 @@ pub struct Packed {
 
 impl Packed {
     /// Puts the packed solids and the shared names into `scene`.
-    pub fn apply<'a>(&'a self, scene: &mut og_shape::tools::Scene<'a>) {
+    pub fn apply<'a>(&'a self, scene: &mut og_shape_tools::Scene<'a>) {
         for (k, s, name) in &self.parts {
             scene.parts[*k].solid = s;
             scene.parts[*k].material.name = name.clone();
@@ -165,13 +165,13 @@ impl Packed {
 }
 
 /// Every UV island of every part with UVs and a material without maps
-/// packed at one texel density on `d`'s grid (`og_shape::tools::repack`),
+/// packed at one texel density on `d`'s grid (`og_shape_tools::repack`),
 /// and parts whose materials then agree (names aside) sharing one
 /// material, named after the first. A part whose material has a map keeps
 /// its own UVs (its map was painted for them).
 pub fn pack(
-    scene: &og_shape::tools::Scene,
-    d: &og_shape::tools::Atlas,
+    scene: &og_shape_tools::Scene,
+    d: &og_shape_tools::Atlas,
 ) -> Result<Packed, ModelError> {
     let packs = |m: &Material, s: &Solid| s.uvs.is_some() && m.maps().is_empty();
     let mut own = Vec::new();
@@ -186,9 +186,11 @@ pub fn pack(
         }
     }
     if solids.is_empty() {
-        return Err(ModelError::Atlas(og_shape::tools::AtlasError::NoUvs));
+        return Err(ModelError::Atlas(
+            og_shape_tools::AtlasError::NoUvs.to_string(),
+        ));
     }
-    let atlas = og_shape::tools::repack(&mut solids, d)?;
+    let atlas = og_shape_tools::repack(&mut solids, d).map_err(|e| ModelError::Atlas(e.to_string()))?;
     // Materials alike (names aside) take the first one's name.
     let bare = |m: &Material| Material {
         name: String::new(),

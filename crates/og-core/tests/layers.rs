@@ -46,6 +46,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "og-physics-data",
             "og-records",
             "og-shape",
+            "og-shape-tools",
             "og-interop",
             "og-render-data",
             "og-tilemap",
@@ -120,10 +121,10 @@ const DOMAINS: &[&[&str]] = &[
 ];
 
 /// Data-layer crates of a different link set (`docs/design.md` §2.1): the
-/// file codecs. Only a crate of the tools layer depends on one, so no
-/// runtime module, domain or host links them (and the web build never
-/// carries them).
-const TOOLS_ONLY: &[&str] = &["og-interop"];
+/// file codecs and offline modeling tools. Only a crate of the tools layer
+/// (or another `TOOLS_ONLY` crate) depends on one, so no runtime module,
+/// domain or host links them (and the web build never carries them).
+const TOOLS_ONLY: &[&str] = &["og-interop", "og-shape-tools"];
 
 /// `(crate, the crate it depends on)`. Zero remaining layer violations.
 const KNOWN: &[(&str, &str)] = &[];
@@ -204,7 +205,11 @@ fn a_crate_depends_downwards_and_a_domain_on_no_other() {
     let outside: Vec<_> = manifests
         .iter()
         .flat_map(|(from, text)| dependencies(text).into_iter().map(move |to| (from, to)))
-        .filter(|(from, to)| TOOLS_ONLY.contains(&to.as_str()) && layer[from.as_str()] != tools)
+        .filter(|(from, to)| {
+            TOOLS_ONLY.contains(&to.as_str())
+                && layer[from.as_str()] != tools
+                && !TOOLS_ONLY.contains(&from.as_str())
+        })
         .collect();
     assert!(
         outside.is_empty(),

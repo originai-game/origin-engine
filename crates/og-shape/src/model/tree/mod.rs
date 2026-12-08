@@ -8,9 +8,7 @@ use crate::boolean::{BoolOp, BoolReport, Boolean};
 use crate::edit::{Dent, EditReport, Hole, Keep, Pocket, Shell, Subdivide};
 use crate::math::{DVec3, Frame};
 use crate::mesh::{Measures, Solid};
-use crate::tools::{
-    Image, Interfering, JointKind, Material, Mimic, Part, Placement, Preview, Scene,
-};
+use crate::scene::{Interfering, JointKind, Material, Mimic, Part, Placement, Scene};
 
 use crate::model::error::ModelError;
 use crate::model::place::{self, Path};

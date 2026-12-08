@@ -1,7 +1,7 @@
 //! Wavefront OBJ of a scene's meshes.
 
-use og_shape::tools::export::*;
-use og_shape::tools::surface::y_up;
+use og_shape_tools::export::*;
+use og_shape_tools::surface::y_up;
 
 /// The scene's meshes as Wavefront OBJ text, at rest: [`obj_at`] with
 /// [`Placement::Rest`].

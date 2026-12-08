@@ -10,7 +10,7 @@
 
 use serde_json::{Value, json};
 
-/// The issues of a mesh's measures (`og_shape::tools::MeshMeasures` as
+/// The issues of a mesh's measures (`og_shape_tools::MeshMeasures` as
 /// JSON) and its look facts (`look` of `og inspect model`, if any). Each
 /// is `{issue, count?, ratio?, next}`; `next` is the option or command
 /// that addresses it. An empty list is a model with none of them.

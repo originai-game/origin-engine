@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 
 use og_shape::math::{DVec2, DVec3, Frame};
 use og_shape::mesh::{Bone, Skin, Solid, Weights};
-use og_shape::tools::export::{ColorSpace, Material};
-use og_shape::tools::image::{ImageInfo, Texture};
-use og_shape::tools::import::*;
+use og_shape_tools::export::{ColorSpace, Material};
+use og_shape_tools::image::{ImageInfo, Texture};
+use og_shape_tools::import::*;
 
 use crate::import::unique;
 
@@ -385,7 +385,7 @@ impl Doc<'_> {
                     };
                     let rest = affine_inverse(&world).filter(|_| moved);
                     let placed = match rest {
-                        Some(_) => og_shape::tools::repair::apply_transform(&part).ok(),
+                        Some(_) => og_shape_tools::repair::apply_transform(&part).ok(),
                         None => None,
                     };
                     if let (Some(inverse), Some(placed)) = (rest, placed) {

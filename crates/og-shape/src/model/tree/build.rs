@@ -17,7 +17,7 @@ pub struct PartMeasures {
 #[derive(Clone, Debug, Default)]
 pub struct Built {
     pub(crate) name: String,
-    pub(crate) parts: Vec<(String, Solid, Material, String, Option<crate::tools::Joint>)>,
+    pub(crate) parts: Vec<(String, Solid, Material, String, Option<crate::scene::Joint>)>,
 }
 
 impl Built {
@@ -56,14 +56,14 @@ impl Model {
     /// Measures of every part in the world at the pose (each joint at its
     /// value), in id order, in the model's unit. A part no non-zero joint
     /// value moves measures as at rest, bit for bit; a moved part as moved
-    /// (`crate::tools::posed`): counts, area and closure are the rest's,
+    /// (`crate::scene::posed`): counts, area and closure are the rest's,
     /// bounds the pose's, and the volume may differ in its last bits.
     pub fn measure_posed(&self) -> Result<Vec<PartMeasures>, ModelError> {
         if !self.posed() {
             return self.measure();
         }
         let built = self.build()?;
-        let solids = crate::tools::posed(&built.scene())?;
+        let solids = crate::scene::posed(&built.scene())?;
         let k = self.unit.millimetres();
         let mut out = Vec::new();
         for i in self.parts() {
@@ -91,7 +91,7 @@ impl Model {
     }
 
     /// Pairs of parts that pass through each other, touch, or hold one
-    /// wholly inside the other (`crate::tools::interference`), with the
+    /// wholly inside the other (`crate::scene::interference`), with the
     /// joints in `pose` at their values and every other joint at rest
     /// (an empty pose is the rest). Bounds are in the model's unit.
     ///
@@ -106,7 +106,7 @@ impl Model {
             m.pose(name, *value)?;
         }
         let k = self.unit.millimetres();
-        let mut out = crate::tools::interference(&m.build()?.scene())?;
+        let mut out = crate::scene::interference(&m.build()?.scene())?;
         if k != 1.0 {
             for x in &mut out {
                 x.bounds_min /= k;
@@ -132,12 +132,12 @@ impl Model {
             ..*f
         };
         // (name, solid, material, the name it hangs on, joint).
-        type Item = (String, Solid, Material, String, Option<crate::tools::Joint>);
-        let to_scene = |j: &JointRec| -> crate::tools::Joint {
+        type Item = (String, Solid, Material, String, Option<crate::scene::Joint>);
+        let to_scene = |j: &JointRec| -> crate::scene::Joint {
             let pivot = mm(&j.desc.on);
             let si = |kind: JointKind| if kind == JointKind::Prismatic { k } else { 1.0 };
             let s = si(j.desc.kind);
-            crate::tools::Joint {
+            crate::scene::Joint {
                 name: j.desc.name.clone(),
                 kind: j.desc.kind,
                 pivot,
@@ -256,16 +256,16 @@ impl Model {
     }
 
     /// The clips in the scene's units: millimetres for a slide.
-    pub fn scene_clips(&self) -> Vec<crate::tools::Clip> {
+    pub fn scene_clips(&self) -> Vec<crate::scene::Clip> {
         let k = self.unit.millimetres();
         self.clips
             .iter()
-            .map(|c| crate::tools::Clip {
+            .map(|c| crate::scene::Clip {
                 name: c.name.clone(),
                 keys: c
                     .keys
                     .iter()
-                    .map(|(time, pose)| crate::tools::ClipKey {
+                    .map(|(time, pose)| crate::scene::ClipKey {
                         time: *time,
                         pose: pose
                             .iter()
@@ -290,14 +290,5 @@ impl Model {
         } else {
             Placement::Rest
         }
-    }
-
-    /// A turntable of the posed model (`crate::tools::preview`).
-    pub fn preview(
-        &self,
-        d: &Preview,
-        codec: &crate::tools::Codec,
-    ) -> Result<Vec<Image>, ModelError> {
-        Ok(crate::tools::preview(&self.build()?.scene(), d, codec)?)
     }
 }

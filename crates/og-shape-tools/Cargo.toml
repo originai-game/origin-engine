@@ -1,0 +1,22 @@
+[package]
+name = "og-shape-tools"
+version = "0.1.1"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Origin Engine offline mesh tools (repair, decimate, unwrap, atlas, bake, paint, collide, place, measure, preview, uvview) for og-shape. Linked by tools only, never the runtime."
+autotests = false
+
+[dependencies]
+og-core = { path = "../og-core" }
+og-shape = { path = "../og-shape" }
+
+# The determinism lint (clippy.toml beside this file).
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+disallowed_methods = "deny"
+disallowed_types = "deny"
+float_cmp = "allow"

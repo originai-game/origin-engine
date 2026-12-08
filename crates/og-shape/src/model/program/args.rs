@@ -106,7 +106,7 @@ impl Args<'_> {
 
     /// A texture field: the name of an image the caller supplied
     /// ([`Session::texture`]), PNG or JPEG.
-    pub(crate) fn texture(&self, k: &str) -> Result<crate::tools::Texture, ModelError> {
+    pub(crate) fn texture(&self, k: &str) -> Result<crate::scene::Texture, ModelError> {
         let name = self.str(k)?;
         let bytes = self.textures.get(name).ok_or_else(|| {
             self.bad(
@@ -124,7 +124,7 @@ impl Args<'_> {
         } else {
             return Err(self.bad(k, &format!("a PNG or JPEG image; {name:?} is neither")));
         };
-        Ok(crate::tools::Texture {
+        Ok(crate::scene::Texture {
             name: name.to_string(),
             mime: mime.into(),
             bytes: bytes.clone(),

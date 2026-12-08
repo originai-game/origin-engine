@@ -141,14 +141,16 @@ pub(crate) fn mix(mut x: u32) -> u32 {
 }
 
 /// The lattice point (x, y, z)'s hash under `seed`.
-pub(crate) fn corner(x: i64, y: i64, z: i64, seed: u32) -> u32 {
+/// Deterministic 3D integer lattice corner hash.
+pub fn corner(x: i64, y: i64, z: i64, seed: u32) -> u32 {
     let h = mix(seed ^ (x as u32));
     let h = mix(h ^ (y as u32).wrapping_mul(0x27d4_eb2d));
     mix(h ^ (z as u32).wrapping_mul(0x1656_67b1))
 }
 
 /// `h`'s share of 2³², in [0, 1).
-pub(crate) fn unit(h: u32) -> f64 {
+/// Maps a 32-bit hash to `[0, 1)`.
+pub fn unit(h: u32) -> f64 {
     f64::from(h) / 4_294_967_296.0
 }
 
@@ -178,7 +180,8 @@ fn lerp(a: f64, b: f64, t: f64) -> f64 {
 }
 
 /// Gradient noise at `p`, about −1..1, 0 on every lattice point.
-pub(crate) fn gradient(p: DVec3, seed: u32) -> f64 {
+/// Deterministic 3D gradient noise in `[-1, 1]`.
+pub fn gradient(p: DVec3, seed: u32) -> f64 {
     let (fx, fy, fz) = (p.x.floor(), p.y.floor(), p.z.floor());
     let (x, y, z) = (fx as i64, fy as i64, fz as i64);
     let (dx, dy, dz) = (p.x - fx, p.y - fy, p.z - fz);
@@ -205,7 +208,8 @@ pub(crate) fn gradient(p: DVec3, seed: u32) -> f64 {
 /// (−1 at its centre) with a rim rising to 0.3 at its edge and falling to
 /// 0 at 1.6 radii. Overlapping craters add, the deepest bowl winning
 /// inside it.
-pub(crate) fn craters(p: DVec3, seed: u32, density: f64) -> f64 {
+/// Deterministic 3D crater field value.
+pub fn craters(p: DVec3, seed: u32, density: f64) -> f64 {
     let (x, y, z) = (p.x.floor() as i64, p.y.floor() as i64, p.z.floor() as i64);
     let (mut bowl, mut rim) = (0.0f64, 0.0f64);
     for k in -1..=1 {

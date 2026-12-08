@@ -1,8 +1,8 @@
 //! `shape place <mesh> [-o out]`: the file's parts turned, sized and
-//! moved as one (`og_shape::tools::place`), so the model stands where a game
+//! moved as one (`og_shape_tools::place`), so the model stands where a game
 //! wants it: up along +Z and facing −Y, at a real size, its origin at
 //! its base. Each step is optional and the report gives the numbers
-//! before and after (`og_shape::tools::PlaceReport`). With `-o`, writes the
+//! before and after (`og_shape_tools::PlaceReport`). With `-o`, writes the
 //! parts placed: GLB with their skins, UVs and base-colour textures, or
 //! OBJ or STL.
 //!
@@ -19,7 +19,7 @@ use og_interop::gltf::write::glb;
 use og_interop::obj::write::obj;
 use og_interop::stl::write::stl;
 use og_shape::mesh::Solid;
-use og_shape::tools::{Import, Pivot, Place, Size, place as place_parts};
+use og_shape_tools::{Import, Pivot, Place, Size, place as place_parts};
 
 use super::args::{Args, IMPORT_OPTIONS};
 use super::export::written;

@@ -21,6 +21,7 @@ og-build-id = { path = "../og-build-id" }
 og-cook = { path = "../og-cook" }
 # Model processing, inspection, preview, baking and export kernels and file formats.
 og-shape = { path = "../og-shape" }
+og-shape-tools = { path = "../og-shape-tools" }
 og-interop = { path = "../og-interop" }
 og-bake = { path = "../og-bake" }
 og-env = { path = "../og-env" }

@@ -306,7 +306,7 @@ impl Model {
     }
 
     /// Declares a clip: a named motion of joints over time, written to
-    /// the GLB as an animation (`crate::tools::glb_clips`). Each key is a
+    /// the GLB as an animation (`og_interop::glb_clips`). Each key is a
     /// time in seconds and the values of the joints it moves; times rise
     /// from 0 or more. A joint a key leaves out keeps its own track: only
     /// the keys that name it move it, and it holds its first and last

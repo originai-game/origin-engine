@@ -4,9 +4,9 @@
 //! with `--posed`, at its pose, with how each joint holds and the
 //! interference at the pose (`og_shape::model::program::posed_json`); a mesh
 //! file gives every part placed, and the parts joined
-//! (`og_shape::tools::MeshMeasures`, null for a skinned file, which cannot be
+//! (`og_shape_tools::MeshMeasures`, null for a skinned file, which cannot be
 //! joined). With `--axes`, a mesh's report adds `axes`
-//! (`og_shape::tools::AxisMeasures`) to each part and for the whole file.
+//! (`og_shape_tools::AxisMeasures`) to each part and for the whole file.
 //!
 //! Every report but `--posed` also carries the facts a prop pipeline reads, at its top
 //! level and in the GLB's frame ([`facts`]): `size` `[x, y, z]` in metres
@@ -23,7 +23,7 @@
 //! reason ("the look states no palette (ArtPalette.colors)"). Facts only: nothing here
 //! refuses on them.
 
-use og_shape::tools::{ColorSpace, Measure, Scene};
+use og_shape_tools::{ColorSpace, Measure, Scene};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -40,7 +40,7 @@ pub struct MeasureDesc {
     /// sweep over the triangles).
     pub intersections: bool,
     /// Meshes only: add `axes` to each part's and the whole's measures
-    /// (`og_shape::tools::AxisMeasures`: extents, the longest and shortest
+    /// (`og_shape_tools::AxisMeasures`: extents, the longest and shortest
     /// axis, the area facing each way, where the mass sits), the numbers
     /// for choosing up and front.
     pub axes: bool,
@@ -70,7 +70,7 @@ fn mesh_measures(mesh: &Mesh, d: &MeasureDesc) -> Result<String, Failure> {
     let parts: Vec<String> = placed
         .iter()
         .map(|(name, s)| {
-            let m = og_shape::tools::measure(
+            let m = og_shape_tools::measure(
                 s,
                 &Measure {
                     intersections: d.intersections,
@@ -81,7 +81,7 @@ fn mesh_measures(mesh: &Mesh, d: &MeasureDesc) -> Result<String, Failure> {
             if d.axes {
                 fields.push((
                     "axes",
-                    og_shape::tools::axis_measures(std::slice::from_ref(s)).to_json(),
+                    og_shape_tools::axis_measures(std::slice::from_ref(s)).to_json(),
                 ));
             }
             object(&fields)
@@ -90,7 +90,7 @@ fn mesh_measures(mesh: &Mesh, d: &MeasureDesc) -> Result<String, Failure> {
     let whole = if mesh.skinned() {
         "null".to_string()
     } else {
-        og_shape::tools::measure(
+        og_shape_tools::measure(
             &mesh.joined()?,
             &Measure {
                 images: &mesh.imported.images,
@@ -113,7 +113,7 @@ fn mesh_measures(mesh: &Mesh, d: &MeasureDesc) -> Result<String, Failure> {
     if d.axes {
         // Every part placed, taken together: a skinned file too.
         let solids: Vec<_> = placed.into_iter().map(|(_, s)| s).collect();
-        fields.push(("axes", og_shape::tools::axis_measures(&solids).to_json()));
+        fields.push(("axes", og_shape_tools::axis_measures(&solids).to_json()));
     }
     Ok(object(&fields))
 }
@@ -293,7 +293,7 @@ fn hex(c: [u8; 3]) -> String {
 
 /// A material's colour as drawn, sRGB: its base colour times the mean of
 /// its base-colour map when the map decodes.
-pub(super) fn colour(m: &og_shape::tools::Material) -> [u8; 3] {
+pub(super) fn colour(m: &og_shape_tools::Material) -> [u8; 3] {
     let lin = |c: f64| {
         if c <= 0.04045 {
             c / 12.92

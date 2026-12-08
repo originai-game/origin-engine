@@ -10,5 +10,5 @@ pub mod math;
 pub mod mesh;
 pub mod model;
 pub mod profile;
+pub mod scene;
 pub mod skin;
-pub mod tools;

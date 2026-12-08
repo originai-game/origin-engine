@@ -4,7 +4,7 @@ version = "0.1.1"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Origin Engine modeling kernel: profiles, named generators, exact booleans, edits, bevels, skins, models as programs, and the mesh tools (repair, decimate, unwrap, bake, collide, measure, preview), deterministic in f64 on every host"
+description = "Origin Engine modeling kernel: profiles, named generators, exact booleans, edits, bevels, skins, and models as programs, deterministic in f64 on every host"
 autotests = false
 autoexamples = false
 
@@ -26,6 +26,7 @@ serde_json = { version = "1.0.154", default-features = false, features = ["std",
 [dev-dependencies]
 # The integration tests read and write files (a test edge, not a layer edge).
 og-interop = { path = "../og-interop" }
+og-shape-tools = { path = "../og-shape-tools" }
 gltf = { version = "1.4.1", default-features = false, features = ["utils", "names", "extras"] }
 
 # The determinism lint (clippy.toml beside this file).

@@ -17,8 +17,8 @@ use og_shape::math::DVec3;
 
 use og_core::math::double;
 
-use og_shape::tools::export::{ExportError, Rigid, Scene, check_joints};
-use og_shape::tools::surface::METRES;
+use og_shape_tools::export::{ExportError, Rigid, Scene, check_joints};
+use og_shape_tools::surface::METRES;
 
 /// A scene as URDF.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

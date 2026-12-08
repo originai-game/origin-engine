@@ -12,7 +12,7 @@ use og_shape::generators::solids::{
 };
 use og_shape::math::{DVec2, DVec3};
 use og_shape::mesh::Solid;
-use og_shape::tools::{Part, Preview, Scene, preview, sheet};
+use og_shape_tools::{Part, Preview, Scene, preview, sheet};
 
 type Error = Box<dyn std::error::Error>;
 

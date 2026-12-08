@@ -11,9 +11,9 @@ use og_shape::math::DVec3;
 use og_shape::mesh::skin::Mat4;
 use og_shape::mesh::{Skin, Solid};
 
-use og_shape::tools::export::{ExportError, Part, Rigid};
-use og_shape::tools::json::{Json, nums};
-use og_shape::tools::surface::{METRES, y_up};
+use og_shape_tools::export::{ExportError, Part, Rigid};
+use og_shape_tools::json::{Json, nums};
+use og_shape_tools::surface::{METRES, y_up};
 
 /// The skin of `part`, checked for export: valid, at most 65 536 bones
 /// (JOINTS_0 is u16), and on a part without a joint (a skinned mesh's

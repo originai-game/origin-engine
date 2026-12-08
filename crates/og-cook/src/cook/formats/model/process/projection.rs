@@ -5,7 +5,7 @@ use glam::{Vec2, Vec3};
 use og_bake::projection::{
     GBuffer, Level, Paint, Texels, ViewKind, ViewSpec, fill_unpainted, padded, project, silhouette,
 };
-use og_shape::tools::{Image, Texture};
+use og_shape_tools::{Image, Texture};
 
 pub(super) struct Projection {
     size: u32,

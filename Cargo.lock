@@ -3527,6 +3527,7 @@ dependencies = [
  "og-render",
  "og-render-data",
  "og-shape",
+ "og-shape-tools",
  "og-shared",
  "og-timeline",
  "og-ui",
@@ -3594,6 +3595,7 @@ dependencies = [
  "og-records",
  "og-render-data",
  "og-shape",
+ "og-shape-tools",
  "og-story",
  "og-text",
  "og-tilemap",
@@ -3834,6 +3836,7 @@ dependencies = [
  "og-bundle",
  "og-core",
  "og-shape",
+ "og-shape-tools",
  "serde_json",
 ]
 
@@ -4036,11 +4039,20 @@ dependencies = [
  "i_overlay",
  "og-core",
  "og-interop",
+ "og-shape-tools",
  "robust",
  "serde_json",
  "sha2",
  "spade",
  "ttf-parser",
+]
+
+[[package]]
+name = "og-shape-tools"
+version = "0.1.1"
+dependencies = [
+ "og-core",
+ "og-shape",
 ]
 
 [[package]]

@@ -1,7 +1,7 @@
 //! Cook's dependency and image boundary for the shared part-local transfer kernel.
 use super::{Part, Scene, TransferInput, input, projection};
 use og_bake::projection::{Texels, Transfer, fill_unpainted, padded};
-use og_shape::tools::{self, Image, Texture};
+use og_shape_tools::{self as tools, Image, Texture};
 
 pub(crate) fn source(process: &input::Process) -> Option<&str> {
     process.transfer.as_ref().map(|t| t.source.id.as_str())

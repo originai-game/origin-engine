@@ -130,7 +130,7 @@ use crate::generators::solids::{
 use crate::generators::wire::Wire;
 use crate::math::{DVec2, DVec3, Frame};
 use crate::profile::Profile;
-use crate::tools::{JointKind, Material, Mimic};
+use crate::scene::{JointKind, Material, Mimic};
 use serde_json::{Map, Value, json};
 
 use crate::model::error::ModelError;
@@ -1260,10 +1260,10 @@ const SURFACE_LAYER_KEYS: &[&str] = &[
     "relief",
 ];
 
-/// A material's `surface` ([`crate::tools::paint::Surface`]): `{density,
+/// A material's `surface` ([`crate::scene::Surface`]): `{density,
 /// seed, normalScale, layers: [{pattern, scale, width, …}]}`.
-fn surface(v: &Value) -> Result<crate::tools::paint::Surface, String> {
-    use crate::tools::paint::{Layer, Pattern, Surface};
+fn surface(v: &Value) -> Result<crate::scene::Surface, String> {
+    use crate::scene::{Layer, Pattern, Surface};
     let o = v
         .as_object()
         .ok_or("an object: {density, seed, normalScale, layers}")?;

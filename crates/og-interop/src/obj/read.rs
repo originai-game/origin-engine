@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 
 use og_shape::math::{DVec2, DVec3};
 use og_shape::mesh::Solid;
-use og_shape::tools::export::Material;
-use og_shape::tools::image::{ImageInfo, Texture};
-use og_shape::tools::import::*;
+use og_shape_tools::export::Material;
+use og_shape_tools::image::{ImageInfo, Texture};
+use og_shape_tools::import::*;
 
 use crate::import::unique;
-use og_shape::tools::polygon::triangulate;
+use og_shape_tools::polygon::triangulate;
 
 use crate::gltf::read::fetch;
 

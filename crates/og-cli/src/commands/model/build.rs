@@ -6,7 +6,7 @@
 //! triangles that still cross (`og_shape::boolean::BoolReport`).
 
 use og_shape::model::Model;
-use og_shape::tools::Import;
+use og_shape_tools::Import;
 
 use super::args::Args;
 use super::report::{array, object, string};

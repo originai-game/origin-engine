@@ -16,7 +16,7 @@
 
 use og_core::math::double;
 use og_shape::math::DVec3;
-use og_shape::tools::{Aim, Image, Preview, Scene, ViewCamera};
+use og_shape_tools::{Aim, Image, Preview, Scene, ViewCamera};
 use serde_json::{Value, json};
 
 use super::Failure;
@@ -224,7 +224,7 @@ pub fn render(
         ..view.preview(size)
     };
     let mut v =
-        og_shape::tools::views(scene, &d, &og_interop::texture::CODEC).map_err(super::failed)?;
+        og_shape_tools::views(scene, &d, &og_interop::texture::CODEC).map_err(super::failed)?;
     match (v.images.pop(), v.cameras.pop()) {
         (Some(i), Some(c)) => Ok((i, c)),
         _ => Err(Failure::Failed("the view drew no image".into())),

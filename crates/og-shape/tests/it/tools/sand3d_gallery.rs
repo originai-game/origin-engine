@@ -7,7 +7,7 @@
 #[path = "phase1/mod.rs"]
 mod phase1;
 
-use og_shape::tools::{Preview, preview};
+use og_shape_tools::{Preview, preview};
 
 use og_interop::gltf::write::glb;
 use phase1::programs;

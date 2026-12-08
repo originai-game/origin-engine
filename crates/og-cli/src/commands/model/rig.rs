@@ -19,7 +19,7 @@ use og_shape::skin::{
     BindReport, FitReport, Joint, Pose, PoseMeasures, Skeleton, Turn, bind, humanoid, measure_pose,
     skin_matrices,
 };
-use og_shape::tools::Import;
+use og_shape_tools::Import;
 use serde_json::{Value, json};
 
 use super::args::{Args, IMPORT_OPTIONS};

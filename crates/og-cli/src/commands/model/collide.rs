@@ -1,5 +1,5 @@
 //! `shape collide <input> [-o out]`: colliders for a program's parts or
-//! a mesh file's (`og_shape::tools::colliders`): each part covered by convex
+//! a mesh file's (`og_shape_tools::colliders`): each part covered by convex
 //! hulls, the shape a physics engine tests against. The report gives,
 //! per part, each hull's vertices, triangles, volume, concavity (how
 //! deep the part's surface lies under the hull) and `outside` (how far
@@ -15,7 +15,7 @@ use og_interop::gltf::write::glb;
 use og_interop::obj::write::obj;
 use og_interop::stl::write::stl;
 use og_shape::mesh::Solid;
-use og_shape::tools::{Collide, Import, colliders};
+use og_shape_tools::{Collide, Import, colliders};
 
 use super::args::{Args, IMPORT_OPTIONS};
 use super::export::written;

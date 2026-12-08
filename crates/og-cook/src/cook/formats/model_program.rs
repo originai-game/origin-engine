@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use og_shape::model::Model;
 use og_shape::model::program::{self, Params};
-use og_shape::tools::{ColorSpace, Material, Texture};
+use og_shape_tools::{ColorSpace, Material, Texture};
 
 /// Whether a source path is a program file.
 pub fn is_program(rel: &str) -> bool {
@@ -218,7 +218,7 @@ impl Program {
         &self,
         atlas: u32,
         read: &dyn Fn(&str) -> Result<Vec<u8>, String>,
-        f: impl FnOnce(&og_shape::tools::Scene, &Model) -> Result<T, String>,
+        f: impl FnOnce(&og_shape_tools::Scene, &Model) -> Result<T, String>,
     ) -> Result<(T, Read), String> {
         let (model, mut files) = self.model(atlas > 0)?;
         let built = model.build().map_err(|e| format!("{}: {e}", self.file))?;
@@ -227,7 +227,7 @@ impl Program {
             Some(
                 og_interop::pack(
                     &scene,
-                    &og_shape::tools::Atlas {
+                    &og_shape_tools::Atlas {
                         size: atlas,
                         padding: ATLAS_PADDING,
                         no_turns: false,
@@ -242,10 +242,10 @@ impl Program {
             p.apply(&mut scene);
         }
         // Materials with a procedural surface: every part painted on a
-        // fresh atlas (`og_shape::tools::paint`).
-        let painted = og_shape::tools::paint_scene(
+        // fresh atlas (`og_shape_tools::paint`).
+        let painted = og_shape_tools::paint_scene(
             &scene,
-            &og_shape::tools::Paint::default(),
+            &og_shape_tools::Paint::default(),
             &og_interop::texture::decode::CODEC,
         )
         .map_err(|e| format!("{}: {e}", self.file))?;
@@ -253,7 +253,7 @@ impl Program {
             p.apply(&mut scene);
         }
         for m in &self.materials {
-            let key = |p: &og_shape::tools::Part| {
+            let key = |p: &og_shape_tools::Part| {
                 if p.material.name.is_empty() {
                     p.name.clone()
                 } else {

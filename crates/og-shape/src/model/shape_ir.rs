@@ -5,7 +5,7 @@
 use crate::mesh::Solid;
 use crate::model::constraints::SpatialConstraint;
 use crate::model::part_id::{COORD_UNIT, FRONT_AXIS, PartId, UP_AXIS};
-use crate::tools::Material;
+use crate::scene::Material;
 use glam::DVec3;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -109,7 +109,7 @@ mod tests {
     };
     use crate::model::part_id::{AnchorRef, FaceKind, PartBounds3};
     use crate::model::sdf_blend::{SdfNode, SdfPrimitive, extract_sdf_blend};
-    use crate::tools::Texture;
+    use crate::scene::Texture;
     use std::collections::BTreeMap;
 
     #[test]

@@ -22,7 +22,7 @@ use og_interop::gltf::write::plain::glb_plain;
 use og_interop::obj::write::obj;
 use og_interop::stl::write::stl;
 use og_shape::mesh::Solid;
-use og_shape::tools::Material;
+use og_shape_tools::Material;
 
 use super::args::{Args, IMPORT_OPTIONS};
 use super::report::{object, string};
@@ -282,12 +282,12 @@ pub fn encode_solid_clips(
         // its bones as nodes and a skin, as a program's skinned part does
         // (a plain GLB is one node and carries none).
         "glb" if s.skin.is_some() || s.morphs.is_some() => {
-            let mut part = og_shape::tools::Part::new(name, s);
+            let mut part = og_shape_tools::Part::new(name, s);
             if let Some(m) = material {
                 part.material = m.clone();
             }
             og_interop::gltf::write::glb_skin_clips(
-                &og_shape::tools::Scene {
+                &og_shape_tools::Scene {
                     name: name.to_string(),
                     parts: vec![part],
                 },
@@ -367,11 +367,11 @@ pub fn write_solid_tangents(
     if s.skin.is_some() || s.morphs.is_some() {
         // With bones or morph targets: a scene of one part, as
         // [`encode_solid_clips`] writes it, with `TANGENT`.
-        let mut part = og_shape::tools::Part::new(name, s);
+        let mut part = og_shape_tools::Part::new(name, s);
         part.material = material.clone();
         part.tangents = true;
         let bytes = og_interop::gltf::write::glb_skin_clips(
-            &og_shape::tools::Scene {
+            &og_shape_tools::Scene {
                 name: name.to_string(),
                 parts: vec![part],
             },
@@ -422,7 +422,7 @@ pub fn export_atlas(
         return Err(Failure::Usage("--atlas writes a GLB".into()));
     }
     let e = model
-        .glb_atlas(&og_shape::tools::Atlas {
+        .glb_atlas(&og_shape_tools::Atlas {
             size,
             ..Default::default()
         })

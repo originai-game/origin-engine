@@ -1,8 +1,8 @@
 //! Binary STL of a scene's meshes.
 
 use crate::gltf::write::push_f32;
-use og_shape::tools::export::*;
-use og_shape::tools::surface::face_normal;
+use og_shape_tools::export::*;
+use og_shape_tools::surface::face_normal;
 
 /// The scene's meshes as binary STL, at rest: [`stl_at`] with
 /// [`Placement::Rest`].

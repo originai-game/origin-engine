@@ -8,7 +8,7 @@
 #![allow(clippy::approx_constant)]
 
 use og_core::math::double;
-use og_shape::tools::JointKind::{Continuous, Prismatic, Revolute};
+use og_shape_tools::JointKind::{Continuous, Prismatic, Revolute};
 
 use super::sand3d::*;
 

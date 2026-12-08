@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use og_shape::tools::import::{Import, ImportError, Imported, Resolve, turn_part};
-use og_shape::tools::place::{Axis, AxisTurn};
+use og_shape_tools::import::{Import, ImportError, Imported, Resolve, turn_part};
+use og_shape_tools::place::{Axis, AxisTurn};
 
 use crate::gltf::read::import_gltf;
 use crate::obj::read::import_obj;

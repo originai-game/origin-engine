@@ -6,10 +6,10 @@ use og_shape::math::DVec3;
 
 use og_core::math::double;
 use og_shape::mesh::skin::Mat4;
-use og_shape::tools::export::*;
-use og_shape::tools::image::Texture;
-use og_shape::tools::json::{Json, f32n, nums};
-use og_shape::tools::surface::{METRES, split, y_up};
+use og_shape_tools::export::*;
+use og_shape_tools::image::Texture;
+use og_shape_tools::json::{Json, f32n, nums};
+use og_shape_tools::surface::{METRES, split, y_up};
 
 pub mod animation;
 pub mod plain;
@@ -227,7 +227,7 @@ pub(crate) type SkinOut = (Vec<u8>, Vec<usize>, Option<usize>);
 ///
 /// - Positions in metres, Y up (kernel Z becomes Y, Y becomes −Z), as f32.
 /// - Normals smooth within a surface id and split at real edges and
-///   creases ([`og_shape::tools::surface::split`]).
+///   creases ([`og_shape_tools::surface::split`]).
 /// - u32 indices; one node, one mesh and one material per part.
 /// - A part with a joint hangs under a node named after the joint, at its
 ///   pivot, which hangs under the parent part's node; its extras are
@@ -246,7 +246,7 @@ pub fn glb(scene: &Scene) -> Result<Vec<u8>, ExportError> {
 
 /// [`glb`], with parts whose materials are written alike (the same
 /// name, factors and maps) sharing one glTF material, as an atlas they
-/// share asks ([`og_shape::tools::atlas::repack`]).
+/// share asks ([`og_shape_tools::atlas::repack`]).
 pub fn glb_shared(scene: &Scene) -> Result<Vec<u8>, ExportError> {
     glb_with(scene, true, &[])
 }
@@ -416,7 +416,7 @@ pub(crate) fn glb_all(
             }
             if part.tangents && !s.uvs.is_empty() {
                 // Each vertex's frame as the plain GLB has it.
-                let frames = og_shape::tools::surface::corner_frames(part.solid);
+                let frames = og_shape_tools::surface::corner_frames(part.solid);
                 let start = bin.len();
                 for &(i, k) in &s.corners {
                     let f = frames[i as usize][usize::from(k)];

@@ -7,7 +7,7 @@
 //! `model { front … up … }` in its import settings.
 
 use og_shape::math::DVec3;
-use og_shape::tools::{Image, ViewCamera};
+use og_shape_tools::{Image, ViewCamera};
 
 /// The axes as drawn, in the scene's frame (kernel: glTF x, −z, y), with
 /// their colour and label.

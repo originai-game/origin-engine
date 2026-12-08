@@ -26,11 +26,11 @@
 //! `--bake PX` keeps the look through a fresh unwrap: the repaired mesh
 //! (with its UVs, maps and vertex colours) is the source; a copy without
 //! UVs or colours is decimated to the budget, its charts packed on a
-//! PX × PX grid (`og_shape::tools::unwrap_atlas`; `--padding` texels apart,
+//! PX × PX grid (`og_shape_tools::unwrap_atlas`; `--padding` texels apart,
 //! 4 if not given), and the source's base colour (times its vertex
 //! colours), metallic-roughness, emissive and occlusion maps and its
 //! shading normals are baked into new maps in that layout
-//! (`og_shape::tools::bake`; `--bake-distance` in the file's units, mm for a
+//! (`og_shape_tools::bake`; `--bake-distance` in the file's units, mm for a
 //! glTF, 2 % of the diagonal if not given). The GLB carries the baked
 //! maps, the material's factors and `TANGENT`. The report gains `bake`
 //! (what was baked, texels without a source, the distances, the normal
@@ -57,7 +57,7 @@
 
 use std::path::PathBuf;
 
-use og_shape::tools::{
+use og_shape_tools::{
     Decimate, ImageInfo, Import, Material, Measure, Pivot, Place, Repair, Size, Unwrap,
 };
 
@@ -212,7 +212,7 @@ fn texture_budget(
                 .name
                 .rsplit_once('.')
                 .map_or(from.name.as_str(), |(s, _)| s);
-            Ok(Some(og_shape::tools::image::Texture {
+            Ok(Some(og_shape_tools::image::Texture {
                 name: format!("{stem}.ktx2"),
                 mime: "image/ktx2".into(),
                 bytes,
@@ -270,8 +270,8 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
     let open_before = d
         .prop
         .is_some()
-        .then(|| open_edges(&og_shape::tools::measure(&joined, &Measure::default())));
-    let (mut fixed, r) = og_shape::tools::repair_owned(joined, &d.repair).map_err(failed)?;
+        .then(|| open_edges(&og_shape_tools::measure(&joined, &Measure::default())));
+    let (mut fixed, r) = og_shape_tools::repair_owned(joined, &d.repair).map_err(failed)?;
     // The bake's source: the repaired mesh with its UVs and colours.
     let source = (d.bake > 0).then(|| fixed.clone());
     if source.is_some() {
@@ -294,7 +294,7 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
         ((fixed.triangles.len() as f64 * d.ratio).round() as usize).max(1)
     };
     let (low, dec) = if budget > 0 && fixed.triangles.len() > budget {
-        let (low, dr) = og_shape::tools::decimate(
+        let (low, dr) = og_shape_tools::decimate(
             &fixed,
             &Decimate {
                 target: budget,
@@ -324,7 +324,7 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
     // on is the output's.
     let (mut low, placed) = if placing {
         let (mut out, r) =
-            og_shape::tools::place(std::slice::from_ref(&low), &place).map_err(failed)?;
+            og_shape_tools::place(std::slice::from_ref(&low), &place).map_err(failed)?;
         // The clips go where the mesh went.
         clips = clips
             .iter()
@@ -338,7 +338,7 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
     let unwrapped = if let Some((atlas, _)) = &baked {
         atlas.to_json()
     } else if low.uvs.is_none() || d.fresh_uvs {
-        let uvs = og_shape::tools::unwrap(&mut low, &d.unwrap).map_err(failed)?;
+        let uvs = og_shape_tools::unwrap(&mut low, &d.unwrap).map_err(failed)?;
         dropped.extend(drop_maps(&mut material));
         report::unwrap(&uvs)
     } else {
@@ -360,7 +360,7 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
         .into_iter()
         .map(|(_, t)| ImageInfo::from_bytes(&t.name, &t.bytes))
         .collect();
-    let m = og_shape::tools::measure(
+    let m = og_shape_tools::measure(
         &low,
         &Measure {
             images: &images,
@@ -487,7 +487,7 @@ fn prop_name(dir: &std::path::Path, input: &str) -> String {
 }
 
 /// A mesh's open and non-manifold edges, as a prop reports them.
-fn open_edges(m: &og_shape::tools::MeshMeasures) -> serde_json::Value {
+fn open_edges(m: &og_shape_tools::MeshMeasures) -> serde_json::Value {
     serde_json::json!({
         "boundary": m.boundary_edges,
         "nonManifold": m.non_manifold_edges,
@@ -497,7 +497,7 @@ fn open_edges(m: &og_shape::tools::MeshMeasures) -> serde_json::Value {
 
 /// The maps of the file's parts as read, each once.
 fn source_maps(mesh: &super::source::Mesh) -> Vec<ImageInfo> {
-    let mut seen: Vec<&og_shape::tools::Texture> = Vec::new();
+    let mut seen: Vec<&og_shape_tools::Texture> = Vec::new();
     for p in &mesh.imported.parts {
         for (_, t) in p.material.maps() {
             if !seen.contains(&t) {
@@ -546,7 +546,7 @@ fn prop(
 ) -> Result<serde_json::Value, Failure> {
     use serde_json::{Value, json};
     let stem = name.to_string();
-    let (hulls, collider) = og_shape::tools::colliders(low, &og_shape::tools::Collide::default())
+    let (hulls, collider) = og_shape_tools::colliders(low, &og_shape_tools::Collide::default())
         .map_err(|e| Failure::Failed(format!("collider: {e}")))?;
     let named: Vec<(String, og_shape::mesh::Solid)> = hulls
         .into_iter()
@@ -571,11 +571,11 @@ fn prop(
         )
         .as_bytes(),
     )?;
-    let part = og_shape::tools::Part {
+    let part = og_shape_tools::Part {
         material: material.clone(),
-        ..og_shape::tools::Part::new(&stem, low)
+        ..og_shape_tools::Part::new(&stem, low)
     };
-    let scene = og_shape::tools::Scene {
+    let scene = og_shape_tools::Scene {
         name: stem.clone(),
         parts: vec![part],
     };
@@ -655,16 +655,16 @@ fn bake_onto(
     src: &og_shape::mesh::Solid,
     low: &mut og_shape::mesh::Solid,
     d: &ProcessDesc,
-) -> Result<(og_shape::tools::AtlasReport, og_shape::tools::Baked), Failure> {
+) -> Result<(og_shape_tools::AtlasReport, og_shape_tools::Baked), Failure> {
     let padding = if d.unwrap.padding > 0.0 {
         d.unwrap.padding.ceil() as u32
     } else {
         4
     };
-    let atlas = og_shape::tools::unwrap_atlas(
+    let atlas = og_shape_tools::unwrap_atlas(
         low,
         &d.unwrap,
-        &og_shape::tools::Atlas {
+        &og_shape_tools::Atlas {
             size: d.bake,
             padding,
             no_turns: false,
@@ -698,14 +698,14 @@ fn bake_onto(
     } else {
         (materials, material_of)
     };
-    let baked = og_shape::tools::bake(
-        &og_shape::tools::BakeSource {
+    let baked = og_shape_tools::bake(
+        &og_shape_tools::BakeSource {
             solid: src,
             materials: &materials,
             material_of: &material_of,
         },
         low,
-        &og_shape::tools::Bake {
+        &og_shape_tools::Bake {
             size: d.bake,
             distance: d.bake_distance,
             ..Default::default()

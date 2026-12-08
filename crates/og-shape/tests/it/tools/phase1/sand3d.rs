@@ -26,7 +26,7 @@ use og_shape::generators::solids::{
 use og_shape::math::{DVec2, DVec3, Frame};
 use og_shape::mesh::Solid;
 use og_shape::profile::{Circle, Contour, Gear, Profile, Rect, circle, gear, rect};
-use og_shape::tools::{Joint, JointKind, Material, Part, Scene};
+use og_shape_tools::{Joint, JointKind, Material, Part, Scene};
 
 pub type Id = usize;
 
@@ -457,7 +457,7 @@ impl Model {
             if let Some(j) = &mut p.joint
                 && j.name == name
             {
-                j.mimic = Some(og_shape::tools::Mimic {
+                j.mimic = Some(og_shape_tools::Mimic {
                     joint: leader.into(),
                     multiplier: ratio,
                 });

@@ -12,15 +12,15 @@
 //!
 //! Integer arithmetic only.
 
-use og_shape::tools::image::ImageInfo;
-use og_shape::tools::preview::Image;
+use og_shape_tools::image::ImageInfo;
+use og_shape_tools::preview::Image;
 
 /// The most pixels an image may have: 64 Mi, a 8192² texture.
 pub const MAX_PIXELS: u64 = 1 << 26;
 
-/// The codecs the tools take ([`og_shape::tools::image::Codec`]): [`decode`]
+/// The codecs the tools take ([`og_shape_tools::image::Codec`]): [`decode`]
 /// and the PNG encoder.
-pub const CODEC: og_shape::tools::image::Codec = og_shape::tools::image::Codec {
+pub const CODEC: og_shape_tools::image::Codec = og_shape_tools::image::Codec {
     decode,
     png: crate::texture::encode_png,
 };
