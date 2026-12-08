@@ -66,6 +66,8 @@ export interface ScreenStack<Name extends string> {
   params<T extends Record<string, unknown> = Record<string, unknown>>(world: World): T;
   /** Rule declared for `screen`. */
   rule(screen: Name): ScreenRule;
+  /** Tailwind enter/exit transition classes for `screen`'s configured `ScreenRule.transition`. */
+  transitionClass(screen: Name): string;
   /** Leaves every screen and shows `screen` alone. */
   go(world: World, screen: Name, params?: Record<string, unknown>): void;
   /** Opens `screen` over the top one. */
@@ -191,6 +193,19 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
       return (s.scope.get(s.params) ?? {}) as T;
     },
     rule: (screen) => rule(screen),
+    transitionClass: (screen) => {
+      switch (rule(screen).transition ?? "fade") {
+        case "none":
+          return "";
+        case "slide":
+          return "transition duration-200 ease-out starting:opacity-0 starting:translate-y-4 exit:opacity-0 exit:translate-y-4";
+        case "scale":
+          return "transition duration-200 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95";
+        case "fade":
+        default:
+          return "transition-opacity duration-200 ease-out starting:opacity-0 exit:opacity-0";
+      }
+    },
     go: (world, screen, params) => show(world, [screen], params),
     push: (world, screen, params) => show(world, [...current(world), screen], params),
     replace: (world, screen, params) => {

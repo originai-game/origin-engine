@@ -14,13 +14,12 @@ export interface SafeFrameProps extends HostProps {
  * Arrange HUD corners and overlays directly inside with standard Tailwind `flex`/`grid`.
  */
 export function SafeFrame(props: SafeFrameProps): UiChild {
-  const { class: cls, children, ...rest } = props;
   return (
     <View
-      {...rest}
-      class={`absolute inset-0 pointer-events-none pt-safe-top pe-safe-right pb-safe-bottom ps-safe-left ${cls ?? ""}`}
+      {...props}
+      class={`absolute inset-0 pointer-events-none p-safe ${props.class ?? ""}`}
     >
-      {children}
+      {props.children}
     </View>
   );
 }
