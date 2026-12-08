@@ -962,11 +962,64 @@ pub(crate) fn colliders_from_memory(
     for (i, mesh_opt) in meshes.iter().enumerate() {
         match mesh_opt {
             Some(mesh) if !mesh.indices.is_empty() => {
-                baked.push(
+                let bytes = if kind == og_physics_data::trimesh::BakeKind::Coacd {
+                    let mut solid = og_shape::mesh::Solid::default();
+                    let mut lo = og_shape::math::DVec3::splat(f64::INFINITY);
+                    let mut hi = og_shape::math::DVec3::splat(f64::NEG_INFINITY);
+                    solid.positions.reserve(mesh.positions.len());
+                    for p in &mesh.positions {
+                        let v = og_shape::math::DVec3::new(
+                            f64::from(p.x),
+                            f64::from(p.y),
+                            f64::from(p.z),
+                        );
+                        lo = lo.min(v);
+                        hi = hi.max(v);
+                        solid.positions.push(v);
+                    }
+                    solid.triangles = mesh.indices.clone();
+                    solid.surfaces = vec![0; solid.triangles.len()];
+                    solid.face_tags = vec![Default::default(); solid.triangles.len()];
+                    let diag = (hi - lo).length().max(1e-4);
+                    match og_shape_tools::colliders(
+                        &solid,
+                        &og_shape_tools::Collide {
+                            max_hulls: 16,
+                            concavity: diag * 0.02,
+                            max_vertices: 64,
+                            no_merge: false,
+                            lookahead: 0,
+                        },
+                    ) {
+                        Ok((hulls, _)) => {
+                            let hull_pts: Vec<Vec<[f32; 3]>> = hulls
+                                .into_iter()
+                                .map(|h| {
+                                    h.positions
+                                        .into_iter()
+                                        .map(|p| [p.x as f32, p.y as f32, p.z as f32])
+                                        .collect()
+                                })
+                                .collect();
+                            og_physics_data::trimesh::bake_compound_hulls(mesh, &hull_pts)
+                                .map_err(|e| {
+                                    CookError(format!("primitive {i}: collider: {}", e.reason()))
+                                })?
+                        }
+                        Err(_) => og_physics_data::trimesh::bake_collider(
+                            mesh,
+                            og_physics_data::trimesh::BakeKind::Vhacd,
+                        )
+                        .map_err(|e| {
+                            CookError(format!("primitive {i}: collider: {}", e.reason()))
+                        })?,
+                    }
+                } else {
                     og_physics_data::trimesh::bake_collider(mesh, kind).map_err(|e| {
                         CookError(format!("primitive {i}: collider: {}", e.reason()))
-                    })?,
-                );
+                    })?
+                };
+                baked.push(bytes);
             }
             _ => baked.push(Vec::new()),
         }

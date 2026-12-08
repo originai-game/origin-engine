@@ -37,6 +37,7 @@ pub enum BakeKind {
     Trimesh,
     Convex,
     Vhacd,
+    Coacd,
 }
 
 pub struct BakedCollider {
@@ -63,21 +64,60 @@ pub fn bake_collider(mesh: &crate::MeshDesc, kind: BakeKind) -> Result<Vec<u8>> 
                 "the collider's convex hull is degenerate",
             )
         })?,
-        BakeKind::Vhacd => {
+        BakeKind::Vhacd | BakeKind::Coacd => {
             if mesh.indices.is_empty() {
                 return Err(Error::new(
                     ErrorKind::Invalid,
-                    "VHACD needs a closed triangle mesh",
+                    "VHACD/CoACD needs a closed triangle mesh",
                 ));
             }
             rp::SharedShape::convex_decomposition(&points, &mesh.indices)
         }
     };
+    encode_baked(hash, kind != BakeKind::Trimesh, &shape)
+}
+
+/// Bakes a compound convex-hull collider directly from pre-computed CoACD
+/// convex hulls (each entry is one hull's vertices in local metres).
+pub fn bake_compound_hulls(mesh: &crate::MeshDesc, hulls: &[Vec<[f32; 3]>]) -> Result<Vec<u8>> {
+    mesh.check(0)?;
+    let hash = mesh.content_hash();
+    let mut parts: Vec<(rp::Pose, rp::SharedShape)> = Vec::with_capacity(hulls.len());
+    for hull in hulls {
+        let pts: Vec<rp::Vector> = hull
+            .iter()
+            .map(|p| rp::Vector::new(p[0], p[1], p[2]))
+            .collect();
+        if let Some(shape) = rp::SharedShape::convex_hull(&pts) {
+            parts.push((rp::Pose::IDENTITY, shape));
+        }
+    }
+    let shape = if parts.is_empty() {
+        let pts: Vec<rp::Vector> = mesh
+            .positions
+            .iter()
+            .map(|p| rp::Vector::new(p.x, p.y, p.z))
+            .collect();
+        rp::SharedShape::convex_hull(&pts).ok_or_else(|| {
+            Error::new(
+                ErrorKind::Invalid,
+                "the CoACD collider produced no valid convex hulls",
+            )
+        })?
+    } else if parts.len() == 1 {
+        parts.pop().unwrap().1
+    } else {
+        rp::SharedShape::compound(parts)
+    };
+    encode_baked(hash, true, &shape)
+}
+
+fn encode_baked(hash: u64, convex: bool, shape: &rp::SharedShape) -> Result<Vec<u8>> {
     let mut out = BAKED.to_vec();
     og_core::bytes::ByteWriter::new(&mut out).build_identity();
     out.extend_from_slice(&hash.to_le_bytes());
-    out.push(u8::from(kind != BakeKind::Trimesh));
-    crate::encode(&mut out, &shape)
+    out.push(u8::from(convex));
+    crate::encode(&mut out, shape)
         .map_err(|e| Error::new(ErrorKind::Invalid, format!("baking a triangle mesh: {e}")))?;
     Ok(out)
 }

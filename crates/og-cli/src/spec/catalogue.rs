@@ -734,7 +734,7 @@ pub fn commands() -> Vec<CommandSpec> {
             "process collide",
             "collide",
             "collide",
-            "out=string hulls=integer concavity=number max-vertices=integer unit-mm=number up=string front=string z-up",
+            "out=string hulls=integer concavity=number max-vertices=integer no-merge unit-mm=number up=string front=string z-up",
         ),
         (
             "process rig",

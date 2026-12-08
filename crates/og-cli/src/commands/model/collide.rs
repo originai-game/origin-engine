@@ -38,15 +38,17 @@ pub struct CollideDesc {
 }
 
 /// The options [`options`] reads.
-pub const OPTIONS: [&str; 3] = ["--hulls", "--concavity", "--max-vertices"];
+pub const OPTIONS: [&str; 4] = ["--hulls", "--concavity", "--max-vertices", "--no-merge"];
 
 /// The `Collide` the command line gives: `--hulls N`, `--concavity MM`,
-/// `--max-vertices N`.
+/// `--max-vertices N`, `--no-merge`.
 pub fn options(a: &Args) -> Result<Collide, Failure> {
     Ok(Collide {
         max_hulls: a.number("--hulls")?.unwrap_or(0),
         concavity: a.number("--concavity")?.unwrap_or(0.0),
         max_vertices: a.number("--max-vertices")?.unwrap_or(0),
+        no_merge: a.switch("--no-merge"),
+        lookahead: 0,
     })
 }
 

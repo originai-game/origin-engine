@@ -78,7 +78,7 @@ pub enum Collider {
     Enabled(bool),
     Method(ColliderMethod),
 }
-vocabulary!(ColliderMethod { Convex => "convex", Vhacd => "vhacd" });
+vocabulary!(ColliderMethod { Convex => "convex", Vhacd => "vhacd", Coacd => "coacd" });
 vocabulary!(Axis { X => "+x", NegX => "-x", Y => "+y", NegY => "-y", Z => "+z", NegZ => "-z" });
 vocabulary!(ModelPivot { Bottom => "bottom", Center => "center", Origin => "origin" });
 vocabulary!(VoxOrigin { Center => "center", Bottom => "bottom" });

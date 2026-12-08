@@ -129,6 +129,7 @@ impl MeshOptions {
                 Collider::Enabled(on) => (*on, BakeKind::Trimesh),
                 Collider::Method(ColliderMethod::Convex) => (true, BakeKind::Convex),
                 Collider::Method(ColliderMethod::Vhacd) => (true, BakeKind::Vhacd),
+                Collider::Method(ColliderMethod::Coacd) => (true, BakeKind::Coacd),
             };
         }
         if o.fast {
