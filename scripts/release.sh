@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The release path (docs/release.md §3): one version across the packages,
+# The release path: one version across the packages,
 # the download channel's files (per target an archive of the dist layout,
 # manifest.json, SHA256SUMS and its minisign signature), the install test,
 # and the publish: an upload to the platform, which origingame.ai/downloads/engine/
@@ -16,18 +16,18 @@
 #                                               --dry-run permits a throwaway version bump in a dirty tree; publish refuses it.
 #                                               `pack <version>` (a version npm carries): its
 #                                               published tarballs, downloaded from the registry with their integrity checked, then
-#                                               archived: the bytes that version shipped with (the backfill, docs/release.md §3)
+#                                               archived: the bytes that version shipped with (the backfill)
 #   scripts/release.sh stage push|pull --version <v> --revision <full-sha> [--target <target>] [--dir <dir>]
 #                                               private staging transport; OG_ENGINE_STAGING_URL and OG_ENGINE_STAGING_TOKEN.
 #                                               push needs a target-scoped upload credential; pull runs only in the orb.
 #   scripts/release.sh archive [<version>]      scripts/release-dist.ts over dist/release/<version>/: an archive per target whose platform
 #                                               tarball is there, manifest.json, SHA256SUMS, and SHA256SUMS.minisig when
 #                                               OG_ENGINE_MINISIGN_KEY (the project secret) is set; release.json is the local record
-#   scripts/release.sh previews [<version>]     on the GPU host (gcp-l4, docs/ci.md §The GPU host), at the version's commit with a clean
+#   scripts/release.sh previews [<version>]     on the GPU host (gcp-l4, a hardware L4), at the version's commit with a clean
 #                                               templates/looks/: draw every look's catalogue preview with the version's own linux-x64
 #                                               og and addon, unpacked from dist/release/<version>/'s tarballs (templates/looks/preview/
 #                                               render.ts --gpu: a software or absent adapter fails), into previews/ with looks-render.json;
-#                                               then `archive` again, which ships them (docs/release.md §1 The looks)
+#                                               then `archive` again, which ships them
 #   scripts/release.sh previews [<version>] --check
 #                                               every slot the same way with this machine's platform tarball on any adapter, no previews
 #                                               written: run before archive, so a slot that fails to cook or run is caught before the GPU host
@@ -46,7 +46,7 @@
 #                                               upload SHA256SUMS, its signature and every file it lists (the three archives, manifest.json,
 #                                               the version's install.sh and install.ps1) to the platform, then publish there
 #                                               (scripts/release-publish.ts; OG_PLATFORM_ENGINE_UPLOAD_TOKEN); refuses a dirty pack, a missing
-#                                               target, a version without its own previews (`previews`), an unsigned SHA256SUMS or one that does not verify with docs/release.md's public
+#                                               target, a version without its own previews (`previews`), an unsigned SHA256SUMS or one that does not verify with the release
 #                                               key, and (the checkout's version) a HEAD whose
 #                                               packaged inputs differ from the revision packed. A version already published with the
 #                                               same SHA256SUMS is reported and left; any other bytes are refused
@@ -75,9 +75,9 @@ pick_version() {
   elif [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then printf '%s\n' "$1"
   else og_err "release: expected x.y.z, got '$1'"; return 2; fi
 }
-# The release public key docs/release.md states (packages/launcher/build.ts's pinnedKey);
+# The engine's release public key (packages/engine/src/node/minisign.ts's ENGINE_PUBKEY);
 # OG_ENGINE_MINISIGN_PUBKEY replaces it for a test key (the platform checks with its own pin).
-pinned_key() { [ -z "${OG_ENGINE_MINISIGN_PUBKEY:-}" ] || { printf '%s\n' "$OG_ENGINE_MINISIGN_PUBKEY"; return 0; }; bun -e 'const { pinnedKey } = await import(process.argv[1]); const k = pinnedKey(); if (!k) process.exit(1); console.log(k)' "$OG_ROOT/packages/launcher/build.ts"; }
+pinned_key() { [ -z "${OG_ENGINE_MINISIGN_PUBKEY:-}" ] || { printf '%s\n' "$OG_ENGINE_MINISIGN_PUBKEY"; return 0; }; bun -e 'const { ENGINE_PUBKEY } = await import(process.argv[1]); console.log(ENGINE_PUBKEY)' "$OG_ROOT/packages/engine/src/node/minisign.ts"; }
 
 cmd_check() { bun scripts/release-bump.ts --check; }
 
@@ -194,7 +194,7 @@ cmd_publish() {
   out="$(out_dir "$v")"
   [ -f "$out/release.json" ] || { og_err "release: no ${out#"$OG_ROOT"/}/release.json; run pack and verify first"; return 1; }
   og_need minisign || return 1
-  local key; key="$(pinned_key)" || { og_err "release: docs/release.md states no release public key (§1)"; return 1; }
+  local key; key="$(pinned_key)" || { og_err "release: no release public key (minisign.ts ENGINE_PUBKEY)"; return 1; }
   local status
   # shellcheck disable=SC2016 # the bun script takes its arguments from argv
   status="$(bun -e '
@@ -225,12 +225,12 @@ cmd_publish() {
     console.log(problems.join("\n"));
   ' "$out/release.json" "$TRIPLES")"
   if [ -n "$status" ]; then og_err "release: publish refused:"; printf '%s\n' "$status" | sed 's/^/  /' >&2; return 1; fi
-  minisign -V -q -P "$key" -m "$out/SHA256SUMS" -x "$out/SHA256SUMS.minisig" || { og_err "release: SHA256SUMS.minisig does not verify with docs/release.md's key $key"; return 1; }
+  minisign -V -q -P "$key" -m "$out/SHA256SUMS" -x "$out/SHA256SUMS.minisig" || { og_err "release: SHA256SUMS.minisig does not verify with the release key $key"; return 1; }
   (cd "$out" && shasum -a 256 -c SHA256SUMS >/dev/null) || { og_err "release: a file does not match SHA256SUMS"; return 1; }
   # The optional data the packed engine fetches (the motion weights) must be in
   # the asset store before it ships.
   bun scripts/assets.ts verify packages/engine || { og_err "release: the engine's optional data is not in the asset store"; return 1; }
-  # The named wasm (pack.sh's symbols archive, docs/release.md §1) goes to the
+  # The named wasm (pack.sh's symbols archive) goes to the
   # asset store as a private object, pinned in <out>/symbols/og-assets.json;
   # never the downloads, the manifest or SHA256SUMS.
   local sym="origingame-engine-wasm-symbols-$v.tgz"
@@ -243,12 +243,12 @@ cmd_publish() {
     fi
     og_say "release: symbols $sym sha256 $(bun -e 'console.log(require(process.argv[1]).files[0].sha256)' "$out/symbols/og-assets.json") (private, pinned in ${out#"$OG_ROOT"/}/symbols/og-assets.json)"
   elif [ "$(bun -e 'console.log(require(process.argv[1]).source)' "$out/release.json")" = build ]; then
-    og_err "release: no ${out#"$OG_ROOT"/}/$sym; pack.sh writes it beside the engine tarball (docs/release.md §1)"; return 1
+    og_err "release: no ${out#"$OG_ROOT"/}/$sym; pack.sh writes it beside the engine tarball"; return 1
   fi
   bun scripts/release-publish.ts "$out" --version "$v" "${dry[@]}"
 }
 
-# The look previews, drawn by the version itself on the GPU host (docs/release.md §1 The looks):
+# The look previews, drawn by the version itself on the GPU host:
 # its own og and addon from the tarballs pack wrote, the engine package they belong to, and
 # this checkout's preview scenes, which must be the version's commit (release-dist checks the record).
 # --check draws every slot the same way with this machine's own platform tarball on whatever
@@ -262,7 +262,7 @@ cmd_previews() {
   # shellcheck disable=SC2016 # bun reads the template literal
   [ -z "$check" ] || platform="$(bun -e 'console.log(`${process.platform}-${process.arch}`)')"
   for t in "origingame-engine-$v.tgz" "origingame-engine-$platform-$v.tgz" "origingame-create-game-$v.tgz"; do
-    [ -f "$out/$t" ] || { og_err "release: no ${out#"$OG_ROOT"/}/$t; pack $v first (docs/release.md §3)"; return 1; }
+    [ -f "$out/$t" ] || { og_err "release: no ${out#"$OG_ROOT"/}/$t; pack $v first"; return 1; }
   done
   work="$out/.previews${check:+-check}"
   rm -rf "$work"; mkdir -p "$work/engine" "$work/platform" || return 1

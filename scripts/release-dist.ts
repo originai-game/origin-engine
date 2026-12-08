@@ -1,4 +1,4 @@
-// The download channel's files of one version (docs/release.md §1, §3):
+// The download channel's files of one version:
 // per target an archive `origin-engine-<v>-<target>.tar.gz` of the dist
 // layout, then `manifest.json`, the launcher's `install.sh` and
 // `install.ps1`, `SHA256SUMS` over all of them
@@ -37,16 +37,16 @@
 //   design/              @origingame/design as packed (when <dir> has it; npm never had it)
 //   node_modules/@tsrs/<tsrs platform>/   the type checker og check and og api gen find beside the engine
 //
-// Beside the target archives, one archive per downloadable effect pack
-// (docs/release.md §1, docs/art.md §3): every packages/vfx-packs/<name>/
+// Beside the target archives, one archive per downloadable effect pack:
+// every packages/vfx-packs/<name>/
 // with an extension.json, at the version's revision, as `vfx/<name>.tar.gz`
 // (root directory `<name>/`, no preview/, the same bytes on every build:
 // packages/engine/src/node/vfx-pack.ts's packArchive), named in manifest.json's
 // `vfx` and listed in SHA256SUMS. No target archive carries packages/vfx-packs/
 // (checkPacksOutside).
 //
-// Beside them, the look catalogue and its previews (docs/release.md §1 The
-// looks): `looks/catalogue.json`, the engine package's
+// Beside them, the look catalogue and its previews:
+// `looks/catalogue.json`, the engine package's
 // knowledge/looks/catalogue.json byte for byte, and `previews/<slug>.webp`
 // for each of its styles, which `scripts/release.sh previews` drew on the GPU
 // host with this version's own linux-x64 og and addon (render.ts --gpu) and
@@ -65,8 +65,8 @@
 // key file's content, written to a 0600 temporary file for minisign and
 // removed after; never a key file in the repository. Without it SHA256SUMS
 // stays unsigned and publish refuses it. The signature is checked after
-// signing against the public key docs/release.md §1 states
-// (OG_ENGINE_MINISIGN_PUBKEY overrides it for a test key).
+// signing against the engine's release key (minisign.ts's ENGINE_PUBKEY;
+// OG_ENGINE_MINISIGN_PUBKEY overrides it for a test key).
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -74,7 +74,8 @@ import { chmodSync, copyFileSync, cpSync, existsSync, linkSync, mkdirSync, mkdte
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { MAX_ARCHIVE, archivePath, packArchive, type VfxEntry } from "../packages/engine/src/node/vfx-pack.ts";
-import { installers, pinnedKey } from "../packages/launcher/build.ts";
+import { installers } from "../packages/launcher/build.ts";
+import { ENGINE_PUBKEY } from "../packages/engine/src/node/minisign.ts";
 import { VERSION_RE } from "../packages/launcher/og.ts";
 import { checkPacks, recordName, type PackRecord } from "./release-stage.ts";
 import { CAPABILITY_NAMES, type CapabilityName, type WasmManifest } from "../packages/engine/src/web/capabilities.ts";
@@ -306,7 +307,7 @@ export function checkPacksOutside(root: string, downloadable: string[]): void {
   if (found.length) throw new Error(`${basename(root)} carries downloadable vfx packs (they ship as vfx/<name>.tar.gz only): ${found.join(", ")}`);
 }
 
-/** Installs the pinned files under `dir` (its og-assets.json; docs/ci.md §The asset store), so a pack reads every file. */
+/** Installs the pinned files under `dir` (its og-assets.json; scripts/assets.ts), so a pack reads every file. */
 function ensurePins(dir: string): string {
   const r = spawnSync("bun", [join(ROOT, "scripts/assets.ts"), "ensure", dir], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] });
   if (r.status !== 0) die(`the pinned files in ${dir} are not all available`);
@@ -404,7 +405,7 @@ interface RenderRecord {
   addon: string | null;
   previews: Record<string, { sha256: string; size: number }>;
 }
-/** The tier the previews are drawn on: the GPU host's, which records the reference frames (docs/ci.md §Reference frames). */
+/** The tier the previews are drawn on: the GPU host's, which records the reference frames. */
 const PREVIEW_TIER = "vulkan";
 export const RENDER_RECORD = "looks-render.json";
 
@@ -440,7 +441,7 @@ function filesUnder(root: string, rel = ""): string[] {
  */
 export function writeLooks(dir: string, version: string, revision: string, engine: string, linux: { og: string; addon: string }, slots: Slot[]): { looks: Looks; filled: Record<string, LookFile & { engine: string }> } {
   const file = join(dir, RENDER_RECORD);
-  const where = "scripts/release.sh previews on the GPU host (docs/release.md §3)";
+  const where = "scripts/release.sh previews on the GPU host";
   if (!existsSync(file)) throw new Error(`no ${RENDER_RECORD} in ${dir}: the previews are drawn by ${where}`);
   const r = JSON.parse(readFileSync(file, "utf8")) as RenderRecord;
   const wrong: string[] = [];
@@ -516,9 +517,9 @@ function sign(dir: string, version: string, revision: string): boolean {
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
-  const pub = process.env.OG_ENGINE_MINISIGN_PUBKEY ?? pinnedKey();
+  const pub = process.env.OG_ENGINE_MINISIGN_PUBKEY ?? ENGINE_PUBKEY;
   if (!pub) {
-    die("cannot verify SHA256SUMS.minisig: no pinned public key in docs/release.md or OG_ENGINE_MINISIGN_PUBKEY");
+    die("cannot verify SHA256SUMS.minisig: OG_ENGINE_MINISIGN_PUBKEY is empty");
   }
   const v = spawnSync("minisign", ["-V", "-q", "-P", pub, "-m", join(dir, "SHA256SUMS"), "-x", join(dir, "SHA256SUMS.minisig")], { encoding: "utf8" });
   if (v.status !== 0) die(`SHA256SUMS.minisig does not verify with the public key ${pub}: ${v.stderr.trim()}`);
@@ -527,7 +528,7 @@ function sign(dir: string, version: string, revision: string): boolean {
 }
 
 /**
- * What the platform's upload takes beside the archives (docs/release.md §3):
+ * What the platform's upload takes beside the archives:
  * manifest.json, this version's launcher installers and signed SHA256SUMS.
  * The exact `revision` identifies the source; `looks`
  * (null for a backfill) names the catalogue, previews and creation document. Returns

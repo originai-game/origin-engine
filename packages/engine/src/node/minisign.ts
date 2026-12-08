@@ -1,8 +1,8 @@
 // Minisign verification, the one implementation for both callers: the
 // launcher (`packages/launcher/og.ts`, whose installers carry this file
 // beside it) and `og apply` (`installPack`, `src/node/vfx-pack.ts`). It verifies the
-// release archives' `SHA256SUMS.minisig` (docs/release.md §1) and a vfx
-// pack's signature (`docs/art.md §3`).
+// release archives' `SHA256SUMS.minisig` and a vfx
+// pack's signature.
 
 import { createHash, createPublicKey, verify } from "node:crypto";
 
@@ -13,7 +13,12 @@ declare module "node:crypto" {
   export function verify(algorithm: null, data: Uint8Array, key: KeyObject, signature: Uint8Array): boolean;
 }
 
-/** The engine's release key (docs/release.md §1; the owner, 2026-11-05). */
+/**
+ * The engine's release key (the owner, 2026-11-05), minisign key id
+ * F6CC11AC12997D89. The launcher, the VFX installer and the platform pin it:
+ * rotating it means updating every pin. Its secret,
+ * `OG_ENGINE_MINISIGN_KEY`, exists only on the coordinator orb.
+ */
 export const ENGINE_PUBKEY = "RWSJfZkSrBHM9kOnWQNC0WoGXEFI+9NMCj8+Wy6WJDkYl9pgPGkoCoxt";
 export const DOWNLOADS = "https://origingame.ai/downloads/engine";
 

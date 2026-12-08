@@ -1,26 +1,16 @@
 // Writes the launcher's installers, install.sh and install.ps1, each
 // carrying packages/launcher/og.ts and the minisign verifier it shares with
-// the engine (packages/engine/src/node/minisign.ts) whole (docs/release.md
-// §3; release.sh publish runs it into the version's directory).
+// the engine (packages/engine/src/node/minisign.ts) whole
+// (release.sh publish runs it into the version's directory).
 //
 //   bun packages/launcher/build.ts <out dir>
 //
-// Refuses a launcher whose pinned key is not the one docs/release.md states,
-// or whose text would end an installer's here-document early.
+// Refuses a launcher whose text would end an installer's here-document early.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { ENGINE_PUBKEY } from "../engine/src/node/minisign.ts";
 
 const here = import.meta.dir;
-
-/** The engine's release public key (the key line), as docs/release.md §1 states it: the line after `untrusted comment: minisign public key <id>`. */
-export function pinnedKey(): string | undefined {
-  const lines = readFileSync(join(here, "../../docs/release.md"), "utf8").split("\n").map((l) => l.trim());
-  const at = lines.findIndex((l) => /^untrusted comment: minisign public key [0-9A-F]{16}$/.test(l));
-  const key = at >= 0 ? lines[at + 1] : undefined;
-  return key && /^RW[A-Za-z0-9+/]{54}$/.test(key) ? key : undefined;
-}
 
 export function installers(): { sh: string; ps1: string } {
   const inputs = readFileSync(join(here, "project-inputs.json"), "utf8");
@@ -28,7 +18,6 @@ export function installers(): { sh: string; ps1: string } {
     .replace('import projectInputs from "./project-inputs.json";', `const projectInputs = ${inputs.trim()};`);
   const minisign = readFileSync(join(here, "..", "engine", "src", "node", "minisign.ts"), "utf8");
   const project = readFileSync(join(here, "..", "engine", "src", "node", "project-metadata.ts"), "utf8");
-  if (pinnedKey() !== ENGINE_PUBKEY) throw new Error(`og.ts pins ${ENGINE_PUBKEY}; docs/release.md states ${pinnedKey()}`);
   const forBoth = (text: string, what: string) => {
     const lines = text.split("\n");
     if (lines.some((l) => l === `__OG_${what}_END__`)) throw new Error(`${what.toLowerCase()}.ts holds install.sh's here-document delimiter`);
