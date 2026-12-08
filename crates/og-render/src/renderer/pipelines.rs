@@ -178,7 +178,9 @@ pub(crate) fn deferred_hdr_with(
     + crate::deferred::Anywhere
     + 'static,
 ) -> Sampled<wgpu::RenderPipeline> {
-    deferred_hdr_marked(device, layout, module, samples, filtered, false, extra, state)
+    deferred_hdr_marked(
+        device, layout, module, samples, filtered, false, extra, state,
+    )
 }
 
 /// [`deferred_hdr`] for `Marked`-returning VFX pipelines whose marked variant

@@ -318,89 +318,6 @@ impl<'a> RowMut<'a> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn decl_layout(schema: &str) -> Layout {
-        let decl = og_api::host::RECORDS
-            .iter()
-            .find(|d| d.schema == schema)
-            .unwrap_or_else(|| panic!("missing IDL decl {schema}"));
-        Layout::from_decl(decl).expect("layout")
-    }
-
-    #[test]
-    fn row_mut_matches_layout_encode_bit_for_bit() {
-        // og.Vfx
-        let vfx = decl_layout("og.Vfx");
-        let base = vfx.encode(None, None).unwrap();
-        let mut via_mut = base.clone();
-        {
-            let mut r = RowMut::new(&vfx, &mut via_mut);
-            assert!(r.set_u32(&Slot::of(&vfx, "ran"), 42));
-            assert!(r.set_u32(&Slot::of(&vfx, "ranFrom"), 10));
-            assert!(r.set_f64(&Slot::of(&vfx, "elapsed"), 1.25));
-            assert!(r.set_f64(&Slot::of(&vfx, "stoppedAt"), 0.75));
-            assert!(r.set_bool(&Slot::of(&vfx, "ended"), true));
-        }
-        let mut j = vfx.decode(&base);
-        j["ran"] = json!(42);
-        j["ranFrom"] = json!(10);
-        j["elapsed"] = json!(1.25);
-        j["stoppedAt"] = json!(0.75);
-        j["ended"] = json!(true);
-        let via_json = vfx.encode(Some(&base), Some(&j)).unwrap();
-        assert_eq!(via_mut, via_json, "og.Vfx packed bytes differ");
-
-        // og.Transform
-        let xf = decl_layout("og.Transform");
-        let base = xf.encode(None, None).unwrap();
-        let mut via_mut = base.clone();
-        {
-            let mut r = RowMut::new(&xf, &mut via_mut);
-            assert!(r.set_vec3(&Slot::of(&xf, "position"), [1.5, -2.25, 3.0]));
-            assert!(r.set_quat(&Slot::of(&xf, "quaternion"), [0.0, 0.70710677, 0.0, 0.70710677]));
-        }
-        let mut j = xf.decode(&base);
-        j["position"] = json!({ "x": 1.5, "y": -2.25, "z": 3.0 });
-        j["quaternion"] = json!({ "x": 0.0, "y": 0.70710677_f32, "z": 0.0, "w": 0.70710677_f32 });
-        let via_json = xf.encode(Some(&base), Some(&j)).unwrap();
-        assert_eq!(via_mut, via_json, "og.Transform packed bytes differ");
-
-        // og.Flipbook
-        let fb = decl_layout("og.Flipbook");
-        let base = fb.encode(None, None).unwrap();
-        let mut via_mut = base.clone();
-        {
-            let mut r = RowMut::new(&fb, &mut via_mut);
-            assert!(r.set_bool(&Slot::of(&fb, "playing"), false));
-            assert!(r.set_f32(&Slot::of(&fb, "time"), 0.35));
-            assert!(r.set_u32(&Slot::of(&fb, "frame"), 4));
-        }
-        let mut j = fb.decode(&base);
-        j["playing"] = json!(false);
-        j["time"] = json!(0.35_f32);
-        j["frame"] = json!(4);
-        let via_json = fb.encode(Some(&base), Some(&j)).unwrap();
-        assert_eq!(via_mut, via_json, "og.Flipbook packed bytes differ");
-
-        // og.VfxEnded
-        let ended = decl_layout("og.VfxEnded");
-        let base = ended.encode(None, None).unwrap();
-        let mut via_mut = base.clone();
-        {
-            let mut r = RowMut::new(&ended, &mut via_mut);
-            assert!(r.set_u64(&Slot::of(&ended, "entity"), 12345));
-            assert!(r.set_u64(&Slot::of(&ended, "asset"), (0x7d_u64 << 32) | 3));
-        }
-        let via_json = ended
-            .encode(None, Some(&json!({ "entity": 12345, "asset": (0x7d_u64 << 32) | 3 })))
-            .unwrap();
-        assert_eq!(via_mut, via_json, "og.VfxEnded packed bytes differ");
-    }
-}
-
 /// One row of a component read in place from its archetype's columns
 /// ([`crate::present::extract::column_rows`]): each read answers what the same read
 /// of a [`Row`] over the row's packed bytes would, without packing them.
@@ -567,5 +484,94 @@ impl<T: Packed> Rec for T {
             }
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decl_layout(schema: &str) -> Layout {
+        let decl = og_api::host::RECORDS
+            .iter()
+            .find(|d| d.schema == schema)
+            .unwrap_or_else(|| panic!("missing IDL decl {schema}"));
+        Layout::from_decl(decl).expect("layout")
+    }
+
+    #[test]
+    fn row_mut_matches_layout_encode_bit_for_bit() {
+        // og.Vfx
+        let vfx = decl_layout("og.Vfx");
+        let base = vfx.encode(None, None).unwrap();
+        let mut via_mut = base.clone();
+        {
+            let mut r = RowMut::new(&vfx, &mut via_mut);
+            assert!(r.set_u32(&Slot::of(&vfx, "ran"), 42));
+            assert!(r.set_u32(&Slot::of(&vfx, "ranFrom"), 10));
+            assert!(r.set_f64(&Slot::of(&vfx, "elapsed"), 1.25));
+            assert!(r.set_f64(&Slot::of(&vfx, "stoppedAt"), 0.75));
+            assert!(r.set_bool(&Slot::of(&vfx, "ended"), true));
+        }
+        let mut j = vfx.decode(&base);
+        j["ran"] = json!(42);
+        j["ranFrom"] = json!(10);
+        j["elapsed"] = json!(1.25);
+        j["stoppedAt"] = json!(0.75);
+        j["ended"] = json!(true);
+        let via_json = vfx.encode(Some(&base), Some(&j)).unwrap();
+        assert_eq!(via_mut, via_json, "og.Vfx packed bytes differ");
+
+        // og.Transform
+        let xf = decl_layout("og.Transform");
+        let base = xf.encode(None, None).unwrap();
+        let mut via_mut = base.clone();
+        {
+            let mut r = RowMut::new(&xf, &mut via_mut);
+            assert!(r.set_vec3(&Slot::of(&xf, "position"), [1.5, -2.25, 3.0]));
+            assert!(r.set_quat(
+                &Slot::of(&xf, "quaternion"),
+                [0.0, 0.70710677, 0.0, 0.70710677]
+            ));
+        }
+        let mut j = xf.decode(&base);
+        j["position"] = json!({ "x": 1.5, "y": -2.25, "z": 3.0 });
+        j["quaternion"] = json!({ "x": 0.0, "y": 0.70710677_f32, "z": 0.0, "w": 0.70710677_f32 });
+        let via_json = xf.encode(Some(&base), Some(&j)).unwrap();
+        assert_eq!(via_mut, via_json, "og.Transform packed bytes differ");
+
+        // og.Flipbook
+        let fb = decl_layout("og.Flipbook");
+        let base = fb.encode(None, None).unwrap();
+        let mut via_mut = base.clone();
+        {
+            let mut r = RowMut::new(&fb, &mut via_mut);
+            assert!(r.set_bool(&Slot::of(&fb, "playing"), false));
+            assert!(r.set_f32(&Slot::of(&fb, "time"), 0.35));
+            assert!(r.set_u32(&Slot::of(&fb, "frame"), 4));
+        }
+        let mut j = fb.decode(&base);
+        j["playing"] = json!(false);
+        j["time"] = json!(0.35_f32);
+        j["frame"] = json!(4);
+        let via_json = fb.encode(Some(&base), Some(&j)).unwrap();
+        assert_eq!(via_mut, via_json, "og.Flipbook packed bytes differ");
+
+        // og.VfxEnded
+        let ended = decl_layout("og.VfxEnded");
+        let base = ended.encode(None, None).unwrap();
+        let mut via_mut = base.clone();
+        {
+            let mut r = RowMut::new(&ended, &mut via_mut);
+            assert!(r.set_u64(&Slot::of(&ended, "entity"), 12345));
+            assert!(r.set_u64(&Slot::of(&ended, "asset"), (0x7d_u64 << 32) | 3));
+        }
+        let via_json = ended
+            .encode(
+                None,
+                Some(&json!({ "entity": 12345, "asset": (0x7d_u64 << 32) | 3 })),
+            )
+            .unwrap();
+        assert_eq!(via_mut, via_json, "og.VfxEnded packed bytes differ");
     }
 }

@@ -729,7 +729,9 @@ impl RgbColorInput {
     pub fn source(&self) -> Option<og_render_data::ColorSource> {
         match self {
             RgbColorInput::Rgb(_) => None,
-            RgbColorInput::Source(src) => ColorInput::Source(ColorSourceInput::from_ref(src)).source(),
+            RgbColorInput::Source(src) => {
+                ColorInput::Source(ColorSourceInput::from_ref(src)).source()
+            }
         }
     }
 

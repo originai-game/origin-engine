@@ -209,7 +209,11 @@ impl ParticleRenderer {
                 (&run.sys, run.key, run.emitter, run.layers, run.history);
             // Duplicate system ids in one frame keep their first entry so the
             // same GPU slab is never simulated twice in one wave.
-            if self.systems.get(&sys.id).is_some_and(|s| s.seen == self.frame) {
+            if self
+                .systems
+                .get(&sys.id)
+                .is_some_and(|s| s.seen == self.frame)
+            {
                 continue;
             }
             e.validate()

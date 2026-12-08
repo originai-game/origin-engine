@@ -28,11 +28,8 @@ pub fn element_id_pass(instance: u64, element: usize, pass: u64) -> u64 {
     if pass == 0 {
         element_id(instance, element)
     } else {
-        splitmix(
-            instance
-                ^ ((element as u64 + 1) << 52)
-                ^ pass.wrapping_mul(0x9e37_79b9_7f4a_7c15),
-        ) & !(1 << 63)
+        splitmix(instance ^ ((element as u64 + 1) << 52) ^ pass.wrapping_mul(0x9e37_79b9_7f4a_7c15))
+            & !(1 << 63)
     }
 }
 
@@ -1330,13 +1327,18 @@ mod tests {
         assert_eq!(d0.len(), 1);
         assert_eq!(d1.len(), 1);
         assert_eq!(d0[0].id, d1[0].id);
-        let (VfxDrawKind::Emitter { start_tick: s0, .. }, VfxDrawKind::Emitter { start_tick: s1, .. }) =
-            (d0[0].kind, d1[0].kind)
+        let (
+            VfxDrawKind::Emitter { start_tick: s0, .. },
+            VfxDrawKind::Emitter { start_tick: s1, .. },
+        ) = (d0[0].kind, d1[0].kind)
         else {
             panic!("expected emitter draws");
         };
         assert_eq!(s0, 100);
-        assert_eq!(s1, 100, "continuous looping emitter must not reset start_tick on wrap");
+        assert_eq!(
+            s1, 100,
+            "continuous looping emitter must not reset start_tick on wrap"
+        );
     }
 
     #[test]
@@ -1357,12 +1359,20 @@ mod tests {
         };
         // Right after wrap (t=0.1 < at=0.2), previous pass (pass 0) must still be emitted so its particles live out.
         let d_gap = vfx.draws_at(&inst(), 1.1, 100, 60.0, None);
-        assert_eq!(d_gap.len(), 1, "previous pass must not be evicted before particles die");
+        assert_eq!(
+            d_gap.len(),
+            1,
+            "previous pass must not be evicted before particles die"
+        );
         assert_eq!(d_gap[0].id, element_id(42, 0));
 
         // Once new pass starts (t=0.25), both draining pass 0 and active pass 1 exist with distinct ids.
         let d_both = vfx.draws_at(&inst(), 1.25, 100, 60.0, None);
-        assert_eq!(d_both.len(), 2, "draining pass 0 and new pass 1 should coexist");
+        assert_eq!(
+            d_both.len(),
+            2,
+            "draining pass 0 and new pass 1 should coexist"
+        );
         assert_ne!(d_both[0].id, d_both[1].id);
     }
 
@@ -1390,7 +1400,11 @@ mod tests {
         let d0 = vfx.draws_at(&inst(), 0.5, 100, 60.0, None);
         let d1 = vfx.draws_at(&inst(), 1.1, 100, 60.0, None);
         assert_eq!(d0.len(), 1);
-        assert_eq!(d1.len(), 2, "previous trail fades out while new cycle starts a fresh trail");
+        assert_eq!(
+            d1.len(),
+            2,
+            "previous trail fades out while new cycle starts a fresh trail"
+        );
         assert_ne!(d1[0].id, d1[1].id);
     }
 
@@ -1424,7 +1438,10 @@ mod tests {
         else {
             panic!("expected trail draws");
         };
-        assert!((p0 - p1).length() < 1e-5, "stopped trail drifted from {p0} to {p1}");
+        assert!(
+            (p0 - p1).length() < 1e-5,
+            "stopped trail drifted from {p0} to {p1}"
+        );
     }
 
     #[test]
@@ -1453,9 +1470,18 @@ mod tests {
             looping: false,
             sustain: Some([0.5, 1.5]),
             events: vec![
-                VfxEventKey { time: 0.25, name: "intro".into() },
-                VfxEventKey { time: 1.0, name: "pulse".into() },
-                VfxEventKey { time: 1.75, name: "outro".into() },
+                VfxEventKey {
+                    time: 0.25,
+                    name: "intro".into(),
+                },
+                VfxEventKey {
+                    time: 1.0,
+                    name: "pulse".into(),
+                },
+                VfxEventKey {
+                    time: 1.75,
+                    name: "outro".into(),
+                },
             ],
             params: Vec::new(),
             elements: vec![intro_glow, cont_emitter, outro_glow],
@@ -1468,9 +1494,22 @@ mod tests {
         // Continuous emitter across 3 sustain wraps keeps constant start_tick = 100.
         for t in [0.25, 0.8, 1.8, 2.8] {
             let draws = vfx.draws_at(&inst(), t, 100, 60.0, None);
-            let em = draws.iter().find(|d| d.element == 1).expect("emitter active");
-            assert!(matches!(em.kind, VfxDrawKind::Emitter { start_tick: 100, stop_tick: None, .. }));
-            assert!(!draws.iter().any(|d| d.element == 2), "outro must not draw while sustaining at t={t}");
+            let em = draws
+                .iter()
+                .find(|d| d.element == 1)
+                .expect("emitter active");
+            assert!(matches!(
+                em.kind,
+                VfxDrawKind::Emitter {
+                    start_tick: 100,
+                    stop_tick: None,
+                    ..
+                }
+            ));
+            assert!(
+                !draws.iter().any(|d| d.element == 2),
+                "outro must not draw while sustaining at t={t}"
+            );
         }
 
         // Step tick-by-tick through intro (0..0.5), 2 sustain wraps (0.5..2.7), release at 2.7, outro (2.7..3.3).
@@ -1509,8 +1548,14 @@ mod tests {
                 }
             }
         }
-        assert!(early.is_empty(), "early stop at 0.2 before intro event 0.25 should fire nothing, got {early:?}");
+        assert!(
+            early.is_empty(),
+            "early stop at 0.2 before intro event 0.25 should fire nothing, got {early:?}"
+        );
         let after_early = vfx.draws_at(&inst(), 0.6, 100, 60.0, Some(0.2));
-        assert!(!after_early.iter().any(|d| d.element == 2), "early stop must never draw outro");
+        assert!(
+            !after_early.iter().any(|d| d.element == 2),
+            "early stop must never draw outro"
+        );
     }
 }

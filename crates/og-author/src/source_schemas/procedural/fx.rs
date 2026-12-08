@@ -28,7 +28,9 @@ fn curve_eased(keys: &[[f32; 2]], ease: Option<&Ease>) -> Result<render::Curve, 
     }
     if matches!(ease, Ease::Hold) {
         if keys.len() > 4 {
-            return Err("a `hold` curve accepts at most 4 keyframes (step edges fit within 8 keys)".into());
+            return Err(
+                "a `hold` curve accepts at most 4 keyframes (step edges fit within 8 keys)".into(),
+            );
         }
         let mut baked = Vec::with_capacity(keys.len() * 2);
         for (idx, &[t, v]) in keys.iter().enumerate() {

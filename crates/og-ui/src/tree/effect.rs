@@ -974,10 +974,12 @@ mod tests {
 
     #[test]
     fn undrawn_all_reports_every_unsupported_element_and_emitter_feature() {
-        let mut em = ParticleEmitter::default();
-        em.wind = 0.5;
-        em.force_fields = 0.25;
-        em.look = Some(FxLook::Subtract);
+        let em = ParticleEmitter {
+            wind: 0.5,
+            force_fields: 0.25,
+            look: Some(FxLook::Subtract),
+            ..Default::default()
+        };
         let mk = |kind| VfxElement {
             at: 0.0,
             life: 0.5,
@@ -1038,7 +1040,14 @@ mod tests {
         assert_eq!(src.undrawn(), Some("mesh"));
         assert_eq!(
             src.undrawn_all(),
-            vec!["mesh", "beam", "wind", "forceFields", "look subtract", "light"]
+            vec![
+                "mesh",
+                "beam",
+                "wind",
+                "forceFields",
+                "look subtract",
+                "light"
+            ]
         );
     }
 }

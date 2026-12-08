@@ -992,8 +992,9 @@ pub(crate) fn contract(
                         }
                         let bytes = match look::builtin(p) {
                             Some((_, b)) => b.to_vec(),
-                            None => std::fs::read(assets_dir.join(crate::runtime::asset_id(p)))
-                                .ok()?,
+                            None => {
+                                std::fs::read(assets_dir.join(crate::runtime::asset_id(p))).ok()?
+                            }
                         };
                         crate::look::parse_palette(p, &String::from_utf8_lossy(&bytes)).ok()
                     };

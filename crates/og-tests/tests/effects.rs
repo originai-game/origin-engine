@@ -259,7 +259,10 @@ fn hooked_vfx_survives_scene_switch_and_samples_toggle_and_non_uniform_effect_me
         .iter()
         .filter(|p| p[0] > 180 && p[2] < 80)
         .count();
-    assert!(red_a > 50, "expected red hooked effect in scene A, got {red_a}");
+    assert!(
+        red_a > 50,
+        "expected red hooked effect in scene A, got {red_a}"
+    );
 
     // Toggle MSAA samples 4 -> 1 -> 4 to exercise forget_lit_pipelines() hook invalidation.
     scene_a.frame.quality.msaa_samples = 1;
@@ -298,9 +301,7 @@ fn hooked_vfx_survives_scene_switch_and_samples_toggle_and_non_uniform_effect_me
         tick: 11,
     });
     assert!(
-        renderer
-            .render(&scene_b, &RenderTarget::Offscreen)
-            .is_err(),
+        renderer.render(&scene_b, &RenderTarget::Offscreen).is_err(),
         "invalid trail style handle should return Err"
     );
     scene_b.effects.trails.pop();

@@ -620,6 +620,7 @@ fn an_effect_sends_its_own_events_and_ends_each_part_alone() {
 }
 
 #[test]
+#[allow(clippy::disallowed_methods)]
 fn og_vfx_tick_throughput_benchmark() {
     let (seen, drawn) = (Seen::default(), Drawn::default());
     let engine = watched(&seen, &drawn);
@@ -654,7 +655,9 @@ fn apply_look_updates_existing_and_newly_loaded_vfx_colors() {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(
             p,
-            format!("import {{file,ref}} from '@origingame/engine/author';\nexport default {body};\n"),
+            format!(
+                "import {{file,ref}} from '@origingame/engine/author';\nexport default {body};\n"
+            ),
         )
         .unwrap();
     };
@@ -705,17 +708,8 @@ fn apply_look_updates_existing_and_newly_loaded_vfx_colors() {
                 .iter()
                 .filter_map(|p| scene.emitter(p.emitter).map(|e| e.color))
                 .collect();
-            s.effect_colors = scene
-                .effect_materials()
-                .iter()
-                .map(|m| m.color)
-                .collect();
-            s.light_colors = scene
-                .lighting
-                .lights
-                .iter()
-                .map(|l| l.color)
-                .collect();
+            s.effect_colors = scene.effect_materials().iter().map(|m| m.color).collect();
+            s.light_colors = scene.lighting.lights.iter().map(|l| l.color).collect();
             Ok(())
         }
         fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<og_render::RgbaImage> {
@@ -836,7 +830,9 @@ fn sustain_inline_bone_and_ribbon_effect_parity() {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(
             p,
-            format!("import {{file,ref}} from '@origingame/engine/author';\nexport default {body};\n"),
+            format!(
+                "import {{file,ref}} from '@origingame/engine/author';\nexport default {body};\n"
+            ),
         )
         .unwrap();
     };
@@ -933,7 +929,9 @@ fn sustain_inline_bone_and_ribbon_effect_parity() {
     assert!(
         og_vfx_spawn(
             engine,
-            Some(&wire(json!({ "asset": channel, "parent": parent, "bone": "Hand_R", "node": 0 }))),
+            Some(&wire(
+                json!({ "asset": channel, "parent": parent, "bone": "Hand_R", "node": 0 })
+            )),
         )
         .is_err()
     );
@@ -942,7 +940,10 @@ fn sustain_inline_bone_and_ribbon_effect_parity() {
     let e = og_vfx_spawn(engine, Some(&wire(json!({ "asset": channel })))).unwrap() as f64;
     // Play intro (0..0.3) + ~2 sustain passes (~1.5s = 90 ticks).
     ticks(engine, 90);
-    assert!(og_world_alive(engine, e), "sustaining VFX must stay alive until stopped");
+    assert!(
+        og_world_alive(engine, e),
+        "sustaining VFX must stay alive until stopped"
+    );
     {
         let s = snap.borrow();
         assert_eq!(s.particles, 1, "inline emitter must run");
@@ -967,7 +968,10 @@ fn sustain_inline_bone_and_ribbon_effect_parity() {
     .unwrap();
     // Run 65 more ticks: outro (0.6s = 36 ticks) + trail tail (0.4s = 24 ticks) + 1 tick for WatchEnd to read og.VfxEnded.
     ticks(engine, 65);
-    assert!(!og_world_alive(engine, e), "released sustain VFX must end after outro");
+    assert!(
+        !og_world_alive(engine, e),
+        "released sustain VFX must end after outro"
+    );
     let names: Vec<String> = seen.borrow().iter().map(|s| s.1.clone()).collect();
     assert_eq!(
         names,

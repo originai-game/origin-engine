@@ -349,7 +349,9 @@ fn look_and_mood_colors_resolve_at_cook_and_recook_on_change() {
         .unwrap();
     let has_cyan = tex
         .rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .any(|p| p[3] > 200 && p[0] < 100 && p[1] > 200 && p[2] > 200);
     assert!(
         has_cyan,
@@ -403,7 +405,10 @@ fn look_and_mood_colors_resolve_at_cook_and_recook_on_change() {
     match &combo.elements[1].kind {
         og_bundle::vfx::VfxKind::Glow { color, .. } => {
             assert!(
-                color[0] < 0.1 && color[1] > 0.8 && color[2] > 0.9 && (color[3] - 0.75).abs() < 1e-4,
+                color[0] < 0.1
+                    && color[1] > 0.8
+                    && color[2] > 0.9
+                    && (color[3] - 0.75).abs() < 1e-4,
                 "glow color should resolve to cyan outline with alpha 0.75, got {:?}",
                 color
             );
@@ -431,7 +436,9 @@ fn look_and_mood_colors_resolve_at_cook_and_recook_on_change() {
         .unwrap();
     let has_magenta = tex2
         .rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .any(|p| p[3] > 200 && p[0] > 200 && p[1] < 40 && p[2] > 120);
     assert!(
         has_magenta,
@@ -622,7 +629,10 @@ fn inline_vfx_nodes_curve_easing_and_effect_shader_validation() {
     let bad_lit = og_cook::cook_project(root, &opts);
     let err = match bad_lit {
         Ok(rep) => {
-            assert!(!rep.ok(), "lit-only shader attached to effect must fail cook");
+            assert!(
+                !rep.ok(),
+                "lit-only shader attached to effect must fail cook"
+            );
             format!("{:?}", rep.errors())
         }
         Err(e) => e.to_string(),
@@ -650,7 +660,10 @@ fn inline_vfx_nodes_curve_easing_and_effect_shader_validation() {
     let bad_mode = og_cook::cook_project(root, &opts);
     let err2 = match bad_mode {
         Ok(rep) => {
-            assert!(!rep.ok(), "sprite-mode shader attached to effect must fail cook");
+            assert!(
+                !rep.ok(),
+                "sprite-mode shader attached to effect must fail cook"
+            );
             format!("{:?}", rep.errors())
         }
         Err(e) => e.to_string(),

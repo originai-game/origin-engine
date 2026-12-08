@@ -504,10 +504,7 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
             )?;
         } else if let Some(bone) = d.bone.as_deref() {
             if bone.is_empty() || bone.len() > 64 {
-                return Err(format!(
-                    "desc.bone '{}' must be 1..=64 UTF-8 bytes",
-                    bone
-                ));
+                return Err(format!("desc.bone '{}' must be 1..=64 UTF-8 bytes", bone));
             }
             let b = crate::host::wire::encode_value(&WireValue::from(json!({ "bone": bone })));
             crate::host::api::og_world_insert(

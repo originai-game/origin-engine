@@ -178,11 +178,7 @@ pub(crate) fn collect_facts(
             looping,
             sustain: None,
             element_count: sheet.frames.len(),
-            event_count: sheet
-                .clips
-                .iter()
-                .map(|c| c.events.len())
-                .sum(),
+            event_count: sheet.clips.iter().map(|c| c.events.len()).sum(),
             param_count: 0,
             particle_slot_budget: 0,
             cpu_fallback_reasons: Vec::new(),
@@ -564,17 +560,11 @@ mod tests {
     use super::*;
 
     fn init_temp_project(name: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!(
-            "og-cli-vfx-inspect-{name}-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("og-cli-vfx-inspect-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(
-            root.join("og-project.json"),
-            r#"{"engine":"0.1.1"}"#,
-        )
-        .unwrap();
+        std::fs::write(root.join("og-project.json"), r#"{"engine":"0.1.1"}"#).unwrap();
         std::fs::write(
             root.join("project.ts"),
             "import {defineProject} from '@origingame/engine/author';\n\
