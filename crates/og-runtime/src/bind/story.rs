@@ -71,6 +71,9 @@ pub(crate) struct Rt {
     /// (records a bark's `when` or an objective's `where` reads, events
     /// objectives count).
     granted: std::collections::BTreeSet<String>,
+    /// og.story.say has asked for a shot: og.story's system is granted the
+    /// virtual cameras' records as for a loaded dialogue that names one.
+    say_shots: bool,
     /// Shots warned about as naming no virtual camera (not saved).
     unresolved: std::collections::BTreeSet<String>,
     /// Loaded bundle story files (`asset id -> output hash`) for hot reload.
@@ -465,7 +468,7 @@ pub(crate) fn attach(mount: crate::engine::Mount<'_>, world: &mut World) -> Resu
 fn needs(state: &ModuleState, engine_id: u32) -> Result<Vec<String>, String> {
     let (reads, events, shots) = {
         let rt = lock(state);
-        let shots = uses_shots(&rt.lib);
+        let shots = uses_shots(&rt.lib) || rt.say_shots;
         let (reads, events) = {
             let mut reads = Vec::new();
             let mut put = |x: &og_story::Expr| x.vars(&mut reads);

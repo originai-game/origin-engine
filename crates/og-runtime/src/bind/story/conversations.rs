@@ -64,7 +64,20 @@ pub(super) fn ensure_story(engine_id: u32, call: &str) -> Result<(), String> {
 pub fn og_story_say(world: u32, conversation: u32, desc: Option<&[u8]>) -> Result<u32, String> {
     let d: crate::host::wire::SayDesc = crate::host::wire::decode(desc, "desc")?;
     let cast = cast_of(&d.cast.to_json(), "SayDesc")?;
+    // A line in a shot: og.story's system moves the camera, so it is
+    // granted the virtual cameras' records as a loaded dialogue's shot
+    // grants them.
+    let shot = !d.shot.is_empty() && d.shot != "none";
+    if shot {
+        with(world, |rt| rt.say_shots = true);
+    }
     ensure_story(world, "og.story.say")?;
+    if shot && !with(world, |rt| rt.granted.contains(BRAIN)) {
+        return Err(format!(
+            "SayDesc.shot '{}': og.story is not yet granted {BRAIN}, which a system cannot do: say a line with a shot (or load a dialogue that has one) once in setup",
+            d.shot
+        ));
+    }
     let eng = engine(world)?;
     let voice_ticks = if d.voice.is_empty() {
         0

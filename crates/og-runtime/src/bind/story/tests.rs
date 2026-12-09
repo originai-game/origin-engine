@@ -290,18 +290,6 @@ fn a_shot_blends_over_the_seconds_the_game_set_and_the_counters_keep_them() {
     let camera = spawn(world, json!({ "name": "closeup" }));
     og_world_insert(world, camera as f64, "og.VirtualCamera".into(), None).unwrap();
     load_watch(world);
-    // A line's shot needs the brain: grant it as a dialogue with shots does.
-    {
-        let eng = engine(world).unwrap();
-        let mut w = eng.world().unwrap();
-        for name in [BRAIN, VCAM] {
-            crate::engine::lazy::ensure(&eng, &mut w, name).unwrap();
-        }
-        w.grant(SYSTEM, &[BRAIN, VCAM]).unwrap();
-        with(world, |rt| {
-            rt.granted.extend([BRAIN.to_string(), VCAM.to_string()]);
-        });
-    }
     // The game's own write of og.Story, as its resource handle makes it.
     {
         let eng = engine(world).unwrap();
