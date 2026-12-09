@@ -1,6 +1,6 @@
 import { file, procgen, ref } from "@origingame/engine/author";
 
-// The farm's layout, as src/art.ts's MAP that src/main.ts places props by
+// The farm's layout, as src/art.ts's MAP that src/farm.ts places props by
 // (content cannot import game code): the path's columns and rows, and each
 // plot's [x, y, width, height].
 const MAP = { w: 48, h: 30, pathX: [22, 23], pathY: [17, 18], plots: [[8, 5, 10, 8], [27, 5, 12, 8], [8, 21, 10, 6]] } as const;
