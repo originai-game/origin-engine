@@ -95,6 +95,7 @@ import { decodePng } from "./png.ts";
 import { readNativeUiFrame } from "./ui-frame.ts";
 import { nativePlatform, readFake } from "./platform.ts";
 import { httpServerHost } from "../server-http.ts";
+import type { ServerHost } from "../server-host.ts";
 import { Trace, unixMs, type TraceDocument } from "../trace.ts";
 import { iteratedSystems } from "../runtime/declare.ts";
 import { decodeWire, encodeWire } from "../runtime/wire.ts";
@@ -388,10 +389,33 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     if (!fake.ok) fail(`--platform-fake: ${fake.reason}`);
     const platform = nativePlatform(platformStore, fake.ok ? fake.value : {}, content);
     engine.attachPlatform(platform);
+    // The og.server calls handed to the game server and not yet answered.
+    let serverCalls = 0;
     if (serverUrl) {
-      const serverHost = httpServerHost(serverUrl, {
+      const http = httpServerHost(serverUrl, {
         ...(serverPlayer ? { player: serverPlayer } : {}),
       });
+      const serverHost: ServerHost = {
+        host: http.host,
+        get connected() {
+          return http.connected;
+        },
+        get player() {
+          return http.player;
+        },
+        get name() {
+          return http.name;
+        },
+        handle(calls, answer, link) {
+          serverCalls += calls.length;
+          http.handle(calls, (request, result) => {
+            serverCalls--;
+            answer(request, result);
+          }, link);
+        },
+        attach: (link) => http.attach?.(link),
+        close: () => http.close?.(),
+      };
       engine.attachServer(serverHost);
       cleanup.push(() => serverHost.close?.());
     }
@@ -912,6 +936,15 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         if (restartTick !== undefined && startWorld === null && ticksRun >= 1) startWorld = takeStart();
         if (restartTick !== undefined && restart === null && ticksRun >= restartTick) restart = checkRestart(ticksRun);
         if (control.signal && tick % 16 === 0) await sleep(0);
+        // An unpaced run waits for the game server as it waits for a file: a call made in a
+        // tick is answered before the next, so a script plays the same on any machine.
+        if (serverCalls > 0 && !(realtime || listening !== undefined || watchFile || room !== undefined || shared !== undefined)) {
+          const giveUp = performance.now() + 30_000;
+          while (serverCalls > 0) {
+            if (performance.now() > giveUp) fail(`--server: ${serverCalls} og.server call(s) unanswered after 30 s (tick ${tick})`);
+            await sleep(1);
+          }
+        }
         if (answer.quit) {
           quit = true;
           break;

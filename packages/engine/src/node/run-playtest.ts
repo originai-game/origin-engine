@@ -259,9 +259,11 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
     }
     return summary;
   };
+  // Awaited, never spawnSync: the playtest's game server answers the run from this process while it plays.
   const spawn = async (c: string[], what: string): Promise<Summary | null> => {
-    const r = Bun.spawnSync(c, { env, stdout: "pipe", stderr: "pipe" });
-    return summarise(r.exitCode, new TextDecoder().decode(r.stdout), new TextDecoder().decode(r.stderr), what);
+    const p = Bun.spawn(c, { env, stdout: "pipe", stderr: "pipe" });
+    const [code, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    return summarise(code, stdout, stderr, what);
   };
   /**
    * PlaytestDesc.require over every process of the playtest (the script, its `then` steps, the
