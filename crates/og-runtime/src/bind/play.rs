@@ -178,7 +178,8 @@ pub(crate) fn with_state_mut<R>(
 
 fn ensure_block_on_world(world: &mut World, module: &ModuleState) -> og_core::Result<()> {
     if !module.attached.load(Ordering::Acquire) {
-        match world.add_state_block(SYSTEM, Box::new(Block(module.state.clone()))) {
+        let block = Block(module.state.clone(), module.attached.clone());
+        match world.add_state_block(SYSTEM, Box::new(block)) {
             Ok(()) => module.attached.store(true, Ordering::Release),
             Err(e) if e.reason().contains("already added") => {
                 module.attached.store(true, Ordering::Release);
@@ -204,7 +205,7 @@ fn ensure_block(eng: &Engine, world_id: u32) {
         // SAFETY: The frame is published while its system runs.
         unsafe { f.ctx() }.defer(move |w| {
             if !attached.load(Ordering::Acquire) {
-                match w.add_state_block(SYSTEM, Box::new(Block(state))) {
+                match w.add_state_block(SYSTEM, Box::new(Block(state, attached.clone()))) {
                     Ok(()) => attached.store(true, Ordering::Release),
                     Err(e) if e.reason().contains("already added") => {
                         attached.store(true, Ordering::Release);
@@ -639,11 +640,23 @@ fn run(
 }
 
 /// The `og.play` state block: swings, tags, attributes, smart objects, tickets, surfaces, facts.
-struct Block(Shared);
+/// With the module's `attached`, which it clears when the world drops it (a
+/// restore to before its first use), so the next use adds it again.
+struct Block(Shared, Arc<AtomicBool>);
+
+impl Drop for Block {
+    fn drop(&mut self) {
+        self.1.store(false, Ordering::Release);
+    }
+}
 
 impl StateBlock for Block {
     fn scope(&self) -> og_core::StateScope {
         og_core::StateScope::Sim
+    }
+
+    fn lazy(&self) -> bool {
+        true
     }
 
     fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
@@ -803,7 +816,7 @@ pub fn og_play_candidates(world: u32, desc: Option<&[u8]>) -> Result<Vec<wire::C
         Some(f) => At::System(unsafe { f.ctx() }),
         None => At::World(eng.world_ref()?),
     };
-    let points = at
+    let mut points = at
         .entities(&d.with)?
         .into_iter()
         .map(|e| Ok((e.to_bits(), at.position(e)?)))
@@ -814,23 +827,26 @@ pub fn og_play_candidates(world: u32, desc: Option<&[u8]>) -> Result<Vec<wire::C
         range: d.range,
         cone: d.cone,
     };
-    let query = if d.sight {
-        let physics = eng
-            .state
-            .borrow()
-            .physics
-            .clone()
-            .ok_or("this engine has no physics")?;
-        Some(
+    let physics = eng.state.borrow().physics.clone();
+    if d.sight && physics.is_none() {
+        return Err("this engine has no physics".into());
+    }
+    let query = match &physics {
+        Some(physics) => Some(
             match &at {
                 At::System(_) => physics.tick_query(),
                 At::World(w) => physics.query(w),
             }
             .map_err(|e| e.reason().to_string())?,
-        )
-    } else {
-        None
+        ),
+        None => None,
     };
+    // One point judges each entity for range, cone and sight alike: the
+    // centre of its colliders' bounds, else its origin.
+    if let Some(q) = &query {
+        q.collider_centres(&mut points)
+            .map_err(|e| e.reason().to_string())?;
+    }
     let filter = QueryFilter {
         mask: d.filter.mask,
         include_sensors: d.filter.include_sensors,
@@ -841,7 +857,9 @@ pub fn og_play_candidates(world: u32, desc: Option<&[u8]>) -> Result<Vec<wire::C
         kind_flags: d.filter.kind_flags,
     };
     let sight = |entity: u64, to: Vec3| -> bool {
-        let Some(q) = &query else { return true };
+        let Some(q) = query.as_ref().filter(|_| d.sight) else {
+            return true;
+        };
         let dir = to - from;
         let distance = dir.length();
         if distance <= 0.0 {

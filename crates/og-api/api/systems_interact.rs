@@ -15,7 +15,7 @@ pub enum InteractRule {
 #[og::column(array = Uint32Array, stride = 1, value = InteractRule)]
 pub struct InteractRule;
 
-/// Something an og.Interactor can focus and use: found by og.play.candidates at its entity's position. With `holdTicks` the action must be held on it that long (a door to force, a body to search); released sooner, nothing happens.
+/// Something an og.Interactor can focus and use: found by og.play.candidates at the centre of its colliders, else at its entity's position. With `holdTicks` the action must be held on it that long (a door to force, a body to search); released sooner, nothing happens.
 #[og::aliases(
     "usable, interaction target, use prompt target, press E to interact, pickup, Unity interactable, Godot interactable area"
 )]

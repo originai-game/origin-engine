@@ -169,17 +169,17 @@ pub struct CandidatesDesc {
 pub struct Candidate {
     /// The entity.
     pub entity: Entity,
-    /// From the point to its world position.
+    /// From the point looked from to the point it is judged by.
     #[og::unit(m)]
     pub distance: f32,
-    /// Between the forward direction and the direction to it, 0 to π.
+    /// Between the forward direction and the direction to the point it is judged by, 0 to π.
     #[og::unit(rad)]
     pub angle: f32,
     /// No collider of the filter stands in between (true when sight was not asked).
     pub visible: bool,
 }
 
-/// Every entity carrying a component within a range and a cone of a point, nearest first (equal distances in entity order), with its distance, angle and whether it is in sight: what an interaction prompt, a lock-on or an aim assist picks from by its own rule. Inside a system it sees the colliders as castRay does.
+/// Every entity carrying a component within a range and a cone of a point, nearest first (equal distances in entity order), with its distance, angle and whether it is in sight: what an interaction prompt, a lock-on or an aim assist picks from by its own rule. Each entity is judged by one point for range, cone and sight alike: the centre of the world bounds of its own colliders (a door leaf's middle, not its hinge), else its world position. Inside a system it sees the colliders as castRay does.
 #[og::aliases(
     "nearby entities, targets in range, lock-on candidates, interactables in view, find in cone, Unity OverlapSphere then filter"
 )]
