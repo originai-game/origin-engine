@@ -316,6 +316,22 @@ impl<'a> RowMut<'a> {
     }
 
     #[inline]
+    pub fn set_num<K: Key + ?Sized>(&mut self, key: &K, v: f64) -> bool {
+        let Some((f, b)) = self.cell_mut(key) else {
+            return false;
+        };
+        match f.kind {
+            Kind::F32 => b[..4].copy_from_slice(&(v as f32).to_le_bytes()),
+            Kind::F64 => b[..8].copy_from_slice(&v.to_le_bytes()),
+            Kind::I32 => b[..4].copy_from_slice(&(v as i32).to_le_bytes()),
+            Kind::U32 => b[..4].copy_from_slice(&(v as u32).to_le_bytes()),
+            k if k.is_handle() => b[..8].copy_from_slice(&(v as u64).to_le_bytes()),
+            _ => return false,
+        }
+        true
+    }
+
+    #[inline]
     pub fn set_quat<K: Key + ?Sized>(&mut self, key: &K, v: [f32; 4]) -> bool {
         let Some((f, b)) = self.cell_mut(key) else {
             return false;

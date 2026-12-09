@@ -217,6 +217,10 @@ pub fn og_server_info(world: u32) -> ServerInfo {
     })
 }
 
+pub(crate) fn has_outbox(engine_id: u32) -> bool {
+    with(engine_id, |s| !s.outbox.is_empty())
+}
+
 pub fn og_server_take(engine_id: u32) -> Vec<ServerHostCall> {
     with(engine_id, |s| {
         let ids = std::mem::take(&mut s.outbox);

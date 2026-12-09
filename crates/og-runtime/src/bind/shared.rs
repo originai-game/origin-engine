@@ -222,6 +222,10 @@ impl Session {
 
 // ── the host's side ──────────────────────────────────────────────────────
 
+pub(crate) fn has_outbox(engine: u32) -> bool {
+    with(engine, |s| !s.outbox.is_empty())
+}
+
 /// `og_shared_take`: the ops since the last call, oldest first.
 pub fn og_shared_take(engine: u32) -> Vec<SharedHostOp> {
     with(engine, |s| std::mem::take(&mut s.outbox).into())

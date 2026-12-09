@@ -4,7 +4,6 @@ use super::{LAST_TICK, PENDING, World};
 use crate::reactive::{HookEvent, Slot};
 use crate::registry::SchemaId;
 use crate::schedule::{Command, System, SystemContext, SystemDesc, SystemInfo};
-use crate::storage::Archetype;
 use og_core::{Error, ErrorKind, Result, Time, TimeScale};
 
 impl World {
@@ -259,18 +258,48 @@ impl World {
         required.to_vec()
     }
 
-    fn match_counts(&self, system: &System) -> Vec<usize> {
-        system
-            .queries
-            .iter()
-            .map(|q| {
-                self.archetypes
+    fn sync_plans_and_counts(&mut self, i: usize) {
+        let structural = self.structural;
+        let restores = self.restores;
+        let total = self.archetypes.len();
+        let need_counts = self.systems[i].matched_at != Some(structural);
+        let plans_len = self.systems[i].query_plans.len();
+        for q_idx in 0..plans_len {
+            let (need_reset, start) = {
+                let plan = &self.systems[i].query_plans[q_idx];
+                let reset = plan.restore_epoch != restores || plan.scanned_archetypes > total;
+                (reset, if reset { 0 } else { plan.scanned_archetypes })
+            };
+            if need_reset {
+                let plan = &mut self.systems[i].query_plans[q_idx];
+                plan.matched.clear();
+                plan.scanned_archetypes = 0;
+                plan.restore_epoch = restores;
+            }
+            if start < total {
+                let access = self.systems[i].query_plans[q_idx].access.clone();
+                let mut added = Vec::new();
+                for idx in start..total {
+                    if access.matches(&self.archetypes[idx]) {
+                        added.push(idx);
+                    }
+                }
+                let plan = &mut self.systems[i].query_plans[q_idx];
+                plan.matched.extend(added);
+                plan.scanned_archetypes = total;
+            }
+            if need_counts {
+                let count: usize = self.systems[i].query_plans[q_idx]
+                    .matched
                     .iter()
-                    .filter(|a| q.matches(a))
-                    .map(Archetype::len)
-                    .sum()
-            })
-            .collect()
+                    .map(|&idx| self.archetypes[idx].len())
+                    .sum();
+                self.systems[i].matched[q_idx] = count;
+            }
+        }
+        if need_counts {
+            self.systems[i].matched_at = Some(structural);
+        }
     }
 
     /// Runs one fixed tick: delivers pending events, runs every system in
@@ -288,7 +317,8 @@ impl World {
         if resumed.is_none() {
             for queue in &mut self.events {
                 let queue = queue.get_mut();
-                queue.current = std::mem::take(&mut queue.pending);
+                std::mem::swap(&mut queue.current, &mut queue.pending);
+                queue.pending.clear();
             }
             self.begin_tick_changes();
             self.begin_transitions();
@@ -348,13 +378,9 @@ impl World {
             if !holds {
                 continue;
             }
-            // Archetype sizes change only with a structural change: the
-            // counts of a tick without one are the last tick's.
-            if self.systems[i].matched_at != Some(self.structural) {
-                let matched = self.match_counts(&self.systems[i]);
-                self.systems[i].matched = matched;
-                self.systems[i].matched_at = Some(self.structural);
-            }
+            // Sync incremental query plans and update archetype counts only when
+            // structure or archetype count changed.
+            self.sync_plans_and_counts(i);
             if self.systems[i].matched.iter().any(|&n| n > 0) {
                 self.systems[i].ever_matched = true;
             }

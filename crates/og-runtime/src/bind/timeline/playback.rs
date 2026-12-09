@@ -617,9 +617,10 @@ fn path_system(ctx: &mut SystemContext<'_>, engine_id: u32, r: &Rec) -> og_core:
     for a in ctx.query(0)? {
         rows.extend_from_slice(a.entities());
     }
+    let mut fb = Vec::new();
+    let mut tb = Vec::new();
     for e in rows {
-        let fb = ctx.get_bytes(e, r.follower.0)?;
-        let mut f = r.follower.1.decode(&fb);
+        ctx.get_bytes_into(e, r.follower.0, &mut fb)?;
         let row = r
             .follower
             .1
@@ -653,21 +654,26 @@ fn path_system(ctx: &mut SystemContext<'_>, engine_id: u32, r: &Rec) -> og_core:
         let s = p.sample(if len > 0.0 { d / len } else { 0.0 });
         let offset = row.offset;
         let align = row.align;
-        let tb = ctx.get_bytes(e, r.transform.0)?;
-        let mut t = r.transform.1.decode(&tb);
-        let pos = if align {
-            let (m, q) = facing(&s);
-            t["quaternion"] = jq(q);
-            s.position + m * offset
-        } else {
-            s.position + offset
+        ctx.get_bytes_into(e, r.transform.0, &mut tb)?;
+        let pos = {
+            let mut t = crate::host::codec::RowMut::new(&r.transform.1, &mut tb);
+            let pos = if align {
+                let (m, q) = facing(&s);
+                t.set_quat("quaternion", [q.x, q.y, q.z, q.w]);
+                s.position + m * offset
+            } else {
+                s.position + offset
+            };
+            t.set_vec3("position", [pos.x, pos.y, pos.z]);
+            pos
         };
-        t["position"] = jv3(pos);
-        f["distance"] = json!(d);
-        f["finished"] = json!(finished);
-        let tb = r.transform.1.encode(Some(&tb), Some(&t)).map_err(invalid)?;
+        let _ = pos;
+        {
+            let mut f = crate::host::codec::RowMut::new(&r.follower.1, &mut fb);
+            f.set_num("distance", f64::from(d));
+            f.set_bool("finished", finished);
+        }
         ctx.set_bytes(e, r.transform.0, &tb)?;
-        let fb = r.follower.1.encode(Some(&fb), Some(&f)).map_err(invalid)?;
         ctx.set_bytes(e, r.follower.0, &fb)?;
     }
     Ok(())

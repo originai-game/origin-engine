@@ -264,6 +264,8 @@ pub(crate) struct Engine {
     pub assertions: Rc<RefCell<og_probe::assertions::Assertions>>,
     /// Each runtime module's state on this engine.
     pub modules: super::Modules,
+    /// Reusable ActiveViewTable capacity across system calls.
+    pub view_pool: RefCell<crate::data_plane::views::ActiveViewTable>,
 }
 
 /// Thread-local reborrow scope derived from a live `&mut World` or `&World`
@@ -621,7 +623,11 @@ pub(super) fn run_system(
     let callback = eng.state.borrow().systems[index].callback;
     let time = ctx.time();
     let tick = time.tick as u32;
-    let mut active_views = crate::data_plane::views::ActiveViewTable::new();
+    let mut active_views = eng
+        .view_pool
+        .try_borrow_mut()
+        .map(|mut p| std::mem::take(&mut *p))
+        .unwrap_or_default();
     active_views.begin_frame();
     let matched = active_views.populate_query(0, ctx)?;
     let query = HANDLES.with(|t| {
@@ -650,7 +656,7 @@ pub(super) fn run_system(
         };
         t.frame_queries.push((engine_id, rec))
     });
-    // Time is the callback's typed payload; shared memory holds only query metadata.
+    // Time is the callback's typed payload; shared memory holds FrameHeader scalars + query metadata.
     let scale = ctx.time_scale();
     let [scale, hit_stop_ticks, scaled_dt, scaled_elapsed] = super::feel::time_numbers(
         &eng.time_read,
@@ -659,14 +665,8 @@ pub(super) fn run_system(
         scale.seconds(&time),
         scale.elapsed,
     );
-    let time_scale = og_api::wire::SystemTimeScale {
-        scale,
-        hit_stop_ticks,
-        scaled_dt,
-        scaled_elapsed,
-    };
     api::describe_query(query, 0);
-    // Publish Seam 2/3 FrameHeader scalars + 32B local Mulberry32 RngSlot before TS dispatch.
+    // Publish Seam 2/3 FrameHeader scalars + SystemTimeScale + 32B local Mulberry32 RngSlot before TS dispatch.
     let rng_writable = {
         let st = eng.state.borrow();
         st.systems[index]
@@ -674,15 +674,16 @@ pub(super) fn run_system(
             .iter()
             .any(|w| w == og_core::Rng::NAME)
     };
-    crate::data_plane::frame_header::publish_tick_state(
-        time.tick,
-        time.elapsed(),
-        time.seconds(1),
-        scale,
-        crate::engine::layout_epoch(),
-        time.tick as u32,
-    );
     crate::data_plane::frame_header::update(|h| {
+        h.world_tick = time.tick;
+        h.sim_time_sec = time.elapsed();
+        h.dt_sec = time.seconds(1);
+        h.time_scale = scale;
+        h.layout_epoch = crate::engine::layout_epoch();
+        h.world_change_rev = time.tick as u32;
+        h.hit_stop_ticks = hit_stop_ticks as u32;
+        h.scaled_dt = scaled_dt;
+        h.scaled_elapsed = scaled_elapsed;
         h.dispatch_kind = og_api::shared_layout::FRAME_DISPATCH_SYSTEM;
         h.system_id = index as u32;
         h.reply_status = 0;
@@ -720,7 +721,11 @@ pub(super) fn run_system(
                     });
                 }
                 invalidate(QUEUED.with(|q| q.replace(false)));
-                self.frame.views.borrow_mut().end_frame();
+                let mut views = self.frame.views.borrow_mut();
+                views.end_frame();
+                if let Ok(mut pool) = self.eng.view_pool.try_borrow_mut() {
+                    *pool = std::mem::take(&mut *views);
+                }
             }
         }
     }
@@ -745,7 +750,7 @@ pub(super) fn run_system(
             tick: tick as f64,
             dt: time.seconds(1),
             elapsed: time.elapsed(),
-            payload: og_api::wire::encode_value(&time_scale),
+            payload: Vec::new(),
         }),
         None => Err("no dispatcher is installed (og_host_set_dispatcher)".into()),
     };
@@ -763,7 +768,13 @@ pub(super) fn run_system(
     invalidate(QUEUED.with(|q| q.replace(false)));
     // The borrows end with the system call, after the host has copied
     // writable views back (`invalidate`), even when `flush_res` errors.
-    frame.views.borrow_mut().end_frame();
+    {
+        let mut views = frame.views.borrow_mut();
+        views.end_frame();
+        if let Ok(mut pool) = eng.view_pool.try_borrow_mut() {
+            *pool = std::mem::take(&mut *views);
+        }
+    }
     guard.disarmed = true;
     drop(guard);
     flush_res?;
@@ -904,7 +915,9 @@ pub fn command(id: u32, action: &str, args: &[u8]) -> Result<(), String> {
             }
         };
     };
-    call(&eng, 1, handler, json!(words))
+    let res = call(&eng, 1, handler, json!(words))
         .map(|_| ())
-        .map_err(|e| format!("command '{action}': {e}"))
+        .map_err(|e| format!("command '{action}': {e}"));
+    super::tick::publish_pending_mask(&eng);
+    res
 }

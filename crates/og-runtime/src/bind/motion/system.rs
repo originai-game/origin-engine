@@ -130,31 +130,40 @@ pub(super) fn system(
         .and_then(|eng| eng.state.borrow().physics.clone());
     let query = physics.as_ref().and_then(|p| p.tick_query().ok());
     let mut goals = lock(state);
-    // Agents whose entity lost og.MotionAgent (or died): forgotten.
-    goals
-        .agents
-        .retain(|k, _| rows.iter().any(|e| e.to_bits() == *k));
+    // Agents whose entity lost og.MotionAgent (or died): forgotten in O(A).
+    if rows.len() <= 16 {
+        goals.agents.retain(|k, _| {
+            ctx.is_alive(Entity::from_bits(*k)) && rows.iter().any(|e| e.to_bits() == *k)
+        });
+    } else {
+        let live: og_core::IdMap<u64, ()> = rows.iter().map(|e| (e.to_bits(), ())).collect();
+        goals
+            .agents
+            .retain(|k, _| ctx.is_alive(Entity::from_bits(*k)) && live.contains_key(k));
+    }
+    let mut agent_buf = Vec::new();
+    let mut ctrl_buf = Vec::new();
+    let mut tf_buf = Vec::new();
     for e in rows {
         let Some(a) = goals.agents.get_mut(&e.to_bits()) else {
             continue;
         };
-        let mut s = Settings::of(&agent.1.read(&ctx.get_bytes(e, agent.0)?).map_err(invalid)?);
-        let cb = ctx.get_bytes(e, controller.0).ok();
-        s.controller = cb.is_some();
+        ctx.get_bytes_into(e, agent.0, &mut agent_buf)?;
+        let mut s = Settings::of(&agent.1.read(&agent_buf).map_err(invalid)?);
+        let has_ctrl = ctx.get_bytes_into(e, controller.0, &mut ctrl_buf).is_ok();
+        s.controller = has_ctrl;
         s.gravity = gravity;
-        let c0 = cb.as_ref().map(|b| controller.1.decode(b));
-        if let Some(bytes) = &cb {
+        if has_ctrl {
             let row = controller
                 .1
-                .read::<wire::record::CharacterController>(bytes)
+                .read::<wire::record::CharacterController>(&ctrl_buf)
                 .map_err(invalid)?;
             s.gravity = gravity * row.gravity_scale;
             s.grounded = row.grounded;
             s.vertical = row.velocity.y;
         }
-        let tb = ctx.get_bytes(e, transform.0)?;
-        let mut t = transform.1.decode(&tb);
-        let (mut position, q) = transform_of(&transform.1.read(&tb).map_err(invalid)?);
+        ctx.get_bytes_into(e, transform.0, &mut tf_buf)?;
+        let (mut position, q) = transform_of(&transform.1.read(&tf_buf).map_err(invalid)?);
         let mut heading = facing::heading(q);
         let (p0, h0) = (position, heading);
         advance(a, &s, &mut position, &mut heading, dt);
@@ -179,15 +188,14 @@ pub(super) fn system(
                 .zip(j.rest)
                 .and_then(|(q, rest)| landing_in(q, e, p0, rest, j.velocity, j.gravity, across));
         }
-        if s.drive
-            && let (Some(cb), Some(mut c)) = (cb, c0)
-        {
+        if s.drive && has_ctrl {
             let velocity = if dt > 0.0 {
                 (position - p0) / dt
             } else {
                 Vec3::ZERO
             };
-            c["move"] = json!({"x": velocity.x, "y": 0.0, "z": velocity.z});
+            let mut row = crate::host::codec::RowMut::new(&controller.1, &mut ctrl_buf);
+            row.set_vec3("move", [velocity.x, 0.0, velocity.z]);
             // A jump goal holds the controller's jump on its takeoff tick
             // only (the controller starts a jump on the rising edge), at the
             // speed whose discrete arc (velocity, then position, each tick)
@@ -196,23 +204,22 @@ pub(super) fn system(
                 && let Some(j) = cur.jump
             {
                 let takeoff = j.stage == JumpStage::Air && j.air == 0.0;
-                c["jump"] = json!(takeoff);
+                row.set_bool("jump", takeoff);
                 if takeoff {
-                    c["jumpSpeed"] = json!(j.v0 + 0.5 * j.gravity * dt);
+                    row.set_num("jumpSpeed", f64::from(j.v0 + 0.5 * j.gravity * dt));
                 }
             }
-            let bytes = controller.1.encode(Some(&cb), Some(&c)).map_err(invalid)?;
-            ctx.set_bytes(e, controller.0, &bytes)?;
+            ctx.set_bytes(e, controller.0, &ctrl_buf)?;
             // The controller alone writes translation after collisions,
             // gravity and ground snapping; goals see that result next tick.
             position = p0;
         }
         if s.drive && (position != p0 || heading != h0) {
-            t["position"] = json!({ "x": position.x, "y": position.y, "z": position.z });
             let r = facing::from_heading(heading);
-            t["quaternion"] = json!({ "x": r.x, "y": r.y, "z": r.z, "w": r.w });
-            let tb = transform.1.encode(Some(&tb), Some(&t)).map_err(invalid)?;
-            ctx.set_bytes(e, transform.0, &tb)?;
+            let mut row = crate::host::codec::RowMut::new(&transform.1, &mut tf_buf);
+            row.set_vec3("position", [position.x, position.y, position.z]);
+            row.set_quat("quaternion", [r.x, r.y, r.z, r.w]);
+            ctx.set_bytes(e, transform.0, &tf_buf)?;
         }
     }
     Ok(())

@@ -65,13 +65,14 @@ pub(super) fn push_blasted_bodies(
                     }
                     None => {
                         let e = Entity::from_bits(b);
-                        if let Ok(vb) = ctx.get_bytes(e, l.velocity.0) {
-                            let mut v = l.velocity.1.decode(&vb);
+                        if let Ok(mut vb) = ctx.get_bytes(e, l.velocity.0) {
                             let now: record::Velocity = l.velocity.1.read(&vb).map_err(invalid)?;
-                            v["linear"] = jv(now.linear + dv);
-                            v["angular"] = jv(now.angular + dw);
-                            let vel = l.velocity.1.enc(Some(&vb), Some(&v))?;
-                            ctx.set_bytes(e, l.velocity.0, &vel)?;
+                            let lin = now.linear + dv;
+                            let ang = now.angular + dw;
+                            let mut row = crate::host::codec::RowMut::new(&l.velocity.1, &mut vb);
+                            row.set_vec3("linear", [lin.x, lin.y, lin.z]);
+                            row.set_vec3("angular", [ang.x, ang.y, ang.z]);
+                            ctx.set_bytes(e, l.velocity.0, &vb)?;
                         }
                     }
                 }

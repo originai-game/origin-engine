@@ -1,23 +1,53 @@
 //! `ChangeTick`-driven incremental ECS diff tracker (strictly outside `StateScope::Sim`).
+//!
+//! Checkpoints store structural-gated entity maps and raw contiguous column byte
+//! copies (`Arc`-shared across unchanged ticks) so per-tick recording does zero
+//! JSON or per-entity heap allocations; JSON projection runs lazily in [`EcsDiffTracker::diff`].
 
+use og_core::IdMap;
 use og_core::reflect::Schema;
-use og_ecs::World;
+use og_ecs::{SchemaId, World};
 pub(crate) use og_probe::protocol::{ComponentDelta, EcsDiffParams, EcsDiffResult};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 
 /// Maximum historical ticks retained per engine for [`EcsDiffTracker`].
 const DIFF_HISTORY_TICKS: usize = 64;
+
+#[derive(Clone, Debug)]
+struct ArchetypeSnap {
+    entities: Vec<u64>,
+    columns: Vec<Vec<u8>>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct ComponentSnap {
+    archetypes: Vec<ArchetypeSnap>,
+}
+
+impl ComponentSnap {
+    fn index(&self) -> IdMap<u64, (usize, usize)> {
+        let mut map = IdMap::new();
+        for (ai, arch) in self.archetypes.iter().enumerate() {
+            for (row, &bits) in arch.entities.iter().enumerate() {
+                map.insert(bits, (ai, row));
+            }
+        }
+        map
+    }
+}
 
 #[derive(Clone, Debug)]
 struct TickCheckpoint {
     world_tick: u64,
     change_tick: u64,
     write_clock: u64,
+    structural: u64,
     restores: u64,
-    entities: BTreeMap<u64, String>,
-    /// Per `(entity_bits, component_name)` packed field values for exact `changed_fields`.
-    fields: BTreeMap<(u64, String), Vec<(String, Value)>>,
+    entities: Arc<BTreeMap<u64, String>>,
+    /// Per `SchemaId` raw column snapshot (`Arc`-shared when unchanged since prior tick).
+    components: IdMap<u32, Arc<ComponentSnap>>,
 }
 
 #[derive(Default)]
@@ -25,8 +55,7 @@ pub(crate) struct EcsDiffTracker {
     checkpoints: VecDeque<TickCheckpoint>,
 }
 
-fn decode_row(schema: &Schema, cols: &[&[u8]], row: usize) -> (Vec<(String, Value)>, Value) {
-    let mut pairs = Vec::with_capacity(schema.fields.len());
+fn decode_row_json(schema: &Schema, cols: &[&[u8]], row: usize) -> Value {
     let mut obj = Map::with_capacity(schema.fields.len());
     for (idx, field) in schema.fields.iter().enumerate() {
         let size = field.ty.size();
@@ -35,10 +64,9 @@ fn decode_row(schema: &Schema, cols: &[&[u8]], row: usize) -> (Vec<(String, Valu
             continue;
         }
         let val = og_net::state::field_json(field, &col[row * size..(row + 1) * size]);
-        obj.insert(field.name.clone(), val.clone());
-        pairs.push((field.name.clone(), val));
+        obj.insert(field.name.clone(), val);
     }
-    (pairs, Value::Object(obj))
+    Value::Object(obj)
 }
 
 impl EcsDiffTracker {
@@ -46,27 +74,56 @@ impl EcsDiffTracker {
         let world_tick = world.time().tick;
         let change_tick = world.change_tick();
         let write_clock = world.write_clock();
+        let structural = world.structural_changes();
         let restores = world.restores();
 
-        let mut entities = BTreeMap::new();
-        for e in world.entities() {
-            entities.insert(e.to_bits(), og_probe::Names.id_of(world, e));
-        }
+        let prev = self.checkpoints.back();
+        let same_epoch = prev.is_some_and(|p| p.restores == restores);
+        let same_structure = same_epoch && prev.is_some_and(|p| p.structural == structural);
 
-        let mut fields = BTreeMap::new();
-        for schema in world.schemas() {
-            let Ok(id) = world.id_by_name(&schema.name) else {
-                continue;
-            };
+        let entities = if same_structure {
+            prev.unwrap().entities.clone()
+        } else {
+            let mut map = BTreeMap::new();
+            for e in world.entities() {
+                map.insert(e.to_bits(), og_probe::Names.id_of(world, e));
+            }
+            Arc::new(map)
+        };
+
+        let mut components = IdMap::new();
+        let prev_clock = prev.filter(|_| same_epoch).map(|p| p.write_clock);
+
+        for raw_id in 0..world.type_count() as u32 {
+            let id = SchemaId::from_index(raw_id);
             if world.has_resource_id(id) {
                 continue;
             }
-            world.scan_component(id, None, None, None, |ents, cols, _| {
-                for (row, &e) in ents.iter().enumerate() {
-                    let (pairs, _) = decode_row(&schema, cols, row);
-                    fields.insert((e.to_bits(), schema.name.clone()), pairs);
+            if let (true, Some(p), Some(clock)) = (same_structure, prev, prev_clock) {
+                let mut dirty = false;
+                world.scan_component(id, None, Some(clock), None, |_, _, _| {
+                    dirty = true;
+                });
+                if !dirty {
+                    if let Some(existing) = p.components.get(&raw_id) {
+                        components.insert(raw_id, existing.clone());
+                    }
+                    continue;
                 }
+            }
+            let mut archetypes = Vec::new();
+            world.scan_component(id, None, None, None, |ents, cols, _| {
+                if ents.is_empty() {
+                    return;
+                }
+                archetypes.push(ArchetypeSnap {
+                    entities: ents.iter().map(|e| e.to_bits()).collect(),
+                    columns: cols.iter().map(|c| c.to_vec()).collect(),
+                });
             });
+            if !archetypes.is_empty() {
+                components.insert(raw_id, Arc::new(ComponentSnap { archetypes }));
+            }
         }
 
         if self
@@ -80,9 +137,10 @@ impl EcsDiffTracker {
             world_tick,
             change_tick,
             write_clock,
+            structural,
             restores,
             entities,
-            fields,
+            components,
         });
         while self.checkpoints.len() > DIFF_HISTORY_TICKS {
             self.checkpoints.pop_front();
@@ -112,7 +170,7 @@ impl EcsDiffTracker {
                     spawned.push(name.clone());
                 }
             }
-            for (&bits, name) in &cp.entities {
+            for (&bits, name) in cp.entities.as_ref() {
                 if !current_entities.contains_key(&bits) {
                     despawned.push(name.clone());
                 }
@@ -144,24 +202,38 @@ impl EcsDiffTracker {
                 }
                 continue;
             }
+            let prev_snap = base.and_then(|cp| cp.components.get(&id.index()));
+            let prev_index = prev_snap.map(|s| s.index());
             world.scan_component(id, since_change, written_after, None, |ents, cols, rows| {
                 let mut visit = |row: usize| {
                     let e = ents[row];
                     let bits = e.to_bits();
-                    let (pairs, current) = decode_row(&schema, cols, row);
-                    let changed_fields: Vec<String> =
-                        match base.and_then(|cp| cp.fields.get(&(bits, schema.name.clone()))) {
-                            Some(prev) => pairs
-                                .iter()
-                                .filter(|(k, v)| {
-                                    prev.iter()
-                                        .find(|(pk, _)| pk == k)
-                                        .is_none_or(|(_, pv)| pv != v)
-                                })
-                                .map(|(k, _)| k.clone())
-                                .collect(),
-                            None => pairs.iter().map(|(k, _)| k.clone()).collect(),
-                        };
+                    let changed_fields: Vec<String> = match (prev_snap, &prev_index) {
+                        (Some(snap), Some(idx_map)) => match idx_map.get(&bits) {
+                            Some(&(ai, prow)) => {
+                                let parch = &snap.archetypes[ai];
+                                schema
+                                    .fields
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|&(fi, field)| {
+                                        let size = field.ty.size();
+                                        let cur = cols
+                                            .get(fi)
+                                            .and_then(|c| c.get(row * size..(row + 1) * size));
+                                        let old = parch
+                                            .columns
+                                            .get(fi)
+                                            .and_then(|c| c.get(prow * size..(prow + 1) * size));
+                                        cur != old
+                                    })
+                                    .map(|(_, field)| field.name.clone())
+                                    .collect()
+                            }
+                            None => schema.fields.iter().map(|f| f.name.clone()).collect(),
+                        },
+                        _ => schema.fields.iter().map(|f| f.name.clone()).collect(),
+                    };
                     if base.is_some()
                         && changed_fields.is_empty()
                         && base.is_some_and(|cp| cp.entities.contains_key(&bits))
@@ -172,6 +244,7 @@ impl EcsDiffTracker {
                         truncated = true;
                         return;
                     }
+                    let current = decode_row_json(&schema, cols, row);
                     modified.push(ComponentDelta {
                         entity: og_probe::Names.id_of(world, e),
                         component: schema.name.clone(),

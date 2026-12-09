@@ -208,23 +208,20 @@ pub(super) fn evaluate(
                     continue;
                 };
                 let at = eval::transform_at(tt, t);
-                let bytes = ctx.get_bytes(e, r.transform.0)?;
-                let mut v = r.transform.1.decode(&bytes);
-                if let Some(p) = at.position {
-                    v["position"] = jv3(p);
+                let mut bytes = ctx.get_bytes(e, r.transform.0)?;
+                {
+                    let mut row = crate::host::codec::RowMut::new(&r.transform.1, &mut bytes);
+                    if let Some(p) = at.position {
+                        row.set_vec3("position", [p.x, p.y, p.z]);
+                    }
+                    if let Some(q) = at.quaternion {
+                        row.set_quat("quaternion", [q.x, q.y, q.z, q.w]);
+                    }
+                    if let Some(s) = at.scale {
+                        row.set_vec3("scale", [s.x, s.y, s.z]);
+                    }
                 }
-                if let Some(q) = at.quaternion {
-                    v["quaternion"] = jq(q);
-                }
-                if let Some(s) = at.scale {
-                    v["scale"] = jv3(s);
-                }
-                let out = r
-                    .transform
-                    .1
-                    .encode(Some(&bytes), Some(&v))
-                    .map_err(invalid)?;
-                ctx.set_bytes(e, r.transform.0, &out)?;
+                ctx.set_bytes(e, r.transform.0, &bytes)?;
             }
             Track::Animation(a) => {
                 let Some((ki, ct)) = eval::clip_at(a, t) else {

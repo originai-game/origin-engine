@@ -420,10 +420,12 @@ pub(super) fn run(
         if push == Vec2::ZERO {
             continue;
         }
-        let mut vel = l.velocity.1.decode(&vb);
+        let mut vb = vb;
         let now: record::Velocity = l.velocity.1.read(&vb).map_err(invalid)?;
-        vel["linear"] = jv(now.linear + push.extend(0.0));
-        ctx.set_bytes(e, l.velocity.0, &l.velocity.1.enc(&vel)?)?;
+        let lin = now.linear + push.extend(0.0);
+        crate::host::codec::RowMut::new(&l.velocity.1, &mut vb)
+            .set_vec3("linear", [lin.x, lin.y, lin.z]);
+        ctx.set_bytes(e, l.velocity.0, &vb)?;
     }
     any |= !cuts.is_empty();
     for mut cut in cuts {
@@ -512,8 +514,7 @@ pub(super) fn run(
         }
         let solid = t.grid.solid();
         let e = Entity::from_bits(k);
-        let bytes = ctx.get_bytes(e, l.terrain.0)?;
-        let mut v = l.terrain.1.decode(&bytes);
+        let mut bytes = ctx.get_bytes(e, l.terrain.0)?;
         if l.terrain
             .1
             .read::<record::PixelTerrain>(&bytes)
@@ -521,8 +522,8 @@ pub(super) fn run(
             .solid
             != solid
         {
-            v["solid"] = json!(solid);
-            ctx.set_bytes(e, l.terrain.0, &l.terrain.1.enc(&v)?)?;
+            crate::host::codec::RowMut::new(&l.terrain.1, &mut bytes).set_u32("solid", solid);
+            ctx.set_bytes(e, l.terrain.0, &bytes)?;
         }
     }
 

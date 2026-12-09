@@ -61,7 +61,6 @@ mod registry;
 mod world;
 
 // The hosts' paths into the boundary.
-pub use engine::parallel_batch;
 pub use host::{host_impl, shared, ui_cursor, wire};
 pub use world::stream::decode_pool::ResidencyDecoder;
 

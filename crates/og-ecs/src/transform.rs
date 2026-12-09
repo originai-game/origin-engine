@@ -7,6 +7,7 @@
 use og_core::Reflect;
 use og_core::glam::{Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
+use std::sync::{Arc, OnceLock};
 
 /// Where an entity is, relative to its parent (or the world).
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
@@ -94,7 +95,14 @@ pub trait ParentFrameSource: Send + Sync {
 pub(crate) struct ParentFrames {
     reads: Vec<crate::SchemaId>,
     source: Box<dyn ParentFrameSource>,
-    cache: std::cell::RefCell<Option<(FramesKey, og_core::IdMap<u64, Mat4>)>>,
+    cache: std::cell::RefCell<Option<(FramesKey, Arc<og_core::IdMap<u64, Mat4>>)>>,
+}
+
+fn empty_parent_frames() -> Arc<og_core::IdMap<u64, Mat4>> {
+    static EMPTY: OnceLock<Arc<og_core::IdMap<u64, Mat4>>> = OnceLock::new();
+    EMPTY
+        .get_or_init(|| Arc::new(og_core::IdMap::new()))
+        .clone()
 }
 
 /// Everything cached frames depend on: the world's structure and restores,
@@ -147,28 +155,38 @@ impl crate::World {
         })
     }
 
-    /// Calls `f` with the posed frames: the cached ones while nothing they
-    /// derive from changed, else freshly derived (and cached).
-    pub fn with_parent_frames<R>(
-        &self,
-        f: impl FnOnce(&og_core::IdMap<u64, Mat4>) -> R,
-    ) -> og_core::Result<R> {
+    /// Shared reference to the cached posed parent frames (`O(1)` `Arc::clone` when cached).
+    pub fn parent_frames_arc(&self) -> og_core::Result<Arc<og_core::IdMap<u64, Mat4>>> {
         let Some(pf) = &self.parent_frames else {
-            return Ok(f(&og_core::IdMap::new()));
+            return Ok(empty_parent_frames());
         };
         let key = self.frames_key(pf);
         if let Some(key) = key
             && let Some((cached, frames)) = &*pf.cache.borrow()
             && *cached == key
         {
-            return Ok(f(frames));
+            return Ok(frames.clone());
         }
         let frames = pf.source.frames(self)?;
-        let out = f(&frames);
+        let arc = if frames.is_empty() {
+            empty_parent_frames()
+        } else {
+            Arc::new(frames)
+        };
         if let Some(key) = key {
-            *pf.cache.borrow_mut() = Some((key, frames));
+            *pf.cache.borrow_mut() = Some((key, arc.clone()));
         }
-        Ok(out)
+        Ok(arc)
+    }
+
+    /// Calls `f` with the posed frames: the cached ones while nothing they
+    /// derive from changed, else freshly derived (and cached).
+    pub fn with_parent_frames<R>(
+        &self,
+        f: impl FnOnce(&og_core::IdMap<u64, Mat4>) -> R,
+    ) -> og_core::Result<R> {
+        let frames = self.parent_frames_arc()?;
+        Ok(f(&frames))
     }
 
     /// Posed model-space frames between a parent and its child's local
@@ -179,18 +197,39 @@ impl crate::World {
 
     /// The simulation matrix, including optional posed parent frames.
     pub fn matrix_world(&self, entity: crate::Entity) -> og_core::Result<Mat4> {
-        self.with_parent_frames(|frames| {
-            world_matrix(
-                entity,
-                frames,
-                |e| {
-                    self.get::<Parent>(e)
-                        .ok()
-                        .map(|p| crate::Entity::from_bits(p.entity))
-                },
-                |e| self.get::<Transform>(e).ok(),
-            )
-        })
+        let tid = self.id::<Transform>().ok();
+        let hierarchy = self.hierarchy.borrow();
+        let read_transform = |e: crate::Entity| -> Option<Transform> {
+            let tid = tid?;
+            let loc = self.location(e).ok()?;
+            let arch = &self.archetypes[loc.archetype as usize];
+            let pos = arch.position(tid)?;
+            let mut cols = arch.columns_of(pos);
+            let (c0, c1, c2) = (cols.next()?, cols.next()?, cols.next()?);
+            let p_col = arch.columns[c0].try_borrow().ok()?;
+            let r_col = arch.columns[c1].try_borrow().ok()?;
+            let s_col = arch.columns[c2].try_borrow().ok()?;
+            let row = loc.row as usize;
+            let p = p_col.row(row);
+            let r = r_col.row(row);
+            let s = s_col.row(row);
+            if p.len() < 12 || r.len() < 16 || s.len() < 12 {
+                return None;
+            }
+            let f = |b: &[u8], i: usize| f32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+            Some(Transform {
+                position: Vec3::new(f(p, 0), f(p, 4), f(p, 8)),
+                quaternion: Quat::from_xyzw(f(r, 0), f(r, 4), f(r, 8), f(r, 12)),
+                scale: Vec3::new(f(s, 0), f(s, 4), f(s, 8)),
+            })
+        };
+        let frames = self.parent_frames_arc()?;
+        Ok(world_matrix(
+            entity,
+            &frames,
+            |e| hierarchy.parent_of(e),
+            read_transform,
+        ))
     }
 }
 

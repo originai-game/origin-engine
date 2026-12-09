@@ -38,6 +38,14 @@ pub const FRAME_FLAG_RNG_WRITABLE: u32 = 1 << 0;
 pub const FRAME_FLAG_COMMANDS_ENABLED: u32 = 1 << 1;
 pub const FRAME_FLAG_IN_SYSTEM: u32 = 1 << 2;
 
+// ── FrameHeader::pending_platform_msgs (0x14 / w[5]) bit constants ─────────
+pub const PENDING_PLATFORM: u32 = 1 << 0;
+pub const PENDING_SERVER: u32 = 1 << 1;
+pub const PENDING_ROOM: u32 = 1 << 2;
+pub const PENDING_SHARED: u32 = 1 << 3;
+pub const PENDING_LOG: u32 = 1 << 4;
+pub const PENDING_INSPECTOR: u32 = 1 << 5;
+
 // ── FrameHeader::dispatch_kind (0x40 / w[16]) canonical values ─────────────
 pub const FRAME_DISPATCH_SYSTEM: u32 = 1;
 pub const FRAME_DISPATCH_HOOK: u32 = 2;
@@ -93,12 +101,16 @@ pub struct FrameHeader {
     pub rng_epoch: u32,         // 0x8C (w[35])
     pub rng_reserved: [u32; 4], // 0x90..0xA0 (w[36..40])
 
-    // ── [0xA0..0x100): UI Flags, World Change Rev & Version ─────────────────
+    // ── [0xA0..0x100): UI Flags, World Change Rev, Version & SystemTimeScale ──
     pub ui_flags: u32,          // 0xA0 (w[40])
     pub control_zones_rev: u32, // 0xA4 (w[41])
     pub world_change_rev: u32,  // 0xA8 (w[42])
     pub magic_version: u32,     // 0xAC (w[43])
-    pub _reserved: [u32; 20],   // 0xB0..0x100 (w[44..64])
+    pub hit_stop_ticks: u32,    // 0xB0 (w[44])
+    pub _ts_pad: u32,           // 0xB4 (w[45])
+    pub scaled_dt: f64,         // 0xB8 (f64)
+    pub scaled_elapsed: f64,    // 0xC0 (f64)
+    pub _reserved: [u32; 14],   // 0xC8..0x100 (w[50..64])
 }
 
 impl FrameHeader {
@@ -142,7 +154,11 @@ impl FrameHeader {
             control_zones_rev: 0,
             world_change_rev: 0,
             magic_version: FRAME_HEADER_MAGIC_VERSION,
-            _reserved: [0; 20],
+            hit_stop_ticks: 0,
+            _ts_pad: 0,
+            scaled_dt: 0.0,
+            scaled_elapsed: 0.0,
+            _reserved: [0; 14],
         }
     }
 
@@ -247,7 +263,10 @@ const _: () = {
     assert!(offset_of!(FrameHeader, control_zones_rev) == 0xA4);
     assert!(offset_of!(FrameHeader, world_change_rev) == 0xA8);
     assert!(offset_of!(FrameHeader, magic_version) == 0xAC);
-    assert!(offset_of!(FrameHeader, _reserved) == 0xB0);
+    assert!(offset_of!(FrameHeader, hit_stop_ticks) == 0xB0);
+    assert!(offset_of!(FrameHeader, scaled_dt) == 0xB8);
+    assert!(offset_of!(FrameHeader, scaled_elapsed) == 0xC0);
+    assert!(offset_of!(FrameHeader, _reserved) == 0xC8);
 
     assert!(size_of::<CmdHeader>() == 8);
 };

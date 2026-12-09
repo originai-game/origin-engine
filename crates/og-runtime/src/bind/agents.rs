@@ -286,6 +286,10 @@ pub(crate) fn take_warnings(engine: u32) -> Vec<String> {
     .unwrap_or_default()
 }
 
+pub(crate) fn has_warnings(engine: u32) -> bool {
+    with(engine, |m| m.ai.as_ref().is_some_and(|a| a.has_warnings())).unwrap_or(false)
+}
+
 /// The dump actions (`dump_ai:<entity>[:path]`, `dump_nav:<entity>[:path]`),
 /// the probe's `listen`, over the engine's audio link, and its `memory`.
 pub(crate) fn register_commands(probe: &mut og_probe::Probe, engine: u32) {

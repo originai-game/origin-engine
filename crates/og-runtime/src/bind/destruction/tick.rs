@@ -311,15 +311,17 @@ pub(super) fn publish(
         let Ok(b) = ctx.get_bytes(e, l.destructible.0) else {
             continue;
         };
-        let mut d = l.destructible.1.decode(&b);
-        let broken = p.inst.bonds.iter().filter(|&&h| h <= 0.0).count();
+        let mut out = b.clone();
+        let broken = p.inst.bonds.iter().filter(|&&h| h <= 0.0).count() as u32;
         let n = (0..p.entities.len())
             .filter(|&c| p.entities[c] != 0 && p.loose[c] != u64::MAX)
-            .count();
-        d["fractured"] = json!(p.fractured);
-        d["broken"] = json!(broken);
-        d["loose"] = json!(n);
-        let out = l.destructible.1.enc(Some(&b), Some(&d))?;
+            .count() as u32;
+        {
+            let mut row = crate::host::codec::RowMut::new(&l.destructible.1, &mut out);
+            row.set_bool("fractured", p.fractured);
+            row.set_u32("broken", broken);
+            row.set_u32("loose", n);
+        }
         if out != b {
             ctx.set_bytes(e, l.destructible.0, &out)?;
         }

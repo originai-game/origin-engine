@@ -110,8 +110,12 @@ impl World {
             .collect();
         for (t, current, pending) in &parsed.events {
             let queue = events[map[*t].0 as usize].get_mut();
-            queue.current = current.iter().map(|b| b.to_vec()).collect();
-            queue.pending = pending.iter().map(|b| b.to_vec()).collect();
+            for b in current {
+                queue.current.push(b);
+            }
+            for b in pending {
+                queue.pending.push(b);
+            }
         }
         let blocks = decode_blocks(&self.blocks, &parsed.blocks, None)?;
         let reactive = self.saved_reactive(&parsed, None)?;
@@ -255,11 +259,12 @@ impl World {
             let Some(p) = &plans[*t] else { continue };
             let size = self.registry.info(p.target).layout.size();
             let queue = events[p.target.0 as usize].get_mut();
+            let mut out = Vec::with_capacity(size);
             for (from, to) in [(current, &mut queue.current), (pending, &mut queue.pending)] {
                 for value in from {
-                    let mut out = Vec::with_capacity(size);
+                    out.clear();
                     p.convert(value, &mut out);
-                    to.push(out);
+                    to.push(&out);
                 }
             }
         }
@@ -300,6 +305,7 @@ impl World {
         };
         self.archetypes = state.archetypes;
         self.archetype_by_types = state.by_types;
+        self.rebuild_archetype_index();
         self.resources = state.resources;
         self.events = state.events;
         self.by_name = og_core::sort::map(state.names.iter().map(|(e, n)| (n.clone(), *e)));

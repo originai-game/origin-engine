@@ -170,6 +170,10 @@ pub(crate) fn before_tick(eng: &Engine, world: &mut World) {
     let Ok(mut rs) = eng.render.try_borrow_mut() else {
         return;
     };
+    if rs.backend.is_none() && rs.geometries.is_empty() && rs.models.is_empty() {
+        rs.geo.record = None;
+        return;
+    }
     let tick = world.time().tick;
     let mut models = match rs.geo.record.take() {
         Some((_, Record::Drawn(_, models))) => models,

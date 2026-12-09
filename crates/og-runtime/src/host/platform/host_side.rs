@@ -96,6 +96,11 @@ pub fn og_platform_notify(engine: u32, notice: &[u8]) -> bool {
     true
 }
 
+/// Whether any platform calls are queued for the host (`FrameHeader` gate).
+pub(crate) fn has_outbox(engine: u32) -> bool {
+    with(engine, |p| !p.outbox.is_empty())
+}
+
 /// The calls made since the last take: `[{ request, method, args, tick }]`.
 pub fn og_platform_take(engine: u32) -> Vec<PlatformHostCall> {
     with(engine, |p| {

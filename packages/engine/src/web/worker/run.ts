@@ -9,7 +9,7 @@ import type { Result } from "../../runtime/result.ts";
 import type { WebPanicReport } from "../../../types/internal.d.ts";
 import type { WorkerAudio, WebAudioGlue } from "../audio.ts";
 import type { WebExtras, WebGlue } from "../host.ts";
-import { drainRing, stampAt, type InjectedInput } from "../input.ts";
+import { drainRing, stampAt, takeRingSlots, type InjectedInput } from "../input.ts";
 import { PlatformCounter } from "../settle.ts";
 import type { HostError } from "../shell.ts";
 import { compiling } from "./device.ts";
@@ -151,7 +151,17 @@ export class Run {
   }
 
   pumpInput(now: number): void {
-    if (this.engine && this.ring) for (const event of drainRing(this.ring)) this.engine.probe.input(this.stamped(event, now));
+    if (!this.engine || !this.ring) return;
+    const batch = this.glue?.og_web_pump_input_ring;
+    if (batch) {
+      const slots = takeRingSlots(this.ring);
+      if (slots) {
+        const ahead = this.behind + (this.last ? Math.max(0, now - this.last) : 0);
+        batch(this.engine.id, slots, performance.timeOrigin + now, ahead, 1000 / this.engine.rate);
+      }
+      return;
+    }
+    for (const event of drainRing(this.ring)) this.engine.probe.input(this.stamped(event, now));
   }
 
   /** Stop frame/warm producers, drop the renderer, then settle its outstanding compiler promises. */

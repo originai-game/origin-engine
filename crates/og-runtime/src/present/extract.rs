@@ -35,7 +35,7 @@ pub(crate) use kept::KeptModels;
 use crate::host::codec::{Cells, Col, ColRow, Layout, Rec, Slot as FieldSlot};
 use glam::{Mat4, Quat, Vec3};
 use og_core::IdMap;
-use og_ecs::{Entity, QueryDesc, World};
+use og_ecs::{Entity, World};
 use og_render::{MaterialHandle, MeshHandle, RenderScene};
 use serde_json::Value;
 

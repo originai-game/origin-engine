@@ -482,7 +482,7 @@ fn stepped_sockets(world: &World, rs: &RenderState) -> IdMap<u64, ()> {
     let Some(anim) = rs.fx.anim.as_ref() else {
         return out;
     };
-    let Ok(frames) = world.parent_frames() else {
+    let Ok(frames) = world.parent_frames_arc() else {
         return out;
     };
     let mut seen = IdMap::new();
@@ -514,7 +514,7 @@ fn paced_sockets(world: &World, rs: &RenderState) -> IdMap<u64, PacedFrame> {
     if rs.interp.paced.is_empty() {
         return out;
     }
-    let Ok(frames) = world.parent_frames() else {
+    let Ok(frames) = world.parent_frames_arc() else {
         return out;
     };
     for &child in frames.keys() {

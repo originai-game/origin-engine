@@ -67,6 +67,10 @@ impl HierarchyIndex {
     /// Collects `root` and all its descendants into `out` in deterministic
     /// breadth-first order (`O(subtree_size)`), guarding against cycles.
     pub fn collect_subtree_into(&self, root: Entity, out: &mut Vec<Entity>) {
+        if self.children_of(root).is_empty() {
+            out.push(root);
+            return;
+        }
         let start = out.len();
         let mut seen = std::collections::HashSet::with_capacity(8);
         seen.insert(root.to_bits());

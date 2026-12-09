@@ -7,6 +7,8 @@
 
 import type { World } from "@origingame/engine";
 import { abi } from "../runtime/host.ts";
+import { PENDING_INSPECTOR, pendingBits } from "../runtime/frame-header.ts";
+import { isFrameHeaderActive } from "../runtime/ui-sync.ts";
 import { decodeWire, encodeWire } from "../runtime/wire.ts";
 import { worldFor } from "../runtime/world.ts";
 import { mount } from "./index.ts";
@@ -19,6 +21,7 @@ const panels = new Map<number, { set: (values: unknown) => void; unmount: () => 
 export function pumpInspector(engine: number): void {
   const Panel = inspector.panel;
   if (!Panel) return;
+  if (isFrameHeaderActive() && (pendingBits() & PENDING_INSPECTOR) === 0) return;
   const update = decodeWire<{ changed: boolean; values: unknown }>(abi().og_engine_inspector_panel(engine));
   if (!update.changed) return;
   const open = panels.get(engine);

@@ -140,6 +140,19 @@ impl QueryAccess {
         })
     }
 
+    /// Single-component read-only access for O(1) indexed queries (`World::query_id`).
+    pub fn single_read(id: SchemaId) -> QueryAccess {
+        QueryAccess {
+            owner: String::new(),
+            required: vec![id],
+            writes: Vec::new(),
+            without: Vec::new(),
+            changed: Vec::new(),
+            added: Vec::new(),
+            removed: Vec::new(),
+        }
+    }
+
     /// Whether the query filters rows by change.
     pub fn filters(&self) -> bool {
         !(self.changed.is_empty() && self.added.is_empty() && self.removed.is_empty())
@@ -154,50 +167,62 @@ impl QueryAccess {
 pub struct QueryIter<'w> {
     world: &'w World,
     access: Arc<QueryAccess>,
-    /// Optional pre-compiled archetype index list (from [`crate::QueryPlan`]).
-    planned: Option<Vec<usize>>,
+    /// Optional pre-compiled archetype index slice (from [`crate::QueryPlan`] or component index).
+    planned: Option<&'w [usize]>,
     next: usize,
     /// The change tick filters read after.
     since: u64,
-    /// Per `removed` filter, the entities that lost it since `since`.
-    removed: Arc<Vec<Vec<Entity>>>,
+    /// Per `removed` filter, the entities that lost it since `since` (`None` when unused).
+    removed: Option<Arc<Vec<Vec<Entity>>>>,
 }
 
 impl<'w> QueryIter<'w> {
     pub(crate) fn new(world: &'w World, access: Arc<QueryAccess>, since: u64) -> QueryIter<'w> {
-        let removed = access
-            .removed
-            .iter()
-            .map(|id| world.removed_since(*id, since))
-            .collect();
+        let removed = if access.removed.is_empty() {
+            None
+        } else {
+            Some(Arc::new(
+                access
+                    .removed
+                    .iter()
+                    .map(|id| world.removed_since(*id, since))
+                    .collect(),
+            ))
+        };
         QueryIter {
             world,
             access,
             planned: None,
             next: 0,
             since,
-            removed: Arc::new(removed),
+            removed,
         }
     }
 
     pub(crate) fn from_plan(
         world: &'w World,
         access: Arc<QueryAccess>,
-        matched: &[usize],
+        matched: &'w [usize],
         since: u64,
     ) -> QueryIter<'w> {
-        let removed = access
-            .removed
-            .iter()
-            .map(|id| world.removed_since(*id, since))
-            .collect();
+        let removed = if access.removed.is_empty() {
+            None
+        } else {
+            Some(Arc::new(
+                access
+                    .removed
+                    .iter()
+                    .map(|id| world.removed_since(*id, since))
+                    .collect(),
+            ))
+        };
         QueryIter {
             world,
             access,
-            planned: Some(matched.to_vec()),
+            planned: Some(matched),
             next: 0,
             since,
-            removed: Arc::new(removed),
+            removed,
         }
     }
 
@@ -212,6 +237,7 @@ impl<'w> QueryIter<'w> {
         };
         let changed = positions(&self.access.changed);
         let added = positions(&self.access.added);
+        let removed = self.removed.as_deref().map_or(&[][..], Vec::as_slice);
         let rows = (0..arch.len())
             .filter(|&row| {
                 changed
@@ -220,8 +246,7 @@ impl<'w> QueryIter<'w> {
                     && added
                         .iter()
                         .all(|&p| arch.row_ticks(p, row).is_some_and(|(a, _)| a > since))
-                    && self
-                        .removed
+                    && removed
                         .iter()
                         .all(|list| list.binary_search(&arch.entities[row]).is_ok())
             })
@@ -240,7 +265,7 @@ impl<'w> Iterator for QueryIter<'w> {
     type Item = ArchetypeView<'w>;
 
     fn next(&mut self) -> Option<ArchetypeView<'w>> {
-        if let Some(ref planned) = self.planned {
+        if let Some(planned) = self.planned {
             while let Some(&idx) = planned.get(self.next) {
                 self.next += 1;
                 let arch = &self.world.archetypes[idx];
@@ -254,6 +279,7 @@ impl<'w> Iterator for QueryIter<'w> {
                 return Some(ArchetypeView {
                     registry: &self.world.registry,
                     arch,
+                    arch_idx: idx,
                     write_clock: &self.world.write_clock,
                     access: self.access.clone(),
                     rows,
@@ -262,6 +288,7 @@ impl<'w> Iterator for QueryIter<'w> {
             return None;
         }
         while let Some(arch) = self.world.archetypes.get(self.next) {
+            let idx = self.next;
             self.next += 1;
             if !arch.entities.is_empty() && self.access.matches(arch) {
                 let rows = self.filtered(arch);
@@ -271,6 +298,7 @@ impl<'w> Iterator for QueryIter<'w> {
                 return Some(ArchetypeView {
                     registry: &self.world.registry,
                     arch,
+                    arch_idx: idx,
                     write_clock: &self.world.write_clock,
                     access: self.access.clone(),
                     rows,
@@ -285,6 +313,7 @@ impl<'w> Iterator for QueryIter<'w> {
 pub struct ArchetypeView<'w> {
     registry: &'w Registry,
     arch: &'w Archetype,
+    arch_idx: usize,
     write_clock: &'w WriteClock,
     access: Arc<QueryAccess>,
     /// The rows the change filters pass; `None` without filters (all).
@@ -292,6 +321,31 @@ pub struct ArchetypeView<'w> {
 }
 
 impl<'w> ArchetypeView<'w> {
+    pub(crate) fn direct(
+        world: &'w World,
+        arch_idx: usize,
+        access: Arc<QueryAccess>,
+    ) -> Option<ArchetypeView<'w>> {
+        let arch = world.archetypes.get(arch_idx)?;
+        if arch.entities.is_empty() || !access.matches(arch) {
+            return None;
+        }
+        Some(ArchetypeView {
+            registry: &world.registry,
+            arch,
+            arch_idx,
+            write_clock: &world.write_clock,
+            access,
+            rows: None,
+        })
+    }
+
+    /// World-level archetype index for `O(1)` direct column re-borrows.
+    #[inline]
+    pub fn archetype_index(&self) -> usize {
+        self.arch_idx
+    }
+
     /// Total rows stored in the underlying archetype (columns hold this many entries).
     pub fn len(&self) -> usize {
         self.arch.len()

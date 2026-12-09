@@ -388,36 +388,53 @@ export const combatStep = defineSystem(
 export const projectilesStep = defineSystem(
   "og.projectiles",
   { reads: [], writes: [Transform, Projectile], after: ["og.combat"] },
-  (q: { archetypes(): readonly { count: number; entity(i: number): number }[] }, time: { scaledDt: number }, world: World) => {
+  (
+    q: {
+      archetypes(): readonly {
+        count: number;
+        entities: Uint32Array;
+        column(t: Token): Record<string, Float32Array | Uint32Array>;
+      }[];
+    },
+    time: { scaledDt: number },
+    world: World,
+  ) => {
     const dt = time.scaledDt;
     if (!(dt > 0)) return;
     const remove: Entity[] = [];
     for (const a of q.archetypes()) {
-      for (let i = 0; i < a.count; i++) {
-        const e = a.entity(i) as Entity;
-        const p = get<ProjectileValue>(world, e, Projectile);
-        if (!p) continue;
-        const hasVel = p.velocity.x !== 0 || p.velocity.y !== 0 || p.velocity.z !== 0;
-        const hasGrav = p.gravity !== 0;
-        const hasLife = p.lifetimeTicks > 0;
+      const n = a.count;
+      if (n === 0) continue;
+      const ents = a.entities;
+      const pos = a.column(Transform).position as Float32Array;
+      const proj = a.column(Projectile);
+      const vel = proj.velocity as Float32Array;
+      const grav = proj.gravity as Float32Array;
+      const life = proj.lifetimeTicks as Uint32Array;
+      const age = proj.ageTicks as Uint32Array;
+      for (let i = 0; i < n; i++) {
+        const i3 = i * 3;
+        const vx = vel[i3]!;
+        const vy0 = vel[i3 + 1]!;
+        const vz = vel[i3 + 2]!;
+        const g = grav[i]!;
+        const lt = life[i]!;
+        const hasVel = vx !== 0 || vy0 !== 0 || vz !== 0;
+        const hasGrav = g !== 0;
+        const hasLife = lt > 0;
         if (!hasVel && !hasGrav && !hasLife) continue;
-        if (hasLife && p.ageTicks + 1 >= p.lifetimeTicks) {
-          remove.push(e);
+        if (hasLife && age[i]! + 1 >= lt) {
+          remove.push((ents[i * 2]! + ents[i * 2 + 1]! * 4294967296) as Entity);
           continue;
         }
-        const vy = hasGrav ? p.velocity.y - p.gravity * dt : p.velocity.y;
+        const vy = hasGrav ? vy0 - g * dt : vy0;
         if (hasVel || hasGrav) {
-          const tr = get<{ position: V3 }>(world, e, Transform);
-          if (tr) {
-            set(world, e, Transform, {
-              position: { x: tr.position.x + p.velocity.x * dt, y: tr.position.y + vy * dt, z: tr.position.z + p.velocity.z * dt },
-            });
-          }
+          pos[i3] = pos[i3]! + vx * dt;
+          pos[i3 + 1] = pos[i3 + 1]! + vy * dt;
+          pos[i3 + 2] = pos[i3 + 2]! + vz * dt;
         }
-        const patch: Partial<ProjectileValue> = {};
-        if (hasGrav) patch.velocity = { x: p.velocity.x, y: vy, z: p.velocity.z };
-        if (hasLife) patch.ageTicks = p.ageTicks + 1;
-        if (patch.velocity !== undefined || patch.ageTicks !== undefined) set(world, e, Projectile, patch);
+        if (hasGrav) vel[i3 + 1] = vy;
+        if (hasLife) age[i] = age[i]! + 1;
       }
     }
     remove.sort((x, y) => (x as number) - (y as number));

@@ -147,12 +147,92 @@ impl ResourceCell {
     }
 }
 
+/// Flat byte-slab buffer for one phase (`current` or `pending`) of an [`EventQueue`].
+/// Stores fixed-stride packed events contiguously without per-event `Vec<u8>` heap allocations.
+#[derive(Clone, Default)]
+pub(crate) struct EventSlab {
+    data: Vec<u8>,
+    stride: usize,
+    count: usize,
+}
+
+impl EventSlab {
+    #[inline]
+    pub fn push(&mut self, bytes: &[u8]) {
+        if self.count == 0 {
+            self.stride = bytes.len();
+        } else {
+            debug_assert_eq!(self.stride, bytes.len());
+        }
+        self.data.extend_from_slice(bytes);
+        self.count += 1;
+    }
+
+    #[inline]
+    pub fn clear(&mut self) {
+        self.data.clear();
+        self.count = 0;
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    #[inline]
+    pub fn iter(&self) -> impl Iterator<Item = &[u8]> + '_ {
+        let stride = self.stride;
+        let data = self.data.as_slice();
+        (0..self.count).map(move |i| &data[i * stride..(i + 1) * stride])
+    }
+
+    #[inline]
+    pub fn iter_mut(&mut self) -> EventSlabIterMut<'_> {
+        EventSlabIterMut {
+            data: self.data.as_mut_slice(),
+            stride: self.stride,
+            remaining: self.count,
+        }
+    }
+
+    pub fn to_vecs(&self) -> Vec<Vec<u8>> {
+        self.iter().map(|s| s.to_vec()).collect()
+    }
+}
+
+pub(crate) struct EventSlabIterMut<'a> {
+    data: &'a mut [u8],
+    stride: usize,
+    remaining: usize,
+}
+
+impl<'a> Iterator for EventSlabIterMut<'a> {
+    type Item = &'a mut [u8];
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.remaining == 0 {
+            return None;
+        }
+        self.remaining -= 1;
+        let slice = std::mem::take(&mut self.data);
+        let (head, tail) = slice.split_at_mut(self.stride);
+        self.data = tail;
+        Some(head)
+    }
+}
+
 /// Events of one type: `current` was delivered at the start of this tick,
 /// `pending` is what has been sent since and is delivered at the next.
 #[derive(Clone, Default)]
 pub(crate) struct EventQueue {
-    pub current: Vec<Vec<u8>>,
-    pub pending: Vec<Vec<u8>>,
+    pub current: EventSlab,
+    pub pending: EventSlab,
 }
 
 /// The simulation state and its schedule. See the crate docs for the model.
@@ -161,6 +241,8 @@ pub struct World {
     pub(crate) entities: RefCell<Entities>,
     pub(crate) archetypes: Vec<Archetype>,
     pub(crate) archetype_by_types: BTreeMap<Vec<SchemaId>, u32>,
+    /// Per `SchemaId` index of archetype indices holding that component (`O(1)` lookup).
+    pub(crate) archetypes_by_component: Vec<Vec<usize>>,
     pub(crate) resources: Vec<Option<ResourceCell>>,
     pub(crate) events: Vec<RefCell<EventQueue>>,
     pub(crate) systems: Vec<System>,
@@ -168,6 +250,8 @@ pub struct World {
     pub(crate) scale_id: SchemaId,
     /// Bumped by every operation that may move a column or an entity list.
     pub(crate) structural: u64,
+    /// Bumped only by entity despawns (lets invariant entity-ref scans skip spawn/insert ticks).
+    pub(crate) despawns: u64,
     /// Bumped by every restore (not world state).
     pub(crate) restores: u64,
     /// Entity names: one name per live entity, one entity per name.
@@ -226,12 +310,14 @@ impl World {
             entities: RefCell::new(Entities::default()),
             archetypes: Vec::new(),
             archetype_by_types: BTreeMap::new(),
+            archetypes_by_component: Vec::new(),
             resources: Vec::new(),
             events: Vec::new(),
             systems: Vec::new(),
             time_id: SchemaId(0),
             scale_id: SchemaId(0),
             structural: 0,
+            despawns: 0,
             restores: 0,
             names: BTreeMap::new(),
             by_name: BTreeMap::new(),
@@ -262,6 +348,29 @@ impl World {
         let n = self.registry.len();
         self.resources.resize_with(n, || None);
         self.events.resize_with(n, Default::default);
+        self.archetypes_by_component.resize_with(n, Vec::new);
+    }
+
+    pub(crate) fn rebuild_archetype_index(&mut self) {
+        let n = self.registry.len();
+        self.archetypes_by_component.clear();
+        self.archetypes_by_component.resize_with(n, Vec::new);
+        for (idx, arch) in self.archetypes.iter().enumerate() {
+            for &id in &arch.types {
+                let slot = id.0 as usize;
+                if slot >= self.archetypes_by_component.len() {
+                    self.archetypes_by_component.resize_with(slot + 1, Vec::new);
+                }
+                self.archetypes_by_component[slot].push(idx);
+            }
+        }
+    }
+
+    #[inline]
+    pub(crate) fn archetypes_with(&self, id: SchemaId) -> &[usize] {
+        self.archetypes_by_component
+            .get(id.0 as usize)
+            .map_or(&[], Vec::as_slice)
     }
 
     /// Registers a Rust type as a component, resource or event type
@@ -356,7 +465,8 @@ impl World {
         without: Option<SchemaId>,
         mut f: impl FnMut(&[Entity], &[&[u8]], Option<&[u32]>),
     ) {
-        for arch in &self.archetypes {
+        for &arch_idx in self.archetypes_with(id) {
+            let arch = &self.archetypes[arch_idx];
             let Some(position) = arch.position(id) else {
                 continue;
             };
@@ -425,6 +535,11 @@ impl World {
     /// value; it is not world state (not in snapshots or the hash).
     pub fn structural_changes(&self) -> u64 {
         self.structural
+    }
+
+    /// Monotonic count of entity despawns on this `World` (not world state).
+    pub fn despawn_count(&self) -> u64 {
+        self.despawns
     }
 
     /// How many times this `World` value was restored from a snapshot (not

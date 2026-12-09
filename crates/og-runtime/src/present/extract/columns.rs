@@ -41,12 +41,11 @@ impl ColumnRows<'_> {
 /// engine module that serves it, so a world
 /// without one never loads that module.
 pub(crate) fn any_rows(world: &World, schema: &str) -> bool {
-    let q = QueryDesc {
-        read: vec![schema.to_string()],
-        ..QueryDesc::default()
+    let Ok(id) = world.id_by_name(schema) else {
+        return false;
     };
     world
-        .query(&q)
+        .query_id(id)
         .is_ok_and(|mut all| all.any(|a| !a.is_empty()))
 }
 
@@ -57,11 +56,9 @@ pub(crate) fn any_rows(world: &World, schema: &str) -> bool {
 /// as its rows had no bytes before.
 pub(crate) fn column_rows<'a>(world: &'a World, layout: &'a Layout) -> ColumnRows<'a> {
     let mut archetypes = Vec::new();
-    let q = QueryDesc {
-        read: vec![layout.schema.clone()],
-        ..QueryDesc::default()
-    };
-    if let (Ok(id), Ok(all)) = (world.id_by_name(&layout.schema), world.query(&q)) {
+    if let Ok(id) = world.id_by_name(&layout.schema)
+        && let Ok(all) = world.query_id(id)
+    {
         for a in all {
             if a.is_empty() {
                 continue;
@@ -175,12 +172,8 @@ pub(crate) fn mesh_rows(world: &World, layout: &Layout) -> Vec<MeshRow> {
         let s = field("castShadow")?;
         let r = field("receiveShadow")?;
         let ly = field("layers");
-        let q = QueryDesc {
-            read: vec![layout.schema.clone()],
-            ..QueryDesc::default()
-        };
         let mut out = Vec::new();
-        for a in world.query(&q).ok()? {
+        for a in world.query_id(id).ok()? {
             let (g, m, v, f, c) = (
                 a.read::<u64>(g).ok()?,
                 a.read::<u64>(m).ok()?,

@@ -5,6 +5,28 @@
 //! a diagnostic reason surfaced to `og-probe` (`dump_lanes`).
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+const TAG_UNINIT: u32 = 0;
+const TAG_READY_NATIVE: u32 = 1;
+const TAG_READY_WEB: u32 = 2;
+const TAG_SLOW: u32 = 3;
+
+const fn pack_fast(state: PoolState) -> Option<u32> {
+    match state {
+        PoolState::Uninitialized => Some(TAG_UNINIT),
+        PoolState::Ready { threads, pool } if threads <= 0x00FF_FFFF => {
+            if matches!(pool.as_bytes(), b"native") {
+                Some((TAG_READY_NATIVE << 24) | threads)
+            } else if matches!(pool.as_bytes(), b"web-workers") {
+                Some((TAG_READY_WEB << 24) | threads)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
 
 /// Lifecycle state of a lanes thread pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,24 +78,47 @@ impl PoolState {
     }
 }
 
-/// Synchronized cell holding a [`PoolState`] with explicit transition validation.
+/// Synchronized cell holding a [`PoolState`] with lock-free atomic reads on the
+/// hot path (`Uninitialized` / `Ready`) and explicit transition validation.
 pub struct PoolStateCell {
-    inner: Mutex<PoolState>,
+    fast: AtomicU32,
+    slow: Mutex<PoolState>,
 }
 
 impl PoolStateCell {
     pub const fn new(initial: PoolState) -> Self {
+        let word = match pack_fast(initial) {
+            Some(w) => w,
+            None => TAG_SLOW << 24,
+        };
         Self {
-            inner: Mutex::new(initial),
+            fast: AtomicU32::new(word),
+            slow: Mutex::new(initial),
         }
     }
 
+    #[inline]
     pub fn get(&self) -> PoolState {
-        *self.inner.lock().unwrap_or_else(|e| e.into_inner())
+        let w = self.fast.load(Ordering::Acquire);
+        match w >> 24 {
+            TAG_UNINIT => PoolState::Uninitialized,
+            TAG_READY_NATIVE => PoolState::Ready {
+                threads: w & 0x00FF_FFFF,
+                pool: "native",
+            },
+            TAG_READY_WEB => PoolState::Ready {
+                threads: w & 0x00FF_FFFF,
+                pool: "web-workers",
+            },
+            _ => *self.slow.lock().unwrap_or_else(|e| e.into_inner()),
+        }
     }
 
     pub fn set(&self, next: PoolState) {
-        *self.inner.lock().unwrap_or_else(|e| e.into_inner()) = next;
+        let mut guard = self.slow.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = next;
+        let word = pack_fast(next).unwrap_or(TAG_SLOW << 24);
+        self.fast.store(word, Ordering::Release);
     }
 
     /// Transitions from `Uninitialized` (or `Disabled`) to `Ready` or `Disabled`

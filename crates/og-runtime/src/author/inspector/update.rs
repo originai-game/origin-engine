@@ -332,6 +332,20 @@ fn rgb(hex: u32) -> [f32; 4] {
     [c(16), c(8), c(0), 1.0]
 }
 
+pub(crate) fn has_panel_update(eng: &crate::engine::Engine) -> bool {
+    let Ok(rs) = eng.render.try_borrow() else {
+        return false;
+    };
+    let Some(ins) = rs.inspector.as_ref() else {
+        return false;
+    };
+    if !ins.open {
+        ins.last.is_some()
+    } else {
+        ins.values.is_some()
+    }
+}
+
 /// The panel's values for the runtime since its last read: empty when
 /// they did not change, `null` once after the inspector closed.
 pub(crate) fn take_panel(engine_id: u32) -> og_api::wire::InspectorPanelUpdate {

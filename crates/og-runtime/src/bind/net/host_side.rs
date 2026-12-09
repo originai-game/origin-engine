@@ -2,6 +2,10 @@
 
 use super::*;
 
+pub(crate) fn has_outbox(engine: u32) -> bool {
+    with(engine, |n| !n.outbox.is_empty())
+}
+
 /// `og_room_take`: the ops since the last call, oldest first.
 pub fn og_room_take(engine: u32) -> Vec<RoomHostOp> {
     with(engine, |n| std::mem::take(&mut n.outbox))

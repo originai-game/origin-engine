@@ -146,6 +146,7 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
             ..Assets::default()
         }),
         modules,
+        view_pool: RefCell::new(crate::data_plane::views::ActiveViewTable::new()),
     });
     {
         let (camera, settings, draw) = extract_layouts(&engine);

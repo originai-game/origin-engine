@@ -453,12 +453,16 @@ pub(crate) fn validate_attachment_edit(
             .decode::<og_physics::RigidBody>(bytes)
             .map_err(err)?;
         if body.kind == og_physics::BODY_DYNAMIC
-            && og_ecs::transform::under_parent_frame(e, &world.parent_frames().map_err(err)?, |c| {
-                world
-                    .get::<Parent>(c)
-                    .ok()
-                    .map(|p| og_ecs::Entity::from_bits(p.entity))
-            })
+            && og_ecs::transform::under_parent_frame(
+                e,
+                &*world.parent_frames_arc().map_err(err)?,
+                |c| {
+                    world
+                        .get::<Parent>(c)
+                        .ok()
+                        .map(|p| og_ecs::Entity::from_bits(p.entity))
+                },
+            )
         {
             return Err(
                 "a bone-attached transform cannot have a dynamic og.RigidBody; use kinematic"

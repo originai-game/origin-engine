@@ -474,3 +474,41 @@ pub fn drain_mut(ring: &mut [u8]) -> Drained {
     }
     drained
 }
+
+/// Decodes a packed sequence of 64-byte slots extracted from the input ring,
+/// returning each decoded event paired with its page timestamp in ms (0.0 when
+/// absent or not a key/pointer event). Continuation slots for `Text` and `A11y`
+/// are joined identically to [`drain`].
+pub fn decode_slots_timed(slots: &[u8]) -> Vec<(InjectedInput, f64)> {
+    const SLOT_BYTES: usize = SLOT_WORDS * 4;
+    let count = slots.len() / SLOT_BYTES;
+    let mut out: Vec<(InjectedInput, f64)> = Vec::with_capacity(count);
+    for i in 0..count {
+        let slot = &slots[i * SLOT_BYTES..(i + 1) * SLOT_BYTES];
+        let time_ms = match word(slot, 0) {
+            0 | 1 => f64::from_le_bytes(slot[24..32].try_into().expect("8 bytes")),
+            _ => 0.0,
+        };
+        match decode_slot(slot) {
+            Ok(InjectedInput::Text { text, composing })
+                if word(slot, 2) == 1
+                    && matches!(out.last(), Some((InjectedInput::Text { composing: c, .. }, _)) if *c == composing) =>
+            {
+                if let Some((InjectedInput::Text { text: before, .. }, _)) = out.last_mut() {
+                    before.push_str(&text);
+                }
+            }
+            Ok(InjectedInput::A11y { action, path, .. })
+                if word(slot, 2) == 1
+                    && matches!(out.last(), Some((InjectedInput::A11y { action: a, .. }, _)) if *a == action) =>
+            {
+                if let Some((InjectedInput::A11y { path: before, .. }, _)) = out.last_mut() {
+                    before.push_str(&path);
+                }
+            }
+            Ok(event) => out.push((event, time_ms)),
+            Err(_) => {}
+        }
+    }
+    out
+}

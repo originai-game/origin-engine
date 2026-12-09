@@ -102,19 +102,33 @@ const KINDS = ["key", "pointer", "wheel", "gamepad", "text", "a11y", "pointerLoc
 /** Bytes of text one slot holds (words 4-15). */
 const TEXT_BYTES = 48;
 
+const TEXT_ENCODER = new TextEncoder();
+const TEXT_DECODER = new TextDecoder();
+const SLOT_BYTES = SLOT * 4;
+const ringViews = new WeakMap<SharedArrayBuffer, { ints: Int32Array; floats: Float32Array; bytes: Uint8Array }>();
+let ringDrainScratch: Uint8Array | null = null;
+
+function viewsFor(buffer: SharedArrayBuffer) {
+  let v = ringViews.get(buffer);
+  if (!v) {
+    v = { ints: new Int32Array(buffer), floats: new Float32Array(buffer), bytes: new Uint8Array(buffer) };
+    ringViews.set(buffer, v);
+  }
+  return v;
+}
+
 /** UTF-8 pieces of at most TEXT_BYTES, split between characters. */
 function textPieces(text: string): Uint8Array[] {
-  const encoder = new TextEncoder();
   const out: Uint8Array[] = [];
   let piece = "";
   for (const ch of text) {
-    if (encoder.encode(piece + ch).length > TEXT_BYTES) {
-      out.push(encoder.encode(piece));
+    if (TEXT_ENCODER.encode(piece + ch).length > TEXT_BYTES) {
+      out.push(TEXT_ENCODER.encode(piece));
       piece = "";
     }
     piece += ch;
   }
-  out.push(encoder.encode(piece));
+  out.push(TEXT_ENCODER.encode(piece));
   return out;
 }
 const ACTIONS = ["press", "down", "up", "click", "move"] as const;
@@ -126,8 +140,7 @@ export function createRing(): SharedArrayBuffer {
 
 /** Main thread: append one event; false when the ring is full (the event is dropped). */
 export function writeRing(buffer: SharedArrayBuffer, event: InjectedInput): boolean {
-  const ints = new Int32Array(buffer);
-  const floats = new Float32Array(buffer);
+  const { ints, floats, bytes: ringBytes } = viewsFor(buffer);
   const write = Atomics.load(ints, 0);
   const read = Atomics.load(ints, 1);
   if (write - read >= RING_SLOTS) return false;
@@ -137,18 +150,18 @@ export function writeRing(buffer: SharedArrayBuffer, event: InjectedInput): bool
     if (write - read + pieces.length > RING_SLOTS) return false;
     pieces.forEach((bytes, k) => {
       const at = HEADER + ((write + k) % RING_SLOTS) * SLOT;
-      new Int32Array(buffer, at * 4, SLOT).fill(0);
+      ints.fill(0, at, at + SLOT);
       ints[at] = KINDS.indexOf(event.kind);
       ints[at + 1] = event.kind === "text" ? (event.composing ? 1 : 0) : A11Y_ACTIONS.indexOf(event.action);
       ints[at + 2] = k > 0 ? 1 : 0;
       ints[at + 3] = bytes.length;
-      new Uint8Array(buffer, (at + 4) * 4, TEXT_BYTES).set(bytes);
+      ringBytes.set(bytes, (at + 4) * 4);
     });
     Atomics.store(ints, 0, write + pieces.length);
     return true;
   }
   const at = HEADER + (write % RING_SLOTS) * SLOT;
-  new Int32Array(buffer, at * 4, SLOT).fill(0);
+  ints.fill(0, at, at + SLOT);
   ints[at] = KINDS.indexOf(event.kind);
   if (event.kind === "pointerLock") {
     ints[at + 1] = event.locked ? 1 : 0;
@@ -157,9 +170,9 @@ export function writeRing(buffer: SharedArrayBuffer, event: InjectedInput): bool
   }
   if (event.kind === "gamepad") {
     ints[at + 1] = event.pad | (event.connected ? 1 << 4 : 0) | (PAD_LAYOUTS.indexOf(event.layout) << 5) | ((event.hat & 15) << 8);
-    const bytes = new Uint8Array(buffer, at * 4, SLOT * 4);
-    for (let i = 0; i < 16; i++) bytes[8 + i] = parseInt(event.guid.slice(2 * i, 2 * i + 2), 16) || 0;
-    for (let i = 0; i < RAW_BUTTONS; i++) bytes[24 + i] = Math.round(Math.min(1, Math.max(0, event.buttons[i] ?? 0)) * 255);
+    const base = at * 4;
+    for (let i = 0; i < 16; i++) ringBytes[base + 8 + i] = parseInt(event.guid.slice(2 * i, 2 * i + 2), 16) || 0;
+    for (let i = 0; i < RAW_BUTTONS; i++) ringBytes[base + 24 + i] = Math.round(Math.min(1, Math.max(0, event.buttons[i] ?? 0)) * 255);
     const view = new DataView(buffer, (at + 12) * 4, 16);
     for (let i = 0; i < RAW_AXES; i++) view.setInt16(2 * i, Math.round(Math.min(1, Math.max(-1, event.axes[i] ?? 0)) * 32767), true);
     Atomics.store(ints, 0, write + 1);
@@ -167,13 +180,13 @@ export function writeRing(buffer: SharedArrayBuffer, event: InjectedInput): bool
   }
   ints[at + 1] = "action" in event ? ACTIONS.indexOf(event.action) : 0;
   ints[at + 2] = event.kind === "pointer" ? BUTTONS.indexOf(event.button) : 0;
-  const key = event.kind === "key" ? new TextEncoder().encode(event.key).subarray(0, 32) : new Uint8Array(0);
-  ints[at + 3] = key.length;
+  const key = event.kind === "key" ? TEXT_ENCODER.encode(event.key).subarray(0, 32) : null;
+  ints[at + 3] = key ? key.length : 0;
   floats[at + 4] = "x" in event ? event.x : 0;
   floats[at + 5] = "y" in event ? event.y : 0;
   floats[at + 6] = event.kind === "wheel" ? event.deltaX : 0;
   floats[at + 7] = event.kind === "wheel" ? event.deltaY : 0;
-  new Uint8Array(buffer, (at + 8) * 4, 32).fill(0).set(key);
+  if (key) ringBytes.set(key, (at + 8) * 4);
   if (event.kind === "pointer") {
     ints[at + 8] = event.id ?? 0;
     floats[at + 9] = event.movementX ?? 0;
@@ -184,18 +197,49 @@ export function writeRing(buffer: SharedArrayBuffer, event: InjectedInput): bool
   return true;
 }
 
-/** Worker: every event written since the last drain, oldest first. */
-export function drainRing(buffer: SharedArrayBuffer): InjectedInput[] {
-  const ints = new Int32Array(buffer);
-  const floats = new Float32Array(buffer);
+/**
+ * Worker fast-path: copy any unread 64-byte slots out of the SharedArrayBuffer
+ * into a reusable non-shared scratch slice and advance the read cursor.
+ * Returns null without allocating when the ring is empty.
+ */
+export function takeRingSlots(buffer: SharedArrayBuffer): Uint8Array | null {
+  const { ints, bytes } = viewsFor(buffer);
   const write = Atomics.load(ints, 0);
   let read = Atomics.load(ints, 1);
+  let unread = (write - read) >>> 0;
+  if (unread === 0) return null;
+  if (unread > RING_SLOTS) {
+    read = (write - RING_SLOTS) | 0;
+    unread = RING_SLOTS;
+  }
+  if (!ringDrainScratch) ringDrainScratch = new Uint8Array(RING_SLOTS * SLOT_BYTES);
+  const startSlot = ((read % RING_SLOTS) + RING_SLOTS) % RING_SLOTS;
+  const firstCount = Math.min(unread, RING_SLOTS - startSlot);
+  const headerBytes = HEADER * 4;
+  ringDrainScratch.set(
+    bytes.subarray(headerBytes + startSlot * SLOT_BYTES, headerBytes + (startSlot + firstCount) * SLOT_BYTES),
+    0,
+  );
+  if (firstCount < unread) {
+    const rest = unread - firstCount;
+    ringDrainScratch.set(bytes.subarray(headerBytes, headerBytes + rest * SLOT_BYTES), firstCount * SLOT_BYTES);
+  }
+  Atomics.store(ints, 1, write);
+  return ringDrainScratch.subarray(0, unread * SLOT_BYTES);
+}
+
+/** Worker: every event written since the last drain, oldest first. */
+export function drainRing(buffer: SharedArrayBuffer): InjectedInput[] {
+  const { ints, floats, bytes: ringBytes } = viewsFor(buffer);
+  const write = Atomics.load(ints, 0);
+  let read = Atomics.load(ints, 1);
+  if (read === write) return [];
   const out: InjectedInput[] = [];
   for (; read < write; read++) {
     const at = HEADER + (read % RING_SLOTS) * SLOT;
     const kind = KINDS[ints[at]!];
     if (kind === "text") {
-      const text = new TextDecoder().decode(new Uint8Array(buffer, (at + 4) * 4, ints[at + 3]!).slice());
+      const text = TEXT_DECODER.decode(ringBytes.subarray((at + 4) * 4, (at + 4) * 4 + ints[at + 3]!).slice());
       const composing = ints[at + 1] === 1;
       const last = out[out.length - 1];
       if (ints[at + 2] === 1 && last?.kind === "text" && (last.composing ?? false) === composing) last.text += text;
@@ -203,7 +247,7 @@ export function drainRing(buffer: SharedArrayBuffer): InjectedInput[] {
       continue;
     }
     if (kind === "a11y") {
-      const path = new TextDecoder().decode(new Uint8Array(buffer, (at + 4) * 4, ints[at + 3]!).slice());
+      const path = TEXT_DECODER.decode(ringBytes.subarray((at + 4) * 4, (at + 4) * 4 + ints[at + 3]!).slice());
       const action = A11Y_ACTIONS[ints[at + 1]!] ?? "focus";
       const last = out[out.length - 1];
       if (ints[at + 2] === 1 && last?.kind === "a11y" && last.action === action) last.path += path;
@@ -216,7 +260,7 @@ export function drainRing(buffer: SharedArrayBuffer): InjectedInput[] {
     }
     if (kind === "gamepad") {
       const w = ints[at + 1]!;
-      const bytes = new Uint8Array(buffer, at * 4, SLOT * 4);
+      const bytes = ringBytes.subarray(at * 4, (at + SLOT) * 4);
       const view = new DataView(buffer, (at + 12) * 4, 16);
       out.push({
         kind,
@@ -236,8 +280,8 @@ export function drainRing(buffer: SharedArrayBuffer): InjectedInput[] {
     const time = kind === "key" || kind === "pointer" ? new Float64Array(buffer, (at + 6) * 4, 1)[0]! : 0;
     const stamped = time > 0 ? { time } : {};
     if (kind === "key") {
-      const bytes = new Uint8Array(buffer, (at + 8) * 4, ints[at + 3]!).slice();
-      out.push({ kind, key: new TextDecoder().decode(bytes), action: action as "press" | "down" | "up", ...stamped });
+      const bytes = ringBytes.subarray((at + 8) * 4, (at + 8) * 4 + ints[at + 3]!).slice();
+      out.push({ kind, key: TEXT_DECODER.decode(bytes), action: action as "press" | "down" | "up", ...stamped });
     } else if (kind === "pointer") {
       const id = ints[at + 8]!;
       const movementX = floats[at + 9]!;

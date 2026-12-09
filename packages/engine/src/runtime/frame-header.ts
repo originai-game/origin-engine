@@ -48,6 +48,17 @@ export const FH_UI_FLAGS = 40;                  // 0xA0
 export const FH_CONTROL_ZONES_REV = 41;         // 0xA4
 export const FH_WORLD_CHANGE_REV = 42;          // 0xA8
 export const FH_MAGIC_VERSION = 43;             // 0xAC
+export const FH_HIT_STOP_TICKS = 44;            // 0xB0
+export const FH_SCALED_DT_OFF = 0xB8;           // f64
+export const FH_SCALED_ELAPSED_OFF = 0xC0;      // f64
+
+// pending_platform_msgs bit constants (`0x14 / w[5]`).
+export const PENDING_PLATFORM = 1 << 0;
+export const PENDING_SERVER = 1 << 1;
+export const PENDING_ROOM = 1 << 2;
+export const PENDING_SHARED = 1 << 3;
+export const PENDING_LOG = 1 << 4;
+export const PENDING_INSPECTOR = 1 << 5;
 
 // ui_flags bit constants (`0xA0 / w[40]`).
 export const UI_FLAG_MOUNTED = 1 << 0;
@@ -94,6 +105,28 @@ export function readFrameRevs(): FrameRevs {
 /** O(1) check for RFC-06 `useRecord` / `useResource` idle skipping. */
 export function worldChangeRev(): number {
   return words()[FH_WORLD_CHANGE_REV]!;
+}
+
+/** O(1) bitmask of non-empty host queues (`PENDING_*`). */
+export function pendingBits(): number {
+  return words()[FH_PENDING_PLATFORM_MSGS]!;
+}
+
+/** Zero-OGWire read of `SystemTimeScale` packed in `FrameHeader` (`0x38`, `0xB0..0xC8`). */
+export function readSystemTimeScale(): {
+  scale: number;
+  hitStopTicks: number;
+  scaledDt: number;
+  scaledElapsed: number;
+} {
+  const w = words();
+  const dv = rt.sharedView;
+  return {
+    scale: dv.getFloat64(FH_TIME_SCALE_OFF, true),
+    hitStopTicks: w[FH_HIT_STOP_TICKS]!,
+    scaledDt: dv.getFloat64(FH_SCALED_DT_OFF, true),
+    scaledElapsed: dv.getFloat64(FH_SCALED_ELAPSED_OFF, true),
+  };
 }
 
 /** Writes the 64-bit component dirty field mask (`0x70..0x78`) for in-place component writes. */

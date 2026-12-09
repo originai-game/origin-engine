@@ -185,7 +185,7 @@ impl World {
         let id = self.id::<T>()?;
         let bytes = self.registry.encode(id, &event)?;
         self.registry.check_value(id, &bytes)?;
-        self.events[id.0 as usize].get_mut().pending.push(bytes);
+        self.events[id.0 as usize].get_mut().pending.push(&bytes);
         Ok(())
     }
 
@@ -208,10 +208,7 @@ impl World {
     pub fn send_bytes(&mut self, id: SchemaId, bytes: &[u8]) -> Result<()> {
         self.registry.check(id)?;
         self.registry.check_value(id, bytes)?;
-        self.events[id.0 as usize]
-            .get_mut()
-            .pending
-            .push(bytes.to_vec());
+        self.events[id.0 as usize].get_mut().pending.push(bytes);
         Ok(())
     }
 
@@ -227,11 +224,19 @@ impl World {
             .collect()
     }
 
+    /// Whether event `id` has at least one pending event queued for next tick (zero-alloc).
+    #[inline]
+    pub fn has_pending_events(&self, id: SchemaId) -> bool {
+        self.events
+            .get(id.0 as usize)
+            .is_some_and(|q| !q.borrow().pending.is_empty())
+    }
+
     /// Packed bytes of the events of `id` sent since the start of the last
     /// step (the byte form of [`Self::pending_events`]).
     pub fn pending_events_bytes(&self, id: SchemaId) -> Result<Vec<Vec<u8>>> {
         self.registry.check(id)?;
-        Ok(self.events[id.0 as usize].borrow().pending.clone())
+        Ok(self.events[id.0 as usize].borrow().pending.to_vecs())
     }
 
     // ---- names --------------------------------------------------------------

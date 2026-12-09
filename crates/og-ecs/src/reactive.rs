@@ -248,6 +248,11 @@ impl World {
         if !self.reactive.tracked.iter().any(|&t| t) {
             return;
         }
+        if let Some(types) = types
+            && !types.iter().any(|&id| self.reactive.is_tracked(id))
+        {
+            return;
+        }
         for arch in &mut self.archetypes {
             for position in 0..arch.types.len() {
                 let id = arch.types[position];

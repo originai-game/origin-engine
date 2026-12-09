@@ -100,6 +100,7 @@ fn advance_here(eng: &Engine, steps: u64) -> Result<u64, String> {
     if steps > 0 {
         eng.state.borrow_mut().step_ms = step_ms(eng, t0) / steps as f64;
     }
+    publish_pending_mask(eng);
     Ok(tick)
 }
 
@@ -448,6 +449,7 @@ fn frame_here(
     if let Some(tree) = a11y {
         answer.a11y = Some(tree);
     }
+    publish_pending_mask(eng);
     answer
 }
 
@@ -554,7 +556,7 @@ pub(crate) fn extract_frame(
 ) -> Result<(), String> {
     // An invalid bone attachment refuses the frame here: extraction reads
     // the same (cached) frames and draws without them on an error.
-    world.parent_frames().map_err(err)?;
+    world.parent_frames_arc().map_err(err)?;
     let texel_paint = super::art::texel_paint(eng);
     let mut rs = eng.render.borrow_mut();
     rs.art.contract = super::art::contract(eng);
@@ -832,12 +834,49 @@ pub(crate) fn capture_ui_checkpoint(eng: &Engine) -> Result<(), String> {
     host.pump_platform(&Dispatch::ui_checkpoint_capture(eng.id, &time))
 }
 
+/// Publishes the 6-bit pending host-queue bitmask into `FrameHeader::pending_platform_msgs`
+/// so JS boundary pumps skip idle FFI crossings in `O(1)`.
+pub(crate) fn publish_pending_mask(eng: &Engine) {
+    use og_api::shared_layout::{
+        PENDING_INSPECTOR, PENDING_LOG, PENDING_PLATFORM, PENDING_ROOM, PENDING_SERVER,
+        PENDING_SHARED,
+    };
+    let id = eng.id;
+    let mut mask = 0u32;
+    if crate::host::platform::has_outbox(id) {
+        mask |= PENDING_PLATFORM;
+    }
+    if crate::host::server::has_outbox(id) {
+        mask |= PENDING_SERVER;
+    }
+    if crate::bind::net::has_outbox(id) {
+        mask |= PENDING_ROOM;
+    }
+    if crate::bind::shared::has_outbox(id) {
+        mask |= PENDING_SHARED;
+    }
+    let has_log = !eng.state.borrow().log.is_empty()
+        || !eng.assets.borrow().warnings.is_empty()
+        || super::agents::has_warnings(id);
+    if has_log {
+        mask |= PENDING_LOG;
+    }
+    #[cfg(not(feature = "publish"))]
+    if crate::author::inspector::has_panel_update(eng) {
+        mask |= PENDING_INSPECTOR;
+    }
+    crate::data_plane::frame_header::update(|h| {
+        h.pending_platform_msgs = mask;
+    });
+}
+
 /// The host's pump at a tick boundary, with the world's time: host answers
 /// and the TSX UI's ops since the last boundary.
 fn pump_platform(eng: &Engine) -> Result<(), String> {
     let Some(host) = hooks() else {
         return Ok(());
     };
+    publish_pending_mask(eng);
     let time = eng.world()?.time();
     host.pump_platform(&Dispatch::platform_pump(eng.id, &time))
 }

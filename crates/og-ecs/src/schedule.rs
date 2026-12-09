@@ -10,7 +10,8 @@
 //! sees its own structural changes and the next system sees all of them.
 
 use crate::entity::Entity;
-use crate::query::{QueryAccess, QueryDesc, QueryIter};
+use crate::query::{ArchetypeView, QueryAccess, QueryDesc, QueryIter};
+use crate::query_plan::QueryPlan;
 use crate::reactive::{ConditionFn, StateRun, StateWhen};
 use crate::registry::SchemaId;
 use crate::world::{Bundle, ResourceValue, World, busy, dead, encode_bundle, typed_ref};
@@ -96,6 +97,8 @@ pub(crate) struct System {
     pub reads: Vec<SchemaId>,
     pub writes: Vec<SchemaId>,
     pub queries: Vec<Arc<QueryAccess>>,
+    /// Incrementally synced archetype-index cache parallel to `queries`.
+    pub query_plans: Vec<QueryPlan>,
     /// The queries as declared, for [`SystemInfo`].
     pub desc_queries: Vec<QueryDesc>,
     /// Entities each query matched when the system last ran.
@@ -203,6 +206,7 @@ impl System {
         og_core::sort::sort(&mut reads);
         reads.dedup();
         let mut queries = Vec::with_capacity(desc.queries.len());
+        let mut query_plans = Vec::with_capacity(desc.queries.len());
         for (i, q) in desc.queries.iter().enumerate() {
             let owner = format!("system '{name}' query {i}");
             let access = QueryAccess::resolve(&world.registry, q, &owner)?;
@@ -228,7 +232,9 @@ impl System {
                     ));
                 }
             }
-            queries.push(Arc::new(access));
+            let access = Arc::new(access);
+            query_plans.push(QueryPlan::from_access(world, access.clone()));
+            queries.push(access);
         }
         let state = match &desc.state {
             None => None,
@@ -253,6 +259,7 @@ impl System {
             matched_at: None,
             ever_matched: false,
             queries,
+            query_plans,
             desc_queries: desc.queries,
             last_tick: None,
             start: None,
@@ -490,7 +497,7 @@ impl<'w> SystemContext<'w> {
     /// filters reads what changed since this system last ran, and hands
     /// each archetype's matching rows ([`crate::ArchetypeView::rows`]).
     pub fn query(&self, index: usize) -> Result<QueryIter<'w>> {
-        let access = self.system.queries.get(index).ok_or_else(|| {
+        let plan = self.system.query_plans.get(index).ok_or_else(|| {
             Error::new(
                 ErrorKind::NotFound,
                 format!(
@@ -501,11 +508,37 @@ impl<'w> SystemContext<'w> {
                 ),
             )
         })?;
-        Ok(QueryIter::new(
+        Ok(QueryIter::from_plan(
             self.world,
-            access.clone(),
+            plan.access.clone(),
+            &plan.matched,
             self.system.last_run,
         ))
+    }
+
+    /// Direct `O(1)` lookup of a specific world archetype by index for declared query `query_index`.
+    pub fn archetype_at(
+        &self,
+        query_index: usize,
+        world_arch_idx: usize,
+    ) -> Result<ArchetypeView<'w>> {
+        let access = self.system.queries.get(query_index).ok_or_else(|| {
+            Error::new(
+                ErrorKind::NotFound,
+                format!(
+                    "system '{}' declares {} queries, not {}",
+                    self.system.name,
+                    self.system.queries.len(),
+                    query_index + 1
+                ),
+            )
+        })?;
+        ArchetypeView::direct(self.world, world_arch_idx, access.clone()).ok_or_else(|| {
+            Error::new(
+                ErrorKind::NotFound,
+                format!("archetype {world_arch_idx} no longer present in query {query_index}"),
+            )
+        })
     }
 
     /// The archetypes `desc` matches, for a query the system could not
@@ -639,7 +672,7 @@ impl<'w> SystemContext<'w> {
         self.world.events[id.0 as usize]
             .borrow_mut()
             .pending
-            .push(bytes);
+            .push(&bytes);
         Ok(())
     }
 
@@ -652,6 +685,14 @@ impl<'w> SystemContext<'w> {
         let id = self.world.id::<T>()?;
         self.require(id, false)?;
         self.world.get(e)
+    }
+
+    /// Reads component `T` of `e` if present (declared read), returning `Ok(None)`
+    /// without allocating an error when `e` is dead or lacks `T`.
+    pub fn try_get<T: Reflect>(&self, e: Entity) -> Result<Option<T>> {
+        let id = self.world.id::<T>()?;
+        self.require(id, false)?;
+        self.world.try_get(e)
     }
 
     /// Overwrites component `T` of an entity that has it, immediately
@@ -747,6 +788,13 @@ impl<'w> SystemContext<'w> {
         self.world.get_bytes(e, id)
     }
 
+    /// Packed bytes of component `id` of `e`, written into a caller-owned buffer (declared read).
+    pub fn get_bytes_into(&self, e: Entity, id: SchemaId, out: &mut Vec<u8>) -> Result<()> {
+        self.world.registry.check(id)?;
+        self.require(id, false)?;
+        self.world.get_bytes_into(e, id, out)
+    }
+
     /// Overwrites component `id` of an entity that has it from packed bytes,
     /// immediately (declared write; not a structural change).
     pub fn set_bytes(&self, e: Entity, id: SchemaId, bytes: &[u8]) -> Result<()> {
@@ -797,7 +845,7 @@ impl<'w> SystemContext<'w> {
         let queue = self.world.events[id.0 as usize]
             .try_borrow()
             .map_err(|_| busy(self.world.registry.name(id)))?;
-        Ok(queue.current.clone())
+        Ok(queue.current.to_vecs())
     }
 
     /// [`World::note_input_event`] from inside a system.
@@ -815,7 +863,7 @@ impl<'w> SystemContext<'w> {
             .try_borrow_mut()
             .map_err(|_| busy(self.world.registry.name(id)))?
             .pending
-            .push(bytes.to_vec());
+            .push(bytes);
         Ok(())
     }
 

@@ -16,8 +16,22 @@ impl World {
     }
 
     /// Iterates a pre-compiled [`QueryPlan`] without re-parsing component names.
-    pub fn query_plan<'w>(&'w self, plan: &mut QueryPlan) -> QueryIter<'w> {
+    pub fn query_plan<'w>(&'w self, plan: &'w mut QueryPlan) -> QueryIter<'w> {
         plan.iter(self)
+    }
+
+    /// Iterates all non-empty archetypes containing component `id` (read-only)
+    /// using the world's `O(1)` component-to-archetype index (zero name resolution
+    /// or full-archetype scan).
+    pub fn query_id(&self, id: crate::SchemaId) -> Result<QueryIter<'_>> {
+        self.registry.check(id)?;
+        let access = Arc::new(QueryAccess::single_read(id));
+        Ok(QueryIter::from_plan(
+            self,
+            access,
+            self.archetypes_with(id),
+            self.world_since(),
+        ))
     }
 
     // ---- queries ----------------------------------------------------------

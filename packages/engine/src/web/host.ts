@@ -6,9 +6,7 @@
 // under bun).
 
 import { ARRAYS, bindHost, boundHost, type ColumnArray, type HostBinding } from "../runtime.ts";
-import { decodeWire, encodeWire, encodeWireRefused } from "../runtime/wire.ts";
-import type { MemoryColumn } from "../../types/internal.d.ts";
-import type { Result } from "../runtime/result.ts";
+import { encodeWire, encodeWireRefused } from "../runtime/wire.ts";
 import type { HostAbi } from "../generated/abi.ts";
 import { DEV_CALLS } from "../generated/bindings.ts";
 import { fetchResource } from "./fetch.js";
@@ -158,28 +156,35 @@ export async function loadWebHost(
     name: "web",
     shared: () => ({ buffer: memory.buffer, offset: sharedOffset }),
     columns(raw, kinds, count) {
-      const answer = decodeWire<Result<MemoryColumn[]>>(raw as Uint8Array);
-      if (!answer.ok) return null;
-      const columns = answer.value;
-      if (columns.length !== kinds.length) throw new Error("column metadata does not match the reflected fields");
+      const bytes = raw as Uint8Array;
+      if (!(bytes instanceof Uint8Array) || bytes.byteLength % 12 !== 0) return null;
+      const n = bytes.byteLength / 12;
+      if (n !== kinds.length) throw new Error("column metadata does not match the reflected fields");
       if (cachedBuffer !== memory.buffer || cache.size > 4096) {
         cache = new Map();
         cachedBuffer = memory.buffer;
       }
-      return columns.map((column, i) => {
+      const view = (bytes.byteOffset & 3) === 0
+        ? new Uint32Array(bytes.buffer, bytes.byteOffset, n * 3)
+        : null;
+      const dv = view ? null : new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const out = new Array<ColumnArray>(n);
+      for (let i = 0; i < n; i++) {
+        const address = view ? view[i * 3]! : dv!.getUint32(i * 12, true);
+        const byteLen = view ? view[i * 3 + 1]! : dv!.getUint32(i * 12 + 4, true);
         const kind = kinds[i]!;
         const ctor = ARRAYS[kind.array];
         const length = count * kind.stride;
-        if (!Number.isSafeInteger(column.address) || column.address < 0 ||
-            column.length !== length * ctor.BYTES_PER_ELEMENT) {
+        if (byteLen !== length * ctor.BYTES_PER_ELEMENT) {
           throw new Error("column metadata does not match the reflected byte length");
         }
-        let a = cache.get(column.address);
+        let a = cache.get(address);
         if (!a || a.length !== length || a.constructor !== ctor) {
-          cache.set(column.address, (a = new ctor(memory.buffer, column.address, length) as ColumnArray));
+          cache.set(address, (a = new ctor(memory.buffer, address, length) as ColumnArray));
         }
-        return a;
-      });
+        out[i] = a;
+      }
+      return out;
     },
     fresh: (array) => array.buffer === memory.buffer,
   };
@@ -226,6 +231,8 @@ export interface WebExtras {
   og_web_attach_offscreen(engine: number, width: number, height: number, renderTier?: "compat"): Promise<Uint8Array>;
   /** What the browser granted the pointer lock: raw movement now, and whether it refused unadjustedMovement (og.input.mouse). */
   og_web_mouse_report?(engine: number, active: boolean, unsupported: boolean): void;
+  /** Batch-decode raw 64-byte input-ring slots directly in Rust in a single FFI crossing. */
+  og_web_pump_input_ring?(engine: number, slots: Uint8Array, nowEpochMs: number, aheadMs: number, tickMs: number): number;
   og_web_set_viewport(engine: number, viewport: Uint8Array): Uint8Array;
   og_web_resize?(engine: number, width: number, height: number): void;
   /** The pool and its counters as OGWire WebLanesReport. */

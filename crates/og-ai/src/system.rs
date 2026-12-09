@@ -195,6 +195,10 @@ impl AiSystem {
         std::mem::take(&mut lock(&self.state).warnings)
     }
 
+    pub fn has_warnings(&self) -> bool {
+        !lock(&self.state).warnings.is_empty()
+    }
+
     /// A blackboard value of an agent (declared, set or built in as of its last think).
     pub fn get(&self, e: Entity, key: &str) -> Option<Value> {
         lock(&self.state)

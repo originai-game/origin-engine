@@ -7,6 +7,8 @@ import { type PlatformAnswer, type PlatformCall, type PlatformHost, type Platfor
 import { type ServerAnswer, type ServerCall, type ServerHost, type ServerLink, type ServerNoticePayload, noServer } from "../server-host.ts";
 import { type GameToken, callbacks, conditions, engineGames, engineRoots, gameHandles, hookEntries, systems } from "./declare.ts";
 import { abi, registeringUi } from "./host.ts";
+import { PENDING_PLATFORM, PENDING_SERVER, pendingBits, readSystemTimeScale } from "./frame-header.ts";
+import { isFrameHeaderActive } from "./ui-sync.ts";
 import { checkedProbe } from "./probe-params.ts";
 import { dirtyRecords, flushRecords, forgetRecords } from "./resources.ts";
 import { type CursorImage, type Result, refused } from "./result.ts";
@@ -30,7 +32,8 @@ const engines = new Map<number, Engine>();
 /** Dispatch kinds: system, command, facts, condition, hook, platform, UI registration. */
 export const dispatch: Dispatcher = (kind, engine, id, query, tick, dt, elapsed, payload) => {
   try {
-    return encodeWire(dispatchCall(kind, engine, id, query, tick, dt, elapsed, decodeWire(payload)));
+    const decoded = kind === DISPATCH_SYSTEM && payload.length === 0 ? null : decodeWire(payload);
+    return encodeWire(dispatchCall(kind, engine, id, query, tick, dt, elapsed, decoded));
   } catch (e) {
     return encodeWire(refused(message(e)));
   }
@@ -97,10 +100,13 @@ function dispatchCall(kind: number, engine: number, id: number, query: number, t
       const system = systems.get(id);
       if (!system || !fn) return refused(`the dispatcher has no system with callback id ${id}: the bundle declared ${systems.size} system(s); was the engine built from another bundle?`);
       rt.running = { system, tick };
-      const scale = payload as Internal.SystemTimeScale;
+      const scale = payload !== null ? (payload as Internal.SystemTimeScale) : readSystemTimeScale();
       const time = Object.freeze({
         tick, dt, elapsed, rate: rateOf(engine),
-        ...scale,
+        scale: scale.scale,
+        hitStopTicks: scale.hitStopTicks,
+        scaledDt: scale.scaledDt,
+        scaledElapsed: scale.scaledElapsed,
       });
       fn(new QueryImpl(query, system, engine, described), time, world);
       flushRecords();
@@ -364,8 +370,9 @@ export class Engine {
 
   /** Hand the platform calls made since the last pump to the attached host (before and after every advance and frame, after a command). */
   pumpPlatform(): void {
-    const calls = decodeWire<PlatformCall[]>(abi().og_platform_take(this.id));
     const host = this.#platform;
+    if (isFrameHeaderActive() && !host.poll && (pendingBits() & PENDING_PLATFORM) === 0) return;
+    const calls = decodeWire<PlatformCall[]>(abi().og_platform_take(this.id));
     if (calls.length === 0 && !host.poll) return;
     const link = this.#link;
     if (calls.length > 0) host.handle(calls, link.answer, link);
@@ -374,8 +381,9 @@ export class Engine {
 
   /** Hand queued og.server calls to the attached game server host. */
   pumpServer(): void {
-    const calls = decodeWire<ServerCall[]>(abi().og_server_take(this.id));
     const host = this.#server;
+    if (isFrameHeaderActive() && !host.poll && (pendingBits() & PENDING_SERVER) === 0) return;
+    const calls = decodeWire<ServerCall[]>(abi().og_server_take(this.id));
     if (calls.length === 0 && !host.poll) return;
     const link = this.#serverLink;
     if (calls.length > 0) host.handle(calls, link.answer, link);
@@ -489,14 +497,8 @@ export class Engine {
    * (`drawn`); `nextMs` is when the next frame to draw is due, which a host without a display callback waits until.
    */
   present(nowMs: number): FrameAnswer & { drawn: boolean; nextMs: number } {
-    this.pumpPlatform();
-    this.pumpServer();
     const answer = decodeWire<FrameAnswer & { drawn: boolean; nextMs: number }>(abi().og_present_frame(this.id, nowMs));
     rt.epoch++;
-    if (answer.drawn) {
-      this.pumpPlatform();
-      this.pumpServer();
-    }
     return answer;
   }
 

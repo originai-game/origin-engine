@@ -23,6 +23,10 @@ impl QueryPlan {
     /// Compiles `desc` once against `world`'s registry.
     pub fn compile(world: &World, desc: &QueryDesc) -> Result<Self> {
         let access = Arc::new(QueryAccess::resolve(&world.registry, desc, "query plan")?);
+        Ok(Self::from_access(world, access))
+    }
+
+    pub(crate) fn from_access(world: &World, access: Arc<QueryAccess>) -> Self {
         let mut plan = Self {
             access,
             matched: Vec::new(),
@@ -30,7 +34,7 @@ impl QueryPlan {
             restore_epoch: world.restores,
         };
         plan.sync(world);
-        Ok(plan)
+        plan
     }
 
     /// Incrementally scans only newly created archetypes (or rebuilds after restore).
@@ -61,7 +65,7 @@ impl QueryPlan {
     }
 
     /// Executes this compiled plan against `world` without re-resolving names.
-    pub fn iter<'w>(&mut self, world: &'w World) -> QueryIter<'w> {
+    pub fn iter<'w>(&'w mut self, world: &'w World) -> QueryIter<'w> {
         self.sync(world);
         QueryIter::from_plan(
             world,

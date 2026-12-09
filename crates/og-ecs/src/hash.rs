@@ -227,7 +227,7 @@ impl World {
             w.write_length(self.sim_ordinal(SchemaId(i as u32)));
             for list in [&q.current, &q.pending] {
                 w.write_length(list.len());
-                for item in list {
+                for item in list.iter() {
                     w.0.write(item);
                 }
             }

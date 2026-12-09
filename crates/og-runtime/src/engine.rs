@@ -4,7 +4,6 @@ use og_api::wire::ToJson;
 
 pub(crate) mod invariants;
 pub(crate) mod lazy;
-pub mod parallel_batch;
 
 mod creation;
 pub(crate) use crate::present::extract::extract_layouts;

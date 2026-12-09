@@ -133,9 +133,9 @@ test("a TSX component's ops, its updates and its events", async () => {
     renderers.get(worldId)!.flush();
     const second = batches[1]!;
     expect(second).toContainEqual({ op: "setText", id: 5, text: "4" });
-    // The Switch's case changes with hp: "high" is made, with its pack token, and "low" goes.
+    // The Switch's case changes with hp: "high" is made, with its class, and "low" goes.
     expect(second.filter(op => op.op === "createText").map(op => op.text).sort()).toEqual(["high", "on"]);
-    expect(second).toContainEqual({ op: "setClass", id: expect.any(Number), text: "@Hud.hp.high" });
+    expect(second).toContainEqual({ op: "setClass", id: expect.any(Number), text: "text-ok" });
     const made = (text: string) => second.filter(op => op.op === "createText").find(op => op.text === text)!;
     const holder = (text: string) => second.filter(op => op.op === "insert").find(op => op.child === made(text).id)!.parent;
     expect(second).toContainEqual({ op: "insert", parent: 2, child: holder("high"), before: 0xffffffff });

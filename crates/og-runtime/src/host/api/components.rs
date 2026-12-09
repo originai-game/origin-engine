@@ -1,6 +1,11 @@
 //! World's components: tested, inserted, removed, read and written.
 
 use super::*;
+use std::cell::RefCell;
+
+thread_local! {
+    static COMP_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
 
 pub fn og_world_has(world: u32, entity_id: f64, comp: String) -> bool {
     let Ok(e) = entity(entity_id) else {
@@ -273,20 +278,27 @@ pub fn og_engine_read_component(world: u32, entity_id: f64, component: u32) -> u
         let eng = engine(world).ok()?;
         let e = entity(entity_id).ok()?;
         let id = og_ecs::SchemaId::from_index(component);
-        let bytes = match running(world) {
-            // SAFETY: the frame is published while its system runs.
-            Some(f) => unsafe { f.ctx() }.get_bytes(e, id).ok()?,
-            None => eng.world_ref().ok()?.get_bytes(e, id).ok()?,
-        };
-        let off = og_api::shared_layout::SCRATCH_OFFSET;
-        if bytes.len() > og_api::shared_layout::SCRATCH_LEN {
-            return None;
-        }
-        crate::host::shared::with(|s| {
-            s.get_mut(off..off + bytes.len())?.copy_from_slice(&bytes);
-            Some(())
-        })?;
-        Some(crate::engine::layout_epoch())
+        COMP_SCRATCH.with(|cell| {
+            let mut bytes = cell.borrow_mut();
+            match running(world) {
+                // SAFETY: the frame is published while its system runs.
+                Some(f) => unsafe { f.ctx() }.get_bytes_into(e, id, &mut bytes).ok()?,
+                None => eng
+                    .world_ref()
+                    .ok()?
+                    .get_bytes_into(e, id, &mut bytes)
+                    .ok()?,
+            }
+            let off = og_api::shared_layout::SCRATCH_OFFSET;
+            if bytes.len() > og_api::shared_layout::SCRATCH_LEN {
+                return None;
+            }
+            crate::host::shared::with(|s| {
+                s.get_mut(off..off + bytes.len())?.copy_from_slice(&bytes);
+                Some(())
+            })?;
+            Some(crate::engine::layout_epoch())
+        })
     };
     read().unwrap_or(0)
 }
@@ -305,40 +317,63 @@ pub fn og_engine_write_component(world: u32, entity_id: f64, component: u32, epo
         let eng = engine(world).ok()?;
         let e = entity(entity_id).ok()?;
         let id = og_ecs::SchemaId::from_index(component);
-        let layout = {
-            let st = eng.state.borrow();
-            let name = st.names_by_id.get(component as usize)?;
-            st.layouts.get(name)?.clone()
-        };
         let off = og_api::shared_layout::SCRATCH_OFFSET;
-        let patch_bytes = |mut bytes: Vec<u8>| -> Option<Vec<u8>> {
+        COMP_SCRATCH.with(|cell| {
+            let mut bytes = cell.borrow_mut();
+            if let Some(f) = running(world) {
+                // SAFETY: the frame is published while its system runs.
+                let ctx = unsafe { f.ctx() };
+                ctx.get_bytes_into(e, id, &mut bytes).ok()?;
+                if bytes.len() > og_api::shared_layout::SCRATCH_LEN {
+                    return None;
+                }
+                {
+                    let st = eng.state.borrow();
+                    let name = st.names_by_id.get(component as usize)?;
+                    let layout = st.layouts.get(name)?;
+                    crate::host::shared::with(|s| {
+                        let src = s.get(off..off + bytes.len())?;
+                        crate::data_plane::command_buffer::apply_masked_fields(
+                            layout, &mut bytes, src, mask,
+                        )
+                        .ok()?;
+                        crate::data_plane::command_buffer::validate_packed_ranges(
+                            layout, &bytes, mask,
+                        )
+                        .ok()
+                    })?;
+                }
+                return ctx.set_bytes(e, id, &bytes).ok();
+            }
+            // In-place overwrite: moves no archetype rows, so NEVER calls `before_structural`!
+            eng.world_ref()
+                .ok()?
+                .get_bytes_into(e, id, &mut bytes)
+                .ok()?;
             if bytes.len() > og_api::shared_layout::SCRATCH_LEN {
                 return None;
             }
-            crate::host::shared::with(|s| {
-                let src = s.get(off..off + bytes.len())?;
-                crate::data_plane::command_buffer::apply_masked_fields(
-                    &layout, &mut bytes, src, mask,
-                )
-                .ok()?;
-                crate::data_plane::command_buffer::validate_packed_ranges(&layout, &bytes, mask)
+            let schema_name: String = {
+                let st = eng.state.borrow();
+                let name = st.names_by_id.get(component as usize)?;
+                let layout = st.layouts.get(name)?;
+                crate::host::shared::with(|s| {
+                    let src = s.get(off..off + bytes.len())?;
+                    crate::data_plane::command_buffer::apply_masked_fields(
+                        layout, &mut bytes, src, mask,
+                    )
                     .ok()?;
-                Some(bytes)
-            })
-        };
-        if let Some(f) = running(world) {
-            // SAFETY: the frame is published while its system runs.
-            let ctx = unsafe { f.ctx() };
-            let bytes = patch_bytes(ctx.get_bytes(e, id).ok()?)?;
-            return ctx.set_bytes(e, id, &bytes).ok();
-        }
-        // In-place overwrite: moves no archetype rows, so NEVER calls `before_structural`!
-        let bytes = patch_bytes(eng.world_ref().ok()?.get_bytes(e, id).ok()?)?;
-        let w = eng.world().ok()?;
-        crate::bind::anim::validate_attachment_edit(&eng, &w, e, &layout.schema, &bytes).ok()?;
-        w.set_bytes(e, id, &bytes).ok()?;
-        crate::data_plane::frame_header::bump_world_change_rev(w.change_tick_typed().0 as u32);
-        Some(())
+                    crate::data_plane::command_buffer::validate_packed_ranges(layout, &bytes, mask)
+                        .ok()
+                })?;
+                layout.schema.clone()
+            };
+            let w = eng.world().ok()?;
+            crate::bind::anim::validate_attachment_edit(&eng, &w, e, &schema_name, &bytes).ok()?;
+            w.set_bytes(e, id, &bytes).ok()?;
+            crate::data_plane::frame_header::bump_world_change_rev(w.change_tick_typed().0 as u32);
+            Some(())
+        })
     };
     write().map_or(0, |()| current)
 }

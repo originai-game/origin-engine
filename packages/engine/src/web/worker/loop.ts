@@ -9,6 +9,8 @@
 // probe's requests between frames whether the clock plays or not.
 
 import { waitForFrames } from "../rpc-ring.ts";
+import { PENDING_LOG, PENDING_ROOM, PENDING_SHARED, pendingBits } from "../../runtime/frame-header.ts";
+import { isFrameHeaderActive } from "../../runtime/ui-sync.ts";
 import { pipelineStats } from "./device.ts";
 import type { Gate } from "./gate.ts";
 import type { WorkerScope } from "./messages.ts";
@@ -66,8 +68,10 @@ export class FrameLoop {
         if (drawn) {
           run.behind = answered.behind ?? 0;
           run.relay(answered);
-          pumpRoom(engine);
-          pumpShared(engine);
+          const fh = isFrameHeaderActive();
+          const bits = fh ? pendingBits() : 0xffffffff;
+          if ((bits & PENDING_ROOM) !== 0) pumpRoom(engine);
+          if ((bits & PENDING_SHARED) !== 0) pumpShared(engine);
           if (typeof answered.tick === "number") run.lastTick = answered.tick;
           this.#gate.warmCovered();
           if (!run.firstFrame && answered.rendered !== false && this.#gate.frameReady()) {
@@ -77,7 +81,7 @@ export class FrameLoop {
           run.audio?.pump();
         }
       }
-      run.flushLog();
+      if (!isFrameHeaderActive() || (pendingBits() & PENDING_LOG) !== 0) run.flushLog();
     } catch (e) {
       run.crash(e instanceof Error ? (e.stack ?? e.message) : String(e));
       return;

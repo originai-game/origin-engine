@@ -17,6 +17,13 @@ impl World {
         }
         let id = u32::try_from(self.archetypes.len()).expect("fewer than 2^32 archetypes");
         let stamp = self.write_clock.next();
+        for &comp in &types {
+            let slot = comp.0 as usize;
+            if slot >= self.archetypes_by_component.len() {
+                self.archetypes_by_component.resize_with(slot + 1, Vec::new);
+            }
+            self.archetypes_by_component[slot].push(id as usize);
+        }
         self.archetypes
             .push(Archetype::new(types.clone(), &self.registry, stamp));
         self.archetype_by_types.insert(types, id);
@@ -152,6 +159,7 @@ impl World {
             self.by_name.remove(&name);
         }
         self.structural += 1;
+        self.despawns += 1;
         Ok(())
     }
 
@@ -344,6 +352,7 @@ impl World {
         }
         self.set_location(e, dst as u32, new_row);
         self.structural += 1;
+        self.despawns += 1;
         Ok(())
     }
 
@@ -359,6 +368,57 @@ impl World {
         let id = self.id::<T>()?;
         let bytes = self.get_bytes(e, id)?;
         self.registry.decode(id, &bytes)
+    }
+
+    /// Reads component `T` of `e` if present, returning `Ok(None)` without
+    /// formatting an error string when `e` is dead or lacks `T`.
+    pub fn try_get<T: Reflect>(&self, e: Entity) -> Result<Option<T>> {
+        let id = self.id::<T>()?;
+        let Ok(loc) = self.location(e) else {
+            return Ok(None);
+        };
+        let arch = &self.archetypes[loc.archetype as usize];
+        let Some(position) = arch.position(id) else {
+            return Ok(None);
+        };
+        let mut buf = [0u8; 256];
+        let size = self.registry.info(id).layout.size();
+        if size <= buf.len() {
+            let mut offset = 0;
+            for c in arch.columns_of(position) {
+                let col = arch.columns[c]
+                    .try_borrow()
+                    .map_err(|_| busy(self.registry.name(id)))?;
+                let row_bytes = col.row(loc.row as usize);
+                buf[offset..offset + row_bytes.len()].copy_from_slice(row_bytes);
+                offset += row_bytes.len();
+            }
+            self.registry.decode(id, &buf[..offset]).map(Some)
+        } else {
+            let mut out = Vec::with_capacity(size);
+            if !arch.read_packed(position, loc.row as usize, &mut out) {
+                return Err(busy(self.registry.name(id)));
+            }
+            self.registry.decode(id, &out).map(Some)
+        }
+    }
+
+    /// Packed bytes of component `id` of `e`, written into a caller-owned buffer.
+    pub fn get_bytes_into(&self, e: Entity, id: SchemaId, out: &mut Vec<u8>) -> Result<()> {
+        self.registry.check(id)?;
+        let loc = self.location(e)?;
+        let arch = &self.archetypes[loc.archetype as usize];
+        let position = arch.position(id).ok_or_else(|| {
+            Error::new(
+                ErrorKind::NotFound,
+                format!("entity {e} has no '{}'", self.registry.name(id)),
+            )
+        })?;
+        out.clear();
+        if !arch.read_packed(position, loc.row as usize, out) {
+            return Err(busy(self.registry.name(id)));
+        }
+        Ok(())
     }
 
     /// Packed bytes of component `id` of `e`.

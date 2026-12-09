@@ -27,24 +27,24 @@ impl HostWire for WebHost {
         og_lanes::set_trace_clock(crate::epoch_ms);
     }
     fn views(columns: Result<Vec<rt::ColumnPtr>, String>) -> Self::Views {
-        rt::wire::encode_result(columns.and_then(|cols| {
-            cols.into_iter()
-                .map(|c| {
-                    let address = c.ptr as usize as u64;
-                    if address > (1u64 << 53) - 1 {
-                        return Err(
-                            "column address exceeds JavaScript's exact integer range".into()
-                        );
-                    }
-                    Ok(rt::wire::MemoryColumn {
-                        address: address as f64,
-                        length: u32::try_from(c.len)
-                            .map_err(|_| "column length exceeds uint32".to_string())?,
-                        writable: c.writable,
-                    })
-                })
-                .collect::<Result<Vec<_>, String>>()
-        }))
+        match columns {
+            Ok(cols) => {
+                let mut out = Vec::with_capacity(cols.len() * 12);
+                for c in cols {
+                    let Ok(addr) = u32::try_from(c.ptr as usize) else {
+                        return vec![0];
+                    };
+                    let Ok(len) = u32::try_from(c.len) else {
+                        return vec![0];
+                    };
+                    out.extend_from_slice(&addr.to_le_bytes());
+                    out.extend_from_slice(&len.to_le_bytes());
+                    out.extend_from_slice(&u32::from(c.writable).to_le_bytes());
+                }
+                out
+            }
+            Err(_) => vec![0],
+        }
     }
     fn shared() -> Self::Shared {
         // The runtime's own buffer, in the module's memory like the columns.

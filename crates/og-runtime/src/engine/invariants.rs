@@ -58,7 +58,7 @@ pub(crate) struct Plan {
     /// counts at the last check.
     since: Option<u64>,
     clock: Option<u64>,
-    structural: u64,
+    despawns: u64,
     restores: u64,
 }
 
@@ -273,7 +273,7 @@ pub(crate) fn after_tick(eng: &Engine, world: &World) {
         let restored = world.restores() != plan.restores;
         let since = plan.since.filter(|&s| s <= now && !restored);
         let written_after = plan.clock.filter(|_| !restored);
-        let structural = world.structural_changes() != plan.structural || since.is_none();
+        let despawned = world.despawn_count() != plan.despawns || since.is_none();
         let mut scratch = (Vec::new(), Vec::new());
         for r in &plan.records {
             if r.resource {
@@ -306,13 +306,70 @@ pub(crate) fn after_tick(eng: &Engine, world: &World) {
                 continue;
             }
             let has_refs = r.fields.iter().any(|f| f.entity);
-            // Every row when a reference may have dangled; else the changed ones.
-            let (rows_since, written) = if has_refs && structural {
+            // Every row only when a despawn may have dangled a reference; else the changed ones.
+            let (rows_since, written) = if has_refs && despawned {
                 (None, None)
             } else {
                 (since, written_after)
             };
             world.scan_component(r.id, rows_since, written, None, |entities, cols, rows| {
+                if rows.is_none() {
+                    // Fast path: scan unranged non-list f32 columns contiguously without per-row Vec churn.
+                    let all_plain_f32 = r.fields.iter().all(|f| {
+                        !f.entity
+                            && f.min.is_none()
+                            && f.max.is_none()
+                            && f.ty.scalar() == Scalar::F32
+                            && !f.ty.is_list()
+                    });
+                    if all_plain_f32 {
+                        for f in &r.fields {
+                            let size = f.ty.size();
+                            let col = cols[f.index];
+                            let n = entities.len();
+                            if col.len() < n * size {
+                                continue;
+                            }
+                            values += n as u64;
+                            let bytes = &col[..n * size];
+                            let all_finite = if bytes.as_ptr().align_offset(4) == 0 {
+                                og_core::bytemuck::cast_slice::<u8, f32>(bytes)
+                                    .iter()
+                                    .all(|v| v.is_finite())
+                            } else {
+                                bytes.chunks_exact(4).all(|c| {
+                                    f32::from_le_bytes([c[0], c[1], c[2], c[3]]).is_finite()
+                                })
+                            };
+                            if !all_finite {
+                                for i in 0..n {
+                                    if let Some(b) = check(
+                                        world,
+                                        f,
+                                        &col[i * size..(i + 1) * size],
+                                        &mut scratch,
+                                    ) {
+                                        failures.push((
+                                            format!("{} {}.{}", b.rule, r.name, f.name),
+                                            format!("{}.{}", r.name, f.name),
+                                            Seen {
+                                                entity: Some(
+                                                    og_probe::Names.id_of(world, entities[i]),
+                                                ),
+                                                component: Some(r.name.clone()),
+                                                field: Some(f.name.clone()),
+                                                value: b.value,
+                                                expected: b.expected,
+                                                message: b.message,
+                                            },
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                        return;
+                    }
+                }
                 let mut row = |i: usize| {
                     for f in &r.fields {
                         let size = f.ty.size();
@@ -348,7 +405,7 @@ pub(crate) fn after_tick(eng: &Engine, world: &World) {
         bounds(eng, world, &mut failures, &mut values);
         plan.since = Some(now);
         plan.clock = Some(clock);
-        plan.structural = world.structural_changes();
+        plan.despawns = world.despawn_count();
         plan.restores = world.restores();
         plan.fields
     };

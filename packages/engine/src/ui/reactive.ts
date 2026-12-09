@@ -575,23 +575,63 @@ function isInSystem(): boolean {
   return isFrameHeaderActive() && (words()[FH_FLAGS]! & FRAME_FLAG_IN_SYSTEM) !== 0;
 }
 
-/** `next`, or `prev` wherever the two hold the same plain data: a read that changed nothing gives the value it gave before. */
+/** `next`, or `prev` wherever the two hold the same plain data: a read that changed nothing gives the value it gave before without allocating. */
 function kept<T>(next: T, prev: unknown): T {
   if (Object.is(next, prev) || typeof next !== "object" || next === null || typeof prev !== "object" || prev === null) return next;
-  const list = Array.isArray(next);
-  if (list !== Array.isArray(prev)) return next;
+  if (Array.isArray(next)) {
+    if (!Array.isArray(prev)) return next;
+    const len = next.length;
+    let same = len === prev.length;
+    let out: unknown[] | null = null;
+    for (let i = 0; i < len; i++) {
+      const nv = next[i];
+      const pv = i < prev.length ? prev[i] : undefined;
+      const part = kept(nv, pv);
+      if (out) {
+        out[i] = part;
+      } else if (i >= prev.length || !Object.is(part, pv)) {
+        same = false;
+        out = new Array(len);
+        for (let j = 0; j < i; j++) out[j] = prev[j];
+        out[i] = part;
+      }
+    }
+    return (same ? prev : (out ?? next)) as T;
+  }
+  if (Array.isArray(prev)) return next;
   const proto = Object.getPrototypeOf(next);
-  if (!list && proto !== Object.prototype && proto !== null) return next;
+  if (proto !== Object.prototype && proto !== null) return next;
   const from = next as Record<string, unknown>, before = prev as Record<string, unknown>;
   const keys = Object.keys(from);
-  let same = keys.length === Object.keys(before).length;
-  const out: Record<string, unknown> = list ? [] as unknown as Record<string, unknown> : {};
-  for (const key of keys) {
-    const part = kept(from[key], before[key]);
-    out[key] = part;
-    same &&= Object.hasOwn(before, key) && Object.is(part, before[key]);
+  const sameLen = keys.length === Object.keys(before).length;
+  let same = sameLen;
+  let out: Record<string, unknown> | null = null;
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]!;
+    const has = Object.hasOwn(before, key);
+    const pv = has ? before[key] : undefined;
+    const part = has ? kept(from[key], pv) : from[key];
+    if (out) {
+      out[key] = part;
+    } else if (!has || !Object.is(part, pv)) {
+      same = false;
+      out = {};
+      for (let j = 0; j < i; j++) {
+        const prevKey = keys[j]!;
+        out[prevKey] = before[prevKey];
+      }
+      out[key] = part;
+    }
   }
-  return (same ? prev : out) as T;
+  if (same) return prev as T;
+  if (out) return out as T;
+  // All keys of `from` matched `before`, but `before` has extra keys.
+  const trimmed: Record<string, unknown> = {};
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i]!;
+    trimmed[k] = before[k];
+  }
+  return trimmed as T;
 }
 
 /** Unwraps either a `Result<T>` (`{ ok, value }`) or a direct `T | null | undefined` read. */

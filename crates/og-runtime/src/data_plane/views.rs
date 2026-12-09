@@ -21,6 +21,7 @@ pub enum BorrowMode {
 pub struct ActiveArchetype {
     pub query_index: usize,
     pub archetype_pos: usize,
+    pub world_archetype_index: usize,
     pub count: u32,
     pub entities_ptr: *const Entity,
     pub types: Vec<u32>,
@@ -70,6 +71,7 @@ impl ActiveViewTable {
             self.archetypes.push(ActiveArchetype {
                 query_index,
                 archetype_pos: pos,
+                world_archetype_index: view.archetype_index(),
                 count,
                 entities_ptr: view.entities().as_ptr(),
                 types: view.types().iter().map(|id| id.index()).collect(),
@@ -125,9 +127,8 @@ impl ActiveViewTable {
             )
         })?;
         let view = ctx
-            .query(arch.query_index)?
-            .nth(arch.archetype_pos)
-            .ok_or_else(|| {
+            .archetype_at(arch.query_index, arch.world_archetype_index)
+            .map_err(|_| {
                 Error::with_code(
                     ErrorCode::DeadHandle,
                     "archetype no longer present in query",
@@ -185,9 +186,8 @@ impl ActiveViewTable {
                     )
                 })?;
                 let view = ctx
-                    .query(arch.query_index)?
-                    .nth(arch.archetype_pos)
-                    .ok_or_else(|| {
+                    .archetype_at(arch.query_index, arch.world_archetype_index)
+                    .map_err(|_| {
                         Error::with_code(
                             ErrorCode::DeadHandle,
                             "archetype no longer present in query",

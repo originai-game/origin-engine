@@ -30,7 +30,7 @@ pub struct Hierarchy {
     /// `vec![e]` heap allocation).
     chain_buf: Vec<u64>,
     /// Posed model frames inserted before an attached entity's local TRS.
-    frames: IdMap<u64, Mat4>,
+    frames: std::sync::Arc<IdMap<u64, Mat4>>,
     /// World matrices of chain members without `og.Transform` (no slot).
     loose: IdMap<u64, Mat4>,
     /// World matrices composed since the last read of the world (the
@@ -281,11 +281,7 @@ impl Hierarchy {
                 .iter()
                 .filter_map(|n| world.field_by_id(tid, n).ok())
                 .collect();
-            let q = QueryDesc {
-                read: vec!["og.Transform".into()],
-                ..QueryDesc::default()
-            };
-            if let (Ok(all), 3) = (world.query(&q), refs.len()) {
+            if let (Ok(all), 3) = (world.query_id(tid), refs.len()) {
                 for a in all {
                     let (Ok(_), Ok(_), Ok(_), Ok(pb), Ok(rb), Ok(sb)) = (
                         a.read::<Vec3>(refs[0]),
@@ -328,13 +324,15 @@ impl Hierarchy {
         p.still = still;
         p.reparented = reparented;
         // Invalid links are refused by the tick and frame entry paths.
-        let frames = world.parent_frames().unwrap_or_default();
-        for &e in self.frames.keys().chain(frames.keys()) {
-            if self.frames.get(&e) != frames.get(&e) {
-                p.frames.insert(e, ());
+        let frames = world.parent_frames_arc().unwrap_or_default();
+        if !std::sync::Arc::ptr_eq(&self.frames, &frames) {
+            for &e in self.frames.keys().chain(frames.keys()) {
+                if self.frames.get(&e) != frames.get(&e) {
+                    p.frames.insert(e, ());
+                }
             }
+            self.frames = frames;
         }
-        self.frames = frames;
         self.pending = pending;
     }
 
@@ -493,16 +491,11 @@ impl Hierarchy {
         let mut views = Vec::new();
         if let Ok(pid) = world.id_by_name("og.Parent")
             && let Ok(field) = world.field_by_id(pid, "entity")
+            && let Ok(all) = world.query_id(pid)
         {
-            let q = QueryDesc {
-                read: vec!["og.Parent".into()],
-                ..QueryDesc::default()
-            };
-            if let Ok(all) = world.query(&q) {
-                for a in all {
-                    if let Ok(b) = a.read_bytes(field) {
-                        views.push((a.entities(), b));
-                    }
+            for a in all {
+                if let Ok(b) = a.read_bytes(field) {
+                    views.push((a.entities(), b));
                 }
             }
         }

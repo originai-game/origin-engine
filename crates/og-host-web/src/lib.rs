@@ -308,6 +308,19 @@ pub fn og_web_mouse_report(engine: u32, active: bool, unsupported: bool) {
     og_runtime::set_mouse_report(engine, active, unsupported);
 }
 
+/// Decodes a packed batch of 64-byte input-ring slots directly in Rust and
+/// injects them into the engine in a single FFI crossing.
+#[wasm_bindgen]
+pub fn og_web_pump_input_ring(
+    engine: u32,
+    slots: &[u8],
+    now_epoch_ms: f64,
+    ahead_ms: f64,
+    tick_ms: f64,
+) -> u32 {
+    og_runtime::pump_input_ring(engine, slots, now_epoch_ms, ahead_ms, tick_ms)
+}
+
 /// A test hook: destroy the engine's GPU device, as iOS Safari does to a
 /// page left in the background; the next frame finds it lost and the
 /// renderer is made again on a new device, the game going on. The engine

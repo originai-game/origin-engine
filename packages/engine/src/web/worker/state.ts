@@ -64,18 +64,36 @@ export class BootClock {
  * clock (buffering); a copy, haptics and
  * rumble whenever the frame has them.
  */
+type TextTarget = NonNullable<ReturnType<Engine["frame"]>["text"]>;
+
+function sameTextTarget(a: TextTarget | null, b: TextTarget | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.path === b.path &&
+    a.multiline === b.multiline &&
+    a.selection === b.selection &&
+    a.composing === b.composing &&
+    a.rect[0] === b.rect[0] &&
+    a.rect[1] === b.rect[1] &&
+    a.rect[2] === b.rect[2] &&
+    a.rect[3] === b.rect[3]
+  );
+}
+
 export class PageRelay {
   readonly #post: Post;
-  /** The text target last sent, as JSON. */
-  #text = "null";
+  /** The text target last sent. */
+  #text: TextTarget | null = null;
   /** og.PointerLock.wanted and og.input's raw mouse as last sent. */
   #lockWanted = false;
   #lockRaw = true;
   /** The canvas's CSS cursor as the last frame answer set it, and its `url()` image. */
   #cursor = "default";
   #cursorImage: CursorImage | null = null;
-  /** The page asks last sent ([fullscreen, lowPower]). */
-  #asks = "";
+  /** The page asks last sent (fullscreen, lowPower); null before first send. */
+  #fullscreen: boolean | null = null;
+  #lowPower: boolean | null = null;
   /** Whether footage held the clock, as last sent. */
   #buffering = false;
 
@@ -86,10 +104,10 @@ export class PageRelay {
   relay(answered: ReturnType<Engine["frame"]>): void {
     if (!answered.ok) return;
     const post = this.#post;
-    const target = JSON.stringify(answered.text ?? null);
-    if (target !== this.#text) {
+    const target = answered.text ?? null;
+    if (!sameTextTarget(target, this.#text)) {
       this.#text = target;
-      post({ type: "text", target: answered.text ?? null });
+      post({ type: "text", target });
     }
     if (answered.copy !== undefined) post({ type: "copy", text: answered.copy });
     if (answered.a11y !== undefined) post({ type: "a11y", update: answered.a11y });
@@ -110,10 +128,12 @@ export class PageRelay {
       post({ type: "pointer-lock", wanted, raw });
     }
     // The player's graphics settings that are the page's to carry out: fullscreen, and the power preference for the next load.
-    const asks = JSON.stringify([answered.fullscreen === true, answered.lowPower === true]);
-    if (asks !== this.#asks) {
-      this.#asks = asks;
-      post({ type: "page", fullscreen: answered.fullscreen === true, lowPower: answered.lowPower === true });
+    const fullscreen = answered.fullscreen === true;
+    const lowPower = answered.lowPower === true;
+    if (fullscreen !== this.#fullscreen || lowPower !== this.#lowPower) {
+      this.#fullscreen = fullscreen;
+      this.#lowPower = lowPower;
+      post({ type: "page", fullscreen, lowPower });
     }
     const buffering = answered.buffering === true;
     if (buffering !== this.#buffering) {

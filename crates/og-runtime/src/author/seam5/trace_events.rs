@@ -74,18 +74,19 @@ impl TraceEventRing {
     pub(crate) fn mirror_world_events(&mut self, world: &World) {
         let tick = world.time().tick.saturating_sub(1);
         let mut seq = 0u32;
-        for schema in world.schemas() {
-            let Ok(id) = world.id_by_name(&schema.name) else {
+        for raw_id in 0..world.type_count() as u32 {
+            let id = og_ecs::SchemaId::from_index(raw_id);
+            if !world.has_pending_events(id) {
+                continue;
+            }
+            let Ok(schema) = world.schema(id) else {
                 continue;
             };
             let Ok(items) = world.pending_events_bytes(id) else {
                 continue;
             };
-            if items.is_empty() {
-                continue;
-            }
             for bytes in &items {
-                let payload = decode_packed_record(&schema, bytes);
+                let payload = decode_packed_record(schema, bytes);
                 let entity = extract_event_entity(world, &payload);
                 self.push(TraceEventEntry {
                     tick,

@@ -347,10 +347,51 @@ pub fn og_runtime_probe_input(probe: u32, event: &[u8]) -> bool {
     if super::engine::tick_boundary(&eng).is_err() {
         return false;
     }
-    let accepted =
-        rprobe::with_probe(&eng, true, |p, w| p.input_at(w, &input, at)).unwrap_or(false);
-    rprobe::resync_names(&eng);
-    accepted
+    rprobe::with_probe(&eng, true, |p, w| p.input_at(w, &input, at)).unwrap_or(false)
+}
+
+/// Decodes a batch of raw 64-byte input-ring slots directly in Rust and feeds
+/// every event into the engine's input queue in a single FFI crossing.
+pub fn pump_input_ring(
+    engine_id: u32,
+    slots: &[u8],
+    now_epoch_ms: f64,
+    ahead_ms: f64,
+    tick_ms: f64,
+) -> u32 {
+    if slots.is_empty() {
+        return 0;
+    }
+    let Ok(eng) = engine(engine_id) else {
+        return 0;
+    };
+    if super::engine::tick_boundary(&eng).is_err() {
+        return 0;
+    }
+    let events = og_input::ring::decode_slots_timed(slots);
+    if events.is_empty() {
+        return 0;
+    }
+    rprobe::with_probe(&eng, true, |p, w| {
+        let mut accepted = 0u32;
+        for (input, time_ms) in events {
+            let at = if time_ms > 0.0 && tick_ms > 0.0 {
+                let raw = (ahead_ms - (now_epoch_ms - time_ms)) / tick_ms;
+                if raw.is_finite() {
+                    raw.clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            };
+            if p.input_at(w, &input, at as f32) {
+                accepted += 1;
+            }
+        }
+        accepted
+    })
+    .unwrap_or(0)
 }
 
 pub fn og_runtime_probe_accepted(probe: u32) -> u32 {

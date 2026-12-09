@@ -353,13 +353,13 @@ where
     R: Send,
     F: Fn(&T) -> R + Sync + Send,
 {
-    let f = move |t: &T| {
-        fault(site);
-        f(t)
-    };
+    if items.is_empty() {
+        return Vec::new();
+    }
     if parallel(site, items.len(), Least::Grains(grain, 2)) {
-        par_map(items, grain, f)
+        par_map_site(site, items, grain, f)
     } else {
+        fault(site);
         items.iter().map(f).collect()
     }
 }
@@ -369,19 +369,20 @@ where
     T: Send,
     F: Fn(&mut T) + Sync + Send,
 {
-    let f = move |t: &mut T| {
-        fault(site);
-        f(t)
-    };
+    if items.is_empty() {
+        return;
+    }
     if parallel(site, items.len(), Least::Grains(grain, 2)) {
         let base = Shared(items.as_mut_ptr());
         imp::ranges(items.len(), grain, &|a, b| {
+            fault(site);
             for i in a..b {
                 // SAFETY: disjoint ranges of 0..len; T: Send.
                 f(unsafe { &mut *base.at(i) })
             }
         })
     } else {
+        fault(site);
         items.iter_mut().for_each(f)
     }
 }
@@ -391,19 +392,20 @@ where
     T: Send,
     F: Fn(usize, &mut T) + Sync + Send,
 {
-    let f = move |i: usize, t: &mut T| {
-        fault(site);
-        f(i, t)
-    };
+    if items.is_empty() {
+        return;
+    }
     if parallel(site, items.len(), Least::Grains(grain, 2)) {
         let base = Shared(items.as_mut_ptr());
         imp::ranges(items.len(), grain, &|a, b| {
+            fault(site);
             for i in a..b {
                 // SAFETY: disjoint ranges of 0..len; T: Send.
                 f(i, unsafe { &mut *base.at(i) })
             }
         })
     } else {
+        fault(site);
         items.iter_mut().enumerate().for_each(|(i, t)| f(i, t))
     }
 }
@@ -440,7 +442,7 @@ impl<T> Shared<T> {
     }
 }
 
-fn par_map<T, R, F>(items: &[T], grain: usize, f: F) -> Vec<R>
+fn par_map_site<T, R, F>(site: Site, items: &[T], grain: usize, f: F) -> Vec<R>
 where
     T: Sync,
     R: Send,
@@ -450,6 +452,7 @@ where
     let mut out: Vec<R> = Vec::with_capacity(n);
     let slots = Shared(out.as_mut_ptr());
     imp::ranges(n, grain, &|a, b| {
+        fault(site);
         for (i, t) in items[a..b].iter().enumerate() {
             // SAFETY: slot a + i < n written once across disjoint ranges.
             unsafe { slots.at(a + i).write(f(t)) }
@@ -465,7 +468,10 @@ where
     T: Ord + Copy + Send + Sync,
 {
     if !parallel(site, items.len(), Least::Grains(grain, 2)) {
-        items.sort_unstable();
+        if !items.is_empty() {
+            fault(site);
+            items.sort_unstable();
+        }
         return;
     }
     let n = items.len();
@@ -479,32 +485,82 @@ where
         .map(|k| sample[k * samples / buckets])
         .collect();
     let step = grain.max(n.div_ceil(2 * threads));
-    let ranges: Vec<std::ops::Range<usize>> =
-        (0..n).step_by(step).map(|a| a..(a + step).min(n)).collect();
+    let num_chunks = n.div_ceil(step);
     let shared: &[T] = items;
-    let dealt: Vec<Vec<Vec<T>>> = par_map(&ranges, 1, |r| {
+
+    // Pass 1: count items per (chunk, bucket) into one flat matrix.
+    let mut counts = vec![0usize; num_chunks * buckets];
+    let counts_ptr = Shared(counts.as_mut_ptr());
+    imp::ranges(num_chunks, 1, &|ca, cb| {
         fault(site);
-        let mut out = vec![Vec::new(); buckets];
-        for t in &shared[r.clone()] {
-            out[splitters.partition_point(|s| s <= t)].push(*t);
+        for c in ca..cb {
+            let a = c * step;
+            let b = (a + step).min(n);
+            // SAFETY: chunk `c` owns its disjoint row `c * buckets .. (c + 1) * buckets`.
+            let row =
+                unsafe { std::slice::from_raw_parts_mut(counts_ptr.at(c * buckets), buckets) };
+            for t in &shared[a..b] {
+                row[splitters.partition_point(|s| s <= t)] += 1;
+            }
         }
-        out
     });
-    let ids: Vec<usize> = (0..buckets).collect();
-    let sorted: Vec<Vec<T>> = par_map(&ids, 1, |&b| {
-        fault(site);
-        let mut bucket = Vec::with_capacity(dealt.iter().map(|d| d[b].len()).sum());
-        for d in &dealt {
-            bucket.extend_from_slice(&d[b]);
+
+    // Prefix sum: bucket_starts[b]..bucket_starts[b+1], and per-(chunk, bucket) write offsets.
+    let mut bucket_starts = vec![0usize; buckets + 1];
+    let mut offsets = vec![0usize; num_chunks * buckets];
+    let mut total = 0usize;
+    for b in 0..buckets {
+        bucket_starts[b] = total;
+        for c in 0..num_chunks {
+            offsets[c * buckets + b] = total;
+            total += counts[c * buckets + b];
         }
-        bucket.sort_unstable();
-        bucket
-    });
-    let mut at = 0;
-    for bucket in sorted {
-        items[at..at + bucket.len()].copy_from_slice(&bucket);
-        at += bucket.len();
     }
+    bucket_starts[buckets] = total;
+    debug_assert_eq!(total, n);
+
+    // Pass 2: scatter into one flat buffer with disjoint per-(chunk, bucket) cursors.
+    let mut scratch: Vec<std::mem::MaybeUninit<T>> = Vec::with_capacity(n);
+    // SAFETY: MaybeUninit<T> requires no initialization; every slot 0..n is written once below.
+    unsafe { scratch.set_len(n) };
+    let scratch_ptr = Shared(scratch.as_mut_ptr());
+    let offsets_ref: &[usize] = &offsets;
+    imp::ranges(num_chunks, 1, &|ca, cb| {
+        fault(site);
+        let mut cursor = vec![0usize; buckets];
+        for c in ca..cb {
+            cursor.copy_from_slice(&offsets_ref[c * buckets..(c + 1) * buckets]);
+            let a = c * step;
+            let b = (a + step).min(n);
+            for t in &shared[a..b] {
+                let bk = splitters.partition_point(|s| s <= t);
+                let dst = cursor[bk];
+                cursor[bk] = dst + 1;
+                // SAFETY: each (chunk, bucket) range in scratch is disjoint and within 0..n.
+                unsafe { (*scratch_ptr.at(dst)).write(*t) };
+            }
+        }
+    });
+
+    // Pass 3: sort each disjoint bucket slice in place.
+    let starts_ref: &[usize] = &bucket_starts;
+    let items_ptr = Shared(scratch.as_mut_ptr().cast::<T>());
+    imp::ranges(buckets, 1, &|ba, bb| {
+        fault(site);
+        for b in ba..bb {
+            let start = starts_ref[b];
+            let len = starts_ref[b + 1] - start;
+            if len > 1 {
+                // SAFETY: bucket slices are disjoint and initialized in Pass 2.
+                let slice = unsafe { std::slice::from_raw_parts_mut(items_ptr.at(start), len) };
+                slice.sort_unstable();
+            }
+        }
+    });
+
+    // SAFETY: every element 0..n of scratch was initialized in Pass 2.
+    let sorted = unsafe { std::slice::from_raw_parts(scratch.as_ptr().cast::<T>(), n) };
+    items.copy_from_slice(sorted);
 }
 
 pub fn install<R: Send>(

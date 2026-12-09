@@ -7,6 +7,7 @@
 //! via [`og_c_view_slice`] or [`og_c_column`].
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 /// C-ABI descriptor returned by [`og_c_view_slice`].
 /// A null `ptr` indicates an invalid or invalidated slot.
@@ -36,6 +37,7 @@ struct ViewSlot {
 #[derive(Default)]
 pub(crate) struct ViewSlotTable {
     slots: Vec<Option<ViewSlot>>,
+    by_key: HashMap<(usize, usize, bool), u32>,
 }
 
 impl ViewSlotTable {
@@ -48,15 +50,16 @@ impl ViewSlotTable {
         if u32::try_from(len).is_err() {
             return Err("column length exceeds uint32".into());
         }
-        let slot = ViewSlot { ptr, len, writable };
-        for (idx, entry) in self.slots.iter_mut().enumerate() {
-            if entry.is_none() {
-                *entry = Some(slot);
-                return u32::try_from(idx + 1).map_err(|_| "view slot table exhausted".into());
-            }
+        let key = (ptr as usize, len, writable);
+        if let Some(&slot_id) = self.by_key.get(&key) {
+            return Ok(slot_id);
         }
+        let slot = ViewSlot { ptr, len, writable };
         self.slots.push(Some(slot));
-        u32::try_from(self.slots.len()).map_err(|_| "view slot table exhausted".into())
+        let slot_id =
+            u32::try_from(self.slots.len()).map_err(|_| "view slot table exhausted".to_string())?;
+        self.by_key.insert(key, slot_id);
+        Ok(slot_id)
     }
 
     pub(crate) fn get(&self, slot_id: u32) -> Option<CViewSlice> {
@@ -71,6 +74,7 @@ impl ViewSlotTable {
 
     pub(crate) fn invalidate_all(&mut self) {
         self.slots.clear();
+        self.by_key.clear();
     }
 }
 
@@ -148,5 +152,24 @@ mod tests {
         og_c_view_invalidate_all();
         assert!(og_c_view_slice(slot_id).ptr.is_null());
         assert!(og_c_column(f64::from(slot_id), 256).is_null());
+    }
+
+    #[test]
+    fn steady_state_alloc_deduplicates_without_growing() {
+        let mut table = ViewSlotTable::default();
+        let ptr = 0x1000usize as *mut u8;
+        let first = table.alloc(ptr, 128, true).unwrap();
+        for _ in 0..10_000 {
+            let id = table.alloc(ptr, 128, true).unwrap();
+            assert_eq!(id, first);
+        }
+        assert_eq!(table.slots.len(), 1);
+        // Different writability gets a distinct slot.
+        let ro = table.alloc(ptr, 128, false).unwrap();
+        assert_ne!(ro, first);
+        assert_eq!(table.slots.len(), 2);
+        table.invalidate_all();
+        assert_eq!(table.slots.len(), 0);
+        assert_eq!(table.alloc(ptr, 128, true).unwrap(), 1);
     }
 }

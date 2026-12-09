@@ -25,44 +25,42 @@ fn apply_media(
         named.push(e);
         let is_video = match player {
             Some(p) => match ctx.get_bytes(e, p) {
-                Ok(b) => {
-                    let mut v = layouts.player.decode(&b);
+                Ok(mut b) => {
+                    let mut row = crate::host::codec::RowMut::new(&layouts.player, &mut b);
                     if playing >= 0 {
-                        v["playing"] = json!(playing == 1);
+                        row.set_bool("playing", playing == 1);
                     }
                     if repeat >= 0 {
-                        v["loop"] = json!(repeat == 1);
+                        row.set_bool("loop", repeat == 1);
                     }
                     if seek >= 0.0 {
-                        v["time"] = json!(seek);
+                        row.set_num("time", f64::from(seek));
                     }
-                    let out = layouts.player.encode(Some(&b), Some(&v)).map_err(bad)?;
-                    ctx.set_bytes(e, p, &out)?;
+                    ctx.set_bytes(e, p, &b)?;
                     true
                 }
                 Err(_) => false,
             },
             None => false,
         };
-        let Ok(ab) = ctx.get_bytes(e, audio.0) else {
+        let Ok(mut ab) = ctx.get_bytes(e, audio.0) else {
             continue;
         };
-        let mut s = audio.1.decode(&ab);
+        let mut s = crate::host::codec::RowMut::new(&audio.1, &mut ab);
         if gain >= 0.0 {
-            s["volume"] = json!(gain);
+            s.set_num("volume", gain);
         }
         // A video's sound follows the picture (the loop below); a sound
         // of its own plays as asked.
         if !is_video {
             if playing >= 0 {
-                s["playing"] = json!(playing == 1);
+                s.set_bool("playing", playing == 1);
             }
             if repeat >= 0 {
-                s["loop"] = json!(repeat == 1);
+                s.set_bool("loop", repeat == 1);
             }
         }
-        let out = audio.1.encode(Some(&ab), Some(&s)).map_err(bad)?;
-        ctx.set_bytes(e, audio.0, &out)?;
+        ctx.set_bytes(e, audio.0, &ab)?;
     }
     Ok(named)
 }
@@ -153,16 +151,16 @@ fn stop_audio(
     ctx: &mut SystemContext<'_>,
     e: Entity,
     audio: &(SchemaId, Layout),
-    bad: &impl Fn(String) -> og_core::Error,
 ) -> og_core::Result<()> {
-    let Ok(ab) = ctx.get_bytes(e, audio.0) else {
+    let Ok(mut ab) = ctx.get_bytes(e, audio.0) else {
         return Ok(());
     };
-    let mut s = audio.1.decode(&ab);
-    if s["playing"].as_bool() == Some(true) {
-        s["playing"] = json!(false);
-        let out = audio.1.encode(Some(&ab), Some(&s)).map_err(bad)?;
-        ctx.set_bytes(e, audio.0, &out)?;
+    let playing =
+        crate::host::codec::Rec::flag(&crate::host::codec::Row::new(&audio.1, &ab), "playing")
+            == Some(true);
+    if playing {
+        crate::host::codec::RowMut::new(&audio.1, &mut ab).set_bool("playing", false);
+        ctx.set_bytes(e, audio.0, &ab)?;
     }
     Ok(())
 }
@@ -193,16 +191,15 @@ fn run(
         entities.extend_from_slice(a.entities());
     }
     let clips = shared.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let decoded: Vec<(Entity, Vec<u8>, Value, record::VideoPlayer)> = entities
+    let decoded: Vec<(Entity, Vec<u8>, record::VideoPlayer)> = entities
         .into_iter()
         .map(|e| {
             let bytes = ctx.get_bytes(e, player.0)?;
-            let v = player.1.decode(&bytes);
             let row = player.1.read::<record::VideoPlayer>(&bytes).map_err(bad)?;
-            Ok((e, bytes, v, row))
+            Ok((e, bytes, row))
         })
         .collect::<og_core::Result<_>>()?;
-    let textures = assign(engine_id, decoded.iter().map(|d| &d.3)).map_err(bad)?;
+    let textures = assign(engine_id, decoded.iter().map(|d| &d.2)).map_err(bad)?;
     let locale = {
         let l = crate::bind::i18n::og_i18n_locale(engine_id);
         if l.requested.is_empty() {
@@ -211,14 +208,13 @@ fn run(
             l.requested
         }
     };
-    for ((e, bytes, mut v, row), texture) in decoded.into_iter().zip(textures) {
+    for ((e, mut bytes, row), texture) in decoded.into_iter().zip(textures) {
         let Some(c) = clips.get(&row.video) else {
             if row.texture != 0 {
-                v["texture"] = json!(0.0);
-                let out = player.1.encode(Some(&bytes), Some(&v)).map_err(bad)?;
-                ctx.set_bytes(e, player.0, &out)?;
+                crate::host::codec::RowMut::new(&player.1, &mut bytes).set_u64("texture", 0);
+                ctx.set_bytes(e, player.0, &bytes)?;
             }
-            stop_audio(ctx, e, audio, &bad)?;
+            stop_audio(ctx, e, audio)?;
             continue;
         };
         let fps = f64::from(c.fps);
@@ -260,35 +256,38 @@ fn run(
                 finished = true;
             }
         }
-        v["time"] = json!(time);
-        v["frame"] = json!(frame_at(time, c));
-        v["finished"] = json!(finished);
-        v["texture"] = json!(texture as f64);
-        let out = player.1.encode(Some(&bytes), Some(&v)).map_err(bad)?;
-        ctx.set_bytes(e, player.0, &out)?;
+        {
+            let mut pr = crate::host::codec::RowMut::new(&player.1, &mut bytes);
+            pr.set_num("time", time);
+            pr.set_u32("frame", frame_at(time, c));
+            pr.set_bool("finished", finished);
+            pr.set_u64("texture", texture);
+        }
+        ctx.set_bytes(e, player.0, &bytes)?;
         // The sound: started at the video's time, stopped for a tick on a
         // seek so it starts again there on the next. A silent clip stops any
         // sound left over from an earlier video on the same entity.
         let sound = sound_for_locale(c, &locale);
         if sound == 0 {
-            stop_audio(ctx, e, audio, &bad)?;
+            stop_audio(ctx, e, audio)?;
             continue;
         }
-        let Ok(ab) = ctx.get_bytes(e, audio.0) else {
+        let Ok(mut ab) = ctx.get_bytes(e, audio.0) else {
             continue;
         };
-        let mut s = audio.1.decode(&ab);
-        s["sound"] = json!(sound as f64);
-        s["playing"] = json!(playing && !finished && !seek && speed > 0.0);
-        s["playbackRate"] = json!(speed.max(0.0625));
-        s["loop"] = json!(looped);
-        // The loop wraps where the picture does, never at the sound's own
-        // end (an encoder's last frame may run past it).
-        s["loopStart"] = json!(loop_start);
-        s["loopEnd"] = json!(loop_end);
-        s["startOffset"] = json!(start);
-        let out = audio.1.encode(Some(&ab), Some(&s)).map_err(bad)?;
-        ctx.set_bytes(e, audio.0, &out)?;
+        {
+            let mut s = crate::host::codec::RowMut::new(&audio.1, &mut ab);
+            s.set_u64("sound", sound);
+            s.set_bool("playing", playing && !finished && !seek && speed > 0.0);
+            s.set_num("playbackRate", speed.max(0.0625));
+            s.set_bool("loop", looped);
+            // The loop wraps where the picture does, never at the sound's own
+            // end (an encoder's last frame may run past it).
+            s.set_num("loopStart", loop_start);
+            s.set_num("loopEnd", loop_end);
+            s.set_num("startOffset", start);
+        }
+        ctx.set_bytes(e, audio.0, &ab)?;
     }
     Ok(())
 }
