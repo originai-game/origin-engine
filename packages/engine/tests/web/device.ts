@@ -16,10 +16,10 @@
 //   bun tests/web/device.ts [--project <dir>] [--out <dir>] [--chrome <path> | --safari] [--seconds N]
 //
 // --project (relative to the repository) runs another project's publish
-// build instead (tests/fixtures/vehicle-terrain on a GPU host, say), whose
+// build instead (showcase/racing-3d on a GPU host, say), whose
 // default output is dist/test-device/<project's name>. The default is light
 // because the test checks the tool's report, not a scene's cost: SwiftShader,
-// headless Chrome's WebGPU on Linux, draws vehicle-terrain at about 2-3 s a
+// headless Chrome's WebGPU on Linux, draws racing-3d at about 2-3 s a
 // frame (real since 326710182), so a GPU-less host plays no frame in 3 s.
 //
 // Writes <out>/webgpu/{report.md,device.json} and

@@ -99,7 +99,7 @@ const opt = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = join(here, "..", "..");
 const repo = join(pkg, "..", "..");
-const project = join(repo, opt("--project") ?? "tests/fixtures/vehicle-terrain");
+const project = join(repo, opt("--project") ?? "showcase/racing-3d");
 const android = androidOf(args);
 const safari = args.includes("--safari") ? safariDriverPath(args) : undefined;
 const tier = android ? "webgpu-android" : safari ? "webgpu-safari" : "webgpu";
