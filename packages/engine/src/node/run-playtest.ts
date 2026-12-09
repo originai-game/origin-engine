@@ -145,12 +145,14 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
 
   // The host's clock is pinned (PlaytestDesc.clock), so og.platform.now is
   // reproducible; `store: "keep"` shares one local store file between the
-  // call's processes, kept under a dot name, which no step's output may take
-  // (an output named `platform.json` once replaced it: hollowbell FINDINGS
-  // #18). In a room each place has its own (`platform-<place>.json`).
-  const storeOf = (place: number): string | undefined => {
+  // script and its `then` steps, kept under a dot name, which no step's output
+  // may take (an output named `platform.json` once replaced it: hollowbell
+  // FINDINGS #18). In a room each place has its own (`platform-<place>.json`).
+  // A replay (`runs`) starts as the script did, from an empty store of its
+  // own (`run-<n>/`): what the first run saved is the relaunch's, not the replay's.
+  const storeOf = (place: number, replay: number): string | undefined => {
     if (desc.store !== "keep") return undefined;
-    const path = join(out, ".store", desc.room && place > 0 ? `platform-${place}.json` : "platform.json");
+    const path = join(out, ".store", ...(replay > 0 ? [`run-${replay + 1}`] : []), desc.room && place > 0 ? `platform-${place}.json` : "platform.json");
     mkdirSync(dirname(path), { recursive: true });
     return path;
   };
@@ -190,7 +192,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
 
   try {
   const invariantSteps = (desc.invariants ?? []).map((i) => `0:invariant:${i}`);
-  const command = (commands: string, dir: string, clock: number, room?: { url: string; ticks?: number | undefined; place: number }) => {
+  const command = (commands: string, dir: string, clock: number, room?: { url: string; ticks?: number | undefined; place: number }, replay = 0) => {
     serverClock = (typeof serverOpt === "object" && serverOpt !== null ? serverOpt.clock : undefined) ?? clock;
     const script = [...invariantSteps, commands].join(";");
     const capture = join(dir, ".failure");
@@ -202,7 +204,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
     if (desc.seed !== undefined) c.push("--seed", String(desc.seed));
     if (desc.size) c.push("--size", desc.size);
     for (const step of (desc.setup ?? "").split(";").map((s) => s.trim()).filter((s) => s !== "")) c.push("--setup", step);
-    const store = storeOf(room?.place ?? 0);
+    const store = storeOf(room?.place ?? 0, replay);
     if (store) c.push("--platform-store", store);
     if (fakeFile) c.push("--platform-fake", fakeFile);
     if (gameServer) {
@@ -366,7 +368,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
   // its own directory: only their end hashes are kept.
   const hashes = [summary.hash];
   for (let i = 1; i < Math.max(1, Math.floor(desc.runs ?? 1)); i++) {
-    const again = await spawn(command(desc.commands, join(out, `.run-${i + 1}`), clock), `run ${i + 1} of ${desc.runs}`);
+    const again = await spawn(command(desc.commands, join(out, `.run-${i + 1}`), clock, undefined, i), `run ${i + 1} of ${desc.runs}`);
     if (again) hashes.push(again.hash);
   }
 

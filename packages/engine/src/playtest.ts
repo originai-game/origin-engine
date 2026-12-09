@@ -242,7 +242,7 @@ export interface PlaytestDesc {
    * published page plays a script without it and covers itself.
    */
   readonly setup?: string;
-  /** Run the script this many times with fresh game state (default 1) and report every end hash in `run.hashes`: a determinism check. A resident host may reuse its process, never its world. The files are the first run's. */
+  /** Run the script this many times with fresh game state (default 1) and report every end hash in `run.hashes`: a determinism check. Each run starts as the first did, from an empty platform store. A resident host may reuse its process, never its world. The files are the first run's. */
   readonly runs?: number;
   /**
    * The host's clock at tick 0, UTC milliseconds (`og run --clock`): og.platform.now and the
@@ -251,10 +251,11 @@ export interface PlaytestDesc {
    */
   readonly clock?: number;
   /**
-   * `keep`: every process of this playtest (the script, its `runs` and its `then` steps)
-   * answers og.platform from one local store, `<out>/.store/platform.json` (a dot name, which no step's output may take), empty when the playtest
-   * starts, so a later process sees what an earlier one saved (a relaunch). Omitted: each
-   * process has its own store in memory.
+   * `keep`: the script and its `then` steps answer og.platform from one local store,
+   * `<out>/.store/platform.json` (a dot name, which no step's output may take), empty when the
+   * playtest starts, so a `then` step sees what the script saved (a relaunch). Each of `runs`
+   * replays the script from an empty store of its own, kept the same way. Omitted: each process
+   * has its own store in memory.
    */
   readonly store?: "keep";
   /**
