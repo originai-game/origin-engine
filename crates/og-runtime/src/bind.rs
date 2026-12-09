@@ -48,9 +48,9 @@ pub mod exports {
         og_ai_threat_add, og_ai_threat_clear, og_ai_threat_top,
     };
     pub use super::anim::{
-        connect_animation_physics, og_anim_get_node_matrix, og_anim_graph, og_anim_humanoid,
-        og_anim_mirror, og_anim_morph_index, og_anim_retarget, og_anim_set_params,
-        og_anim_state_name, og_load_animation, og_load_animgraph, og_load_rig,
+        connect_animation_physics, og_anim_destroy_graph, og_anim_get_node_matrix, og_anim_graph,
+        og_anim_humanoid, og_anim_mirror, og_anim_morph_index, og_anim_retarget,
+        og_anim_set_params, og_anim_state_name, og_load_animation, og_load_animgraph, og_load_rig,
     };
     pub use super::destruction::{
         og_destruction_capabilities, og_destruction_damage, og_destruction_explode,
@@ -95,8 +95,8 @@ pub mod exports {
     };
     pub use super::nav::{
         og_nav_bake_triangles, og_nav_build, og_nav_cancel_link, og_nav_carve, og_nav_cell_at,
-        og_nav_find_path, og_nav_finish_link, og_nav_flow_at, og_nav_flow_field, og_nav_grid,
-        og_nav_grid_from_tilemap, og_nav_load, og_nav_load_for_radius, og_nav_nearest,
+        og_nav_destroy, og_nav_find_path, og_nav_finish_link, og_nav_flow_at, og_nav_flow_field,
+        og_nav_grid, og_nav_grid_from_tilemap, og_nav_load, og_nav_load_for_radius, og_nav_nearest,
         og_nav_path_of, og_nav_profiles, og_nav_random_point, og_nav_raycast, og_nav_rebuild_tile,
         og_nav_remove_tile, og_nav_set_area, og_nav_set_cost, og_nav_set_flow_targets,
         og_nav_set_link, og_nav_set_link_open, og_nav_set_obstacle, world_handle_names,
@@ -165,8 +165,8 @@ pub mod exports {
         og_terrain_unstamp, og_terrain_update_instances,
     };
     pub use super::timeline::{
-        og_load_timeline, og_path_create, og_path_find, og_path_length, og_path_nearest,
-        og_path_sample, og_timeline_captions, og_timeline_info, og_timeline_pause,
+        og_load_timeline, og_path_create, og_path_destroy, og_path_find, og_path_length,
+        og_path_nearest, og_path_sample, og_timeline_captions, og_timeline_info, og_timeline_pause,
         og_timeline_play, og_timeline_seek, og_timeline_stop,
     };
     pub use super::vfx::{og_load_vfx, og_vfx_info, og_vfx_spawn};

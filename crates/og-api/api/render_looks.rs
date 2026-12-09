@@ -1374,7 +1374,7 @@ pub struct SphereGeometryDesc {
     pub uvRepeat: Vector2,
 }
 
-/// Make a box geometry for og.Mesh. Physics can use it as a convex or triangle-mesh Collider.mesh too.
+/// Make a box geometry for og.Mesh. Physics can use it as a convex or triangle-mesh Collider.mesh too. Free it with og.render.destroyGeometry.
 #[og::aliases("cube mesh, box mesh, three.js BoxGeometry")]
 pub fn boxGeometry(
     /// The world whose renderer owns the geometry.
@@ -1384,7 +1384,7 @@ pub fn boxGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make a plane geometry for og.Mesh. Physics can use it as a triangle-mesh Collider.mesh too.
+/// Make a plane geometry for og.Mesh. Physics can use it as a triangle-mesh Collider.mesh too. Free it with og.render.destroyGeometry.
 pub fn planeGeometry(
     /// The world whose renderer owns the geometry.
     world: World,
@@ -1393,7 +1393,7 @@ pub fn planeGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make a sphere geometry for og.Mesh (give its body a sphere Collider, not this mesh).
+/// Make a sphere geometry for og.Mesh (give its body a sphere Collider, not this mesh). Free it with og.render.destroyGeometry.
 pub fn sphereGeometry(
     /// The world whose renderer owns the geometry.
     world: World,
@@ -1541,7 +1541,7 @@ pub struct ReflectionProbe {
     pub visible: bool,
 }
 
-/// Create a standard material.
+/// Create a standard material. Free it with og.render.destroyMaterial.
 #[og::aliases(
     "PBR material, MeshStandardMaterial, Unity Standard shader, Godot StandardMaterial3D"
 )]
@@ -1551,6 +1551,19 @@ pub fn standardMaterial(
     /// The parameters; omitted ones take three.js defaults.
     desc: StandardMaterialDesc,
 ) -> Result<Material> {
+}
+
+/// Free a material og.render.standardMaterial or og.render.shaderMaterial made: its parameters, its shader's and the renderer's bind groups (the textures it sampled stay theirs). Its handle then names nothing and is never given to another material; updateMaterial and the other calls refuse it. Not in a snapshot: restoring one taken before the free does not bring it back, and an og.Mesh that names it then draws nothing. Call it between ticks, after despawning what draws with it.
+#[og::aliases("free material, dispose material, delete material, Material.dispose")]
+#[og::returns(
+    "Refused for a material not made at run time (a loaded model's goes with its bundle: og.load.release) or one destroyed, inside a system, or while a record still names it (the refusal names the record)."
+)]
+pub fn destroyMaterial(
+    /// The world whose renderer owns the material.
+    world: World,
+    /// The material.
+    material: Material,
+) -> Result<Void> {
 }
 
 /// Change some parameters of a standard material.
@@ -1573,7 +1586,7 @@ pub struct Shader;
 #[og::column(array = Uint32Array, stride = 2, value = Shader)]
 pub struct Shader;
 
-/// Create a standard material that draws with a material shader's hooks (vertex_offset, surface_color, surface_normal, surface_emissive), its parameters at their defaults. The hooks apply to skinned meshes too, and shadows and the depth prepass (ambient occlusion, outlines, depth of field) see the mesh where vertex_offset moved it and cut where surface_color's alpha falls below alphaTest.
+/// Create a standard material that draws with a material shader's hooks (vertex_offset, surface_color, surface_normal, surface_emissive), its parameters at their defaults. The hooks apply to skinned meshes too, and shadows and the depth prepass (ambient occlusion, outlines, depth of field) see the mesh where vertex_offset moved it and cut where surface_color's alpha falls below alphaTest. Free it with og.render.destroyMaterial.
 #[og::returns("Refused for a shader not loaded in this world.")]
 pub fn shaderMaterial(
     /// The world whose renderer owns the material.

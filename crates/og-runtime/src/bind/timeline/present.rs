@@ -240,7 +240,10 @@ fn material_of(
         }
     };
     let i = assets::index_of(handle)?;
-    rs.materials.get(i).map(|h| (i as u32, *h))
+    rs.materials
+        .get(i)
+        .filter(|h| rs.scene.contains_material(**h))
+        .map(|h| (i as u32, *h))
 }
 
 fn collect(

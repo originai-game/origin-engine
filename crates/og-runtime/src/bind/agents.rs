@@ -28,6 +28,8 @@ pub(crate) struct Modules {
     pub nav_handle_asset: std::collections::BTreeMap<u64, String>,
     pub nav_bundles: std::collections::BTreeMap<u64, usize>,
     pub behaviours: Arc<Mutex<Behaviours>>,
+    /// Per cooked behaviour asset, the handle og.ai.load answers.
+    pub behaviour_assets: std::collections::BTreeMap<String, u64>,
     pub behaviour_bundles: std::collections::BTreeMap<u64, usize>,
     pub nav: Option<NavSystem>,
     pub ai: Option<AiSystem>,
@@ -386,7 +388,11 @@ pub(crate) fn register_commands(probe: &mut og_probe::Probe, engine: u32) {
             doc: "the streaming groups: the memory budget, what is used and its peak, every group's trigger, state, why and since which tick and what it keeps for the frame after unloading, and the recent state changes; the terrain streamer: its mode, tiles resident, waiting, decoding and cached; the world cells: each cell's entity, sub-scene, whether it is loaded, its entities and when it last loaded and unloaded; and the textures streamed by their mips: the mode, the mip budget, what is used, and each texture's state, footprint and sizes".into(),
         },
         0,
-        move |_world, _args| Ok(crate::world::stream::dump(engine)),
+        // The probe holds the world: the dump reads it as lent.
+        move |world, _args| {
+            let eng = crate::engine::engine(engine)?;
+            Ok(eng.with_world_ref(world, || crate::world::stream::dump(engine)))
+        },
     );
     let _ = probe.register_command(
         "terrain_stream",

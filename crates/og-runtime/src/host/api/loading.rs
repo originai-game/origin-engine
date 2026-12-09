@@ -459,6 +459,13 @@ pub fn og_load_gltf_info(world: u32, asset: f64) -> Result<crate::host::wire::Gl
 
 // ── uncooked loads ─────────────────────────────────────────────────────────
 
+/// The name of what an uncooked load was given: its name, bytes and desc
+/// ([`crate::world::assets::Assets::made`]).
+fn made_name(call: &str, name: &str, bytes: &[u8], desc: Option<&[u8]>) -> String {
+    let given = [name.as_bytes(), bytes, desc.unwrap_or_default()];
+    crate::world::assets::Assets::made_name(call, &given)
+}
+
 pub fn og_load_image_data(
     world: u32,
     name: String,
@@ -468,7 +475,10 @@ pub fn og_load_image_data(
     (|| {
         let eng = engine(world)?;
         let d: wire::ImageDataDesc = wire::decode(desc, "desc")?;
-        crate::world::uncooked::image_data(&eng, &name, bytes, &d).map(asset_value)
+        let named = made_name("og.load.imageData", &name, &bytes, desc);
+        let h = crate::world::uncooked::image_data(&eng, &name, bytes, &d).map(asset_value)?;
+        eng.assets.borrow_mut().made_as("Asset", h, named);
+        Ok(h)
     })()
 }
 
@@ -480,11 +490,13 @@ pub fn og_load_image_pixels(
     (|| {
         let eng = engine(world)?;
         let d: wire::ImagePixelsDesc = wire::decode(desc, "desc")?;
+        let named = made_name("og.load.imagePixels", &name, &[], desc);
         let (asset, texture) = crate::world::uncooked::image_pixels(&eng, &name, d)?;
-        Ok(wire::ImagePixelsInfo {
-            asset: asset_value(asset),
-            texture: assets::handle(texture),
-        })
+        let (asset, texture) = (asset_value(asset), assets::handle(texture));
+        let mut assets = eng.assets.borrow_mut();
+        assets.made_as("Asset", asset, named.clone());
+        assets.made_as("Texture", texture, named);
+        Ok(wire::ImagePixelsInfo { asset, texture })
     })()
 }
 
@@ -497,7 +509,10 @@ pub fn og_load_gltf_data(
     (|| {
         let eng = engine(world)?;
         let d: wire::GltfDataDesc = wire::decode(desc, "desc")?;
-        crate::world::uncooked::gltf_data(&eng, &name, bytes, &d).map(asset_value)
+        let named = made_name("og.load.gltfData", &name, &bytes, desc);
+        let h = crate::world::uncooked::gltf_data(&eng, &name, bytes, &d).map(asset_value)?;
+        eng.assets.borrow_mut().made_as("Asset", h, named);
+        Ok(h)
     })()
 }
 
@@ -510,7 +525,11 @@ pub fn og_load_environment_data(
     (|| {
         let eng = engine(world)?;
         let d: wire::EnvironmentDataDesc = wire::decode(desc, "desc")?;
-        crate::world::uncooked::environment_data(&eng, &name, bytes, &d).map(asset_value)
+        let named = made_name("og.load.environmentData", &name, &bytes, desc);
+        let h =
+            crate::world::uncooked::environment_data(&eng, &name, bytes, &d).map(asset_value)?;
+        eng.assets.borrow_mut().made_as("Asset", h, named);
+        Ok(h)
     })()
 }
 
@@ -526,7 +545,11 @@ pub fn og_load_data(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
         let d: wire::DataDesc = wire::decode(desc, "desc")?;
-        crate::world::data::load(&eng, &d).map(asset_value)
+        let h = crate::world::data::load(&eng, &d).map(asset_value)?;
+        eng.assets
+            .borrow_mut()
+            .made("Asset", h, "og.load.data", &[desc.unwrap_or_default()]);
+        Ok(h)
     })()
 }
 
@@ -583,7 +606,7 @@ pub fn og_load_completions(world: u32) -> Vec<wire::LoadCompletion> {
 pub fn og_load_replay_completions(world: u32, completions: &[u8]) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
-        let tick = eng.world().map(|w| w.time().tick).unwrap_or(0);
+        let tick = eng.world_ref().map(|w| w.time().tick).unwrap_or(0);
         let list: Vec<wire::LoadCompletion> = wire::decode(Some(completions), "completions")?;
         let raw: wire::WireValue = wire::decode(Some(completions), "completions")?;
         let wire::WireValue::Array(items) = raw else {

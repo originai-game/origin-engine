@@ -280,7 +280,7 @@ pub fn og_audio_play_feedback(world: u32, sound: f64, desc: Option<&[u8]>) -> Re
             // SAFETY: the frame is published while its system runs.
             unsafe { frame.ctx() }.time().tick
         } else {
-            eng.world()?.time().tick
+            eng.world_ref()?.time().tick
         };
         let desc: wire::AudioFeedbackDesc = wire::decode(desc, "desc")?;
         let link = og_audio::link(world).ok_or("world has no audio sink")?;
@@ -345,6 +345,15 @@ fn register_pcm_sound(
         .map_err(|e| e.reason().to_string())?;
     let frames = (pcm.len() / channels as usize) as u32;
     list_sound(eng, id, rate, channels, frames, handle);
+    // Named by what it holds: its rate, channels and samples.
+    let held: Vec<u8> = [rate, channels]
+        .iter()
+        .flat_map(|n| n.to_le_bytes())
+        .chain(pcm.iter().flat_map(|x| x.to_le_bytes()))
+        .collect();
+    eng.assets
+        .borrow_mut()
+        .made("Sound", handle, prefix, &[&held]);
     Ok(handle)
 }
 
@@ -550,7 +559,46 @@ pub fn og_audio_create_stream(world: u32, desc: Option<&[u8]>) -> Result<u64, St
         )
         .map_err(|e| e.reason().to_string())?;
     list_sound(&eng, id, d.rate, d.channels, 0, handle);
+    eng.assets.borrow_mut().made(
+        "Sound",
+        handle,
+        "og.audio.createStream",
+        &[desc.unwrap_or_default()],
+    );
     Ok(handle)
+}
+
+/// `og.audio.destroySound`: frees a sound og.audio.createSound,
+/// createSynthSound or createStream made: its samples or ring, and its
+/// listing among the loaded sounds (left empty, as a released bundle's).
+pub fn og_audio_destroy_sound(world: u32, sound: f64) -> Result<(), String> {
+    let eng = engine(world)?;
+    let h = sound as u64;
+    let made = eng
+        .assets
+        .borrow()
+        .made
+        .get(&h)
+        .is_some_and(|names| names.iter().any(|(c, _)| *c == "Sound"));
+    let listed = eng
+        .assets
+        .borrow()
+        .sound_handles
+        .iter()
+        .position(|&x| x == h);
+    let (true, Some(i), Some(link)) = (made, listed, og_audio::link(eng.id)) else {
+        return Err(format!(
+            "{sound} is not a sound og.audio made (or it was destroyed); a loaded one goes with its bundle (og.load.release)"
+        ));
+    };
+    crate::world::assets::refuse_named(&eng, "og.audio.destroySound", "sound", &["Sound"], &[h])?;
+    link.bank().remove(h);
+    let mut a = eng.assets.borrow_mut();
+    if let Some(s) = a.sounds.get_mut(i) {
+        s.id.clear();
+    }
+    a.sound_handles[i] = 0;
+    Ok(())
 }
 
 /// `og.audio.pushStream`: every whole frame, into the stream's ring and,
@@ -683,7 +731,7 @@ fn input<T>(world: u32, f: impl FnOnce(&og_input::Input) -> T, refused: T) -> T 
         };
     }
     match engine(world).and_then(|eng| {
-        eng.world()?
+        eng.world_ref()?
             .resource::<og_input::Input>()
             .map(|i| *i)
             .map_err(err)
@@ -752,7 +800,7 @@ pub(super) fn input_res<R: og_core::Reflect + Copy + Send + Sync + 'static, T>(
             Err(_) => refused,
         };
     }
-    match engine(world).and_then(|eng| eng.world()?.resource::<R>().map(|r| *r).map_err(err)) {
+    match engine(world).and_then(|eng| eng.world_ref()?.resource::<R>().map(|r| *r).map_err(err)) {
         Ok(r) => f(&r),
         Err(_) => refused,
     }

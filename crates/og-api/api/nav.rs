@@ -540,7 +540,7 @@ pub struct BoxGridDesc {
     pub pad: f32,
 }
 
-/// A grid over a walled rectangle with boxes in it (an arena's pillars, a garden's walls): og.nav.grid with each cell costing 1 except those blocked by `border` and `boxes`.
+/// A grid over a walled rectangle with boxes in it (an arena's pillars, a garden's walls): og.nav.grid with each cell costing 1 except those blocked by `border` and `boxes`. Free it with og.nav.destroy.
 #[og::aliases("arena grid, obstacle grid, blocked boxes, walls grid")]
 #[og::host(false)]
 #[og::returns("Refused as og.nav.grid refuses.")]
@@ -801,7 +801,7 @@ pub struct NavRebuild {
     pub polygons: u32,
 }
 
-/// A grid agents and path queries plan on. Runtime edits (og.nav.setCost) are world state.
+/// A grid agents and path queries plan on. Runtime edits (og.nav.setCost) are world state. Free it with og.nav.destroy.
 #[og::returns("Refused for costs of the wrong length.")]
 pub fn grid(
     /// The world.
@@ -812,7 +812,7 @@ pub fn grid(
 }
 
 /// A grid over a placed map: its cells, its world position (the map's top-left corner at the entity), blocked where the collision layers have solid tiles. Edits to the map later do not follow; build another.
-/// Its cells are the map's: row 0 at the top, so og.nav.cellAt answers what og.tilemap.cellAt does for a point and og.nav.setCost takes a tile's x and y. The choice is the grid's, saved with the world.
+/// Its cells are the map's: row 0 at the top, so og.nav.cellAt answers what og.tilemap.cellAt does for a point and og.nav.setCost takes a tile's x and y. The choice is the grid's, saved with the world. Free it with og.nav.destroy.
 #[og::returns("Refused for an entity without an og.Tilemap or a map not loaded.")]
 pub fn gridFromTilemap(
     /// The world.
@@ -864,7 +864,7 @@ pub fn findPath(
 ) -> Result<NavPath> {
 }
 
-/// A flow field towards targets over a grid: one Dijkstra pass gives every cell a direction, so any number of agents (NavAgent.nav = the field) steer by a lookup. It rebuilds when the grid changes.
+/// A flow field towards targets over a grid: one Dijkstra pass gives every cell a direction, so any number of agents (NavAgent.nav = the field) steer by a lookup. It rebuilds when the grid changes. Free it with og.nav.destroy.
 #[og::aliases("crowd pathfinding, swarm, many units, RTS movement, vector field, flow map")]
 #[og::returns("Refused for an unknown grid.")]
 pub fn flowField(
@@ -873,6 +873,19 @@ pub fn flowField(
     /// The grid and the targets.
     desc: FlowDesc,
 ) -> Result<Navigation> {
+}
+
+/// Free a grid, navmesh or flow field og.nav made at run time (og.nav.load's copy included): its cells or polygons and its edits. Its handle then names nothing and is never given to another. A session asset like every og.nav entry: restoring a snapshot taken before the free does not bring it back, and an agent whose NavAgent.nav names it then moves straight at its target, as with nav 0. Call it between ticks (GameDesc.start, a command), after despawning or re-pointing the agents on it: a game that makes its grid again on restart frees the old one first.
+#[og::aliases("free grid, delete navmesh, unload navigation, restart level navigation")]
+#[og::returns(
+    "Refused for an unknown or destroyed handle, a navmesh a scene bound (it goes with its bundle: og.load.release), a grid a flow field is over, inside a system, or while a record still names it (the refusal names the record)."
+)]
+pub fn destroy(
+    /// The world.
+    world: World,
+    /// The grid, navmesh or flow field.
+    nav: Navigation,
+) -> Result<Void> {
 }
 
 /// Move a flow field's targets (rebuilds it).
@@ -898,7 +911,7 @@ pub fn flowAt(
 ) -> Vector3 {
 }
 
-/// A cooked file.navmesh TS declaration: agent profiles, voxel sizes, bounds and explicit geometry from a scene's static colliders and models, imported models, terrains or boxes, baked by og cook.
+/// A cooked file.navmesh TS declaration: agent profiles, voxel sizes, bounds and explicit geometry from a scene's static colliders and models, imported models, terrains or boxes, baked by og cook. Each call answers a fresh copy as baked, the caller's own: free it with og.nav.destroy (og.load.release frees the copies still alive). An edit through one handle of the asset (obstacles, carves, areas, links, rebuilt tiles) reaches every handle of it loaded then, its other profiles' and a scene's too.
 #[og::returns(
     "Refused for a path that is not a cooked navmesh, or a profile it does not have (naming the ones it has)."
 )]
@@ -923,7 +936,7 @@ pub fn profiles(
 ) -> Result<List<String>> {
 }
 
-/// Loads the baked agent profile from a cooked navmesh that best fits `radius` (the smallest profile with agentRadius >= radius, or the largest available profile).
+/// Loads the baked agent profile from a cooked navmesh that best fits `radius` (the smallest profile with agentRadius >= radius, or the largest available profile): a fresh copy, as og.nav.load's.
 #[og::returns("Refused for a path that is not a cooked navmesh.")]
 pub fn loadForRadius(
     /// The world.
@@ -935,7 +948,7 @@ pub fn loadForRadius(
 ) -> Result<NavMeshInfo> {
 }
 
-/// A navmesh over a flat floor with boxes carved out, built now: for procedural levels (a level with slopes and stairs is baked at cook time with og.nav.load).
+/// A navmesh over a flat floor with boxes carved out, built now: for procedural levels (a level with slopes and stairs is baked at cook time with og.nav.load). Free it with og.nav.destroy.
 #[og::returns("Refused for an empty floor.")]
 pub fn build(
     /// The world.
@@ -945,7 +958,7 @@ pub fn build(
 ) -> Result<NavMeshInfo> {
 }
 
-/// Bake a navmesh now from a level's triangles, as og cook bakes one: voxelised tile by tile, with slopes, steps the agent climbs, headroom and walls kept the agent's radius away. The same triangles bake the same navmesh on every host. A session asset: a snapshot does not hold it, so a session that restores a save bakes it again. Baking is work for a loading screen or GameDesc.start, not for every tick: bake the level once and og.nav.rebuildTile what changes.
+/// Bake a navmesh now from a level's triangles, as og cook bakes one: voxelised tile by tile, with slopes, steps the agent climbs, headroom and walls kept the agent's radius away. The same triangles bake the same navmesh on every host. A session asset: a snapshot does not hold it, so a session that restores a save bakes it again. Baking is work for a loading screen or GameDesc.start, not for every tick: bake the level once and og.nav.rebuildTile what changes. Free it with og.nav.destroy.
 #[og::aliases(
     "runtime navmesh, bake navmesh at run time, navmesh from mesh, procedural level navigation, Recast, NavMeshSurface.BuildNavMesh"
 )]

@@ -106,6 +106,12 @@ pub fn og_terrain_create_instances(world: u32, instances: &[u8]) -> Result<f64, 
     let mut rs = eng.render.borrow_mut();
     rs.terrain.instance_sets.push(Some(Arc::new(set)));
     rs.terrain.instance_created.insert(index);
+    eng.assets.borrow_mut().made(
+        "InstanceSet",
+        handle(index),
+        "og.terrain.createInstances",
+        &[instances],
+    );
     Ok(handle(index) as f64)
 }
 

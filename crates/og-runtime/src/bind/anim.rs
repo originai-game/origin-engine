@@ -875,7 +875,67 @@ pub fn og_anim_mirror(world: u32, desc: Option<&[u8]>) -> Result<ClipInfo, Strin
 }
 
 pub fn og_anim_graph(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
-    engine(world).and_then(|eng| graph(&eng, &wire::decode(desc, "desc")?))
+    engine(world).and_then(|eng| {
+        let handle = graph(&eng, &wire::decode(desc, "desc")?)?;
+        eng.assets.borrow_mut().made(
+            "GraphAsset",
+            handle,
+            "og.anim.graph",
+            &[desc.unwrap_or_default()],
+        );
+        Ok(handle)
+    })
+}
+
+/// `og.anim.destroyGraph`: frees a graph og.anim.graph made.
+pub fn og_anim_destroy_graph(world: u32, graph: f64) -> Result<(), String> {
+    let eng = engine(world)?;
+    let h = graph as u64;
+    let made = eng
+        .assets
+        .borrow()
+        .made
+        .get(&h)
+        .is_some_and(|names| names.iter().any(|(c, _)| *c == "GraphAsset"));
+    let (skeletal, sprite) = {
+        let st = eng.state.borrow();
+        (
+            st.anim_assets.graphs.contains_key(&h),
+            st.feel_assets.graphs.contains_key(&h),
+        )
+    };
+    if !made || !(skeletal || sprite) {
+        return Err(format!(
+            "{graph} is not a graph og.anim.graph made (or it was destroyed); a loaded one goes with its bundle (og.load.release)"
+        ));
+    }
+    crate::world::assets::refuse_named(
+        &eng,
+        "og.anim.destroyGraph",
+        "graph",
+        &["GraphAsset"],
+        &[h],
+    )?;
+    if skeletal {
+        system(&eng)?.remove_graph(h);
+        eng.state.borrow_mut().anim_assets.graphs.remove(&h);
+    }
+    if sprite {
+        let feel = crate::present::feel::feel_of(&eng)?;
+        feel.flipbooks.remove_graph(h);
+        feel.skeletons.remove_graph(h);
+        eng.state.borrow_mut().feel_assets.graphs.remove(&h);
+    }
+    Ok(())
+}
+
+/// How many graphs an engine holds.
+#[cfg(test)]
+pub(crate) fn live_graphs(world: u32) -> usize {
+    engine(world).map_or(0, |eng| {
+        let st = eng.state.borrow();
+        st.anim_assets.graphs.len() + st.feel_assets.graphs.len()
+    })
 }
 
 fn resolve_graph_asset(eng: &Engine, handle: u64) -> Option<std::sync::Arc<GraphAsset>> {
@@ -907,7 +967,7 @@ pub fn og_anim_set_params(world: u32, entity: f64, params: Option<&[u8]>) -> Res
             .get::<og_anim::AnimationGraph>(e)
             .map_err(|err| format!("og.anim.setParams: {}", err.reason()))?
     } else {
-        let w = eng.world()?;
+        let w = eng.world_ref()?;
         w.get::<og_anim::AnimationGraph>(e)
             .map_err(|err| format!("og.anim.setParams: {}", err.reason()))?
     };
@@ -956,7 +1016,7 @@ pub fn og_anim_state_name(world: u32, entity: f64) -> Result<Option<String>, Str
             .get::<og_anim::AnimationGraph>(e)
             .map_err(|err| format!("og.anim.stateName: {}", err.reason()))?
     } else {
-        let w = eng.world()?;
+        let w = eng.world_ref()?;
         w.get::<og_anim::AnimationGraph>(e)
             .map_err(|err| format!("og.anim.stateName: {}", err.reason()))?
     };

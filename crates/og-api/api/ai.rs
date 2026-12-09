@@ -272,7 +272,7 @@ pub struct AiDescription {
     pub target: Entity,
 }
 
-/// Load native behaviour fields compiled from a checked file.behaviour declaration. Subtrees are already inlined; loading never reads author files.
+/// Load native behaviour fields compiled from a checked file.behaviour declaration. Subtrees are already inlined; loading never reads author files. Loading it again answers the same handle while its bundle is open (a new one once a cook changed it); og.load.release frees it.
 #[og::aliases("load a behaviour tree, behaviour tree asset, state machine asset")]
 #[og::returns("Refused for a path that is not a cooked behaviour.")]
 pub fn load(

@@ -147,7 +147,7 @@ pub struct AudioSource {
     #[og::group("Timing")]
     /// Starts at this world time (seconds since tick 0), to the sample, even inside a tick; 0 or a time past starts at once. Music.nextBar and Music.nextBeat give musical times.
     #[og::min(0)]
-    #[og::unit(s)]
+    #[og::unit(time)]
     pub startAt: f64,
     /// Where in the sound it starts, in seconds of the sound: started at startAt (or at once) from this far in, to the sample and at full gain, so a resumed phrase continues instead of restarting. Past a one-shot's end it plays nothing; a loop wraps into its region.
     #[og::min(0)]
@@ -196,7 +196,7 @@ pub struct AudioSource {
     pub userBus: u32,
 }
 
-/// Where spatial sources are heard from: the entity's world transform (its og.Transform down og.Parent, so a listener under a camera rig hears from the rig), looking down its -Z with +X to the right (three.js's convention). The first listener in query order is used; with none, the camera (og.Camera's pose), whose movement is the Doppler velocity; with no camera, the origin looking down -Z.
+/// Where spatial sources are heard from: the entity's world transform (its og.Transform down og.Parent, so a listener under a camera rig hears from the rig), looking down its -Z with +X to the right (three.js's convention). The first listener in query order is used; with none, the camera (og.Camera's pose), whose movement is the Doppler velocity; with no camera, or while a room's lockstep runs (each peer's camera is its own), the origin looking down -Z: a game in a room puts og.AudioListener on one entity, the same on every peer (the listener is shared simulation, as what it hears is: a peer's own listener desynchronizes the room).
 #[og::component]
 pub struct AudioListener {
     /// A gain on every spatial source this listener hears.
@@ -619,7 +619,7 @@ pub struct AudioEvent {
     #[og::readonly]
     pub played: u32,
     /// The world time of the last play (written by og.audioEvents).
-    #[og::unit(s)]
+    #[og::unit(time)]
     #[og::readonly]
     pub last: f64,
     /// The position in `sounds` played last (written by og.audioEvents).
@@ -735,7 +735,7 @@ pub struct Music {
     #[og::max(16)]
     pub beatsPerBar: u32,
     /// The world time of bar 1's first beat. Can be negative when starting partway through a song.
-    #[og::unit(s)]
+    #[og::unit(time)]
     pub start: f64,
     /// The bar the next tick starts in, from 1 (0 before start; written by og.music).
     #[og::readonly]
@@ -744,11 +744,11 @@ pub struct Music {
     #[og::readonly]
     pub beat: u32,
     /// The world time of the next beat from the next tick on (written by og.music).
-    #[og::unit(s)]
+    #[og::unit(time)]
     #[og::readonly]
     pub nextBeat: f64,
     /// The world time of the next bar line from the next tick on (written by og.music).
-    #[og::unit(s)]
+    #[og::unit(time)]
     #[og::readonly]
     pub nextBar: f64,
 }
@@ -763,6 +763,7 @@ pub struct MusicBeat {
     /// The beat in the bar, from 1 (1 is the bar line).
     pub beat: u32,
     /// Its world time.
+    #[og::unit(time)]
     pub time: f64,
 }
 
@@ -815,7 +816,7 @@ pub fn playFeedback(
 ) -> Result<Void> {
 }
 
-/// Make a sound from PCM the game computed: it plays, loops and pitches as a loaded one (AudioSource.sound, AudioEvent.sounds), always resident, stored as 16-bit PCM, and og.load.soundInfo reports it. Between ticks or inside a system alike; the handle is the next one the bank gives, so a game that makes its sounds in the same order on every launch (in GameDesc.start) names the same handles in its saves.
+/// Make a sound from PCM the game computed: it plays, loops and pitches as a loaded one (AudioSource.sound, AudioEvent.sounds), always resident, stored as 16-bit PCM, and og.load.soundInfo reports it. Between ticks or inside a system alike; the handle is the next one the bank gives, so a game that makes its sounds in the same order on every launch (in GameDesc.start) names the same handles in its saves. Free it with og.audio.destroySound.
 #[og::returns(
     "Refused for no samples, a length that is not whole frames, a rate or channel count out of range, or a number that is not finite."
 )]
@@ -1034,7 +1035,7 @@ pub fn synth(
 ) -> Result<SfxSamples> {
 }
 
-/// Synthesise a deterministic procedural sound effect and register it directly into the world's sound bank, answering a playable Sound handle.
+/// Synthesise a deterministic procedural sound effect and register it directly into the world's sound bank, answering a playable Sound handle. Free it with og.audio.destroySound.
 #[og::returns("Refused when synthesis fails or the engine has no audio bank.")]
 pub fn createSynthSound(
     /// The world that owns the sound.
@@ -1140,7 +1141,7 @@ pub struct MicReadResult {
     pub voiceActive: bool,
 }
 
-/// Create a live lock-free PCM audio stream sound handle for streaming TTS or procedural voice audio. Play it on an `og.AudioSource` (typically on `AudioBus.voice`), push chunks with `og.audio.pushStream`, and finish with `og.audio.finishStream`.
+/// Create a live lock-free PCM audio stream sound handle for streaming TTS or procedural voice audio. Play it on an `og.AudioSource` (typically on `AudioBus.voice`), push chunks with `og.audio.pushStream`, and finish with `og.audio.finishStream`. Free it with og.audio.destroySound.
 #[og::returns("Refused if rate/channels are out of range or the engine has no audio bank.")]
 pub fn createStream(
     /// The world that owns the stream sound.
@@ -1149,6 +1150,19 @@ pub fn createStream(
     #[og::optional]
     desc: AudioStreamDesc,
 ) -> Result<Sound> {
+}
+
+/// Free a sound og.audio.createSound, createSynthSound or createStream made: its samples or its stream's ring, and its listing (og.load.soundInfo refuses it). Its handle then names nothing and is never given to another sound; a voice already playing it plays to its end. Not in a snapshot: restoring one taken before the free does not bring it back, and an og.AudioSource or og.AudioEvent that names it then plays nothing, until the game makes the sound again and names the new one. Call it between ticks, after despawning or re-pointing what plays it.
+#[og::aliases("free sound, dispose audio buffer, unload generated sound, close stream")]
+#[og::returns(
+    "Refused for a sound og.audio did not make (a loaded one goes with its bundle: og.load.release) or one destroyed, an engine without audio, inside a system, or while a record still names it (the refusal names the record)."
+)]
+pub fn destroySound(
+    /// The world that owns the sound.
+    world: World,
+    /// The sound.
+    sound: Sound,
+) -> Result<Void> {
 }
 
 /// Push interleaved floating-point PCM samples (`-1..1`) into a live stream created by `og.audio.createStream` without blocking. Every whole frame is taken, however much the stream already holds, so a provider that delivers faster than real time is pushed as it arrives; the stream's length is every frame pushed, the same in a replay and on any machine. A source playing the stream waits while it has played everything pushed so far.

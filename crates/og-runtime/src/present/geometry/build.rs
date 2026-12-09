@@ -36,6 +36,52 @@ pub fn og_render_buffer_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64,
     })()
 }
 
+/// `og.render.destroyGeometry`: frees a geometry made at run time: the
+/// renderer's mesh and buffers, its raycast BVH and its physics mesh.
+pub fn og_render_destroy_geometry(world: u32, geometry: f64) -> Result<(), String> {
+    let eng = engine(world)?;
+    let h = geometry as u64;
+    let made = eng
+        .assets
+        .borrow()
+        .made
+        .get(&h)
+        .is_some_and(|names| names.iter().any(|(c, _)| *c == "Geometry"));
+    let index = index_of(geometry)
+        .filter(|&i| {
+            let rs = eng.render.borrow();
+            made && rs.geometries.get(i).is_some_and(|m| rs.scene.contains_mesh(*m))
+        })
+        .ok_or_else(|| {
+            format!(
+                "{geometry} is not a geometry made at run time (or it was destroyed); a loaded model's go with its bundle (og.load.release)"
+            )
+        })?;
+    crate::world::assets::refuse_named(
+        &eng,
+        "og.render.destroyGeometry",
+        "geometry",
+        &["Geometry"],
+        &[h],
+    )?;
+    {
+        let mut rs = eng.render.borrow_mut();
+        let mesh = rs.geometries[index];
+        super::forget_mesh(&mut rs, mesh);
+        rs.scene.remove_mesh(mesh);
+        rs.geo.dynamic.remove(&index);
+        rs.geo.physics.remove(&index);
+        rs.convex_planes.remove(&h);
+        rs.trimesh_bvhs.remove(&h);
+    }
+    let mut st = eng.state.borrow_mut();
+    st.physics_meshes.remove(&h);
+    if let Some(physics) = &st.physics {
+        physics.remove_mesh(h);
+    }
+    Ok(())
+}
+
 pub fn og_render_update_geometry(
     world: u32,
     geometry: f64,
@@ -51,6 +97,7 @@ pub fn og_render_update_geometry(
             let handle = *rs
                 .geometries
                 .get(index)
+                .filter(|m| rs.scene.contains_mesh(**m))
                 .ok_or_else(|| format!("geometry {geometry} is not alive"))?;
             if !rs.geo.dynamic.contains(&index) {
                 return Err(format!(

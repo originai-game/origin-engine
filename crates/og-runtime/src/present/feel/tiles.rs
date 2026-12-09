@@ -398,8 +398,42 @@ pub fn og_tilemap_create(world: u32, desc: Option<&[u8]>) -> Result<TilemapInfo,
         drop(t);
         let answer = map_info(handle, &map.asset);
         eng.state.borrow_mut().feel_assets.maps.insert(handle, map);
+        eng.assets.borrow_mut().made(
+            "TilemapAsset",
+            handle,
+            "og.tilemap.create",
+            &[desc.unwrap_or_default()],
+        );
         Ok(answer)
     })()
+}
+
+/// `og.tilemap.destroy`: frees a map og.tilemap.create made. A snapshot
+/// that holds it still does: a restore makes it again.
+pub fn og_tilemap_destroy(world: u32, map: f64) -> Result<(), String> {
+    let eng = engine(world)?;
+    let feel = feel_of(&eng)?;
+    let h = map as u64;
+    if h & RUNTIME_MAPS == 0 || !lock(&feel.tiles).maps.contains_key(&h) {
+        return Err(format!(
+            "{map} is not a map og.tilemap.create made (or it was destroyed); a loaded map goes with its bundle (og.load.release)"
+        ));
+    }
+    crate::world::assets::refuse_named(&eng, "og.tilemap.destroy", "map", &["TilemapAsset"], &[h])?;
+    let mut t = lock(&feel.tiles);
+    t.maps.remove(&h);
+    t.runtime.remove(&h);
+    drop(t);
+    eng.state.borrow_mut().feel_assets.maps.remove(&h);
+    Ok(())
+}
+
+/// How many maps an engine holds.
+#[cfg(test)]
+pub(crate) fn live_maps(world: u32) -> usize {
+    engine(world)
+        .and_then(|eng| feel_of(&eng))
+        .map_or(0, |feel| lock(&feel.tiles).maps.len())
 }
 
 pub fn og_tilemap_resize(world: u32, desc: Option<&[u8]>) -> Result<(), String> {

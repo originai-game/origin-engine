@@ -7,9 +7,10 @@ use crate::engine::engine;
 use crate::host::wire::{self, AiDescription, BehaviourInfo, ToJson, WireValue};
 use og_ai::{AiSystem, Behaviour, Root, Value as AiValue};
 use og_core::glam::Vec3;
+use og_core::lock;
 use og_ecs::{Entity, World};
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 fn handle(h: f64) -> u64 {
     if h.is_finite() && h >= 0.0 {
@@ -41,14 +42,24 @@ fn info(h: u64, b: &Behaviour) -> BehaviourInfo {
     }
 }
 
-fn insert(
-    world: u32,
-    b: Behaviour,
-    mut borrowed: Option<&mut World>,
-) -> Result<BehaviourInfo, String> {
-    // A behaviour with a game action: og.AiActionStarted and
-    // og.AiActionStopped join the world (lazy records).
-    if og_ai::has_actions(&b) {
+fn insert(world: u32, b: Behaviour, borrowed: Option<&mut World>) -> Result<BehaviourInfo, String> {
+    join_actions(world, &b, borrowed)?;
+    let reg = registry(world)?;
+    let mut r = lock(&reg);
+    let h = r.insert(b);
+    let b = r.get(h).expect("just inserted");
+    Ok(info(h, &b))
+}
+
+fn registry(world: u32) -> Result<Arc<Mutex<og_ai::Behaviours>>, String> {
+    crate::bind::agents::with(world, |m| m.behaviours.clone())
+        .ok_or_else(|| format!("no engine {world}"))
+}
+
+/// A behaviour with a game action: og.AiActionStarted and
+/// og.AiActionStopped join the world (lazy records).
+fn join_actions(world: u32, b: &Behaviour, mut borrowed: Option<&mut World>) -> Result<(), String> {
+    if og_ai::has_actions(b) {
         let eng = engine(world)?;
         for name in ["og.AiActionStarted", "og.AiActionStopped"] {
             match borrowed.as_deref_mut() {
@@ -57,12 +68,7 @@ fn insert(
             }
         }
     }
-    let reg = crate::bind::agents::with(world, |m| m.behaviours.clone())
-        .ok_or_else(|| format!("no engine {world}"))?;
-    let mut r = reg.lock().unwrap_or_else(|e| e.into_inner());
-    let h = r.insert(b);
-    let b = r.get(h).expect("just inserted");
-    Ok(info(h, &b))
+    Ok(())
 }
 
 /// A cooked behaviour, with its subtree nodes already resolved.
@@ -91,12 +97,24 @@ pub(crate) fn load(
     (|| {
         let id = og_bundle::runtime::asset_id(path).to_string();
         let (b, owner) = cooked(world, &id).map_err(|e| format!("{id}: {e}"))?;
-        let answer = insert(world, b, borrowed)?;
-        if let Some(bundle) = owner {
-            crate::bind::agents::with(world, |m| {
-                m.behaviour_bundles.insert(answer.behaviour, bundle);
-            });
+        // Loading it again answers the same handle while its bundle is
+        // open; a cook that changed it (a hot reload) answers a new one.
+        let cached =
+            crate::bind::agents::with(world, |m| m.behaviour_assets.get(&id).copied()).flatten();
+        let was = cached.and_then(|h| Some((h, lock(&*registry(world).ok()?).get(h)?)));
+        if let Some((h, was)) = was
+            && was.asset_hash() == b.asset_hash()
+        {
+            join_actions(world, &was, borrowed)?;
+            return Ok(info(h, &was));
         }
+        let answer = insert(world, b, borrowed)?;
+        crate::bind::agents::with(world, |m| {
+            m.behaviour_assets.insert(id, answer.behaviour);
+            if let Some(bundle) = owner {
+                m.behaviour_bundles.insert(answer.behaviour, bundle);
+            }
+        });
         Ok(answer)
     })()
 }
@@ -187,7 +205,7 @@ pub fn og_ai_set(world: u32, entity: f64, key: String, value: &[u8]) -> Result<(
     // entity before its first think rather than failing on the spawn tick.
     if crate::engine::running(world).is_none() {
         let eng = engine(world)?;
-        let w = eng.world()?;
+        let w = eng.world_ref()?;
         if !w.is_alive(e) || w.get::<og_ai::AiAgent>(e).is_err() {
             return Err("the entity is not an alive og.AiAgent".into());
         }

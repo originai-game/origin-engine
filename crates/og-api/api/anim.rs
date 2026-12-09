@@ -977,7 +977,7 @@ pub struct GraphDesc {
     pub sprite: bool,
 }
 
-/// Register a typed blend-tree graph for AnimationGraph.asset. Clip motions resolve by name against clips.
+/// Register a typed blend-tree graph for AnimationGraph.asset. Clip motions resolve by name against clips. Free it with og.anim.destroyGraph.
 #[og::returns("Refused for unknown names, cycles, invalid numbers or clip names clips lacks.")]
 pub fn graph(
     /// The world whose animation owns the graph.
@@ -985,6 +985,19 @@ pub fn graph(
     /// Named motions, layers, parameters and the clips they may name.
     desc: GraphDesc,
 ) -> Result<GraphAsset> {
+}
+
+/// Free a graph og.anim.graph made. Its handle then names nothing and is never given to another graph; setParams and the other calls refuse it. Not in a snapshot: restoring one taken before the free does not bring it back, and an og.AnimationGraph that names it then drives nothing, as with 0, until the game makes the graph again and names the new one. Call it between ticks, after despawning or re-pointing what it drives.
+#[og::aliases("free animation graph, delete animator controller, unload blend tree")]
+#[og::returns(
+    "Refused for a graph og.anim.graph did not make (a loaded one goes with its bundle: og.load.release) or one destroyed, inside a system, or while a record still names it (the refusal names the record)."
+)]
+pub fn destroyGraph(
+    /// The world whose animation owns the graph.
+    world: World,
+    /// The graph og.anim.graph answered.
+    graph: GraphAsset,
+) -> Result<Void> {
 }
 
 /// Set named `AnimationGraph` parameters on an entity, resolving each name to its 0..32 slot in the entity's graph asset. Numbers write `f32`, booleans write `0`/`1`, and `"trigger"` arms the slot's one-shot trigger bit (auto-consumed after transition evaluation).

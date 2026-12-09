@@ -331,7 +331,7 @@ pub struct MergeGeometriesDesc {
     pub dynamic: bool,
 }
 
-/// Make a flat shape for og.Mesh (one-sided, as circleGeometry): an og.Shape with holes, or a points array. Physics can use it as a triangle-mesh Collider.mesh.
+/// Make a flat shape for og.Mesh (one-sided, as circleGeometry): an og.Shape with holes, or a points array. Physics can use it as a triangle-mesh Collider.mesh. Free it with og.render.destroyGeometry.
 #[og::custom]
 #[og::returns("Refused for a shape whose points are not finite or that triangulates to nothing.")]
 pub fn shapeGeometry(
@@ -342,7 +342,7 @@ pub fn shapeGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make an extruded solid for og.Mesh: a three.js extrusion is a paste (`og.render.extrudeGeometry(world, { shapes: shape, depth: 0.2, bevelEnabled: true })`). Gears, signs, keys, logos, cookie cutters; along a path, a rail or a moulding.
+/// Make an extruded solid for og.Mesh: a three.js extrusion is a paste (`og.render.extrudeGeometry(world, { shapes: shape, depth: 0.2, bevelEnabled: true })`). Gears, signs, keys, logos, cookie cutters; along a path, a rail or a moulding. Free it with og.render.destroyGeometry.
 #[og::custom]
 #[og::returns(
     "Refused for a shape whose points are not finite or that triangulates to nothing, or an extrudePath that is not alive."
@@ -355,7 +355,7 @@ pub fn extrudeGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make a solid of revolution for og.Mesh: a profile turned round +Y.
+/// Make a solid of revolution for og.Mesh: a profile turned round +Y. Free it with og.render.destroyGeometry.
 #[og::returns("Refused for fewer than two points or one that is not finite.")]
 pub fn latheGeometry(
     /// The world whose renderer owns the geometry.
@@ -365,7 +365,7 @@ pub fn latheGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make a polyhedron from vertices and faces for og.Mesh, subdivided onto a sphere.
+/// Make a polyhedron from vertices and faces for og.Mesh, subdivided onto a sphere. Free it with og.render.destroyGeometry.
 #[og::returns(
     "Refused for no faces, an index past the vertices, or a count that is not a multiple of three."
 )]
@@ -377,7 +377,7 @@ pub fn polyhedronGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make an icosahedron (twenty faces) for og.Mesh; with detail, a geodesic sphere.
+/// Make an icosahedron (twenty faces) for og.Mesh; with detail, a geodesic sphere. Free it with og.render.destroyGeometry.
 pub fn icosahedronGeometry(
     /// The world whose renderer owns the geometry.
     world: World,
@@ -386,7 +386,7 @@ pub fn icosahedronGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make a dodecahedron (twelve pentagons, thirty-six triangles) for og.Mesh.
+/// Make a dodecahedron (twelve pentagons, thirty-six triangles) for og.Mesh. Free it with og.render.destroyGeometry.
 pub fn dodecahedronGeometry(
     /// The world whose renderer owns the geometry.
     world: World,
@@ -395,7 +395,7 @@ pub fn dodecahedronGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make an octahedron (eight faces) for og.Mesh.
+/// Make an octahedron (eight faces) for og.Mesh. Free it with og.render.destroyGeometry.
 pub fn octahedronGeometry(
     /// The world whose renderer owns the geometry.
     world: World,
@@ -404,7 +404,7 @@ pub fn octahedronGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make a tetrahedron (four faces) for og.Mesh.
+/// Make a tetrahedron (four faces) for og.Mesh. Free it with og.render.destroyGeometry.
 pub fn tetrahedronGeometry(
     /// The world whose renderer owns the geometry.
     world: World,
@@ -413,7 +413,7 @@ pub fn tetrahedronGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make a rock for og.Mesh: planar joints, bedding ledges and chipped edges, never a sphere.
+/// Make a rock for og.Mesh: planar joints, bedding ledges and chipped edges, never a sphere. Free it with og.render.destroyGeometry.
 #[og::aliases("rock, boulder, stone, crag, scree, cliff block, procedural rock")]
 #[og::returns("Refused for a size that is not positive or planes that keep nothing.")]
 pub fn rockGeometry(
@@ -424,7 +424,7 @@ pub fn rockGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make a section swept along a path for og.Mesh, tapered and twisted by keys.
+/// Make a section swept along a path for og.Mesh, tapered and twisted by keys. Free it with og.render.destroyGeometry.
 #[og::custom]
 #[og::returns(
     "Refused for a path that is not alive, a section of fewer than three points or of no area, or a value that is not finite."
@@ -437,7 +437,7 @@ pub fn sweepGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make the union, difference or intersection of two placed geometries for og.Mesh. Chain calls for more operands (a cube minus six spheres is six calls); each result is a geometry like any other.
+/// Make the union, difference or intersection of two placed geometries for og.Mesh. Chain calls for more operands (a cube minus six spheres is six calls); each result is a geometry like any other. Free it with og.render.destroyGeometry.
 #[og::returns(
     "Refused for a dead geometry, a placement with a zero scale, or a position that is not finite."
 )]
@@ -449,7 +449,7 @@ pub fn csgGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make one geometry of several placed ones for og.Mesh: one draw instead of many, mirrored halves, arrays.
+/// Make one geometry of several placed ones for og.Mesh: one draw instead of many, mirrored halves, arrays. Free it with og.render.destroyGeometry.
 #[og::returns("Refused for no parts, a dead geometry, or a placement with a zero scale.")]
 pub fn mergeGeometries(
     /// The world whose renderer owns the geometry.

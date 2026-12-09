@@ -217,6 +217,41 @@ pub(crate) fn naming(
     None
 }
 
+/// Refuses `call` while a record names one of `wanted`, handles of one of
+/// `columns` (a field holding one, or a list holding one), as
+/// og.terrain.destroy refuses; reading the records refuses it inside a
+/// system too.
+pub(crate) fn refuse_named(
+    eng: &Engine,
+    call: &str,
+    what: &str,
+    columns: &[&str],
+    wanted: &[u64],
+) -> Result<(), String> {
+    let world = eng.world_ref().map_err(|e| format!("{call}: {e}"))?;
+    let names = |layout: &crate::host::codec::Layout, row: &Value| {
+        layout.fields.iter().any(|f| {
+            if !columns.contains(&f.column.as_str()) {
+                return false;
+            }
+            let value = &row[&f.name];
+            let is = |v: &Value| v.as_u64().is_some_and(|h| wanted.contains(&h));
+            value
+                .as_array()
+                .map_or_else(|| is(value), |vs| vs.iter().any(is))
+        })
+    };
+    match naming(eng, &world, &names) {
+        Some(Naming::Live(record)) => Err(format!(
+            "{call}: a {record} still names the {what}; despawn or change it first"
+        )),
+        Some(Naming::Kept(record)) => Err(format!(
+            "{call}: a {record} an unloaded cell keeps still names the {what}"
+        )),
+        None => Ok(()),
+    }
+}
+
 fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
     let (indices, geometries, materials) = {
         let a = eng.assets.borrow();
@@ -264,7 +299,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
         (indices, geometries, materials)
     };
     crate::world::stream::check_bundle_release(eng, bundle)?;
-    let world = eng.world()?;
+    let world = eng.world_ref()?;
     let handles: BTreeSet<_> = indices.iter().map(|&i| handle(i)).collect();
 
     // Compute every bundle-owned asset handle across all loaders so live ECS
@@ -1051,6 +1086,31 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
         for h in &released_graphs {
             state.feel_assets.graphs.remove(h);
         }
+        // The animation systems' copies go too: a record naming one (a
+        // world restored to before the release) animates as with 0.
+        if let Some(anim) = &state.anim {
+            for &h in &ba.skeleton_handles {
+                anim.remove_skeleton(h);
+            }
+            for &h in &ba.clip_handles {
+                anim.remove_clip(h);
+            }
+            for &h in &released_graphs {
+                anim.remove_graph(h);
+            }
+        }
+        if let Some(feel) = &state.feel {
+            for &h in &released_graphs {
+                feel.flipbooks.remove_graph(h);
+                feel.skeletons.remove_graph(h);
+            }
+            for &h in &ba.flipbooks {
+                feel.flipbooks.remove_sheet(h);
+            }
+            for &h in &ba.rigs2d {
+                feel.skeletons.remove_rig(h);
+            }
+        }
         for &h in &ba.flipbooks {
             state.feel_assets.sheets.remove(&h);
         }
@@ -1099,18 +1159,22 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
     }
     {
         let mut agents = eng.modules.agents.borrow_mut();
+        // The registries' entries go with their bookkeeping: an agent on a
+        // released navmesh moves as with nav 0, a released behaviour runs
+        // nothing; their names stay, as a freed one's do.
         for &h in &ba.nav_handles {
-            agents.nav_bundles.remove(&h);
-            if let Some(asset) = agents.nav_handle_asset.remove(&h)
-                && let Some(sibs) = agents.nav_asset_siblings.get_mut(&asset)
-            {
-                sibs.retain(|&x| x != h);
-                if sibs.is_empty() {
-                    agents.nav_asset_siblings.remove(&asset);
-                }
+            crate::bind::nav::forget_nav_in(&mut agents, h);
+        }
+        {
+            let mut behaviours = og_core::lock(&agents.behaviours);
+            for &h in &ba.behaviour_handles {
+                behaviours.remove(h);
             }
         }
         agents.nav_assets.retain(|_, h| !ba.nav_handles.contains(h));
+        agents
+            .behaviour_assets
+            .retain(|_, h| !ba.behaviour_handles.contains(h));
         for &h in &ba.behaviour_handles {
             agents.behaviour_bundles.remove(&h);
         }

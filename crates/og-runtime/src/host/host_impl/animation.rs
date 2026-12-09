@@ -208,6 +208,9 @@ macro_rules! __og_host_bindings_animation {
                 $crate::host_impl::answer::<Self, _>($crate::og_anim_graph(world, desc.as_deref()))
             }
 
+            fn og_anim_destroy_graph(&self, world: u32, graph: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_anim_destroy_graph(world, graph))
+            }
             fn og_anim_set_params(
                 &self,
                 world: u32,
@@ -262,6 +265,9 @@ macro_rules! __og_host_bindings_animation {
         impl $crate::host_impl::api::PathApi for $host {
             fn og_path_create(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_path_create(world, desc.as_deref()))
+            }
+            fn og_path_destroy(&self, world: u32, path: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_path_destroy(world, path))
             }
             fn og_path_find(&self, world: u32, name: String) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_path_find(world, name))

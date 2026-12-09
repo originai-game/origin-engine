@@ -354,8 +354,49 @@ pub fn og_render_standard_material(world: u32, desc: Option<&[u8]>) -> Result<u6
         warn_color_normal_maps(&eng, &mut rs, "og.render.standardMaterial", &d);
         let handle = rs.scene.add_standard_material(m);
         rs.materials.push(handle);
-        Ok(material_handle(rs.materials.len() - 1))
+        let handle = material_handle(rs.materials.len() - 1);
+        eng.assets.borrow_mut().made(
+            "Material",
+            handle,
+            "og.render.standardMaterial",
+            &[desc.unwrap_or_default()],
+        );
+        Ok(handle)
     })()
+}
+
+/// `og.render.destroyMaterial`: frees a material og.render.standardMaterial
+/// or og.render.shaderMaterial made, with the renderer's bind groups.
+pub fn og_render_destroy_material(world: u32, material: f64) -> Result<(), String> {
+    let eng = engine(world)?;
+    let h = material as u64;
+    let made = eng
+        .assets
+        .borrow()
+        .made
+        .get(&h)
+        .is_some_and(|names| names.iter().any(|(c, _)| *c == "Material"));
+    let live = index_of(material).and_then(|i| {
+        let rs = eng.render.borrow();
+        rs.materials
+            .get(i)
+            .copied()
+            .filter(|m| made && rs.scene.contains_material(*m))
+    });
+    let Some(m) = live else {
+        return Err(format!(
+            "{material} is not a material made at run time (or it was destroyed); a loaded model's go with its bundle (og.load.release)"
+        ));
+    };
+    crate::world::assets::refuse_named(
+        &eng,
+        "og.render.destroyMaterial",
+        "material",
+        &["Material"],
+        &[h],
+    )?;
+    eng.render.borrow_mut().scene.remove_material(m);
+    Ok(())
 }
 
 pub fn og_render_update_material(
@@ -370,6 +411,7 @@ pub fn og_render_update_material(
         let mut rs = eng.render.borrow_mut();
         let h = index_of(handle)
             .and_then(|i| rs.materials.get(i).copied())
+            .filter(|m| rs.scene.contains_material(*m))
             .ok_or_else(|| format!("material {handle} is not alive"))?;
         let current = *rs
             .scene
@@ -543,7 +585,7 @@ pub fn og_render_snap(world: u32, entity: f64) -> Result<(), String> {
                 (e, ctx.time().tick)
             }
             None => {
-                let w = eng.world()?;
+                let w = eng.world_ref()?;
                 let e = live(&eng, "render.snap", entity, |e| Ok(w.is_alive(e)))?;
                 (e, w.time().tick)
             }
@@ -569,7 +611,7 @@ pub fn og_render_reveal(world: u32, entity: f64, seconds: f32) -> Result<(), Str
                 live(&eng, "render.reveal", entity, |e| Ok(ctx.is_alive(e)))?
             }
             None => {
-                let w = eng.world()?;
+                let w = eng.world_ref()?;
                 live(&eng, "render.reveal", entity, |e| Ok(w.is_alive(e)))?
             }
         };
@@ -584,7 +626,7 @@ pub fn og_render_snap_camera(world: u32) {
         let tick = match running(world) {
             // SAFETY: the frame is published while its system runs.
             Some(f) => unsafe { f.ctx() }.time().tick,
-            None => eng.world().map_or(0, |w| w.time().tick),
+            None => eng.world_ref().map_or(0, |w| w.time().tick),
         };
         eng.render.borrow_mut().interp.snap_camera(tick);
     }
@@ -662,6 +704,16 @@ pub(crate) fn add_geometry(
         rs.geometries.push(h);
         assets::handle(rs.geometries.len() - 1)
     };
+    // Named by its vertices and indices, whichever call built them.
+    eng.assets.borrow_mut().made(
+        "Geometry",
+        handle,
+        "og.render geometry",
+        &[
+            og_core::bytemuck::cast_slice(&mesh.vertices),
+            og_core::bytemuck::cast_slice(&mesh.indices),
+        ],
+    );
     if physics {
         super::modules::note_mesh(&eng, handle, super::modules::mesh_of(&mesh))?;
     }

@@ -109,6 +109,21 @@ fn register_nav_handle_in(agents: &mut crate::bind::agents::Modules, asset_id: &
     }
 }
 
+/// Frees nav handle `h`: its entry and, for a cooked navmesh, its owner
+/// bundle, asset and edit siblings; its name stays.
+pub(crate) fn forget_nav_in(agents: &mut crate::bind::agents::Modules, h: u64) {
+    lock(&agents.navs).remove(h);
+    agents.nav_bundles.remove(&h);
+    if let Some(asset) = agents.nav_handle_asset.remove(&h)
+        && let Some(sibs) = agents.nav_asset_siblings.get_mut(&asset)
+    {
+        sibs.retain(|&x| x != h);
+        if sibs.is_empty() {
+            agents.nav_asset_siblings.remove(&asset);
+        }
+    }
+}
+
 fn register_nav_handle(eng: &Engine, asset_id: &str, h: u64) {
     let mut agents = eng.modules.agents.borrow_mut();
     register_nav_handle_in(&mut agents, asset_id, h);
@@ -197,19 +212,38 @@ fn navs(engine: u32) -> Result<og_ai::nav::SharedNavs, String> {
         .ok_or_else(|| format!("no engine {engine}"))
 }
 
-/// What a u64 of engine `engine`'s world names in og.nav's and og.ai's
-/// registries, each tagged by its registry (`nav grid #…`, `behaviour
-/// guard #…`): a restart check compares a handle by these, so one made
-/// or loaded in another order reads the same. Empty for a value neither
-/// gave.
-pub fn world_handle_names(engine: u32, h: u64) -> Vec<String> {
-    let mut out = Vec::new();
-    if let Ok(n) = navs(engine)
+/// What a u64 in field `field` of record `schema` of engine `engine`'s
+/// world names: as a handle of the field's IDL column (`Geometry`,
+/// `Navigation`), an asset the game made at run time by the call that
+/// made it (`og.path.create #…`, [`crate::world::assets::Assets::made`]),
+/// a nav entry or a behaviour by its registry's name. A field of no known
+/// column reads every one. A restart check compares a handle by these,
+/// so one made or loaded again or in another order reads the same. Empty
+/// for a value none gave.
+pub fn world_handle_names(engine: u32, schema: &str, field: &str, h: u64) -> Vec<String> {
+    let Ok(eng) = crate::engine::engine(engine) else {
+        return Vec::new();
+    };
+    let column = handle_column(&eng, schema, field);
+    let of = |c: &str| column.is_empty() || column == c;
+    let mut out: Vec<String> = eng
+        .assets
+        .borrow()
+        .made
+        .get(&h)
+        .into_iter()
+        .flatten()
+        .filter(|(c, _)| of(c))
+        .map(|(_, n)| n.clone())
+        .collect();
+    if of("Navigation")
+        && let Ok(n) = navs(engine)
         && let Some(name) = lock(&n).name(h)
     {
         out.push(format!("nav {name}"));
     }
-    if let Some(ai) = crate::bind::agents::with(engine, |m| m.ai.clone()).flatten()
+    if of("Behaviour")
+        && let Some(ai) = crate::bind::agents::with(engine, |m| m.ai.clone()).flatten()
         && let Some(name) = ai
             .behaviours
             .lock()
@@ -219,6 +253,28 @@ pub fn world_handle_names(engine: u32, h: u64) -> Vec<String> {
         out.push(format!("behaviour {name}"));
     }
     out
+}
+
+/// The column field `field` of record `schema` was declared with (a
+/// list's is its element's); empty when unknown.
+fn handle_column(eng: &Engine, schema: &str, field: &str) -> String {
+    let declared = og_api::host::RECORDS
+        .iter()
+        .find(|d| d.schema == schema)
+        .and_then(|d| d.fields.iter().find(|f| f.name == field))
+        .map(|f| f.column.to_owned());
+    declared
+        .or_else(|| {
+            let st = eng.state.borrow();
+            let f = st
+                .layouts
+                .get(schema)?
+                .fields
+                .iter()
+                .find(|f| f.name == field)?;
+            Some(f.column.clone())
+        })
+        .unwrap_or_default()
 }
 
 fn handle(h: f64) -> u64 {
@@ -660,6 +716,45 @@ pub fn og_nav_flow_field(world: u32, desc: Option<&[u8]>) -> Result<u64, String>
             field,
         }))
     })()
+}
+
+/// `og.nav.destroy`: frees a grid, navmesh or flow field made at run time.
+pub fn og_nav_destroy(world: u32, nav: f64) -> Result<(), String> {
+    let eng = engine(world)?;
+    let h = handle(nav);
+    let n = navs(world)?;
+    let Some(kind) = lock(&n).get(h).map(Nav::kind) else {
+        return Err(format!(
+            "{nav} is not a grid, navmesh or flow field of this world (or it was destroyed or its bundle released)"
+        ));
+    };
+    if eng
+        .modules
+        .agents
+        .borrow()
+        .nav_assets
+        .values()
+        .any(|&x| x == h)
+    {
+        return Err(
+            "og.nav.destroy frees what og.nav made at run time; a navmesh a scene bound goes with its bundle (og.load.release)"
+                .into(),
+        );
+    }
+    let over = lock(&n)
+        .entries
+        .iter()
+        .find(|(_, e)| matches!(e, Nav::Flow { grid, .. } if *grid == h))
+        .map(|(f, _)| *f);
+    if let Some(f) = over {
+        return Err(format!(
+            "og.nav.destroy: flow field {f} is over the grid; destroy it first"
+        ));
+    }
+    let what = if kind == "flow" { "flow field" } else { kind };
+    crate::world::assets::refuse_named(&eng, "og.nav.destroy", what, &["Navigation"], &[h])?;
+    forget_nav_in(&mut eng.modules.agents.borrow_mut(), h);
+    Ok(())
 }
 
 pub fn og_nav_set_flow_targets(world: u32, field: f64, targets: &[u8]) -> Result<(), String> {

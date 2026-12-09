@@ -51,7 +51,7 @@ pub struct RenderTargetInfo {
     pub height: u32,
 }
 
-/// Make a render target: a texture an og.CameraView or og.Mirror draws into, its colour (RenderTargetInfo.texture) usable by any map, sprite or UI image, as three.js WebGLRenderTarget and its texture. Targets are drawn before the frame, so a material shows this frame's image; one a camera draws while it sees itself (a monitor in the room it films) shows the frame before.
+/// Make a render target: a texture an og.CameraView or og.Mirror draws into, its colour (RenderTargetInfo.texture) usable by any map, sprite or UI image, as three.js WebGLRenderTarget and its texture. Targets are drawn before the frame, so a material shows this frame's image; one a camera draws while it sees itself (a monitor in the room it films) shows the frame before. Free it with og.render.destroyRenderTarget.
 #[og::returns("Refused for a side past RenderCapabilities.maxRenderTargetSize.")]
 pub fn renderTarget(
     /// The world whose renderer owns it.
@@ -59,6 +59,19 @@ pub fn renderTarget(
     /// Its size, format and depth.
     desc: RenderTargetDesc,
 ) -> Result<RenderTargetInfo> {
+}
+
+/// Free a render target og.render.renderTarget made, with its colour and depth textures and their GPU attachments. Its handle and its textures' then name nothing and are never given again; a material that sampled its colour draws without it, as with a released texture. Not in a snapshot: restoring one taken before the free does not bring it back, and an og.CameraView or og.Mirror that names it then draws nothing. Call it between ticks, after despawning or re-pointing what draws into it or shows its textures.
+#[og::aliases("free render target, dispose render target, WebGLRenderTarget.dispose")]
+#[og::returns(
+    "Refused for an unknown or destroyed target, inside a system, or while a record still names it or its textures (the refusal names the record)."
+)]
+pub fn destroyRenderTarget(
+    /// The world whose renderer owns it.
+    world: World,
+    /// The target (RenderTargetInfo.target).
+    target: RenderTarget,
+) -> Result<Void> {
 }
 
 /// A secondary camera, as three.js's setRenderTarget or setViewport: it draws the scene from the entity's MatrixWorld (looking down its local -Z) into a render target, or without one into a viewport rect over the finished image and under the UI. Views draw lowest order first, all before the frame.

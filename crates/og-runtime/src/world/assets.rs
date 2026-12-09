@@ -22,6 +22,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 mod bindings;
 mod bundles;
 mod closure;
+#[cfg(test)]
+mod free_tests;
 pub(crate) mod models;
 mod recovery;
 mod release;
@@ -40,7 +42,7 @@ pub(crate) use recovery::release_uploaded_textures;
 pub(crate) use release::release_bundle;
 // The terrain frees itself with its bundle by the same search.
 pub(crate) use release::resolve_releases;
-pub(crate) use release::{Naming, naming};
+pub(crate) use release::{Naming, naming, refuse_named};
 pub(crate) use sound::*;
 pub(crate) use spawn::*;
 pub(crate) use textures::*;
@@ -204,6 +206,11 @@ pub(crate) struct Assets {
     /// Boot Basis textures already dispatched by `prepare_textures`:
     /// `(bundle_index, formats, entries)` with `ktx2` bytes dropped once queued.
     pub(crate) prepared_boot: Option<(usize, Option<og_render::TextureFormats>, Vec<BootTexture>)>,
+    /// What each asset the game made at run time names ([`Assets::made`]),
+    /// by handle and then the IDL column it is a handle of (`Geometry`,
+    /// `Path`): columns share a value space. Kept once the asset is freed:
+    /// a restart check names a fresh start's handles by it.
+    pub made: BTreeMap<u64, Vec<(&'static str, String)>>,
 }
 
 /// One ungrouped Basis texture cached during web cold-start `prepare_textures`
@@ -324,6 +331,31 @@ fn read_pinned(path: &str, integrity: &str) -> Fetch<Vec<u8>> {
 }
 
 impl Assets {
+    /// Names `handle`, a `column` handle made at run time, by the call that
+    /// made it and a hash of what it was given (`og.path.create #…`): a
+    /// restart check compares the handle by it, so one made again reads the
+    /// same.
+    pub fn made(&mut self, column: &'static str, handle: u64, call: &str, given: &[&[u8]]) {
+        self.made_as(column, handle, Self::made_name(call, given));
+    }
+
+    /// The name [`Assets::made`] gives.
+    pub fn made_name(call: &str, given: &[&[u8]]) -> String {
+        let mut h = og_core::hash::StableHasher::new();
+        for part in given {
+            h.write_u64(part.len() as u64);
+            h.write(part);
+        }
+        format!("{call} #{:016x}", h.finish())
+    }
+
+    /// Names `handle` `name` ([`Assets::made_name`]).
+    pub fn made_as(&mut self, column: &'static str, handle: u64, name: String) {
+        let names = self.made.entry(handle).or_default();
+        names.retain(|(c, _)| *c != column);
+        names.push((column, name));
+    }
+
     /// The shadow flags the models instantiated from glTF asset `index`
     /// take: its last og.load.gltf's, on when it never had a desc.
     pub fn model_shadows(&self, index: usize) -> ModelShadows {

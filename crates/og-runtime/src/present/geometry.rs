@@ -329,7 +329,7 @@ fn tick(eng: &Engine) -> u64 {
         // SAFETY: the frame is published while its system runs.
         return unsafe { fr.ctx() }.time().tick;
     }
-    eng.world().map(|w| w.time().tick).unwrap_or(0)
+    eng.world_ref().map(|w| w.time().tick).unwrap_or(0)
 }
 
 // ── extraction ──────────────────────────────────────────────────────────────

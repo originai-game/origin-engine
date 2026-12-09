@@ -118,12 +118,12 @@ pub use present::display::{
 };
 pub use present::feel::{
     og_camera_kick, og_camera_punch, og_camera_shake, og_load_flipbook, og_load_tilemap,
-    og_tilemap_cell_at, og_tilemap_cell_center, og_tilemap_create, og_tilemap_fill,
-    og_tilemap_get_tile, og_tilemap_neighbours, og_tilemap_resize, og_tilemap_set_tile,
-    og_time_group_dt, og_time_hit_stop, og_time_set_group_scale, og_time_set_scale,
-    og_tween_active, og_tween_cancel, og_tween_cancel_entity, og_tween_flash, og_tween_from,
-    og_tween_from_to, og_tween_parallel, og_tween_sequence, og_tween_squash, og_tween_timeline,
-    og_tween_timeline_add, og_tween_timeline_add_label, og_tween_timeline_call,
+    og_tilemap_cell_at, og_tilemap_cell_center, og_tilemap_create, og_tilemap_destroy,
+    og_tilemap_fill, og_tilemap_get_tile, og_tilemap_neighbours, og_tilemap_resize,
+    og_tilemap_set_tile, og_time_group_dt, og_time_hit_stop, og_time_set_group_scale,
+    og_time_set_scale, og_tween_active, og_tween_cancel, og_tween_cancel_entity, og_tween_flash,
+    og_tween_from, og_tween_from_to, og_tween_parallel, og_tween_sequence, og_tween_squash,
+    og_tween_timeline, og_tween_timeline_add, og_tween_timeline_add_label, og_tween_timeline_call,
     og_tween_timeline_duration, og_tween_timeline_from, og_tween_timeline_from_to,
     og_tween_timeline_get_error, og_tween_timeline_get_tween, og_tween_timeline_is_active,
     og_tween_timeline_kill, og_tween_timeline_pause, og_tween_timeline_play,
@@ -136,9 +136,9 @@ pub use present::geometry::{
     og_debug_set_enabled, og_debug_set_view, og_debug_sphere, og_debug_text, og_debug_view,
     og_render_buffer_geometry, og_render_capsule_geometry, og_render_circle_geometry,
     og_render_cone_geometry, og_render_csg_geometry, og_render_cylinder_geometry,
-    og_render_dodecahedron_geometry, og_render_extrude_geometry, og_render_geometry_info,
-    og_render_icosahedron_geometry, og_render_lathe_geometry, og_render_lines,
-    og_render_merge_geometries, og_render_octahedron_geometry, og_render_points,
+    og_render_destroy_geometry, og_render_dodecahedron_geometry, og_render_extrude_geometry,
+    og_render_geometry_info, og_render_icosahedron_geometry, og_render_lathe_geometry,
+    og_render_lines, og_render_merge_geometries, og_render_octahedron_geometry, og_render_points,
     og_render_polyhedron_geometry, og_render_raycast, og_render_ring_geometry,
     og_render_rock_geometry, og_render_set_geometry_foliage, og_render_shape_geometry,
     og_render_sweep_geometry, og_render_tetrahedron_geometry, og_render_torus_geometry,
@@ -152,7 +152,8 @@ pub use present::loading::{
 pub use present::ui::og_engine_ui_patch;
 pub use present::ui_draw::og_load_ui_material;
 pub use present::views::{
-    og_load_post, og_render_post_errors, og_render_render_target, og_render_set_post_param,
+    og_load_post, og_render_destroy_render_target, og_render_post_errors, og_render_render_target,
+    og_render_set_post_param,
 };
 pub use world::assets::{Fetch, prepare_textures, reprepare_textures};
 pub use world::save::{

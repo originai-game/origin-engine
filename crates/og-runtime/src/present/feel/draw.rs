@@ -358,7 +358,8 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         let material = v
             .num(&s.material)
             .and_then(super::assets::index_of)
-            .and_then(|i| materials.get(i).copied());
+            .and_then(|i| materials.get(i).copied())
+            .filter(|m| scene.contains_material(*m));
         let mut swap = |scene: &mut og_render::RenderScene, t| match palette {
             Some(p) => super::art::paletted(scene, (&mut *art, &mut *notes), t, p, row),
             None => t,

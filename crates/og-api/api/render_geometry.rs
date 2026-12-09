@@ -44,7 +44,7 @@ pub struct GeometryInfo {
     pub dynamic: bool,
 }
 
-/// Make a geometry from attribute arrays (three.js BufferGeometry): procedural levels, 2D polygons, meshes a tool made. It draws as any geometry (og.Mesh), its BVH is built for og.render.raycast, and (desc.physics) it is a Collider.mesh at once.
+/// Make a geometry from attribute arrays (three.js BufferGeometry): procedural levels, 2D polygons, meshes a tool made. It draws as any geometry (og.Mesh), its BVH is built for og.render.raycast, and (desc.physics) it is a Collider.mesh at once. Free it with og.render.destroyGeometry.
 #[og::returns(
     "Refused for an attribute whose length does not fit the vertex count, an index past the vertices, or a number that is not finite (the reason names the attribute)."
 )]
@@ -54,6 +54,19 @@ pub fn bufferGeometry(
     /// The attributes.
     desc: BufferGeometryDesc,
 ) -> Result<Geometry> {
+}
+
+/// Free a geometry made at run time (the og.render geometry calls): its vertices, its GPU buffers, its raycast BVH and its physics mesh. Its handle then names nothing and is never given to another geometry; updateGeometry and the other calls refuse it. Not in a snapshot: restoring one taken before the free does not bring it back, and an og.Mesh that names it then draws nothing. Call it between ticks, after despawning what draws or collides with it.
+#[og::aliases("free geometry, dispose geometry, delete mesh, BufferGeometry.dispose")]
+#[og::returns(
+    "Refused for a geometry not made at run time (a loaded model's goes with its bundle: og.load.release) or one destroyed, inside a system, or while a record still names it (the refusal names the record)."
+)]
+pub fn destroyGeometry(
+    /// The world whose renderer owns the geometry.
+    world: World,
+    /// The geometry.
+    geometry: Geometry,
+) -> Result<Void> {
 }
 
 /// Rewrite a dynamic geometry's attributes in place (desc as og.render.bufferGeometry's, every attribute given again; `dynamic` and `physics` keep their values from when it was made). The same vertex and index counts rewrite its GPU buffers in place; other counts reallocate them, which costs more and is fine now and then. Its BVH is rebuilt, and its physics mesh re-registered (colliders made from it are rebuilt at the next step). Every og.Mesh, og.Lines and og.Points showing it changes.
@@ -328,7 +341,7 @@ pub struct TubeGeometryDesc {
     pub uvRepeat: Vector2,
 }
 
-/// Make a cylinder geometry for og.Mesh (give its body a cylinder-like Collider: a capsule, a convex Collider.mesh of it, or the geometry itself).
+/// Make a cylinder geometry for og.Mesh (give its body a cylinder-like Collider: a capsule, a convex Collider.mesh of it, or the geometry itself). Free it with og.render.destroyGeometry.
 pub fn cylinderGeometry(
     /// The world whose renderer owns the geometry.
     world: World,
@@ -337,7 +350,7 @@ pub fn cylinderGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make a cone geometry for og.Mesh. Physics can use it as a convex Collider.mesh.
+/// Make a cone geometry for og.Mesh. Physics can use it as a convex Collider.mesh. Free it with og.render.destroyGeometry.
 pub fn coneGeometry(
     /// The world whose renderer owns the geometry.
     world: World,
@@ -346,7 +359,7 @@ pub fn coneGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make a capsule geometry for og.Mesh (its body's Collider is a capsule of the same radius and half the height).
+/// Make a capsule geometry for og.Mesh (its body's Collider is a capsule of the same radius and half the height). Free it with og.render.destroyGeometry.
 pub fn capsuleGeometry(
     /// The world whose renderer owns the geometry.
     world: World,
@@ -355,7 +368,7 @@ pub fn capsuleGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make a torus geometry for og.Mesh. Physics can use it as a triangle-mesh Collider.mesh.
+/// Make a torus geometry for og.Mesh. Physics can use it as a triangle-mesh Collider.mesh. Free it with og.render.destroyGeometry.
 pub fn torusGeometry(
     /// The world whose renderer owns the geometry.
     world: World,
@@ -364,7 +377,7 @@ pub fn torusGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make a ring geometry for og.Mesh (one-sided: give it a double-sided material to see it from behind).
+/// Make a ring geometry for og.Mesh (one-sided: give it a double-sided material to see it from behind). Free it with og.render.destroyGeometry.
 pub fn ringGeometry(
     /// The world whose renderer owns the geometry.
     world: World,
@@ -373,7 +386,7 @@ pub fn ringGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make a circle geometry for og.Mesh (one-sided, as ringGeometry).
+/// Make a circle geometry for og.Mesh (one-sided, as ringGeometry). Free it with og.render.destroyGeometry.
 pub fn circleGeometry(
     /// The world whose renderer owns the geometry.
     world: World,
@@ -382,7 +395,7 @@ pub fn circleGeometry(
 ) -> Result<Geometry> {
 }
 
-/// Make a tube along a curve through points for og.Mesh: pipes, cables, rails, a path shown as a ribbon of geometry. Physics can use it as a triangle-mesh Collider.mesh.
+/// Make a tube along a curve through points for og.Mesh: pipes, cables, rails, a path shown as a ribbon of geometry. Physics can use it as a triangle-mesh Collider.mesh. Free it with og.render.destroyGeometry.
 #[og::returns(
     "Refused for fewer than two points or a point that is not finite (without a path), or a path that is not alive."
 )]

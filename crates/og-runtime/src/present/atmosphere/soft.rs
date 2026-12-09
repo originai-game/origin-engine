@@ -159,6 +159,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState) -> Vec<(u64, u32)> {
         }
         let material = crate::world::assets::index_of(row.material as f64)
             .and_then(|i| materials.get(i).copied())
+            .filter(|m| scene.contains_material(*m))
             .unwrap_or_else(|| {
                 *atmo.cloth_material.get_or_insert_with(|| {
                     scene.add_standard_material(og_render::StandardMaterial {
@@ -213,6 +214,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState) -> Vec<(u64, u32)> {
         }
         let material = crate::world::assets::index_of(row.material as f64)
             .and_then(|i| materials.get(i).copied())
+            .filter(|m| scene.contains_material(*m))
             .unwrap_or_else(|| {
                 *atmo.soft_material.get_or_insert_with(|| {
                     scene.add_standard_material(og_render::StandardMaterial {

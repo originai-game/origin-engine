@@ -41,8 +41,8 @@ impl ViewLayouts {
 /// What a world's renderer holds of this module.
 #[derive(Default)]
 pub(crate) struct ViewState {
-    /// Render targets by RenderTarget handle index.
-    pub targets: Vec<og_render::RenderTargetHandle>,
+    /// Render targets by RenderTarget handle index; `None` once destroyed.
+    pub targets: Vec<Option<og_render::RenderTargetHandle>>,
     /// Post passes by Post handle index, and the asset each came from.
     pub posts: Vec<og_render::PostHandle>,
     pub post_paths: BTreeMap<String, usize>,
@@ -90,15 +90,74 @@ pub fn og_render_render_target(
             }
             None => 0,
         };
-        rs.views.targets.push(t);
+        rs.views.targets.push(Some(t));
+        let target = handle(rs.views.targets.len() - 1);
+        let mut assets = eng.assets.borrow_mut();
+        let given = [desc.unwrap_or_default()];
+        assets.made("RenderTarget", target, "og.render.renderTarget", &given);
+        assets.made("Texture", texture, "og.render.renderTarget", &given);
+        if depth_texture != 0 {
+            assets.made(
+                "Texture",
+                depth_texture,
+                "og.render.renderTarget depth",
+                &given,
+            );
+        }
         Ok(RenderTargetInfo {
-            target: handle(rs.views.targets.len() - 1),
+            target,
             texture,
             depth_texture,
             width,
             height,
         })
     })()
+}
+
+/// `og.render.destroyRenderTarget`: frees a render target and its
+/// textures, their GPU attachments with them.
+pub fn og_render_destroy_render_target(world: u32, target: f64) -> Result<(), String> {
+    let eng = engine(world)?;
+    let h = target as u64;
+    let unknown = || format!("{target} is not a render target (or it was destroyed)");
+    let i = index(h).ok_or_else(unknown)?;
+    let (t, textures) = {
+        let rs = eng.render.borrow();
+        let t = rs
+            .views
+            .targets
+            .get(i)
+            .copied()
+            .flatten()
+            .ok_or_else(unknown)?;
+        let textures: Vec<u64> = std::iter::once(t.color)
+            .chain(t.depth)
+            .filter_map(|x| rs.textures.iter().position(|&y| y == x))
+            .map(handle)
+            .collect();
+        (t, textures)
+    };
+    crate::world::assets::refuse_named(
+        &eng,
+        "og.render.destroyRenderTarget",
+        "render target",
+        &["RenderTarget"],
+        &[h],
+    )?;
+    crate::world::assets::refuse_named(
+        &eng,
+        "og.render.destroyRenderTarget",
+        "render target's texture",
+        &["Texture"],
+        &textures,
+    )?;
+    let mut rs = eng.render.borrow_mut();
+    rs.views.targets[i] = None;
+    let mut assets = eng.assets.borrow_mut();
+    for x in std::iter::once(t.color).chain(t.depth) {
+        crate::world::assets::remove_texture_entry(&mut rs, &mut assets, x);
+    }
+    Ok(())
 }
 
 /// The largest render target side: the device's, or wgpu's default
@@ -316,7 +375,7 @@ pub(crate) fn extract(
     scene.frame.views.clear();
     rs.views.entities.clear();
     let targets = &rs.views.targets;
-    let target = |h: u64| index(h).and_then(|i| targets.get(i).copied());
+    let target = |h: u64| index(h).and_then(|i| targets.get(i).copied().flatten());
     for (e, v) in sorted_rows::<record::CameraView>(world, rs.draw.views.camera_view.as_ref()) {
         if !v.active {
             continue;

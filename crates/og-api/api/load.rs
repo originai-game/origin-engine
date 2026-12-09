@@ -851,7 +851,7 @@ pub struct LoadCompletion {
 }
 
 /// Load an image from bytes, uncooked, at run time: a PNG or JPEG a player drew, uploaded or a generator made. Its size, width and height are checked against the budget before it is decoded, off the engine's thread. The handle is pending until the image is in place, then ready (og.load.imageInfo gives its texture) or failed (og.load.error says why).
-/// Completion is host input, applied at a tick boundary and journaled, so a replay puts it in place at the same tick. It is local to each session: an asset's status is not world state and is in no snapshot or hash.
+/// Completion is host input, applied at a tick boundary and journaled, so a replay puts it in place at the same tick. It is local to each session: an asset's status is not world state and is in no snapshot or hash. Free it with og.load.release.
 #[og::returns(
     "The handle (pending), or why it was refused now: over the budget's bytes or textureSize, or not a PNG or JPEG."
 )]
@@ -909,7 +909,7 @@ pub fn imagePixels(
 
 /// Load a glTF 2.0 model from bytes, uncooked, at run time: a .glb, or a .gltf whose buffers and images are data: URIs. Its size, triangles and image headers are checked against the budget at the call; then its images decode off the engine's thread and its primitives convert at tick boundaries. The handle is pending until the model is in place, then ready (world.instantiate spawns it, og.load.gltfInfo describes it) or failed (og.load.error says why).
 /// It reads materials, nodes and scenes, without skins, animations or levels of detail.
-/// Completion is host input, journaled as og.load.imageData's is.
+/// Completion is host input, journaled as og.load.imageData's is. Free it with og.load.release.
 #[og::returns(
     "The handle (pending), or why it was refused now: over the budget's bytes, triangles or textureSize, not a glTF 2.0, an image that is not a PNG or JPEG, or something the reader refuses by name."
 )]
@@ -926,7 +926,7 @@ pub fn gltfData(
 }
 
 /// Load an HDR environment from bytes, uncooked, at run time, for Environment.map: an equirectangular Radiance .hdr (or .exr where RenderCapabilities.exrDecode is true), twice as wide as tall. Its size is checked against the budget before it is decoded off the engine's thread; the renderer GGX-prefilters it on the GPU when it first draws with it. The handle is pending until the map is in place, then ready (og.load.environmentInfo) or failed (og.load.error); until then Environment lights by the sky.
-/// Completion is host input, journaled as og.load.imageData's is.
+/// Completion is host input, journaled as og.load.imageData's is. Free it with og.load.release.
 #[og::returns(
     "The handle (pending), or why it was refused now: over the budget's bytes or textureSize, not twice as wide as tall, a size that is not a power of two from 64 to 2048, not a .hdr or .exr file, or an .exr where RenderCapabilities.exrDecode is false (the reason names it)."
 )]
@@ -1004,7 +1004,7 @@ pub fn environmentInfo(
 ) -> Result<EnvironmentInfo> {
 }
 
-/// Free an uncooked load's memory, cancelling it if pending; its handle then answers failed, naming the release. Releasing again does nothing. Close an idle runtime bundle after its groups unload and live references are gone. In a system the close waits for the next tick boundary; between ticks it can finish at once. Refusal leaves it open with status failed and error starting 'bundle release refused:'; remove them and retry. Success answers failed, naming the release. Closing changes no world hash, events or completion journal, and frees its terrains. The boot bundle cannot close.
+/// Free an uncooked load's memory, cancelling it if pending; its handle then answers failed, naming the release. Releasing again does nothing. Close an idle runtime bundle after its groups unload and live references are gone. In a system the close waits for the next tick boundary; between ticks it can finish at once. Refusal leaves it open with status failed and error starting 'bundle release refused:'; remove them and retry. Success answers failed, naming the release. Closing changes no world hash, events or completion journal, and frees its terrains, navmeshes, behaviours and animation assets: a world restored to name one reads it as 0 (an agent on its navmesh moves straight). The boot bundle cannot close.
 #[og::returns(
     "Accepts a bundle close request; poll status and error for its outcome. Refused for an individual cooked asset, which stays with its bundle (a streamed one with its group)."
 )]

@@ -63,7 +63,14 @@ pub fn og_render_shader_material(
         let handle = rs.scene.add_standard_material(m);
         rs.scene.set_material_shader(handle, Some(s));
         rs.materials.push(handle);
-        Ok(crate::host::api::material_handle(rs.materials.len() - 1))
+        let handle = crate::host::api::material_handle(rs.materials.len() - 1);
+        eng.assets.borrow_mut().made(
+            "Material",
+            handle,
+            "og.render.shaderMaterial",
+            &[&shader.to_le_bytes(), desc.unwrap_or_default()],
+        );
+        Ok(handle)
     })()
 }
 
@@ -79,6 +86,7 @@ pub fn og_render_set_material_shader(
         let mut rs = eng.render.borrow_mut();
         let h = crate::world::assets::index_of(material)
             .and_then(|i| rs.materials.get(i).copied())
+            .filter(|m| rs.scene.contains_material(*m))
             .ok_or_else(|| format!("material {material} is not alive"))?;
         let s = match shader {
             None => None,
@@ -112,6 +120,7 @@ pub fn og_render_set_shader_param(
         let mut rs = eng.render.borrow_mut();
         let h = crate::world::assets::index_of(material)
             .and_then(|i| rs.materials.get(i).copied())
+            .filter(|m| rs.scene.contains_material(*m))
             .ok_or_else(|| format!("material {material} is not alive"))?;
         if rs.scene.material_shader(h).is_none() {
             return Err(format!(

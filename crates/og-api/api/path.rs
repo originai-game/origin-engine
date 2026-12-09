@@ -93,7 +93,7 @@ pub struct PathFollower {
     pub finished: bool,
 }
 
-/// Make a path from points.
+/// Make a path from points. Free it with og.path.destroy.
 #[og::returns(
     "Refused for too few points for the kind (bezier needs 3n + 1 open, 3n closed) or a point that is not finite."
 )]
@@ -103,6 +103,19 @@ pub fn create(
     /// The points, kind, closed and tension.
     desc: CurveDesc,
 ) -> Result<Path> {
+}
+
+/// Free a path og.path.create made. Its handle then names nothing and is never given to another path: og.path.sample and the other reads refuse it, and a PathFollower, CameraRail or river that names it (a world restored to before the free) does nothing, as with 0. Not in a snapshot: restoring one does not bring it back. Call it between ticks, after despawning or re-pointing what follows it.
+#[og::aliases("free path, delete path, remove spline")]
+#[og::returns(
+    "Refused for a path og.path.create did not make (a scene's stays, kept by its name) or one destroyed, inside a system, or while a record still names it (the refusal names the record)."
+)]
+pub fn destroy(
+    /// The world.
+    world: World,
+    /// The path og.path.create answered.
+    path: Path,
+) -> Result<Void> {
 }
 
 /// A path a loaded scene declares (`path "<name>" { ... }`), by name.

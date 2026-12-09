@@ -278,7 +278,7 @@ pub fn fill(
 ) -> Result<Void> {
 }
 
-/// Make an empty map in game code: draw it and edit it as a loaded one (an og.Tilemap with its `map`, then setTile and fill). Its handle comes from the world's own counter, so equal calls in equal order give equal handles, in a replay and after a restore. A world that makes none saves and hashes as before.
+/// Make an empty map in game code: draw it and edit it as a loaded one (an og.Tilemap with its `map`, then setTile and fill). Its handle comes from the world's own counter, so equal calls in equal order give equal handles, in a replay and after a restore. A world that makes none saves and hashes as before. Free it with og.tilemap.destroy.
 #[og::returns(
     "Refused for a size of 0 or past 16,777,216 cells, a tileset the bundle lacks, a layer naming a tileset index or terrain that does not exist, two layers of one name, or a terrain layer on a staggered or hex map."
 )]
@@ -288,6 +288,19 @@ pub fn create(
     /// Its size, tiles, orientation, tilesets and layers.
     desc: TilemapDesc,
 ) -> Result<TilemapInfo> {
+}
+
+/// Free a map og.tilemap.create made: its cells and layers. Its handle then names nothing and is never given to another map; the reads and edits refuse it. World state like the map: a snapshot taken before the free holds it, and restoring that snapshot makes it again. Call it between ticks, after despawning what shows it.
+#[og::aliases("free tilemap, delete level map, unload map")]
+#[og::returns(
+    "Refused for a map og.tilemap.create did not make (a loaded one goes with its bundle: og.load.release) or one destroyed, inside a system, or while a record still names it (the refusal names the record)."
+)]
+pub fn destroy(
+    /// The world.
+    world: World,
+    /// The map og.tilemap.create answered.
+    map: TilemapAsset,
+) -> Result<Void> {
 }
 
 /// Change a map's size (a loaded one too: from then on it is a run-time map, saved whole). Every og.Tilemap showing it keeps its edits, moved with the cells by (x, y); cells past the new edges are dropped, new ones are empty, terrain re-tiles, colliders rebuild at the og.tilemap system and its objects (TilemapInfo.objects) move with the cells.

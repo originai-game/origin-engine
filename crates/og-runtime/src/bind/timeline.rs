@@ -134,7 +134,10 @@ pub(crate) struct Loaded {
 
 #[derive(Default)]
 pub(crate) struct Registry {
-    paths: Vec<Arc<Path>>,
+    /// By handle index; `None` once destroyed (og.path.destroy).
+    paths: Vec<Option<Arc<Path>>>,
+    /// The handles og.path.create gave and og.path.destroy did not free.
+    created: std::collections::BTreeSet<u64>,
     /// Scene paths by name.
     named: BTreeMap<String, u64>,
     timelines: Vec<Arc<Mutex<Loaded>>>,
@@ -199,6 +202,7 @@ pub(crate) fn release_bundle(engine: u32, bundle: usize) {
             let mut l = lock(t);
             l.id.clear();
             l.bundle = None;
+            l.timeline.tracks.clear();
             l.paths.clear();
             l.sounds.clear();
             l.clips.clear();
@@ -223,11 +227,11 @@ impl Registry {
             return None;
         }
         let i = (h & 0xffff_ffff) as usize;
-        self.paths.get(i.checked_sub(1)?).cloned()
+        self.paths.get(i.checked_sub(1)?).cloned().flatten()
     }
 
     fn add_path(&mut self, p: Path) -> u64 {
-        self.paths.push(Arc::new(p));
+        self.paths.push(Some(Arc::new(p)));
         PATH_TAG | self.paths.len() as u64
     }
 
@@ -306,13 +310,19 @@ pub(crate) fn path_of(engine: u32, h: u64) -> Option<Arc<Path>> {
     lock(&registry(engine)).path(h)
 }
 
+/// How many paths an engine holds.
+#[cfg(test)]
+pub(crate) fn live_paths(engine: u32) -> usize {
+    lock(&registry(engine)).paths.iter().flatten().count()
+}
+
 /// The engine's probe inbox, for event keys (the engine was assembled).
 pub(crate) fn commit(eng: &Engine, inbox: og_probe::Inbox) {
     lock(&eng.modules.timeline.registry).inbox = Some(inbox);
 }
 
 /// A spawned scene's named paths (a later scene's path of the same name
-/// replaces it).
+/// replaces it; the same path spawned again keeps its handle).
 pub(crate) fn register_scene_paths(engine: u32, paths: &[(String, PathDesc)]) {
     if paths.is_empty() {
         return;
@@ -320,6 +330,10 @@ pub(crate) fn register_scene_paths(engine: u32, paths: &[(String, PathDesc)]) {
     let reg = registry(engine);
     let mut r = lock(&reg);
     for (name, desc) in paths {
+        let same = r.named.get(name).and_then(|&h| r.path(h));
+        if same.is_some_and(|p| p.desc() == desc) {
+            continue;
+        }
         if let Ok(p) = Path::new(desc.clone()) {
             let h = r.add_path(p);
             r.named.insert(name.clone(), h);
@@ -357,11 +371,44 @@ fn curve_desc(c: crate::host::wire::CurveDesc) -> PathDesc {
 
 pub fn og_path_create(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
-        engine(world)?;
+        let eng = engine(world)?;
         let c = crate::host::wire::decode(desc, "desc")?;
         let p = Path::new(curve_desc(c))?;
-        Ok(lock(&registry(world)).add_path(p))
+        let handle = {
+            let reg = registry(world);
+            let mut r = lock(&reg);
+            let h = r.add_path(p);
+            r.created.insert(h);
+            h
+        };
+        eng.assets.borrow_mut().made(
+            "Path",
+            handle,
+            "og.path.create",
+            &[desc.unwrap_or_default()],
+        );
+        Ok(handle)
     })()
+}
+
+/// `og.path.destroy`: frees a path og.path.create made.
+pub fn og_path_destroy(world: u32, path: f64) -> Result<(), String> {
+    let eng = engine(world)?;
+    let h = path as u64;
+    let reg = registry(world);
+    if !lock(&reg).created.contains(&h) {
+        return Err(format!(
+            "{path} is not a path og.path.create made (or it was destroyed); a scene's path stays, kept by its name"
+        ));
+    }
+    crate::world::assets::refuse_named(&eng, "og.path.destroy", "path", &["Path"], &[h])?;
+    let mut r = lock(&reg);
+    r.created.remove(&h);
+    let i = (h & 0xffff_ffff) as usize;
+    if let Some(slot) = i.checked_sub(1).and_then(|i| r.paths.get_mut(i)) {
+        *slot = None;
+    }
+    Ok(())
 }
 
 pub fn og_path_find(world: u32, name: String) -> Result<u64, String> {

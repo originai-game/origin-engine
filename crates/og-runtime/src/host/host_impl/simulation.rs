@@ -660,6 +660,9 @@ macro_rules! __og_host_bindings_simulation {
                     desc.as_deref(),
                 ))
             }
+            fn og_nav_destroy(&self, world: u32, nav: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_destroy(world, nav))
+            }
             fn og_nav_set_flow_targets(
                 &self,
                 world: u32,
@@ -914,6 +917,9 @@ macro_rules! __og_host_bindings_simulation {
                     world,
                     desc.as_deref(),
                 ))
+            }
+            fn og_tilemap_destroy(&self, world: u32, map: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_tilemap_destroy(world, map))
             }
             fn og_tilemap_resize(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_tilemap_resize(

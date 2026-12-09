@@ -116,7 +116,7 @@ pub(crate) fn scene_pending(engine: u32, owner: u64) -> bool {
 }
 
 fn has_timeline(eng: &Engine, e: Entity) -> Result<u64, String> {
-    let w = eng.world()?;
+    let w = eng.world_ref()?;
     if !w.is_alive(e) {
         return Err(format!("entity {} is not alive", e.to_bits()));
     }
@@ -1079,18 +1079,26 @@ fn step(
     // starts to name them until none does: loaded with what they spawn
     // with, never placed here (`super::stage` places them).
     let before = std::mem::replace(&mut lock(state).preparing, scenes.clone());
-    if before != scenes
-        && let Ok(eng) = crate::engine::engine(engine_id)
-    {
-        use crate::world::scenes::{By, prepare, release};
-        for id in scenes.difference(&before) {
-            if let Err(e) = prepare(&eng, id, By::Timeline) {
-                note(engine_id, format!("og.timeline: scene {id}: {e}"));
-            }
-        }
-        for id in before.difference(&scenes) {
-            let _ = release(&eng, id, By::Timeline);
-        }
+    if before != scenes {
+        // Preparing loads what a scene spawns with, which reaches the whole
+        // world: it runs as the system returns, with the world lent.
+        ctx.defer(move |world| {
+            use crate::world::scenes::{By, prepare, release};
+            let Ok(eng) = crate::engine::engine(engine_id) else {
+                return Ok(());
+            };
+            eng.with_world_mut(world, || {
+                for id in scenes.difference(&before) {
+                    if let Err(e) = prepare(&eng, id, By::Timeline) {
+                        note(engine_id, format!("og.timeline: scene {id}: {e}"));
+                    }
+                }
+                for id in before.difference(&scenes) {
+                    let _ = release(&eng, id, By::Timeline);
+                }
+            });
+            Ok(())
+        });
     }
     Ok(())
 }

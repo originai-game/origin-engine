@@ -142,6 +142,11 @@ macro_rules! __og_host_bindings_present {
                     world, geometry, &desc,
                 ))
             }
+            fn og_render_destroy_geometry(&self, world: u32, geometry: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_render_destroy_geometry(
+                    world, geometry,
+                ))
+            }
             fn og_render_update_geometry(
                 &self,
                 world: u32,
@@ -404,6 +409,11 @@ macro_rules! __og_host_bindings_present {
                     desc.as_deref(),
                 ))
             }
+            fn og_render_destroy_material(&self, world: u32, material: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_render_destroy_material(
+                    world, material,
+                ))
+            }
             fn og_render_update_material(
                 &self,
                 world: u32,
@@ -427,6 +437,11 @@ macro_rules! __og_host_bindings_present {
                 $crate::host_impl::answer::<Self, _>($crate::og_render_render_target(
                     world,
                     desc.as_deref(),
+                ))
+            }
+            fn og_render_destroy_render_target(&self, world: u32, target: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_render_destroy_render_target(
+                    world, target,
                 ))
             }
             fn og_render_set_post_param(
@@ -768,6 +783,9 @@ macro_rules! __og_host_bindings_present {
                     world,
                     desc.as_deref(),
                 ))
+            }
+            fn og_audio_destroy_sound(&self, world: u32, sound: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_audio_destroy_sound(world, sound))
             }
             fn og_audio_push_stream(
                 &self,

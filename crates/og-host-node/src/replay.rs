@@ -98,17 +98,18 @@ pub fn og_node_restart_diff(
         .and_then(|(mut ignore, keep)| {
             let mut start = Snapshot::decode(&og_runtime::save_snapshot_bytes(&save_text)?)?;
             let mut now = world(engine)?;
-            // A snapshot carries no units: the tick numbers are named here, so
-            // each reads from its own world's clock.
-            let ticks = og_runtime::world_tick_fields(engine);
+            // A snapshot carries no units or defaults: the stamps on the clock
+            // are named here, so each reads from its own world's clock.
+            let stamps = og_runtime::world_clock_fields(engine);
             for s in [&mut start, &mut now] {
                 for t in &mut s.types {
                     for f in &mut t.schema.fields {
-                        if ticks
+                        if let Some((_, g)) = stamps
                             .iter()
-                            .any(|(ty, field)| *ty == t.name && *field == f.name)
+                            .find(|(ty, g)| *ty == t.name && g.name == f.name && g.ty == f.ty)
                         {
-                            f.unit = Some("tick".into());
+                            f.unit = g.unit.clone();
+                            f.default = g.default.clone();
                         }
                     }
                 }
@@ -136,8 +137,10 @@ pub fn og_node_restart_diff(
                     Err(e) => Some(Err(e)),
                 }
             };
-            // A grid's or a behaviour's handle by what it names.
-            let names = |h: u64| og_runtime::world_handle_names(engine, h);
+            // A handle by what it names, read as its field's column.
+            let names = |ty: &str, field: &str, h: u64| {
+                og_runtime::world_handle_names(engine, ty, field, h)
+            };
             let d = restart_diff(&start, &now, &ignore, &forms, &names);
             Ok(NativeRestartDiff {
                 differs: d.differs,
