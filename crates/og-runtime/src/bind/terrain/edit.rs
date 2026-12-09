@@ -50,12 +50,6 @@ pub(crate) fn apply(t: &mut LoadedTerrain, b: &TerrainBrush) -> Result<(u32, Vec
             ));
         }
     }
-    if let (Some(field), Some(cooked)) = (t.field.as_mut(), t.cooked.as_ref())
-        && field.control.is_none()
-        && cooked.layout.control > 0
-    {
-        field.control = cooked.splat_control().map_err(|e| e.to_string())?;
-    }
     let pages = t.layers.len().div_ceil(4).max(1);
     let d = whole_field(t)?;
     let touched = og_render::terrain_edit::apply(
@@ -82,7 +76,11 @@ pub(super) fn terrain_id(t: &TerrainState, i: usize) -> String {
         .unwrap_or_default()
 }
 
-/// The whole field of `t` in memory, decoded from its cook the first time.
+/// The whole field of `t` in memory, decoded from its cook the first time:
+/// its heights and holes, and its control map with them. A terrain loaded
+/// with collision holds its heights alone until its first edit, whichever
+/// kind that is; the edited field is what the renderer then draws from, so
+/// one without its control map would lose its layers' blend.
 fn whole_field(t: &mut LoadedTerrain) -> Result<&mut TerrainData, String> {
     if t.field.is_none() {
         let cooked = t
@@ -90,6 +88,12 @@ fn whole_field(t: &mut LoadedTerrain) -> Result<&mut TerrainData, String> {
             .as_ref()
             .ok_or("runtime terrain is missing its heightfield")?;
         t.field = Some(cooked.field().map_err(|e| e.to_string())?);
+    }
+    if let (Some(field), Some(cooked)) = (t.field.as_mut(), t.cooked.as_ref())
+        && field.control.is_none()
+        && cooked.layout.control > 0
+    {
+        field.control = cooked.splat_control().map_err(|e| e.to_string())?;
     }
     Ok(t.field.as_mut().expect("decoded above"))
 }
