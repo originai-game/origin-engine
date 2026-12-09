@@ -262,16 +262,10 @@ fn same_handle(
 }
 
 /// A tick number (unit `tick`, a u32) as an offset from its world's
-/// og.Time tick; a declared default (never written: `u32::MAX`) as itself.
-fn tick_offset(s: &Snapshot, f: &FieldSchema, b: &[u8]) -> Option<i64> {
+/// og.Time tick.
+fn tick_offset(s: &Snapshot, b: &[u8]) -> Option<i64> {
     let v = u32::from_le_bytes(b.try_into().ok()?);
-    Some(
-        if f.default.is_some() && b == f.default_bytes().as_slice() {
-            i64::MAX
-        } else {
-            i64::from(v) - s.clock()? as i64
-        },
-    )
+    Some(i64::from(v) - s.clock()? as i64)
 }
 
 /// A world time (unit `time`, seconds on og.Time.elapsed) as an offset from
@@ -322,10 +316,12 @@ fn record_changes(
             (FieldType::U64, FieldType::U64) => same_handle(at, x, y, map, names),
             // A stamp reads from each world's clock: a restart at tick 1870
             // that writes 1870 wrote a fresh start's 0. One value on both
-            // sides (0 for "none") is the same too.
+            // sides (0 for "none") is the same too. A fresh start's 0 is
+            // both its first tick and "none": a stamp on the restart's own
+            // tick stands for either.
             (FieldType::U32, FieldType::U32) if clock_unit(f, g) == Some("tick") => {
                 x == y
-                    || match (tick_offset(start, f, x), tick_offset(now, g, y)) {
+                    || match (tick_offset(start, x), tick_offset(now, y)) {
                         (Some(a), Some(b)) => a == b,
                         _ => false,
                     }
@@ -358,8 +354,9 @@ fn record_changes(
         if !same {
             // A tick number reads as how long ago it was, as a module record's does.
             let shown = |s: &Snapshot, f: &FieldSchema, b: &[u8]| match f.unit.as_deref() {
-                Some("tick") => match tick_offset(s, f, b) {
-                    Some(o) if o != i64::MAX => json!({ "ticksAgo": -o }),
+                // A declared default (never written) reads as itself.
+                Some("tick") => match tick_offset(s, b) {
+                    Some(o) if b != f.default_bytes().as_slice() => json!({ "ticksAgo": -o }),
                     _ => field_json(f, b),
                 },
                 Some("time") => time_offset(s, f, b)
@@ -512,9 +509,13 @@ fn same_field(
         (Field::Entities(a), Field::Entities(b)) => {
             a.len() == b.len() && a.iter().zip(b).all(|(x, y)| entity(x, y))
         }
-        (Field::Tick(_), Field::Tick(_)) | (Field::Until(_), Field::Until(_)) => {
-            relative(s1, start) == relative(s2, now)
+        // A fresh start's tick 0 is both its first tick and "never": a
+        // stamp as old as the fresh start itself stands for either.
+        (Field::Tick(a), Field::Tick(b)) => {
+            let age = |s: &Snapshot, t: u64| s.clock().unwrap_or(0) as i64 - t as i64;
+            relative(s1, start) == relative(s2, now) || age(s1, *a) == age(s2, *b)
         }
+        (Field::Until(_), Field::Until(_)) => relative(s1, start) == relative(s2, now),
         (Field::Value(a), Field::Value(b)) => a == b,
         _ => false,
     }
@@ -970,7 +971,7 @@ mod tests {
         let fx = ty(
             "Fx",
             vec![
-                field("stopTick", FieldType::U32, Some("tick"), None),
+                field("stopTick", FieldType::U32, Some("tick"), Some(0.0)),
                 field(
                     "startTick",
                     FieldType::U32,
@@ -1029,6 +1030,12 @@ mod tests {
         let (s, n) = (
             world(1, 1, 0, 0.5, 7),
             world(145, 145, 144, 144.0 / 60.0 + 0.5, 7),
+        );
+        assert_eq!(fields(&s, &n, &none), Vec::<String>::new());
+        // Stamped on the first tick: a fresh start's 0, its declared default.
+        let (s, n) = (
+            world(1, 0, u32::MAX, 0.5, 7),
+            world(145, 144, u32::MAX, 144.0 / 60.0 + 0.5, 7),
         );
         assert_eq!(fields(&s, &n, &none), Vec::<String>::new());
         // Started on the restart's tick, never on the fresh start's; the
