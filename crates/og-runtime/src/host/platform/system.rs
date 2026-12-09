@@ -121,15 +121,24 @@ pub(crate) fn mount(world: &mut World, mount: crate::engine::Mount<'_>) -> Resul
                         if !p.log.contains_key(&c.request) {
                             continue;
                         }
-                        p.chunks.insert((c.request, c.seq), c.data);
-                        while p.chunks.len() > MAX_CHUNKS {
-                            p.chunks.pop_first();
-                        }
+                        p.chunks.insert((c.request, c.seq), (tick, c.data));
                         out.push(PlatformChunk {
                             request: c.request,
                             seq: c.seq,
                             done: c.done,
                         });
+                    }
+                    // The oldest to arrive go first, and none announced in
+                    // this tick or the last: its event may not be read yet.
+                    while p.chunks.len() > MAX_CHUNKS {
+                        let oldest = p
+                            .chunks
+                            .iter()
+                            .filter(|(_, (at, _))| at + 1 < tick)
+                            .min_by_key(|(key, (at, _))| (*at, **key))
+                            .map(|(key, _)| *key);
+                        let Some(key) = oldest else { break };
+                        p.chunks.remove(&key);
                     }
                     out
                 });

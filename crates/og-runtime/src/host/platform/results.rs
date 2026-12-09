@@ -71,7 +71,9 @@ pub fn og_platform_chunk_data(world: u32, request: u32, seq: u32) -> Option<Wire
     if !committed && withheld(world) {
         return None;
     }
-    with(world, |p| p.chunks.get(&(request, seq)).cloned())
+    with(world, |p| {
+        p.chunks.get(&(request, seq)).map(|(_, data)| data.clone())
+    })
 }
 
 pub fn og_platform_set_journal_enabled(world: u32, enabled: bool) {

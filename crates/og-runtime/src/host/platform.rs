@@ -76,9 +76,9 @@ const MAX_PENDING: usize = 256;
 const MAX_VALUE: usize = 64 * 1024;
 /// The largest answer or streaming chunk a host may give, encoded (1 MiB).
 const MAX_ANSWER: usize = 1024 * 1024;
-/// Bounded cap on replay journal entries (dev default-on, publish opt-in).
-const MAX_JOURNAL: usize = 4096;
-/// Bounded cap on stored streaming chunks across in-flight/recent requests.
+/// The streaming chunks kept for og.platform.chunkData: the latest to
+/// arrive, and every one announced in this tick or the last whatever their
+/// number.
 const MAX_CHUNKS: usize = 512;
 
 const RETRYABLE: &[&str] = &[
@@ -223,7 +223,9 @@ pub(crate) struct Platform {
     outbox: Vec<u32>,
     inbox: Vec<(u32, Answer)>,
     chunks_in: Vec<IncomingChunk>,
-    chunks: BTreeMap<(u32, u32), WireValue>,
+    /// The chunks applied, by request and sequence number, each with the
+    /// tick its og.PlatformChunk was sent at (the last [`MAX_CHUNKS`]).
+    chunks: BTreeMap<(u32, u32), (u64, WireValue)>,
     log: IdMap<u32, Record>,
     host: Option<String>,
     capabilities: Vec<String>,
@@ -243,10 +245,12 @@ pub(crate) struct Platform {
     next_notice: u32,
     /// Requests whose answers/chunks were explicitly committed across lockstep peers.
     committed_in_lockstep: BTreeSet<u32>,
-    /// Whether bounded replay journaling is active (default on in dev, opt-in in publish).
+    /// Whether the journal is kept (a development build: yes; a publish
+    /// build: once the game asks, og.platform.setJournalEnabled).
     journal_enabled: bool,
-    /// og.platform.journal: what the host handed, with the tick it was
-    /// handed at (bounded to [`MAX_JOURNAL`]).
+    /// og.platform.journal: everything the host handed while it was kept,
+    /// with the tick it was handed at. A replay hands it back, so it is
+    /// whole or it is off.
     journal: Vec<PlatformHanded>,
 }
 
@@ -284,9 +288,6 @@ impl Platform {
         );
         if !self.journal_enabled {
             return;
-        }
-        if self.journal.len() >= MAX_JOURNAL {
-            self.journal.remove(0);
         }
         self.journal.push(PlatformHanded {
             tick: tick as f64,
@@ -640,6 +641,56 @@ mod tests {
         // The journal is the game's to turn off: it then holds nothing.
         og_platform_set_journal_enabled(engine, false);
         assert!(og_platform_journal(engine).is_empty());
+    }
+
+    /// A chunk is there to read in the tick it is announced, and the journal
+    /// holds everything handed. Ways this could fail: a store that drops by
+    /// request number, so an old request's first chunk goes as it arrives
+    /// behind a newer request's many; a journal that drops its oldest
+    /// entries, which a replay then never hands back.
+    #[test]
+    fn an_announced_chunk_is_read_and_the_journal_keeps_everything_handed() {
+        let engine = make_engine();
+        let slow = request(engine, "mind.complete", wobj([])).unwrap();
+        let fast = request(engine, "mind.complete", wobj([])).unwrap();
+        assert!(slow < fast);
+        let chunk = |seq: u32| {
+            encode_value(&wobj([
+                ("seq", WireValue::Number(f64::from(seq))),
+                ("data", WireValue::Number(f64::from(seq))),
+                ("done", WireValue::Bool(false)),
+            ]))
+        };
+        // More in one tick than the store keeps: each is read that tick.
+        let many = MAX_CHUNKS as u32 + 88;
+        for seq in 0..many {
+            assert!(og_platform_chunk(engine, fast, &chunk(seq)));
+        }
+        assert!(og_engine_advance(engine, 1).ok);
+        for seq in [0, many - 1] {
+            assert!(og_platform_chunk_data(engine, fast, seq).is_some());
+        }
+        // Ticks later the older request's first chunk comes: it is read,
+        // and the ones that arrived first have gone to make room.
+        assert!(og_engine_advance(engine, 2).ok);
+        assert!(og_platform_chunk(engine, slow, &chunk(0)));
+        assert!(og_engine_advance(engine, 1).ok);
+        assert!(og_platform_chunk_data(engine, slow, 0).is_some());
+        assert_eq!(og_platform_chunk_data(engine, fast, 0), None);
+        assert!(og_platform_chunk_data(engine, fast, many - 1).is_some());
+
+        let before = og_platform_journal(engine).len();
+        assert!(before > many as usize);
+        for _ in 0..5_000 {
+            journal_handed(engine, 4, "shared", 0, &WireValue::Null);
+        }
+        let journal = og_platform_journal(engine);
+        assert_eq!(journal.len(), before + 5_000);
+        assert_eq!(
+            (journal[0].kind.as_str(), journal[0].request),
+            ("chunk", fast)
+        );
+        og_engine_destroy(engine);
     }
 
     #[test]

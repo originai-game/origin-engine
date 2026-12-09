@@ -803,7 +803,7 @@ pub struct PlatformHanded {
     pub value: WireValue,
 }
 
-/// Everything the host handed this engine, oldest first, with the tick it was handed at: platform answers are host input, and `og replay record --platform-journal` hands these back at the same ticks, so a web session, whose answers come when the page delivers them, replays natively. A publish build keeps none.
+/// Everything the host handed this engine, oldest first, with the tick it was handed at: platform answers are host input, and `og replay record --platform-journal` hands these back at the same ticks, so a web session, whose answers come when the page delivers them, replays natively. A publish build keeps none until og.platform.setJournalEnabled asks.
 pub fn journal(
     /// The world.
     world: World,
@@ -1019,7 +1019,7 @@ pub fn roomMessage(
 ) -> Option<RoomMessageData> {
 }
 
-/// Read the payload of a streaming chunk announced by `og.PlatformChunk`.
+/// Read the payload of a streaming chunk announced by `og.PlatformChunk`. Read it in the tick of its event or the next: the engine keeps the 512 chunks that arrived last, and past that only those of these two ticks.
 pub fn chunkData(
     /// The world.
     world: World,
@@ -1030,7 +1030,7 @@ pub fn chunkData(
 ) -> Option<WireValue> {
 }
 
-/// Enable or disable bounded replay journaling of host platform inputs (default on in dev, opt-in in publish builds; bounded to 4096 entries).
+/// Keep og.platform.journal or stop keeping it: a development build keeps it from the start, a publish build once this asks. Turning it off drops what it held; while it is on it holds everything the host handed, so a long session that does not mean to be replayed turns it off.
 pub fn setJournalEnabled(
     /// The world.
     world: World,
