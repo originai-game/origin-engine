@@ -1,0 +1,82 @@
+// A race of one lap in the coupe, driven by the autopilot: the countdown
+// holds both cars and calls the beats, the gates time the lap and its
+// splits, the line is crossed in slow motion under the finish shot, and the
+// results ride the rail round the course with the race's times on screen.
+import { describe, expect, test } from "bun:test";
+import { runPlaytest } from "@origingame/engine/playtest";
+import { budget } from "./budget.ts";
+
+interface UiDump {
+  elements: { text?: string }[];
+}
+interface Drawn {
+  entities: { id: string; reason: string }[];
+}
+
+const ALWAYS = ["entity:car:og.Transform.position.y>-1", "entity:rival:og.Transform.position.y>-1", "state:kmh<250"];
+/** A whole lap, drawn, twice: longer than a playtest's default ten minutes on a shared GPU. */
+const LONG = 1_800_000;
+
+describe("a race", () => {
+  test("one lap against the rival: held on the grid, timed at every gate, finished in slow motion, then the results", async () => {
+    const run = await runPlaytest({
+      runs: 2,
+      size: "640x360",
+      invariants: ALWAYS,
+      require: [
+        "the course is laid",
+        "the countdown lets the cars go",
+        "the player passes every gate",
+        "the player completes a lap",
+        "the player finishes the race",
+        "the grid shot hands over to the chase",
+        "the finish is shown slowed by the line",
+        "the results ride the rail",
+        "the music comes in on the bar",
+        "the results dim the engines",
+        "a car's own wheels are drawn from their poses",
+        "the car fords the stream",
+      ],
+      budget: budget("prepass", "main", "overlay", "gi-probes", "reflection-probes"),
+      commands: [
+        "0:race:coupe:1",
+        "0:show:playing",
+        "1:autopilot",
+        // On the grid, the countdown: both cars held, the grid shot live.
+        "2.0:expect:state:phase==2",
+        "2.0:expect:state:shot==cam/start",
+        "2.0:expect:state:kmh<1",
+        "2.0:dump_ui:grid.json",
+        "6.0:expect:state:phase==3",
+        "6.0:expect:state:shot==cam/chase",
+        "12.0:expect:state:onRoad==1",
+        "12.0:dump_drawn:racing.json",
+        "12.0:screenshot:racing.png",
+        "15.0:expect:state:gates>=2",
+        // The line: slow motion under the finish shot, then the results on the rail.
+        "26.0:expect:state:phase==4",
+        "26.0:expect:state:lastLap>15",
+        "26.0:expect:state:lastLap<30",
+        "26.0:expect:state:wading>0",
+        "29.0:expect:state:screen==results",
+        "29.0:expect:state:slow==0",
+        "29.0:dump_ui:results.json",
+        "29.0:screenshot:results.png",
+        "29.1:quit",
+      ].join(";"),
+    });
+    expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
+    const grid = run.json<UiDump>("grid.json").elements.map((e) => e.text ?? "");
+    expect(grid, "the HUD's place and lap").toContain("P1");
+    expect(grid).toContain("Lap 1/1");
+    const results = run.json<UiDump>("results.json").elements.map((e) => e.text ?? "");
+    expect(results.some((t) => t === "You win" || t === "Second place"), results.join(" | ")).toBe(true);
+    expect(results.some((t) => t.startsWith("Best lap 0:")), results.join(" | ")).toBe(true);
+    run.frame(["racing.png", "results.png"], () => {
+      // On the road (gravel under the car), the chase shot draws the car and the hills the road is painted on.
+      const drawn = run.json<Drawn>("racing.json").entities;
+      for (const id of ["car/body", "hills"]) expect(drawn.find((e) => e.id === id)?.reason, id).toBe("drawn");
+      expect(run.pixels("results.png").width).toBe(640);
+    });
+  }, LONG);
+});

@@ -1,0 +1,95 @@
+// The garage, a second scene: asked for from the title, it is preloaded
+// behind a loading stage (og.scene.preload, og.scene.progress, og.loading)
+// and put in place (og.scene.change); the car is parked on its turntable
+// under a solo shot, and a pick retunes and repaints it for free driving.
+// Leaving puts the circuit back and lets the garage's preload go
+// (og.scene.release).
+import { defineEvent, defineResource, defineSystem, og, str, u32, type Entity, type World } from "@origingame/engine";
+import { Held } from "./car.ts";
+import { START, groundAt } from "./hills.ts";
+import { must, named } from "./must.ts";
+import { tune } from "./tuning.ts";
+
+const GARAGE = "garage";
+const CIRCUIT = "circuit";
+/** The turntable, on the hills' far corner. */
+const TURNTABLE = { x: 50, z: 52 };
+
+/** Where the garage is: 0 away, 1 loading, 2 asked to be put in place, 3 in place, 4 on the way back; the car picked. */
+export const Garage = defineResource("Garage", { phase: u32(), car: str(16, "roadster"), visits: u32() });
+
+/** `enter` the garage, `pick` a car in it, `leave` it. */
+export const GarageRequest = defineEvent("GarageRequest", { action: str(8), car: str(16) });
+
+export const garageCommands = {
+  /** `garage[:<pick>:<car>|:leave]`: go to the garage, pick a car in it, or leave it. */
+  garage: (world: World, [action = "enter", car = ""]: readonly string[]) => {
+    og.input.intent(world, GarageRequest, { action, car });
+  },
+};
+
+export const GarageKeeper = defineSystem(
+  "GarageKeeper",
+  {
+    reads: [GarageRequest, og.SceneChanged],
+    writes: [Garage, og.CameraBrain],
+    access: { read: [og.Terrain], write: [og.Transform, og.Parent, og.Velocity, og.Vehicle, og.RigidBody, og.Mesh, og.VirtualCamera, Held] },
+  },
+  (_q, _t, world) => {
+    const g = must(world.resource(Garage));
+    const car = named(world, "car");
+    for (const req of world.events(GarageRequest)) {
+      if (req.action === "enter" && g.phase === 0) {
+        g.phase = 1;
+        must(og.scene.preload(world, GARAGE));
+      } else if (req.action === "pick" && g.phase === 3) {
+        g.car = req.car;
+        tune(world, car, named(world, "car/body"), req.car);
+        og.assert.reachable("a car is picked in the garage", { car: req.car });
+      } else if (req.action === "leave" && g.phase === 3) {
+        g.phase = 4;
+        must(og.scene.change(world, CIRCUIT));
+      }
+    }
+    if (g.phase === 1) {
+      const p = must(og.scene.progress(world, GARAGE));
+      must(og.loading.stage(world, { id: "garage", fraction: p.fraction, label: "Garage" }));
+      if (p.ready) {
+        must(og.loading.done(world));
+        must(og.scene.change(world, GARAGE));
+        g.phase = 2;
+      }
+    }
+    for (const changed of world.events(og.SceneChanged)) {
+      const name = og.scene.current(world) ?? "";
+      if (g.phase === 2 && name.endsWith(GARAGE)) {
+        g.phase = 3;
+        g.visits += 1;
+        park(world, car, TURNTABLE.x, TURNTABLE.z);
+        const shot = must(world.spawn({ name: "cam/garage", parent: changed.root, position: { x: TURNTABLE.x - 6, y: groundAt(world, TURNTABLE.x, TURNTABLE.z) + 2.2, z: TURNTABLE.z - 7 } }));
+        must(world.insert(shot, og.VirtualCamera, { lookAt: car, fov: 38, blendTime: 0 }));
+        must(world.resource(og.CameraBrain)).solo = shot;
+        og.assert.reachable("the garage is put in place");
+      } else if (g.phase === 4 && name.endsWith(CIRCUIT)) {
+        g.phase = 0;
+        must(og.scene.release(world, GARAGE));
+        must(world.resource(og.CameraBrain)).solo = 0 as Entity;
+        park(world, car, START.x, START.z);
+        must(world.remove(car, Held));
+        og.assert.reachable("the circuit comes back from the garage");
+      }
+    }
+  },
+);
+
+/** Stand the car still at (x, z), facing +Z, held. */
+function park(world: World, car: Entity, x: number, z: number): void {
+  must(world.set(car, og.Transform, { position: { x, y: groundAt(world, x, z) + 1, z }, quaternion: { x: 0, y: 0, z: 0, w: 1 } }));
+  must(world.set(car, og.Velocity, { linear: { x: 0, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } }));
+  if (!world.has(car, Held)) must(world.insert(car, Held, {}));
+}
+
+export function garageFacts(world: World) {
+  const g = must(world.resource(Garage));
+  return { garage: g.phase, garageCar: g.car, visits: g.visits };
+}

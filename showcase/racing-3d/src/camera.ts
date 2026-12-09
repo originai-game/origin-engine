@@ -1,0 +1,114 @@
+// The cameras. Free driving: og.FollowCamera on the car, 8 m behind and
+// 3.5 m over it, writing og.Camera itself. In a race the same chase solves
+// into a virtual camera and og.CameraBrain blends between shots: the grid
+// from the roadside closing in through the countdown, the chase from the `go`,
+// a solo shot by the line zooming on the player's finish (in slow motion), then
+// on the results a rail (og.CameraRail) round the course above the line,
+// tracking the car. A hard knock shakes the view (og.camera.shake), the
+// `go` punches it.
+import { Path, defineResource, defineSystem, f64, og, u32, type Entity, type World } from "@origingame/engine";
+import { Course, along } from "./course.ts";
+import { must, named } from "./must.ts";
+import { RaceFinished, RaceGo, RaceRequest, RaceStaged } from "./race.ts";
+
+/** The chase's ease: the gap it closes each 60 Hz tick is 1 - e^(-4/60), a quarter second's lag. */
+const CHASE_SMOOTH = 0.2584;
+/** Seconds of slow motion as the player crosses the line (simulation time, which runs on unscaled), and its scale. */
+const SLOW_SECONDS = 1.5;
+const SLOW_SCALE = 0.3;
+/** Seconds the grid shot takes to close in from 40 to 26 degrees: the countdown's length (content/timelines/countdown.ts). */
+const COUNTDOWN_SECONDS = 4.4;
+
+/** The shots' state: the replay's rail, when the slow motion began (in simulation seconds, 0 none), and knocks felt. */
+export const Shots = defineResource("Shots", { rail: Path(), slowSince: f64(), knocks: u32() });
+
+export function startCamera(world: World): void {
+  must(world.insert(named(world, "car"), og.FollowCamera, { offset: { x: 0, y: 3.5, z: 8 }, lookOffset: { x: 0, y: 1, z: 0 }, followRotation: true, smoothTime: CHASE_SMOOTH }));
+}
+
+/** The race's shots, spawned as the first race lays the course, a tick before it is staged. */
+function spawnShots(world: World): void {
+  const car = named(world, "car");
+  const chase = must(world.spawn({ name: "cam/chase" }));
+  must(world.insert(chase, og.VirtualCamera, { priority: 5, blendTime: 1.2 }));
+  must(world.set(car, og.FollowCamera, { vcam: chase }));
+  const grid = along(world, must(world.resource(Course)).length - 4);
+  const start = must(world.spawn({ name: "cam/start", position: { x: grid.position.x + grid.left.x * 9, y: grid.position.y + 2.5, z: grid.position.z + grid.left.z * 9 } }));
+  must(world.insert(start, og.VirtualCamera, { priority: 10, lookAt: car, fov: 40, blendTime: 1.5 }));
+  const line = along(world, 6);
+  const finish = must(world.spawn({ name: "cam/finish", position: { x: line.position.x - line.left.x * 10, y: line.position.y + 1.5, z: line.position.z - line.left.z * 10 } }));
+  must(world.insert(finish, og.VirtualCamera, { priority: 0, enabled: false, lookAt: car, fov: 35, blendTime: 0 }));
+  // The replay's rail: the racing line pushed out 14 m and lifted 6 m.
+  const points = [];
+  for (let i = 0; i < 24; i++) {
+    const at = along(world, (i / 24) * must(world.resource(Course)).length);
+    points.push({ x: at.position.x - at.left.x * 14, y: at.position.y + 6, z: at.position.z - at.left.z * 14 });
+  }
+  must(world.resource(Shots)).rail = must(og.path.create(world, { points, closed: true }));
+}
+
+/** Point the brain at a staged race: the grid shot over the chase. */
+function gridShots(world: World): void {
+  must(world.set(named(world, "cam/start"), og.VirtualCamera, { enabled: true }));
+  must(world.set(named(world, "cam/chase"), og.VirtualCamera, { enabled: true }));
+  const car = named(world, "car");
+  if (world.has(car, og.CameraRail)) must(world.remove(car, og.CameraRail));
+  must(world.resource(og.CameraBrain)).solo = 0 as Entity;
+}
+
+export const ShotDirector = defineSystem(
+  "ShotDirector",
+  {
+    reads: [RaceRequest, RaceStaged, RaceGo, RaceFinished, og.CollisionStarted],
+    writes: [Shots, og.CameraBrain, og.Camera],
+    access: { write: [og.VirtualCamera, og.FollowCamera, og.CameraRail, og.Transform, og.Parent], resources: [Course] },
+    after: ["Laps"],
+  },
+  (_q, time, world) => {
+    const shots = must(world.resource(Shots));
+    for (const req of world.events(RaceRequest)) {
+      if (req.action === "start" && world.find("cam/chase") === null && must(world.resource(Course)).laid) spawnShots(world);
+    }
+    for (const _ of world.events(RaceStaged)) {
+      gridShots(world);
+      must(og.tween.fromTo(world, { entity: named(world, "cam/start"), component: og.VirtualCamera, field: "fov", from: 40, to: 26, duration: COUNTDOWN_SECONDS, ease: "power1.inOut" }));
+    }
+    for (const _ of world.events(RaceGo)) {
+      must(world.set(named(world, "cam/start"), og.VirtualCamera, { enabled: false }));
+      must(og.camera.punch(world, 0.4));
+      og.assert.reachable("the grid shot hands over to the chase");
+    }
+    for (const _ of world.events(RaceFinished)) {
+      const brain = must(world.resource(og.CameraBrain));
+      brain.solo = named(world, "cam/finish");
+      // The zoom runs on real ticks: the slow motion does not slow it.
+      must(og.tween.fromTo(world, { entity: brain.solo, component: og.VirtualCamera, field: "fov", from: 35, to: 18, duration: SLOW_SECONDS, ease: "power2.out", unscaled: true }));
+      must(og.time.setScale(world, SLOW_SCALE));
+      shots.slowSince = time.elapsed;
+      og.assert.reachable("the finish is shown slowed by the line");
+    }
+    if (shots.slowSince > 0 && time.elapsed - shots.slowSince >= SLOW_SECONDS) {
+      shots.slowSince = 0;
+      must(og.time.setScale(world, 1));
+      // The results: the rail round the course follows the car; the brain lets go of og.Camera.
+      must(world.resource(og.CameraBrain)).solo = 0 as Entity;
+      must(world.set(named(world, "cam/chase"), og.VirtualCamera, { enabled: false }));
+      must(world.insert(named(world, "car"), og.CameraRail, { path: shots.rail, smoothTime: 0.6 }));
+      og.assert.reachable("the results ride the rail");
+    }
+    const car = named(world, "car");
+    for (const hit of world.events(og.CollisionStarted)) {
+      if ((hit.a !== car && hit.b !== car) || hit.impulse < 4000) continue;
+      shots.knocks += 1;
+      must(og.camera.shake(world, Math.min(1, hit.impulse / 20000)));
+      og.assert.reachable("a hard knock shakes the view");
+    }
+  },
+);
+
+export function cameraFacts(world: World) {
+  const shots = must(world.resource(Shots));
+  const brain = world.resource(og.CameraBrain);
+  const live = brain.ok ? brain.value.live : 0;
+  return { shot: live !== 0 ? (world.nameOf(live) ?? "") : "", knocks: shots.knocks, slow: shots.slowSince > 0 ? 1 : 0 };
+}

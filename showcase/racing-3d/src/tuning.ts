@@ -1,0 +1,48 @@
+// The cars' tuning as a data table (content/tables/cars.ts, og.table): each
+// row sets a chassis' mass, its og.Vehicle and its paint (src/car.ts).
+import { og, type Entity, type Material, type Vehicle, type VehicleDrive, type VehicleModel, type World } from "@origingame/engine";
+import { must } from "./must.ts";
+import { CarTuning } from "./schema/car.ts";
+
+/** The table's asset id. */
+export const CARS = "base/tables/cars";
+
+export function startTuning(world: World): void {
+  must(og.table.load(world, CARS, CarTuning));
+}
+
+/** A car's tuning row, by its id. */
+export function tuning(world: World, id: string) {
+  return must(og.table.get(world, must(og.table.row(world, CARS, id)), CarTuning));
+}
+
+/** The ids of every car a driver can take out, in the table's order. */
+export function carIds(world: World): string[] {
+  return must(og.table.rows(world, CARS)).map((row) => must(og.table.name(world, row)).id);
+}
+
+/** The og.Vehicle fields a row sets. */
+export function vehicleOf(world: World, id: string): Partial<Vehicle> {
+  const t = tuning(world, id);
+  return {
+    wheelBase: t.wheelBase, track: t.track, wheelRadius: t.wheelRadius, mountHeight: t.mountHeight,
+    suspensionRest: t.suspensionRest, suspensionTravel: t.suspensionTravel, suspensionStiffness: t.suspensionStiffness,
+    compressionDamping: t.compressionDamping, reboundDamping: t.reboundDamping,
+    maxSteer: t.maxSteer, rollInfluence: t.rollInfluence, engineForce: t.engineForce, maxSpeed: t.maxSpeed, grip: t.grip,
+    drive: t.drive as VehicleDrive, model: t.model as VehicleModel, automatic: t.automatic, gears: t.gears,
+    finalDrive: t.finalDrive, maxRpm: t.maxRpm, engineInertia: t.engineInertia, clutchStrength: t.clutchStrength, engineBraking: t.engineBraking,
+  };
+}
+
+/** A car's paint from its row. */
+export function paintOf(world: World, id: string): Material {
+  return must(og.render.standardMaterial(world, { color: tuning(world, id).paint, metalness: 0.3, roughness: 0.4 }));
+}
+
+/** Retune a car that is in place, `body` its painted mesh: its mass, og.Vehicle and paint from the row; a manual gearbox in first. */
+export function tune(world: World, car: Entity, body: Entity, id: string): void {
+  must(world.set(car, og.RigidBody, { mass: tuning(world, id).mass }));
+  const vehicle = vehicleOf(world, id);
+  must(world.set(car, og.Vehicle, vehicle.model === "drivetrain" && vehicle.automatic === false ? { ...vehicle, gear: 1 } : vehicle));
+  must(world.set(body, og.Mesh, { material: paintOf(world, id) }));
+}
