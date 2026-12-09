@@ -1,0 +1,125 @@
+import { describe, expect, test } from "bun:test";
+import { runPlaytest } from "@origingame/engine/playtest";
+import { budget } from "./budget.ts";
+import { ALWAYS, type UiDump, elementWithText, press, texts } from "./study.ts";
+
+describe("settings and controls", () => {
+  test("the settings screen changes the mix, pace, language, name, motion and the skip key, and they survive a relaunch", async () => {
+    const run = await runPlaytest({
+      runs: 2,
+      store: "keep",
+      invariants: ALWAYS,
+      require: ["a key is rebound", "a clashing rebind is refused", "a screen-reader request reaches the study", "saved preferences are applied"],
+      budget: budget("main", "overlay", "gi-probes", "prepass"),
+      // Every value is set outright, so the second run (which starts from the first's saved
+      // preferences) ends in the same world.
+      commands: [
+        "0.10:ui:activate:#title-settings",
+        "0.20:expect:state:settingsOpen==1",
+        "0.25:ui:select:#language:en",
+        "0.35:ui:set:#volume-music:0.8",
+        "0.40:ui:set:#scene-pace:1.5",
+        "0.45:ui:set:#text-scale:1.1",
+        "0.50:ui:act:#reduced-motion:setChecked:true",
+        "0.55:ui:set:#inspector-name:Hart",
+        // The skip key: back to S, then K; J is the folio's and is refused.
+        "0.60:ui:activate:#reset-keys",
+        "0.65:expect:state:skipKey==KeyS",
+        "0.70:ui:activate:button/Skip key",
+        ...press(0.75, "KeyK"),
+        "0.85:expect:state:rebinds==1",
+        "0.85:expect:state:skipKey==KeyK",
+        "0.90:ui:activate:button/Skip key",
+        ...press(0.95, "KeyJ"),
+        "1.05:expect:state:rebindsRefused==1",
+        "1.05:expect:state:skipKey==KeyK",
+        "1.10:ui:select:#language:ar",
+        "1.30:expect:state:musicVolume==0.8",
+        "1.30:expect:state:pace==1.5",
+        "1.30:expect:state:textScale==1.1",
+        "1.30:expect:state:reducedMotion==1",
+        "1.30:expect:state:locale==ar",
+        "1.30:expect:state:a11y>=5",
+        "1.30:dump_ui:settings.json",
+        "1.35:screenshot:settings.png",
+        "1.40:quit",
+      ].join(";"),
+      then: [
+        {
+          commands: [
+            "0.50:expect:state:musicVolume==0.8",
+            "0.50:expect:state:pace==1.5",
+            "0.50:expect:state:locale==ar",
+            "0.50:expect:state:skipKey==KeyK",
+            "0.50:expect:state:reducedMotion==1",
+            "0.55:show:playing",
+            "0.80:expect:state:flowSpeed==1.5",
+            "0.80:dump_ui:relaunched.json",
+            "0.90:quit",
+          ].join(";"),
+        },
+      ],
+    });
+    expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
+    const settings = texts(run.json<UiDump>("settings.json"));
+    expect(settings, "the Arabic settings title").toContain("الإعدادات");
+    expect(settings, "the inspector's new name").toContain("Hart");
+    const relaunched = run.then[0]!;
+    expect(relaunched.json<UiDump>("relaunched.json").elements.some((e) => (e.text ?? "").includes("Hart")), "Solen greets the renamed inspector").toBe(true);
+    // The dialog's title is on screen.
+    const heading = elementWithText(run.json<UiDump>("settings.json"), "الإعدادات");
+    expect(heading && heading.x >= 0 && heading.x + heading.width <= 1280 && heading.y >= 0 && heading.y + heading.height <= 720, "the settings title on screen").toBe(true);
+    run.frame("settings.png", () => {
+      const px = run.pixels("settings.png");
+      expect(px.width).toBeGreaterThan(px.height);
+    });
+  });
+
+  test("a pad moves focus along the title, and the action wheel opens on its key", async () => {
+    const run = await runPlaytest({
+      runs: 2,
+      invariants: ALWAYS,
+      require: ["a screen-reader request reaches the study"],
+      budget: budget("main", "overlay", "gi-probes", "prepass"),
+      commands: [
+        // A pad on the title: focus moves right to the settings and A opens them.
+        "0.05:gamepad:-",
+        "0.10:expect:state:padConnected==1",
+        "0.15:gamepad:right",
+        "0.20:gamepad:-",
+        "0.25:gamepad:a",
+        "0.30:gamepad:-",
+        "0.40:expect:state:settingsOpen==1",
+        "0.40:expect:state:device==gamepad",
+        "0.45:gamepad:b",
+        "0.50:gamepad:-",
+        "0.60:expect:state:settingsOpen==0",
+        "0.65:show:playing",
+        "0.80:key_down:KeyQ",
+        "0.90:expect:state:wheelOpen==1",
+        "0.90:dump_ui:wheel.json",
+        "0.92:screenshot:wheel.png",
+        "0.95:ui:act:#action-wheel:pick:journal",
+        "1.00:key_up:KeyQ",
+        "1.10:expect:state:wheelOpen==0",
+        "1.10:expect:state:drawerOpen==1",
+        // A screen reader closes the folio again.
+        "1.15:ui:activate:#toggle-journal",
+        "1.25:expect:state:drawerOpen==0",
+        "1.25:expect:state:a11y>=1",
+        "1.30:quit",
+      ].join(";"),
+    });
+    expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
+    expect(texts(run.json<UiDump>("wheel.json")), "the wheel's folio entry").toContain("Journal");
+    // The wheel sits whole on screen, around its centre.
+    const wheel = run.json<UiDump>("wheel.json").elements.find((e) => e.id === "action-wheel");
+    expect(wheel, "the wheel is drawn").toBeDefined();
+    expect(wheel!.x >= 0 && wheel!.x + wheel!.width <= 1280 && wheel!.y >= 0 && wheel!.y + wheel!.height <= 720, "the wheel on screen").toBe(true);
+    expect(Math.abs(wheel!.x + wheel!.width / 2 - 640), "the wheel centred").toBeLessThan(64);
+    run.frame("wheel.png", () => {
+      const px = run.pixels("wheel.png");
+      expect(px.width).toBeGreaterThan(px.height);
+    });
+  });
+});

@@ -1,13 +1,12 @@
-import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
+import { og, defineSystem, type World } from "@origingame/engine";
 import { Image, Show, Text, View, mount, t, useStore } from "@origingame/engine/ui";
-import { Button, MenuEntry, MenuList, SafeFrame, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
+import { Button, Dialog, MenuEntry, MenuList, SafeFrame, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
+import { Cutscene, setCutscenePaused } from "./cutscene.ts";
 import { NarrativeHud } from "./hud.tsx";
-import "../content/strings/game.en.ts";
-import "../content/strings/game.ar.ts";
-import "../content/strings/game.zh-CN.ts";
-
-export const STUDY_LOCALES = ["en", "ar", "zh-CN"] as const;
-const UiAction = defineEvent("UiAction", { action: str(16), value: str(32) });
+import { savedCaseStore } from "./save.ts";
+import { SettingsDialog } from "./settings.tsx";
+import { Investigation, StudyRequest } from "./state.ts";
+import { setFlowPaused } from "./story.ts";
 
 const MENU = ["menu"];
 const rules: Record<string, ScreenRule> = {
@@ -16,76 +15,86 @@ const rules: Record<string, ScreenRule> = {
   paused: { maps: MENU, mix: { fade: 0.25, volume: [1, 0.6, 0.4], lowpass: [0, 900, 700] } },
 };
 
-export const screens = defineScreenStack<string>({ id: "ui", state: "session", initial: "title", screens: rules });
+const screens = defineScreenStack<string>({ id: "ui", state: "session", initial: "title", screens: rules });
 export const gameStates = screens.states;
 
-/** UI-session-only stores for the narrative drawer & active locale. */
+/** UI-only state of the study's screens: the folio drawer, its tab and selection, open dialogs, the action wheel. */
+export type NarrativeUiStores = ReturnType<typeof narrativeUiStores>;
+
 export function narrativeUiStores(world: World) {
   const scope = og.ui.scope(world, "narrative-ui");
   return {
     scope,
     drawerOpen: scope.writable("drawerOpen", false),
     activeTab: scope.writable("activeTab", "clues"),
-    selectedEntry: scope.writable("selectedEntry", ""),
-    language: scope.writable("language", "en"),
+    selectedEntry: scope.writable("selectedEntry", { id: "", source: "" }),
+    settingsOpen: scope.writable("settingsOpen", false),
+    quitOpen: scope.writable("quitOpen", false),
+    wheelOpen: scope.writable("wheelOpen", false),
   };
 }
 
-export function setStudyLocale(world: World, lang: string) {
-  if (!STUDY_LOCALES.includes(lang as (typeof STUDY_LOCALES)[number])) return;
-  og.i18n.setLocale(world, lang);
-  narrativeUiStores(world).language.set(lang);
+/** Sends a request to the world through the recorded input path. */
+export function request(world: World, action: string, value = ""): void {
+  og.input.intent(world, StudyRequest, { action, value });
 }
 
 export const gameCommands = {
   show: (world: World, [view = "playing"]: readonly string[]) => {
     if (!(view in rules)) throw new Error(`Unknown screen: ${view}`);
-    og.input.intent(world, UiAction, { action: "show", value: view });
+    request(world, "show", view);
   },
 };
 
-export function startUi(world: World) {
+export function startUi(world: World): void {
   og.ui.configure(world, { unitScale: 0 });
-  setStudyLocale(world, "en");
   og.input.defineAction(world, { name: "session.pause", kind: "button", actionMap: "session", locked: true, bindings: [{ control: "Escape" }, { control: "pad.start" }] });
   screens.go(world, "title");
 }
 
+/**
+ * Drives the screens: pause, the folio and the action wheel from their keys, the screens the
+ * UI asks for, and the flow and cutscene held while a menu covers the study.
+ */
 export const UiRouter = defineSystem(
   "UiRouter",
-  { reads: [UiAction], writes: [og.AudioSource, og.AudioSnapshot, og.PointerLock] },
+  { reads: [StudyRequest], writes: [StudyRequest, og.AudioSource, og.AudioSnapshot, og.PointerLock, og.Timeline], access: { resources: [Investigation], resourcesWrite: [Cutscene] } },
   (_q, _t, world) => {
     screens.sync(world);
+    const ui = narrativeUiStores(world);
     if (screens.top(world) === "playing") {
       if (og.input.isActionJustPressed(world, "session.pause")) screens.push(world, "paused");
       if (og.input.isActionJustPressed(world, "journal")) {
-        const ui = narrativeUiStores(world);
-        ui.drawerOpen.set(!ui.scope.get(ui.drawerOpen));
+        const open = !ui.scope.get(ui.drawerOpen);
+        ui.drawerOpen.set(open);
+        if (open) world.emit(StudyRequest, { action: "journal", value: "" });
       }
-      if (og.input.isActionJustPressed(world, "locale_cycle")) {
-        const ui = narrativeUiStores(world);
-        const cur = ui.scope.get(ui.language);
-        const idx = STUDY_LOCALES.indexOf(cur as (typeof STUDY_LOCALES)[number]);
-        setStudyLocale(world, STUDY_LOCALES[(idx + 1) % STUDY_LOCALES.length]!);
-      }
+      ui.wheelOpen.set(og.input.isActionDown(world, "wheel"));
     }
-    for (const { action, value } of world.events(UiAction)) {
-      if (action === "show") screens.go(world, value);
-      else if (action === "resume") screens.go(world, "playing");
+    for (const { action, value } of world.events(StudyRequest)) {
+      if (action === "show" || action === "continue") screens.go(world, action === "show" ? value : "playing");
     }
+    const covered = screens.top(world) !== "playing";
+    setFlowPaused(world, covered && screens.top(world) === "paused");
+    setCutscenePaused(world, covered);
   },
 );
 
-export function mountUi(world: World) {
+export function mountUi(world: World): void {
   const stackStore = screens.stores(world).stack;
-  const play = () => og.input.intent(world, UiAction, { action: "show", value: "playing" });
-  const toTitle = () => og.input.intent(world, UiAction, { action: "show", value: "title" });
+  const ui = narrativeUiStores(world);
+  const savedCase = savedCaseStore(world);
+  const play = () => request(world, "show", "playing");
+  const toTitle = () => {
+    ui.quitOpen.set(false);
+    request(world, "show", "title");
+  };
 
   mount(
     world,
     () => (
       <Show when={useStore(stackStore)().at(-1) === "playing"}>
-        <NarrativeHud />
+        <NarrativeHud ui={ui} />
       </Show>
     ),
     {},
@@ -97,8 +106,10 @@ export function mountUi(world: World) {
     () => {
       const stack = useStore(stackStore);
       const view = () => stack().at(-1) ?? "title";
+      const saved = useStore(savedCase);
+      const quitOpen = useStore(ui.quitOpen);
       return (
-        <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label="The Archivist's Study">
+        <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label={t("study.title")}>
           <Show when={view() === "title"}>
             <View class={`absolute inset-0 pointer-events-auto ${screens.transitionClass("title")}`} modal focusGroup="stop" focusMemory>
               <Image src="base/ui/key-art" class="absolute inset-0 w-full h-full object-cover" />
@@ -108,22 +119,19 @@ export function mountUi(world: World) {
                 <View class="flex-col items-start gap-y-5 max-w-xl ps-6">
                   <View class="flex-row items-center gap-x-3">
                     <View class="w-10 h-px bg-gradient-to-r from-amber-300/90 to-amber-500/20" />
-                    <Text class="font-title text-xs tracking-[0.28em] uppercase text-amber-300/95 text-shadow-sm">
-                      {t("story.chapter.1")}
-                    </Text>
+                    <Text class="font-title text-xs tracking-[0.28em] uppercase text-amber-300/95 text-shadow-sm">{t("story.chapter.1")}</Text>
                   </View>
                   <Text
                     role="heading"
                     level={1}
-                    class="font-title text-5xl leading-[1.1] tracking-[0.07em] uppercase bg-gradient-to-b from-[#fff9eb] via-[#f5dcab] to-[#c9974c] bg-clip-text text-transparent text-shadow-lg"
+                    class="font-title text-5xl leading-[1.1] tracking-[0.07em] uppercase bg-gradient-to-b from-[#fff9eb] via-[#f5dcab] to-[#c9974c] bg-clip-text text-transparent text-shadow-lg text-start"
                   >
-                    The Archivist's Study
+                    {t("study.title")}
                   </Text>
-                  <Text class="font-serif text-base leading-relaxed text-amber-100/85 max-w-md text-shadow-sm">
-                    An antique ledger, a broken crimson seal, and a midnight audit where every line of ink holds a confession.
-                  </Text>
+                  <Text class="font-serif text-base leading-relaxed text-amber-100/85 max-w-md text-shadow-sm text-start">{t("study.tagline")}</Text>
                   <View class="pt-3 flex-row items-center gap-x-4">
                     <Button
+                      id="new-investigation"
                       variant="primary"
                       size="lg"
                       autofocus
@@ -131,9 +139,20 @@ export function mountUi(world: World) {
                       label={t("shell.newGame")}
                       class="bg-gradient-to-b from-amber-500 to-amber-700 hover:from-amber-400 hover:to-amber-600 border border-amber-200/60 surface-rim surface-filigree px-9 py-3 rounded-sm shadow-raise hover:shadow-raise-hover"
                     >
-                      <Text class="font-title text-sm font-bold tracking-[0.18em] uppercase text-[#140c05] text-trim">
-                        {t("shell.newGame")}
-                      </Text>
+                      <Text class="font-title text-sm font-bold tracking-[0.18em] uppercase text-[#140c05] text-trim">{t("shell.newGame")}</Text>
+                    </Button>
+                    <Show when={saved() !== null}>
+                      <Button id="continue-case" variant="neutral" size="lg" onPress={() => request(world, "continue")} label={t("shell.continue")} class="bg-[#221810]/92 border border-amber-300/45 px-7 py-3 rounded-sm">
+                        <View class="flex-col items-start">
+                          <Text class="font-title text-sm tracking-[0.16em] uppercase text-amber-100 text-trim">{t("shell.continue")}</Text>
+                          <Text class="font-sans text-[11px] text-amber-200/75">
+                            {t("shell.continue.about", { clues: saved()?.clues ?? 0, node: t(`story.node.${(saved()?.node ?? "arrival").replace(/_.*$/, "")}`) })}
+                          </Text>
+                        </View>
+                      </Button>
+                    </Show>
+                    <Button id="title-settings" variant="ghost" size="lg" onPress={() => ui.settingsOpen.set(true)} label={t("shell.settings")}>
+                      <Text class="font-title text-sm tracking-[0.16em] uppercase text-amber-100/90 text-trim">{t("shell.settings")}</Text>
                     </Button>
                   </View>
                 </View>
@@ -153,18 +172,31 @@ export function mountUi(world: World) {
                 <View class="flex-col items-start gap-y-6 ms-6 p-6 w-pane-xs rounded-sm bg-[#120c08]/88 border border-amber-200/22 border-t-amber-300/45 surface-grain surface-filigree surface-rim shadow-float">
                   <View class="flex-col gap-y-2">
                     <View class="w-10 h-px bg-amber-400/75" />
-                    <Text role="heading" level={1} class="font-title text-3xl tracking-[0.14em] uppercase text-amber-50 text-shadow-sm">
-                      {t("shell.paused")}
-                    </Text>
+                    <Text role="heading" level={1} class="font-title text-3xl tracking-[0.14em] uppercase text-amber-50 text-shadow-sm">{t("shell.paused")}</Text>
                   </View>
                   <MenuList wrap label={t("shell.paused")} class="w-full">
                     <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
-                    <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={toTitle} />
+                    <MenuEntry id="settings" label={t("shell.settings")} size="md" onPress={() => ui.settingsOpen.set(true)} />
+                    <MenuEntry id="rewind" label={t("shell.rewind")} size="md" onPress={() => { request(world, "rewind"); play(); }} />
+                    <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={() => ui.quitOpen.set(true)} />
                   </MenuList>
                 </View>
               </SafeFrame>
+              <Dialog
+                id="quit-dialog"
+                open={quitOpen()}
+                onClose={() => ui.quitOpen.set(false)}
+                title={t("shell.quitToMenu")}
+                description={t("shell.quitToMenu.about")}
+                role="alertdialog"
+                size="sm"
+                confirmLabel={t("shell.quitToMenu.confirm")}
+                confirmVariant="danger"
+                onConfirm={toTitle}
+              />
             </View>
           </Show>
+          <SettingsDialog ui={ui} />
         </View>
       );
     },

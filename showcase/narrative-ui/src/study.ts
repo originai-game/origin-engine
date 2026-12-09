@@ -1,5 +1,5 @@
-import { defineSystem, math, og, type Entity, type Geometry, type Material, type World } from "@origingame/engine";
-import { StudyProp } from "./state.ts";
+import { defineComponent, defineResource, defineSystem, f32, og, u32, type Entity, type Geometry, type Material, type World } from "@origingame/engine";
+import { Investigation } from "./state.ts";
 
 function spawnMesh(
   world: World,
@@ -18,9 +18,8 @@ function spawnMesh(
 }
 
 /**
- * Builds the 3D Archivist's Study backdrop: textured stone floor and wainscoted walls,
- * carved oak desk with brass banker lamp and open ledger, rear library bookcases,
- * vaulted alcove with antique reliquary and crimson wax seal, and illuminated codex.
+ * Builds the 3D Archivist's Study: stone floor and panelled walls, the oak desk with its brass
+ * lamp and reliquary, and the bookcases on the back wall.
  */
 export function buildStudy(world: World): void {
   const cam = world.resource(og.Camera);
@@ -126,37 +125,93 @@ export function buildStudy(world: World): void {
   }
 }
 
-/** Deterministic subtle ambient motion for illuminated study artifacts. */
-export const StudyAmbience = defineSystem(
-  "StudyAmbience",
-  {
-    queries: {
-      props: {
-        all: [StudyProp, og.Transform],
-        write: [og.Transform],
-      },
-    },
-    access: {
-      read: [StudyProp, og.Transform],
-      write: [og.Transform],
-    },
-  },
-  (q, time, world) => {
-    const elapsed = time.elapsed;
-    for (const arch of q.archetypes()) {
-      for (let i = 0; i < arch.count; i++) {
-        const e = arch.entity(i);
-        const propRes = world.get(e, StudyProp);
-        const tfRes = world.get(e, og.Transform);
-        if (!propRes.ok || !tfRes.ok) continue;
-        const p = propRes.value;
-        const y = p.baseY + math.sin(elapsed * p.bobSpeed + p.phase) * p.bobAmp;
-        const angle = elapsed * p.spinSpeed;
-        world.set(e, og.Transform, {
-          position: { x: tfRes.value.position.x, y, z: tfRes.value.position.z },
-          quaternion: og.transform.fromHeading(angle),
-        });
+/** The trust gauge's shown value: eased toward Solen's trust so the HUD bar glides. */
+export const TrustGauge = defineComponent("TrustGauge", { shown: f32(50) });
+
+/** Prop motion counted for tests: tweens finished and whether the study is dimmed for the verdict. */
+export const PropMotion = defineResource("PropMotion", { finished: u32(0), dimmed: u32(0) });
+
+/** The fill light's intensity in the study and while the verdict is heard. */
+const FILL_LIT = 11;
+const FILL_DIMMED = 4;
+
+/** Spawns the trust gauge the HUD reads. */
+export function startGauge(world: World): void {
+  const inv = world.resource(Investigation);
+  const e = world.spawn({ name: "trust-gauge" });
+  if (e.ok) world.insert(e.value, TrustGauge, { shown: inv.ok ? inv.value.rapport : 50 });
+}
+
+/**
+ * Moves the study's props with the story: the brass lamp hops as each clue is filed, the
+ * study dims around the desk for the verdict and brightens when the case reopens, and the
+ * trust gauge eases to Solen's trust.
+ */
+export const StudyMotion = defineSystem(
+  "StudyMotion",
+  { reads: [og.StoryEvent, og.FlowSegment, og.TweenCompleted, TrustGauge], writes: [og.Transform, og.PointLight, TrustGauge], access: { resources: [Investigation], resourcesWrite: [PropMotion] } },
+  (_q, _t, world) => {
+    const motion = world.resource(PropMotion);
+    const inv = world.resource(Investigation);
+    if (!motion.ok || !inv.ok) return;
+
+    const lamp = world.find("desk-lamp");
+    const clueFiled = world.events(og.StoryEvent).some((e) => e.name === "evidence");
+    if (lamp !== null && clueFiled) {
+      og.tween.cancelEntity(world, lamp);
+      og.tween.sequence(world, [
+        { entity: lamp, field: "position.y", to: 0.06, relative: true, duration: 0.14, ease: "power2.out" },
+        { entity: lamp, field: "position.y", to: -0.06, relative: true, duration: 0.26, ease: "bounce.out" },
+      ], { tag: 1 });
+      og.tween.squash(world, { entity: lamp, impact: { x: 1.12, y: 0.82, z: 1.12 }, duration: 0.3 });
+    }
+
+    const fill = world.find("study-fill-light");
+    for (const seg of world.events(og.FlowSegment)) {
+      if (fill === null) break;
+      if (seg.node.startsWith("reckoning") && motion.value.dimmed === 0) {
+        og.tween.cancelEntity(world, fill);
+        og.tween.timeline(world, { tag: 2 })
+          .to(fill, { component: og.PointLight, field: "intensity", to: FILL_DIMMED, duration: 1.2, ease: "power2.inOut" })
+          .to(fill, { field: "position.y", to: 2.4, duration: 1.2, ease: "power2.inOut" }, 0)
+          .play();
+        motion.value.dimmed = 1;
+      } else if (seg.node === "arrival" && motion.value.dimmed === 1) {
+        og.tween.cancelEntity(world, fill);
+        og.tween.parallel(world, [
+          { entity: fill, component: og.PointLight, field: "intensity", to: FILL_LIT, duration: 0.8 },
+          { entity: fill, field: "position.y", to: 3.1, duration: 0.8 },
+        ], { tag: 3 });
+        motion.value.dimmed = 0;
       }
+    }
+
+    for (const done of world.events(og.TweenCompleted)) {
+      if (done.tag === 0) continue;
+      motion.value.finished += 1;
+      og.assert.each(done.tag, true, "the study's prop tweens finish");
+    }
+
+    const gauge = world.find("trust-gauge");
+    const shown = gauge === null ? null : world.get(gauge, TrustGauge);
+    if (gauge !== null && shown && shown.ok && Math.abs(shown.value.shown - inv.value.rapport) > 0.01) {
+      const already = og.tween.cancelEntity(world, gauge);
+      og.tween.to(world, { entity: gauge, component: TrustGauge, field: "shown", to: inv.value.rapport, duration: already > 0 ? 0.3 : 0.6, ease: "power2.out", unscaled: true });
     }
   },
 );
+
+/** Prop and gauge facts for tests. */
+export function studyFacts(world: World) {
+  const motion = world.resource(PropMotion);
+  const gauge = world.find("trust-gauge");
+  const shown = gauge === null ? null : world.get(gauge, TrustGauge);
+  const fill = world.find("study-fill-light");
+  const light = fill === null ? null : world.get(fill, og.PointLight);
+  return {
+    propTweensDone: motion.ok ? motion.value.finished : 0,
+    studyDimmed: motion.ok ? motion.value.dimmed : 0,
+    fillIntensity: light && light.ok ? Math.round(light.value.intensity * 10) / 10 : 0,
+    gaugeShown: shown && shown.ok ? Math.round(shown.value.shown) : 0,
+  };
+}
