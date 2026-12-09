@@ -455,7 +455,7 @@ export async function startGameServer(options: StartGameServerOptions): Promise<
 
     const outcome = await driver.write(current.db, async (ops) => {
       if (key) {
-        const cached = await ops.idempotencyGet(player.id, key);
+        const cached = await ops.idempotencyGet(player.id, key, nowFn());
         if (cached) return { data: null as unknown, cachedEnvelope: cached, outbox: [] as OutboxNotice[] };
       }
       const outbox: OutboxNotice[] = [];

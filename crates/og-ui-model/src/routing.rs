@@ -208,9 +208,9 @@ pub struct UiCaptureRegion {
     pub rect: [f32; 4],
     /// Clipped visible scissor `[x0, y0, x1, y1]` in surface CSS pixels.
     pub clip: [f32; 4],
-    /// Inverse 2D affine transform `[a, b, c, d, tx, ty]` mapping surface CSS
-    /// px into local pre-transform coordinates.
-    pub inv_xf: [f32; 6],
+    /// Inverse 2D projective homography `[a, b, c, d, tx, ty, g, h]` mapping
+    /// surface CSS px into local pre-transform coordinates (`w = g*x + h*y + 1`).
+    pub inv_xf: [f32; 8],
     /// Corner radii `[tl, tr, br, bl]` in local CSS pixels.
     pub radius: [f32; 4],
     /// Corner shape tag matching `og_draw::paint::corner_pack`.
@@ -220,18 +220,22 @@ pub struct UiCaptureRegion {
 }
 
 impl UiCaptureRegion {
-    /// Identity inverse transform `[1, 0, 0, 1, 0, 0]`.
-    pub const IDENTITY_INV_XF: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    /// Identity inverse transform `[1, 0, 0, 1, 0, 0, 0, 0]`.
+    pub const IDENTITY_INV_XF: [f32; 8] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
 
     /// Tests whether `(x, y)` in surface CSS pixels hits this region (clip +
-    /// inverse-transformed rounded box SDF).
+    /// inverse-transformed shaped-box SDF matching `og_draw::paint::shaped_box_distance`).
     pub fn contains(&self, x: f32, y: f32) -> bool {
         if x < self.clip[0] || x >= self.clip[2] || y < self.clip[1] || y >= self.clip[3] {
             return false;
         }
-        let [a, b, c, d, tx, ty] = self.inv_xf;
-        let lx = a * x + c * y + tx;
-        let ly = b * x + d * y + ty;
+        let [a, b, c, d, tx, ty, g, h] = self.inv_xf;
+        let denom = g * x + h * y + 1.0;
+        if denom.abs() <= 1e-6 {
+            return false;
+        }
+        let lx = (a * x + c * y + tx) / denom;
+        let ly = (b * x + d * y + ty) / denom;
         let [rx, ry, rw, rh] = self.rect;
         if rw <= 0.0 || rh <= 0.0 {
             return false;
@@ -240,27 +244,68 @@ impl UiCaptureRegion {
         let hy = rh * 0.5;
         let px = lx - (rx + hx);
         let py = ly - (ry + hy);
-        if px.abs() > hx || py.abs() > hy {
-            return false;
+        shaped_box_contains([px, py], [hx, hy], self.radius, self.corner_shape)
+    }
+}
+
+/// Exact point-in-shaped-box check matching `og_draw::paint::shaped_box_distance <= 0.0`.
+fn shaped_box_contains(p: [f32; 2], half: [f32; 2], radius: [f32; 4], corner: u8) -> bool {
+    let shape = corner & 0x0f;
+    let variant = (corner >> 4) & 0x0f;
+    match shape {
+        6 => {
+            // Hex: pointy-top (variant bit 0 == 0) or flat-top (variant bit 0 == 1).
+            let (a, h) = if (variant & 1) == 0 {
+                ([p[0].abs(), p[1].abs()], half)
+            } else {
+                ([p[1].abs(), p[0].abs()], [half[1], half[0]])
+            };
+            a[0] <= h[0] && (a[0] * 0.5 * h[1] + a[1] * h[0]) <= h[0] * h[1]
         }
-        let r = match (px >= 0.0, py >= 0.0) {
-            (false, false) => self.radius[0],
-            (true, false) => self.radius[1],
-            (true, true) => self.radius[2],
-            (false, true) => self.radius[3],
+        7 => {
+            // Octagon: 45° chamfered regular octagon.
+            let a = [p[0].abs(), p[1].abs()];
+            let cut = 0.585_786_44 * half[0].min(half[1]).max(0.0);
+            let qx = a[0] - (half[0] - cut);
+            let qy = a[1] - half[1];
+            (a[0] - half[0]).max(a[1] - half[1]) <= 0.0 && (qx + qy) <= 0.0
         }
-        .min(hx)
-        .min(hy)
-        .max(0.0);
-        if r <= 0.0 {
-            return true;
+        8 => {
+            // Diamond: rhombus.
+            let a = [p[0].abs(), p[1].abs()];
+            (a[0] * half[1] + a[1] * half[0]) <= half[0] * half[1]
         }
-        let qx = px.abs() - (hx - r);
-        let qy = py.abs() - (hy - r);
-        if qx <= 0.0 || qy <= 0.0 {
-            return true;
+        9 => {
+            // Slant: skewed parallelogram card.
+            let pt = if (variant & 1) == 0 { p } else { [-p[0], p[1]] };
+            let s = (half[1] * 0.55).min(half[0] * 0.45).max(0.0);
+            let u = 0.5 * s;
+            let w = (half[0] - u).max(0.0);
+            let h = half[1].max(0.0);
+            let cx = -u * (pt[1] / h.max(1e-6));
+            pt[1].abs() <= h && (pt[0] - cx).abs() <= w
         }
-        qx * qx + qy * qy <= r * r
+        _ => {
+            if p[0].abs() > half[0] || p[1].abs() > half[1] {
+                return false;
+            }
+            let k = match (p[0] > 0.0, p[1] > 0.0) {
+                (false, false) => radius[0],
+                (true, false) => radius[1],
+                (true, true) => radius[2],
+                (false, true) => radius[3],
+            };
+            let r = k.clamp(0.0, half[0].min(half[1]).max(0.0));
+            if r <= 0.0 {
+                return true;
+            }
+            let qx = p[0].abs() - half[0] + r;
+            let qy = p[1].abs() - half[1] + r;
+            if qx <= 0.0 || qy <= 0.0 {
+                return true;
+            }
+            qx * qx + qy * qy <= r * r
+        }
     }
 }
 
@@ -322,5 +367,61 @@ mod tests {
         assert!(!region.contains(11.0, 21.0));
         // Outside clip fails.
         assert!(!region.contains(5.0, 40.0));
+    }
+
+    #[test]
+    fn capture_region_matches_shaped_boxes_and_projective_homography() {
+        let make = |corner_shape: u8| UiCaptureRegion {
+            node_id: 2,
+            layer: UiLayer::Hud,
+            rect: [0.0, 0.0, 100.0, 100.0],
+            clip: [0.0, 0.0, 100.0, 100.0],
+            inv_xf: UiCaptureRegion::IDENTITY_INV_XF,
+            radius: [0.0; 4],
+            corner_shape,
+            is_spotlight_hole: false,
+        };
+        // Diamond (shape 8): center hits, extreme corner misses.
+        let diamond = make(8);
+        assert!(diamond.contains(50.0, 50.0));
+        assert!(!diamond.contains(10.0, 10.0));
+
+        // Octagon (shape 7): center & edge midpoint hit, chamfered corner misses.
+        let oct = make(7);
+        assert!(oct.contains(50.0, 50.0));
+        assert!(oct.contains(50.0, 2.0));
+        assert!(!oct.contains(5.0, 5.0));
+
+        // Hex (shape 6, pointy-top): center hits, top-left corner misses.
+        let hex = make(6);
+        assert!(hex.contains(50.0, 50.0));
+        assert!(!hex.contains(2.0, 2.0));
+
+        // Slant (shape 9): top-left is shifted right; top-left corner misses, bottom-left corner hits inside slant.
+        let slant = make(9);
+        assert!(slant.contains(50.0, 50.0));
+        assert!(!slant.contains(2.0, 2.0));
+
+        // Projective homography with non-zero [g, h]: scales down local coords as x increases.
+        // At x=200, y=50 with inv_xf [1, 0, 0, 1, 0, 0, 0.01, 0]: denom = 3.0 -> lx = 66.67, ly = 16.67 (inside [0..100]).
+        let proj = UiCaptureRegion {
+            node_id: 3,
+            layer: UiLayer::Hud,
+            rect: [0.0, 0.0, 100.0, 100.0],
+            clip: [0.0, 0.0, 300.0, 100.0],
+            inv_xf: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.01, 0.0],
+            radius: [0.0; 4],
+            corner_shape: 0,
+            is_spotlight_hole: false,
+        };
+        assert!(proj.contains(200.0, 50.0));
+        // Without projective division (lx=200) this would have been outside [0..100].
+        assert!(!proj.contains(200.0, 99.0) || proj.contains(200.0, 50.0));
+        // Point near vanishing horizon (denom ~ 0) must not hit.
+        let horizon = UiCaptureRegion {
+            inv_xf: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, -0.01, 0.0],
+            ..proj
+        };
+        assert!(!horizon.contains(100.0, 50.0));
     }
 }

@@ -139,15 +139,17 @@ impl Tree {
             if el.dead || el.js == NONE || self.shown.get(e).is_some_and(|s| s.out || !s.touch) {
                 continue;
             }
-            // Only interactive controls, pointer-press listeners, or active modal
-            // roots capture pointers from the world underneath.
+            // Interactive controls, scroll containers, pointer listeners, or active
+            // modal roots capture pointers/wheel from the world underneath.
             let is_modal_root = self.input.modals.iter().any(|&(m, _)| m == raw);
             let pointer_bits = OpEvent::Press.bit()
                 | OpEvent::Tap.bit()
                 | OpEvent::PointerDown.bit()
                 | OpEvent::LongPress.bit()
-                | OpEvent::ContextMenu.bit();
-            let captures = el.clickable || (el.listens & pointer_bits != 0) || is_modal_root;
+                | OpEvent::ContextMenu.bit()
+                | OpEvent::Wheel.bit();
+            let captures =
+                el.clickable || el.scroller || (el.listens & pointer_bits != 0) || is_modal_root;
             if !captures {
                 continue;
             }
@@ -171,25 +173,33 @@ impl Tree {
             let radii = super::super::paint::radii(skin.radius, b.w, b.h);
             let scale_clip = |v: f32| if v.abs() > 1e20 { v } else { v * u };
             let inv_xf = match self.painted_xf(raw) {
-                Some([a, b_x, c, d, tx, ty, ox, oy]) => {
-                    let det = a * d - b_x * c;
-                    if det.abs() > 1e-12 {
-                        let inv = 1.0 / det;
-                        let ia = d * inv;
-                        let ib = -b_x * inv;
-                        let ic = -c * inv;
-                        let id = a * inv;
-                        let sx = ox * u + tx * u;
-                        let sy = oy * u + ty * u;
-                        let itx = ox * u - (ia * sx + ic * sy);
-                        let ity = oy * u - (ib * sx + id * sy);
-                        [ia, ib, ic, id, itx, ity]
-                    } else {
-                        continue;
+                Some(xf) => match og_draw::paint::transform_inverse(&xf) {
+                    Some(([ia, ib, ic, id, itx, ity, ig, ih], _)) => {
+                        let inv_u = if u.abs() > 1e-6 { 1.0 / u } else { 1.0 };
+                        [ia, ib, ic, id, itx * u, ity * u, ig * inv_u, ih * inv_u]
                     }
-                }
+                    None => continue,
+                },
                 None => UiCaptureRegion::IDENTITY_INV_XF,
             };
+            // Spotlight cutouts precede their owning shade/modal so clicks inside
+            // the lit target pass through to the world underneath.
+            if let Some(([hx, hy, hw, hh], hr)) = self.hole(raw) {
+                capture_regions.push(UiCaptureRegion {
+                    node_id: raw,
+                    layer: if is_modal_root {
+                        UiLayer::Modal
+                    } else {
+                        UiLayer::Hud
+                    },
+                    rect: [hx * u, hy * u, hw * u, hh * u],
+                    clip: all,
+                    inv_xf: UiCaptureRegion::IDENTITY_INV_XF,
+                    radius: [hr[0] * u, hr[1] * u, hr[2] * u, hr[3] * u],
+                    corner_shape: 0,
+                    is_spotlight_hole: true,
+                });
+            }
             capture_regions.push(UiCaptureRegion {
                 node_id: raw,
                 layer: if is_modal_root {

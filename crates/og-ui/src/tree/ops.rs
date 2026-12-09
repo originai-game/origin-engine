@@ -935,7 +935,7 @@ impl Tree {
                         }
                         // `name`: what `anchor` and `spotlight` find it by.
                         "name" => {
-                            self.input.per[e as usize].name = value.trim().into();
+                            self.set_el_name(e, value.trim());
                             self.paint = true;
                         }
                         // `spotlight`: the named node its ground lights.

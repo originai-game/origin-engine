@@ -113,17 +113,29 @@ fn due(rooms: &mut Rooms, to: &mut PeerConn, lossy: bool) -> Option<Instant> {
     Some(to.last_due)
 }
 
-/// Hands `frame` to `to` as the shaping says.
+/// Hands `frame` to `to` as the shaping says. Reliable frames never silently
+/// drop on a full outbound buffer: if a slow peer overflows `MAX_OUTBOUND_PER_PEER`,
+/// the peer is removed so its writer closes the connection cleanly instead of
+/// breaking lockstep's reliable-ordered channel invariant.
 fn post(rooms: &mut Rooms, to: u32, room: &str, frame: String, lossy: bool) {
     let mut conn = match rooms.rooms.get_mut(room).and_then(|r| r.peers.remove(&to)) {
         Some(c) => c,
         None => return,
     };
+    let mut keep = true;
     if let Some(at) = due(rooms, &mut conn, lossy) {
         rooms.seq += 1;
-        let _ = conn.tx.try_send((at, rooms.seq, frame));
+        match conn.tx.try_send((at, rooms.seq, frame)) {
+            Ok(()) => {}
+            Err(std::sync::mpsc::TrySendError::Full(_)) if lossy => {}
+            Err(_) => {
+                // Disconnected or slow reliable peer overflowed: drop `conn`
+                // (closing its writer channel) instead of silently dropping a reliable frame.
+                keep = false;
+            }
+        }
     }
-    if let Some(r) = rooms.rooms.get_mut(room) {
+    if keep && let Some(r) = rooms.rooms.get_mut(room) {
         r.peers.insert(to, conn);
     }
 }

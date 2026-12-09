@@ -6,6 +6,7 @@
 
 import type { AnyColumnSpec, ColumnKind, DatabaseDef, TableDef } from "../../server-schema.ts";
 import { ServerError } from "../error.ts";
+import { buildKeysetCursorSql } from "./cursor.ts";
 import {
   type ColumnSnapshot,
   type DatabaseSnapshot,
@@ -208,33 +209,9 @@ export class PostgresStorageDriver implements StorageDriver {
         const orderCols = query.fields.includes(pk) ? [...query.fields] : [...query.fields, pk];
         if (query.cursor !== null) {
           const cursorVals = decodeCursor(query.cursor, orderCols.length);
-          const cmp = query.order === "asc" ? ">" : "<";
-          if (cursorVals.every((v) => v !== null)) {
-            const lhs = `(${orderCols.map(qIdent).join(", ")})`;
-            const rhs = `(${cursorVals.map((v) => addParam(v)).join(", ")})`;
-            where.push(`${lhs} ${cmp} ${rhs}`);
-          } else {
-            const branches: string[] = [];
-            for (let i = 0; i < orderCols.length; i++) {
-              const parts: string[] = [];
-              for (let j = 0; j < i; j++) {
-                const vj = cursorVals[j]!;
-                if (vj === null) parts.push(`${qIdent(orderCols[j]!)} IS NULL`);
-                else parts.push(`${qIdent(orderCols[j]!)} = ${addParam(vj)}`);
-              }
-              const vi = cursorVals[i]!;
-              if (vi === null) {
-                if (query.order === "desc") parts.push(`${qIdent(orderCols[i]!)} IS NOT NULL`);
-                else continue;
-              } else {
-                parts.push(`${qIdent(orderCols[i]!)} ${cmp} ${addParam(vi)}`);
-              }
-              branches.push(`(${parts.join(" AND ")})`);
-            }
-            where.push(branches.length > 0 ? `(${branches.join(" OR ")})` : "FALSE");
-          }
+          where.push(buildKeysetCursorSql(orderCols, cursorVals, query.order, qIdent, addParam, "FALSE"));
         }
-        const dir = query.order === "desc" ? "DESC" : "ASC";
+        const dir = query.order === "desc" ? "DESC NULLS LAST" : "ASC NULLS FIRST";
         const whereSql = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
         const orderSql = orderCols.map((c) => `${qIdent(c)} ${dir}`).join(", ");
         const limitParam = addParam(query.limit + 1);
@@ -325,10 +302,10 @@ export class PostgresStorageDriver implements StorageDriver {
         return rows.length > 0;
       },
 
-      async idempotencyGet(playerId, key) {
+      async idempotencyGet(playerId, key, nowMs = Date.now()) {
         const rows = await tx.unsafe(
-          `SELECT "payload" FROM "_og_idempotency" WHERE "player_id" = $1 AND "key" = $2 LIMIT 1`,
-          [playerId, key],
+          `SELECT "payload" FROM "_og_idempotency" WHERE "player_id" = $1 AND "key" = $2 AND "expires_at" > $3 LIMIT 1`,
+          [playerId, key, Math.floor(nowMs)],
         );
         const raw = rows[0]?.["payload"];
         return raw instanceof Uint8Array ? new Uint8Array(raw) : null;

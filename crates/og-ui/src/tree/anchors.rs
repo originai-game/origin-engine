@@ -1042,15 +1042,55 @@ impl Tree {
         }
     }
 
-    /// The live node `name` names: the last made of those that carry it.
+    /// Updates element `e`'s `name` prop and keeps `named_els` in sync for O(1) lookup.
+    pub(super) fn set_el_name(&mut self, e: u32, next: &str) {
+        let prev = self.input.per.get(e as usize).map(|p| p.name.clone());
+        if prev.as_deref() == Some(next) {
+            return;
+        }
+        if let Some(old) = prev
+            && !old.is_empty()
+            && let Some(list) = self.named_els.get_mut(&old)
+        {
+            list.retain(|&id| id != e);
+            if list.is_empty() {
+                self.named_els.remove(&old);
+            }
+        }
+        if let Some(per) = self.input.per.get_mut(e as usize) {
+            per.name = next.into();
+        }
+        if !next.is_empty() {
+            let list = self.named_els.entry(next.into()).or_default();
+            if let Err(pos) = list.binary_search(&e) {
+                list.insert(pos, e);
+            }
+        }
+    }
+
+    /// Removes `e` from `named_els` when `e` is freed.
+    pub(super) fn clear_el_name(&mut self, e: u32) {
+        if let Some(old) = self.input.per.get(e as usize).map(|p| p.name.clone())
+            && !old.is_empty()
+            && let Some(list) = self.named_els.get_mut(&old)
+        {
+            list.retain(|&id| id != e);
+            if list.is_empty() {
+                self.named_els.remove(&old);
+            }
+        }
+    }
+
+    /// The live node `name` names: the last made of those that carry it (`O(1)`).
     pub(super) fn named(&self, name: &str) -> Option<u32> {
         if name.is_empty() {
             return None;
         }
-        (0..self.els.len().min(self.input.per.len()))
+        let list = self.named_els.get(name)?;
+        list.iter()
             .rev()
-            .find(|&e| !self.els[e].dead && *self.input.per[e].name == *name)
-            .map(|e| e as u32)
+            .copied()
+            .find(|&e| self.els.get(e as usize).is_some_and(|el| !el.dead))
     }
 
     /// `e`'s transformed screen-space bounding box `[x, y, w, h]`, composing

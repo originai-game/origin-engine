@@ -10,6 +10,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { AnyColumnSpec, ColumnKind, DatabaseDef, TableDef } from "../../server-schema.ts";
 import { ServerError } from "../error.ts";
+import { buildKeysetCursorSql } from "./cursor.ts";
 import {
   type ColumnSnapshot,
   type DatabaseSnapshot,
@@ -139,44 +140,6 @@ function opSql(op: "eq" | "gt" | "gte" | "lt" | "lte"): string {
   }
 }
 
-function cursorTupleCondition(
-  columns: readonly string[],
-  values: readonly (string | number | boolean | null)[],
-  order: "asc" | "desc",
-  params: unknown[],
-): string {
-  const cmp = order === "asc" ? ">" : "<";
-  if (values.every((v) => v !== null)) {
-    const lhs = `(${columns.map(qIdent).join(", ")})`;
-    const rhs = `(${columns.map(() => "?").join(", ")})`;
-    for (const v of values) params.push(typeof v === "boolean" ? (v ? 1 : 0) : v);
-    return `${lhs} ${cmp} ${rhs}`;
-  }
-  // NULL-safe lexicographic expansion (SQLite orders NULLs first in ASC).
-  const branches: string[] = [];
-  for (let i = 0; i < columns.length; i++) {
-    const parts: string[] = [];
-    for (let j = 0; j < i; j++) {
-      const vj = values[j]!;
-      if (vj === null) parts.push(`${qIdent(columns[j]!)} IS NULL`);
-      else {
-        parts.push(`${qIdent(columns[j]!)} = ?`);
-        params.push(typeof vj === "boolean" ? (vj ? 1 : 0) : vj);
-      }
-    }
-    const vi = values[i]!;
-    if (vi === null) {
-      if (order === "asc") parts.push(`${qIdent(columns[i]!)} IS NOT NULL`);
-      else continue;
-    } else {
-      parts.push(`${qIdent(columns[i]!)} ${cmp} ?`);
-      params.push(typeof vi === "boolean" ? (vi ? 1 : 0) : vi);
-    }
-    branches.push(`(${parts.join(" AND ")})`);
-  }
-  return branches.length > 0 ? `(${branches.join(" OR ")})` : "0";
-}
-
 function createTableSql(table: TableSnapshot): string {
   const cols = table.columns.map(columnSql).join(", ");
   return `CREATE TABLE IF NOT EXISTS ${qIdent(table.name)} (${cols})`;
@@ -297,9 +260,21 @@ export class SqliteStorageDriver implements StorageDriver {
         const orderCols = query.fields.includes(pk) ? [...query.fields] : [...query.fields, pk];
         if (query.cursor !== null) {
           const cursorVals = decodeCursor(query.cursor, orderCols.length);
-          where.push(cursorTupleCondition(orderCols, cursorVals, query.order, params));
+          where.push(
+            buildKeysetCursorSql(
+              orderCols,
+              cursorVals,
+              query.order,
+              qIdent,
+              (v) => {
+                params.push(typeof v === "boolean" ? (v ? 1 : 0) : v);
+                return "?";
+              },
+              "0",
+            ),
+          );
         }
-        const dir = query.order === "desc" ? "DESC" : "ASC";
+        const dir = query.order === "desc" ? "DESC NULLS LAST" : "ASC NULLS FIRST";
         const whereSql = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
         const orderSql = orderCols.map((c) => `${qIdent(c)} ${dir}`).join(", ");
         const sql = `SELECT * FROM ${qIdent(tableName)} ${whereSql} ORDER BY ${orderSql} LIMIT ?`;
@@ -387,10 +362,10 @@ export class SqliteStorageDriver implements StorageDriver {
         return res.changes > 0;
       },
 
-      async idempotencyGet(playerId, key) {
+      async idempotencyGet(playerId, key, nowMs = Date.now()) {
         const row = conn
-          .query(`SELECT "payload" FROM "_og_idempotency" WHERE "player_id" = ? AND "key" = ? LIMIT 1`)
-          .get(playerId, key);
+          .query(`SELECT "payload" FROM "_og_idempotency" WHERE "player_id" = ? AND "key" = ? AND "expires_at" > ? LIMIT 1`)
+          .get(playerId, key, Math.floor(nowMs));
         if (!row) return null;
         const raw = row["payload"];
         return raw instanceof Uint8Array ? new Uint8Array(raw) : null;

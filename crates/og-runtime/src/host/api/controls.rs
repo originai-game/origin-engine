@@ -750,16 +750,17 @@ pub(crate) fn camera_of(cam: &record::Camera, w: f32, h: f32) -> og_ui::view::Wo
 fn camera_view_proj(cam: &record::Camera, w: f32, h: f32) -> glam::Mat4 {
     let view = glam::Mat4::from_rotation_translation(cam.quaternion, cam.position).inverse();
     let (near, far) = (cam.near, cam.far);
-    let zoom = cam.zoom.max(0.01);
+    let aspect = (w / h).max(1e-4);
+    let zoom = crate::present::camera_presentation::viewport_fit_zoom(cam, aspect);
     let proj = if cam.orthographic {
         let half_h = cam.height / 2.0 / zoom;
-        og_core::math::orthographic(half_h * w / h, half_h, near, far)
-    } else if let Some(projection) = crate::present::lens::projection(cam, w / h) {
-        projection.matrix(w / h, near, far)
+        og_core::math::orthographic(half_h * aspect, half_h, near, far)
+    } else if let Some(projection) = crate::present::lens::projection(cam, aspect) {
+        projection.matrix(aspect, near, far)
     } else {
         // three.js zoom scales the focal length.
         let (s, c) = og_core::math::sin_cos(cam.fov.to_radians() / 2.0);
-        og_core::math::perspective_focal(c / s * zoom, w / h, near, far)
+        og_core::math::perspective_focal(c / s * zoom, aspect, near, far)
     };
     proj * view
 }
@@ -798,4 +799,36 @@ pub fn og_camera_screen_to_ray(world: u32, x: f64, y: f64) -> crate::host::wire:
         origin: glam::Vec3::ZERO,
         direction: og_core::facing::CAMERA_FORWARD,
     })
+}
+
+#[cfg(test)]
+mod camera_viewport_fit_tests {
+    use super::*;
+    use crate::host::wire::ViewportFit;
+
+    #[test]
+    fn camera_view_proj_applies_viewport_fit_keep4by3_on_portrait_viewport() {
+        let mut cam = record::Camera {
+            position: glam::Vec3::new(0.0, 0.0, 10.0),
+            zoom: 1.0,
+            fov: 50.0,
+            near: 0.1,
+            far: 100.0,
+            viewport_fit: ViewportFit::None,
+            ..Default::default()
+        };
+        let vp_none = camera_view_proj(&cam, 400.0, 800.0);
+
+        cam.viewport_fit = ViewportFit::Keep4By3;
+        let vp_fit = camera_view_proj(&cam, 400.0, 800.0);
+
+        // Portrait 400x800 (aspect 0.5 < 4/3) must zoom out compared to ViewportFit::None.
+        let p = glam::Vec4::new(2.0, 0.0, 0.0, 1.0);
+        let ndc_none = vp_none * p;
+        let ndc_fit = vp_fit * p;
+        assert!(
+            (ndc_fit.x / ndc_fit.w).abs() < (ndc_none.x / ndc_none.w).abs(),
+            "Keep4By3 should widen FOV / lower zoom on narrow portrait viewport"
+        );
+    }
 }

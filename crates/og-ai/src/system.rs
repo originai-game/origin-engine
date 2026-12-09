@@ -577,6 +577,7 @@ fn run(
         st.seen_tick.clear();
         st.heard_tick.clear();
         st.threats.clear();
+        st.squads.clear();
         return Ok(());
     }
     let alive: std::collections::BTreeSet<u64> =
@@ -586,6 +587,16 @@ fn run(
     st.seen_tick.retain(|k, _| alive.contains(k));
     st.heard_tick.retain(|k, _| alive.contains(k));
     st.threats.retain(|k, _| alive.contains(k));
+    for squad in st.squads.squads.values_mut() {
+        squad.retain(|_, v| match *v {
+            Value::Entity(id) => {
+                let e = Entity::from_bits(id);
+                e.generation() == 0 || ctx.is_alive(e)
+            }
+            _ => true,
+        });
+    }
+    st.squads.squads.retain(|_, squad| !squad.is_empty());
     for table in st.threats.values_mut() {
         table.retain_targets(|te| {
             let e = Entity::from_bits(te);

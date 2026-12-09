@@ -705,7 +705,7 @@ impl DebrisLayer {
                                 binding: 0,
                                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                                     buffer: &gpu.params,
-                                    offset: 0,
+                                    offset: slot,
                                     size: wgpu::BufferSize::new(
                                         std::mem::size_of::<ParamsGpu>() as u64
                                     ),

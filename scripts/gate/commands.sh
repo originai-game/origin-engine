@@ -103,6 +103,10 @@ step_wasm_check() {
       og_say "wasm check: og-render + og-tests-web + og-jsx-wasm + og-ui-preview ($WASM_TRIPLE, profile $profile)"
       cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p og-render -p og-tests-web -p og-jsx-wasm -p og-ui-preview --lib || return 1 ;;
   esac
+  if rustup target list --installed 2>/dev/null | grep -qx wasm32-wasip1; then
+    og_say "wasm check: og-video-wasm (wasm32-wasip1, profile $profile)"
+    cargo check --locked --profile "$profile" --target wasm32-wasip1 -p og-video-wasm --lib || return 1
+  fi
 }
 
 # OG_WASM_VARIANTS picks the modules beside the development one, which every

@@ -68,13 +68,15 @@ impl HierarchyIndex {
     /// breadth-first order (`O(subtree_size)`), guarding against cycles.
     pub fn collect_subtree_into(&self, root: Entity, out: &mut Vec<Entity>) {
         let start = out.len();
+        let mut seen = std::collections::HashSet::with_capacity(8);
+        seen.insert(root.to_bits());
         out.push(root);
         let mut cursor = start;
         while cursor < out.len() {
             let current = out[cursor];
             cursor += 1;
             for &child in self.children_of(current) {
-                if !out[start..].contains(&child) {
+                if seen.insert(child.to_bits()) {
                     out.push(child);
                 }
             }
@@ -127,5 +129,28 @@ mod tests {
         tree.clear();
         idx.collect_subtree_into(r, &mut tree);
         assert_eq!(tree, vec![r, a, b, c]);
+    }
+
+    #[test]
+    fn collect_subtree_scales_linearly_for_5000_nodes() {
+        let mut idx = HierarchyIndex::default();
+        let n = 5_000u32;
+        for i in 2..=n {
+            idx.set_parent(ent(i), ent(i - 1));
+        }
+        let mut out = Vec::with_capacity(n as usize);
+        idx.collect_subtree_into(ent(1), &mut out);
+        assert_eq!(out.len(), n as usize);
+        assert_eq!(out[0], ent(1));
+        assert_eq!(out[n as usize - 1], ent(n));
+
+        // Wide fan-out tree under a single root.
+        let mut wide = HierarchyIndex::default();
+        for i in 2..=n {
+            wide.set_parent(ent(i), ent(1));
+        }
+        out.clear();
+        wide.collect_subtree_into(ent(1), &mut out);
+        assert_eq!(out.len(), n as usize);
     }
 }

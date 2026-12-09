@@ -204,11 +204,12 @@ export class ServerAuthenticator {
     }
 
     const nowSec = Math.floor(this.#nowMs() / 1000);
+    const CLOCK_SKEW_S = 30;
     const exp = payload["exp"];
     if (typeof exp !== "number" || !Number.isFinite(exp)) {
       throw new ServerError("unauthorized", "token missing valid numeric exp claim");
     }
-    if (exp < nowSec) {
+    if (exp + CLOCK_SKEW_S < nowSec) {
       throw new ServerError("unauthorized", "token expired");
     }
     const nbf = payload["nbf"];
@@ -216,12 +217,18 @@ export class ServerAuthenticator {
       if (typeof nbf !== "number" || !Number.isFinite(nbf)) {
         throw new ServerError("unauthorized", "token has invalid nbf claim");
       }
-      if (nbf > nowSec) {
+      if (nbf - CLOCK_SKEW_S > nowSec) {
         throw new ServerError("unauthorized", "token not yet valid");
       }
     }
-    if (this.#audience !== undefined && payload["aud"] !== this.#audience) {
-      throw new ServerError("unauthorized", "token audience mismatch");
+    if (this.#audience !== undefined) {
+      const aud = payload["aud"];
+      const audMatch = typeof aud === "string"
+        ? aud === this.#audience
+        : Array.isArray(aud) && aud.some((a) => a === this.#audience);
+      if (!audMatch) {
+        throw new ServerError("unauthorized", "token audience mismatch");
+      }
     }
     if (this.#issuer !== undefined && payload["iss"] !== this.#issuer) {
       throw new ServerError("unauthorized", "token issuer mismatch");
@@ -247,6 +254,8 @@ export class ServerAuthenticator {
           algo = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
         } else if (header.alg === "ES256" && jwk.kty === "EC") {
           algo = { name: "ECDSA", namedCurve: "P-256", hash: "SHA-256" };
+        } else if (header.alg === "EdDSA" && jwk.kty === "OKP" && jwk.crv === "Ed25519") {
+          algo = { name: "Ed25519" };
         } else {
           continue;
         }

@@ -493,6 +493,7 @@ impl Tree {
         }
         self.forget_el(e, self.els[e as usize].node);
         self.set_parent(e, NONE, None);
+        self.clear_el_name(e);
         let el = &mut self.els[e as usize];
         el.dead = true;
         if el.record.fixed {

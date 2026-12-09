@@ -350,7 +350,7 @@ export interface StorageTxOps {
   update(tableName: string, id: string | number, patch: Record<string, unknown>): Promise<Record<string, unknown>>;
   upsert(tableName: string, row: Record<string, unknown>): Promise<Record<string, unknown>>;
   delete(tableName: string, id: string | number): Promise<boolean>;
-  idempotencyGet(playerId: string, key: string): Promise<Uint8Array | null>;
+  idempotencyGet(playerId: string, key: string, nowMs?: number): Promise<Uint8Array | null>;
   idempotencySet(playerId: string, key: string, payload: Uint8Array, expiresAt: number): Promise<void>;
 }
 

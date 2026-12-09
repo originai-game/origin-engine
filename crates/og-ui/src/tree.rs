@@ -378,6 +378,8 @@ pub struct Tree {
     /// Each scroller's [`Tree::scroll_bounds`], by element, as of the
     /// arena revision it was found at; cleared by each op batch.
     scroll_bounds_memo: std::cell::RefCell<rustc_hash::FxHashMap<u32, ScrollBounds>>,
+    /// O(1) index from element `name` prop to live element indices (sorted ascending).
+    named_els: rustc_hash::FxHashMap<Box<str>, Vec<u32>>,
 }
 
 /// What an element passes down in a frame, as motion shows it: its
@@ -648,6 +650,7 @@ impl Tree {
             effects: Default::default(),
             tone_colors: Default::default(),
             scroll_bounds_memo: Default::default(),
+            named_els: Default::default(),
             missing: Vec::new(),
             warnings: Vec::new(),
             warned_layers: Vec::new(),

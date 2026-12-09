@@ -52,7 +52,13 @@ fn read_value(r: &mut ByteReader<'_>) -> Result<Value> {
         0 => Value::Num(r.f64()?),
         1 => Value::Bool(r.bool()?),
         2 => Value::Vec(r.vec3()?),
-        _ => Value::Entity(r.u64()?),
+        3 => Value::Entity(r.u64()?),
+        tag => {
+            return Err(og_core::Error::new(
+                og_core::ErrorKind::Parse,
+                format!("og-ai: invalid blackboard value tag {tag}"),
+            ));
+        }
     })
 }
 
@@ -365,6 +371,13 @@ impl StateBlock for AiBlock {
         for n in &mut st.noises {
             n.position = s.moved(n.position);
         }
+        for squad in st.squads.squads.values_mut() {
+            for val in squad.values_mut() {
+                if let Value::Vec(v) = val {
+                    *v = s.moved(*v);
+                }
+            }
+        }
         st.origin = s.moved(st.origin);
     }
 
@@ -482,5 +495,44 @@ impl StateBlock for AiBlock {
         out.global
             .push(("origin".to_owned(), Field::of(&s.origin.to_array())));
         Ok(BlockForm::Entities(out))
+    }
+}
+
+#[cfg(test)]
+mod wave6_tests {
+    use super::*;
+
+    #[test]
+    fn read_value_rejects_unknown_tag() {
+        let bad = [4u8, 0, 0, 0, 0, 0, 0, 0, 0];
+        let mut r = ByteReader::new(&bad, "test");
+        let err = read_value(&mut r).expect_err("tag 4 must return format error");
+        assert!(err.to_string().contains("invalid blackboard value tag 4"));
+    }
+
+    #[test]
+    fn ai_block_shift_moves_squad_blackboard_vec_values() {
+        let sys = AiSystem {
+            behaviours: Default::default(),
+            state: Arc::new(Mutex::new(State::default())),
+        };
+        {
+            let mut st = lock(&sys.state);
+            st.squads.set(
+                7,
+                "rally".to_owned(),
+                Value::Vec(Vec3::new(100.0, 5.0, -20.0)),
+            );
+            st.squads.set(7, "count".to_owned(), Value::Num(3.0));
+        }
+        let mut block = AiBlock(sys.clone());
+        let shift = og_ecs::Shift::new(og_core::math::DVec3::new(-50.0, 0.0, 20.0), Vec::new());
+        block.shift(&shift);
+        let st = lock(&sys.state);
+        assert_eq!(
+            st.squads.get(7, "rally"),
+            Some(Value::Vec(Vec3::new(50.0, 5.0, 0.0)))
+        );
+        assert_eq!(st.squads.get(7, "count"), Some(Value::Num(3.0)));
     }
 }
