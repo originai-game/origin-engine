@@ -9,7 +9,6 @@
     "src/ui/controls/*.tsx",
     "src/ui/layout/*.tsx",
     "tests/fixtures/*/assets/ui/*.tsx",
-    "../../showcase/*/assets/ui/*.tsx",
     "../create/template/src/**/*.ts",
     "../../tests/fixtures/*/src/**/*.ts",
     "tests/fixtures/*/src/**/*.ts"
