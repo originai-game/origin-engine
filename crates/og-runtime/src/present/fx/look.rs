@@ -228,16 +228,12 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
             .or_else(|| {
                 // Without the resource, the profile's default (realistic 3D:
                 // screen and probe GI), whatever look is applied.
-                let layout = layouts.global_illumination.as_ref()?;
-                let profile = if fx.realistic {
-                    og_physics::PROFILE_3D
-                } else {
-                    og_physics::PROFILE_2D
-                };
-                let v = crate::engine::initial(profile, &layout.schema)?;
-                layout
-                    .read::<record::GlobalIllumination>(&layout.encode(None, Some(&v)).ok()?)
-                    .ok()
+                fx.realistic.then_some(record::GlobalIllumination {
+                    enabled: true,
+                    intensity: 1.0,
+                    spacing: 1.0,
+                    allowed: true,
+                })
             });
     if let Some(g) = gi
         && g.enabled

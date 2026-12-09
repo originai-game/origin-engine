@@ -666,7 +666,9 @@ pub(crate) fn build(
         .into_iter()
         .map(|r| r.id)
         .collect();
-        let bindings = super::author::bindings(root, &project, sources)?;
+        let source_index = crate::cook::source_index::Index::open(root, &project)
+            .map_err(|e| CookError(e.to_string()))?;
+        let bindings = super::author::bindings(root, &project, &source_index, sources)?;
         for value in &mut values {
             if let Some(output) = bindings.get(value) {
                 *value = output.asset.clone();

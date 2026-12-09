@@ -4,13 +4,16 @@
 //! any dynamic construct (functions, helper imports, `input.*`, `rng`, typed
 //! arrays, binary ops, spread, etc.) returns `None` and falls back to QuickJS.
 
+#[cfg(test)]
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, ArrayExpressionElement, BindingPattern, Declaration, ExportDefaultDeclarationKind,
     Expression, ImportDeclarationSpecifier, ImportOrExportKind, ObjectPropertyKind, PropertyKey,
     Statement, UnaryOperator, VariableDeclarationKind,
 };
+#[cfg(test)]
 use oxc_parser::Parser;
+#[cfg(test)]
 use oxc_span::SourceType;
 use serde_json::{Map, Number, Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,8 +29,9 @@ struct Env<'a> {
     valid_kinds: &'a [&'a str],
 }
 
-/// Attempts to evaluate a self-contained declarative TS module statically.
+/// Attempts to evaluate a self-contained declarative TS module statically from source text.
 /// Returns `None` if anything requires full JS execution in QuickJS.
+#[cfg(test)]
 pub(super) fn try_eval(source: &str, path: &str, valid_kinds: &[&str]) -> Option<Json> {
     let allocator = Allocator::default();
     let source_type = SourceType::from_path(path).ok()?;
@@ -35,6 +39,15 @@ pub(super) fn try_eval(source: &str, path: &str, valid_kinds: &[&str]) -> Option
     if !parsed.diagnostics.is_empty() {
         return None;
     }
+    try_eval_program(&parsed.program, valid_kinds)
+}
+
+/// Attempts to evaluate an already-parsed OXC `Program` statically without a second parse
+/// or `SemanticBuilder`/`Transformer`/`Codegen` pass.
+pub(super) fn try_eval_program(
+    program: &oxc_ast::ast::Program<'_>,
+    valid_kinds: &[&str],
+) -> Option<Json> {
     let mut env = Env {
         file_bindings: BTreeSet::new(),
         ref_bindings: BTreeSet::new(),
@@ -45,7 +58,7 @@ pub(super) fn try_eval(source: &str, path: &str, valid_kinds: &[&str]) -> Option
     };
     let mut exported: Option<Json> = None;
 
-    for stmt in &parsed.program.body {
+    for stmt in &program.body {
         match stmt {
             Statement::ImportDeclaration(decl) => {
                 if decl.import_kind == ImportOrExportKind::Type {

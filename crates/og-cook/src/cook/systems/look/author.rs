@@ -112,8 +112,8 @@ pub(crate) struct Prepared {
 pub(crate) fn project(
     root: &Path,
     project: &source_project::Project,
+    index: &source_index::Index,
 ) -> Result<Prepared, CookError> {
-    let index = source_index::Index::open(root, project).map_err(|e| CookError(e.to_string()))?;
     let mut evaluator = source_content::Evaluator::default();
     let mut content = BTreeMap::new();
     let mut patches = BTreeMap::new();

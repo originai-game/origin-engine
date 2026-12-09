@@ -98,9 +98,12 @@ fn resource_packed(eng: &Engine, name: &str) -> Result<(Layout, Vec<u8>), String
 }
 
 pub fn og_world_resource(world: u32, res: String) -> Result<wire::WireValue, String> {
-    engine(world)
-        .and_then(|eng| resource_value(&eng, &res))
-        .map(Into::into)
+    let eng = engine(world)?;
+    if res == Time::NAME || res == Rng::NAME {
+        return resource_value(&eng, &res).map(Into::into);
+    }
+    let (layout, bytes) = resource_packed(&eng, &res)?;
+    layout.read::<wire::WireValue>(&bytes)
 }
 
 pub(super) fn event_layout(eng: &Engine, name: &str) -> Result<(Layout, og_ecs::SchemaId), String> {

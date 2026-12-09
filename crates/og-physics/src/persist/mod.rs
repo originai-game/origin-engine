@@ -10,7 +10,7 @@ pub(crate) mod rollback;
 use super::*;
 #[cfg(feature = "dim3")]
 use ogph::OGPH_FLAG_HAS_HEIGHTFIELD;
-use ogph::{OgphPayload, decode_ogph, encode_ogph};
+use ogph::{decode_ogph, encode_ogph};
 
 pub(super) use og_physics_data::codec;
 pub(crate) use og_physics_data::encode;
@@ -75,47 +75,35 @@ impl StateBlock for PhysicsState {
         let mut buf = Vec::new();
         {
             let shared = lock(&self.0);
-            let pushes = shared.pushes.clone();
-            let mut saved_profile: Option<(u8, OgphPayload)> = None;
+            let pushes = &shared.pushes;
+            let mut wrote = false;
 
             #[cfg(feature = "dim3")]
             if let Some(sim) = shared.sim3.as_deref() {
                 let (asset_shapes, sim_bytes) = dim3::save(&lock(sim))?;
-                saved_profile = Some((
+                encode_ogph(
+                    &mut buf,
                     PROFILE_3D as u8,
-                    OgphPayload {
-                        pushes: pushes.clone(),
-                        asset_shapes,
-                        sim_bytes,
-                    },
-                ));
+                    pushes,
+                    &asset_shapes,
+                    &sim_bytes,
+                )?;
+                wrote = true;
             }
             #[cfg(feature = "dim2")]
-            if saved_profile.is_none()
-                && let Some(sim) = shared.sim2.as_deref()
-            {
+            if !wrote && let Some(sim) = shared.sim2.as_deref() {
                 let (asset_shapes, sim_bytes) = dim2::save(&lock(sim))?;
-                saved_profile = Some((
+                encode_ogph(
+                    &mut buf,
                     PROFILE_2D as u8,
-                    OgphPayload {
-                        pushes: pushes.clone(),
-                        asset_shapes,
-                        sim_bytes,
-                    },
-                ));
+                    pushes,
+                    &asset_shapes,
+                    &sim_bytes,
+                )?;
+                wrote = true;
             }
-            if saved_profile.is_none() && !pushes.is_empty() {
-                saved_profile = Some((
-                    0,
-                    OgphPayload {
-                        pushes,
-                        asset_shapes: Vec::new(),
-                        sim_bytes: Vec::new(),
-                    },
-                ));
-            }
-            if let Some((profile, payload)) = saved_profile {
-                encode_ogph(&mut buf, profile, &payload)?;
+            if !wrote && !pushes.is_empty() {
+                encode_ogph(&mut buf, 0, pushes, &[], &[])?;
             }
         }
         writer
@@ -132,17 +120,17 @@ impl StateBlock for PhysicsState {
             0 => Saved::Pushes(payload.pushes),
             #[cfg(feature = "dim3")]
             PROFILE_3D => {
-                let built = outside(|| dim3::load(&payload.sim_bytes, &mut lock(&self.0)))?;
+                let built = outside(|| dim3::load(payload.sim_bytes, &mut lock(&self.0)))?;
                 let has_hf = (header.flags & OGPH_FLAG_HAS_HEIGHTFIELD) != 0;
-                let source = has_hf.then_some(Restored {
-                    sim_bytes: payload.sim_bytes,
+                let source = has_hf.then(|| Restored {
+                    sim_bytes: payload.sim_bytes.to_vec(),
                     asset_shapes: payload.asset_shapes,
                 });
                 Saved::D3(Box::new(built), payload.pushes, source)
             }
             #[cfg(feature = "dim2")]
             PROFILE_2D => {
-                let sim = outside(|| dim2::load(&payload.sim_bytes, &mut lock(&self.0)))?;
+                let sim = outside(|| dim2::load(payload.sim_bytes, &mut lock(&self.0)))?;
                 Saved::D2(Box::new(sim), payload.pushes)
             }
             other => {

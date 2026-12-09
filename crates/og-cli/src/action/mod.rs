@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Optional-value CLI flag that accepts either a bare flag (`true`) or an
 /// explicit string path (e.g. `og cook --report [path]`).
@@ -273,7 +273,28 @@ pub trait ErasedAction: Sync {
     fn run_json(&self, ctx: &ProjectCtx, raw: Value) -> Result<ActionOutput<Value>, OgCliError>;
 }
 
-pub struct TypedAction<A: Action>(pub A);
+pub struct TypedAction<A: Action> {
+    action: A,
+    req_schema: OnceLock<Result<InputSchema<A::Req>, String>>,
+    resp_schema: OnceLock<Value>,
+}
+
+impl<A: Action> TypedAction<A> {
+    pub const fn new(action: A) -> Self {
+        Self {
+            action,
+            req_schema: OnceLock::new(),
+            resp_schema: OnceLock::new(),
+        }
+    }
+
+    fn req_schema(&self) -> Result<&InputSchema<A::Req>, &str> {
+        self.req_schema
+            .get_or_init(InputSchema::<A::Req>::new)
+            .as_ref()
+            .map_err(String::as_str)
+    }
+}
 
 impl<A: Action> ErasedAction for TypedAction<A> {
     fn name(&self) -> &'static str {
@@ -301,22 +322,27 @@ impl<A: Action> ErasedAction for TypedAction<A> {
         A::ACCEPTS_PASSTHROUGH
     }
     fn input_schema(&self) -> Value {
-        InputSchema::<A::Req>::new()
+        self.req_schema()
             .map(|s| s.document().clone())
             .unwrap_or_else(|_| serde_json::json!({ "type": "object" }))
     }
     fn output_schema(&self) -> Value {
-        InputSchema::<A::Resp>::new()
-            .map(|s| s.document().clone())
-            .unwrap_or_else(|_| serde_json::json!({ "type": "object" }))
+        self.resp_schema
+            .get_or_init(|| {
+                InputSchema::<A::Resp>::new()
+                    .map(|s| s.document().clone())
+                    .unwrap_or_else(|_| serde_json::json!({ "type": "object" }))
+            })
+            .clone()
     }
     fn run_json(&self, ctx: &ProjectCtx, raw: Value) -> Result<ActionOutput<Value>, OgCliError> {
-        let schema =
-            InputSchema::<A::Req>::new().map_err(|e| OgCliError::new("CLI_SCHEMA_ERROR", e))?;
+        let schema = self
+            .req_schema()
+            .map_err(|e| OgCliError::new("CLI_SCHEMA_ERROR", e))?;
         let req: A::Req = schema
             .decode(raw)
             .map_err(|e| OgCliError::new("CLI_INVALID_ARGS", e.to_string()))?;
-        let out = self.0.run(ctx, req)?;
+        let out = self.action.run(ctx, req)?;
         let mut data = serde_json::to_value(&out.data)
             .map_err(|e| OgCliError::new("CLI_SERIALIZE_ERROR", e.to_string()))?;
         if let Some(mask) = &ctx.fields {

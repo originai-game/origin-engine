@@ -80,8 +80,14 @@ pub fn read(root: &Path, file: &str) -> Result<(Program, Read), String> {
         .get(file)
         .ok_or_else(|| format!("{file}: not a content declaration"))?;
     let mut sources = Vec::new();
-    crate::cook::pipeline::author::models(root, &project, &mut sources, &mut Default::default())
-        .map_err(|e| e.to_string())?;
+    crate::cook::pipeline::author::models(
+        root,
+        &project,
+        &index,
+        &mut sources,
+        &mut Default::default(),
+    )
+    .map_err(|e| e.to_string())?;
     let prepared = sources
         .iter()
         .find(|s| &s.rel == id)

@@ -56,16 +56,22 @@ pub fn project_assets(
     root: &Path,
     project: &source_project::Project,
 ) -> Result<BTreeMap<String, source_content::Output>, CookError> {
-    bindings(root, project, &scan::scan(&root.join("assets"))?.sources)
+    let index = source_index::Index::open(root, project).map_err(|e| CookError(e.to_string()))?;
+    bindings(
+        root,
+        project,
+        &index,
+        &scan::scan(&root.join("assets"))?.sources,
+    )
 }
 
 pub(crate) fn bindings(
     root: &Path,
     project: &source_project::Project,
+    index: &source_index::Index,
     sources: &[Source],
 ) -> Result<BTreeMap<String, source_content::Output>, CookError> {
-    let index = source_index::Index::open(root, project).map_err(|e| CookError(e.to_string()))?;
-    let mut graph = source_content::GraphBuilder::new(project, &index);
+    let mut graph = source_content::GraphBuilder::new(project, index);
     let mut outputs = catalogue(root, sources, &mut graph)?;
     // The static content index owns primary TS output identities. Bootstrap
     // resolves these without running content; cooking later checks their data.
@@ -156,6 +162,7 @@ fn catalogue(
 pub(crate) fn prepare(
     root: &Path,
     project: &source_project::Project,
+    index: &source_index::Index,
     sources: &mut Vec<Source>,
     mut prepared: BTreeMap<String, source_content::Content>,
 ) -> Result<
@@ -166,12 +173,12 @@ pub(crate) fn prepare(
     ),
     CookError,
 > {
-    let (rig_content, rigs) = rigs(root, project)?;
+    let (rig_content, rigs) = rigs(root, project, index)?;
     prepared.extend(rig_content);
-    crate::cook::materials::prepare(root, project, sources, &mut prepared)?;
-    imports::prepare(root, project, sources, &mut prepared)?;
-    models(root, project, sources, &mut prepared)?;
-    let bindings = bindings(root, project, sources)?;
+    crate::cook::materials::prepare(root, project, index, sources, &mut prepared)?;
+    imports::prepare(root, project, index, sources, &mut prepared)?;
+    models(root, project, index, sources, &mut prepared)?;
+    let bindings = bindings(root, project, index, sources)?;
     Ok((prepared, rigs, bindings))
 }
 
@@ -181,8 +188,8 @@ pub(crate) fn prepare(
 pub(crate) fn rigs(
     root: &Path,
     project: &source_project::Project,
+    index: &source_index::Index,
 ) -> Result<(BTreeMap<String, source_content::Content>, anim::Rigs), CookError> {
-    let index = source_index::Index::open(root, project).map_err(|e| CookError(e.to_string()))?;
     let mut evaluator = source_content::Evaluator::default();
     let mut content = BTreeMap::new();
     let mut rigs = anim::Rigs::new();
@@ -275,8 +282,9 @@ pub(crate) fn declaration(
 pub(crate) fn looks(
     root: &Path,
     project: &source_project::Project,
+    index: &source_index::Index,
 ) -> Result<(look::Prepared, Vec<Source>), CookError> {
-    let prepared = look::prepare(root, project)?;
+    let prepared = look::prepare(root, project, index)?;
     let mut sources = Vec::new();
     for (id, look) in &prepared.looks {
         let builtin;
@@ -309,11 +317,11 @@ pub(crate) fn looks(
 pub(crate) fn models(
     root: &Path,
     project: &source_project::Project,
+    index: &source_index::Index,
     sources: &mut Vec<Source>,
     prepared: &mut BTreeMap<String, source_content::Content>,
 ) -> Result<(), CookError> {
     use source_schemas::world::model::{ModelInput, ProgramModel};
-    let index = source_index::Index::open(root, project).map_err(|e| CookError(e.to_string()))?;
     let mut evaluator = source_content::Evaluator::default();
     for entry in index
         .entries
@@ -446,19 +454,20 @@ pub(crate) fn models(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn sources(
     root: &Path,
     project: &source_project::Project,
+    index: &source_index::Index,
     story_functions: &BTreeMap<String, og_story::yarn::types::Function>,
     sources: &mut Vec<Source>,
     consumed: &mut BTreeSet<String>,
     provided: &provided::Provided,
     mut prepared: BTreeMap<String, source_content::Content>,
 ) -> Result<source_content::Graph, CookError> {
-    let index = source_index::Index::open(root, project).map_err(|e| CookError(e.to_string()))?;
     let records = source_records::Records::open(root, project).map_err(CookError)?;
     let packed = std::sync::Arc::new(records.packed().map_err(CookError)?);
-    let mut graph = source_content::GraphBuilder::new(project, &index);
+    let mut graph = source_content::GraphBuilder::new(project, index);
     // Only actual scan results, not guessed paths or a second project reader.
     let scanned = catalogue(root, sources, &mut graph)?;
     graph.insert_provided(provided);

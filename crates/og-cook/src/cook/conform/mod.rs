@@ -83,7 +83,8 @@ pub fn texture_roles(root: &Path) -> Result<BTreeMap<String, TextureRole>, Strin
     let assets = root.join("assets");
     let mut sources = super::scan(&assets).map_err(|e| e.0)?.sources;
     let project = super::source_project::Project::open(root).map_err(|e| e.to_string())?;
-    super::imports::prepare(root, &project, &mut sources, &mut BTreeMap::new())
+    let index = super::source_index::Index::open(root, &project).map_err(|e| e.to_string())?;
+    super::imports::prepare(root, &project, &index, &mut sources, &mut BTreeMap::new())
         .map_err(|e| e.to_string())?;
     let two_d = matches!(
         project.input.create.as_ref().and_then(|c| c.form.as_ref()),
@@ -139,9 +140,10 @@ pub enum ModelRole {
 pub fn model_roles(root: &Path) -> Result<BTreeMap<String, ModelRole>, String> {
     let mut sources = super::scan(&root.join("assets")).map_err(|e| e.0)?.sources;
     let project = super::source_project::Project::open(root).map_err(|e| e.to_string())?;
-    super::imports::prepare(root, &project, &mut sources, &mut BTreeMap::new())
+    let index = super::source_index::Index::open(root, &project).map_err(|e| e.to_string())?;
+    super::imports::prepare(root, &project, &index, &mut sources, &mut BTreeMap::new())
         .map_err(|e| e.to_string())?;
-    super::pipeline::author::models(root, &project, &mut sources, &mut BTreeMap::new())
+    super::pipeline::author::models(root, &project, &index, &mut sources, &mut BTreeMap::new())
         .map_err(|e| e.to_string())?;
     let mut out = BTreeMap::new();
     for s in sources

@@ -95,7 +95,12 @@ pub(super) fn error_at(
 /// All content contracts in the project gate. Findings retain cut facts;
 /// source/contract failures enter the refusing diagnostics.
 /// No cook or gameplay process is started here.
-pub fn content(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
+pub(super) fn content_with(
+    p: &Project,
+    source_project: Option<&og_cook::cook::source_project::Project>,
+    source_index: Option<&og_cook::cook::source_index::Index>,
+    report: &mut Report,
+) -> Vec<serde_json::Value> {
     if !p.manifest {
         return Vec::new();
     }
@@ -183,25 +188,46 @@ pub fn content(p: &Project, report: &mut Report) -> Vec<serde_json::Value> {
         }
         Err(message) => error_at(&p.root, report, 9118, None, None, message),
     }
-    validate_tables(&p.root, report);
+    validate_tables(&p.root, source_project, source_index, report);
     findings
 }
 
 /// Evaluate all `file.table` declarations and validate unique row IDs,
 /// component schemas, and cross-table `TableRow` references without running
 /// full asset cooking (`OG9122`).
-fn validate_tables(root: &Path, report: &mut Report) {
+fn validate_tables(
+    root: &Path,
+    preloaded_project: Option<&og_cook::cook::source_project::Project>,
+    preloaded_index: Option<&og_cook::cook::source_index::Index>,
+    report: &mut Report,
+) {
     use og_cook::cook::{
         source_content::Evaluator, source_index::Index, source_project::Project as SourceProject,
         source_records::Records,
     };
     use std::collections::{BTreeMap, BTreeSet};
 
-    let Ok(project) = SourceProject::open(root) else {
-        return;
+    let owned_project;
+    let project = match preloaded_project {
+        Some(p) => p,
+        None => {
+            let Ok(p) = SourceProject::open(root) else {
+                return;
+            };
+            owned_project = p;
+            &owned_project
+        }
     };
-    let Ok(index) = Index::open(root, &project) else {
-        return;
+    let owned_index;
+    let index = match preloaded_index {
+        Some(i) => i,
+        None => {
+            let Ok(i) = Index::open(root, project) else {
+                return;
+            };
+            owned_index = i;
+            &owned_index
+        }
     };
     let table_entries: Vec<_> = index
         .entries
@@ -211,7 +237,7 @@ fn validate_tables(root: &Path, report: &mut Report) {
     if table_entries.is_empty() {
         return;
     }
-    let records = match Records::open(root, &project) {
+    let records = match Records::open(root, project) {
         Ok(r) => r,
         Err(e) => {
             error_at(root, report, TABLE_CODE, Some("project.ts".into()), None, e);
@@ -226,7 +252,7 @@ fn validate_tables(root: &Path, report: &mut Report) {
             .contexts
             .get(&entry.module)
             .and_then(|c| c.schema("table"));
-        match evaluator.evaluate(root, &project, entry, &BTreeMap::new(), contextual) {
+        match evaluator.evaluate(root, project, entry, &BTreeMap::new(), contextual) {
             Ok(content) => {
                 let Ok(json) = content.data().decode::<serde_json::Value>() else {
                     continue;

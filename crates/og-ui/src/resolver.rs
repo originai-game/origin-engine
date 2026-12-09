@@ -160,9 +160,7 @@ pub fn resolver(desc: ResolverDesc<'_>) -> (Resolve, Vec<f32>) {
     // Tailwind's breakpoints (1rem = 16 px), the size classes' 600 and a
     // pack's own.
     let mut widths = vec![600.0, 640.0, 768.0, 1024.0, 1280.0, 1536.0];
-    if let Some(Value::Object(b)) = pack.theme().get("breakpoints") {
-        widths.extend(b.values().filter_map(Value::as_f64).map(|w| w as f32));
-    }
+    widths.extend(pack.compiled_theme_ref().breakpoints.values().copied());
     let slots = slots.clone();
     // Build Classes directly from the compiled theme (zero JSON for default pack).
     let classes = RefCell::new({

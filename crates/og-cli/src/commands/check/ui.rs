@@ -183,23 +183,14 @@ fn table_imports(path: &Path, text: &str) -> Vec<(u32, u32, String)> {
 /// not exist: an error naming the importer. The cook fails the whole asset
 /// that bundles it (every component's table with it), so a bad import stops
 /// at its author's check instead.
-pub(super) fn missing_tables(root: &Path, dirs: &[PathBuf], report: &mut Report) {
-    let mut files = Vec::new();
-    for d in dirs {
-        crate::project::sources(d, &mut files);
-    }
-    files.sort();
-    files.dedup();
-    for path in files {
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
+pub(super) fn missing_tables(root: &Path, files: &[(PathBuf, String)], report: &mut Report) {
+    for (path, text) in files {
         let dir = path.parent().unwrap_or(root);
-        for (line, col, spec) in table_imports(&path, &text) {
+        for (line, col, spec) in table_imports(path, text) {
             if !spec.starts_with('.') || dir.join(&spec).is_file() {
                 continue;
             }
-            let file = typescript_path(path.strip_prefix(root).unwrap_or(&path));
+            let file = typescript_path(path.strip_prefix(root).unwrap_or(path));
             let message = format!(
                 "`{spec}` does not exist relative to this file: import a typed locale declaration under content/"
             );

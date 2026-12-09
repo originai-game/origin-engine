@@ -88,54 +88,108 @@ impl PhysicsHeader {
     }
 }
 
-/// Unified bincode payload carried inside an `OGPH` block.
+/// Flat metadata prefix encoded ahead of raw `sim_bytes` (no double bincode wrapping).
 #[derive(Serialize, Deserialize)]
-pub(crate) struct OgphPayload {
+struct OgphMeta<'a> {
+    pushes: std::borrow::Cow<'a, [Push]>,
+    asset_shapes: std::borrow::Cow<'a, [ShapeKey]>,
+}
+
+/// Decoded `OGPH` payload borrowing `sim_bytes` directly from the input slice.
+pub(crate) struct OgphPayload<'a> {
     pub pushes: Vec<Push>,
     /// Asset-backed collider keys present in `sim_bytes` (for fast height-field
     /// edit checks after restore without re-decoding the simulation).
     pub asset_shapes: Vec<ShapeKey>,
     /// Unified simulation snapshot (`UnifiedSimSnapshot`), empty when `profile == 0`.
-    pub sim_bytes: Vec<u8>,
+    pub sim_bytes: &'a [u8],
 }
 
-/// Encodes `payload` inside a framed `OGPH` block into `out`.
-pub(crate) fn encode_ogph(out: &mut Vec<u8>, profile: u8, payload: &OgphPayload) -> Result<()> {
-    let mut body = Vec::new();
-    og_physics_data::encode(&mut body, payload).map_err(|e| {
+/// Encodes `pushes`, `asset_shapes`, and raw `sim_bytes` inside a framed `OGPH`
+/// block directly into `out` without double-bincode-wrapping `sim_bytes`.
+pub(crate) fn encode_ogph(
+    out: &mut Vec<u8>,
+    profile: u8,
+    pushes: &[Push],
+    asset_shapes: &[ShapeKey],
+    sim_bytes: &[u8],
+) -> Result<()> {
+    let mut meta = Vec::new();
+    og_physics_data::encode(
+        &mut meta,
+        &OgphMeta {
+            pushes: std::borrow::Cow::Borrowed(pushes),
+            asset_shapes: std::borrow::Cow::Borrowed(asset_shapes),
+        },
+    )
+    .map_err(|e| {
         Error::new(
             ErrorKind::Invalid,
-            format!("failed to encode og.physics OGPH payload: {e}"),
+            format!("failed to encode og.physics OGPH metadata: {e}"),
         )
     })?;
-    let payload_len = u32::try_from(body.len()).map_err(|_| {
+    let meta_len = u32::try_from(meta.len()).map_err(|_| {
         Error::new(
             ErrorKind::Invalid,
             format!(
-                "og.physics OGPH payload exceeds u32 length: {} bytes",
-                body.len()
+                "og.physics OGPH metadata exceeds u32 length: {} bytes",
+                meta.len()
             ),
         )
     })?;
-    let has_hf = payload
-        .asset_shapes
+    let total = 4usize
+        .checked_add(meta.len())
+        .and_then(|n| n.checked_add(sim_bytes.len()));
+    let payload_len = total.and_then(|n| u32::try_from(n).ok()).ok_or_else(|| {
+        Error::new(
+            ErrorKind::Invalid,
+            "og.physics OGPH payload exceeds u32 length",
+        )
+    })?;
+    let has_hf = asset_shapes
         .iter()
         .any(|k| k.shape & 0xff == crate::SHAPE_HEIGHTFIELD);
     let flags = if has_hf { OGPH_FLAG_HAS_HEIGHTFIELD } else { 0 };
-    out.reserve(OGPH_HEADER_LEN + body.len());
+    out.reserve(OGPH_HEADER_LEN + payload_len as usize);
     PhysicsHeader::new(profile, flags, payload_len).write_to(out);
-    out.extend_from_slice(&body);
+    out.extend_from_slice(&meta_len.to_le_bytes());
+    out.extend_from_slice(&meta);
+    out.extend_from_slice(sim_bytes);
     Ok(())
 }
 
-/// Decodes a framed `OGPH` block into its header and [`OgphPayload`].
-pub(crate) fn decode_ogph(bytes: &[u8]) -> Result<(PhysicsHeader, OgphPayload)> {
+/// Decodes a framed `OGPH` block into its header and borrowed [`OgphPayload`].
+pub(crate) fn decode_ogph(bytes: &[u8]) -> Result<(PhysicsHeader, OgphPayload<'_>)> {
     let (header, body) = PhysicsHeader::read_from(bytes)?;
-    let payload: OgphPayload = og_physics_data::decode(body).map_err(|e| {
+    if body.len() < 4 {
+        return Err(Error::new(
+            ErrorKind::Parse,
+            "og.physics OGPH payload truncated before metadata length",
+        ));
+    }
+    let meta_len = u32::from_le_bytes([body[0], body[1], body[2], body[3]]) as usize;
+    let rest = &body[4..];
+    if rest.len() < meta_len {
+        return Err(Error::new(
+            ErrorKind::Parse,
+            format!(
+                "og.physics OGPH metadata truncated: expected {meta_len} bytes, got {}",
+                rest.len()
+            ),
+        ));
+    }
+    let meta: OgphMeta<'_> = og_physics_data::decode(&rest[..meta_len]).map_err(|e| {
         Error::new(
             ErrorKind::Parse,
-            format!("og.physics OGPH payload failed to decode: {e}"),
+            format!("og.physics OGPH metadata failed to decode: {e}"),
         )
     })?;
-    Ok((header, payload))
+    Ok((
+        header,
+        OgphPayload {
+            pushes: meta.pushes.into_owned(),
+            asset_shapes: meta.asset_shapes.into_owned(),
+            sim_bytes: &rest[meta_len..],
+        },
+    ))
 }

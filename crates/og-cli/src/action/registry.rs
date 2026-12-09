@@ -271,133 +271,137 @@ impl Action for GameStopAction {
 
 // ── Static Instances ─────────────────────────────────────────────────────────
 
-static SCHEMA_ACTION: TypedAction<SchemaAction> = TypedAction(SchemaAction);
-static APPLY_ACTION: TypedAction<ApplyAction> = TypedAction(ApplyAction);
-static SET_ACTION: TypedAction<SetAction> = TypedAction(SetAction);
-static MV_ACTION: TypedAction<MvAction> = TypedAction(MvAction);
-static RM_ACTION: TypedAction<RmAction> = TypedAction(RmAction);
-static PROBE_ACTION: TypedAction<ProbeAction> = TypedAction(ProbeAction);
-static GAME_START_ACTION: TypedAction<GameStartAction> = TypedAction(GameStartAction);
-static GAME_STATUS_ACTION: TypedAction<GameStatusAction> = TypedAction(GameStatusAction);
-static GAME_LOGS_ACTION: TypedAction<GameLogsAction> = TypedAction(GameLogsAction);
-static GAME_STOP_ACTION: TypedAction<GameStopAction> = TypedAction(GameStopAction);
+static SCHEMA_ACTION: TypedAction<SchemaAction> = TypedAction::new(SchemaAction);
+static APPLY_ACTION: TypedAction<ApplyAction> = TypedAction::new(ApplyAction);
+static SET_ACTION: TypedAction<SetAction> = TypedAction::new(SetAction);
+static MV_ACTION: TypedAction<MvAction> = TypedAction::new(MvAction);
+static RM_ACTION: TypedAction<RmAction> = TypedAction::new(RmAction);
+static PROBE_ACTION: TypedAction<ProbeAction> = TypedAction::new(ProbeAction);
+static GAME_START_ACTION: TypedAction<GameStartAction> = TypedAction::new(GameStartAction);
+static GAME_STATUS_ACTION: TypedAction<GameStatusAction> = TypedAction::new(GameStatusAction);
+static GAME_LOGS_ACTION: TypedAction<GameLogsAction> = TypedAction::new(GameLogsAction);
+static GAME_STOP_ACTION: TypedAction<GameStopAction> = TypedAction::new(GameStopAction);
 static EVAL_ACTION: TypedAction<crate::codemode::EvalAction> =
-    TypedAction(crate::codemode::EvalAction);
+    TypedAction::new(crate::codemode::EvalAction);
 static EXPERIMENT_ACTION: TypedAction<crate::commands::experiment::ExperimentAction> =
-    TypedAction(crate::commands::experiment::ExperimentAction);
-static DOCTOR_ACTION: TypedAction<doctor::DoctorAction> = TypedAction(doctor::DoctorAction);
+    TypedAction::new(crate::commands::experiment::ExperimentAction);
+static DOCTOR_ACTION: TypedAction<doctor::DoctorAction> = TypedAction::new(doctor::DoctorAction);
 static API_LIST_ACTION: TypedAction<crate::api_lookup::ApiListAction> =
-    TypedAction(crate::api_lookup::ApiListAction);
+    TypedAction::new(crate::api_lookup::ApiListAction);
 static API_FIND_ACTION: TypedAction<crate::api_lookup::ApiFindAction> =
-    TypedAction(crate::api_lookup::ApiFindAction);
+    TypedAction::new(crate::api_lookup::ApiFindAction);
 static API_SHOW_ACTION: TypedAction<crate::api_lookup::ApiShowAction> =
-    TypedAction(crate::api_lookup::ApiShowAction);
-static BRIEF_ACTION: TypedAction<brief::BriefAction> = TypedAction(brief::BriefAction);
+    TypedAction::new(crate::api_lookup::ApiShowAction);
+static BRIEF_ACTION: TypedAction<brief::BriefAction> = TypedAction::new(brief::BriefAction);
 static INSPECT_PROJECT_ACTION: TypedAction<project::InspectProjectAction> =
-    TypedAction(project::InspectProjectAction);
+    TypedAction::new(project::InspectProjectAction);
 static INSPECT_ASSETS_ACTION: TypedAction<assets::InspectAssetsAction> =
-    TypedAction(assets::InspectAssetsAction);
+    TypedAction::new(assets::InspectAssetsAction);
 static INSPECT_PREFAB_ACTION: TypedAction<prefab::InspectPrefabAction> =
-    TypedAction(prefab::InspectPrefabAction);
+    TypedAction::new(prefab::InspectPrefabAction);
 static INSPECT_VFX_ACTION: TypedAction<vfx_inspect::InspectVfxAction> =
-    TypedAction(vfx_inspect::InspectVfxAction);
+    TypedAction::new(vfx_inspect::InspectVfxAction);
 static INSPECT_FLOW_ACTION: TypedAction<flow::InspectFlowAction> =
-    TypedAction(flow::InspectFlowAction);
+    TypedAction::new(flow::InspectFlowAction);
 static INSPECT_I18N_ACTION: TypedAction<i18n::InspectI18nAction> =
-    TypedAction(i18n::InspectI18nAction);
-static INSPECT_UI_ACTION: TypedAction<ui::InspectUiAction> = TypedAction(ui::InspectUiAction);
+    TypedAction::new(i18n::InspectI18nAction);
+static INSPECT_UI_ACTION: TypedAction<ui::InspectUiAction> = TypedAction::new(ui::InspectUiAction);
 static INSPECT_ART_ACTION: TypedAction<crate::style_check::InspectArtAction> =
-    TypedAction(crate::style_check::InspectArtAction);
+    TypedAction::new(crate::style_check::InspectArtAction);
 static INSPECT_FRAME_ACTION: TypedAction<frame::InspectFrameAction> =
-    TypedAction(frame::InspectFrameAction);
+    TypedAction::new(frame::InspectFrameAction);
 static INSPECT_COMPARE_ACTION: TypedAction<compare::InspectCompareAction> =
-    TypedAction(compare::InspectCompareAction);
+    TypedAction::new(compare::InspectCompareAction);
 static INSPECT_MODEL_ACTION: TypedAction<model::actions::InspectModelAction> =
-    TypedAction(model::actions::InspectModelAction);
+    TypedAction::new(model::actions::InspectModelAction);
 static INSPECT_SPRITE_ACTION: TypedAction<sprite::InspectSpriteAction> =
-    TypedAction(sprite::InspectSpriteAction);
+    TypedAction::new(sprite::InspectSpriteAction);
 static INSPECT_VIDEO_ACTION: TypedAction<video::InspectVideoAction> =
-    TypedAction(video::InspectVideoAction);
-static PREVIEW_UI_ACTION: TypedAction<ui::PreviewUiAction> = TypedAction(ui::PreviewUiAction);
+    TypedAction::new(video::InspectVideoAction);
+static PREVIEW_UI_ACTION: TypedAction<ui::PreviewUiAction> = TypedAction::new(ui::PreviewUiAction);
 static PREVIEW_VFX_ACTION: TypedAction<vfx_preview::PreviewVfxAction> =
-    TypedAction(vfx_preview::PreviewVfxAction);
+    TypedAction::new(vfx_preview::PreviewVfxAction);
 static PREVIEW_TERRAIN_ACTION: TypedAction<gen_preview::PreviewTerrainAction> =
-    TypedAction(gen_preview::PreviewTerrainAction);
+    TypedAction::new(gen_preview::PreviewTerrainAction);
 static PREVIEW_MODEL_ACTION: TypedAction<model::actions::PreviewModelAction> =
-    TypedAction(model::actions::PreviewModelAction);
-static CHECK_ACTION: TypedAction<check::CheckAction> = TypedAction(check::CheckAction);
-static RUN_ACTION: TypedAction<run::RunAction> = TypedAction(run::RunAction);
-static TEST_ACTION: TypedAction<test::TestAction> = TypedAction(test::TestAction);
-static RENDER_ACTION: TypedAction<render::RenderAction> = TypedAction(render::RenderAction);
-static COOK_ACTION: TypedAction<cook::CookAction> = TypedAction(cook::CookAction);
-static EXPLORE_ACTION: TypedAction<explore::ExploreAction> = TypedAction(explore::ExploreAction);
+    TypedAction::new(model::actions::PreviewModelAction);
+static CHECK_ACTION: TypedAction<check::CheckAction> = TypedAction::new(check::CheckAction);
+static RUN_ACTION: TypedAction<run::RunAction> = TypedAction::new(run::RunAction);
+static TEST_ACTION: TypedAction<test::TestAction> = TypedAction::new(test::TestAction);
+static RENDER_ACTION: TypedAction<render::RenderAction> = TypedAction::new(render::RenderAction);
+static COOK_ACTION: TypedAction<cook::CookAction> = TypedAction::new(cook::CookAction);
+static EXPLORE_ACTION: TypedAction<explore::ExploreAction> =
+    TypedAction::new(explore::ExploreAction);
 static REPLAY_RECORD_ACTION: TypedAction<replay::ReplayRecordAction> =
-    TypedAction(replay::ReplayRecordAction);
+    TypedAction::new(replay::ReplayRecordAction);
 static REPLAY_COMPARE_ACTION: TypedAction<replay::ReplayCompareAction> =
-    TypedAction(replay::ReplayCompareAction);
-static COST_ACTION: TypedAction<cost::CostAction> = TypedAction(cost::CostAction);
-static BUILD_ACTION: TypedAction<bundle::BuildAction> = TypedAction(bundle::BuildAction);
-static CREATE_ACTION: TypedAction<create::CreateAction> = TypedAction(create::CreateAction);
+    TypedAction::new(replay::ReplayCompareAction);
+static COST_ACTION: TypedAction<cost::CostAction> = TypedAction::new(cost::CostAction);
+static BUILD_ACTION: TypedAction<bundle::BuildAction> = TypedAction::new(bundle::BuildAction);
+static CREATE_ACTION: TypedAction<create::CreateAction> = TypedAction::new(create::CreateAction);
 static PROCESS_SCRIPT_ACTION: TypedAction<script::ProcessScriptAction> =
-    TypedAction(script::ProcessScriptAction);
+    TypedAction::new(script::ProcessScriptAction);
 static PROCESS_MESH_ACTION: TypedAction<model::actions::ProcessMeshAction> =
-    TypedAction(model::actions::ProcessMeshAction);
+    TypedAction::new(model::actions::ProcessMeshAction);
 static PROCESS_REPAIR_ACTION: TypedAction<model::actions::ProcessRepairAction> =
-    TypedAction(model::actions::ProcessRepairAction);
+    TypedAction::new(model::actions::ProcessRepairAction);
 static PROCESS_DECIMATE_ACTION: TypedAction<model::actions::ProcessDecimateAction> =
-    TypedAction(model::actions::ProcessDecimateAction);
+    TypedAction::new(model::actions::ProcessDecimateAction);
 static PROCESS_UNWRAP_ACTION: TypedAction<model::actions::ProcessUnwrapAction> =
-    TypedAction(model::actions::ProcessUnwrapAction);
+    TypedAction::new(model::actions::ProcessUnwrapAction);
 static PROCESS_PLACE_ACTION: TypedAction<model::actions::ProcessPlaceAction> =
-    TypedAction(model::actions::ProcessPlaceAction);
+    TypedAction::new(model::actions::ProcessPlaceAction);
 static PROCESS_COLLIDE_ACTION: TypedAction<model::actions::ProcessCollideAction> =
-    TypedAction(model::actions::ProcessCollideAction);
+    TypedAction::new(model::actions::ProcessCollideAction);
 static PROCESS_RIG_ACTION: TypedAction<model::actions::ProcessRigAction> =
-    TypedAction(model::actions::ProcessRigAction);
+    TypedAction::new(model::actions::ProcessRigAction);
 static PROCESS_PROGRAM_ACTION: TypedAction<model::actions::ProcessProgramAction> =
-    TypedAction(model::actions::ProcessProgramAction);
+    TypedAction::new(model::actions::ProcessProgramAction);
 static BAKE_MATERIALS_ACTION: TypedAction<materials::BakeMaterialsAction> =
-    TypedAction(materials::BakeMaterialsAction);
+    TypedAction::new(materials::BakeMaterialsAction);
 static BAKE_TEXTURES_ACTION: TypedAction<model::actions::BakeTexturesAction> =
-    TypedAction(model::actions::BakeTexturesAction);
+    TypedAction::new(model::actions::BakeTexturesAction);
 static BAKE_LIGHTMAPS_ACTION: TypedAction<bake_lightmaps::BakeLightmapsAction> =
-    TypedAction(bake_lightmaps::BakeLightmapsAction);
+    TypedAction::new(bake_lightmaps::BakeLightmapsAction);
 static BAKE_PROBES_ACTION: TypedAction<bake_probes::BakeProbesAction> =
-    TypedAction(bake_probes::BakeProbesAction);
+    TypedAction::new(bake_probes::BakeProbesAction);
 static BAKE_PROJ_INIT_ACTION: TypedAction<bake_projection::BakeProjInitAction> =
-    TypedAction(bake_projection::BakeProjInitAction);
+    TypedAction::new(bake_projection::BakeProjInitAction);
 static BAKE_PROJ_PLAN_ACTION: TypedAction<bake_projection::BakeProjPlanAction> =
-    TypedAction(bake_projection::BakeProjPlanAction);
+    TypedAction::new(bake_projection::BakeProjPlanAction);
 static BAKE_PROJ_PREPARE_ACTION: TypedAction<bake_projection::BakeProjPrepareAction> =
-    TypedAction(bake_projection::BakeProjPrepareAction);
+    TypedAction::new(bake_projection::BakeProjPrepareAction);
 static BAKE_PROJ_PROJECT_ACTION: TypedAction<bake_projection::BakeProjProjectAction> =
-    TypedAction(bake_projection::BakeProjProjectAction);
+    TypedAction::new(bake_projection::BakeProjProjectAction);
 static BAKE_PROJ_HOLES_ACTION: TypedAction<bake_projection::BakeProjHolesAction> =
-    TypedAction(bake_projection::BakeProjHolesAction);
+    TypedAction::new(bake_projection::BakeProjHolesAction);
 static BAKE_PROJ_EXPORT_ACTION: TypedAction<bake_projection::BakeProjExportAction> =
-    TypedAction(bake_projection::BakeProjExportAction);
+    TypedAction::new(bake_projection::BakeProjExportAction);
 static EXPORT_MODEL_ACTION: TypedAction<export::ExportModelAction> =
-    TypedAction(export::ExportModelAction);
-static EXPORT_SFX_ACTION: TypedAction<sfx::ExportSfxAction> = TypedAction(sfx::ExportSfxAction);
-static UPGRADE_ACTION: TypedAction<upgrade::UpgradeAction> = TypedAction(upgrade::UpgradeAction);
+    TypedAction::new(export::ExportModelAction);
+static EXPORT_SFX_ACTION: TypedAction<sfx::ExportSfxAction> =
+    TypedAction::new(sfx::ExportSfxAction);
+static UPGRADE_ACTION: TypedAction<upgrade::UpgradeAction> =
+    TypedAction::new(upgrade::UpgradeAction);
 static MIGRATE_THREE_ACTION: TypedAction<migrate::MigrateThreeAction> =
-    TypedAction(migrate::MigrateThreeAction);
-static CACHE_GC_ACTION: TypedAction<cache::CacheGcAction> = TypedAction(cache::CacheGcAction);
-static DEV_ACTION: TypedAction<dev::DevAction> = TypedAction(dev::DevAction);
-static UI_ACTION: TypedAction<ui::UiAction> = TypedAction(ui::UiAction);
-static SERVE_ACTION: TypedAction<serve::ServeAction> = TypedAction(serve::ServeAction);
-static MCP_ACTION: TypedAction<mcp::McpAction> = TypedAction(mcp::McpAction);
-static RELAY_ACTION: TypedAction<serve_relay::RelayAction> = TypedAction(serve_relay::RelayAction);
+    TypedAction::new(migrate::MigrateThreeAction);
+static CACHE_GC_ACTION: TypedAction<cache::CacheGcAction> = TypedAction::new(cache::CacheGcAction);
+static DEV_ACTION: TypedAction<dev::DevAction> = TypedAction::new(dev::DevAction);
+static UI_ACTION: TypedAction<ui::UiAction> = TypedAction::new(ui::UiAction);
+static SERVE_ACTION: TypedAction<serve::ServeAction> = TypedAction::new(serve::ServeAction);
+static MCP_ACTION: TypedAction<mcp::McpAction> = TypedAction::new(mcp::McpAction);
+static RELAY_ACTION: TypedAction<serve_relay::RelayAction> =
+    TypedAction::new(serve_relay::RelayAction);
 static WORLD_SERVER_ACTION: TypedAction<world_server::WorldServerAction> =
-    TypedAction(world_server::WorldServerAction);
+    TypedAction::new(world_server::WorldServerAction);
 static WORLD_SERVER_LOAD_ACTION: TypedAction<world_server::WorldServerLoadAction> =
-    TypedAction(world_server::WorldServerLoadAction);
+    TypedAction::new(world_server::WorldServerLoadAction);
 static WORLD_SERVER_TOKEN_ACTION: TypedAction<world_server::WorldServerTokenAction> =
-    TypedAction(world_server::WorldServerTokenAction);
+    TypedAction::new(world_server::WorldServerTokenAction);
 static WORLD_SERVER_CERT_ACTION: TypedAction<world_server::WorldServerCertAction> =
-    TypedAction(world_server::WorldServerCertAction);
-static API_GEN_ACTION: TypedAction<api::ApiGenAction> = TypedAction(api::ApiGenAction);
-static API_CHECK_ACTION: TypedAction<api::ApiCheckAction> = TypedAction(api::ApiCheckAction);
+    TypedAction::new(world_server::WorldServerCertAction);
+static API_GEN_ACTION: TypedAction<api::ApiGenAction> = TypedAction::new(api::ApiGenAction);
+static API_CHECK_ACTION: TypedAction<api::ApiCheckAction> = TypedAction::new(api::ApiCheckAction);
 
 /// Every registered typed action in canonical order.
 pub fn all_actions() -> Vec<&'static dyn ErasedAction> {

@@ -40,6 +40,13 @@ impl Index {
         Self::open_with_overlay(root, project, &BTreeMap::new())
     }
 
+    /// Filter this already-opened index in place to a selected entry closure,
+    /// avoiding a second filesystem walk after `project.selection` is computed.
+    pub fn retain_selected(&mut self, ids: &BTreeSet<String>) {
+        self.entries.retain(|id, _| ids.contains(id));
+        self.files.retain(|_, id| ids.contains(id));
+    }
+
     /// Existing-file candidates use the same identities as source transactions.
     /// No files, generated types or cook caches are written by discovery.
     pub fn open_with_overlay(

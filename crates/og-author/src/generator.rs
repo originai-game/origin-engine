@@ -122,6 +122,9 @@ pub struct Program {
     /// Original entry bytes from the same read used to prepare this program.
     /// Literal edits never follow imported/shared definitions.
     pub source: source::Source,
+    /// Pre-evaluated declarative value from the initial OXC parse (skips
+    /// `SemanticBuilder`/`Transformer`/`Codegen` and QuickJS when present).
+    static_value: Option<Json>,
     context: String,
     author_inputs: Arc<BTreeMap<String, Vec<u8>>>,
     export: Export,
@@ -210,6 +213,8 @@ struct ModuleGraph<'a> {
     imports: BTreeMap<String, Vec<String>>,
     hash: blake3::Hasher,
     entry_source: Option<source::Source>,
+    allow_static_eval: bool,
+    static_value: Option<Json>,
     scope: Option<content::Scope<'a>>,
 }
 
@@ -265,6 +270,18 @@ impl ModuleGraph<'_> {
             return Err(format!(
                 "{path}:{line}:{column}: {feature} is not allowed in synchronous cook modules"
             ));
+        }
+        // Single-parse static AST fast-path: evaluate declarative entry files
+        // directly from the freshly parsed AST, skipping SemanticBuilder,
+        // Transformer, and Codegen completely.
+        if self.allow_static_eval
+            && from.is_none()
+            && let Some(json) = static_eval::try_eval_program(&program, &author::kinds())
+        {
+            self.static_value = Some(json);
+            self.modules.insert(path.to_string(), String::new());
+            self.imports.insert(path.into(), Vec::new());
+            return Ok(());
         }
         let semantics = SemanticBuilder::new().build(&program);
         if !semantics.diagnostics.is_empty() {
@@ -483,6 +500,8 @@ impl Program {
             imports: BTreeMap::new(),
             hash,
             entry_source: None,
+            allow_static_eval: matches!(export, Export::Value) && spec.inputs.is_empty(),
+            static_value: None,
             scope,
         };
         graph.read(root, &entry, None, overlay)?;
@@ -493,7 +512,9 @@ impl Program {
             imports,
             mut hash,
             entry_source,
+            static_value,
             scope,
+            ..
         } = graph;
         let mut dependencies: std::collections::BTreeSet<String> = modules
             .keys()
@@ -562,6 +583,7 @@ impl Program {
             input_dependencies: input_dependencies.into_iter().collect(),
             source: entry_source
                 .ok_or("generator entry must be a source file, not a built-in module")?,
+            static_value,
             context,
             author_inputs: Arc::new(author_inputs),
             export,
@@ -581,16 +603,8 @@ impl Program {
         if let Some((bytes, _)) = store.as_ref().and_then(|s| s.action(&self.key)) {
             return value::Data::from_bytes(bytes).map_err(|e| format!("{}: {e}", self.entry));
         }
-        // Pure-Rust oxc static AST fast-path for self-contained declarative TS files.
-        if matches!(self.export, Export::Value)
-            && self.author_inputs.is_empty()
-            && self.input_dependencies.is_empty()
-            && self.dependencies.len() == 1
-            && self.dependencies[0] == self.entry
-            && let Some(json) =
-                static_eval::try_eval(self.source.text(), &self.entry, &author::kinds())
-        {
-            let data = value::Data::from_json(&json).map_err(|e| format!("{}: {e}", self.entry))?;
+        if let Some(json) = &self.static_value {
+            let data = value::Data::from_json(json).map_err(|e| format!("{}: {e}", self.entry))?;
             if let Some(store) = &store {
                 let _ = store.put_action(&self.key, data.as_bytes(), &[]);
             }
@@ -603,7 +617,35 @@ impl Program {
         Ok(data)
     }
 
+    fn transpile_entry_for_quickjs(&self) -> Result<String, String> {
+        let allocator = Allocator::default();
+        let source_type =
+            SourceType::from_path(&self.entry).map_err(|e| format!("{}: {e}", self.entry))?;
+        let parsed = Parser::new(&allocator, self.source.text(), source_type).parse();
+        if !parsed.diagnostics.is_empty() {
+            return Err(format!("{}: {:?}", self.entry, parsed.diagnostics));
+        }
+        let mut program = parsed.program;
+        let semantics = SemanticBuilder::new().build(&program);
+        if !semantics.diagnostics.is_empty() {
+            return Err(format!("{}: {:?}", self.entry, semantics.diagnostics));
+        }
+        let mut options = TransformOptions::default();
+        options.env.es2016.exponentiation_operator = true;
+        let transformed = Transformer::new(&allocator, Path::new(&self.entry), &options)
+            .build_with_scoping(semantics.semantic.into_scoping(), &mut program);
+        if !transformed.diagnostics.is_empty() {
+            return Err(format!("{}: {:?}", self.entry, transformed.diagnostics));
+        }
+        Ok(Codegen::new().build(&program).code)
+    }
+
     pub fn run_ir_quickjs(&self) -> Result<value::Data, String> {
+        let lazy_entry = if self.modules.get(&self.entry).is_some_and(String::is_empty) {
+            Some(self.transpile_entry_for_quickjs()?)
+        } else {
+            None
+        };
         thread_local! {
             static QUICKJS_RT: std::cell::RefCell<Option<(Runtime, Arc<AtomicUsize>)>> =
                 const { std::cell::RefCell::new(None) };
@@ -630,7 +672,14 @@ impl Program {
             let mut loader = rquickjs::loader::BuiltinLoader::default();
             for (name, code) in &self.modules {
                 resolver.add_module(name);
-                loader.add_module(name, code.as_bytes().to_vec());
+                let src = if name == &self.entry
+                    && let Some(ref generated) = lazy_entry
+                {
+                    generated.as_bytes()
+                } else {
+                    code.as_bytes()
+                };
+                loader.add_module(name, src.to_vec());
             }
             rt.set_loader(resolver, loader);
             // Fresh isolated Context per evaluation: no Date, Performance, OS, filesystem,
@@ -643,13 +692,17 @@ impl Program {
                 intrinsic::Promise,
             )>(rt)
             .map_err(|e| e.to_string())?;
-            let out = self.run_ir_in_context(&ctx);
+            let out = self.run_ir_in_context(&ctx, lazy_entry.as_deref());
             rt.run_gc();
             out
         })
     }
 
-    fn run_ir_in_context(&self, ctx: &Context) -> Result<value::Data, String> {
+    fn run_ir_in_context(
+        &self,
+        ctx: &Context,
+        lazy_entry: Option<&str>,
+    ) -> Result<value::Data, String> {
         let output = ctx.with(|ctx| -> Result<Vec<u8>, String> {
             let run = || -> rquickjs::Result<Vec<u8>> {
                 ctx.eval::<(), _>(r#"
@@ -709,7 +762,12 @@ impl Program {
                 author::install(&ctx, Arc::clone(&self.author_inputs))?;
                 ctx.globals().set("__context", ctx.json_parse(self.context.as_bytes())?)?;
                 let encode: Function = ctx.eval(include_str!("generator_value.js"))?;
-                let source = self.modules.get(&self.entry).expect("prepared entry");
+                let source = lazy_entry.unwrap_or_else(|| {
+                    self.modules
+                        .get(&self.entry)
+                        .expect("prepared entry")
+                        .as_str()
+                });
                 let (m, p) = Module::declare(ctx.clone(), self.entry.as_str(), source.as_bytes())?.eval()?;
                 p.finish::<()>()?;
                 let value: rquickjs::Value = match self.export {

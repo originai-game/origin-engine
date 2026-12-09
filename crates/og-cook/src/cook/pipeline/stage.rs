@@ -254,10 +254,12 @@ pub(crate) struct Scanned {
 
 pub(crate) fn scan_sources(
     project: &Project,
+    source_index: &crate::cook::source_index::Index,
     cook_index: &index::Index,
     code: &CodeGraph,
 ) -> Result<Scanned, CookError> {
-    let (scanned, external) = scan_project(project, &|path| cook_index.read(path), code)?;
+    let (scanned, external) =
+        scan_project(project, source_index, &|path| cook_index.read(path), code)?;
     cook_index.note_external(&external);
     Ok(scanned)
 }
@@ -269,6 +271,7 @@ pub(crate) fn scan_sources(
 /// outside the project they were read from.
 pub(crate) fn scan_project(
     project: &Project,
+    source_index: &crate::cook::source_index::Index,
     read_file: &(impl Fn(&Path) -> std::io::Result<Vec<u8>> + Sync),
     code: &CodeGraph,
 ) -> Result<(Scanned, Vec<PathBuf>), CookError> {
@@ -282,6 +285,7 @@ pub(crate) fn scan_project(
     ) = author::looks(
         assets_dir.parent().expect("project assets directory"),
         &project.source,
+        source_index,
     )?;
     let Scan {
         mut sources,

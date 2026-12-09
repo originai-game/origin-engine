@@ -37,7 +37,25 @@ export function profileOf(form: string | undefined): "2d" | "3d" {
 /** Use the same restricted bootstrap as cook. This script also runs mounted
  * on its own, so only the installed og executable (or OG_BIN) is required. */
 export function checkedProject(dir: string) {
-  const result = spawnSync(process.env.OG_BIN || "og", ["inspect", "project", "--project", resolve(dir), "--json"], { encoding: "utf8" });
+  const abs = resolve(dir);
+  const raw = process.env.OG_PRELOADED_PROJECT_JSON;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as {
+        root?: string;
+        data?: {
+          startup: { look?: string; profile: "2d" | "3d" };
+          input: { create?: { music?: string; genre?: string } };
+        };
+      };
+      if (parsed.root && resolve(parsed.root) === abs && parsed.data) {
+        return parsed.data;
+      }
+    } catch {
+      // Fall through to live `og inspect project` on malformed env.
+    }
+  }
+  const result = spawnSync(process.env.OG_BIN || "og", ["inspect", "project", "--project", abs, "--json"], { encoding: "utf8" });
   return readOgJson<{
     startup: { look?: string; profile: "2d" | "3d" };
     input: { create?: { music?: string; genre?: string } };

@@ -325,11 +325,11 @@ fn png(w: usize, h: usize, rgb: &[u8]) -> Result<Vec<u8>, String> {
 pub(crate) fn prepare(
     root: &std::path::Path,
     project: &super::source_project::Project,
+    index: &super::source_index::Index,
     sources: &mut Vec<super::Source>,
     prepared: &mut std::collections::BTreeMap<String, super::source_content::Content>,
 ) -> Result<(), super::CookError> {
-    use super::{CookError, pipeline::author, source_content, source_index, systems::district};
-    let index = source_index::Index::open(root, project).map_err(|e| CookError(e.to_string()))?;
+    use super::{CookError, pipeline::author, source_content, systems::district};
     let mut evaluator = source_content::Evaluator::default();
     for entry in index.entries.values().filter(|e| e.factory == "materials") {
         let mut content = evaluator

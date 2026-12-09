@@ -43,25 +43,25 @@ pub struct AccessFinding {
     pub fix: String,
 }
 
-/// Checks all `.ts`/`.tsx` source files under `dirs` and pushes `OG9120`
-/// diagnostics onto `report`.
-pub fn check(root: &Path, dirs: &[&Path], report: &mut Report) {
-    let mut files = Vec::new();
-    for dir in dirs {
-        collect_ts_files(dir, &mut files);
-    }
-    files.sort();
-    files.dedup();
-    for path in files {
-        let Ok(src) = std::fs::read_to_string(&path) else {
+/// Checks pre-read `.ts`/`.tsx` source files and pushes `OG9120` diagnostics onto `report`.
+pub fn check_files(root: &Path, files: &[(PathBuf, String)], report: &mut Report) {
+    for (path, src) in files {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
+        if !(name.ends_with(".ts") || name.ends_with(".tsx"))
+            || name.ends_with(".og.ts")
+            || name.ends_with(".test.ts")
+            || name.ends_with(".d.ts")
+        {
+            continue;
+        }
         let rel = path
             .strip_prefix(root)
-            .unwrap_or(&path)
+            .unwrap_or(path)
             .to_string_lossy()
             .replace('\\', "/");
-        for f in check_source(&path, &src) {
+        for f in check_source(path, src) {
             let full_msg = format!("{} (fix: {})", f.message, f.fix);
             report.raw.push_str(&format!(
                 "{rel}({},{}): error OG{}: {full_msg}\n",
@@ -522,29 +522,4 @@ pub(super) fn line_col(source: &str, byte_offset: usize) -> (u32, u32) {
         .next()
         .map_or(1, |s| s.chars().count() as u32 + 1);
     (line, col)
-}
-
-fn collect_ts_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in rd.flatten() {
-        let p = entry.path();
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            if !matches!(
-                name.as_ref(),
-                "node_modules" | "cooked" | "og-out" | "dist" | ".og" | "target" | ".git"
-            ) {
-                collect_ts_files(&p, out);
-            }
-        } else if (name.ends_with(".ts") || name.ends_with(".tsx"))
-            && !name.ends_with(".og.ts")
-            && !name.ends_with(".test.ts")
-            && !name.ends_with(".d.ts")
-        {
-            out.push(p);
-        }
-    }
 }

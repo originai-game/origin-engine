@@ -687,8 +687,9 @@ fn authored(
     laps: &mut Laps,
 ) -> Result<Authored, CookError> {
     let mut project = Project::read(root)?;
+    let mut source_index: Option<source_index::Index> = None;
     if options.ui_only {
-        let index = source_index::Index::open(root, &project.source)
+        let mut index = source_index::Index::open(root, &project.source)
             .map_err(|e| CookError(e.to_string()))?;
         let roots: Vec<String> = index
             .entries
@@ -715,19 +716,24 @@ fn authored(
             })
             .map(|e| e.id.clone())
             .collect();
-        project.source.selection = Some(
+        let selected =
             source_content::Content::selection(root, &project.source, &roots, options.progress)
-                .map_err(|e| CookError(e.to_string()))?,
-        );
+                .map_err(|e| CookError(e.to_string()))?;
+        index.retain_selected(&selected);
+        project.source.selection = Some(selected);
+        source_index = Some(index);
         project.boot = None;
         project.flow = None;
         project.source.input.look = None;
     }
     if let Some(roots) = &options.roots {
-        project.source.selection = Some(
+        let selected =
             source_content::Content::selection(root, &project.source, roots, options.progress)
-                .map_err(|e| CookError(e.to_string()))?,
-        );
+                .map_err(|e| CookError(e.to_string()))?;
+        if let Some(index) = source_index.as_mut() {
+            index.retain_selected(&selected);
+        }
+        project.source.selection = Some(selected);
         project.boot = None;
         project.flow = None;
         // Preview assets are not conformed to the game's look or dressed in
@@ -735,6 +741,11 @@ fn authored(
         // declaration for the stage.
         project.source.input.look = None;
     }
+    let source_index = match source_index {
+        Some(index) => index,
+        None => source_index::Index::open(root, &project.source)
+            .map_err(|e| CookError(e.to_string()))?,
+    };
     laps.lap("project");
     let threads = if options.threads == 0 {
         std::thread::available_parallelism().map_or(4, |n| n.get())
@@ -748,10 +759,10 @@ fn authored(
         mut consumed,
         warnings: scan_warnings,
         prepared,
-    } = scan_sources(&project, cook_index, &options.code)?;
+    } = scan_sources(&project, &source_index, cook_index, &options.code)?;
     laps.lap("scan");
     let (prepared, rigs, model_bindings) =
-        pipeline::author::prepare(root, &project.source, &mut sources, prepared)?;
+        pipeline::author::prepare(root, &project.source, &source_index, &mut sources, prepared)?;
     let mut imported = import(
         &mut sources,
         &mut consumed,
@@ -765,6 +776,7 @@ fn authored(
     let content = pipeline::author::sources(
         root,
         &project.source,
+        &source_index,
         &project.story_functions,
         &mut sources,
         &mut consumed,

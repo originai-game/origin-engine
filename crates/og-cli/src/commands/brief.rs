@@ -31,6 +31,15 @@ pub struct BriefReq {
     /// Premise line for `"audio"` briefs.
     #[serde(default)]
     pub premise: Option<String>,
+    /// Look preset slug (e.g. `"pixel"`, `"anime"`) instead of a project look.
+    #[serde(default)]
+    pub look: Option<String>,
+    /// Variant of the `--look` preset.
+    #[serde(default)]
+    pub variant: Option<String>,
+    /// Mood override (`--look` or `"audio"` brief).
+    #[serde(default)]
+    pub mood: Option<String>,
 }
 
 pub struct BriefAction;
@@ -73,10 +82,16 @@ impl Action for BriefAction {
                 format!("--role/--premise are only valid for `og brief audio`, not `{kind}`"),
             ));
         }
-        if audio && (!req.reference.is_empty() || req.metres.is_some() || req.aspect.is_some()) {
+        if audio
+            && (!req.reference.is_empty()
+                || req.metres.is_some()
+                || req.aspect.is_some()
+                || req.look.is_some()
+                || req.variant.is_some())
+        {
             return Err(OgCliError::new(
                 "CLI_INVALID_ARGS",
-                "--reference/--metres/--aspect are not options for `og brief audio`",
+                "--reference/--metres/--aspect/--look/--variant are not options for `og brief audio`",
             ));
         }
         if materials
@@ -84,7 +99,10 @@ impl Action for BriefAction {
                 || req.metres.is_some()
                 || req.aspect.is_some()
                 || req.role.is_some()
-                || req.premise.is_some())
+                || req.premise.is_some()
+                || req.look.is_some()
+                || req.variant.is_some()
+                || req.mood.is_some())
         {
             return Err(OgCliError::new(
                 "CLI_INVALID_ARGS",
@@ -127,7 +145,20 @@ impl Action for BriefAction {
         if let Some(subj) = &req.subject {
             cmd.arg(subj);
         }
-        cmd.arg("--project").arg(project_root);
+        if let Some(look) = &req.look {
+            cmd.args(["--look", look]);
+        } else {
+            cmd.arg("--project").arg(project_root);
+            if let Ok(p) = crate::project::Project::open(project_root) {
+                crate::project::attach_preloaded(&mut cmd, &p);
+            }
+        }
+        if let Some(v) = &req.variant {
+            cmd.args(["--variant", v]);
+        }
+        if let Some(m) = &req.mood {
+            cmd.args(["--mood", m]);
+        }
         for reference in &req.reference {
             cmd.arg("--reference")
                 .arg(ctx.resolve_caller_path(reference));

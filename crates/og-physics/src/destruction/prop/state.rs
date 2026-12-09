@@ -158,7 +158,7 @@ impl State {
     /// The og.destruction state block's bytes.
     pub fn save(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(MAGIC);
-        out.extend(bincode::serialize(self).expect("the og.destruction state serialises"));
+        og_physics_data::encode(out, self).expect("the og.destruction state serialises");
     }
 
     /// The state [`State::save`] wrote.
@@ -166,7 +166,7 @@ impl State {
         let rest = bytes
             .strip_prefix(MAGIC)
             .ok_or_else(|| invalid("not an og.destruction state"))?;
-        bincode::deserialize(rest).map_err(|e| invalid(e.to_string()))
+        og_physics_data::decode(rest).map_err(|e| invalid(e.to_string()))
     }
 
     /// The origin moved by `d`: the frames and queued points are in the

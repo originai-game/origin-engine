@@ -32,6 +32,7 @@ pub const DEFAULT_FONT_ASSETS: &[&str] = &[
 
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 /// The interaction events the engine gives default UI sounds for.
 pub const SOUND_EVENTS: [&str; 21] = [
@@ -194,9 +195,12 @@ use layer::merge;
 /// The engine's built-in UI resource & design-token pack.
 #[derive(Clone, Debug)]
 pub struct Pack {
-    theme: Map<String, Value>,
-    /// The high-contrast entries over the theme, merged.
-    contrast: Map<String, Value>,
+    compiled_theme: CompiledTheme,
+    compiled_contrast: CompiledTheme,
+    /// Lazily materialized JSON view of `compiled_theme` (populated eagerly by `Pack::new`).
+    theme: OnceLock<Map<String, Value>>,
+    /// Lazily materialized JSON view of `compiled_contrast` (populated eagerly by `Pack::new`).
+    contrast: OnceLock<Map<String, Value>>,
     pub fonts: Vec<String>,
     pub icons: BTreeMap<String, String>,
     /// Icon sets, the last layer's first: an icon is drawn from the first that names it.
@@ -220,79 +224,114 @@ impl Pack {
 
     /// Merges `layers` in order.
     pub fn new(layers: &[Layer]) -> Pack {
-        let mut pack = Pack {
-            theme: Map::new(),
-            contrast: Default::default(),
-            fonts: Vec::new(),
-            icons: BTreeMap::new(),
-            icon_sets: Vec::new(),
-            icon_sheets: Vec::new(),
-            images: Default::default(),
-            materials: Default::default(),
-            effects: Default::default(),
-            sounds: BTreeMap::new(),
-            haptics: BTreeMap::new(),
-            keyframes: BTreeMap::new(),
-        };
+        let mut theme_map = Map::new();
+        let mut contrast_map = Map::new();
+        let mut fonts = Vec::new();
+        let mut icons = BTreeMap::new();
+        let mut icon_sets = Vec::new();
+        let mut icon_sheets = Vec::new();
+        let mut images = BTreeMap::new();
+        let mut materials = BTreeMap::new();
+        let mut effects = BTreeMap::new();
+        let mut sounds: BTreeMap<String, Sounds> = BTreeMap::new();
+        let mut haptics: BTreeMap<String, Haptics> = BTreeMap::new();
+        let mut keyframes = BTreeMap::new();
         for layer in layers {
-            merge(&mut pack.theme, &layer.theme);
-            merge(&mut pack.contrast, &layer.contrast);
-            pack.fonts.extend(layer.fonts.iter().cloned());
-            pack.icons.extend(layer.icons.clone());
-            pack.icon_sets.splice(0..0, layer.icon_set.iter().cloned());
-            pack.icon_sheets
-                .splice(0..0, layer.icon_sheet.iter().cloned());
-            pack.images.extend(layer.images.clone());
-            pack.materials.extend(layer.materials.clone());
-            pack.effects.extend(layer.effects.clone());
-            for (scope, sounds) in &layer.sounds {
-                pack.sounds
-                    .entry(scope.clone())
-                    .or_default()
-                    .extend(sounds.clone());
+            merge(&mut theme_map, &layer.theme);
+            merge(&mut contrast_map, &layer.contrast);
+            fonts.extend(layer.fonts.iter().cloned());
+            icons.extend(layer.icons.clone());
+            icon_sets.splice(0..0, layer.icon_set.iter().cloned());
+            icon_sheets.splice(0..0, layer.icon_sheet.iter().cloned());
+            images.extend(layer.images.clone());
+            materials.extend(layer.materials.clone());
+            effects.extend(layer.effects.clone());
+            for (scope, s) in &layer.sounds {
+                sounds.entry(scope.clone()).or_default().extend(s.clone());
             }
-            for (scope, haptics) in &layer.haptics {
-                pack.haptics
-                    .entry(scope.clone())
-                    .or_default()
-                    .extend(haptics.clone());
+            for (scope, h) in &layer.haptics {
+                haptics.entry(scope.clone()).or_default().extend(h.clone());
             }
-            pack.keyframes.extend(layer.keyframes.clone());
+            keyframes.extend(layer.keyframes.clone());
         }
-        pack
+        let compiled_theme = CompiledTheme::from_map(&theme_map);
+        let compiled_contrast = CompiledTheme::from_map(&contrast_map);
+        let theme = OnceLock::new();
+        let _ = theme.set(theme_map);
+        let contrast = OnceLock::new();
+        let _ = contrast.set(contrast_map);
+        Pack {
+            compiled_theme,
+            compiled_contrast,
+            theme,
+            contrast,
+            fonts,
+            icons,
+            icon_sets,
+            icon_sheets,
+            images,
+            materials,
+            effects,
+            sounds,
+            haptics,
+            keyframes,
+        }
     }
 
     /// The theme as `Theme::from_json` reads it: the default Tailwind theme.
     pub fn theme_json(&self) -> String {
-        Value::Object(self.theme.clone()).to_string()
+        Value::Object(self.theme().clone()).to_string()
     }
 
     /// The theme in high contrast (`prefers-contrast: more`).
     pub fn theme_json_high_contrast(&self) -> String {
-        let mut theme = self.theme.clone();
-        merge(&mut theme, &self.contrast);
+        let mut theme = self.theme().clone();
+        let contrast = self
+            .contrast
+            .get_or_init(|| self.compiled_contrast.to_map());
+        merge(&mut theme, contrast);
         Value::Object(theme).to_string()
     }
 
     /// Typed compiled theme without JSON serialization. When `high_contrast` is
-    /// true, merges `self.contrast` over `self.theme`.
+    /// true, merges `self.compiled_contrast` over `self.compiled_theme`.
     pub fn compiled_theme(&self, high_contrast: bool) -> CompiledTheme {
-        let mut out = CompiledTheme::from_map(&self.theme);
-        if high_contrast && !self.contrast.is_empty() {
-            out.merge(&CompiledTheme::from_map(&self.contrast));
+        let mut out = self.compiled_theme.clone();
+        if high_contrast {
+            out.merge(&self.compiled_contrast);
         }
         out
     }
 
-    /// Constructs a [`Pack`] directly from a pre-compiled binary [`PackBlob`]
-    /// with zero JSON parsing.
-    pub fn from_blob(blob: &PackBlob) -> Pack {
-        Pack::new(&[blob.to_layer()])
+    /// Borrowed compiled base theme without cloning or JSON round-tripping.
+    pub fn compiled_theme_ref(&self) -> &CompiledTheme {
+        &self.compiled_theme
     }
 
-    /// The theme, as a JSON object.
+    /// Constructs a [`Pack`] directly from a pre-compiled binary [`PackBlob`]
+    /// with zero JSON map serialization or parsing.
+    pub fn from_blob(blob: &PackBlob) -> Pack {
+        Pack {
+            compiled_theme: blob.theme.clone(),
+            compiled_contrast: blob.contrast.clone(),
+            theme: OnceLock::new(),
+            contrast: OnceLock::new(),
+            fonts: blob.fonts.clone(),
+            icons: blob.icons.clone(),
+            icon_sets: blob.icon_set.iter().cloned().collect(),
+            icon_sheets: blob.icon_sheet.iter().cloned().collect(),
+            images: blob.images.clone(),
+            materials: blob.materials.clone(),
+            effects: blob.effects.clone(),
+            sounds: blob.sounds.clone(),
+            haptics: blob.haptics.clone(),
+            keyframes: blob.keyframes.clone(),
+        }
+    }
+
+    /// The theme, as a JSON object (materialized lazily when constructed from a `PackBlob`).
     pub fn theme(&self) -> &Map<String, Value> {
-        &self.theme
+        self.theme.get_or_init(|| self.compiled_theme.to_map())
     }
 
     /// The built-in nine-slice/shape art, by the name `nine-<name>` gives.

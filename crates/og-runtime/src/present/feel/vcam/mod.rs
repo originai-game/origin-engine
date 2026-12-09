@@ -171,14 +171,14 @@ fn approach(from: f32, to: f32, dt: f32, smooth: f32) -> f32 {
     }
 }
 
-/// One shot's pose this tick, updating its controller state in `v`
+/// One shot's pose this tick, updating its controller state in `next`
 /// (`eased`, `pull`): follow with smoothing, look, collision, roll.
 /// `snap` (just enabled) skips the smoothing.
 fn evaluate(
     ctx: &SystemContext<'_>,
     r: &Records,
     (e, snap): (Entity, bool),
-    (v, row, layout): (&mut Value, &record::VirtualCamera, &Layout),
+    (bytes, next, row, layout): (&[u8], &mut [u8], &record::VirtualCamera, &Layout),
     (dt, aspect, zoom): (f32, f32, f32),
     physics: Option<&og_physics::PhysicsQuery>,
     post: &record::PostEffects,
@@ -200,7 +200,7 @@ fn evaluate(
         let goal = fp + offset;
         // A shot without `eased` (the IDL's default is zero) starts at its
         // goal, as the hand read had it.
-        let eased = if v.get("eased").is_some() {
+        let eased = if layout.fields.iter().any(|f| f.name == "eased") {
             row.eased
         } else {
             goal
@@ -216,7 +216,8 @@ fn evaluate(
             )
         };
     }
-    v["eased"] = jv3(position);
+    let mut row_mut = crate::host::codec::RowMut::new(layout, next);
+    row_mut.set_vec3("eased", position.to_array());
     let look = placed(ctx, r, entity(row.look_at))?.map(|(l, t)| (l, t.0 + look_offset));
     // Collision keeps the way from the look point (else the followed
     // entity's, at lookOffset) to the camera clear.
@@ -262,7 +263,7 @@ fn evaluate(
             position = o + dir * (dist - pull);
         }
     }
-    v["pull"] = json!(pull);
+    row_mut.set_f32("pull", pull);
     let mut rotation = match look {
         Some((_, p)) => og_core::facing::camera_look(position, p, og_core::facing::UP),
         None => own.1,
@@ -274,9 +275,7 @@ fn evaluate(
     }
     let focus = row.focus;
     let focus = (focus > 0.0).then(|| (focus, row.focus_range.max(0.0)));
-    let mut camera: record::Camera = layout
-        .read(&layout.encode(None, Some(v)).map_err(invalid)?)
-        .map_err(invalid)?;
+    let mut camera: record::Camera = layout.read(bytes).map_err(invalid)?;
     camera.zoom = zoom;
     Ok(Pose {
         position,
@@ -329,6 +328,7 @@ pub(crate) fn brain(
     engine_id: u32,
     r: &Records,
     physics: &PhysicsSystem,
+    camera_bytes: &[u8],
     cam: &mut Value,
     dt: f32,
 ) -> og_core::Result<()> {
@@ -348,8 +348,8 @@ pub(crate) fn brain(
     let brain_row = brain_of(bl, &brain_bytes).map_err(bad)?;
     let post = coc::settings(ctx, l).map_err(bad)?;
     let mut activations = brain_row.activations;
-    // Every shot, in query order.
-    let mut shots: Vec<(Entity, Vec<u8>, Value, record::VirtualCamera)> = Vec::new();
+    // Every shot, in query order (typed read + in-place RowMut write, zero JSON decode/encode).
+    let mut shots: Vec<(Entity, Vec<u8>, Vec<u8>, record::VirtualCamera)> = Vec::new();
     let q = QueryDesc {
         write: vec![VCAM.into()],
         ..QueryDesc::default()
@@ -357,19 +357,19 @@ pub(crate) fn brain(
     for a in ctx.query_with(&q)? {
         for &e in a.entities() {
             let bytes = ctx.get_bytes(e, vid)?;
-            let v = vl.decode(&bytes);
             let row = vl.read(&bytes).map_err(bad)?;
-            shots.push((e, bytes, v, row));
+            let next = bytes.clone();
+            shots.push((e, bytes, next, row));
         }
     }
     // A shot not evaluated last tick (just enabled, or a disabled solo
     // shot) snaps to its goal; one just enabled gets the next activation,
     // so the later enabled wins a priority tie.
     let snapped: Vec<bool> = shots.iter().map(|(.., row)| !row.primed).collect();
-    for (_, _, v, row) in &mut shots {
+    for (_, _, next, row) in &mut shots {
         if row.enabled && !row.primed {
             activations = activations.wrapping_add(1);
-            v["activated"] = json!(activations);
+            crate::host::codec::RowMut::new(vl, next).set_u32("activated", activations);
             row.activated = activations;
         }
     }
@@ -395,22 +395,18 @@ pub(crate) fn brain(
     // simulation/ECS state; real aspect is resolved during frame extraction.
     const CANONICAL_ASPECT: f32 = 16.0 / 9.0;
     let aspect = CANONICAL_ASPECT;
-    let camera: record::Camera = r
-        .camera
-        .1
-        .read(&r.camera.1.encode(None, Some(cam)).map_err(bad)?)
-        .map_err(bad)?;
+    let camera: record::Camera = r.camera.1.read(camera_bytes).map_err(bad)?;
     let zoom = camera.zoom.max(0.01);
     let physics = physics.tick_query().ok();
     // Every enabled shot (and the live and outgoing ones) keeps its follow
     // state current, so a cut to a standby shot lands where it should.
     let from_entity = entity(brain_row.from);
     let mut poses: Vec<Option<Pose>> = vec![None; shots.len()];
-    for (i, (e, _, v, row)) in shots.iter_mut().enumerate() {
+    for (i, (e, bytes, next, row)) in shots.iter_mut().enumerate() {
         let e = *e;
         let involved = Some(e) == live || Some(e) == prev || Some(e) == from_entity;
         let evaluated = row.enabled || involved;
-        v["primed"] = json!(evaluated);
+        crate::host::codec::RowMut::new(vl, next).set_bool("primed", evaluated);
         if !evaluated {
             continue;
         }
@@ -419,7 +415,7 @@ pub(crate) fn brain(
             ctx,
             r,
             (e, snapped[i]),
-            (v, &*row, vl),
+            (bytes.as_slice(), next.as_mut_slice(), &*row, vl),
             (dt, aspect, zoom),
             collide,
             &post,
@@ -552,10 +548,9 @@ pub(crate) fn brain(
         let focus_held = brain_row.focus_held;
         focus(ctx, l, &mut brain, focus_held, out.and_then(|p| p.focus))?;
     }
-    for (e, bytes, v, _) in &shots {
-        let next = vl.encode(Some(bytes), Some(v)).map_err(bad)?;
-        if next != *bytes {
-            ctx.set_bytes(*e, vid, &next)?;
+    for (e, bytes, next, _) in &shots {
+        if *next != *bytes {
+            ctx.set_bytes(*e, vid, next)?;
         }
     }
     let next = bl.encode(Some(&brain_bytes), Some(&brain)).map_err(bad)?;
@@ -630,29 +625,39 @@ fn focus(
         return Ok(());
     }
     let bytes = ctx.resource_bytes(id)?;
-    let mut p = pl.decode(&bytes);
+    let post: record::PostEffects = pl
+        .read(&bytes)
+        .map_err(|e| Error::new(ErrorKind::Invalid, e))?;
+    let mut out = bytes.clone();
+    let mut row = crate::host::codec::RowMut::new(pl, &mut out);
     match want {
         Some((distance, range)) => {
             if !held {
                 brain["focusHeld"] = json!(true);
-                brain["heldDepthOfField"] = p["depthOfField"].clone();
-                brain["heldFocusDistance"] = p["dofFocusDistance"].clone();
-                brain["heldFocusRange"] = p["dofFocusRange"].clone();
+                brain["heldDepthOfField"] = json!(post.depth_of_field);
+                brain["heldFocusDistance"] = json!(post.dof_focus_distance);
+                brain["heldFocusRange"] = json!(post.dof_focus_range);
             }
-            p["depthOfField"] = json!(true);
-            p["dofFocusDistance"] = json!(distance);
-            p["dofFocusRange"] = json!(range);
+            row.set_bool("depthOfField", true);
+            row.set_f32("dofFocusDistance", distance);
+            row.set_f32("dofFocusRange", range);
         }
         None => {
             brain["focusHeld"] = json!(false);
-            p["depthOfField"] = brain["heldDepthOfField"].clone();
-            p["dofFocusDistance"] = brain["heldFocusDistance"].clone();
-            p["dofFocusRange"] = brain["heldFocusRange"].clone();
+            row.set_bool(
+                "depthOfField",
+                brain["heldDepthOfField"].as_bool().unwrap_or(false),
+            );
+            row.set_f32(
+                "dofFocusDistance",
+                brain["heldFocusDistance"].as_f64().unwrap_or(0.0) as f32,
+            );
+            row.set_f32(
+                "dofFocusRange",
+                brain["heldFocusRange"].as_f64().unwrap_or(0.0) as f32,
+            );
         }
     }
-    let out = pl
-        .encode(Some(&bytes), Some(&p))
-        .map_err(|e| Error::new(ErrorKind::Invalid, e))?;
     if out != bytes {
         ctx.set_resource_bytes(id, &out)?;
     }

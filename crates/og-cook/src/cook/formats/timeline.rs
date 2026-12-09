@@ -113,8 +113,11 @@ pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookErro
 /// Source inspection uses the exact same catalogue, evaluator and binder as cook.
 pub fn read(root: &Path) -> Result<BTreeMap<String, Timeline>, String> {
     let project = super::super::stage::Project::read(root).map_err(|e| e.to_string())?;
+    let source_index = super::super::source_index::Index::open(root, &project.source)
+        .map_err(|e| e.to_string())?;
     let (scanned, _) = super::super::stage::scan_project(
         &project,
+        &source_index,
         &|path| std::fs::read(path),
         &Default::default(),
     )
@@ -123,6 +126,7 @@ pub fn read(root: &Path) -> Result<BTreeMap<String, Timeline>, String> {
     let (prepared, rigs, bindings) = super::super::pipeline::author::prepare(
         root,
         &project.source,
+        &source_index,
         &mut sources,
         scanned.prepared,
     )
@@ -131,6 +135,7 @@ pub fn read(root: &Path) -> Result<BTreeMap<String, Timeline>, String> {
     super::super::pipeline::author::sources(
         root,
         &project.source,
+        &source_index,
         &project.story_functions,
         &mut sources,
         &mut consumed,

@@ -61,7 +61,6 @@ pub const TSGO_VERSION: &str = "7.0.2";
 const TEMPLATE_TSCONFIG: &str =
     include_str!("../../../../../packages/create/template/tsconfig.json");
 
-pub use content::content;
 pub(crate) use tsgo::settled_tsgo_fault;
 pub use tsgo::{Checker, NO_TSRS, Tool, default_checkers, locate_tsrs, platform};
 use ui::{missing_tables, unknown_classes};
@@ -310,11 +309,12 @@ pub fn gate(p: &Project, package: &Path, json: bool) -> Result<Report, String> {
 }
 
 /// The directories whose sources a project's check reads.
-fn project_dirs(p: &Project) -> Vec<PathBuf> {
+fn project_dirs(
+    p: &Project,
+    source_project: Option<&og_cook::cook::source_project::Project>,
+) -> Vec<PathBuf> {
     let mut dirs = vec![p.entry.parent().unwrap_or(&p.root).to_path_buf()];
-    if p.manifest
-        && let Ok(project) = og_cook::cook::source_project::Project::open(&p.root)
-    {
+    if let Some(project) = source_project {
         dirs.extend(
             project
                 .modules
@@ -325,6 +325,19 @@ fn project_dirs(p: &Project) -> Vec<PathBuf> {
     dirs.sort();
     dirs.dedup();
     dirs
+}
+
+fn read_project_sources(dirs: &[PathBuf]) -> Vec<(PathBuf, String)> {
+    let mut files = Vec::new();
+    for d in dirs {
+        crate::project::sources(d, &mut files);
+    }
+    files.sort();
+    files.dedup();
+    files
+        .into_iter()
+        .filter_map(|path| std::fs::read_to_string(&path).ok().map(|text| (path, text)))
+        .collect()
 }
 
 /// Full project code + content contract suite shared by `og check`, `og dev`,
@@ -352,15 +365,22 @@ fn project_contracts(p: &Project, report: &mut Report) -> Vec<serde_json::Value>
             message,
         });
     }
+    let source_project = p
+        .manifest
+        .then(|| og_cook::cook::source_project::Project::open(&p.root).ok())
+        .flatten();
+    let source_index = source_project
+        .as_ref()
+        .and_then(|sp| og_cook::cook::source_index::Index::open(&p.root, sp).ok());
+    let dirs = project_dirs(p, source_project.as_ref());
+    let cached_sources = read_project_sources(&dirs);
     unknown_classes(p, report);
-    let dirs = project_dirs(p);
-    missing_tables(&p.root, &dirs, report);
-    let dirs: Vec<_> = dirs.iter().map(PathBuf::as_path).collect();
-    crate::ui_data::check(&p.root, &dirs, report);
-    crate::ui_styles::check(&p.root, &dirs, report);
+    missing_tables(&p.root, &cached_sources, report);
+    crate::ui_data::check_files(&p.root, &cached_sources, report);
+    crate::ui_styles::check_files(&p.root, &cached_sources, report);
     fields::check(p, report);
-    system_access::check(&p.root, &dirs, report);
-    content(p, report)
+    system_access::check_files(&p.root, &cached_sources, report);
+    content::content_with(p, source_project.as_ref(), source_index.as_ref(), report)
 }
 
 fn format_findings(findings: &[serde_json::Value]) -> String {
@@ -504,13 +524,10 @@ impl crate::action::Action for CheckAction {
             project_contracts(p, &mut report)
         } else {
             let target = &targets[0];
-            missing_tables(
-                &target.root,
-                std::slice::from_ref(&target.root),
-                &mut report,
-            );
-            crate::ui_data::check(&target.root, &[&target.root], &mut report);
-            crate::ui_styles::check(&target.root, &[&target.root], &mut report);
+            let cached_sources = read_project_sources(std::slice::from_ref(&target.root));
+            missing_tables(&target.root, &cached_sources, &mut report);
+            crate::ui_data::check_files(&target.root, &cached_sources, &mut report);
+            crate::ui_styles::check_files(&target.root, &cached_sources, &mut report);
             Vec::new()
         };
         let ok = report.ok();

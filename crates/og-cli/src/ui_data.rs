@@ -219,22 +219,13 @@ impl<'a> Visit<'a> for Scan<'_> {
     }
 }
 
-pub fn check(root: &Path, dirs: &[&Path], report: &mut Report) {
-    let mut files = Vec::new();
-    for dir in dirs {
-        crate::project::sources(dir, &mut files);
-    }
-    files.sort();
-    files.dedup();
-    for path in files
+pub fn check_files(root: &Path, files: &[(std::path::PathBuf, String)], report: &mut Report) {
+    for (path, text) in files
         .iter()
-        .filter(|p| p.extension().is_some_and(|e| e == "tsx" || e == "jsx"))
+        .filter(|(p, _)| p.extension().is_some_and(|e| e == "tsx" || e == "jsx"))
     {
-        let Ok(text) = std::fs::read_to_string(path) else {
-            continue;
-        };
         let file = crate::project::typescript_path(path.strip_prefix(root).unwrap_or(path));
-        for f in scan(path, &text) {
+        for f in scan(path, text) {
             report.raw.push_str(&format!(
                 "{file}({},{}): error OG{CODE}: {}\n",
                 f.line, f.col, f.message

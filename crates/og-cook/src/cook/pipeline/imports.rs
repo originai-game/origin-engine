@@ -166,11 +166,11 @@ impl std::fmt::Debug for Settings {
 pub(crate) fn prepare(
     root: &std::path::Path,
     project: &crate::cook::source_project::Project,
+    index: &crate::cook::source_index::Index,
     sources: &mut Vec<crate::cook::Source>,
     prepared: &mut BTreeMap<String, crate::cook::source_content::Content>,
 ) -> Result<(), crate::cook::CookError> {
-    use crate::cook::{CookError, source_content, source_index, tilemap};
-    let index = source_index::Index::open(root, project).map_err(|e| CookError(e.to_string()))?;
+    use crate::cook::{CookError, source_content, tilemap};
     let mut evaluator = source_content::Evaluator::default();
     for entry in index.entries.values().filter(|e| e.factory == "import") {
         let content = evaluator

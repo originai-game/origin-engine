@@ -108,7 +108,7 @@ pub(super) fn camera_system(
     }
     if r.vcams.is_active(ctx) {
         let mut cam = layout.decode(&out);
-        vcam::brain(ctx, engine_id, r, physics, &mut cam, scaled_dt)?;
+        vcam::brain(ctx, engine_id, r, physics, &out, &mut cam, scaled_dt)?;
         out = layout
             .encode(Some(&out), Some(&cam))
             .map_err(|e| Error::new(ErrorKind::Invalid, e))?;
