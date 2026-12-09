@@ -3,22 +3,33 @@
 use super::*;
 
 /// The entity's og.MotionAgent settings, refused for an entity without one.
+/// Inside a system they are read as `world.get` reads them there: the
+/// system declares og.MotionAgent among its reads.
 pub(super) fn agent_of(eng: &Engine, e: Entity) -> Result<Settings, String> {
-    let w = eng.world()?;
-    if !w.is_alive(e) {
+    let (alive, has) = match crate::engine::running(eng.id) {
+        Some(f) => {
+            // SAFETY: the frame is published while its system runs.
+            let ctx = unsafe { f.ctx() };
+            let id = ctx.id_by_name(AGENT).ok();
+            let has = id.is_some_and(|id| ctx.components_of(e).is_ok_and(|c| c.contains(&id)));
+            (ctx.is_alive(e), has)
+        }
+        None => {
+            let w = eng.world_ref()?;
+            let id = w.id_by_name(AGENT).ok();
+            let has = id.is_some_and(|id| w.components_of(e).is_ok_and(|c| c.contains(&id)));
+            (w.is_alive(e), has)
+        }
+    };
+    if !alive {
         return Err(format!("entity {} is not alive", e.to_bits()));
     }
-    let no = || format!("entity {} has no og.MotionAgent", e.to_bits());
-    let id = w.id_by_name(AGENT).map_err(|_| no())?;
-    let bytes = w.get_bytes(e, id).map_err(|_| no())?;
-    let layout = eng
-        .state
-        .borrow()
-        .layouts
-        .get(AGENT)
-        .cloned()
-        .ok_or("og.MotionAgent has no layout")?;
-    Ok(Settings::of(&layout.read(&bytes)?))
+    if !has {
+        return Err(format!("entity {} has no og.MotionAgent", e.to_bits()));
+    }
+    let agent: wire::record::MotionAgent =
+        crate::host::api::component_read_typed(eng.id, e.to_bits() as f64, AGENT)?;
+    Ok(Settings::of(&agent))
 }
 
 pub(super) fn pose_named(pose: &str) -> Result<u32, String> {

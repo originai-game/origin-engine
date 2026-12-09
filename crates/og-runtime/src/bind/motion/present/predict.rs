@@ -5,6 +5,9 @@ use super::*;
 
 /// How far ahead of the simulation the model's next goal is placed.
 pub(crate) const HORIZON: f32 = 1.2;
+/// Below this speed over the ground, m/s, a Transform stands: the drawn
+/// pose holds where it is.
+pub(crate) const HOLD_SPEED: f32 = 0.05;
 /// The shortest model goal, s: [`MIN_TOKENS`] tokens less the frames at
 /// their boundaries ([`token_counts`]).
 pub(crate) const MIN_SEGMENT: f32 =
@@ -12,10 +15,17 @@ pub(crate) const MIN_SEGMENT: f32 =
 
 /// What an agent is doing, as [`Footing`] counts it: a walk or a run (by
 /// the speed it asks for), a turn, a jump's takeoff, flight or landing,
-/// or holding a pose.
-pub(crate) fn segment_of(agent: Option<&super::Agent>, drive: bool) -> &'static str {
+/// or holding a pose. Without such a goal, by the Transform's `speed` over
+/// the ground, as the drawn pose is: moved by the game, a walk or a run;
+/// standing, holding a pose.
+pub(crate) fn segment_of(agent: Option<&super::Agent>, drive: bool, speed: f32) -> &'static str {
+    let moved = || match speed {
+        s if s >= RUN_SPEED => "run",
+        s if s >= HOLD_SPEED => "walk",
+        _ => "hold",
+    };
     let Some(c) = agent.and_then(|g| g.current) else {
-        return "hold";
+        return moved();
     };
     match c.goal.kind {
         Kind::WalkTo if c.goal.speed >= RUN_SPEED => "run",
@@ -26,7 +36,7 @@ pub(crate) fn segment_of(agent: Option<&super::Agent>, drive: bool) -> &'static 
             Some(JumpStage::Landed) => "landing",
             _ => "takeoff",
         },
-        _ => "hold",
+        _ => moved(),
     }
 }
 
@@ -40,6 +50,9 @@ pub(crate) struct Seen {
     pub(crate) scale: f32,
     pub(crate) skeleton: u64,
     pub(crate) skin: u32,
+    /// og.render.snap (or the probe's teleport) asked for in the last tick:
+    /// a move it made is a cut ([`Shown::cut`]).
+    pub(crate) snapped: bool,
 }
 
 pub(crate) fn seen(eng: &Engine) -> Vec<Seen> {
@@ -77,6 +90,7 @@ pub(crate) fn seen(eng: &Engine) -> Vec<Seen> {
                 scale: t.scale.x,
                 skeleton: s.asset,
                 skin: s.skin,
+                snapped: false,
             })
         })
         .collect()

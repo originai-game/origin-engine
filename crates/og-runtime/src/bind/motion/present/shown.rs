@@ -95,6 +95,65 @@ pub(crate) struct Issued {
 }
 
 impl Shown {
+    /// Agent `a` as first seen, the model's `character`.
+    pub(crate) fn new(character: usize, a: &Seen) -> Shown {
+        Shown {
+            character,
+            prev: None,
+            next: None,
+            phase: 0.0,
+            serial: u32::MAX,
+            requested: None,
+            planter: Planter::new(Vec::new()),
+            skeleton: 0,
+            rig: u64::MAX,
+            target: None,
+            retarget: None,
+            failure: None,
+            last_position: a.position,
+            velocity: Vec3::ZERO,
+            shown: 0,
+            starved: 0,
+            warmup: 0,
+            facing: 0.0,
+            planted: [None; 2],
+            slide: (0.0, 0, 0.0),
+            lean: None,
+            drawn_lean: None,
+            warp: 1.0,
+            feet: [Foot::default(); 2],
+            offset: Vec3::ZERO,
+            followed: None,
+            footing: Footing::default(),
+            feet_ahead: None,
+            issued: VecDeque::new(),
+            next_id: 0,
+            clip: None,
+            pending: VecDeque::new(),
+        }
+    }
+
+    /// Where the Transform went over `elapsed` s: its velocity, or a cut
+    /// ([`Shown::cut`]) when it moved past RenderSettings.snapDistance
+    /// (`snap_distance`, 0 none) or with og.render.snap, the renderer's own
+    /// rule for a teleport. No velocity is measured across a cut.
+    pub(crate) fn moved(
+        &mut self,
+        motion: &mut Motion,
+        a: &Seen,
+        elapsed: f32,
+        snap_distance: f32,
+    ) {
+        let moved = a.position.distance_squared(self.last_position);
+        let far = snap_distance > 0.0 && moved > snap_distance * snap_distance;
+        if far || (a.snapped && moved > 0.0) {
+            self.cut(motion, a);
+        } else if elapsed > 0.0 {
+            self.velocity = (a.position - self.last_position) / elapsed;
+        }
+        self.last_position = a.position;
+    }
+
     pub(crate) fn reconcile_request(&self, motion: &mut Motion, goal: &Goal) {
         // The context remains owned by Motion until this generation lands.
         // A simulation transition alone does not change its conditioning.
@@ -121,6 +180,46 @@ impl Shown {
         if !same {
             motion.clear_goals(self.character);
         }
+    }
+
+    /// The Transform was moved, not walked (a teleport, a respawn): nothing
+    /// drawn before carries over. Planted feet are let go, the drawn root
+    /// goes back onto the Transform, the feet's contacts and the footing's
+    /// last samples are forgotten, and the frames drawn and still to play
+    /// are placed where the Transform now stands, facing its heading; the
+    /// model starts again from them.
+    pub(crate) fn cut(&mut self, motion: &mut Motion, a: &Seen) {
+        self.planter.release();
+        self.offset = Vec3::ZERO;
+        self.followed = None;
+        self.feet = [Foot::default(); 2];
+        self.planted = [None; 2];
+        self.footing.last = [None; 2];
+        self.footing.up = [0.0; 2];
+        self.footing.floating = false;
+        let Some(from) = self.prev else {
+            return;
+        };
+        let (at, h) = ([a.position.x, a.position.z], facing::heading(a.rotation));
+        let place = |f: &mut Frame| f.pose = Goal::placed(&[from.pose, f.pose], at, h).targets[1];
+        let mut frames: Vec<Frame> = Vec::new();
+        for f in self.prev.iter_mut().chain(self.next.as_mut()) {
+            place(f);
+        }
+        match &mut self.clip {
+            Some(clip) => {
+                clip.frames.iter_mut().for_each(place);
+                frames.extend(&clip.frames);
+            }
+            None => {
+                self.pending.iter_mut().for_each(place);
+                frames.extend(self.prev.iter().chain(&self.next).chain(&self.pending));
+            }
+        }
+        let n = frames.len();
+        let recent = std::array::from_fn(|i| frames[(n + i).saturating_sub(4).min(n - 1)].pose);
+        motion.restart(self.character, recent);
+        self.requested = None;
     }
 
     pub(crate) fn issued(&self, f: &Frame) -> Option<&Issued> {

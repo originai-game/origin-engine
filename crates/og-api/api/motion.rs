@@ -46,7 +46,7 @@ pub enum MotionBackend {
     cpu,
 }
 
-/// A humanoid the motion model animates: the entity needs an og.Skeleton whose asset is a humanoid rig (og.anim.humanoid recognises its bone names, or `rig` names them). Goals queue with og.motion.pose, place, face and walkTo. The generated pose is drawn in place of og.anim's (presentation only); og.anim still poses the skeleton every tick for everything the simulation reads, and is what is drawn until the model is resident.
+/// A humanoid the motion model animates: the entity needs an og.Skeleton whose asset is a humanoid rig (og.anim.humanoid recognises its bone names, or `rig` names them). Goals queue with og.motion.pose, place, face and walkTo, between ticks or from a system that lists og.MotionAgent among its reads. The generated pose is drawn in place of og.anim's (presentation only); og.anim still poses the skeleton every tick for everything the simulation reads, and is what is drawn until the model is resident.
 #[og::component]
 pub struct MotionAgent {
     /// The humanoid map of the skeleton (og.load.rig); 0 detects the bones from their names, as og.anim.humanoid does.
@@ -297,7 +297,7 @@ pub struct MotionCapabilities {
 /// Queue a library pose where the character stands, after its other goals.
 #[og::aliases("emote, gesture, wave, wave hello, humanoid gesture, idle pose, play a pose")]
 #[og::returns(
-    "Refused for an entity without og.MotionAgent or a pose the library lacks (og.motion.poses)."
+    "Refused for an entity without og.MotionAgent or a pose the library lacks (og.motion.poses), or inside a system that does not read og.MotionAgent."
 )]
 pub fn pose(
     /// The world.
@@ -311,7 +311,7 @@ pub fn pose(
 
 /// Queue a library pose at a place and heading; needs og.MotionAgent.drive (the mover takes the Transform there).
 #[og::returns(
-    "Refused for an entity without og.MotionAgent or without drive, a pose the library lacks, or a position that is not finite."
+    "Refused for an entity without og.MotionAgent or without drive, a pose the library lacks, or a position that is not finite, or inside a system that does not read og.MotionAgent."
 )]
 pub fn place(
     /// The world.
@@ -324,7 +324,9 @@ pub fn place(
 }
 
 /// Queue a turn to a heading where the character stands; needs og.MotionAgent.drive.
-#[og::returns("Refused for an entity without og.MotionAgent or without drive.")]
+#[og::returns(
+    "Refused for an entity without og.MotionAgent or without drive, or inside a system that does not read og.MotionAgent."
+)]
 pub fn face(
     /// The world.
     world: World,
@@ -338,7 +340,7 @@ pub fn face(
 /// Queue a walk (or a run, above 2.5 m/s) to a point; needs og.MotionAgent.drive. The mover travels in a straight line, gains speed at acceleration up to speed, brakes at deceleration to stop at the target (or to the speed the next queued walk or jump starts at), and turns at turnSpeed. With a CharacterController it writes the controller's move input before physics; collision and ground height remain the controller's. The goal ends on actual arrival and completion of arrivalHeading, when supplied.
 #[og::aliases("walk to, move to, go to, locomotion goal, natural movement, Unreal MoveTo")]
 #[og::returns(
-    "Refused for an entity without og.MotionAgent or without drive, or a position that is not finite."
+    "Refused for an entity without og.MotionAgent or without drive, or a position that is not finite, or inside a system that does not read og.MotionAgent."
 )]
 pub fn walkTo(
     /// The world.
@@ -352,7 +354,7 @@ pub fn walkTo(
 
 /// Queue a jump after the agent's other goals; needs og.MotionAgent.drive. Takeoff, height, flight and landing are the simulation's (the controller's with an og.CharacterController, a fixed ballistic arc without one), deterministic and in snapshots; the motion model only draws it. A jump cleared in the air without a controller holds where it is.
 #[og::returns(
-    "Refused for an entity without og.MotionAgent or without drive, a pose the library lacks, or a height, distance, heading or time that is out of range or not finite."
+    "Refused for an entity without og.MotionAgent or without drive, a pose the library lacks, or a height, distance, heading or time that is out of range or not finite, or inside a system that does not read og.MotionAgent."
 )]
 pub fn jump(
     /// The world.
@@ -365,7 +367,9 @@ pub fn jump(
 }
 
 /// Drop the agent's goals, the current one included: the character holds where it is.
-#[og::returns("Refused for an entity without og.MotionAgent.")]
+#[og::returns(
+    "Refused for an entity without og.MotionAgent, or inside a system that does not read og.MotionAgent."
+)]
 pub fn clear(
     /// The world.
     world: World,
@@ -375,7 +379,9 @@ pub fn clear(
 }
 
 /// Replace the timed look overlay without interrupting locomotion. Empty desc releases it. State is snapshotted and advances only on ticks; the turn is applied after generated motion or the animation fallback, on both hosts.
-#[og::returns("Refused for a missing agent, skeleton or mapped head/spine, or invalid inputs.")]
+#[og::returns(
+    "Refused for a missing agent, skeleton or mapped head/spine, or invalid inputs, or inside a system that does not read og.MotionAgent and og.Skeleton."
+)]
 pub fn lookAt(
     /// The world.
     world: World,
@@ -388,7 +394,7 @@ pub fn lookAt(
 
 /// Replace the authored reaction overlay without discarding locomotion goals. Empty desc releases it. A motion-action asset names a humanoid clip and rig, hold interval and optional head-local hand contact. The hand is solved after the look so it stays on the hood.
 #[og::returns(
-    "Refused for a missing agent, skeleton, action or required bones, an invalid hold interval, or invalid inputs."
+    "Refused for a missing agent, skeleton, action or required bones, an invalid hold interval, or invalid inputs, or inside a system that does not read og.MotionAgent and og.Skeleton."
 )]
 pub fn react(
     /// The world.
@@ -401,7 +407,9 @@ pub fn react(
 }
 
 /// The agent's current goal and queue.
-#[og::returns("Refused for an entity without og.MotionAgent.")]
+#[og::returns(
+    "Refused for an entity without og.MotionAgent, or inside a system that does not read og.MotionAgent."
+)]
 pub fn status(
     /// The world.
     world: World,

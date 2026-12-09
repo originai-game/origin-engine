@@ -166,7 +166,7 @@ pub(crate) fn palette(
     // Holding a pose in place: no goal, or a pose goal, with the Transform
     // standing still.
     let holding = jump.is_none()
-        && Vec3::new(s.velocity.x, 0.0, s.velocity.z).length() < 0.05
+        && Vec3::new(s.velocity.x, 0.0, s.velocity.z).length() < HOLD_SPEED
         && goals
             .agents
             .get(&a.entity)
@@ -292,7 +292,8 @@ pub(crate) fn palette(
     // physics ground under it, which a character controller keeps its
     // Transform a skin above), or over the Transform where it sampled none.
     let (rest, floor) = (s.planter.rest(), s.planter.floor());
-    let segment = segment_of(goals.agents.get(&a.entity), a.settings.drive);
+    let speed = Vec3::new(s.velocity.x, 0.0, s.velocity.z).length();
+    let segment = segment_of(goals.agents.get(&a.entity), a.settings.drive, speed);
     for (k, ankle) in [map.nodes[16], map.nodes[20]].into_iter().enumerate() {
         if ankle == NONE {
             continue;

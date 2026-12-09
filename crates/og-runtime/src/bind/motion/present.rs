@@ -56,7 +56,10 @@
 //!    feet planted in the world where the pose shows them on the ground
 //!    (never the model's contact channel) and stepped when left behind
 //!    (`og_anim::motion::soma::Planter`), as the joint palette of its
-//!    og.Skeleton's skin.
+//!    og.Skeleton's skin. A Transform moved past RenderSettings.snapDistance
+//!    in a tick, or moved with og.render.snap, is a cut ([`Shown::cut`]):
+//!    the agent is drawn standing where it now is, its feet let go, its
+//!    generated motion started again from the frames drawn, placed there.
 //!
 //! Presentation only: nothing here writes the world, and nothing the tick
 //! reads depends on it.
@@ -90,6 +93,8 @@ mod pose;
 mod predict;
 mod report;
 mod shown;
+#[cfg(test)]
+mod tests;
 mod tick;
 
 pub(crate) use jump::*;
@@ -136,6 +141,8 @@ pub(crate) struct Input {
     /// model has nothing for it); og.anim's live state is a later tick's
     /// by the time a step behind reads it.
     poses: BTreeMap<u64, Vec<Trs>>,
+    /// RenderSettings.snapDistance at the tick (0: none).
+    snap_distance: f32,
 }
 
 /// og.motion's presentation state (in `RenderState`, never the world).

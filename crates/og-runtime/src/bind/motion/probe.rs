@@ -79,6 +79,10 @@ pub(crate) fn register_commands(probe: &mut og_probe::Probe, engine: u32) {
             doc: "og.motion: every agent's goals as the simulation keeps them, and the motion model's side (presentation only): whether its weights are resident and on which backend, each agent's frames generated ahead and shown, the batches run and their GPU times".into(),
         },
         0,
-        move |_world, _args| Ok(dump(engine)),
+        // The probe holds the world: the dump reads it as lent.
+        move |world, _args| {
+            let eng = crate::engine::engine(engine)?;
+            Ok(eng.with_world_ref(world, || dump(engine)))
+        },
     );
 }

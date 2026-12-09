@@ -338,15 +338,12 @@ fn target(
     e: Entity,
     s: &Settings,
 ) -> Result<(u64, Arc<SkeletonAsset>, HumanoidMap), String> {
-    let w = eng.world()?;
-    let id = w.id_by_name("og.Skeleton").map_err(|e| e.to_string())?;
-    let bytes = w
-        .get_bytes(e, id)
-        .map_err(|_| "motion performance needs og.Skeleton")?;
+    // Inside a system, read as `world.get` reads it there (a declared read).
+    let skeleton: wire::record::Skeleton =
+        crate::host::api::component_read_typed(eng.id, e.to_bits() as f64, "og.Skeleton")
+            .map_err(|why| format!("motion performance needs og.Skeleton: {why}"))?;
+    let h = skeleton.asset;
     let st = eng.state.borrow();
-    let h = st.layouts["og.Skeleton"]
-        .read::<wire::record::Skeleton>(&bytes)?
-        .asset;
     let sys = st
         .anim
         .as_ref()

@@ -51,7 +51,7 @@ pub(crate) fn take(eng: &Engine, tick: u64, dt: f32) {
     if eng.render.borrow().motion.taken_tick == Some(tick) {
         return;
     }
-    let agents = seen(eng);
+    let mut agents = seen(eng);
     let goals = lock(&shared(eng)).clone();
     let sys = eng.state.borrow().anim.clone();
     // og.anim's pose where `fallback` may draw it: an agent looking or reacting.
@@ -68,6 +68,14 @@ pub(crate) fn take(eng: &Engine, tick: u64, dt: f32) {
             .collect()
     });
     let mut rs = eng.render.borrow_mut();
+    for a in &mut agents {
+        a.snapped = rs.interp.snapped(a.entity, tick);
+    }
+    let snap_distance = eng.world_ref().map_or(0.0, |w| {
+        crate::present::extract::read_resource::<record::RenderSettings>(&w, rs.settings.as_ref())
+            .unwrap_or_default()
+            .snap_distance
+    });
     let p = &mut rs.motion;
     if !p.behind.is_empty() {
         p.late.0 += 1;
@@ -79,6 +87,7 @@ pub(crate) fn take(eng: &Engine, tick: u64, dt: f32) {
         agents,
         goals,
         poses,
+        snap_distance,
     });
     p.taken_tick = Some(tick);
 }
@@ -171,7 +180,7 @@ pub(crate) fn step_tick(eng: &Engine, input: &Input, wait: bool) -> bool {
             agents,
             goals,
             sys.as_ref(),
-            (elapsed, now, tick, due),
+            (elapsed, now, tick, due, input.snap_distance),
             &mut stats,
             &mut p.errors,
         );
@@ -284,7 +293,7 @@ pub(crate) fn step_goals(
     agents: &[Seen],
     goals: &Goals,
     sys: Option<&og_anim::AnimationSystem>,
-    (elapsed, now, tick, due): (f32, f64, u64, u64),
+    (elapsed, now, tick, due, snap_distance): (f32, f64, u64, u64, f32),
     stats: &mut Stats,
     errors: &mut Vec<String>,
 ) {
@@ -302,40 +311,7 @@ pub(crate) fn step_goals(
             for (k, t) in placed.targets.iter().take(4).enumerate() {
                 recent[k] = *t;
             }
-            Shown {
-                character: r.motion.add(recent),
-                prev: None,
-                next: None,
-                phase: 0.0,
-                serial: u32::MAX,
-                requested: None,
-                planter: Planter::new(Vec::new()),
-                skeleton: 0,
-                rig: u64::MAX,
-                target: None,
-                retarget: None,
-                failure: None,
-                last_position: a.position,
-                velocity: Vec3::ZERO,
-                shown: 0,
-                starved: 0,
-                warmup: 0,
-                facing: 0.0,
-                planted: [None; 2],
-                slide: (0.0, 0, 0.0),
-                lean: None,
-                drawn_lean: None,
-                warp: 1.0,
-                feet: [Foot::default(); 2],
-                offset: Vec3::ZERO,
-                followed: None,
-                footing: Footing::default(),
-                feet_ahead: None,
-                issued: VecDeque::new(),
-                next_id: 0,
-                clip: None,
-                pending: VecDeque::new(),
-            }
+            Shown::new(r.motion.add(recent), a)
         });
         if s.skeleton != a.skeleton || s.rig != a.settings.rig {
             s.skeleton = a.skeleton;
@@ -367,10 +343,7 @@ pub(crate) fn step_goals(
             });
             s.planter = Planter::new(legs);
         }
-        if elapsed > 0.0 {
-            s.velocity = (a.position - s.last_position) / elapsed;
-        }
-        s.last_position = a.position;
+        s.moved(&mut r.motion, a, elapsed, snap_distance);
         let serial = goals.agents.get(&a.entity).map_or(0, |g| g.serial);
         // At least the agent's lookahead, and enough to cover two batches'
         // latency (sliced across frames, 0.5 to 0.6 s for 16 agents): one
