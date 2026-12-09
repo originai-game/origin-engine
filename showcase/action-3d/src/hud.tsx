@@ -1,7 +1,12 @@
 import { og } from "@origingame/engine";
-import { For, Image, Show, Text, View, createEffect, createSignal, t, untrack, useClock, useRecord, useResource } from "@origingame/engine/ui";
+import { For, Image, Show, Text, View, createEffect, createSignal, t, untrack, useClock, useRead, useRecord, useResource } from "@origingame/engine/ui";
 import { InputGlyph, Progress, SafeFrame, WorldAnchor } from "@origingame/engine/ui/controls";
-import { Arena, HERO_TUNING, Hero, Opponent } from "./state.ts";
+import { Arena } from "./duel.ts";
+import { HERO_TUNING, Hero } from "./hero.ts";
+import { Intro } from "./intro.ts";
+import { Revenant } from "./revenant.ts";
+import { Sighted } from "./sight.ts";
+import { Victory, bestTicks } from "./victory.ts";
 
 interface DamageHit {
   readonly id: string;
@@ -18,18 +23,22 @@ const ACTION_SLOTS = [
   { action: "parry", icon: "base/ui/icon-parry", labelKey: "arena.hint.parry", minStamina: 0 },
 ] as const;
 
-/**
- * 0-FFI reactive Souls-like combat HUD:
- * - Reads ECS Health, Hero, Opponent, and Arena directly via useRecord / useResource.
- * - Forged iron & ember chrome with live damage-drain trails, corner-cut sockets, and expiring floating numbers.
- */
+/** The duel's HUD, read straight from the world: health, stamina, the flask and knives, the revenant's posture and phase, the combo, the intro's captions and the outcome. */
 export function CombatHud() {
   const heroHp = useRecord("knight", og.Health);
   const hero = useRecord("knight", Hero);
   const foeHp = useRecord("revenant-0", og.Health);
   const foeTransform = useRecord("revenant-0", og.Transform);
-  const foe = useRecord("revenant-0", Opponent);
+  const foe = useRecord("revenant-0", Revenant);
+  const foeGuard = useRecord("revenant-0", og.Guard);
+  const stamina = useRecord("knight/stamina", og.Stat);
+  const flask = useRecord("knight/flask", og.Ability);
+  const knives = useRecord("knight/knives", og.Ability);
   const arena = useResource(Arena);
+  const intro = useResource(Intro);
+  const sighted = useResource(Sighted);
+  const victory = useResource(Victory);
+  const best = useRead(bestTicks);
   const clock = useClock();
 
   const hits = createSignal<readonly DamageHit[]>([]);
@@ -72,19 +81,24 @@ export function CombatHud() {
   const heroPct = () => Math.max(0, Math.min(100, (heroVal() / heroMax()) * 100));
   const heroLow = () => heroVal() <= HERO_TUNING.health * 0.25;
 
-  const staminaVal = () => Math.round(hero()?.stamina ?? HERO_TUNING.stamina);
-  const staminaMax = () => Math.max(1, Math.round(hero()?.maxStamina ?? HERO_TUNING.stamina));
-  const staminaPct = () => Math.max(0, Math.min(100, (staminaVal() / staminaMax()) * 100));
+  const staminaVal = () => Math.round(stamina()?.value ?? HERO_TUNING.stamina);
+  const staminaPct = () => Math.max(0, Math.min(100, (staminaVal() / HERO_TUNING.stamina) * 100));
 
   const foeVal = () => Math.round(foeHp()?.value ?? 0);
   const foeMax = () => Math.max(1, Math.round(foeHp()?.max ?? 120));
   const foePct = () => Math.max(0, Math.min(100, (foeVal() / foeMax()) * 100));
-  const staggerPct = () => Math.max(0, Math.min(100, ((foe()?.stagger ?? 0) / Math.max(1, foe()?.maxStagger ?? 100)) * 100));
+  // Posture: what the blows have taken of its poise.
+  const staggerPct = () => {
+    const g = foeGuard();
+    return g ? Math.max(0, Math.min(100, (1 - g.poise / Math.max(1, g.maxPoise)) * 100)) : 0;
+  };
 
   const foePhaseLabel = () => {
-    const state = foe()?.aiState ?? "engage";
-    if (state === "telegraph") return t("arena.phase.telegraph");
-    if (state === "stagger") return t("arena.phase.stagger");
+    const phase = foe()?.phase ?? "dormant";
+    if (phase === "strike" || phase === "hurl") return t("arena.phase.telegraph");
+    if (phase === "stagger") return t("arena.phase.stagger");
+    if (phase === "dormant") return t("arena.phase.dormant");
+    if (phase === "search") return t("arena.phase.search");
     return t("arena.phase.engage");
   };
 
@@ -109,9 +123,9 @@ export function CombatHud() {
         )}
       </For>
 
-      {/* Top-center Souls-like Boss Health & Stagger Bar */}
-      <Show when={foeHp() !== undefined && foe() !== undefined}>
-        <View class="absolute top-6 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 w-pane-md max-w-[64%] flex-col gap-y-1.5">
+      {/* Top-center Souls-like Boss Health & Stagger Bar, dimmed while the revenant is out of sight, gone once it is slain */}
+      <Show when={foeHp() !== undefined && foe() !== undefined && !foe()!.dead}>
+        <View class={`absolute top-6 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 w-pane-md max-w-[64%] flex-col gap-y-1.5 transition duration-300 ${sighted()?.foeVisible ? "opacity-100" : "opacity-55"}`}>
           <View class="flex-row items-end justify-between gap-x-3 px-2 py-1 rounded-xs bg-[#0d0807]/58 border border-amber-200/12 backdrop-blur-sm">
             <View class="flex-row items-center gap-x-2.5">
               <Image
@@ -188,7 +202,7 @@ export function CombatHud() {
               {t("arena.title")}
             </Text>
             <Show
-              when={(hero()?.parryTicks ?? 0) > 0}
+              when={hero()?.guarding ?? false}
               fallback={
                 <Text class={`font-mono text-xs font-semibold tabular-nums ${heroLow() ? "text-red-400" : "text-stone-100"}`}>
                   {`${heroVal()} / ${heroMax()}`}
@@ -246,8 +260,27 @@ export function CombatHud() {
         ))}
       </View>
 
-      {/* Victory / Defeat centered banner */}
-      <Show when={arena()?.victory || arena()?.defeat}>
+      {/* The intro's captions */}
+      <Show when={(intro()?.caption ?? "") !== ""}>
+        <View class="absolute bottom-28 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 max-w-[70%] flex-col items-center gap-y-1 px-5 py-2.5 rounded-xs bg-[#0d0807]/70 backdrop-blur-sm">
+          <Text class="font-title text-[10px] tracking-[0.22em] uppercase text-amber-300/90">{intro()?.speaker ?? ""}</Text>
+          <Text class="font-serif text-base italic text-stone-50 text-center text-shadow-md">{intro()?.caption ?? ""}</Text>
+        </View>
+      </Show>
+
+      {/* The flask's draughts and the knives in hand */}
+      <View class="absolute bottom-32 end-6 flex-row items-center gap-x-4 px-3 py-1.5 corner-cut bg-[#120d0a]/80 border border-stone-400/24">
+        {([["flask", "arena.flask", flask], ["throw", "arena.knives", knives]] as const).map(([action, label, ability]) => (
+          <View class="flex-row items-center gap-x-1.5">
+            <InputGlyph action={action} size="sm" />
+            <Text class="font-sans text-[10px] font-semibold tracking-wider uppercase text-stone-100/90">{t(label)}</Text>
+            <Text class="font-mono text-sm font-bold text-amber-200 tabular-nums">{`${ability()?.charges ?? 0}`}</Text>
+          </View>
+        ))}
+      </View>
+
+      {/* Victory / Defeat centered banner, lifted once the gate opens */}
+      <Show when={(arena()?.victory && (victory()?.stage ?? 0) < 2) || arena()?.defeat}>
         <View class="absolute inset-0 items-center justify-center bg-black/55 backdrop-blur-sm starting:opacity-0 transition duration-200">
           <View class="w-pane-sm max-w-[90%] flex-col items-center gap-y-3 corner-cut backdrop-blur-md bg-[#120d0a]/94 border border-amber-300/35 border-y-2 border-y-amber-400/65 surface-brushed surface-filigree surface-rim px-8 py-6 shadow-float starting:scale-95 transition duration-200 ease-out">
             <Text class="font-title text-3xl tracking-[0.22em] uppercase text-amber-200 text-shadow-md">
@@ -262,6 +295,15 @@ export function CombatHud() {
                 {`${heroVal()} / ${heroMax()}`}
               </Text>
             </View>
+            <Show when={(arena()?.victory ?? false) && best() > 0}>
+              <Text class="font-mono text-xs text-amber-200/90 tabular-nums">{t("arena.best", { time: (best() / 60).toFixed(2) })}</Text>
+            </Show>
+            <Show when={arena()?.defeat ?? false}>
+              <View class="flex-row items-center gap-x-2">
+                <InputGlyph action="retry" size="sm" />
+                <Text class="font-sans text-xs uppercase tracking-wider text-amber-200">{t("arena.retry")}</Text>
+              </View>
+            </Show>
           </View>
         </View>
       </Show>

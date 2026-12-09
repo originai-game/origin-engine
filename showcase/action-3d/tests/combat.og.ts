@@ -1,93 +1,70 @@
+// The duel's blows as numbers: slash, backslash and heavy chain twice
+// (the moves started, two bits each), three blows take 120 and the revenant
+// dies once; a knife into the fallen body strikes it for nothing; a roll
+// pressed in a slash's active frames is refused and one in its recovery cuts
+// it; a roll through the axe's blow takes nothing inside its i-frames.
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
+import { budget } from "./budget.ts";
+import { OPEN, script, tap } from "./support.ts";
 
-interface GetDump<T> {
-  value: T;
-}
+const ALWAYS = ["state:foeDeaths<=1", "state:foeBlows<=3", "entity:revenant-0:og.Health.value>=0", "entity:knight:og.Health.value>=0"];
 
-interface TransformDump {
-  position: [number, number, number];
-}
+/** Slash, backslash, heavy from `at` seconds. */
+const combo = (at: number) => [...tap(at, "KeyJ", 0.08), ...tap(at + 0.45, "KeyJ", 0.08), ...tap(at + 1.05, "KeyK", 0.08)];
 
-interface HealthDump {
-  value: number;
-}
-
-interface ArenaDump {
-  foesAlive: number;
-  victory: boolean;
-  lastDamage: number;
-}
-
-interface UiDump {
-  elements: { name?: string; text?: string; role?: string; bounds?: { width: number; height: number } }[];
-}
-
-describe("Ashfall Keep combat arena", () => {
-  test("spawns grounded, moves, dodges with invulnerability, and renders HUD", async () => {
+describe("combat", () => {
+  test("combos chain, the revenant dies once, the dead take nothing, a roll cuts only in the cancel window", async () => {
     const run = await runPlaytest({
-      invariants: ["entity:knight:og.Transform.position.y>-1"],
-      commands: [
-        "0.05:show:playing",
-        "0.3:expect:state:heroGrounded==1",
-        "0.3:get:knight.og.Transform:start.json",
-        "0.35:key_down:KeyW",
-        "1.1:key_up:KeyW",
-        "1.15:get:knight.og.Transform:moved.json",
-        "1.2:key_down:Space",
-        "1.25:key_up:Space",
-        "1.32:expect:state:heroInvulnerable==1",
-        "1.32:expect:state:heroStamina<100",
-        "1.4:dump_ui:hud.json",
-        "1.5:quit",
-      ].join(";"),
+      runs: 2,
+      invariants: ALWAYS,
+      require: ["the revenant takes damage", "the revenant dies"],
+      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
+      commands: script([
+        ...OPEN,
+        ...combo(1.6),
+        ...combo(4.0),
+        "6.40:expect:state:moves==3449", // 1 | 2 << 2 | 3 << 4 | 1 << 6 | 2 << 8 | 3 << 10
+        "6.40:expect:state:foeBlows==3",
+        "6.40:expect:state:foeDealt==120",
+        "6.40:expect:state:foeDeaths==1",
+        "6.40:expect:state:foesAlive==0",
+        ...tap(6.8, "KeyR"), // a knife into the fallen revenant
+        "7.15:expect:state:foeStruck==4",
+        "7.15:expect:state:foeBlows==3",
+        ...tap(7.2, "KeyJ"), // a slash (tick 432)
+        ...tap(7.53, "Space"), // its active frames: refused
+        ...tap(7.8, "Space"), // its recovery, inside the cancel window: cut
+        "8.00:expect:state:moves==7545", // ... | 1 << 12
+        "8.00:expect:state:rollsRefused==1",
+        "8.00:expect:state:rolls==1",
+        "8.00:expect:state:rollCuts==1",
+        "8.00:expect:state:swingIdle==1",
+        "8.00:expect:state:foeDeaths==1",
+        "8.05:quit",
+      ]),
     });
-
-    const start = run.json<GetDump<TransformDump>>("start.json").value.position;
-    const moved = run.json<GetDump<TransformDump>>("moved.json").value.position;
-    const ui = run.json<UiDump>("hud.json");
-
-    expect(run.quit).toBe(true);
-    expect(Math.hypot(moved[0] - start[0], moved[2] - start[2]), "hero advances across courtyard").toBeGreaterThan(1.5);
-    expect(ui.elements.some((e) => (e.text ?? "").includes("150 / 150")), "combat HUD renders hero health readout").toBe(true);
-    expect(ui.elements.some((e) => (e.text ?? "").includes("Ashfall Keep")), "combat HUD renders arena title").toBe(true);
+    expect(run.quit, "the script reached quit").toBe(true);
+    expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
   });
 
-  test("melee combo damages and defeats the keep revenant", async () => {
-    const steps = [
-      "0.05:show:playing",
-      "0.2:get:revenant-0.og.Health:before.json",
-      "0.25:key_down:KeyW",
-      "0.9:key_up:KeyW",
-    ];
-    // Execute 3 full 3-hit combos (slash -> backslash -> heavy) to defeat the revenant.
-    for (const base of [0.95, 3.3, 5.65]) {
-      if (base > 1.0) {
-        steps.push(`${(base - 0.25).toFixed(2)}:key_down:KeyW`);
-        steps.push(`${(base - 0.05).toFixed(2)}:key_up:KeyW`);
-      }
-      for (const [dt, key] of [[0, "KeyJ"], [0.45, "KeyJ"], [1.05, "KeyK"]] as const) {
-        const t = base + dt;
-        steps.push(`${t.toFixed(2)}:key_down:${key}`);
-        steps.push(`${(t + 0.08).toFixed(2)}:key_up:${key}`);
-      }
-    }
-    steps.push("8.6:get:revenant-0.og.Health:after-foe.json", "8.6:get:Arena:arena.json", "8.8:quit");
-
+  test("a roll through the axe takes nothing inside its i-frames", async () => {
     const run = await runPlaytest({
-      invariants: ["entity:knight:og.Transform.position.y>-1"],
-      commands: steps.join(";"),
+      runs: 2,
+      invariants: ALWAYS,
+      require: ["the revenant strikes", "a strike inside its target's i-frames takes nothing"],
+      budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
+      commands: script([
+        ...OPEN,
+        // The revenant's second strike lands at about 7.2 s: the roll starts just before it.
+        ...tap(7.08, "Space"),
+        "7.60:expect:state:shrugged==1",
+        "7.60:expect:state:heroHp==150",
+        "7.60:expect:state:rolls==1",
+        "7.65:quit",
+      ]),
     });
-
-    const before = run.json<GetDump<HealthDump>>("before.json").value;
-    const afterFoe = run.json<GetDump<HealthDump>>("after-foe.json").value;
-    const arena = run.json<GetDump<ArenaDump>>("arena.json").value;
-
-    expect(run.quit).toBe(true);
-    expect(before.value).toBeGreaterThan(0);
-    expect(arena.lastDamage, "melee strike recorded damage").toBeGreaterThan(0);
-    expect(afterFoe.value, "melee combo reduced revenant HP").toBeLessThan(before.value);
-    expect(arena.victory, "defeating revenant triggers arena victory").toBe(true);
-    expect(arena.foesAlive).toBe(0);
+    expect(run.quit, "the script reached quit").toBe(true);
+    expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
   });
 });

@@ -1,6 +1,7 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
 import { Image, Show, Text, View, mount, t, useStore } from "@origingame/engine/ui";
 import { Button, MenuEntry, MenuList, SafeFrame, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
+import { newGame } from "./checkpoint.ts";
 import { CombatHud } from "./hud.tsx";
 import "../content/strings/game.en.ts";
 import "../content/strings/game.zh-CN.ts";
@@ -14,7 +15,7 @@ const rules: Record<string, ScreenRule> = {
   paused: { maps: MENU, mix: { fade: 0.25, volume: [1, 0.6, 0.4], lowpass: [0, 900, 700] } },
 };
 
-export const screens = defineScreenStack<string>({ id: "ui", state: "session", initial: "title", screens: rules });
+const screens = defineScreenStack<string>({ id: "ui", state: "session", initial: "title", screens: rules });
 export const gameStates = screens.states;
 
 export const gameCommands = {
@@ -22,6 +23,12 @@ export const gameCommands = {
     if (!(view in rules)) throw new Error(`Unknown screen: ${view}`);
     og.input.intent(world, UiAction, { action: "show", value: view });
   },
+  newgame: (world: World) => newGame(world),
+};
+
+export const uiHelp = {
+  show: { usage: "<title|playing|paused>", doc: "Go to a screen." },
+  newgame: { usage: "", doc: "Start a new game: the world as it started, on the title." },
 };
 
 export function startUi(world: World) {
@@ -39,6 +46,10 @@ export const UiRouter = defineSystem(
     if (screens.top(world) === "playing" && og.input.isActionJustPressed(world, "session.pause")) screens.push(world, "paused");
     for (const { action, value } of world.events(UiAction)) {
       if (action === "show") screens.go(world, value);
+      else if (action === "start") {
+        newGame(world);
+        screens.go(world, "playing");
+      }
       else if (action === "resume") screens.go(world, "playing");
     }
   },
@@ -47,6 +58,7 @@ export const UiRouter = defineSystem(
 export function mountUi(world: World) {
   const stackStore = screens.stores(world).stack;
   const play = () => og.input.intent(world, UiAction, { action: "show", value: "playing" });
+  const start = () => og.input.intent(world, UiAction, { action: "start", value: "" });
   const toTitle = () => og.input.intent(world, UiAction, { action: "show", value: "title" });
 
   mount(
@@ -95,7 +107,7 @@ export function mountUi(world: World) {
                       variant="primary"
                       size="lg"
                       autofocus
-                      onPress={play}
+                      onPress={start}
                       label={t("shell.newGame")}
                       class="corner-cut bg-gradient-to-b from-[#9c281c] to-[#681610] hover:from-[#b53022] hover:to-[#7a1a13] border border-amber-300/55 surface-brushed surface-rim px-10 py-3 shadow-raise hover:shadow-raise-hover"
                     >

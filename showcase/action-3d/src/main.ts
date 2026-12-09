@@ -1,52 +1,111 @@
 import { og, type World } from "@origingame/engine";
-import { buildCourtyard, buildFighters, defineCombatInputs } from "./arena.ts";
-import { OpponentAI } from "./foe.ts";
-import { HeroCombat } from "./hero.ts";
-import { CombatImpact } from "./impact.ts";
-import { Arena, Hero, Opponent } from "./state.ts";
-import { UiRouter, gameCommands, gameStates, mountUi, startUi } from "./ui.tsx";
-
-function arenaFacts(world: World) {
-  const k = world.find("knight");
-  const f = world.find("revenant-0");
-  const arena = world.resource(Arena);
-  const kT = k !== null ? world.get(k, og.Transform) : null;
-  const kHp = k !== null ? world.get(k, og.Health) : null;
-  const kHero = k !== null ? world.get(k, Hero) : null;
-  const kCc = k !== null ? world.get(k, og.CharacterController) : null;
-  const kHurt = k !== null ? world.get(k, og.Hurt) : null;
-  const fHp = f !== null ? world.get(f, og.Health) : null;
-  const fOpp = f !== null ? world.get(f, Opponent) : null;
-  return {
-    tick: world.tick,
-    heroX: kT?.ok ? Number(kT.value.position.x.toFixed(3)) : 0,
-    heroY: kT?.ok ? Number(kT.value.position.y.toFixed(3)) : 0,
-    heroZ: kT?.ok ? Number(kT.value.position.z.toFixed(3)) : 0,
-    heroGrounded: kCc?.ok && kCc.value.grounded ? 1 : 0,
-    heroHp: kHp?.ok ? kHp.value.value : 0,
-    heroStamina: kHero?.ok ? Number(kHero.value.stamina.toFixed(1)) : 0,
-    heroCombo: kHero?.ok ? kHero.value.combo : 0,
-    heroInvulnerable: kHurt?.ok && world.tick < kHurt.value.invulnerableUntil ? 1 : 0,
-    foeHp: fHp?.ok ? fHp.value.value : 0,
-    foeState: fOpp?.ok ? fOpp.value.aiState : "",
-    foesAlive: arena.ok ? arena.value.foesAlive : 0,
-    victory: arena.ok && arena.value.victory ? 1 : 0,
-    lastDamage: arena.ok ? arena.value.lastDamage : 0,
-  };
-}
+import { Afflictions, Vigour, afflictionCommands, afflictionFacts, afflictionHelp, startAfflictions } from "./afflictions.ts";
+import { BodyLanguage, animFacts, startAnim } from "./anim.ts";
+import { Soundscape, Soundstage, audioFacts, startAudio } from "./audio.ts";
+import { Cinematography, Shots, cameraFacts, startCamera } from "./camera.ts";
+import { Checkpoint, Checkpoints, checkpointFacts, startCheckpoint } from "./checkpoint.ts";
+import { CinderHurls, Cinders, cinderFacts } from "./cinders.ts";
+import { buildCourtyard } from "./courtyard.ts";
+import { CrateBreaking, Crates, crateFacts, startCrates } from "./destruction.ts";
+import { DebugDraws, debugCommands, debugHelp, startDebug } from "./debug.ts";
+import { Arena, Duel, duelFacts } from "./duel.ts";
+import { Draughts, Flask, flaskFacts, startFlask } from "./flask.ts";
+import { Knight, heroFacts, startHero } from "./hero.ts";
+import { Intro, IntroShot, introFacts, startIntro } from "./intro.ts";
+import { Kindle, Kindling, kindleFacts, startKindle } from "./kindle.ts";
+import { Flagstones, Masonries, Masonry, masonryCommands, masonryFacts, masonryHelp, startMasonry } from "./masonry.ts";
+import { KnifeThrows, Knives, knifeFacts, startKnives } from "./knives.ts";
+import { AlarmPlate, Plate, plateFacts, startPlate } from "./plate.ts";
+import { PropPhysics, Props, propFacts, startProps } from "./props.ts";
+import { RevenantBrain, revenantFacts, startRevenant } from "./revenant.ts";
+import { StrideMarkers, Strides, startStrides, strideFacts } from "./strides.ts";
+import { squireFacts, startSquire } from "./squire.ts";
+import { Sighted, Sightlines, sightFacts, startSight } from "./sight.ts";
+import { UiRouter, gameCommands, gameStates, mountUi, startUi, uiHelp } from "./ui.tsx";
+import { Victory, VictoryLap, startVictory, victoryFacts } from "./victory.ts";
 
 export default og.game({
   states: gameStates,
-  resources: [Arena],
-  systems: [UiRouter, ...og.systems.combat, HeroCombat, OpponentAI, CombatImpact, ...og.systems.cameras],
-  commands: gameCommands,
-  start(world) {
+  resources: [Arena, Afflictions, Kindling, Crates, Masonry, Plate, Draughts, Strides, Props, Cinders, Knives, Shots, Sighted, Intro, Soundstage, Victory, Checkpoint],
+  systems: [
+    UiRouter,
+    ...og.systems.abilities,
+    ...og.systems.cast,
+    ...og.systems.combat,
+    IntroShot,
+    Knight,
+    RevenantBrain,
+    Vigour,
+    CinderHurls,
+    Flask,
+    KnifeThrows,
+    Kindle,
+    CrateBreaking,
+    Masonries,
+    Flagstones,
+    PropPhysics,
+    AlarmPlate,
+    Duel,
+    Checkpoints,
+    VictoryLap,
+    BodyLanguage,
+    StrideMarkers,
+    Sightlines,
+    Cinematography,
+    Soundscape,
+    DebugDraws,
+    ...og.systems.rig,
+  ],
+  commands: { ...gameCommands, ...afflictionCommands, ...masonryCommands, ...debugCommands },
+  commandHelp: { ...uiHelp, ...afflictionHelp, ...masonryHelp, ...debugHelp },
+  start(world: World) {
     og.scene.preload(world, "base/scenes/keep");
-    defineCombatInputs(world);
     buildCourtyard(world);
-    buildFighters(world);
+    startHero(world);
+    startAfflictions(world);
+    startKindle(world);
+    startRevenant(world);
+    startSquire(world);
+    startCrates(world);
+    startMasonry(world);
+    startProps(world);
+    startPlate(world);
+    startFlask(world);
+    startKnives(world);
+    startSight(world);
+    startCamera(world);
+    startAnim(world);
+    startStrides(world);
+    startIntro(world);
+    startAudio(world);
+    startVictory(world);
+    startDebug(world);
     startUi(world);
+    startCheckpoint(world);
   },
   ui: mountUi,
-  facts: arenaFacts,
+  facts: (world: World) => ({
+    tick: world.tick,
+    ...heroFacts(world),
+    ...afflictionFacts(world),
+    ...kindleFacts(world),
+    ...revenantFacts(world),
+    ...duelFacts(world),
+    ...flaskFacts(world),
+    ...knifeFacts(world),
+    ...cinderFacts(world),
+    ...crateFacts(world),
+    ...masonryFacts(world),
+    ...propFacts(world),
+    ...plateFacts(world),
+    ...sightFacts(world),
+    ...cameraFacts(world),
+    ...introFacts(world),
+    ...audioFacts(world),
+    ...victoryFacts(world),
+    ...checkpointFacts(world),
+    ...animFacts(world),
+    ...strideFacts(world),
+    ...squireFacts(world),
+  }),
 });

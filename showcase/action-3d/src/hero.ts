@@ -1,221 +1,304 @@
-import { defineSystem, math, og, type Entity, type World } from "@origingame/engine";
-import { flatDistance, headingOf, HERO_TUNING, Hero, Opponent, shortestTurn } from "./state.ts";
+// The knight: moved relative to the orbiting camera (og.rig) at his speed
+// stat, a three-hit sword combo (og.Attack's moves and links), two dodge rolls
+// with i-frames that come back one at a time and a raised guard whose first
+// instant parries (og.Guard), both spent from a stamina pool (og.Ability,
+// og.Stat) and refused while the knight is busy. A roll cuts a swing only in
+// its cancel window.
+import { bool, defineComponent, defineSystem, f32, math, og, quat, u32, type Ability, type Entity, type World } from "@origingame/engine";
+import { speed, VIGOUR } from "./afflictions.ts";
+import { sound } from "./audio.ts";
+import { spawnBody, wield } from "./bodies.ts";
+import { LAYER_BODIES, LAYER_PROPS, LAYER_WORLD } from "./courtyard.ts";
+import { must } from "./must.ts";
+import { Revenant } from "./revenant.ts";
 
-const enum KnightAct {
-  Move = 0,
-  Slash = 1,
-  Backslash = 2,
-  Heavy = 3,
-  Roll = 4,
-  Flinch = 5,
+export const VIEW = "third-person-3d";
+
+export const HERO_TUNING = {
+  health: 150,
+  stamina: 100,
+  staminaRegen: 22,
+  dodgeCost: 24,
+  parryCost: 14,
+  guardSpeed: 1.8,
+  rollSpeed: 7.8,
+  rolls: 2,
+  rollRechargeTicks: 60,
+  rollTicks: 34,
+  iframeTicks: 24,
+  parryTicks: 18,
+  comboWindow: 3.5,
+} as const;
+
+/** Frame data of the knight's combo (60 Hz ticks). */
+const MOVES = {
+  slash: { startup: 17, active: 11, recovery: 16, damage: 24, volumes: 1, cancelOpen: 30, cancelClose: 44 },
+  backslash: { startup: 21, active: 12, recovery: 18, damage: 30, volumes: 1, cancelOpen: 35, cancelClose: 51 },
+  heavy: { startup: 42, active: 11, recovery: 24, damage: 48, volumes: 1, cancelOpen: 58, cancelClose: 77 },
+} as const;
+
+/** The tag on the knight while a roll, a stagger or an uncancelable swing holds him: it blocks his abilities. */
+const BUSY = "State.Busy";
+/** The tag on a fighter a cutscene holds still. */
+export const HELD = "State.Held";
+
+/** The knight's own state, read by the HUD. */
+export const Hero = defineComponent("Hero", {
+  combo: u32(0),
+  comboTimer: f32(0),
+  rollTicks: u32(0),
+  rollX: f32(0),
+  rollZ: f32(-1),
+  facing: f32(Math.PI),
+  lastSwing: u32(0),
+  hurtFlash: f32(0),
+  guarding: bool(false),
+  busy: bool(false),
+  /** The moves started, two bits each from the low end (1 slash, 2 backslash, 3 heavy), and how many. */
+  moves: u32(0),
+  started: u32(0),
+  rolls: u32(0),
+  /** Roll presses an uncancelable swing refused, and rolls that cut a swing. */
+  refused: u32(0),
+  cuts: u32(0),
+});
+
+/** The graph's `action` values (content/anim/knight.ts). */
+const enum Act { Move, Slash, Backslash, Heavy, Roll, Flinch, Guard }
+
+function defineInputs(world: World): void {
+  must(og.rig.defineInput(world, VIEW));
+  const action = (name: string, label: string, bufferTicks: number, controls: string[]) =>
+    must(og.input.defineAction(world, { name, label, actionMap: "gameplay", bufferTicks, bindings: controls.map((control) => ({ control })) }));
+  action("attack", "Attack", 10, ["mouse.left", "KeyJ", "pad.x"]);
+  action("heavy", "Heavy", 10, ["mouse.right", "KeyK", "pad.y"]);
+  action("dodge", "Dodge", 8, ["Space", "KeyL", "pad.a"]);
+  action("parry", "Parry", 6, ["KeyF", "KeyQ", "pad.rightBumper"]);
 }
 
-function actionForMove(world: World, moveEntity: Entity): KnightAct {
-  if (moveEntity === world.find("move/slash")) return KnightAct.Slash;
-  if (moveEntity === world.find("move/backslash")) return KnightAct.Backslash;
-  if (moveEntity === world.find("move/heavy")) return KnightAct.Heavy;
-  return KnightAct.Move;
+export function startHero(world: World): void {
+  defineInputs(world);
+  const k = spawnBody(world, "knight", "knight", { x: 0, y: 0, z: 3.2 }, Math.PI);
+  must(world.insert(k, Hero, {}));
+  must(world.insert(k, og.Collider, { shape: "capsule", radius: 0.34, height: 1.1, offset: { x: 0, y: 0.89, z: 0 }, layers: LAYER_BODIES }));
+  must(world.insert(k, og.CharacterController, { mass: 85, pushStrength: 600, stepHeight: 0.25, snapDistance: 0.3 }));
+  must(world.insert(k, og.HurtVolume, { shape: "capsule", radius: 0.4, height: 1.1, offset: { x: 0, y: 0.9, z: 0 }, team: 1 }));
+  must(world.insert(k, og.Health, { value: HERO_TUNING.health, max: HERO_TUNING.health }));
+  must(world.insert(k, og.Hurt, { invulnerableTicks: 16, staggerTicks: 16, knockback: 3 }));
+  must(world.insert(k, og.Guard, { parryTicks: HERO_TUNING.parryTicks, damageScale: 0.3, maxPoise: 60, poise: 60, poiseRegen: 15, poiseBreakTicks: 50 }));
+  must(world.insert(k, og.Perceivable, { team: 1, eyeHeight: 1.5 }));
+
+  // The sword strikes hurt volumes, and the courtyard's stone, crates and barrels besides.
+  const sword = wield(world, k, "sword", "knight/sword", { x: -0.02, y: 0.08, z: 0.42 }, { x: -0.5, y: -0.5, z: 0.5, w: 0.5 }, 0.56);
+  must(world.insert(sword, og.HitVolume, { shape: "capsule", radius: 0.3, height: 1.4, offset: { x: 0, y: -0.25, z: 0 }, team: 1, owner: k, colliders: LAYER_WORLD | LAYER_PROPS }));
+
+  const move = (name: string, data: (typeof MOVES)[keyof typeof MOVES], links: Entity[] = []) => {
+    const m = must(world.spawn({ name }));
+    must(world.insert(m, og.AttackMove, { ...data, links }));
+    return m;
+  };
+  const link = (name: string, action: string, to: Entity, open: number, close: number) => {
+    const l = must(world.spawn({ name }));
+    must(world.insert(l, og.AttackLink, { action, to, open, close }));
+    return l;
+  };
+  const heavy = move("move/heavy", MOVES.heavy);
+  const backslash = move("move/backslash", MOVES.backslash, [link("link/back-heavy", "attack", heavy, 12, 42), link("link/back-heavy2", "heavy", heavy, 12, 42)]);
+  const slash = move("move/slash", MOVES.slash, [link("link/slash-back", "attack", backslash, 10, 36), link("link/slash-heavy", "heavy", heavy, 10, 36)]);
+  must(world.insert(k, og.Attack, { starters: [link("link/start-slash", "attack", slash, 0, 0), link("link/start-heavy", "heavy", heavy, 0, 0)], volumes: [sword] }));
+
+  // Stamina pays for the roll and the guard.
+  const stamina = must(world.spawn({ name: "knight/stamina", parent: k, bare: true }));
+  must(world.insert(stamina, og.Stat, { base: HERO_TUNING.stamina }));
+  const ability = (name: string, action: string, desc: Partial<Ability>) => {
+    const a = must(world.spawn({ name, parent: k, bare: true }));
+    must(world.insert(a, og.Ability, { owner: k, action, maxCharges: 1, charges: 1, blockTag: "State", ...desc }));
+  };
+  ability("knight/dodge", "dodge", { maxCharges: HERO_TUNING.rolls, charges: HERO_TUNING.rolls, rechargeTicks: HERO_TUNING.rollRechargeTicks, lockTicks: HERO_TUNING.rollTicks, pool: stamina, cost: HERO_TUNING.dodgeCost });
+  ability("knight/parry", "parry", { rechargeTicks: 28, pool: stamina, cost: HERO_TUNING.parryCost });
+
+  must(og.rig.attach(world, k, { view: VIEW, fov: 55, distance: 4.5, polar: 1.36, azimuth: 0.18, shoulder: { x: 0.55, y: 0.1 }, eyeHeight: 1.45 }));
+  must(world.set(k, og.OrbitCamera, { minDistance: 2.4, maxDistance: 7, minPolarAngle: 0.7, maxPolarAngle: 1.75, smoothTime: 0.08, collide: true, radius: 0.25, recoverTime: 0.25, collisionMask: LAYER_WORLD }));
+  must(world.resource(og.Camera)).near = 0.05;
 }
 
-function playFeedbackSound(world: World, id: string, volume = 0.85): void {
-  const s = og.load.sound(world, id);
-  if (s.ok) og.audio.playFeedback(world, s.value, { volume });
+function act(world: World, move: Entity): Act {
+  if (move === world.find("move/slash")) return Act.Slash;
+  if (move === world.find("move/backslash")) return Act.Backslash;
+  if (move === world.find("move/heavy")) return Act.Heavy;
+  return Act.Move;
 }
 
-export const HeroCombat = defineSystem(
-  "HeroCombat",
+export const Knight = defineSystem(
+  "Knight",
   {
-    queries: {
-      heroes: {
-        all: [Hero, og.Transform, og.Health, og.CharacterController, og.OrbitCamera, og.Attack],
-        write: [Hero, og.Transform, og.CharacterController, og.Attack, og.Hurt, og.AnimationGraph],
-      },
-    },
-    reads: [og.Damaged],
-    access: {
-      read: [og.AttackMove, Opponent, og.Transform],
-      resourcesWrite: [og.PostEffects, og.PointerLock],
-    },
+    reads: [og.Damaged, og.AbilityUsed, og.Input, og.OrbitCamera, og.AttackMove, og.Ability, og.Stat, og.Modifier, og.Status, og.Health, Revenant],
+    writes: [Hero, og.Transform, og.CharacterController, og.Attack, og.Hurt, og.Guard, og.AnimationGraph, og.Stat, og.PostEffects, og.PointerLock, og.Vfx],
     after: ["og.combat"],
     state: "session",
     value: "playing",
   },
-  (q, time, world) => {
+  (_q, time, world) => {
+    const k = world.find("knight");
+    if (k === null) return;
+    og.rig.pointerLock(world, VIEW, false);
     const dt = time.scaledDt;
     const moving = dt > 0;
-    const lock = world.resource(og.PointerLock);
-    if (lock.ok && !lock.value.wanted && og.input.device(world) !== "touch") {
-      lock.value.wanted = true;
-    }
-
-    let heroEntity: Entity = 0 as Entity;
-    for (const arch of q.archetypes()) {
-      if (arch.count > 0) {
-        heroEntity = arch.entity(0);
-        break;
-      }
-    }
-    if (heroEntity === 0) return;
-
-    const hRes = world.get(heroEntity, Hero);
-    const hpRes = world.get(heroEntity, og.Health);
-    const ccRes = world.get(heroEntity, og.CharacterController);
-    const tRes = world.get(heroEntity, og.Transform);
-    const orbitRes = world.get(heroEntity, og.OrbitCamera);
-    const atkRes = world.get(heroEntity, og.Attack);
-    if (!hRes.ok || !hpRes.ok || !ccRes.ok || !tRes.ok || !orbitRes.ok || !atkRes.ok) return;
-
-    const hero = { ...hRes.value };
-    if (hpRes.value.dead) {
-      world.set(heroEntity, og.CharacterController, { move: { x: 0, y: 0, z: 0 } });
+    const hp = must(world.get(k, og.Health));
+    if (hp.dead || og.play.tagHas(world, k, HELD)) {
+      must(world.set(k, og.CharacterController, { move: { x: 0, y: 0, z: 0 } }));
       return;
     }
+    const hero = { ...must(world.get(k, Hero)) };
+    const t = must(world.get(k, og.Transform));
+    const hurt = must(world.get(k, og.Hurt));
+    const stamina = world.find("knight/stamina")!;
+    const flinching = time.tick < hurt.staggeredUntil;
 
-    // Regenerate stamina while not rolling or parrying.
-    if (moving && hero.rollTicks === 0 && hero.parryTicks === 0) {
-      hero.stamina = Math.min(hero.maxStamina, hero.stamina + HERO_TUNING.staminaRegen * dt);
+    for (const d of world.events(og.Damaged)) {
+      if (d.source === k) Object.assign(hero, { combo: hero.combo + 1, comboTimer: HERO_TUNING.comboWindow });
+      if (d.target !== k) continue;
+      Object.assign(hero, { rollTicks: 0, combo: 0, comboTimer: 0, hurtFlash: 0.32 });
+      sound(world, "player-hurt", 0.9);
     }
-    if (moving && hero.parryCooldown > 0) hero.parryCooldown -= 1;
+
+    const dir = og.rig.move(world, k, VIEW);
+    const steering = math.sqrt(dir.x * dir.x + dir.z * dir.z) > 0.15;
+    const swinging = must(world.get(k, og.Attack));
+    const dodge = world.find("knight/dodge")!;
+    if (og.input.isActionJustPressed(world, "dodge") && swinging.move !== 0 && !swinging.cancelable) hero.refused += 1;
+    for (const used of world.events(og.AbilityUsed)) {
+      if (used.ability === dodge) {
+        hero.rolls += 1;
+        if (swinging.move !== 0) {
+          og.assert.always(swinging.cancelable, "a roll cuts a swing only in its cancel window", { tick: swinging.tick });
+          hero.cuts += 1;
+        }
+        const heading = steering ? math.atan2(dir.x, dir.z) : hero.facing;
+        Object.assign(hero, { rollTicks: HERO_TUNING.rollTicks, rollX: math.sin(heading), rollZ: math.cos(heading), facing: heading, guarding: false });
+        must(world.set(k, og.Attack, { move: 0 as Entity }));
+        must(world.set(k, og.Hurt, { invulnerableUntil: time.tick + HERO_TUNING.iframeTicks }));
+        sound(world, "roll", 0.8);
+      } else if (used.ability === world.find("knight/parry")) {
+        hero.guarding = true;
+        must(world.set(k, og.Attack, { move: 0 as Entity }));
+        sound(world, "hit-armor", 0.7);
+      }
+    }
+    const rolls = must(world.get(dodge, og.Ability));
+    og.assert.always(rolls.charges <= rolls.maxCharges, "rolls never pass the most", { charges: rolls.charges });
+    og.assert.sometimes(hero.rolls >= HERO_TUNING.rolls && rolls.charges === 0, "both rolls spent");
+    // The guard stays up while the button is held, and drops when the poise breaks.
+    const guard = must(world.get(k, og.Guard));
+    if (hero.guarding && (!og.input.isActionDown(world, "parry") || (guard.wasBlocking && !guard.blocking))) hero.guarding = false;
+    if (guard.blocking !== hero.guarding) must(world.set(k, og.Guard, { blocking: hero.guarding }));
+
     if (moving && hero.comboTimer > 0) {
       hero.comboTimer = Math.max(0, hero.comboTimer - dt);
       if (hero.comboTimer === 0) hero.combo = 0;
     }
-
-    // React to incoming damage events.
-    for (const dmg of world.events(og.Damaged)) {
-      if (dmg.target !== heroEntity) continue;
-      hero.flinchTicks = 18;
-      hero.rollTicks = 0;
-      hero.parryTicks = 0;
-      hero.combo = 0;
-      hero.comboTimer = 0;
-      hero.hurtFlash = 0.32;
-      world.set(heroEntity, og.CharacterController, { velocityOp: "add", velocityArg: dmg.knockback });
-      playFeedbackSound(world, "base/sounds/player-hurt", 0.9);
+    const pool = must(world.get(stamina, og.Stat));
+    if (moving && hero.rollTicks === 0 && !hero.guarding && pool.base < HERO_TUNING.stamina) {
+      must(world.set(stamina, og.Stat, { base: Math.min(HERO_TUNING.stamina, pool.base + HERO_TUNING.staminaRegen * dt) }));
     }
 
-    // Camera-relative movement input.
-    const moveAxis = og.input.actionVector(world, "move");
-    const sa = math.sin(orbitRes.value.azimuth);
-    const ca = math.cos(orbitRes.value.azimuth);
-    let wx = ca * moveAxis.x - sa * moveAxis.y;
-    let wz = -sa * moveAxis.x - ca * moveAxis.y;
-    const len = math.sqrt(wx * wx + wz * wz);
-    if (len > 1) {
-      wx /= len;
-      wz /= len;
-    }
-    const inputMag = Math.min(1, len);
-
-    // Parry stance (grants brief counter window against enemy strikes).
-    if (
-      hero.rollTicks === 0 &&
-      hero.flinchTicks === 0 &&
-      hero.parryTicks === 0 &&
-      hero.parryCooldown === 0 &&
-      hero.stamina >= HERO_TUNING.parryCost &&
-      og.input.consume(world, "parry")
-    ) {
-      hero.stamina = Math.max(0, hero.stamina - HERO_TUNING.parryCost);
-      hero.parryTicks = HERO_TUNING.parryTicks;
-      hero.parryCooldown = HERO_TUNING.parryCooldownTicks;
-      world.set(heroEntity, og.Attack, { move: 0 as Entity });
-      playFeedbackSound(world, "base/sounds/hit-armor", 0.7);
-    }
-
-    // Dodge-roll with i-frames (can cancel attack recovery).
-    if (
-      hero.rollTicks === 0 &&
-      hero.flinchTicks === 0 &&
-      (atkRes.value.move === 0 || atkRes.value.cancelable) &&
-      ccRes.value.grounded &&
-      hero.stamina >= HERO_TUNING.dodgeCost &&
-      og.input.consume(world, "dodge")
-    ) {
-      const dir = inputMag > 0.15 ? headingOf(wx, wz) : hero.facing;
-      hero.stamina = Math.max(0, hero.stamina - HERO_TUNING.dodgeCost);
-      hero.rollTicks = HERO_TUNING.rollTicks;
-      hero.rollX = math.sin(dir);
-      hero.rollZ = math.cos(dir);
-      hero.facing = dir;
-      hero.parryTicks = 0;
-      world.set(heroEntity, og.Attack, { move: 0 as Entity });
-      world.set(heroEntity, og.Hurt, { invulnerableUntil: time.tick + HERO_TUNING.iframeTicks });
-      playFeedbackSound(world, "base/sounds/roll", 0.8);
-    }
-
-    const activeMove = world.get(heroEntity, og.Attack);
-    const moveEntity = activeMove.ok ? activeMove.value.move : (0 as Entity);
-    const swingId = activeMove.ok ? activeMove.value.swing : 0;
-    const moveTick = activeMove.ok ? activeMove.value.tick : 0;
-
+    const attack = must(world.get(k, og.Attack));
     let vx = 0;
     let vz = 0;
-    let animAction: KnightAct = KnightAct.Move;
-
+    let action = Act.Move;
     if (hero.rollTicks > 0) {
       const elapsed = HERO_TUNING.rollTicks - hero.rollTicks;
-      const speed = elapsed < 4 ? HERO_TUNING.rollSpeed * 0.55 : elapsed < 24 ? HERO_TUNING.rollSpeed : HERO_TUNING.rollSpeed * ((HERO_TUNING.rollTicks - elapsed) / 10);
+      const speed = HERO_TUNING.rollSpeed * (elapsed < 4 ? 0.55 : elapsed < 24 ? 1 : (HERO_TUNING.rollTicks - elapsed) / 10);
       vx = hero.rollX * speed;
       vz = hero.rollZ * speed;
-      animAction = KnightAct.Roll;
+      action = Act.Roll;
       if (moving) hero.rollTicks -= 1;
-    } else if (hero.flinchTicks > 0) {
-      animAction = KnightAct.Flinch;
-      if (moving) hero.flinchTicks -= 1;
-    } else if (hero.parryTicks > 0) {
-      animAction = KnightAct.Move;
-      if (moving) hero.parryTicks -= 1;
-    } else if (moveEntity !== 0) {
-      animAction = actionForMove(world, moveEntity);
-      const moveData = world.get(moveEntity, og.AttackMove);
-      if (swingId !== hero.lastSwing) {
-        hero.lastSwing = swingId;
-        if (inputMag > 0.15) hero.facing = headingOf(wx, wz);
-        const foe = world.find("revenant-0");
-        if (foe !== null) {
-          const foeT = world.get(foe, og.Transform);
-          const foeAi = world.get(foe, Opponent);
-          if (foeT.ok && foeAi.ok && !foeAi.value.dead && flatDistance(tRes.value.position, foeT.value.position) < 5.5) {
-            hero.facing = headingOf(foeT.value.position.x - tRes.value.position.x, foeT.value.position.z - tRes.value.position.z);
-          }
+    } else if (flinching) {
+      action = Act.Flinch;
+    } else if (attack.move !== 0) {
+      action = act(world, attack.move);
+      if (attack.swing !== hero.lastSwing) {
+        hero.lastSwing = attack.swing;
+        if (hero.started < 16) hero.moves += action << (2 * hero.started);
+        hero.started += 1;
+        if (steering) hero.facing = math.atan2(dir.x, dir.z);
+        // A new swing turns to the nearest foe within reach.
+        const [foe] = must(og.play.candidates(world, { from: t.position, forward: og.transform.forward(t.quaternion), range: 5.5, with: "Revenant", limit: 1 }));
+        if (foe) {
+          const at = must(world.get(foe.entity, og.Transform)).position;
+          hero.facing = math.atan2(at.x - t.position.x, at.z - t.position.z);
         }
-        playFeedbackSound(world, animAction === KnightAct.Heavy ? "base/sounds/swing-heavy" : "base/sounds/swing-light", 0.9);
+        sound(world, action === Act.Heavy ? "swing-heavy" : "swing-light", 0.9);
       }
-      if (moveData.ok && moveTick >= moveData.value.startup - 6 && moveTick < moveData.value.startup + moveData.value.active) {
-        const lunge = animAction === KnightAct.Heavy ? 3.8 : 2.4;
+      const m = must(world.get(attack.move, og.AttackMove));
+      // The blade's arc as it starts to cut, at chest height along his heading.
+      if (attack.tick === m.startup) {
+        const asset = must(og.load.vfx(world, "base/vfx/cinematic-realism/slash"));
+        must(og.vfx.spawn(world, { asset, position: { x: t.position.x, y: t.position.y + 1.2, z: t.position.z }, quaternion: og.transform.fromHeading(hero.facing), scale: action === Act.Heavy ? 1.3 : 1 }));
+      }
+      if (attack.tick >= m.startup - 6 && attack.tick < m.startup + m.active) {
+        const lunge = action === Act.Heavy ? 3.8 : 2.4;
         vx = math.sin(hero.facing) * lunge;
         vz = math.cos(hero.facing) * lunge;
       }
     } else {
-      vx = wx * HERO_TUNING.runSpeed;
-      vz = wz * HERO_TUNING.runSpeed;
-      if (inputMag > 0.1) hero.facing = headingOf(wx, wz);
+      const run = speed(world);
+      const pace = hero.guarding ? HERO_TUNING.guardSpeed * (run / (VIGOUR.speed + VIGOUR.greaves)) : run;
+      vx = dir.x * pace;
+      vz = dir.z * pace;
+      if (steering && !hero.guarding) hero.facing = math.atan2(dir.x, dir.z);
     }
 
-    const currentYaw = 2 * math.atan2(tRes.value.quaternion.y, tRes.value.quaternion.w);
-    const turnRate = animAction === KnightAct.Move ? 14 : 22;
-    const step = shortestTurn(currentYaw, hero.facing);
-    const nextYaw = currentYaw + Math.max(-turnRate * dt, Math.min(turnRate * dt, step));
-
-    world.set(heroEntity, og.Transform, { quaternion: og.transform.fromHeading(nextYaw) });
-    world.set(heroEntity, og.CharacterController, { move: { x: vx, y: 0, z: vz } });
-
-    const groundSpeed = math.sqrt(ccRes.value.velocity.x ** 2 + ccRes.value.velocity.z ** 2);
-    // Named animation parameters via og.anim.setParams (zero numbered p0..p4 slots).
-    og.anim.setParams(world, heroEntity, { speed: animAction === KnightAct.Move ? groundSpeed : 0, action: animAction });
-
-    const post = world.resource(og.PostEffects);
-    if (post.ok) {
-      if (hero.hurtFlash > 0) {
-        hero.hurtFlash = Math.max(0, hero.hurtFlash - time.dt);
-        post.value.flash = hero.hurtFlash * 0.35;
-        post.value.flashColor = { r: 0.48, g: 0.03, b: 0.02 };
-      } else if (post.value.flash !== 0) {
-        post.value.flash = 0;
-      }
+    const busy = hero.rollTicks > 0 || flinching || (attack.move !== 0 && !attack.cancelable);
+    if (busy !== hero.busy) {
+      must(busy ? og.play.tagAdd(world, k, BUSY) : og.play.tagRemove(world, k, BUSY));
+      hero.busy = busy;
     }
 
-    world.set(heroEntity, Hero, hero);
+    const turn = Math.min(1, (action === Act.Move ? 14 : 22) * dt);
+    must(world.set(k, og.Transform, { quaternion: quat.slerp(t.quaternion, og.transform.fromHeading(hero.facing), turn) }));
+    must(world.set(k, og.CharacterController, { move: { x: vx, y: 0, z: vz } }));
+    // The legs keep the pace he is asked for, to a twentieth of a metre a second.
+    const pace = action === Act.Move ? Math.round(math.sqrt(vx * vx + vz * vz) * 20) / 20 : 0;
+    // Walking with his guard up is its own gait.
+    must(og.anim.setParams(world, k, { speed: pace, action: action === Act.Move && hero.guarding && pace > 0 ? Act.Guard : action }));
+
+    const post = must(world.resource(og.PostEffects));
+    if (hero.hurtFlash > 0) {
+      hero.hurtFlash = Math.max(0, hero.hurtFlash - time.dt);
+      post.flash = hero.hurtFlash * 0.35;
+      post.flashColor = { r: 0.48, g: 0.03, b: 0.02 };
+    } else if (post.flash !== 0) post.flash = 0;
+    must(world.set(k, Hero, hero));
   },
 );
+
+export function heroFacts(world: World) {
+  const k = world.find("knight");
+  if (k === null) return {};
+  const t = must(world.get(k, og.Transform)).position;
+  const hero = must(world.get(k, Hero));
+  const hurt = must(world.get(k, og.Hurt));
+  const guard = must(world.get(k, og.Guard));
+  return {
+    heroX: Number(t.x.toFixed(3)),
+    heroY: Number(t.y.toFixed(3)),
+    heroZ: Number(t.z.toFixed(3)),
+    heroGrounded: must(world.get(k, og.CharacterController)).grounded ? 1 : 0,
+    heroHp: must(world.get(k, og.Health)).value,
+    heroStamina: Number(og.abilities.statValue(world, world.find("knight/stamina"), 0).toFixed(1)),
+    heroCombo: hero.combo,
+    heroInvulnerable: world.tick < hurt.invulnerableUntil ? 1 : 0,
+    heroGuarding: guard.blocking ? 1 : 0,
+    heroPoise: Number(guard.poise.toFixed(1)),
+    heroBusy: og.play.tagHas(world, k, BUSY) ? 1 : 0,
+    rolls: hero.rolls,
+    rollCharges: og.abilities.view(world, world.find("knight/dodge")!)?.charges ?? 0,
+    rollsRefused: hero.refused,
+    rollCuts: hero.cuts,
+    moves: hero.moves,
+    movesStarted: hero.started,
+    swings: must(world.get(k, og.Attack)).swing,
+    swingIdle: must(world.get(k, og.Attack)).phase === "idle" ? 1 : 0,
+  };
+}

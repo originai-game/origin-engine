@@ -427,6 +427,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/textures/atlas.png",
+      "sha256": "5618c4daa45fc2071dacf76d302e4bf100fde7f68efc2be1c4e909625fc651dc",
+      "size": 46280,
+      "visibility": "public"
+    },
+    {
       "path": "assets/textures/flagstone/arm.jpg",
       "sha256": "66674e9eac9ac60e2124890f63fde95b967f9e1c6f5ee3b07df77cdb9e024457",
       "size": 645382,
@@ -442,6 +448,24 @@
       "path": "assets/textures/flagstone/nor.jpg",
       "sha256": "f2f1c3e8d52c1e3a49ef59695743872f2adaa57bc0d3f64b129ce988966162c1",
       "size": 1063115,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/noise.png",
+      "sha256": "81bea79e962ee8451a04b0fc170e078533d89ad6ad1e038bb99b7b7362492691",
+      "size": 7558,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/puff.png",
+      "sha256": "35d745364de4ecf2915d2f514d463707e14a82b3b11285b5926d4891ee5d0a31",
+      "size": 1623,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/spark.png",
+      "sha256": "bbdb0455ec79bfe41bd15ae8df6fd9ad75867d3b2486e52f5053026e0029fa58",
+      "size": 1148,
       "visibility": "public"
     },
     {
