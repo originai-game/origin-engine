@@ -316,9 +316,10 @@ fn a_world_without_a_renderer_replays_from_its_snapshot() {
         again, first,
         "the same 30 ticks from the snapshot land on the same hash"
     );
-    // The player-facing save envelope refuses old formats and another
-    // engine build, even if its checksum is valid; neither refusal
-    // changes this world. The probe's in-process rewind is not this format.
+    // The player-facing save envelope refuses old formats, and the refusal
+    // does not change this world; a save another engine build wrote, its
+    // schemas the same and its checksum valid, loads. The probe's
+    // in-process rewind is not this format.
     let save = og_runtime::og_world_snapshot(r.engine, None).unwrap();
     let old = save.replacen("og-save:", "og-save:3:", 1);
     assert!(
@@ -326,6 +327,7 @@ fn a_world_without_a_renderer_replays_from_its_snapshot() {
             .unwrap_err()
             .contains("base64")
     );
+    assert_eq!(world_dump(r.engine).hash, again);
     let compressed = og_core::base64::decode(save.strip_prefix("og-save:").unwrap()).unwrap();
     let mut payload = miniz_oxide::inflate::decompress_to_vec(&compressed).unwrap();
     // Header: magic, tick, checksum, game version; then the
@@ -337,11 +339,6 @@ fn a_world_without_a_renderer_replays_from_its_snapshot() {
         "og-save:{}",
         og_core::base64::encode(&miniz_oxide::deflate::compress_to_vec(&payload, 6))
     );
-    assert!(
-        og_runtime::og_world_restore(r.engine, other, None)
-            .unwrap_err()
-            .contains("engine build")
-    );
-    assert_eq!(world_dump(r.engine).hash, again);
+    og_runtime::og_world_restore(r.engine, other, None).unwrap();
     og_runtime::og_world_restore(r.engine, save, None).unwrap();
 }

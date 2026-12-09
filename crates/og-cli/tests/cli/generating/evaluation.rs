@@ -267,7 +267,12 @@ fn script_tracks_its_closed_inputs_and_rejects_ambient_authority() {
         "export default () => ({nested: {missing: undefined}})",
     )
     .unwrap();
-    assert!(text(&run("denied.ts", "{}")).contains("denied.ts: Error: $[\"nested\"][\"missing\"]"));
+    assert!(
+        terminal_json(&run("denied.ts", "{}"))["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("denied.ts: Error: $[\"nested\"][\"missing\"]")
+    );
     std::fs::write(
         root.join("denied.ts"),
         "// source position\nexport default () => import('./shape.ts')",

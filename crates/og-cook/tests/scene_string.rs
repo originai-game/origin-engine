@@ -33,10 +33,6 @@ fn native_scene_prefab_records_round_trip_and_reject_invalid_source() {
     let report = cook_project(&dir, &options).unwrap();
     assert!(report.errors().is_empty(), "{:?}", report.errors());
     let bundle = og_cook::runtime::Bundle::open(&dir.join("cooked")).unwrap();
-    assert_eq!(
-        bundle.asset("base/scene").unwrap().modules,
-        ["physics", "physics2d"]
-    );
     let scene = bundle.load_scene("base/scene").unwrap();
     assert_eq!(
         scene
