@@ -28,8 +28,9 @@
 //!   the hole's slab edge is closed and railed where it is open. A
 //!   ground-floor door above the ground gets steps down to the ground
 //!   where they end, inside the plot (along the facade from a landing
-//!   when straight out would leave it), with a stone cheek wall where
-//!   they stand over a fall.
+//!   when straight out would leave it, landing and run as wide clear as
+//!   the steps straight out), with a stone cheek wall where they stand
+//!   over a fall.
 //! - **Eaves.** A pitched roof's soffit never cuts the top storey's
 //!   openings: its walls rise (a knee wall) until it clears them.
 //! - **Roles.** Each room takes a role from its storey's plan
@@ -836,7 +837,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
                         });
                         if k == 0 {
                             steps(&mut acc, b, foot, e, out_n, o.width, l.floor, depth)
-                                .map_err(|e| format!("wall {i}: {e}"))?;
+                                .map_err(|e| format!("wall {i}: opening {oi}: {e}"))?;
                         }
                     }
                 }
@@ -1276,9 +1277,11 @@ impl Step {
 
 /// Steps from an outer door at `floor` down to the ground before it: as
 /// many as the ground where they end needs (solved again until they
-/// meet it), straight out; when those leave `Building::plot`, a landing
-/// before the door and the steps down along the facade, to whichever side
-/// stays inside it.
+/// meet it), straight out, the door's width plus `margin` each side wide;
+/// when those leave `Building::plot`, a landing before the door and the
+/// steps down along the facade, to whichever side stays inside it, both
+/// that width clear between the wall and their cheek wall. Refused when
+/// neither fits the plot.
 #[allow(clippy::too_many_arguments)]
 fn steps(
     acc: &mut Acc,
@@ -1384,12 +1387,15 @@ fn steps(
         }
         return Ok(());
     }
-    // A landing at the door, then down along the wall.
+    // A landing at the door, then down along the wall: both as wide,
+    // clear between the wall and their cheek wall, as the steps straight
+    // out are (`2 * half`), so what can walk those can walk these.
+    let deep = 2.0 * half + CHEEK;
     let land = [
         foot - e * half,
         foot + e * half,
-        foot + e * half + out_n * LANDING,
-        foot - e * half + out_n * LANDING,
+        foot + e * half + out_n * deep,
+        foot - e * half + out_n * deep,
     ];
     let land = if face::area2(&land) < 0.0 {
         [land[3], land[2], land[1], land[0]]
@@ -1397,16 +1403,16 @@ fn steps(
         land
     };
     if inside(&land) {
-        let mid = foot + out_n * (LANDING / 2.0);
+        let mid = foot + out_n * (deep / 2.0);
         for d in [e, -e] {
-            if let Some(blocks) = run(mid + d * half, d, out_n, LANDING / 2.0, floor, &[1.0])? {
+            if let Some(blocks) = run(mid + d * half, d, out_n, deep / 2.0, floor, &[1.0])? {
                 let ground = land
                     .iter()
                     .map(|q| g.sample(q.x, -q.y))
                     .fold(f64::INFINITY, f64::min);
                 // The landing's open sides: its outer edge and the end
                 // away from the run.
-                let (o0, o1) = (foot + out_n * LANDING, foot - d * half + out_n * LANDING);
+                let (o0, o1) = (foot + out_n * deep, foot - d * half + out_n * deep);
                 let rails = if floor - ground > FALL {
                     vec![(o0 + d * half, o1, -out_n), (o1, foot - d * half, d)]
                 } else {
@@ -1427,7 +1433,7 @@ fn steps(
         }
     }
     Err(format!(
-        "the steps down {rise:.2} m from a door leave the plot, straight out or along the wall"
+        "the steps down {rise:.2} m from a door leave the plot, straight out or along the wall from a landing {deep:.2} m deep"
     ))
 }
 
