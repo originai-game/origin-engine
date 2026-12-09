@@ -1,5 +1,5 @@
 // Safari over classic WebDriver (safaridriver), for the browser runners
-// (reference.ts, reference-gfx.ts, wire.ts) with --safari: the part of
+// (playtest-frames.ts, reference-gfx.ts, wire.ts) with --safari: the part of
 // cdp.ts's Browser and Page they use (open a page, size its viewport,
 // navigate, reload, close, evaluate in the page or one of its frames,
 // pointer and key input, screenshots). Safari has no CDP and its WebDriver

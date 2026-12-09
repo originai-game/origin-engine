@@ -1,8 +1,10 @@
-// The page of tests/web/reference.ts: the exported game's engine Worker
-// (game.js, origin-engine.js and .wasm, cooked/, basis/ of an `og build`
-// directory served under /game/) on a 1280×720 canvas, with no gate and no
-// clock: the harness drives it as `og run --commands` does natively, one
-// `frame` of one tick at a time, through `globalThis.__og_shell__`.
+// The page of the browser tests that drive an exported game
+// (playtest-frames.ts, a11y.ts, autoplay.ts, motion-ticks.ts,
+// video-alpha.ts): the export's engine Worker (game.js, origin-engine.js and
+// .wasm, cooked/, basis/ of an `og build` directory served under /game/) on
+// the harness's canvas, with no gate and no clock: the harness drives it as
+// `og run --commands` does natively, one `frame` of one tick at a time,
+// through `globalThis.__og_shell__`.
 import { Shell } from "../../src/web/shell.ts";
 
 const params = new URLSearchParams(location.search);
@@ -23,7 +25,7 @@ try {
     prime: false,
     // ?project=: checked startup data, as the export's config passes it.
     ...(params.has("project") ? { project: JSON.parse(params.get("project")!) } : {}),
-    // ?tier=compat: the renderer made for its compatibility tier on any adapter (reference.ts --tier).
+    // ?tier=compat: the renderer made for its compatibility tier on any adapter (playtest-frames.ts --tier).
     ...(params.get("tier") === "compat" ? { renderTier: "compat" as const } : {}),
     dprCap: 1,
     onLog: (l) => lines.push(...l),

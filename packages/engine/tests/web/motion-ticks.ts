@@ -65,12 +65,12 @@ cookProject(project, repo);
 const dist = join(work, "motion-feet");
 const built = await webBuild(project, join(project, "src", "main.ts"), dist, false, settingsOf(project));
 if (!built.ok) throw new Error(built.reason);
-const page = await Bun.build({ entrypoints: [join(here, "reference.page.ts")], target: "browser", format: "esm" });
+const page = await Bun.build({ entrypoints: [join(here, "driven.page.ts")], target: "browser", format: "esm" });
 if (!page.success) throw new Error(page.logs.map(String).join("\n"));
-writeFileSync(join(dist, "reference-page.js"), await page.outputs[0]!.text());
+writeFileSync(join(dist, "driven-page.js"), await page.outputs[0]!.text());
 const html = `<!doctype html><html><head><meta charset="utf-8"><title>motion ticks</title>
 <style>html,body{margin:0;background:#14161b}canvas{display:block;width:${WIDTH}px;height:${HEIGHT}px}</style></head>
-<body><canvas></canvas><script type="module" src="/game/reference-page.js"></script></body></html>`;
+<body><canvas></canvas><script type="module" src="/game/driven-page.js"></script></body></html>`;
 const server = serve({ dist, isolate: true, extra: { "/motion.html": html } });
 const safari = args.includes("--safari") ? safariDriverPath(args) : undefined;
 const browser = safari ? await Safari.launch({ driver: safari, width: WIDTH, height: HEIGHT }) : await Browser.from(args, { chrome: chromePath(args), width: WIDTH, height: HEIGHT, reverse: [server.port] });

@@ -111,7 +111,7 @@ try {
     check(sw.files.includes(latin.slice("/game/".length)) && sw.lazy.includes(arabic.slice("/game/".length)), "the service worker precaches the explicit face, not the optional one");
     check(!manifest.pruning?.omitted.some((o) => o.id === "base/fonts/latin/index"), "publish retains host-registered font-pack index while keeping unused faces lazy");
   }
-  // Capture the Worker's rendered target, as reference.ts does, rather
+  // Capture the Worker's rendered target, as playtest-frames.ts does, rather
   // than the headless compositor's OffscreenCanvas surface. No tick passes.
   const shot = await tab.eval<{ png: string }>(`(async () => {
     for (let i = 0; i < 240; i++) {

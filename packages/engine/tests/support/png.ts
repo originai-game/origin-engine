@@ -40,10 +40,6 @@ function field(block: string, name: string): number {
 }
 
 const defaultBlock = parse("Tolerance::default", /fn default\(\) -> Self \{\s*Tolerance \{([\s\S]*?)\}/);
-const crossBlock = parse(
-  "Tolerance::CROSS_PLATFORM",
-  /pub const CROSS_PLATFORM: Tolerance = Tolerance \{([\s\S]*?)\};/,
-);
 
 /** og-tests' rule (compare.rs `Tolerance::default`), parsed from it: a channel off by more than 32/255 is an outlier; fail above 0.5 % outliers or an RGB RMSE above 0.01; no bias limit (1). */
 export const TOLERANCE = {
@@ -53,44 +49,42 @@ export const TOLERANCE = {
   bias: field(defaultBlock, "max_bias"),
 } as const;
 
-/** Its cross-platform twin (compare.rs `Tolerance::CROSS_PLATFORM`), parsed from it: channel 32/255, at most 1 % outliers, RMSE 0.024 and absolute channel mean bias 0.012. RMSE and bias allow about twice the measured backend spread; outliers have more headroom for edge ties. */
-export const CROSS_TOLERANCE = {
-  channel: field(crossBlock, "channel"),
-  outliers: field(crossBlock, "max_outlier_fraction"),
-  rmse: field(crossBlock, "rmse"),
-  bias: field(crossBlock, "max_bias"),
-} as const;
-
 /** The tier reference frames are recorded on (compare.rs `RECORDING_TIER`), parsed from it: Metal. A tier without its own frame is judged against this one. */
 export const RECORDING = parse("RECORDING_TIER", /pub const RECORDING_TIER: &str = "([^"]+)"/);
 
 export type Tolerance = { readonly channel: number; readonly outliers: number; readonly rmse: number; readonly bias: number };
 
-/** `tolerance_for` (compare.rs): TOLERANCE against a reference recorded on `tier` (its directory, references/<tier>/), CROSS_TOLERANCE against another tier's. */
-export function toleranceFor(tier: string, reference: string): Tolerance {
-  return reference.split(/[\\/]/).at(-2) === tier ? TOLERANCE : CROSS_TOLERANCE;
+/** The standard deviation of a frame's luminance (Rec. 709, 0 to 1), og-tests' `luma_stats`. */
+function deviation(image: Image): number {
+  let sum = 0, squares = 0;
+  const n = image.width * image.height;
+  for (let p = 0; p < image.rgba.length; p += 4) {
+    const y = (0.2126 * image.rgba[p]! + 0.7152 * image.rgba[p + 1]! + 0.0722 * image.rgba[p + 2]!) / 255;
+    sum += y;
+    squares += y * y;
+  }
+  return Math.sqrt(Math.max(0, squares / n - (sum / n) ** 2));
+}
+
+/** Under it a frame is one flat or near-flat colour (og_tests::compare's blank-frame threshold). */
+const BLANK = 0.004;
+
+/** Why a frame is broken on its own, without a picture to hold it to (compare.rs `broken_frame`): no pixels, or blank. */
+export function blankFrame(actual: Image): string | undefined {
+  if (actual.width * actual.height === 0) return "the frame has no pixels";
+  const sd = deviation(actual);
+  return sd < BLANK ? `the frame is effectively blank/one colour (luminance deviation ${sd.toFixed(5)})` : undefined;
 }
 
 /** The native gfx harness's broken-frame rule (compare.rs `broken`), not a quality score. */
 export function frameProblem(actual: Image, reference: Image): string | undefined {
   if (actual.width !== reference.width || actual.height !== reference.height) return "frame dimensions do not match the reference";
-  const deviation = (image: Image) => {
-    let sum = 0, squares = 0;
-    const n = image.width * image.height;
-    for (let p = 0; p < image.rgba.length; p += 4) {
-      const y = (0.2126 * image.rgba[p]! + 0.7152 * image.rgba[p + 1]! + 0.0722 * image.rgba[p + 2]!) / 255;
-      sum += y;
-      squares += y * y;
-    }
-    return Math.sqrt(Math.max(0, squares / n - (sum / n) ** 2));
-  };
-  // Same 0.004 blank-frame threshold as og_tests::compare::broken.
-  if (deviation(actual) < 0.004 && deviation(reference) >= 0.004) return "frame is effectively blank/one colour where its reference is not";
+  if (deviation(actual) < BLANK && deviation(reference) >= BLANK) return "frame is effectively blank/one colour where its reference is not";
   return undefined;
 }
 
 /**
- * Two frames under `limit` (og-tests' default; `toleranceFor` picks it by the reference): the outliers' share (0 to 1), the RGB
+ * Two frames under `limit` (og-tests' default unless given): the outliers' share (0 to 1), the RGB
  * RMSE, the largest mean signed difference of a channel (bias, 0 to 1), whether they match, and a difference image (raw RGBA, differences
  * ×4, outliers red). Frames of different sizes never match.
  */

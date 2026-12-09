@@ -15,7 +15,7 @@ bun-web:    ; scripts/check.sh bun-web
 bun-quick:  ; scripts/check.sh bun-quick
 tools:      ; scripts/install-tools.sh
 perf:       ; scripts/perf.sh
-# Retained engine and fixture frames in headless Chrome; needs Chrome.
+# The browser runs in headless Chrome on WebGPU (scripts/gate/commands.sh WEB_GROUPS); needs Chrome.
 # Path-aware like the lanes: skipped when its inputs did not change (scripts/check.sh --all web-reference runs it).
 web-reference: ; scripts/check.sh web-reference
 list:       ; scripts/check.sh --list

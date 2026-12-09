@@ -1,4 +1,4 @@
-// Firefox over WebDriver BiDi, for the reference runners (reference.ts,
+// Firefox over WebDriver BiDi, for the browser runners (playtest-frames.ts,
 // reference-gfx.ts) with --firefox: the part of cdp.ts's Browser and Page
 // they use (open a page, set its viewport, navigate, evaluate, the console
 // in `log`, close). Firefox has no CDP since 141. No dependency beyond bun's

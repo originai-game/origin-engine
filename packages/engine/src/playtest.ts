@@ -40,7 +40,6 @@
 // A tolerance is absolute: `expect(Math.abs(actual - expected)).toBeLessThanOrEqual(tolerance)`
 // (`toBeCloseTo` takes decimal places, not a tolerance).
 
-import { decodePng, encodePngBest } from "./node/png.ts";
 import type { LocalFake } from "./platform-local.ts";
 
 /** What one headless run produced. */
@@ -89,7 +88,7 @@ export interface PlaytestRun {
   /** With PlaytestDesc.room: the room's other processes (peer scripts 1, 2, ...), each with its own files; empty outside a room. */
   readonly peers: readonly PlaytestRun[];
   /**
-   * The checks that read frames (`png`, `pixels`, a comparison with references/): `check`
+   * The checks that read frames (`png`, `pixels`): `check`
    * runs when the run had a renderer. Without one it does not run, each of `files` is
    * reported "no renderer, frame unchecked" (never passed), and the test goes on to the
    * checks after it. Every check outside `frame` runs either way.
@@ -295,15 +294,22 @@ export interface PlaytestDesc {
    */
   readonly budget?: PlaytestBudget;
   /**
-   * A restart check: the script restarts the game (presses its Play again, sends its command) so
-   * that the restart runs in the tick at `at` seconds, and the world after that tick must be a fresh
-   * start's after its first tick (the restart's tick is the new game's first: both sides ran
-   * exactly one tick), the clock left out (og.Time and the time scale's elapsed time). The comparison is
-   * structural: entities paired by name, then in spawn order within their component set, every
-   * handle field read through that pairing, every module's state (og.physics bodies, colliders
-   * and joints, og.anim layers and foot locks, ...) by its paired entity, the entity allocator
-   * left out, so despawning everything and spawning it again is a restart. A different world, or an extra or missing
-   * entity, fails the playtest, naming the first difference by entity path.
+   * A restart check: the script restarts the game (presses its Play again, sends its command), and
+   * once `at` seconds of ticks have run the world must be a fresh start's after its first tick:
+   * the restart runs in the last of those ticks, the new game's first, so both sides ran exactly one
+   * tick. A step at `s` seconds runs at the start of the tick after `s` seconds of ticks, so a
+   * restart step at `s` is checked with `at` one tick later (`s + 1 / rate`: `2.5:menu` with
+   * `at: 2.5 + 1 / 60`). The clock is left out (og.Time and the time scale's elapsed time), and
+   * every stamp on it (a field in unit `tick` or `time`) compares by how long ago it was. The
+   * comparison is structural: entities paired by name; then an unnamed child (og.Parent) among the
+   * unnamed children of its paired parent, in spawn order within its component set, down the tree
+   * (never with another parent's child); then the other unnamed ones the same way; an entity handle read through that pairing, an asset handle by what it names (a loaded
+   * asset by itself, one made at run time by the call that made it and what it was given, so
+   * og.path.create or og.audio.createSynthSound run again by the restart reads the same); every
+   * module's state (og.physics bodies, colliders and joints, og.anim layers and foot locks, ...) by
+   * its paired entity, the entity allocator left out, so despawning everything and spawning it
+   * again is a restart. A different world, or an extra or missing entity, fails the playtest,
+   * naming the first difference by entity path.
    */
   readonly restart?: {
     readonly at: number;
@@ -357,24 +363,4 @@ export function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
   // The runner is node code, reached at run time so a game type-checks its playtests without node's declarations.
   const runner = (import.meta as unknown as { url: string }).url.replace(/[^/]*$/, "node/run-playtest.ts");
   return (import(runner) as Promise<{ runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> }>).then((m) => m.runPlaytest(desc));
-}
-
-/**
- * Records a reference frame: the screenshot a run wrote (the probe's fast PNG, large) decoded
- * and written to `reference` at maximum compression (`encodePngBest`: the same pixels in a file
- * 3 to 8 times smaller, about a second for a 1280×720 frame), its directory made. Every recorder
- * of a `references/` frame uses it instead of copying the screenshot.
- */
-export function recordReference(screenshot: string, reference: string): void {
-  // node:fs reached at run time, not imported: a game type-checks its playtests without node's declarations.
-  const fs = (globalThis as unknown as { process: { getBuiltinModule(id: string): NodeFs } }).process.getBuiltinModule("node:fs");
-  const png = encodePngBest(decodePng(new Uint8Array(fs.readFileSync(screenshot))));
-  fs.mkdirSync(reference.replace(/[\\/][^\\/]*$/, "") || ".", { recursive: true });
-  fs.writeFileSync(reference, png);
-}
-
-interface NodeFs {
-  readFileSync(path: string): Uint8Array;
-  mkdirSync(path: string, options: { recursive: boolean }): void;
-  writeFileSync(path: string, data: Uint8Array): void;
 }

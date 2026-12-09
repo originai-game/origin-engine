@@ -1,7 +1,7 @@
 // The accessibility mirror in headless Chrome (src/web/a11y.ts): the dev
 // web export of tests/fixtures/a11y (a settings dialog and a pause dialog
 // in a document) on a 1280×720 canvas, driven one tick and
-// one render per `frame` call as reference.ts drives it, on its settings
+// one render per `frame` call as playtest-frames.ts drives it, on its settings
 // dialog. Checked:
 //
 // - The DOM mirror is the new core's tree: one element per node, in tree
@@ -72,12 +72,12 @@ cookProject(project, repo);
 const dist = join(work, "a11y");
 const built = await webBuild(project, join(project, "src", "main.ts"), dist, false, settingsOf(project));
 if (!built.ok) throw new Error(built.reason);
-const page = await Bun.build({ entrypoints: [join(here, "reference.page.ts")], target: "browser", format: "esm" });
+const page = await Bun.build({ entrypoints: [join(here, "driven.page.ts")], target: "browser", format: "esm" });
 if (!page.success) throw new Error(page.logs.map(String).join("\n"));
-writeFileSync(join(dist, "reference-page.js"), await page.outputs[0]!.text());
+writeFileSync(join(dist, "driven-page.js"), await page.outputs[0]!.text());
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>a11y</title>
 <style>html,body{margin:0;background:#14161b}canvas{display:block;width:${WIDTH}px;height:${HEIGHT}px}</style></head>
-<body><canvas></canvas><script type="module" src="/game/reference-page.js"></script></body></html>`;
+<body><canvas></canvas><script type="module" src="/game/driven-page.js"></script></body></html>`;
 const server = serve({ dist, isolate: true, extra: { "/a11y.html": html } });
 const browser = await Browser.launch({ chrome, width: WIDTH, height: HEIGHT });
 const log: string[] = [];
