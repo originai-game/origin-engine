@@ -465,8 +465,13 @@ impl StateBlock for NavBlock {
                     .map(|(k, s, a)| (k, (s, a)))
                     .collect();
                 m.apply_edits(want_obs, want_areas);
+                // A save names a mesh's salts only when one is past its
+                // first: a mesh it does not name has every tile at 1, also
+                // one rebuilt since the save was made.
                 if let Some(salts) = saved.tile_salts.get(&h) {
                     m.restore_salts(salts);
+                } else if m.tile_salts.iter().any(|&s| s != 1) {
+                    m.restore_salts(&vec![1; m.tile_salts.len()]);
                 }
                 m.restore_links(saved_links.remove(&h));
             }
