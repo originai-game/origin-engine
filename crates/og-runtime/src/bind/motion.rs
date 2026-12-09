@@ -105,6 +105,8 @@ pub(crate) struct Goal {
     pub duration: f32,
     pub speed: f32,
     pub arrival_heading: Option<f32>,
+    /// Optional facing heading held while walking (strafing / lock-on).
+    pub facing_heading: Option<f32>,
     pub deceleration: f32,
     /// How fast a walk gains speed, m/s² (infinite: at full speed in its first tick).
     pub acceleration: f32,

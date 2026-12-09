@@ -215,6 +215,9 @@ pub(crate) struct SimExt {
     /// origin shift (`Sim::shift`) preserves one-way/ignore filtering when
     /// refreshing sleeping contacts.
     pub(crate) last_hooks: IdMap<u64, ContactHook>,
+    /// Previous-tick world poses of active `og.LocalFrame` reference frame
+    /// entities, persisted so inertial carry is deterministic across snapshots.
+    pub(crate) frame_poses: BTreeMap<u64, (Vec3, Quat)>,
 }
 
 impl Clone for SimExt {
@@ -230,6 +233,7 @@ impl Clone for SimExt {
             under: self.under.clone(),
             water_hulls: super::ext::HullCache::default(),
             last_hooks: self.last_hooks.clone(),
+            frame_poses: self.frame_poses.clone(),
         }
     }
 }
@@ -480,6 +484,9 @@ impl Sim {
         for (_, g) in self.ext.garments.iter_mut() {
             points(&mut g.points);
             points(&mut g.targets);
+        }
+        for (p, _) in self.ext.frame_poses.values_mut() {
+            *p = moved(*p);
         }
     }
 

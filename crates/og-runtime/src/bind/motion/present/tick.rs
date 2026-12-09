@@ -95,7 +95,11 @@ pub(crate) fn step_tick(eng: &Engine, input: &Input, wait: bool) -> bool {
         1
     };
     let due = tick + batch_ticks;
-    let sys = eng.state.borrow().anim.clone();
+    let (sys, physics_query) = {
+        let st = eng.state.borrow();
+        let q = st.physics.as_ref().and_then(|ph| ph.tick_query().ok());
+        (st.anim.clone(), q)
+    };
     let mut rs = eng.render.borrow_mut();
     let rs = &mut *rs;
     let p = &mut rs.motion;
@@ -130,9 +134,10 @@ pub(crate) fn step_tick(eng: &Engine, input: &Input, wait: bool) -> bool {
                     return false;
                 }
             }
-            // The tick before's palettes, which display frames until the
-            // next tick blend from.
+            // The tick before's palettes and node transforms, which display
+            // frames until the next tick blend from.
             p.previous = p.stepped.map(|t| (t, std::mem::take(&mut p.palettes)));
+            p.previous_nodes = p.stepped.map(|t| (t, std::mem::take(&mut p.nodes)));
             p.stepped = Some(tick);
             p.generated.clear();
             // The model loads as soon as the bundle declares it (a game
@@ -250,10 +255,12 @@ pub(crate) fn step_tick(eng: &Engine, input: &Input, wait: bool) -> bool {
             s.phase = s.phase.min(1.0);
         }
         if let Some(sys) = sys.as_ref()
-            && let Some(m) = palette(r, a, s, goals, sys, elapsed)
+            && let Some((m, node_mats)) =
+                palette(r, a, s, goals, sys, physics_query.as_ref(), elapsed)
         {
             s.shown += 1;
             p.palettes.insert(a.entity, m);
+            p.nodes.insert(a.entity, node_mats);
             p.generated.insert(a.entity);
             if r.startup.first_palette_delay_ms.is_none() {
                 r.startup.first_palette_delay_ms =

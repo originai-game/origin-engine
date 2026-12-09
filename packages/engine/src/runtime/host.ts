@@ -74,7 +74,8 @@ const uiRegistrationReads = new Set([
   "og_ui_viewport",
   // Render-side asset loads during UI mount (particles, textures, frames): kept by path, never mutate simulation state.
   "og_load_emitter", "og_load_texture", "og_load_texture_array",
-  // Read-only gameplay state queries safe during UI mount.
+  // Read-only gameplay & animation queries safe during UI mount.
+  "og_anim_morph_index",
   "og_play_entities_with", "og_play_tag_has", "og_play_tag_has_all", "og_play_tag_has_any",
   "og_play_tags", "og_play_attr_get", "og_play_attr_current", "og_play_attr_base",
   "og_play_surface_resolve", "og_play_fact_get", "og_play_rule_match", "og_play_smart_find",

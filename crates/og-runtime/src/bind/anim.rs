@@ -965,3 +965,23 @@ pub fn og_anim_state_name(world: u32, entity: f64) -> Result<Option<String>, Str
     };
     Ok(og_anim::state_name(&graph, &comp).map(str::to_string))
 }
+
+/// `og.anim.morphIndex`: returns the zero-based morph target index for `name`
+/// on `skeleton` (from glTF `extras.targetNames`), or `None` when unknown.
+pub fn og_anim_morph_index(world: u32, skeleton: f64, name: String) -> Option<u32> {
+    if !skeleton.is_finite() || skeleton < 0.0 || name.is_empty() {
+        return None;
+    }
+    let eng = engine(world).ok()?;
+    let h = skeleton as u64;
+    let st = eng.state.borrow();
+    if let Some(anim) = st.anim.as_ref()
+        && let Some(idx) = anim.morph_index(h, &name)
+    {
+        return Some(idx);
+    }
+    st.anim_assets
+        .skeletons
+        .get(&h)
+        .and_then(|s| s.morph_index(&name))
+}

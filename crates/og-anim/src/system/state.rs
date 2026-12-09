@@ -35,6 +35,8 @@ const SECTION_WEIGHTS: u32 = 5;
 /// Skeleton entities holding a pose between og.Skeleton.updateEvery
 /// evaluations: the ticks held and their scaled seconds.
 const SECTION_HELD: u32 = 6;
+/// Active C1 cubic-Hermite inertialization offsets per entity.
+const SECTION_INERTIALIZE: u32 = 7;
 
 fn guard_code(g: Interrupt) -> u8 {
     match g {
@@ -199,6 +201,25 @@ fn encode(
             w.f32(s.skipped);
         }
     }
+    let inert: Vec<(u64, &InertializeState)> = states
+        .iter()
+        .filter_map(|(&e, s)| s.inertialize.as_ref().map(|i| (e, i)))
+        .collect();
+    if !inert.is_empty() {
+        w.u32(SECTION_INERTIALIZE);
+        w.u32(inert.len() as u32);
+        for (e, st) in inert {
+            w.u64(e);
+            w.f32(st.duration);
+            w.f32(st.elapsed);
+            w.u32(st.offsets.len() as u32);
+            for (dp, drot, ds) in &st.offsets {
+                w.vec3(*dp);
+                w.vec3(*drot);
+                w.vec3(*ds);
+            }
+        }
+    }
 }
 
 fn decode(bytes: &[u8]) -> Result<Saved> {
@@ -264,6 +285,7 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                 fade: r.f32()?,
                 fade_duration: r.f32()?,
                 guard: Interrupt::Any,
+                inertialize: false,
             });
         }
         let visible = vec![true; pose.len()];
@@ -280,6 +302,7 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                 graph: GraphState { asset, layers },
                 held: 0,
                 skipped: 0.0,
+                inertialize: None,
             },
         );
     }
@@ -426,10 +449,36 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                     s.skipped = r.f32()?;
                 }
             }
+            SECTION_INERTIALIZE => {
+                let n = r.count(20)?;
+                for _ in 0..n {
+                    let e = r.u64()?;
+                    let duration = r.f32()?;
+                    let elapsed = r.f32()?;
+                    let count = r.count(36)?;
+                    let mut offsets = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        offsets.push((r.vec3()?, r.vec3()?, r.vec3()?));
+                    }
+                    let s = saved.states.get_mut(&e).ok_or_else(|| {
+                        Error::new(
+                            ErrorKind::Parse,
+                            format!("og.anim inertialize for entity {e}, which it lacks"),
+                        )
+                    })?;
+                    s.inertialize = Some(InertializeState {
+                        duration,
+                        elapsed,
+                        offsets,
+                    });
+                }
+            }
             t => {
                 return Err(Error::new(
                     ErrorKind::Parse,
-                    format!("og.anim state section {t}; this engine reads up to {SECTION_HELD}"),
+                    format!(
+                        "og.anim state section {t}; this engine reads up to {SECTION_INERTIALIZE}"
+                    ),
                 ));
             }
         }

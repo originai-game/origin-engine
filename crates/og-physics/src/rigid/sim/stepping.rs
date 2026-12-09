@@ -467,6 +467,8 @@ fn step_here(
     let mut laps = Laps::start();
     let asleep = sleep::asleep(sim);
     let handles = sync(settings, dt, scene, shared, sim)?;
+    let pre_frame_deltas = prepare_pre_local_frames(scene, sim, &handles);
+    let slept_local_moved = apply_dynamic_local_frames(scene, sim, &handles, &pre_frame_deltas);
     let pushes = std::mem::take(&mut shared.pushes);
     let mut pushed_handles: Vec<rp::RigidBodyHandle> = Vec::new();
     apply_impulses(sim, &handles, &pushes, &mut pushed_handles);
@@ -518,8 +520,16 @@ fn step_here(
         let p = &sim.world.integration_parameters;
         p.dt / p.num_solver_iterations.max(1) as f32
     };
-    let controller_paths =
+    let mut controller_paths =
         pre_step_controllers(scene, settings, dt, shared, sim, &handles, &mut out)?;
+    apply_controller_local_frames(
+        scene,
+        sim,
+        &handles,
+        &pre_frame_deltas,
+        &mut controller_paths,
+        &mut out,
+    );
     // Controller impulses are already applied; preserve gentle pushes through
     // the rest rule, just like the game's explicit impulses.
     for e in &out.controller_impulses {
@@ -607,6 +617,17 @@ fn step_here(
             *slot = rigid;
         }
     }
+    for (idx, p, q) in slept_local_moved {
+        if out.moved[idx].is_none() {
+            out.moved[idx] = Some((p, q, None));
+            let key = scene.bodies[idx].entity.to_bits();
+            if let Some(t) = sim.bodies.get_mut(&key) {
+                t.position = p;
+                t.quaternion = q;
+            }
+        }
+    }
+    apply_post_local_frames(scene, sim, &handles, &mut out);
     for (b, movement) in scene.bodies.iter().zip(&out.moved) {
         if b.control.is_some()
             && let Some((p, q, _)) = movement
@@ -1006,5 +1027,370 @@ impl rp::PhysicsHooks for Hooks<'_> {
                 c.tangent_velocity = v(net_surface);
             }
         }
+    }
+}
+
+// ── og.LocalFrame inertial reference frames ──────────────────────────────────
+
+type FramePose = (Vec3, Quat);
+type FrameDeltas = BTreeMap<u64, (FramePose, FramePose)>;
+
+/// Current world `(position, quaternion)` of a reference frame entity, reading
+/// its live Rapier body, static collider, or gathered ECS transform.
+fn frame_pose_of(
+    frame: u64,
+    scene: &Scene,
+    sim: &Sim,
+    handles: &Handles<'_>,
+) -> Option<(Vec3, Quat)> {
+    let fallback_z = scene
+        .frame_transforms
+        .get(&frame)
+        .map_or(Vec3::ZERO, |&(p, _)| p);
+    if let Some(&h) = handles.get(&frame)
+        && let Some(rb) = sim.world.bodies.get(h)
+    {
+        let p = if rb.body_type() == rp::RigidBodyType::KinematicPositionBased {
+            rb.next_position()
+        } else {
+            rb.position()
+        };
+        return Some(unpose(p, fallback_z));
+    }
+    if let Some(ts) = sim.statics.get(&frame)
+        && let Some(c) = sim.world.colliders.get(ts.handle)
+    {
+        return Some(unpose(c.position(), ts.position));
+    }
+    scene.frame_transforms.get(&frame).copied()
+}
+
+fn pose_changed(before: (Vec3, Quat), after: (Vec3, Quat)) -> bool {
+    (after.0 - before.0).length_squared() > 1e-12 || before.1.angle_between(after.1) > 1e-6
+}
+
+fn frame_carry_controller(
+    before: (Vec3, Quat),
+    after: (Vec3, Quat),
+    cur_pos: Vec3,
+    lf: LocalFrame,
+    flat_mode: bool,
+) -> (Vec3, Quat) {
+    let up = if flat_mode { Vec3::Z } else { Vec3::Y };
+    let relative = pose(after.0, after.1) * pose(before.0, before.1).inverse();
+    let delta = if !lf.inherit_velocity {
+        Vec3::ZERO
+    } else if lf.inherit_rotation {
+        flat(unv(relative.transform_point(v(cur_pos))) - cur_pos)
+    } else {
+        flat(after.0 - before.0)
+    };
+    let yaw = if lf.inherit_rotation {
+        let (_, q) = unpose(&relative, Vec3::ZERO);
+        let vec = Vec3::new(q.x, q.y, q.z);
+        let twist = up * vec.dot(up);
+        let y = Quat::from_xyzw(twist.x, twist.y, twist.z, q.w);
+        if y.length_squared() > 1e-12 {
+            y.normalize()
+        } else {
+            Quat::IDENTITY
+        }
+    } else {
+        Quat::IDENTITY
+    };
+    (delta, yaw)
+}
+
+fn frame_carry_dynamic(
+    before: (Vec3, Quat),
+    after: (Vec3, Quat),
+    cur_pos: Vec3,
+    cur_rot: Quat,
+    lf: LocalFrame,
+    flat_mode: bool,
+) -> (Vec3, Quat, Quat) {
+    let relative = pose(after.0, after.1) * pose(before.0, before.1).inverse();
+    let (_, delta_q) = unpose(&relative, Vec3::ZERO);
+    let mut new_pos = if !lf.inherit_velocity {
+        cur_pos
+    } else if lf.inherit_rotation {
+        let p = unv(relative.transform_point(v(cur_pos)));
+        if flat_mode {
+            Vec3::new(p.x, p.y, cur_pos.z)
+        } else {
+            p
+        }
+    } else {
+        cur_pos + flat(after.0 - before.0)
+    };
+    if flat_mode {
+        new_pos.z = cur_pos.z;
+    }
+    let rot_delta = if lf.inherit_rotation {
+        crate::unit(delta_q)
+    } else {
+        Quat::IDENTITY
+    };
+    let new_rot = crate::unit(rot_delta * cur_rot);
+    (new_pos, new_rot, rot_delta)
+}
+
+fn is_grounded_on(entity: u64, frame: u64, out: &StepOut) -> bool {
+    for (e, ctrl) in &out.controls {
+        if e.to_bits() != entity {
+            continue;
+        }
+        return match ctrl {
+            crate::ControlOut::Character(c) => c.grounded && c.ground == frame,
+            #[cfg(feature = "dim2")]
+            crate::ControlOut::Platformer(p) => p.grounded && p.ground == frame,
+        };
+    }
+    false
+}
+
+/// Half 1: detect frames that moved before substeps (Transform-driven / static /
+/// transform-only frames), seed any newly seen frames, and return `(before, now)`
+/// deltas keyed by frame entity.
+fn prepare_pre_local_frames(scene: &Scene, sim: &mut Sim, handles: &Handles<'_>) -> FrameDeltas {
+    let mut deltas = BTreeMap::new();
+    if scene.local_frames.is_empty() {
+        sim.ext.frame_poses.clear();
+        return deltas;
+    }
+    let mut active_frames = BTreeSet::new();
+    for &(_, lf) in &scene.local_frames {
+        if lf.frame != 0 {
+            active_frames.insert(lf.frame);
+        }
+    }
+    sim.ext.frame_poses.retain(|k, _| active_frames.contains(k));
+    for frame in active_frames {
+        let Some(now) = frame_pose_of(frame, scene, sim, handles) else {
+            continue;
+        };
+        match sim.ext.frame_poses.get(&frame).copied() {
+            Some(before) if pose_changed(before, now) => {
+                deltas.insert(frame, (before, now));
+                sim.ext.frame_poses.insert(frame, now);
+            }
+            Some(_) => {}
+            None => {
+                sim.ext.frame_poses.insert(frame, now);
+            }
+        }
+    }
+    deltas
+}
+
+/// Applies pre-substep frame deltas to dynamic `RigidBody` entities so they
+/// co-move with Transform-driven frames before collision detection runs.
+/// Returns `(body_idx, new_pos, new_rot)` for any sleeping dynamic bodies moved.
+fn apply_dynamic_local_frames(
+    scene: &Scene,
+    sim: &mut Sim,
+    handles: &Handles<'_>,
+    deltas: &FrameDeltas,
+) -> Vec<(usize, Vec3, Quat)> {
+    let mut slept_moved = Vec::new();
+    if deltas.is_empty() {
+        return slept_moved;
+    }
+    let body_index: IdMap<u64, usize> = scene
+        .bodies
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (b.entity.to_bits(), i))
+        .collect();
+    let flat_mode = sim.flat();
+    let mut any_moved = false;
+    for &(e, lf) in &scene.local_frames {
+        if lf.frame == 0 || lf.frame == e || (!lf.inherit_velocity && !lf.inherit_rotation) {
+            continue;
+        }
+        let Some(&(before, after)) = deltas.get(&lf.frame) else {
+            continue;
+        };
+        let Some(&idx) = body_index.get(&e) else {
+            continue;
+        };
+        let b = &scene.bodies[idx];
+        if !simulated(b) {
+            continue;
+        }
+        let h = handles.by_body[idx];
+        let rb = &mut sim.world.bodies[h];
+        let (cur_p, cur_q) = unpose(rb.position(), b.position);
+        let (new_p, new_q, rot_delta) =
+            frame_carry_dynamic(before, after, cur_p, cur_q, lf, flat_mode);
+        let asleep = rb.is_sleeping();
+        rb.set_position(pose(new_p, new_q), false);
+        if lf.inherit_rotation && !asleep {
+            let lv = rot_delta * unv(rb.linvel());
+            rb.set_linvel(v(flat(lv)), false);
+            let av = rot_delta * unangvel(rb.angvel());
+            rb.set_angvel(angvel(av), false);
+        }
+        if asleep {
+            slept_moved.push((idx, new_p, new_q));
+        }
+        any_moved = true;
+    }
+    if any_moved {
+        sim.world
+            .bodies
+            .propagate_modified_body_positions_to_colliders(&mut sim.world.colliders);
+    }
+    slept_moved
+}
+
+/// Applies pre-substep frame deltas to controllers that are NOT already grounded
+/// on `lf.frame` (airborne / detached riders).
+fn apply_controller_local_frames(
+    scene: &Scene,
+    sim: &mut Sim,
+    handles: &Handles<'_>,
+    deltas: &FrameDeltas,
+    controller_paths: &mut [ControllerPath],
+    out: &mut StepOut,
+) {
+    if deltas.is_empty() || controller_paths.is_empty() {
+        return;
+    }
+    let body_index: IdMap<u64, usize> = scene
+        .bodies
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (b.entity.to_bits(), i))
+        .collect();
+    let flat_mode = sim.flat();
+    for &(e, lf) in &scene.local_frames {
+        if lf.frame == 0 || lf.frame == e || (!lf.inherit_velocity && !lf.inherit_rotation) {
+            continue;
+        }
+        let Some(&(before, after)) = deltas.get(&lf.frame) else {
+            continue;
+        };
+        let Some(&idx) = body_index.get(&e) else {
+            continue;
+        };
+        let b = &scene.bodies[idx];
+        if b.control.is_none() || is_grounded_on(e, lf.frame, out) {
+            continue;
+        }
+        let h = handles.by_body[idx];
+        let (cur_p, cur_q) = out.moved[idx]
+            .map(|(p, q, _)| (p, q))
+            .unwrap_or((b.position, b.quaternion));
+        let (delta, yaw) = frame_carry_controller(before, after, cur_p, lf, flat_mode);
+        let new_p = cur_p + delta;
+        let new_q = crate::unit(yaw * cur_q);
+        let new_pose = pose(new_p, new_q);
+        write_controller_pose(sim, h, new_pose);
+        out.moved[idx] = Some((new_p, new_q, None));
+        if let Some(path) = controller_paths.iter_mut().find(|(ph, _, _)| *ph == h) {
+            path.2 = new_pose;
+        }
+    }
+}
+
+/// Half 2: detect frames that moved during substeps (Velocity-driven kinematic
+/// or Dynamic frames), apply their delta to dynamic bodies and ungrounded
+/// controllers, and record final frame poses for the next tick.
+fn apply_post_local_frames(scene: &Scene, sim: &mut Sim, handles: &Handles<'_>, out: &mut StepOut) {
+    if scene.local_frames.is_empty() {
+        return;
+    }
+    let mut active_frames = BTreeSet::new();
+    for &(_, lf) in &scene.local_frames {
+        if lf.frame != 0 {
+            active_frames.insert(lf.frame);
+        }
+    }
+    let mut post_deltas = BTreeMap::new();
+    for frame in active_frames {
+        let Some(after) = frame_pose_of(frame, scene, sim, handles) else {
+            continue;
+        };
+        if let Some(before) = sim.ext.frame_poses.get(&frame).copied()
+            && pose_changed(before, after)
+        {
+            post_deltas.insert(frame, (before, after));
+        }
+        sim.ext.frame_poses.insert(frame, after);
+    }
+    if post_deltas.is_empty() {
+        return;
+    }
+    let body_index: IdMap<u64, usize> = scene
+        .bodies
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (b.entity.to_bits(), i))
+        .collect();
+    let flat_mode = sim.flat();
+    let mut any_moved = false;
+    for &(e, lf) in &scene.local_frames {
+        if lf.frame == 0 || lf.frame == e || (!lf.inherit_velocity && !lf.inherit_rotation) {
+            continue;
+        }
+        let Some(&(before, after)) = post_deltas.get(&lf.frame) else {
+            continue;
+        };
+        let Some(&idx) = body_index.get(&e) else {
+            continue;
+        };
+        let b = &scene.bodies[idx];
+        let h = handles.by_body[idx];
+        if b.control.is_some() {
+            if is_grounded_on(e, lf.frame, out) {
+                continue;
+            }
+            let (cur_p, cur_q) = out.moved[idx]
+                .map(|(p, q, _)| (p, q))
+                .unwrap_or((b.position, b.quaternion));
+            let (delta, yaw) = frame_carry_controller(before, after, cur_p, lf, flat_mode);
+            let new_p = cur_p + delta;
+            let new_q = crate::unit(yaw * cur_q);
+            write_controller_pose(sim, h, pose(new_p, new_q));
+            out.moved[idx] = Some((new_p, new_q, None));
+            any_moved = true;
+        } else if simulated(b) {
+            let rb = &mut sim.world.bodies[h];
+            let (cur_p, cur_q) = unpose(rb.position(), b.position);
+            let (new_p, new_q, rot_delta) =
+                frame_carry_dynamic(before, after, cur_p, cur_q, lf, flat_mode);
+            let asleep = rb.is_sleeping();
+            rb.set_position(pose(new_p, new_q), false);
+            let vel = if asleep {
+                None
+            } else {
+                if lf.inherit_rotation {
+                    let lv = rot_delta * unv(rb.linvel());
+                    rb.set_linvel(v(flat(lv)), false);
+                    let av = rot_delta * unangvel(rb.angvel());
+                    rb.set_angvel(angvel(av), false);
+                }
+                Some(unlocked(
+                    Velocity {
+                        linear: unv(rb.linvel()),
+                        angular: unangvel(rb.angvel()),
+                    },
+                    b.body.lock,
+                ))
+            };
+            out.moved[idx] = Some((new_p, new_q, vel));
+            if let Some(t) = sim.bodies.get_mut(&e) {
+                t.position = new_p;
+                t.quaternion = new_q;
+                if let Some(v) = vel {
+                    t.velocity = Some(v);
+                }
+            }
+            any_moved = true;
+        }
+    }
+    if any_moved {
+        sim.refresh_query_bounds();
     }
 }

@@ -121,6 +121,7 @@ pub struct Transition {
     pub exit: Option<f32>,
     pub fade: f32,
     pub interrupt: Interrupt,
+    pub inertialize: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

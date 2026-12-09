@@ -634,3 +634,29 @@ impl Default for ContactHook {
         }
     }
 }
+
+/// Inertial reference frame binding: carries an entity (including airborne
+/// controllers and dynamic rigid bodies) with a moving or rotating frame entity
+/// (ship deck, elevator, moving train) while preserving local relative motion.
+#[derive(Clone, Copy, Debug, PartialEq, Reflect, Serialize, Deserialize)]
+#[reflect(name = "og.LocalFrame")]
+pub struct LocalFrame {
+    /// Reference frame entity (0 disables).
+    pub frame: u64,
+    /// Inherit the frame's translational displacement.
+    #[reflect(name = "inheritVelocity", default = 1)]
+    pub inherit_velocity: bool,
+    /// Inherit the frame's rotational displacement.
+    #[reflect(name = "inheritRotation", default = 1)]
+    pub inherit_rotation: bool,
+}
+
+impl Default for LocalFrame {
+    fn default() -> Self {
+        LocalFrame {
+            frame: 0,
+            inherit_velocity: true,
+            inherit_rotation: true,
+        }
+    }
+}

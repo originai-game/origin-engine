@@ -50,8 +50,8 @@ mod visibility;
 mod xform;
 
 pub use asset::{
-    Channel, ChannelPath, ClipAsset, ClipEvent, FramePos, NONE, SkeletonAsset, SkeletonNode, Skin,
-    bind,
+    ALL_MESHES, Channel, ChannelPath, ClipAsset, ClipEvent, FramePos, NONE, SkeletonAsset,
+    SkeletonNode, Skin, bind,
 };
 pub use flipbook::{
     FLIPBOOK_SYSTEM, FlipClip, FlipMode, Flipbook, FlipbookEvent, FlipbookSheet, FlipbookSystem,

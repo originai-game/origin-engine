@@ -225,6 +225,12 @@ macro_rules! __og_host_bindings_animation {
                 $crate::host_impl::answer::<Self, _>($crate::og_anim_state_name(world, entity))
             }
 
+            fn og_anim_morph_index(&self, world: u32, skeleton: f64, name: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_anim_morph_index(
+                    world, skeleton, name,
+                ))
+            }
+
             fn og_anim_humanoid(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_anim_humanoid(
                     world,

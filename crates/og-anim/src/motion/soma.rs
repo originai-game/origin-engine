@@ -68,6 +68,18 @@ fn quat(m: &Mat3) -> Quat {
     Quat::from_mat3(&GMat3::from_cols(col(0), col(1), col(2))).normalize()
 }
 
+/// Deterministic shortest-arc rotation taking unit vector `from` to unit vector
+/// `to` using square roots only (no libm `sin_cos` on antiparallel vectors).
+fn rotation_arc(from: GVec3, to: GVec3) -> Quat {
+    let d = from.dot(to);
+    if d < -0.999_999 {
+        let o = from.any_orthonormal_vector();
+        return Quat::from_xyzw(o.x, o.y, o.z, 0.0);
+    }
+    let c = from.cross(to);
+    Quat::from_xyzw(c.x, c.y, c.z, 1.0 + d).normalize()
+}
+
 /// SOMA's rest pose.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Skeleton {
@@ -337,6 +349,30 @@ impl Planter {
         ground: Option<f32>,
         dt: f32,
     ) {
+        let flat = ground.map(|g| move |_at: GVec3| Some((g, GVec3::Y)));
+        self.step_with_ground(
+            skeleton,
+            pose,
+            root,
+            contacts,
+            flat.as_ref()
+                .map(|f| f as &dyn Fn(GVec3) -> Option<(f32, GVec3)>),
+            dt,
+        );
+    }
+
+    /// Like [`Planter::step`], sampling per-foot world `(ground_y, surface_normal)`
+    /// at each foot's world position so slopes and stairs plant each foot at its
+    /// own height and align the ankle to the surface normal.
+    pub fn step_with_ground(
+        &mut self,
+        skeleton: &SkeletonAsset,
+        pose: &mut [Trs],
+        root: &Trs,
+        contacts: &[f32; 4],
+        ground: Option<&dyn Fn(GVec3) -> Option<(f32, GVec3)>>,
+        dt: f32,
+    ) {
         let to_model = root.inverse();
         if ground.is_some() {
             self.lower_hips(skeleton, pose, &to_model, dt);
@@ -364,7 +400,9 @@ impl Planter {
             }
             let length = thigh + (c - b).length();
             let scale = root.scale.x;
-            let floor = ground.map(|g| g + leg.rest * scale);
+            let sample = ground.and_then(|g| g(generated));
+            let floor = sample.map(|(y, _)| y + leg.rest * scale);
+            let surface_normal = sample.map(|(_, n)| n);
             let down = contacts[leg.contact] > CONTACT;
             let put_down = |at: GVec3| match floor {
                 Some(f) => GVec3::new(at.x, f, at.z),
@@ -465,7 +503,18 @@ impl Planter {
                 }
             };
             plant.drawn = Some(target);
-            let foot = model[ankle].rotation;
+            let mut foot = model[ankle].rotation;
+            if down
+                && plant.anchor.is_some()
+                && !plant.stepping()
+                && let Some(n) = surface_normal
+                && n.length_squared() > 1e-6
+            {
+                let n_model = (root.rotation.conjugate() * n.normalize()).normalize_or_zero();
+                if n_model.length_squared() > 1e-6 {
+                    foot = (rotation_arc(GVec3::Y, n_model) * foot).normalize();
+                }
+            }
             // A foot standing where it touched down, or stepping from or to
             // a place, peels past its reach: its heel lifts over that place,
             // so a step sets off from where the peeled foot was drawn. A

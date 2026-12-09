@@ -271,9 +271,9 @@ pub struct AnimationGraph {
 pub struct Blendshapes {
     /// Who decides the weights: component (game code writes w0...w7) or clips (the animation writes them).
     pub source: BlendshapeSource,
-    /// The glTF mesh index whose targets the weights drive (0 is the first mesh).
-    #[og::min(0)]
-    pub mesh: u32,
+    /// The glTF mesh index whose targets the weights drive (0 is the first mesh; -1 broadcasts to all morph meshes on the model).
+    #[og::min(-1)]
+    pub mesh: i32,
     /// Weight of target 0.
     #[og::min(-1)]
     #[og::max(2)]
@@ -371,6 +371,13 @@ pub struct IkChain {
     #[og::unit(m)]
     #[og::readonly]
     pub error: f32,
+    /// Optional target orientation for the tip bone in `space`; zero quaternion leaves tip orientation unchanged.
+    pub targetRotation: Quaternion,
+    /// How much of `targetRotation` is blended onto the tip bone (0 = unused, 1 = full orientation match).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub rotationWeight: f32,
 }
 
 /// An aim constraint on a skeleton, applied after its clips, graph and IK chains: `joint` turns so its `axis` points at `target` and its `upAxis` leans towards `up` (three.js Object3D.lookAt: +Z at the target, +Y up). The direction is held within maxYaw and maxPitch of the animated forward; with `bones` above 1 the joint's parents share the turn. Put it on its own entity (a head, the eyes, a turret's barrel); constraints apply in query order, and og.JointLimit clamps the joints it turns.
@@ -512,12 +519,51 @@ pub struct FootLock {
     #[og::unit(m)]
     #[og::tunable]
     pub pelvisDrop: f32,
+    /// Ankle height offset added above the raycast ground point when grounding the foot.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub ankleHeight: f32,
+    /// Always ground the foot onto terrain even when the clip does not report a plant (useful for uneven idle/slopes).
+    pub alwaysGround: bool,
     /// Written: the playing clips plant the foot this tick.
     #[og::readonly]
     pub planted: bool,
     /// Written: the foot is held at its lock this tick.
     #[og::readonly]
     pub locked: bool,
+}
+
+/// Root-motion warping window: while `active` and the skeleton's clip/state playback time lies within `[startTime, endTime]`, scales and steers extracted root motion so the character arrives smoothly at `target` (and optionally `targetRotation`) by `endTime`. Put it on its own entity or on the skeleton entity.
+#[og::aliases("motion warping, root motion warp, attack lunge, vault alignment, finisher align")]
+#[og::component]
+pub struct MotionWarp {
+    /// The entity with the og.Skeleton whose root motion is warped.
+    pub skeleton: Entity,
+    /// Target world position to reach by `endTime`.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    pub target: Vector3,
+    /// Target world orientation (used when `warpRotation` is true).
+    pub targetRotation: Quaternion,
+    /// Clip/state playback time in seconds where warping begins.
+    #[og::unit(s)]
+    #[og::min(0)]
+    pub startTime: f32,
+    /// Clip/state playback time in seconds where warping finishes.
+    #[og::unit(s)]
+    #[og::min(0)]
+    pub endTime: f32,
+    /// Whether this warp window is currently active.
+    pub active: bool,
+    /// Whether to also warp yaw rotation toward `targetRotation`.
+    pub warpRotation: bool,
+    /// Blend weight of the warp (0 = unwarped root motion, 1 = full warp).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub weight: f32,
 }
 
 /// A hang on a rope: og.anim places the skeleton entity's og.Transform so the `grip` joint, as this tick's clips pose it, sits at `point`, its +Y running from the grip towards `anchor` by `lay` and its front (+Z) towards `facing`; then each of `limbs` (og.IkChain entities) gets its target on the rope, `reach` metres from the grip. After root motion, before og.FootLock and og.IkChain. One entity per hang; the game copies the rope's points in each tick.
@@ -886,6 +932,9 @@ pub struct GraphTransition {
     /// Fade interruption policy; omitted is any.
     #[og::optional]
     pub interrupt: GraphInterrupt,
+    /// Use C1 cubic-Hermite inertialization instead of evaluating both states during `fade`; omitted is false.
+    #[og::optional]
+    pub inertialize: bool,
 }
 
 /// A named state machine. The first layer supplies root motion and AnimationGraph.state.
@@ -960,6 +1009,18 @@ pub fn stateName(
     /// The entity with og.AnimationGraph.
     entity: Entity,
 ) -> Result<Option<String>> {
+}
+
+/// Morph target index for `name` on `skeleton` (from glTF `extras.targetNames`), or null when unknown.
+#[og::returns("Zero-based morph target index for og.Blendshapes, or null if not found.")]
+pub fn morphIndex(
+    /// The world whose animation owns the skeleton.
+    world: World,
+    /// Loaded skeleton asset handle.
+    skeleton: SkeletonAsset,
+    /// Morph target name (e.g. `"jawOpen"`, `"blink"`).
+    name: String,
+) -> Option<u32> {
 }
 
 /// A humanoid map from og.load.rig (a checked file.rig TS declaration): the naming scheme a skeleton's node names follow, the standard bones it names outright and, with footHeight, how high its ankles stand above the ground.

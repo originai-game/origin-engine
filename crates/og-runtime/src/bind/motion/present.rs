@@ -146,11 +146,14 @@ pub(crate) struct Presenter {
     /// The palette each agent is drawn with this frame, by entity bits
     /// (`fx::posed_model` takes it in place of og-anim's).
     pub palettes: IdMap<u64, Vec<Mat4>>,
+    /// Model-space node matrices for rigid child meshes attached to each agent.
+    pub nodes: IdMap<u64, Vec<Mat4>>,
     /// The palettes of the tick stepped before [`Presenter::stepped`], with
     /// that tick: what a display frame between the two blends from
     /// ([`Presenter::drawn`]). In the checkpoint (a display frame after a
     /// restore blends as the run's did), outside the hash (display only).
     previous: Option<(u64, IdMap<u64, Vec<Mat4>>)>,
+    previous_nodes: Option<(u64, IdMap<u64, Vec<Mat4>>)>,
     /// Only palettes made from generated frames this render, never fallback.
     generated: BTreeSet<u64>,
     /// og.motion.capabilities asked: load even without an agent.
@@ -191,7 +194,9 @@ impl Presenter {
     pub(crate) fn forget(&mut self) {
         self.agents.clear();
         self.palettes.clear();
+        self.nodes.clear();
         self.previous = None;
+        self.previous_nodes = None;
         self.generated.clear();
         self.clock = None;
         self.stepped = None;
@@ -229,6 +234,32 @@ impl Presenter {
         })
     }
 
+    /// Model-space node matrices for `entity` at `alpha` (for rigid parts of a
+    /// skinned model whose pose is driven by `og.motion`).
+    pub(crate) fn drawn_nodes(&self, entity: u64, alpha: Option<f32>) -> Option<Vec<Mat4>> {
+        let now = match self.nodes.get(&entity) {
+            Some(now) => now,
+            None if self.held.is_some() => {
+                return self.previous_nodes.as_ref()?.1.get(&entity).cloned();
+            }
+            None => return None,
+        };
+        let before = alpha
+            .zip(self.previous_nodes.as_ref())
+            .and_then(|(a, (tick, n))| {
+                let m = n.get(&entity).filter(|m| m.len() == now.len())?;
+                (Some(tick + 1) == self.stepped).then_some((a, m))
+            });
+        Some(match before {
+            Some((a, m0)) => m0
+                .iter()
+                .zip(now)
+                .map(|(&m0, &m1)| crate::present::extract::blend(m0, m1, a, f32::INFINITY))
+                .collect(),
+            None => now.clone(),
+        })
+    }
+
     /// The state a presentation checkpoint keeps (`crate::present::presentation`):
     /// every agent as drawn, the model's characters with their queued
     /// frames, and the batch outstanding (its inputs and tick, not its GPU
@@ -241,6 +272,7 @@ impl Presenter {
         MotionCheckpoint {
             agents: self.agents.clone(),
             palettes: self.palettes.clone(),
+            nodes: self.nodes.clone(),
             generated: self.generated.clone(),
             clock: self.clock,
             stepped: self.stepped,
@@ -248,6 +280,7 @@ impl Presenter {
             behind: self.behind.clone(),
             taken_tick: self.taken_tick,
             previous: self.previous.clone(),
+            previous_nodes: self.previous_nodes.clone(),
             motion: ready.map(|r| r.motion.clone()),
             outstanding: ready.map(|r| outstanding(r)).unwrap_or_default(),
         }
@@ -277,7 +310,9 @@ impl Presenter {
         r.queued = c.outstanding.clone();
         self.agents = c.agents.clone();
         self.palettes = c.palettes.clone();
+        self.nodes = c.nodes.clone();
         self.previous = c.previous.clone();
+        self.previous_nodes = c.previous_nodes.clone();
         self.generated = c.generated.clone();
         self.clock = c.clock;
         self.stepped = c.stepped;
@@ -340,6 +375,7 @@ impl Presenter {
 pub(crate) struct MotionCheckpoint {
     agents: BTreeMap<u64, Shown>,
     palettes: IdMap<u64, Vec<Mat4>>,
+    nodes: IdMap<u64, Vec<Mat4>>,
     generated: BTreeSet<u64>,
     clock: Option<f64>,
     stepped: Option<u64>,
@@ -347,6 +383,7 @@ pub(crate) struct MotionCheckpoint {
     behind: VecDeque<Input>,
     taken_tick: Option<u64>,
     previous: Option<(u64, IdMap<u64, Vec<Mat4>>)>,
+    previous_nodes: Option<(u64, IdMap<u64, Vec<Mat4>>)>,
     motion: Option<Motion>,
     outstanding: Vec<(Batch, u64)>,
 }

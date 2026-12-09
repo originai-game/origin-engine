@@ -97,6 +97,7 @@ impl GraphSource {
                     Interrupt::Source => 2,
                     Interrupt::Next => 3,
                 });
+                w.bool(t.inertialize);
                 w.length(t.conditions.len());
                 for c in &t.conditions {
                     w.length(c.param);
@@ -215,6 +216,7 @@ impl GraphSource {
                     3 => Interrupt::Next,
                     _ => return Err(r.error("invalid interrupt")),
                 };
+                let inertialize = flag(&mut r)?;
                 let mut conditions = Vec::new();
                 for _ in 0..r.count(9)? {
                     let param = r.u32()? as usize;
@@ -240,6 +242,7 @@ impl GraphSource {
                     exit: has_exit.then_some(exit),
                     fade,
                     interrupt,
+                    inertialize,
                 });
             }
             layers.push(Layer {

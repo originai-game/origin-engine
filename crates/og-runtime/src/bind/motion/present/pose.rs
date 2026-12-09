@@ -115,8 +115,9 @@ pub(crate) fn palette(
     s: &mut Shown,
     goals: &Goals,
     sys: &og_anim::AnimationSystem,
+    physics: Option<&og_physics::PhysicsQuery>,
     dt: f32,
-) -> Option<Vec<Mat4>> {
+) -> Option<(Vec<Mat4>, Vec<Mat4>)> {
     let (target, map) = s.target.as_ref()?;
     let prev = s.prev?;
     let next = s.next.unwrap_or(prev);
@@ -229,6 +230,29 @@ pub(crate) fn palette(
         };
         pose.nodes[hips as usize].translation += local;
     }
+    let entity = og_ecs::Entity::from_bits(a.entity);
+    let ground_sampler = (!airborne).then(|| {
+        let base_y = a.position.y;
+        move |foot: Vec3| -> Option<(f32, Vec3)> {
+            if let Some(q) = physics
+                && let Ok(Some(hit)) = q.raycast(&og_physics::RaycastDesc {
+                    origin: Vec3::new(foot.x, base_y + 1.0, foot.z),
+                    direction: Vec3::NEG_Y,
+                    max_distance: 2.5,
+                    solid: true,
+                    filter: og_physics::QueryFilter {
+                        mask: 0,
+                        include_sensors: false,
+                        exclude: Some(entity),
+                        kind_flags: 0,
+                    },
+                })
+            {
+                return Some((hit.point.y, hit.normal));
+            }
+            Some((base_y, Vec3::Y))
+        }
+    });
     perform_and_plant(
         &mut s.planter,
         goals.agents.get(&a.entity).map(|g| &g.performance),
@@ -236,7 +260,13 @@ pub(crate) fn palette(
         (target, map),
         &root,
         &mut pose.nodes,
-        (contacts, (!airborne).then_some(a.position.y), dt),
+        (
+            contacts,
+            ground_sampler
+                .as_ref()
+                .map(|f| f as &dyn Fn(Vec3) -> Option<(f32, Vec3)>),
+            dt,
+        ),
     );
     let model = target.model_space(&pose.nodes);
     s.drawn_lean = map.node("hips").zip(map.node("head")).map(|(hips, head)| {
@@ -294,7 +324,14 @@ pub(crate) fn palette(
     }
     let mut m = Vec::new();
     target.palette(a.skin, &pose.nodes, &mut m);
-    (!m.is_empty()).then_some(m)
+    if m.is_empty() {
+        return None;
+    }
+    let node_mats: Vec<Mat4> = model
+        .iter()
+        .map(|t| Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.translation))
+        .collect();
+    Some((m, node_mats))
 }
 
 /// The generated pose's layers, in priority order: the authored performance over the generated pose (the
@@ -302,6 +339,8 @@ pub(crate) fn palette(
 /// on the generated contacts, which outrank both. A foot the reaction's own
 /// clip steps ([`Performance::stepping`]) is the clip's to move and is not
 /// planted.
+pub(crate) type GroundSampler<'a> = &'a dyn Fn(Vec3) -> Option<(f32, Vec3)>;
+
 pub(crate) fn perform_and_plant(
     planter: &mut Planter,
     performance: Option<&super::performance::Performance>,
@@ -309,7 +348,7 @@ pub(crate) fn perform_and_plant(
     (target, map): (&SkeletonAsset, &HumanoidMap),
     root: &Trs,
     nodes: &mut [Trs],
-    (mut contacts, ground, dt): ([f32; 4], Option<f32>, f32),
+    (mut contacts, ground, dt): ([f32; 4], Option<GroundSampler<'_>>, f32),
 ) {
     if let Some(performance) = performance {
         performance.apply(sys, target, map, root, nodes);
@@ -321,7 +360,7 @@ pub(crate) fn perform_and_plant(
             }
         }
     }
-    planter.step(target, nodes, root, &contacts, ground, dt);
+    planter.step_with_ground(target, nodes, root, &contacts, ground, dt);
 }
 
 /// Compose authored performance on the animation pose during model startup.
@@ -360,6 +399,12 @@ pub(crate) fn fallback(
             .apply(sys, &asset, &map, &root, &mut nodes);
         let mut palette = Vec::new();
         asset.palette(a.skin, &nodes, &mut palette);
+        let node_mats: Vec<Mat4> = asset
+            .model_space(&nodes)
+            .iter()
+            .map(|t| Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.translation))
+            .collect();
         p.palettes.insert(a.entity, palette);
+        p.nodes.insert(a.entity, node_mats);
     }
 }

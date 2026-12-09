@@ -10,6 +10,8 @@ use og_core::{Error, ErrorKind, Result};
 
 /// "None" in a `u32` index.
 pub const NONE: u32 = u32::MAX;
+/// Broadcast blendshape weights to all morph meshes on a model (`Blendshapes.mesh < 0`).
+pub const ALL_MESHES: u32 = u32::MAX - 1;
 
 /// One node of a skeleton, in topological order (a parent precedes its children).
 #[derive(Clone, Debug, PartialEq)]
@@ -44,6 +46,8 @@ pub struct SkeletonAsset {
     /// visibility channel sets a node's flag; a hidden node's primitives,
     /// and its descendants', are not drawn ([`SkeletonAsset::drawn`]).
     pub hidden: Vec<u32>,
+    /// Morph target names from glTF `mesh.extras.targetNames`, in target index order.
+    pub morph_names: Vec<String>,
 }
 
 impl SkeletonAsset {
@@ -94,6 +98,17 @@ impl SkeletonAsset {
     /// The rest pose: every node's rest transform.
     pub fn rest_pose(&self) -> Vec<Trs> {
         self.nodes.iter().map(|n| n.rest).collect()
+    }
+
+    /// Zero-based morph target index for `name`, or `None` if unknown.
+    pub fn morph_index(&self, name: &str) -> Option<u32> {
+        if name.is_empty() {
+            return None;
+        }
+        self.morph_names
+            .iter()
+            .position(|n| n == name)
+            .map(|i| i as u32)
     }
 
     /// Every node's visibility at rest: false for [`SkeletonAsset::hidden`].

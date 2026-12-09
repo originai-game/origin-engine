@@ -222,7 +222,10 @@ pub(crate) fn advance(
             let to = Vec3::new(g.target.x - position.x, 0.0, g.target.z - position.z);
             let left = to.length();
             if left > ARRIVED {
-                *heading = turn(*heading, facing::heading_of(to.x, to.z), step);
+                let desired_heading = g
+                    .facing_heading
+                    .unwrap_or_else(|| facing::heading_of(to.x, to.z));
+                *heading = turn(*heading, desired_heading, step);
                 // Braking to the speed the next goal starts at: solve
                 // d = v*dt, v² = v_end² + 2*a*(left-d), so braking cannot
                 // overshoot, even on a long tick. Speed is gained at the

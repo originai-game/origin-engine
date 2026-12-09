@@ -166,9 +166,17 @@ pub(crate) fn posed_model(
     };
     let source = fx.pose_sources.get(&entity).and_then(|&h| anim.skeleton(h));
     // og.motion's generated pose, when it has one: between ticks, blended
-    // from the tick before's like og-anim's.
+    // from the tick before's like og-anim's. Also sync rigid child node
+    // transforms (`out.nodes`) when present so rigid accessories follow.
     let matrices = match motion.drawn(entity, alpha) {
-        Some(m) if m.len() == out.palette.len() => m,
+        Some(m) if m.len() == out.palette.len() => {
+            if let Some(nodes) = motion.drawn_nodes(entity, alpha)
+                && nodes.len() == out.nodes.len()
+            {
+                out.nodes = nodes;
+            }
+            m
+        }
         _ => crate::present::interpolate::pose(interp, entity, alpha, &mut out, source.as_deref()),
     };
     let Some(info) = fx.models.get(&asset).cloned() else {
@@ -249,7 +257,9 @@ pub(crate) fn posed_model(
                     inst.deformed = Some(scene.objects.deformed_vertices.len() as u32);
                     scene.objects.deformed_vertices.push(vertices);
                     fx.deformed_keys.push(((entity, p), world_matrix));
-                } else if info.prim_mesh.get(p).copied() == Some(out.mesh) {
+                } else if out.mesh == og_anim::ALL_MESHES
+                    || info.prim_mesh.get(p).copied() == Some(out.mesh)
+                {
                     let n = inst.morph_weights.len().min(out.weights.len());
                     inst.morph_weights[..n].copy_from_slice(&out.weights[..n]);
                 }

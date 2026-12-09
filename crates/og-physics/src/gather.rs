@@ -9,8 +9,8 @@
 use crate::StepOut;
 use crate::schema::{
     BODY_KINEMATIC, Buoyancy, CharacterController, Cloth, Collider, ContactHook, Fluid2D, Fluid3D,
-    Garment, Joint, Parent, PlatformerController, Ragdoll, RigidBody, Rope, SoftBody, Transform,
-    Vehicle, VehicleWheel, Velocity, WaterLine, WaterSurface,
+    Garment, Joint, LocalFrame, Parent, PlatformerController, Ragdoll, RigidBody, Rope, SoftBody,
+    Transform, Vehicle, VehicleWheel, Velocity, WaterLine, WaterSurface,
 };
 use og_core::glam::{Mat4, Quat, Vec3};
 use og_core::{Layout, Reflect, Result};
@@ -133,6 +133,10 @@ pub(crate) struct Scene {
     pub garments: Vec<(Entity, Garment)>,
     /// The floating bodies (og.Buoyancy), by entity (ascending).
     pub floats: Vec<(Entity, Buoyancy)>,
+    /// Inertial reference frame bindings (`og.LocalFrame`), sorted by entity bits.
+    pub local_frames: Vec<(u64, LocalFrame)>,
+    /// World poses of referenced frame entities (covers transform-only frames).
+    pub frame_transforms: og_core::IdMap<u64, (Vec3, Quat)>,
     /// The world's clock in seconds (its tick over its rate) for the sea
     /// the floating bodies ride; set only with some.
     pub seconds: f64,
@@ -696,6 +700,30 @@ pub(crate) fn gather<'w>(
         scene.floats.extend(a.entities().iter().copied().zip(rows));
     }
     og_core::sort::sort_by_key(&mut scene.floats, |s| s.0.to_bits());
+    for a in q(Q_LOCAL_FRAMES)? {
+        let rows: Vec<LocalFrame> = ids.local_frame.read(&a)?;
+        for (e, lf) in a.entities().iter().zip(rows) {
+            scene.local_frames.push((e.to_bits(), lf));
+        }
+    }
+    og_core::sort::sort_by_key(&mut scene.local_frames, |s| s.0);
+    for &(_, lf) in &scene.local_frames {
+        if lf.frame == 0 || scene.frame_transforms.contains_key(&lf.frame) {
+            continue;
+        }
+        let fe = Entity::from_bits(lf.frame);
+        if let Ok(bytes) = get(fe, ids.transform)
+            && let Ok(t) = ids.transform_layout.decode::<Transform>(&bytes)
+        {
+            let pose = chains
+                .as_ref()
+                .map_or((t.position, crate::unit(t.quaternion)), |c| {
+                    let (p, q) = c.place(fe, t.position, crate::unit(t.quaternion));
+                    (p, crate::unit(q))
+                });
+            scene.frame_transforms.insert(lf.frame, pose);
+        }
+    }
     for (_, _, rope) in &scene.ropes {
         let e = Entity::from_bits(rope.end);
         if rope.end == 0 {

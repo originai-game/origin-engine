@@ -171,9 +171,18 @@ pub(crate) fn predict(
             let v = Vec3::new(shown.velocity.x, 0.0, shown.velocity.z);
             let speed = v.length();
             if speed > 0.3 {
+                let strafe_heading = agent
+                    .and_then(|g| g.current)
+                    .filter(|c| c.goal.kind == Kind::WalkTo)
+                    .and_then(|c| c.goal.facing_heading);
+                let heading = if strafe_heading.is_some() {
+                    h0
+                } else {
+                    facing::heading_of(v.x, v.z)
+                };
                 (
                     a.position + v * (queued + HORIZON),
-                    facing::heading_of(v.x, v.z),
+                    heading,
                     gait(speed),
                     HORIZON,
                 )

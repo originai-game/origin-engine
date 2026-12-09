@@ -2,18 +2,34 @@
 
 use super::*;
 
-/// One foot lock this tick: whether the clips plant the foot, the lock's
-/// next state from `prev`, and the leg bent to hold the foot there.
+/// Prepared Pass-1 state for one `og.FootLock`, before shared pelvis lowering
+/// and Pass-2 leg IK solve.
+pub(super) struct PreparedFootLock {
+    pub entity: Entity,
+    pub fl: FootLock,
+    pub foot: u32,
+    pub leg: [u32; 3],
+    pub lock: Lock,
+    pub target: Option<Vec3>,
+    pub ground: Option<SurfaceHit>,
+    pub foot_rot: Quat,
+    pub pelvis: u32,
+    pub pelvis_drop: f32,
+}
+
+/// Pass 1 of two-pass `FootLock`: resolves plant/ground raycasts and computes
+/// the needed pelvis drop without mutating the skeleton pose yet so all feet
+/// on the same skeleton share a single maximum pelvis drop.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn foot_lock(
+pub(super) fn prepare_foot_lock(
     sh: &Shared,
-    w: &mut Work,
-    fl: &mut FootLock,
+    w: &Work,
+    entity: Entity,
+    mut fl: FootLock,
     prev: Lock,
     dt: f32,
-    limits: &Limits,
     scratch: &mut AnimScratch,
-) -> Result<Lock> {
+) -> Result<PreparedFootLock> {
     let foot = resolve_bone(w, &fl.bone, fl.foot, "og.FootLock.foot")?;
     let Some(leg) = ik::chain(&w.asset, foot, 2) else {
         return Err(invalid(format!(
@@ -21,7 +37,6 @@ pub(super) fn foot_lock(
             fl.foot
         )));
     };
-    // Planted when the clips planting it hold at least half the stance.
     let (mut on, mut total) = (0.0f32, 0.0f32);
     for &(clip, t, weight) in &w.stance {
         if weight <= 0.0 {
@@ -38,7 +53,8 @@ pub(super) fn foot_lock(
             on += weight;
         }
     }
-    let planted = total > 0.0 && on >= 0.5 * total;
+    let clip_planted = total > 0.0 && on >= 0.5 * total;
+    let planted = fl.always_ground || clip_planted;
     let frame = w.world_matrix();
     scratch.begin_skeleton(w.entity.to_bits(), w.asset.nodes.len());
     scratch.chain_model(&w.asset, &w.pose.nodes, &[foot]);
@@ -64,7 +80,10 @@ pub(super) fn foot_lock(
     } else {
         None
     };
-    let planted_at = ground.as_ref().map_or(animated, |h| h.point);
+    let ankle_h = fl.ankle_height.max(0.0);
+    let planted_at = ground
+        .as_ref()
+        .map_or(animated, |h| h.point + Vec3::Y * ankle_h);
     let release = fl.release.max(0.0);
     let lifted = |at: Vec3| {
         if release > 0.0 {
@@ -76,7 +95,6 @@ pub(super) fn foot_lock(
     let lock = match prev {
         Lock::Free if planted => Lock::Held(planted_at),
         Lock::Free => Lock::Free,
-        // A teleport must drop the old anchor, not fade towards it.
         Lock::Held(at) | Lock::Releasing(at, _)
             if fl.max_distance > 0.0 && (at - animated).length() > fl.max_distance =>
         {
@@ -97,61 +115,92 @@ pub(super) fn foot_lock(
         Lock::Free => None,
         Lock::Held(at) => Some(at),
         Lock::Releasing(from, t) => Some(from + (animated - from) * (t / release)),
-    };
-    if let Some(target) = target {
-        let target = ground
-            .as_ref()
-            .map_or(target, |h| Vec3::new(target.x, h.point.y, target.z));
-        let to = frame.inverse().transform_point3(target);
-        let turned = foot_model.rotation;
-        if fl.pelvis_drop > 0.0 {
-            let pelvis = w.asset.nodes[leg[0] as usize].parent;
-            if pelvis != NONE {
-                let drop =
-                    (animated.y - target.y).clamp(0.0, fl.pelvis_drop) * fl.weight.clamp(0.0, 1.0);
-                let parent = w.asset.nodes[pelvis as usize].parent;
-                let pm = if parent == NONE {
-                    Mat4::IDENTITY
-                } else {
-                    scratch.ensure_matrices(&w.asset, &w.pose.nodes)[parent as usize]
-                };
-                w.pose.nodes[pelvis as usize].translation +=
-                    (frame * pm).inverse().transform_vector3(-Vec3::Y * drop);
-                scratch.mark_dirty_subtree(&w.asset, pelvis);
-            }
-        }
-        let lim = chain_limits(w, &leg, limits);
-        ik::two_bone_with_scratch(
-            &w.asset,
-            &mut w.pose.nodes,
-            &leg,
-            to,
-            None,
-            fl.weight.clamp(0.0, 1.0),
-            &lim,
-            scratch,
-        );
-        // The foot keeps its animated orientation.
-        let parent = w.asset.nodes[foot as usize].parent as usize;
-        scratch.chain_model(&w.asset, &w.pose.nodes, &[parent as u32]);
-        let turned = ground.as_ref().map_or(turned, |h| {
-            let normal = frame
-                .transpose()
-                .transform_vector3(h.normal)
-                .normalize_or(Vec3::Y);
-            unit(rotation_arc(turned * Vec3::Y, normal) * turned)
-        });
-        let local = unit(scratch.model[parent].rotation.conjugate() * turned);
-        w.pose.nodes[foot as usize].rotation = nlerp(
-            w.pose.nodes[foot as usize].rotation,
-            local,
-            fl.weight.clamp(0.0, 1.0),
-        );
-        scratch.mark_dirty_subtree(&w.asset, leg[0]);
     }
+    .map(|tgt| {
+        ground
+            .as_ref()
+            .map_or(tgt, |h| Vec3::new(tgt.x, h.point.y + ankle_h, tgt.z))
+    });
+    let pelvis = w.asset.nodes[leg[0] as usize].parent;
+    let pelvis_drop = match target {
+        Some(tgt) if fl.pelvis_drop > 0.0 && pelvis != NONE => {
+            (animated.y - tgt.y).clamp(0.0, fl.pelvis_drop) * fl.weight.clamp(0.0, 1.0)
+        }
+        _ => 0.0,
+    };
     fl.planted = planted;
     fl.locked = matches!(lock, Lock::Held(_));
-    Ok(lock)
+    Ok(PreparedFootLock {
+        entity,
+        fl,
+        foot,
+        leg: [leg[0], leg[1], leg[2]],
+        lock,
+        target,
+        ground,
+        foot_rot: foot_model.rotation,
+        pelvis,
+        pelvis_drop,
+    })
+}
+
+/// Applies the shared maximum pelvis drop once for a skeleton before Pass 2.
+pub(super) fn apply_pelvis_drop(w: &mut Work, pelvis: u32, drop: f32, scratch: &mut AnimScratch) {
+    if pelvis == NONE || drop <= 0.0 {
+        return;
+    }
+    let frame = w.world_matrix();
+    scratch.begin_skeleton(w.entity.to_bits(), w.asset.nodes.len());
+    let parent = w.asset.nodes[pelvis as usize].parent;
+    let pm = if parent == NONE {
+        Mat4::IDENTITY
+    } else {
+        scratch.ensure_matrices(&w.asset, &w.pose.nodes)[parent as usize]
+    };
+    w.pose.nodes[pelvis as usize].translation +=
+        (frame * pm).inverse().transform_vector3(-Vec3::Y * drop);
+    scratch.mark_dirty_subtree(&w.asset, pelvis);
+}
+
+/// Pass 2 of two-pass `FootLock`: solves 2-bone leg IK and aligns foot orientation
+/// onto the ground surface normal by tilting model-up `Vec3::Y -> normal`.
+pub(super) fn apply_foot_lock(
+    w: &mut Work,
+    prep: &PreparedFootLock,
+    limits: &Limits,
+    scratch: &mut AnimScratch,
+) {
+    let Some(target) = prep.target else {
+        return;
+    };
+    let frame = w.world_matrix();
+    let to = frame.inverse().transform_point3(target);
+    let weight = prep.fl.weight.clamp(0.0, 1.0);
+    scratch.begin_skeleton(w.entity.to_bits(), w.asset.nodes.len());
+    let lim = chain_limits(w, &prep.leg, limits);
+    ik::two_bone_with_scratch(
+        &w.asset,
+        &mut w.pose.nodes,
+        &prep.leg,
+        to,
+        None,
+        weight,
+        &lim,
+        scratch,
+    );
+    let parent = w.asset.nodes[prep.foot as usize].parent as usize;
+    scratch.chain_model(&w.asset, &w.pose.nodes, &[parent as u32]);
+    let turned = prep.ground.as_ref().map_or(prep.foot_rot, |h| {
+        let normal = frame
+            .transpose()
+            .transform_vector3(h.normal)
+            .normalize_or(Vec3::Y);
+        unit(rotation_arc(Vec3::Y, normal) * prep.foot_rot)
+    });
+    let local = unit(scratch.model[parent].rotation.conjugate() * turned);
+    w.pose.nodes[prep.foot as usize].rotation =
+        nlerp(w.pose.nodes[prep.foot as usize].rotation, local, weight);
+    scratch.mark_dirty_subtree(&w.asset, prep.leg[0]);
 }
 
 /// One hang this tick: `w`'s Transform turned so its +Y runs from the grip
@@ -642,6 +691,32 @@ pub(super) fn solve(
         )
     };
     scratch.mark_dirty_subtree(&w.asset, nodes[0]);
+    let rot_w = chain.rotation_weight.clamp(0.0, 1.0) * weight;
+    if rot_w > 0.0 && chain.target_rotation.length_squared() > 1e-8 {
+        let target_rot = unit(chain.target_rotation);
+        let model_rot = if chain.space == IK_WORLD {
+            let (_, frame_rot, _) = frame.to_scale_rotation_translation();
+            let fr = if frame_rot.is_finite() && frame_rot.length_squared() > 1e-12 {
+                unit(frame_rot)
+            } else {
+                Quat::IDENTITY
+            };
+            unit(fr.conjugate() * target_rot)
+        } else {
+            target_rot
+        };
+        let parent = w.asset.nodes[tip as usize].parent;
+        let parent_rot = if parent == NONE {
+            Quat::IDENTITY
+        } else {
+            scratch.chain_model(&w.asset, &w.pose.nodes, &[parent]);
+            scratch.model[parent as usize].rotation
+        };
+        let local = unit(parent_rot.conjugate() * model_rot);
+        w.pose.nodes[tip as usize].rotation =
+            nlerp(w.pose.nodes[tip as usize].rotation, local, rot_w);
+        scratch.mark_dirty_subtree(&w.asset, tip);
+    }
     chain.error = result.error;
     chain.reached = result.reachable && result.error <= chain.tolerance;
     Ok(())

@@ -18,6 +18,7 @@ const ItemStack = T.ItemStack!;
 const ItemInstance = T.ItemInstance!;
 const Equipment = T.Equipment!;
 const Skeleton = T.Skeleton!;
+const Skeleton2D = T.Skeleton2D!;
 const BoneAttachment = T.BoneAttachment!;
 const Pickup = T.Pickup!;
 const Collector = T.Collector!;
@@ -446,7 +447,8 @@ export function equip(world: World, owner: Entity, item: Entity): Done {
   }
   if (eq.bone) {
     insertOrSet(world, item, Parent, { entity: owner });
-    if ((world.has as (e: Entity, t: Token) => boolean)(owner, Skeleton)) {
+    const has = world.has as (e: Entity, t: Token) => boolean;
+    if (has(owner, Skeleton) || has(owner, Skeleton2D)) {
       insertOrSet(world, item, BoneAttachment, { bone: eq.bone });
     }
   }

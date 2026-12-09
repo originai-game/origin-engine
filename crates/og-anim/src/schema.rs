@@ -11,7 +11,7 @@
 // writes them into generated code an item attribute does not reach.
 #![allow(clippy::approx_constant)]
 
-use og_core::glam::Vec3;
+use og_core::glam::{Quat, Vec3};
 use og_core::{Reflect, Str64};
 
 /// `og.Transform`, og-ecs's: root motion moves it.
@@ -275,9 +275,9 @@ pub struct Blendshapes {
     /// Who decides the weights: component (game code writes w0…w7) or clips (the animation writes them).
     #[reflect(variants = ["component", "clips"])]
     pub source: u32,
-    /// The glTF mesh index whose targets the weights drive (0 is the first mesh).
-    #[reflect(min = 0)]
-    pub mesh: u32,
+    /// The glTF mesh index whose targets the weights drive (0 is the first mesh; -1 broadcasts to all morph meshes).
+    #[reflect(min = -1)]
+    pub mesh: i32,
     /// Weight of target 0.
     #[reflect(min = -1, max = 2, tunable)]
     pub w0: f32,
@@ -390,6 +390,12 @@ pub struct IkChain {
     /// Written: the tip's distance from the target after solving, in model units.
     #[reflect(unit = "m")]
     pub error: f32,
+    /// Optional target orientation for the tip bone in `space`; zero quaternion leaves tip orientation unchanged.
+    #[reflect(name = "targetRotation")]
+    pub target_rotation: Quat,
+    /// How much of `targetRotation` is blended onto the tip bone (0 = unused, 1 = full orientation match).
+    #[reflect(name = "rotationWeight", min = 0, max = 1, tunable)]
+    pub rotation_weight: f32,
 }
 
 impl Default for IkChain {
@@ -408,6 +414,8 @@ impl Default for IkChain {
             tolerance: 0.001,
             reached: false,
             error: 0.0,
+            target_rotation: Quat::from_xyzw(0.0, 0.0, 0.0, 0.0),
+            rotation_weight: 0.0,
         }
     }
 }
@@ -572,6 +580,12 @@ pub struct FootLock {
     /// Maximum pelvis lowering to reach the ground; zero disables it.
     #[reflect(name = "pelvisDrop", min = 0, unit = "m", tunable)]
     pub pelvis_drop: f32,
+    /// Ankle height offset added above the raycast ground point when grounding the foot.
+    #[reflect(name = "ankleHeight", min = 0, unit = "m", tunable)]
+    pub ankle_height: f32,
+    /// Always ground the foot onto terrain even when the clip does not report a plant.
+    #[reflect(name = "alwaysGround")]
+    pub always_ground: bool,
     /// Written: the playing clips plant the foot this tick.
     pub planted: bool,
     /// Written: the foot is held at its lock this tick.
@@ -589,8 +603,55 @@ impl Default for FootLock {
             max_distance: 0.5,
             ground_reach: 0.0,
             pelvis_drop: 0.0,
+            ankle_height: 0.0,
+            always_ground: false,
             planted: false,
             locked: false,
+        }
+    }
+}
+
+/// Root-motion warping window: while `active` and playback time lies within
+/// `[startTime, endTime]`, scales and steers extracted root motion toward
+/// `target` (and optionally `targetRotation`).
+#[derive(Clone, Copy, Debug, PartialEq, Reflect)]
+#[reflect(name = "og.MotionWarp")]
+pub struct MotionWarp {
+    /// The entity with the og.Skeleton whose root motion is warped.
+    pub skeleton: u64,
+    /// Target world position to reach by `endTime`.
+    #[reflect(unit = "m")]
+    pub target: Vec3,
+    /// Target world orientation (used when `warpRotation` is true).
+    #[reflect(name = "targetRotation")]
+    pub target_rotation: Quat,
+    /// Clip/state playback time in seconds where warping begins.
+    #[reflect(name = "startTime", unit = "s", min = 0)]
+    pub start_time: f32,
+    /// Clip/state playback time in seconds where warping finishes.
+    #[reflect(name = "endTime", unit = "s", min = 0)]
+    pub end_time: f32,
+    /// Whether this warp window is currently active.
+    pub active: bool,
+    /// Whether to also warp yaw rotation toward `targetRotation`.
+    #[reflect(name = "warpRotation")]
+    pub warp_rotation: bool,
+    /// Blend weight of the warp (0 = unwarped, 1 = full warp).
+    #[reflect(min = 0, max = 1, default = 1, tunable)]
+    pub weight: f32,
+}
+
+impl Default for MotionWarp {
+    fn default() -> Self {
+        MotionWarp {
+            skeleton: 0,
+            target: Vec3::ZERO,
+            target_rotation: Quat::IDENTITY,
+            start_time: 0.0,
+            end_time: 0.0,
+            active: false,
+            warp_rotation: false,
+            weight: 1.0,
         }
     }
 }

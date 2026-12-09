@@ -267,13 +267,24 @@ impl CookedAnimation {
                     }
                 }
             }
+            let target_names: Vec<String> = rows
+                .iter()
+                .map(|t| s(t.name_offset, t.name_len))
+                .collect::<Result<_, _>>()?;
+            if skeleton.morph_names.len() < target_names.len() {
+                skeleton
+                    .morph_names
+                    .resize(target_names.len(), String::new());
+            }
+            for (ti, nm) in target_names.iter().enumerate() {
+                if skeleton.morph_names[ti].is_empty() && !nm.is_empty() {
+                    skeleton.morph_names[ti] = nm.clone();
+                }
+            }
             out_morphs.push(MorphTargets {
                 primitive: m.primitive as usize,
                 mesh: m.mesh as usize,
-                names: rows
-                    .iter()
-                    .map(|t| s(t.name_offset, t.name_len))
-                    .collect::<Result<_, _>>()?,
+                names: target_names,
                 default_weights: rows.iter().map(|t| t.default_weight).collect(),
                 positions,
                 normals,

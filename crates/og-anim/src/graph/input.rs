@@ -126,6 +126,8 @@ pub struct TransitionInput {
     #[cfg_attr(feature = "source", schemars(range(min = 0)))]
     pub fade: Option<f32>,
     pub interrupt: Option<Interrupt>,
+    #[serde(default)]
+    pub inertialize: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -252,6 +254,7 @@ impl GraphDefinition {
                         exit: t.exit,
                         fade: t.fade.unwrap_or(0.2),
                         interrupt: t.interrupt.unwrap_or_default(),
+                        inertialize: t.inertialize,
                     })
                 })
                 .collect::<Result<_>>()?;

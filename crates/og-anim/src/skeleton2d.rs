@@ -246,6 +246,88 @@ impl Skeleton2dSystem {
     pub fn boxes(&self, entity: u64) -> Option<Vec<Skeleton2dBox>> {
         lock(&self.shared).boxes.get(&entity).cloned()
     }
+
+    /// Model-space frame of bone `bone` (or index `node` when `bone` is empty)
+    /// on a 2D skeleton entity, for `og.BoneAttachment`.
+    pub fn bone_frame(
+        &self,
+        world: &World,
+        parent: Entity,
+        bone: &str,
+        node: u32,
+        inherit_scale: bool,
+    ) -> Result<Option<og_core::glam::Mat4>> {
+        let Ok(s) = world.get::<Skeleton2D>(parent) else {
+            return Ok(None);
+        };
+        let rig = {
+            let sh = lock(&self.shared);
+            let Some(rig) = sh.rigs.get(&s.rig).cloned() else {
+                return Err(Error::new(
+                    ErrorKind::Invalid,
+                    "og.BoneAttachment's 2D rig asset is not loaded",
+                ));
+            };
+            rig
+        };
+        let t = world.get::<Transform>(parent).unwrap_or_default();
+        let mut ik_targets = Vec::new();
+        if let Ok(q) = world.query(&QueryDesc::new().read::<IkTarget2D>()) {
+            for a in q {
+                for &e in a.entities() {
+                    if let Ok(tk) = world.get::<IkTarget2D>(e)
+                        && tk.skeleton == parent.to_bits()
+                    {
+                        ik_targets.push((tk.constraint, tk.target, tk.weight));
+                    }
+                }
+            }
+        }
+        let frame = skeleton_frame(&rig, &t, s.flip_x);
+        let pose = skeleton_pose(&rig, &s, &frame, &ik_targets);
+        let idx = if !bone.is_empty() {
+            rig.bones
+                .iter()
+                .position(|b| b.name == bone)
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::Invalid,
+                        format!("og.BoneAttachment: 2D rig has no bone '{bone}'"),
+                    )
+                })?
+        } else {
+            let i = node as usize;
+            if i >= rig.bones.len() {
+                return Err(Error::new(
+                    ErrorKind::Invalid,
+                    format!(
+                        "og.BoneAttachment: node {node} is out of range ({} bones)",
+                        rig.bones.len()
+                    ),
+                ));
+            }
+            i
+        };
+        let inv_unit = 1.0 / rig.unit;
+        let rig_to_model = Affine2::trs(
+            0.0,
+            0.0,
+            0.0,
+            if s.flip_x { -inv_unit } else { inv_unit },
+            inv_unit,
+        );
+        let m = rig_to_model.mul(&pose.world[idx]);
+        let mut mat = og_core::glam::Mat4::from_cols(
+            og_core::glam::Vec4::new(m.a, m.b, 0.0, 0.0),
+            og_core::glam::Vec4::new(m.c, m.d, 0.0, 0.0),
+            og_core::glam::Vec4::new(0.0, 0.0, 1.0, 0.0),
+            og_core::glam::Vec4::new(m.tx, m.ty, 0.0, 1.0),
+        );
+        if !inherit_scale {
+            mat = crate::named_params::orthonormalize_basis(mat);
+        }
+        Ok(Some(mat))
+    }
 }
 
 /// Registers og.Skeleton2D, og.Skeleton2DEvent and og.IkTarget2D and

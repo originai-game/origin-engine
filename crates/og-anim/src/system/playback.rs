@@ -78,7 +78,7 @@ pub(super) fn eval_graph(
     events: &mut Vec<Fired>,
     stance: &mut Stance,
     scratch: &mut EvalScratch,
-) -> Result<(bool, Trs)> {
+) -> Result<(bool, Trs, Option<f32>)> {
     if gs.asset != comp.asset || gs.layers.len() != graph.layers.len() {
         gs.asset = comp.asset;
         gs.layers = graph.layers.iter().map(LayerState::entry).collect();
@@ -90,13 +90,22 @@ pub(super) fn eval_graph(
         scratch.accum.set_rest(skel);
     }
     let mut delta = Trs::IDENTITY;
+    let mut inertialize_dur: Option<f32> = None;
     // Each sync group's phase this tick (before, after, wraps), set by the
     // first layer whose current state is in it.
     scratch.leaders.clear();
     scratch.leaders.resize(graph.sync_groups.len(), None);
     for (li, layer) in graph.layers.iter().enumerate() {
         let ls = &mut gs.layers[li];
-        ls.transition(layer, &params);
+        let fired_trans = ls.transition(layer, &params);
+        let use_inert = fired_trans && ls.inertialize && ls.fade_duration > 0.0;
+        if use_inert {
+            inertialize_dur =
+                Some(inertialize_dur.map_or(ls.fade_duration, |prev| prev.max(ls.fade_duration)));
+            ls.prev = NONE;
+            ls.fade = ls.fade_duration;
+            ls.inertialize = false;
+        }
         let layer_weight = layer.weight(&params);
         // The cross-fade's progress after this tick.
         let alpha = ls.fade_alpha(dt);
@@ -255,7 +264,7 @@ pub(super) fn eval_graph(
         comp.state_time = l.time;
     }
     comp.clear_triggers();
-    Ok((posed, delta))
+    Ok((posed, delta, inertialize_dur))
 }
 
 /// Advances clip time `t` by `d` over a clip of `len`: the new time and the wraps.

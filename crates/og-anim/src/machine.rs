@@ -43,6 +43,8 @@ pub(crate) struct LayerState {
     /// What may interrupt the fade in progress (the transition's
     /// `interrupt`); `Any` when none is.
     pub(crate) guard: Interrupt,
+    /// True when the fired transition uses C1 inertialization instead of cross-fade.
+    pub(crate) inertialize: bool,
 }
 
 impl LayerState {
@@ -123,6 +125,7 @@ impl LayerState {
             ls.prev = left as u32;
             ls.prev_phase = left_phase;
             ls.guard = t.interrupt;
+            ls.inertialize = t.inertialize;
             ls.state = t.to as u32;
             ls.phase = Phase {
                 cycles: 0,

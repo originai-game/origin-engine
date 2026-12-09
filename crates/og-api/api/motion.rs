@@ -129,6 +129,9 @@ pub struct WalkGoalDesc {
     /// Facing after arrival; omitted keeps the travel heading. The goal ends only after this turn completes.
     #[og::unit(rad)]
     pub arrivalHeading: f32,
+    /// Optional decoupled strafe facing heading held while walking toward `position`; omitted turns along travel direction.
+    #[og::unit(rad)]
+    pub facingHeading: f32,
     /// Braking near the target; 0 uses 3 m/s². A CharacterController owns ground height and collision when present; otherwise motion keeps the Transform's height.
     #[og::default(3)]
     #[og::min(0)]
@@ -229,6 +232,8 @@ pub struct ReactionDesc {
     #[og::min(0)]
     #[og::unit(s)]
     pub blend: f32,
+    /// Optional bone-name mask roots (e.g. `["spine"]`) restricting the reaction to those bone subtrees; empty applies full-body.
+    pub mask: List<String>,
 }
 
 /// An agent's goals, as the game set them: the current goal and how many wait. Deterministic: the same on every GPU, the model's progress never shows here.

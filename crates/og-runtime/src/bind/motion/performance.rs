@@ -67,6 +67,8 @@ struct Reaction {
     duration: f32,
     hand: String,
     hand_target: [f32; 3],
+    #[serde(default)]
+    mask: Vec<String>,
     time: Envelope,
 }
 
@@ -163,9 +165,26 @@ impl Performance {
             pose.nodes[hips].translation.x = nodes[hips].translation.x;
             pose.nodes[hips].translation.z = nodes[hips].translation.z;
             let weight = reaction.strength * reaction.time.weight();
-            for (node, wanted) in nodes.iter_mut().zip(&pose.nodes) {
-                node.translation = node.translation.lerp(wanted.translation, weight);
-                node.rotation = og_core::math::quat_slerp(node.rotation, wanted.rotation, weight);
+            if reaction.mask.is_empty() {
+                for (node, wanted) in nodes.iter_mut().zip(&pose.nodes) {
+                    node.translation = node.translation.lerp(wanted.translation, weight);
+                    node.rotation =
+                        og_core::math::quat_slerp(node.rotation, wanted.rotation, weight);
+                }
+            } else {
+                let mut allowed = vec![false; skeleton.nodes.len()];
+                for (i, sn) in skeleton.nodes.iter().enumerate() {
+                    let parent_ok = sn.parent != NONE && allowed[sn.parent as usize];
+                    allowed[i] = parent_ok || reaction.mask.iter().any(|m| m == &sn.name);
+                }
+                for ((node, wanted), ok) in nodes.iter_mut().zip(&pose.nodes).zip(allowed) {
+                    if !ok {
+                        continue;
+                    }
+                    node.translation = node.translation.lerp(wanted.translation, weight);
+                    node.rotation =
+                        og_core::math::quat_slerp(node.rotation, wanted.rotation, weight);
+                }
             }
         }
         for look in [&self.previous_look, &self.look].into_iter().flatten() {
@@ -476,6 +495,7 @@ pub fn og_motion_react(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(
                 duration,
                 hand: action.hand,
                 hand_target: hand_target.to_array(),
+                mask: d.mask,
                 time: Envelope::new(total, blend),
             })
         };

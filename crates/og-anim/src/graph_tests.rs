@@ -4,7 +4,7 @@ use crate::*;
 use og_core::Str64;
 use og_core::glam::{Mat4, Quat, Vec3};
 use og_ecs::transform::Parent;
-use og_ecs::{World, WorldDesc};
+use og_ecs::{Entity, SystemContext, World, WorldDesc};
 
 fn new_world() -> (World, AnimationSystem) {
     let mut world = World::new(&WorldDesc::default()).unwrap();
@@ -40,6 +40,7 @@ fn make_chain_skeleton(scale: f32) -> SkeletonAsset {
             inverse_bind: vec![Mat4::IDENTITY; 3],
         }],
         hidden: Vec::new(),
+        morph_names: Vec::new(),
     }
 }
 
@@ -394,6 +395,7 @@ fn named_params_32_slots_and_auto_consumed_triggers() {
                 exit: None,
                 fade: 0.0,
                 interrupt: Interrupt::Any,
+                inertialize: false,
             }],
             mask: Vec::new(),
         }],
@@ -560,4 +562,491 @@ fn gpu_batch_buckets_and_flight_ring_calibration() {
     let initial = ring.measured_gflops_per_ms();
     ring.record_completion(2.0e9, 1.0); // 2 GFLOP/ms sample
     assert!(ring.measured_gflops_per_ms() > initial);
+}
+
+#[test]
+fn morph_index_lookup_resolves_names() {
+    let (_world, anim) = new_world();
+    let mut skel = make_chain_skeleton(1.0);
+    skel.morph_names = vec!["jawOpen".into(), "smile".into()];
+    assert_eq!(skel.morph_index("jawOpen"), Some(0));
+    assert_eq!(skel.morph_index("smile"), Some(1));
+    assert_eq!(skel.morph_index("missing"), None);
+    anim.add_skeleton(77, skel).unwrap();
+    assert_eq!(anim.morph_index(77, "smile"), Some(1));
+    assert_eq!(anim.morph_index(77, "missing"), None);
+}
+
+#[test]
+fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
+    struct SlopedGround;
+    impl AnimationEnvironment for SlopedGround {
+        fn raycast(
+            &self,
+            origin: Vec3,
+            _direction: Vec3,
+            _max_distance: f32,
+            _exclude: Entity,
+        ) -> og_core::Result<Option<SurfaceHit>> {
+            if origin.x < 0.0 {
+                Ok(Some(SurfaceHit {
+                    point: Vec3::new(origin.x, -0.15, origin.z),
+                    normal: Vec3::new(0.25, 0.968_245_8, 0.0).normalize(),
+                }))
+            } else {
+                Ok(Some(SurfaceHit {
+                    point: Vec3::new(origin.x, 0.0, origin.z),
+                    normal: Vec3::Y,
+                }))
+            }
+        }
+        fn cast_sphere(
+            &self,
+            _from: Vec3,
+            _to: Vec3,
+            _radius: f32,
+            _mask: u32,
+            _exclude: Entity,
+        ) -> og_core::Result<Option<SurfaceHit>> {
+            Ok(None)
+        }
+        fn wind_at(&self, _point: Vec3) -> Vec3 {
+            Vec3::ZERO
+        }
+        fn move_controller(
+            &self,
+            _ctx: &mut SystemContext<'_>,
+            _entity: Entity,
+            _displacement: Vec3,
+        ) -> og_core::Result<()> {
+            Ok(())
+        }
+    }
+
+    let (mut world, anim) = new_world();
+    anim.set_environment(SlopedGround);
+    let n = |name: &str, parent: u32, t: [f32; 3]| SkeletonNode {
+        name: name.into(),
+        parent,
+        rest: Trs::new(Vec3::from(t), Quat::IDENTITY, Vec3::ONE),
+        mesh: NONE,
+    };
+    let skel = SkeletonAsset {
+        nodes: vec![
+            n("root", NONE, [0.0, 0.0, 0.0]),
+            n("hips", 0, [0.0, 1.0, 0.0]),
+            n("thigh.L", 1, [-0.2, 0.0, 0.0]),
+            n("shin.L", 2, [0.0, -0.45, 0.0]),
+            n("foot.L", 3, [0.0, -0.45, 0.0]),
+            n("thigh.R", 1, [0.2, 0.0, 0.0]),
+            n("shin.R", 5, [0.0, -0.45, 0.0]),
+            n("foot.R", 6, [0.0, -0.45, 0.0]),
+        ],
+        skins: vec![Skin {
+            name: "s".into(),
+            joints: (0..8).collect(),
+            inverse_bind: vec![Mat4::IDENTITY; 8],
+        }],
+        ..Default::default()
+    };
+    anim.add_skeleton(1, skel).unwrap();
+    let e = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: 1,
+                ..Skeleton::default()
+            },
+        ))
+        .unwrap();
+    world
+        .spawn((FootLock {
+            skeleton: e.to_bits(),
+            foot: 4,
+            pelvis_drop: 0.4,
+            ground_reach: 1.0,
+            ankle_height: 0.08,
+            always_ground: true,
+            ..FootLock::default()
+        },))
+        .unwrap();
+    world
+        .spawn((FootLock {
+            skeleton: e.to_bits(),
+            foot: 7,
+            pelvis_drop: 0.4,
+            ground_reach: 1.0,
+            ankle_height: 0.08,
+            always_ground: true,
+            ..FootLock::default()
+        },))
+        .unwrap();
+
+    world.step().unwrap();
+    let out = anim.output(e).unwrap();
+    // Rest foot Y = 0.10. Left target = -0.15 + 0.08 = -0.07 (drop = 0.17).
+    // Right target = 0.0 + 0.08 = 0.08 (drop = 0.02). Shared max drop must be 0.17, NOT 0.19!
+    let hips_y = out.nodes[1].w_axis.y;
+    assert!(
+        (hips_y - (1.0 - 0.17)).abs() < 0.01,
+        "expected shared max pelvis drop to ~0.83, got {hips_y}"
+    );
+    let left_foot_y = out.nodes[4].w_axis.y;
+    assert!(
+        (left_foot_y - (-0.07)).abs() < 0.02,
+        "left foot should land at ground + ankle_height (-0.07), got {left_foot_y}"
+    );
+    // Left foot +Y axis should tilt toward the sloped surface normal (x > 0.2).
+    let left_up = out.nodes[4].y_axis.truncate().normalize();
+    assert!(
+        left_up.x > 0.2,
+        "left foot should align to slope normal, got up={left_up:?}"
+    );
+}
+
+#[test]
+fn ik_chain_rotates_tip_to_target_rotation() {
+    let (mut world, anim) = new_world();
+    anim.add_skeleton(1, make_chain_skeleton(1.0)).unwrap();
+    let e = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: 1,
+                ..Skeleton::default()
+            },
+        ))
+        .unwrap();
+    let want_rot = og_core::math::quat_from_axis_angle(Vec3::Y, 1.0);
+    world
+        .spawn((IkChain {
+            skeleton: e.to_bits(),
+            tip: 2,
+            bones: 2,
+            target: Vec3::new(0.0, 2.0, 0.0),
+            target_rotation: want_rot,
+            rotation_weight: 1.0,
+            weight: 1.0,
+            space: IK_MODEL,
+            ..IkChain::default()
+        },))
+        .unwrap();
+
+    world.step().unwrap();
+    let out = anim.output(e).unwrap();
+    let (_, tip_rot, _) = out.nodes[2].to_scale_rotation_translation();
+    assert!(
+        tip_rot.angle_between(want_rot) < 1e-3,
+        "tip rotation {tip_rot:?} did not match target {want_rot:?}"
+    );
+}
+
+#[test]
+fn motion_warp_converges_root_motion_to_target() {
+    let (mut world, anim) = new_world();
+    anim.add_skeleton(1, make_chain_skeleton(1.0)).unwrap();
+    // Clip moving root node 0 along +Z by 1.0m over 1.0s (31 frames @ 30 Hz).
+    let mut samples = Vec::new();
+    for i in 0..31 {
+        let z = i as f32 / 30.0;
+        samples.extend_from_slice(&[0.0, 0.0, z]);
+    }
+    let clip = ClipAsset {
+        name: "lunge".into(),
+        duration: 1.0,
+        rate: 30.0,
+        source_rate: 30.0,
+        frames: 31,
+        channels: vec![Channel {
+            node: 0,
+            node_name: "Root".into(),
+            path: ChannelPath::Translation,
+            step: false,
+            lanes: 3,
+            samples: Samples::F32(samples),
+        }],
+        events: Vec::new(),
+    };
+    anim.add_clip(10, clip).unwrap();
+
+    let e = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: 1,
+                root_motion: ROOT_MOTION_PLANAR,
+                ..Skeleton::default()
+            },
+            AnimationPlayer {
+                clip: 10,
+                looping: false,
+                ..AnimationPlayer::default()
+            },
+        ))
+        .unwrap();
+    world
+        .spawn((MotionWarp {
+            skeleton: e.to_bits(),
+            target: Vec3::new(0.0, 0.0, 3.0),
+            target_rotation: Quat::IDENTITY,
+            start_time: 0.0,
+            end_time: 1.0,
+            weight: 1.0,
+            warp_rotation: false,
+            active: true,
+        },))
+        .unwrap();
+
+    for _ in 0..60 {
+        world.step().unwrap();
+    }
+    let tf = world.get::<Transform>(e).unwrap();
+    assert!(
+        (tf.position.z - 3.0).abs() < 0.05,
+        "motion warp should converge entity to z=3.0, got {}",
+        tf.position.z
+    );
+}
+
+#[test]
+fn inertialize_transition_decays_c1_and_roundtrips_snapshot() {
+    let (mut world, anim) = new_world();
+    anim.add_skeleton(1, make_chain_skeleton(1.0)).unwrap();
+    let const_rot_clip = |name: &str, angle: f32| {
+        let q = og_core::math::quat_from_axis_angle(Vec3::Z, angle).to_array();
+        let mut samples = Vec::new();
+        for _ in 0..31 {
+            samples.extend_from_slice(&q);
+        }
+        ClipAsset {
+            name: name.into(),
+            duration: 1.0,
+            rate: 30.0,
+            source_rate: 30.0,
+            frames: 31,
+            channels: vec![Channel {
+                node: 1,
+                node_name: "Upper".into(),
+                path: ChannelPath::Rotation,
+                step: false,
+                lanes: 4,
+                samples: Samples::F32(samples),
+            }],
+            events: Vec::new(),
+        }
+    };
+    anim.add_clip(10, const_rot_clip("idle", 0.0)).unwrap();
+    anim.add_clip(11, const_rot_clip("swing", 1.2)).unwrap();
+
+    let graph = GraphAsset {
+        params: vec!["go".into()],
+        nodes: vec![
+            MotionNode {
+                name: "idle".into(),
+                motion: Motion::Clip {
+                    clip: 10,
+                    speed: 1.0,
+                    looping: true,
+                    mirror: false,
+                },
+            },
+            MotionNode {
+                name: "swing".into(),
+                motion: Motion::Clip {
+                    clip: 11,
+                    speed: 1.0,
+                    looping: true,
+                    mirror: false,
+                },
+            },
+        ],
+        layers: vec![Layer {
+            name: "base".into(),
+            mode: LayerMode::Override,
+            weight: 1.0,
+            weight_param: None,
+            states: vec![
+                State {
+                    name: "idle".into(),
+                    motion: 0,
+                    speed: 1.0,
+                    sync: None,
+                },
+                State {
+                    name: "swing".into(),
+                    motion: 1,
+                    speed: 1.0,
+                    sync: None,
+                },
+            ],
+            entry: 0,
+            transitions: vec![Transition {
+                from: Some(0),
+                to: 1,
+                conditions: vec![Condition {
+                    param: 0,
+                    op: Op::Gt,
+                    value: 0.5,
+                }],
+                exit: None,
+                fade: 0.5,
+                interrupt: Interrupt::Any,
+                inertialize: true,
+            }],
+            mask: Vec::new(),
+        }],
+        sync_groups: Vec::new(),
+    };
+    anim.add_graph(20, graph).unwrap();
+
+    let e = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: 1,
+                ..Skeleton::default()
+            },
+            AnimationGraph::new(20),
+        ))
+        .unwrap();
+
+    world.step().unwrap();
+    // Trigger inertialized transition to state 1 (1.2 rad).
+    let mut g = world.get::<AnimationGraph>(e).unwrap();
+    let _ = g.params.push(1.0);
+    world.insert(e, g).unwrap();
+    world.step().unwrap();
+
+    let q_start = anim.output(e).unwrap().nodes[1]
+        .to_scale_rotation_translation()
+        .1;
+    let target_q = og_core::math::quat_from_axis_angle(Vec3::Z, 1.2);
+    // Immediately after transition, inertialization holds pose close to prior state.
+    assert!(
+        q_start.angle_between(Quat::IDENTITY) < 0.25,
+        "inertialized pose should start near old pose, got angle {}",
+        q_start.angle_between(Quat::IDENTITY)
+    );
+
+    // Snapshot mid-decay and verify exact roundtrip determinism.
+    for _ in 0..5 {
+        world.step().unwrap();
+    }
+    let snap = world.snapshot();
+    for _ in 0..10 {
+        world.step().unwrap();
+    }
+    let after = world.snapshot();
+    world.restore(&snap).unwrap();
+    for _ in 0..10 {
+        world.step().unwrap();
+    }
+    assert_eq!(
+        world.snapshot(),
+        after,
+        "inertialize state must roundtrip bit-for-bit"
+    );
+
+    // Finish decay past 0.5s: pose must settle at target_q.
+    for _ in 0..30 {
+        world.step().unwrap();
+    }
+    let q_end = anim.output(e).unwrap().nodes[1]
+        .to_scale_rotation_translation()
+        .1;
+    assert!(
+        q_end.angle_between(target_q) < 0.02,
+        "inertialized pose should settle at target, diff={}",
+        q_end.angle_between(target_q)
+    );
+}
+
+#[test]
+fn skeleton2d_bone_frame_drives_bone_attachment() {
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    let s2d = install_skeleton2d(&mut world).unwrap();
+    let anim = install(&mut world).unwrap();
+    anim.set_skeleton2d(s2d.clone());
+
+    let rig = Rig2dAsset {
+        texture: "atlas.png".into(),
+        size: [64, 64],
+        filter: SheetFilter::Nearest,
+        unit: 10.0,
+        bones: vec![
+            Bone2d {
+                name: "root".into(),
+                parent: None,
+                x: 0.0,
+                y: 0.0,
+                rotation: 0.0,
+                skew: 0.0,
+                scale: [1.0, 1.0],
+                length: 10.0,
+            },
+            Bone2d {
+                name: "hand".into(),
+                parent: Some(0),
+                x: 10.0,
+                y: 5.0,
+                rotation: 0.0,
+                skew: 0.0,
+                scale: [1.0, 1.0],
+                length: 5.0,
+            },
+        ],
+        slots: Vec::new(),
+        attachments: Vec::new(),
+        iks: Vec::new(),
+        transforms: Vec::new(),
+        paths: Vec::new(),
+        clips: Vec::new(),
+        skins: Vec::new(),
+        armatures: Vec::new(),
+    };
+    s2d.add_rig(50, rig).unwrap();
+
+    let skel = world
+        .spawn((
+            Transform {
+                position: Vec3::new(2.0, 3.0, 0.0),
+                ..Transform::default()
+            },
+            Skeleton2D {
+                rig: 50,
+                ..Skeleton2D::default()
+            },
+        ))
+        .unwrap();
+    let sword = world
+        .spawn((
+            Transform::default(),
+            Parent {
+                entity: skel.to_bits(),
+            },
+            BoneAttachment {
+                bone: Str64::new("hand").unwrap(),
+                ..BoneAttachment::default()
+            },
+        ))
+        .unwrap();
+
+    world.step().unwrap();
+    let frame = s2d
+        .bone_frame(&world, skel, "hand", 0, true)
+        .unwrap()
+        .expect("2D bone_frame should resolve");
+    assert!((frame.w_axis.x - 1.0).abs() < 1e-4);
+    assert!((frame.w_axis.y - 0.5).abs() < 1e-4);
+
+    let frames = anim.attachment_frames(&world).unwrap();
+    let bone_mat = frames
+        .get(&sword.to_bits())
+        .copied()
+        .expect("BoneAttachment on Skeleton2D must register parent_frame");
+    assert!(
+        (bone_mat.w_axis.truncate() - Vec3::new(1.0, 0.5, 0.0)).length() < 1e-4,
+        "expected sword bone frame at (1.0, 0.5, 0.0), got {:?}",
+        bone_mat.w_axis
+    );
 }

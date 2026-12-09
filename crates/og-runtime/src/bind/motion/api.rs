@@ -100,6 +100,7 @@ pub fn og_motion_pose(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<()
             duration: d.duration,
             speed: 0.0,
             arrival_heading: None,
+            facing_heading: None,
             deceleration: 0.0,
             acceleration: 0.0,
             height: 0.0,
@@ -119,6 +120,7 @@ pub fn og_motion_place(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(
             duration: d.duration,
             speed: 0.0,
             arrival_heading: None,
+            facing_heading: None,
             deceleration: 0.0,
             acceleration: 0.0,
             height: 0.0,
@@ -138,6 +140,7 @@ pub fn og_motion_face(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<()
             duration: d.duration,
             speed: 0.0,
             arrival_heading: None,
+            facing_heading: None,
             deceleration: 0.0,
             acceleration: 0.0,
             height: 0.0,
@@ -154,15 +157,17 @@ pub fn og_motion_walk_to(world: u32, entity: f64, desc: Option<&[u8]>) -> Result
             return Err(format!("desc.speed {speed} is not a positive speed"));
         }
         let arrival_heading = given(raw, "arrivalHeading", d.arrival_heading);
+        let facing_heading = given(raw, "facingHeading", d.facing_heading);
         let (deceleration, acceleration) = (d.deceleration, d.acceleration);
         if arrival_heading.is_some_and(|h| !h.is_finite())
+            || facing_heading.is_some_and(|h| !h.is_finite())
             || !deceleration.is_finite()
             || deceleration < 0.0
             || !acceleration.is_finite()
             || acceleration < 0.0
         {
             return Err(
-                "arrivalHeading must be finite, deceleration and acceleration non-negative".into(),
+                "arrivalHeading and facingHeading must be finite, deceleration and acceleration non-negative".into(),
             );
         }
         Ok(Goal {
@@ -173,6 +178,7 @@ pub fn og_motion_walk_to(world: u32, entity: f64, desc: Option<&[u8]>) -> Result
             duration: 0.0,
             speed: speed.min(10.0),
             arrival_heading,
+            facing_heading,
             deceleration: if deceleration == 0.0 {
                 3.0
             } else {
@@ -212,6 +218,7 @@ pub fn og_motion_jump(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<()
             duration: recover,
             speed: distance,
             arrival_heading: heading,
+            facing_heading: None,
             deceleration: 0.0,
             acceleration: 0.0,
             height,

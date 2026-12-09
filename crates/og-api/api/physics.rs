@@ -255,6 +255,20 @@ pub struct Collider {
     pub surfaceTag: u32,
 }
 
+/// Inertial reference frame: binds an entity (such as an airborne CharacterController or dynamic RigidBody) to a moving/rotating frame entity (ship, train, elevator) so it inherits the frame's rigid motion each physics tick without drifting off.
+#[og::aliases("moving ship, train deck, inertial frame, local physics frame, spaceship interior")]
+#[og::component]
+pub struct LocalFrame {
+    /// Reference frame entity (moving kinematic/dynamic body or platform); 0 disables.
+    pub frame: Entity,
+    /// Carry position and linear/tangential velocity with the frame (default true).
+    #[og::default(true)]
+    pub inheritVelocity: bool,
+    /// Rotate orientation with the frame's rotation delta (default true).
+    #[og::default(true)]
+    pub inheritRotation: bool,
+}
+
 /// How an og.ForceField accelerates.
 pub enum ForceFieldKind {
     /// Along its `direction`: an updraft, a jump pad, a low-gravity room (up, against gravity).

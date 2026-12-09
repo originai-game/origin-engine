@@ -20,6 +20,8 @@ pub(super) fn save(g: &Goals, out: &mut Vec<u8>) {
         }
         u32_(out, g.arrival_heading.is_some() as u32);
         f32_(out, g.arrival_heading.unwrap_or(0.0));
+        u32_(out, g.facing_heading.is_some() as u32);
+        f32_(out, g.facing_heading.unwrap_or(0.0));
         f32_(out, g.deceleration);
         f32_(out, g.height);
         f32_(out, g.prepare);
@@ -148,6 +150,7 @@ impl Reader for ByteReader<'_> {
             duration: self.f32()?,
             speed: self.f32()?,
             arrival_heading: None,
+            facing_heading: None,
             deceleration: 0.0,
             acceleration: 0.0,
             height: 0.0,
@@ -156,6 +159,9 @@ impl Reader for ByteReader<'_> {
         let has_heading = self.u32()? != 0;
         let heading = self.f32()?;
         goal.arrival_heading = has_heading.then_some(heading);
+        let has_facing = self.u32()? != 0;
+        let facing_h = self.f32()?;
+        goal.facing_heading = has_facing.then_some(facing_h);
         goal.deceleration = self.f32()?;
         goal.height = self.f32()?;
         goal.prepare = self.f32()?;
@@ -198,7 +204,8 @@ impl StateBlock for Block {
                 "kind": KIND_NAMES[g.kind as usize], "pose": g.pose,
                 "target": g.target.to_array(), "heading": g.heading,
                 "duration": g.duration, "speed": g.speed,
-                "arrivalHeading": g.arrival_heading, "deceleration": g.deceleration,
+                "arrivalHeading": g.arrival_heading, "facingHeading": g.facing_heading,
+                "deceleration": g.deceleration,
                 "acceleration": g.acceleration, "height": g.height, "prepare": g.prepare,
             })
         };

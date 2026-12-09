@@ -8,12 +8,15 @@ mod playback;
 mod prefetch;
 mod state;
 
-use constraints::{Limits, aim, foot_lock, hold, joint, solve, spring};
+use constraints::{
+    Limits, PreparedFootLock, aim, apply_foot_lock, apply_pelvis_drop, hold, joint,
+    prepare_foot_lock, solve, spring,
+};
 use playback::{eval_graph, eval_player};
 use prefetch::Prefetched;
 use state::AnimState;
 
-use crate::asset::{ClipAsset, NONE, SkeletonAsset, bind};
+use crate::asset::{ALL_MESHES, ClipAsset, NONE, SkeletonAsset, bind};
 use crate::graph::{GraphAsset, Interrupt, LayerMode, Motion};
 use crate::ik;
 use crate::machine::{LayerState, Phase};
@@ -173,6 +176,15 @@ struct GraphState {
     layers: Vec<LayerState>,
 }
 
+/// Active C1 cubic-Hermite inertialization decay state per skeleton entity:
+/// per-node `(delta_translation, delta_rotation_axis_angle, delta_scale)`.
+#[derive(Clone, Debug, PartialEq)]
+struct InertializeState {
+    duration: f32,
+    elapsed: f32,
+    offsets: Vec<(Vec3, Vec3, Vec3)>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct EntityState {
     skeleton: u64,
@@ -191,6 +203,8 @@ struct EntityState {
     /// step by at the next evaluation, with its own tick's.
     held: u32,
     skipped: f32,
+    /// Active C1 cubic-Hermite inertialization offsets (None when idle).
+    inertialize: Option<InertializeState>,
 }
 
 impl EntityState {
@@ -209,6 +223,7 @@ impl EntityState {
             graph,
             held,
             skipped,
+            inertialize,
         } = src;
         self.skeleton = *skeleton;
         self.skin = *skin;
@@ -223,6 +238,7 @@ impl EntityState {
         self.graph.layers.clone_from(&graph.layers);
         self.held = *held;
         self.skipped = *skipped;
+        self.inertialize.clone_from(inertialize);
     }
 }
 
@@ -369,6 +385,7 @@ struct Saved {
 #[derive(Default)]
 pub(crate) struct Shared {
     environment: Option<Box<dyn AnimationEnvironment>>,
+    skeleton2d: Option<crate::Skeleton2dSystem>,
     skeletons: IdMap<u64, Arc<SkeletonAsset>>,
     clips: IdMap<u64, Arc<ClipAsset>>,
     graphs: IdMap<u64, Arc<GraphAsset>>,
@@ -789,6 +806,7 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
     world.register::<LookAt>()?;
     world.register::<JointLimit>()?;
     world.register::<FootLock>()?;
+    world.register::<MotionWarp>()?;
     world.register::<Hang>()?;
     world.register::<SpringBone>()?;
     world.register::<SpringCollider>()?;
@@ -803,6 +821,7 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
         .write::<LookAt>()
         .read::<JointLimit>()
         .write::<FootLock>()
+        .read::<MotionWarp>()
         .write::<Hang>()
         .write::<SpringBone>()
         .read::<SpringCollider>()
@@ -824,7 +843,8 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
         .query(QueryDesc::new().read::<FootLock>())
         .query(QueryDesc::new().read::<SpringBone>())
         .query(QueryDesc::new().read::<SpringCollider>())
-        .query(QueryDesc::new().read::<Hang>());
+        .query(QueryDesc::new().read::<Hang>())
+        .query(QueryDesc::new().read::<MotionWarp>());
     let mut desc = desc;
     let step = match step {
         Some(st) => {
@@ -839,11 +859,14 @@ pub fn install_with(world: &mut World, step: Option<StepDefault>) -> Result<Anim
     world.add_state_block(SYSTEM_NAME, Box::new(AnimState(shared.clone())))?;
     let system = AnimationSystem { shared };
     use og_ecs::transform::{MatrixWorld, Parent};
-    let reads = vec![
+    let mut reads = vec![
         world.id::<BoneAttachment>()?,
         world.id::<Parent>()?,
         world.id::<Skeleton>()?,
     ];
+    if let Ok(id2d) = world.id::<crate::Skeleton2D>() {
+        reads.push(id2d);
+    }
     world.set_parent_frames(reads, Sockets(system.clone()));
     world.add_system(
         SystemDesc::new("og.boneAttachments")
@@ -912,11 +935,27 @@ impl AnimationSystem {
     pub fn set_environment(&self, environment: impl AnimationEnvironment + 'static) {
         lock(&self.shared).environment = Some(Box::new(environment));
     }
+
+    /// Connects `og.skeleton2d` so `og.BoneAttachment` also resolves sockets on
+    /// parent entities carrying `og.Skeleton2D`.
+    pub fn set_skeleton2d(&self, skeleton2d: crate::Skeleton2dSystem) {
+        let mut sh = lock(&self.shared);
+        sh.skeleton2d = Some(skeleton2d);
+        sh.serial = sh.serial.wrapping_add(1);
+    }
+
+    /// Zero-based morph target index for `name` on `skeleton`, or `None`.
+    pub fn morph_index(&self, skeleton: u64, name: &str) -> Option<u32> {
+        lock(&self.shared)
+            .skeletons
+            .get(&skeleton)
+            .and_then(|s| s.morph_index(name))
+    }
+
     /// Model-space node frames for bone children, from the final pose
     /// after IK (as the environment's simulation poses it: a ragdoll's
     /// bones where its bodies lie), or the asset's rest pose before its
-    /// first tick. Matrices are computed once per skeleton with
-    /// attachments, not per child.
+    /// first tick. Supports both 3D `og.Skeleton` and 2D `og.Skeleton2D`.
     pub fn attachment_frames(&self, world: &World) -> Result<IdMap<u64, Mat4>> {
         let sh = lock(&self.shared);
         let mut models = IdMap::new();
@@ -928,31 +967,44 @@ impl AnimationSystem {
                     invalid("og.BoneAttachment requires og.Parent naming a skeleton".into())
                 })?;
                 let parent = Entity::from_bits(parent.entity);
-                let skeleton = world.get::<Skeleton>(parent).map_err(|_| {
-                    invalid("og.BoneAttachment's parent must have og.Skeleton".into())
-                })?;
-                let asset = sh.skeletons.get(&skeleton.asset).ok_or_else(|| {
-                    invalid("og.BoneAttachment's skeleton asset is not loaded".into())
-                })?;
-                let nodes = models.entry(parent.to_bits()).or_insert_with(|| {
-                    let animated = sh.node_matrices(parent, skeleton.asset, asset);
-                    sh.environment
-                        .as_ref()
-                        .and_then(|env| env.posed_nodes(world, parent, asset, &animated))
-                        .unwrap_or(animated)
-                });
-                let node_idx = asset.resolve_bone(
-                    skeleton.skin,
-                    &attachment.bone,
-                    attachment.node,
-                    true,
-                    "og.BoneAttachment",
-                )?;
-                let mut matrix = nodes[node_idx as usize];
-                if !attachment.inherit_scale {
-                    matrix = orthonormalize_basis(matrix);
+                if let Ok(skeleton) = world.get::<Skeleton>(parent) {
+                    let asset = sh.skeletons.get(&skeleton.asset).ok_or_else(|| {
+                        invalid("og.BoneAttachment's skeleton asset is not loaded".into())
+                    })?;
+                    let nodes = models.entry(parent.to_bits()).or_insert_with(|| {
+                        let animated = sh.node_matrices(parent, skeleton.asset, asset);
+                        sh.environment
+                            .as_ref()
+                            .and_then(|env| env.posed_nodes(world, parent, asset, &animated))
+                            .unwrap_or(animated)
+                    });
+                    let node_idx = asset.resolve_bone(
+                        skeleton.skin,
+                        &attachment.bone,
+                        attachment.node,
+                        true,
+                        "og.BoneAttachment",
+                    )?;
+                    let mut matrix = nodes[node_idx as usize];
+                    if !attachment.inherit_scale {
+                        matrix = orthonormalize_basis(matrix);
+                    }
+                    frames.insert(e.to_bits(), matrix);
+                } else if let Some(s2d) = sh.skeleton2d.as_ref()
+                    && let Some(matrix) = s2d.bone_frame(
+                        world,
+                        parent,
+                        attachment.bone.as_str(),
+                        attachment.node,
+                        attachment.inherit_scale,
+                    )?
+                {
+                    frames.insert(e.to_bits(), matrix);
+                } else {
+                    return Err(invalid(
+                        "og.BoneAttachment's parent must have og.Skeleton or og.Skeleton2D".into(),
+                    ));
                 }
-                frames.insert(e.to_bits(), matrix);
             }
         }
         Ok(frames)
@@ -1175,6 +1227,8 @@ struct Eval {
     prefetched: Prefetched,
     /// Reusable evaluation scratch returned to `Shared::spare_scratches`.
     scratch: playback::EvalScratch,
+    /// Snapshot of previous tick's final pose when a graph has inertializing transitions.
+    prev_pose: Vec<Trs>,
     /// The lane's result: the root motion delta and the events fired.
     out: Result<(Trs, Vec<Fired>)>,
 }
@@ -1231,7 +1285,13 @@ fn gather(
         .contains(&key)
         .then(|| ctx.get::<Transform>(e))
         .transpose()?;
-    let mesh = blend.map_or(NONE, |b| b.mesh);
+    let mesh = blend.map_or(NONE, |b| {
+        if b.mesh < 0 {
+            ALL_MESHES
+        } else {
+            b.mesh as u32
+        }
+    });
     // Posed every `updateEvery` ticks, spread by entity; at once when there
     // is no pose of this skeleton, skin and mesh to hold.
     let every = u64::from(skeleton.update_every.max(1));
@@ -1263,6 +1323,7 @@ fn gather(
             graph: GraphState::default(),
             held: 0,
             skipped: 0.0,
+            inertialize: None,
         },
     };
     let mut pose = Pose::empty();
@@ -1289,6 +1350,16 @@ fn gather(
                 .ok_or_else(|| missing(e, "og.AnimationGraph.asset", g.asset))?,
         ),
         None => None,
+    };
+    let prev_pose = if posed
+        && graph_asset.as_ref().is_some_and(|ga| {
+            ga.layers
+                .iter()
+                .any(|l| l.transitions.iter().any(|t| t.inertialize))
+        }) {
+        last.map(|l| l.pose.clone()).unwrap_or_default()
+    } else {
+        Vec::new()
     };
     let prefetched = Prefetched::gather(
         sh,
@@ -1346,6 +1417,7 @@ fn gather(
         mesh,
         prefetched,
         scratch: playback::EvalScratch::default(),
+        prev_pose,
         out: Ok((Trs::IDENTITY, Vec::new())),
     })
 }
@@ -1355,14 +1427,16 @@ fn gather(
 fn evaluate(ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
     let step_default = ev.step_default;
     let pre = &ev.prefetched;
+    let prev_pose = &ev.prev_pose;
     let w = &mut ev.work;
     let scratch = &mut ev.scratch;
     let e = w.entity;
     let mut events: Vec<Fired> = Vec::new();
     let mut delta = Trs::IDENTITY;
+    let mut inertialize_dur: Option<f32> = None;
     match (w.graph.as_mut(), ev.graph_asset.as_ref()) {
         (Some(g), Some(ga)) => {
-            let (has_pose, gd) = eval_graph(
+            let (has_pose, gd, inert) = eval_graph(
                 pre,
                 e,
                 &w.asset,
@@ -1377,6 +1451,7 @@ fn evaluate(ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
                 &mut w.stance,
                 scratch,
             )?;
+            inertialize_dur = inert;
             for s in &mut w.stance {
                 s.2 *= g.weight.clamp(0.0, 1.0);
             }
@@ -1412,6 +1487,56 @@ fn evaluate(ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
             }
         }
         None => w.state.player = PlayerState::default(),
+    }
+    if w.posed {
+        if let Some(dur) = inertialize_dur
+            && dur > 0.0
+            && prev_pose.len() == w.pose.nodes.len()
+        {
+            let mut offsets = Vec::with_capacity(prev_pose.len());
+            for (prev, cur) in prev_pose.iter().zip(w.pose.nodes.iter()) {
+                let dp = prev.translation - cur.translation;
+                let mut dq = unit(prev.rotation * cur.rotation.conjugate());
+                if dq.w < 0.0 {
+                    dq = -dq;
+                }
+                let sin_half = Vec3::new(dq.x, dq.y, dq.z).length();
+                let drot = if sin_half > 1e-6 {
+                    let angle = 2.0 * og_core::math::atan2(sin_half, dq.w);
+                    Vec3::new(dq.x, dq.y, dq.z) * (angle / sin_half)
+                } else {
+                    Vec3::ZERO
+                };
+                let ds = prev.scale - cur.scale;
+                offsets.push((dp, drot, ds));
+            }
+            w.state.inertialize = Some(InertializeState {
+                duration: dur,
+                elapsed: 0.0,
+                offsets,
+            });
+        }
+        if let Some(st) = w.state.inertialize.as_mut() {
+            st.elapsed += dt;
+            if st.elapsed >= st.duration || st.offsets.len() != w.pose.nodes.len() {
+                w.state.inertialize = None;
+            } else {
+                let u = (st.elapsed / st.duration).clamp(0.0, 1.0);
+                // C1 cubic-Hermite decay (slope 0 at u = 0 and u = 1).
+                let h00 = 1.0 - 3.0 * u * u + 2.0 * u * u * u;
+                for (node, &(dp, drot, ds)) in w.pose.nodes.iter_mut().zip(st.offsets.iter()) {
+                    node.translation += dp * h00;
+                    let rv = drot * h00;
+                    let ang = rv.length();
+                    if ang > 1e-6 {
+                        node.rotation = unit(
+                            og_core::math::quat_from_axis_angle(rv / ang, ang) * node.rotation,
+                        );
+                    }
+                    node.scale += ds * h00;
+                }
+            }
+        }
     }
     Ok((delta, events))
 }
@@ -1455,6 +1580,19 @@ fn run(
     let spring_bones = entities(ctx, 9)?;
     let spring_colliders = entities(ctx, 10)?;
     let hangs = entities(ctx, 11)?;
+    let motion_warps = entities(ctx, 12)?;
+    let mut warps: IdMap<u64, MotionWarp> = IdMap::new();
+    for &mw_e in &motion_warps {
+        let mw: MotionWarp = ctx.get(mw_e)?;
+        if mw.active && mw.end_time > mw.start_time && mw.weight > 0.0 {
+            let target_skel = if mw.skeleton == 0 {
+                mw_e.to_bits()
+            } else {
+                mw.skeleton
+            };
+            warps.insert(target_skel, mw);
+        }
+    }
     let frames = ctx.parent_frames()?;
     let tick = ctx.time().tick;
     let mut sh = lock(shared);
@@ -1514,10 +1652,55 @@ fn run(
         if ev.root.as_ref().is_some_and(|r| r.mode != ROOT_MOTION_OFF)
             && let Some(t) = w.transform.as_mut()
         {
-            let local_delta = t.quaternion * (t.scale * delta.translation);
+            let mut local_delta = t.quaternion * (t.scale * delta.translation);
             w.skeleton.root_delta = w.parent_world.transform_vector3(local_delta);
             w.skeleton.root_yaw_delta =
                 2.0 * og_core::math::atan2(delta.rotation.y, delta.rotation.w);
+            let mut rot_delta = delta.rotation;
+            if let Some(mw) = warps.get(&w.entity.to_bits())
+                && w.dt > 0.0
+            {
+                let cur_t = w
+                    .player
+                    .as_ref()
+                    .map(|p| p.time)
+                    .or_else(|| w.graph.as_ref().map(|g| g.state_time))
+                    .unwrap_or(0.0);
+                if cur_t >= mw.start_time && cur_t <= mw.end_time {
+                    let remaining = (mw.end_time - cur_t).max(w.dt);
+                    let frac = (w.dt / remaining).clamp(0.0, 1.0);
+                    let cur_world = w.parent_world.transform_point3(t.position);
+                    let mut desired_world = (mw.target - cur_world) * frac;
+                    if w.skeleton.root_motion == ROOT_MOTION_PLANAR {
+                        desired_world.y = 0.0;
+                    }
+                    let ww = mw.weight.clamp(0.0, 1.0);
+                    w.skeleton.root_delta = w.skeleton.root_delta.lerp(desired_world, ww);
+                    local_delta = w
+                        .parent_world
+                        .inverse()
+                        .transform_vector3(w.skeleton.root_delta);
+                    if mw.warp_rotation && mw.target_rotation.length_squared() > 1e-8 {
+                        let (_, parent_rot, _) = w.parent_world.to_scale_rotation_translation();
+                        let cur_q = unit(unit(parent_rot) * t.quaternion);
+                        let cur_yaw = 2.0 * og_core::math::atan2(cur_q.y, cur_q.w);
+                        let tgt_q = unit(mw.target_rotation);
+                        let tgt_yaw = 2.0 * og_core::math::atan2(tgt_q.y, tgt_q.w);
+                        let mut diff = tgt_yaw - cur_yaw;
+                        while diff > std::f32::consts::PI {
+                            diff -= std::f32::consts::TAU;
+                        }
+                        while diff < -std::f32::consts::PI {
+                            diff += std::f32::consts::TAU;
+                        }
+                        let desired_yaw = diff * frac;
+                        let next_yaw = w.skeleton.root_yaw_delta
+                            + (desired_yaw - w.skeleton.root_yaw_delta) * ww;
+                        w.skeleton.root_yaw_delta = next_yaw;
+                        rot_delta = og_core::math::quat_from_axis_angle(Vec3::Y, next_yaw);
+                    }
+                }
+            }
             if w.skeleton.root_motion_mode == 1 {
                 sh.environment
                     .as_ref()
@@ -1531,7 +1714,7 @@ fn run(
                 );
             } else {
                 t.position += local_delta;
-                t.quaternion = unit(t.quaternion * delta.rotation);
+                t.quaternion = unit(t.quaternion * rot_delta);
             }
         }
         if w.posed
@@ -1589,41 +1772,59 @@ fn run(
         hung.push((h, hang));
     }
 
-    // Foot locks, after root motion moved the Transforms and before the IK
-    // chains, in query order. Only locks holding or releasing a foot are
-    // kept.
+    // Foot locks (two-pass per skeleton): pass 1 computes plant/ground and the
+    // single maximum pelvis drop across all feet of a skeleton; pass 2 applies
+    // that pelvis drop once and solves each leg's 2-bone IK + slope alignment.
     let mut locks: IdMap<u64, LockState> = IdMap::new();
     let mut held: Vec<(Entity, FootLock)> = Vec::with_capacity(foot_locks.len());
+    let mut by_skel: BTreeMap<usize, Vec<PreparedFootLock>> = BTreeMap::new();
     for &f in &foot_locks {
         let mut fl: FootLock = ctx.get(f)?;
         fl.planted = false;
         fl.locked = false;
         if let Some(&wi) = work_index.get(&fl.skeleton) {
-            let w = &mut work[wi];
+            let w = &work[wi];
             let prev = sh
                 .locks
                 .get(&f.to_bits())
                 .filter(|l| l.skeleton == fl.skeleton);
             if !w.posed {
-                // Held with the pose: the lock and the component as they are.
                 if let Some(&l) = prev {
                     locks.insert(f.to_bits(), l);
                 }
                 continue;
             }
             let prev = prev.map_or(Lock::Free, |l| l.lock);
-            let lock = foot_lock(&sh, w, &mut fl, prev, w.step, &limits, &mut scratch)?;
-            if lock != Lock::Free {
+            let prep = prepare_foot_lock(&sh, w, f, fl, prev, w.step, &mut scratch)?;
+            if prep.lock != Lock::Free {
                 locks.insert(
                     f.to_bits(),
                     LockState {
-                        skeleton: fl.skeleton,
-                        lock,
+                        skeleton: prep.fl.skeleton,
+                        lock: prep.lock,
                     },
                 );
             }
+            by_skel.entry(wi).or_default().push(prep);
+        } else {
+            held.push((f, fl));
         }
-        held.push((f, fl));
+    }
+    for (wi, preps) in by_skel {
+        let mut max_drop = 0.0f32;
+        let mut pelvis = NONE;
+        for p in &preps {
+            if p.pelvis_drop > max_drop && p.pelvis != NONE {
+                max_drop = p.pelvis_drop;
+                pelvis = p.pelvis;
+            }
+        }
+        let w = &mut work[wi];
+        apply_pelvis_drop(w, pelvis, max_drop, &mut scratch);
+        for p in preps {
+            apply_foot_lock(w, &p, &limits, &mut scratch);
+            held.push((p.entity, p.fl));
+        }
     }
 
     // IK, after every skeleton's clips and graph, in chain query order.

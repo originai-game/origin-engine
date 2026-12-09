@@ -792,3 +792,156 @@ fn virtual_controllers_move_resize_and_restore_in_both_profiles() {
         }
     }
 }
+
+#[test]
+fn local_frame_carries_airborne_controller_and_dynamic_body_deterministically() {
+    // 1. Transform-driven moving + rotating ship frame (3D).
+    let (mut w, _) = world(
+        Physics {
+            profile: PROFILE_3D,
+            gravity: Vec3::new(0.0, -9.81, 0.0),
+            ..Physics::default()
+        },
+        41,
+    );
+    let ship = w
+        .spawn((
+            at(0.0, 0.0, 0.0),
+            RigidBody::kinematic(),
+            Collider::cuboid(Vec3::new(20.0, 0.5, 20.0)),
+        ))
+        .unwrap();
+    // Airborne character controller hovering above the ship (zero gravity so it stays detached).
+    let rider = w
+        .spawn((
+            at(3.0, 4.0, 0.0),
+            Collider::capsule(0.3, 0.8),
+            CharacterController {
+                gravity_scale: 0.0,
+                ..CharacterController::default()
+            },
+            LocalFrame {
+                frame: ship.to_bits(),
+                inherit_velocity: true,
+                inherit_rotation: true,
+            },
+        ))
+        .unwrap();
+    // Dynamic rigid body hovering in zero-g inside the ship's local frame.
+    let crate_body = w
+        .spawn((
+            at(-2.0, 3.0, 1.0),
+            RigidBody {
+                gravity_scale: 0.0,
+                ..RigidBody::dynamic()
+            },
+            Collider::cuboid(Vec3::splat(0.5)),
+            LocalFrame {
+                frame: ship.to_bits(),
+                inherit_velocity: true,
+                inherit_rotation: true,
+            },
+        ))
+        .unwrap();
+
+    // Seed initial frame pose on tick 0.
+    w.step().unwrap();
+    let rider_local0 = transform(&w, rider).position - transform(&w, ship).position;
+    let crate_local0 = transform(&w, crate_body).position - transform(&w, ship).position;
+
+    let step_ship = |w: &mut og_ecs::World, step_idx: usize| {
+        let t = (step_idx + 1) as f32;
+        let pos = Vec3::new(t * 0.25, 0.0, t * 0.1);
+        let rot = og_core::math::quat_from_axis_angle(Vec3::Y, t * 0.02);
+        w.insert(
+            ship,
+            Transform {
+                position: pos,
+                quaternion: rot,
+                scale: Vec3::ONE,
+            },
+        )
+        .unwrap();
+        w.step().unwrap();
+    };
+
+    for i in 0..20 {
+        step_ship(&mut w, i);
+    }
+    let mid = w.snapshot();
+    for i in 20..40 {
+        step_ship(&mut w, i);
+    }
+    let end_snap = w.snapshot();
+    let ship_tf = transform(&w, ship);
+    let rider_tf = transform(&w, rider);
+    let crate_tf = transform(&w, crate_body);
+
+    let want_rider = ship_tf.position + ship_tf.quaternion * rider_local0;
+    let want_crate = ship_tf.position + ship_tf.quaternion * crate_local0;
+    assert!(
+        (rider_tf.position - want_rider).length() < 0.05,
+        "airborne controller drifted off rotating ship: got {:?}, want {:?}",
+        rider_tf.position,
+        want_rider
+    );
+    assert!(
+        (crate_tf.position - want_crate).length() < 0.05,
+        "dynamic body drifted off rotating ship: got {:?}, want {:?}",
+        crate_tf.position,
+        want_crate
+    );
+
+    // Snapshot / restore determinism check mid-voyage.
+    w.restore(&mid).unwrap();
+    for i in 20..40 {
+        step_ship(&mut w, i);
+    }
+    assert_eq!(
+        w.snapshot(),
+        end_snap,
+        "og.LocalFrame must restore bit-for-bit across snapshots"
+    );
+
+    // 2. Velocity-driven kinematic frame (moves during substeps, Half 2).
+    let (mut w2, _) = world(
+        Physics {
+            profile: PROFILE_3D,
+            gravity: Vec3::ZERO,
+            ..Physics::default()
+        },
+        42,
+    );
+    let train = w2
+        .spawn((
+            at(0.0, 0.0, 0.0),
+            RigidBody::kinematic(),
+            Velocity {
+                linear: Vec3::new(12.0, 0.0, 0.0),
+                angular: Vec3::ZERO,
+            },
+            Collider::cuboid(Vec3::new(10.0, 0.5, 4.0)),
+        ))
+        .unwrap();
+    let box_on_train = w2
+        .spawn((
+            at(1.0, 3.0, 0.0),
+            RigidBody::dynamic(),
+            Collider::cuboid(Vec3::splat(0.5)),
+            LocalFrame {
+                frame: train.to_bits(),
+                inherit_velocity: true,
+                inherit_rotation: true,
+            },
+        ))
+        .unwrap();
+    run(&mut w2, 30);
+    let train_p = transform(&w2, train).position;
+    let box_p = transform(&w2, box_on_train).position;
+    assert!(train_p.x > 5.0, "train must move");
+    assert!(
+        ((box_p.x - train_p.x) - 1.0).abs() < 0.05,
+        "box in velocity-driven LocalFrame should keep relative x=1.0, got {}",
+        box_p.x - train_p.x
+    );
+}
