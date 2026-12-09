@@ -246,3 +246,26 @@ fn a_line_said_a_bark_said_and_a_face_survive_a_save() {
     back.save(&mut again);
     assert_eq!(again, bytes, "equal state, equal bytes");
 }
+
+/// A bark said between two runs of og.story lasts its ticks from the run
+/// that tells of it, so its telling finds it; one of an entity gone by
+/// then is never told.
+#[test]
+fn a_bark_said_is_timed_from_the_run_that_tells_of_it() {
+    let lib = Library::default();
+    let mut story = Story::new(Rng::new(3));
+    let read = |_: Option<u64>, _: &str| -> Option<crate::Val> { None };
+    let alive = |e: u64| e != 5;
+    story.run_barks(&lib, 10, &read, &alive);
+    story.say_bark_dynamic(9, "Mind the step.", 1).unwrap();
+    story.say_bark_dynamic(5, "Too late.", 1).unwrap();
+    story.run_barks(&lib, 11, &read, &alive);
+    assert_eq!(story.events.len(), 1, "{:?}", story.events);
+    assert!(matches!(story.events[0], Event::Bark { entity: 9, .. }));
+    assert_eq!((story.barks[&9].start, story.barks[&9].until), (11, 12));
+    assert!(!story.barks.contains_key(&5));
+    // Told (the system takes its events), it is over a tick later.
+    story.events.clear();
+    story.run_barks(&lib, 12, &read, &alive);
+    assert!(story.barks.is_empty());
+}

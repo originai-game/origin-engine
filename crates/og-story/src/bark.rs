@@ -105,9 +105,10 @@ impl Story {
         Ok(())
     }
 
-    /// Makes `entity` say `text` now, for `duration` ticks (a generated
-    /// line, outside any dialogue): it replaces what the entity was saying,
-    /// and a bark of a higher priority than 0 interrupts it as any other.
+    /// Makes `entity` say `text` now, for `duration` ticks from the run of
+    /// og.story that tells of it (a generated line, outside any dialogue):
+    /// it replaces what the entity was saying, and a bark of a higher
+    /// priority than 0 interrupts it as any other.
     pub fn say_bark_dynamic(
         &mut self,
         entity: u64,
@@ -203,7 +204,22 @@ impl Story {
                 dialogue: a.dialogue,
             });
         }
+        // A bark said since the last run (og.story.sayBark; its telling
+        // still waits) is timed from this one, the run that tells of it:
+        // said between two runs, it would else be over before it was told.
+        for ev in &self.events {
+            if let Event::Bark { entity, seq, .. } = ev
+                && let Some(s) = self.barks.get_mut(entity)
+                && s.seq == *seq
+            {
+                let ticks = s.until.saturating_sub(s.start);
+                (s.start, s.until) = (tick, tick.saturating_add(ticks));
+            }
+        }
         self.barks.retain(|e, s| s.until > tick && alive(*e));
+        // One said by an entity gone since is never told.
+        self.events
+            .retain(|ev| !matches!(ev, Event::Bark { entity, .. } if !alive(*entity)));
         for r in std::mem::take(&mut self.bark_requests) {
             if alive(r.entity) {
                 self.settle_bark(lib, tick, read, &r);
