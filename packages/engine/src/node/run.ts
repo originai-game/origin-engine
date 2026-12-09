@@ -66,11 +66,13 @@
 //   seconds): once the run has played that many ticks, the world is compared
 //   with the world after the run's first tick (the restart's tick is the new
 //   game's first, so both sides ran exactly one tick), structurally by
-//   og-net's restart_diff: entities paired by name, then in spawn order
-//   within their component set, handle fields and every module's state
-//   block (its per-entity form) read through that pairing, the allocator
-//   and the clock left out (og.Time and
-//   og.TimeScale.elapsed: a restart cannot turn it back), as are og.audio's
+//   og-net's restart_diff: entities paired by name, then an unnamed child
+//   among its paired parent's children and the rest among the rest, in
+//   spawn order within their component set, handle fields and every module's state
+//   block (its per-entity form) read through that pairing (an asset
+//   handle by what it names), the allocator and the clock left out (og.Time
+//   and og.TimeScale.elapsed: a restart cannot turn it back; a stamp on it,
+//   unit `tick` or `time`, compares by how long ago it was), as are og.audio's
 //   own counters (the mixer's command log and voice ids, the audio events'
 //   random stream and play counts), and of each event queue only what the
 //   compared tick sent is compared. --json's
@@ -395,17 +397,8 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       const http = httpServerHost(serverUrl, {
         ...(serverPlayer ? { player: serverPlayer } : {}),
       });
-      const serverHost: ServerHost = {
-        host: http.host,
-        get connected() {
-          return http.connected;
-        },
-        get player() {
-          return http.player;
-        },
-        get name() {
-          return http.name;
-        },
+      // The HTTP host with its calls counted: everything else is the host's own, read live.
+      const serverHost: ServerHost = Object.assign(Object.create(http) as ServerHost, {
         handle(calls, answer, link) {
           serverCalls += calls.length;
           http.handle(calls, (request, result) => {
@@ -413,9 +406,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
             answer(request, result);
           }, link);
         },
-        attach: (link) => http.attach?.(link),
-        close: () => http.close?.(),
-      };
+      } satisfies Pick<ServerHost, "handle">);
       engine.attachServer(serverHost);
       cleanup.push(() => serverHost.close?.());
     }
