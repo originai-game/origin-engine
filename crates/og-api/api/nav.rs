@@ -960,7 +960,7 @@ pub fn bakeTriangles(
 ) -> Result<NavMeshInfo> {
 }
 
-/// Bake one tile of a navmesh again from the level's triangles as they are now (a wall built, a bridge fallen, a terrain edited): the triangles that reach the tile are voxelised, the others ignored, so the whole level's or only those near the tile do. The obstacles, areas and links set on the mesh stay, its other tiles are untouched, and agents on the mesh re-plan. No triangle under the tile leaves it empty. NavMeshInfo's origin, tileSize and cellSize place a tile.
+/// Bake one tile of a navmesh again from the level's triangles as they are now (a wall built, a bridge fallen, a terrain edited): the triangles that reach the tile are voxelised, the others ignored, so the whole level's or only those near the tile do. The obstacles, areas and links set on the mesh stay, its other tiles are untouched, and agents on the mesh re-plan. No triangle under the tile leaves it empty. NavMeshInfo's origin, tileSize and cellSize place a tile. A snapshot does not hold the rebuilt tile, so a session that restores a save rebuilds its tiles again.
 #[og::aliases("update navmesh, navmesh tile rebuild, dynamic navmesh, NavMeshSurface.UpdateNavMesh")]
 #[og::returns(
     "Refused for an unknown navmesh, a tile outside its tiles, or triangles og.nav.bakeTriangles refuses."
