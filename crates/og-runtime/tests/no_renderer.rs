@@ -212,11 +212,26 @@ fn without_a_renderer_the_run_is_the_same_and_its_frames_are_unchecked() {
         without.hash, with.hash,
         "rendering never feeds back into simulation"
     );
+    // The same dumps, but for why the box's visibility is not known: no
+    // renderer, or one that has no cull record yet.
+    let why = |r: &Run| -> Value {
+        let (_, _, v) = r.outputs.iter().find(|(f, ..)| f == "box.json").unwrap();
+        assert_eq!(v["visible"]["reason"], json!("no_cull"), "{v}");
+        v["visible"]["detail"].clone()
+    };
+    assert_eq!(why(&without), json!("the run has no renderer"));
+    assert_ne!(why(&with), why(&without));
     let dumps = |r: &Run| -> Vec<(String, Value)> {
         r.outputs
             .iter()
             .filter(|(_, kind, _)| kind == "json")
-            .map(|(f, _, v)| (f.clone(), v.clone()))
+            .map(|(f, _, v)| {
+                let mut v = v.clone();
+                if let Some(seen) = v["visible"].as_object_mut() {
+                    seen.remove("detail");
+                }
+                (f.clone(), v)
+            })
             .collect()
     };
     assert_eq!(

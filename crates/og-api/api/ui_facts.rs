@@ -50,7 +50,7 @@ pub struct UiElementFact {
     pub id: u32,
     /// Parent op node id (`0` at mount root).
     pub parent: u32,
-    /// Slash-separated op id path.
+    /// Its path as dump_ui gives it: the ids from the mount root down, slash-separated, each an element's agentId, else its op id.
     pub path: String,
     /// Retained host element tag.
     pub tag: UiHostTag,

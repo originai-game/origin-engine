@@ -306,10 +306,16 @@ pub fn ui_facts(engine: u32, params: &UiFactsParams) -> Result<UiFacts, String> 
         }
 
         if params.include_elements {
+            let op = |key: &str| {
+                e.detail
+                    .get("op")
+                    .and_then(|o| o[key].as_u64())
+                    .unwrap_or(0) as u32
+            };
             let vis = [e.x, e.y, e.x + e.width, e.y + e.height];
             elements.push(UiElementFact {
-                id: e.id.parse::<u32>().unwrap_or(0),
-                parent: e.parent.parse::<u32>().unwrap_or(0),
+                id: op("id"),
+                parent: op("parent"),
                 path: e.path.clone(),
                 tag: e.kind.clone(),
                 layer,
@@ -317,7 +323,11 @@ pub fn ui_facts(engine: u32, params: &UiFactsParams) -> Result<UiFacts, String> 
                 modal_depth,
                 role: e.role.clone(),
                 name: e.name.clone(),
-                agent_id: String::new(),
+                agent_id: if e.id == op("id").to_string() {
+                    String::new()
+                } else {
+                    e.id.clone()
+                },
                 rect: [e.x, e.y, e.width, e.height],
                 bounds: vis,
                 visible: vis,

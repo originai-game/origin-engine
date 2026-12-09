@@ -262,6 +262,10 @@ pub enum DrawReason {
     Occluded,
     /// It is fading in (`og.render.reveal`) and none of it shows yet.
     FadingIn,
+    /// It has a component that draws, and the host has no cull record of
+    /// the frame (the detail says why: no renderer, the GPU cull's readback
+    /// has not landed): whether it shows is not known.
+    NoCull,
     /// It draws through a path the cull record does not follow (particles,
     /// lines, text, a tilemap; the detail names the component): whether
     /// it shows is not known.
@@ -272,7 +276,7 @@ pub enum DrawReason {
 
 impl DrawReason {
     /// The reason code: `drawn`, `hlod`, `hidden`, `loading`, `layer`,
-    /// `outside_view`, `occluded`, `fading_in`, `untracked`,
+    /// `outside_view`, `occluded`, `fading_in`, `no_cull`, `untracked`,
     /// `nothing_to_draw`.
     pub fn code(self) -> &'static str {
         match self {
@@ -284,17 +288,18 @@ impl DrawReason {
             DrawReason::OutsideView => "outside_view",
             DrawReason::Occluded => "occluded",
             DrawReason::FadingIn => "fading_in",
+            DrawReason::NoCull => "no_cull",
             DrawReason::Untracked => "untracked",
             DrawReason::NothingToDraw => "nothing_to_draw",
         }
     }
 
     /// Whether the camera draws it: `Some(true)` for drawn and hlod, `None`
-    /// when not known (untracked).
+    /// when not known (no_cull, untracked).
     pub fn visible(self) -> Option<bool> {
         match self {
             DrawReason::Drawn | DrawReason::Hlod => Some(true),
-            DrawReason::Untracked => None,
+            DrawReason::NoCull | DrawReason::Untracked => None,
             _ => Some(false),
         }
     }
@@ -348,11 +353,11 @@ pub trait SceneView {
     /// or held back (`drawn`, `hlod`, `loading`, `layer`, `outside_view`,
     /// `occluded`, `fading_in`, `untracked` for a wireframe), any order.
     /// The probe answers every other entity from its components
-    /// (`hidden`, `untracked`, `nothing_to_draw`). `None` when the host
-    /// has no renderer or has drawn no frame.
-    fn drawn(&self, world: &World) -> Option<Vec<Drawn>> {
+    /// (`hidden`, `untracked`, `nothing_to_draw`). Without a record, why
+    /// (the probe answers `no_cull` with it).
+    fn drawn(&self, world: &World) -> Result<Vec<Drawn>, String> {
         let _ = world;
-        None
+        Err("this host keeps no cull record".into())
     }
 }
 
@@ -410,7 +415,7 @@ pub struct PrefabEdit {
 /// One UI element with its bounds, in CSS pixels (IDL `probe.UiElement`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UiElement {
-    /// Its stable id, as `touch_move_to` targets it.
+    /// Its stable id, as `touch` and `touch_move_to` target it.
     pub id: String,
     /// Its parent's id; empty at the root.
     pub parent: String,
@@ -535,7 +540,8 @@ pub struct SemanticNode {
     pub r#ref: String,
     /// Its parent's ref; empty at the top.
     pub parent: String,
-    /// The stable id its primitive's root was given (`id`), `#<id>`
+    /// The `agentId` of its element, else of the nearest element around it
+    /// with one and no other node between (a component's `id`): `#<id>`
     /// selects it; empty for none.
     pub id: String,
     /// Its ARIA role (`button`, `slider`, `option`).

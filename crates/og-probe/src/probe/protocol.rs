@@ -882,23 +882,24 @@ impl Probe {
 
     /// One entity's verdict in the main camera's cull, as JSON.
     fn visibility(&self, world: &World, e: Entity) -> Option<Value> {
-        // No record yet (no renderer, or the web's first ask): no cull is
-        // claimed, the components answer.
-        let culled = self
-            .host
-            .scene_view
-            .as_ref()?
-            .drawn(world)
-            .unwrap_or_default();
-        let found = culled.into_iter().find(|d| d.entity == e);
-        Some(found.unwrap_or_else(|| Self::undrawn(world, e)).to_json())
+        let record = self.host.scene_view.as_ref()?.drawn(world);
+        let found = match &record {
+            Ok(culled) => culled.iter().find(|d| d.entity == e).cloned(),
+            Err(_) => None,
+        };
+        Some(
+            found
+                .unwrap_or_else(|| Self::undrawn(world, e, record.err().as_deref()))
+                .to_json(),
+        )
     }
 
     /// The verdict on an entity the renderer did not account for, from its
     /// components: a `visible` field false is `hidden`; a component with
-    /// a `visible` field (one that draws) is `untracked`; else
+    /// a `visible` field (one that draws) is `untracked`, or `no_cull`
+    /// (with why) when there is no cull record (`no_record`); else
     /// `nothing_to_draw`.
-    fn undrawn(world: &World, e: Entity) -> crate::Drawn {
+    fn undrawn(world: &World, e: Entity, no_record: Option<&str>) -> crate::Drawn {
         let mut verdict = (crate::DrawReason::NothingToDraw, String::new());
         for (schema, bytes) in Self::components(world, e) {
             if !schema.fields.iter().any(|f| f.name == "visible") {
@@ -913,7 +914,10 @@ impl Probe {
                     break;
                 }
                 Some(Value::Bool(true)) if verdict.0 == crate::DrawReason::NothingToDraw => {
-                    verdict = (crate::DrawReason::Untracked, schema.name.clone());
+                    verdict = match no_record {
+                        Some(why) => (crate::DrawReason::NoCull, why.to_owned()),
+                        None => (crate::DrawReason::Untracked, schema.name.clone()),
+                    };
                 }
                 _ => {}
             }
@@ -929,21 +933,22 @@ impl Probe {
 
     /// `dump_drawn`: what the main camera's cull kept of the last frame
     /// drawn, every entity with something to draw in entity order
-    /// (IDL `probe.DrawnDump`); empty without a scene view.
+    /// (IDL `probe.DrawnDump`); `no_cull` for what draws while there is
+    /// no record.
     pub fn dump_drawn(&self, world: &World) -> Value {
-        let mut drawn = self
-            .host
-            .scene_view
-            .as_ref()
-            .and_then(|v| v.drawn(world))
-            .unwrap_or_default();
+        let record = match self.host.scene_view.as_ref() {
+            Some(v) => v.drawn(world),
+            None => Err("this host has no scene view".into()),
+        };
+        let no_record = record.as_ref().err().cloned();
+        let mut drawn = record.unwrap_or_default();
         // The entities the renderer did not account for, with a component
         // that draws.
         let known: std::collections::BTreeSet<u64> =
             drawn.iter().map(|d| d.entity.to_bits()).collect();
         for e in world.entities() {
             if !known.contains(&e.to_bits()) {
-                let d = Self::undrawn(world, e);
+                let d = Self::undrawn(world, e, no_record.as_deref());
                 if d.reason != crate::DrawReason::NothingToDraw {
                     drawn.push(d);
                 }

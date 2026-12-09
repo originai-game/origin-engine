@@ -325,3 +325,63 @@ fn table_probe_rpcs_list_read_and_patch() {
     );
     assert_eq!(after["row"]["values"]["damage"], json!(25));
 }
+
+/// A component that draws, as og.Model's `visible` says.
+#[derive(Clone, Copy, Debug, PartialEq, og_core::Reflect)]
+struct Lamp {
+    visible: bool,
+}
+
+/// A scene view whose renderer has drawn nothing yet.
+struct NoRecord;
+
+impl og_probe::SceneView for NoRecord {
+    fn seen(&mut self, _: &World, _: &[[f32; 4]]) -> Option<og_probe::Seen> {
+        None
+    }
+    fn pick(&mut self, _: &World, _: f32, _: f32) -> Option<og_probe::Pick> {
+        None
+    }
+    fn drawn(&self, _: &World) -> Result<Vec<og_probe::Drawn>, String> {
+        Err("no readback landed".into())
+    }
+}
+
+/// Without a cull record, what draws is `no_cull` with why, never a
+/// verdict; a hidden one is still `hidden`, known from its components.
+#[test]
+fn dump_drawn_without_a_cull_record_says_so() {
+    let mut h = build(3, false);
+    h.world.register::<Lamp>().unwrap();
+    let lit = h.world.spawn((Lamp { visible: true },)).unwrap();
+    let off = h.world.spawn((Lamp { visible: false },)).unwrap();
+    h.world.set_name(lit, "lit").unwrap();
+    h.world.set_name(off, "off").unwrap();
+    let reason = |dump: &Value, name: &str| -> (Value, Value, Value) {
+        let e = dump["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["id"] == json!(name))
+            .unwrap_or_else(|| panic!("{name} is in the dump: {dump}"))
+            .clone();
+        (
+            e["reason"].clone(),
+            e["visible"].clone(),
+            e["detail"].clone(),
+        )
+    };
+    let dump = h.probe.dump_drawn(&h.world);
+    assert_eq!(reason(&dump, "lit").0, json!("no_cull"));
+    h.probe.set_scene_view(Box::new(NoRecord));
+    let dump = h.probe.dump_drawn(&h.world);
+    assert_eq!(
+        reason(&dump, "lit"),
+        (json!("no_cull"), Value::Null, json!("no readback landed"))
+    );
+    assert_eq!(reason(&dump, "off").0, json!("hidden"));
+    assert_eq!(
+        (dump["drawn"].clone(), dump["notDrawn"].clone()),
+        (json!(0), json!(1))
+    );
+}

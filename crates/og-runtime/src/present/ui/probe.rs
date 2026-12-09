@@ -105,22 +105,28 @@ impl Ui {
         };
         let unit = self.unit;
         let ops = tree.dump_ops();
-        let parent: std::collections::HashMap<u32, u32> =
-            ops.iter().map(|n| (n.id, n.parent)).collect();
-        let path = |mut id: u32| {
-            let mut ids = vec![id];
-            while let Some(&p) = parent.get(&id).filter(|&&p| p != 0) {
-                ids.push(p);
-                id = p;
-            }
-            ids.iter()
-                .rev()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join("/")
-        };
+        let names = element_names(ops.iter().map(|n| (n.id, n.parent, n.agent_id)));
+        let path = |id: u32| names.get(&id).map_or(String::new(), |n| n.1.clone());
+        let by_id: std::collections::HashMap<_, _> = ops.iter().map(|n| (n.id, n)).collect();
         let by_node: std::collections::HashMap<_, _> = ops.iter().map(|n| (n.node, n)).collect();
-        tree.a11y_outline()
+        let outline = tree.a11y_outline();
+        let nodes: std::collections::HashSet<_> = outline.iter().map(|o| o.id).collect();
+        // A node's id is its element's `agentId`, else that of the nearest
+        // element around it with one and no other node between them (a
+        // control whose component carries its id on a wrapper).
+        let id_of = |mut id: u32| loop {
+            let Some(op) = by_id.get(&id) else {
+                return String::new();
+            };
+            if !op.agent_id.is_empty() {
+                return op.agent_id.to_owned();
+            }
+            match by_id.get(&op.parent) {
+                Some(up) if !nodes.contains(&up.node) => id = up.id,
+                _ => return String::new(),
+            }
+        };
+        outline
             .into_iter()
             .map(|o| {
                 let op = by_node.get(&o.id);
@@ -131,7 +137,7 @@ impl Ui {
                     } else {
                         o.parent.to_string()
                     },
-                    id: op.map_or(String::new(), |n| n.agent_id.to_owned()),
+                    id: op.map_or(String::new(), |n| id_of(n.id)),
                     role: o.facts.role.into(),
                     name: o.facts.name,
                     value: o.facts.value,
@@ -153,30 +159,20 @@ impl Ui {
 
     /// The TSX renderer's nodes that show, and the focus order as their
     /// paths, with the accessibility tree built whole now (only when the
-    /// probe asks). Each is what a game-making agent reads: its op id, its
-    /// `path` of op ids (what `touch_move_to` and the captures name), its
-    /// box and text; a control's `role`; `disabled`, `checked` and
-    /// `focused` among its states; its name only where its text is not it.
+    /// probe asks). Each is what a game-making agent reads: its id and
+    /// `path` ([`element_names`]: what `touch`, `touch_move_to` and the
+    /// captures name), its box and text; a control's `role`; `disabled`,
+    /// `checked` and `focused` among its states; its name only where its
+    /// text is not it.
     fn op_elements(tree: &Tree, unit: f32) -> (Vec<og_probe::UiElement>, Vec<String>, Vec<String>) {
         const STATES: &[&str] = &["disabled", "checked", "focused"];
         let (facts, order) = tree.a11y_snapshot();
         let ops = tree.dump_ops();
         let (vw, vh) = tree.size();
         let (vw, vh) = (vw * unit, vh * unit);
-        let parent: std::collections::HashMap<u32, u32> =
-            ops.iter().map(|n| (n.id, n.parent)).collect();
-        let path = |mut id: u32| {
-            let mut ids = vec![id];
-            while let Some(&p) = parent.get(&id).filter(|&&p| p != 0) {
-                ids.push(p);
-                id = p;
-            }
-            ids.iter()
-                .rev()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join("/")
-        };
+        let names = element_names(ops.iter().map(|n| (n.id, n.parent, n.agent_id)));
+        let name = |id: u32| names.get(&id).map_or(String::new(), |n| n.0.clone());
+        let path = |id: u32| names.get(&id).map_or(String::new(), |n| n.1.clone());
         let by_node: std::collections::HashMap<_, _> = ops.iter().map(|n| (n.node, n.id)).collect();
         let order = order
             .iter()
@@ -220,11 +216,11 @@ impl Ui {
                 let clipped = n.clipped;
                 let [x, y, width, height] = [x0, y0, x1 - x0, y1 - y0].map(|v| v * unit);
                 og_probe::UiElement {
-                    id: n.id.to_string(),
+                    id: name(n.id),
                     parent: if n.parent == 0 {
                         String::new()
                     } else {
-                        n.parent.to_string()
+                        name(n.parent)
                     },
                     path: p,
                     kind: n.kind.into(),
@@ -252,6 +248,9 @@ impl Ui {
                     height,
                     detail: {
                         let mut d = serde_json::Map::new();
+                        // Its op id and its parent's (0 at the root), which
+                        // `id` and `parent` give way to an `agentId`.
+                        d.insert("op".into(), json!({ "id": n.id, "parent": n.parent }));
                         let layer = [
                             "hud", "menu", "modal", "popover", "toast", "tooltip", "system",
                         ]
@@ -610,4 +609,39 @@ impl Ui {
 fn drawn_color(paint: &og_render::paint::Paint, q: &og_render::paint::PaintQuad) -> [f32; 4] {
     let fade = paint.alphas.get(q.alpha as usize).copied().unwrap_or(1.0);
     [q.color[0], q.color[1], q.color[2], q.color[3] * fade]
+}
+
+/// What the probe names each TSX element by (`dump_ui`, `touch`,
+/// `touch_move_to`): its `agentId` (a component's `id`) when it has one,
+/// else its op id; and its path, those names from the root down. Takes each
+/// element's op id, parent op id (0 at the root) and `agentId`.
+fn element_names<'a>(
+    ops: impl Iterator<Item = (u32, u32, &'a str)>,
+) -> std::collections::HashMap<u32, (String, String)> {
+    let ops: Vec<_> = ops.collect();
+    let parent: std::collections::HashMap<u32, u32> =
+        ops.iter().map(|&(id, parent, _)| (id, parent)).collect();
+    let name: std::collections::HashMap<u32, String> = ops
+        .iter()
+        .map(|&(id, _, agent)| {
+            let own = if agent.is_empty() {
+                id.to_string()
+            } else {
+                agent.to_owned()
+            };
+            (id, own)
+        })
+        .collect();
+    ops.iter()
+        .map(|&(id, _, _)| {
+            let mut chain = vec![name[&id].clone()];
+            let mut at = id;
+            while let Some(&p) = parent.get(&at).filter(|&&p| p != 0) {
+                chain.push(name.get(&p).cloned().unwrap_or_else(|| p.to_string()));
+                at = p;
+            }
+            chain.reverse();
+            (id, (name[&id].clone(), chain.join("/")))
+        })
+        .collect()
 }

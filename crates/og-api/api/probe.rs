@@ -827,6 +827,8 @@ pub enum DrawReason {
     occluded,
     /// It is fading in (og.render.reveal) and none of it shows yet.
     fading_in,
+    /// It has a component that draws and there is no cull record of the frame; detail says why (the run has no renderer, or no frame's GPU readback has landed). Whether it shows is not known.
+    no_cull,
     /// It draws through a path the cull record does not follow (particles, lines, text, a tilemap, a wireframe material); detail names the component, or `wireframe`. Whether it shows is not known.
     untracked,
     /// It has no component that draws.
@@ -835,11 +837,11 @@ pub enum DrawReason {
 
 /// One entity's verdict in the main camera's cull of the last frame drawn, as the culls that drew it decided (the GPU's with occlusion, or the CPU's). Natively the frame drawn last; on the web the newest whose GPU readback has landed, a frame or two before.
 pub struct Visibility {
-    /// Whether the camera draws it: true for drawn and hlod, null for untracked.
+    /// Whether the camera draws it: true for drawn and hlod, null for no_cull and untracked.
     pub visible: Option<bool>,
     /// Why.
     pub reason: DrawReason,
-    /// What the reason names: the hiding field, the loading asset, the untracked component; absent for none.
+    /// What the reason names: the hiding field, the loading asset, why there is no cull record, the untracked component; absent for none.
     #[og::optional]
     pub detail: String,
     /// Its drawables (instances, skinned instances, sprites, terrains) that survived the cull.
@@ -873,7 +875,7 @@ pub struct DrawnDump {
     pub tick: u32,
     /// Entities drawn (drawn or hlod).
     pub drawn: u32,
-    /// Entities not drawn (untracked ones are neither).
+    /// Entities not drawn (no_cull and untracked ones are neither).
     pub notDrawn: u32,
     /// The entities.
     pub entities: List<DrawnEntity>,
@@ -901,7 +903,7 @@ pub struct DescribedPrefab {
 
 /// One UI element with its bounds.
 pub struct UiElement {
-    /// Its stable id, as the command channel targets it.
+    /// Its id, as the command channel targets it (touch, touch_move_to): the `agentId` its component was given (a control's `id`), else its op id.
     pub id: String,
     /// Its parent's id; empty at the root.
     pub parent: String,
@@ -1383,7 +1385,7 @@ pub trait EngineProbe: RuntimeProbe {
         #[og::default(1280)]
         fit: u32,
     ) -> Option<ViewFrames>;
-    /// Whether the main camera drew an entity in the last frame drawn and why: a reason code (DrawReason) with what it names, and its drawables drawn and culled, as the frame's own culls decided (occlusion included). Without a renderer nothing is culled: drawables answer untracked.
+    /// Whether the main camera drew an entity in the last frame drawn and why: a reason code (DrawReason) with what it names, and its drawables drawn and culled, as the frame's own culls decided (occlusion included). Without a cull record (no renderer, or no frame's GPU readback landed yet) what draws answers no_cull, saying which.
     #[og::aliases("why is it not drawn, invisible, not showing, culled, frustum, hidden")]
     #[og::returns("Null for an unknown entity, or a host without a scene view.")]
     fn visible(

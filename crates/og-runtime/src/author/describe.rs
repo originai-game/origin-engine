@@ -506,18 +506,32 @@ impl SceneView for RuntimeView {
     /// entity: its instances, skinned instances, sprites and terrains drawn
     /// and culled; a model drawn only as an impostor or a crowd counts
     /// drawn; one in an HLOD proxy's place `hlod`; a shown model whose
-    /// asset has not loaded `loading`. `None` without a renderer, or before
-    /// a record answers (the web's first call asks for the next frame's).
+    /// asset has not loaded `loading`. Without a record, why: no renderer,
+    /// or no readback landed yet (the web's first call asks for the next
+    /// frame's).
     #[cfg(not(feature = "publish"))]
-    fn drawn(&self, world: &World) -> Option<Vec<og_probe::Drawn>> {
+    fn drawn(&self, world: &World) -> Result<Vec<og_probe::Drawn>, String> {
         use og_probe::DrawReason;
         use og_render::Culled;
-        let mut rs = self.render.try_borrow_mut().ok()?;
-        let record = rs.backend.as_mut()?.cull_record()?;
+        let mut rs = self
+            .render
+            .try_borrow_mut()
+            .map_err(|_| "the renderer is in use".to_owned())?;
+        let record = rs
+            .backend
+            .as_mut()
+            .ok_or("the run has no renderer")?
+            .cull_record()
+            .ok_or("the renderer has no cull record yet: no frame drawn, or its GPU readback has not landed")?;
         let ids = match rs.cull_ids.iter().find(|i| i.frame == record.frame) {
             Some(ids) => ids.clone(),
             None if rs.drawn_frame == Some(record.frame) => CullIds::of(&rs, record.frame),
-            None => return None,
+            None => {
+                return Err(format!(
+                    "the cull record landed is frame {}'s, whose entities are no longer kept",
+                    record.frame
+                ));
+            }
         };
         // Per entity, its drawables by what the cull made of them.
         const KINDS: usize = Culled::Empty as usize + 1;
@@ -612,7 +626,7 @@ impl SceneView for RuntimeView {
                 out.push(verdict(bits, DrawReason::Loading, &path, [0; KINDS]));
             }
         }
-        Some(out)
+        Ok(out)
     }
 
     fn pick(&mut self, world: &World, x: f32, y: f32) -> Option<Pick> {

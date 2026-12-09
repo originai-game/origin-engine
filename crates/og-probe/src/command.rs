@@ -326,7 +326,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "dump_drawn",
         "dump_drawn[:path]",
-        "Write what the main camera's cull keeps of the frame: every entity with something to draw, whether it is drawn and its reason code (`drawn`, `hlod`, `hidden`, `loading`, `layer`, `outside_view`, `untracked`), with its drawables drawn and culled.",
+        "Write what the main camera's cull keeps of the frame: every entity with something to draw, whether it is drawn and its reason code (`drawn`, `hlod`, `hidden`, `loading`, `layer`, `outside_view`, `occluded`, `fading_in`, `no_cull`, `untracked`), with its drawables drawn and culled. `no_cull` says why the frame has no cull record (no renderer, the readback not landed): whether it shows is not known.",
     ),
     (
         "dump_ui",
