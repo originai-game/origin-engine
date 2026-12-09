@@ -97,16 +97,19 @@ export function buildCavernLevel(world: World): void {
     throw new Error("Failed to load required pixel-2d assets");
   }
 
-  // Parallax dusk forest backdrops.
-  const bands: ReadonlyArray<[string, number, number, number]> = [
-    ["sky", LAYER.sky, 0, CAMERA_LOW + 10.5],
-    ["mountains", LAYER.mountains, 0.05, 19],
-    ["ruins", LAYER.ruins, 0.12, 17],
-    ["forest", LAYER.forest, 0.3, 21],
+  // Parallax dusk forest backdrops: the engine scrolls each by its map
+  // layer's own parallax (content/backdrop); `top` is where its top edge
+  // stands with the camera at its lowest.
+  const bands: ReadonlyArray<[string, number, number]> = [
+    ["sky", LAYER.sky, CAMERA_LOW + 10.5],
+    ["mountains", LAYER.mountains, 19],
+    ["ruins", LAYER.ruins, 17],
+    ["forest", LAYER.forest, 21],
   ];
-  for (const [id, layer, py, top] of bands) {
+  for (const [id, layer, top] of bands) {
     const map = og.load.tilemap(world, `base/backdrop/${id}`);
     if (!map.ok) continue;
+    const py = map.value.layers[0]?.parallax.y ?? 1;
     const e = world.spawn({ name: `backdrop-${id}`, position: { x: 0, y: top - (1 - py) * CAMERA_LOW, z: 0 } });
     if (e.ok) world.insert(e.value, og.Tilemap, { map: map.value.map, layer, collision: false });
   }

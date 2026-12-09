@@ -1,5 +1,5 @@
 import { defineSystem, math, og, type Entity, type World } from "@origingame/engine";
-import { flatDistance, FOE_TUNING, headingOf, Opponent, shortestTurn, yawQuaternion } from "./state.ts";
+import { flatDistance, FOE_TUNING, headingOf, Opponent, shortestTurn } from "./state.ts";
 
 const enum FoeAct {
   Move = 0,
@@ -123,11 +123,11 @@ export const OpponentAI = defineSystem(
         }
       }
 
-      const curYaw = 2 * math.atan2(tRes.value.quaternion.y, tRes.value.quaternion.w);
+      const curYaw = og.transform.heading(tRes.value.quaternion);
       const step = shortestTurn(curYaw, opp.facing);
       const nextYaw = curYaw + Math.max(-8 * dt, Math.min(8 * dt, step));
 
-      world.set(foe, og.Transform, { quaternion: yawQuaternion(nextYaw) });
+      world.set(foe, og.Transform, { quaternion: og.transform.fromHeading(nextYaw) });
       world.set(foe, og.CharacterController, { move: { x: vx, y: 0, z: vz } });
       if (opp.telegraphLight !== 0) world.set(opp.telegraphLight, og.PointLight, { intensity: glowIntensity });
       if (axe !== null) world.set(axe, og.HitVolume, { active: axeActive });

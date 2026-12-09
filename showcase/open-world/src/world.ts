@@ -177,7 +177,7 @@ export function buildIslandWorld(world: World): void {
       world.instantiate(pineAsset.value, {
         name: `pine-${idx}`,
         position: { x: px, y: py - 0.15, z: pz },
-        quaternion: { x: 0, y: Math.sin(yaw * 0.5), z: 0, w: Math.cos(yaw * 0.5) },
+        quaternion: og.transform.fromHeading(yaw),
         scale: { x: s, y: s, z: s },
       });
     }
@@ -195,7 +195,7 @@ export function buildIslandWorld(world: World): void {
   const explorerRes = world.spawn({
     name: "explorer",
     position: { x: startX, y: startY, z: startZ },
-    quaternion: { x: 0, y: Math.sin(initialHeading * 0.5), z: 0, w: Math.cos(initialHeading * 0.5) },
+    quaternion: og.transform.fromHeading(initialHeading),
   });
   if (!explorerRes.ok) throw new Error(explorerRes.reason);
   const explorer = explorerRes.value;
