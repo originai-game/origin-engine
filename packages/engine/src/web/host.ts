@@ -218,6 +218,8 @@ export interface WebExtras {
   /** The engine's Basis transcoder: the only way a Basis texture reaches it (boot.ts installTranscoder). */
   og_web_set_transcoder(transcode: (key: string, ktx2: Uint8Array, target: string) => void): void;
   og_web_fail_texture(key: string, reason: string): void;
+  /** A job whose bytes were lost before it was answered: the engine's next ask for the texture hands it over again. */
+  og_web_retry_texture(key: string): void;
   og_web_set_inflater?(inflate: (key: number, bytes: Uint8Array) => void): void;
   og_web_put_inflated?(key: number, bytes: Uint8Array): void;
   og_web_fail_inflated?(key: number, reason: string): void;

@@ -373,7 +373,10 @@ export async function prepareTextures(glue: Pick<WebExtras, "og_web_prepare_text
   }
 }
 
-type BasisAnswer = { type: "og-basis"; id: number; error?: string; format: string; width: number; height: number; srgb: boolean; levels: Uint8Array; mipLevels: number };
+/** A transcoding Worker's answer to a job; one with an `error` hands the job's bytes back (`ktx2`). */
+type BasisAnswer = { type: "og-basis"; id: number; error?: string; ktx2?: Uint8Array; format: string; width: number; height: number; srgb: boolean; levels: Uint8Array; mipLevels: number };
+/** What the helpers made of a job: a Worker's answer, or, for a job none did, the bytes left to do it with here (null: they went with a Worker that broke). */
+type Helped = { answer: BasisAnswer } | { bytes: Uint8Array | null };
 
 /** The transcoding Workers: up to 4, leaving two cores to the page and this Worker. */
 function poolSize(): number {
@@ -384,9 +387,11 @@ function poolSize(): number {
 /**
  * One job on a transcoding Worker: its answer, or null when the Worker did not load or broke. The
  * Worker is a copy of the engine's, which also posts its console's lines (`log`) and what stops it
- * outside a job (`error`, `crash`): only the answer to this job is one.
+ * outside a job (`error`, `crash`): only the answer to this job is one. The Worker is given the
+ * bytes themselves when they fill their buffer (no copy: the caller's array is left empty), unless
+ * `keep`: its first job, which finds out whether it starts at all, is sent a copy.
  */
-function askWorker(w: Worker, id: number, job: { readonly ktx2: Uint8Array; readonly target: string }, basis: { js: string; wasm: Uint8Array } | undefined): Promise<BasisAnswer | null> {
+function askWorker(w: Worker, id: number, job: { readonly ktx2: Uint8Array; readonly target: string }, basis: { js: string; wasm: Uint8Array } | undefined, keep: boolean): Promise<BasisAnswer | null> {
   return new Promise((resolve) => {
     w.onmessage = (e: MessageEvent) => {
       const m = e.data as BasisAnswer | { type: "error" | "crash" | "log" };
@@ -395,6 +400,7 @@ function askWorker(w: Worker, id: number, job: { readonly ktx2: Uint8Array; read
     };
     w.onerror = () => resolve(null);
     const ktx2 =
+      !keep &&
       job.ktx2.buffer instanceof ArrayBuffer &&
       job.ktx2.byteOffset === 0 &&
       job.ktx2.byteLength === job.ktx2.buffer.byteLength
@@ -404,7 +410,7 @@ function askWorker(w: Worker, id: number, job: { readonly ktx2: Uint8Array; read
   });
 }
 
-/** This Worker as one of the transcoders' pool: a Basis transcode, answered with its levels (transferred). */
+/** This Worker as one of the transcoders' pool: a Basis transcode, answered with its levels (transferred), or with why not and the job's bytes back. */
 let poolTranscoder: Promise<BasisTranscoder> | null = null;
 export async function basisJob(data: { id: number; ktx2: Uint8Array; target: string; basis?: { js: string; wasm: Uint8Array } }): Promise<void> {
   try {
@@ -413,7 +419,7 @@ export async function basisJob(data: { id: number; ktx2: Uint8Array; target: str
     const levels = out.format === "rgba8" && out.levels.length <= 1 ? out.levels[0]! : concat(out.levels);
     (self as unknown as { postMessage(m: unknown, transfer: Transferable[]): void }).postMessage({ type: "og-basis", id: data.id, format: out.format, width: out.width, height: out.height, srgb: out.srgb, levels, mipLevels: out.levels.length }, [levels.buffer as ArrayBuffer]);
   } catch (e) {
-    self.postMessage({ type: "og-basis", id: data.id, error: e instanceof Error ? e.message : String(e) });
+    (self as unknown as { postMessage(m: unknown, transfer: Transferable[]): void }).postMessage({ type: "og-basis", id: data.id, error: e instanceof Error ? e.message : String(e), ktx2: data.ktx2 }, [data.ktx2.buffer]);
   }
 }
 
@@ -422,8 +428,9 @@ export async function basisJob(data: { id: number; ktx2: Uint8Array; target: str
  * Basis texture is asked for (another while every one is busy, up to the pool's size and at least
  * one) and kept, since a streaming game goes on asking. Done on this Worker a texture holds the
  * engine's frames for as long as it takes, and the first of them the transcoder's own start
- * besides. Answers null for a job no Worker did, for this Worker to do: where none starts, and
- * after one broke.
+ * besides. A job no Worker did is this Worker's to do, with the bytes it still has: where none
+ * starts, where one answers that it could not, and after one broke (the job it broke on took its
+ * bytes with it).
  */
 /**
  * Track C of the 4-track Parallel DAG Web Boot: pre-fetches the Basis
@@ -439,35 +446,35 @@ export async function warmBasisTranscoder(basis: { js: string; wasm: string } | 
   }
 }
 
-function transcodeHelpers(basis: { js: string; wasm: string } | undefined, preloadedWasm?: Uint8Array): (ktx2: Uint8Array, target: string) => Promise<BasisAnswer | null> {
+function transcodeHelpers(basis: { js: string; wasm: string } | undefined, preloadedWasm?: Uint8Array): (ktx2: Uint8Array, target: string) => Promise<Helped> {
   const url = (globalThis as { location?: { href: string } }).location?.href;
   const most = Math.max(1, poolSize());
-  const lanes: { worker: Worker; last: Promise<BasisAnswer | null>; jobs: number; initialized: boolean }[] = [];
+  const lanes: { worker: Worker; last: Promise<unknown>; jobs: number; initialized: boolean }[] = [];
   let binary: Promise<Uint8Array> | undefined = preloadedWasm ? Promise.resolve(preloadedWasm) : undefined;
   let off = !url || typeof Worker !== "function";
   let asked = 0;
   return (ktx2, target) => {
-    if (off) return Promise.resolve(null);
+    if (off) return Promise.resolve({ bytes: ktx2 });
     let lane = lanes.reduce<(typeof lanes)[number] | undefined>((least, l) => (least && least.jobs <= l.jobs ? least : l), undefined);
     if (!lane || (lane.jobs > 0 && lanes.length < most)) {
       try {
         lane = { worker: new Worker(url!, { type: "module" }), last: Promise.resolve(null), jobs: 0, initialized: false };
       } catch {
         off = true;
-        return Promise.resolve(null);
+        return Promise.resolve({ bytes: ktx2 });
       }
       lanes.push(lane);
     }
     const mine = lane;
     mine.jobs++;
-    mine.last = mine.last.then(async () => {
+    const done = mine.last.then(async (): Promise<Helped> => {
       // Fetch once on the engine Worker, under the same budget as assets,
       // even on pages without SAB; helper Workers receive bytes, not URLs.
       let answer: BasisAnswer | null = null;
       try {
         binary ??= fetchResource(basis?.wasm ?? VENDORED.wasm).then(async (r) => new Uint8Array(await r.arrayBuffer()));
         const init = mine.initialized ? undefined : { js: basis?.js ?? VENDORED.js, wasm: await binary };
-        if (!off) answer = await askWorker(mine.worker, asked++, { ktx2, target }, init);
+        if (!off) answer = await askWorker(mine.worker, asked++, { ktx2, target }, init, !mine.initialized);
         mine.initialized = true;
       } catch {
         // The owning Worker reports the exhausted transport error if its
@@ -477,9 +484,12 @@ function transcodeHelpers(basis: { js: string; wasm: string } | undefined, prelo
       // One that did not load or broke: no Worker is asked again, and each stops once its jobs are answered.
       if (!answer) off = true;
       if (off && (!answer || mine.jobs === 0)) mine.worker.terminate();
-      return answer && !answer.error ? answer : null;
+      if (answer && !answer.error) return { answer };
+      // An array a Worker was given whole is empty here: what is left is what the Worker handed back.
+      return { bytes: ktx2.byteLength > 0 ? ktx2 : (answer?.ktx2 ?? null) };
     });
-    return mine.last;
+    mine.last = done;
+    return done;
   };
 }
 
@@ -508,7 +518,7 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
  * it; this Worker's own transcoder is only for a job none of them did.
  */
 export function installTranscoder(
-  glue: Pick<WebExtras, "og_web_set_transcoder" | "og_web_put_texture" | "og_web_put_texture_encoded" | "og_web_fail_texture">,
+  glue: Pick<WebExtras, "og_web_set_transcoder" | "og_web_put_texture" | "og_web_put_texture_encoded" | "og_web_fail_texture" | "og_web_retry_texture">,
   basis: { js: string; wasm: string } | undefined,
   preloadedWasm?: Uint8Array,
 ): void {
@@ -527,10 +537,17 @@ export function installTranscoder(
   };
   const helped = transcodeHelpers(basis, preloadedWasm);
   const transcode = async (key: string, ktx2: Uint8Array, target: string) => {
-    let out: Pick<BasisAnswer, "format" | "width" | "height" | "srgb" | "levels" | "mipLevels"> | null = await helped(ktx2, target);
-    if (!out) {
-      const own = transcodeKtx2(await loaded(), ktx2, isTextureFormat(target) ? target : "rgba8");
+    const help = await helped(ktx2, target);
+    let out: Pick<BasisAnswer, "format" | "width" | "height" | "srgb" | "levels" | "mipLevels">;
+    if ("answer" in help) out = help.answer;
+    else if (help.bytes) {
+      const own = transcodeKtx2(await loaded(), help.bytes, isTextureFormat(target) ? target : "rgba8");
       out = { ...own, levels: own.format === "rgba8" && own.levels.length <= 1 ? own.levels[0]! : concat(own.levels), mipLevels: own.levels.length };
+    } else {
+      // Its bytes went with the Worker that broke: the engine hands the job over again, and with
+      // the helpers off it is done here.
+      glue.og_web_retry_texture(key);
+      return;
     }
     const answer = decodeWire<Result<void>>(out.format === "rgba8" && out.mipLevels <= 1 ? glue.og_web_put_texture(key, out.width, out.height, out.levels, out.srgb) : glue.og_web_put_texture_encoded(key, out.format, out.width, out.height, out.srgb, out.levels));
     if (!answer.ok) throw new Error(answer.reason);

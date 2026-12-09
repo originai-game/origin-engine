@@ -206,6 +206,16 @@ pub fn og_web_fail_texture(key: String, reason: String) {
     }
 }
 
+/// A job the transcoder lost before answering it (`key` as the transcoder
+/// was given it; its bytes went with a Worker that broke): no longer being
+/// transcoded, so the next ask for the texture hands it over again.
+#[wasm_bindgen]
+pub fn og_web_retry_texture(key: String) {
+    if let Some(key) = job_key(&key) {
+        TRANSCODING.with(|t| t.borrow_mut().remove(&key));
+    }
+}
+
 /// Every prepared copy of the textures `ids`, and any still being prepared
 /// (its answer is then dropped).
 pub(crate) fn drop_textures(ids: &[String]) {
