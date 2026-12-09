@@ -219,7 +219,10 @@ pub(super) struct IncomingChunk {
 }
 
 pub(crate) struct Platform {
+    /// The last request number a game's call took.
     next: u32,
+    /// The last number a slot call's own store call took ([`Call::Store`]).
+    inner: u32,
     outbox: Vec<u32>,
     inbox: Vec<(u32, Answer)>,
     chunks_in: Vec<IncomingChunk>,
@@ -258,6 +261,7 @@ impl Default for Platform {
     fn default() -> Self {
         Self {
             next: 0,
+            inner: 0,
             outbox: Vec::new(),
             inbox: Vec::new(),
             chunks_in: Vec::new(),
@@ -325,23 +329,41 @@ pub(crate) fn tick_now(world: u32) -> Result<u64, String> {
         // SAFETY: the frame is published while its system runs.
         return Ok(unsafe { f.ctx() }.time().tick);
     }
-    Ok(engine(world)?.world()?.time().tick)
+    Ok(engine(world)?.world_ref()?.time().tick)
 }
 
 fn call(world: u32, method: &str, args: WireValue, oneway: bool) -> Result<u32, String> {
     let tick = tick_now(world)?;
-    with(world, |p| issue(p, method, args, tick, oneway, false))
+    with(world, |p| issue(p, method, args, tick, oneway, Call::Game))
 }
 
-/// Logs a call and queues it for the host (an internal one is the
-/// engine's to answer and is not sent).
+/// Who makes a call, and so which number it takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Call {
+    /// The game's: the next request number, sent to the host.
+    Game,
+    /// The game's slot call: the next request number, answered by the
+    /// engine from the store calls it makes, never sent.
+    Slot,
+    /// A store call a slot call makes: sent to the host under a number
+    /// from [`INNER`] up, so the game's numbers are one per call it makes,
+    /// whatever the store holds.
+    Store,
+}
+
+/// The first number of a slot call's store calls: past every number a
+/// game's call takes.
+const INNER: u32 = 1 << 31;
+
+/// Logs a call and queues it for the host (a slot call is the engine's to
+/// answer and is not sent).
 fn issue(
     p: &mut Platform,
     method: &str,
     args: WireValue,
     tick: u64,
     oneway: bool,
-    internal: bool,
+    call: Call,
 ) -> Result<u32, String> {
     if !oneway {
         let waiting = p
@@ -355,8 +377,14 @@ fn issue(
             ));
         }
     }
-    p.next = p.next.wrapping_add(1).max(1);
-    let id = p.next;
+    let id = if call == Call::Store {
+        p.inner = INNER | p.inner.wrapping_add(1);
+        p.inner
+    } else {
+        p.next = (p.next.wrapping_add(1) & !INNER).max(1);
+        p.next
+    };
+    let internal = call == Call::Slot;
     p.log.insert(
         id,
         Record {
@@ -399,8 +427,8 @@ pub(crate) fn request(world: u32, method: &str, args: WireValue) -> Result<u32, 
 mod tests {
     use super::*;
     use crate::host::wire::{
-        PlatformHostAnswer, PlatformHostNotice, PlatformNoticeKind, SaveSlotDesc, StoreSetDesc,
-        encode_value,
+        LoadSlotDesc, PlatformHostAnswer, PlatformHostNotice, PlatformNoticeKind, SaveSlotDesc,
+        StoreSetDesc, encode_value,
     };
     use crate::{
         Dispatch, Fetch, Hooks, og_engine_advance, og_engine_create, og_engine_destroy,
@@ -569,6 +597,66 @@ mod tests {
         let _ = slot_req;
 
         og_engine_destroy(engine);
+    }
+
+    /// A loadSlot is one request whatever the store holds: the game's next
+    /// call takes the next number after a slot never saved and after one
+    /// of two parts alike.
+    #[test]
+    fn a_slot_call_takes_one_request_number_whatever_the_store_holds() {
+        let next_after = |manifest: WireValue| {
+            let engine = make_engine();
+            let desc = LoadSlotDesc {
+                slot: "run".into(),
+                meta_only: false,
+            };
+            let slot = og_platform_load_slot(engine, Some(&encode_value(&desc))).unwrap();
+            let get = og_platform_take(engine);
+            let answer = PlatformHostAnswer {
+                ok: Some(true),
+                data: wobj([
+                    ("key", WireValue::String("run".into())),
+                    ("value", manifest),
+                    ("revision", WireValue::Number(3.0)),
+                ]),
+                error: None,
+                time: None,
+                clock: None,
+            };
+            assert!(og_platform_answer(
+                engine,
+                get[0].request,
+                &encode_value(&answer)
+            ));
+            assert!(og_engine_advance(engine, 1).ok);
+            let parts = og_platform_take(engine).len();
+            let set = StoreSetDesc {
+                key: "other".into(),
+                value: WireValue::Null,
+                revision: 0,
+                create: false,
+            };
+            let next = og_platform_store_set(engine, Some(&encode_value(&set))).unwrap();
+            og_engine_destroy(engine);
+            (slot, parts, next)
+        };
+        let never = next_after(WireValue::Null);
+        let two = next_after(wobj([
+            (slots::MANIFEST, WireValue::Number(1.0)),
+            ("bank", WireValue::String("a".into())),
+            ("parts", WireValue::Number(2.0)),
+            ("bytes", WireValue::Number(10.0)),
+            ("hash", WireValue::String("0".into())),
+            ("meta", WireValue::Null),
+        ]));
+        assert_eq!((never.1, two.1), (0, 2), "the parts read");
+        assert_eq!(never.0, two.0);
+        assert_eq!(
+            never.2,
+            never.0 + 1,
+            "the game's next call takes the next number"
+        );
+        assert_eq!(two.2, never.2, "whatever the store held");
     }
 
     #[test]

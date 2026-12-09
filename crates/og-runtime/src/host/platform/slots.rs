@@ -67,14 +67,14 @@ pub(super) fn start_slot(
 ) -> Result<u32, String> {
     let tick = tick_now(world)?;
     with(world, |p| {
-        let outer = issue(p, method, args, tick, false, true)?;
+        let outer = issue(p, method, args, tick, false, Call::Slot)?;
         let get = match issue(
             p,
             "store.get",
             wobj([("key", WireValue::String(slot.into()))]),
             tick,
             false,
-            false,
+            Call::Store,
         ) {
             Ok(id) => id,
             Err(e) => {
@@ -250,7 +250,7 @@ pub(super) fn advance_slot(
                             wobj([("key", WireValue::String(part_key(&slot, &bank, i)))]),
                             tick,
                             false,
-                            false,
+                            Call::Store,
                         ) {
                             Ok(id) => {
                                 p.sub.insert(id, outer);
@@ -289,7 +289,7 @@ pub(super) fn advance_slot(
                             ("revision", WireValue::Number(0.0)),
                             ("create", WireValue::Bool(false)),
                         ]);
-                        match issue(p, "store.set", args, tick, false, false) {
+                        match issue(p, "store.set", args, tick, false, Call::Store) {
                             Ok(id) => {
                                 p.sub.insert(id, outer);
                                 left.insert(id);
@@ -337,7 +337,7 @@ pub(super) fn advance_slot(
                     ("revision", WireValue::Number(revision as f64)),
                     ("create", WireValue::Bool(revision == 0)),
                 ]);
-                match issue(p, "store.set", args, tick, false, false) {
+                match issue(p, "store.set", args, tick, false, Call::Store) {
                     Ok(id) => {
                         p.sub.insert(id, outer);
                         call.stage = Stage::Write { parts, bytes };

@@ -194,7 +194,7 @@ pub struct PlatformHostNotice {
 pub struct PlatformResult {
     /// The call's request number.
     pub request: u32,
-    /// Its method, such as `store.get`.
+    /// Its method, such as `store.get`; a saveSlot's is `slot.save`, a loadSlot's `slot.load`.
     pub method: String,
     /// Whether it succeeded.
     pub ok: bool,
@@ -273,7 +273,7 @@ pub struct BestSubmit {
     pub isNewBest: bool,
 }
 
-/// The player's best score under a store key: the first call starts reading it (og.platform.storeGet), later calls look for the answer and merge it with what og.platform.submitBest recorded meanwhile: the better of the two is kept, and written if it is this session's. Call it every tick a HUD shows the best. A stored number, or an object with a numeric `best`, is read; anything else counts as none. Kept with the UI's presentation stores (og.ui.scope `og.platform.best`, one store per key), outside the world's hash: a game shows it, never simulates with it. Until the answer arrives (and on a host that refuses the read) `best` is what this session submitted.
+/// The player's best score under a store key: the first call starts reading it (og.platform.storeGet; a call from a callback that may make no platform call, such as GameDesc.facts, starts nothing and answers what is known), later calls look for the answer and merge it with what og.platform.submitBest recorded meanwhile: the better of the two is kept, and written if it is this session's. Call it every tick a HUD shows the best. A stored number, or an object with a numeric `best`, is read; anything else counts as none. Kept with the UI's presentation stores (og.ui.scope `og.platform.best`, one store per key), outside the world's hash: a game shows it, never simulates with it. Until the answer arrives (and on a host that refuses the read) `best` is what this session submitted.
 #[og::aliases("high score, best score, personal best, record, best time, load high score")]
 #[og::host(false)]
 pub fn best(
@@ -413,9 +413,9 @@ pub fn saveSettings(
 ) -> Result<u32> {
 }
 
-/// Save a long text under a slot, in as many store keys as it needs, with one request. The parts go in the bank of keys the slot's last save did not use (`<slot>.a*` or `<slot>.b*`), then the manifest (`<slot>`: the bank, the part count, the length, a checksum and `meta`) is written last, at the revision read before: a save cut short leaves the last one whole, and another device's save landing meanwhile is a conflict, never a mix. A slot takes at most 17 keys (two banks and the manifest).
+/// Save a long text under a slot, in as many store keys as it needs, with one request: the store calls it makes take no request number of the game's. The parts go in the bank of keys the slot's last save did not use (`<slot>.a*` or `<slot>.b*`), then the manifest (`<slot>`: the bank, the part count, the length, a checksum and `meta`) is written last, at the revision read before: a save cut short leaves the last one whole, and another device's save landing meanwhile is a conflict, never a mix. A slot takes at most 129 keys (two banks of 64 parts and the manifest).
 #[og::returns(
-    "Refused for a malformed slot name, a text over 512 KiB or a meta over 4 KiB. Answered once the manifest is written: data `{ slot, parts, bytes, revision }`; an error is the first refused part's or the manifest's (`conflict`: another save of the slot landed; the slot holds that one)."
+    "Refused for a malformed slot name, a text over 64 parts of 64 KiB (4 MiB) or a meta over 4 KiB. Answered once the manifest is written: data `{ slot, parts, bytes, revision }`; an error is the first refused part's or the manifest's (`conflict`: another save of the slot landed; the slot holds that one)."
 )]
 pub fn saveSlot(
     /// The world.
