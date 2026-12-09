@@ -47,10 +47,11 @@ export const UiRouter = defineSystem(
   },
 );
 
-export function mountUi(world: World) {
+/** The HUD and the menus; quitting to the menu restarts the cavern. */
+export function mountUi(world: World, restart: (world: World) => void) {
   const stackStore = screens.stores(world).stack;
   const play = () => og.input.intent(world, UiAction, { action: "show", value: "playing" });
-  const toTitle = () => og.input.intent(world, UiAction, { action: "show", value: "title" });
+  const toTitle = () => restart(world);
 
   mount(
     world,

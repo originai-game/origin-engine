@@ -41,5 +41,10 @@ export default file.strings({
     "cavern.hint.jump": "Jump",
     "cavern.hint.dash": "Dash",
     "cavern.hint.attack": "Slash",
+    "cavern.hint.run": "Run",
+    "cavern.hint.lever": "Throw the lever",
+    "cavern.checkpoint": "Shrine kindled",
+    "cavern.victory": "The guardian falls",
+    "items.ember": "Ember shard",
   },
 });

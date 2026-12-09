@@ -3,7 +3,7 @@ import { file } from "@origingame/engine/author";
 // The lantern-bearer: six clips cut from one generated sheet (art/prepare.ts),
 // keyed off magenta, cropped to one common frame and stood on their feet.
 // Its run lands a step on frames 1 and 4, its slash bites on frame 2:
-// og.FlipbookEvent "step" and "hit" (src/hero.ts). The cook conforms the frames to 48 texels, the look's largest sprite size.
+// og.FlipbookEvent "step" and "hit" (src/runner.ts). The cook conforms the frames to 48 texels, the look's largest sprite size.
 export default file.flipbook({
   sources: [
     { source: "assets/hero/idle.png", clip: "idle", fps: 8, mode: "loop" },

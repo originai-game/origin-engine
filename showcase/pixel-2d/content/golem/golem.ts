@@ -34,8 +34,13 @@ const bones = [
 ];
 // Back to front: the far fist and the pebbles behind, the body, the head, the near fist.
 const ORDER = ["fistFar", "pebble3", "pebble4", "pebble6", "torso", "pebble5", "pebble7", "head", "pebble1", "pebble2", "fistNear"];
-const slots = ORDER.map((s) => ({ name: s, bone: s, attachment: s }));
-const attachments = Object.fromEntries(ORDER.map((s) => [s, { kind: "region" as const, slot: s, rect: STONES[s]! }]));
+// The near fist's striking box (og.anim.skeleton2dBoxes, src/guardian.ts), on a slot of its own on the fist's bone.
+const [, , fw, fh] = STONES.fistNear!;
+const slots = [...ORDER.map((s) => ({ name: s, bone: s, attachment: s })), { name: "fistBox", bone: "fistNear", attachment: "fist" }];
+const attachments = {
+  ...Object.fromEntries(ORDER.map((s) => [s, { kind: "region" as const, slot: s, rect: STONES[s]! }])),
+  fist: { kind: "box" as const, slot: "fistBox", polygon: [[-fw / 2, -fh / 2], [fw / 2, -fh / 2], [fw / 2, fh / 2], [-fw / 2, fh / 2]] as [number, number][] },
+};
 
 type V2 = [number, number];
 const v = (x: number, y: number): V2 => [x, y];

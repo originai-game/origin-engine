@@ -1,21 +1,25 @@
-import { Image, Text, View, t, useRecord, useResource } from "@origingame/engine/ui";
-import { InputGlyph, SafeFrame } from "@origingame/engine/ui/controls";
-import { CavernRun, HERO_TUNING, Runner } from "./state.ts";
+import { og } from "@origingame/engine";
+import { Image, Show, Text, View, t, useRead, useRecord, useResource } from "@origingame/engine/ui";
+import { InputGlyph, SafeFrame, VirtualJoystick } from "@origingame/engine/ui/controls";
+import { Embers } from "./pickups.ts";
 
 const HEART_SLOTS = [1, 2, 3, 4, 5] as const;
 
 /**
- * 0-FFI reactive 16-bit pixel platformer HUD:
- * - Zero blur, crisp pixel-grid borders (`corner-pixel`), generated pixel art portrait & heart/dash/shard icons.
- * - Uses FusionPixel12-Latin font loaded in `startUi`.
+ * The runner's HUD in crisp pixel panels: its portrait, hearts (its og.Health)
+ * and dash charge (its dash og.Ability), the embers gathered, the key hints,
+ * the use prompt while it focuses the lever, and the touch stick and buttons.
  */
 export function PlatformerHud() {
-  const runner = useRecord("hero", Runner);
-  const run = useResource(CavernRun);
+  const health = useRecord("hero", og.Health);
+  const dash = useRecord("0/dash", og.Ability);
+  const focus = useRecord("hero", og.Interactor);
+  const embers = useResource(Embers);
+  const touch = useRead((world) => og.input.device(world) === "touch");
 
-  const hp = () => runner()?.hp ?? HERO_TUNING.maxHp;
-  const maxHp = () => runner()?.maxHp ?? HERO_TUNING.maxHp;
-  const dashReady = () => (runner()?.dashCooldown ?? 0) === 0;
+  const hp = () => health()?.value ?? 5;
+  const maxHp = () => health()?.max ?? 5;
+  const dashReady = () => (dash()?.charges ?? 1) > 0;
   const lowHp = () => hp() <= 2;
 
   return (
@@ -64,7 +68,7 @@ export function PlatformerHud() {
       {/* Top-end: Ember Shard Counter */}
       <View
         cue="pop"
-        cueKey={run()?.shards ?? 0}
+        cueKey={embers()?.taken ?? 0}
         class="absolute top-4 end-5 flex-row items-center gap-x-2.5 bg-[#140e22]/96 border-2 border-t-[#ffe29a] border-l-[#ffe29a] border-b-[#8a4d16] border-r-[#8a4d16] corner-pixel rounded-xs px-3.5 py-2 shadow-[4px_4px_0_0_rgba(8,5,15,0.92)]"
       >
         <Image src="base/ui/icon-shard" class="w-6 h-6 object-contain pixelated" />
@@ -72,9 +76,28 @@ export function PlatformerHud() {
           {t("cavern.shards")}
         </Text>
         <Text class="text-base font-bold text-[#ffd26a] tabular-nums">
-          {`${run()?.shards ?? 0} / ${run()?.totalShards ?? 14}`}
+          {`${embers()?.taken ?? 0} / ${embers()?.total ?? 0}`}
         </Text>
       </View>
+
+      <Show when={(focus()?.focus ?? 0) !== 0}>
+        <View class="absolute bottom-20 self-center flex-row items-center gap-x-1.5 bg-[#140e22]/95 border-2 border-[#ffe29a] corner-pixel rounded-xs px-2.5 py-1">
+          <InputGlyph action="use" size="sm" variant="badge" capClass="font-sans rounded-none bg-[#23193b] border-[#8b7ab3] text-[#fff2d6]" />
+          <Text class="text-[11px] uppercase tracking-wider text-[#ffd26a]">{t("cavern.hint.lever")}</Text>
+        </View>
+      </Show>
+
+      {/* Touch: the run stick bottom-start, jump, dash and slash buttons bottom-end, once a finger has played. */}
+      <Show when={touch()}>
+        <View class="absolute bottom-6 start-6 pointer-events-auto">
+          <VirtualJoystick id="stick" action="move" size="md" floating label={t("cavern.hint.run")} />
+        </View>
+        <View class="absolute bottom-16 end-6 flex-row gap-x-3 pointer-events-auto">
+          <VirtualJoystick id="touch-slash" action="attack" kind="button" size="sm" label={t("cavern.hint.attack")} />
+          <VirtualJoystick id="touch-dash" action="dash" kind="button" size="sm" label={t("cavern.hint.dash")} />
+          <VirtualJoystick id="touch-jump" action="jump" kind="button" size="sm" label={t("cavern.hint.jump")} />
+        </View>
+      </Show>
 
       {/* Bottom-end: Crisp Pixel Key Hints (zero Gaussian shadow) */}
       <View class="absolute bottom-4 end-5 flex-row items-center gap-x-2">

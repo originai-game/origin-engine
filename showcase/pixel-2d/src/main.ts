@@ -1,42 +1,93 @@
+// Emberwood Cavern: the features, composed. Each file under src/ owns one
+// responsibility and exports what it adds to the game.
 import { og, type World } from "@origingame/engine";
-import { CavernFoes, CavernShards } from "./cavern.ts";
-import { buildCavernLevel, definePlatformerInputs } from "./level.ts";
-import { RunnerControl } from "./runner.ts";
-import { CavernRun, Runner } from "./state.ts";
+import { Guardian, GuardianLife, arenaFacts, startArena } from "./arena.ts";
+import { Beat, Soundtrack, audioFacts, startAudio } from "./audio.ts";
+import { CameraDirector, View, cameraFacts, startCamera } from "./camera.ts";
+import { Checkpoint, Shrine, checkpointFacts, startCheckpoint } from "./checkpoint.ts";
+import { Breakage, Rubble, destructionFacts, startDestruction } from "./destruction.ts";
+import { Foes, SlimeLife, foeFacts, startFoes } from "./foes.ts";
+import { Fx, PlayFx, fxFacts, startFx } from "./fx.ts";
+import { Sway, VineSway, hangingFacts, startHangings } from "./hangings.ts";
+import { JumpLog, SubmitInput, inputFacts, startInput } from "./input.ts";
+import { Lava, LavaBurns, lavaFacts, startLava } from "./lava.ts";
+import { LevelLog, LevelTiles, levelFacts, startLevel } from "./level.ts";
+import { LoadingDone, startLoading } from "./loading.ts";
+import { Embers, Gather, pickupFacts, startPickups } from "./pickups.ts";
+import { Platforms, Rides, platformFacts, startPlatforms } from "./platforms.ts";
+import { RunnerControl, runnerFacts } from "./runner.ts";
+import { restartWith } from "./restart.ts";
+import { JoinSeats, startSeats } from "./seats.ts";
 import { UiRouter, gameCommands, gameStates, mountUi, startUi } from "./ui.tsx";
 
-function platformerFacts(world: World) {
-  const hero = world.find("hero");
-  const t = hero !== null ? world.get(hero, og.Transform) : null;
-  const pc = hero !== null ? world.get(hero, og.PlatformerController) : null;
-  const r = hero !== null ? world.get(hero, Runner) : null;
-  const run = world.resource(CavernRun);
-  return {
-    tick: world.tick,
-    x: t?.ok ? Number(t.value.position.x.toFixed(2)) : 0,
-    y: t?.ok ? Number(t.value.position.y.toFixed(2)) : 0,
-    vx: pc?.ok ? Number(pc.value.velocity.x.toFixed(2)) : 0,
-    vy: pc?.ok ? Number(pc.value.velocity.y.toFixed(2)) : 0,
-    grounded: pc?.ok && pc.value.grounded ? 1 : 0,
-    hp: r?.ok ? r.value.hp : 0,
-    dashTicks: r?.ok ? r.value.dashTicks : 0,
-    shards: run.ok ? run.value.shards : 0,
-    totalShards: run.ok ? run.value.totalShards : 0,
-    cratesBroken: run.ok ? run.value.cratesBroken : 0,
-    foesDefeated: run.ok ? run.value.foesDefeated : 0,
-  };
+const resources = [Fx, JumpLog, LevelLog, Embers, Foes, Shrine, View, Guardian, Rubble, Lava, Sway, Rides, Beat];
+
+function start(world: World): void {
+  startFx(world);
+  startInput(world);
+  startLevel(world);
+  startPickups(world);
+  startSeats(world);
+  startFoes(world);
+  startArena(world);
+  startDestruction(world);
+  startLava(world);
+  startPlatforms(world);
+  startHangings(world);
+  startCheckpoint(world);
+  startAudio(world);
+  startCamera(world);
+  startUi(world);
+  startLoading(world);
 }
+
+const restart = restartWith(start, resources);
 
 export default og.game({
   states: gameStates,
-  resources: [CavernRun],
-  systems: [UiRouter, RunnerControl, CavernShards, CavernFoes],
-  commands: gameCommands,
-  start(world) {
-    definePlatformerInputs(world);
-    buildCavernLevel(world);
-    startUi(world);
-  },
-  ui: mountUi,
-  facts: platformerFacts,
+  resources,
+  systems: [
+    ...og.systems.abilities,
+    ...og.systems.interact,
+    ...og.systems.inventory,
+    UiRouter,
+    SubmitInput,
+    JoinSeats,
+    RunnerControl,
+    LevelTiles,
+    SlimeLife,
+    GuardianLife,
+    Breakage,
+    LavaBurns,
+    Platforms,
+    VineSway,
+    Gather,
+    Checkpoint,
+    PlayFx,
+    Soundtrack,
+    CameraDirector,
+    LoadingDone,
+    ...og.systems.cameras,
+    ...og.systems.viewportFit,
+  ],
+  commands: { ...gameCommands, menu: restart },
+  start,
+  ui: (world: World) => mountUi(world, restart),
+  facts: (world: World) => ({
+    tick: world.tick,
+    ...runnerFacts(world),
+    ...inputFacts(world),
+    ...levelFacts(world),
+    ...pickupFacts(world),
+    ...foeFacts(world),
+    ...arenaFacts(world),
+    ...destructionFacts(world),
+    ...lavaFacts(world),
+    ...platformFacts(world),
+    ...hangingFacts(world),
+    ...checkpointFacts(world),
+    ...audioFacts(world),
+    ...cameraFacts(world),
+    ...fxFacts(world),
+  }),
 });

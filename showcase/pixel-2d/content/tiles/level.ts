@@ -5,13 +5,14 @@ import { file, ref } from "@origingame/engine/author";
 // game places that corner at y 22, so row r's top edge is at y 22 - r.
 //
 // Left to right: the meadow (a mound to hop), the bramble pit under a
-// one-way bridge, a field with slimes, the ruins' stone step and ledge, a dip,
-// the shrine (the checkpoint) and the guardian's arena, walled in by stone.
+// one-way bridge, a field with slimes, the ruins' stone step and ledge, the
+// lava pool, the shrine (the checkpoint), the rubble heap and the guardian's
+// arena, walled in by stone with its door at the foot of the wall.
 //
 // Earth and stone are bitmask16 terrain layers (cells 1 filled, 0 empty);
 // the tile set picks each cell's edge tile. The bridge is a layer of its
 // own on collision layer 2, which the hero's controller treats as one-way.
-// The objects are the game's spawn points (src/main.ts), at the surface
+// The objects are the game's spawn points (src/level.ts), at the surface
 // they stand on: x the cell's centre, y the cell's top (y up, negative).
 const W = 150;
 const H = 22;
@@ -30,7 +31,7 @@ const surface = (x: number): number => {
   if (x < 34) return 17;
   if (x < 46) return 20; // the pit floor
   if (x < 87) return 17;
-  if (x < 97) return 18;
+  if (x < 97) return 20; // the lava pool's floor
   if (x < 141) return 17;
   return 5;
 };
@@ -64,13 +65,13 @@ const objects: Obj[] = [
   // Slimes and how far each patrols either way.
   { name: "slime-1", kind: "slime", x: 54, row: 17, properties: { range: "5" } },
   { name: "slime-2", kind: "slime", x: 62, row: 17, properties: { range: "2.5" } },
-  { name: "slime-3", kind: "slime", x: 92, row: 18, properties: { range: "3.5" } },
+  { name: "slime-3", kind: "slime", x: 77, row: 11, properties: { range: "2.5" } },
   // Embers to collect, a metre over the surface (on the ledges, over them).
   ...[10, 14, 18, 26, 28, 37, 40, 43, 50, 58].map((x, i) => ({ name: `ember-${i}`, kind: "ember", x, row: surface(x) - 1 })),
   { name: "ember-10", kind: "ember", x: 68.5, row: 13 },
   { name: "ember-11", kind: "ember", x: 77, row: 10 },
   { name: "ember-12", kind: "ember", x: 79, row: 10 },
-  { name: "ember-13", kind: "ember", x: 91, row: 17 },
+  { name: "ember-13", kind: "ember", x: 91, row: 15 },
   // Wisps: glowing moths drifting about these points.
   { name: "wisp-1", kind: "wisp", x: 20, row: 12 },
   { name: "wisp-2", kind: "wisp", x: 41, row: 14 },
@@ -86,9 +87,14 @@ const objects: Obj[] = [
   ...([
     ["signpost", 4], ["grass", 8], ["flower-bush", 16], ["stump", 21], ["grass", 25], ["redcaps", 28], ["ferns", 31],
     ["rocks", 47], ["grass", 52], ["glowcaps", 57], ["boulder", 60.5], ["ferns", 64], ["grass", 73],
-    ["crate", 85.5], ["crate", 86.5], ["log", 89], ["glowcaps", 95], ["ferns", 97], ["grass", 104],
+    ["crate", 85.5], ["glowcaps", 98], ["ferns", 97.5], ["grass", 103],
     ["rocks", 108], ["fence", 110.5], ["grass", 118], ["redcaps", 122], ["flower-bush", 133], ["ferns", 139],
   ] as const).map(([prop, x], i) => ({ name: `prop-${i}`, kind: "prop", x, row: surface(Math.floor(x)), properties: { prop } })),
+  // The bridge's planks, each a cell of the bridge layer and its tile, which crumble under a runner.
+  ...Array.from({ length: 12 }, (_, i) => 34 + i).map((x) => ({
+    name: `plank-${x}`, kind: "plank", x: x + 0.5, row: 17,
+    properties: { x: String(x), y: "17", tile: String(bridge[at(x, 17)]! - 1) },
+  })),
   // Ruin pillars on the stone.
   { name: "pillar-1", kind: "prop", x: 67, row: 14, properties: { prop: "pillar" } },
   { name: "pillar-2", kind: "prop", x: 79.5, row: 11, properties: { prop: "pillar" } },
