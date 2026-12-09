@@ -24,10 +24,6 @@ impl crate::RenderScene {
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add("overlay", crate::overlay::overlay_source());
     add("ui paint", crate::ui::paint::source());
-    add(
-        "ui paint (vertex storage)",
-        crate::ui::paint::source_with(true),
-    );
     add("ui bloom", crate::ui::paint::bloom_source());
     add("ui filter", crate::ui::filter::source());
     // The materials a paint group draws through: the built-in ones and a
@@ -37,4 +33,14 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
         "ui material (duotone)",
         ui_material_module_source(&example_ui_material()),
     );
+}
+
+/// The paint module compiled only when [`crate::Caps::VERTEX_STORAGE`] is
+/// present: its vertex stage reads the quads from their storage buffer.
+pub(crate) fn vertex_storage_shader_sources(out: &mut Vec<crate::ShaderSource>) {
+    out.push(crate::ShaderSource::with_caps(
+        "ui paint (vertex storage)",
+        crate::ui::paint::source_with(true),
+        crate::Caps::VERTEX_STORAGE,
+    ));
 }

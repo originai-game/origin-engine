@@ -38,6 +38,7 @@ pub fn shader_sources() -> Vec<ShaderSource> {
     crate::systems::crowd::subgroup_shader_sources(&mut out);
     crate::systems::cover::vertex_storage_shader_sources(&mut out);
     crate::systems::terrain::vertex_storage_shader_sources(&mut out);
+    crate::systems::ui::vertex_storage_shader_sources(&mut out);
     shaders::with_variants(out)
 }
 
