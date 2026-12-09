@@ -549,6 +549,14 @@ fn an_instanced_collider_stands_its_shape_at_each_instance_of_its_kind() {
     w.step().unwrap();
     assert_eq!(top(&w, 0.0), None);
     assert!(top(&w, 5.0).is_some());
+    // The last trunk felled: the collider stands nothing, and the world
+    // steps on; a trunk planted again stands.
+    p.set_instances(900, vec![rock]).unwrap();
+    w.step().unwrap();
+    assert_eq!(top(&w, 5.0), None);
+    p.set_instances(900, vec![trunk(5.0, 0.0, 1.0)]).unwrap();
+    w.step().unwrap();
+    assert!(top(&w, 5.0).is_some());
     p.set_instances(900, vec![trunk(0.0, 0.0, 1.0), trunk(10.0, 0.0, 2.0), rock])
         .unwrap();
     w.restore(&saved).unwrap();

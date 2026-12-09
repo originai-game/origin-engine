@@ -167,13 +167,9 @@ fn instanced(c: &Collider, scale: Vec3, shared: &mut Shared) -> Result<rp::Share
         ));
     }
     if parts.is_empty() {
-        return Err(Error::new(
-            ErrorKind::Invalid,
-            format!(
-                "og.Collider.instances {} holds no instance of kind {}",
-                c.instances, c.instance_kind
-            ),
-        ));
+        // None of its kind in the set (the last tree of a chunk felled): a
+        // shape that holds nothing, until the set holds one again.
+        return Ok(rp::SharedShape::polyline(Vec::new(), Some(Vec::new())));
     }
     Ok(rp::SharedShape::compound(parts))
 }
