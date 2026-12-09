@@ -117,7 +117,8 @@ fn cut(d: &mut TerrainData, c: Vec2, radius: f32, falloff: f32, strength: f32, h
             touched += 1;
         }
     }
-    d.holes = holes.contains(&1).then(|| holes.into());
+    // Any non-zero byte cuts its cell (og.terrain.setHoles takes them all).
+    d.holes = holes.iter().any(|b| *b != 0).then(|| holes.into());
     touched
 }
 

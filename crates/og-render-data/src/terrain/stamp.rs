@@ -161,7 +161,7 @@ pub fn apply(
                 covered += 1;
             }
         }
-        d.holes = holes.contains(&1).then(|| holes.into());
+        d.holes = holes.iter().any(|b| *b != 0).then(|| holes.into());
     } else {
         let heights = std::sync::Arc::make_mut(&mut d.heights);
         for (i, v) in values.iter().enumerate() {

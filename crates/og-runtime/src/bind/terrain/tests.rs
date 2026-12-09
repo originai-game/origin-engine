@@ -97,6 +97,20 @@ fn a_hole_map_is_world_state_a_restore_replays() {
     let filled = og_terrain_set_holes(world, t.data as f64, &holes(&[])).unwrap();
     assert_eq!(filled.samples, 1);
     assert!(!hole(world, t.data, -3.0, -3.0));
+
+    // Any byte but 0 cuts its cell, and a brush elsewhere leaves it cut.
+    let mut map = vec![0u8; 16];
+    map[0] = 255;
+    og_terrain_set_holes(world, t.data as f64, &wire(json!(map))).unwrap();
+    assert!(hole(world, t.data, -3.0, -3.0));
+    let brush = json!({
+        "mode": "fill",
+        "center": { "x": 3, "y": 0, "z": 3 },
+        "radius": 1,
+        "strength": 1,
+    });
+    og_terrain_edit(world, t.data as f64, Some(&wire(brush))).unwrap();
+    assert!(hole(world, t.data, -3.0, -3.0));
 }
 
 #[test]
