@@ -350,8 +350,9 @@ impl Planter {
 
     /// Plants one frame, `dt` s after the last: `pose` (local transforms of
     /// `skeleton`), placed in the world by `root` (model space to world,
-    /// uniform scale), with the frame's four `contacts`. Given the height
-    /// of the `ground` under the character, a foot is put down onto it (its
+    /// uniform scale), with the frame's four `contacts`. A foot touching
+    /// down is planted under where it was drawn the frame before. Given the
+    /// height of the `ground` under the character, a foot is put down onto it (its
     /// ankle no higher than its leg's rest height over it), a foot let go
     /// on the ground steps to its generated path, lifted, and a planted
     /// foot left [`STRETCH`] behind its generated path steps there.
@@ -469,7 +470,12 @@ impl Planter {
                     }
                     lifted
                 } else {
-                    let at = *plant.anchor.get_or_insert_with(|| put_down(generated));
+                    // A foot touching down is planted under where it was
+                    // drawn the frame before: one the pose still carries
+                    // on as it lands never moves across the ground.
+                    let at = *plant.anchor.get_or_insert_with(|| {
+                        put_down(drawn.map_or(generated, |d| GVec3::new(d.x, generated.y, d.z)))
+                    });
                     plant.last = at;
                     at
                 }

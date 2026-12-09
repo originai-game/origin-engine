@@ -4,5 +4,6 @@ use wgpu as gpu_wgpu;
 #[path = "../../../../tests/gpu.rs"]
 mod gpu_tests;
 
+mod feet;
 mod gpu;
 mod shaders;
