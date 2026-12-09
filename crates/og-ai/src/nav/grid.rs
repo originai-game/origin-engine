@@ -84,6 +84,7 @@ pub struct Scratch {
     stamp: Vec<u32>,
     closed: Vec<u32>,
     epoch: u32,
+    open: BinaryHeap<Reverse<(u64, u64, u32, u32)>>,
 }
 
 impl Scratch {
@@ -101,6 +102,7 @@ impl Scratch {
             self.closed.iter_mut().for_each(|s| *s = 0);
             self.epoch = 1;
         }
+        self.open.clear();
     }
     fn seen(&self, i: usize) -> bool {
         self.stamp[i] == self.epoch
@@ -359,7 +361,7 @@ impl Grid {
         let si = self.index(start.0, start.1);
         let gi = self.index(goal.0, goal.1);
         // (f, h, seq, node): the smallest f, then the smallest h, then the oldest.
-        let mut open: BinaryHeap<Reverse<(u64, u64, u32, u32)>> = BinaryHeap::new();
+        let mut open = std::mem::take(&mut scratch.open);
         let mut seq = 0u32;
         scratch.stamp[si] = scratch.epoch;
         scratch.g[si] = 0;
@@ -376,6 +378,7 @@ impl Grid {
             scratch.closed[ni] = scratch.epoch;
             expanded += 1;
             if ni == gi {
+                scratch.open = open;
                 return Some(self.trace(scratch, si, gi, expanded, algorithm));
             }
             let x = (ni % self.width as usize) as i32;
@@ -422,6 +425,7 @@ impl Grid {
                 }
             }
         }
+        scratch.open = open;
         None
     }
 

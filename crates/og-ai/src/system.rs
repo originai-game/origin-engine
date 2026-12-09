@@ -533,13 +533,16 @@ fn run(
             });
         }
     }
+    let mut perceptions: Vec<Option<Perception>> = Vec::with_capacity(agents.len());
     let mut max_sight = 0.0f32;
     for &e in &agents {
-        if let Ok(p) = ctx.get::<Perception>(e)
+        let p = ctx.try_get::<Perception>(e)?;
+        if let Some(p) = p
             && p.sight.is_finite()
         {
             max_sight = max_sight.max(p.sight);
         }
+        perceptions.push(p);
     }
     let cell_size = max_sight.clamp(8.0, 64.0);
     let mut target_grid: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
@@ -602,13 +605,15 @@ fn run(
         });
     }
     let behaviours = lock(&sys.behaviours);
-    for &e in &agents {
+    for (ai_idx, &e) in agents.iter().enumerate() {
         let key = e.to_bits();
         let xf = ctx.get::<Transform>(e)?;
         let pos = world_position(ctx, e);
-        let nav = ctx.get::<crate::nav::NavAgent>(e).ok();
+        let nav = ctx.try_get::<crate::nav::NavAgent>(e)?;
         // 1. Perception (spatial hash grid over world-space perceivables).
-        if let Ok(mut p) = ctx.get::<Perception>(e) {
+        let mut perception = perceptions[ai_idx];
+        if let Some(mut p) = perception {
+            let orig_p = p;
             let eye = pos + Vec3::Y * p.eye_height;
             let moving = nav
                 .map(|a| plane.to_plane(a.velocity))
@@ -745,7 +750,10 @@ fn run(
                     .get(&key)
                     .map_or(NEVER, |t| (tick - t) as f32 / rate)
             };
-            ctx.set(e, p)?;
+            if p != orig_p {
+                ctx.set(e, p)?;
+            }
+            perception = Some(p);
         }
         // 2. Thinking.
         let mut agent = ctx.get::<AiAgent>(e)?;
@@ -766,7 +774,6 @@ fn run(
         if (tick % every) != (splitmix64(key) % every) {
             continue;
         }
-        let perception = ctx.get::<Perception>(e).ok();
         let mut mem = st.mems.remove(&key).unwrap_or_default();
         let origin = st.origin;
         let mut interrupted: Vec<(u32, String)> = Vec::new();
@@ -809,13 +816,15 @@ fn run(
         let elapsed = (tick - mem.state_since) as f64 / rate as f64;
         let resolve = |k: &str, mem: &AgentMem| -> Option<Value> {
             let p = perception;
-            let target_pos = p.and_then(|p| {
-                if p.target != 0 {
-                    locate(p.target).filter(|_| p.sees).or(Some(p.last_seen))
-                } else {
-                    None
-                }
-            });
+            let lazy_target_pos = || {
+                p.and_then(|p| {
+                    if p.target != 0 {
+                        locate(p.target).filter(|_| p.sees).or(Some(p.last_seen))
+                    } else {
+                        None
+                    }
+                })
+            };
             match k {
                 "self" => Some(Value::Entity(key)),
                 "position" => Some(Value::Vec(pos)),
@@ -827,9 +836,9 @@ fn run(
                 }),
                 "topThreat" => Some(Value::Entity(top_threat.map_or(0, |t| t.entity))),
                 "topThreatScore" => Some(Value::Num(top_threat.map_or(0.0, |t| t.threat as f64))),
-                "targetPosition" => Some(Value::Vec(target_pos.unwrap_or(pos))),
+                "targetPosition" => Some(Value::Vec(lazy_target_pos().unwrap_or(pos))),
                 "targetDistance" => Some(Value::Num(
-                    target_pos.map_or(NEVER as f64, |t| t.distance(pos) as f64),
+                    lazy_target_pos().map_or(NEVER as f64, |t| t.distance(pos) as f64),
                 )),
                 "lastSeen" => Some(Value::Vec(p.map_or(pos, |p| p.last_seen))),
                 "sinceSeen" => Some(Value::Num(p.map_or(NEVER, |p| p.since_seen) as f64)),

@@ -55,6 +55,12 @@ pub(crate) struct PointWorld<'a> {
 pub(crate) struct Near<'a> {
     world: &'a PointWorld<'a>,
 }
+#[derive(Default)]
+pub(crate) struct PointScratch {
+    near: Vec<rp::ColliderHandle>,
+    contacts: Vec<PointContact>,
+    reactions: Vec<Reaction>,
+}
 #[derive(Clone, Copy)]
 pub(crate) struct PointContact {
     pub normal: Vec3,
@@ -68,47 +74,75 @@ impl<'a> Near<'a> {
     pub fn new(world: &'a PointWorld<'a>) -> Self {
         Self { world }
     }
-    /// Whether a particle `radius` round at `p` stands clear of every
-    /// solid: in none and touching none.
-    pub fn clear(&self, p: Vec3, radius: f32) -> bool {
-        self.manifold(p, radius).iter().all(|c| c.depth <= 0.0)
-    }
-
-    pub fn manifold(&self, p: Vec3, radius: f32) -> Vec<PointContact> {
+    #[inline]
+    fn query_pipeline(&self) -> rp::QueryPipeline<'a> {
         let w = self.world.world;
-        let pipeline = w.broad_phase.as_query_pipeline(
+        w.broad_phase.as_query_pipeline(
             w.narrow_phase.query_dispatcher(),
             &w.bodies,
             &w.colliders,
             rp::QueryFilter::default().exclude_sensors(),
-        );
+        )
+    }
+    /// Whether a particle `radius` round at `p` stands clear of every
+    /// solid: in none and touching none.
+    pub fn clear(&self, p: Vec3, radius: f32) -> bool {
+        let pipeline = self.query_pipeline();
+        let mut scratch = PointScratch::default();
+        self.manifold_into(&pipeline, p, radius, &mut scratch);
+        scratch.contacts.iter().all(|c| c.depth <= 0.0)
+    }
+
+    #[cfg(test)]
+    pub fn manifold(&self, p: Vec3, radius: f32) -> Vec<PointContact> {
+        let pipeline = self.query_pipeline();
+        let mut scratch = PointScratch::default();
+        self.manifold_into(&pipeline, p, radius, &mut scratch);
+        scratch.contacts
+    }
+
+    fn manifold_into(
+        &self,
+        pipeline: &rp::QueryPipeline<'_>,
+        p: Vec3,
+        radius: f32,
+        scratch: &mut PointScratch,
+    ) {
+        let w = self.world.world;
         // Query the predicted point, not a tick-old particle bound. There
         // is deliberately no speed cap that could make old bounds safe.
         let bounds = rp::Aabb::new(
             v(flat(p) - Vec3::splat(radius + 1e-6)),
             v(flat(p) + Vec3::splat(radius + 1e-6)),
         );
-        let mut near: Vec<_> = pipeline
-            .intersect_aabb_conservative(bounds)
-            .filter(|(_, c)| c.collision_groups().memberships.bits() != 0)
-            .map(|(h, _)| h)
-            .collect();
-        near.sort_by_key(|&h| {
-            let c = &w.colliders[h];
-            let index = c
-                .parent()
-                .and_then(|b| w.bodies[b].colliders().iter().position(|&x| x == h))
-                .unwrap_or(0);
-            let pos = unv(c.position().translation).to_array().map(f32::to_bits);
-            (
-                c.user_data as u64,
-                index,
-                c.shape().shape_type() as u32,
-                pos,
-            )
-        });
-        let mut contacts = Vec::new();
-        for h in near {
+        scratch.near.clear();
+        scratch.contacts.clear();
+        for (h, c) in pipeline.intersect_aabb_conservative(bounds) {
+            if c.collision_groups().memberships.bits() != 0 {
+                scratch.near.push(h);
+            }
+        }
+        if scratch.near.is_empty() {
+            return;
+        }
+        if scratch.near.len() > 1 {
+            scratch.near.sort_by_key(|&h| {
+                let c = &w.colliders[h];
+                let index = c
+                    .parent()
+                    .and_then(|b| w.bodies[b].colliders().iter().position(|&x| x == h))
+                    .unwrap_or(0);
+                let pos = unv(c.position().translation).to_array().map(f32::to_bits);
+                (
+                    c.user_data as u64,
+                    index,
+                    c.shape().shape_type() as u32,
+                    pos,
+                )
+            });
+        }
+        for i in 0..scratch.near.len() {
+            let h = scratch.near[i];
             let c = &w.colliders[h];
             self.project_shape(
                 c.shape(),
@@ -118,10 +152,61 @@ impl<'a> Near<'a> {
                 &bounds,
                 c.parent(),
                 c.user_data as u64,
-                &mut contacts,
+                &mut scratch.contacts,
             );
         }
-        contacts
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn collide_point_with_scratch(
+        &self,
+        pipeline: &rp::QueryPipeline<'_>,
+        p: &mut Vec3,
+        velocity: &mut Vec3,
+        radius: f32,
+        friction: f32,
+        mass: f32,
+        scratch: &mut PointScratch,
+    ) {
+        if radius <= 0.0 {
+            return;
+        }
+        // Re-query after each projection to retain every wall in a corner.
+        for _ in 0..4 {
+            self.manifold_into(pipeline, *p, radius, scratch);
+            if scratch.contacts.is_empty() {
+                break;
+            }
+            let mut projected = false;
+            for i in 0..scratch.contacts.len() {
+                let c = scratch.contacts[i];
+                if c.depth > 0.0 {
+                    *p += c.normal * c.depth;
+                    projected = true;
+                }
+                let relative = *velocity - c.velocity;
+                let along = relative.dot(c.normal);
+                let next = c.velocity
+                    + c.normal * along.max(0.0)
+                    + (relative - c.normal * along) * (1.0 - friction);
+                if mass > 0.0
+                    && let Some(body) = c.body
+                    && self.world.world.bodies[body].is_dynamic()
+                {
+                    scratch.reactions.push(Reaction {
+                        entity: c.entity,
+                        body,
+                        point: c.point,
+                        impulse: (*velocity - next) * mass,
+                        displacement: Vec3::ZERO,
+                    });
+                }
+                *velocity = next;
+            }
+            if !projected {
+                break;
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -217,7 +302,15 @@ fn polyline_inside(shape: &dyn rp::Shape, pose: &rp::Pose, p: Vec3) -> bool {
         return false;
     };
     let p = pose.inverse_transform_point(v(p));
-    let mut degree = vec![0usize; line.vertices().len()];
+    let n = line.vertices().len();
+    let mut stack_deg = [0usize; 64];
+    let mut heap_deg = Vec::new();
+    let degree: &mut [usize] = if n <= stack_deg.len() {
+        &mut stack_deg[..n]
+    } else {
+        heap_deg.resize(n, 0);
+        &mut heap_deg
+    };
     let mut winding = 0i32;
     for &[a, b] in line.indices() {
         degree[a as usize] += 1;
@@ -296,49 +389,65 @@ impl Solids for Near<'_> {
         if radius <= 0.0 {
             return;
         }
-        // Re-query after each projection to retain every wall in a corner.
-        for _ in 0..4 {
-            let contacts = self.manifold(*p, radius);
-            let mut projected = false;
-            for c in contacts {
-                if c.depth > 0.0 {
-                    *p += c.normal * c.depth;
-                    projected = true;
-                }
-                let relative = *velocity - c.velocity;
-                let along = relative.dot(c.normal);
-                let next = c.velocity
-                    + c.normal * along.max(0.0)
-                    + (relative - c.normal * along) * (1.0 - friction);
-                if mass > 0.0
-                    && let Some(body) = c.body
-                    && self.world.world.bodies[body].is_dynamic()
-                {
-                    self.world
-                        .reactions
-                        .lock()
-                        .expect("reaction lock")
-                        .push(Reaction {
-                            entity: c.entity,
-                            body,
-                            point: c.point,
-                            impulse: (*velocity - next) * mass,
-                            displacement: Vec3::ZERO,
-                        });
-                }
-                *velocity = next;
-            }
-            if !projected {
-                break;
-            }
+        let pipeline = self.query_pipeline();
+        let mut scratch = PointScratch::default();
+        self.collide_point_with_scratch(
+            &pipeline,
+            p,
+            velocity,
+            radius,
+            friction,
+            mass,
+            &mut scratch,
+        );
+        if !scratch.reactions.is_empty() {
+            self.world
+                .reactions
+                .lock()
+                .expect("reaction lock")
+                .extend(scratch.reactions);
+        }
+    }
+    fn collide_points_batch(
+        &self,
+        positions: &mut [Vec3],
+        velocities: &mut [Vec3],
+        radii: &[f32],
+        masses: &[f32],
+        friction: f32,
+        _dt: f32,
+    ) {
+        let pipeline = self.query_pipeline();
+        let mut scratch = PointScratch::default();
+        for i in 0..positions.len() {
+            self.collide_point_with_scratch(
+                &pipeline,
+                &mut positions[i],
+                &mut velocities[i],
+                radii[i],
+                friction,
+                masses[i],
+                &mut scratch,
+            );
+        }
+        if !scratch.reactions.is_empty() {
+            self.world
+                .reactions
+                .lock()
+                .expect("reaction lock")
+                .extend(scratch.reactions);
         }
     }
     fn push_out(&self, p: Vec3, radius: f32) -> Option<(Vec3, Vec3)> {
+        let pipeline = self.query_pipeline();
         let mut at = p;
         let mut normal = Vec3::ZERO;
+        let mut scratch = PointScratch::default();
         for _ in 0..4 {
+            self.manifold_into(&pipeline, at, radius, &mut scratch);
             let mut moved = false;
-            for c in self.manifold(at, radius) {
+            for i in 0..scratch.contacts.len() {
+                let c = scratch.contacts[i];
                 if c.depth > 0.0 {
                     at += c.normal * c.depth;
                     normal += c.normal;

@@ -40,6 +40,25 @@ pub struct QuantizedKeys {
     pub words: Vec<u16>,
     /// Per lane `min` and `extent`; empty for a rotation.
     pub range: Vec<f32>,
+    /// Constant positive frame spacing when `frames[k] == k * step` for all `k`.
+    uniform_step: Option<u16>,
+}
+
+impl QuantizedKeys {
+    pub fn new(frames: Vec<u16>, words: Vec<u16>, range: Vec<f32>) -> Self {
+        let uniform_step = if frames.len() >= 2 && frames[0] == 0 {
+            let step = frames[1].saturating_sub(frames[0]);
+            (step > 0 && frames.windows(2).all(|w| w[1].wrapping_sub(w[0]) == step)).then_some(step)
+        } else {
+            None
+        };
+        Self {
+            frames,
+            words,
+            range,
+            uniform_step,
+        }
+    }
 }
 
 impl Default for Samples {
@@ -80,6 +99,20 @@ impl QuantizedKeys {
     fn locate(&self, i: usize) -> KeyPos {
         if self.frames.is_empty() {
             return KeyPos::On(i);
+        }
+        if let Some(step) = self.uniform_step {
+            let step = usize::from(step);
+            let last = usize::from(self.frames[self.frames.len() - 1]);
+            if i >= last {
+                return KeyPos::On(self.frames.len() - 1);
+            }
+            let k = i / step;
+            let rem = i - k * step;
+            return if rem == 0 {
+                KeyPos::On(k)
+            } else {
+                KeyPos::Between(k, rem as f32 / step as f32)
+            };
         }
         let i16 = i.min(usize::from(u16::MAX)) as u16;
         match self.frames.binary_search(&i16) {

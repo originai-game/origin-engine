@@ -34,7 +34,7 @@ const FORWARD: [[i32; 3]; 14] = [
 /// Complete, index-sorted particle neighbourhoods in flat CSR layout:
 /// particle `i`'s neighbours are `adj[offsets[i]..offsets[i + 1]]`, sorted
 /// ascending so per-particle reductions are independent of lane scheduling.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Neighbours {
     pub offsets: Vec<u32>,
     pub adj: Vec<u32>,
@@ -48,6 +48,7 @@ impl Neighbours {
 }
 
 /// Reusable working buffers for spatial-hash pair search and CSR transpose.
+#[derive(Debug)]
 pub(crate) struct PairsScratch<V> {
     cells: Vec<[i32; 3]>,
     first: Vec<u32>,
@@ -172,10 +173,32 @@ impl Pairs {
                 scratch.fill[j as usize] += 1;
             }
         }
-        for i in 0..n {
-            let start = out.offsets[i] as usize;
-            let end = out.offsets[i + 1] as usize;
-            out.adj[start..end].sort_unstable();
+        let ranges = crate::lanes::ranges(n, V::grain());
+        if ranges.len() <= 1 {
+            for i in 0..n {
+                let start = out.offsets[i] as usize;
+                let end = out.offsets[i + 1] as usize;
+                out.adj[start..end].sort_unstable();
+            }
+        } else {
+            let offsets = &out.offsets;
+            let mut rest = out.adj.as_mut_slice();
+            let mut chunks: Vec<(std::ops::Range<usize>, &mut [u32])> =
+                Vec::with_capacity(ranges.len());
+            for r in ranges {
+                let len = offsets[r.end] as usize - offsets[r.start] as usize;
+                let (head, tail) = rest.split_at_mut(len);
+                rest = tail;
+                chunks.push((r, head));
+            }
+            og_lanes::for_each_mut(og_lanes::Site::Physics, &mut chunks, 1, |(r, slice)| {
+                let base = offsets[r.start] as usize;
+                for i in r.clone() {
+                    let s = offsets[i] as usize - base;
+                    let e = offsets[i + 1] as usize - base;
+                    slice[s..e].sort_unstable();
+                }
+            });
         }
     }
 }

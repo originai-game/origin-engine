@@ -187,16 +187,33 @@ impl AudioRtTelemetry {
     }
 }
 
+/// Heap-backed buffers retired by the RT audio thread and returned to the
+/// simulation thread for deallocation so the RT callback performs 0 `dealloc`s.
+#[allow(dead_code)]
+pub(crate) enum RtGarbage {
+    Commands(Vec<crate::command::Command>),
+    Live(Vec<u32>),
+    Decode(DecodeResponse),
+}
+
 /// Simulation-thread endpoint for pushing [`TickPacket`]s to the RT audio thread.
 pub struct AudioSimTx {
     sim_to_rt: Producer<TickPacket>,
+    rt_garbage_rx: Consumer<RtGarbage>,
     telemetry: Arc<AudioRtTelemetry>,
 }
 
 impl AudioSimTx {
+    /// Drops heap buffers retired by the RT thread back on the simulation thread.
+    #[inline]
+    pub fn drain_garbage(&mut self) {
+        while self.rt_garbage_rx.pop().is_ok() {}
+    }
+
     /// Attempts to enqueue `packet` without blocking or allocating.
     #[inline]
     pub fn try_push(&mut self, packet: TickPacket) -> Result<(), TickPacket> {
+        self.drain_garbage();
         match self.sim_to_rt.push(packet) {
             Ok(()) => Ok(()),
             Err(PushError::Full(packet)) => {
@@ -216,6 +233,7 @@ pub struct AudioRtEndpoints {
     pub(crate) sim_to_rt: Consumer<TickPacket>,
     pub(crate) rt_to_decode: Producer<DecodeRequest>,
     pub(crate) decode_to_rt: Consumer<DecodeResponse>,
+    pub(crate) rt_to_sim_garbage: Producer<RtGarbage>,
     pub telemetry: Arc<AudioRtTelemetry>,
 }
 
@@ -243,16 +261,19 @@ impl AudioRtBus {
         let (sim_tx, sim_rx) = RingBuffer::new(RT_RING_CAPACITY);
         let (dec_req_tx, dec_req_rx) = RingBuffer::new(RT_RING_CAPACITY);
         let (dec_res_tx, dec_res_rx) = RingBuffer::new(RT_RING_CAPACITY);
+        let (garb_tx, garb_rx) = RingBuffer::new(RT_RING_CAPACITY * 4);
         let telemetry = Arc::new(AudioRtTelemetry::new(stats));
         (
             AudioSimTx {
                 sim_to_rt: sim_tx,
+                rt_garbage_rx: garb_rx,
                 telemetry: telemetry.clone(),
             },
             AudioRtEndpoints {
                 sim_to_rt: sim_rx,
                 rt_to_decode: dec_req_tx,
                 decode_to_rt: dec_res_rx,
+                rt_to_sim_garbage: garb_tx,
                 telemetry: telemetry.clone(),
             },
             AudioDecodeEndpoints {

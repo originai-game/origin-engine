@@ -82,6 +82,20 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
     }
     let started = stats::now_ms();
     let mut laps = stats::Laps::start();
+    let synced_statics: Option<Vec<gather::StaticRun>> = {
+        let s = lock(shared);
+        if s.stale_meshes.is_empty() && s.field_edits.is_empty() {
+            match settings.profile {
+                #[cfg(feature = "dim3")]
+                PROFILE_3D => s.sim3.as_deref().map(|sim| lock(sim).static_runs.clone()),
+                #[cfg(feature = "dim2")]
+                PROFILE_2D => s.sim2.as_deref().map(|sim| lock(sim).static_runs.clone()),
+                _ => None,
+            }
+        } else {
+            None
+        }
+    };
     let mut scene: Scene = ctx.with_parent_frames(|frames| {
         gather::gather(
             &|i| ctx.query(i),
@@ -89,6 +103,7 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
             ids,
             &mut ids.kept(),
             frames,
+            synced_statics.as_deref(),
         )
     })??;
     // The world's clock as the sea's (og.physics.waterHeight's, the renderer's): its tick over its rate.

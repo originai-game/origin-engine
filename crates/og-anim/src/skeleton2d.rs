@@ -298,22 +298,30 @@ fn run(ctx: &mut SystemContext<'_>, shared: &Mutex<Shared>) -> Result<()> {
     let mut events = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     let mut driven_seen = std::collections::BTreeSet::new();
+    let mut resolved: Vec<(Entity, Skeleton2D, Arc<Rig2dAsset>)> =
+        Vec::with_capacity(skeletons.len());
     for &e in &skeletons {
         let key = e.to_bits();
         let mut s: Skeleton2D = ctx.get(e)?;
+        let orig_s = s;
         let Some(rig) = sh.rigs.get(&s.rig).cloned() else {
             continue;
         };
         if graphed.contains(&key) {
             let mut comp: AnimationGraph = ctx.get(e)?;
+            let orig_comp = comp;
             if let Some(graph) = sh.graphs.get(&comp.asset).cloned() {
                 seen.insert(key);
                 driven_seen.insert(key);
                 let gdt = ctx.group_dt(groups.as_ref(), e, dt);
                 let m = sh.driven.entry(key).or_default();
                 drive(key, &mut s, &mut comp, m, &graph, &rig, gdt, &mut events);
-                ctx.set(e, comp)?;
-                ctx.set(e, s)?;
+                if comp != orig_comp {
+                    ctx.set(e, comp)?;
+                }
+                if s != orig_s {
+                    ctx.set(e, s)?;
+                }
                 sh.playback.insert(
                     key,
                     Playback {
@@ -322,10 +330,12 @@ fn run(ctx: &mut SystemContext<'_>, shared: &Mutex<Shared>) -> Result<()> {
                         time: s.time,
                     },
                 );
+                resolved.push((e, s, rig));
                 continue;
             }
         }
         let Some(clip) = rig.clips.get(s.clip as usize) else {
+            resolved.push((e, s, rig));
             continue;
         };
         seen.insert(key);
@@ -437,7 +447,9 @@ fn run(ctx: &mut SystemContext<'_>, shared: &Mutex<Shared>) -> Result<()> {
                 }
             }
         }
-        ctx.set(e, s)?;
+        if s != orig_s {
+            ctx.set(e, s)?;
+        }
         sh.playback.insert(
             key,
             Playback {
@@ -446,6 +458,7 @@ fn run(ctx: &mut SystemContext<'_>, shared: &Mutex<Shared>) -> Result<()> {
                 time: s.time,
             },
         );
+        resolved.push((e, s, rig));
     }
     sh.playback.retain(|k, _| seen.contains(k));
     sh.driven.retain(|k, _| driven_seen.contains(k));
@@ -457,18 +470,14 @@ fn run(ctx: &mut SystemContext<'_>, shared: &Mutex<Shared>) -> Result<()> {
         by_skeleton.entry(t.skeleton).or_default().push((e, t));
     }
     let mut boxes = IdMap::new();
-    for e in skeletons {
+    for (e, s, rig) in resolved {
         let key = e.to_bits();
         let list = by_skeleton.remove(&key).unwrap_or_default();
-        let s: Skeleton2D = ctx.get(e)?;
-        let Some(rig) = sh.rigs.get(&s.rig).cloned() else {
-            continue;
-        };
         let has_boxes = rig.has_boxes();
         if list.is_empty() && !has_boxes {
             continue;
         }
-        let place = ctx.get::<Transform>(e).unwrap_or_default();
+        let place = ctx.try_get::<Transform>(e)?.unwrap_or_default();
         let frame = skeleton_frame(&rig, &place, s.flip_x);
         let goals: Vec<(u32, Vec2, f32)> = list
             .iter()
@@ -481,9 +490,12 @@ fn run(ctx: &mut SystemContext<'_>, shared: &Mutex<Shared>) -> Result<()> {
             let Some(err) = pose.ik_error.get(t.constraint as usize) else {
                 continue;
             };
+            let orig_t = t;
             t.error = err * scale;
             t.reached = t.error <= t.tolerance;
-            ctx.set(e, t)?;
+            if t != orig_t {
+                ctx.set(e, t)?;
+            }
         }
         if has_boxes {
             let shown = rig

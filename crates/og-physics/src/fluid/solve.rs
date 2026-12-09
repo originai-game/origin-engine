@@ -192,12 +192,57 @@ fn kernel<V: Point>(d: V, h: f32, i: usize, j: usize) -> (f32, V) {
     (q * q * q, direction * (-3.0 * near * near / h))
 }
 
+/// Reusable working buffers for [`step`], retaining capacity across ticks and substeps.
+#[derive(Debug)]
+pub(crate) struct FluidScratch<V> {
+    owner: Vec<usize>,
+    positions: Vec<V>,
+    velocities: Vec<V>,
+    mix: Vec<[f32; GROUP_SIZE]>,
+    mass: Vec<f32>,
+    rest: Vec<f32>,
+    previous: Vec<V>,
+    lambda: Vec<f32>,
+    delta: Vec<V>,
+    before: Vec<V>,
+    viscosity_weight: Vec<f32>,
+    omega: Vec<Vec3>,
+    next_mix: Vec<[f32; GROUP_SIZE]>,
+    verlet_positions: Vec<V>,
+    pairs_scratch: PairsScratch<V>,
+    neighbours: Neighbours,
+}
+
+impl<V> Default for FluidScratch<V> {
+    fn default() -> Self {
+        Self {
+            owner: Vec::new(),
+            positions: Vec::new(),
+            velocities: Vec::new(),
+            mix: Vec::new(),
+            mass: Vec::new(),
+            rest: Vec::new(),
+            previous: Vec::new(),
+            lambda: Vec::new(),
+            delta: Vec::new(),
+            before: Vec::new(),
+            viscosity_weight: Vec::new(),
+            omega: Vec::new(),
+            next_mix: Vec::new(),
+            verlet_positions: Vec::new(),
+            pairs_scratch: PairsScratch::default(),
+            neighbours: Neighbours::default(),
+        }
+    }
+}
+
 pub(crate) fn step<V: Point>(
     bodies: &mut [Body<'_, V>],
     dt: f32,
     gravity: V,
     depth: f32,
     solids: &dyn Solids,
+    scratch: &mut FluidScratch<V>,
 ) {
     if dt <= 0.0 {
         return;
@@ -222,10 +267,34 @@ pub(crate) fn step<V: Point>(
     if total_n == 0 {
         return;
     }
-    let mut owner = Vec::with_capacity(total_n);
-    let mut positions = Vec::with_capacity(total_n);
-    let mut velocities = Vec::with_capacity(total_n);
-    let mut mix = Vec::with_capacity(if grouped { total_n } else { 0 });
+    let FluidScratch {
+        owner,
+        positions,
+        velocities,
+        mix,
+        mass,
+        rest,
+        previous,
+        lambda,
+        delta,
+        before,
+        viscosity_weight,
+        omega,
+        next_mix,
+        verlet_positions,
+        pairs_scratch,
+        neighbours,
+    } = scratch;
+    owner.clear();
+    owner.reserve(total_n.saturating_sub(owner.capacity()));
+    positions.clear();
+    positions.reserve(total_n.saturating_sub(positions.capacity()));
+    velocities.clear();
+    velocities.reserve(total_n.saturating_sub(velocities.capacity()));
+    mix.clear();
+    if grouped {
+        mix.reserve(total_n.saturating_sub(mix.capacity()));
+    }
     for (k, b) in bodies.iter().enumerate() {
         owner.extend(std::iter::repeat_n(k, b.positions.len()));
         positions.extend_from_slice(b.positions);
@@ -235,23 +304,24 @@ pub(crate) fn step<V: Point>(
         }
     }
     let n = positions.len();
-    // Reusable scratch buffers across substeps and iterations (zero inner-loop Vec<Vec<_>>).
-    let mut mass = vec![0.0f32; n];
-    let mut rest = vec![0.0f32; n];
-    let mut previous = Vec::with_capacity(n);
-    let mut lambda = vec![0.0f32; n];
-    let mut delta = vec![V::ZERO; n];
-    let mut before = Vec::with_capacity(n);
-    let mut viscosity_weight = vec![0.0f32; n];
-    let mut omega = vec![Vec3::ZERO; n];
-    let mut next_mix = if grouped {
-        vec![[0.0f32; GROUP_SIZE]; n]
+    mass.resize(n, 0.0);
+    rest.resize(n, 0.0);
+    lambda.resize(n, 0.0);
+    delta.resize(n, V::ZERO);
+    viscosity_weight.resize(n, 0.0);
+    omega.resize(n, Vec3::ZERO);
+    if grouped {
+        next_mix.resize(n, [0.0f32; GROUP_SIZE]);
     } else {
-        Vec::new()
-    };
-    let mut pairs_scratch = PairsScratch::<V>::default();
-    let mut neighbours = Neighbours::default();
+        next_mix.clear();
+    }
     let h2 = h * h;
+    // Exact Verlet neighbour list: built with skin radius `h_skin` and rebuilt
+    // whenever any particle moves further than half the skin margin, so every
+    // pair within `< h` is guaranteed present in exact index order.
+    let h_skin = h * 1.15;
+    let margin = 0.5 * (h_skin - h);
+    let margin2 = margin * margin;
     for _ in 0..substeps {
         // Material interpolation follows mix, not the particle's original owner.
         let prop = |i: usize, f: fn(&Rule<V>) -> f32| {
@@ -276,17 +346,27 @@ pub(crate) fn step<V: Point>(
             rest[i] = prop(i, |r| r.rest_density) * m;
         }
         previous.clear();
-        previous.extend_from_slice(&positions);
+        previous.extend_from_slice(positions);
         for i in 0..n {
             let at = positions[i].world(depth);
             let field = V::of_world(solids.acceleration(at) + solids.air(at));
             velocities[i] += (gravity * prop(i, |r| r.gravity_scale) + field) * ds;
             positions[i] += velocities[i] * ds;
         }
+        let mut verlet_valid = false;
         for iteration in 0..iterations {
-            // Rebuild after prediction AND projection: no stale half-pairs.
-            Pairs::find_neighbours(&positions, h, &mut pairs_scratch, &mut neighbours);
-            crate::lanes::for_each_chunk_one(&mut lambda, V::grain(), |at, ls| {
+            let need_rebuild = !verlet_valid
+                || positions
+                    .iter()
+                    .zip(verlet_positions.iter())
+                    .any(|(p, vp)| (*p - *vp).length_squared() > margin2);
+            if need_rebuild {
+                Pairs::find_neighbours(positions, h_skin, pairs_scratch, neighbours);
+                verlet_positions.clear();
+                verlet_positions.extend_from_slice(positions);
+                verlet_valid = true;
+            }
+            crate::lanes::for_each_chunk_one(lambda, V::grain(), |at, ls| {
                 for (k, l) in ls.iter_mut().enumerate() {
                     let i = at + k;
                     let strength = prop(i, |r| r.stiffness).clamp(0.0, 1.0);
@@ -302,7 +382,11 @@ pub(crate) fn step<V: Point>(
                     let mut denom = 0.0;
                     for &j_u32 in neighbours.of(i) {
                         let j = j_u32 as usize;
-                        let (w, g) = kernel(positions[i] - positions[j], h, i, j);
+                        let d = positions[i] - positions[j];
+                        if d.length_squared() >= h2 {
+                            continue;
+                        }
+                        let (w, g) = kernel(d, h, i, j);
                         rho += mass[j] * w;
                         let g = g * (mass[j] / rest[i]);
                         grad_i += g;
@@ -314,7 +398,7 @@ pub(crate) fn step<V: Point>(
                     *l = -strength * (rho / rest[i] - 1.0).max(0.0) / (denom + 1e-6 / h2);
                 }
             });
-            crate::lanes::for_each_chunk_one(&mut delta, V::grain(), |at, dx| {
+            crate::lanes::for_each_chunk_one(delta, V::grain(), |at, dx| {
                 for (k, out) in dx.iter_mut().enumerate() {
                     let i = at + k;
                     *out = V::ZERO;
@@ -326,7 +410,11 @@ pub(crate) fn step<V: Point>(
                         if rest[j] <= 0.0 {
                             continue;
                         }
-                        let (w, grad) = kernel(positions[i] - positions[j], h, i, j);
+                        let d = positions[i] - positions[j];
+                        if d.length_squared() >= h2 {
+                            continue;
+                        }
+                        let (w, grad) = kernel(d, h, i, j);
                         let ratio = w / (0.91 * 0.91 * 0.91);
                         let ratio2 = ratio * ratio;
                         let artificial = |p: usize| {
@@ -350,79 +438,97 @@ pub(crate) fn step<V: Point>(
         for i in 0..n {
             velocities[i] = (positions[i] - previous[i]) / ds;
         }
-        Pairs::find_neighbours(&positions, h, &mut pairs_scratch, &mut neighbours);
+        let need_rebuild = !verlet_valid
+            || positions
+                .iter()
+                .zip(verlet_positions.iter())
+                .any(|(p, vp)| (*p - *vp).length_squared() > margin2);
+        if need_rebuild {
+            Pairs::find_neighbours(positions, h_skin, pairs_scratch, neighbours);
+            verlet_positions.clear();
+            verlet_positions.extend_from_slice(positions);
+        }
         // Symmetric, mass-weighted XSPH: one pair coefficient has a common
         // normalization on both ends. Each row is convex (stable at any
         // viscosity), and m_i dv_i + m_j dv_j = 0 even for mixed masses.
         before.clear();
-        before.extend_from_slice(&velocities);
-        for i in 0..n {
-            let mut sum = 0.0;
-            let mut curl = Vec3::ZERO;
-            let visc_i = prop(i, |r| r.viscosity);
-            for &j_u32 in neighbours.of(i) {
-                let j = j_u32 as usize;
-                let (w, g) = kernel(positions[i] - positions[j], h, i, j);
-                let s = 0.5 * (visc_i + prop(j, |r| r.viscosity)).max(0.0) * ds;
-                sum += s * w * mass[j];
-                curl += (before[j] - before[i]).world(0.0).cross(g.world(0.0));
+        before.extend_from_slice(velocities);
+        crate::lanes::for_each_chunk(viscosity_weight, omega, V::grain(), |at, vw, om| {
+            for k in 0..vw.len() {
+                let i = at + k;
+                let mut sum = 0.0;
+                let mut curl = Vec3::ZERO;
+                let visc_i = prop(i, |r| r.viscosity);
+                for &j_u32 in neighbours.of(i) {
+                    let j = j_u32 as usize;
+                    let d = positions[i] - positions[j];
+                    if d.length_squared() >= h2 {
+                        continue;
+                    }
+                    let (w, g) = kernel(d, h, i, j);
+                    let s = 0.5 * (visc_i + prop(j, |r| r.viscosity)).max(0.0) * ds;
+                    sum += s * w * mass[j];
+                    curl += (before[j] - before[i]).world(0.0).cross(g.world(0.0));
+                }
+                vw[k] = sum;
+                om[k] = curl;
             }
-            viscosity_weight[i] = sum;
-            omega[i] = curl;
-        }
+        });
         if grouped {
-            crate::lanes::for_each_chunk(
-                &mut velocities,
-                &mut next_mix,
-                V::grain(),
-                |at, vs, ws| {
-                    for (k, v) in vs.iter_mut().enumerate() {
-                        let i = at + k;
-                        let mut sum = V::ZERO;
-                        let mut eta = Vec3::ZERO;
-                        let mut mixed = [0.0; GROUP_SIZE];
-                        let mut mix_weight = 0.0;
-                        let visc_i = prop(i, |r| r.viscosity);
-                        let mix_i = prop(i, |r| r.mixing);
-                        for &j_u32 in neighbours.of(i) {
-                            let j = j_u32 as usize;
-                            let (w, grad) = kernel(positions[i] - positions[j], h, i, j);
-                            let s = 0.5 * (visc_i + prop(j, |r| r.viscosity)).max(0.0) * ds;
-                            sum += (before[j] - before[i])
-                                * (s * w * mass[j]
-                                    / (1.0 + viscosity_weight[i].max(viscosity_weight[j])));
-                            eta += grad.world(0.0) * omega[j].length();
-                            let rate =
-                                0.5 * (mix_i + prop(j, |r| r.mixing)).clamp(0.0, 1.0) * ds * w;
-                            mix_weight += rate;
-                            for (l, m) in mixed.iter_mut().enumerate() {
-                                *m += rate * mix[j][l];
-                            }
+            crate::lanes::for_each_chunk(velocities, next_mix, V::grain(), |at, vs, ws| {
+                for (k, v) in vs.iter_mut().enumerate() {
+                    let i = at + k;
+                    let mut sum = V::ZERO;
+                    let mut eta = Vec3::ZERO;
+                    let mut mixed = [0.0; GROUP_SIZE];
+                    let mut mix_weight = 0.0;
+                    let visc_i = prop(i, |r| r.viscosity);
+                    let mix_i = prop(i, |r| r.mixing);
+                    for &j_u32 in neighbours.of(i) {
+                        let j = j_u32 as usize;
+                        let d = positions[i] - positions[j];
+                        if d.length_squared() >= h2 {
+                            continue;
                         }
-                        *v = before[i] + sum;
-                        let len = eta.length();
-                        if len > 1e-9 {
-                            *v += V::of_world((eta / len).cross(omega[i]))
-                                * (ds * prop(i, |r| r.vorticity).max(0.0));
-                        }
-                        for (l, m) in ws[k].iter_mut().enumerate() {
-                            *m = (mix[i][l] + mixed[l]) / (1.0 + mix_weight);
+                        let (w, grad) = kernel(d, h, i, j);
+                        let s = 0.5 * (visc_i + prop(j, |r| r.viscosity)).max(0.0) * ds;
+                        sum += (before[j] - before[i])
+                            * (s * w * mass[j]
+                                / (1.0 + viscosity_weight[i].max(viscosity_weight[j])));
+                        eta += grad.world(0.0) * omega[j].length();
+                        let rate = 0.5 * (mix_i + prop(j, |r| r.mixing)).clamp(0.0, 1.0) * ds * w;
+                        mix_weight += rate;
+                        for (l, m) in mixed.iter_mut().enumerate() {
+                            *m += rate * mix[j][l];
                         }
                     }
-                },
-            );
-            std::mem::swap(&mut mix, &mut next_mix);
+                    *v = before[i] + sum;
+                    let len = eta.length();
+                    if len > 1e-9 {
+                        *v += V::of_world((eta / len).cross(omega[i]))
+                            * (ds * prop(i, |r| r.vorticity).max(0.0));
+                    }
+                    for (l, m) in ws[k].iter_mut().enumerate() {
+                        *m = (mix[i][l] + mixed[l]) / (1.0 + mix_weight);
+                    }
+                }
+            });
+            std::mem::swap(mix, next_mix);
         } else {
             let visc = bodies[0].rule.viscosity.max(0.0) * ds;
             let vort = bodies[0].rule.vorticity.max(0.0) * ds;
-            crate::lanes::for_each_chunk_one(&mut velocities, V::grain(), |at, vs| {
+            crate::lanes::for_each_chunk_one(velocities, V::grain(), |at, vs| {
                 for (k, v) in vs.iter_mut().enumerate() {
                     let i = at + k;
                     let mut sum = V::ZERO;
                     let mut eta = Vec3::ZERO;
                     for &j_u32 in neighbours.of(i) {
                         let j = j_u32 as usize;
-                        let (w, grad) = kernel(positions[i] - positions[j], h, i, j);
+                        let d = positions[i] - positions[j];
+                        if d.length_squared() >= h2 {
+                            continue;
+                        }
+                        let (w, grad) = kernel(d, h, i, j);
                         sum += (before[j] - before[i])
                             * (visc * w * mass[j]
                                 / (1.0 + viscosity_weight[i].max(viscosity_weight[j])));
@@ -436,31 +542,47 @@ pub(crate) fn step<V: Point>(
                 }
             });
         }
-        for i in 0..n {
-            let b = &bodies[owner[i]];
-            let radius = contact_radius(b.rule.radius);
-            let mut p = positions[i].world(depth);
-            let mut v = velocities[i].world(0.0);
-            solids.collide_point(&mut p, &mut v, radius, 0.04, mass[i], ds);
-            positions[i] = V::of_world(p);
-            velocities[i] = V::of_world(v);
-            let half = b.rule.bounds * 0.5;
-            for axis in 0..V::AXES {
-                if half[axis] <= 0.0 {
-                    continue;
+        crate::lanes::for_each_chunk(positions, velocities, V::grain(), |at, ps, vs| {
+            let len = ps.len();
+            let mut world_p: Vec<Vec3> = ps.iter().map(|p| p.world(depth)).collect();
+            let mut world_v: Vec<Vec3> = vs.iter().map(|v| v.world(0.0)).collect();
+            let mut radii: Vec<f32> = (0..len)
+                .map(|k| contact_radius(bodies[owner[at + k]].rule.radius))
+                .collect();
+            solids.collide_points_batch(
+                &mut world_p,
+                &mut world_v,
+                &radii,
+                &mass[at..at + len],
+                0.04,
+                ds,
+            );
+            radii.clear();
+            for k in 0..len {
+                let i = at + k;
+                let b = &bodies[owner[i]];
+                let mut p = V::of_world(world_p[k]);
+                let mut v = V::of_world(world_v[k]);
+                let half = b.rule.bounds * 0.5;
+                for axis in 0..V::AXES {
+                    if half[axis] <= 0.0 {
+                        continue;
+                    }
+                    let lo = b.centre[axis] - half[axis];
+                    let hi = b.centre[axis] + half[axis];
+                    if p[axis] < lo {
+                        p[axis] = lo;
+                        v[axis] = v[axis].max(0.0);
+                    }
+                    if p[axis] > hi {
+                        p[axis] = hi;
+                        v[axis] = v[axis].min(0.0);
+                    }
                 }
-                let lo = b.centre[axis] - half[axis];
-                let hi = b.centre[axis] + half[axis];
-                if positions[i][axis] < lo {
-                    positions[i][axis] = lo;
-                    velocities[i][axis] = velocities[i][axis].max(0.0);
-                }
-                if positions[i][axis] > hi {
-                    positions[i][axis] = hi;
-                    velocities[i][axis] = velocities[i][axis].min(0.0);
-                }
+                ps[k] = p;
+                vs[k] = v;
             }
-        }
+        });
     }
     let mut at = 0;
     for b in bodies.iter_mut() {

@@ -8,8 +8,11 @@ pub(crate) type Motions = Vec<Option<(rp::RigidBodyHandle, Vec3, Vec3)>>;
 
 fn motions_now(w: &rp::PhysicsWorld) -> Motions {
     let inv_dt = w.integration_parameters.inv_dt();
-    let mut motions = Vec::new();
+    let mut motions = Vec::with_capacity(w.bodies.len());
     for (h, rb) in w.bodies.iter() {
+        if rb.is_fixed() || (rb.is_dynamic() && rb.is_sleeping()) {
+            continue;
+        }
         let i = h.into_raw_parts().0 as usize;
         if i >= motions.len() {
             motions.resize(i + 1, None);
@@ -641,7 +644,7 @@ pub(crate) fn refresh_controller_queries(w: &mut rp::PhysicsWorld, dirty: &[rp::
         }
     }
     for (_, rb) in w.bodies.iter() {
-        if !rb.is_fixed() {
+        if !rb.is_fixed() && !rb.is_sleeping() {
             for &h in rb.colliders() {
                 if let Some(c) = w.colliders.get(h)
                     && c.is_enabled()

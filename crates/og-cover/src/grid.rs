@@ -176,30 +176,88 @@ pub fn place_cells(
         }
         let mut cells = vec![[0u32; 4]; grid.cells()];
         let mut darts = vec![[0u32; 4]; grid.cells()];
-        for round in 0..rule.rounds {
-            for (slot, d) in darts.iter_mut().enumerate() {
-                *d = dart(
-                    &Ctx {
-                        ground,
-                        rules,
-                        placed: &placed,
-                        rasters,
-                        done: &done,
-                        area,
-                    },
-                    k,
-                    &grid,
-                    &cells,
-                    round,
-                    slot,
-                );
-            }
-            for (slot, cell) in cells.iter_mut().enumerate() {
-                if won(&grid, rule, &darts, slot) {
-                    let d = darts[slot];
-                    *cell = [d[0], d[1], d[2], 1];
+        let excl_boxes: Vec<Option<[i64; 4]>> = rule
+            .exclude
+            .iter()
+            .map(|e| match e {
+                crate::rules::Exclusion::Circle { centre, radius } => Some([
+                    i64::from(centre[0]) - i64::from(*radius),
+                    i64::from(centre[1]) - i64::from(*radius),
+                    i64::from(centre[0]) + i64::from(*radius),
+                    i64::from(centre[1]) + i64::from(*radius),
+                ]),
+                crate::rules::Exclusion::Polygon { points } => {
+                    let mut it = points.iter();
+                    let first = it.next()?;
+                    let (mut x0, mut z0) = (i64::from(first[0]), i64::from(first[1]));
+                    let (mut x1, mut z1) = (x0, z0);
+                    for p in it {
+                        x0 = x0.min(i64::from(p[0]));
+                        z0 = z0.min(i64::from(p[1]));
+                        x1 = x1.max(i64::from(p[0]));
+                        z1 = z1.max(i64::from(p[1]));
+                    }
+                    Some([x0, z0, x1, z1])
                 }
-            }
+                crate::rules::Exclusion::Path { points, width } => {
+                    let mut it = points.iter();
+                    let first = it.next()?;
+                    let pad = (i64::from(*width) + 1) / 2 + 1;
+                    let (mut x0, mut z0) = (i64::from(first[0]), i64::from(first[1]));
+                    let (mut x1, mut z1) = (x0, z0);
+                    for p in it {
+                        x0 = x0.min(i64::from(p[0]));
+                        z0 = z0.min(i64::from(p[1]));
+                        x1 = x1.max(i64::from(p[0]));
+                        z1 = z1.max(i64::from(p[1]));
+                    }
+                    Some([x0 - pad, z0 - pad, x1 + pad, z1 + pad])
+                }
+            })
+            .collect();
+        let cx = Ctx {
+            ground,
+            rules,
+            placed: &placed,
+            rasters,
+            done: &done,
+            area,
+            excl_boxes: &excl_boxes,
+        };
+        let total = grid.cells();
+        let grain = 1024usize;
+        for round in 0..rule.rounds {
+            let chunk_size = if total >= grain * 2 {
+                grain
+            } else {
+                total.max(1)
+            };
+            let mut dart_chunks: Vec<(usize, &mut [Slot])> = darts
+                .chunks_mut(chunk_size)
+                .enumerate()
+                .map(|(ci, s)| (ci * chunk_size, s))
+                .collect();
+            og_lanes::for_each_mut(og_lanes::Site::Worldgen, &mut dart_chunks, 1, |part| {
+                let (base, slice) = part;
+                for (off, d) in slice.iter_mut().enumerate() {
+                    *d = dart(&cx, k, &grid, &cells, round, *base + off);
+                }
+            });
+            let mut cell_chunks: Vec<(usize, &mut [Slot])> = cells
+                .chunks_mut(chunk_size)
+                .enumerate()
+                .map(|(ci, s)| (ci * chunk_size, s))
+                .collect();
+            og_lanes::for_each_mut(og_lanes::Site::Worldgen, &mut cell_chunks, 1, |part| {
+                let (base, slice) = part;
+                for (off, cell) in slice.iter_mut().enumerate() {
+                    let slot = *base + off;
+                    if won(&grid, rule, &darts, slot) {
+                        let d = darts[slot];
+                        *cell = [d[0], d[1], d[2], 1];
+                    }
+                }
+            });
         }
         done.push((li, grid, cells));
     }
@@ -215,6 +273,7 @@ struct Ctx<'a> {
     rasters: &'a Rasters<'a>,
     done: &'a [(usize, Grid, Vec<Slot>)],
     area: Area,
+    excl_boxes: &'a [Option<[i64; 4]>],
 }
 
 /// Cell `slot`'s dart in `round` of the `k`-th rule placed (zero where
@@ -240,7 +299,16 @@ fn dart(cx: &Ctx, k: usize, grid: &Grid, cells: &[Slot], round: u32, slot: usize
     if x < a.lo[0] || z < a.lo[1] || x >= a.hi[0] || z >= a.hi[1] {
         return none;
     }
-    if rule.exclude.iter().any(|e| e.holds(x, z)) {
+    let (xi, zi) = (i64::from(x), i64::from(z));
+    if rule
+        .exclude
+        .iter()
+        .zip(cx.excl_boxes)
+        .any(|(e, bb)| match bb {
+            Some([x0, z0, x1, z1]) if xi < *x0 || xi > *x1 || zi < *z0 || zi > *z1 => false,
+            _ => e.holds(x, z),
+        })
+    {
         return none;
     }
     let [keep, edge] = chance(cx.placed, k, cx.ground, cx.rasters, x, z);

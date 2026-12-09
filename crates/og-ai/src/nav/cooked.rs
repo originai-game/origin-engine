@@ -174,6 +174,7 @@ impl BundleNav for Bundle {
                 })
                 .collect();
 
+            let (poly_areas, poly_area_prefix) = super::Tile::compute_poly_areas(&verts, &polys);
             out.push(super::Tile {
                 verts,
                 polys,
@@ -185,6 +186,8 @@ impl BundleNav for Bundle {
                 bmax: Vec3::new(t.bmax_x, t.bmax_y, t.bmax_z),
                 links: Vec::new(),
                 layer_lz4,
+                poly_areas,
+                poly_area_prefix,
             });
         }
         Ok((meta, out))

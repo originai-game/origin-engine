@@ -230,6 +230,7 @@ impl Instance {
         {
             standing[*c as usize] = true;
         }
+        let adj = a.bonds_of();
         let mut out = Vec::new();
         for c in islands
             .iter()
@@ -252,10 +253,8 @@ impl Instance {
             // The bearing: the overlap of this block and each block under
             // it, across both horizontal axes.
             let mut bearings: Vec<[f32; 4]> = Vec::new();
-            for b in &a.bonds {
-                if b.a as usize != c && b.b as usize != c {
-                    continue;
-                }
+            for &bk in &adj[c] {
+                let b = &a.bonds[bk as usize];
                 let (o, down) = if b.a as usize == c {
                     (b.b as usize, b.normal)
                 } else {
@@ -493,13 +492,21 @@ impl Instance {
                 lin: if n.mass > 0.0 { gravity } else { Vec3::ZERO },
             })
             .collect();
+        // Sort previous impulses stably by (kind, idx) so warm-start lookup is
+        // O(log B) while preserving first-match tie-breaking.
+        if !self.impulses.is_sorted_by_key(|&(k, i, _)| (k, i)) {
+            self.impulses.sort_by_key(|&(k, i, _)| (k, i));
+        }
         let mut j: Vec<_> = which
             .iter()
             .map(|&(kind, idx, _, _)| {
-                self.impulses
-                    .iter()
-                    .find(|&&(k, i, _)| k == kind && i == idx)
-                    .map_or(AngLin6::default(), |&(_, _, j)| j)
+                let pos = self
+                    .impulses
+                    .partition_point(|&(k, i, _)| (k, i) < (kind, idx));
+                match self.impulses.get(pos) {
+                    Some(&(k, i, impulse)) if k == kind && i == idx => impulse,
+                    _ => AngLin6::default(),
+                }
             })
             .collect();
         let contacts: Vec<_> = which

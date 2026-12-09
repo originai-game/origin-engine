@@ -164,7 +164,7 @@ impl Story {
 
     fn settle_bark(&mut self, lib: &Library, tick: u32, read: Read<'_>, r: &Request) {
         let busy = self.barks.get(&r.entity).map(|s| s.priority);
-        let mut found: Vec<(Arc<Dialogue>, usize)> = Vec::new();
+        let mut found: Vec<(Arc<Dialogue>, usize, String)> = Vec::new();
         for d in lib.dialogues.values() {
             if !r.dialogue.is_empty() && d.name != r.dialogue {
                 continue;
@@ -174,12 +174,13 @@ impl Story {
                     continue;
                 }
                 let id = key_of(d, b);
-                if b.once && self.bark_once.contains(&id) {
+                if b.once && !self.bark_once.is_empty() && self.bark_once.contains(&id) {
                     continue;
                 }
                 let since = |t: Option<&u32>| t.map_or(u32::MAX, |t| tick.saturating_sub(*t));
-                if since(self.bark_last_by.get(&(id.clone(), r.entity))) < b.cooldown
-                    || since(self.bark_last.get(&id)) < b.shared
+                if (!self.bark_last.is_empty() && since(self.bark_last.get(&id)) < b.shared)
+                    || (!self.bark_last_by.is_empty()
+                        && since(self.bark_last_by.get(&(id.clone(), r.entity))) < b.cooldown)
                 {
                     continue;
                 }
@@ -197,23 +198,22 @@ impl Story {
                     holds
                 });
                 if holds {
-                    found.push((d.clone(), i));
+                    found.push((d.clone(), i, id));
                 }
             }
         }
-        let Some(top) = found.iter().map(|(d, i)| d.barks[*i].priority).max() else {
+        let Some(top) = found.iter().map(|(d, i, _)| d.barks[*i].priority).max() else {
             return;
         };
-        found.retain(|(d, i)| d.barks[*i].priority == top);
+        found.retain(|(d, i, _)| d.barks[*i].priority == top);
         let pick = if found.len() > 1 {
-            let w: Vec<f64> = found.iter().map(|(d, i)| d.barks[*i].weight).collect();
+            let w: Vec<f64> = found.iter().map(|(d, i, _)| d.barks[*i].weight).collect();
             og_core::procgen::weighted(&mut self.rng, &w).unwrap_or(0)
         } else {
             0
         };
-        let (d, i) = found.swap_remove(pick);
+        let (d, i, id) = found.swap_remove(pick);
         let b = &d.barks[i];
-        let id = key_of(&d, b);
         let n = b.lines.len() as u32;
         let line = if n <= 1 {
             0

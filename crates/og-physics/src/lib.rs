@@ -196,6 +196,7 @@ impl PhysicsSystem {
                     &ids,
                     &mut ids.kept(),
                     frames,
+                    None,
                 )
             })??;
             initialize_sim(&settings, ctx.time().dt(), &scene, &mut lock(&shared))
@@ -640,6 +641,7 @@ impl PhysicsSystem {
                 // Outside a system nothing kept can be relied on (`gather::Kept`).
                 &mut gather::Kept::default(),
                 frames,
+                None,
             )
         })??;
         initialize_sim(

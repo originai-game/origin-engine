@@ -123,29 +123,55 @@ impl SpatialHash {
     /// distances in entity order). A negative or non-finite radius finds
     /// nothing.
     pub fn within(&self, center: [f32; 3], radius: f32) -> Vec<Neighbour> {
+        let mut out = Vec::new();
+        self.within_into(center, radius, &mut out);
+        out
+    }
+
+    /// Reuses `out` to return every entity at most `radius` from `center`,
+    /// nearest first (equal distances in entity order).
+    pub fn within_into(&self, center: [f32; 3], radius: f32, out: &mut Vec<Neighbour>) {
+        out.clear();
         if radius.is_nan() || radius < 0.0 || !center.iter().all(|v| v.is_finite()) {
-            return Vec::new();
+            return;
         }
-        self.ball(center.map(f64::from), f64::from(radius))
+        self.ball_into(center.map(f64::from), f64::from(radius), out);
     }
 
     fn ball(&self, c: [f64; 3], r: f64) -> Vec<Neighbour> {
         let mut out = Vec::new();
+        self.ball_into(c, r, &mut out);
+        out
+    }
+
+    fn ball_into(&self, c: [f64; 3], r: f64, out: &mut Vec<Neighbour>) {
+        out.clear();
         let lo = key(&[c[0] - r, c[1] - r, c[2] - r], self.cell);
         let hi = key(&[c[0] + r, c[1] + r, c[2] + r], self.cell);
-        let span = if r.is_finite() {
-            (0..3).map(|k| hi[k] - lo[k] + 1).max().unwrap_or(1)
+        let (max_span, volume) = if r.is_finite() {
+            let mut m = 1i64;
+            let mut v = 1u128;
+            for k in 0..3 {
+                let s = (hi[k] - lo[k] + 1).max(1);
+                m = m.max(s);
+                v = v.saturating_mul(s as u128);
+            }
+            (m, v)
         } else {
-            i64::MAX
+            (i64::MAX, u128::MAX)
         };
+        let r2 = r * r;
         let mut take = |i: u32| {
             let (e, p) = self.points[i as usize];
             let d2 = dist2(&p, &c);
-            if d2 <= r * r {
-                out.push((d2, e));
+            if d2 <= r2 {
+                out.push(Neighbour {
+                    entity: e,
+                    distance: d2,
+                });
             }
         };
-        if span > MAX_SPAN || (span as u128).pow(3) > self.cells.len() as u128 {
+        if max_span > MAX_SPAN || volume > self.cells.len() as u128 {
             // A box of more cells than points: a scan is cheaper.
             for i in 0..self.points.len() {
                 take(i as u32);
@@ -161,7 +187,14 @@ impl SpatialHash {
                 }
             }
         }
-        finish(out)
+        out.sort_by(|a, b| {
+            a.distance
+                .total_cmp(&b.distance)
+                .then(a.entity.cmp(&b.entity))
+        });
+        for n in out.iter_mut() {
+            n.distance = n.distance.sqrt();
+        }
     }
 
     /// The `k` entities nearest `center`, nearest first (equal distances in
@@ -202,16 +235,6 @@ fn key(p: &[f64; 3], cell: f64) -> [i64; 3] {
 
 fn dist2(a: &[f64; 3], b: &[f64; 3]) -> f64 {
     (0..3).map(|k| (a[k] - b[k]) * (a[k] - b[k])).sum()
-}
-
-fn finish(mut out: Vec<(f64, Entity)>) -> Vec<Neighbour> {
-    out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    out.into_iter()
-        .map(|(d2, entity)| Neighbour {
-            entity,
-            distance: d2.sqrt(),
-        })
-        .collect()
 }
 
 /// A position field's value as three coordinates.

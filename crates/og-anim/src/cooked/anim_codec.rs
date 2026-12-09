@@ -121,15 +121,15 @@ pub fn samples(
                     "quantised channel key frames are not ascending from 0 to the last".into(),
                 );
             }
-            Ok(Samples::Quantized(QuantizedKeys {
-                frames: index.to_vec(),
-                words: values.to_vec(),
-                range: if rotation {
+            Ok(Samples::Quantized(QuantizedKeys::new(
+                index.to_vec(),
+                values.to_vec(),
+                if rotation {
                     Vec::new()
                 } else {
                     floats(2 * lanes)?.to_vec()
                 },
-            }))
+            )))
         }
         c => Err(format!("channel codec {c}")),
     }

@@ -2,18 +2,42 @@
 
 use super::*;
 
+fn overlaps_surface_or_line(scene: &Scene, min: Vec3, max: Vec3, check_y: bool) -> bool {
+    scene.surfaces.iter().any(|(_, p, w)| {
+        let half = w.size * 0.5;
+        min.x <= p.x + half
+            && max.x >= p.x - half
+            && min.z <= p.z + half
+            && max.z >= p.z - half
+            && (!check_y || (w.depth > 0.0 && min.y <= p.y && max.y >= p.y - w.depth))
+    }) || scene.lines.iter().any(|(_, p, w)| {
+        let half = w.width * 0.5;
+        min.x <= p.x + half
+            && max.x >= p.x - half
+            && (!check_y || (w.depth > 0.0 && min.y <= p.y && max.y >= p.y - w.depth))
+    })
+}
+
 /// The bodies water acts on, from the rapier world: every dynamic body (it
 /// floats), every controller (it splashes) and every og.Ragdoll with
 /// og.Buoyancy (it splashes), with its colliders' box, in entity order.
+/// When `buoyancy_only` is true, skips non-dynamic bodies, ragdolls, and bodies
+/// outside every `WaterSurface`/`WaterLine` AABB so dry-land bodies never
+/// allocate world hull triangles.
 fn floaters(
     scene: &Scene,
     sim: &mut Sim,
     handles: &super::super::sim::Handles<'_>,
+    buoyancy_only: bool,
 ) -> Vec<Floater> {
     let mut list = Vec::new();
     for b in &scene.bodies {
         let moving = b.body.kind == BODY_DYNAMIC && b.control.is_none();
-        if !(moving || b.control.is_some()) {
+        if buoyancy_only {
+            if !moving {
+                continue;
+            }
+        } else if !(moving || b.control.is_some()) {
             continue;
         }
         // A body with og.Buoyancy floats by its own hull (`buoyancy`): the
@@ -23,6 +47,9 @@ fn floaters(
             .binary_search_by_key(&b.entity.to_bits(), |f| f.0.to_bits())
             .is_ok();
         let dynamic = moving && !floats;
+        if buoyancy_only && !dynamic {
+            continue;
+        }
         let Some(&h) = handles.get(&b.entity.to_bits()) else {
             continue;
         };
@@ -45,37 +72,50 @@ fn floaters(
             min.z = 0.0;
             max.z = 0.0;
         }
+        let near_pool = overlaps_surface_or_line(scene, min, max, buoyancy_only);
+        if buoyancy_only && !near_pool {
+            continue;
+        }
         let velocity = match b.control {
             Some(crate::gather::Control::Character(c)) => c.velocity,
             Some(crate::gather::Control::Platformer(p)) => p.velocity,
             None => unv(rb.linvel()),
         };
         let centre = (min + max) * 0.5;
-        let samples = scene
-            .floats
-            .iter()
-            .find(|f| f.0 == b.entity)
-            .map_or(4, |f| f.1.samples);
-        let hull = super::buoyancy::cached_hull(
-            &mut sim.ext.water_hulls,
-            &sim.world.colliders,
-            rb,
-            h,
-            samples,
-        );
-        let triangles = hull.map_or_else(Vec::new, |h| h.world_triangles(rb.position(), centre));
-        let volume = hull.map_or(0.0, |h| h.volume());
+        let (triangles, volume) = if near_pool {
+            let samples = scene
+                .floats
+                .binary_search_by_key(&b.entity.to_bits(), |f| f.0.to_bits())
+                .ok()
+                .map_or(4, |idx| scene.floats[idx].1.samples);
+            let hull = super::buoyancy::cached_hull(
+                &mut sim.ext.water_hulls,
+                &sim.world.colliders,
+                rb,
+                h,
+                samples,
+            );
+            (
+                hull.map_or_else(Vec::new, |h| h.world_triangles(rb.position(), centre)),
+                hull.map_or(0.0, |h| h.volume()),
+            )
+        } else {
+            (Vec::new(), 0.0)
+        };
         list.push(Floater {
             entity: b.entity.to_bits(),
             min,
             max,
-            centre: (min + max) * 0.5,
+            centre,
             velocity: flat(velocity),
             dynamic,
             hull: moving && floats,
             triangles,
             volume,
         });
+    }
+    if buoyancy_only {
+        return list;
     }
     // A ragdoll with og.Buoyancy (its bones are bodies of no entity): its
     // bones' box splashes; its lift and its cut are `buoyancy`'s.
@@ -172,7 +212,7 @@ pub(crate) fn water(
         sim.ext.under.clear();
         return Ok(BTreeMap::new());
     }
-    let list = floaters(scene, sim, handles);
+    let list = floaters(scene, sim, handles, false);
     let g = -settings.gravity.y;
     sim.surfaces.retain(|e, _| live.contains(e));
     for (e, position, surface) in &scene.surfaces {
@@ -253,7 +293,10 @@ pub(super) fn surface_buoyancy_substep(
     if scene.surfaces.is_empty() && scene.lines.is_empty() {
         return;
     }
-    for f in floaters(scene, sim, handles).iter().filter(|f| f.dynamic) {
+    for f in floaters(scene, sim, handles, true)
+        .iter()
+        .filter(|f| f.dynamic)
+    {
         let surfaces = scene
             .surfaces
             .iter()

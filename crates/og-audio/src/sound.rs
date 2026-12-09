@@ -1477,7 +1477,10 @@ pub fn chunk_distances(world: &og_ecs::World, bank: &SoundBank) -> IdMap<u64, Id
     else {
         return out;
     };
-    let entities: Vec<og_ecs::Entity> = rows.flat_map(|a| a.entities().to_vec()).collect();
+    let mut entities: Vec<og_ecs::Entity> = Vec::new();
+    for a in rows {
+        entities.extend_from_slice(a.entities());
+    }
     for e in entities {
         let Ok(p) = world.get::<crate::schema::AudioPlayback>(e) else {
             continue;

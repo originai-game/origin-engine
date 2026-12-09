@@ -521,53 +521,85 @@ impl NavMesh {
     /// not excluded by `filter`, weighted by polygon surface area on XZ.
     /// `rng` is mutated deterministically via splitmix64.
     pub fn random_point(&self, rng: &mut u64, filter: &Filter) -> Option<Vec3> {
-        let mut prefix: Vec<(f32, usize, usize)> = Vec::new();
-        let mut total = 0.0f32;
-        for (ti, tile) in self.tiles.iter().enumerate() {
-            for (pi, poly) in tile.polys.iter().enumerate() {
-                let n = poly.vert_count as usize;
-                if n < 3 || filter.excludes(poly.area) {
+        let (ti, pi) = if filter.excluded == 0 {
+            let mut total = 0.0f32;
+            for tile in &self.tiles {
+                if let Some(&t_area) = tile.poly_area_prefix.last() {
+                    total += t_area;
+                }
+            }
+            if total <= 0.0 {
+                return None;
+            }
+            let r_poly = next_unit(rng) * total;
+            let mut base = 0.0f32;
+            let mut picked = None;
+            for (ti, tile) in self.tiles.iter().enumerate() {
+                let t_area = tile.poly_area_prefix.last().copied().unwrap_or(0.0);
+                if t_area <= 0.0 {
                     continue;
                 }
-                let a = Self::xz(tile.verts[poly.verts[0] as usize]);
-                let mut area = 0.0f32;
-                for i in 1..n - 1 {
-                    let b = Self::xz(tile.verts[poly.verts[i] as usize]);
-                    let c = Self::xz(tile.verts[poly.verts[i + 1] as usize]);
-                    area += 0.5 * (b - a).perp_dot(c - a).abs();
+                if base + t_area >= r_poly {
+                    let local_r = (r_poly - base).max(0.0);
+                    let pi = tile
+                        .poly_area_prefix
+                        .partition_point(|&acc| acc < local_r)
+                        .min(tile.polys.len() - 1);
+                    picked = Some((ti, pi));
+                    break;
                 }
-                if area > 1e-8 {
+                base += t_area;
+            }
+            picked.or_else(|| {
+                self.tiles.iter().enumerate().rev().find_map(|(ti, tile)| {
+                    tile.poly_areas
+                        .iter()
+                        .rposition(|&a| a > 0.0)
+                        .map(|pi| (ti, pi))
+                })
+            })?
+        } else {
+            let mut prefix: Vec<(f32, usize, usize)> = Vec::new();
+            let mut total = 0.0f32;
+            for (ti, tile) in self.tiles.iter().enumerate() {
+                for (pi, (poly, &area)) in tile.polys.iter().zip(&tile.poly_areas).enumerate() {
+                    if area <= 0.0 || filter.excludes(poly.area) {
+                        continue;
+                    }
                     total += area;
                     prefix.push((total, ti, pi));
                 }
             }
-        }
-        if prefix.is_empty() || total <= 0.0 {
-            return None;
-        }
-        let r_poly = next_unit(rng) * total;
-        let idx = prefix
-            .partition_point(|&(acc, _, _)| acc < r_poly)
-            .min(prefix.len() - 1);
-        let (_, ti, pi) = prefix[idx];
+            if prefix.is_empty() || total <= 0.0 {
+                return None;
+            }
+            let r_poly = next_unit(rng) * total;
+            let idx = prefix
+                .partition_point(|&(acc, _, _)| acc < r_poly)
+                .min(prefix.len() - 1);
+            (prefix[idx].1, prefix[idx].2)
+        };
         let tile = &self.tiles[ti];
         let poly = &tile.polys[pi];
         let n = poly.vert_count as usize;
         let v0 = tile.verts[poly.verts[0] as usize];
         let a2 = Self::xz(v0);
-        let mut tri_prefix: Vec<(f32, usize)> = Vec::with_capacity(n - 2);
+        let mut tri_prefix = [(0.0f32, 0usize); MAX_VERTS];
+        let mut tri_count = 0usize;
         let mut tri_total = 0.0f32;
         for i in 1..n - 1 {
             let b2 = Self::xz(tile.verts[poly.verts[i] as usize]);
             let c2 = Self::xz(tile.verts[poly.verts[i + 1] as usize]);
             tri_total += 0.5 * (b2 - a2).perp_dot(c2 - a2).abs();
-            tri_prefix.push((tri_total, i));
+            tri_prefix[tri_count] = (tri_total, i);
+            tri_count += 1;
         }
+        let tri_slice = &tri_prefix[..tri_count];
         let r_tri = next_unit(rng) * tri_total;
-        let t_idx = tri_prefix
+        let t_idx = tri_slice
             .partition_point(|&(acc, _)| acc < r_tri)
-            .min(tri_prefix.len() - 1);
-        let i = tri_prefix[t_idx].1;
+            .min(tri_count - 1);
+        let i = tri_slice[t_idx].1;
         let v1 = tile.verts[poly.verts[i] as usize];
         let v2 = tile.verts[poly.verts[i + 1] as usize];
         let mut u = next_unit(rng);

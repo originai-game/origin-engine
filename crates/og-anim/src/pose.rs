@@ -202,9 +202,16 @@ pub struct Blend {
     heaviest: f32,
     /// The buffer every pose after the first is written into.
     scratch: Option<Pose>,
-    /// Whether it blends poses ([`Blend::new`]) or root deltas alone
-    /// ([`Blend::deltas`], `pose` stays `None`).
+    /// Reusable primary pose buffer kept across [`Blend::reset`] calls.
+    primary_buf: Option<Pose>,
+    /// Whether it blends poses or root deltas alone (`pose` stays `None`).
     posing: bool,
+}
+
+impl Default for Blend {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Blend {
@@ -215,17 +222,20 @@ impl Blend {
             total: 0.0,
             heaviest: 0.0,
             scratch: None,
+            primary_buf: None,
             posing: true,
         }
     }
 
-    /// A blend of root deltas alone: `fill` is never called, and the delta
-    /// is the bits [`Blend::new`]'s would be.
-    pub fn deltas() -> Blend {
-        Blend {
-            posing: false,
-            ..Blend::new()
+    /// Resets accumulation state while retaining internal pose buffer capacities.
+    pub fn reset(&mut self, posing: bool) {
+        if let Some(p) = self.pose.take() {
+            self.primary_buf = Some(p);
         }
+        self.delta = Trs::IDENTITY;
+        self.total = 0.0;
+        self.heaviest = 0.0;
+        self.posing = posing;
     }
 
     /// Whether anything of weight was pushed.
@@ -252,7 +262,7 @@ impl Blend {
         }
         match &mut self.pose {
             None => {
-                let mut pose = Pose::empty();
+                let mut pose = self.primary_buf.take().unwrap_or_else(Pose::empty);
                 fill(&mut pose);
                 self.pose = Some(pose);
                 self.delta = delta;
@@ -286,6 +296,9 @@ pub struct RootMotion {
     pub node: u32,
     /// The root's ancestors and itself, top first.
     pub chain: Vec<u32>,
+    /// Inclusive node index bounds of `chain`, for fast channel rejection.
+    min_node: u32,
+    max_node: u32,
     /// The planar part of the root's rest transform in model space.
     pub reference: Trs,
 }
@@ -299,10 +312,14 @@ impl RootMotion {
             chain.push(n);
         }
         chain.reverse();
+        let min_node = chain.iter().copied().min().unwrap_or(u32::MAX);
+        let max_node = chain.iter().copied().max().unwrap_or(0);
         let mut rm = RootMotion {
             mode,
             node,
             chain,
+            min_node,
+            max_node,
             reference: Trs::IDENTITY,
         };
         let rest = skeleton.rest_pose();
@@ -350,13 +367,23 @@ impl RootMotion {
         binding: &[u32],
         t: f32,
     ) -> Trs {
-        let mut local: Vec<Trs> = self
-            .chain
-            .iter()
-            .map(|&n| skeleton.nodes[n as usize].rest)
-            .collect();
+        let len = self.chain.len();
+        let mut stack_local = [Trs::IDENTITY; 16];
+        let mut heap_local = Vec::new();
+        let local: &mut [Trs] = if len <= stack_local.len() {
+            for (dst, &n) in stack_local[..len].iter_mut().zip(&self.chain) {
+                *dst = skeleton.nodes[n as usize].rest;
+            }
+            &mut stack_local[..len]
+        } else {
+            heap_local.extend(self.chain.iter().map(|&n| skeleton.nodes[n as usize].rest));
+            &mut heap_local
+        };
         let p = clip.frame_pos(t);
         for (ch, &node) in clip.channels.iter().zip(binding) {
+            if node < self.min_node || node > self.max_node {
+                continue;
+            }
             if let Some(k) = self.chain.iter().position(|&c| c == node) {
                 match ch.path {
                     ChannelPath::Translation => local[k].translation = ClipAsset::vec3(ch, p),
@@ -367,7 +394,7 @@ impl RootMotion {
             }
         }
         let mut m = Trs::IDENTITY;
-        for l in &local {
+        for l in local.iter() {
             m = m.mul(l);
         }
         m

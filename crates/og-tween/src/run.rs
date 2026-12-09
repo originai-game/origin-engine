@@ -10,11 +10,11 @@ use std::sync::Mutex;
 
 /// Captures a leaf's start and end from its target's current value (its
 /// first write); `Ok(false)` when the target is gone.
-fn begin_leaf(ctx: &SystemContext<'_>, leaf: &mut Leaf) -> Result<bool> {
-    let Some(bytes) = target_bytes(ctx, leaf)? else {
+fn begin_leaf(ctx: &SystemContext<'_>, leaf: &mut Leaf, buf: &mut Vec<u8>) -> Result<bool> {
+    if !target_bytes_into(ctx, leaf, buf)? {
         return Ok(false);
-    };
-    let Some(current) = leaf.target.read(&bytes) else {
+    }
+    let Some(current) = leaf.target.read(buf) else {
         return Ok(false);
     };
     leaf.start = match &leaf.from {
@@ -48,33 +48,44 @@ fn begin_leaf(ctx: &SystemContext<'_>, leaf: &mut Leaf) -> Result<bool> {
     Ok(true)
 }
 
-fn target_bytes(ctx: &SystemContext<'_>, leaf: &Leaf) -> Result<Option<Vec<u8>>> {
+fn target_bytes_into(ctx: &SystemContext<'_>, leaf: &Leaf, buf: &mut Vec<u8>) -> Result<bool> {
     let e = Entity::from_bits(leaf.target.entity);
     let id = SchemaId::from_index(leaf.target.component);
     if !ctx.is_alive(e) {
-        return Ok(None);
+        return Ok(false);
     }
-    match ctx.get_bytes(e, id) {
-        Ok(bytes) => Ok(Some(bytes)),
+    match ctx.get_bytes_into(e, id, buf) {
+        Ok(()) => Ok(true),
         Err(e) if e.kind() == ErrorKind::Access => Err(e),
-        Err(_) => Ok(None),
+        Err(_) => Ok(false),
     }
 }
 
 /// Writes `value` into a leaf's target; `Ok(false)` when it is gone.
-fn write_leaf(ctx: &SystemContext<'_>, leaf: &Leaf, value: &TweenVec) -> Result<bool> {
-    let Some(mut bytes) = target_bytes(ctx, leaf)? else {
+fn write_leaf(
+    ctx: &SystemContext<'_>,
+    leaf: &Leaf,
+    value: &TweenVec,
+    buf: &mut Vec<u8>,
+) -> Result<bool> {
+    if !target_bytes_into(ctx, leaf, buf)? {
         return Ok(false);
-    };
-    leaf.target.write(&mut bytes, value);
+    }
+    leaf.target.write(buf, value);
     let e = Entity::from_bits(leaf.target.entity);
-    ctx.set_bytes(e, SchemaId::from_index(leaf.target.component), &bytes)?;
+    ctx.set_bytes(e, SchemaId::from_index(leaf.target.component), buf)?;
     Ok(true)
 }
 
 /// Advances a leaf by `dt` and writes its value; `Ok(true)` when it has
 /// ended. Clears `alive` when its target is gone.
-fn step_leaf(ctx: &SystemContext<'_>, leaf: &mut Leaf, dt: f32, alive: &mut bool) -> Result<bool> {
+fn step_leaf(
+    ctx: &SystemContext<'_>,
+    leaf: &mut Leaf,
+    dt: f32,
+    alive: &mut bool,
+    buf: &mut Vec<u8>,
+) -> Result<bool> {
     leaf.elapsed += f64::from(dt);
     // A tween with an explicit `from` holds it through its delay (a preset's
     // impact shows on the tick it starts, even inside a hit stop); one
@@ -83,12 +94,12 @@ fn step_leaf(ctx: &SystemContext<'_>, leaf: &mut Leaf, dt: f32, alive: &mut bool
     if waiting && leaf.from.is_none() {
         return Ok(false);
     }
-    if !leaf.started && !begin_leaf(ctx, leaf)? {
+    if !leaf.started && !begin_leaf(ctx, leaf, buf)? {
         *alive = false;
         return Ok(false);
     }
     let value = if waiting { leaf.start } else { leaf.value() };
-    if !write_leaf(ctx, leaf, &value)? {
+    if !write_leaf(ctx, leaf, &value, buf)? {
         *alive = false;
         return Ok(false);
     }
@@ -101,12 +112,13 @@ struct WorldIo<'a, 'b> {
     tween: u64,
     tag: u32,
     events: &'a mut Vec<TweenEvent>,
+    buf: &'a mut Vec<u8>,
     error: Option<Error>,
 }
 
 impl timeline::Io for WorldIo<'_, '_> {
     fn begin(&mut self, leaf: &mut Leaf) -> bool {
-        match begin_leaf(self.ctx, leaf) {
+        match begin_leaf(self.ctx, leaf, self.buf) {
             Ok(ok) => ok,
             Err(e) => {
                 self.error.get_or_insert(e);
@@ -116,7 +128,7 @@ impl timeline::Io for WorldIo<'_, '_> {
     }
 
     fn write(&mut self, leaf: &Leaf, value: &TweenVec) {
-        if let Err(e) = write_leaf(self.ctx, leaf, value) {
+        if let Err(e) = write_leaf(self.ctx, leaf, value, self.buf) {
             self.error.get_or_insert(e);
         }
     }
@@ -138,7 +150,13 @@ impl timeline::Io for WorldIo<'_, '_> {
 }
 
 /// Advances a single-bucket group; `Ok(true)` when its last run ended.
-fn step_group(ctx: &SystemContext<'_>, g: &mut Group, dt: f32, alive: &mut bool) -> Result<bool> {
+fn step_group(
+    ctx: &SystemContext<'_>,
+    g: &mut Group,
+    dt: f32,
+    alive: &mut bool,
+    buf: &mut Vec<u8>,
+) -> Result<bool> {
     let done = match g.kind {
         GroupKind::Parallel => {
             let mut all = true;
@@ -146,7 +164,7 @@ fn step_group(ctx: &SystemContext<'_>, g: &mut Group, dt: f32, alive: &mut bool)
                 if c.ended() {
                     continue;
                 }
-                all &= step_leaf(ctx, c, dt, alive)?;
+                all &= step_leaf(ctx, c, dt, alive, buf)?;
                 if !*alive {
                     return Ok(false);
                 }
@@ -156,7 +174,7 @@ fn step_group(ctx: &SystemContext<'_>, g: &mut Group, dt: f32, alive: &mut bool)
         GroupKind::Sequence => {
             let mut left = dt;
             while let Some(c) = g.children.get_mut(g.current as usize) {
-                if !step_leaf(ctx, c, left, alive)? || !*alive {
+                if !step_leaf(ctx, c, left, alive, buf)? || !*alive {
                     break;
                 }
                 left = (c.elapsed - f64::from(c.length())).max(0.0) as f32;
@@ -180,6 +198,7 @@ fn step_group_mixed(
     bucket: WriteBucket,
     buckets: &Buckets,
     alive: &mut bool,
+    buf: &mut Vec<u8>,
 ) -> Result<bool> {
     if bucket == WriteBucket::Transform {
         g.aborted = false;
@@ -202,7 +221,7 @@ fn step_group_mixed(
                     continue;
                 }
                 let mut child_alive = true;
-                step_leaf(ctx, c, dt, &mut child_alive)?;
+                step_leaf(ctx, c, dt, &mut child_alive, buf)?;
                 if !child_alive {
                     g.aborted = true;
                     break;
@@ -228,7 +247,7 @@ fn step_group_mixed(
                     break;
                 }
                 let mut child_alive = true;
-                let ended = step_leaf(ctx, c, left, &mut child_alive)?;
+                let ended = step_leaf(ctx, c, left, &mut child_alive, buf)?;
                 if !child_alive {
                     g.aborted = true;
                     break;
@@ -292,14 +311,18 @@ pub(crate) fn run(
     buckets: &Mutex<Buckets>,
     bucket: WriteBucket,
 ) -> Result<()> {
-    let buckets = buckets.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut st = lock(shared);
+    if st.running.is_empty() {
+        return Ok(());
+    }
+    let buckets = buckets.lock().unwrap_or_else(|e| e.into_inner());
     let scaled = ctx.scaled_dt();
     let raw = ctx.time().dt();
     let groups = ctx.time_groups();
-    let mut st = lock(shared);
     let mut ended: Vec<u64> = Vec::new();
     let mut completed: Vec<TweenCompleted> = Vec::new();
     let mut events: Vec<TweenEvent> = Vec::new();
+    let mut scratch_bytes: Vec<u8> = Vec::new();
     for (&handle, r) in st.running.iter_mut() {
         if node_has_pending_grant(&r.node, &buckets) {
             continue;
@@ -319,12 +342,12 @@ pub(crate) fn run(
         };
         let mut alive = true;
         let done = match &mut r.node {
-            Node::Leaf(l) => step_leaf(ctx, l, dt, &mut alive)?,
+            Node::Leaf(l) => step_leaf(ctx, l, dt, &mut alive, &mut scratch_bytes)?,
             Node::Group(g) => {
                 if mixed {
-                    step_group_mixed(ctx, g, dt, bucket, &buckets, &mut alive)?
+                    step_group_mixed(ctx, g, dt, bucket, &buckets, &mut alive, &mut scratch_bytes)?
                 } else {
-                    step_group(ctx, g, dt, &mut alive)?
+                    step_group(ctx, g, dt, &mut alive, &mut scratch_bytes)?
                 }
             }
             Node::Timeline(t) => {
@@ -338,6 +361,7 @@ pub(crate) fn run(
                         tween: handle,
                         tag: r.tag,
                         events: &mut events,
+                        buf: &mut scratch_bytes,
                         error: None,
                     };
                     let done = if mixed {
@@ -380,6 +404,7 @@ pub(crate) fn run(
     for h in ended {
         st.running.remove(&h);
     }
+    drop(buckets);
     drop(st);
     for e in events {
         ctx.send(e)?;

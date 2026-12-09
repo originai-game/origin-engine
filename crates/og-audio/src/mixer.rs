@@ -55,10 +55,10 @@ use std::sync::Arc;
 pub const RT_MAX_BLOCK: usize = 1024;
 /// Pre-allocated voice pool capacity on mixer creation.
 const PREALLOC_VOICES: usize = 256;
-/// Pre-allocated pending event queue capacity on mixer creation.
-const PREALLOC_PENDING: usize = 512;
+/// Pre-allocated pending event queue capacity on mixer creation (fits full resyncs).
+const PREALLOC_PENDING: usize = 2048;
 /// Pre-allocated sinc history / HRTF pool size for zero-alloc voice starts.
-const PREALLOC_DSP_POOL: usize = 64;
+const PREALLOC_DSP_POOL: usize = PREALLOC_VOICES;
 
 /// Frames a gain or pan change ramps over (5.3 ms at 48 kHz).
 pub const RAMP_FRAMES: u32 = 256;
@@ -811,6 +811,14 @@ impl Mixer {
 
     /// Queues a packet's commands at their tick's frame.
     pub fn push(&mut self, packet: TickPacket) {
+        self.push_inner(packet, None);
+    }
+
+    fn push_inner(
+        &mut self,
+        mut packet: TickPacket,
+        garbage: Option<&mut rtrb::Producer<crate::rt::ring::RtGarbage>>,
+    ) {
         let latency = match self.desc.clock {
             Clock::Driven => 0,
             Clock::Free { latency_frames } => u64::from(latency_frames),
@@ -833,8 +841,13 @@ impl Mixer {
             at = self.frame;
         }
         let end = self.frame_of_tick(packet.tick + 1).unwrap_or(at).max(at);
-        for c in packet.commands {
+        for c in packet.commands.drain(..) {
             self.insert(at, Event::Command(c));
+        }
+        if let Some(garb) = garbage
+            && packet.commands.capacity() > 0
+        {
+            let _ = garb.push(crate::rt::ring::RtGarbage::Commands(packet.commands));
         }
         if let Some(live) = packet.live {
             // At the tick's end, so a one-shot that ended in it plays its tail.
@@ -854,15 +867,19 @@ impl Mixer {
     }
 
     /// Lock-free, allocation-free pump for RT callbacks: drains packets from
-    /// `sim_to_rt` and retires completed decode responses.
+    /// `sim_to_rt` and retires completed decode responses without calling `dealloc`.
     pub fn pump_rt(&mut self) {
         let Some(mut rt) = self.rt.take() else {
             return;
         };
         while let Ok(p) = rt.sim_to_rt.pop() {
-            self.push(p);
+            self.push_inner(p, Some(&mut rt.rt_to_sim_garbage));
         }
-        while rt.decode_to_rt.pop().is_ok() {}
+        while let Ok(resp) = rt.decode_to_rt.pop() {
+            let _ = rt
+                .rt_to_sim_garbage
+                .push(crate::rt::ring::RtGarbage::Decode(resp));
+        }
         self.rt = Some(rt);
     }
 
@@ -875,6 +892,13 @@ impl Mixer {
                         v.stopping = true;
                         v.retarget(&chain, FADE_FRAMES);
                     }
+                }
+                if let Some(rt) = self.rt.as_mut()
+                    && live.capacity() > 0
+                {
+                    let _ = rt
+                        .rt_to_sim_garbage
+                        .push(crate::rt::ring::RtGarbage::Live(live));
                 }
             }
             Event::Command(c) => {
@@ -937,7 +961,11 @@ impl Mixer {
                                 if sinc != self.sinc {
                                     self.sinc = sinc;
                                     for v in &mut self.voices {
-                                        v.hist = None;
+                                        if let Some(h) = v.hist.take()
+                                            && self.hist_pool.len() < self.hist_pool.capacity()
+                                        {
+                                            self.hist_pool.push(h);
+                                        }
                                     }
                                 }
                             }
@@ -1159,9 +1187,27 @@ impl Mixer {
     fn mix_buses(&mut self, out: &mut [f32]) {
         let n = out.len();
         let mut buf = std::mem::take(&mut self.bus_out);
-        for b in &mut buf {
-            b.clear();
-            b.resize(n, 0.0);
+        let mut bus_active = [false; MAX_BUSES];
+        bus_active[0] = true;
+        for b in 0..MAX_BUSES {
+            if self.chains[b].active {
+                bus_active[b] = true;
+            }
+        }
+        for v in &self.voices {
+            bus_active[v.bus] = true;
+        }
+        // Propagate active child buses up to their parents before zeroing.
+        for b in (BUS_COUNT..MAX_BUSES).rev() {
+            if bus_active[b] {
+                bus_active[self.parents[b]] = true;
+            }
+        }
+        for b in 0..MAX_BUSES {
+            if bus_active[b] {
+                buf[b].clear();
+                buf[b].resize(n, 0.0);
+            }
         }
         let sinc = self.sinc;
         let hist_pool = &mut self.hist_pool;
@@ -1177,8 +1223,11 @@ impl Mixer {
             }
             keep
         });
-        self.send.clear();
-        self.send.resize(n, 0.0);
+        let reverb_active = self.reverb_active;
+        if reverb_active {
+            self.send.clear();
+            self.send.resize(n, 0.0);
+        }
 
         // Identify which buses are referenced as a sidechain duck key by any bus.
         let mut key_needed = [false; MAX_BUSES];
@@ -1190,8 +1239,12 @@ impl Mixer {
             }
         }
         let mut key_ready = [false; MAX_BUSES];
-        for peaks in &mut self.keys {
+        for (k, peaks) in self.keys.iter_mut().enumerate() {
             peaks.clear();
+            if key_needed[k] && !bus_active[k] {
+                peaks.resize(n / 2, 0.0);
+                key_ready[k] = true;
+            }
         }
 
         // Pass 1: Non-ducked user buses (15..=4) run their inserts first and sum
@@ -1200,12 +1253,18 @@ impl Mixer {
             if self.chains[b].duck.key.is_some() {
                 continue;
             }
+            if !bus_active[b] {
+                if let Some(stats) = &self.atomic_stats {
+                    stats.store_bus_meter(b, 0.0, 0.0);
+                }
+                continue;
+            }
             if key_needed[b] && !key_ready[b] {
                 record_key_peaks(&buf[b], &mut self.keys[b]);
                 key_ready[b] = true;
             }
             let chain = &mut self.chains[b];
-            let send = chain.reverb;
+            let send = if reverb_active { chain.reverb } else { 0.0 };
             if chain.active {
                 for f in buf[b].as_chunks_mut::<2>().0 {
                     (f[0], f[1]) = chain.process(f[0], f[1]);
@@ -1241,9 +1300,15 @@ impl Mixer {
             if self.chains[b].duck.key.is_none() {
                 continue;
             }
+            if !bus_active[b] {
+                if let Some(stats) = &self.atomic_stats {
+                    stats.store_bus_meter(b, 0.0, 0.0);
+                }
+                continue;
+            }
             let chain = &mut self.chains[b];
             let key = chain.duck.key.map(|k| &self.keys[k]);
-            let send = chain.reverb;
+            let send = if reverb_active { chain.reverb } else { 0.0 };
             for (i, f) in buf[b].as_chunks_mut::<2>().0.iter_mut().enumerate() {
                 let (mut l, mut r) = (f[0], f[1]);
                 if chain.active {
@@ -1274,24 +1339,32 @@ impl Mixer {
         // Pass 4: Built-in buses [music(1), sfx(2), ui(3), master(0)] apply
         // inserts + sidechain ducking and sum into master(0).
         for b in [1, 2, 3, 0] {
+            if !bus_active[b] {
+                if let Some(stats) = &self.atomic_stats {
+                    stats.store_bus_meter(b, 0.0, 0.0);
+                }
+                continue;
+            }
             let chain = &mut self.chains[b];
             let key = chain.duck.key.map(|k| &self.keys[k]);
-            let send = chain.reverb;
-            for (i, f) in buf[b].as_chunks_mut::<2>().0.iter_mut().enumerate() {
-                let (mut l, mut r) = (f[0], f[1]);
-                if chain.active {
-                    (l, r) = chain.process(l, r);
-                    if let Some(k) = key {
-                        let g = chain.duck.gain(k.get(i).copied().unwrap_or(0.0));
-                        l *= g;
-                        r *= g;
+            let send = if reverb_active { chain.reverb } else { 0.0 };
+            if chain.active || send > 0.0 {
+                for (i, f) in buf[b].as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                    let (mut l, mut r) = (f[0], f[1]);
+                    if chain.active {
+                        (l, r) = chain.process(l, r);
+                        if let Some(k) = key {
+                            let g = chain.duck.gain(k.get(i).copied().unwrap_or(0.0));
+                            l *= g;
+                            r *= g;
+                        }
                     }
-                }
-                f[0] = l;
-                f[1] = r;
-                if send > 0.0 {
-                    self.send[i * 2] += l * send;
-                    self.send[i * 2 + 1] += r * send;
+                    f[0] = l;
+                    f[1] = r;
+                    if send > 0.0 {
+                        self.send[i * 2] += l * send;
+                        self.send[i * 2 + 1] += r * send;
+                    }
                 }
             }
             if let Some(stats) = &self.atomic_stats {
@@ -1306,9 +1379,7 @@ impl Mixer {
             }
         }
         out.copy_from_slice(&buf[0]);
-        if self.reverb_active
-            && let Some(r) = &mut self.reverb
-        {
+        if reverb_active && let Some(r) = &mut self.reverb {
             r.process_add(&self.send, out);
         }
         self.bus_out = buf;

@@ -379,13 +379,21 @@ fn relu(x: &mut [f32]) {
     }
 }
 
-/// Reusable scratch buffers for `DoubleCondDecoder` 1D convolutions (zero
-/// per-conv `im2col` / transpose allocations).
+/// Reusable scratch buffers for encoder layers and `DoubleCondDecoder` 1D
+/// convolutions (zero per-unit heap allocations during [`Cpu::run`]).
 #[derive(Default)]
 struct ConvScratch {
     cols: Vec<f32>,
     ty: Vec<f32>,
     tmp: Vec<f32>,
+    tmp2: Vec<f32>,
+    h: Vec<f32>,
+    qkv: Vec<f32>,
+    attended: Vec<f32>,
+    projected: Vec<f32>,
+    fused: Vec<f32>,
+    rows: Vec<f32>,
+    mask_tmp: Vec<f32>,
 }
 
 /// `x [C,T]`, `w [O,C,K]`, 'same' padding (`dilation · (K/2)` zeros each
@@ -532,6 +540,36 @@ impl Job {
 pub(crate) const SEQUENCE: usize = 2 + SLOTS + MAX_TOKENS;
 /// The rows of the sequence that read only each other: CLS and the slots.
 pub(crate) const CONDITION_ROWS: [usize; 9] = [0, 2, 3, 4, 5, 6, 7, 8, 9];
+
+/// Precomputed sequence-ordered key sources for pass 1 (`CONDITION_ROWS`) and
+/// pass 2 (`PASS2_ROWS` merged with cached `CONDITION_ROWS`): `(krow, from_cached, index)`.
+const PASS1_KEY_ORDER: [(usize, bool, usize); 9] = {
+    let mut out = [(0usize, false, 0usize); 9];
+    let mut i = 0;
+    while i < 9 {
+        out[i] = (CONDITION_ROWS[i], false, i);
+        i += 1;
+    }
+    out
+};
+
+const PASS2_KEY_ORDER: [(usize, bool, usize); SEQUENCE] = {
+    let mut out = [(0usize, false, 0usize); SEQUENCE];
+    let mut ci = 0;
+    let mut pi = 0;
+    let mut k = 0;
+    while k < SEQUENCE {
+        if ci < 9 && (pi >= 1 + MAX_TOKENS || CONDITION_ROWS[ci] < PASS2_ROWS[pi]) {
+            out[k] = (CONDITION_ROWS[ci], true, ci);
+            ci += 1;
+        } else {
+            out[k] = (PASS2_ROWS[pi], false, pi);
+            pi += 1;
+        }
+        k += 1;
+    }
+    out
+};
 
 /// The tensors of both networks with their expected shapes, by name.
 pub(crate) fn tensor_shapes(config: &Config) -> Vec<(String, Vec<usize>)> {
@@ -891,11 +929,20 @@ impl Cpu {
         if u < 2 * layers {
             let layer = &self.layers[u / 2];
             if u % 2 == 0 {
-                let mut kv = Vec::new();
-                self.attention(&mut job.x, &CONDITION_ROWS, layer, None, Some(&mut kv));
+                let mut kv =
+                    Vec::with_capacity(CONDITION_ROWS.len() * 2 * self.config.student.width);
+                self.attention(
+                    &mut job.x,
+                    &CONDITION_ROWS,
+                    &PASS1_KEY_ORDER,
+                    layer,
+                    None,
+                    Some(&mut kv),
+                    &mut job.conv_scratch,
+                );
                 job.kv.push(kv);
             } else {
-                self.feed_forward(&mut job.x, layer);
+                self.feed_forward(&mut job.x, layer, &mut job.conv_scratch);
             }
             if u == 2 * layers - 1 {
                 self.count(job);
@@ -905,10 +952,18 @@ impl Cpu {
             let layer = &self.layers[l];
             if u % 2 == 0 {
                 let kv = std::mem::take(&mut job.kv[l]);
-                self.attention(&mut job.x, &PASS2_ROWS, layer, Some(&kv), None);
+                self.attention(
+                    &mut job.x,
+                    &PASS2_ROWS,
+                    &PASS2_KEY_ORDER,
+                    layer,
+                    Some(&kv),
+                    None,
+                    &mut job.conv_scratch,
+                );
                 job.kv[l] = kv;
             } else {
-                self.feed_forward(&mut job.x, layer);
+                self.feed_forward(&mut job.x, layer, &mut job.conv_scratch);
             }
             if u == 4 * layers - 1 {
                 self.heads(statics, job);
@@ -993,49 +1048,53 @@ impl Cpu {
     /// `cached`, the condition rows' from pass 1 (`store` keeps `x`'s).
     /// Every row reads its keys in sequence order, so a row's values are
     /// those of the whole sequence's pass.
+    #[allow(clippy::too_many_arguments)]
     fn attention(
         &self,
         x: &mut [f32],
         rows: &[usize],
+        key_order: &[(usize, bool, usize)],
         layer: &EncoderLayer,
         cached: Option<&[f32]>,
         store: Option<&mut Vec<f32>>,
+        scratch: &mut ConvScratch,
     ) {
         let width = self.config.student.width;
         let heads = self.config.student.heads;
         let dh = width / heads;
         let length = rows.len();
-        let mut h = x.to_vec();
-        layer_norm(&mut h, width, &layer.norm1.0, &layer.norm1.1);
-        let qkv = linear(&h, length, &layer.in_proj.0, &layer.in_proj.1);
+        scratch.h.clear();
+        scratch.h.extend_from_slice(x);
+        layer_norm(&mut scratch.h, width, &layer.norm1.0, &layer.norm1.1);
+        linear_into(
+            &scratch.h,
+            length,
+            &layer.in_proj.0,
+            &layer.in_proj.1,
+            &mut scratch.qkv,
+        );
+        let qkv = &scratch.qkv;
         if let Some(store) = store {
             for r in 0..length {
                 store.extend_from_slice(&qkv[r * 3 * width + width..(r + 1) * 3 * width]);
             }
         }
-        // Each key row by its place in the sequence: its keys then values.
-        let mut keys: Vec<(usize, &[f32])> = rows
-            .iter()
-            .enumerate()
-            .map(|(i, &row)| (row, &qkv[i * 3 * width + width..(i + 1) * 3 * width]))
-            .collect();
-        if let Some(cached) = cached {
-            keys.extend(
-                CONDITION_ROWS
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &row)| (row, &cached[i * 2 * width..(i + 1) * 2 * width])),
-            );
-        }
-        keys.sort_by_key(|k| k.0);
-        let mut attended = vec![0.0; length * width];
+        scratch.attended.clear();
+        scratch.attended.resize(length * width, 0.0);
         let scale = 1.0 / (dh as f32).sqrt();
-        let mut scores = vec![0.0f32; keys.len()];
+        let n_keys = key_order.len();
+        let mut scores = [0.0f32; SEQUENCE];
         for head in 0..heads {
             for (qi, &qrow) in rows.iter().enumerate() {
                 let q = &qkv[qi * 3 * width + head * dh..qi * 3 * width + head * dh + dh];
                 let mut max = f32::NEG_INFINITY;
-                for (ki, &(krow, kv)) in keys.iter().enumerate() {
+                for (ki, &(krow, from_cached, idx)) in key_order.iter().enumerate() {
+                    let kv = if from_cached {
+                        let c = cached.expect("pass 2 cached kv");
+                        &c[idx * 2 * width..(idx + 1) * 2 * width]
+                    } else {
+                        &qkv[idx * 3 * width + width..(idx + 1) * 3 * width]
+                    };
                     scores[ki] = if self.mask[qrow * SEQUENCE + krow] {
                         f32::NEG_INFINITY
                     } else {
@@ -1044,16 +1103,24 @@ impl Cpu {
                     max = max.max(scores[ki]);
                 }
                 let mut total = 0.0;
-                for s in scores.iter_mut() {
+                for s in &mut scores[..n_keys] {
                     *s = exp(*s - max);
                     total += *s;
                 }
-                let out = &mut attended[qi * width + head * dh..qi * width + head * dh + dh];
-                for (ki, s) in scores.iter().enumerate() {
-                    if *s == 0.0 {
+                let out =
+                    &mut scratch.attended[qi * width + head * dh..qi * width + head * dh + dh];
+                for (ki, &s) in scores[..n_keys].iter().enumerate() {
+                    if s == 0.0 {
                         continue;
                     }
-                    let v = &keys[ki].1[width + head * dh..width + head * dh + dh];
+                    let (_, from_cached, idx) = key_order[ki];
+                    let kv = if from_cached {
+                        let c = cached.expect("pass 2 cached kv");
+                        &c[idx * 2 * width..(idx + 1) * 2 * width]
+                    } else {
+                        &qkv[idx * 3 * width + width..(idx + 1) * 3 * width]
+                    };
+                    let v = &kv[width + head * dh..width + head * dh + dh];
                     let p = s / total;
                     for (o, vv) in out.iter_mut().zip(v) {
                         *o += p * vv;
@@ -1061,22 +1128,41 @@ impl Cpu {
                 }
             }
         }
-        let projected = linear(&attended, length, &layer.out_proj.0, &layer.out_proj.1);
-        for (a, b) in x.iter_mut().zip(&projected) {
+        linear_into(
+            &scratch.attended,
+            length,
+            &layer.out_proj.0,
+            &layer.out_proj.1,
+            &mut scratch.projected,
+        );
+        for (a, b) in x.iter_mut().zip(&scratch.projected) {
             *a += b;
         }
     }
 
     /// One pre-norm encoder layer's feed-forward half on `x`.
-    fn feed_forward(&self, x: &mut [f32], layer: &EncoderLayer) {
+    fn feed_forward(&self, x: &mut [f32], layer: &EncoderLayer, scratch: &mut ConvScratch) {
         let width = self.config.student.width;
         let length = x.len() / width;
-        let mut h = x.to_vec();
-        layer_norm(&mut h, width, &layer.norm2.0, &layer.norm2.1);
-        let mut hidden = linear(&h, length, &layer.linear1.0, &layer.linear1.1);
-        relu(&mut hidden);
-        let out = linear(&hidden, length, &layer.linear2.0, &layer.linear2.1);
-        for (a, b) in x.iter_mut().zip(&out) {
+        scratch.h.clear();
+        scratch.h.extend_from_slice(x);
+        layer_norm(&mut scratch.h, width, &layer.norm2.0, &layer.norm2.1);
+        linear_into(
+            &scratch.h,
+            length,
+            &layer.linear1.0,
+            &layer.linear1.1,
+            &mut scratch.qkv,
+        );
+        relu(&mut scratch.qkv);
+        linear_into(
+            &scratch.qkv,
+            length,
+            &layer.linear2.0,
+            &layer.linear2.1,
+            &mut scratch.projected,
+        );
+        for (a, b) in x.iter_mut().zip(&scratch.projected) {
             *a += b;
         }
     }
@@ -1119,7 +1205,7 @@ impl Cpu {
             );
             relu(&mut y);
             masked(&mut y, mask);
-            let mut y2 = Vec::new();
+            let mut y2 = std::mem::take(&mut scratch.tmp2);
             conv1d_into(
                 &y,
                 FRAMES,
@@ -1138,6 +1224,7 @@ impl Cpu {
                     out[f * LOCAL_FEATURES + c] = y2[c * FRAMES + f];
                 }
             }
+            scratch.tmp2 = y2;
             job.local = Some(out);
             job.decoder = None;
             return;
@@ -1152,12 +1239,21 @@ impl Cpu {
             let target = &inputs.target[..FRAMES * TARGET_FEATURES];
             let has = &inputs.has_target[..FRAMES];
             let external = &inputs.external[..FRAMES * 2];
-            let mut ht = linear(target, FRAMES, &lvl.target_cond.w, &lvl.target_cond.b);
-            relu(&mut ht);
+            linear_into(
+                target,
+                FRAMES,
+                &lvl.target_cond.w,
+                &lvl.target_cond.b,
+                &mut scratch.h,
+            );
+            relu(&mut scratch.h);
+            let ht = &scratch.h;
             // h [W,P] → rows [P, W + 2·per]: the frames' pose condition replaces
             // their part of h, then the ground velocity of the position's frames.
             let fused_width = width + 2 * per;
-            let mut fused = vec![0.0; positions * fused_width];
+            scratch.fused.clear();
+            scratch.fused.resize(positions * fused_width, 0.0);
+            let fused = &mut scratch.fused;
             for p in 0..positions {
                 for j in 0..width {
                     let frame = p * per + j / part;
@@ -1170,13 +1266,15 @@ impl Cpu {
                 fused[p * fused_width + width..(p + 1) * fused_width]
                     .copy_from_slice(&external[p * per * 2..(p + 1) * per * 2]);
             }
-            let mut rows = linear(
-                &fused,
+            linear_into(
+                &scratch.fused,
                 positions,
                 &lvl.external_cond.w,
                 &lvl.external_cond.b,
+                &mut scratch.rows,
             );
-            relu(&mut rows);
+            relu(&mut scratch.rows);
+            let rows = &scratch.rows;
             h.clear();
             h.extend((0..width * positions).map(|k| rows[(k % positions) * width + k / positions]));
         } else if stage <= depth {
@@ -1188,7 +1286,7 @@ impl Cpu {
             y.clone_from(h);
             relu(&mut y);
             masked(&mut y, mask);
-            let mut y1 = Vec::new();
+            let mut y1 = std::mem::take(&mut scratch.tmp2);
             conv1d_into(
                 &y,
                 positions,
@@ -1216,6 +1314,7 @@ impl Cpu {
             }
             masked(h, mask);
             scratch.tmp = y;
+            scratch.tmp2 = y1;
         } else {
             // Nearest upsampling ×2.
             let mut up = std::mem::take(&mut scratch.tmp);
@@ -1224,7 +1323,11 @@ impl Cpu {
                 (0..width * positions * 2)
                     .map(|k| h[(k / (positions * 2)) * positions + (k % (positions * 2)) / 2]),
             );
-            *mask = (0..positions * 2).map(|t| mask[t / 2]).collect();
+            scratch.mask_tmp.clear();
+            scratch
+                .mask_tmp
+                .extend((0..positions * 2).map(|t| mask[t / 2]));
+            std::mem::swap(mask, &mut scratch.mask_tmp);
             masked(&mut up, mask);
             conv1d_into(
                 &up,

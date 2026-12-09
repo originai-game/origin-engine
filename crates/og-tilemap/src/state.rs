@@ -27,6 +27,9 @@ struct LayerState {
     /// What is drawn: (tile id + 1) | flips, 0 empty.
     resolved: Vec<u32>,
     terrain: Option<Terrain>,
+    /// Sparse diff of cells whose current value differs from `asset.layers[li].cells`,
+    /// kept sorted by cell index so `MapState::encode` is `O(|edits|)`.
+    edits: BTreeMap<u32, u32>,
     /// The generation of the layer's and each chunk's drawn tiles
     /// ([`MapState::chunk_version`]).
     version: u64,
@@ -93,6 +96,7 @@ pub struct AnimatedQuad {
     pub quad: u32,
     pub frames: Arc<[[f32; 4]]>,
     pub durations: Arc<[f32]>,
+    pub total_duration: f32,
 }
 
 /// The tiles of one chunk.
@@ -102,9 +106,9 @@ pub struct ChunkQuads {
     pub animated: Vec<AnimatedQuad>,
 }
 
-/// The frame shown at `time_seconds` of a looping animation.
-pub fn animated_frame(durations: &[f32], time_seconds: f32) -> usize {
-    let total: f32 = durations.iter().sum();
+/// The frame shown at `time_seconds` of a looping animation with precomputed `total` duration.
+#[inline]
+pub fn animated_frame_with_total(durations: &[f32], total: f32, time_seconds: f32) -> usize {
     if durations.is_empty() || total <= 0.0 {
         return 0;
     }
@@ -116,6 +120,12 @@ pub fn animated_frame(durations: &[f32], time_seconds: f32) -> usize {
         t -= d;
     }
     durations.len() - 1
+}
+
+/// The frame shown at `time_seconds` of a looping animation.
+pub fn animated_frame(durations: &[f32], time_seconds: f32) -> usize {
+    let total: f32 = durations.iter().sum();
+    animated_frame_with_total(durations, total, time_seconds)
 }
 
 impl MapState {
@@ -165,6 +175,7 @@ impl MapState {
                 cells: l.cells.clone(),
                 resolved: l.cells.clone(),
                 terrain,
+                edits: BTreeMap::new(),
                 version: 0,
                 chunk_versions: vec![0; chunks],
             });
@@ -205,7 +216,7 @@ impl MapState {
             asset.width as i64,
             asset.height as i64,
         );
-        for (l, old) in s.layers.iter_mut().zip(&self.layers) {
+        for ((l, old), asset_layer) in s.layers.iter_mut().zip(&self.layers).zip(&asset.layers) {
             l.cells.fill(0);
             for y in 0..oh {
                 let ny = y + dy as i64;
@@ -217,6 +228,12 @@ impl MapState {
                     if (0..nw).contains(&nx) {
                         l.cells[(ny * nw + nx) as usize] = old.cells[(y * ow + x) as usize];
                     }
+                }
+            }
+            l.edits.clear();
+            for (i, (&c, &o)) in l.cells.iter().zip(&asset_layer.cells).enumerate() {
+                if c != o {
+                    l.edits.insert(i as u32, c);
                 }
             }
             if l.terrain.is_none() {
@@ -345,6 +362,11 @@ impl MapState {
                 return Ok(());
             }
             self.layers[layer].cells[i] = v;
+            if v == self.asset.layers[layer].cells[i] {
+                self.layers[layer].edits.remove(&(i as u32));
+            } else {
+                self.layers[layer].edits.insert(i as u32, v);
+            }
             for dy in -1i64..=1 {
                 for dx in -1i64..=1 {
                     let (nx, ny) = (x as i64 + dx, y as i64 + dy);
@@ -367,6 +389,11 @@ impl MapState {
         };
         if self.layers[layer].cells[i] != v {
             self.layers[layer].cells[i] = v;
+            if v == self.asset.layers[layer].cells[i] {
+                self.layers[layer].edits.remove(&(i as u32));
+            } else {
+                self.layers[layer].edits.insert(i as u32, v);
+            }
             self.layers[layer].resolved[i] = v;
             self.bump(layer, x, y);
         }
@@ -428,6 +455,11 @@ impl MapState {
                 continue;
             }
             self.layers[layer].cells[i] = v;
+            if v == self.asset.layers[layer].cells[i] {
+                self.layers[layer].edits.remove(&(i as u32));
+            } else {
+                self.layers[layer].edits.insert(i as u32, v);
+            }
             if !terrain {
                 self.layers[layer].resolved[i] = v;
                 self.bump(layer, cx, cy);
@@ -475,26 +507,23 @@ impl MapState {
     /// The cells that differ from the asset's, little-endian: width,
     /// height, layer count, edit count, then (layer, index, value) in order.
     pub fn encode(&self, out: &mut Vec<u8>) {
-        let mut edits: Vec<(u32, u32, u32)> = Vec::new();
-        for (li, (l, a)) in self.layers.iter().zip(&self.asset.layers).enumerate() {
-            for (i, (&c, &o)) in l.cells.iter().zip(&a.cells).enumerate() {
-                if c != o {
-                    edits.push((li as u32, i as u32, c));
-                }
-            }
-        }
+        let count: usize = self.layers.iter().map(|l| l.edits.len()).sum();
+        out.reserve(16 + count * 12);
         for v in [
             self.asset.width,
             self.asset.height,
             self.layers.len() as u32,
-            edits.len() as u32,
+            count as u32,
         ] {
             out.extend_from_slice(&v.to_le_bytes());
         }
-        for (l, i, v) in edits {
-            out.extend_from_slice(&l.to_le_bytes());
-            out.extend_from_slice(&i.to_le_bytes());
-            out.extend_from_slice(&v.to_le_bytes());
+        for (li, l) in self.layers.iter().enumerate() {
+            let l_bytes = (li as u32).to_le_bytes();
+            for (&i, &v) in &l.edits {
+                out.extend_from_slice(&l_bytes);
+                out.extend_from_slice(&i.to_le_bytes());
+                out.extend_from_slice(&v.to_le_bytes());
+            }
         }
     }
 
@@ -533,6 +562,11 @@ impl MapState {
                 return Err(bad("an edit is outside the map"));
             }
             s.layers[l].cells[i] = v;
+            if v == asset.layers[l].cells[i] {
+                s.layers[l].edits.remove(&(i as u32));
+            } else {
+                s.layers[l].edits.insert(i as u32, v);
+            }
             if s.layers[l].terrain.is_none() && s.layers[l].resolved[i] != v {
                 s.layers[l].resolved[i] = v;
                 s.bump(l, i as u32 % asset.width, i as u32 / asset.width);
@@ -620,10 +654,12 @@ pub fn chunk_quads(
                         )
                     })
                     .clone();
+                let total_duration = durations.iter().sum();
                 out.animated.push(AnimatedQuad {
                     quad: index,
                     frames,
                     durations,
+                    total_duration,
                 });
             }
         }

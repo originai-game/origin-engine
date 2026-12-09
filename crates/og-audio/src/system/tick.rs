@@ -447,8 +447,9 @@ fn graph_state(
     chosen: &[Option<AudioBusFx>; MAX_BUSES],
     nodes: &[Option<AudioBusNode>; MAX_BUSES],
     snap: &SnapMix,
-) -> Vec<f32> {
-    let mut out = Vec::with_capacity(GRAPH_LEN);
+) -> [f32; GRAPH_LEN] {
+    let mut out = [0.0f32; GRAPH_LEN];
+    let mut at = 0;
     for b in 0..MAX_BUSES {
         let f = chosen[b].unwrap_or_default();
         let user = b >= BUS_COUNT;
@@ -459,8 +460,10 @@ fn graph_state(
             ),
             _ => (1.0, 0),
         };
-        out.push(gain);
-        out.push(parent as f32);
+        out[at] = gain;
+        at += 1;
+        out[at] = parent as f32;
+        at += 1;
         let first = if user {
             let mut f = f;
             f.lowpass = min_cutoff(f.lowpass.max(0.0), snap.lowpass[b]);
@@ -469,9 +472,16 @@ fn graph_state(
         } else {
             AudioBusFx::default()
         };
-        out.extend(first_params(&first).iter().map(|p| p.1));
-        out.extend(graph_params(&f).iter().map(|p| p.1));
+        for &(_, v) in &first_params(&first) {
+            out[at] = v;
+            at += 1;
+        }
+        for &(_, v) in &graph_params(&f) {
+            out[at] = v;
+            at += 1;
+        }
     }
+    debug_assert_eq!(at, GRAPH_LEN);
     out
 }
 
@@ -500,7 +510,7 @@ pub fn restored(world: &mut World) -> Result<()> {
 }
 
 /// The graph of a world with no user bus, effect or snapshot.
-fn default_graph() -> Vec<f32> {
+fn default_graph() -> [f32; GRAPH_LEN] {
     graph_state(&[None; MAX_BUSES], &[None; MAX_BUSES], &SnapMix::default())
 }
 
@@ -554,11 +564,19 @@ impl Default for SnapMix {
     }
 }
 
+fn collect_entities(ctx: &SystemContext<'_>, q: usize) -> Result<Vec<Entity>> {
+    let mut out = Vec::new();
+    for a in ctx.query(q)? {
+        out.extend_from_slice(a.entities());
+    }
+    Ok(out)
+}
+
 /// Moves every snapshot's weight a tick towards its target (written
 /// back) and adds up their effect at the new weights.
 fn snapshots(ctx: &SystemContext<'_>, tick_rate: u32) -> Result<SnapMix> {
     let mut mix = SnapMix::default();
-    let entities: Vec<Entity> = ctx.query(8)?.flat_map(|a| a.entities().to_vec()).collect();
+    let entities = collect_entities(ctx, 8)?;
     let (top, bottom) = (og_core::math::ln(20_000.0), og_core::math::ln(20.0));
     for e in entities {
         let mut s = ctx.get::<AudioSnapshot>(e)?;
@@ -605,20 +623,26 @@ fn snapshots(ctx: &SystemContext<'_>, tick_rate: u32) -> Result<SnapMix> {
     Ok(mix)
 }
 
+pub(crate) const FX_STATE_LEN: usize = BUS_COUNT * 13 + 3;
+
 /// Every built-in bus's effect parameters as the mixer takes them ([`fx`]
 /// ids), with the shared reverb's room and damping on master.
 pub(crate) fn fx_state(
     chosen: &[Option<AudioBusFx>; BUS_COUNT],
     audio: &Audio,
-) -> Vec<(u8, u32, f32)> {
-    let mut out = Vec::with_capacity(BUS_COUNT * 13 + 3);
+) -> [(u8, u32, f32); FX_STATE_LEN] {
+    let mut out = [(0u8, 0u32, 0.0f32); FX_STATE_LEN];
+    let mut at = 0;
     for (b, f) in chosen.iter().enumerate() {
         let f = f.unwrap_or_default();
-        out.extend(first_params(&f).iter().map(|&(k, v)| (b as u8, k, v)));
+        for &(k, v) in &first_params(&f) {
+            out[at] = (b as u8, k, v);
+            at += 1;
+        }
     }
-    out.push((0, fx::ROOM, audio.reverb_room.clamp(0.0, 1.0)));
-    out.push((0, fx::DAMPING, audio.reverb_damping.clamp(0.0, 1.0)));
-    out.push((0, fx::RESAMPLER, (audio.resampler != 0) as u32 as f32));
+    out[at] = (0, fx::ROOM, audio.reverb_room.clamp(0.0, 1.0));
+    out[at + 1] = (0, fx::DAMPING, audio.reverb_damping.clamp(0.0, 1.0));
+    out[at + 2] = (0, fx::RESAMPLER, (audio.resampler != 0) as u32 as f32);
     out
 }
 
@@ -688,7 +712,7 @@ fn zones(
     chosen: &mut [Option<AudioBusFx>; MAX_BUSES],
     room: &mut Audio,
 ) -> Result<()> {
-    let entities: Vec<Entity> = ctx.query(5)?.flat_map(|a| a.entities().to_vec()).collect();
+    let entities = collect_entities(ctx, 5)?;
     let mut w_sum = 0.0f32;
     let mut w_max = 0.0f32;
     let mut room_acc = 0.0f32;
@@ -750,32 +774,6 @@ fn zones(
     Ok(())
 }
 
-/// The decode-ahead of the playheads at this tick's start (`decode.rs`):
-/// the frames the mixer reads next, for the bank's helper to decode before
-/// it does. Reads the world, writes nothing in it.
-fn plan_decode(ctx: &SystemContext<'_>, bank: &SoundBank) -> Result<()> {
-    let mut heads = Vec::new();
-    for e in ctx.query(0)?.flat_map(|a| a.entities().to_vec()) {
-        let p = ctx.get::<AudioPlayback>(e)?;
-        if p.is_virtual {
-            continue;
-        }
-        let Some(sound) = bank.get(p.sound) else {
-            continue;
-        };
-        heads.push(crate::decode::Head {
-            sound,
-            cursor: p.cursor,
-            pitch: p.pitch,
-            looping: p.flags & FLAG_LOOP as u32 != 0,
-            loop_start: u64::from(p.loop_start),
-            loop_end: u64::from(p.loop_end),
-        });
-    }
-    crate::decode::plan(bank, heads);
-    Ok(())
-}
-
 pub(super) fn run(
     ctx: &mut SystemContext<'_>,
     link: &AudioLink,
@@ -784,9 +782,7 @@ pub(super) fn run(
     let tick = ctx.time().tick;
     let resync = link.begin(tick);
     let bank = link.bank.clone();
-    if link.attached() {
-        plan_decode(ctx, &bank)?;
-    }
+    let attached = link.attached();
     let mut stream = *ctx.resource::<AudioStream>()?;
     let audio = *ctx.resource::<Audio>()?;
     let tick_rate = stream.tick_rate.max(1);
@@ -838,7 +834,7 @@ pub(super) fn run(
         user_buses: 0,
     };
     let mut nodes: [Option<AudioBusNode>; MAX_BUSES] = [None; MAX_BUSES];
-    let node_entities: Vec<Entity> = ctx.query(7)?.flat_map(|a| a.entities().to_vec()).collect();
+    let node_entities = collect_entities(ctx, 7)?;
     for e in node_entities {
         let n = ctx.get::<AudioBusNode>(e)?;
         let i = n.index as usize;
@@ -848,7 +844,7 @@ pub(super) fn run(
         }
     }
     let places = Places::read(ctx)?;
-    let listener = ctx.query(3)?.flat_map(|a| a.entities().to_vec()).next();
+    let listener = ctx.query(3)?.find_map(|a| a.entities().first().copied());
     if let Some(e) = listener {
         let t = places.world(ctx, e)?;
         let l = ctx.get::<AudioListener>(e)?;
@@ -892,7 +888,7 @@ pub(super) fn run(
 
     // Bus effects: every parameter again when any changed.
     let mut chosen: [Option<AudioBusFx>; MAX_BUSES] = [None; MAX_BUSES];
-    let fx_entities: Vec<Entity> = ctx.query(4)?.flat_map(|a| a.entities().to_vec()).collect();
+    let fx_entities = collect_entities(ctx, 4)?;
     for e in fx_entities {
         let f = ctx.get::<AudioBusFx>(e)?;
         let b = if (BUS_COUNT as u32..MAX_BUSES as u32).contains(&f.user_bus) {
@@ -949,7 +945,7 @@ pub(super) fn run(
     }
 
     // Playheads whose AudioSource was removed.
-    let orphans: Vec<Entity> = ctx.query(2)?.flat_map(|a| a.entities().to_vec()).collect();
+    let orphans = collect_entities(ctx, 2)?;
     for e in orphans {
         let p = ctx.get::<AudioPlayback>(e)?;
         let mut c = Command::new(Op::Stop, tick);
@@ -959,14 +955,32 @@ pub(super) fn run(
         ctx.remove::<AudioPlayback>(e)?;
     }
 
-    // Playing sources.
-    let playing: Vec<Entity> = ctx.query(0)?.flat_map(|a| a.entities().to_vec()).collect();
+    // Playing sources (folded with decode-ahead planning so AudioPlayback is decoded once).
+    let playing = collect_entities(ctx, 0)?;
+    let mut decode_heads = if attached {
+        Vec::with_capacity(playing.len())
+    } else {
+        Vec::new()
+    };
     let mut to_start: Vec<Entity> = Vec::new();
     // The voices that play on, heard or virtual.
     let mut sounding: Vec<Sounding> = Vec::new();
     for e in playing {
         let s = ctx.get::<AudioSource>(e)?;
         let mut p = ctx.get::<AudioPlayback>(e)?;
+        if attached
+            && !p.is_virtual
+            && let Some(sound) = bank.get(p.sound)
+        {
+            decode_heads.push(crate::decode::Head {
+                sound,
+                cursor: p.cursor,
+                pitch: p.pitch,
+                looping: p.flags & FLAG_LOOP as u32 != 0,
+                loop_start: u64::from(p.loop_start),
+                loop_end: u64::from(p.loop_end),
+            });
+        }
         let stop = |commands: &mut Vec<Command>, voice: u32, fade: f32| {
             let mut c = Command::new(Op::Stop, tick);
             c.voice = voice;
@@ -1107,13 +1121,15 @@ pub(super) fn run(
         p.occlusion = w.occlusion;
         ctx.set(e, p)?;
     }
+    if attached {
+        crate::decode::plan(&bank, decode_heads);
+    }
 
     // All starts share one slot-index order, including AudioEvent voices,
     // retriggers and replacements. Archetype/query order and the path that
     // requested a start must not change event order, voice ids or cap ties.
     // A source whose startAt is after this tick waits.
-    let mut fresh_entities: Vec<Entity> =
-        ctx.query(1)?.flat_map(|a| a.entities().to_vec()).collect();
+    let mut fresh_entities = collect_entities(ctx, 1)?;
     fresh_entities.extend(to_start);
     og_core::sort::sort_by_key(&mut fresh_entities, |e| e.index());
     let mut fresh: Vec<Fresh> = Vec::new();

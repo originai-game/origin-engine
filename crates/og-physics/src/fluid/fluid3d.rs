@@ -28,6 +28,8 @@ pub(crate) struct Fluid3State {
     pub emitted: u32,
     /// The emitter's fraction of a particle carried to the next tick.
     pub carry: f32,
+    #[serde(skip)]
+    pub scratch: crate::xpbd::ScratchCell<solve::FluidScratch<Vec3>>,
 }
 
 impl Fluid3State {
@@ -87,6 +89,7 @@ impl Fluid3State {
             mix: Vec::new(),
             emitted: 0,
             carry: 0.0,
+            scratch: crate::xpbd::ScratchCell::default(),
         }
     }
 

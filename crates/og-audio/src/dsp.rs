@@ -388,6 +388,8 @@ pub fn gain_to_db(g: f32) -> f32 {
 pub struct Compressor {
     pub threshold: f32,
     pub ratio: f32,
+    threshold_lin: f32,
+    slope: f32,
     attack: f32,
     release: f32,
     makeup: f32,
@@ -402,6 +404,8 @@ impl Default for Compressor {
         Compressor {
             threshold: 0.0,
             ratio: 4.0,
+            threshold_lin: 1.0,
+            slope: 0.75,
             attack: 0.0,
             release: 0.0,
             makeup: 1.0,
@@ -452,6 +456,8 @@ impl Compressor {
         self.attack = time_coefficient(attack, rate);
         self.release = time_coefficient(release, rate);
         self.makeup = db_to_gain(makeup);
+        self.threshold_lin = db_to_gain(self.threshold);
+        self.slope = 1.0 - 1.0 / self.ratio;
     }
 
     #[inline]
@@ -468,13 +474,14 @@ impl Compressor {
             self.release
         };
         self.env = flush_denormal(peak + (self.env - peak) * k);
+        if self.env <= self.threshold_lin {
+            self.reduction = 0.0;
+            let g = self.makeup;
+            return (flush_denormal(l * g), flush_denormal(r * g));
+        }
         let level = gain_to_db(self.env);
         let over = level - self.threshold;
-        let reduction = if over > 0.0 {
-            -over * (1.0 - 1.0 / self.ratio)
-        } else {
-            0.0
-        };
+        let reduction = if over > 0.0 { -over * self.slope } else { 0.0 };
         self.reduction = flush_denormal(reduction);
         let g = flush_denormal(db_to_gain(self.reduction) * self.makeup);
         (flush_denormal(l * g), flush_denormal(r * g))

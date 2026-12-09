@@ -7,7 +7,7 @@
 
 use crate::schema::{Music, MusicBeat};
 use og_core::Result;
-use og_ecs::{Entity, QueryDesc, SystemDesc, World};
+use og_ecs::{QueryDesc, SystemDesc, World};
 
 /// The system's name in the schedule (just before og.audio).
 pub const MUSIC_SYSTEM: &str = "og.music";
@@ -45,7 +45,10 @@ pub(crate) fn install(world: &mut World) -> Result<()> {
             let time = ctx.time();
             let rate = f64::from(time.rate);
             let (t0, t1) = (time.elapsed(), time.seconds(time.tick + 1));
-            let clocks: Vec<Entity> = ctx.query(0)?.flat_map(|a| a.entities().to_vec()).collect();
+            let mut clocks = Vec::new();
+            for a in ctx.query(0)? {
+                clocks.extend_from_slice(a.entities());
+            }
             for e in clocks {
                 let mut m = ctx.get::<Music>(e)?;
                 let per_bar = u64::from(m.beats_per_bar.max(1));

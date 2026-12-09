@@ -308,6 +308,42 @@ impl NavMesh {
     ) -> Option<MeshPath> {
         let (sref, spt) = self.nearest(start, extent)?;
         let (eref, ept) = self.nearest(end, extent)?;
+        match self.find_path_inner(sref, spt, eref, ept, filter, u32::MAX, scratch) {
+            Ok(path) => Some(path),
+            Err(_) => unreachable!("u32::MAX budget never exceeds"),
+        }
+    }
+
+    /// Runs A* on flat generation-stamped `scratch` up to `max_iters` polygon
+    /// expansions: returns `None` if endpoints are off-mesh, `Some(Ok(path))` if
+    /// the search completed within budget (zero `BTreeMap`/`BinaryHeap` allocs),
+    /// or `Some(Err(()))` when the search needs to spill to a time-sliced
+    /// [`SlicedPathQuery`].
+    pub fn find_path_bounded_with_scratch(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        extent: Vec3,
+        filter: &Filter,
+        max_iters: u32,
+        scratch: &mut PathScratch,
+    ) -> Option<std::result::Result<MeshPath, ()>> {
+        let (sref, spt) = self.nearest(start, extent)?;
+        let (eref, ept) = self.nearest(end, extent)?;
+        Some(self.find_path_inner(sref, spt, eref, ept, filter, max_iters, scratch))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn find_path_inner(
+        &self,
+        sref: PolyRef,
+        spt: Vec3,
+        eref: PolyRef,
+        ept: Vec3,
+        filter: &Filter,
+        max_iters: u32,
+        scratch: &mut PathScratch,
+    ) -> std::result::Result<MeshPath, ()> {
         scratch.prepare(self);
         let epoch = scratch.epoch;
         let least = filter.least();
@@ -330,6 +366,9 @@ impl NavMesh {
             let ci = scratch.idx(cur);
             if scratch.closed_stamp[ci] == epoch {
                 continue;
+            }
+            if expanded >= max_iters {
+                return Err(());
             }
             scratch.closed_stamp[ci] = epoch;
             expanded += 1;
@@ -473,7 +512,7 @@ impl NavMesh {
             points.extend(self.funnel(&polys[first..], from, goal));
             (points, crossed)
         };
-        Some(MeshPath {
+        Ok(MeshPath {
             points,
             links: crossed,
             polys,

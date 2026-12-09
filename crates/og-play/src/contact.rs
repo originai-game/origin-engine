@@ -249,13 +249,17 @@ fn segment_box_t(bx: &Frame, a: Vec3, b: Vec3) -> f32 {
 /// their nine cross products): `None` when an axis separates them, else
 /// the axis of least overlap, pointing from `target` towards `hitter`.
 fn boxes(hitter: &Frame, target: &Frame) -> Option<Vec3> {
-    let mut axes: Vec<Vec3> = hitter.axes.iter().chain(&target.axes).copied().collect();
+    let mut axes = [Vec3::ZERO; 15];
+    axes[0..3].copy_from_slice(&hitter.axes);
+    axes[3..6].copy_from_slice(&target.axes);
+    let mut len = 6usize;
     for a in &hitter.axes {
         for b in &target.axes {
             let c = a.cross(*b);
-            let len = c.length();
-            if len > 1e-6 {
-                axes.push(c / len);
+            let clen = c.length();
+            if clen > 1e-6 {
+                axes[len] = c / clen;
+                len += 1;
             }
         }
     }
@@ -266,7 +270,7 @@ fn boxes(hitter: &Frame, target: &Frame) -> Option<Vec3> {
             + f.half.z * f.axes[2].dot(l).abs()
     };
     let mut best: Option<(f32, Vec3)> = None;
-    for l in axes {
+    for &l in &axes[..len] {
         let d = between.dot(l);
         let overlap = reach(hitter, l) + reach(target, l) - d.abs();
         if overlap <= 0.0 {

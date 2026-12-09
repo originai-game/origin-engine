@@ -3594,6 +3594,7 @@ name = "og-cover"
 version = "0.1.1"
 dependencies = [
  "bytemuck",
+ "og-lanes",
  "pollster",
  "wgpu",
 ]

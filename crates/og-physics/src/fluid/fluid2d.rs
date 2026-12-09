@@ -19,6 +19,8 @@ pub(crate) struct FluidState {
     /// In a group, each particle's mix over the group's lanes (summing to
     /// 1; its own lane alone until it mixes); empty in none.
     pub mix: Vec<[f32; GROUP_SIZE]>,
+    #[serde(skip)]
+    pub scratch: crate::xpbd::ScratchCell<solve::FluidScratch<Vec2>>,
 }
 
 impl FluidState {
@@ -62,6 +64,7 @@ impl FluidState {
             positions,
             slot: u32::MAX,
             mix: Vec::new(),
+            scratch: crate::xpbd::ScratchCell::default(),
         }
     }
 

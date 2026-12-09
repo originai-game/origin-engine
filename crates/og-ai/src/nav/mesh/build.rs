@@ -799,6 +799,7 @@ fn build_tile_from_chf(chf_in: &CompactHeightfield, params: &NavParams) -> Tile 
     }
 
     let (bmin, bmax, bv_tree) = build_bv_tree(&verts, &polys, &detail_meshes, &detail_verts);
+    let (poly_areas, poly_area_prefix) = Tile::compute_poly_areas(&verts, &polys);
     Tile {
         verts,
         polys,
@@ -810,5 +811,7 @@ fn build_tile_from_chf(chf_in: &CompactHeightfield, params: &NavParams) -> Tile 
         bmax,
         links: Vec::new(),
         layer_lz4: Vec::new(),
+        poly_areas,
+        poly_area_prefix,
     }
 }

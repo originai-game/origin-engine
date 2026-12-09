@@ -167,12 +167,23 @@ pub(crate) fn soft(
         let mesh = (body.shape == SOFT_MESH)
             .then(|| super::super::sim::mesh(shared, body.mesh))
             .flatten();
-        let shape_key = crate::softbody::SoftKey::of(body, mesh.as_deref());
+        let mesh_revision = if body.shape == SOFT_MESH && mesh.is_some() {
+            shared.mesh_hashes.get(&body.mesh).copied().unwrap_or(0)
+        } else {
+            0
+        };
+        let shape_key = crate::softbody::SoftKey::of(body, mesh_revision);
         let rebuild = sim.ext.softs.get(&key).is_none_or(|s| s.key != shape_key);
         if rebuild {
-            let state =
-                crate::softbody::SoftState::new(body, *position, *rotation, flat2, mesh.as_deref())
-                    .map_err(|e| e.context(format!("og.SoftBody of entity {key}")))?;
+            let state = crate::softbody::SoftState::new(
+                body,
+                *position,
+                *rotation,
+                flat2,
+                mesh.as_deref(),
+                mesh_revision,
+            )
+            .map_err(|e| e.context(format!("og.SoftBody of entity {key}")))?;
             sim.ext.softs.insert(key, state);
         }
         if body.simulation == SIMULATION_VISUAL {

@@ -27,22 +27,16 @@ pub(crate) struct SoftKey {
 }
 
 impl SoftKey {
-    pub fn of(s: &SoftBody, mesh: Option<&MeshDesc>) -> SoftKey {
-        // A content revision survives save/restore and host re-registration,
-        // unlike a pointer or a host-local monotonic asset counter.
-        let mesh_revision = mesh.map_or(0, |m| {
-            og_core::hash::hash_words(
-                m.positions
-                    .iter()
-                    .flat_map(|p| p.to_array().map(|x| x.to_bits() as u64))
-                    .chain(m.indices.iter().flatten().map(|&i| i as u64)),
-            )
-        });
+    pub fn of(s: &SoftBody, mesh_revision: u64) -> SoftKey {
         SoftKey {
             shape: s.shape,
             detail: s.detail,
             mesh: if s.shape == SOFT_MESH { s.mesh } else { 0 },
-            mesh_revision,
+            mesh_revision: if s.shape == SOFT_MESH {
+                mesh_revision
+            } else {
+                0
+            },
             radius: s.radius.to_bits(),
             size: s.size.to_array().map(f32::to_bits),
             pin_top: s.pin_top.to_bits(),
@@ -274,6 +268,7 @@ impl SoftState {
         rotation: Quat,
         flat: bool,
         mesh: Option<&MeshDesc>,
+        mesh_revision: u64,
     ) -> Result<SoftState> {
         let detail = soft.detail.min(7);
         let (mut rest, mut triangles): (Vec<Vec3>, Vec<[u32; 3]>);
@@ -383,7 +378,7 @@ impl SoftState {
         let rotation = if flat { Quat::IDENTITY } else { rotation };
         let points: Vec<Vec3> = rest.iter().map(|p| origin + rotation * *p).collect();
         Ok(SoftState {
-            key: SoftKey::of(soft, mesh),
+            key: SoftKey::of(soft, mesh_revision),
             velocities: vec![Vec3::ZERO; points.len()],
             inv_mass: crate::xpbd::masses(&rest, &triangles),
             points,

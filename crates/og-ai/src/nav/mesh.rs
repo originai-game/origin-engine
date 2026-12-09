@@ -246,6 +246,41 @@ pub struct Tile {
     pub links: Vec<ExtLink>,
     /// LZ4-compressed eroded Recast compact heightfield for independent dynamic rebuilds.
     pub layer_lz4: Vec<u8>,
+    /// Precomputed XZ surface area of each polygon in `polys`.
+    pub poly_areas: Vec<f32>,
+    /// Cumulative XZ surface area prefix sum over `polys` (for O(log P) unfiltered `random_point`).
+    pub poly_area_prefix: Vec<f32>,
+}
+
+impl Tile {
+    /// Precomputes `poly_areas` and `poly_area_prefix` from `verts` and `polys`.
+    pub(crate) fn compute_poly_areas(verts: &[Vec3], polys: &[Poly]) -> (Vec<f32>, Vec<f32>) {
+        let mut areas = Vec::with_capacity(polys.len());
+        let mut prefix = Vec::with_capacity(polys.len());
+        let mut acc = 0.0f32;
+        for poly in polys {
+            let n = poly.vert_count as usize;
+            let mut area = 0.0f32;
+            if n >= 3 {
+                let a = Vec2::new(
+                    verts[poly.verts[0] as usize].x,
+                    verts[poly.verts[0] as usize].z,
+                );
+                for i in 1..n - 1 {
+                    let vb = verts[poly.verts[i] as usize];
+                    let vc = verts[poly.verts[i + 1] as usize];
+                    let b = Vec2::new(vb.x, vb.z);
+                    let c = Vec2::new(vc.x, vc.z);
+                    area += 0.5 * (b - a).perp_dot(c - a).abs();
+                }
+            }
+            let kept = if area > 1e-8 { area } else { 0.0 };
+            acc += kept;
+            areas.push(kept);
+            prefix.push(acc);
+        }
+        (areas, prefix)
+    }
 }
 
 /// Which areas a path may cross and what each costs per metre (an

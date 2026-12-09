@@ -30,6 +30,10 @@ pub(super) fn fluid_set(
         }
     }
     let near = Near::new(colliders);
+    let mut scratch = taken
+        .first_mut()
+        .map(|(_, s)| std::mem::take(&mut s.scratch.0))
+        .unwrap_or_default();
     let mut list: Vec<crate::fluid::Body<'_, Vec2>> = taken
         .iter_mut()
         .zip(members.iter())
@@ -38,7 +42,11 @@ pub(super) fn fluid_set(
             state.body(fluid, Vec2::new(position.x, position.y))
         })
         .collect();
-    crate::fluid::step(&mut list, dt, g, z, &near);
+    crate::fluid::step(&mut list, dt, g, z, &near, &mut scratch);
+    drop(list);
+    if let Some((_, s)) = taken.first_mut() {
+        s.scratch.0 = scratch;
+    }
 }
 
 /// Steps the 3D fluids (the 3D profile only: the 2D one keeps none), each
@@ -179,6 +187,10 @@ pub(super) fn fluids3(
             state.emit(fluid, *position, rotation, dt);
         }
         let near = Near::new(colliders);
+        let mut scratch = taken
+            .first_mut()
+            .map(|(_, s)| std::mem::take(&mut s.scratch.0))
+            .unwrap_or_default();
         let mut list: Vec<crate::fluid::Body<'_, Vec3>> = taken
             .iter_mut()
             .zip(members.iter())
@@ -187,8 +199,11 @@ pub(super) fn fluids3(
                 state.body(fluid, *position)
             })
             .collect();
-        crate::fluid::step(&mut list, dt, gravity, 0.0, &near);
+        crate::fluid::step(&mut list, dt, gravity, 0.0, &near, &mut scratch);
         drop(list);
+        if let Some((_, s)) = taken.first_mut() {
+            s.scratch.0 = scratch;
+        }
         for ((_, state), &k) in taken.iter_mut().zip(members.iter()) {
             let (e, position, fluid) = &scene.fluids3[k];
             let rotation = scene

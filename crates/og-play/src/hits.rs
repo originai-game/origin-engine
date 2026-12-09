@@ -153,94 +153,98 @@ impl Swings {
             eff_swings.push((v.owner, eff));
         }
 
-        // Sweep-and-Prune X-axis sorted AABB index over all hurt volumes.
-        let mut sorted_hurts: Vec<HurtBounds> = hurts
-            .iter()
-            .enumerate()
-            .map(|(idx, h)| {
-                let (min, max) = h.solid.aabb();
-                HurtBounds { min, max, idx }
-            })
-            .collect();
-        sorted_hurts
-            .sort_unstable_by(|a, b| a.min.x.total_cmp(&b.min.x).then_with(|| a.idx.cmp(&b.idx)));
-
         let mut out = Vec::new();
-        let mut candidate_indices: Vec<usize> = Vec::new();
-        for (vi, v) in volumes.iter().enumerate() {
-            if !v.active {
-                continue;
-            }
-            let (_, eff_swing) = eff_swings[vi];
-            let step_poses = poses(v);
-            let mut step_solids = Vec::with_capacity(step_poses.len());
-            let mut env_min = Vec3::splat(f32::MAX);
-            let mut env_max = Vec3::splat(f32::MIN);
-            for pose in &step_poses {
-                let solid = v.shape.place(pose);
-                let (smin, smax) = solid.aabb();
-                env_min = env_min.min(smin);
-                env_max = env_max.max(smax);
-                step_solids.push(solid);
-            }
+        let any_active = volumes.iter().any(|v| v.active);
+        if any_active {
+            // Sweep-and-Prune X-axis sorted AABB index over all hurt volumes.
+            let mut sorted_hurts: Vec<HurtBounds> = hurts
+                .iter()
+                .enumerate()
+                .map(|(idx, h)| {
+                    let (min, max) = h.solid.aabb();
+                    HurtBounds { min, max, idx }
+                })
+                .collect();
+            sorted_hurts.sort_unstable_by(|a, b| {
+                a.min.x.total_cmp(&b.min.x).then_with(|| a.idx.cmp(&b.idx))
+            });
 
-            // Broad-phase: binary search upper bound on X, filter by 3D AABB + team/owner.
-            candidate_indices.clear();
-            let upper = sorted_hurts.partition_point(|hb| hb.min.x <= env_max.x);
-            for hb in &sorted_hurts[..upper] {
-                if hb.max.x < env_min.x
-                    || hb.min.y > env_max.y
-                    || hb.max.y < env_min.y
-                    || hb.min.z > env_max.z
-                    || hb.max.z < env_min.z
-                {
+            let mut candidate_indices: Vec<usize> = Vec::new();
+            for (vi, v) in volumes.iter().enumerate() {
+                if !v.active {
                     continue;
                 }
-                let h = &hurts[hb.idx];
-                if h.team == v.team || h.owner == v.owner {
-                    continue;
+                let (_, eff_swing) = eff_swings[vi];
+                let step_poses = poses(v);
+                let mut step_solids = Vec::with_capacity(step_poses.len());
+                let mut env_min = Vec3::splat(f32::MAX);
+                let mut env_max = Vec3::splat(f32::MIN);
+                for pose in &step_poses {
+                    let solid = v.shape.place(pose);
+                    let (smin, smax) = solid.aabb();
+                    env_min = env_min.min(smin);
+                    env_max = env_max.max(smax);
+                    step_solids.push(solid);
                 }
-                candidate_indices.push(hb.idx);
-            }
-            // Restore original hurt volume order so tie-breaking is 100% identical.
-            candidate_indices.sort_unstable();
 
-            // Per target: the earliest test, the hurt volume and where.
-            let mut met: BTreeMap<u64, (usize, u64, Contact)> = BTreeMap::new();
-            for (i, (pose, solid)) in step_poses.iter().zip(&step_solids).enumerate() {
-                for &hi in &candidate_indices {
-                    let h = &hurts[hi];
-                    if met.contains_key(&h.owner) {
+                // Broad-phase: binary search upper bound on X, filter by 3D AABB + team/owner.
+                candidate_indices.clear();
+                let upper = sorted_hurts.partition_point(|hb| hb.min.x <= env_max.x);
+                for hb in &sorted_hurts[..upper] {
+                    if hb.max.x < env_min.x
+                        || hb.min.y > env_max.y
+                        || hb.max.y < env_min.y
+                        || hb.min.z > env_max.z
+                        || hb.max.z < env_min.z
+                    {
                         continue;
                     }
-                    if let Some(c) = touch(solid, &h.solid) {
-                        met.insert(h.owner, (i, h.entity, c));
+                    let h = &hurts[hb.idx];
+                    if h.team == v.team || h.owner == v.owner {
+                        continue;
                     }
+                    candidate_indices.push(hb.idx);
                 }
-                if v.colliders != 0 {
-                    for (e, c) in colliders.overlap(&v.shape, pose, v.colliders, v.owner) {
-                        if e != v.entity && e != v.owner {
-                            met.entry(e).or_insert((i, 0, c));
+                // Restore original hurt volume order so tie-breaking is 100% identical.
+                candidate_indices.sort_unstable();
+
+                // Per target: the earliest test, the hurt volume and where.
+                let mut met: BTreeMap<u64, (usize, u64, Contact)> = BTreeMap::new();
+                for (i, (pose, solid)) in step_poses.iter().zip(&step_solids).enumerate() {
+                    for &hi in &candidate_indices {
+                        let h = &hurts[hi];
+                        if met.contains_key(&h.owner) {
+                            continue;
+                        }
+                        if let Some(c) = touch(solid, &h.solid) {
+                            met.insert(h.owner, (i, h.entity, c));
+                        }
+                    }
+                    if v.colliders != 0 {
+                        for (e, c) in colliders.overlap(&v.shape, pose, v.colliders, v.owner) {
+                            if e != v.entity && e != v.owner {
+                                met.entry(e).or_insert((i, 0, c));
+                            }
                         }
                     }
                 }
-            }
-            let mut found: Vec<(usize, u64, u64, Contact)> =
-                met.into_iter().map(|(t, (i, h, c))| (i, t, h, c)).collect();
-            found.sort_by_key(|&(i, t, ..)| (i, t));
-            let struck = self.struck.entry((v.owner, eff_swing)).or_default();
-            for (_, target, hurt, c) in found {
-                if let Err(at) = struck.binary_search(&target) {
-                    struck.insert(at, target);
-                    out.push(Hit {
-                        volume: v.entity,
-                        owner: v.owner,
-                        swing: eff_swing,
-                        target,
-                        hurt,
-                        point: c.point,
-                        normal: c.normal,
-                    });
+                let mut found: Vec<(usize, u64, u64, Contact)> =
+                    met.into_iter().map(|(t, (i, h, c))| (i, t, h, c)).collect();
+                found.sort_by_key(|&(i, t, ..)| (i, t));
+                let struck = self.struck.entry((v.owner, eff_swing)).or_default();
+                for (_, target, hurt, c) in found {
+                    if let Err(at) = struck.binary_search(&target) {
+                        struck.insert(at, target);
+                        out.push(Hit {
+                            volume: v.entity,
+                            owner: v.owner,
+                            swing: eff_swing,
+                            target,
+                            hurt,
+                            point: c.point,
+                            normal: c.normal,
+                        });
+                    }
                 }
             }
         }

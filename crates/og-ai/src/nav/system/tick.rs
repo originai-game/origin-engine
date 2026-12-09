@@ -18,6 +18,8 @@ struct CrowdView<'a> {
     velocities: &'a [Vec2],
     index: &'a og_ecs::SpatialHash,
     at: &'a BTreeMap<u64, usize>,
+    max_radius: f32,
+    max_speed: f32,
 }
 
 /// Agent `i`'s ORCA velocity for `preferred`: its `c.neighbours` nearest
@@ -35,6 +37,8 @@ fn crowd_velocity(
     dt: f32,
     stuck_ticks: u32,
     idle_or_arrived: bool,
+    spatial_scratch: &mut Vec<og_ecs::Neighbour>,
+    neighbours: &mut Vec<crate::steer::orca::Neighbour>,
 ) -> Vec2 {
     let row = &view.rows[i];
     let p = view.positions[i];
@@ -47,14 +51,14 @@ fn crowd_velocity(
     };
     let vertical_limit = mesh.map_or(2.0, |(m, _, _)| m.meta.params.agent_height.max(1.5));
     let k = c.neighbours.min(32) as usize;
-    let mut neighbours = Vec::with_capacity(k);
+    neighbours.clear();
     let mut yield_pref = Vec2::ZERO;
     let wants_idle_yield = idle_or_arrived && preferred.length_squared() < 1e-4 && speed > 0.0;
     if k > 0 {
-        for n in view
-            .index
-            .nearest([p.x, p.y, 0.0], (k + 1).saturating_mul(2).min(64))
-        {
+        let query_reach = radius + view.max_radius + c.horizon.max(0.0) * (speed + view.max_speed);
+        view.index
+            .within_into([p.x, p.y, 0.0], query_reach, spatial_scratch);
+        for n in spatial_scratch.iter() {
             let Some(&j) = view.at.get(&n.entity.to_bits()) else {
                 continue;
             };
@@ -68,8 +72,11 @@ fn crowd_velocity(
             }
             let r = other.agent.radius.max(0.0);
             let reach = radius + r + c.horizon * (speed + other.agent.speed.max(0.0));
-            if n.distance > f64::from(reach) || neighbours.len() == k {
+            if n.distance > f64::from(reach) {
                 continue;
+            }
+            if neighbours.len() == k {
+                break;
             }
             if wants_idle_yield
                 && other.agent.seeking
@@ -153,7 +160,7 @@ fn crowd_velocity(
             seed: row.e.to_bits(),
         },
         &walls,
-        &neighbours,
+        neighbours,
         dt,
     )
 }
@@ -285,7 +292,18 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             .enumerate()
             .map(|(i, r)| (r.e.to_bits(), i))
             .collect();
-        Some((velocities, og_ecs::SpatialHash::new(points, 0.0)?, index))
+        let (mut max_radius, mut max_speed) = (0.0f32, 0.0f32);
+        for r in &rows {
+            max_radius = max_radius.max(r.agent.radius.max(0.0));
+            max_speed = max_speed.max(r.agent.speed.max(0.0));
+        }
+        Some((
+            velocities,
+            og_ecs::SpatialHash::new(points, 0.0)?,
+            index,
+            max_radius,
+            max_speed,
+        ))
     } else {
         None
     };
@@ -424,48 +442,79 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                     }
                     budget -= 1;
                     let extent = Vec3::new(2.0, m.meta.params.agent_height.max(2.0), 2.0);
-                    let plan_res = match m.init_sliced_find_path(
+                    // Fast path: run bounded A* on flat generation-stamped `mesh_scratch`
+                    // (0 BTreeMap/BinaryHeap allocs). Only spill to `SlicedPathQuery` when
+                    // expansion count exceeds `node_budget`.
+                    let plan_res = match m.find_path_bounded_with_scratch(
                         row.pos - k,
                         agent.target - k,
                         extent,
-                        filter,
+                        &filter,
+                        node_budget,
+                        mesh_scratch,
                     ) {
-                        Some(mut q) => {
-                            let before = q.expanded;
-                            let st = m.update_sliced_find_path(&mut q, node_budget);
-                            node_budget =
-                                node_budget.saturating_sub(q.expanded.saturating_sub(before));
-                            match st {
-                                SlicedStatus::InProgress => {
-                                    sliced.insert(key, (agent.nav, q));
-                                    ps.age += 1;
-                                    next_cursor = (i + 1) % n_rows;
-                                    continue;
-                                }
-                                SlicedStatus::Complete => match m.finalize_sliced_find_path(&q) {
-                                    Some(mut p) => {
-                                        p.points
-                                            .iter_mut()
-                                            .for_each(|c| *c = og_core::math::offset(*c, k));
-                                        let status = if p.complete {
-                                            STATUS_MOVING
-                                        } else {
-                                            STATUS_PARTIAL
-                                        };
-                                        Plan {
-                                            corners: p.points,
-                                            status,
-                                            poly: p.polys.first().copied().unwrap_or(NO_POLY),
-                                            links: p.links,
-                                        }
-                                    }
-                                    None => (Vec::new(), STATUS_UNREACHABLE, NO_POLY).into(),
-                                },
-                                SlicedStatus::Failed => {
-                                    (Vec::new(), STATUS_UNREACHABLE, NO_POLY).into()
-                                }
+                        Some(Ok(mut p)) => {
+                            node_budget = node_budget.saturating_sub(p.expanded);
+                            p.points
+                                .iter_mut()
+                                .for_each(|c| *c = og_core::math::offset(*c, k));
+                            let status = if p.complete {
+                                STATUS_MOVING
+                            } else {
+                                STATUS_PARTIAL
+                            };
+                            Plan {
+                                corners: p.points,
+                                status,
+                                poly: p.polys.first().copied().unwrap_or(NO_POLY),
+                                links: p.links,
                             }
                         }
+                        Some(Err(())) => match m.init_sliced_find_path(
+                            row.pos - k,
+                            agent.target - k,
+                            extent,
+                            filter,
+                        ) {
+                            Some(mut q) => {
+                                let before = q.expanded;
+                                let st = m.update_sliced_find_path(&mut q, node_budget);
+                                node_budget =
+                                    node_budget.saturating_sub(q.expanded.saturating_sub(before));
+                                match st {
+                                    SlicedStatus::InProgress => {
+                                        sliced.insert(key, (agent.nav, q));
+                                        ps.age += 1;
+                                        next_cursor = (i + 1) % n_rows;
+                                        continue;
+                                    }
+                                    SlicedStatus::Complete => match m.finalize_sliced_find_path(&q)
+                                    {
+                                        Some(mut p) => {
+                                            p.points
+                                                .iter_mut()
+                                                .for_each(|c| *c = og_core::math::offset(*c, k));
+                                            let status = if p.complete {
+                                                STATUS_MOVING
+                                            } else {
+                                                STATUS_PARTIAL
+                                            };
+                                            Plan {
+                                                corners: p.points,
+                                                status,
+                                                poly: p.polys.first().copied().unwrap_or(NO_POLY),
+                                                links: p.links,
+                                            }
+                                        }
+                                        None => (Vec::new(), STATUS_UNREACHABLE, NO_POLY).into(),
+                                    },
+                                    SlicedStatus::Failed => {
+                                        (Vec::new(), STATUS_UNREACHABLE, NO_POLY).into()
+                                    }
+                                }
+                            }
+                            None => (Vec::new(), STATUS_UNREACHABLE, NO_POLY).into(),
+                        },
                         None => (Vec::new(), STATUS_UNREACHABLE, NO_POLY).into(),
                     };
                     let Plan {
@@ -540,6 +589,8 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
     let mut completed: Vec<NavLinkCompleted> = Vec::new();
     let mut aborted: Vec<NavLinkAborted> = Vec::new();
     let mut others: Vec<Vec2> = Vec::new();
+    let mut orca_spatial: Vec<og_ecs::Neighbour> = Vec::new();
+    let mut orca_neighbours: Vec<crate::steer::orca::Neighbour> = Vec::new();
     for (i, row) in rows.iter().enumerate() {
         let Row {
             e,
@@ -973,7 +1024,8 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         // Velocity and position.
         let speed_cap = agent.speed.max(0.0);
         let idle_or_arrived = !agent.seeking || status == STATUS_ARRIVED;
-        if let (Some(c), Some((velocities, index, at))) = (crowding, &crowd) {
+        if let (Some(c), Some((velocities, index, at, max_radius, max_speed))) = (crowding, &crowd)
+        {
             desired = crowd_velocity(
                 &CrowdView {
                     rows: &rows,
@@ -981,6 +1033,8 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                     velocities,
                     index,
                     at,
+                    max_radius: *max_radius,
+                    max_speed: *max_speed,
                 },
                 i,
                 &c,
@@ -994,6 +1048,8 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
                 dt,
                 ps.stuck_ticks,
                 idle_or_arrived,
+                &mut orca_spatial,
+                &mut orca_neighbours,
             );
         }
         v2 = steer::accelerate(
@@ -1069,7 +1125,9 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         if changed_pos || changed_rot {
             ctx.set(e, t)?;
         }
-        ctx.set(e, agent)?;
+        if agent != row.agent {
+            ctx.set(e, agent)?;
+        }
     }
     if !reached.is_empty() && ctx.id_by_name(NavLinkReached::NAME).is_ok() {
         for r in reached {

@@ -279,9 +279,12 @@ fn unsynced<'s>(
     let mut rest = scene.statics.as_slice();
     let runs = scene.static_runs.iter().enumerate();
     runs.flat_map(move |(i, run)| {
-        let (statics, after) = rest.split_at(run.len);
+        let stored = if run.present { run.len } else { 0 };
+        let (statics, after) = rest.split_at(stored);
         rest = after;
-        let same = settled && run.written.is_some() && synced.get(i) == Some(run);
+        let same = settled
+            && run.written.is_some()
+            && synced.get(i).is_some_and(|prev| prev.same_content(run));
         let read = if same { &[] } else { statics };
         read.iter().map(move |s| (i, s))
     })
@@ -580,6 +583,15 @@ pub(super) fn sync<'s>(
             ));
         }
         let key = s.entity.to_bits();
+        if settled
+            && let Some(t) = tracked_statics.get(&key)
+            && t.position == s.position
+            && t.quaternion == s.quaternion
+            && t.scale == s.scale
+            && t.collider == s.collider
+        {
+            continue;
+        }
         let at = pose(s.position, s.quaternion) * local_pose(&s.collider, s.scale);
         let field = multi_field(&s.collider, shared);
         let fields = &mut ext.fields;

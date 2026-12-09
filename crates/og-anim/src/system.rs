@@ -381,6 +381,7 @@ pub(crate) struct Shared {
     roots: RwLock<RootMotions>,
     masks: RwLock<Masks>,
     references: RwLock<References>,
+    bound_graphs: RwLock<BTreeMap<(u64, u64, u32), Arc<prefetch::BoundGraph>>>,
     states: IdMap<u64, EntityState>,
     locks: IdMap<u64, LockState>,
     springs: IdMap<u64, SpringState>,
@@ -390,6 +391,7 @@ pub(crate) struct Shared {
     /// whole until the tick succeeds.
     spare_states: IdMap<u64, EntityState>,
     spare_outputs: IdMap<u64, AnimOutput>,
+    spare_scratches: Vec<playback::EvalScratch>,
     /// Bumped whenever the poses or skeleton assets attachment frames
     /// derive from change ([`og_ecs::transform::ParentFrameSource`]).
     serial: u64,
@@ -539,6 +541,11 @@ impl Shared {
         write_cache(&self.roots).retain(|k, _| Some(k.0) != skeleton);
         write_cache(&self.masks).retain(|k, _| Some(k.2) != skeleton);
         write_cache(&self.references).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
+        if clip.is_some() {
+            write_cache(&self.bound_graphs).clear();
+        } else if let Some(s) = skeleton {
+            write_cache(&self.bound_graphs).retain(|k, _| k.0 != s);
+        }
     }
 
     /// og.WorldOrigin moved the world's zero ([`og_ecs::StateBlock::shift`]).
@@ -639,9 +646,32 @@ impl Shared {
             .clone()
     }
 
+    /// Cached bound graph table for `(skeleton, graph, mesh)`.
+    fn bound_graph(
+        &self,
+        skeleton: u64,
+        graph: u64,
+        mesh: u32,
+        asset: &SkeletonAsset,
+        ga: &GraphAsset,
+    ) -> Arc<prefetch::BoundGraph> {
+        let key = (skeleton, graph, mesh);
+        if let Some(bg) = read_cache(&self.bound_graphs).get(&key) {
+            return bg.clone();
+        }
+        let bg = Arc::new(prefetch::BoundGraph::build(
+            self, skeleton, graph, mesh, asset, ga,
+        ));
+        write_cache(&self.bound_graphs)
+            .entry(key)
+            .or_insert(bg)
+            .clone()
+    }
+
     /// Forgets the masks derived from graph `graph`.
     fn forget_graph(&self, graph: u64) {
         write_cache(&self.masks).retain(|k, _| k.0 != graph);
+        write_cache(&self.bound_graphs).retain(|k, _| k.1 != graph);
     }
 }
 
@@ -1086,11 +1116,16 @@ fn entities(ctx: &SystemContext<'_>, q: usize) -> Result<Vec<Entity>> {
 struct Work {
     entity: Entity,
     skeleton: Skeleton,
+    orig_skeleton: Skeleton,
     asset: Arc<SkeletonAsset>,
     player: Option<AnimationPlayer>,
+    orig_player: Option<AnimationPlayer>,
     graph: Option<AnimationGraph>,
+    orig_graph: Option<AnimationGraph>,
     blend: Option<Blendshapes>,
+    orig_blend: Option<Blendshapes>,
     transform: Option<Transform>,
+    orig_transform: Option<Transform>,
     parent_world: Mat4,
     state: EntityState,
     pose: Pose,
@@ -1138,6 +1173,8 @@ struct Eval {
     /// All shared caches pre-resolved sequentially in [`gather`] so the
     /// parallel lane acquires 0 locks.
     prefetched: Prefetched,
+    /// Reusable evaluation scratch returned to `Shared::spare_scratches`.
+    scratch: playback::EvalScratch,
     /// The lane's result: the root motion delta and the events fired.
     out: Result<(Trs, Vec<Fired>)>,
 }
@@ -1273,25 +1310,30 @@ fn gather(
             output,
             entity: e,
             skeleton,
+            orig_skeleton: skeleton,
             asset,
             player,
+            orig_player: player,
             graph,
+            orig_graph: graph,
             blend,
+            orig_blend: blend,
             transform,
+            orig_transform: transform,
             parent_world: ctx
-                .get::<og_ecs::transform::Parent>(e)
-                .ok()
+                .try_get::<og_ecs::transform::Parent>(e)?
                 .filter(|p| p.entity != 0)
                 .map_or(Mat4::IDENTITY, |p| {
                     og_ecs::transform::world_matrix(
                         Entity::from_bits(p.entity),
                         frames,
                         |p| {
-                            ctx.get::<og_ecs::transform::Parent>(p)
+                            ctx.try_get::<og_ecs::transform::Parent>(p)
                                 .ok()
+                                .flatten()
                                 .map(|p| Entity::from_bits(p.entity))
                         },
-                        |p| ctx.get::<Transform>(p).ok(),
+                        |p| ctx.try_get::<Transform>(p).ok().flatten(),
                     )
                 }),
             state,
@@ -1303,6 +1345,7 @@ fn gather(
         root,
         mesh,
         prefetched,
+        scratch: playback::EvalScratch::default(),
         out: Ok((Trs::IDENTITY, Vec::new())),
     })
 }
@@ -1313,12 +1356,13 @@ fn evaluate(ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
     let step_default = ev.step_default;
     let pre = &ev.prefetched;
     let w = &mut ev.work;
+    let scratch = &mut ev.scratch;
     let e = w.entity;
     let mut events: Vec<Fired> = Vec::new();
     let mut delta = Trs::IDENTITY;
     match (w.graph.as_mut(), ev.graph_asset.as_ref()) {
         (Some(g), Some(ga)) => {
-            let (gp, gd) = eval_graph(
+            let (has_pose, gd) = eval_graph(
                 pre,
                 e,
                 &w.asset,
@@ -1331,12 +1375,13 @@ fn evaluate(ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
                 w.posed,
                 &mut events,
                 &mut w.stance,
+                scratch,
             )?;
             for s in &mut w.stance {
                 s.2 *= g.weight.clamp(0.0, 1.0);
             }
-            if let Some(gp) = gp {
-                w.pose.lerp_to(&gp, g.weight.clamp(0.0, 1.0));
+            if has_pose {
+                w.pose.lerp_to(&scratch.accum, g.weight.clamp(0.0, 1.0));
             }
             delta = Trs::IDENTITY.lerp(&gd, g.weight.clamp(0.0, 1.0));
         }
@@ -1344,7 +1389,7 @@ fn evaluate(ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
     }
     match w.player.as_mut() {
         Some(p) => {
-            if let Some((pp, pd)) = eval_player(
+            if let Some((has_pose, pd)) = eval_player(
                 pre,
                 e,
                 &w.asset,
@@ -1357,10 +1402,11 @@ fn evaluate(ev: &mut Eval, dt: f32) -> Result<(Trs, Vec<Fired>)> {
                 step_default,
                 &mut events,
                 &mut w.stance,
+                scratch,
             )? {
                 let wt = p.weight.clamp(0.0, 1.0);
-                if let Some(pp) = pp {
-                    w.pose.lerp_to(&pp, wt);
+                if has_pose && let Some(pp) = scratch.player_blend.pose.as_ref() {
+                    w.pose.lerp_to(pp, wt);
                 }
                 delta = delta.lerp(&pd, wt);
             }
@@ -1414,6 +1460,7 @@ fn run(
     let mut sh = lock(shared);
     let mut spare_states = std::mem::take(&mut sh.spare_states);
     let mut spare_outputs = std::mem::take(&mut sh.spare_outputs);
+    let mut spare_scratches = std::mem::take(&mut sh.spare_scratches);
     // Read every skeleton entity in entity order, up to the first one that
     // fails; evaluate them in lanes; then take the results in entity order,
     // so the first error and every write are the ones one thread doing
@@ -1434,6 +1481,9 @@ fn run(
             &frames,
         ) {
             Ok(mut ev) => {
+                if let Some(sc) = spare_scratches.pop() {
+                    ev.scratch = sc;
+                }
                 ev.step_default = step_default;
                 let dt = ctx.group_dt(groups.as_ref(), e, dt);
                 ev.work.dt = dt;
@@ -1456,6 +1506,7 @@ fn run(
     let mut work: Vec<Work> = Vec::with_capacity(evals.len());
     let mut fired: Vec<(Entity, Fired)> = Vec::new();
     for ev in evals {
+        spare_scratches.push(ev.scratch);
         let (delta, events) = ev.out?;
         let mut w = ev.work;
         w.skeleton.root_delta = Vec3::ZERO;
@@ -1702,17 +1753,27 @@ fn run(
         w.output.every = every(&w);
         w.output.held = w.state.held;
         w.skeleton.joint_count = w.output.palette.len() as u32;
-        ctx.set(w.entity, w.skeleton)?;
-        if let Some(p) = w.player {
+        if w.skeleton != w.orig_skeleton {
+            ctx.set(w.entity, w.skeleton)?;
+        }
+        if let Some(p) = w.player
+            && Some(p) != w.orig_player
+        {
             ctx.set(w.entity, p)?;
         }
-        if let Some(g) = w.graph {
+        if let Some(g) = w.graph
+            && Some(g) != w.orig_graph
+        {
             ctx.set(w.entity, g)?;
         }
-        if let Some(b) = w.blend {
+        if let Some(b) = w.blend
+            && Some(b) != w.orig_blend
+        {
             ctx.set(w.entity, b)?;
         }
-        if let Some(t) = w.transform {
+        if let Some(t) = w.transform
+            && Some(t) != w.orig_transform
+        {
             ctx.set(w.entity, t)?;
         }
         if w.posed {
@@ -1756,6 +1817,7 @@ fn run(
     }
     sh.spare_states = std::mem::replace(&mut sh.states, states);
     sh.spare_outputs = std::mem::replace(&mut sh.outputs, outputs);
+    sh.spare_scratches = spare_scratches;
     sh.locks = locks;
     sh.springs = springs;
     sh.serial += 1;

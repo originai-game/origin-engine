@@ -41,6 +41,30 @@ pub(crate) trait Solids: Sync {
             *v = n * along.max(0.0) + (*v - n * along) * (1.0 - friction);
         }
     }
+    /// Collides a contiguous batch of points using caller-supplied per-index
+    /// radii and masses; implementations may reuse per-batch scratch and defer
+    /// reaction locking until the end of the batch.
+    #[allow(clippy::too_many_arguments)]
+    fn collide_points_batch(
+        &self,
+        positions: &mut [Vec3],
+        velocities: &mut [Vec3],
+        radii: &[f32],
+        masses: &[f32],
+        friction: f32,
+        dt: f32,
+    ) {
+        for i in 0..positions.len() {
+            self.collide_point(
+                &mut positions[i],
+                &mut velocities[i],
+                radii[i],
+                friction,
+                masses[i],
+                dt,
+            );
+        }
+    }
     fn push_out(&self, p: Vec3, radius: f32) -> Option<(Vec3, Vec3)>;
 }
 

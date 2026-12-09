@@ -128,7 +128,10 @@ fn run(ctx: &mut SystemContext<'_>) -> Result<()> {
 
     // The voices: ended ones (and those whose event is gone) despawned,
     // the others counted per event.
-    let voices: Vec<Entity> = ctx.query(1)?.flat_map(|a| a.entities().to_vec()).collect();
+    let mut voices = Vec::new();
+    for a in ctx.query(1)? {
+        voices.extend_from_slice(a.entities());
+    }
     let mut live: Vec<(u64, Live)> = Vec::new();
     for e in voices {
         let v = ctx.get::<AudioEventVoice>(e)?;
@@ -141,7 +144,10 @@ fn run(ctx: &mut SystemContext<'_>) -> Result<()> {
         live.push((v.event, Live { e, play: v.play }));
     }
 
-    let events: Vec<Entity> = ctx.query(0)?.flat_map(|a| a.entities().to_vec()).collect();
+    let mut events = Vec::new();
+    for a in ctx.query(0)? {
+        events.extend_from_slice(a.entities());
+    }
     for e in events {
         let mut ev = ctx.get::<AudioEvent>(e)?;
         let before = ev;

@@ -37,6 +37,32 @@ fn phase_leaf<'a>(
     }
 }
 
+/// Reusable per-entity scratch buffers for parallel graph/player evaluation
+/// (zero per-layer `Pose` / `Blend` / `Vec` allocations inside `og_lanes`).
+pub(super) struct EvalScratch {
+    pub accum: Pose,
+    pub layer_blend: Blend,
+    pub ref_blend: Blend,
+    pub player_blend: Blend,
+    pub rest_fallback: Pose,
+    pub leaves: Vec<(usize, f32)>,
+    pub leaders: Vec<Option<(Phase, Phase, i32)>>,
+}
+
+impl Default for EvalScratch {
+    fn default() -> Self {
+        Self {
+            accum: Pose::empty(),
+            layer_blend: Blend::new(),
+            ref_blend: Blend::new(),
+            player_blend: Blend::new(),
+            rest_fallback: Pose::empty(),
+            leaves: Vec::new(),
+            leaders: Vec::new(),
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn eval_graph(
     pre: &Prefetched,
@@ -51,7 +77,8 @@ pub(super) fn eval_graph(
     posed: bool,
     events: &mut Vec<Fired>,
     stance: &mut Stance,
-) -> Result<(Option<Pose>, Trs)> {
+    scratch: &mut EvalScratch,
+) -> Result<(bool, Trs)> {
     if gs.asset != comp.asset || gs.layers.len() != graph.layers.len() {
         gs.asset = comp.asset;
         gs.layers = graph.layers.iter().map(LayerState::entry).collect();
@@ -59,13 +86,14 @@ pub(super) fn eval_graph(
     let params = comp.params();
     let speed = comp.speed.max(0.0);
     let graph_weight = comp.weight.clamp(0.0, 1.0);
-    let blend = || if posed { Blend::new() } else { Blend::deltas() };
-    let mut pose = posed.then(|| Pose::rest(skel));
+    if posed {
+        scratch.accum.set_rest(skel);
+    }
     let mut delta = Trs::IDENTITY;
     // Each sync group's phase this tick (before, after, wraps), set by the
     // first layer whose current state is in it.
-    let mut leaders: Vec<Option<(Phase, Phase, i32)>> = vec![None; graph.sync_groups.len()];
-    let mut leaves = Vec::new();
+    scratch.leaders.clear();
+    scratch.leaders.resize(graph.sync_groups.len(), None);
     for (li, layer) in graph.layers.iter().enumerate() {
         let ls = &mut gs.layers[li];
         ls.transition(layer, &params);
@@ -74,8 +102,11 @@ pub(super) fn eval_graph(
         let alpha = ls.fade_alpha(dt);
         let base = li == 0;
         let leaf_root = if base { root } else { None };
-        let mut layer_blend = blend();
-        let mut reference = blend();
+        scratch.layer_blend.reset(posed);
+        scratch.ref_blend.reset(posed);
+        let layer_blend = &mut scratch.layer_blend;
+        let reference = &mut scratch.ref_blend;
+        let leaves = &mut scratch.leaves;
         let mut dom = Dominance::new(events.len());
         let mut run_state = |state: usize,
                              phase: &mut Phase,
@@ -84,9 +115,9 @@ pub(super) fn eval_graph(
          -> Result<(Phase, i32)> {
             let st = &layer.states[state];
             leaves.clear();
-            graph.leaves(st.motion, &params, 1.0, &mut leaves);
+            graph.leaves(st.motion, &params, 1.0, leaves);
             let mut duration = 0.0f32;
-            for &(n, lw) in &leaves {
+            for &(n, lw) in leaves.iter() {
                 if let Motion::Clip {
                     clip, speed: cs, ..
                 } = graph.nodes[n].motion
@@ -111,7 +142,7 @@ pub(super) fn eval_graph(
                     (before, wraps)
                 }
             };
-            for &(n, lw) in &leaves {
+            for &(n, lw) in leaves.iter() {
                 let Motion::Clip {
                     clip,
                     looping,
@@ -174,34 +205,49 @@ pub(super) fn eval_graph(
             ls.prev_phase = prev_phase;
         }
         let group = layer.states[cur].sync;
-        let follow = group.and_then(|g| leaders[g]);
+        let follow = group.and_then(|g| scratch.leaders[g]);
         let (before, wraps) = run_state(cur, &mut cur_phase, alpha, follow)?;
         if let Some(g) = group
-            && leaders[g].is_none()
+            && scratch.leaders[g].is_none()
         {
-            leaders[g] = Some((before, cur_phase, wraps));
+            scratch.leaders[g] = Some((before, cur_phase, wraps));
         }
         dom.mark(events);
         ls.phase = cur_phase;
         ls.time += dt * speed;
         ls.settle(alpha);
-        if let Some(pose) = pose.as_mut() {
-            let layer_pose = layer_blend.pose.unwrap_or_else(|| Pose::rest(skel));
+        if posed {
+            if scratch.layer_blend.pose.is_none()
+                || (layer.mode == LayerMode::Additive && scratch.ref_blend.pose.is_none())
+            {
+                scratch.rest_fallback.set_rest(skel);
+            }
+            let layer_pose = scratch
+                .layer_blend
+                .pose
+                .as_ref()
+                .unwrap_or(&scratch.rest_fallback);
             let mask = pre.mask(li);
             match (layer.mode, mask) {
-                (LayerMode::Override, None) => pose.lerp_to(&layer_pose, layer_weight),
-                (LayerMode::Override, Some(m)) => pose.lerp_to_masked(&layer_pose, layer_weight, m),
+                (LayerMode::Override, None) => scratch.accum.lerp_to(layer_pose, layer_weight),
+                (LayerMode::Override, Some(m)) => {
+                    scratch.accum.lerp_to_masked(layer_pose, layer_weight, m)
+                }
                 (LayerMode::Additive, _) => {
-                    let r = reference.pose.unwrap_or_else(|| Pose::rest(skel));
+                    let r = scratch
+                        .ref_blend
+                        .pose
+                        .as_ref()
+                        .unwrap_or(&scratch.rest_fallback);
                     match mask {
-                        None => pose.add(&layer_pose, &r, layer_weight),
-                        Some(m) => pose.add_masked(&layer_pose, &r, layer_weight, m),
+                        None => scratch.accum.add(layer_pose, r, layer_weight),
+                        Some(m) => scratch.accum.add_masked(layer_pose, r, layer_weight, m),
                     }
                 }
             }
         }
         if base {
-            delta = Trs::IDENTITY.lerp(&layer_blend.delta, layer_weight);
+            delta = Trs::IDENTITY.lerp(&scratch.layer_blend.delta, layer_weight);
         }
     }
     if let Some(l) = gs.layers.first() {
@@ -209,7 +255,7 @@ pub(super) fn eval_graph(
         comp.state_time = l.time;
     }
     comp.clear_triggers();
-    Ok((pose, delta))
+    Ok((posed, delta))
 }
 
 /// Advances clip time `t` by `d` over a clip of `len`: the new time and the wraps.
@@ -244,7 +290,8 @@ pub(super) fn eval_player(
     step_default: f32,
     events: &mut Vec<Fired>,
     stance: &mut Stance,
-) -> Result<Option<(Option<Pose>, Trs)>> {
+    scratch: &mut EvalScratch,
+) -> Result<Option<(bool, Trs)>> {
     let seek = comp.time != ps.written;
     // The player's own step, else the art contract's (never written back:
     // the component keeps 0, so a look without one plays smooth again).
@@ -294,7 +341,8 @@ pub(super) fn eval_player(
     for s in stance.iter_mut() {
         s.2 *= 1.0 - wt;
     }
-    let mut blend = if posed { Blend::new() } else { Blend::deltas() };
+    scratch.player_blend.reset(posed);
+    let blend = &mut scratch.player_blend;
     let mut dom = Dominance::new(events.len());
     if ps.prev_clip != 0 && alpha < 1.0 {
         let pc = pre
@@ -354,5 +402,7 @@ pub(super) fn eval_player(
     comp.time = t1;
     comp.finished = !comp.looping
         && ((comp.speed >= 0.0 && t1 >= clip.duration) || (comp.speed < 0.0 && t1 <= 0.0));
-    Ok(blend.pushed().then_some((blend.pose, blend.delta)))
+    Ok(blend
+        .pushed()
+        .then_some((blend.pose.is_some(), blend.delta)))
 }

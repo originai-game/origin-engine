@@ -84,6 +84,16 @@ pub(crate) struct StaticRun {
     /// stamps and the length of an earlier one is that run, static for
     /// static. `None` when nothing says so.
     pub written: Option<(u64, u64)>,
+    /// True when `gather` pushed `len` rows into `Scene::statics`; false when
+    /// skipped because the previous sync already matched this clean run.
+    pub present: bool,
+}
+
+impl StaticRun {
+    #[inline]
+    pub(crate) fn same_content(&self, other: &StaticRun) -> bool {
+        self.len == other.len && self.written == other.written
+    }
 }
 
 /// The scene: bodies (RigidBody entities in query order, then the
@@ -134,6 +144,7 @@ impl Scene {
     pub(crate) fn is_empty(&self) -> bool {
         self.bodies.is_empty()
             && self.statics.is_empty()
+            && self.static_runs.is_empty()
             && self.joints.is_empty()
             && self.vehicles.is_empty()
             && self.ropes.is_empty()
@@ -305,6 +316,7 @@ pub(crate) fn gather<'w>(
     ids: &Ids,
     kept: &mut Kept,
     frames: &og_core::IdMap<u64, Mat4>,
+    synced_statics: Option<&[StaticRun]>,
 ) -> Result<Scene> {
     let mut colliders = ByEntity::new();
     for (at, a) in q(Q_BODY_COLLIDERS)?.enumerate() {
@@ -475,55 +487,96 @@ pub(crate) fn gather<'w>(
         }
     }
     let mut joined = false;
-    for (at, a) in q(Q_STATIC_COLLIDERS)?.enumerate() {
+    let unparented = !any_parent && frames.is_empty();
+    let static_archs: Vec<ArchetypeView<'_>> = q(Q_STATIC_COLLIDERS)?.collect();
+    // Skip clean static archetypes only when every static archetype keeps its
+    // exact synced collider stamp and length (so `sync` skips `retain_live`)
+    // and no parent/bone transform can redirect a static row.
+    let can_skip_clean = unparented
+        && synced_statics.is_some_and(|synced| {
+            static_archs.len() == synced.len()
+                && static_archs.iter().zip(synced).all(|(a, prev)| {
+                    prev.written.is_some()
+                        && a.len() == prev.len
+                        && a.written(ids.collider) == prev.written.map(|w| w.1)
+                })
+        });
+    for (at, a) in static_archs.into_iter().enumerate() {
+        let stamps = a.written(ids.transform).zip(a.written(ids.collider));
+        if can_skip_clean
+            && let Some(synced) = synced_statics
+            && stamps.is_some()
+            && stamps == synced[at].written
+        {
+            scene.static_runs.push(StaticRun {
+                len: a.len(),
+                written: stamps,
+                present: false,
+            });
+            continue;
+        }
         let position = a.read::<Vec3>(ids.t_position)?;
         let quaternion = a.read::<Quat>(ids.t_quaternion)?;
         let scale = a.read::<Vec3>(ids.t_scale)?;
         let rows = ids.colliders(&mut kept.static_colliders, at, &a)?;
         let first = scene.statics.len();
+        scene.statics.reserve(a.len());
         let mut any_in_arch_parented = false;
-        for (row, (e, collider)) in a.entities().iter().zip(rows.iter().copied()).enumerate() {
-            let own = (position[row], quaternion[row], scale[row]);
-            if any_parent
-                && let Some((i, (p, r, s))) =
-                    ancestor_body(*e, own, &parents, &joinable, get, ids, frames)
-            {
-                let body = &mut scene.bodies[i];
-                body.children.push(Child {
+        if unparented {
+            for (row, (e, collider)) in a.entities().iter().zip(rows.iter().copied()).enumerate() {
+                scene.statics.push(Static {
                     entity: *e,
-                    position: p * body.scale,
-                    quaternion: r,
-                    scale: s * body.scale,
+                    position: position[row],
+                    quaternion: quaternion[row],
+                    scale: scale[row],
                     collider,
                 });
-                joined = true;
-                continue;
             }
-            let own = if (any_parent && parent_of(*e).is_some())
-                || og_ecs::transform::under_parent_frame(*e, frames, parent_of)
-            {
-                any_in_arch_parented = true;
-                let (s, r, p) =
-                    og_ecs::transform::world_matrix(*e, frames, parent_of, transform_of)
-                        .to_scale_rotation_translation();
-                (p, crate::unit(r), s)
-            } else {
-                own
-            };
-            scene.statics.push(Static {
-                entity: *e,
-                position: own.0,
-                quaternion: own.1,
-                scale: own.2,
-                collider,
-            });
+        } else {
+            for (row, (e, collider)) in a.entities().iter().zip(rows.iter().copied()).enumerate() {
+                let own = (position[row], quaternion[row], scale[row]);
+                if any_parent
+                    && let Some((i, (p, r, s))) =
+                        ancestor_body(*e, own, &parents, &joinable, get, ids, frames)
+                {
+                    let body = &mut scene.bodies[i];
+                    body.children.push(Child {
+                        entity: *e,
+                        position: p * body.scale,
+                        quaternion: r,
+                        scale: s * body.scale,
+                        collider,
+                    });
+                    joined = true;
+                    continue;
+                }
+                let own = if (any_parent && parent_of(*e).is_some())
+                    || og_ecs::transform::under_parent_frame(*e, frames, parent_of)
+                {
+                    any_in_arch_parented = true;
+                    let (s, r, p) =
+                        og_ecs::transform::world_matrix(*e, frames, parent_of, transform_of)
+                            .to_scale_rotation_translation();
+                    (p, crate::unit(r), s)
+                } else {
+                    own
+                };
+                scene.statics.push(Static {
+                    entity: *e,
+                    position: own.0,
+                    quaternion: own.1,
+                    scale: own.2,
+                    collider,
+                });
+            }
         }
         let len = scene.statics.len() - first;
         scene.static_runs.push(StaticRun {
             len,
             written: (len == a.len() && !any_in_arch_parented)
-                .then(|| a.written(ids.transform).zip(a.written(ids.collider)))
+                .then_some(stamps)
                 .flatten(),
+            present: true,
         });
     }
     if joined {
@@ -701,9 +754,14 @@ pub(crate) fn write_back(
     let mut velocities = ByEntity::new();
     for index in [Q_BODIES, Q_CHARACTERS, Q_PLATFORMERS] {
         for a in ctx.query(index)? {
+            let n = a.len();
+            if !out.moved[k..k + n].iter().any(Option::is_some) {
+                k += n;
+                continue;
+            }
             let mut position = a.write::<Vec3>(ids.t_position)?;
             let mut quaternion = a.write::<Quat>(ids.t_quaternion)?;
-            for row in 0..a.len() {
+            for row in 0..n {
                 debug_assert_eq!(scene.bodies[k].entity, a.entities()[row]);
                 if let Some((p, q, v)) = out.moved[k] {
                     let (p, q) = match scene.bodies[k].parent_frame {
@@ -735,6 +793,9 @@ pub(crate) fn write_back(
         }
     }
     for a in ctx.query(Q_BODY_VELOCITIES)? {
+        if !a.entities().iter().any(|e| velocities.get(*e).is_some()) {
+            continue;
+        }
         let mut linear = a.write::<Vec3>(ids.v_linear)?;
         let mut angular = a.write::<Vec3>(ids.v_angular)?;
         for (row, e) in a.entities().iter().enumerate() {

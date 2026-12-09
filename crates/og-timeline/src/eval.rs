@@ -157,20 +157,17 @@ pub fn field_at(track: &FieldsTrack, field: &str, t: f32, mix: Mix) -> Option<Fi
 }
 
 pub fn field_at_f64(track: &FieldsTrack, field: &str, t: f64, mix: Mix) -> Option<FieldValue> {
-    let get = |k: &FieldKey| {
-        k.values
-            .iter()
-            .find(|(n, _)| n == field)
-            .map(|(_, v)| v.clone())
-    };
+    fn get<'a>(k: &'a FieldKey, field: &str) -> Option<&'a FieldValue> {
+        k.values.iter().find(|(n, _)| n == field).map(|(_, v)| v)
+    }
     let split = track.keys.partition_point(|k| f64::from(k.time) <= t);
     let before = track.keys[..split]
         .iter()
         .rev()
-        .find_map(|k| get(k).map(|v| (f64::from(k.time), v)));
+        .find_map(|k| get(k, field).map(|v| (f64::from(k.time), v)));
     let after = track.keys[split..]
         .iter()
-        .find_map(|k| get(k).map(|v| (f64::from(k.time), k.ease, v)));
+        .find_map(|k| get(k, field).map(|v| (f64::from(k.time), k.ease, v)));
     match (before, after) {
         (Some((at, a)), Some((bt, ease, v))) => {
             let span = bt - at;
@@ -180,7 +177,7 @@ pub fn field_at_f64(track: &FieldsTrack, field: &str, t: f64, mix: Mix) -> Optio
                 1.0
             };
             let u = ease.apply(u);
-            Some(match (&a, &v, mix) {
+            Some(match (a, v, mix) {
                 (FieldValue::Numbers(x), FieldValue::Numbers(y), Mix::Slerp)
                     if x.len() == 4 && y.len() == 4 =>
                 {
@@ -196,11 +193,11 @@ pub fn field_at_f64(track: &FieldsTrack, field: &str, t: f64, mix: Mix) -> Optio
                 {
                     FieldValue::Numbers(x.iter().zip(y).map(|(a, b)| lerp(*a, *b, u)).collect())
                 }
-                _ => a,
+                _ => a.clone(),
             })
         }
-        (Some((_, a)), None) => Some(a),
-        (None, Some((_, _, v))) => Some(v),
+        (Some((_, a)), None) => Some(a.clone()),
+        (None, Some((_, _, v))) => Some(v.clone()),
         (None, None) => None,
     }
 }

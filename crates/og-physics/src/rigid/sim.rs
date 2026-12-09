@@ -235,7 +235,7 @@ pub(crate) struct Sim {
     /// that was loaded has none, and its next sync reads every static.
     /// (A shift of the origin writes the columns it moves.)
     #[serde(skip)]
-    static_runs: Vec<StaticRun>,
+    pub(crate) static_runs: Vec<StaticRun>,
     pub(crate) ext: SimExt,
 }
 
