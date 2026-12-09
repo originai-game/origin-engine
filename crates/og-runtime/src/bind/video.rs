@@ -389,7 +389,7 @@ fn wants(world: &World, layout: &Layout) -> BTreeMap<(usize, u64), Want> {
 /// needed first (the streaming queue reads them), after letting go of every
 /// chunk no player wants. Nothing without a renderer: nothing decodes there.
 pub(crate) fn wanted_chunks(eng: &Engine) -> Vec<crate::world::stream::VideoChunkWant> {
-    let Ok(world) = eng.world() else {
+    let Ok(world) = eng.world_ref() else {
         return Vec::new();
     };
     let mut rs = eng.render.borrow_mut();

@@ -267,7 +267,7 @@ pub fn read_resource(
     let written = match running {
         // SAFETY: The frame is published while its system runs; `resource_written` checks declared access.
         Some(f) => unsafe { f.ctx() }.resource_written(id).map_err(err)?,
-        None => eng.world()?.resource_written(id),
+        None => eng.world_ref()?.resource_written(id),
     }
     .map_or(0.0, |w| w as f64);
     let bytes = if since != 0.0 && since == written {
@@ -276,7 +276,7 @@ pub fn read_resource(
         match running {
             // SAFETY: as above.
             Some(f) => unsafe { f.ctx() }.resource_bytes(id).map_err(err)?,
-            None => eng.world()?.resource_bytes(id).map_err(err)?,
+            None => eng.world_ref()?.resource_bytes(id).map_err(err)?,
         }
     };
     Ok(og_api::wire::ResourceCopy {
@@ -597,7 +597,7 @@ pub fn view_release(view: u32) {
 /// Builds view records for a world query outside systems: their first
 /// handle and how many they are.
 pub(crate) fn world_query_views(eng: &Engine, desc: &QueryDesc) -> Result<(u32, u32), String> {
-    let world = eng.world()?;
+    let world = eng.world_ref()?;
     let tick = world.time().tick as u32;
     let st = eng.state.borrow();
     let mut records = Vec::new();

@@ -48,7 +48,7 @@ pub struct Collector {
     pub container: Entity,
 }
 
-/// An og.Collector took some of an og.Pickup: sent by og.systems.inventory the tick it was moved.
+/// An og.Collector took some of an og.Pickup: sent by og.systems.inventory the tick it was moved, so world.events reads it the next tick, when the og.ItemStack already holds it.
 #[og::aliases("on pickup, item collected, loot taken")]
 #[og::event]
 pub struct PickedUp {

@@ -118,23 +118,25 @@ pub(super) fn instantiate_in_system(
     };
     let id = eng.id;
     // SAFETY: the frame is published while its system runs.
-    unsafe { f.ctx() }.defer(move |_| {
+    unsafe { f.ctx() }.defer(move |world| {
         // The root is in the world, and the names are the scene's to take.
         unplaced.root = None;
         drop(unplaced);
-        // The step's borrow of the world is not used here: the scene goes
-        // in through the engine, as it does between ticks.
         let Ok(eng) = engine(id) else { return Ok(()) };
-        if let Err(e) = fill_instance(&eng, root, asset, index, scene.as_ref()) {
-            let tick = eng.world().map_or(0, |w| w.time().tick);
-            eng.state.borrow_mut().log.push(json!({
-                "tick": tick, "warning": true,
-                "text": format!("world.instantiate: {e}; its root (entity {}) is despawned", root.to_bits()),
-            }));
-        }
-        // Into the world now, not at the next probe call: a snapshot a
-        // later system takes this tick has the scene's names.
-        rprobe::flush_names(&eng);
+        let tick = world.time().tick;
+        // The step holds the world: the scene goes in through the engine,
+        // as it does between ticks, with the world lent.
+        eng.with_world_mut(world, || {
+            if let Err(e) = fill_instance(&eng, root, asset, index, scene.as_ref()) {
+                eng.state.borrow_mut().log.push(json!({
+                    "tick": tick, "warning": true,
+                    "text": format!("world.instantiate: {e}; its root (entity {}) is despawned", root.to_bits()),
+                }));
+            }
+            // Into the world now, not at the next probe call: a snapshot a
+            // later system takes this tick has the scene's names.
+            rprobe::flush_names(&eng);
+        });
         Ok(())
     });
     Ok(root)

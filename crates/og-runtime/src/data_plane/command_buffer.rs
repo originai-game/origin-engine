@@ -194,7 +194,7 @@ pub(crate) fn execute_packet(
         offset += stride;
     }
 
-    if let Ok(w) = eng.world() {
+    if let Ok(w) = eng.world_ref() {
         frame_header::bump_world_change_rev(w.change_tick_typed().0 as u32);
     }
     Ok(stats)

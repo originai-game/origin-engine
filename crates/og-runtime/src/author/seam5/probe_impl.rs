@@ -166,13 +166,15 @@ impl Seam5Facts for RuntimeSeam5Facts {
         Ok(trace_events(self.engine, params))
     }
 
-    fn ui_facts(&self, _world: &World, params: &UiFactsParams) -> Result<Value, String> {
+    fn ui_facts(&self, world: &World, params: &UiFactsParams) -> Result<Value, String> {
         let rt = RtUiFactsParams {
             include_elements: params.include_elements.unwrap_or(true),
             include_text_lines: params.include_text_lines.unwrap_or(true),
             include_motion: params.include_motion.unwrap_or(false),
         };
-        let facts = ui_facts(self.engine, &rt)?;
+        // The probe holds the world: the facts read it as lent.
+        let eng = crate::engine::engine(self.engine)?;
+        let facts = eng.with_world_ref(world, || ui_facts(self.engine, &rt))?;
         serde_json::to_value(facts).map_err(|e| e.to_string())
     }
 

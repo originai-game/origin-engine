@@ -69,9 +69,7 @@ pub(crate) fn ensure(eng: &Engine, world: &mut World, name: &str) -> Result<(), 
         .get(name)
         .cloned()
         .ok_or_else(|| format!("{name} has no layout"))?;
-    let scope = super::creation::schema_scope(name);
-    let id = world
-        .register_schema_scoped(layout.schema(), scope)
+    let id = super::creation::register_record(world, layout.schema())
         .map_err(|e| e.reason().to_string())?;
     // A resource holds its default from the moment it is registered.
     if layout.kind == crate::host::codec::RecordKind::Resource && !world.has_resource_id(id) {
@@ -132,9 +130,7 @@ fn ensure_deferred(eng: &Engine, world: &mut World, name: &str) -> Result<(), St
             .cloned()
             .ok_or_else(|| format!("{name} has no layout"))?
     };
-    let scope = super::creation::schema_scope(name);
-    let id = world
-        .register_schema_scoped(layout.schema(), scope)
+    let id = super::creation::register_record(world, layout.schema())
         .map_err(|e| e.reason().to_string())?;
     if layout.kind == crate::host::codec::RecordKind::Resource && !world.has_resource_id(id) {
         let bytes = layout.encode(None, None)?;

@@ -28,6 +28,10 @@ fn init_project(root: &std::path::Path) {
 
 #[path = "../bundle_release_ownership.rs"]
 mod bundle_release_ownership;
+#[path = "../cell_bound_row.rs"]
+mod cell_bound_row;
+#[path = "../cjk_default_pack.rs"]
+mod cjk_default_pack;
 #[path = "../declared_weather.rs"]
 mod declared_weather;
 #[path = "../default_look.rs"]
@@ -36,21 +40,47 @@ mod default_look;
 mod determinism_firewall;
 #[path = "../flow_acceptance.rs"]
 mod flow_acceptance;
+#[path = "../framing_camera.rs"]
+mod framing_camera;
+#[path = "../hidden_cover_model.rs"]
+mod hidden_cover_model;
 #[path = "../mid_tick_save.rs"]
 mod mid_tick_save;
 #[path = "../model_animation.rs"]
 mod model_animation;
+#[path = "../motion_goals.rs"]
+mod motion_goals;
 #[path = "../no_renderer.rs"]
 mod no_renderer;
+#[path = "../play_candidates.rs"]
+mod play_candidates;
 #[path = "../render_compile.rs"]
 mod render_compile;
+#[path = "../restore_before_first_use.rs"]
+mod restore_before_first_use;
+#[path = "../scene_preload_in_system.rs"]
+mod scene_preload_in_system;
+#[path = "../scope_restore.rs"]
+mod scope_restore;
+#[path = "../stream_requests.rs"]
+mod stream_requests;
+#[path = "../system_queries.rs"]
+mod system_queries;
+#[path = "../terrain_layers.rs"]
+mod terrain_layers;
+#[path = "../terrain_semantics.rs"]
+mod terrain_semantics;
 #[path = "../tilemap_colliders_nav.rs"]
 mod tilemap_colliders_nav;
 #[path = "../tween_system_access.rs"]
 mod tween_system_access;
+#[path = "../ui_ids.rs"]
+mod ui_ids;
 #[path = "../vfx.rs"]
 mod vfx;
 #[path = "../wave2_persistence.rs"]
 mod wave2_persistence;
 #[path = "../wire.rs"]
 mod wire;
+#[path = "../world_lending.rs"]
+mod world_lending;

@@ -532,7 +532,7 @@ fn tick(
         flow.ended = false;
         // A cut: the camera the new segment places is drawn where it is,
         // never blended from the last one's.
-        crate::host::api::og_render_snap_camera(eng.id);
+        eng.render.borrow_mut().interp.snap_camera(ctx.time().tick);
         flow.qte = vec![0; QTE_CHOICES];
         flow.qte_state = vec![0; QTE_CHOICES];
         send(

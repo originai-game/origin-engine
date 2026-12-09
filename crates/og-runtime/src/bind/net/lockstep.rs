@@ -356,7 +356,7 @@ pub fn world_snapshot_bytes(world: u32) -> Result<Vec<u8>, String> {
         // SAFETY: the frame is published while its system runs.
         return Ok(unsafe { f.ctx() }.snapshot());
     }
-    engine_of(world).and_then(|e| e.world().map(|w| w.snapshot()))
+    engine_of(world).and_then(|e| e.world_ref().map(|w| w.snapshot()))
 }
 
 /// Each of `blocks` (a snapshot's state blocks, by name with their bytes)
@@ -370,7 +370,7 @@ pub fn world_block_forms(
         return Err("block forms are read between ticks".into());
     }
     engine_of(world).and_then(|e| {
-        e.world().map(|w| {
+        e.world_ref().map(|w| {
             blocks
                 .iter()
                 .map(|(name, bytes)| {
@@ -389,7 +389,7 @@ pub fn og_net_hash(world: u32) -> String {
         // SAFETY: the frame is published while its system runs.
         Ok(unsafe { f.ctx() }.world_hash())
     } else {
-        engine_of(world).and_then(|e| e.world().map(|w| w.world_hash()))
+        engine_of(world).and_then(|e| e.world_ref().map(|w| w.world_hash()))
     };
     match hash {
         Ok(h) => format!("{h:016x}"),

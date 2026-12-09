@@ -88,6 +88,7 @@ pub struct PlayerInput {
     /// A second axis (aim, a cursor's world y), as the game uses it.
     pub aimY: f32,
     /// The tick these values are for: the tick now, once the engine wrote them.
+    #[og::unit(tick)]
     #[og::readonly]
     pub tick: u32,
 }

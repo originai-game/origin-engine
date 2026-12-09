@@ -320,7 +320,7 @@ pub(crate) fn tick(eng: &crate::engine::Engine) -> f64 {
         // SAFETY: the frame is published while its system runs.
         return unsafe { fr.ctx() }.time().tick as f64;
     }
-    eng.world().map_or(0.0, |w| w.time().tick as f64)
+    eng.world_ref().map_or(0.0, |w| w.time().tick as f64)
 }
 
 impl Reveal {

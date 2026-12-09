@@ -19,8 +19,9 @@ use og_runtime::{
     Dispatch, Fetch, Hooks, RenderBackend, call_rpc, og_audio_output_latency, og_camera_kick,
     og_camera_punch, og_camera_shake, og_engine_advance, og_engine_create, og_engine_destroy,
     og_engine_frame, og_engine_write_resource, og_game_game, og_host_begin_bundle, og_net_hash,
-    og_system_define_system, og_world_insert, og_world_spawn, set_audio_latency, set_hooks,
-    set_render_backend, set_viewport,
+    og_server_answer, og_server_query, og_server_result, og_server_take, og_system_define_system,
+    og_world_insert, og_world_spawn, set_audio_latency, set_hooks, set_render_backend,
+    set_viewport,
 };
 use serde_json::{Value, json};
 use std::any::Any;
@@ -440,4 +441,128 @@ fn world_hash_equals_og_net_shared_hash_for_full_and_sim_only_snapshots() {
         0.15,
         "restoring a SimOnly snapshot must preserve the peer's live Session resources"
     );
+}
+
+#[test]
+fn a_session_event_a_game_system_names_stays_outside_the_hash() {
+    set_hooks(Rc::new(NoHooks));
+    og_host_begin_bundle();
+    // Naming og.ServerAnswered in a system registers it with the world before
+    // the systems, the path a lazy session record took into the hash.
+    let reads = wire(json!({
+        "reads": [{ "kind": "event", "name": "og.ServerAnswered" }],
+        "writes": []
+    }));
+    let sys = og_system_define_system("Answers".into(), &reads, 1);
+    let game = og_game_game(Some(&wire(json!({ "seed": 5, "systems": [sys] }))));
+    let a = og_engine_create(game, &wire(json!({}))).unwrap();
+    let b = og_engine_create(game, &wire(json!({}))).unwrap();
+
+    // Only b's server answers: an answer is this peer's alone.
+    let request = og_server_query(b, "board.today".into(), None).unwrap();
+    assert_eq!(og_server_take(b).len(), 1);
+    assert!(og_server_answer(
+        b,
+        request,
+        &wire(json!({ "ok": true, "data": { "day": 1 } }))
+    ));
+    assert!(og_engine_advance(a, 1).ok);
+    assert!(og_engine_advance(b, 1).ok);
+    assert!(og_server_result(b, request).is_some_and(|r| r.ok));
+
+    assert_eq!(
+        og_net_hash(a),
+        og_net_hash(b),
+        "a session event in one peer's queue must not change og.net.hash"
+    );
+    assert_eq!(world_hash_hex(a), world_hash_hex(b));
+    let _ = og_engine_destroy(a);
+    let _ = og_engine_destroy(b);
+}
+
+/// A command that despawns a named entity, and a system in the same tick
+/// that spawns another under that name (a restart): the new entity keeps
+/// the name in the world, as a fresh start's does.
+#[test]
+fn a_name_given_again_in_the_tick_after_its_despawn_stays() {
+    const TOOLS: u32 = 1;
+    const AGAIN: u32 = 2;
+    struct Restart;
+    impl Hooks for Restart {
+        fn dispatch(&self, call: &Dispatch) -> Result<Value, String> {
+            if call.kind == og_api::host::DISPATCH_SYSTEM && call.id == TOOLS {
+                if og_runtime::og_world_find(call.engine, "hoe".into()).is_none() {
+                    og_world_spawn(
+                        call.engine,
+                        Some(&wire(json!({ "name": "hoe", "bare": true }))),
+                    )?;
+                }
+            } else if call.kind == og_api::host::DISPATCH_COMMAND && call.id == AGAIN {
+                let hoe = og_runtime::og_world_find(call.engine, "hoe".into()).ok_or("no hoe")?;
+                og_runtime::og_world_despawn(call.engine, hoe as f64)?;
+            }
+            Ok(Value::Null)
+        }
+        fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+            Fetch::Failed(path.into())
+        }
+    }
+    set_hooks(Rc::new(Restart));
+    og_host_begin_bundle();
+    og_runtime::og_commands_register("again_hoe".into(), AGAIN, Some(&wire(json!({})))).unwrap();
+    let access = wire(json!({ "reads": [], "writes": [] }));
+    let sys = og_system_define_system("Tools".into(), &access, TOOLS);
+    let game = og_game_game(Some(&wire(json!({ "seed": 3, "systems": [sys] }))));
+    let e = og_engine_create(game, &wire(json!({}))).unwrap();
+    assert!(og_engine_advance(e, 2).ok);
+    let first = og_runtime::og_world_find(e, "hoe".into()).unwrap();
+    // The command runs as the next tick starts; the system names the new hoe in it.
+    call_rpc(
+        e,
+        &json!({ "jsonrpc": "2.0", "id": 1, "method": "commands", "params": { "script": "0:again_hoe" } })
+            .to_string(),
+    );
+    assert!(og_engine_advance(e, 1).ok);
+    let again = og_runtime::og_world_find(e, "hoe".into()).unwrap();
+    assert_ne!(again, first, "the command despawned the first hoe");
+    let world =
+        og_net::state::Snapshot::decode(&og_runtime::world_snapshot_bytes(e).unwrap()).unwrap();
+    assert_eq!(
+        world.names,
+        vec![(again, "hoe".to_owned())],
+        "the world names the new hoe"
+    );
+    let _ = og_engine_destroy(e);
+}
+
+/// A geometry and a material made again, after other assets, name what
+/// the first ones did; a handle reads as its field's column, so a
+/// material that shares a geometry's number never borrows its name.
+#[test]
+fn a_handle_made_again_names_what_the_first_did() {
+    use og_runtime::{og_render_box_geometry, og_render_standard_material, world_handle_names};
+    set_hooks(Rc::new(NoHooks));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&wire(json!({ "seed": 4 }))));
+    let e = og_engine_create(game, &wire(json!({}))).unwrap();
+    let cube = |w: f64| og_render_box_geometry(e, Some(&wire(json!({ "width": w })))).unwrap();
+    let red = || {
+        og_render_standard_material(
+            e,
+            Some(&wire(json!({ "color": { "r": 1, "g": 0, "b": 0 } }))),
+        )
+        .unwrap()
+    };
+    let (first, paint) = (cube(1.0), red());
+    let (_, again, repaint) = (cube(2.0), cube(1.0), red());
+    let names = |field: &str, h: u64| world_handle_names(e, "og.Mesh", field, h);
+    assert_ne!(first, again);
+    assert!(!names("geometry", first).is_empty());
+    assert_eq!(names("geometry", first), names("geometry", again));
+    assert_ne!(names("geometry", first), names("geometry", cube(3.0)));
+    assert_eq!(names("material", paint), names("material", repaint));
+    // The first geometry and material share a number: each reads its own.
+    assert_eq!(first, paint);
+    assert_ne!(names("geometry", first), names("material", paint));
+    let _ = og_engine_destroy(e);
 }

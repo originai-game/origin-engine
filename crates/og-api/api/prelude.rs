@@ -30,9 +30,13 @@ pub struct hz;
 #[og::unit]
 pub struct ticks;
 
-/// a tick number (og.Time.tick) that marks when something happened or happens; a world checked against a fresh start (playtest restart) compares it as an offset from its own og.Time.tick, and 4294967295 (never written) as is
+/// a tick number (og.Time.tick) that marks when something happened or happens; a world checked against a fresh start (playtest restart) compares it as an offset from its own og.Time.tick, and the same value on both sides (0 for none, a never-written default such as 4294967295) as the same
 #[og::unit]
 pub struct tick;
+
+/// a world time in seconds (og.Time.elapsed) that marks when something happened or happens; a world checked against a fresh start (playtest restart) compares it as an offset from its own og.Time.elapsed, and the same value on both sides as the same
+#[og::unit]
+pub struct time;
 
 /// CSS pixels of the play surface, origin at the top left
 #[og::unit]

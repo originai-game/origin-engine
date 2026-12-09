@@ -85,7 +85,7 @@ pub struct SystemDesc {
     pub reads: List<OneOf<AnyReflected, AnyEvent>>,
     /// Components, resources and events the system writes (world.emit). When `queries` is empty, every component here is also required by its default query.
     pub writes: List<OneOf<AnyReflected, AnyEvent>>,
-    /// Named archetype queries decoupled from `access`: each entry filters its own archetype set without intersecting unrelated components.
+    /// Named archetype queries decoupled from `access`: each entry filters its own archetype set without intersecting unrelated components. The system's `q` hands out every entry's archetypes, in name order.
     pub queries: Map<SystemQueryDesc>,
     /// Explicit read/write access grant decoupled from archetype query filters.
     pub access: Option<SystemAccessDesc>,
@@ -170,7 +170,7 @@ pub fn defineHook<C: AnyComponent>(
 /// A system's body. It is called once per tick; loop over `q.archetypes()`, then over rows.
 #[og::callback]
 pub fn SystemRun(
-    /// The archetypes matching the declared components.
+    /// The archetypes matching the declared components; with SystemDesc.queries, those of every named query, query after query in name order (an archetype two queries match comes once for each: ArchetypeView.has tells them apart).
     q: Query,
     /// The Time resource for this tick.
     time: Time,

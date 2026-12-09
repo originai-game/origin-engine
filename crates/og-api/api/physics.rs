@@ -304,7 +304,7 @@ pub struct ForceField {
     pub enabled: bool,
 }
 
-/// Linear and angular velocity. Written for dynamic bodies every tick (added to them by the step when missing); a kinematic body moves by it each tick (never added, never written). Set it to launch or stop a body; push one with og.physics.applyForce, applyImpulse, applyTorque or applyTorqueImpulse.
+/// Linear and angular velocity, in world space (for a body under a parent too: physics steps every body in the world's frame and writes only its og.Transform back in its parent's). Written for dynamic bodies every tick (added to them by the step when missing); a kinematic body moves by it each tick (never added, never written). Set it to launch or stop a body; push one with og.physics.applyForce, applyImpulse, applyTorque or applyTorqueImpulse.
 #[og::component]
 pub struct Velocity {
     /// The linear velocity (2D uses x and y).

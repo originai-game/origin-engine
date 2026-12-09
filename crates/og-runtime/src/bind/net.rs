@@ -228,7 +228,7 @@ fn tick_of(engine: u32) -> u64 {
         return unsafe { f.ctx() }.time().tick;
     }
     engine_of(engine)
-        .and_then(|e| e.world().map(|w| w.time().tick))
+        .and_then(|e| e.world_ref().map(|w| w.time().tick))
         .unwrap_or(0)
 }
 

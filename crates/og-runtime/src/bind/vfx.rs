@@ -1259,7 +1259,7 @@ fn delay_ticks(world: u32, delay: f32) -> u32 {
         Some(f) => unsafe { f.ctx() }.time().seconds(1),
         None => crate::engine::engine(world)
             .ok()
-            .and_then(|e| e.world().map(|w| w.time().seconds(1)).ok())
+            .and_then(|e| e.world_ref().map(|w| w.time().seconds(1)).ok())
             .unwrap_or(1.0 / 60.0),
     };
     (f64::from(delay) / tick - 1e-9).ceil().max(0.0) as u32

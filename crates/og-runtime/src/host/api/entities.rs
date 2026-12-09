@@ -42,7 +42,7 @@ pub(crate) fn forget_name(eng: &Engine, e: Entity) {
     let mut st = eng.state.borrow_mut();
     if let Some(name) = st.name_of.remove(&e.to_bits()) {
         st.names.remove(&name);
-        st.name_ops.push(NameOp::Remove(name));
+        st.name_ops.push(NameOp::Remove(e, name));
     }
 }
 
@@ -76,7 +76,7 @@ pub(crate) fn spawn(eng: &Engine, _call: &str, d: &wire::SpawnDesc) -> Result<En
     let name = &d.name;
     if !name.is_empty() {
         World::validate_name(name).map_err(err)?;
-        if name_taken(eng, name, |e| eng.world().is_ok_and(|w| w.is_alive(e))) {
+        if name_taken(eng, name, |e| eng.world_ref().is_ok_and(|w| w.is_alive(e))) {
             return Err(format!("an entity named '{name}' already exists"));
         }
     }
@@ -87,7 +87,7 @@ pub(crate) fn spawn(eng: &Engine, _call: &str, d: &wire::SpawnDesc) -> Result<En
     }
     if let Some(p) = d.parent {
         let parent = Entity::from_bits(p);
-        if !eng.world()?.is_alive(parent) {
+        if !eng.world_ref()?.is_alive(parent) {
             return Err(format!("the parent {parent} is not alive"));
         }
         let (_, id) = component(eng, "og.Parent")?;
@@ -229,7 +229,7 @@ pub fn og_world_despawn(world: u32, entity_id: f64) -> Result<(), String> {
             return ctx.despawn(e).map_err(err);
         }
         let e = live(&eng, "world.despawn", entity_id, |e| {
-            Ok(eng.world()?.is_alive(e))
+            Ok(eng.world_ref()?.is_alive(e))
         })?;
         let all = with_descendants(&*eng.world_ref()?, e)?;
         before_structural(&eng);
@@ -348,7 +348,7 @@ pub fn og_world_set_name(world: u32, entity_id: f64, name: String) -> Result<(),
             // SAFETY: the frame is published while its system runs.
             Ok(unsafe { f.ctx() }.is_alive(e))
         } else {
-            Ok(eng.world()?.is_alive(e))
+            Ok(eng.world_ref()?.is_alive(e))
         }
     })?;
     World::validate_name(&name).map_err(err)?;

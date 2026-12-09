@@ -433,7 +433,7 @@ fn resource_row<T: FromPacked + Default>(eng: &Engine, name: &str) -> Option<T> 
             let ctx = unsafe { fr.ctx() };
             ctx.resource_bytes(id).ok()?
         }
-        None => eng.world().ok()?.resource_bytes(id).ok()?,
+        None => eng.world_ref().ok()?.resource_bytes(id).ok()?,
     };
     layout.read(&bytes).ok()
 }

@@ -537,7 +537,10 @@ pub(crate) fn scene_spawned(
         Placement::Under(root) => (root.map(Entity::to_bits), false),
         Placement::Cell { cell, .. } => (Some(cell.to_bits()), true),
     };
-    let alive = |e: u64| eng.world().is_ok_and(|w| w.is_alive(Entity::from_bits(e)));
+    let alive = |e: u64| {
+        eng.world_ref()
+            .is_ok_and(|w| w.is_alive(Entity::from_bits(e)))
+    };
     let mut rs = eng.render.borrow_mut();
     let state = &mut rs.hlod;
     state.changes += 1;

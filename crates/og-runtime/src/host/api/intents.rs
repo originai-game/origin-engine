@@ -57,7 +57,7 @@ pub fn og_input_intent(world: u32, event: String, payload: &[u8]) -> Result<(), 
 /// sink marks each intent's): input a restart check leaves out.
 pub fn world_input_events(world: u32) -> Vec<String> {
     engine(world)
-        .and_then(|eng| eng.world().map(|w| w.input_events()))
+        .and_then(|eng| eng.world_ref().map(|w| w.input_events()))
         .unwrap_or_default()
 }
 
@@ -76,10 +76,10 @@ pub fn og_input_replay_intent(world: u32, intent: &[u8]) -> Result<(), String> {
             return Err("recorded intent needs an integer tick".into());
         }
         let tick = record.tick as u64;
-        if eng.world()?.time().tick != tick {
+        if eng.world_ref()?.time().tick != tick {
             return Err(format!(
                 "recorded intent tick {tick} differs from world tick {}",
-                eng.world()?.time().tick
+                eng.world_ref()?.time().tick
             ));
         }
         let invalid = || "invalid recorded intent name, layoutHash or payload".to_string();
@@ -98,19 +98,21 @@ pub fn og_input_replay_intent(world: u32, intent: &[u8]) -> Result<(), String> {
     })()
 }
 
-/// The fields of this world's types that hold a tick number (unit `tick`),
-/// as (type, field): a restart check reads them from each world's clock.
-pub fn world_tick_fields(world: u32) -> Vec<(String, String)> {
+/// The fields of this world's types that hold a stamp on the clock (unit
+/// `tick` or `time`), as (type, field schema with its unit and default),
+/// which a snapshot does not carry: a restart check reads them from each
+/// world's clock.
+pub fn world_clock_fields(world: u32) -> Vec<(String, og_core::reflect::FieldSchema)> {
     engine(world)
         .and_then(|eng| {
-            eng.world().map(|w| {
+            eng.world_ref().map(|w| {
                 w.schemas()
                     .into_iter()
                     .flat_map(|s| {
                         s.fields
                             .into_iter()
-                            .filter(|f| f.unit.as_deref() == Some("tick"))
-                            .map(move |f| (s.name.clone(), f.name))
+                            .filter(|f| matches!(f.unit.as_deref(), Some("tick" | "time")))
+                            .map(move |f| (s.name.clone(), f))
                     })
                     .collect()
             })

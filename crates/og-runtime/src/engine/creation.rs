@@ -271,11 +271,11 @@ pub(crate) fn run_ui_registration(eng: &Engine, callback: Option<u32>) -> Result
     // gameplay setup before the UI read-only guard: the host's probe hello
     // flushes those names and must not look like a write by UI registration.
     crate::author::probe::flush_names(eng);
-    let before = eng.world()?.world_hash();
+    let before = eng.world_ref()?.world_hash();
     // An absent callback on reload is still a registration pass: it disposes
     // the presentation IDs removed with the old GameDesc.ui.
     let result = call(eng, DISPATCH_UI, callback.unwrap_or(u32::MAX), json!(null));
-    let after = eng.world()?.world_hash();
+    let after = eng.world_ref()?.world_hash();
     let result = if before == after {
         result.map(|_| ())
     } else {

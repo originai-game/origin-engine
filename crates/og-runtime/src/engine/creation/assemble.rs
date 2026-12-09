@@ -160,6 +160,16 @@ pub(crate) fn schema_scope(name: &str) -> og_core::StateScope {
     }
 }
 
+/// Registers a record's schema with `world` in its [`schema_scope`]: every
+/// path that registers a record by its schema goes through here.
+pub(crate) fn register_record(
+    world: &mut World,
+    schema: og_core::reflect::Schema,
+) -> og_core::Result<og_ecs::SchemaId> {
+    let scope = schema_scope(&schema.name);
+    world.register_schema_scoped(schema, scope)
+}
+
 /// Engine-owned records og-probe or og-input register themselves.
 pub(super) const REGISTERED_BY_MODULES: &[&str] = &[
     "og.Input",
@@ -261,8 +271,7 @@ pub(crate) fn assemble(
             continue;
         }
         match Layout::builtin_decl(decl).and_then(|(l, schema)| {
-            let scope = schema_scope(&l.schema);
-            world.register_schema_scoped(schema, scope).map_err(err)?;
+            register_record(&mut world, schema).map_err(err)?;
             Ok(l)
         }) {
             Ok(layout) => {
@@ -305,7 +314,7 @@ pub(crate) fn assemble(
     // og.stream's event (its group is a str64), registered as it is sent.
     {
         world
-            .register_scoped::<super::stream::StreamEvent>(og_core::StateScope::Session)
+            .register_scoped::<super::stream::StreamEvent>(schema_scope(super::stream::EVENT))
             .map_err(err)?;
         let id = world.id_by_name(super::stream::EVENT).map_err(err)?;
         let layout = Layout::from_schema(world.schema(id).map_err(err)?, RecordKind::Event);
@@ -330,7 +339,7 @@ pub(crate) fn assemble(
             layouts.insert(layout.schema.clone(), layout.clone());
             continue;
         }
-        world.register_schema(layout.schema()).map_err(err)?;
+        register_record(&mut world, layout.schema()).map_err(err)?;
         if layout.kind == RecordKind::Resource {
             let bytes = layout.encode(None, None)?;
             let id = world.id_by_name(&layout.schema).map_err(err)?;
@@ -487,7 +496,7 @@ pub(crate) fn assemble(
         .collect();
     for name in &lazy_named {
         if let Some(l) = layouts.get(*name) {
-            let id = world.register_schema(l.schema()).map_err(err)?;
+            let id = register_record(&mut world, l.schema()).map_err(err)?;
             if l.kind == RecordKind::Resource {
                 world
                     .insert_resource_bytes(id, &l.encode(None, None)?)

@@ -154,7 +154,7 @@ pub struct RunReq {
     /// Number of deterministic fork processes.
     #[serde(default)]
     pub forks: Option<u32>,
-    /// Restart simulation at this time in seconds.
+    /// Seconds of ticks after which the world must be a fresh start's (the script restarts it one tick earlier).
     #[serde(default)]
     pub restart_at: Option<f64>,
     /// Component fields preserved across `--restart-at`.

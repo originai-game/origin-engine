@@ -360,6 +360,10 @@ pub(crate) fn mount_back(
         &og_audio::AudioDesc {
             link,
             occluder: Some(crate::bind::agents::occluder(&physics)),
+            // In a room the camera is each peer's own (og.Camera is session state).
+            shared: Some(std::sync::Arc::new(move || {
+                crate::bind::net::session_running(engine_id)
+            })),
             ..og_audio::AudioDesc::default()
         },
     )

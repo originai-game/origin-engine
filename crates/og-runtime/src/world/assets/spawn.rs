@@ -386,7 +386,7 @@ pub(crate) fn spawn_part(
                 .get(name)
                 .ok_or_else(|| format!("{name} has no layout"))?;
             let id = eng
-                .world()?
+                .world_ref()?
                 .id_by_name(name)
                 .map_err(|e| e.reason().to_string())?;
             let bytes = layout.encode(None, Some(&json!({ "cell": cell.to_bits() as f64 })))?;
@@ -442,7 +442,7 @@ pub(crate) fn spawn_part(
                     continue;
                 }
                 let id = eng
-                    .world()?
+                    .world_ref()?
                     .id_by_name(&layout.schema)
                     .map_err(|e| e.reason().to_string())?;
                 components.push((id, layout.encode(None, Some(&value))?));
@@ -453,7 +453,7 @@ pub(crate) fn spawn_part(
         }
         if !has_transform && let Some(tl) = &transform {
             let id = eng
-                .world()?
+                .world_ref()?
                 .id_by_name(&tl.schema)
                 .map_err(|e| e.reason().to_string())?;
             let value = place.map(|pose| crate::world::stream::cells::placed(pose, &json!({})));
@@ -465,7 +465,7 @@ pub(crate) fn spawn_part(
         let parent = e.parent.and_then(|p| spawned.get(p).copied()).or(root);
         if let (Some(p), Some(pl)) = (parent, &parent_layout) {
             let id = eng
-                .world()?
+                .world_ref()?
                 .id_by_name(&pl.schema)
                 .map_err(|e| e.reason().to_string())?;
             components.push((

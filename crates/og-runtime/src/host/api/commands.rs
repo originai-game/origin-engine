@@ -621,7 +621,7 @@ pub fn og_engine_probe_observe(
     let with_types = types.unwrap_or(false);
     let mut out = json!({ "tick": 0, "resources": {}, "components": {} });
     if let Ok(eng) = crate::engine::engine(probe)
-        && let Ok(world) = eng.world()
+        && let Ok(world) = eng.world_ref()
     {
         let mut resources = serde_json::Map::new();
         let mut components = serde_json::Map::new();

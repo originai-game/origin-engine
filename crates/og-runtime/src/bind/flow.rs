@@ -453,7 +453,7 @@ fn live_deck_texture(eng: &Engine, deck_bits: u64) -> u64 {
     if deck_bits == 0 {
         return 0;
     }
-    let Ok(w) = eng.world() else {
+    let Ok(w) = eng.world_ref() else {
         return 0;
     };
     let Ok(id) = w.id_by_name(PLAYER) else {

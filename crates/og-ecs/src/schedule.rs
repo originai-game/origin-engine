@@ -493,6 +493,12 @@ impl<'w> SystemContext<'w> {
         ))
     }
 
+    /// How many queries the system declares (its default one, or each of
+    /// its named ones): [`Self::query`] takes 0 to this less one.
+    pub fn query_count(&self) -> usize {
+        self.system.query_plans.len()
+    }
+
     /// The archetypes of declared query `index`. A query with change
     /// filters reads what changed since this system last ran, and hands
     /// each archetype's matching rows ([`crate::ArchetypeView::rows`]).

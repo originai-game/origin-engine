@@ -461,7 +461,7 @@ impl Engine {
                 }
             }
             ActiveWorld::Shared { engine, .. } if engine == self.id => {
-                Some(Err("the world is read-only during this callback".into()))
+                Some(Err("this call writes the world or sends a request, and this callback (GameDesc.facts, a probe dump) only reads it: reads answer here".into()))
             }
             _ => None,
         }) {
@@ -633,7 +633,12 @@ pub(super) fn run_system(
         .map(|mut p| std::mem::take(&mut *p))
         .unwrap_or_default();
     active_views.begin_frame();
-    let matched = active_views.populate_query(0, ctx)?;
+    // Every declared query's archetypes, query after query (named ones in
+    // name order): what the system's `q` hands out.
+    let mut matched = 0;
+    for query in 0..ctx.query_count() {
+        matched += active_views.populate_query(query, ctx)?;
+    }
     let query = HANDLES.with(|t| {
         let mut t = t.borrow_mut();
         let t = &mut *t;

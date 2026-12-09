@@ -131,7 +131,7 @@ pub fn og_world_snapshot(world: u32, desc: Option<&[u8]>) -> Result<String, Stri
         // Names given since the last tick began (a spawn in GameDesc.start or
         // a command) go into the world first, so the save holds them.
         crate::author::probe::flush_names(&eng);
-        match eng.world() {
+        match eng.world_ref() {
             Ok(w) => match selection_ids(&desc, |n| w.id_by_name(n)) {
                 Ok(None) => Ok((w.snapshot(), w.time().tick)),
                 Ok(Some((with, resources))) => w

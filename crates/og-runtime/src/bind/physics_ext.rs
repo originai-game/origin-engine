@@ -86,7 +86,7 @@ fn push(
             let id = ctx.id_by_name("og.RigidBody").map_err(|e| e.to_string())?;
             ctx.components_of(e).is_ok_and(|c| c.contains(&id))
         } else {
-            let w = eng.world()?;
+            let w = eng.world_ref()?;
             let id = w.id_by_name("og.RigidBody").map_err(|e| e.to_string())?;
             w.components_of(e).is_ok_and(|c| c.contains(&id))
         };
@@ -344,7 +344,7 @@ pub fn og_physics_sensor_contents(world: u32, e: f64) -> Result<Vec<u64>, String
             let collider = ctx.components_of(e).is_ok_and(|c| c.contains(&id));
             (collider, ctx.events::<og_physics::Contact>().map_err(err)?)
         } else {
-            let w = eng.world()?;
+            let w = eng.world_ref()?;
             let id = w.id_by_name("og.Collider").map_err(err)?;
             let collider = w.components_of(e).is_ok_and(|c| c.contains(&id));
             (

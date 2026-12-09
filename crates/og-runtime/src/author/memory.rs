@@ -63,7 +63,7 @@ pub(crate) fn report(id: u32, world: &World) -> Value {
 pub fn memory_report_typed(id: u32) -> Option<crate::host::wire::ProbeMemory> {
     use crate::host::wire::{ProbeHeap, ProbeMemory, ProbeWorldMemory};
     let eng = engine(id).ok()?;
-    let world = eng.world().ok()?;
+    let world = eng.world_ref().ok()?;
     let render = eng.render.try_borrow().ok();
     let stream = crate::world::stream::memory_typed(&eng);
     let audio = og_audio::link(id).map(|l| l.bank().resident_bytes() as f64);

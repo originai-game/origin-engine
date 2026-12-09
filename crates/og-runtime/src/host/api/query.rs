@@ -32,7 +32,7 @@ pub fn og_world_query(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
         }
         // Refusals (a filter on an untracked component) now, not as an
         // empty list later.
-        eng.world()?.query(&q).map_err(err)?;
+        eng.world_ref()?.query(&q).map_err(err)?;
         let h = HANDLES.with(|t| {
             t.borrow_mut().world_queries.push((
                 eng.id,
@@ -134,7 +134,7 @@ pub fn og_query_count(query: u32) -> u32 {
     match world {
         Err(count) => count,
         Ok((e, desc)) => engine(e)
-            .and_then(|eng| Ok(eng.world()?.query(&desc).map_err(err)?.entity_count() as u32))
+            .and_then(|eng| Ok(eng.world_ref()?.query(&desc).map_err(err)?.entity_count() as u32))
             .unwrap_or(0),
     }
 }

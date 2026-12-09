@@ -53,7 +53,7 @@ pub fn og_world_insert(
     (|| {
         let eng = engine(world)?;
         let e = live(&eng, "world.insert", entity_id, |e| {
-            Ok(eng.world()?.is_alive(e))
+            Ok(eng.world_ref()?.is_alive(e))
         })?;
         let (layout, id) = component(&eng, &comp)?;
         let value = wire::decode::<wire::WireValue>(value, "value")?.to_json();
@@ -82,7 +82,7 @@ pub fn og_world_remove(world: u32, entity_id: f64, comp: String) -> Result<(), S
     (|| {
         let eng = engine(world)?;
         let e = live(&eng, "world.remove", entity_id, |e| {
-            Ok(eng.world()?.is_alive(e))
+            Ok(eng.world_ref()?.is_alive(e))
         })?;
         let (_, id) = component(&eng, &comp)?;
         before_structural(&eng);
@@ -270,11 +270,11 @@ pub fn og_world_set(world: u32, entity_id: f64, comp: String, value: &[u8]) -> R
     (|| {
         let eng = engine(world)?;
         let e = live(&eng, "world.set", entity_id, |e| {
-            Ok(eng.world()?.is_alive(e))
+            Ok(eng.world_ref()?.is_alive(e))
         })?;
         let (layout, id) = component(&eng, &comp)?;
         let value = wire::decode::<wire::WireValue>(Some(value), "value")?.to_json();
-        let w = eng.world()?;
+        let w = eng.world_ref()?;
         let current = w.get_bytes(e, id).map_err(err)?;
         let bytes = layout.encode(Some(&current), Some(&value))?;
         crate::data_plane::command_buffer::validate_packed_ranges(&layout, &bytes, u64::MAX)
@@ -388,7 +388,7 @@ pub fn og_engine_write_component(world: u32, entity_id: f64, component: u32, epo
                 })?;
                 layout.schema.clone()
             };
-            let w = eng.world().ok()?;
+            let w = eng.world_ref().ok()?;
             crate::bind::anim::validate_attachment_edit(&eng, &w, e, &schema_name, &bytes).ok()?;
             w.set_bytes(e, id, &bytes).ok()?;
             crate::data_plane::frame_header::bump_world_change_rev(w.change_tick_typed().0 as u32);

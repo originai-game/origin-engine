@@ -174,7 +174,7 @@ pub(super) fn current(
             "'{ty}' is not a type of this build: a migration writes the types the game declares now"
         )
     })?;
-    let w = eng.world()?;
+    let w = eng.world_ref()?;
     let schema = w
         .id_by_name(ty)
         .and_then(|id| w.schema(id).cloned())

@@ -437,7 +437,7 @@ pub fn og_table_missing(world: u32) -> Vec<MissingRow> {
                 }
             }
             None => {
-                let w = eng.world()?;
+                let w = eng.world_ref()?;
                 for l in &layouts {
                     let Ok(id) = w.id_by_name(&l.schema) else {
                         continue;

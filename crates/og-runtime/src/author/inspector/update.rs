@@ -14,7 +14,7 @@ pub(crate) fn frame(eng: &Engine) {
         return;
     }
     let viewport = crate::bind::modules::viewport_of(eng.id);
-    let Ok(world) = eng.world() else {
+    let Ok(world) = eng.world_ref() else {
         return;
     };
     let tick = world.time().tick;

@@ -489,7 +489,9 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
 /// A name change made outside the probe, replayed into it.
 pub(crate) enum NameOp {
     Set(Entity, String),
-    Remove(String),
+    /// The name `e` held: cleared only while `e` still holds it, so a name
+    /// given again since (a restart's new entity) stays.
+    Remove(Entity, String),
 }
 
 /// Runs `f` on the engine's probe and world between ticks: queued names go
@@ -578,8 +580,8 @@ pub(crate) fn flush_names(eng: &Engine) {
             NameOp::Set(e, name) => {
                 let _ = world.set_name(e, &name);
             }
-            NameOp::Remove(name) => {
-                if let Some(e) = world.find(&name) {
+            NameOp::Remove(e, name) => {
+                if world.find(&name) == Some(e) {
                     let _ = world.clear_name(e);
                 }
             }
@@ -757,6 +759,8 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
             // A world.restore a command asked for (its step ran before this
             // tick) applies before the tick moves anything.
             crate::world::save::apply_pending(&eng, world);
+            // The game's stores take what a restore between ticks left.
+            crate::engine::take_restored_ui_stores(&eng, world);
             // The world the last tick left, before this one moves anything.
             if let Ok(mut rs) = eng.render.try_borrow_mut() {
                 crate::present::presentation::before_tick(&mut rs, world);

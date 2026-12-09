@@ -178,7 +178,7 @@ pub(crate) fn undeclared(eng: &Engine, system: usize, access: &str, name: &str) 
         .undeclared_logged
         .insert(format!("{sys} {access} {name}"))
     {
-        let tick = eng.world().map(|w| w.time().tick).unwrap_or(0);
+        let tick = eng.world_ref().map(|w| w.time().tick).unwrap_or(0);
         st.log.push(json!({ "tick": tick, "warning": true, "text": format!("{reason}; declare it in the system's {list}") }));
     }
     reason

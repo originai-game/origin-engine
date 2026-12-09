@@ -317,7 +317,7 @@ pub fn og_render_light2d_at(
         let (lights, occluders) = match running(world) {
             // SAFETY: the frame is published while its system runs.
             Some(fr) => gather(&&*unsafe { fr.ctx() }, &state.layouts),
-            None => gather(&&*eng.world()?, &state.layouts),
+            None => gather(&&*eng.world_ref()?, &state.layouts),
         }
         .map_err(|e| format!("light2dAt: {e}"))?;
         let c = light_at(at, layers.unwrap_or(1), &lights, &occluders);
