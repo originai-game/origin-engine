@@ -21,9 +21,8 @@
 //               manifest's downloadable packs (from the channel) or, with
 //               --og, packages/vfx-packs/, and every bundled pack of kind vfx;
 //               then og check and og cook of that game
-//   showcase    og check, og cook, and og test --json --jobs auto of the 4
-//               redesigned flagship showcase projects (action-3d, open-world,
-//               pixel-2d, narrative-ui), pinned to the engine
+//   showcase    og check, og cook, and og test --json --jobs auto of every
+//               project under showcase/ that has tests, pinned to the engine
 //   mcp-probe   end-to-end og mcp tools/list budget & daemon-exclusion check +
 //               og probe typed RPC handshake and read-only fact queries
 import { spawn, spawnSync } from "node:child_process";
@@ -34,8 +33,10 @@ import { copyGame, engineFromArgs, log, platformer, REPO, run, type Engine } fro
 const args = process.argv.slice(2);
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1]!.split(",") : null;
 
-/** The 4 redesigned flagship showcases verified on every release. */
-const FLAGSHIP_SHOWCASES = ["action-3d", "open-world", "pixel-2d", "narrative-ui"] as const;
+/** The showcases verified on every release: each project under showcase/ with tests, as the gate's showcase step finds them. */
+const SHOWCASES = readdirSync(join(REPO, "showcase"))
+  .filter((name) => existsSync(join(REPO, "showcase", name, "og-project.json")) && existsSync(join(REPO, "showcase", name, "tests")))
+  .sort();
 /** Compact MCP tool surface caps (aligned with scripts/budgets.txt & RFC-06 §3.1.2). */
 const MCP_MAX_TOOLS = 24;
 const MCP_MAX_BYTES = 49_152;
@@ -152,12 +153,9 @@ function vfxStep(e: Engine): void {
 function showcaseStep(e: Engine): void {
   run(e, ["bun", join(REPO, "scripts", "assets.ts"), "ensure", join(REPO, "showcase")], REPO);
   const failed: string[] = [];
-  for (const name of FLAGSHIP_SHOWCASES) {
+  if (SHOWCASES.length === 0) failed.push("showcase/: no project with tests");
+  for (const name of SHOWCASES) {
     const src = join(REPO, "showcase", name);
-    if (!existsSync(join(src, "og-project.json"))) {
-      failed.push(`showcase/${name}: missing og-project.json`);
-      continue;
-    }
     const game = copyGame(e, src, `showcase-${name}`);
     try {
       run(e, [...e.og, "check", "."], game);
