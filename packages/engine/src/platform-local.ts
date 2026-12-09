@@ -52,7 +52,7 @@ export interface LocalFake {
    * ad.show, `not_ready` for ad.ready. `{ "purchase.buy": ["cancelled", "ok"] }`.
    */
   readonly outcomes?: Readonly<Record<string, readonly string[]>>;
-  /** player.get's answer; default `{ player: "local-player", name: <the store's player>, guest: false }`. */
+  /** player.get's answer; default `{ player: "local-player", name: <the store's player>, guest: false }`. Its `name` is the store's player too: the name on this player's leaderboard rows. */
   readonly player?: { readonly player?: string; readonly name?: string; readonly guest?: boolean };
   /** friends.list's friends. */
   readonly friends?: ReadonlyArray<{ readonly player: string; readonly name: string; readonly online?: boolean; readonly playing?: boolean }>;
@@ -323,7 +323,7 @@ class Fake {
       case "achievement.list":
         return okData({ achievements: Object.keys(doc.achievements ?? {}).sort().map((k) => ({ id: k, percent: doc.achievements![k]!.percent, unlocked: doc.achievements![k]!.unlocked, time: null })) });
       case "player.get":
-        return okData({ player: this.#fake.player?.player ?? "local-player", name: this.#fake.player?.name ?? doc.player, guest: this.#fake.player?.guest ?? false });
+        return okData({ player: this.#fake.player?.player ?? "local-player", name: doc.player, guest: this.#fake.player?.guest ?? false });
       case "friends.list":
         if (this.#fake.player?.guest) return fail("unauthorized", "a guest has no friends list");
         return okData({ friends: (this.#fake.friends ?? []).slice(0, Number(a["count"] ?? 50)).map((f) => ({ player: f.player, name: f.name, online: f.online ?? false, playing: f.playing ?? false })) });
@@ -400,7 +400,13 @@ export function localPlatform(
 }
 
 function localStore(persistence: LocalPersistence, fake: LocalFake | undefined): PlatformHost & { document(): LocalDocument; checkpoint(): LocalCheckpoint; restore(c: LocalCheckpoint): void } {
-  let doc = readDocument(persistence.load());
+  // One player, one name: the fake's is the store's, so a leaderboard row and player.get agree.
+  const open = (text: string | null): LocalDocument => {
+    const d = readDocument(text);
+    if (fake?.player?.name !== undefined) d.player = fake.player.name;
+    return d;
+  };
+  let doc = open(persistence.load());
   const faked = fake ? new Fake(fake) : null;
   const off: ReadonlySet<string> = new Set(fake?.unavailable ?? []);
   const READ_ONLY = new Set([
@@ -426,7 +432,7 @@ function localStore(persistence: LocalPersistence, fake: LocalFake | undefined):
     restore(c) {
       if (c.text !== null) persistence.save(c.text);
       else persistence.clear();
-      doc = readDocument(c.text);
+      doc = open(c.text);
       if (faked && c.fake) faked.restore(c.fake);
     },
     handle(calls, answer, link) {

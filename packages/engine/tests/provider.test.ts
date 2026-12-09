@@ -47,6 +47,16 @@ test("the local platform keeps the contract, without its fake and with it (an ad
   expect(faked.problems).toEqual([]);
   expect(faked.answers["ad.show"]?.[0]).toMatchObject({ ok: true, data: { outcome: "completed" } });
   expect(faked.answers["share"]?.[0]).toMatchObject({ ok: false, error: { code: "unavailable" } });
+  // A fake's player is one player: its name answers player.get and heads its leaderboard row.
+  const named = localPlatform(memoryPersistence(), { player: { name: "Ser Test" } });
+  const said: PlatformAnswer[] = [];
+  named.handle([
+    { request: 1, method: "leaderboard.submit", args: { board: "main", score: 7, order: "desc" }, tick: 0 },
+    { request: 2, method: "leaderboard.top", args: { board: "main", count: 3 }, tick: 0 },
+    { request: 3, method: "player.get", args: {}, tick: 0 },
+  ], (_r, a) => void said.push(a));
+  expect(said[1]).toMatchObject({ ok: true, data: { entries: [{ name: "Ser Test", score: 7 }] } });
+  expect(said[2]).toMatchObject({ ok: true, data: { name: "Ser Test" } });
   // The list refuses the local methods as it does the services: a save the host cannot keep.
   const storeless = localPlatform(memoryPersistence(), { unavailable: ["store.set"] });
   expect(storeless.capabilities).not.toContain("store.set");
