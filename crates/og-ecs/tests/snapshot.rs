@@ -190,3 +190,25 @@ fn w_has_pending_events(w: &mut World) {
     w.send(Ping { from: 99 }).unwrap();
     assert!(!w.pending_events::<Ping>().unwrap().is_empty());
 }
+
+/// A selection of resources alone (no tag) holds no entity, and restoring it
+/// sets those resources and leaves every live entity as it is.
+#[test]
+fn a_selection_of_resources_alone_saves_and_replaces_no_entity() {
+    let mut w = build(11);
+    let mut rng = Rng::new(3);
+    churn(&mut w, &mut rng, 3);
+    let log = w.id_by_name("Log").unwrap();
+    w.resource_mut::<Log>().unwrap().pings = 41;
+    let saved = w.snapshot_selection(&[], &[log]).unwrap();
+    let before = w.entities();
+    assert!(!before.is_empty());
+    w.resource_mut::<Log>().unwrap().pings = 0;
+    let report = w
+        .restore_selection(&saved, false, &|_| false, &|_| false, &|_| Vec::new())
+        .unwrap();
+    assert_eq!(report.despawned, 0);
+    assert!(report.spawned.is_empty());
+    assert_eq!(w.entities(), before, "the live entities keep their ids");
+    assert_eq!(w.resource::<Log>().unwrap().pings, 41);
+}

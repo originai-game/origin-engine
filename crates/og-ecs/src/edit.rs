@@ -824,7 +824,9 @@ impl World {
         let mut archetypes = Vec::new();
         let mut selected = BTreeSet::new();
         for arch in &self.archetypes {
-            if arch.len() == 0 || !with.iter().all(|id| arch.types.contains(id)) {
+            // No tag selects no entity: a selection of resources alone holds none.
+            if arch.len() == 0 || with.is_empty() || !with.iter().all(|id| arch.types.contains(id))
+            {
                 continue;
             }
             let types: Vec<usize> = arch.types.iter().map(|&id| index(id, &mut table)).collect();
@@ -961,11 +963,17 @@ impl World {
                 "snapshot: the selection's filter names a type this world does not register",
             ));
         }
-        // The live entities it replaces.
+        if filter_ids.is_empty() && parsed.archetypes.iter().any(|a| !a.entities.is_empty()) {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                "snapshot: a selection without tags holds entities, and no tag says which live ones they replace",
+            ));
+        }
+        // The live entities it replaces: those its tags select, none without a tag.
         let replaced: Vec<Entity> = self
             .archetypes
             .iter()
-            .filter(|a| filter_ids.iter().all(|id| a.types.contains(id)))
+            .filter(|a| !filter_ids.is_empty() && filter_ids.iter().all(|id| a.types.contains(id)))
             .flat_map(|a| a.entities.iter().copied())
             .collect();
         let replaced_set: BTreeSet<Entity> = replaced.iter().copied().collect();
