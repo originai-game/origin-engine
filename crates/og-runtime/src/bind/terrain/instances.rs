@@ -131,9 +131,15 @@ pub fn og_terrain_destroy_instances(world: u32, set: f64) -> Result<(), String> 
             .map_err(|e| format!("og.terrain.destroyInstances: {e}"))?;
         let names = |layout: &crate::host::codec::Layout, row: &Value| {
             layout.fields.iter().any(|f| {
-                f.kind == Kind::Asset
-                    && f.column == "InstanceSet"
-                    && row[&f.name].as_u64() == Some(wanted)
+                if f.kind != Kind::Asset || f.column != "InstanceSet" {
+                    return false;
+                }
+                // One handle, or a list of them.
+                let value = &row[&f.name];
+                let is = |v: &Value| v.as_u64() == Some(wanted);
+                value
+                    .as_array()
+                    .map_or_else(|| is(value), |vs| vs.iter().any(is))
             })
         };
         match naming(&eng, &world, &names) {
