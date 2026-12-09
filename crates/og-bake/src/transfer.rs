@@ -241,6 +241,9 @@ struct Reader<'a> {
     bvh: Bvh,
     /// Per triangle of `bvh`: its mesh and its first index there.
     owner: Vec<(u32, u32)>,
+    /// Precomputed `sqrt(|det(uv_transform)|)` per surface and map slot.
+    uv_scales: Vec<[f32; 5]>,
+    default_surface: Surface,
     reach: f32,
     /// The step between two asked points, in metres.
     step: f32,
@@ -257,10 +260,17 @@ impl Reader<'_> {
                 owner.push((mi as u32, ti as u32 * 3));
             }
         }
+        let uv_scales: Vec<[f32; 5]> = source
+            .surfaces
+            .iter()
+            .map(|s| s.uv_transforms.map(|t| t.determinant().abs().sqrt()))
+            .collect();
         Reader {
             source,
             bvh: Bvh::new(corners),
             owner,
+            uv_scales,
+            default_surface: Surface::default(),
             reach,
             step,
         }
@@ -296,12 +306,10 @@ impl Reader<'_> {
         let mesh = &self.source.meshes[mi as usize];
         let idx: [usize; 3] = std::array::from_fn(|k| mesh.indices[first as usize + k] as usize);
         let w = [1.0 - u - v, u, v];
-        let surface = self
-            .source
-            .surfaces
-            .get(mesh.material)
-            .cloned()
-            .unwrap_or_default();
+        let (surface, scales) = match self.source.surfaces.get(mesh.material) {
+            Some(s) => (s, &self.uv_scales[mesh.material]),
+            None => (&self.default_surface, &[1.0; 5]),
+        };
         let uvs = idx.map(|i| mesh.uvs.get(i).copied().unwrap_or(Vec2::ZERO));
         let uv = uvs[0] * w[0] + uvs[1] * w[1] + uvs[2] * w[2];
         let color = if mesh.colors.is_empty() {
@@ -322,7 +330,7 @@ impl Reader<'_> {
         let read = |map: Option<usize>, slot: usize| -> Option<[f32; 4]> {
             let image = self.source.images.get(map?)?;
             let transform = surface.uv_transforms[slot];
-            let rate = rate * transform.determinant().abs().sqrt();
+            let rate = rate * scales[slot];
             let level = (rate * image.side() as f32 * self.step).max(1.0).log2();
             Some(image.sample((transform * uv.extend(1.0)).truncate(), level))
         };
@@ -458,54 +466,84 @@ pub fn transfer(source: Source, target: Target, settings: &TransferSettings) -> 
             ((max.y + margin).ceil().max(0.0) as usize).min(h - 1),
         )
     };
-    // The points inside each triangle.
-    for t in &tris {
-        let (x0, y0, x1, y1) = bounds(t, 0.0);
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                for sy in 0..samples {
-                    for sx in 0..samples {
-                        let q = Vec2::new(
-                            x as f32 + (sx as f32 + 0.5) / samples as f32,
-                            y as f32 + (sy as f32 + 0.5) / samples as f32,
-                        );
-                        let b = bary(t, q);
-                        if b.min_element() < -1e-4 {
-                            continue;
-                        }
-                        let (p, n, tangent) = point(t, b);
-                        if let Some(mut s) = reader.at(p, n) {
-                            s.normal = frame(t.p, t.uv, n, tangent).transpose() * s.normal;
-                            add(&mut sums, &mut counts, y * w + x, s);
+    // Parallelize across disjoint horizontal row bands so every texel
+    // accumulates the exact same triangles in the exact same order (bit-identical).
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(h.max(1));
+    let band_rows = h.div_ceil(threads).max(1);
+    let tris = &tris;
+    let reader = &reader;
+    std::thread::scope(|scope| {
+        for (band_idx, (band_sums, band_counts)) in sums
+            .chunks_mut(band_rows * w)
+            .zip(counts.chunks_mut(band_rows * w))
+            .enumerate()
+        {
+            let band_y0 = band_idx * band_rows;
+            let band_y1 = (band_y0 + band_sums.len() / w).saturating_sub(1);
+            scope.spawn(move || {
+                // The points inside each triangle.
+                for t in tris {
+                    let (x0, y0, x1, y1) = bounds(t, 0.0);
+                    if y1 < band_y0 || y0 > band_y1 {
+                        continue;
+                    }
+                    for y in y0.max(band_y0)..=y1.min(band_y1) {
+                        let row_off = (y - band_y0) * w;
+                        for x in x0..=x1 {
+                            for sy in 0..samples {
+                                for sx in 0..samples {
+                                    let q = Vec2::new(
+                                        x as f32 + (sx as f32 + 0.5) / samples as f32,
+                                        y as f32 + (sy as f32 + 0.5) / samples as f32,
+                                    );
+                                    let b = bary(t, q);
+                                    if b.min_element() < -1e-4 {
+                                        continue;
+                                    }
+                                    let (p, n, tangent) = point(t, b);
+                                    if let Some(mut s) = reader.at(p, n) {
+                                        s.normal =
+                                            frame(t.p, t.uv, n, tangent).transpose() * s.normal;
+                                        add(band_sums, band_counts, row_off + x, s);
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-            }
+                // A texel a triangle only grazes (none of its points inside): the
+                // triangle's nearest point, when within three quarters of a texel.
+                for t in tris {
+                    let (x0, y0, x1, y1) = bounds(t, 1.0);
+                    if y1 < band_y0 || y0 > band_y1 {
+                        continue;
+                    }
+                    for y in y0.max(band_y0)..=y1.min(band_y1) {
+                        let row_off = (y - band_y0) * w;
+                        for x in x0..=x1 {
+                            if band_counts[row_off + x] > 0 {
+                                continue;
+                            }
+                            let c = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                            let q = nearest_2d(c, t.uv);
+                            if (q - c).length() > 0.75 {
+                                continue;
+                            }
+                            let centre = (t.uv[0] + t.uv[1] + t.uv[2]) / 3.0;
+                            let (p, n, tangent) = point(t, bary(t, q + (centre - q) * 0.01));
+                            if let Some(mut s) = reader.at(p, n) {
+                                s.normal = frame(t.p, t.uv, n, tangent).transpose() * s.normal;
+                                add(band_sums, band_counts, row_off + x, s);
+                            }
+                        }
+                    }
+                }
+            });
         }
-    }
-    // A texel a triangle only grazes (none of its points inside): the
-    // triangle's nearest point, when within three quarters of a texel.
-    for t in &tris {
-        let (x0, y0, x1, y1) = bounds(t, 1.0);
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                if counts[y * w + x] > 0 {
-                    continue;
-                }
-                let c = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
-                let q = nearest_2d(c, t.uv);
-                if (q - c).length() > 0.75 {
-                    continue;
-                }
-                let centre = (t.uv[0] + t.uv[1] + t.uv[2]) / 3.0;
-                let (p, n, tangent) = point(t, bary(t, q + (centre - q) * 0.01));
-                if let Some(mut s) = reader.at(p, n) {
-                    s.normal = frame(t.p, t.uv, n, tangent).transpose() * s.normal;
-                    add(&mut sums, &mut counts, y * w + x, s);
-                }
-            }
-        }
-    }
+    });
     let mut pages = Pages {
         width: w as u32,
         height: h as u32,

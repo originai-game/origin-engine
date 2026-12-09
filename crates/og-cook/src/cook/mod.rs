@@ -599,7 +599,7 @@ pub fn cook_project_with_texture_cache(
     laps.lap("assemble");
     let mut written = write(&cx, new_outputs, &mut reports, &old)?;
     laps.lap("write");
-    pack(&cx, &groups, &mut written, &mut reports)?;
+    pack(&cx, &old, &groups, &mut written, &mut reports)?;
     laps.lap("pack");
     let (removed, warnings, before_code) = finish(&cx, &old, written, &mut reports, &log, threads)?;
     laps.lap("finish");

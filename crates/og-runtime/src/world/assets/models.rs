@@ -232,7 +232,7 @@ pub(super) fn add_gltf(
         &id,
         group,
         model,
-        &textures,
+        textures,
         impostor,
         into,
         Some(owner),
@@ -423,8 +423,8 @@ pub(crate) fn insert_model(
     eng: &Engine,
     id: &str,
     group: Option<String>,
-    model: og_bundle::runtime::CookedModel,
-    textures: &[og_render::TextureSource],
+    mut model: og_bundle::runtime::CookedModel,
+    textures: Vec<og_render::TextureSource>,
     impostor: Option<(
         [og_render::TextureSource; 2],
         Option<og_render::TextureSource>,
@@ -458,7 +458,7 @@ pub(crate) fn insert_model(
             .filter(|_| shared)
             .filter(|_| group.is_none())
             .map(|b| rs.shared.entry(b).or_default());
-        model.add_to_cached(&mut rs.scene, textures, shared)
+        model.add_to_cached_owned(&mut rs.scene, textures, shared)
     };
     for (h, t) in parts.textures.iter().zip(&model.textures) {
         rs.decoded.ids.insert(*h, t.id.clone());
@@ -479,7 +479,7 @@ pub(crate) fn insert_model(
     // Each primitive's raycast BVH, cooked into the blob: loaded with the
     // mesh, so the first og.render.raycast builds nothing (a mesh shared
     // with a model loaded before has its own already).
-    for (p, prim) in model.primitives.iter().enumerate() {
+    for (p, prim) in model.primitives.iter_mut().enumerate() {
         if let Some(&h) = prim_meshes.get(p)
             && h.index() >= base
         {

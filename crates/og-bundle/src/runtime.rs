@@ -158,6 +158,8 @@ pub struct Bundle {
     outputs: Vec<ManifestOutput>,
     #[cfg(not(target_arch = "wasm32"))]
     dir: Option<std::path::PathBuf>,
+    #[cfg(not(target_arch = "wasm32"))]
+    canon_dir: Option<std::path::PathBuf>,
 }
 
 impl Bundle {
@@ -189,6 +191,8 @@ impl Bundle {
             outputs,
             #[cfg(not(target_arch = "wasm32"))]
             dir: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            canon_dir: None,
         })
     }
 
@@ -214,6 +218,7 @@ impl Bundle {
         })?;
         let mut b = Bundle::from_manifest(&bytes)?;
         b.dir = Some(cooked.to_path_buf());
+        b.canon_dir = std::fs::canonicalize(cooked).ok();
         Ok(b)
     }
 
@@ -262,25 +267,29 @@ impl Bundle {
             reason: "the bundle was not opened from a directory".into(),
         })?;
         let path = dir.join(&out.file);
-        let canon_dir = std::fs::canonicalize(dir).map_err(|e| LoadError::Io {
-            path: dir.display().to_string(),
-            reason: e.to_string(),
-        })?;
+        let canon_dir = match &self.canon_dir {
+            Some(c) => std::borrow::Cow::Borrowed(c.as_path()),
+            None => {
+                std::borrow::Cow::Owned(std::fs::canonicalize(dir).map_err(|e| LoadError::Io {
+                    path: dir.display().to_string(),
+                    reason: e.to_string(),
+                })?)
+            }
+        };
         let canon_path = std::fs::canonicalize(&path).map_err(|e| LoadError::Io {
             path: path.display().to_string(),
             reason: e.to_string(),
         })?;
-        if !canon_path.starts_with(&canon_dir) {
+        if !canon_path.starts_with(canon_dir.as_ref()) {
             return Err(LoadError::Invalid {
                 path: out.file.clone(),
                 reason: "resolved output file escapes bundle directory".into(),
             });
         }
-        let bytes = std::fs::read(&canon_path).map_err(|e| LoadError::Io {
+        og_blob::AlignedBytes::from_file(&canon_path).map_err(|e| LoadError::Io {
             path: path.display().to_string(),
             reason: e.to_string(),
-        })?;
-        Ok(og_blob::AlignedBytes::from_slice(&bytes))
+        })
     }
 
     /// Validates `bytes` as the blob of `id`: layout-derived type hash and the
@@ -817,6 +826,14 @@ pub fn one<T: og_core::Reflect + bytemuck::Pod>(blob: &Blob) -> Result<T, LoadEr
     rows.first()
         .copied()
         .ok_or_else(|| invalid(blob, "empty meta section"))
+}
+
+/// The rows of `blob`'s section `name`, borrowed zero-copy when aligned.
+pub fn table_cow<'a, T: og_core::Reflect + bytemuck::Pod>(
+    blob: &'a Blob<'a>,
+    name: &str,
+) -> Result<std::borrow::Cow<'a, [T]>, LoadError> {
+    Ok(blob.table::<T>(name, row_hash::<T>())?)
 }
 
 /// The rows of `blob`'s section `name`, checked against `T`'s row hash.

@@ -564,119 +564,40 @@ pub fn distances(sources: &[&Solid], onto: &Solid) -> Vec<f64> {
 /// first triangle. `None` for every vertex when no source has a
 /// triangle.
 fn nearest(sources: &[&Solid], onto: &Solid) -> Vec<Option<(u32, u32, [f64; 3])>> {
-    // A grid of the sources' triangles.
-    let mut edge_sum = 0.0;
-    let mut count = 0usize;
-    for s in sources {
-        for t in &s.triangles {
-            let [a, b, c] = t.map(|v| s.positions[v as usize]);
-            edge_sum += (b - a).length() + (c - b).length() + (a - c).length();
-            count += 3;
-        }
+    // Build a deterministic BVH per non-empty source solid so queries run in
+    // O((T + V) log T) regardless of triangle size ratios, with lower-index
+    // tie-breaking identical to the linear scan.
+    let trees: Vec<(u32, crate::mesh::tree::Tree<'_>)> = sources
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| !s.triangles.is_empty())
+        .map(|(si, s)| (si as u32, crate::mesh::tree::Tree::new(s)))
+        .collect();
+    if trees.is_empty() {
+        return vec![None; onto.positions.len()];
     }
-    let cell = if count > 0 && edge_sum > 0.0 {
-        edge_sum / count as f64 * 2.0
-    } else {
-        1.0
-    };
-    let key = |p: DVec3| {
-        (
-            (p.x / cell).floor() as i64,
-            (p.y / cell).floor() as i64,
-            (p.z / cell).floor() as i64,
-        )
-    };
-    let mut grid: BTreeMap<(i64, i64, i64), Vec<(u32, u32)>> = BTreeMap::new();
-    let (mut low, mut high) = (
-        (i64::MAX, i64::MAX, i64::MAX),
-        (i64::MIN, i64::MIN, i64::MIN),
-    );
-    for (si, s) in sources.iter().enumerate() {
-        for (ti, t) in s.triangles.iter().enumerate() {
-            let [a, b, c] = t.map(|v| s.positions[v as usize]);
-            let (lo, hi) = (key(a.min(b).min(c)), key(a.max(b).max(c)));
-            for x in lo.0..=hi.0 {
-                for y in lo.1..=hi.1 {
-                    for z in lo.2..=hi.2 {
-                        grid.entry((x, y, z))
-                            .or_default()
-                            .push((si as u32, ti as u32));
-                    }
-                }
-            }
-            low = (low.0.min(lo.0), low.1.min(lo.1), low.2.min(lo.2));
-            high = (high.0.max(hi.0), high.1.max(hi.1), high.2.max(hi.2));
-        }
-    }
-    let reach = if count > 0 {
-        (high.0 - low.0).max(high.1 - low.1).max(high.2 - low.2) + 2
-    } else {
-        0
-    };
     onto.positions
         .iter()
         .map(|&p| {
-            let at = key(p);
-            // The nearest triangle: rings of cells outward until none
-            // further out can be nearer.
-            let mut best: Option<(f64, u32, u32, [f64; 3])> = None;
-            let start = (at.0.clamp(low.0, high.0) - at.0)
-                .abs()
-                .max((at.1.clamp(low.1, high.1) - at.1).abs())
-                .max((at.2.clamp(low.2, high.2) - at.2).abs());
-            let mut ring = start;
-            while count > 0 && ring <= start + reach {
-                if best.is_none() && (ring > start + 2 || start > 2) {
-                    // Far from every surface (or from the grid
-                    // itself): all the triangles in turn cost less
-                    // than the empty cells between.
-                    for (si, s) in sources.iter().enumerate() {
-                        for (ti, t) in s.triangles.iter().enumerate() {
-                            let t = t.map(|i| s.positions[i as usize]);
-                            let w = closest(p, t);
-                            let q = t[0] * w[0] + t[1] * w[1] + t[2] * w[2];
-                            let d = (q - p).length_squared();
-                            if best.is_none_or(|(b, ..)| d < b) {
-                                best = Some((d, si as u32, ti as u32, w));
-                            }
-                        }
-                    }
-                    break;
-                }
-                if let Some((d, ..)) = best
-                    && d <= ((ring - 1).max(0) as f64 * cell) * ((ring - 1).max(0) as f64 * cell)
-                {
-                    break;
-                }
-                for dx in -ring..=ring {
-                    for dy in -ring..=ring {
-                        for dz in -ring..=ring {
-                            if dx.abs().max(dy.abs()).max(dz.abs()) != ring {
-                                continue;
-                            }
-                            let cell_key = (at.0 + dx, at.1 + dy, at.2 + dz);
-                            for &(si, ti) in grid.get(&cell_key).into_iter().flatten() {
-                                let s = sources[si as usize];
-                                let t = s.triangles[ti as usize].map(|i| s.positions[i as usize]);
-                                let w = closest(p, t);
-                                let q = t[0] * w[0] + t[1] * w[1] + t[2] * w[2];
-                                let d = (q - p).length_squared();
-                                let nearer = match best {
-                                    None => true,
-                                    Some((b, bs, bt, _)) => {
-                                        d < b || (d == b && (si, ti) < (bs, bt))
-                                    }
-                                };
-                                if nearer {
-                                    best = Some((d, si, ti, w));
-                                }
-                            }
-                        }
+            let mut best: Option<(f64, u32, u32)> = None;
+            let mut limit = f64::INFINITY;
+            for &(si, ref tree) in &trees {
+                if let Some((ti, _, d2)) = tree.nearest(p, limit) {
+                    let nearer = match best {
+                        None => true,
+                        Some((b, bs, bt)) => d2 < b || (d2 == b && (si, ti) < (bs, bt)),
+                    };
+                    if nearer {
+                        best = Some((d2, si, ti));
+                        limit = d2.sqrt();
                     }
                 }
-                ring += 1;
             }
-            best.map(|(_, si, ti, w)| (si, ti, w))
+            let (_, si, ti) = best?;
+            let s = sources[si as usize];
+            let t = s.triangles[ti as usize].map(|i| s.positions[i as usize]);
+            let w = closest(p, t);
+            Some((si, ti, w))
         })
         .collect()
 }

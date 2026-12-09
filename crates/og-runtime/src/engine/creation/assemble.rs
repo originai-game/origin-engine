@@ -252,19 +252,17 @@ pub(crate) fn assemble(
         // world when a game first uses it, so a world without it keeps its
         // type table and hash.
         if crate::engine::lazy::is_lazy(decl.schema) {
-            match Layout::from_decl(decl) {
-                Ok(l) => {
+            match Layout::builtin_decl(decl) {
+                Ok((l, _)) => {
                     layouts.insert(l.schema.clone(), l);
                 }
                 Err(e) => warnings.push(format!("{} not registered: {e}", decl.schema)),
             }
             continue;
         }
-        match Layout::from_decl(decl).and_then(|l| {
+        match Layout::builtin_decl(decl).and_then(|(l, schema)| {
             let scope = schema_scope(&l.schema);
-            world
-                .register_schema_scoped(l.schema(), scope)
-                .map_err(err)?;
+            world.register_schema_scoped(schema, scope).map_err(err)?;
             Ok(l)
         }) {
             Ok(layout) => {

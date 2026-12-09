@@ -119,6 +119,52 @@ impl CookedPrimitive {
         ))
     }
 
+    /// Consumes the cooked raycast BVH parts without cloning.
+    pub fn take_bvh(
+        &mut self,
+        mesh: &MeshData,
+    ) -> Option<Result<og_render_data::geometry::Bvh, String>> {
+        let (nodes, tris) = self.bvh_parts.take()?;
+        Some(og_render_data::geometry::Bvh::from_parts(mesh, nodes, tris))
+    }
+
+    /// Moves LOD 0's vertices and indices directly when this primitive has no
+    /// coarser LODs that still need them; otherwise clones LOD 0.
+    pub fn take_lod0_mesh(&mut self) -> MeshData {
+        if self.lods.len() == 1
+            && self.lods[0].first == 0
+            && self.lods[0].count == self.indices.len()
+        {
+            MeshData {
+                vertices: std::mem::take(&mut self.vertices),
+                indices: std::mem::take(&mut self.indices),
+            }
+        } else {
+            self.mesh(0)
+        }
+    }
+
+    /// Consumes the cooked cluster arrays without cloning.
+    pub fn take_mesh_clusters(&mut self) -> Option<og_render_data::meshlet::MeshClusters> {
+        let levels = self
+            .lods
+            .iter()
+            .map(|l| {
+                (l.cluster_count > 0).then(|| og_render_data::meshlet::ClusterLevel {
+                    first: l.first as u32,
+                    count: l.count as u32,
+                    error: l.error,
+                    clusters: l.cluster_first as u32..(l.cluster_first + l.cluster_count) as u32,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(og_render_data::meshlet::MeshClusters {
+            levels,
+            clusters: std::mem::take(&mut self.clusters),
+            indices: std::mem::take(&mut self.cluster_indices),
+        })
+    }
+
     /// The geometry of one LOD (0 is the full mesh) for [`SceneResources::add_mesh`],
     /// over the shared vertices as stored: a thinned level's leaves at the
     /// full mesh's size ([`Lod::leaf_scale`]; [`Self::mesh_compact`] draws
@@ -1354,6 +1400,149 @@ impl CookedModel {
         textures: &[TextureSource],
     ) -> ModelParts {
         self.add_to_cached(scene, textures, None).0
+    }
+
+    /// Moves owned `textures` and LOD-0 / cluster buffers directly into `scene`
+    /// (avoiding multi-MB clones on model load), while preserving all metadata
+    /// and coarser LOD buffers needed by subsequent `add_lod_levels` / `adopt_cooked_bvh`.
+    pub fn add_to_cached_owned(
+        &mut self,
+        scene: &mut impl SceneResources,
+        textures: Vec<TextureSource>,
+        mut cache: Option<&mut GeometryCache>,
+    ) -> (ModelParts, Vec<MeshHandle>) {
+        let handles: Vec<_> = textures
+            .into_iter()
+            .zip(&self.textures)
+            .map(
+                |(t, c)| match cache.as_deref_mut().filter(|_| is_shared_texture(&c.id)) {
+                    Some(s) => *s
+                        .textures
+                        .entry(c.id.clone())
+                        .or_insert_with(|| scene.add_texture_source(t)),
+                    None => scene.add_texture_source(t),
+                },
+            )
+            .collect();
+        for (h, t) in handles.iter().zip(&self.textures) {
+            if t.kind == crate::format::kind::PIXEL {
+                scene.set_texture_filter(*h, og_render_data::TextureFilter::Nearest);
+            }
+        }
+        let materials: Vec<MaterialHandle> = (0..self.materials.len())
+            .map(|i| {
+                let h = match self.materials[i].needs_standard() {
+                    false => scene.add_material(self.material(i, &handles)),
+                    true => scene.add_standard_material(self.standard_material(i, &handles)),
+                };
+                if let Some(s) = cache.as_deref_mut()
+                    && let Some(&born) = scene.standard_material(h)
+                {
+                    let same = s
+                        .materials
+                        .entry(self.materials[i].name.clone())
+                        .or_default();
+                    match same.iter().find(|(_, b)| *b == born) {
+                        Some(&(o, _)) => {
+                            scene.alias_material_when_alike(h, o);
+                        }
+                        None => same.push((h, born)),
+                    }
+                }
+                h
+            })
+            .collect();
+        let foliage: Vec<_> = (0..self.primitives.len())
+            .map(|i| self.mesh_foliage(i))
+            .collect();
+        let mut added = vec![true; self.primitives.len()];
+        let mut own = Vec::new();
+        let meshes: Vec<MeshHandle> = self
+            .primitives
+            .iter_mut()
+            .enumerate()
+            .map(|(i, p)| {
+                if p.geom_hash != 0
+                    && foliage[i].is_none()
+                    && let Some(s) = cache.as_deref_mut()
+                {
+                    if let Some(&h) = s.meshes.get(&p.geom_hash)
+                        && !own.contains(&h)
+                    {
+                        added[i] = false;
+                        own.push(h);
+                        return h;
+                    }
+                    let h = scene.add_mesh(p.take_lod0_mesh());
+                    s.meshes.insert(p.geom_hash, h);
+                    own.push(h);
+                    return h;
+                }
+                let h = scene.add_mesh(p.take_lod0_mesh());
+                own.push(h);
+                h
+            })
+            .collect();
+        for ((p, &m), _) in self
+            .primitives
+            .iter_mut()
+            .zip(&meshes)
+            .zip(&added)
+            .filter(|x| *x.1)
+        {
+            if let Some(c) = p.take_mesh_clusters() {
+                scene.set_mesh_clusters(m, Some(c));
+            }
+        }
+        for ((&m, f), _) in meshes.iter().zip(foliage).zip(&added).filter(|x| *x.1) {
+            if f.is_some() {
+                scene.set_mesh_foliage(m, f);
+            }
+        }
+        let parts = self.collect_model_parts(handles, materials, &meshes);
+        (parts, meshes)
+    }
+
+    fn collect_model_parts(
+        &self,
+        handles: Vec<TextureHandle>,
+        materials: Vec<MaterialHandle>,
+        meshes: &[MeshHandle],
+    ) -> ModelParts {
+        let world = self.node_world();
+        let node_shown = self.node_shown();
+        let mut parts = Vec::new();
+        let mut nodes = Vec::new();
+        let mut node_offsets = Vec::new();
+        let mut shown = Vec::new();
+        let mut variants = vec![Vec::new(); self.variants.len()];
+        if let Some(s) = self.default_scene {
+            for n in self.scene_nodes(s) {
+                if let Some(m) = self.nodes[n].mesh {
+                    for (i, at) in self.node_draws(&world, n).into_iter().enumerate() {
+                        for p in self.meshes[m].primitives.clone() {
+                            parts.push((meshes[p], materials[self.primitives[p].material], at));
+                            nodes.push(n);
+                            node_offsets
+                                .push(self.instances.get(&n).map_or(Mat4::IDENTITY, |v| v[i]));
+                            shown.push(node_shown[n]);
+                            for (v, out) in variants.iter_mut().enumerate() {
+                                out.push(materials[self.primitive_material(p, Some(v))]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ModelParts {
+            parts,
+            nodes,
+            node_offsets,
+            shown,
+            variants,
+            textures: handles,
+            materials,
+        }
     }
 
     /// Inserts this model into `scene`, deduplicating textures by shared ID and

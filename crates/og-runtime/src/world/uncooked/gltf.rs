@@ -90,7 +90,7 @@ pub(super) fn put_gltf(eng: &Engine, name: &str, entry: usize, g: Gltf) -> Resul
         name,
         None,
         model,
-        &textures,
+        textures,
         None,
         Some(entry),
         None,

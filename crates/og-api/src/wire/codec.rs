@@ -801,6 +801,12 @@ pub fn encode_result_u32s(r: Result<Vec<u32>, String>) -> Vec<u8> {
 
 // ── Helpers for generated structs/enums/unions ────────────────────────────
 
+#[cold]
+#[inline(never)]
+fn wire_field_err(key: &str, err: String) -> String {
+    at(key, err)
+}
+
 /// Reads one struct field value over `cur` (handling `TAG_NULL` via `from_wire_null`).
 pub fn wire_field_over<T: FromWire>(
     r: &mut WireReader<'_>,
@@ -811,7 +817,10 @@ pub fn wire_field_over<T: FromWire>(
         let _ = r.read_tag();
         Ok(T::from_wire_null(cur))
     } else {
-        T::from_wire_over(r, cur).map_err(|e| at(key, e))
+        match T::from_wire_over(r, cur) {
+            Ok(v) => Ok(v),
+            Err(e) => Err(wire_field_err(key, e)),
+        }
     }
 }
 

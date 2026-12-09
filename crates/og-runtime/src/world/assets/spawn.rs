@@ -143,14 +143,14 @@ pub(super) fn refresh_scene(
             continue;
         };
         let previous = before.components.iter().find(|t| t.name == table.name);
-        for (row, bytes) in &table.rows {
+        for (row, bytes) in table.iter() {
             let old = previous.and_then(|t| {
-                t.get(*row)
+                t.get(row)
                     .map(|bytes| migrate(&t.schema, bytes, layout, &mut Vec::new()))
             });
             let mut value = migrate(&table.schema, bytes, layout, &mut Vec::new());
-            let bindings = after.bindings.get(row).and_then(|b| b.get(&table.name));
-            let old_bindings = before.bindings.get(row).and_then(|b| b.get(&table.name));
+            let bindings = after.bindings.get(&row).and_then(|b| b.get(&table.name));
+            let old_bindings = before.bindings.get(&row).and_then(|b| b.get(&table.name));
             value
                 .as_object_mut()
                 .expect("record value")
@@ -177,7 +177,7 @@ pub(super) fn refresh_scene(
                 .id_by_name(&layout.schema)
                 .map_err(|e| e.reason().to_string())?;
             for instance in &instances {
-                let Some(bits) = instance.entities.get(*row) else {
+                let Some(bits) = instance.entities.get(row) else {
                     continue;
                 };
                 let entity = Entity::from_bits(*bits);
@@ -201,7 +201,7 @@ pub(super) fn refresh_scene(
                 }
                 let cell = instance.root.map(Entity::from_bits).filter(|root| {
                     layout.schema == "og.Transform"
-                        && after.entities[*row].parent.is_none()
+                        && after.entities[row].parent.is_none()
                         && world
                             .id_by_name(crate::world::stream::cells::CELL)
                             .ok()

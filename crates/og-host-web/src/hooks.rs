@@ -8,6 +8,7 @@ use crate::{
     DECODED_IMAGES, FETCHER, FILES, IMAGE_DECODER, INFLATED, INFLATER, ORPHANED, PERFORMANCE,
     REQUESTED, VIDEO,
 };
+use og_api::wire;
 use og_runtime::{Dispatch, Fetch, Hooks};
 use wasm_bindgen::prelude::*;
 

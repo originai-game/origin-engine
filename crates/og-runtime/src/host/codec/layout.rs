@@ -77,6 +77,51 @@ impl Layout {
         Ok(layout)
     }
 
+    /// Cached `(Layout, Schema)` for a built-in `og_api::host::RECORDS` entry,
+    /// built once per process so `Engine::create` skips repeating 2,579
+    /// `serde_json::from_str` parses and `default_lanes` conversions.
+    ///
+    /// Returns a fresh `Layout` sharing the immutable `Arc<Vec<FieldLayout>>`
+    /// and `Arc<OnceLock<Vec<(usize, usize)>>>` (with fresh per-engine `kept`
+    /// caches) plus a cloned pre-built `Schema`.
+    pub fn builtin_decl(
+        decl: &'static og_api::host::RecordDecl,
+    ) -> Result<(Layout, Schema), String> {
+        static CACHE: std::sync::OnceLock<
+            std::collections::BTreeMap<&'static str, Result<(Layout, Schema), String>>,
+        > = std::sync::OnceLock::new();
+        let table = CACHE.get_or_init(|| {
+            let mut map = std::collections::BTreeMap::new();
+            for d in og_api::host::RECORDS {
+                let built = Layout::from_decl(d).map(|l| {
+                    let s = l.schema();
+                    (l, s)
+                });
+                map.insert(d.schema, built);
+            }
+            map
+        });
+        match table.get(decl.schema) {
+            Some(Ok((l, s))) => Ok((
+                Layout {
+                    schema: l.schema.clone(),
+                    kind: l.kind,
+                    fields: std::sync::Arc::clone(&l.fields),
+                    by_name: std::sync::Arc::clone(&l.by_name),
+                    kept: Default::default(),
+                    kept_rows: Default::default(),
+                },
+                s.clone(),
+            )),
+            Some(Err(e)) => Err(e.clone()),
+            None => {
+                let l = Layout::from_decl(decl)?;
+                let s = l.schema();
+                Ok((l, s))
+            }
+        }
+    }
+
     /// A layout of an engine-owned record from the generated table.
     pub fn from_decl(decl: &og_api::host::RecordDecl) -> Result<Layout, String> {
         let kind = match decl.kind {

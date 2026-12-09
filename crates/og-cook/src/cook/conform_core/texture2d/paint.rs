@@ -70,25 +70,50 @@ pub fn alpha(anisotropy: f64) -> Option<f64> {
     (anisotropy > 0.0).then(|| ((1.0 - anisotropy.min(1.0)) / anisotropy).max(ALPHA_FLOOR))
 }
 
+/// Precomputed 7-tap 1D Gaussian weights (`TENSOR_RADIUS = 3`, `TENSOR_SIGMA = 2.0`),
+/// plus their normalized 2D product table, computed once per process.
+fn tensor_gauss() -> &'static ([f64; 7], [[f64; 7]; 7], f64) {
+    static TABLE: std::sync::OnceLock<([f64; 7], [[f64; 7]; 7], f64)> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut g1 = [0.0f64; 7];
+        for i in -TENSOR_RADIUS..=TENSOR_RADIUS {
+            g1[(i + TENSOR_RADIUS) as usize] =
+                og_core::math::double::exp(-((i * i) as f64) / (2.0 * TENSOR_SIGMA * TENSOR_SIGMA));
+        }
+        let mut g2 = [[0.0f64; 7]; 7];
+        let mut weight = 0.0;
+        for j in -TENSOR_RADIUS..=TENSOR_RADIUS {
+            for i in -TENSOR_RADIUS..=TENSOR_RADIUS {
+                let g = og_core::math::double::exp(
+                    -((i * i + j * j) as f64) / (2.0 * TENSOR_SIGMA * TENSOR_SIGMA),
+                );
+                g2[(j + TENSOR_RADIUS) as usize][(i + TENSOR_RADIUS) as usize] = g;
+                weight += g;
+            }
+        }
+        (g1, g2, weight)
+    })
+}
+
 /// The smoothed structure tensor (E, F, G: Sx·Sx, Sx·Sy, Sy·Sy) at a texel,
 /// from `src`, which gives the linear colour at any texel.
 pub fn tensor(x: i64, y: i64, src: &dyn Fn(i64, i64) -> [f64; 3]) -> [f64; 3] {
-    let n = TENSOR_RADIUS + 1;
-    let side = (2 * n + 1) as usize;
-    let mut block = vec![[0.0f64; 3]; side * side];
-    for j in -n..=n {
-        for i in -n..=n {
-            block[((j + n) as usize) * side + (i + n) as usize] = src(x + i, y + j);
+    const N: i64 = TENSOR_RADIUS + 1;
+    const SIDE: usize = (2 * N + 1) as usize;
+    let mut block = [[0.0f64; 3]; SIDE * SIDE];
+    for j in -N..=N {
+        let row = ((j + N) as usize) * SIDE;
+        for i in -N..=N {
+            block[row + (i + N) as usize] = src(x + i, y + j);
         }
     }
-    let at = |i: i64, j: i64| block[((j + n) as usize) * side + (i + n) as usize];
+    let at = |i: i64, j: i64| block[((j + N) as usize) * SIDE + (i + N) as usize];
+    let (_, g2, weight) = tensor_gauss();
     let mut sum = [0.0f64; 3];
-    let mut weight = 0.0;
     for j in -TENSOR_RADIUS..=TENSOR_RADIUS {
+        let g_row = &g2[(j + TENSOR_RADIUS) as usize];
         for i in -TENSOR_RADIUS..=TENSOR_RADIUS {
-            let g = og_core::math::double::exp(
-                -((i * i + j * j) as f64) / (2.0 * TENSOR_SIGMA * TENSOR_SIGMA),
-            );
+            let g = g_row[(i + TENSOR_RADIUS) as usize];
             let (mut e, mut f, mut gg) = (0.0, 0.0, 0.0);
             for k in 0..3 {
                 let c = |a: i64, b: i64| at(i + a, j + b)[k];
@@ -105,10 +130,9 @@ pub fn tensor(x: i64, y: i64, src: &dyn Fn(i64, i64) -> [f64; 3]) -> [f64; 3] {
             sum[0] += e * g;
             sum[1] += f * g;
             sum[2] += gg * g;
-            weight += g;
         }
     }
-    sum.map(|v| v / weight)
+    sum.map(|v| v / *weight)
 }
 
 /// The tensor's stroke frame: the direction along the structure (unit),
@@ -157,7 +181,8 @@ pub fn kuwahara(
     let max_x = (a * a * cos_phi * cos_phi + b * b * sin_phi * sin_phi).sqrt() as i64;
     let max_y = (a * a * sin_phi * sin_phi + b * b * cos_phi * cos_phi).sqrt() as i64;
     let zeta = 1.0 / radius.max(1.0);
-    let (sin_zc, cos_zc) = og_core::math::double::sin_cos(ZERO_CROSSING);
+    static ZC: std::sync::OnceLock<(f64, f64)> = std::sync::OnceLock::new();
+    let &(sin_zc, cos_zc) = ZC.get_or_init(|| og_core::math::double::sin_cos(ZERO_CROSSING));
     let eta = (zeta + cos_zc) / (sin_zc * sin_zc);
     let mut m = [[0.0f64; 4]; 8];
     let mut s = [[0.0f64; 3]; 8];
@@ -727,6 +752,52 @@ impl Paint {
             texel(x, y)
         };
         let alpha = alpha(self.anisotropy);
+        let needs_tensor = self.radius > 0.0 || self.edge > 0.0;
+        // Precompute interior Sobel structure tensors once (for pixels whose
+        // 9x9 neighborhood is 100% opaque, `load(a, b, at)` equals `texel(a, b)`
+        // identically, avoiding 49 redundant 3x3 Sobel passes per pixel).
+        let (interior_sobel, interior_mask) = if needs_tensor && w >= 9 && h >= 9 {
+            let wu = w as usize;
+            let hu = h as usize;
+            let mut sobel_buf = vec![[0.0f64; 3]; wu * hu];
+            for y in 1..hu - 1 {
+                for x in 1..wu - 1 {
+                    let mut e = 0.0;
+                    let mut f = 0.0;
+                    let mut gg = 0.0;
+                    for k in 0..3 {
+                        let c = |ox: usize, oy: usize| lin[oy * wu + ox][k];
+                        let sx = ((c(x + 1, y - 1) + 2.0 * c(x + 1, y) + c(x + 1, y + 1))
+                            - (c(x - 1, y - 1) + 2.0 * c(x - 1, y) + c(x - 1, y + 1)))
+                            / 4.0;
+                        let sy = ((c(x - 1, y + 1) + 2.0 * c(x, y + 1) + c(x + 1, y + 1))
+                            - (c(x - 1, y - 1) + 2.0 * c(x, y - 1) + c(x + 1, y - 1)))
+                            / 4.0;
+                        e += sx * sx;
+                        f += sx * sy;
+                        gg += sy * sy;
+                    }
+                    sobel_buf[y * wu + x] = [e, f, gg];
+                }
+            }
+            // Integral sum of transparent pixels so any 9x9 window's full
+            // opacity is checked in O(1).
+            let mut transp_sat = vec![0u32; (wu + 1) * (hu + 1)];
+            for y in 0..hu {
+                let mut row_sum = 0u32;
+                for x in 0..wu {
+                    if px[y * wu + x][3] == 0 {
+                        row_sum += 1;
+                    }
+                    transp_sat[(y + 1) * (wu + 1) + (x + 1)] =
+                        transp_sat[y * (wu + 1) + (x + 1)] + row_sum;
+                }
+            }
+            (sobel_buf, transp_sat)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let (_, g2, g_weight) = tensor_gauss();
         let mut out = lin.clone();
         for y in 0..i64::from(h) {
             for x in 0..i64::from(w) {
@@ -736,9 +807,43 @@ impl Paint {
                 let at = (x, y);
                 let src = |a: i64, b: i64| load(a, b, at);
                 let mut c = texel(x, y);
-                let needs_tensor = self.radius > 0.0 || self.edge > 0.0;
                 let (dir, aniso, edge) = if needs_tensor {
-                    orientation(tensor(x, y, &src))
+                    let t = if !interior_sobel.is_empty()
+                        && x >= 4
+                        && y >= 4
+                        && x + 4 < i64::from(w)
+                        && y + 4 < i64::from(h)
+                    {
+                        let wu = w as usize;
+                        let sw = wu + 1;
+                        let x0 = (x - 4) as usize;
+                        let y0 = (y - 4) as usize;
+                        let x1 = (x + 5) as usize;
+                        let y1 = (y + 5) as usize;
+                        let transp = interior_mask[y1 * sw + x1] + interior_mask[y0 * sw + x0]
+                            - interior_mask[y0 * sw + x1]
+                            - interior_mask[y1 * sw + x0];
+                        if transp == 0 {
+                            let mut sum = [0.0f64; 3];
+                            for j in -TENSOR_RADIUS..=TENSOR_RADIUS {
+                                let g_row = &g2[(j + TENSOR_RADIUS) as usize];
+                                let row_base = (y + j) as usize * wu;
+                                for i in -TENSOR_RADIUS..=TENSOR_RADIUS {
+                                    let g = g_row[(i + TENSOR_RADIUS) as usize];
+                                    let s = interior_sobel[row_base + (x + i) as usize];
+                                    sum[0] += s[0] * g;
+                                    sum[1] += s[1] * g;
+                                    sum[2] += s[2] * g;
+                                }
+                            }
+                            sum.map(|v| v / *g_weight)
+                        } else {
+                            tensor(x, y, &src)
+                        }
+                    } else {
+                        tensor(x, y, &src)
+                    };
+                    orientation(t)
                 } else {
                     ([0.0, 1.0], 0.0, 0.0)
                 };

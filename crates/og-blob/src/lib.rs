@@ -293,10 +293,9 @@ impl<'a> Blob<'a> {
 
     /// The checks of [`Blob::open`] on an already parsed blob.
     pub fn check(&self, expect: &Expect) -> Result<(), BlobError> {
-        let path = self.path.clone();
         if self.header.type_hash != expect.type_hash {
             return Err(BlobError::TypeMismatch {
-                path,
+                path: self.path.clone(),
                 expected: expect.type_hash,
                 found: self.header.type_hash,
             });
@@ -305,7 +304,7 @@ impl<'a> Blob<'a> {
             && self.header.cook_stamp != stamp
         {
             return Err(BlobError::StampMismatch {
-                path,
+                path: self.path.clone(),
                 expected: stamp,
                 found: self.header.cook_stamp,
             });
@@ -608,6 +607,19 @@ impl AlignedBytes {
             words,
             len: bytes.len(),
         }
+    }
+
+    /// Reads `path` directly into a 16-byte-aligned buffer without an
+    /// intermediate `Vec<u8>` allocation and copy.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_file(path: &std::path::Path) -> std::io::Result<AlignedBytes> {
+        use std::io::Read;
+        let mut file = std::fs::File::open(path)?;
+        let len = usize::try_from(file.metadata()?.len()).unwrap_or(0);
+        let mut words = vec![Chunk::default(); len.div_ceil(16)];
+        let buf = &mut bytemuck::cast_slice_mut::<Chunk, u8>(&mut words)[..len];
+        file.read_exact(buf)?;
+        Ok(AlignedBytes { words, len })
     }
 
     pub fn as_slice(&self) -> &[u8] {

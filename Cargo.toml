@@ -77,12 +77,14 @@ strip = "none"
 [profile.wasm-test.package.og-anim]
 opt-level = 3
 
-# Shipping bindgen wasm: release at opt-level s, with tick/frame hot-loop crates
-# (physics, og-ecs, og-runtime, og-render, og-anim, og-lanes, og-ui, wgpu, og-ai,
-# og-bundle, og-blob, lz4_flex) at 3 and load-time crates at z. Native builds never use it.
+# Shipping bindgen wasm: release at opt-level s with fat LTO, with tick/frame
+# hot-loop crates (physics, og-ecs, og-render, og-anim, og-lanes, og-ui, wgpu,
+# og-ai, og-bundle, og-blob, lz4_flex) at 3 and load-time crates at z.
+# `og-runtime` stays at opt-level s to avoid inlining 100k LOC of wire/host glue.
 [profile.wasm]
 inherits = "release"
 opt-level = "s"
+lto = "fat"
 # The split reads the name section; pack moves it to the symbols archive.
 strip = "none"
 [profile.wasm.package.rapier3d]
@@ -107,7 +109,7 @@ opt-level = 3
 [profile.wasm.package.og-ecs]
 opt-level = 3
 [profile.wasm.package.og-runtime]
-opt-level = 3
+opt-level = "s"
 [profile.wasm.package.og-render]
 opt-level = 3
 # The device layer and the UI's paint pass (og-render's before the split):

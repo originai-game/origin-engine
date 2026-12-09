@@ -394,7 +394,12 @@ function askWorker(w: Worker, id: number, job: { readonly ktx2: Uint8Array; read
       else if (m.type === "error" || m.type === "crash") resolve(null);
     };
     w.onerror = () => resolve(null);
-    const ktx2 = job.ktx2.slice();
+    const ktx2 =
+      job.ktx2.buffer instanceof ArrayBuffer &&
+      job.ktx2.byteOffset === 0 &&
+      job.ktx2.byteLength === job.ktx2.buffer.byteLength
+        ? job.ktx2
+        : job.ktx2.slice();
     w.postMessage({ type: "og-basis", id, ktx2, target: job.target, basis }, [ktx2.buffer]);
   });
 }

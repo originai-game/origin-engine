@@ -51,7 +51,7 @@ impl Closure {
             .components
             .iter()
             .filter(|t| crate::world::stream::cells::is_cell(&t.name))
-            .flat_map(|t| t.rows.iter().map(|r| r.0))
+            .flat_map(|t| t.entities.iter().copied())
             .collect();
         let mut c = Closure::default();
         for (row, e) in desc.entities.iter().enumerate() {

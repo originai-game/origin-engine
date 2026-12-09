@@ -94,7 +94,7 @@ pub fn csg_traced(
     let colors = !a.colors.is_empty() || !b.colors.is_empty();
     let mut out = Mesh::default();
     let mut origins: Vec<(u8, u32)> = Vec::new();
-    let mut vertex_at: BTreeMap<Vec<u32>, u32> = BTreeMap::new();
+    let mut vertex_at: BTreeMap<[u32; 12], u32> = BTreeMap::new();
     for p in &kept {
         let flip = p.flip;
         let solid = &c.solids[p.mesh as usize];
@@ -135,14 +135,25 @@ pub fn csg_traced(
             let nf = normal.as_vec3().to_array();
             let uf = uv.map(|x| x as f32);
             let cf = color.map(|x| x as f32);
-            let mut key: Vec<u32> = pf
-                .iter()
-                .chain(&nf)
-                .chain(&uf)
-                .map(|x| (x + 0.0).to_bits())
-                .collect();
+            let mut key = [
+                (pf[0] + 0.0).to_bits(),
+                (pf[1] + 0.0).to_bits(),
+                (pf[2] + 0.0).to_bits(),
+                (nf[0] + 0.0).to_bits(),
+                (nf[1] + 0.0).to_bits(),
+                (nf[2] + 0.0).to_bits(),
+                (uf[0] + 0.0).to_bits(),
+                (uf[1] + 0.0).to_bits(),
+                0,
+                0,
+                0,
+                0,
+            ];
             if colors {
-                key.extend(cf.map(|x| x.to_bits()));
+                key[8] = cf[0].to_bits();
+                key[9] = cf[1].to_bits();
+                key[10] = cf[2].to_bits();
+                key[11] = cf[3].to_bits();
             }
             let index = *vertex_at.entry(key).or_insert_with(|| {
                 out.positions.push(pf);

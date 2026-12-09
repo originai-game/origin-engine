@@ -196,23 +196,8 @@ impl<'a> Tracer<'a> {
         if !self.has_alpha_cutout {
             return self.bvh.occluded(origin, dir, dist);
         }
-        let mut o = origin;
-        let mut remaining = dist;
-        for _ in 0..MAX_ALPHA_HOPS {
-            if remaining <= 0.0 {
-                return false;
-            }
-            let Some(h) = self.bvh.closest(o, dir, remaining) else {
-                return false;
-            };
-            if self.passes_alpha(&h) {
-                return true;
-            }
-            let step = h.t + self.epsilon * 2.0;
-            o += dir * step;
-            remaining -= step;
-        }
-        false
+        self.bvh
+            .occluded_by(origin, dir, dist, |h| self.passes_alpha(h))
     }
 
     fn surface(&self, h: &Hit, dir: Vec3) -> SurfacePoint {

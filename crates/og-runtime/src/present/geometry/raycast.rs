@@ -32,13 +32,13 @@ pub(crate) fn forget_mesh(rs: &mut RenderState, mesh: MeshHandle) {
 pub(crate) fn adopt_cooked_bvh(
     rs: &mut RenderState,
     mesh: MeshHandle,
-    prim: &og_bundle::runtime::CookedPrimitive,
+    prim: &mut og_bundle::runtime::CookedPrimitive,
 ) -> Result<(), String> {
     let RenderState { geo: g, scene, .. } = rs;
     let Some(data) = scene.mesh(mesh) else {
         return Ok(());
     };
-    let Some(bvh) = prim.bvh(data) else {
+    let Some(bvh) = prim.take_bvh(data) else {
         return Ok(());
     };
     let bvh = bvh?;

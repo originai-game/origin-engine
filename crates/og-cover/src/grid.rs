@@ -227,22 +227,14 @@ pub fn place_cells(
         let total = grid.cells();
         let grain = 1024usize;
         for round in 0..rule.rounds {
+            for (slot, d) in darts.iter_mut().enumerate() {
+                *d = dart(&cx, k, &grid, &cells, round, slot);
+            }
             let chunk_size = if total >= grain * 2 {
                 grain
             } else {
                 total.max(1)
             };
-            let mut dart_chunks: Vec<(usize, &mut [Slot])> = darts
-                .chunks_mut(chunk_size)
-                .enumerate()
-                .map(|(ci, s)| (ci * chunk_size, s))
-                .collect();
-            og_lanes::for_each_mut(og_lanes::Site::Worldgen, &mut dart_chunks, 1, |part| {
-                let (base, slice) = part;
-                for (off, d) in slice.iter_mut().enumerate() {
-                    *d = dart(&cx, k, &grid, &cells, round, *base + off);
-                }
-            });
             let mut cell_chunks: Vec<(usize, &mut [Slot])> = cells
                 .chunks_mut(chunk_size)
                 .enumerate()

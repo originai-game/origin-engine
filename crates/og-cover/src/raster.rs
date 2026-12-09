@@ -84,7 +84,7 @@ impl Raster {
 
 /// The host's texels: `raster`'s texel `(c, r)` of its data, both within
 /// its size.
-pub trait Texels: Sync {
+pub trait Texels {
     fn texel(&self, raster: u32, c: u32, r: u32) -> u32;
 }
 

@@ -187,26 +187,58 @@ impl Bvh {
 
     /// Whether any triangle lies along the ray within `t_max`.
     pub fn occluded(&self, origin: Vec3, dir: Vec3, t_max: f32) -> bool {
+        self.occluded_by(origin, dir, t_max, |_| true)
+    }
+
+    /// Whether any triangle accepted by `accept` lies along the ray within
+    /// `t_max`. Prunes children by slab distance and visits the nearer child
+    /// first so opaque blockers exit immediately even when alpha-cutout
+    /// materials exist in the scene.
+    pub fn occluded_by(
+        &self,
+        origin: Vec3,
+        dir: Vec3,
+        t_max: f32,
+        mut accept: impl FnMut(&Hit) -> bool,
+    ) -> bool {
         if self.nodes.is_empty() {
             return false;
         }
         let inv = dir.recip();
+        if Self::slab(&self.nodes[0], origin, inv, t_max).is_none() {
+            return false;
+        }
         let mut stack = TraversalStack::with_root(0);
         while let Some(i) = stack.pop() {
             let node = &self.nodes[i as usize];
-            if Self::slab(node, origin, inv, t_max).is_none() {
-                continue;
-            }
             if node.count > 0 {
                 for &t in &self.order[node.first as usize..(node.first + node.count) as usize] {
-                    if self.triangle(t, origin, dir, t_max).is_some() {
+                    if let Some(h) = self.triangle(t, origin, dir, t_max)
+                        && accept(&h)
+                    {
                         return true;
                     }
                 }
                 continue;
             }
-            stack.push(i + 1);
-            stack.push(node.first);
+            let first = i + 1;
+            let second = node.first;
+            let d1 = Self::slab(&self.nodes[first as usize], origin, inv, t_max);
+            let d2 = Self::slab(&self.nodes[second as usize], origin, inv, t_max);
+            match (d1, d2) {
+                (Some(a), Some(b)) => {
+                    let (near, far) = if a <= b {
+                        (first, second)
+                    } else {
+                        (second, first)
+                    };
+                    stack.push(far);
+                    stack.push(near);
+                }
+                (Some(_), None) => stack.push(first),
+                (None, Some(_)) => stack.push(second),
+                (None, None) => {}
+            }
         }
         false
     }

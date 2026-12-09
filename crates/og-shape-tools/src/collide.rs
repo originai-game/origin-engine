@@ -639,36 +639,57 @@ fn split(p: &Piece, lookahead: bool) -> Option<(Piece, Piece)> {
 
 /// Post-decomposition convex hull merge pass (CoACD): merges any pair of
 /// pieces whose combined convex hull keeps concavity `<= max_concavity`,
-/// choosing the pair with least volume inflation first.
+/// choosing the pair with least volume inflation first. Pairwise merge
+/// evaluations are cached by monotonic piece id so unchanged pairs are
+/// evaluated once across rounds (`O(K^2)` instead of `O(K^3)`), preserving
+/// bit-exact `(i, j)` tie-breaking.
 fn merge_pieces(pieces: &mut Vec<Piece>, max_concavity: f64) {
+    let mut ids: Vec<usize> = (0..pieces.len()).collect();
+    let mut next_id = pieces.len();
+    let mut cache: std::collections::BTreeMap<(usize, usize), Option<(f64, Piece)>> =
+        std::collections::BTreeMap::new();
     loop {
         let n = pieces.len();
         if n <= 1 {
             break;
         }
-        let mut best: Option<(f64, usize, usize, Piece)> = None;
+        let mut best: Option<(f64, usize, usize)> = None;
         for i in 0..n {
             for j in (i + 1)..n {
-                let mut merged_tris =
-                    Vec::with_capacity(pieces[i].tris.len() + pieces[j].tris.len());
-                merged_tris.extend_from_slice(&pieces[i].tris);
-                merged_tris.extend_from_slice(&pieces[j].tris);
-                let Some(merged) = piece(merged_tris) else {
-                    continue;
-                };
-                if merged.deepest.1 <= max_concavity {
-                    let excess = merged.volume - (pieces[i].volume + pieces[j].volume);
-                    if best.as_ref().is_none_or(|b| excess < b.0) {
-                        best = Some((excess, i, j, merged));
+                let key = (ids[i].min(ids[j]), ids[i].max(ids[j]));
+                let entry = cache.entry(key).or_insert_with(|| {
+                    let mut merged_tris =
+                        Vec::with_capacity(pieces[i].tris.len() + pieces[j].tris.len());
+                    merged_tris.extend_from_slice(&pieces[i].tris);
+                    merged_tris.extend_from_slice(&pieces[j].tris);
+                    let merged = piece(merged_tris)?;
+                    if merged.deepest.1 <= max_concavity {
+                        let excess = merged.volume - (pieces[i].volume + pieces[j].volume);
+                        Some((excess, merged))
+                    } else {
+                        None
                     }
+                });
+                if let Some((excess, _)) = entry
+                    && best.is_none_or(|b| *excess < b.0)
+                {
+                    best = Some((*excess, i, j));
                 }
             }
         }
-        let Some((_, i, j, merged)) = best else {
+        let Some((_, i, j)) = best else {
             break;
         };
+        let key = (ids[i].min(ids[j]), ids[i].max(ids[j]));
+        let (_, merged) = cache.remove(&key).flatten().expect("cached merge piece");
+        let dead_i = ids[i];
+        let dead_j = ids[j];
+        cache.retain(|&(a, b), _| a != dead_i && b != dead_i && a != dead_j && b != dead_j);
         pieces[i] = merged;
+        ids[i] = next_id;
+        next_id += 1;
         pieces.remove(j);
+        ids.remove(j);
     }
 }
 

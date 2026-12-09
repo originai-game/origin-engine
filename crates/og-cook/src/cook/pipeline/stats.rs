@@ -511,7 +511,7 @@ fn other_stats(bundle: &Bundle, id: &str, ty: &str) -> Result<Option<(String, Va
                     "entities": s.entities.len(),
                     "instances": s.entities.iter().filter(|x| x.instance.is_some()).count(),
                     "componentTypes": s.components.len(),
-                    "components": s.components.iter().map(|c| c.rows.len()).sum::<usize>(),
+                    "components": s.components.iter().map(|c| c.len()).sum::<usize>(),
                     "resources": s.resources.len(),
                     "paths": s.paths.len(),
                 }),

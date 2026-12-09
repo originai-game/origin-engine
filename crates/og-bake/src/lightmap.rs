@@ -257,74 +257,97 @@ pub fn bake(
     let gpu_ran = false;
 
     if !gpu_ran {
+        let workers = threads.max(1);
+        const TILE: usize = 64;
         while done < total {
             let count = pass.min(total - done);
-            let chunk = crate::par_chunk_size(n, threads);
+            let mut tiles: Vec<_> = texels
+                .chunks(TILE)
+                .zip(sums.chunks_mut(TILE))
+                .zip(welfords.chunks_mut(TILE))
+                .zip(along.chunks_mut(TILE))
+                .zip(inside.chunks_mut(TILE))
+                .map(|((((ts, sum), welf), dir), ins)| {
+                    std::sync::Mutex::new(Some((ts, sum, welf, dir, ins)))
+                })
+                .collect();
+            let next_tile = std::sync::atomic::AtomicUsize::new(0);
+            let num_tiles = tiles.len();
+            let active_workers = workers.min(num_tiles).max(1);
             std::thread::scope(|s| {
-                for ((((ts, sum), welf), dir), ins) in texels
-                    .chunks(chunk)
-                    .zip(sums.chunks_mut(chunk))
-                    .zip(welfords.chunks_mut(chunk))
-                    .zip(along.chunks_mut(chunk))
-                    .zip(inside.chunks_mut(chunk))
-                {
+                for _ in 0..active_workers {
                     let tracer = &tracer;
+                    let tiles = &tiles;
+                    let next_tile = &next_tile;
                     s.spawn(move || {
-                        for ((((t, sum), welf), dir), ins) in ts
-                            .iter()
-                            .zip(sum.iter_mut())
-                            .zip(welf.iter_mut())
-                            .zip(dir.iter_mut())
-                            .zip(ins.iter_mut())
-                        {
-                            let seed = base_seed ^ ((t.page as u64) << 40) ^ t.index as u64;
-                            let mut shift = Rng::new(seed);
-                            let offset = Vec2::new(shift.next_f32(), shift.next_f32());
-                            let origin = t.position + t.face * tracer.epsilon * 4.0;
-                            for i in done..done + count {
-                                // Strictly per-(texel, sample) RNG so output is
-                                // bit-identical across pass sizes and thread counts.
-                                let mut rng = Rng::new(
-                                    seed.wrapping_mul(0x2545_F491_4F6C_DD1D).wrapping_add(
-                                        (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15),
-                                    ),
-                                );
-                                let mut d = cosine_dir(t.normal, r2(i, offset));
-                                if d.dot(t.face) <= 0.0 {
-                                    d = (d - t.face * d.dot(t.face) * 1.01).normalize_or(t.face);
-                                }
-                                let (l, back) = tracer.radiance(origin, d, &mut rng);
-                                let mut sample_e = l;
-                                *ins += back as u32;
-                                // A cosine-weighted sample's share of the
-                                // irradiance is its radiance.
-                                let lum = luminance(l);
-                                dir.0 += d * lum;
-                                dir.1 += lum;
-                                // A static light's direct light is the bake's
-                                // too (one sample of each rect light a pass).
-                                if statics {
-                                    tracer.arriving(
-                                        origin,
-                                        Some(t.normal),
-                                        true,
-                                        &mut rng,
-                                        &mut |e, to| {
-                                            let e = e * t.normal.dot(to) / std::f32::consts::PI;
-                                            sample_e += e;
-                                            let lum = luminance(e);
-                                            dir.0 += to * lum;
-                                            dir.1 += lum;
-                                        },
+                        loop {
+                            let idx = next_tile.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            if idx >= num_tiles {
+                                break;
+                            }
+                            let Some((ts, sum, welf, dir, ins)) =
+                                tiles[idx].lock().expect("no poisoning").take()
+                            else {
+                                continue;
+                            };
+                            for ((((t, sum), welf), dir), ins) in ts
+                                .iter()
+                                .zip(sum.iter_mut())
+                                .zip(welf.iter_mut())
+                                .zip(dir.iter_mut())
+                                .zip(ins.iter_mut())
+                            {
+                                let seed = base_seed ^ ((t.page as u64) << 40) ^ t.index as u64;
+                                let mut shift = Rng::new(seed);
+                                let offset = Vec2::new(shift.next_f32(), shift.next_f32());
+                                let origin = t.position + t.face * tracer.epsilon * 4.0;
+                                for i in done..done + count {
+                                    // Strictly per-(texel, sample) RNG so output is
+                                    // bit-identical across pass sizes and thread counts.
+                                    let mut rng = Rng::new(
+                                        seed.wrapping_mul(0x2545_F491_4F6C_DD1D).wrapping_add(
+                                            (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15),
+                                        ),
                                     );
+                                    let mut d = cosine_dir(t.normal, r2(i, offset));
+                                    if d.dot(t.face) <= 0.0 {
+                                        d = (d - t.face * d.dot(t.face) * 1.01)
+                                            .normalize_or(t.face);
+                                    }
+                                    let (l, back) = tracer.radiance(origin, d, &mut rng);
+                                    let mut sample_e = l;
+                                    *ins += back as u32;
+                                    // A cosine-weighted sample's share of the
+                                    // irradiance is its radiance.
+                                    let lum = luminance(l);
+                                    dir.0 += d * lum;
+                                    dir.1 += lum;
+                                    // A static light's direct light is the bake's
+                                    // too (one sample of each rect light a pass).
+                                    if statics {
+                                        tracer.arriving(
+                                            origin,
+                                            Some(t.normal),
+                                            true,
+                                            &mut rng,
+                                            &mut |e, to| {
+                                                let e = e * t.normal.dot(to) / std::f32::consts::PI;
+                                                sample_e += e;
+                                                let lum = luminance(e);
+                                                dir.0 += to * lum;
+                                                dir.1 += lum;
+                                            },
+                                        );
+                                    }
+                                    *sum += sample_e;
+                                    welf.update(luminance(sample_e));
                                 }
-                                *sum += sample_e;
-                                welf.update(luminance(sample_e));
                             }
                         }
                     });
                 }
             });
+            tiles.clear();
             done += count;
             let secs = started.elapsed().as_secs_f32();
             progress(done, total, secs);

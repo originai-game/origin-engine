@@ -169,19 +169,45 @@ pub fn prepare_web_ctx(
         eprintln!("{label}: {n}");
     }
     reject_preview_lightmaps(&p.root).map_err(|e| format!("{label}: {e}"))?;
-    if p.has_assets() {
+    if p.has_assets() && check {
+        // `cook_with` and `require_with_ctx` (`tsgo`) are independent: overlap
+        // asset cooking with TypeScript checking so neither stalls the other.
         build_trace("cook-start");
-        let r = crate::cook::code_graph(&p.root)
-            .and_then(|code| crate::cook::cook_with(&p.root, 0, true, publish, false, code))?;
+        build_trace("check-start");
+        let (cook_res, check_res) = std::thread::scope(|s| {
+            let cook_h = s.spawn(|| {
+                crate::cook::code_graph(&p.root)
+                    .and_then(|code| crate::cook::cook_with(&p.root, 0, true, publish, false, code))
+            });
+            let check_res = crate::check::require_with_ctx(p, package, ctx, events)
+                .map_err(|e| format!("{label}: {e}"));
+            let cook_res = cook_h
+                .join()
+                .map_err(|_| format!("{label}: asset cook worker panicked"))
+                .and_then(|r| r);
+            (cook_res, check_res)
+        });
+        let r = cook_res?;
         if !ctx.json && ctx.stream_to_stdout {
             println!("{}", crate::cook::summary(&r));
         }
         build_trace("cook-complete");
-    }
-    if check {
-        build_trace("check-start");
-        crate::check::require_with_ctx(p, package, ctx, events)
-            .map_err(|e| format!("{label}: {e}"))?;
+        check_res?;
+    } else {
+        if p.has_assets() {
+            build_trace("cook-start");
+            let r = crate::cook::code_graph(&p.root)
+                .and_then(|code| crate::cook::cook_with(&p.root, 0, true, publish, false, code))?;
+            if !ctx.json && ctx.stream_to_stdout {
+                println!("{}", crate::cook::summary(&r));
+            }
+            build_trace("cook-complete");
+        }
+        if check {
+            build_trace("check-start");
+            crate::check::require_with_ctx(p, package, ctx, events)
+                .map_err(|e| format!("{label}: {e}"))?;
+        }
     }
     Ok(())
 }

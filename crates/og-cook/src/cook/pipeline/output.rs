@@ -263,6 +263,13 @@ pub(crate) fn assemble(
     // was up to date the ones its last cook recorded.
     let old_log = read_conform_log(cx.root);
     let mut log = ConformLog::new();
+    // Textures whose mips split into a companion `<id>#mips` output carry
+    // `HAS_STREAMED_MIPS` in the manifest so incremental asset indexing never
+    // has to read or parse their KTX2 blob to discover the streamed tail.
+    let has_streamed_mips: BTreeSet<&str> = plan
+        .iter()
+        .filter_map(|p| p.id.strip_suffix("#mips"))
+        .collect();
     for (i, p) in plan.iter().enumerate() {
         let r = &mut reports[p.source];
         let key = (p.id.clone(), p.stamp);
@@ -309,7 +316,11 @@ pub(crate) fn assemble(
                 integrity: sri,
                 bytes: size,
                 group: output_group(&p.id, &sources[p.source].rel, group_of),
-                flags: 0,
+                flags: if p.ty == "og.Texture" && has_streamed_mips.contains(p.id.as_str()) {
+                    crate::format::output_flag::HAS_STREAMED_MIPS
+                } else {
+                    0
+                },
             },
             bytes,
             OutputReport {
@@ -335,7 +346,24 @@ pub(crate) fn assemble(
         .flat_map(|(_, outs)| outs.iter_mut())
         .collect();
     ordered.sort_by(|a, b| a.0.id.cmp(&b.0.id));
+    // Count `(hash, bytes)` frequencies first: an unchanged output in a
+    // singleton bucket cannot alias anything else, so it never needs to be
+    // read from disk in `assemble()` or re-compared in `write()`.
+    let mut bucket_counts: BTreeMap<(u64, u64), usize> = BTreeMap::new();
+    for (m, _, _) in &ordered {
+        *bucket_counts.entry((m.hash, m.bytes)).or_default() += 1;
+    }
     for (m, bytes, rep) in ordered {
+        let key = (m.hash, m.bytes);
+        if bytes.is_none() && bucket_counts[&key] == 1 {
+            let old_file = &old_outputs[m.id.as_str()].file;
+            if cooked_dir.join(old_file).is_file() {
+                m.file = old_file.clone();
+                rep.file = m.file.clone();
+                continue;
+            }
+        }
+        let was_unchanged = bytes.is_none();
         let data = match bytes.take() {
             Some(data) => data,
             None => {
@@ -345,12 +373,19 @@ pub(crate) fn assemble(
                     .into()
             }
         };
-        let bucket = shared.entry((m.hash, m.bytes)).or_default();
+        let bucket = shared.entry(key).or_default();
         if let Some((file, _)) = bucket.iter().find(|(_, b)| *b == data) {
             m.file = file.clone();
         } else {
             bucket.push((m.file.clone(), data.clone()));
-            *bytes = Some(data);
+            let still_on_disk = was_unchanged
+                && old_outputs
+                    .get(m.id.as_str())
+                    .is_some_and(|o| o.file == m.file)
+                && cooked_dir.join(&m.file).is_file();
+            if !still_on_disk {
+                *bytes = Some(data);
+            }
         }
         rep.file = m.file.clone();
     }
@@ -494,6 +529,7 @@ pub(crate) fn write(
 // Each group's outputs, packed into one file the runtime fetches.
 pub(crate) fn pack(
     cx: &Cx,
+    old: &Manifest,
     groups: &BTreeMap<String, stream::GroupDecl>,
     written: &mut Written,
     reports: &mut [AssetReport],
@@ -503,6 +539,47 @@ pub(crate) fn pack(
     for (name, g) in groups {
         if !cx.delivery.contains(&g.scene, &g.scene)? {
             continue;
+        }
+        // Short-circuit unchanged stream groups: if every member's `(id, file,
+        // hash, ty)` matches `old` and the packed `stream/<name>.ogb` is still
+        // on disk, reuse the previous manifest entry with 0 disk reads.
+        let mut cur_members: Vec<(&str, &str, u64, &str)> = manifest
+            .outputs()
+            .filter(|o| o.group.as_deref() == Some(name))
+            .map(|o| (o.id.as_str(), o.file.as_str(), o.hash, o.ty.as_str()))
+            .collect();
+        cur_members.sort_unstable();
+        if let Some(prev) = old.streams.iter().find(|s| s.name == *name)
+            && cooked_dir.join(&prev.file).is_file()
+        {
+            let mut old_members: Vec<(&str, &str, u64, &str)> = old
+                .outputs()
+                .filter(|o| o.group.as_deref() == Some(name))
+                .map(|o| (o.id.as_str(), o.file.as_str(), o.hash, o.ty.as_str()))
+                .collect();
+            old_members.sort_unstable();
+            if cur_members == old_members
+                && prev.scene == g.scene
+                && prev.assets == g.assets
+                && prev.trigger == g.trigger
+                && prev.priority == g.priority
+            {
+                let mut distinct_files: Vec<&str> = cur_members.iter().map(|m| m.1).collect();
+                distinct_files.sort_unstable();
+                distinct_files.dedup();
+                keep.insert(prev.file.clone());
+                if let Some(r) = reports.iter_mut().find(|r| r.source == g.scene) {
+                    r.notes.push(format!(
+                        "stream group '{name}': {} asset(s), {} file(s), {} bytes packed, {} bytes once loaded",
+                        g.assets.len(),
+                        distinct_files.len(),
+                        prev.bytes,
+                        prev.memory
+                    ));
+                }
+                manifest.streams.push(prev.clone());
+                continue;
+            }
         }
         let mut files: Vec<(String, Vec<u8>)> = Vec::new();
         let mut memory = 0u64;
@@ -654,6 +731,7 @@ pub(crate) fn finish(
     manifest.preload.extend(index.font_preloads());
     manifest.preload.sort();
     manifest.preload.dedup();
+    index.populate_manifest_refs(&mut manifest);
     let bytes = manifest.to_bytes();
     if std::fs::read(&manifest_path).ok().as_deref() != Some(bytes.as_slice()) {
         og_author::cache::atomic_write(&manifest_path, &bytes)
@@ -767,7 +845,7 @@ pub(crate) fn cook_code(
     ) else {
         return Ok(false);
     };
-    if before.uses_motion || motion::uses_motion(root) {
+    if before.uses_motion != motion::uses_motion(root) {
         return Ok(false);
     }
     let mut index = assets::Index {

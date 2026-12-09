@@ -366,13 +366,66 @@ pub fn og_procgen_terrain_tile(
     preserve: Option<&[u8]>,
 ) -> Result<wire::HeightmapResult, String> {
     use og_worldgen::graph::NoStore;
+    use std::cell::RefCell;
+    use std::sync::Arc;
+    thread_local! {
+        // Bounded 4-entry LRU cache of continental `Macro` worlds keyed by
+        // the exact wire inputs so generating a T x T tiled world runs
+        // hydrology/erosion/A* roads once instead of T^2 times.
+        static MACRO_CACHE: RefCell<Vec<(u64, Arc<og_worldgen::terrain::Macro>)>> =
+            const { RefCell::new(Vec::new()) };
+    }
+    let mut h = og_core::hash::StableHasher::new();
+    h.write_u64(desc.len() as u64);
+    h.write(desc);
+    match heights {
+        Some(b) => {
+            h.write(&[1]);
+            h.write_u64(b.len() as u64);
+            h.write(b);
+        }
+        None => h.write(&[0]),
+    }
+    match preserve {
+        Some(b) => {
+            h.write(&[1]);
+            h.write_u64(b.len() as u64);
+            h.write(b);
+        }
+        None => h.write(&[0]),
+    }
+    let cache_key = h.finish();
     let d: wire::TerrainDesc = wire::decode(Some(desc), "desc")?;
     let heights: Option<Vec<f32>> = wire::decode(heights, "heights")?;
     let preserve: Option<Vec<f32>> = wire::decode(preserve, "preserve")?;
     let recipe = terrain_recipe(&d, heights, preserve)?;
     let tiled = terrain_tiled(&d, recipe)?
         .ok_or("desc.detail: og.procgen.terrainTile makes a tile of a tiled terrain")?;
-    let m = tiled.run_macro(&mut NoStore)?;
+    let cached = MACRO_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        if let Some(pos) = cache.iter().position(|(k, _)| *k == cache_key) {
+            let entry = cache.remove(pos);
+            let m = Arc::clone(&entry.1);
+            cache.push(entry);
+            Some(m)
+        } else {
+            None
+        }
+    });
+    let m = match cached {
+        Some(m) => m,
+        None => {
+            let m = Arc::new(tiled.run_macro(&mut NoStore)?);
+            MACRO_CACHE.with(|c| {
+                let mut cache = c.borrow_mut();
+                if cache.len() >= 4 {
+                    cache.remove(0);
+                }
+                cache.push((cache_key, Arc::clone(&m)));
+            });
+            m
+        }
+    };
     let t = tiled.tile(&m, [x, z], &mut NoStore)?;
     let side = t.region.size[0];
     let (sites, plots) = tiled.owned(&m, [x, z]);
@@ -380,8 +433,8 @@ pub fn og_procgen_terrain_tile(
         heights: t.heights,
         control: t.control,
         river_length: m.river_length,
-        water: m.water,
-        roads: m.roads,
+        water: m.water.clone(),
+        roads: m.roads.clone(),
         sites,
         plots,
         cliffs: Vec::new(),

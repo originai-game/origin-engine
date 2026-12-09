@@ -321,6 +321,22 @@ pub fn seeds(
 ) -> Vec<DVec3> {
     let (lo, hi) = bounds(mesh);
     let centre = (lo + hi) * 0.5;
+    // Hoist the f64 vertex/triangle arrays and Barnes-Hut winding tree once
+    // before sampling instead of cloning the full mesh on every candidate.
+    let points: Vec<DVec3> = mesh
+        .positions
+        .iter()
+        .map(|q| DVec3::from(q.map(f64::from)))
+        .collect();
+    let tris: Vec<[u32; 3]> = mesh.indices.as_chunks::<3>().0.to_vec();
+    let tree = (tris.len() >= crate::boolean::winding::MIN_TRIS)
+        .then(|| crate::boolean::winding::Tree::new(&points, &tris));
+    let is_inside = |p: DVec3| -> bool {
+        match &tree {
+            Some(t) => t.side(p, None, &[0.5]) > 0.5,
+            None => crate::boolean::csg::winding(&points, &tris, p) > 0.5,
+        }
+    };
     let mut out: Vec<DVec3> = Vec::new();
     let mut f = || rng.next_f64();
     let mut tries = 0;
@@ -340,7 +356,7 @@ pub fn seeds(
             if let Some(a) = slab {
                 p[a] = centre[a];
             }
-            if !contains(mesh, p) {
+            if !is_inside(p) {
                 continue;
             }
             let d = out
@@ -463,6 +479,17 @@ pub fn cut(
             }
         }
         if cell.is_empty() {
+            continue;
+        }
+        // Skip CSG if the clipped cell lies completely outside the mesh bounds.
+        let (mut clo, mut chi) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
+        for (poly, _, _) in &cell.faces {
+            for &v in poly {
+                clo = clo.min(v);
+                chi = chi.max(v);
+            }
+        }
+        if chi.cmplt(lo - DVec3::splat(eps)).any() || clo.cmpgt(hi + DVec3::splat(eps)).any() {
             continue;
         }
         let (cm, tags) = cell.mesh(eps, uv_scale);
@@ -720,7 +747,14 @@ fn bonds(pieces: &[Piece]) -> Vec<Bond> {
                 let (mut area, mut csum, mut nsum) = (0.0, DVec3::ZERO, DVec3::ZERO);
                 let mut section = Vec::new();
                 for &(tn, ta) in tris_a {
+                    let ta_lo = ta[0].min(ta[1]).min(ta[2]) - DVec3::splat(CONTACT_EPS);
+                    let ta_hi = ta[0].max(ta[1]).max(ta[2]) + DVec3::splat(CONTACT_EPS);
                     for &(bn, tb) in tris_b {
+                        let tb_lo = tb[0].min(tb[1]).min(tb[2]);
+                        let tb_hi = tb[0].max(tb[1]).max(tb[2]);
+                        if tb_hi.cmplt(ta_lo).any() || tb_lo.cmpgt(ta_hi).any() {
+                            continue;
+                        }
                         if tn.dot(bn) > -0.99
                             || tb.iter().any(|q| (*q - ta[0]).dot(tn).abs() > CONTACT_EPS)
                         {

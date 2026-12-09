@@ -143,9 +143,9 @@ fn static_lights(scene: &SceneDesc) -> Vec<usize> {
         .flat_map(|t| {
             let at = t.schema.fields.iter().position(|f| f.name == "mobility");
             let range = at.map(|i| og_core::reflect::Layout::of(&t.schema).range(i));
-            t.rows.iter().filter_map(move |(e, row)| {
+            t.iter().filter_map(move |(e, row)| {
                 let b = row.get(range.clone()?)?;
-                (u32::from_le_bytes(b.try_into().ok()?) == static_).then_some(*e)
+                (u32::from_le_bytes(b.try_into().ok()?) == static_).then_some(e)
             })
         })
         .collect();
@@ -160,7 +160,7 @@ fn bakeable(scene: &SceneDesc) -> bool {
     scene.components.iter().any(|t| {
         let name = t.name.trim_start_matches("og.");
         if name == "IrradianceRegion" {
-            return !t.rows.is_empty();
+            return !t.is_empty();
         }
         if name != "Model" {
             return false;
@@ -169,7 +169,7 @@ fn bakeable(scene: &SceneDesc) -> bool {
             return false;
         };
         let range = og_core::reflect::Layout::of(&t.schema).range(i);
-        t.rows.iter().any(|(_, row)| {
+        t.iter().any(|(_, row)| {
             row.get(range.clone())
                 .is_some_and(|b| b.iter().any(|&x| x != 0))
         })

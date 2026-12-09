@@ -514,6 +514,7 @@ type PackedSceneMeta = (u32, u32, u32, [u32; 4], [f32; 4], [f32; 4], [f32; 4]);
 struct GpuPipeline {
     ctx: GpuContext,
     params_buf: wgpu::Buffer,
+    params_stride: u32,
     scene_bg: wgpu::BindGroup,
     work_bgl: wgpu::BindGroupLayout,
     pipeline: wgpu::ComputePipeline,
@@ -521,13 +522,24 @@ struct GpuPipeline {
 }
 
 impl GpuPipeline {
-    fn build(scene: &Scene, tracer: &Tracer<'_>, entry_point: &str) -> Option<Self> {
+    fn build(
+        scene: &Scene,
+        tracer: &Tracer<'_>,
+        entry_point: &str,
+        num_chunks: usize,
+    ) -> Option<Self> {
         let ctx = GpuContext::acquire()?;
         let packed = pack_scene(scene, tracer);
-
+        let align = ctx
+            .device
+            .limits()
+            .min_uniform_buffer_offset_alignment
+            .max(256) as usize;
+        let params_size = std::mem::size_of::<TraceParamsGpu>();
+        let params_stride = params_size.div_ceil(align) * align;
         let params_buf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("og-bake-params"),
-            size: std::mem::size_of::<TraceParamsGpu>() as u64,
+            size: (params_stride * num_chunks.max(1)) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -568,8 +580,8 @@ impl GpuPipeline {
                         visibility: wgpu::ShaderStages::COMPUTE,
                         ty: wgpu::BindingType::Buffer {
                             ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
+                            has_dynamic_offset: true,
+                            min_binding_size: std::num::NonZeroU64::new(params_size as u64),
                         },
                         count: None,
                     },
@@ -605,7 +617,11 @@ impl GpuPipeline {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: params_buf.as_entire_binding(),
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &params_buf,
+                        offset: 0,
+                        size: std::num::NonZeroU64::new(params_size as u64),
+                    }),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -666,6 +682,7 @@ impl GpuPipeline {
         Some(Self {
             ctx,
             params_buf,
+            params_stride: params_stride as u32,
             scene_bg,
             work_bgl,
             pipeline,
@@ -707,7 +724,8 @@ pub(crate) fn bake_lightmap(
             done: total,
         });
     }
-    let pipe = GpuPipeline::build(scene, tracer, "trace_lightmap")?;
+    let num_chunks = n.div_ceil(DISPATCH_CHUNK).max(1);
+    let pipe = GpuPipeline::build(scene, tracer, "trace_lightmap", num_chunks)?;
 
     let mut work_in = Vec::with_capacity(n * 3);
     for t in texels {
@@ -754,11 +772,13 @@ pub(crate) fn bake_lightmap(
     let (num_nodes, num_lights, num_emissive, sky_info, sky_p0, sky_p1, sky_p2) = pipe.packed_meta;
 
     let pass = pass_size.clamp(1, total);
+    let stride = pipe.params_stride as usize;
+    let mut staged = vec![0u8; num_chunks * stride];
     let mut done = 0u32;
     while done < total {
         let count = pass.min(total - done);
-        let mut base = 0usize;
-        while base < n {
+        for c in 0..num_chunks {
+            let base = c * DISPATCH_CHUNK;
             let chunk = DISPATCH_CHUNK.min(n - base);
             let params = TraceParamsGpu {
                 counts0: [num_nodes, num_lights, num_emissive, bounces],
@@ -770,30 +790,33 @@ pub(crate) fn bake_lightmap(
                 sky_p1,
                 sky_p2,
             };
-            pipe.ctx
-                .queue
-                .write_buffer(&pipe.params_buf, 0, bytemuck::bytes_of(&params));
-            let mut enc = pipe
-                .ctx
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("og-bake-lm-pass"),
-                });
-            {
-                let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("og-bake-lm-compute"),
-                    timestamp_writes: None,
-                });
-                cpass.set_pipeline(&pipe.pipeline);
-                cpass.set_bind_group(0, &pipe.scene_bg, &[]);
-                cpass.set_bind_group(1, &work_bg, &[]);
+            let bytes = bytemuck::bytes_of(&params);
+            staged[c * stride..c * stride + bytes.len()].copy_from_slice(bytes);
+        }
+        pipe.ctx.queue.write_buffer(&pipe.params_buf, 0, &staged);
+        let mut enc = pipe
+            .ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("og-bake-lm-pass"),
+            });
+        {
+            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("og-bake-lm-compute"),
+                timestamp_writes: None,
+            });
+            cpass.set_pipeline(&pipe.pipeline);
+            cpass.set_bind_group(1, &work_bg, &[]);
+            for c in 0..num_chunks {
+                let base = c * DISPATCH_CHUNK;
+                let chunk = DISPATCH_CHUNK.min(n - base);
+                cpass.set_bind_group(0, &pipe.scene_bg, &[c as u32 * pipe.params_stride]);
                 let groups = (chunk as u32).div_ceil(WORKGROUP_SIZE);
                 cpass.dispatch_workgroups(groups, 1, 1);
             }
-            pipe.ctx.queue.submit(Some(enc.finish()));
-            let _ = pipe.ctx.device.poll(wgpu::PollType::wait_indefinitely());
-            base += chunk;
         }
+        pipe.ctx.queue.submit(Some(enc.finish()));
+        let _ = pipe.ctx.device.poll(wgpu::PollType::wait_indefinitely());
         done += count;
         let secs = started.elapsed().as_secs_f32();
         progress(done, total, secs);
@@ -844,7 +867,8 @@ pub(crate) fn bake_volume(
     if n == 0 {
         return Some(Vec::new());
     }
-    let pipe = GpuPipeline::build(scene, tracer, "trace_volume")?;
+    let num_chunks = n.div_ceil(DISPATCH_CHUNK).max(1);
+    let pipe = GpuPipeline::build(scene, tracer, "trace_volume", num_chunks)?;
 
     let work_in: Vec<[f32; 4]> = positions.iter().map(|p| [p.x, p.y, p.z, 0.0]).collect();
     let work_out_zero = vec![[0.0f32; 4]; n * 4];
@@ -880,11 +904,13 @@ pub(crate) fn bake_volume(
     let (num_nodes, num_lights, num_emissive, sky_info, sky_p0, sky_p1, sky_p2) = pipe.packed_meta;
 
     let pass = 32u32.clamp(1, samples);
+    let stride = pipe.params_stride as usize;
+    let mut staged = vec![0u8; num_chunks * stride];
     let mut done = 0u32;
     while done < samples {
         let count = pass.min(samples - done);
-        let mut base = 0usize;
-        while base < n {
+        for c in 0..num_chunks {
+            let base = c * DISPATCH_CHUNK;
             let chunk = DISPATCH_CHUNK.min(n - base);
             let params = TraceParamsGpu {
                 counts0: [num_nodes, num_lights, num_emissive, bounces],
@@ -896,30 +922,33 @@ pub(crate) fn bake_volume(
                 sky_p1,
                 sky_p2,
             };
-            pipe.ctx
-                .queue
-                .write_buffer(&pipe.params_buf, 0, bytemuck::bytes_of(&params));
-            let mut enc = pipe
-                .ctx
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("og-bake-vol-pass"),
-                });
-            {
-                let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some("og-bake-vol-compute"),
-                    timestamp_writes: None,
-                });
-                cpass.set_pipeline(&pipe.pipeline);
-                cpass.set_bind_group(0, &pipe.scene_bg, &[]);
-                cpass.set_bind_group(1, &work_bg, &[]);
+            let bytes = bytemuck::bytes_of(&params);
+            staged[c * stride..c * stride + bytes.len()].copy_from_slice(bytes);
+        }
+        pipe.ctx.queue.write_buffer(&pipe.params_buf, 0, &staged);
+        let mut enc = pipe
+            .ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("og-bake-vol-pass"),
+            });
+        {
+            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("og-bake-vol-compute"),
+                timestamp_writes: None,
+            });
+            cpass.set_pipeline(&pipe.pipeline);
+            cpass.set_bind_group(1, &work_bg, &[]);
+            for c in 0..num_chunks {
+                let base = c * DISPATCH_CHUNK;
+                let chunk = DISPATCH_CHUNK.min(n - base);
+                cpass.set_bind_group(0, &pipe.scene_bg, &[c as u32 * pipe.params_stride]);
                 let groups = (chunk as u32).div_ceil(WORKGROUP_SIZE);
                 cpass.dispatch_workgroups(groups, 1, 1);
             }
-            pipe.ctx.queue.submit(Some(enc.finish()));
-            let _ = pipe.ctx.device.poll(wgpu::PollType::wait_indefinitely());
-            base += chunk;
         }
+        pipe.ctx.queue.submit(Some(enc.finish()));
+        let _ = pipe.ctx.device.poll(wgpu::PollType::wait_indefinitely());
         done += count;
     }
 

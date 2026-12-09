@@ -566,6 +566,11 @@ pub(crate) fn build(
         .iter()
         .map(|a| (a.hash.clone(), a.perceptual))
         .collect();
+    let old_refs: BTreeMap<(&str, &str), &BTreeSet<String>> = old
+        .assets
+        .iter()
+        .map(|a| ((a.id.as_str(), a.hash.as_str()), &a.refs))
+        .collect();
     let bundle = Bundle::open(&root.join("cooked")).map_err(|e| CookError(e.to_string()))?;
     let mut by_rel: BTreeMap<&str, &Source> = BTreeMap::new();
     for s in sources {
@@ -573,6 +578,12 @@ pub(crate) fn build(
     }
     let outputs: Vec<_> = manifest.outputs().collect();
     let retained = each(&outputs, threads, |output| {
+        let hash_hex = format!("{:016x}", output.hash);
+        if let Some(&prev) = old_refs.get(&(output.id.as_str(), hash_hex.as_str()))
+            && prev.iter().all(|r| bundle.output(r).is_ok())
+        {
+            return Ok(prev.clone());
+        }
         refs::retained(&bundle, output).map_err(|e| CookError(e.to_string()))
     });
     let mut retained: BTreeMap<_, _> = outputs

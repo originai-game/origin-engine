@@ -386,10 +386,40 @@ pub fn encode(
             samples[i as usize * channels + c]
         }
     };
-    let mut encoded = Vec::with_capacity(blocks);
-    for k in 0..blocks {
-        encoded.push(encode_one_block(channels, bitrate, k, frames, at)?);
-    }
+    let encoded = if blocks <= 1 {
+        let mut out = Vec::with_capacity(blocks);
+        for k in 0..blocks {
+            out.push(encode_one_block(channels, bitrate, k, frames, at)?);
+        }
+        out
+    } else {
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1)
+            .min(blocks);
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let slots: Vec<std::sync::Mutex<Option<Result<Vec<u8>, String>>>> =
+            (0..blocks).map(|_| std::sync::Mutex::new(None)).collect();
+        std::thread::scope(|s| {
+            for _ in 0..workers {
+                s.spawn(|| {
+                    loop {
+                        let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if k >= blocks {
+                            break;
+                        }
+                        let res = encode_one_block(channels, bitrate, k, frames, at);
+                        *slots[k].lock().expect("no poisoning") = Some(res);
+                    }
+                });
+            }
+        });
+        let mut out = Vec::with_capacity(blocks);
+        for slot in slots {
+            out.push(slot.into_inner().expect("no poisoning").expect("encoded")?);
+        }
+        out
+    };
     encode_blocks_file(&encoded, channels, frames, source_rate, bitrate)
 }
 

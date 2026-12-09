@@ -317,16 +317,69 @@ impl Built {
     }
 }
 
+/// Reusable epoch-stamped A* scratch buffers shared across all pair searches
+/// in [`network`] so large grids allocate once and reset in O(1) instead of
+/// allocating/zeroing 100+ MB on every pair.
+struct SearchScratch {
+    dirs: Vec<(i32, i32)>,
+    turn_cos: Vec<[f64; 2]>,
+    cost: Vec<f64>,
+    prev: Vec<u32>,
+    how: Vec<Crossing>,
+    stamp: Vec<u32>,
+    epoch: u32,
+    open: BinaryHeap<Reverse<(u64, u32)>>,
+}
+
+impl SearchScratch {
+    fn new(g: &Grid, reach: u32) -> Self {
+        let dirs = moves(reach);
+        let turn_cos: Vec<[f64; 2]> = dirs
+            .iter()
+            .map(|&(x, z)| {
+                let l = f64::from(x * x + z * z).sqrt();
+                [f64::from(x) / l, f64::from(z) / l]
+            })
+            .collect();
+        let headings = dirs.len() + 1;
+        let total = g.size[0] * g.size[1] * headings;
+        Self {
+            dirs,
+            turn_cos,
+            cost: vec![f64::INFINITY; total],
+            prev: vec![u32::MAX; total],
+            how: vec![Crossing::Ground; total],
+            stamp: vec![0u32; total],
+            epoch: 0,
+            open: BinaryHeap::new(),
+        }
+    }
+
+    fn begin(&mut self) -> u32 {
+        self.open.clear();
+        if self.epoch == u32::MAX {
+            self.stamp.fill(0);
+            self.epoch = 1;
+        } else {
+            self.epoch += 1;
+        }
+        self.epoch
+    }
+}
+
 /// The cheapest path between two nodes, or `None` when the grade and the
 /// water leave none.
-fn search(g: &Grid, c: &Cost, from: usize, to: usize, road: &Built) -> Option<Path> {
-    let dirs = moves(c.reach);
-    let any = dirs.len();
+fn search(
+    g: &Grid,
+    c: &Cost,
+    from: usize,
+    to: usize,
+    road: &Built,
+    scratch: &mut SearchScratch,
+) -> Option<Path> {
+    let any = scratch.dirs.len();
     let headings = any + 1;
-    let n = g.size[0] * g.size[1];
-    let mut cost = vec![f64::INFINITY; n * headings];
-    let mut prev = vec![u32::MAX; n * headings];
-    let mut how = vec![Crossing::Ground; n * headings];
+    let epoch = scratch.begin();
     let goal = g.position(to);
     let goal_y = f64::from(g.height(to));
     // Admissible: no road is shorter than the straight line or than its
@@ -342,22 +395,17 @@ fn search(g: &Grid, c: &Cost, from: usize, to: usize, road: &Built) -> Option<Pa
         distance(g.position(node), goal).max(climb) * floor
     };
     let start = from * headings + any;
-    cost[start] = 0.0;
-    let mut open = BinaryHeap::new();
-    open.push(Reverse((key(h(from)), start as u32)));
-    let turn_cos: Vec<[f64; 2]> = dirs
-        .iter()
-        .map(|&(x, z)| {
-            let l = f64::from(x * x + z * z).sqrt();
-            [f64::from(x) / l, f64::from(z) / l]
-        })
-        .collect();
+    scratch.stamp[start] = epoch;
+    scratch.cost[start] = 0.0;
+    scratch.prev[start] = u32::MAX;
+    scratch.how[start] = Crossing::Ground;
+    scratch.open.push(Reverse((key(h(from)), start as u32)));
     let grade = f64::from(c.grade);
     let mut best = None;
-    while let Some(Reverse((k, s))) = open.pop() {
+    while let Some(Reverse((k, s))) = scratch.open.pop() {
         let s = s as usize;
         let (node, heading) = (s / headings, s % headings);
-        let here = cost[s];
+        let here = scratch.cost[s];
         // A stale entry: the state was reached cheaper since.
         if k != key(here + h(node)) {
             continue;
@@ -368,11 +416,12 @@ fn search(g: &Grid, c: &Cost, from: usize, to: usize, road: &Built) -> Option<Pa
         }
         let at = g.position(node);
         let y = f64::from(g.height(node));
-        for (d, &dir) in dirs.iter().enumerate() {
+        for d in 0..any {
+            let dir = scratch.dirs[d];
             let turn = if heading == any {
                 0.0
             } else {
-                let (a, b) = (turn_cos[heading], turn_cos[d]);
+                let (a, b) = (scratch.turn_cos[heading], scratch.turn_cos[d]);
                 let cos = a[0] * b[0] + a[1] * b[1];
                 f64::from(c.turn) * (1.0 - cos)
                     + if cos < -1e-9 {
@@ -419,10 +468,8 @@ fn search(g: &Grid, c: &Cost, from: usize, to: usize, road: &Built) -> Option<Pa
                     };
                     let step = l * per + turn;
                     relax(
-                        &mut open,
-                        &mut cost,
-                        &mut prev,
-                        &mut how,
+                        scratch,
+                        epoch,
                         s,
                         p * headings + d,
                         here + step,
@@ -449,10 +496,8 @@ fn search(g: &Grid, c: &Cost, from: usize, to: usize, road: &Built) -> Option<Pa
                     Crossing::Ground
                 };
                 relax(
-                    &mut open,
-                    &mut cost,
-                    &mut prev,
-                    &mut how,
+                    scratch,
+                    epoch,
                     s,
                     q * headings + d,
                     here + step + turn,
@@ -465,9 +510,9 @@ fn search(g: &Grid, c: &Cost, from: usize, to: usize, road: &Built) -> Option<Pa
     let mut s = best?;
     let mut nodes = vec![s / headings];
     let mut moves = vec![];
-    while prev[s] != u32::MAX {
-        moves.push(how[s]);
-        s = prev[s] as usize;
+    while scratch.prev[s] != u32::MAX {
+        moves.push(scratch.how[s]);
+        s = scratch.prev[s] as usize;
         nodes.push(s / headings);
     }
     nodes.reverse();
@@ -475,12 +520,9 @@ fn search(g: &Grid, c: &Cost, from: usize, to: usize, road: &Built) -> Option<Pa
     Some(Path { nodes, moves })
 }
 
-#[allow(clippy::too_many_arguments)]
 fn relax(
-    open: &mut BinaryHeap<Reverse<(u64, u32)>>,
-    cost: &mut [f64],
-    prev: &mut [u32],
-    how: &mut [Crossing],
+    scratch: &mut SearchScratch,
+    epoch: u32,
     from: usize,
     to: usize,
     total: f64,
@@ -488,11 +530,19 @@ fn relax(
     crossing: Crossing,
 ) {
     // Ties keep the first found, which the fixed state order makes the same.
-    if total < cost[to] {
-        cost[to] = total;
-        prev[to] = from as u32;
-        how[to] = crossing;
-        open.push(Reverse((key(total + heuristic), to as u32)));
+    let current = if scratch.stamp[to] == epoch {
+        scratch.cost[to]
+    } else {
+        f64::INFINITY
+    };
+    if total < current {
+        scratch.stamp[to] = epoch;
+        scratch.cost[to] = total;
+        scratch.prev[to] = from as u32;
+        scratch.how[to] = crossing;
+        scratch
+            .open
+            .push(Reverse((key(total + heuristic), to as u32)));
     }
 }
 
@@ -503,7 +553,8 @@ pub fn route(t: Terrain, c: &Cost, from: [f64; 2], to: [f64; 2]) -> Result<Road,
     let g = Grid::new(t, c.step);
     let road = Built::new(g.size[0] * g.size[1]);
     let (a, b) = (g.nearest(from[0], from[1]), g.nearest(to[0], to[1]));
-    let p = search(&g, c, a, b, &road).ok_or_else(|| no_route(from, to))?;
+    let mut scratch = SearchScratch::new(&g, c.reach);
+    let p = search(&g, c, a, b, &road, &mut scratch).ok_or_else(|| no_route(from, to))?;
     Ok(road_of(&g, &p.nodes, &p.moves, [0, 1], 0.0))
 }
 
@@ -632,11 +683,12 @@ pub fn network(t: Terrain, n: &Network, points: &[[f64; 2]]) -> Result<Vec<Road>
         }
         i
     }
-    let lay = |a: usize, b: usize, road: &mut Built, roads: &mut Vec<Road>| -> bool {
+    let mut scratch = SearchScratch::new(&g, n.cost.reach);
+    let mut lay = |a: usize, b: usize, road: &mut Built, roads: &mut Vec<Road>| -> bool {
         if nodes[a] == nodes[b] {
             return true;
         }
-        let Some(p) = search(&g, &n.cost, nodes[a], nodes[b], road) else {
+        let Some(p) = search(&g, &n.cost, nodes[a], nodes[b], road, &mut scratch) else {
             return false;
         };
         // The stretches off the roads already laid, each from (or to) the

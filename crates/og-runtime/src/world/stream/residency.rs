@@ -347,7 +347,7 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
                 },
                 Full::Model {
                     meshes: full,
-                    model,
+                    mut model,
                     textures: data,
                 },
             ) => {
@@ -364,7 +364,8 @@ pub(super) fn upgrade(eng: &Engine, group: &str) -> Result<bool, String> {
                     rs.decoded.bundles.insert(*h, owner);
                     prepared.push(t.id.clone());
                 }
-                for (((h, stand_in), m), prim) in meshes.iter_mut().zip(full).zip(&model.primitives)
+                for (((h, stand_in), m), prim) in
+                    meshes.iter_mut().zip(full).zip(&mut model.primitives)
                 {
                     *stand_in = rs.scene.mesh(*h).expect("streamed model's proxy").clone();
                     rs.scene.set_mesh(*h, m);

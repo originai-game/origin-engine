@@ -201,6 +201,17 @@ pub(crate) struct Assets {
     pub content_later: bool,
     /// og.load.data's loads and the manifests they read.
     pub data: crate::world::data::Data,
+    /// Boot Basis textures already dispatched by `prepare_textures`:
+    /// `(bundle_index, formats, entries)` with `ktx2` bytes dropped once queued.
+    pub(crate) prepared_boot: Option<(usize, Option<og_render::TextureFormats>, Vec<BootTexture>)>,
+}
+
+/// One ungrouped Basis texture cached during web cold-start `prepare_textures`
+/// polling, with `ktx2` bytes dropped after its first transcoder hand-off.
+pub(crate) struct BootTexture {
+    pub texture: og_bundle::runtime::CookedTexture,
+    pub format_name: &'static str,
+    pub pending: bool,
 }
 
 /// GltfDesc's `castShadow` and `receiveShadow`: what world.instantiate of

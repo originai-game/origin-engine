@@ -30,7 +30,8 @@ pub struct PrefabOrigin {
     pub root: usize,
 }
 
-/// One component type's values in a scene.
+/// One component type's values in a scene, stored flat in contiguous memory
+/// sorted by entity index (2 allocations per table instead of 1 per entity).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ComponentTable {
     pub name: String,
@@ -39,20 +40,42 @@ pub struct ComponentTable {
     /// its registered layout by field name.
     pub schema: og_core::Schema,
     pub inferred: bool,
-    /// `(entity index, packed field bytes)`, by entity index.
-    pub rows: Vec<(usize, Vec<u8>)>,
+    /// Entity indices in sorted order (parallel to chunks of `stride` in `data`).
+    pub entities: Vec<usize>,
+    /// Packed byte size of one row (`og_core::Layout::of(&schema).size()`).
+    pub stride: usize,
+    /// Packed field bytes for all rows (`entities.len() * stride`).
+    pub data: Vec<u8>,
 }
 
 impl ComponentTable {
+    /// Number of entity rows in this component table.
+    pub fn len(&self) -> usize {
+        self.entities.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entities.is_empty()
+    }
+
+    /// Iterates `(entity_index, packed_bytes)` in sorted entity order.
+    pub fn iter(&self) -> impl Iterator<Item = (usize, &[u8])> + '_ {
+        let stride = self.stride;
+        self.entities
+            .iter()
+            .enumerate()
+            .map(move |(i, &e)| (e, &self.data[i * stride..(i + 1) * stride]))
+    }
+
     /// The packed value of `entity`, if it has this component (the first
     /// row for it). A binary search: a scene's spawn asks every table for
     /// every entity, and a linear one made a 5,000-entity scene quadratic.
     pub fn get(&self, entity: usize) -> Option<&[u8]> {
-        let i = self.rows.partition_point(|r| r.0 < entity);
-        self.rows
+        let i = self.entities.partition_point(|&e| e < entity);
+        self.entities
             .get(i)
-            .filter(|r| r.0 == entity)
-            .map(|r| r.1.as_slice())
+            .filter(|&&e| e == entity)
+            .map(|_| &self.data[i * self.stride..(i + 1) * self.stride])
     }
 }
 
@@ -219,8 +242,11 @@ impl SceneDesc {
                     "{name}: {stride}-byte rows for a {size}-byte layout"
                 )));
             }
-            let mut rows = Vec::with_capacity(bytes.len() / stride);
-            for r in bytes.chunks_exact(stride) {
+            let count = bytes.len() / stride;
+            let mut entities = Vec::with_capacity(count);
+            let mut sorted = true;
+            let mut prev = 0usize;
+            for (idx, r) in bytes.chunks_exact(stride).enumerate() {
                 let entity = u32::from_le_bytes(r[..4].try_into().expect("4 bytes")) as usize;
                 if entity >= out.len() {
                     return Err(bad(format!("{name}: entity index out of range")));
@@ -228,16 +254,36 @@ impl SceneDesc {
                 schema
                     .check_packed(&r[4..])
                     .map_err(|e| bad(e.to_string()))?;
-                rows.push((entity, r[4..].to_vec()));
+                if idx > 0 && entity < prev {
+                    sorted = false;
+                }
+                prev = entity;
+                entities.push(entity);
             }
-            // By entity for ComponentTable::get (stable: the first row for
-            // an entity stays first).
-            rows.sort_by_key(|r| r.0);
+            let mut data = Vec::with_capacity(count * size);
+            if sorted {
+                for r in bytes.chunks_exact(stride) {
+                    data.extend_from_slice(&r[4..]);
+                }
+            } else {
+                // Stable sort by entity index so the first row for an entity stays first.
+                let mut order: Vec<usize> = (0..count).collect();
+                order.sort_by_key(|&i| entities[i]);
+                let mut sorted_entities = Vec::with_capacity(count);
+                for &i in &order {
+                    sorted_entities.push(entities[i]);
+                    let start = i * stride + 4;
+                    data.extend_from_slice(&bytes[start..start + size]);
+                }
+                entities = sorted_entities;
+            }
             components.push(ComponentTable {
                 name,
                 schema,
                 inferred: c.inferred != 0,
-                rows,
+                entities,
+                stride: size,
+                data,
             });
         }
         // Scenes without paths have no `paths` section.

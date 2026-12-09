@@ -105,44 +105,90 @@ pub fn prepare_textures(id: u32) -> og_api::wire::WebPreparedTextures {
         return Default::default();
     };
     let formats = texture_formats(&eng);
-    let textures: Vec<og_bundle::runtime::CookedTexture> = {
-        let a = eng.assets.borrow();
-        let bundle = a.default_bundle.and_then(|b| match &a.entries[b].payload {
-            Payload::Bundle { bundle, .. } => Some((b, bundle)),
+    let default_bundle = eng.assets.borrow().default_bundle;
+    let Some(bundle_idx) = default_bundle else {
+        return Default::default();
+    };
+    // Reuse the cached boot list across subsequent 4 ms polls so we never
+    // re-read `.ogb` blobs or re-parse KTX2 headers once jobs are dispatched.
+    let cached = {
+        let mut a = eng.assets.borrow_mut();
+        match a.prepared_boot.take() {
+            Some((b, f, entries)) if b == bundle_idx && f == formats => Some(entries),
             _ => None,
-        });
-        bundle.map_or_else(Vec::new, |(b, bundle)| {
-            bundle
-                .manifest()
-                .outputs()
-                .filter(|o| o.group.is_none() && o.ty == "og.Texture" && !o.id.ends_with("#mips"))
-                .filter_map(|o| {
-                    let (bytes, bundle) = a.blob_from(&o.id, Some(b)).ok()?;
-                    bundle.texture(&o.id, bytes.bytes()).ok()
-                })
-                .filter(|t| t.meta.codec != og_bundle::format::codec::RGBA8)
-                .collect()
-        })
+        }
+    };
+    let mut entries = match cached {
+        Some(entries) => entries,
+        None => {
+            let ids: Vec<String> = {
+                let a = eng.assets.borrow();
+                match &a.entries[bundle_idx].payload {
+                    Payload::Bundle { bundle, .. } => bundle
+                        .manifest()
+                        .outputs()
+                        .filter(|o| {
+                            o.group.is_none() && o.ty == "og.Texture" && !o.id.ends_with("#mips")
+                        })
+                        .map(|o| o.id.clone())
+                        .collect(),
+                    _ => Vec::new(),
+                }
+            };
+            let mut entries = Vec::with_capacity(ids.len());
+            // Stream one texture at a time so peak WASM heap never holds all
+            // raw KTX2 payloads simultaneously.
+            for tex_id in ids {
+                let decoded = {
+                    let a = eng.assets.borrow();
+                    a.blob_from(&tex_id, Some(bundle_idx))
+                        .ok()
+                        .and_then(|(bytes, bundle)| bundle.texture(&tex_id, bytes.bytes()).ok())
+                };
+                let Some(mut t) = decoded else { continue };
+                if t.meta.codec == og_bundle::format::codec::RGBA8 {
+                    continue;
+                }
+                let format_name = t.target_format(formats.as_ref()).name();
+                let is_pending = texture_pending(&eng, &t, formats.as_ref());
+                // Drop raw KTX2 bytes immediately after first transcoder dispatch:
+                // `prepared_key` only depends on `content_hash` and `meta`.
+                t.ktx2 = Vec::new();
+                entries.push(BootTexture {
+                    texture: t,
+                    format_name,
+                    pending: is_pending,
+                });
+            }
+            entries
+        }
     };
     let mut used: Vec<&str> = Vec::new();
-    let mut pending = 0;
-    for t in &textures {
-        if texture_pending(&eng, t, formats.as_ref()) {
-            pending += 1;
+    let mut pending = 0u32;
+    for entry in &mut entries {
+        if entry.pending {
+            entry.pending = texture_pending(&eng, &entry.texture, formats.as_ref());
+            if entry.pending {
+                pending += 1;
+            }
         }
-        let name = t.target_format(formats.as_ref()).name();
-        if !used.contains(&name) {
-            used.push(name);
+        if !used.contains(&entry.format_name) {
+            used.push(entry.format_name);
         }
     }
+    let total = entries.len() as u32;
+    if pending > 0 {
+        eng.assets.borrow_mut().prepared_boot = Some((bundle_idx, formats, entries));
+    }
     og_api::wire::WebPreparedTextures {
-        total: textures.len() as u32,
+        total,
         pending,
         formats: used.join("+"),
     }
 }
 
 pub(crate) fn forget_prepared(eng: &Engine, ids: &[String]) {
+    eng.assets.borrow_mut().prepared_boot = None;
     eng.render.borrow_mut().decoded.forget_prepared(ids);
 }
 
