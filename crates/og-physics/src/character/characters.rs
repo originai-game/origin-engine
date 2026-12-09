@@ -155,7 +155,11 @@ pub(crate) fn characters(
         }
         let inherited = was_grounded && (jumped || !c.grounded);
         if inherited {
-            c.inherited_velocity += platform_velocity * c.platform_inherit.clamp(0.0, 1.0);
+            let k = c.platform_inherit.clamp(0.0, 1.0);
+            c.inherited_velocity += platform_velocity * k;
+            // Avoid double-applying platform displacement on the jump/launch tick
+            // when inherited_velocity already carries the platform velocity.
+            ride *= 1.0 - k;
         }
         let swim = swims(scene, &shared.waters, sim, handle, b.entity.to_bits());
         let pace = swim.map_or(1.0, |s| 1.0 - (1.0 - c.water_speed.clamp(0.0, 1.0)) * s.1);
@@ -229,7 +233,15 @@ pub(crate) fn characters(
         c.sliding = moved.sliding;
         c.velocity = moved.translation / dt;
         if grounded {
-            c.inherited_velocity = Vec3::ZERO;
+            // Smoothly damp external horizontal knockback instead of wiping it on tick 1.
+            let horiz = c.inherited_velocity - up * c.inherited_velocity.dot(up);
+            let damp = og_core::math::exp(-10.0 * dt);
+            let next = horiz * damp;
+            c.inherited_velocity = if next.length_squared() < 1e-4 {
+                Vec3::ZERO
+            } else {
+                next
+            };
         }
         if was_grounded && !grounded && !inherited {
             c.inherited_velocity += platform_velocity * c.platform_inherit.clamp(0.0, 1.0);

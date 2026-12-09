@@ -503,6 +503,23 @@ macro_rules! __og_host_bindings_simulation {
                     extent.as_deref(),
                 ))
             }
+            fn og_nav_raycast(
+                &self,
+                world: u32,
+                mesh: f64,
+                from: Self::Bytes,
+                to: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_nav_raycast(world, mesh, &from, &to))
+            }
+            fn og_nav_random_point(&self, world: u32, mesh: f64, seed: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_nav_random_point(world, mesh, seed))
+            }
+            fn og_nav_remove_tile(&self, world: u32, mesh: f64, tx: u32, tz: u32) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_remove_tile(
+                    world, mesh, tx, tz,
+                ))
+            }
             fn og_nav_path_of(&self, world: u32, entity: f64) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::og_nav_path_of(world, entity))
             }
@@ -545,6 +562,40 @@ macro_rules! __og_host_bindings_simulation {
             }
             fn og_ai_describe(&self, world: u32, entity: f64) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::og_ai_describe(world, entity))
+            }
+            fn og_ai_threat_add(
+                &self,
+                world: u32,
+                agent: f64,
+                target: f64,
+                amount: f64,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_ai_threat_add(
+                    world, agent, target, amount,
+                ))
+            }
+            fn og_ai_threat_top(&self, world: u32, agent: f64) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_ai_threat_top(world, agent))
+            }
+            fn og_ai_threat_clear(&self, world: u32, agent: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_ai_threat_clear(world, agent))
+            }
+            fn og_ai_squad_set(
+                &self,
+                world: u32,
+                squad: u32,
+                key: String,
+                value: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_ai_squad_set(
+                    world, squad, key, &value,
+                ))
+            }
+            fn og_ai_squad_get(&self, world: u32, squad: u32, key: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_ai_squad_get(world, squad, key))
+            }
+            fn og_ai_squad_clear(&self, world: u32, squad: u32) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_ai_squad_clear(world, squad))
             }
         }
 

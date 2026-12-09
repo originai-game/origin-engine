@@ -319,6 +319,26 @@ macro_rules! __og_host_bindings_world {
                     world, entity,
                 ))
             }
+            fn og_transform_local_to_world(
+                &self,
+                world: u32,
+                entity: f64,
+                point: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_transform_local_to_world(
+                    world, entity, &point,
+                ))
+            }
+            fn og_transform_world_to_local(
+                &self,
+                world: u32,
+                entity: f64,
+                point: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_transform_world_to_local(
+                    world, entity, &point,
+                ))
+            }
             fn og_transform_look_at(
                 &self,
                 eye: Self::Bytes,

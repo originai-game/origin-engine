@@ -5,8 +5,8 @@
 use super::*;
 use og_input::actions::lock;
 use og_input::{
-    ActionDesc, ActionMap, CaptureDesc, ConflictPolicy, Control, Device, Glyph, PadDeadzone,
-    RebindDesc, Rumble,
+    ActionDesc, ActionMap, CaptureDesc, ConflictPolicy, Device, Glyph, PadDeadzone, RebindDesc,
+    Rumble,
 };
 
 /// Runs `f` on the world's action map; the reason when the world has none.
@@ -143,8 +143,45 @@ fn state_of(world: u32, name: &str) -> Option<og_input::ActionState> {
     on_map(world, |m| m.state(name)).ok().flatten()
 }
 
+fn trigger_from_wire(t: Option<wire::TriggerDesc>) -> og_input::actions::TriggerMode {
+    match t {
+        None => og_input::actions::TriggerMode::Instant,
+        Some(t) => {
+            let ticks = t.ticks.min(u16::MAX as u32) as u16;
+            match t.kind {
+                wire::TriggerKind::Instant => og_input::actions::TriggerMode::Instant,
+                wire::TriggerKind::Hold => og_input::actions::TriggerMode::Hold {
+                    min_ticks: ticks.max(1),
+                },
+                wire::TriggerKind::Tap => og_input::actions::TriggerMode::Tap {
+                    max_ticks: ticks.max(1),
+                },
+                wire::TriggerKind::DoubleTap => og_input::actions::TriggerMode::DoubleTap {
+                    window_ticks: ticks.max(1),
+                },
+            }
+        }
+    }
+}
+
+fn action_state_wire(s: og_input::ActionState) -> wire::ActionState {
+    wire::ActionState {
+        down: s.down,
+        just_pressed: s.pressed,
+        just_released: s.released,
+        held: s.held,
+        value: s.value,
+        vector: s.vector,
+        device: input_device(s.device),
+        pressed_at: s.pressed_at,
+        buffered: s.buffered,
+        cancelled: s.cancelled,
+    }
+}
+
 pub fn og_input_define_action(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     let d: wire::ActionDesc = wire::decode(desc, "desc")?;
+    let trigger = trigger_from_wire(d.trigger);
     let d = ActionDesc {
         name: d.name,
         kind: match d.kind {
@@ -171,7 +208,7 @@ pub fn og_input_define_action(world: u32, desc: Option<&[u8]>) -> Result<(), Str
         locked: d.locked,
         toggle: d.toggle,
     };
-    on_map(world, |m| m.define(d))?
+    on_map(world, |m| m.define_with_trigger(d, trigger))?
 }
 
 pub fn og_input_actions(world: u32) -> Vec<crate::host::wire::ActionInfo> {
@@ -203,22 +240,59 @@ pub fn og_input_actions(world: u32) -> Vec<crate::host::wire::ActionInfo> {
 }
 
 pub fn og_input_action(world: u32, name: String) -> Option<crate::host::wire::ActionState> {
-    state_of(world, &name).map(|s| wire::ActionState {
-        down: s.down,
-        just_pressed: s.pressed,
-        just_released: s.released,
-        held: s.held,
-        value: s.value,
-        vector: s.vector,
-        device: input_device(s.device),
-        pressed_at: s.pressed_at,
-        buffered: s.buffered,
-        cancelled: s.cancelled,
-    })
+    state_of(world, &name).map(action_state_wire)
 }
 
 pub fn og_input_consume(world: u32, name: String) -> bool {
     on_map(world, |m| m.consume(&name)).unwrap_or(false)
+}
+
+pub fn og_input_set_trigger(
+    world: u32,
+    name: String,
+    trigger: Option<&[u8]>,
+) -> Result<(), String> {
+    let t: wire::TriggerDesc = wire::decode(trigger, "trigger")?;
+    let mode = trigger_from_wire(Some(t));
+    on_map(world, |m| m.set_trigger(&name, mode))?
+}
+
+pub fn og_input_assign_player_device(
+    world: u32,
+    player: u32,
+    device: Option<&[u8]>,
+) -> Result<(), String> {
+    let slot = og_input::PlayerSlot::new(player as u8)
+        .ok_or_else(|| format!("player slot {player} out of range (0..7)"))?;
+    let d: wire::PlayerDeviceDesc = wire::decode(device, "device")?;
+    let mask = match d.kind {
+        wire::PlayerDeviceKind::Any => og_input::DeviceMask::Any,
+        wire::PlayerDeviceKind::KeyboardMouse => og_input::DeviceMask::KeyboardMouse,
+        wire::PlayerDeviceKind::Pad => og_input::DeviceMask::Pad(d.pad as u8),
+        wire::PlayerDeviceKind::KeyboardAndPad => og_input::DeviceMask::KeyboardAndPad(d.pad as u8),
+        wire::PlayerDeviceKind::Touch => og_input::DeviceMask::Touch(d.pad as u8),
+    };
+    on_map(world, |m| m.assign_player_device(slot, mask))?;
+    Ok(())
+}
+
+pub fn og_input_action_for(
+    world: u32,
+    player: u32,
+    name: String,
+) -> Option<crate::host::wire::ActionState> {
+    let slot = og_input::PlayerSlot::new(player as u8)?;
+    on_map(world, |m| m.state_for(slot, &name))
+        .ok()
+        .flatten()
+        .map(action_state_wire)
+}
+
+pub fn og_input_consume_for(world: u32, player: u32, name: String) -> bool {
+    let Some(slot) = og_input::PlayerSlot::new(player as u8) else {
+        return false;
+    };
+    on_map(world, |m| m.consume_for(slot, &name)).unwrap_or(false)
 }
 
 pub fn og_input_is_action_down(world: u32, name: String) -> bool {
@@ -392,12 +466,8 @@ pub fn og_input_glyphs(
 
 pub fn og_input_control_glyph(control: String, device: Option<String>) -> Option<wire::InputGlyph> {
     let device = device_of(device).ok()?;
-    let c = Control::parse(&control)?;
-    let d = device.unwrap_or(match c.class() {
-        Device::Gamepad => Device::Xbox,
-        other => other,
-    });
-    Some(input_glyph(&c.glyph(d), d, &control))
+    let (g, d) = og_input::actions::chord_glyph(&control, device)?;
+    Some(input_glyph(&g, d, &control))
 }
 
 pub fn og_input_device(world: u32) -> String {

@@ -606,4 +606,6 @@ pub struct Joint {
     pub lockAxes: u32,
     /// How motor stiffness and damping are interpreted: acceleration (mass-independent) or force.
     pub motorModel: JointMotorModel,
+    /// Use reduced-coordinate multibody articulation solver (prevents stretching on high-mass-ratio chains/mechs).
+    pub multibody: bool,
 }

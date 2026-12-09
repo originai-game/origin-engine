@@ -112,18 +112,40 @@ pub struct CaptureState {
     pub conflicts: Vec<Conflict>,
 }
 
+fn modifiers_match(a: &[ModifierControl], b: &[ModifierControl]) -> bool {
+    a.len() == b.len() && a.iter().all(|m| b.contains(m))
+}
+
+fn format_chord_name(mods: &[ModifierControl], primary: Control) -> String {
+    if mods.is_empty() {
+        return primary.name();
+    }
+    let mut parts: Vec<String> = mods
+        .iter()
+        .map(|m| match m {
+            ModifierControl::AnyShift => "Shift".into(),
+            ModifierControl::AnyCtrl => "Ctrl".into(),
+            ModifierControl::AnyAlt => "Alt".into(),
+            ModifierControl::AnyMeta => "Meta".into(),
+            ModifierControl::Exact(c) => c.name(),
+        })
+        .collect();
+    parts.push(primary.name());
+    parts.join("+")
+}
+
 impl ActionMap {
     // ── rebinding ───────────────────────────────────────────────────────
 
     /// The other bindings (of actions in the same context, or other slots
-    /// of this one) that share a control with `binding` in `slot` of
+    /// of this one) that share a control (with matching chord modifiers) with `binding` in `slot` of
     /// `action`.
     pub fn conflicts(&self, action: &str, slot: u32, binding: &Binding) -> Vec<Conflict> {
         let Some(i) = self.find(action) else {
             return Vec::new();
         };
         let context = &self.actions[i].desc.context;
-        let mine = binding.controls();
+        let mine = binding.chord_controls();
         let mut out = Vec::new();
         for (j, other) in self.actions.iter().enumerate() {
             if other.desc.context != *context {
@@ -133,15 +155,16 @@ impl ActionMap {
                 if j == i && s as u32 == slot {
                     continue;
                 }
-                let theirs = b.controls();
-                if let Some((_, c)) = mine
-                    .iter()
-                    .find(|(_, c)| theirs.iter().any(|(_, t)| overlaps(*c, *t)))
-                {
+                let theirs = b.chord_controls();
+                if let Some((_, mods, c)) = mine.iter().find(|(_, mm, c)| {
+                    theirs
+                        .iter()
+                        .any(|(_, tm, t)| modifiers_match(mm, tm) && overlaps(*c, *t))
+                }) {
                     out.push(Conflict {
                         action: other.desc.name.clone(),
                         slot: s as u32,
-                        control: c.name(),
+                        control: format_chord_name(mods, *c),
                         context: context.clone(),
                     });
                 }
@@ -242,6 +265,7 @@ impl ActionMap {
                 } else {
                     String::new()
                 };
+                let shared_chord = parse_chord(&c.control);
                 let kind = self.actions[j].desc.kind;
                 for name in ["", "negative", "positive", "up", "down", "left", "right"] {
                     let now = if name.is_empty() {
@@ -249,7 +273,13 @@ impl ActionMap {
                     } else {
                         b.part(name).expect("a part")
                     };
-                    if !Control::parse(now).is_some_and(|f| overlaps(f, shared)) {
+                    let matches_conflict = match (&shared_chord, parse_chord(now)) {
+                        (Some((sm, sc)), Some((nm, nc))) => {
+                            modifiers_match(sm, &nm) && overlaps(nc, *sc)
+                        }
+                        _ => Control::parse(now).is_some_and(|f| overlaps(f, shared)),
+                    };
+                    if !matches_conflict {
                         continue;
                     }
                     let mut trial = b.clone();
@@ -441,8 +471,23 @@ impl ActionMap {
         let pads = desc.accept != CaptureAccept::KeyboardMouse;
         let mut found: Option<Control> = None;
         if keys && need != Need::Plane {
+            let is_mod_key = |code: &str| {
+                matches!(
+                    code,
+                    "ShiftLeft"
+                        | "ShiftRight"
+                        | "ControlLeft"
+                        | "ControlRight"
+                        | "AltLeft"
+                        | "AltRight"
+                        | "MetaLeft"
+                        | "MetaRight"
+                )
+            };
             found = (0..crate::KEY_CODES.len())
-                .find(|k| r.input.contains(KeySet::Pressed, *k))
+                .find(|k| {
+                    r.input.contains(KeySet::Pressed, *k) && !is_mod_key(crate::KEY_CODES[*k])
+                })
                 .map(|k| Control::Key(k as u16))
                 .or_else(|| {
                     [
@@ -539,7 +584,23 @@ impl ActionMap {
         let Some(control) = found else {
             return;
         };
-        let name = control.name();
+        let mut chord_mods = Vec::new();
+        if keys && matches!(control, Control::Key(_) | Control::Mouse(_)) {
+            if ModifierControl::AnyCtrl.is_down(r, &o) {
+                chord_mods.push(ModifierControl::AnyCtrl);
+            }
+            if ModifierControl::AnyAlt.is_down(r, &o) {
+                chord_mods.push(ModifierControl::AnyAlt);
+            }
+            if ModifierControl::AnyShift.is_down(r, &o) {
+                chord_mods.push(ModifierControl::AnyShift);
+            }
+            if ModifierControl::AnyMeta.is_down(r, &o) && chord_mods.len() < 2 {
+                chord_mods.push(ModifierControl::AnyMeta);
+            }
+            chord_mods.truncate(2);
+        }
+        let name = format_chord_name(&chord_mods, control);
         let template = Binding::control(&name);
         // A control that does not fit here (a stick for a key's part)
         // leaves it waiting for another.
@@ -560,5 +621,45 @@ impl ActionMap {
                 self.capture = None;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod chord_conflict_tests {
+    use super::*;
+
+    #[test]
+    fn chord_modifiers_separate_conflicts_and_preserve_glyphs() {
+        let mut map = ActionMap::default();
+        map.define(ActionDesc {
+            name: "use".into(),
+            kind: ActionKind::Button,
+            bindings: vec![Binding::control("KeyE")],
+            ..ActionDesc::default()
+        })
+        .unwrap();
+        map.define(ActionDesc {
+            name: "inspect".into(),
+            kind: ActionKind::Button,
+            bindings: vec![Binding::control("Shift+KeyE")],
+            ..ActionDesc::default()
+        })
+        .unwrap();
+        assert!(
+            map.conflicts("inspect", 0, &Binding::control("Shift+KeyE"))
+                .is_empty(),
+            "Shift+KeyE must not conflict with bare KeyE"
+        );
+        assert_eq!(
+            map.conflicts("inspect", 0, &Binding::control("KeyE")).len(),
+            1,
+            "bare KeyE must conflict with use"
+        );
+        let (glyph, _) = chord_glyph("Shift+KeyE", Some(Device::KeyboardMouse)).unwrap();
+        assert!(
+            glyph.text.contains("Shift") && glyph.text.contains('E'),
+            "chord_glyph should preserve modifier + key: {}",
+            glyph.text
+        );
     }
 }

@@ -93,6 +93,9 @@ pub(crate) fn spatial_points(world: &World, desc: &SpatialDesc) -> Result<Spatia
             ),
         ));
     }
+    let transform_id = world.id_by_name("og.Transform").ok();
+    let parent_id = world.id_by_name("og.Parent").ok();
+    let is_transform_pos = transform_id == Some(field.component) && field.field == 0;
     let mut points = Vec::new();
     for arch in &world.archetypes {
         if !arch.has(field.component)
@@ -100,6 +103,15 @@ pub(crate) fn spatial_points(world: &World, desc: &SpatialDesc) -> Result<Spatia
             || desc.without.iter().any(|id| arch.has(*id))
             || arch.entities.is_empty()
         {
+            continue;
+        }
+        if is_transform_pos && parent_id.is_some_and(|p| arch.has(p)) {
+            for &e in &arch.entities {
+                let p = world.matrix_world(e)?.w_axis.truncate();
+                if p.is_finite() {
+                    points.push((e, p.to_array()));
+                }
+            }
             continue;
         }
         let c = arch
@@ -152,4 +164,57 @@ pub(crate) fn referencing(world: &World, field: FieldRef, target: Entity) -> Res
     }
     og_core::sort::sort(&mut out);
     Ok(out)
+}
+
+#[cfg(test)]
+mod spatial_parent_tests {
+    use super::*;
+    use crate::transform::{Parent, Transform};
+
+    #[test]
+    fn spatial_points_composes_parent_world_position() {
+        let mut world = World::new(&crate::WorldDesc::default()).unwrap();
+        world.register::<Transform>().unwrap();
+        world.register::<Parent>().unwrap();
+        let parent = world
+            .spawn((Transform {
+                position: og_core::glam::Vec3::new(100.0, 0.0, 0.0),
+                ..Transform::default()
+            },))
+            .unwrap();
+        let child = world
+            .spawn((
+                Transform {
+                    position: og_core::glam::Vec3::new(2.0, 0.0, 0.0),
+                    ..Transform::default()
+                },
+                Parent {
+                    entity: parent.to_bits(),
+                },
+            ))
+            .unwrap();
+        let tid = world.id_by_name("og.Transform").unwrap();
+        let hash = world
+            .spatial(&SpatialDesc {
+                field: FieldRef {
+                    component: tid,
+                    field: 0,
+                    ty: og_core::reflect::FieldType::Vec3,
+                },
+                with: Vec::new(),
+                without: Vec::new(),
+                cell: 4.0,
+            })
+            .unwrap();
+        let near_origin = hash.within([0.0, 0.0, 0.0], 5.0);
+        assert!(
+            !near_origin.iter().any(|n| n.entity == child),
+            "child must not be indexed at local origin"
+        );
+        let near_world = hash.within([102.0, 0.0, 0.0], 1.0);
+        assert!(
+            near_world.iter().any(|n| n.entity == child),
+            "child must be indexed at composed world position (102, 0, 0)"
+        );
+    }
 }

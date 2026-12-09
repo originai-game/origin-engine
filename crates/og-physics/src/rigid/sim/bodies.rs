@@ -301,7 +301,11 @@ fn exact(s: &Static) -> bool {
         && s.collider == s.collider
 }
 
-fn patch_collider_in_place(c: &mut rp::Collider, next: &Collider, entity: Entity) -> Result<()> {
+pub(super) fn patch_collider_in_place(
+    c: &mut rp::Collider,
+    next: &Collider,
+    entity: Entity,
+) -> Result<()> {
     for (what, x) in [
         ("friction", next.friction),
         ("restitution", next.restitution),

@@ -38,8 +38,8 @@ impl Feed {
         d
     }
 
-    /// An entity's world pose by its bits, its parents' transforms applied;
-    /// `None` for a dead one or one without a transform.
+    /// An entity's world pose by its bits, its parents' transforms and posed
+    /// bone attachment frames applied; `None` for a dead one or one without a transform.
     pub(crate) fn world_pose(
         ctx: &og_ecs::SystemContext<'_>,
         bits: u64,
@@ -48,22 +48,9 @@ impl Feed {
         if !ctx.is_alive(e) {
             return None;
         }
-        let pose = |e: Entity| {
-            ctx.get::<Transform>(e)
-                .ok()
-                .map(|t| (t.position, t.quaternion, t.scale))
-        };
-        let local = pose(e)?;
-        Some(og_core::math::world_pose(
-            e,
-            local,
-            |c| {
-                ctx.get::<Parent>(c)
-                    .ok()
-                    .map(|p| Entity::from_bits(p.entity))
-            },
-            pose,
-        ))
+        let mat = ctx.matrix_world(e).ok()?;
+        let (scale, quaternion, position) = mat.to_scale_rotation_translation();
+        Some((position, quaternion, scale))
     }
 
     /// The tick's camera on a `vp` surface, which anchored nodes project

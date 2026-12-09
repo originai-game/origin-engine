@@ -34,6 +34,7 @@ const Transform = T.Transform!;
 const RigidBody = T.RigidBody!;
 const Velocity = T.Velocity!;
 const Contact = T.Contact!;
+const Camera = T.Camera!;
 
 type V3 = { x: number; y: number; z: number };
 type Q = { x: number; y: number; z: number; w: number };
@@ -47,6 +48,7 @@ interface InteractorValue {
   sight: boolean;
   sightMask: number;
   rule: Rule;
+  aimMode?: "camera" | "entity" | "xy";
   eye: V3;
   focus: Entity;
   progress: number;
@@ -175,12 +177,28 @@ function use(world: World, who: Entity, target: Entity, holder: InteractorValue)
   if (door && !door.toggle) set(world, target, Door, { open: !door.open });
 }
 
+function aimForward(world: World, q: Q, mode: string | undefined): V3 {
+  if (mode === "xy") return rotate(q, { x: 1, y: 0, z: 0 });
+  if (mode !== "entity") {
+    const c = world.resource(Camera as never);
+    if (c.ok) {
+      const cam = c.value as unknown as { quaternion: Q; orthographic?: boolean };
+      if (!cam.orthographic) {
+        return rotate(cam.quaternion, { x: 0, y: 0, z: -1 });
+      }
+      return rotate(q, { x: 1, y: 0, z: 0 });
+    }
+  }
+  return rotate(q, FORWARD);
+}
+
 /** One interactor's tick: its carried body, or its focus, hold and use. */
 function stepInteractor(world: World, who: Entity): void {
   const me = get<InteractorValue>(world, who, Interactor);
   const pose = get<TransformValue>(world, who, Transform);
   if (!me || !pose) return;
   const q = pose.quaternion.w === 0 && pose.quaternion.x === 0 && pose.quaternion.y === 0 && pose.quaternion.z === 0 ? IDENTITY : pose.quaternion;
+  const forward = aimForward(world, q, me.aimMode);
   const next: InteractorValue = { ...me };
   const grab = get<GrabValue>(world, me.holding, Grab);
   if (me.holding && (!grab || grab.heldBy !== who)) next.holding = 0 as Entity;
@@ -188,8 +206,8 @@ function stepInteractor(world: World, who: Entity): void {
     next.focus = 0 as Entity;
     next.progress = 0;
     if (me.action && calls.input.consume(world as unknown as W, me.action)) {
-      // Thrown: dynamic again, along the carrier's forward.
-      const dir = rotate(q, FORWARD);
+      // Thrown: dynamic again, along the carrier's aim direction.
+      const dir = forward;
       const s = grab!.throwSpeed;
       set(world, me.holding, Grab, { heldBy: 0 as Entity });
       set(world, me.holding, RigidBody, { kind: "dynamic" });
@@ -203,7 +221,7 @@ function stepInteractor(world: World, who: Entity): void {
     const found = must<Candidate[]>(
       calls.play.candidates(world as unknown as W, {
         from: add(pose.position, rotate(q, me.eye)),
-        forward: rotate(q, FORWARD),
+        forward,
         range: me.range,
         cone: me.cone,
         with: "og.Interactable",
@@ -241,7 +259,7 @@ function stepInteractor(world: World, who: Entity): void {
 export const interactStep = defineSystem(
   "og.interact",
   {
-    reads: [Interactable, InteractEntities, Contact],
+    reads: [Interactable, InteractEntities, Contact, Camera],
     writes: [Interactor, Toggle, Door, Grab, Transform, RigidBody, Velocity, Interacted],
     after: ["og.doors"],
   },

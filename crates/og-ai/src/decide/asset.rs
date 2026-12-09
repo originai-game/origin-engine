@@ -8,31 +8,34 @@ use og_core::glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 /// A blackboard value.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Value {
     Num(f64),
     Bool(bool),
     Vec(#[serde(with = "cooked::vector")] Vec3),
     Entity(u64),
+    Text(String),
 }
 
 impl Value {
     /// The value as a number: bools are 0 or 1, entities their handle,
-    /// vectors their length.
-    pub fn num(self) -> f64 {
+    /// vectors their length, text its byte length.
+    pub fn num(&self) -> f64 {
         match self {
-            Value::Num(n) => n,
-            Value::Bool(b) => f64::from(u8::from(b)),
+            Value::Num(n) => *n,
+            Value::Bool(b) => f64::from(u8::from(*b)),
             Value::Vec(v) => v.length() as f64,
-            Value::Entity(e) => e as f64,
+            Value::Entity(e) => *e as f64,
+            Value::Text(s) => s.len() as f64,
         }
     }
-    pub fn truthy(self) -> bool {
+    pub fn truthy(&self) -> bool {
         match self {
-            Value::Num(n) => n != 0.0,
-            Value::Bool(b) => b,
-            Value::Vec(v) => v != Vec3::ZERO,
-            Value::Entity(e) => e != 0,
+            Value::Num(n) => *n != 0.0,
+            Value::Bool(b) => *b,
+            Value::Vec(v) => *v != Vec3::ZERO,
+            Value::Entity(e) => *e != 0,
+            Value::Text(s) => !s.is_empty(),
         }
     }
 }
@@ -62,11 +65,16 @@ impl Op {
             Op::Truthy => "",
         }
     }
-    pub fn test(self, a: Value, b: Value) -> bool {
+    pub fn test(self, a: &Value, b: &Value) -> bool {
+        let eq = match (a, b) {
+            (Value::Text(x), Value::Text(y)) => x == y,
+            (Value::Text(_), _) | (_, Value::Text(_)) => false,
+            _ => a == b || (a.num() - b.num()).abs() < 1e-9,
+        };
         match self {
             Op::Truthy => a.truthy(),
-            Op::Is => a == b || (a.num() - b.num()).abs() < 1e-9,
-            Op::Not => !(a == b || (a.num() - b.num()).abs() < 1e-9),
+            Op::Is => eq,
+            Op::Not => !eq,
             Op::Below => a.num() < b.num(),
             Op::Above => a.num() > b.num(),
             Op::AtMost => a.num() <= b.num(),
@@ -311,6 +319,9 @@ pub const BUILTIN_KEYS: &[&str] = &[
     "sees",
     "heard",
     "target",
+    "topThreat",
+    "topThreatScore",
+    "awareness",
     "targetPosition",
     "targetDistance",
     "lastSeen",
@@ -351,6 +362,7 @@ impl Behaviour {
         for o in named {
             if !self.keys.iter().any(|k| &k.0 == o)
                 && !BUILTIN_KEYS.contains(&o.as_str())
+                && !o.starts_with("squad.")
                 && o.contains('.')
                 && !out.contains(o)
             {
@@ -375,28 +387,32 @@ impl Behaviour {
             h.write_u32(v.y.to_bits());
             h.write_u32(v.z.to_bits());
         };
-        let write_val = |h: &mut og_core::hash::StableHasher, v: Value| match v {
+        let write_val = |h: &mut og_core::hash::StableHasher, v: &Value| match v {
             Value::Num(n) => {
                 write_u8(h, 0);
                 h.write_u64(n.to_bits());
             }
             Value::Bool(b) => {
                 write_u8(h, 1);
-                write_u8(h, u8::from(b));
+                write_u8(h, u8::from(*b));
             }
             Value::Vec(v) => {
                 write_u8(h, 2);
-                write_vec3(h, v);
+                write_vec3(h, *v);
             }
             Value::Entity(e) => {
                 write_u8(h, 3);
-                h.write_u64(e);
+                h.write_u64(*e);
+            }
+            Value::Text(s) => {
+                write_u8(h, 4);
+                write_str(h, s);
             }
         };
         let write_check = |h: &mut og_core::hash::StableHasher, c: &Check| {
             write_str(h, &c.operand);
             write_u8(h, c.op as u8);
-            write_val(h, c.value);
+            write_val(h, &c.value);
             match &c.against {
                 Some(a) => {
                     write_u8(h, 1);
@@ -475,7 +491,7 @@ impl Behaviour {
             Action::Set { key, value } => {
                 write_u8(h, 7);
                 write_str(h, key);
-                write_val(h, *value);
+                write_val(h, value);
             }
             Action::Command {
                 name,
@@ -503,7 +519,7 @@ impl Behaviour {
         h.write_u32(self.keys.len() as u32);
         for (k, v) in &self.keys {
             write_str(&mut h, k);
-            write_val(&mut h, *v);
+            write_val(&mut h, v);
         }
         h.write_u32(self.routes.len() as u32);
         for (name, pts) in &self.routes {

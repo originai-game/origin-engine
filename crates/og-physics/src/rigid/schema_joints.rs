@@ -112,6 +112,8 @@ pub struct Joint {
     /// How motor stiffness and damping are interpreted: acceleration (mass-independent) or force.
     #[reflect(name = "motorModel", variants = ["acceleration", "force"])]
     pub motor_model: u32,
+    /// Use reduced-coordinate multibody articulation solver when supported by the joined bodies.
+    pub multibody: bool,
 }
 
 impl Default for Joint {
@@ -142,6 +144,7 @@ impl Default for Joint {
             broken: false,
             lock_axes: 0,
             motor_model: MOTOR_MODEL_ACCELERATION,
+            multibody: false,
         }
     }
 }

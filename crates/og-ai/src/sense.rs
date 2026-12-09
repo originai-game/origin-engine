@@ -52,6 +52,17 @@ pub struct Perception {
     /// Where it last heard something (written by og.ai).
     #[reflect(name = "heardAt")]
     pub heard_at: Vec3,
+    /// Vertical view cone (deg); 0 uses horizontal `fov`.
+    #[reflect(name = "verticalFov", min = 0, max = 360, unit = "deg", tunable)]
+    pub vertical_fov: f32,
+    /// Stealth awareness buildup rate (1/s); 0 gives instant detection.
+    #[reflect(name = "awarenessRate", min = 0, max = 100, tunable)]
+    pub awareness_rate: f32,
+    /// Hearing loudness multiplier through occluded walls (0..1; 1 ignores walls).
+    #[reflect(name = "wallAttenuation", min = 0, max = 1, default = 0.5, tunable)]
+    pub wall_attenuation: f32,
+    /// Current awareness of a spotted target, 0..1 (written by og.ai).
+    pub awareness: f32,
     /// Seconds since it last heard something (written by og.ai).
     #[reflect(name = "sinceHeard")]
     pub since_heard: f32,
@@ -75,6 +86,10 @@ impl Default for Perception {
             since_seen: NEVER,
             heard: false,
             heard_at: Vec3::ZERO,
+            vertical_fov: 0.0,
+            awareness_rate: 0.0,
+            wall_attenuation: 0.5,
+            awareness: 0.0,
             since_heard: NEVER,
         }
     }
@@ -137,6 +152,8 @@ pub struct Noise {
     /// The entity making it (0: none): it, and the agents it is a child
     /// of, do not hear it.
     pub source: u64,
+    /// Optional game stimulus tag (0: untagged).
+    pub tag: u32,
 }
 
 /// An entity's position in the world: its og.Transform composed down its
@@ -311,7 +328,7 @@ impl SquadBlackboard {
     }
 
     pub fn get(&self, squad_id: u32, key: &str) -> Option<crate::decide::asset::Value> {
-        self.squads.get(&squad_id)?.get(key).copied()
+        self.squads.get(&squad_id)?.get(key).cloned()
     }
 
     pub fn clear_squad(&mut self, squad_id: u32) {

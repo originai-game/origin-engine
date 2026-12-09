@@ -476,14 +476,55 @@ pub fn og_tilemap_get_tile(world: u32, entity: f64, layer: String, x: u32, y: u3
     .unwrap_or(-1)
 }
 
+fn resolve_map_and_matrix(world: u32, entity: f64) -> Option<(Arc<TilemapAsset>, Mat4, Mat4)> {
+    let eng = engine(world).ok()?;
+    let feel = feel_of(&eng).ok()?;
+    let bits = entity as u64;
+    let e = Entity::from_bits(bits);
+    let t = lock(&feel.tiles);
+    if let Some(live) = t.live.get(&bits) {
+        return Some((
+            Arc::new(live.state.asset().clone()),
+            live.world_from_local,
+            live.local_from_world,
+        ));
+    }
+    // Tick-0 fallback before og.tilemap system has adopted the entity.
+    let tilemap_layout = eng.state.borrow().layouts.get("og.Tilemap").cloned()?;
+    let (map_handle, world_from_local) = with_world(
+        &eng,
+        |ctx| {
+            let tid = ctx.id_by_name("og.Tilemap")?;
+            let row: record::Tilemap = tilemap_layout
+                .read(&ctx.get_bytes(e, tid)?)
+                .map_err(invalid)?;
+            let mat = ctx.matrix_world(e)?;
+            Ok((row.map, mat))
+        },
+        |w| {
+            let tid = w.id_by_name("og.Tilemap")?;
+            let row: record::Tilemap = tilemap_layout
+                .read(&w.get_bytes(e, tid)?)
+                .map_err(invalid)?;
+            let mat = w.matrix_world(e)?;
+            Ok((row.map, mat))
+        },
+    )
+    .ok()?;
+    let asset = t.maps.get(&map_handle)?;
+    Some((
+        Arc::new(asset.asset.clone()),
+        world_from_local,
+        world_from_local.inverse(),
+    ))
+}
+
 pub fn og_tilemap_cell_at(world: u32, entity: f64, point: &[u8]) -> crate::host::wire::TileCell {
     let p: Vec3 = crate::host::wire::decode(Some(point), "point").unwrap_or_default();
-    let cell = with_live(world, entity, |live| {
-        let local = Vec2::new(p.x - live.origin.x, p.y - live.origin.y);
-        Ok(og_tilemap::world_to_cell(live.state.asset(), local))
-    })
-    .ok()
-    .flatten();
+    let cell = resolve_map_and_matrix(world, entity).and_then(|(asset, _, inv)| {
+        let local = inv.transform_point3(p);
+        og_tilemap::world_to_cell(&asset, local.truncate())
+    });
     match cell {
         Some((x, y)) => TileCell { x, y, inside: true },
         None => TileCell {
@@ -495,15 +536,12 @@ pub fn og_tilemap_cell_at(world: u32, entity: f64, point: &[u8]) -> crate::host:
 }
 
 pub fn og_tilemap_cell_center(world: u32, entity: f64, x: u32, y: u32) -> glam::Vec3 {
-    with_live(world, entity, |live| {
-        let c = og_tilemap::cell_center(live.state.asset(), x, y);
-        Ok(Vec3::new(
-            live.origin.x + c.x,
-            live.origin.y + c.y,
-            live.origin.z,
-        ))
-    })
-    .unwrap_or(Vec3::ZERO)
+    resolve_map_and_matrix(world, entity)
+        .map(|(asset, wmat, _)| {
+            let c = og_tilemap::cell_center(&asset, x, y);
+            wmat.transform_point3(c.extend(0.0))
+        })
+        .unwrap_or(Vec3::ZERO)
 }
 
 // ── the og.tilemap system ──────────────────────────────────────────────────
@@ -588,7 +626,10 @@ pub(super) fn tilemap_system(
             continue;
         };
         seen.insert(key);
-        let origin = tr.position;
+        let world_from_local = ctx.matrix_world(e).unwrap_or_else(|_| {
+            Mat4::from_scale_rotation_translation(tr.scale, tr.quaternion, tr.position)
+        });
+        let local_from_world = world_from_local.inverse();
         let collision = row.collision;
         let layers = row.collider_layers;
         let friction = row.friction;
@@ -604,7 +645,8 @@ pub(super) fn tilemap_system(
                     state,
                     colliders: Vec::new(),
                     dirty_chunks: BTreeSet::new(),
-                    origin,
+                    world_from_local,
+                    local_from_world,
                     collision,
                     layers,
                     friction,
@@ -615,7 +657,8 @@ pub(super) fn tilemap_system(
         let live = t.live.get_mut(&key).expect("inserted above");
         // Colliders live under the map's Parent link. Translation, rotation,
         // scale and ancestors move them without replacing any entities.
-        live.origin = origin;
+        live.world_from_local = world_from_local;
+        live.local_from_world = local_from_world;
         if live.collision != collision || live.layers != layers || live.friction != friction {
             live.collision = collision;
             live.layers = layers;
@@ -905,7 +948,7 @@ impl StateBlock for TileBlock {
             for (k, l) in &t.live {
                 out.extend_from_slice(&k.to_le_bytes());
                 out.extend_from_slice(&l.map.to_le_bytes());
-                for x in l.origin.to_array() {
+                for x in l.world_from_local.to_cols_array() {
                     out.extend_from_slice(&x.to_le_bytes());
                 }
                 out.extend_from_slice(&(l.collision as u32 | (l.dirty as u32) << 1).to_le_bytes());
@@ -972,7 +1015,9 @@ impl StateBlock for TileBlock {
             runtime.push((h, map));
         }
         let mut live = IdMap::new();
-        for (key, map, origin, flags, layers, friction, colliders, dirty_chunks, s) in saved {
+        for (key, map, world_from_local, flags, layers, friction, colliders, dirty_chunks, s) in
+            saved
+        {
             // The map as the save saw it: its own copy of a run-time map, a
             // resized map as loaded, or this session's.
             let asset = runtime
@@ -995,7 +1040,8 @@ impl StateBlock for TileBlock {
                     state,
                     colliders,
                     dirty_chunks,
-                    origin,
+                    world_from_local,
+                    local_from_world: world_from_local.inverse(),
                     collision: flags & 1 != 0,
                     layers,
                     friction,
@@ -1056,28 +1102,34 @@ impl StateBlock for TileBlock {
             v
         };
         let mut out = Records::default();
-        for (key, map, origin, flags, layers, friction, colliders, dirty_chunks, cells) in &saved {
+        for (key, map, world_from_local, flags, layers, friction, colliders, dirty_chunks, cells) in
+            &saved
+        {
             let mut rec = Record::new(*key, "map");
             rec = match made.iter().find(|(h, _)| h == map) {
                 Some((_, a)) => rec.field("runtimeMap", Field::of(&asset_bytes(a))),
                 None => rec.field("map", Field::of(map)),
             };
             out.entities.push(
-                rec.field("origin", Field::of(&origin.to_array()))
-                    .field("collision", Field::of(&(flags & 1 != 0)))
-                    .field("dirty", Field::of(&(flags & 2 != 0)))
-                    .field("layers", Field::of(layers))
-                    .field("friction", Field::of(friction))
-                    .field(
-                        "colliders",
-                        Field::Entities(colliders.iter().map(|c| c.0).collect()),
-                    )
-                    .field(
-                        "colliderChunks",
-                        Field::of(&colliders.iter().map(|c| c.1).collect::<Vec<_>>()),
-                    )
-                    .field("dirtyChunks", Field::of(dirty_chunks))
-                    .field("state", Field::of(cells)),
+                rec.field(
+                    "origin",
+                    Field::of(&world_from_local.w_axis.truncate().to_array()),
+                )
+                .field("matrix", Field::of(&world_from_local.to_cols_array()))
+                .field("collision", Field::of(&(flags & 1 != 0)))
+                .field("dirty", Field::of(&(flags & 2 != 0)))
+                .field("layers", Field::of(layers))
+                .field("friction", Field::of(friction))
+                .field(
+                    "colliders",
+                    Field::Entities(colliders.iter().map(|c| c.0).collect()),
+                )
+                .field(
+                    "colliderChunks",
+                    Field::of(&colliders.iter().map(|c| c.1).collect::<Vec<_>>()),
+                )
+                .field("dirtyChunks", Field::of(dirty_chunks))
+                .field("state", Field::of(cells)),
             );
         }
         let unused: Vec<Vec<u8>> = made
@@ -1095,19 +1147,21 @@ impl StateBlock for TileBlock {
     fn shift(&mut self, s: &og_ecs::Shift) {
         let mut t = lock(&self.0);
         for (k, l) in t.live.iter_mut() {
-            l.origin = s.moved_of(*k, l.origin);
+            let pos = s.moved_of(*k, l.world_from_local.w_axis.truncate());
+            l.world_from_local.w_axis = pos.extend(1.0);
+            l.local_from_world = l.world_from_local.inverse();
         }
     }
 }
 
 struct LiveMaps(IdMap<u64, LiveMap>, Vec<(u64, Arc<MapAsset>)>, u64);
 
-/// One adopted map as saved: its entity, map handle, origin, flags,
+/// One adopted map as saved: its entity, map handle, world matrix, flags,
 /// layers, friction, collider entities and its MapState's bytes.
 type Saved<'a> = (
     u64,
     u64,
-    Vec3,
+    Mat4,
     u32,
     u32,
     f32,
@@ -1129,7 +1183,11 @@ fn read_saved(bytes: &[u8]) -> og_core::Result<SavedBlock<'_>> {
     for _ in 0..n {
         let key = r.u64()?;
         let map = r.u64()?;
-        let origin = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
+        let mut cols = [0.0f32; 16];
+        for c in &mut cols {
+            *c = r.f32()?;
+        }
+        let world_from_local = Mat4::from_cols_array(&cols);
         let flags = r.u32()?;
         let layers = r.u32()?;
         let friction = r.f32()?;
@@ -1142,7 +1200,7 @@ fn read_saved(bytes: &[u8]) -> og_core::Result<SavedBlock<'_>> {
         saved.push((
             key,
             map,
-            origin,
+            world_from_local,
             flags,
             layers,
             friction,

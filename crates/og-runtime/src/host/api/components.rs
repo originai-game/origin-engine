@@ -164,6 +164,26 @@ pub fn og_transform_matrix_world(world: u32, entity_id: f64) -> Result<glam::Mat
     engine(world)?.world_ref()?.matrix_world(e).map_err(err)
 }
 
+pub fn og_transform_local_to_world(
+    world: u32,
+    entity_id: f64,
+    point: &[u8],
+) -> Result<glam::Vec3, String> {
+    let p: glam::Vec3 = wire::decode(Some(point), "point")?;
+    let m = og_transform_matrix_world(world, entity_id)?;
+    Ok(m.transform_point3(p))
+}
+
+pub fn og_transform_world_to_local(
+    world: u32,
+    entity_id: f64,
+    point: &[u8],
+) -> Result<glam::Vec3, String> {
+    let p: glam::Vec3 = wire::decode(Some(point), "point")?;
+    let m = og_transform_matrix_world(world, entity_id)?;
+    Ok(m.inverse().transform_point3(p))
+}
+
 /// `world.get`/`world.set` inside a system on an entity whose column of
 /// `comp` a view of the system holds: the reason, naming the component, the
 /// entity (its name, else `#<index>.<generation>`) and the system, with the

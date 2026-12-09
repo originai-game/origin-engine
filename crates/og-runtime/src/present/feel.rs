@@ -20,7 +20,7 @@ use crate::engine::{Engine, engine, queued_structural, running};
 use crate::host::codec::{ColRow, Key, Layout, Rec, Slot};
 use crate::host::wire::{ToJson, record};
 use crate::present::extract::{Hierarchy, RenderState, column_rows};
-use glam::{Quat, Vec2, Vec3};
+use glam::{Mat4, Quat, Vec2, Vec3};
 use og_anim::{FlipbookSheet, FlipbookSystem};
 use og_core::IdMap;
 use og_core::{Error, ErrorKind};
@@ -158,7 +158,8 @@ pub(crate) struct LiveMap {
     /// Collider entity and owning layer/chunk, in every orientation and host.
     pub colliders: Vec<(u64, u32)>,
     pub dirty_chunks: BTreeSet<u32>,
-    pub origin: Vec3,
+    pub world_from_local: Mat4,
+    pub local_from_world: Mat4,
     pub collision: bool,
     pub layers: u32,
     pub friction: f32,
@@ -314,6 +315,7 @@ slots!(
         palette_row: "paletteRow",
         material: "material",
         sway: "sway",
+        parallax: "parallax",
     }
 );
 
@@ -347,6 +349,7 @@ slots!(
         layer: "layer",
         palette: "palette",
         palette_row: "paletteRow",
+        parallax: "parallax",
     }
 );
 

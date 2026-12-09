@@ -37,6 +37,38 @@ macro_rules! __og_host_bindings_input {
             fn og_input_consume(&self, world: u32, name: String) -> bool {
                 $crate::og_input_consume(world, name)
             }
+            fn og_input_set_trigger(
+                &self,
+                world: u32,
+                name: String,
+                trigger: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_input_set_trigger(
+                    world,
+                    name,
+                    trigger.as_deref(),
+                ))
+            }
+            fn og_input_assign_player_device(
+                &self,
+                world: u32,
+                player: u32,
+                device: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_input_assign_player_device(
+                    world,
+                    player,
+                    device.as_deref(),
+                ))
+            }
+            fn og_input_action_for(&self, world: u32, player: u32, name: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_input_action_for(
+                    world, player, name,
+                ))
+            }
+            fn og_input_consume_for(&self, world: u32, player: u32, name: String) -> bool {
+                $crate::og_input_consume_for(world, player, name)
+            }
             fn og_input_is_action_down(&self, world: u32, name: String) -> bool {
                 $crate::og_input_is_action_down(world, name)
             }

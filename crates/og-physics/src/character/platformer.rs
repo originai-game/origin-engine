@@ -313,8 +313,10 @@ pub(crate) fn platformers(
 
         let inherited = was_grounded && (!p.grounded || event == Some(CHARACTER_JUMPED));
         if inherited {
-            vx += ride.x / dt * p.platform_inherit.clamp(0.0, 1.0);
-            vy += ride.y / dt * p.platform_inherit.clamp(0.0, 1.0);
+            let k = p.platform_inherit.clamp(0.0, 1.0);
+            vx += ride.x / dt * k;
+            vy += ride.y / dt * k;
+            ride *= 1.0 - k;
         }
         let flow_x = swim.map_or(0.0, |(_, under, water)| {
             water.velocity.x * under.clamp(0.0, 1.0)

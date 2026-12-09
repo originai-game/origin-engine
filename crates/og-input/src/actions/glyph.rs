@@ -1,27 +1,80 @@
 use super::*;
 
+fn modifier_glyph(m: &ModifierControl, device: Device) -> (Glyph, String) {
+    match m {
+        ModifierControl::Exact(c) => (c.glyph(device), c.name()),
+        ModifierControl::AnyShift => (
+            Glyph {
+                text: "Shift".into(),
+                icon: String::new(),
+            },
+            "Shift".into(),
+        ),
+        ModifierControl::AnyCtrl => (
+            Glyph {
+                text: "Ctrl".into(),
+                icon: String::new(),
+            },
+            "Ctrl".into(),
+        ),
+        ModifierControl::AnyAlt => (
+            Glyph {
+                text: "Alt".into(),
+                icon: String::new(),
+            },
+            "Alt".into(),
+        ),
+        ModifierControl::AnyMeta => (
+            Glyph {
+                text: "Meta".into(),
+                icon: String::new(),
+            },
+            "Meta".into(),
+        ),
+    }
+}
+
+/// Glyph for a control or chord string (e.g. `"Shift+KeyE"`).
+pub fn chord_glyph(spec: &str, device: Option<Device>) -> Option<(Glyph, Device)> {
+    let (mods, primary) = parse_chord(spec)?;
+    let d = device.unwrap_or(match primary.class() {
+        Device::Gamepad => Device::Xbox,
+        other => other,
+    });
+    if mods.is_empty() {
+        return Some((primary.glyph(d), d));
+    }
+    let mut parts: Vec<(Glyph, String)> = mods.iter().map(|m| modifier_glyph(m, d)).collect();
+    parts.push((primary.glyph(d), primary.name()));
+    Some((combined_glyph(&parts, d)?, d))
+}
+
 /// The glyphs of the first of `bindings` with a control on `device`'s
 /// class, each with its control's name (a composite's parts in prompt
 /// order). og-ui's UI actions draw theirs with it too.
 pub fn binding_glyphs(bindings: &[Binding], device: Device) -> Vec<(Glyph, String)> {
     let class = device.class();
     for b in bindings {
-        let controls = b.controls();
-        if controls.is_empty() || controls.iter().any(|(_, c)| c.class() != class) {
+        let chords = b.chord_controls();
+        if chords.is_empty() || chords.iter().any(|(_, _, c)| c.class() != class) {
             continue;
         }
-        let mut ordered = controls;
+        let mut ordered = chords;
         let rank = |p: Option<&str>| {
             ["up", "left", "down", "right", "negative", "positive"]
                 .iter()
                 .position(|x| Some(*x) == p)
                 .unwrap_or(0)
         };
-        ordered.sort_by_key(|(p, _)| rank(*p));
-        return ordered
-            .into_iter()
-            .map(|(_, c)| (c.glyph(device), c.name()))
-            .collect();
+        ordered.sort_by_key(|(p, _, _)| rank(*p));
+        let mut out = Vec::new();
+        for (_, mods, c) in ordered {
+            for m in &mods {
+                out.push(modifier_glyph(m, device));
+            }
+            out.push((c.glyph(device), c.name()));
+        }
+        return out;
     }
     Vec::new()
 }

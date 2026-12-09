@@ -3,7 +3,7 @@ use super::*;
 fn nonnegative(n: f32) -> bool {
     n.is_finite() && n >= 0.0
 }
-fn value(v: Value) -> bool {
+fn value(v: &Value) -> bool {
     match v {
         Value::Num(n) => n.is_finite(),
         Value::Vec(v) => v.is_finite(),
@@ -11,7 +11,7 @@ fn value(v: Value) -> bool {
     }
 }
 fn check(c: &Check) -> bool {
-    !c.operand.is_empty() && c.against.as_ref().is_none_or(|s| !s.is_empty()) && value(c.value)
+    !c.operand.is_empty() && c.against.as_ref().is_none_or(|s| !s.is_empty()) && value(&c.value)
 }
 fn speed(s: &Option<Speed>) -> bool {
     match s {
@@ -51,7 +51,7 @@ fn action(a: &Action, routes: usize) -> bool {
         Action::Wait { seconds } => nonnegative(*seconds),
         Action::Stop => true,
         Action::Set { key, value: v } => {
-            !key.is_empty() && !BUILTIN_KEYS.contains(&key.as_str()) && value(*v)
+            !key.is_empty() && !BUILTIN_KEYS.contains(&key.as_str()) && value(v)
         }
         Action::Command { name, cooldown, .. } => {
             !name.is_empty()
@@ -73,7 +73,7 @@ impl Behaviour {
         for (i, (key, v)) in self.keys.iter().enumerate() {
             if key.is_empty()
                 || BUILTIN_KEYS.contains(&key.as_str())
-                || !value(*v)
+                || !value(v)
                 || self.keys[..i].iter().any(|(k, _)| k == key)
             {
                 return Err(format!("invalid or duplicate blackboard key '{key}'"));

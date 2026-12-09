@@ -164,8 +164,22 @@ impl StateBlock for StoryBlock {
         )
     }
 
-    /// A story's state is its variables and choices: nothing in the world.
-    fn shift(&mut self, _: &og_ecs::Shift) {}
+    /// Shift world-space quest markers with the moving origin.
+    fn shift(&mut self, s: &og_ecs::Shift) {
+        let mut rt = lock(&self.0);
+        if let Some(story) = rt.story.as_mut() {
+            for q in &mut story.quests {
+                if let Some((entity, pos)) = &mut q.marker {
+                    let moved = if *entity != 0 {
+                        s.moved_of(*entity, glam::Vec3::from_array(*pos))
+                    } else {
+                        s.moved(glam::Vec3::from_array(*pos))
+                    };
+                    *pos = moved.to_array();
+                }
+            }
+        }
+    }
 }
 
 /// [`StoryBlock`]'s form of a decoded story.

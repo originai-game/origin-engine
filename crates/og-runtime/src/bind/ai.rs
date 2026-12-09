@@ -139,6 +139,7 @@ fn to_wire(v: AiValue) -> WireValue {
         AiValue::Entity(e) => {
             WireValue::Object([("entity".into(), WireValue::Number(e as f64))].into())
         }
+        AiValue::Text(s) => WireValue::String(s),
     }
 }
 
@@ -150,6 +151,7 @@ fn from_wire(v: &WireValue) -> Option<AiValue> {
     match v {
         WireValue::Number(n) => Some(AiValue::Num(*n)),
         WireValue::Bool(b) => Some(AiValue::Bool(*b)),
+        WireValue::String(s) => Some(AiValue::Text(s.clone())),
         WireValue::Object(o) if o.contains_key("entity") => {
             Some(AiValue::Entity(number(&o["entity"])? as u64))
         }
@@ -178,7 +180,7 @@ pub fn og_ai_set(world: u32, entity: f64, key: String, value: &[u8]) -> Result<(
         .ok_or("the value is a number, a boolean, a point {x, y, z} or an entity {entity}")?;
     let s = system(world).ok_or("this world has no og.ai")?;
     let e = Entity::from_bits(handle(entity));
-    if s.set(e, &key, v) {
+    if s.set(e, &key, v.clone()) {
         return Ok(());
     }
     // Spawn-tick `og.ai.set()`: auto-upsert Memory for an alive `og.AiAgent`
@@ -213,6 +215,7 @@ pub fn og_ai_noise(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
             position: d.position,
             loudness: d.loudness.clamp(0.0, 100.0),
             source: d.source,
+            tag: d.tag,
         });
         Ok(())
     })();
@@ -246,7 +249,7 @@ fn describe_value(
     let blackboard = mem
         .keys
         .iter()
-        .map(|(k, v)| (k.clone(), to_wire(*v)))
+        .map(|(k, v)| (k.clone(), to_wire(v.clone())))
         .collect();
     let (sees, target) = perception.unwrap_or((false, 0));
     Some(AiDescription {
@@ -278,6 +281,58 @@ pub fn og_ai_describe(world: u32, entity: f64) -> Option<crate::host::wire::AiDe
         eng.world_ref().ok().and_then(|w| perception_of(&w, e))
     });
     describe_value(world, e, p)
+}
+
+pub fn og_ai_threat_add(world: u32, agent: f64, target: f64, amount: f64) -> Result<(), String> {
+    let s = system(world).ok_or("this world has no og.ai")?;
+    let tick = engine(world)
+        .ok()
+        .and_then(|eng| eng.world_ref().ok().map(|w| w.time().tick))
+        .unwrap_or(0);
+    s.threat_add(
+        Entity::from_bits(handle(agent)),
+        Entity::from_bits(handle(target)),
+        amount as f32,
+        tick,
+    );
+    Ok(())
+}
+
+pub fn og_ai_threat_top(world: u32, agent: f64) -> Option<crate::host::wire::ThreatInfo> {
+    let s = system(world)?;
+    let t = s.threat_top(Entity::from_bits(handle(agent)))?;
+    Some(crate::host::wire::ThreatInfo {
+        entity: t.entity,
+        threat: t.threat,
+        last_tick: t.last_tick as u32,
+    })
+}
+
+pub fn og_ai_threat_clear(world: u32, agent: f64) -> Result<(), String> {
+    let s = system(world).ok_or("this world has no og.ai")?;
+    s.threat_clear(Entity::from_bits(handle(agent)));
+    Ok(())
+}
+
+pub fn og_ai_squad_set(world: u32, squad: u32, key: String, value: &[u8]) -> Result<(), String> {
+    let v = from_wire(&wire::decode::<WireValue>(Some(value), "value")?).ok_or(
+        "the value is a number, a boolean, a string, a point {x, y, z} or an entity {entity}",
+    )?;
+    let s = system(world).ok_or("this world has no og.ai")?;
+    s.squad_set(squad, &key, v);
+    Ok(())
+}
+
+pub fn og_ai_squad_get(world: u32, squad: u32, key: String) -> Option<WireValue> {
+    system(world)
+        .and_then(|s| s.squad_get(squad, &key))
+        .map(to_wire)
+}
+
+pub fn og_ai_squad_clear(world: u32, squad: u32) -> Result<(), String> {
+    let s = system(world).ok_or("this world has no og.ai")?;
+    s.squad_clear(squad);
+    Ok(())
 }
 
 /// `dump_ai`'s JSON.

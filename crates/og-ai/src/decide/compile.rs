@@ -87,6 +87,7 @@ fn value(v: d::Value) -> a::Value {
         d::Value::Number(n) => a::Value::Num(n),
         d::Value::Bool(b) => a::Value::Bool(b),
         d::Value::Vector(v) => a::Value::Vec(Vec3::from_array(v)),
+        d::Value::Text(s) => a::Value::Text(s),
     }
 }
 fn speed(s: Option<d::Speed>) -> Option<a::Speed> {

@@ -219,6 +219,30 @@ impl PhysicsSystem {
             shared: self.shared.clone(),
         })
     }
+
+    /// Best-effort incremental query sync from inside a running system.
+    /// If the calling system does not declare read access to Transform/Collider,
+    /// skips sync silently and returns `tick_query()` over the tick-start state.
+    pub fn tick_query_synced(&self, ctx: &SystemContext<'_>) -> Result<PhysicsQuery> {
+        let can_sync = has_sim(&lock(&self.shared));
+        if can_sync {
+            let gathered = ctx.with_parent_frames(|frames| {
+                gather::gather(
+                    &|i| ctx.query_with(&QUERIES[i].desc(false)),
+                    &|e, id| ctx.get_bytes(e, id),
+                    &self.ids,
+                    &mut gather::Kept::default(),
+                    frames,
+                    None,
+                )
+            });
+            if let Ok(Ok(scene)) = gathered {
+                let mut shared = lock(&self.shared);
+                sync_sim_queries(&scene, &mut shared)?;
+            }
+        }
+        self.tick_query()
+    }
 }
 
 fn schedule(world: &mut World, shared: &Arc<Mutex<Shared>>, ids: &Arc<Ids>) -> Result<()> {
@@ -629,9 +653,6 @@ impl PhysicsSystem {
     /// without stepping it. Later ECS edits become visible at the next step;
     /// restoring immediately replaces the queried simulation.
     pub fn query(&self, world: &World) -> Result<PhysicsQuery> {
-        if has_sim(&lock(&self.shared)) {
-            return self.tick_query();
-        }
         let settings = *world.resource::<Physics>()?;
         let scene = world.with_parent_frames(|frames| {
             gather::gather(
@@ -644,14 +665,29 @@ impl PhysicsSystem {
                 None,
             )
         })??;
-        initialize_sim(
-            &settings,
-            world.time().dt(),
-            &scene,
-            &mut lock(&self.shared),
-        )?;
+        let mut shared = lock(&self.shared);
+        if has_sim(&shared) {
+            sync_sim_queries(&scene, &mut shared)?;
+        } else {
+            initialize_sim(&settings, world.time().dt(), &scene, &mut shared)?;
+        }
+        drop(shared);
         self.tick_query()
     }
+}
+
+fn sync_sim_queries(scene: &Scene, shared: &mut Shared) -> Result<()> {
+    outside(|| {
+        #[cfg(feature = "dim3")]
+        if let Some(sim) = shared.sim3.clone() {
+            lock(&sim).sync_queries(scene, shared)?;
+        }
+        #[cfg(feature = "dim2")]
+        if let Some(sim) = shared.sim2.clone() {
+            lock(&sim).sync_queries(scene, shared)?;
+        }
+        Ok(())
+    })
 }
 
 fn has_sim(shared: &Shared) -> bool {

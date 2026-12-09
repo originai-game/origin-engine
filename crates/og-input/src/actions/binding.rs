@@ -276,6 +276,20 @@ impl Binding {
         out
     }
 
+    /// Its controls together with any chord modifiers (`None`: the binding's own).
+    pub fn chord_controls(&self) -> Vec<(Option<&'static str>, Vec<ModifierControl>, Control)> {
+        let mut out = Vec::new();
+        if let Some((mods, c)) = parse_chord(&self.control) {
+            out.push((None, mods, c));
+        }
+        for (part, name) in self.parts() {
+            if let Some((mods, c)) = parse_chord(name) {
+                out.push((Some(part), mods, c));
+            }
+        }
+        out
+    }
+
     fn options(&self, device_mask: DeviceMask) -> ReadOptions {
         ReadOptions {
             deadzone: self.deadzone,

@@ -101,6 +101,143 @@ impl Sim {
         Ok(sim)
     }
 
+    /// Incrementally syncs static colliders, newly spawned bodies, and moved
+    /// fixed bodies into Rapier's query BVH so same-tick raycasts/overlaps see
+    /// ECS edits immediately WITHOUT consuming existing kinematic pose deltas.
+    pub(crate) fn sync_queries(&mut self, scene: &Scene, shared: &mut Shared) -> Result<()> {
+        let mut changed = false;
+        let w = &mut self.world;
+        // 1. Remove statics that disappeared from the scene.
+        let live_statics: BTreeSet<u64> =
+            scene.statics.iter().map(|s| s.entity.to_bits()).collect();
+        let gone_statics: Vec<u64> = self
+            .statics
+            .keys()
+            .filter(|k| !live_statics.contains(k))
+            .copied()
+            .collect();
+        for k in gone_statics {
+            if let Some(t) = self.statics.remove(&k) {
+                w.remove_collider(t.handle);
+                changed = true;
+            }
+            if let Some(chunks) = self.ext.fields.remove(&k) {
+                for &h in &chunks[1..] {
+                    w.remove_collider(h);
+                }
+                changed = true;
+            }
+        }
+        // 2. Add or update static colliders (skipping multi-chunk heightfields which bodies::sync manages).
+        for s in &scene.statics {
+            if !s.position.is_finite() || !s.quaternion.is_finite() || !s.scale.is_finite() {
+                continue;
+            }
+            let key = s.entity.to_bits();
+            if self.ext.fields.contains_key(&key) {
+                continue;
+            }
+            let at = pose(s.position, s.quaternion) * local_pose(&s.collider, s.scale);
+            match self.statics.get_mut(&key) {
+                Some(t) => {
+                    if t.position == s.position
+                        && t.quaternion == s.quaternion
+                        && t.scale == s.scale
+                        && t.collider == s.collider
+                    {
+                        continue;
+                    }
+                    if t.scale == s.scale
+                        && t.collider.shape == s.collider.shape
+                        && t.collider.mesh == s.collider.mesh
+                        && t.collider.size == s.collider.size
+                        && t.collider.radius == s.collider.radius
+                        && t.collider.height == s.collider.height
+                        && t.collider.offset == s.collider.offset
+                        && t.collider.round_radius == s.collider.round_radius
+                    {
+                        if t.position != s.position || t.quaternion != s.quaternion {
+                            w.colliders[t.handle].set_position(at);
+                        }
+                        if t.collider != s.collider {
+                            patch_collider_in_place(
+                                &mut w.colliders[t.handle],
+                                &s.collider,
+                                s.entity,
+                            )?;
+                        }
+                        t.position = s.position;
+                        t.quaternion = s.quaternion;
+                        t.collider = s.collider;
+                        changed = true;
+                    } else {
+                        let old = t.handle;
+                        w.remove_collider(old);
+                        let c = collider(&s.collider, s.scale, at, s.entity, 0.0, shared)?;
+                        t.handle = w.colliders.insert(c);
+                        t.scale = s.scale;
+                        t.position = s.position;
+                        t.quaternion = s.quaternion;
+                        t.collider = s.collider;
+                        changed = true;
+                    }
+                }
+                None => {
+                    let c = collider(&s.collider, s.scale, at, s.entity, 0.0, shared)?;
+                    let handle = w.colliders.insert(c);
+                    self.statics.insert(
+                        key,
+                        TrackedStatic {
+                            handle,
+                            collider: s.collider,
+                            scale: s.scale,
+                            position: s.position,
+                            quaternion: s.quaternion,
+                        },
+                    );
+                    changed = true;
+                }
+            }
+        }
+        // 3. Insert newly spawned bodies and update moved Fixed bodies (never touch Kinematic Tracked.position!).
+        for b in &scene.bodies {
+            let key = b.entity.to_bits();
+            if let Some(t) = self.bodies.get_mut(&key) {
+                if b.body.kind == BODY_STATIC
+                    && (t.position != b.position || t.quaternion != b.quaternion)
+                    && let Some(rb) = w.bodies.get_mut(t.handle)
+                {
+                    rb.set_position(pose(b.position, b.quaternion), false);
+                    t.position = b.position;
+                    t.quaternion = b.quaternion;
+                    changed = true;
+                }
+            } else {
+                let handle = insert_body(w, b, shared)?;
+                self.bodies.insert(
+                    key,
+                    Tracked {
+                        handle,
+                        body: b.body,
+                        collider: b.collider,
+                        scale: b.scale,
+                        position: b.position,
+                        quaternion: b.quaternion,
+                        velocity: b.velocity,
+                    },
+                );
+                changed = true;
+            }
+        }
+        if changed {
+            self.world
+                .bodies
+                .propagate_modified_body_positions_to_colliders(&mut self.world.colliders);
+            self.refresh_query_bounds();
+        }
+        Ok(())
+    }
+
     pub(super) fn refresh_query_bounds(&mut self) {
         let w = &mut self.world;
         for (handle, collider) in w.colliders.iter().filter(|(_, c)| c.is_enabled()) {

@@ -47,7 +47,8 @@ pub struct CharacterController {
     #[og::min(0)]
     #[og::unit(s)]
     pub jumpBuffer: f32,
-    /// Share of supporting platform velocity retained on leaving it; zero inherits none.
+    /// Share of supporting platform velocity retained on leaving it (default 1); zero inherits none.
+    #[og::default(1)]
     #[og::min(0)]
     #[og::max(1)]
     pub platformInherit: f32,
@@ -172,7 +173,8 @@ pub struct PlatformerController {
     #[og::min(0)]
     #[og::unit(kg)]
     pub mass: f32,
-    /// Share of supporting platform velocity retained on leaving it; zero inherits none.
+    /// Share of supporting platform velocity retained on leaving it (default 1); zero inherits none.
+    #[og::default(1)]
     #[og::min(0)]
     #[og::max(1)]
     pub platformInherit: f32,

@@ -48,6 +48,9 @@ pub struct Tilemap {
     pub palette: Texture,
     /// The row of `palette` drawn (past the last, the last).
     pub paletteRow: u32,
+    /// 2D parallax scroll factor relative to camera motion (1,1 = world-locked; 0,0 = screen-locked).
+    #[og::default(1, 1)]
+    pub parallax: Vector2,
 }
 
 /// How a map's cells are laid out (Tiled's orientations).

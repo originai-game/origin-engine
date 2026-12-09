@@ -147,7 +147,7 @@ pub fn start(b: &Behaviour, mem: &mut AgentMem, position: Vec3, speed: f32, tick
     mem.started = true;
     mem.nodes = vec![NodeMem::default(); b.nodes.len()];
     for (k, v) in &b.keys {
-        mem.keys.entry(k.clone()).or_insert(*v);
+        mem.keys.entry(k.clone()).or_insert(v.clone());
     }
     mem.home = position;
     mem.base_speed = speed;
@@ -180,7 +180,7 @@ pub fn check(
     };
     // The value compared with: the literal, or the key or field read now.
     let value = match &c.against {
-        None => c.value,
+        None => c.value.clone(),
         Some(r) => match (s.resolve)(r, mem) {
             Some(v) => v,
             None => {
@@ -190,7 +190,7 @@ pub fn check(
         },
     };
     match (s.resolve)(&c.operand, mem) {
-        Some(v) => c.op.test(v, value),
+        Some(v) => c.op.test(&v, &value),
         None => {
             missing(fx, &c.operand);
             c.op == Op::Not
@@ -586,7 +586,7 @@ impl Walker<'_, '_> {
             }
             Action::Stop => Status::Success,
             Action::Set { key, value } => {
-                mem.keys.insert(key.clone(), *value);
+                mem.keys.insert(key.clone(), value.clone());
                 Status::Success
             }
             Action::Game { name, args } => {
@@ -714,7 +714,7 @@ fn instant(actions: &[Action], s: &Senses, mem: &mut AgentMem, fx: &mut Effects)
     for a in actions {
         match a {
             Action::Set { key, value } => {
-                mem.keys.insert(key.clone(), *value);
+                mem.keys.insert(key.clone(), value.clone());
             }
             Action::Command { name, args, .. } => {
                 let mut all = vec![s.entity.to_string()];

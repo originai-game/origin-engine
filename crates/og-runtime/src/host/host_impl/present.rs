@@ -17,6 +17,33 @@ macro_rules! __og_host_bindings_present {
             fn og_camera_screen_to_ray(&self, world: u32, x: f64, y: f64) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::og_camera_screen_to_ray(world, x, y))
             }
+            fn og_camera_screen_to_plane(
+                &self,
+                world: u32,
+                x: f64,
+                y: f64,
+                plane_point: Self::Bytes,
+                plane_normal: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_camera_screen_to_plane(
+                    world,
+                    x,
+                    y,
+                    &plane_point,
+                    &plane_normal,
+                ))
+            }
+            fn og_camera_screen_to_world2_d(
+                &self,
+                world: u32,
+                x: f64,
+                y: f64,
+                z: Option<f64>,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_camera_screen_to_world_2d(
+                    world, x, y, z,
+                ))
+            }
             fn og_camera_shake(&self, world: u32, trauma: f64) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_camera_shake(world, trauma))
             }

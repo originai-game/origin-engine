@@ -179,7 +179,7 @@ impl Default for CharacterController {
             root_delta: Vec3::ZERO,
             up: Vec3::ZERO,
             jump_buffer: 0.0,
-            platform_inherit: 0.0,
+            platform_inherit: 1.0,
             buffer: 0.0,
             inherited_velocity: Vec3::ZERO,
             ground_body: 0,
@@ -426,7 +426,7 @@ impl Default for PlatformerController {
     fn default() -> Self {
         PlatformerController {
             mass: 0.0,
-            platform_inherit: 0.0,
+            platform_inherit: 1.0,
             wall_coyote_time: 0.0,
             wall_coyote: 0.0,
             last_wall: 0,

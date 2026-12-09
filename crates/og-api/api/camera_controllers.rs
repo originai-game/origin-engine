@@ -115,6 +115,10 @@ pub struct OrbitCamera {
     #[og::unit(m)]
     #[og::readonly]
     pub pull: f32,
+    /// Optional lock-on target entity: biases orbit look point between owner and lockTarget.
+    pub lockTarget: Entity,
+    /// Tag foreground occluders between the camera and target for see-through fading.
+    pub occludeFade: bool,
     /// Controller state: initialized on the first tick so smoothing snaps cleanly instead of flying from the origin.
     #[og::readonly]
     pub primed: bool,
@@ -170,6 +174,10 @@ pub struct FollowCamera {
     #[og::unit(m)]
     #[og::readonly]
     pub pull: f32,
+    /// Optional lock-on target entity: biases orbit look point between owner and lockTarget.
+    pub lockTarget: Entity,
+    /// Tag foreground occluders between the camera and target for see-through fading.
+    pub occludeFade: bool,
     /// Controller state: initialized on the first tick so smoothing snaps cleanly instead of flying from the origin.
     #[og::readonly]
     pub primed: bool,

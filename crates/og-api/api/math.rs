@@ -550,7 +550,7 @@ pub trait PlaneMath {
 
 /// Pure functions over Frustum, as three.js Frustum's methods. The value `frustum`: `frustum.intersectsBox(frustum.fromCamera(camera, 16 / 9), box)` culls as the renderer would.
 pub trait FrustumMath {
-    /// The frustum of a view-projection matrix (projection * inverse camera world), as three.js Frustum.setFromProjectionMatrix (WebGL clip space, z from -1 to 1).
+    /// The frustum of a view-projection matrix (projection * inverse camera world) in WebGPU clip space (z from 0 to 1, matching the renderer).
     #[og::host(false)]
     fn fromProjectionMatrix(
         /// The view-projection matrix.

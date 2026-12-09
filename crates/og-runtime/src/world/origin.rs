@@ -107,13 +107,6 @@ fn with(world: &World, name: &str) -> Vec<Entity> {
     list
 }
 
-/// Whether entity `e` has og.Parent.
-fn is_child(world: &World, e: Entity) -> bool {
-    world
-        .id_by_name("og.Parent")
-        .is_ok_and(|p| world.get_bytes(e, p).is_ok())
-}
-
 /// The axes `plane` moves along (og.WorldOriginPlane: xz, xyz, xy).
 fn axes(plane: WorldOriginPlane) -> [bool; 3] {
     match plane {
@@ -145,22 +138,15 @@ fn focus(
     world: &World,
     origin: &record::WorldOrigin,
 ) -> Result<Option<Vec3>, String> {
-    let transform = layout(eng, "og.Transform").ok_or("og.Transform has no layout")?;
-    let tid = world
-        .id_by_name("og.Transform")
-        .map_err(|e| e.reason().to_string())?;
-    let at = |e: Entity| -> Option<Vec3> {
-        let b = world.get_bytes(e, tid).ok()?;
-        Some(transform.read::<record::Transform>(&b).ok()?.position)
-    };
+    let at = |e: Entity| -> Option<Vec3> { Some(world.matrix_world(e).ok()?.w_axis.truncate()) };
     let bits = origin.focus;
     if bits != 0 {
         let e = Entity::from_bits(bits);
-        if world.is_alive(e) && !is_child(world, e) {
+        if world.is_alive(e) {
             return Ok(at(e));
         }
         return Err(format!(
-            "og.WorldOrigin.focus {bits} is not a live entity without a parent: the zero holds"
+            "og.WorldOrigin.focus {bits} is not a live entity: the zero holds"
         ));
     }
     if world
@@ -168,7 +154,7 @@ fn focus(
         .is_ok()
         && let Some(e) = with(world, crate::world::stream::cells::ANCHOR)
             .into_iter()
-            .find(|e| !is_child(world, *e))
+            .next()
     {
         return Ok(at(e));
     }
@@ -286,8 +272,8 @@ fn hooks(eng: &Engine, world: &mut World, d: DVec3) -> Result<(), String> {
                 continue;
             };
             let mut v = l.decode(&bytes);
-            // The skeleton a constraint is in the frame of moves with a root.
-            let skeleton_root = |s: u64| s != 0 && !is_child(world, Entity::from_bits(s));
+            // Any world-space target moves with the origin even when its skeleton is parented.
+            let skeleton_root = |s: u64| s != 0 && world.is_alive(Entity::from_bits(s));
             let changed = match name {
                 "og.Joint" => {
                     let j = l.read::<record::Joint>(&bytes)?;

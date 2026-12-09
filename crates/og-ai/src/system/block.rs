@@ -17,23 +17,27 @@ struct Saved {
     threats: IdMap<u64, ThreatTable>,
 }
 
-fn put_value(w: &mut ByteWriter<'_>, v: Value) {
+fn put_value(w: &mut ByteWriter<'_>, v: &Value) {
     match v {
         Value::Num(n) => {
             w.u8(0);
-            w.f64(n);
+            w.f64(*n);
         }
         Value::Bool(b) => {
             w.u8(1);
-            w.bool(b);
+            w.bool(*b);
         }
         Value::Vec(v) => {
             w.u8(2);
-            w.vec3(v);
+            w.vec3(*v);
         }
         Value::Entity(e) => {
             w.u8(3);
-            w.u64(e);
+            w.u64(*e);
+        }
+        Value::Text(s) => {
+            w.u8(4);
+            w.str(s);
         }
     }
 }
@@ -44,6 +48,7 @@ fn read_value(r: &mut ByteReader<'_>) -> Result<Value> {
         1 => Value::Bool(r.bool()?),
         2 => Value::Vec(r.vec3()?),
         3 => Value::Entity(r.u64()?),
+        4 => Value::Text(r.string()?),
         tag => {
             return Err(og_core::Error::new(
                 og_core::ErrorKind::Parse,
@@ -87,7 +92,7 @@ impl StateBlock for AiBlock {
                 w.u32(m.keys.len() as u32);
                 for (k, v) in &m.keys {
                     w.str(k);
-                    put_value(&mut w, *v);
+                    put_value(&mut w, v);
                 }
                 w.vec3(m.home);
                 w.f32(m.base_speed);
@@ -120,6 +125,7 @@ impl StateBlock for AiBlock {
                 w.vec3(n.position);
                 w.f32(n.loudness);
                 w.u64(n.source);
+                w.u32(n.tag);
             }
             w.vec3(st.origin);
             w.u32(st.squads.squads.len() as u32);
@@ -128,7 +134,7 @@ impl StateBlock for AiBlock {
                 w.u32(map.len() as u32);
                 for (k, v) in map {
                     w.str(k);
-                    put_value(&mut w, *v);
+                    put_value(&mut w, v);
                 }
             }
             w.u32(st.threats.len() as u32);
@@ -217,6 +223,7 @@ impl StateBlock for AiBlock {
                 position: r.vec3()?,
                 loudness: r.f32()?,
                 source: r.u64()?,
+                tag: r.u32()?,
             });
         }
         let origin = r.vec3()?;
@@ -373,11 +380,12 @@ impl StateBlock for AiBlock {
             );
             let mut board = Record::new(*k, "blackboard");
             for (name, v) in &m.keys {
-                let f = match *v {
-                    Value::Num(n) => Field::of(&n),
-                    Value::Bool(b) => Field::of(&b),
+                let f = match v {
+                    Value::Num(n) => Field::of(n),
+                    Value::Bool(b) => Field::of(b),
                     Value::Vec(v) => Field::of(&v.to_array()),
-                    Value::Entity(e) => Field::Entity(e),
+                    Value::Entity(e) => Field::Entity(*e),
+                    Value::Text(s) => Field::of(s),
                 };
                 board = board.field(name, f);
             }
@@ -440,10 +448,24 @@ mod wave6_tests {
 
     #[test]
     fn read_value_rejects_unknown_tag() {
-        let bad = [4u8, 0, 0, 0, 0, 0, 0, 0, 0];
+        let bad = [5u8, 0, 0, 0, 0, 0, 0, 0, 0];
         let mut r = ByteReader::new(&bad, "test");
-        let err = read_value(&mut r).expect_err("tag 4 must return format error");
-        assert!(err.to_string().contains("invalid blackboard value tag 4"));
+        let err = read_value(&mut r).expect_err("tag 5 must return format error");
+        assert!(err.to_string().contains("invalid blackboard value tag 5"));
+    }
+
+    #[test]
+    fn value_text_roundtrips_binary() {
+        let mut buf = Vec::new();
+        {
+            let mut w = ByteWriter::new(&mut buf);
+            put_value(&mut w, &Value::Text("investigate_door".into()));
+        }
+        let mut r = ByteReader::new(&buf, "test");
+        assert_eq!(
+            read_value(&mut r).unwrap(),
+            Value::Text("investigate_door".into())
+        );
     }
 
     #[test]

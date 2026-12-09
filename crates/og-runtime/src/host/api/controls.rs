@@ -801,6 +801,42 @@ pub fn og_camera_screen_to_ray(world: u32, x: f64, y: f64) -> crate::host::wire:
     })
 }
 
+pub fn og_camera_screen_to_plane(
+    world: u32,
+    x: f64,
+    y: f64,
+    plane_point: &[u8],
+    plane_normal: &[u8],
+) -> Option<glam::Vec3> {
+    let pt: glam::Vec3 = wire::decode(Some(plane_point), "planePoint").ok()?;
+    let n: glam::Vec3 = wire::decode(Some(plane_normal), "planeNormal").ok()?;
+    let n_len = n.length();
+    if n_len < 1e-6 {
+        return None;
+    }
+    let n = n / n_len;
+    let ray = og_camera_screen_to_ray(world, x, y);
+    let denom = ray.direction.dot(n);
+    if denom.abs() < 1e-6 {
+        return None;
+    }
+    let t = (pt - ray.origin).dot(n) / denom;
+    if t < 0.0 {
+        return None;
+    }
+    Some(ray.origin + ray.direction * t)
+}
+
+pub fn og_camera_screen_to_world_2d(world: u32, x: f64, y: f64, z: Option<f64>) -> glam::Vec3 {
+    let target_z = z.unwrap_or(0.0) as f32;
+    let ray = og_camera_screen_to_ray(world, x, y);
+    if ray.direction.z.abs() < 1e-6 {
+        return glam::Vec3::new(ray.origin.x, ray.origin.y, target_z);
+    }
+    let t = (target_z - ray.origin.z) / ray.direction.z;
+    ray.origin + ray.direction * t
+}
+
 #[cfg(test)]
 mod camera_viewport_fit_tests {
     use super::*;

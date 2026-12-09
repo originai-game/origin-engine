@@ -152,6 +152,28 @@ pub fn matrixWorld(
 ) -> Result<Matrix4> {
 }
 
+/// Transform a point from an entity's local space into world space (using matrixWorld).
+pub fn localToWorld(
+    /// The world the entity lives in.
+    world: World,
+    /// The entity, with og.Transform.
+    entity: Entity,
+    /// A point in the entity's local space.
+    point: Vector3,
+) -> Result<Vector3> {
+}
+
+/// Transform a world-space point into an entity's local space (using inverse matrixWorld).
+pub fn worldToLocal(
+    /// The world the entity lives in.
+    world: World,
+    /// The entity, with og.Transform.
+    entity: Entity,
+    /// A point in world space.
+    point: Vector3,
+) -> Result<Vector3> {
+}
+
 /// The rotation that points -Z from an eye towards a target, as three.js Object3D.lookAt for cameras and lights. An object (a character, a vehicle) faces a target with og.transform.face.
 #[og::aliases(
     "face, aim at, rotate towards, Unity Transform.LookAt, Godot look_at, three.js lookAt"

@@ -204,7 +204,7 @@ impl AiSystem {
         lock(&self.state)
             .mems
             .get(&e.to_bits())
-            .and_then(|m| m.keys.get(key).copied())
+            .and_then(|m| m.keys.get(key).cloned())
     }
 
     /// Sets a blackboard value; false for an agent that has not thought yet.
@@ -312,11 +312,12 @@ impl AiSystem {
             .iter()
             .take(16)
             .map(|(k, v)| {
-                let jv = match *v {
+                let jv = match v {
                     Value::Num(n) => serde_json::json!(n),
                     Value::Bool(b) => serde_json::json!(b),
                     Value::Vec(p) => serde_json::json!([p.x, p.y, p.z]),
                     Value::Entity(id) => serde_json::json!(id),
+                    Value::Text(s) => serde_json::json!(s),
                 };
                 (k.clone(), jv)
             })
@@ -568,6 +569,7 @@ fn run(
                 position: world_position(ctx, e),
                 loudness: loudness.clamp(0.0, 4.0),
                 source: e.to_bits(),
+                tag: 0,
             });
         }
     }
@@ -639,6 +641,12 @@ fn run(
             };
             let fwd_dir = fwd2.normalize_or_zero();
             let cos_half = og_core::math::cos((p.fov.clamp(0.0, 360.0) * 0.5).to_radians());
+            let vfov = if p.vertical_fov > 0.0 {
+                p.vertical_fov
+            } else {
+                p.fov
+            };
+            let sin_v_half = og_core::math::sin((vfov.clamp(0.0, 360.0) * 0.5).to_radians());
             let mut best: Option<(f32, Entity, Vec3)> = None;
             if p.sight.is_finite() && p.sight > 0.0 && !target_grid.is_empty() {
                 let eye2 = plane.to_plane(eye);
@@ -666,6 +674,13 @@ fn run(
                                     continue;
                                 }
                             }
+                            if plane == Plane::Xz
+                                && vfov < 180.0
+                                && dist > 1e-4
+                                && (d.y / dist).abs() > sin_v_half
+                            {
+                                continue;
+                            }
                             if p.occlude
                                 && dist > 1e-4
                                 && let Some(ray) = &desc.ray
@@ -684,23 +699,38 @@ fn run(
                     }
                 }
             }
+            let dt_step = 1.0 / rate.max(1.0);
             match best {
                 Some((_, te, tp)) => {
-                    p.sees = true;
-                    p.target = te.to_bits();
-                    p.last_seen = tp;
-                    st.seen_tick.insert(key, tick);
-                    st.threats.entry(key).or_default().add_threat(
-                        te.to_bits(),
-                        1.0 / rate.max(1.0),
-                        tick,
-                    );
-                    st.squads
-                        .set(p.team, "lastTarget", Value::Entity(te.to_bits()));
-                    st.squads.set(p.team, "lastTargetPosition", Value::Vec(tp));
+                    if p.awareness_rate > 0.0 {
+                        p.awareness = (p.awareness + p.awareness_rate * dt_step).min(1.0);
+                    } else {
+                        p.awareness = 1.0;
+                    }
+                    if p.awareness >= 1.0 {
+                        p.sees = true;
+                        p.target = te.to_bits();
+                        p.last_seen = tp;
+                        st.seen_tick.insert(key, tick);
+                        st.threats
+                            .entry(key)
+                            .or_default()
+                            .add_threat(te.to_bits(), dt_step, tick);
+                        st.squads
+                            .set(p.team, "lastTarget", Value::Entity(te.to_bits()));
+                        st.squads.set(p.team, "lastTargetPosition", Value::Vec(tp));
+                    } else {
+                        p.sees = false;
+                        p.last_seen = tp;
+                    }
                 }
                 None => {
                     p.sees = false;
+                    if p.awareness_rate > 0.0 {
+                        p.awareness = (p.awareness - p.awareness_rate * 0.5 * dt_step).max(0.0);
+                    } else {
+                        p.awareness = 0.0;
+                    }
                     let since = st
                         .seen_tick
                         .get(&key)
@@ -709,7 +739,7 @@ fn run(
                         p.target = 0;
                     }
                     if let Some(table) = st.threats.get_mut(&key) {
-                        table.decay(1.0 / rate.max(1.0), 0.25);
+                        table.decay(dt_step, 0.25);
                     }
                 }
             }
@@ -721,27 +751,48 @@ fn run(
                     .map_or(NEVER, |t| (tick - t) as f32 / rate)
             };
             p.heard = false;
-            let mut loudest: Option<(f32, f32, Vec3)> = None;
+            let mut loudest: Option<(f32, f32, Vec3, u64)> = None;
+            let wall_atten = p.wall_attenuation.clamp(0.0, 1.0);
             for (nz, makers) in noises.iter().zip(&makers) {
                 if makers.contains(&key) || !nz.loudness.is_finite() || nz.loudness <= 0.0 {
                     continue;
                 }
+                let delta = nz.position - eye;
                 let d = nz.position.distance(pos);
-                if d <= p.hearing * nz.loudness {
+                let mut effective_loudness = nz.loudness;
+                if p.occlude
+                    && wall_atten < 1.0
+                    && d > 0.1
+                    && let Some(ray) = &desc.ray
+                    && let Some((hd, he)) =
+                        ray(eye, delta.normalize_or_zero(), d, p.occluder_mask, e)
+                    && he.to_bits() != nz.source
+                    && hd < d - 0.05
+                {
+                    effective_loudness *= wall_atten;
+                }
+                if effective_loudness > 0.0 && d <= p.hearing * effective_loudness {
                     // Select by perceived loudness (`loudness / max(d, 0.1)`), breaking
                     // ties by shorter distance.
-                    let perceived = nz.loudness / d.max(0.1);
+                    let perceived = effective_loudness / d.max(0.1);
                     if loudest
-                        .is_none_or(|(lp, ld, _)| perceived > lp || (perceived == lp && d < ld))
+                        .is_none_or(|(lp, ld, _, _)| perceived > lp || (perceived == lp && d < ld))
                     {
-                        loudest = Some((perceived, d, nz.position));
+                        loudest = Some((perceived, d, nz.position, nz.source));
                     }
                 }
             }
-            if let Some((_, _, at)) = loudest {
+            if let Some((_, _, at, src)) = loudest {
                 p.heard = true;
                 p.heard_at = at;
                 st.heard_tick.insert(key, tick);
+                if src != 0 {
+                    st.threats
+                        .entry(key)
+                        .or_default()
+                        .add_threat(src, 0.5 * dt_step, tick);
+                }
+                st.squads.set(p.team, "lastHeardAt", Value::Vec(at));
             }
             p.since_heard = if p.heard {
                 0.0
@@ -836,6 +887,7 @@ fn run(
                 }),
                 "topThreat" => Some(Value::Entity(top_threat.map_or(0, |t| t.entity))),
                 "topThreatScore" => Some(Value::Num(top_threat.map_or(0.0, |t| t.threat as f64))),
+                "awareness" => Some(Value::Num(p.map_or(0.0, |p| p.awareness as f64))),
                 "targetPosition" => Some(Value::Vec(lazy_target_pos().unwrap_or(pos))),
                 "targetDistance" => Some(Value::Num(
                     lazy_target_pos().map_or(NEVER as f64, |t| t.distance(pos) as f64),
@@ -853,7 +905,7 @@ fn run(
                     }
                     mem.keys
                         .get(k)
-                        .copied()
+                        .cloned()
                         .or_else(|| read_field(ctx, table, e, k))
                 }
             }

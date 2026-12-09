@@ -230,4 +230,27 @@ impl Camera {
         y: f32,
     ) -> Ray {
     }
+    /// Intersect the pick ray through (x, y) with an arbitrary world plane; null if parallel or behind the camera.
+    pub fn screenToPlane(
+        /// Horizontal position in CSS pixels.
+        x: f32,
+        /// Vertical position in CSS pixels.
+        y: f32,
+        /// Any point on the plane.
+        planePoint: Vector3,
+        /// The plane's normal vector.
+        planeNormal: Vector3,
+    ) -> Option<Vector3> {
+    }
+    /// Unproject a screen point onto the XY plane at depth z (for 2D picking).
+    pub fn screenToWorld2D(
+        /// Horizontal position in CSS pixels.
+        x: f32,
+        /// Vertical position in CSS pixels.
+        y: f32,
+        /// Target world z coordinate (0 by default).
+        #[og::optional]
+        z: f32,
+    ) -> Vector3 {
+    }
 }

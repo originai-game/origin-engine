@@ -1000,6 +1000,56 @@ pub fn nearest(
 ) -> Option<Vector3> {
 }
 
+/// Result of a navmesh surface raycast.
+pub struct NavRayHit {
+    /// Fractional distance along the segment (0..1; 1 means reached target without hitting a wall).
+    pub t: f32,
+    /// World point where the ray stopped.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// Outward wall normal if a boundary edge was struck (zero if unobstructed).
+    pub normal: Vector3,
+    /// True if the ray struck a navmesh boundary before reaching `to`.
+    pub hitWall: bool,
+}
+
+/// Cast a ray across a navmesh's walkable polygons from `from` toward `to`.
+pub fn raycast(
+    /// The world.
+    world: World,
+    /// The navmesh.
+    mesh: Navigation,
+    /// Start world point.
+    from: Vector3,
+    /// End world point.
+    to: Vector3,
+) -> Option<NavRayHit> {
+}
+
+/// Sample a deterministic random walkable point on a navmesh (using an explicit seed).
+pub fn randomPoint(
+    /// The world.
+    world: World,
+    /// The navmesh.
+    mesh: Navigation,
+    /// Deterministic RNG seed.
+    seed: u32,
+) -> Option<Vector3> {
+}
+
+/// Remove a streaming tile `(tx, tz)` from a navmesh; returns true if a tile was removed.
+pub fn removeTile(
+    /// The world.
+    world: World,
+    /// The navmesh.
+    mesh: Navigation,
+    /// Tile X index.
+    tx: u32,
+    /// Tile Z index.
+    tz: u32,
+) -> Result<bool> {
+}
+
 /// The path an agent follows now (its corners from where it planned), for debugging and playtests; `dump_nav:<entity>` writes the same.
 #[og::returns("Null for an entity that has not planned.")]
 pub fn pathOf(

@@ -1016,6 +1016,47 @@ fn path_of(engine: u32, e: Entity) -> Option<og_ai::nav::system::PathState> {
     crate::bind::agents::with(engine, |m| m.nav.as_ref().and_then(|n| n.path_of(e))).flatten()
 }
 
+pub fn og_nav_raycast(
+    world: u32,
+    mesh: f64,
+    from: &[u8],
+    to: &[u8],
+) -> Option<crate::host::wire::NavRayHit> {
+    let from: Vec3 = wire::decode(Some(from), "from").ok()?;
+    let to: Vec3 = wire::decode(Some(to), "to").ok()?;
+    let n = navs(world).ok()?;
+    let n = lock(&n);
+    let Nav::Mesh(m) = n.get(handle(mesh))? else {
+        return None;
+    };
+    let h = m.raycast(from, to, &og_ai::nav::Filter::default())?;
+    Some(crate::host::wire::NavRayHit {
+        t: h.t,
+        position: h.position,
+        normal: h.normal,
+        hit_wall: h.hit_wall,
+    })
+}
+
+pub fn og_nav_random_point(world: u32, mesh: f64, seed: u32) -> Option<Vec3> {
+    let n = navs(world).ok()?;
+    let n = lock(&n);
+    let Nav::Mesh(m) = n.get(handle(mesh))? else {
+        return None;
+    };
+    let mut state = (seed as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    m.random_point(&mut state, &og_ai::nav::Filter::default())
+}
+
+pub fn og_nav_remove_tile(world: u32, mesh: f64, tx: u32, tz: u32) -> Result<bool, String> {
+    let n = navs(world)?;
+    let mut n = lock(&n);
+    let Some(Nav::Mesh(m)) = n.get_mut(handle(mesh)) else {
+        return Err("unknown navmesh handle".into());
+    };
+    Ok(m.remove_tile(tx, tz).is_some())
+}
+
 pub fn og_nav_path_of(world: u32, entity: f64) -> Option<NavPath> {
     let p = path_of(world, Entity::from_bits(handle(entity)))?;
     (!p.corners.is_empty()).then(|| {

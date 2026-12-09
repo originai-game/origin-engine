@@ -290,6 +290,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         let right = forward.cross(c.up).normalize_or(Vec3::X);
         (right, right.cross(forward))
     };
+    let cam_xy = scene.frame.camera.position.truncate();
     // og.Sprite rows' sprites by index, for the probe's id pass.
     let mut drawn: Vec<(u32, u64)> = Vec::new();
     for (e, v) in sprites.iter() {
@@ -301,7 +302,12 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         }
         let first = scene.sprite.sprites.len();
         let m = h.world_of(e);
-        let pos = m.w_axis.truncate();
+        let mut pos = m.w_axis.truncate();
+        let parallax = v2_of(&v, &s.parallax, Vec2::ONE);
+        if parallax != Vec2::ONE {
+            pos.x += cam_xy.x * (1.0 - parallax.x);
+            pos.y += cam_xy.y * (1.0 - parallax.y);
+        }
         let xa = m.x_axis.truncate();
         let rotation = xa.y.atan2(xa.x);
         let scale = Vec2::new(xa.length(), m.y_axis.truncate().length());

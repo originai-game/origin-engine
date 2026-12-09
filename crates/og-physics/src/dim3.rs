@@ -283,10 +283,42 @@ pub(crate) fn generic_lock_axes(lock: u32) -> rp::JointAxesMask {
     m
 }
 
+pub(crate) fn generic_free_axes(lock: u32) -> Vec<rp::JointAxis> {
+    let mut axes = Vec::with_capacity(6);
+    if lock & LOCK_TRANSLATION_X == 0 {
+        axes.push(rp::JointAxis::LinX);
+    }
+    if lock & LOCK_TRANSLATION_Y == 0 {
+        axes.push(rp::JointAxis::LinY);
+    }
+    if lock & LOCK_TRANSLATION_Z == 0 {
+        axes.push(rp::JointAxis::LinZ);
+    }
+    if lock & LOCK_ROTATION_X == 0 {
+        axes.push(rp::JointAxis::AngX);
+    }
+    if lock & LOCK_ROTATION_Y == 0 {
+        axes.push(rp::JointAxis::AngY);
+    }
+    if lock & LOCK_ROTATION_Z == 0 {
+        axes.push(rp::JointAxis::AngZ);
+    }
+    axes
+}
+
+pub(crate) fn ball_motor_axes() -> &'static [rp::JointAxis] {
+    &[
+        rp::JointAxis::AngX,
+        rp::JointAxis::AngY,
+        rp::JointAxis::AngZ,
+    ]
+}
+
 pub(crate) fn set_ball_limits(data: &mut rp::GenericJoint, min: f32, max: f32) {
     let swing = max.abs().max(min.abs());
-    data.set_limits(rp::JointAxis::AngX, [-swing, swing]);
-    data.set_limits(rp::JointAxis::AngY, [min, max]);
+    // joint_frame aligns local +X with j.axis: AngX is twist, AngY/AngZ are swing cone.
+    data.set_limits(rp::JointAxis::AngX, [min, max]);
+    data.set_limits(rp::JointAxis::AngY, [-swing, swing]);
     data.set_limits(rp::JointAxis::AngZ, [-swing, swing]);
 }
 

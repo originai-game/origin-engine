@@ -1264,9 +1264,13 @@ pub struct Sprite {
     #[og::group("Wind")]
     /// How much og.Wind moves the sprite's parts: 0 still, 1 as it blows. Its texture is cooked with `sway` in its import settings; the wood stands, the leaves lean and loop downwind (whole texels on pixel art). A flipbook, slices, a palette or a material draw it whole. Visual only.
     #[og::min(0)]
+    /// Wind sway strength on cooked vegetation parts.
     #[og::max(2)]
     #[og::tunable]
     pub sway: f32,
+    /// 2D parallax scroll factor relative to camera motion (1,1 = world-locked; 0,0 = screen-locked; 0.3,0.3 = distant backdrop).
+    #[og::default(1, 1)]
+    pub parallax: Vector2,
 }
 
 /// Ghosts of the entity's og.Sprite: every `intervalTicks` ticks its pose (position, rotation, scale, frame, flips) is kept, and the last `count` are drawn behind it, fading from `opacity` to 0, tinted by color. A dash, a speed-up, a teleport. The history is world state (the og.sprite state block).

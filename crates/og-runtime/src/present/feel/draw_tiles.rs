@@ -59,7 +59,12 @@ pub(super) fn tile_layers(
         };
         let matrix = h.world_of(e);
         let axes = [matrix.x_axis.truncate(), matrix.y_axis.truncate()];
-        let origin = matrix.w_axis.truncate();
+        let mut origin = matrix.w_axis.truncate();
+        let parallax = v2_of(&v, &r.slots.tilemap.parallax, Vec2::ONE);
+        if parallax != Vec2::ONE {
+            origin.x += cam.x * (1.0 - parallax.x);
+            origin.y += cam.y * (1.0 - parallax.y);
+        }
         let tint = rgb_of(&v, &r.slots.tilemap.color, Vec3::ONE);
         let opacity = f(&v, &r.slots.tilemap.opacity, 1.0);
         let base = v.int(&r.slots.tilemap.layer).unwrap_or(-10) as i32;

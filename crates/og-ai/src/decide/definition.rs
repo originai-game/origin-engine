@@ -15,7 +15,7 @@ macro_rules! shapes {
 }
 shapes! {
     #[serde(untagged)]
-    pub enum Value { Number(f64), Bool(bool), Vector([f32;3]) }
+    pub enum Value { Number(f64), Bool(bool), Vector([f32;3]), Text(String) }
     #[serde(untagged)]
     pub enum Speed { Fixed(f32), Read(String) }
     #[serde(rename_all="camelCase",deny_unknown_fields)]

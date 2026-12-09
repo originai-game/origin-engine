@@ -239,6 +239,24 @@ pub(crate) fn generic_lock_axes(lock: u32) -> rp::JointAxesMask {
     m
 }
 
+pub(crate) fn generic_free_axes(lock: u32) -> Vec<rp::JointAxis> {
+    let mut axes = Vec::with_capacity(3);
+    if lock & LOCK_TRANSLATION_X == 0 {
+        axes.push(rp::JointAxis::LinX);
+    }
+    if lock & LOCK_TRANSLATION_Y == 0 {
+        axes.push(rp::JointAxis::LinY);
+    }
+    if lock & LOCK_ROTATION_Z == 0 {
+        axes.push(rp::JointAxis::AngX);
+    }
+    axes
+}
+
+pub(crate) fn ball_motor_axes() -> &'static [rp::JointAxis] {
+    &[rp::JointAxis::AngX]
+}
+
 pub(crate) fn set_ball_limits(data: &mut rp::GenericJoint, min: f32, max: f32) {
     data.set_limits(rp::JointAxis::AngX, [min, max]);
 }

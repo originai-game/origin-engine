@@ -124,6 +124,54 @@ pub struct InputBinding {
     pub deadzone: f32,
 }
 
+/// How an action activates from its bindings.
+pub enum TriggerKind {
+    /// Fires immediately on press (default).
+    instant,
+    /// Fires after being held down for `ticks`.
+    hold,
+    /// Fires on release if held for at most `ticks`.
+    tap,
+    /// Fires on a second press within `ticks` of the first.
+    doubleTap,
+}
+
+/// Optional trigger mode for an action.
+#[og::desc]
+pub struct TriggerDesc {
+    /// Trigger mode kind.
+    pub kind: TriggerKind,
+    /// Window or threshold in ticks (hold/tap/doubleTap).
+    #[og::min(0)]
+    #[og::max(600)]
+    pub ticks: u32,
+}
+
+/// Which physical devices feed a local player slot (0..7).
+pub enum PlayerDeviceKind {
+    /// Any keyboard, mouse, touch, or gamepad.
+    any,
+    /// Keyboard and mouse only.
+    keyboardMouse,
+    /// A specific gamepad slot index (`pad`).
+    pad,
+    /// Keyboard/mouse plus a specific gamepad slot index (`pad`).
+    keyboardAndPad,
+    /// Touch input only.
+    touch,
+}
+
+/// Device assignment for a local player slot.
+#[og::desc]
+pub struct PlayerDeviceDesc {
+    /// Device filter kind.
+    pub kind: PlayerDeviceKind,
+    /// Gamepad index (for `pad` and `keyboardAndPad`).
+    #[og::min(0)]
+    #[og::max(7)]
+    pub pad: u32,
+}
+
 /// A gameplay action: a name the game reads instead of keys (`jump`, `move`, `look`), its kind and default bindings over keys, the mouse, pads and touch. Read once per tick, before the game's systems, from og.Input, og.Pointers and og.Gamepad.
 #[og::desc]
 pub struct ActionDesc {
@@ -159,6 +207,8 @@ pub struct ActionDesc {
     pub locked: bool,
     /// A button whose press turns it on and the next press off (a hold's alternative, XAG 107); the player may change it (og.input.setToggle).
     pub toggle: bool,
+    /// Optional trigger mode (instant, hold, tap, doubleTap).
+    pub trigger: Option<TriggerDesc>,
 }
 
 /// An action this tick.
@@ -444,6 +494,50 @@ pub fn consume(
     /// The world.
     world: World,
     /// The action.
+    name: String,
+) -> bool {
+}
+
+/// Set an action's trigger mode (instant, hold, tap, doubleTap).
+pub fn setTrigger(
+    /// The world.
+    world: World,
+    /// The action.
+    name: String,
+    /// Trigger mode descriptor.
+    trigger: TriggerDesc,
+) -> Result<Void> {
+}
+
+/// Assign a device filter to a local player slot (0..7).
+pub fn assignPlayerDevice(
+    /// The world.
+    world: World,
+    /// Player slot index (0..7).
+    player: u32,
+    /// Device assignment descriptor.
+    device: PlayerDeviceDesc,
+) -> Result<Void> {
+}
+
+/// Read an action's state for a specific local player slot (0..7).
+pub fn actionFor(
+    /// The world.
+    world: World,
+    /// Player slot index (0..7).
+    player: u32,
+    /// The action name.
+    name: String,
+) -> Option<ActionState> {
+}
+
+/// Consume a buffered press of an action for a specific local player slot (0..7).
+pub fn consumeFor(
+    /// The world.
+    world: World,
+    /// Player slot index (0..7).
+    player: u32,
+    /// The action name.
     name: String,
 ) -> bool {
 }

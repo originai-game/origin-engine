@@ -43,7 +43,8 @@ pub(crate) mod wind;
 pub mod exports {
     pub use super::ai::{
         og_ai_create, og_ai_describe, og_ai_finish, og_ai_get, og_ai_load, og_ai_noise,
-        og_ai_restart, og_ai_set,
+        og_ai_restart, og_ai_set, og_ai_squad_clear, og_ai_squad_get, og_ai_squad_set,
+        og_ai_threat_add, og_ai_threat_clear, og_ai_threat_top,
     };
     pub use super::anim::{
         connect_animation_physics, og_anim_get_node_matrix, og_anim_graph, og_anim_humanoid,
@@ -91,8 +92,9 @@ pub mod exports {
         og_nav_build, og_nav_cancel_link, og_nav_carve, og_nav_cell_at, og_nav_find_path,
         og_nav_finish_link, og_nav_flow_at, og_nav_flow_field, og_nav_grid,
         og_nav_grid_from_tilemap, og_nav_load, og_nav_load_for_radius, og_nav_nearest,
-        og_nav_path_of, og_nav_profiles, og_nav_set_area, og_nav_set_cost, og_nav_set_flow_targets,
-        og_nav_set_link, og_nav_set_link_open, og_nav_set_obstacle, world_handle_names,
+        og_nav_path_of, og_nav_profiles, og_nav_random_point, og_nav_raycast, og_nav_remove_tile,
+        og_nav_set_area, og_nav_set_cost, og_nav_set_flow_targets, og_nav_set_link,
+        og_nav_set_link_open, og_nav_set_obstacle, world_handle_names,
     };
     pub use super::net::{
         og_net_command, og_net_commands, og_net_final_hash, og_net_hash, og_net_resimulating,

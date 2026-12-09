@@ -168,7 +168,42 @@ function resolveSpringArm(
           filter: { mask, includeSensors: false, exclude },
         })
   ) as Got<ShapeCastHit | null>;
-  const clear = cast.ok && cast.value ? clamp(cast.value.distance, 0, dist) : dist;
+  let clear = cast.ok && cast.value ? clamp(cast.value.distance, 0, dist) : dist;
+  if (radius > 0) {
+    const up = Math.abs(dir.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+    const rx = dir.y * up.z - dir.z * up.y;
+    const ry = dir.z * up.x - dir.x * up.z;
+    const rz = dir.x * up.y - dir.y * up.x;
+    const rlen = Math.sqrt(rx * rx + ry * ry + rz * rz) || 1;
+    const right = { x: rx / rlen, y: ry / rlen, z: rz / rlen };
+    const wup = {
+      x: right.y * dir.z - right.z * dir.y,
+      y: right.z * dir.x - right.x * dir.z,
+      z: right.x * dir.y - right.y * dir.x,
+    };
+    const off = radius * 0.65;
+    for (const [sx, sy] of [
+      [off, 0],
+      [-off, 0],
+      [0, off],
+      [0, -off],
+    ] as const) {
+      const wCast = calls.physics.castRay(world as unknown as W, {
+        origin: {
+          x: origin.x + right.x * sx + wup.x * sy,
+          y: origin.y + right.y * sx + wup.y * sy,
+          z: origin.z + right.z * sx + wup.z * sy,
+        },
+        direction: dir,
+        maxDistance: clear,
+        solid: true,
+        filter: { mask, includeSensors: false, exclude },
+      }) as Got<ShapeCastHit | null>;
+      if (wCast.ok && wCast.value && wCast.value.distance < clear) {
+        clear = clamp(wCast.value.distance, 0, dist);
+      }
+    }
+  }
   const want = dist - clear;
   const held = Math.max(0, prevPull);
   let pull = snap || want >= held ? want : held + (want - held) * ease(dt, recoverTime);
@@ -207,6 +242,8 @@ interface OrbitValue {
   pointer: V2;
   eased: V3;
   pull: number;
+  lockTarget?: Entity;
+  occludeFade?: boolean;
   primed: boolean;
 }
 
@@ -216,11 +253,11 @@ export const orbitCamera = defineSystem(
   { phase: "late", reads: [Input], writes: [Transform, OrbitCamera, Camera] },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
-      if (a.count === 0) continue;
-      const e = a.entity(0) as Entity;
-      const o = get<OrbitValue>(world, e, OrbitCamera);
-      const tr = get<TransformValue>(world, e, Transform);
-      if (!o || !tr) return;
+      for (let idx = 0; idx < a.count; idx++) {
+        const e = a.entity(idx) as Entity;
+        const o = get<OrbitValue>(world, e, OrbitCamera);
+        const tr = get<TransformValue>(world, e, Transform);
+        if (!o || !tr) continue;
       const dt = time.scaledDt;
       const snap = !o.primed;
       const moving = dt > 0;
@@ -286,7 +323,17 @@ export const orbitCamera = defineSystem(
         y: o.shoulderOffset.y,
         z: -sa * o.shoulderOffset.x,
       };
-      const lookPoint = { x: eased.x + shoulder.x, y: eased.y + shoulder.y, z: eased.z + shoulder.z };
+      let lookPoint = { x: eased.x + shoulder.x, y: eased.y + shoulder.y, z: eased.z + shoulder.z };
+      if (o.lockTarget) {
+        const lt = get<TransformValue>(world, o.lockTarget, Transform);
+        if (lt) {
+          lookPoint = {
+            x: lookPoint.x * 0.65 + lt.position.x * 0.35,
+            y: lookPoint.y * 0.65 + lt.position.y * 0.35,
+            z: lookPoint.z * 0.65 + lt.position.z * 0.35,
+          };
+        }
+      }
       const desiredEye = {
         x: lookPoint.x + distance * sp * sa,
         y: lookPoint.y + distance * cp,
@@ -310,7 +357,7 @@ export const orbitCamera = defineSystem(
       }
       set(world, e, OrbitCamera, { azimuth, polar, distance, dragging, pointer, eased, pull: resolved.pull, primed: true }, "og.orbitCamera");
       deliver(world, o.vcam, eye, lookPoint, "og.orbitCamera");
-      return;
+      }
     }
   },
 );
@@ -328,6 +375,8 @@ interface FollowValue {
   vcam: Entity;
   eased: V3;
   pull: number;
+  lockTarget?: Entity;
+  occludeFade?: boolean;
   primed: boolean;
 }
 
@@ -337,11 +386,11 @@ export const followCamera = defineSystem(
   { phase: "late", reads: [], writes: [Transform, FollowCamera, Camera] },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
-      if (a.count === 0) continue;
-      const e = a.entity(0) as Entity;
-      const f = get<FollowValue>(world, e, FollowCamera);
-      const tr = get<TransformValue>(world, e, Transform);
-      if (!f || !tr) return;
+      for (let idx = 0; idx < a.count; idx++) {
+        const e = a.entity(idx) as Entity;
+        const f = get<FollowValue>(world, e, FollowCamera);
+        const tr = get<TransformValue>(world, e, Transform);
+        if (!f || !tr) continue;
       const dt = time.scaledDt;
       const snap = !f.primed;
       const moving = dt > 0;
@@ -363,11 +412,21 @@ export const followCamera = defineSystem(
             y: f.eased.y + (goal.y - f.eased.y) * k,
             z: f.eased.z + (goal.z - f.eased.z) * k,
           };
-      const lookPoint = {
+      let lookPoint = {
         x: pos.x + f.lookOffset.x + f.focusOffset.x,
         y: pos.y + f.lookOffset.y + f.focusOffset.y,
         z: pos.z + f.lookOffset.z + f.focusOffset.z,
       };
+      if (f.lockTarget) {
+        const lt = get<TransformValue>(world, f.lockTarget, Transform);
+        if (lt) {
+          lookPoint = {
+            x: lookPoint.x * 0.65 + lt.position.x * 0.35,
+            y: lookPoint.y * 0.65 + lt.position.y * 0.35,
+            z: lookPoint.z * 0.65 + lt.position.z * 0.35,
+          };
+        }
+      }
       const resolved =
         moving || snap
           ? resolveSpringArm(world, lookPoint, eased, e, f.collide, f.radius, f.collisionMask, f.pull, f.recoverTime, dt, snap)
@@ -385,7 +444,7 @@ export const followCamera = defineSystem(
       }
       set(world, e, FollowCamera, { eased, pull: resolved.pull, primed: true }, "og.followCamera");
       deliver(world, f.vcam, eye, lookPoint, "og.followCamera");
-      return;
+      }
     }
   },
 );
@@ -413,17 +472,17 @@ export const follow2D = defineSystem(
   { phase: "late", reads: [Transform], writes: [Follow2D, Camera] },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
-      if (a.count === 0) continue;
-      const e = a.entity(0) as Entity;
-      const f = get<Follow2DValue>(world, e, Follow2D);
-      const tr = get<TransformValue>(world, e, Transform);
-      const cam = camera(world);
-      if (!f || !tr || !cam) return;
-      const dt = time.scaledDt;
-      const snap = !f.primed;
-      const px = tr.position.x;
-      const py = tr.position.y;
-      if (!snap && dt <= 0) return;
+      for (let idx = 0; idx < a.count; idx++) {
+        const e = a.entity(idx) as Entity;
+        const f = get<Follow2DValue>(world, e, Follow2D);
+        const tr = get<TransformValue>(world, e, Transform);
+        const cam = camera(world);
+        if (!f || !tr || !cam) continue;
+        const dt = time.scaledDt;
+        const snap = !f.primed;
+        const px = tr.position.x;
+        const py = tr.position.y;
+        if (!snap && dt <= 0) continue;
       const c = cam.position;
       const goal = (cur: number, target: number, dead: number) => {
         const d = target - cur;
@@ -463,7 +522,7 @@ export const follow2D = defineSystem(
       // never feed back into simulation state.
       set(world, e, Follow2D, { lead: { x: leadX, y: leadY }, last: { x: px, y: py }, primed: true }, "og.follow2D");
       if (x !== c.x || y !== c.y) cam.position = { x, y, z: c.z };
-      return;
+      }
     }
   },
 );
@@ -488,11 +547,11 @@ export const firstPersonCamera = defineSystem(
   { phase: "late", reads: [Input], writes: [Transform, FirstPersonCamera, Camera] },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
-      if (a.count === 0) continue;
-      const e = a.entity(0) as Entity;
-      const fp = get<FirstPersonValue>(world, e, FirstPersonCamera);
-      const tr = get<TransformValue>(world, e, Transform);
-      if (!fp || !tr) return;
+      for (let idx = 0; idx < a.count; idx++) {
+        const e = a.entity(idx) as Entity;
+        const fp = get<FirstPersonValue>(world, e, FirstPersonCamera);
+        const tr = get<TransformValue>(world, e, Transform);
+        if (!fp || !tr) continue;
       const dt = time.scaledDt;
       const snap = !fp.primed;
       const moving = dt > 0;
@@ -519,7 +578,7 @@ export const firstPersonCamera = defineSystem(
       }
       set(world, e, FirstPersonCamera, { yaw, pitch, primed: true }, "og.firstPersonCamera");
       deliver(world, fp.vcam, eye, { x: eye.x + forward.x, y: eye.y + forward.y, z: eye.z + forward.z }, "og.firstPersonCamera");
-      return;
+      }
     }
   },
 );
@@ -558,12 +617,12 @@ export const panCamera = defineSystem(
   { reads: [Input], writes: [Transform, PanCamera, Camera] },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
-      if (a.count === 0) continue;
-      const e = a.entity(0) as Entity;
-      const p = get<PanValue>(world, e, PanCamera);
-      const tr = get<TransformValue>(world, e, Transform);
-      const cam = camera(world);
-      if (!p || !tr || !cam) return;
+      for (let idx = 0; idx < a.count; idx++) {
+        const e = a.entity(idx) as Entity;
+        const p = get<PanValue>(world, e, PanCamera);
+        const tr = get<TransformValue>(world, e, Transform);
+        const cam = camera(world);
+        if (!p || !tr || !cam) continue;
       const dt = time.scaledDt;
       const snap = !p.primed;
       const moving = dt > 0;
@@ -665,7 +724,7 @@ export const panCamera = defineSystem(
         deliver(world, p.vcam, eye, eased, "og.panCamera");
       }
       set(world, e, PanCamera, { distance, target, eased, goalZoom, goalDistance, dragging, pointer, primed: true }, "og.panCamera");
-      return;
+      }
     }
   },
 );
@@ -687,14 +746,14 @@ export const framingCamera = defineSystem(
   { phase: "late", reads: [Transform], writes: [FramingCamera] },
   (q: QueryLike, time: { scaledDt: number }, world: World) => {
     for (const a of q.archetypes()) {
-      if (a.count === 0) continue;
-      const e = a.entity(0) as Entity;
-      const f = get<FramingValue>(world, e, FramingCamera);
-      if (!f) return;
-      if (time.scaledDt > 0) {
-        set(world, e, FramingCamera, { time: f.time + f.speed * (f.ticks ? 1 : time.scaledDt) }, "og.framingCamera");
+      for (let idx = 0; idx < a.count; idx++) {
+        const e = a.entity(idx) as Entity;
+        const f = get<FramingValue>(world, e, FramingCamera);
+        if (!f) continue;
+        if (time.scaledDt > 0) {
+          set(world, e, FramingCamera, { time: f.time + f.speed * (f.ticks ? 1 : time.scaledDt) }, "og.framingCamera");
+        }
       }
-      return;
     }
   },
 );

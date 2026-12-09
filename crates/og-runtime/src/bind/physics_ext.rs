@@ -116,32 +116,18 @@ pub fn og_physics_resize_character(
     if let Some(f) = running(world) {
         // SAFETY: the frame is published while this system runs.
         let ctx = unsafe { f.ctx() };
-        if ctx.get::<og_physics::CharacterController>(e).is_err()
-            && ctx.get::<og_physics::PlatformerController>(e).is_err()
-        {
+        let one_way_mask = if let Ok(pc) = ctx.get::<og_physics::PlatformerController>(e) {
+            pc.one_way_mask
+        } else if ctx.get::<og_physics::CharacterController>(e).is_ok() {
+            0
+        } else {
             return Err("resizeCharacter requires a character controller".into());
-        }
-        let t = ctx
-            .get::<og_physics::Transform>(e)
-            .map_err(|e| e.to_string())?;
+        };
         let c = ctx
             .get::<og_physics::Collider>(e)
             .map_err(|e| e.to_string())?;
-        let (position, quaternion, scale) = og_core::math::world_pose(
-            e,
-            (t.position, t.quaternion, t.scale),
-            |e| {
-                ctx.get::<og_physics::Parent>(e)
-                    .ok()
-                    .filter(|p| p.entity != 0)
-                    .map(|p| Entity::from_bits(p.entity))
-            },
-            |e| {
-                ctx.get::<og_physics::Transform>(e)
-                    .ok()
-                    .map(|t| (t.position, t.quaternion, t.scale))
-            },
-        );
+        let mat = ctx.matrix_world(e).map_err(|e| e.to_string())?;
+        let (scale, quaternion, position) = mat.to_scale_rotation_translation();
         let frame = og_physics::Transform {
             position,
             quaternion,
@@ -150,7 +136,7 @@ pub fn og_physics_resize_character(
         let Some(c) = p
             .tick_query()
             .map_err(|e| e.to_string())?
-            .resized_character_capsule(e, frame, c, height as f32, radius as f32)
+            .resized_character_with_one_way(e, frame, c, height as f32, radius as f32, one_way_mask)
             .map_err(|e| e.to_string())?
         else {
             return Ok(false);

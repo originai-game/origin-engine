@@ -522,7 +522,7 @@ export const plane: typeof Api.plane = Object.freeze({
 // ── frustum ────────────────────────────────────────────────────────────────
 
 function frustumFromMatrix(m: M4): Fr {
-  // three.js Frustum.setFromProjectionMatrix (WebGL clip space).
+  // WebGPU clip space: x,y in [-1, 1], z in [0, 1].
   const e = m.elements as unknown as number[];
   const pl = (a: number, b: number, c: number, d: number) => normalizePlane({ normal: v3(a, b, c), constant: d });
   return {
@@ -532,39 +532,36 @@ function frustumFromMatrix(m: M4): Fr {
       pl(e[3]! + e[1]!, e[7]! + e[5]!, e[11]! + e[9]!, e[15]! + e[13]!),
       pl(e[3]! - e[1]!, e[7]! - e[5]!, e[11]! - e[9]!, e[15]! - e[13]!),
       pl(e[3]! - e[2]!, e[7]! - e[6]!, e[11]! - e[10]!, e[15]! - e[14]!),
-      pl(e[3]! + e[2]!, e[7]! + e[6]!, e[11]! + e[10]!, e[15]! + e[14]!),
+      pl(e[2]!, e[6]!, e[10]!, e[14]!),
     ],
   };
 }
 
-/** The projection of og.Camera (three.js PerspectiveCamera / OrthographicCamera.updateProjectionMatrix). */
+/** The projection of og.Camera (WebGPU [0, 1] depth, matching og-core/src/math.rs). */
 function projection(c: Api.Camera, aspect: number): M4 {
   const zoom = c.zoom || 1;
   const near = c.near;
   const far = c.far;
-  let left: number, right: number, top: number, bottom: number;
   if (c.orthographic) {
-    top = c.height / 2 / zoom;
-    bottom = -top;
-    right = top * aspect;
-    left = -right;
-    const w = 1 / (right - left), h = 1 / (top - bottom), p = 1 / (far - near);
-    return m4([2 * w, 0, 0, 0, 0, 2 * h, 0, 0, 0, 0, -2 * p, 0, -(right + left) * w, -(top + bottom) * h, -(far + near) * p, 1]);
+    const halfH = c.height / 2 / zoom;
+    const halfW = halfH * aspect;
+    const r = 1 / (near - far);
+    return m4([
+      1 / halfW, 0, 0, 0,
+      0, 1 / halfH, 0, 0,
+      0, 0, r, 0,
+      0, 0, near * r, 1,
+    ]);
   }
   const [s, co] = sincos((c.fov * PI) / 360);
-  top = (near * s) / co / zoom;
-  const height = 2 * top;
-  const width = aspect * height;
-  left = -width / 2;
-  right = left + width;
-  bottom = top - height;
-  const x = (2 * near) / (right - left);
-  const y = (2 * near) / (top - bottom);
-  const a = (right + left) / (right - left);
-  const b = (top + bottom) / (top - bottom);
-  const cc = -(far + near) / (far - near);
-  const d = (-2 * far * near) / (far - near);
-  return m4([x, 0, 0, 0, 0, y, 0, 0, a, b, cc, -1, 0, 0, d, 0]);
+  const f = (co / s) * zoom;
+  const r = far / (near - far);
+  return m4([
+    f / aspect, 0, 0, 0,
+    0, f, 0, 0,
+    0, 0, r, -1,
+    0, 0, near * r, 0,
+  ]);
 }
 
 const frustumContains = (f: Fr, p: V3) => f.planes.every((pl) => distanceToPlane(pl, p) >= 0);

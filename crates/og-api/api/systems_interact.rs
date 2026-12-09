@@ -32,7 +32,21 @@ pub struct Interactable {
     pub disabled: bool,
 }
 
-/// Who interacts: each tick og.systems.interact looks from its og.Transform (a root entity's) plus `eye`, along its forward (+Z), for og.Interactable entities by og.play.candidates, focuses one by `rule`, and uses it on a press of `action` (og.input.consume) or once the action has been held on it for its holdTicks. While it carries an og.Grab it focuses nothing and the next press throws it.
+/// How an og.Interactor chooses its forward look direction.
+pub enum InteractAimMode {
+    /// Use the active 3D camera forward when available (else entity forward).
+    camera,
+    /// Use the entity's own local +Z forward.
+    entity,
+    /// Use the entity's 2D XY forward (+X rotated by Transform.quaternion).
+    xy,
+}
+
+/// An InteractAimMode field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = InteractAimMode)]
+pub struct InteractAimMode;
+
+/// Who interacts: each tick og.systems.interact looks from its og.Transform (a root entity's) plus `eye`, along its aim direction, for og.Interactable entities by og.play.candidates, focuses one by `rule`, and uses it on a press of `action` (og.input.consume) or once the action has been held on it for its holdTicks. While it carries an og.Grab it focuses nothing and the next press throws it.
 #[og::aliases(
     "interaction focus, player interact, use key, look at target, interaction prompt source, hold to interact"
 )]
@@ -56,6 +70,8 @@ pub struct Interactor {
     pub sightMask: u32,
     /// How it picks among the candidates.
     pub rule: InteractRule,
+    /// How it derives its forward look direction (camera, entity +Z, or 2D xy +X).
+    pub aimMode: InteractAimMode,
     /// Where it looks from, in its own frame.
     #[og::unit(m)]
     #[og::worldspace(none)]

@@ -2,10 +2,17 @@
 
 use super::*;
 
+/// A joint handle, either an impulse joint or a reduced-coordinate multibody articulation.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub(crate) enum TrackedHandle {
+    Impulse(rp::ImpulseJointHandle),
+    Multibody(rp::MultibodyJointHandle),
+}
+
 /// A joint as the last tick built it.
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct TrackedJoint {
-    handle: rp::ImpulseJointHandle,
+    handle: TrackedHandle,
     joint: Joint,
     first: rp::RigidBodyHandle,
     second: rp::RigidBodyHandle,
@@ -33,9 +40,21 @@ pub(crate) fn shift_joints(sim: &mut Sim, s: &og_ecs::Shift) {
             continue;
         }
         t.joint.other_anchor = s.moved(t.joint.other_anchor);
-        if let Some(j) = sim.world.impulse_joints.get_mut(t.handle, false) {
-            let a = j.data.local_anchor1();
-            j.data.set_local_anchor1(v(s.moved(unv(a))));
+        match t.handle {
+            TrackedHandle::Impulse(h) => {
+                if let Some(j) = sim.world.impulse_joints.get_mut(h, false) {
+                    let a = j.data.local_anchor1();
+                    j.data.set_local_anchor1(v(s.moved(unv(a))));
+                }
+            }
+            TrackedHandle::Multibody(h) => {
+                if let Some((mb, link_id)) = sim.world.multibody_joints.get_mut(h)
+                    && let Some(link) = mb.link_mut(link_id)
+                {
+                    let a = link.joint.data.local_anchor1();
+                    link.joint.data.set_local_anchor1(v(s.moved(unv(a))));
+                }
+            }
         }
     }
 }
@@ -117,23 +136,6 @@ fn check_finite(j: &Joint) -> Result<()> {
     Ok(())
 }
 
-/// The primary driven/limited axis of a hinge, slider or generic joint.
-fn free_axis(j: &Joint) -> rp::JointAxis {
-    match j.kind {
-        JOINT_PRISMATIC => rp::JointAxis::LinX,
-        JOINT_GENERIC => {
-            if j.lock_axes & LOCK_TRANSLATION_X == 0 {
-                rp::JointAxis::LinX
-            } else if j.lock_axes & LOCK_TRANSLATION_Y == 0 {
-                rp::JointAxis::LinY
-            } else {
-                rp::JointAxis::AngX
-            }
-        }
-        _ => rp::JointAxis::AngX,
-    }
-}
-
 fn motor_model(code: u32) -> rp::MotorModel {
     match code {
         MOTOR_MODEL_FORCE => rp::MotorModel::ForceBased,
@@ -141,54 +143,62 @@ fn motor_model(code: u32) -> rp::MotorModel {
     }
 }
 
+fn patch_axis(data: &mut rp::GenericJoint, axis: rp::JointAxis, j: &Joint) -> Result<()> {
+    if j.limits {
+        if j.min > j.max {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!("og.Joint.min {} is above max {}", j.min, j.max),
+            ));
+        }
+        data.set_limits(axis, [j.min, j.max]);
+    } else {
+        data.limit_axes.remove(rp::JointAxesMask::from(axis));
+        data.limits[axis as usize].impulse = 0.0;
+    }
+    match j.motor {
+        MOTOR_VELOCITY => {
+            data.set_motor_velocity(axis, j.motor_target, j.motor_stiffness.max(0.0));
+        }
+        MOTOR_POSITION => {
+            data.set_motor_position(
+                axis,
+                j.motor_target,
+                j.motor_stiffness.max(0.0),
+                j.motor_damping.max(0.0),
+            );
+        }
+        _ => {
+            data.motor_axes.remove(rp::JointAxesMask::from(axis));
+            data.motors[axis as usize].stiffness = 0.0;
+            data.motors[axis as usize].damping = 0.0;
+            data.motors[axis as usize].max_force = 0.0;
+            data.motors[axis as usize].impulse = 0.0;
+            return Ok(());
+        }
+    }
+    data.set_motor_model(axis, motor_model(j.motor_model));
+    data.set_motor_max_force(
+        axis,
+        if j.motor_max_force > 0.0 {
+            j.motor_max_force
+        } else {
+            f32::MAX
+        },
+    );
+    Ok(())
+}
+
 fn patch_joint(data: &mut rp::GenericJoint, j: &Joint) -> Result<()> {
     check_finite(j)?;
     data.set_contacts_enabled(j.collide);
     match j.kind {
-        JOINT_REVOLUTE | JOINT_PRISMATIC | JOINT_GENERIC => {
-            let axis = free_axis(j);
-            if j.limits {
-                if j.min > j.max {
-                    return Err(Error::new(
-                        ErrorKind::Invalid,
-                        format!("og.Joint.min {} is above max {}", j.min, j.max),
-                    ));
-                }
-                data.set_limits(axis, [j.min, j.max]);
-            } else {
-                data.limit_axes.remove(rp::JointAxesMask::from(axis));
-                data.limits[axis as usize].impulse = 0.0;
+        JOINT_REVOLUTE => patch_axis(data, rp::JointAxis::AngX, j)?,
+        JOINT_PRISMATIC => patch_axis(data, rp::JointAxis::LinX, j)?,
+        JOINT_GENERIC => {
+            for axis in super::super::generic_free_axes(j.lock_axes) {
+                patch_axis(data, axis, j)?;
             }
-            match j.motor {
-                MOTOR_VELOCITY => {
-                    data.set_motor_velocity(axis, j.motor_target, j.motor_stiffness.max(0.0));
-                }
-                MOTOR_POSITION => {
-                    data.set_motor_position(
-                        axis,
-                        j.motor_target,
-                        j.motor_stiffness.max(0.0),
-                        j.motor_damping.max(0.0),
-                    );
-                }
-                _ => {
-                    data.motor_axes.remove(rp::JointAxesMask::from(axis));
-                    data.motors[axis as usize].stiffness = 0.0;
-                    data.motors[axis as usize].damping = 0.0;
-                    data.motors[axis as usize].max_force = 0.0;
-                    data.motors[axis as usize].impulse = 0.0;
-                    return Ok(());
-                }
-            }
-            data.set_motor_model(axis, motor_model(j.motor_model));
-            data.set_motor_max_force(
-                axis,
-                if j.motor_max_force > 0.0 {
-                    j.motor_max_force
-                } else {
-                    f32::MAX
-                },
-            );
         }
         JOINT_BALL => {
             if j.limits {
@@ -203,6 +213,46 @@ fn patch_joint(data: &mut rp::GenericJoint, j: &Joint) -> Result<()> {
                 data.limit_axes.remove(rp::JointAxesMask::ANG_AXES);
                 for a in super::super::DIM..data.limits.len() {
                     data.limits[a].impulse = 0.0;
+                }
+            }
+            for &axis in super::super::ball_motor_axes() {
+                match j.motor {
+                    MOTOR_VELOCITY => {
+                        data.set_motor_velocity(axis, j.motor_target, j.motor_stiffness.max(0.0));
+                        data.set_motor_model(axis, motor_model(j.motor_model));
+                        data.set_motor_max_force(
+                            axis,
+                            if j.motor_max_force > 0.0 {
+                                j.motor_max_force
+                            } else {
+                                f32::MAX
+                            },
+                        );
+                    }
+                    MOTOR_POSITION => {
+                        data.set_motor_position(
+                            axis,
+                            j.motor_target,
+                            j.motor_stiffness.max(0.0),
+                            j.motor_damping.max(0.0),
+                        );
+                        data.set_motor_model(axis, motor_model(j.motor_model));
+                        data.set_motor_max_force(
+                            axis,
+                            if j.motor_max_force > 0.0 {
+                                j.motor_max_force
+                            } else {
+                                f32::MAX
+                            },
+                        );
+                    }
+                    _ => {
+                        data.motor_axes.remove(rp::JointAxesMask::from(axis));
+                        data.motors[axis as usize].stiffness = 0.0;
+                        data.motors[axis as usize].damping = 0.0;
+                        data.motors[axis as usize].max_force = 0.0;
+                        data.motors[axis as usize].impulse = 0.0;
+                    }
                 }
             }
         }
@@ -286,6 +336,17 @@ fn joint_data(j: &Joint, other: &rp::Pose, this: &rp::Pose) -> Result<rp::Generi
 /// structurally changed ones are built, motor, limit, collide, spring, rope
 /// and break-threshold changes update in place. `handles` maps a body's
 /// entity to its rapier body.
+fn remove_tracked(sim: &mut Sim, handle: TrackedHandle) {
+    match handle {
+        TrackedHandle::Impulse(h) => {
+            sim.world.impulse_joints.remove(h, true);
+        }
+        TrackedHandle::Multibody(h) => {
+            sim.world.multibody_joints.remove(h, true);
+        }
+    }
+}
+
 pub(crate) fn sync_joints(
     scene: &Scene,
     sim: &mut Sim,
@@ -300,7 +361,7 @@ pub(crate) fn sync_joints(
         .collect();
     for e in gone {
         if let Some(t) = sim.joints.remove(&e) {
-            sim.world.impulse_joints.remove(t.handle, true);
+            remove_tracked(sim, t.handle);
         }
     }
     for (e, j) in &scene.joints {
@@ -308,7 +369,7 @@ pub(crate) fn sync_joints(
         if j.broken {
             // Broken: it holds nothing until game code mends it.
             if let Some(t) = sim.joints.remove(&key) {
-                sim.world.impulse_joints.remove(t.handle, true);
+                remove_tracked(sim, t.handle);
             }
             continue;
         }
@@ -321,7 +382,7 @@ pub(crate) fn sync_joints(
         };
         let (Some(first), Some(second)) = (first, second) else {
             if let Some(t) = sim.joints.remove(&key) {
-                sim.world.impulse_joints.remove(t.handle, true);
+                remove_tracked(sim, t.handle);
             }
             continue;
         };
@@ -331,7 +392,10 @@ pub(crate) fn sync_joints(
                 format!("og.Joint of entity {e} joins a body to itself"),
             ));
         }
-        let alive = |t: &TrackedJoint, sim: &Sim| sim.world.impulse_joints.get(t.handle).is_some();
+        let alive = |t: &TrackedJoint, sim: &Sim| match t.handle {
+            TrackedHandle::Impulse(h) => sim.world.impulse_joints.get(h).is_some(),
+            TrackedHandle::Multibody(h) => sim.world.multibody_joints.get(h).is_some(),
+        };
         match sim.joints.get(&key) {
             Some(t)
                 if t.first == first
@@ -343,9 +407,21 @@ pub(crate) fn sync_joints(
                     let wake = physical(&t.joint) != physical(j);
                     let handle = t.handle;
                     if wake {
-                        if let Some(joint) = sim.world.impulse_joints.get_mut(handle, true) {
-                            patch_joint(&mut joint.data, j)
-                                .map_err(|err| err.context(format!("entity {e}")))?;
+                        match handle {
+                            TrackedHandle::Impulse(h) => {
+                                if let Some(joint) = sim.world.impulse_joints.get_mut(h, true) {
+                                    patch_joint(&mut joint.data, j)
+                                        .map_err(|err| err.context(format!("entity {e}")))?;
+                                }
+                            }
+                            TrackedHandle::Multibody(h) => {
+                                if let Some((mb, link_id)) = sim.world.multibody_joints.get_mut(h)
+                                    && let Some(link) = mb.link_mut(link_id)
+                                {
+                                    patch_joint(&mut link.joint.data, j)
+                                        .map_err(|err| err.context(format!("entity {e}")))?;
+                                }
+                            }
                         }
                     } else {
                         check_finite(j).map_err(|err| err.context(format!("entity {e}")))?;
@@ -355,7 +431,7 @@ pub(crate) fn sync_joints(
             }
             _ => {
                 if let Some(t) = sim.joints.remove(&key) {
-                    sim.world.impulse_joints.remove(t.handle, true);
+                    remove_tracked(sim, t.handle);
                 }
                 let (this, other) = (
                     *sim.world.bodies[first].position(),
@@ -364,7 +440,18 @@ pub(crate) fn sync_joints(
                 let data = joint_data(j, &other, &this)
                     .map_err(|err| err.context(format!("entity {e}")))?;
                 // Rapier's body 1 is the other body, body 2 this one.
-                let handle = sim.world.impulse_joints.insert(second, first, data, true);
+                let handle = if j.multibody {
+                    match sim.world.multibody_joints.insert(second, first, data, true) {
+                        Some(h) => TrackedHandle::Multibody(h),
+                        None => TrackedHandle::Impulse(
+                            sim.world.impulse_joints.insert(second, first, data, true),
+                        ),
+                    }
+                } else {
+                    TrackedHandle::Impulse(
+                        sim.world.impulse_joints.insert(second, first, data, true),
+                    )
+                };
                 sim.joints.insert(
                     key,
                     TrackedJoint {
@@ -399,7 +486,10 @@ pub(crate) fn break_joints(sim: &mut Sim, dt: f32, out: &mut StepOut) {
         if j.break_force <= 0.0 && j.break_torque <= 0.0 {
             continue;
         }
-        let Some(joint) = sim.world.impulse_joints.get(t.handle) else {
+        let TrackedHandle::Impulse(h) = t.handle else {
+            continue;
+        };
+        let Some(joint) = sim.world.impulse_joints.get(h) else {
             continue;
         };
         let (linear, angular) = super::super::joint_load(joint, &sim.world.bodies);
@@ -414,7 +504,7 @@ pub(crate) fn break_joints(sim: &mut Sim, dt: f32, out: &mut StepOut) {
         let Some(t) = sim.joints.remove(&e) else {
             continue;
         };
-        sim.world.impulse_joints.remove(t.handle, true);
+        remove_tracked(sim, t.handle);
         let j = Joint {
             broken: true,
             ..t.joint
@@ -434,12 +524,20 @@ pub(crate) fn break_joints(sim: &mut Sim, dt: f32, out: &mut StepOut) {
 /// anchors' distance.
 pub(crate) fn joint_values(sim: &Sim, out: &mut StepOut) {
     for (&e, t) in &sim.joints {
-        let Some(joint) = sim.world.impulse_joints.get(t.handle) else {
+        let data = match t.handle {
+            TrackedHandle::Impulse(h) => sim.world.impulse_joints.get(h).map(|j| j.data),
+            TrackedHandle::Multibody(h) => sim
+                .world
+                .multibody_joints
+                .get(h)
+                .and_then(|(mb, id)| mb.link(id).map(|l| l.joint.data)),
+        };
+        let Some(data) = data else {
             continue;
         };
         let (b1, b2) = (&sim.world.bodies[t.second], &sim.world.bodies[t.first]);
-        let f1 = *b1.position() * joint.data.local_frame1;
-        let f2 = *b2.position() * joint.data.local_frame2;
+        let f1 = *b1.position() * data.local_frame1;
+        let f2 = *b2.position() * data.local_frame2;
         let value = match t.joint.kind {
             JOINT_REVOLUTE => super::super::hinge_angle(&f1, &f2),
             JOINT_PRISMATIC => {
@@ -486,11 +584,19 @@ pub(crate) fn joint_records(
             .field("broken", Field::of(&t.joint.broken))
             .field("first", of(t.first))
             .field("second", of(t.second));
-        match w.impulse_joints.get(t.handle) {
-            Some(j) => r
-                .fields
-                .extend(super::super::sim::joint_fields(j, &w.bodies)),
-            None => r = r.field("missing", Field::of(&true)),
+        match t.handle {
+            TrackedHandle::Impulse(h) => match w.impulse_joints.get(h) {
+                Some(j) => r
+                    .fields
+                    .extend(super::super::sim::joint_fields(j, &w.bodies)),
+                None => r = r.field("missing", Field::of(&true)),
+            },
+            TrackedHandle::Multibody(h) => {
+                r = r.field("multibody", Field::of(&true));
+                if w.multibody_joints.get(h).is_none() {
+                    r = r.field("missing", Field::of(&true));
+                }
+            }
         }
         out.push(r);
     }

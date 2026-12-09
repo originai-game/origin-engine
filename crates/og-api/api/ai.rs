@@ -126,6 +126,26 @@ pub struct Perception {
     #[og::worldspace(world)]
     #[og::readonly]
     pub heardAt: Vector3,
+    /// Vertical view cone (deg); 0 uses horizontal `fov`.
+    #[og::min(0)]
+    #[og::max(360)]
+    #[og::unit(deg)]
+    #[og::tunable]
+    pub verticalFov: f32,
+    /// Stealth awareness buildup rate (1/s); 0 gives instant detection.
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::tunable]
+    pub awarenessRate: f32,
+    /// Hearing loudness multiplier through occluded walls (0..1; 1 ignores walls).
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub wallAttenuation: f32,
+    /// Current awareness of a spotted target, 0..1 (written by og.ai).
+    #[og::readonly]
+    pub awareness: f32,
     /// Seconds since it last heard something (written by og.ai; 1e6 before the first time).
     #[og::default(1000000)]
     #[og::unit(s)]
@@ -216,6 +236,18 @@ pub struct NoiseDesc {
     pub loudness: f32,
     /// Who makes it (0: nobody): that entity, and the agents it is under (og.Parent), do not hear it.
     pub source: Entity,
+    /// Optional game stimulus tag (0: untagged).
+    pub tag: u32,
+}
+
+/// Top entry of an agent's multi-target threat table.
+pub struct ThreatInfo {
+    /// Threatening entity.
+    pub entity: Entity,
+    /// Accumulated threat score.
+    pub threat: f32,
+    /// Last tick threat was added.
+    pub lastTick: u32,
 }
 
 /// What an agent is doing.
@@ -334,4 +366,68 @@ pub fn describe(
     /// The agent.
     entity: Entity,
 ) -> Option<AiDescription> {
+}
+
+/// Add threat for a target on an agent's multi-target threat table.
+pub fn threatAdd(
+    /// The world.
+    world: World,
+    /// The agent.
+    agent: Entity,
+    /// The target entity.
+    target: Entity,
+    /// Threat amount to add.
+    amount: f32,
+) -> Result<Void> {
+}
+
+/// Read the top threat on an agent's threat table, or null if empty.
+pub fn threatTop(
+    /// The world.
+    world: World,
+    /// The agent.
+    agent: Entity,
+) -> Option<ThreatInfo> {
+}
+
+/// Clear an agent's threat table.
+pub fn threatClear(
+    /// The world.
+    world: World,
+    /// The agent.
+    agent: Entity,
+) -> Result<Void> {
+}
+
+/// Write a key to a squad's shared blackboard (readable in behaviours as `squad.<key>`).
+pub fn squadSet(
+    /// The world.
+    world: World,
+    /// Squad/team id.
+    squad: u32,
+    /// Key name.
+    key: String,
+    /// Blackboard value (number, bool, text, {x,y,z}, or {entity}).
+    value: WireValue,
+) -> Result<Void> {
+}
+
+/// Read a key from a squad's shared blackboard.
+pub fn squadGet(
+    /// The world.
+    world: World,
+    /// Squad/team id.
+    squad: u32,
+    /// Key name.
+    key: String,
+) -> WireValue {
+}
+
+/// Clear all keys on a squad's shared blackboard.
+pub fn squadClear(
+    /// The world.
+    world: World,
+    /// Squad/team id.
+    squad: u32,
+) -> Result<Void> {
 }
