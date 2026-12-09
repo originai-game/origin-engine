@@ -64,6 +64,18 @@ pub(super) fn ensure_story(engine_id: u32, call: &str) -> Result<(), String> {
 pub fn og_story_say(world: u32, conversation: u32, desc: Option<&[u8]>) -> Result<u32, String> {
     let d: crate::host::wire::SayDesc = crate::host::wire::decode(desc, "desc")?;
     let cast = cast_of(&d.cast.to_json(), "SayDesc")?;
+    // Refused before og.Story is registered: a call that says nothing
+    // leaves the world as it was.
+    if d.text.is_empty() {
+        return Err("SayDesc.text: a line said needs its text".into());
+    }
+    let known = |rt: &mut Rt| {
+        let convs = rt.story.as_ref().map(|s| &s.convs);
+        convs.is_some_and(|c| c.contains_key(&conversation))
+    };
+    if conversation != 0 && !with(world, known) {
+        return Err(format!("no conversation {conversation}"));
+    }
     // A line in a shot: og.story's system moves the camera, so it is
     // granted the virtual cameras' records as a loaded dialogue's shot
     // grants them.

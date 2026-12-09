@@ -54,6 +54,11 @@ pub fn og_story_say_bark(
     if !entity.is_finite() || entity <= 0.0 {
         return Err("og.story.sayBark's entity is the entity that says it".into());
     }
+    // Refused before og.Story is registered: a call that says nothing
+    // leaves the world as it was.
+    if text.is_empty() {
+        return Err("og.story.sayBark needs the text the entity says".into());
+    }
     conversations::ensure_story(world, "og.story.sayBark")?;
     // Three seconds of ticks unless the game says how long.
     let ticks = match duration_ticks {
