@@ -167,6 +167,24 @@ impl WorldFacts {
         self.facts.get(&(0, key.to_owned()))
     }
 
+    /// Returns all visible facts for `scope` (global merged with entity overrides).
+    pub fn iter_scoped(&self, scope: u64) -> BTreeMap<&str, &FactValue> {
+        let mut out = BTreeMap::new();
+        for ((s, k), v) in &self.facts {
+            if *s == 0 {
+                out.insert(k.as_str(), v);
+            }
+        }
+        if scope != 0 {
+            for ((s, k), v) in &self.facts {
+                if *s == scope {
+                    out.insert(k.as_str(), v);
+                }
+            }
+        }
+        out
+    }
+
     pub fn add_rule(&mut self, rule: ResponseRule) {
         if let Some(existing) = self.rules.iter_mut().find(|r| r.id == rule.id) {
             *existing = rule;

@@ -57,7 +57,8 @@ pub(crate) fn withheld(world: u32) -> bool {
 }
 
 pub fn og_platform_result(world: u32, request: u32) -> Option<PlatformResult> {
-    if withheld(world) {
+    let committed = with(world, |p| p.committed_in_lockstep.contains(&request));
+    if !committed && withheld(world) {
         return None;
     }
     with(world, |p| {
@@ -65,15 +66,32 @@ pub fn og_platform_result(world: u32, request: u32) -> Option<PlatformResult> {
     })
 }
 
+pub fn og_platform_chunk_data(world: u32, request: u32, seq: u32) -> Option<WireValue> {
+    let committed = with(world, |p| p.committed_in_lockstep.contains(&request));
+    if !committed && withheld(world) {
+        return None;
+    }
+    with(world, |p| p.chunks.get(&(request, seq)).cloned())
+}
+
+pub fn og_platform_set_journal_enabled(world: u32, enabled: bool) {
+    with(world, |p| {
+        p.journal_enabled = enabled;
+        if !enabled {
+            p.journal.clear();
+        }
+    });
+}
+
+pub fn og_platform_commit_lockstep(world: u32, request: u32) {
+    with(world, |p| {
+        p.committed_in_lockstep.insert(request);
+    });
+}
+
 /// `og.platform.journal`: `[{ tick, kind, request, value }]`, oldest first.
 pub fn og_platform_journal(world: u32) -> Vec<PlatformHanded> {
-    #[cfg(not(feature = "publish"))]
-    return with(world, |p| p.journal.clone());
-    #[cfg(feature = "publish")]
-    {
-        let _ = world;
-        Vec::new()
-    }
+    with(world, |p| p.journal.clone())
 }
 
 pub fn og_platform_info(world: u32) -> PlatformInfo {

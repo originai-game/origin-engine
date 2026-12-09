@@ -119,6 +119,80 @@ pub(crate) fn skeletons(
     entities
 }
 
+/// The entities' og.LipSync, read for this frame. A mouth whose entity lost
+/// the component is forgotten with it.
+pub(crate) fn lip_syncs(world: &World, layout: Option<&Layout>, fx: &mut FxState) {
+    use crate::host::codec::{Rec, Slot};
+    fx.lipsync_configs.clear();
+    let Some(layout) = layout else {
+        fx.lipsync_smoothed.clear();
+        return;
+    };
+    let source = Slot::of(layout, "source");
+    let morphs = ["jawMorph", "ooMorph", "eeMorph"].map(|k| Slot::of(layout, k));
+    let gain = Slot::of(layout, "gain");
+    let smoothing = Slot::of(layout, "smoothing");
+    let mesh = Slot::of(layout, "mesh");
+    for (e, v) in crate::present::extract::column_rows(world, layout).iter() {
+        let morph = |i: usize| v.uint(&morphs[i]).map_or(u32::MAX, |m| m as u32);
+        fx.lipsync_configs.insert(
+            e,
+            og_audio::LipSync {
+                source: v.uint(&source).unwrap_or(0),
+                jaw_morph: morph(0),
+                oo_morph: morph(1),
+                ee_morph: morph(2),
+                gain: v.num(&gain).map_or(1.0, |x| x as f32),
+                smoothing: v.num(&smoothing).map_or(0.0, |x| x as f32),
+                mesh: v.int(&mesh).map_or(-1, |x| x as i32),
+            },
+        );
+    }
+    let FxState {
+        lipsync_configs,
+        lipsync_smoothed,
+        ..
+    } = fx;
+    lipsync_smoothed.retain(|e, _| lipsync_configs.contains_key(e));
+}
+
+/// The mouth of `entity` this frame: its og.LipSync's morph targets and the
+/// weights the mixer's meter of its voice gives them, eased from the last
+/// frame's. `None` without an og.LipSync. Read from the mixer and kept in
+/// `fx`: nothing here reaches the world.
+fn lip_weights(
+    fx: &mut FxState,
+    engine: u32,
+    entity: u64,
+) -> Option<(og_audio::LipSync, [f32; 3])> {
+    let ls = *fx.lipsync_configs.get(&entity)?;
+    let source = if ls.source == 0 { entity } else { ls.source };
+    let heard = og_audio::link(engine)
+        .map(|l| l.viseme_for_entity(source))
+        .unwrap_or_default();
+    let keep = if ls.smoothing.is_finite() {
+        ls.smoothing.clamp(0.0, 0.99)
+    } else {
+        0.0
+    };
+    let gain = if ls.gain.is_finite() {
+        ls.gain.max(0.0)
+    } else {
+        1.0
+    };
+    let mut now = fx
+        .lipsync_smoothed
+        .get(&entity)
+        .copied()
+        .unwrap_or([0.0; 3]);
+    for (w, target) in now.iter_mut().zip([heard.jaw, heard.oo, heard.ee]) {
+        let target = (target * gain).clamp(0.0, 1.0);
+        *w = (*w * keep + target * (1.0 - keep)).clamp(0.0, 1.0);
+    }
+    fx.lipsync_smoothed.insert(entity, now);
+    Some((ls, now))
+}
+
 /// One og.Model's own look and shadow flags, carried by each of its
 /// instances: its tint and flash, `castShadow` and `receiveShadow`.
 #[derive(Clone, Copy, Debug)]
@@ -149,6 +223,7 @@ pub(crate) fn posed_model(
     keys: &mut Vec<(u64, u32)>,
 ) -> bool {
     let physics = rs.draw.physics.clone();
+    let engine = rs.draw.engine;
     let RenderState {
         scene,
         fx,
@@ -233,6 +308,7 @@ pub(crate) fn posed_model(
         out.skin,
     );
     scene.objects.joint_palettes.push(JointPalette { matrices });
+    let lips = lip_weights(fx, engine, entity);
     let meshes = fx
         .skins
         .get(&info.id)
@@ -262,6 +338,21 @@ pub(crate) fn posed_model(
                 {
                     let n = inst.morph_weights.len().min(out.weights.len());
                     inst.morph_weights[..n].copy_from_slice(&out.weights[..n]);
+                }
+                // og.LipSync: the mouth on top of the pose's weights, on the
+                // instance only.
+                if inst.deformed.is_none()
+                    && let Some((ls, weights)) = lips
+                    && (ls.mesh < 0 || info.prim_mesh.get(p).copied() == Some(ls.mesh as u32))
+                {
+                    for (target, w) in [ls.jaw_morph, ls.oo_morph, ls.ee_morph]
+                        .into_iter()
+                        .zip(weights)
+                    {
+                        if let Some(slot) = inst.morph_weights.get_mut(target as usize) {
+                            *slot = (*slot + w).clamp(0.0, 1.0);
+                        }
+                    }
                 }
                 scene.objects.skinned_instances.push(inst);
             }

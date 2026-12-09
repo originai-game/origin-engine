@@ -29,6 +29,8 @@ mod conversations;
 mod load;
 mod quests;
 mod system;
+#[cfg(test)]
+mod tests;
 mod variables;
 
 pub use barks::*;
@@ -80,6 +82,24 @@ pub(crate) struct Rt {
 const BRAIN: &str = crate::present::feel::vcam::BRAIN;
 const VCAM: &str = crate::present::feel::vcam::VCAM;
 
+/// The records a line stages its speaker with: a voice at the speaker
+/// (og.Transform, og.Parent), its face (og.Skeleton, og.Blendshapes) and
+/// its look at whom it speaks to (og.LookAt). og.story is granted the ones
+/// its world already has and registers none: a world without them keeps
+/// its types and its hash.
+const TRANSFORM: &str = "og.Transform";
+const PARENT: &str = "og.Parent";
+const SKELETON: &str = "og.Skeleton";
+const BLENDSHAPES: &str = "og.Blendshapes";
+const LOOK_AT: &str = "og.LookAt";
+const STAGING: [&str; 5] = [TRANSFORM, PARENT, SKELETON, BLENDSHAPES, LOOK_AT];
+
+/// A world read of og.play's facts (`fact.alarm`, `self.fact.mood`): the
+/// fact's key, for a path that is one.
+fn fact_key(path: &str) -> Option<&str> {
+    path.strip_prefix("fact.")
+}
+
 /// Whether a loaded dialogue shows any line in a shot.
 fn uses_shots(lib: &Library) -> bool {
     lib.dialogues.values().any(|d| {
@@ -99,6 +119,20 @@ pub(crate) type ModuleState = Arc<Mutex<Rt>>;
 
 fn lock(m: &Mutex<Rt>) -> std::sync::MutexGuard<'_, Rt> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn active_quest_ids(eng: &crate::engine::Engine) -> Vec<String> {
+    let rt = lock(&eng.modules.story);
+    rt.story
+        .as_ref()
+        .map(|s| {
+            s.quests
+                .iter()
+                .filter(|q| q.status == "active")
+                .map(|q| q.id.clone())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn with<T>(engine: u32, f: impl FnOnce(&mut Rt) -> T) -> T {
@@ -152,7 +186,8 @@ impl StateBlock for StoryBlock {
     /// is a record on it: a bark being said (`bark`), a bark asked for
     /// (`barkRequest`, by index), an ambient barker (`ambient`), a bark's
     /// cooldown for it (`barkLast`, keyed by the bark), a bark's voice
-    /// (`voice`), a queued bark event (`event`, by index). A conversation's
+    /// (`voice`), the face a line holds on it (`face`), a queued bark event
+    /// (`event`, by index). A conversation's
     /// cast, a quest's marker, the camera solo and a conversation's voice
     /// player are entities in their global fields.
     fn form(&self, bytes: &[u8]) -> og_core::Result<og_core::block_form::BlockForm> {
@@ -228,7 +263,7 @@ fn story_form(s: Story) -> og_core::Result<og_core::block_form::BlockForm> {
                     "args": args(&h.args), "voice": h.voice, "expression": h.expression,
                     "shot": h.shot, "seq": h.seq, "seen": h.seen, "chosen": h.chosen,
                     "chosenArgs": args(&h.chosen_args), "voiceTicks": h.voice_ticks,
-                    "voiceStart": h.voice_start,
+                    "voiceStart": h.voice_start, "rawText": h.raw_text,
                 })
             })
             .collect();
@@ -341,8 +376,13 @@ fn story_form(s: Story) -> og_core::Result<og_core::block_form::BlockForm> {
                 .field("until", Field::of(&b.until))
                 .field("priority", Field::of(&b.priority))
                 .field("voiceTicks", Field::of(&b.voice_ticks))
-                .field("voiceStart", Field::of(&b.voice_start)),
+                .field("voiceStart", Field::of(&b.voice_start))
+                .field("rawText", Field::of(&b.raw_text)),
         );
+    }
+    for (&e, expression) in &s.faces {
+        out.entities
+            .push(Record::new(e, "face").field("expression", Field::of(expression)));
     }
     let mut asked: BTreeMap<u64, usize> = BTreeMap::new();
     for q in &s.bark_requests {
@@ -459,7 +499,7 @@ fn needs(engine_id: u32) -> Result<Vec<String>, String> {
     let st = eng.state.borrow();
     for v in reads.iter().filter(|v| v.contains('.')) {
         let path = v.strip_prefix("self.").unwrap_or(v);
-        if path.starts_with("event.") || path.starts_with("og.Time.") {
+        if path.starts_with("event.") || path.starts_with("og.Time.") || fact_key(path).is_some() {
             continue;
         }
         let rec = record_of(&st.layouts, path).ok_or_else(|| {
@@ -480,17 +520,27 @@ fn needs(engine_id: u32) -> Result<Vec<String>, String> {
     Ok(out.into_iter().collect())
 }
 
-/// Grants og.story's system what the loaded stories read; inside a system
-/// (`world` None) only what it already has, else refused naming the fix.
+/// Grants og.story's system what the loaded stories read, and the staging
+/// records its world has; inside a system (`world` None) only what it
+/// already has, else refused naming the fix.
 fn grant(engine_id: u32, world: Option<&mut World>) -> Result<(), String> {
     let want = needs(engine_id)?;
-    let missing: Vec<String> = with(engine_id, |rt| {
-        want.iter()
-            .filter(|n| !rt.granted.contains(*n))
-            .cloned()
+    let staged: Vec<&str> = world.as_deref().map_or_else(Vec::new, |w| {
+        STAGING
+            .into_iter()
+            .filter(|n| w.id_by_name(n).is_ok())
             .collect()
     });
-    if missing.is_empty() {
+    let (missing, staged): (Vec<String>, Vec<String>) = with(engine_id, |rt| {
+        let new = |n: &&String| !rt.granted.contains(*n);
+        let staged: Vec<String> = staged
+            .iter()
+            .map(|n| n.to_string())
+            .filter(|n| !rt.granted.contains(n) && !want.contains(n))
+            .collect();
+        (want.iter().filter(new).cloned().collect(), staged)
+    });
+    if missing.is_empty() && staged.is_empty() {
         return Ok(());
     }
     let Some(world) = world else {
@@ -506,11 +556,12 @@ fn grant(engine_id: u32, world: Option<&mut World>) -> Result<(), String> {
             crate::engine::lazy::ensure(&eng, world, n)?;
         }
     }
-    let names: Vec<&str> = missing.iter().map(String::as_str).collect();
+    let granted: Vec<String> = missing.into_iter().chain(staged).collect();
+    let names: Vec<&str> = granted.iter().map(String::as_str).collect();
     world
         .grant(SYSTEM, &names)
         .map_err(|e| e.reason().to_string())?;
-    with(engine_id, |rt| rt.granted.extend(missing));
+    with(engine_id, |rt| rt.granted.extend(granted));
     Ok(())
 }
 
@@ -810,7 +861,19 @@ fn rich_line(engine_id: u32, key: &str, args: &Value) -> (String, Vec<TextSpan>)
     (markup.text, spans)
 }
 
-// ── barks ───────────────────────────────────────────────────────────────
+/// A shown line's text: its own words as they are (a line the game said
+/// itself), else its key in the active locale.
+fn line_text(
+    engine_id: u32,
+    key: &str,
+    args: &Value,
+    raw: Option<&str>,
+) -> (String, Vec<TextSpan>) {
+    match raw {
+        Some(text) => (text.to_string(), Vec::new()),
+        None => rich_line(engine_id, key, args),
+    }
+}
 
 /// `dump_story`: the whole story as the probe writes it.
 pub(crate) fn dump(engine_id: u32) -> Value {
@@ -830,7 +893,7 @@ pub(crate) fn dump(engine_id: u32) -> Value {
                 "conversation": id, "dialogue": c.dialogue, "node": c.node, "step": c.pc,
                 "wait": match c.wait { Wait::Line => "line", Wait::Choices => "choices", Wait::Held => "held", Wait::Ended => "ended" },
                 "line": l.map(|l| json!({ "seq": l.seq, "key": l.key, "args": args_json(&l.args), "voice": l.voice,
-                    "voiceLeft": l.voice_left(s.tick), "seen": l.seen })),
+                    "voiceLeft": l.voice_left(s.tick), "seen": l.seen, "text": l.raw_text })),
                 "locals": c.locals.iter().map(|(k, v)| (k.clone(), val_json(v))).collect::<Map<_, _>>(),
                 "cast": c.cast, "visited": c.visited, "lines": c.history.len(),
                 "timer": c.timer.map(|(l, t)| json!({ "ticksLeft": l, "ticksTotal": t })),
@@ -846,6 +909,7 @@ pub(crate) fn dump(engine_id: u32) -> Value {
         let barks: Vec<Value> = s.barks.iter().map(|(e, b)| json!({
             "entity": e, "dialogue": b.dialogue, "bark": b.bark, "key": b.key, "seq": b.seq,
             "priority": b.priority, "ticksLeft": b.until.saturating_sub(s.tick), "voiceLeft": b.voice_left(s.tick),
+            "text": b.raw_text,
         })).collect();
         let cooldowns: Vec<Value> = s
             .bark_last_by
@@ -868,6 +932,7 @@ pub(crate) fn dump(engine_id: u32) -> Value {
             "barkCooldowns": cooldowns,
             "barkOnce": s.bark_once,
             "voices": s.voices.iter().map(|(k, (seq, e))| json!({ "for": k, "seq": seq, "entity": e })).collect::<Vec<_>>(),
+            "faces": s.faces.iter().map(|(e, x)| json!({ "entity": e, "expression": x })).collect::<Vec<_>>(),
             "voiceClips": rt.voices,
             "granted": rt.granted,
             "rng": { "seed": s.rng.seed(), "state": s.rng.save() },

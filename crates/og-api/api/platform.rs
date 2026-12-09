@@ -33,6 +33,17 @@ pub struct PlatformAnswered {
     pub ok: bool,
 }
 
+/// A streaming chunk arrived for an in-flight platform call (e.g. `mind.complete` token streaming). Read its payload with `og.platform.chunkData(world, request, seq)`.
+#[og::event]
+pub struct PlatformChunk {
+    /// The call's request number.
+    pub request: u32,
+    /// Zero-based sequence number of this chunk.
+    pub seq: u32,
+    /// True on the final chunk of the stream.
+    pub done: bool,
+}
+
 /// A write to the store.
 #[og::desc]
 pub struct StoreSetDesc {
@@ -1006,4 +1017,33 @@ pub fn roomMessage(
     /// og.RoomMessage.message.
     message: u32,
 ) -> Option<RoomMessageData> {
+}
+
+/// Read the payload of a streaming chunk announced by `og.PlatformChunk`.
+pub fn chunkData(
+    /// The world.
+    world: World,
+    /// The call's request number.
+    request: u32,
+    /// The chunk's sequence number.
+    seq: u32,
+) -> Option<WireValue> {
+}
+
+/// Enable or disable bounded replay journaling of host platform inputs (default on in dev, opt-in in publish builds; bounded to 4096 entries).
+pub fn setJournalEnabled(
+    /// The world.
+    world: World,
+    /// Whether host platform inputs are recorded in `og.platform.journal`.
+    enabled: bool,
+) {
+}
+
+/// Mark a platform request's answer/chunks as committed through lockstep replication so simulation systems may read it in a lockstep session.
+pub fn commitLockstep(
+    /// The world.
+    world: World,
+    /// The request number whose answer was committed across all lockstep peers.
+    request: u32,
+) {
 }

@@ -14,6 +14,7 @@ pub(crate) mod forces;
 pub(crate) mod forms;
 pub(crate) mod garment;
 pub(crate) mod i18n;
+pub(crate) mod mind;
 pub(crate) mod modules;
 pub(crate) mod motion;
 pub(crate) mod nav;
@@ -72,6 +73,10 @@ pub mod exports {
         fonts_pending, og_i18n_format_compact, og_i18n_format_currency, og_i18n_format_date,
         og_i18n_format_duration, og_i18n_format_number, og_i18n_format_time, og_i18n_has,
         og_i18n_load, og_i18n_locale, og_i18n_set_locale, og_i18n_t,
+    };
+    pub use super::mind::{
+        og_mind_context, og_mind_dispatch_action, og_mind_forget, og_mind_recall, og_mind_remember,
+        og_mind_request,
     };
     pub use super::modules::{
         og_physics_mass_properties, og_physics_overlap, og_physics_overlap_point,
@@ -143,9 +148,9 @@ pub mod exports {
         og_story_advance, og_story_ambient, og_story_bark, og_story_barks, og_story_choose,
         og_story_complete_quest, og_story_conversations, og_story_fail_quest, og_story_get,
         og_story_graph, og_story_history, og_story_load, og_story_mark, og_story_mark_seen,
-        og_story_progress, og_story_quest, og_story_quests, og_story_reset, og_story_set,
-        og_story_set_saliency, og_story_set_stage, og_story_start, og_story_start_quest,
-        og_story_stop, og_story_track, og_story_view,
+        og_story_progress, og_story_quest, og_story_quests, og_story_reset, og_story_respond,
+        og_story_say, og_story_say_bark, og_story_set, og_story_set_saliency, og_story_set_stage,
+        og_story_start, og_story_start_quest, og_story_stop, og_story_track, og_story_view,
     };
     pub use super::table::{
         og_table_get, og_table_load, og_table_missing, og_table_name, og_table_replace,

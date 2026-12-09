@@ -71,6 +71,9 @@ publish = ["og-probe/publish", "og-render/publish", "og-core/publish", "og-api/p
 # (world/data.rs, og-net's sha384). On the web the engine Worker's fetch
 # checks it, so the wasm takes none.
 fetch = ["og-net/http"]
+# og.audio.micStart's default input device (og-audio's cpal). Without it a
+# host has no microphone: the wasm and a headless build take no cpal.
+audio-device = ["og-audio/device"]
 
 [dev-dependencies]
 # tests/vfx.rs cooks a small project with its effects.

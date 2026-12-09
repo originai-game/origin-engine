@@ -88,6 +88,9 @@ pub struct Shown {
     pub voice_ticks: u32,
     /// The tick its voice started (set by the runtime when it plays it).
     pub voice_start: Option<u32>,
+    /// The line's own words, for one said without a dialogue
+    /// ([`Story::say_dynamic`]): shown as they are, where `key` is empty.
+    pub raw_text: Option<String>,
 }
 
 impl Shown {
@@ -151,6 +154,31 @@ pub struct Conv {
     pub hold: String,
     /// The node it is in was let go from its hold.
     pub released: bool,
+}
+
+/// The node a conversation without a dialogue is in.
+pub const DYNAMIC_NODE: &str = "dynamic";
+
+impl Conv {
+    /// A conversation of lines the game says itself ([`Story::say_dynamic`]):
+    /// it has no dialogue, so no nodes, choices or continuation.
+    pub fn is_dynamic(&self) -> bool {
+        self.dialogue.is_empty()
+    }
+}
+
+/// A line the game says itself.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Say {
+    pub speaker: String,
+    pub text: String,
+    pub expression: String,
+    /// A voice clip's asset path (empty: none) and its length in ticks.
+    pub voice: String,
+    pub voice_ticks: u32,
+    pub shot: String,
+    /// Speaker ids to entities, added to the conversation's cast.
+    pub cast: BTreeMap<String, u64>,
 }
 
 /// A quest's state.
@@ -244,6 +272,9 @@ pub struct Story {
     /// found (handed back when no line has a shot) and the one it wrote,
     /// as entity bits (the runtime's).
     pub camera: Option<(u64, u64)>,
+    /// The expression the story put on each speaker's face (the runtime's):
+    /// taken off again when its line moves on.
+    pub faces: BTreeMap<u64, String>,
     /// The tick the og.story system last ran (not saved: it is the world's).
     pub tick: u32,
     /// Warnings not yet logged (not saved).
@@ -276,6 +307,7 @@ impl Story {
             bark_once: BTreeSet::new(),
             voices: BTreeMap::new(),
             camera: None,
+            faces: BTreeMap::new(),
             tick: 0,
             warnings: Vec::new(),
         }
@@ -322,6 +354,9 @@ impl Story {
             bark_once,
             voices,
             camera,
+            // Kept: the runtime takes each face off at its next run, when no
+            // line asks for it any more.
+            faces: _,
             tick: _,
             warnings: _,
         } = self;
@@ -471,6 +506,79 @@ impl Story {
         Ok(id)
     }
 
+    /// Shows a line the game wrote itself (a generated reply): in a new
+    /// conversation without a dialogue (`conv` 0), or as the next line of
+    /// one. Such a conversation has no choices; `advance` ends it.
+    pub fn say_dynamic(&mut self, conv: u32, line: Say) -> Result<u32, String> {
+        if line.text.is_empty() {
+            return Err("a line said needs its text".into());
+        }
+        let id = if conv == 0 {
+            let id = self.next_conv;
+            self.next_conv = self.next_conv.wrapping_add(1).max(1);
+            self.convs.insert(
+                id,
+                Conv {
+                    dialogue: String::new(),
+                    node: DYNAMIC_NODE.to_string(),
+                    pc: 0,
+                    wait: Wait::Line,
+                    locals: BTreeMap::new(),
+                    cast: BTreeMap::new(),
+                    visited: BTreeSet::new(),
+                    history: Vec::new(),
+                    timer: None,
+                    last_roll: None,
+                    stack: Vec::new(),
+                    active_nodes: Vec::new(),
+                    choice_values: BTreeMap::new(),
+                    hold: String::new(),
+                    released: false,
+                },
+            );
+            id
+        } else {
+            match self.convs.get(&conv) {
+                None => return Err(format!("no conversation {conv}")),
+                Some(c) if !c.is_dynamic() => {
+                    return Err(format!(
+                        "conversation {conv} runs the dialogue '{}': a line is said in a conversation og.story.say started",
+                        c.dialogue
+                    ));
+                }
+                Some(c) if c.wait == Wait::Ended => {
+                    return Err("the conversation has ended".into());
+                }
+                Some(_) => conv,
+            }
+        };
+        self.seq = self.seq.wrapping_add(1);
+        let seq = self.seq;
+        let c = self.convs.get_mut(&id).expect("found or made above");
+        c.cast.extend(line.cast);
+        c.pc = c.history.len() as u32;
+        c.history.push(Shown {
+            node: DYNAMIC_NODE.to_string(),
+            line_id: format!("say{seq}"),
+            step: c.pc,
+            speaker: line.speaker,
+            key: String::new(),
+            args: Vec::new(),
+            voice: line.voice,
+            expression: line.expression,
+            shot: line.shot,
+            seq,
+            seen: false,
+            chosen: None,
+            chosen_args: Vec::new(),
+            voice_ticks: line.voice_ticks,
+            voice_start: None,
+            raw_text: Some(line.text),
+        });
+        self.events.push(Event::Line { conv: id, seq });
+        Ok(id)
+    }
+
     /// Repositions an active conversation to `node`, clearing its call stack
     /// and choice state and honouring its `hold` header.
     pub fn jump_to(&mut self, lib: &Library, id: u32, node: &str) -> Result<(), String> {
@@ -500,6 +608,17 @@ impl Story {
 
     /// Moves a conversation past its line.
     pub fn advance(&mut self, lib: &Library, id: u32) -> Result<(), String> {
+        match self.convs.get(&id) {
+            Some(c) if c.is_dynamic() && c.wait == Wait::Ended => {
+                return Err("the conversation has ended".into());
+            }
+            // Nothing follows a line said: the conversation is over.
+            Some(c) if c.is_dynamic() => {
+                self.end(id);
+                return Ok(());
+            }
+            _ => {}
+        }
         let d = self.resolve(lib, id)?;
         let c = self.convs.get_mut(&id).unwrap();
         match c.wait {
@@ -683,6 +802,11 @@ impl Story {
             .convs
             .get(&id)
             .ok_or_else(|| format!("no conversation {id}"))?;
+        if c.is_dynamic() {
+            return Err(format!(
+                "conversation {id} has no dialogue (og.story.say started it): it has no nodes or choices"
+            ));
+        }
         let Some(d) = lib.dialogues.get(&c.dialogue).cloned() else {
             return Err(format!(
                 "conversation {id}'s dialogue '{}' is not loaded",
@@ -1055,6 +1179,7 @@ impl Story {
             chosen_args: Vec::new(),
             voice_ticks: lib.voice_ticks.get(&l.voice).copied().unwrap_or(0),
             voice_start: None,
+            raw_text: None,
         };
         let c = self.convs.get_mut(&id).unwrap();
         c.pc = pc as u32;

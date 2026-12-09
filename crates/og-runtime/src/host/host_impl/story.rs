@@ -18,6 +18,37 @@ macro_rules! __og_host_bindings_story {
                     desc.as_deref(),
                 ))
             }
+            fn og_story_say(
+                &self,
+                world: u32,
+                conversation: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_story_say(
+                    world,
+                    conversation,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_story_say_bark(
+                &self,
+                world: u32,
+                entity: f64,
+                text: String,
+                duration_ticks: Option<u32>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_story_say_bark(
+                    world,
+                    entity,
+                    text,
+                    duration_ticks,
+                ))
+            }
+            fn og_story_respond(&self, world: u32, speaker: f64, concept: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_story_respond(
+                    world, speaker, concept,
+                ))
+            }
             fn og_story_barks(&self, world: u32) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::og_story_barks(world))
             }

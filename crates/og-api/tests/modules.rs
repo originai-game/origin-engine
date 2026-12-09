@@ -164,6 +164,7 @@ fn physics_audio_animation_and_input_records_have_the_idl_layouts() {
     check::<og_physics::Buoyancy>(&mut failures);
     check::<og_physics::Fluid2D>(&mut failures);
     check::<og_physics::Fluid3D>(&mut failures);
+    check::<og_physics::LocalFrame>(&mut failures);
     check::<og_audio::AudioSource>(&mut failures);
     check::<og_audio::AudioListener>(&mut failures);
     check::<og_audio::Audio>(&mut failures);
@@ -173,6 +174,7 @@ fn physics_audio_animation_and_input_records_have_the_idl_layouts() {
     check::<og_audio::AudioBusNode>(&mut failures);
     check::<og_audio::AudioSnapshot>(&mut failures);
     check::<og_audio::AudioEvent>(&mut failures);
+    check::<og_audio::LipSync>(&mut failures);
     check::<og_anim::Transform>(&mut failures);
     check::<og_anim::Skeleton>(&mut failures);
     check::<og_anim::AnimationPlayer>(&mut failures);
@@ -185,6 +187,7 @@ fn physics_audio_animation_and_input_records_have_the_idl_layouts() {
     check::<og_anim::Hang>(&mut failures);
     check::<og_anim::SpringBone>(&mut failures);
     check::<og_anim::SpringCollider>(&mut failures);
+    check::<og_anim::MotionWarp>(&mut failures);
     check::<og_anim::AnimationEvent>(&mut failures);
     check::<og_anim::Flipbook>(&mut failures);
     check::<og_anim::FlipbookEvent>(&mut failures);

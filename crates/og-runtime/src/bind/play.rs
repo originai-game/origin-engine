@@ -189,6 +189,11 @@ fn ensure_block_on_world(world: &mut World, module: &ModuleState) -> og_core::Re
     Ok(())
 }
 
+/// og.play's state block on `world`, for a restore of a save that holds it.
+pub(crate) fn add_block(eng: &Engine, world: &mut World) {
+    let _ = ensure_block_on_world(world, &eng.modules.play);
+}
+
 fn ensure_block(eng: &Engine, world_id: u32) {
     if eng.modules.play.attached.load(Ordering::Acquire) {
         return;
@@ -1508,4 +1513,52 @@ pub fn og_play_rule_match(world: u32, scope: f64, concept: String) -> Option<wir
                 specificity: r.criteria.len() as u32,
             })
     })
+}
+
+// ── cross-module read helpers (for og.mind & og.story) ───────────────────────
+
+pub(crate) fn entity_tags(eng: &Engine, entity: u64) -> Vec<String> {
+    lock(&eng.modules.play.state).tags.list(entity)
+}
+
+pub(crate) fn has_tag(eng: &Engine, entity: u64, tag: &str) -> bool {
+    lock(&eng.modules.play.state).tags.has(entity, tag)
+}
+
+pub(crate) fn entity_attributes(eng: &Engine, entity: u64) -> Vec<(String, f32)> {
+    lock(&eng.modules.play.state).attrs.entity_values(entity)
+}
+
+pub(crate) fn world_facts_snapshot(eng: &Engine, scope: u64) -> Vec<(String, WireValue)> {
+    lock(&eng.modules.play.state)
+        .facts
+        .iter_scoped(scope)
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), fact_to_wire(v)))
+        .collect()
+}
+
+pub(crate) fn get_fact_for_story(eng: &Engine, scope: u64, key: &str) -> Option<og_story::Val> {
+    lock(&eng.modules.play.state)
+        .facts
+        .get_scoped(scope, key)
+        .map(|v| match v {
+            FactValue::Bool(b) => og_story::Val::Bool(*b),
+            FactValue::Num(n) => og_story::Val::Num(*n),
+            FactValue::Text(s) => og_story::Val::Str(s.clone()),
+            FactValue::Entity(e) => og_story::Val::Num(*e as f64),
+            FactValue::Vec3(v) => og_story::Val::Str(format!("{},{},{}", v.x, v.y, v.z)),
+        })
+}
+
+pub(crate) fn match_rule_response(eng: &Engine, scope: u64, concept: &str) -> Option<String> {
+    lock(&eng.modules.play.state)
+        .facts
+        .match_rule(scope, concept)
+        .map(|r| r.response.clone())
+}
+
+pub(crate) fn smart_object_available(eng: &Engine, target: u64, actor: u64, tag: &str) -> bool {
+    let st = lock(&eng.modules.play.state);
+    st.smart.is_available_for(target, actor, tag, &st.tags)
 }

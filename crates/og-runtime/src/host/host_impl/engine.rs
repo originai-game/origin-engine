@@ -149,6 +149,9 @@ macro_rules! __og_host_bindings_engine {
             fn og_platform_answer(&self, engine: u32, request: u32, answer: Self::Bytes) -> bool {
                 $crate::og_platform_answer(engine, request, &answer)
             }
+            fn og_platform_chunk(&self, engine: u32, request: u32, chunk: Self::Bytes) -> bool {
+                $crate::og_platform_chunk(engine, request, &chunk)
+            }
             fn og_platform_notify(&self, engine: u32, notice: Self::Bytes) -> bool {
                 $crate::og_platform_notify(engine, &notice)
             }

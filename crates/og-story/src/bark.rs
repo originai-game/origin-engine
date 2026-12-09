@@ -50,7 +50,13 @@ pub struct Said {
     pub priority: i32,
     pub voice_ticks: u32,
     pub voice_start: Option<u32>,
+    /// The bark's own words, for one said without a dialogue
+    /// ([`Story::say_bark_dynamic`]): shown as they are, where `key` is empty.
+    pub raw_text: Option<String>,
 }
+
+/// The bark id of a line an entity says without a dialogue.
+pub const DYNAMIC_BARK: &str = "dynamic";
 
 impl Said {
     /// Ticks of its voice left at `now` (as [`crate::Shown::voice_left`]).
@@ -95,6 +101,49 @@ impl Story {
             entity,
             topic: topic.to_string(),
             dialogue: dialogue.to_string(),
+        });
+        Ok(())
+    }
+
+    /// Makes `entity` say `text` now, for `duration` ticks (a generated
+    /// line, outside any dialogue): it replaces what the entity was saying,
+    /// and a bark of a higher priority than 0 interrupts it as any other.
+    pub fn say_bark_dynamic(
+        &mut self,
+        entity: u64,
+        text: &str,
+        duration: u32,
+    ) -> Result<(), String> {
+        if entity == 0 {
+            return Err("a bark needs the entity that says it".into());
+        }
+        if text.is_empty() {
+            return Err("a bark said needs its text".into());
+        }
+        self.seq = self.seq.wrapping_add(1);
+        self.barks.insert(
+            entity,
+            Said {
+                dialogue: String::new(),
+                bark: DYNAMIC_BARK.to_string(),
+                key: String::new(),
+                args: Vec::new(),
+                speaker: String::new(),
+                voice: String::new(),
+                seq: self.seq,
+                start: self.tick,
+                until: self.tick.saturating_add(duration.max(1)),
+                priority: 0,
+                voice_ticks: 0,
+                voice_start: None,
+                raw_text: Some(text.to_string()),
+            },
+        );
+        self.events.push(Event::Bark {
+            entity,
+            bark: DYNAMIC_BARK.to_string(),
+            key: String::new(),
+            seq: self.seq,
         });
         Ok(())
     }
@@ -270,6 +319,7 @@ impl Story {
                 priority: b.priority,
                 voice_ticks: lib.voice_ticks.get(&l.voice).copied().unwrap_or(0),
                 voice_start: None,
+                raw_text: None,
             },
         );
         self.events.push(Event::Bark {

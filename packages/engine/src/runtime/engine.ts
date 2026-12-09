@@ -398,6 +398,7 @@ export class Engine {
         return engine.world.tick;
       },
       answer: (request: number, answer: PlatformAnswer) => void engine.answerPlatform(request, answer),
+      chunk: (request: number, seq: number, data: unknown, done?: boolean) => void engine.chunkPlatform(request, seq, data, done),
       notify: (notice: PlatformNotice) => void engine.notifyPlatform(notice),
       pause: () => void engine.probe.pause(),
       resume: () => void engine.probe.resume(),
@@ -443,6 +444,11 @@ export class Engine {
     // An answer that carries no time (a Player before the time ask, the local platform) gets the host clock's.
     const timed = typeof answer.time === "number" ? { ...answer, clock: "player" } : { ...answer, time: this.#clock.now() };
     return abi().og_platform_answer(this.id, request, encodeWire(timed));
+  }
+
+  /** Deliver one streaming chunk for an open platform call; applied at the start of the next tick. */
+  chunkPlatform(request: number, seq: number, data: unknown, done = false): boolean {
+    return abi().og_platform_chunk(this.id, request, encodeWire({ seq, data, done }));
   }
 
   /** Answer one server call; applied at the start of the next tick. */

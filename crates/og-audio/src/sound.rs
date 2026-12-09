@@ -24,6 +24,7 @@ use crate::{opus, qoa};
 use og_core::IdMap;
 use og_core::{Error, ErrorKind, Handle, Pool, Result};
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 /// Samples per channel in a full QOA frame.
@@ -54,6 +55,16 @@ enum Storage {
         bytes: Vec<u8>,
         blocks: Vec<(usize, usize)>,
     },
+    /// Live lock-free PCM stream (`rtrb` SPSC ring) for streaming TTS / voice.
+    Stream(Arc<StreamBuffer>),
+}
+
+/// Lock-free consumer half of a live PCM stream, claimed once by its voice's [`Reader`].
+pub(crate) struct StreamBuffer {
+    consumer: Mutex<Option<rtrb::Consumer<f32>>>,
+    finished: AtomicBool,
+    pushed_frames: AtomicU64,
+    channels: usize,
 }
 
 /// What a decoder beside the tick decodes for one block of a sound.
@@ -244,7 +255,20 @@ impl SoundData {
             Storage::Qoa { .. } | Storage::Opus { .. } => {
                 self.cache.as_ref().is_some_and(|c| !c.pinned)
             }
-            Storage::Chunked(_) => true,
+            Storage::Chunked(_) | Storage::Stream(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Whether this sound is a live lock-free `rtrb` PCM stream.
+    pub fn is_live_stream(&self) -> bool {
+        matches!(self.storage, Storage::Stream(_))
+    }
+
+    /// Whether a live stream has been marked finished by its producer.
+    pub fn stream_finished(&self) -> bool {
+        match &self.storage {
+            Storage::Stream(s) => s.finished.load(Ordering::Acquire),
             _ => false,
         }
     }
@@ -314,7 +338,7 @@ impl SoundData {
             Storage::Resident(s) => s.len() * 2,
             Storage::Qoa { qoa, .. } => qoa.len(),
             Storage::Opus { bytes, .. } => bytes.len(),
-            Storage::Silent(_) => 0,
+            Storage::Silent(_) | Storage::Stream(_) => 0,
             Storage::Chunked(c) => c
                 .slots
                 .read()
@@ -603,10 +627,15 @@ fn invalid(id: &str, reason: impl std::fmt::Display) -> Error {
     Error::new(ErrorKind::Invalid, format!("sound '{id}': {reason}"))
 }
 
+/// A live PCM stream's producer half and the buffer its mixer voice reads.
+type LiveStream = (rtrb::Producer<f32>, Arc<StreamBuffer>);
+
 struct Bank {
     pool: Pool<Arc<SoundData>>,
     resident_seconds: f64,
     decoding: Arc<Decoding>,
+    /// Active live PCM streams (`create_stream` / `push_stream`), by handle.
+    streams: Mutex<IdMap<u64, LiveStream>>,
 }
 
 impl Drop for Bank {
@@ -652,6 +681,7 @@ impl SoundBank {
                 pool: Pool::new(),
                 resident_seconds: seconds.max(0.0),
                 decoding: Arc::new(Decoding::default()),
+                streams: Mutex::new(IdMap::new()),
             })),
         }
     }
@@ -1189,13 +1219,148 @@ impl SoundBank {
 
     /// (sample rate, frames) of a handle: what the tick side needs.
     pub fn info(&self, handle: u64) -> Option<(u32, u64)> {
-        self.get(handle).map(|s| (s.sample_rate, s.frames))
+        self.get(handle).map(|s| {
+            let frames = match &s.storage {
+                Storage::Stream(buf) => {
+                    if buf.finished.load(Ordering::Acquire) {
+                        buf.pushed_frames.load(Ordering::Acquire).max(1)
+                    } else {
+                        u64::MAX / 2
+                    }
+                }
+                _ => s.frames,
+            };
+            (s.sample_rate, frames)
+        })
     }
 
     /// Drops a sound; voices playing it keep their reference until they end.
     pub fn remove(&self, handle: u64) -> bool {
         let mut bank = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        bank.streams
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&handle);
         bank.pool.remove(Handle::from_bits(handle)).is_ok()
+    }
+
+    /// Creates a live lock-free `rtrb` PCM stream sound (1 or 2 channels, interleaved f32).
+    pub fn create_stream(
+        &self,
+        id: impl Into<String>,
+        sample_rate: u32,
+        channels: usize,
+        capacity_frames: usize,
+    ) -> Result<u64> {
+        let id = id.into();
+        if sample_rate == 0 || !(1..=2).contains(&channels) {
+            return Err(invalid(
+                &id,
+                format!(
+                    "stream requires sample_rate > 0 and 1..=2 channels, got {sample_rate} Hz x{channels}"
+                ),
+            ));
+        }
+        let cap = capacity_frames.max(256) * channels;
+        let (prod, cons) = rtrb::RingBuffer::<f32>::new(cap);
+        let buf = Arc::new(StreamBuffer {
+            consumer: Mutex::new(Some(cons)),
+            finished: AtomicBool::new(false),
+            pushed_frames: AtomicU64::new(0),
+            channels,
+        });
+        // Eagerly initialize the OS mutex primitive on the main thread so
+        // `try_lock()` in `Reader::with_rt` performs 0 heap allocations on macOS.
+        drop(buf.consumer.try_lock());
+        let sound = Arc::new(SoundData {
+            id,
+            sample_rate,
+            channels,
+            frames: u64::MAX / 2,
+            storage: Storage::Stream(buf.clone()),
+            cache: None,
+        });
+        let mut bank = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        let handle = bank.pool.insert(sound).to_bits();
+        bank.streams
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(handle, (prod, buf));
+        Ok(handle)
+    }
+
+    /// Pushes interleaved `f32` PCM samples into a live stream without blocking.
+    /// Returns the number of samples accepted into the ring buffer: whole
+    /// frames, as many as the ring has room for.
+    pub fn push_stream(&self, handle: u64, samples: &[f32]) -> Result<usize> {
+        let bank = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        let mut streams = bank.streams.lock().unwrap_or_else(|e| e.into_inner());
+        let Some((prod, buf)) = streams.get_mut(&handle) else {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!("stream {handle} is not open"),
+            ));
+        };
+        if buf.finished.load(Ordering::Acquire) {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!("stream {handle} is already finished"),
+            ));
+        }
+        // Whole frames only: half a stereo frame would swap the channels of
+        // everything pushed after it.
+        let ch = buf.channels.max(1);
+        let frames = (samples.len() / ch).min(prod.slots() / ch);
+        let written = frames * ch;
+        for &s in &samples[..written] {
+            let s = if s.is_finite() {
+                s.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
+            if prod.push(s).is_err() {
+                break;
+            }
+        }
+        if frames > 0 {
+            buf.pushed_frames
+                .fetch_add(frames as u64, Ordering::Release);
+        }
+        Ok(written)
+    }
+
+    /// Marks a live stream complete so its voice finishes once buffered samples drain.
+    pub fn finish_stream(&self, handle: u64) -> Result<()> {
+        let bank = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, buf)) = bank
+            .streams
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&handle)
+        {
+            buf.finished.store(true, Ordering::Release);
+            return Ok(());
+        }
+        if let Ok(s) = bank.pool.get(Handle::from_bits(handle))
+            && let Storage::Stream(buf) = &s.storage
+        {
+            buf.finished.store(true, Ordering::Release);
+            return Ok(());
+        }
+        Err(Error::new(
+            ErrorKind::Invalid,
+            format!("stream {handle} not found"),
+        ))
+    }
+
+    /// Whether `handle` refers to a live PCM stream sound.
+    pub fn is_live_stream(&self, handle: u64) -> bool {
+        self.get(handle).is_some_and(|s| s.is_live_stream())
+    }
+
+    /// Whether a live PCM stream has finished producing samples.
+    pub fn is_stream_finished(&self, handle: u64) -> bool {
+        self.get(handle).is_some_and(|s| s.stream_finished())
     }
 
     pub fn len(&self) -> usize {
@@ -1230,6 +1395,12 @@ pub(crate) struct Reader {
     /// never perform synchronous decode or `ChunkLoader` I/O and instead push
     /// a non-blocking request onto the RT decode producer.
     rt_mode: bool,
+    /// Wait-free `rtrb` consumer owned directly by this voice for `Storage::Stream`.
+    stream_cons: Option<rtrb::Consumer<f32>>,
+    stream_prev: (f32, f32),
+    stream_next: (f32, f32),
+    stream_have_next: bool,
+    stream_frac: f64,
 }
 
 /// Borrowed non-blocking decode producer passed into [`Reader`] during RT renders.
@@ -1242,6 +1413,10 @@ const SCALE: f32 = 1.0 / 32768.0;
 
 impl Reader {
     pub fn with_rt(data: Arc<SoundData>, rt_mode: bool) -> Reader {
+        let stream_cons = match &data.storage {
+            Storage::Stream(buf) => buf.consumer.try_lock().ok().and_then(|mut g| g.take()),
+            _ => None,
+        };
         Reader {
             block: data.block_len(),
             data,
@@ -1250,7 +1425,73 @@ impl Reader {
             held: [None, None],
             hot: (0, 0, 0),
             rt_mode,
+            stream_cons,
+            stream_prev: (0.0, 0.0),
+            stream_next: (0.0, 0.0),
+            stream_have_next: false,
+            stream_frac: 0.0,
         }
+    }
+
+    #[inline]
+    pub(crate) fn is_live_stream(&self) -> bool {
+        self.data.is_live_stream()
+    }
+
+    #[inline]
+    pub(crate) fn stream_is_done(&self) -> bool {
+        if !self.data.stream_finished() {
+            return false;
+        }
+        let ch = self.data.channels.max(1);
+        self.stream_cons.as_ref().is_none_or(|c| c.slots() < ch) && !self.stream_have_next
+    }
+
+    #[inline]
+    fn pop_raw_stream_frame(&mut self) -> Option<(f32, f32)> {
+        let ch = self.data.channels;
+        let cons = self.stream_cons.as_mut()?;
+        if ch == 1 {
+            let s = cons.pop().ok()?;
+            Some((s, s))
+        } else if cons.slots() >= ch {
+            let l = cons.pop().ok()?;
+            let r = cons.pop().ok()?;
+            Some((l, r))
+        } else {
+            None
+        }
+    }
+
+    /// Pulls the next resampled stereo frame from a live `rtrb` PCM stream
+    /// (wait-free, zero allocations, zero locks).
+    #[inline]
+    pub(crate) fn next_stream_frame(&mut self, step: f64) -> (f32, f32) {
+        if !self.stream_have_next {
+            if let Some(f) = self.pop_raw_stream_frame() {
+                self.stream_next = f;
+                self.stream_have_next = true;
+            } else {
+                return (0.0, 0.0);
+            }
+        }
+        let t = self.stream_frac as f32;
+        let out = (
+            self.stream_prev.0 + (self.stream_next.0 - self.stream_prev.0) * t,
+            self.stream_prev.1 + (self.stream_next.1 - self.stream_prev.1) * t,
+        );
+        self.stream_frac += step;
+        while self.stream_frac >= 1.0 {
+            self.stream_frac -= 1.0;
+            self.stream_prev = self.stream_next;
+            if let Some(f) = self.pop_raw_stream_frame() {
+                self.stream_next = f;
+            } else {
+                self.stream_have_next = false;
+                break;
+            }
+        }
+        out
     }
 
     /// Frame `i` as (left, right); past the end is silence.
@@ -1268,6 +1509,7 @@ impl Reader {
         }
         let (buf, at): (&[i16], usize) = match &self.data.storage {
             Storage::Resident(s) => (s, i as usize * ch),
+            Storage::Stream(_) => return (0.0, 0.0),
             Storage::Silent(cell) => match cell.get() {
                 Some(real) => {
                     self.block = real.block_len();

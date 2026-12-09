@@ -145,3 +145,104 @@ fn reset_clears_ambient_voices_and_camera() {
     assert!(story.voices.is_empty(), "reset() must clear active voices");
     assert_eq!(story.camera, None, "reset() must clear camera solo state");
 }
+
+#[test]
+fn a_line_said_shows_its_own_words_and_advance_ends_it() {
+    let lib = Library::default();
+    let mut story = Story::new(Rng::new(7));
+    let mut cast = BTreeMap::new();
+    cast.insert("smith".to_string(), 42u64);
+    let conv = story
+        .say_dynamic(
+            0,
+            Say {
+                speaker: "smith".into(),
+                text: "The forge is cold today.".into(),
+                expression: "frown".into(),
+                cast,
+                ..Say::default()
+            },
+        )
+        .unwrap();
+    let c = &story.convs[&conv];
+    assert!(c.is_dynamic());
+    assert_eq!(c.wait, Wait::Line);
+    assert_eq!(c.cast["smith"], 42);
+    let first = c.history.last().unwrap().clone();
+    assert_eq!(first.raw_text.as_deref(), Some("The forge is cold today."));
+    assert!(first.key.is_empty());
+    assert_eq!(
+        story.events,
+        vec![Event::Line {
+            conv,
+            seq: first.seq
+        }]
+    );
+
+    // A second line in the same conversation is its current one.
+    assert_eq!(
+        story.say_dynamic(
+            conv,
+            Say {
+                speaker: "smith".into(),
+                text: "Come back tomorrow.".into(),
+                ..Say::default()
+            },
+        ),
+        Ok(conv)
+    );
+    let c = &story.convs[&conv];
+    assert_eq!(c.history.len(), 2);
+    assert!(c.history[1].seq > first.seq);
+
+    // It has no choices, and nothing follows its line.
+    assert!(story.choose(&lib, conv, 0).is_err());
+    story.events.clear();
+    story.advance(&lib, conv).unwrap();
+    assert_eq!(story.convs[&conv].wait, Wait::Ended);
+    assert_eq!(story.events, vec![Event::Ended { conv }]);
+    assert!(story.advance(&lib, conv).is_err());
+    let late = Say {
+        text: "late".into(),
+        ..Say::default()
+    };
+    assert!(story.say_dynamic(conv, late).is_err());
+    assert!(story.say_dynamic(0, Say::default()).is_err());
+}
+
+#[test]
+fn a_line_said_a_bark_said_and_a_face_survive_a_save() {
+    let mut story = Story::new(Rng::new(3));
+    story.tick = 10;
+    let conv = story
+        .say_dynamic(
+            0,
+            Say {
+                speaker: "guard".into(),
+                text: "Halt! Who goes there?".into(),
+                voice: "voice/halt".into(),
+                voice_ticks: 90,
+                shot: "guard".into(),
+                ..Say::default()
+            },
+        )
+        .unwrap();
+    story.say_bark_dynamic(9, "Nice weather.", 120).unwrap();
+    story.faces.insert(9, "smile".into());
+    let said = &story.barks[&9];
+    assert_eq!(said.raw_text.as_deref(), Some("Nice weather."));
+    assert_eq!((said.start, said.until), (10, 130));
+    assert!(story.say_bark_dynamic(0, "x", 1).is_err());
+    assert!(story.say_bark_dynamic(9, "", 1).is_err());
+
+    let mut bytes = Vec::new();
+    story.save(&mut bytes);
+    let back = Story::load(&bytes).unwrap();
+    assert_eq!(back.convs[&conv].history, story.convs[&conv].history);
+    assert_eq!(back.barks, story.barks);
+    assert_eq!(back.faces, story.faces);
+    assert_eq!(back.events, story.events);
+    let mut again = Vec::new();
+    back.save(&mut again);
+    assert_eq!(again, bytes, "equal state, equal bytes");
+}

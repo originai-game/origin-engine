@@ -226,6 +226,17 @@ macro_rules! __og_host_bindings_platform {
                     world, message,
                 ))
             }
+            fn og_platform_chunk_data(&self, world: u32, request: u32, seq: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_platform_chunk_data(
+                    world, request, seq,
+                ))
+            }
+            fn og_platform_set_journal_enabled(&self, world: u32, enabled: bool) {
+                $crate::og_platform_set_journal_enabled(world, enabled)
+            }
+            fn og_platform_commit_lockstep(&self, world: u32, request: u32) {
+                $crate::og_platform_commit_lockstep(world, request)
+            }
         }
 
         impl $crate::host_impl::api::SharedApi for $host {

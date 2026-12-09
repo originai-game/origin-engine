@@ -56,6 +56,7 @@ pub(crate) struct FxLayouts {
     pub effect_mesh: Option<Layout>,
     pub vfx: Option<Layout>,
     pub skeleton: Option<Layout>,
+    pub lip_sync: Option<Layout>,
     pub crowd: Option<Layout>,
     pub stylise: Option<Layout>,
     pub material_style: Option<Layout>,
@@ -84,6 +85,7 @@ impl FxLayouts {
             effect_mesh: get("og.EffectMesh"),
             vfx: get(crate::bind::vfx::COMPONENT),
             skeleton: get("og.Skeleton"),
+            lip_sync: get("og.LipSync"),
             crowd: get("og.CrowdAnimation"),
             stylise: get("og.Stylise"),
             material_style: get("og.MaterialStyle"),
@@ -232,6 +234,11 @@ pub(crate) struct FxState {
     /// The extracted Skeleton asset per entity, and any current draw issue.
     pub pose_sources: IdMap<u64, u64>,
     pub pose_issues: IdMap<u64, Value>,
+    /// Each entity's og.LipSync as this frame read it, and the mouth weights
+    /// (jaw, oo, ee) the last frame drew: the presentation's own, never
+    /// written to the world (`models::lip_weights`).
+    pub lipsync_configs: IdMap<u64, og_audio::LipSync>,
+    pub lipsync_smoothed: IdMap<u64, [f32; 3]>,
     /// Looks and palettes (`crate::present::look`).
     pub look: crate::present::look::LookState,
     /// The 3D profile's unauthored GI, only while no look or GI resource

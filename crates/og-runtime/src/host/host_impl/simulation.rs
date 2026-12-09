@@ -467,6 +467,69 @@ macro_rules! __og_host_bindings_simulation {
             }
         }
 
+        impl $crate::host_impl::api::MindApi for $host {
+            fn og_mind_remember(
+                &self,
+                world: u32,
+                entity: f64,
+                tag: String,
+                text: String,
+                importance: f64,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_mind_remember(
+                    world,
+                    entity,
+                    tag,
+                    text,
+                    importance as f32,
+                ))
+            }
+            fn og_mind_recall(&self, world: u32, entity: f64, limit: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_mind_recall(world, entity, limit))
+            }
+            fn og_mind_forget(&self, world: u32, entity: f64) {
+                $crate::og_mind_forget(world, entity)
+            }
+            fn og_mind_context(
+                &self,
+                world: u32,
+                entity: f64,
+                radius: f64,
+                max_memories: u32,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_mind_context(
+                    world,
+                    entity,
+                    radius as f32,
+                    max_memories,
+                ))
+            }
+            fn og_mind_request(
+                &self,
+                world: u32,
+                entity: f64,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_mind_request(
+                    world,
+                    entity,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_mind_dispatch_action(
+                &self,
+                world: u32,
+                entity: f64,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_mind_dispatch_action(
+                    world,
+                    entity,
+                    desc.as_deref(),
+                ))
+            }
+        }
+
         impl $crate::host_impl::api::DestructionApi for $host {
             fn og_destruction_damage(
                 &self,

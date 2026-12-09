@@ -12,6 +12,10 @@ function makeMockAbi() {
       calls.push({ fn: "og_platform_answer", engine, request, value: decodeWire(answer) });
       return true;
     },
+    og_platform_chunk(engine, request, chunk) {
+      calls.push({ fn: "og_platform_chunk", engine, request, value: decodeWire(chunk) });
+      return true;
+    },
     og_platform_notify(engine, notice) {
       calls.push({ fn: "og_platform_notify", engine, value: decodeWire(notice) });
       return true;
@@ -35,10 +39,11 @@ function makeMockAbi() {
   return { abi, calls };
 }
 
-test("replay routes all 7 og.platform.journal kinds explicitly and gates answers on asked requests", () => {
+test("replay routes all 8 og.platform.journal kinds explicitly and gates answers/chunks on asked requests", () => {
   expect([...JOURNAL_KINDS]).toEqual([
     "host",
     "answer",
+    "chunk",
     "notice",
     "shared",
     "server_host",
@@ -49,6 +54,7 @@ test("replay routes all 7 og.platform.journal kinds explicitly and gates answers
   const entries: PlatformHanded[] = [
     { tick: 0, kind: "host", request: 0, value: { host: "local", capabilities: ["store.get"] } },
     { tick: 0, kind: "server_host", request: 0, value: { host: "http", connected: true, player: "p1", name: "P1" } },
+    { tick: 1, kind: "chunk", request: 10, value: { seq: 0, data: { delta: "hi" }, done: true } },
     { tick: 1, kind: "answer", request: 10, value: { ok: true, data: { value: new Uint8Array([1, 2]) } } },
     { tick: 1, kind: "notice", request: 0, value: { kind: "host", data: { n: 1 } } },
     { tick: 2, kind: "shared", request: 0, value: { type: "message", bytes: new Uint8Array([9, 8]) } },
@@ -65,26 +71,29 @@ test("replay routes all 7 og.platform.journal kinds explicitly and gates answers
   platform.poll!(pLink(0));
   expect(calls.map((c) => c.fn)).toEqual(["og_platform_set_host", "og_server_set_host"]);
 
-  // Tick 1 before platform request 10 is asked: answer must wait (and notice behind it waits in order).
+  // Tick 1 before platform request 10 is asked: chunk and answer must wait (and notice behind them waits in order).
   platform.poll!(pLink(1));
   expect(calls.length).toBe(2);
 
-  // Request 10 is issued -> answer and notice deliver cleanly.
+  // Request 10 is issued -> chunk, answer and notice deliver cleanly.
   platform.handle([{ request: 10, method: "store.get", args: { key: "x" }, tick: 1 }], () => {});
   platform.poll!(pLink(1));
   expect(calls.map((c) => c.fn)).toEqual([
     "og_platform_set_host",
     "og_server_set_host",
+    "og_platform_chunk",
     "og_platform_answer",
     "og_platform_notify",
   ]);
   expect(calls[2]!.request).toBe(10);
+  expect(calls[3]!.request).toBe(10);
 
   // Tick 2 before server request 20 is asked: shared delivers, server_answer waits.
   platform.poll!(pLink(2));
   expect(calls.map((c) => c.fn)).toEqual([
     "og_platform_set_host",
     "og_server_set_host",
+    "og_platform_chunk",
     "og_platform_answer",
     "og_platform_notify",
     "og_shared_deliver",

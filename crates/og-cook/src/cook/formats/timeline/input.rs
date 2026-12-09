@@ -624,6 +624,7 @@ fn bus(bus: Option<input::Bus>, default: u32) -> u32 {
         Some(input::Bus::Music) => 1,
         Some(input::Bus::Sfx) => 2,
         Some(input::Bus::Ui) => 3,
+        Some(input::Bus::Voice) => 4,
         None => default,
     }
 }

@@ -549,6 +549,16 @@ const LIFECYCLE: &[LifecycleMember] = &[
         "Answer one platform call with an OGWire PlatformHostAnswer, applied at the start of the next tick (og.platform sends PlatformAnswered). False for an unknown, one-way or answered request, or a malformed answer.",
     ),
     (
+        "og_platform_chunk",
+        &[
+            ("engine", "u32", "number"),
+            ("request", "u32", "number"),
+            ("chunk", "Self::Bytes", "Uint8Array"),
+        ],
+        "bool",
+        "Deliver one streaming chunk `{ seq, data, done }` for an open platform call, applied at the start of the next tick (og.platform sends PlatformChunk).",
+    ),
+    (
         "og_platform_set_host",
         &[
             ("engine", "u32", "number"),

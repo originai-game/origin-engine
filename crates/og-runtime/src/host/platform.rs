@@ -58,6 +58,15 @@ pub struct PlatformAnswered {
     pub ok: bool,
 }
 
+/// `og.PlatformChunk`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
+#[reflect(name = "og.PlatformChunk")]
+pub struct PlatformChunk {
+    pub request: u32,
+    pub seq: u32,
+    pub done: bool,
+}
+
 /// The most calls kept in the log (the oldest answered ones go first).
 const MAX_LOG: usize = 512;
 /// The most calls waiting for an answer: a call past it is refused, so
@@ -65,10 +74,12 @@ const MAX_LOG: usize = 512;
 const MAX_PENDING: usize = 256;
 /// The largest stored value, encoded.
 const MAX_VALUE: usize = 64 * 1024;
-/// The largest answer a host may give, encoded: a stored value or a
-/// leaderboard page with room to spare. A longer one answers its call
-/// with a `too_large` error.
-const MAX_ANSWER: usize = 4 * MAX_VALUE;
+/// The largest answer or streaming chunk a host may give, encoded (1 MiB).
+const MAX_ANSWER: usize = 1024 * 1024;
+/// Bounded cap on replay journal entries (dev default-on, publish opt-in).
+const MAX_JOURNAL: usize = 4096;
+/// Bounded cap on stored streaming chunks across in-flight/recent requests.
+const MAX_CHUNKS: usize = 512;
 
 const RETRYABLE: &[&str] = &[
     "offline",
@@ -83,13 +94,16 @@ const RETRYABLE: &[&str] = &[
 pub const NOTICE: &str = "og.PlatformNotice";
 /// og.PlatformAnswered's name.
 const ANSWERED: &str = "og.PlatformAnswered";
+/// og.PlatformChunk's name.
+const CHUNK: &str = "og.PlatformChunk";
 /// The notices kept for og.platform.notice.
 const KEEP_NOTICES: usize = 256;
-/// Whether `event` is og.platform's own: an answer or a notice, which a
+/// Whether `event` is og.platform's own: an answer, chunk or notice, which a
 /// system that writes shared state in a lockstep session never hears
 /// ([`withheld`]).
 pub(crate) fn is_platform_event(event: &str) -> bool {
     event == ANSWERED
+        || event == CHUNK
         || event == NOTICE
         || event == crate::host::server::ANSWERED
         || event == crate::host::server::NOTICE
@@ -99,6 +113,7 @@ pub(crate) fn is_platform_event(event: &str) -> bool {
 pub(crate) const JOURNAL_KINDS: &[&str] = &[
     "host",
     "answer",
+    "chunk",
     "notice",
     "shared",
     "server_host",
@@ -195,11 +210,20 @@ enum SlotOp {
     Load { meta_only: bool },
 }
 
-#[derive(Default)]
+/// One streaming chunk handed by the host (`og_platform_chunk`).
+pub(super) struct IncomingChunk {
+    pub(super) request: u32,
+    pub(super) seq: u32,
+    pub(super) data: WireValue,
+    pub(super) done: bool,
+}
+
 pub(crate) struct Platform {
     next: u32,
     outbox: Vec<u32>,
     inbox: Vec<(u32, Answer)>,
+    chunks_in: Vec<IncomingChunk>,
+    chunks: BTreeMap<(u32, u32), WireValue>,
     log: IdMap<u32, Record>,
     host: Option<String>,
     capabilities: Vec<String>,
@@ -217,10 +241,38 @@ pub(crate) struct Platform {
     /// Applied notices by number (the last [`KEEP_NOTICES`]).
     notices: BTreeMap<u32, Notice>,
     next_notice: u32,
+    /// Requests whose answers/chunks were explicitly committed across lockstep peers.
+    committed_in_lockstep: BTreeSet<u32>,
+    /// Whether bounded replay journaling is active (default on in dev, opt-in in publish).
+    journal_enabled: bool,
     /// og.platform.journal: what the host handed, with the tick it was
-    /// handed at (none in a publish build).
-    #[cfg(not(feature = "publish"))]
+    /// handed at (bounded to [`MAX_JOURNAL`]).
     journal: Vec<PlatformHanded>,
+}
+
+impl Default for Platform {
+    fn default() -> Self {
+        Self {
+            next: 0,
+            outbox: Vec::new(),
+            inbox: Vec::new(),
+            chunks_in: Vec::new(),
+            chunks: BTreeMap::new(),
+            log: IdMap::new(),
+            host: None,
+            capabilities: Vec::new(),
+            clock: None,
+            base: None,
+            slots: IdMap::new(),
+            sub: IdMap::new(),
+            notices_in: Vec::new(),
+            notices: BTreeMap::new(),
+            next_notice: 0,
+            committed_in_lockstep: BTreeSet::new(),
+            journal_enabled: !cfg!(feature = "publish"),
+            journal: Vec::new(),
+        }
+    }
 }
 
 impl Platform {
@@ -230,15 +282,18 @@ impl Platform {
             JOURNAL_KINDS.contains(&kind),
             "unknown og.platform.journal kind '{kind}'"
         );
-        #[cfg(not(feature = "publish"))]
+        if !self.journal_enabled {
+            return;
+        }
+        if self.journal.len() >= MAX_JOURNAL {
+            self.journal.remove(0);
+        }
         self.journal.push(PlatformHanded {
             tick: tick as f64,
             kind: kind.into(),
             request,
             value: value.clone(),
         });
-        #[cfg(feature = "publish")]
-        let _ = (tick, kind, request, value);
     }
 }
 
@@ -333,7 +388,7 @@ fn issue(
     Ok(id)
 }
 
-fn request(world: u32, method: &str, args: WireValue) -> Result<u32, String> {
+pub(crate) fn request(world: u32, method: &str, args: WireValue) -> Result<u32, String> {
     call(world, method, args, false)
 }
 
@@ -542,6 +597,49 @@ mod tests {
         );
 
         og_engine_destroy(engine);
+    }
+
+    #[test]
+    fn a_streamed_call_hands_its_chunks_in_order_and_journals_them() {
+        let engine = make_engine();
+        let req = request(engine, "mind.complete", wobj([])).unwrap();
+        assert_eq!(og_platform_take(engine).len(), 1);
+        let chunk = |seq: u32, text: &str, done: bool| {
+            encode_value(&wobj([
+                ("seq", WireValue::Number(f64::from(seq))),
+                ("data", WireValue::String(text.into())),
+                ("done", WireValue::Bool(done)),
+            ]))
+        };
+        assert!(og_platform_chunk(engine, req, &chunk(0, "Hel", false)));
+        assert!(og_platform_chunk(engine, req, &chunk(1, "lo", true)));
+        // No call is open under that number: refused.
+        assert!(!og_platform_chunk(engine, req + 7, &chunk(0, "x", true)));
+        // A chunk is the tick's: nothing to read before the next one begins.
+        assert_eq!(og_platform_chunk_data(engine, req, 0), None);
+        assert!(og_engine_advance(engine, 1).ok);
+        assert_eq!(
+            og_platform_chunk_data(engine, req, 0),
+            Some(WireValue::String("Hel".into()))
+        );
+        assert_eq!(
+            og_platform_chunk_data(engine, req, 1),
+            Some(WireValue::String("lo".into()))
+        );
+        assert_eq!(og_platform_chunk_data(engine, req, 2), None);
+        // Committing a request for the session's peers leaves it readable.
+        og_platform_commit_lockstep(engine, req);
+        assert!(og_platform_chunk_data(engine, req, 1).is_some());
+
+        let chunks: Vec<_> = og_platform_journal(engine)
+            .into_iter()
+            .filter(|e| e.kind == "chunk")
+            .collect();
+        assert_eq!(chunks.len(), 2);
+        assert!(chunks.iter().all(|e| e.request == req));
+        // The journal is the game's to turn off: it then holds nothing.
+        og_platform_set_journal_enabled(engine, false);
+        assert!(og_platform_journal(engine).is_empty());
     }
 
     #[test]

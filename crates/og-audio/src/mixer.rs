@@ -43,7 +43,7 @@ use crate::command::{Command, FLAG_PRESENTATION, Op, TickPacket, fx};
 use crate::dsp::{Band, Biquad, Compressor, Delay, Drive, Ducker, Hrtf, OnePole, Reverb};
 use crate::listen::Listen;
 use crate::resample::{History, Region};
-use crate::rt::{AtomicMixStats, AudioRtEndpoints};
+use crate::rt::{AtomicMixStats, AudioRtEndpoints, VisemeWeights};
 use crate::schema::{BUS_COUNT, MAX_BUSES};
 use crate::sound::{Reader, RtDecodeTx, SoundBank};
 use crate::system::AudioLink;
@@ -158,6 +158,11 @@ struct Voice {
     /// The windowed-sinc resampler's frames around the playhead (made on
     /// the first frame it resamples).
     hist: Option<History>,
+    /// Optional lock-free RT viseme slot claimed on `AtomicMixStats` (Bus::Voice).
+    viseme_slot: Option<usize>,
+    /// Inline 1-pole filter states for RT-safe 3-band speech/viseme metering.
+    viseme_lp_low: f32,
+    viseme_lp_mid: f32,
 }
 
 /// Web Audio's StereoPannerNode gains for `pan`, as a matrix.
@@ -279,6 +284,7 @@ impl Voice {
         out: &mut [f32],
         sinc: bool,
         mut rt_decode: Option<&mut RtDecodeTx<'_>>,
+        atomic_stats: Option<&AtomicMixStats>,
     ) -> bool {
         let step = self.base_step * f64::from(self.pitch);
         let frames = out.len() / 2;
@@ -308,8 +314,13 @@ impl Voice {
                     continue;
                 }
             }
-            let (played, sounding) =
-                self.play_add(&mut out[f * 2..], step, sinc, rt_decode.as_deref_mut());
+            let (played, sounding) = self.play_add(
+                &mut out[f * 2..],
+                step,
+                sinc,
+                rt_decode.as_deref_mut(),
+                atomic_stats,
+            );
             if !sounding {
                 return false;
             }
@@ -328,6 +339,7 @@ impl Voice {
         step: f64,
         sinc: bool,
         mut rt_decode: Option<&mut RtDecodeTx<'_>>,
+        atomic_stats: Option<&AtomicMixStats>,
     ) -> (usize, bool) {
         let mut limit = (out.len() / 2).min(RUN);
         if self.done {
@@ -337,50 +349,107 @@ impl Voice {
             // Its fade ends on this frame.
             limit = limit.min(self.ramp as usize);
         }
-        let mut at = [(0u64, 0.0f32); RUN];
-        let (mut n, mut ended) = (0, false);
-        let span = (self.loop_end - self.loop_start) as f64;
-        while n < limit {
-            // Through i64 (one instruction each way; the playhead is ≥ 0).
-            let i = self.pos as i64;
-            at[n] = (i as u64, (self.pos - i as f64) as f32);
-            n += 1;
-            self.pos += step;
-            if self.looping {
-                let end = self.loop_end as f64;
-                if self.pos >= end {
-                    self.pos = self.loop_start as f64 + (self.pos - end) % span;
-                }
-            } else if self.pos >= self.frames as f64 {
-                ended = true;
-                break;
-            }
-        }
-        let at = &at[..n];
         let mut input = [(0.0f32, 0.0f32); RUN];
-        let input = &mut input[..n];
-        if sinc {
-            let region = Region {
-                looping: self.looping,
-                start: self.loop_start,
-                end: self.loop_end,
-            };
-            self.hist.get_or_insert_with(History::new).render(
-                &mut self.reader,
-                rt_decode,
-                region,
-                at,
-                step,
-                input,
-            );
-        } else {
-            for (x, &(i, frac)) in input.iter_mut().zip(at) {
-                let (al, ar) = self.reader.frame(i, rt_decode.as_deref_mut());
-                let (bl, br) = self
-                    .reader
-                    .frame(self.next_index(i), rt_decode.as_deref_mut());
-                *x = (al + (bl - al) * frac, ar + (br - ar) * frac);
+        let (n, ended) = if self.reader.is_live_stream() {
+            let mut count = 0;
+            let mut stream_ended = false;
+            while count < limit {
+                if self.reader.stream_is_done() {
+                    stream_ended = true;
+                    break;
+                }
+                input[count] = self.reader.next_stream_frame(step);
+                count += 1;
+                self.pos += step;
             }
+            if count == 0 && stream_ended {
+                self.done = true;
+                return (0, false);
+            }
+            (count, stream_ended)
+        } else {
+            let mut at = [(0u64, 0.0f32); RUN];
+            let (mut n, mut ended) = (0, false);
+            let span = (self.loop_end - self.loop_start) as f64;
+            while n < limit {
+                // Through i64 (one instruction each way; the playhead is ≥ 0).
+                let i = self.pos as i64;
+                at[n] = (i as u64, (self.pos - i as f64) as f32);
+                n += 1;
+                self.pos += step;
+                if self.looping {
+                    let end = self.loop_end as f64;
+                    if self.pos >= end {
+                        self.pos = self.loop_start as f64 + (self.pos - end) % span;
+                    }
+                } else if self.pos >= self.frames as f64 {
+                    ended = true;
+                    break;
+                }
+            }
+            let at = &at[..n];
+            let input_slice = &mut input[..n];
+            if sinc {
+                let region = Region {
+                    looping: self.looping,
+                    start: self.loop_start,
+                    end: self.loop_end,
+                };
+                self.hist.get_or_insert_with(History::new).render(
+                    &mut self.reader,
+                    rt_decode,
+                    region,
+                    at,
+                    step,
+                    input_slice,
+                );
+            } else {
+                for (x, &(i, frac)) in input_slice.iter_mut().zip(at) {
+                    let (al, ar) = self.reader.frame(i, rt_decode.as_deref_mut());
+                    let (bl, br) = self
+                        .reader
+                        .frame(self.next_index(i), rt_decode.as_deref_mut());
+                    *x = (al + (bl - al) * frac, ar + (br - ar) * frac);
+                }
+            }
+            (n, ended)
+        };
+        let input = &mut input[..n];
+        if let Some(slot) = self.viseme_slot
+            && let Some(stats) = atomic_stats
+            && !input.is_empty()
+        {
+            const A_LOW: f32 = 0.06;
+            const A_MID: f32 = 0.30;
+            let (mut sum_sq, mut e_low, mut e_mid, mut e_high) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+            for &(l, r) in input.iter() {
+                let mono = 0.5 * (l + r);
+                sum_sq += mono * mono;
+                self.viseme_lp_low += A_LOW * (mono - self.viseme_lp_low);
+                self.viseme_lp_mid += A_MID * (mono - self.viseme_lp_mid);
+                let low = self.viseme_lp_low;
+                let mid = self.viseme_lp_mid - self.viseme_lp_low;
+                let high = mono - self.viseme_lp_mid;
+                e_low += low * low;
+                e_mid += mid * mid;
+                e_high += high * high;
+            }
+            let inv = 1.0 / input.len() as f32;
+            let rms = (sum_sq * inv).sqrt().clamp(0.0, 1.0);
+            let oo = ((e_low * inv).sqrt() * 2.8).clamp(0.0, 1.0);
+            let jaw = ((e_mid * inv).sqrt() * 3.2).clamp(0.0, 1.0);
+            let ee = ((e_high * inv).sqrt() * 3.5).clamp(0.0, 1.0);
+            let silence = (1.0 - (rms * 8.0)).clamp(0.0, 1.0);
+            stats.store_viseme(
+                slot,
+                VisemeWeights {
+                    rms,
+                    jaw,
+                    oo,
+                    ee,
+                    silence,
+                },
+            );
         }
         let frames = out.as_chunks_mut::<2>().0.iter_mut().zip(&*input);
         if !self.lp.on() && self.hrtf.is_none() && self.ramp == 0 {
@@ -1111,8 +1180,16 @@ impl Mixer {
             lp: OnePole::default(),
             hrtf: None,
             hist,
+            viseme_slot: None,
+            viseme_lp_low: 0.0,
+            viseme_lp_mid: 0.0,
         };
         v.apply(c);
+        if v.bus == crate::schema::Bus::Voice as usize
+            && let Some(stats) = self.atomic_stats.as_deref()
+        {
+            v.viseme_slot = stats.claim_viseme(v.id);
+        }
         v.lp.set(c.lowpass, self.desc.sample_rate as f32, 0);
         if v.looping && v.pos >= v.loop_end as f64 {
             let span = (v.loop_end - v.loop_start) as f64;
@@ -1134,7 +1211,13 @@ impl Mixer {
         v: &mut Voice,
         hist_pool: &mut Vec<History>,
         hrtf_pool: &mut Vec<Box<Hrtf>>,
+        atomic_stats: Option<&AtomicMixStats>,
     ) {
+        if let Some(slot) = v.viseme_slot.take()
+            && let Some(stats) = atomic_stats
+        {
+            stats.release_viseme(slot);
+        }
         if let Some(h) = v.hist.take()
             && hist_pool.len() < hist_pool.capacity()
         {
@@ -1155,14 +1238,15 @@ impl Mixer {
             let sinc = self.sinc;
             let hist_pool = &mut self.hist_pool;
             let hrtf_pool = &mut self.hrtf_pool;
+            let atomic_stats = self.atomic_stats.as_deref();
             let mut rt_decode = self.rt.as_mut().map(|rt| RtDecodeTx {
                 tx: &mut rt.rt_to_decode,
                 dropped: &rt.telemetry.dropped_decode,
             });
             self.voices.retain_mut(|v| {
-                let keep = v.render_add(out, sinc, rt_decode.as_mut());
+                let keep = v.render_add(out, sinc, rt_decode.as_mut(), atomic_stats);
                 if !keep {
-                    Self::recycle_voice_dsp(v, hist_pool, hrtf_pool);
+                    Self::recycle_voice_dsp(v, hist_pool, hrtf_pool, atomic_stats);
                 }
                 keep
             });
@@ -1212,14 +1296,15 @@ impl Mixer {
         let sinc = self.sinc;
         let hist_pool = &mut self.hist_pool;
         let hrtf_pool = &mut self.hrtf_pool;
+        let atomic_stats = self.atomic_stats.as_deref();
         let mut rt_decode = self.rt.as_mut().map(|rt| RtDecodeTx {
             tx: &mut rt.rt_to_decode,
             dropped: &rt.telemetry.dropped_decode,
         });
         self.voices.retain_mut(|v| {
-            let keep = v.render_add(&mut buf[v.bus], sinc, rt_decode.as_mut());
+            let keep = v.render_add(&mut buf[v.bus], sinc, rt_decode.as_mut(), atomic_stats);
             if !keep {
-                Self::recycle_voice_dsp(v, hist_pool, hrtf_pool);
+                Self::recycle_voice_dsp(v, hist_pool, hrtf_pool, atomic_stats);
             }
             keep
         });

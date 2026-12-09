@@ -157,6 +157,13 @@ impl AttributeStore {
         self.get(entity, name).map(|a| a.base)
     }
 
+    pub fn entity_values(&self, entity: u64) -> Vec<(String, f32)> {
+        self.by_entity
+            .get(&entity)
+            .map(|m| m.iter().map(|(k, a)| (k.clone(), a.value())).collect())
+            .unwrap_or_default()
+    }
+
     pub fn set_base(&mut self, entity: u64, name: &str, base: f32) -> bool {
         let Some(attr) = self
             .by_entity

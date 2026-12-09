@@ -69,6 +69,15 @@ impl W<'_> {
             None => self.u8(0),
         }
     }
+    fn opt_str(&mut self, v: Option<&str>) {
+        match v {
+            Some(x) => {
+                self.u8(1);
+                self.str(x);
+            }
+            None => self.u8(0),
+        }
+    }
     fn args(&mut self, a: &[(String, Val)]) {
         self.u32(a.len() as u32);
         for (k, v) in a {
@@ -143,6 +152,13 @@ impl R<'_> {
     fn opt_u32(&mut self) -> Result<Option<u32>, String> {
         Ok(if self.bool()? {
             Some(self.u32()?)
+        } else {
+            None
+        })
+    }
+    fn opt_str(&mut self) -> Result<Option<String>, String> {
+        Ok(if self.bool()? {
+            Some(self.str()?)
         } else {
             None
         })
@@ -266,6 +282,7 @@ impl Story {
                 w.opt_u32(s.voice_start);
                 w.str(&s.shot);
                 w.args(&s.chosen_args);
+                w.opt_str(s.raw_text.as_deref());
             }
             match c.timer {
                 Some((l, t)) => {
@@ -369,6 +386,7 @@ impl Story {
             w.u32(b.priority as u32);
             w.u32(b.voice_ticks);
             w.opt_u32(b.voice_start);
+            w.opt_str(b.raw_text.as_deref());
         }
         w.u32(self.bark_requests.len() as u32);
         for q in &self.bark_requests {
@@ -413,6 +431,12 @@ impl Story {
                 w.u64(wrote);
             }
             None => w.u8(0),
+        }
+        // The faces the story holds.
+        w.u32(self.faces.len() as u32);
+        for (e, expression) in &self.faces {
+            w.u64(*e);
+            w.str(expression);
         }
         w.u32(self.visits.len() as u32);
         for (node, count) in &self.visits {
@@ -523,6 +547,7 @@ impl Story {
                 let voice_start = r.opt_u32()?;
                 let shot = r.str()?;
                 let chosen_args = r.args()?;
+                let raw_text = r.opt_str()?;
                 history.push(Shown {
                     node,
                     line_id,
@@ -539,6 +564,7 @@ impl Story {
                     voice_ticks,
                     voice_start,
                     shot,
+                    raw_text,
                 });
             }
             let timer = if r.bool()? {
@@ -650,6 +676,7 @@ impl Story {
                 priority: r.u32()? as i32,
                 voice_ticks: r.u32()?,
                 voice_start: r.opt_u32()?,
+                raw_text: r.opt_str()?,
             };
             s.barks.insert(e, said);
         }
@@ -696,6 +723,10 @@ impl Story {
         }
         if r.bool()? {
             s.camera = Some((r.u64()?, r.u64()?));
+        }
+        for _ in 0..r.count()? {
+            let e = r.u64()?;
+            s.faces.insert(e, r.str()?);
         }
         for _ in 0..r.count()? {
             let node = r.str()?;

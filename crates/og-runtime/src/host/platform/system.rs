@@ -4,15 +4,20 @@ use super::*;
 use crate::host::wire::ToJson;
 use serde_json::{Value, json};
 
-/// Registers og.PlatformAnswered and the og.platform system (front).
+/// Registers og.PlatformAnswered, og.PlatformChunk and the og.platform system (front).
 pub(crate) fn mount(world: &mut World, mount: crate::engine::Mount<'_>) -> Result<(), String> {
     let engine_id = mount.id;
     world
         .register::<PlatformAnswered>()
         .map_err(|e| e.reason().to_string())?;
     world
+        .register::<PlatformChunk>()
+        .map_err(|e| e.reason().to_string())?;
+    world
         .add_system(
-            SystemDesc::new(PLATFORM_SYSTEM).write::<PlatformAnswered>(),
+            SystemDesc::new(PLATFORM_SYSTEM)
+                .write::<PlatformAnswered>()
+                .write::<PlatformChunk>(),
             move |ctx| {
                 let tick = ctx.time().tick;
                 let ms = tick_ms(engine_id);
@@ -108,6 +113,28 @@ pub(crate) fn mount(world: &mut World, mount: crate::engine::Mount<'_>) -> Resul
                     for data in &pins {
                         crate::world::data::pin(&eng, data);
                     }
+                }
+                let chunks_arrived = with(engine_id, |p| {
+                    let incoming = std::mem::take(&mut p.chunks_in);
+                    let mut out = Vec::with_capacity(incoming.len());
+                    for c in incoming {
+                        if !p.log.contains_key(&c.request) {
+                            continue;
+                        }
+                        p.chunks.insert((c.request, c.seq), c.data);
+                        while p.chunks.len() > MAX_CHUNKS {
+                            p.chunks.pop_first();
+                        }
+                        out.push(PlatformChunk {
+                            request: c.request,
+                            seq: c.seq,
+                            done: c.done,
+                        });
+                    }
+                    out
+                });
+                for chunk in chunks_arrived {
+                    ctx.send(chunk)?;
                 }
                 for (request, ok) in arrived {
                     ctx.send(PlatformAnswered { request, ok })?;

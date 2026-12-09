@@ -111,6 +111,8 @@ fn create_inner(game: u32, options: og_api::wire::EngineCreateOptions) -> Result
         physics_baked: IdMap::new(),
         physics_heightfields: IdMap::new(),
         physics_instances: IdMap::new(),
+        #[cfg(feature = "audio-device")]
+        mic: None,
         ui_warned: BTreeSet::new(),
         ui_answers: Default::default(),
         ui_frame: Default::default(),

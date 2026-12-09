@@ -18,13 +18,14 @@ pub enum Bus {
     Music = 1,
     Sfx = 2,
     Ui = 3,
+    Voice = 4,
 }
 
-/// How many built-in buses there are (master, music, sfx, ui).
-pub const BUS_COUNT: usize = 4;
+/// How many built-in buses there are (master, music, sfx, ui, voice).
+pub const BUS_COUNT: usize = 5;
 
-/// How many buses the graph holds: the four built-ins and the user buses
-/// 4 to 15 (`og.AudioBusNode`).
+/// How many buses the graph holds: the five built-ins and the user buses
+/// 5 to 15 (`og.AudioBusNode`).
 pub const MAX_BUSES: usize = 16;
 
 impl Bus {
@@ -34,6 +35,7 @@ impl Bus {
             0 => Bus::Master,
             1 => Bus::Music,
             3 => Bus::Ui,
+            4 => Bus::Voice,
             _ => Bus::Sfx,
         }
     }
@@ -48,7 +50,7 @@ pub struct AudioSource {
     /// The sound to play (a Sound handle); 0 plays nothing. A handle not yet in the bank waits and starts on the first tick it is there.
     pub sound: u64,
     /// The bus it plays on.
-    #[reflect(variants = ["master", "music", "sfx", "ui"], default = 2)]
+    #[reflect(variants = ["master", "music", "sfx", "ui", "voice"], default = 2)]
     pub bus: u32,
     /// Linear gain.
     #[reflect(min = 0, max = 4, default = 1, tunable)]
@@ -234,6 +236,9 @@ pub struct Audio {
     /// Gain of the ui bus.
     #[reflect(min = 0, max = 2, default = 1, tunable)]
     pub ui: f32,
+    /// Gain of the voice/dialogue bus.
+    #[reflect(min = 0, max = 2, default = 1, tunable)]
+    pub voice: f32,
     /// The most sources that play at once; past it the lowest og.AudioSource.priority is stopped (SoundEnded reason SOUND_CULLED).
     #[reflect(name = "maxVoices", min = 1, max = 256, default = 32)]
     pub max_voices: u32,
@@ -286,6 +291,7 @@ impl Default for Audio {
             music: 1.0,
             sfx: 1.0,
             ui: 1.0,
+            voice: 1.0,
             max_voices: 32,
             occlusion_gain: 0.35,
             occlusion_cutoff: 900.0,
@@ -299,7 +305,7 @@ impl Default for Audio {
 
 impl Audio {
     pub(crate) fn gains(&self) -> [f32; BUS_COUNT] {
-        [self.master, self.music, self.sfx, self.ui]
+        [self.master, self.music, self.sfx, self.ui, self.voice]
     }
 }
 
@@ -410,6 +416,9 @@ pub struct AudioStream {
     /// The bus gains last sent (master, music, sfx, ui); negative before the first tick.
     #[reflect(name = "busSent")]
     pub bus_sent: og_core::glam::Vec4,
+    /// The voice bus gain last sent; negative before the first tick.
+    #[reflect(name = "voiceSent")]
+    pub voice_sent: f32,
     /// A hash of the bus effects last sent.
     pub fx: u64,
     /// The listener heard from last tick (its entity's bits; 0: none).
@@ -445,7 +454,7 @@ pub use og_ecs::transform::{Parent, Transform};
 #[reflect(name = "og.AudioBusFx")]
 pub struct AudioBusFx {
     /// The bus these effects are on.
-    #[reflect(variants = ["master", "music", "sfx", "ui"], default = 1)]
+    #[reflect(variants = ["master", "music", "sfx", "ui", "voice"], default = 1)]
     pub bus: u32,
     /// Low-pass cutoff (12 dB/octave); 0 is off.
     #[reflect(min = 0, max = 20000, unit = "hz", tunable)]
@@ -474,7 +483,7 @@ pub struct AudioBusFx {
     /// Turns this bus down while `duckBus` is loud (music under dialogue or effects).
     pub duck: bool,
     /// The bus that ducks this one.
-    #[reflect(name = "duckBus", variants = ["master", "music", "sfx", "ui"], default = 2)]
+    #[reflect(name = "duckBus", variants = ["master", "music", "sfx", "ui", "voice"], default = 2)]
     pub duck_bus: u32,
     /// How far it is turned down.
     #[reflect(
@@ -619,7 +628,7 @@ impl Default for AudioBusFx {
 #[reflect(name = "og.ReverbZone")]
 pub struct ReverbZone {
     /// The bus whose reverb send the zone sets.
-    #[reflect(variants = ["master", "music", "sfx", "ui"], default = 2)]
+    #[reflect(variants = ["master", "music", "sfx", "ui", "voice"], default = 2)]
     pub bus: u32,
     /// That bus's send to the reverb inside, 0..1 (its og.AudioBusFx
     /// `reverb` outside).
@@ -735,10 +744,10 @@ pub struct MusicBeat {
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(name = "og.AudioBusNode")]
 pub struct AudioBusNode {
-    /// The bus's index, 4 to 15.
-    #[reflect(min = 4, max = 15, default = 4)]
+    /// The bus's index, 5 to 15.
+    #[reflect(min = 5, max = 15, default = 5)]
     pub index: u32,
-    /// The bus it plays into: 0 master, 1 music, 2 sfx, 3 ui, or a user bus below `index`.
+    /// The bus it plays into: 0 master, 1 music, 2 sfx, 3 ui, 4 voice, or a user bus below `index`.
     #[reflect(min = 0, max = 15)]
     pub parent: u32,
     /// The bus's gain.
@@ -749,7 +758,7 @@ pub struct AudioBusNode {
 impl Default for AudioBusNode {
     fn default() -> Self {
         AudioBusNode {
-            index: 4,
+            index: 5,
             parent: 0,
             volume: 1.0,
         }
@@ -844,13 +853,15 @@ pub struct AudioEvent {
     #[reflect(default = 1)]
     pub steal: bool,
     /// The bus its voices play on.
-    #[reflect(variants = ["master", "music", "sfx", "ui"], default = 2)]
+    #[reflect(variants = ["master", "music", "sfx", "ui", "voice"], default = 2)]
     pub bus: u32,
     /// A user bus its voices play into instead (og.AudioSource.userBus).
     #[reflect(name = "userBus", min = 0, max = 15)]
     pub user_bus: u32,
     /// Its voices are spatial, at this entity's world transform.
     pub spatial: bool,
+    /// Its spatial voices are occluded by physics colliders (`og.AudioSource.occlude`).
+    pub occlude: bool,
     /// og.AudioSource.refDistance of its voices.
     #[reflect(name = "refDistance", min = 0, default = 1, unit = "m", tunable)]
     pub ref_distance: f32,
@@ -891,6 +902,7 @@ impl Default for AudioEvent {
             bus: Bus::Sfx as u32,
             user_bus: 0,
             spatial: false,
+            occlude: false,
             ref_distance: 1.0,
             max_distance: 100.0,
             priority: 128,
@@ -944,6 +956,48 @@ impl Default for AudioMix {
         AudioMix {
             sent: List::new(),
             rng: 1,
+        }
+    }
+}
+
+/// Presentation-only audio-driven lip sync: maps real-time 3-band viseme energy
+/// from an entity's `AudioSource` onto blendshape morph targets during render
+/// extraction without mutating simulation state.
+#[derive(Clone, Copy, Debug, PartialEq, Reflect)]
+#[reflect(name = "og.LipSync")]
+pub struct LipSync {
+    /// Entity carrying the `og.AudioSource` to meter (0 = this entity).
+    pub source: u64,
+    /// Morph target index for jaw/open mouth (`u32::MAX` disables).
+    #[reflect(name = "jawMorph")]
+    pub jaw_morph: u32,
+    /// Morph target index for rounded/low vowel (`oo`; `u32::MAX` disables).
+    #[reflect(name = "ooMorph")]
+    pub oo_morph: u32,
+    /// Morph target index for wide/high vowel (`ee`; `u32::MAX` disables).
+    #[reflect(name = "eeMorph")]
+    pub ee_morph: u32,
+    /// Gain multiplier applied to viseme weights.
+    #[reflect(min = 0, max = 8, default = 1, tunable)]
+    pub gain: f32,
+    /// Temporal smoothing factor (`0` = raw, `0.9` = heavy smoothing).
+    #[reflect(min = 0, max = 0.99, default = 0.35, tunable)]
+    pub smoothing: f32,
+    /// Target mesh index (`-1` broadcasts to all skinned primitives).
+    #[reflect(min = -1, default = -1)]
+    pub mesh: i32,
+}
+
+impl Default for LipSync {
+    fn default() -> Self {
+        LipSync {
+            source: 0,
+            jaw_morph: u32::MAX,
+            oo_morph: u32::MAX,
+            ee_morph: u32::MAX,
+            gain: 1.0,
+            smoothing: 0.35,
+            mesh: -1,
         }
     }
 }

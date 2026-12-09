@@ -30,6 +30,8 @@ pub enum AudioBus {
     sfx,
     /// Interface sounds.
     ui,
+    /// Character speech and dialogue.
+    voice,
 }
 
 /// An AudioBus field: the variant's index.
@@ -188,7 +190,7 @@ pub struct AudioSource {
     pub virtualize: bool,
     /// Set true to start the sound again from the top (its startOffset, its startAt) this tick, playing or not, without a level change on `playing`: the voice playing ends (SOUND_RETRIGGERED) and a new one starts in the same tick. The engine sets it back to false and `playing` true.
     pub retrigger: bool,
-    /// A user bus of the bus graph (4 to 15, declared by an og.AudioBusNode) it plays into instead of `bus`; 0, or an index no node declares, plays on `bus`.
+    /// A user bus of the bus graph (5 to 15, declared by an og.AudioBusNode) it plays into instead of `bus`; 0, or an index no node declares, plays on `bus`.
     #[og::min(0)]
     #[og::max(15)]
     pub userBus: u32,
@@ -241,6 +243,12 @@ pub struct Audio {
     #[og::max(2)]
     #[og::tunable]
     pub ui: f32,
+    /// Gain of the voice bus.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub voice: f32,
     /// The most sources that play at once; past it the lowest AudioSource.priority is stopped (SoundEnded reason SOUND_CULLED).
     #[og::default(32)]
     #[og::min(1)]
@@ -380,7 +388,7 @@ pub struct AudioBusFx {
     #[og::tunable]
     pub duckRelease: f32,
     #[og::group("Routing")]
-    /// A user bus (4 to 15, an og.AudioBusNode) these effects are on instead of `bus`; 0 uses `bus`.
+    /// A user bus (5 to 15, an og.AudioBusNode) these effects are on instead of `bus`; 0 uses `bus`.
     #[og::min(0)]
     #[og::max(15)]
     pub userBus: u32,
@@ -463,16 +471,16 @@ pub struct AudioBusFx {
     pub distortionMix: f32,
 }
 
-/// A user bus of the bus graph: bus `index` (4 to 15) sums the sources whose AudioSource.userBus (or AudioEvent.userBus) names it, runs its og.AudioBusFx (the one whose userBus is the index), and plays into its `parent`: a built-in bus or a user bus of a lower index, so the graph has no cycles (any other parent is master). Its volume is multiplied down the chain to master. The first node in query order for an index counts; a removed node's sources play on their `bus`.
+/// A user bus of the bus graph: bus `index` (5 to 15) sums the sources whose AudioSource.userBus (or AudioEvent.userBus) names it, runs its og.AudioBusFx (the one whose userBus is the index), and plays into its `parent`: a built-in bus or a user bus of a lower index, so the graph has no cycles (any other parent is master). Its volume is multiplied down the chain to master. The first node in query order for an index counts; a removed node's sources play on their `bus`.
 /// The graph reaches the mixer as commands in the stream (only what changed each tick), so it is deterministic and in the world hash.
 #[og::component]
 pub struct AudioBusNode {
-    /// The bus's index, 4 to 15.
-    #[og::default(4)]
-    #[og::min(4)]
+    /// The bus's index, 5 to 15.
+    #[og::default(5)]
+    #[og::min(5)]
     #[og::max(15)]
     pub index: u32,
-    /// The bus it plays into: 0 master, 1 music, 2 sfx, 3 ui, or a user bus below `index`.
+    /// The bus it plays into: 0 master, 1 music, 2 sfx, 3 ui, 4 voice, or a user bus below `index`.
     #[og::min(0)]
     #[og::max(15)]
     pub parent: u32,
@@ -502,7 +510,7 @@ pub struct AudioSnapshot {
     #[og::max(1)]
     #[og::readonly]
     pub weight: f32,
-    /// Per bus, by index (master, music, sfx, ui, then user buses 4 to 15), the gain it multiplies in at full weight; buses past the list's length keep 1: `{ volume: [1, 0.3] }` turns the music down.
+    /// Per bus, by index (master, music, sfx, ui, voice, then user buses 5 to 15), the gain it multiplies in at full weight; buses past the list's length keep 1: `{ volume: [1, 0.3] }` turns the music down.
     pub volume: List<f32, 16>,
     /// Per bus, a low-pass cutoff in Hz at full weight; 0 or past the list's length is none: `{ lowpass: [0, 0, 600] }` muffles sfx (underwater).
     pub lowpass: List<f32, 16>,
@@ -584,6 +592,8 @@ pub struct AudioEvent {
     pub userBus: u32,
     /// Its voices are spatial, heard at this entity's world transform.
     pub spatial: bool,
+    /// Its spatial voices are occluded by physics colliders between the entity and listener.
+    pub occlude: bool,
     /// AudioSource.refDistance of its voices.
     #[og::default(1)]
     #[og::min(0)]
@@ -671,10 +681,42 @@ pub struct ReverbZone {
     #[og::max(1)]
     #[og::readonly]
     pub weight: f32,
-    /// A user bus (4 to 15, declared by an og.AudioBusNode) whose reverb send the zone sets instead of `bus`; 0 sets `bus`.
+    /// A user bus (5 to 15, declared by an og.AudioBusNode) whose reverb send the zone sets instead of `bus`; 0 sets `bus`.
     #[og::min(0)]
     #[og::max(15)]
     pub userBus: u32,
+}
+
+/// Presentation-only audio-driven lip sync: maps real-time 3-band speech viseme energy from an entity's `og.AudioSource` (on `AudioBus.voice`) onto blendshape morph targets during render extraction without mutating simulation state.
+#[og::component]
+pub struct LipSync {
+    /// Entity carrying the `og.AudioSource` to meter (0 = this entity).
+    pub source: Entity,
+    /// Morph target index for jaw/open mouth (`4294967295` disables).
+    #[og::default(4294967295)]
+    pub jawMorph: u32,
+    /// Morph target index for rounded/low vowel (`oo`; `4294967295` disables).
+    #[og::default(4294967295)]
+    pub ooMorph: u32,
+    /// Morph target index for wide/high vowel (`ee`; `4294967295` disables).
+    #[og::default(4294967295)]
+    pub eeMorph: u32,
+    /// Gain multiplier applied to viseme weights.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(8)]
+    #[og::tunable]
+    pub gain: f32,
+    /// Temporal smoothing factor (`0` = raw, `0.9` = heavy smoothing).
+    #[og::default(0.35)]
+    #[og::min(0)]
+    #[og::max(0.99)]
+    #[og::tunable]
+    pub smoothing: f32,
+    /// Target mesh index (`-1` broadcasts to all skinned primitives).
+    #[og::default(-1)]
+    #[og::min(-1)]
+    pub mesh: i32,
 }
 
 /// A musical clock: tempo, metre and where bar 1 starts. The og.music system (before og.audio) writes the bar and beat and the times of the next beat and bar line every tick, and sends MusicBeat for every beat; an AudioSource whose startAt is nextBar starts on the bar line to the sample, so stems started together stay in step and a stinger lands on the downbeat.
@@ -1050,4 +1092,117 @@ pub fn outputLatency(
     /// The world.
     world: World,
 ) -> Result<f64> {
+}
+
+/// Parameters for a live lock-free PCM audio stream (`og.audio.createStream`).
+#[og::desc]
+pub struct AudioStreamDesc {
+    /// Sample rate in Hz.
+    #[og::default(48000)]
+    #[og::min(8000)]
+    #[og::max(192000)]
+    #[og::unit(hz)]
+    pub rate: u32,
+    /// Interleaved channels, 1 (mono) or 2 (stereo).
+    #[og::default(1)]
+    #[og::min(1)]
+    #[og::max(2)]
+    pub channels: u32,
+    /// Ring buffer capacity in sample frames.
+    #[og::default(96000)]
+    #[og::min(1024)]
+    #[og::max(960000)]
+    pub capacityFrames: u32,
+}
+
+/// Real-time 3-band speech viseme meter weights sampled from a playing `AudioBus.voice` source (presentation-only).
+pub struct AudioViseme {
+    /// Broadband RMS energy (0..1).
+    pub rms: f32,
+    /// Jaw / open-mouth weight (0..1).
+    pub jaw: f32,
+    /// Low/rounded vowel (`oo`) weight (0..1).
+    pub oo: f32,
+    /// High/wide vowel (`ee`) weight (0..1).
+    pub ee: f32,
+    /// Silence complement (`1 - jaw`, 0..1).
+    pub silence: f32,
+}
+
+/// Mono PCM samples drained from the native microphone capture ring (`og.audio.micRead`).
+pub struct MicReadResult {
+    /// Captured mono `f32` PCM samples in `-1..1`.
+    pub samples: Float32Array,
+    /// Input device sample rate in Hz (0 if inactive).
+    #[og::unit(hz)]
+    pub sampleRate: u32,
+    /// Whether simple energy VAD detected voice activity in this chunk.
+    pub voiceActive: bool,
+}
+
+/// Create a live lock-free PCM audio stream sound handle for streaming TTS or procedural voice audio. Play it on an `og.AudioSource` (typically on `AudioBus.voice`), push chunks with `og.audio.pushStream`, and finish with `og.audio.finishStream`.
+#[og::returns("Refused if rate/channels are out of range or the engine has no audio bank.")]
+pub fn createStream(
+    /// The world that owns the stream sound.
+    world: World,
+    /// Stream sample rate, channels, and ring capacity.
+    #[og::optional]
+    desc: AudioStreamDesc,
+) -> Result<Sound> {
+}
+
+/// Push interleaved floating-point PCM samples (`-1..1`) into a live stream created by `og.audio.createStream` without blocking.
+#[og::returns("Number of samples accepted into the ring buffer.")]
+pub fn pushStream(
+    /// The world that owns the stream sound.
+    world: World,
+    /// Live stream sound handle.
+    sound: Sound,
+    /// Interleaved floating-point PCM samples in `-1..1`.
+    samples: Float32Array,
+) -> Result<u32> {
+}
+
+/// Mark a live stream complete so its `og.AudioSource` finishes deterministically once all pushed frames have elapsed.
+#[og::returns("Refused for an unknown stream handle.")]
+pub fn finishStream(
+    /// The world that owns the stream sound.
+    world: World,
+    /// Live stream sound handle.
+    sound: Sound,
+) -> Result<Void> {
+}
+
+/// Read the latest real-time 3-band speech viseme weights metered from an entity's playing `AudioBus.voice` source. Presentation-only: calling inside a simulation tick returns `DeterminismViolation`.
+#[og::returns("Current viseme weights. Refused with DeterminismViolation inside a simulation tick.")]
+pub fn viseme(
+    /// The world.
+    world: World,
+    /// Entity playing an `og.AudioSource` on `AudioBus.voice`.
+    entity: Entity,
+) -> Result<AudioViseme> {
+}
+
+/// Start capturing mono microphone audio into a lock-free ring buffer (native hosts with audio device support only).
+#[og::returns("Refused when microphone capture is unavailable on this host or inside a simulation tick.")]
+pub fn micStart(
+    /// The world.
+    world: World,
+) -> Result<Void> {
+}
+
+/// Stop capturing microphone audio and release the input stream.
+pub fn micStop(
+    /// The world.
+    world: World,
+) {
+}
+
+/// Drain up to `maxSamples` mono `f32` PCM samples from the microphone capture ring (presentation-only; returns empty if inactive or inside a simulation tick).
+pub fn micRead(
+    /// The world.
+    world: World,
+    /// Maximum number of samples to drain.
+    maxSamples: u32,
+) -> MicReadResult {
 }

@@ -11,7 +11,7 @@
 //! type (the same layout) and widens its system's declarations.
 
 use crate::engine::{Engine, Mount};
-use crate::registry::{ATTACH, LAZY, NEEDS, TOGETHER};
+use crate::registry::{ATTACH, LAZY, LAZY_BLOCKS, NEEDS, TOGETHER};
 use og_ecs::World;
 
 /// One lazily registered record and what its module does when it is.
@@ -168,8 +168,9 @@ pub(crate) fn enable(world: &mut World, mount: Mount<'_>, name: &str) -> Result<
 }
 
 /// Before a restore: registers every lazy record the snapshot's type table
-/// names and the world lacks (a save of a world that used one, restored
-/// in a session that has not yet).
+/// names and the world lacks, and adds every lazily added state block the
+/// snapshot holds (a save of a world that used one, restored in a session
+/// that has not yet).
 pub(crate) fn before_restore(eng: &Engine, world: &mut World, snapshot: &[u8]) {
     let Ok(names) = og_ecs::snapshot_type_names(snapshot) else {
         return;
@@ -177,6 +178,14 @@ pub(crate) fn before_restore(eng: &Engine, world: &mut World, snapshot: &[u8]) {
     for n in names {
         if is_deferred(eng, &n) {
             let _ = ensure(eng, world, &n);
+        }
+    }
+    let Ok(blocks) = world.snapshot_block_names(snapshot) else {
+        return;
+    };
+    for b in LAZY_BLOCKS {
+        if blocks.iter().any(|n| n == b.name) {
+            (b.add)(eng, world);
         }
     }
 }

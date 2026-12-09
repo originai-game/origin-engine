@@ -45,6 +45,26 @@ pub fn og_story_ambient(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     })()
 }
 
+pub fn og_story_say_bark(
+    world: u32,
+    entity: f64,
+    text: String,
+    duration_ticks: Option<u32>,
+) -> Result<(), String> {
+    if !entity.is_finite() || entity <= 0.0 {
+        return Err("og.story.sayBark's entity is the entity that says it".into());
+    }
+    conversations::ensure_story(world, "og.story.sayBark")?;
+    // Three seconds of ticks unless the game says how long.
+    let ticks = match duration_ticks {
+        Some(t) if t > 0 => t.min(1_000_000_000),
+        _ => engine(world)?.state.borrow().rate.max(1).saturating_mul(3),
+    };
+    story(world, |_, s| {
+        s.say_bark_dynamic(entity as u64, &text, ticks)
+    })?
+}
+
 pub(super) fn bark_view(
     engine: u32,
     lib: &Library,
@@ -55,7 +75,7 @@ pub(super) fn bark_view(
     let args = args_json(&b.args);
     let d = lib.dialogues.get(&b.dialogue);
     let sp = d.and_then(|d| d.speaker(&b.speaker));
-    let (text, spans) = rich_line(engine, &b.key, &args);
+    let (text, spans) = line_text(engine, &b.key, &args, b.raw_text.as_deref());
     BarkView {
         entity: e,
         dialogue: b.dialogue.clone(),

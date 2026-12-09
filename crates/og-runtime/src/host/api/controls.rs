@@ -309,8 +309,26 @@ pub fn og_audio_output_latency(world: u32) -> og_core::Result<f64> {
     Ok(og_audio::link(world).map_or(0.0, |l| l.presentation_output_latency()))
 }
 
-/// `og.audio.createSound`: PCM from the game, clamped to 16 bits and put in
-/// the bank resident, and listed among the loaded sounds so soundInfo,
+/// Lists a sound the game made among the loaded ones, so soundInfo,
+/// timelines and themes find it by handle.
+fn list_sound(eng: &Engine, id: String, rate: u32, channels: u32, frames: u32, handle: u64) {
+    let mut a = eng.assets.borrow_mut();
+    a.sounds.push(og_bundle::runtime::CookedSound {
+        id,
+        meta: og_bundle::format::SoundMeta {
+            sample_rate: rate,
+            channels,
+            frames,
+            chunk_frames: 0,
+            chunk_count: 0,
+            codec: og_bundle::format::sound_codec::QOA,
+        },
+        qoa: Vec::new(),
+        opus: Vec::new(),
+    });
+    a.sound_handles.push(handle);
+}
+
 /// Shared PCM registration helper for og.audio.createSound and og.audio.createSynthSound.
 fn register_pcm_sound(
     eng: &Engine,
@@ -325,24 +343,13 @@ fn register_pcm_sound(
         .bank()
         .insert_pcm(&id, rate, channels as usize, pcm)
         .map_err(|e| e.reason().to_string())?;
-    let mut a = eng.assets.borrow_mut();
-    a.sounds.push(og_bundle::runtime::CookedSound {
-        id,
-        meta: og_bundle::format::SoundMeta {
-            sample_rate: rate,
-            channels,
-            frames: (pcm.len() / channels as usize) as u32,
-            chunk_frames: 0,
-            chunk_count: 0,
-            codec: og_bundle::format::sound_codec::QOA,
-        },
-        qoa: Vec::new(),
-        opus: Vec::new(),
-    });
-    a.sound_handles.push(handle);
+    let frames = (pcm.len() / channels as usize) as u32;
+    list_sound(eng, id, rate, channels, frames, handle);
     Ok(handle)
 }
 
+/// `og.audio.createSound`: PCM from the game, clamped to 16 bits and put in
+/// the bank resident, and listed among the loaded sounds so soundInfo,
 /// timelines and themes find it by handle.
 pub fn og_audio_create_sound(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
@@ -512,6 +519,143 @@ pub fn og_audio_create_synth_sound(world: u32, desc: Option<&[u8]>) -> Result<u6
         1,
         &pcm,
     )
+}
+
+/// `og.audio.createStream`: a live PCM stream in the bank, listed among the
+/// loaded sounds (its frames are 0: its length is what gets pushed).
+pub fn og_audio_create_stream(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
+    let eng = engine(world)?;
+    let d: wire::AudioStreamDesc = wire::decode(desc, "desc")?;
+    if !(8_000..=192_000).contains(&d.rate) {
+        return Err(format!("rate {} is out of range: 8000 to 192000", d.rate));
+    }
+    if !(1..=2).contains(&d.channels) {
+        return Err(format!("channels {} is out of range: 1 or 2", d.channels));
+    }
+    if !(1_024..=960_000).contains(&d.capacity_frames) {
+        return Err(format!(
+            "capacityFrames {} is out of range: 1024 to 960000",
+            d.capacity_frames
+        ));
+    }
+    let link = og_audio::link(eng.id).ok_or("this engine has no audio")?;
+    let id = format!("og.audio.createStream#{}", eng.assets.borrow().sounds.len());
+    let handle = link
+        .bank()
+        .create_stream(
+            id.as_str(),
+            d.rate,
+            d.channels as usize,
+            d.capacity_frames as usize,
+        )
+        .map_err(|e| e.reason().to_string())?;
+    list_sound(&eng, id, d.rate, d.channels, 0, handle);
+    Ok(handle)
+}
+
+/// `og.audio.pushStream`: whole frames into the stream's ring, as many as it
+/// has room for; never blocks.
+pub fn og_audio_push_stream(world: u32, sound: f64, samples: &[u8]) -> Result<u32, String> {
+    let eng = engine(world)?;
+    let samples: Vec<f32> = wire::decode(Some(samples), "samples")?;
+    if samples.iter().any(|x| !x.is_finite()) {
+        return Err("samples holds something that is not a finite number".into());
+    }
+    let link = og_audio::link(eng.id).ok_or("this engine has no audio")?;
+    link.bank()
+        .push_stream(sound as u64, &samples)
+        .map(|n| n as u32)
+        .map_err(|e| e.reason().to_string())
+}
+
+/// `og.audio.finishStream`.
+pub fn og_audio_finish_stream(world: u32, sound: f64) -> Result<(), String> {
+    let eng = engine(world)?;
+    let link = og_audio::link(eng.id).ok_or("this engine has no audio")?;
+    link.bank()
+        .finish_stream(sound as u64)
+        .map_err(|e| e.reason().to_string())
+}
+
+/// What the mixer hears is the presentation's: a tick that read it would
+/// run differently on another machine or in a replay.
+fn outside_tick(world: u32, call: &str) -> og_core::Result<()> {
+    if running(world).is_some() {
+        return Err(og_core::Error::with_code(
+            og_core::ErrorCode::DeterminismViolation,
+            format!(
+                "og.audio.{call}() reads live audio and cannot be called inside a simulation tick"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// `og.audio.viseme`: the mixer's meter of the entity's voice, read between ticks.
+pub fn og_audio_viseme(world: u32, entity: f64) -> og_core::Result<wire::AudioViseme> {
+    outside_tick(world, "viseme")?;
+    let entity = if entity.is_finite() && entity > 0.0 {
+        entity as u64
+    } else {
+        0
+    };
+    let v = og_audio::link(world)
+        .map(|l| l.viseme_for_entity(entity))
+        .unwrap_or_default();
+    Ok(wire::AudioViseme {
+        rms: v.rms,
+        jaw: v.jaw,
+        oo: v.oo,
+        ee: v.ee,
+        silence: v.silence,
+    })
+}
+
+/// `og.audio.micStart`: the default input device, on a host built with one.
+pub fn og_audio_mic_start(world: u32) -> Result<(), String> {
+    outside_tick(world, "micStart").map_err(|e| e.reason().to_string())?;
+    let eng = engine(world)?;
+    #[cfg(feature = "audio-device")]
+    {
+        let mut st = eng.state.borrow_mut();
+        if st.mic.is_none() {
+            st.mic = Some(og_audio::device::DeviceInput::open()?);
+        }
+        Ok(())
+    }
+    #[cfg(not(feature = "audio-device"))]
+    {
+        let _ = eng;
+        Err("microphone capture is unavailable on this host".into())
+    }
+}
+
+/// `og.audio.micStop`.
+pub fn og_audio_mic_stop(world: u32) {
+    #[cfg(feature = "audio-device")]
+    if let Ok(eng) = engine(world) {
+        eng.state.borrow_mut().mic = None;
+    }
+    #[cfg(not(feature = "audio-device"))]
+    let _ = world;
+}
+
+/// `og.audio.micRead`: nothing inside a tick, or with no capture running.
+pub fn og_audio_mic_read(world: u32, max_samples: u32) -> wire::MicReadResult {
+    #[cfg(feature = "audio-device")]
+    if running(world).is_none()
+        && let Ok(eng) = engine(world)
+        && let Some(mic) = eng.state.borrow_mut().mic.as_mut()
+    {
+        let (samples, sample_rate, voice_active) = mic.read(max_samples as usize);
+        return wire::MicReadResult {
+            samples,
+            sample_rate,
+            voice_active,
+        };
+    }
+    let _ = (world, max_samples);
+    wire::MicReadResult::default()
 }
 
 /// The host's sink reports its output latency (seconds from a sample's world

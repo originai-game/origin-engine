@@ -70,6 +70,53 @@ impl Default for BusMeterSnapshot {
     }
 }
 
+/// Maximum concurrent voices tracked by lock-free RT viseme metering.
+pub const VISEME_SLOTS: usize = 32;
+
+/// Lock-free 3-band speech/viseme energy envelope metered directly on the RT audio thread.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VisemeWeights {
+    pub rms: f32,
+    pub jaw: f32,
+    pub oo: f32,
+    pub ee: f32,
+    pub silence: f32,
+}
+
+impl Default for VisemeWeights {
+    fn default() -> Self {
+        Self {
+            rms: 0.0,
+            jaw: 0.0,
+            oo: 0.0,
+            ee: 0.0,
+            silence: 1.0,
+        }
+    }
+}
+
+struct AtomicVisemeSlot {
+    voice: AtomicU32,
+    rms: AtomicU32,
+    jaw: AtomicU32,
+    oo: AtomicU32,
+    ee: AtomicU32,
+    silence: AtomicU32,
+}
+
+impl AtomicVisemeSlot {
+    fn new() -> Self {
+        Self {
+            voice: AtomicU32::new(0),
+            rms: AtomicU32::new(0),
+            jaw: AtomicU32::new(0),
+            oo: AtomicU32::new(0),
+            ee: AtomicU32::new(0),
+            silence: AtomicU32::new(1.0f32.to_bits()),
+        }
+    }
+}
+
 /// Lock-free atomic telemetry written by the RT mixer thread and read by the
 /// main thread / `og-probe` without ever blocking the audio callback.
 pub struct AtomicMixStats {
@@ -83,6 +130,7 @@ pub struct AtomicMixStats {
     limited: AtomicU64,
     bus_peak: [AtomicU32; MAX_BUSES],
     bus_rms: [AtomicU32; MAX_BUSES],
+    visemes: [AtomicVisemeSlot; VISEME_SLOTS],
 }
 
 impl Default for AtomicMixStats {
@@ -104,7 +152,72 @@ impl AtomicMixStats {
             limited: AtomicU64::new(0),
             bus_peak: std::array::from_fn(|_| AtomicU32::new(0)),
             bus_rms: std::array::from_fn(|_| AtomicU32::new(0)),
+            visemes: std::array::from_fn(|_| AtomicVisemeSlot::new()),
         }
+    }
+
+    /// Lock-free RT slot claim for per-voice viseme metering.
+    #[inline]
+    pub fn claim_viseme(&self, voice: u32) -> Option<usize> {
+        if voice == 0 {
+            return None;
+        }
+        for (i, s) in self.visemes.iter().enumerate() {
+            if s.voice
+                .compare_exchange(0, voice, Ordering::AcqRel, Ordering::Relaxed)
+                .is_ok()
+            {
+                s.rms.store(0, Ordering::Relaxed);
+                s.jaw.store(0, Ordering::Relaxed);
+                s.oo.store(0, Ordering::Relaxed);
+                s.ee.store(0, Ordering::Relaxed);
+                s.silence.store(1.0f32.to_bits(), Ordering::Relaxed);
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    #[inline]
+    pub fn store_viseme(&self, slot: usize, w: VisemeWeights) {
+        if let Some(s) = self.visemes.get(slot) {
+            s.rms.store(w.rms.to_bits(), Ordering::Relaxed);
+            s.jaw.store(w.jaw.to_bits(), Ordering::Relaxed);
+            s.oo.store(w.oo.to_bits(), Ordering::Relaxed);
+            s.ee.store(w.ee.to_bits(), Ordering::Relaxed);
+            s.silence.store(w.silence.to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    #[inline]
+    pub fn release_viseme(&self, slot: usize) {
+        if let Some(s) = self.visemes.get(slot) {
+            s.rms.store(0, Ordering::Relaxed);
+            s.jaw.store(0, Ordering::Relaxed);
+            s.oo.store(0, Ordering::Relaxed);
+            s.ee.store(0, Ordering::Relaxed);
+            s.silence.store(1.0f32.to_bits(), Ordering::Relaxed);
+            s.voice.store(0, Ordering::Release);
+        }
+    }
+
+    #[inline]
+    pub fn load_viseme(&self, voice: u32) -> VisemeWeights {
+        if voice == 0 {
+            return VisemeWeights::default();
+        }
+        for s in &self.visemes {
+            if s.voice.load(Ordering::Acquire) == voice {
+                return VisemeWeights {
+                    rms: f32::from_bits(s.rms.load(Ordering::Relaxed)),
+                    jaw: f32::from_bits(s.jaw.load(Ordering::Relaxed)),
+                    oo: f32::from_bits(s.oo.load(Ordering::Relaxed)),
+                    ee: f32::from_bits(s.ee.load(Ordering::Relaxed)),
+                    silence: f32::from_bits(s.silence.load(Ordering::Relaxed)),
+                };
+            }
+        }
+        VisemeWeights::default()
     }
 
     #[inline]

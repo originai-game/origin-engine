@@ -973,15 +973,19 @@ pub fn og_anim_morph_index(world: u32, skeleton: f64, name: String) -> Option<u3
         return None;
     }
     let eng = engine(world).ok()?;
-    let h = skeleton as u64;
+    morph_index(&eng, skeleton as u64, &name)
+}
+
+/// The index of morph target `name` in skeleton asset `skeleton`'s rig.
+pub(crate) fn morph_index(eng: &crate::engine::Engine, skeleton: u64, name: &str) -> Option<u32> {
     let st = eng.state.borrow();
     if let Some(anim) = st.anim.as_ref()
-        && let Some(idx) = anim.morph_index(h, &name)
+        && let Some(idx) = anim.morph_index(skeleton, name)
     {
         return Some(idx);
     }
     st.anim_assets
         .skeletons
-        .get(&h)
-        .and_then(|s| s.morph_index(&name))
+        .get(&skeleton)
+        .and_then(|s| s.morph_index(name))
 }

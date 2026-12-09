@@ -77,10 +77,10 @@ fn rt_callback_1000_iterations_zero_alloc_zero_lock() {
     let tone = sine_pcm(48_000, 48_000, 440.0);
     let sound = link.bank().insert_pcm("tone", 48_000, 1, &tone).unwrap();
 
-    // User bus 4 (ambience) ducked by SFX (bus 2) with reverb send active.
+    // User bus 5 (ambience) ducked by SFX (bus 2) with reverb send active.
     world
         .spawn((AudioBusNode {
-            index: 4,
+            index: 5,
             parent: Bus::Music as u32,
             volume: 1.0,
         },))
@@ -88,7 +88,7 @@ fn rt_callback_1000_iterations_zero_alloc_zero_lock() {
     world
         .spawn((AudioBusFx {
             bus: Bus::Master as u32,
-            user_bus: 4,
+            user_bus: 5,
             lowpass: 8_000.0,
             reverb: 0.25,
             duck: true,
@@ -104,7 +104,7 @@ fn rt_callback_1000_iterations_zero_alloc_zero_lock() {
         .spawn((AudioSource {
             sound,
             bus: Bus::Music as u32,
-            user_bus: 4,
+            user_bus: 5,
             looping: true,
             pitch: 1.35, // Exercises widened Kaiser-sinc resampler table!
             ..AudioSource::new(sound)
@@ -157,29 +157,29 @@ fn rt_callback_1000_iterations_zero_alloc_zero_lock() {
     let stats = link.mix_stats().expect("lock-free mix stats populated");
     assert!(stats.frames >= 256_000);
     let meters = link.bus_meters();
-    assert!(meters.peak[0] > 0.0 && meters.peak[4] > 0.0);
+    assert!(meters.peak[0] > 0.0 && meters.peak[5] > 0.0);
 }
 
 #[test]
-fn user_bus_4_to_15_sidechain_ducking_attenuates_signal() {
-    let run_bus4 = |duck_enabled: bool| -> f32 {
+fn user_bus_5_to_15_sidechain_ducking_attenuates_signal() {
+    let run_bus5 = |duck_enabled: bool| -> f32 {
         let mut world = World::new(&WorldDesc::default()).unwrap();
         let link = install(&mut world, &AudioDesc::default()).unwrap();
         let tone = sine_pcm(48_000, 48_000, 330.0);
         let key_tone = sine_pcm(48_000, 48_000, 880.0);
-        let s_bus4 = link.bank().insert_pcm("b4", 48_000, 1, &tone).unwrap();
+        let s_bus5 = link.bank().insert_pcm("b5", 48_000, 1, &tone).unwrap();
         let s_key = link.bank().insert_pcm("key", 48_000, 1, &key_tone).unwrap();
 
         world
             .spawn((AudioBusNode {
-                index: 4,
+                index: 5,
                 parent: Bus::Music as u32,
                 volume: 1.0,
             },))
             .unwrap();
         world
             .spawn((AudioBusFx {
-                user_bus: 4,
+                user_bus: 5,
                 duck: duck_enabled,
                 duck_bus: Bus::Sfx as u32,
                 duck_threshold: -30.0,
@@ -191,10 +191,10 @@ fn user_bus_4_to_15_sidechain_ducking_attenuates_signal() {
             .unwrap();
         world
             .spawn((AudioSource {
-                sound: s_bus4,
-                user_bus: 4,
+                sound: s_bus5,
+                user_bus: 5,
                 looping: true,
-                ..AudioSource::new(s_bus4)
+                ..AudioSource::new(s_bus5)
             },))
             .unwrap();
         if duck_enabled {
@@ -219,18 +219,18 @@ fn user_bus_4_to_15_sidechain_ducking_attenuates_signal() {
             world.step().unwrap();
             sink.pump();
         }
-        sink.mixer().unwrap().bus_dynamics(4).1
+        sink.mixer().unwrap().bus_dynamics(5).1
     };
 
-    let unducked = run_bus4(false);
-    let ducked = run_bus4(true);
+    let unducked = run_bus5(false);
+    let ducked = run_bus5(true);
     assert!(
         (unducked - 1.0).abs() < 1e-4,
-        "unducked user bus 4 gain should be ~1.0, got {unducked}"
+        "unducked user bus 5 gain should be ~1.0, got {unducked}"
     );
     assert!(
         ducked < 0.35,
-        "ducked user bus 4 gain should attenuate significantly (< 0.35), got {ducked}"
+        "ducked user bus 5 gain should attenuate significantly (< 0.35), got {ducked}"
     );
 }
 
@@ -391,7 +391,7 @@ fn reverb_zones_blend_overlapping_and_support_user_buses() {
         .unwrap();
     world
         .spawn((AudioBusNode {
-            index: 4,
+            index: 5,
             parent: 0,
             volume: 1.0,
         },))
@@ -405,7 +405,7 @@ fn reverb_zones_blend_overlapping_and_support_user_buses() {
                 ..Volume::default()
             },
             ReverbZone {
-                user_bus: 4, // user bus >= 4
+                user_bus: 5, // user bus >= 5
                 send: 0.8,
                 room: 0.9,
                 damping: 0.2,
@@ -422,7 +422,7 @@ fn reverb_zones_blend_overlapping_and_support_user_buses() {
                 ..Volume::default()
             },
             ReverbZone {
-                user_bus: 4,
+                user_bus: 5,
                 send: 0.2,
                 room: 0.3,
                 damping: 0.8,
@@ -525,4 +525,83 @@ fn play_at_is_deterministic_and_spawns_no_entities() {
     let (h2, _) = run_once();
     assert_ne!(h1, 0);
     assert_eq!(h1, h2, "playAt jitter must be bit-identical across runs");
+}
+
+#[test]
+fn rt_live_voice_stream_meters_visemes_zero_alloc_and_finishes_deterministically() {
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    let link = install(&mut world, &AudioDesc::default()).unwrap();
+    let stream = link.bank().create_stream("tts", 48_000, 1, 96_000).unwrap();
+
+    // Push 0.25s of speech-band audio (300 Hz + 900 Hz + 2800 Hz harmonics).
+    let pcm: Vec<f32> = (0..12_000)
+        .map(|i| {
+            let t = i as f32 / 48_000.0;
+            0.35 * og_core::math::sin(2.0 * std::f32::consts::PI * 300.0 * t)
+                + 0.35 * og_core::math::sin(2.0 * std::f32::consts::PI * 900.0 * t)
+                + 0.20 * og_core::math::sin(2.0 * std::f32::consts::PI * 2800.0 * t)
+        })
+        .collect();
+    let pushed = link.bank().push_stream(stream, &pcm).unwrap();
+    assert_eq!(pushed, pcm.len());
+
+    let speaker = world
+        .spawn((AudioSource {
+            sound: stream,
+            bus: Bus::Voice as u32,
+            ..AudioSource::new(stream)
+        },))
+        .unwrap();
+
+    let (sim_tx, rt_ep, _decode_ep, _telemetry) = AudioRtBus::split(link.atomic_stats());
+    let mut mixer = Mixer::for_rt(
+        &link,
+        48_000,
+        Clock::Free {
+            latency_frames: 256,
+        },
+        rt_ep,
+    );
+    link.attach_rt(sim_tx);
+
+    // Start voice on tick 0 and warm up RT callback.
+    world.step().unwrap();
+    mixer.pump_rt();
+    let mut scratch = vec![0.0f32; 256 * 2].into_boxed_slice();
+    mixer.render(&mut scratch);
+
+    // Render live stream chunks in RT mode with ZERO heap allocations.
+    let (energy, allocs) = measure_allocs(|| {
+        let mut sum = 0.0f64;
+        for _ in 0..24 {
+            mixer.pump_rt();
+            mixer.render(&mut scratch);
+            for &s in scratch.iter() {
+                sum += f64::from(s.abs());
+            }
+        }
+        sum
+    });
+    assert_eq!(allocs, 0, "live stream RT render allocated {allocs} times");
+    assert!(
+        energy > 1.0,
+        "expected audible live stream PCM, got {energy}"
+    );
+
+    let viseme = link.viseme_for_entity(speaker.to_bits());
+    assert!(
+        viseme.rms > 0.05 && viseme.silence < 0.95,
+        "expected active viseme weights for Bus::Voice speaker, got {viseme:?}"
+    );
+
+    // Mark stream finished and step past 0.25s (15 ticks @ 60 Hz): simulation ends cleanly.
+    link.bank().finish_stream(stream).unwrap();
+    for _ in 0..20 {
+        world.step().unwrap();
+    }
+    let src = world.get::<AudioSource>(speaker).unwrap();
+    assert!(
+        !src.playing,
+        "finished live stream must deterministically end AudioSource.playing"
+    );
 }

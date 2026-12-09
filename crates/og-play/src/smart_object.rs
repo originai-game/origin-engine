@@ -56,6 +56,23 @@ impl SmartObjectStore {
         self.objects.get(&entity)
     }
 
+    /// Returns true if `entity` is registered with a smart object whose tag matches
+    /// `tag` (hierarchical prefix) and has at least one slot free or claimed by `actor`
+    /// satisfying `actor`'s gameplay tags.
+    pub fn is_available_for(&self, entity: u64, actor: u64, tag: &str, tags: &TagStore) -> bool {
+        let Some(obj) = self.objects.get(&entity) else {
+            return false;
+        };
+        if !crate::tags::matches_prefix(&obj.tag, tag) {
+            return false;
+        }
+        obj.slots.iter().any(|s| {
+            (s.claimed_by == 0 || s.claimed_by == actor)
+                && tags.has_all(actor, &s.required_tags)
+                && !tags.has_any(actor, &s.blocked_tags)
+        })
+    }
+
     /// Claims a specific slot (`Some(idx)`) or the first free compatible slot (`None`)
     /// on `object` for `user`. Returns the claimed slot index on success.
     pub fn claim(

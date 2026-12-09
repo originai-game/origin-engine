@@ -1,4 +1,4 @@
-//! Conversations: started, viewed, advanced, chosen and stopped.
+//! Conversations: started, said, viewed, advanced, chosen and stopped.
 
 use super::*;
 use crate::host::wire::ToJson;
@@ -11,17 +11,7 @@ pub fn og_story_start(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
         }
         let dialogue = d.dialogue;
         let node = Some(d.node.as_str()).filter(|s| !s.is_empty());
-        let cast_values = d.cast.to_json();
-        let mut cast = BTreeMap::new();
-        if let Some(o) = cast_values.as_object() {
-            for (k, v) in o {
-                let e = v
-                    .as_f64()
-                    .filter(|e| e.is_finite() && *e >= 0.0)
-                    .ok_or_else(|| format!("StartDesc.cast.{k} is an entity"))?;
-                cast.insert(k.clone(), e as u64);
-            }
-        }
+        let cast = cast_of(&d.cast.to_json(), "StartDesc")?;
         let var_values = d.vars.to_json();
         let mut vars = BTreeMap::new();
         if let Some(o) = var_values.as_object() {
@@ -39,15 +29,89 @@ pub fn og_story_start(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
     })()
 }
 
+/// The cast a desc names: speaker ids to entities.
+fn cast_of(cast: &Value, desc: &str) -> Result<BTreeMap<String, u64>, String> {
+    let mut out = BTreeMap::new();
+    if let Some(o) = cast.as_object() {
+        for (k, v) in o {
+            let e = v
+                .as_f64()
+                .filter(|e| e.is_finite() && *e >= 0.0)
+                .ok_or_else(|| format!("{desc}.cast.{k} is an entity"))?;
+            out.insert(k.clone(), e as u64);
+        }
+    }
+    Ok(out)
+}
+
+/// og.Story registered with the engine's world, for a call that needs the
+/// story before any og.story.load: outside a system; inside one the story
+/// must be there already.
+pub(super) fn ensure_story(engine_id: u32, call: &str) -> Result<(), String> {
+    let eng = engine(engine_id)?;
+    match eng.world() {
+        Ok(mut world) => {
+            crate::engine::lazy::ensure(&eng, &mut world, STORY)?;
+            grant(engine_id, Some(&mut world))
+        }
+        Err(_) if with(engine_id, |rt| rt.story.is_some()) => Ok(()),
+        Err(e) => Err(format!(
+            "the first {call} registers og.Story, which a system cannot do: call it (or og.story.load) once in setup ({e})"
+        )),
+    }
+}
+
+pub fn og_story_say(world: u32, conversation: u32, desc: Option<&[u8]>) -> Result<u32, String> {
+    let d: crate::host::wire::SayDesc = crate::host::wire::decode(desc, "desc")?;
+    let cast = cast_of(&d.cast.to_json(), "SayDesc")?;
+    ensure_story(world, "og.story.say")?;
+    let eng = engine(world)?;
+    let voice_ticks = if d.voice.is_empty() {
+        0
+    } else {
+        load::voice(&eng, world, &d.voice)
+            .map_err(|e| format!("SayDesc.voice '{}' does not load ({e})", d.voice))?
+    };
+    story(world, |_, s| {
+        s.say_dynamic(
+            conversation,
+            og_story::Say {
+                speaker: d.speaker,
+                text: d.text,
+                expression: d.expression,
+                voice: d.voice,
+                voice_ticks,
+                shot: d.shot,
+                cast,
+            },
+        )
+    })?
+}
+
+pub fn og_story_respond(world: u32, speaker: f64, concept: String) -> Option<String> {
+    let scope = if speaker.is_finite() && speaker > 0.0 {
+        speaker as u64
+    } else {
+        0
+    };
+    let eng = engine(world).ok()?;
+    crate::bind::play::match_rule_response(&eng, scope, &concept)
+}
+
+/// A speaker as a dialogue box shows it; one of a conversation without a
+/// dialogue (og.story.say) is its id, as the game named it.
 pub(super) fn speaker_view(
     engine: u32,
-    d: &Dialogue,
+    d: Option<&Dialogue>,
     c: &og_story::Conv,
     id: &str,
     expression: &str,
 ) -> SpeakerView {
-    let sp = d.speaker(id);
-    let name = sp.map_or(String::new(), |s| tr(engine, &s.name, &json!({})));
+    let sp = d.and_then(|d| d.speaker(id));
+    let name = match (d, sp) {
+        (None, _) => id.to_string(),
+        (_, sp) => sp.map_or(String::new(), |s| tr(engine, &s.name, &json!({}))),
+    };
     let expression = if expression.is_empty() {
         sp.map_or("", |s| s.expression.as_str())
     } else {
@@ -65,14 +129,14 @@ pub(super) fn speaker_view(
 
 pub(super) fn story_line(
     engine: u32,
-    d: &Dialogue,
+    d: Option<&Dialogue>,
     c: &og_story::Conv,
     l: &og_story::Shown,
 ) -> StoryLine {
     let args = args_json(&l.args);
-    let (text, spans) = rich_line(engine, &l.key, &args);
+    let (text, spans) = line_text(engine, &l.key, &args, l.raw_text.as_deref());
     let chosen = l.chosen.as_ref().and_then(|(i, id)| {
-        let choice = d
+        let choice = d?
             .nodes
             .iter()
             .flat_map(|n| &n.choices)
@@ -87,7 +151,7 @@ pub(super) fn story_line(
     StoryLine {
         seq: l.seq,
         node: d
-            .node(&l.node)
+            .and_then(|d| d.node(&l.node))
             .map_or(l.node.as_str(), |n| n.title.as_str())
             .to_string(),
         speaker: speaker_view(engine, d, c, &l.speaker, &l.expression),
@@ -103,16 +167,22 @@ pub(super) fn story_line(
 
 pub fn og_story_view(world: u32, conversation: u32) -> Option<crate::host::wire::DialogueView> {
     story_read(world, |lib, s| -> Option<DialogueView> {
-        let d = s.resolve_readonly(lib, conversation).ok()?;
         let c = s.convs.get(&conversation)?;
+        // A conversation og.story.say started has no dialogue: no choices.
+        let d = if c.is_dynamic() {
+            None
+        } else {
+            Some(s.resolve_readonly(lib, conversation).ok()?)
+        };
         let last = c.history.last();
         let mut choices = Vec::new();
         let mut timer = None;
         if c.wait == Wait::Choices
+            && let Some(d) = &d
             && let Some(node) = d.node(&c.node)
         {
             for (i, ch) in node.choices.iter().enumerate() {
-                let (visible, enabled, chance) = s.choice_state(lib, &d, conversation, ch);
+                let (visible, enabled, chance) = s.choice_state(lib, d, conversation, ch);
                 if !visible {
                     continue;
                 }
@@ -122,7 +192,7 @@ pub fn og_story_view(world: u32, conversation: u32) -> Option<crate::host::wire:
                     Some(r) => (
                         r.key.clone(),
                         values.map_or_else(
-                            || args_json(&s.args(lib, Some(&d), conversation, &r.args)),
+                            || args_json(&s.args(lib, Some(d), conversation, &r.args)),
                             |v| args_json(&v.reason_args),
                         ),
                     ),
@@ -130,7 +200,7 @@ pub fn og_story_view(world: u32, conversation: u32) -> Option<crate::host::wire:
                 };
                 let check = ch.check.as_ref().map(|k| {
                     let target = values.and_then(|v| v.target).unwrap_or_else(|| {
-                        match s.eval(lib, Some(&d), conversation, &k.target) {
+                        match s.eval(lib, Some(d), conversation, &k.target) {
                             Some(Val::Num(n)) => n,
                             _ => 0.0,
                         }
@@ -189,14 +259,16 @@ pub fn og_story_view(world: u32, conversation: u32) -> Option<crate::host::wire:
             chosen_args: Vec::new(),
             voice_ticks: 0,
             voice_start: None,
+            raw_text: None,
         };
         let l = last.unwrap_or(&empty);
         let args = args_json(&l.args);
-        let (text, spans) = rich_line(world, &l.key, &args);
+        let (text, spans) = line_text(world, &l.key, &args, l.raw_text.as_deref());
+        let d = d.as_deref();
         Some(DialogueView {
             conversation,
             node: d
-                .node(&c.node)
+                .and_then(|d| d.node(&c.node))
                 .map_or(c.node.as_str(), |n| n.title.as_str())
                 .to_string(),
             seq: l.seq,
@@ -212,7 +284,7 @@ pub fn og_story_view(world: u32, conversation: u32) -> Option<crate::host::wire:
             } else {
                 l.voice_left(s.tick)
             },
-            speaker: speaker_view(world, &d, c, &l.speaker, &l.expression),
+            speaker: speaker_view(world, d, c, &l.speaker, &l.expression),
             shot: l.shot.clone(),
             choices,
             timer,
@@ -264,7 +336,11 @@ pub fn og_story_graph(
 pub fn og_story_history(world: u32, conversation: u32) -> Vec<crate::host::wire::StoryLine> {
     story(world, |lib, s| -> Option<Vec<StoryLine>> {
         let c = s.convs.get(&conversation)?;
-        let d = lib.dialogues.get(&c.dialogue)?;
+        let d = match lib.dialogues.get(&c.dialogue) {
+            Some(d) => Some(&**d),
+            None if c.is_dynamic() => None,
+            None => return None,
+        };
         Some(
             c.history
                 .iter()

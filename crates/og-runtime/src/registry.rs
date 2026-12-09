@@ -14,10 +14,10 @@ use crate::engine::{Engine, Mount};
 use crate::host::codec::Layout;
 use crate::{
     bind::agents, bind::destruction, bind::destruction2d, bind::flow, bind::forces, bind::i18n,
-    bind::modules, bind::motion, bind::net, bind::particles, bind::play, bind::shared, bind::sight,
-    bind::story, bind::table, bind::terrain, bind::timeline, bind::vfx, bind::video, bind::water,
-    bind::wind, engine::invariants, host::platform, host::server, present::loading, world::origin,
-    world::scenes, world::stream,
+    bind::mind, bind::modules, bind::motion, bind::net, bind::particles, bind::play, bind::shared,
+    bind::sight, bind::story, bind::table, bind::terrain, bind::timeline, bind::vfx, bind::video,
+    bind::water, bind::wind, engine::invariants, host::platform, host::server, present::loading,
+    world::origin, world::scenes, world::stream,
 };
 use og_core::Reflect;
 use og_ecs::World;
@@ -56,6 +56,7 @@ pub(crate) struct Modules {
     pub loading: loading::ModuleState,
     pub table: table::ModuleState,
     pub play: play::ModuleState,
+    pub mind: mind::ModuleState,
 }
 
 /// Every lazily registered engine record.
@@ -861,6 +862,28 @@ pub(crate) const BEFORE_TICK: &[fn(&Engine, &mut World)] = &[
     |e, w| sight::before_tick(e, w),
     // Timed attribute modifiers, smart-object claims, and attack tickets (og.play).
     play::before_tick,
+    // Episodic memory cleanup & state block attachment (og.mind).
+    mind::before_tick,
+];
+
+/// A state block its module adds only once a game uses it, so a world that
+/// never does keeps its saves and hash: `add` adds it for a restore of a
+/// save that holds a block of `name`.
+pub(crate) struct LazyBlock {
+    pub name: &'static str,
+    pub add: fn(&Engine, &mut World),
+}
+
+/// The lazily added state blocks, by their names in a save.
+pub(crate) const LAZY_BLOCKS: &[LazyBlock] = &[
+    LazyBlock {
+        name: play::SYSTEM,
+        add: play::add_block,
+    },
+    LazyBlock {
+        name: mind::BLOCK_NAME,
+        add: mind::add_block,
+    },
 ];
 
 /// A module's probe actions and the names it registers them under, which

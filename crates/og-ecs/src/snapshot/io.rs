@@ -230,6 +230,18 @@ impl World {
         self.write_columns(Some(system), SnapshotMode::Full)
     }
 
+    /// The names of the state blocks a whole-world snapshot holds, in its
+    /// order: a host adds a block it adds lazily before restoring a
+    /// snapshot that holds it.
+    pub fn snapshot_block_names(&self, bytes: &[u8]) -> Result<Vec<String>> {
+        let parsed = super::parse::parse_any(&self.registry, bytes)?;
+        Ok(parsed
+            .blocks
+            .iter()
+            .map(|(name, ..)| (*name).to_owned())
+            .collect())
+    }
+
     /// Whether [`Self::restore`] (or, with `migrate`, [`Self::restore_migrating`])
     /// would take `bytes`, without changing anything: the same refusals,
     /// a type of another layout naming the fields that differ.

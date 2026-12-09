@@ -83,6 +83,8 @@ export interface PlatformLink {
   readonly tick: number;
   /** Answer one call (as `handle`'s `answer`). */
   answer(request: number, result: PlatformAnswer): void;
+  /** Deliver one streaming chunk for an open call (`og.PlatformChunk`). */
+  chunk?(request: number, seq: number, data: unknown, done?: boolean): void;
   /** Send a notice. */
   notify(notice: PlatformNotice): void;
   /** Pause the game through the host's lifecycle (no ticks, no audio), as while an ad shows. */
@@ -538,4 +540,116 @@ export async function checkPlatformProvider(provider: PlatformProvider, options:
   }
   if (paused !== 0) problems.push(`the game was left paused (${paused} pauses without a resume)`);
   return { ok: problems.length === 0, problems, answers };
+}
+
+// ── AI NPC mind provider contract & offline deterministic default ────────────
+
+/** Input payload delivered to `MindProvider.complete` for `mind.complete` calls. */
+export interface MindCompletionRequest {
+  readonly entity: number;
+  readonly prompt: string;
+  readonly context: Record<string, unknown>;
+  readonly extra?: unknown;
+}
+
+/** One streamed token/delta chunk emitted during `MindProvider.complete`. */
+export interface MindChunk {
+  readonly seq: number;
+  readonly delta: string;
+  readonly done: boolean;
+}
+
+/** Structured completion returned by a `MindProvider`. */
+export interface MindCompletionResponse {
+  readonly text: string;
+  readonly actions?: readonly {
+    readonly action: string;
+    readonly target?: number;
+    readonly requiredTag?: string;
+    readonly requiredSmartTag?: string;
+    readonly payload?: unknown;
+  }[];
+}
+
+/** Host-plugged cognitive backend for `og.mind.request` (`mind.complete`). */
+export interface MindProvider {
+  readonly name: string;
+  complete(
+    req: MindCompletionRequest,
+    emitChunk?: (chunk: MindChunk) => void,
+  ): Promise<MindCompletionResponse> | MindCompletionResponse;
+}
+
+/**
+ * Deterministic offline default `MindProvider`: requires no network or credentials,
+ * streams deterministic word chunks, and returns a grounded response derived purely
+ * from the prompt and entity context.
+ */
+export function createDefaultMindProvider(): MindProvider {
+  return {
+    name: "local-deterministic",
+    complete(req, emitChunk) {
+      const tags = Array.isArray(req.context?.tags) ? (req.context.tags as string[]) : [];
+      const nearby = Array.isArray(req.context?.nearby) ? (req.context.nearby as Array<{ entity?: number }>) : [];
+      const tagSummary = tags.length > 0 ? `[${tags.slice(0, 3).join(",")}]` : "[npc]";
+      const text = `${tagSummary} acknowledged: ${req.prompt.trim().slice(0, 120)}`;
+      const words = text.split(/\s+/).filter(Boolean);
+      for (let i = 0; i < words.length; i++) {
+        emitChunk?.({
+          seq: i,
+          delta: (i > 0 ? " " : "") + words[i]!,
+          done: i + 1 === words.length,
+        });
+      }
+      const actions = nearby.length > 0 && typeof nearby[0]?.entity === "number"
+        ? [{ action: "observe", target: nearby[0].entity }]
+        : [];
+      return { text, actions };
+    },
+  };
+}
+
+/** Wraps a `PlatformProvider` so `mind.complete` calls are handled by `mind` (defaulting to the offline deterministic provider). */
+export function withMindProvider(
+  base: PlatformProvider,
+  mind: MindProvider = createDefaultMindProvider(),
+): PlatformProvider {
+  const caps = base.capabilities.includes("mind.complete")
+    ? base.capabilities
+    : [...base.capabilities, "mind.complete"];
+  const exts = base.extensions?.includes("mind.complete")
+    ? base.extensions
+    : [...(base.extensions ?? []), "mind.complete"];
+  const poll = base.poll?.bind(base);
+  return {
+    host: base.host,
+    capabilities: caps,
+    extensions: exts,
+    time: base.time,
+    ...(base.content ? { content: base.content } : {}),
+    ...(poll ? { poll } : {}),
+    handle(calls, answer, link) {
+      const rest: PlatformCall[] = [];
+      for (const c of calls) {
+        if (c.method !== "mind.complete") {
+          rest.push(c);
+          continue;
+        }
+        const req: MindCompletionRequest = {
+          entity: Number(c.args.entity ?? 0),
+          prompt: String(c.args.prompt ?? ""),
+          context: (typeof c.args.context === "object" && c.args.context !== null ? c.args.context : {}) as Record<string, unknown>,
+          extra: c.args.extra,
+        };
+        const emit = (chunk: MindChunk) => {
+          link?.chunk?.(c.request, chunk.seq, { delta: chunk.delta }, chunk.done);
+        };
+        Promise.resolve(mind.complete(req, emit)).then(
+          (res) => answer(c.request, ok(res)),
+          (err) => answer(c.request, failure("failed", err instanceof Error ? err.message : String(err))),
+        );
+      }
+      if (rest.length > 0) base.handle(rest, answer, link);
+    },
+  };
 }

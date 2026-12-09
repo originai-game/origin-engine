@@ -41,6 +41,7 @@ pub(super) fn models(
     let layouts = &rs.draw;
     // Models: posed by og-anim when the entity has a Skeleton.
     let posed = super::fx::skeletons(world, rs.draw.fx.skeleton.as_ref(), &mut rs.fx);
+    super::fx::lip_syncs(world, rs.draw.fx.lip_sync.as_ref(), &mut rs.fx);
     // GPU crowds (og.CrowdAnimation): the world's time of this frame,
     // between ticks on a frame drawn between them.
     let crowds = super::fx::crowds(world, rs);

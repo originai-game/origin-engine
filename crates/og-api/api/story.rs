@@ -38,6 +38,13 @@ pub struct Story {
     /// Quests started and not yet completed or failed.
     #[og::readonly]
     pub activeQuests: u32,
+    /// Seconds og.CameraBrain blends to a line's shot (its soloBlend while the story holds the solo); 0 leaves the blend to the shot's own og.VirtualCamera.
+    #[og::default(0)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub shotBlend: f32,
 }
 
 /// A conversation shows a new line (start the voice, reset the reveal). Sent before the game's systems, the tick after the call that moved it.
@@ -125,7 +132,7 @@ pub struct StartDesc {
     pub dialogue: String,
     /// The node to start at (empty: the first non-bark Yarn node).
     pub node: String,
-    /// Speaker ids to the entities playing them, `{ smith: entity }`: SpeakerView.entity (for a speech bubble or a camera).
+    /// Speaker ids to the entities playing them, `{ smith: entity }`: SpeakerView.entity (for a speech bubble or a camera). While a line shows, og.story stages its speaker's entity: a line's `expression` that names a morph target of its og.Skeleton is held at weight 1 in its og.Blendshapes (and let go when the line moves on), and its og.LookAt.target is the first other cast entity with an og.Transform.
     pub cast: WireValue,
     /// Starting values for #og-local variables, `{ mood: 2 }`.
     pub vars: WireValue,
@@ -137,7 +144,7 @@ pub struct StartDesc {
 pub struct SpeakerView {
     /// The speaker's id (`narrator` for the narrator).
     pub id: String,
-    /// Its name, resolved in the active locale (empty for the narrator).
+    /// Its name, resolved in the active locale (empty for the narrator); for a line og.story.say said, the speaker's id as given.
     pub name: String,
     /// The entity playing it (StartDesc.cast; 0: none).
     pub entity: Entity,
@@ -225,15 +232,15 @@ pub struct DialogueView {
     pub seq: u32,
     /// The line had been read before it was shown (skip-read, a dimmed backlog); og.story.reset keeps what was read.
     pub seen: bool,
-    /// The line's i18n key.
+    /// The line's i18n key (empty for a line og.story.say said).
     pub key: String,
     /// The arguments it was resolved with (evaluated when it was shown).
     pub args: WireValue,
-    /// The line, resolved in the active locale.
+    /// The line, resolved in the active locale; a line og.story.say said, as it was given.
     pub text: String,
     /// Localized Yarn attributes in Unicode scalar offsets. The character span covers the full Speaker: prefix, including its whitespace.
     pub spans: List<TextSpan>,
-    /// Its voice clip's asset path (empty: none). og.story plays it on its own entity (an og.AudioSource on the sfx bus) from the tick after the line is shown, and stops it when the line moves on.
+    /// Its voice clip's asset path (empty: none). og.story plays it on its own entity (an og.AudioSource on AudioBus.voice) from the tick after the line is shown, and stops it when the line moves on. A speaker with a cast entity is heard there: the voice is spatial and follows the entity.
     pub voice: String,
     /// The voice's length in ticks (0: no voice, or one that did not load).
     pub voiceTicks: u32,
@@ -315,6 +322,23 @@ pub struct StoryLine {
     pub chosen: Option<ChosenView>,
 }
 
+/// A line the game says itself (a generated reply, a rule's response): shown as it is, outside any dialogue.
+#[og::desc]
+pub struct SayDesc {
+    /// The speaker's id: SpeakerView.id and name, and its key in `cast`.
+    pub speaker: String,
+    /// The line, as shown: not looked up in og.i18n.
+    pub text: String,
+    /// SpeakerView.expression, and the morph target held on the speaker's face (StartDesc.cast).
+    pub expression: String,
+    /// A voice clip's asset path (empty: none), played as a dialogue line's.
+    pub voice: String,
+    /// The camera shot it is shown in (DialogueView.shot); empty: none.
+    pub shot: String,
+    /// Speaker ids to the entities playing them, added to the conversation's cast.
+    pub cast: WireValue,
+}
+
 /// A bark to ask for.
 #[og::desc]
 pub struct BarkDesc {
@@ -346,9 +370,9 @@ pub struct AmbientDesc {
 pub struct BarkView {
     /// Who says it.
     pub entity: Entity,
-    /// Its dialogue.
+    /// Its dialogue (empty for one og.story.sayBark said).
     pub dialogue: String,
-    /// Its id.
+    /// Its id (`dynamic` for one og.story.sayBark said).
     pub bark: String,
     /// The line's number: a new number is a new bark.
     pub seq: u32,
@@ -552,7 +576,7 @@ pub fn stop(
 ) -> bool {
 }
 
-/// Ask an entity to bark a line of a topic: at the og.story system's next run, of that topic's barks whose `when` holds (it may read the world: `self.Health.hp`, `Game.alarm`) and whose cooldowns are over, the highest priority is said, ties drawn by weight on the story's stream; og.BarkSaid follows. Nothing is said when none qualifies, or the entity is saying a bark of equal or higher priority.
+/// Ask an entity to bark a line of a topic: at the og.story system's next run, of that topic's barks whose `when` holds (it may read the world: `self.Health.hp`, `Game.alarm`, and og.play's facts as `fact.alarm` or the entity's own as `self.fact.mood`) and whose cooldowns are over, the highest priority is said, ties drawn by weight on the story's stream; og.BarkSaid follows. Nothing is said when none qualifies, or the entity is saying a bark of equal or higher priority.
 #[og::returns("Refused for a topic no loaded dialogue has.")]
 pub fn bark(
     /// The world.
@@ -571,6 +595,46 @@ pub fn ambient(
     /// Who, which topic and how often.
     desc: AmbientDesc,
 ) -> Result<Void> {
+}
+
+/// Show a line the game wrote itself, in a conversation of its own: og.DialogueShown follows, og.story.view shows it and og.story.advance ends the conversation (og.DialogueEnded). Saved with the story as any line.
+#[og::aliases("dynamic dialogue, generated line, LLM reply, runtime dialogue, procedural line")]
+#[og::returns("The conversation. Refused for an empty text, a conversation that runs a dialogue, one that ended, or, inside a system, before any og.story.load or og.story.say outside one.")]
+pub fn say(
+    /// The world.
+    world: World,
+    /// The conversation to say it in: one a previous og.story.say returned, or 0 for a new one.
+    conversation: u32,
+    /// The speaker, the line and its staging.
+    desc: SayDesc,
+) -> Result<u32> {
+}
+
+/// Make an entity say a line of the game's own as a bark, now: it replaces what the entity was saying, shows in og.story.barks for `durationTicks` and sends og.BarkSaid. A bark of priority above 0 interrupts it.
+#[og::returns("Refused for entity 0, an empty text, or, inside a system, before any og.story.load or og.story.say outside one.")]
+pub fn sayBark(
+    /// The world.
+    world: World,
+    /// Who says it.
+    entity: Entity,
+    /// The line, as shown.
+    text: String,
+    /// Ticks it shows (default: three seconds of ticks).
+    #[og::optional]
+    durationTicks: u32,
+) -> Result<Void> {
+}
+
+/// The response of the most specific og.play rule that matches a concept for a speaker (its facts over the global ones), as og.play.ruleMatch finds it: a line to og.story.say.
+#[og::returns("Null when no rule matches.")]
+pub fn respond(
+    /// The world.
+    world: World,
+    /// The speaker whose facts the rules read (0: the global facts only).
+    speaker: Entity,
+    /// The concept to answer, such as greet or seeEnemy.
+    concept: String,
+) -> Option<String> {
 }
 
 /// The barks being said, by entity: draw each over its entity (a speech bubble) until it ends.

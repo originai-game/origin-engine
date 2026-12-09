@@ -12,7 +12,7 @@ use crate::rt::{AudioDecodeWorker, AudioRtBus, AudioRtTelemetry};
 use crate::{AudioLink, Clock, MixStats, Mixer};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 pub struct DeviceSink {
     _stream: cpal::Stream,
@@ -168,5 +168,117 @@ impl DeviceSink {
 impl Drop for DeviceSink {
     fn drop(&mut self) {
         self.link.detach();
+    }
+}
+
+/// Optional real-time microphone capture (`cpal` default input device -> lock-free
+/// `rtrb` mono `f32` ring + energy-based VAD). Zero locks and zero allocations in the
+/// input callback.
+pub struct DeviceInput {
+    _stream: cpal::Stream,
+    consumer: rtrb::Consumer<f32>,
+    sample_rate: u32,
+    voice_active: Arc<AtomicBool>,
+}
+
+const VAD_RMS_THRESHOLD: f32 = 0.015;
+
+fn push_mono<T: cpal::SizedSample>(
+    data: &[T],
+    channels: usize,
+    prod: &mut rtrb::Producer<f32>,
+    vad: &AtomicBool,
+) where
+    f32: cpal::FromSample<T>,
+{
+    let ch = channels.max(1);
+    let mut sum_sq = 0.0f32;
+    let mut count = 0usize;
+    for frame in data.chunks_exact(ch) {
+        let mut mono = 0.0f32;
+        for &s in frame {
+            mono += <f32 as cpal::FromSample<T>>::from_sample_(s);
+        }
+        mono /= ch as f32;
+        sum_sq += mono * mono;
+        count += 1;
+        let _ = prod.push(mono);
+    }
+    if count > 0 {
+        let rms = (sum_sq / count as f32).sqrt();
+        vad.store(rms >= VAD_RMS_THRESHOLD, Ordering::Relaxed);
+    }
+}
+
+impl DeviceInput {
+    /// Opens the host's default audio input device and begins streaming mono `f32` PCM.
+    pub fn open() -> Result<DeviceInput, String> {
+        let host = cpal::default_host();
+        let device = host
+            .default_input_device()
+            .ok_or("no default audio input device")?;
+        let supported = device
+            .default_input_config()
+            .map_err(|e| format!("input config: {e}"))?;
+        let config = supported.config();
+        let channels = usize::from(config.channels);
+        let sample_rate = config.sample_rate;
+        let (mut prod, cons) = rtrb::RingBuffer::<f32>::new((sample_rate as usize * 2).max(4096));
+        let voice_active = Arc::new(AtomicBool::new(false));
+        let vad = voice_active.clone();
+        let err = |e: cpal::StreamError| eprintln!("og-audio: input stream error: {e}");
+        macro_rules! build_in {
+            ($ty:ty) => {{
+                let vad = vad.clone();
+                device.build_input_stream::<$ty, _, _>(
+                    &config,
+                    move |data: &[$ty], _| push_mono(data, channels, &mut prod, &vad),
+                    err,
+                    None,
+                )
+            }};
+        }
+        let stream = match supported.sample_format() {
+            cpal::SampleFormat::F32 => build_in!(f32),
+            cpal::SampleFormat::I16 => build_in!(i16),
+            cpal::SampleFormat::U16 => build_in!(u16),
+            cpal::SampleFormat::I32 => build_in!(i32),
+            other => return Err(format!("unsupported input sample format {other:?}")),
+        }
+        .map_err(|e| format!("input stream: {e}"))?;
+        stream.play().map_err(|e| format!("input play: {e}"))?;
+        Ok(DeviceInput {
+            _stream: stream,
+            consumer: cons,
+            sample_rate,
+            voice_active,
+        })
+    }
+
+    /// Reads up to `max_samples` captured mono `f32` samples without blocking,
+    /// returning `(samples, sample_rate, voice_active)`.
+    pub fn read(&mut self, max_samples: usize) -> (Vec<f32>, u32, bool) {
+        let cap = max_samples.min(self.consumer.slots());
+        let mut out = Vec::with_capacity(cap);
+        for _ in 0..cap {
+            if let Ok(s) = self.consumer.pop() {
+                out.push(s);
+            } else {
+                break;
+            }
+        }
+        (
+            out,
+            self.sample_rate,
+            self.voice_active.load(Ordering::Relaxed),
+        )
+    }
+
+    pub fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    pub fn voice_active(&self) -> bool {
+        self.voice_active.load(Ordering::Relaxed)
     }
 }

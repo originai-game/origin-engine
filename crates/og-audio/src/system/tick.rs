@@ -793,6 +793,9 @@ pub(super) fn run(
     // playheads at its start.
     let mut snapshot: Vec<Command> = Vec::new();
     let mut live: Vec<u32> = Vec::new();
+    // (voice, entity) of every source that plays on or starts this tick: the
+    // presentation's entity -> voice lookup is the heard ones among them.
+    let mut voiced: Vec<(u32, u64)> = Vec::new();
 
     // Mixer snapshots, then the built-in buses' gains (a snapshot's blend
     // ramps them across the tick). Local player bus sliders (og.Audio) are
@@ -800,17 +803,19 @@ pub(super) fn run(
     // local volume never mutates AudioStream or world_hash.
     let snap = snapshots(ctx, tick_rate)?;
     let ramp = if snap.moving { -1.0 } else { 0.0 };
-    let sim_gains = [
+    let sim_gains: [f32; BUS_COUNT] = [
         snap.gain[0].max(0.0),
         snap.gain[1].max(0.0),
         snap.gain[2].max(0.0),
         snap.gain[3].max(0.0),
+        snap.gain[4].max(0.0),
     ];
     let mut local_gains = audio.gains();
     for (b, g) in local_gains.iter_mut().enumerate() {
         *g = g.max(0.0) * sim_gains[b];
     }
-    let sent = stream.bus_sent.to_array();
+    let s4 = stream.bus_sent.to_array();
+    let sent: [f32; BUS_COUNT] = [s4[0], s4[1], s4[2], s4[3], stream.voice_sent];
     for (b, (&g, &was)) in sim_gains.iter().zip(sent.iter()).enumerate() {
         if g != was {
             let mut c = Command::new(Op::Bus, tick);
@@ -820,7 +825,8 @@ pub(super) fn run(
             commands.push(c);
         }
     }
-    stream.bus_sent = Vec4::from_array(sim_gains);
+    stream.bus_sent = Vec4::from_array([sim_gains[0], sim_gains[1], sim_gains[2], sim_gains[3]]);
+    stream.voice_sent = sim_gains[4];
 
     // The listener.
     let mut ear = Ear {
@@ -915,7 +921,7 @@ pub(super) fn run(
             *slot = Some(f);
         }
     }
-    let builtin: [Option<AudioBusFx>; BUS_COUNT] = [chosen[0], chosen[1], chosen[2], chosen[3]];
+    let builtin: [Option<AudioBusFx>; BUS_COUNT] = std::array::from_fn(|b| chosen[b]);
     let fx_now = fx_state(&builtin, &room);
     let fx_now_hash = fx_hash(&fx_now);
     if fx_now_hash != stream.fx {
@@ -1097,6 +1103,7 @@ pub(super) fn run(
         if heard {
             live.push(p.voice);
         }
+        voiced.push((p.voice, e.to_bits()));
         sounding.push(Sounding {
             e,
             voice: p.voice,
@@ -1358,6 +1365,7 @@ pub(super) fn run(
         if !is_virtual {
             live.push(voice);
         }
+        voiced.push((voice, e.to_bits()));
         ctx.insert(
             e,
             AudioPlayback {
@@ -1464,7 +1472,9 @@ pub(super) fn run(
 
     let packet = if resync {
         let mut all = vec![Command::new(Op::StopAll, tick)];
-        for (b, &g) in stream.bus_sent.to_array().iter().enumerate() {
+        let s4 = stream.bus_sent.to_array();
+        let sent_all: [f32; BUS_COUNT] = [s4[0], s4[1], s4[2], s4[3], stream.voice_sent];
+        for (b, &g) in sent_all.iter().enumerate() {
             let mut c = Command::new(Op::Bus, tick);
             c.bus = b as u8;
             c.gain = g;
@@ -1492,6 +1502,16 @@ pub(super) fn run(
             resync: false,
         }
     };
+    // `live` is sorted above. A source that starts this tick has its playhead
+    // only after the tick's commands apply, so the lookup is built from the
+    // tick's own decisions rather than a query.
+    let mut entity_voices = og_core::IdMap::new();
+    for (voice, entity) in voiced {
+        if live.binary_search(&voice).is_ok() {
+            entity_voices.insert(entity, voice);
+        }
+    }
+    link.set_entity_voices(entity_voices);
     link.publish(packet, live, local_gains, ramp);
     Ok(())
 }

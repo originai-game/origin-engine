@@ -726,6 +726,40 @@ macro_rules! __og_host_bindings_present {
                     desc.as_deref(),
                 ))
             }
+            fn og_audio_create_stream(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_audio_create_stream(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_audio_push_stream(
+                &self,
+                world: u32,
+                sound: f64,
+                samples: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_audio_push_stream(
+                    world, sound, &samples,
+                ))
+            }
+            fn og_audio_finish_stream(&self, world: u32, sound: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_audio_finish_stream(world, sound))
+            }
+            fn og_audio_viseme(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>(
+                    $crate::og_audio_viseme(world, entity)
+                        .map_err(|e| format!("{}: {}", e.code().as_str(), e.reason())),
+                )
+            }
+            fn og_audio_mic_start(&self, world: u32) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_audio_mic_start(world))
+            }
+            fn og_audio_mic_stop(&self, world: u32) {
+                $crate::og_audio_mic_stop(world)
+            }
+            fn og_audio_mic_read(&self, world: u32, max_samples: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_audio_mic_read(world, max_samples))
+            }
         }
     };
 }

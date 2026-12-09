@@ -7,12 +7,12 @@ use crate::command::{
     Command, FLAG_LOOP, FLAG_PRESENTATION, FLAG_SPATIAL, Op, TickPacket, encode, fx,
 };
 use crate::play_at::PlayAtDesc;
-use crate::rt::{AtomicMixStats, AudioSimTx, BusMeterSnapshot};
+use crate::rt::{AtomicMixStats, AudioSimTx, BusMeterSnapshot, VisemeWeights};
 use crate::schema::{
     Audio, AudioBusFx, AudioBusNode, AudioEvent, AudioEventVoice, AudioListener, AudioMix,
     AudioPlayback, AudioSnapshot, AudioSource, AudioStream, BUS_COUNT, CameraPose, GRAPH_LEN,
-    GRAPH_STRIDE, MAX_BUSES, Parent, ReverbZone, SoundEnded, SoundStarted, Transform, Volume,
-    end_reason, panning_model, zone_weight,
+    GRAPH_STRIDE, LipSync, MAX_BUSES, Parent, ReverbZone, SoundEnded, SoundStarted, Transform,
+    Volume, end_reason, panning_model, zone_weight,
 };
 use crate::sound::SoundBank;
 use og_core::IdMap;
@@ -103,6 +103,8 @@ struct LinkState {
     /// Deterministic fire-and-forget spatial one-shots queued via `og.audio.playAt`
     /// during the current tick and consumed by `og.audio` into the hashed command stream.
     play_at_queue: Vec<PlayAtDesc>,
+    /// Presentation lookup of active ECS entity -> mixer voice id (for RT viseme queries).
+    entity_voices: IdMap<u64, u32>,
 }
 
 /// The ticks a rollback runs again (presentation only: nothing here reaches
@@ -239,6 +241,31 @@ impl AudioLink {
     /// What the sink's mixer rendered last (the probe's `listen`).
     pub fn listen(&self) -> &crate::listen::Listen {
         &self.listen
+    }
+
+    /// Lock-free read of the RT 3-band speech viseme envelope for `voice`.
+    pub fn viseme_for_voice(&self, voice: u32) -> VisemeWeights {
+        self.atomic_stats.load_viseme(voice)
+    }
+
+    /// Lock-free read of the RT 3-band speech viseme envelope for `entity`'s active `AudioSource`.
+    pub fn viseme_for_entity(&self, entity: u64) -> VisemeWeights {
+        let voice = self
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entity_voices
+            .get(&entity)
+            .copied()
+            .unwrap_or(0);
+        self.atomic_stats.load_viseme(voice)
+    }
+
+    pub(crate) fn set_entity_voices(&self, voices: IdMap<u64, u32>) {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entity_voices = voices;
     }
 
     /// Queues a deterministic one-shot spatial (or 2D) SFX (`og.audio.playAt`)
@@ -590,6 +617,7 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
     world.register::<AudioEvent>()?;
     world.register::<AudioEventVoice>()?;
     world.register::<AudioMix>()?;
+    world.register::<LipSync>()?;
     crate::music::register(world)?;
     if !world.has_resource::<Audio>() {
         world.insert_resource(Audio::default())?;
@@ -603,6 +631,7 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
         voices: 0,
         tick_rate,
         bus_sent: Vec4::splat(-1.0),
+        voice_sent: -1.0,
         fx: fx_hash(&fx_state(&[None; BUS_COUNT], &Audio::default())),
         listener: 0,
         listener_at: Vec3::ZERO,

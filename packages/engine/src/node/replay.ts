@@ -75,6 +75,7 @@ type Table = Record<string, string[]>;
 export const JOURNAL_KINDS = [
   "host",
   "answer",
+  "chunk",
   "notice",
   "shared",
   "server_host",
@@ -114,6 +115,7 @@ export interface ReplayTrace {
 export interface ReplayJournalAbi {
   og_platform_set_host(engine: number, info: Uint8Array): void;
   og_platform_answer(engine: number, request: number, answer: Uint8Array): boolean;
+  og_platform_chunk(engine: number, request: number, chunk: Uint8Array): boolean;
   og_platform_notify(engine: number, notice: Uint8Array): boolean;
   og_shared_deliver(engine: number, event: Uint8Array): Uint8Array;
   og_server_set_host(engine: number, info: Uint8Array): void;
@@ -129,6 +131,9 @@ export function deliverHanded(abi: ReplayJournalAbi, engineId: number, e: Platfo
       return;
     case "answer":
       abi.og_platform_answer(engineId, e.request, encodeWire(e.value));
+      return;
+    case "chunk":
+      abi.og_platform_chunk(engineId, e.request, encodeWire(e.value));
       return;
     case "notice":
       abi.og_platform_notify(engineId, encodeWire(e.value));
@@ -174,7 +179,7 @@ export function createHandedHosts(
     while (at < list.length) {
       const e = list[at]!;
       if (e.tick > tick) return;
-      if (e.kind === "answer" && !askedPlatform.has(e.request)) return;
+      if ((e.kind === "answer" || e.kind === "chunk") && !askedPlatform.has(e.request)) return;
       if (e.kind === "server_answer" && !askedServer.has(e.request)) return;
       deliverHanded(abi, engineId, e);
       at++;

@@ -194,6 +194,44 @@ pub fn og_platform_answer(engine: u32, request: u32, answer: &[u8]) -> bool {
     })
 }
 
+/// Deliver one streaming chunk `{ seq, data, done }` for an open platform call;
+/// applied at the start of the next tick (`og.PlatformChunk`).
+pub fn og_platform_chunk(engine: u32, request: u32, chunk: &[u8]) -> bool {
+    if chunk.len() > MAX_ANSWER {
+        return false;
+    }
+    let Ok(val) = wire::decode::<WireValue>(Some(chunk), "chunk") else {
+        return false;
+    };
+    let seq = match wu64(&val, "seq") {
+        Some(n) if n <= u64::from(u32::MAX) => n as u32,
+        _ => return false,
+    };
+    let data = wfield(&val, "data").cloned().unwrap_or(WireValue::Null);
+    let done = match wfield(&val, "done") {
+        Some(WireValue::Bool(b)) => *b,
+        None => false,
+        _ => return false,
+    };
+    let tick = tick_now(engine).unwrap_or(0);
+    with(engine, |p| {
+        let open = p
+            .log
+            .get(&request)
+            .is_some_and(|r| r.answer.is_none() && !r.oneway && !r.internal);
+        if open {
+            p.handed(tick, "chunk", request, &val);
+            p.chunks_in.push(IncomingChunk {
+                request,
+                seq,
+                data,
+                done,
+            });
+        }
+        open
+    })
+}
+
 /// What answers this engine's calls: `{ host, capabilities, time?, clock? }`.
 /// The time (UTC ms) is the host's now, between ticks: `now` reads it from
 /// the current tick on.

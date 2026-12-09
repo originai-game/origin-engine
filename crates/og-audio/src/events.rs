@@ -203,6 +203,7 @@ fn run(ctx: &mut SystemContext<'_>) -> Result<()> {
                         volume,
                         pitch,
                         spatial: ev.spatial,
+                        occlude: ev.occlude,
                         ref_distance: ev.ref_distance,
                         max_distance: ev.max_distance,
                         priority: ev.priority,

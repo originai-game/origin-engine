@@ -29,4 +29,6 @@ pub use asset::{
 };
 pub use bark::{Ambient, Request, Said};
 pub use expr::{Expr, Val};
-pub use story::{Conv, Event, Library, QuestState, Read, Roll, Shown, Story, Wait};
+pub use story::{
+    Conv, DYNAMIC_NODE, Event, Library, QuestState, Read, Roll, Say, Shown, Story, Wait,
+};

@@ -74,12 +74,12 @@ pub use play_at::PlayAtDesc;
 pub use rt::{
     AtomicMixStats, AudioDecodeEndpoints, AudioDecodeWorker, AudioRtBus, AudioRtEndpoints,
     AudioRtTelemetry, AudioSimTx, BusMeterFact, BusMeterSnapshot, DecodeRequest, DecodeResponse,
-    RT_RING_CAPACITY,
+    RT_RING_CAPACITY, VISEME_SLOTS, VisemeWeights,
 };
 pub use schema::{
     Audio, AudioBusFx, AudioBusNode, AudioEvent, AudioEventVoice, AudioListener, AudioMix,
-    AudioPlayback, AudioSnapshot, AudioSource, AudioStream, Bus, CameraPose, MAX_BUSES, Music,
-    MusicBeat, Parent, ReverbZone, SoundEnded, SoundStarted, Transform, Volume, end_reason,
+    AudioPlayback, AudioSnapshot, AudioSource, AudioStream, Bus, CameraPose, LipSync, MAX_BUSES,
+    Music, MusicBeat, Parent, ReverbZone, SoundEnded, SoundStarted, Transform, Volume, end_reason,
     event_order, zone_weight,
 };
 pub use sink::{HeadlessMode, HeadlessSink, SinkStats, wav};

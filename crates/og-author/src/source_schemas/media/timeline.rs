@@ -332,6 +332,7 @@ pub enum Bus {
     Music,
     Sfx,
     Ui,
+    Voice,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

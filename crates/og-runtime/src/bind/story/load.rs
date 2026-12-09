@@ -90,26 +90,10 @@ pub(super) fn load_voices(eng: &crate::engine::Engine, engine_id: u32, d: &Dialo
         )
         .filter(|v| !v.is_empty())
         .collect();
-    let rate = f64::from(eng.state.borrow().rate.max(1));
     let mut warnings = Vec::new();
     for clip in clips {
-        if with(engine_id, |rt| rt.voices.contains_key(&clip)) {
-            continue;
-        }
-        match crate::world::assets::load_sound(eng, &clip) {
-            Ok(i) => {
-                let (handle, ticks) = {
-                    let a = eng.assets.borrow();
-                    let m = &a.sounds[i].meta;
-                    let ticks =
-                        (f64::from(m.frames) * rate / f64::from(m.sample_rate.max(1))).ceil();
-                    (a.sound_handles[i], ticks as u32)
-                };
-                with(engine_id, |rt| {
-                    rt.voices.insert(clip.clone(), handle);
-                    rt.lib.voice_ticks.insert(clip, ticks);
-                });
-            }
+        match voice(eng, engine_id, &clip) {
+            Ok(_) => {}
             Err(e) => warnings.push(format!(
                 "og.story: dialogue '{}': its voice '{clip}' does not load ({e}); its lines show without it",
                 d.name
@@ -121,6 +105,35 @@ pub(super) fn load_voices(eng: &crate::engine::Engine, engine_id: u32, d: &Dialo
         st.log
             .push(json!({ "tick": og_ecs::last_tick(), "warning": true, "text": w }));
     }
+}
+
+/// Voice clip `clip` among the engine's sounds, loaded if it is not yet:
+/// its length in ticks (a one-shot's, as og.audio ends it).
+pub(super) fn voice(
+    eng: &crate::engine::Engine,
+    engine_id: u32,
+    clip: &str,
+) -> Result<u32, String> {
+    if let Some(ticks) = with(engine_id, |rt| {
+        rt.voices
+            .contains_key(clip)
+            .then(|| rt.lib.voice_ticks.get(clip).copied().unwrap_or(0))
+    }) {
+        return Ok(ticks);
+    }
+    let i = crate::world::assets::load_sound(eng, clip)?;
+    let rate = f64::from(eng.state.borrow().rate.max(1));
+    let (handle, ticks) = {
+        let a = eng.assets.borrow();
+        let m = &a.sounds[i].meta;
+        let ticks = (f64::from(m.frames) * rate / f64::from(m.sample_rate.max(1))).ceil();
+        (a.sound_handles[i], ticks as u32)
+    };
+    with(engine_id, |rt| {
+        rt.voices.insert(clip.to_string(), handle);
+        rt.lib.voice_ticks.insert(clip.to_string(), ticks);
+    });
+    Ok(ticks)
 }
 
 pub fn og_story_load(world: u32, path: String) -> Result<crate::host::wire::StoryAsset, String> {

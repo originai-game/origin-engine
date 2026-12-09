@@ -210,6 +210,10 @@ pub(crate) struct State {
     pub physics_heightfields: IdMap<u64, og_physics::HeightfieldDesc>,
     /// Instance sets registered with physics (`bind/terrain/instances.rs`).
     pub physics_instances: IdMap<u64, Vec<(u16, glam::Vec3, glam::Quat, glam::Vec3)>>,
+    /// The microphone og.audio.micStart opened: the presentation's, read
+    /// between ticks only.
+    #[cfg(feature = "audio-device")]
+    pub mic: Option<og_audio::device::DeviceInput>,
     /// UI warnings already logged, so a repeated one is logged once.
     pub ui_warned: BTreeSet<String>,
     /// The UI's last frame answers (og.ui.frameViewport, frameTheme).
