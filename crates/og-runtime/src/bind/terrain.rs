@@ -665,7 +665,7 @@ fn layer_texture(
     }
     crate::world::assets::index_of(handle as f64)
         .and_then(|i| rs.textures.get(i).copied())
-        .filter(|t| rs.scene.texture_size(*t).is_some())
+        .filter(|t| rs.scene.contains_texture(*t))
         .map(Some)
         .ok_or_else(|| {
             format!(
