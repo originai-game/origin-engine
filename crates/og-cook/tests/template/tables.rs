@@ -103,3 +103,63 @@ fn typed_tables_pack_rows_and_validate_cross_table_identities() {
         );
     }
 }
+
+/// A key a data table's text value supplies is one of its locale's keys,
+/// as og.i18n.t resolves it: a translation that has it is not told the
+/// base table lacks it, and one without it is told it is missing.
+#[test]
+fn a_key_a_table_supplies_is_a_base_key_of_its_locale() {
+    let root = crate::temp::TempDir::new("table-supplied-keys");
+    crate::init_project(&root);
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "project.ts",
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'keys',id:'keys',entry:'src/main.ts',schemas:['src/schema/rooms.ts']});",
+    );
+    write(
+        "src/schema/rooms.ts",
+        "import * as s from '@origingame/engine/schema';export const Room=s.defineComponent('Room',{name:s.str(32,'')});",
+    );
+    write(
+        "content/rooms.ts",
+        "import {file} from '@origingame/engine/author';export default file.table({record:'Room',rows:[{id:'vault',values:{name:{text:{key:'rooms.vault',base:'The Lower Vault'}}}}]});",
+    );
+    let table = |locale: &str, entries: &str| {
+        format!(
+            "import {{file}} from '@origingame/engine/author';export default file.strings({{locale:'{locale}',base:{},entries:{{{entries}}}}});",
+            locale == "en"
+        )
+    };
+    write(
+        "content/strings/game.en.ts",
+        &table("en", "'menu.start':'Start'"),
+    );
+    write(
+        "content/strings/game.zh-CN.ts",
+        &table("zh-CN", "'menu.start':'开始','rooms.vault':'下层金库'"),
+    );
+    write(
+        "content/strings/game.ar.ts",
+        &table("ar", "'menu.start':'ابدأ'"),
+    );
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let about = |key: &str| -> Vec<&String> {
+        report.warnings.iter().filter(|w| w.contains(key)).collect()
+    };
+    let vault = about("rooms.vault");
+    assert!(
+        vault.iter().all(|w| !w.contains("not in the base table")),
+        "{vault:?}"
+    );
+    assert!(
+        vault
+            .iter()
+            .any(|w| w.contains("game.ar") && w.contains("missing key 'rooms.vault'")),
+        "{vault:?}"
+    );
+}

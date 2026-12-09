@@ -15,6 +15,8 @@ pub(crate) struct Prepared {
     triangles: Vec<[Vec3; 3]>,
     /// The links its scene's og.Door entities stand for.
     doors: Vec<(u32, og_ai::nav::Link)>,
+    /// Each door link's og.Door entity, by link id.
+    door_names: BTreeMap<u32, String>,
     notes: Vec<String>,
     hash: u64,
 }
@@ -29,6 +31,7 @@ impl Prepared {
             origin,
             triangles: Vec::new(),
             doors: Vec::new(),
+            door_names: BTreeMap::new(),
             notes: Vec::new(),
             hash: 0,
         }
@@ -70,6 +73,7 @@ pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookErro
             let input = &prepared.input;
             let mut triangles = Vec::new();
             let mut doors = Vec::new();
+            let mut door_names = BTreeMap::new();
             let mut notes = Vec::new();
             // A collider's instance set (`<asset>#instances`): the scene
             // asset's own.
@@ -110,6 +114,7 @@ pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookErro
                     let mut out = Baked {
                         triangles: &mut triangles,
                         doors: &mut doors,
+                        door_names: &mut door_names,
                         notes: &mut notes,
                     };
                     for (scene, matrix) in
@@ -153,6 +158,7 @@ pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookErro
             }
             prepared.triangles = triangles;
             prepared.doors = doors;
+            prepared.door_names = door_names;
             prepared.notes = notes;
             prepared.hash = hash.finish();
             Ok(())
@@ -207,6 +213,7 @@ fn numbers<const N: usize>(
 struct Baked<'a> {
     triangles: &'a mut Vec<[Vec3; 3]>,
     doors: &'a mut Vec<(u32, og_ai::nav::Link)>,
+    door_names: &'a mut BTreeMap<u32, String>,
     notes: &'a mut Vec<String>,
 }
 
@@ -331,6 +338,7 @@ fn scene_triangles(
                 .and_then(|c| numbers::<3>(Some(c), "size"))
                 .map_or(1.0, |s| s[0]);
             if id > 0 {
+                out.door_names.insert(id, e.name.clone());
                 // From a step before the closed leaf to a step past it.
                 let across = |z: f32| m.transform_point3(Vec3::new(width / 2.0, 0.0, z));
                 out.doors.push((
@@ -688,6 +696,7 @@ pub(crate) fn cook_navmesh(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
             &params,
             &areas,
             &profile_links,
+            &prepared.door_names,
             stamp,
             &mut own,
         )?;
@@ -736,6 +745,7 @@ fn navmesh_blob(
     params: &og_ai::nav::NavParams,
     areas: &[(og_ai::nav::Shape, u8)],
     links: &[(u32, og_ai::nav::Link)],
+    doors: &BTreeMap<u32, String>,
     stamp: u64,
     notes: &mut Vec<String>,
 ) -> Result<(BlobWriter, usize, usize), CookError> {
@@ -883,14 +893,36 @@ fn navmesh_blob(
             l.write(&mut bytes);
         }
         w.raw("links", bytes, 4);
-        let off: Vec<String> = links
-            .iter()
-            .filter(|(id, _)| linked.as_ref().is_none_or(|m| m.link_ends(*id).is_none()))
-            .map(|(id, _)| id.to_string())
-            .collect();
+        // A link with an end off the mesh is kept (a later edit may bring
+        // the mesh to it) and said: a warning when it stands over the bake,
+        // a note when it lies wholly outside the bake's bounds.
+        let lo = gm.origin;
+        let hi = lo + Vec3::new(gm.width as f32, 0.0, gm.depth as f32) * params.cell_size;
+        let over = |p: Vec3| (lo.x..=hi.x).contains(&p.x) && (lo.z..=hi.z).contains(&p.z);
+        let (mut off, mut outside) = (Vec::new(), Vec::new());
+        for (id, l) in links {
+            if linked.as_ref().is_some_and(|m| m.link_ends(*id).is_some()) {
+                continue;
+            }
+            let named = match doors.get(id) {
+                Some(door) => format!("{id} (door '{door}')"),
+                None => id.to_string(),
+            };
+            if over(l.start) || over(l.end) {
+                off.push(named);
+            } else {
+                outside.push(named);
+            }
+        }
         notes.push(format!("links: {}", links.len()));
+        if !outside.is_empty() {
+            notes.push(format!(
+                "links {} lie outside the bake's bounds; agents on this mesh never cross them",
+                outside.join(", ")
+            ));
+        }
         if !off.is_empty() {
-            notes.push(format!("warning: links {} have an end more than 1 m from the mesh; agents never cross them", off.join(", ")));
+            notes.push(format!("warning: links {} have an end with no walkable floor for the agent within 1 m; agents never cross them", off.join(", ")));
         }
     }
     Ok((w, mesh.poly_count(), mesh.tiles.len()))

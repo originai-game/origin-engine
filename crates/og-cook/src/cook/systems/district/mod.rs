@@ -224,6 +224,7 @@ pub(crate) fn expand(
         let mut doc = scene::Document::scene(out.scene);
         doc.locate(content);
         doc.records = packed.clone();
+        doc.warnings = out.warnings;
         s.bytes = serde_json::to_vec(&doc).map_err(|e| e.to_string())?;
         s.scene = Some(std::sync::Arc::new(doc));
         s.kind = &scene::SCENE;

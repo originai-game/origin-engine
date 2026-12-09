@@ -133,3 +133,49 @@ fn district_buildings_cook_from_building_rules() {
         "old author input was accepted"
     );
 }
+
+/// A lot whose raised door's steps fit its plot neither straight out nor
+/// along the facade from a landing stands no building, and the cook
+/// warns, naming the lot, the rule, the wall and the opening.
+#[test]
+fn a_lot_whose_door_steps_fit_neither_way_is_a_cook_warning_naming_the_door() {
+    let root = crate::temp::TempDir::new("district-steps");
+    crate::init_project(&root);
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "content/materials.ts",
+        "import {file} from '@origingame/engine/author';export default file.materials({materials:[{name:'stone',labels:['wall','interior','reveal','floor','ceiling','foundation','roof','gable','eave','fascia','steps','rail','road','pavement','ground','kerb'],surface:{color:[0.5,0.5,0.5]}}]});",
+    );
+    // The floor 1.5 m up, 1 m before the front: neither the steps straight
+    // out nor a landing as wide as they are fit.
+    let building = "{foundation:{level:'lowest',height:0,plinth:1.5,depth:0.5},storeys:[{height:3,inset:0,slab:0}],wall:0.3,openings:[{width:1.1,height:2.2,sill:0,kind:0,depth:0.1,dressing:null}],facades:[{parts:[{size:'fill',length:1,opening:null},{size:'abs',length:2,opening:0},{size:'fill',length:1,opening:null}]}],uses:[{facade:0,from:0,to:0,sides:'front'}],roof:{kind:'flat',angle:0,upper:0,rise:0,overhang:0,thickness:0.2,parapet:0,coping:0},steps:{riser:0.17,tread:0.3,margin:0.3},courses:[]}";
+    write(
+        "content/town.ts",
+        &format!(
+            "import {{file,ref}} from '@origingame/engine/author';export default file.district({{seed:7,region:{{kind:'along',street:{{points:[[0,0],[0,12]],width:4,sidewalk:1}},depth:12}},lots:{{width:[12,12],depth:[12,12]}},buildings:{{density:1,rules:[{{setback:[1,1,1],building:{building}}}]}},materials:ref('base/materials')}});"
+        ),
+    );
+    let options = CookOptions {
+        schemas: og_cook::cook::engine_schemas(),
+        ..Default::default()
+    };
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let warned: Vec<_> = report
+        .warnings
+        .iter()
+        .filter(|w| w.contains("stands no building"))
+        .collect();
+    assert!(
+        warned.iter().any(|w| w.contains("assets/base/town")
+            && w.contains(
+                "lot 0 stands no building: rule 0's building: wall 0: opening 0: the steps down"
+            )),
+        "{:?}",
+        report.warnings
+    );
+}

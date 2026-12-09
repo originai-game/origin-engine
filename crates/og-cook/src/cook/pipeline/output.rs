@@ -940,7 +940,7 @@ pub(crate) fn diagnose(
             r.notes.push(what);
         }
     }
-    for (rel, what) in strings::check_strings(&tables) {
+    for (rel, what) in strings::check_strings(&tables, &strings::supplied(sources)) {
         warnings.push(format!("assets/{rel}: {what}"));
         if let Some(r) = reports.iter_mut().find(|r| r.source == rel) {
             r.notes.push(what);
@@ -1018,13 +1018,20 @@ pub(crate) fn diagnose(
             warnings.push(format!("assets/{}: {n}", r.source));
         }
     }
-    // A prefab override whose target is gone: cooked (dropped), and said
-    // (a publish's cook refuses it).
+    // A scene's warnings: a prefab override whose target is gone (dropped;
+    // a publish's cook refuses it), a plot its building rules leave empty.
     for r in reports
         .iter()
         .filter(|r| r.kind == "scene" || r.kind == "prefab")
     {
-        for n in r.notes.iter().filter(|n| n.contains("orphaned override")) {
+        for n in r.notes.iter().filter(|n| n.starts_with("warning: ")) {
+            warnings.push(format!("assets/{}: {n}", r.source));
+        }
+    }
+    // A navmesh link with an end off the mesh over the bake: cooked (agents
+    // never cross it), and said.
+    for r in reports.iter().filter(|r| r.kind == "navmesh") {
+        for n in r.notes.iter().filter(|n| n.contains("warning: links ")) {
             warnings.push(format!("assets/{}: {n}", r.source));
         }
     }

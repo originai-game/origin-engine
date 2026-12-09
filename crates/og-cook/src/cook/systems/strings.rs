@@ -91,14 +91,43 @@ pub(crate) fn cook_strings(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
 /// Only the project's own tables: an engine table the bundle holds
 /// (`@ui/…`) belongs to its component's catalogue, not the project's, and
 /// the engine's own test keeps its locales in step.
-pub(crate) fn check_strings(sources: &[(&str, &og_i18n::StringTable)]) -> Vec<(String, String)> {
+///
+/// A locale's keys are its tables' and the strings other content supplies
+/// to it ([`supplied`]), as the run time resolves them.
+pub(crate) fn check_strings(
+    sources: &[(&str, &og_i18n::StringTable)],
+    supplied: &[(&str, &std::collections::BTreeMap<String, String>)],
+) -> Vec<(String, String)> {
     let own: Vec<(&str, &og_i18n::StringTable)> = sources
         .iter()
         .filter(|(rel, _)| !rel.starts_with('@'))
         .copied()
         .collect();
     // A locale's files are fragments of its one table.
-    let merged = og_i18n::merge_locales(own.iter().map(|(_, t)| *t));
+    let mut merged = og_i18n::merge_locales(own.iter().map(|(_, t)| *t));
+    for (locale, strings) in supplied {
+        let canonical = og_i18n::locale::canonical(locale);
+        let Some(t) = merged
+            .iter_mut()
+            .find(|t| og_i18n::locale::canonical(&t.locale) == canonical)
+        else {
+            continue;
+        };
+        // A message that does not parse is its own content's error.
+        let Ok(more) = og_i18n::StringTable::new(
+            t.locale.clone(),
+            None,
+            false,
+            None,
+            Vec::new(),
+            (*strings).clone(),
+        ) else {
+            continue;
+        };
+        for (key, entry) in more.entries {
+            t.entries.entry(key).or_insert(entry);
+        }
+    }
     og_i18n::check_tables(&merged)
         .into_iter()
         .filter_map(|g| {
@@ -118,6 +147,24 @@ pub(crate) fn check_strings(sources: &[(&str, &og_i18n::StringTable)]) -> Vec<(S
             Some((rel, what))
         })
         .collect()
+}
+
+/// The strings content other than string tables supplies to its locale,
+/// which the run time adds to that locale's keys (`base_strings`): a data
+/// table's text values and a dialogue's lines.
+pub(crate) fn supplied(
+    sources: &[Source],
+) -> Vec<(&str, &std::collections::BTreeMap<String, String>)> {
+    let mut out = Vec::new();
+    for s in sources {
+        if let Some(t) = &s.table {
+            out.push((t.locale.as_str(), &t.strings));
+        }
+        if let Some(og_story::asset::Asset::Dialogue(d)) = &s.story {
+            out.push((d.locale.as_str(), &d.strings));
+        }
+    }
+    out
 }
 
 pub(crate) static STRINGS: KindDef = KindDef {

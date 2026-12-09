@@ -10,6 +10,8 @@ use crate::format::{self, Area, BlobKind};
 use glam::{DVec2, DVec3};
 use og_blob::BlobWriter;
 
+mod semantics;
+
 pub(crate) struct Prepared {
     pub doc: TerrainDoc,
     pub hash: u64,
@@ -1730,9 +1732,24 @@ fn plan_terrain<'a>(
         st,
         Box::new(TerrainJob(s, provided)),
     ));
+    // Its settlement, when its generation lays one: read from the same
+    // surface, so it is stale exactly when the surface is.
+    if let Ok(terrain) = get(s, &s.rel)
+        && terrain.doc.generate.as_ref().is_some_and(semantics::lays)
+    {
+        outs.push((
+            format::world_semantics_id(&s.rel),
+            format::WorldSemantics::NAME,
+            stamp(
+                &[Area::Terrain],
+                &[b"semantics", &terrain.hash.to_le_bytes()],
+            ),
+            Box::new(semantics::SemanticsJob(s)),
+        ));
+    }
 }
 
-/// A terrain's one output, with what the used bundles provide.
+/// A terrain's own blob, with what the used bundles provide.
 struct TerrainJob<'a>(&'a Source, &'a crate::cook::provided::Provided);
 
 impl Job for TerrainJob<'_> {

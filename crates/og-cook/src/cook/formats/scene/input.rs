@@ -36,6 +36,10 @@ pub struct Document {
     /// `#density-<n>` outputs.
     #[serde(skip)]
     pub densities: Vec<(usize, [u32; 2], std::sync::Arc<Vec<u8>>)>,
+    /// What generating it left undone and why (a plot its building rules
+    /// leave empty): warnings of its cook.
+    #[serde(skip)]
+    pub warnings: Vec<String>,
 }
 
 impl Document {
@@ -50,6 +54,7 @@ impl Document {
             sites: BTreeMap::new(),
             instances: None,
             densities: Vec::new(),
+            warnings: Vec::new(),
         }
     }
 

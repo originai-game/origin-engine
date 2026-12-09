@@ -25,6 +25,8 @@ pub(super) struct Output {
         crate::cook::source_schemas::world::scene::SceneInput,
     )>,
     pub models: Vec<(String, Vec<u8>)>,
+    /// Lots its building rules leave empty, and why.
+    pub warnings: Vec<String>,
 }
 
 /// Triangles by material.
@@ -551,21 +553,28 @@ pub(super) fn build(
         None => lattice(q, 1.0, &|_| kerb),
     };
     let mut pieces = 0usize;
+    let mut warnings = Vec::new();
     for (k, lot) in plan.lots.iter().enumerate() {
         let mut draw = Draw::new(lot.seed, "building");
         if b.rules.is_empty() || draw.unit() >= b.density {
             continue;
         }
         let street = &plan.streets[lot.street].name;
-        let fits: Vec<&Rule> = b
+        let fits: Vec<(usize, &Rule)> = b
             .rules
             .iter()
-            .filter(|r| r.street.as_ref().is_none_or(|s| s == street))
-            .map(|r| &r.rule)
+            .enumerate()
+            .filter(|(_, r)| r.street.as_ref().is_none_or(|s| s == street))
+            .map(|(i, r)| (i, &r.rule))
             .collect();
-        let Some((desc, made)) = raise(&fits, &lot.footprint, 0.0, draw.0, lot.seed, &ground)
-        else {
-            continue;
+        let (desc, made) = match raise(&fits, &lot.footprint, 0.0, draw.0, lot.seed, &ground) {
+            Ok(built) => built,
+            Err(why) => {
+                if !why.is_empty() {
+                    warnings.push(format!("lot {k} stands no building: {}", why.join("; ")));
+                }
+                continue;
+            }
         };
         let mid = lot.footprint.iter().copied().sum::<DVec2>() / lot.footprint.len() as f64;
         let c = cell_of(mid);
@@ -638,6 +647,7 @@ pub(super) fn build(
         scene: Default::default(),
         scenes: Vec::new(),
         models: Vec::new(),
+        warnings,
     };
     let mut placed = Vec::new();
     let group = format!("district-{:08x}", hash_bytes(rel.as_bytes()) as u32);

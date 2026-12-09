@@ -44,6 +44,8 @@ mod skin;
 mod stories;
 #[path = "template/tables.rs"]
 mod tables;
+#[path = "template/terrains.rs"]
+mod terrains;
 #[path = "template/tilesets.rs"]
 mod tilesets;
 

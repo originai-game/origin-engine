@@ -193,6 +193,20 @@ pub(crate) fn reachable_sources(
                 .or_default()
                 .insert(sheet.texture.clone());
         }
+        // A font pack reaches its faces and a string table its fonts, as
+        // bound to their assets: a shipped pack's face has no content node.
+        if source.font_pack.is_some() {
+            edges
+                .entry(source.rel.clone())
+                .or_default()
+                .extend(font_pack::faces(source));
+        }
+        if let Some(table) = &source.strings {
+            edges
+                .entry(source.rel.clone())
+                .or_default()
+                .extend(table.fonts.iter().cloned());
+        }
         if source.kind == &look::LOOK {
             let look = crate::look::LookFile::from_bytes(&source.bytes).map_err(CookError)?;
             let refs = edges.entry(source.rel.clone()).or_default();
@@ -208,8 +222,13 @@ pub(crate) fn reachable_sources(
                 }
             }
         }
-        // The host registers the tables and every font pack without a load.
-        if code.tables.contains_key(&source.rel) || source.kind == &font_pack::FONT_PACK {
+        // Every string table (og.i18n.load names one by a path the code may
+        // compute) and every font pack (the host registers them by kind)
+        // ships without an import.
+        if code.tables.contains_key(&source.rel)
+            || source.strings.is_some()
+            || source.kind == &font_pack::FONT_PACK
+        {
             roots.insert(source.rel.clone());
         }
     }

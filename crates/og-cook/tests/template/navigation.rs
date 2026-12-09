@@ -163,3 +163,110 @@ fn typed_navigation_bakes_captured_geometry_and_preserves_profiles_and_links() {
     let report = cook_project(&root, &options).unwrap();
     assert!(!report.ok(), "old navigation author entry was accepted");
 }
+
+/// A door link whose end finds no walkable floor for the agent is cooked
+/// and said as a cook warning naming its door; one wholly outside the
+/// bake's bounds is a note only.
+#[test]
+fn a_door_link_with_an_end_off_the_mesh_is_a_cook_warning_naming_its_door() {
+    let root = crate::temp::TempDir::new("nav-door-off");
+    crate::init_project(&root);
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    // Floor up to z = -1 only: the door at z = -0.2 has floor behind it
+    // and none before it. A second door stands far outside the bounds.
+    let door = |name: &str, x: f32, z: f32, link: u32| {
+        format!(
+            "{{name:'{name}',components:{{'og.Transform':{{position:[{x},0,{z}]}},'og.Collider':{{size:[1,2,0.1],offset:[0.5,1,0]}},'og.Door':{{link:{link}}}}}}}"
+        )
+    };
+    write(
+        "content/scene.ts",
+        &format!(
+            "import {{file}} from '@origingame/engine/author';export default file.scene({{entities:[{{name:'floor',components:{{'og.Transform':{{position:[0,-0.1,-3.5]}},'og.Collider':{{size:[10,0.2,5]}}}}}},{},{}]}});",
+            door("front door", -0.5, -0.2, 1),
+            door("far door", 60.0, 0.0, 2)
+        ),
+    );
+    write(
+        "content/navigation.ts",
+        "import {file,ref} from '@origingame/engine/author';\nexport default file.navmesh({scene:ref('base/scene'),cellSize:0.2,cellHeight:0.1,bounds:{min:[-6,-2,-7],max:[6,4,3]}});",
+    );
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let links: Vec<_> = report
+        .warnings
+        .iter()
+        .filter(|w| w.contains("links "))
+        .collect();
+    assert_eq!(links.len(), 1, "{:?}", report.warnings);
+    assert!(links[0].contains("1 (door 'front door')"), "{}", links[0]);
+    assert!(!links[0].contains("far door"), "{}", links[0]);
+}
+
+/// A building on a raised floor whose plot leaves room for a landing but
+/// not for its steps straight out (a landing and steps down along the
+/// facade) bakes walkable for a 0.35 m agent: its door link has both ends
+/// on the mesh and the cook warns of no link.
+#[test]
+fn a_door_over_a_landing_and_side_steps_links_onto_the_mesh_for_its_agent() {
+    use og_ai::nav::cooked::BundleNav;
+    let root = crate::temp::TempDir::new("nav-landing");
+    crate::init_project(&root);
+    let write = |file: &str, text: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "content/materials.ts",
+        "import {file} from '@origingame/engine/author';export default file.materials({materials:[{name:'stone',labels:['wall','interior','reveal','floor','ceiling','foundation','roof','gable','eave','fascia','steps','rail','frame','leaf','road','pavement','ground','kerb'],surface:{color:[0.5,0.5,0.5]}}]});",
+    );
+    // The floor 1.5 m up; 2 m before the front: a landing fits, the
+    // steps straight out (2.4 m) do not.
+    let door = "{width:1.1,height:2.2,sill:0,kind:0,depth:0.1,dressing:{frame:0.08,frameDepth:0.1,inset:0.1,fill:'leaf',mullions:0,transoms:0,bar:0,sill:null,lintel:null,canopy:null}}";
+    let building = format!(
+        "{{foundation:{{level:'lowest',height:0,plinth:1.5,depth:0.5}},storeys:[{{height:3,inset:0,slab:0}}],wall:0.3,openings:[{door}],facades:[{{parts:[{{size:'fill',length:1,opening:null}},{{size:'abs',length:2,opening:0}},{{size:'fill',length:1,opening:null}}]}}],uses:[{{facade:0,from:0,to:0,sides:'front'}}],roof:{{kind:'flat',angle:0,upper:0,rise:0,overhang:0,thickness:0.2,parapet:0,coping:0}},steps:{{riser:0.17,tread:0.3,margin:0.3}},courses:[]}}"
+    );
+    write(
+        "content/town.ts",
+        &format!(
+            "import {{file,ref}} from '@origingame/engine/author';export default file.district({{seed:7,region:{{kind:'along',street:{{points:[[0,0],[0,12]],width:4,sidewalk:1}},depth:12}},lots:{{width:[12,12],depth:[12,12]}},buildings:{{density:1,rules:[{{setback:[2,1,1],building:{building}}}]}},materials:ref('base/materials')}});"
+        ),
+    );
+    write(
+        "content/navigation.ts",
+        "import {file,ref} from '@origingame/engine/author';\nexport default file.navmesh({scene:ref('base/town'),agents:[{radius:0.35,height:1.8,climb:0.4,slope:40}],cellSize:0.2,cellHeight:0.1,bounds:{min:[-20,-2,-4],max:[20,8,16]}});",
+    );
+    let options = CookOptions {
+        schemas: og_cook::cook::engine_schemas(),
+        ..Default::default()
+    };
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let b = Bundle::open(&root.join("cooked")).unwrap();
+    let bytes = b.read("base/navigation").unwrap();
+    let links = b.navmesh_links("base/navigation", &bytes).unwrap();
+    assert!(!links.is_empty(), "no door was linked");
+    let (meta, tiles) = b.navmesh("base/navigation", &bytes).unwrap();
+    let mesh = og_ai::nav::NavMesh::from_tiles(meta, tiles)
+        .unwrap()
+        .with_links(links.clone());
+    for (id, l) in &links {
+        assert!(
+            mesh.link_ends(*id).is_some(),
+            "door link {id} from {} to {} has an end off the mesh",
+            l.start,
+            l.end
+        );
+    }
+    let warned: Vec<_> = report
+        .warnings
+        .iter()
+        .filter(|w| w.contains("links "))
+        .collect();
+    assert!(warned.is_empty(), "{warned:?}");
+}

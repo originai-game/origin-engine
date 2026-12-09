@@ -64,7 +64,9 @@ pub struct LocaleInfo {
     pub generation: u32,
 }
 
-/// Load a cooked string table; the active locale is negotiated again.
+/// Load a cooked string table; the active locale is negotiated again. Every file.strings declaration of the project is in the bundle, imported or not, so the path may be computed (`base/strings/game.${locale}`).
+///
+/// A table's text draws with the font pack for its language: one the project installs (`og create --lang`, or a font-extension under content/fonts) or, for Chinese without one, the engine's chinese-simplified pack, which a TSX UI's bundle carries whole (index, word dictionary and face). A table's `fonts` names only the game's own faces.
 #[og::returns(
     "Refused for a path that is not a cooked string table, or a font of its chain that is not cooked."
 )]

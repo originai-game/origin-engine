@@ -1,6 +1,7 @@
-//! Persisted world semantics (`cooked/world/<id>.semantics.ogb`, `og.WorldSemantics`):
-//! zero-copy binary tables of settlements/POIs, road networks (including bridges/fords),
-//! building plots, interior/cave portals, cave volumes and biome grids.
+//! Persisted world semantics (a terrain's `<id>#semantics`, `cooked/<id>.semantics.ogb`,
+//! `og.WorldSemantics`): zero-copy binary tables of settlements/POIs, road networks
+//! (including bridges/fords), building plots, interior/cave portals, cave volumes and
+//! biome grids, in the terrain's frame (metres about its centre).
 //!
 //! Seam X-13: owned strictly by `og-bundle` with zero dependency on `og-worldgen`.
 //! Seam 5: supplies deterministic read-only facts to both `og.terrain.semantics.*`

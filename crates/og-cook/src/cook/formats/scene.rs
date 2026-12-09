@@ -88,6 +88,7 @@ pub fn cook(
         }
         notes.push(format!("warning: {orphan}"));
     }
+    notes.extend(doc.warnings.iter().map(|w| format!("warning: {w}")));
     let mut strings = Vec::new();
     let mut add = |s: &str| {
         let at = strings.len() as u32;

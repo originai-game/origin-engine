@@ -133,51 +133,58 @@ impl Rule {
 }
 
 /// The building that stands on plot `q` (its first edge its frontage) of
-/// `slope`°: among the rules that take it, the one `draw` picks by weight
-/// first, then the others in their order; the first whose building fits
-/// (its setback leaves a footprint and it builds on the `ground` under
-/// that footprint) stands, seeded `seed`. None: no rule's fits.
+/// `slope`°: among the rules (each with its index) that take it, the one
+/// `draw` picks by weight first, then the others in their order; the
+/// first whose building fits (its setback leaves a footprint and it
+/// builds on the `ground` under that footprint) stands, seeded `seed`.
+/// Err: no rule's fits, with why each rule's building would not build
+/// there (empty: none got that far).
 pub(crate) fn raise(
-    rules: &[&Rule],
+    rules: &[(usize, &Rule)],
     q: &[DVec2],
     slope: f64,
     draw: u64,
     seed: u64,
     ground: &dyn Fn(&[DVec2]) -> Ground,
-) -> Option<(b::Building, b::Built)> {
+) -> Result<(b::Building, b::Built), Vec<String>> {
     let frontage = q[0].distance(q[1]);
-    let accepted: Vec<&Rule> = rules
+    let accepted: Vec<(usize, &Rule)> = rules
         .iter()
         .copied()
-        .filter(|r| r.takes(area(q), frontage, slope))
+        .filter(|(_, r)| r.takes(area(q), frontage, slope))
         .collect();
-    let total: f64 = accepted.iter().map(|r| r.weight).sum();
+    let total: f64 = accepted.iter().map(|(_, r)| r.weight).sum();
     if total <= 0.0 {
-        return None;
+        return Err(Vec::new());
     }
     let mut at = unit(draw) * total;
     let first = accepted
         .iter()
-        .position(|r| {
+        .position(|(_, r)| {
             at -= r.weight;
             at < 0.0
         })
         .unwrap_or(accepted.len() - 1);
-    (0..accepted.len())
-        .map(|k| accepted[(first + k) % accepted.len()])
-        .find_map(|rule| {
-            let footprint = match rule.setback {
-                Some(sb) => setback(q, sb).ok()?,
-                None => q.to_vec(),
-            };
-            let mut desc = rule.building.clone();
-            desc.ground = Some(ground(&footprint));
-            desc.footprint = footprint;
-            desc.plot = q.to_vec();
-            desc.seed = seed;
-            let made = b::build(&desc).ok()?;
-            Some((desc, made))
-        })
+    let mut why = Vec::new();
+    for (i, rule) in (0..accepted.len()).map(|k| accepted[(first + k) % accepted.len()]) {
+        let footprint = match rule.setback {
+            Some(sb) => match setback(q, sb) {
+                Ok(f) => f,
+                Err(_) => continue,
+            },
+            None => q.to_vec(),
+        };
+        let mut desc = rule.building.clone();
+        desc.ground = Some(ground(&footprint));
+        desc.footprint = footprint;
+        desc.plot = q.to_vec();
+        desc.seed = seed;
+        match b::build(&desc) {
+            Ok(made) => return Ok((desc, made)),
+            Err(e) => why.push(format!("rule {i}'s building: {e}")),
+        }
+    }
+    Err(why)
 }
 
 /// The terrain's heights round `q` (terrain-local x and z), two samples
@@ -531,7 +538,8 @@ fn make(
         .enumerate()
         .map(|(i, r)| Rule::of(r).map_err(|e| format!("rule {i}: {e}")))
         .collect::<Result<Vec<_>, _>>()?;
-    let rules: Vec<&Rule> = rules.iter().collect();
+    let rules: Vec<(usize, &Rule)> = rules.iter().enumerate().collect();
+    let mut warnings = Vec::new();
     let mut raiser = Raiser::new(materials, &s.rel);
     let pieces = input.pieces.as_deref().unwrap_or_default();
     let seed = u64::from(input.seed.unwrap_or(0));
@@ -546,15 +554,21 @@ fn make(
             .collect();
         let draw = splitmix64(seed ^ splitmix64(n as u64));
         let whose = format!("plot {n}");
-        let Some((desc, made)) = raise(
+        let (desc, made) = match raise(
             &rules,
             &q,
             f64::from(plot.slope),
             draw,
             splitmix64(draw),
             &|fp| ground_under(field, fp),
-        ) else {
-            continue;
+        ) {
+            Ok(built) => built,
+            Err(why) => {
+                if !why.is_empty() {
+                    warnings.push(format!("{whose} stands no building: {}", why.join("; ")));
+                }
+                continue;
+            }
         };
         let mid = desc.footprint.iter().copied().sum::<DVec2>() / desc.footprint.len() as f64;
         let (entity, _) = raiser.entity(
@@ -606,8 +620,12 @@ fn make(
     }
     if entities.is_empty() {
         return Err(format!(
-            "no rule builds on any of the terrain's {} plots",
-            settled.plots.len()
+            "no rule builds on any of the terrain's {} plots{}",
+            settled.plots.len(),
+            warnings
+                .iter()
+                .map(|w| format!("; {w}"))
+                .collect::<String>()
         ));
     }
     let images = library_images(&s.rel, materials, module, generated)?;
@@ -618,6 +636,7 @@ fn make(
         .ok_or("buildings needs its checked record context")?
         .as_ref()
         .clone();
+    doc.warnings = warnings;
     let push = |doc: &mut scene::Document, v: serde_json::Value| {
         serde_json::from_value(v)
             .map(|e| doc.scene.entities.push(e))
