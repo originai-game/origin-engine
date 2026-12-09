@@ -31,54 +31,12 @@ use crate::mesh::{CornerUvs, Solid, edge_key};
 
 use crate::bevel::BevelError;
 
-/// The point of triangle `abc` nearest `p` (Ericson, Real-Time Collision
-/// Detection, 5.1.5), and its distance.
-fn nearest_on(p: DVec3, a: DVec3, b: DVec3, c: DVec3) -> f64 {
-    let (ab, ac, ap) = (b - a, c - a, p - a);
-    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
-    if d1 <= 0.0 && d2 <= 0.0 {
-        return (p - a).length();
-    }
-    let bp = p - b;
-    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
-    if d3 >= 0.0 && d4 <= d3 {
-        return (p - b).length();
-    }
-    let vc = d1 * d4 - d3 * d2;
-    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
-        let v = d1 / (d1 - d3);
-        return (p - (a + ab * v)).length();
-    }
-    let cp = p - c;
-    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
-    if d6 >= 0.0 && d5 <= d6 {
-        return (p - c).length();
-    }
-    let vb = d5 * d2 - d1 * d6;
-    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
-        let w = d2 / (d2 - d6);
-        return (p - (a + ac * w)).length();
-    }
-    let va = d3 * d6 - d5 * d4;
-    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
-        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-        return (p - (b + (c - b) * w)).length();
-    }
-    let denom = va + vb + vc;
-    if denom == 0.0 {
-        return (p - a).length().min((p - b).length()).min((p - c).length());
-    }
-    let (v, w) = (vb / denom, vc / denom);
-    (p - (a + ab * v + ac * w)).length()
-}
-
 fn corners(s: &Solid, i: usize) -> [DVec3; 3] {
     s.triangles[i].map(|v| s.positions[v as usize])
 }
 
 fn distance(s: &Solid, i: usize, p: DVec3) -> f64 {
-    let [a, b, c] = corners(s, i);
-    nearest_on(p, a, b, c)
+    (p - crate::mesh::tree::closest_on_triangle(p, corners(s, i))).length()
 }
 
 fn normal(s: &Solid, i: usize) -> DVec3 {

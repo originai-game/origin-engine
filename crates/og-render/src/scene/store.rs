@@ -112,7 +112,6 @@ impl RenderScene {
             materials: Vec::new(),
             material_shaders: Vec::new(),
             shaders: Vec::new(),
-            gltf_materials: Vec::new(),
             material_revisions: Vec::new(),
             material_serial: 0,
             drawable_serial: 0,
@@ -470,13 +469,6 @@ impl RenderScene {
                     .collect()
             })
             .unwrap_or_default()
-    }
-
-    /// The material as added with [`RenderScene::add_material`] or
-    /// [`RenderScene::set_material`]; `None` for one that is a
-    /// [`StandardMaterial`] (read it with [`RenderScene::standard_material`]).
-    pub fn material(&self, handle: MaterialHandle) -> Option<&Material> {
-        self.gltf_materials.get(handle.index())?.as_ref()
     }
 
     /// Any material, in the form it is drawn.

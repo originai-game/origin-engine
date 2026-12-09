@@ -829,6 +829,20 @@ export function checkSingleOwnerMechanisms(root: string): string[] {
           `${relPath}:${i + 1}: hand-rolled 'struct SpscRing' is forbidden in og-audio (use rtrb)`,
         );
       }
+      if (relPath !== "crates/og-core/src/hash.rs" && /\bfn\s+splitmix64\s*\(/.test(line)) {
+        failures.push(
+          `${relPath}:${i + 1}: duplicate 'fn splitmix64(' outside og-core/src/hash.rs is forbidden (use og_core::hash::splitmix64)`,
+        );
+      }
+      if (
+        relPath !== "crates/og-core/src/bvh.rs" &&
+        relPath !== "crates/og-shape/src/mesh/tree.rs" &&
+        /\bfn\s+closest_on_triangle\s*\(/.test(line)
+      ) {
+        failures.push(
+          `${relPath}:${i + 1}: duplicate 'fn closest_on_triangle(' outside canonical owners (og-core/src/bvh.rs, og-shape/src/mesh/tree.rs) is forbidden`,
+        );
+      }
     }
   }
 

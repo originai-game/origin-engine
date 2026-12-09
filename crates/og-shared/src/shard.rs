@@ -368,11 +368,8 @@ fn weight(rank: usize) -> f32 {
     }
 }
 
-fn splitmix(mut x: u64) -> u64 {
-    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^ (x >> 31)
+fn splitmix(x: u64) -> u64 {
+    og_core::hash::splitmix64(x)
 }
 
 fn dist2(a: [f64; 3], b: [f64; 3]) -> f64 {

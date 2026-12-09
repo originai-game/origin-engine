@@ -21,18 +21,6 @@ const MAGIC: &[u8; 8] = b"OGTEXELS";
 /// painted texels.
 const REACH: f32 = 0.75;
 
-fn closest_on_triangle(p: Vec2, t: [Vec2; 3]) -> Vec2 {
-    let seg = |a: Vec2, b: Vec2| og_core::math::closest_on_segment(p, a, b);
-    [seg(t[0], t[1]), seg(t[1], t[2]), seg(t[2], t[0])]
-        .into_iter()
-        .min_by(|a, b| {
-            (*a - p)
-                .length_squared()
-                .total_cmp(&(*b - p).length_squared())
-        })
-        .unwrap_or(p)
-}
-
 fn barycentric(q: Vec2, uv: [Vec2; 3], area: f32) -> Vec3 {
     let b1 = (q - uv[0]).perp_dot(uv[2] - uv[0]) / area;
     let b2 = (uv[1] - uv[0]).perp_dot(q - uv[0]) / area;
@@ -73,7 +61,9 @@ impl Texels {
                 for x in x0..=x1 {
                     let c = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
                     let inside = barycentric(c, uv, area).min_element() >= -1e-5;
-                    if !inside && (closest_on_triangle(c, uv) - c).length() > REACH {
+                    if !inside
+                        && (og_core::math::closest_on_triangle_2d(c, uv) - c).length() > REACH
+                    {
                         continue;
                     }
                     let slot = &mut slots[y * s + x];
@@ -105,7 +95,7 @@ impl Texels {
             let mut w = barycentric(c, uv, area);
             if w.min_element() < 0.0 {
                 // The nearest point of the triangle, nudged inside off the edge.
-                let q = closest_on_triangle(c, uv);
+                let q = og_core::math::closest_on_triangle_2d(c, uv);
                 let centre = (uv[0] + uv[1] + uv[2]) / 3.0;
                 w = barycentric(q + (centre - q) * 0.01, uv, area);
             }

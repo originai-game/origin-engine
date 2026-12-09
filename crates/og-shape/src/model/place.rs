@@ -420,40 +420,6 @@ pub fn along(path: &Path, pitch: f64, count: u32) -> Result<Vec<Frame>, ModelErr
     Ok(out)
 }
 
-/// The point of triangle `abc` nearest `p` (Ericson, *Real-Time Collision
-/// Detection* §5.1.5).
-fn nearest_on_triangle(p: DVec3, a: DVec3, b: DVec3, c: DVec3) -> DVec3 {
-    let (ab, ac, ap) = (b - a, c - a, p - a);
-    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
-    if d1 <= 0.0 && d2 <= 0.0 {
-        return a;
-    }
-    let bp = p - b;
-    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
-    if d3 >= 0.0 && d4 <= d3 {
-        return b;
-    }
-    let vc = d1 * d4 - d3 * d2;
-    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
-        return a + ab * (d1 / (d1 - d3));
-    }
-    let cp = p - c;
-    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
-    if d6 >= 0.0 && d5 <= d6 {
-        return c;
-    }
-    let vb = d5 * d2 - d1 * d6;
-    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
-        return a + ac * (d2 / (d2 - d6));
-    }
-    let va = d3 * d6 - d5 * d4;
-    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
-        return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
-    }
-    let denom = 1.0 / (va + vb + vc);
-    a + ab * (vb * denom) + ac * (vc * denom)
-}
-
 /// The distance along `dir` (unit) from `o` to triangle `abc`, if the ray
 /// meets it (Möller–Trumbore, both sides).
 fn ray_triangle(o: DVec3, dir: DVec3, a: DVec3, b: DVec3, c: DVec3) -> Option<f64> {
@@ -484,24 +450,37 @@ fn ray_triangle(o: DVec3, dir: DVec3, a: DVec3, b: DVec3, c: DVec3) -> Option<f6
 /// the ray). Ties go to the lower solid, then the lower triangle.
 pub fn snap(targets: &[&Solid], points: &[DVec3], direction: Option<DVec3>) -> Vec<Frame> {
     let dir = direction.and_then(DVec3::try_normalize);
+    let trees: Vec<Option<crate::mesh::tree::Tree<'_>>> = if dir.is_none() {
+        targets
+            .iter()
+            .map(|s| (!s.triangles.is_empty()).then(|| crate::mesh::tree::Tree::new(s)))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut out = Vec::new();
     for &p in points {
         // (distance, solid, triangle, location)
         let mut best: Option<(f64, usize, usize, DVec3)> = None;
-        for (si, s) in targets.iter().enumerate() {
-            for ti in 0..s.triangles.len() {
-                let [a, b, c] = tri(s, ti);
-                let hit = match dir {
-                    Some(d) => ray_triangle(p, d, a, b, c).map(|t| (t, p + d * t)),
-                    None => {
-                        let q = nearest_on_triangle(p, a, b, c);
-                        Some(((q - p).length(), q))
+        if let Some(d) = dir {
+            for (si, s) in targets.iter().enumerate() {
+                for ti in 0..s.triangles.len() {
+                    let [a, b, c] = tri(s, ti);
+                    if let Some(t) = ray_triangle(p, d, a, b, c)
+                        && best.is_none_or(|(bt, ..)| t < bt)
+                    {
+                        best = Some((t, si, ti, p + d * t));
                     }
-                };
-                if let Some((t, q)) = hit
-                    && best.is_none_or(|(bt, ..)| t < bt)
+                }
+            }
+        } else {
+            for (si, tree) in trees.iter().enumerate() {
+                let Some(tree) = tree else { continue };
+                let limit = best.map_or(f64::INFINITY, |(bd2, ..)| bd2.sqrt() * (1.0 + 1e-12));
+                if let Some((ti, q, d2)) = tree.nearest(p, limit)
+                    && best.is_none_or(|(bd2, ..)| d2 < bd2)
                 {
-                    best = Some((t, si, ti, q));
+                    best = Some((d2, si, ti as usize, q));
                 }
             }
         }

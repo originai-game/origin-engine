@@ -73,8 +73,6 @@ pub struct RenderScene {
     /// Per material: its shader and parameters.
     material_shaders: Vec<Option<(ShaderHandle, [[f32; 4]; crate::MAX_SHADER_PARAMS])>>,
     shaders: Vec<crate::MaterialShader>,
-    /// The glTF-shaped form of the materials added as [`Material`].
-    gltf_materials: Vec<Option<Material>>,
     material_revisions: Vec<u64>,
     /// Counts every change to a material, its revision or its shader's
     /// parameters: while it holds, the renderer skips its per-frame pass

@@ -220,7 +220,9 @@ impl Bvh {
             }
             if node.count > 0 {
                 for &tri in &self.tris[node.first as usize..(node.first + node.count) as usize] {
-                    let d = (closest_on_triangle(&self.corners[tri as usize], p) - p).length();
+                    let d = (og_core::bvh::closest_on_triangle(&self.corners[tri as usize], p).0
+                        - p)
+                        .length();
                     best = best.min(d);
                 }
                 if best <= floor {
@@ -244,51 +246,6 @@ impl Bvh {
 /// How far `p` is from the box (0 inside).
 fn box_distance(min: Vec3, max: Vec3, p: Vec3) -> f32 {
     (min - p).max(p - max).max(Vec3::ZERO).length()
-}
-
-/// The point of the triangle nearest `p` (Ericson, Real-Time Collision
-/// Detection §5.1.5: the Voronoi region of a corner, an edge or the face).
-fn closest_on_triangle(c: &[Vec3; 3], p: Vec3) -> Vec3 {
-    let [a, b, cc] = *c;
-    let ab = b - a;
-    let ac = cc - a;
-    let ap = p - a;
-    let d1 = ab.dot(ap);
-    let d2 = ac.dot(ap);
-    if d1 <= 0.0 && d2 <= 0.0 {
-        return a;
-    }
-    let bp = p - b;
-    let d3 = ab.dot(bp);
-    let d4 = ac.dot(bp);
-    if d3 >= 0.0 && d4 <= d3 {
-        return b;
-    }
-    let vc = d1 * d4 - d3 * d2;
-    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
-        let v = d1 / (d1 - d3);
-        return a + ab * v;
-    }
-    let cp = p - cc;
-    let d5 = ab.dot(cp);
-    let d6 = ac.dot(cp);
-    if d6 >= 0.0 && d5 <= d6 {
-        return cc;
-    }
-    let vb = d5 * d2 - d1 * d6;
-    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
-        let w = d2 / (d2 - d6);
-        return a + ac * w;
-    }
-    let va = d3 * d6 - d5 * d4;
-    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
-        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-        return b + (cc - b) * w;
-    }
-    let denom = 1.0 / (va + vb + vc);
-    let v = vb * denom;
-    let w = vc * denom;
-    a + ab * v + ac * w
 }
 
 thread_local! {

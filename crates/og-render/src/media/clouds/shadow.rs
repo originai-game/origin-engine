@@ -98,6 +98,7 @@ struct BakePass {
     layout: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
     frame: wgpu::BindGroup,
+    group_cache: Option<(wgpu::TextureView, wgpu::BindGroup)>,
 }
 
 /// What a bake is a function of: the layers (as the frame uniform holds
@@ -270,7 +271,7 @@ impl CloudShadow {
         noise: &CloudNoise,
         encoder: &mut crate::Encoder,
     ) {
-        let (Some(rows), Some(pass)) = (self.pending, &self.pass) else {
+        let (Some(rows), Some(pass)) = (self.pending, self.pass.as_mut()) else {
             return;
         };
         // Its pipelines are not ready, or the noise it reads is not drawn:
@@ -287,51 +288,59 @@ impl CloudShadow {
             _ => None,
         };
         self.drawn = true;
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("cloud shadow"),
-            layout: &pass.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: pass.uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&noise.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&noise.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&self.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::TextureView(&self.light),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&self.bounds.first),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::TextureView(&noise.detail),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: wgpu::BindingResource::TextureView(&noise.map),
-                },
-            ],
-        });
+        if pass
+            .group_cache
+            .as_ref()
+            .is_none_or(|(v, _)| *v != noise.view)
+        {
+            let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("cloud shadow"),
+                layout: &pass.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: pass.uniform.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&noise.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&noise.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(&self.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(&self.light),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::TextureView(&self.bounds.first),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 7,
+                        resource: wgpu::BindingResource::TextureView(&noise.detail),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 8,
+                        resource: wgpu::BindingResource::TextureView(&noise.map),
+                    },
+                ],
+            });
+            pass.group_cache = Some((noise.view.clone(), bg));
+        }
+        let group = &pass.group_cache.as_ref().expect("populated above").1;
         let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("cloud shadow"),
             timestamp_writes: None,
         });
         compute.set_pipeline(pass.pipeline.wait());
         compute.set_bind_group(0, &pass.frame, &[]);
-        compute.set_bind_group(1, &group, &[]);
+        compute.set_bind_group(1, group, &[]);
         compute.dispatch_workgroups(SIDE / 8, height / 8, SHADOWS);
         drop(compute);
         if done {
@@ -518,6 +527,7 @@ impl BakePass {
             layout,
             uniform,
             frame,
+            group_cache: None,
         }
     }
 }

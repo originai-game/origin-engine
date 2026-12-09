@@ -79,13 +79,7 @@ impl PlayAtDesc {
 /// Deterministic splitmix64 step returning a uniform value in `[-1.0, 1.0]`.
 #[inline]
 pub(crate) fn deterministic_signed_unit(seed: u64) -> f32 {
-    let mut z = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    z ^= z >> 31;
-    // Use top 24 bits for exact IEEE-754 f32 mantissa in [0, 1), mapped to [-1, 1).
-    let u = ((z >> 40) as f32) * (1.0 / ((1u32 << 24) as f32));
-    u * 2.0 - 1.0
+    og_core::hash::unit24_of64(og_core::hash::splitmix64(seed)) * 2.0 - 1.0
 }
 
 /// Applies deterministic volume and pitch jitter derived from `(stream_hash, tick, seq)`.

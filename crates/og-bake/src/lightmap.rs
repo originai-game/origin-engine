@@ -117,7 +117,7 @@ fn rasterise(scene: &Scene, atlas: &Atlas, meshes: &[usize]) -> Vec<Texel> {
                         (b, true)
                     } else {
                         // The nearest point of the triangle, if within the texel.
-                        let q = closest_on_triangle(c, uv);
+                        let q = og_core::math::closest_on_triangle_2d(c, uv);
                         if (q - c).length() > 0.75 {
                             continue;
                         }
@@ -149,19 +149,6 @@ fn rasterise(scene: &Scene, atlas: &Atlas, meshes: &[usize]) -> Vec<Texel> {
         chart_base = chart_base.wrapping_add(max_chart.saturating_add(1)).max(1);
     }
     slots.into_iter().flatten().collect()
-}
-
-fn closest_on_triangle(p: Vec2, t: [Vec2; 3]) -> Vec2 {
-    let seg = |a: Vec2, b: Vec2| og_core::math::closest_on_segment(p, a, b);
-    let cands = [seg(t[0], t[1]), seg(t[1], t[2]), seg(t[2], t[0])];
-    cands
-        .into_iter()
-        .min_by(|a, b| {
-            (*a - p)
-                .length_squared()
-                .total_cmp(&(*b - p).length_squared())
-        })
-        .unwrap_or(p)
 }
 
 /// Bakes the lightmap of `atlas` (charted from `meshes`, indices into the

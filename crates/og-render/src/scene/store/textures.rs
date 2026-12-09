@@ -411,18 +411,6 @@ impl RenderScene {
                 self.drawable_serial += 1;
             }
         }
-        for m in self.gltf_materials.iter_mut().flatten() {
-            for t in [
-                &mut m.base_color_texture,
-                &mut m.metallic_roughness_texture,
-                &mut m.normal_texture,
-                &mut m.emissive_texture,
-            ] {
-                if *t == Some(handle) {
-                    *t = None;
-                }
-            }
-        }
         for d in &mut self.effects.decals {
             for t in [&mut d.texture, &mut d.normal_map] {
                 if *t == Some(handle) {

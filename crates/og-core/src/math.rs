@@ -704,6 +704,23 @@ pub fn closest_on_segment<V: SegmentVector>(p: V, a: V, b: V) -> V {
     V::closest_on_segment(p, a, b)
 }
 
+/// The point on the perimeter of 2D triangle `t` nearest `p` (for clamping
+/// outside UV texels onto triangle edges deterministically).
+pub fn closest_on_triangle_2d(p: Vec2, t: [Vec2; 3]) -> Vec2 {
+    [
+        closest_on_segment(p, t[0], t[1]),
+        closest_on_segment(p, t[1], t[2]),
+        closest_on_segment(p, t[2], t[0]),
+    ]
+    .into_iter()
+    .min_by(|a, b| {
+        (*a - p)
+            .length_squared()
+            .total_cmp(&(*b - p).length_squared())
+    })
+    .unwrap_or(p)
+}
+
 /// A transform as `og.Transform` holds it: position, rotation and scale
 /// (three.js Object3D's `position`, `quaternion` and `scale`).
 pub type Pose = (Vec3, Quat, Vec3);

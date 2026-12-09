@@ -175,13 +175,9 @@ impl Tree {
             StaggerFrom::Random => {
                 // Deterministic Fisher-Yates permutation seeded by parent id + total.
                 let mut order: Vec<usize> = (0..total).collect();
-                let mut s = ((p as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)) ^ (total as u64);
+                let mut s = ((p as u64).wrapping_mul(og_core::hash::GOLDEN64)) ^ (total as u64);
                 for i in (1..total).rev() {
-                    s = s.wrapping_add(0x9e37_79b9_7f4a_7c15);
-                    let mut z = s;
-                    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-                    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-                    let j = ((z ^ (z >> 31)) as usize) % (i + 1);
+                    let j = (og_core::hash::splitmix64_next(&mut s) as usize) % (i + 1);
                     order.swap(i, j);
                 }
                 let r = order.iter().position(|&k| k == idx).unwrap_or(0);

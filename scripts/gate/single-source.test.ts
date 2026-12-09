@@ -332,6 +332,8 @@ describe("Rule 5: Single-Owner Mechanism Guards", () => {
         "crates/og-cook/src/audio.rs": `fn sin_pi(x: f64) -> f64 { x }\nfn bessel_i0(x: f64) -> f64 { x }`,
         "crates/og-worldgen/src/volume.rs": `const KUHN_TETS: usize = 6;\nfn smin(a: f64, b: f64) -> f64 { a }`,
         "crates/og-audio/src/rt/ring.rs": `pub struct SpscRing<T>(Vec<T>);`,
+        "crates/og-ai/src/system.rs": `fn splitmix64(x: u64) -> u64 { x }`,
+        "crates/og-bake/src/lightmap.rs": `fn closest_on_triangle(p: Vec2, t: [Vec2; 3]) -> Vec2 { p }`,
         "crates/og-runtime/src/host/platform/host_side.rs": `
           fn save(v: WireValue) { let _ = v.to_json(); }
         `,
@@ -360,6 +362,8 @@ describe("Rule 5: Single-Owner Mechanism Guards", () => {
         expect(failures.some((f) => f.includes("volume.rs:1") && f.includes("KUHN_TETS"))).toBe(true);
         expect(failures.some((f) => f.includes("volume.rs:2") && f.includes("fn smin"))).toBe(true);
         expect(failures.some((f) => f.includes("ring.rs:1") && f.includes("SpscRing"))).toBe(true);
+        expect(failures.some((f) => f.includes("system.rs:1") && f.includes("splitmix64"))).toBe(true);
+        expect(failures.some((f) => f.includes("lightmap.rs:1") && f.includes("closest_on_triangle"))).toBe(true);
         expect(failures.some((f) => f.includes("host_side.rs:2") && f.includes(".to_json()"))).toBe(true);
         expect(failures.some((f) => f.includes("state.rs:4") && f.includes("debug_assert!"))).toBe(true);
       },

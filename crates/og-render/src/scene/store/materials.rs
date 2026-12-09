@@ -3,30 +3,23 @@ use super::*;
 impl RenderScene {
     /// Adds a glTF-shaped material (drawn as its [`StandardMaterial`] form).
     pub fn add_material(&mut self, material: Material) -> MaterialHandle {
-        let standard = StandardMaterial::from(&material);
-        self.push_material(standard, Some(material))
+        self.push_material(StandardMaterial::from(&material))
     }
 
     /// Adds a three.js-style standard material.
     pub fn add_standard_material(&mut self, material: StandardMaterial) -> MaterialHandle {
-        self.push_material(material, None)
+        self.push_material(material)
     }
 
-    fn push_material(
-        &mut self,
-        material: StandardMaterial,
-        gltf: Option<Material>,
-    ) -> MaterialHandle {
+    fn push_material(&mut self, material: StandardMaterial) -> MaterialHandle {
         let (i, generation, reused) = self.material_slots.take(self.materials.len());
         self.material_serial += 1;
         self.drawable_serial += 1;
         if reused {
             self.materials[i] = material;
-            self.gltf_materials[i] = gltf;
             self.material_revisions[i] += 1;
         } else {
             self.materials.push(material);
-            self.gltf_materials.push(gltf);
             self.material_revisions.push(0);
         }
         MaterialHandle::from_parts(i, generation)
@@ -43,7 +36,6 @@ impl RenderScene {
             return false;
         }
         self.materials[i] = StandardMaterial::default();
-        self.gltf_materials[i] = None;
         if let Some(s) = self.material_shaders.get_mut(i) {
             *s = None;
         }
@@ -84,7 +76,6 @@ impl RenderScene {
             return false;
         }
         self.materials[i] = StandardMaterial::from(&material);
-        self.gltf_materials[i] = Some(material);
         self.material_revisions[i] += 1;
         self.material_serial += 1;
         self.drawable_serial += 1;
@@ -104,7 +95,6 @@ impl RenderScene {
             return false;
         }
         self.materials[i] = material;
-        self.gltf_materials[i] = None;
         self.material_revisions[i] += 1;
         self.material_serial += 1;
         self.drawable_serial += 1;

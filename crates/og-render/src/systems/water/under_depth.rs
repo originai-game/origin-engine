@@ -8,7 +8,7 @@
 //! of a shallow body through its water, the contact with what stands in
 //! it.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 /// The pass's layout (the frame's group, the scene's depth) and its
 /// pipelines over a single-sampled and a multisampled depth, each made
@@ -16,6 +16,7 @@ use std::sync::OnceLock;
 pub(crate) struct UnderDepth {
     layouts: [(wgpu::BindGroupLayout, wgpu::PipelineLayout); 2],
     pipelines: [OnceLock<wgpu::RenderPipeline>; 2],
+    groups: [Mutex<Option<(wgpu::TextureView, wgpu::BindGroup)>>; 2],
 }
 
 /// The pass's module: the frame group, the scene's depth read as an
@@ -72,6 +73,7 @@ impl UnderDepth {
         UnderDepth {
             layouts,
             pipelines: [OnceLock::new(), OnceLock::new()],
+            groups: [Mutex::new(None), Mutex::new(None)],
         }
     }
 
@@ -122,15 +124,23 @@ impl UnderDepth {
         target: &wgpu::TextureView,
     ) {
         let msaa = samples > 1;
+        let k = usize::from(msaa);
         let pipeline = self.pipeline(device, msaa);
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("water under depth"),
-            layout: &self.layouts[usize::from(msaa)].0,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(depth),
-            }],
-        });
+        let group = {
+            let mut slot = self.groups[k].lock().unwrap_or_else(|e| e.into_inner());
+            if slot.as_ref().is_none_or(|(v, _)| v != depth) {
+                let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("water under depth"),
+                    layout: &self.layouts[k].0,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(depth),
+                    }],
+                });
+                *slot = Some((depth.clone(), bg));
+            }
+            slot.as_ref().expect("populated above").1.clone()
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("water under depth"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

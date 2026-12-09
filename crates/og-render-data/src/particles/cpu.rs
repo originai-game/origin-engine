@@ -283,12 +283,6 @@ pub enum SceneCollider {
     },
 }
 
-/// Closest point on triangle `(a, b, c)` to `p`.
-#[inline]
-fn closest_on_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
-    og_core::bvh::closest_on_triangle(&[a, b, c], p).0
-}
-
 fn point_aabb_dist_sq(p: Vec3, lo: Vec3, hi: Vec3) -> f32 {
     let q = p.clamp(lo, hi);
     (p - q).length_squared()
@@ -569,7 +563,7 @@ impl<'a> PreparedCollider<'a> {
                                 positions[ib as usize],
                                 positions[ic as usize],
                             );
-                            let q = closest_on_triangle(l, a, b, c);
+                            let q = og_core::bvh::closest_on_triangle(&[a, b, c], l).0;
                             let d = l - q;
                             let d2 = d.length_squared();
                             if d2 < best_d2 {
@@ -964,7 +958,7 @@ impl<'a> PreparedCollider<'a> {
                                 positions[ib as usize],
                                 positions[ic as usize],
                             );
-                            let q = closest_on_triangle(l, a, b, c);
+                            let q = og_core::bvh::closest_on_triangle(&[a, b, c], l).0;
                             let d2 = (l - q).length_squared();
                             if d2 < best_d2 {
                                 best_d2 = d2;

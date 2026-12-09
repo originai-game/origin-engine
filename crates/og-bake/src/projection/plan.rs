@@ -477,22 +477,22 @@ fn select(
             .count();
         if aerial { g / 2 } else { g }
     };
-    let mut heap: Vec<(usize, usize)> = (0..lists.len()).map(|k| (gain(k, have), k)).collect();
-    heap.sort_by_key(|e| std::cmp::Reverse(e.0));
+    let mut heap: std::collections::BinaryHeap<(usize, std::cmp::Reverse<usize>)> = (0..lists
+        .len())
+        .map(|k| (gain(k, have), std::cmp::Reverse(k)))
+        .collect();
     let mut chosen = Vec::new();
     // A view must newly cover a few cells, however large the level: a floor
     // relative to everything reachable stops a town's plan after a handful
     // of street views. `max_views` and `target` bound the rest.
     let floor = 8;
     while chosen.len() < max_views
-        && !heap.is_empty()
+        && let Some((_, std::cmp::Reverse(k))) = heap.pop()
         && (covered as f32) / (reachable as f32) < target
     {
-        let (_, k) = heap.remove(0);
         let g = gain(k, have);
-        if heap.first().is_some_and(|h| g < h.0) {
-            let at = heap.partition_point(|h| h.0 > g);
-            heap.insert(at, (g, k));
+        if heap.peek().is_some_and(|&(top, _)| g < top) {
+            heap.push((g, std::cmp::Reverse(k)));
             continue;
         }
         if g < floor {

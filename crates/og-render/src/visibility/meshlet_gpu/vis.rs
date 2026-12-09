@@ -60,6 +60,7 @@ pub(crate) struct VisBuffer {
     /// The resolve's (width, height, soft_first, 0).
     screen: wgpu::Buffer,
     pub(crate) resolve_layout: wgpu::BindGroupLayout,
+    raster_cache: Option<(Vec<wgpu::Buffer>, u64, u64, wgpu::BindGroup)>,
     resolve_cache: Option<(Vec<wgpu::Buffer>, wgpu::BindGroup)>,
     /// The resolve's lit pipelines by `effects`, and its prepass one.
     pub(crate) lit: HashMap<bool, Variants<Deferred<wgpu::RenderPipeline>>>,
@@ -225,6 +226,7 @@ impl VisBuffer {
                 wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             ),
             resolve_layout,
+            raster_cache: None,
             resolve_cache: None,
             lit: HashMap::new(),
             prepass: None,
@@ -346,15 +348,18 @@ impl VisBuffer {
             words,
             rw,
         ) {
+            self.raster_cache = None;
             self.resolve_cache = None;
         }
-        grow(
+        if grow(
             device,
             &mut self.tile_draws,
             "meshlet tile draws",
             tile_draws_bytes,
             rw | wgpu::BufferUsages::INDIRECT,
-        );
+        ) {
+            self.raster_cache = None;
+        }
         if grow(
             device,
             &mut self.tile_list,
@@ -362,6 +367,7 @@ impl VisBuffer {
             tile_list_bytes,
             rw,
         ) {
+            self.raster_cache = None;
             self.resolve_cache = None;
         }
         self.ensure_row_indices(device, queue, f.soft_rows);
@@ -386,39 +392,57 @@ impl VisBuffer {
         encoder.clear_buffer(&self.words, 0, Some(words));
         encoder.clear_buffer(&self.tile_draws, 0, Some(tile_draws_bytes));
 
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("meshlet raster"),
-            layout: &self.layout,
-            entries: &[
-                entry(0, &self.params),
-                entry(1, f.instances),
-                entry(2, f.items),
-                entry(3, f.clusters),
-                entry(4, f.indices),
-                entry(5, f.vertices),
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &self.words,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(words),
-                    }),
-                },
-                entry(7, &self.tile_draws),
-                wgpu::BindGroupEntry {
-                    binding: 8,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &self.tile_list,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(tile_list_bytes),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 9,
-                    resource: wgpu::BindingResource::TextureView(&self.wind_field),
-                },
-            ],
-        });
+        let raster_key = vec![
+            f.instances.clone(),
+            f.items.clone(),
+            f.clusters.clone(),
+            f.indices.clone(),
+            f.vertices.clone(),
+            self.words.clone(),
+            self.tile_draws.clone(),
+            self.tile_list.clone(),
+        ];
+        if self
+            .raster_cache
+            .as_ref()
+            .is_none_or(|(k, w, tl, _)| *k != raster_key || *w != words || *tl != tile_list_bytes)
+        {
+            let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("meshlet raster"),
+                layout: &self.layout,
+                entries: &[
+                    entry(0, &self.params),
+                    entry(1, f.instances),
+                    entry(2, f.items),
+                    entry(3, f.clusters),
+                    entry(4, f.indices),
+                    entry(5, f.vertices),
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &self.words,
+                            offset: 0,
+                            size: wgpu::BufferSize::new(words),
+                        }),
+                    },
+                    entry(7, &self.tile_draws),
+                    wgpu::BindGroupEntry {
+                        binding: 8,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &self.tile_list,
+                            offset: 0,
+                            size: wgpu::BufferSize::new(tile_list_bytes),
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 9,
+                        resource: wgpu::BindingResource::TextureView(&self.wind_field),
+                    },
+                ],
+            });
+            self.raster_cache = Some((raster_key, words, tile_list_bytes, bg));
+        }
+        let group = &self.raster_cache.as_ref().expect("populated above").3;
         let Some([depth, id, classify_count, classify_prefix, classify_emit]) = self.compute.get()
         else {
             return;
@@ -427,7 +451,7 @@ impl VisBuffer {
             label: Some("meshlet raster"),
             timestamp_writes: None,
         });
-        pass.set_bind_group(0, &group, &[]);
+        pass.set_bind_group(0, group, &[]);
         for pipeline in [depth, id] {
             pass.set_pipeline(pipeline);
             pass.dispatch_workgroups_indirect(f.soft_dispatch.0, f.soft_dispatch.1);
