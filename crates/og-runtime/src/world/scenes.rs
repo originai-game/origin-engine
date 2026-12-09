@@ -583,15 +583,18 @@ fn place(eng: &Engine, world: &mut World) {
             .iter()
             .any(|b| world.is_alive(Entity::from_bits(*b)))
     });
-    let spawned = crate::host::api::spawn(
-        eng,
-        "og.scene.change",
-        &crate::host::wire::SpawnDesc::default(),
-    )
-    .and_then(|root| {
-        // The root is the scene's, not one the game spawned.
-        eng.state.borrow_mut().game_spawned.remove(&root.to_bits());
-        assets::spawn_scene(eng, &desc, Some(root)).map(|v| (root, v))
+    // The hook holds the world: spawning reaches it through the engine.
+    let spawned = eng.with_world_mut(world, || {
+        crate::host::api::spawn(
+            eng,
+            "og.scene.change",
+            &crate::host::wire::SpawnDesc::default(),
+        )
+        .and_then(|root| {
+            // The root is the scene's, not one the game spawned.
+            eng.state.borrow_mut().game_spawned.remove(&root.to_bits());
+            assets::spawn_scene(eng, &desc, Some(root)).map(|v| (root, v))
+        })
     });
     let (root, entities) = match spawned {
         Ok(r) => r,

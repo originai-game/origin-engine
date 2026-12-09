@@ -663,14 +663,18 @@ fn step_load(
                 return;
             };
             let end = spawned.len().saturating_add(budget);
-            let r = assets::spawn_part(
-                eng,
-                &desc,
-                Placement::Cell { cell, pose },
-                &mut spawned,
-                end,
-            )
-            .map_err(|e| format!("cell {cell} ({}): {e}", desc.id));
+            // The hook holds the world: spawning reaches it through the engine.
+            let r = eng
+                .with_world_mut(world, || {
+                    assets::spawn_part(
+                        eng,
+                        &desc,
+                        Placement::Cell { cell, pose },
+                        &mut spawned,
+                        end,
+                    )
+                })
+                .map_err(|e| format!("cell {cell} ({}): {e}", desc.id));
             (r, desc.entities.len())
         }
         Source::Kept => {
