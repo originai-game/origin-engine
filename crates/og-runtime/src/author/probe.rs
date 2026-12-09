@@ -298,7 +298,9 @@ fn shoot_here(
         return None;
     }
     crate::world::assets::retranscode(eng);
-    if !crate::present::barrier::settle(eng) {
+    // The probe holds the world while it serves the capture: the barrier's
+    // stages read the tick from the one it lends.
+    if !eng.with_world_ref(world, || crate::present::barrier::settle(eng)) {
         return None;
     }
     let reference = {
