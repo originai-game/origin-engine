@@ -57,11 +57,12 @@ function settle(world: World, key: string, desc?: Desc): Known {
   const k = read();
   if (k.loaded) return k;
   if (k.req === 0) {
+    // A call refused here (a read-only callback such as GameDesc.facts, too many calls waiting)
+    // started nothing: the next call that may make one starts the read. A host that refuses
+    // the read says so in its answer.
     const started = calls.platform.storeGet(world as unknown as W, key) as Got<number>;
-    const req = started.ok ? started.value : 0;
-    // A host that refuses the read has no stored best to protect.
-    if (req === 0 && k.unsaved) save(world, key, k.best);
-    const next = { best: k.best, req, loaded: req === 0, unsaved: req !== 0 && k.unsaved };
+    if (!started.ok) return k;
+    const next = { ...k, req: started.value };
     write(next);
     return next;
   }
