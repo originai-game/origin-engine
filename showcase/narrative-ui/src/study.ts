@@ -98,7 +98,7 @@ export function buildStudy(world: World): void {
     world.instantiate(reliquaryAsset.value, {
       name: "vault-reliquary",
       position: { x: -0.58, y: desktopY, z: -0.58 },
-      quaternion: { x: 0, y: Math.sin(0.24), z: 0, w: Math.cos(0.24) },
+      quaternion: og.transform.fromHeading(0.48),
     });
   }
 
@@ -154,7 +154,7 @@ export const StudyAmbience = defineSystem(
         const angle = elapsed * p.spinSpeed;
         world.set(e, og.Transform, {
           position: { x: tfRes.value.position.x, y, z: tfRes.value.position.z },
-          quaternion: { x: 0, y: math.sin(angle * 0.5), z: 0, w: math.cos(angle * 0.5) },
+          quaternion: og.transform.fromHeading(angle),
         });
       }
     }

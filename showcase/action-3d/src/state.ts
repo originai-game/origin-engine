@@ -1,4 +1,4 @@
-import { bool, defineComponent, defineEvent, defineResource, Entity, f32, math, str, u32, type Quaternion, type Vector3 } from "@origingame/engine";
+import { bool, defineComponent, defineEvent, defineResource, Entity, f32, math, str, u32, type Vector3 } from "@origingame/engine";
 
 /** Collision layers for the courtyard arena. */
 export const LAYER_WORLD = 1;
@@ -101,8 +101,4 @@ export function shortestTurn(from: number, to: number): number {
   if (d > Math.PI) d -= Math.PI * 2;
   if (d < -Math.PI) d += Math.PI * 2;
   return d;
-}
-
-export function yawQuaternion(angle: number): Quaternion {
-  return { x: 0, y: math.sin(angle * 0.5), z: 0, w: math.cos(angle * 0.5) };
 }

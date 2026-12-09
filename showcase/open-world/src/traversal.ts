@@ -94,7 +94,7 @@ export const ExplorerTraversal = defineSystem(
       ...(ex.gliding && cc.velocity.y < -2.2 ? { velocityOp: "setY" as const, velocityArg: { x: 0, y: -2.2, z: 0 } } : {}),
     });
     world.set(entity, og.Transform, {
-      quaternion: { x: 0, y: math.sin(ex.heading * 0.5), z: 0, w: math.cos(ex.heading * 0.5) },
+      quaternion: og.transform.fromHeading(ex.heading),
     });
 
     if (ex.wingEntity !== 0) {

@@ -1,5 +1,5 @@
 import { og, type Animation, type Entity, type Vector3, type World } from "@origingame/engine";
-import { FOE_TUNING, HERO_TUNING, Hero, LAYER_BODIES, LAYER_RAGDOLLS, LAYER_WORLD, MOVES, Opponent, yawQuaternion } from "./state.ts";
+import { FOE_TUNING, HERO_TUNING, Hero, LAYER_BODIES, LAYER_RAGDOLLS, LAYER_WORLD, MOVES, Opponent } from "./state.ts";
 
 function jointIndex(anim: Animation, name: string): number {
   const idx = anim.skinJoints[0]?.findIndex((n) => anim.nodes[n] === name) ?? -1;
@@ -36,7 +36,7 @@ function attachRiggedBody(world: World, modelName: string, entityName: string, p
   const entityRes = world.instantiate(gltfRes.value, { name: entityName, position });
   if (!entityRes.ok) throw new Error(entityRes.reason);
   const entity = entityRes.value;
-  world.set(entity, og.Transform, { quaternion: yawQuaternion(facing) });
+  world.set(entity, og.Transform, { quaternion: og.transform.fromHeading(facing) });
   world.insert(entity, og.Skeleton, { asset: animRes.value.skeleton, rootMotion: "off" });
   world.insert(entity, og.AnimationGraph, { asset: graphRes.value });
   for (const foot of ["LeftFoot", "RightFoot"]) {
@@ -169,7 +169,7 @@ export function buildCourtyard(world: World): void {
       world.instantiate(bannerAsset.value, {
         name: `war-banner-${i}`,
         position: { x: b.x, y: 0, z: b.z },
-        quaternion: yawQuaternion(b.yaw),
+        quaternion: og.transform.fromHeading(b.yaw),
       });
     }
   }
@@ -180,10 +180,10 @@ export function buildCourtyard(world: World): void {
   const lanternAsset = og.load.gltf(world, "base/models/lantern");
   for (const [i, [x, z, yaw]] of ([[-10.4, -9.8, 0.4], [10.4, -9.8, -0.5], [-10.5, 9.6, 1.1], [10.5, 9.6, -1.2]] as const).entries()) {
     if (barrelAsset.ok) {
-      world.instantiate(barrelAsset.value, { name: `barrel-${i}`, position: { x, y: 0, z }, quaternion: yawQuaternion(yaw) });
+      world.instantiate(barrelAsset.value, { name: `barrel-${i}`, position: { x, y: 0, z }, quaternion: og.transform.fromHeading(yaw) });
     }
     if (crateAsset.ok) {
-      world.instantiate(crateAsset.value, { name: `crate-${i}`, position: { x: x + (x < 0 ? 1.1 : -1.1), y: 0, z: z + (z < 0 ? -0.4 : 0.4) }, quaternion: yawQuaternion(yaw * 0.7) });
+      world.instantiate(crateAsset.value, { name: `crate-${i}`, position: { x: x + (x < 0 ? 1.1 : -1.1), y: 0, z: z + (z < 0 ? -0.4 : 0.4) }, quaternion: og.transform.fromHeading(yaw * 0.7) });
     }
     if (lanternAsset.ok) {
       world.instantiate(lanternAsset.value, { name: `lantern-${i}`, position: { x: x + (x < 0 ? 1.1 : -1.1), y: 0.92, z: z + (z < 0 ? -0.4 : 0.4) } });

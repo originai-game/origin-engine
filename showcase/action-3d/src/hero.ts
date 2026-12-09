@@ -1,5 +1,5 @@
 import { defineSystem, math, og, type Entity, type World } from "@origingame/engine";
-import { flatDistance, headingOf, HERO_TUNING, Hero, Opponent, shortestTurn, yawQuaternion } from "./state.ts";
+import { flatDistance, headingOf, HERO_TUNING, Hero, Opponent, shortestTurn } from "./state.ts";
 
 const enum KnightAct {
   Move = 0,
@@ -198,7 +198,7 @@ export const HeroCombat = defineSystem(
     const step = shortestTurn(currentYaw, hero.facing);
     const nextYaw = currentYaw + Math.max(-turnRate * dt, Math.min(turnRate * dt, step));
 
-    world.set(heroEntity, og.Transform, { quaternion: yawQuaternion(nextYaw) });
+    world.set(heroEntity, og.Transform, { quaternion: og.transform.fromHeading(nextYaw) });
     world.set(heroEntity, og.CharacterController, { move: { x: vx, y: 0, z: vz } });
 
     const groundSpeed = math.sqrt(ccRes.value.velocity.x ** 2 + ccRes.value.velocity.z ** 2);
