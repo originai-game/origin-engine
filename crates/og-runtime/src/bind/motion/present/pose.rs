@@ -288,7 +288,10 @@ pub(crate) fn palette(
         }
         s.planted[k] = Some(at);
     }
-    let rest = s.planter.rest();
+    // Each foot is measured over the ground the planter stood it on (the
+    // physics ground under it, which a character controller keeps its
+    // Transform a skin above), or over the Transform where it sampled none.
+    let (rest, floor) = (s.planter.rest(), s.planter.floor());
     let segment = segment_of(goals.agents.get(&a.entity), a.settings.drive);
     for (k, ankle) in [map.nodes[16], map.nodes[20]].into_iter().enumerate() {
         if ankle == NONE {
@@ -299,7 +302,7 @@ pub(crate) fn palette(
         s.footing.record(
             k,
             at,
-            a.position.y + rest[k] * a.scale,
+            floor[k].unwrap_or(a.position.y + rest[k] * a.scale),
             (segment, airborne, clip),
             dt,
         );

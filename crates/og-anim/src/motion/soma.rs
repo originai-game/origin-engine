@@ -205,6 +205,9 @@ struct Plant {
     /// The way the knee bends off the hip-to-ankle line, in the world: the
     /// generated knee's, held while the generated leg is straight.
     bend: Option<GVec3>,
+    /// The ankle's rest height in the world over the ground sampled under
+    /// it the last frame; none while no ground is given (in the air).
+    floor: Option<f32>,
 }
 
 impl Plant {
@@ -222,6 +225,7 @@ impl Plant {
         was: None,
         drawn: None,
         bend: None,
+        floor: None,
     };
 }
 
@@ -253,6 +257,17 @@ impl Planter {
             *r = leg.rest;
         }
         r
+    }
+
+    /// Each leg's ankle rest height in the world over the ground the last
+    /// step sampled under it: where the foot stands when it is down. None
+    /// for a leg stepped without a ground.
+    pub fn floor(&self) -> [Option<f32>; 2] {
+        let mut f = [None; 2];
+        for ((_, plant), f) in self.legs.iter().zip(&mut f) {
+            *f = plant.floor;
+        }
+        f
     }
 
     /// Each leg's ankle anchor while it is planted (not stepping), in the
@@ -402,6 +417,7 @@ impl Planter {
             let scale = root.scale.x;
             let sample = ground.and_then(|g| g(generated));
             let floor = sample.map(|(y, _)| y + leg.rest * scale);
+            plant.floor = floor;
             let surface_normal = sample.map(|(_, n)| n);
             let down = contacts[leg.contact] > CONTACT;
             let put_down = |at: GVec3| match floor {

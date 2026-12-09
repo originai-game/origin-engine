@@ -32,7 +32,8 @@ pub const LIFT_HEIGHT: f32 = 0.04;
 pub const LIFT_SPEED: f32 = 1.0;
 
 /// A drawn foot is on the ground, for [`Footing`], when its ankle is
-/// within this of its rest height over the Transform, m (times the scale).
+/// within this of its rest height (times the scale) over the ground under
+/// it, m: the ground its planter sampled, or the Transform's height.
 pub const ON_GROUND: f32 = 0.03;
 
 /// The slide speeds [`Footing`] counts samples above, m/s.
