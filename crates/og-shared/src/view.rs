@@ -4,7 +4,8 @@
 //! test's bots all decode through it.
 
 use crate::protocol::{
-    ACK_WINDOW, AvatarState, ClientMsg, Enter, Propose, SnapshotHead, Update, mask,
+    ACK_WINDOW, AvatarState, ClientMsg, Enter, Input, Propose, SECTION_INPUT, SnapshotHead, Update,
+    mask,
 };
 use crate::wire::{Reader, WireError, WireResult, Writer};
 use og_core::IdMap;
@@ -209,13 +210,15 @@ pub struct Proposer {
 
 impl Proposer {
     /// Encode the next proposal of `state`, over the newest one the server
-    /// has (`server_has`, a snapshot's `ack_seq`) while this still holds it.
+    /// has (`server_has`, a snapshot's `ack_seq`) while this still holds it;
+    /// `input` rides in its section for a server that simulates.
     pub fn propose(
         &mut self,
         state: AvatarState,
         teleport: bool,
         ack: (u32, u32),
         server_has: u32,
+        input: Option<Input>,
     ) -> Vec<u8> {
         self.seq += 1;
         let base = self
@@ -230,7 +233,10 @@ impl Proposer {
             ack_bits: ack.1,
             teleport,
             state,
-            sections: Vec::new(),
+            sections: input
+                .map(|i| (SECTION_INPUT, i.to_bytes().to_vec()))
+                .into_iter()
+                .collect(),
         };
         let mut w = Writer::new();
         ClientMsg::encode_propose(&p, base.as_ref().map(|(_, st)| st), &mut w);

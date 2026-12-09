@@ -171,7 +171,14 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     rs.scene.world.scatters.clear();
     rs.scene.world.grass.clear();
     rs.ids.grass.clear();
-    rs.scene.world.instance_sets = rs.terrain.instance_sets.clone();
+    // A freed set's slot holds the empty set every freed slot shares.
+    let empty = rs.terrain.no_instances.clone();
+    rs.scene.world.instance_sets = rs
+        .terrain
+        .instance_sets
+        .iter()
+        .map(|s| s.clone().unwrap_or_else(|| empty.clone()))
+        .collect();
     rs.terrain.scatter_issues.clear();
     let reader = crate::bind::physics_ext::Reader::World(world);
     let blades: og_core::IdMap<u64, record::CoverBlades> = reader
@@ -197,7 +204,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         // A set's copies, where it put them in the entity's frame; else
         // placed over the drawn terrain of the same data.
         let instances = crate::world::assets::index_of(v.instances as f64)
-            .filter(|&i| i < rs.terrain.instance_sets.len())
+            .filter(|&i| rs.terrain.instance_sets.get(i).is_some_and(Option::is_some))
             .map(|set| og_render::ScatterInstances {
                 set,
                 kind: v.kind.min(u32::from(u16::MAX)) as u16,

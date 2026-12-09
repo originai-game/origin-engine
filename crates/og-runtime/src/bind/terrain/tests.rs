@@ -1,0 +1,203 @@
+//! og.terrain's run-time writes: a created terrain's hole map is world state
+//! a restore replays, a terrain or an instance set made at run time is freed
+//! only once nothing names it, and a freed handle names nothing again.
+
+use super::*;
+use crate::host::wire::{WireValue, encode_value};
+use crate::{
+    Dispatch, Fetch, Hooks, og_engine_advance, og_engine_create, og_game_game,
+    og_host_begin_bundle, og_world_despawn, og_world_insert, og_world_restore, og_world_snapshot,
+    og_world_spawn, set_hooks,
+};
+use std::rc::Rc;
+
+struct NoHooks;
+impl Hooks for NoHooks {
+    fn dispatch(&self, _: &Dispatch) -> Result<Value, String> {
+        Ok(Value::Null)
+    }
+    fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+        Fetch::Failed(path.into())
+    }
+}
+
+fn wire(v: Value) -> Vec<u8> {
+    encode_value(&WireValue::from(v))
+}
+
+fn make_engine() -> u32 {
+    set_hooks(Rc::new(NoHooks));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
+    og_engine_create(game, &wire(json!({}))).unwrap()
+}
+
+fn tick(world: u32) {
+    let answer = og_engine_advance(world, 1);
+    assert!(answer.ok, "{answer:?}");
+}
+
+/// A flat 5 × 5 terrain over 8 m × 8 m: sixteen cells of 2 m.
+fn flat(world: u32) -> TerrainInfo {
+    og_terrain_create(
+        world,
+        Some(&wire(json!({
+            "size": { "x": 8, "y": 8 },
+            "columns": 5,
+            "rows": 5,
+            "heights": vec![0.0; 25],
+        }))),
+    )
+    .unwrap()
+}
+
+/// Whether the cell under world (`x`, `z`) is a hole.
+fn hole(world: u32, data: u64, x: f32, z: f32) -> bool {
+    og_terrain_sample(world, Some(&wire(json!({ "data": data, "x": x, "z": z }))))
+        .unwrap()
+        .hole
+}
+
+fn holes(cut: &[usize]) -> Vec<u8> {
+    let mut map = vec![0u8; 16];
+    for &c in cut {
+        map[c] = 1;
+    }
+    wire(json!(map))
+}
+
+#[test]
+fn a_hole_map_is_world_state_a_restore_replays() {
+    let world = make_engine();
+    let t = flat(world);
+    assert!(!t.holes);
+    // The first cell is the one at -x, -z.
+    let cut = og_terrain_set_holes(world, t.data as f64, &holes(&[0])).unwrap();
+    assert_eq!(cut.samples, 1);
+    assert!(hole(world, t.data, -3.0, -3.0));
+    assert!(!hole(world, t.data, 3.0, 3.0));
+    let refused =
+        og_terrain_set_holes(world, t.data as f64, &wire(json!(vec![1u8; 15]))).unwrap_err();
+    assert!(refused.contains("16"), "{refused}");
+    tick(world);
+    let save = og_world_snapshot(world, None).unwrap();
+
+    // Another map after the save: one cell filled, another cut.
+    let moved = og_terrain_set_holes(world, t.data as f64, &holes(&[15])).unwrap();
+    assert_eq!(moved.samples, 2);
+    assert!(!hole(world, t.data, -3.0, -3.0));
+    assert!(hole(world, t.data, 3.0, 3.0));
+
+    og_world_restore(world, save, None).unwrap();
+    tick(world);
+    assert!(hole(world, t.data, -3.0, -3.0));
+    assert!(!hole(world, t.data, 3.0, 3.0));
+
+    // A map that cuts nothing leaves a terrain without holes.
+    let filled = og_terrain_set_holes(world, t.data as f64, &holes(&[])).unwrap();
+    assert_eq!(filled.samples, 1);
+    assert!(!hole(world, t.data, -3.0, -3.0));
+}
+
+#[test]
+fn a_created_terrain_is_freed_once_nothing_names_it() {
+    let world = make_engine();
+    let t = flat(world);
+    let ground = og_world_spawn(
+        world,
+        Some(&wire(json!({ "name": "ground", "bare": true }))),
+    )
+    .unwrap();
+    og_world_insert(
+        world,
+        ground as f64,
+        "og.Terrain".into(),
+        Some(&wire(json!({ "data": t.data }))),
+    )
+    .unwrap();
+    let refused = og_terrain_destroy(world, t.data as f64).unwrap_err();
+    assert!(refused.contains("og.Terrain"), "{refused}");
+
+    og_world_despawn(world, ground as f64).unwrap();
+    og_terrain_destroy(world, t.data as f64).unwrap();
+    // The handle names nothing, and the next terrain does not take it.
+    assert!(og_terrain_destroy(world, t.data as f64).is_err());
+    assert!(og_terrain_set_holes(world, t.data as f64, &holes(&[0])).is_err());
+    let eng = engine(world).unwrap();
+    assert!(
+        !eng.state
+            .borrow()
+            .physics_heightfields
+            .contains_key(&t.geometry)
+    );
+    let next = flat(world);
+    assert_ne!(next.data, t.data);
+    assert_ne!(next.geometry, t.geometry);
+}
+
+/// An instance in og.procgen.place's layout: upright, unscaled, of `kind`.
+fn instance(x: f32, z: f32, kind: u16) -> Vec<u8> {
+    let mut b = Vec::with_capacity(32);
+    for p in [x, 0.0, z] {
+        b.extend_from_slice(&p.to_le_bytes());
+    }
+    for q in [0i16, 0, 0, 32767] {
+        b.extend_from_slice(&q.to_le_bytes());
+    }
+    for _ in 0..3 {
+        b.extend_from_slice(&og_core::half::f32_to_f16(1.0).to_le_bytes());
+    }
+    b.extend_from_slice(&kind.to_le_bytes());
+    b.extend_from_slice(&0u32.to_le_bytes());
+    b
+}
+
+#[test]
+fn instances_made_at_run_time_are_replaced_and_freed() {
+    let world = make_engine();
+    let eng = engine(world).unwrap();
+    let two = [instance(1.0, 2.0, 0), instance(-4.0, 0.5, 3)].concat();
+    let set = og_terrain_create_instances(world, &wire(json!(two))).unwrap();
+    let placed = |set: f64| {
+        eng.state
+            .borrow()
+            .physics_instances
+            .get(&(set as u64))
+            .cloned()
+    };
+    let stands = placed(set).unwrap();
+    assert_eq!(stands.len(), 2);
+    assert_eq!(stands[1].0, 3);
+    assert_eq!(stands[1].1, Vec3::new(-4.0, 0.0, 0.5));
+
+    // Not whole instances, and an instance no shape can stand at.
+    let cut = og_terrain_create_instances(world, &wire(json!(two[..40].to_vec()))).unwrap_err();
+    assert!(cut.contains("32"), "{cut}");
+    let mut turned = instance(0.0, 0.0, 0);
+    turned[12..20].fill(0);
+    assert!(og_terrain_update_instances(world, set, &wire(json!(turned))).is_err());
+    assert_eq!(placed(set).unwrap().len(), 2);
+
+    og_terrain_update_instances(world, set, &wire(json!(instance(7.0, 7.0, 1)))).unwrap();
+    assert_eq!(placed(set).unwrap().len(), 1);
+
+    // A collider standing shapes at its instances keeps the set.
+    let trees =
+        og_world_spawn(world, Some(&wire(json!({ "name": "trees", "bare": true })))).unwrap();
+    og_world_insert(
+        world,
+        trees as f64,
+        "og.GroundCover".into(),
+        Some(&wire(json!({ "instances": set }))),
+    )
+    .unwrap();
+    let refused = og_terrain_destroy_instances(world, set).unwrap_err();
+    assert!(refused.contains("og.GroundCover"), "{refused}");
+    og_world_despawn(world, trees as f64).unwrap();
+
+    og_terrain_destroy_instances(world, set).unwrap();
+    assert!(placed(set).is_none());
+    assert!(og_terrain_update_instances(world, set, &wire(json!(two.clone()))).is_err());
+    let next = og_terrain_create_instances(world, &wire(json!(two))).unwrap();
+    assert_ne!(next, set);
+}

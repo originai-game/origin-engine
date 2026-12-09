@@ -1,4 +1,4 @@
-//! Shared worlds: visitors of one large world see each other's avatars in real time, near them only. Each client runs its own world; a world server (`og world-server`) holds the avatars, checks each move and sends each client those near it. The game marks its avatar with og.SharedAvatar and moves it as always; every other visitor in sight is an og.RemoteAvatar entity the engine spawns, moves and despawns.
+//! Shared worlds: visitors of one large world see each other's avatars in real time, near them only. Each client runs its own world; a world server (`og world-server`) holds the avatars, checks each move and sends each client those near it; one configured with `"authority": "simulate"` moves every avatar itself from what its client asks for, and the client's own movement is a prediction the engine keeps on the server's (og.SharedCorrected). The game marks its avatar with og.SharedAvatar and moves it as always; every other visitor in sight is an og.RemoteAvatar entity the engine spawns, moves and despawns.
 //! The host supplies the connection; game code names no URL or token. What the session delivers is host input, journaled with og.platform.journal.
 #![og::module(shared, split(shared), core(SharedAvatar, RemoteAvatar, join, status))]
 
@@ -57,6 +57,8 @@ pub struct SharedWorld {
 pub struct SharedAvatar {
     /// The avatar's kind: which of the server's movement rules it moves by (its top speed). A token that names a kind wins.
     pub kind: u32,
+    /// The game's own buttons, a bit each, sent with every proposal to a server that simulates, for the systems the game runs there; the engine gives them no meaning.
+    pub buttons: u32,
 }
 
 /// Another visitor in sight, written by the engine: it spawns the entity with an og.Transform (and the game's avatar component, og.shared.shape) when the visitor comes into sight, moves it every tick, and despawns it when the visitor leaves. The game adds its own visuals to it. Who it is: og.shared.remote.
@@ -132,7 +134,7 @@ pub struct PresenceLeft {
     pub player: String,
 }
 
-/// The server refused a move of this avatar (faster than its kind allows, or outside the world's bounds) and the engine put it back: at the state the server holds, plus what it moved here since. A game may snap its camera or tell the player.
+/// The server refused a move of this avatar (faster than its kind allows, or outside the world's bounds) and the engine put it back: at the state the server holds, plus what it moved here since. A game may snap its camera or tell the player. Under a server that simulates (og.shared.status's `authority`), the avatar is where the server moved it, not where it was predicted here: the engine eases it there over about a third of a second, and puts it there at once when it is more than 5 m off.
 #[og::event]
 pub struct SharedCorrected {
     /// The proposal the correction answers.
@@ -245,6 +247,8 @@ pub struct SharedStatus {
     pub serverTick: f64,
     /// The server's tick rate.
     pub serverHz: u32,
+    /// Who moves this avatar: `validate` (this client, checked by the server) or `simulate` (the server, from the velocity this client's moves ask for, held to the kind's top speed; this client predicts); empty before the welcome.
+    pub authority: String,
     /// Proposals sent.
     pub proposals: f64,
     /// Corrections received (og.SharedCorrected).

@@ -19,6 +19,7 @@ fn test_config() -> Config {
         bytes_per_second: 32 * 1024,
         max_players: 64,
         teleport: TeleportPolicy::None,
+        authority: Authority::Validate,
         bounds_min: [-500.0, -50.0, -500.0],
         bounds_max: [500.0, 50.0, 500.0],
         kinds: vec![(0, KindRules { max_speed: 20.0 })],

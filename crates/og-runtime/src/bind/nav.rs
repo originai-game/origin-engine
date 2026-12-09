@@ -5,9 +5,9 @@
 
 use crate::engine::{Engine, engine};
 use crate::host::wire::{
-    self, FlowDesc, NavAlgorithm, NavAreaDesc, NavBox, NavCell, NavGridDesc, NavLinkDesc,
-    NavLinkKind, NavMeshDesc, NavMeshInfo, NavPath, NavRebuild, NavShape, NavShapeKind, PathDesc,
-    TilemapGridDesc,
+    self, FlowDesc, NavAlgorithm, NavAreaDesc, NavBakeDesc, NavBox, NavCell, NavGridDesc,
+    NavLinkDesc, NavLinkKind, NavMeshDesc, NavMeshInfo, NavPath, NavRebuild, NavShape,
+    NavShapeKind, PathDesc, TilemapGridDesc,
 };
 use og_ai::nav::cooked::BundleNav;
 use og_ai::nav::{
@@ -717,6 +717,115 @@ fn mesh_info(h: u64, m: &NavMesh) -> NavMeshInfo {
         agent_climb: m.meta.params.agent_climb,
         max_slope: m.meta.params.max_slope,
         profiles: Vec::new(),
+        origin: m.meta.origin,
+        tile_size: m.meta.params.tile_size.max(4),
+        tiles_x: m.tiles_x,
+        tiles_z: m.tiles_z,
+    }
+}
+
+/// The triangles `positions` (x, y, z each) and `indices` (three a
+/// triangle; none: every three vertices) name.
+fn triangles(positions: &[f32], indices: &[u32]) -> Result<Vec<[Vec3; 3]>, String> {
+    let (vertices, rest) = positions.as_chunks::<3>();
+    if !rest.is_empty() {
+        return Err(format!(
+            "positions has {} numbers: a vertex is three (x, y, z)",
+            positions.len()
+        ));
+    }
+    if positions.iter().any(|p| !p.is_finite()) {
+        return Err("positions holds something that is not a finite number".into());
+    }
+    let vertex = |i: u32| {
+        vertices
+            .get(i as usize)
+            .map(|v| Vec3::from_array(*v))
+            .ok_or_else(|| {
+                format!(
+                    "indices names vertex {i}: positions holds {}",
+                    vertices.len()
+                )
+            })
+    };
+    let count = if indices.is_empty() {
+        vertices.len()
+    } else {
+        indices.len()
+    };
+    if !count.is_multiple_of(3) {
+        return Err(format!(
+            "{count} {} are not whole triangles: a triangle is three",
+            if indices.is_empty() {
+                "vertices"
+            } else {
+                "indices"
+            }
+        ));
+    }
+    (0..count as u32 / 3)
+        .map(|t| {
+            let corner = |k: u32| match indices.get((t * 3 + k) as usize) {
+                Some(&i) => vertex(i),
+                None => vertex(t * 3 + k),
+            };
+            Ok([corner(0)?, corner(1)?, corner(2)?])
+        })
+        .collect()
+}
+
+/// `og.nav.bakeTriangles`.
+pub fn og_nav_bake_triangles(
+    world: u32,
+    desc: Option<&[u8]>,
+) -> Result<crate::host::wire::NavMeshInfo, String> {
+    engine(world)?;
+    let d: NavBakeDesc = wire::decode(desc, "desc")?;
+    let params = NavParams {
+        cell_size: d.cell_size.clamp(0.02, 4.0),
+        cell_height: d.cell_height.clamp(0.02, 4.0),
+        agent_radius: d.agent_radius.max(0.0),
+        agent_height: d.agent_height.max(0.1),
+        agent_climb: d.agent_climb.max(0.0),
+        max_slope: d.max_slope.clamp(0.0, 90.0),
+        tile_size: d.tile_size.clamp(8, 256),
+        ..NavParams::default()
+    };
+    let level = triangles(&d.positions, &d.indices)?;
+    let mesh = NavMesh::build(og_ai::nav::bake::bake(&level, &params, None)?);
+    let n = navs(world)?;
+    let mut n = lock(&n);
+    let mut info = mesh_info(0, &mesh);
+    info.mesh = n.insert(Nav::Mesh(Box::new(mesh)));
+    Ok(info)
+}
+
+/// `og.nav.rebuildTile`.
+pub fn og_nav_rebuild_tile(
+    world: u32,
+    mesh: f64,
+    tx: u32,
+    tz: u32,
+    positions: &[u8],
+    indices: &[u8],
+) -> Result<crate::host::wire::NavRebuild, String> {
+    let positions: Vec<f32> = wire::decode(Some(positions), "positions")?;
+    let indices: Vec<u32> = wire::decode(Some(indices), "indices")?;
+    let level = triangles(&positions, &indices)?;
+    // Each profile of a cooked navmesh bakes the tile for its own agent.
+    let mut refused = None;
+    let rebuilt = edit_mesh(world, mesh, |m| {
+        match og_ai::nav::bake::bake_single_tile(&level, &m.meta, tx, tz) {
+            Ok(layer) => m.replace_tile(tx, tz, layer).into_iter().collect(),
+            Err(e) => {
+                refused.get_or_insert(e);
+                Vec::new()
+            }
+        }
+    })?;
+    match refused {
+        Some(e) => Err(e),
+        None => Ok(rebuilt),
     }
 }
 
@@ -1152,6 +1261,101 @@ mod tests {
             select_profile_for_radius(&[(0.4, String::new())], 0.3),
             None
         );
+    }
+
+    #[test]
+    fn triangles_are_read_with_or_without_indices_and_refused_by_name() {
+        let quad = [0.0, 0.0, 0.0, 0.0, 0.0, 4.0, 4.0, 0.0, 4.0, 4.0, 0.0, 0.0];
+        let indexed = triangles(&quad, &[0, 1, 2, 0, 2, 3]).unwrap();
+        assert_eq!(indexed.len(), 2);
+        assert_eq!(indexed[1][2], Vec3::new(4.0, 0.0, 0.0));
+        // Without indices every three vertices are a triangle.
+        assert_eq!(triangles(&quad[..9], &[]).unwrap(), indexed[..1]);
+        assert!(triangles(&quad, &[]).unwrap_err().contains("whole"));
+        assert!(triangles(&quad, &[0, 1]).unwrap_err().contains("whole"));
+        assert!(triangles(&quad, &[0, 1, 4]).unwrap_err().contains("4"));
+        assert!(triangles(&quad[..10], &[]).unwrap_err().contains("three"));
+        let mut bent = quad;
+        bent[1] = f32::NAN;
+        assert!(triangles(&bent, &[0, 1, 2]).is_err());
+    }
+
+    struct NoHooks;
+    impl crate::Hooks for NoHooks {
+        fn dispatch(&self, _: &crate::Dispatch) -> Result<Value, String> {
+            Ok(Value::Null)
+        }
+        fn read_asset(&self, path: &str) -> crate::Fetch<Vec<u8>> {
+            crate::Fetch::Failed(path.into())
+        }
+    }
+
+    fn wire_of(v: Value) -> Vec<u8> {
+        wire::encode_value(&wire::WireValue::from(v))
+    }
+
+    #[test]
+    fn a_level_is_baked_from_its_triangles_and_one_tile_baked_again() {
+        crate::set_hooks(std::rc::Rc::new(NoHooks));
+        crate::og_host_begin_bundle();
+        let game = crate::og_game_game(Some(&wire_of(json!({ "seed": 1 }))));
+        let world = crate::og_engine_create(game, &wire_of(json!({}))).unwrap();
+        // A floor 12 m × 4 m: three tiles of sixteen 0.25 m cells along x.
+        let floor = vec![0.0, 0.0, 0.0, 0.0, 0.0, 4.0, 12.0, 0.0, 4.0, 12.0, 0.0, 0.0];
+        let info = og_nav_bake_triangles(
+            world,
+            Some(&wire_of(json!({
+                "positions": floor,
+                "indices": [0, 1, 2, 0, 2, 3],
+                "agentRadius": 0.25,
+                "tileSize": 16,
+            }))),
+        )
+        .unwrap();
+        assert_eq!((info.tiles_x, info.tiles_z, info.tile_size), (3, 1, 16));
+        assert!(info.polygons > 0);
+        assert_eq!((info.origin.x, info.origin.z), (0.0, 0.0));
+        let crossing = |complete: bool| {
+            let n = navs(world).unwrap();
+            let n = lock(&n);
+            let Some(Nav::Mesh(m)) = n.get(info.mesh) else {
+                panic!("the baked navmesh");
+            };
+            let path = m.find_path(
+                Vec3::new(1.0, 0.0, 2.0),
+                Vec3::new(11.0, 0.0, 2.0),
+                Vec3::splat(1.0),
+            );
+            assert_eq!(path.is_some_and(|p| p.complete), complete);
+        };
+        crossing(true);
+
+        // The middle of the floor falls away: the middle tile alone is
+        // baked again, from the two ends that are left.
+        let ends = vec![
+            0.0, 0.0, 0.0, 0.0, 0.0, 4.0, 4.0, 0.0, 4.0, //
+            8.0, 0.0, 0.0, 8.0, 0.0, 4.0, 12.0, 0.0, 4.0,
+        ];
+        let mesh = info.mesh as f64;
+        let rebuilt = og_nav_rebuild_tile(
+            world,
+            mesh,
+            1,
+            0,
+            &wire_of(json!(ends)),
+            &wire_of(json!([])),
+        )
+        .unwrap();
+        assert_eq!(rebuilt.tiles, vec![1]);
+        assert!(rebuilt.polygons < info.polygons);
+        crossing(false);
+
+        let level = (wire_of(json!(floor)), wire_of(json!([0, 1, 2, 0, 2, 3])));
+        og_nav_rebuild_tile(world, mesh, 1, 0, &level.0, &level.1).unwrap();
+        crossing(true);
+        let outside = og_nav_rebuild_tile(world, mesh, 3, 0, &level.0, &level.1).unwrap_err();
+        assert!(outside.contains("3 × 1"), "{outside}");
+        assert!(og_nav_rebuild_tile(world, 0.0, 1, 0, &level.0, &level.1).is_err());
     }
 
     #[test]

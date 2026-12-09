@@ -41,7 +41,8 @@ og-timeline = { path = "../og-timeline" }
 og-lanes = { path = "../og-lanes" }
 og-tween = { path = "../og-tween" }
 og-tilemap = { path = "../og-tilemap" }
-og-ai = { path = "../og-ai" }
+# `bake`: og.nav bakes a navmesh from triangles at run time.
+og-ai = { path = "../og-ai", features = ["bake"] }
 og-story = { path = "../og-story" }
 og-i18n = { path = "../og-i18n" }
 og-net = { path = "../og-net" }

@@ -7,6 +7,7 @@
 //! - [`view`]: a client's side: remote avatars, acknowledgements, proposals.
 //! - [`auth`]: token verifiers (`none`, `hs256`, `jwks`), offline.
 //! - [`config`]: the `world-server` configuration.
+//! - [`sim`]: the world a server that simulates moves its avatars in.
 //! - `store` (native): where the server keeps shared objects across restarts.
 //! - `server` and `bots` (native): `og world-server` over WebSocket and
 //!   WebTransport, and the load test; `cert` a self-signed WebTransport
@@ -31,6 +32,8 @@ pub mod protocol;
 pub mod server;
 #[cfg(feature = "server")]
 pub mod shard;
+#[cfg(feature = "server")]
+pub mod sim;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub mod store;
 pub mod view;

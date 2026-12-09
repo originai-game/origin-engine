@@ -11,6 +11,10 @@
 //! first edit decodes the whole field (heights and control map), and from
 //! then on the renderer draws that field in memory.
 //!
+//! A terrain is also made at run time from arrays (`og.terrain.create`) and
+//! freed again (`og.terrain.destroy`): a session asset, its field always in
+//! memory.
+//!
 //! Edits are world state (phase 3): every edit joins an edit log kept in
 //! the world's `og.terrain` state block, so a snapshot saves them, the
 //! world hash covers them, and a restore puts every terrain back as cooked
@@ -40,11 +44,17 @@ pub(crate) mod instances;
 mod log;
 mod release;
 pub(crate) mod semantics;
+#[cfg(test)]
+mod tests;
 
 pub(crate) use draw::*;
 pub use edit::*;
+pub use instances::{
+    og_terrain_create_instances, og_terrain_destroy_instances, og_terrain_update_instances,
+};
 pub(crate) use log::*;
 pub(crate) use release::free_released;
+pub use release::og_terrain_destroy;
 pub use semantics::*;
 
 /// The Geometry handles of terrains' height fields: a range of their own,
@@ -72,6 +82,9 @@ pub(crate) struct LoadedTerrain {
     /// Level-0 tiles' heights and hole masks decoded for sampling, by
     /// tile index.
     pub tiles: std::cell::RefCell<IdMap<u32, SampledTile>>,
+    /// The level-0 tiles (their indices in the layout) the edits made since
+    /// the field was last as cooked or created can have changed.
+    pub dirty_tiles: BTreeSet<u32>,
     pub layers: Vec<TerrainLayer>,
     pub height_blend: f32,
     pub lod: TerrainLod,
@@ -116,6 +129,10 @@ impl Loaded {
             .iter()
             .enumerate()
             .filter_map(|(i, t)| Some((i, t.as_deref()?)))
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut LoadedTerrain> {
+        self.0.iter_mut().filter_map(|t| t.as_deref_mut())
     }
 
     fn push(&mut self, t: LoadedTerrain) {
@@ -167,11 +184,17 @@ pub(crate) struct TerrainState {
     /// The seabeds made from these terrains (og.Sea.seabed), for the
     /// tick and the frame.
     pub shores: crate::bind::seabed::Shores,
-    /// The loaded instance sets (`instances.rs`), by handle index, and
-    /// their indices by content ID.
-    pub instance_sets: Vec<std::sync::Arc<og_render::InstanceSet>>,
+    /// The instance sets (`instances.rs`), cooked and made at run time, by
+    /// handle index (a freed one's slot stays empty, so a handle never
+    /// comes to name another set), and the cooked ones' indices by content
+    /// ID.
+    pub instance_sets: Vec<Option<std::sync::Arc<og_render::InstanceSet>>>,
     pub instance_ids: BTreeMap<String, usize>,
     pub instance_bundles: BTreeMap<usize, usize>,
+    /// The sets og.terrain.createInstances made (handle indices).
+    pub instance_created: BTreeSet<usize>,
+    /// What the renderer holds in a freed set's slot.
+    pub no_instances: std::sync::Arc<og_render::InstanceSet>,
     /// Generated terrains' rivers and lakes placed in the world
     /// (og.TerrainWater), for the tick and the frame.
     pub waters: crate::bind::terrain_water::Placed,
@@ -207,6 +230,25 @@ impl LoadedTerrain {
     /// The field's extent, samples and current height range.
     fn size(&self) -> Vec2 {
         self.layout.size
+    }
+
+    /// Marks the level-0 tiles an edit inside `lo`..`hi` of the terrain's
+    /// space (`None`: anywhere in it) can have changed.
+    fn mark_dirty(&mut self, region: Option<(Vec2, Vec2)>) {
+        let l = self.layout;
+        let (tx, tz) = l.tiles(0);
+        let half = l.size * 0.5;
+        let (lo, hi) = region.unwrap_or((-half, half));
+        // A point's tile along an axis of `tiles` tiles over `samples`.
+        let tile = |p: f32, size: f32, samples: u32, tiles: u32| {
+            let sample = (p / size + 0.5) * (samples - 1) as f32;
+            ((sample / l.tile as f32).floor().max(0.0) as u32).min(tiles - 1)
+        };
+        for z in tile(lo.y, l.size.y, l.rows, tz)..=tile(hi.y, l.size.y, l.rows, tz) {
+            for x in tile(lo.x, l.size.x, l.columns, tx)..=tile(hi.x, l.size.x, l.columns, tx) {
+                self.dirty_tiles.insert(l.index(0, x, z));
+            }
+        }
     }
 
     pub(crate) fn range(&self) -> (f32, f32) {
@@ -591,6 +633,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
         field,
         edited: false,
         tiles: Default::default(),
+        dirty_tiles: BTreeSet::new(),
         layers,
         height_blend: cooked.height_blend,
         lod: cooked.lod,
@@ -611,10 +654,30 @@ pub fn og_terrain_load(world: u32, path: String) -> Result<crate::host::wire::Te
     engine(world).and_then(|eng| load(&eng, &path))
 }
 
-fn layer_from_desc(v: &TerrainLayerDesc) -> TerrainLayer {
-    TerrainLayer {
-        albedo: None,
-        normal: None,
+/// A layer desc's texture (`handle`, 0: none) in the renderer.
+fn layer_texture(
+    rs: &RenderState,
+    handle: u64,
+    field: &str,
+) -> Result<Option<og_render::TextureHandle>, String> {
+    if handle == 0 {
+        return Ok(None);
+    }
+    crate::world::assets::index_of(handle as f64)
+        .and_then(|i| rs.textures.get(i).copied())
+        .filter(|t| rs.scene.texture_size(*t).is_some())
+        .map(Some)
+        .ok_or_else(|| {
+            format!(
+                "TerrainLayerDesc.{field} {handle} is not a loaded texture: pass og.load.texture's handle, or 0 for none"
+            )
+        })
+}
+
+fn layer_from_desc(rs: &RenderState, v: &TerrainLayerDesc) -> Result<TerrainLayer, String> {
+    Ok(TerrainLayer {
+        albedo: layer_texture(rs, v.albedo, "albedo")?,
+        normal: layer_texture(rs, v.normal, "normal")?,
         color: Vec3::new(v.color.r, v.color.g, v.color.b),
         roughness: v.roughness.clamp(0.04, 1.0),
         tile: v.tile.max(0.01),
@@ -635,7 +698,7 @@ fn layer_from_desc(v: &TerrainLayerDesc) -> TerrainLayer {
         surface_only: v.surface_only,
         detail: v.detail.clamp(0.0, 64.0),
         detail_strength: v.detail_strength.clamp(0.0, 4.0),
-    }
+    })
 }
 
 /// `og.terrain.create`: creates a live procedural terrain from TypedArrays.
@@ -734,7 +797,11 @@ pub fn og_terrain_create(
     let layers: Vec<TerrainLayer> = if d.layers.is_empty() {
         TerrainLayer::defaults()
     } else {
-        d.layers.iter().map(layer_from_desc).collect()
+        let rs = eng.render.borrow();
+        d.layers
+            .iter()
+            .map(|l| layer_from_desc(&rs, l))
+            .collect::<Result<_, _>>()?
     };
     let data = TerrainData {
         size: d.size,
@@ -772,6 +839,7 @@ pub fn og_terrain_create(
         field: Some(data),
         edited: false,
         tiles: Default::default(),
+        dirty_tiles: BTreeSet::new(),
         layers,
         height_blend: if d.height_blend.is_finite() {
             d.height_blend.clamp(0.0, 1.0)

@@ -12,11 +12,18 @@
 //!   "bytesPerSecond": 32768,
 //!   "maxPlayers": 2000,
 //!   "teleport": "any",
+//!   "authority": "validate",
 //!   "bounds": [-1e7, -1e4, -1e7, 1e7, 1e4, 1e7],
 //!   "kinds": { "0": { "maxSpeed": 60 } }
 //! }
 //! ```
+//!
+//! `authority` is `validate` (each client moves its avatar and the server
+//! checks every move against the rules) or `simulate` (the server moves
+//! every avatar itself from its client's input, [`crate::sim`], and the
+//! client predicts).
 
+use crate::protocol::Authority;
 use serde_json::Value;
 
 /// The movement rules of one avatar kind.
@@ -50,6 +57,8 @@ pub struct Config {
     pub bytes_per_second: usize,
     pub max_players: usize,
     pub teleport: TeleportPolicy,
+    /// Who moves the avatars.
+    pub authority: Authority,
     pub bounds_min: [f64; 3],
     pub bounds_max: [f64; 3],
     /// Rules by kind; a kind not named takes kind 0's (or the default).
@@ -71,6 +80,7 @@ impl Default for Config {
             bytes_per_second: 32 * 1024,
             max_players: 2000,
             teleport: TeleportPolicy::Any,
+            authority: Authority::Validate,
             bounds_min: [-1.0e7, -1.0e4, -1.0e7],
             bounds_max: [1.0e7, 1.0e4, 1.0e7],
             kinds: Vec::new(),
@@ -135,6 +145,13 @@ impl Config {
                         Some("any") => TeleportPolicy::Any,
                         Some("none") => TeleportPolicy::None,
                         _ => return Err(at("takes `\"any\"` or `\"none\"`")),
+                    }
+                }
+                "authority" => {
+                    c.authority = match value.as_str() {
+                        Some("validate") => Authority::Validate,
+                        Some("simulate") => Authority::Simulate,
+                        _ => return Err(at("takes `\"validate\"` or `\"simulate\"`")),
                     }
                 }
                 "bounds" => {
@@ -202,5 +219,29 @@ fn whole(v: f64, lo: f64, hi: f64, at: &dyn Fn(&str) -> String) -> Result<f64, S
         Ok(v)
     } else {
         Err(at(&format!("takes a whole number from {lo} to {hi}")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_authority_is_validate_unless_the_file_says_simulate() {
+        assert_eq!(Config::parse("{}").unwrap().authority, Authority::Validate);
+        let named = |a: &str| Config::parse(&format!(r#"{{ "authority": {a} }}"#));
+        assert_eq!(
+            named(r#""validate""#).unwrap().authority,
+            Authority::Validate
+        );
+        assert_eq!(
+            named(r#""simulate""#).unwrap().authority,
+            Authority::Simulate
+        );
+        assert_eq!(
+            named(r#""server""#).unwrap_err(),
+            r#"authority takes `"validate"` or `"simulate"`"#
+        );
+        assert!(named("1").is_err());
     }
 }

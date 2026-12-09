@@ -22,11 +22,13 @@
 //! `WHOLE`. A local avatar id is never reused
 //! within the window after its `leave`.
 //!
-//! Room for later authority: `hello` names the authority the client
-//! expects and `welcome` the one the server runs (`validate` in v1: the
-//! client simulates, the server checks). A proposal may carry tagged
-//! sections after its state; a server skips the tags it does not know, so a
-//! simulating server can read an input section without a new version.
+//! Authority: `hello` names the most the client is built for and `welcome`
+//! the authority the server runs. Under `validate` the client simulates and
+//! the server checks each proposed state. Under `simulate` the server moves
+//! the avatar itself from the input each proposal carries in a tagged
+//! section after its state ([`Input`], tag [`SECTION_INPUT`]); the state
+//! proposed is then the client's prediction, answered with a `correct` when
+//! it strays from the server's. A server skips the tags it does not know.
 
 use crate::wire::{Reader, WireError, WireResult, Writer};
 
@@ -54,10 +56,53 @@ pub const MAX_MESSAGE: usize = 16 * 1024;
 /// Who decides an avatar's movement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Authority {
-    /// The client simulates and proposes; the server checks and corrects (v1).
+    /// The client simulates and proposes; the server checks and corrects.
     Validate = 0,
-    /// The server simulates from the client's input (a later server).
+    /// The server simulates from the client's input; the client predicts.
     Simulate = 1,
+}
+
+/// The tag of a proposal's input section ([`Input`]).
+pub const SECTION_INPUT: u8 = 1;
+
+/// What moves an avatar a server simulates: 16 bytes, little-endian, in
+/// the proposal's section [`SECTION_INPUT`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Input {
+    /// The velocity wanted along x and z, m/s; the server holds its length
+    /// to the avatar kind's top speed.
+    pub move_x: f32,
+    pub move_z: f32,
+    /// The yaw faced, radians.
+    pub yaw: f32,
+    /// The game's own buttons, a bit each; the engine gives them no meaning.
+    pub buttons: u32,
+}
+
+impl Input {
+    pub fn to_bytes(&self) -> [u8; 16] {
+        let mut b = [0; 16];
+        b[0..4].copy_from_slice(&self.move_x.to_le_bytes());
+        b[4..8].copy_from_slice(&self.move_z.to_le_bytes());
+        b[8..12].copy_from_slice(&self.yaw.to_le_bytes());
+        b[12..16].copy_from_slice(&self.buttons.to_le_bytes());
+        b
+    }
+
+    /// The input a section holds; none for another length or a number that
+    /// is not finite.
+    pub fn from_bytes(b: &[u8]) -> Option<Input> {
+        let b: &[u8; 16] = b.try_into().ok()?;
+        let f = |at: usize| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+        let input = Input {
+            move_x: f(0),
+            move_z: f(4),
+            yaw: f(8),
+            buttons: u32::from_le_bytes([b[12], b[13], b[14], b[15]]),
+        };
+        (input.move_x.is_finite() && input.move_z.is_finite() && input.yaw.is_finite())
+            .then_some(input)
+    }
 }
 
 impl Authority {
@@ -508,7 +553,8 @@ pub struct Hello {
     pub shape: u64,
     /// The bytes of the game's fields every state carries.
     pub fields_len: u8,
-    /// The authority the client is built for.
+    /// The most authority the client is built for: one built for
+    /// `simulate` also proposes to a server that validates.
     pub authority: Authority,
     /// The proposals a second the client sends.
     pub send_hz: u8,
@@ -531,7 +577,7 @@ pub struct Propose {
     pub ack_bits: u32,
     pub teleport: bool,
     pub state: AvatarState,
-    /// Tagged sections, for later authorities; a v1 server keeps none.
+    /// Tagged sections: [`SECTION_INPUT`] for a server that simulates.
     pub sections: Vec<(u8, Vec<u8>)>,
 }
 

@@ -1,18 +1,40 @@
-//! Freeing a terrain with its runtime bundle: once the bundle it was loaded
-//! from is released (og.load.release) and no record names it any more, the
-//! terrain goes whole: its compressed tiles, its field, its physics height
-//! field, the renderer's terrain with its GPU tiles, and the layer textures
-//! and arrays of that bundle no other terrain uses.
+//! Freeing a terrain. A cooked one goes with its runtime bundle: once the
+//! bundle it was loaded from is released (og.load.release) and no record
+//! names it any more, the terrain goes whole: its compressed tiles, its
+//! field, its physics height field, the renderer's terrain with its GPU
+//! tiles, and the layer textures and arrays of that bundle no other terrain
+//! uses. One made at run time goes when the game says (og.terrain.destroy),
+//! refused while a record names it.
 
 use super::*;
 use crate::host::codec::Kind;
-use crate::world::assets::{Payload, naming};
+use crate::world::assets::{Naming, Payload, naming};
 
-/// Frees each terrain whose bundle was released and that nothing names: no
-/// TerrainData field of any record, the engine's (og.Terrain,
-/// og.GroundCover, og.CoverBlades, ...) or the game's, and no Geometry field
-/// holding its height field (a collider's, or a game's), live or kept by a
-/// persisted cell. Runs at each tick boundary, after the
+/// Whether a record's row names terrain `i`: its TerrainData in a field of
+/// any record, the engine's (og.Terrain, og.GroundCover, og.CoverBlades,
+/// ...) or the game's, or (a collision terrain) a Geometry field holding
+/// its height field (a collider's, or a game's).
+fn names(i: usize, collision: bool) -> impl Fn(&crate::host::codec::Layout, &Value) -> bool {
+    let (data, geometry) = (handle(i), GEOMETRY_BASE + i as u64);
+    move |layout, row| {
+        layout.fields.iter().any(|f| {
+            let wanted = match f.kind {
+                Kind::Geometry if collision => geometry,
+                Kind::Asset if f.column == "TerrainData" => data,
+                _ => return false,
+            };
+            let value = &row[&f.name];
+            let is = |v: &Value| v.as_u64() == Some(wanted);
+            value
+                .as_array()
+                .map_or_else(|| is(value), |vs| vs.iter().any(is))
+        })
+    }
+}
+
+/// Frees each terrain whose bundle was released and that nothing names
+/// ([`names`]), live or kept by a persisted cell. Runs at each tick
+/// boundary, after the
 /// bundles released by then closed; a terrain still named stays and is
 /// looked at again at the next boundary.
 // A guarded entry into the 3D world's engine module (wasm-modules.json).
@@ -45,29 +67,50 @@ pub(crate) fn free_released(eng: &Engine) {
             .collect()
     };
     for (i, collision) in candidates {
-        let data = handle(i);
-        if drawn.contains(&data) {
+        if drawn.contains(&handle(i)) {
             continue;
         }
-        let geometry = GEOMETRY_BASE + i as u64;
-        let names = |layout: &crate::host::codec::Layout, row: &Value| {
-            layout.fields.iter().any(|f| {
-                let wanted = match f.kind {
-                    Kind::Geometry if collision => geometry,
-                    Kind::Asset if f.column == "TerrainData" => data,
-                    _ => return false,
-                };
-                let value = &row[&f.name];
-                let is = |v: &Value| v.as_u64() == Some(wanted);
-                value
-                    .as_array()
-                    .map_or_else(|| is(value), |vs| vs.iter().any(is))
-            })
-        };
-        if naming(eng, &world, &names).is_none() {
+        if naming(eng, &world, &names(i, collision)).is_none() {
             free(eng, i);
         }
     }
+}
+
+/// `og.terrain.destroy`.
+pub fn og_terrain_destroy(world: u32, data: f64) -> Result<(), String> {
+    let eng = engine(world)?;
+    let i = index_of(&eng, data)?;
+    let collision = {
+        let rs = eng.render.borrow();
+        let t = &rs.terrain.loaded[i];
+        if t.cooked.is_some() {
+            return Err(
+                "og.terrain.destroy frees a terrain og.terrain.create made; a cooked terrain goes with its bundle (og.load.release)"
+                    .into(),
+            );
+        }
+        t.collision
+    };
+    {
+        let world = eng
+            .world_ref()
+            .map_err(|e| format!("og.terrain.destroy: {e}"))?;
+        match naming(&eng, &world, &names(i, collision)) {
+            Some(Naming::Live(record)) => {
+                return Err(format!(
+                    "og.terrain.destroy: a {record} still names the terrain or its geometry; despawn or change it first"
+                ));
+            }
+            Some(Naming::Kept(record)) => {
+                return Err(format!(
+                    "og.terrain.destroy: a {record} an unloaded cell keeps still names the terrain or its geometry"
+                ));
+            }
+            None => {}
+        }
+    }
+    free(&eng, i);
+    Ok(())
 }
 
 /// Whether an asset entry is a bundle still open (not released).

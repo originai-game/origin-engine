@@ -305,8 +305,12 @@ impl Action for WorldServerAction {
                 );
             }
             println!(
-                "world-server: ws://{} (auth {auth}, {} m cells, radius {}, {} in sight, {} Hz, {} players)",
+                "world-server: ws://{} (auth {auth}, authority {}, {} m cells, radius {}, {} in sight, {} Hz, {} players)",
                 server.addr,
+                match config.authority {
+                    og_shared::protocol::Authority::Validate => "validate",
+                    og_shared::protocol::Authority::Simulate => "simulate",
+                },
                 config.cell_size,
                 config.radius,
                 config.max_visible,

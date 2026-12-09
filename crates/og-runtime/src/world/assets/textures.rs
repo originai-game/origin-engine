@@ -345,6 +345,17 @@ pub(crate) fn remove_texture_entry(
         rs.decoded.bundles.remove(&h);
         rs.decoded.color_normals.remove(&h);
         rs.scene.remove_texture(h);
+        // A terrain layer that sampled it draws without it, as a material
+        // does.
+        for t in rs.terrain.loaded.iter_mut() {
+            for l in &mut t.layers {
+                for slot in [&mut l.albedo, &mut l.normal] {
+                    if *slot == Some(h) {
+                        *slot = None;
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -29,12 +29,23 @@
 //! credit when the teleport policy allows. A refused proposal is not taken,
 //! and the client hears a `correct` with the last state taken (at most four
 //! a second).
+//!
+//! Under `"authority": "simulate"` no proposed place is taken but an
+//! avatar's first and a teleport the policy allows. The shard hands each
+//! proposal's input to its [`Simulator`], steps it once a tick and takes
+//! every avatar's state from it; the state a proposal carries is the
+//! client's prediction, and one further from the server's than the avatar
+//! goes in two ticks at its top speed is answered with a `correct` (as
+//! often at most). The game's fields and an orientation past the yaw are
+//! the client's still.
 
 use crate::config::{Config, TeleportPolicy};
 use crate::protocol::{
-    ACK_WINDOW, Authority, AvatarState, ClientMsg, Enter, Hello, MAX_EVENT, MAX_FIELDS, ObjectOp,
-    Refusal, ServerMsg, SharedObject, SnapshotHead, Welcome, mask,
+    ACK_WINDOW, Authority, AvatarState, ClientMsg, Enter, Hello, Input, MAX_EVENT, MAX_FIELDS,
+    ObjectOp, Propose, Refusal, SECTION_INPUT, ServerMsg, SharedObject, SnapshotHead, Welcome,
+    mask,
 };
+use crate::sim::{EcsSimulator, Pose, Simulator};
 use crate::view::{acked, baseline_index};
 use crate::wire::Writer;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
@@ -169,6 +180,9 @@ struct Avatar {
     events: f32,
     pings: f32,
     last_correct: Option<u32>,
+    /// Simulated: the newest proposal's number and the state its client
+    /// predicted, until the tick that judges it.
+    predicted: Option<(u32, AvatarState)>,
     /// Its place in the tick's dense state ([`Cur`]).
     slot: u32,
 }
@@ -313,6 +327,8 @@ pub struct Shard {
     /// Last accepted avatar state per `(world, player)` when `TeleportPolicy::None`
     /// is active, so disconnect+reconnect with `resume: None` cannot bypass speed checks.
     last_states: HashMap<(String, String), AvatarState>,
+    /// What moves the avatars when the authority is `simulate`.
+    simulator: Option<Box<dyn Simulator>>,
 }
 
 /// What a baseline needs of a past state: its motion. Whether its fields
@@ -372,6 +388,15 @@ fn splitmix(x: u64) -> u64 {
     og_core::hash::splitmix64(x)
 }
 
+/// A state as the simulator takes it.
+fn pose_of(s: &AvatarState, cell_size: f64) -> Pose {
+    Pose {
+        position: s.position(cell_size),
+        velocity: s.velocity(),
+        yaw: s.yaw(),
+    }
+}
+
 fn dist2(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3)
         .map(|i| {
@@ -382,8 +407,25 @@ fn dist2(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 impl Shard {
-    /// A shard; `seed` makes its session ids hard to guess.
+    /// A shard; `seed` makes its session ids hard to guess. One whose
+    /// `config` says `simulate` moves its avatars in an [`EcsSimulator`].
     pub fn new(config: Config, seed: u64) -> Shard {
+        let simulator = (config.authority == Authority::Simulate).then(|| {
+            let sim = EcsSimulator::new(&config).expect("an empty world takes one system");
+            Box::new(sim) as Box<dyn Simulator>
+        });
+        Shard::build(config, seed, simulator)
+    }
+
+    /// A shard that simulates with `simulator` (a game's own, or an
+    /// [`EcsSimulator`] it added systems to), whatever `config` says of the
+    /// authority.
+    pub fn with_simulator(mut config: Config, seed: u64, simulator: Box<dyn Simulator>) -> Shard {
+        config.authority = Authority::Simulate;
+        Shard::build(config, seed, Some(simulator))
+    }
+
+    fn build(config: Config, seed: u64, simulator: Option<Box<dyn Simulator>>) -> Shard {
         Shard {
             config,
             tick: 1,
@@ -406,7 +448,18 @@ impl Shard {
             object_holders: HashMap::new(),
             changes: Vec::new(),
             last_states: HashMap::new(),
+            simulator,
         }
+    }
+
+    /// Where every avatar of a simulating shard was as `tick` ended, by
+    /// session, for the last [`crate::sim::HISTORY`] ticks: what a late
+    /// shot is judged against. Empty for an older tick, and always under
+    /// `validate`.
+    pub fn rewind_positions(&self, tick: u32) -> Vec<(u64, [f64; 3])> {
+        self.simulator
+            .as_ref()
+            .map_or_else(Vec::new, |s| s.rewind_positions(tick))
     }
 
     /// Clients present, connected or lingering.
@@ -455,11 +508,11 @@ impl Shard {
                 "the server is draining: connect again through the provider".into(),
             );
         }
-        if h.authority != Authority::Validate {
+        if self.config.authority == Authority::Simulate && h.authority != Authority::Simulate {
             return refused(
                 self,
                 Refusal::Version,
-                "this server checks movement (validate); it does not simulate it".into(),
+                "this server simulates movement; the client sends no input for it".into(),
             );
         }
         if c.world.as_ref().is_some_and(|w| *w != h.world) {
@@ -599,7 +652,15 @@ impl Shard {
             events: self.config.events_per_second as f32,
             pings: PINGS_PER_SECOND,
             last_correct: None,
+            predicted: None,
         };
+        if let (Some(sim), Some(st)) = (self.simulator.as_mut(), a.state) {
+            sim.on_join(
+                sid,
+                self.config.rules(kind),
+                pose_of(&st, self.config.cell_size),
+            );
+        }
         let welcome = self.welcome(sid, &a, false);
         let mut v = Viewer::new();
         v.push_out(welcome);
@@ -619,7 +680,7 @@ impl Shard {
             cell_size: self.config.cell_size as f32,
             max_visible: self.config.max_visible as u16,
             max_event: MAX_EVENT as u16,
-            authority: Authority::Validate,
+            authority: self.config.authority,
             resumed,
         })
         .to_bytes()
@@ -656,6 +717,16 @@ impl Shard {
             self.record_last_state(world, player, state);
         }
         let world_name = info.map(|(w, _, _)| w);
+        // A lingering avatar stands where it is: its client asks for nothing.
+        if let Some(sim) = self.simulator.as_mut()
+            && let Some(p) = sim.pose(session)
+        {
+            let still = Input {
+                yaw: p.yaw,
+                ..Input::default()
+            };
+            sim.on_input(session, still, p.position[1]);
+        }
         if let Some(v) = self.viewers.get_mut(&session) {
             v.connected = false;
             v.lost_at = self.tick;
@@ -676,6 +747,9 @@ impl Shard {
 
     fn remove(&mut self, session: u64) {
         if let Some(a) = self.avatars.remove(&session) {
+            if let Some(sim) = self.simulator.as_mut() {
+                sim.on_leave(session);
+            }
             self.record_last_state(&a.world_name, &a.player, a.state);
             self.free_slots.push(a.slot);
             if let Some(v) = self.viewers.remove(&session)
@@ -768,7 +842,11 @@ impl Shard {
                 while a.received.len() > ACK_WINDOW as usize {
                     a.received.pop_front();
                 }
-                self.check(session, p.seq, p.state, p.teleport);
+                if self.simulator.is_some() {
+                    self.simulate(session, &p);
+                } else {
+                    self.check(session, p.seq, p.state, p.teleport);
+                }
             }
             ClientMsg::Event { channel, data } => {
                 let a = self.avatars.get_mut(&session).unwrap();
@@ -850,6 +928,111 @@ impl Shard {
         }
     }
 
+    /// A proposal to a shard that simulates: a first place or an allowed
+    /// teleport is where the avatar stands from now on; any other hands its
+    /// input on and leaves its state to be judged as a prediction when the
+    /// tick has moved the avatar. A place outside the bounds, or other
+    /// field bytes than the hello named, is not taken.
+    fn simulate(&mut self, session: u64, p: &Propose) {
+        let cs = self.config.cell_size;
+        let tick = self.tick;
+        let (bmin, bmax) = (self.config.bounds_min, self.config.bounds_max);
+        let policy = self.config.teleport;
+        let Some(sim) = self.simulator.as_mut() else {
+            return;
+        };
+        let a = self.avatars.get_mut(&session).unwrap();
+        let rules = self.config.rules(a.kind);
+        let s = p.state;
+        let pos = s.position(cs);
+        let fits =
+            (0..3).all(|i| (bmin[i]..=bmax[i]).contains(&pos[i])) && s.fields_len == a.fields_len;
+        if !fits {
+            self.stats.rejected += 1;
+            return;
+        }
+        let Some(prev) = a.state else {
+            a.jumps += 1;
+            a.fields_at = tick + 1;
+            a.state = Some(s);
+            sim.on_join(session, rules, pose_of(&s, cs));
+            return;
+        };
+        // The fields and the full orientation are the client's own.
+        if prev.fields() != s.fields() {
+            a.fields_at = tick + 1;
+        }
+        a.state = Some(AvatarState {
+            quat_packed: s.quat_packed,
+            ..Motion::of(&prev).with_fields_of(&s)
+        });
+        if p.teleport && policy == TeleportPolicy::Any {
+            a.jumps += 1;
+            a.state = Some(s);
+            a.predicted = None;
+            sim.on_join(session, rules, pose_of(&s, cs));
+            return;
+        }
+        let input = p
+            .sections
+            .iter()
+            .find(|(tag, _)| *tag == SECTION_INPUT)
+            .and_then(|(_, b)| Input::from_bytes(b));
+        if let Some(input) = input {
+            sim.on_input(session, input, pos[1]);
+        }
+        a.predicted = Some((p.seq, s));
+    }
+
+    /// One tick of the simulator, and every avatar's state from it. A
+    /// prediction further from it than the avatar goes in two ticks at its
+    /// top speed is corrected. A simulator that fails drains the shard.
+    fn simulate_tick(&mut self) {
+        let Some(sim) = self.simulator.as_mut() else {
+            return;
+        };
+        if let Err(e) = sim.step(self.tick) {
+            if !self.draining {
+                self.drain(&format!("the server's simulation stopped: {e}"));
+            }
+            return;
+        }
+        let Some(sim) = self.simulator.as_ref() else {
+            return;
+        };
+        let cs = self.config.cell_size;
+        let tick = self.tick;
+        let hz = self.config.tick_hz as f32;
+        let correct_every = (self.config.tick_hz / 4).max(1);
+        for (sid, a) in self.avatars.iter_mut() {
+            let (Some(prev), Some(pose)) = (a.state, sim.pose(*sid)) else {
+                continue;
+            };
+            let now = AvatarState::from_world(cs, pose.position, pose.velocity, pose.yaw);
+            let state = AvatarState {
+                quat_packed: prev.quat_packed,
+                ..Motion::of(&now).with_fields_of(&prev)
+            };
+            a.state = Some(state);
+            let Some((seq, predicted)) = a.predicted.take() else {
+                continue;
+            };
+            let off = dist2(predicted.position(cs), pose.position).sqrt() as f32;
+            if off <= self.config.rules(a.kind).max_speed * 2.0 / hz + 0.05 {
+                continue;
+            }
+            self.stats.rejected += 1;
+            if a.last_correct.is_none_or(|t| tick - t >= correct_every) {
+                a.last_correct = Some(tick);
+                self.stats.corrections += 1;
+                let m = ServerMsg::Correct { seq, state }.to_bytes();
+                if let Some(v) = self.viewers.get_mut(sid) {
+                    v.push_out(m);
+                }
+            }
+        }
+    }
+
     /// An event from `from` to every connected client whose set holds it.
     fn deliver(&mut self, from: u64, channel: u8, data: &[u8]) {
         let a = &self.avatars[&from];
@@ -910,6 +1093,7 @@ impl Shard {
                 .min(self.config.events_per_second as f32);
             a.pings = (a.pings + PINGS_PER_SECOND / hz).min(PINGS_PER_SECOND);
         }
+        self.simulate_tick();
         for cell in self.grid.values_mut() {
             cell.clear();
         }
@@ -1255,14 +1439,17 @@ impl Shard {
     /// cold caches, and took about three times one run back to back (p99
     /// 20 ms against 3.5 ms at 2000 clients on 4 vCPU). Changes nothing.
     pub fn warm(&self) {
+        // What the pool's threads read, apart from the simulator (theirs to
+        // neither read nor share).
+        let (slot_gens, ring, tick) = (&self.slot_gens, &self.ring, self.tick);
         let touch = |v: &Viewer| {
             let mut n = 0u64;
             for seen in &v.set {
                 n = n.wrapping_add(u64::from(
-                    self.slot_gens.get(seen.slot as usize).copied().unwrap_or(0),
+                    slot_gens.get(seen.slot as usize).copied().unwrap_or(0),
                 ));
-                if let Some(at) = seen.sent.ticks(self.tick + 1).last()
-                    && let Some(m) = self.ring[at as usize % RING].get(seen.slot as usize)
+                if let Some(at) = seen.sent.ticks(tick + 1).last()
+                    && let Some(m) = ring[at as usize % RING].get(seen.slot as usize)
                 {
                     n = n.wrapping_add(u64::from(m.yaw));
                 }
@@ -1784,6 +1971,158 @@ mod tests {
             msgs.iter().any(|m| matches!(m, ServerMsg::Correct { .. })),
             "rejected jump must emit Correct: {msgs:?}"
         );
+    }
+
+    fn propose_input(shard: &mut Shard, sid: u64, seq: u32, at: [f64; 3], input: Option<Input>) {
+        let p = Propose {
+            seq,
+            base: 0,
+            ack_tick: 0,
+            ack_bits: 0,
+            teleport: false,
+            state: AvatarState::from_world(100.0, at, [0.0; 3], 0.0),
+            sections: input
+                .map(|i| (SECTION_INPUT, i.to_bytes().to_vec()))
+                .into_iter()
+                .collect(),
+        };
+        shard
+            .receive(sid, &ClientMsg::Propose(p).to_bytes())
+            .unwrap();
+    }
+
+    fn corrections(shard: &mut Shard, sid: u64, cell_size: f64) -> Vec<(u32, [f64; 3])> {
+        shard
+            .take_out(sid)
+            .into_iter()
+            .filter_map(|b| match ServerMsg::decode(&b).unwrap() {
+                ServerMsg::Correct { seq, state } => Some((seq, state.position(cell_size))),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_simulating_server_moves_the_avatar_itself_and_corrects_a_prediction_that_strays() {
+        let cfg = Config {
+            cell_size: 100.0,
+            authority: Authority::Simulate,
+            teleport: TeleportPolicy::None,
+            bounds_min: [-10_000.0; 3],
+            bounds_max: [10_000.0; 3],
+            kinds: vec![(0, crate::config::KindRules { max_speed: 10.0 })],
+            ..Config::default()
+        };
+        let mut shard = Shard::new(cfg, 7);
+        let claims = || Claims {
+            player: "alice".into(),
+            ..Claims::default()
+        };
+        // A client that sends no input is not taken.
+        let refused = shard.hello(&make_hello("w"), claims());
+        assert!(matches!(refused, Err((Refusal::Version, _))), "{refused:?}");
+        let hello = Hello {
+            authority: Authority::Simulate,
+            ..make_hello("w")
+        };
+        let sid = shard.hello(&hello, claims()).unwrap();
+        let welcome = ServerMsg::decode(&shard.take_out(sid)[0]).unwrap();
+        assert!(matches!(
+            welcome,
+            ServerMsg::Welcome(Welcome {
+                authority: Authority::Simulate,
+                ..
+            })
+        ));
+        // Its first place is where it starts; then it walks 5 m/s along x
+        // for a second, predicting what the server makes of it.
+        propose_input(&mut shard, sid, 1, [0.0; 3], None);
+        let walk = Input {
+            move_x: 5.0,
+            ..Input::default()
+        };
+        let mut was = Vec::new();
+        for k in 1..=20u32 {
+            propose_input(
+                &mut shard,
+                sid,
+                k + 1,
+                [0.25 * f64::from(k), 0.0, 0.0],
+                Some(walk),
+            );
+            shard.step();
+            was.push((shard.tick, 0.25 * f64::from(k)));
+        }
+        assert!(corrections(&mut shard, sid, 100.0).is_empty());
+        assert_eq!((shard.stats.rejected, shard.stats.corrections), (0, 0));
+        for (tick, x) in was {
+            assert_eq!(shard.rewind_positions(tick), vec![(sid, [x, 0.0, 0.0])]);
+        }
+        // It says it is 5 km away and asks for 1000 m/s: it goes its kind's
+        // 10 m/s for the tick, and hears where it is.
+        let cheat = Input {
+            move_x: 1000.0,
+            ..Input::default()
+        };
+        propose_input(&mut shard, sid, 22, [5000.0, 0.0, 0.0], Some(cheat));
+        shard.step();
+        let told = corrections(&mut shard, sid, 100.0);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0].0, 22);
+        assert!((told[0].1[0] - 5.5).abs() < 0.002, "{told:?}");
+        assert_eq!(
+            shard.rewind_positions(shard.tick),
+            vec![(sid, [5.5, 0.0, 0.0])]
+        );
+        assert_eq!((shard.stats.rejected, shard.stats.corrections), (1, 1));
+        // A place outside the world is no place: the avatar stays.
+        propose_input(&mut shard, sid, 23, [0.0, 20_000.0, 0.0], None);
+        assert_eq!(shard.stats.rejected, 2);
+        // Lost, it stands still while it lingers; gone, it is nowhere.
+        shard.disconnect(sid);
+        shard.step();
+        assert_eq!(
+            shard.rewind_positions(shard.tick),
+            vec![(sid, [5.5, 0.0, 0.0])]
+        );
+        shard.receive(sid, &ClientMsg::Leave.to_bytes()).unwrap();
+        shard.step();
+        assert!(shard.rewind_positions(shard.tick).is_empty());
+    }
+
+    #[test]
+    fn a_validating_server_takes_a_client_built_to_send_input_and_reads_none_of_it() {
+        let mut shard = Shard::new(
+            Config {
+                cell_size: 100.0,
+                ..Config::default()
+            },
+            7,
+        );
+        let hello = Hello {
+            authority: Authority::Simulate,
+            ..make_hello("w")
+        };
+        let sid = shard.hello(&hello, Claims::default()).unwrap();
+        let welcome = ServerMsg::decode(&shard.take_out(sid)[0]).unwrap();
+        assert!(matches!(
+            welcome,
+            ServerMsg::Welcome(Welcome {
+                authority: Authority::Validate,
+                ..
+            })
+        ));
+        // The place proposed is the place taken, whatever the input says.
+        let run = Input {
+            move_x: 50.0,
+            ..Input::default()
+        };
+        propose_input(&mut shard, sid, 1, [3.0, 0.0, 4.0], Some(run));
+        shard.step();
+        shard.step();
+        let proposed = AvatarState::from_world(100.0, [3.0, 0.0, 4.0], [0.0; 3], 0.0);
+        assert_eq!(shard.avatars[&sid].state, Some(proposed));
+        assert!(shard.rewind_positions(shard.tick).is_empty());
     }
 
     #[test]

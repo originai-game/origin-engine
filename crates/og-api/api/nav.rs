@@ -732,6 +732,65 @@ pub struct NavMeshInfo {
     pub maxSlope: f32,
     /// All profile names present in the cooked navmesh asset (empty for og.nav.build).
     pub profiles: List<String>,
+    /// The lowest corner of its grid of tiles: tile (tx, tz) covers `tileSize · cellSize` metres along x and z from `origin + (tx, 0, tz) · tileSize · cellSize` (og.nav.rebuildTile, og.nav.removeTile).
+    #[og::unit(m)]
+    pub origin: Vector3,
+    /// Cells per tile side.
+    pub tileSize: u32,
+    /// Its tiles along x.
+    pub tilesX: u32,
+    /// Its tiles along z.
+    pub tilesZ: u32,
+}
+
+/// A navmesh baked at run time from a level's triangles (a generated dungeon, a terrain made with og.terrain.create, a level the player built): the triangles and the agent it is for.
+#[og::desc]
+pub struct NavBakeDesc {
+    /// The level's vertices in world space, x, y, z each.
+    pub positions: Float32Array,
+    /// Three indices into the vertices a triangle, counter-clockwise seen from the side that is walked on. Empty: every three vertices are a triangle.
+    pub indices: Uint32Array,
+    /// The voxel width.
+    #[og::default(0.25)]
+    #[og::min(0.02)]
+    #[og::max(4)]
+    #[og::unit(m)]
+    pub cellSize: f32,
+    /// The voxel height: floors closer than this are one.
+    #[og::default(0.1)]
+    #[og::min(0.02)]
+    #[og::max(4)]
+    #[og::unit(m)]
+    pub cellHeight: f32,
+    /// Walls are kept this far away.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(m)]
+    pub agentRadius: f32,
+    /// The agent's height: less headroom is not walked under.
+    #[og::default(1.8)]
+    #[og::min(0.1)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    pub agentHeight: f32,
+    /// The highest step the agent climbs.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(m)]
+    pub agentClimb: f32,
+    /// The steepest slope walked on.
+    #[og::default(45)]
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub maxSlope: f32,
+    /// Cells per tile side: og.nav.rebuildTile bakes one tile again, and an obstacle rebuilds the tiles it touches.
+    #[og::default(32)]
+    #[og::min(8)]
+    #[og::max(256)]
+    pub tileSize: u32,
 }
 
 /// What an obstacle change rebuilt.
@@ -884,6 +943,42 @@ pub fn build(
     /// The floor, the boxes and the agent.
     desc: NavMeshDesc,
 ) -> Result<NavMeshInfo> {
+}
+
+/// Bake a navmesh now from a level's triangles, as og cook bakes one: voxelised tile by tile, with slopes, steps the agent climbs, headroom and walls kept the agent's radius away. The same triangles bake the same navmesh on every host. A session asset: a snapshot does not hold it, so a session that restores a save bakes it again. Baking is work for a loading screen or GameDesc.start, not for every tick: bake the level once and og.nav.rebuildTile what changes.
+#[og::aliases(
+    "runtime navmesh, bake navmesh at run time, navmesh from mesh, procedural level navigation, Recast, NavMeshSurface.BuildNavMesh"
+)]
+#[og::returns(
+    "Refused for no triangles, positions or indices that are not whole triangles, an index past the vertices, a position that is not finite, or a level of more than 16 million cells (raise cellSize)."
+)]
+pub fn bakeTriangles(
+    /// The world.
+    world: World,
+    /// The triangles and the agent.
+    desc: NavBakeDesc,
+) -> Result<NavMeshInfo> {
+}
+
+/// Bake one tile of a navmesh again from the level's triangles as they are now (a wall built, a bridge fallen, a terrain edited): the triangles that reach the tile are voxelised, the others ignored, so the whole level's or only those near the tile do. The obstacles, areas and links set on the mesh stay, its other tiles are untouched, and agents on the mesh re-plan. No triangle under the tile leaves it empty. NavMeshInfo's origin, tileSize and cellSize place a tile.
+#[og::aliases("update navmesh, navmesh tile rebuild, dynamic navmesh, NavMeshSurface.UpdateNavMesh")]
+#[og::returns(
+    "Refused for an unknown navmesh, a tile outside its tiles, or triangles og.nav.bakeTriangles refuses."
+)]
+pub fn rebuildTile(
+    /// The world.
+    world: World,
+    /// The navmesh.
+    mesh: Navigation,
+    /// The tile along x, from 0.
+    tx: u32,
+    /// The tile along z, from 0.
+    tz: u32,
+    /// The level's vertices in world space, x, y, z each.
+    positions: Float32Array,
+    /// Three indices into the vertices a triangle, counter-clockwise seen from the side that is walked on. Empty: every three vertices are a triangle.
+    indices: Uint32Array,
+) -> Result<NavRebuild> {
 }
 
 /// Set, move or (with no box) remove an obstacle on a navmesh: the spans under the box (grown by the agent radius) are blocked and only the tiles it touches, and their neighbours, are rebuilt. Agents on the mesh re-plan. World state.

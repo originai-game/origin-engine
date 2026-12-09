@@ -1,14 +1,158 @@
 //! The edit log, its streaming, and its place in saves and checkpoints.
 
 use super::*;
+use og_core::bytes::{ByteReader, ByteWriter};
 
-/// The edits made since the world began, in order: (terrain asset id, the
-/// brush as JSON). `replay`: a restore changed them, and the terrains must
+/// One logged change to a terrain, as a save holds it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum TerrainEditOp {
+    /// og.terrain.edit's brush, with the terrain's pose as it was.
+    Brush(TerrainBrush),
+    /// og.terrain.stamp's patch under the stamp's id; `None`: the stamp
+    /// was taken back (og.terrain.unstamp), and its id stays taken.
+    Stamp {
+        id: u32,
+        patch: Option<stamp::Patch>,
+    },
+    /// og.terrain.setHoles' map, a byte per cell.
+    SetHoles(Arc<[u8]>),
+}
+
+impl TerrainEditOp {
+    /// Its stamp's id, if it is a stamp's (or a removed one's).
+    pub(super) fn stamp_id(&self) -> Option<u32> {
+        match self {
+            Self::Stamp { id, .. } => Some(*id),
+            _ => None,
+        }
+    }
+
+    /// Little-endian, a tag then the fields in order; floats by their bits,
+    /// so a replay reads the numbers the edit was made with.
+    fn write(&self, w: &mut ByteWriter<'_>) {
+        match self {
+            Self::Brush(b) => {
+                w.u8(0);
+                w.u8(b.mode as u8);
+                w.vec3(b.origin);
+                w.quat(b.quaternion);
+                w.vec3(b.scale);
+                w.vec3(b.center);
+                w.f32(b.radius);
+                w.f32(b.strength);
+                w.f32(b.falloff);
+                w.u32(b.layer);
+            }
+            Self::Stamp { id, patch } => {
+                w.u8(1);
+                w.u32(*id);
+                let Some(p) = patch else {
+                    w.u8(0);
+                    return;
+                };
+                w.u8(if p.hole { 2 } else { 1 });
+                for v in p.rect {
+                    w.u32(v);
+                }
+                w.length(p.values.len());
+                for v in &p.values {
+                    if p.hole {
+                        w.u8(u8::from(*v == 1.0));
+                    } else {
+                        w.f32(*v);
+                    }
+                }
+            }
+            Self::SetHoles(holes) => {
+                w.u8(2);
+                w.sized(holes);
+            }
+        }
+    }
+
+    fn read(r: &mut ByteReader<'_>) -> og_core::Result<Self> {
+        Ok(match r.u8()? {
+            0 => {
+                let mode = r.u8()? as usize;
+                let mode = *crate::host::wire::TerrainBrushMode::ALL
+                    .get(mode)
+                    .ok_or_else(|| r.error(format!("brush mode {mode}")))?;
+                Self::Brush(TerrainBrush {
+                    mode,
+                    origin: r.vec3()?,
+                    quaternion: r.quat()?,
+                    scale: r.vec3()?,
+                    center: r.vec3()?,
+                    radius: r.f32()?,
+                    strength: r.f32()?,
+                    falloff: r.f32()?,
+                    layer: r.u32()?,
+                })
+            }
+            1 => {
+                let id = r.u32()?;
+                let hole = match r.u8()? {
+                    0 => return Ok(Self::Stamp { id, patch: None }),
+                    1 => false,
+                    2 => true,
+                    k => return Err(r.error(format!("stamp kind {k}"))),
+                };
+                let rect = [r.u32()?, r.u32()?, r.u32()?, r.u32()?];
+                let n = r.count(if hole { 1 } else { 4 })?;
+                if n as u64 != u64::from(rect[2]) * u64::from(rect[3]) {
+                    return Err(r.error(format!(
+                        "a stamp of {} x {} points holds {n}",
+                        rect[2], rect[3]
+                    )));
+                }
+                let mut values = Vec::with_capacity(n);
+                for _ in 0..n {
+                    values.push(if hole { f32::from(r.u8()?) } else { r.f32()? });
+                }
+                Self::Stamp {
+                    id,
+                    patch: Some(stamp::Patch { hole, rect, values }),
+                }
+            }
+            2 => Self::SetHoles(Arc::from(r.sized()?)),
+            tag => return Err(r.error(format!("edit tag {tag}"))),
+        })
+    }
+}
+
+/// The edits made since the world began, in order, each with the asset id
+/// of its terrain. `replay`: a restore changed them, and the terrains must
 /// be rebuilt from their cook.
 #[derive(Default)]
 pub(crate) struct EditLog {
-    pub edits: Vec<(String, String)>,
+    pub edits: Vec<(String, TerrainEditOp)>,
     pub replay: bool,
+}
+
+impl EditLog {
+    fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut w = ByteWriter::new(&mut out);
+        w.length(self.edits.len());
+        for (id, op) in &self.edits {
+            w.str(id);
+            op.write(&mut w);
+        }
+        out
+    }
+
+    fn decode(bytes: &[u8]) -> og_core::Result<Vec<(String, TerrainEditOp)>> {
+        let mut r = ByteReader::new(bytes, "the terrain edit log");
+        // An edit is at least its terrain's id's length and its tag.
+        let n = r.count(5)?;
+        let mut edits = Vec::with_capacity(n);
+        for _ in 0..n {
+            let id = r.string()?;
+            edits.push((id, TerrainEditOp::read(&mut r)?));
+        }
+        r.finish()?;
+        Ok(edits)
+    }
 }
 
 pub(crate) type SharedLog = Arc<std::sync::Mutex<EditLog>>;
@@ -77,6 +221,8 @@ pub(crate) fn stream_json(engine_id: u32) -> Value {
             .filter_map(|(_, l)| l.field.as_ref())
             .map(|f| (f.heights.len() * 4 + f.holes.as_ref().map_or(0, |h| h.len())) as f64)
             .sum::<f64>(),
+        // The level-0 tiles the edits in the log reach, over every terrain.
+        "editedTiles": t.loaded.iter().map(|(_, l)| l.dirty_tiles.len()).sum::<usize>(),
         "resident": s.resident,
         "waiting": s.waiting,
         "inFlight": s.in_flight,
@@ -91,64 +237,25 @@ pub(crate) fn stream_json(engine_id: u32) -> Value {
 /// The edit log as world state.
 struct TerrainBlock(SharedLog);
 
-fn put_str(out: &mut Vec<u8>, s: &str) {
-    out.extend_from_slice(&(s.len() as u32).to_le_bytes());
-    out.extend_from_slice(s.as_bytes());
-}
-
-fn take_str(bytes: &[u8], at: &mut usize) -> Option<String> {
-    let n = u32::from_le_bytes(bytes.get(*at..*at + 4)?.try_into().ok()?) as usize;
-    let s = std::str::from_utf8(bytes.get(*at + 4..*at + 4 + n)?).ok()?;
-    *at += 4 + n;
-    Some(s.to_string())
-}
-
 impl og_ecs::StateBlock for TerrainBlock {
     fn scope(&self) -> og_core::StateScope {
         og_core::StateScope::Sim
     }
 
     fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
-        let mut buf = Vec::new();
-        let write_into = |out: &mut Vec<u8>| {
-            let log = self.0.lock().expect("the edit log");
-            out.extend_from_slice(&(log.edits.len() as u32).to_le_bytes());
-            for (id, brush) in &log.edits {
-                put_str(out, id);
-                put_str(out, brush);
-            }
-        };
-        write_into(&mut buf);
+        let buf = self.0.lock().expect("the edit log").encode();
         writer
             .write_all(&buf)
             .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e.to_string()))
     }
 
     fn decode(&self, bytes: &[u8]) -> og_core::Result<Box<dyn std::any::Any + Send>> {
-        let bad = || og_core::Error::new(og_core::ErrorKind::Parse, "a damaged terrain edit log");
-        let n = u32::from_le_bytes(
-            bytes
-                .get(..4)
-                .ok_or_else(bad)?
-                .try_into()
-                .map_err(|_| bad())?,
-        );
-        let mut at = 4;
-        let mut edits = Vec::with_capacity(n.min(1 << 16) as usize);
-        for _ in 0..n {
-            let id = take_str(bytes, &mut at).ok_or_else(bad)?;
-            let brush = take_str(bytes, &mut at).ok_or_else(bad)?;
-            edits.push((id, brush));
-        }
-        if at != bytes.len() {
-            return Err(bad());
-        }
-        Ok(Box::new(edits))
+        Ok(Box::new(EditLog::decode(bytes)?))
     }
 
     fn apply(&mut self, decoded: Option<Box<dyn std::any::Any + Send>>) {
         let edits = decoded
-            .and_then(|d| d.downcast::<Vec<(String, String)>>().ok())
+            .and_then(|d| d.downcast::<Vec<(String, TerrainEditOp)>>().ok())
             .map(|b| *b)
             .unwrap_or_default();
         let mut log = self.0.lock().expect("the edit log");
@@ -156,7 +263,7 @@ impl og_ecs::StateBlock for TerrainBlock {
         log.replay = true;
     }
 
-    /// Edits by terrain asset id and brush: no entity id.
+    /// Edits by terrain asset id: no entity id.
     fn form(&self, bytes: &[u8]) -> og_core::Result<og_core::block_form::BlockForm> {
         self.decode(bytes)?;
         Ok(og_core::block_form::BlockForm::Global)
@@ -214,6 +321,7 @@ pub(crate) fn replay_if_restored(eng: &Engine) -> Result<(), String> {
             t.edited = false;
             t.generation = next_generation();
             t.tiles.borrow_mut().clear();
+            t.dirty_tiles.clear();
             let cooked_reset = if let Some(cooked) = &t.cooked {
                 t.field = if t.collision {
                     Some(cooked.field().map_err(|e| e.to_string())?)
@@ -245,15 +353,15 @@ pub(crate) fn replay_if_restored(eng: &Engine) -> Result<(), String> {
             replayed.insert(i, field);
         }
     }
-    for (id, brush) in edits {
+    for (id, op) in edits {
         let Some(&i) = eng.render.borrow().terrain.by_id.get(&id) else {
             continue;
         };
-        let b: Value = serde_json::from_str(&brush).map_err(|e| e.to_string())?;
-        if stamp::removed(&b) {
+        // A stamp taken back changes nothing.
+        if matches!(op, TerrainEditOp::Stamp { patch: None, .. }) {
             continue;
         }
-        edit_loaded(eng, i, &super::edit::Edit::from_log(b)?, false)?;
+        edit_loaded(eng, i, &op, false)?;
         if eng.render.borrow().terrain.loaded[i].collision {
             replayed.insert(i, eng.render.borrow().terrain.loaded[i].field.clone());
         }
@@ -309,5 +417,83 @@ pub(crate) fn restore(rs: &mut RenderState, c: &TerrainCheckpoint) {
         for (&t, tile) in tiles.iter() {
             rs.scene.set_terrain_tile(*handle, t, Some(tile.clone()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::wire::TerrainBrushMode;
+    use glam::{Quat, Vec3};
+
+    /// What a save holds of the log is what a restore replays: every kind of
+    /// edit comes back with the bits it was made with (a carve's NaN, the
+    /// points its mesh does not cover, among them).
+    #[test]
+    fn the_log_a_save_holds_is_the_log_it_was_made_from() {
+        let edits = vec![
+            (
+                "base/terrain/island".to_string(),
+                TerrainEditOp::Brush(TerrainBrush {
+                    mode: TerrainBrushMode::Flatten,
+                    origin: Vec3::new(1.5, -0.0, 3.25),
+                    quaternion: Quat::from_xyzw(0.0, 0.0, 0.0, 0.0),
+                    scale: Vec3::new(1.0, 2.0, 1.0),
+                    center: Vec3::new(0.1, 0.2, 0.3),
+                    radius: 4.0,
+                    strength: 0.5,
+                    falloff: 0.25,
+                    layer: 3,
+                }),
+            ),
+            (
+                "og.terrain.create#1".to_string(),
+                TerrainEditOp::Stamp {
+                    id: 7,
+                    patch: Some(stamp::Patch {
+                        hole: false,
+                        rect: [2, 3, 2, 2],
+                        values: vec![1.0, f32::NAN, -2.5, 0.0],
+                    }),
+                },
+            ),
+            (
+                "og.terrain.create#1".to_string(),
+                TerrainEditOp::Stamp {
+                    id: 8,
+                    patch: Some(stamp::Patch {
+                        hole: true,
+                        rect: [0, 0, 3, 1],
+                        values: vec![1.0, 0.0, 1.0],
+                    }),
+                },
+            ),
+            (
+                "og.terrain.create#1".to_string(),
+                TerrainEditOp::Stamp { id: 7, patch: None },
+            ),
+            (
+                "og.terrain.create#1".to_string(),
+                TerrainEditOp::SetHoles(Arc::from(vec![0u8, 1, 0, 255])),
+            ),
+        ];
+        let log = EditLog {
+            edits,
+            replay: false,
+        };
+        let bytes = log.encode();
+        let back = EditLog {
+            edits: EditLog::decode(&bytes).unwrap(),
+            replay: false,
+        };
+        // Compared by their bytes: a NaN is not equal to itself.
+        assert_eq!(back.encode(), bytes);
+        assert_eq!(back.edits.len(), 5);
+        assert_eq!(back.edits[3].1.stamp_id(), Some(7));
+        // A log cut short, or with bytes after it, is refused whole.
+        assert!(EditLog::decode(&bytes[..bytes.len() - 1]).is_err());
+        let mut longer = bytes.clone();
+        longer.push(0);
+        assert!(EditLog::decode(&longer).is_err());
     }
 }

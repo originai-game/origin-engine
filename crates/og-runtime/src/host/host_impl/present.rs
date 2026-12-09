@@ -585,6 +585,43 @@ macro_rules! __og_host_bindings_present {
                     layer.as_deref(),
                 ))
             }
+            fn og_terrain_set_holes(
+                &self,
+                world: u32,
+                data: f64,
+                holes: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_set_holes(
+                    world, data, &holes,
+                ))
+            }
+            fn og_terrain_destroy(&self, world: u32, data: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_destroy(world, data))
+            }
+            fn og_terrain_create_instances(
+                &self,
+                world: u32,
+                instances: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_create_instances(
+                    world, &instances,
+                ))
+            }
+            fn og_terrain_update_instances(
+                &self,
+                world: u32,
+                set: f64,
+                instances: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_update_instances(
+                    world, set, &instances,
+                ))
+            }
+            fn og_terrain_destroy_instances(&self, world: u32, set: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_terrain_destroy_instances(
+                    world, set,
+                ))
+            }
             fn og_terrain_sites(
                 &self,
                 world: u32,

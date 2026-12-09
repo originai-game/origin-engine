@@ -545,6 +545,25 @@ impl NavMesh {
         Some(old)
     }
 
+    /// Builds tile `(tx, tz)` again from a new layer (`bake::bake_single_tile`'s:
+    /// the level changed under it), with the obstacles and areas set on the
+    /// mesh, as [`Self::add_tile`] streams one in: its salt goes up, its
+    /// portals to its 4 cardinal neighbours are linked again and the mesh's
+    /// version is bumped. The tile's index; `None` if `(tx, tz)` is out of
+    /// bounds.
+    pub fn replace_tile(&mut self, tx: u32, tz: u32, layer_lz4: Vec<u8>) -> Option<usize> {
+        if tx >= self.tiles_x || tz >= self.tiles_z {
+            return None;
+        }
+        let t = (tz * self.tiles_x + tx) as usize;
+        self.bump_salt(t);
+        self.tiles[t] = self.build_tile_from_lz4(t, layer_lz4);
+        self.relink_dirty_tiles(&[t]);
+        self.resolve_links_for(&[t]);
+        self.version += 1;
+        Some(t)
+    }
+
     /// Restores tile salts after a snapshot restore so saved [`PolyRef`] handles
     /// validate identically.
     pub fn restore_salts(&mut self, salts: &[u16]) {
@@ -946,6 +965,84 @@ mod tests {
             let near = mesh.nearest(pt, Vec3::splat(0.1)).expect("on mesh");
             assert!(near.1.distance(pt) < 0.05);
         }
+    }
+
+    /// A floor of two triangles over `x0..x1`, `z0..z1` at height `y`.
+    #[cfg(feature = "bake")]
+    fn floor(x0: f32, z0: f32, x1: f32, z1: f32, y: f32) -> Vec<[Vec3; 3]> {
+        let (a, b) = (Vec3::new(x0, y, z0), Vec3::new(x1, y, z0));
+        let (c, d) = (Vec3::new(x0, y, z1), Vec3::new(x1, y, z1));
+        vec![[a, c, d], [a, d, b]]
+    }
+
+    #[cfg(feature = "bake")]
+    #[test]
+    fn a_tile_baked_again_is_the_tile_a_whole_bake_makes_and_only_it_changes() {
+        use crate::nav::bake::{bake, bake_single_tile, box_triangles};
+
+        let params = NavParams {
+            cell_size: 0.25,
+            agent_radius: 0.25,
+            tile_size: 16,
+            ..NavParams::default()
+        };
+        // 12 m × 4 m: three tiles of 4 m along x.
+        let level = floor(0.0, 0.0, 12.0, 4.0, 0.0);
+        let bounds = Some((Vec3::ZERO, Vec3::new(12.0, 2.0, 4.0)));
+        let open = bake(&level, &params, bounds).unwrap();
+        assert_eq!((open.meta.tiles_x, open.meta.tiles_z), (3, 1));
+        // The same level with a wall across the middle tile.
+        let mut walled = level.clone();
+        walled.extend(box_triangles(
+            Vec3::new(6.0, 1.0, 2.0),
+            Vec3::new(0.25, 1.0, 2.0),
+        ));
+        let whole = NavMesh::build(bake(&walled, &params, bounds).unwrap());
+
+        // One tile from the level as it is now is the whole bake's tile.
+        let layer = bake_single_tile(&walled, &open.meta, 1, 0).unwrap();
+        let mut mesh = NavMesh::build(open.clone());
+        let (before, version) = (mesh.tiles[0].verts.clone(), mesh.version());
+        let (start, end) = (Vec3::new(1.0, 0.0, 2.0), Vec3::new(11.0, 0.0, 2.0));
+        assert!(
+            mesh.find_path(start, end, Vec3::splat(1.0))
+                .unwrap()
+                .complete
+        );
+        let (stale, _) = mesh
+            .nearest(Vec3::new(5.0, 0.0, 2.0), Vec3::splat(1.0))
+            .unwrap();
+        assert_eq!(mesh.replace_tile(1, 0, layer), Some(1));
+        assert_eq!(mesh.tiles[1].verts, whole.tiles[1].verts);
+        assert_eq!(mesh.tiles[1].polys.len(), whole.tiles[1].polys.len());
+        assert_eq!(mesh.tiles[0].verts, before);
+        assert!(mesh.version() > version);
+        // A polygon of the old tile names nothing, and the wall stops the path.
+        assert!(mesh.poly(stale).is_none());
+        assert!(
+            !mesh
+                .find_path(start, end, Vec3::splat(1.0))
+                .is_some_and(|p| p.complete)
+        );
+
+        // The wall gone again: the tile as it was, joined to its neighbours.
+        let layer = bake_single_tile(&level, &open.meta, 1, 0).unwrap();
+        mesh.replace_tile(1, 0, layer);
+        assert_eq!(
+            mesh.tiles[1].verts,
+            NavMesh::build(open.clone()).tiles[1].verts
+        );
+        assert!(
+            mesh.find_path(start, end, Vec3::splat(1.0))
+                .unwrap()
+                .complete
+        );
+
+        // No triangle under a tile leaves it empty; a tile off the grid is refused.
+        let far = floor(0.0, 0.0, 3.0, 4.0, 0.0);
+        assert!(bake_single_tile(&far, &open.meta, 2, 0).unwrap().is_empty());
+        assert!(bake_single_tile(&level, &open.meta, 3, 0).is_err());
+        assert_eq!(mesh.replace_tile(0, 1, Vec::new()), None);
     }
 
     #[cfg(feature = "bake")]

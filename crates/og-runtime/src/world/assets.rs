@@ -39,8 +39,8 @@ pub(crate) use models::*;
 pub(crate) use recovery::release_uploaded_textures;
 pub(crate) use release::release_bundle;
 // The terrain frees itself with its bundle by the same search.
-pub(crate) use release::naming;
 pub(crate) use release::resolve_releases;
+pub(crate) use release::{Naming, naming};
 pub(crate) use sound::*;
 pub(crate) use spawn::*;
 pub use textures::prepare_textures;

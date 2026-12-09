@@ -94,12 +94,12 @@ pub mod exports {
         og_motion_set_backend, og_motion_status, og_motion_walk_to,
     };
     pub use super::nav::{
-        og_nav_build, og_nav_cancel_link, og_nav_carve, og_nav_cell_at, og_nav_find_path,
-        og_nav_finish_link, og_nav_flow_at, og_nav_flow_field, og_nav_grid,
+        og_nav_bake_triangles, og_nav_build, og_nav_cancel_link, og_nav_carve, og_nav_cell_at,
+        og_nav_find_path, og_nav_finish_link, og_nav_flow_at, og_nav_flow_field, og_nav_grid,
         og_nav_grid_from_tilemap, og_nav_load, og_nav_load_for_radius, og_nav_nearest,
-        og_nav_path_of, og_nav_profiles, og_nav_random_point, og_nav_raycast, og_nav_remove_tile,
-        og_nav_set_area, og_nav_set_cost, og_nav_set_flow_targets, og_nav_set_link,
-        og_nav_set_link_open, og_nav_set_obstacle, world_handle_names,
+        og_nav_path_of, og_nav_profiles, og_nav_random_point, og_nav_raycast, og_nav_rebuild_tile,
+        og_nav_remove_tile, og_nav_set_area, og_nav_set_cost, og_nav_set_flow_targets,
+        og_nav_set_link, og_nav_set_link_open, og_nav_set_obstacle, world_handle_names,
     };
     pub use super::net::{
         og_net_command, og_net_commands, og_net_final_hash, og_net_hash, og_net_resimulating,
@@ -157,11 +157,12 @@ pub mod exports {
         og_table_row, og_table_rows,
     };
     pub use super::terrain::{
-        og_terrain_biome_at, og_terrain_bounds, og_terrain_create, og_terrain_edit,
-        og_terrain_layer, og_terrain_load, og_terrain_nearest_road, og_terrain_nearest_site,
-        og_terrain_plot_at, og_terrain_plots, og_terrain_portals, og_terrain_roads,
-        og_terrain_sample, og_terrain_set_layer, og_terrain_sites, og_terrain_stamp,
-        og_terrain_unstamp,
+        og_terrain_biome_at, og_terrain_bounds, og_terrain_create, og_terrain_create_instances,
+        og_terrain_destroy, og_terrain_destroy_instances, og_terrain_edit, og_terrain_layer,
+        og_terrain_load, og_terrain_nearest_road, og_terrain_nearest_site, og_terrain_plot_at,
+        og_terrain_plots, og_terrain_portals, og_terrain_roads, og_terrain_sample,
+        og_terrain_set_holes, og_terrain_set_layer, og_terrain_sites, og_terrain_stamp,
+        og_terrain_unstamp, og_terrain_update_instances,
     };
     pub use super::timeline::{
         og_load_timeline, og_path_create, og_path_find, og_path_length, og_path_nearest,

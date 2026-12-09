@@ -832,20 +832,25 @@ impl GiProbes {
                 .unwrap_or_default(),
         });
         let words = &self.scene.words;
+        // A new buffer, or the bottom levels laid out again: all of it.
+        // Else the slots written since, and the top level after them.
         if self.bvh.fit(device, (words.len() * 16) as u64) || self.scene.static_dirty {
             crate::traffic::write_buffer(queue, self.bvh.get(), 0, bytemuck::cast_slice(words));
-            self.scene.static_dirty = false;
-            self.scene.tlas_dirty = false;
-        } else if self.scene.tlas_dirty {
-            let at = self.scene.static_len;
-            crate::traffic::write_buffer(
-                queue,
-                self.bvh.get(),
-                (at * 16) as u64,
-                bytemuck::cast_slice(&words[at..]),
-            );
-            self.scene.tlas_dirty = false;
+        } else {
+            let tail = self.scene.static_len..words.len();
+            let top = self.scene.tlas_dirty.then_some(tail);
+            for span in self.scene.dirty_ranges.iter().cloned().chain(top) {
+                crate::traffic::write_buffer(
+                    queue,
+                    self.bvh.get(),
+                    (span.start * 16) as u64,
+                    bytemuck::cast_slice(&words[span]),
+                );
+            }
         }
+        self.scene.dirty_ranges.clear();
+        self.scene.static_dirty = false;
+        self.scene.tlas_dirty = false;
         let (entries, slices) = plan(&trace, regions, eye, forward, live_at, self.frame);
         let rays = rays(&trace);
         let probes: usize = entries.iter().map(|e| e.grid.probes()).sum();

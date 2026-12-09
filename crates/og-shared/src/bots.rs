@@ -19,7 +19,7 @@
 #![allow(clippy::disallowed_methods)]
 
 use crate::auth::sign_hs256;
-use crate::protocol::{Authority, AvatarState, ClientMsg, Hello, ServerMsg};
+use crate::protocol::{Authority, AvatarState, ClientMsg, Hello, Input, ServerMsg};
 use crate::view::{Proposer, View};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
@@ -504,7 +504,7 @@ async fn bot(d: &LoadDesc, i: usize, start: Instant) -> BotReport {
         world: d.world.clone(),
         shape: 1,
         fields_len: 2,
-        authority: Authority::Validate,
+        authority: Authority::Simulate,
         send_hz: 20,
         kind: 0,
         resume: None,
@@ -536,6 +536,7 @@ async fn bot(d: &LoadDesc, i: usize, start: Instant) -> BotReport {
     let mut view = View::new();
     let mut prop = Proposer::default();
     let mut cell_size = 128.0;
+    let mut authority = Authority::Validate;
     let mut tick_hz = 20.0;
     let mut tick = tokio::time::interval(PERIOD * 3 / 2);
     let measure_from = start + Duration::from_secs_f64(d.warmup);
@@ -582,7 +583,14 @@ async fn bot(d: &LoadDesc, i: usize, start: Instant) -> BotReport {
                 }
                 let mut s = AvatarState::from_world(cell_size, pos, [v[0] as f32, 0.0, v[1] as f32], heading as f32);
                 s.set_fields(&[1, (i % 8) as u8]);
-                let b = prop.propose(s, false, view.ack(), view.ack_seq);
+                // A server that simulates moves the bot by what it asks for.
+                let input = (authority == Authority::Simulate).then_some(Input {
+                    move_x: v[0] as f32,
+                    move_z: v[1] as f32,
+                    yaw: heading as f32,
+                    buttons: 0,
+                });
+                let b = prop.propose(s, false, view.ack(), view.ack_seq, input);
                 if first.is_none() {
                     first = Some(pos);
                 } else if first.is_some_and(|f| (f[0] - pos[0]).abs() > 1.0 || (f[2] - pos[2]).abs() > 1.0) {
@@ -599,6 +607,7 @@ async fn bot(d: &LoadDesc, i: usize, start: Instant) -> BotReport {
                 match ServerMsg::decode(&b) {
                     Ok(ServerMsg::Welcome(w)) => {
                         rep.joined = true;
+                        authority = w.authority;
                         cell_size = f64::from(w.cell_size);
                         tick_hz = f64::from(w.tick_hz);
                     }

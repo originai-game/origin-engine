@@ -217,7 +217,32 @@ fn system(ctx: &mut SystemContext<'_>, engine_id: u32) -> og_core::Result<()> {
             )
             .map_err(invalid)?;
         ctx.set_bytes(e, transform.0, &b)?;
-        with(engine_id, |s| s.jump_next = true);
+        with(engine_id, |s| {
+            s.jump_next = true;
+            s.easing = [0.0; 3];
+        });
+    }
+
+    // A simulating server's correction, a share of what is left each tick.
+    if let Some(e) = local {
+        let step = with(engine_id, |s| {
+            let left = s.easing;
+            let length = left.iter().map(|d| d * d).sum::<f64>().sqrt();
+            if length == 0.0 {
+                return None;
+            }
+            let share = if length < 0.001 {
+                1.0
+            } else {
+                (EASE_PER_SECOND * dt).min(1.0)
+            };
+            let step: [f64; 3] = std::array::from_fn(|k| left[k] * share);
+            s.easing = std::array::from_fn(|k| left[k] - step[k]);
+            Some(step)
+        });
+        if let Some(step) = step {
+            shift_local(ctx, engine_id, &transform, e, step)?;
+        }
     }
 
     draw_remotes(ctx, engine_id, &recs, &transform, origin, &settings, dt)?;
@@ -434,7 +459,8 @@ fn apply(
                     world: s.world.clone(),
                     shape: s.fingerprint,
                     fields_len: s.avatar_bytes as u8,
-                    authority: Authority::Validate,
+                    // Built for either: the welcome says which the server runs.
+                    authority: Authority::Simulate,
                     send_hz: s.send_hz.clamp(1, 60) as u8,
                     kind,
                     resume: s.session,
@@ -474,6 +500,35 @@ fn apply(
             message(ctx, engine_id, recs, transform, local, origin, tick, msg)?;
         }
     }
+    Ok(())
+}
+
+/// Moves the local avatar by `by` metres as a correction: not a move of
+/// its own, so the next proposal's velocity leaves it out, and counted
+/// against the corrections that answer proposals sent before it.
+fn shift_local(
+    ctx: &SystemContext<'_>,
+    engine_id: u32,
+    transform: &(og_ecs::SchemaId, Layout),
+    e: Entity,
+    by: [f64; 3],
+) -> og_core::Result<()> {
+    let mut b = ctx.get_bytes(e, transform.0)?;
+    let at = transform
+        .1
+        .read::<og_api::wire::record::Transform>(&b)
+        .map_or(glam::Vec3::ZERO, |t| t.position);
+    let to: [f32; 3] = std::array::from_fn(|k| (f64::from(at[k]) + by[k]) as f32);
+    crate::host::codec::RowMut::new(&transform.1, &mut b).set_vec3("position", to);
+    ctx.set_bytes(e, transform.0, &b)?;
+    with(engine_id, |s| {
+        for k in 0..3 {
+            s.eased[k] += by[k];
+            if let Some((_, sent)) = &mut s.last_sent {
+                sent[k] += by[k];
+            }
+        }
+    });
     Ok(())
 }
 
@@ -535,6 +590,9 @@ fn message(
                 s.backoff_ms = BACKOFF_FIRST_MS;
                 // The server takes the next proposal whole.
                 s.last_sent = None;
+                s.simulated = w.authority == Authority::Simulate;
+                s.easing = [0.0; 3];
+                s.eased_at.clear();
             });
             recs.event(
                 ctx,
@@ -684,37 +742,43 @@ fn message(
             let Some(e) = local else {
                 return Ok(());
             };
-            let (cs, proposed) = with(engine_id, |s| {
+            let (cs, proposed, simulated, eased_since) = with(engine_id, |s| {
                 s.corrections += 1;
-                (s.cell_size, s.proposer.state(seq))
+                let then = s.eased_at.iter().find(|(n, _)| *n == seq);
+                let since = then.map_or([0.0; 3], |(_, was)| {
+                    std::array::from_fn(|k| s.eased[k] - was[k])
+                });
+                (s.cell_size, s.proposer.state(seq), s.simulated, since)
             });
-            // The state the server holds, plus what the avatar moved since `seq`.
-            let mut b = ctx.get_bytes(e, transform.0)?;
+            // The state the server holds, plus what the avatar moved since
+            // `seq`: off where it is by what the server holds differs from
+            // what `seq` proposed, less the corrections applied since.
+            let b = ctx.get_bytes(e, transform.0)?;
             let now_v = transform
                 .1
                 .read::<og_api::wire::record::Transform>(&b)
                 .map_or(glam::Vec3::ZERO, |t| t.position);
             let now = [f64::from(now_v.x), f64::from(now_v.y), f64::from(now_v.z)];
-            let abs_now = [now[0] + origin[0], now[1] + origin[1], now[2] + origin[2]];
             let held = state.position(cs);
-            let since = proposed.map_or([0.0; 3], |p| {
-                let p = p.position(cs);
-                [abs_now[0] - p[0], abs_now[1] - p[1], abs_now[2] - p[2]]
-            });
-            let to = [
-                held[0] + since[0] - origin[0],
-                held[1] + since[1] - origin[1],
-                held[2] + since[2] - origin[2],
-            ];
-            crate::host::codec::RowMut::new(&transform.1, &mut b)
-                .set_vec3("position", [to[0] as f32, to[1] as f32, to[2] as f32]);
-            ctx.set_bytes(e, transform.0, &b)?;
-            with(engine_id, |s| {
-                s.last_sent = Some((
-                    tick,
-                    [to[0] + origin[0], to[1] + origin[1], to[2] + origin[2]],
-                ))
-            });
+            let off: [f64; 3] = match proposed {
+                Some(p) => {
+                    let p = p.position(cs);
+                    std::array::from_fn(|k| held[k] - p[k] - eased_since[k])
+                }
+                None => std::array::from_fn(|k| held[k] - now[k] - origin[k]),
+            };
+            let far = off.iter().map(|d| d * d).sum::<f64>().sqrt() > EASE_BELOW_M;
+            if simulated && proposed.is_some() && !far {
+                // The server's own place for it: eased in over the next ticks.
+                with(engine_id, |s| s.easing = off);
+            } else {
+                shift_local(ctx, engine_id, transform, e, off)?;
+                with(engine_id, |s| {
+                    s.easing = [0.0; 3];
+                    s.last_sent =
+                        Some((tick, std::array::from_fn(|k| now[k] + off[k] + origin[k])));
+                });
+            }
             recs.event(ctx, CORRECTED, &json!({ "sequence": seq }))?;
         }
         ServerMsg::Event { from, data, .. } => {
@@ -985,10 +1049,27 @@ fn propose(
     {
         state.set_fields(&b[..l.size().min(b.len())]);
     }
+    // To a server that simulates: what this avatar's own movement asks for.
+    let buttons = match (ctx.id_by_name(AVATAR), recs.layouts.get(AVATAR)) {
+        (Ok(id), Some(l)) => l
+            .read::<record::SharedAvatar>(&ctx.get_bytes(e, id)?)
+            .map_or(0, |a| a.buttons),
+        _ => 0,
+    };
     with(engine_id, |s| {
+        let input = s.simulated.then_some(Input {
+            move_x: vel[0],
+            move_z: vel[2],
+            yaw,
+            buttons,
+        });
         let bytes = s
             .proposer
-            .propose(state, jump, s.view.ack(), s.view.ack_seq);
+            .propose(state, jump, s.view.ack(), s.view.ack_seq, input);
+        s.eased_at.push_back((s.proposer.seq, s.eased));
+        while s.eased_at.len() > ACK_WINDOW as usize {
+            s.eased_at.pop_front();
+        }
         s.send(bytes);
         s.proposals += 1;
         s.last_sent = Some((tick, abs));

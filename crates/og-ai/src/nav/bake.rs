@@ -1,8 +1,9 @@
-//! Recast voxeliser (feature `bake`, run by og-cook): buckets level triangles
-//! into independent bordered tiles and runs `rerecast`'s rasterisation,
-//! low-hanging / ledge / headroom filtering, compact heightfield build and
-//! agent-radius erosion per tile, producing LZ4-compressed [`BakedGrid`] tile
-//! layers.
+//! Recast voxeliser (feature `bake`, run by og-cook and by og.nav's run-time
+//! bakes): buckets level triangles into independent bordered tiles and runs
+//! `rerecast`'s rasterisation, low-hanging / ledge / headroom filtering,
+//! compact heightfield build and agent-radius erosion per tile, producing
+//! LZ4-compressed [`BakedGrid`] tile layers; or one tile's layer again
+//! ([`bake_single_tile`]) after the level changed under it.
 
 use crate::nav::mesh::{BakedGrid, NavGridMeta, NavParams, encode_chf_lz4};
 use og_core::glam::Vec3;
@@ -16,6 +17,130 @@ fn to_rvec(v: Vec3) -> glam_recast::Vec3 {
 #[inline]
 fn to_rveca(v: Vec3) -> glam_recast::Vec3A {
     glam_recast::Vec3A::new(v.x, v.y, v.z)
+}
+
+/// What every tile of a grid is voxelised with: the grid's cells and its
+/// agent, in cells.
+struct Voxeliser {
+    cs: f32,
+    ch: f32,
+    /// Cells per tile side.
+    ts: u32,
+    /// The cells of border each tile is voxelised with, and their width.
+    border_size: u16,
+    pad: f32,
+    radius_cells: u16,
+    climb_cells: u16,
+    height_cells: u16,
+    walk_cos: f32,
+}
+
+impl Voxeliser {
+    fn new(params: &NavParams) -> Result<Voxeliser, String> {
+        let (cs, ch) = (params.cell_size, params.cell_height);
+        if !(cs > 0.0 && ch > 0.0) {
+            return Err("cell size and cell height must be positive".into());
+        }
+        let radius_cells = params.radius_cells().min(u16::MAX as u32) as u16;
+        let border_size = radius_cells.saturating_add(3);
+        Ok(Voxeliser {
+            cs,
+            ch,
+            ts: params.tile_size.max(4),
+            border_size,
+            pad: border_size as f32 * cs,
+            radius_cells,
+            climb_cells: params.climb_cells().min(u16::MAX as u32) as u16,
+            height_cells: params.height_cells().clamp(1, u16::MAX as u32) as u16,
+            walk_cos: og_core::math::cos(params.max_slope.to_radians()),
+        })
+    }
+
+    /// Whether a triangle is walked on, by its slope; `None` for one
+    /// without area.
+    fn area(&self, t: &[Vec3; 3]) -> Option<AreaType> {
+        let n = (t[1] - t[0]).cross(t[2] - t[0]);
+        let len = n.length();
+        if len <= 1e-12 {
+            return None;
+        }
+        Some(if n.y / len >= self.walk_cos {
+            AreaType::DEFAULT_WALKABLE
+        } else {
+            AreaType::NOT_WALKABLE
+        })
+    }
+
+    /// The x and z of tile (`tx`, `tz`)'s box, border included, in a grid
+    /// of `width` × `depth` cells from `origin`: its lowest and highest
+    /// corners (their y is 0).
+    fn tile_box(&self, origin: Vec3, width: u32, depth: u32, tx: u32, tz: u32) -> (Vec3, Vec3) {
+        let (x0, z0) = (tx * self.ts, tz * self.ts);
+        let tw = (width - x0).min(self.ts);
+        let td = (depth - z0).min(self.ts);
+        let bmin = Vec3::new(
+            origin.x + x0 as f32 * self.cs - self.pad,
+            0.0,
+            origin.z + z0 as f32 * self.cs - self.pad,
+        );
+        let bmax = Vec3::new(
+            bmin.x + (tw + 2 * self.border_size as u32) as f32 * self.cs,
+            0.0,
+            bmin.z + (td + 2 * self.border_size as u32) as f32 * self.cs,
+        );
+        (bmin, bmax)
+    }
+
+    /// Tile (`tx`, `tz`)'s layer: the triangles of `bucket` rasterised into
+    /// the box `bmin`..`bmax`, filtered, compacted and eroded by the agent's
+    /// radius. Empty for an empty bucket.
+    fn tile(
+        &self,
+        triangles: &[[Vec3; 3]],
+        bucket: &[(usize, AreaType)],
+        (bmin, bmax): (Vec3, Vec3),
+        (tx, tz): (u32, u32),
+    ) -> Result<Vec<u8>, String> {
+        if bucket.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut trimesh = TriMesh {
+            vertices: Vec::with_capacity(bucket.len() * 3),
+            indices: Vec::with_capacity(bucket.len()),
+            area_types: Vec::with_capacity(bucket.len()),
+        };
+        for &(tri_i, area) in bucket {
+            let t = &triangles[tri_i];
+            let base = trimesh.vertices.len() as u32;
+            trimesh.vertices.push(to_rveca(t[0]));
+            trimesh.vertices.push(to_rveca(t[1]));
+            trimesh.vertices.push(to_rveca(t[2]));
+            trimesh
+                .indices
+                .push(glam_recast::UVec3::new(base, base + 1, base + 2));
+            trimesh.area_types.push(area);
+        }
+        let mut hf = HeightfieldBuilder {
+            aabb: Aabb3d {
+                min: to_rvec(bmin),
+                max: to_rvec(bmax),
+            },
+            cell_size: self.cs,
+            cell_height: self.ch,
+        }
+        .build()
+        .map_err(|e| format!("tile ({tx}, {tz}) heightfield: {e}"))?;
+        hf.populate_from_trimesh(trimesh, self.height_cells, self.climb_cells)
+            .map_err(|e| format!("tile ({tx}, {tz}) rasterize: {e}"))?;
+        let mut chf = hf
+            .into_compact(self.height_cells, self.climb_cells)
+            .map_err(|e| format!("tile ({tx}, {tz}) compact: {e}"))?;
+        chf.border_size = self.border_size;
+        if self.radius_cells > 0 {
+            chf.erode_walkable_area(self.radius_cells);
+        }
+        Ok(encode_chf_lz4(&chf))
+    }
 }
 
 /// Voxelises `triangles` (world space, counter-clockwise front faces) inside
@@ -46,11 +171,8 @@ pub fn bake(
     });
     max.y += params.agent_height;
     min.y -= params.cell_height;
-    let cs = params.cell_size;
-    let ch = params.cell_height;
-    if !(cs > 0.0 && ch > 0.0) {
-        return Err("cell size and cell height must be positive".into());
-    }
+    let v = Voxeliser::new(params)?;
+    let cs = v.cs;
     let width = ((max.x - min.x) / cs).ceil().max(1.0) as u32;
     let depth = ((max.z - min.z) / cs).ceil().max(1.0) as u32;
     if (width as u64) * (depth as u64) > 16_000_000 {
@@ -58,30 +180,18 @@ pub fn bake(
             "the level is {width} × {depth} cells at cell size {cs}: raise cellSize or bake a smaller box"
         ));
     }
-    let ts = params.tile_size.max(4);
+    let ts = v.ts;
     let tiles_x = width.div_ceil(ts).max(1);
     let tiles_z = depth.div_ceil(ts).max(1);
     let tile_count = (tiles_x * tiles_z) as usize;
-    let radius_cells = params.radius_cells().min(u16::MAX as u32) as u16;
-    let border_size = radius_cells.saturating_add(3);
-    let pad = border_size as f32 * cs;
-    let climb_cells = params.climb_cells().min(u16::MAX as u32) as u16;
-    let height_cells = params.height_cells().clamp(1, u16::MAX as u32) as u16;
-    let walk_cos = og_core::math::cos(params.max_slope.to_radians());
+    let pad = v.pad;
 
     // 1. O(T) triangle-to-tile bucketing with border padding.
     let mut tile_tris: Vec<Vec<(usize, AreaType)>> = vec![Vec::new(); tile_count];
     let tile_world = ts as f32 * cs;
     for (ti, t) in triangles.iter().enumerate() {
-        let n = (t[1] - t[0]).cross(t[2] - t[0]);
-        let len = n.length();
-        if len <= 1e-12 {
+        let Some(area) = v.area(t) else {
             continue;
-        }
-        let area = if n.y / len >= walk_cos {
-            AreaType::DEFAULT_WALKABLE
-        } else {
-            AreaType::NOT_WALKABLE
         };
         let lo = t[0].min(t[1]).min(t[2]);
         let hi = t[0].max(t[1]).max(t[2]);
@@ -110,62 +220,10 @@ pub fn bake(
     let mut layers_lz4 = Vec::with_capacity(tile_count);
     for tz in 0..tiles_z {
         for tx in 0..tiles_x {
-            let t_idx = (tz * tiles_x + tx) as usize;
-            let x0 = tx * ts;
-            let z0 = tz * ts;
-            let tw = (width - x0).min(ts);
-            let td = (depth - z0).min(ts);
-            let bmin = Vec3::new(
-                min.x + x0 as f32 * cs - pad,
-                min.y,
-                min.z + z0 as f32 * cs - pad,
-            );
-            let bmax = Vec3::new(
-                bmin.x + (tw + 2 * border_size as u32) as f32 * cs,
-                max.y,
-                bmin.z + (td + 2 * border_size as u32) as f32 * cs,
-            );
-            let bucket = &tile_tris[t_idx];
-            if bucket.is_empty() {
-                layers_lz4.push(Vec::new());
-                continue;
-            }
-            let mut trimesh = TriMesh {
-                vertices: Vec::with_capacity(bucket.len() * 3),
-                indices: Vec::with_capacity(bucket.len()),
-                area_types: Vec::with_capacity(bucket.len()),
-            };
-            for &(tri_i, area) in bucket {
-                let t = &triangles[tri_i];
-                let base = trimesh.vertices.len() as u32;
-                trimesh.vertices.push(to_rveca(t[0]));
-                trimesh.vertices.push(to_rveca(t[1]));
-                trimesh.vertices.push(to_rveca(t[2]));
-                trimesh
-                    .indices
-                    .push(glam_recast::UVec3::new(base, base + 1, base + 2));
-                trimesh.area_types.push(area);
-            }
-            let mut hf = HeightfieldBuilder {
-                aabb: Aabb3d {
-                    min: to_rvec(bmin),
-                    max: to_rvec(bmax),
-                },
-                cell_size: cs,
-                cell_height: ch,
-            }
-            .build()
-            .map_err(|e| format!("tile ({tx}, {tz}) heightfield: {e}"))?;
-            hf.populate_from_trimesh(trimesh, height_cells, climb_cells)
-                .map_err(|e| format!("tile ({tx}, {tz}) rasterize: {e}"))?;
-            let mut chf = hf
-                .into_compact(height_cells, climb_cells)
-                .map_err(|e| format!("tile ({tx}, {tz}) compact: {e}"))?;
-            chf.border_size = border_size;
-            if radius_cells > 0 {
-                chf.erode_walkable_area(radius_cells);
-            }
-            layers_lz4.push(encode_chf_lz4(&chf));
+            let (mut bmin, mut bmax) = v.tile_box(min, width, depth, tx, tz);
+            (bmin.y, bmax.y) = (min.y, max.y);
+            let bucket = &tile_tris[(tz * tiles_x + tx) as usize];
+            layers_lz4.push(v.tile(triangles, bucket, (bmin, bmax), (tx, tz))?);
         }
     }
 
@@ -177,10 +235,55 @@ pub fn bake(
             depth,
             tiles_x,
             tiles_z,
-            border_size,
+            border_size: v.border_size,
         },
         layers_lz4,
     })
+}
+
+/// Voxelises one tile of the grid `meta` again from `triangles` (world
+/// space, counter-clockwise front faces; those that reach the tile and its
+/// border are used, the others ignored): the layer [`bake`] makes of the
+/// tile, for `NavMesh::replace_tile`. Heights stay on the grid's cells: the
+/// tile's box goes whole cells below the grid's origin to hold a triangle
+/// lower than the level was when it was baked. Empty when no triangle
+/// reaches the tile. Refused for a tile outside the grid.
+pub fn bake_single_tile(
+    triangles: &[[Vec3; 3]],
+    meta: &NavGridMeta,
+    tx: u32,
+    tz: u32,
+) -> Result<Vec<u8>, String> {
+    if tx >= meta.tiles_x || tz >= meta.tiles_z {
+        return Err(format!(
+            "tile ({tx}, {tz}) is outside the navmesh's {} × {} tiles",
+            meta.tiles_x, meta.tiles_z
+        ));
+    }
+    let v = Voxeliser::new(&meta.params)?;
+    let (mut bmin, mut bmax) = v.tile_box(meta.origin, meta.width, meta.depth, tx, tz);
+    let (mut lo_y, mut hi_y) = (f32::MAX, f32::MIN);
+    let mut bucket = Vec::new();
+    for (ti, t) in triangles.iter().enumerate() {
+        let Some(area) = v.area(t) else {
+            continue;
+        };
+        let lo = t[0].min(t[1]).min(t[2]);
+        let hi = t[0].max(t[1]).max(t[2]);
+        if hi.x < bmin.x || lo.x > bmax.x || hi.z < bmin.z || lo.z > bmax.z {
+            continue;
+        }
+        lo_y = lo_y.min(lo.y);
+        hi_y = hi_y.max(hi.y);
+        bucket.push((ti, area));
+    }
+    if bucket.is_empty() {
+        return Ok(Vec::new());
+    }
+    let below = ((meta.origin.y - (lo_y - v.ch)) / v.ch).ceil().max(0.0);
+    bmin.y = meta.origin.y - below * v.ch;
+    bmax.y = hi_y + meta.params.agent_height;
+    v.tile(triangles, &bucket, (bmin, bmax), (tx, tz))
 }
 
 /// The twelve triangles of an axis-aligned box (outward, counter-clockwise).

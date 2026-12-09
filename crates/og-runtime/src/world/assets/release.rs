@@ -983,7 +983,7 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
         for &i in &ba.instance_sets {
             rs.terrain.instance_bundles.remove(&i);
             if let Some(slot) = rs.terrain.instance_sets.get_mut(i) {
-                *slot = std::sync::Arc::new(og_render::InstanceSet::default());
+                *slot = None;
             }
         }
         rs.terrain

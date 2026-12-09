@@ -23,7 +23,7 @@ pub struct TerrainData;
 #[og::column(array = Uint32Array, stride = 2, value = TerrainData)]
 pub struct TerrainData;
 
-/// A cooked instance set: the copies a TS file.scatter places, 32 bytes each (og.procgen.place's layout), loaded with the scene that names it. og.GroundCover draws its instances of one kind and og.Collider stands a shape at each.
+/// An instance set: placed copies of a few kinds, 32 bytes each (og.procgen.place's layout). A cooked one holds what a TS file.scatter places and loads with the scene that names it; og.terrain.createInstances makes one at run time. og.GroundCover draws its instances of one kind and og.Collider stands a shape at each.
 #[og::handle]
 pub struct InstanceSet;
 
@@ -330,6 +330,10 @@ pub struct TerrainStampDesc {
 /// One material layer of a terrain: its look and the rules that place it. A layer shows where its control-map channel (1 without a map) times its slope band times its altitude band is high; the layers' weights are normalised.
 #[og::desc]
 pub struct TerrainLayerDesc {
+    /// Its colour texture (og.load.texture's; sRGB, its alpha the layer's height for heightBlend), repeated every `tile` metres. 0: none, `color` under the procedural grain.
+    pub albedo: Texture,
+    /// Its tangent-space normal map (og.load.texture's, cooked with `texture { kind normal }`; linear). 0: none.
+    pub normal: Texture,
     /// Multiplies the layer's texture (linear). A layer without textures is this colour under a procedural grain (clods and grit at its `tile`'s scale, shading the colour and bending the normal), so it never reads as flat paint.
     #[og::default(1, 1, 1)]
     pub color: Color,
@@ -434,7 +438,7 @@ pub struct TerrainLayerDesc {
     pub altitudeFade: f32,
 }
 
-/// Create a terrain directly at run time from a heightmap Float32Array (for example from og.procgen.heightmap or og.procgen.noiseGrid), with optional biome control map, holes, material layers and height-field collision. Drawn, sampled, edited, stamped and collided with exactly like a cooked terrain.
+/// Create a terrain directly at run time from a heightmap Float32Array (for example from og.procgen.heightmap or og.procgen.noiseGrid), with optional biome control map, holes, material layers (with their textures) and height-field collision. Drawn, sampled, edited, stamped and collided with exactly like a cooked terrain; freed with og.terrain.destroy.
 #[og::desc]
 pub struct TerrainCreateDesc {
     /// World extent along x and z.
@@ -574,7 +578,7 @@ pub fn unstamp(
 ) -> Result<TerrainEdit> {
 }
 
-/// A terrain's layer as it is now (for a tuning tool: read it, change it, setLayer it).
+/// A terrain's layer as it is now, its textures' handles included (for a tuning tool: read it, change it, setLayer it).
 #[og::returns("Refused for an unknown terrain or layer.")]
 pub fn layer(
     /// The world.
@@ -586,8 +590,10 @@ pub fn layer(
 ) -> Result<TerrainLayerDesc> {
 }
 
-/// Replace a terrain's layer look and rules (its textures stay). Drawn from the next frame.
-#[og::returns("Refused for an unknown terrain or layer.")]
+/// Replace a terrain's layer: its textures, look and rules. The layer takes the desc's `albedo` and `normal` as they are (0 takes the texture away), so start from og.terrain.layer's answer to keep them. Drawn from the next frame.
+#[og::returns(
+    "Refused for an unknown terrain or layer, or an albedo or normal that is not a loaded texture."
+)]
 pub fn setLayer(
     /// The world.
     world: World,
@@ -597,6 +603,75 @@ pub fn setLayer(
     index: u32,
     /// The layer.
     layer: TerrainLayerDesc,
+) -> Result<Void> {
+}
+
+/// Replace a terrain's hole map whole: one byte per cell, row by row from -z, each row from -x; non-zero cuts the cell out of the surface, the collider and og.terrain.sample. World state like og.terrain.edit's (a snapshot keeps it, the world hash covers it, a restore replays it in order with the brushes and stamps). The renderer and physics see it from the next frame and tick.
+#[og::aliases("cave entrance, cut hole, terrain holes, tunnel mouth, Unity TerrainData.SetHoles")]
+#[og::returns(
+    "Refused for an unknown terrain or a map that is not `(columns - 1) * (rows - 1)` bytes. TerrainEdit.samples counts the cells that changed."
+)]
+pub fn setHoles(
+    /// The world.
+    world: World,
+    /// The terrain.
+    data: TerrainData,
+    /// The hole map, `(columns - 1) * (rows - 1)` bytes.
+    holes: Uint8Array,
+) -> Result<TerrainEdit> {
+}
+
+/// Free a terrain made with og.terrain.create: its heights, its height-field collider geometry, the renderer's terrain and its edits in the log. Its handle then names nothing and is never given to another terrain. An edit names a created terrain by its place among the terrains the session loaded and created, so a session that restores a save loads and creates its terrains in the order the saved one did. Call it between ticks (GameDesc.start, a command), after despawning what draws or collides with it.
+#[og::aliases("unload terrain, free terrain, delete terrain, streaming chunk out")]
+#[og::returns(
+    "Refused for an unknown terrain, a cooked one (it goes with its bundle: og.load.release), inside a system, or while a record still names it or its geometry (the refusal names the record)."
+)]
+pub fn destroy(
+    /// The world.
+    world: World,
+    /// The terrain og.terrain.create answered.
+    data: TerrainData,
+) -> Result<Void> {
+}
+
+/// Make an instance set at run time from instances in og.procgen.place's 32-byte layout (PlaceResult.instances as it is): og.GroundCover.instances draws its copies of one kind in its entity's frame, og.Collider.instances stands a shape at each. Its positions are metres in that frame. A session asset like a created terrain: not in a snapshot, so a session that restores a save makes its sets again.
+#[og::aliases(
+    "runtime scatter, spawn trees at run time, procedural foliage, instanced props, place result to instances"
+)]
+#[og::returns(
+    "Refused for a length that is not a multiple of 32 bytes, or an instance with a position or scale that is not finite or a zero quaternion."
+)]
+pub fn createInstances(
+    /// The world.
+    world: World,
+    /// The instances, 32 bytes each.
+    instances: Uint8Array,
+) -> Result<InstanceSet> {
+}
+
+/// Replace an instance set's instances whole (a felled tree gone, a chunk regrown): drawn from the next frame, and the colliders made from it are built again at the next tick.
+#[og::returns(
+    "Refused for a set og.terrain.createInstances did not make (a cooked one stays as cooked), or instances createInstances refuses."
+)]
+pub fn updateInstances(
+    /// The world.
+    world: World,
+    /// The set og.terrain.createInstances answered.
+    set: InstanceSet,
+    /// The instances, 32 bytes each.
+    instances: Uint8Array,
+) -> Result<Void> {
+}
+
+/// Free an instance set made with og.terrain.createInstances. Its handle then names nothing and is never given to another set. Call it between ticks, after despawning what draws or collides with it.
+#[og::returns(
+    "Refused for a set og.terrain.createInstances did not make (a cooked one goes with its bundle), inside a system, or while a record still names it (the refusal names the record)."
+)]
+pub fn destroyInstances(
+    /// The world.
+    world: World,
+    /// The set og.terrain.createInstances answered.
+    set: InstanceSet,
 ) -> Result<Void> {
 }
 

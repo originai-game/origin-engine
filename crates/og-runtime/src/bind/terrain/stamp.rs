@@ -12,14 +12,13 @@
 //! it exactly with no mesh loaded, and a stamp's later removal replays the
 //! log without it.
 
-use super::{Engine, edit_loaded, index_of, log_of, placement, replay_if_restored, terrain_id};
+use super::{
+    Engine, TerrainEditOp, edit_loaded, index_of, log_of, placement, replay_if_restored, terrain_id,
+};
 use crate::host::wire::{TerrainEdit, TerrainStampDesc, TerrainStampMode};
 use glam::{Mat4, Vec2, Vec3};
 use og_render::TerrainData;
-use serde_json::{Value, json};
-
-/// TerrainStampMode's variants, in the IDL's order.
-const MODES: [&str; 2] = ["carve", "hole"];
+use serde_json::Value;
 
 pub(crate) use og_render::terrain_stamp::Grid;
 
@@ -36,58 +35,12 @@ pub(crate) struct Patch {
 
 impl Patch {
     /// The points it changes.
-    fn covered(&self) -> u32 {
+    pub(super) fn covered(&self) -> u32 {
         if self.hole {
             self.values.iter().filter(|v| **v == 1.0).count() as u32
         } else {
             self.values.iter().filter(|v| !v.is_nan()).count() as u32
         }
-    }
-
-    fn to_json(&self, stamp: u32) -> Value {
-        let bytes: Vec<u8> = if self.hole {
-            self.values.iter().map(|v| u8::from(*v == 1.0)).collect()
-        } else {
-            self.values.iter().flat_map(|v| v.to_le_bytes()).collect()
-        };
-        json!({
-            "stamp": stamp,
-            "mode": MODES[usize::from(self.hole)],
-            "rect": self.rect,
-            "patch": og_core::base64::encode(&bytes),
-        })
-    }
-
-    fn from_json(v: &Value) -> Result<Patch, String> {
-        let bad = || "a damaged terrain stamp in the edit log".to_string();
-        let hole = match v["mode"].as_str() {
-            Some("carve") => false,
-            Some("hole") => true,
-            _ => return Err(bad()),
-        };
-        let r: Vec<u32> = v["rect"]
-            .as_array()
-            .ok_or_else(bad)?
-            .iter()
-            .map(|n| n.as_u64().map(|n| n as u32).ok_or_else(bad))
-            .collect::<Result<_, _>>()?;
-        let rect: [u32; 4] = r.try_into().map_err(|_| bad())?;
-        let bytes =
-            og_core::base64::decode(v["patch"].as_str().ok_or_else(bad)?).ok_or_else(bad)?;
-        let n = (rect[2] as usize) * (rect[3] as usize);
-        let values: Vec<f32> = if hole {
-            bytes.iter().map(|b| f32::from(*b)).collect()
-        } else {
-            let (words, rest) = bytes.as_chunks::<4>();
-            if !rest.is_empty() {
-                return Err(bad());
-            }
-            words.iter().map(|b| f32::from_le_bytes(*b)).collect()
-        };
-        if values.len() != n {
-            return Err(bad());
-        }
-        Ok(Patch { hole, rect, values })
     }
 
     /// Applies it to a terrain's field; answers the points it changed.
@@ -96,7 +49,7 @@ impl Patch {
     }
 
     /// The rectangle of a terrain's space (`d`'s) it changes.
-    fn region(&self, d: &TerrainData) -> (Vec2, Vec2) {
+    pub(super) fn region(&self, d: &TerrainData) -> (Vec2, Vec2) {
         let [c0, r0, w, h] = self.rect;
         let at = |c: u32, r: u32| Vec2::new(c as f32, r as f32) * d.cell() - d.size * 0.5;
         (at(c0, r0), at(c0 + w, r0 + h))
@@ -116,34 +69,6 @@ impl Patch {
 pub(crate) fn patch(grid: Grid, triangles: &[[Vec3; 3]], hole: bool, depth: f32) -> Option<Patch> {
     let (rect, values) = og_render::terrain_stamp::patch(grid, triangles, hole, depth)?;
     Some(Patch { hole, rect, values })
-}
-
-/// A logged edit's stamp id, if it is a stamp's (or a removed one's).
-pub(crate) fn id_of(entry: &str) -> Option<u32> {
-    if !entry.contains("\"stamp\"") {
-        return None;
-    }
-    let v: Value = serde_json::from_str(entry).ok()?;
-    v["stamp"].as_u64().map(|n| n as u32)
-}
-
-/// Whether a logged stamp was taken back (og.terrain.unstamp).
-pub(crate) fn removed(v: &Value) -> bool {
-    v["removed"].as_bool() == Some(true)
-}
-
-/// Applies a logged stamp to a terrain's field (a removed one: nothing);
-/// answers the points it changed and the rectangle of the terrain's space
-/// they are in.
-pub(crate) fn apply(
-    d: &mut TerrainData,
-    entry: &Value,
-) -> Result<(u32, Option<(Vec2, Vec2)>), String> {
-    if removed(entry) {
-        return Ok((0, None));
-    }
-    let p = Patch::from_json(entry)?;
-    Ok((p.apply(d)?, Some(p.region(d))))
 }
 
 /// `og.terrain.stamp`'s mesh in the terrain's own space: its triangles,
@@ -236,12 +161,16 @@ pub(crate) fn stamp(
         let log = log.lock().expect("the edit log");
         log.edits
             .iter()
-            .filter_map(|(_, e)| id_of(e))
+            .filter_map(|(_, e)| e.stamp_id())
             .max()
             .unwrap_or(0)
             + 1
     };
-    edit_loaded(eng, i, &super::edit::Edit::Stamp(patch.to_json(next)), true)
+    let op = TerrainEditOp::Stamp {
+        id: next,
+        patch: Some(patch),
+    };
+    edit_loaded(eng, i, &op, true)
 }
 
 pub(crate) fn unstamp(eng: &Engine, data: f64, stamp: u32) -> Result<TerrainEdit, String> {
@@ -251,18 +180,13 @@ pub(crate) fn unstamp(eng: &Engine, data: f64, stamp: u32) -> Result<TerrainEdit
     let samples = {
         let shared = log_of(eng);
         let mut log = shared.lock().expect("the edit log");
-        let k = log
-            .edits
-            .iter()
-            .position(|(t, e)| {
-                *t == id
-                    && id_of(e) == Some(stamp)
-                    && serde_json::from_str::<Value>(e).is_ok_and(|v| !removed(&v))
-            })
-            .ok_or_else(|| format!("the terrain holds no stamp {stamp}"))?;
-        let entry: Value = serde_json::from_str(&log.edits[k].1).map_err(|e| e.to_string())?;
-        let samples = Patch::from_json(&entry)?.covered();
-        log.edits[k].1 = json!({ "stamp": stamp, "removed": true }).to_string();
+        let held = log.edits.iter_mut().find_map(|(t, e)| match e {
+            TerrainEditOp::Stamp { id: s, patch } if *t == id && *s == stamp => patch.take(),
+            _ => None,
+        });
+        let samples = held
+            .ok_or_else(|| format!("the terrain holds no stamp {stamp}"))?
+            .covered();
         log.replay = true;
         samples
     };

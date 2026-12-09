@@ -798,6 +798,25 @@ macro_rules! __og_host_bindings_simulation {
                     world, mesh, tx, tz,
                 ))
             }
+            fn og_nav_bake_triangles(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_bake_triangles(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_nav_rebuild_tile(
+                &self,
+                world: u32,
+                mesh: f64,
+                tx: u32,
+                tz: u32,
+                positions: Self::Bytes,
+                indices: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_rebuild_tile(
+                    world, mesh, tx, tz, &positions, &indices,
+                ))
+            }
             fn og_nav_path_of(&self, world: u32, entity: f64) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::og_nav_path_of(world, entity))
             }

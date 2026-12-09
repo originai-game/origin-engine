@@ -12,10 +12,12 @@ description = "Origin Engine shared worlds: the protocol, the interest grid, mov
 # engine needs (the runtime builds for wasm and in the native addon).
 # A native client's connection (og-host-node's `og run --shared`).
 client = ["dep:web-transport-quinn", "dep:url", "dep:tokio", "dep:tungstenite", "dep:rustls", "dep:webpki-roots"]
-server = ["dep:web-transport-quinn", "dep:quinn-proto", "dep:rcgen", "dep:url", "dep:serde_json", "dep:ring", "dep:rayon", "dep:tokio", "dep:tokio-tungstenite", "dep:futures-util", "dep:ureq"]
+server = ["dep:og-ecs", "dep:web-transport-quinn", "dep:quinn-proto", "dep:rcgen", "dep:url", "dep:serde_json", "dep:ring", "dep:rayon", "dep:tokio", "dep:tokio-tungstenite", "dep:futures-util", "dep:ureq"]
 
 [dependencies]
 og-core = { path = "../og-core" }
+# The world a simulating server steps (sim.rs).
+og-ecs = { path = "../og-ecs", optional = true }
 serde_json = { version = "1", optional = true }
 # Token signatures (HS256, EdDSA, ES256): the crypto the engine already ships.
 ring = { version = "0.17", optional = true }

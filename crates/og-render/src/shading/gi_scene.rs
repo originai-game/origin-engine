@@ -12,10 +12,15 @@
 //!   world-to-local transform, its level's root, and its material's albedo
 //!   and emission, which is all a probe ray's hit needs).
 //!
-//! The buffer is `[bottom levels][top level and instances]`: the bottom
-//! levels are written again only when the set of meshes changes, the rest
-//! every frame. Every link in it is the absolute vec4 index of what it
-//! names, so the shader adds no bases. Layout, in vec4:
+//! The buffer is `[bottom levels][top level and instances]`. Each bottom
+//! level keeps its own slot of the first part ([`BlasSlot`]): a source that
+//! comes, goes or is revised packs and uploads its slot alone
+//! ([`GiScene::dirty_ranges`]), the others staying where they are, and a
+//! freed slot is given to the next level it fits. The slots are laid out
+//! again from the start only when more than half of the part is free. The
+//! top level follows the last slot and is written every frame the instances
+//! change. Every link is the absolute vec4 index of what it names, so the
+//! shader adds no bases. Layout, in vec4:
 //!
 //! - a node, two: `(min, link)`, `(max, count)`. With count 0 an interior
 //!   node, `link` its left child (the right one follows it); else a leaf of
@@ -27,6 +32,7 @@
 
 use glam::{Mat4, Vec2, Vec3};
 use std::collections::HashMap;
+use std::ops::Range;
 
 /// The most triangles a bottom level keeps; a larger mesh is simplified.
 pub(crate) const MAX_BLAS_TRIANGLES: usize = 8192;
@@ -216,10 +222,10 @@ fn split(
     split(bvh, boxes, centres, left + 1, mid, end, depth + 1, leaf);
 }
 
-/// Packs `bvh`'s nodes at vec4 `at`, a leaf linking to its first item at
-/// `items + stride × index` (the items laid out in the tree's order).
+/// Appends `bvh`'s nodes as they stand at vec4 `at` of the buffer, a leaf
+/// linking to its first item at `items + stride × index` (the items laid
+/// out in the tree's order).
 fn pack_nodes(bvh: &Bvh, at: usize, items: usize, stride: usize, out: &mut Vec<[f32; 4]>) {
-    debug_assert_eq!(out.len(), at);
     for n in &bvh.nodes {
         let link = if n.count == 0 {
             at + 2 * n.link as usize
@@ -258,15 +264,18 @@ impl Level {
         2 * self.bvh.nodes.len() + 3 * self.triangles.len()
     }
 
-    /// Packs it at vec4 `at` (its root there).
-    fn pack(&self, at: usize, out: &mut Vec<[f32; 4]>) {
+    /// Packs it into `out`, the buffer's words from vec4 `at` (its root
+    /// there): [`Self::words`] of them.
+    fn pack(&self, at: usize, out: &mut [[f32; 4]]) {
+        let mut packed = Vec::with_capacity(self.words());
         let tris = at + 2 * self.bvh.nodes.len();
-        pack_nodes(&self.bvh, at, tris, 3, out);
+        pack_nodes(&self.bvh, at, tris, 3, &mut packed);
         for t in &self.triangles {
             for p in t {
-                out.push(p.extend(0.0).to_array());
+                packed.push(p.extend(0.0).to_array());
             }
         }
+        out.copy_from_slice(&packed);
     }
 }
 
@@ -373,17 +382,47 @@ pub(crate) struct Placed {
     pub two_sided: bool,
 }
 
-/// The traced scene's CPU side: the bottom levels built so far and the
-/// buffer's words.
+/// A bottom level's place among the buffer's bottom levels, in vec4: its
+/// root at `offset`, `len` of it written, `capacity` kept for it (a little
+/// more than `len` where the free span it took left too small a rest to
+/// give anything else).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BlasSlot {
+    offset: usize,
+    len: usize,
+    capacity: usize,
+}
+
+/// A free span's rest smaller than this stays with the slot that took the
+/// span: nothing smaller is a bottom level worth placing (a node and a
+/// triangle are five).
+const MIN_FREE: usize = 16;
+/// Below this many vec4 of bottom levels the slots are never laid out
+/// again: a small buffer's holes cost nothing.
+const COMPACT_ABOVE: usize = 4096;
+
+/// The traced scene's CPU side: the bottom levels built so far, each in its
+/// slot, and the buffer's words.
 #[derive(Default)]
 pub(crate) struct GiScene {
     levels: HashMap<Source, Level>,
-    /// The bottom levels laid out, by source, with their roots.
-    layout: Vec<(Source, usize)>,
-    /// The packed bottom levels (`[0, static_len)` of the buffer).
+    /// Where each bottom level is.
+    slots: HashMap<Source, BlasSlot>,
+    /// The free spans among the slots as (offset, length), by offset, no
+    /// two touching and none reaching `blas_end`.
+    free_list: Vec<(usize, usize)>,
+    /// The end of the last slot: where the top level starts.
+    blas_end: usize,
+    /// The buffer's words: the bottom levels in `[0, static_len)`, then the
+    /// top level.
     pub words: Vec<[f32; 4]>,
+    /// `blas_end`, for the upload.
     pub static_len: usize,
-    /// The bottom levels changed since the buffer was written.
+    /// The spans of the bottom levels written since the buffer was: sorted,
+    /// apart, inside `[0, static_len)`.
+    pub dirty_ranges: Vec<Range<usize>>,
+    /// The bottom levels were laid out again since the buffer was written:
+    /// all of it is to be written.
     pub static_dirty: bool,
     /// The top level changed since the buffer was written.
     pub tlas_dirty: bool,
@@ -397,9 +436,93 @@ pub(crate) struct GiScene {
 }
 
 impl GiScene {
+    /// Gives a slot's span back: joined with the free spans it touches, and
+    /// taken off the end when it is the last.
+    fn free(&mut self, slot: BlasSlot) {
+        let (mut offset, mut len) = (slot.offset, slot.capacity);
+        let at = self.free_list.partition_point(|f| f.0 < offset);
+        if self
+            .free_list
+            .get(at)
+            .is_some_and(|next| next.0 == offset + len)
+        {
+            len += self.free_list.remove(at).1;
+        }
+        if at > 0 && {
+            let before = self.free_list[at - 1];
+            before.0 + before.1 == offset
+        } {
+            let before = self.free_list.remove(at - 1);
+            (offset, len) = (before.0, before.1 + len);
+        }
+        if offset + len == self.blas_end {
+            self.blas_end = offset;
+        } else {
+            let at = self.free_list.partition_point(|f| f.0 < offset);
+            self.free_list.insert(at, (offset, len));
+        }
+    }
+
+    /// A slot for `len` vec4: the first free span that holds it, else the
+    /// end.
+    fn allocate(&mut self, len: usize) -> BlasSlot {
+        if let Some(at) = self.free_list.iter().position(|f| f.1 >= len) {
+            let (offset, free) = self.free_list[at];
+            let capacity = if free - len < MIN_FREE { free } else { len };
+            if capacity == free {
+                self.free_list.remove(at);
+            } else {
+                self.free_list[at] = (offset + len, free - len);
+            }
+            return BlasSlot {
+                offset,
+                len,
+                capacity,
+            };
+        }
+        let offset = self.blas_end;
+        self.blas_end += len;
+        BlasSlot {
+            offset,
+            len,
+            capacity: len,
+        }
+    }
+
+    /// Lays every bottom level out again from the start, in the sources'
+    /// order: no span is free after it, and all of the buffer is to be
+    /// written.
+    fn compact(&mut self) {
+        let mut sources: Vec<Source> = self.slots.keys().copied().collect();
+        sources.sort();
+        self.free_list.clear();
+        self.blas_end = 0;
+        self.words.clear();
+        for s in sources {
+            let level = &self.levels[&s];
+            let len = level.words();
+            let offset = self.blas_end;
+            self.blas_end += len;
+            self.words.resize(self.blas_end, [0.0; 4]);
+            level.pack(offset, &mut self.words[offset..]);
+            self.slots.insert(
+                s,
+                BlasSlot {
+                    offset,
+                    len,
+                    capacity: len,
+                },
+            );
+        }
+        self.dirty_ranges.clear();
+        self.static_dirty = true;
+    }
+
     /// Builds what `placed` needs that is not built yet (`triangles` makes a
-    /// source's triangles), lays the bottom levels out again when the set
-    /// of them changed, and packs the top level after them.
+    /// source's triangles) into a slot of its own, frees the slots of the
+    /// sources no instance draws any more (a mesh revised is another
+    /// source: its old level's slot is freed first, so a level of the same
+    /// size takes it back), and packs the top level after the last slot.
     pub fn update(
         &mut self,
         placed: &[Placed],
@@ -411,29 +534,55 @@ impl GiScene {
         let mut sources: Vec<Source> = placed.iter().map(|p| p.source).collect();
         sources.sort();
         sources.dedup();
+        // The top level goes: it is packed again below.
+        self.words.truncate(self.blas_end);
+        let mut gone: Vec<Source> = self
+            .slots
+            .keys()
+            .filter(|s| sources.binary_search(s).is_err())
+            .copied()
+            .collect();
+        gone.sort();
+        for s in gone {
+            self.levels.remove(&s);
+            let slot = self.slots.remove(&s).expect("listed from the slots");
+            self.free(slot);
+        }
         for s in &sources {
-            if !self.levels.contains_key(s) {
-                self.levels.insert(*s, Level::new(triangles(*s)));
+            if self.slots.contains_key(s) {
+                continue;
             }
-        }
-        self.levels.retain(|s, _| sources.binary_search(s).is_ok());
-        let same = self.layout.len() == sources.len()
-            && self.layout.iter().zip(&sources).all(|(a, b)| a.0 == *b);
-        if !same {
-            self.words.clear();
-            self.layout.clear();
-            for s in &sources {
-                let level = &self.levels[s];
-                let at = self.words.len();
-                self.words.reserve(level.words());
-                level.pack(at, &mut self.words);
-                self.layout.push((*s, at));
+            let level = Level::new(triangles(*s));
+            let slot = self.allocate(level.words());
+            let span = slot.offset..slot.offset + slot.len;
+            if self.words.len() < span.end {
+                self.words.resize(span.end, [0.0; 4]);
             }
-            self.static_len = self.words.len();
-            self.static_dirty = true;
+            level.pack(slot.offset, &mut self.words[span.clone()]);
+            self.dirty_ranges.push(span);
+            self.levels.insert(*s, level);
+            self.slots.insert(*s, slot);
         }
-        self.words.truncate(self.static_len);
-        let roots: HashMap<Source, usize> = self.layout.iter().copied().collect();
+        let free: usize = self.free_list.iter().map(|f| f.1).sum();
+        if self.blas_end > COMPACT_ABOVE && 2 * free > self.blas_end {
+            self.compact();
+        }
+        // What was written past the end of the slots is the top level's now.
+        self.static_len = self.blas_end;
+        self.words.resize(self.static_len, [0.0; 4]);
+        let end = self.static_len;
+        self.dirty_ranges.retain_mut(|r| {
+            r.end = r.end.min(end);
+            r.start < r.end
+        });
+        self.dirty_ranges.sort_by_key(|r| r.start);
+        self.dirty_ranges.dedup_by(|next, kept| {
+            let joins = next.start <= kept.end;
+            if joins {
+                kept.end = kept.end.max(next.end);
+            }
+            joins
+        });
         // The top level over the instances' world bounds.
         let mut boxes = Vec::with_capacity(placed.len());
         let mut keep = Vec::with_capacity(placed.len());
@@ -472,7 +621,7 @@ impl GiScene {
                 self.words.push(r.to_array());
             }
             self.words.push([
-                f32::from_bits(roots[&p.source] as u32),
+                f32::from_bits(self.slots[&p.source].offset as u32),
                 p.two_sided as u32 as f32,
                 0.0,
                 0.0,
@@ -536,4 +685,140 @@ fn transformed(b: &Aabb, m: &Mat4) -> Aabb {
         out.grow(m.transform_point3(p));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `n` triangles side by side, `rev` telling one revision's from another's.
+    fn strip(n: usize, rev: u64) -> Vec<[Vec3; 3]> {
+        (0..n)
+            .map(|i| {
+                let x = i as f32;
+                let y = rev as f32;
+                [
+                    Vec3::new(x, y, 0.0),
+                    Vec3::new(x + 1.0, y, 0.0),
+                    Vec3::new(x, y, 1.0),
+                ]
+            })
+            .collect()
+    }
+
+    fn place(source: Source) -> Placed {
+        Placed {
+            source,
+            transform: Mat4::IDENTITY,
+            albedo: Vec3::ONE,
+            emissive: Vec3::ZERO,
+            two_sided: false,
+        }
+    }
+
+    /// Triangles by mesh index: mesh `i` has `8 × (i + 1)` of them.
+    fn triangles(s: Source) -> Vec<[Vec3; 3]> {
+        let Source::Mesh(i, rev) = s else {
+            unreachable!()
+        };
+        strip(8 * (i + 1), rev)
+    }
+
+    /// The buffer as the renderer leaves it once written.
+    fn written(scene: &mut GiScene) {
+        scene.dirty_ranges.clear();
+        scene.static_dirty = false;
+        scene.tlas_dirty = false;
+    }
+
+    fn span(scene: &GiScene, s: Source) -> Range<usize> {
+        let slot = scene.slots[&s];
+        slot.offset..slot.offset + slot.len
+    }
+
+    #[test]
+    fn a_revised_source_writes_its_slot_alone_and_moves_no_other() {
+        let (a, b, c) = (Source::Mesh(0, 1), Source::Mesh(1, 1), Source::Mesh(2, 1));
+        let mut scene = GiScene::default();
+        scene.update(&[place(a), place(b), place(c)], triangles);
+        // Each level stands where the next starts, the top level after them.
+        assert_eq!(span(&scene, a).end, span(&scene, b).start);
+        assert_eq!(span(&scene, c).end, scene.static_len);
+        assert_eq!(scene.root, scene.static_len);
+        assert_eq!(scene.dirty_ranges, vec![0..scene.static_len]);
+        written(&mut scene);
+        let before = scene.words.clone();
+        let (at_a, at_b, at_c) = (span(&scene, a), span(&scene, b), span(&scene, c));
+
+        // The middle mesh revised: as many triangles, elsewhere.
+        let b2 = Source::Mesh(1, 2);
+        scene.update(&[place(a), place(b2), place(c)], triangles);
+        assert_eq!(span(&scene, a), at_a);
+        assert_eq!(span(&scene, c), at_c);
+        assert_eq!(span(&scene, b2), at_b);
+        assert_eq!(scene.dirty_ranges, vec![at_b.clone()]);
+        assert!(!scene.static_dirty && scene.tlas_dirty);
+        assert_eq!(scene.words[at_a.clone()], before[at_a]);
+        assert_eq!(scene.words[at_c.clone()], before[at_c]);
+        assert_ne!(scene.words[at_b.clone()], before[at_b]);
+        // The same instances again write nothing.
+        written(&mut scene);
+        scene.update(&[place(a), place(b2), place(c)], triangles);
+        assert!(scene.dirty_ranges.is_empty() && !scene.tlas_dirty);
+    }
+
+    #[test]
+    fn sources_that_come_and_go_take_the_freed_slots_and_the_buffer_does_not_grow() {
+        let (a, c) = (Source::Mesh(0, 1), Source::Mesh(2, 1));
+        let mut scene = GiScene::default();
+        scene.update(&[place(a), place(Source::Mesh(1, 0)), place(c)], triangles);
+        let (end, at_c) = (scene.static_len, span(&scene, c));
+        for rev in 1..200 {
+            // The middle mesh gone for a frame, then back revised.
+            scene.update(&[place(a), place(c)], triangles);
+            assert_eq!(scene.static_len, end);
+            scene.update(
+                &[place(a), place(Source::Mesh(1, rev)), place(c)],
+                triangles,
+            );
+            assert_eq!(scene.static_len, end);
+            assert_eq!(span(&scene, c), at_c);
+            assert!(scene.free_list.is_empty());
+        }
+        assert!(!scene.static_dirty);
+        // A smaller level takes the start of the freed span and leaves the
+        // rest free; the last level gone gives the end of the buffer back.
+        scene.update(&[place(a), place(c)], triangles);
+        scene.update(&[place(a), place(Source::Mesh(0, 9)), place(c)], triangles);
+        let small = span(&scene, Source::Mesh(0, 9));
+        assert_eq!(small.start, span(&scene, a).end);
+        assert_eq!(scene.free_list, vec![(small.end, at_c.start - small.end)]);
+        scene.update(&[place(a)], triangles);
+        assert_eq!(scene.static_len, span(&scene, a).end);
+        assert!(scene.free_list.is_empty());
+    }
+
+    #[test]
+    fn a_buffer_more_than_half_free_is_laid_out_again_whole() {
+        // Twenty meshes of 8 to 160 triangles: over COMPACT_ABOVE vec4.
+        let all: Vec<Placed> = (0..20).map(|i| place(Source::Mesh(i, 1))).collect();
+        let mut scene = GiScene::default();
+        scene.update(&all, triangles);
+        assert!(scene.static_len > COMPACT_ABOVE);
+        written(&mut scene);
+        // Every mesh but the first and the last gone: most of it is free.
+        let kept = [all[0], all[19]];
+        scene.update(&kept, triangles);
+        assert!(scene.static_dirty);
+        assert!(scene.free_list.is_empty() && scene.dirty_ranges.is_empty());
+        let (first, last) = (span(&scene, kept[0].source), span(&scene, kept[1].source));
+        assert_eq!((first.start, first.end), (0, last.start));
+        assert_eq!(last.end, scene.static_len);
+        // The top level's instances name the levels where they are now.
+        let records = scene.root + 2;
+        let roots: Vec<u32> = (0..2)
+            .map(|k| scene.words[records + k * INSTANCE_STRIDE + 3][0].to_bits())
+            .collect();
+        assert!(roots.contains(&(first.start as u32)) && roots.contains(&(last.start as u32)));
+    }
 }

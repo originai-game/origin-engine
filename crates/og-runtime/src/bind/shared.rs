@@ -16,7 +16,11 @@
 //! corrections, events), reconnects a lost connection, draws every remote
 //! avatar `interpDelayMs` behind the newest server time between the two
 //! states around it (extrapolated briefly past the newest), and proposes
-//! this client's og.SharedAvatar at og.SharedWorld.sendRateHz. Nothing reads
+//! this client's og.SharedAvatar at og.SharedWorld.sendRateHz. To a server
+//! that simulates (the welcome says), each proposal also carries the input
+//! the avatar's own movement amounts to (its velocity since the last, its
+//! yaw, og.SharedAvatar.buttons), and a correction is eased in instead of
+//! applied at once. Nothing reads
 //! the wall clock: the playout clock moves with the tick and is pulled
 //! toward the snapshots' ticks.
 //!
@@ -31,14 +35,16 @@ use crate::host::wire::{
 };
 use og_ecs::{Entity, QueryDesc, SystemContext, SystemDesc, World};
 use og_shared::protocol::{
-    Authority, AvatarState, ClientMsg, Hello, MAX_EVENT, MAX_FIELDS, MAX_OBJECT, ObjectOp, Place,
-    ServerMsg, SharedObject,
+    ACK_WINDOW, Authority, AvatarState, ClientMsg, Hello, Input, MAX_EVENT, MAX_FIELDS, MAX_OBJECT,
+    ObjectOp, Place, ServerMsg, SharedObject,
 };
 use og_shared::view::{Proposer, View};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+#[cfg(test)]
+mod tests;
 mod tick;
 pub(crate) use tick::enable;
 
@@ -83,6 +89,10 @@ const KEEP_OPS: usize = 1024;
 const KEEP_SAMPLES: u32 = 40;
 /// The playout clock snaps (rather than eases) when this far off, in server ticks.
 const SNAP_TICKS: f64 = 10.0;
+/// A simulating server's correction: the share of what is left that a
+/// second eases in, and the distance past which it is applied at once, m.
+const EASE_PER_SECOND: f64 = 10.0;
+const EASE_BELOW_M: f64 = 5.0;
 
 /// One remote avatar this client holds.
 struct Remote {
@@ -165,6 +175,15 @@ pub(crate) struct Session {
     jump_next: bool,
     proposals: u64,
     corrections: u32,
+    /// The server simulates this avatar (the welcome's authority).
+    simulated: bool,
+    /// A simulating server's correction still to ease in, metres.
+    easing: [f64; 3],
+    /// All the corrections applied so far, and what that was as each of
+    /// the last proposals left (by its number): a correction answers a
+    /// proposal, and what was applied since is not owed again.
+    eased: [f64; 3],
+    eased_at: VecDeque<(u32, [f64; 3])>,
     bytes_in: u64,
     bytes_out: u64,
     reason: String,
@@ -734,6 +753,11 @@ pub fn og_shared_status(world: u32) -> SharedStatus {
         others: s.others,
         server_tick: f64::from(s.newest),
         server_hz: s.server_hz,
+        authority: match (s.session, s.simulated) {
+            (None, _) => String::new(),
+            (Some(_), false) => "validate".into(),
+            (Some(_), true) => "simulate".into(),
+        },
         proposals: s.proposals as f64,
         corrections: s.corrections,
         bytes_in: s.bytes_in as f64,
