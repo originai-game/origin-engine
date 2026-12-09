@@ -644,7 +644,8 @@ export function withMindProvider(
         const emit = (chunk: MindChunk) => {
           link?.chunk?.(c.request, chunk.seq, { delta: chunk.delta }, chunk.done);
         };
-        Promise.resolve(mind.complete(req, emit)).then(
+        // Inside the promise: a provider that throws before it returns one fails this call alone.
+        new Promise<MindCompletionResponse>((resolve) => resolve(mind.complete(req, emit))).then(
           (res) => answer(c.request, ok(res)),
           (err) => answer(c.request, failure("failed", err instanceof Error ? err.message : String(err))),
         );

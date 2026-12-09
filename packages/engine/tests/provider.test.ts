@@ -9,7 +9,7 @@
 // with the wrong shape. The page's choice of providers (pageProviders) is
 // checked, and a publish build never fakes a purchase through it.
 import { expect, test } from "bun:test";
-import { catalogHeadAnswer, checkPlatformProvider, CORE_METHODS, CORE_ONLY_METHODS, staticCatalog, ERROR_CODES, RETRYABLE_CODES, SERVICE_METHODS, unavailable, type PlatformProvider } from "../src/provider.ts";
+import { catalogHeadAnswer, checkPlatformProvider, CORE_METHODS, CORE_ONLY_METHODS, staticCatalog, ERROR_CODES, RETRYABLE_CODES, SERVICE_METHODS, unavailable, withMindProvider, type PlatformAnswer, type PlatformProvider } from "../src/provider.ts";
 import * as vocabulary from "../src/generated/vocabulary.ts";
 import { fail, LOCAL_CAPABILITIES, localPlatform, memoryPersistence, noPlatform } from "../src/platform-local.ts";
 import { pageProviders, playerPlatform, playerRooms, type PlayerLink } from "../shell/platform.ts";
@@ -243,4 +243,41 @@ test("the page's providers: a relay URL becomes relay rooms, a non-provider is r
   // Another provider passes as it is.
   const portal: PlatformProvider = { host: "portal", capabilities: ["share"], handle: () => {} };
   expect(pageProviders({ platform: portal }, "publish").platform).toBe(portal);
+});
+
+test("a mind provider that throws fails its own call, and the rest of the batch is still handled", async () => {
+  const answers = new Map<number, PlatformAnswer>();
+  const answer = (request: number, result: PlatformAnswer) => void answers.set(request, result);
+  const seen: string[] = [];
+  const base: PlatformProvider = {
+    host: "test",
+    capabilities: ["store.get"],
+    handle(calls, done) {
+      for (const c of calls) {
+        seen.push(c.method);
+        done(c.request, { ok: true, data: null });
+      }
+    },
+  };
+  const provider = withMindProvider(base, {
+    name: "throws",
+    complete(req) {
+      if (req.prompt === "now") throw new Error("no key");
+      return Promise.reject(new Error("later"));
+    },
+  });
+  provider.handle(
+    [
+      { request: 1, method: "mind.complete", args: { prompt: "now" }, tick: 0 },
+      { request: 2, method: "mind.complete", args: { prompt: "then" }, tick: 0 },
+      { request: 3, method: "store.get", args: {}, tick: 0 },
+    ],
+    answer,
+  );
+  await new Promise((r) => setTimeout(r, 0));
+  expect(seen).toEqual(["store.get"]);
+  expect(answers.get(3)).toEqual({ ok: true, data: null });
+  for (const [request, message] of [[1, "no key"], [2, "later"]] as const) {
+    expect(answers.get(request)).toMatchObject({ ok: false, error: { code: "failed", message } });
+  }
 });
