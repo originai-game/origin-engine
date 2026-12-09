@@ -127,18 +127,21 @@ pub(crate) fn texture(
 
 /// The pending query (`Hooks::texture_pending`): whether [`texture`] would
 /// answer `Pending`, the transcode started if it had none, without copying
-/// a prepared texture or decoding an RGBA8 one.
+/// a prepared texture or decoding an RGBA8 one. A texture already handed
+/// to the transcoders is asked about by its key alone: the boot's cache
+/// fill keeps its record without the KTX2 bytes it handed over
+/// (og-runtime `prepare_textures`).
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn texture_pending(
     texture: &og_bundle::runtime::CookedTexture,
     formats: Option<&og_render::TextureFormats>,
 ) -> bool {
-    if decoded_at_once(texture) {
-        return false;
-    }
     let key = (texture.id.clone(), texture.prepared_key(formats));
     if TRANSCODING.with(|t| t.borrow().contains(&key)) {
         return true;
+    }
+    if decoded_at_once(texture) {
+        return false;
     }
     if UNTRANSCODED.with(|u| u.borrow().contains_key(&key))
         || TEXTURES.with(|t| t.borrow().contains_key(&key))
