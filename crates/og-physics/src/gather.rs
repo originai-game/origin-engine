@@ -46,9 +46,45 @@ pub(crate) struct Body {
     /// their own) whose `og.Parent` chain reaches this body, in entity-bits
     /// order, each placed relative to the body.
     pub children: Vec<Child>,
-    /// Bone-parent world frame, for converting a moved kinematic body
-    /// back to its authored local offset instead of overwriting it.
-    pub parent_frame: Option<Mat4>,
+    /// Under a parent or a bone: the frame its og.Transform is in, and that
+    /// transform's position and rotation (`position` and `quaternion` are
+    /// the world pose they make).
+    pub parent_frame: Option<Parented>,
+}
+
+/// A body's parent frame and its og.Transform in it, as gathered.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Parented {
+    pub frame: Mat4,
+    pub local: (Vec3, Quat),
+}
+
+impl Body {
+    /// The og.Transform that puts this body at the world pose `(p, q)`:
+    /// what physics writes back. `None` for a degenerate frame.
+    pub(crate) fn local_of(&self, p: Vec3, q: Quat) -> Option<(Vec3, Quat)> {
+        let Some(at) = self.parent_frame else {
+            return Some((p, q));
+        };
+        if at.frame.determinant().abs() <= 1e-12 {
+            return None;
+        }
+        let (_, rotation, _) = at.frame.to_scale_rotation_translation();
+        let lp = at.frame.inverse().transform_point3(p);
+        let lq = crate::unit(rotation.conjugate() * crate::unit(q));
+        (lp.is_finite() && lq.is_finite()).then_some((lp, lq))
+    }
+
+    /// Whether game code or a moved parent placed the body away from the
+    /// world pose `(p, q)` physics left it at. A parented body is compared
+    /// in its og.Transform's frame too, so the transform physics wrote for
+    /// `(p, q)`, which makes that pose only to a rounding, is not a move.
+    pub(crate) fn placed_elsewhere(&self, p: Vec3, q: Quat) -> bool {
+        (p != self.position || q != self.quaternion)
+            && self
+                .parent_frame
+                .is_none_or(|at| self.local_of(p, q) != Some(at.local))
+    }
 }
 
 /// A collider on a child entity, part of its ancestor body: its pose
@@ -471,15 +507,18 @@ pub(crate) fn gather<'w>(
             if let Some(frame) = frames.get(&b.entity.to_bits()) {
                 prefix *= *frame;
             }
-            let m = prefix
-                * Mat4::from_scale_rotation_translation(
-                    b.scale,
-                    crate::unit(b.quaternion),
-                    b.position,
-                );
-            (b.scale, b.quaternion, b.position) = m.to_scale_rotation_translation();
-            b.quaternion = crate::unit(b.quaternion);
-            b.parent_frame = Some(prefix);
+            let local = (b.position, b.quaternion);
+            // The frame's scale and rotation composed with the transform's,
+            // as [`Body::local_of`] takes them apart: the body's own rotation
+            // never changes its scale (a changed scale rebuilds the body).
+            let (scale, rotation, _) = prefix.to_scale_rotation_translation();
+            b.scale *= scale;
+            b.quaternion = crate::unit(rotation * crate::unit(b.quaternion));
+            b.position = prefix.transform_point3(b.position);
+            b.parent_frame = Some(Parented {
+                frame: prefix,
+                local,
+            });
         }
     }
     if any_parent {
@@ -792,24 +831,9 @@ pub(crate) fn write_back(
             for row in 0..n {
                 debug_assert_eq!(scene.bodies[k].entity, a.entities()[row]);
                 if let Some((p, q, v)) = out.moved[k] {
-                    let (p, q) = match scene.bodies[k].parent_frame {
-                        Some(frame) if frame.determinant().abs() > 1e-12 => {
-                            let local = frame.inverse()
-                                * Mat4::from_scale_rotation_translation(
-                                    scene.bodies[k].scale,
-                                    crate::unit(q),
-                                    p,
-                                );
-                            let (_, lq, lp) = local.to_scale_rotation_translation();
-                            if lp.is_finite() && lq.is_finite() {
-                                (lp, crate::unit(lq))
-                            } else {
-                                (position[row], quaternion[row])
-                            }
-                        }
-                        Some(_) => (position[row], quaternion[row]),
-                        None => (p, q),
-                    };
+                    let (p, q) = scene.bodies[k]
+                        .local_of(p, q)
+                        .unwrap_or((position[row], quaternion[row]));
                     position[row] = p;
                     quaternion[row] = q;
                     if let Some(v) = v {

@@ -429,6 +429,143 @@ fn ragdolls_activate_drive_tune_and_restore_in_both_profiles() {
     }
 }
 
+/// A restore to a save from before the first step, then a query before the
+/// next step (a camera's ray): the query builds the simulation with the
+/// ragdoll at its rig's rest, as no animation posed it yet. The first step
+/// must still start the bones at the animation's pose, as a fresh world's
+/// first step does, not sweep them there with a velocity.
+#[test]
+fn a_query_before_the_first_step_leaves_a_ragdoll_where_a_fresh_start_has_it() {
+    use og_core::List;
+    use og_core::glam::Quat;
+    for profile in [PROFILE_3D, PROFILE_2D] {
+        let make = || {
+            let (mut w, p) = world(
+                Physics {
+                    profile,
+                    gravity: Vec3::ZERO,
+                    ..Default::default()
+                },
+                41,
+            );
+            let e = w
+                .spawn((
+                    at(1.0, 0.0, 0.0),
+                    Ragdoll {
+                        bone_mask: List::from_slice(&[0]).unwrap(),
+                        drive_transform: false,
+                        ..Default::default()
+                    },
+                ))
+                .unwrap();
+            let bone = RagdollBone {
+                rest: (Vec3::ZERO, Quat::IDENTITY),
+                length: 1.0,
+                axis: Vec3::Y,
+                mass: 1.0,
+                shape: 2,
+                ..Default::default()
+            };
+            p.set_ragdoll_rig(
+                e,
+                RagdollRig {
+                    joints: Vec::new(),
+                    bones: vec![bone],
+                },
+            )
+            .unwrap();
+            (w, p, e)
+        };
+        // The animation's pose, away from the rig's rest.
+        let pose = vec![(
+            Vec3::new(1.3, -0.4, 0.0),
+            og_core::math::quat_from_axis_angle(Vec3::Z, 0.7),
+        )];
+        let (mut fresh, pf, ef) = make();
+        pf.set_ragdoll_targets(ef, pose.clone());
+        fresh.step().unwrap();
+
+        let (mut w, p, e) = make();
+        let save = w.snapshot();
+        w.step().unwrap();
+        w.restore(&save).unwrap();
+        p.query(&w).unwrap();
+        p.set_ragdoll_targets(e, pose);
+        w.step().unwrap();
+        // The simulation by entity, as a restart check reads it.
+        let form = |x: &og_ecs::World| {
+            let saved = x.edit_snapshot(&x.snapshot()).unwrap();
+            let bytes = saved.block("og.physics").unwrap().to_vec();
+            format!("{:?}", x.block_form("og.physics", &bytes).unwrap().unwrap())
+        };
+        assert_eq!(
+            form(&w),
+            form(&fresh),
+            "profile {profile}: the ragdoll's first step after a query starts at the animation's pose"
+        );
+    }
+}
+
+/// A restart: every body despawned and the level spawned again in one tick.
+/// The new level's first step is a fresh world's, to the bit: nothing of
+/// the old simulation (its arenas' order, its islands, its contacts) is in it.
+#[test]
+fn a_level_spawned_again_steps_as_a_fresh_worlds_does() {
+    for profile in [PROFILE_2D, PROFILE_3D] {
+        let level = |w: &mut og_ecs::World| -> Vec<og_ecs::Entity> {
+            let mut out = vec![floor(w)];
+            for i in 0..6 {
+                out.push(spawn_body(
+                    w,
+                    at(i as f32 * 1.5 - 4.0, 0.55 + (i % 2) as f32 * 0.3, 0.0),
+                    RigidBody::dynamic(),
+                    Collider::cuboid(Vec3::new(1.0, 1.1, 1.0)),
+                ));
+            }
+            out
+        };
+        let settings = Physics {
+            profile,
+            ..Default::default()
+        };
+        let (mut fresh, _) = world(settings, 3);
+        let first = level(&mut fresh);
+        run(&mut fresh, 2);
+
+        let (mut w, _) = world(settings, 3);
+        let mut old = level(&mut w);
+        // The old game ran on and left more behind than it started with.
+        old.push(spawn_body(
+            &mut w,
+            at(2.0, 6.0, 0.0),
+            RigidBody::dynamic(),
+            Collider::cuboid(Vec3::splat(0.5)),
+        ));
+        run(&mut w, 40);
+        for e in old {
+            w.despawn(e).unwrap();
+        }
+        let again = level(&mut w);
+        run(&mut w, 2);
+        for (a, b) in first.iter().zip(&again) {
+            let (ta, tb) = (transform(&fresh, *a), transform(&w, *b));
+            assert_eq!(
+                (
+                    ta.position.to_array().map(f32::to_bits),
+                    ta.quaternion.to_array().map(f32::to_bits)
+                ),
+                (
+                    tb.position.to_array().map(f32::to_bits),
+                    tb.quaternion.to_array().map(f32::to_bits)
+                ),
+                "profile {profile}: a body of the level spawned again: {:?}, a fresh world's {:?}",
+                tb.position,
+                ta.position
+            );
+        }
+    }
+}
+
 #[test]
 fn pixel_edits_keep_holes_and_replay_across_chunk_boundaries() {
     use og_physics::destruction::terrain2d::{BEDROCK, PixelTerrain, collider::chunk_polyline};

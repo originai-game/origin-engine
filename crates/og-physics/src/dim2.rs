@@ -156,6 +156,54 @@ pub(crate) fn from_heightfield(f: &crate::HeightfieldDesc, s: Vec3) -> Result<rp
     Ok(rp::SharedShape::new(field))
 }
 
+/// Where a ray (in the height field's frame) first meets the field within
+/// `max`: every cell the ray passes over, grown by a hair, is tested, each
+/// segment with a hair of slack at its ends, so a ray through a sample
+/// point the segments share hits one of them (parry's walk picks one cell
+/// by rounding and tests it exactly).
+pub(crate) fn field_ray(
+    f: &rp::HeightField,
+    ray: &rp::Ray,
+    max: f32,
+) -> Option<rp::RayIntersection> {
+    const CELL: f32 = 1e-3;
+    const END: f32 = 1e-4;
+    let (t0, t1) = f.root_aabb().clip_ray_parameters(ray)?;
+    let t1 = t1.min(max);
+    if t0 > t1 || f.num_cells() == 0 {
+        return None;
+    }
+    let grid = |t: f32| (ray.point_at(t).x - f.start_x()) / f.cell_width();
+    let (a, b) = (grid(t0), grid(t1));
+    let at = |g: f32| (g.floor().max(0.0) as usize).min(f.num_cells() - 1);
+    let mut cells: Vec<usize> = (at(a.min(b) - CELL)..=at(a.max(b) + CELL)).collect();
+    if b < a {
+        cells.reverse();
+    }
+    let mut best: Option<rp::RayIntersection> = None;
+    for i in cells {
+        let Some(seg) = f.segment_at(i) else {
+            continue;
+        };
+        let d = seg.b - seg.a;
+        let det = ray.dir.perp_dot(d);
+        if det == 0.0 {
+            continue;
+        }
+        let o = seg.a - ray.origin;
+        let toi = o.perp_dot(d) / det;
+        let along = o.perp_dot(ray.dir) / det;
+        let limit = best.map_or(t1, |b| b.time_of_impact);
+        if !(-END..=1.0 + END).contains(&along) || !(0.0..=limit).contains(&toi) {
+            continue;
+        }
+        let n = rp::Vector::new(-d.y, d.x).normalize();
+        let n = if n.dot(ray.dir) > 0.0 { -n } else { n };
+        best = Some(rp::RayIntersection::new(toi, n, rp::FeatureId::Face(0)));
+    }
+    best
+}
+
 pub(crate) fn field_chunk(_f: &crate::HeightfieldDesc, _s: Vec3, _k: u32) -> rp::SharedShape {
     unreachable!("2D height fields are not chunked")
 }

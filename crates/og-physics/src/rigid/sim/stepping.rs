@@ -729,7 +729,7 @@ type ControllerPath = (rp::RigidBodyHandle, rp::Pose, rp::Pose);
 pub(crate) fn controller_teleported(sim: &Sim, b: &Body) -> bool {
     sim.bodies
         .get(&b.entity.to_bits())
-        .is_none_or(|t| t.position != b.position || t.quaternion != b.quaternion)
+        .is_none_or(|t| b.placed_elsewhere(t.position, t.quaternion))
 }
 
 /// The pre-step controller phase: sync has finished; every controller sees

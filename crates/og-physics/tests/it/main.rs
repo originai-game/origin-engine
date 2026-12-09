@@ -6,10 +6,16 @@ mod breaks_and_hooks;
 mod buoyancy;
 #[path = "../edits.rs"]
 mod edits;
+#[path = "../fluid_hold.rs"]
+mod fluid_hold;
 #[path = "../garment.rs"]
 mod garment;
+#[path = "../heightfield_rays.rs"]
+mod heightfield_rays;
 #[path = "../lanes.rs"]
 mod lanes;
+#[path = "../parented.rs"]
+mod parented;
 #[path = "../pile.rs"]
 mod pile;
 #[path = "../saves.rs"]

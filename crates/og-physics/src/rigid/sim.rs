@@ -292,6 +292,29 @@ pub(crate) struct Sim {
 }
 
 impl Sim {
+    /// Whether this simulation holds an entity and none of them is alive:
+    /// everything it simulated was despawned (a restart), so what it keeps
+    /// (its arenas' order, islands, contacts) belongs to no live world.
+    pub(crate) fn outlived(&self, alive: &dyn Fn(u64) -> bool) -> bool {
+        let mut held = self
+            .bodies
+            .keys()
+            .chain(self.statics.keys())
+            .chain(self.joints.keys())
+            .chain(self.vehicles.keys())
+            .chain(self.ropes.keys())
+            .chain(self.cloths.keys())
+            .chain(self.fluids.keys())
+            .chain(self.surfaces.keys())
+            .chain(self.lines.keys())
+            .chain(self.ragdolls.keys())
+            .chain(self.fluids3.keys())
+            .chain(self.ext.softs.keys())
+            .chain(self.ext.garments.keys())
+            .peekable();
+        held.peek().is_some() && !held.any(|&e| alive(e))
+    }
+
     /// Point solvers run after the rigid readback. Publish their impulses
     /// too, otherwise the next ECS sync would overwrite the new velocities.
     pub(crate) fn read_point_reactions(&mut self, scene: &Scene, out: &mut StepOut) {

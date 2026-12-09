@@ -296,6 +296,9 @@ impl<'a> Near<'a> {
     }
 }
 
+/// How far before a surface it would cross a swept point stops.
+const SWEEP_SKIN: f32 = 1e-4;
+
 /// Winding of a closed 2D polyline in its own plane, independent of edge
 /// insertion order; open polylines remain two-sided surfaces.
 fn polyline_inside(shape: &dyn rp::Shape, pose: &rp::Pose, p: Vec3) -> bool {
@@ -437,6 +440,31 @@ impl Solids for Near<'_> {
                 .lock()
                 .expect("reaction lock")
                 .extend(scratch.reactions);
+        }
+    }
+    fn sweep_points(&self, from: &[Vec3], to: &mut [Vec3]) {
+        let w = self.world.world;
+        let solid =
+            |_: rp::ColliderHandle, c: &rp::Collider| c.collision_groups().memberships.bits() != 0;
+        let pipeline = w.broad_phase.as_query_pipeline(
+            w.narrow_phase.query_dispatcher(),
+            &w.bodies,
+            &w.colliders,
+            rp::QueryFilter::default()
+                .exclude_sensors()
+                .predicate(&solid),
+        );
+        for (a, b) in from.iter().zip(to.iter_mut()) {
+            let (a, d) = (flat(*a), flat(*b) - flat(*a));
+            let len = d.length();
+            if len <= 1e-6 || !len.is_finite() {
+                continue;
+            }
+            let dir = d / len;
+            // Hollow, so a surface is crossed from either side.
+            if let Some((_, toi)) = pipeline.cast_ray(&rp::Ray::new(v(a), v(dir)), len, false) {
+                *b = a + dir * (toi - SWEEP_SKIN).max(0.0);
+            }
         }
     }
     fn push_out(&self, p: Vec3, radius: f32) -> Option<(Vec3, Vec3)> {

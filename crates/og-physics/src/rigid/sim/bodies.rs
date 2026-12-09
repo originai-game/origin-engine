@@ -198,7 +198,7 @@ fn plan(
             let patch_own_collider = t.collider != b.collider;
             let kind = b.body.kind;
             let mut position = None;
-            if t.position != b.position || t.quaternion != b.quaternion {
+            if b.placed_elsewhere(t.position, t.quaternion) {
                 // Game code moved it (a kinematic body moving by its
                 // velocity is where physics wrote it). Teleports, including
                 // controllers, never become swept kinematic targets.

@@ -66,6 +66,11 @@ pub(crate) trait Solids: Sync {
         }
     }
     fn push_out(&self, p: Vec3, radius: f32) -> Option<(Vec3, Vec3)>;
+    /// Each point that moved from `from[i]` to `to[i]` across a solid's
+    /// surface stops just before it, on the side it came from: a surface
+    /// with no inside (a polyline, a 2D outline) holds a point that moves
+    /// through it in one step as a solid's inside does.
+    fn sweep_points(&self, _from: &[Vec3], _to: &mut [Vec3]) {}
 }
 
 /// Applies buoyant lift and deterministic exponential water drag to one XPBD point.

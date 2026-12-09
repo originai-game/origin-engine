@@ -121,6 +121,7 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
         shared
             .ragdoll_targets
             .retain(|&e, _| ctx.is_alive(Entity::from_bits(e)));
+        crate::forget_outlived(&mut shared, &|e| ctx.is_alive(Entity::from_bits(e)));
         // A world with nothing to simulate, and no simulation yet, builds
         // none: a game without physics never runs rapier. Its first body
         // builds the simulation as any first step does.

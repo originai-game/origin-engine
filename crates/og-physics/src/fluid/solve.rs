@@ -549,6 +549,11 @@ pub(crate) fn step<V: Point>(
             let mut radii: Vec<f32> = (0..len)
                 .map(|k| contact_radius(bodies[owner[at + k]].rule.radius))
                 .collect();
+            let from: Vec<Vec3> = previous[at..at + len]
+                .iter()
+                .map(|p| p.world(depth))
+                .collect();
+            solids.sweep_points(&from, &mut world_p);
             solids.collide_points_batch(
                 &mut world_p,
                 &mut world_v,

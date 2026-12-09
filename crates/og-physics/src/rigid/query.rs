@@ -109,6 +109,15 @@ impl PhysicsQuery {
         query_sim!(self, |q| q.overlap_point(desc))
     }
 
+    /// Moves each `(entity bits, point)` to the centre of the world bounds of
+    /// that entity's colliders; one with no collider keeps its point.
+    pub fn collider_centres(&self, points: &mut [(u64, Vec3)]) -> Result<()> {
+        query_sim!(self, |q| {
+            q.collider_centres(points);
+            Ok(())
+        })
+    }
+
     /// Surface material tag (`og.Collider.surfaceTag`) of `entity`'s collider, or 0.
     pub fn surface_tag(&self, entity: Entity) -> u32 {
         query_sim!(self, |q| Ok::<u32, Error>(q.surface_tag_of_entity(entity))).unwrap_or(0)

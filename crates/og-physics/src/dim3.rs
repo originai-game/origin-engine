@@ -183,6 +183,114 @@ fn field_rect(
     rp::SharedShape::new(field)
 }
 
+/// Where a ray (in the height field's frame) first meets the field within
+/// `max`: every cell whose rectangle, grown by a hair, the ray passes over
+/// is tested, each triangle with a hair of slack at its edges, so a ray
+/// through a sample point or along an edge the triangles share hits one
+/// of them (parry's walk picks one cell by rounding and tests it exactly).
+pub(crate) fn field_ray(
+    f: &rp::HeightField,
+    ray: &rp::Ray,
+    max: f32,
+) -> Option<rp::RayIntersection> {
+    // A cell's share of slack round its rectangle, and a triangle's round
+    // its edges (barycentric).
+    const CELL: f32 = 1e-3;
+    const EDGE: f32 = 1e-4;
+    let (t0, t1) = f.root_aabb().clip_ray_parameters(ray)?;
+    let t1 = t1.min(max);
+    if t0 > t1 {
+        return None;
+    }
+    let (w, h) = (f.cell_width(), f.cell_height());
+    let (x0, z0) = (f.x_at(0), f.z_at(0));
+    let grid = |t: f32| {
+        let p = ray.point_at(t);
+        ((p.x - x0) / w, (p.z - z0) / h)
+    };
+    let ((ax, az), (bx, bz)) = (grid(t0), grid(t1));
+    let cells = |lo: f32, hi: f32, n: usize| {
+        let at = |g: f32| (g.floor().max(0.0) as usize).min(n - 1);
+        at(lo - CELL)..=at(hi + CELL)
+    };
+    let mut columns: Vec<usize> = cells(ax.min(bx), ax.max(bx), f.ncols()).collect();
+    if bx < ax {
+        columns.reverse();
+    }
+    let mut best: Option<rp::RayIntersection> = None;
+    for j in columns {
+        // The path's rows over column j, grown by the slack.
+        let (lo, hi) = if (bx - ax).abs() <= f32::EPSILON {
+            (az.min(bz), az.max(bz))
+        } else {
+            let s = |x: f32| ((x - ax) / (bx - ax)).clamp(0.0, 1.0);
+            let (za, zb) = (
+                az + (bz - az) * s(j as f32 - CELL),
+                az + (bz - az) * s(j as f32 + 1.0 + CELL),
+            );
+            (za.min(zb), za.max(zb))
+        };
+        let mut rows: Vec<usize> = cells(lo, hi, f.nrows()).collect();
+        if bz < az {
+            rows.reverse();
+        }
+        for i in rows {
+            let (l, r) = f.triangles_at(i, j);
+            for tri in [l, r].into_iter().flatten() {
+                let limit = best.map_or(t1, |b| b.time_of_impact);
+                if let Some(hit) = triangle_ray(&tri, ray, limit, EDGE) {
+                    best = Some(hit);
+                }
+            }
+        }
+        // A later column's triangles lie past this one's far edge.
+        if let Some(b) = best
+            && ray.dir.x != 0.0
+        {
+            let edge = if bx < ax {
+                j as f32 + CELL
+            } else {
+                j as f32 + 1.0 - CELL
+            };
+            if b.time_of_impact <= (x0 + edge * w - ray.origin.x) / ray.dir.x {
+                break;
+            }
+        }
+    }
+    best
+}
+
+/// Where `ray` meets `t` within `limit`, its barycentric coordinates let
+/// `slack` past the edges; the normal faces the ray.
+fn triangle_ray(
+    t: &rp::Triangle,
+    ray: &rp::Ray,
+    limit: f32,
+    slack: f32,
+) -> Option<rp::RayIntersection> {
+    let (e1, e2) = (t.b - t.a, t.c - t.a);
+    let p = ray.dir.cross(e2);
+    let det = e1.dot(p);
+    if det == 0.0 {
+        return None;
+    }
+    let inv = 1.0 / det;
+    let s = ray.origin - t.a;
+    let u = s.dot(p) * inv;
+    let q = s.cross(e1);
+    let v = ray.dir.dot(q) * inv;
+    if u < -slack || v < -slack || u + v > 1.0 + slack {
+        return None;
+    }
+    let toi = e2.dot(q) * inv;
+    if !(0.0..=limit).contains(&toi) {
+        return None;
+    }
+    let n = e1.cross(e2).normalize();
+    let n = if n.dot(ray.dir) > 0.0 { -n } else { n };
+    Some(rp::RayIntersection::new(toi, n, rp::FeatureId::Face(0)))
+}
+
 /// The terrain's cliff stamps (triangles in the field's local space), scaled,
 /// as a pure triangle mesh; `None` when the field carries no stamps.
 pub(crate) fn field_stamps(f: &crate::HeightfieldDesc, s: Vec3) -> Result<Option<rp::SharedShape>> {

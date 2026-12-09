@@ -374,7 +374,14 @@ pub(crate) fn ragdolls(
                 if rb.is_dynamic() {
                     rb.set_body_type(rp::RigidBodyType::KinematicPositionBased, true);
                 }
-                rb.set_next_kinematic_position(pose(target[i].0, target[i].1));
+                let at = pose(target[i].0, target[i].1);
+                // Before its first step (built by a query's dt=0 sync, at the
+                // targets it had then) a bone starts at this step's targets,
+                // as one built in this step does: no sweep from a stale pose.
+                if !state.stepped && dt > 0.0 {
+                    rb.set_position(at, true);
+                }
+                rb.set_next_kinematic_position(at);
             }
         }
         for &(i, h) in &state.motors {

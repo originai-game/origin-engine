@@ -185,8 +185,12 @@ impl PhysicsSystem {
         }
         let (shared, ids) = (self.shared.clone(), self.ids.clone());
         let run = move |ctx: &mut SystemContext<'_>| {
-            if has_sim(&lock(&shared)) {
-                return Ok(());
+            {
+                let mut shared = lock(&shared);
+                forget_outlived(&mut shared, &|e| ctx.is_alive(Entity::from_bits(e)));
+                if has_sim(&shared) {
+                    return Ok(());
+                }
             }
             let settings = *ctx.resource::<Physics>()?;
             let scene = ctx.with_parent_frames(|frames| {
@@ -666,6 +670,7 @@ impl PhysicsSystem {
             )
         })??;
         let mut shared = lock(&self.shared);
+        forget_outlived(&mut shared, &|e| world.is_alive(Entity::from_bits(e)));
         if has_sim(&shared) {
             sync_sim_queries(&scene, &mut shared)?;
         } else {
@@ -688,6 +693,29 @@ fn sync_sim_queries(scene: &Scene, shared: &mut Shared) -> Result<()> {
         }
         Ok(())
     })
+}
+
+/// Drops a simulation everything of which was despawned (a restart): the
+/// next is built as a fresh world's is, so the restarted world's first step
+/// is a fresh start's to the bit.
+pub(crate) fn forget_outlived(shared: &mut Shared, alive: &dyn Fn(u64) -> bool) {
+    #[cfg(feature = "dim3")]
+    if shared
+        .sim3
+        .as_deref()
+        .is_some_and(|s| lock(s).outlived(alive))
+    {
+        shared.sim3 = None;
+        shared.restored = None;
+    }
+    #[cfg(feature = "dim2")]
+    if shared
+        .sim2
+        .as_deref()
+        .is_some_and(|s| lock(s).outlived(alive))
+    {
+        shared.sim2 = None;
+    }
 }
 
 fn has_sim(shared: &Shared) -> bool {
