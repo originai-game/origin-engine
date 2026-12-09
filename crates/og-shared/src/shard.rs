@@ -931,8 +931,9 @@ impl Shard {
     /// A proposal to a shard that simulates: a first place or an allowed
     /// teleport is where the avatar stands from now on; any other hands its
     /// input on and leaves its state to be judged as a prediction when the
-    /// tick has moved the avatar. A place outside the bounds, or other
-    /// field bytes than the hello named, is not taken.
+    /// tick has moved the avatar. Other field bytes than the hello named
+    /// are not taken; nor is a first place or a teleport outside the bounds,
+    /// while a prediction outside them is one the tick corrects.
     fn simulate(&mut self, session: u64, p: &Propose) {
         let cs = self.config.cell_size;
         let tick = self.tick;
@@ -945,13 +946,17 @@ impl Shard {
         let rules = self.config.rules(a.kind);
         let s = p.state;
         let pos = s.position(cs);
-        let fits =
-            (0..3).all(|i| (bmin[i]..=bmax[i]).contains(&pos[i])) && s.fields_len == a.fields_len;
-        if !fits {
+        let inside = (0..3).all(|i| (bmin[i]..=bmax[i]).contains(&pos[i]));
+        if s.fields_len != a.fields_len {
             self.stats.rejected += 1;
             return;
         }
         let Some(prev) = a.state else {
+            // A first place outside the world is no place.
+            if !inside {
+                self.stats.rejected += 1;
+                return;
+            }
             a.jumps += 1;
             a.fields_at = tick + 1;
             a.state = Some(s);
@@ -966,7 +971,7 @@ impl Shard {
             quat_packed: s.quat_packed,
             ..Motion::of(&prev).with_fields_of(&s)
         });
-        if p.teleport && policy == TeleportPolicy::Any {
+        if p.teleport && policy == TeleportPolicy::Any && inside {
             a.jumps += 1;
             a.state = Some(s);
             a.predicted = None;
@@ -979,8 +984,13 @@ impl Shard {
             .find(|(tag, _)| *tag == SECTION_INPUT)
             .and_then(|(_, b)| Input::from_bytes(b));
         if let Some(input) = input {
-            sim.on_input(session, input, pos[1]);
+            // A prediction outside the world still says what its player
+            // wants; the height it claims there is not one to stand at.
+            let height = if inside { pos[1] } else { prev.position(cs)[1] };
+            sim.on_input(session, input, height);
         }
+        // Wherever it says it is, the tick holds it against where it is
+        // (`simulate_tick`): a prediction outside the world is corrected.
         a.predicted = Some((p.seq, s));
     }
 
@@ -2075,9 +2085,27 @@ mod tests {
             vec![(sid, [5.5, 0.0, 0.0])]
         );
         assert_eq!((shard.stats.rejected, shard.stats.corrections), (1, 1));
-        // A place outside the world is no place: the avatar stays.
-        propose_input(&mut shard, sid, 23, [0.0, 20_000.0, 0.0], None);
-        assert_eq!(shard.stats.rejected, 2);
+        // It stops; then it says it stands outside the world. That is no
+        // place: the avatar stays, and its client hears where it is.
+        propose_input(&mut shard, sid, 23, [5.5, 0.0, 0.0], Some(Input::default()));
+        for _ in 0..5 {
+            shard.step();
+        }
+        assert!(corrections(&mut shard, sid, 100.0).is_empty());
+        propose_input(
+            &mut shard,
+            sid,
+            24,
+            [0.0, 20_000.0, 0.0],
+            Some(Input::default()),
+        );
+        shard.step();
+        let told = corrections(&mut shard, sid, 100.0);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0].0, 24);
+        assert!((told[0].1[0] - 5.5).abs() < 0.002, "{told:?}");
+        assert!(told[0].1[1].abs() < 0.002, "{told:?}");
+        assert_eq!((shard.stats.rejected, shard.stats.corrections), (2, 2));
         // Lost, it stands still while it lingers; gone, it is nowhere.
         shard.disconnect(sid);
         shard.step();
