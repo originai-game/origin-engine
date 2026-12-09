@@ -1016,6 +1016,7 @@ impl Shard {
         let tick = self.tick;
         let hz = self.config.tick_hz as f32;
         let correct_every = (self.config.tick_hz / 4).max(1);
+        let (bmin, bmax) = (self.config.bounds_min, self.config.bounds_max);
         for (sid, a) in self.avatars.iter_mut() {
             let (Some(prev), Some(pose)) = (a.state, sim.pose(*sid)) else {
                 continue;
@@ -1029,8 +1030,17 @@ impl Shard {
             let Some((seq, predicted)) = a.predicted.take() else {
                 continue;
             };
-            let off = dist2(predicted.position(cs), pose.position).sqrt() as f32;
-            if off <= self.config.rules(a.kind).max_speed * 2.0 / hz + 0.05 {
+            // No one to correct: a session held for its client to come back
+            // takes its place from the welcome that resumes it.
+            if !self.viewers.get(sid).is_some_and(|v| v.connected) {
+                continue;
+            }
+            // Outside the world is off however near: the simulator holds
+            // the avatar inside, and a client that stopped there would stay.
+            let at = predicted.position(cs);
+            let inside = (0..3).all(|i| (bmin[i]..=bmax[i]).contains(&at[i]));
+            let off = dist2(at, pose.position).sqrt() as f32;
+            if inside && off <= self.config.rules(a.kind).max_speed * 2.0 / hz + 0.05 {
                 continue;
             }
             self.stats.rejected += 1;
@@ -2120,7 +2130,80 @@ mod tests {
         );
         shard.receive(sid, &ClientMsg::Leave.to_bytes()).unwrap();
         shard.step();
-        assert!(shard.rewind_positions(shard.tick).is_empty());
+        assert!(shard.rewind_positions("w", shard.tick).is_empty());
+    }
+
+    #[test]
+    fn a_simulating_server_corrects_a_stop_just_past_the_edge_and_keeps_its_worlds_apart() {
+        let cfg = Config {
+            cell_size: 100.0,
+            authority: Authority::Simulate,
+            bounds_min: [-10.0; 3],
+            bounds_max: [10.0; 3],
+            kinds: vec![(0, crate::config::KindRules { max_speed: 10.0 })],
+            ..Config::default()
+        };
+        let mut shard = Shard::new(cfg, 7);
+        let join = |shard: &mut Shard, world: &str, player: &str| {
+            let hello = Hello {
+                authority: Authority::Simulate,
+                ..make_hello(world)
+            };
+            let claims = Claims {
+                player: player.into(),
+                ..Claims::default()
+            };
+            let sid = shard.hello(&hello, claims).unwrap();
+            shard.take_out(sid);
+            sid
+        };
+        let (alice, bob) = (join(&mut shard, "w", "alice"), join(&mut shard, "v", "bob"));
+        propose_input(&mut shard, alice, 1, [9.5, 0.0, 0.0], None);
+        propose_input(&mut shard, bob, 1, [-3.0, 0.0, 0.0], None);
+        // She walks out past the edge and stops 0.4 m beyond it: nearer the
+        // avatar the server holds at the edge than a prediction may stray,
+        // and still no place, so she hears where she is.
+        let walk = Input {
+            move_x: 10.0,
+            ..Input::default()
+        };
+        propose_input(&mut shard, alice, 2, [9.99, 0.0, 0.0], Some(walk));
+        shard.step();
+        assert!(corrections(&mut shard, alice, 100.0).is_empty());
+        propose_input(
+            &mut shard,
+            alice,
+            3,
+            [10.4, 0.0, 0.0],
+            Some(Input::default()),
+        );
+        shard.step();
+        let told = corrections(&mut shard, alice, 100.0);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0].0, 3);
+        assert!((told[0].1[0] - 10.0).abs() < 0.002, "{told:?}");
+        // Each world's avatars are its own.
+        let who = |shard: &Shard, world: &str| -> Vec<u64> {
+            let there = shard.rewind_positions(world, shard.tick);
+            there.into_iter().map(|(session, _)| session).collect()
+        };
+        assert_eq!(who(&shard, "w"), vec![alice]);
+        assert_eq!(who(&shard, "v"), vec![bob]);
+        assert!(who(&shard, "none").is_empty());
+        // Lost, she is told nothing while her session waits for her.
+        shard.disconnect(alice);
+        let (rejected, sent) = (shard.stats.rejected, shard.stats.corrections);
+        shard.avatars.get_mut(&alice).unwrap().predicted = Some((
+            9,
+            AvatarState::from_world(100.0, [50.0, 0.0, 0.0], [0.0; 3], 0.0),
+        ));
+        for _ in 0..6 {
+            shard.step();
+        }
+        assert_eq!(
+            (shard.stats.rejected, shard.stats.corrections),
+            (rejected, sent)
+        );
     }
 
     #[test]

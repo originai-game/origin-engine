@@ -3,9 +3,13 @@
 //!    `ServerMsg::decode`, or `Shard::receive`.
 //! 2. Authoritative `Shard` enforces world bounds and speed limits (with teleport disabled),
 //!    never accepting out-of-bounds or speed-hack proposals.
+//! 3. A simulating `Shard` holds every avatar inside the world whatever its client
+//!    proposes and asks for, and goes no faster than its kind.
 
 use og_shared::config::{Config, KindRules, TeleportPolicy};
-use og_shared::protocol::{Authority, AvatarState, ClientMsg, Hello, Propose, ServerMsg};
+use og_shared::protocol::{
+    Authority, AvatarState, ClientMsg, Hello, Input, Propose, SECTION_INPUT, ServerMsg,
+};
 use og_shared::shard::{Claims, Shard};
 use proptest::prelude::*;
 
@@ -29,13 +33,17 @@ fn test_config() -> Config {
 }
 
 fn join_session(shard: &mut Shard, player: &str) -> u64 {
+    join_as(shard, player, Authority::Validate)
+}
+
+fn join_as(shard: &mut Shard, player: &str, authority: Authority) -> u64 {
     let hello = Hello {
         engine_build: og_core::build_identity::sim_abi().to_string(),
         token: String::new(),
         world: "main".into(),
         shape: 0,
         fields_len: 0,
-        authority: Authority::Validate,
+        authority,
         send_hz: 20,
         kind: 0,
         resume: None,
@@ -140,5 +148,62 @@ proptest! {
         shard.disconnect(sid);
         shard.step();
         prop_assert_eq!(shard.connected(), 0);
+    }
+
+    #[test]
+    fn a_simulating_shard_holds_every_avatar_inside_its_world_at_its_kinds_speed(
+        seed in any::<u64>(),
+        moves in prop::collection::vec(
+            (
+                (-2000.0f64..2000.0, -200.0f64..200.0, -2000.0f64..2000.0),
+                (-1.0e6f32..1.0e6, -1.0e6f32..1.0e6),
+                any::<bool>(),
+            ),
+            1..40,
+        ),
+    ) {
+        let cfg = Config {
+            authority: Authority::Simulate,
+            ..test_config()
+        };
+        let mut shard = Shard::new(cfg.clone(), seed);
+        let sid = join_as(&mut shard, "runner", Authority::Simulate);
+        let propose = |shard: &mut Shard, seq: u32, at: [f64; 3], input: Option<Input>, teleport| {
+            let msg = ClientMsg::Propose(Propose {
+                seq,
+                base: 0,
+                ack_tick: 0,
+                ack_bits: 0,
+                teleport,
+                state: AvatarState::from_world(cfg.cell_size, at, [0.0; 3], 0.0),
+                sections: input
+                    .map(|i| (SECTION_INPUT, i.to_bytes().to_vec()))
+                    .into_iter()
+                    .collect(),
+            });
+            let _ = shard.receive(sid, &msg.to_bytes());
+        };
+        propose(&mut shard, 1, [490.0, 0.0, 490.0], None, false);
+        shard.step();
+        let mut was = [490.0, 0.0, 490.0];
+        // Two ticks of its kind's 20 m/s at 20 Hz, and what a cell's
+        // quantum rounds.
+        let reach = 20.0 / 20.0 + 0.01;
+        for (seq, ((x, y, z), (move_x, move_z), teleport)) in (2u32..).zip(moves) {
+            let input = Input { move_x, move_z, ..Input::default() };
+            propose(&mut shard, seq, [x, y, z], Some(input), teleport);
+            shard.step();
+            let there = shard.rewind_positions("main", shard.tick);
+            prop_assert_eq!(there.len(), 1);
+            let at = there[0].1;
+            for k in 0..3 {
+                prop_assert!(
+                    at[k] >= cfg.bounds_min[k] && at[k] <= cfg.bounds_max[k],
+                    "outside the world: {at:?}"
+                );
+                prop_assert!((at[k] - was[k]).abs() <= reach, "{was:?} to {at:?}");
+            }
+            was = at;
+        }
     }
 }
