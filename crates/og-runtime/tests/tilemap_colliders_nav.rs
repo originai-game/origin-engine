@@ -374,3 +374,62 @@ fn nav_grid_from_tilemap_reflects_live_edits_and_custom_polygons() {
 
     assert!(og_engine_destroy(engine));
 }
+
+/// og.PixelTerrain's chunk colliders are its children, as a piece's
+/// colliders are the piece's: a ray down onto the ground names one of them,
+/// at the ground's top in the world.
+#[test]
+fn pixel_terrain_chunk_colliders_are_children_of_their_terrain() {
+    set_hooks(Rc::new(Files));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&encode(json!({ "seed": 1 }))));
+    let engine =
+        og_engine_create(game, &encode(json!({ "project": { "profile": "2d" } }))).unwrap();
+    let terrain = og_world_spawn(engine, None).unwrap() as f64;
+    og_world_insert(
+        engine,
+        terrain,
+        "og.Transform".into(),
+        Some(&encode(
+            json!({ "position": { "x": 10.0, "y": -4.0, "z": 0.0 } }),
+        )),
+    )
+    .unwrap();
+    og_world_insert(
+        engine,
+        terrain,
+        "og.PixelTerrain".into(),
+        Some(&encode(json!({
+            "width": 32, "height": 16, "cellSize": 0.25, "chunk": 8, "ground": 0.5
+        }))),
+    )
+    .unwrap();
+    assert!(og_engine_advance(engine, 2).ok);
+    let children = og_world_children(engine, terrain);
+    // 4 blocks across, the lower of 2 rows of blocks solid.
+    assert_eq!(
+        children.len(),
+        4,
+        "a collider per solid block, each a child"
+    );
+    let hit = og_runtime::og_physics_raycast(
+        engine,
+        Some(&encode(json!({
+            "origin": { "x": 13.0, "y": 5.0, "z": 0.0 },
+            "direction": { "x": 0.0, "y": -1.0, "z": 0.0 },
+            "maxDistance": 100.0
+        }))),
+    )
+    .unwrap()
+    .expect("the ray hits the ground");
+    assert!(
+        children.contains(&hit.entity),
+        "the hit names a chunk of the terrain"
+    );
+    assert!(
+        (hit.point.y - -2.0).abs() < 1e-3,
+        "the ground's top: {:?}",
+        hit.point
+    );
+    let _ = og_engine_destroy(engine);
+}

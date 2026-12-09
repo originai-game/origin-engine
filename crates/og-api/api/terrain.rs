@@ -231,7 +231,7 @@ pub struct TerrainSample {
     pub inside: bool,
     /// Whether the point is over one of its holes: nothing collides there, and `height` is the surface the hole was cut from.
     pub hole: bool,
-    /// The dominant material layer index at this point from the control map (0 when the terrain has no control map).
+    /// The dominant material layer index at this point: the control map's heaviest channel as the terrain's paint stands now (cooked, edited or restored), whether or not anything has decoded its field yet; without a control map, the layer whose slope and altitude bands weigh most.
     pub layer: u32,
 }
 
@@ -497,7 +497,7 @@ pub fn load(
 ) -> Result<TerrainInfo> {
 }
 
-/// Create a procedural terrain at run time from height, control and hole TypedArrays, ready for og.Terrain, og.Collider (shape heightfield), og.GroundCover, og.terrain.sample, edit and stamp.
+/// Create a procedural terrain at run time from height, control and hole TypedArrays, ready for og.Terrain, og.Collider (shape heightfield), og.GroundCover, og.terrain.sample, edit and stamp. Free it with og.terrain.destroy.
 #[og::aliases("runtime terrain, terrain at run time, heightfield from arrays, create heightfield")]
 #[og::returns(
     "Refused for invalid dimensions, mismatched array lengths, non-finite heights or more than 16 layers."
@@ -621,7 +621,7 @@ pub fn setHoles(
 ) -> Result<TerrainEdit> {
 }
 
-/// Free a terrain made with og.terrain.create: its heights, its height-field collider geometry, the renderer's terrain and its edits in the log. Its handle then names nothing and is never given to another terrain. An edit names a created terrain by its place among the terrains the session loaded and created, so a session that restores a save loads and creates its terrains in the order the saved one did. Call it between ticks (GameDesc.start, a command), after despawning what draws or collides with it.
+/// Free a terrain made with og.terrain.create: its heights, its height-field collider geometry, the renderer's terrain and its edits in the log. Its handle then names nothing and is never given to another terrain: restoring a snapshot taken before the free does not bring it back, and an og.Terrain that names it then draws nothing. An edit names a created terrain by its place among the terrains the session loaded and created, so a session that restores a save loads and creates its terrains in the order the saved one did. Call it between ticks (GameDesc.start, a command), after despawning what draws or collides with it.
 #[og::aliases("unload terrain, free terrain, delete terrain, streaming chunk out")]
 #[og::returns(
     "Refused for an unknown terrain, a cooked one (it goes with its bundle: og.load.release), inside a system, or while a record still names it or its geometry (the refusal names the record)."
@@ -634,7 +634,7 @@ pub fn destroy(
 ) -> Result<Void> {
 }
 
-/// Make an instance set at run time from instances in og.procgen.place's 32-byte layout (PlaceResult.instances as it is): og.GroundCover.instances draws its copies of one kind in its entity's frame, og.Collider.instances stands a shape at each. Its positions are metres in that frame. A session asset like a created terrain: not in a snapshot, so a session that restores a save makes its sets again.
+/// Make an instance set at run time from instances in og.procgen.place's 32-byte layout (PlaceResult.instances as it is): og.GroundCover.instances draws its copies of one kind in its entity's frame, og.Collider.instances stands a shape at each. Its positions are metres in that frame. A session asset like a created terrain: not in a snapshot, so a session that restores a save makes its sets again. Free it with og.terrain.destroyInstances.
 #[og::aliases(
     "runtime scatter, spawn trees at run time, procedural foliage, instanced props, place result to instances"
 )]
@@ -663,7 +663,7 @@ pub fn updateInstances(
 ) -> Result<Void> {
 }
 
-/// Free an instance set made with og.terrain.createInstances. Its handle then names nothing and is never given to another set. Call it between ticks, after despawning what draws or collides with it.
+/// Free an instance set made with og.terrain.createInstances. Its handle then names nothing and is never given to another set. Not in a snapshot: restoring one taken before the free does not bring it back, and an og.GroundCover or og.Collider that names it then draws and collides with nothing until the game makes the set again and names the new handle, which a restart check reads as the old when made from the same instances. Call it between ticks, after despawning what draws or collides with it.
 #[og::returns(
     "Refused for a set og.terrain.createInstances did not make (a cooked one goes with its bundle), inside a system, or while a record still names it (the refusal names the record)."
 )]
@@ -704,10 +704,10 @@ pub struct WorldSiteInfo {
     pub name: String,
     /// Site kind: `"settlement"`, `"outpost"`, `"landmark"` or `"cave_mouth"`.
     pub kind: String,
-    /// World-space site centre.
+    /// Site centre in the terrain's frame: x and z about its centre (as og.procgen.heightmap's settlement), y the ground's height there; its entity's og.Transform places it in the world.
     #[og::unit(m)]
     pub position: Vector3,
-    /// Site radius in metres.
+    /// Metres from its centre to the farthest corner of its plots (0 without plots).
     #[og::unit(m)]
     pub radius: f32,
     /// Suitability score computed during worldgen.
@@ -719,7 +719,7 @@ pub struct WorldSiteInfo {
 
 /// One sampled station along a road centreline.
 pub struct WorldRoadStationInfo {
-    /// Station world position.
+    /// Station position in the terrain's frame.
     #[og::unit(m)]
     pub position: Vector3,
     /// Cumulative arc-length from road start in metres.
@@ -737,7 +737,7 @@ pub struct WorldRoadInfo {
     pub fromSite: u32,
     /// Destination site id (`0xFFFF_FFFF` if none).
     pub toSite: u32,
-    /// Roadway width in metres.
+    /// Metres across the ground its section covers, both sides of its line.
     #[og::unit(m)]
     pub width: f32,
     /// Whether the road is paved.
@@ -771,7 +771,7 @@ pub struct WorldPlotInfo {
     pub roadId: u32,
     /// Assigned building asset/entity name (empty if vacant).
     pub building: String,
-    /// Four counter-clockwise footprint corners `(x, z)` where `corners[0] -> corners[1]` faces the road.
+    /// Four counter-clockwise footprint corners `(x, z)` in the terrain's frame, where `corners[0] -> corners[1]` faces the road.
     pub corners: List<Vector2>,
     /// Plot levelled pad elevation in metres.
     #[og::unit(m)]
@@ -799,7 +799,7 @@ pub struct WorldPortalInfo {
     pub ownerKind: String,
     /// Owner row id (plot, volume or road id).
     pub ownerId: u32,
-    /// Portal threshold world position.
+    /// Portal threshold position in the terrain's frame.
     #[og::unit(m)]
     pub position: Vector3,
     /// Outward-facing unit direction vector.
@@ -887,7 +887,7 @@ pub fn plots(
 ) -> Result<List<WorldPlotInfo>> {
 }
 
-/// Return the building plot containing world point `(x, z)`, or `null` if outside all plots.
+/// Return the building plot containing point `(x, z)` in the terrain's frame, or `null` if outside all plots.
 #[og::returns("Refused for an unknown terrain.")]
 pub fn plotAt(
     /// The world.
@@ -914,7 +914,7 @@ pub fn portals(
 ) -> Result<List<WorldPortalInfo>> {
 }
 
-/// Return the persisted biome at world point `(x, z)`, or `null` if the terrain has no biome grid.
+/// Return the persisted biome at point `(x, z)` in the terrain's frame, or `null` if the terrain has no biome grid.
 #[og::returns("Refused for an unknown terrain.")]
 pub fn biomeAt(
     /// The world.

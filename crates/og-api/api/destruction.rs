@@ -395,8 +395,8 @@ pub fn capabilities(
 ) -> DestructionCapabilities {
 }
 
-/// Destructible 2D ground of square cells: ground, bedrock or empty. Its og.Transform's position is cell (0, 0)'s bottom-left corner, x right, y up (rotation and scale unused). Filled the first tick it is seen; carve2d, fill2d, explode2d and fracture2d change it in the tick (og.destruction2d, before og.physics).
-/// Each `chunk` × `chunk` block with a solid cell is an entity with a static native polyline og.Collider of its outline smoothed within `tolerance`, rebuilt only when a change touches it. Ground no longer joined through cell sides to bedrock or the bottom row falls as og.PixelPiece entities.
+/// Destructible 2D ground of square cells: ground, bedrock or empty. Its og.Transform's position is cell (0, 0)'s bottom-left corner, x right, y up (keep its rotation and scale at identity: its colliders are its children). Filled the first tick it is seen; carve2d, fill2d, explode2d and fracture2d change it in the tick (og.destruction2d, before og.physics).
+/// Each `chunk` × `chunk` block with a solid cell is a child entity of the terrain (its og.Parent, as an og.PixelPiece's colliders are the piece's) with a static native polyline og.Collider of its outline smoothed within `tolerance`, rebuilt only when a change touches it: a hit or ray on the ground names that child, whose og.Parent is the terrain (world.children of the terrain lists them). Ground no longer joined through cell sides to bedrock or the bottom row falls as og.PixelPiece entities.
 #[og::aliases(
     "destructible terrain, pixel terrain, worms terrain, noita, carve ground, deformable terrain, 2D destruction"
 )]

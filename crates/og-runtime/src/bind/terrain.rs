@@ -82,6 +82,9 @@ pub(crate) struct LoadedTerrain {
     /// Level-0 tiles' heights and hole masks decoded for sampling, by
     /// tile index.
     pub tiles: std::cell::RefCell<IdMap<u32, SampledTile>>,
+    /// The cooked control map, decoded the first time a sample reads a
+    /// layer while `field` holds none.
+    pub cooked_control: std::cell::OnceCell<Option<TerrainControl>>,
     /// The level-0 tiles (their indices in the layout) the edits made since
     /// the field was last as cooked or created can have changed.
     pub dirty_tiles: BTreeSet<u32>,
@@ -283,17 +286,34 @@ impl LoadedTerrain {
         f(&|p| sampler.height(p))
     }
 
+    /// The control map as it is now: the field's in memory (edits paint
+    /// it), else the cooked one; `None`: the terrain has none.
+    fn control(&self) -> Result<Option<&TerrainControl>, String> {
+        if let Some(c) = self.field.as_ref().and_then(|d| d.control.as_ref()) {
+            return Ok(Some(c));
+        }
+        let Some(cooked) = &self.cooked else {
+            return Ok(None);
+        };
+        if self.cooked_control.get().is_none() {
+            let decoded = cooked.splat_control().map_err(|e| e.to_string())?;
+            let _ = self.cooked_control.set(decoded);
+        }
+        Ok(self.cooked_control.get().and_then(Option::as_ref))
+    }
+
     /// Dominant terrain layer index at terrain-local point `p`, world height
-    /// `height`, and slope `slope_deg`: reads the control map when resident,
-    /// otherwise evaluates layer altitude/slope rules.
-    fn dominant_layer(&self, p: Vec2, height: f32, slope_deg: f32) -> u32 {
-        if let Some(d) = &self.field
-            && let Some(ctrl) = &d.control
+    /// `height`, and slope `slope_deg`: the control map's heaviest channel
+    /// where the terrain has one (the same before and after its field is
+    /// decoded), else the layers' altitude and slope rules.
+    fn dominant_layer(&self, p: Vec2, height: f32, slope_deg: f32) -> Result<u32, String> {
+        if let Some(ctrl) = self.control()?
             && ctrl.width > 0
             && ctrl.height > 0
         {
-            let u = (p.x / d.size.x.max(1e-6) + 0.5).clamp(0.0, 1.0);
-            let v = (p.y / d.size.y.max(1e-6) + 0.5).clamp(0.0, 1.0);
+            let size = self.layout.size;
+            let u = (p.x / size.x.max(1e-6) + 0.5).clamp(0.0, 1.0);
+            let v = (p.y / size.y.max(1e-6) + 0.5).clamp(0.0, 1.0);
             let cx = ((u * ctrl.width.saturating_sub(1) as f32).round() as u32).min(ctrl.width - 1);
             let cy =
                 ((v * ctrl.height.saturating_sub(1) as f32).round() as u32).min(ctrl.height - 1);
@@ -316,10 +336,10 @@ impl LoadedTerrain {
                     }
                 }
             }
-            return best;
+            return Ok(best);
         }
         if self.layers.len() <= 1 {
-            return 0;
+            return Ok(0);
         }
         let mut best = 0u32;
         let mut best_w = -1.0f32;
@@ -331,7 +351,7 @@ impl LoadedTerrain {
                 best = idx as u32;
             }
         }
-        best
+        Ok(best)
     }
 
     /// Whether the cell under `p` (the terrain's space) is a hole: the
@@ -637,6 +657,7 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<TerrainInfo, String> {
         field,
         edited: false,
         tiles: Default::default(),
+        cooked_control: Default::default(),
         dirty_tiles: BTreeSet::new(),
         layers,
         height_blend: cooked.height_blend,
@@ -843,6 +864,7 @@ pub fn og_terrain_create(
         field: Some(data),
         edited: false,
         tiles: Default::default(),
+        cooked_control: Default::default(),
         dirty_tiles: BTreeSet::new(),
         layers,
         height_blend: if d.height_blend.is_finite() {
@@ -861,6 +883,10 @@ pub fn og_terrain_create(
     let value = info(index, &t);
     rs.terrain.loaded.push(t);
     rs.terrain.by_id.insert(id, index);
+    let mut assets = eng.assets.borrow_mut();
+    let given = [desc.unwrap_or_default()];
+    assets.made("TerrainData", value.data, "og.terrain.create", &given);
+    assets.made("Geometry", value.geometry, "og.terrain.create", &given);
     Ok(value)
 }
 
@@ -958,7 +984,7 @@ pub fn og_terrain_sample(world: u32, desc: Option<&[u8]>) -> Result<TerrainSampl
         let surface = m.transform_point3(Vec3::new(p.x, h, p.y));
         let slope = og_core::math::acos(n.y.clamp(-1.0, 1.0)).to_degrees();
         let layer = if inside {
-            t.dominant_layer(p, h, slope)
+            t.dominant_layer(p, h, slope)?
         } else {
             0
         };

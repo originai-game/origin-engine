@@ -493,10 +493,12 @@ pub(super) fn run(
             if let Some(p) = &physics {
                 p.set_polyline(handle, mesh)?;
             }
+            // A child of the terrain, as a piece's colliders are of the
+            // piece: a hit on it names the entity whose og.Parent is the terrain.
             let at = Vec3::new(
-                t.origin[0] + ((chunk % cx) * c) as f32 * t.look.cell,
-                t.origin[1] + ((chunk / cx) * c) as f32 * t.look.cell,
-                t.origin[2],
+                ((chunk % cx) * c) as f32 * t.look.cell,
+                ((chunk / cx) * c) as f32 * t.look.cell,
+                0.0,
             );
             let collider = json!({
                 "shape": og_physics::SHAPE_POLYLINE, "mesh": handle as f64,
@@ -507,6 +509,7 @@ pub(super) fn run(
                     l.transform.0,
                     l.transform.1.enc(&json!({ "position": jv(at) }))?,
                 ),
+                (l.parent.0, l.parent.1.enc(&json!({ "entity": k as f64 }))?),
                 (l.collider.0, l.collider.1.enc(&collider)?),
             ])?;
             queued_structural();

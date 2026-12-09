@@ -24,7 +24,7 @@ pub(super) fn has(eng: &Engine, name: &str, e: Entity) -> Result<bool, String> {
             Err(_) => Ok(false),
         };
     }
-    let w = eng.world()?;
+    let w = eng.world_ref()?;
     if !w.is_alive(e) {
         return Err(format!("entity {} is not alive", e.to_bits()));
     }
@@ -115,7 +115,7 @@ pub fn og_destruction_explode2d(world: u32, desc: Option<&[u8]>) -> Result<(), S
         let registered = match running(eng.id) {
             // SAFETY: the frame is published while its system runs.
             Some(f) => unsafe { f.ctx() }.id_by_name(TERRAIN).is_ok(),
-            None => eng.world()?.systems().contains(&SYSTEM),
+            None => eng.world_ref()?.systems().contains(&SYSTEM),
         };
         if registered {
             queue(&eng, op);
