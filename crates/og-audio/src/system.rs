@@ -52,6 +52,10 @@ pub struct OcclusionSample {
 pub type Occluder =
     Arc<dyn Fn(Vec3, Vec3, Entity, Option<Entity>) -> OcclusionSample + Send + Sync>;
 
+/// Whether the world is shared with other peers now (a room's lockstep
+/// runs): the camera is then each peer's own and is not heard from.
+pub type Shared = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// How audio joins a world.
 #[derive(Clone, Default)]
 pub struct AudioDesc {
@@ -63,6 +67,8 @@ pub struct AudioDesc {
     pub link: Option<AudioLink>,
     /// Occlusion's ray (none: nothing occludes).
     pub occluder: Option<Occluder>,
+    /// Whether the world is shared now (none: never).
+    pub shared: Option<Shared>,
 }
 
 impl std::fmt::Debug for AudioDesc {
@@ -71,6 +77,7 @@ impl std::fmt::Debug for AudioDesc {
             .field("bank", &self.bank)
             .field("link", &self.link)
             .field("occluder", &self.occluder.is_some())
+            .field("shared", &self.shared.is_some())
             .finish()
     }
 }
@@ -659,6 +666,7 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
     crate::events::install(world)?;
     let system_link = link.clone();
     let occluder = desc.occluder.clone();
+    let shared = desc.shared.clone();
     let mut desc = SystemDesc::new(SYSTEM_NAME)
         .read::<Audio>()
         .read::<AudioListener>()
@@ -708,7 +716,11 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
     if world.id_by_name("og.Camera").is_ok() {
         desc = desc.read::<CameraPose>();
     }
-    world.add_system(desc, move |ctx| run(ctx, &system_link, occluder.as_ref()))?;
+    world.add_system(desc, move |ctx| {
+        // A shared world hears only what every peer holds alike.
+        let camera = !shared.as_ref().is_some_and(|s| s());
+        run(ctx, &system_link, occluder.as_ref(), camera)
+    })?;
     Ok(link)
 }
 

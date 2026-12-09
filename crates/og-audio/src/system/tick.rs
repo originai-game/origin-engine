@@ -797,10 +797,13 @@ fn zones(
     Ok(())
 }
 
+/// One tick of the mix; `camera`: whether og.Camera may stand in for a
+/// missing listener (not in a shared world, where it is each peer's own).
 pub(super) fn run(
     ctx: &mut SystemContext<'_>,
     link: &AudioLink,
     occluder: Option<&Occluder>,
+    camera: bool,
 ) -> Result<()> {
     let tick = ctx.time().tick;
     let resync = link.begin(tick);
@@ -895,7 +898,10 @@ pub(super) fn run(
         }
         stream.listener = e.to_bits();
         stream.listener_at = t.position;
-    } else if let Ok(cam) = ctx.resource_copy::<CameraPose>() {
+    } else if let Some(cam) = camera
+        .then(|| ctx.resource_copy::<CameraPose>().ok())
+        .flatten()
+    {
         // Godot's rule: without a listener entity, the camera is heard
         // from (its pose, at og.AudioListener's defaults); its Doppler
         // velocity is the view's movement since the last tick.
@@ -912,7 +918,7 @@ pub(super) fn run(
         stream.listener = CAMERA_LISTENER;
         stream.listener_at = cam.position;
     } else {
-        // No camera resource: the origin looking down -Z.
+        // No camera resource, or a shared world's: the origin looking down -Z.
         stream.listener = 0;
         stream.listener_at = Vec3::ZERO;
     }

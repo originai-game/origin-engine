@@ -8,6 +8,7 @@
 use crate::support;
 
 use og_audio::{AudioStream, HeadlessMode, HeadlessSink, SoundBank};
+use og_core::glam::Vec3;
 use og_ecs::World;
 use support::*;
 
@@ -370,4 +371,74 @@ fn chunked_opus_decode_ahead_achieves_100_percent_hit_rate() {
         "expected 0 synchronous mixer misses on chunked Opus, got {}",
         stats.misses
     );
+}
+
+/// A spatial source and no listener, heard from a camera at `camera`; a
+/// shared world's mix is a function of its simulation alone.
+fn camera_heard(camera: Vec3, shared: bool) -> (u64, AudioStream) {
+    use og_audio::{AudioDesc, AudioSource, CameraPose, Transform};
+    use std::sync::Arc;
+    let bank = SoundBank::new();
+    let tone = insert(&bank, "tone", 1, &synth(RATE as usize, 1, sine(220.0, 0.5)));
+    let mut world = World::new(&og_ecs::WorldDesc {
+        tick_rate: 60,
+        seed: 7,
+    })
+    .unwrap();
+    // og.Camera is each peer's own (StateScope::Session), as the runtime registers it.
+    world
+        .register_scoped::<CameraPose>(og_core::StateScope::Session)
+        .unwrap();
+    world
+        .insert_resource(CameraPose {
+            position: camera,
+            quaternion: og_core::glam::Quat::IDENTITY,
+        })
+        .unwrap();
+    og_audio::install(
+        &mut world,
+        &AudioDesc {
+            bank: Some(bank),
+            shared: shared.then(|| Arc::new(|| true) as og_audio::Shared),
+            ..AudioDesc::default()
+        },
+    )
+    .unwrap();
+    world
+        .spawn((
+            Transform::at(Vec3::new(3.0, 0.0, -2.0)),
+            AudioSource {
+                spatial: true,
+                looping: true,
+                ..AudioSource::new(tone)
+            },
+        ))
+        .unwrap();
+    for _ in 0..10 {
+        world.step().unwrap();
+    }
+    (
+        world.world_hash(),
+        *world.resource::<AudioStream>().unwrap(),
+    )
+}
+
+#[test]
+fn a_shared_world_does_not_hear_from_its_camera() {
+    let near = Vec3::new(0.0, 0.0, 0.0);
+    let far = Vec3::new(6.0, 1.0, 4.0);
+    // Alone, the camera stands in for the missing listener.
+    let (alone_near, stream) = camera_heard(near, false);
+    let (alone_far, _) = camera_heard(far, false);
+    assert_ne!(alone_near, alone_far, "the camera is heard from");
+    assert_ne!(stream.listener, 0);
+    // Shared, every peer's camera differs and none is heard from.
+    let (shared_near, stream) = camera_heard(near, true);
+    let (shared_far, _) = camera_heard(far, true);
+    assert_eq!(
+        shared_near, shared_far,
+        "a shared world's hash must not depend on the peer's camera"
+    );
+    assert_eq!(stream.listener, 0);
+    assert_eq!(stream.listener_at, Vec3::ZERO);
 }

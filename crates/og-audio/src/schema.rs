@@ -96,7 +96,7 @@ pub struct AudioSource {
     #[reflect(name = "distanceCutoff", min = 0, max = 20000, unit = "hz", tunable)]
     pub distance_cutoff: f32,
     /// Starts at this world time (seconds since tick 0), sample-accurately, even inside a tick; 0 or a time past starts at once. og.Music.nextBar gives bar-aligned times.
-    #[reflect(name = "startAt", min = 0, unit = "s")]
+    #[reflect(name = "startAt", min = 0, unit = "time")]
     pub start_at: f64,
     /// Where in the sound it starts, in seconds of the sound: a resumed phrase continues from where it was, to the sample; past a one-shot's end it plays nothing. A loop wraps into its region.
     #[reflect(name = "startOffset", min = 0, unit = "s")]
@@ -187,7 +187,8 @@ impl AudioSource {
 /// Transform composed down og.Parent, so a listener under a camera rig hears
 /// from the rig). The first listener in query order is used; without one,
 /// the camera's pose (`og.Camera`), whose movement is the Doppler velocity;
-/// without a camera, the origin looking down -Z.
+/// without a camera, or in a shared world (`AudioDesc::shared`), the origin
+/// looking down -Z.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(name = "og.AudioListener")]
 pub struct AudioListener {
@@ -693,17 +694,17 @@ pub struct Music {
     pub beats_per_bar: u32,
     /// The world time of the first bar's first beat, in seconds.
     /// Can be negative when starting partway through a song.
-    #[reflect(unit = "s")]
+    #[reflect(unit = "time")]
     pub start: f64,
     /// The bar the tick is in, from 1 (0 before start; written by og.music).
     pub bar: u32,
     /// The beat in the bar, from 1 (written by og.music).
     pub beat: u32,
     /// The world time of the next beat (written by og.music).
-    #[reflect(name = "nextBeat", unit = "s")]
+    #[reflect(name = "nextBeat", unit = "time")]
     pub next_beat: f64,
     /// The world time of the next bar line (written by og.music).
-    #[reflect(name = "nextBar", unit = "s")]
+    #[reflect(name = "nextBar", unit = "time")]
     pub next_bar: f64,
 }
 
@@ -732,6 +733,7 @@ pub struct MusicBeat {
     /// The beat in the bar, from 1 (1 is the bar line).
     pub beat: u32,
     /// Its world time in seconds.
+    #[reflect(unit = "time")]
     pub time: f64,
 }
 
@@ -876,7 +878,7 @@ pub struct AudioEvent {
     /// Plays so far (written by og.audioEvents).
     pub played: u32,
     /// The world time of the last play (written by og.audioEvents).
-    #[reflect(unit = "s")]
+    #[reflect(unit = "time")]
     pub last: f64,
     /// The position in `sounds` played last (written by og.audioEvents).
     pub index: u32,
