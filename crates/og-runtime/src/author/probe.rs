@@ -308,6 +308,10 @@ fn shoot_here(
         let presents = rs.backend.as_ref().is_some_and(|b| b.presents());
         !presents || !rs.display.kind.displayed() || rs.display.capture_only
     };
+    // The drawables' owners are made again, as a frame makes them: the
+    // frame drawn last keeps its own for its cull record (describe.rs).
+    #[cfg(not(feature = "publish"))]
+    crate::author::describe::keep_drawn(&mut eng.render.borrow_mut());
     crate::engine::extract_frame(eng, world, None, !reference).ok()?;
     let mut rs = eng.render.borrow_mut();
     let rs = &mut *rs;
@@ -339,7 +343,21 @@ fn shoot_here(
         };
     }
     let t0 = now_ms();
+    #[cfg(not(feature = "publish"))]
+    let before = rs.backend.as_ref()?.frame_stats().frame;
     let image = rs.backend.as_mut()?.capture(&rs.scene, width, height);
+    // A capture that drew a frame is the frame drawn last: its cull record
+    // is of the owners just extracted (dump_drawn at a screenshot's tick).
+    #[cfg(not(feature = "publish"))]
+    if let Some(b) = rs.backend.as_ref() {
+        let drawn = b.frame_stats().frame;
+        if drawn != before {
+            rs.drawn_frame = Some(drawn);
+            if b.cull_asked() == Some(drawn) {
+                crate::author::describe::keep_drawn(rs);
+            }
+        }
+    }
     rs.scene.frame.camera = main;
     rs.scene.frame.debug = prev_debug;
     rs.scene.frame.reference = false;
