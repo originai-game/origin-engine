@@ -603,6 +603,8 @@ pub struct Laid {
 /// The corridor grader: lines laid over the ground one after another and
 /// conformed into it ([`conform`]), each later line's banks giving
 /// way to the beds and shoulders before it, two beds meeting halfway.
+/// A later line running onto an earlier one's bed (a junction) takes the
+/// earlier line's height there, so the two beds meet at one level.
 pub struct Grader<'a> {
     lattice: &'a Lattice,
     /// 1 on a line's bed, falling to 0 across its shoulder.
@@ -610,6 +612,8 @@ pub struct Grader<'a> {
     /// Metres from each sample to the nearest line, within its bed and
     /// shoulders (infinite elsewhere and under bridges).
     pub distance: Field<f32>,
+    /// The lines laid so far, each with its bed's half-width and bridges.
+    laid: Vec<(Line, f64, Vec<[f64; 2]>)>,
 }
 
 impl<'a> Grader<'a> {
@@ -624,6 +628,73 @@ impl<'a> Grader<'a> {
                 region,
                 data: vec![f32::INFINITY; region.len()],
             },
+            laid: Vec::new(),
+        }
+    }
+
+    /// The height of the earlier line whose bed a bed `own` metres either
+    /// side of (`x`, `z`) overlaps (off its bridges), the nearest if
+    /// several do.
+    fn level_under(&self, x: f64, z: f64, own: f64) -> Option<f64> {
+        let mut best: Option<(f64, f64)> = None;
+        for (line, half, bridges) in &self.laid {
+            for w in line.stations.windows(2) {
+                let (a, b) = (&w[0], &w[1]);
+                let (dx, dz) = (b.at[0] - a.at[0], b.at[2] - a.at[2]);
+                let len2 = dx * dx + dz * dz;
+                let t = if len2 > 0.0 {
+                    (((x - a.at[0]) * dx + (z - a.at[2]) * dz) / len2).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let (ox, oz) = (x - a.at[0] - dx * t, z - a.at[2] - dz * t);
+                let d = (ox * ox + oz * oz).sqrt();
+                let along = a.distance + (b.distance - a.distance) * t;
+                if d <= half + own
+                    && inside(bridges, along).is_none()
+                    && best.is_none_or(|(e, _)| d < e)
+                {
+                    best = Some((d, a.at[1] + (b.at[1] - a.at[1]) * t));
+                }
+            }
+        }
+        best.map(|(_, y)| y)
+    }
+
+    /// `line` (off its `bridges`, its bed `half` metres either side) at
+    /// the earlier lines' height wherever its bed overlaps theirs; between two such stations at most `2 *
+    /// ease` metres apart its correction runs straight from one's to the
+    /// other's, elsewhere each eases to none over `ease` metres.
+    fn meet(&self, line: &mut Line, half: f64, bridges: &[[f64; 2]], ease: f64) {
+        let pins: Vec<(f64, f64)> = line
+            .stations
+            .iter()
+            .filter(|s| inside(bridges, s.distance).is_none())
+            .filter_map(|s| {
+                Some((
+                    s.distance,
+                    self.level_under(s.at[0], s.at[2], half)? - s.at[1],
+                ))
+            })
+            .collect();
+        if pins.is_empty() {
+            return;
+        }
+        for s in &mut line.stations {
+            if inside(bridges, s.distance).is_some() {
+                continue;
+            }
+            let next = pins.partition_point(|p| p.0 < s.distance);
+            let after = pins.get(next).copied();
+            let before = next.checked_sub(1).map(|k| pins[k]);
+            let eased = |(at, by): (f64, f64)| by * (1.0 - (at - s.distance).abs() / ease).max(0.0);
+            s.at[1] += match (before, after) {
+                (_, Some((at, by))) if at == s.distance => by,
+                (Some((a, p)), Some((b, q))) if b - a <= 2.0 * ease => {
+                    p + (q - p) * (s.distance - a) / (b - a)
+                }
+                _ => before.map_or(0.0, eased) + after.map_or(0.0, eased),
+            };
         }
     }
 
@@ -666,13 +737,20 @@ impl<'a> Grader<'a> {
                 .collect()
         };
         let (bridges, fords) = (ranges(&road.bridges), ranges(&road.fords));
-        let line = Line::new(
+        let cell = lattice.spacing[0].min(lattice.spacing[1]);
+        let mut line = Line::new(
             &curve,
             profile,
             Some(Ground::new(lattice, height)),
-            lattice.spacing[0].min(lattice.spacing[1]),
+            cell,
             &bridges,
         )?;
+        self.meet(
+            &mut line,
+            section.half(),
+            &bridges,
+            f64::from(profile.smooth).max(2.0 * cell),
+        );
         conform(
             lattice,
             height,
@@ -682,6 +760,8 @@ impl<'a> Grader<'a> {
             section,
             &bridges,
         )?;
+        self.laid
+            .push((line.clone(), section.half(), bridges.clone()));
         Ok(Some(Laid {
             line,
             bridges,

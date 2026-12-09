@@ -1487,7 +1487,7 @@ pub struct PlotsDesc {
     pub foundation: Option<u32>,
 }
 
-/// A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the drainage of the ground the roads are laid on, the sea from the terrain's sea level.
+/// A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. A road laid onto an earlier road's bed (a junction) takes that road's height there and eases back to its own grade over `smooth`, so roads meet at one level on the ground they graded. Rivers come from the drainage of the ground the roads are laid on, the sea from the terrain's sea level.
 #[og::desc]
 pub struct RoadsDesc {
     /// Places to join, terrain-local x and z metres (a Vector2's y is z).
@@ -2161,7 +2161,7 @@ pub struct TerrainRoad {
     "runtime heightmap, terrain generation at run time, hydraulic erosion, thermal erosion, biome map, material map, terrain texturing rules, terrain edit layer, sculpt, flatten, brush, stamp, paint terrain, non-destructive edit"
 )]
 #[og::returns(
-    "Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, rivers, materials or shore without the flow or sea they read, materials after a painting stage, or an edit's shape or stamp that is not finite or whole."
+    "Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, rivers, materials or shore without the flow or sea they read, a stage out of the order the stages state (one that moves the ground after the materials, a relief stage after the water, a corridor after the cliffs), or an edit's shape or stamp that is not finite or whole."
 )]
 pub fn heightmap(
     /// Size, source and stages.
@@ -3086,7 +3086,7 @@ pub struct BuildingFurnish {
     pub clear: f64,
 }
 
-/// Steps down from each ground-floor door to the ground where they end (riser 0: none), inside BuildingDesc.plot: straight out, else from a 1.1 m landing along the facade; every open side standing over 0.6 m above the ground takes a cheek wall of the steps (0.95 m high, 0.2 m thick).
+/// Steps down from each ground-floor door to the ground where they end (riser 0: none), inside BuildingDesc.plot: straight out, the door's width plus `margin` on each side wide; else a landing before the door and steps down along the facade, each that width clear between the wall and its cheek wall, so what walks the one walks the other; neither fitting the plot refuses the building, naming the wall and opening. Every open side standing over 0.6 m above the ground takes a cheek wall of the steps (0.95 m high, 0.2 m thick).
 pub struct BuildingSteps {
     /// Its riser.
     #[og::min(0)]

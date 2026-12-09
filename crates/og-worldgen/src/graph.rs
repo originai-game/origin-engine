@@ -96,11 +96,18 @@ impl Layer {
         }
     }
 
-    /// The same layer with its halo cut to `halo` samples.
+    /// The same layer with `halo` samples about its interior: its halo cut
+    /// when it has more, its edge samples repeated outward when it has fewer.
     pub(crate) fn crop(&self, halo: u32) -> Layer {
         fn cut<T: Copy>(f: &Field<T>, halo: u32) -> Field<T> {
-            let skip = (f.region.halo - halo) as usize;
-            Field::from_fn(f.region.with_halo(halo), |c, r| f.at(c + skip, r + skip))
+            let skip = i64::from(f.region.halo) - i64::from(halo);
+            let last = [f.region.columns() as i64 - 1, f.region.rows() as i64 - 1];
+            Field::from_fn(f.region.with_halo(halo), |c, r| {
+                f.at(
+                    (c as i64 + skip).clamp(0, last[0]) as usize,
+                    (r as i64 + skip).clamp(0, last[1]) as usize,
+                )
+            })
         }
         match self {
             Layer::Number(_) | Layer::Mesh(_) | Layer::Table(_) | Layer::Instances(_) => {
@@ -122,8 +129,9 @@ pub enum Reach {
     /// so a tile with that much more halo computes its edge exactly.
     Local(u32),
     /// Each output sample may read any input sample (erosion, flow, rivers):
-    /// the stage runs over the whole region it is given, and its edge is the
-    /// region's edge. Tiles agree only through a shared coarse map.
+    /// the stage runs over the evaluation's region whatever reads it, and
+    /// its edge is the region's edge: a reader reaching past it reads its
+    /// edge samples repeated. Tiles agree only through a shared coarse map.
     Global,
 }
 
@@ -317,7 +325,10 @@ impl Graph {
         observe: &mut dyn FnMut(usize, &[Layer]),
     ) -> Result<Evaluation, String> {
         // The halo each needed node computes: what its readers need plus
-        // their reach, the most over all its readers.
+        // their reach, the most over all its readers. A global stage's
+        // output depends on the region it runs over, so it runs over the
+        // evaluation's region whatever reads it, and a reader reaching past
+        // it reads its edge samples repeated: no later stage changes it.
         let n = self.nodes.len();
         let mut halo: Vec<Option<u32>> = vec![None; n];
         for p in wanted {
@@ -326,10 +337,11 @@ impl Graph {
         }
         for i in (0..n).rev() {
             let Some(h) = halo[i] else { continue };
-            let grow = match self.nodes[i].stage.reach() {
-                Reach::Local(r) => r,
-                Reach::Global => 0,
+            let (h, grow) = match self.nodes[i].stage.reach() {
+                Reach::Local(r) => (h, r),
+                Reach::Global => (region.halo, 0),
             };
+            halo[i] = Some(h);
             for p in &self.nodes[i].inputs {
                 let need = h + grow;
                 let slot = halo[p.node].get_or_insert(need);

@@ -1212,3 +1212,262 @@ fn agree(world: &og_worldgen::terrain::Tiled, m: &og_worldgen::terrain::Macro, a
 }
 
 mod volume;
+
+/// A materials stage appended after the roads and plots (painting their
+/// layer) leaves what they laid, and the heights under them, as they were
+/// without it: no stage changes what an earlier stage made.
+#[test]
+fn a_trailing_materials_stage_changes_nothing_an_earlier_stage_laid() {
+    use og_worldgen::corridor::{On, Part, Section, Under};
+    use og_worldgen::graph::MemoryStore;
+    use og_worldgen::place::Band;
+    use og_worldgen::road::{Cost, Network, Roads};
+    use og_worldgen::settle::{Plots, Sites};
+    use og_worldgen::terrain::{
+        Band as MaterialBand, Breakup, Input, Mask, MaterialRule, Materials, Moisture, NoiseSource,
+        Recipe, Source, Step,
+    };
+    let band = |min, max, fade| Band { min, max, fade };
+    let roads = Step::Roads(Roads {
+        points: vec![[-140.0, -140.0], [140.0, 130.0]],
+        sites: Some(Sites {
+            count: 3,
+            spacing: 90.0,
+            least: 0.1,
+            slope: band(0.0, 8.0, 8.0),
+            flatness: 30.0,
+            height: band(-1e6, 1e6, 0.0),
+            water: band(-1e10, 1e10, 0.0),
+        }),
+        paths: vec![],
+        network: Network {
+            cost: Cost {
+                step: 2,
+                reach: 3,
+                grade: 0.12,
+                slope: 4.0,
+                turn: 6.0,
+                hairpin: 30.0,
+                reuse: 0.3,
+                ford: 3.0,
+                bridge: 0.0,
+                bridge_cost: 8.0,
+            },
+            loops: 0.0,
+            simplify: 1.0,
+        },
+        ford_at: 0.0,
+        deep_at: 0.0,
+        sea: None,
+        section: Section {
+            parts: [("deck", 2.5), ("shoulder", 1.0)]
+                .map(|(name, width)| Part {
+                    name: name.into(),
+                    width,
+                    top: [0.0; 2],
+                    layer: None,
+                    on: On::All,
+                })
+                .to_vec(),
+            clearance: 0.0,
+            under: Under::Level,
+            cut: 1.0,
+            fill: 0.6,
+            reach: 12.0,
+            round: 1.5,
+            lower: true,
+            raise: true,
+        },
+        smooth: 20.0,
+        camber: 0.0,
+    });
+    let plots = Step::Plots {
+        plots: Plots {
+            seed: 2,
+            radius: 400.0,
+            width: [8.0, 12.0],
+            depth: [10.0, 14.0],
+            setback: 5.0,
+            gap: 1.0,
+            slope: 25.0,
+            level: true,
+            bank: 4.0,
+        },
+        layer: Some(1),
+    };
+    // Convexity reaches several samples past each one it classifies.
+    let materials = Step::Materials(Materials {
+        moisture: Moisture::default(),
+        convexity: 24.0,
+        exposure: [0.0, 1.0, 0.0],
+        breakup: Breakup {
+            wavelength: 32.0,
+            octaves: 3,
+        },
+        rules: vec![MaterialRule {
+            layer: 0,
+            weight: 1.0,
+            bands: vec![MaterialBand {
+                input: Input::Convexity,
+                range: [-1.0, 1.0],
+                fade: 0.5,
+                breakup: 0.0,
+            }],
+        }],
+    });
+    let recipe = |steps: Vec<Step>| Recipe {
+        columns: 81,
+        rows: 81,
+        size: [320.0, 320.0],
+        seed: 9,
+        sea: None,
+        control: None,
+        holes: None,
+        source: Source::Noise(NoiseSource {
+            height: [0.0, 30.0],
+            octaves: 4,
+            frequency: 2.0,
+            lacunarity: 2.0,
+            gain: 0.5,
+            warp: 0.0,
+            mask: Mask::None,
+        }),
+        steps,
+    };
+    let run = |r: &Recipe| r.run(&mut MemoryStore::default(), &mut |_, _| {});
+    let bare = run(&recipe(vec![roads.clone(), plots.clone()])).unwrap();
+    assert!(!bare.plots.is_empty());
+    let painted = run(&recipe(vec![roads, plots, materials])).unwrap();
+    assert!(painted.control.is_some());
+    assert_eq!(painted.plots, bare.plots);
+    assert_eq!(painted.sites, bare.sites);
+    assert_eq!(painted.heights, bare.heights);
+}
+
+/// Roads that meet at junctions stand on the ground their stage graded:
+/// a later road running onto an earlier one's bed takes its height there,
+/// so neither is left over the ground or under it where they meet.
+#[test]
+fn roads_that_meet_stand_on_the_ground_they_graded() {
+    use og_worldgen::corridor::{On, Part, Section, Under};
+    use og_worldgen::graph::MemoryStore;
+    use og_worldgen::road::{Cost, Network, Roads};
+    use og_worldgen::terrain::{Mask, NoiseSource, Recipe, Source, Step};
+    let part = |name: &str, width, top| Part {
+        name: name.into(),
+        width,
+        top,
+        layer: None,
+        on: On::All,
+    };
+    let roads = Step::Roads(Roads {
+        points: vec![[-55.0, -40.0], [48.0, -35.0], [10.0, 55.0], [-60.0, 50.0]],
+        sites: None,
+        paths: vec![],
+        network: Network {
+            cost: Cost {
+                step: 2,
+                reach: 3,
+                grade: 0.12,
+                slope: 4.0,
+                turn: 6.0,
+                hairpin: 30.0,
+                reuse: 0.3,
+                ford: 3.0,
+                bridge: 0.0,
+                bridge_cost: 8.0,
+            },
+            loops: 0.0,
+            simplify: 1.0,
+        },
+        ford_at: 0.0,
+        deep_at: 0.0,
+        sea: None,
+        section: Section {
+            parts: vec![
+                part("carriageway", 2.5, [0.0, 0.0]),
+                part("verge", 1.1, [0.0, 0.0]),
+                part("shoulder", 0.9, [0.0, 0.0]),
+            ],
+            clearance: 0.0,
+            under: Under::Level,
+            cut: 1.0,
+            fill: 1.5,
+            reach: 12.0,
+            round: 1.5,
+            lower: true,
+            raise: true,
+        },
+        smooth: 20.0,
+        camber: 0.0,
+    });
+    let (n, size) = (161usize, 320.0f32);
+    let recipe = Recipe {
+        columns: n as u32,
+        rows: n as u32,
+        size: [size, size],
+        seed: 42,
+        sea: None,
+        control: None,
+        holes: None,
+        source: Source::Noise(NoiseSource {
+            height: [0.0, 40.0],
+            octaves: 5,
+            frequency: 1.8,
+            lacunarity: 2.0,
+            gain: 0.48,
+            warp: 0.35,
+            mask: Mask::None,
+        }),
+        steps: vec![roads],
+    };
+    let out = recipe
+        .run(&mut MemoryStore::default(), &mut |_, _| {})
+        .unwrap();
+    assert!(out.roads.len() >= 3, "{} roads", out.roads.len());
+    let cell = size / (n - 1) as f32;
+    let ground = |x: f32, z: f32| {
+        let (fx, fz) = ((x + size / 2.0) / cell, (z + size / 2.0) / cell);
+        let (c, r) = (
+            (fx.floor() as usize).min(n - 2),
+            (fz.floor() as usize).min(n - 2),
+        );
+        let corners = [
+            out.heights[r * n + c],
+            out.heights[r * n + c + 1],
+            out.heights[(r + 1) * n + c],
+            out.heights[(r + 1) * n + c + 1],
+        ];
+        og_core::math::heightfield_triangle(corners, fx - c as f32, fz - r as f32).0
+    };
+    // Where roads meet: a station within 8 m of another road's.
+    let meets = |k: usize, s: &[f32; 4]| {
+        out.roads.iter().enumerate().any(|(j, other)| {
+            j != k
+                && other.stations.iter().any(|o| {
+                    let (dx, dz) = (o[0] - s[0], o[2] - s[2]);
+                    dx * dx + dz * dz < 64.0
+                })
+        })
+    };
+    let met = out
+        .roads
+        .iter()
+        .enumerate()
+        .flat_map(|(k, road)| road.stations.iter().map(move |s| (k, s)))
+        .filter(|(k, s)| meets(*k, s))
+        .count();
+    assert!(met > 0, "no roads meet");
+    let off: Vec<_> = out
+        .roads
+        .iter()
+        .enumerate()
+        .flat_map(|(k, road)| road.stations.iter().map(move |s| (k, s)))
+        .filter(|(k, s)| meets(*k, s) && (s[1] - ground(s[0], s[2])).abs() > 0.25)
+        .map(|(k, s)| (k, s[0], s[2], s[1] - ground(s[0], s[2])))
+        .collect();
+    assert!(
+        off.is_empty(),
+        "stations where roads meet off their ground (road, x, z, metres above): {off:?}"
+    );
+}
