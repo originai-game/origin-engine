@@ -310,10 +310,19 @@ impl World {
         self.events = state.events;
         self.by_name = og_core::sort::map(state.names.iter().map(|(e, n)| (n.clone(), *e)));
         self.names = og_core::sort::map(state.names);
-        for (b, action) in self.blocks.iter_mut().zip(state.blocks) {
-            if let BlockAction::Apply(decoded) = action {
-                b.block.apply(decoded);
+        let mut removed = Vec::new();
+        for (k, (b, action)) in self.blocks.iter_mut().zip(state.blocks).enumerate() {
+            match action {
+                BlockAction::Apply(decoded) => b.block.apply(decoded),
+                BlockAction::Remove => {
+                    b.block.apply(None);
+                    removed.push(k);
+                }
+                BlockAction::Keep => {}
             }
+        }
+        for k in removed.into_iter().rev() {
+            self.blocks.remove(k);
         }
         self.resume = state.resume;
         self.apply_reactive(state.reactive);

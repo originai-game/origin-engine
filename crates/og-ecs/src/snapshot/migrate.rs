@@ -11,10 +11,13 @@ use std::any::Any;
 pub(super) enum BlockAction {
     Apply(Option<Box<dyn Any + Send>>),
     Keep,
+    /// A lazy block the snapshot does not hold ([`crate::StateBlock::lazy`]).
+    Remove,
 }
 
 /// Each block's decoded state from a snapshot. A `StateScope::Session` block
-/// absent from a `SimOnly` snapshot keeps its live session state.
+/// absent from a `SimOnly` snapshot keeps its live session state; a lazy one
+/// absent from it is removed.
 pub(super) fn decode_blocks(
     blocks: &[Block],
     saved: &[(&str, StateScope, &[u8])],
@@ -42,6 +45,7 @@ pub(super) fn decode_blocks(
                 .map(|d| BlockAction::Apply(Some(d)))
                 .map_err(|e| e.context(format!("snapshot: state block '{}'", b.name))),
             None if b.block.scope() == StateScope::Session => Ok(BlockAction::Keep),
+            None if b.block.lazy() => Ok(BlockAction::Remove),
             None => {
                 if let Some(r) = report.as_deref_mut() {
                     r.warnings.push(format!(
