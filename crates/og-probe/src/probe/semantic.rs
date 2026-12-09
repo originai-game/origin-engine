@@ -74,6 +74,7 @@ impl UiAct {
     pub const DEFAULT_ACTION: &'static str = "focus";
 
     /// Converts typed [`crate::protocol::UiActParams`] directly into [`UiAct`] without JSON round-tripping.
+    #[cfg(not(feature = "publish"))]
     pub fn from_params(p: &crate::protocol::UiActParams) -> Result<UiAct, String> {
         if p.target.trim().is_empty() {
             return Err("target must be a selector: a non-empty string".to_owned());
