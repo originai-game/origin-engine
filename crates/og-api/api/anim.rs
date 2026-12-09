@@ -372,8 +372,8 @@ pub struct IkChain {
     #[og::readonly]
     pub error: f32,
     /// Optional target orientation for the tip bone in `space`; zero quaternion leaves tip orientation unchanged.
-    pub targetRotation: Quaternion,
-    /// How much of `targetRotation` is blended onto the tip bone (0 = unused, 1 = full orientation match).
+    pub targetQuaternion: Quaternion,
+    /// How much of `targetQuaternion` is blended onto the tip bone (0 = unused, 1 = full orientation match).
     #[og::min(0)]
     #[og::max(1)]
     #[og::tunable]
@@ -534,7 +534,7 @@ pub struct FootLock {
     pub locked: bool,
 }
 
-/// Root-motion warping window: while `active` and the skeleton's clip/state playback time lies within `[startTime, endTime]`, scales and steers extracted root motion so the character arrives smoothly at `target` (and optionally `targetRotation`) by `endTime`. Put it on its own entity or on the skeleton entity.
+/// Root-motion warping window: while `active` and the skeleton's clip/state playback time lies within `[startTime, endTime]`, scales and steers extracted root motion so the character arrives smoothly at `target` (and optionally `targetQuaternion`) by `endTime`. Put it on its own entity or on the skeleton entity.
 #[og::aliases("motion warping, root motion warp, attack lunge, vault alignment, finisher align")]
 #[og::component]
 pub struct MotionWarp {
@@ -545,7 +545,7 @@ pub struct MotionWarp {
     #[og::worldspace(world)]
     pub target: Vector3,
     /// Target world orientation (used when `warpRotation` is true).
-    pub targetRotation: Quaternion,
+    pub targetQuaternion: Quaternion,
     /// Clip/state playback time in seconds where warping begins.
     #[og::unit(s)]
     #[og::min(0)]
@@ -556,7 +556,7 @@ pub struct MotionWarp {
     pub endTime: f32,
     /// Whether this warp window is currently active.
     pub active: bool,
-    /// Whether to also warp yaw rotation toward `targetRotation`.
+    /// Whether to also warp yaw rotation toward `targetQuaternion`.
     pub warpRotation: bool,
     /// Blend weight of the warp (0 = unwarped root motion, 1 = full warp).
     #[og::default(1)]

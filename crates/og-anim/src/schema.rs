@@ -391,9 +391,9 @@ pub struct IkChain {
     #[reflect(unit = "m")]
     pub error: f32,
     /// Optional target orientation for the tip bone in `space`; zero quaternion leaves tip orientation unchanged.
-    #[reflect(name = "targetRotation")]
+    #[reflect(name = "targetQuaternion")]
     pub target_rotation: Quat,
-    /// How much of `targetRotation` is blended onto the tip bone (0 = unused, 1 = full orientation match).
+    /// How much of `targetQuaternion` is blended onto the tip bone (0 = unused, 1 = full orientation match).
     #[reflect(name = "rotationWeight", min = 0, max = 1, tunable)]
     pub rotation_weight: f32,
 }
@@ -613,7 +613,7 @@ impl Default for FootLock {
 
 /// Root-motion warping window: while `active` and playback time lies within
 /// `[startTime, endTime]`, scales and steers extracted root motion toward
-/// `target` (and optionally `targetRotation`).
+/// `target` (and optionally `targetQuaternion`).
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(name = "og.MotionWarp")]
 pub struct MotionWarp {
@@ -623,7 +623,7 @@ pub struct MotionWarp {
     #[reflect(unit = "m")]
     pub target: Vec3,
     /// Target world orientation (used when `warpRotation` is true).
-    #[reflect(name = "targetRotation")]
+    #[reflect(name = "targetQuaternion")]
     pub target_rotation: Quat,
     /// Clip/state playback time in seconds where warping begins.
     #[reflect(name = "startTime", unit = "s", min = 0)]
@@ -633,7 +633,7 @@ pub struct MotionWarp {
     pub end_time: f32,
     /// Whether this warp window is currently active.
     pub active: bool,
-    /// Whether to also warp yaw rotation toward `targetRotation`.
+    /// Whether to also warp yaw rotation toward `targetQuaternion`.
     #[reflect(name = "warpRotation")]
     pub warp_rotation: bool,
     /// Blend weight of the warp (0 = unwarped, 1 = full warp).
