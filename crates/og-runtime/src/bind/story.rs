@@ -454,38 +454,45 @@ pub(crate) fn attach(mount: crate::engine::Mount<'_>, world: &mut World) -> Resu
         Err(e) if e.reason().contains("already added") => {}
         r => r.map_err(err)?,
     }
-    grant(engine, Some(world))
+    // The mount's own state: while a world is assembled its engine is not
+    // yet among the engines, and what is granted must be kept with it.
+    grant_in(&mount.modules.story, engine, Some(world))
 }
 
 /// The records and events the loaded stories read, as og.story's system
 /// must declare them: each world read's record (its longest name a layout
 /// has) and each event an objective counts. og.Time is read as the clock.
-fn needs(engine_id: u32) -> Result<Vec<String>, String> {
-    let (reads, events) = with(engine_id, |rt| {
-        let mut reads = Vec::new();
-        let mut put = |x: &og_story::Expr| x.vars(&mut reads);
-        for d in rt.lib.dialogues.values() {
-            for b in &d.barks {
-                b.when.iter().for_each(&mut put);
-                b.lines
-                    .iter()
-                    .flat_map(|l| l.text.args.iter())
-                    .for_each(|(_, x)| put(x));
+fn needs(state: &ModuleState, engine_id: u32) -> Result<Vec<String>, String> {
+    let (reads, events, shots) = {
+        let rt = lock(state);
+        let shots = uses_shots(&rt.lib);
+        let (reads, events) = {
+            let mut reads = Vec::new();
+            let mut put = |x: &og_story::Expr| x.vars(&mut reads);
+            for d in rt.lib.dialogues.values() {
+                for b in &d.barks {
+                    b.when.iter().for_each(&mut put);
+                    b.lines
+                        .iter()
+                        .flat_map(|l| l.text.args.iter())
+                        .for_each(|(_, x)| put(x));
+                }
             }
-        }
-        for o in rt
-            .lib
-            .quests
-            .values()
-            .flat_map(|q| q.stages.iter())
-            .flat_map(|s| s.objectives.iter())
-        {
-            o.filter.iter().for_each(&mut put);
-        }
-        (reads, Story::counted_events(&rt.lib))
-    });
+            for o in rt
+                .lib
+                .quests
+                .values()
+                .flat_map(|q| q.stages.iter())
+                .flat_map(|s| s.objectives.iter())
+            {
+                o.filter.iter().for_each(&mut put);
+            }
+            (reads, Story::counted_events(&rt.lib))
+        };
+        (reads, events, shots)
+    };
     let mut out = std::collections::BTreeSet::new();
-    if with(engine_id, |rt| uses_shots(&rt.lib)) {
+    if shots {
         out.insert(BRAIN.to_string());
         out.insert(VCAM.to_string());
     }
@@ -524,14 +531,23 @@ fn needs(engine_id: u32) -> Result<Vec<String>, String> {
 /// records its world has; inside a system (`world` None) only what it
 /// already has, else refused naming the fix.
 fn grant(engine_id: u32, world: Option<&mut World>) -> Result<(), String> {
-    let want = needs(engine_id)?;
+    match engine(engine_id) {
+        Ok(eng) => grant_in(&eng.modules.story, engine_id, world),
+        Err(e) => Err(e),
+    }
+}
+
+/// [`grant`] on the story state `state` of engine `engine_id`.
+fn grant_in(state: &ModuleState, engine_id: u32, world: Option<&mut World>) -> Result<(), String> {
+    let want = needs(state, engine_id)?;
     let staged: Vec<&str> = world.as_deref().map_or_else(Vec::new, |w| {
         STAGING
             .into_iter()
             .filter(|n| w.id_by_name(n).is_ok())
             .collect()
     });
-    let (missing, staged): (Vec<String>, Vec<String>) = with(engine_id, |rt| {
+    let (missing, staged): (Vec<String>, Vec<String>) = {
+        let rt = lock(state);
         let new = |n: &&String| !rt.granted.contains(*n);
         let staged: Vec<String> = staged
             .iter()
@@ -539,7 +555,7 @@ fn grant(engine_id: u32, world: Option<&mut World>) -> Result<(), String> {
             .filter(|n| !rt.granted.contains(n) && !want.contains(n))
             .collect();
         (want.iter().filter(new).cloned().collect(), staged)
-    });
+    };
     if missing.is_empty() && staged.is_empty() {
         return Ok(());
     }
@@ -561,7 +577,7 @@ fn grant(engine_id: u32, world: Option<&mut World>) -> Result<(), String> {
     world
         .grant(SYSTEM, &names)
         .map_err(|e| e.reason().to_string())?;
-    with(engine_id, |rt| rt.granted.extend(granted));
+    lock(state).granted.extend(granted);
     Ok(())
 }
 
