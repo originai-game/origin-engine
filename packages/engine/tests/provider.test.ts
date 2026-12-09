@@ -47,6 +47,13 @@ test("the local platform keeps the contract, without its fake and with it (an ad
   expect(faked.problems).toEqual([]);
   expect(faked.answers["ad.show"]?.[0]).toMatchObject({ ok: true, data: { outcome: "completed" } });
   expect(faked.answers["share"]?.[0]).toMatchObject({ ok: false, error: { code: "unavailable" } });
+  // The list refuses the local methods as it does the services: a save the host cannot keep.
+  const storeless = localPlatform(memoryPersistence(), { unavailable: ["store.set"] });
+  expect(storeless.capabilities).not.toContain("store.set");
+  const refused = await checkPlatformProvider(storeless);
+  expect(refused.problems).toEqual([]);
+  expect(refused.answers["store.set"]?.[0]).toMatchObject({ ok: false, error: { code: "unavailable" } });
+  expect(storeless.document().store).toEqual({});
   expect((await checkPlatformProvider(noPlatform)).problems).toEqual([]);
 });
 

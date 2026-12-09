@@ -268,7 +268,6 @@ class Fake {
   /** Answers one service call against `doc` (null: answered later, by `poll`). */
   answer(doc: LocalDocument, call: PlatformCall, link: PlatformLink | undefined): PlatformAnswer | null {
     const a = call.args;
-    if ((this.#fake.unavailable ?? []).includes(call.method)) return fail("unavailable", `this host has no ${call.method} (the fake's unavailable list)`);
     const outcome = this.#next(call.method);
     if (outcome && (ERROR_CODES as readonly string[]).includes(outcome)) return fail(outcome, `${call.method}: ${outcome} (the fake's scripted outcome)`);
     const purchases = (doc.purchases ??= []);
@@ -403,6 +402,7 @@ export function localPlatform(
 function localStore(persistence: LocalPersistence, fake: LocalFake | undefined): PlatformHost & { document(): LocalDocument; checkpoint(): LocalCheckpoint; restore(c: LocalCheckpoint): void } {
   let doc = readDocument(persistence.load());
   const faked = fake ? new Fake(fake) : null;
+  const off: ReadonlySet<string> = new Set(fake?.unavailable ?? []);
   const READ_ONLY = new Set([
     "store.get",
     "store.list",
@@ -433,6 +433,11 @@ function localStore(persistence: LocalPersistence, fake: LocalFake | undefined):
       const answers: Array<[number, PlatformAnswer]> = [];
       let mutated = false;
       for (const c of calls) {
+        // The fake's unavailable list covers every method, the store's and the boards' too.
+        if (off.has(c.method)) {
+          if (c.method !== "telemetry") answers.push([c.request, fail("unavailable", `this host has no ${c.method} (the fake's unavailable list)`)]);
+          continue;
+        }
         if (!READ_ONLY.has(c.method)) mutated = true;
         const r = SERVICES.has(c.method)
           ? faked
