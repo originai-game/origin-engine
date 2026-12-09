@@ -227,6 +227,15 @@ fn a_voiced_line_plays_on_the_voice_bus_at_its_speaker_who_looks_at_the_listener
     );
     let ghost = spawn(world, json!({ "name": "ghost", "bare": true }));
     og_world_insert(world, speaker as f64, "og.LookAt".into(), None).unwrap();
+    // A constraint on an entity of its own that turns the speaker's
+    // skeleton (its eyes), and one that turns another's.
+    let aim = |name: &str, skeleton: u64| {
+        let e = spawn(world, json!({ "name": name, "bare": true }));
+        let at = wire(json!({ "skeleton": skeleton }));
+        og_world_insert(world, e as f64, "og.LookAt".into(), Some(&at)).unwrap();
+        e
+    };
+    let (eyes, others) = (aim("eyes", speaker), aim("others", listener));
 
     // A clip the engine already holds, as og.story.load leaves a dialogue's.
     let sound = og_audio_create_sound(
@@ -268,10 +277,17 @@ fn a_voiced_line_plays_on_the_voice_bus_at_its_speaker_who_looks_at_the_listener
         component(world, voice(placed), "og.Parent")["entity"],
         json!(speaker)
     );
-    // The speaker turns to whom it speaks to.
+    // The speaker turns to whom it speaks to, with every constraint that
+    // turns its skeleton.
+    for e in [speaker, eyes] {
+        assert_eq!(
+            component(world, e, "og.LookAt")["target"],
+            json!({ "x": 3, "y": 0, "z": 4 })
+        );
+    }
     assert_eq!(
-        component(world, speaker, "og.LookAt")["target"],
-        json!({ "x": 3, "y": 0, "z": 4 })
+        component(world, others, "og.LookAt")["target"],
+        json!({ "x": 0, "y": 0, "z": 0 })
     );
 
     // A speaker with no place is heard everywhere.

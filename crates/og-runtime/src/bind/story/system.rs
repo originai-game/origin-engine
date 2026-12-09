@@ -293,8 +293,8 @@ pub(super) fn shot(
 /// A line's staging on its speaker. The newest running conversation's
 /// current line holds its expression (the line's, else the speaker's own) as
 /// a morph target of that name on the speaker's cast entity: weight 1 in its
-/// og.Blendshapes (game-written ones, of its og.Skeleton's rig, targets 0 to
-/// 7) while the line shows, 0 again when it moves on; Story.faces keeps what
+/// og.Blendshapes (game-written ones, of its og.Skeleton's rig, any of its
+/// 64 targets) while the line shows, 0 again when it moves on; Story.faces keeps what
 /// is held, so a restored story lets go of it. And it turns the speaker's
 /// og.LookAt to whom it speaks to: the cast entity that spoke before it,
 /// else the first other one, at its world position.
@@ -369,13 +369,27 @@ pub(super) fn stage_actors(
             if shapes.source != crate::host::wire::BlendshapeSource::Component {
                 return Ok(false);
             }
-            let Some(target) =
-                crate::bind::anim::morph_index(eng, rig.asset, expression).filter(|i| *i < 8)
+            let Some(target) = crate::bind::anim::morph_index(eng, rig.asset, expression)
+                .map(|i| i as usize)
+                .filter(|i| *i < 64)
             else {
                 return Ok(false);
             };
             let mut field = Map::new();
-            field.insert(format!("w{target}"), json!(weight));
+            if target < 8 {
+                field.insert(format!("w{target}"), json!(weight));
+            } else {
+                // Targets 8 to 63 are the list's: as long as its last one set.
+                let mut list = bl.decode(&bytes)["influences"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                if list.len() <= target - 8 {
+                    list.resize(target - 7, json!(0.0));
+                }
+                list[target - 8] = json!(weight);
+                field.insert("influences".into(), Value::Array(list));
+            }
             let next = bl
                 .encode(Some(&bytes), Some(&Value::Object(field)))
                 .map_err(bad)?;
@@ -417,18 +431,44 @@ pub(super) fn stage_actors(
             .iter()
             .map(|e| Entity::from_bits(*e))
             .find(|e| ctx.is_alive(*e) && ctx.components_of(*e).is_ok_and(|c| c.contains(&tid)));
+        // The speaker's own og.LookAt, and every one on another entity
+        // that turns the speaker's skeleton.
+        let mut aims = Vec::new();
+        let all = og_ecs::QueryDesc {
+            read: vec![LOOK_AT.to_string()],
+            ..Default::default()
+        };
+        if let Ok(found) = ctx.query_with(&all) {
+            for arch in found {
+                aims.extend(arch.entities().iter().copied());
+            }
+        }
         if let Some(listener) = listener
             && ctx.is_alive(me)
-            && let Ok(bytes) = ctx.get_bytes(me, lid)
         {
-            let mut at = ctx.matrix_world(listener)?.w_axis.truncate();
-            if ll.decode(&bytes)["space"] == "model" {
-                at = ctx.matrix_world(me)?.inverse().transform_point3(at);
-            }
-            let target = json!({ "target": { "x": at.x, "y": at.y, "z": at.z } });
-            let next = ll.encode(Some(&bytes), Some(&target)).map_err(bad)?;
-            if next != bytes {
-                ctx.set_bytes(me, lid, &next)?;
+            let to = ctx.matrix_world(listener)?.w_axis.truncate();
+            let mine = ctx.matrix_world(me)?;
+            for aim in aims {
+                let Ok(bytes) = ctx.get_bytes(aim, lid) else {
+                    continue;
+                };
+                let look: record::LookAt = ll.read(&bytes).map_err(bad)?;
+                if aim != me && look.skeleton != *speaker {
+                    continue;
+                }
+                let mut at = to;
+                if look.space == crate::host::wire::IkSpace::Model {
+                    // A speaker scaled to nothing has no model space to aim in.
+                    if mine.determinant().abs() < 1e-12 {
+                        continue;
+                    }
+                    at = mine.inverse().transform_point3(at);
+                }
+                let target = json!({ "target": { "x": at.x, "y": at.y, "z": at.z } });
+                let next = ll.encode(Some(&bytes), Some(&target)).map_err(bad)?;
+                if next != bytes {
+                    ctx.set_bytes(aim, lid, &next)?;
+                }
             }
         }
     }
