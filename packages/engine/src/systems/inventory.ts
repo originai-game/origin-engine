@@ -447,8 +447,8 @@ export function equip(world: World, owner: Entity, item: Entity): Done {
   }
   if (eq.bone) {
     insertOrSet(world, item, Parent, { entity: owner });
-    const has = world.has as (e: Entity, t: Token) => boolean;
-    if (has(owner, Skeleton) || has(owner, Skeleton2D)) {
+    const has = (t: Token): boolean => (world.has as (e: Entity, t: Token) => boolean)(owner, t);
+    if (has(Skeleton) || has(Skeleton2D)) {
       insertOrSet(world, item, BoneAttachment, { bone: eq.bone });
     }
   }
