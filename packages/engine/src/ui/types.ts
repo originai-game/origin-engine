@@ -205,7 +205,7 @@ export interface HostProps {
   onCue?: Handler;
   /** The actions an agent may call on it (the probe's `ui_act`), space separated; a definePrimitive root publishes its `agent.actions` here. */
   agentActions?: string | undefined;
-  /** The stable id the probe's `#id` selector names it by; a definePrimitive root carries its instance id. */
+  /** The stable id the probe names it by: its element's id in `dump_ui`, `touch` and `touch_move_to`, and the `#id` selector of `ui`; a definePrimitive root carries its instance id. */
   agentId?: string | undefined;
   /** An agent called one of its `agentActions`: `key` the action, `value` its argument as text ("" for none). */
   onAgent?: Handler;
@@ -241,6 +241,8 @@ export interface HostProps {
   tabIndex?: number | undefined;
   /** The binding glyph of this input action (a Text's content): the pack's icon for it on the last-used device, an ink mask one em square, else its name (`E`, `LB`). */
   glyph?: string | undefined;
+  /** What a `glyph` Text shows on a device its action has no binding on (a key-only action while a pad is in use); default nothing. */
+  glyphFallback?: string | undefined;
   /**
    * The UI sound event this node plays when it first paints, once (from the
    * engine's built-in UI SFX bank; fallback mapping: toggle and tab -> select,

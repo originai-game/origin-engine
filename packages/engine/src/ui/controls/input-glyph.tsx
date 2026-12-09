@@ -3,7 +3,7 @@ import { Show, Text, View } from "@origingame/engine/ui";
 export interface InputGlyphProps {
   /** Input action name whose active device glyph is rendered. */
   action?: string | undefined;
-  /** Fallback literal key cap text when no input action is bound. */
+  /** The cap's text without an `action`, and with one on a device the action has no binding on (the last-used device, as og.input.glyph reads it). */
   keyLabel?: string | undefined;
   /** Control size token (`sm`, `md`, `lg`). */
   size?: "sm" | "md" | "lg" | undefined;
@@ -58,7 +58,7 @@ export function InputGlyph(props: InputGlyphProps) {
         fallback={<Text class={chipClass()}>{props.keyLabel ?? ""}</Text>}
       >
         <View class={chipClass()}>
-          <Text class="leading-none text-current whitespace-nowrap" glyph={props.action} />
+          <Text class="leading-none text-current whitespace-nowrap" glyph={props.action} glyphFallback={props.keyLabel} />
         </View>
       </Show>
     </View>

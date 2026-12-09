@@ -56,7 +56,7 @@ export const HOST_PROPS: ReadonlySet<string> = new Set([
   "multiline", "rows", "maxLength", "readOnly",
   // Vector, path, effect, text & icon
   "closed", "fit", "d", "fillRule", "effect", "seed", "delay", "restart", "unit",
-  "ruby", "revealChars", "charFx", "glyph", "name", "spotlight",
+  "ruby", "revealChars", "charFx", "glyph", "glyphFallback", "name", "spotlight",
   // Audio, haptics & motion juice cues
   "sound", "exitSound", "haptic", "cue", "cueKey", "trauma",
   // Radial wipe

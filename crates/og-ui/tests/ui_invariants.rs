@@ -1081,3 +1081,51 @@ fn inv10_text_glyph_preserves_text_across_paragraph_composition() {
         glyph_quads
     );
 }
+
+#[test]
+fn a_glyph_text_shows_its_fallback_on_a_device_its_action_has_no_binding_on() {
+    let mut tree = Tree::new();
+    tree.resize(400.0, 200.0);
+    let prop = |name: &str, value: &str| {
+        UiOp::SetProp(og_api::wire::UiPropOp {
+            id: 1,
+            name: name.into(),
+            value: value.into(),
+        })
+    };
+    tree.apply(&[
+        UiOp::Create(UiCreateOp {
+            id: 1,
+            tag: UiHostTag::Text,
+        }),
+        prop("glyph", "item1"),
+        prop("glyphFallback", "1"),
+        UiOp::Insert(UiInsertOp {
+            parent: 0,
+            child: 1,
+            before: u32::MAX,
+        }),
+    ])
+    .unwrap();
+    let mut fonts = Collection::new();
+    let font = repo_root().join("templates/styles/shared/InstrumentSans-Regular.ttf");
+    fonts
+        .add(std::sync::Arc::new(
+            std::fs::read(&font).expect("read test font"),
+        ))
+        .expect("register test font");
+    let (mut atlas, icons) = (Atlas::default(), IconAtlas::default());
+    let mut text = |tree: &mut Tree| {
+        tree.present(&mut fonts, &mut atlas, &icons);
+        tree.dump_ops()
+            .iter()
+            .find(|n| n.id == 1)
+            .map(|n| n.text.to_owned())
+    };
+    // A pad in use, the action bound only to a key.
+    tree.set_glyphs(&|_| None);
+    assert_eq!(text(&mut tree).as_deref(), Some("1"));
+    // A device it is bound on.
+    tree.set_glyphs(&|_| Some(("Y".to_owned(), 0)));
+    assert_eq!(text(&mut tree).as_deref(), Some("Y"));
+}

@@ -442,8 +442,13 @@ impl Tree {
                             self.input.per[e as usize].dead_zone =
                                 value.trim().parse::<f32>().unwrap_or(0.0).clamp(0.0, 0.95);
                         }
-                        "glyph" => {
-                            self.input.per[e as usize].glyph = value.into();
+                        "glyph" | "glyphFallback" => {
+                            let per = &mut self.input.per[e as usize];
+                            if name == "glyph" {
+                                per.glyph = value.into();
+                            } else {
+                                per.glyph_fallback = value.into();
+                            }
                             self.input.glyphs_wanted = true;
                             // The glyph is the node's text: it lays out in
                             // a text leaf of its own, as an `Input`'s does.

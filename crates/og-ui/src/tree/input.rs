@@ -79,11 +79,13 @@ pub(super) struct Per {
     /// as if it did not listen, so a behavior that handles Home and End
     /// leaves the arrows to the layout.
     pub keys: Box<str>,
-    /// The action whose binding its text shows (`<Glyph action>`), and the
+    /// The action whose binding its text shows (`<Glyph action>`), the
     /// texture slot of the pack's art for that binding on the current
-    /// device (0: none, the text shows).
+    /// device (0: none, the text shows), and the text it shows on a device
+    /// the action has no binding on (`glyphFallback`).
     pub glyph: Box<str>,
     pub art: u32,
+    pub glyph_fallback: Box<str>,
     /// Its interaction states ([`crate::classes::state`] bits).
     pub states: u16,
     /// A `Scroll`: its children move by `scroll` (x, y), within what
@@ -1073,7 +1075,7 @@ impl Tree {
     /// the pack's art for it (0 none). Art shows in the text's place, an
     /// ink mask one em square (the text leaf is empty and holds that
     /// square, whatever the font);
-    /// without art the text shows; with neither, nothing. The host calls
+    /// without art the text shows; with neither, its `glyphFallback`. The host calls
     /// it when the device, the bindings or the pack's art change, or
     /// [`Tree::glyphs_wanted`].
     pub fn set_glyphs(&mut self, glyph: &dyn Fn(&str) -> Option<(String, u32)>) {
@@ -1083,7 +1085,7 @@ impl Tree {
             if p.glyph.is_empty() || self.els[e as usize].dead {
                 continue;
             }
-            let (text, art) = glyph(&p.glyph).unwrap_or_default();
+            let (text, art) = glyph(&p.glyph).unwrap_or_else(|| (p.glyph_fallback.to_string(), 0));
             let text = if art != 0 { "" } else { text.as_str() };
             if art != p.art {
                 self.input.per[e as usize].art = art;
