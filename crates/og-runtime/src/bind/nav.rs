@@ -774,6 +774,16 @@ fn triangles(positions: &[f32], indices: &[u32]) -> Result<Vec<[Vec3; 3]>, Strin
         .collect()
 }
 
+/// A bake's number, refused when it is not one: a NaN passes every clamp
+/// and an infinity every `max`.
+fn finite(name: &str, x: f32) -> Result<f32, String> {
+    if x.is_finite() {
+        Ok(x)
+    } else {
+        Err(format!("desc.{name} is {x}: it must be a finite number"))
+    }
+}
+
 /// `og.nav.bakeTriangles`.
 pub fn og_nav_bake_triangles(
     world: u32,
@@ -781,6 +791,16 @@ pub fn og_nav_bake_triangles(
 ) -> Result<crate::host::wire::NavMeshInfo, String> {
     engine(world)?;
     let d: NavBakeDesc = wire::decode(desc, "desc")?;
+    for (name, x) in [
+        ("cellSize", d.cell_size),
+        ("cellHeight", d.cell_height),
+        ("agentRadius", d.agent_radius),
+        ("agentHeight", d.agent_height),
+        ("agentClimb", d.agent_climb),
+        ("maxSlope", d.max_slope),
+    ] {
+        finite(name, x)?;
+    }
     let params = NavParams {
         cell_size: d.cell_size.clamp(0.02, 4.0),
         cell_height: d.cell_height.clamp(0.02, 4.0),
@@ -1044,6 +1064,13 @@ pub fn og_nav_build(
         let (min, max) = (d.min, d.max);
         if max.x <= min.x || max.z <= min.z {
             return Err("the floor is empty: max must be beyond min on x and z".into());
+        }
+        for (name, x) in [
+            ("cellSize", d.cell_size),
+            ("agentRadius", d.agent_radius),
+            ("agentHeight", d.agent_height),
+        ] {
+            finite(name, x)?;
         }
         let params = NavParams {
             cell_size: d.cell_size.clamp(0.02, 4.0),
@@ -1329,6 +1356,16 @@ mod tests {
             assert_eq!(path.is_some_and(|p| p.complete), complete);
         };
         crossing(true);
+        let salts = || {
+            let n = navs(world).unwrap();
+            let n = lock(&n);
+            let Some(Nav::Mesh(m)) = n.get(info.mesh) else {
+                panic!("the baked navmesh");
+            };
+            m.tile_salts.clone()
+        };
+        assert_eq!(salts(), vec![1; 3]);
+        let saved = crate::og_world_snapshot(world, None).unwrap();
 
         // The middle of the floor falls away: the middle tile alone is
         // baked again, from the two ends that are left.
@@ -1356,6 +1393,47 @@ mod tests {
         let outside = og_nav_rebuild_tile(world, mesh, 3, 0, &level.0, &level.1).unwrap_err();
         assert!(outside.contains("3 × 1"), "{outside}");
         assert!(og_nav_rebuild_tile(world, 0.0, 1, 0, &level.0, &level.1).is_err());
+
+        // A number that is none is refused by its name, and an agent whose
+        // border no tile can hold before a cell of it is made.
+        let desc = |field: &str, x: f64| {
+            use wire::WireValue as W;
+            let mut d = std::collections::BTreeMap::new();
+            d.insert("positions".to_string(), W::F32(floor.clone()));
+            d.insert("indices".to_string(), W::U32(vec![0, 1, 2, 0, 2, 3]));
+            d.insert(field.to_string(), W::Number(x));
+            wire::encode_value(&W::Object(d))
+        };
+        for (field, x) in [
+            ("agentRadius", f64::INFINITY),
+            ("maxSlope", f64::NAN),
+            ("cellSize", f64::NAN),
+        ] {
+            let refused = og_nav_bake_triangles(world, Some(&desc(field, x))).unwrap_err();
+            assert!(refused.contains(field), "{refused}");
+        }
+        let wide = og_nav_bake_triangles(world, Some(&desc("agentRadius", 1.0e6))).unwrap_err();
+        assert!(wide.contains("agent radius"), "{wide}");
+        // A triangle far below the level leaves the tile's floor in range.
+        let mut deep = ends.clone();
+        deep.extend([4.0, -3.0e38, 0.0, 4.0, -3.0e38, 4.0, 8.0, -3.0e38, 4.0]);
+        og_nav_rebuild_tile(
+            world,
+            mesh,
+            1,
+            0,
+            &wire_of(json!(deep)),
+            &wire_of(json!([])),
+        )
+        .unwrap();
+        crossing(false);
+
+        // Back at the save made before any tile was baked again, a path
+        // saved then names its polygons as it did: every tile's salt is
+        // the one it had.
+        assert_ne!(salts(), vec![1; 3]);
+        crate::og_world_restore(world, saved, None).unwrap();
+        assert_eq!(salts(), vec![1; 3]);
     }
 
     #[test]

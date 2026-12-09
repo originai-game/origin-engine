@@ -35,18 +35,45 @@ struct Voxeliser {
     walk_cos: f32,
 }
 
+/// The most cells a bake voxelises at once: a level's, or one tile's with
+/// its border.
+const MAX_CELLS: u64 = 16_000_000;
+
 impl Voxeliser {
     fn new(params: &NavParams) -> Result<Voxeliser, String> {
         let (cs, ch) = (params.cell_size, params.cell_height);
         if !(cs > 0.0 && ch > 0.0) {
             return Err("cell size and cell height must be positive".into());
         }
+        // A NaN passes every clamp and an infinity every `max`.
+        let numbers = [
+            ("cell size", cs),
+            ("cell height", ch),
+            ("agent radius", params.agent_radius),
+            ("agent height", params.agent_height),
+            ("agent climb", params.agent_climb),
+            ("max slope", params.max_slope),
+        ];
+        if let Some((name, x)) = numbers.iter().find(|(_, x)| !x.is_finite()) {
+            return Err(format!(
+                "the bake's {name} is {x}: it must be a finite number"
+            ));
+        }
         let radius_cells = params.radius_cells().min(u16::MAX as u32) as u16;
         let border_size = radius_cells.saturating_add(3);
+        // Each tile is voxelised with a border the agent's radius wide.
+        let ts = params.tile_size.max(4);
+        let side = u64::from(ts) + 2 * u64::from(border_size);
+        if side * side > MAX_CELLS {
+            return Err(format!(
+                "an agent radius of {} m borders each tile to {side} × {side} cells at cell size {cs}: lower it or raise the cell size",
+                params.agent_radius
+            ));
+        }
         Ok(Voxeliser {
             cs,
             ch,
-            ts: params.tile_size.max(4),
+            ts,
             border_size,
             pad: border_size as f32 * cs,
             radius_cells,
@@ -175,7 +202,7 @@ pub fn bake(
     let cs = v.cs;
     let width = ((max.x - min.x) / cs).ceil().max(1.0) as u32;
     let depth = ((max.z - min.z) / cs).ceil().max(1.0) as u32;
-    if (width as u64) * (depth as u64) > 16_000_000 {
+    if (width as u64) * (depth as u64) > MAX_CELLS {
         return Err(format!(
             "the level is {width} × {depth} cells at cell size {cs}: raise cellSize or bake a smaller box"
         ));
@@ -280,7 +307,11 @@ pub fn bake_single_tile(
     if bucket.is_empty() {
         return Ok(Vec::new());
     }
-    let below = ((meta.origin.y - (lo_y - v.ch)) / v.ch).ceil().max(0.0);
+    // No further down than a column's spans count (a triangle far below
+    // the mesh would otherwise put the tile's floor out of all range).
+    let below = ((meta.origin.y - (lo_y - v.ch)) / v.ch)
+        .ceil()
+        .clamp(0.0, f32::from(u16::MAX));
     bmin.y = meta.origin.y - below * v.ch;
     bmax.y = hi_y + meta.params.agent_height;
     v.tile(triangles, &bucket, (bmin, bmax), (tx, tz))
