@@ -588,7 +588,10 @@ async fn connection(mut stream: TcpStream, shared: Arc<Shared>) -> Result<(), St
         .map_err(|e| e.to_string())?;
     if head[..n] == *b"GET /healthz" {
         use tokio::io::AsyncWriteExt;
-        let (status, body) = if shared.draining.load(Ordering::SeqCst) {
+        // Asked to drain, or draining of its own (its simulation stopped).
+        let draining = shared.draining.load(Ordering::SeqCst)
+            || shared.metrics.snapshot.lock().is_ok_and(|s| s.3);
+        let (status, body) = if draining {
             ("503 Service Unavailable", "draining\n")
         } else {
             ("200 OK", "ready\n")
