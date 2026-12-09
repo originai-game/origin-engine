@@ -54,6 +54,8 @@ mod motion_goals;
 mod no_renderer;
 #[path = "../play_candidates.rs"]
 mod play_candidates;
+#[path = "../query_after_restore.rs"]
+mod query_after_restore;
 #[path = "../render_compile.rs"]
 mod render_compile;
 #[path = "../restore_before_first_use.rs"]

@@ -207,11 +207,16 @@ impl StateBlock for PhysicsState {
         shared.pushes.clear();
         shared.ragdoll_targets.clear();
         shared.garment_poses.clear();
-        shared.nothing = false;
         let saved = decoded.map(|d| {
             *d.downcast::<Saved>()
                 .expect("decoded by PhysicsState::decode")
         });
+        // A save without a simulation is a world that had nothing to
+        // simulate: its queries answer that, as they did when it was taken.
+        // A save taken by a system resumes after that system, in a tick the
+        // query system does not run in; a tick from its start finds out
+        // again (`query_system`).
+        shared.nothing = matches!(saved, None | Some(Saved::Empty | Saved::Pushes(_)));
         match saved {
             None | Some(Saved::Empty) => {}
             Some(Saved::Pushes(p)) => shared.pushes = p,
