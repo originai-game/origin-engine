@@ -129,7 +129,10 @@ export const worldCustom: Custom["World"] = {
       }
     }
     const restored = structural(decodeWire<Result<void>>(abi().og_world_restore(world.id, save, encodeWireOpt(desc))));
-    // The stores' restored values reach their subscribers.
+    // A restore applied at once: the stores' restored values reach their
+    // subscribers before this call returns. One that waits for the tick's
+    // start (asked inside a system or a command) reaches them as the tick
+    // starts, before its systems run (DISPATCH_UI_CHECKPOINT_CAPTURE).
     if (restored.ok) uiReactors.get(world.id)?.pull();
     return restored;
   },

@@ -31,7 +31,7 @@ mod tick;
 pub(crate) use tick::advance_probe;
 pub(crate) use tick::tick_boundary;
 pub use tick::{advance, answer_call, call_rpc, call_value, frame, take_log, take_outputs};
-pub(crate) use tick::{extract_frame, frame_value};
+pub(crate) use tick::{extract_frame, frame_value, take_restored_ui_stores};
 mod module_state;
 pub(crate) use crate::registry::Modules;
 pub(crate) use module_state::Mount;

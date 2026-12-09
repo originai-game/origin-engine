@@ -195,7 +195,7 @@ fn apply_ui_desc(eng: &Engine, u: wire::UiDesc) -> Result<(), String> {
     if fontless && !default_available {
         let text = "og.ui.configure: the UI has no font now, so it draws no text (every label, button and field is blank): give `font` (og.load.font) in this call or an earlier one; a field set to null is cleared, a field left out keeps its value".to_string();
         if st.ui_warned.insert(text.clone()) {
-            let tick = eng.world().map_or(0, |w| w.time().tick);
+            let tick = eng.world_ref().map_or(0, |w| w.time().tick);
             st.log
                 .push(json!({ "tick": tick, "warning": true, "text": text }));
         }

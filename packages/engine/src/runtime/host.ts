@@ -68,8 +68,12 @@ const uiRegistrationReads = new Set([
   "og_i18n_format_date", "og_i18n_format_time", "og_i18n_format_duration",
   // What a flow's UI reads as it mounts.
   "og_flow_current", "og_flow_view", "og_timeline_captions",
-  // What a quest log reads as it mounts (useRead).
-  "og_story_quest", "og_story_quests",
+  "og_flow_history", "og_flow_chart",
+  // What a quest log or dialogue panel reads as it mounts (useRead).
+  "og_story_quest", "og_story_quests", "og_story_get", "og_story_view",
+  // An action's prompt glyph, and a data table's rows.
+  "og_input_glyph", "og_input_glyphs",
+  "og_table_get", "og_table_name", "og_table_row", "og_table_rows", "og_table_missing",
   // The surface viewport SafeFrame and useViewport read as they mount.
   "og_ui_viewport",
   // Render-side asset loads during UI mount (particles, textures, frames): kept by path, never mutate simulation state.

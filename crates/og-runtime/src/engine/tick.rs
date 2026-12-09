@@ -12,7 +12,7 @@ use og_api::wire::{
 pub(crate) fn tick_boundary(eng: &Engine) -> Result<(), String> {
     let start = trace::start();
     crate::world::assets::resolve_releases(eng);
-    let tick = eng.world().map(|w| w.time().tick).unwrap_or(0);
+    let tick = eng.world_ref().map(|w| w.time().tick).unwrap_or(0);
     eng.assets.borrow_mut().poll(tick);
     crate::world::uncooked::poll(eng, tick);
     crate::world::data::poll(eng, tick);
@@ -84,7 +84,7 @@ fn advance_here(eng: &Engine, steps: u64) -> Result<u64, String> {
         pump_platform(eng)?;
         tick_boundary(eng)?;
         if start_waiting(eng) {
-            break eng.world()?.time().tick;
+            break eng.world_ref()?.time().tick;
         }
         let chunk = left.min(1);
         let stepped = rprobe::with_probe(eng, false, |p, w| p.advance(w, chunk));
@@ -241,7 +241,7 @@ fn frame_here(
         // (Time advances only after a tick's systems ran), which a catch-up
         // frame may have reached several ticks past the last answer's.
         Ok(Err(e)) => {
-            let tick = eng.world().map(|w| w.time().tick as f64).ok();
+            let tick = eng.world_ref().map(|w| w.time().tick as f64).ok();
             return EngineFrameAnswer {
                 tick,
                 ..refused(err(e))
@@ -273,7 +273,7 @@ fn frame_here(
     // A frame that drew nothing (no renderer, capture-only) is a row of the
     // performance record too: its interval and work.
     if !rendered {
-        let tick = eng.world().map(|w| w.time().tick).unwrap_or(0);
+        let tick = eng.world_ref().map(|w| w.time().tick).unwrap_or(0);
         crate::author::perf::frame(
             id,
             tick,
@@ -311,7 +311,7 @@ fn frame_here(
         }
         crate::present::display::page_asks(&rs)
     };
-    let tick = eng.world().map(|w| w.time().tick).unwrap_or(0);
+    let tick = eng.world_ref().map(|w| w.time().tick).unwrap_or(0);
     let (behind, step_ms, render_ms, serial) = {
         let st = eng.state.borrow();
         (
@@ -357,7 +357,7 @@ fn frame_here(
     };
     let a11y = a11y_changed(eng);
     let pointer_lock = eng
-        .world()
+        .world_ref()
         .ok()
         .and_then(|w| w.resource::<og_input::PointerLock>().ok().map(|l| l.wanted))
         .unwrap_or(false);
@@ -598,7 +598,7 @@ fn render(
     }
     super::assets::retranscode(eng);
     // The tick this frame shows: its notes (and a missing glyph) are this tick's.
-    let tick = eng.world().map(|w| w.time().tick).unwrap_or(0);
+    let tick = eng.world_ref().map(|w| w.time().tick).unwrap_or(0);
     // The async stages' work due by this tick, as the frame's kind asks:
     // a recorded frame settles it, any other draws what is ready.
     crate::present::barrier::frame(eng);
@@ -830,8 +830,30 @@ pub(crate) fn capture_ui_checkpoint(eng: &Engine) -> Result<(), String> {
     let Some(host) = hooks() else {
         return Ok(());
     };
-    let time = eng.world()?.time();
+    let time = eng.world_ref()?.time();
     host.pump_platform(&Dispatch::ui_checkpoint_capture(eng.id, &time))
+}
+
+/// A store checkpoint a restore or a rewind left that the game's stores
+/// have not taken (one applied between ticks): taken now, as the tick
+/// starts, so no system of the tick reads a store the restore replaced.
+pub(crate) fn take_restored_ui_stores(eng: &Engine, world: &mut og_ecs::World) {
+    let waiting = eng
+        .render
+        .try_borrow()
+        .is_ok_and(|rs| rs.ui.as_ref().is_some_and(|ui| ui.store_restored));
+    let Some(host) = hooks().filter(|_| waiting) else {
+        return;
+    };
+    let time = world.time();
+    let taken = eng.with_world_mut(world, || {
+        host.pump_platform(&Dispatch::ui_checkpoint_capture(eng.id, &time))
+    });
+    if let Err(e) = taken {
+        eng.state.borrow_mut().log.push(serde_json::json!({
+            "tick": time.tick, "warning": true, "text": format!("og.ui.scope: the restored stores: {e}"),
+        }));
+    }
 }
 
 /// Publishes the 6-bit pending host-queue bitmask into `FrameHeader::pending_platform_msgs`
@@ -877,6 +899,6 @@ fn pump_platform(eng: &Engine) -> Result<(), String> {
         return Ok(());
     };
     publish_pending_mask(eng);
-    let time = eng.world()?.time();
+    let time = eng.world_ref()?.time();
     host.pump_platform(&Dispatch::platform_pump(eng.id, &time))
 }

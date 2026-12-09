@@ -313,7 +313,7 @@ pub(super) fn collect_live_stats(
             false,
         );
     };
-    let tick = eng.world().map_or(0, |w| w.time().tick);
+    let tick = eng.world_ref().map_or(0, |w| w.time().tick);
     let Ok(rs) = eng.render.try_borrow() else {
         return (
             UiFrameStats {

@@ -115,7 +115,7 @@ const ABI_CONSTS: &[AbiConst] = &[
         "DISPATCH_UI_CHECKPOINT_CAPTURE",
         "u32",
         7,
-        "On-demand UI store checkpoint capture pass (`Dispatch.kind`).",
+        "The UI stores' checkpoint exchange (`Dispatch.kind`): the game's stores take one a restore left with the host, then hand theirs over if they changed; before a snapshot, and as a tick starts after a restore between ticks.",
     ),
     (
         "SHARED_BYTES",

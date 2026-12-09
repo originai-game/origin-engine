@@ -82,7 +82,7 @@ pub trait UiScope {
     fn dispose() -> Result<Void>;
 }
 
-/// Named svelte/store-compatible presentation data, owned by TypeScript on the same signals graph as TSX. Only source-value OGWire checkpoints enter Rust; derived callbacks and subscriptions stay in TypeScript.
+/// Named svelte/store-compatible presentation data, owned by TypeScript on the same signals graph as TSX. Only source-value OGWire checkpoints enter Rust; derived callbacks and subscriptions stay in TypeScript. A snapshot holds the source values and world.restore puts them back, before a system reads them.
 #[og::host(false)]
 pub fn scope(
     /// The world that owns the presentation checkpoint.

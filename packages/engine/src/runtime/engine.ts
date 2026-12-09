@@ -42,8 +42,9 @@ export const dispatch: Dispatcher = (kind, engine, id, query, tick, dt, elapsed,
 function dispatchCall(kind: number, engine: number, id: number, query: number, tick: number, dt: number, elapsed: number, payload: unknown): Result<unknown> {
   if (kind === DISPATCH_UI_CHECKPOINT_CAPTURE) {
     try {
-      const reactor = uiReactors.get(engine);
-      if (reactor?.isDirty) reactor.pushCheckpoint();
+      // The stores take a checkpoint the host restored (a restore that
+      // applied between ticks), then hand over theirs if they changed.
+      uiReactor(worldFor(engine)).syncCheckpoint();
       return { ok: true, value: null };
     } catch (e) {
       return refused(message(e));
