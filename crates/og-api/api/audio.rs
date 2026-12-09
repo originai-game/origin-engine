@@ -1108,7 +1108,7 @@ pub struct AudioStreamDesc {
     #[og::min(1)]
     #[og::max(2)]
     pub channels: u32,
-    /// Ring buffer capacity in sample frames.
+    /// How many sample frames may stand ready for the mixer at once: what goes on playing while the game's ticks are held up. More than this may be pushed; the rest waits and follows as these play.
     #[og::default(96000)]
     #[og::min(1024)]
     #[og::max(960000)]
@@ -1151,8 +1151,10 @@ pub fn createStream(
 ) -> Result<Sound> {
 }
 
-/// Push interleaved floating-point PCM samples (`-1..1`) into a live stream created by `og.audio.createStream` without blocking.
-#[og::returns("Number of samples accepted into the ring buffer.")]
+/// Push interleaved floating-point PCM samples (`-1..1`) into a live stream created by `og.audio.createStream` without blocking. Every whole frame is taken, however much the stream already holds, so a provider that delivers faster than real time is pushed as it arrives; the stream's length is every frame pushed, the same in a replay and on any machine. A source playing the stream waits while it has played everything pushed so far.
+#[og::returns(
+    "The samples taken: every whole frame given (a trailing half frame of a stereo stream is not). Refused for a sound that is not an open stream, or one already finished."
+)]
 pub fn pushStream(
     /// The world that owns the stream sound.
     world: World,
@@ -1163,7 +1165,7 @@ pub fn pushStream(
 ) -> Result<u32> {
 }
 
-/// Mark a live stream complete so its `og.AudioSource` finishes deterministically once all pushed frames have elapsed.
+/// Mark a live stream complete: its `og.AudioSource` ends (og.SoundEnded, reason finished) on the tick it has played every frame pushed, however late they came.
 #[og::returns("Refused for an unknown stream handle.")]
 pub fn finishStream(
     /// The world that owns the stream sound.

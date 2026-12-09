@@ -59,10 +59,16 @@ enum Storage {
     Stream(Arc<StreamBuffer>),
 }
 
-/// Lock-free consumer half of a live PCM stream, claimed once by its voice's [`Reader`].
+/// A live PCM stream as its sound holds it: the ring's consumer half,
+/// claimed once by its voice's [`Reader`], and what each side knows of it.
 pub(crate) struct StreamBuffer {
     consumer: Mutex<Option<rtrb::Consumer<f32>>>,
-    finished: AtomicBool,
+    /// The game finished it: no more is pushed. The tick's side reads it.
+    closed: AtomicBool,
+    /// Finished, and every frame pushed is in the ring: the mixer's voice
+    /// ends once the ring is empty.
+    complete: AtomicBool,
+    /// Every frame pushed, whether or not the ring had room for it yet.
     pushed_frames: AtomicU64,
     channels: usize,
 }
@@ -265,10 +271,11 @@ impl SoundData {
         matches!(self.storage, Storage::Stream(_))
     }
 
-    /// Whether a live stream has been marked finished by its producer.
-    pub fn stream_finished(&self) -> bool {
+    /// Whether a live stream is finished and all of it is in its ring: what
+    /// the ring still holds is the last of it.
+    pub fn stream_complete(&self) -> bool {
         match &self.storage {
-            Storage::Stream(s) => s.finished.load(Ordering::Acquire),
+            Storage::Stream(s) => s.complete.load(Ordering::Acquire),
             _ => false,
         }
     }
@@ -627,8 +634,33 @@ fn invalid(id: &str, reason: impl std::fmt::Display) -> Error {
     Error::new(ErrorKind::Invalid, format!("sound '{id}': {reason}"))
 }
 
-/// A live PCM stream's producer half and the buffer its mixer voice reads.
-type LiveStream = (rtrb::Producer<f32>, Arc<StreamBuffer>);
+/// A live PCM stream on the side that pushes it: the ring's producer half,
+/// what its sound holds, and the samples pushed that the ring had no room
+/// for yet, oldest first.
+struct LiveStream {
+    prod: rtrb::Producer<f32>,
+    buf: Arc<StreamBuffer>,
+    waiting: std::collections::VecDeque<f32>,
+}
+
+impl LiveStream {
+    /// Moves what waits into the ring, as much as it has room for; a
+    /// finished stream with nothing left waiting is complete. Answers
+    /// whether it is.
+    fn hand(&mut self) -> bool {
+        while let Some(&s) = self.waiting.front() {
+            if self.prod.push(s).is_err() {
+                break;
+            }
+            self.waiting.pop_front();
+        }
+        let complete = self.waiting.is_empty() && self.buf.closed.load(Ordering::Acquire);
+        if complete {
+            self.buf.complete.store(true, Ordering::Release);
+        }
+        complete
+    }
+}
 
 struct Bank {
     pool: Pool<Arc<SoundData>>,
@@ -1222,7 +1254,7 @@ impl SoundBank {
         self.get(handle).map(|s| {
             let frames = match &s.storage {
                 Storage::Stream(buf) => {
-                    if buf.finished.load(Ordering::Acquire) {
+                    if buf.closed.load(Ordering::Acquire) {
                         buf.pushed_frames.load(Ordering::Acquire).max(1)
                     } else {
                         u64::MAX / 2
@@ -1265,7 +1297,8 @@ impl SoundBank {
         let (prod, cons) = rtrb::RingBuffer::<f32>::new(cap);
         let buf = Arc::new(StreamBuffer {
             consumer: Mutex::new(Some(cons)),
-            finished: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            complete: AtomicBool::new(false),
             pushed_frames: AtomicU64::new(0),
             channels,
         });
@@ -1285,23 +1318,32 @@ impl SoundBank {
         bank.streams
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(handle, (prod, buf));
+            .insert(
+                handle,
+                LiveStream {
+                    prod,
+                    buf,
+                    waiting: std::collections::VecDeque::new(),
+                },
+            );
         Ok(handle)
     }
 
-    /// Pushes interleaved `f32` PCM samples into a live stream without blocking.
-    /// Returns the number of samples accepted into the ring buffer: whole
-    /// frames, as many as the ring has room for.
+    /// Pushes interleaved `f32` PCM samples into a live stream without
+    /// blocking: every whole frame is taken, and the count of their samples
+    /// answered. What the ring has no room for waits on this side and
+    /// follows as the mixer drains it ([`Self::pump_streams`]), so neither
+    /// the answer nor the stream's length depends on the mixer.
     pub fn push_stream(&self, handle: u64, samples: &[f32]) -> Result<usize> {
         let bank = self.inner.read().unwrap_or_else(|e| e.into_inner());
         let mut streams = bank.streams.lock().unwrap_or_else(|e| e.into_inner());
-        let Some((prod, buf)) = streams.get_mut(&handle) else {
+        let Some(stream) = streams.get_mut(&handle) else {
             return Err(Error::new(
                 ErrorKind::Invalid,
                 format!("stream {handle} is not open"),
             ));
         };
-        if buf.finished.load(Ordering::Acquire) {
+        if stream.buf.closed.load(Ordering::Acquire) {
             return Err(Error::new(
                 ErrorKind::Invalid,
                 format!("stream {handle} is already finished"),
@@ -1309,58 +1351,86 @@ impl SoundBank {
         }
         // Whole frames only: half a stereo frame would swap the channels of
         // everything pushed after it.
-        let ch = buf.channels.max(1);
-        let frames = (samples.len() / ch).min(prod.slots() / ch);
-        let written = frames * ch;
-        for &s in &samples[..written] {
-            let s = if s.is_finite() {
+        let ch = stream.buf.channels.max(1);
+        let frames = samples.len() / ch;
+        let taken = frames * ch;
+        stream.waiting.extend(samples[..taken].iter().map(|&s| {
+            if s.is_finite() {
                 s.clamp(-1.0, 1.0)
             } else {
                 0.0
-            };
-            if prod.push(s).is_err() {
-                break;
             }
-        }
-        if frames > 0 {
-            buf.pushed_frames
-                .fetch_add(frames as u64, Ordering::Release);
-        }
-        Ok(written)
+        }));
+        stream
+            .buf
+            .pushed_frames
+            .fetch_add(frames as u64, Ordering::Release);
+        stream.hand();
+        Ok(taken)
     }
 
-    /// Marks a live stream complete so its voice finishes once buffered samples drain.
+    /// Marks a live stream finished: its source ends once every frame pushed
+    /// has played.
     pub fn finish_stream(&self, handle: u64) -> Result<()> {
         let bank = self.inner.read().unwrap_or_else(|e| e.into_inner());
-        if let Some((_, buf)) = bank
-            .streams
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&handle)
-        {
-            buf.finished.store(true, Ordering::Release);
-            return Ok(());
+        let Ok(sound) = bank.pool.get(Handle::from_bits(handle)) else {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!("stream {handle} not found"),
+            ));
+        };
+        let Storage::Stream(buf) = &sound.storage else {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!("stream {handle} not found"),
+            ));
+        };
+        buf.closed.store(true, Ordering::Release);
+        let mut streams = bank.streams.lock().unwrap_or_else(|e| e.into_inner());
+        if streams.get_mut(&handle).is_some_and(|s| s.hand()) {
+            streams.remove(&handle);
         }
-        if let Ok(s) = bank.pool.get(Handle::from_bits(handle))
-            && let Storage::Stream(buf) = &s.storage
-        {
-            buf.finished.store(true, Ordering::Release);
-            return Ok(());
+        Ok(())
+    }
+
+    /// Once a tick: hands each live stream's waiting samples on to its ring,
+    /// and lets go of a finished one that has none left. `heard`: a mixer
+    /// is draining the rings; with none (headless, a replay) what waits is
+    /// dropped, since nothing will ever play it, while the stream's length
+    /// stays every frame pushed.
+    pub fn pump_streams(&self, heard: bool) {
+        let bank = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        let mut streams = bank.streams.lock().unwrap_or_else(|e| e.into_inner());
+        let mut complete = Vec::new();
+        for (handle, stream) in streams.iter_mut() {
+            if !heard {
+                stream.waiting.clear();
+            }
+            if stream.hand() {
+                complete.push(*handle);
+            }
         }
-        Err(Error::new(
-            ErrorKind::Invalid,
-            format!("stream {handle} not found"),
-        ))
+        for handle in complete {
+            streams.remove(&handle);
+        }
+    }
+
+    /// A live stream as the tick sees it: the frames pushed so far and
+    /// whether it is finished. None for any other sound.
+    pub fn live_stream(&self, handle: u64) -> Option<(u64, bool)> {
+        let sound = self.get(handle)?;
+        match &sound.storage {
+            Storage::Stream(buf) => Some((
+                buf.pushed_frames.load(Ordering::Acquire),
+                buf.closed.load(Ordering::Acquire),
+            )),
+            _ => None,
+        }
     }
 
     /// Whether `handle` refers to a live PCM stream sound.
     pub fn is_live_stream(&self, handle: u64) -> bool {
         self.get(handle).is_some_and(|s| s.is_live_stream())
-    }
-
-    /// Whether a live PCM stream has finished producing samples.
-    pub fn is_stream_finished(&self, handle: u64) -> bool {
-        self.get(handle).is_some_and(|s| s.stream_finished())
     }
 
     pub fn len(&self) -> usize {
@@ -1440,7 +1510,7 @@ impl Reader {
 
     #[inline]
     pub(crate) fn stream_is_done(&self) -> bool {
-        if !self.data.stream_finished() {
+        if !self.data.stream_complete() {
             return false;
         }
         let ch = self.data.channels.max(1);
@@ -1487,7 +1557,9 @@ impl Reader {
             if let Some(f) = self.pop_raw_stream_frame() {
                 self.stream_next = f;
             } else {
+                // Dry: the held sample is where the next frame starts from.
                 self.stream_have_next = false;
+                self.stream_frac = 0.0;
                 break;
             }
         }

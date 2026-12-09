@@ -387,6 +387,29 @@ fn advance(cursor: f64, rate: u32, tick_rate: u32, w: &Wanted, frames: u64) -> (
     }
 }
 
+/// [`advance`] for a source of `sound`. A live stream's playhead does not
+/// pass the frames pushed so far: the source waits with its stream, as the
+/// mixer's voice does, and ends once the stream is finished and every frame
+/// pushed is behind it.
+fn advance_in(
+    bank: &SoundBank,
+    sound: u64,
+    cursor: f64,
+    rate: u32,
+    tick_rate: u32,
+    w: &Wanted,
+    frames: u64,
+) -> (f64, bool) {
+    let (c, done) = advance(cursor, rate, tick_rate, w, frames);
+    match bank.live_stream(sound) {
+        Some((pushed, finished)) => {
+            let c = c.min(pushed as f64);
+            (c, finished && c >= pushed as f64)
+        }
+        None => (c, done),
+    }
+}
+
 fn ended(ctx: &SystemContext<'_>, e: Entity, p: &AudioPlayback, reason: u32) -> Result<()> {
     ctx.send(SoundEnded {
         entity: e.to_bits(),
@@ -783,6 +806,8 @@ pub(super) fn run(
     let resync = link.begin(tick);
     let bank = link.bank.clone();
     let attached = link.attached();
+    // What the games pushed into live streams since their rings were full.
+    bank.pump_streams(attached);
     let mut stream = *ctx.resource::<AudioStream>()?;
     let audio = *ctx.resource::<Audio>()?;
     let tick_rate = stream.tick_rate.max(1);
@@ -1087,7 +1112,7 @@ pub(super) fn run(
                 snapshot.push(hrtf_command(tick, p.voice, w.direction));
             }
         }
-        let (cursor, done) = advance(p.cursor, rate, tick_rate, &w, frames);
+        let (cursor, done) = advance_in(&bank, s.sound, p.cursor, rate, tick_rate, &w, frames);
         if done {
             ended(ctx, e, &p, end_reason::FINISHED)?;
             ctx.set(
@@ -1344,7 +1369,8 @@ pub(super) fn run(
         // The playhead as if it had started `cue` frames earlier: the sound
         // reaches frame f at delay + (f - cue) / rate, so a one-shot ends on
         // the tick its rest ends in.
-        let (cursor, done) = advance(position + cue, rate, tick_rate, &w, frames);
+        let (cursor, done) =
+            advance_in(&bank, s.sound, position + cue, rate, tick_rate, &w, frames);
         if done {
             // Shorter than one tick: it starts and ends in this tick.
             ctx.send(SoundEnded {

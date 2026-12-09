@@ -553,8 +553,8 @@ pub fn og_audio_create_stream(world: u32, desc: Option<&[u8]>) -> Result<u64, St
     Ok(handle)
 }
 
-/// `og.audio.pushStream`: whole frames into the stream's ring, as many as it
-/// has room for; never blocks.
+/// `og.audio.pushStream`: every whole frame, into the stream's ring and,
+/// past its room, waiting behind it; never blocks.
 pub fn og_audio_push_stream(world: u32, sound: f64, samples: &[u8]) -> Result<u32, String> {
     let eng = engine(world)?;
     let samples: Vec<f32> = wire::decode(Some(samples), "samples")?;

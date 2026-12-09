@@ -605,3 +605,57 @@ fn rt_live_voice_stream_meters_visemes_zero_alloc_and_finishes_deterministically
         "finished live stream must deterministically end AudioSource.playing"
     );
 }
+
+/// A live stream's length is every frame pushed, and its source ends on the
+/// tick it has played them. Ways this could fail: a push counting only what
+/// the ring had room for (the mixer's drain, which a replay has none of,
+/// would then decide the tick the source ends on), or the playhead running
+/// on while the stream has nothing more to give (a line whose first frames
+/// came late would end that much before it had played).
+#[test]
+fn a_live_stream_ends_once_every_frame_pushed_has_played() {
+    let playing = |world: &World, e| world.get::<AudioSource>(e).unwrap().playing;
+    let speak = |world: &mut World, stream| {
+        world
+            .spawn((AudioSource {
+                sound: stream,
+                bus: Bus::Voice as u32,
+                ..AudioSource::new(stream)
+            },))
+            .unwrap()
+    };
+    // 0.1 s at 48 kHz: six of the world's 60 Hz ticks.
+    let line = vec![0.25f32; 4_800];
+
+    // No mixer drains the ring, which holds a fifth of the line.
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    let link = install(&mut world, &AudioDesc::default()).unwrap();
+    let stream = link.bank().create_stream("line", 48_000, 1, 1_024).unwrap();
+    assert_eq!(link.bank().push_stream(stream, &line).unwrap(), line.len());
+    link.bank().finish_stream(stream).unwrap();
+    let speaker = speak(&mut world, stream);
+    for _ in 0..5 {
+        world.step().unwrap();
+    }
+    assert!(playing(&world, speaker));
+    world.step().unwrap();
+    assert!(!playing(&world, speaker));
+
+    // A source started half a second before its stream's first frames
+    // waits for them, then plays them all.
+    let stream = link.bank().create_stream("late", 48_000, 1, 1_024).unwrap();
+    let speaker = speak(&mut world, stream);
+    for _ in 0..30 {
+        world.step().unwrap();
+    }
+    assert!(playing(&world, speaker));
+    assert_eq!(link.bank().push_stream(stream, &line).unwrap(), line.len());
+    link.bank().finish_stream(stream).unwrap();
+    assert!(link.bank().push_stream(stream, &line).is_err());
+    for _ in 0..5 {
+        world.step().unwrap();
+    }
+    assert!(playing(&world, speaker));
+    world.step().unwrap();
+    assert!(!playing(&world, speaker));
+}
