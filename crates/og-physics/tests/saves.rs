@@ -316,24 +316,44 @@ fn a_snapshot_carries_mesh_colliders_by_their_asset_and_restores_to_the_same_wor
     }
     let saved = w.snapshot();
     let hash = w.world_hash();
-    // The envelope rejects another build before any state block is decoded.
+    // A snapshot carrying another engine build identity still restores cleanly
+    // when all schemas and layout hashes match (cross-build save compatibility).
     let mut reader = og_core::bytes::ByteReader::new(&saved, "snapshot");
     let magic = reader.take(4).unwrap();
-    reader.build_identity().unwrap();
+    let _ = reader.read_build_identity().unwrap();
     let mut other_build = Vec::new();
     let mut writer = og_core::bytes::ByteWriter::new(&mut other_build);
     writer.bytes(magic);
     writer.str("different-engine-source");
     writer.bytes(&saved[saved.len() - reader.remaining()..]);
-    let error = w.restore(&other_build).unwrap_err();
+    let (mut cross, cp) = world(Physics::default(), 99);
+    register(&cp);
+    cross.restore(&other_build).unwrap();
+    assert_eq!(
+        cross.world_hash(),
+        hash,
+        "a cross-build snapshot with matching schemas restores bit-identically"
+    );
+    // Corrupting the type table's layout hash is still cleanly refused,
+    // leaving the live world intact.
+    let mut bad_snap = saved.clone();
+    let mut r2 = og_core::bytes::ByteReader::new(&saved, "snapshot");
+    let _ = r2.take(4).unwrap();
+    let _ = r2.read_build_identity().unwrap();
+    let _ = r2.bool().unwrap();
+    let _ = r2.u32().unwrap();
+    let _ = r2.str().unwrap();
+    let hash_at = r2.position();
+    bad_snap[hash_at] ^= 0xff;
+    let err = w.restore(&bad_snap).unwrap_err();
     assert!(
-        error.to_string().contains("different engine build"),
-        "{error}"
+        err.to_string().contains("layout hash"),
+        "expected layout hash mismatch error, got: {err}"
     );
     assert_eq!(
         w.world_hash(),
         hash,
-        "a refused build leaves the world intact"
+        "a refused snapshot leaves the world intact"
     );
     // The triangles alone are 7,200 × 12 bytes of indices and 3,721 × 12
     // of positions before their BVH: the save holds none of them.

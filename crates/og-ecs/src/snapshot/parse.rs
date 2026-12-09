@@ -240,7 +240,7 @@ pub fn snapshot_type_names(bytes: &[u8]) -> Result<Vec<String>> {
     if r.take(4)? != MAGIC {
         return Err(bad("not a world snapshot (magic)"));
     }
-    r.build_identity()?;
+    let _ = r.read_build_identity()?;
     r.bool()?; // Whole world or selection; both carry the current type table.
     let n = r.count(12)?;
     let mut out = Vec::with_capacity(n);
@@ -267,7 +267,7 @@ pub(crate) fn parse_any<'a>(_registry: &Registry, bytes: &'a [u8]) -> Result<Par
     if r.take(4)? != MAGIC {
         return Err(bad("not a world snapshot (magic)"));
     }
-    r.build_identity()?;
+    let _ = r.read_build_identity()?;
     let selection = r.bool()?;
 
     let type_count = r.count(12)?;

@@ -281,7 +281,45 @@ impl World {
         });
         Ok(())
     }
+
+    /// Extracts per-entity state across all registered state blocks for `entities`
+    /// (in block registration order, omitting blocks with no data for `entities`).
+    pub fn extract_block_entities(
+        &self,
+        entities: &[crate::Entity],
+    ) -> Result<Vec<EntityBlockState>> {
+        if entities.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        for b in &self.blocks {
+            let rows = b.block.extract_entities(entities)?;
+            if !rows.is_empty() {
+                out.push((b.name.clone(), rows));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Restores per-entity state produced by [`Self::extract_block_entities`]
+    /// into the state block named `block_name`.
+    pub fn restore_block_entities(
+        &mut self,
+        block_name: &str,
+        rows: &[(crate::Entity, Vec<u8>)],
+    ) -> Result<()> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        if let Some(b) = self.blocks.iter_mut().find(|b| b.name == block_name) {
+            b.block.restore_entities(rows)?;
+        }
+        Ok(())
+    }
 }
+
+/// One state block's extracted per-entity payloads: `(block_name, [(entity, bytes)])`.
+pub type EntityBlockState = (String, Vec<(crate::Entity, Vec<u8>)>);
 
 /// A valid [`TimeScale::scale`].
 pub(crate) fn check_scale(scale: f32) -> Result<f32> {

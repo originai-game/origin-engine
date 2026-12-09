@@ -50,5 +50,7 @@ mod tilemap_colliders_nav;
 mod tween_system_access;
 #[path = "../vfx.rs"]
 mod vfx;
+#[path = "../wave2_persistence.rs"]
+mod wave2_persistence;
 #[path = "../wire.rs"]
 mod wire;

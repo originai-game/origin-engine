@@ -16,6 +16,7 @@ pub(crate) use resources::check_scale;
 use crate::dirty::{ChangeTick, WriteClock};
 use crate::entity::Entity;
 use crate::hierarchy::HierarchyIndex;
+use crate::persistent::PersistentIndex;
 use crate::registry::{FieldRef, Registry, SchemaId};
 use crate::schedule::System;
 use crate::state::Block;
@@ -280,6 +281,10 @@ pub struct World {
     pub(crate) hierarchy: RefCell<HierarchyIndex>,
     /// Cached schema id of `og.Parent` once registered.
     pub(crate) parent_id: Option<SchemaId>,
+    /// Persistent bidirectional `og.PersistentId` <-> `Entity` index (`O(1)` lookup).
+    pub(crate) persistent_index: RefCell<PersistentIndex>,
+    /// Cached schema id of `og.PersistentId` once registered.
+    pub(crate) persistent_id: Option<SchemaId>,
     /// Sparse bitset storage for ZST tags (`add_tag`/`remove_tag`/`has_tag`).
     pub(crate) tags: TagStorage,
 }
@@ -330,6 +335,8 @@ impl World {
             write_clock: WriteClock::default(),
             hierarchy: RefCell::new(HierarchyIndex::default()),
             parent_id: None,
+            persistent_index: RefCell::new(PersistentIndex::default()),
+            persistent_id: None,
             tags: TagStorage::default(),
         };
         world.archetype_for(Vec::new());
@@ -385,6 +392,10 @@ impl World {
         if T::NAME == "og.Parent" {
             self.parent_id = Some(id);
         }
+        if T::NAME == "og.PersistentId" {
+            self.persistent_id = Some(id);
+            self.rebuild_persistent_index();
+        }
         self.grow_tables();
         // A host value of the layout the Rust type adopted becomes typed.
         let stamp = self.write_clock.next();
@@ -410,9 +421,13 @@ impl World {
         scope: StateScope,
     ) -> Result<SchemaId> {
         let is_parent = schema.name == "og.Parent";
+        let is_persistent = schema.name == "og.PersistentId";
         let (id, _) = self.registry.register_schema_scoped(schema, scope)?;
         if is_parent {
             self.parent_id = Some(id);
+        }
+        if is_persistent {
+            self.persistent_id = Some(id);
         }
         self.grow_tables();
         Ok(id)

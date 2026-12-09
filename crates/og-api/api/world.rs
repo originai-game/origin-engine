@@ -409,6 +409,17 @@ pub trait World {
         /// The current name, given at spawn or by setName.
         name: String,
     ) -> Option<Entity>;
+    /// The live entity carrying `og.PersistentId(hi, lo)` in O(1), surviving cell unload/reload and save/restore.
+    #[og::returns("Null when no live entity carries that persistent id (or hi == 0 and lo == 0).")]
+    fn findPersistent(
+        /// High 32 bits of the persistent identity.
+        hi: u32,
+        /// Low 32 bits of the persistent identity.
+        lo: u32,
+    ) -> Option<Entity>;
+    /// Mint a new deterministic, non-zero, collision-free `og.PersistentId` from the world's `og.Rng`. Inside a system, `og.Rng` must be among its writes.
+    #[og::returns("A fresh PersistentId, or why it was refused.")]
+    fn mintPersistentId() -> Result<PersistentId>;
     /// Where an entity came from when it was placed from a prefab: its og.PrefabLink (the prefab, its node, the instance's root).
     #[og::returns("Null for an entity not placed from a prefab, or a dead one.")]
     fn prefabOf(
@@ -465,7 +476,7 @@ pub trait World {
         /// Name, parent and transform of the root entity.
         desc: SpawnDesc,
     ) -> Result<Entity>;
-    /// The world as og-save: text: entities, components, names, resources, pending events, module state, schema hashes, the exact engine build identity and GameDesc.saveVersion. Another engine build or saved layout is refused, never upgraded. Available in every build with identical text on both hosts. SnapshotDesc selects tagged entities or resources. Inside a system it captures mid-tick state without queued structural changes; restore completes that tick. Make this the system's last write. Between ticks it captures the world between ticks.
+    /// The world as og-save: text: entities, components, names, resources, pending events, module state, schema hashes, and GameDesc.saveVersion. Compatibility is validated strictly by format version, checksum, and per-schema layout hashes (across engine builds whose schemas match). Available in every build with identical text on both hosts. SnapshotDesc selects tagged entities or resources. Inside a system it captures mid-tick state without queued structural changes; restore completes that tick. Make this the system's last write. Between ticks it captures the world between ticks.
     #[og::aliases(
         "save game, savegame, checkpoint, serialise the world, persist state, quick save"
     )]
@@ -478,7 +489,7 @@ pub trait World {
         #[og::optional]
         desc: SnapshotDesc,
     ) -> Result<String>;
-    /// Open a current-engine save for editing (SaveEdit), without restoring it. Other engine build identities are refused; the engine never upgrades its records or module state. GameDesc.migrations may explicitly edit game-owned records before strict layout validation.
+    /// Open a save for editing (SaveEdit), without restoring it. GameDesc.migrations may explicitly edit game-owned records (including unloaded persisted StreamCells) before strict layout validation.
     #[og::custom]
     #[og::returns(
         "Refused for text world.snapshot did not write, or a save of a newer GameDesc.saveVersion."
@@ -487,10 +498,10 @@ pub trait World {
         /// The text world.snapshot returned.
         save: String,
     ) -> Result<SaveEdit>;
-    /// Replace the world with a current-engine snapshot; a selection replaces only its tagged entities and resources. Other engine build identities and saved layouts are refused, never automatically upgraded. GameDesc.migrations may explicitly edit game-owned data; a refusal or throw refuses the restore. The session stays unless requested. Applies at tick end inside a system, before the next tick in a command, otherwise at once; the next tick delivers og.WorldRestored. A mid-tick save resumes its tick. Load collider meshes first.
+    /// Replace the world with a snapshot; a selection replaces only its tagged entities and resources. Changed saved layouts are refused unless explicitly migrated by GameDesc.migrations; a refusal or throw refuses the restore. The session stays unless requested. Applies at tick end inside a system, before the next tick in a command, otherwise at once; the next tick delivers og.WorldRestored. A mid-tick save resumes its tick. Load collider meshes first.
     #[og::custom]
     #[og::returns(
-        "Refused, with nothing changed, for text world.snapshot did not write, another engine build identity, a newer saveVersion, a refused game edit, an unloaded collider mesh, or a changed saved layout: the reason names the incompatibility."
+        "Refused, with nothing changed, for text world.snapshot did not write, a newer saveVersion, a refused game edit, an unloaded collider mesh, or a changed saved layout: the reason names the incompatibility."
     )]
     fn restore(
         /// The text world.snapshot returned.

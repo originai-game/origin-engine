@@ -885,6 +885,16 @@ impl<'w> SystemContext<'w> {
         self.world.find(name)
     }
 
+    /// The live entity holding `PersistentId(hi, lo)`.
+    pub fn find_persistent(&self, hi: u32, lo: u32) -> Option<Entity> {
+        self.world.find_persistent(hi, lo)
+    }
+
+    /// The `PersistentId` of `e`, if present and non-zero.
+    pub fn persistent_id_of(&self, e: Entity) -> Option<crate::persistent::PersistentId> {
+        self.world.persistent_id_of(e)
+    }
+
     /// Names `e` when the system returns, after the spawns it queued before
     /// (any system may name), so the systems after it and a snapshot they
     /// take have the name. A name another entity holds by then is not

@@ -309,4 +309,51 @@ impl StateBlock for Block {
             }
         }
     }
+    fn extract_entities(&self, entities: &[Entity]) -> og_core::Result<Vec<(Entity, Vec<u8>)>> {
+        let g = lock(&self.0);
+        let mut out = Vec::new();
+        for &e in entities {
+            let k = e.to_bits();
+            let terrain = g.state.terrains.get(&k).cloned().map(|mut t| {
+                // Chunk collider entities leave with the cell; rebuild from carved grid on reload.
+                t.colliders.clear();
+                t.updates.clear();
+                t
+            });
+            let piece = g.state.pieces.get(&k).cloned().map(|mut p| {
+                p.colliders.clear();
+                p
+            });
+            if terrain.is_none() && piece.is_none() {
+                continue;
+            }
+            let bytes =
+                bincode::serialize(&(terrain, piece)).map_err(|err| invalid(err.to_string()))?;
+            out.push((e, bytes));
+        }
+        Ok(out)
+    }
+    fn restore_entities(&mut self, rows: &[(Entity, Vec<u8>)]) -> og_core::Result<()> {
+        let mut g = lock(&self.0);
+        let mut changed = false;
+        for (e, bytes) in rows {
+            let (terrain, piece): (Option<Ground>, Option<Piece>) =
+                bincode::deserialize(bytes).map_err(|err| invalid(err.to_string()))?;
+            if let Some(mut t) = terrain {
+                // Zeroing `built` forces chunk colliders to rebuild from the carved grid on next tick.
+                t.built = [0; 5];
+                t.updates.clear();
+                g.state.terrains.insert(e.to_bits(), t);
+                changed = true;
+            }
+            if let Some(p) = piece {
+                g.state.pieces.insert(e.to_bits(), p);
+                changed = true;
+            }
+        }
+        if changed {
+            g.epoch += 1;
+        }
+        Ok(())
+    }
 }

@@ -64,6 +64,11 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: crate::world::prefab::LINK,
         enable: |_, _| Ok(()),
     },
+    // og-ecs indexes og.PersistentId automatically once registered.
+    Lazy {
+        name: "og.PersistentId",
+        enable: |w, _| w.register::<og_ecs::PersistentId>().map(|_| ()),
+    },
     // og.nav reads it.
     Lazy {
         name: "og.NavFilter",

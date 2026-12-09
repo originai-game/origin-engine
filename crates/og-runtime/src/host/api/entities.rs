@@ -263,6 +263,49 @@ pub fn og_world_find(world: u32, name: String) -> Option<u64> {
     found.filter(|&bits| og_world_alive(world, bits as f64))
 }
 
+pub fn og_world_find_persistent(world: u32, hi: u32, lo: u32) -> Option<u64> {
+    if let Some(f) = running(world) {
+        // SAFETY: the frame is published while its system runs.
+        return unsafe { f.ctx() }
+            .find_persistent(hi, lo)
+            .map(|e| e.to_bits());
+    }
+    engine(world)
+        .ok()
+        .and_then(|eng| eng.world_ref().ok()?.find_persistent(hi, lo))
+        .map(|e| e.to_bits())
+}
+
+pub fn og_world_mint_persistent_id(world: u32) -> Result<wire::record::PersistentId, String> {
+    if let Some(f) = running(world) {
+        // SAFETY: the frame is published while its system runs.
+        let ctx = unsafe { f.ctx() };
+        let mut rng = match ctx.resource_mut::<og_core::Rng>() {
+            Ok(r) => r,
+            Err(e) => {
+                if let Ok(eng) = engine(world) {
+                    undeclared(&eng, f.system, "write", <og_core::Rng as Reflect>::NAME);
+                }
+                return Err(e.reason().to_string());
+            }
+        };
+        loop {
+            let hi = rng.next_u32();
+            let lo = rng.next_u32();
+            if (hi != 0 || lo != 0) && ctx.find_persistent(hi, lo).is_none() {
+                return Ok(wire::record::PersistentId { hi, lo });
+            }
+        }
+    }
+    let eng = engine(world)?;
+    let mut w = eng.world()?;
+    let pid = w.mint_persistent_id().map_err(err)?;
+    Ok(wire::record::PersistentId {
+        hi: pid.hi,
+        lo: pid.lo,
+    })
+}
+
 /// `world.prefabOf`: the entity's og.PrefabLink, or null (no link, a dead
 /// entity, or a world that never placed a prefab).
 pub fn og_world_prefab_of(world: u32, entity_id: f64) -> Option<wire::record::PrefabLink> {

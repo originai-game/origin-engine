@@ -382,4 +382,30 @@ impl StateBlock for Block {
     fn shift(&mut self, s: &og_ecs::Shift) {
         lock(&self.0).shift(s.d);
     }
+    fn extract_entities(&self, entities: &[Entity]) -> og_core::Result<Vec<(Entity, Vec<u8>)>> {
+        let st = lock(&self.0);
+        let mut out = Vec::new();
+        for &e in entities {
+            let Some(prop) = st.props.get(&e.to_bits()) else {
+                continue;
+            };
+            let mut saved = prop.clone();
+            // Chunk entities/bodies are despawned with the cell; clear transient handles
+            // while preserving full bond health and fracture state.
+            saved.entities.fill(0);
+            saved.body.fill(0);
+            saved.placed = false;
+            let bytes = bincode::serialize(&saved).map_err(|err| invalid(err.to_string()))?;
+            out.push((e, bytes));
+        }
+        Ok(out)
+    }
+    fn restore_entities(&mut self, rows: &[(Entity, Vec<u8>)]) -> og_core::Result<()> {
+        let mut st = lock(&self.0);
+        for (e, bytes) in rows {
+            let prop: Prop = bincode::deserialize(bytes).map_err(|err| invalid(err.to_string()))?;
+            st.props.insert(e.to_bits(), prop);
+        }
+        Ok(())
+    }
 }

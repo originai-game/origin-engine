@@ -322,6 +322,7 @@ impl World {
             self.tags.set_words(id, words);
         }
         self.rebuild_hierarchy();
+        self.rebuild_persistent_index();
         self.structural += 1;
         self.restores += 1;
     }

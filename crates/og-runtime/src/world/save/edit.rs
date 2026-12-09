@@ -1,6 +1,28 @@
 //! Saves opened for the game's migrations (World.openSave, SaveEdit).
 
 use super::*;
+use crate::world::stream::cell_store;
+
+fn read_cells_store(edit: &SnapshotEdit) -> Result<Option<cell_store::Store>, String> {
+    let Some(bytes) = edit.block(cell_store::BLOCK) else {
+        return Ok(None);
+    };
+    cell_store::Store::read(bytes)
+        .map(Some)
+        .map_err(|e| e.reason().to_string())
+}
+
+fn edit_cells_store(
+    edit: &mut SnapshotEdit,
+    f: impl FnOnce(&mut cell_store::Store) -> Result<(), String>,
+) -> Result<(), String> {
+    let Some(mut store) = read_cells_store(edit)? else {
+        return Ok(());
+    };
+    f(&mut store)?;
+    edit.set_block(cell_store::BLOCK, store.encode())
+        .map_err(reason)
+}
 
 /// An open save: its engine, the snapshot opened for editing, the tick it
 /// was taken at, and the game's save version it is at.
@@ -100,7 +122,8 @@ pub(super) fn saved_layout(
 }
 
 /// `SaveEdit.records`: a type's values as the save holds them, components
-/// by entity in storage order, then its resource (entity null).
+/// by entity in storage order, then unloaded persisted cell rows, then its
+/// resource (entity null).
 pub fn og_save_edit_records(
     edit: u32,
     ty: String,
@@ -118,6 +141,18 @@ pub fn og_save_edit_records(
                 })
             })
             .collect::<Result<_, String>>()?;
+        if let Some(store) = read_cells_store(&o.edit)? {
+            for row in store.kept.values().flatten() {
+                for (cty, _, bytes) in &row.components {
+                    if cty == &ty {
+                        out.push(SaveRecord {
+                            entity: Some(row.id),
+                            value: layout.read(bytes)?,
+                        });
+                    }
+                }
+            }
+        }
         if let Some(b) = o.edit.resource(&ty) {
             out.push(SaveRecord {
                 entity: None,
@@ -166,16 +201,25 @@ pub fn og_save_edit_set_records(edit: u32, ty: String, desc: Option<&[u8]>) -> R
             &[]
         };
         let (layout, schema) = current(o.engine, &into)?;
+        let new_hash = schema.layout_hash();
+        let kept_ids: std::collections::BTreeSet<u64> = read_cells_store(&o.edit)?
+            .map(|store| store.kept.values().flatten().map(|r| r.id).collect())
+            .unwrap_or_default();
         let mut values = TypeValues {
             schema,
             components: Vec::new(),
             resource: None,
         };
+        let mut kept_updates: std::collections::BTreeMap<u64, Vec<u8>> =
+            std::collections::BTreeMap::new();
         for r in &d.records {
             let bytes = layout
                 .encode(None, Some(&r.value.to_json()))
                 .map_err(|e| format!("a record for {into}: {e}"))?;
             match r.entity {
+                Some(e) if kept_ids.contains(&e) => {
+                    kept_updates.insert(e, bytes);
+                }
                 Some(e) => values
                     .components
                     .push((og_ecs::Entity::from_bits(e), bytes)),
@@ -183,7 +227,18 @@ pub fn og_save_edit_set_records(edit: u32, ty: String, desc: Option<&[u8]>) -> R
                 None => return Err(format!("two {into} resources (records without an entity)")),
             }
         }
-        o.edit.replace_types(remove, vec![values]).map_err(reason)
+        o.edit.replace_types(remove, vec![values]).map_err(reason)?;
+        edit_cells_store(&mut o.edit, |store| {
+            for row in store.kept.values_mut().flatten() {
+                row.components
+                    .retain(|(cty, _, _)| cty != &ty && cty != &into);
+                if let Some(bytes) = kept_updates.remove(&row.id) {
+                    row.components.push((into.clone(), new_hash, bytes));
+                    og_core::sort::sort_by(&mut row.components, |a, b| a.0.cmp(&b.0));
+                }
+            }
+            Ok(())
+        })
     })
 }
 
@@ -196,6 +251,7 @@ pub fn og_save_edit_rename_type(edit: u32, from: String, to: String) -> Result<(
             .cloned()
             .ok_or_else(|| format!("the save holds no type '{from}'"))?;
         schema.name = to.clone();
+        let new_hash = schema.layout_hash();
         let values = TypeValues {
             schema,
             components: o.edit.components(&from),
@@ -203,7 +259,23 @@ pub fn og_save_edit_rename_type(edit: u32, from: String, to: String) -> Result<(
         };
         o.edit
             .replace_types(&[from.as_str()], vec![values])
-            .map_err(reason)
+            .map_err(reason)?;
+        edit_cells_store(&mut o.edit, |store| {
+            for row in store.kept.values_mut().flatten() {
+                let mut touched = false;
+                for (cty, hash, _) in &mut row.components {
+                    if cty == &from {
+                        *cty = to.clone();
+                        *hash = new_hash;
+                        touched = true;
+                    }
+                }
+                if touched {
+                    og_core::sort::sort_by(&mut row.components, |a, b| a.0.cmp(&b.0));
+                }
+            }
+            Ok(())
+        })
     })
 }
 
@@ -227,9 +299,20 @@ pub fn og_save_edit_rename_field(
             .field_index(&from)
             .ok_or_else(|| format!("{ty} has no field '{from}' in the save"))?;
         schema.fields[i].name = to;
+        let new_hash = schema.layout_hash();
         o.edit
             .map_type(&ty, schema, &mut |v| Ok(v.to_vec()))
-            .map_err(reason)
+            .map_err(reason)?;
+        edit_cells_store(&mut o.edit, |store| {
+            for row in store.kept.values_mut().flatten() {
+                for (cty, hash, _) in &mut row.components {
+                    if cty == &ty {
+                        *hash = new_hash;
+                    }
+                }
+            }
+            Ok(())
+        })
     })
 }
 
@@ -238,7 +321,13 @@ pub fn og_save_edit_drop_type(edit: u32, ty: String) -> Result<(), String> {
     with_open(edit, |o| {
         o.edit
             .replace_types(&[ty.as_str()], Vec::new())
-            .map_err(reason)
+            .map_err(reason)?;
+        edit_cells_store(&mut o.edit, |store| {
+            for row in store.kept.values_mut().flatten() {
+                row.components.retain(|(cty, _, _)| cty != &ty);
+            }
+            Ok(())
+        })
     })
 }
 

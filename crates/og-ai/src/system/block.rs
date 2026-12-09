@@ -440,6 +440,172 @@ impl StateBlock for AiBlock {
             .push(("origin".to_owned(), Field::of(&s.origin.to_array())));
         Ok(BlockForm::Entities(out))
     }
+
+    fn extract_entities(
+        &self,
+        entities: &[og_ecs::Entity],
+    ) -> Result<Vec<(og_ecs::Entity, Vec<u8>)>> {
+        let st = lock(&self.0.state);
+        let mut out = Vec::new();
+        for &e in entities {
+            let k = e.to_bits();
+            let mem = st.mems.get(&k);
+            let fwd = st.forward.get(&k);
+            let seen = st.seen_tick.get(&k);
+            let heard = st.heard_tick.get(&k);
+            let threat = st.threats.get(&k).filter(|t| !t.is_empty());
+            if mem.is_none()
+                && fwd.is_none()
+                && seen.is_none()
+                && heard.is_none()
+                && threat.is_none()
+            {
+                continue;
+            }
+            let mut buf = Vec::new();
+            let mut w = ByteWriter::new(&mut buf);
+            w.bool(mem.is_some());
+            if let Some(m) = mem {
+                w.u64(m.behaviour);
+                w.bool(m.started);
+                w.bool(m.entered);
+                w.u32(m.state);
+                w.u64(m.state_since);
+                w.u32(m.nodes.len() as u32);
+                for n in &m.nodes {
+                    w.bool(n.running);
+                    w.u32(n.index);
+                    w.u32(n.count);
+                    w.u64(n.since);
+                    w.u64(n.until);
+                    w.bool(n.point.is_some());
+                    if let Some(pt) = n.point {
+                        w.vec3(pt);
+                    }
+                    w.bool(n.point_is_world);
+                }
+                w.u32(m.keys.len() as u32);
+                for (key, val) in &m.keys {
+                    w.str(key);
+                    put_value(&mut w, val);
+                }
+                w.vec3(m.home);
+                w.f32(m.base_speed);
+                w.u32(m.leaf);
+                w.u32(m.status);
+                w.u32(m.path.len() as u32);
+                for p in &m.path {
+                    w.u32(*p);
+                }
+                w.u32(m.results.len() as u32);
+                for (node, ok) in &m.results {
+                    w.u32(*node);
+                    w.bool(*ok);
+                }
+            }
+            w.bool(fwd.is_some());
+            if let Some(v) = fwd {
+                w.vec3(*v);
+            }
+            w.bool(seen.is_some());
+            if let Some(t) = seen {
+                w.u64(*t);
+            }
+            w.bool(heard.is_some());
+            if let Some(t) = heard {
+                w.u64(*t);
+            }
+            w.bool(threat.is_some());
+            if let Some(table) = threat {
+                let entries = table.entries();
+                w.u32(entries.len() as u32);
+                for te in entries {
+                    w.u64(te.entity);
+                    w.f32(te.threat);
+                    w.u64(te.last_tick);
+                }
+            }
+            out.push((e, buf));
+        }
+        Ok(out)
+    }
+
+    fn restore_entities(&mut self, rows: &[(og_ecs::Entity, Vec<u8>)]) -> Result<()> {
+        let mut st = lock(&self.0.state);
+        for (e, bytes) in rows {
+            let k = e.to_bits();
+            let mut r = ByteReader::new(bytes, "og.ai entity state");
+            if r.bool()? {
+                let mut m = AgentMem {
+                    behaviour: r.u64()?,
+                    started: r.bool()?,
+                    entered: r.bool()?,
+                    state: r.u32()?,
+                    state_since: r.u64()?,
+                    ..AgentMem::default()
+                };
+                for _ in 0..r.u32()? {
+                    let running = r.bool()?;
+                    let index = r.u32()?;
+                    let count = r.u32()?;
+                    let since = r.u64()?;
+                    let until = r.u64()?;
+                    let has_point = r.bool()?;
+                    let point = if has_point { Some(r.vec3()?) } else { None };
+                    let point_is_world = r.bool()?;
+                    m.nodes.push(NodeMem {
+                        running,
+                        index,
+                        count,
+                        since,
+                        until,
+                        point,
+                        point_is_world,
+                    });
+                }
+                for _ in 0..r.u32()? {
+                    let key = r.string()?;
+                    let val = read_value(&mut r)?;
+                    m.keys.insert(key, val);
+                }
+                m.home = r.vec3()?;
+                m.base_speed = r.f32()?;
+                m.leaf = r.u32()?;
+                m.status = r.u32()?;
+                for _ in 0..r.u32()? {
+                    m.path.push(r.u32()?);
+                }
+                for _ in 0..r.u32()? {
+                    let node = r.u32()?;
+                    m.results.insert(node, r.bool()?);
+                }
+                st.mems.insert(k, m);
+            }
+            if r.bool()? {
+                st.forward.insert(k, r.vec3()?);
+            }
+            if r.bool()? {
+                st.seen_tick.insert(k, r.u64()?);
+            }
+            if r.bool()? {
+                st.heard_tick.insert(k, r.u64()?);
+            }
+            if r.bool()? {
+                let mut table = ThreatTable::default();
+                for _ in 0..r.u32()? {
+                    let entity = r.u64()?;
+                    let threat = r.f32()?;
+                    let last_tick = r.u64()?;
+                    table.add_threat(entity, threat, last_tick);
+                }
+                if !table.is_empty() {
+                    st.threats.insert(k, table);
+                }
+            }
+            r.finish()?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

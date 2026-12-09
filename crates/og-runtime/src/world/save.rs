@@ -8,8 +8,9 @@
 //! of the game that wrote it (GameDesc.saveVersion), then the length-prefixed world
 //! snapshot (og-ecs's format, which carries every type's name, layout hash
 //! and field table, so a save from a build whose types changed is refused
-//! naming them). The envelope also carries the exact engine build identity;
-//! saves from another engine build are refused, never upgraded.
+//! naming them). The envelope records the engine build identity for provenance,
+//! and validates compatibility strictly by format version, checksum, and per-schema
+//! layout hashes (allowing saves to load across engine builds whose schemas match).
 //! The body ends with a portable UI presentation checkpoint, outside the
 //! simulation hash. There is one current envelope shape, without conversion.
 //!
@@ -79,7 +80,7 @@ struct Save {
 fn is_selection(snapshot: &[u8]) -> bool {
     let mut reader = og_core::bytes::ByteReader::new(snapshot, "snapshot");
     reader.take(4).ok() == Some(b"OGWS".as_slice())
-        && reader.build_identity().is_ok()
+        && reader.read_build_identity().is_ok()
         && reader.bool().unwrap_or(false)
 }
 
@@ -214,12 +215,10 @@ fn decode_save(save: &str) -> Result<Save, String> {
     let engine_end = engine_size.checked_add(4).ok_or_else(not_a_save)?;
     let engine = body
         .get(4..engine_end)
-        .and_then(|b| std::str::from_utf8(b).ok());
-    if engine != Some(og_core::build_identity::engine()) {
-        return Err(format!(
-            "the save is from another engine build; this engine is {}; old engine saves are not supported",
-            og_core::build_identity::engine()
-        ));
+        .and_then(|b| std::str::from_utf8(b).ok())
+        .filter(|s| !s.is_empty());
+    if engine.is_none() {
+        return Err(not_a_save());
     }
     let body = &body[engine_end..];
     let size = body.get(..4).ok_or_else(not_a_save)?;

@@ -440,7 +440,7 @@ impl Story {
             .strip_prefix(MAGIC)
             .ok_or("the story's saved state does not start with OGST")?;
         let mut r = ByteReader::new(rest, "the story's saved state");
-        text(r.build_identity())?;
+        let _ = text(r.read_build_identity())?;
         Self::load_state(&rest[rest.len() - r.remaining()..])
     }
 

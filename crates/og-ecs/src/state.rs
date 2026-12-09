@@ -57,6 +57,22 @@ pub trait StateBlock: Send {
     fn restore_rollback(&mut self, _snap: &dyn Any) -> bool {
         false
     }
+
+    /// Extracts per-entity out-of-archetype state for `entities` (about to be
+    /// unloaded with a persisted `StreamCell`), returning `(entity, bytes)` pairs
+    /// in deterministic order. Default: empty (block holds no per-entity cell state).
+    fn extract_entities(
+        &self,
+        _entities: &[crate::Entity],
+    ) -> Result<Vec<(crate::Entity, Vec<u8>)>> {
+        Ok(Vec::new())
+    }
+
+    /// Restores per-entity state previously produced by [`Self::extract_entities`]
+    /// onto newly spawned `(new_entity, bytes)` pairs. Default: no-op.
+    fn restore_entities(&mut self, _rows: &[(crate::Entity, Vec<u8>)]) -> Result<()> {
+        Ok(())
+    }
 }
 
 pub(crate) struct Block {

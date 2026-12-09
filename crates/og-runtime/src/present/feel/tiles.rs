@@ -1152,6 +1152,80 @@ impl StateBlock for TileBlock {
             l.local_from_world = l.world_from_local.inverse();
         }
     }
+
+    fn extract_entities(&self, entities: &[Entity]) -> og_core::Result<Vec<(Entity, Vec<u8>)>> {
+        let t = lock(&self.0);
+        let mut out = Vec::new();
+        for &e in entities {
+            let Some(l) = t.live.get(&e.to_bits()) else {
+                continue;
+            };
+            let mut buf = Vec::new();
+            buf.extend_from_slice(&l.map.to_le_bytes());
+            for x in l.world_from_local.to_cols_array() {
+                buf.extend_from_slice(&x.to_le_bytes());
+            }
+            buf.extend_from_slice(&(l.collision as u32 | (l.dirty as u32) << 1).to_le_bytes());
+            buf.extend_from_slice(&l.layers.to_le_bytes());
+            buf.extend_from_slice(&l.friction.to_le_bytes());
+            let mut s = Vec::new();
+            l.state.encode(&mut s);
+            put_bytes(&mut buf, &s);
+            out.push((e, buf));
+        }
+        Ok(out)
+    }
+
+    fn restore_entities(&mut self, rows: &[(Entity, Vec<u8>)]) -> og_core::Result<()> {
+        let mut t = lock(&self.0);
+        for (e, bytes) in rows {
+            let mut r = Reader::new(bytes, "og.tilemap entity state");
+            let map = r.u64()?;
+            let mut cols = [0.0f32; 16];
+            for c in &mut cols {
+                *c = r.f32()?;
+            }
+            let world_from_local = Mat4::from_cols_array(&cols);
+            let flags = r.u32()?;
+            let layers = r.u32()?;
+            let friction = r.f32()?;
+            let state_bytes = r.sized()?;
+            r.finish()?;
+            let asset = t
+                .originals
+                .get(&map)
+                .or_else(|| t.maps.get(&map))
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::NotFound,
+                        format!("og.tilemap entity state: map {map} is not loaded in this engine"),
+                    )
+                })?;
+            let state = MapState::decode(&asset.asset, &asset.tilesets, state_bytes)?;
+            let mut dirty_chunks = BTreeSet::new();
+            let cw = asset.asset.width.div_ceil(16);
+            let ch = asset.asset.height.div_ceil(16);
+            for chunk in 0..cw.saturating_mul(ch) {
+                dirty_chunks.insert(chunk);
+            }
+            t.live.insert(
+                e.to_bits(),
+                LiveMap {
+                    map,
+                    state,
+                    colliders: Vec::new(),
+                    dirty_chunks,
+                    world_from_local,
+                    local_from_world: world_from_local.inverse(),
+                    collision: flags & 1 != 0,
+                    layers,
+                    friction,
+                    dirty: true,
+                },
+            );
+        }
+        Ok(())
+    }
 }
 
 struct LiveMaps(IdMap<u64, LiveMap>, Vec<(u64, Arc<MapAsset>)>, u64);

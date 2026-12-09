@@ -2,9 +2,10 @@
 
 use super::{MAX_NAME, World, dead};
 use crate::entity::Entity;
+use crate::persistent::PersistentId;
 use crate::registry::SchemaId;
 use og_core::handle::RawHandle;
-use og_core::{Error, ErrorKind, Result};
+use og_core::{Error, ErrorKind, Result, Rng};
 
 impl World {
     pub(super) fn sync_parent_bytes(&self, child: Entity, id: SchemaId, bytes: &[u8]) {
@@ -174,5 +175,70 @@ impl World {
     /// generation).
     pub fn names(&self) -> Vec<(Entity, &str)> {
         self.names.iter().map(|(e, n)| (*e, n.as_str())).collect()
+    }
+
+    pub(super) fn sync_persistent_bytes(&self, entity: Entity, id: SchemaId, bytes: &[u8]) {
+        if self.persistent_id == Some(id) && bytes.len() >= 8 {
+            let hi = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            let lo = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+            self.persistent_index
+                .borrow_mut()
+                .set(entity, PersistentId::new(hi, lo));
+        }
+    }
+
+    pub(crate) fn rebuild_persistent_index(&mut self) {
+        let mut idx = self.persistent_index.borrow_mut();
+        idx.clear();
+        let Some(pid) = self.persistent_id else {
+            return;
+        };
+        for arch in &self.archetypes {
+            let Some(pos) = arch.position(pid) else {
+                continue;
+            };
+            let mut cols = arch.columns_of(pos);
+            let (Some(c0), Some(c1)) = (cols.next(), cols.next()) else {
+                continue;
+            };
+            let hi_col = arch.columns[c0].borrow();
+            let lo_col = arch.columns[c1].borrow();
+            for (row, &entity) in arch.entities.iter().enumerate() {
+                let hb = hi_col.row(row);
+                let lb = lo_col.row(row);
+                if hb.len() >= 4 && lb.len() >= 4 {
+                    let hi = u32::from_le_bytes([hb[0], hb[1], hb[2], hb[3]]);
+                    let lo = u32::from_le_bytes([lb[0], lb[1], lb[2], lb[3]]);
+                    let p = PersistentId::new(hi, lo);
+                    if !p.is_zero() {
+                        idx.set(entity, p);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Looks up the live entity holding `PersistentId(hi, lo)` in `O(1)`.
+    pub fn find_persistent(&self, hi: u32, lo: u32) -> Option<Entity> {
+        self.persistent_index.borrow().find(hi, lo)
+    }
+
+    /// Returns the `PersistentId` of `e` if present and non-zero.
+    pub fn persistent_id_of(&self, e: Entity) -> Option<PersistentId> {
+        self.persistent_index.borrow().id_of(e)
+    }
+
+    /// Mints a deterministic, non-zero, collision-free `PersistentId` from the
+    /// world's [`Rng`] resource.
+    pub fn mint_persistent_id(&mut self) -> Result<PersistentId> {
+        loop {
+            let (hi, lo) = {
+                let rng = self.resource_mut::<Rng>()?;
+                (rng.next_u32(), rng.next_u32())
+            };
+            if (hi != 0 || lo != 0) && self.find_persistent(hi, lo).is_none() {
+                return Ok(PersistentId::new(hi, lo));
+            }
+        }
     }
 }

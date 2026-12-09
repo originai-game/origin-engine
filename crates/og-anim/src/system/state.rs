@@ -478,6 +478,68 @@ impl StateBlock for AnimState {
         sh.shift(s);
     }
 
+    fn extract_entities(
+        &self,
+        entities: &[og_ecs::Entity],
+    ) -> Result<Vec<(og_ecs::Entity, Vec<u8>)>> {
+        let sh = lock(&self.0);
+        let mut out = Vec::new();
+        for &e in entities {
+            let k = e.to_bits();
+            let mut states = IdMap::new();
+            let mut locks = IdMap::new();
+            let mut springs = IdMap::new();
+            if let Some(s) = sh.states.get(&k) {
+                states.insert(k, s.clone());
+            }
+            if let Some(l) = sh.locks.get(&k) {
+                locks.insert(k, *l);
+            }
+            if let Some(sp) = sh.springs.get(&k) {
+                springs.insert(k, sp.clone());
+            }
+            if states.is_empty() && locks.is_empty() && springs.is_empty() {
+                continue;
+            }
+            let mut buf = Vec::new();
+            encode(&states, &locks, &springs, &mut buf);
+            out.push((e, buf));
+        }
+        Ok(out)
+    }
+
+    fn restore_entities(&mut self, rows: &[(og_ecs::Entity, Vec<u8>)]) -> Result<()> {
+        let mut sh = lock(&self.0);
+        let mut changed = false;
+        for (e, bytes) in rows {
+            let k = e.to_bits();
+            let saved = decode(bytes)?;
+            for (_, s) in saved.states {
+                sh.states.insert(k, s);
+                changed = true;
+            }
+            for (_, mut l) in saved.locks {
+                if l.skeleton != 0 && sh.states.contains_key(&k) {
+                    l.skeleton = k;
+                }
+                sh.locks.insert(k, l);
+                changed = true;
+            }
+            for (_, mut sp) in saved.springs {
+                if sp.skeleton != 0 && sh.states.contains_key(&k) {
+                    sp.skeleton = k;
+                }
+                sh.springs.insert(k, sp);
+                changed = true;
+            }
+        }
+        if changed {
+            sh.recompute_outputs();
+            sh.serial += 1;
+        }
+        Ok(())
+    }
+
     /// Per skeleton entity a `pose` record (the skeleton, skin and mesh
     /// handles, the final pose, weights and visible flags, and the ticks
     /// and seconds it has been held), a `player`

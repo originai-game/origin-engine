@@ -371,7 +371,7 @@ pub(crate) fn before_tick(eng: &Engine, world: &mut World) {
         };
         if let Some((group, state, reason)) = blocked {
             if loaded {
-                unload_cell(eng, world, &store, c.cell, &c.v, tick);
+                unload_cell(eng, world, &store, c.cell, &c.v, c.pose, tick);
             } else if c.loading {
                 abandon(eng, world, &store, c.cell);
             }
@@ -390,7 +390,7 @@ pub(crate) fn before_tick(eng: &Engine, world: &mut World) {
         } else if !c.want && c.loading {
             abandon(eng, world, &store, c.cell);
         } else if !c.want && loaded {
-            unload_cell(eng, world, &store, c.cell, &c.v, tick);
+            unload_cell(eng, world, &store, c.cell, &c.v, c.pose, tick);
         }
     }
 }
@@ -737,14 +737,91 @@ fn abandon(eng: &Engine, world: &mut World, store: &cell_store::Shared, cell: En
         .retain(|i| i.root != Some(cell.to_bits()));
 }
 
+/// Captures dynamically spawned root entities inside `cell`'s bounds by
+/// tagging them with `og.CellMember { cell }` before unload.
+fn auto_capture_roots(
+    eng: &Engine,
+    world: &mut World,
+    cell: Entity,
+    v: &record::StreamCell,
+    pose: Pose,
+) {
+    let Some(transform) = layout(eng, "og.Transform") else {
+        return;
+    };
+    let Some(member_layout) = layout(eng, MEMBER) else {
+        return;
+    };
+    let volume = layout(eng, VOLUME);
+    let shape = crate::world::region::volume_of(world, volume.as_ref(), cell);
+    let limit = if shape.is_some() {
+        0.0
+    } else if v.load > 0.0 {
+        v.load
+    } else {
+        return;
+    };
+    let q = QueryDesc {
+        read: vec!["og.Transform".into()],
+        ..QueryDesc::default()
+    };
+    let mut candidates = Vec::new();
+    let parent_id = world.id_by_name("og.Parent").ok();
+    let member_id = world.id_by_name(MEMBER).ok();
+    let cell_id = world.id_by_name(CELL).ok();
+    let anchor_id = world.id_by_name(ANCHOR).ok();
+    if let Ok(iter) = world.query(&q) {
+        for a in iter {
+            if parent_id.is_some_and(|id| a.has(id))
+                || member_id.is_some_and(|id| a.has(id))
+                || cell_id.is_some_and(|id| a.has(id))
+                || anchor_id.is_some_and(|id| a.has(id))
+            {
+                continue;
+            }
+            candidates.extend(a.entities().iter().copied());
+        }
+    }
+    og_core::sort::sort_by_key(&mut candidates, |e| (e.index(), e.generation()));
+    let mut inside = Vec::new();
+    for e in candidates {
+        if e == cell {
+            continue;
+        }
+        let p = pose_of(world, &transform, e).0;
+        if distance(pose, shape.as_ref(), p) <= limit {
+            inside.push(e);
+        }
+    }
+    if inside.is_empty() {
+        return;
+    }
+    let _ = crate::engine::lazy::ensure(eng, world, MEMBER);
+    let Ok(mid) = world.id_by_name(MEMBER) else {
+        return;
+    };
+    let Ok(bytes) = member_layout.encode(None, Some(&json!({ "cell": cell.to_bits() as f64 })))
+    else {
+        return;
+    };
+    crate::engine::before_structural(eng);
+    for e in inside {
+        let _ = world.insert_bytes(e, mid, &bytes);
+    }
+}
+
 fn unload_cell(
     eng: &Engine,
     world: &mut World,
     store: &cell_store::Shared,
     cell: Entity,
     v: &record::StreamCell,
+    pose: Pose,
     tick: u64,
 ) {
+    if v.persist && v.auto_capture {
+        auto_capture_roots(eng, world, cell, v, pose);
+    }
     let order = subtree(world, cell);
     if v.persist {
         match kept::capture(eng, world, &order) {

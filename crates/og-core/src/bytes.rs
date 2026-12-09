@@ -122,6 +122,13 @@ impl<'a> ByteReader<'a> {
         Ok(())
     }
 
+    /// Reads the recorded engine build identity string without refusing
+    /// cross-build saves (validated strictly by format version and per-schema
+    /// layout hashes instead).
+    pub fn read_build_identity(&mut self) -> Result<String> {
+        self.string()
+    }
+
     /// The bytes read so far.
     pub fn position(&self) -> usize {
         self.at

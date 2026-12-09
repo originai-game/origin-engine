@@ -5,12 +5,10 @@ use super::*;
 /// The longest slot name: room for a part's suffix (`.b7`) in a key.
 pub(super) const MAX_SLOT_NAME: usize = 60;
 
-/// The most parts a slot's text takes, and so the longest text: 8 of a
-/// key's 64 KiB, 512 KiB, so a slot's two banks fit the platform's 1 MiB
-/// a player and game (a 5,000-entity world, half of it physics bodies,
-/// saves to about 437 KiB; past that, a selection keeps what the game
-/// needs in a few KiB).
-pub(super) const MAX_PARTS: usize = 8;
+/// The most parts a slot's text takes, and so the longest text: 64 of a
+/// key's 64 KiB (4 MiB), enough for large open-world saves with persisted
+/// cells and state blocks while staying bounded per slot bank.
+pub(super) const MAX_PARTS: usize = 64;
 
 /// The largest `meta`, encoded.
 pub(super) const MAX_META: usize = 4 * 1024;
@@ -104,7 +102,7 @@ pub fn og_platform_save_slot(world: u32, desc: Option<&[u8]>) -> Result<u32, Str
     let parts = split(&text).len();
     if parts > MAX_PARTS {
         return Err(format!(
-            "the text is {} bytes, {parts} parts of a store key's 64 KiB; a slot holds at most {MAX_PARTS} (512 KiB): save a selection (world.snapshot's SnapshotDesc) of what the game keeps",
+            "the text is {} bytes, {parts} parts of a store key's 64 KiB; a slot holds at most {MAX_PARTS} (4 MiB): save a selection (world.snapshot's SnapshotDesc) of what the game keeps",
             text.len()
         ));
     }

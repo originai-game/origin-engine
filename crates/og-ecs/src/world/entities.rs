@@ -95,6 +95,7 @@ impl World {
         let row = arch.len() - 1;
         for (id, bytes) in &components {
             self.sync_parent_bytes(e, *id, bytes);
+            self.sync_persistent_bytes(e, *id, bytes);
         }
         self.set_location(e, a, row);
         self.structural += 1;
@@ -148,6 +149,7 @@ impl World {
             self.set_location(moved, loc.archetype, loc.row as usize);
         }
         self.hierarchy.borrow_mut().remove_entity(e);
+        self.persistent_index.borrow_mut().clear_entity(e);
         self.tags.clear_entity(e);
         let entities = self.entities.get_mut();
         entities.alloc.free(e.0)?;
@@ -226,6 +228,7 @@ impl World {
             }
             arch.diff_row(position, row, stamp);
             self.sync_parent_bytes(e, id, bytes);
+            self.sync_persistent_bytes(e, id, bytes);
             return Ok(false);
         }
         let dst = if let Some(cached) = self.archetypes[src].edges.get_add(id) {
@@ -275,6 +278,7 @@ impl World {
             self.set_location(moved, src as u32, row);
         }
         self.sync_parent_bytes(e, id, bytes);
+        self.sync_persistent_bytes(e, id, bytes);
         self.set_location(e, dst as u32, new_row);
         self.structural += 1;
         Ok(true)
@@ -349,6 +353,9 @@ impl World {
         }
         if self.parent_id == Some(id) {
             self.hierarchy.borrow_mut().clear_parent(e);
+        }
+        if self.persistent_id == Some(id) {
+            self.persistent_index.borrow_mut().clear_entity(e);
         }
         self.set_location(e, dst as u32, new_row);
         self.structural += 1;

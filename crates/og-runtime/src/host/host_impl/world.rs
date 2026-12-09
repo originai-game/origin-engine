@@ -80,6 +80,12 @@ macro_rules! __og_host_bindings_world {
             fn og_world_find(&self, world: u32, name: String) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::og_world_find(world, name))
             }
+            fn og_world_find_persistent(&self, world: u32, hi: u32, lo: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_world_find_persistent(world, hi, lo))
+            }
+            fn og_world_mint_persistent_id(&self, world: u32) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_world_mint_persistent_id(world))
+            }
             fn og_spatial_index_get_count(&self, spatial_index: u32) -> u32 {
                 $crate::og_spatial_index_get_count(spatial_index)
             }

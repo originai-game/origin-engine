@@ -34,8 +34,12 @@ pub(crate) struct Row {
     pub id: u64,
     /// Its name ("" for none).
     pub name: String,
+    /// Optional stable 64-bit `og.PersistentId(hi, lo)` captured with this row.
+    pub persistent_id: Option<(u32, u32)>,
     /// Its components: type name, the type's layout hash, packed bytes.
     pub components: Vec<(String, u64, Vec<u8>)>,
+    /// Per-entity out-of-archetype `StateBlock` payloads: `(block_name, bytes)`.
+    pub blocks: Vec<(String, Vec<u8>)>,
 }
 
 /// Where a load in progress spawns from.
@@ -83,6 +87,12 @@ pub(crate) fn lock(s: &Shared) -> std::sync::MutexGuard<'_, Store> {
 pub(crate) struct Block(pub Shared);
 
 impl Store {
+    pub(crate) fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        self.save(&mut out);
+        out
+    }
+
     fn save(&self, out: &mut Vec<u8>) {
         let mut w = ByteWriter::new(out);
         w.u32(self.kept.len() as u32);
@@ -92,10 +102,20 @@ impl Store {
             for r in rows {
                 w.u64(r.id);
                 w.str(&r.name);
+                w.bool(r.persistent_id.is_some());
+                if let Some((hi, lo)) = r.persistent_id {
+                    w.u32(hi);
+                    w.u32(lo);
+                }
                 w.u32(r.components.len() as u32);
                 for (ty, hash, bytes) in &r.components {
                     w.str(ty);
                     w.u64(*hash);
+                    w.sized(bytes);
+                }
+                w.u32(r.blocks.len() as u32);
+                for (block, bytes) in &r.blocks {
+                    w.str(block);
                     w.sized(bytes);
                 }
             }
@@ -118,7 +138,7 @@ impl Store {
         }
     }
 
-    fn read(bytes: &[u8]) -> Result<Store> {
+    pub(crate) fn read(bytes: &[u8]) -> Result<Store> {
         let mut r = ByteReader::new(bytes, BLOCK);
         let mut s = Store::default();
         for _ in 0..r.u32()? {
@@ -128,6 +148,11 @@ impl Store {
             for _ in 0..n {
                 let id = r.u64()?;
                 let name = r.string()?;
+                let persistent_id = if r.bool()? {
+                    Some((r.u32()?, r.u32()?))
+                } else {
+                    None
+                };
                 let k = r.u32()?;
                 let mut components = Vec::with_capacity(k.min(256) as usize);
                 for _ in 0..k {
@@ -135,10 +160,18 @@ impl Store {
                     let hash = r.u64()?;
                     components.push((ty, hash, r.sized()?.to_vec()));
                 }
+                let b = r.u32()?;
+                let mut blocks = Vec::with_capacity(b.min(64) as usize);
+                for _ in 0..b {
+                    let block = r.string()?;
+                    blocks.push((block, r.sized()?.to_vec()));
+                }
                 rows.push(Row {
                     id,
                     name,
+                    persistent_id,
                     components,
+                    blocks,
                 });
             }
             s.kept.insert(cell, rows);
@@ -219,7 +252,9 @@ impl og_ecs::StateBlock for Block {
                         .key(Field::of(&i))
                         .field("id", Field::Entity(r.id))
                         .field("name", Field::of(&r.name))
-                        .field("components", Field::of(&r.components)),
+                        .field("persistentId", Field::of(&r.persistent_id))
+                        .field("components", Field::of(&r.components))
+                        .field("blocks", Field::of(&r.blocks)),
                 );
             }
         }
@@ -252,5 +287,31 @@ impl og_ecs::StateBlock for Block {
                 shift.kept_value(name, *hash, bytes, child);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn store_roundtrips_persistent_id_and_per_entity_state_blocks() {
+        let mut store = Store::default();
+        store.kept.insert(
+            77,
+            vec![Row {
+                id: 101,
+                name: "guard_01".into(),
+                persistent_id: Some((0xdead_beef, 0xcafe_babe)),
+                components: vec![("Health".into(), 12345, vec![1, 2, 3, 4])],
+                blocks: vec![
+                    ("og.ai".into(), vec![9, 8, 7]),
+                    ("og.tilemap".into(), vec![4, 5]),
+                ],
+            }],
+        );
+        let bytes = store.encode();
+        let decoded = Store::read(&bytes).unwrap();
+        assert_eq!(decoded, store);
     }
 }

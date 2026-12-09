@@ -1,6 +1,6 @@
 //! Named groups load one pack each, by priority within a memory budget (256 MiB by default). Resident means pack readiness. Models stay hidden until textures are prepared; StreamStatus.ready is presentation-only and nondeterministic. Physics keeps proxy meshes, independent of texture progress.
 //! World cells (og.StreamCell) stream entities: a cell's sub-scene spawns while an og.StreamAnchor is near and despawns when none is, decided from world state as each tick starts; its state is world state.
-#![og::module(stream, core(StreamCell, StreamAnchor, CellMember, StreamState))]
+#![og::module(stream, core(StreamCell, StreamAnchor, CellMember, PersistentId, StreamState))]
 
 /// A world cell: loads its sub-scene's entities while an og.StreamAnchor is near its box, and despawns them when none is (the module's doc). Its box (or sphere) is the og.Volume on its entity; without one the cell is a point at the entity's position. The volume's `fade` is not read: `load` and `unload` are the cell's distances.
 #[og::aliases(
@@ -22,6 +22,8 @@ pub struct StreamCell {
     pub pin: bool,
     /// Keep what happened in it: on unload its entities as they are are kept in the world's og.cells state (in snapshots, saves and the hash) and come back so when it loads again. False: it loads as authored every time.
     pub persist: bool,
+    /// When true alongside `persist`, dynamically spawned root entities without `og.CellMember` (excluding `og.StreamCell` and `og.StreamAnchor`) that lie inside this cell's bounds on unload are captured and persisted with the cell.
+    pub autoCapture: bool,
     /// The most of its entities spawned per tick while it loads (0: all in one tick). `loaded` turns true, and CellEvent is sent, in the tick its last entity spawns; a cell unwanted before then despawns what it spawned and sends nothing.
     pub budget: u32,
     /// Written by the engine: true while the sub-scene's entities are in the world and its asset group is resident. A queued or failed group leaves the cell unloaded, logs the reason once and never holds the world's tick.
@@ -48,6 +50,15 @@ pub struct CellMember {
     /// The cell's entity.
     #[og::readonly]
     pub cell: Entity,
+}
+
+/// Stable 64-bit identity that survives StreamCell unload/reload and save/restore across entity slot re-allocation.
+#[og::component]
+pub struct PersistentId {
+    /// High 32 bits of the persistent identity.
+    pub hi: u32,
+    /// Low 32 bits of the persistent identity.
+    pub lo: u32,
 }
 
 /// A cell loaded or unloaded: sent in the tick it happened, before any system runs, so the tick's systems read it with the cell's entities already spawned (or despawned).
