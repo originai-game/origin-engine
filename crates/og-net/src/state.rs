@@ -331,6 +331,18 @@ impl Snapshot {
             .map(|(_, n)| n.as_str())
     }
 
+    /// The entity a row's og.Parent names; `None` without one (or 0).
+    fn parent_of(&self, row: &Row) -> Option<u64> {
+        let (t, bytes) = row
+            .components
+            .iter()
+            .find(|(t, _)| self.type_name(*t) == "og.Parent")?;
+        let ty = &self.types[*t];
+        let i = ty.schema.fields.iter().position(|f| f.name == "entity")?;
+        let b: [u8; 8] = bytes.get(ty.layout.range(i))?.try_into().ok()?;
+        Some(u64::from_le_bytes(b)).filter(|&e| e != 0)
+    }
+
     /// The type names of a row's components, sorted: its component set.
     fn set_of(&self, row: &Row) -> Vec<&str> {
         let mut set: Vec<&str> = row
@@ -353,6 +365,21 @@ impl Snapshot {
         match ty.schema.fields[i].ty {
             FieldType::U32 => Some(u32::from_le_bytes(b.try_into().ok()?) as u64),
             FieldType::U64 => Some(u64::from_le_bytes(b.try_into().ok()?)),
+            _ => None,
+        }
+    }
+
+    /// og.Time.elapsed, the clock a world time (unit `time`) is on; `None`
+    /// without og.Time.
+    pub fn elapsed(&self) -> Option<f64> {
+        let t = self.types.iter().position(|t| t.name == "og.Time")?;
+        let (_, bytes) = self.resources.iter().find(|(r, _)| *r == t)?;
+        let ty = &self.types[t];
+        let i = ty.schema.fields.iter().position(|f| f.name == "elapsed")?;
+        let b = bytes.get(ty.layout.range(i))?;
+        match ty.schema.fields[i].ty {
+            FieldType::F64 => Some(f64::from_le_bytes(b.try_into().ok()?)),
+            FieldType::F32 => Some(f64::from(f32::from_le_bytes(b.try_into().ok()?))),
             _ => None,
         }
     }

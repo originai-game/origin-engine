@@ -97,11 +97,14 @@ fn ignored<'a>(ignore: &'a Ignore, ty: &str) -> Option<&'a [String]> {
     ignore.get(ty).map(Vec::as_slice)
 }
 
-/// The entities of two worlds paired as a restart leaves them: by name,
-/// then the rest by their place in their component set's storage (spawn
-/// order once a set was emptied and filled again), whatever ids the
-/// allocator gave them. `now_to_start` maps an entity of `now` to the one
-/// of `start` it stands for; `missing` and `extra` are rows left over.
+/// The entities of two worlds paired as a restart leaves them, whatever ids
+/// the allocator gave them: by name; then a paired entity's unpaired
+/// children (og.Parent) among the other's, within their component set in
+/// storage order (spawn order once a set was emptied and filled again),
+/// down the tree; then the top-level rest the same way, and last those
+/// whose parent stayed unpaired. `now_to_start` maps an entity of `now` to
+/// the one of `start` it stands for; `missing` and `extra` are rows left
+/// over.
 struct Pairing {
     now_to_start: std::collections::HashMap<u64, u64>,
     pairs: Vec<(usize, usize)>,
@@ -136,26 +139,87 @@ fn pair(start: &Snapshot, now: &Snapshot) -> Pairing {
             now_used[j] = true;
         }
     }
-    // The rest within their component set, in storage order.
-    let mut sets: HashMap<Vec<&str>, Vec<usize>> = HashMap::new();
-    for (j, row) in now.rows.iter().enumerate() {
-        if !now_used[j] {
-            sets.entry(now.set_of(row)).or_default().push(j);
+    // Rows `a` of start and `b` of now not yet paired, paired within their
+    // component set in storage order; the new pairs are returned.
+    let by_set = |a: &[usize],
+                  b: &[usize],
+                  start_used: &mut [bool],
+                  now_used: &mut [bool]|
+     -> Vec<(usize, usize)> {
+        let mut sets: HashMap<Vec<&str>, Vec<usize>> = HashMap::new();
+        for &j in b.iter().filter(|&&j| !now_used[j]) {
+            sets.entry(now.set_of(&now.rows[j])).or_default().push(j);
         }
-    }
-    let mut next: HashMap<Vec<&str>, usize> = HashMap::new();
-    for (i, row) in start.rows.iter().enumerate() {
-        if start_used[i] {
-            continue;
+        let mut next: HashMap<Vec<&str>, usize> = HashMap::new();
+        let mut made = Vec::new();
+        let free: Vec<usize> = a.iter().copied().filter(|&i| !start_used[i]).collect();
+        for i in free {
+            let set = start.set_of(&start.rows[i]);
+            let k = next.entry(set.clone()).or_default();
+            if let Some(&j) = sets.get(&set).and_then(|l| l.get(*k)) {
+                *k += 1;
+                made.push((i, j));
+                start_used[i] = true;
+                now_used[j] = true;
+            }
         }
-        let set = start.set_of(row);
-        let k = next.entry(set.clone()).or_default();
-        if let Some(&j) = sets.get(&set).and_then(|l| l.get(*k)) {
-            *k += 1;
-            pairs.push((i, j));
-            start_used[i] = true;
-            now_used[j] = true;
+        made
+    };
+    let children = |s: &Snapshot| -> HashMap<u64, Vec<usize>> {
+        let mut out: HashMap<u64, Vec<usize>> = HashMap::new();
+        for (i, row) in s.rows.iter().enumerate() {
+            if let Some(p) = s.parent_of(row) {
+                out.entry(p).or_default().push(i);
+            }
         }
+        out
+    };
+    let (start_children, now_children) = (children(start), children(now));
+    let down = |from: Vec<(usize, usize)>,
+                start_used: &mut [bool],
+                now_used: &mut [bool],
+                pairs: &mut Vec<(usize, usize)>| {
+        let mut queue = from;
+        while let Some((i, j)) = queue.pop() {
+            let (a, b) = (
+                start_children.get(&start.rows[i].entity),
+                now_children.get(&now.rows[j].entity),
+            );
+            if let (Some(a), Some(b)) = (a, b) {
+                let made = by_set(a, b, start_used, now_used);
+                pairs.extend_from_slice(&made);
+                queue.extend(made);
+            }
+        }
+    };
+    down(pairs.clone(), &mut start_used, &mut now_used, &mut pairs);
+    // Then the top-level rest, and their children after them; then those
+    // whose parent stayed unpaired. A child of a paired parent pairs only
+    // under it: never with another parent's child.
+    let paired = |s: &Snapshot, used: &[bool]| -> std::collections::HashSet<u64> {
+        (0..s.rows.len())
+            .filter(|&i| used[i])
+            .map(|i| s.rows[i].entity)
+            .collect()
+    };
+    for orphans in [false, true] {
+        let (ps, pn) = (paired(start, &start_used), paired(now, &now_used));
+        let pick = |s: &Snapshot, p: &std::collections::HashSet<u64>| -> Vec<usize> {
+            (0..s.rows.len())
+                .filter(|&i| match s.parent_of(&s.rows[i]) {
+                    None => !orphans,
+                    Some(e) => orphans && !p.contains(&e),
+                })
+                .collect()
+        };
+        let made = by_set(
+            &pick(start, &ps),
+            &pick(now, &pn),
+            &mut start_used,
+            &mut now_used,
+        );
+        pairs.extend_from_slice(&made);
+        down(made, &mut start_used, &mut now_used, &mut pairs);
     }
     pairs.sort_unstable();
     Pairing {
@@ -169,16 +233,17 @@ fn pair(start: &Snapshot, now: &Snapshot) -> Pairing {
     }
 }
 
-/// What a u64 names in the engine's registries (og-runtime's
-/// `world_handle_names`: `nav grid #…`, `behaviour guard #…`), so a handle
-/// a module gave in another order compares by what it names; empty for a
-/// value no registry gave.
-pub type Names<'a> = &'a dyn Fn(u64) -> Vec<String>;
+/// What a u64 in field `field` of record type `ty` names in the engine's
+/// registries (og-runtime's `world_handle_names`: `nav grid #…`,
+/// `og.path.create #…`), so a handle given in another order compares by
+/// what it names; empty for a value none gave.
+pub type Names<'a> = &'a dyn Fn(&str, &str, u64) -> Vec<String>;
 
 /// Whether a handle lane of `now` stands for the same thing as `start`'s:
 /// equal bits, an entity paired with it, or a registry handle naming the
 /// same thing (a grid, a behaviour).
 fn same_handle(
+    (ty, field): (&str, &str),
     start: &[u8],
     now: &[u8],
     map: &std::collections::HashMap<u64, u64>,
@@ -192,23 +257,46 @@ fn same_handle(
     if map.get(&b) == Some(&a) {
         return true;
     }
-    let (x, y) = (names(a), names(b));
+    let (x, y) = (names(ty, field, a), names(ty, field, b));
     x.iter().any(|n| y.contains(n))
+}
+
+/// A tick number (unit `tick`, a u32) as an offset from its world's
+/// og.Time tick; a declared default (never written: `u32::MAX`) as itself.
+fn tick_offset(s: &Snapshot, f: &FieldSchema, b: &[u8]) -> Option<i64> {
+    let v = u32::from_le_bytes(b.try_into().ok()?);
+    Some(
+        if f.default.is_some() && b == f.default_bytes().as_slice() {
+            i64::MAX
+        } else {
+            i64::from(v) - s.clock()? as i64
+        },
+    )
+}
+
+/// A world time (unit `time`, seconds on og.Time.elapsed) as an offset from
+/// its world's elapsed time.
+fn time_offset(s: &Snapshot, f: &FieldSchema, b: &[u8]) -> Option<f64> {
+    let v = match f.ty {
+        FieldType::F64 => f64::from_le_bytes(b.try_into().ok()?),
+        FieldType::F32 => f64::from(f32::from_le_bytes(b.try_into().ok()?)),
+        _ => return None,
+    };
+    Some(v - s.elapsed()?)
+}
+
+/// Whether a field is a stamp on the clock, which a restart cannot turn
+/// back: a tick (unit `tick`) or a world time (unit `time`).
+fn clock_unit(f: &FieldSchema, g: &FieldSchema) -> Option<&'static str> {
+    match (f.unit.as_deref(), g.unit.as_deref()) {
+        (Some("tick"), Some("tick")) => Some("tick"),
+        (Some("time"), Some("time")) => Some("time"),
+        _ => None,
+    }
 }
 
 /// The fields of one record that differ after the pairing, as
 /// `{ field, start, now }`, leaving out `skip`.
-/// A tick number (unit `tick`, a u32) as an offset from its world's
-/// og.Time tick; the never-written default (`u32::MAX`) as itself.
-fn tick_offset(s: &Snapshot, b: &[u8]) -> Option<i64> {
-    let v = u32::from_le_bytes(b.try_into().ok()?);
-    Some(if v == u32::MAX {
-        i64::MAX
-    } else {
-        i64::from(v) - s.clock()? as i64
-    })
-}
-
 fn record_changes(
     (start, ts, bs): (&Snapshot, usize, &[u8]),
     (now, tn, bn): (&Snapshot, usize, &[u8]),
@@ -229,17 +317,28 @@ fn record_changes(
         };
         let g = &sn.schema.fields[j];
         let y = &bn[sn.layout.range(j)];
+        let at = (ss.name.as_str(), f.name.as_str());
         let same = match (f.ty, g.ty) {
-            (FieldType::U64, FieldType::U64) => same_handle(x, y, map, names),
-            // A tick number reads from each world's clock: a restart at
-            // tick 1870 that writes 1870 wrote a fresh start's 0.
-            (FieldType::U32, FieldType::U32)
-                if f.unit.as_deref() == Some("tick") && g.unit.as_deref() == Some("tick") =>
+            (FieldType::U64, FieldType::U64) => same_handle(at, x, y, map, names),
+            // A stamp reads from each world's clock: a restart at tick 1870
+            // that writes 1870 wrote a fresh start's 0. One value on both
+            // sides (0 for "none") is the same too.
+            (FieldType::U32, FieldType::U32) if clock_unit(f, g) == Some("tick") => {
+                x == y
+                    || match (tick_offset(start, f, x), tick_offset(now, g, y)) {
+                        (Some(a), Some(b)) => a == b,
+                        _ => false,
+                    }
+            }
+            (FieldType::F64 | FieldType::F32, FieldType::F64 | FieldType::F32)
+                if clock_unit(f, g) == Some("time") =>
             {
-                match (tick_offset(start, x), tick_offset(now, y)) {
-                    (Some(a), Some(b)) => a == b,
-                    _ => x == y,
-                }
+                x == y
+                    || match (time_offset(start, f, x), time_offset(now, g, y)) {
+                        // Below a nanosecond: the rounding of two sums.
+                        (Some(a), Some(b)) => (a - b).abs() <= 1e-9,
+                        _ => false,
+                    }
             }
             (
                 FieldType::List(og_core::Scalar::U64, _),
@@ -249,16 +348,22 @@ fn record_changes(
                     og_core::list_elements(f.ty, x).collect(),
                     og_core::list_elements(g.ty, y).collect(),
                 );
-                a.len() == b.len() && a.iter().zip(&b).all(|(p, q)| same_handle(p, q, map, names))
+                a.len() == b.len()
+                    && a.iter()
+                        .zip(&b)
+                        .all(|(p, q)| same_handle(at, p, q, map, names))
             }
             _ => f.ty == g.ty && x == y,
         };
         if !same {
             // A tick number reads as how long ago it was, as a module record's does.
-            let shown = |s: &Snapshot, f: &FieldSchema, b: &[u8]| match tick_offset(s, b) {
-                Some(o) if f.unit.as_deref() == Some("tick") && o != i64::MAX => {
-                    json!({ "ticksAgo": -o })
-                }
+            let shown = |s: &Snapshot, f: &FieldSchema, b: &[u8]| match f.unit.as_deref() {
+                Some("tick") => match tick_offset(s, f, b) {
+                    Some(o) if o != i64::MAX => json!({ "ticksAgo": -o }),
+                    _ => field_json(f, b),
+                },
+                Some("time") => time_offset(s, f, b)
+                    .map_or_else(|| field_json(f, b), |o| json!({ "secondsAgo": -o })),
                 _ => field_json(f, b),
             };
             out.push(
@@ -273,8 +378,8 @@ fn record_changes(
 /// [`pair`] order (start's order; `now` maps through `pairing`), each by its
 /// name and components by type name, a handle to a live entity as its place
 /// in that order; resources and event queues by name, `ignore` and each
-/// peer's session left out. Entity ids, the allocator and module state
-/// blocks (which hold ids of their own) are not in it.
+/// peer's session left out. Entity ids, the allocator, stamps on the clock
+/// and module state blocks (which hold ids of their own) are not in it.
 fn structural_hash(s: &Snapshot, order: &[usize], ignore: &Ignore, names: Names<'_>) -> u64 {
     use std::collections::HashMap;
     let place: HashMap<u64, u32> = order
@@ -289,6 +394,11 @@ fn structural_hash(s: &Snapshot, order: &[usize], ignore: &Ignore, names: Names<
                 continue;
             }
             h.write_str(&f.name);
+            // A stamp on the clock is left to the diff, which reads it from
+            // each world's clock.
+            if clock_unit(f, f).is_some() {
+                continue;
+            }
             let b = &bytes[ty.layout.range(i)];
             let lanes: Vec<&[u8]> = match f.ty {
                 FieldType::U64 => vec![b],
@@ -309,7 +419,7 @@ fn structural_hash(s: &Snapshot, order: &[usize], ignore: &Ignore, names: Names<
                     }
                     None => {
                         let bits = u64::from_le_bytes(lane.try_into().expect("8 bytes"));
-                        match names(bits).first() {
+                        match names(&ty.name, &f.name, bits).first() {
                             Some(name) => {
                                 h.write(&[2]);
                                 h.write_str(name);
@@ -816,5 +926,190 @@ pub fn restart_diff(
         records,
         unchecked,
         truncated,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Row, Type};
+    use super::*;
+    use og_core::reflect::{Layout, Schema};
+
+    fn ty(name: &str, fields: Vec<FieldSchema>) -> Type {
+        let schema = Schema {
+            name: name.into(),
+            doc: String::new(),
+            fields,
+        };
+        Type {
+            name: name.into(),
+            hash: 0,
+            scope: StateScope::Sim,
+            layout: Layout::of(&schema),
+            schema,
+        }
+    }
+
+    fn field(name: &str, t: FieldType, unit: Option<&str>, default: Option<f64>) -> FieldSchema {
+        let mut f = FieldSchema::new(name, t);
+        f.unit = unit.map(Into::into);
+        f.default = default.map(|d| vec![d]);
+        f
+    }
+
+    /// A world at `tick` (60 Hz) with one entity whose og.Vfx-like stamps
+    /// and handle are given.
+    fn world(tick: u32, stop: u32, start: u32, at: f64, handle: u64) -> Snapshot {
+        let time = ty(
+            "og.Time",
+            vec![
+                field("tick", FieldType::U32, Some("ticks"), None),
+                field("elapsed", FieldType::F64, Some("s"), None),
+            ],
+        );
+        let fx = ty(
+            "Fx",
+            vec![
+                field("stopTick", FieldType::U32, Some("tick"), None),
+                field(
+                    "startTick",
+                    FieldType::U32,
+                    Some("tick"),
+                    Some(f64::from(u32::MAX)),
+                ),
+                field("at", FieldType::F64, Some("time"), None),
+                field("asset", FieldType::U64, None, None),
+            ],
+        );
+        let mut bytes = Vec::new();
+        bytes.extend(stop.to_le_bytes());
+        bytes.extend(start.to_le_bytes());
+        bytes.extend(at.to_le_bytes());
+        bytes.extend(handle.to_le_bytes());
+        let mut clock = tick.to_le_bytes().to_vec();
+        clock.extend((f64::from(tick) / 60.0).to_le_bytes());
+        Snapshot {
+            types: vec![time, fx],
+            slots: vec![(1, true)],
+            free: vec![],
+            rows: vec![Row {
+                entity: 1 << 32,
+                components: vec![(1, bytes)],
+            }],
+            resources: vec![(0, clock)],
+            events: vec![],
+            names: vec![(1 << 32, "fx".into())],
+            tags: vec![],
+            blocks: vec![],
+            resume: None,
+        }
+    }
+
+    fn fields(start: &Snapshot, now: &Snapshot, names: Names<'_>) -> Vec<String> {
+        let d = restart_diff(start, now, &Ignore::new(), &|_, _| None, names);
+        d.components
+            .iter()
+            .flat_map(|c| c["fields"].as_array().cloned().unwrap_or_default())
+            .map(|f| f["field"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    }
+
+    /// A stamp on the clock reads from each world's clock; one value on both
+    /// sides (0 for "none", a never-written default) is the same; another
+    /// distance from the clock differs.
+    #[test]
+    fn a_stamp_on_the_clock_compares_by_how_long_ago_it_was() {
+        let none = |_: &str, _: &str, _: u64| Vec::new();
+        let start = world(1, 0, u32::MAX, 0.5, 7);
+        // 144 ticks on: no stop written, never started, a time 0.5 s after
+        // the restart's tick 0 as the fresh start's was after its own.
+        let now = world(145, 0, u32::MAX, 144.0 / 60.0 + 0.5, 7);
+        assert_eq!(fields(&start, &now, &none), Vec::<String>::new());
+        // Stamped this tick on both sides.
+        let (s, n) = (
+            world(1, 1, 0, 0.5, 7),
+            world(145, 145, 144, 144.0 / 60.0 + 0.5, 7),
+        );
+        assert_eq!(fields(&s, &n, &none), Vec::<String>::new());
+        // Started on the restart's tick, never on the fresh start's; the
+        // time a second later; the stop at the old game's tick 0.
+        let n = world(145, 1, 144, 144.0 / 60.0 + 1.5, 7);
+        assert_eq!(fields(&start, &n, &none), ["stopTick", "startTick", "at"]);
+    }
+
+    /// A handle compares by what it names: the same asset made again
+    /// reads the same; one with no name, or another name, differs.
+    #[test]
+    fn a_handle_compares_by_what_it_names() {
+        let names = |_: &str, _: &str, h: u64| match h {
+            7 | 9 => vec!["og.path.create #1".to_owned()],
+            8 => vec!["og.path.create #2".to_owned()],
+            _ => Vec::new(),
+        };
+        let start = world(1, 0, u32::MAX, 0.0, 7);
+        let at = |h| world(1, 0, u32::MAX, 0.0, h);
+        assert_eq!(fields(&start, &at(9), &names), Vec::<String>::new());
+        assert_eq!(fields(&start, &at(8), &names), ["asset"]);
+        assert_eq!(fields(&start, &at(10), &names), ["asset"]);
+    }
+
+    /// Two named containers, each holding one unnamed stack (og.Parent),
+    /// with `slots` (a's stack, b's stack); the stacks are spawned b's first
+    /// when `b_first`.
+    fn containers(slots: (u32, u32), b_first: bool) -> Snapshot {
+        let parent = ty(
+            "og.Parent",
+            vec![field("entity", FieldType::U64, None, None)],
+        );
+        let stack = ty("Stack", vec![field("slot", FieldType::U32, None, None)]);
+        let (a, b) = (1u64 << 32, (1u64 << 32) | 1);
+        let child = |e: u64, of: u64, slot: u32| Row {
+            entity: e,
+            components: vec![
+                (0, of.to_le_bytes().to_vec()),
+                (1, slot.to_le_bytes().to_vec()),
+            ],
+        };
+        let (ca, cb) = (
+            child(2 | (1 << 32), a, slots.0),
+            child(3 | (1 << 32), b, slots.1),
+        );
+        let mut rows = vec![
+            Row {
+                entity: a,
+                components: vec![],
+            },
+            Row {
+                entity: b,
+                components: vec![],
+            },
+        ];
+        rows.extend(if b_first { [cb, ca] } else { [ca, cb] });
+        Snapshot {
+            types: vec![parent, stack],
+            slots: vec![(1, true); 4],
+            free: vec![],
+            rows,
+            resources: vec![],
+            events: vec![],
+            names: vec![(a, "a".into()), (b, "b".into())],
+            tags: vec![],
+            blocks: vec![],
+            resume: None,
+        }
+    }
+
+    /// An unnamed child pairs with the other world's child of its paired
+    /// parent, whatever order the children were spawned in: never with
+    /// another container's.
+    #[test]
+    fn an_unnamed_child_pairs_under_its_parent() {
+        let none = |_: &str, _: &str, _: u64| Vec::new();
+        let start = containers((1, 2), false);
+        assert_eq!(
+            fields(&start, &containers((1, 2), true), &none),
+            Vec::<String>::new()
+        );
+        assert_eq!(fields(&start, &containers((1, 3), true), &none), ["slot"]);
     }
 }
