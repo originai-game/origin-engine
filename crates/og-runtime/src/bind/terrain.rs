@@ -239,13 +239,17 @@ impl LoadedTerrain {
         let (tx, tz) = l.tiles(0);
         let half = l.size * 0.5;
         let (lo, hi) = region.unwrap_or((-half, half));
-        // A point's tile along an axis of `tiles` tiles over `samples`.
-        let tile = |p: f32, size: f32, samples: u32, tiles: u32| {
-            let sample = (p / size + 0.5) * (samples - 1) as f32;
-            ((sample / l.tile as f32).floor().max(0.0) as u32).min(tiles - 1)
+        // The tiles along an axis of `tiles` tiles over `samples` that hold
+        // a sample between `a` and `b`. Neighbours share the samples of
+        // their seam, so one on a seam is in the tile before it too.
+        let span = |a: f32, b: f32, size: f32, samples: u32, tiles: u32| {
+            let sample = |p: f32| (p / size + 0.5) * (samples - 1) as f32 / l.tile as f32;
+            let first = ((sample(a).ceil() - 1.0).max(0.0) as u32).min(tiles - 1);
+            let last = (sample(b).floor().max(0.0) as u32).min(tiles - 1);
+            first..=last.max(first)
         };
-        for z in tile(lo.y, l.size.y, l.rows, tz)..=tile(hi.y, l.size.y, l.rows, tz) {
-            for x in tile(lo.x, l.size.x, l.columns, tx)..=tile(hi.x, l.size.x, l.columns, tx) {
+        for z in span(lo.y, hi.y, l.size.y, l.rows, tz) {
+            for x in span(lo.x, hi.x, l.size.x, l.columns, tx) {
                 self.dirty_tiles.insert(l.index(0, x, z));
             }
         }
