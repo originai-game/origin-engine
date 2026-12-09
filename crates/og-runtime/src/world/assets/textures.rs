@@ -187,6 +187,15 @@ pub fn prepare_textures(id: u32) -> og_api::wire::WebPreparedTextures {
     }
 }
 
+/// Has the boot's cache fill read its textures again at its next ask: the
+/// host lost a transcode it had been handed (a Worker broke with its
+/// bytes), and the records the fill kept hold none to hand over again.
+pub fn reprepare_textures(id: u32) {
+    if let Ok(eng) = crate::engine::engine(id) {
+        eng.assets.borrow_mut().prepared_boot = None;
+    }
+}
+
 pub(crate) fn forget_prepared(eng: &Engine, ids: &[String]) {
     eng.assets.borrow_mut().prepared_boot = None;
     eng.render.borrow_mut().decoded.forget_prepared(ids);

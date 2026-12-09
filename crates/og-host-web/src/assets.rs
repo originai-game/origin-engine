@@ -206,13 +206,22 @@ pub fn og_web_fail_texture(key: String, reason: String) {
     }
 }
 
+thread_local! {
+    /// A transcode was lost since the boot's cache fill last asked
+    /// ([`og_web_retry_texture`]).
+    static LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// A job the transcoder lost before answering it (`key` as the transcoder
 /// was given it; its bytes went with a Worker that broke): no longer being
-/// transcoded, so the next ask for the texture hands it over again.
+/// transcoded, so the next ask for the texture hands it over again. The
+/// boot's cache fill, whose records keep no bytes, reads its textures again
+/// to do so.
 #[wasm_bindgen]
 pub fn og_web_retry_texture(key: String) {
     if let Some(key) = job_key(&key) {
         TRANSCODING.with(|t| t.borrow_mut().remove(&key));
+        LOST.with(|l| l.set(true));
     }
 }
 
@@ -535,5 +544,8 @@ pub fn og_web_set_fetcher(fetch: js_sys::Function) {
 /// Worker asks again until none is pending.
 #[wasm_bindgen]
 pub fn og_web_prepare_textures(engine: u32) -> Vec<u8> {
+    if LOST.with(|l| l.replace(false)) {
+        og_runtime::reprepare_textures(engine);
+    }
     og_api::wire::encode_value(&og_runtime::prepare_textures(engine))
 }

@@ -43,8 +43,8 @@ pub(crate) use release::resolve_releases;
 pub(crate) use release::{Naming, naming};
 pub(crate) use sound::*;
 pub(crate) use spawn::*;
-pub use textures::prepare_textures;
 pub(crate) use textures::*;
+pub use textures::{prepare_textures, reprepare_textures};
 
 /// What a host answers for a read or a decode.
 pub enum Fetch<T> {

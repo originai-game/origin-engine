@@ -154,7 +154,7 @@ pub use present::ui_draw::og_load_ui_material;
 pub use present::views::{
     og_load_post, og_render_post_errors, og_render_render_target, og_render_set_post_param,
 };
-pub use world::assets::{Fetch, prepare_textures};
+pub use world::assets::{Fetch, prepare_textures, reprepare_textures};
 pub use world::save::{
     og_save_edit_close, og_save_edit_drop_type, og_save_edit_get_version, og_save_edit_records,
     og_save_edit_rename_field, og_save_edit_rename_type, og_save_edit_set_records,
