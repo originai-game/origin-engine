@@ -868,8 +868,23 @@ impl ScatterRenderer {
         let frame = self.frame;
         self.retain_chunks(|_, c| frame - c.used < KEEP_FRAMES);
         let sets = &scene.world.instance_sets;
-        self.instance_buckets
-            .retain(|_, (set, _)| sets.iter().any(|s| Arc::ptr_eq(s, set)));
+        // A set that left the scene: its buckets go, and every chunk built
+        // from it with them. The buckets' own Arc is what kept the set's
+        // address its own; once it is freed another set may be given the
+        // address, and a chunk left under it would be drawn as that set's.
+        let mut gone = Vec::new();
+        self.instance_buckets.retain(|(ptr, _), (set, _)| {
+            let live = sets.iter().any(|s| Arc::ptr_eq(s, set));
+            if !live {
+                gone.push(*ptr as u64);
+            }
+            live
+        });
+        if !gone.is_empty() {
+            self.retain_chunks(|k, _| {
+                k.scatter.key.data != usize::MAX || !gone.contains(&k.scatter.key.source)
+            });
+        }
         if let Some(place) = &mut self.place {
             place.upload(device, queue);
         }
