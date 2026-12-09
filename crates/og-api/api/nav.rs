@@ -950,7 +950,7 @@ pub fn build(
     "runtime navmesh, bake navmesh at run time, navmesh from mesh, procedural level navigation, Recast, NavMeshSurface.BuildNavMesh"
 )]
 #[og::returns(
-    "Refused for no triangles, positions or indices that are not whole triangles, an index past the vertices, a position that is not finite, or a level of more than 16 million cells (raise cellSize)."
+    "Refused for no triangles, positions or indices that are not whole triangles, an index past the vertices, a position or a number of the bake that is not finite, a level of more than 16 million cells (raise cellSize), or an agentRadius that borders a tile to more than that (lower it or raise cellSize)."
 )]
 pub fn bakeTriangles(
     /// The world.

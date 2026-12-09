@@ -599,7 +599,7 @@ pub fn ambient(
 
 /// Show a line the game wrote itself, in a conversation of its own: og.DialogueShown follows, og.story.view shows it and og.story.advance ends the conversation (og.DialogueEnded). Saved with the story as any line.
 #[og::aliases("dynamic dialogue, generated line, LLM reply, runtime dialogue, procedural line")]
-#[og::returns("The conversation. Refused for an empty text, a conversation that runs a dialogue, one that ended, or, inside a system, before any og.story.load or og.story.say outside one.")]
+#[og::returns("The conversation. Refused for an empty text, a conversation that is none, runs a dialogue or ended, or, inside a system, before any og.story.load or og.story.say outside one; a line with a `shot` also before one outside a system had a shot (it grants og.story the virtual cameras).")]
 pub fn say(
     /// The world.
     world: World,
@@ -610,7 +610,7 @@ pub fn say(
 ) -> Result<u32> {
 }
 
-/// Make an entity say a line of the game's own as a bark, now: it replaces what the entity was saying, shows in og.story.barks for `durationTicks` and sends og.BarkSaid. A bark of priority above 0 interrupts it.
+/// Make an entity say a line of the game's own as a bark, now: it replaces what the entity was saying, shows in og.story.barks and sends og.BarkSaid at og.story's next run, and stays for `durationTicks` from that run, so the event finds it. A bark of priority above 0 interrupts it; an entity despawned before that run says nothing.
 #[og::returns("Refused for entity 0, an empty text, or, inside a system, before any og.story.load or og.story.say outside one.")]
 pub fn sayBark(
     /// The world.
