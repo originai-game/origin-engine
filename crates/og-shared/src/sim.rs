@@ -10,7 +10,10 @@
 //! height is the client's: the avatar rises or sinks towards it at no more
 //! than `maxSpeed`, inside the bounds. A game that wants more of its rules
 //! on the server adds its systems to [`EcsSimulator::world_mut`]; they read
-//! [`SimAvatar::buttons`], which the engine gives no meaning.
+//! [`SimAvatar::buttons`], which the engine gives no meaning. A shard's
+//! worlds share the one simulation and nothing else: each avatar says
+//! which it stands in ([`SimAvatar::world`]), and a system that has avatars
+//! meet keeps to one.
 //!
 //! The positions of the last [`HISTORY`] ticks are kept
 //! ([`Simulator::rewind_positions`]): what a server-side hit check judges a
@@ -42,8 +45,9 @@ pub struct Pose {
 /// proposal's input, [`Self::step`] once a tick, then [`Self::pose`] for
 /// every avatar.
 pub trait Simulator: Send {
-    /// Puts `session`'s avatar at `pose`, moving by `rules` from now on.
-    fn on_join(&mut self, session: u64, rules: KindRules, pose: Pose);
+    /// Puts `session`'s avatar at `pose` in the shard's world `world`,
+    /// moving by `rules` from now on. Avatars of two worlds never meet.
+    fn on_join(&mut self, session: u64, world: u32, rules: KindRules, pose: Pose);
     /// `session`'s avatar is gone.
     fn on_leave(&mut self, session: u64);
     /// What `session` wants from now on: `input`, at `height` metres.
@@ -53,9 +57,10 @@ pub trait Simulator: Send {
     fn step(&mut self, tick: u32) -> Result<(), String>;
     /// Where `session`'s avatar is.
     fn pose(&self, session: u64) -> Option<Pose>;
-    /// Where every avatar was as `tick` ended; empty for a tick older than
-    /// the last [`HISTORY`] or not stepped yet.
-    fn rewind_positions(&self, tick: u32) -> Vec<(u64, [f64; 3])>;
+    /// Where every avatar of the shard's world `world` was as `tick`
+    /// ended; empty for a tick older than the last [`HISTORY`] or not
+    /// stepped yet.
+    fn rewind_positions(&self, world: u32, tick: u32) -> Vec<(u64, [f64; 3])>;
 }
 
 /// One avatar of an [`EcsSimulator`]'s world.
@@ -92,6 +97,8 @@ pub struct SimAvatar {
     pub velocity_z: f32,
     /// The game's buttons, as its client last sent them.
     pub buttons: u32,
+    /// The shard's world it stands in: one of another is not there to it.
+    pub world: u32,
 }
 
 impl SimAvatar {
@@ -127,7 +134,7 @@ impl SimAvatar {
 #[derive(Clone, Default)]
 struct Row {
     tick: u32,
-    positions: Vec<(u64, [f64; 3])>,
+    positions: Vec<(u64, u32, [f64; 3])>,
 }
 
 /// The server's simulation: a headless world of [`SimAvatar`] entities.
@@ -196,8 +203,9 @@ impl EcsSimulator {
 }
 
 impl Simulator for EcsSimulator {
-    fn on_join(&mut self, session: u64, rules: KindRules, pose: Pose) {
+    fn on_join(&mut self, session: u64, world: u32, rules: KindRules, pose: Pose) {
         let placed = SimAvatar {
+            world,
             x: pose.position[0],
             y: pose.position[1],
             z: pose.position[2],
@@ -250,7 +258,7 @@ impl Simulator for EcsSimulator {
         row.positions.clear();
         for (session, e) in &self.entities {
             if let Ok(a) = self.world.get::<SimAvatar>(*e) {
-                row.positions.push((*session, [a.x, a.y, a.z]));
+                row.positions.push((*session, a.world, [a.x, a.y, a.z]));
             }
         }
         Ok(())
@@ -260,10 +268,11 @@ impl Simulator for EcsSimulator {
         self.avatar(session).map(|(_, a)| a.pose())
     }
 
-    fn rewind_positions(&self, tick: u32) -> Vec<(u64, [f64; 3])> {
+    fn rewind_positions(&self, world: u32, tick: u32) -> Vec<(u64, [f64; 3])> {
         let row = &self.history[tick as usize % HISTORY];
         if row.tick == tick && tick != 0 {
-            row.positions.clone()
+            let there = row.positions.iter().filter(|(_, w, _)| *w == world);
+            there.map(|(session, _, at)| (*session, *at)).collect()
         } else {
             Vec::new()
         }
@@ -294,7 +303,7 @@ mod tests {
             ..Config::default()
         };
         let mut sim = EcsSimulator::new(&config).unwrap();
-        sim.on_join(7, rules(10.0), at(1.0, 2.0, 0.0));
+        sim.on_join(7, 0, rules(10.0), at(1.0, 2.0, 0.0));
         // 4 m/s along x for a second: 4 m.
         let walk = Input {
             move_x: 4.0,
@@ -340,8 +349,10 @@ mod tests {
     #[test]
     fn the_last_64_ticks_positions_are_kept_exactly_and_older_ones_are_not() {
         let mut sim = EcsSimulator::new(&Config::default()).unwrap();
-        sim.on_join(1, rules(60.0), at(0.0, 0.0, 0.0));
-        sim.on_join(2, rules(60.0), at(100.0, 0.0, 0.0));
+        sim.on_join(1, 0, rules(60.0), at(0.0, 0.0, 0.0));
+        sim.on_join(2, 0, rules(60.0), at(100.0, 0.0, 0.0));
+        // One of another world of the shard: never among this one's.
+        sim.on_join(3, 1, rules(60.0), at(0.0, 0.0, 0.0));
         let mut was = Vec::new();
         for tick in 1..=100u32 {
             // A speed of its own every tick, so no two ticks look alike.
@@ -355,14 +366,15 @@ mod tests {
             was.push((tick, sim.pose(1).unwrap().position));
         }
         for &(tick, position) in &was[100 - HISTORY..] {
-            let then = sim.rewind_positions(tick);
+            let then = sim.rewind_positions(0, tick);
             assert_eq!(then.len(), 2);
             assert_eq!(then[0], (1, position), "tick {tick}");
             assert_eq!(then[1], (2, [100.0, 0.0, 0.0]));
+            assert_eq!(sim.rewind_positions(1, tick), vec![(3, [0.0; 3])]);
         }
         // Past the window, and a tick not stepped yet: nothing.
-        assert!(sim.rewind_positions(100 - HISTORY as u32).is_empty());
-        assert!(sim.rewind_positions(101).is_empty());
-        assert!(sim.rewind_positions(0).is_empty());
+        assert!(sim.rewind_positions(0, 100 - HISTORY as u32).is_empty());
+        assert!(sim.rewind_positions(0, 101).is_empty());
+        assert!(sim.rewind_positions(0, 0).is_empty());
     }
 }

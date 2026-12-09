@@ -452,14 +452,15 @@ impl Shard {
         }
     }
 
-    /// Where every avatar of a simulating shard was as `tick` ended, by
-    /// session, for the last [`crate::sim::HISTORY`] ticks: what a late
-    /// shot is judged against. Empty for an older tick, and always under
-    /// `validate`.
-    pub fn rewind_positions(&self, tick: u32) -> Vec<(u64, [f64; 3])> {
-        self.simulator
-            .as_ref()
-            .map_or_else(Vec::new, |s| s.rewind_positions(tick))
+    /// Where every avatar of a simulating shard's world `world` was as
+    /// `tick` ended, by session, for the last [`crate::sim::HISTORY`]
+    /// ticks: what a late shot is judged against. Empty for an older tick,
+    /// for a world no one is in, and always under `validate`.
+    pub fn rewind_positions(&self, world: &str, tick: u32) -> Vec<(u64, [f64; 3])> {
+        match (self.simulator.as_ref(), self.worlds.get(world)) {
+            (Some(s), Some((w, _))) => s.rewind_positions(*w, tick),
+            _ => Vec::new(),
+        }
     }
 
     /// Clients present, connected or lingering.
@@ -657,6 +658,7 @@ impl Shard {
         if let (Some(sim), Some(st)) = (self.simulator.as_mut(), a.state) {
             sim.on_join(
                 sid,
+                a.world,
                 self.config.rules(kind),
                 pose_of(&st, self.config.cell_size),
             );
@@ -960,7 +962,7 @@ impl Shard {
             a.jumps += 1;
             a.fields_at = tick + 1;
             a.state = Some(s);
-            sim.on_join(session, rules, pose_of(&s, cs));
+            sim.on_join(session, a.world, rules, pose_of(&s, cs));
             return;
         };
         // The fields and the full orientation are the client's own.
@@ -975,7 +977,7 @@ impl Shard {
             a.jumps += 1;
             a.state = Some(s);
             a.predicted = None;
-            sim.on_join(session, rules, pose_of(&s, cs));
+            sim.on_join(session, a.world, rules, pose_of(&s, cs));
             return;
         }
         let input = p
@@ -2066,7 +2068,10 @@ mod tests {
         assert!(corrections(&mut shard, sid, 100.0).is_empty());
         assert_eq!((shard.stats.rejected, shard.stats.corrections), (0, 0));
         for (tick, x) in was {
-            assert_eq!(shard.rewind_positions(tick), vec![(sid, [x, 0.0, 0.0])]);
+            assert_eq!(
+                shard.rewind_positions("w", tick),
+                vec![(sid, [x, 0.0, 0.0])]
+            );
         }
         // It says it is 5 km away and asks for 1000 m/s: it goes its kind's
         // 10 m/s for the tick, and hears where it is.
@@ -2081,7 +2086,7 @@ mod tests {
         assert_eq!(told[0].0, 22);
         assert!((told[0].1[0] - 5.5).abs() < 0.002, "{told:?}");
         assert_eq!(
-            shard.rewind_positions(shard.tick),
+            shard.rewind_positions("w", shard.tick),
             vec![(sid, [5.5, 0.0, 0.0])]
         );
         assert_eq!((shard.stats.rejected, shard.stats.corrections), (1, 1));
@@ -2110,7 +2115,7 @@ mod tests {
         shard.disconnect(sid);
         shard.step();
         assert_eq!(
-            shard.rewind_positions(shard.tick),
+            shard.rewind_positions("w", shard.tick),
             vec![(sid, [5.5, 0.0, 0.0])]
         );
         shard.receive(sid, &ClientMsg::Leave.to_bytes()).unwrap();
@@ -2150,7 +2155,7 @@ mod tests {
         shard.step();
         let proposed = AvatarState::from_world(100.0, [3.0, 0.0, 4.0], [0.0; 3], 0.0);
         assert_eq!(shard.avatars[&sid].state, Some(proposed));
-        assert!(shard.rewind_positions(shard.tick).is_empty());
+        assert!(shard.rewind_positions("w", shard.tick).is_empty());
     }
 
     #[test]
