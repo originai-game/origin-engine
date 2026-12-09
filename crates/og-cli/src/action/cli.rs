@@ -129,8 +129,15 @@ fn dispatch_typed_cli(action: &'static dyn ErasedAction, rest: &[&str]) -> ExitC
     }
 }
 
+/// A request refused as it was given exits 2 (arguments the command does not
+/// take, a material library or asset path the material tools refuse); one
+/// that ran and failed exits 1.
 fn emit_typed_error(cli_path: &str, json_mode: bool, err: OgCliError) -> ExitCode {
-    let code = if err.code == "CLI_INVALID_ARGS" { 2 } else { 1 };
+    let refused = matches!(
+        err.code.as_str(),
+        "CLI_INVALID_ARGS" | "CLI_MATERIALS_ERROR"
+    );
+    let code = if refused { 2 } else { 1 };
     if json_mode {
         println!("{}", json!({ "ok": false, "error": err.to_value() }));
     } else {
