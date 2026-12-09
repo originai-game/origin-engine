@@ -424,6 +424,18 @@ pub struct PaintRenderer {
     /// Whether the uniform holds the preblend table yet (written once,
     /// behind the frame's floats).
     preblend: bool,
+    /// Whether the device supports vertex-stage storage buffers, allowing
+    /// `vs_paint` to read `quads_fs` directly and skip uploading `quads`.
+    vertex_storage: bool,
+    /// Last uploaded frame uniform header (12 floats), avoiding redundant
+    /// `write_buffer` on unchanged frames.
+    last_uniform: Option<[f32; 12]>,
+    /// Shadow copy of uploaded `PaintGpu` quads for dirty-range diffing.
+    prev_gpu: Vec<PaintGpu>,
+    /// Reusable scratch buffer for glyph plot row packing during uploads.
+    glyph_row_scratch: Vec<u8>,
+    /// Last uploaded uniform header per layer frame buffer.
+    layer_uniforms: Vec<Option<[f32; 12]>>,
     /// The quads and the transforms, data textures (data_texture.rs) the
     /// vertex stage reads; `quads_fs` mirrors `quads` for fragment storage reads.
     quads: DataTexture,
@@ -551,7 +563,33 @@ fn preblend_row(rgb: [f32; 3]) -> u32 {
 
 /// Its module: the library every shader may call, then ui_paint.wgsl.
 pub fn source() -> String {
-    format!("{}{}", og_render_data::LIBRARY_WGSL, wgsl!("ui_paint.wgsl"))
+    source_with(false)
+}
+
+/// Paint shader source tailored to `vertex_storage`: when true, `vs_paint`
+/// reads `quads_fs` directly instead of the fallback `quads` data texture.
+pub fn source_with(vertex_storage: bool) -> String {
+    let base = format!("{}{}", og_render_data::LIBRARY_WGSL, wgsl!("ui_paint.wgsl"));
+    if !vertex_storage {
+        return base;
+    }
+    const TEX_LOADS: &str = concat!(
+        "fn vs_quad_rect(ii: u32) -> vec4<f32> { return bitcast<vec4<f32>>(textureLoad(quads, data_at(ii * 9u), 0)); }\n",
+        "fn vs_quad_uv(ii: u32) -> vec4<f32> { return bitcast<vec4<f32>>(textureLoad(quads, data_at(ii * 9u + 3u), 0)); }\n",
+        "fn vs_quad_p(ii: u32) -> vec4<f32> { return bitcast<vec4<f32>>(textureLoad(quads, data_at(ii * 9u + 5u), 0)); }\n",
+        "fn vs_quad_k(ii: u32) -> vec4<u32> { return textureLoad(quads, data_at(ii * 9u + 6u), 0); }"
+    );
+    const STORAGE_LOADS: &str = concat!(
+        "fn vs_quad_rect(ii: u32) -> vec4<f32> { return quads_fs[ii].rect; }\n",
+        "fn vs_quad_uv(ii: u32) -> vec4<f32> { return quads_fs[ii].uv; }\n",
+        "fn vs_quad_p(ii: u32) -> vec4<f32> { return quads_fs[ii].p; }\n",
+        "fn vs_quad_k(ii: u32) -> vec4<u32> { return quads_fs[ii].k; }"
+    );
+    debug_assert!(
+        base.contains(TEX_LOADS),
+        "ui_paint.wgsl vertex quad load helpers changed"
+    );
+    base.replacen(TEX_LOADS, STORAGE_LOADS, 1)
 }
 
 fn buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
@@ -802,6 +840,7 @@ impl PaintRenderer {
             },
             count: None,
         };
+        let vertex_storage = device.limits().max_storage_buffers_per_shader_stage > 0;
         let storage = wgpu::BufferBindingType::Storage { read_only: true };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ui paint"),
@@ -815,7 +854,15 @@ impl PaintRenderer {
                 entry(2, wgpu::ShaderStages::FRAGMENT, storage),
                 entry(3, wgpu::ShaderStages::FRAGMENT, storage),
                 data_entry(4, wgpu::ShaderStages::VERTEX, false),
-                entry(5, wgpu::ShaderStages::FRAGMENT, storage),
+                entry(
+                    5,
+                    if vertex_storage {
+                        wgpu::ShaderStages::VERTEX_FRAGMENT
+                    } else {
+                        wgpu::ShaderStages::FRAGMENT
+                    },
+                    storage,
+                ),
                 wgpu::BindGroupLayoutEntry {
                     binding: 6,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -837,7 +884,7 @@ impl PaintRenderer {
             device,
             wgpu::ShaderModuleDescriptor {
                 label: Some("ui paint"),
-                source: wgpu::ShaderSource::Wgsl(source().into()),
+                source: wgpu::ShaderSource::Wgsl(source_with(vertex_storage).into()),
             },
         );
         // Entries of the pipeline cache (gpu/deferred.rs), asked for now.
@@ -963,6 +1010,11 @@ impl PaintRenderer {
                 },
             ),
             preblend: false,
+            vertex_storage,
+            last_uniform: None,
+            prev_gpu: Vec::new(),
+            glyph_row_scratch: Vec::new(),
+            layer_uniforms: Vec::new(),
             quads: DataTexture::new(
                 device,
                 "ui paint quads",
@@ -1132,7 +1184,10 @@ impl PaintRenderer {
             0.0,
             0.0,
         ];
-        og_gpu::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::cast_slice(&u));
+        if self.last_uniform != Some(u) {
+            self.last_uniform = Some(u);
+            og_gpu::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::cast_slice(&u));
+        }
         self.scale = scale;
         self.screen_size = (width, height);
         if !self.preblend {
@@ -1172,25 +1227,13 @@ impl PaintRenderer {
             }
         }
         let mut grew = self.group.is_none();
-        grew |= self.quads.grow_and_write(
-            device,
-            queue,
-            "ui paint quads",
-            bytemuck::cast_slice(&self.gpu),
-        );
-        grew |= write(
-            device,
-            queue,
-            &mut self.quads_fs,
-            "ui paint quads fs",
-            &self.gpu,
-        );
+        grew |= self.write_quads(device, queue);
         grew |= self.write_tables(device, queue, paint);
         if grew {
             self.group = Some(self.group0(device, &self.uniform));
             self.fx.get_mut().bloom.invalidate_group0();
         }
-        self.upload_layers(device, queue, scale);
+        self.upload_layers(device, queue, scale, grew);
         self.targets.truncate(self.layers.len());
         // A filter group keeps its drawn result when it is drawn from what
         // the last one was: the same layer and filter, the same instances
@@ -1598,9 +1641,14 @@ impl PaintRenderer {
         let texel = std::mem::size_of::<PaintGpu>();
         for r in &dirty {
             let rows = &self.gpu[r.start as usize..r.end as usize];
+            if r.end as usize <= self.prev_gpu.len() {
+                self.prev_gpu[r.start as usize..r.end as usize].copy_from_slice(rows);
+            }
             let bytes: &[u8] = bytemuck::cast_slice(rows);
-            self.quads
-                .write(queue, r.start * (texel / 16) as u32, bytes);
+            if !self.vertex_storage {
+                self.quads
+                    .write(queue, r.start * (texel / 16) as u32, bytes);
+            }
             og_gpu::traffic::write_buffer(
                 queue,
                 &self.quads_fs,
@@ -1611,9 +1659,80 @@ impl PaintRenderer {
         if self.write_tables(device, queue, paint) {
             self.group = Some(self.group0(device, &self.uniform));
             self.fx.get_mut().bloom.invalidate_group0();
-            self.upload_layers(device, queue, self.scale);
+            self.upload_layers(device, queue, self.scale, true);
         }
         true
+    }
+
+    /// Uploads `self.gpu` to `quads_fs` (and fallback `quads` when `!vertex_storage`),
+    /// coalescing dirty ranges against `prev_gpu` when backing buffers do not grow.
+    fn write_quads(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
+        let bytes: &[u8] = bytemuck::cast_slice(&self.gpu);
+        let mut grew = false;
+        let need_fs = bytes.len() as u64 > self.quads_fs.size();
+        if need_fs {
+            self.quads_fs = buffer(
+                device,
+                "ui paint quads fs",
+                (bytes.len() as u64).next_power_of_two(),
+            );
+            grew = true;
+        }
+        if !self.vertex_storage {
+            if self.group.is_none() || need_fs || self.prev_gpu.is_empty() {
+                grew |= self
+                    .quads
+                    .grow_and_write(device, queue, "ui paint quads", bytes);
+            } else {
+                // Grow DataTexture if needed; if it grows, its entire contents were written.
+                let tex_grew = self
+                    .quads
+                    .grow_and_write(device, queue, "ui paint quads", bytes);
+                grew |= tex_grew;
+            }
+        }
+        if grew || self.group.is_none() || self.prev_gpu.is_empty() {
+            if !bytes.is_empty() {
+                og_gpu::traffic::write_buffer(queue, &self.quads_fs, 0, bytes);
+            }
+            self.prev_gpu.clone_from(&self.gpu);
+            return grew;
+        }
+        // Coalesce dirty ranges (merging tiny gaps <= 4 quads) so a single
+        // label edit uploads only the changed quads instead of the full arena.
+        const MERGE_GAP: usize = 4;
+        let stride = std::mem::size_of::<PaintGpu>();
+        let n = self.gpu.len();
+        let prev_n = self.prev_gpu.len();
+        let mut i = 0;
+        while i < n {
+            let changed = i >= prev_n || self.gpu[i] != self.prev_gpu[i];
+            if !changed {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            let mut end = i + 1;
+            let mut gap = 0;
+            i += 1;
+            while i < n {
+                let c = i >= prev_n || self.gpu[i] != self.prev_gpu[i];
+                if c {
+                    end = i + 1;
+                    gap = 0;
+                } else {
+                    gap += 1;
+                    if gap > MERGE_GAP {
+                        break;
+                    }
+                }
+                i += 1;
+            }
+            let slice: &[u8] = bytemuck::cast_slice(&self.gpu[start..end]);
+            og_gpu::traffic::write_buffer(queue, &self.quads_fs, (start * stride) as u64, slice);
+        }
+        self.prev_gpu.clone_from(&self.gpu);
+        false
     }
 
     /// Group 0 of a pass whose frame uniform is `uniform`.
@@ -1638,7 +1757,13 @@ impl PaintRenderer {
     /// Each filter group's layer target (kept while its size holds), and
     /// the frame its pass draws in: the layer's size and its top left on
     /// the output, device px.
-    fn upload_layers(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scale: f32) {
+    fn upload_layers(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        scale: f32,
+        grew: bool,
+    ) {
         if self.layers.is_empty() {
             return;
         }
@@ -1650,11 +1775,16 @@ impl PaintRenderer {
         self.fx.borrow().filters.warm();
         let n = self.layers.len();
         self.targets.resize_with(n.max(self.targets.len()), || None);
-        self.layer_groups.clear();
+        if grew {
+            self.layer_groups.clear();
+        }
+        self.layer_groups.resize_with(n, || None);
+        self.layer_uniforms
+            .resize_with(n.max(self.layer_uniforms.len()), || None);
         for k in 0..n {
             let l = &self.layers[k];
             if l.backdrop {
-                self.layer_groups.push(None);
+                self.layer_groups[k] = None;
                 continue;
             }
             // At its level: its rect's size and top left, and the scale,
@@ -1701,9 +1831,13 @@ impl PaintRenderer {
                 0.0,
                 0.0,
             ];
-            og_gpu::traffic::write_buffer(queue, &self.frames[k], 0, bytemuck::cast_slice(&u));
-            self.layer_groups
-                .push(Some(self.group0(device, &self.frames[k])));
+            if self.layer_uniforms[k] != Some(u) {
+                self.layer_uniforms[k] = Some(u);
+                og_gpu::traffic::write_buffer(queue, &self.frames[k], 0, bytemuck::cast_slice(&u));
+            }
+            if self.layer_groups[k].is_none() {
+                self.layer_groups[k] = Some(self.group0(device, &self.frames[k]));
+            }
         }
     }
 
@@ -1793,13 +1927,13 @@ impl PaintRenderer {
                     // page is other plots', and a web queue copies every
                     // byte it is given.
                     let row = (PLOT * bytes) as usize;
-                    let rows: Vec<u8> = (0..PLOT)
-                        .flat_map(|r| {
-                            let first = (((y + r) * side + x) * bytes) as usize;
-                            &page.pixels[first..first + row]
-                        })
-                        .copied()
-                        .collect();
+                    self.glyph_row_scratch.clear();
+                    self.glyph_row_scratch.reserve(row * PLOT as usize);
+                    for r in 0..PLOT {
+                        let first = (((y + r) * side + x) * bytes) as usize;
+                        self.glyph_row_scratch
+                            .extend_from_slice(&page.pixels[first..first + row]);
+                    }
                     og_gpu::traffic::write_texture(
                         queue,
                         wgpu::TexelCopyTextureInfo {
@@ -1808,7 +1942,7 @@ impl PaintRenderer {
                             origin: wgpu::Origin3d { x, y, z: 0 },
                             aspect: wgpu::TextureAspect::All,
                         },
-                        &rows,
+                        &self.glyph_row_scratch,
                         wgpu::TexelCopyBufferLayout {
                             offset: 0,
                             bytes_per_row: Some(PLOT * bytes),

@@ -104,17 +104,21 @@ struct PaintOut {
   @location(4) at: vec2<f32>,
 };
 
+fn vs_quad_rect(ii: u32) -> vec4<f32> { return bitcast<vec4<f32>>(textureLoad(quads, data_at(ii * 9u), 0)); }
+fn vs_quad_uv(ii: u32) -> vec4<f32> { return bitcast<vec4<f32>>(textureLoad(quads, data_at(ii * 9u + 3u), 0)); }
+fn vs_quad_p(ii: u32) -> vec4<f32> { return bitcast<vec4<f32>>(textureLoad(quads, data_at(ii * 9u + 5u), 0)); }
+fn vs_quad_k(ii: u32) -> vec4<u32> { return textureLoad(quads, data_at(ii * 9u + 6u), 0); }
+
 @vertex
 fn vs_paint(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PaintOut {
   var corners = array<vec2<f32>, 6>(
     vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
     vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0));
-  // Load only the texels the vertex stage needs (3 for most quads, 4 for
-  // outer shadows) instead of all 9 texels of PaintGpu.
-  let base = ii * 9u;
-  let rect = bitcast<vec4<f32>>(textureLoad(quads, data_at(base), 0));
-  let uv = bitcast<vec4<f32>>(textureLoad(quads, data_at(base + 3u), 0));
-  let k = textureLoad(quads, data_at(base + 6u), 0);
+  // Load only the fields the vertex stage needs (3 for most quads, 4 for
+  // outer shadows / MSDF glyphs) instead of all 9 rows of PaintGpu.
+  let rect = vs_quad_rect(ii);
+  let uv = vs_quad_uv(ii);
+  let k = vs_quad_k(ii);
   let c = corners[vi];
   var m = vec4<f32>(1.0, 0.0, 0.0, 1.0);
   var t_row = vec4<f32>(0.0);
@@ -136,12 +140,12 @@ fn vs_paint(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     lo = -half;
     hi = half;
   } else if (k.x == 9u && k.y == 2u) {
-    let p = bitcast<vec4<f32>>(textureLoad(quads, data_at(base + 5u), 0));
+    let p = vs_quad_p(ii);
     let pad = max(p.w, 0.0);
     lo = -half - vec2<f32>(pad);
     hi = half + vec2<f32>(pad);
   } else if (k.x == 5u) {
-    let p = bitcast<vec4<f32>>(textureLoad(quads, data_at(base + 5u), 0));
+    let p = vs_quad_p(ii);
     let reach = max(half + vec2<f32>(p.w + 1.5 * p.z + px), vec2<f32>(0.0));
     lo = p.xy - reach;
     hi = p.xy + reach;

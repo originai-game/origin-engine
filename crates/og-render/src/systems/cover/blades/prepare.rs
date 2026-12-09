@@ -215,24 +215,8 @@ impl GrassRenderer {
             ]);
             let view_of =
                 |m: Option<crate::TextureHandle>| m.and_then(textures).unwrap_or(&self.white);
-            let maps = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("grass maps"),
-                layout: &self.maps_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(view_of(g.density_map)),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(view_of(g.height_map)),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&self.map_sampler),
-                    },
-                ],
-            });
+            let density_view = view_of(g.density_map).clone();
+            let height_view = view_of(g.height_map).clone();
             // Without the weather on surfaces no snow lies on it.
             let snow = if self
                 .off
@@ -510,6 +494,29 @@ impl GrassRenderer {
             w(&cache.args_uniform, bytemuck::bytes_of(&args));
             w(&cache.records, bytemuck::cast_slice(&records));
             w(&cache.draws_in, bytemuck::cast_slice(&draws_in));
+            let maps = self.fields[slot]
+                .maps_cache
+                .get_or_insert_with((density_view.clone(), height_view.clone()), || {
+                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("grass maps"),
+                        layout: &self.maps_layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&density_view),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(&height_view),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::Sampler(&self.map_sampler),
+                            },
+                        ],
+                    })
+                })
+                .clone();
             frame.fields.push(GrassField {
                 slot,
                 maps,

@@ -14,7 +14,9 @@ impl Renderer {
         scene: &RenderScene,
         crowd_clips: &[bool],
     ) -> Result<SkinnedFrame, RenderError> {
-        let mut offsets = Vec::with_capacity(scene.objects.joint_palettes.len());
+        let mut offsets = std::mem::take(&mut self.instances.skinned_scratch.offsets);
+        offsets.clear();
+        offsets.reserve(scene.objects.joint_palettes.len());
         let mut matrices = Vec::new();
         let mut garments = Vec::new();
         for p in &scene.objects.joint_palettes {
@@ -22,6 +24,7 @@ impl Renderer {
             matrices.extend(p.matrices.iter().map(|m| m.to_cols_array_2d()));
         }
         if matrices.len() > MAX_JOINTS {
+            self.instances.skinned_scratch.offsets = offsets;
             return Err(RenderError::InvalidData(format!(
                 "{} joints in the frame's palettes (at most {MAX_JOINTS})",
                 matrices.len()
@@ -30,11 +33,13 @@ impl Renderer {
         for (i, s) in scene.objects.skinned_instances.iter().enumerate() {
             let mesh = s.mesh.index();
             if mesh >= self.cache.meshes.len() || self.cache.skins[mesh].is_none() {
+                self.instances.skinned_scratch.offsets = offsets;
                 return Err(RenderError::InvalidHandle(format!(
                     "skinned instance {i}: mesh {mesh} has neither a skin nor morph targets"
                 )));
             }
             if s.material.index() >= self.cache.materials.len() {
+                self.instances.skinned_scratch.offsets = offsets;
                 return Err(RenderError::InvalidHandle(format!(
                     "skinned instance {i}: material {}",
                     s.material.index()
@@ -49,6 +54,7 @@ impl Renderer {
                                 && c.frame_count() >= 2
                         });
                         if !ok {
+                            self.instances.skinned_scratch.offsets = offsets;
                             return Err(RenderError::InvalidData(format!(
                                 "skinned instance {i}: baked clip {c} of {} (a clip holds whole frames, at least two)",
                                 scene.objects.baked_clips.len()
@@ -56,16 +62,18 @@ impl Renderer {
                         }
                     }
                     if s.deformed.is_some() {
+                        self.instances.skinned_scratch.offsets = offsets;
                         return Err(RenderError::InvalidData(format!(
                             "skinned instance {i}: a baked clip and deformed vertices"
                         )));
                     }
                 }
                 None if s.palette as usize >= offsets.len() => {
+                    let count = offsets.len();
+                    self.instances.skinned_scratch.offsets = offsets;
                     return Err(RenderError::InvalidHandle(format!(
-                        "skinned instance {i}: palette {} of {}",
+                        "skinned instance {i}: palette {} of {count}",
                         s.palette,
-                        offsets.len()
                     )));
                 }
                 None => {}
@@ -74,7 +82,9 @@ impl Renderer {
         // The clips the skinned instances and the crowds play, now or the
         // frame before (marked, not inserted one by one); the crowds'
         // members were read once, by their tables.
-        let mut marked = crowd_clips.to_vec();
+        let mut marked = std::mem::take(&mut self.instances.skinned_scratch.marked);
+        marked.clear();
+        marked.extend_from_slice(crowd_clips);
         marked.resize(scene.objects.baked_clips.len(), false);
         let mark = |b: &skin::BakedPose| {
             for c in [b.clip, b.previous_clip] {
@@ -106,11 +116,13 @@ impl Renderer {
             .filter(|(_, m)| **m)
             .map(|(i, _)| i as u32)
             .collect();
+        self.instances.skinned_scratch.marked = marked;
         let baked_joints: usize = used
             .iter()
             .map(|&i| scene.objects.baked_clips[i as usize].frames.len())
             .sum();
         if baked_joints + matrices.len() > MAX_JOINTS {
+            self.instances.skinned_scratch.offsets = offsets;
             return Err(RenderError::InvalidData(format!(
                 "{} joints in the frame's palettes and bakes (at most {MAX_JOINTS})",
                 baked_joints + matrices.len()
@@ -122,7 +134,9 @@ impl Renderer {
             &scene.objects.baked_clips,
             &used,
         );
-        let mut order: Vec<usize> = (0..scene.objects.skinned_instances.len()).collect();
+        let mut order = std::mem::take(&mut self.instances.skinned_scratch.order);
+        order.clear();
+        order.extend(0..scene.objects.skinned_instances.len());
         // A (mesh, material)'s casters first, its non-casters a batch of
         // their own (left out of the shadow passes).
         og_core::sort::sort_by_key(&mut order, |&i| {
@@ -140,9 +154,11 @@ impl Renderer {
         let mut data = Vec::with_capacity(order.len());
         let mut boxes = Vec::with_capacity(order.len());
         let mut origins = Vec::with_capacity(order.len());
-        // Each (mesh, baked clip)'s box over every frame, once a frame.
-        let mut clip_boxes: std::collections::HashMap<(usize, u32), Option<(Vec3, Vec3)>> =
-            Default::default();
+        // Persistent `(mesh, mesh_rev, baked_clip, clip_hash)` bounding-box cache
+        // across frames so `skin::clip_box` is never recomputed on unchanged clips.
+        if self.instances.skinned_clip_boxes.len() > 2048 {
+            self.instances.skinned_clip_boxes.clear();
+        }
         let mut pre_skin: Vec<crate::mesh::pre_skin::PreSkinJob> = Vec::new();
         let mut pre_skin_cache: std::collections::HashMap<(usize, u32, u32, [u32; 16]), usize> =
             Default::default();
@@ -189,9 +205,19 @@ impl Renderer {
                 .get(mesh)
                 .map_or(&[][..], Vec::as_slice);
             let clip = s.baked.and_then(|b| {
-                *clip_boxes.entry((mesh, b.clip)).or_insert_with(|| {
-                    skin::clip_box(joints, &scene.objects.baked_clips[b.clip as usize])
-                })
+                let key = (
+                    mesh,
+                    self.cache.meshes[mesh].revision,
+                    b.clip,
+                    self.instances.palette.baked_hash(b.clip),
+                );
+                *self
+                    .instances
+                    .skinned_clip_boxes
+                    .entry(key)
+                    .or_insert_with(|| {
+                        skin::clip_box(joints, &scene.objects.baked_clips[b.clip as usize])
+                    })
             });
             let morphing = targets > 0
                 && s.morph_weights[..targets as usize]
@@ -270,6 +296,8 @@ impl Renderer {
             let preskinned_at = 0.0;
             if let Some(d) = s.deformed {
                 let Some(now) = scene.objects.deformed_vertices.get(d as usize) else {
+                    self.instances.skinned_scratch.offsets = offsets;
+                    self.instances.skinned_scratch.order = order;
                     return Err(RenderError::InvalidData(format!(
                         "skinned instance {i}: deformed vertices {d} of {}",
                         scene.objects.deformed_vertices.len()
@@ -277,6 +305,8 @@ impl Renderer {
                 };
                 let n = scene.mesh(s.mesh).map_or(0, |m| m.vertices.len());
                 if now.vertex_count() != n || (now.garment.is_none() && now.normals.len() != n) {
+                    self.instances.skinned_scratch.offsets = offsets;
+                    self.instances.skinned_scratch.order = order;
                     return Err(RenderError::InvalidData(format!(
                         "skinned instance {i}: {} deformed positions and {} normals for a mesh of {n} vertices",
                         now.positions.len(),
@@ -393,6 +423,8 @@ impl Renderer {
         for (data_idx, job_idx) in pending_pre_skin_refs {
             data[data_idx].morph0[2] = (pre_skin_slots[job_idx] + 1) as f32;
         }
+        self.instances.skinned_scratch.offsets = offsets;
+        self.instances.skinned_scratch.order = order;
         if total_slots + baked_joints > MAX_JOINTS {
             return Err(RenderError::InvalidData(format!(
                 "{} joints, blendshape weight and deformed vertex slots in the frame's palette (at most {MAX_JOINTS})",

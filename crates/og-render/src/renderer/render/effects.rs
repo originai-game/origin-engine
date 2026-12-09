@@ -77,11 +77,34 @@ impl Renderer {
         }: DecideEffectsInputs<'_>,
     ) -> FrameEffects {
         let post_fx = &scene.look.post;
+        let fluids_3d = scene
+            .world
+            .fluids_3d
+            .iter()
+            .any(|f| !f.particles.is_empty() || f.visual.is_some());
+        // Screen-space 3D passes (AO, GI, contact shadows, outlines, DoF, SSR)
+        // read the depth/normal prepass; skip them on pure 2D / UI-only scenes
+        // where no 3D geometry exists so they never force a 4-MRT prepass or
+        // allocate fullscreen contact mask buffers.
+        let has_3d_geometry = !batches.is_empty()
+            || !skinned_batches.is_empty()
+            || !scene.world.terrains.is_empty()
+            || !scene.world.terrain_stamps.is_empty()
+            || !scene.world.scatters.is_empty()
+            || !scene.world.grass.is_empty()
+            || !scene.objects.crowds.is_empty()
+            || !scene.objects.impostors.is_empty()
+            || !scene.objects.debris.is_empty()
+            || !scene_water.is_empty()
+            || fluids_3d;
         // The quality's resolution, where it sets one, over the scene's.
         let ao = post_fx
             .ao
             .filter(|a| {
-                scene.frame.quality.ambient_occlusion && a.intensity > 0.0 && a.radius > 0.0
+                has_3d_geometry
+                    && scene.frame.quality.ambient_occlusion
+                    && a.intensity > 0.0
+                    && a.radius > 0.0
             })
             .map(|a| AmbientOcclusion {
                 resolution: scene.frame.quality.ao_resolution.unwrap_or(a.resolution),
@@ -94,7 +117,8 @@ impl Renderer {
         let gi = post_fx
             .gi
             .filter(|g| {
-                scene.frame.quality.global_illumination
+                has_3d_geometry
+                    && scene.frame.quality.global_illumination
                     && scene.frame.quality.ssgi
                     && g.intensity > 0.0
                     && self.runs(FramePass::GiDenoise)
@@ -120,7 +144,8 @@ impl Renderer {
         // use their own array layer, so GI never displaces the shadows.
         // The sun takes them too (lights_stage.rs).
         let sun = &scene.lighting.light;
-        let contact = self.runs(FramePass::Contact)
+        let contact = has_3d_geometry
+            && self.runs(FramePass::Contact)
             && scene.frame.quality.contact_shadows
             && ((sun.cast_shadows && sun.intensity > 0.0)
                 || scene
@@ -143,12 +168,13 @@ impl Renderer {
             && !self.info.without.contains(LitFeatures::GI);
         // The style's outline also lines what no batch draws: the terrain
         // and scattered copies (lighting.wgsl outline_bytes).
-        let outline = post_fx.outline.is_some()
-            || scene.look.stylise.material.outline_width > 0.0
-            || batches
-                .iter()
-                .chain(skinned_batches)
-                .any(|b| !b.transparent && self.cache.materials[b.material].outline);
+        let outline = has_3d_geometry
+            && (post_fx.outline.is_some()
+                || scene.look.stylise.material.outline_width > 0.0
+                || batches
+                    .iter()
+                    .chain(skinned_batches)
+                    .any(|b| !b.transparent && self.cache.materials[b.material].outline));
         // The widest line, for the jump flood's reach (post::jfa_first): the
         // post outline's, the style's and each drawn material's, a styled
         // line grown up to its near cap (lighting.wgsl style_line_width).
@@ -164,10 +190,14 @@ impl Renderer {
             .filter(|b| !b.transparent)
             .map(|b| self.cache.materials[b.material].outline_width)
             .fold(style.outline_width.clamp(0.0, 31.0), f32::max);
-        let outline_widest = (material_widest * grow)
-            .max(post_fx.outline.map_or(0.0, |o| o.width.max(0.0)))
-            .min(31.875);
-        let dof = post_fx.depth_of_field;
+        let outline_widest = if outline {
+            (material_widest * grow)
+                .max(post_fx.outline.map_or(0.0, |o| o.width.max(0.0)))
+                .min(31.875)
+        } else {
+            0.0
+        };
+        let dof = post_fx.depth_of_field.filter(|_| has_3d_geometry);
         let motion_blur = post_fx.motion_blur;
         let screen_blur = post_fx.screen_blur.filter(|b| b.strength != 0.0);
         // Lens flare (post/flare.rs), after bloom. The sun's and the
@@ -175,11 +205,6 @@ impl Renderer {
         // prepass depth for their occlusion.
         let lens_flare = post_fx.lens_flare.filter(|f| f.intensity > 0.0);
         let flare_sources_on = !cam.orthographic && lens_flare.is_some();
-        let fluids_3d = scene
-            .world
-            .fluids_3d
-            .iter()
-            .any(|f| !f.particles.is_empty() || f.visual.is_some());
         let depth_bands = scene.look.stylise.depth_bands.filter(|b| b.count >= 2);
         let fog_of_war = scene.look.fog_of_war.as_ref().filter(|f| f.drawn());
         // On the ground it reads each pixel's surface from the prepass.
@@ -191,7 +216,7 @@ impl Renderer {
         let ink_depth = scene.look.stylise.depth_edges();
         // Screen-space reflections, traced through the prepass before the
         // main pass (ssr.rs).
-        let ssr = self.frame_ssr(scene);
+        let ssr = self.frame_ssr(scene).filter(|_| has_3d_geometry);
         // Custom post passes (post_custom.rs) that compiled; they read the
         // prepass's depth and normals.
         let custom_posts = self.custom_posts.prepare(&self.device, scene);

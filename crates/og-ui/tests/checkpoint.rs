@@ -747,8 +747,20 @@ fn flying_node_leaves_its_anchor_for_a_named_node_and_arrives_once() {
             _ => None,
         });
         tree.present(&mut fonts, &mut atlas, &icons);
-        let r = tree.drawn.quads[1].rect;
-        ([r[0] + r[2] / 2.0, r[1] + r[3] / 2.0], tree.take_events())
+        let q = tree.drawn.quads[1];
+        let r = q.rect;
+        let (cx, cy) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        let pos = if q.xf != 0 {
+            let m = tree.drawn.transforms[q.xf as usize];
+            let w = m[6] * cx + m[7] * cy + 1.0;
+            [
+                (m[0] * cx + m[2] * cy + m[4]) / w,
+                (m[1] * cx + m[3] * cy + m[5]) / w,
+            ]
+        } else {
+            [cx, cy]
+        };
+        (pos, tree.take_events())
     };
     let arrivals = |events: &[og_api::wire::UiFiredEvent]| {
         events

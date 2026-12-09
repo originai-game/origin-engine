@@ -62,4 +62,46 @@ impl crate::Renderer {
     ) -> wgpu::BindGroup {
         crate::volumetric::bind_at(&self.device, label, layout, &self.frame_entries(parts))
     }
+
+    /// Cached variant of [`Self::frame_group`] backed by `self.lights.frame_groups`,
+    /// avoiding per-frame `BindGroup` churn for views and live-sky cubemap faces.
+    pub(crate) fn cached_frame_group(
+        &self,
+        label: &str,
+        layout: &wgpu::BindGroupLayout,
+        parts: FrameGroupParts<'_>,
+    ) -> wgpu::BindGroup {
+        let Some((_, frame_bind_group, _, _)) = self.lights.environment.as_ref() else {
+            return self.frame_group(label, layout, parts);
+        };
+        let wgpu::BindingResource::Buffer(at) = &parts.uniform else {
+            return self.frame_group(label, layout, parts);
+        };
+        let key = (
+            frame_bind_group.clone(),
+            layout.clone(),
+            (at.buffer.clone(), at.offset),
+            [
+                &self.lights.reflections.view,
+                &self.lights.field.moments.view,
+                parts.ssr,
+                &self.sky.cloud_shadow.view,
+                &self.shadows.atlas.array_view,
+                &self.shadows.cookies.view,
+            ]
+            .map(Clone::clone),
+            [
+                parts.lights,
+                &self.lights.field.buffer,
+                &self.lights.caustic_grid,
+            ]
+            .map(Clone::clone),
+            None,
+        );
+        self.lights
+            .frame_groups
+            .borrow_mut()
+            .get_or_insert_with(key, || self.frame_group(label, layout, parts))
+            .clone()
+    }
 }

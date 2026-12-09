@@ -40,10 +40,20 @@ pub(super) struct FillJob {
 /// Bytes between two bodies' blocks in the uniform buffer.
 const STRIDE: u64 = std::mem::size_of::<FillGpu>().next_multiple_of(256) as u64;
 
+type FillBindKey = (
+    wgpu::Buffer,
+    u64,
+    wgpu::TextureView,
+    wgpu::TextureView,
+    wgpu::TextureView,
+);
+
 pub(super) struct FillPass {
     pipeline: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
     uniform: Option<(wgpu::Buffer, usize)>,
+    caches: Vec<crate::gpu::bind_cache::SingleBindCache<FillBindKey>>,
+    scratch: Vec<u8>,
 }
 
 impl FillPass {
@@ -124,6 +134,8 @@ impl FillPass {
             pipeline,
             layout,
             uniform: None,
+            caches: Vec::new(),
+            scratch: Vec::new(),
         }
     }
 
@@ -153,36 +165,55 @@ impl FillPass {
             self.uniform = Some((buffer, n));
         }
         let (buffer, _) = self.uniform.as_ref().expect("made above");
-        let mut data = vec![0u8; STRIDE as usize * bodies.len()];
+        let need_bytes = STRIDE as usize * bodies.len();
+        self.scratch.resize(need_bytes, 0);
         for (i, b) in bodies.iter().enumerate() {
             let o = i * STRIDE as usize;
-            data[o..o + std::mem::size_of::<FillGpu>()]
+            self.scratch[o..o + std::mem::size_of::<FillGpu>()]
                 .copy_from_slice(bytemuck::bytes_of(&b.block));
         }
-        crate::traffic::write_buffer(queue, buffer, 0, &data);
+        crate::traffic::write_buffer(queue, buffer, 0, &self.scratch[..need_bytes]);
+        if self.caches.len() < bodies.len() {
+            self.caches.resize_with(bodies.len(), Default::default);
+        }
+        let layout = &self.layout;
         bodies
             .iter()
             .enumerate()
             .map(|(i, b)| {
-                let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("water clip fill"),
-                    layout: &self.layout,
-                    entries: &[
-                        entry(
-                            0,
-                            wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                buffer,
-                                offset: i as u64 * STRIDE,
-                                size: wgpu::BufferSize::new(std::mem::size_of::<FillGpu>() as u64),
-                            }),
-                        ),
-                        entry(1, wgpu::BindingResource::TextureView(b.field)),
-                        entry(2, wgpu::BindingResource::Sampler(sampler)),
-                        entry(3, wgpu::BindingResource::TextureView(b.seabed)),
-                        entry(4, wgpu::BindingResource::TextureView(b.grid)),
-                    ],
-                });
+                let offset = i as u64 * STRIDE;
+                let key: FillBindKey = (
+                    buffer.clone(),
+                    offset,
+                    b.field.clone(),
+                    b.seabed.clone(),
+                    b.grid.clone(),
+                );
+                let group = self.caches[i]
+                    .get_or_insert_with(key, || {
+                        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+                        device.create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("water clip fill"),
+                            layout,
+                            entries: &[
+                                entry(
+                                    0,
+                                    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                        buffer,
+                                        offset,
+                                        size: wgpu::BufferSize::new(
+                                            std::mem::size_of::<FillGpu>() as u64
+                                        ),
+                                    }),
+                                ),
+                                entry(1, wgpu::BindingResource::TextureView(b.field)),
+                                entry(2, wgpu::BindingResource::Sampler(sampler)),
+                                entry(3, wgpu::BindingResource::TextureView(b.seabed)),
+                                entry(4, wgpu::BindingResource::TextureView(b.grid)),
+                            ],
+                        })
+                    })
+                    .clone();
                 FillJob {
                     group,
                     levels: b.levels.clone(),

@@ -545,6 +545,7 @@ impl Vec4Array {
 struct BakeCache {
     clips: Vec<(u32, BakedClip)>,
     offsets: std::collections::BTreeMap<u32, usize>,
+    hashes: std::collections::BTreeMap<u32, u64>,
     len: usize,
 }
 
@@ -565,10 +566,15 @@ impl BakeCache {
         }
         self.clips.clear();
         self.offsets.clear();
+        self.hashes.clear();
         let mut matrices = Vec::new();
         for &id in used {
             let clip = &clips[id as usize];
             self.offsets.insert(id, matrices.len());
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            std::hash::Hash::hash(&clip.joints, &mut hasher);
+            std::hash::Hash::hash(bytemuck::cast_slice::<_, u8>(&clip.frames), &mut hasher);
+            self.hashes.insert(id, std::hash::Hasher::finish(&hasher));
             // Pack affine 4x4 joint matrices as 3 transposed rows (48 B vs 64 B),
             // cutting baked clip VRAM and crowd vertex texture loads by 25%.
             matrices.extend(clip.frames.iter().map(|m| {
@@ -644,6 +650,11 @@ impl GpuPalette {
 
     pub fn baked_offset(&self, clip: u32) -> usize {
         self.bakes.offsets[&clip]
+    }
+
+    /// Cached content hash for baked `clip` (computed only when active bakes change).
+    pub fn baked_hash(&self, clip: u32) -> u64 {
+        self.bakes.hashes.get(&clip).copied().unwrap_or(0)
     }
 
     pub fn baked_len(&self) -> usize {

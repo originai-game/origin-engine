@@ -146,9 +146,14 @@ impl Tree {
             }
             shown.slot = if placed.group { 0 } else { placed.outer };
             self.shown[e] = shown;
-            let plane = el.anchored().and_then(|a| a.plane);
+            let anchor_base = el.anchored().map(|a| {
+                a.plane
+                    .map_or([1.0, 0.0, 0.0, 1.0, a.at[0], a.at[1], 0.0, 0.0], |pl| {
+                        pl.homography
+                    })
+            });
             let t = self.own_transform(e as u32, s);
-            let has_own = !t.is_identity() || el.has_direct_xf || plane.is_some();
+            let has_own = !t.is_identity() || el.has_direct_xf || anchor_base.is_some();
             if has_own != placed.own {
                 return false;
             }
@@ -159,7 +164,7 @@ impl Tree {
                     true => 0,
                     false => self.xfs[el.arena_parent as usize] as usize,
                 };
-                let base = plane.map_or(transforms[parent], |pl| pl.homography);
+                let base = anchor_base.unwrap_or(transforms[parent]);
                 transforms[xf] = compose(&base, &t, placed.rect, scale, placed.persp);
             }
             // What its transform's move reaches: unless it was a move and
@@ -168,7 +173,9 @@ impl Tree {
                 continue;
             }
             if placed.fixed
-                || (!el.has_direct_xf && moves(&transforms[xf]) != placed.shift)
+                || (!el.has_direct_xf
+                    && anchor_base.is_none()
+                    && moves(&transforms[xf]) != placed.shift)
                 || (placed.culls && outside(placed.area, transforms, xf as u32, placed.clip))
                     != placed.culled
             {

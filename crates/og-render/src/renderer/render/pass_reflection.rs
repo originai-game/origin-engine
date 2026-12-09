@@ -372,36 +372,49 @@ impl Pass for ReflectionPass {
             grass_frame,
         }: ReflectionBindIn<'f>,
     ) -> Option<ReflectionPlan<'f>> {
-        // The planar reflection's effect group: its decals, no AO.
+        // The planar reflection's effect group: its decals, no AO, cached per mirror slot.
+        let atlas_view = r.decal_atlas_view();
+        let decal_gen = r.lights.decal_buffers.generation;
         frame.fx_group = (0..reflections.len())
             .map(|k| {
-                let atlas_view = r.decal_atlas_view();
-                fx::fx_group(
-                    &r.device,
-                    "fx (planar reflection)",
-                    &r.fx_layout,
-                    &[
-                        r.reflections.reflection_fx_buffer[k].as_entire_binding(),
-                        wgpu::BindingResource::TextureView(&r.post.white_ao),
-                        wgpu::BindingResource::TextureView(atlas_view),
-                        wgpu::BindingResource::Sampler(&r.trilinear_sampler),
-                        // Not the reflection itself: this pass draws it.
-                        wgpu::BindingResource::TextureView(&r.post.white),
-                    ][..if r.planar_slot() { 5 } else { 4 }],
-                    &r.lights.decal_buffers,
-                )
+                r.reflections.reflection_fx_caches[k]
+                    .borrow_mut()
+                    .get_or_insert_with((atlas_view.clone(), decal_gen), || {
+                        fx::fx_group(
+                            &r.device,
+                            "fx (planar reflection)",
+                            &r.fx_layout,
+                            &[
+                                r.reflections.reflection_fx_buffer[k].as_entire_binding(),
+                                wgpu::BindingResource::TextureView(&r.post.white_ao),
+                                wgpu::BindingResource::TextureView(atlas_view),
+                                wgpu::BindingResource::Sampler(&r.trilinear_sampler),
+                                // Not the reflection itself: this pass draws it.
+                                wgpu::BindingResource::TextureView(&r.post.white),
+                            ][..if r.planar_slot() { 5 } else { 4 }],
+                            &r.lights.decal_buffers,
+                        )
+                    })
+                    .clone()
             })
             .collect();
         // Each pass's effect group without the planar reflection, for its
-        // lightmapped draws (`fx_lean_group`), by the pass's own group.
+        // lightmapped draws (`fx_lean_group`), cached per mirror slot.
         frame.fx_lean = (0..reflections.len())
             .map(|k| {
-                let atlas_view = r.decal_atlas_view();
-                r.fx_lean_group(
-                    &r.reflections.reflection_fx_buffer[k],
-                    &r.post.white_ao,
-                    atlas_view,
-                )
+                r.fx_lean_layout.as_ref().map(|_| {
+                    r.reflections.reflection_fx_lean_caches[k]
+                        .borrow_mut()
+                        .get_or_insert_with((atlas_view.clone(), decal_gen), || {
+                            r.fx_lean_group(
+                                &r.reflections.reflection_fx_buffer[k],
+                                &r.post.white_ao,
+                                atlas_view,
+                            )
+                            .expect("fx_lean_layout checked")
+                        })
+                        .clone()
+                })
             })
             .collect();
         let frame = &*frame;

@@ -298,6 +298,9 @@ impl<K: Eq + Hash> Pipelines<K> {
 pub(crate) struct OitStamp {
     layout: wgpu::BindGroupLayout,
     pipeline: Deferred<wgpu::RenderPipeline>,
+    bind_cache: std::cell::RefCell<
+        crate::gpu::bind_cache::SingleBindCache<(wgpu::TextureView, wgpu::TextureView)>,
+    >,
 }
 
 /// The mark's module (shaders.rs validates it).
@@ -365,7 +368,11 @@ impl OitStamp {
                 },
             )
         });
-        OitStamp { layout, pipeline }
+        OitStamp {
+            layout,
+            pipeline,
+            bind_cache: Default::default(),
+        }
     }
 
     /// Marks the coverage and emitted light of the OIT pass's `reveal` and
@@ -381,22 +388,25 @@ impl OitStamp {
         let Some(pipeline) = self.pipeline.get() else {
             return 0;
         };
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("oit reactive"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(reveal),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(emit),
-                },
-            ],
+        let mut cache = self.bind_cache.borrow_mut();
+        let group = cache.get_or_insert_with((reveal.clone(), emit.clone()), || {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("oit reactive"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(reveal),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(emit),
+                    },
+                ],
+            })
         });
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &group, &[]);
+        pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
         1
     }

@@ -16,6 +16,7 @@ const BUILTIN_KEY: usize = usize::MAX;
 
 #[derive(Default)]
 pub(super) struct Materials {
+    group1_layout: Option<wgpu::BindGroupLayout>,
     pipelines: HashMap<usize, (UiMaterialShader, Deferred<wgpu::RenderPipeline>)>,
     builtin_pipeline: Option<Deferred<wgpu::RenderPipeline>>,
     targets: Vec<Option<Target>>,
@@ -81,11 +82,19 @@ impl Materials {
             .is_some_and(|p| p.ready().is_some())
     }
 
+    fn group1_layout(&mut self, device: &wgpu::Device) -> wgpu::BindGroupLayout {
+        self.group1_layout
+            .get_or_insert_with(|| create_group1_layout(device))
+            .clone()
+    }
+
     /// Starts compiling the built-in material pipeline in the background once.
     pub(super) fn warm_builtin(&mut self, device: &wgpu::Device) {
         if self.builtin_pipeline.is_none() {
+            let group1 = self.group1_layout(device);
             let pipeline = make_pipeline(
                 device,
+                group1,
                 "retained UI builtin material",
                 ui_builtin_module_source(),
             );
@@ -107,8 +116,10 @@ impl Materials {
             {
                 continue;
             }
+            let group1 = self.group1_layout(device);
             let pipeline = make_pipeline(
                 device,
+                group1,
                 "retained UI material",
                 ui_material_module_source(shader),
             );
@@ -181,6 +192,7 @@ impl Materials {
                 bind: None,
             });
         }
+        let group1_layout = self.group1_layout(cx.device);
         let target = self.targets[index].as_mut()?;
         let params = LayerParams {
             rect: [0.0, 0.0, css_size[0], css_size[1]],
@@ -196,7 +208,7 @@ impl Materials {
         {
             let group = cx.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("retained UI material"),
-                layout: &pipeline.get_bind_group_layout(1),
+                layout: &group1_layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
@@ -238,10 +250,45 @@ impl Materials {
     }
 }
 
+fn create_group1_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty,
+        count: None,
+    };
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("retained UI material"),
+        entries: &[
+            entry(
+                0,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
+            entry(
+                1,
+                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            ),
+            entry(
+                2,
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+            ),
+        ],
+    })
+}
+
 /// Compiles `source` into a retained material render pipeline on a background
 /// worker, sharing the host's pipeline cache.
 fn make_pipeline(
     device: &wgpu::Device,
+    group1: wgpu::BindGroupLayout,
     label: &'static str,
     source: String,
 ) -> Deferred<wgpu::RenderPipeline> {
@@ -254,37 +301,6 @@ fn make_pipeline(
                 source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
             },
         );
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty,
-            count: None,
-        };
-        let group1 = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some(label),
-            entries: &[
-                entry(
-                    0,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                ),
-                entry(
-                    1,
-                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                ),
-                entry(
-                    2,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
-            ],
-        });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some(label),
             bind_group_layouts: &[None, Some(&group1)],

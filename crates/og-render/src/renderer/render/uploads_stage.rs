@@ -50,13 +50,28 @@ impl Renderer {
         }: UploadFrameInputs<'_>,
     ) {
         if !skinned_data.is_empty() || crowd_gpu {
-            grow_and_write(
-                &self.device,
-                &self.queue,
-                &mut self.instances.skinned_buffer,
-                "skinned instances",
-                bytemuck::cast_slice(skinned_data),
-            );
+            let bytes: &[u8] = bytemuck::cast_slice(skinned_data);
+            if !bytes.is_empty() {
+                if bytes.len() as u64 > self.instances.skinned_buffer.size() {
+                    let usage = self.instances.skinned_buffer.usage();
+                    self.instances.skinned_buffer = crate::traffic::create_buffer(
+                        &self.device,
+                        &wgpu::BufferDescriptor {
+                            label: Some("skinned instances"),
+                            size: (bytes.len() as u64).next_power_of_two(),
+                            usage,
+                            mapped_at_creation: false,
+                        },
+                    );
+                    self.instances.skinned_upload.invalidate();
+                }
+                self.instances.skinned_upload.write(
+                    &self.queue,
+                    &self.instances.skinned_buffer,
+                    bytes,
+                    &[0..bytes.len()],
+                );
+            }
             let morphs_changed = std::mem::take(&mut self.cache.morphs_dirty);
             let packed_morphs: Vec<[f32; 4]> = if morphs_changed {
                 crate::renderer::assets::pack_scene_morphs(scene, self.cache.morph_data_len)
@@ -117,21 +132,16 @@ impl Renderer {
                 bytemuck::cast_slice(&u),
             );
         }
-        // The glyph atlas's pages the paint arena, the world's and the
-        // overlay's text draw from: the plots that changed.
-        {
-            let glyphs = scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());
-            self.paint.upload_glyphs(&self.device, &self.queue, &glyphs);
-        }
         // The UI materials' pipelines, as the pack adds them.
         self.paint
             .warm_materials(&self.device, &scene.ui.ui_materials);
-        // og-ui's paint arena (ui/paint.rs): uploaded when it changed.
+        // Lock the glyph atlas once per frame: `paint.upload()` already invokes
+        // `upload_glyphs()` internally, so only upload glyphs directly when the
+        // paint arena is empty (world/overlay text without UI paint).
         if !scene.ui.paint.is_empty() {
             let textures = self.cache.textures.len();
             // An image waits for its texture: a loaded one re-resolves.
             let revisions = og_core::hash::hash_words([textures as u64]);
-            // Held only here: whoever paints fills the atlas between frames.
             let glyphs = scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());
             self.paint.upload(
                 &self.device,
@@ -158,6 +168,9 @@ impl Renderer {
                     self.sprite_group(Some(t));
                 }
             }
+        } else {
+            let glyphs = scene.ui.glyphs.lock().unwrap_or_else(|e| e.into_inner());
+            self.paint.upload_glyphs(&self.device, &self.queue, &glyphs);
         }
         // The sprite shaders' light map strips and ambient
         // (`SpriteFxFrame::light`).

@@ -30,12 +30,14 @@ impl Renderer {
         }
         let transforms = std::mem::take(&mut cw.frame_cull.transforms);
         let spheres = std::mem::take(&mut prep.spheres);
+        let submission = std::mem::take(&mut prep.submission);
         let instance_uploads = self.upload_instances(UploadInstancesInputs {
             scene,
             cam: &prep.cam,
             batches: &prep.batches,
             transforms,
             spheres,
+            submission,
             origins: &cw.frame_cull.origins,
             debris_instances: &prep.debris_instances,
             sorted: cw.sorted,
@@ -54,6 +56,7 @@ impl Renderer {
             blended_list: &mut cw.blended_list,
             content: prep.sorted_content,
         });
+        self.instances.origins_scratch = std::mem::take(&mut cw.frame_cull.origins);
         stages.end("instance records");
 
         let moved = ListsMoved {

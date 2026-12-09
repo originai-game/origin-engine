@@ -36,6 +36,16 @@ pub(crate) struct ViewSlot {
     pub depth: wgpu::TextureView,
     /// For a target with a depth texture: the view's depth prepass.
     pub prepass: Option<DepthPrepass>,
+    /// Cached per-view bind groups (avoiding per-frame `create_bind_group`).
+    pub fx_cache:
+        std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<(wgpu::TextureView, u32)>>,
+    pub fx_lean_cache:
+        std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<(wgpu::TextureView, u32)>>,
+    pub line_group: std::cell::RefCell<Option<wgpu::BindGroup>>,
+    pub resolve_color_group:
+        std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<wgpu::TextureView>>,
+    pub resolve_depth_group:
+        std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<wgpu::TextureView>>,
 }
 
 /// A view's depth prepass attachments, single-sampled as the main
@@ -149,6 +159,11 @@ impl Views {
                 msaa,
                 depth,
                 prepass,
+                fx_cache: Default::default(),
+                fx_lean_cache: Default::default(),
+                line_group: Default::default(),
+                resolve_color_group: Default::default(),
+                resolve_depth_group: Default::default(),
             }
         })
     }

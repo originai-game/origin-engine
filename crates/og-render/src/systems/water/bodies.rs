@@ -11,10 +11,24 @@ use super::uniform::{BodyLook, FormGpu, MAP_NONE, MAP_RIVER, MAP_SHORE, WaterGpu
 use super::waves::BodyWaves;
 use std::sync::Arc;
 
-/// A body's slot: its uniform buffer and og.WaterSurface's heights.
+/// Key for caching a water body's bind group across frames.
+pub(super) type WaterBindKey = (
+    wgpu::TextureView,
+    wgpu::TextureView,
+    wgpu::TextureView,
+    wgpu::TextureView,
+    Option<wgpu::TextureView>,
+    Option<wgpu::TextureView>,
+    Option<wgpu::TextureView>,
+    Option<wgpu::TextureView>,
+    Option<wgpu::TextureView>,
+);
+
+/// A body's slot: its uniform buffer, og.WaterSurface's heights, and cached bind group.
 pub(super) struct Slot {
     pub uniform: wgpu::Buffer,
     pub heights: Option<(u32, wgpu::Texture, wgpu::TextureView)>,
+    pub bind_cache: crate::gpu::bind_cache::SingleBindCache<WaterBindKey>,
 }
 
 /// A body's uniform and views this frame, for its own and the probe

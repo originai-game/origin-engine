@@ -577,12 +577,28 @@ impl SortedInstances {
             })
             && self.transforms.len() == self.order.len()
             && self.spheres.len() == self.order.len();
-        // The materials left out are the same ones.
-        let skipped: Vec<u32> = (0..materials as u32)
-            .filter(|&m| skip(m as usize))
-            .collect();
-        same = same && skipped == self.skipped;
-        self.skipped = skipped;
+        // The materials left out are the same ones (compare without fresh Vec alloc).
+        let mut skipped_same = true;
+        let mut skipped_idx = 0usize;
+        for m in 0..materials as u32 {
+            if skip(m as usize) {
+                if self.skipped.get(skipped_idx) != Some(&m) {
+                    skipped_same = false;
+                    break;
+                }
+                skipped_idx += 1;
+            }
+        }
+        skipped_same &= skipped_idx == self.skipped.len();
+        if !skipped_same {
+            self.skipped.clear();
+            for m in 0..materials as u32 {
+                if skip(m as usize) {
+                    self.skipped.push(m);
+                }
+            }
+        }
+        same = same && skipped_same;
         same = same && self.seen.len() == n && self.slots.len() == n;
         let still = same && keyed && differ.is_empty();
         // An instance that mirrors as it did not sorts again.
@@ -602,7 +618,7 @@ impl SortedInstances {
             ahead: self.ahead.clone(),
             transforms: std::mem::take(&mut self.transforms),
             spheres: std::mem::take(&mut self.spheres),
-            submission: self.order.clone(),
+            submission: std::mem::take(&mut self.order),
             sphere_box: self.sphere_box,
             serial: self.serial,
             changed: (!rebuilt).then(|| std::mem::take(&mut self.changed)),
@@ -619,8 +635,14 @@ impl SortedInstances {
 
     /// Gives back what [`SortedInstances::update`] lent: `transforms` cut to
     /// the sorted instances (a frame appends culled copies after them).
-    pub fn restore(&mut self, mut transforms: Vec<GpuTransform>, spheres: Vec<(Vec3, f32)>) {
-        transforms.truncate(self.order.len());
+    pub fn restore(
+        &mut self,
+        mut transforms: Vec<GpuTransform>,
+        spheres: Vec<(Vec3, f32)>,
+        submission: Vec<u32>,
+    ) {
+        transforms.truncate(submission.len());
+        self.order = submission;
         self.transforms = transforms;
         self.spheres = spheres;
     }

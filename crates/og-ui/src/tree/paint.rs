@@ -574,15 +574,16 @@ impl Tree {
             // skin a transition or keyframes move.
             let b = self.arena.box_of(el.node);
             let (px, py, pv, pclip) = if let Some(a) = el.anchored() {
-                // Its box's top left at its placed point, over the screen (or
-                // centered at local `(0, 0)` for a 3D diegetic world panel so
-                // `W(0, 0) > 0` holds at every tilt); it shows when its target
-                // is in view and its parent shows.
+                // Local coordinates for all anchored elements: 2D anchors sit at
+                // `(0, 0)` and carry `a.at` in their `Paint::transforms` slot (so
+                // camera panning updates transforms in `retable()` without
+                // regenerating any quads); 3D diegetic world panels center at
+                // `(0, 0)` so `W(0, 0) > 0` holds at every tilt.
                 let pv = el.arena_parent == NONE || self.abs[el.arena_parent as usize].2;
                 let (ax, ay) = if a.plane.is_some() {
                     (-0.5 * b.w - b.x, -0.5 * b.h - b.y)
                 } else {
-                    (a.at[0] - b.x, a.at[1] - b.y)
+                    (-b.x, -b.y)
                 };
                 (ax, ay, pv && a.shown, screen)
             } else if el.arena_parent == NONE {
@@ -744,9 +745,17 @@ impl Tree {
                     && (t.rotate_x != 0.0 || t.rotate_y != 0.0 || t.translate_z != 0.0))
                     .then_some((r.perspective, [x + 0.5 * b.w, y + 0.5 * b.h]))
             });
-            let plane = el.anchored().and_then(|a| a.plane);
-            let xf = if let Some(pl) = plane {
-                let m = compose(&pl.homography, &t, [x, y, b.w, b.h], scale, persp);
+            let anchor_base = el.anchored().map(|a| {
+                a.plane
+                    .map_or([1.0, 0.0, 0.0, 1.0, a.at[0], a.at[1], 0.0, 0.0], |pl| {
+                        pl.homography
+                    })
+            });
+            let xf = if let Some(base) = anchor_base {
+                if self.drawn.transforms.is_empty() {
+                    self.drawn.transforms.push(og_draw::paint::IDENTITY);
+                }
+                let m = compose(&base, &t, [x, y, b.w, b.h], scale, persp);
                 self.drawn.transforms.push(m);
                 self.drawn.transforms.len() as u32 - 1
             } else {
@@ -1363,9 +1372,9 @@ impl Tree {
                 group,
                 faded: (s.opacity * el.direct_xf.opacity) < 1.0,
                 plain: s.transform.is_identity(),
-                own: !t.is_identity() || el.has_direct_xf || plane.is_some(),
+                own: !t.is_identity() || el.has_direct_xf || anchor_base.is_some(),
                 xf,
-                shift: shift.is_some() && !el.has_direct_xf && plane.is_none(),
+                shift: shift.is_some() && !el.has_direct_xf && anchor_base.is_none(),
                 rect: [x, y, b.w, b.h],
                 persp,
                 fixed: (xf != 0 && cuts) || !open.is_empty() || group_clipped || backdrop_clipped,

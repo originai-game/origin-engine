@@ -325,6 +325,15 @@ struct Gpu {
     writes: wgpu::Buffer,
     /// Bound where a target keeps no previous transforms.
     empty: wgpu::Buffer,
+    /// Cached compute bind groups per target slot `(colliders, writes, instances, previous)`.
+    bind_caches: [std::cell::RefCell<
+        crate::gpu::bind_cache::SingleBindCache<(
+            wgpu::Buffer,
+            wgpu::Buffer,
+            wgpu::Buffer,
+            wgpu::Buffer,
+        )>,
+    >; 2],
 }
 
 /// The renderer's side: the pieces' slots in the bodies buffer and the
@@ -440,6 +449,7 @@ impl DebrisLayer {
                 ),
                 empty: buffer("debris no previous", 64, wgpu::BufferUsages::STORAGE),
                 layout,
+                bind_caches: Default::default(),
             }
         })
     }
@@ -696,7 +706,15 @@ impl DebrisLayer {
                 let slot = k as u64 * SLOT;
                 let p = params(first, n);
                 crate::traffic::write_buffer(queue, &gpu.params, slot, bytemuck::bytes_of(&p));
-                let group =
+                let prev_buf = t.previous.unwrap_or(&gpu.empty);
+                let key = (
+                    gpu.colliders.clone(),
+                    gpu.writes.clone(),
+                    t.instances.clone(),
+                    prev_buf.clone(),
+                );
+                let mut cache = gpu.bind_caches[k].borrow_mut();
+                let group = cache.get_or_insert_with(key, || {
                     device.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: Some("debris"),
                         layout: &gpu.layout,
@@ -737,11 +755,12 @@ impl DebrisLayer {
                             },
                             wgpu::BindGroupEntry {
                                 binding: 7,
-                                resource: t.previous.unwrap_or(&gpu.empty).as_entire_binding(),
+                                resource: prev_buf.as_entire_binding(),
                             },
                         ],
-                    });
-                pass.set_bind_group(0, &group, &[slot as u32]);
+                    })
+                });
+                pass.set_bind_group(0, group, &[slot as u32]);
                 if k == 0 && step_needed {
                     pass.set_pipeline(&gpu.step);
                     pass.dispatch_workgroups(self.count.div_ceil(64), 1, 1);

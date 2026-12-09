@@ -137,7 +137,8 @@ pub(crate) struct CausticsPass {
     sampler: wgpu::Sampler,
     /// The frame's pass, planned ([`CausticsPass::prepare`]) and not yet
     /// recorded.
-    pending: Option<wgpu::BindGroup>,
+    cache: crate::gpu::bind_cache::SingleBindCache<(wgpu::TextureView, wgpu::Buffer)>,
+    armed: bool,
 }
 
 impl CausticsPass {
@@ -222,7 +223,8 @@ impl CausticsPass {
             layout,
             uniform,
             sampler,
-            pending: None,
+            cache: crate::gpu::bind_cache::SingleBindCache::default(),
+            armed: false,
         }
     }
 
@@ -244,33 +246,43 @@ impl CausticsPass {
             grid,
         };
         crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&block));
-        self.pending = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("water caustics"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(field),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: out.as_entire_binding(),
-                },
-            ],
-        }));
+        let layout = &self.layout;
+        let uniform = &self.uniform;
+        let sampler = &self.sampler;
+        self.cache
+            .get_or_insert_with((field.clone(), out.clone()), || {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("water caustics"),
+                    layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: uniform.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(field),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: wgpu::BindingResource::Sampler(sampler),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: out.as_entire_binding(),
+                        },
+                    ],
+                })
+            });
+        self.armed = true;
     }
 
     /// Records the pass [`CausticsPass::prepare`] planned: nothing without one.
     pub fn encode(&mut self, encoder: &mut crate::Encoder) {
-        let Some(group) = self.pending.take() else {
+        if !std::mem::take(&mut self.armed) {
+            return;
+        }
+        let Some(group) = self.cache.get() else {
             return;
         };
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -278,7 +290,7 @@ impl CausticsPass {
             timestamp_writes: None,
         });
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &group, &[]);
+        pass.set_bind_group(0, group, &[]);
         pass.dispatch_workgroups(CAUSTIC_RES / 8, CAUSTIC_RES / 8, 1);
     }
 }

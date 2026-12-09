@@ -216,6 +216,9 @@ pub struct Tree {
     /// Set when a direct scalar transform/opacity (`DirectXf`) changed since last frame:
     /// triggers the zero-relayout `retable()` fast path instead of a full `repaint()`.
     direct_xf_dirty: bool,
+    /// Set when an anchored element moved/scaled/tilted without changing visibility or depth:
+    /// triggers `retable()` transform-table update instead of regenerating all quads.
+    anchor_xf_dirty: bool,
     /// Its paints counted ([`Paint::serial`]), the last made afresh, and
     /// what that one made of each element ([`paint::Placed`]).
     serial: u64,
@@ -590,6 +593,7 @@ impl Tree {
             drawn: Paint::default(),
             retained: Paint::default(),
             direct_xf_dirty: false,
+            anchor_xf_dirty: false,
             serial: 0,
             quads_serial: 0,
             placed: Vec::new(),
@@ -1270,8 +1274,9 @@ impl Tree {
             }
         }
         // An `<Effect>` or kinetic `charFx` text paints every frame.
-        let direct_moving = self.direct_xf_dirty;
+        let direct_moving = self.direct_xf_dirty || self.anchor_xf_dirty;
         self.direct_xf_dirty = false;
+        self.anchor_xf_dirty = false;
         let painted = laid_out
             || self.paint
             || moving

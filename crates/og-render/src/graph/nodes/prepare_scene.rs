@@ -71,7 +71,9 @@ impl Renderer {
                 }
             }
         }
-        let origins = submission.clone();
+        let mut origins = std::mem::take(&mut self.instances.origins_scratch);
+        origins.clear();
+        origins.extend_from_slice(&submission);
         if let Some(records) = self.visibility.records.as_mut() {
             let f = records.frame.get_or_insert_default();
             f.begin(

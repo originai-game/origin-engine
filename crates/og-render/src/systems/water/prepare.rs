@@ -17,7 +17,7 @@
 //!    compute, in that order.
 
 use super::bind::{BodyViews, WaterBinds};
-use super::bodies::{Prepared, Slot, shore_view};
+use super::bodies::{Prepared, Slot, WaterBindKey, shore_view};
 use super::body::{LakeOutline, WaterBody, WaterForm};
 use super::caustics::CausticsPass;
 use super::disturbance::{DisturbFrame, Disturbance, Stir};
@@ -94,6 +94,15 @@ pub(crate) struct WaterRenderer {
     /// outline in the foam's raster.
     pub(super) quad: (wgpu::Buffer, wgpu::Buffer),
     pub(super) slots: Vec<Slot>,
+    /// Persistent uniform + bind-group pool for reflection-probe face draws
+    /// (reset per frame so multiple faces never overwrite each other before submit).
+    pub(super) face_slots: std::cell::RefCell<(
+        usize,
+        Vec<(
+            wgpu::Buffer,
+            crate::gpu::bind_cache::SingleBindCache<WaterBindKey>,
+        )>,
+    )>,
     pub(super) prepared: Vec<Prepared>,
     /// The foam field this frame's bodies read.
     pub(super) foam_view: Option<wgpu::TextureView>,
@@ -133,6 +142,7 @@ impl WaterRenderer {
             rivers: Vec::new(),
             quad: super::fields::quad(device, queue),
             slots: Vec::new(),
+            face_slots: std::cell::RefCell::new((0, Vec::new())),
             prepared: Vec::new(),
             foam_view: None,
             foam_steps: 0,
@@ -270,6 +280,7 @@ impl WaterRenderer {
         };
         let line = super::underwater::waterline(bodies, camera, frame.seconds, origin);
         let sea = nearest_sea(bodies, eye);
+        self.face_slots.borrow_mut().0 = 0;
         while self.slots.len() < bodies.len() {
             self.slots.push(Slot {
                 uniform: crate::traffic::create_buffer(
@@ -282,6 +293,7 @@ impl WaterRenderer {
                     },
                 ),
                 heights: None,
+                bind_cache: crate::gpu::bind_cache::SingleBindCache::default(),
             });
         }
         self.prepared.clear();
@@ -304,32 +316,52 @@ impl WaterRenderer {
                 foam.gpu.for_body(sea == Some(i)),
                 frame.mesh_buffers,
             );
-            let slot = &self.slots[i];
+            let stir_view = self
+                .stir
+                .as_ref()
+                .filter(|_| prepared.stirred)
+                .map(|s| &s.view);
+            let slot = &mut self.slots[i];
             crate::traffic::write_buffer(
                 queue,
                 &slot.uniform,
                 0,
                 bytemuck::bytes_of(&prepared.gpu),
             );
-            let group = self.binds.group(
-                device,
-                &BodyViews {
-                    uniform: &slot.uniform,
-                    waves: &prepared.waves,
-                    foam: &foam.view,
-                    scene_color: frame.scene_color,
-                    under_depth: frame.under_depth,
-                    reflection: planar,
-                    form_map: prepared.form_map.as_ref(),
-                    disturbance: self
-                        .stir
-                        .as_ref()
-                        .filter(|_| prepared.stirred)
-                        .map(|s| &s.view),
-                    heights: slot.heights.as_ref().map(|h| &h.2),
-                    clip_grid: prepared.clip_grid.as_ref(),
-                },
+            let key: WaterBindKey = (
+                prepared.waves.clone(),
+                foam.view.clone(),
+                frame.scene_color.clone(),
+                frame.under_depth.clone(),
+                planar.cloned(),
+                prepared.form_map.clone(),
+                stir_view.cloned(),
+                slot.heights.as_ref().map(|h| h.2.clone()),
+                prepared.clip_grid.clone(),
             );
+            let uniform = &slot.uniform;
+            let heights = slot.heights.as_ref().map(|h| &h.2);
+            let binds = &self.binds;
+            let group = slot
+                .bind_cache
+                .get_or_insert_with(key, || {
+                    binds.group(
+                        device,
+                        &BodyViews {
+                            uniform,
+                            waves: &prepared.waves,
+                            foam: &foam.view,
+                            scene_color: frame.scene_color,
+                            under_depth: frame.under_depth,
+                            reflection: planar,
+                            form_map: prepared.form_map.as_ref(),
+                            disturbance: stir_view,
+                            heights,
+                            clip_grid: prepared.clip_grid.as_ref(),
+                        },
+                    )
+                })
+                .clone();
             if let Some(shape) = prepared.shape.clone() {
                 draws.push(WaterDraw {
                     body: i,
@@ -357,6 +389,7 @@ impl WaterRenderer {
             return Vec::new();
         };
         let n = size as f32;
+        let mut pool = self.face_slots.borrow_mut();
         self.prepared
             .iter()
             .enumerate()
@@ -367,30 +400,55 @@ impl WaterRenderer {
                 gpu.body.look[0] = 0.0;
                 gpu.body.look[1] = 0.0;
                 gpu.body.look[3] = 0.0;
-                let uniform = crate::buffer_init(
-                    device,
-                    queue,
-                    &wgpu::util::BufferInitDescriptor {
-                        label: Some("water (probe face)"),
-                        contents: bytemuck::bytes_of(&gpu),
-                        usage: wgpu::BufferUsages::UNIFORM,
-                    },
+                let idx = pool.0;
+                pool.0 += 1;
+                if pool.1.len() <= idx {
+                    let uniform = crate::traffic::create_buffer(
+                        device,
+                        &wgpu::BufferDescriptor {
+                            label: Some("water (probe face)"),
+                            size: std::mem::size_of::<WaterGpu>() as u64,
+                            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                            mapped_at_creation: false,
+                        },
+                    );
+                    pool.1
+                        .push((uniform, crate::gpu::bind_cache::SingleBindCache::default()));
+                }
+                let (uniform, cache) = &mut pool.1[idx];
+                crate::traffic::write_buffer(queue, uniform, 0, bytemuck::bytes_of(&gpu));
+                let stir_view = self.stir.as_ref().filter(|_| p.stirred).map(|s| &s.view);
+                let heights = self.slots[i].heights.as_ref().map(|h| &h.2);
+                let key: WaterBindKey = (
+                    p.waves.clone(),
+                    foam.clone(),
+                    below.clone(),
+                    depth.clone(),
+                    None,
+                    p.form_map.clone(),
+                    stir_view.cloned(),
+                    heights.cloned(),
+                    p.clip_grid.clone(),
                 );
-                let group = self.binds.group(
-                    device,
-                    &BodyViews {
-                        uniform: &uniform,
-                        waves: &p.waves,
-                        foam,
-                        scene_color: below,
-                        under_depth: depth,
-                        reflection: None,
-                        form_map: p.form_map.as_ref(),
-                        disturbance: self.stir.as_ref().filter(|_| p.stirred).map(|s| &s.view),
-                        heights: self.slots[i].heights.as_ref().map(|h| &h.2),
-                        clip_grid: p.clip_grid.as_ref(),
-                    },
-                );
+                let group = cache
+                    .get_or_insert_with(key, || {
+                        self.binds.group(
+                            device,
+                            &BodyViews {
+                                uniform,
+                                waves: &p.waves,
+                                foam,
+                                scene_color: below,
+                                under_depth: depth,
+                                reflection: None,
+                                form_map: p.form_map.as_ref(),
+                                disturbance: stir_view,
+                                heights,
+                                clip_grid: p.clip_grid.as_ref(),
+                            },
+                        )
+                    })
+                    .clone();
                 Some(WaterDraw {
                     body: i,
                     group,

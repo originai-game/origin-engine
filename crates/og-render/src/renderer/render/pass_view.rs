@@ -562,7 +562,10 @@ impl Pass for ViewPass {
             .iter()
             .map(|p| {
                 let slot = r.views.slots[p.index].as_ref().expect("written");
-                r.lines.view_group(&r.device, &slot.line_buffer)
+                slot.line_group
+                    .borrow_mut()
+                    .get_or_insert_with(|| r.lines.view_group(&r.device, &slot.line_buffer))
+                    .clone()
             })
             .collect();
         let frame = &*frame;

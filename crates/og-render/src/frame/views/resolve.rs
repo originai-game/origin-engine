@@ -53,80 +53,66 @@ impl Views {
         format: wgpu::TextureFormat,
         entry: &'static str,
     ) {
-        self.pipelines.entry((format, entry)).or_insert_with(|| {
-            let depth = entry == "fs_depth";
-            let module = crate::shader(
-                device,
-                "view resolve",
-                if depth {
-                    resolve_depth_source()
-                } else {
-                    resolve_color_source()
-                },
-            );
-            // The linear depth (RG32F) is not filterable: its layout
-            // says so (a derived one would ask for a filterable float).
-            let layout = depth.then(|| {
-                let group = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some("view resolve depth"),
-                    entries: &[
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 0,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Texture {
-                                sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                                view_dimension: wgpu::TextureViewDimension::D2,
-                                multisampled: false,
-                            },
-                            count: None,
-                        },
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 1,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Buffer {
-                                ty: wgpu::BufferBindingType::Uniform,
-                                has_dynamic_offset: false,
-                                min_binding_size: None,
-                            },
-                            count: None,
-                        },
-                    ],
-                });
-                device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("view resolve depth"),
-                    bind_group_layouts: &[Some(&group)],
-                    immediate_size: 0,
-                })
-            });
-            crate::traffic::create_render_pipeline(
-                device,
-                &wgpu::RenderPipelineDescriptor {
-                    label: Some("view resolve"),
-                    layout: layout.as_ref(),
-                    vertex: wgpu::VertexState {
-                        module: &module,
-                        entry_point: Some("vs"),
-                        compilation_options: Default::default(),
-                        buffers: &[],
-                    },
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    fragment: Some(wgpu::FragmentState {
-                        module: &module,
-                        entry_point: Some(entry),
-                        compilation_options: Default::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview_mask: None,
-                    cache: crate::pipeline_cache::of(device).as_ref(),
-                },
-            )
+        if self.pipelines.contains_key(&(format, entry)) {
+            return;
+        }
+        let depth = entry == "fs_depth";
+        let group_layout = if depth {
+            self.resolve_depth_layout
+                .get_or_insert_with(|| resolve_bind_layout(device, true))
+                .clone()
+        } else {
+            self.resolve_color_layout
+                .get_or_insert_with(|| resolve_bind_layout(device, false))
+                .clone()
+        };
+        let module = crate::shader(
+            device,
+            "view resolve",
+            if depth {
+                resolve_depth_source()
+            } else {
+                resolve_color_source()
+            },
+        );
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some(if depth {
+                "view resolve depth"
+            } else {
+                "view resolve color"
+            }),
+            bind_group_layouts: &[Some(&group_layout)],
+            immediate_size: 0,
         });
+        let pipe = crate::traffic::create_render_pipeline(
+            device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some("view resolve"),
+                layout: Some(&pl),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: crate::pipeline_cache::of(device).as_ref(),
+            },
+        );
+        self.pipelines.insert((format, entry), pipe);
     }
 
     /// Writes `plan`'s resolve: its HDR (or depth) into `dest` of `format`,
@@ -179,25 +165,42 @@ impl Views {
         };
         crate::traffic::write_buffer(queue, &slot.resolve_buffer, 0, bytemuck::bytes_of(&u));
         let pipeline = &self.pipelines[&(format, entry)];
-        let layout = pipeline.get_bind_group_layout(0);
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("view resolve"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(if depth {
-                        &slot.prepass.as_ref().expect("made for its depth").lindepth
-                    } else {
-                        &slot.hdr
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: slot.resolve_buffer.as_entire_binding(),
-                },
-            ],
-        });
+        let (src_view, cache, layout) = if depth {
+            (
+                &slot.prepass.as_ref().expect("made for its depth").lindepth,
+                &slot.resolve_depth_group,
+                self.resolve_depth_layout
+                    .as_ref()
+                    .expect("created with pipeline"),
+            )
+        } else {
+            (
+                &slot.hdr,
+                &slot.resolve_color_group,
+                self.resolve_color_layout
+                    .as_ref()
+                    .expect("created with pipeline"),
+            )
+        };
+        let group = cache
+            .borrow_mut()
+            .get_or_insert_with(src_view.clone(), || {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("view resolve"),
+                    layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(src_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: slot.resolve_buffer.as_entire_binding(),
+                        },
+                    ],
+                })
+            })
+            .clone();
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("view resolve"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -230,4 +233,36 @@ impl Views {
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
     }
+}
+
+fn resolve_bind_layout(device: &wgpu::Device, depth: bool) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some(if depth {
+            "view resolve depth"
+        } else {
+            "view resolve color"
+        }),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: !depth },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    })
 }

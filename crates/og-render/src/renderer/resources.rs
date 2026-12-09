@@ -834,6 +834,11 @@ pub(crate) struct ReflectionTargets {
     pub(crate) reflection_buffer: Vec<wgpu::Buffer>,
     /// Its effect uniform (decals; no screen-space AO).
     pub(crate) reflection_fx_buffer: Vec<wgpu::Buffer>,
+    /// Cached per-mirror FX and FX-lean bind groups keyed by `(decal_atlas_view, decal_gen)`.
+    pub(crate) reflection_fx_caches:
+        Vec<std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<(wgpu::TextureView, u32)>>>,
+    pub(crate) reflection_fx_lean_caches:
+        Vec<std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<(wgpu::TextureView, u32)>>>,
     /// Its cluster table and references, over the main view's light records.
     pub(crate) reflection_light_tables: Vec<wgpu::Buffer>,
     pub(crate) reflection_clusters: Vec<clusters::ClusterBuilder>,

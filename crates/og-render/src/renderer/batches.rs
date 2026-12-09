@@ -370,6 +370,15 @@ impl Renderer {
     }
 }
 
+/// Reusable scratch allocations for `build_skinned` so steady-state frames
+/// avoid re-allocating per-frame temporary vectors.
+#[derive(Default)]
+pub(crate) struct SkinnedScratch {
+    pub(crate) offsets: Vec<(u32, u32)>,
+    pub(crate) marked: Vec<bool>,
+    pub(crate) order: Vec<usize>,
+}
+
 /// The instance records every pass that draws meshes reads: this
 /// frame's and the previous frame's, the skinned instances', the joint
 /// palette, the sway and the debris moved on the GPU.
@@ -386,7 +395,15 @@ pub(crate) struct InstanceRecords {
     pub(crate) prev_instance_upload: upload::DirtyUpload,
     /// Reusable per-frame scratch buffer for previous-frame GPU transforms.
     pub(crate) prev_scratch: Vec<instances::GpuTransform>,
+    /// Reusable per-frame scratch buffer for instance submission origins.
+    pub(crate) origins_scratch: Vec<u32>,
     pub(crate) skinned_buffer: wgpu::Buffer,
+    /// What `skinned_buffer` holds, so a frame writes only changed skinned records.
+    pub(crate) skinned_upload: upload::DirtyUpload,
+    /// Persistent cache of `(mesh, mesh_rev, clip, clip_hash) -> clip_box`.
+    pub(crate) skinned_clip_boxes: HashMap<(usize, u64, u32, u64), Option<(Vec3, Vec3)>>,
+    /// Reusable scratch vectors for `build_skinned`.
+    pub(crate) skinned_scratch: SkinnedScratch,
     pub(crate) palette: skin::GpuPalette,
     /// Each instance's sway at the last drawn frame, by instance index
     /// ([`Instance::sway`]): a swaying vertex's motion vector starts there.

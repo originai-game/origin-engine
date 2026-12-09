@@ -24,6 +24,10 @@ impl crate::RenderScene {
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add("overlay", crate::overlay::overlay_source());
     add("ui paint", crate::ui::paint::source());
+    add(
+        "ui paint (vertex storage)",
+        crate::ui::paint::source_with(true),
+    );
     add("ui bloom", crate::ui::paint::bloom_source());
     add("ui filter", crate::ui::filter::source());
     // The materials a paint group draws through: the built-in ones and a

@@ -54,6 +54,8 @@ pub(super) struct Sources {
     atlas: Option<(wgpu::TextureView, u32, u32)>,
     uniform: Option<(wgpu::Buffer, usize)>,
     instances: Option<(wgpu::Buffer, usize)>,
+    body_caches: Vec<crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::TextureView)>>,
+    impact_cache: crate::gpu::bind_cache::SingleBindCache<wgpu::Buffer>,
     plan: Option<Plan>,
 }
 
@@ -164,6 +166,8 @@ impl Sources {
             atlas: None,
             uniform: None,
             instances: None,
+            body_caches: Vec::new(),
+            impact_cache: crate::gpu::bind_cache::SingleBindCache::default(),
             plan: None,
         }
     }
@@ -296,10 +300,12 @@ impl Sources {
             let (instances, _) = self.instances.as_ref().expect("made above");
             crate::traffic::write_buffer(queue, instances, 0, bytemuck::cast_slice(&rows));
         }
-        let group = |flow: &wgpu::TextureView| {
+        let layout = &self.layout;
+        let none = &self.none;
+        let make_group = |flow: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("water foam sources"),
-                layout: &self.layout,
+                layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
@@ -316,24 +322,37 @@ impl Sources {
                 ],
             })
         };
+        if self.body_caches.len() < meshes.len() {
+            self.body_caches.resize_with(meshes.len(), Default::default);
+        }
         let bodies = meshes
             .iter()
             .enumerate()
-            .map(|(i, m)| BodyDraw {
-                group: group(m.flow.unwrap_or(&self.none)),
-                vertices: m.vertices.clone(),
-                indices: m.indices.clone(),
-                count: m.count,
-                base_vertex: m.base_vertex,
-                slot: (i * levels) as u32,
+            .map(|(i, m)| {
+                let flow = m.flow.unwrap_or(none);
+                let group = self.body_caches[i]
+                    .get_or_insert_with((buffer.clone(), flow.clone()), || make_group(flow))
+                    .clone();
+                BodyDraw {
+                    group,
+                    vertices: m.vertices.clone(),
+                    indices: m.indices.clone(),
+                    count: m.count,
+                    base_vertex: m.base_vertex,
+                    slot: (i * levels) as u32,
+                }
             })
             .collect();
+        let impact_group = self
+            .impact_cache
+            .get_or_insert_with(buffer.clone(), || make_group(none))
+            .clone();
         self.plan = Some(Plan {
             levels: at.levels,
             size: at.size,
             bodies,
             impacts: impacts.len() as u32,
-            impact_group: group(&self.none),
+            impact_group,
             impact_slot: impact_slot as u32,
         });
     }

@@ -60,8 +60,7 @@ impl Renderer {
             let clip = &scene.objects.baked_clips[card.impostor.clip as usize];
             let (views, frames, size, elevation) = card.impostor.resolved();
             let crowd = &scene.objects.crowds[card.crowd as usize];
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            std::hash::Hash::hash(bytemuck::cast_slice::<_, u8>(&clip.frames), &mut hasher);
+            let clip_hash = self.instances.palette.baked_hash(card.impostor.clip);
             let maps: Vec<Option<usize>> = crowd
                 .parts
                 .iter()
@@ -80,7 +79,7 @@ impl Renderer {
                     .map(|(&(mesh, _), &map)| (mesh, self.cache.meshes[mesh].revision, map))
                     .collect(),
                 clip: card.impostor.clip,
-                generation: std::hash::Hasher::finish(&hasher),
+                generation: clip_hash,
                 tiles: [views, frames, size, elevation.to_bits()],
                 sphere: [
                     card.center.x.to_bits(),

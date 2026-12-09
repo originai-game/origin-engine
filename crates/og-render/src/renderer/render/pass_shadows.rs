@@ -257,13 +257,52 @@ impl<'a> Casters<'a> {
             } else {
                 0
             };
-            (
-                [
+            let want_static = plan.draw_static;
+            let want_dynamic = plan.overlay && !plan.single();
+            let (static_list, dynamic_list) = match (want_static, want_dynamic) {
+                (true, true) => {
+                    // Single pass over batches to populate both static and dynamic caster lists.
+                    let mut st = DrawList {
+                        indirect: Some(g),
+                        ..DrawList::default()
+                    };
+                    let mut dy = DrawList {
+                        indirect: Some(g),
+                        ..DrawList::default()
+                    };
+                    for (bi, b) in batches.iter().enumerate() {
+                        if !b.cast || b.count == 0 || b.first >= self.seen.cull_n {
+                            continue;
+                        }
+                        if b.reach
+                            .is_some_and(|(lo, hi)| !frustum.intersects_box(lo, hi))
+                        {
+                            continue;
+                        }
+                        let idx = bi as u32;
+                        if view > 0 && self.meshlet_casters.binary_search(&idx).is_ok() {
+                            continue;
+                        }
+                        let entry = (idx, b.first, b.count);
+                        if self.is_dynamic(b) {
+                            dy.ranges.push(entry);
+                        } else {
+                            st.ranges.push(entry);
+                        }
+                    }
+                    (st, dy)
+                }
+                (true, false) => (
                     self.caster_list(g, frustum, view, &|b| self.static_keep(plan, b)),
+                    DrawList::default(),
+                ),
+                (false, true) => (
+                    DrawList::default(),
                     self.caster_list(g, frustum, view, &|b| self.dynamic_keep(plan, b)),
-                ],
-                view,
-            )
+                ),
+                (false, false) => (DrawList::default(), DrawList::default()),
+            };
+            ([static_list, dynamic_list], view)
         } else {
             let mut list = |keep: &dyn Fn(&Batch) -> bool, wanted: bool| {
                 if !wanted {

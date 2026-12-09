@@ -133,6 +133,8 @@ pub(crate) struct Views {
     pub stale: bool,
     /// By (destination format, entry point).
     pipelines: std::collections::HashMap<(wgpu::TextureFormat, &'static str), wgpu::RenderPipeline>,
+    resolve_color_layout: Option<wgpu::BindGroupLayout>,
+    resolve_depth_layout: Option<wgpu::BindGroupLayout>,
     glow_add: Option<GlowAdd>,
 }
 
@@ -207,11 +209,12 @@ impl crate::Renderer {
         plans: &[ViewPlan],
     ) -> Vec<(wgpu::BindGroup, wgpu::BindGroup, Option<wgpu::BindGroup>)> {
         let atlas_view = self.decal_atlas_view();
+        let decal_gen = self.lights.decal_buffers.generation;
         plans
             .iter()
             .map(|p| {
                 let slot = self.views.slots[p.index].as_ref().expect("written");
-                let frame = self.frame_group(
+                let frame = self.cached_frame_group(
                     "frame (view)",
                     &self.frame_layout,
                     super::FrameGroupParts {
@@ -220,21 +223,35 @@ impl crate::Renderer {
                         ssr: self.ssr.off_view(),
                     },
                 );
-                let fx = crate::fx::fx_group(
-                    &self.device,
-                    "fx (view)",
-                    &self.fx_layout,
-                    &[
-                        slot.fx_buffer.as_entire_binding(),
-                        wgpu::BindingResource::TextureView(&self.post.white_ao),
-                        wgpu::BindingResource::TextureView(atlas_view),
-                        wgpu::BindingResource::Sampler(&self.trilinear_sampler),
-                        // No planar reflection in a view (the main camera's).
-                        wgpu::BindingResource::TextureView(&self.post.white),
-                    ][..if self.planar_slot() { 5 } else { 4 }],
-                    &self.lights.decal_buffers,
-                );
-                let lean = self.fx_lean_group(&slot.fx_buffer, &self.post.white_ao, atlas_view);
+                let fx = slot
+                    .fx_cache
+                    .borrow_mut()
+                    .get_or_insert_with((atlas_view.clone(), decal_gen), || {
+                        crate::fx::fx_group(
+                            &self.device,
+                            "fx (view)",
+                            &self.fx_layout,
+                            &[
+                                slot.fx_buffer.as_entire_binding(),
+                                wgpu::BindingResource::TextureView(&self.post.white_ao),
+                                wgpu::BindingResource::TextureView(atlas_view),
+                                wgpu::BindingResource::Sampler(&self.trilinear_sampler),
+                                // No planar reflection in a view (the main camera's).
+                                wgpu::BindingResource::TextureView(&self.post.white),
+                            ][..if self.planar_slot() { 5 } else { 4 }],
+                            &self.lights.decal_buffers,
+                        )
+                    })
+                    .clone();
+                let lean = self.fx_lean_layout.as_ref().map(|_| {
+                    slot.fx_lean_cache
+                        .borrow_mut()
+                        .get_or_insert_with((atlas_view.clone(), decal_gen), || {
+                            self.fx_lean_group(&slot.fx_buffer, &self.post.white_ao, atlas_view)
+                                .expect("fx_lean_layout checked")
+                        })
+                        .clone()
+                });
                 (frame, fx, lean)
             })
             .collect()

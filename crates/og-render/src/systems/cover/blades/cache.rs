@@ -69,6 +69,8 @@ pub(super) struct FieldCache {
     pub(super) fill_group: wgpu::BindGroup,
     pub(super) args_group: wgpu::BindGroup,
     pub(super) draw_group: wgpu::BindGroup,
+    pub(super) maps_cache:
+        crate::gpu::bind_cache::SingleBindCache<(wgpu::TextureView, wgpu::TextureView)>,
 }
 
 impl FieldCache {
@@ -404,6 +406,7 @@ impl GrassRenderer {
             fill_group,
             args_group,
             draw_group,
+            maps_cache: Default::default(),
         }
     }
 }

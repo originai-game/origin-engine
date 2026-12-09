@@ -12,6 +12,7 @@ pub(super) struct UploadInstancesInputs<'a> {
     pub batches: &'a [Batch],
     pub transforms: Vec<instances::GpuTransform>,
     pub spheres: Vec<(Vec3, f32)>,
+    pub submission: Vec<u32>,
     pub origins: &'a [u32],
     pub debris_instances: &'a HashMap<u32, (usize, Mat4)>,
     pub sorted: u32,
@@ -50,6 +51,7 @@ impl Renderer {
             batches,
             transforms,
             spheres,
+            submission,
             origins,
             debris_instances,
             sorted,
@@ -103,14 +105,20 @@ impl Renderer {
                 .as_mut()
                 .and_then(|r| r.frame.as_mut())
             {
-                f.gpu = Some(crate::visibility::cull_record::GpuSlots {
-                    sorted: origins[..sorted as usize].to_vec(),
-                    base: sorted,
-                    skinned: match skinned_gpu {
-                        true => skinned.origins.clone(),
-                        false => Vec::new(),
-                    },
-                });
+                let slot = f
+                    .gpu
+                    .get_or_insert_with(|| crate::visibility::cull_record::GpuSlots {
+                        sorted: Vec::new(),
+                        base: sorted,
+                        skinned: Vec::new(),
+                    });
+                slot.sorted.clear();
+                slot.sorted.extend_from_slice(&origins[..sorted as usize]);
+                slot.base = sorted;
+                slot.skinned.clear();
+                if skinned_gpu {
+                    slot.skinned.extend_from_slice(&skinned.origins);
+                }
             }
             // The CPU-culled lists sit after the sorted instances, in this buffer.
             ListsMoved { gpu_cull, sorted }.apply(std::iter::once(blended_list));
@@ -134,7 +142,9 @@ impl Renderer {
                 auxiliary_instances,
                 previous_valid,
             });
-        self.instances.sorted.restore(transforms, spheres);
+        self.instances
+            .sorted
+            .restore(transforms, spheres, submission);
         UploadInstancesOutputs {
             cull_commands,
             gpu_counts,

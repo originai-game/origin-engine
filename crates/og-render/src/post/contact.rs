@@ -404,6 +404,9 @@ impl ContactPasses {
     ) {
         self.lights.clear();
         self.size = size;
+        if !rows.iter().take(CONTACT_ROWS).any(|r| r[3] >= 0.5) {
+            return;
+        }
         self.frame = self.frame % 255 + 1;
         if self.frame == 1 {
             self.needs_clear.set(true);
@@ -456,11 +459,18 @@ impl ContactPasses {
         compose: &wgpu::BindGroup,
         masks: &wgpu::Buffer,
     ) -> u32 {
+        // When zero contact lights (and no sun contact) are active this frame,
+        // neither local lights nor the sun sample AoLayer(1) (screen_ao.wgsl
+        // `contact_visibility`), so skip both the mask buffer clear and the
+        // fullscreen compose pass.
+        if self.lights.is_empty() {
+            return 0;
+        }
         let mut dispatches = 0;
         if self.needs_clear.replace(false) {
             encoder.clear_buffer(masks, 0, None);
         }
-        if !self.lights.is_empty() {
+        if self.lights.iter().any(|l| !l.is_empty()) {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("contact"),
                 timestamp_writes: None,

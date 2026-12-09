@@ -129,6 +129,9 @@ pub(crate) struct FrameGraph {
     layout_key: Option<TransientLayoutKey>,
     order: Vec<FramePass>,
     plan: Option<GraphPlan>,
+    /// Bounded 8-entry LRU cache of compiled `(passes, cfg) -> (plan, order)`
+    /// so toggling time-sliced passes avoids recompiling the render graph DAG.
+    plan_cache: Vec<(Vec<FramePass>, GraphConfig, GraphPlan, Vec<FramePass>)>,
     pool: Vec<(TargetDesc, u64, wgpu::TextureView)>,
     views: HashMap<GraphTarget, wgpu::TextureView>,
     realized: Vec<(GraphTarget, wgpu::TextureView)>,
@@ -156,6 +159,7 @@ impl FrameGraph {
 
     pub fn invalidate_plan(&mut self) {
         self.plan = None;
+        self.plan_cache.clear();
         self.cfg = None;
         self.layout_key = None;
         self.bindings = None;
@@ -301,19 +305,37 @@ impl FrameGraph {
             self.pool.retain(|(_, last, _)| *last >= cutoff);
             return Ok(());
         }
-        let plan = build_graph(&passes, cfg).compile_culled(&[
-            GraphTarget::Output,
-            GraphTarget::HistoryWrite,
-            GraphTarget::HistoryDepthWrite,
-            GraphTarget::GiWrite,
-            GraphTarget::SmaaWrite,
-            GraphTarget::Exposure,
-            GraphTarget::Views,
-            GraphTarget::Cascades,
-            GraphTarget::LocalShadows,
-            GraphTarget::Ssr,
-        ])?;
-        self.order = plan.order().iter().map(|&i| passes[i]).collect();
+        let (plan, order) = if let Some(pos) = self
+            .plan_cache
+            .iter()
+            .position(|(p, c, _, _)| p == &passes && c == cfg)
+        {
+            let entry = self.plan_cache.remove(pos);
+            let out = (entry.2.clone(), entry.3.clone());
+            self.plan_cache.push(entry);
+            out
+        } else {
+            let plan = build_graph(&passes, cfg).compile_culled(&[
+                GraphTarget::Output,
+                GraphTarget::HistoryWrite,
+                GraphTarget::HistoryDepthWrite,
+                GraphTarget::GiWrite,
+                GraphTarget::SmaaWrite,
+                GraphTarget::Exposure,
+                GraphTarget::Views,
+                GraphTarget::Cascades,
+                GraphTarget::LocalShadows,
+                GraphTarget::Ssr,
+            ])?;
+            let order: Vec<FramePass> = plan.order().iter().map(|&i| passes[i]).collect();
+            if self.plan_cache.len() >= 8 {
+                self.plan_cache.remove(0);
+            }
+            self.plan_cache
+                .push((passes.clone(), cfg.clone(), plan.clone(), order.clone()));
+            (plan, order)
+        };
+        self.order = order;
 
         let layout_key =
             TransientLayoutKey::from_plan(&passes, &plan, lut.0, stylise.3, post.sight.generation);

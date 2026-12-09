@@ -127,6 +127,19 @@ pub(crate) struct CoverPlace {
     pending: Vec<Pending>,
     frame_jobs: Vec<u8>,
     frame_steps: Vec<u8>,
+    /// Persistent per-pending-slot chunk uniform + cached bind group (eliminates
+    /// per-chunk `buffer_init` and `create_bind_group`).
+    chunk_slots: Vec<(
+        wgpu::Buffer,
+        crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, u64)>,
+    )>,
+    /// Cached kernel bind group keyed by `(jobs, job_size, scratch, steps)`.
+    kernel_cache: crate::gpu::bind_cache::SingleBindCache<(
+        wgpu::Buffer,
+        u64,
+        [wgpu::Buffer; 3],
+        wgpu::Buffer,
+    )>,
 }
 
 /// The placement's module over a terrain's group.
@@ -212,6 +225,8 @@ impl CoverPlace {
             pending: Vec::new(),
             frame_jobs: Vec::new(),
             frame_steps: Vec::new(),
+            chunk_slots: Vec::new(),
+            kernel_cache: Default::default(),
         }
     }
 
@@ -265,33 +280,44 @@ impl CoverPlace {
             let row = [s.rule, s.round, s.pass, s.cells];
             self.frame_steps[at..at + 16].copy_from_slice(bytemuck::bytes_of(&row));
         }
-        let uniform = crate::buffer_init(
-            device,
-            queue,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("cover place chunk"),
-                contents: bytemuck::bytes_of(&plan.chunk),
-                usage: wgpu::BufferUsages::UNIFORM,
-            },
-        );
-        let chunk = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("cover place chunk"),
-            layout: &self.chunk_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer,
-                        offset,
-                        size: wgpu::BufferSize::new(CHUNK_BYTES),
-                    }),
+        let slot_idx = self.pending.len();
+        if self.chunk_slots.len() <= slot_idx {
+            let uniform = crate::traffic::create_buffer(
+                device,
+                &wgpu::BufferDescriptor {
+                    label: Some("cover place chunk"),
+                    size: std::mem::size_of::<ChunkGpu>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
                 },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: uniform.as_entire_binding(),
-                },
-            ],
-        });
+            );
+            self.chunk_slots.push((uniform, Default::default()));
+        }
+        let (uniform, cache) = &mut self.chunk_slots[slot_idx];
+        crate::traffic::write_buffer(queue, uniform, 0, bytemuck::bytes_of(&plan.chunk));
+        let chunk_layout = &self.chunk_layout;
+        let chunk = cache
+            .get_or_insert_with((buffer.clone(), offset), || {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("cover place chunk"),
+                    layout: chunk_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer,
+                                offset,
+                                size: wgpu::BufferSize::new(CHUNK_BYTES),
+                            }),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: uniform.as_entire_binding(),
+                        },
+                    ],
+                })
+            })
+            .clone();
         self.pending.push(Pending {
             terrain_draw,
             job,
@@ -400,40 +426,56 @@ impl CoverPlace {
         else {
             return;
         };
-        let kernel = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("cover place"),
-            layout: &self.kernel_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &self.jobs,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(self.job_size),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: self.scratch[0].as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: self.scratch[1].as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.scratch[2].as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &self.steps,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(16),
-                    }),
-                },
-            ],
-        });
+        let kernel_key = (
+            self.jobs.clone(),
+            self.job_size,
+            self.scratch.clone(),
+            self.steps.clone(),
+        );
+        let kernel_layout = &self.kernel_layout;
+        let jobs = &self.jobs;
+        let job_size = self.job_size;
+        let scratch = &self.scratch;
+        let steps = &self.steps;
+        let kernel = self
+            .kernel_cache
+            .get_or_insert_with(kernel_key, || {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("cover place"),
+                    layout: kernel_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer: jobs,
+                                offset: 0,
+                                size: wgpu::BufferSize::new(job_size),
+                            }),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: scratch[0].as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: scratch[1].as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: scratch[2].as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer: steps,
+                                offset: 0,
+                                size: wgpu::BufferSize::new(16),
+                            }),
+                        },
+                    ],
+                })
+            })
+            .clone();
         for p in std::mem::take(&mut self.pending) {
             let Some(td) = terrain_draws.get(p.terrain_draw) else {
                 continue;

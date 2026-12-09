@@ -944,16 +944,24 @@ impl Tree {
                 None
             };
             let ds = a.dist_scale();
-            if shown != a.shown
+            let shown_changed = shown != a.shown;
+            let depth_changed = a.depth_inv_z != new_inv_z;
+            let plane_mode_changed = a.plane.is_some() != new_plane.is_some();
+            if shown_changed
+                || depth_changed
+                || plane_mode_changed
                 || at != a.at
                 || (ds - a.last_scale).abs() > 1e-4
                 || a.plane != new_plane
-                || a.depth_inv_z != new_inv_z
             {
                 (a.shown, a.at, a.last_scale, a.plane, a.depth_inv_z) =
                     (shown, at, ds, new_plane, new_inv_z);
                 self.sem.place(el.node, shown.then_some(at));
-                self.paint = true;
+                if shown_changed || depth_changed || plane_mode_changed {
+                    self.paint = true;
+                } else {
+                    self.anchor_xf_dirty = true;
+                }
             }
             if resolved_side != a.side {
                 a.side = resolved_side;
@@ -992,7 +1000,7 @@ impl Tree {
                 a.edge = Some(edge);
                 a.edge_angle = Some(angle);
                 if angle_changed {
-                    self.paint = true;
+                    self.anchor_xf_dirty = true;
                 }
                 for (side, name) in ["edge-top", "edge-right", "edge-bottom", "edge-left"]
                     .into_iter()
@@ -1001,7 +1009,7 @@ impl Tree {
                     self.mark(e, name, side == edge as usize);
                 }
             } else if a.edge_angle.take().is_some() {
-                self.paint = true;
+                self.anchor_xf_dirty = true;
             }
         }
         self.anchor_order = order;

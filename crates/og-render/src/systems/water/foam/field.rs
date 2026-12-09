@@ -43,6 +43,14 @@ struct Plan {
     from: usize,
 }
 
+type StepBindKey = (
+    wgpu::Buffer,
+    wgpu::TextureView,
+    wgpu::TextureView,
+    wgpu::TextureView,
+    wgpu::TextureView,
+);
+
 pub(super) struct Field {
     pub levels: u32,
     pub size: u32,
@@ -53,6 +61,8 @@ pub(super) struct Field {
     repeat: wgpu::Sampler,
     clamp: wgpu::Sampler,
     ring: Option<(wgpu::Buffer, usize)>,
+    group_caches: [crate::gpu::bind_cache::SingleBindCache<StepBindKey>; 2],
+    scratch: Vec<u8>,
     plan: Option<Plan>,
 }
 
@@ -252,6 +262,8 @@ impl Field {
             repeat: sampler("water foam repeat", wgpu::AddressMode::Repeat),
             clamp: sampler("water foam clamp", wgpu::AddressMode::ClampToEdge),
             ring: None,
+            group_caches: Default::default(),
+            scratch: Vec::new(),
             plan: None,
         }
     }
@@ -295,17 +307,29 @@ impl Field {
             self.ring = Some((buffer, n));
         }
         let (ring, _) = self.ring.as_ref().expect("made above");
-        let mut data = vec![0u8; STRIDE as usize * steps.len()];
+        let need_bytes = STRIDE as usize * steps.len();
+        self.scratch.resize(need_bytes, 0);
         for (i, s) in steps.iter().enumerate() {
             let o = i * STRIDE as usize;
-            data[o..o + std::mem::size_of::<StepUniform>()].copy_from_slice(bytemuck::bytes_of(s));
+            self.scratch[o..o + std::mem::size_of::<StepUniform>()]
+                .copy_from_slice(bytemuck::bytes_of(s));
         }
-        crate::traffic::write_buffer(queue, ring, 0, &data);
-        let group = |read: &State, write: &State| {
+        crate::traffic::write_buffer(queue, ring, 0, &self.scratch[..need_bytes]);
+        let key: StepBindKey = (
+            ring.clone(),
+            views.waves.clone(),
+            views.seabed.clone(),
+            views.sources.clone(),
+            views.stir.clone(),
+        );
+        let layout = &self.layout;
+        let repeat = &self.repeat;
+        let clamp = &self.clamp;
+        let make_group = |read: &State, write: &State| {
             let view = wgpu::BindingResource::TextureView;
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("water foam step"),
-                layout: &self.layout,
+                layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
@@ -321,7 +345,7 @@ impl Field {
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&self.repeat),
+                        resource: wgpu::BindingResource::Sampler(repeat),
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,
@@ -341,7 +365,7 @@ impl Field {
                     },
                     wgpu::BindGroupEntry {
                         binding: 7,
-                        resource: wgpu::BindingResource::Sampler(&self.clamp),
+                        resource: wgpu::BindingResource::Sampler(clamp),
                     },
                     wgpu::BindGroupEntry {
                         binding: 8,
@@ -351,8 +375,14 @@ impl Field {
             })
         };
         let [a, b] = &self.states;
+        let g0 = self.group_caches[0]
+            .get_or_insert_with(key.clone(), || make_group(a, b))
+            .clone();
+        let g1 = self.group_caches[1]
+            .get_or_insert_with(key, || make_group(b, a))
+            .clone();
         self.plan = Some(Plan {
-            groups: [group(a, b), group(b, a)],
+            groups: [g0, g1],
             steps: steps.len(),
             from,
         });

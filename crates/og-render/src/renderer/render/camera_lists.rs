@@ -141,24 +141,39 @@ impl Renderer {
             }
             culled
         };
-        // Sort opaque batches by (pipeline state, material, mesh)
-        // so consecutive draws minimize pipeline, bind group, and buffer switches.
-        main_list.ranges.sort_unstable_by_key(|&(b, _, _)| {
-            let batch = &batches[b as usize];
-            (
-                batch.physical,
-                batch.shader,
-                batch.faces,
-                batch.effects,
-                batch.lean,
-                batch.dissolve,
-                batch.compact,
-                batch.array,
-                batch.material,
-                batch.mesh,
-                b,
-            )
+        // Sort opaque batches so consecutive draws minimize pipeline, bind
+        // group, and buffer switches. When GPU-culled bindless is active,
+        // group bindless-eligible batches by (faces, effects, mesh, b) — ignoring
+        // material — so same-mesh batches remain contiguous (nb == prev_b + 1)
+        // and coalesce into multi_draw_indexed_indirect with 1 VB/IB bind.
+        let bindless = self.lit.bindless.as_ref().filter(|bt| {
+            gpu_cull
+                && self
+                    .visibility
+                    .gpu_cull
+                    .as_ref()
+                    .is_some_and(|gc| gc.uses_first_instance())
+                && bt.bind_group().is_some()
         });
+        let can_bindless = |batch: &Batch| -> bool {
+            let Some(bt) = bindless else {
+                return false;
+            };
+            !batch.physical
+                && !batch.blend
+                && !batch.transmissive
+                && !batch.array
+                && !batch.compact
+                && batch.shader.is_none()
+                && !batch.dissolve
+                && !batch.reveal
+                && Self::lightmap_family(&self.lights.lightmaps, batch, false).is_none()
+                && self.cache.materials[batch.material].bindless_ok
+                && bt
+                    .pipeline(batch.faces, batch.effects, self.frame_features)
+                    .is_some()
+        };
+        sort_opaque_ranges(&mut main_list.ranges, batches, can_bindless);
         for b in batches
             .iter()
             .filter(|b| b.transparent && b.layers & mask == 0)
@@ -220,5 +235,96 @@ impl Renderer {
             culled,
             blended_list,
         }
+    }
+}
+
+pub(super) fn sort_opaque_ranges(
+    ranges: &mut [(u32, u32, u32)],
+    batches: &[Batch],
+    mut is_bindless: impl FnMut(&Batch) -> bool,
+) {
+    ranges.sort_unstable_by_key(|&(b, _, _)| {
+        let batch = &batches[b as usize];
+        if is_bindless(batch) {
+            (
+                0u8,
+                false,
+                None,
+                batch.faces,
+                batch.effects,
+                false,
+                false,
+                false,
+                false,
+                0usize,
+                batch.mesh,
+                b,
+            )
+        } else {
+            (
+                1u8,
+                batch.physical,
+                batch.shader,
+                batch.faces,
+                batch.effects,
+                batch.lean,
+                batch.dissolve,
+                batch.compact,
+                batch.array,
+                batch.material,
+                batch.mesh,
+                b,
+            )
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stub_batch(mesh: usize, material: usize) -> Batch {
+        Batch {
+            mesh,
+            material,
+            first: 0,
+            count: 1,
+            transparent: false,
+            blend: false,
+            transmissive: false,
+            faces: Faces::from(Side::Front),
+            effects: true,
+            shader: None,
+            physical: false,
+            lean: false,
+            dissolve: false,
+            reveal: false,
+            compact: false,
+            array: false,
+            foliage: false,
+            simulated: false,
+            cast: true,
+            layers: 1,
+            reach: None,
+            crowd: None,
+        }
+    }
+
+    #[test]
+    fn bindless_sort_preserves_contiguous_mesh_batch_runs_for_mdi() {
+        // SortedInstances::rebuild orders batches by (mesh, material), so
+        // mesh 0 gets batches 0, 1, 2 across distinct materials 10, 20, 30,
+        // and mesh 1 gets batches 3, 4 across materials 10, 20.
+        let batches = vec![
+            stub_batch(0, 10),
+            stub_batch(0, 20),
+            stub_batch(0, 30),
+            stub_batch(1, 10),
+            stub_batch(1, 20),
+        ];
+        let mut ranges: Vec<(u32, u32, u32)> = (0..5).map(|b| (b, 0, 1)).collect();
+        sort_opaque_ranges(&mut ranges, &batches, |_| true);
+        let order: Vec<u32> = ranges.iter().map(|r| r.0).collect();
+        assert_eq!(order, vec![0, 1, 2, 3, 4]);
     }
 }

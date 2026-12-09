@@ -96,7 +96,11 @@ impl InstanceRecords {
             prev_instance_buffer,
             prev_instance_upload: upload::DirtyUpload::default(),
             prev_scratch: Vec::new(),
+            origins_scratch: Vec::new(),
             skinned_buffer,
+            skinned_upload: upload::DirtyUpload::default(),
+            skinned_clip_boxes: HashMap::new(),
+            skinned_scratch: Default::default(),
             palette: skin::GpuPalette::new(),
             previous_sway: Vec::new(),
             sway_serial: None,
@@ -264,9 +268,12 @@ impl ReflectionTargets {
         reflection_light_tables: Vec<wgpu::Buffer>,
         reflection_clusters: Vec<clusters::ClusterBuilder>,
     ) -> ReflectionTargets {
+        let n = reflection_fx_buffer.len();
         ReflectionTargets {
             reflection_buffer,
             reflection_fx_buffer,
+            reflection_fx_caches: (0..n).map(|_| Default::default()).collect(),
+            reflection_fx_lean_caches: (0..n).map(|_| Default::default()).collect(),
             reflection_light_tables,
             reflection_clusters,
             warned_planar: false,

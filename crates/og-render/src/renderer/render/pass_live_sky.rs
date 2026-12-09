@@ -39,7 +39,7 @@ impl Pass for LiveSkyPass {
             return;
         }
         let frame = |uniform: wgpu::BindingResource| {
-            r.frame_group(
+            r.cached_frame_group(
                 "frame (live sky)",
                 &r.frame_layout,
                 FrameGroupParts {

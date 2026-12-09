@@ -411,6 +411,17 @@ pub(crate) struct ScatterCull {
     owners: Vec<(u64, bool)>,
     /// The last frame whose chunks were culled ([`Self::finish`]).
     counted: Option<u64>,
+    /// Cached density-map bind groups keyed by resolved TextureView.
+    map_groups: crate::gpu::bind_cache::BindCache<wgpu::TextureView>,
+    /// Cached per-dispatch shared bind groups keyed by `(items, first, count, page, draws, pyramid)`.
+    shared_groups: crate::gpu::bind_cache::BindCache<(
+        wgpu::Buffer,
+        u32,
+        u32,
+        wgpu::Buffer,
+        wgpu::Buffer,
+        wgpu::TextureView,
+    )>,
     /// The main camera's counts, read back a frame or two after the cull.
     pub(crate) counts: CountReadbacks,
 }
@@ -817,6 +828,8 @@ impl ScatterCull {
             per_draw: per_draw.then(Default::default),
             owners: Vec::new(),
             counted: None,
+            map_groups: crate::gpu::bind_cache::BindCache::new(4),
+            shared_groups: crate::gpu::bind_cache::BindCache::new(4),
             counts: CountReadbacks::default(),
         }
     }
@@ -1063,78 +1076,94 @@ impl ScatterCull {
             lod: [self.lod[0], self.lod[1], 0.0, 0.0],
         };
         crate::traffic::write_buffer(queue, &self.view, 0, bytemuck::bytes_of(&gpu));
-        // One group per dispatch: its page of the list and its rows.
-        let shared = |d: &Dispatch| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("scatter cull"),
-                layout: &self.shared_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: self.view.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &self.items,
-                            offset: u64::from(d.first) * ITEM_SLOT,
-                            size: wgpu::BufferSize::new(u64::from(d.count) * ITEM_SLOT),
-                        }),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: self.pages[d.list as usize].0.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: self.draws.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: wgpu::BindingResource::TextureView(
-                            view.pyramid.map_or(&self.no_pyramid, |p| p.0),
-                        ),
-                    },
-                ],
-            })
-        };
-        let map_group = |m: Option<crate::TextureHandle>| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("scatter cull map"),
-                layout: &self.map_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(
-                            m.and_then(textures).unwrap_or(&self.white),
-                        ),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                ],
-            })
-        };
-        // One group per distinct map, in the order first met.
-        let mut maps: Vec<(Option<crate::TextureHandle>, wgpu::BindGroup)> = Vec::new();
-        for (m, _) in &self.frame {
-            if !maps.iter().any(|(h, _)| h == m) {
-                maps.push((*m, map_group(*m)));
-            }
+        self.map_groups.begin_frame();
+        self.shared_groups.begin_frame();
+        let pyramid_view = view.pyramid.map_or(&self.no_pyramid, |p| p.0);
+        let shared_layout = &self.shared_layout;
+        let view_buf = &self.view;
+        let items_buf = &self.items;
+        let draws_buf = &self.draws;
+        let pages = &self.pages;
+        let map_layout = &self.map_layout;
+        let white = &self.white;
+        let sampler = &self.sampler;
+        // Fetch or build cached bind groups for each dispatch (0 creates in steady state).
+        let mut shared_bgs: Vec<wgpu::BindGroup> = Vec::with_capacity(self.dispatches.len());
+        let mut map_bgs: Vec<wgpu::BindGroup> = Vec::with_capacity(self.dispatches.len());
+        for d in &self.dispatches {
+            let page_buf = &pages[d.list as usize].0;
+            let shared_key = (
+                items_buf.clone(),
+                d.first,
+                d.count,
+                page_buf.clone(),
+                draws_buf.clone(),
+                pyramid_view.clone(),
+            );
+            let sg = self
+                .shared_groups
+                .get_or_insert_with(shared_key, || {
+                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("scatter cull"),
+                        layout: shared_layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: view_buf.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: items_buf,
+                                    offset: u64::from(d.first) * ITEM_SLOT,
+                                    size: wgpu::BufferSize::new(u64::from(d.count) * ITEM_SLOT),
+                                }),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: page_buf.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: draws_buf.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 4,
+                                resource: wgpu::BindingResource::TextureView(pyramid_view),
+                            },
+                        ],
+                    })
+                })
+                .clone();
+            shared_bgs.push(sg);
+            let mview = d.map.and_then(textures).unwrap_or(white);
+            let mg = self
+                .map_groups
+                .get_or_insert_with(mview.clone(), || {
+                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("scatter cull map"),
+                        layout: map_layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(mview),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::Sampler(sampler),
+                            },
+                        ],
+                    })
+                })
+                .clone();
+            map_bgs.push(mg);
         }
-        let shared: Vec<wgpu::BindGroup> = self.dispatches.iter().map(shared).collect();
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("scatter cull"),
             timestamp_writes: None,
         });
         pass.set_pipeline(self.pipeline.wait());
-        for (d, shared) in self.dispatches.iter().zip(&shared) {
-            let map = &maps
-                .iter()
-                .find(|(h, _)| *h == d.map)
-                .expect("made above")
-                .1;
+        for ((d, shared), map) in self.dispatches.iter().zip(&shared_bgs).zip(&map_bgs) {
             pass.set_bind_group(0, shared, &[]);
             pass.set_bind_group(1, &self.pool.pages[d.pool as usize].1, &[]);
             pass.set_bind_group(2, map, &[]);
