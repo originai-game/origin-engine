@@ -106,7 +106,7 @@ for f in $(bun -e 'console.log(require(process.argv[1]).files.join(" "))' "$know
   [ -e "$knowledge/$f" ] || { echo "pack: packages/knowledge has no $f (its files list)" >&2; exit 1; }
   cp -R "$knowledge/$f" "$here/knowledge/$f"
 done
-rm -rf "$here/knowledge/scripts/sync-rules.ts" "$here/knowledge/scaffold/template/node_modules"
+rm -rf "$here/knowledge/scaffold/template/node_modules"
 # The built-in shared/CJK UI assets (templates/styles/{shared,cjk}: fonts,
 # icons, HUD fx, licences) ship as files in styles/, read by og's cook
 # (og-cook's look_styles.rs) rather than compiled into og; the copy is

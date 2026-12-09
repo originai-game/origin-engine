@@ -751,12 +751,6 @@ fn message(
             OP_ANSWERED,
             &json!({ "op": seq, "taken": taken, "version": version }),
         )?,
-        ServerMsg::AuthoritativeSnapshot(snap) => {
-            with(engine_id, |s| {
-                s.snapshot_since = true;
-                s.newest = s.newest.max(snap.tick);
-            });
-        }
     }
     Ok(())
 }

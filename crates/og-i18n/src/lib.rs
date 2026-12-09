@@ -24,7 +24,6 @@ pub mod localization;
 pub mod message;
 pub mod plural;
 pub mod segmenter;
-pub mod spacing;
 pub mod table;
 pub mod text;
 

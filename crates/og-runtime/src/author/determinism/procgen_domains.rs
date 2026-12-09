@@ -1,14 +1,12 @@
 //! Procedural generation determinism domains: `worldgen` (`og-worldgen` terrain,
 //! `Step::Volumes` cave, and persisted `og.WorldSemantics`) and `shape`
-//! (`og-shape` `ModelProgram`, smooth SDF blend, and `ConstraintGraph`).
+//! (`og-shape` `ModelProgram`).
 //!
 //! Avoids `HashMap`, platform `libm`, and target pointer-width assumptions so
 //! Native and WASM targets produce bit-identical 64-bit FNV-1a digests.
 
 use super::{put, put_f64};
 use og_core::hash::StableHasher;
-use og_core::math::DVec3;
-use std::collections::BTreeMap;
 
 /// Deterministic `og-worldgen` fixed-seed terrain + `Step::Volumes` cave +
 /// persisted `og.WorldSemantics` round-trip digest.
@@ -282,13 +280,9 @@ pub fn worldgen_hash() -> u64 {
     h.finish()
 }
 
-/// Deterministic `og-shape` `ModelProgram` + smooth SDF blend + topological
-/// `ConstraintGraph` vertex/index/placement digest.
+/// Deterministic `og-shape` `ModelProgram` vertex/index digest.
 pub fn shape_hash() -> u64 {
-    use og_shape::model::{
-        AnchorRef, ConstraintGraph, FaceKind, PartBounds3, PartId, PartState, SdfNode,
-        SdfPrimitive, SpatialConstraint, extract_sdf_blend, program,
-    };
+    use og_shape::model::program;
 
     let mut h = StableHasher::new();
 
@@ -343,115 +337,6 @@ pub fn shape_hash() -> u64 {
                 h.write_u32(idx);
             }
         }
-    }
-
-    // 2. Smooth SDF blend extraction (union + subtract).
-    let torso = SdfNode::Primitive(SdfPrimitive::Box {
-        center: DVec3::new(0.0, 0.0, 0.0),
-        half_extents: DVec3::new(0.45, 0.35, 0.30),
-        radius: 0.08,
-    });
-    let dome = SdfNode::Primitive(SdfPrimitive::Sphere {
-        center: DVec3::new(0.0, 0.35, 0.0),
-        radius: 0.32,
-    });
-    let bore = SdfNode::Primitive(SdfPrimitive::Capsule {
-        a: DVec3::new(-0.2, 0.0, -0.5),
-        b: DVec3::new(0.2, 0.0, 0.5),
-        radius: 0.14,
-    });
-    let blended = SdfNode::smooth_subtract(SdfNode::smooth_union(torso, dome, 0.14), bore, 0.06);
-    let bounds = PartBounds3::new(DVec3::new(-0.6, -0.5, -0.5), DVec3::new(0.6, 0.75, 0.5));
-    let sdf_solid = extract_sdf_blend(&blended, bounds, 0.14).expect("extract sdf blend");
-    h.write_u32(sdf_solid.positions.len() as u32);
-    for p in &sdf_solid.positions {
-        put_f64(&mut h, &[p.x, p.y, p.z]);
-    }
-    h.write_u32(sdf_solid.triangles.len() as u32);
-    for tri in &sdf_solid.triangles {
-        for &idx in tri {
-            h.write_u32(idx);
-        }
-    }
-
-    // 3. Declarative spatial ConstraintGraph (Snap + Attach + Ring).
-    let mut parts = BTreeMap::new();
-    let unit_box = PartBounds3::from_center_size(DVec3::ZERO, DVec3::new(1.0, 0.5, 1.0));
-    let small_box = PartBounds3::from_center_size(DVec3::ZERO, DVec3::new(0.3, 0.4, 0.3));
-    parts.insert(PartId::new("base"), PartState::new("base", unit_box));
-    parts.insert(
-        PartId::new("pedestal"),
-        PartState::new("pedestal", small_box),
-    );
-    parts.insert(PartId::new("finial"), PartState::new("finial", small_box));
-    for name in ["bolt_0", "bolt_1", "bolt_2", "bolt_3"] {
-        parts.insert(PartId::new(name), PartState::new(name, small_box));
-    }
-
-    let mut graph = ConstraintGraph::new();
-    graph.push(SpatialConstraint::Snap {
-        target: PartId::new("pedestal"),
-        target_anchor: AnchorRef::PartFace {
-            part: PartId::new("pedestal"),
-            face: FaceKind::NegY,
-            u: 0.5,
-            v: 0.5,
-        },
-        source_anchor: AnchorRef::PartFace {
-            part: PartId::new("base"),
-            face: FaceKind::PosY,
-            u: 0.5,
-            v: 0.5,
-        },
-        offset: DVec3::new(0.0, 0.02, 0.0),
-    });
-    graph.push(SpatialConstraint::Attach {
-        child: PartId::new("finial"),
-        parent: PartId::new("pedestal"),
-        parent_anchor: AnchorRef::PartFace {
-            part: PartId::new("pedestal"),
-            face: FaceKind::PosY,
-            u: 0.5,
-            v: 0.5,
-        },
-        child_anchor: AnchorRef::PartFace {
-            part: PartId::new("finial"),
-            face: FaceKind::NegY,
-            u: 0.5,
-            v: 0.5,
-        },
-        offset: DVec3::ZERO,
-    });
-    graph.push(SpatialConstraint::Ring {
-        parts: vec![
-            PartId::new("bolt_0"),
-            PartId::new("bolt_1"),
-            PartId::new("bolt_2"),
-            PartId::new("bolt_3"),
-        ],
-        center_anchor: AnchorRef::PartFace {
-            part: PartId::new("base"),
-            face: FaceKind::PosY,
-            u: 0.5,
-            v: 0.5,
-        },
-        radius: 0.35,
-        start_angle: 0.25,
-    });
-    let order = graph.solve(&mut parts).expect("solve constraint graph");
-    h.write_u32(order.len() as u32);
-    for id in &order {
-        h.write_str(id.as_str());
-        let st = &parts[id];
-        put_f64(
-            &mut h,
-            &[
-                st.translation.x,
-                st.translation.y,
-                st.translation.z,
-                st.rotation_y,
-            ],
-        );
     }
 
     h.finish()

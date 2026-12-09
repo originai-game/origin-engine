@@ -11,34 +11,14 @@ import type { MemoryColumn } from "../../types/internal.d.ts";
 import type { Result } from "../runtime/result.ts";
 import type { HostAbi } from "../generated/abi.ts";
 import bindings from "../../types/bindings.json" with { type: "json" };
-import {
-  type CapabilityHost,
-  type CapabilityRegistrationGlue,
-  initCapabilityLoader,
-} from "./capabilities.ts";
 import { fetchResource } from "./fetch.js";
 import { ENGINE_BUILD } from "../build-identity.ts";
 
 export {
-  CAPABILITY_ABI_VERSION,
   CAPABILITY_NAMES,
-  CapabilityLoader,
-  bindCapabilityInstance,
-  capabilityLoader,
-  capabilityUrl,
-  fetchCapabilityHost,
-  initCapabilityLoader,
-  instantiateCapability,
   isCapabilityName,
-  loadCapabilities,
-  loadedCapabilities,
   parseWasmManifest,
-  settleCapabilities,
-  type CapabilityHandshake,
-  type CapabilityHost,
-  type CapabilityInstance,
   type CapabilityName,
-  type CapabilityRegistrationGlue,
   type CapabilitySpec,
   type WasmManifest,
 } from "./capabilities.ts";
@@ -78,7 +58,7 @@ export function withPublishRefusals(glue: Record<string, unknown>): Record<strin
 }
 
 /** The wasm-bindgen glue module: its default export initialises it. */
-export interface WebGlue extends Record<string, unknown>, CapabilityRegistrationGlue {
+export interface WebGlue extends Record<string, unknown> {
   default(input?: { module_or_path: unknown }): Promise<{ memory: WebAssembly.Memory }>;
   og_web_init(): void;
   /** The lanes variant only (wasm-bindgen-rayon): starts `threads` Workers sharing the module's memory. */
@@ -161,19 +141,15 @@ async function startPool(start: () => Promise<unknown>, deadlineMs: number): Pro
 /**
  * Initialise the glue with the wasm (a URL, a Response or the bytes) and bind
  * the runtime to it. Zero `WebAssembly.instantiate` monkey-patching and zero
- * synchronous XHR: optional capabilities load asynchronously through
- * `capabilities` ({@link CapabilityHost}) and register into `CapabilityVTable`
- * before tick 0.
+ * synchronous XHR.
  */
 export async function loadWebHost(
   glue: WebGlue,
   wasm?: unknown,
   threads?: number,
-  capabilities?: CapabilityHost | null,
 ): Promise<HostBinding> {
   const bound = boundHost();
   if (bound) return bound;
-  const loader = initCapabilityLoader(capabilities ?? null);
   const input = typeof wasm === "string" || wasm instanceof URL ? await fetchResource(wasm) : wasm;
   const exports = await glue.default(input === undefined ? undefined : { module_or_path: input });
   const mismatch = webBuildMismatch(glue);
@@ -185,10 +161,6 @@ export async function loadWebHost(
     glue.og_lanes_ready(threads);
   }
   glue.og_web_init();
-  if (capabilities?.required && capabilities.required.length > 0) {
-    await loader.loadAll(capabilities.required);
-    loader.registerAllIntoHost(glue, false);
-  }
   const memory = exports.memory;
   const abi = withPublishRefusals(glue) as unknown as HostAbi<unknown>;
   const sharedOffset = abi.og_host_shared() as number;
@@ -229,7 +201,7 @@ export async function loadWebHost(
 }
 
 /** The wasm exports the Worker uses beyond the binding symbols. */
-export interface WebExtras extends CapabilityRegistrationGlue {
+export interface WebExtras {
   og_web_put_file(path: string, bytes: Uint8Array, integrity?: string): void;
   og_web_fail_file(path: string, reason: string): void;
   /** A transcoder job's answer, by the key the engine gave it (og_web_set_transcoder), as OGWire Result<void>. */
@@ -258,18 +230,6 @@ export interface WebExtras extends CapabilityRegistrationGlue {
   og_web_put_inflated?(key: number, bytes: Uint8Array): void;
   og_web_fail_inflated?(key: number, reason: string): void;
   og_web_set_image_decoder?(decode: (key: number, bytes: Uint8Array) => void): void;
-  /** OGWire List<string> of optional capabilities content being prepared needs (capabilities.ts). */
-  og_web_set_capability_prefetcher?(prefetch: (names: Uint8Array) => void): void;
-  /** OGWire List<string> of capabilities compiled directly into core WASM. */
-  og_web_compiled_capabilities?(): Uint8Array;
-  /** OGWire List<string> of capabilities registered in CapabilityVTable. */
-  og_web_loaded_capabilities?(): Uint8Array;
-  /** Whether capability `name` is loaded (compiled-in or vtable-registered). */
-  og_web_capability_loaded?(name: string): boolean;
-  /** Unregisters a previously registered capability vtable. */
-  og_web_unregister_capability?(name: string): boolean;
-  /** Invokes a registered capability opcode synchronously; returns OGWire Result<Vec<u8>>. */
-  og_web_invoke_capability?(name: string, op: number, payload: Uint8Array): Uint8Array;
   /** RGBA8 rows top to bottom. */
   og_web_put_image?(key: number, width: number, height: number, rgba: Uint8Array): void;
   og_web_fail_image?(key: number, reason: string): void;

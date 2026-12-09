@@ -48,17 +48,14 @@ if (which === "node") {
   const dir = argv.includes("--dir") ? opt("--dir", "") : join(pkg, "dist", "web-publish");
   const { loadWebHost } = await import("../../src/web/host.ts");
   const glue = await import(join(dir, "origin-engine-lanes.js"));
-  const { fileCapabilityHost } = await import("../../src/node/modules.ts");
-  await loadWebHost(glue, readFileSync(join(dir, "origin-engine-lanes_bg.wasm")), threads, fileCapabilityHost(dir));
+  await loadWebHost(glue, readFileSync(join(dir, "origin-engine-lanes_bg.wasm")), threads);
   lanesReport = glue.og_web_lanes;
 } else {
-  const { loadWebHost, loadCapabilities } = await import("../../src/web/host.ts");
+  const { loadWebHost } = await import("../../src/web/host.ts");
   const directory = which === "publish" ? "web-publish" : "web";
   const dir = argv.includes("--dir") ? opt("--dir", "") : join(pkg, "dist", directory);
   const glue = await import(join(dir, "origin-engine.js"));
-  const { fileCapabilityHost } = await import("../../src/node/modules.ts");
-  await loadWebHost(glue, readFileSync(join(dir, "origin-engine_bg.wasm")), undefined, fileCapabilityHost(dir));
-  if (argv.includes("--modules")) await loadCapabilities(opt("--modules", "").split(","));
+  await loadWebHost(glue, readFileSync(join(dir, "origin-engine_bg.wasm")));
 }
 
 const Tally = defineResource("PhTally", { entered: u32(), started: u32(), inside: u32(), sensor: Entity() });
@@ -161,7 +158,7 @@ console.log(
     advanceMs: +ms.toFixed(2),
     ...(snapshot ? { snapshot: snapshot.value } : {}),
     ...(lanesReport ? { lanes: JSON.parse(lanesReport()) } : {}),
-    ...(which === "publish" || which === "lanes" ? { modules: (await import("../../src/web/host.ts")).loadedCapabilities() } : {}),
+    ...(which === "publish" || which === "lanes" ? { modules: [] } : {}),
   }),
 );
 // The lanes glue's wasm-bindgen-rayon snippet listens for a pool Worker's

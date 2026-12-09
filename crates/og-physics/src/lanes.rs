@@ -31,11 +31,6 @@ pub struct Grains {
     /// archetype's bodies' og.RigidBody and og.Collider); they split from
     /// two grains.
     pub rows: usize,
-    /// The ragdolls of one task when a step plans their bones' targets
-    /// before the step; they split from two grains. Measured not to pay to
-    /// 1,024 ragdolls (0.2 ms in all, most of it the rapier calls made in
-    /// ragdoll order), so `usize::MAX`: never.
-    pub ragdolls: usize,
     /// The work of one task when ropes step side by side, in point passes
     /// (points × iterations); they split from two tasks' worth.
     pub rope_work: usize,
@@ -67,7 +62,6 @@ impl Grains {
             pairs: 2048,
             bodies: usize::MAX,
             rows: 1024,
-            ragdolls: usize::MAX,
             // Five threads split ropes from eight as four do, six from 16,
             // seven and up from about 24.
             rope_work: match threads {
@@ -91,7 +85,6 @@ impl Grains {
             pairs: 1,
             bodies: 1,
             rows: 1,
-            ragdolls: 1,
             rope_work: 1,
             cloth_work: 1,
             fluid_work: 1,

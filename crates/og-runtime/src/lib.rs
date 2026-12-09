@@ -53,7 +53,6 @@ pub use ui_frame::ui_frame;
 
 mod author;
 mod bind;
-pub mod capability;
 pub mod data_plane;
 mod engine;
 mod host;
@@ -62,8 +61,6 @@ mod registry;
 mod world;
 
 // The hosts' paths into the boundary.
-pub use data_plane::command_buffer::og_engine_flush_commands;
-pub use data_plane::wire::handshake as og_engine_wire_handshake;
 pub use engine::parallel_batch;
 pub use host::{host_impl, shared, ui_cursor, wire};
 pub use world::stream::decode_pool::ResidencyDecoder;

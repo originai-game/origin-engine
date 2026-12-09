@@ -31,7 +31,6 @@ pub mod protocol;
 pub mod server;
 #[cfg(feature = "server")]
 pub mod shard;
-pub mod simulate;
 #[cfg(all(feature = "server", not(target_arch = "wasm32")))]
 pub mod store;
 pub mod view;

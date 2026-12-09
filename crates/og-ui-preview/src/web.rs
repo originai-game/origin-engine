@@ -309,12 +309,6 @@ pub fn og_ui_preview_material(name: String, wgsl: String, params_bin: Vec<u8>) -
     }))
 }
 
-/// Registers a cooked VFX blob for `<Effect>` preview rendering.
-#[wasm_bindgen]
-pub fn og_ui_preview_effect(name: String, vfx_bytes: Vec<u8>) -> Vec<u8> {
-    wire::encode_result(with(|s| s.preview.add_effect(name, vfx_bytes).map(|_| ())))
-}
-
 /// Delivers Web IME `compositionupdate` / `compositionend` preedit state.
 #[wasm_bindgen]
 pub fn og_ui_preview_composition(preedit: Option<String>) {

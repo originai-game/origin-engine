@@ -8,7 +8,6 @@ use crate::{
     DECODED_IMAGES, FETCHER, FILES, IMAGE_DECODER, INFLATED, INFLATER, ORPHANED, PERFORMANCE,
     REQUESTED, VIDEO,
 };
-use og_api::wire;
 use og_runtime::{Dispatch, Fetch, Hooks};
 use wasm_bindgen::prelude::*;
 
@@ -154,15 +153,6 @@ impl Hooks for WebHooks {
 
     fn forget_texture_keys(&self, keys: &[(String, u64)]) {
         crate::assets::drop_texture_keys(keys);
-    }
-
-    fn prefetch_modules(&self, modules: &[String]) {
-        crate::CAPABILITY_PREFETCHER.with(|f| {
-            if let Some(prefetch) = &*f.borrow() {
-                let names = wire::encode_value(modules);
-                let _ = prefetch.call1(&JsValue::NULL, &js_sys::Uint8Array::from(names.as_slice()));
-            }
-        });
     }
 
     fn inflate_start(&self, key: u64, zlib: &[u8]) -> bool {

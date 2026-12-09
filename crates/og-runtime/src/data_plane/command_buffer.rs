@@ -1,7 +1,7 @@
 //! Shared-memory `TickCommandBuffer` executor (`SHARED_BYTES[0x5100..0x40000)`)
 //! and unified packed range validation.
 
-use super::{frame_header, wire};
+use super::frame_header;
 use crate::engine::{Engine, engine, running};
 use crate::host::codec::{FieldLayout, Layout};
 use crate::host::shared;
@@ -118,18 +118,6 @@ pub fn apply_masked_fields(
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BatchStats {
     pub executed: u32,
-}
-
-/// Flushes and executes all pending commands in `SHARED_BYTES[CMD_BUF_OFFSET..]` for `world`.
-/// Returns `0` on success or `-(ErrorCode as i32)` after writing the structured error to scratch.
-pub fn og_engine_flush_commands(world: u32) -> i32 {
-    match flush_commands_inner(world) {
-        Ok(_) => 0,
-        Err(e) => {
-            wire::write_error(&e);
-            -(e.code() as i32)
-        }
-    }
 }
 
 /// Executes all queued commands currently residing in `SHARED_BYTES[CMD_BUF_OFFSET..]`.

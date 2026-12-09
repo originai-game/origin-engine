@@ -42,12 +42,6 @@ pub struct Conflict {
     pub context: String,
 }
 
-impl Conflict {
-    pub fn to_json(&self) -> Value {
-        json!({ "action": self.action, "slot": self.slot, "control": self.control, "actionMap": self.context })
-    }
-}
-
 /// A rebinding (IDL `input.RebindDesc`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RebindDesc {
@@ -61,38 +55,11 @@ pub struct RebindDesc {
     pub policy: ConflictPolicy,
 }
 
-impl RebindDesc {
-    pub fn from_json(v: &Value) -> Result<RebindDesc, String> {
-        Ok(RebindDesc {
-            action: str_of(v, "action")?,
-            slot: f32_of(v, "slot", 0.0)?.max(0.0) as u32,
-            part: str_of(v, "part")?,
-            binding: match v.get("binding") {
-                None | Some(Value::Null) => Binding::default(),
-                Some(b) => Binding::from_json(b)?,
-            },
-            policy: match v.get("policy") {
-                None | Some(Value::Null) => ConflictPolicy::Refuse,
-                Some(p) => p
-                    .as_str()
-                    .and_then(ConflictPolicy::from_name)
-                    .ok_or_else(|| format!("policy is refuse, swap, replace or allow, not {p}"))?,
-            },
-        })
-    }
-}
-
 /// What a rebinding did (IDL `input.RebindAnswer`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RebindAnswer {
     pub applied: bool,
     pub conflicts: Vec<Conflict>,
-}
-
-impl RebindAnswer {
-    pub fn to_json(&self) -> Value {
-        json!({ "applied": self.applied, "conflicts": self.conflicts.iter().map(Conflict::to_json).collect::<Vec<_>>() })
-    }
 }
 
 /// Which devices a capture takes.
@@ -107,18 +74,6 @@ pub enum CaptureAccept {
 
 impl CaptureAccept {
     pub const NAMES: [&'static str; 3] = ["any", "keyboardMouse", "gamepad"];
-    const ALL: [CaptureAccept; 3] = [
-        CaptureAccept::Any,
-        CaptureAccept::KeyboardMouse,
-        CaptureAccept::Gamepad,
-    ];
-
-    fn from_name(n: &str) -> Option<CaptureAccept> {
-        Self::NAMES
-            .iter()
-            .position(|x| *x == n)
-            .map(|i| Self::ALL[i])
-    }
 }
 
 /// A capture of the player's next input for a binding (IDL
@@ -134,37 +89,6 @@ pub struct CaptureDesc {
     pub cancel: Vec<String>,
     /// It cancels itself after this long (0: never), in simulated time.
     pub timeout_ms: f32,
-}
-
-impl CaptureDesc {
-    pub fn from_json(v: &Value) -> Result<CaptureDesc, String> {
-        let cancel = match v.get("cancel") {
-            None | Some(Value::Null) => Vec::new(),
-            Some(Value::Array(a)) => a
-                .iter()
-                .map(|c| {
-                    c.as_str()
-                        .map(str::to_string)
-                        .ok_or("cancel lists control names")
-                })
-                .collect::<Result<_, _>>()?,
-            Some(_) => return Err("cancel is a list of control names".into()),
-        };
-        Ok(CaptureDesc {
-            action: str_of(v, "action")?,
-            slot: f32_of(v, "slot", 0.0)?.max(0.0) as u32,
-            part: str_of(v, "part")?,
-            accept: match v.get("accept") {
-                None | Some(Value::Null) => CaptureAccept::Any,
-                Some(a) => a
-                    .as_str()
-                    .and_then(CaptureAccept::from_name)
-                    .ok_or_else(|| format!("accept is any, keyboardMouse or gamepad, not {a}"))?,
-            },
-            cancel,
-            timeout_ms: f32_of(v, "timeoutMs", 0.0)?.max(0.0),
-        })
-    }
 }
 
 /// Where a capture is (IDL `input.CaptureState`).
@@ -186,17 +110,6 @@ pub struct CaptureState {
     pub binding: Binding,
     /// What applying it would conflict with.
     pub conflicts: Vec<Conflict>,
-}
-
-impl CaptureState {
-    pub fn to_json(&self) -> Value {
-        json!({
-            "active": self.active, "done": self.done, "cancelled": self.cancelled,
-            "action": self.action, "slot": self.slot, "part": self.part, "control": self.control,
-            "binding": self.binding.to_json(),
-            "conflicts": self.conflicts.iter().map(Conflict::to_json).collect::<Vec<_>>(),
-        })
-    }
 }
 
 impl ActionMap {

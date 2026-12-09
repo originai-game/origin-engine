@@ -24,8 +24,7 @@ if (host === "node") {
   const dir = host === "publish" ? "web-publish" : "web";
   const { loadWebHost } = await import("../../src/web/host.ts");
   const glue = await import(join(pkg, "dist", dir, "origin-engine.js"));
-  const { fileCapabilityHost } = await import("../../src/node/modules.ts");
-  await loadWebHost(glue, readFileSync(join(pkg, "dist", dir, "origin-engine_bg.wasm")), undefined, fileCapabilityHost(join(pkg, "dist", dir)));
+  await loadWebHost(glue, readFileSync(join(pkg, "dist", dir, "origin-engine_bg.wasm")));
 }
 
 const RsPos = defineComponent("RsPos", { x: f32(), v: f32(1) });

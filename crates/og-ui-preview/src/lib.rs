@@ -89,10 +89,6 @@ pub struct Preview {
     materials_by_name: BTreeMap<String, PaintMaterial>,
     materials_by_id: Rc<RefCell<Vec<PaintMaterial>>>,
     material_shaders: Vec<UiMaterialShader>,
-    /// Registered `<Effect>` blobs by name and handle.
-    effects: BTreeMap<String, u64>,
-    effect_blobs: BTreeMap<u64, Vec<u8>>,
-    next_effect_handle: u64,
     /// Active IME composition preedit text, if any.
     composition: Option<String>,
     resolved: Option<Resolved>,
@@ -159,9 +155,6 @@ impl Preview {
             materials_by_name: BTreeMap::new(),
             materials_by_id,
             material_shaders: Vec::new(),
-            effects: BTreeMap::new(),
-            effect_blobs: BTreeMap::new(),
-            next_effect_handle: 1,
             composition: None,
             resolved: None,
             sized: Rc::default(),
@@ -365,18 +358,6 @@ impl Preview {
         &self.material_shaders
     }
 
-    /// Registers a cooked VFX blob for `<Effect>` preview stepping.
-    pub fn add_effect(&mut self, name: String, vfx_bytes: Vec<u8>) -> Result<u64, String> {
-        let handle = self.next_effect_handle;
-        self.next_effect_handle += 1;
-        self.effect_blobs.insert(handle, vfx_bytes);
-        if !name.is_empty() {
-            self.effects.insert(name, handle);
-        }
-        self.assets_rev += 1;
-        Ok(handle)
-    }
-
     /// Sets or clears active Web IME preedit composition text.
     pub fn set_composition(&mut self, preedit: Option<String>) {
         self.composition = preedit.filter(|s| !s.is_empty());
@@ -461,7 +442,7 @@ impl Preview {
             window,
             slots: &self.texture_slots,
             materials: self.materials_by_name.clone(),
-            effects: self.effects.clone(),
+            effects: BTreeMap::new(),
             sized: sized.clone(),
             dynamic_widths: self.dynamic_widths.clone(),
             container_widths: self.container_widths.clone(),
@@ -647,7 +628,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preview_registers_textures_materials_effects_icons_and_ime() {
+    fn preview_registers_textures_materials_icons_and_ime() {
         let mut p = Preview::new();
         let slot = p.add_texture("panel-nine".into(), 101, 64, 64);
         assert_eq!(slot, 1);
@@ -656,10 +637,6 @@ mod tests {
             .expect("add material");
         assert_eq!(mat_idx, 0);
         assert_eq!(p.material_shaders().len(), 1);
-        let fx_handle = p
-            .add_effect("spark".into(), vec![1, 2, 3, 4])
-            .expect("add effect");
-        assert_eq!(fx_handle, 1);
         p.set_icon_atlas(&[], b"sword\nshield\n")
             .expect("icon names");
         assert_eq!(p.icons.names, vec!["sword", "shield"]);

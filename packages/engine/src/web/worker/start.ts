@@ -35,15 +35,7 @@ import {
 } from "../boot.ts";
 import { probeSharedWasmMemory, runParallelBootDag } from "../dag-boot.ts";
 import { fetchResource, fetchResourceStream, fetchState } from "../fetch.js";
-import {
-  capabilityLoader,
-  fetchCapabilityHost,
-  loadCapabilities,
-  loadWebHost,
-  loadedCapabilities,
-  settleCapabilities,
-  type CapabilityHost,
-} from "../host.ts";
+import { loadWebHost } from "../host.ts";
 import { settle, SETTLE_FIRST_MS, SETTLE_MS } from "../settle.ts";
 import type { Gate } from "./gate.ts";
 import { choose, onDeviceAdapter, usePipelines } from "./device.ts";
@@ -111,9 +103,8 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
       // Track A: GPU adapter pre-warm (overlaps with WASM and bundle fetches).
       trackGpu: () => probeGpuTrack(data),
 
-      // Track B: Microsecond SAB probe + stream-compile core WASM + concurrent async `og-cap-*.wasm` sidecars.
+      // Track B: Microsecond SAB probe + stream-compile core WASM.
       trackWasm: async () => {
-        const capHost: CapabilityHost | null = data.capabilities ? fetchCapabilityHost(data.capabilities) : null;
         let lanes: { on: boolean; threads: number; why: string } = {
           on: false,
           threads: 1,
@@ -134,7 +125,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
                 counted(data.lanes.wasm, lanesBytes),
               ]);
               if (data.expect) received.total = total + (lanesBytes ?? 0) - (data.expect.wasm ?? 0);
-              await loadWebHost(g, stream, data.lanes.threads, capHost);
+              await loadWebHost(g, stream, data.lanes.threads);
               glue = g;
               lanes = { on: true, threads: data.lanes.threads, why: "" };
             } catch (e) {
@@ -152,7 +143,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
             import(data.glue) as Promise<Glue>,
             counted(data.wasm, data.expect?.wasm),
           ]);
-          await loadWebHost(g, stream, undefined, capHost);
+          await loadWebHost(g, stream, undefined);
           glue = g;
         }
         return { glue, lanes };
@@ -196,11 +187,6 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     installInflater(glue);
     await installVideo(glue, data.av1, data.decoders?.av1);
     run.audioDecoder = data.decoders?.audio;
-    glue.og_web_set_capability_prefetcher?.((names) => {
-      loadCapabilities(decodeWire<string[]>(names))
-        .then(() => capabilityLoader().registerAllIntoHost(glue, false))
-        .catch(() => {});
-    });
     installImageDecoder(glue);
     installTranscoder(glue, data.basis, dag.basis);
 
@@ -273,10 +259,6 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
 
     const prepared = await engine.prepare();
     if (!prepared.ok) throw new Error(prepared.reason);
-    // Settle all async capability sidecars and lock the vtable before tick 0
-    // (guarantees zero post-first-tick blocking loads).
-    await settleCapabilities();
-    capabilityLoader().registerAllIntoHost(glue, true);
 
     progress(1, "ready");
     run.ready = true;
@@ -291,7 +273,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
       files: loaded?.files ?? 0,
       textures: loaded?.textures ?? 0,
       lanes,
-      capabilities: loadedCapabilities(),
+      capabilities: [],
       ...(gpu ? { gpu } : {}),
     });
     void loop.requests();

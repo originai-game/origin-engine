@@ -19,17 +19,14 @@
 pub mod candidates;
 pub mod contact;
 pub mod hits;
-pub mod projectile;
 pub mod shape;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::hits::{Hurt, NoColliders, Swings, Volume};
-    use crate::projectile::{AoeQuery, AoeShape, ProjectileSweep};
     use crate::shape::{Pose, Shape};
     use og_core::glam::{Quat, Vec3};
-    use std::collections::BTreeSet;
 
     #[test]
     fn hit_volume_broad_phase_and_auto_swing_edge() {
@@ -165,59 +162,12 @@ mod tests {
     }
 
     #[test]
-    fn projectile_sweep_and_aoe_query_and_candidates_limit() {
-        let hurts = vec![
-            Hurt {
-                entity: 101,
-                owner: 11,
-                team: 2,
-                solid: Shape::Sphere { radius: 0.5 }
-                    .place(&Pose::new(Vec3::new(5.0, 0.0, 0.0), Quat::IDENTITY)),
-            },
-            Hurt {
-                entity: 102,
-                owner: 12,
-                team: 2,
-                solid: Shape::Sphere { radius: 0.5 }
-                    .place(&Pose::new(Vec3::new(10.0, 0.0, 0.0), Quat::IDENTITY)),
-            },
-        ];
-        let proj = ProjectileSweep {
-            entity: 50,
-            owner: 1,
-            team: 1,
-            position: Vec3::ZERO,
-            velocity: Vec3::new(20.0, 0.0, 0.0),
-            gravity: Vec3::ZERO,
-            radius: 0.25,
-            max_pierce: 1,
-            pierced: 0,
-            colliders: 0,
-        };
-        let res = proj.step(0.6, &hurts, &NoColliders, &BTreeSet::new());
-        assert_eq!(res.hits.len(), 2);
-        assert_eq!(res.hits[0].target, 11);
-        assert_eq!(res.hits[1].target, 12);
-        assert!(res.expired);
-
+    fn candidates_limit_respects_filter_and_cap() {
         let pts = vec![
             (1, Vec3::new(2.0, 0.0, 0.0)),
             (2, Vec3::new(4.0, 0.0, 0.0)),
             (3, Vec3::new(8.0, 0.0, 0.0)),
         ];
-        let aoe = AoeQuery {
-            origin: Vec3::ZERO,
-            shape: AoeShape::Ring {
-                inner_radius: 3.0,
-                outer_radius: 6.0,
-                half_height: 1.0,
-            },
-            limit: 0,
-        };
-        let ring_hits = aoe.query(&pts, None);
-        assert_eq!(ring_hits.len(), 1);
-        assert_eq!(ring_hits[0].entity, 2);
-
         let limited = candidates::candidates_limited(
             &candidates::Around {
                 from: Vec3::ZERO,

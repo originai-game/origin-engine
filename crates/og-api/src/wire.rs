@@ -12,9 +12,6 @@ pub use codec::*;
 pub mod packed;
 pub use packed::{FromPacked, FromPackedValue, PackedField};
 
-/// Positional Binary Wire v2 (`OGW2`): schema-hash validated zero-key binary codec.
-pub mod positional;
-
 #[rustfmt::skip]
 #[path = "generated/wire.rs"]
 mod types;

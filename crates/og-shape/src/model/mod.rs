@@ -23,25 +23,17 @@
 //! export. Angles are radians.
 
 mod checked;
-pub mod constraints;
 mod error;
-pub mod part_id;
 pub mod place;
 pub mod program;
-pub mod sdf_blend;
 mod tree;
 
 pub use crate::boolean::{BoolOp, BoolReport};
 pub use crate::math::Frame;
 pub use crate::scene::{Interfering, JointKind, Material, Mimic, Placement};
 pub use checked::loft;
-pub use constraints::{ConstraintError, ConstraintGraph, PartState, SpatialConstraint};
 pub use error::ModelError;
-pub use part_id::{
-    AnchorRef, COORD_UNIT, CoordFrame, EdgeKind, FRONT_AXIS, FaceKind, PartBounds3, PartId, UP_AXIS,
-};
 pub use place::Path;
-pub use sdf_blend::{SdfBlendOp, SdfNode, SdfPrimitive, extract_sdf_blend, smax, smin};
 pub use tree::{
     BoolRecord, Built, Combine, Id, JointDesc, Key, Model, PartMeasures, Seating, Unit,
 };

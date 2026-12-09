@@ -479,13 +479,6 @@ pub fn og_web_install_video(
     wire::encode_result(Ok(()))
 }
 
-/// The Worker's async `prefetch(OGWire List<String>)`, called with optional
-/// capability names content being prepared needs (`capabilities.ts`).
-#[wasm_bindgen]
-pub fn og_web_set_capability_prefetcher(prefetch: js_sys::Function) {
-    crate::CAPABILITY_PREFETCHER.with(|f| *f.borrow_mut() = Some(prefetch));
-}
-
 /// The Worker's `decodeImage(key, bytes)`, called to decode an uncooked
 /// image (og.load.imageData) away from the engine with the browser's own
 /// decoders; it answers later with `og_web_put_image` or `og_web_fail_image`.

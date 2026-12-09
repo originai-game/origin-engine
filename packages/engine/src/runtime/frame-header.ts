@@ -1,5 +1,4 @@
-// 256-byte FrameHeader view (`SHARED_BYTES[0x0000..0x0100)`), 32B local Mulberry32 RngSlot,
-// and deterministic 512-slot EntityPreAllocPool consumer (Seam 2 & Seam 3.2A).
+// 256-byte FrameHeader view (`SHARED_BYTES[0x0000..0x0100)`) and 32B local Mulberry32 RngSlot.
 
 import { words } from "./host.ts";
 import { rt } from "./state.ts";
@@ -7,11 +6,9 @@ import { rt } from "./state.ts";
 // Exact byte/word offsets matching `crates/og-api/src/shared_layout.rs`.
 export const SHARED_TOTAL_BYTES = 262_144;
 export const FRAME_HEADER_BYTES = 256;
-export const ENTITY_POOL_OFFSET = 0x0100;
-export const ENTITY_POOL_CAP = 512;
-export const SCRATCH_OFFSET = 0x1100;
+export const SCRATCH_OFFSET = 0x0100;
 export const SCRATCH_LEN = 16_384;
-export const CMD_BUF_OFFSET = 0x5100;
+export const CMD_BUF_OFFSET = 0x4100;
 export const CMD_BUF_CAP = SHARED_TOTAL_BYTES - CMD_BUF_OFFSET;
 export const FRAME_HEADER_MAGIC_VERSION = 0x4f47_0200;
 
@@ -39,8 +36,6 @@ export const FH_ERROR_LEN = 22;                 // 0x58
 export const FH_SCHEMA_HASH_LO = 23;            // 0x5C
 export const FH_CMD_WRITE_POS = 24;             // 0x60
 export const FH_CMD_COUNT = 25;                 // 0x64
-export const FH_ENTITY_POOL_HEAD = 26;          // 0x68
-export const FH_ENTITY_POOL_LEN = 27;           // 0x6C
 export const FH_DIRTY_MASK_LO = 28;             // 0x70
 export const FH_DIRTY_MASK_HI = 29;             // 0x74
 export const FH_ACTIVE_QUERY_COUNT = 30;        // 0x78

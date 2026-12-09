@@ -69,8 +69,6 @@ export interface UiPreview {
   texture(name: string, handle: number | bigint, width: number, height: number, rgba: Uint8Array): Result<void>;
   /** Registers a custom WGSL UI material shader for `material-*` and `<View material={...}>`. */
   material(name: string, wgsl: string, paramsBin: Uint8Array): Result<void>;
-  /** Registers a cooked VFX blob for `<Effect>` preview rendering. */
-  effect(name: string, vfxBytes: Uint8Array): Result<void>;
   /** Delivers Web IME `compositionupdate` / `compositionend` preedit state. */
   composition(preedit: string | null): void;
   /** The manifest (`cooked/bundle.ogb`) of the bundle string tables come from. */
@@ -104,7 +102,6 @@ interface Glue {
   og_ui_preview_icon_atlas(fontBytes: Uint8Array, cellsBin: Uint8Array): Uint8Array;
   og_ui_preview_texture(name: string, handle: bigint, width: number, height: number, rgba: Uint8Array): Uint8Array;
   og_ui_preview_material(name: string, wgsl: string, paramsBin: Uint8Array): Uint8Array;
-  og_ui_preview_effect(name: string, vfxBytes: Uint8Array): Uint8Array;
   og_ui_preview_composition(preedit?: string | null): void;
   og_ui_preview_patch(bytes: Uint8Array): Uint8Array;
   og_ui_preview_viewport(): Uint8Array;
@@ -179,7 +176,6 @@ export async function loadUiPreview(wasm?: UiPreviewWasm): Promise<UiPreview> {
     texture: (name, handle, width, height, rgba) =>
       decodeWire<Result<void>>(glue.og_ui_preview_texture(name, BigInt(handle), width, height, rgba)),
     material: (name, wgsl, paramsBin) => decodeWire<Result<void>>(glue.og_ui_preview_material(name, wgsl, paramsBin)),
-    effect: (name, vfxBytes) => decodeWire<Result<void>>(glue.og_ui_preview_effect(name, vfxBytes)),
     composition: (preedit) => glue.og_ui_preview_composition(preedit),
     bundle: (manifest) => decodeWire<Result<void>>(glue.og_ui_preview_bundle(manifest)),
     strings: (id, bytes) => decodeWire<Result<void>>(glue.og_ui_preview_strings(id, bytes)),

@@ -5,15 +5,6 @@ use og_core::bytes::{ByteReader, ByteWriter};
 
 pub(super) struct AiBlock(pub(super) AiSystem);
 
-/// The og.ai trailer's tag for game actions' pending results.
-const TAG_RESULTS: u16 = 1;
-/// The trailer's section of [`State::origin`], when it is not zero.
-const TAG_ORIGIN: u16 = 2;
-/// The trailer's section of [`State::squads`], when non-empty.
-const TAG_SQUADS: u16 = 3;
-/// The trailer's section of [`State::threats`], when non-empty.
-const TAG_THREATS: u16 = 4;
-
 #[derive(Debug)]
 struct Saved {
     mems: IdMap<u64, AgentMem>,
@@ -106,6 +97,11 @@ impl StateBlock for AiBlock {
                 for p in &m.path {
                     w.u32(*p);
                 }
+                w.u32(m.results.len() as u32);
+                for (node, ok) in &m.results {
+                    w.u32(*node);
+                    w.bool(*ok);
+                }
             }
             for map in [&st.seen_tick, &st.heard_tick] {
                 w.u32(map.len() as u32);
@@ -125,66 +121,27 @@ impl StateBlock for AiBlock {
                 w.f32(n.loudness);
                 w.u64(n.source);
             }
-            // The trailer (og_ecs::trailer), written only when a section has
-            // something: tag 1, game actions the game finished that have not
-            // answered yet.
-            let pending: Vec<(&u64, &AgentMem)> = st
-                .mems
-                .iter()
-                .filter(|(_, m)| !m.results.is_empty())
-                .collect();
-            let mut sections = Vec::new();
-            if !pending.is_empty() {
-                let mut b = Vec::new();
-                let mut bw = ByteWriter::new(&mut b);
-                bw.u32(pending.len() as u32);
-                for (k, m) in pending {
-                    bw.u64(*k);
-                    bw.u32(m.results.len() as u32);
-                    for (node, ok) in &m.results {
-                        bw.u32(*node);
-                        bw.bool(*ok);
-                    }
+            w.vec3(st.origin);
+            w.u32(st.squads.squads.len() as u32);
+            for (&sid, map) in &st.squads.squads {
+                w.u32(sid);
+                w.u32(map.len() as u32);
+                for (k, v) in map {
+                    w.str(k);
+                    put_value(&mut w, *v);
                 }
-                sections.push((TAG_RESULTS, b));
             }
-            if st.origin != Vec3::ZERO {
-                let mut b = Vec::new();
-                let mut bw = ByteWriter::new(&mut b);
-                bw.vec3(st.origin);
-                sections.push((TAG_ORIGIN, b));
-            }
-            if !st.squads.is_empty() {
-                let mut b = Vec::new();
-                let mut bw = ByteWriter::new(&mut b);
-                bw.u32(st.squads.squads.len() as u32);
-                for (&sid, map) in &st.squads.squads {
-                    bw.u32(sid);
-                    bw.u32(map.len() as u32);
-                    for (k, v) in map {
-                        bw.str(k);
-                        put_value(&mut bw, *v);
-                    }
+            w.u32(st.threats.len() as u32);
+            for (agent, table) in &st.threats {
+                w.u64(*agent);
+                let entries = table.entries();
+                w.u32(entries.len() as u32);
+                for e in entries {
+                    w.u64(e.entity);
+                    w.f32(e.threat);
+                    w.u64(e.last_tick);
                 }
-                sections.push((TAG_SQUADS, b));
             }
-            if !st.threats.is_empty() {
-                let mut b = Vec::new();
-                let mut bw = ByteWriter::new(&mut b);
-                bw.u32(st.threats.len() as u32);
-                for (agent, table) in &st.threats {
-                    bw.u64(*agent);
-                    let entries = table.entries();
-                    bw.u32(entries.len() as u32);
-                    for e in entries {
-                        bw.u64(e.entity);
-                        bw.f32(e.threat);
-                        bw.u64(e.last_tick);
-                    }
-                }
-                sections.push((TAG_THREATS, b));
-            }
-            og_ecs::trailer::write(o, &sections);
         };
         write_into(&mut buf);
         writer
@@ -236,6 +193,10 @@ impl StateBlock for AiBlock {
             for _ in 0..r.u32()? {
                 m.path.push(r.u32()?);
             }
+            for _ in 0..r.u32()? {
+                let node = r.u32()?;
+                m.results.insert(node, r.bool()?);
+            }
             mems.insert(k, m);
         }
         let mut maps = [IdMap::new(), IdMap::new()];
@@ -258,53 +219,28 @@ impl StateBlock for AiBlock {
                 source: r.u64()?,
             });
         }
-        let mut origin = Vec3::ZERO;
+        let origin = r.vec3()?;
         let mut squads = SquadBlackboard::default();
+        for _ in 0..r.u32()? {
+            let sid = r.u32()?;
+            for _ in 0..r.u32()? {
+                let k = r.string()?;
+                let v = read_value(&mut r)?;
+                squads.set(sid, k, v);
+            }
+        }
         let mut threats = IdMap::new();
-        for (tag, body) in og_ecs::trailer::read(SYSTEM_NAME, r.rest())? {
-            if tag == TAG_ORIGIN {
-                origin = ByteReader::new(body, "the og.ai state block").vec3()?;
+        for _ in 0..r.u32()? {
+            let agent = r.u64()?;
+            let mut table = ThreatTable::default();
+            for _ in 0..r.u32()? {
+                let entity = r.u64()?;
+                let threat = r.f32()?;
+                let last_tick = r.u64()?;
+                table.add_threat(entity, threat, last_tick);
             }
-            if tag == TAG_RESULTS {
-                let mut r = ByteReader::new(body, "the og.ai state block");
-                for _ in 0..r.u32()? {
-                    let k = r.u64()?;
-                    let mut results = BTreeMap::new();
-                    for _ in 0..r.u32()? {
-                        let node = r.u32()?;
-                        results.insert(node, r.bool()?);
-                    }
-                    if let Some(m) = mems.get_mut(&k) {
-                        m.results = results;
-                    }
-                }
-            }
-            if tag == TAG_SQUADS {
-                let mut r = ByteReader::new(body, "the og.ai state block");
-                for _ in 0..r.u32()? {
-                    let sid = r.u32()?;
-                    for _ in 0..r.u32()? {
-                        let k = r.string()?;
-                        let v = read_value(&mut r)?;
-                        squads.set(sid, k, v);
-                    }
-                }
-            }
-            if tag == TAG_THREATS {
-                let mut r = ByteReader::new(body, "the og.ai state block");
-                for _ in 0..r.u32()? {
-                    let agent = r.u64()?;
-                    let mut table = ThreatTable::default();
-                    for _ in 0..r.u32()? {
-                        let entity = r.u64()?;
-                        let threat = r.f32()?;
-                        let last_tick = r.u64()?;
-                        table.add_threat(entity, threat, last_tick);
-                    }
-                    if !table.is_empty() {
-                        threats.insert(agent, table);
-                    }
-                }
+            if !table.is_empty() {
+                threats.insert(agent, table);
             }
         }
         let [seen, heard] = maps;

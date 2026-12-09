@@ -9,35 +9,17 @@ struct Saved {
     grids: Vec<(u64, Vec<u8>)>,
     obstacles: Vec<(u64, Vec<(u32, Shape)>)>,
     flows: Vec<(u64, Vec<(u32, u32)>)>,
-    /// The trailer's: per navmesh, its run-time areas, and its
-    /// links where they moved from the built ones.
     areas: BTreeMap<u64, Vec<(u32, Shape, u8)>>,
     links: BTreeMap<u64, Vec<(u32, Link)>>,
-    /// Per agent, the links its path crosses and the one it is crossing.
-    crossing: IdMap<u64, (Vec<PathLink>, Option<Traverse>)>,
-    /// Per grid or navmesh whose edit count its paths do not give.
     versions: BTreeMap<u64, u64>,
-    /// [`State::origin`] (the trailer's, when not zero).
     origin: Vec3,
-    /// The grids whose rows game code counts down from the top
-    /// ([`Grid::rows_down`]); `None` when the save holds no such list (no
-    /// grid counted down, or it was written before grids could): each
-    /// grid then keeps the way it was made.
-    rows_down: Option<Vec<u64>>,
-    /// Round-robin planning cursor.
+    rows_down: Vec<u64>,
     plan_cursor: u32,
-    /// Per navmesh whose tile salts moved from the initial `1`: its salt vector.
     tile_salts: BTreeMap<u64, Vec<u16>>,
-    /// Active time-sliced navmesh A* queries per agent.
     sliced: IdMap<u64, (u64, SlicedPathQuery)>,
-    /// Per agent stuck progress tracker (`stuck_ticks`, `last_progress_pos`).
-    stuck: IdMap<u64, (u32, Vec3)>,
 }
 
-/// The edit count each grid or navmesh had when its newest path was
-/// planned: what a restore sets it back to, and what the trailer need not
-/// hold. A nav no path was planned on is left out (nothing saved reads its
-/// count).
+/// The edit count each grid or navmesh had when its newest path was planned.
 fn path_versions<'a>(paths: impl Iterator<Item = &'a PathState>) -> BTreeMap<u64, u64> {
     let mut out = BTreeMap::new();
     for p in paths {
@@ -45,33 +27,6 @@ fn path_versions<'a>(paths: impl Iterator<Item = &'a PathState>) -> BTreeMap<u64
         *v = (*v).max(p.version);
     }
     out
-}
-
-/// The `og.nav` trailer's tags (`og_ecs::trailer`): what a world using no
-/// feature never writes, so its block is byte for byte as before.
-mod tag {
-    /// Per navmesh whose links moved from the built ones: its links.
-    pub const LINKS: u16 = 1;
-    /// Per navmesh: its obstacles that are not boxes, and its run-time areas.
-    pub const SHAPES: u16 = 2;
-    /// Per agent whose path crosses a link: those links, and its crossing.
-    pub const CROSSING: u16 = 3;
-    /// Per grid or navmesh edited after its newest path was planned: its
-    /// edit count, which a restore cannot otherwise rebuild.
-    pub const VERSIONS: u16 = 4;
-    /// The world's nav origin (R12), when og.WorldOrigin has moved it.
-    pub const ORIGIN: u16 = 5;
-    /// The grids whose rows game code counts down from the top (a grid
-    /// made over a tilemap), when there is one.
-    pub const ROWS_DOWN: u16 = 6;
-    /// Round-robin planning cursor (`State::plan_cursor`), when non-zero.
-    pub const PLAN_CURSOR: u16 = 7;
-    /// Per navmesh whose tile salts moved from 1: its salt vector.
-    pub const TILE_SALTS: u16 = 8;
-    /// Active time-sliced navmesh A* queries (`State::sliced`), when non-empty.
-    pub const SLICED_QUERIES: u16 = 9;
-    /// Per-agent stuck progress tracker (`stuck_ticks`, `last_progress_pos`).
-    pub const STUCK: u16 = 10;
 }
 
 fn put_traverse(w: &mut ByteWriter<'_>, t: &Traverse) {
@@ -193,6 +148,21 @@ impl StateBlock for NavBlock {
                 w.u32(p.age);
                 w.u64(p.poly);
                 w.u32(p.status);
+                w.u32(p.links.len() as u32);
+                for l in &p.links {
+                    w.u32(l.corner);
+                    w.u32(l.link);
+                    w.u8(u8::from(l.reverse));
+                }
+                match &p.traverse {
+                    Some(t) => {
+                        w.u8(1);
+                        put_traverse(&mut w, t);
+                    }
+                    None => w.u8(0),
+                }
+                w.u32(p.stuck_ticks);
+                w.vec3(p.last_progress_pos);
             }
             let grids: Vec<(&u64, &Grid)> = navs
                 .entries
@@ -206,8 +176,9 @@ impl StateBlock for NavBlock {
                 })
                 .collect();
             w.u32(grids.len() as u32);
-            for (h, g) in grids {
-                w.u64(*h);
+            for (h, g) in &grids {
+                w.u64(**h);
+                w.bool(g.rows_down);
                 w.u32(g.costs().len() as u32);
                 w.bytes(g.costs());
             }
@@ -223,59 +194,39 @@ impl StateBlock for NavBlock {
                 })
                 .collect();
             w.u32(meshes.len() as u32);
-            // Boxes in the block's first form; other shapes, areas and moved
-            // links in the trailer.
-            let mut shapes = Vec::new();
-            let mut shaped = 0u32;
-            let mut links = Vec::new();
-            let mut linked = 0u32;
             for (h, m) in &meshes {
-                if m.links_moved() {
-                    linked += 1;
-                    let mut x = ByteWriter::new(&mut links);
-                    x.u64(**h);
-                    let list: Vec<(u32, &Link)> = m.links().collect();
-                    x.u32(list.len() as u32);
-                    for (id, l) in list {
-                        x.u32(id);
-                        l.write(x.out());
-                    }
-                }
                 w.u64(**h);
-                let boxes: Vec<(u32, Vec3, Vec3)> = m
-                    .obstacles()
-                    .filter_map(|(id, o)| match o {
-                        Shape::Box { min, max } => Some((id, *min, *max)),
-                        _ => None,
-                    })
-                    .collect();
-                w.u32(boxes.len() as u32);
-                for (id, min, max) in boxes {
+                let obs: Vec<(u32, &Shape)> = m.obstacles().collect();
+                w.u32(obs.len() as u32);
+                for (id, shape) in obs {
                     w.u32(id);
-                    w.vec3(min);
-                    w.vec3(max);
+                    put_shape(&mut w, shape);
                 }
-                let others: Vec<(u32, &Shape)> = m
-                    .obstacles()
-                    .filter(|(_, o)| !matches!(o, Shape::Box { .. }))
-                    .collect();
                 let areas: Vec<(u32, &(Shape, u8))> = m.areas().collect();
-                if others.is_empty() && areas.is_empty() {
-                    continue;
-                }
-                shaped += 1;
-                let mut x = ByteWriter::new(&mut shapes);
-                x.u64(**h);
-                x.u32(others.len() as u32);
-                for (id, o) in others {
-                    x.u32(id);
-                    put_shape(&mut x, o);
-                }
-                x.u32(areas.len() as u32);
+                w.u32(areas.len() as u32);
                 for (id, (shape, area)) in areas {
-                    x.u32(id);
-                    x.u8(*area);
-                    put_shape(&mut x, shape);
+                    w.u32(id);
+                    w.u8(*area);
+                    put_shape(&mut w, shape);
+                }
+                if m.links_moved() {
+                    w.u8(1);
+                    let list: Vec<(u32, &Link)> = m.links().collect();
+                    w.u32(list.len() as u32);
+                    for (id, l) in list {
+                        w.u32(id);
+                        l.write(w.out());
+                    }
+                } else {
+                    w.u8(0);
+                }
+                if m.tile_salts.iter().any(|&s| s != 1) {
+                    w.u32(m.tile_salts.len() as u32);
+                    for &s in &m.tile_salts {
+                        w.u16(s);
+                    }
+                } else {
+                    w.u32(0);
                 }
             }
             let flows: Vec<(&u64, &Vec<(u32, u32)>)> = navs
@@ -298,44 +249,6 @@ impl StateBlock for NavBlock {
                     w.u32(y);
                 }
             }
-            let mut sections = Vec::new();
-            if linked > 0 {
-                let mut b = linked.to_le_bytes().to_vec();
-                b.extend_from_slice(&links);
-                sections.push((tag::LINKS, b));
-            }
-            if shaped > 0 {
-                let mut b = shaped.to_le_bytes().to_vec();
-                b.extend_from_slice(&shapes);
-                sections.push((tag::SHAPES, b));
-            }
-            let crossing: Vec<(&u64, &PathState)> = st
-                .paths
-                .iter()
-                .filter(|(_, p)| !p.links.is_empty() || p.traverse.is_some())
-                .collect();
-            if !crossing.is_empty() {
-                let mut b = Vec::new();
-                let mut x = ByteWriter::new(&mut b);
-                x.u32(crossing.len() as u32);
-                for (k, p) in crossing {
-                    x.u64(*k);
-                    x.u32(p.links.len() as u32);
-                    for l in &p.links {
-                        x.u32(l.corner);
-                        x.u32(l.link);
-                        x.u8(u8::from(l.reverse));
-                    }
-                    match &p.traverse {
-                        Some(t) => {
-                            x.u8(1);
-                            put_traverse(&mut x, t);
-                        }
-                        None => x.u8(0),
-                    }
-                }
-                sections.push((tag::CROSSING, b));
-            }
             let planned = path_versions(st.paths.values());
             let stale: Vec<(u64, u64)> = navs
                 .entries
@@ -349,90 +262,19 @@ impl StateBlock for NavBlock {
                     planned.get(h).is_some_and(|&p| p != v).then_some((*h, v))
                 })
                 .collect();
-            if !stale.is_empty() {
-                let mut b = Vec::new();
-                let mut x = ByteWriter::new(&mut b);
-                x.u32(stale.len() as u32);
-                for (h, v) in stale {
-                    x.u64(h);
-                    x.u64(v);
-                }
-                sections.push((tag::VERSIONS, b));
+            w.u32(stale.len() as u32);
+            for (h, v) in stale {
+                w.u64(h);
+                w.u64(v);
             }
-            if st.origin != Vec3::ZERO {
-                let mut b = Vec::new();
-                ByteWriter::new(&mut b).vec3(st.origin);
-                sections.push((tag::ORIGIN, b));
+            w.vec3(st.origin);
+            w.u32(st.plan_cursor);
+            w.u32(st.sliced.len() as u32);
+            for (&k, (h, q)) in &st.sliced {
+                w.u64(k);
+                w.u64(*h);
+                q.write(&mut w);
             }
-            let down: Vec<u64> = navs
-                .entries
-                .iter()
-                .filter_map(|(h, n)| matches!(n, Nav::Grid(g) if g.rows_down).then_some(*h))
-                .collect();
-            if !down.is_empty() {
-                let mut b = Vec::new();
-                let mut x = ByteWriter::new(&mut b);
-                x.u32(down.len() as u32);
-                for h in down {
-                    x.u64(h);
-                }
-                sections.push((tag::ROWS_DOWN, b));
-            }
-            if st.plan_cursor != 0 {
-                let mut b = Vec::new();
-                ByteWriter::new(&mut b).u32(st.plan_cursor);
-                sections.push((tag::PLAN_CURSOR, b));
-            }
-            let salted: Vec<(u64, &[u16])> = meshes
-                .iter()
-                .filter_map(|(h, m)| {
-                    m.tile_salts
-                        .iter()
-                        .any(|&s| s != 1)
-                        .then_some((**h, m.tile_salts.as_slice()))
-                })
-                .collect();
-            if !salted.is_empty() {
-                let mut b = Vec::new();
-                let mut x = ByteWriter::new(&mut b);
-                x.u32(salted.len() as u32);
-                for (h, salts) in salted {
-                    x.u64(h);
-                    x.u32(salts.len() as u32);
-                    for &s in salts {
-                        x.u16(s);
-                    }
-                }
-                sections.push((tag::TILE_SALTS, b));
-            }
-            if !st.sliced.is_empty() {
-                let mut b = Vec::new();
-                let mut x = ByteWriter::new(&mut b);
-                x.u32(st.sliced.len() as u32);
-                for (&k, (h, q)) in &st.sliced {
-                    x.u64(k);
-                    x.u64(*h);
-                    q.write(&mut x);
-                }
-                sections.push((tag::SLICED_QUERIES, b));
-            }
-            let stuck: Vec<(&u64, &PathState)> = st
-                .paths
-                .iter()
-                .filter(|(_, p)| p.stuck_ticks > 0 || p.last_progress_pos != Vec3::ZERO)
-                .collect();
-            if !stuck.is_empty() {
-                let mut b = Vec::new();
-                let mut x = ByteWriter::new(&mut b);
-                x.u32(stuck.len() as u32);
-                for (k, p) in stuck {
-                    x.u64(*k);
-                    x.u32(p.stuck_ticks);
-                    x.vec3(p.last_progress_pos);
-                }
-                sections.push((tag::STUCK, b));
-            }
-            og_ecs::trailer::write(out, &sections);
         };
         write_into(&mut buf);
         writer
@@ -450,42 +292,95 @@ impl StateBlock for NavBlock {
             for _ in 0..n {
                 corners.push(r.vec3()?);
             }
+            let next = r.u32()?;
+            let target = r.vec3()?;
+            let nav = r.u64()?;
+            let version = r.u64()?;
+            let age = r.u32()?;
+            let poly = r.u64()?;
+            let status = r.u32()?;
+            let mut path_links = Vec::new();
+            for _ in 0..r.u32()? {
+                path_links.push(PathLink {
+                    corner: r.u32()?,
+                    link: r.u32()?,
+                    reverse: r.take(1)?[0] != 0,
+                });
+            }
+            let traverse = match r.take(1)?[0] {
+                0 => None,
+                _ => Some(get_traverse(&mut r)?),
+            };
+            let stuck_ticks = r.u32()?;
+            let last_progress_pos = r.vec3()?;
             let p = PathState {
                 corners,
-                next: r.u32()?,
-                target: r.vec3()?,
-                nav: r.u64()?,
-                version: r.u64()?,
-                age: r.u32()?,
-                poly: r.u64()?,
-                status: r.u32()?,
-                links: Vec::new(),
-                traverse: None,
-                stuck_ticks: 0,
-                last_progress_pos: Vec3::ZERO,
+                next,
+                target,
+                nav,
+                version,
+                age,
+                poly,
+                status,
+                links: path_links,
+                traverse,
+                stuck_ticks,
+                last_progress_pos,
             };
             paths.insert(k, p);
         }
         let mut grids = Vec::new();
+        let mut rows_down = Vec::new();
         for _ in 0..r.u32()? {
             let h = r.u64()?;
+            if r.bool()? {
+                rows_down.push(h);
+            }
             let n = r.u32()? as usize;
             grids.push((h, r.take(n)?.to_vec()));
         }
         let mut obstacles = Vec::new();
+        let mut areas = BTreeMap::new();
+        let mut links = BTreeMap::new();
+        let mut tile_salts = BTreeMap::new();
         for _ in 0..r.u32()? {
             let h = r.u64()?;
             let mut list = Vec::new();
             for _ in 0..r.u32()? {
-                list.push((
-                    r.u32()?,
-                    Shape::Box {
-                        min: r.vec3()?,
-                        max: r.vec3()?,
-                    },
-                ));
+                list.push((r.u32()?, get_shape(&mut r)?));
             }
             obstacles.push((h, list));
+            let mut area_list = Vec::new();
+            for _ in 0..r.u32()? {
+                let id = r.u32()?;
+                let area = r.take(1)?[0];
+                area_list.push((id, get_shape(&mut r)?, area));
+            }
+            if !area_list.is_empty() {
+                areas.insert(h, area_list);
+            }
+            if r.take(1)?[0] != 0 {
+                let mut link_list = Vec::new();
+                for _ in 0..r.u32()? {
+                    let id = r.u32()?;
+                    let l = r.parse(Link::read).ok_or_else(|| {
+                        Error::new(
+                            ErrorKind::Invalid,
+                            "the og.nav state block's links are cut short",
+                        )
+                    })?;
+                    link_list.push((id, l));
+                }
+                links.insert(h, link_list);
+            }
+            let n_salts = r.u32()? as usize;
+            if n_salts > 0 {
+                let mut salts = Vec::with_capacity(n_salts.min(65536));
+                for _ in 0..n_salts {
+                    salts.push(r.u16()?);
+                }
+                tile_salts.insert(h, salts);
+            }
         }
         let mut flows = Vec::new();
         for _ in 0..r.u32()? {
@@ -496,118 +391,18 @@ impl StateBlock for NavBlock {
             }
             flows.push((h, t));
         }
-        let mut areas = BTreeMap::new();
-        let mut links = BTreeMap::new();
-        let mut crossing = IdMap::new();
         let mut versions = BTreeMap::new();
-        let mut origin = Vec3::ZERO;
-        let mut rows_down = None;
-        let mut plan_cursor = 0u32;
-        let mut tile_salts = BTreeMap::new();
+        for _ in 0..r.u32()? {
+            versions.insert(r.u64()?, r.u64()?);
+        }
+        let origin = r.vec3()?;
+        let plan_cursor = r.u32()?;
         let mut sliced = IdMap::new();
-        let mut stuck = IdMap::new();
-        for (t, body) in og_ecs::trailer::read(SYSTEM_NAME, r.rest())? {
-            let mut r = ByteReader::new(body, "the og.nav state block");
-            if t == tag::ORIGIN {
-                origin = r.vec3()?;
-            }
-            if t == tag::PLAN_CURSOR {
-                plan_cursor = r.u32()?;
-            }
-            if t == tag::TILE_SALTS {
-                for _ in 0..r.u32()? {
-                    let h = r.u64()?;
-                    let n = r.u32()? as usize;
-                    let mut salts = Vec::with_capacity(n.min(65536));
-                    for _ in 0..n {
-                        salts.push(r.u16()?);
-                    }
-                    tile_salts.insert(h, salts);
-                }
-            }
-            if t == tag::SLICED_QUERIES {
-                for _ in 0..r.u32()? {
-                    let k = r.u64()?;
-                    let h = r.u64()?;
-                    let q = SlicedPathQuery::read(&mut r)?;
-                    sliced.insert(k, (h, q));
-                }
-            }
-            if t == tag::STUCK {
-                for _ in 0..r.u32()? {
-                    let k = r.u64()?;
-                    let ticks = r.u32()?;
-                    let pos = r.vec3()?;
-                    stuck.insert(k, (ticks, pos));
-                }
-            }
-            if t == tag::ROWS_DOWN {
-                let mut list = Vec::new();
-                for _ in 0..r.u32()? {
-                    list.push(r.u64()?);
-                }
-                rows_down = Some(list);
-            }
-            if t == tag::LINKS {
-                for _ in 0..r.u32()? {
-                    let h = r.u64()?;
-                    let mut list = Vec::new();
-                    for _ in 0..r.u32()? {
-                        let id = r.u32()?;
-                        let l = r.parse(Link::read).ok_or_else(|| {
-                            Error::new(
-                                ErrorKind::Invalid,
-                                "the og.nav state block's links are cut short",
-                            )
-                        })?;
-                        list.push((id, l));
-                    }
-                    links.insert(h, list);
-                }
-            }
-            if t == tag::CROSSING {
-                for _ in 0..r.u32()? {
-                    let k = r.u64()?;
-                    let mut list = Vec::new();
-                    for _ in 0..r.u32()? {
-                        list.push(PathLink {
-                            corner: r.u32()?,
-                            link: r.u32()?,
-                            reverse: r.take(1)?[0] != 0,
-                        });
-                    }
-                    let tr = match r.take(1)?[0] {
-                        0 => None,
-                        _ => Some(get_traverse(&mut r)?),
-                    };
-                    crossing.insert(k, (list, tr));
-                }
-            }
-            if t == tag::VERSIONS {
-                for _ in 0..r.u32()? {
-                    versions.insert(r.u64()?, r.u64()?);
-                }
-            }
-            if t == tag::SHAPES {
-                for _ in 0..r.u32()? {
-                    let h = r.u64()?;
-                    let mut shapes = Vec::new();
-                    for _ in 0..r.u32()? {
-                        shapes.push((r.u32()?, get_shape(&mut r)?));
-                    }
-                    if let Some((_, list)) = obstacles.iter_mut().find(|(m, _)| *m == h) {
-                        list.extend(shapes);
-                        og_core::sort::sort_by_key(list, |(id, _)| *id);
-                    }
-                    let mut list = Vec::new();
-                    for _ in 0..r.u32()? {
-                        let id = r.u32()?;
-                        let area = r.take(1)?[0];
-                        list.push((id, get_shape(&mut r)?, area));
-                    }
-                    areas.insert(h, list);
-                }
-            }
+        for _ in 0..r.u32()? {
+            let k = r.u64()?;
+            let h = r.u64()?;
+            let q = SlicedPathQuery::read(&mut r)?;
+            sliced.insert(k, (h, q));
         }
         Ok(Box::new(Saved {
             paths,
@@ -616,14 +411,12 @@ impl StateBlock for NavBlock {
             flows,
             areas,
             links,
-            crossing,
             versions,
             origin,
             rows_down,
             plan_cursor,
             tile_salts,
             sliced,
-            stuck,
         }))
     }
 
@@ -642,25 +435,11 @@ impl StateBlock for NavBlock {
         versions.extend(saved.versions);
         st.paths = saved.paths;
         st.sliced = saved.sliced;
-        for (k, (links, traverse)) in saved.crossing {
-            if let Some(p) = st.paths.get_mut(&k) {
-                p.links = links;
-                p.traverse = traverse;
-            }
-        }
-        for (k, (stuck_ticks, last_progress_pos)) in saved.stuck {
-            if let Some(p) = st.paths.get_mut(&k) {
-                p.stuck_ticks = stuck_ticks;
-                p.last_progress_pos = last_progress_pos;
-            }
-        }
         let mut navs = lock(&self.0.navs);
         let mut saved_links = saved.links;
-        if let Some(down) = &saved.rows_down {
-            for (h, n) in navs.entries.iter_mut() {
-                if let Nav::Grid(g) = n {
-                    g.rows_down = down.contains(h);
-                }
+        for (h, n) in navs.entries.iter_mut() {
+            if let Nav::Grid(g) = n {
+                g.rows_down = saved.rows_down.contains(h);
             }
         }
         for (h, costs) in saved.grids {
@@ -759,11 +538,8 @@ impl StateBlock for NavBlock {
         let navs = lock(&self.0.navs);
         let named = |h: u64| navs.name(h).unwrap_or_else(|| format!("unknown {h:#x}"));
         for (k, p) in &saved.paths {
-            let (links, traverse) = saved
-                .crossing
-                .get(k)
-                .map_or((&p.links, &p.traverse), |(l, t)| (l, t));
-            let links: Vec<serde_json::Value> = links
+            let links: Vec<serde_json::Value> = p
+                .links
                 .iter()
                 .map(|l| json!({ "corner": l.corner, "link": l.link, "reverse": l.reverse }))
                 .collect();
@@ -779,15 +555,15 @@ impl StateBlock for NavBlock {
                     .field("poly", Field::of(&p.poly))
                     .field("status", Field::of(&p.status))
                     .field("links", Field::of(&links))
-                    .field("traverse", Field::of(&traverse.as_ref().map(traverse_json)))
                     .field(
-                        "stuckTicks",
-                        Field::of(&saved.stuck.get(k).map_or(p.stuck_ticks, |&(t, _)| t)),
-                    ),
+                        "traverse",
+                        Field::of(&p.traverse.as_ref().map(traverse_json)),
+                    )
+                    .field("stuckTicks", Field::of(&p.stuck_ticks)),
             );
         }
         for (h, costs) in &saved.grids {
-            let down = saved.rows_down.as_ref().map(|d| d.contains(h));
+            let down = saved.rows_down.contains(h);
             out.global.push((
                 format!("grid {}", named(*h)),
                 Field::of(&json!({ "costs": costs, "rowsDown": down })),

@@ -40,8 +40,9 @@ const FILES: [&str; 8] = [
 #[cfg(feature = "design-gen")]
 const PALETTE: [&str; 2] = [SEED, COLOR];
 
-/// The generated default pack JSON (used by cook/tooling drift checks; runtime
+/// The generated default pack JSON (used by test drift checks; runtime
 /// decodes `default/pack.ogp` via [`super::PackBlob::default_cached`]).
+#[cfg(test)]
 pub const DEFAULT_PACK: &str = include_str!("../../default/pack.json");
 
 /// The token table of `files`.

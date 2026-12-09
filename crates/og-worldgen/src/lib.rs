@@ -1,6 +1,6 @@
 //! World generation: fields over regions of the world's sample lattice,
 //! sources sampled in the world frame, analysis (slope, curvature, wetness,
-//! exposure), climate (temperature, rainfall), classification (biomes,
+//! exposure), classification (biomes,
 //! materials, blend maps), the stage graph, the terrain generator's stages,
 //! edit layers laid over generated results and the 2D generators over
 //! integer grids.
@@ -18,7 +18,6 @@
 pub mod analyse;
 pub mod classify;
 pub mod cliffs;
-pub mod climate;
 pub mod corridor;
 pub mod edit;
 pub mod graph;

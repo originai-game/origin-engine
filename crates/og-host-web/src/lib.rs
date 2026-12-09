@@ -41,7 +41,6 @@
 pub mod glue;
 mod assets;
 mod audio;
-mod capabilities;
 mod hooks;
 mod host;
 
@@ -119,9 +118,6 @@ thread_local! {
     /// The Worker's `inflate(key, bytes)` (DecompressionStream), and what it answered by key.
     static INFLATER: RefCell<Option<js_sys::Function>> = const { RefCell::new(None) };
     static INFLATED: RefCell<IdMap<u64, Result<Vec<u8>, String>>> = const { RefCell::new(IdMap::new()) };
-    /// The Worker's async capability prefetcher (`capabilities.ts`): content
-    /// needing optional capabilities is being prepared (og-runtime's `world::needs`).
-    static CAPABILITY_PREFETCHER: RefCell<Option<js_sys::Function>> = const { RefCell::new(None) };
     /// The Worker's `decodeImage(key, bytes)` (createImageBitmap), and what it answered by key.
     static IMAGE_DECODER: RefCell<Option<js_sys::Function>> = const { RefCell::new(None) };
     static DECODED_IMAGES: RefCell<IdMap<u64, Result<og_runtime::Decoded, String>>> = const { RefCell::new(IdMap::new()) };

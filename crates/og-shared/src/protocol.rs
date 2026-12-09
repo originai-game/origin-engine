@@ -42,8 +42,6 @@ pub const MAX_NAME: usize = 128;
 pub const MAX_TOKEN: usize = 8192;
 /// The most bytes of one section of a proposal.
 pub const MAX_SECTION: usize = 1024;
-/// Proposal section tag carrying a [`crate::simulate::ClientInputFrame`].
-pub const SECTION_INPUT_COMMAND: u8 = 0x10;
 /// The most bytes of one shared object's state.
 pub const MAX_OBJECT: usize = 1024;
 /// The most bytes of a shared object's key.
@@ -816,8 +814,6 @@ pub enum ServerMsg {
         taken: bool,
         version: u32,
     },
-    /// Authoritative server snapshot (`Authority::Simulate`).
-    AuthoritativeSnapshot(crate::simulate::AuthoritativeSnapshot),
 }
 
 pub const S_WELCOME: u8 = 1;
@@ -832,7 +828,6 @@ pub const S_PONG: u8 = 9;
 pub const S_OBJECT: u8 = 10;
 pub const S_OBJECT_GONE: u8 = 11;
 pub const S_OP: u8 = 12;
-pub const S_AUTH_SNAPSHOT: u8 = 13;
 
 /// Whether a client's message crosses WebTransport as a datagram (may be
 /// lost or reordered): a proposal. Every other one goes on the stream.
@@ -842,7 +837,7 @@ pub fn client_datagram(bytes: &[u8]) -> bool {
 
 /// Whether a server's message crosses WebTransport as a datagram: a snapshot.
 pub fn server_datagram(bytes: &[u8]) -> bool {
-    matches!(bytes.first(), Some(&S_SNAPSHOT | &S_AUTH_SNAPSHOT))
+    bytes.first() == Some(&S_SNAPSHOT)
 }
 
 impl ServerMsg {
@@ -923,10 +918,6 @@ impl ServerMsg {
                 w.u8(u8::from(*taken));
                 w.varint(u64::from(*version));
             }
-            ServerMsg::AuthoritativeSnapshot(s) => {
-                w.u8(S_AUTH_SNAPSHOT);
-                s.write(w);
-            }
         }
     }
 
@@ -999,9 +990,6 @@ impl ServerMsg {
                 taken: r.u8()? != 0,
                 version: r.varint_u32()?,
             },
-            S_AUTH_SNAPSHOT => ServerMsg::AuthoritativeSnapshot(
-                crate::simulate::AuthoritativeSnapshot::read(&mut r)?,
-            ),
             _ => return Err(WireError("an unknown server message")),
         };
         if !r.done() {

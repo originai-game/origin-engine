@@ -186,9 +186,6 @@ fn main() {
             .position(|a| a == name)
             .map(|k| args[k + 1].parse::<usize>().expect("a number"))
     };
-    if let Some(n) = value("--ragdolls") {
-        grains.ragdolls = n;
-    }
     if let Some(n) = value("--rope-work") {
         grains.rope_work = n;
     }

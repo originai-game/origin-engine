@@ -184,8 +184,8 @@ export function words(): Uint32Array {
     rt.sharedWords = new Uint32Array(buffer, offset, SHARED_BYTES / 4);
     rt.sharedBytes = new Uint8Array(buffer, offset, SHARED_BYTES);
     rt.sharedView = new DataView(buffer, offset, SHARED_BYTES);
-    rt.scratchBytes = new Uint8Array(buffer, offset + 0x1100, 16_384);
-    rt.scratchView = new DataView(buffer, offset + 0x1100, 16_384);
+    rt.scratchBytes = new Uint8Array(buffer, offset + 0x0100, 16_384);
+    rt.scratchView = new DataView(buffer, offset + 0x0100, 16_384);
   }
   return rt.sharedWords;
 }

@@ -283,7 +283,7 @@ describe("Rule 5: Single-Owner Mechanism Guards", () => {
     "crates/og-core/src/base64.rs": `pub fn base64() {}`,
     "crates/og-audio/src/resample.rs": `pub fn sin_pi() {} pub fn bessel_i0() {}`,
     "crates/og-core/src/marching_tets.rs": `pub const KUHN_TETS: usize = 6; pub fn smin() {}`,
-    "crates/og-shape/src/model/sdf_blend.rs": `pub use og_core::marching_tets::{smax, smin};`,
+    "crates/og-worldgen/src/volume.rs": `use og_core::marching_tets::{KUHN_TETS, partition_tet, smin};`,
     "crates/og-runtime/src/host/platform/system.rs": `
       pub(crate) fn dump(engine: u32) -> Value {
         let x = v.to_json();

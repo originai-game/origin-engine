@@ -1,8 +1,5 @@
 //! Canonical 256 KiB shared-memory data plane layout (`SHARED_BYTES`, 256B `FrameHeader`,
-//! deterministic 512-slot `EntityPreAllocPool`, scratch / binary `MQP2` page, and
-//! 12-opcode 8B-aligned `TickCommandBuffer`).
-//!
-//! Frozen cross-RFC contract (Seam 2 & Seam 3.2A/B).
+//! 16 KiB scratch / binary `MQP2` page, and 8B-aligned `TickCommandBuffer`).
 
 use core::mem::{offset_of, size_of};
 
@@ -13,18 +10,12 @@ pub const SHARED_BYTES: usize = 262_144;
 pub const FRAME_HEADER_OFFSET: usize = 0x0000;
 pub const FRAME_HEADER_BYTES: usize = 256;
 
-/// Deterministic pre-allocated entity pool (`[0x0100..0x1100)`, 512 × `u64`).
-pub const ENTITY_POOL_OFFSET: usize = 0x0100;
-pub const ENTITY_POOL_CAP: usize = 512;
-pub const ENTITY_POOL_BYTES: usize = ENTITY_POOL_CAP * size_of::<u64>();
-
-/// Scratch area (`[0x1100..0x5100)`, 16 KiB): packed component/resource I/O,
-/// binary `MQP2` query page, and `OGW2`-encoded structured `OgError` payload.
-pub const SCRATCH_OFFSET: usize = 0x1100;
+/// Scratch area (`[0x0100..0x4100)`, 16 KiB): packed component/resource I/O and binary `MQP2` query page.
+pub const SCRATCH_OFFSET: usize = 0x0100;
 pub const SCRATCH_LEN: usize = 16_384;
 
-/// Shared-memory Tick Command Buffer (`[0x5100..0x40000)`, 241,408 bytes).
-pub const CMD_BUF_OFFSET: usize = 0x5100;
+/// Shared-memory Tick Command Buffer (`[0x4100..0x40000)`, 245,504 bytes).
+pub const CMD_BUF_OFFSET: usize = 0x4100;
 pub const CMD_BUF_CAP: usize = SHARED_BYTES - CMD_BUF_OFFSET;
 
 /// Fixed magic + protocol version (`"OG\x02\x00"` = `0x4F47_0200`) at `FrameHeader` `0xAC`.
@@ -32,9 +23,6 @@ pub const FRAME_HEADER_MAGIC_VERSION: u32 = 0x4F47_0200;
 
 /// Fixed magic (`"MQP2"`) opening a binary `MemoryQueryPage` at `SCRATCH_OFFSET`.
 pub const MQP2_MAGIC: u32 = 0x4D51_5032;
-
-/// Fixed magic (`"OGW2"`) for Positional Binary Wire v2 handshakes & packets.
-pub const OGW2_MAGIC: [u8; 4] = *b"OGW2";
 
 // ── FrameHeader::ui_flags (0xA0 / w[40]) bit constants ─────────────────────
 pub const UI_FLAG_MOUNTED: u32 = 1 << 0;
@@ -92,8 +80,7 @@ pub struct FrameHeader {
     pub schema_hash_lo: u32,      // 0x5C (w[23])
     pub cmd_write_pos: u32,       // 0x60 (w[24])
     pub cmd_count: u32,           // 0x64 (w[25])
-    pub entity_pool_head: u32,    // 0x68 (w[26])
-    pub entity_pool_len: u32,     // 0x6C (w[27])
+    pub _reserved_pad: [u32; 2],  // 0x68..0x70 (w[26..28])
     pub dirty_field_mask_lo: u32, // 0x70 (w[28])
     pub dirty_field_mask_hi: u32, // 0x74 (w[29])
     pub active_query_count: u32,  // 0x78 (w[30])
@@ -141,8 +128,7 @@ impl FrameHeader {
             schema_hash_lo: 0,
             cmd_write_pos: 0,
             cmd_count: 0,
-            entity_pool_head: 0,
-            entity_pool_len: 0,
+            _reserved_pad: [0; 2],
             dirty_field_mask_lo: 0,
             dirty_field_mask_hi: 0,
             active_query_count: 0,
@@ -220,12 +206,10 @@ pub const CMD_FLAG_DEFERRED: u16 = 1 << 1;
 // ── Compile-time byte-offset & size proofs ────────────────
 const _: () = {
     assert!(SHARED_BYTES == 262_144);
-    assert!(ENTITY_POOL_OFFSET == 0x0100);
-    assert!(ENTITY_POOL_OFFSET + ENTITY_POOL_BYTES == SCRATCH_OFFSET);
-    assert!(SCRATCH_OFFSET == 0x1100);
+    assert!(SCRATCH_OFFSET == 0x0100);
     assert!(SCRATCH_OFFSET + SCRATCH_LEN == CMD_BUF_OFFSET);
-    assert!(CMD_BUF_OFFSET == 0x5100);
-    assert!(CMD_BUF_CAP == 241_408);
+    assert!(CMD_BUF_OFFSET == 0x4100);
+    assert!(CMD_BUF_CAP == 245_504);
 
     assert!(size_of::<FrameHeader>() == 256);
     assert!(offset_of!(FrameHeader, locale_rev) == 0x00);
@@ -250,8 +234,6 @@ const _: () = {
     assert!(offset_of!(FrameHeader, schema_hash_lo) == 0x5C);
     assert!(offset_of!(FrameHeader, cmd_write_pos) == 0x60);
     assert!(offset_of!(FrameHeader, cmd_count) == 0x64);
-    assert!(offset_of!(FrameHeader, entity_pool_head) == 0x68);
-    assert!(offset_of!(FrameHeader, entity_pool_len) == 0x6C);
     assert!(offset_of!(FrameHeader, dirty_field_mask_lo) == 0x70);
     assert!(offset_of!(FrameHeader, dirty_field_mask_hi) == 0x74);
     assert!(offset_of!(FrameHeader, active_query_count) == 0x78);

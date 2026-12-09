@@ -176,61 +176,6 @@ impl Default for ActionDesc {
 }
 
 impl ActionDesc {
-    pub fn from_json(v: &Value) -> Result<ActionDesc, String> {
-        if !v.is_object() {
-            return Err("an action is an object such as { name: \"jump\", bindings: [{ control: \"Space\" }] }".into());
-        }
-        let kind = match v.get("kind") {
-            None | Some(Value::Null) => ActionKind::Button,
-            Some(k) => k
-                .as_str()
-                .and_then(ActionKind::from_name)
-                .ok_or_else(|| format!("kind is button, axis or axis2, not {k}"))?,
-        };
-        let bindings = match v.get("bindings") {
-            None | Some(Value::Null) => Vec::new(),
-            Some(Value::Array(a)) => a
-                .iter()
-                .enumerate()
-                .map(|(i, b)| Binding::from_json(b).map_err(|e| format!("binding {i}: {e}")))
-                .collect::<Result<_, _>>()?,
-            Some(_) => return Err("bindings is a list".into()),
-        };
-        let context = str_of(v, "actionMap")?;
-        Ok(ActionDesc {
-            name: str_of(v, "name")?,
-            kind,
-            context: if context.is_empty() {
-                DEFAULT_CONTEXT.into()
-            } else {
-                context
-            },
-            label: str_of(v, "label")?,
-            bindings,
-            threshold: f32_of(v, "threshold", 0.5)?,
-            deadzone: f32_of(v, "deadzone", 0.0)?,
-            hold_ms: f32_of(v, "holdMs", 0.0)?,
-            buffer_ticks: match v.get("bufferTicks") {
-                None | Some(Value::Null) => 0,
-                Some(x) => x
-                    .as_u64()
-                    .and_then(|n| u32::try_from(n).ok())
-                    .ok_or("bufferTicks is a whole number of ticks, 0 or more")?,
-            },
-            locked: bool_of(v, "locked", false)?,
-            toggle: bool_of(v, "toggle", false)?,
-        })
-    }
-
-    pub fn to_json(&self) -> Value {
-        json!({
-            "name": self.name, "kind": self.kind.name(), "actionMap": self.context,
-            "label": self.label, "bindings": self.bindings.iter().map(Binding::to_json).collect::<Vec<_>>(),
-            "threshold": self.threshold, "deadzone": self.deadzone, "holdMs": self.hold_ms,
-            "bufferTicks": self.buffer_ticks, "locked": self.locked, "toggle": self.toggle,
-        })
-    }
-
     /// Whether it is well formed: the reason when it is not.
     pub fn check(&self) -> Result<(), String> {
         if self.name.is_empty() {
@@ -284,16 +229,6 @@ pub struct ActionState {
     /// It went up this tick from an aimed touch button whose finger lifted
     /// over a cancel target: the player called the skill off.
     pub cancelled: bool,
-}
-
-impl ActionState {
-    pub fn to_json(&self) -> Value {
-        json!({
-            "down": self.down, "justPressed": self.pressed, "justReleased": self.released, "held": self.held,
-            "value": self.value, "vector": { "x": self.vector.x, "y": self.vector.y },
-            "device": self.device.name(), "pressedAt": self.pressed_at, "buffered": self.buffered, "cancelled": self.cancelled,
-        })
-    }
 }
 
 /// A rumble the game asked for (IDL `input.RumbleDesc`): output for the
@@ -388,18 +323,6 @@ pub struct ActionInfo {
     pub toggle: bool,
     /// The player changed its bindings.
     pub rebound: bool,
-}
-
-impl ActionInfo {
-    pub fn to_json(&self) -> Value {
-        json!({
-            "name": self.desc.name, "kind": self.desc.kind.name(), "actionMap": self.desc.context,
-            "label": if self.desc.label.is_empty() { &self.desc.name } else { &self.desc.label },
-            "bindings": self.bindings.iter().map(Binding::to_json).collect::<Vec<_>>(),
-            "defaults": self.desc.bindings.iter().map(Binding::to_json).collect::<Vec<_>>(),
-            "locked": self.desc.locked, "toggle": self.toggle, "rebound": self.rebound,
-        })
-    }
 }
 
 /// An action's state and its bindings, as og-ui's UI actions follow it.

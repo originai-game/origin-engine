@@ -1,5 +1,5 @@
 {
-  "about": "The OriginGame platform's knowledge rules, transcribed as data so the package validates without a platform checkout. Refresh with `bun scripts/sync-rules.ts <origingame checkout>`.",
+  "about": "The OriginGame platform's knowledge rules, transcribed as data so the package validates without a platform checkout.",
   "payload": {
     "roots": [
       "game",

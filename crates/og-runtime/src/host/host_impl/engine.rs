@@ -96,12 +96,6 @@ macro_rules! __og_host_bindings_engine {
             fn og_engine_query_archetypes(&self, query: u32, from: u32) -> u32 {
                 $crate::og_engine_query_archetypes(query, from)
             }
-            fn og_engine_flush_commands(&self, world: u32) -> i32 {
-                $crate::og_engine_flush_commands(world)
-            }
-            fn og_engine_wire_handshake(&self, hash_lo: u32, hash_hi: u32) -> u32 {
-                $crate::og_engine_wire_handshake(hash_lo, hash_hi)
-            }
             fn og_engine_view_column(&self, view: u32, component: u32) -> Self::Views {
                 <Self as $crate::host_impl::HostWire>::views($crate::view_columns(view, component))
             }

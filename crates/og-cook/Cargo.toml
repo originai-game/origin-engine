@@ -134,11 +134,6 @@ roxmltree = { version = "0.21", optional = true }
 image = { workspace = true }
 
 [[bin]]
-name = "og-cook"
-path = "src/bin/og-cook.rs"
-required-features = ["cook"]
-
-[[bin]]
 name = "og-api-types"
 path = "src/bin/og-api-types.rs"
 required-features = ["cook"]

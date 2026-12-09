@@ -1,44 +1,9 @@
-// Async modular WASM capability discovery and file-backed loader for non-browser
-// hosts (`og build` probe, `og explore`, cross-host tests). Zero synchronous XHR
-// and zero Binaryen `wasm-split` placeholder tables.
+// Static capability discovery for builds (`og build`, `og explore`).
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { decodeBundleManifest, MANIFEST_FILE } from "../bundle-manifest.ts";
-import {
-  instantiateCapability,
-  isCapabilityName,
-  type CapabilityHost,
-  type CapabilityName,
-} from "../web/capabilities.ts";
-
-/**
- * File-backed async {@link CapabilityHost} reading `og-cap-<name>.wasm` from
- * `<dir>/capabilities/` (and `<dir>/../av1/og-cap-av1.wasm` for AV1).
- */
-export function fileCapabilityHost(dir: string, required: readonly CapabilityName[] = []): CapabilityHost {
-  const listing = join(dir, "capabilities", "capabilities.json");
-  const listed = existsSync(listing)
-    ? (JSON.parse(readFileSync(listing, "utf8")) as Record<string, { file: string }>)
-    : {};
-  return {
-    required,
-    async load(name: CapabilityName) {
-      const entry = listed[name];
-      const candidates = [
-        ...(entry ? [join(dir, "capabilities", entry.file), join(dir, entry.file)] : []),
-        join(dir, "capabilities", `og-cap-${name}.wasm`),
-        ...(name === "av1" ? [join(dir, "..", "av1", "og-cap-av1.wasm")] : []),
-      ];
-      const file = candidates.find((p) => existsSync(p));
-      if (!file) {
-        throw new Error(`capability '${name}' wasm not found under ${join(dir, "capabilities")}`);
-      }
-      const bytes = new Uint8Array(readFileSync(file));
-      return instantiateCapability(name, bytes);
-    },
-  };
-}
+import { isCapabilityName, type CapabilityName } from "../web/capabilities.ts";
 
 /** Maps a legacy or domain module tag onto one of the 6 canonical WASM capabilities. */
 export function toCapabilityName(tag: string): CapabilityName | null {

@@ -362,30 +362,26 @@ fn erosion_keeps_its_floor_and_its_volume() {
 }
 
 /// The classify stages over tiles with a halo: two neighbours agree bit for
-/// bit on their shared edge (slope and rainfall read neighbours, so each
+/// bit on their shared edge (slope and exposure read neighbours, so each
 /// tile computes a halo that covers them), and two biomes meeting over an
 /// altitude fade cross over with no step between samples.
 #[test]
 fn biomes_blend_without_steps_and_agree_across_tiles() {
+    use og_worldgen::analyse;
     use og_worldgen::classify::{self, Band, Paint, Rule};
     use og_worldgen::graph::{Graph, Layer, MemoryStore};
-    use og_worldgen::{analyse, climate};
     let (lattice, noise, a) = setup();
     let a = Region {
         size: [65, 65],
         ..a
     };
-    let rain = climate::Rainfall {
-        base: 1.0,
-        wind: [1.0, 0.25],
-        reach: 8,
-        windward: 8.0,
-        shadow: 0.05,
+    let expo = analyse::Exposure {
+        toward: [1.0, 0.5, 0.25],
     };
-    let halo = 8;
+    let halo = 1;
     // Biome 0 below the tile's middle height, biome 1 above, crossing over
-    // a quarter of its range; biome 1 splits into material 1 where dry and
-    // material 2 where wet.
+    // a quarter of its range; biome 1 splits into material 1 on shaded faces
+    // and material 2 on exposed faces.
     let ground = sample::noise(&lattice, a, &noise);
     let (lo, hi) = ground
         .data
@@ -410,17 +406,17 @@ fn biomes_blend_without_steps_and_agree_across_tiles() {
             }],
         },
     ];
-    let mut rains = climate::rainfall(
+    let mut expos = analyse::exposure(
         &lattice,
         &sample::noise(&lattice, a.with_halo(halo), &noise),
-        &rain,
+        expo.toward,
     )
     .interior()
     .data;
-    rains.sort_by(f32::total_cmp);
-    let (wet, spread) = (
-        rains[rains.len() / 2],
-        (rains[rains.len() * 9 / 10] - rains[rains.len() / 10]) * 0.25,
+    expos.sort_by(f32::total_cmp);
+    let (expo_mid, spread) = (
+        expos[expos.len() / 2],
+        (expos[expos.len() * 9 / 10] - expos[expos.len() / 10]) * 0.25,
     );
     let palettes = [
         vec![Paint {
@@ -437,7 +433,7 @@ fn biomes_blend_without_steps_and_agree_across_tiles() {
                     weight: 1.0,
                     bands: vec![Band {
                         input: 2,
-                        range: [0.0, wet],
+                        range: [-2.0, expo_mid],
                         fade: spread,
                     }],
                 },
@@ -448,7 +444,7 @@ fn biomes_blend_without_steps_and_agree_across_tiles() {
                     weight: 1.0,
                     bands: vec![Band {
                         input: 2,
-                        range: [wet, 1e6],
+                        range: [expo_mid, 2.0],
                         fade: spread,
                     }],
                 },
@@ -459,15 +455,15 @@ fn biomes_blend_without_steps_and_agree_across_tiles() {
     let kernels = |region: Region| {
         let h = sample::noise(&lattice, region.with_halo(halo), &noise);
         let slope = analyse::slope(&lattice, &h);
-        let wet = climate::rainfall(&lattice, &h, &rain);
-        let inputs = [&h, &slope, &wet];
+        let exp = analyse::exposure(&lattice, &h, expo.toward);
+        let inputs = [&h, &slope, &exp];
         let biomes = classify::biomes(&inputs, &table).unwrap();
         let (ids, weights) = classify::blend_map(&biomes).unwrap();
         let materials = classify::materials(&ids, &weights, &palettes, &inputs).unwrap();
         let (ids, weights) = classify::blend_map(&materials).unwrap();
         (
             biomes[0].interior(),
-            wet.interior(),
+            exp.interior(),
             (ids.interior(), weights.interior()),
         )
     };
@@ -476,11 +472,11 @@ fn biomes_blend_without_steps_and_agree_across_tiles() {
     let src = g.add(graph::Source(noise), &[]).unwrap();
     let height = g.port(src, "height").unwrap();
     let slope = g.add(analyse::Slope, &[height]).unwrap();
-    let wet = g.add(rain, &[height]).unwrap();
+    let exp = g.add(expo, &[height]).unwrap();
     let inputs = [
         height,
         g.port(slope, "slope").unwrap(),
-        g.port(wet, "rainfall").unwrap(),
+        g.port(exp, "exposure").unwrap(),
     ];
     let biomes = g
         .add(
@@ -515,18 +511,18 @@ fn biomes_blend_without_steps_and_agree_across_tiles() {
             .eval(&lattice, region, 7, &wanted, &mut MemoryStore::default())
             .unwrap()
             .layers;
-        let (Layer::Rgba8(w), Layer::U32(ids), Layer::F32(wet)) =
+        let (Layer::Rgba8(w), Layer::U32(ids), Layer::F32(exp)) =
             (l.remove(2), l.remove(1), l.remove(0))
         else {
-            panic!("rainfall, material and materialWeight layers");
+            panic!("exposure, material and materialWeight layers");
         };
-        (wet, (ids, w))
+        (exp, (ids, w))
     };
-    let (b0, kwet, kmap) = kernels(a);
+    let (b0, kexp, kmap) = kernels(a);
     let (eb0, _, _) = kernels(a.neighbour([1, 0]));
-    let (wet, map) = staged(a);
-    let (ewet, emap) = staged(a.neighbour([1, 0]));
-    assert_eq!(wet, kwet);
+    let (exp, map) = staged(a);
+    let (eexp, emap) = staged(a.neighbour([1, 0]));
+    assert_eq!(exp, kexp);
     assert_eq!(map, kmap);
     for k in 0..65 {
         assert_eq!(
@@ -535,9 +531,9 @@ fn biomes_blend_without_steps_and_agree_across_tiles() {
             "biome, row {k}"
         );
         assert_eq!(
-            wet.at(64, k).to_bits(),
-            ewet.at(0, k).to_bits(),
-            "rainfall, row {k}"
+            exp.at(64, k).to_bits(),
+            eexp.at(0, k).to_bits(),
+            "exposure, row {k}"
         );
         assert_eq!(map.0.at(64, k), emap.0.at(0, k), "material ids, row {k}");
         assert_eq!(

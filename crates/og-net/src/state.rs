@@ -19,11 +19,10 @@ use og_core::bytes::ByteReader;
 use og_core::reflect::{FieldSchema, FieldType, Layout, Schema};
 use serde_json::{Map, Value};
 
-mod diff;
 mod hash;
 mod restart;
 
-pub use diff::{DesyncDiffFact, SnapshotDiff, diff, diff_with_forms, field_json};
+pub use crate::protocol::diff::{DesyncDiffFact, SnapshotDiff, diff, diff_with_forms, field_json};
 pub use hash::shared_hash;
 pub use restart::{Forms, Ignore, Names, RestartDiff, restart_diff, restart_kept};
 

@@ -1139,11 +1139,11 @@ pub(crate) fn attach(eng: &Engine, backend: Option<Box<dyn crate::RenderBackend>
     }
 }
 
-/// The explicit async capability modules beyond `og-core.wasm`.
+/// The canonical optional WASM capability names declared in `manifest.json`.
 pub(crate) fn modules() -> Vec<String> {
-    crate::capability::CapabilityId::ALL
-        .iter()
-        .map(|c| c.as_str().to_string())
+    ["physics3d", "nav", "procgen", "story", "motion", "av1"]
+        .into_iter()
+        .map(str::to_string)
         .collect()
 }
 

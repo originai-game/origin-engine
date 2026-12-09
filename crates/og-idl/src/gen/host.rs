@@ -121,7 +121,7 @@ const ABI_CONSTS: &[AbiConst] = &[
         "SHARED_BYTES",
         "usize",
         262144,
-        "The shared buffer's size in bytes (256 KiB): FrameHeader + EntityPreAllocPool + Scratch + TickCommandBuffer.",
+        "The shared buffer's size in bytes (256 KiB): FrameHeader + Scratch + TickCommandBuffer.",
     ),
     (
         "FRAME_HEADER_BYTES",
@@ -130,22 +130,16 @@ const ABI_CONSTS: &[AbiConst] = &[
         "Size of the 64B-aligned FrameHeader at SHARED_BYTES[0x0000..0x0100).",
     ),
     (
-        "ENTITY_POOL_OFFSET",
-        "usize",
-        256,
-        "Byte offset of the 512-slot deterministic EntityPreAllocPool in SHARED_BYTES.",
-    ),
-    (
         "SCRATCH_OFFSET",
         "usize",
-        4352,
-        "Byte offset (0x1100) of the 16 KiB scratch, binary MQP2 query page, and OgError buffer in SHARED_BYTES.",
+        256,
+        "Byte offset (0x0100) of the 16 KiB scratch and binary MQP2 query page in SHARED_BYTES.",
     ),
     (
         "CMD_BUF_OFFSET",
         "usize",
-        20736,
-        "Byte offset (0x5100) of the 8B-aligned 12-opcode TickCommandBuffer in SHARED_BYTES.",
+        16640,
+        "Byte offset (0x4100) of the 8B-aligned TickCommandBuffer in SHARED_BYTES.",
     ),
     (
         "FRAME_HEADER_MAGIC_VERSION",
@@ -482,18 +476,6 @@ const LIFECYCLE: &[LifecycleMember] = &[
         &[("query", "u32", "number"), ("from", "u32", "number")],
         "u32",
         "Write a fixed binary MQP2 query page at SHARED_BYTES[SCRATCH_OFFSET..] and answer the number of archetypes written.",
-    ),
-    (
-        "og_engine_flush_commands",
-        &[("world", "u32", "number")],
-        "i32",
-        "Execute all queued 8B-aligned commands in SHARED_BYTES[CMD_BUF_OFFSET..]. Answers 0 on success or -(ErrorCode as i32) with structured OGW2 error at SCRATCH_OFFSET.",
-    ),
-    (
-        "og_engine_wire_handshake",
-        &[("hash_lo", "u32", "number"), ("hash_hi", "u32", "number")],
-        "u32",
-        "Validate the OGW2 positional wire schema hash handshake. Answers 0 on match or ErrorCode::SchemaMismatch.",
     ),
     (
         "og_engine_view_column",
