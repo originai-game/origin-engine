@@ -88,11 +88,12 @@ pub(super) fn hit(
 /// transient impacts that separate before the final substep still fire
 /// CollisionStarted + CollisionEnded.
 fn carry(
-    w: &rp::PhysicsWorld,
+    sim: &Sim,
     motions: &Motions,
     carried: &mut Carried,
     seen: &mut BTreeMap<(u64, u64), CollisionStarted>,
 ) {
+    let w = &sim.world;
     let mut next = Carried::new();
     for pair in w.narrow_phase.contact_pairs() {
         if !pair.has_any_active_contact() {
@@ -116,10 +117,11 @@ fn carry(
             point = unv(c1.position().transform_point(contact.local_p1));
             normal = unv(manifold.data.normal);
         }
-        let (a, b, normal, rel_vel) = if e1 < e2 {
-            (e1, e2, normal, velocity)
+        let (t1, t2) = (sim.surface_tag_of(c1), sim.surface_tag_of(c2));
+        let (a, b, normal, rel_vel, surface_tag_a, surface_tag_b) = if e1 < e2 {
+            (e1, e2, normal, velocity, t1, t2)
         } else {
-            (e2, e1, -normal, -velocity)
+            (e2, e1, -normal, -velocity, t2, t1)
         };
         match seen.get_mut(&(a, b)) {
             Some(prev) => {
@@ -139,6 +141,8 @@ fn carry(
                         normal,
                         impulse,
                         relative_velocity: rel_vel,
+                        surface_tag_a,
+                        surface_tag_b,
                     },
                 );
             }
@@ -574,7 +578,7 @@ fn step_here(
         }
         ext::break_joints(sim, solver_dt, &mut out);
         if k + 1 < substeps {
-            carry(&sim.world, &motions, &mut carried, &mut substep_seen);
+            carry(sim, &motions, &mut carried, &mut substep_seen);
         }
     }
     super::vehicle_readback(scene, sim, &mut out);

@@ -13,22 +13,22 @@ pub const viewportFit: List<System> = value;
 #[og::value]
 pub const rig: List<System> = value;
 
-/// Combat systems in order: og.combatIndex (lists og.Attack), og.combat (applies HitEvents and steps attacks), and og.projectiles (integrates Projectile velocity, gravity and lifetimeTicks). Usage: `systems: [...og.systems.combat, ...yours]`.
+/// Combat systems in order: og.combat (applies HitEvents, Guard/Parry/Poise, knockback and steps attacks) and og.projectiles (integrates Projectile velocity, gravity and lifetimeTicks). Usage: `systems: [...og.systems.combat, ...yours]`.
 #[og::value]
 pub const combat: List<System> = value;
 
-/// The interaction systems, in order: og.interactors, og.toggles and og.doors (list each kind) and og.interact (each interactor's focus, hold and use, then plates, then doors and their links). Idle without those records. Usage: `systems: [...og.systems.interact, ...yours]`.
+/// The interaction system: og.interact (each interactor's focus, hold and use, smart-object claim, plates, doors and their links). Idle without those records. Usage: `systems: [...og.systems.interact, ...yours]`.
 #[og::value]
 pub const interact: List<System> = value;
 
-/// The inventory systems, in order: og.containers and og.pickups (list each kind) and og.inventory (places each container's missing slots, then each og.Pickup into the og.Collector inside its sensor). Idle without those records. Usage: `systems: [...og.systems.inventory, ...yours]`.
+/// The inventory system: og.inventory (places each container's missing slots, then moves each og.Pickup into the og.Collector inside its sensor). Idle without those records. Usage: `systems: [...og.systems.inventory, ...yours]`.
 #[og::value]
 pub const inventory: List<System> = value;
 
-/// The ability systems, in order: og.abilityList, og.statList, og.statusList, og.modifierList, then og.abilities (charges, locks and presses, then statuses merged and counted down, then stats' values). Idle without those records. Usage: `systems: [...og.systems.abilities, ...yours]`.
+/// The ability system: og.abilities (charges, locks, cast/channel phases, tag gating, statuses merged and counted down, and stats' values). Idle without those records. Usage: `systems: [...og.systems.abilities, ...yours]`.
 #[og::value]
 pub const abilities: List<System> = value;
 
-/// The cast systems, in order: og.castList (lists og.Cast) and og.cast (each cast's start, flight and landing, with og.CastHit). Idle without those records. Usage: `systems: [...og.systems.cast, ...yours]`.
+/// The cast system: og.cast (each cast's start, flight and landing, with og.CastHit). Idle without those records. Usage: `systems: [...og.systems.cast, ...yours]`.
 #[og::value]
 pub const cast: List<System> = value;

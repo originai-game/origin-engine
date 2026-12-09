@@ -41,6 +41,7 @@ pub(super) fn after_step(
     let Sim {
         world: w,
         bodies: tracked,
+        statics,
         ext,
         ..
     } = sim;
@@ -67,10 +68,12 @@ pub(super) fn after_step(
             impulse += earlier;
             velocity = first;
         }
-        let (a, b, normal, velocity) = if e1 < e2 {
-            (e1, e2, normal, velocity)
+        let t1 = surface_tag_lookup(statics, tracked, &ext.compounds, c1);
+        let t2 = surface_tag_lookup(statics, tracked, &ext.compounds, c2);
+        let (a, b, normal, velocity, surface_tag_a, surface_tag_b) = if e1 < e2 {
+            (e1, e2, normal, velocity, t1, t2)
         } else {
-            (e2, e1, -normal, -velocity)
+            (e2, e1, -normal, -velocity, t2, t1)
         };
         let depth = pair
             .manifolds()
@@ -88,6 +91,8 @@ pub(super) fn after_step(
                     normal,
                     impulse,
                     relative_velocity: velocity,
+                    surface_tag_a,
+                    surface_tag_b,
                 },
             ),
             depth,

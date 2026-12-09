@@ -250,6 +250,221 @@ macro_rules! __og_host_bindings_simulation {
                     desc.as_deref(),
                 ))
             }
+            fn og_play_entities_with(&self, world: u32, component: String) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_entities_with(
+                    world, component,
+                ))
+            }
+            fn og_play_tag_add(&self, world: u32, entity: f64, tag: String) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_tag_add(world, entity, tag))
+            }
+            fn og_play_tag_remove(&self, world: u32, entity: f64, tag: String) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_tag_remove(world, entity, tag))
+            }
+            fn og_play_tag_has(&self, world: u32, entity: f64, tag: String) -> bool {
+                $crate::og_play_tag_has(world, entity, tag)
+            }
+            fn og_play_tag_has_all(&self, world: u32, entity: f64, tags: Self::Bytes) -> bool {
+                $crate::og_play_tag_has_all(world, entity, &tags)
+            }
+            fn og_play_tag_has_any(&self, world: u32, entity: f64, tags: Self::Bytes) -> bool {
+                $crate::og_play_tag_has_any(world, entity, &tags)
+            }
+            fn og_play_tags(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_play_tags(world, entity))
+            }
+            fn og_play_attr_define(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_attr_define(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_play_attr_get(&self, world: u32, entity: f64, name: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_play_attr_get(world, entity, name))
+            }
+            fn og_play_attr_current(&self, world: u32, entity: f64, name: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_play_attr_current(
+                    world, entity, name,
+                ))
+            }
+            fn og_play_attr_base(&self, world: u32, entity: f64, name: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_play_attr_base(world, entity, name))
+            }
+            fn og_play_attr_set_base(
+                &self,
+                world: u32,
+                entity: f64,
+                name: String,
+                base: f64,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_attr_set_base(
+                    world, entity, name, base,
+                ))
+            }
+            fn og_play_attr_spend(
+                &self,
+                world: u32,
+                entity: f64,
+                name: String,
+                cost: f64,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_attr_spend(
+                    world, entity, name, cost,
+                ))
+            }
+            fn og_play_attr_restore(
+                &self,
+                world: u32,
+                entity: f64,
+                name: String,
+                amount: f64,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_attr_restore(
+                    world, entity, name, amount,
+                ))
+            }
+            fn og_play_attr_add_modifier(
+                &self,
+                world: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_attr_add_modifier(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_play_attr_remove_modifier(
+                &self,
+                world: u32,
+                entity: f64,
+                name: String,
+                source: f64,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_attr_remove_modifier(
+                    world, entity, name, source,
+                ))
+            }
+            fn og_play_smart_register(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_smart_register(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_play_smart_unregister(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_smart_unregister(
+                    world, entity,
+                ))
+            }
+            fn og_play_smart_claim(
+                &self,
+                world: u32,
+                object: f64,
+                user: f64,
+                slot: i32,
+                duration_ticks: u32,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_smart_claim(
+                    world,
+                    object,
+                    user,
+                    slot,
+                    duration_ticks,
+                ))
+            }
+            fn og_play_smart_release(&self, world: u32, object: f64, user: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_smart_release(
+                    world, object, user,
+                ))
+            }
+            fn og_play_smart_find(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_smart_find(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_play_eqs_query(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_eqs_query(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_play_ticket_request(
+                &self,
+                world: u32,
+                target: f64,
+                attacker: f64,
+                budget: u32,
+                weight: u32,
+                ttl_ticks: u32,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_ticket_request(
+                    world, target, attacker, budget, weight, ttl_ticks,
+                ))
+            }
+            fn og_play_ticket_release(
+                &self,
+                world: u32,
+                target: f64,
+                attacker: f64,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_ticket_release(
+                    world, target, attacker,
+                ))
+            }
+            fn og_play_surface_define(
+                &self,
+                world: u32,
+                surface_tag: u32,
+                event_kind: u32,
+                response: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_surface_define(
+                    world,
+                    surface_tag,
+                    event_kind,
+                    response.as_deref(),
+                ))
+            }
+            fn og_play_surface_resolve(
+                &self,
+                world: u32,
+                surface_tag: u32,
+                event_kind: u32,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_play_surface_resolve(
+                    world,
+                    surface_tag,
+                    event_kind,
+                ))
+            }
+            fn og_play_fact_set(
+                &self,
+                world: u32,
+                scope: f64,
+                key: String,
+                value: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_fact_set(
+                    world, scope, key, &value,
+                ))
+            }
+            fn og_play_fact_get(&self, world: u32, scope: f64, key: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_play_fact_get(world, scope, key))
+            }
+            fn og_play_fact_remove(&self, world: u32, scope: f64, key: String) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_fact_remove(world, scope, key))
+            }
+            fn og_play_rule_add(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_rule_add(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_play_rule_match(&self, world: u32, scope: f64, concept: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_play_rule_match(
+                    world, scope, concept,
+                ))
+            }
         }
 
         impl $crate::host_impl::api::DestructionApi for $host {

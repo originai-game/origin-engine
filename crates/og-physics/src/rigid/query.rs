@@ -108,6 +108,11 @@ impl PhysicsQuery {
     pub fn overlap_point(&self, desc: &PointOverlapDesc) -> Result<Vec<Entity>> {
         query_sim!(self, |q| q.overlap_point(desc))
     }
+
+    /// Surface material tag (`og.Collider.surfaceTag`) of `entity`'s collider, or 0.
+    pub fn surface_tag(&self, entity: Entity) -> u32 {
+        query_sim!(self, |q| Ok::<u32, Error>(q.surface_tag_of_entity(entity))).unwrap_or(0)
+    }
 }
 
 /// [`PhysicsQuery::raycast`] on a view built for this one call.

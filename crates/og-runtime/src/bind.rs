@@ -112,7 +112,17 @@ pub mod exports {
         og_physics_rope_points, og_physics_set_ragdoll_rig, og_physics_soft_body_points,
         og_physics_stats, og_physics_vehicle_wheels, og_physics_water, og_physics_water_height,
     };
-    pub use super::play::og_play_candidates;
+    pub use super::play::{
+        og_play_attr_add_modifier, og_play_attr_base, og_play_attr_current, og_play_attr_define,
+        og_play_attr_get, og_play_attr_remove_modifier, og_play_attr_restore,
+        og_play_attr_set_base, og_play_attr_spend, og_play_candidates, og_play_entities_with,
+        og_play_eqs_query, og_play_fact_get, og_play_fact_remove, og_play_fact_set,
+        og_play_rule_add, og_play_rule_match, og_play_smart_claim, og_play_smart_find,
+        og_play_smart_register, og_play_smart_release, og_play_smart_unregister,
+        og_play_surface_define, og_play_surface_resolve, og_play_tag_add, og_play_tag_has,
+        og_play_tag_has_all, og_play_tag_has_any, og_play_tag_remove, og_play_tags,
+        og_play_ticket_release, og_play_ticket_request,
+    };
     pub use super::procgen::{
         og_procgen_bsp, og_procgen_building, og_procgen_caves, og_procgen_curl_noise,
         og_procgen_fracture, og_procgen_heightmap, og_procgen_modular, og_procgen_noise,

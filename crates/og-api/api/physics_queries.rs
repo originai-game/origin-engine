@@ -55,6 +55,8 @@ pub struct RaycastHit {
     pub point: Vector3,
     /// The surface normal there (z is 0 in 2D).
     pub normal: Vector3,
+    /// Surface material tag of the hit collider (`og.Collider.surfaceTag`).
+    pub surfaceTag: u32,
 }
 
 /// A ray for og.physics.castRayAll: og.physics.castRay's fields and a cap on the hits.
@@ -114,6 +116,8 @@ pub struct PointProjection {
     pub distance: f32,
     /// Whether the queried point is inside the collider.
     pub inside: bool,
+    /// Surface material tag of the nearest collider (`og.Collider.surfaceTag`).
+    pub surfaceTag: u32,
 }
 
 /// The shape of a shape cast or an overlap test: the shape fields of a Collider. The zero value is a 1 m box.
@@ -196,6 +200,8 @@ pub struct ShapeCastHit {
     pub point: Vector3,
     /// The hit collider's surface normal there, in world space.
     pub normal: Vector3,
+    /// Surface material tag of the hit collider (`og.Collider.surfaceTag`).
+    pub surfaceTag: u32,
 }
 
 /// A shape placed in the world for og.physics.overlap.

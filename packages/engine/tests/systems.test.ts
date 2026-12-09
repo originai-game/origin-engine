@@ -422,3 +422,268 @@ test("og.cast waits its delay, flies to its target, sends og.CastHit where it la
   expect(t.x).toBe(6);
   engine.destroy();
 });
+
+test("Wave 3: >1500 Attack and Ability entities run without 1024 cap via og.play.entitiesWith", () => {
+  const engine = start(
+    og.game({
+      systems: [...og.systems.combat, ...og.systems.abilities],
+      start(world: World) {
+        for (let i = 0; i < 1550; i++) {
+          const e = must(world.spawn({}));
+          must(world.insert(e, og.Attack, {}));
+          must(world.insert(e, og.Ability, { maxCharges: 1, charges: 0, rechargeTicks: 2 }));
+        }
+      },
+    }),
+  );
+  expect(engine.advance(2).ok).toBeTrue();
+  const attackers = must(og.play.entitiesWith(engine.world, "og.Attack"));
+  expect(attackers.length).toBe(1550);
+  const firstAbility = must(engine.world.get(attackers[0]!, og.Ability));
+  expect(firstAbility.charges).toBe(1);
+  engine.destroy();
+});
+
+test("Wave 3: Ability castTicks, channelTicks, requireTag/blockTag, and interruptible", () => {
+  const Tally = defineResource("Wave3AbilityTally", { used: u32() });
+  const Watch = defineSystem("WatchWave3Ability", { reads: [og.AbilityUsed], writes: [Tally], after: ["og.abilities"] }, (_q, _t, world) => {
+    must(world.resource(Tally)).used += world.events(og.AbilityUsed).length;
+  });
+  const engine = start(
+    og.game({
+      resources: [Tally],
+      systems: [...og.systems.abilities, Watch],
+      start(world: World) {
+        const hero = must(world.spawn({ name: "hero" }));
+        const ab = must(world.spawn({ name: "fireball", parent: hero }));
+        must(world.insert(ab, og.Ability, {
+          maxCharges: 2,
+          charges: 2,
+          castTicks: 3,
+          channelTicks: 2,
+          interruptible: true,
+          requireTag: "State.Armed",
+          blockTag: "State.Stunned",
+        }));
+      },
+    }),
+  );
+  const w = engine.world;
+  const hero = w.find("hero") as Entity;
+  const ab = w.find("fireball") as Entity;
+
+  // Missing required tag -> blocked.
+  expect(og.abilities.ready(w, ab)).toBeFalse();
+  expect(og.abilities.use(w, ab).ok).toBeFalse();
+
+  // Add required tag -> cast starts, interrupted mid-cast by blockTag.
+  must(og.play.tagAdd(w, hero, "State.Armed.Staff"));
+  expect(og.abilities.ready(w, ab)).toBeTrue();
+  expect(og.abilities.use(w, ab).ok).toBeTrue();
+  expect(must(w.get(ab, og.Ability)).castingTicks).toBe(3);
+  expect(engine.advance(1).ok).toBeTrue();
+  expect(must(w.get(ab, og.Ability)).castingTicks).toBe(2);
+  must(og.play.tagAdd(w, hero, "State.Stunned"));
+  expect(engine.advance(1).ok).toBeTrue();
+  expect(must(w.get(ab, og.Ability)).castingTicks).toBe(0);
+  expect(must(w.resource(Tally)).used).toBe(0);
+
+  // Clear stun -> cast completes after 3 ticks, emits AbilityUsed (observed next tick), enters 2-tick channel.
+  must(og.play.tagRemove(w, hero, "State.Stunned"));
+  expect(og.abilities.use(w, ab).ok).toBeTrue();
+  expect(engine.advance(3).ok).toBeTrue();
+  expect(must(w.get(ab, og.Ability)).channelingTicks).toBe(2);
+  expect(engine.advance(2).ok).toBeTrue();
+  expect(must(w.resource(Tally)).used).toBe(1);
+  expect(must(w.get(ab, og.Ability)).channelingTicks).toBe(0);
+  engine.destroy();
+});
+
+test("Wave 3: HitVolume zones/multipliers, Guard parry/poise, and Hurt auto-knockback", () => {
+  const Tally = defineResource("Wave3CombatTally", {
+    damagedAmount: u32(),
+    damagedZone: u32(),
+    parried: u32(),
+    poiseBroken: u32(),
+  });
+  const Watch = defineSystem(
+    "WatchWave3Combat",
+    { reads: [og.Damaged, og.Parried, og.PoiseBroken], writes: [Tally], after: ["og.combat"] },
+    (_q, _t, world) => {
+      const t = must(world.resource(Tally));
+      for (const d of world.events(og.Damaged)) {
+        t.damagedAmount += Math.round(d.amount);
+        t.damagedZone = d.zone;
+      }
+      t.parried += world.events(og.Parried).length;
+      t.poiseBroken += world.events(og.PoiseBroken).length;
+    },
+  );
+  const engine = start(
+    og.game({
+      resources: [Tally],
+      systems: [...og.systems.combat, Watch],
+      start(world: World) {
+        // Target with head (2.5x, zone 1) and body (1.0x, zone 0) hurt volumes.
+        const dummy = must(world.spawn({ name: "dummy", position: { x: 0, y: 0, z: 0 } }));
+        must(world.insert(dummy, og.Health, { value: 100, max: 100 }));
+        must(world.insert(dummy, og.Hurt, { knockback: 5, applyKnockback: true }));
+        must(world.insert(dummy, og.Velocity, {}));
+        const body = must(world.spawn({ parent: dummy }));
+        must(world.insert(body, og.HurtVolume, { owner: dummy, team: 2, shape: "sphere", radius: 1, zone: 0, multiplier: 1.0 }));
+        const head = must(world.spawn({ parent: dummy }));
+        must(world.insert(head, og.HurtVolume, { owner: dummy, team: 2, shape: "sphere", radius: 1, zone: 1, multiplier: 2.5 }));
+
+        const bolt = must(world.spawn({ name: "bolt", position: { x: 0, y: 0, z: 0 } }));
+        must(world.insert(bolt, og.HitVolume, { shape: "sphere", radius: 0.5, team: 1, active: true }));
+        must(world.insert(bolt, og.Projectile, { damage: 20, pierce: 1 }));
+
+        // Defender with Guard for parry + poise break tests.
+        const knight = must(world.spawn({ name: "knight" }));
+        must(world.insert(knight, og.Health, { value: 100, max: 100 }));
+        must(world.insert(knight, og.Hurt, { staggerTicks: 5 }));
+        must(world.insert(knight, og.Guard, { blocking: false, parryTicks: 4, damageScale: 0.25, poise: 30, maxPoise: 30, poiseRegen: 0, poiseBreakTicks: 20 }));
+
+        const attacker = must(world.spawn({ name: "attacker" }));
+        must(world.insert(attacker, og.Hurt, { staggerTicks: 10 }));
+      },
+    }),
+  );
+  const w = engine.world;
+  const dummy = w.find("dummy") as Entity;
+  const knight = w.find("knight") as Entity;
+  const attacker = w.find("attacker") as Entity;
+
+  // Tick 1: og.play emits HitEvent (headshot 2.5x wins over torso 1.0x); Tick 2: og.combat resolves it; Tick 3: Watch observes Damaged.
+  expect(engine.advance(3).ok).toBeTrue();
+  expect(must(w.get(dummy, og.Health)).value).toBeCloseTo(50, 3);
+  expect(must(w.resource(Tally)).damagedZone).toBe(1);
+
+  // Automatic knockback applies onto Velocity.linear when normal != 0.
+  must(og.combat.damage(w, { target: dummy, amount: 10, normal: { x: 1, y: 0, z: 0 } }));
+  expect(must(w.get(dummy, og.Velocity)).linear.x).toBeCloseTo(-5, 3);
+
+  // Guard rising edge opens 4-tick parry window -> perfect parry deals 0 damage and staggers attacker.
+  must(w.set(knight, og.Guard, { blocking: true }));
+  expect(engine.advance(1).ok).toBeTrue();
+  expect(must(og.combat.damage(w, { target: knight, source: attacker, amount: 25 }))).toBeFalse();
+  expect(must(w.get(knight, og.Health)).value).toBeCloseTo(100, 3);
+  expect(must(w.get(attacker, og.Hurt)).staggeredUntil).toBeGreaterThan(w.tick);
+
+  // Wait for parry window to expire -> blocked hit deals 25% damage (10) and breaks poise (30 - 40 <= 0).
+  expect(engine.advance(5).ok).toBeTrue();
+  expect(must(og.combat.damage(w, { target: knight, source: attacker, amount: 40 }))).toBeTrue();
+  expect(must(w.get(knight, og.Health)).value).toBeCloseTo(90, 3);
+  expect(must(w.get(knight, og.Guard)).poise).toBe(0);
+  expect(must(w.get(knight, og.Guard)).blocking).toBeFalse();
+  expect(engine.advance(1).ok).toBeTrue();
+  expect(must(w.resource(Tally)).parried).toBe(1);
+  expect(must(w.resource(Tally)).poiseBroken).toBe(1);
+  engine.destroy();
+});
+
+test("Wave 3: og.play tags/attrs/smart-objects/EQS/tickets/surfaces/facts/rules and og.inventory equip", () => {
+  const engine = start(
+    og.game({
+      systems: [...og.systems.inventory],
+      start(world: World) {
+        const hero = must(world.spawn({ name: "hero", position: { x: 0, y: 0, z: 0 } }));
+        const bench = must(world.spawn({ name: "bench", position: { x: 2, y: 0, z: 0 } }));
+        const sword = must(world.spawn({ name: "sword" }));
+        must(world.insert(sword, og.Equipment, { slot: "mainHand", attr: "attackPower", bonus: 15, bone: "hand_r" }));
+
+        must(og.play.attrDefine(world, { entity: hero, name: "attackPower", base: 10, min: 0, max: 100 }));
+        must(og.play.attrDefine(world, { entity: hero, name: "stamina", base: 50, min: 0, max: 100 }));
+        must(og.play.smartRegister(world, {
+          entity: bench,
+          tag: "Affordance.Bench",
+          slots: [{ offset: { x: 0, y: 0, z: 0 }, forward: { x: 0, y: 0, z: 1 }, requiredTags: ["Role.Hero"], blockedTags: [] }],
+        }));
+        must(og.play.surfaceDefine(world, 0, 1, { vfx: "vfx/dust", sound: "sfx/step_default", decal: "", loudness: 1 }));
+        must(og.play.surfaceDefine(world, 7, 1, { vfx: "vfx/sparks", sound: "sfx/step_metal", decal: "decals/scuff", loudness: 4 }));
+        must(og.play.factSet(world, 0 as Entity, "weather", "rain"));
+        must(og.play.factSet(world, hero, "hpPct", 20));
+        must(og.play.ruleAdd(world, {
+          id: "generic",
+          concept: "bark_hurt",
+          priority: 0,
+          criteria: [{ key: "weather", op: "eq", value: "rain" }],
+          response: "hurt_rain",
+        }));
+        must(og.play.ruleAdd(world, {
+          id: "critical",
+          concept: "bark_hurt",
+          priority: 0,
+          criteria: [
+            { key: "weather", op: "eq", value: "rain" },
+            { key: "hpPct", op: "max", value: 25 },
+          ],
+          response: "hurt_critical_rain",
+        }));
+      },
+    }),
+  );
+  const w = engine.world;
+  const hero = w.find("hero") as Entity;
+  const bench = w.find("bench") as Entity;
+  const sword = w.find("sword") as Entity;
+
+  // Attributes + Equipment equip/unequip.
+  expect(og.play.attrGet(w, hero, "attackPower")).toBeCloseTo(10, 4);
+  expect(og.inventory.equip(w, hero, sword).ok).toBeTrue();
+  expect(og.play.attrGet(w, hero, "attackPower")).toBeCloseTo(25, 4);
+  expect(must(w.get(sword, og.Equipment)).equippedBy).toBe(hero);
+  expect(must(w.get(sword, og.Parent)).entity).toBe(hero);
+  expect(og.inventory.unequip(w, sword).ok).toBeTrue();
+  expect(og.play.attrGet(w, hero, "attackPower")).toBeCloseTo(10, 4);
+  expect(w.has(sword, og.Parent)).toBeFalse();
+
+  // Stamina spend & restore.
+  expect(must(og.play.attrSpend(w, hero, "stamina", 20))).toBeTrue();
+  expect(og.play.attrCurrent(w, hero, "stamina")).toBeCloseTo(30, 4);
+  expect(must(og.play.attrRestore(w, hero, "stamina", 15))).toBeCloseTo(15, 4);
+
+  // Smart objects: blocked without required tag, then claimable once tag added.
+  expect(must(og.play.smartFind(w, { center: { x: 0, y: 0, z: 0 }, radius: 5, tag: "Affordance", user: hero })).length).toBe(0);
+  must(og.play.tagAdd(w, hero, "Role.Hero"));
+  const found = must(og.play.smartFind(w, { center: { x: 0, y: 0, z: 0 }, radius: 5, tag: "Affordance", user: hero }));
+  expect(found.length).toBe(1);
+  expect(found[0]!.object).toBe(bench);
+  expect(must(og.play.smartClaim(w, bench, hero, -1, 2))).toBe(0);
+  // After 2 moving ticks, timed claim expires automatically.
+  expect(engine.advance(2).ok).toBeTrue();
+  expect(must(og.play.smartFind(w, { center: { x: 0, y: 0, z: 0 }, radius: 5, tag: "Affordance", user: hero })).length).toBe(1);
+
+  // EQS + Attack tickets + Surface matrix + Facts/Rules.
+  const pts = must(og.play.eqsQuery(w, {
+    origin: { x: 0, y: 0, z: 0 },
+    target: { x: 0, y: 0, z: 5 },
+    targetForward: { x: 0, y: 0, z: 1 },
+    mode: "ring",
+    innerRadius: 2,
+    outerRadius: 4,
+    rings: 2,
+    pointsPerRing: 8,
+    idealDistance: 3,
+    distanceWeight: 1,
+    facingWeight: -1,
+    limit: 4,
+  }));
+  expect(pts.length).toBe(4);
+  expect(must(og.play.ticketRequest(w, hero, bench, 1, 1, 2))).toBeTrue();
+  expect(must(og.play.ticketRequest(w, hero, sword, 1, 1, 2))).toBeFalse();
+  expect(must(og.play.ticketRelease(w, hero, bench))).toBeTrue();
+  expect(must(og.play.ticketRequest(w, hero, sword, 1, 1, 2))).toBeTrue();
+
+  expect(og.play.surfaceResolve(w, 7, 1)?.sound).toBe("sfx/step_metal");
+  expect(og.play.surfaceResolve(w, 99, 1)?.sound).toBe("sfx/step_default");
+  expect(og.play.ruleMatch(w, hero, "bark_hurt")?.response).toBe("hurt_critical_rain");
+
+  // Snapshot + restore preserves og.play state.
+  const snap = must(w.snapshot());
+  must(og.play.factSet(w, hero, "hpPct", 95));
+  expect(og.play.ruleMatch(w, hero, "bark_hurt")?.response).toBe("hurt_rain");
+  expect(w.restore(snap).ok).toBeTrue();
+  expect(og.play.ruleMatch(w, hero, "bark_hurt")?.response).toBe("hurt_critical_rain");
+  engine.destroy();
+});

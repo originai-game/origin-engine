@@ -335,12 +335,16 @@ impl Sim {
                 best = Some((h, hit));
             }
         }
-        Ok(best.map(|(h, hit)| RaycastHit {
-            entity: entity_of(&self.world.colliders[h]),
-            body: body_of(&self.world.colliders[h]),
-            distance: hit.time_of_impact,
-            point: unv(ray.point_at(hit.time_of_impact)),
-            normal: unv(hit.normal),
+        Ok(best.map(|(h, hit)| {
+            let c = &self.world.colliders[h];
+            RaycastHit {
+                entity: entity_of(c),
+                body: body_of(c),
+                distance: hit.time_of_impact,
+                point: unv(ray.point_at(hit.time_of_impact)),
+                normal: unv(hit.normal),
+                surface_tag: self.surface_tag_of(c),
+            }
         }))
     }
 
@@ -369,6 +373,7 @@ impl Sim {
                     distance: hit.time_of_impact,
                     point: unv(ray.point_at(hit.time_of_impact)),
                     normal: unv(hit.normal),
+                    surface_tag: self.surface_tag_of(c),
                 })
                 .collect::<Vec<_>>()
         });
@@ -420,6 +425,7 @@ impl Sim {
                 normal,
                 distance,
                 inside: proj.is_inside,
+                surface_tag: self.surface_tag_of(c),
             })
         }))
     }
@@ -452,6 +458,7 @@ impl Sim {
                         distance: hit.time_of_impact,
                         point: unv(hit.witness1),
                         normal: unv(hit.normal1),
+                        surface_tag: self.surface_tag_of(c),
                     }
                 })
         }))
@@ -509,6 +516,7 @@ impl Sim {
                 distance: hit.time_of_impact,
                 point: unv(hit.witness1),
                 normal: unv(hit.normal1),
+                surface_tag: self.surface_tag_of(c),
             });
         }
         hits.sort_unstable_by(|a, b| {

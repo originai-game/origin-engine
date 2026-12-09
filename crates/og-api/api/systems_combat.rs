@@ -1,5 +1,5 @@
 //! The records og.systems.combat carries out: an og.Attack plays og.AttackMove entities tick by tick (startup, active, recovery), drives its og.HitVolume entities in the active window, and takes an og.AttackLink when its input action's buffered press lands in the link's window (og.input.consume); an og.HitEvent of a move's swing or an og.Projectile takes its damage from the target's og.Health, unless its og.Hurt says it is invulnerable, and is reported as og.Damaged and, once, og.Died. Every number is the game's: a zero window, damage or invulnerability does nothing.
-#![og::module(combat, core(Attack, Projectile, Health, Damaged, Died))]
+#![og::module(combat, core(Attack, Projectile, Health, Guard, Damaged, Died, Parried, PoiseBroken))]
 
 /// Where an og.Attack is in its move.
 pub enum AttackPhase {
@@ -174,11 +174,80 @@ pub struct Hurt {
     /// The first tick its og.Attack plays again: written at a hit.
     #[og::min(0)]
     pub staggeredUntil: u32,
-    /// The speed og.Damaged.knockback carries, away from the striking volume; 0 is none (applying it is the game's: a velocity, a controller's addVelocity).
+    /// The speed og.Damaged.knockback carries, away from the striking volume; 0 is none.
     #[og::min(0)]
     #[og::unit(mps)]
     #[og::tunable]
     pub knockback: f32,
+    /// Automatically apply knockback to og.CharacterController.addVelocity / og.PlatformerController.addVelocity / og.Velocity.linear when present (default true).
+    #[og::default(true)]
+    pub applyKnockback: bool,
+}
+
+/// Guard, parry window, and poise/posture state on a combatant: while `blocking` is true, hits during `parryLeftTicks > 0` emit og.Parried (dealing 0 damage and staggering the attacker); other blocked hits scale damage by `damageScale` and drain `poise`, emitting og.PoiseBroken and staggering when poise reaches 0.
+#[og::aliases("block, parry, shield, posture, poise, stagger bar, guard break")]
+#[og::component]
+pub struct Guard {
+    /// Whether the entity is actively guarding/blocking.
+    pub blocking: bool,
+    /// Ticks of perfect-parry window granted when `blocking` transitions false -> true.
+    #[og::min(0)]
+    #[og::unit(ticks)]
+    #[og::tunable]
+    pub parryTicks: u32,
+    /// Written: remaining ticks in the active parry window.
+    #[og::unit(ticks)]
+    #[og::readonly]
+    pub parryLeftTicks: u32,
+    /// Written: whether `blocking` was true on the previous tick.
+    #[og::readonly]
+    pub wasBlocking: bool,
+    /// Fraction of damage taken through a non-parry block (0..1; default 0.25).
+    #[og::default(0.25)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub damageScale: f32,
+    /// Current poise / posture reserve.
+    #[og::min(0)]
+    #[og::tunable]
+    pub poise: f32,
+    /// Maximum poise / posture reserve (0 disables poise break).
+    #[og::min(0)]
+    #[og::tunable]
+    pub maxPoise: f32,
+    /// Poise regenerated per second while not broken.
+    #[og::min(0)]
+    #[og::tunable]
+    pub poiseRegen: f32,
+    /// Stagger ticks applied when poise reaches 0.
+    #[og::default(30)]
+    #[og::min(0)]
+    #[og::unit(ticks)]
+    #[og::tunable]
+    pub poiseBreakTicks: u32,
+}
+
+/// A combatant's guard parried an incoming strike during its parry window.
+#[og::event]
+pub struct Parried {
+    /// The defender who parried.
+    pub target: Entity,
+    /// The parried attacker.
+    pub attacker: Entity,
+    /// World contact point.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    pub point: Vector3,
+}
+
+/// A combatant's poise/posture broke (reached 0).
+#[og::event]
+pub struct PoiseBroken {
+    /// The guard-broken entity.
+    pub entity: Entity,
+    /// The attacker who broke its poise.
+    pub source: Entity,
 }
 
 /// A hit took damage from a target's og.Health: sent by og.systems.combat or og.combat.damage.
@@ -204,6 +273,8 @@ pub struct Damaged {
     /// og.Hurt.knockback opposite the hit normal: zero without og.Hurt or a knockback.
     #[og::unit(mps)]
     pub knockback: Vector3,
+    /// Hit-zone identifier from og.HitEvent.zone (0 for default/body).
+    pub zone: u32,
 }
 
 /// A target's og.Health reached 0: sent once when og.Health.dead transitions from false to true.
@@ -214,13 +285,6 @@ pub struct Died {
     pub entity: Entity,
     /// The attacker, projectile shooter, or CombatDamageDesc.source.
     pub source: Entity,
-}
-
-/// Every og.Attack entity in entity order, written by og.systems.combat's first system each tick for its second, which reads the others' records entity by entity (at most 1,024 attackers).
-#[og::resource]
-pub struct CombatAttackers {
-    /// The attackers (og.systems.combat writes them; a game reads them).
-    pub attackers: List<Entity, 1024>,
 }
 
 /// Parameters for og.combat.damage.

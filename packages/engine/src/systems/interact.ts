@@ -2,18 +2,9 @@
 // og.Interactable among og.play.candidates by its own rule, uses it on a
 // press of its action (og.input.consume) or once the action has been held on
 // it for its holdTicks, and reports og.Interacted. Using an og.Door flips it,
-// an og.Toggle flips, an og.Grab is picked up and the next press throws it;
-// a plate toggle follows its sensor (og.physics.sensorContents) and a door
-// follows its toggle, opening and closing its navmesh link with it. A game
-// lists the systems in GameDesc.systems and sets every number: a zero range
-// focuses nothing.
-//
-// Four systems, because a system's query requires every component it
-// declares: og.interactors, og.toggles and og.doors list their entities, and
-// og.interact reads and writes the rest entity by entity (its query matches
-// nothing). All their state is in these components and the navmesh, so
-// saves, restores and replays carry it; ticks count holds, the choice is a
-// total order, and vectors use + - * only.
+// an og.Toggle flips, an og.Grab is picked up and the next press throws it,
+// and an Interactable with `smartTag` toggles a smart-object slot claim.
+// Entities are enumerated via `og.play.entitiesWith` (no 1024 cap).
 //
 // To change a rule, copy this file into the game and list the copies in
 // GameDesc.systems instead of og.systems.interact.
@@ -29,7 +20,6 @@ const Interacted = T.Interacted!;
 const Door = T.Door!;
 const Toggle = T.Toggle!;
 const Grab = T.Grab!;
-const InteractEntities = T.InteractEntities!;
 const Transform = T.Transform!;
 const RigidBody = T.RigidBody!;
 const Velocity = T.Velocity!;
@@ -58,6 +48,7 @@ interface InteractableValue {
   priority: number;
   holdTicks: number;
   disabled: boolean;
+  smartTag: string;
 }
 interface DoorValue {
   open: boolean;
@@ -86,11 +77,6 @@ interface Candidate {
   angle: number;
   visible: boolean;
 }
-interface Lists {
-  interactors: readonly Entity[];
-  toggles: readonly Entity[];
-  doors: readonly Entity[];
-}
 type Got<V> = { ok: true; value: V } | { ok: false; reason?: string };
 
 function get<V>(world: World, e: Entity, token: Token): V | null {
@@ -110,33 +96,13 @@ function must<V>(r: unknown): V {
   return g.value;
 }
 
+function listEntities(world: World, component: string): readonly Entity[] {
+  return must<Entity[]>(calls.play.entitiesWith(world as unknown as W, component));
+}
+
 const add = (a: V3, b: V3): V3 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
 const FORWARD: V3 = { x: 0, y: 0, z: 1 };
 const IDENTITY: Q = { x: 0, y: 0, z: 0, w: 1 };
-
-interface ViewLike {
-  count: number;
-  entity(i: number): number;
-}
-
-/** A system that lists every entity of one component, in entity order, into one list of og.InteractEntities. */
-function lister(name: string, token: Token, key: keyof Lists, cap: number, after: string[]): SystemToken {
-  return defineSystem(name, { reads: [token], writes: [InteractEntities], after }, (q: { archetypes(): readonly ViewLike[] }, _t: unknown, world: World) => {
-    const found: Entity[] = [];
-    for (const a of q.archetypes()) for (let i = 0; i < a.count; i++) found.push(a.entity(i) as Entity);
-    found.sort((x, y) => (x as number) - (y as number));
-    if (found.length > cap) throw new Error(`og.interact: ${found.length} entities carry og.${token.name.replace(/^og\./, "")}; og.InteractEntities lists at most ${cap}`);
-    const r = (world.resource as (t: Token) => Got<Lists>)(InteractEntities);
-    if (!r.ok) return;
-    const was = r.value[key];
-    if (was.length === found.length && was.every((e, i) => e === found[i])) return;
-    (r.value as unknown as Record<string, Entity[]>)[key] = found;
-  });
-}
-
-export const interactors = lister("og.interactors", Interactor, "interactors", 256, []);
-export const toggles = lister("og.toggles", Toggle, "toggles", 1024, ["og.interactors"]);
-export const doors = lister("og.doors", Door, "doors", 1024, ["og.toggles"]);
 
 /** The focus by the interactor's rule: candidates come nearest first, equal distances in entity order. */
 function choose(world: World, rule: Rule, found: readonly Candidate[], self: Entity): Entity {
@@ -153,7 +119,6 @@ function choose(world: World, rule: Rule, found: readonly Candidate[], self: Ent
       bestPriority = it.priority;
       continue;
     }
-    // Later candidates are never nearer: only a strictly better key replaces the best.
     if (rule === "centred" ? c.angle < best.angle : rule === "priority" ? it.priority > bestPriority : false) {
       best = c;
       bestPriority = it.priority;
@@ -165,6 +130,13 @@ function choose(world: World, rule: Rule, found: readonly Candidate[], self: Ent
 /** What using `target` does, after og.Interacted is sent. */
 function use(world: World, who: Entity, target: Entity, holder: InteractorValue): void {
   (world.emit as (t: Token, v: object) => Got<unknown>)(Interacted, { interactor: who, target });
+  const it = get<InteractableValue>(world, target, Interactable);
+  if (it && it.smartTag) {
+    const rel = calls.play.smartRelease(world as unknown as W, target, who) as Got<number>;
+    if (rel.ok && rel.value === 0) {
+      calls.play.smartClaim(world as unknown as W, target, who, -1, 0);
+    }
+  }
   const grab = get<GrabValue>(world, target, Grab);
   if (grab) {
     set(world, target, Grab, { heldBy: who });
@@ -206,7 +178,6 @@ function stepInteractor(world: World, who: Entity): void {
     next.focus = 0 as Entity;
     next.progress = 0;
     if (me.action && calls.input.consume(world as unknown as W, me.action)) {
-      // Thrown: dynamic again, along the carrier's aim direction.
       const dir = forward;
       const s = grab!.throwSpeed;
       set(world, me.holding, Grab, { heldBy: 0 as Entity });
@@ -234,7 +205,6 @@ function stepInteractor(world: World, who: Entity): void {
     const it = get<InteractableValue>(world, next.focus, Interactable);
     if (it && me.action) {
       if (next.progress > 0) {
-        // A hold under way: it goes on while the action is down, and ends when it is let go.
         next.progress = calls.input.isActionDown(world as unknown as W, me.action) ? next.progress + 1 : 0;
       } else if (calls.input.consume(world as unknown as W, me.action)) {
         next.progress = 1;
@@ -255,25 +225,22 @@ function stepInteractor(world: World, who: Entity): void {
   }
 }
 
-/** og.interact: each interactor in entity order, then plates, then doors and their links. */
+/** og.interact: each interactor in entity order, then plates, then doors and their links (unbounded). */
 export const interactStep = defineSystem(
   "og.interact",
   {
-    reads: [Interactable, InteractEntities, Contact, Camera],
+    reads: [Interactable, Contact, Camera],
     writes: [Interactor, Toggle, Door, Grab, Transform, RigidBody, Velocity, Interacted],
-    after: ["og.doors"],
   },
   (_q: unknown, _time: unknown, world: World) => {
-    const r = (world.resource as (t: Token) => Got<Lists>)(InteractEntities);
-    if (!r.ok) return;
-    for (const e of r.value.interactors) stepInteractor(world, e);
-    for (const e of r.value.toggles) {
+    for (const e of listEntities(world, "og.Interactor")) stepInteractor(world, e);
+    for (const e of listEntities(world, "og.Toggle")) {
       const t = get<ToggleValue>(world, e, Toggle);
       if (!t || !t.plate) continue;
       const on = must<Entity[]>(calls.physics.sensorContents(world as unknown as W, e)).length > 0;
       if (on !== t.on) set(world, e, Toggle, { on });
     }
-    for (const e of r.value.doors) {
+    for (const e of listEntities(world, "og.Door")) {
       const d = get<DoorValue>(world, e, Door);
       if (!d) continue;
       let open = d.open;
@@ -286,4 +253,4 @@ export const interactStep = defineSystem(
   },
 );
 
-export const interact: readonly SystemToken[] = Object.freeze([interactors, toggles, doors, interactStep]);
+export const interact: readonly SystemToken[] = Object.freeze([interactStep]);

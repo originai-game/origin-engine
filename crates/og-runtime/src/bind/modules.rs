@@ -558,6 +558,7 @@ fn raycast_hit(h: og_physics::RaycastHit) -> wire::RaycastHit {
         point: h.point,
         normal: h.normal,
         distance: h.distance,
+        surface_tag: h.surface_tag,
     }
 }
 
@@ -616,6 +617,7 @@ pub fn og_physics_project_point(
             normal: p.normal,
             distance: p.distance,
             inside: p.inside,
+            surface_tag: p.surface_tag,
         }))
     })()
 }
@@ -641,6 +643,7 @@ pub fn og_physics_shape_cast(
             distance: h.distance,
             point: h.point,
             normal: h.normal,
+            surface_tag: h.surface_tag,
         }))
     })()
 }
@@ -673,6 +676,7 @@ pub fn og_physics_shape_cast_all(
                 distance: h.distance,
                 point: h.point,
                 normal: h.normal,
+                surface_tag: h.surface_tag,
             })
             .collect())
     })()

@@ -3,13 +3,8 @@
 // first seen; after `delay` seconds `travel` leaves from there towards its
 // target (or `to`) at `speed`, lifted by `arc`; where it arrives `impact`
 // plays, og.CastHit is sent, `travel` stops (its particles live out) and the
-// cast's entity despawns.
-//
-// Two systems, because a system's query requires every component it
-// declares: og.castList lists the casts and og.cast reads and writes the rest
-// entity by entity. All state is in og.Cast, so saves, restores and replays
-// carry it; seconds are og.Time's scaled seconds and vectors use + - * / and
-// sqrt only.
+// cast's entity despawns. Casts are enumerated via `og.play.entitiesWith`
+// with no 1024 cap.
 //
 // To change a rule, copy this file into the game and list the copies in
 // GameDesc.systems instead of og.systems.cast.
@@ -20,7 +15,6 @@ import { calls, defineSystem, BUILTINS, type SystemToken, type Token } from "../
 const T = BUILTINS as unknown as Record<string, Token>;
 const Cast = T.Cast!;
 const CastHit = T.CastHit!;
-const CastEntities = T.CastEntities!;
 const Transform = T.Transform!;
 const Vfx = T.Vfx!;
 const Parent = T.Parent!;
@@ -72,7 +66,6 @@ const FORWARD: V3 = { x: 0, y: 0, z: 1 };
 
 /** The turn that takes +Z onto the unit vector `d` by the shortest arc. */
 function facing(d: V3): Q {
-  // q = (cross(Z, d), 1 + dot(Z, d)), normalised; opposite to Z, half a turn about Y.
   const w = 1 + d.z;
   if (w < 1e-6) return { x: 0, y: 1, z: 0, w: 0 };
   const x = -d.y;
@@ -101,7 +94,6 @@ function step(world: World, e: Entity, dt: number): boolean {
   } else {
     elapsed += dt;
   }
-  // The point aimed at: the target while it lives, then where it last stood.
   const there = get<{ position: V3 }>(world, c.target, Transform);
   const goal = there ? add(there.position, c.aim) : c.to;
   const whole = sub(goal, from);
@@ -114,7 +106,6 @@ function step(world: World, e: Entity, dt: number): boolean {
   if (elapsed >= c.delay) {
     const left = sub(goal, at);
     const far = len(left);
-    // A cast that has just left is drawn at its start; from then it moves each tick.
     const reach = c.begun && elapsed - dt >= c.delay ? c.speed * dt : 0;
     if (far <= reach || far === 0) {
       at = goal;
@@ -122,7 +113,6 @@ function step(world: World, e: Entity, dt: number): boolean {
     } else if (reach > 0) {
       at = { x: at.x + (left.x / far) * reach, y: at.y + (left.y / far) * reach, z: at.z + (left.z / far) * reach };
     }
-    // The arc lifts the middle of the way: 4p(1-p) of `arc`, p the share flown.
     const p = way > 0 ? Math.min(1, len(sub(at, from)) / way) : 1;
     const lift = c.arc * 4 * p * (1 - p);
     const next = { x: at.x, y: at.y + lift, z: at.z };
@@ -138,7 +128,6 @@ function step(world: World, e: Entity, dt: number): boolean {
     const f = len(forward);
     const direction = f > 0 ? { x: forward.x / f, y: forward.y / f, z: forward.z / f } : FORWARD;
     const impact = play(world, c.impact, goal, facing(direction), c.scale);
-    // The travel effect stops here: it emits no more, and what it left lives out before its entity goes.
     if (flying && get(world, flying, Vfx)) {
       set(world, flying, Transform, { position: goal });
       set(world, flying, Vfx, { stopTick: world.tick });
@@ -159,38 +148,14 @@ function step(world: World, e: Entity, dt: number): boolean {
   return false;
 }
 
-interface ViewLike {
-  count: number;
-  entity(i: number): number;
-}
-
-/** og.castList: every og.Cast, in entity order, into og.CastEntities. */
-export const castList = defineSystem(
-  "og.castList",
-  { reads: [Cast], writes: [CastEntities] },
-  (q: { archetypes(): readonly ViewLike[] }, _t: unknown, world: World) => {
-    const found: Entity[] = [];
-    for (const a of q.archetypes()) for (let i = 0; i < a.count; i++) found.push(a.entity(i) as Entity);
-    found.sort((x, y) => (x as number) - (y as number));
-    if (found.length > 1024) throw new Error(`og.cast: ${found.length} entities carry og.Cast; og.CastEntities lists at most 1024`);
-    const r = (world.resource as (t: Token) => Got<{ casts: readonly Entity[] }>)(CastEntities);
-    if (!r.ok) return;
-    const was = r.value.casts;
-    if (was.length === found.length && was.every((e, i) => e === found[i])) return;
-    (r.value as unknown as { casts: Entity[] }).casts = found;
-  },
-);
-
-/** og.cast: each cast in entity order: its start, its flight, its landing. */
+/** og.cast: each cast in entity order: its start, its flight, its landing (unbounded). */
 export const castStep = defineSystem(
   "og.cast",
-  { reads: [CastEntities], writes: [Cast, Transform, Vfx, Parent, CastHit], after: ["og.castList"] },
+  { reads: [], writes: [Cast, Transform, Vfx, Parent, CastHit] },
   (_q: unknown, time: { scaledDt: number }, world: World) => {
     const dt = time.scaledDt;
     if (!(dt > 0)) return;
-    const r = (world.resource as (t: Token) => Got<{ casts: readonly Entity[] }>)(CastEntities);
-    if (!r.ok) return;
-    for (const e of r.value.casts) {
+    for (const e of must<Entity[]>(calls.play.entitiesWith(world as unknown as W, "og.Cast"))) {
       if (!step(world, e, dt)) continue;
       const d = world.despawn(e);
       if (!d.ok) throw new Error(`og.cast: ${d.reason}`);
@@ -198,4 +163,4 @@ export const castStep = defineSystem(
   },
 );
 
-export const cast: readonly SystemToken[] = Object.freeze([castList, castStep]);
+export const cast: readonly SystemToken[] = Object.freeze([castStep]);

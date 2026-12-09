@@ -95,6 +95,54 @@ fn entity_of(c: &rp::Collider) -> Entity {
     Entity::from_bits(c.user_data as u64)
 }
 
+fn surface_tag_lookup(
+    statics: &IdMap<u64, TrackedStatic>,
+    bodies: &IdMap<u64, Tracked>,
+    compounds: &IdMap<u64, Vec<TrackedChild>>,
+    c: &rp::Collider,
+) -> u32 {
+    let e = entity_of(c).to_bits();
+    if let Some(s) = statics.get(&e) {
+        return s.collider.surface_tag;
+    }
+    if let Some(t) = bodies.get(&e)
+        && let Some(col) = t.collider
+    {
+        return col.surface_tag;
+    }
+    let body = body_of(c).to_bits();
+    if let Some(kids) = compounds.get(&body)
+        && let Some(kid) = kids.iter().find(|k| k.entity == e)
+    {
+        return kid.collider.surface_tag;
+    }
+    0
+}
+
+impl Sim {
+    pub(crate) fn surface_tag_of(&self, c: &rp::Collider) -> u32 {
+        surface_tag_lookup(&self.statics, &self.bodies, &self.ext.compounds, c)
+    }
+
+    pub(crate) fn surface_tag_of_entity(&self, entity: Entity) -> u32 {
+        let e = entity.to_bits();
+        if let Some(s) = self.statics.get(&e) {
+            return s.collider.surface_tag;
+        }
+        if let Some(t) = self.bodies.get(&e)
+            && let Some(col) = t.collider
+        {
+            return col.surface_tag;
+        }
+        for kids in self.ext.compounds.values() {
+            if let Some(kid) = kids.iter().find(|k| k.entity == e) {
+                return kid.collider.surface_tag;
+            }
+        }
+        0
+    }
+}
+
 /// A body as the last tick left it: its rapier handle and the component
 /// values physics last read or wrote. A component that no longer equals
 /// these was changed by something else, and the rapier body follows it.

@@ -121,6 +121,8 @@ pub struct RaycastHit {
     pub point: Vec3,
     /// The surface normal at `point` (z = 0 in 2D).
     pub normal: Vec3,
+    /// Surface material tag of the hit collider.
+    pub surface_tag: u32,
 }
 
 /// Every collider along a ray ([`PhysicsQuery::raycast_all`]): the ray, and
@@ -171,6 +173,8 @@ pub struct PointProjection {
     pub distance: f32,
     /// Whether the point is inside the collider.
     pub inside: bool,
+    /// Surface material tag of the nearest collider.
+    pub surface_tag: u32,
 }
 
 /// A shape swept along a direction. `max_distance` 0 means unbounded.
@@ -206,6 +210,8 @@ pub struct ShapeCastHit {
     pub point: Vec3,
     /// The hit collider's surface normal there, in world space.
     pub normal: Vec3,
+    /// Surface material tag of the hit collider.
+    pub surface_tag: u32,
 }
 
 /// A shape placed in the world, for an overlap test.

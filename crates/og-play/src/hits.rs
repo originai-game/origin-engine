@@ -46,22 +46,33 @@ pub struct Hurt {
     /// Who is hurt: what a hit names as its target.
     pub owner: u64,
     pub team: u32,
+    /// Hit-zone identifier (e.g. 0 = body, 1 = head, 2 = limb).
+    pub zone: u32,
+    /// Damage multiplier for this hurt zone (default `1.0`). When a single
+    /// swing overlaps multiple hurt volumes of the same owner in one step,
+    /// the highest multiplier wins (headshot > torso).
+    pub multiplier: f32,
     pub solid: Solid,
 }
 
 /// The colliders a hit volume may strike, as the physics world answers.
 pub trait Colliders {
     /// The colliders on `layers` that overlap `shape` at `pose`, each with
-    /// where they meet, in collider entity order; never `exclude`.
-    fn overlap(&self, shape: &Shape, pose: &Pose, layers: u32, exclude: u64)
-    -> Vec<(u64, Contact)>;
+    /// `(entity, surface_tag, contact)`, in collider entity order; never `exclude`.
+    fn overlap(
+        &self,
+        shape: &Shape,
+        pose: &Pose,
+        layers: u32,
+        exclude: u64,
+    ) -> Vec<(u64, u32, Contact)>;
 }
 
 /// No colliders: hurt volumes only.
 pub struct NoColliders;
 
 impl Colliders for NoColliders {
-    fn overlap(&self, _: &Shape, _: &Pose, _: u32, _: u64) -> Vec<(u64, Contact)> {
+    fn overlap(&self, _: &Shape, _: &Pose, _: u32, _: u64) -> Vec<(u64, u32, Contact)> {
         Vec::new()
     }
 }
@@ -76,6 +87,12 @@ pub struct Hit {
     pub target: u64,
     /// The hurt volume struck first; 0 for a collider.
     pub hurt: u64,
+    /// Hit-zone identifier from the struck `HurtVolume` (0 for colliders).
+    pub zone: u32,
+    /// Damage multiplier from the struck `HurtVolume` (`1.0` for colliders).
+    pub multiplier: f32,
+    /// Surface material tag from the struck `Collider` (0 for hurt volumes).
+    pub surface_tag: u32,
     pub point: Vec3,
     pub normal: Vec3,
 }
@@ -208,31 +225,44 @@ impl Swings {
                 // Restore original hurt volume order so tie-breaking is 100% identical.
                 candidate_indices.sort_unstable();
 
-                // Per target: the earliest test, the hurt volume and where.
-                let mut met: BTreeMap<u64, (usize, u64, Contact)> = BTreeMap::new();
+                // Per target: `(step_idx, hurt_entity, zone, multiplier, surface_tag, contact)`.
+                // When multiple hurt volumes of the same owner overlap in this swing step,
+                // prefer the highest `multiplier` (e.g. headshot > torso), then earliest step.
+                let mut met: BTreeMap<u64, (usize, u64, u32, f32, u32, Contact)> = BTreeMap::new();
                 for (i, (pose, solid)) in step_poses.iter().zip(&step_solids).enumerate() {
                     for &hi in &candidate_indices {
                         let h = &hurts[hi];
-                        if met.contains_key(&h.owner) {
+                        let mult = if h.multiplier.is_finite() && h.multiplier >= 0.0 {
+                            h.multiplier
+                        } else {
+                            1.0
+                        };
+                        if let Some(prev) = met.get(&h.owner)
+                            && prev.3 >= mult
+                        {
                             continue;
                         }
                         if let Some(c) = touch(solid, &h.solid) {
-                            met.insert(h.owner, (i, h.entity, c));
+                            let step_i = met.get(&h.owner).map_or(i, |p| p.0.min(i));
+                            met.insert(h.owner, (step_i, h.entity, h.zone, mult, 0, c));
                         }
                     }
                     if v.colliders != 0 {
-                        for (e, c) in colliders.overlap(&v.shape, pose, v.colliders, v.owner) {
+                        for (e, surf, c) in colliders.overlap(&v.shape, pose, v.colliders, v.owner)
+                        {
                             if e != v.entity && e != v.owner {
-                                met.entry(e).or_insert((i, 0, c));
+                                met.entry(e).or_insert((i, 0, 0, 1.0, surf, c));
                             }
                         }
                     }
                 }
-                let mut found: Vec<(usize, u64, u64, Contact)> =
-                    met.into_iter().map(|(t, (i, h, c))| (i, t, h, c)).collect();
+                let mut found: Vec<(usize, u64, u64, u32, f32, u32, Contact)> = met
+                    .into_iter()
+                    .map(|(t, (i, h, z, m, s, c))| (i, t, h, z, m, s, c))
+                    .collect();
                 found.sort_by_key(|&(i, t, ..)| (i, t));
                 let struck = self.struck.entry((v.owner, eff_swing)).or_default();
-                for (_, target, hurt, c) in found {
+                for (_, target, hurt, zone, multiplier, surface_tag, c) in found {
                     if let Err(at) = struck.binary_search(&target) {
                         struck.insert(at, target);
                         out.push(Hit {
@@ -241,6 +271,9 @@ impl Swings {
                             swing: eff_swing,
                             target,
                             hurt,
+                            zone,
+                            multiplier,
+                            surface_tag,
                             point: c.point,
                             normal: c.normal,
                         });
@@ -291,8 +324,14 @@ impl Swings {
         out
     }
 
-    /// From [`Swings::to_bytes`]; `None` for bytes it did not write.
-    pub fn from_bytes(bytes: &[u8]) -> Option<Swings> {
+    /// True when no swing hits or auto-swing states are recorded.
+    pub fn is_empty(&self) -> bool {
+        self.struck.is_empty() && self.auto_state.is_empty()
+    }
+
+    /// From a prefix of `bytes` produced by [`Swings::to_bytes`], returning the
+    /// remaining unconsumed bytes (e.g. an `OGXT` extension trailer).
+    pub fn from_bytes_prefix(bytes: &[u8]) -> Option<(Swings, &[u8])> {
         let mut at = 0usize;
         let mut take = |n: usize| -> Option<&[u8]> {
             let s = bytes.get(at..at + n)?;
@@ -322,6 +361,12 @@ impl Swings {
             let swing_gen = u32_(take(4)?);
             auto_state.insert(entity, (was_active, swing_gen));
         }
-        (at == bytes.len()).then_some(Swings { struck, auto_state })
+        Some((Swings { struck, auto_state }, &bytes[at..]))
+    }
+
+    /// From [`Swings::to_bytes`]; `None` for bytes it did not write.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Swings> {
+        let (swings, rest) = Self::from_bytes_prefix(bytes)?;
+        rest.is_empty().then_some(swings)
     }
 }

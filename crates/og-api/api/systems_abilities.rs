@@ -69,6 +69,30 @@ pub struct Ability {
     #[og::min(0)]
     #[og::tunable]
     pub cost: f32,
+    /// Optional cast/wind-up ticks before og.AbilityUsed fires (0 = instant).
+    #[og::min(0)]
+    #[og::unit(ticks)]
+    #[og::tunable]
+    pub castTicks: u32,
+    /// Written: ticks remaining in the active cast wind-up (0 = not casting).
+    #[og::unit(ticks)]
+    #[og::readonly]
+    pub castingTicks: u32,
+    /// Optional channel ticks after cast completes (0 = no channel).
+    #[og::min(0)]
+    #[og::unit(ticks)]
+    #[og::tunable]
+    pub channelTicks: u32,
+    /// Written: ticks remaining in an active channel (0 = not channeling).
+    #[og::unit(ticks)]
+    #[og::readonly]
+    pub channelingTicks: u32,
+    /// Whether cast/channel is cancelled if `blockTag` appears on the owner.
+    pub interruptible: bool,
+    /// Optional gameplay tag prefix required on owner (via og.play.tagHas) to use this ability.
+    pub requireTag: str<32>,
+    /// Optional gameplay tag prefix on owner (via og.play.tagHas) that blocks or interrupts this ability.
+    pub blockTag: str<32>,
 }
 
 /// An og.Ability was used: sent the tick it was.
@@ -162,19 +186,6 @@ pub struct StatusTicked {
     pub stacks: u32,
     /// The status's strength.
     pub strength: f32,
-}
-
-/// Every og.Ability, og.Stat, og.Status and og.Modifier in entity order, written by og.systems.abilities' first systems each tick for its last.
-#[og::resource]
-pub struct AbilityEntities {
-    /// The abilities (at most 1,024).
-    pub abilities: List<Entity, 1024>,
-    /// The stats (at most 1,024).
-    pub stats: List<Entity, 1024>,
-    /// The statuses (at most 1,024).
-    pub statuses: List<Entity, 1024>,
-    /// The modifiers (at most 1,024).
-    pub modifiers: List<Entity, 1024>,
 }
 
 /// Whether an ability can be used now: a charge, no lock, and its pool's value at least its cost.

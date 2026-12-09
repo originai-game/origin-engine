@@ -30,6 +30,8 @@ pub struct Interactable {
     pub holdTicks: u32,
     /// Never focused (a locked door, a lever used up).
     pub disabled: bool,
+    /// Optional og.play smart-object affordance tag: when non-empty, using this interactable claims (or toggles release of) a smart-object slot on this entity.
+    pub smartTag: str<32>,
 }
 
 /// How an og.Interactor chooses its forward look direction.
@@ -145,15 +147,4 @@ pub struct Grab {
     /// Written: the og.Interactor carrying it (0: none).
     #[og::readonly]
     pub heldBy: Entity,
-}
-
-/// Every og.Interactor, og.Toggle and og.Door in entity order, written by og.systems.interact's first systems each tick for its last, which reads the others' records entity by entity.
-#[og::resource]
-pub struct InteractEntities {
-    /// The interactors (at most 256).
-    pub interactors: List<Entity, 256>,
-    /// The toggles (at most 1,024).
-    pub toggles: List<Entity, 1024>,
-    /// The doors (at most 1,024).
-    pub doors: List<Entity, 1024>,
 }

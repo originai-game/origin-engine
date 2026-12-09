@@ -14,7 +14,7 @@ use crate::engine::{Engine, Mount};
 use crate::host::codec::Layout;
 use crate::{
     bind::agents, bind::destruction, bind::destruction2d, bind::flow, bind::forces, bind::i18n,
-    bind::modules, bind::motion, bind::net, bind::particles, bind::shared, bind::sight,
+    bind::modules, bind::motion, bind::net, bind::particles, bind::play, bind::shared, bind::sight,
     bind::story, bind::table, bind::terrain, bind::timeline, bind::vfx, bind::video, bind::water,
     bind::wind, engine::invariants, host::platform, host::server, present::loading, world::origin,
     world::scenes, world::stream,
@@ -55,6 +55,7 @@ pub(crate) struct Modules {
     pub scenes: scenes::ModuleState,
     pub loading: loading::ModuleState,
     pub table: table::ModuleState,
+    pub play: play::ModuleState,
 }
 
 /// Every lazily registered engine record.
@@ -657,6 +658,14 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: COMBAT[7],
         enable: |_, _| Ok(()),
     },
+    Lazy {
+        name: COMBAT[8],
+        enable: |_, _| Ok(()),
+    },
+    Lazy {
+        name: COMBAT[9],
+        enable: |_, _| Ok(()),
+    },
     // og.systems.interact's records, the same way.
     Lazy {
         name: INTERACT[0],
@@ -682,10 +691,6 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: INTERACT[5],
         enable: |_, _| Ok(()),
     },
-    Lazy {
-        name: INTERACT[6],
-        enable: |_, _| Ok(()),
-    },
     // og.systems.cast's records, the same way.
     Lazy {
         name: CAST[0],
@@ -695,39 +700,36 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: CAST[1],
         enable: |_, _| Ok(()),
     },
-    Lazy {
-        name: CAST[2],
-        enable: |_, _| Ok(()),
-    },
 ];
 
 /// The records of og.systems.interact (IDL `interact`), which ships in
 /// TypeScript (packages/engine/src/systems/interact.ts).
-const INTERACT: [&str; 7] = [
+const INTERACT: [&str; 6] = [
     "og.Interactable",
     "og.Interactor",
     "og.Interacted",
     "og.Door",
     "og.Toggle",
     "og.Grab",
-    "og.InteractEntities",
 ];
 
 /// The records of og.systems.cast (IDL `cast`), which ships in
 /// TypeScript (packages/engine/src/systems/cast.ts).
-const CAST: [&str; 3] = ["og.Cast", "og.CastHit", "og.CastEntities"];
+const CAST: [&str; 2] = ["og.Cast", "og.CastHit"];
 
 /// The records of og.systems.combat (IDL `combat`), which ships in
 /// TypeScript (packages/engine/src/systems/combat.ts).
-const COMBAT: [&str; 8] = [
+const COMBAT: [&str; 10] = [
     "og.Attack",
     "og.AttackMove",
     "og.AttackLink",
     "og.Health",
     "og.Hurt",
+    "og.Guard",
     "og.Damaged",
     "og.Died",
-    "og.CombatAttackers",
+    "og.Parried",
+    "og.PoiseBroken",
 ];
 
 /// Lazy records registered together: naming one registers the rest.
@@ -857,6 +859,8 @@ pub(crate) const BEFORE_TICK: &[fn(&Engine, &mut World)] = &[
     stream::cells::before_tick,
     // What each team sees this tick (og.sight), from where things stand.
     |e, w| sight::before_tick(e, w),
+    // Timed attribute modifiers, smart-object claims, and attack tickets (og.play).
+    play::before_tick,
 ];
 
 /// A module's probe actions and the names it registers them under, which

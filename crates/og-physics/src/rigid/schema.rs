@@ -290,6 +290,9 @@ pub struct Collider {
     /// The kind of `instances` that collides.
     #[reflect(name = "instanceKind", max = 65535)]
     pub instance_kind: u32,
+    /// Game-defined surface material tag (0 = default), propagated onto queries and collisions.
+    #[reflect(name = "surfaceTag")]
+    pub surface_tag: u32,
 }
 
 impl Default for Collider {
@@ -316,6 +319,7 @@ impl Default for Collider {
             enabled: true,
             instances: 0,
             instance_kind: 0,
+            surface_tag: 0,
         }
     }
 }
@@ -501,6 +505,12 @@ pub struct CollisionStarted {
     /// `normal` it is the closing speed, positive while they approach.
     #[reflect(name = "relativeVelocity", unit = "m/s")]
     pub relative_velocity: Vec3,
+    /// Surface material tag of entity `a`'s collider (0 = default).
+    #[reflect(name = "surfaceTagA")]
+    pub surface_tag_a: u32,
+    /// Surface material tag of entity `b`'s collider (0 = default).
+    #[reflect(name = "surfaceTagB")]
+    pub surface_tag_b: u32,
 }
 
 /// Two solid colliders stopped touching (or one of them vanished).

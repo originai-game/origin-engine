@@ -1,5 +1,5 @@
 //! The records og.systems.inventory carries out, and the moves a game makes with them: an og.Container holds `slots` slot entities (its children, each an og.ItemStack of a table row and a count), a stack holds at most its row's stack limit, read from the item table, and every move, split, merge and craft is all or nothing. An og.Pickup lying in the world is taken by the og.Collector that enters its sensor. Every number is the game's: a container of 0 slots holds nothing.
-#![og::module(inventory, core(Container, ItemStack, Pickup, Collector, PickedUp))]
+#![og::module(inventory, core(Container, ItemStack, ItemInstance, Equipment, Pickup, Collector, PickedUp))]
 
 /// Holds items in `slots` slot entities: og.systems.inventory places them as its children (og.Parent), each an og.ItemStack numbered by its slot, on the tick it appears; a move outside a system (GameDesc.start, a command) places them itself. Its stacks are og.inventory.slots in slot order.
 #[og::aliases(
@@ -62,13 +62,35 @@ pub struct PickedUp {
     pub count: u32,
 }
 
-/// Every og.Container and og.Pickup in entity order, written by og.systems.inventory's first systems each tick for its last.
-#[og::resource]
-pub struct InventoryEntities {
-    /// The containers (at most 1,024).
-    pub containers: List<Entity, 1024>,
-    /// The pickups (at most 1,024).
-    pub pickups: List<Entity, 1024>,
+/// Unique per-item metadata beside an og.ItemStack (durability, affix tag, roll seed).
+#[og::component]
+pub struct ItemInstance {
+    /// Current durability.
+    #[og::min(0)]
+    pub durability: f32,
+    /// Maximum durability (0 = indestructible).
+    #[og::min(0)]
+    pub maxDurability: f32,
+    /// Optional affix/enchantment tag (e.g. `"Affix.Flaming"`).
+    pub affix: str<32>,
+    /// Deterministic instance roll seed.
+    pub seed: u32,
+}
+
+/// Equipable item slot metadata: `og.inventory.equip` attaches the item to `owner` (applying an optional `og.play` attribute modifier and optional `og.BoneAttachment` socket) and `og.inventory.unequip` removes them cleanly.
+#[og::component]
+pub struct Equipment {
+    /// Equipment slot name (e.g. `"mainHand"`, `"chest"`).
+    pub slot: str<32>,
+    /// Optional og.play attribute name modified while equipped (empty = none).
+    pub attr: str<32>,
+    /// Flat attribute bonus applied while equipped.
+    pub bonus: f32,
+    /// Optional skeleton bone name for visual `og.BoneAttachment` when equipped.
+    pub bone: str<32>,
+    /// Written: entity currently equipping this item (0 = unequipped).
+    #[og::readonly]
+    pub equippedBy: Entity,
 }
 
 /// Some of one row.
@@ -250,4 +272,26 @@ pub fn roll(
     /// The entries and how many draws.
     desc: RollDesc,
 ) -> List<ItemCount> {
+}
+
+/// Equip `item` (carrying og.Equipment) onto `owner`: applies its og.play attribute bonus (using `item` as modifier source) and optionally parents/attaches it to `bone`.
+#[og::host(false)]
+pub fn equip(
+    /// The world.
+    world: World,
+    /// Entity equipping the item.
+    owner: Entity,
+    /// Item entity carrying og.Equipment.
+    item: Entity,
+) -> Result<Void> {
+}
+
+/// Unequip `item` (carrying og.Equipment): removes its og.play attribute modifier from its owner and clears `equippedBy`.
+#[og::host(false)]
+pub fn unequip(
+    /// The world.
+    world: World,
+    /// Equipped item entity carrying og.Equipment.
+    item: Entity,
+) -> Result<Void> {
 }

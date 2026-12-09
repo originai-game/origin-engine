@@ -1,18 +1,10 @@
 // og.systems.inventory (IDL `inventory`): an og.Container holds `slots`
 // slot entities, its children, each an og.ItemStack of a table row and a
-// count; a stack holds at most its row's stack limit, the field of the item
-// table's component the container names (og.table.get). og.inventory's
-// functions (add, remove, move, split, merge, craft) plan every slot they
-// change on a copy and write it only when the whole move fits, so a refused
-// move changes nothing. An og.Pickup lying in the world goes into the
-// og.Container of the og.Collector inside its sensor
-// (og.physics.sensorContents). roll draws a loot table on og.Rng.
-//
-// Three systems, because a system's query requires every component it
-// declares: og.containers lists the containers, og.pickups lists the
-// pickups, and og.inventory (whose query matches nothing) places each
-// container's missing slots and moves pickups entity by entity. All their state is in these components, so saves, restores and
-// replays carry it; slots go in slot order and pickups in entity order.
+// count; a stack holds at most its row's stack limit. Unique per-item
+// og.ItemInstance metadata moves with 1-stack transfers, and og.Equipment
+// items equip/unequip cleanly with og.play attribute modifiers and optional
+// og.BoneAttachment sockets. Entities are enumerated via `og.play.entitiesWith`
+// with no 1024 cap.
 //
 // To change a rule, copy this file into the game and list the copies in
 // GameDesc.systems instead of og.systems.inventory.
@@ -23,10 +15,13 @@ import { calls, defineSystem, BUILTINS, type SystemToken, type Token } from "../
 const T = BUILTINS as unknown as Record<string, Token>;
 const Container = T.Container!;
 const ItemStack = T.ItemStack!;
+const ItemInstance = T.ItemInstance!;
+const Equipment = T.Equipment!;
+const Skeleton = T.Skeleton!;
+const BoneAttachment = T.BoneAttachment!;
 const Pickup = T.Pickup!;
 const Collector = T.Collector!;
 const PickedUp = T.PickedUp!;
-const InventoryEntities = T.InventoryEntities!;
 const Parent = T.Parent!;
 const Contact = T.Contact!;
 const Rng = T.Rng!;
@@ -45,9 +40,18 @@ interface StackValue {
   slot: number;
   container: Entity;
 }
-interface Lists {
-  containers: readonly Entity[];
-  pickups: readonly Entity[];
+interface ItemInstanceValue {
+  durability: number;
+  maxDurability: number;
+  affix: string;
+  seed: number;
+}
+interface EquipmentValue {
+  slot: string;
+  attr: string;
+  bonus: number;
+  bone: string;
+  equippedBy: Entity;
 }
 interface ItemCount {
   item: number;
@@ -72,6 +76,20 @@ function get<V>(world: World, e: Entity, token: Token): V | null {
 function set(world: World, e: Entity, token: Token, value: object): void {
   const r = (world.set as (e: Entity, t: Token, v: object) => Got<unknown>)(e, token, value);
   if (!r.ok) throw new Error(`og.inventory: ${r.reason}`);
+}
+
+function insertOrSet(world: World, e: Entity, token: Token, value: object): void {
+  const has = (world.has as (e: Entity, t: Token) => boolean)(e, token);
+  const r = has
+    ? (world.set as (e: Entity, t: Token, v: object) => Got<unknown>)(e, token, value)
+    : (world.insert as (e: Entity, t: Token, v: object) => Got<unknown>)(e, token, value);
+  if (!r.ok) throw new Error(`og.inventory: ${r.reason}`);
+}
+
+function listEntities(world: World, component: string): readonly Entity[] {
+  const r = calls.play.entitiesWith(world as unknown as W, component) as Got<Entity[]>;
+  if (!r.ok) throw new Error(`og.inventory: ${r.reason}`);
+  return r.value;
 }
 
 /** Whether a system is running: world.query is refused inside one. */
@@ -108,9 +126,7 @@ interface Cell {
   slot: number;
   item: number;
   count: number;
-  /** Takes nothing new: past a lowered slot count. */
   closed: boolean;
-  /** The row's stack limit in its container. */
   limit: (item: number) => number;
 }
 
@@ -123,7 +139,6 @@ class Plan {
     this.world = world;
   }
 
-  /** A container's cells in slot order, or why it has none to plan with. */
   container(container: Entity): Done<Cell[]> {
     const box = get<ContainerValue>(this.world, container, Container);
     if (!box) return no(`entity ${container} has no og.Container`);
@@ -153,7 +168,6 @@ class Plan {
     return c;
   }
 
-  /** The cells of the container a slot is in, and the slot's cell. */
   slot(e: Entity): Done<{ cells: Cell[]; cell: Cell; container: Entity }> {
     const s = get<StackValue>(this.world, e, ItemStack);
     if (!s || !s.container) return no(`entity ${e} is not a slot of an og.Container`);
@@ -164,7 +178,6 @@ class Plan {
     return { ok: true, value: { cells: cells.value, cell, container: s.container } };
   }
 
-  /** Writes every cell that changed. */
   commit(): void {
     for (const [e, c] of this.cells) {
       if (this.before.get(e) === `${c.item}:${c.count}`) continue;
@@ -173,7 +186,6 @@ class Plan {
   }
 }
 
-/** A row's stack limit in a container: its table's component's `stack` field, 0 when it has none. */
 function stackLimit(world: World, box: ContainerValue, item: number): number {
   if (!box.stack || !item) return 0;
   const name = calls.table.name(world as unknown as W, item) as Got<{ schema: string }>;
@@ -184,7 +196,6 @@ function stackLimit(world: World, box: ContainerValue, item: number): number {
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
-/** Puts `count` of `item` into cells: onto stacks of it in slot order, then empty slots. Returns how many did not fit. */
 function fill(cells: readonly Cell[], item: number, count: number, skip?: Cell): number {
   let left = count;
   for (const pass of [0, 1]) {
@@ -203,7 +214,6 @@ function fill(cells: readonly Cell[], item: number, count: number, skip?: Cell):
   return left;
 }
 
-/** Takes `count` of `item` from cells, last slot first. Returns how many were short. */
 function drain(cells: readonly Cell[], item: number, count: number): number {
   let left = count;
   for (let i = cells.length - 1; i >= 0 && left > 0; i--) {
@@ -215,6 +225,18 @@ function drain(cells: readonly Cell[], item: number, count: number): number {
     left -= n;
   }
   return left;
+}
+
+function transferInstance(world: World, fromSlot: Entity, toSlot: Entity): void {
+  const inst = get<ItemInstanceValue>(world, fromSlot, ItemInstance);
+  if (!inst) return;
+  insertOrSet(world, toSlot, ItemInstance, {
+    durability: inst.durability,
+    maxDurability: inst.maxDurability,
+    affix: inst.affix,
+    seed: inst.seed,
+  });
+  (world.remove as (e: Entity, t: Token) => Got<unknown>)(fromSlot, ItemInstance);
 }
 
 function whole(n: number): boolean {
@@ -280,12 +302,23 @@ export function move(world: World, slot: Entity, to: Entity, n: number): Done {
   if (cell.count < n) return no(`the slot ${slot} holds ${cell.count}, not ${n}`);
   const into = p.container(to);
   if (!into.ok) return into;
+  const preserveInstance = n === 1 && cell.count === 1 && get<ItemInstanceValue>(world, slot, ItemInstance) !== null;
   const item = cell.item;
   cell.count -= n;
   if (cell.count === 0) cell.item = 0;
-  const left = fill(into.value, item, n, cell);
-  if (left > 0) return no(`${left} of ${n} do not fit in the container ${to}`);
+  let destSlot: Entity = 0 as Entity;
+  if (preserveInstance) {
+    const empty = into.value.find((c) => c !== cell && !c.closed && c.count === 0 && c.limit(item) >= 1);
+    if (!empty) return no(`1 of 1 do not fit in the container ${to}`);
+    empty.item = item;
+    empty.count = 1;
+    destSlot = empty.entity;
+  } else {
+    const left = fill(into.value, item, n, cell);
+    if (left > 0) return no(`${left} of ${n} do not fit in the container ${to}`);
+  }
   p.commit();
+  if (preserveInstance && destSlot) transferInstance(world, slot, destSlot);
   return ok;
 }
 
@@ -313,6 +346,7 @@ export function merge(world: World, fromSlot: Entity, intoSlot: Entity): Done<nu
   const a = from.value.cell;
   const b = into.value.cell;
   if (a === b || a.count === 0 || b.closed || (b.count > 0 && b.item !== a.item)) return { ok: true, value: 0 };
+  const preserveInstance = a.count === 1 && b.count === 0 && get<ItemInstanceValue>(world, fromSlot, ItemInstance) !== null;
   const n = Math.min(a.count, b.limit(a.item) - b.count);
   if (n <= 0) return { ok: true, value: 0 };
   b.item = a.item;
@@ -320,6 +354,7 @@ export function merge(world: World, fromSlot: Entity, intoSlot: Entity): Done<nu
   a.count -= n;
   if (a.count === 0) a.item = 0;
   p.commit();
+  if (preserveInstance && n === 1) transferInstance(world, fromSlot, intoSlot);
   return { ok: true, value: n };
 }
 
@@ -360,55 +395,95 @@ export function roll(world: World, desc: { entries?: readonly LootEntry[]; rolls
   return out;
 }
 
-interface ViewLike {
-  count: number;
-  entity(i: number): number;
+export function equip(world: World, owner: Entity, item: Entity): Done {
+  if (!owner) return no("owner entity must be non-zero");
+  const eq = get<EquipmentValue>(world, item, Equipment);
+  if (!eq) return no(`entity ${item} has no og.Equipment`);
+  if (eq.equippedBy && eq.equippedBy !== owner) {
+    const ur = unequip(world, item);
+    if (!ur.ok) return ur;
+  }
+  if (eq.slot) {
+    for (const child of world.children(owner)) {
+      if (child === item) continue;
+      const other = get<EquipmentValue>(world, child, Equipment);
+      if (other && other.equippedBy === owner && other.slot === eq.slot) {
+        const ur = unequip(world, child);
+        if (!ur.ok) return ur;
+      }
+    }
+  }
+  set(world, item, Equipment, { equippedBy: owner });
+  if (eq.attr && eq.bonus !== 0) {
+    const added = calls.play.attrAddModifier(world as unknown as W, {
+      entity: owner,
+      name: eq.attr,
+      source: item,
+      op: "add",
+      amount: eq.bonus,
+      durationTicks: 0,
+    }) as Got<boolean>;
+    if (!added.ok) return no(added.reason ?? "failed to add equipment attribute modifier");
+    if (!added.value) {
+      const def = calls.play.attrDefine(world as unknown as W, {
+        entity: owner,
+        name: eq.attr,
+        base: 0,
+        min: -1e6,
+        max: 1e6,
+      }) as Got<void>;
+      if (!def.ok) return no(def.reason ?? "failed to define equipment attribute");
+      const retry = calls.play.attrAddModifier(world as unknown as W, {
+        entity: owner,
+        name: eq.attr,
+        source: item,
+        op: "add",
+        amount: eq.bonus,
+        durationTicks: 0,
+      }) as Got<boolean>;
+      if (!retry.ok) return no(retry.reason ?? "failed to add equipment attribute modifier");
+    }
+  }
+  if (eq.bone) {
+    insertOrSet(world, item, Parent, { entity: owner });
+    if ((world.has as (e: Entity, t: Token) => boolean)(owner, Skeleton)) {
+      insertOrSet(world, item, BoneAttachment, { bone: eq.bone });
+    }
+  }
+  return ok;
 }
 
-/** The entities of a query's archetypes, in entity order. */
-function listed(q: { archetypes(): readonly ViewLike[] }, cap: number, what: string): Entity[] {
-  const found: Entity[] = [];
-  for (const a of q.archetypes()) for (let i = 0; i < a.count; i++) found.push(a.entity(i) as Entity);
-  found.sort((x, y) => (x as number) - (y as number));
-  if (found.length > cap) throw new Error(`og.inventory: ${found.length} entities carry og.${what}; og.InventoryEntities lists at most ${cap}`);
-  return found;
+export function unequip(world: World, item: Entity): Done {
+  const eq = get<EquipmentValue>(world, item, Equipment);
+  if (!eq) return no(`entity ${item} has no og.Equipment`);
+  if (!eq.equippedBy) return ok;
+  const owner = eq.equippedBy;
+  if (eq.attr) {
+    calls.play.attrRemoveModifier(world as unknown as W, owner, eq.attr, item);
+  }
+  set(world, item, Equipment, { equippedBy: 0 as Entity });
+  if (eq.bone) {
+    if ((world.has as (e: Entity, t: Token) => boolean)(item, BoneAttachment)) {
+      (world.remove as (e: Entity, t: Token) => Got<unknown>)(item, BoneAttachment);
+    }
+    const p = get<{ entity: Entity }>(world, item, Parent);
+    if (p && p.entity === owner) {
+      (world.remove as (e: Entity, t: Token) => Got<unknown>)(item, Parent);
+    }
+  }
+  return ok;
 }
 
-function store(world: World, key: keyof Lists, found: Entity[]): void {
-  const r = (world.resource as (t: Token) => Got<Lists>)(InventoryEntities);
-  if (!r.ok) return;
-  const was = r.value[key];
-  if (was.length === found.length && was.every((e, i) => e === found[i])) return;
-  (r.value as unknown as Record<string, Entity[]>)[key] = found;
-}
-
-/** og.containers: lists the containers (og.inventory places their slots). */
-export const containers = defineSystem(
-  "og.containers",
-  { reads: [Container], writes: [InventoryEntities] },
-  (q: { archetypes(): readonly ViewLike[] }, _t: unknown, world: World) => store(world, "containers", listed(q, 1024, "Container")),
-);
-
-export const pickups = defineSystem(
-  "og.pickups",
-  { reads: [Pickup], writes: [InventoryEntities], after: ["og.containers"] },
-  (q: { archetypes(): readonly ViewLike[] }, _t: unknown, world: World) => store(world, "pickups", listed(q, 1024, "Pickup")),
-);
-
-/** og.inventory: each pickup, in entity order, into the collectors inside its sensor, in entity order. */
+/** og.inventory: places missing container slots, then moves pickups into collectors in entity order (unbounded). */
 export const inventoryStep = defineSystem(
   "og.inventory",
-  { reads: [Collector, Contact, Pickup, Container], writes: [InventoryEntities, ItemStack, Parent, PickedUp], after: ["og.pickups"] },
+  { reads: [Collector, Contact, Pickup, Container], writes: [ItemStack, ItemInstance, Parent, PickedUp] },
   (_q: unknown, _t: unknown, world: World) => {
-    const r = (world.resource as (t: Token) => Got<Lists>)(InventoryEntities);
-    if (!r.ok) return;
-    // Slots spawned here are placed when this system returns: moves into them start next tick.
-    for (const e of r.value.containers) {
+    for (const e of listEntities(world, "og.Container")) {
       const box = get<ContainerValue>(world, e, Container);
       if (box) place(world, e, box);
     }
-    const gone = new Set<Entity>();
-    for (const e of r.value.pickups) {
+    for (const e of listEntities(world, "og.Pickup")) {
       const stack = get<StackValue>(world, e, ItemStack);
       const pick = get<{ partial: boolean }>(world, e, Pickup);
       if (!stack || !pick || stack.count === 0) continue;
@@ -436,16 +511,12 @@ export const inventoryStep = defineSystem(
       if (left === 0) {
         const d = world.despawn(e);
         if (!d.ok) throw new Error(`og.inventory: ${d.reason}`);
-        gone.add(e);
       }
     }
-    if (gone.size === 0) return;
-    // The list names live entities only: drop pickups despawned when emptied.
-    (r.value as unknown as Record<string, Entity[]>).pickups = r.value.pickups.filter((e) => !gone.has(e));
   },
 );
 
-export const inventory: readonly SystemToken[] = Object.freeze([containers, pickups, inventoryStep]);
+export const inventory: readonly SystemToken[] = Object.freeze([inventoryStep]);
 
 /** og.inventory's functions (IDL `host false`). */
-export const inventoryModule = Object.freeze({ slots, count, canFit, add, remove, move, split, merge, craft, roll });
+export const inventoryModule = Object.freeze({ slots, count, canFit, add, remove, move, split, merge, craft, roll, equip, unequip });
