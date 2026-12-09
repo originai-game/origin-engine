@@ -5,15 +5,17 @@
 //! the group in the manifest. Here, at every tick boundary, each group of
 //! every open bundle is wanted or not (the camera within its distance, kept
 //! until past its unload distance; the camera inside its volume entity's
-//! box; or og.stream.request), wanted groups are admitted by priority
+//! box; og.stream.request, whose requests are the world's ([`requests`]);
+//! or the scenes in place, pending or prepared), wanted groups are admitted by priority
 //! within the memory budget (a lower-priority resident group is evicted for
 //! a higher one; one that cannot fit waits, queued), and admitted groups
 //! are read and put in place of their stand-ins:
 //!
-//! - a model draws its `#proxy` (the coarsest LOD, untextured) until its
-//!   group is resident, then its full meshes, materials and textures under
-//!   the same render handles; physics always has the proxy's meshes, so
-//!   nothing the simulation reads depends on what is resident;
+//! - a model holds its `#proxy` (the coarsest LOD, untextured) and is not
+//!   drawn until its group is resident (`Decoded::hidden_models`), then its
+//!   full meshes, materials and textures under the same render handles;
+//!   physics always has the proxy's meshes, so nothing the simulation reads
+//!   depends on what is resident;
 //! - a texture is a 1x1 placeholder until then;
 //! - a sound is silence of its own rate, channels and length (the tick side
 //!   times it exactly as the real one), then its samples behind the same
@@ -57,6 +59,7 @@ pub mod decode_pool;
 mod kept;
 mod loading;
 pub(crate) mod mips;
+pub(crate) mod requests;
 mod residency;
 
 use crate::{
@@ -149,8 +152,6 @@ pub(crate) struct Group {
     state: State,
     /// Presentation only: worker completion never changes state or events.
     ready: bool,
-    /// og.stream.request asked for it (until og.stream.release).
-    requested: bool,
     /// A distance trigger's camera is within reach (kept until past unload).
     near: bool,
     wanted: bool,
@@ -212,6 +213,37 @@ impl Slot {
 
 /// A bundle can close only after every group has unloaded, including assets
 /// still retained by the frame. Validation is separate so refusal is atomic.
+/// Whether model `asset` (its handle) draws nothing this frame
+/// (`Decoded::hidden_models`: its streaming group is not resident, or its
+/// textures are still being prepared), with `models` the frame's
+/// `FxState::models`. Every path that draws a model's parts asks this, so a
+/// hidden model is hidden wherever it is drawn; the group of a hidden one
+/// joins `waiting`, which [`say_waiting`] says.
+pub(crate) fn model_hidden(
+    decoded: &crate::world::assets::Decoded,
+    models: &IdMap<u64, crate::present::fx::ModelInfo>,
+    asset: u64,
+    waiting: &mut BTreeSet<String>,
+) -> bool {
+    if !decoded.hidden_models.contains_key(&asset) {
+        return false;
+    }
+    if let Some(group) = models.get(&asset).and_then(|m| m.group.as_ref()) {
+        waiting.insert(group.clone());
+    }
+    true
+}
+
+/// Says, outside the simulation, why the models of each group in
+/// `waiting` draw nothing.
+pub(crate) fn say_waiting(notes: &mut Vec<String>, waiting: BTreeSet<String>) {
+    notes.extend(waiting.into_iter().map(|group| {
+        format!(
+            "og.Model: the models of streaming group \"{group}\" are hidden until it is resident; og.stream.request(\"{group}\") or the group's trigger makes it resident"
+        )
+    }));
+}
+
 pub(crate) fn check_bundle_release(eng: &Engine, bundle: usize) -> Result<(), String> {
     let a = eng.assets.borrow();
     for g in a.stream.groups.iter().filter(|g| g.bundle == bundle) {
@@ -387,9 +419,14 @@ struct Retained {
 use og_core::lock;
 
 /// og.stream on one engine: the group transitions made since the last
-/// tick, which its system sends as og.StreamEvent at the next one.
+/// tick, which its system sends as og.StreamEvent at the next one, and
+/// the groups the game asks for, which its world's `og.stream` block holds
+/// ([`requests`]).
 #[derive(Default)]
-pub(crate) struct ModuleState(Arc<Mutex<Vec<StreamEvent>>>);
+pub(crate) struct ModuleState {
+    events: Arc<Mutex<Vec<StreamEvent>>>,
+    pub(crate) requests: requests::Shared,
+}
 
 impl Streams {
     /// The groups a display frame holding the clock waits for now (empty
@@ -423,7 +460,6 @@ impl Streams {
                 dir: dir.to_string(),
                 state: State::Unloaded,
                 ready: false,
-                requested: false,
                 near: false,
                 wanted: false,
                 memory: None,
@@ -502,7 +538,7 @@ impl Streams {
 }
 
 fn tick_of(eng: &Engine) -> u64 {
-    eng.world().map(|w| w.time().tick).unwrap_or(0)
+    eng.world_ref().map(|w| w.time().tick).unwrap_or(0)
 }
 
 fn camera(eng: &Engine) -> Option<glam::Vec3> {
@@ -539,7 +575,7 @@ fn set_state(
         s.log.remove(0);
     }
     if let Ok(group) = Str64::new(&name) {
-        lock(&events.0).push(StreamEvent {
+        lock(&events.events).push(StreamEvent {
             group,
             state: state as u32,
         });
@@ -561,9 +597,9 @@ fn push(eng: &Engine, group: &str, slot: Slot) {
 
 /// Registers og.StreamEvent and the og.stream system (front).
 pub(crate) fn mount(world: &mut World, mount: crate::engine::Mount<'_>) -> Result<(), String> {
-    let pending = mount.modules.stream.0.clone();
+    let pending = mount.modules.stream.events.clone();
     world
-        .register_scoped::<StreamEvent>(og_core::StateScope::Session)
+        .register_scoped::<StreamEvent>(crate::engine::schema_scope(EVENT))
         .map_err(|e| e.reason().to_string())?;
     world
         .add_system(
@@ -619,7 +655,7 @@ fn group_status(eng: &Engine, a: &assets::Assets, g: &Group) -> StreamStatus {
             && g.ready
             && cell_groups::ready(a, &eng.render.borrow(), g, now),
         wanted: g.wanted,
-        requested: g.requested,
+        requested: requests::asked(eng, &g.desc.name),
         priority: g.desc.priority,
         trigger: trigger_json(&g.desc.trigger)["kind"]
             .as_str()
@@ -756,22 +792,17 @@ pub fn og_stream_status(
 }
 
 /// `og.stream.request`: wanted until released (loaded at the next tick
-/// boundary, within the budget).
+/// boundary, within the budget). The request is the world's
+/// ([`requests`]).
 pub fn og_stream_request(world: u32, group: String) -> Result<(), String> {
-    match with_group(world, &group, |_, a, i| a.stream.groups[i].requested = true) {
-        Ok(()) => Ok(()),
-        Err(e) => Err(e),
-    }
+    with_group(world, &group, |_, _, _| ())?;
+    requests::set(&*engine(world)?, &group, true)
 }
 
 /// `og.stream.release`: no longer asked for (its trigger may still want it).
 pub fn og_stream_release(world: u32, group: String) -> Result<(), String> {
-    match with_group(world, &group, |_, a, i| {
-        a.stream.groups[i].requested = false
-    }) {
-        Ok(()) => Ok(()),
-        Err(e) => Err(e),
-    }
+    with_group(world, &group, |_, _, _| ())?;
+    requests::set(&*engine(world)?, &group, false)
 }
 
 /// `og.stream.budget`.

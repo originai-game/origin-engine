@@ -134,11 +134,23 @@ fn lock(m: &Mutex<MindStore>) -> MutexGuard<'_, MindStore> {
     og_core::lock(m)
 }
 
-struct MindBlock(Arc<Mutex<MindStore>>);
+/// With the module's `attached`, which it clears when the world drops it (a
+/// restore to before its first use), so the next use adds it again.
+struct MindBlock(Arc<Mutex<MindStore>>, Arc<AtomicBool>);
+
+impl Drop for MindBlock {
+    fn drop(&mut self) {
+        self.1.store(false, Ordering::Relaxed);
+    }
+}
 
 impl StateBlock for MindBlock {
     fn scope(&self) -> og_core::StateScope {
         og_core::StateScope::Sim
+    }
+
+    fn lazy(&self) -> bool {
+        true
     }
 
     fn save(&self, writer: &mut dyn std::io::Write) -> og_core::Result<()> {
@@ -215,7 +227,10 @@ fn ensure_block_on_world(world: &mut World, state: &ModuleState) {
         return;
     }
     if world
-        .add_state_block(BLOCK_NAME, Box::new(MindBlock(state.store.clone())))
+        .add_state_block(
+            BLOCK_NAME,
+            Box::new(MindBlock(state.store.clone(), state.attached.clone())),
+        )
         .is_ok()
     {
         state.attached.store(true, Ordering::Relaxed);
@@ -238,7 +253,7 @@ fn ensure_block(eng: &Engine, world_id: u32) {
         // SAFETY: frame is active while its system runs.
         unsafe { frame.ctx() }.defer(move |w| {
             if !attached.load(Ordering::Relaxed)
-                && w.add_state_block(BLOCK_NAME, Box::new(MindBlock(store)))
+                && w.add_state_block(BLOCK_NAME, Box::new(MindBlock(store, attached.clone())))
                     .is_ok()
             {
                 attached.store(true, Ordering::Relaxed);

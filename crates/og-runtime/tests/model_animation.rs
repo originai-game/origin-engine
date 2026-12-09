@@ -382,7 +382,7 @@ impl RenderBackend for Counter {
 }
 
 /// A skinned model in a streaming group animates while its group loads:
-/// hidden, with a note naming it and its group, and the world replays the
+/// hidden, with a note naming its group, and the world replays the
 /// same whether the group lands early, late, or after a restore taken
 /// before it landed.
 #[test]
@@ -496,7 +496,7 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
     assert_eq!(drawn.get(), 0, "drawn before its group landed");
     let notes: Vec<_> = og_engine_take_log(early)
         .into_iter()
-        .filter(|l| l.text.contains("base/body") && l.text.contains("\"cast\""))
+        .filter(|l| l.text.contains("\"cast\"") && l.text.contains("og.stream.request"))
         .collect();
     assert_eq!(notes.len(), 1, "{notes:?}");
     let early_hash = run(early, 10, 12);
@@ -529,5 +529,70 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
     og_world_restore(restored, snap, None).unwrap();
     assert_eq!(run(restored, 40, 60), early_hash, "the restore diverged");
     assert!(og_engine_destroy(restored));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A model in a streaming group no one asks for never draws, and says why
+/// once: the group, and how to make it resident.
+#[test]
+fn a_model_whose_group_is_never_asked_for_says_why() {
+    let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("unasked-stream-{}", std::process::id()));
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    let bytes: Vec<u8> = [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+        .iter()
+        .flat_map(|f| f.to_le_bytes())
+        .collect();
+    let source = json!({
+        "asset":{"version":"2.0"}, "buffers":[{"uri":"box.bin","byteLength":bytes.len()}],
+        "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":bytes.len()}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+        "nodes":[{"mesh":0}], "scenes":[{"nodes":[0]}], "scene":0
+    });
+    std::fs::write(root.join("assets/box.bin"), &bytes).unwrap();
+    std::fs::write(root.join("assets/box.gltf"), source.to_string()).unwrap();
+    std::fs::write(
+        root.join("content/box.ts"),
+        "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/box.gltf'});",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("content/scene.ts"),
+        "import {file,ref} from '@origingame/engine/author';export default file.scene({streams:{race:{assets:[ref('base/box')]}}});",
+    )
+    .unwrap();
+    let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    set_hooks(Rc::new(Assets));
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&encode(json!({"seed": 5}))));
+    let engine = og_engine_create(game, &encode(json!({"root": root}))).unwrap();
+    let drawn = Rc::new(std::cell::Cell::new(0));
+    set_render_backend(engine, Some(Box::new(Counter(drawn.clone())))).unwrap();
+    let model = og_load_gltf(engine, "base/box".into(), None).unwrap();
+    for _ in 0..2 {
+        let entity = og_world_spawn(engine, None).unwrap() as f64;
+        let fields = encode(json!({"asset": model}));
+        og_world_insert(engine, entity, "og.Model".into(), Some(&fields)).unwrap();
+    }
+    for _ in 0..3 {
+        assert!(og_engine_advance(engine, 5).ok);
+        assert!(og_engine_frame(engine, 0.0).ok);
+    }
+    assert_eq!(drawn.get(), 0, "drawn with its group not resident");
+    let notes: Vec<_> = og_engine_take_log(engine)
+        .into_iter()
+        .filter(|l| l.text.contains("\"race\""))
+        .collect();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].text.contains("og.stream.request(\"race\")"),
+        "{notes:?}"
+    );
+    assert!(og_engine_destroy(engine));
     std::fs::remove_dir_all(root).unwrap();
 }

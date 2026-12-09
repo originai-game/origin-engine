@@ -40,19 +40,12 @@ pub(crate) const CHANGED: &str = "og.SceneChanged";
 /// Registered together.
 pub(crate) const RECORDS: [&str; 2] = [STATE, CHANGED];
 
-/// The groups og.scene.preload asked for, by scene asset id (the engine's,
-/// not the world's: og.stream.request is too); and og.SceneState.current
-/// as this tick started, which og.scene.current answers while a system
-/// runs (the world is the step's then, and a system need not declare the
-/// resource; it changes only in [`before_tick`]).
-///
-/// Last, the scenes prepared ([`prepare`]), by asset id.
+/// og.SceneState.current as this tick started, which og.scene.current
+/// answers while a system runs (the world is the step's then, and a system
+/// need not declare the resource; it changes only in [`before_tick`]);
+/// and the scenes prepared ([`prepare`]), by asset id.
 #[derive(Default)]
-pub(crate) struct ModuleState(
-    RefCell<BTreeMap<String, Vec<String>>>,
-    RefCell<String>,
-    RefCell<BTreeMap<String, Prepare>>,
-);
+pub(crate) struct ModuleState(RefCell<String>, RefCell<BTreeMap<String, Prepare>>);
 
 /// Who asked for a scene to be prepared.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,31 +95,66 @@ fn groups_of(eng: &Engine, id: &str) -> Vec<String> {
         .collect()
 }
 
-/// Loads scene `id` and asks for its groups; its handle.
+/// Loads scene `id`; its handle.
 fn preload_id(eng: &Engine, id: &str) -> Result<u64, String> {
-    let index = assets::load_scene(eng, id)?;
-    let groups = groups_of(eng, id);
-    for g in &groups {
-        stream::og_stream_request(eng.id, g.clone())?;
+    assets::load_scene(eng, id).map(handle)
+}
+
+/// The game asks for scene `id`'s groups (`on`), as og.stream.request does,
+/// or stops asking, but for those of scene `keep`.
+fn ask_groups(eng: &Engine, id: &str, on: bool, keep: Option<&str>) -> Result<(), String> {
+    let kept: BTreeSet<String> = keep
+        .map(|k| groups_of(eng, k))
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    for g in groups_of(eng, id) {
+        match on {
+            true => stream::og_stream_request(eng.id, g)?,
+            false if !kept.contains(&g) => stream::og_stream_release(eng.id, g)?,
+            false => {}
+        }
     }
-    eng.modules
-        .scenes
-        .0
-        .borrow_mut()
-        .insert(id.to_string(), groups);
-    Ok(handle(index))
+    Ok(())
+}
+
+/// The groups the engine wants whatever the game asks for: those of the
+/// scene in place and of the one og.scene.change waits to place (the world
+/// names both, so a restored world wants what it wanted), and those of the
+/// scenes a timeline prepares.
+pub(crate) fn held_groups(eng: &Engine) -> BTreeSet<String> {
+    let mut scenes: Vec<String> = eng
+        .world_ref()
+        .ok()
+        .and_then(|w| state(eng, &w))
+        .map(|s| vec![s.current, s.pending])
+        .unwrap_or_default();
+    scenes.extend(
+        eng.modules
+            .scenes
+            .1
+            .borrow()
+            .iter()
+            .filter(|(_, p)| p.timeline)
+            .map(|(id, _)| id.clone()),
+    );
+    scenes
+        .iter()
+        .filter(|id| !id.is_empty())
+        .flat_map(|id| groups_of(eng, id))
+        .collect()
 }
 
 /// [`preload_id`], and what scene `id` spawns with loaded ahead (see the
 /// module's head), for `by`. Asked again, it only notes who asks.
 pub(crate) fn prepare(eng: &Engine, id: &str, by: By) -> Result<u64, String> {
     let h = preload_id(eng, id)?;
-    let known = eng.modules.scenes.2.borrow().contains_key(id);
+    let known = eng.modules.scenes.1.borrow().contains_key(id);
     let failed = match known {
         true => None,
         false => assets::index_of(h as f64).map(|i| assets::load_closure(eng, i).join("; ")),
     };
-    let mut all = eng.modules.scenes.2.borrow_mut();
+    let mut all = eng.modules.scenes.1.borrow_mut();
     let p = all.entry(id.to_string()).or_default();
     match by {
         By::Game => p.game = true,
@@ -142,7 +170,7 @@ pub(crate) fn prepare(eng: &Engine, id: &str, by: By) -> Result<u64, String> {
 /// (`ScenePreload.prepared`). Presentation only.
 pub(crate) fn prepared(eng: &Engine, id: &str) -> assets::Prepared {
     use assets::Prepared;
-    match eng.modules.scenes.2.borrow().get(id) {
+    match eng.modules.scenes.1.borrow().get(id) {
         None => return Prepared::No("og.scene.preload was not asked for it".into()),
         Some(p) if !p.failed.is_empty() => return Prepared::No(p.failed.clone()),
         Some(_) => {}
@@ -217,45 +245,28 @@ pub(crate) fn placeable(eng: &Engine, id: &str) -> bool {
 /// groups are let go as og.scene.release lets them go.
 pub(crate) fn release(eng: &Engine, id: &str, by: By) -> Result<(), String> {
     {
-        let mut all = eng.modules.scenes.2.borrow_mut();
-        let Some(p) = all.get_mut(id) else {
-            drop(all);
-            // og.scene.change's own preload, never prepared.
-            return match by {
-                By::Game => unpreload(eng, id),
-                By::Timeline => Ok(()),
-            };
-        };
-        match by {
-            By::Game => p.game = false,
-            By::Timeline => p.timeline = false,
+        let mut all = eng.modules.scenes.1.borrow_mut();
+        if let Some(p) = all.get_mut(id) {
+            match by {
+                By::Game => p.game = false,
+                By::Timeline => p.timeline = false,
+            }
+            if !p.game && !p.timeline {
+                all.remove(id);
+            }
         }
-        if p.game || p.timeline {
-            return Ok(());
-        }
-        all.remove(id);
     }
-    unpreload(eng, id)
+    // The scene in place and a timeline's keep their groups ([`held_groups`]).
+    match by {
+        By::Game => ask_groups(eng, id, false, None),
+        By::Timeline => Ok(()),
+    }
 }
 
-/// Stops asking for the groups scene `id`'s preload asked for; the scene
-/// in place keeps its own.
-fn unpreload(eng: &Engine, id: &str) -> Result<(), String> {
-    let current = current_id(eng);
-    if current.as_deref() == Some(id) {
-        // The scene in place keeps its groups; forget the preload alone.
-        eng.modules.scenes.0.borrow_mut().remove(id);
-        return Ok(());
-    }
-    release_id(eng, id, current.as_deref())
-}
-
-/// At a tick boundary, before the stream update: the groups of the scene
-/// og.scene.change put in place and of one it asked for are requested (and
-/// recorded, so changing away releases them). The world names both; the
-/// requests are engine state a snapshot does not carry, so a save restored
-/// in another process asks for the same groups before the same update as
-/// the world it came from, and both send the same og.StreamEvent.
+/// At a tick boundary, before the stream update: the scene og.scene.change
+/// put in place and the one it asked for are loaded. Their groups are
+/// wanted by [`held_groups`], from the world, so a restored world wants
+/// what the world it came from wanted.
 pub(crate) fn before_boundary(eng: &Engine) {
     let Some(s) = eng.world_ref().ok().and_then(|w| state(eng, &w)) else {
         return;
@@ -272,7 +283,24 @@ pub(crate) fn before_boundary(eng: &Engine) {
 pub fn og_scene_preload(world: u32, scene: String) -> Result<f64, String> {
     let eng = engine(world)?;
     let id = resolve(&eng, &scene)?;
-    prepare(&eng, &id, By::Game).map(|h| h as f64)
+    // Its groups, as og.stream.request asks (as the system returns inside one).
+    let h = preload_id(&eng, &id)?;
+    ask_groups(&eng, &id, true, None)?;
+    let Some(f) = running(world) else {
+        return prepare(&eng, &id, By::Game).map(|h| h as f64);
+    };
+    // Inside a system, what it spawns with reaches the whole world: it
+    // loads as the system returns, with the world lent.
+    // SAFETY: the frame is published while its system runs.
+    unsafe { f.ctx() }.defer(move |w| {
+        let Ok(eng) = engine(world) else {
+            return Ok(());
+        };
+        eng.with_world_mut(w, || prepare(&eng, &id, By::Game))
+            .map(|_| ())
+            .map_err(|e| og_core::Error::new(og_core::ErrorKind::Invalid, e))
+    });
+    Ok(h as f64)
 }
 
 /// `og.scene.progress`.
@@ -312,25 +340,6 @@ pub fn og_scene_progress(world: u32, scene: String) -> Result<ScenePreload, Stri
         groups: groups.into_iter().map(|g| g.name).collect(),
         failed,
     })
-}
-
-/// Stops asking for the groups `id`'s preload asked for, but those of the
-/// scene in place (`keep`).
-fn release_id(eng: &Engine, id: &str, keep: Option<&str>) -> Result<(), String> {
-    let Some(groups) = eng.modules.scenes.0.borrow_mut().remove(id) else {
-        return Ok(());
-    };
-    let kept: BTreeSet<String> = keep
-        .map(|k| groups_of(eng, k))
-        .unwrap_or_default()
-        .into_iter()
-        .collect();
-    for g in groups {
-        if !kept.contains(&g) {
-            stream::og_stream_release(eng.id, g)?;
-        }
-    }
-    Ok(())
 }
 
 /// `og.scene.release`.
@@ -439,7 +448,7 @@ pub fn og_scene_change(world: u32, scene: String) -> Result<f64, String> {
 /// scene's. While a system runs, the one this tick started with.
 fn current_id(eng: &Engine) -> Option<String> {
     let current = match running(eng.id) {
-        Some(_) => eng.modules.scenes.1.borrow().clone(),
+        Some(_) => eng.modules.scenes.0.borrow().clone(),
         None => eng
             .world_ref()
             .ok()
@@ -498,7 +507,7 @@ fn in_place(eng: &Engine, world: &World, s: &SceneState) -> Vec<Entity> {
 pub(crate) fn before_tick(eng: &Engine, world: &mut World) {
     place(eng, world);
     let current = state(eng, world).map(|s| s.current).unwrap_or_default();
-    *eng.modules.scenes.1.borrow_mut() = current;
+    *eng.modules.scenes.0.borrow_mut() = current;
 }
 
 /// Puts a scene og.scene.change asked for in place.
@@ -567,7 +576,8 @@ fn place(eng: &Engine, world: &mut World) {
         .then(|| assets::load_scene(eng, &s.current).ok())
         .flatten()
         .map_or(0, handle);
-    let previous_id = current_id(eng);
+    // The hook holds the world: the engine reads it as lent.
+    let previous_id = eng.with_world_mut(world, || current_id(eng));
     if !old.is_empty() {
         before_structural(eng);
         for e in &old {
@@ -628,8 +638,8 @@ fn place(eng: &Engine, world: &mut World) {
     if let Err(e) = sent {
         warn(eng, tick, format!("{CHANGED}: {e}"));
     }
-    // The previous scene's preload goes, the new one's groups stay asked for.
+    // The game's preload of the previous scene goes, but for the new one's groups.
     if let Some(prev) = previous_id.filter(|p| *p != desc.id) {
-        let _ = release_id(eng, &prev, Some(&desc.id));
+        let _ = eng.with_world_mut(world, || ask_groups(eng, &prev, false, Some(&desc.id)));
     }
 }

@@ -868,7 +868,8 @@ pub(crate) const BEFORE_TICK: &[fn(&Engine, &mut World)] = &[
 
 /// A state block its module adds only once a game uses it, so a world that
 /// never does keeps its saves and hash: `add` adds it for a restore of a
-/// save that holds a block of `name`.
+/// save that holds a block of `name`, and a restore of one that does not
+/// removes it (its `StateBlock::lazy` is true).
 pub(crate) struct LazyBlock {
     pub name: &'static str,
     pub add: fn(&Engine, &mut World),
@@ -883,6 +884,10 @@ pub(crate) const LAZY_BLOCKS: &[LazyBlock] = &[
     LazyBlock {
         name: mind::BLOCK_NAME,
         add: mind::add_block,
+    },
+    LazyBlock {
+        name: stream::requests::BLOCK,
+        add: stream::requests::add_block,
     },
 ];
 

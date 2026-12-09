@@ -78,6 +78,10 @@ pub(crate) fn update(eng: &Engine) {
         }
         out
     };
+    // What the game asks for (the world's) and the scenes in place,
+    // pending or prepared by a timeline.
+    let asked = super::requests::all(eng);
+    let by_scenes = crate::world::scenes::held_groups(eng);
     let mut unload = Vec::new();
     let mut budget_warnings = Vec::new();
     {
@@ -107,7 +111,7 @@ pub(crate) fn update(eng: &Engine) {
                 }
                 StreamTrigger::Volume(e) => volumes.get(e).copied().unwrap_or(false),
             };
-            g.wanted = g.requested || trigger;
+            g.wanted = asked.contains(&g.desc.name) || by_scenes.contains(&g.desc.name) || trigger;
         }
         // Unwanted groups go; a failed one is tried again once wanted again.
         for i in 0..s.groups.len() {
@@ -633,6 +637,7 @@ mod tests {
         let game = crate::og_game_game(None);
         let world = crate::og_engine_create(game, &[]).expect("create engine");
         let eng = crate::engine::engine(world).expect("engine");
+        crate::world::stream::requests::set(&eng, "oversized-courtyard", true).unwrap();
         {
             let mut a = eng.assets.borrow_mut();
             a.stream.budget = Some(1024);
@@ -654,7 +659,6 @@ mod tests {
                 dir: String::new(),
                 state: State::Unloaded,
                 ready: false,
-                requested: true,
                 near: false,
                 wanted: false,
                 memory: Some(4096),

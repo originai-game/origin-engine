@@ -1,0 +1,127 @@
+//! A model hidden while its streaming group is not resident is hidden in
+//! every path that draws it: og.CoverModel's copies as og.Model's.
+use og_render::{RenderScene, RgbaImage};
+use og_runtime::*;
+use serde_json::{Value, json};
+use std::cell::Cell;
+use std::rc::Rc;
+
+struct Assets;
+impl Hooks for Assets {
+    fn dispatch(&self, _: &Dispatch) -> Result<Value, String> {
+        Ok(Value::Null)
+    }
+    fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+        match std::fs::read(path) {
+            Ok(bytes) => Fetch::Ready(bytes),
+            Err(e) => Fetch::Failed(e.to_string()),
+        }
+    }
+}
+
+/// The scattered copies of the last frame drawn.
+struct Scatters(Rc<Cell<usize>>);
+impl RenderBackend for Scatters {
+    fn tier(&self) -> String {
+        "none".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        self.0.set(scene.world.scatters.len());
+        Ok(())
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
+        None
+    }
+}
+
+/// One instance at (x, 0, z), unturned, of scale 1 and kind 0.
+fn instance(x: f32, z: f32) -> Vec<u8> {
+    let mut b = Vec::with_capacity(32);
+    for p in [x, 0.0, z] {
+        b.extend_from_slice(&p.to_le_bytes());
+    }
+    for q in [0i16, 0, 0, 32767] {
+        b.extend_from_slice(&q.to_le_bytes());
+    }
+    for _ in 0..3 {
+        b.extend_from_slice(&og_core::half::f32_to_f16(1.0).to_le_bytes());
+    }
+    b.extend_from_slice(&[0; 6]);
+    b
+}
+
+#[test]
+fn a_cover_model_whose_group_is_not_resident_draws_no_copies() {
+    let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("hidden-cover-{}", std::process::id()));
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    let bytes: Vec<u8> = [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+        .iter()
+        .flat_map(|f| f.to_le_bytes())
+        .collect();
+    let source = json!({
+        "asset":{"version":"2.0"}, "buffers":[{"uri":"tree.bin","byteLength":bytes.len()}],
+        "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":bytes.len()}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+        "nodes":[{"mesh":0}], "scenes":[{"nodes":[0]}], "scene":0
+    });
+    std::fs::write(root.join("assets/tree.bin"), &bytes).unwrap();
+    std::fs::write(root.join("assets/tree.gltf"), source.to_string()).unwrap();
+    std::fs::write(
+        root.join("content/tree.ts"),
+        "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/tree.gltf'});",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("content/scene.ts"),
+        "import {file,ref} from '@origingame/engine/author';export default file.scene({streams:{wood:{assets:[ref('base/tree')]}}});",
+    )
+    .unwrap();
+    let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    set_hooks(Rc::new(Assets));
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&encode(json!({"seed": 5}))));
+    let engine = og_engine_create(game, &encode(json!({"root": root}))).unwrap();
+    let drawn = Rc::new(Cell::new(0));
+    set_render_backend(engine, Some(Box::new(Scatters(drawn.clone())))).unwrap();
+    let model = og_load_gltf(engine, "base/tree".into(), None).unwrap();
+    let set = og_terrain_create_instances(
+        engine,
+        &encode(json!([instance(0.0, 0.0), instance(4.0, 0.0)].concat())),
+    )
+    .unwrap();
+    let wood = og_world_spawn(engine, None).unwrap() as f64;
+    for (component, fields) in [
+        ("og.GroundCover", json!({"instances": set})),
+        ("og.CoverModel", json!({"model": model})),
+    ] {
+        og_world_insert(engine, wood, component.into(), Some(&encode(fields))).unwrap();
+    }
+    let frames = |n: usize| {
+        for _ in 0..n {
+            assert!(og_engine_advance(engine, 5).ok);
+            assert!(og_engine_frame(engine, 0.0).ok);
+        }
+        drawn.get()
+    };
+    assert_eq!(frames(3), 0, "copies drawn with their group not resident");
+    let notes: Vec<_> = og_engine_take_log(engine)
+        .into_iter()
+        .filter(|l| l.text.contains("og.stream.request(\"wood\")"))
+        .collect();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+
+    og_stream_request(engine, "wood".into()).unwrap();
+    let resident = (0..60).any(|_| frames(1) > 0);
+    assert!(resident, "the copies draw once their group is resident");
+    assert!(og_engine_destroy(engine));
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -229,7 +229,8 @@ pub(crate) fn gate(engine_id: u32, world: &mut World) -> bool {
         }
         // Wanted first, and read now: natively it lands at once.
         eng.assets.borrow_mut().stream.holds.reading = Some(group.clone());
-        super::update(&eng);
+        // The probe holds the world: the update reads it as lent.
+        eng.with_world_mut(world, || super::update(&eng));
         eng.assets.borrow_mut().stream.holds.reading = None;
         resolve_scenes(&eng, Some(&group));
         tried.push(group);

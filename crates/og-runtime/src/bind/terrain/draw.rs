@@ -491,6 +491,12 @@ fn cover_model(
             .push(format!("og.CoverModel on entity {e}: {issue}"));
         rs.terrain.scatter_issues.insert(e, issue);
     };
+    // Hidden as its og.Model entities are (its streaming group not resident).
+    let mut waiting = std::collections::BTreeSet::new();
+    if crate::world::stream::model_hidden(&rs.decoded, &rs.fx.models, m.model, &mut waiting) {
+        crate::world::stream::say_waiting(&mut rs.notes, waiting);
+        return;
+    }
     let Some(model) = rs.models.get(&m.model) else {
         skip(rs, "model names no loaded glTF (og.load.gltf)".into());
         return;
@@ -560,6 +566,10 @@ fn cover_mesh(
     ) else {
         return;
     };
+    // A destroyed geometry or material draws nothing.
+    if !rs.scene.contains_mesh(mesh) || !rs.scene.contains_material(material) {
+        return;
+    }
     let scatter = cover_placement(v, m.sway, m.density, density_map);
     let parts = vec![(mesh, material, [None; 2], [None; 2])];
     push_parts(rs, e, terrain, scatter, None, instances, parts);

@@ -1,4 +1,4 @@
-//! Named groups load one pack each, by priority within a memory budget (256 MiB by default). Resident means pack readiness. Models stay hidden until textures are prepared; StreamStatus.ready is presentation-only and nondeterministic. Physics keeps proxy meshes, independent of texture progress.
+//! Named groups load one pack each, by priority within a memory budget (256 MiB by default). What the game asks for (og.stream.request, og.scene.preload) is world state: a snapshot holds it and a restore puts it back. When a pack lands is host input, never saved, hashed or replayed. Resident means pack readiness. Until its group is resident and its textures are prepared a grouped model is drawn nowhere, neither on og.Model nor in the copies og.CoverModel places; StreamStatus.ready is presentation-only and nondeterministic. Physics collides with its proxy meshes, independent of texture progress.
 //! World cells (og.StreamCell) stream entities: a cell's sub-scene spawns while an og.StreamAnchor is near and despawns when none is, decided from world state as each tick starts; its state is world state.
 #![og::module(stream, core(StreamCell, StreamAnchor, CellMember, PersistentId, StreamState))]
 
@@ -101,7 +101,7 @@ pub const STREAM_RESIDENT: u32 = 3;
 /// `StreamEvent.state`: the group failed (StreamState failed; og.stream.status says why).
 pub const STREAM_FAILED: u32 = 4;
 
-/// A group changed state: sent by og.stream at the start of the tick after the change. When a pack lands is host input (StreamState resident): natively the same on every run, on the web not.
+/// A group changed state: sent by og.stream at the start of the tick after the change. Session state, like the group's state: not saved, hashed or replayed, and when a pack lands is host input (natively the same on every run, on the web not). Show it; never decide simulation on it.
 #[og::event]
 pub struct StreamEvent {
     /// The group's name (at most 63 bytes).
@@ -120,9 +120,9 @@ pub struct StreamStatus {
     pub state: StreamState,
     /// Presentation only, nondeterministic. True when resident, all model/proxy textures are prepared and their fade-in has finished; cell groups include shared-group models and ordinary sub-scenes, not nested cells. Not saved or hashed. Never drive gameplay, ticks or simulation with this value.
     pub ready: bool,
-    /// Whether its trigger or a request wants it now.
+    /// Whether something wants it now: a request, the scene in place or the one og.scene.change waits to place, a timeline preparing its scene, or its trigger. World state, but for a distance or volume trigger, which follows the camera (og.Camera, session state).
     pub wanted: bool,
-    /// Whether og.stream.request asked for it (until og.stream.release).
+    /// Whether og.stream.request or og.scene.preload asked for it (until og.stream.release or og.scene.release). World state: a system may decide on it.
     pub requested: bool,
     /// Higher loads first and is evicted last.
     pub priority: i32,
@@ -172,7 +172,7 @@ pub struct StreamBudget {
     pub groups: List<StreamStatus>,
 }
 
-/// One streaming group's state. Its ready field is a nondeterministic presentation query: worker progress, not simulation state. Never drive gameplay from ready; Resident and StreamEvent describe pack readiness, not texture completion.
+/// One streaming group's state. `requested` is world state, and `wanted` too but for a distance or volume group; `state`, `progress`, `received`, `since`, `loads`, `reason` and `kept` follow when packs land (host input) and `ready` the texture workers: show them, never decide simulation on them. Resident and StreamEvent describe pack readiness, not texture completion.
 #[og::returns("Refused for a group no scene declares.")]
 pub fn status(
     /// The world.
@@ -182,7 +182,7 @@ pub fn status(
 ) -> Result<StreamStatus> {
 }
 
-/// Ask for a group (any trigger) until og.stream.release: it loads from the next tick boundary, within the budget by its priority.
+/// Ask for a group (any trigger) until og.stream.release: it loads from the next tick boundary, within the budget by its priority. The request is world state: a snapshot holds it and a restore puts the requests back as they were, so a group asked for after the snapshot unloads. Inside a system it is made as the system returns.
 #[og::returns("Refused for a group no scene declares.")]
 pub fn request(
     /// The world.
@@ -192,7 +192,7 @@ pub fn request(
 ) -> Result<Void> {
 }
 
-/// Stop asking for a group; it unloads at the next tick boundary unless its trigger still wants it.
+/// Stop asking for a group; it unloads at the next tick boundary unless something else wants it (StreamStatus.wanted). Inside a system it is made as the system returns.
 #[og::returns("Refused for a group no scene declares.")]
 pub fn release(
     /// The world.

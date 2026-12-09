@@ -99,7 +99,9 @@ pub(super) fn drawn(
         og_core::sort::sort_by_key(&mut rows, |(e, _)| og_ecs::Entity::from_bits(*e).index());
         for (e, v) in &rows {
             let asset = v.num(&asset).unwrap_or(0.0) as u64;
-            if !rs.models.contains_key(&asset) {
+            // A model its streaming group hides is drawn nowhere, so no ray
+            // of the view picks it (physics rays still meet its proxy).
+            if !rs.models.contains_key(&asset) || rs.decoded.hidden_models.contains_key(&asset) {
                 continue;
             }
             out.push(ModelRow {
