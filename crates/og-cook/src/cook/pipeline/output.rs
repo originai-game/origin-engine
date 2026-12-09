@@ -615,21 +615,6 @@ pub(crate) fn finish(
             .retain(|a| sources.iter().any(|s| s.rel == a.source));
     }
     let mut index = assets::build(root, &selected, sources, threads)?;
-    let mut runtime_refs: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for asset in &index.assets {
-        runtime_refs
-            .entry(asset.source.clone())
-            .or_default()
-            .extend(asset.refs.iter().cloned());
-    }
-    needs::record(
-        &mut selected,
-        sources,
-        &runtime_refs,
-        cx.boot,
-        cx.flow,
-        cx.profile,
-    );
     if partial {
         for asset in &mut manifest.assets {
             if let Some(updated) = selected.assets.iter().find(|a| a.source == asset.source) {

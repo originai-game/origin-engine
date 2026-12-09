@@ -881,11 +881,26 @@ pub fn records_rs(ix: &Index<'_>) -> String {
          \x20   pub name: &'static str,\n\
          \x20   /// The schema name it registers under.\n\
          \x20   pub schema: &'static str,\n\
-         \x20   /// The engine wasm modules whose code runs once a world holds it\n\
-         \x20   /// (the IDL's `split`); empty: the primary module's.\n\
-         \x20   pub split: &'static [&'static str],\n\
          \x20   pub fields: &'static [FieldDecl],\n\
          }\n\n\
+         const DEFAULT_FIELD: FieldDecl = FieldDecl {\n\
+         \x20   name: \"\",\n\
+         \x20   column: \"\",\n\
+         \x20   default: \"null\",\n\
+         \x20   readonly: false,\n\
+         \x20   weak: false,\n\
+         \x20   tunable: false,\n\
+         \x20   min: None,\n\
+         \x20   max: None,\n\
+         \x20   step: None,\n\
+         \x20   unit: \"\",\n\
+         \x20   worldspace: \"\",\n\
+         \x20   label: \"\",\n\
+         \x20   doc: \"\",\n\
+         \x20   variants: &[],\n\
+         \x20   capacity: 0,\n\
+         \x20   list: 0,\n\
+         };\n\n\
          /// Every engine-owned record, in declaration order.\n\
          pub const RECORDS: &[RecordDecl] = &[\n",
     );
@@ -893,26 +908,15 @@ pub fn records_rs(ix: &Index<'_>) -> String {
         for item in &m.items {
             let Item::Record(r) = item else { continue };
             out.push_str(&format!(
-                "    RecordDecl {{\n        kind: \"{}\",\n        name: \"{}\",\n        schema: \"{}\",\n        split: &[{}],\n        fields: &[\n",
+                "    RecordDecl {{ kind: \"{}\", name: \"{}\", schema: \"{}\", fields: &[\n",
                 r.kind.as_str(),
                 r.name,
                 schema_name(&r.name),
-                r.split
-                    .as_ref()
-                    .unwrap_or(&m.split)
-                    .iter()
-                    .map(|s| format!("{s:?}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
             ));
             for f in &r.fields {
                 let default = default_json(ix, &f.ty, f.default.as_deref())
                     .map(|j| j.compact())
                     .unwrap_or_else(|| "null".to_string());
-                let opt = |v: Option<f64>| match v {
-                    Some(x) => format!("Some({x:?})"),
-                    None => "None".to_string(),
-                };
                 let variants = match ix.decl(f.ty.name()) {
                     Some(crate::index::TypeDecl::Enum(e)) => e
                         .variants
@@ -922,27 +926,68 @@ pub fn records_rs(ix: &Index<'_>) -> String {
                         .join(", "),
                     _ => String::new(),
                 };
+                let column = ix
+                    .list(&f.ty)
+                    .map_or(f.ty.name(), |(element, _)| element.name());
+                let mut parts = vec![
+                    format!("name: {:?}", f.name),
+                    format!("column: {:?}", column),
+                ];
+                if default != "null" {
+                    parts.push(format!("default: {default:?}"));
+                }
+                if f.readonly {
+                    parts.push("readonly: true".into());
+                }
+                if f.weak {
+                    parts.push("weak: true".into());
+                }
+                if f.tunable {
+                    parts.push("tunable: true".into());
+                }
+                if let Some(x) = f.min {
+                    parts.push(format!("min: Some({x:?})"));
+                }
+                if let Some(x) = f.max {
+                    parts.push(format!("max: Some({x:?})"));
+                }
+                if let Some(x) = f.step {
+                    parts.push(format!("step: Some({x:?})"));
+                }
+                if let Some(u) = f.unit.as_deref()
+                    && !u.is_empty()
+                {
+                    parts.push(format!("unit: {u:?}"));
+                }
+                if let Some(w) = f.worldspace.as_deref()
+                    && !w.is_empty()
+                {
+                    parts.push(format!("worldspace: {w:?}"));
+                }
+                if let Some(l) = f.label.as_deref()
+                    && !l.is_empty()
+                {
+                    parts.push(format!("label: {l:?}"));
+                }
+                let doc = f.doc.join(" ");
+                if !doc.is_empty() {
+                    parts.push(format!("doc: doc!({doc:?})"));
+                }
+                if !variants.is_empty() {
+                    parts.push(format!("variants: &[{variants}]"));
+                }
+                if let Some(cap) = ix.capacity(&f.ty) {
+                    parts.push(format!("capacity: {cap}"));
+                }
+                if let Some((_, n)) = ix.list(&f.ty) {
+                    parts.push(format!("list: {n}"));
+                }
                 out.push_str(&format!(
-                    "            FieldDecl {{\n                name: \"{}\",\n                column: \"{}\",\n                default: {:?},\n                readonly: {},\n                weak: {},\n                tunable: {},\n                min: {},\n                max: {},\n                step: {},\n                unit: {:?},\n                worldspace: {:?},\n                label: {:?},\n                doc: doc!({:?}),\n                variants: &[{}],\n                capacity: {},\n                list: {},\n            }},\n",
-                    f.name,
-                    ix.list(&f.ty).map_or(f.ty.name(), |(element, _)| element.name()),
-                    default,
-                    f.readonly,
-                    f.weak,
-                    f.tunable,
-                    opt(f.min),
-                    opt(f.max),
-                    opt(f.step),
-                    f.unit.as_deref().unwrap_or_default(),
-                    f.worldspace.as_deref().unwrap_or_default(),
-                    f.label.as_deref().unwrap_or_default(),
-                    f.doc.join(" "),
-                    variants,
-                    ix.capacity(&f.ty).unwrap_or(0),
-                    ix.list(&f.ty).map_or(0, |(_, n)| n)
+                    "        FieldDecl {{ {}, ..DEFAULT_FIELD }},\n",
+                    parts.join(", ")
                 ));
             }
-            out.push_str("        ],\n    },\n");
+            out.push_str("    ] },\n");
         }
     }
     out.push_str("];\n");

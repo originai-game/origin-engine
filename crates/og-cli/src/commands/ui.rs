@@ -138,21 +138,6 @@ pub struct PreviewUiReq {
     /// Fail when any cell is unchecked.
     #[serde(default)]
     pub require_checked: bool,
-    /// Start the live UI workbench server instead of rendering sheets.
-    #[serde(default)]
-    pub live: bool,
-    /// Print the UI workbench component catalogue (with `--live`).
-    #[serde(default)]
-    pub list: bool,
-    /// Include built-in engine UI components (with `--live`).
-    #[serde(default)]
-    pub builtin: bool,
-    /// Workbench HTTP port (with `--live`, default 47810).
-    #[serde(default)]
-    pub port: Option<u16>,
-    /// Workbench bind host (with `--live`, default 127.0.0.1).
-    #[serde(default)]
-    pub host: Option<String>,
 }
 
 pub struct PreviewUiAction;
@@ -167,15 +152,6 @@ impl Action for PreviewUiAction {
     const SCOPE: Scope = Scope::Author;
 
     fn run(&self, ctx: &ProjectCtx, req: PreviewUiReq) -> Result<ActionOutput<Value>, OgCliError> {
-        if req.live {
-            if !ctx.stream_to_stdout {
-                return Err(OgCliError::new(
-                    "MCP_BLOCKING_COMMAND",
-                    "preview ui --live starts a blocking workbench server and is not allowed here",
-                ));
-            }
-            return run_live_typed(ctx, req.list, req.builtin, req.port, req.host.as_deref());
-        }
         let mut forward = Vec::new();
         for s in &req.screen {
             forward.extend(["--screen".to_owned(), s.clone()]);

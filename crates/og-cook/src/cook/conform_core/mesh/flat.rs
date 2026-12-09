@@ -23,8 +23,8 @@
 //! cooks to the same texels on every machine. Alpha is untouched, and a
 //! transparent texel lends no colour.
 
-use crate::Image;
-use crate::texture2d::{colour, palette};
+use super::super::Image;
+use super::super::texture2d::{colour, palette};
 use std::collections::BTreeSet;
 
 /// Colours nearer than this in Oklab merge (about five just noticeable

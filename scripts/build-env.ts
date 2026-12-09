@@ -1,5 +1,5 @@
 /**
- * Shared CPU/memory admission for Cargo, rustc and Binaryen. Emits POSIX exports.
+ * Shared CPU/memory admission for Cargo and rustc. Emits POSIX exports.
  * Only parallelism scales with the machine: compiler flags and codegen units
  * stay in .cargo/config.toml and Cargo.toml, so every Cargo call (bare, setup,
  * the gate) shares one fingerprint and one warm target.
@@ -39,7 +39,6 @@ export function buildEnv(mode: "native" | "wasm", groups = 1, profile = mode ===
     CARGO_BUILD_JOBS: String(jobs),
     OG_BUILD_CORES: String(cores),
     OG_BUILD_CONCURRENCY: String(jobs),
-    BINARYEN_CORES: String(jobs),
     NEXTEST_TEST_THREADS: env.NEXTEST_TEST_THREADS ?? String(jobs),
     RUST_TEST_THREADS: env.RUST_TEST_THREADS ?? String(jobs),
     RAYON_NUM_THREADS: env.RAYON_NUM_THREADS ?? String(jobs),

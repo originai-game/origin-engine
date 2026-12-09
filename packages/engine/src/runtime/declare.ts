@@ -1,4 +1,4 @@
-import bindings from "../../types/bindings.json" with { type: "json" };
+import { COMPONENTS, EVENTS, RESOURCES } from "../generated/bindings.ts";
 import { declare } from "./host.ts";
 import { type Result } from "./result.ts";
 import { rt } from "./state.ts";
@@ -25,9 +25,9 @@ type Decl = { name: string; schema: string; fields: Array<DeclField> };
 /** The engine-owned tokens on `og`, under their schema names (`og.Transform`). */
 export const BUILTINS: Readonly<Record<string, Token>> = Object.freeze(
   Object.fromEntries([
-    ...(bindings.components as Decl[]).map((c) => [c.name, Object.freeze({ kind: "component", name: c.schema, fields: Object.freeze(builtinFields(c.fields)) })]),
-    ...(bindings.resources as Decl[]).map((r) => [r.name, Object.freeze({ kind: "resource", name: r.schema, fields: Object.freeze(builtinFields(r.fields)) })]),
-    ...(bindings.events as Decl[]).map((e) => [e.name, Object.freeze({ kind: "event", name: e.schema })]),
+    ...(COMPONENTS as Decl[]).map((c) => [c.name, Object.freeze({ kind: "component", name: c.schema, fields: Object.freeze(builtinFields(c.fields)) })]),
+    ...(RESOURCES as Decl[]).map((r) => [r.name, Object.freeze({ kind: "resource", name: r.schema, fields: Object.freeze(builtinFields(r.fields)) })]),
+    ...EVENTS.map((e) => [e.name, Object.freeze({ kind: "event", name: e.schema })]),
   ]),
 );
 

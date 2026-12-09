@@ -1,4 +1,4 @@
-import bindings from "../../types/bindings.json" with { type: "json" };
+import { COLUMNS as BINDING_COLUMNS, RESULT_SYMBOLS } from "../generated/bindings.ts";
 import { type HostAbi, SHARED_BYTES, SYMBOLS, checkEntities } from "../generated/abi.ts";
 import { forgetComponents } from "./components.ts";
 import { dispatch } from "./engine.ts";
@@ -46,7 +46,7 @@ export interface ColumnSpec {
 }
 
 export const COLUMNS: ReadonlyMap<string, ColumnSpec> = new Map(
-  (bindings.columns as ColumnSpec[]).map((c) => [c.name, c]),
+  (BINDING_COLUMNS as ColumnSpec[]).map((c) => [c.name, c]),
 );
 
 export const ARRAYS = {
@@ -75,8 +75,6 @@ const uiRegistrationReads = new Set([
   // Render-side asset loads during UI mount (particles, textures, frames): kept by path, never mutate simulation state.
   "og_load_emitter", "og_load_texture", "og_load_texture_array",
 ]);
-const abiReturns = new Map(bindings.calls.filter(call => "symbol" in call)
-  .map(call => [call.symbol, call.returns]));
 
 /**
  * `abi` as GameDesc.ui's registration sees it: the reads in
@@ -93,7 +91,7 @@ function registrationBoundary(abi: HostAbi<unknown>): HostAbi<unknown> {
       return () => {
         const reason = `GameDesc.ui may only register presentation data and read the world: ${property} is not allowed`;
         rt.uiRegistrationErrors?.push(reason);
-        if (abiReturns.get(property)?.startsWith("Result<")) return encodeWireRefused(reason);
+        if (RESULT_SYMBOLS.has(property)) return encodeWireRefused(reason);
         // Void/property APIs have no Result to return. The dispatcher catches
         // this and returns the registration failure to both hosts as a value.
         throw new Error(reason);
@@ -117,23 +115,6 @@ export function bindHost(binding: HostBinding): void {
   forgetComponents();
   binding.abi.og_host_set_dispatcher(dispatch);
   for (const declare of queue.splice(0)) declare(binding.abi);
-}
-
-/**
- * Bind a host that answers only the calls it implements (the UI preview
- * module, which has no world): any other call throws naming itself.
- */
-export function bindUiHost(name: string, calls: Partial<HostAbi<unknown>>): void {
-  const abi = new Proxy(calls as HostAbi<unknown>, {
-    get(target, property, receiver) {
-      if (typeof property !== "string" || property in target) return Reflect.get(target, property, receiver);
-      return () => { throw new Error(`${property} needs the engine: the ${name} host has no world`); };
-    },
-  });
-  rt.host = { name, abi, columns: () => null, shared: () => ({ buffer: new ArrayBuffer(SHARED_BYTES), offset: 0 }) };
-  rt.publishBuild = null;
-  rt.sharedWords = new Uint32Array(0);
-  forgetComponents();
 }
 
 /**

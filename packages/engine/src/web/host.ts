@@ -10,7 +10,7 @@ import { decodeWire, encodeWire, encodeWireRefused } from "../runtime/wire.ts";
 import type { MemoryColumn } from "../../types/internal.d.ts";
 import type { Result } from "../runtime/result.ts";
 import type { HostAbi } from "../generated/abi.ts";
-import bindings from "../../types/bindings.json" with { type: "json" };
+import { DEV_CALLS } from "../generated/bindings.ts";
 import { fetchResource } from "./fetch.js";
 import { ENGINE_BUILD } from "../build-identity.ts";
 
@@ -23,21 +23,8 @@ export {
   type WasmManifest,
 } from "./capabilities.ts";
 
-interface CallDecl {
-  readonly symbol: string;
-  readonly module: string;
-  readonly returns: string;
-  readonly publish: boolean;
-}
-
-/**
- * A publish build exports only the player-facing members (the commands
- * module and the probe's other members are compiled out). The runtime binds
- * every symbol, so each missing non-publish symbol answers its refusal: the
- * probe's `null` (or `false`), a command's `{ ok: false }`.
- */
 export function withPublishRefusals(glue: Record<string, unknown>): Record<string, unknown> {
-  const missing = (bindings.calls as CallDecl[]).filter((c) => !c.publish && typeof glue[c.symbol] !== "function");
+  const missing = DEV_CALLS.filter((c) => typeof glue[c.symbol] !== "function");
   if (missing.length === 0) return glue;
   const out: Record<string, unknown> = { ...glue };
   const reason = encodeWireRefused("not in a publish build: the command channel and the probe's development members are compiled out");

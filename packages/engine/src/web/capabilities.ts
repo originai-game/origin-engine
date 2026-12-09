@@ -1,11 +1,11 @@
 // Release / web `manifest.json` `"wasm"` schema and capability identifier helpers.
 
 /** All canonical async WASM capability identifiers in deterministic order. */
-export const CAPABILITY_NAMES = ["physics3d", "nav", "procgen", "story", "motion", "av1"] as const;
+export const CAPABILITY_NAMES = ["av1"] as const;
 
 export type CapabilityName = (typeof CAPABILITY_NAMES)[number];
 
-/** Returns true when `name` is one of the 6 canonical capability identifiers. */
+/** Returns true when `name` is a canonical capability identifier. */
 export function isCapabilityName(name: string): name is CapabilityName {
   return (CAPABILITY_NAMES as readonly string[]).includes(name);
 }

@@ -159,7 +159,6 @@ mod tests {
         assert!(sim_closure.contains("packages/engine/src/math.ts"));
         assert!(!sim_closure.contains("crates/og-cli"));
         assert!(!sim_closure.contains("crates/og-probe"));
-        assert!(!sim_closure.contains("crates/og-ui-preview"));
         assert!(!sim_closure.contains("packages/engine/shell"));
     }
 }

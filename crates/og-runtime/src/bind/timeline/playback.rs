@@ -1068,15 +1068,7 @@ fn step(
         sh.captions = captions;
         sh.prerolled = prerolled;
     }
-    // The modules a pre-rolled timeline needs (its videos' and its
-    // story's), asked for once as its pre-roll begins.
-    if !wanted.is_empty()
-        && let Ok(eng) = crate::engine::engine(engine_id)
-    {
-        for id in wanted {
-            crate::world::needs::asset(&eng, &id, None);
-        }
-    }
+    let _ = wanted;
     // The scenes those timelines name are prepared from the tick one
     // starts to name them until none does: loaded with what they spawn
     // with, never placed here (`super::stage` places them).

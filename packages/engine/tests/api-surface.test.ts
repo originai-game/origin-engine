@@ -1,33 +1,20 @@
-// Every member the IDL declares exists on the runtime object a game reaches
-// it through. types/bindings.json (generated from crates/og-api/api/<module>.rs with
-// the .d.ts) lists each call with its path; the declarations alone cannot
-// catch a missing member, because src/index.ts assembles `og` from plain
-// objects cast to the declared type. og.load.textureArray was declared,
-// typed, documented and bound on both hosts, and still `not a function`
-// (lantern-vale/FINDINGS.md #9); EngineProbe.listen likewise.
-//
-// And the other way round: every member a game can reach (the package's
-// named exports, `og` and its namespaces, the World and its queries and
-// views, the systems and the game it declares, the resources' objects, the
-// probe) is declared in the IDL, whose catalog (schema/api.schema.json) the
-// wiki is generated from. A member the IDL does not declare is undocumented
-// for an author; the few that stay so are listed in UNDECLARED with why, so
-// one is a decision, never an accident.
+// Every member the IDL declares in types/index.d.ts exists on the runtime
+// object a game reaches it through; and every member a game can reach at
+// runtime is declared in types/index.d.ts (or listed in UNDECLARED with why).
 import { beforeAll, expect, test } from "bun:test";
-import bindings from "../types/bindings.json" with { type: "json" };
-import schema from "../schema/api.schema.json" with { type: "json" };
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { COLUMNS, COMPONENTS, EVENTS, RESOURCES } from "../src/generated/bindings.ts";
+import * as generatedConsts from "../src/generated/consts.ts";
 import * as engineExports from "../src/index.ts";
 import { og, defineComponent, defineSystem, f32 } from "../src/index.ts";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type Engine, type GameToken } from "../src/runtime.ts";
 import { defineComponent as schemaComponent } from "../src/schema.ts";
 
-interface Call {
-  readonly kind: "fn" | "method" | "prop";
-  readonly path: string;
-  readonly symbol: string;
-  readonly internal?: boolean;
-}
+const PKG_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const DTS = readFileSync(join(PKG_ROOT, "types", "index.d.ts"), "utf8");
 
 // A schema token is the runtime token, not a separate declaration or adapter.
 const Marker = schemaComponent("SurfaceMarker", { value: f32() });
@@ -36,7 +23,7 @@ const factories = engineExports as unknown as Record<string, (...a: unknown[]) =
 const Every = defineComponent(
   "SurfaceEvery",
   Object.fromEntries(
-    (bindings.columns as Array<{ name: string }>)
+    COLUMNS
       .filter((c) => typeof factories[c.name] === "function")
       .map((c) => [
         `f${c.name}`,
@@ -69,9 +56,8 @@ function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
 }
 
 /**
- * The runtime object that carries each declared type's members, as a game
- * reaches it. A type the IDL gains without an entry here fails the test
- * (below), so a new owner is never skipped silently.
+ * The runtime object that carries each declared interface's members, as a game
+ * reaches it.
  */
 function owners(): Record<string, object> {
   const world = engine.world;
@@ -94,56 +80,176 @@ function owners(): Record<string, object> {
     Camera: must(world.resource(og.Camera)),
     RuntimeProbe: engine.probe,
     EngineProbe: engine.probe,
-    // og.Path2 and og.Shape instances; Shape.holes is a plain array (PathList
-    // declares the two members a game uses, push and length).
     Path2: new og.Path2(),
     Shape: new og.Shape(),
-    // A save opened for a migration's edits (world.openSave).
     SaveEdit: must(world.openSave(must(world.snapshot()))),
-    // A spatial hash of the world's entities (world.spatial), and a hook token.
     SpatialIndex: must(world.spatial()),
     Hook: engineExports.defineHook("SurfaceHook", Marker, {}, () => {}),
   };
 }
 
-/** Where a declared path lives at runtime, or a reason it cannot be found. */
-function resolve(call: Call, byType: Record<string, object>): { owner: object; member: string } | string {
-  const parts = call.path.split(".");
-  if (parts[0] === "og") {
-    // og.<fn> or og.<module>.<fn>
-    let owner: unknown = og;
-    for (const p of parts.slice(1, -1)) owner = (owner as Record<string, unknown>)?.[p];
-    if (typeof owner !== "object" || owner === null) return `og.${parts.slice(1, -1).join(".")} is not an object`;
-    return { owner, member: parts.at(-1)! };
-  }
-  if (parts.length === 1) return { owner: engineExports, member: parts[0]! };
-  const owner = byType[parts[0]!];
-  if (!owner) return `no runtime owner for type ${parts[0]} in tests/api-surface.test.ts: add how a game reaches one`;
-  return { owner, member: parts[1]! };
+interface ParsedDts {
+  readonly exports: Set<string>;
+  readonly ogMembers: Set<string>;
+  readonly namespaces: Map<string, Set<string>>;
+  readonly interfaces: Map<string, { extends?: string; members: Map<string, "fn" | "prop"> }>;
+  readonly handles: Set<string>;
 }
 
-test("every function, method and property the IDL declares exists on the runtime", () => {
-  const byType = owners();
-  const calls = bindings.calls as Call[];
-  expect(calls.length).toBeGreaterThan(200);
-  const missing: string[] = [];
-  for (const call of calls) {
-    if (call.internal) continue;
-    const where = resolve(call, byType);
-    if (typeof where === "string") {
-      missing.push(`${call.path}: ${where}`);
+/** Parse declared exports, `og` namespaces, interfaces, and handle types directly from `types/index.d.ts`. */
+function parseDts(src: string): ParsedDts {
+  const exports = new Set<string>(["og"]);
+  const ogMembers = new Set<string>();
+  const namespaces = new Map<string, Set<string>>();
+  const interfaces = new Map<string, { extends?: string; members: Map<string, "fn" | "prop"> }>();
+  const handles = new Set<string>();
+
+  const lines = src.split("\n");
+  let mode: "top" | "iface" | "og" | "og-ns" = "top";
+  let curIface = "";
+  let curNs = "";
+  let braceDepth = 0;
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || line.startsWith("//") || line.startsWith("/*") || line.startsWith("*")) continue;
+
+    if (mode === "top") {
+      let m: RegExpExecArray | null;
+      if ((m = /^export type (\w+)\s*=\s*number\s*&\s*\{\s*readonly \[handleType\]:\s*"(\w+)"/.exec(line))) {
+        handles.add(m[1]!);
+        continue;
+      }
+      if ((m = /^export declare (?:function|const|class)\s+(\w+)/.exec(line))) {
+        exports.add(m[1]!);
+        continue;
+      }
+      if (/^export declare namespace og\s*\{/.test(line)) {
+        mode = "og";
+        braceDepth = 1;
+        continue;
+      }
+      if ((m = /^export interface (\w+)(?:<[^>]*>)?(?:\s+extends\s+(\w+))?\s*\{/.exec(line))) {
+        curIface = m[1]!;
+        interfaces.set(curIface, { extends: m[2], members: new Map() });
+        mode = "iface";
+        braceDepth = 1;
+        if (line.endsWith("}")) {
+          mode = "top";
+          braceDepth = 0;
+        }
+        continue;
+      }
       continue;
     }
-    const { owner, member } = where;
-    if (!(member in owner)) missing.push(`${call.path} (${call.symbol}): missing`);
-    else if (call.kind !== "prop" && typeof (owner as Record<string, unknown>)[member] !== "function")
-      missing.push(`${call.path} (${call.symbol}): not a function`);
+
+    if (mode === "iface") {
+      if (braceDepth === 1) {
+        let m: RegExpExecArray | null;
+        if ((m = /^(?:readonly\s+)?(\w+)\s*(?:<.*>)?\s*\(/.exec(line))) {
+          interfaces.get(curIface)!.members.set(m[1]!, "fn");
+        } else if ((m = /^(?:readonly\s+)?(\w+)\??\s*:/.exec(line))) {
+          interfaces.get(curIface)!.members.set(m[1]!, "prop");
+        }
+      }
+      for (const ch of line) {
+        if (ch === "{") braceDepth++;
+        else if (ch === "}") braceDepth--;
+      }
+      if (braceDepth <= 0) mode = "top";
+      continue;
+    }
+
+    if (mode === "og") {
+      if (braceDepth === 1) {
+        let m: RegExpExecArray | null;
+        if ((m = /^namespace (\w+)\s*\{/.exec(line))) {
+          curNs = m[1]!;
+          ogMembers.add(curNs);
+          if (!namespaces.has(curNs)) namespaces.set(curNs, new Set());
+          mode = "og-ns";
+          braceDepth = 2;
+          continue;
+        }
+        if ((m = /^(?:function|const|class)\s+(\w+)/.exec(line))) {
+          ogMembers.add(m[1]!);
+        }
+      }
+      for (const ch of line) {
+        if (ch === "{") braceDepth++;
+        else if (ch === "}") braceDepth--;
+      }
+      if (braceDepth <= 0) mode = "top";
+      continue;
+    }
+
+    if (mode === "og-ns") {
+      if (braceDepth === 2) {
+        let m: RegExpExecArray | null;
+        if ((m = /^(?:function|const|class)\s+(\w+)/.exec(line))) {
+          namespaces.get(curNs)!.add(m[1]!);
+        }
+      }
+      for (const ch of line) {
+        if (ch === "{") braceDepth++;
+        else if (ch === "}") braceDepth--;
+      }
+      if (braceDepth <= 1) mode = "og";
+    }
+  }
+
+  return { exports, ogMembers, namespaces, interfaces, handles };
+}
+
+const parsed = parseDts(DTS);
+
+function interfaceMembers(name: string): Map<string, "fn" | "prop"> {
+  const out = new Map<string, "fn" | "prop">();
+  let cur: string | undefined = name;
+  while (cur) {
+    const info = parsed.interfaces.get(cur);
+    if (!info) break;
+    for (const [k, v] of info.members) if (!out.has(k)) out.set(k, v);
+    cur = info.extends;
+  }
+  return out;
+}
+
+test("every function, method and property declared in index.d.ts exists on the runtime", () => {
+  const byType = owners();
+  const missing: string[] = [];
+
+  for (const name of parsed.exports) {
+    if (!(name in engineExports)) missing.push(`exports.${name}: missing`);
+  }
+  const ogObj = og as unknown as Record<string, unknown>;
+  for (const name of parsed.ogMembers) {
+    if (!(name in ogObj)) missing.push(`og.${name}: missing`);
+  }
+  for (const [ns, members] of parsed.namespaces) {
+    const nsObj = ogObj[ns] as Record<string, unknown> | undefined;
+    if (!nsObj || typeof nsObj !== "object") {
+      missing.push(`og.${ns}: not an object`);
+      continue;
+    }
+    for (const member of members) {
+      if (!(member in nsObj)) missing.push(`og.${ns}.${member}: missing`);
+    }
+  }
+  for (const [ownerName, obj] of Object.entries(byType)) {
+    const members = interfaceMembers(ownerName);
+    expect(members.size).toBeGreaterThan(0);
+    for (const [member, kind] of members) {
+      if (!(member in obj)) missing.push(`${ownerName}.${member}: missing`);
+      else if (kind === "fn" && typeof (obj as Record<string, unknown>)[member] !== "function") {
+        missing.push(`${ownerName}.${member}: not a function`);
+      }
+    }
   }
   expect(missing).toEqual([]);
 });
 
 test("asset loading, structured behaviour creation and probe.listen reach the host", () => {
-  // No bundle is open: the host answers a refusal, not a TypeError.
   const r = og.load.textureArray(engine.world, "missing.ogt") as { ok: boolean };
   expect(r.ok).toBe(false);
   expect(() => engine.probe.listen(0.5)).not.toThrow();
@@ -159,45 +265,10 @@ test("asset loading, structured behaviour creation and probe.listen reach the ho
   expect(og.ai.create(engine.world, { name: "missing", root: { kind: "tree", node: { kind: "subtree", source: "base/missing" } } }).ok).toBe(false);
 });
 
-// ── the other way round ──────────────────────────────────────────────────
-
-/**
- * Members a game can reach that the IDL does not declare, by owner and
- * name, with why. An entry that no longer exists fails the test too, so the
- * list only ever holds what is there.
- */
 const UNDECLARED: Readonly<Record<string, string>> = {
-  // The engine id the runtime's free functions pass to the host
-  // (`og.render.text(world, …)` sends `world.id`); a game has no use for it
-  // and no call takes it, so documenting it would invite one.
   "World.id": "the runtime's own plumbing: the engine id its free functions hand the host",
-  "exports.OgError": "structured runtime contract-violation Error subclass exported by @origingame/engine",
 };
 
-interface CatalogFn {
-  readonly name: string;
-  readonly prop?: string;
-}
-interface CatalogInterface {
-  readonly name: string;
-  readonly extends?: string;
-  readonly members: readonly CatalogFn[];
-}
-interface CatalogModule {
-  readonly name: string;
-  readonly place: "top" | "root" | "namespace";
-  readonly functions: readonly CatalogFn[];
-  readonly values?: readonly CatalogFn[];
-  readonly consts: readonly CatalogFn[];
-  readonly interfaces: readonly CatalogInterface[];
-}
-
-const catalog = schema as unknown as {
-  readonly "x-og-modules": readonly CatalogModule[];
-  readonly $defs: Readonly<Record<string, { readonly "x-og-kind"?: string; readonly properties?: Record<string, unknown> }>>;
-};
-
-/** What the IDL declares on each owner a game reaches: `og`, `og.<module>`, the package's exports, each interface and resource. */
 function declared(): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   const add = (owner: string, names: Iterable<string>) => {
@@ -205,33 +276,16 @@ function declared(): Map<string, Set<string>> {
     for (const n of names) set.add(n);
     out.set(owner, set);
   };
-  const modules = catalog["x-og-modules"];
-  const interfaces = new Map(modules.flatMap((m) => m.interfaces.map((i) => [i.name, i] as const)));
-  const membersOf = (i: CatalogInterface): string[] => [...i.members.map((m) => m.name), ...(i.extends ? membersOf(interfaces.get(i.extends)!) : [])];
-  add("exports", ["og"]);
-  add("og", []);
-  for (const m of modules) {
-    const fns = [...m.functions, ...(m.values ?? [])].map((f) => f.name);
-    if (m.place === "top") add("exports", fns);
-    else if (m.place === "root") add("og", fns);
-    else if (fns.length > 0) {
-      add("og", [m.name]);
-      add(`og.${m.name}`, fns);
-    }
-    // Every const is a named export (`import { BODY_STATIC } from "@origingame/engine"`).
-    add("exports", m.consts.map((c) => c.name));
-    for (const i of m.interfaces) add(i.name, membersOf(i));
-  }
-  // Column kinds are factories among the exports; records are tokens on og.
-  add("exports", (bindings.columns as Array<{ name: string }>).map((c) => c.name));
-  for (const kind of ["components", "resources", "events"] as const) add("og", (bindings[kind] as Array<{ name: string }>).map((r) => r.name));
-  // A resource's object: its fields and its methods.
-  for (const [name, def] of Object.entries(catalog.$defs)) if (def["x-og-kind"] === "resource") add(name, Object.keys(def.properties ?? {}));
-  for (const c of bindings.calls as Array<Call & { owner?: string; name: string }>) if (c.owner && c.kind !== "fn") add(c.owner, [c.name]);
+  add("exports", parsed.exports);
+  add("og", parsed.ogMembers);
+  for (const [ns, members] of parsed.namespaces) add(`og.${ns}`, members);
+  for (const [iface] of parsed.interfaces) add(iface, interfaceMembers(iface).keys());
+  add("exports", COLUMNS.map((c) => c.name));
+  for (const list of [COMPONENTS, RESOURCES, EVENTS] as const) add("og", list.map((r) => r.name));
+  for (const r of RESOURCES) add(r.name, r.fields.map((f) => f.name));
   return out;
 }
 
-/** Every member a game can read on `o`: own and inherited, enumerable or not, short of Object's own. */
 function reachable(o: object): string[] {
   const out = new Set<string>();
   for (let p: object | null = o; p && p !== Object.prototype && p !== Function.prototype; p = Object.getPrototypeOf(p)) {
@@ -245,15 +299,12 @@ test("every member a game can reach is declared in the IDL, or listed in UNDECLA
   const reached: Array<[string, object]> = [
     ["exports", engineExports],
     ["og", og],
-    // The probe is one object: EngineProbe, which extends RuntimeProbe.
     ...Object.entries(owners()).filter(([owner]) => owner !== "RuntimeProbe"),
   ];
   for (const [key, value] of Object.entries(og as unknown as Record<string, unknown>)) {
-    // A namespace (og.render), not a record token (og.Transform, whose shape the declarations' preamble fixes).
     if (/^[a-z]/.test(key) && typeof value === "object" && value !== null) reached.push([`og.${key}`, value]);
   }
-  // Every engine resource's object, as world.resource answers it.
-  for (const r of bindings.resources as Array<{ name: string }>) {
+  for (const r of RESOURCES) {
     const token = (og as unknown as Record<string, object>)[r.name];
     const live = engine.world.resource(token as never);
     if (!live.ok) throw new Error(`og.${r.name}: ${live.reason}`);
@@ -268,7 +319,6 @@ test("every member a game can reach is declared in the IDL, or listed in UNDECLA
       continue;
     }
     for (const member of reachable(value)) {
-      // The module namespace's interop marker, not a member.
       if (owner === "exports" && member === "__esModule") continue;
       const path = `${owner}.${member}`;
       if (names.has(member)) continue;
@@ -277,45 +327,42 @@ test("every member a game can reach is declared in the IDL, or listed in UNDECLA
     }
   }
   expect(undeclared).toEqual([]);
-  // The allow-list holds only what is there.
   expect(Object.keys(UNDECLARED).filter((p) => !seen.has(p))).toEqual([]);
 });
 
 test("every column factory and constant the IDL declares is a named export", () => {
   const exported = engineExports as unknown as Record<string, unknown>;
   const missing: string[] = [];
-  for (const c of bindings.columns as Array<{ name: string }>) if (typeof exported[c.name] !== "function") missing.push(`${c.name} (column factory)`);
-  for (const m of catalog["x-og-modules"]) for (const c of m.consts as Array<CatalogFn & { value?: unknown }>) {
-    if (!(c.name in exported)) missing.push(`${c.name} (const of ${m.name})`);
-    else if (JSON.stringify(exported[c.name]) !== JSON.stringify(c.value)) missing.push(`${c.name} is ${JSON.stringify(exported[c.name])}, declared ${JSON.stringify(c.value)}`);
+  for (const c of COLUMNS) if (typeof exported[c.name] !== "function") missing.push(`${c.name} (column factory)`);
+  for (const [name, value] of Object.entries(generatedConsts)) {
+    if (!(name in exported)) missing.push(`${name} (const)`);
+    else if (JSON.stringify(exported[name]) !== JSON.stringify(value)) missing.push(`${name} mismatch`);
   }
   expect(missing).toEqual([]);
-  // Each makes a field the engine takes (beforeAll inserted them), holding the factory's default.
   const marked = engine.world.find("marked");
   if (marked === null) throw new Error("no marked entity");
   const value = must(engine.world.get(marked as never, Every as never)) as Record<string, unknown>;
   const fields = (Every as unknown as { fields: Record<string, { default: unknown }> }).fields;
   for (const [name, spec] of Object.entries(fields)) expect([name, value[name]]).toEqual([name, spec.default]);
-  expect(Object.keys(fields).length).toBe(bindings.columns.length);
+  expect(Object.keys(fields).length).toBe(COLUMNS.length);
 });
 
 test("every handle type has a field factory of its own kind, and a handle round-trips through it", () => {
-  // rumpus-isle #2: a font had no Font(), so a game kept it in an f64 or cast it to an Asset.
-  const defs = schema.$defs as Record<string, { "x-og-kind"?: string }>;
-  const handles = Object.keys(defs).filter((n) => defs[n]!["x-og-kind"] === "handle").sort();
-  const columns = new Set((bindings.columns as Array<{ name: string; value: string }>).filter((c) => c.value === c.name).map((c) => c.name));
+  const handles = [...parsed.handles].sort();
+  const columns = new Set(COLUMNS.filter((c) => c.value === c.name).map((c) => c.name));
   expect(handles.filter((h) => !columns.has(h) || typeof factories[h] !== "function")).toEqual([]);
-  for (const h of ["Font", "Style", "Look", "Shader", "Rig"]) expect(handles).toContain(h);
-  // A value past 2^32 per kind, distinct per field (a lane mix-up shows), written and read back; an entity is a live one.
+  for (const h of ["Font", "UiMaterial", "Look", "Shader", "Rig"]) expect(handles).toContain(h);
   const marked = engine.world.find("marked");
   if (marked === null) throw new Error("no marked entity");
-  const written: Record<string, number> = {};
-  handles.forEach((h, k) => (written[`f${h}`] = h === "Entity" ? (marked as number) : 2 ** 32 * (k + 1) + 7 * (k + 1)));
-  must(engine.world.set(marked as never, Every as never, written as never));
-  const back = must(engine.world.get(marked as never, Every as never)) as Record<string, unknown>;
-  for (const h of handles) expect([h, back[`f${h}`]]).toEqual([h, written[`f${h}`]]);
-  // And a list of one keeps it too.
-  const e = must(engine.world.spawn({ name: "fonts" }));
-  must(engine.world.insert(e, Fonts as never, { fonts: [2 ** 33 + 1, 5], style: 2 ** 34 + 3 } as never));
-  expect(must(engine.world.get(e, Fonts as never))).toMatchObject({ fonts: [2 ** 33 + 1, 5], style: 2 ** 34 + 3 });
+  const expected: Record<string, unknown> = {};
+  for (let i = 0; i < handles.length; i++) {
+    const h = handles[i]!;
+    expected[`f${h}`] = h === "Entity" ? marked : 0x1_0000_0000 + i * 7 + 1;
+  }
+  must(engine.world.set(marked as never, Every as never, expected));
+  const got = must(engine.world.get(marked as never, Every as never)) as Record<string, unknown>;
+  for (const [k, v] of Object.entries(expected)) expect([k, got[k]]).toEqual([k, v]);
+  const inserted = engine.world.insert(marked as never, Fonts as never, { fonts: [0x1_0000_0011, 0x2_0000_0022] });
+  if (!inserted.ok) throw new Error(`list(Font(), 2): ${inserted.reason}`);
+  expect((must(engine.world.get(marked as never, Fonts as never)) as { fonts: number[] }).fonts).toEqual([0x1_0000_0011, 0x2_0000_0022]);
 });

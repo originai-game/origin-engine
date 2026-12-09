@@ -47,7 +47,6 @@ pub(super) fn poll(assets: &mut Assets, root: usize) {
                 assets.entries[i].status = Status::Failed(e);
                 assets.entries[i].payload = Payload::None;
             } else {
-                crate::world::needs::bundle(bundle);
                 assets.entries[i].status = Status::Ready;
             }
             continue;

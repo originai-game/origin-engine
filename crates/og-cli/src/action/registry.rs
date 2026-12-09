@@ -383,8 +383,6 @@ static EXPORT_SFX_ACTION: TypedAction<sfx::ExportSfxAction> =
     TypedAction::new(sfx::ExportSfxAction);
 static UPGRADE_ACTION: TypedAction<upgrade::UpgradeAction> =
     TypedAction::new(upgrade::UpgradeAction);
-static MIGRATE_THREE_ACTION: TypedAction<migrate::MigrateThreeAction> =
-    TypedAction::new(migrate::MigrateThreeAction);
 static CACHE_GC_ACTION: TypedAction<cache::CacheGcAction> = TypedAction::new(cache::CacheGcAction);
 static DEV_ACTION: TypedAction<dev::DevAction> = TypedAction::new(dev::DevAction);
 static UI_ACTION: TypedAction<ui::UiAction> = TypedAction::new(ui::UiAction);
@@ -473,7 +471,6 @@ pub fn all_actions() -> Vec<&'static dyn ErasedAction> {
         &EXPORT_MODEL_ACTION,
         &EXPORT_SFX_ACTION,
         &UPGRADE_ACTION,
-        &MIGRATE_THREE_ACTION,
         &CACHE_GC_ACTION,
         &DEV_ACTION,
         &UI_ACTION,

@@ -53,10 +53,8 @@
 import { ENGINE_BUILD } from "../build-identity.ts";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { referencedCapabilities } from "./modules.ts";
 import { readProject, readStringTableIndex } from "./project.ts";
 import { CAPABILITY_NAMES, type CapabilityName, type CapabilitySpec } from "../web/capabilities.ts";
-import bindingsJson from "../../types/bindings.json" with { type: "json" };
 import { fileURLToPath } from "node:url";
 import { bundleGame, ENGINE_ROOT } from "./build.ts";
 import { decodeBundleManifest, MANIFEST_FILE, type BundleManifest } from "../bundle-manifest.ts";
@@ -430,9 +428,11 @@ export async function webBuild(project: string, entry: string, out: string, publ
   if (lanes) {
     for (const f of LANES_FILES) cpSync(join(engineDir, f), join(out, f), { recursive: true });
   }
-  // Explicit async WASM capability sidecars (`capabilities/og-cap-*.wasm`):
+  // Explicit async WASM capability sidecar (`og-cap-av1.wasm`):
   // served from the engine version's CDN directory, or copied locally beside the page.
-  const referenced = publish ? referencedCapabilities(project, bindingsJson as never, reachedGameFiles) : [];
+  const referenced: CapabilityName[] = publish && (reachedGameFiles ?? []).some((f) => {
+    try { return /\bog\.video\b|\bVideoPlayer\b/.test(readFileSync(f, "utf8")); } catch { return false; }
+  }) ? ["av1"] : [];
   const capabilitiesSpec = ((): CapabilitySpec | null => {
     const capDir = join(engineDir, "capabilities");
     if (!publish || !existsSync(capDir)) return null;

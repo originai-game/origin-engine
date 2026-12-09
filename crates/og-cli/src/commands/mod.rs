@@ -28,7 +28,6 @@ pub(super) mod gen_preview;
 pub(super) mod i18n;
 pub(super) mod materials;
 pub(super) mod mcp;
-pub(super) mod migrate;
 pub(super) mod model;
 pub(super) mod prefab;
 pub(super) mod probe;

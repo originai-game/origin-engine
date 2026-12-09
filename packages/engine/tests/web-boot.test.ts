@@ -67,16 +67,11 @@ describe("Track 3A: zero regex wasm-split and zero sync XHR invariants", () => {
 });
 
 describe("Track 3A: manifest.json v2 wasm schema", () => {
-  test("parses valid manifest.json v2 wasm section with all 6 capabilities", () => {
+  test("parses valid manifest.json v2 wasm section with canonical capabilities", () => {
     const parsed = parseWasmManifest({
       core: "og-core.abcdef012345.wasm",
       lanesCore: "og-core-lanes.012345abcdef.wasm",
       capabilities: {
-        physics3d: "og-cap-physics3d.111111111111.wasm",
-        nav: "og-cap-nav.222222222222.wasm",
-        procgen: "og-cap-procgen.333333333333.wasm",
-        story: "og-cap-story.444444444444.wasm",
-        motion: "og-cap-motion.555555555555.wasm",
         av1: "og-cap-av1.666666666666.wasm",
       },
     });

@@ -155,7 +155,7 @@ function install(step: Step, work: string): string {
   if (build.version !== VERSION || build.target !== PLATFORM || build.triple !== TRIPLE) step.fail(`origin-engine.json's build record: ${JSON.stringify(build)}`);
   if (!/^[0-9a-f]{40}$/.test(build.revision)) step.fail(`build record names no full revision: ${JSON.stringify(build)}`);
   if (sha256(join(dist, "bin", windows ? "og.exe" : "og")) !== build.og) step.fail("bin/og is not the build record's og");
-  for (const f of ["overlay/og-project.json", "overlay/project.ts", "create/template/og-project.json", "create/template/project.ts", "create/bin/create.ts", "engine/dist/web-publish/origin-engine_bg.wasm", "engine/dist/web-publish/origin-engine-lanes_bg.wasm", "engine/shell", "engine/types/index.d.ts", "engine/schema/api.schema.json", `engine/native/origin-engine.${PLATFORM}.node`]) {
+  for (const f of ["overlay/og-project.json", "overlay/project.ts", "create/template/og-project.json", "create/template/project.ts", "create/bin/create.ts", "engine/dist/web-publish/origin-engine_bg.wasm", "engine/dist/web-publish/origin-engine-lanes_bg.wasm", "engine/shell", "engine/types/index.d.ts", `engine/native/origin-engine.${PLATFORM}.node`]) {
     if (!existsSync(join(dist, f))) step.fail(`the dist has no ${f}`);
   }
   const list = run(step, [...ogCmd, "engine", "list"], work);

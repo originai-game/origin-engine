@@ -1,5 +1,5 @@
 {
-  "about": "The engine's default pack, generated from packages/design/tokens/*.css by crates/og-ui/scripts/gen-pack.sh; never edit it by hand. Theme names are the tokens' without their prefix: --color-fg-muted is the colour fg-muted, --radius-card the radius card, --font-scale-body-size the font size body.",
+  "about": "The engine's default pack, generated from crates/og-ui/tokens/*.css by crates/og-ui/scripts/gen-pack.sh; never edit it by hand. Theme names are the tokens' without their prefix: --color-fg-muted is the colour fg-muted, --radius-card the radius card, --font-scale-body-size the font size body.",
   "contrast": {
     "colors": {
       "border": "#7c7c8a",

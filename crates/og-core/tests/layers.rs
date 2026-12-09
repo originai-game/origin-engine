@@ -84,9 +84,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "og-author",
             "og-build-id",
             "og-cli",
-            "og-conform",
             "og-cook",
-            "og-jsx-wasm",
             "og-repro-rustc",
         ],
     ),
@@ -98,7 +96,6 @@ const LAYERS: &[(&str, &[&str])] = &[
             "og-host-web",
             "og-tests",
             "og-tests-web",
-            "og-ui-preview",
         ],
     ),
 ];
@@ -107,8 +104,6 @@ const LAYERS: &[(&str, &[&str])] = &[
 /// a domain of its own.
 const DOMAINS: &[&[&str]] = &[
     &["og-text", "og-ui"],
-    // The renderer draws through the device layer and the UI's paint pass,
-    // which a page draws without it (og-ui-preview).
     &["og-gpu", "og-render", "og-ui-paint"],
     &["og-video", "og-video-wasm"],
 ];

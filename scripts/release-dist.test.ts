@@ -34,32 +34,27 @@ describe("vfx archives", () => {
     mkdirSync(join(engine, "dist/av1"), { recursive: true });
     const coreBytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
     const lanesBytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 1]);
-    const physBytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 2]);
     const av1Bytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 3]);
     const coreHash = createHash("sha256").update(coreBytes).digest("hex");
     const lanesHash = createHash("sha256").update(lanesBytes).digest("hex");
-    const physHash = createHash("sha256").update(physBytes).digest("hex");
     const av1Hash = createHash("sha256").update(av1Bytes).digest("hex");
     writeFileSync(join(engine, "dist/web-publish/origin-engine_bg.wasm"), coreBytes);
     writeFileSync(join(engine, "dist/web-publish/origin-engine-lanes_bg.wasm"), lanesBytes);
-    writeFileSync(join(engine, "dist/web-publish/capabilities/og-cap-physics3d.wasm"), physBytes);
     writeFileSync(join(engine, "dist/av1/og-cap-av1.wasm"), av1Bytes);
     const wasmPack = writeWasmCapabilities(engine, dir, "0.2.3");
     expect(wasmPack.wasm).toEqual({
       core: `og-core.${coreHash.slice(0, 12)}.wasm`,
       lanesCore: `og-core-lanes.${lanesHash.slice(0, 12)}.wasm`,
       capabilities: {
-        physics3d: `og-cap-physics3d.${physHash.slice(0, 12)}.wasm`,
         av1: `og-cap-av1.${av1Hash.slice(0, 12)}.wasm`,
       },
     });
     expect(wasmPack.files).toEqual([
       `wasm/og-cap-av1.${av1Hash.slice(0, 12)}.wasm`,
-      `wasm/og-cap-physics3d.${physHash.slice(0, 12)}.wasm`,
       `wasm/og-core-lanes.${lanesHash.slice(0, 12)}.wasm`,
       `wasm/og-core.${coreHash.slice(0, 12)}.wasm`,
     ]);
-    expect(JSON.parse(readFileSync(join(engine, "dist/web-publish/capabilities/capabilities.json"), "utf8")).physics3d.base).toBe("https://origingame.ai/downloads/engine/0.2.3/wasm/");
+    expect(JSON.parse(readFileSync(join(engine, "dist/web-publish/capabilities/capabilities.json"), "utf8")).av1.base).toBe("https://origingame.ai/downloads/engine/0.2.3/wasm/");
     const drawn = drawLooks(dir, "0.2.3", "0".repeat(40));
     const defaultPreview = join(dir, "previews/realistic-default.webp");
     rmSync(defaultPreview);
@@ -91,7 +86,7 @@ describe("vfx archives", () => {
     expect(sums).not.toContain(symbols);
     expect(sums).toContain(`${vfx["spark-pack"]!.sha256}  vfx/spark-pack.tar.gz\n`);
     expect(sums).toContain(`${coreHash}  wasm/og-core.${coreHash.slice(0, 12)}.wasm\n`);
-    expect(sums).toContain(`${physHash}  wasm/og-cap-physics3d.${physHash.slice(0, 12)}.wasm\n`);
+    expect(sums).toContain(`${av1Hash}  wasm/og-cap-av1.${av1Hash.slice(0, 12)}.wasm\n`);
     expect(sums).toContain("  manifest.json\n");
     expect(sums).toContain(`${manifest.looks.catalogue.sha256}  looks/catalogue.json\n`);
     expect(sums).toContain(`${sha("pix")}  previews/pixel.webp\n`);

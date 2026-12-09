@@ -497,10 +497,6 @@ pub(crate) fn assemble(
             }
         }
     }
-    // The engine wasm modules holding the records the game names, asked of
-    // the host now so they are in place before its first tick rather than
-    // loaded at their first call (presentation only, as world::needs).
-    crate::world::needs::fetch(&split_modules(&ours, profile));
     let mut systems = Vec::new();
     // The late phase's systems, scheduled after og.physics by mount_back.
     let mut late = Vec::new();
@@ -763,26 +759,6 @@ pub(crate) fn assemble(
         feel,
         feel_records,
     })
-}
-
-/// The split engine modules whose code runs once a world holds records
-/// `names` (the IDL's `split`, og_api's `RECORDS`); `physics` brings the
-/// simulation of `profile`, `physics2d` or `physics3d`, as the cook's
-/// `modules` lines do.
-fn split_modules(names: &BTreeSet<String>, profile: u32) -> Vec<String> {
-    let mut out: BTreeSet<&'static str> = og_api::host::RECORDS
-        .iter()
-        .filter(|d| names.contains(d.schema))
-        .flat_map(|d| d.split.iter().copied())
-        .collect();
-    if out.contains("physics") {
-        out.insert(if profile == og_physics::PROFILE_2D {
-            "physics2d"
-        } else {
-            "physics3d"
-        });
-    }
-    out.into_iter().map(String::from).collect()
 }
 
 /// Every record name game `g` declares it uses: its resources and what its

@@ -13,7 +13,7 @@
 //! report gives the seam before and after against the step between
 //! neighbours inside, the size and the texels per metre.
 
-use og_conform::materials::maps;
+use crate::cook::conform_core::materials::maps;
 
 #[cfg(test)]
 mod tests;

@@ -1,7 +1,38 @@
-//! The IDL's type schema (`og_idl::type_schema`, as
-//! `packages/engine/schema/api.schema.json`) for `source_schemas::desc`,
-//! read from `crates/og-api/api/` at build time so it is always the IDL's
-//! own, without a second `og api gen` pass.
+//! Minimal IDL type schema subset (`og_idl::author_type_schema`) for
+//! `source_schemas::desc`, read from `crates/og-api/api/` at build time.
+
+const ROOTS: &[&str] = &[
+    "TerrainDesc",
+    "BufferGeometryDesc",
+    "BoxGeometryDesc",
+    "PlaneGeometryDesc",
+    "SphereGeometryDesc",
+    "CylinderGeometryDesc",
+    "ConeGeometryDesc",
+    "CapsuleGeometryDesc",
+    "TorusGeometryDesc",
+    "RingGeometryDesc",
+    "CircleGeometryDesc",
+    "TubeGeometryDesc",
+    "ShapeGeometryDesc",
+    "ExtrudeGeometryDesc",
+    "LatheGeometryDesc",
+    "PolyhedronGeometryDesc",
+    "RockGeometryDesc",
+    "SolidGeometryDesc",
+    "SweepGeometryDesc",
+    "CsgGeometryDesc",
+    "MergeGeometriesDesc",
+    "PlaceBand",
+    "PlaceExclusion",
+    "PlaceLayer",
+    "CurveDesc",
+    "MirrorAxis",
+    "SplineAlongDesc",
+    "BuildingDesc",
+    "CorridorSection",
+    "PlaceEdit",
+];
 
 fn main() {
     let idl = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../og-api/api");
@@ -9,5 +40,6 @@ fn main() {
     let api = og_idl::read(&idl).unwrap_or_else(|e| panic!("the IDL: {e}"));
     let out =
         std::path::Path::new(&std::env::var("OUT_DIR").expect("OUT_DIR")).join("api.schema.json");
-    std::fs::write(out, og_idl::type_schema(&api)).expect("write the IDL type schema");
+    std::fs::write(out, og_idl::author_type_schema(&api, ROOTS))
+        .expect("write the IDL author type schema");
 }

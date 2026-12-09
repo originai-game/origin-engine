@@ -12,7 +12,7 @@
 // <dir> (dist/release/<v>/) holds the npm-shaped tarballs packages/engine's
 // pack.sh writes: origingame-engine-<v>.tgz, origingame-engine-<platform>-<v>.tgz
 // (linux-x64 from the orb, darwin-arm64 from its Mac satellite, win32-x64 from
-// studio-win), origingame-create-game-<v>.tgz and origingame-design-<v>.tgz.
+// studio-win) and origingame-create-game-<v>.tgz.
 // Private staging carries these intermediates and each host's pack record;
 // only assembled archives reach the public channel. `--registry` first downloads
 // versions previously published to npm, each checked against its
@@ -34,7 +34,6 @@
 //   bin/og, bin/og.exe   the og tool
 //   engine/              @origingame/engine as packed, with native/origin-engine.<platform>.node
 //   create/              @origingame/create-game as packed (`og create` runs its bin/create.ts, which reads engine/knowledge's brief.ts)
-//   design/              @origingame/design as packed (when <dir> has it; npm never had it)
 //   node_modules/@tsrs/<tsrs platform>/   the type checker og check and og api gen find beside the engine
 //
 // Beside the target archives, one archive per downloadable effect pack:
@@ -218,7 +217,7 @@ export function deduplicateAssets(root: string): number {
       }
     }
   };
-  for (const directory of ["engine/fonts", "engine/styles"]) walk(join(root, directory));
+  for (const directory of ["engine/fonts", "engine/styles", "create/template", "engine/knowledge/scaffold", "overlay", "files"]) walk(join(root, directory));
   return saved;
 }
 
@@ -340,7 +339,6 @@ async function assemble(o: { dir: string; work: string; version: string; revisio
   mkdirSync(join(root, "bin"), { recursive: true });
   copyTree(join(o.common, "engine"), join(root, "engine"));
   copyTree(join(o.common, "create"), join(root, "create"));
-  if (existsSync(join(o.common, "design"))) copyTree(join(o.common, "design"), join(root, "design"));
   copyTree(join(o.common, "overlay"), join(root, "overlay"));
   copyTree(join(o.common, "files"), join(root, "files"));
 
@@ -722,7 +720,6 @@ async function main() {
     const engineJson = JSON.parse(readFileSync(join(common, "engine/package.json"), "utf8")) as { version: string; optionalDependencies?: Record<string, string> };
     if (engineJson.version !== version) die(`${tgz("engine")} is version ${engineJson.version}`);
     unpackTgz(tgz("create-game"), join(common, "create"));
-    if (existsSync(tgz("design"))) unpackTgz(tgz("design"), join(common, "design"));
     await writeOverlay(join(common, "engine"), join(common, "overlay"));
     const distribution = JSON.parse(readFileSync(join(common, "overlay/distribution.json"), "utf8")) as { files: { path: string; sha256?: string }[] };
     for (const f of distribution.files) {

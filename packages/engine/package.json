@@ -44,7 +44,6 @@
       "default": "./src/server-client.ts"
     },
     "./sourcemap": "./src/sourcemap.ts",
-    "./jsx": "./src/jsx.ts",
     "./ui": {
       "og-source": "./src/ui/index.ts",
       "types": "./types/ui.d.ts",
@@ -61,13 +60,10 @@
       "default": "./src/ui/rt.ts"
     },
     "./ui/hot": "./src/ui/hot.ts",
-    "./ui/preview": "./src/ui/preview.ts",
     "./ui/workbench": {
       "types": "./types/ui/workbench.d.ts",
       "default": "./src/ui/workbench.ts"
     },
-    "./bindings.json": "./types/bindings.json",
-    "./schema.json": "./schema/api.schema.json",
     "./playtest": "./src/playtest.ts",
     "./bun-test": {
       "types": "./vendor/bun-types/test.d.ts"
@@ -79,7 +75,6 @@
   },
   "files": [
     "types",
-    "schema",
     "src",
     "src/build-identity.ts",
     "shell",
@@ -87,14 +82,10 @@
     "dist/web",
     "dist/web-publish",
     "dist/av1",
-    "dist/jsx",
-    "dist/ui-preview",
     "dist/build-facts.json",
     "vendor",
     "knowledge",
     "styles",
-    "themes",
-    "layouts",
     "fonts",
     "extensions",
     "!extensions/*/preview",

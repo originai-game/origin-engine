@@ -176,12 +176,8 @@ pub fn generate_core(api: &Api) -> Vec<Generated> {
             contents: r#gen::ts::internal_dts(&ix),
         },
         Generated {
-            path: "packages/engine/types/bindings.json".to_string(),
-            contents: r#gen::tables::bindings(&ix),
-        },
-        Generated {
-            path: "packages/engine/schema/api.schema.json".to_string(),
-            contents: r#gen::tables::schema(&ix),
+            path: "packages/engine/src/generated/bindings.ts".to_string(),
+            contents: r#gen::tables::bindings_ts(&ix),
         },
         Generated {
             path: "packages/engine/src/generated/abi.ts".to_string(),
@@ -246,11 +242,10 @@ pub fn generate_core(api: &Api) -> Vec<Generated> {
     ]
 }
 
-/// The JSON Schema (2020-12) of every IDL data type under `$defs`, the text
-/// of `packages/engine/schema/api.schema.json`. og-cook's build reads it so
-/// an author input can take an IDL desc as its one schema.
-pub fn type_schema(api: &Api) -> String {
-    r#gen::tables::schema(&Index::new(api))
+/// Minimal JSON Schema `$defs` containing only the transitive closure of `roots`.
+/// `og-author`'s build script writes this subset for `source_schemas::desc`.
+pub fn author_type_schema(api: &Api, roots: &[&str]) -> String {
+    r#gen::tables::author_schema(&Index::new(api), roots)
 }
 
 /// Where the single-file API index is generated relative to the repository root.

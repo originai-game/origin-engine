@@ -16,11 +16,10 @@ if [ "${OG_GEN_API_FORCE:-0}" != 1 ]; then
     const root = process.argv[1];
     const outputs = [
       "packages/engine/types/index.d.ts",
-      "packages/engine/types/bindings.json",
+      "packages/engine/src/generated/bindings.ts",
       "packages/engine/types/ui.d.ts",
       "packages/engine/types/ui/workbench.d.ts",
       "packages/engine/types/author-inputs.d.ts",
-      "packages/engine/schema/api.schema.json",
       "crates/og-api/src/generated.rs",
     ];
     if (outputs.some((p) => !existsSync(join(root, p)))) process.exit(1);

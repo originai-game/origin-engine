@@ -53,6 +53,7 @@ pub use og_author::{
     source_types,
 };
 pub mod conform;
+pub mod conform_core;
 pub mod flow;
 pub mod materials;
 pub use conform::{ConformAction, ConformEntry};
@@ -457,14 +458,6 @@ pub fn cook_project_with_texture_cache(
     if options.entry_only {
         stage::reachable_sources(&mut sources, &content, &project.source, &options.code)?;
     }
-    let boot = project
-        .boot
-        .as_ref()
-        .map(|id| content.outputs[id].asset.clone());
-    let flow = project
-        .flow
-        .as_ref()
-        .map(|id| content.outputs[id].asset.clone());
     let delivery =
         pipeline::delivery::Delivery::new(&project.source, &content, options.pack.as_deref())?;
     laps.lap("author");
@@ -556,8 +549,6 @@ pub fn cook_project_with_texture_cache(
         schema_hash,
         story_functions_stamp: &project.story_functions_stamp,
         profile: project.profile,
-        boot: boot.as_deref(),
-        flow: flow.as_deref(),
         provided: &project.provided,
         texture_cache,
         project_key: project_key.as_deref(),

@@ -3496,17 +3496,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "og-conform"
-version = "0.1.1"
-dependencies = [
- "glam 0.34.1",
- "image",
- "og-core",
- "og-render-data",
- "serde",
-]
-
-[[package]]
 name = "og-cook"
 version = "0.1.1"
 dependencies = [
@@ -3532,7 +3521,6 @@ dependencies = [
  "og-bake",
  "og-blob",
  "og-bundle",
- "og-conform",
  "og-core",
  "og-draw",
  "og-generation",
@@ -3780,15 +3768,6 @@ dependencies = [
  "og-shape",
  "og-shape-tools",
  "serde_json",
-]
-
-[[package]]
-name = "og-jsx-wasm"
-version = "0.1.1"
-dependencies = [
- "nsh-jsx",
- "og-api",
- "wasm-bindgen",
 ]
 
 [[package]]
@@ -4164,27 +4143,6 @@ dependencies = [
  "og-draw",
  "og-gpu",
  "og-render-data",
- "wgpu",
-]
-
-[[package]]
-name = "og-ui-preview"
-version = "0.1.1"
-dependencies = [
- "log",
- "og-api",
- "og-bundle",
- "og-draw",
- "og-gpu",
- "og-i18n",
- "og-render-data",
- "og-text",
- "og-ui",
- "og-ui-model",
- "og-ui-paint",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
  "wgpu",
 ]
 

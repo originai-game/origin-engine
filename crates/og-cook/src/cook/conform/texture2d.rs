@@ -26,13 +26,13 @@
 //! into the same cells or into blocks of whole tiles.
 
 mod art_layout;
-use og_conform::texture2d::cleanedge;
-pub(in crate::cook) use og_conform::texture2d::colour;
-use og_conform::texture2d::outline;
-pub(in crate::cook) use og_conform::texture2d::paint;
-pub use og_conform::texture2d::palette;
-use og_conform::texture2d::resample;
-use og_conform::texture2d::{Rect, Rgba};
+use crate::cook::conform_core::texture2d::cleanedge;
+pub(in crate::cook) use crate::cook::conform_core::texture2d::colour;
+use crate::cook::conform_core::texture2d::outline;
+pub(in crate::cook) use crate::cook::conform_core::texture2d::paint;
+pub use crate::cook::conform_core::texture2d::palette;
+use crate::cook::conform_core::texture2d::resample;
+use crate::cook::conform_core::texture2d::{Rect, Rgba};
 
 mod process;
 

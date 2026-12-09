@@ -119,9 +119,7 @@ fn dump(engine_id: u32, world: &World) -> Result<Value, String> {
                 "playing": t.playing,
                 "preroll": t.preroll,
                 "scenes": scenes,
-                "modules": node
-                    .map(|n| crate::world::needs::of(&eng, &n.segment, None))
-                    .unwrap_or_default(),
+                "modules": Vec::<String>::new(),
             }));
         }
         out.push(json!({

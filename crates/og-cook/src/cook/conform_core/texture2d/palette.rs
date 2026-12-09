@@ -62,7 +62,7 @@ impl Dither {
 }
 
 /// The engine's void-and-cluster tile (og-render's `blue_noise.rs`).
-static BLUE_NOISE: &[u8; 4096] = include_bytes!("../../../og-render/data/blue-noise-64.r8");
+static BLUE_NOISE: &[u8; 4096] = include_bytes!("../../../../../og-render/data/blue-noise-64.r8");
 
 /// The ordered threshold of an n x n Bayer matrix, as stylise.wgsl's `bayer`.
 pub fn bayer(x: u32, y: u32, n: u32) -> f64 {

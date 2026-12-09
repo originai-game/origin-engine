@@ -31,7 +31,7 @@ impl Rgba {
         }
     }
 
-    pub fn from_image(img: &crate::Image) -> Rgba {
+    pub fn from_image(img: &super::Image) -> Rgba {
         Rgba {
             w: img.width,
             h: img.height,

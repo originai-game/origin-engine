@@ -93,7 +93,7 @@ use glam::Vec3;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod atlas;
-use og_conform::mesh::flat;
+use crate::cook::conform_core::mesh::flat;
 mod geometry;
 
 pub(in crate::cook) use atlas::repack;

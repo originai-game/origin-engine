@@ -91,17 +91,17 @@ require_wasm() {
 # The crates that compile only for wasm32 type-checked there on one unified
 # wasm-test profile (sharing a single wasm32 target graph with wasm-build).
 step_wasm_check() {
-  skip_unchanged wasm-check "wasm-check" "$(bun scripts/gate/inputs.ts crates og-tests-web og-host-web og-render og-jsx-wasm og-ui-preview)" && return $SKIP
+  skip_unchanged wasm-check "wasm-check" "$(bun scripts/gate/inputs.ts crates og-tests-web og-host-web og-render)" && return $SKIP
   local profile="${OG_WASM_PROFILE:-$WASM_PROFILE_DEFAULT}" build_env
   build_env="$(bun "$OG_ROOT/scripts/build-env.ts" wasm)" || return 1
   eval "$build_env"
   case " ${OG_GATE_STEPS:-} " in
     *' wasm-build '*)
-      og_say "wasm check: og-tests-web + og-jsx-wasm + og-ui-preview ($WASM_TRIPLE, profile $profile; og-render checked by wasm-build)"
-      cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p og-tests-web -p og-jsx-wasm -p og-ui-preview --lib || return 1 ;;
+      og_say "wasm check: og-tests-web ($WASM_TRIPLE, profile $profile; og-render checked by wasm-build)"
+      cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p og-tests-web --lib || return 1 ;;
     *)
-      og_say "wasm check: og-render + og-tests-web + og-jsx-wasm + og-ui-preview ($WASM_TRIPLE, profile $profile)"
-      cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p og-render -p og-tests-web -p og-jsx-wasm -p og-ui-preview --lib || return 1 ;;
+      og_say "wasm check: og-render + og-tests-web ($WASM_TRIPLE, profile $profile)"
+      cargo check --locked --profile "$profile" --target "$WASM_TRIPLE" -p og-render -p og-tests-web --lib || return 1 ;;
   esac
   if rustup target list --installed 2>/dev/null | grep -qx wasm32-wasip1; then
     og_say "wasm check: og-video-wasm (wasm32-wasip1, profile $profile)"
@@ -342,7 +342,7 @@ step_single_source() {
 }
 
 step_engine_typecheck() {
-  if [ "${FORCE_ALL:-0}" != 1 ] && og_unchanged engine-typecheck packages/engine packages/create packages/knowledge packages/launcher packages/design templates; then
+  if [ "${FORCE_ALL:-0}" != 1 ] && og_unchanged engine-typecheck packages/engine packages/create packages/knowledge packages/launcher templates; then
     SKIP_NOTE="unchanged TypeScript inputs"
     echo "SKIPPED engine-typecheck: $SKIP_NOTE"
     return $SKIP
@@ -372,18 +372,6 @@ check_bindgen_lock() {
   lock="$(og_lock_version wasm-bindgen)" || return 1
   have="$(wasm-bindgen --version | awk '{print $2}')"
   [ "$lock" = "$have" ] || { og_err "wasm-bindgen $have does not match Cargo.lock $lock; run scripts/install-tools.sh"; return 1; }
-}
-
-# The Binaryen version install-tools.sh pins, for wasm-split and wasm-opt.
-check_binaryen() {
-  local version="${BINARYEN_VERSION:-$(sed -n 's/^BINARYEN_VERSION="${BINARYEN_VERSION:-\([0-9]*\)}"$/\1/p' scripts/install-tools.sh)}"
-  local tool
-  for tool in "$@"; do
-    [ "$("$tool" --version | awk '{print $3}')" = "$version" ] || {
-      og_err "$tool must match Binaryen $version; run scripts/install-tools.sh"
-      return 1
-    }
-  done
 }
 
 step_preflight() {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerates crates/og-ui/default/pack.json, the engine's default
-# style pack, from the design language's tokens (packages/design/tokens/*.css):
+# style pack, from the design language's tokens (crates/og-ui/tokens/*.css):
 #
 #   crates/og-ui/scripts/gen-pack.sh
 #

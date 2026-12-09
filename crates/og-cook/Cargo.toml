@@ -13,7 +13,7 @@ default = ["cook", "basis", "transcode"]
 # og-render (og-bundle's `transcode`).
 transcode = ["og-bundle/transcode"]
 # The cook itself (native only): importers, encoders, the incremental manifest.
-cook = ["og-bundle/source", "og-bundle/basis", "dep:og-author", "dep:og-conform", "dep:basis-universal", "dep:og-net", "og-core/source", "og-anim/source", "og-render-data/bake", "dep:og-generation", "dep:og-api", "dep:og-idl", "dep:og-worldgen", "dep:og-audio", "dep:resvg", "dep:roxmltree", "dep:blake3", "dep:og-story", "dep:og-i18n", "og-ai/bake", "og-ai/source", "dep:gltf", "og-render-data/gltf", "dep:image", "dep:draco-core", "dep:meshopt", "dep:skrifa", "dep:skera", "dep:read-fonts", "dep:icu_locale", "dep:icu_properties", "dep:hound", "dep:symphonia", "dep:opus-pure", "dep:ruzstd", "dep:serde", "dep:serde_json", "dep:oxc_allocator", "dep:oxc_ast", "dep:oxc_ast_visit", "dep:oxc_parser", "dep:oxc_span", "dep:og-ui", "dep:og-text", "dep:naga", "dep:og-records", "og-timeline/import", "dep:og-shape", "dep:og-shape-tools", "dep:og-interop", "dep:og-video", "dep:libm", "dep:og-bake", "dep:oxc_codegen", "dep:oxc_semantic", "dep:oxc_transformer", "dep:rquickjs", "dep:tempfile"]
+cook = ["og-bundle/source", "og-bundle/basis", "dep:og-author", "dep:basis-universal", "dep:og-net", "og-core/source", "og-anim/source", "og-render-data/bake", "dep:og-generation", "dep:og-api", "dep:og-idl", "dep:og-worldgen", "dep:og-audio", "dep:resvg", "dep:roxmltree", "dep:blake3", "dep:og-story", "dep:og-i18n", "og-ai/bake", "og-ai/source", "dep:gltf", "og-render-data/gltf", "dep:image", "dep:draco-core", "dep:meshopt", "dep:skrifa", "dep:skera", "dep:read-fonts", "dep:icu_locale", "dep:icu_properties", "dep:hound", "dep:symphonia", "dep:opus-pure", "dep:ruzstd", "dep:serde", "dep:serde_json", "dep:oxc_allocator", "dep:oxc_ast", "dep:oxc_ast_visit", "dep:oxc_parser", "dep:oxc_span", "dep:og-ui", "dep:og-text", "dep:naga", "dep:og-records", "og-timeline/import", "dep:og-shape", "dep:og-shape-tools", "dep:og-interop", "dep:og-video", "dep:libm", "dep:og-bake", "dep:oxc_codegen", "dep:oxc_semantic", "dep:oxc_transformer", "dep:rquickjs", "dep:tempfile"]
 # Built-in Basis Universal texture encoder.
 basis = ["og-bundle/basis", "dep:basis-universal", "dep:ruzstd"]
 
@@ -23,7 +23,6 @@ og-bundle = { path = "../og-bundle" }
 og-blob = { path = "../og-blob" }
 og-core = { path = "../og-core" }
 og-author = { path = "../og-author", optional = true }
-og-conform = { path = "../og-conform", optional = true }
 og-generation = { path = "../og-generation", optional = true, features = ["offline"] }
 og-worldgen = { path = "../og-worldgen", optional = true }
 # The IDL's wire types: an author input that takes an IDL desc decodes it

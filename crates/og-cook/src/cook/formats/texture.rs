@@ -13,7 +13,7 @@ use og_blob::BlobWriter;
 
 mod spread;
 
-pub use og_conform::Image;
+pub use crate::cook::conform_core::Image;
 
 /// Decodes a source image to RGBA8, by its bytes: PNG, JPEG, WebP, SVG, and
 /// KTX2 (Basis or RGBA8, `KTXorientation` and `KTXswizzle` honoured).

@@ -1,60 +1,27 @@
-//! The JSON generators: the runtime binding table
-//! (`packages/engine/types/bindings.json`) and the JSON Schema with the API
-//! catalog (`packages/engine/schema/api.schema.json`).
+//! Compact runtime binding table (`packages/engine/src/generated/bindings.ts`)
+//! and minimal JSON Schema subset (`og-author`'s build-time `$defs`).
 
 use super::{GENERATED_BY, bindings as all_bindings, default_json, joined};
 use crate::index::{Index, TypeDecl};
 use crate::json::Json;
 use crate::model::*;
+use std::collections::{BTreeMap, VecDeque};
 
 fn strings<'s>(items: impl IntoIterator<Item = &'s str>) -> Json {
     Json::Arr(items.into_iter().map(Json::str).collect())
 }
 
-fn params_json(ix: &Index<'_>, params: &[Param], with_doc: bool) -> Json {
-    let omit = crate::model::omittable(params, ix);
-    Json::Arr(
-        params
-            .iter()
-            .zip(omit)
-            .map(|(p, optional)| {
-                let mut o = Json::obj()
-                    .with("name", Json::str(p.name.clone()))
-                    .with("type", Json::str(p.ty.to_string()))
-                    .with("optional", Json::Bool(optional));
-                if p.flatten {
-                    o.set("flatten", Json::Bool(true));
-                }
-                if let Some(d) = &p.default
-                    && let Some(j) = default_json(ix, &p.ty, Some(d))
-                {
-                    o.set("default", j);
-                }
-                if with_doc {
-                    o.set("doc", Json::str(joined(&p.doc)));
-                }
-                o
-            })
-            .collect(),
-    )
-}
-
-/// The runtime binding table: every callable with a stable id and host
-/// symbol, every column kind, and every registered record's layout.
-pub fn bindings(ix: &Index<'_>) -> String {
+/// Compact TypeScript runtime binding tables: only the slices the runtime and
+/// web host actually read (no 700 KB JSON file or bundler slimming hook).
+pub fn bindings_ts(ix: &Index<'_>) -> String {
     let api = ix.api;
-    let mut root = Json::obj()
-        .with("$comment", Json::str(GENERATED_BY))
-        .with("package", Json::str(api.package.clone()));
-
     let mut columns = Vec::new();
-    let mut records: [Vec<Json>; 3] = [Vec::new(), Vec::new(), Vec::new()];
-    let mut callbacks = Vec::new();
+    let mut components = Vec::new();
+    let mut resources = Vec::new();
+    let mut events = Vec::new();
     for m in &api.modules {
         for item in &m.items {
             match item {
-                // A list factory (`list(u32(), 8)`): a field's column is
-                // then its element's, so it has no array of its own.
                 Item::Column(c) if c.list => columns.push(
                     Json::obj()
                         .with("name", Json::str(c.name.clone()))
@@ -67,284 +34,231 @@ pub fn bindings(ix: &Index<'_>) -> String {
                         .with("stride", Json::num(c.stride))
                         .with("value", Json::str(c.value.to_string()));
                     if c.capacity {
-                        // The stride is each field's capacity (`str(32)`).
                         o.set("capacity", Json::Bool(true));
                     }
                     columns.push(o);
                 }
                 Item::Record(r) => {
-                    let slot = match r.kind {
-                        RecordKind::Component => 0,
-                        RecordKind::Resource => 1,
-                        RecordKind::Event => 2,
-                    };
-                    let id = records[slot].len();
+                    if r.kind == RecordKind::Event {
+                        events.push(
+                            Json::obj()
+                                .with("name", Json::str(r.name.clone()))
+                                .with("schema", Json::str(super::schema_name(&r.name))),
+                        );
+                        continue;
+                    }
                     let fields = r
                         .fields
                         .iter()
                         .map(|f| {
                             let mut o = Json::obj().with("name", Json::str(f.name.clone()));
-                            let key = if r.kind == RecordKind::Event {
-                                "type"
-                            } else {
-                                "column"
-                            };
                             match (ix.capacity(&f.ty), ix.list(&f.ty)) {
-                                // A text column: its kind, and the capacity the factory takes (`str(48)`).
-                                (Some(n), _) => {
-                                    o.set(key, Json::str(f.ty.name()));
-                                    o.set("capacity", Json::num(n));
-                                }
-                                // A list column: its element's kind and its capacity in elements.
+                                (Some(_), _) => o.set("column", Json::str(f.ty.name())),
                                 (None, Some((element, n))) => {
-                                    o.set(key, Json::str(element.to_string()));
+                                    o.set("column", Json::str(element.to_string()));
                                     o.set("list", Json::num(n));
                                 }
-                                (None, None) => o.set(key, Json::str(f.ty.to_string())),
+                                (None, None) => o.set("column", Json::str(f.ty.to_string())),
                             }
                             if let Some(d) = default_json(ix, &f.ty, f.default.as_deref()) {
                                 o.set("default", d);
                             }
-                            if f.readonly {
-                                o.set("readonly", Json::Bool(true));
-                            }
-                            if f.tunable {
-                                o.set("tunable", Json::Bool(true));
-                            }
                             o
                         })
                         .collect();
-                    let mut o = Json::obj()
-                        .with("id", Json::num(id))
+                    let o = Json::obj()
                         .with("name", Json::str(r.name.clone()))
                         .with("schema", Json::str(super::schema_name(&r.name)))
-                        .with("module", Json::str(m.name.clone()));
-                    let split = r.split.as_ref().unwrap_or(&m.split);
-                    if !split.is_empty() {
-                        o.set(
-                            "split",
-                            Json::Arr(split.iter().cloned().map(Json::str).collect()),
-                        );
+                        .with("fields", Json::Arr(fields));
+                    if r.kind == RecordKind::Component {
+                        components.push(o);
+                    } else {
+                        resources.push(o);
                     }
-                    records[slot].push(o.with("fields", Json::Arr(fields)));
                 }
-                Item::Callback(c) => callbacks.push(
-                    Json::obj()
-                        .with("name", Json::str(c.name.clone()))
-                        .with("module", Json::str(m.name.clone()))
-                        .with("params", params_json(ix, &c.params, false))
-                        .with("returns", Json::str(c.returns.to_string())),
-                ),
                 _ => {}
             }
         }
     }
-    let [components, resources, events] = records;
-    // The engine wasm modules each IDL module's members live in: a game
-    // naming a member loads them (packages/engine/src/node/modules.ts).
-    let mut splits = Json::obj();
-    for m in api.modules.iter().filter(|m| !m.split.is_empty()) {
-        splits.set(
-            &m.name,
-            Json::Arr(m.split.iter().cloned().map(Json::str).collect()),
-        );
-    }
-    root.set("splits", splits);
-    root.set("columns", Json::Arr(columns));
-    root.set("components", Json::Arr(components));
-    root.set("resources", Json::Arr(resources));
-    root.set("events", Json::Arr(events));
 
-    let calls = all_bindings(ix)
-        .into_iter()
-        .enumerate()
-        .map(|(id, b)| {
-            let mut o = Json::obj()
-                .with("id", Json::num(id))
-                .with("kind", Json::str(b.kind))
-                .with("path", Json::str(b.path.clone()))
-                .with("symbol", Json::str(b.symbol.clone()))
-                .with("module", Json::str(b.module.name.clone()));
-            if let Some(owner) = b.owner {
-                o.set("owner", Json::str(owner));
+    let mut result_symbols = Vec::new();
+    let mut probe_params = Vec::new();
+    let mut dev_calls = Vec::new();
+    for b in all_bindings(ix) {
+        let returns = b
+            .function
+            .map(|f| f.returns.to_string())
+            .or_else(|| b.prop.map(|p| p.ty.to_string()))
+            .unwrap_or_default();
+        if returns.starts_with("Result<") {
+            result_symbols.push(Json::str(b.symbol.clone()));
+        }
+        if !b.publish {
+            dev_calls.push(
+                Json::obj()
+                    .with("symbol", Json::str(b.symbol.clone()))
+                    .with("module", Json::str(b.module.name.clone()))
+                    .with("returns", Json::str(returns)),
+            );
+        }
+        if b.module.name == "probe"
+            && b.kind == "method"
+            && let Some(f) = b.function
+        {
+            let omit = crate::model::omittable(&f.params, ix);
+            let checked: Vec<Json> = f
+                .params
+                .iter()
+                .zip(omit)
+                .enumerate()
+                .filter_map(|(at, (p, optional))| {
+                    let ty = p.ty.to_string();
+                    let want = if ty == "String" {
+                        "string"
+                    } else if matches!(ty.as_str(), "u32" | "i32" | "f32" | "f64") {
+                        "number"
+                    } else {
+                        return None;
+                    };
+                    Some(
+                        Json::obj()
+                            .with("name", Json::str(p.name.clone()))
+                            .with("at", Json::num(at))
+                            .with("optional", Json::Bool(optional))
+                            .with("want", Json::str(want)),
+                    )
+                })
+                .collect();
+            if !checked.is_empty() {
+                probe_params.push(Json::Arr(vec![
+                    Json::str(b.name.to_string()),
+                    Json::Arr(checked),
+                ]));
             }
-            o.set("name", Json::str(b.name));
-            if let Some(f) = b.function {
-                if !f.generics.is_empty() {
-                    o.set(
-                        "generics",
-                        Json::Arr(
-                            f.generics
-                                .iter()
-                                .map(|g| {
-                                    Json::obj()
-                                        .with("name", Json::str(g.name.clone()))
-                                        .with("bound", Json::str(g.bound.to_string()))
-                                })
-                                .collect(),
-                        ),
-                    );
-                }
-                o.set("params", params_json(ix, &f.params, false));
-                o.set("returns", Json::str(f.returns.to_string()));
-            }
-            if let Some(p) = b.prop {
-                o.set("type", Json::str(p.ty.to_string()));
-            }
-            o.set("publish", Json::Bool(b.publish));
-            if b.module.visibility == Visibility::Internal {
-                o.set("internal", Json::Bool(true));
-            }
-            o
-        })
-        .collect();
-    root.set("calls", Json::Arr(calls));
-    root.set("callbacks", Json::Arr(callbacks));
-    root.render()
+        }
+    }
+
+    format!(
+        "// {GENERATED_BY}\n\
+         // Compact runtime binding tables derived from crates/og-api/api/.\n\n\
+         export interface BindingColumnSpec {{\n\
+         \x20 readonly name: string;\n\
+         \x20 readonly array?: \"Float32Array\" | \"Float64Array\" | \"Uint32Array\" | \"Int32Array\" | \"Uint8Array\";\n\
+         \x20 readonly stride?: number;\n\
+         \x20 readonly value?: string;\n\
+         \x20 readonly capacity?: boolean;\n\
+         \x20 readonly list?: boolean;\n\
+         }}\n\n\
+         export interface BindingFieldSpec {{\n\
+         \x20 readonly name: string;\n\
+         \x20 readonly column?: string;\n\
+         \x20 readonly default?: unknown;\n\
+         \x20 readonly list?: number;\n\
+         }}\n\n\
+         export interface BindingRecordSpec {{\n\
+         \x20 readonly name: string;\n\
+         \x20 readonly schema: string;\n\
+         \x20 readonly fields: readonly BindingFieldSpec[];\n\
+         }}\n\n\
+         export interface BindingEventSpec {{\n\
+         \x20 readonly name: string;\n\
+         \x20 readonly schema: string;\n\
+         }}\n\n\
+         export interface BindingProbeParam {{\n\
+         \x20 readonly name: string;\n\
+         \x20 readonly at: number;\n\
+         \x20 readonly optional: boolean;\n\
+         \x20 readonly want: \"string\" | \"number\";\n\
+         }}\n\n\
+         export interface BindingDevCall {{\n\
+         \x20 readonly symbol: string;\n\
+         \x20 readonly module: string;\n\
+         \x20 readonly returns: string;\n\
+         }}\n\n\
+         export const COLUMNS: readonly BindingColumnSpec[] = {};\n\
+         export const COMPONENTS: readonly BindingRecordSpec[] = {};\n\
+         export const RESOURCES: readonly BindingRecordSpec[] = {};\n\
+         export const EVENTS: readonly BindingEventSpec[] = {};\n\
+         export const RESULT_SYMBOLS: ReadonlySet<string> = new Set({});\n\
+         export const PROBE_PARAMS: ReadonlyMap<string, readonly BindingProbeParam[]> = new Map({});\n\
+         export const DEV_CALLS: readonly BindingDevCall[] = {};\n",
+        Json::Arr(columns).compact(),
+        Json::Arr(components).compact(),
+        Json::Arr(resources).compact(),
+        Json::Arr(events).compact(),
+        Json::Arr(result_symbols).compact(),
+        Json::Arr(probe_params).compact(),
+        Json::Arr(dev_calls).compact(),
+    )
 }
 
-/// JSON Schema (2020-12) for every data type, plus `x-og-*` annotations:
-/// the module catalog (functions, interfaces, callbacks with their docs) and
-/// the unit table. The platform's knowledge package reads this file.
-pub fn schema(ix: &Index<'_>) -> String {
-    let api = ix.api;
-    let mut root = Json::obj()
-        .with("$comment", Json::str(GENERATED_BY))
-        .with(
-            "$schema",
-            Json::str("https://json-schema.org/draft/2020-12/schema"),
-        )
-        .with("$id", Json::str("urn:origingame:engine:api"))
-        .with("title", Json::str(format!("{} API", api.package)))
-        .with("description", Json::str(joined(&api.doc)));
-
-    let mut units = Json::obj();
-    for u in &api.units {
-        units.set(&u.name, Json::str(joined(&u.doc)));
+fn collect_refs(v: &Json, out: &mut Vec<String>) {
+    match v {
+        Json::Obj(pairs) => {
+            for (k, val) in pairs {
+                if k == "$ref"
+                    && let Json::Str(s) = val
+                    && let Some(name) = s.strip_prefix("#/$defs/")
+                {
+                    out.push(name.to_string());
+                } else {
+                    collect_refs(val, out);
+                }
+            }
+        }
+        Json::Arr(items) => {
+            for item in items {
+                collect_refs(item, out);
+            }
+        }
+        _ => {}
     }
-    root.set("x-og-units", units);
+}
 
-    let mut defs = Json::obj();
-    let mut modules = Vec::new();
-    for m in &api.modules {
-        let mut catalog = Json::obj()
-            .with("name", Json::str(m.name.clone()))
-            .with("doc", Json::str(joined(&m.doc)))
-            .with("place", Json::str(m.place.as_str()))
-            .with("publish", Json::Bool(m.publish));
-        let mut fns = Vec::new();
-        let mut types = Vec::new();
-        let mut interfaces = Vec::new();
-        let mut callbacks = Vec::new();
-        let mut consts = Vec::new();
-        let mut values = Vec::new();
+/// Minimal JSON Schema `$defs` containing only the transitive closure of `roots`.
+pub fn author_schema(ix: &Index<'_>, roots: &[&str]) -> String {
+    let mut by_name: BTreeMap<&str, (&Module, &Item)> = BTreeMap::new();
+    for m in &ix.api.modules {
         for item in &m.items {
             match item {
-                Item::Fn(f) => fns.push(function_json(ix, f, f.publish.unwrap_or(m.publish))),
-                Item::Interface(i) => {
-                    let members = i
-                        .members
-                        .iter()
-                        .map(|mem| {
-                            let publish = mem.publish().or(i.publish).unwrap_or(m.publish);
-                            match mem {
-                                Member::Fn(f) => function_json(ix, f, publish),
-                                Member::Prop(p) => Json::obj()
-                                    .with("name", Json::str(p.name.clone()))
-                                    .with("prop", Json::str(p.ty.to_string()))
-                                    .with("doc", Json::str(joined(&p.doc)))
-                                    .with("publish", Json::Bool(publish)),
-                            }
-                        })
-                        .collect();
-                    let mut o = Json::obj()
-                        .with("name", Json::str(i.name.clone()))
-                        .with("doc", Json::str(joined(&i.doc)));
-                    if let Some(b) = &i.extends {
-                        o.set("extends", Json::str(b.clone()));
-                    }
-                    o.set("members", Json::Arr(members));
-                    interfaces.push(o);
-                }
-                Item::Callback(c) => callbacks.push(
-                    Json::obj()
-                        .with("name", Json::str(c.name.clone()))
-                        .with("doc", Json::str(joined(&c.doc)))
-                        .with("params", params_json(ix, &c.params, true))
-                        .with("returns", Json::str(c.returns.to_string())),
-                ),
-                Item::Const(c) => consts.push(
-                    Json::obj()
-                        .with("name", Json::str(c.name.clone()))
-                        .with("type", Json::str(c.ty.to_string()))
-                        .with(
-                            "value",
-                            default_json(ix, &c.ty, Some(std::slice::from_ref(&c.value)))
-                                .unwrap_or(Json::Null),
-                        )
-                        .with("doc", Json::str(joined(&c.doc))),
-                ),
-                Item::Column(c) => {
-                    types.push(c.name.clone());
-                }
-                Item::Value(v) => values.push(
-                    Json::obj()
-                        .with("name", Json::str(v.name.clone()))
-                        .with("type", Json::str(v.ty.to_string()))
-                        .with("doc", Json::str(joined(&v.doc))),
-                ),
+                Item::Fn(_)
+                | Item::Interface(_)
+                | Item::Callback(_)
+                | Item::Const(_)
+                | Item::Column(_)
+                | Item::Value(_) => {}
                 other => {
-                    types.push(other.name().to_string());
-                    if let Some(def) = def_json(ix, m, other) {
-                        defs.set(other.name(), def);
-                    }
+                    by_name.insert(other.name(), (m, other));
                 }
             }
         }
-        catalog.set("types", strings(types.iter().map(String::as_str)));
-        catalog.set("consts", Json::Arr(consts));
-        if !values.is_empty() {
-            catalog.set("values", Json::Arr(values));
+    }
+    let mut defs_map: BTreeMap<String, Json> = BTreeMap::new();
+    let mut queue: VecDeque<String> = roots.iter().map(|s| (*s).to_string()).collect();
+    while let Some(name) = queue.pop_front() {
+        if defs_map.contains_key(&name) {
+            continue;
         }
-        catalog.set("functions", Json::Arr(fns));
-        catalog.set("interfaces", Json::Arr(interfaces));
-        catalog.set("callbacks", Json::Arr(callbacks));
-        modules.push(catalog);
+        let Some(&(m, item)) = by_name.get(name.as_str()) else {
+            panic!("og_idl::author_schema: unknown IDL type `{name}`");
+        };
+        let Some(def) = def_json(ix, m, item) else {
+            continue;
+        };
+        let mut refs = Vec::new();
+        collect_refs(&def, &mut refs);
+        for r in refs {
+            if !defs_map.contains_key(&r) {
+                queue.push_back(r);
+            }
+        }
+        defs_map.insert(name, def);
     }
-    root.set("x-og-modules", Json::Arr(modules));
-    root.set("$defs", defs);
-    root.render()
-}
-
-fn function_json(ix: &Index<'_>, f: &Function, publish: bool) -> Json {
-    let mut o = Json::obj()
-        .with("name", Json::str(f.name.clone()))
-        .with("doc", Json::str(joined(&f.doc)));
-    if !f.generics.is_empty() {
-        o.set(
-            "generics",
-            Json::Arr(
-                f.generics
-                    .iter()
-                    .map(|g| {
-                        Json::obj()
-                            .with("name", Json::str(g.name.clone()))
-                            .with("bound", Json::str(g.bound.to_string()))
-                    })
-                    .collect(),
-            ),
-        );
+    let mut defs = Json::obj();
+    for (k, v) in defs_map {
+        defs.set(&k, v);
     }
-    o.set("params", params_json(ix, &f.params, true));
-    o.set("returns", Json::str(f.returns.to_string()));
-    if !f.returns_doc.is_empty() {
-        o.set("returnsDoc", Json::str(joined(&f.returns_doc)));
-    }
-    o.set("publish", Json::Bool(publish));
-    if !f.host {
-        o.set("host", Json::Bool(false));
-    }
-    o
+    Json::obj().with("$defs", defs).compact()
 }
 
 fn def_json(ix: &Index<'_>, m: &Module, item: &Item) -> Option<Json> {

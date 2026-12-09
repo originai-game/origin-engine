@@ -70,7 +70,7 @@ pub const AREAS: &[(&str, &[&str])] = &[
     (
         "texture",
         &[
-            "crates/og-conform",
+            "crates/og-cook/src/cook/conform_core",
             "crates/og-cook/src/cook/formats/texture",
             "crates/og-cook/src/cook/formats/ktx2_source.rs",
             "crates/og-cook/src/cook/formats/texture_array.rs",
@@ -84,7 +84,7 @@ pub const AREAS: &[(&str, &[&str])] = &[
         "model",
         &[
             "crates/og-shape",
-            "crates/og-conform",
+            "crates/og-cook/src/cook/conform_core",
             "crates/og-interop",
             "crates/og-cook/src/cook/formats/model",
             "crates/og-cook/src/cook/conform/mesh",

@@ -1,5 +1,5 @@
 //! The engine's default pack, from the design tokens
-//! (`packages/design/tokens/*.css`): the token table resolved,
+//! (`crates/og-ui/tokens/*.css`): the token table resolved,
 //! every colour evaluated (the seeds' relative colours included) and the
 //! values written as theme JSON. `default/pack.json` is this module's
 //! output, checked in and held equal by a test; regenerate it with
@@ -16,11 +16,11 @@ use crate::tokens::Tokens;
 use serde_json::{Map, Value, json};
 
 #[cfg(feature = "design-gen")]
-const SEED: &str = include_str!("../../../../packages/design/tokens/seed.css");
+const SEED: &str = include_str!("../../tokens/seed.css");
 #[cfg(feature = "design-gen")]
-const COLOR: &str = include_str!("../../../../packages/design/tokens/color.css");
+const COLOR: &str = include_str!("../../tokens/color.css");
 #[cfg(feature = "design-gen")]
-const MOTION: &str = include_str!("../../../../packages/design/tokens/motion.css");
+const MOTION: &str = include_str!("../../tokens/motion.css");
 
 /// The token files the theme reads, in the order the design applies them.
 /// Compiled only under the `design-gen` feature.
@@ -28,12 +28,12 @@ const MOTION: &str = include_str!("../../../../packages/design/tokens/motion.css
 const FILES: [&str; 8] = [
     SEED,
     COLOR,
-    include_str!("../../../../packages/design/tokens/type.css"),
-    include_str!("../../../../packages/design/tokens/space.css"),
-    include_str!("../../../../packages/design/tokens/density.css"),
-    include_str!("../../../../packages/design/tokens/effect.css"),
+    include_str!("../../tokens/type.css"),
+    include_str!("../../tokens/space.css"),
+    include_str!("../../tokens/density.css"),
+    include_str!("../../tokens/effect.css"),
     MOTION,
-    include_str!("../../../../packages/design/tokens/role.css"),
+    include_str!("../../tokens/role.css"),
 ];
 
 /// The palette's files: the seeds and the colours derived from them.
@@ -382,7 +382,7 @@ pub fn default_pack_blob() -> super::PackBlob {
 pub fn default_pack_json() -> String {
     let names = names(&FILES);
     let pack = json!({
-        "about": "The engine's default pack, generated from packages/design/tokens/*.css by crates/og-ui/scripts/gen-pack.sh; never edit it by hand. Theme names are the tokens' without their prefix: --color-fg-muted is the colour fg-muted, --radius-card the radius card, --font-scale-body-size the font size body.",
+        "about": "The engine's default pack, generated from crates/og-ui/tokens/*.css by crates/og-ui/scripts/gen-pack.sh; never edit it by hand. Theme names are the tokens' without their prefix: --color-fg-muted is the colour fg-muted, --radius-card the radius card, --font-scale-body-size the font size body.",
         "theme": theme(&table(&FILES), &names),
         "contrast": Value::Object(contrast_map(&names)),
         "images": shapes(),
