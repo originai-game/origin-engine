@@ -182,4 +182,53 @@ fn a_simulating_server_gets_input_and_its_corrections_are_eased_in() {
     );
     tick(world);
     assert!((x_of(world, e) - before - 50.0).abs() < 0.005);
+
+    // It teleports. A correction of a proposal from before the jump, still
+    // on its way, is of a place it has left: it stays where it jumped to.
+    for _ in 0..10 {
+        tick(world);
+    }
+    taken(world, &mut sent);
+    let old = sent.last().unwrap().clone();
+    let at = old.state.position(cs);
+    let stale = AvatarState::from_world(cs, [at[0] - 1.0, at[1], at[2]], [0.0; 3], 0.0);
+    og_shared_teleport(world, &wire(json!({ "x": 500, "y": 0, "z": 0 }))).unwrap();
+    for when in ["before the jump is proposed", "after it"] {
+        message(
+            world,
+            ServerMsg::Correct {
+                seq: old.seq,
+                state: stale,
+            },
+        );
+        for _ in 0..10 {
+            tick(world);
+        }
+        assert!((x_of(world, e) - 500.0).abs() < 0.005, "{when}");
+    }
+    assert_eq!(og_shared_status(world).corrections, 2);
+
+    // It leaves while a correction is still easing in: the avatar is the
+    // game's own again, and no server decides for it.
+    taken(world, &mut sent);
+    let last = sent.last().unwrap().clone();
+    let at = last.state.position(cs);
+    let short = AvatarState::from_world(cs, [at[0] - 1.0, at[1], at[2]], [0.0; 3], 0.0);
+    message(
+        world,
+        ServerMsg::Correct {
+            seq: last.seq,
+            state: short,
+        },
+    );
+    tick(world);
+    og_shared_leave(world).unwrap();
+    tick(world);
+    let left = x_of(world, e);
+    assert!(left < 500.0 - 0.1, "{left}");
+    for _ in 0..30 {
+        tick(world);
+    }
+    assert_eq!(x_of(world, e), left);
+    assert_eq!(og_shared_status(world).authority, "");
 }

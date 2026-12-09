@@ -196,6 +196,8 @@ fn system(ctx: &mut SystemContext<'_>, engine_id: u32) -> og_core::Result<()> {
             s.state = SharedState::Refused;
             s.reason = "offline: no connection for 30 s".into();
             s.asking = false;
+            // Nothing left to resume.
+            s.session = None;
             s.inbox.push(SessionInput::GaveUp);
             return;
         }
@@ -226,6 +228,11 @@ fn system(ctx: &mut SystemContext<'_>, engine_id: u32) -> og_core::Result<()> {
     // A simulating server's correction, a share of what is left each tick.
     if let Some(e) = local {
         let step = with(engine_id, |s| {
+            // No session, nothing to ease towards: a correction left over
+            // when the avatar left, was refused or gave up is dropped.
+            if s.session.is_none() {
+                s.easing = [0.0; 3];
+            }
             let left = s.easing;
             let length = left.iter().map(|d| d * d).sum::<f64>().sqrt();
             if length == 0.0 {
@@ -591,6 +598,7 @@ fn message(
                 // The server takes the next proposal whole.
                 s.last_sent = None;
                 s.simulated = w.authority == Authority::Simulate;
+                s.jumped_at = None;
                 s.easing = [0.0; 3];
                 s.eased_at.clear();
             });
@@ -737,6 +745,15 @@ fn message(
                 Err(og_shared::view::NOT_ENTERED) => {}
                 Err(e) => warn(engine_id, tick, &format!("a snapshot was dropped: {e}")),
             });
+        }
+        ServerMsg::Correct { seq, .. }
+            if with(engine_id, |s| {
+                s.teleport.is_some() || s.jump_next || s.jumped_at.is_some_and(|at| seq < at)
+            }) =>
+        {
+            // Of a proposal before the avatar's teleport: where it stood
+            // then is not where it stands, and the teleport's own proposal
+            // is the one the server answers next.
         }
         ServerMsg::Correct { seq, state } => {
             let Some(e) = local else {
@@ -1066,6 +1083,9 @@ fn propose(
         let bytes = s
             .proposer
             .propose(state, jump, s.view.ack(), s.view.ack_seq, input);
+        if jump {
+            s.jumped_at = Some(s.proposer.seq);
+        }
         s.eased_at.push_back((s.proposer.seq, s.eased));
         while s.eased_at.len() > ACK_WINDOW as usize {
             s.eased_at.pop_front();

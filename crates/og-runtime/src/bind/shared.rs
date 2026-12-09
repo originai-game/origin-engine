@@ -173,6 +173,9 @@ pub(crate) struct Session {
     /// og.shared.teleport's place, applied as the next tick starts.
     teleport: Option<[f64; 3]>,
     jump_next: bool,
+    /// The sequence number of the proposal that carried the last teleport:
+    /// a correction of one before it is of a place the avatar has left.
+    jumped_at: Option<u32>,
     proposals: u64,
     corrections: u32,
     /// The server simulates this avatar (the welcome's authority).
