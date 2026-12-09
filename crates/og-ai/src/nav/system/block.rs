@@ -9,7 +9,7 @@ struct Saved {
     grids: Vec<(u64, Vec<u8>)>,
     obstacles: Vec<(u64, Vec<(u32, Shape)>)>,
     flows: Vec<(u64, Vec<(u32, u32)>)>,
-    /// The trailer's (G2-4): per navmesh, its run-time areas, and its
+    /// The trailer's: per navmesh, its run-time areas, and its
     /// links where they moved from the built ones.
     areas: BTreeMap<u64, Vec<(u32, Shape, u8)>>,
     links: BTreeMap<u64, Vec<(u32, Link)>>,
@@ -48,7 +48,7 @@ fn path_versions<'a>(paths: impl Iterator<Item = &'a PathState>) -> BTreeMap<u64
 }
 
 /// The `og.nav` trailer's tags (`og_ecs::trailer`): what a world using no
-/// G2-4 feature never writes, so its block is byte for byte as before.
+/// feature never writes, so its block is byte for byte as before.
 mod tag {
     /// Per navmesh whose links moved from the built ones: its links.
     pub const LINKS: u16 = 1;

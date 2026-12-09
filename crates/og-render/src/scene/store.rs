@@ -444,7 +444,7 @@ impl RenderScene {
 
     /// The size [`RenderScene::texture_size`] reports for `handle` whatever
     /// levels it holds (`None`: its own): a texture streamed by its mips
-    /// (G3-3) reports its whole chain's while it holds its tail, so a
+    /// reports its whole chain's while it holds its tail, so a
     /// sprite, an image or a layout sized from it does not change when
     /// the levels above arrive. False for a bad handle.
     pub fn set_texture_size(&mut self, handle: TextureHandle, size: Option<(u32, u32)>) -> bool {

@@ -1,5 +1,5 @@
 //! A device made again after a loss that takes other texture encodings
-//! than the lost one (G1-4; a browser may come back without BC, or on
+//! than the lost one (a browser may come back without BC, or on
 //! another adapter): a cooked Basis texture transcoded for the old device
 //! is refused by the new one, and transcoded again from the bundle for it
 //! draws the frame a renderer made with those encodings from the start

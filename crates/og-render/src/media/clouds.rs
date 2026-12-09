@@ -17,7 +17,7 @@
 //! small cells of the shape noise) and how deep the noise erodes it.
 //!
 //! Their shape is a dimensional profile eroded by noise, after Schneider's
-//! "Nubis, Evolved" and "Nubis³" (`third_party/nubis-clouds.md`): a baked
+//! "Nubis, Evolved" and "Nubis³": a baked
 //! map of three layers (`clouds_noise.wgsl`) says how far inside a cloud each
 //! column of a layer stands, how tall the cloud is there, its forms' share,
 //! where its heap is in its life and where rain falls from it; the form's

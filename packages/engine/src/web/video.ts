@@ -1,4 +1,4 @@
-// Streamed video on the web host (G3-2): the engine
+// Streamed video on the web host: the engine
 // Worker's side of every stream's decoders. The runtime hands each stream's
 // index over once (`og_web_video_stream`'s hook: each frame's place in its
 // chunk), then each chunk of AV1 units as it lands and lets it go once no

@@ -1,15 +1,11 @@
 //! `og api find <words>`, `og api show <name>` and `og api list`: the API
-//! reference one entry at a time. The wiki pages `og api gen` writes (the
-//! knowledge package's `wiki/`, shipped in @origingame/engine) give every
-//! function, component, type, member, constant, value and file input an
-//! anchor (`og_idl::search::entries`). `find` ranks entries with the index
-//! `og api gen` ships beside the pages (`search.tsv`, `og_idl::search`: BM25F
-//! and static embeddings, fused); `show` loads only the matched page(s) and
-//! prints one entry without its IDL source, so an agent reads a few kilobytes
-//! instead of a whole wiki.
+//! reference read directly from the single-file index (`packages/knowledge/api.tsv`,
+//! shipped in `@origingame/engine` as `knowledge/api.tsv`). `find` ranks entries
+//! with BM25F + quantized static embeddings fused by reciprocal rank; `show`
+//! reads the matched entry's inline body directly from memory with zero extra
+//! filesystem reads.
 
-use og_idl::search::{Doc, Entry, Hit, SearchIndex, bare, entries};
-use std::collections::BTreeSet;
+use og_idl::search::{Doc, Hit, SearchIndex, bare};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -34,27 +30,17 @@ fn core(overview: &str) -> Option<Vec<&str>> {
     Some(names.split(", ").map(|n| n.trim_matches('`')).collect())
 }
 
-/// A module's members by kind (subpages for fn/record/type, and row entries on
-/// the module page for value/const/column), one line each: what `og api show
-/// <module>` lists after the overview. With a core tier, only the core ones
-/// unless `all`.
+/// A module's members by kind, one line each: what `og api show <module>`
+/// lists after the overview. With a core tier, only the core ones unless `all`.
 fn members(ix: &SearchIndex, module: &str, overview: &str, all: bool) -> String {
     let core = core(overview).filter(|_| !all);
     let mut out = String::new();
     let mut hidden = 0;
     for kind in ["fn", "record", "type", "value", "const", "column"] {
-        let on_module_page = matches!(kind, "value" | "const" | "column");
         let mut names: Vec<&str> = ix
             .docs
             .iter()
-            .filter(|d| {
-                d.kind == kind
-                    && if on_module_page {
-                        d.page == module
-                    } else {
-                        d.page.split_once('/').is_some_and(|(m, _)| m == module)
-                    }
-            })
+            .filter(|d| d.kind == kind && d.module == module)
             .map(|d| d.name.as_str())
             .collect();
         names.dedup();
@@ -84,11 +70,6 @@ fn members(ix: &SearchIndex, module: &str, overview: &str, all: bool) -> String 
         );
     }
     out
-}
-
-/// The module an entry's page belongs to (`physics` for `physics/fn-raycast`).
-fn module_of(page: &str) -> &str {
-    page.split('/').next().unwrap_or(page)
 }
 
 /// The entries named `name` (with or without `og.`, any case), matched
@@ -121,59 +102,30 @@ fn match_docs<'a>(ix: &'a SearchIndex, name: &str, kind: Option<&str>) -> Vec<&'
         return exact;
     }
     items
-        .iter()
-        .copied()
+        .into_iter()
         .filter(|d| bare(&d.name).rsplit('.').next() == Some(want.as_str()))
         .collect()
 }
 
-fn load_page(dir: &Path, page: &str) -> std::io::Result<(String, Vec<Entry>)> {
-    let path = dir.join(format!("{page}.md"));
-    let text = std::fs::read_to_string(&path)?;
-    let parsed = entries(page, &text);
-    Ok((text, parsed))
-}
-
-/// An entry's body without the IDL source block and the binding line, which
-/// only the engine's own tools read.
-fn clean_body(body: &str) -> String {
-    let mut out = String::new();
-    let mut skip = false;
-    for line in body.lines() {
-        if line.starts_with("```rust") {
-            skip = true;
-            continue;
-        }
-        if skip {
-            if line.starts_with("```") {
-                skip = false;
-            }
-            continue;
-        }
-        if line.starts_with("Binding symbol ") || line.starts_with("<a id=\"") {
-            continue;
-        }
-        out.push_str(line);
-        out.push('\n');
-    }
-    out.trim_end().to_string()
-}
-
 /// An entry as `show` prints it.
-pub fn render(e: &Entry) -> String {
-    let text = clean_body(&e.body);
-    format!("{text}\n\n({} · {}; page {}.md)\n", e.name, e.kind, e.page)
+pub fn render(doc: &Doc) -> String {
+    format!(
+        "{}\n\n({} · {}; module {})\n",
+        doc.body.trim_end(),
+        doc.name,
+        doc.kind,
+        doc.module
+    )
 }
 
-fn show_formatted(
-    dir: &Path,
+fn show_data(
     ix: &SearchIndex,
     query: &str,
     kind: Option<&str>,
     every: bool,
-    json: bool,
-) -> Result<String, String> {
-    let matched = if matches!(query, "commands" | "creation") && kind.is_none() {
+    need_human: bool,
+) -> Result<(Value, String), String> {
+    let matched = if kind.is_none() && matches!(query, "commands" | "creation") {
         ix.docs
             .iter()
             .filter(|d| d.name == query && d.kind == query)
@@ -187,60 +139,42 @@ fn show_formatted(
         if !near.is_empty() {
             msg.push_str("\nClose matches:");
             for (d, _) in near.iter().take(8) {
-                let _ = write!(msg, "\n  {}  ({}, {})", d.name, d.kind, module_of(&d.page));
+                let _ = write!(msg, "\n  {}  ({}, {})", d.name, d.kind, d.module);
             }
         }
         return Err(msg);
     }
-    // Load each distinct referenced page once.
-    let pages: BTreeSet<&str> = matched.iter().map(|d| d.page.as_str()).collect();
-    let mut loaded: Vec<(&str, String, Vec<Entry>)> = Vec::with_capacity(pages.len());
-    for p in pages {
-        let (raw, parsed) =
-            load_page(dir, p).map_err(|e| format!("cannot read {}/{p}.md: {e}", dir.display()))?;
-        loaded.push((p, raw, parsed));
-    }
     let mut text_out = String::new();
-    let mut json_entries = Vec::new();
+    let mut json_entries = Vec::with_capacity(matched.len());
     for (i, doc) in matched.iter().enumerate() {
-        let Some((_, _, page_entries)) = loaded.iter().find(|(p, _, _)| *p == doc.page) else {
-            continue;
-        };
-        let Some(entry) = page_entries
-            .iter()
-            .find(|e| e.kind == doc.kind && e.name == doc.name)
-        else {
-            continue;
-        };
-        let rendered = render(entry);
-        let module_members = if entry.kind == "module" {
-            Some(members(ix, &entry.page, &entry.body, every))
+        let rendered = render(doc);
+        let module_members = if doc.kind == "module" {
+            Some(members(ix, &doc.module, &doc.body, every))
         } else {
             None
         };
-        if json {
-            let mut row = serde_json::json!({
-                "name": entry.name,
-                "kind": entry.kind,
-                "page": format!("{}.md", entry.page),
-                "summary": entry.summary,
-                "text": rendered,
-            });
-            if let Some(data) = entry
-                .body
-                .split_once("```json\n")
-                .and_then(|(_, rest)| rest.split_once("\n```"))
-                .and_then(|(data, _)| serde_json::from_str::<serde_json::Value>(data).ok())
-            {
-                row["metadata"] = data;
-            }
-            if let Some(m) = &module_members
-                && !m.is_empty()
-            {
-                row["members"] = serde_json::json!(m);
-            }
-            json_entries.push(row);
-        } else {
+        let mut row = json!({
+            "name": doc.name,
+            "kind": doc.kind,
+            "module": doc.module,
+            "summary": doc.summary,
+            "text": rendered,
+        });
+        if let Some(data) = doc
+            .body
+            .split_once("```json\n")
+            .and_then(|(_, rest)| rest.split_once("\n```"))
+            .and_then(|(data, _)| serde_json::from_str::<Value>(data).ok())
+        {
+            row["metadata"] = data;
+        }
+        if let Some(m) = &module_members
+            && !m.is_empty()
+        {
+            row["members"] = json!(m);
+        }
+        json_entries.push(row);
+        if need_human {
             if i > 0 {
                 text_out.push_str("\n---\n\n");
             }
@@ -250,26 +184,21 @@ fn show_formatted(
             }
         }
     }
-    if json {
-        Ok(format!(
-            "{}\n",
-            serde_json::json!({ "query": query, "entries": json_entries })
-        ))
-    } else {
-        Ok(text_out)
-    }
+    Ok((json!({ "query": query, "entries": json_entries }), text_out))
 }
 
-fn list_value(ix: &SearchIndex, kind: Option<&str>) -> serde_json::Value {
+fn list_value(ix: &SearchIndex, kind: Option<&str>) -> Value {
     let mut groups = serde_json::Map::new();
     for want in KINDS {
-        let rows: Vec<_> = ix.docs.iter()
+        let rows: Vec<_> = ix
+            .docs
+            .iter()
             .filter(|d| d.kind == want && kind.is_none_or(|k| k == want))
-            .map(|d| serde_json::json!({"name": d.name, "kind": d.kind, "page": format!("{}.md", d.page), "summary": d.summary}))
+            .map(|d| json!({"name": d.name, "kind": d.kind, "module": d.module, "summary": d.summary}))
             .collect();
-        groups.insert(group(want), serde_json::json!(rows));
+        groups.insert(group(want), Value::Array(rows));
     }
-    serde_json::Value::Object(groups)
+    Value::Object(groups)
 }
 
 fn group(kind: &str) -> String {
@@ -280,11 +209,15 @@ fn group(kind: &str) -> String {
     }
 }
 
-/// The wiki directory: `OG_WIKI_DIR`, then the source wiki for a checkout's
-/// engine package or `knowledge/wiki` of an installed package.
-fn wiki_dir_for(project: Option<&Path>) -> Option<PathBuf> {
-    if let Ok(d) = std::env::var("OG_WIKI_DIR") {
-        return Some(PathBuf::from(d));
+/// The single-file API index path: `OG_API_INDEX`, then checkout
+/// `packages/knowledge/api.tsv`, or `knowledge/api.tsv` of an installed package.
+fn api_index_for(project: Option<&Path>) -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("OG_API_INDEX") {
+        let path = PathBuf::from(p);
+        if path.is_dir() {
+            return Some(path.join(og_idl::search::API_INDEX_FILE));
+        }
+        return Some(path);
     }
     let cwd = project
         .map(Path::to_path_buf)
@@ -292,11 +225,14 @@ fn wiki_dir_for(project: Option<&Path>) -> Option<PathBuf> {
     if let Some(pkg) = crate::project::engine_package(cwd.as_deref()) {
         let source = pkg.canonicalize().ok().and_then(|pkg| {
             let root = crate::find_root(&pkg)?;
-            (pkg == root.join("packages/engine")).then(|| root.join(og_idl::WIKI_DIR))
+            (pkg == root.join("packages/engine")).then(|| root.join(og_idl::API_INDEX_PATH))
         });
-        for d in source.into_iter().chain([pkg.join("knowledge/wiki")]) {
-            if d.join("index.md").is_file() {
-                return Some(d);
+        for p in source
+            .into_iter()
+            .chain([pkg.join(og_idl::PACKAGE_API_INDEX_PATH)])
+        {
+            if p.is_file() {
+                return Some(p);
             }
         }
     }
@@ -304,53 +240,18 @@ fn wiki_dir_for(project: Option<&Path>) -> Option<PathBuf> {
         .as_deref()
         .and_then(crate::find_root)
         .or_else(|| crate::find_root(&std::env::current_exe().ok()?))?;
-    let d = root.join(og_idl::WIKI_DIR);
-    d.join("index.md").is_file().then_some(d)
+    let p = root.join(og_idl::API_INDEX_PATH);
+    p.is_file().then_some(p)
 }
 
-/// Every entry of every page under `dir`, its page named by its path
-/// without `.md` (`physics`, `physics/record-CharacterController`).
-pub fn load(dir: &Path) -> std::io::Result<Vec<Entry>> {
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
-        for e in std::fs::read_dir(dir)? {
-            let p = e?.path();
-            if p.is_dir() {
-                walk(&p, out)?;
-            } else if p.extension().is_some_and(|x| x == "md") {
-                out.push(p);
-            }
-        }
-        Ok(())
-    }
-    let mut files = Vec::new();
-    walk(dir, &mut files)?;
-    // In page-name order, the order `og api gen` built the index in.
-    let mut pages: Vec<(String, PathBuf)> = files
-        .into_iter()
-        .map(|p| {
-            let rel = p.strip_prefix(dir).unwrap_or(&p).with_extension("");
-            (rel.to_string_lossy().replace('\\', "/"), p)
-        })
-        .collect();
-    pages.sort();
-    let mut all = Vec::new();
-    for (page, p) in pages {
-        all.extend(entries(&page, &std::fs::read_to_string(&p)?));
-    }
-    Ok(all)
-}
-
-/// The shipped index, or one built from the pages when a wiki has none.
-pub fn index(dir: &Path) -> std::io::Result<SearchIndex> {
-    match std::fs::read_to_string(dir.join(og_idl::search::INDEX_FILE)) {
-        Ok(text) => SearchIndex::from_text(&text).ok_or_else(|| {
-            std::io::Error::other(format!(
-                "{} is not an og api find index; run `og api gen`",
-                og_idl::search::INDEX_FILE
-            ))
-        }),
-        Err(_) => Ok(SearchIndex::build(&load(dir)?)),
-    }
+pub fn load_index(path: &Path) -> std::io::Result<SearchIndex> {
+    let text = std::fs::read_to_string(path)?;
+    SearchIndex::from_text(&text).ok_or_else(|| {
+        std::io::Error::other(format!(
+            "{} is not an og api index; run `og api gen`",
+            path.display()
+        ))
+    })
 }
 
 /// The entry kinds `og api find --kind` takes.
@@ -378,9 +279,6 @@ pub const KINDS: [&str; 21] = [
     "creation",
 ];
 
-/// `og api find <words> [--kind K] [--limit N] [--json]`,
-/// `og api show <name> [--all] [--json]`, or
-/// `og api list [--kind K] [--json]`.
 // ── Typed Actions: api.list, api.find, api.show ──────────────────────────────
 use crate::action::subprocess::stamp_ok;
 use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
@@ -389,24 +287,23 @@ use og_core::reflect::source::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-fn open_wiki(ctx: &ProjectCtx) -> Result<(PathBuf, SearchIndex), OgCliError> {
+fn open_index(ctx: &ProjectCtx) -> Result<SearchIndex, OgCliError> {
     let base = ctx.root.as_deref().or(Some(ctx.caller_cwd.as_path()));
-    let dir = wiki_dir_for(base).ok_or_else(|| {
+    let path = api_index_for(base).ok_or_else(|| {
         OgCliError::new(
             "CLI_NOT_FOUND",
             format!(
-                "no API reference found: {}; or set OG_WIKI_DIR to the knowledge package's wiki/",
+                "no API reference index found: {}; run `og api gen` or set OG_API_INDEX",
                 crate::project::NO_ENGINE
             ),
         )
     })?;
-    let ix = index(&dir).map_err(|e| {
+    load_index(&path).map_err(|e| {
         OgCliError::new(
             "CLI_IO_ERROR",
-            format!("cannot read {}: {e}", dir.display()),
+            format!("cannot read {}: {e}", path.display()),
         )
-    })?;
-    Ok((dir, ix))
+    })
 }
 
 fn validate_kind(kind: Option<&str>) -> Result<Option<&str>, OgCliError> {
@@ -442,7 +339,7 @@ impl Action for ApiListAction {
 
     fn run(&self, ctx: &ProjectCtx, req: ApiListReq) -> Result<ActionOutput<Value>, OgCliError> {
         let kind = validate_kind(req.kind.as_deref())?;
-        let (_dir, ix) = open_wiki(ctx)?;
+        let ix = open_index(ctx)?;
         let val = list_value(&ix, kind);
         let mut human = String::new();
         for want in KINDS {
@@ -503,14 +400,14 @@ impl Action for ApiFindAction {
             ));
         }
         let limit = req.limit.unwrap_or(12);
-        let (_dir, ix) = open_wiki(ctx)?;
+        let ix = open_index(ctx)?;
         let hits = find(&ix, &query, kind);
         let rows: Vec<Value> = hits
             .iter()
             .take(limit)
             .map(|(d, score)| {
                 json!({
-                    "name": d.name, "kind": d.kind, "page": format!("{}.md", d.page),
+                    "name": d.name, "kind": d.kind, "module": d.module,
                     "summary": d.summary,
                     "score": (score.score * 10000.0).round() / 10000.0,
                     "bm25": score.bm25.map(|b| (b * 1000.0).round() / 1000.0),
@@ -531,10 +428,7 @@ impl Action for ApiFindAction {
                 let _ = writeln!(
                     human,
                     "{}  ({}, {}) — {}",
-                    d.name,
-                    d.kind,
-                    module_of(&d.page),
-                    d.summary
+                    d.name, d.kind, d.module, d.summary
                 );
             }
             if hits.len() > limit {
@@ -591,17 +485,9 @@ impl Action for ApiShowAction {
                 "expected a name, e.g. `og api show og.CharacterController`, or a module, e.g. `og api show input`",
             ));
         }
-        let (dir, ix) = open_wiki(ctx)?;
-        let json_str = show_formatted(&dir, &ix, query, kind, req.all, true)
+        let ix = open_index(ctx)?;
+        let (val, human) = show_data(&ix, query, kind, req.all, !ctx.json)
             .map_err(|e| OgCliError::new("CLI_NOT_FOUND", e))?;
-        let val: Value = serde_json::from_str(&json_str)
-            .map_err(|e| OgCliError::new("CLI_SERIALIZE_ERROR", e.to_string()))?;
-        let human = if ctx.json {
-            String::new()
-        } else {
-            show_formatted(&dir, &ix, query, kind, req.all, false)
-                .map_err(|e| OgCliError::new("CLI_NOT_FOUND", e))?
-        };
         Ok(ActionOutput::new(stamp_ok(val, true)).with_human(human))
     }
 }

@@ -64,7 +64,6 @@ export function createToggle(options: {
   };
 }
 
-/** What `createToggle` returns. */
 export type Toggle = ReturnType<typeof createToggle>;
 
 /**
@@ -121,5 +120,4 @@ export function createValueGroup(options: {
   };
 }
 
-/** What `createValueGroup` returns. */
 export type ValueGroup = ReturnType<typeof createValueGroup>;

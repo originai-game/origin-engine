@@ -421,7 +421,7 @@ pub fn og_web_frame_skipped() -> u32 {
     skipped
 }
 
-/// Fork s63: the bytes a display frame uploads at most (0: no limit;
+/// the bytes a display frame uploads at most (0: no limit;
 /// og-render's `set_upload_budget`); a texture past it is drawn from a
 /// stand-in and uploaded by a later frame.
 #[wasm_bindgen]
@@ -429,7 +429,7 @@ pub fn og_web_upload_budget(bytes: f64) {
     og_render::set_upload_budget(bytes as u64);
 }
 
-/// Fork s63: the textures still drawn from their stand-ins after the last
+/// the textures still drawn from their stand-ins after the last
 /// frame (the Worker draws the first frame again until none is left).
 #[wasm_bindgen]
 pub fn og_web_textures_deferred() -> u32 {
@@ -443,7 +443,7 @@ pub fn og_web_fonts_pending() -> u32 {
     og_runtime::fonts_pending()
 }
 
-/// Fork s70: the page's loading screen covers the canvas (on) or no longer
+/// the page's loading screen covers the canvas (on) or no longer
 /// does (off); a covered frame prepares without drawing (og-render
 /// `set_covered`).
 #[wasm_bindgen]

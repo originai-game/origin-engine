@@ -1,5 +1,5 @@
 // 256-byte FrameHeader view (`SHARED_BYTES[0x0000..0x0100)`), 32B local Mulberry32 RngSlot,
-// and deterministic 512-slot EntityPreAllocPool consumer (Seam 2 & Seam 3 — RFC-00 §2.2A).
+// and deterministic 512-slot EntityPreAllocPool consumer (Seam 2 & Seam 3.2A).
 
 import { words } from "./host.ts";
 import { rt } from "./state.ts";

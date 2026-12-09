@@ -1,5 +1,5 @@
 //! Scoped [`ActiveViewTable`] replacing `'static` transmutes on `ArchetypeView` and
-//! column `Ref`/`RefMut` borrows during system execution (Seam 3 / RFC-01 §3.4.3).
+//! column `Ref`/`RefMut` borrows during system execution (Seam 3 /).
 //!
 //! Instead of transmuting `og_ecs::ArchetypeView<'_>` and `Ref<'_, [u8]>` to `'static`,
 //! `ActiveViewTable` stores generation-stamped `(ArchetypeId, SchemaId)` borrow descriptors

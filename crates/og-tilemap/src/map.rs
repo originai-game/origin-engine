@@ -53,7 +53,7 @@ pub struct Layer {
     /// Off the orthogonal grid, each solid cell collides as its own diamond
     /// or hexagon (`cellColliders true`), as a game that tells cells apart
     /// by their colliders needs; by default each connected solid region is
-    /// one collider, its outline (G2-6).
+    /// one collider, its outline.
     pub cell_colliders: bool,
     pub repeat_x: bool,
     pub repeat_y: bool,

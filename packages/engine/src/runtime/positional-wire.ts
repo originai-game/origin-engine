@@ -1,5 +1,5 @@
 // Positional Binary Wire v2 (`OGW2`), binary `MQP2` query page reader, and
-// structured `OgError` binary decoder (Seam 3 — RFC-00 §2.2A/B, RFC-01 §3.2.2).
+// structured `OgError` binary decoder (Seam 3.2A/B).
 
 import { OgError, errorCodeFromId } from "./error.ts";
 import { FH_ERROR_CODE, FH_ERROR_LEN, SCRATCH_OFFSET } from "./frame-header.ts";

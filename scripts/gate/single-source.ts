@@ -928,8 +928,15 @@ function collectProductionSources(root: string): string[] {
   const packagesDir = join(root, "packages");
   if (existsSync(packagesDir)) {
     for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      files.push(...walkFiles(join(packagesDir, entry.name, "src"), ".ts"));
+      if (!entry.isDirectory() || entry.name === "knowledge") continue;
+      const pkgDir = join(packagesDir, entry.name);
+      files.push(...walkFiles(join(pkgDir, "src"), ".ts"));
+      files.push(...walkFiles(join(pkgDir, "src"), ".tsx"));
+      if (entry.name === "create") {
+        files.push(...walkFiles(join(pkgDir, "bin"), ".ts"));
+      } else if (entry.name === "launcher") {
+        files.push(...walkFiles(pkgDir, ".ts"));
+      }
     }
   }
 

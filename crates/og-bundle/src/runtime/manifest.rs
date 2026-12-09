@@ -39,7 +39,7 @@ pub enum StreamTrigger {
     },
     /// The camera inside the named entity's box (its position ± half its scale).
     Volume(String),
-    /// The world cells that place the declaring scene (G3-3): the group
+    /// The world cells that place the declaring scene: the group
     /// holds that sub-scene's blob and the assets it names, and loads ahead
     /// of the anchors nearing those cells (og-runtime's `stream::cells`).
     Cell,

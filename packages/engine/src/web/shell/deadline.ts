@@ -9,7 +9,7 @@ import type { HostError } from "./boot.ts";
  * `Atomics.wait` for a lane that never ends): it terminates the Worker and
  * reports a `hang`. A panicking lane is caught sooner, at the lane boundary.
  */
-// Fork s61: 120 s (was 15 s): a first frame that compiles and uploads a large scene's pipelines and
+// 120 s (was 15 s): a first frame that compiles and uploads a large scene's pipelines and
 // textures on a slow GPU (a cold shader cache on Windows) took more than 15 s and was stopped as a hang.
 export const FRAME_DEADLINE_MS = 120_000;
 

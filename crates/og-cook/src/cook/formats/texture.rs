@@ -148,7 +148,7 @@ pub(crate) fn with_encode_threads<R>(threads: usize, cook: impl FnOnce() -> R) -
     result
 }
 
-/// A streamed texture's mip tail (G3-3), from the blob of its whole chain
+/// A streamed texture's mip tail, from the blob of its whole chain
 /// (what `<id>#mips` holds): the chain's levels from the first whose
 /// longest side is at most [`MIP_TAIL`](crate::runtime::MIP_TAIL), byte for
 /// byte, and the whole chain's size in the raw section `mips`. A chain
@@ -1285,7 +1285,7 @@ fn with_sway(
     Ok(w.finish())
 }
 
-/// A texture output by how it stands to its source's mip chain (G3-3):
+/// A texture output by how it stands to its source's mip chain:
 /// `cook` makes the whole chain's blob under a stamp and its notes. A
 /// streamed texture's tail and `#mips` share one cook of the whole chain
 /// (under the `#mips` output's stamp, [`Source::whole_texture`]): `#mips`

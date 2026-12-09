@@ -15,7 +15,7 @@
   },
   "type": "module",
   "files": [
-    "wiki",
+    "api.tsv",
     "vfx",
     "looks",
     "scaffold",

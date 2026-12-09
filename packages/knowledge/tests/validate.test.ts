@@ -1,5 +1,5 @@
 // Public platform payload and binary asset resolution, without generated
-// wiki, presets or API/type outputs.
+// api.tsv, presets or API/type outputs.
 
 import { afterAll, expect, test } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

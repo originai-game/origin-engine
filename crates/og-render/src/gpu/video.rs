@@ -8,7 +8,7 @@
 //! own ([`FrameTexture::view`]): the decoded frames are shared, each view
 //! uploads the frame its player shows.
 //!
-//! A streamed video (decoded as it plays, G3-2) draws into a stream
+//! A streamed video (decoded as it plays) draws into a stream
 //! texture instead ([`RenderScene::add_stream_texture`]): a GPU texture of
 //! the frame's size, allocated as a render target is (transparent black
 //! until its first frame) and written in place as frames are decoded, so a

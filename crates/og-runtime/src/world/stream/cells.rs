@@ -1,4 +1,4 @@
-//! World cells (IDL `stream`, G3-3): entities that stream, not assets.
+//! World cells (IDL `stream`): entities that stream, not assets.
 //!
 //! A cell is an entity with an `og.StreamCell` whose `scene` is a sub-scene
 //! (a scene's `scene "<id>"` line on the entity, [`crate::world::assets::spawn_placed`]

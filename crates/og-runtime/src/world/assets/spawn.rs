@@ -234,7 +234,7 @@ pub(super) fn refresh_scene(
 pub(crate) enum Placement {
     /// Its top-level entities under this root (at the top level when `None`).
     Under(Option<Entity>),
-    /// A world cell's sub-scene (G3-3, [`crate::world::stream::cells`]): its
+    /// A world cell's sub-scene ([`crate::world::stream::cells`]): its
     /// top-level entities are roots placed at the cell's world pose after
     /// their own transforms, and every entity it spawns carries an
     /// `og.CellMember` naming the cell.
@@ -308,7 +308,7 @@ pub(crate) fn spawn_placed(
     Ok(spawned)
 }
 
-/// [`spawn_placed`] in parts (a world cell's `budget`, G3-3): spawns the
+/// [`spawn_placed`] in parts (a world cell's `budget`): spawns the
 /// scene's entities from `spawned.len()` up to `end`, pushing each onto
 /// `spawned` (the entities earlier parts spawned, in order: parents and
 /// prefab roots are found there), and once the last one is in, what

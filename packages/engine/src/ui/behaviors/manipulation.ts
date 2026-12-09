@@ -206,7 +206,6 @@ export function createRange(options: RangeOptions) {
   };
 }
 
-/** What `createRange` returns. */
 export type Range = ReturnType<typeof createRange>;
 
 /**
@@ -277,7 +276,6 @@ export function createHoldConfirm(options: {
   };
 }
 
-/** What `createHoldConfirm` returns. */
 export type HoldConfirm = ReturnType<typeof createHoldConfirm>;
 
 /**
@@ -400,7 +398,6 @@ export function createRadial(options: {
   return { wheel, item, wheelProps, itemProps, stick, sector, place };
 }
 
-/** What `createRadial` returns. */
 export type Radial = ReturnType<typeof createRadial>;
 
 /** Where a drop lands: the container's id and the slot in it. */
@@ -565,7 +562,6 @@ export function createDragDrop(options: {
   };
 }
 
-/** What `createDragDrop` returns. */
 export type DragDrop = ReturnType<typeof createDragDrop>;
 
 /**
@@ -622,5 +618,4 @@ export function createReorder(options: {
   };
 }
 
-/** What `createReorder` returns. */
 export type Reorder = ReturnType<typeof createReorder>;

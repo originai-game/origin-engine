@@ -96,7 +96,7 @@ export function webBuildMismatch(glue: Record<string, unknown>, expected = ENGIN
 }
 
 /**
- * Hard 2-second cap for lanes pool startup (RFC-01 §4.3): prevents a broken
+ * Hard 2-second cap for lanes pool startup: prevents a broken
  * `worker-src` CSP or unresponsive Worker from stalling boot for 10 s.
  */
 export const LANES_POOL_DEADLINE_MS = 2_000;

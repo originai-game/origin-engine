@@ -257,7 +257,7 @@ pub fn with_metadata(bytes: &[u8], entries: &[(&str, &str)]) -> Result<Vec<u8>, 
 /// The same texture from level `from` down: level `from` becomes level 0,
 /// its texels, DFD, key/value data and supercompression kept byte for
 /// byte, so the result is the lower levels of the whole chain exactly (a
-/// mip tail, G3-3). BasisLZ's global data keeps its codebooks and the
+/// mip tail). BasisLZ's global data keeps its codebooks and the
 /// image descriptors of the levels kept (their offsets are within each
 /// level, so none moves).
 pub fn tail(bytes: &[u8], from: usize) -> Result<Vec<u8>, String> {

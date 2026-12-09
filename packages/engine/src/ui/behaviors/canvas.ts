@@ -317,7 +317,6 @@ export function createPanViewport(options: {
   };
 }
 
-/** What `createPanViewport` returns. */
 export type PanViewport = ReturnType<typeof createPanViewport>;
 
 /**
@@ -646,5 +645,4 @@ export function createVirtualizer(options: {
   };
 }
 
-/** What `createVirtualizer` returns. */
 export type Virtualizer = ReturnType<typeof createVirtualizer>;

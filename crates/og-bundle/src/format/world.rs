@@ -84,7 +84,7 @@ pub mod layer_flag {
     /// bit is lit, so blobs cooked before it light their layers.
     pub const UNLIT: u32 = 32;
     /// One collider per solid cell off the orthogonal grid
-    /// (`og_tilemap::Layer::cell_colliders`, G2-6). A clear bit merges
+    /// (`og_tilemap::Layer::cell_colliders`). A clear bit merges
     /// them, so blobs cooked before it keep their bytes.
     pub const CELL_COLLIDERS: u32 = 64;
 }

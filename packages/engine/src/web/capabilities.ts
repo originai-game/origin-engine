@@ -1,4 +1,4 @@
-// Explicit async modular WASM capability sidecars (RFC-01 §3.4.5, Seam 6).
+// Explicit async modular WASM capability sidecars.
 //
 // Each optional capability (`physics3d`, `nav`, `procgen`, `story`, `motion`,
 // `av1`) ships as a standalone WebAssembly module (`og-cap-<name>.wasm`)
@@ -36,7 +36,7 @@ export function isCapabilityName(name: string): name is CapabilityName {
 }
 
 /**
- * Release / web `manifest.json` v2 `"wasm"` section (RFC-01 §6, Platform Contract).
+ * Release / web `manifest.json` v2 `"wasm"` section.
  */
 export interface WasmManifest {
   readonly core: string;

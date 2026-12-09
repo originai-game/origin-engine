@@ -1,4 +1,4 @@
-//! Unit tests for Wave 2.1 Track 2C (`og-anim` Core+2D+`motion` v2).
+//! Unit tests for (`og-anim` Core+2D+`motion` v2).
 
 use crate::*;
 use og_core::Str64;

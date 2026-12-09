@@ -1,7 +1,7 @@
 //! The outline of a flat triangle mesh: what a 2D [`crate::SHAPE_TRIMESH`]
 //! collider is (a polyline of the edges no two triangles share), and what a
 //! generated prism's walls are built from (a tilemap's merged solid
-//! regions, G2-6).
+//! regions).
 
 use crate::MeshDesc;
 use og_core::glam::Vec2;

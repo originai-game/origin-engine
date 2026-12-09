@@ -421,7 +421,7 @@ impl<'a> Gen<'a, '_> {
         writer: bool,
     ) {
         let strict = matches!(self.ix.decl(name), Some(TypeDecl::Struct(s)) if s.strict);
-        let _ = writeln!(out, "/// `{}`: packages/knowledge/wiki/{module}.md.", name);
+        let _ = writeln!(out, "/// `{}`: crates/og-api/api/{module}.rs.", name);
         let _ = writeln!(out, "#[derive(Clone, Debug, PartialEq)]");
         let _ = writeln!(out, "pub struct {} {{", name);
         for f in fields {
@@ -639,11 +639,7 @@ impl<'a> Gen<'a, '_> {
     }
 
     fn enumeration(&self, out: &mut String, module: &str, e: &Enum) {
-        let _ = writeln!(
-            out,
-            "/// `{}`: packages/knowledge/wiki/{module}.md.",
-            e.name
-        );
+        let _ = writeln!(out, "/// `{}`: crates/og-api/api/{module}.rs.", e.name);
         let _ = writeln!(
             out,
             "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]"
@@ -852,11 +848,7 @@ impl<'a> Gen<'a, '_> {
         let UnionRepr::Tagged(tag) = &u.repr else {
             unreachable!()
         };
-        let _ = writeln!(
-            out,
-            "/// `{}`: packages/knowledge/wiki/{module}.md.",
-            u.name
-        );
+        let _ = writeln!(out, "/// `{}`: crates/og-api/api/{module}.rs.", u.name);
         let _ = writeln!(out, "#[derive(Clone, Debug, PartialEq)]");
         let _ = writeln!(out, "pub enum {} {{", u.name);
         for c in &u.cases {

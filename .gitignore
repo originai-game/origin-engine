@@ -29,7 +29,7 @@ node_modules/
 /crates/og-host-web/src/generated/
 /crates/og-host-node/src/generated/
 /crates/og-host-c/src/generated/
-/packages/knowledge/wiki/
+/packages/knowledge/api.tsv
 /packages/knowledge/presets/
 /packages/knowledge/vfx/catalogue.json
 /packages/launcher/project-inputs.json

@@ -1,4 +1,4 @@
-//! Presentation-only camera state (RFC-03 §3.1.2).
+//! Presentation-only camera state.
 //!
 //! Owns all viewport-dependent and visual-feel camera state strictly outside
 //! ECS `StateScope::Sim` and `World::world_hash()`:

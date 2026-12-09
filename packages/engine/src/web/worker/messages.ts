@@ -41,7 +41,7 @@ export interface Start {
   /** The page draws the loading screen (project.ts `loading page`, fork s61): the canvas covered until og.loading.done. */
   stages?: boolean;
   /**
-   * Fork s60: project.ts `publish { pipelines }`, absent for `auto` (worker/device.ts `choose`): `sync`; `async`, the frame pipelines with createRenderPipelineAsync;
+ * project.ts `publish { pipelines }`, absent for `auto` (worker/device.ts `choose`): `sync`; `async`, the frame pipelines with createRenderPipelineAsync;
    * `prewarm`, only the warm-up behind the gate's; absent: synchronously.
    */
   pipelines?: "sync" | "async" | "prewarm";

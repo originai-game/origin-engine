@@ -1,6 +1,6 @@
 //! Draw-only refinement of coarse simulation meshes. Phong tessellation,
-//! Boubekeur and Alexa (2008), independently implemented from the paper;
-//! see third_party/phong-tessellation.md. No simulation reads this output.
+//! Boubekeur and Alexa (2008), independently implemented from the paper.
+//! No simulation reads this output.
 
 use crate::{Deferred, MeshData};
 use glam::Vec3;

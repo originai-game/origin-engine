@@ -226,7 +226,7 @@ pub struct WorldSemanticsNear {
     pub radius: f32,
 }
 
-/// Seam 5 query parameters matching RFC-05 §3.3.2 & RFC-06 `ProbeRequest::WorldSemantics`.
+/// Seam 5 query parameters `ProbeRequest::WorldSemantics`.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorldSemanticsParams {

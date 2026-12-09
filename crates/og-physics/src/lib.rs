@@ -1,73 +1,10 @@
-//! Origin Engine physics: rapier3d and rapier2d as an engine system over the
-//! ECS. The game API is
-//! `crates/og-api/api/physics.rs`.
+//! Origin Engine deterministic physics over rapier2d/rapier3d (`enhanced-determinism`).
+//! Public API contract lives in `crates/og-api/api/physics.rs`.
 //!
-//! | item | what it is |
-//! |---|---|
-//! | [`install`] | registers the types, inserts the [`Physics`] settings and schedules the `og.physics` system; returns a [`PhysicsSystem`] |
-//! | [`RigidBody`], [`Collider`], [`Velocity`] | the components (`og.RigidBody`, `og.Collider`, `og.Velocity`); bodies also need `og.Transform` |
-//! | [`Physics`] | the resource `og.Physics`: profile (2 or 3), gravity, substeps, solver iterations |
-//! | [`CollisionStarted`], [`CollisionEnded`], [`SensorEntered`], [`SensorExited`], [`Contact`] | the events, read the tick after the step that sent them |
-//! | [`PhysicsSystem`] | the system's handle: [`PhysicsSystem::set_mesh`] for convex and triangle-mesh shapes, [`PhysicsSystem::query`] for scene queries |
-//! | [`PhysicsQuery`], [`raycast`], [`shape_cast`], [`overlap`] | raycast, shape cast and overlap over the colliders as the world holds them |
-//! | [`Joint`] | fixed, hinge (limits, motor), slider, spring, rope and ball joints between bodies or to the world |
-//! | [`CharacterController`], [`PlatformerController`], [`CharacterEvent`] | virtual characters moved before rigid integration: slopes, steps, snapping, platforms; the 2D platformer's coyote time, buffer, variable jump, wall jumps, one-way platforms, corner correction |
-//! | [`Vehicle`], [`WheelPose`] | the 3D raycast car and the 2D wheel-joint car; [`PhysicsSystem::vehicle_wheels`] |
-//! | [`Rope`], [`Cloth`] | XPBD ropes and cloth pinned to entities, colliding with solids; [`PhysicsSystem::rope_points`], [`PhysicsSystem::cloth_points`] |
-//! | [`SoftBody`] | XPBD soft volumes (edges, volume, and hydrostatic Neo-Hookean constraints), colliding with solids; [`PhysicsSystem::soft_body_points`] |
-//! | [`Fluid2D`] | a 2D Position Based Fluid (PBF, spatial hash); [`PhysicsSystem::fluid_particles`] |
-//! | [`Fluid3D`] | a 3D Position Based Fluid (PBF, spatial hash); [`PhysicsSystem::fluid3d_particles`] |
-//! | [`WaterSurface`], [`WaterLine`], [`Splash`] | height-field water (3D) and a 1D Saint-Venant shallow-water line (2D), splashed by and floating bodies; og.Water (lake, sea, river) is crossed, cut and answered through the same path (`water`) |
-//! | [`Ragdoll`], [`RagdollRig`] | capsule bones and joints (ball joints in 3D, hinges about z in 2D) from a host-registered rig, blended between animation and physics |
-//!
-//! Everything beyond rigid bodies lives in the same rapier world and the
-//! same state block: joints and the wheel and bone bodies in rapier's
-//! sets, the ropes, cloth, fluid particles and water heights beside them in
-//! the saved simulation, the controllers' timers in their components. The
-//! order of a tick: sync the bodies, joints, vehicles and ragdolls; move
-//! the virtual controllers against the world; water pushes and floats the
-//! bodies in it; the rigid-body substeps interpolate controller poses; and
-//! ropes, cloth, soft bodies, garments and fluids follow (`sim::step`).
-//!
-//! **Layout.** One directory per mechanism. The profiles (`dim2.rs`,
-//! `dim3.rs`) compile the shared sources once each, so modules are named
-//! by `#[path]` and a file's directory says which mechanism it belongs to:
-//!
-//! | directory | mechanism |
-//! |---|---|
-//! | `rigid/` | the rapier world: bodies, colliders, the step, sleep, joints, scene queries, the air's drag, the debug lines |
-//! | `character/` | the controllers' move, the 2D platformer, ragdolls |
-//! | `vehicle/` | the raycast car, the 2D wheel-joint car, the drivetrain |
-//! | `soft/` | XPBD ropes, cloth, soft volumes, and garments |
-//! | `fluid/` | the 2D and 3D particle fluids |
-//! | `water/` | og.Water's bodies, height-field surfaces and lines, wakes, buoyancy |
-//! | `destruction/` | bond health, Blast's stress solver, islands, the 2D pixel terrain (no rapier) |
-//!
-//! At the top: the system (`tick.rs`), reading the world (`gather.rs`),
-//! the state block (`persist/`), the lanes and the stats.
-//!
-//! **Determinism.** rapier is built with `enhanced-determinism`. The rapier
-//! world persists between ticks (contacts and solver warm starts carry over)
-//! and is world state: the `og.physics` state block ([`og_ecs::StateBlock`])
-//! saves it, with what each entity's components were when physics last
-//! touched them, so `World::snapshot`/`restore` and `world_hash` cover the
-//! whole simulation and a world restored at any tick continues exactly as
-//! the uninterrupted run. Each tick the system first brings the rapier world
-//! in line with `og.Transform`, `og.RigidBody`, `og.Collider` and
-//! `og.Velocity` (in query order: archetype creation order, then row order):
-//! despawned bodies leave, new ones enter, a changed body, collider or scale
-//! rebuilds that body, and a transform or velocity that game code changed
-//! moves it. Then it steps and writes the dynamic bodies back. A restore of
-//! a snapshot without the block (and a tick that failed) rebuilds the rapier
-//! world from the components. The touching pairs a step ends with are
-//! carried to the next tick as [`Contact`] events, which is how Started/Ended
-//! are derived.
-//!
-//! The block carries the geometry of convex-hull, triangle-mesh and
-//! height-field colliders by its asset key (shape, handle, scale), not its
-//! triangles: meshes are assets, and decoding rebuilds those shapes from
-//! the meshes registered then. Forces and impulses game code queued for the
-//! next step ([`PhysicsSystem::apply_impulse`] and friends) are in it too.
+//! The rapier world and secondary solvers (joints, vehicles, controllers, ragdolls,
+//! XPBD ropes/cloth/soft bodies/garments, PBF fluids, water, destruction) persist in
+//! the `og.physics` [`og_ecs::StateBlock`] so snapshot/restore and `world_hash` remain
+//! bit-exact across runs. Profiles (`dim2.rs`, `dim3.rs`) compile shared modules via `#[path]`.
 
 #[path = "vehicle/drivetrain.rs"]
 mod drivetrain;
@@ -135,7 +72,7 @@ pub const SYSTEM_NAME: &str = "og.physics";
 pub use og_physics_data::{MeshDesc, PolylineDesc};
 
 /// The bit of a mesh handle that marks a mesh generated from world state
-/// (a tilemap's merged solid regions, G2-6) rather than loaded as an asset:
+/// (a tilemap's merged solid regions) rather than loaded as an asset:
 /// the shapes of colliders naming one are saved with the world, so a save
 /// restores without the mesh registered. Asset handles never set it, and
 /// a handle with it still fits a JavaScript number (below 2^53).

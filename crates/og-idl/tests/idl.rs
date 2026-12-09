@@ -248,7 +248,7 @@ fn the_repository_idl_is_valid_and_covers_the_design() {
             "formatDuration"
         ]
     );
-    // G2-8: dialogue and quests.
+    // dialogue and quests.
     assert_eq!(
         fns("story"),
         [

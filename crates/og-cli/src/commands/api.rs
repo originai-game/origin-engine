@@ -1,7 +1,7 @@
-//! `og api gen [--wiki]` and `og api check`: the IDL's generated files
-//! (crates/og-api/src/lib.rs), including the wiki the knowledge package ships
-//! (`packages/knowledge/wiki/`), and the look presets flattened by og-cook
-//! for its art brief (`packages/knowledge/presets/`).
+//! `og api gen [--index]` and `og api check`: the IDL's generated files
+//! (crates/og-api/src/lib.rs), the single-file API index shipped in the
+//! knowledge package (`packages/knowledge/api.tsv`), and the look presets
+//! flattened by og-cook for its art brief (`packages/knowledge/presets/`).
 
 use crate::action::{Action, ActionOutput, ProjectCtx, Scope};
 use crate::output_error::OgCliError;
@@ -14,9 +14,9 @@ use std::process::ExitCode;
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ApiGenReq {
-    /// Regenerate only the wiki pages.
+    /// Regenerate only the single-file API index (`packages/knowledge/api.tsv`) and VFX catalogue.
     #[serde(default)]
-    pub wiki: bool,
+    pub index: bool,
     /// Optional engine repository root directory.
     #[serde(default)]
     pub root: Option<String>,
@@ -31,13 +31,13 @@ impl Action for ApiGenAction {
     const NAME: &'static str = "api.gen";
     const CLI_PATH: &'static str = "api gen";
     const SUMMARY: &'static str =
-        "Regenerate IDL, author schemas, wiki and launcher project inputs";
+        "Regenerate IDL, author schemas, API index and launcher project inputs";
     const SCOPE: Scope = Scope::EngineRepo;
     const BLOCKING: bool = true;
 
     fn run(&self, ctx: &ProjectCtx, req: ApiGenReq) -> Result<ActionOutput<Value>, OgCliError> {
         let root = resolve_repo_root(ctx, req.root.as_deref())?;
-        let code = api_gen(&root, req.wiki);
+        let code = api_gen(&root, req.index);
         let ok = code == ExitCode::SUCCESS;
         Ok(ActionOutput::new(json!({ "ok": ok }))
             .with_human("")
@@ -97,11 +97,11 @@ fn resolve_repo_root(ctx: &ProjectCtx, root: Option<&str>) -> Result<PathBuf, Og
     })
 }
 
-/// Writes every generated file, or with `wiki` only the wiki pages, and
-/// removes wiki pages the IDL no longer generates (a deleted module's page).
-fn api_gen(root: &Path, wiki: bool) -> ExitCode {
+/// Writes every generated file, or with `index_only` only `packages/knowledge/api.tsv`
+/// and `packages/knowledge/vfx/catalogue.json`.
+fn api_gen(root: &Path, index_only: bool) -> ExitCode {
     // The flattened look presets the art brief reads.
-    if !wiki {
+    if !index_only {
         let presets = match presets(root) {
             Ok(p) => p,
             Err(e) => {
@@ -141,19 +141,23 @@ fn api_gen(root: &Path, wiki: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut files = if wiki {
-        og_idl::generate_wiki(&api)
+    let mut files = if index_only {
+        Vec::new()
     } else {
-        og_idl::generate(&api)
+        og_idl::generate_core(&api)
     };
-    match reference_pages(root, &files) {
-        Ok(extra) => og_idl::extend(&mut files, &extra),
+    let mut entries = og_idl::api_entries(&api);
+    match extend_reference_entries(root, &mut entries) {
+        Ok(vfx_catalogue_file) => {
+            files.push(og_idl::build_api_index(&entries));
+            files.push(vfx_catalogue_file);
+        }
         Err(e) => {
             eprintln!("og api gen: {e}");
             return ExitCode::FAILURE;
         }
     }
-    if !wiki {
+    if !index_only {
         files.push(crate::action::schema::launcher_project_inputs());
         match author_declarations() {
             Ok(file) => files.push(file),
@@ -178,7 +182,7 @@ fn api_gen(root: &Path, wiki: bool) -> ExitCode {
         Ok(w) => w,
         Err(code) => return code,
     };
-    if !wiki {
+    if !index_only {
         let ui = match ui_declarations(root) {
             Ok(ui) => ui,
             Err(e) => {
@@ -202,41 +206,10 @@ fn api_gen(root: &Path, wiki: bool) -> ExitCode {
         files.len() - written.len(),
         files.len()
     );
-    // Pages the IDL no longer generates, at any depth (a deleted module's
-    // page and its items' pages, a removed type's page).
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                walk(&p, out);
-            } else {
-                out.push(p);
-            }
-        }
-    }
-    let mut found = Vec::new();
-    walk(&root.join(og_idl::WIKI_DIR), &mut found);
-    let mut stale: Vec<PathBuf> = found
-        .into_iter()
-        .filter(|p| {
-            let rel = p
-                .strip_prefix(root)
-                .unwrap_or(p)
-                .to_string_lossy()
-                .replace('\\', "/");
-            !files.iter().any(|f| f.path == rel)
-        })
-        .collect();
-    stale.sort();
-    for p in stale {
-        if let Err(e) = std::fs::remove_file(&p) {
-            eprintln!(
-                "og api gen: cannot remove the stale page {}: {e}",
-                p.display()
-            );
-            return ExitCode::FAILURE;
-        }
-        println!("removed {}", p.display());
+    // Clean up any legacy generated wiki directory on disk.
+    let old_wiki = root.join("packages/knowledge/wiki");
+    if old_wiki.exists() {
+        let _ = std::fs::remove_dir_all(&old_wiki);
     }
     // The ignored TS build output must exist before the package is checked,
     // including when this command runs in a fresh checkout with a cached og.
@@ -282,61 +255,49 @@ fn presets(root: &Path) -> Result<Presets, String> {
     Ok(Presets { files, stale })
 }
 
-/// Small reference pages, not author manuals: fields come from the checked
-/// input schemas and props from the components' own TypeScript declarations.
-/// Every worked example ([`examples`]) is added to its file kind's page and
-/// to the page of each function in `idl` (the IDL's generated wiki) it calls;
-/// a function page with an example is returned in full, replacing the IDL's.
-fn reference_pages(
+/// Enriches IDL entries with worked examples and appends schema/source-backed
+/// file, UI component, behavior, VFX, catalogue, and genre entries directly in
+/// memory (plus returns the generated `packages/knowledge/vfx/catalogue.json`).
+fn extend_reference_entries(
     root: &Path,
-    idl: &[og_idl::Generated],
-) -> Result<Vec<og_idl::Generated>, String> {
+    entries: &mut Vec<og_idl::search::Entry>,
+) -> Result<og_idl::Generated, String> {
+    use og_idl::search::{Entry, first_sentence};
     let examples = examples(root)?;
-    let mut files = Vec::new();
-    let prefix = format!("{}/", og_idl::WIKI_DIR);
-    for page in idl {
-        let Some((module, name)) = page
-            .path
-            .strip_prefix(&prefix)
-            .and_then(|p| p.strip_suffix(".md"))
-            .and_then(|p| p.split_once("/fn-"))
-        else {
+    for entry in entries.iter_mut() {
+        if entry.kind != "fn" {
             continue;
-        };
-        let call = format!("{module}.{name}(");
+        }
+        let fn_name = entry.name.rsplit('.').next().unwrap_or(&entry.name);
+        let call = format!("{}.{fn_name}(", entry.module);
         let shown: String = examples
             .iter()
             .filter(|e| e.source.contains(&call))
             .map(|e| e.text.as_str())
             .collect();
         if !shown.is_empty() {
-            files.push(og_idl::Generated {
-                path: page.path.clone(),
-                contents: format!("{}\n{shown}", page.contents.trim_end()),
-            });
+            entry.body = format!("{}\n\n{}", entry.body.trim_end(), shown.trim_end());
         }
     }
-    let mut index = String::from(
-        "<!-- Generated from crates/og-api/api/ and checked input/component declarations by og api gen. -->\n\n# File and component reference\n\n",
-    );
     let components = crate::ui_components::entries(root)?;
     let file_kinds = og_cook::cook::file_types::entries()?;
     let behaviors = crate::ui_components::behaviors(root)?;
-    let mut catalogues = crate::api_lookup::catalogue::pages(root, idl, &components)?;
-    catalogues.extend(crate::api_lookup::genres::pages(
+    let runtime_ui = crate::ui_components::runtime(root)?;
+    let mut extra = crate::api_lookup::catalogue::entries(root, entries, &components)?;
+    extra.extend(crate::api_lookup::genres::entries(
         root,
-        idl,
+        entries,
         &file_kinds,
         &components,
         &behaviors,
     )?);
-    for (kind, entries) in [
+    for (kind, items) in [
         ("file", file_kinds),
         ("component", components),
         ("behavior", behaviors),
-        ("ui", crate::ui_components::runtime(root)?),
+        ("ui", runtime_ui),
     ] {
-        for (name, mut body) in entries {
+        for (name, mut body) in items {
             if kind == "file" {
                 let shown: String = examples
                     .iter()
@@ -348,27 +309,29 @@ fn reference_pages(
             let query = if kind == "file" {
                 format!("file:{name}")
             } else {
-                name.clone()
+                name
             };
-            let path = format!("reference/{kind}-{name}.md");
-            index.push_str(&format!("- [`{query}`]({path})\n"));
-            files.push(og_idl::Generated {
-                path: format!("{}/{path}", og_idl::WIKI_DIR),
-                contents: format!("<!-- Generated from crates/og-api/api/ and checked input/component declarations by og api gen. -->\n\n<a id=\"{kind}-{name}\"></a>\n### `{query}`\n\n{body}"),
+            let trimmed = body.trim();
+            let summary =
+                first_sentence(trimmed.lines().find(|l| !l.trim().is_empty()).unwrap_or(""));
+            extra.push(Entry {
+                name: query.clone(),
+                kind: kind.to_string(),
+                module: "reference".to_string(),
+                summary,
+                body: format!("### `{query}`\n\n{trimmed}"),
             });
         }
     }
     let packs = super::ui::extensions::vfx_catalogue(root)?;
-    files.push(og_idl::Generated {
+    let vfx_catalogue = og_idl::Generated {
         path: "packages/knowledge/vfx/catalogue.json".into(),
         contents: serde_json::to_string_pretty(&packs).map_err(|e| e.to_string())? + "\n",
-    });
+    };
     for pack in &packs {
         let name = &pack.manifest.name;
-        let path = format!("reference/vfx-{name}.md");
-        index.push_str(&format!("- [`vfx:{name}`]({path})\n"));
-        let mut body = format!(
-            "<!-- Generated from crates/og-api/api/ and checked effect pack catalogues by og api gen. -->\n\n<a id=\"vfx-{name}\"></a>\n### `vfx:{name}`\n\n{} {} pack. Install via `og apply` (`installPack` kind `vfx`, pack `{name}`); list effects with `og api list --kind vfx`.\n\n",
+        let pack_summary = format!(
+            "{} {} pack. Install via `og apply` (`installPack` kind `vfx`, pack `{name}`); list effects with `og api list --kind vfx`.",
             pack.manifest.description,
             if pack.bundled {
                 "Bundled"
@@ -376,10 +339,14 @@ fn reference_pages(
                 "Downloadable"
             }
         );
-        body.push_str(&format!(
-            "```json\n{}\n```\n\n",
-            serde_json::to_string_pretty(pack).map_err(|e| e.to_string())?
-        ));
+        let pack_json = serde_json::to_string_pretty(pack).map_err(|e| e.to_string())?;
+        extra.push(Entry {
+            name: format!("vfx:{name}"),
+            kind: "vfx".to_string(),
+            module: "reference".to_string(),
+            summary: first_sentence(&pack_summary),
+            body: format!("### `vfx:{name}`\n\n{pack_summary}\n\n```json\n{pack_json}\n```"),
+        });
         for effect in &pack.effects {
             let path = effect["path"]
                 .as_str()
@@ -397,28 +364,21 @@ fn reference_pages(
                         .join(", ")
                 })
                 .unwrap_or_default();
-            body.push_str(&format!("<a id=\"vfx-{}\"></a>\n### `base/vfx/{name}/{path}`\n\n{title}: {category} effect in the {name} pack ({keywords}). Install via `og apply` (`installPack` kind `vfx`, pack `{name}`), then preview with `og preview vfx base/vfx/{name}/{path} --no-cost`.\n\n", path.replace('/', "-")));
+            let eff_name = format!("base/vfx/{name}/{path}");
+            let eff_desc = format!(
+                "{title}: {category} effect in the {name} pack ({keywords}). Install via `og apply` (`installPack` kind `vfx`, pack `{name}`), then preview with `og preview vfx {eff_name} --no-cost`."
+            );
+            extra.push(Entry {
+                name: eff_name.clone(),
+                kind: "vfx".to_string(),
+                module: "reference".to_string(),
+                summary: first_sentence(&eff_desc),
+                body: format!("### `{eff_name}`\n\n{eff_desc}"),
+            });
         }
-        files.push(og_idl::Generated {
-            path: format!("{}/{path}", og_idl::WIKI_DIR),
-            contents: body,
-        });
     }
-    for page in catalogues {
-        let path = page
-            .path
-            .strip_prefix(&format!("{}/", og_idl::WIKI_DIR))
-            .unwrap_or(&page.path);
-        for entry in og_idl::search::entries(path.trim_end_matches(".md"), &page.contents) {
-            index.push_str(&format!("- [`{}`]({path}) ({})\n", entry.name, entry.kind));
-        }
-        files.push(page);
-    }
-    files.push(og_idl::Generated {
-        path: format!("{}/reference.md", og_idl::WIKI_DIR),
-        contents: index,
-    });
-    Ok(files)
+    entries.extend(extra);
+    Ok(vfx_catalogue)
 }
 
 /// The worked examples' project: one content file per example.

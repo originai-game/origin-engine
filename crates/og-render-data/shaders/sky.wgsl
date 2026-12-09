@@ -242,7 +242,7 @@ fn sky_physical_look(d: vec3<f32>, pixel: vec2<f32>, pixel_angle: f32) -> vec3<f
   }
   let sky = sky_rolloff(raw_sky + frame.sky_scatter[5].rgb, 0.6, 0.8);
   // Composite the solar radiance after atmospheric scattering, as in
-  // Hillaire 2020 / UE SkyAtmosphere (third_party/hillaire-sky.md).
+  // Hillaire 2020 / UE SkyAtmosphere (third_party/hillaire-sky.LICENSE.txt).
   // sun_intensity is radiance in the engine's scene-linear units, not a
   // display value. Keep its HDR energy for bloom and the output tonemapper;
   // atmospheric extinction, not a hue-normalized brightness cap, reddens it.

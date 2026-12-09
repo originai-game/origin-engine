@@ -13,8 +13,7 @@
 // choose a promising cell, return to it by restoring its snapshot (the
 // engine's whole-world snapshot replaces Go-Explore's emulator restore), then
 // explore from it with random inputs, adding every new cell met. Its parts
-// come from these, re-implemented here (no code is copied; the sources and
-// their licences are in third_party/explore.md):
+// come from these papers, re-implemented from scratch (no third-party code):
 // - cells: Go-Explore's domain-knowledge cells, read through reflection
 //   (probe.observe): each game field bucketed, integers by value up to 16
 //   and by power of two beyond, numbers in -1..1 in eighths, others by

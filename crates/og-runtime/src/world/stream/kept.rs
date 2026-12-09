@@ -1,5 +1,5 @@
 //! A persisted cell's entities kept while it is unloaded (`StreamCell.persist`,
-//! G3-3), as the og.cells block holds them ([`super::cell_store::Row`]):
+//!), as the og.cells block holds them ([`super::cell_store::Row`]):
 //! taken as the cell unloads, checked and spawned again as it loads.
 
 use super::cell_store::Row;

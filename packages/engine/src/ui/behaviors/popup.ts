@@ -280,7 +280,6 @@ export function createPopup(options: PopupOptions) {
   };
 }
 
-/** What `createPopup` returns. */
 export type Popup = ReturnType<typeof createPopup>;
 
 /** One toast (ui-sdk's toast queue). */
@@ -392,5 +391,4 @@ export function createToastQueue(options: { now: () => number; max?: number | un
   };
 }
 
-/** What `createToastQueue` returns. */
 export type ToastQueue = ReturnType<typeof createToastQueue>;

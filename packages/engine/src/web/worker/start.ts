@@ -1,4 +1,4 @@
-// The engine Worker's 4-track Parallel DAG Web Boot (RFC-01 §4.3):
+// The engine Worker's 4-track Parallel DAG Web Boot:
 //   Track A (`gpu`):    WebGPU readiness probe + video decoder capability probe
 //   Track B (`wasm`):   Microsecond SAB probe + stream-compile `og-core.wasm`
 //                       (or `og-core-lanes.wasm`, 2 s pool cap) + concurrently

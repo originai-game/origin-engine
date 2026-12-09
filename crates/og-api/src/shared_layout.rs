@@ -2,7 +2,7 @@
 //! deterministic 512-slot `EntityPreAllocPool`, scratch / binary `MQP2` page, and
 //! 12-opcode 8B-aligned `TickCommandBuffer`).
 //!
-//! Frozen cross-RFC contract (Seam 2 & Seam 3 — RFC-00 §2.2A/B, RFC-01 §3.2).
+//! Frozen cross-RFC contract (Seam 2 & Seam 3.2A/B).
 
 use core::mem::{offset_of, size_of};
 
@@ -59,7 +59,7 @@ pub const FRAME_DISPATCH_UI_CHECKPOINT_CAPTURE: u32 = 5;
 
 /// 256-byte, 64-byte-aligned shared frame header residing at `SHARED_BYTES[0x0000..0x0100)`.
 ///
-/// Exact cross-RFC layout (RFC-00 §2.2A):
+/// Exact cross-RFC layout:
 /// - Cache line 0 (`0x00..0x40`): Seam 2 revision/dirty gates & deterministic sim clock
 /// - Cache line 1 (`0x40..0x80`): Seam 3 zero-alloc system dispatch, error & command cursors
 /// - Cache line 2 (`0x80..0xA0`): Seam 3 32B local deterministic Mulberry32 `RngSlot`
@@ -217,7 +217,7 @@ impl CmdOpcode {
 pub const CMD_FLAG_HAS_SPAWN_SITE: u16 = 1 << 0;
 pub const CMD_FLAG_DEFERRED: u16 = 1 << 1;
 
-// ── Compile-time byte-offset & size proofs (RFC-00 §2.2A/B) ────────────────
+// ── Compile-time byte-offset & size proofs ────────────────
 const _: () = {
     assert!(SHARED_BYTES == 262_144);
     assert!(ENTITY_POOL_OFFSET == 0x0100);

@@ -1,5 +1,4 @@
 // Independent Phong tessellation (Boubekeur & Alexa, 2008).
-// Technique attribution: third_party/phong-tessellation.md.
 struct Vertex { pn: vec4<f32>, nuv: vec4<f32>, color: vec4<f32>, tangent: vec4<f32> }
 @group(0) @binding(0) var<storage, read> coarse: array<Vertex>;
 @group(0) @binding(1) var<storage, read> topology: array<u32>;

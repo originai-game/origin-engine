@@ -13,8 +13,7 @@
 //         the layers under it (sky.wgsl);
 //       - two of light_out's layers, the clouds' own shadow on themselves,
 //         a Beer shadow map (Hillaire, "Physically Based and Scalable
-//         Atmospheres in Unreal Engine", SIGGRAPH 2020;
-//         third_party/nubis-clouds.md): the optical depth of the cloud
+//         Atmospheres in Unreal Engine", SIGGRAPH 2020): the optical depth of the cloud
 //         along the ray from each eighth of the layer's height up to its
 //         top, from its base to three quarters up (`CloudBeer`), and the
 //         depth of the cloud's envelope from its base, the cloud without

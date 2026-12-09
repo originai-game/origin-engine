@@ -12,7 +12,7 @@ pub struct CookedTexture {
     /// fallback when `meta.has_content_hash()` is false), avoiding runtime SipHash.
     content_hash: u64,
     /// A streamed texture's whole chain, when this blob holds only its mip
-    /// tail (`texture { stream true }`, G3-3); [`mips_id`] holds every level.
+    /// tail (`texture { stream true }`); [`mips_id`] holds every level.
     pub mips: Option<MipChain>,
     /// Its source's EXIF orientation (1 to 8, 1 upright): the texels are
     /// as stored, and a UI image that honours it turns them upright at

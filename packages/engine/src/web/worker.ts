@@ -110,7 +110,7 @@ export function startWorker(game: GameToken): void {
   const calls = callsOf(run);
 
   self.onmessage = async ({ data }) => {
-    // Fork s62: a copy of this Worker in the boot's Basis pool.
+ // a copy of this Worker in the boot's Basis pool.
     if ((data as { type: string }).type === "og-basis") return basisJob(data as unknown as Parameters<typeof basisJob>[0]);
     if (data.type === "start") {
       await start(game, data, run, gate, loop);

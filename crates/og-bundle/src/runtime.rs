@@ -1043,7 +1043,7 @@ impl Bundle {
         og_timeline::Timeline::from_bytes(data).map_err(|e| invalid(&blob, e))
     }
 
-    /// A navmesh blob's agent profiles (G2-4: the `profiles` section, the
+    /// A navmesh blob's agent profiles (the `profiles` section, the
     /// names one per line, the blob's own tables' first): empty for a
     /// navmesh of one unnamed agent.
     pub fn navmesh_profiles(&self, id: &str, bytes: &[u8]) -> Result<Vec<String>, LoadError> {

@@ -1,4 +1,4 @@
-//! The `og.cells` state block (G3-3): what the world's cells keep outside
+//! The `og.cells` state block: what the world's cells keep outside
 //! their entities, so a snapshot, a save, the hash and a rollback carry it.
 //!
 //! - **Persisted cells** (`StreamCell.persist`): when one unloads, its

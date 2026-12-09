@@ -1,5 +1,5 @@
 // Zero-FFI FrameHeader UI sync, binary PatchOp encoding (`CMD_UI_PATCH_SLICE 0x000B`),
-// and on-demand `DISPATCH_UI_CHECKPOINT_CAPTURE = 5` helpers (RFC-04 §3.1-3.3).
+// and on-demand `DISPATCH_UI_CHECKPOINT_CAPTURE = 5` helpers.
 
 import type { UiEventKind, UiHostTag, UiOp } from "../../types/internal.d.ts";
 

@@ -1,5 +1,4 @@
-//! The scenes' shared set dressing (`assets/kit`, its origins and licences
-//! in `assets/kit/README.md`): ruins, a town and a yard's wares
+//! The scenes' shared set dressing (`assets/kit`): ruins, a town and a yard's wares
 //! (`assets/kit/<name>.glb`, [`prop`]) and tiling surfaces (grass, cobbles,
 //! planks, a rubble stone wall and a rock face:
 //! `assets/kit/ground/<name>.*.jpg`, [`surface`]), so a scene stands in a

@@ -1,135 +1,31 @@
-//! The API reference as entries, and the ranking `og api find` uses: BM25F
-//! over each entry's name, summary, member names and body, with camelCase,
-//! snake_case and dot tokenizing, a light stemmer and typo tolerance (an
-//! unknown query word matches the index's words within one or two edits).
-//! `og api gen` builds the index from the generated pages and ships it
-//! beside them ([`INDEX_FILE`]), with each entry's static embedding
-//! ([`crate::embed`]); a query's BM25F and embedding rankings are fused by
-//! reciprocal rank. A query scores every entry in milliseconds on one core,
-//! with no service. It returns entries and scores only: the agent chooses.
+//! The API reference as structured entries and single-file search index
+//! (`packages/knowledge/api.tsv`): BM25F over each entry's name, summary,
+//! member names, body and aliases fused by reciprocal rank with quantized
+//! static embeddings ([`crate::embed`]), plus the inline entry body read
+//! directly by `og api show`.
 
 use std::collections::BTreeMap;
 
-/// The index's file name in the wiki directory.
-pub const INDEX_FILE: &str = "search.tsv";
+/// The single-file API index name (`packages/knowledge/api.tsv`,
+/// `knowledge/api.tsv` in published `@origingame/engine`).
+pub const API_INDEX_FILE: &str = "api.tsv";
 
-/// One anchored entry of a wiki page.
+/// The prefix of an entry's aliases line, which `og api find` indexes as its own field.
+pub const ALSO_KNOWN_AS: &str = "Also known as: ";
+
+/// One API reference entry indexed for `og api find`, `og api show`, and `og api list`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
-    /// The documented name, as the heading or row writes it (`og.CharacterController`, `Camera.lookAt`, `BODY_STATIC`).
+    /// The documented name (`og.CharacterController`, `Camera.lookAt`, `BODY_STATIC`).
     pub name: String,
-    /// The anchor's kind: module, fn, record, type, member, const, value, column, file or component.
+    /// The entry kind: module, fn, record, type, member, const, value, column, file, component, etc.
     pub kind: String,
-    /// The page, relative to the wiki directory and without `.md` (`physics`, `physics/record-CharacterController`).
-    pub page: String,
+    /// The owning module or catalogue group (`physics`, `ui_core`, `reference`).
+    pub module: String,
     /// The first sentence of its doc.
     pub summary: String,
-    /// The entry's text as the page writes it.
+    /// Full body printed by `og api show`.
     pub body: String,
-}
-
-/// Every anchored entry of one wiki page.
-pub fn entries(page: &str, text: &str) -> Vec<Entry> {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut out = Vec::new();
-    // The page's module overview (`# The `input` module` to its contents).
-    if let Some(h) = lines
-        .iter()
-        .position(|l| l.starts_with("# The `") && l.ends_with("` module"))
-    {
-        let end = lines[h..]
-            .iter()
-            .position(|l| l.starts_with("## ") || block_anchor(l).is_some())
-            .map_or(lines.len(), |n| h + n);
-        let summary = lines[h + 1..end]
-            .iter()
-            .find(|l| !l.trim().is_empty())
-            .map(|l| first_sentence(l))
-            .unwrap_or_default();
-        out.push(Entry {
-            name: between(lines[h], '`', '`').unwrap_or_default().to_string(),
-            kind: "module".to_string(),
-            page: page.to_string(),
-            summary,
-            body: lines[h..end].join("\n").trim().to_string(),
-        });
-    }
-    let mut i = 0;
-    while i < lines.len() {
-        let line = lines[i];
-        if let Some((kind, rest)) = row_anchor(line) {
-            let name = between(rest, '`', '`').unwrap_or_default().to_string();
-            let summary = line
-                .trim_end()
-                .trim_end_matches('|')
-                .rsplit('|')
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            out.push(Entry {
-                name,
-                kind,
-                page: page.to_string(),
-                summary: first_sentence(&summary),
-                body: line.to_string(),
-            });
-            i += 1;
-            continue;
-        }
-        if let Some(kind) = block_anchor(line) {
-            let mut j = i + 1;
-            while j < lines.len()
-                && block_anchor(lines[j]).is_none()
-                && !lines[j].starts_with("## ")
-            {
-                j += 1;
-            }
-            let block = &lines[i + 1..j];
-            let heading = block
-                .iter()
-                .find(|l| l.starts_with('#'))
-                .copied()
-                .unwrap_or("");
-            let name = between(heading, '`', '`').unwrap_or_default().to_string();
-            let raw_summary = block
-                .iter()
-                .skip_while(|l| !l.starts_with('#'))
-                .skip(1)
-                .find(|l| !l.trim().is_empty())
-                .map(|l| first_sentence(l))
-                .unwrap_or_default();
-            out.push(Entry {
-                name,
-                kind,
-                page: page.to_string(),
-                summary: raw_summary,
-                body: block.join("\n").trim().to_string(),
-            });
-            i = j;
-            continue;
-        }
-        i += 1;
-    }
-    out
-}
-
-fn block_anchor(line: &str) -> Option<String> {
-    let rest = line.strip_prefix("<a id=\"")?;
-    Some(rest.split('-').next()?.to_string())
-}
-
-fn row_anchor(line: &str) -> Option<(String, &str)> {
-    let rest = line.strip_prefix("| <a id=\"")?;
-    let kind = rest.split('-').next()?.to_string();
-    let after = rest.split_once("</a>")?.1;
-    Some((kind, after))
-}
-
-fn between(s: &str, open: char, close: char) -> Option<&str> {
-    let start = s.find(open)? + open.len_utf8();
-    let end = s[start..].find(close)? + start;
-    Some(&s[start..end])
 }
 
 fn clip_summary(s: &str) -> String {
@@ -242,23 +138,11 @@ fn fields(e: &Entry) -> [Vec<String>; NF] {
     let mut body = String::new();
     // The IDL source quote and the binding line carry no words a reader asks
     // with; the TypeScript signature (its parameter names) stays.
-    let mut idl = false;
     for line in e.body.lines() {
-        if line.starts_with("```rust") {
-            idl = true;
+        if line.starts_with("```") || line.starts_with("<a id=") {
             continue;
         }
-        if idl {
-            idl = !line.starts_with("```");
-            continue;
-        }
-        if line.starts_with("```")
-            || line.starts_with("Binding symbol ")
-            || line.starts_with("<sub>")
-        {
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix(crate::r#gen::wiki::ALSO_KNOWN_AS) {
+        if let Some(rest) = line.strip_prefix(ALSO_KNOWN_AS) {
             aliases.push_str(rest);
             continue;
         }
@@ -287,13 +171,14 @@ fn fields(e: &Entry) -> [Vec<String>; NF] {
     ]
 }
 
-/// One entry of the index: what `find` prints, and its fields' lengths.
+/// One entry of the index: what `find`, `list`, and `show` read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Doc {
     pub name: String,
     pub kind: String,
-    pub page: String,
+    pub module: String,
     pub summary: String,
+    pub body: String,
     pub len: [u32; NF],
     /// The entry's embedding (crate::embed), int8 with its scale.
     pub vec: Vec<i8>,
@@ -333,12 +218,7 @@ fn embed_text(e: &Entry) -> String {
             code = !code;
             continue;
         }
-        if code
-            || line.starts_with('|')
-            || line.starts_with("Binding symbol ")
-            || line.starts_with("<sub>")
-            || line.starts_with("<a id=")
-        {
+        if code || line.starts_with('|') || line.starts_with("<a id=") {
             continue;
         }
         prose.push_str(line);
@@ -353,7 +233,7 @@ fn embed_text(e: &Entry) -> String {
     let aliases = e
         .body
         .lines()
-        .find_map(|l| l.strip_prefix(crate::r#gen::wiki::ALSO_KNOWN_AS))
+        .find_map(|l| l.strip_prefix(ALSO_KNOWN_AS))
         .unwrap_or("");
     let summary = e.summary.as_str();
     format!(
@@ -402,8 +282,9 @@ impl SearchIndex {
             ix.docs.push(Doc {
                 name: e.name.clone(),
                 kind: e.kind.clone(),
-                page: e.page.clone(),
+                module: e.module.clone(),
                 summary: e.summary.clone(),
+                body: e.body.clone(),
                 len: std::array::from_fn(|k| f[k].len() as u32),
                 vec,
                 vscale,
@@ -416,7 +297,7 @@ impl SearchIndex {
     /// refers to another row: inserting a document leaves other rows unchanged.
     pub fn to_text(&self) -> String {
         let mut out = String::from(
-            "# og api find index 6: BM25F over name, summary, members, body, aliases; embeddings (scale:base64 int8)\n",
+            "# og api index 7: BM25F over name, summary, members, body, aliases; embeddings (scale:base64 int8) + inline body\n",
         );
         let mut words = vec![Vec::new(); self.docs.len()];
         for (word, posts) in &self.terms {
@@ -429,14 +310,15 @@ impl SearchIndex {
         }
         for (d, words) in self.docs.iter().zip(words) {
             out.push_str(&format!(
-                "doc\t{}\t{}\t{}\t{}\t{}:{}\t{}\n",
+                "doc\t{}\t{}\t{}\t{}\t{}:{}\t{}\t{}\n",
                 d.name,
                 d.kind,
-                d.page,
+                d.module,
                 d.len.map(|n| n.to_string()).join(","),
                 d.vscale,
                 og_core::base64::encode(&d.vec.iter().map(|&x| x as u8).collect::<Vec<u8>>()),
-                d.summary.replace(['\t', '\n'], " ")
+                escape_tsv(&d.summary),
+                escape_tsv(&d.body),
             ));
             out.push_str("words\t");
             out.push_str(&words.join(" "));
@@ -448,7 +330,7 @@ impl SearchIndex {
     pub fn from_text(text: &str) -> Option<SearchIndex> {
         let mut ix = SearchIndex::default();
         let mut lines = text.lines();
-        if lines.next()?.split(':').next()? != "# og api find index 6" {
+        if lines.next()?.split(':').next()? != "# og api index 7" {
             return None;
         }
         for line in lines {
@@ -457,7 +339,7 @@ impl SearchIndex {
                 "doc" => {
                     let name = cols.next()?.to_string();
                     let kind = cols.next()?.to_string();
-                    let page = cols.next()?.to_string();
+                    let module = cols.next()?.to_string();
                     let mut len = [0u32; NF];
                     for (k, n) in cols.next()?.split(',').enumerate().take(NF) {
                         len[k] = n.parse().ok()?;
@@ -468,12 +350,14 @@ impl SearchIndex {
                         .into_iter()
                         .map(|x| x as i8)
                         .collect();
-                    let summary = cols.next().unwrap_or("").to_string();
+                    let summary = unescape_tsv(cols.next().unwrap_or(""))?;
+                    let body = unescape_tsv(cols.next().unwrap_or(""))?;
                     ix.docs.push(Doc {
                         name,
                         kind,
-                        page,
+                        module,
                         summary,
+                        body,
                         len,
                         vec,
                         vscale,
@@ -735,4 +619,39 @@ fn edits(a: &str, b: &str, max: usize) -> bool {
         }
     }
     d[n][m] <= max
+}
+
+fn escape_tsv(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => {}
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn unescape_tsv(s: &str) -> Option<String> {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next()? {
+                '\\' => out.push('\\'),
+                'n' => out.push('\n'),
+                't' => out.push('\t'),
+                other => {
+                    out.push('\\');
+                    out.push(other);
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    Some(out)
 }

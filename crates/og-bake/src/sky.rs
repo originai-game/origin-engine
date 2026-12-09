@@ -212,10 +212,10 @@ impl EquirectEnv {
     }
 }
 
-/// Sky / environment radiance model for `og-bake` v2.
+/// Sky / environment radiance model for `og-bake`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SkyModel {
-    /// Constant omnidirectional linear radiance (replaces legacy `sky: Vec3`).
+    /// Constant omnidirectional linear radiance.
     Constant(Vec3),
     /// Deterministic single-scattering physical Nishita atmosphere model
     /// (matching `og-render`'s procedural sky scale, using `og_core::math`).

@@ -6,8 +6,7 @@
 // rounded one, cloud_shadow_bake.wgsl).
 //
 // The model is Schneider's dimensional profile and up-rez ("Nubis,
-// Evolved", SIGGRAPH 2022; "Nubis³", SIGGRAPH 2023;
-// third_party/nubis-clouds.md), on fields of Origin's own, for each of the
+// Evolved", SIGGRAPH 2022; "Nubis³", SIGGRAPH 2023), on fields of Origin's own, for each of the
 // two volumetric layers (frame.wgsl CLOUD_LAYER):
 //   - the map (clouds_noise.wgsl) holds the fields that place clouds: the
 //     broad decks, the heaps, the great heaps, the rolls, and the kinds'

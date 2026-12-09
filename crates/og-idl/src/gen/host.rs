@@ -761,7 +761,7 @@ pub fn host_rs(ix: &Index<'_>) -> String {
          //! the methods, so a member missing on either host is a build error.\n\
          //!\n\
          //! The IDL's prose is not repeated here: a method names its TypeScript\n\
-         //! path, documented in crates/og-api/api/ and packages/knowledge/wiki/<module>.md.\n\
+         //! path, documented in crates/og-api/api/ (queryable via `og api show`).\n\
          //! An edit to the docs alone then leaves this file, and so the hosts\n\
          //! and the wasm, unchanged; field docs stay in RECORDS, which the\n\
          //! runtime's reflection serves.\n\n",
@@ -809,7 +809,7 @@ pub fn host_rs(ix: &Index<'_>) -> String {
         }
         let tname = trait_name(&m.name);
         out.push_str(&format!(
-            "\n/// `{0}`: packages/knowledge/wiki/{0}.md.\npub trait {tname}: Wire {{\n",
+            "\n/// `{0}`: crates/og-api/api/{0}.rs (`og api show {0}`).\npub trait {tname}: Wire {{\n",
             m.name
         ));
         for b in members {

@@ -168,7 +168,7 @@ pub(super) fn load_optional_semantics(
         .map(Arc::new)
 }
 
-/// Seam 5 read-only helper for `og-probe` `world_semantics` RPC (wired in Wave 3B).
+/// Seam 5 read-only helper for `og-probe` `world_semantics` RPC (wired in).
 #[allow(dead_code)]
 pub(crate) fn world_semantics_facts(
     eng: &Engine,

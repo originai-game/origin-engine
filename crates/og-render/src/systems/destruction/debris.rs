@@ -15,7 +15,7 @@
 //!
 //! **Simulated by ticks.** A piece steps once per tick of the scene from
 //! the tick it broke off ([`DebrisPiece::tick`]), with the substeps of
-//! XPBD's rigid bodies (Müller et al. 2020; `third_party/gpu-debris.md`):
+//! XPBD's rigid bodies (Müller et al. 2020):
 //! its hull's vertices against the scene's colliders
 //! ([`crate::scene_colliders`]: planes, boxes, spheres, height fields),
 //! with static and dynamic friction and restitution; it sleeps once

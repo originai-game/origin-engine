@@ -11,7 +11,7 @@ use og_ecs::{Entity, World};
 use og_physics::*;
 use support::*;
 
-/// A world with physics and G2-3's lazy types registered (a game naming them).
+/// A world with physics and lazy types registered (a game naming them).
 fn world(settings: Physics, seed: u32) -> (World, PhysicsSystem) {
     let (w, p) = support::world(settings, seed);
     (w, p)

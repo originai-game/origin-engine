@@ -263,7 +263,7 @@ impl Source {
     }
 }
 
-/// How a texture output stands to its source's mip chain (G3-3).
+/// How a texture output stands to its source's mip chain.
 #[derive(Clone, Debug)]
 enum Split {
     /// The whole chain in one output, as ever; with the report's line on

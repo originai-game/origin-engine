@@ -11,8 +11,7 @@
 // constraint of Müller, Heidelberger, Hennix and Ratcliff ("Position Based
 // Dynamics", 2007) and hashed self-collision (Teschner et al., "Optimized
 // Spatial Hashing for Collision Detection of Deformable Objects", VMV
-// 2003). Independent implementation from the papers; see
-// third_party/visual-bodies.md.
+// 2003). Independent implementation from the papers.
 //
 // One workgroup per body: the whole frame's ticks run in this dispatch,
 // each phase separated by workgroup and storage barriers.

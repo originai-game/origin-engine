@@ -1,4 +1,4 @@
-//! The web fallback's AV1 decoder (G3-2): og-video's rav1d as a WASI
+//! The web fallback's AV1 decoder: og-video's rav1d as a WASI
 //! reactor with a C ABI the decoder Worker calls
 //! (`packages/engine/src/web/video-decoder.ts`). One thread: a page that is
 //! not cross-origin isolated has no shared memory for more.

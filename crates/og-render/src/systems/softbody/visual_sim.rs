@@ -1,8 +1,7 @@
 //! Visual bodies (og-physics' SIMULATION_VISUAL): cloth, soft volumes and
 //! garments the renderer simulates on the GPU for looks only, with nothing
-//! read back. XPBD in small steps, one workgroup per body; the method and
-//! its sources are in `shaders/visual_body.wgsl` and
-//! third_party/visual-bodies.md.
+//! read back. XPBD in small steps, one workgroup per body; the method is
+//! implemented in `shaders/visual_body.wgsl`.
 //!
 //! The host hands in, each frame, the body's rest shape where its entity
 //! is this tick (a cloth's or soft volume's coarse mesh through

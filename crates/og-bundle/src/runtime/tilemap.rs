@@ -51,7 +51,7 @@ fn decode_tilemap(blob: &Blob) -> Result<og_tilemap::TilemapAsset, LoadError> {
             .ok_or_else(|| invalid(blob, "a string is out of range"))
     };
     let n = (meta.width as usize) * (meta.height as usize);
-    // G2-6: absent in an orthogonal map's blob.
+    // absent in an orthogonal map's blob.
     let orientation = match blob.raw_opt("orientation") {
         None => og_tilemap::Orientation::Orthogonal,
         Some(b) => b

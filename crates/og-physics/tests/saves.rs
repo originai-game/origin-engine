@@ -398,7 +398,7 @@ fn ring() -> MeshDesc {
 
 #[test]
 fn a_generated_2d_outline_collides_and_restores_without_its_mesh() {
-    // G2-6: a tilemap's merged solid region is a generated mesh, a 2D
+    // a tilemap's merged solid region is a generated mesh, a 2D
     // triangle mesh colliding as its outline, its shape saved with the
     // world. On the old code a 2D triangle mesh is refused; a restore that
     // still needed the mesh would be refused in the fresh engine below.

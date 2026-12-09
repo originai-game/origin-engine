@@ -158,7 +158,6 @@ export function createRovingFocus<S extends FocusState>(store: Store<S>, options
   };
 }
 
-/** What `createRovingFocus` returns. */
 export type RovingFocus = ReturnType<typeof createRovingFocus>;
 
 const GRID_KEYS = "ArrowUp ArrowDown ArrowLeft ArrowRight Home End PageUp PageDown";
@@ -275,7 +274,6 @@ export function createGridFocus<S extends FocusState>(store: Store<S>, options: 
   return { group, cell, groupProps, cellProps, focus, move, where, current: () => st.peek().focused };
 }
 
-/** What `createGridFocus` returns. */
 export type GridFocus = ReturnType<typeof createGridFocus>;
 
 /** Options of `createSpatialNav`. */

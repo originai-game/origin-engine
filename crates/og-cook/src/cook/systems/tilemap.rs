@@ -421,7 +421,7 @@ pub fn encode(map: &TilemapAsset, stamp: u64) -> Vec<u8> {
         .table("tilesets", &tilesets, row_hash::<MapTilesetRow>())
         .raw("embedded", embedded, 4)
         .raw("strings", strings, 4);
-    // G2-6: an optional section, so an orthogonal map cooks as before and
+    // an optional section, so an orthogonal map cooks as before and
     // the type hash is unchanged.
     if map.orientation != Orientation::Orthogonal {
         w.raw(

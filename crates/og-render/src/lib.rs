@@ -179,7 +179,7 @@ pub use ui::{
     UiPath, UiTransfer, example_ui_material, flatten_cubic, polylines, ui_material_module_source,
 };
 
-/// Fork s63: the bytes a display frame uploads at most before it defers
+/// the bytes a display frame uploads at most before it defers
 /// textures ([`DEFAULT_UPLOAD_BUDGET`] until a host sets another; 0: no
 /// limit). The meshes, environment maps and texture arrays the frame
 /// uploads count against it first. A texture past it is drawn from a 1x1
@@ -193,7 +193,7 @@ static UPLOAD_BUDGET: std::sync::atomic::AtomicU64 =
 /// The per-frame upload budget every host starts with: 16 MiB, a few
 /// milliseconds of copies and mip generation on a desktop GPU.
 pub const DEFAULT_UPLOAD_BUDGET: u64 = 16 * 1024 * 1024;
-/// Fork s63: the textures still drawn from their stand-ins after the last frame.
+/// the textures still drawn from their stand-ins after the last frame.
 static TEXTURES_DEFERRED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// The revision a deferred texture's slot holds: never a scene's.
 const DEFERRED_REVISION: u64 = u64::MAX;
@@ -203,12 +203,12 @@ pub fn set_upload_budget(bytes: u64) {
     UPLOAD_BUDGET.store(bytes, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Fork s63: the textures waiting for a later frame's upload.
+/// the textures waiting for a later frame's upload.
 pub fn textures_deferred() -> u32 {
     TEXTURES_DEFERRED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Fork s70: the page covers the surface (a loading screen over the canvas),
+/// the page covers the surface (a loading screen over the canvas),
 /// so a frame to it prepares what it would draw (the scene's buffers and
 /// texture uploads, the pipelines its batches need, the frame graph) and
 /// encodes, submits and presents nothing.

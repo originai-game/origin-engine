@@ -1051,7 +1051,7 @@ pub(crate) fn path_json(engine: u32, world: &World, e: Entity) -> Option<Value> 
         "target": j3(p.target),
         "age": p.age,
     });
-    // Off-mesh links (G2-4), only on a path that crosses one.
+    // Off-mesh links, only on a path that crosses one.
     if !p.links.is_empty() {
         v["links"] = json!(p.links.iter().map(|l| l.corner).collect::<Vec<_>>());
     }

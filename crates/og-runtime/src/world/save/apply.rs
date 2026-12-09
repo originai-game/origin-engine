@@ -74,7 +74,7 @@ pub(crate) fn restore_session(
     apply_keeping(eng, world, &pending, keep)
 }
 
-/// Rollback's rewind (og.net, G2-7): the world back to `snapshot`, which
+/// Rollback's rewind (og.net): the world back to `snapshot`, which
 /// is this process's own snapshot of tick `tick` from lockstep's ring
 /// (og-net's `Gate::Rewind`), never a save and never a peer's bytes. So
 /// nothing is checked against a game's saves or migrated (the bytes are

@@ -79,7 +79,7 @@ pub(crate) enum Payload {
     /// An og.load.pack waiting for its version's manifest (`Assets::data`
     /// has its job); then a runtime bundle open whose manifest is pinned.
     PackWaiting,
-    /// A sub-scene whose blob is in a cell group's pack (G3-3), not yet
+    /// A sub-scene whose blob is in a cell group's pack, not yet
     /// landed: its handle exists (a cell names it), its scene once the
     /// pack's bytes are in ([`crate::world::stream::resolve_scenes`]).
     SceneWaiting {

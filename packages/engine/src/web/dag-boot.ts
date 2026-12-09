@@ -1,4 +1,4 @@
-// 4-Track Parallel DAG Web Boot orchestrator (RFC-01 §4.3).
+// 4-Track Parallel DAG Web Boot orchestrator.
 //
 // Replaces the legacy 10-stage serial boot waterfall with 4 concurrent tracks
 // launched in the same microtask tick:
@@ -40,7 +40,7 @@ export interface DagBootResult<TGpu, TWasm, TBasis, TBundle> {
 }
 
 /**
- * Microsecond SharedArrayBuffer + shared WebAssembly.Memory probe (RFC-01 §4.3).
+ * Microsecond SharedArrayBuffer + shared WebAssembly.Memory probe.
  * Avoids downloading the lanes WASM binary on hosts where shared memory is unavailable.
  */
 export function probeSharedWasmMemory(): boolean {

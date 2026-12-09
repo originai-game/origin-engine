@@ -29,7 +29,7 @@ pub const OP_CAPABILITY_INFO: u32 = 1;
 pub const OP_DOMAIN_HASH: u32 = 2;
 
 /// Optional heavy capabilities that ship as independent async `.wasm` sidecars
-/// outside the core `og-core.wasm` binary (RFC-01 §3.4.5, Seam 6).
+/// outside the core `og-core.wasm` binary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum CapabilityId {

@@ -330,7 +330,7 @@ impl Renderer {
                 },
             ));
             for index in self.cache.textures.len()..scene.texture_count() {
-                // Fork s63: past the frame's budget, a stand-in now and the
+                // past the frame's budget, a stand-in now and the
                 // texture later.
                 let source = scene.texture_source(index)?;
                 let bytes = if scene.texture_live(index) {
@@ -407,7 +407,7 @@ impl Renderer {
             self.cache.texture_revisions[i] = scene.texture_revisions()[i];
             false
         });
-        // Fork s63: the deferred textures (and replaced ones) within what is
+        // the deferred textures (and replaced ones) within what is
         // left of the budget.
         if upload_budget > 0 {
             let mut kept = Vec::with_capacity(replaced.len());

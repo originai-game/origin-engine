@@ -1,4 +1,4 @@
-//! G2-3: sleep (og.Physics.sleepTicks, og.RigidBody.canSleep and
+//! sleep (og.Physics.sleepTicks, og.RigidBody.canSleep and
 //! sleeping, og.BodySlept and og.BodyWoke) is world state.
 //!
 //! Ways it could fail: the rest counters live outside the og.physics block,

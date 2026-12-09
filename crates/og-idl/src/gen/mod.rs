@@ -1,11 +1,11 @@
 //! Generators from the validated model. Shared helpers live here.
 
 pub mod calls;
+pub mod entries;
 pub mod generation;
 pub mod host;
 pub mod tables;
 pub mod ts;
-pub mod wiki;
 pub mod wire;
 
 use crate::index::{Index, TypeDecl};

@@ -717,7 +717,7 @@ pub(crate) fn install(eng: &Rc<Engine>, facts: Option<u32>) -> Result<(), String
         crate::author::seam5::after_tick(id, world);
     }));
     // A tick that would load a cell whose sub-scene's pack has not landed
-    // is held (G3-3); then og.net's lockstep holds it until every player's
+    // is held; then og.net's lockstep holds it until every player's
     // input for it is in. A rollback's rewind moves the clock back, so the
     // cells the re-simulated tick loads are asked after again. Last,
     // a timeline's scene track holds it while the scene it places has a file

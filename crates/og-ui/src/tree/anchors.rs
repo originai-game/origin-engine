@@ -130,11 +130,10 @@ impl Placement {
     }
 }
 
-/// An occluded node's opacity under `occlusion="fade"` (Unreal's and the
-/// old core's dimmed-through-walls nameplate).
+/// An occluded node's opacity under `occlusion="fade"`.
 pub(crate) const OCCLUDED_ALPHA: f32 = 0.35;
 
-/// `clampMargin`'s default, CSS px (the old core's).
+/// `clampMargin`'s default, CSS px.
 pub(crate) const CLAMP_MARGIN: f32 = 24.0;
 
 /// The space two decluttered nodes keep between them, CSS px.

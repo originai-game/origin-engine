@@ -435,7 +435,7 @@ pub(crate) fn texture_kind(s: &Source) -> Result<u32, String> {
     })
 }
 
-/// A texture file's `texture { stream true }` (G3-3): its levels above
+/// A texture file's `texture { stream true }`: its levels above
 /// the mip tail stream (`<id>` holds the tail, `<id>#mips` the whole
 /// chain). False or absent: one output, as ever. A `kind pixel` texture
 /// has no mips to stream and is refused.

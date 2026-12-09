@@ -170,7 +170,7 @@ pub(crate) struct TileShared {
     pub maps: IdMap<u64, Arc<MapAsset>>,
     pub live: IdMap<u64, LiveMap>,
     /// Maps made or resized at run time (og.tilemap.create, resize): saved
-    /// whole in the og.tilemap block's trailer (G2-6).
+    /// whole in the og.tilemap block's trailer.
     pub runtime: BTreeSet<u64>,
     /// The generated physics meshes of merged solid regions this engine
     /// registered (not world state: a collider's shape is saved with it).

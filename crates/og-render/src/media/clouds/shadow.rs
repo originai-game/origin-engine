@@ -7,7 +7,7 @@
 //!   `cloud_shadow_map`: their product) and by the sky's march for the
 //!   layers under it (sky.wgsl `cloud_over_through`);
 //! - each volumetric layer's shadow on itself, a Beer shadow map (Hillaire
-//!   2020; `third_party/nubis-clouds.md`): the depth of the cloud along the
+//!   2020): the depth of the cloud along the
 //!   ray towards the sun from each eighth of the layer's height to its top,
 //!   which the march reads for the cloud between a sample and the sun past
 //!   its own near samples (sky.wgsl `cloud_beer_past`);

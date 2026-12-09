@@ -1,7 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 //! The meshlet path (og-render's `meshlet` and `meshlet_gpu`): the kit's
-//! pine (og-tests/assets/kit/README.md; 9,037 triangles, cooked with the
+//! pine (9,037 triangles, cooked with the
 //! default `lods 1 0.5 0.25` and cut into clusters) planted as a plantation
 //! in an orchard's rolling country, its instances drawn at level 0's mesh
 //! so the GPU picks each one's level and culls its clusters. Where a scene

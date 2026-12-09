@@ -8,8 +8,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use og_idl::Generated;
-use og_idl::search::first_sentence;
+use og_idl::search::{Entry, first_sentence};
 use serde_json::Value;
 
 /// Every genre's label, views and guide, as the knowledge package states them.
@@ -47,34 +46,24 @@ fn summary(body: &str) -> String {
 /// IDL name several entries share (a record and its column) is its most
 /// general entry; members and columns are never named.
 fn known(
-    idl: &[Generated],
+    idl: &[Entry],
     files: &[(String, String)],
     components: &[(String, String)],
     behaviors: &[(String, String)],
 ) -> BTreeMap<String, (String, String)> {
     const ORDER: [&str; 6] = ["module", "record", "fn", "value", "type", "const"];
     let mut ranked: BTreeMap<String, (usize, String, String)> = BTreeMap::new();
-    let prefix = format!("{}/", og_idl::WIKI_DIR);
-    for generated in idl {
-        let Some(path) = generated
-            .path
-            .strip_prefix(&prefix)
-            .and_then(|s| s.strip_suffix(".md"))
-        else {
+    for entry in idl {
+        let Some(rank) = ORDER.iter().position(|k| *k == entry.kind) else {
             continue;
         };
-        for entry in og_idl::search::entries(path, &generated.contents) {
-            let Some(rank) = ORDER.iter().position(|k| *k == entry.kind) else {
-                continue;
+        if ranked.get(&entry.name).is_none_or(|(r, ..)| rank < *r) {
+            let kind = if entry.name.starts_with("og.systems.") {
+                "system".to_string()
+            } else {
+                entry.kind.clone()
             };
-            if ranked.get(&entry.name).is_none_or(|(r, ..)| rank < *r) {
-                let kind = if entry.name.starts_with("og.systems.") {
-                    "system".to_string()
-                } else {
-                    entry.kind
-                };
-                ranked.insert(entry.name, (rank, kind, entry.summary));
-            }
+            ranked.insert(entry.name.clone(), (rank, kind, entry.summary.clone()));
         }
     }
     let mut out: BTreeMap<String, (String, String)> = ranked
@@ -109,14 +98,14 @@ fn strings<'a>(value: &'a Value, what: &str) -> Result<Vec<&'a str>, String> {
         .collect()
 }
 
-/// The genre pages, in creation order.
-pub fn pages(
+/// The genre entries, in creation order.
+pub fn entries(
     root: &Path,
-    idl: &[Generated],
+    idl: &[Entry],
     files: &[(String, String)],
     components: &[(String, String)],
     behaviors: &[(String, String)],
-) -> Result<Vec<Generated>, String> {
+) -> Result<Vec<Entry>, String> {
     let guides = guides(root)?;
     let known = known(idl, files, components, behaviors);
     let mut groups: BTreeMap<&str, Vec<(&str, String)>> = BTreeMap::new();
@@ -192,7 +181,7 @@ pub fn pages(
             body,
             "\nEvery built-in component, by what it is for: {every}. `og api list --kind component` lists them all, `og api list --kind control` the controls and `og api list --kind behavior` what a component of the game's own is built from.\n"
         );
-        out.push(super::catalogue::page("genre", id, &body));
+        out.push(super::catalogue::entry("genre", id, &body));
     }
     Ok(out)
 }

@@ -1,4 +1,4 @@
-//! Cell asset groups and the hold gate (G3-3).
+//! Cell asset groups and the hold gate.
 //!
 //! A sub-scene that declares `stream "<name>" { cell; asset ... }` has its
 //! own blob in that group's pack, beside the assets it names. Its handle

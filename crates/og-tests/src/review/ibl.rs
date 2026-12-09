@@ -1,8 +1,7 @@
 //! Image-based light: environment maps, their backgrounds and blends, grounded projection, sun extraction, the live sky capture.
 //!
 //! The maps are Poly Haven's Kloofendal Partly Cloudy (pure sky) and
-//! Spruit Sunrise, CC0, at 1024×512 (`assets/env/`, their origins in
-//! `assets/kit/README.md`), baked by og-render's `bake` as the cook bakes
+//! Spruit Sunrise, CC0, at 1024×512 (`assets/env/`), baked by og-render's `bake` as the cook bakes
 //! them or loaded uncooked and prefiltered on the GPU. A scene lit by a
 //! map alone draws its light at the map's own radiance
 //! (`Environment::intensity` 1), as its background is drawn: the props

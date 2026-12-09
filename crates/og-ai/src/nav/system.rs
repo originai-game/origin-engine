@@ -51,7 +51,7 @@ pub const STATUS_PARTIAL: u32 = 4;
 /// Crossing an off-mesh link (a jump, a ladder, a door, a teleport).
 pub const STATUS_ON_LINK: u32 = 5;
 
-/// Sent when an agent reaches an off-mesh link and starts across it (G2-4;
+/// Sent when an agent reaches an off-mesh link and starts across it (
 /// registered only once a navmesh has a link, [`enable_links`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
 #[reflect(name = "og.NavLinkReached")]
@@ -412,7 +412,7 @@ impl Default for Steering {
     }
 }
 
-/// Which navmesh areas an agent crosses and at what cost (G2-4). Registered
+/// Which navmesh areas an agent crosses and at what cost. Registered
 /// with the world only once a game uses it ([`enable_filters`]), so a world
 /// without it keeps its type table and hash.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
@@ -441,7 +441,7 @@ impl NavFilter {
     }
 }
 
-/// Reciprocal crowd avoidance for an agent (G2-4, ORCA): beside an
+/// Reciprocal crowd avoidance for an agent (ORCA): beside an
 /// og.NavAgent, its velocity each tick is the one nearest its path's (and
 /// steering's) that keeps it clear of its nearest agents for `horizon`
 /// seconds and of the navmesh's walls for `obstacle_horizon`. Registered
@@ -719,7 +719,7 @@ pub struct PathState {
     /// located (an agent that has never planned stands on none).
     pub poly: PolyRef,
     pub status: u32,
-    /// The links the path crosses (G2-4).
+    /// The links the path crosses.
     pub links: Vec<PathLink>,
     /// The link it is crossing now.
     pub traverse: Option<Traverse>,

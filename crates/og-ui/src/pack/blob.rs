@@ -1,9 +1,7 @@
-//! Binary style pack blob (`OGPK` v5) and compiled theme tables.
+//! Binary style pack blob (`OGPK`) and compiled theme tables.
 //!
-//! Replaces runtime JSON deserialization of `default/pack.json` with a compact,
-//! deterministic little-endian binary blob (`default/pack.ogp`) plus typed
-//! [`CompiledTheme`] tables that can be queried directly without touching
-//! `serde_json` or CSS parsers.
+//! Compact little-endian binary blob (`default/pack.ogp`) plus typed
+//! [`CompiledTheme`] tables.
 
 use super::{FrameLayer, FrameMode, Haptics, IconSheet, Layer, NineSlice, Sound, Sounds};
 use crate::motion::KeyframeStop;

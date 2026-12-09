@@ -94,7 +94,7 @@ const tellLoadFailure = (url: string, e: unknown) => {
 export const UPLOAD_BUDGET = 4 * 1024 * 1024;
 
 /**
- * Fork s61: each boot stage's share of the progress bar, so it does not sit at 100 % once the
+ * each boot stage's share of the progress bar, so it does not sit at 100 % once the
  * bytes are in: the download (wasm, bundle, fetch) 0-50 %, the Basis transcode 50-60 %, the first
  * tick 60-65 %, the first frame (its pipelines, counted ready of requested) 65-100 %: on a cold
  * driver a large scene's compile is most of the wait.

@@ -59,22 +59,22 @@ pub(crate) struct Modules {
 
 /// Every lazily registered engine record.
 pub(crate) const LAZY: &[Lazy] = &[
-    // G2-1: the runtime itself writes and reads it; no module to grant.
+    // the runtime itself writes and reads it; no module to grant.
     Lazy {
         name: crate::world::prefab::LINK,
         enable: |_, _| Ok(()),
     },
-    // G2-4: og.nav reads it.
+    // og.nav reads it.
     Lazy {
         name: "og.NavFilter",
         enable: |w, _| crate::bind::nav::enable_filters(w),
     },
-    // G2-4: og.nav reads it (crowd avoidance).
+    // og.nav reads it (crowd avoidance).
     Lazy {
         name: "og.Crowd",
         enable: |w, _| crate::bind::nav::enable_crowds(w),
     },
-    // G2-4: og.ai sends them once a behaviour with a game action is loaded.
+    // og.ai sends them once a behaviour with a game action is loaded.
     Lazy {
         name: "og.AiActionStarted",
         enable: |w, _| crate::bind::ai::enable_action_started(w),
@@ -83,7 +83,7 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: "og.AiActionStopped",
         enable: |w, _| crate::bind::ai::enable_action_stopped(w),
     },
-    // G2-4: og.nav sends them once a navmesh has an off-mesh link (TOGETHER).
+    // og.nav sends them once a navmesh has an off-mesh link (TOGETHER).
     Lazy {
         name: "og.NavLinkReached",
         enable: |w, _| crate::bind::nav::enable_links(w),
@@ -96,7 +96,7 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: "og.NavLinkAborted",
         enable: |w, _| crate::bind::nav::enable_links(w),
     },
-    // G2-7: og.net sends them once a world runs lockstep in a room.
+    // og.net sends them once a world runs lockstep in a room.
     Lazy {
         name: "og.SeatDropped",
         enable: |w, _| w.grant(crate::bind::net::NET_SYSTEM, &["og.SeatDropped"]),
@@ -109,7 +109,7 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: "og.PeerStalled",
         enable: |w, _| w.grant(crate::bind::net::NET_SYSTEM, &["og.PeerStalled"]),
     },
-    // G3-6: og.platform sends it once a game names it; the grants are the
+    // og.platform sends it once a game names it; the grants are the
     // runtime's own (og.platform.grant writes them).
     Lazy {
         name: crate::host::platform::NOTICE,
@@ -184,7 +184,7 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: crate::bind::destruction2d::DETACHED,
         enable: crate::bind::destruction2d::enable,
     },
-    // G2-6: time groups, read by the modules that scale an entity's dt.
+    // time groups, read by the modules that scale an entity's dt.
     // Naming either registers both (TOGETHER).
     Lazy {
         name: "og.TimeGroup",
@@ -194,7 +194,7 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: "og.TimeGroups",
         enable: |w, _| enable_time_groups(w, og_core::TimeGroups::NAME),
     },
-    // G2-8: og.story's resource and events, registered at the first
+    // og.story's resource and events, registered at the first
     // og.story.load (together, TOGETHER); og.story sends the events and
     // writes the resource.
     Lazy {
@@ -269,7 +269,7 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: crate::bind::flow::RECORDS[7],
         enable: crate::bind::flow::enable,
     },
-    // G3-3: world cells, read and written by the runtime's before-tick
+    // world cells, read and written by the runtime's before-tick
     // hook (stream::cells); no module to grant. Naming any of the cell's
     // records registers them together; an anchor alone is its own.
     Lazy {
@@ -333,7 +333,7 @@ pub(crate) const LAZY: &[Lazy] = &[
         name: crate::engine::invariants::BOUNDS,
         enable: |_, _| Ok(()),
     },
-    // G3-2: og.video plays it; a world without footage keeps its hash
+    // og.video plays it; a world without footage keeps its hash
     // whatever the player's layout becomes.
     Lazy {
         name: crate::bind::video::PLAYER,
@@ -848,7 +848,7 @@ pub(crate) const BEFORE_TICK: &[fn(&Engine, &mut World)] = &[
     scenes::before_tick,
     // The scenes timelines' scene tracks cut to and from.
     timeline::before_tick,
-    // World cells load and unload as the tick starts (G3-3).
+    // World cells load and unload as the tick starts.
     stream::cells::before_tick,
     // What each team sees this tick (og.sight), from where things stand.
     |e, w| sight::before_tick(e, w),

@@ -1,5 +1,5 @@
 //! Deterministic static Rust-System `ParallelBatch` DAG scheduler & native
-//! `DoubleBufferedScene` for Sim/Render pipelining (RFC-01 §3.1.6).
+//! `DoubleBufferedScene` for Sim/Render pipelining.
 //!
 //! Pure Rust internal systems with disjoint read/write sets are statically grouped
 //! into deterministic `ParallelBatch`es; TS systems (sharing the single JS thread)

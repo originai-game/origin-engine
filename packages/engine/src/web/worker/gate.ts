@@ -31,7 +31,7 @@ export class Gate {
   }
 
   /**
-   * Fork s70: a covered frame sets no pass, so the pipelines a pass makes when it first sets one
+ * a covered frame sets no pass, so the pipelines a pass makes when it first sets one
    * (og-render warm) are made here, one a played frame, at most WARM_COMPILING compiling (s75).
    */
   warmCovered(): void {
@@ -76,7 +76,7 @@ export class Gate {
       if (run.crashed || !run.engine) return;
       // Play stopped the warm-up: its counts so far, over the first frame's.
       if (run.playing) return this.#reportPipelines();
-      // Fork s60: with the pipelines asynchronous a warm call returns at once; at most WARM_COMPILING
+ // with the pipelines asynchronous a warm call returns at once; at most WARM_COMPILING
       // (s75) compile at a time, so the ones a frame needs are not queued behind every pass's.
       if (compiling(run.glue) >= WARM_COMPILING || warmBusy()) {
         setTimeout(step, 50);
@@ -117,7 +117,7 @@ export class Gate {
   // first names.
   pageStages(cover: boolean): void {
     const g = globalThis as { ogBootStage?: (id: string, fraction?: number) => void; ogBootIdle?: () => boolean };
-    // Fork s70: the page's loading screen hides the canvas until the game calls its loading done, so the
+ // the page's loading screen hides the canvas until the game calls its loading done, so the
     // frames until then prepare without drawing (and make the pipelines a pass would make, warm above).
     if (cover) {
       this.covered = true;

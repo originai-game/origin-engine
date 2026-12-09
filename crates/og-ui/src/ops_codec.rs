@@ -1,5 +1,5 @@
 //! Compact binary `PatchOp` codec for `CMD_UI_PATCH_SLICE (0x000B)` in
-//! `TickCommandBuffer` (RFC-04 §3.2).
+//! `TickCommandBuffer`.
 //!
 //! Layout:
 //! - `[op_count: u32 (LE)]`

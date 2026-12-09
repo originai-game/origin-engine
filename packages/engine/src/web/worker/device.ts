@@ -1,7 +1,7 @@
 // The renderer's GPU device as the engine Worker meets it, how its pipelines are made, and the
 // pacing of the pipelines it warms.
 //
-// Fork s61: a lost WebGPU device and its first validation errors are said in the console (the
+// a lost WebGPU device and its first validation errors are said in the console (the
 // renderer is made inside the wasm, so its device is met here, where the Worker asks for it).
 // A GPUInternalError popped from an error scope reaches wgpu as one it can read (gpu-errors.ts).
 //
@@ -156,7 +156,7 @@ export function warmPaced(warm: () => boolean): boolean {
 }
 
 /**
- * Fork s75: the warmed pipelines compiling at once (s60/s70 warm). Chrome compiles
+ * the warmed pipelines compiling at once (s60/s70 warm). Chrome compiles
  * `createRenderPipelineAsync` off its GPU-process main thread, so two at a time left
  * it idle: the warm tail after the 1072-cell boot was 4-8 s at two.
  */

@@ -5,7 +5,7 @@ use og_core::bytes::{ByteReader, ByteWriter};
 
 pub(super) struct AiBlock(pub(super) AiSystem);
 
-/// The og.ai trailer's tag for game actions' pending results (G2-4).
+/// The og.ai trailer's tag for game actions' pending results.
 const TAG_RESULTS: u16 = 1;
 /// The trailer's section of [`State::origin`], when it is not zero.
 const TAG_ORIGIN: u16 = 2;

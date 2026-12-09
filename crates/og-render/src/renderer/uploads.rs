@@ -23,7 +23,7 @@ impl Renderer {
             mesh
         };
         let bytes: &[u8] = bytemuck::cast_slice(&mesh.vertices);
-        // Fork s74: on the web written with writeBuffer straight from wasm
+        // on the web written with writeBuffer straight from wasm
         // memory (buffer_init): no 1.8 GB of short-lived ArrayBuffers in a
         // 1072-cell boot.
         crate::buffer_init(

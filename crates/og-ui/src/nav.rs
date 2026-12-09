@@ -1,10 +1,9 @@
 //! Directional focus: the control nearest the focus in a direction, by
-//! Android's FocusFinder (from og-ui's `interaction/nav.rs`, verbatim).
+//! Android's FocusFinder heuristic.
 
 use og_ui_model::{Rect, UiNav as Nav};
 
-/// The control nearest `from` in direction `dir` among `cands`, wrapping
-/// (also og-ui's own, until it goes).
+/// The control nearest `from` in direction `dir` among `cands`, wrapping.
 pub fn neighbour(from: &Rect, cands: &[(u64, Rect)], dir: Nav) -> Option<u64> {
     neighbour_in(from, cands, dir, false).or_else(|| neighbour_in(from, cands, dir, true))
 }

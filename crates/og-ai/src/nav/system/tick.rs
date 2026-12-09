@@ -261,7 +261,7 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         }
     }
     // For crowd agents: every agent's start-of-tick velocity and an index
-    // of their positions (G2-2's spatial hash: neighbours by distance, then
+    // of their positions (spatial hash: neighbours by distance, then
     // entity). Every crowd agent solves from this same state.
     let crowd = if rows.iter().any(|r| r.crowd.is_some()) {
         let velocities: Vec<Vec2> = rows

@@ -81,7 +81,7 @@ impl Renderer {
         })
     }
 
-    /// Fork s63: a deferred texture's 1x1 stand-in until a later frame
+    /// a deferred texture's 1x1 stand-in until a later frame
     /// uploads it: mid grey and transparent for colour, a flat normal for a
     /// two-channel or dual-plane normal map, white occlusion and roughness for
     /// another linear one.

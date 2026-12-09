@@ -7,7 +7,7 @@
 //! entity's og.AudioSource in step; extraction shows each player's frame in
 //! its texture.
 //!
-//! A streamed video (`stream true`, G3-2) has a stream texture per player
+//! A streamed video (`stream true`) has a stream texture per player
 //! (og-render's `add_stream_texture`) instead of a clip's frames.
 //! `og.load.video` fetches none of it: extraction reads a stream's index
 //! (`<id>#stream`) once a player wants its frames, and its chunks

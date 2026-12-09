@@ -1,5 +1,5 @@
 //! Engine records registered with a world only once a game uses them
-//! (G2-1's og.PrefabLink, G2-4's og.NavFilter, ...), so a world that never does keeps the type
+//! (og.PrefabLink, og.NavFilter,...), so a world that never does keeps the type
 //! table, saves and hash it had before they existed.
 //!
 //! Their layouts are made with the engine's records at assembly

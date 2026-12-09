@@ -8,21 +8,25 @@ fn api_reference_uses_checkout_sources_or_the_games_installed_package() {
     let engine = root.join("packages/engine");
     let game = root.join("game");
     let installed = game.join("node_modules/@origingame/engine");
-    let source = root.join(og_idl::WIKI_DIR);
-    let staged = engine.join("knowledge/wiki");
-    let override_dir = root.join("override");
-    for (dir, name) in [
+    let source = root.join(og_idl::API_INDEX_PATH);
+    let staged = engine.join(og_idl::PACKAGE_API_INDEX_PATH);
+    let override_file = root.join("override/api.tsv");
+    for (path, name) in [
         (&source, "source"),
         (&staged, "staged"),
-        (&installed.join("knowledge/wiki"), "installed"),
-        (&override_dir, "override"),
+        (&installed.join(og_idl::PACKAGE_API_INDEX_PATH), "installed"),
+        (&override_file, "override"),
     ] {
-        std::fs::create_dir_all(dir).unwrap();
-        std::fs::write(
-            dir.join("index.md"),
-            format!("<a id=\"file-{name}\"></a>\n### `file:{name}`\n\nTerrain documentation from {name}.\n"),
-        )
-        .unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let entry = og_idl::search::Entry {
+            name: format!("file:{name}"),
+            kind: "file".into(),
+            module: "reference".into(),
+            summary: format!("Terrain documentation from {name}."),
+            body: format!("### `file:{name}`\n\nTerrain documentation from {name}."),
+        };
+        let index = og_idl::search::SearchIndex::build(&[entry]).to_text();
+        std::fs::write(path, index).unwrap();
     }
     for package in [&engine, &installed] {
         std::fs::create_dir_all(package.join("src/node")).unwrap();
@@ -35,7 +39,7 @@ fn api_reference_uses_checkout_sources_or_the_games_installed_package() {
         (
             root.as_path(),
             Some(&engine),
-            Some(&override_dir),
+            Some(&override_file),
             "override",
         ),
     ] {
@@ -48,12 +52,12 @@ fn api_reference_uses_checkout_sources_or_the_games_installed_package() {
             cmd.args(&args)
                 .current_dir(cwd)
                 .env_remove("OG_ENGINE_PACKAGE")
-                .env_remove("OG_WIKI_DIR");
+                .env_remove("OG_API_INDEX");
             if let Some(package) = package {
                 cmd.env("OG_ENGINE_PACKAGE", package);
             }
-            if let Some(dir) = explicit {
-                cmd.env("OG_WIKI_DIR", dir);
+            if let Some(file) = explicit {
+                cmd.env("OG_API_INDEX", file);
             }
             let out = cmd.output().unwrap();
             assert!(out.status.success(), "{args:?}: {}", text(&out));
@@ -89,7 +93,7 @@ fn api_reference_uses_checkout_sources_or_the_games_installed_package() {
                 .args(args)
                 .current_dir(repo())
                 .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
-                .env_remove("OG_WIKI_DIR")
+                .env_remove("OG_API_INDEX")
                 .output()
                 .unwrap();
             assert!(out.status.success(), "{args:?}: {}", text(&out));
@@ -369,7 +373,7 @@ fn template_api_show_examples_name_real_entries() {
             .args(["api", "show", name, "--json"])
             .current_dir(repo())
             .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
-            .env_remove("OG_WIKI_DIR")
+            .env_remove("OG_API_INDEX")
             .output()
             .unwrap();
         assert!(out.status.success(), "og api show {name}: {}", text(&out));

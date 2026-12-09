@@ -1,4 +1,4 @@
-//! Sleep (og.Physics.sleepTicks, G2-3): a dynamic body slower than
+//! Sleep (og.Physics.sleepTicks): a dynamic body slower than
 //! og.Physics.sleepSpeed before and after each of `sleepTicks` steps in a
 //! row sleeps, but only with every dynamic body it touches (contacts and
 //! joints, transitively): a group sleeps whole or not at all. Speed alone
@@ -18,7 +18,7 @@
 //!
 //! Only dynamic bodies are ever put to sleep or woken here. Rapier puts
 //! still kinematic and fixed bodies to sleep by itself, as it did before
-//! G2-3 (its activation is in the og.physics block): that is left alone,
+//! (its activation is in the og.physics block): that is left alone,
 //! so with sleep off a world steps byte for byte as it did
 //! (`tests/unchanged.rs`, resting bodies).
 //!

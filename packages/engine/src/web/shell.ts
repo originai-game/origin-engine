@@ -1,61 +1,6 @@
-// The main-thread shell: it owns the page, transfers
-// the canvas to the engine Worker as an OffscreenCanvas, and pumps input into
-// the SharedArrayBuffer ring when the page is cross-origin isolated (falling
-// back to postMessage otherwise). It never runs game code.
-//
-// Input: keyboard (KeyboardEvent.code; the keys that would scroll or move
-// focus are kept from the page), pointer events of every type (mouse, pen,
-// touch), up to five at once: each pressed pointer gets the lowest free
-// engine id (0, the primary pointer og.Input follows, while none is held;
-// then 1 to 4), which og.Pointers reports with its position and press
-// point, so a stick and a button can be held together. Gamepads are polled
-// on the display frame (gamepad.ts) and delivered both as og.Gamepad states
-// and, for games that only read keys, as the keys of their standard mapping.
-//
-// Accessibility: the UI's accessibility tree is mirrored into the page over
-// the canvas (a11y.ts), and the page's `prefers-reduced-motion: reduce`,
-// and `prefers-contrast: more` reach the UI with the viewport (they take
-// over the game's settings), followed as they change. A Mac's browser sends no keyup for a key released while Command is held,
-// so the shell releases those keys itself when Command goes up.
-//
-// Focus: a key held when the window loses focus (Alt+Tab, a click into
-// the browser's own UI, the tab hidden) never sends its keyup to the page,
-// so on `blur` and on the page going hidden the shell sends an up for every
-// key it sent down (releaseHeld) and the engine holds nothing.
-//
-// Rumble: a frame's `rumble` (og.input.rumble) plays on the pads'
-// vibration actuators (gamepad.ts playRumble).
-//
-// Pointer lock (mouse-look): a pointer move carries the mouse's movementX/Y
-// (og.Pointers.movement sums them per tick). When a frame's answer says the
-// game wants the lock (og.PointerLock.wanted, the Worker's `pointer-lock`
-// message), the next press on the canvas calls requestPointerLock (browsers
-// grant it only to a gesture), with unadjustedMovement when the player wants
-// raw input (og.input.setMouse) and the browser has not refused it; when it
-// no longer does, exitPointerLock. pointer-lock.ts's state machine decides
-// every step, so Escape, focus loss and a refused or unanswered request
-// never leave the game stuck: the next click locks again.
-// pointerlockchange is reported to the engine as a `pointerLock` input, so
-// og.PointerLock.locked follows the page (Escape releases it), and what the
-// browser granted as og.input.mouse. While locked, the absolute position the
-// shell sends stays where the lock began (the UI's hover and clicks land
-// there), and only the movement moves.
-//
-// Presentation (og.render.setDisplay's page asks, each frame's answer):
-// fullscreen is entered on the frame that asks for it (within the click's
-// activation on the settings page) or on the next press or key when the
-// browser wanted a gesture, left when it no longer asks, and the page's
-// fullscreenchange is reported back (Escape turns the setting off). The
-// power preference is kept in the page's storage for the next load, whose
-// adapter it picks (an adapter is chosen once). The device pixel ratio is
-// followed with matchMedia on `resolution`: a window moved to a monitor of
-// another DPR resizes the canvas and the UI's viewport before the next
-// frame. The keyboard layout's printed keys reach og.input's glyphs
-// (keyboard-layout.ts).
-//
-// The display (shell/display.ts): the page's own display frames measure the
-// display's refresh, which the engine is told (automatic quality's budget),
-// and pace a Worker that has no requestAnimationFrame of its own.
+// Main-thread browser shell: owns the canvas (transferred to the engine Worker
+// as OffscreenCanvas), pumps input via SharedArrayBuffer ring (fallback postMessage),
+// mirrors UI a11y, and bridges pointer-lock / fullscreen / DPR / display pacing.
 
 import type { ProjectStartup } from "../../types/index.d.ts";
 import { writeRing, type InjectedInput } from "./input.ts";
@@ -262,19 +207,19 @@ export class Shell {
         this.#deadline.beat((m as { tick?: number | null }).tick);
         return;
       }
-      // Fork s61: the stages after "ready" (the first tick, the first frame's pipelines) move the bar too.
+ // the stages after "ready" (the first tick, the first frame's pipelines) move the bar too.
       if (m.type === "progress") {
         const p = m as unknown as { value?: number; stage?: string; fraction?: number; count?: [number, number] };
         this.#onProgress?.(p.value ?? 0, p.stage ?? "", p.fraction, p.count);
         return;
       }
-      // Fork s61: the game's own loading stages (its loading screen's, after the engine's).
+ // the game's own loading stages (its loading screen's, after the engine's).
       if (m.type === "og-stage") {
         const p = m as unknown as { id?: string; fraction?: number; label?: string };
         this.#onStage?.(p.id ?? "", p.fraction ?? 0, p.label ?? "");
         return;
       }
-      // Fork s60: the pipelines' counts when the warm-up ends, over the first frame's.
+ // the pipelines' counts when the warm-up ends, over the first frame's.
       if (m.type === "pipelines") {
         const stats = (m as { stats?: BootPhases["pipelines"] }).stats;
         if (stats) this.boot = { ...(this.boot ?? {}), pipelines: stats };

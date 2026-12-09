@@ -20,7 +20,7 @@ pub mod search;
 mod validate;
 mod values;
 
-pub use r#gen::wiki::CORE_PREFIX;
+pub use r#gen::entries::CORE_PREFIX;
 pub use index::Index;
 pub use model::Api;
 
@@ -159,11 +159,11 @@ pub struct Generated {
 /// Every file the IDL generates, in a fixed order.
 pub fn generate(api: &Api) -> Vec<Generated> {
     let mut files = generate_core(api);
-    files.extend(generate_wiki(api));
+    files.push(build_api_index(&api_entries(api)));
     files
 }
 
-/// Bootstrap inputs for Rust and TypeScript, without building the wiki.
+/// Bootstrap inputs for Rust and TypeScript, without building the API index.
 pub fn generate_core(api: &Api) -> Vec<Generated> {
     let ix = Index::new(api);
     vec![
@@ -246,8 +246,6 @@ pub fn generate_core(api: &Api) -> Vec<Generated> {
     ]
 }
 
-/// The wiki pages alone (`og api gen --wiki`): one page per module and an
-/// index, under [`WIKI_DIR`].
 /// The JSON Schema (2020-12) of every IDL data type under `$defs`, the text
 /// of `packages/engine/schema/api.schema.json`. og-cook's build reads it so
 /// an author input can take an IDL desc as its one schema.
@@ -255,85 +253,23 @@ pub fn type_schema(api: &Api) -> String {
     r#gen::tables::schema(&Index::new(api))
 }
 
-pub fn generate_wiki(api: &Api) -> Vec<Generated> {
-    wiki_pages(&Index::new(api))
+/// Where the single-file API index is generated relative to the repository root.
+pub const API_INDEX_PATH: &str = "packages/knowledge/api.tsv";
+
+/// Where the single-file API index lives inside a published `@origingame/engine` package.
+pub const PACKAGE_API_INDEX_PATH: &str = "knowledge/api.tsv";
+
+/// Structured API reference entries derived directly from the validated IDL.
+pub fn api_entries(api: &Api) -> Vec<search::Entry> {
+    r#gen::entries::entries(&Index::new(api))
 }
 
-/// Add schema/source-backed reference pages, replacing a generated page of
-/// the same path, and rebuild the shipped index.
-/// Merge the generated pages and refresh the combined search index.
-pub fn extend(files: &mut Vec<Generated>, extra: &[Generated]) {
-    if extra
-        .iter()
-        .any(|f| f.path == format!("{WIKI_DIR}/reference.md"))
-    {
-        files
-            .iter_mut()
-            .find(|f| f.path == format!("{WIKI_DIR}/index.md"))
-            .expect("generated wiki index")
-            .contents
-            .push_str("\n[File and component reference](reference.md)\n");
+/// Build the single-file `packages/knowledge/api.tsv` index from `entries`.
+pub fn build_api_index(entries: &[search::Entry]) -> Generated {
+    Generated {
+        path: API_INDEX_PATH.to_string(),
+        contents: search::SearchIndex::build(entries).to_text(),
     }
-    // A page given again (a generated page with its examples) replaces it.
-    for page in extra {
-        match files.iter_mut().find(|f| f.path == page.path) {
-            Some(f) => f.contents.clone_from(&page.contents),
-            None => files.push(page.clone()),
-        }
-    }
-    let index_path = format!("{WIKI_DIR}/{}", search::INDEX_FILE);
-    let prefix = format!("{WIKI_DIR}/");
-    let mut pages: Vec<_> = files
-        .iter()
-        .filter_map(|f| {
-            f.path
-                .strip_prefix(&prefix)
-                .and_then(|p| p.strip_suffix(".md"))
-                .map(|p| (p, f.contents.as_str()))
-        })
-        .collect();
-    pages.sort();
-    let entries: Vec<_> = pages
-        .into_iter()
-        .flat_map(|(p, text)| search::entries(p, text))
-        .collect();
-    let contents = search::SearchIndex::build(&entries).to_text();
-    files
-        .iter_mut()
-        .find(|f| f.path == index_path)
-        .expect("generated search index")
-        .contents = contents;
-}
-
-/// Where the wiki is generated, relative to the repository root: the
-/// knowledge package (`@origingame/engine-knowledge`) ships it.
-pub const WIKI_DIR: &str = "packages/knowledge/wiki";
-
-fn wiki_pages(ix: &Index<'_>) -> Vec<Generated> {
-    let pages = r#gen::wiki::pages(ix);
-    // `og api find`'s index of every entry on those pages, shipped beside them.
-    // In page-name order, the order `og api find` reads the pages back in.
-    let mut named: Vec<(&str, &str)> = pages
-        .iter()
-        .map(|(name, text)| (name.trim_end_matches(".md"), text.as_str()))
-        .collect();
-    named.sort();
-    let entries: Vec<search::Entry> = named
-        .into_iter()
-        .flat_map(|(page, text)| search::entries(page, text))
-        .collect();
-    let index = Generated {
-        path: format!("{WIKI_DIR}/{}", search::INDEX_FILE),
-        contents: search::SearchIndex::build(&entries).to_text(),
-    };
-    pages
-        .into_iter()
-        .map(|(name, contents)| Generated {
-            path: format!("{WIKI_DIR}/{name}"),
-            contents,
-        })
-        .chain(std::iter::once(index))
-        .collect()
 }
 
 /// Write generated files under `root`, creating directories as needed. A

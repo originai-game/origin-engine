@@ -1,4 +1,4 @@
-//! The IDL's `story` module over og-story (G2-8): dialogues and quests
+//! The IDL's `story` module over og-story: dialogues and quests
 //! loaded into the engine's library, the world's story (a state block,
 //! `og.story`), the og.story system that runs timers and sends the story's
 //! events before the game's systems, and the views a dialogue box and a

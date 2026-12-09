@@ -1,4 +1,4 @@
-// Canonical 14-variant ErrorCode and structured OgError (Seam 4 — RFC-00 §2.3, RFC-01 §3.3.2).
+// Canonical 14-variant ErrorCode and structured OgError (Seam 4.3).
 // Zero OrThrow / try* aliases: Tier 1 contract bugs throw OgError, Tier 2 returns T | null,
 // Tier 3 external/IO/load/platform/net/restore returns Result<T, OgError>.
 

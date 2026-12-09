@@ -1,4 +1,4 @@
-//! Determinism firewall integration tests (Wave 1.2 Track 1B).
+//! Determinism firewall integration tests.
 //!
 //! Proves:
 //! (a) Changing `og.Audio` volume sliders or `AudioLink::output_latency` never
