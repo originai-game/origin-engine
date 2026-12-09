@@ -119,10 +119,10 @@ impl SimAvatar {
         if speed > top {
             (vx, vz) = (vx * top / speed, vz * top / speed);
         }
-        let x = (self.x + vx * dt).clamp(min[0], max[0]);
-        let z = (self.z + vz * dt).clamp(min[2], max[2]);
-        let rise = (self.height - self.y).clamp(-top * dt, top * dt);
-        let y = (self.y + rise).clamp(min[1], max[1]);
+        let x = (self.x + vx * dt).max(min[0]).min(max[0]);
+        let z = (self.z + vz * dt).max(min[2]).min(max[2]);
+        let rise = (self.height - self.y).max(-top * dt).min(top * dt);
+        let y = (self.y + rise).max(min[1]).min(max[1]);
         self.velocity_x = ((x - self.x) / dt) as f32;
         self.velocity_y = ((y - self.y) / dt) as f32;
         self.velocity_z = ((z - self.z) / dt) as f32;
@@ -156,7 +156,11 @@ impl EcsSimulator {
         })?;
         world.register::<SimAvatar>()?;
         let dt = 1.0 / f64::from(config.tick_hz.max(1));
-        let bounds = (config.bounds_min, config.bounds_max);
+        // The box its two corners span, whichever way round they are given.
+        let bounds: ([f64; 3], [f64; 3]) = (
+            std::array::from_fn(|k| config.bounds_min[k].min(config.bounds_max[k])),
+            std::array::from_fn(|k| config.bounds_min[k].max(config.bounds_max[k])),
+        );
         world.add_system(
             SystemDesc::new(SYSTEM)
                 .write::<SimAvatar>()
@@ -234,9 +238,17 @@ impl Simulator for EcsSimulator {
         let Some((e, mut a)) = self.avatar(session) else {
             return;
         };
-        a.move_x = input.move_x;
-        a.move_z = input.move_z;
-        a.yaw = input.yaw;
+        // An input that is no number asks for nothing: the avatar stops,
+        // facing as it did (one would put it nowhere for good).
+        let moves = input.move_x.is_finite() && input.move_z.is_finite();
+        (a.move_x, a.move_z) = if moves {
+            (input.move_x, input.move_z)
+        } else {
+            (0.0, 0.0)
+        };
+        if input.yaw.is_finite() {
+            a.yaw = input.yaw;
+        }
         a.buttons = input.buttons;
         if height.is_finite() {
             a.height = height;
@@ -340,6 +352,29 @@ mod tests {
         assert_eq!(end.position[2], 3.0);
         assert_eq!(end.position[1], 40.0);
         assert_eq!(end.velocity[2], 0.0);
+        // An input that is no number stops it where it is, and corners
+        // given the wrong way round span the same box.
+        let lost = Input {
+            move_x: f32::NAN,
+            yaw: f32::INFINITY,
+            ..Input::default()
+        };
+        sim.on_input(7, lost, f64::NAN);
+        sim.step(201).unwrap();
+        let held = sim.pose(7).unwrap();
+        assert_eq!((held.position, held.yaw), (end.position, end.yaw));
+        let swapped = Config {
+            bounds_min: config.bounds_max,
+            bounds_max: config.bounds_min,
+            ..config.clone()
+        };
+        let mut other = EcsSimulator::new(&swapped).unwrap();
+        other.on_join(1, 0, rules(10.0), at(0.0, 0.0, 0.0));
+        other.on_input(1, dash, 0.0);
+        for tick in 1..=200 {
+            other.step(tick).unwrap();
+        }
+        assert_eq!(other.pose(1).unwrap().position[2], 3.0);
         // Gone, it is nowhere.
         sim.on_leave(7);
         assert!(sim.pose(7).is_none());
