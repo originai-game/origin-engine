@@ -34,7 +34,7 @@ fn apply_media(
                         row.set_bool("loop", repeat == 1);
                     }
                     if seek >= 0.0 {
-                        row.set_num("time", f64::from(seek));
+                        row.set_num("time", seek);
                     }
                     ctx.set_bytes(e, p, &b)?;
                     true

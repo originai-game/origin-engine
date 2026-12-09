@@ -359,10 +359,10 @@ test("every handle type has a field factory of its own kind, and a handle round-
     const h = handles[i]!;
     expected[`f${h}`] = h === "Entity" ? marked : 0x1_0000_0000 + i * 7 + 1;
   }
-  must(engine.world.set(marked as never, Every as never, expected));
+  must(engine.world.set(marked as never, Every as never, expected as never));
   const got = must(engine.world.get(marked as never, Every as never)) as Record<string, unknown>;
   for (const [k, v] of Object.entries(expected)) expect([k, got[k]]).toEqual([k, v]);
-  const inserted = engine.world.insert(marked as never, Fonts as never, { fonts: [0x1_0000_0011, 0x2_0000_0022] });
+  const inserted = engine.world.insert(marked as never, Fonts as never, { fonts: [0x1_0000_0011, 0x2_0000_0022] } as never);
   if (!inserted.ok) throw new Error(`list(Font(), 2): ${inserted.reason}`);
   expect((must(engine.world.get(marked as never, Fonts as never)) as { fonts: number[] }).fonts).toEqual([0x1_0000_0011, 0x2_0000_0022]);
 });

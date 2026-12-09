@@ -90,12 +90,14 @@ pub trait ParentFrameSource: Send + Sync {
     fn frames(&self, world: &crate::World) -> og_core::Result<og_core::IdMap<u64, Mat4>>;
 }
 
+type CachedFrames = (FramesKey, Arc<og_core::IdMap<u64, Mat4>>);
+
 /// The installed source and the frames it last produced, with what they
 /// were derived from. Derived state: never in a snapshot or the hash.
 pub(crate) struct ParentFrames {
     reads: Vec<crate::SchemaId>,
     source: Box<dyn ParentFrameSource>,
-    cache: std::cell::RefCell<Option<(FramesKey, Arc<og_core::IdMap<u64, Mat4>>)>>,
+    cache: std::cell::RefCell<Option<CachedFrames>>,
 }
 
 fn empty_parent_frames() -> Arc<og_core::IdMap<u64, Mat4>> {

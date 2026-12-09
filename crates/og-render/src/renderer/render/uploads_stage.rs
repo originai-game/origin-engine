@@ -69,7 +69,7 @@ impl Renderer {
                     &self.queue,
                     &self.instances.skinned_buffer,
                     bytes,
-                    &[0..bytes.len()],
+                    std::slice::from_ref(&(0..bytes.len())),
                 );
             }
             let morphs_changed = std::mem::take(&mut self.cache.morphs_dirty);

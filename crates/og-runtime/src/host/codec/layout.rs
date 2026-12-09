@@ -87,9 +87,9 @@ impl Layout {
     pub fn builtin_decl(
         decl: &'static og_api::host::RecordDecl,
     ) -> Result<(Layout, Schema), String> {
-        static CACHE: std::sync::OnceLock<
-            std::collections::BTreeMap<&'static str, Result<(Layout, Schema), String>>,
-        > = std::sync::OnceLock::new();
+        type BuiltinCache =
+            std::collections::BTreeMap<&'static str, Result<(Layout, Schema), String>>;
+        static CACHE: std::sync::OnceLock<BuiltinCache> = std::sync::OnceLock::new();
         let table = CACHE.get_or_init(|| {
             let mut map = std::collections::BTreeMap::new();
             for d in og_api::host::RECORDS {

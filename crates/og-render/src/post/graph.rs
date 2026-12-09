@@ -332,7 +332,7 @@ impl FrameGraph {
                 self.plan_cache.remove(0);
             }
             self.plan_cache
-                .push((passes.clone(), cfg.clone(), plan.clone(), order.clone()));
+                .push((passes.clone(), *cfg, plan.clone(), order.clone()));
             (plan, order)
         };
         self.order = order;

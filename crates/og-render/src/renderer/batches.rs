@@ -372,6 +372,8 @@ impl Renderer {
 
 /// Reusable scratch allocations for `build_skinned` so steady-state frames
 /// avoid re-allocating per-frame temporary vectors.
+pub(crate) type SkinnedClipBoxCache = HashMap<(usize, u64, u32, u64), Option<(Vec3, Vec3)>>;
+
 #[derive(Default)]
 pub(crate) struct SkinnedScratch {
     pub(crate) offsets: Vec<(u32, u32)>,
@@ -401,7 +403,7 @@ pub(crate) struct InstanceRecords {
     /// What `skinned_buffer` holds, so a frame writes only changed skinned records.
     pub(crate) skinned_upload: upload::DirtyUpload,
     /// Persistent cache of `(mesh, mesh_rev, clip, clip_hash) -> clip_box`.
-    pub(crate) skinned_clip_boxes: HashMap<(usize, u64, u32, u64), Option<(Vec3, Vec3)>>,
+    pub(crate) skinned_clip_boxes: SkinnedClipBoxCache,
     /// Reusable scratch vectors for `build_skinned`.
     pub(crate) skinned_scratch: SkinnedScratch,
     pub(crate) palette: skin::GpuPalette,

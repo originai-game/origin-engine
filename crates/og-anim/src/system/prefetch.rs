@@ -95,12 +95,14 @@ impl BoundGraph {
     }
 }
 
+type PlayerClipEntry = (u64, Option<Arc<ClipAsset>>, Option<Arc<Vec<u32>>>);
+
 /// Pre-resolved `Arc`s for one skeleton entity's tick evaluation (0 heap
 /// allocations per entity once the `(skeleton, graph, mesh)` pair is cached).
 #[derive(Default)]
 pub(super) struct Prefetched {
     graph: Option<Arc<BoundGraph>>,
-    player_clips: [(u64, Option<Arc<ClipAsset>>, Option<Arc<Vec<u32>>>); 3],
+    player_clips: [PlayerClipEntry; 3],
     player_len: usize,
 }
 

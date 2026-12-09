@@ -326,15 +326,11 @@ struct Gpu {
     /// Bound where a target keeps no previous transforms.
     empty: wgpu::Buffer,
     /// Cached compute bind groups per target slot `(colliders, writes, instances, previous)`.
-    bind_caches: [std::cell::RefCell<
-        crate::gpu::bind_cache::SingleBindCache<(
-            wgpu::Buffer,
-            wgpu::Buffer,
-            wgpu::Buffer,
-            wgpu::Buffer,
-        )>,
-    >; 2],
+    bind_caches: [DebrisBindCache; 2],
 }
+
+type DebrisBindKey = (wgpu::Buffer, wgpu::Buffer, wgpu::Buffer, wgpu::Buffer);
+type DebrisBindCache = std::cell::RefCell<crate::gpu::bind_cache::SingleBindCache<DebrisBindKey>>;
 
 /// The renderer's side: the pieces' slots in the bodies buffer and the
 /// clock of their simulation.

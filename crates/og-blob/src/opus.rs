@@ -397,9 +397,9 @@ pub fn encode(
             .map(|n| n.get())
             .unwrap_or(1)
             .min(blocks);
+        type BlockSlot = std::sync::Mutex<Option<Result<Vec<u8>, String>>>;
         let next = std::sync::atomic::AtomicUsize::new(0);
-        let slots: Vec<std::sync::Mutex<Option<Result<Vec<u8>, String>>>> =
-            (0..blocks).map(|_| std::sync::Mutex::new(None)).collect();
+        let slots: Vec<BlockSlot> = (0..blocks).map(|_| std::sync::Mutex::new(None)).collect();
         std::thread::scope(|s| {
             for _ in 0..workers {
                 s.spawn(|| {

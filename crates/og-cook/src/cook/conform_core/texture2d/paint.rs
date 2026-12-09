@@ -765,7 +765,7 @@ impl Paint {
                     let mut e = 0.0;
                     let mut f = 0.0;
                     let mut gg = 0.0;
-                    for k in 0..3 {
+                    for k in [0usize, 1, 2] {
                         let c = |ox: usize, oy: usize| lin[oy * wu + ox][k];
                         let sx = ((c(x + 1, y - 1) + 2.0 * c(x + 1, y) + c(x + 1, y + 1))
                             - (c(x - 1, y - 1) + 2.0 * c(x - 1, y) + c(x - 1, y + 1)))
@@ -871,7 +871,7 @@ impl Paint {
                 if self.bleed > 0.0 {
                     let d = self.radius.max(1.0) as i64 * 2;
                     let ring = [src(x + d, y), src(x - d, y), src(x, y + d), src(x, y - d)];
-                    for k in 0..3 {
+                    for k in [0usize, 1, 2] {
                         let around = ring.iter().map(|r| r[k]).sum::<f64>() * 0.25;
                         c[k] += (around - c[k]) * self.bleed * 0.5;
                     }

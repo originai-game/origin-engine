@@ -94,6 +94,7 @@ impl<'a> Near<'a> {
     }
 
     #[cfg(test)]
+    #[allow(dead_code)]
     pub fn manifold(&self, p: Vec3, radius: f32) -> Vec<PointContact> {
         let pipeline = self.query_pipeline();
         let mut scratch = PointScratch::default();
@@ -446,8 +447,7 @@ impl Solids for Near<'_> {
         for _ in 0..4 {
             self.manifold_into(&pipeline, at, radius, &mut scratch);
             let mut moved = false;
-            for i in 0..scratch.contacts.len() {
-                let c = scratch.contacts[i];
+            for &c in &scratch.contacts {
                 if c.depth > 0.0 {
                     at += c.normal * c.depth;
                     normal += c.normal;

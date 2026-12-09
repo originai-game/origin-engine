@@ -279,8 +279,8 @@ impl World {
             if start < total {
                 let access = self.systems[i].query_plans[q_idx].access.clone();
                 let mut added = Vec::new();
-                for idx in start..total {
-                    if access.matches(&self.archetypes[idx]) {
+                for (idx, arch) in self.archetypes.iter().enumerate().take(total).skip(start) {
+                    if access.matches(arch) {
                         added.push(idx);
                     }
                 }

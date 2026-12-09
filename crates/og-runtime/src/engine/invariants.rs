@@ -337,9 +337,11 @@ pub(crate) fn after_tick(eng: &Engine, world: &World) {
                                     .iter()
                                     .all(|v| v.is_finite())
                             } else {
-                                bytes.chunks_exact(4).all(|c| {
-                                    f32::from_le_bytes([c[0], c[1], c[2], c[3]]).is_finite()
-                                })
+                                bytes
+                                    .as_chunks::<4>()
+                                    .0
+                                    .iter()
+                                    .all(|&c| f32::from_le_bytes(c).is_finite())
                             };
                             if !all_finite {
                                 for i in 0..n {

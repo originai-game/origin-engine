@@ -72,6 +72,12 @@ pub(crate) struct Face<'a> {
     pub depth: &'a wgpu::TextureView,
 }
 
+pub(super) type WaterFaceSlot = (
+    wgpu::Buffer,
+    crate::gpu::bind_cache::SingleBindCache<WaterBindKey>,
+);
+pub(super) type WaterFacePool = (usize, Vec<WaterFaceSlot>);
+
 /// Draws the frame's bodies of water. See the module documentation.
 pub(crate) struct WaterRenderer {
     pub(super) compute: bool,
@@ -96,13 +102,7 @@ pub(crate) struct WaterRenderer {
     pub(super) slots: Vec<Slot>,
     /// Persistent uniform + bind-group pool for reflection-probe face draws
     /// (reset per frame so multiple faces never overwrite each other before submit).
-    pub(super) face_slots: std::cell::RefCell<(
-        usize,
-        Vec<(
-            wgpu::Buffer,
-            crate::gpu::bind_cache::SingleBindCache<WaterBindKey>,
-        )>,
-    )>,
+    pub(super) face_slots: std::cell::RefCell<WaterFacePool>,
     pub(super) prepared: Vec<Prepared>,
     /// The foam field this frame's bodies read.
     pub(super) foam_view: Option<wgpu::TextureView>,

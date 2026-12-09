@@ -559,7 +559,7 @@ const PASS2_KEY_ORDER: [(usize, bool, usize); SEQUENCE] = {
     let mut pi = 0;
     let mut k = 0;
     while k < SEQUENCE {
-        if ci < 9 && (pi >= 1 + MAX_TOKENS || CONDITION_ROWS[ci] < PASS2_ROWS[pi]) {
+        if ci < 9 && (pi > MAX_TOKENS || CONDITION_ROWS[ci] < PASS2_ROWS[pi]) {
             out[k] = (CONDITION_ROWS[ci], true, ci);
             ci += 1;
         } else {
