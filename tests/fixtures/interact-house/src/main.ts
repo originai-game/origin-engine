@@ -54,7 +54,7 @@ export function build(world: World): void {
   must(world.insert(floor, og.Collider, { shape: "box", size: { x: 40, y: 1, z: 40 } }));
 
   const player = must(world.spawn({ name: "player", position: { x: 6, y: 0, z: 5 }, quaternion: og.transform.fromHeading(HEADINGS[0]!) }));
-  must(world.insert(player, og.Interactor, { action: "use", range: 3, cone: 0.6, sight: true, rule: "centred", eye: { x: 0, y: 1, z: 0 } }));
+  must(world.insert(player, og.Interactor, { action: "use", range: 3, cone: 0.6, sight: true, rule: "centred", aimMode: "entity", eye: { x: 0, y: 1, z: 0 } }));
 
   const door = must(world.spawn({ name: "door", position: { x: 8.6, y: 1, z: 5 } }));
   must(world.insert(door, og.Interactable, { holdTicks: HOLD }));
@@ -89,7 +89,7 @@ export function build(world: World): void {
 }
 
 /** The game's turn: D steps the player to the next heading. */
-const Turn = defineSystem("Turn", { reads: [], writes: [og.Transform, House], before: ["og.interactors"] }, (_q, _t, world) => {
+const Turn = defineSystem("Turn", { reads: [], writes: [og.Transform, House], before: ["og.interact"] }, (_q, _t, world) => {
   if (!og.input.isActionJustPressed(world, "turn")) return;
   const house = must(world.resource(House));
   house.facing = (house.facing + 1) % HEADINGS.length;
