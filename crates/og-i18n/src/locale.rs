@@ -50,7 +50,7 @@ pub fn canonical(tag: &str) -> String {
         .map(|(k, p)| {
             if k == 0 {
                 p.to_ascii_lowercase()
-            } else if p.len() == 4 {
+            } else if p.len() == 4 && p.is_ascii() {
                 let mut s = p.to_ascii_lowercase();
                 s[..1].make_ascii_uppercase();
                 s
