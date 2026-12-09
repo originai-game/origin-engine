@@ -17,7 +17,7 @@ pub struct OrbitCamera {
     #[og::worldspace(none)]
     #[og::tunable]
     pub shoulderOffset: Vector2,
-    /// How far the camera is from the orbited point, as three.js OrbitControls' distance.
+    /// How far the unobstructed eye is from the look point (the orbited point moved by shoulderOffset, and 35% of the way towards lockTarget while it has one), as three.js OrbitControls' distance.
     #[og::default(10)]
     #[og::min(0.01)]
     #[og::unit(m)]
@@ -111,7 +111,7 @@ pub struct OrbitCamera {
     #[og::worldspace(world)]
     #[og::readonly]
     pub eased: Vector3,
-    /// Controller state: how far spring-arm collision currently pulls the eye towards the pivot.
+    /// Controller state: how far spring-arm collision currently pulls the eye in, in metres along the arm swept from `eased` to the unobstructed eye: the eye stands that arm's length less `pull` from `eased`. With a shoulderOffset or a lockTarget the arm is not `distance` long, so `distance - pull` is not the eye's range.
     #[og::unit(m)]
     #[og::readonly]
     pub pull: f32,
@@ -410,7 +410,7 @@ pub struct PanCamera {
     pub primed: bool,
 }
 
-/// Frames the entity carrying it with og.Camera (or `vcam`'s og.Transform) by beats, as a shot list states them: per beat the subject's height as a fraction of the frame's, where its centre sits, and the view's yaw and pitch. It solves the camera's distance and place from og.Camera's fov and the play surface's aspect, easing between beats (smoothstep); before the first the first holds, after the last the last. Perspective only. Driven by og.systems.cameras; the first entity carrying one, in query order, drives the camera.
+/// Frames the entity carrying it in the drawn view (in place of og.Camera, or while `vcam` is live) by beats, as a shot list states them: per beat the subject's height as a fraction of the frame's, where its centre sits, and the view's yaw and pitch. It solves the camera's distance and place from og.Camera's fov and the play surface's aspect, easing between beats (smoothstep); before the first the first holds, after the last the last. Perspective only. og.systems.cameras advances `time`; the eye is solved as each frame is drawn (presentation only: no og.Transform, og.Camera or world_hash holds it). With `vcam` 0 the first entity carrying one, in query order, is drawn in place of og.Camera.
 #[og::aliases(
     "framing camera, shot list, composition, rule of thirds, Cinemachine framing transposer, screen position"
 )]
@@ -441,7 +441,7 @@ pub struct FramingCamera {
     #[og::default(1)]
     #[og::tunable]
     pub speed: f32,
-    /// Optional entity (typically carrying og.VirtualCamera) whose og.Transform receives the solved eye pose so og.CameraBrain blends it; 0 writes og.Camera directly. Keep the VirtualCamera's `follow` and `lookAt` at 0 so og.CameraBrain reads the controller's Transform instead of overwriting it.
+    /// An entity carrying og.VirtualCamera: the solved eye is drawn while og.CameraBrain has it live, blended in and out by the brain's blend, and not at all otherwise; its og.Transform does not receive the eye. 0 draws the eye in place of og.Camera whenever this is the first og.FramingCamera.
     pub vcam: Entity,
 }
 

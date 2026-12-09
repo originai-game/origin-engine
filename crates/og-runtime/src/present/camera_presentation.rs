@@ -181,8 +181,13 @@ impl CameraPresentation {
         self.lens_status = crate::present::lens::status(cam, aspect);
 
         // Aspect-dependent FramingCamera eye pose (pure read-only from World).
+        let drawn = &scene.frame.camera;
+        let base = (
+            drawn.position,
+            og_core::facing::camera_look(drawn.position, drawn.target, drawn.up),
+        );
         if !cam.orthographic
-            && let Some((eye, rot)) = solve_framing_camera(world, cam, aspect)
+            && let Some((eye, rot)) = framing_view(world, cam, aspect, base)
         {
             scene.frame.camera.position = eye;
             scene.frame.camera.target = eye + og_core::facing::camera_forward(rot);
@@ -345,13 +350,19 @@ pub(crate) fn viewport_fit_zoom(cam: &record::Camera, aspect: f32) -> f32 {
     }
 }
 
-/// Solves aspect-dependent `og.FramingCamera` eye pose strictly during
-/// presentation extraction without mutating any entity `og.Transform`.
-#[allow(clippy::disallowed_methods)]
-fn solve_framing_camera(world: &World, cam: &record::Camera, aspect: f32) -> Option<(Vec3, Quat)> {
-    const BEAT: usize = 6;
-    const DEG: f32 = std::f32::consts::PI / 180.0;
-
+/// The view the og.FramingCameras draw over `base` (the drawn og.Camera's
+/// eye and rotation), solved for `aspect` during extraction and never
+/// written to any og.Transform. The first, in query order, whose `vcam` is
+/// 0 draws whole. Otherwise one whose `vcam` og.CameraBrain blends from
+/// draws by the rest of the brain's eased blend, then one whose `vcam` is
+/// live by the eased blend. Any other draws nothing: og.Camera is drawn as
+/// it is.
+fn framing_view(
+    world: &World,
+    cam: &record::Camera,
+    aspect: f32,
+    base: (Vec3, Quat),
+) -> Option<(Vec3, Quat)> {
     let fid = world.id_by_name("og.FramingCamera").ok()?;
     let tid = world.id_by_name("og.Transform").ok()?;
     let fl = Layout::from_schema(world.schema(fid).ok()?, RecordKind::Component);
@@ -360,12 +371,63 @@ fn solve_framing_camera(world: &World, cam: &record::Camera, aspect: f32) -> Opt
         read: vec!["og.FramingCamera".into(), "og.Transform".into()],
         ..QueryDesc::default()
     };
-    let entity = world
-        .query(&q)
-        .ok()?
-        .find_map(|a| a.entities().first().copied())?;
-    let f: record::FramingCamera = fl.read(&world.get_bytes(entity, fid).ok()?).ok()?;
-    let tr: record::Transform = tl.read(&world.get_bytes(entity, tid).ok()?).ok()?;
+    let brain = (|| -> Option<record::CameraBrain> {
+        let id = world.id_by_name("og.CameraBrain").ok()?;
+        let layout = Layout::from_schema(world.schema(id).ok()?, RecordKind::Resource);
+        layout.read(&world.resource_bytes(id).ok()?).ok()
+    })()
+    .filter(|b| b.enabled);
+    let weight = brain.as_ref().map_or(1.0, |b| {
+        let t = b.blend.clamp(0.0, 1.0);
+        og_tween::Ease::from_text(&b.blend_curve).map_or(t, |e| e.apply(t))
+    });
+    let (mut from, mut live) = (None, None);
+    for a in world.query(&q).ok()? {
+        for &e in a.entities() {
+            let Some(f) = world
+                .get_bytes(e, fid)
+                .ok()
+                .and_then(|b| fl.read::<record::FramingCamera>(&b).ok())
+            else {
+                continue;
+            };
+            let solved = || {
+                let tr: record::Transform = tl.read(&world.get_bytes(e, tid).ok()?).ok()?;
+                solve_framing(&f, &tr, cam, aspect)
+            };
+            if f.vcam == 0 {
+                return solved();
+            }
+            let Some(b) = &brain else { continue };
+            if f.vcam == b.live && live.is_none() {
+                live = solved().map(|v| (v, weight));
+            } else if b.from != 0 && f.vcam == b.from && from.is_none() {
+                from = solved().map(|v| (v, 1.0 - weight));
+            }
+        }
+    }
+    if from.is_none() && live.is_none() {
+        return None;
+    }
+    let mix = |(p, r): (Vec3, Quat), ((q, s), w): ((Vec3, Quat), f32)| {
+        let w = w.clamp(0.0, 1.0);
+        (p.lerp(q, w), og_core::math::quat_slerp(r, s, w).normalize())
+    };
+    let view = from.into_iter().chain(live).fold(base, mix);
+    Some(view)
+}
+
+/// One og.FramingCamera's eye and rotation for `aspect`, or `None` for one
+/// that frames nothing.
+#[allow(clippy::disallowed_methods)]
+fn solve_framing(
+    f: &record::FramingCamera,
+    tr: &record::Transform,
+    cam: &record::Camera,
+    aspect: f32,
+) -> Option<(Vec3, Quat)> {
+    const BEAT: usize = 6;
+    const DEG: f32 = std::f32::consts::PI / 180.0;
 
     let area = f.area.x > 0.0 && f.area.y > 0.0;
     if !(area || f.height > 0.0) || f.beats.len() < BEAT {
