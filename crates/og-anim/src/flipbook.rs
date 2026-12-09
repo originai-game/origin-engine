@@ -366,6 +366,12 @@ impl FlipbookSystem {
         Ok(())
     }
 
+    /// Drops sheet `handle`: a flipbook still naming it shows nothing, as
+    /// one naming an unknown sheet.
+    pub fn remove_sheet(&self, handle: u64) {
+        lock(&self.shared).sheets.remove(&handle);
+    }
+
     pub fn sheet(&self, handle: u64) -> Option<Arc<FlipbookSheet>> {
         lock(&self.shared).sheets.get(&handle).cloned()
     }
@@ -378,6 +384,12 @@ impl FlipbookSystem {
         }
         lock(&self.shared).graphs.insert(handle, graph);
         Ok(())
+    }
+
+    /// Drops graph `handle`: an og.AnimationGraph still naming it drives
+    /// nothing, as one naming an unknown graph.
+    pub fn remove_graph(&self, handle: u64) {
+        lock(&self.shared).graphs.remove(&handle);
     }
 }
 

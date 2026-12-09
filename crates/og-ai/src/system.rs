@@ -99,7 +99,8 @@ use og_core::lock;
 #[derive(Debug, Default)]
 pub struct Behaviours {
     pub entries: IdMap<u64, Arc<Behaviour>>,
-    hashes: IdMap<u64, u64>,
+    /// Per handle given, what it names ([`Behaviours::name`]).
+    names: IdMap<u64, String>,
     next: u64,
 }
 
@@ -107,23 +108,23 @@ impl Behaviours {
     pub fn insert(&mut self, b: Behaviour) -> u64 {
         self.next += 1;
         let h = self.next | (1u64 << 32);
-        let hash = b.asset_hash();
-        self.hashes.insert(h, hash);
+        self.names
+            .insert(h, format!("{} #{:016x}", b.name, b.asset_hash()));
         self.entries.insert(h, Arc::new(b));
         h
+    }
+
+    /// Frees behaviour `h`; its handle is never given again. Its name
+    /// stays, so a snapshot taken while it lived still reads by it.
+    pub fn remove(&mut self, h: u64) -> Option<Arc<Behaviour>> {
+        self.entries.remove(&h)
     }
 
     /// What handle `h` names, independent of the order behaviours were
     /// loaded in: the behaviour's name and a binary hash of its contents
     /// (`patrol #1f…`); `None` for a handle this engine never gave.
     pub fn name(&self, h: u64) -> Option<String> {
-        let b = self.entries.get(&h)?;
-        let hash = self
-            .hashes
-            .get(&h)
-            .copied()
-            .unwrap_or_else(|| b.asset_hash());
-        Some(format!("{} #{hash:016x}", b.name))
+        self.names.get(&h).cloned()
     }
     pub fn get(&self, h: u64) -> Option<Arc<Behaviour>> {
         self.entries.get(&h).cloned()

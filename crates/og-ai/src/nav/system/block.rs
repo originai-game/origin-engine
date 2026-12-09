@@ -529,8 +529,9 @@ impl StateBlock for NavBlock {
 
     /// One `path` record per agent (its corners, crossing and the nav
     /// handle it plans on, a registry handle and not an entity); the
-    /// grids', navmeshes' and flow fields' edits by handle, their edit
-    /// counts and the nav origin are global.
+    /// grids', navmeshes' and flow fields' edits and edit counts by what
+    /// they name (a list of the entries so named, in the order made), and
+    /// the nav origin, are global.
     fn form(&self, bytes: &[u8]) -> Result<BlockForm> {
         use og_core::block_form::{Field, Record, Records};
         use serde_json::json;
@@ -567,12 +568,14 @@ impl StateBlock for NavBlock {
                     .field("stuckTicks", Field::of(&p.stuck_ticks)),
             );
         }
+        // Entries by what they name; equal ones made twice in one list.
+        let mut global: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
         for (h, costs) in &saved.grids {
             let down = saved.rows_down.contains(h);
-            out.global.push((
-                format!("grid {}", named(*h)),
-                Field::of(&json!({ "costs": costs, "rowsDown": down })),
-            ));
+            global
+                .entry(format!("grid {}", named(*h)))
+                .or_default()
+                .push(json!({ "costs": costs, "rowsDown": down }));
         }
         for (h, list) in &saved.obstacles {
             let obstacles: Vec<_> = list
@@ -590,20 +593,24 @@ impl StateBlock for NavBlock {
                 .links
                 .get(h)
                 .map(|l| l.iter().map(|(id, l)| json!([id, link_json(l)])).collect());
-            out.global.push((
-                format!("navmesh {}", named(*h)),
-                Field::of(&json!({ "obstacles": obstacles, "areas": areas, "links": links })),
-            ));
+            global
+                .entry(format!("navmesh {}", named(*h)))
+                .or_default()
+                .push(json!({ "obstacles": obstacles, "areas": areas, "links": links }));
         }
         for (h, targets) in &saved.flows {
-            out.global
-                .push((format!("flow {}", named(*h)), Field::of(targets)));
+            global
+                .entry(format!("flow {}", named(*h)))
+                .or_default()
+                .push(json!(targets));
         }
-        let versions: BTreeMap<String, u64> = saved
-            .versions
-            .iter()
-            .map(|(h, v)| (named(*h), *v))
-            .collect();
+        for (k, list) in global {
+            out.global.push((k, Field::of(&list)));
+        }
+        let mut versions: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+        for (h, v) in &saved.versions {
+            versions.entry(named(*h)).or_default().push(*v);
+        }
         out.global
             .push(("versions".to_owned(), Field::of(&versions)));
         out.global
@@ -697,5 +704,47 @@ mod tests {
             p_cont.distance(Vec3::new(1.5, 0.0, 1.5)) > 0.5,
             "agent must finish sliced planning and move toward goal"
         );
+    }
+
+    /// A grid made again names what the first did, whatever was made
+    /// before it: the form holds equal grids under one name, in the order
+    /// made, so a restart that makes its grid again reads it by that name.
+    #[test]
+    fn equal_grids_made_twice_name_the_same() {
+        let grid = || Nav::Grid(Grid::new(4, 4, 1.0, Vec2::ZERO));
+        let mut navs = Navs::default();
+        let (a, b) = (navs.insert(grid()), navs.insert(grid()));
+        assert_eq!(navs.name(a), navs.name(b));
+        let mut w = World::new(&WorldDesc {
+            tick_rate: 60,
+            seed: 7,
+        })
+        .unwrap();
+        let sys = install(
+            &mut w,
+            Arc::new(Mutex::new(navs)),
+            NavDesc {
+                plane: Plane::Xz,
+                raycast: None,
+                plans_per_tick: PLANS_PER_TICK,
+            },
+        )
+        .unwrap();
+        let block = NavBlock(sys);
+        let mut bytes = Vec::new();
+        block.save(&mut bytes).unwrap();
+        let BlockForm::Entities(form) = block.form(&bytes).unwrap() else {
+            panic!("og.nav's form is by entity");
+        };
+        let grids: Vec<&(String, og_core::block_form::Field)> = form
+            .global
+            .iter()
+            .filter(|(k, _)| k.starts_with("grid "))
+            .collect();
+        assert_eq!(grids.len(), 1, "{:?}", form.global);
+        let og_core::block_form::Field::Value(list) = &grids[0].1 else {
+            panic!("a grid record is a value");
+        };
+        assert_eq!(list.as_array().map(Vec::len), Some(2));
     }
 }

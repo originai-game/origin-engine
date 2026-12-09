@@ -572,19 +572,8 @@ impl Navs {
     pub fn insert(&mut self, nav: Nav) -> u64 {
         self.next += 1;
         let h = self.next | (1u64 << 32);
-        // Named as made: two equal grids made in either order get the same
-        // names; the same made twice is told apart by `@2`.
-        let base = self.name_of(&nav);
-        let n = self
-            .names
-            .values()
-            .filter(|v| v.split(" @").next() == Some(base.as_str()))
-            .count();
-        let name = if n == 0 {
-            base
-        } else {
-            format!("{base} @{}", n + 1)
-        };
+        // Named by what it is as made, whatever else was made before it.
+        let name = self.name_of(&nav);
         self.names.insert(h, name);
         self.entries.insert(h, nav);
         h
@@ -630,7 +619,8 @@ impl Navs {
     /// What handle `h` names, independent of the order the grids,
     /// navmeshes and flow fields were made in: its kind and a hash of its
     /// contents as made (`grid #…`, `navmesh #…`), a flow field by its
-    /// grid's name and its targets; `None` for a handle never given.
+    /// grid's name and its targets; equal ones made twice name the same.
+    /// `None` for a handle never given.
     pub fn name(&self, h: u64) -> Option<String> {
         self.names.get(&h).cloned()
     }
@@ -654,6 +644,13 @@ impl Navs {
 
     pub fn get_mut(&mut self, h: u64) -> Option<&mut Nav> {
         self.entries.get_mut(&h)
+    }
+
+    /// Frees entry `h`; its handle is never given again. Its name stays, so
+    /// a snapshot taken while it lived still reads by what it named.
+    pub fn remove(&mut self, h: u64) -> Option<Nav> {
+        self.frames.remove(&h);
+        self.entries.remove(&h)
     }
 
     /// Rebuilds every flow field whose grid changed since it was built.

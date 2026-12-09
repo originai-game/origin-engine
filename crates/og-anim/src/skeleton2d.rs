@@ -226,6 +226,12 @@ impl Skeleton2dSystem {
         Ok(())
     }
 
+    /// Drops rig `handle`: a skeleton still naming it poses nothing, as one
+    /// naming an unknown rig.
+    pub fn remove_rig(&self, handle: u64) {
+        lock(&self.shared).rigs.remove(&handle);
+    }
+
     pub fn rig(&self, handle: u64) -> Option<Arc<Rig2dAsset>> {
         lock(&self.shared).rigs.get(&handle).cloned()
     }
@@ -238,6 +244,12 @@ impl Skeleton2dSystem {
         }
         lock(&self.shared).graphs.insert(handle, graph);
         Ok(())
+    }
+
+    /// Drops graph `handle`: an og.AnimationGraph still naming it drives
+    /// nothing, as one naming an unknown graph.
+    pub fn remove_graph(&self, handle: u64) {
+        lock(&self.shared).graphs.remove(&handle);
     }
 
     /// The bounding boxes skeleton `entity` (its bits) showed when
