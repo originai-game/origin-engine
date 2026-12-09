@@ -475,12 +475,13 @@ pub fn og_web_render_frame(engine: u32) -> Vec<u8> {
         .unwrap_or_default()
 }
 
-/// The lanes the module got, as OGWire WebLanesReport (og-lanes: on,
-/// threads, pool, why, parallelCalls, parallelItems, sites): the engine Worker's
-/// `lanes` call, so a publish page without the probe's commands can see them.
+/// The lanes the module got and what `engine` ran on them, as OGWire
+/// WebLanesReport (og-lanes: on, threads, pool, why, parallelCalls,
+/// parallelItems, sites): the engine Worker's `lanes` call, so a publish
+/// page without the probe's commands can see them.
 #[wasm_bindgen]
-pub fn og_web_lanes() -> Vec<u8> {
-    let r = og_lanes::report();
+pub fn og_web_lanes(engine: u32) -> Vec<u8> {
+    let r = og_runtime::in_lanes_of(engine, og_lanes::report);
     wire::encode_value(&wire::WebLanesReport {
         on: r.on,
         threads: r.threads,
@@ -504,31 +505,33 @@ pub fn og_web_lanes() -> Vec<u8> {
     })
 }
 
-/// A test hook: the next item the engine runs at lanes site `site` (`anim`,
+/// A test hook: the next item `engine` runs at lanes site `site` (`anim`,
 /// `extract`, `cull`, `physics`) panics, inside a lane when the call splits
 /// across the pool and on the engine's thread when it runs serially
 /// (og_lanes::inject_fault). False for an unknown site. The browser test of
 /// a lane's panic (`packages/engine/tests/web/lane-panic.ts`) calls it
 /// through the engine Worker's `fault` call.
 #[wasm_bindgen]
-pub fn og_web_lanes_fault(site: &str) -> bool {
+pub fn og_web_lanes_fault(engine: u32, site: &str) -> bool {
     match og_lanes::Site::from_name(site) {
         Some(s) => {
-            og_lanes::inject_fault(s);
+            og_runtime::in_lanes_of(engine, || og_lanes::inject_fault(s));
             true
         }
         None => false,
     }
 }
 
-/// The first Rust panic the engine recorded, as OGWire Option<WebPanicReport> (og-runtime's
+/// The first Rust panic recorded in `engine`'s ticks and lanes, else outside
+/// any engine, as OGWire Option<WebPanicReport> (og-runtime's
 /// `panic_report`: kind, message, location, tick, and lane, the lane's site
 /// or null on the engine's thread), or `null`. The engine Worker reads it
 /// after a trap, so the crash it reports names the panic, its tick and its
 /// lane instead of `unreachable`.
 #[wasm_bindgen]
-pub fn og_web_panic() -> Vec<u8> {
-    wire::encode_value(&og_lanes::panic_report().map(|p| wire::WebPanicReport {
+pub fn og_web_panic(engine: u32) -> Vec<u8> {
+    let report = og_runtime::in_lanes_of(engine, og_lanes::panic_report);
+    wire::encode_value(&report.map(|p| wire::WebPanicReport {
         kind: "panic".into(),
         message: p.message,
         location: p.location,

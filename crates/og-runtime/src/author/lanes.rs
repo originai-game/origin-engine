@@ -71,6 +71,16 @@ pub fn report() -> serde_json::Value {
     })
 }
 
+/// Runs `f` in `engine`'s lanes context (its counters, its trace, its fault
+/// and its panic, og_lanes::with_context), as its ticks and frames run; in
+/// the caller's own when there is no such engine.
+pub fn in_lanes_of<R>(engine: u32, f: impl FnOnce() -> R) -> R {
+    match crate::engine::engine(engine) {
+        Ok(eng) => og_lanes::with_context(&eng.lane_ctx, f),
+        Err(_) => f(),
+    }
+}
+
 /// Records a Rust panic for the host's crash report (a panic hook calls it on
 /// whichever thread panicked): its message and location, the tick the world
 /// was running and, inside a lane, the lane's site (og_lanes::record_panic).

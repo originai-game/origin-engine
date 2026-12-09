@@ -235,8 +235,8 @@ export interface WebExtras {
   og_web_pump_input_ring?(engine: number, slots: Uint8Array, nowEpochMs: number, aheadMs: number, tickMs: number): number;
   og_web_set_viewport(engine: number, viewport: Uint8Array): Uint8Array;
   og_web_resize?(engine: number, width: number, height: number): void;
-  /** The pool and its counters as OGWire WebLanesReport. */
-  og_web_lanes?(): Uint8Array;
+  /** The pool and the engine's counters as OGWire WebLanesReport. */
+  og_web_lanes?(engine: number): Uint8Array;
   /** What the engine holds, as OGWire Result<ProbeMemory | null>. */
   og_web_memory?(engine: number): Uint8Array;
   /** A development module's live edit, as OGWire Result<HostDevRefresh>. */
@@ -272,8 +272,8 @@ export interface WebExtras {
   og_web_covered?(on: boolean): void;
   /** `og render`'s every-frame capture (development builds): the display frame drawn last as RGBA8 rows. */
   og_web_render_frame?(engine: number): Uint8Array;
-  /** The first Rust panic recorded, as OGWire WebPanicReport | null. */
-  og_web_panic?(): Uint8Array;
-  /** Test hook: the next item at a lanes site panics (in a lane when the call splits). */
-  og_web_lanes_fault?(site: string): boolean;
+  /** The first Rust panic recorded in the engine's ticks and lanes (else outside any engine), as OGWire WebPanicReport | null. */
+  og_web_panic?(engine: number): Uint8Array;
+  /** Test hook: the next item the engine runs at a lanes site panics (in a lane when the call splits). */
+  og_web_lanes_fault?(engine: number, site: string): boolean;
 }

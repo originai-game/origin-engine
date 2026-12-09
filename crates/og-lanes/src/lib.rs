@@ -175,9 +175,13 @@ pub fn record_panic_info(info: &std::panic::PanicHookInfo<'_>, tick: u64) {
     record_panic(&message, &location, tick);
 }
 
-/// The first panic recorded in the active [`LaneContext`], if any.
+/// The first panic recorded in the active [`LaneContext`], if any; else the
+/// first recorded on a thread bound to none (a host call, a thread of the
+/// pool running no lane's job), which is the process's and every context's.
 pub fn panic_report() -> Option<PanicReport> {
-    context::current().panic_report()
+    context::current()
+        .panic_report()
+        .or_else(|| context::unbound().panic_report())
 }
 
 /// Forgets the recorded panic in the active [`LaneContext`].
@@ -641,12 +645,19 @@ mod one {
 mod par {
     use rayon::prelude::*;
 
-    pub fn ranges(len: usize, grain: usize, body: &(dyn Fn(usize, usize) + Sync)) {
+    /// `body` over `0..len` in `grain`-sized ranges, each run in `ctx` (the
+    /// caller's context) on whichever thread of the pool takes it.
+    pub fn ranges(
+        ctx: &crate::LaneContext,
+        len: usize,
+        grain: usize,
+        body: &(dyn Fn(usize, usize) + Sync),
+    ) {
         let grain = grain.max(1);
         (0..len.div_ceil(grain)).into_par_iter().for_each(|c| {
             let start = c * grain;
             let end = (start + grain).min(len);
-            super::job(end - start, || body(start, end))
+            crate::with_context(ctx, || super::job(end - start, || body(start, end)))
         })
     }
 }
@@ -721,7 +732,10 @@ mod imp {
 
     pub fn install<R: Send>(f: impl FnOnce() -> R + Send) -> R {
         match &pool_of().0 {
-            Some(p) => p.install(|| super::job(0, f)),
+            Some(p) => {
+                let ctx = crate::context::current();
+                p.install(|| crate::with_context(ctx, || super::job(0, f)))
+            }
             None => serial(f),
         }
     }
@@ -734,7 +748,8 @@ mod imp {
     }
 
     pub fn ranges(len: usize, grain: usize, body: &(dyn Fn(usize, usize) + Sync)) {
-        pooled(|| super::par::ranges(len, grain, body))
+        let ctx = crate::context::current();
+        pooled(|| super::par::ranges(ctx, len, grain, body))
     }
 }
 
@@ -800,11 +815,13 @@ mod imp {
     }
 
     pub fn ranges(len: usize, grain: usize, body: &(dyn Fn(usize, usize) + Sync)) {
-        guarded(|| super::par::ranges(len, grain, body))
+        let ctx = crate::context::current();
+        guarded(|| super::par::ranges(ctx, len, grain, body))
     }
 
     pub fn install<R: Send>(f: impl FnOnce() -> R + Send) -> R {
-        guarded(|| super::job(0, f))
+        let ctx = crate::context::current();
+        guarded(|| crate::with_context(ctx, || super::job(0, f)))
     }
 }
 

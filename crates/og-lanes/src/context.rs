@@ -184,6 +184,11 @@ pub fn current() -> &'static LaneContext {
     }
 }
 
+/// The context of a thread bound to none: the process's.
+pub(crate) fn unbound() -> &'static LaneContext {
+    &DEFAULT_CONTEXT
+}
+
 /// Runs `f` with `ctx` bound as the active [`LaneContext`] on the calling thread,
 /// isolating counters, traces, panics, and faults from other engine instances.
 pub fn with_context<R>(ctx: &LaneContext, f: impl FnOnce() -> R) -> R {
@@ -251,5 +256,21 @@ mod tests {
         });
         assert_eq!(serial_sorted, parallel_sorted);
         assert_eq!(ctx.pool_state(), PoolState::Uninitialized);
+    }
+
+    /// Ways this could fail: a thread of the pool running a call's items in
+    /// the process's context, so the caller's fault never fires there and a
+    /// panic there is recorded where the caller never looks.
+    #[test]
+    fn the_pool_runs_a_call_in_the_callers_context() {
+        let ctx = LaneContext::new();
+        let mut here = vec![false; 4096];
+        with_context(&ctx, || {
+            crate::for_each_mut(Site::Extract, &mut here, 16, |h| {
+                *h = std::ptr::eq(current(), &ctx)
+            });
+        });
+        assert!(here.iter().all(|&h| h));
+        assert!(std::ptr::eq(current(), unbound()));
     }
 }

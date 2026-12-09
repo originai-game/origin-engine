@@ -64,7 +64,7 @@ mod world;
 pub use host::{host_impl, shared, ui_cursor, wire};
 pub use world::stream::decode_pool::ResidencyDecoder;
 
-pub use author::lanes::{panic_report, record_panic, report as lanes_report};
+pub use author::lanes::{in_lanes_of, panic_report, record_panic, report as lanes_report};
 
 pub use author::memory::{memory_report, memory_report_typed};
 pub use author::perf::{report as perf_report, set as perf_set, take_frames as perf_frames};

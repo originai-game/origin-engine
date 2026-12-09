@@ -60,12 +60,12 @@ export function callsOf(run: Run): Calls {
     /** Test hook: destroy the GPU device (og_web_lose_device); the next frames make the renderer again and the game goes on. */
     loseDevice: (e) => run.glue?.og_web_lose_device?.(e.id) ?? false,
     /** What the lanes did so far (crates/og-runtime/src/author/lanes.rs `report`). */
-    lanes: () => {
-      const bytes = run.glue?.og_web_lanes?.();
+    lanes: (e) => {
+      const bytes = run.glue?.og_web_lanes?.(e.id);
       return bytes ? decodeWire<WebLanesReport>(bytes) : null;
     },
     /** Test hook: the next item at lanes site `site` panics (og_web_lanes_fault); false when the module has no such hook or site. */
-    fault: (_, [site]) => run.glue?.og_web_lanes_fault?.(String(site)) ?? false,
+    fault: (e, [site]) => run.glue?.og_web_lanes_fault?.(e.id, String(site)) ?? false,
     frame: async (e, [ms]) => {
       // A harness's frame is scripted: it waits for every pipeline it meets (og-render gpu/deferred.rs), as the
       // native one does. Its time is the harness's and the machine's, not the display's: automatic quality must

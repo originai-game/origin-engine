@@ -117,7 +117,7 @@ export class Run {
     let panic: Uint8Array | undefined;
     try {
       // A trap after a Rust panic: the panic hook recorded what it said, where and when.
-      panic = this.glue?.og_web_panic?.();
+      panic = this.glue?.og_web_panic?.(this.engine?.id ?? 0);
     } catch {
       /* the module is past answering */
     }

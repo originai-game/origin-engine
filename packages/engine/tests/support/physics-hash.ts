@@ -26,6 +26,7 @@ import { dirname, join } from "node:path";
 import { Entity, og, defineComponent, defineResource, defineSystem, u32 } from "@origingame/engine";
 import type { World } from "@origingame/engine";
 import { createEngine, type GameToken } from "../../src/runtime.ts";
+import { decodeWire } from "../../src/runtime/wire.ts";
 
 const argv = process.argv.slice(2);
 const opt = (name: string, fallback: string) => {
@@ -39,7 +40,7 @@ const threads = argv.includes("--threads") ? Number(opt("--threads", "0")) : und
 const restore = argv.includes("--restore") ? opt("--restore", "") : "";
 const bodies = Number(opt("--bodies", "64"));
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-let lanesReport: (() => string) | null = null;
+let lanesReport: ((engine: number) => Uint8Array) | null = null;
 
 if (which === "node") {
   const { loadNativeHost } = await import("../../src/node/index.ts");
@@ -157,7 +158,7 @@ console.log(
     tally: tally.ok ? { entered: tally.value.entered, started: tally.value.started, inside: tally.value.inside } : null,
     advanceMs: +ms.toFixed(2),
     ...(snapshot ? { snapshot: snapshot.value } : {}),
-    ...(lanesReport ? { lanes: JSON.parse(lanesReport()) } : {}),
+    ...(lanesReport ? { lanes: decodeWire(lanesReport(engine.id)) } : {}),
     ...(which === "publish" || which === "lanes" ? { modules: [] } : {}),
   }),
 );
