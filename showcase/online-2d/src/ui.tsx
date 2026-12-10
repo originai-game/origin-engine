@@ -62,10 +62,10 @@ export function mountUi(world: World, restart: (world: World) => void): void {
           <Show when={view() === "title"}>
             <View class={`absolute inset-0 pointer-events-auto bg-[#0e0a16]/55 ${screens.transitionClass("title")}`} modal focusGroup="stop" focusMemory>
               <SafeFrame class="justify-end">
-                <View class="flex-col items-start gap-y-3 max-w-md ms-8 mb-10 bg-[#1b1424]/92 border-2 border-[#e8b45a] rounded-sm px-6 py-5">
+                <View class="flex-col items-start gap-y-3 max-w-lg ms-8 mb-10 bg-[#1b1424]/92 border-2 border-[#e8b45a] rounded-sm px-6 py-5">
                   <Text role="heading" level={1} class="text-4xl tracking-wide text-[#fff1d0]">{t("farm.title")}</Text>
                   <Text class="text-sm leading-relaxed text-[#d9cfe6]">{t("farm.premise")}</Text>
-                  <Button variant="primary" size="lg" autofocus onPress={play} label={t("farm.play")} />
+                  <Button variant="primary" size="lg" autofocus onPress={play} label={t("farm.play")}>{t("farm.play")}</Button>
                 </View>
               </SafeFrame>
             </View>
