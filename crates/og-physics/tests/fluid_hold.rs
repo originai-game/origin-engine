@@ -95,3 +95,72 @@ fn a_pour_is_held_by_a_box_floor_and_by_pixel_terrain_outlines_alike() {
         outlined.1
     );
 }
+
+/// The scalloped floor of fill2d circles a pixel terrain is built of, as
+/// its two chunk outlines (tolerance 0.5), in `profile`: 520 particles
+/// poured between box walls; after 6 s, how many are still between the
+/// walls above the floor, and the highest one's y.
+fn pour_on_terrain(profile: u32) -> (usize, f32) {
+    let (mut w, ph) = world(
+        Physics {
+            profile,
+            ..Physics::default()
+        },
+        1,
+    );
+    let mut grid = PixelTerrain::new(64, 8, 32);
+    for k in 0..16 {
+        grid.circle(0.8 + 4.0 * k as f32, 4.0, 4.0, 2);
+    }
+    for k in 0..2 {
+        let mesh = chunk_polyline(&grid, k, 0.5, 0.125).unwrap();
+        ph.set_polyline(300 + u64::from(k), mesh).unwrap();
+        spawn_static(
+            &mut w,
+            at(-4.0 + 4.0 * k as f32, -1.0, 0.0),
+            Collider {
+                shape: SHAPE_POLYLINE,
+                mesh: 300 + u64::from(k),
+                ..Default::default()
+            },
+        );
+    }
+    for x in [-4.5, 4.5] {
+        spawn_static(
+            &mut w,
+            at(x, 1.5, 0.0),
+            Collider::cuboid(Vec3::new(1.0, 5.0, 1.0)),
+        );
+    }
+    let fluid = w
+        .spawn((
+            at(0.0, 1.5, 0.0),
+            Fluid2D {
+                count: 520,
+                size: Vec2::new(6.0, 1.4),
+                radius: 0.2,
+                viscosity: 1.2,
+                ..Fluid2D::default()
+            },
+        ))
+        .unwrap();
+    run(&mut w, 360);
+    let p = ph.fluid_particles(fluid).unwrap();
+    let held = p.iter().filter(|q| q.x.abs() < 4.0 && q.y > -0.25).count();
+    let highest = p.iter().map(|q| q.y).fold(f32::NEG_INFINITY, f32::max);
+    (held, highest)
+}
+
+/// A 2D fluid in the 3D profile is held by a polyline (a curve there, which
+/// a ray meets only by chance) as in the 2D profile.
+#[test]
+fn a_pool_on_pixel_terrain_outlines_is_held_in_both_profiles() {
+    for (name, profile) in [("2D", PROFILE_2D), ("3D", PROFILE_3D)] {
+        let (held, highest) = pour_on_terrain(profile);
+        assert_eq!(held, 520, "{name}: every particle stays in the pool");
+        assert!(
+            highest < 4.0,
+            "{name}: none is thrown over the walls: highest {highest}"
+        );
+    }
+}

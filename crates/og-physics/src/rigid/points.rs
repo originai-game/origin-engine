@@ -1,4 +1,5 @@
 //! Deterministic point/solid manifolds and deferred two-way impulses.
+use super::super::ShapeCastOptions;
 use super::*;
 use rp::BoundingVolume as _;
 use std::sync::Mutex;
@@ -298,6 +299,9 @@ impl<'a> Near<'a> {
 
 /// How far before a surface it would cross a swept point stops.
 const SWEEP_SKIN: f32 = 1e-4;
+/// The radius of the ball a point is swept as: how near a surface or a
+/// curve its path must pass to meet it.
+const SWEEP_REACH: f32 = 1e-3;
 
 /// Winding of a closed 2D polyline in its own plane, independent of edge
 /// insertion order; open polylines remain two-sided surfaces.
@@ -454,16 +458,28 @@ impl Solids for Near<'_> {
                 .exclude_sensors()
                 .predicate(&solid),
         );
+        // A ball a hair round, not a ray: a ray meets a 3D polyline (a curve,
+        // no surface) only by chance, so in the 3D profile every point that
+        // crossed one went on, and its push-out sent it further through.
+        // The ball meets a curve, a surface from either side and a vertex
+        // two segments share alike. Penetration it moves out of is no hit.
+        let ball = rp::Ball::new(SWEEP_REACH);
+        let options = ShapeCastOptions {
+            max_time_of_impact: 1.0,
+            target_distance: 0.0,
+            stop_at_penetration: false,
+            compute_impact_geometry_on_penetration: false,
+        };
         for (a, b) in from.iter().zip(to.iter_mut()) {
             let (a, d) = (flat(*a), flat(*b) - flat(*a));
             let len = d.length();
             if len <= 1e-6 || !len.is_finite() {
                 continue;
             }
-            let dir = d / len;
-            // Hollow, so a surface is crossed from either side.
-            if let Some((_, toi)) = pipeline.cast_ray(&rp::Ray::new(v(a), v(dir)), len, false) {
-                *b = a + dir * (toi - SWEEP_SKIN).max(0.0);
+            if let Some((_, hit)) =
+                pipeline.cast_shape(&pose(a, Quat::IDENTITY), v(d), &ball, options)
+            {
+                *b = a + d * ((hit.time_of_impact * len - SWEEP_SKIN).max(0.0) / len);
             }
         }
     }
