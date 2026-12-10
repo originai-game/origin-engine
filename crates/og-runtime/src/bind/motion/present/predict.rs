@@ -8,6 +8,13 @@ pub(crate) const HORIZON: f32 = 1.2;
 /// Below this speed over the ground, m/s, a Transform stands: the drawn
 /// pose holds where it is.
 pub(crate) const HOLD_SPEED: f32 = 0.05;
+/// Maximum horizontal speed requested from the motion model for a non-driven
+/// agent, m/s (higher Transform speeds are absorbed by playback [`Shown::warp`]).
+const MAX_NON_DRIVEN_SPEED: f32 = 4.5;
+/// Speed below which a non-driven agent leaves a walk/run gait for its held pose.
+const STOP_SPEED: f32 = 0.15;
+/// Hysteresis margin below [`RUN_SPEED`] before a non-driven run drops to walk.
+const RUN_HYSTERESIS: f32 = 0.4;
 /// The shortest model goal, s: [`MIN_TOKENS`] tokens less the frames at
 /// their boundaries ([`token_counts`]).
 pub(crate) const MIN_SEGMENT: f32 =
@@ -135,8 +142,9 @@ pub(crate) fn pose_of(agent: &super::Agent, speed: f32) -> usize {
 
 /// The next model goal of an agent whose generated frames run `queued`
 /// seconds past now: where and facing which way the simulation will have
-/// it, the library pose it will be in, and how many seconds after those
-/// frames that is. A driven agent's mover is run past the queued frames,
+/// it, the library pose it will be in, how many seconds after those
+/// frames that is, and the velocity it will have there (a gait's goal is
+/// reached in passing, [`Goal::travelling`]). A driven agent's mover is run past the queued frames,
 /// then on to where its pose first changes, at most [`HORIZON`]:
 /// the model reaches each pose of the course in
 /// turn (a run, then the jump at its landing) when the simulation does,
@@ -145,8 +153,9 @@ pub(crate) fn predict(
     goals: &Goals,
     a: &Seen,
     shown: &Shown,
+    context: &[Pose; 4],
     queued: f32,
-) -> (Vec3, f32, usize, f32) {
+) -> (Vec3, f32, usize, f32, Vec3) {
     let h0 = facing::heading(a.rotation);
     match goals.agents.get(&a.entity) {
         Some(agent) if a.settings.drive => {
@@ -167,24 +176,61 @@ pub(crate) fn predict(
             let last_asked = shown.issued.back().map(|i| i.pose);
             let carries_on = |pose: usize| pose != JUMP && last_asked == Some(pose);
             let mut last = None;
+            let mut velocity = Vec3::ZERO;
             for k in 0..(HORIZON * RATE) as usize {
                 let (p0, h0) = (p, h);
                 advance(&mut agent, &a.settings, &mut p, &mut h, step);
+                let v = Vec3::new(p.x - p0.x, 0.0, p.z - p0.z) / step;
                 let pose = pose_of(&agent, (p - p0).length() / step);
                 if let Some(prev) = last
                     && pose != prev
                     && (k as f32 * step >= MIN_SEGMENT || !carries_on(prev))
                 {
-                    return (p0, h0, prev, k as f32 * step);
+                    return (p0, h0, prev, k as f32 * step, velocity);
                 }
                 last = Some(pose);
+                velocity = v;
             }
-            (p, h, last.unwrap_or(agent.hold as usize), HORIZON)
+            (p, h, last.unwrap_or(agent.hold as usize), HORIZON, velocity)
         }
         agent => {
+            // Non-driven agents (NavAgent, Crowd, character controllers, game
+            // scripts) do not follow the model's earlier targets, so the
+            // Transform can lead or lag the model's context by metres. Place
+            // the next HORIZON segment relative to the model's own context
+            // hips and velocity (ramped under ACCELERATION) so the model
+            // never lunges to catch up or snaps backwards on a stop; rerooting
+            // places the drawn hips on the Transform regardless.
+            let c0 = context[0].positions[0];
+            let c3 = context[3].positions[0];
+            let ctx_pos = Vec3::new(c3[0], a.position.y, c3[2]);
+            let ctx_vel = (Vec3::new(c3[0] - c0[0], 0.0, c3[2] - c0[2]) * (RATE / 3.0))
+                .clamp_length_max(MAX_NON_DRIVEN_SPEED);
             let v = Vec3::new(shown.velocity.x, 0.0, shown.velocity.z);
             let speed = v.length();
-            if speed > 0.3 {
+            let prev_pose = shown.issued.back().map(|i| i.pose);
+            let moving = match prev_pose {
+                Some(p) if is_gait(p) => speed >= STOP_SPEED,
+                _ => speed > 0.3,
+            };
+            let pose = if moving {
+                match prev_pose {
+                    Some(p) if p == gait(RUN_SPEED) => {
+                        if speed < RUN_SPEED - RUN_HYSTERESIS {
+                            gait(0.0)
+                        } else {
+                            gait(RUN_SPEED)
+                        }
+                    }
+                    _ => gait(speed),
+                }
+            } else {
+                agent.map_or(0, |g| match g.current {
+                    Some(c) if c.goal.kind == Kind::Pose => c.goal.pose as usize,
+                    _ => g.hold as usize,
+                })
+            };
+            let (v_target, heading) = if moving {
                 let strafe_heading = agent
                     .and_then(|g| g.current)
                     .filter(|c| c.goal.kind == Kind::WalkTo)
@@ -194,19 +240,19 @@ pub(crate) fn predict(
                 } else {
                     facing::heading_of(v.x, v.z)
                 };
-                (
-                    a.position + v * (queued + HORIZON),
-                    heading,
-                    gait(speed),
-                    HORIZON,
-                )
+                let max_speed = if pose == gait(RUN_SPEED) {
+                    MAX_NON_DRIVEN_SPEED
+                } else {
+                    RUN_SPEED
+                };
+                (v.clamp_length_max(max_speed), heading)
             } else {
-                let pose = agent.map_or(0, |g| match g.current {
-                    Some(c) if c.goal.kind == Kind::Pose => c.goal.pose as usize,
-                    _ => g.hold as usize,
-                });
-                (a.position, h0, pose, HORIZON)
-            }
+                (Vec3::ZERO, h0)
+            };
+            let dv = v_target - ctx_vel;
+            let t_acc = (dv.length() / crate::bind::motion::ACCELERATION).min(HORIZON);
+            let delta = v_target * HORIZON - 0.5 * dv * t_acc;
+            (ctx_pos + delta, heading, pose, HORIZON, v_target)
         }
     }
 }

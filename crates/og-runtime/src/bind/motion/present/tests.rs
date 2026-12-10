@@ -134,3 +134,76 @@ fn an_agent_teleported_mid_walk_has_no_planted_foot_away_from_its_ankle() {
     );
     assert_eq!(motion.queued(s.character) + motion.goals(s.character), 0);
 }
+
+fn pose_at(x: f32, z: f32) -> Pose {
+    Pose {
+        positions: [[x, 0.9, z]; JOINTS],
+        rotations: [[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]; JOINTS],
+    }
+}
+
+#[test]
+fn non_driven_predict_anchors_to_context_and_never_reverses_on_stop() {
+    let goals = Goals::default();
+    let mut motion = Motion::default();
+
+    // 1. Context lags 1.2 m behind Transform (e.g. during warmup/trim) at 0 speed,
+    //    while Transform walks at 2.4 m/s along +Z.
+    let mut a = agent(0.0, false);
+    a.settings.drive = false;
+    a.position = Vec3::new(0.0, 0.0, 1.2);
+    let ctx_lagging = [pose_at(0.0, 0.0); 4];
+    let mut s = Shown::new(motion.add(ctx_lagging), &a);
+    s.velocity = Vec3::new(0.0, 0.0, 2.4);
+
+    let (at, _h, pose, seconds, velocity) = predict(&goals, &a, &s, &ctx_lagging, 0.5);
+    assert_eq!(pose, gait(2.4));
+    assert!((seconds - HORIZON).abs() < 1e-5);
+    // The run is reached in passing, at the Transform's velocity.
+    assert!((velocity - s.velocity).length() < 1e-5, "{velocity}");
+    // From standstill with ACCELERATION=4.0 m/s² over 1.2 s:
+    // t_acc = 2.4/4.0 = 0.6 s -> delta = 2.4*1.2 - 0.5*2.4*0.6 = 2.16 m (never 1.2 + 2.4*1.7 = 5.28 m).
+    assert!(
+        (at.z - 2.16).abs() < 1e-3 && at.x.abs() < 1e-4,
+        "expected ramped goal 2.16 m ahead of context, got {at}"
+    );
+
+    // 2. Context overshot Transform (context at z=7.4 moving +2.4 m/s, Transform stopped at z=6.0).
+    //    Stop goal must brake forward from context, never reverse backwards to Transform.
+    a.position = Vec3::new(0.0, 0.0, 6.0);
+    s.velocity = Vec3::new(0.0, 0.0, 0.05);
+    s.issued.push_back(Issued {
+        id: 1,
+        pose: gait(2.4),
+        start: 0.0,
+    });
+    let step_z = 2.4 / RATE;
+    let ctx_moving = [
+        pose_at(0.0, 7.4 - 3.0 * step_z),
+        pose_at(0.0, 7.4 - 2.0 * step_z),
+        pose_at(0.0, 7.4 - step_z),
+        pose_at(0.0, 7.4),
+    ];
+    let (stop_at, _h, stop_pose, _, stop_velocity) = predict(&goals, &a, &s, &ctx_moving, 0.5);
+    assert_eq!(stop_pose, 0, "stopped Transform asks for idle");
+    assert_eq!(stop_velocity, Vec3::ZERO, "and is reached standing");
+    assert!(
+        stop_at.z > 7.4 && stop_at.z < 8.5,
+        "stop goal must brake forward of context (z=7.4), got {stop_at}"
+    );
+
+    // 3. Hysteresis keeps a running agent in run when Crowd nudges speed to 2.45 m/s (< RUN_SPEED=2.5).
+    s.issued.clear();
+    s.issued.push_back(Issued {
+        id: 2,
+        pose: gait(RUN_SPEED),
+        start: 0.0,
+    });
+    s.velocity = Vec3::new(0.0, 0.0, RUN_SPEED - 0.05);
+    let (_at, _h, kept_pose, _, _) = predict(&goals, &a, &s, &ctx_moving, 0.0);
+    assert_eq!(
+        kept_pose,
+        gait(RUN_SPEED),
+        "hysteresis keeps run at 2.45 m/s"
+    );
+}

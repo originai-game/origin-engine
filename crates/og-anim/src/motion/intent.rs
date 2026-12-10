@@ -66,6 +66,28 @@ impl Goal {
             tag: 0,
         }
     }
+
+    /// [`Goal::placed`] reached in passing: each later frame's hips stand
+    /// `velocity` (world x, z, m/s) further on, a frame apart (30 Hz). The
+    /// library's gait frames step in place, and the model reads the speed
+    /// it should arrive at from the travel between a goal's frames: placed
+    /// as they are, it is asked to stop in mid-stride at every goal, and
+    /// lunges and brakes its way along instead of walking.
+    pub fn travelling(poses: &[Pose], at: [f32; 2], heading_to: f32, velocity: [f32; 2]) -> Goal {
+        let mut goal = Goal::placed(poses, at, heading_to);
+        for (k, t) in goal.targets.iter_mut().enumerate() {
+            let s = k as f32 / crate::motion::contract::SAMPLE_RATE;
+            let (dx, dz) = (
+                at[0] + velocity[0] * s - t.positions[0][0],
+                at[1] + velocity[1] * s - t.positions[0][2],
+            );
+            for q in &mut t.positions {
+                q[0] += dx;
+                q[2] += dz;
+            }
+        }
+        goal
+    }
 }
 
 /// One generated frame of a character: its world pose and the model's foot
@@ -177,6 +199,12 @@ impl Motion {
     /// Goals the character has not started.
     pub fn goals(&self, character: usize) -> usize {
         self.characters[character].goals.len()
+    }
+
+    /// The last four frames of `character` that its next generation starts
+    /// from (oldest first, 30 Hz).
+    pub fn context(&self, character: usize) -> &[Pose; 4] {
+        &self.characters[character].context
     }
 
     /// Generated frames the character has not shown.
@@ -322,6 +350,23 @@ mod tests {
         Pose {
             positions: [[x, 0.9, 0.0]; JOINTS],
             rotations: [[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]; JOINTS],
+        }
+    }
+
+    #[test]
+    fn a_travelling_goal_moves_on_at_its_velocity() {
+        // A gait's library frames step in place, 0.3 m to the side.
+        let frames = [pose(0.3), pose(0.3), pose(0.3)];
+        let goal = Goal::travelling(&frames, [2.0, 5.0], 0.0, [0.6, 1.5]);
+        for (k, t) in goal.targets.iter().enumerate() {
+            let s = k as f32 / 30.0;
+            let hips = t.positions[0];
+            assert!(
+                (hips[0] - (2.0 + 0.6 * s)).abs() < 1e-5
+                    && (hips[2] - (5.0 + 1.5 * s)).abs() < 1e-5,
+                "frame {k} stands at {hips:?}"
+            );
+            assert_eq!(hips[1], 0.9, "its height is the pose's");
         }
     }
 

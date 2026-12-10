@@ -60,7 +60,7 @@ pub(crate) const AGENT: &str = "og.MotionAgent";
 /// Below this speed a walkTo walks, above it runs (WalkGoalDesc.speed).
 pub(crate) const RUN_SPEED: f32 = 2.5;
 /// A walkTo's acceleration when its desc leaves it at 0, m/s².
-const ACCELERATION: f32 = 4.0;
+pub(crate) const ACCELERATION: f32 = 4.0;
 /// A walkTo ends within this distance of its target.
 const ARRIVED: f32 = 1e-3;
 /// The gravity of a world without og.Physics, m/s².

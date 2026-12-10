@@ -1,3 +1,4 @@
+//! In development: generated gaits are not production quality yet (a run leans 25 to 35 degrees at every speed, and planted feet slide up to 0.4 m), so ship locomotion with og.anim (og.AnimationGraph or og.AnimationPlayer over the model's clips) and keep og.motion for trials.
 //! Generated motion for humanoids: the engine's motion model moves a character between the game's goals, on the GPU. Give a humanoid og.Skeleton an og.MotionAgent, then queue goals (og.motion.walkTo, og.motion.jump, og.motion.pose, ...).
 //! Presentation only: the generated pose replaces og.anim's joint palette when drawn, and nothing a tick reads depends on it. og.Transform is always the root. og.motion.status answers the goals by fixed rules; game logic never branches on og.motion.presentation. Until the weights are resident, og.anim's player or graph draws the agent.
 #![og::module(

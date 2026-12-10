@@ -361,7 +361,7 @@ pub(crate) fn step_goals(
         // between standing and moving (or walk and run) trims stale queued
         // frames to one batch's latency and cancels any stale in-flight goal.
         if !a.settings.drive && s.clip.is_none() {
-            let (_, _, want_pose, _) = predict(goals, a, s, 0.0);
+            let (_, _, want_pose, _, _) = predict(goals, a, s, r.motion.context(s.character), 0.0);
             let stale = s
                 .issued
                 .back()
@@ -376,7 +376,12 @@ pub(crate) fn step_goals(
                     .map(|f| f.pose)
                     .collect();
                 if recent.is_empty() {
-                    recent.extend(r.library.frames(0).iter().take(4).copied());
+                    let placed = Goal::placed(
+                        r.library.frames(0),
+                        [a.position.x, a.position.z],
+                        facing::heading(a.rotation),
+                    );
+                    recent.extend(placed.targets.into_iter().take(4));
                 }
                 let last_tag = r
                     .motion
@@ -384,8 +389,9 @@ pub(crate) fn step_goals(
                     .or_else(|| s.pending.back().map(|f| f.tag))
                     .or_else(|| s.next.map(|f| f.tag))
                     .or_else(|| s.prev.map(|f| f.tag));
-                if let Some(tag) = last_tag {
-                    s.issued.retain(|i| i.id <= tag);
+                match last_tag {
+                    Some(tag) => s.issued.retain(|i| i.id <= tag),
+                    None => s.issued.clear(),
                 }
                 s.requested = None;
             }
@@ -394,11 +400,19 @@ pub(crate) fn step_goals(
             || (r.motion.goals(s.character) == 0 && s.ahead(&r.motion) < lookahead.max(1))
         {
             let queued = s.ahead(&r.motion) as f32 / (RATE * s.warp);
-            let (at, h, pose, seconds) = predict(goals, a, s, queued);
-            let mut goal = Goal::placed(r.library.frames(pose), [at.x, at.z], h);
-            // A walk or run keeps time by its distance; forced short, the
-            // model crawled into a run. A pose (jump, crouch, wave) has no
-            // distance to keep time by: its length is the segment's.
+            let (at, h, pose, seconds, velocity) =
+                predict(goals, a, s, r.motion.context(s.character), queued);
+            // A walk or run is reached in passing, at the simulation's
+            // velocity there, and keeps time by its distance; forced short,
+            // the model crawled into a run. A pose (jump, crouch, wave) is
+            // reached standing and has no distance to keep time by: its
+            // length is the segment's.
+            let frames = r.library.frames(pose);
+            let mut goal = if is_gait(pose) {
+                Goal::travelling(frames, [at.x, at.z], h, [velocity.x, velocity.z])
+            } else {
+                Goal::placed(frames, [at.x, at.z], h)
+            };
             if !is_gait(pose) {
                 goal.token_counts = token_counts(seconds);
             }
