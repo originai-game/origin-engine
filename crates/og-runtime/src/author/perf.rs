@@ -554,7 +554,10 @@ pub fn report(
         let frame_median = medians[0].max(1e-6);
         for ((name, f), &median) in lines.iter().zip(&medians) {
             let v = sorted(rows.iter().map(|r| f(r)));
-            if v.is_empty() || (median < 0.05 && at(&v, 1.0) < 1.0) {
+            let gpu_pass = name.starts_with("gpu ")
+                && !name.ends_with(" (in flight)")
+                && !matches!(name.as_str(), "gpu frame" | "gpu overlapped" | "gpu idle");
+            if v.is_empty() || (!gpu_pass && median < 0.05 && at(&v, 1.0) < 1.0) {
                 continue;
             }
             let budget = budgets.get(name).copied();
@@ -566,6 +569,9 @@ pub fn report(
                 p99: r2(at(&v, 0.99)), max: r2(max), frames: v.len() as u32,
                 share: r2(median / frame_median), budget, over,
             });
+            if gpu_pass && median < 0.05 && max < 1.0 && budget.is_none() {
+                continue;
+            }
             text += &format!(
                 "{:<34} {:>9.2} {:>9.2} {:>9.2}  {}\n",
                 name,

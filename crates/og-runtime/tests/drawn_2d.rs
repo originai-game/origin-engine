@@ -250,3 +250,53 @@ fn every_2d_drawable_answers_in_dump_drawn_and_the_id_pass() {
         );
     }
 }
+
+#[test]
+fn water_answers_in_dump_drawn() {
+    let root = crate::temp::TempDir::new("drawn-water");
+    project(&root);
+    set_hooks(Rc::new(Files));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
+    let engine = og_engine_create(
+        game,
+        &wire(json!({ "root": root.to_str().unwrap(), "project": { "profile": "3d" } })),
+    )
+    .unwrap();
+    set_render_backend(engine, Some(Box::new(KeepsAll::default()))).unwrap();
+    ticks(engine, 1);
+
+    let sea = spawn(
+        engine,
+        [0.0, 0.0],
+        &[("og.Water", json!({})), ("og.Sea", json!({}))],
+    );
+    let pond = spawn(
+        engine,
+        [0.0, 0.0],
+        &[
+            ("og.WaterLine", json!({ "width": 4, "depth": 2 })),
+            ("og.Water2D", json!({})),
+        ],
+    );
+    ticks(engine, 2);
+
+    let Some(DumpResult::Drawn(dump)) =
+        og_engine_probe_dump(engine, Some(&wire(json!({ "what": "drawn" }))))
+    else {
+        panic!("expected a drawn dump");
+    };
+    let dump = dump.to_json();
+    for (what, id) in [("og.Sea", &sea), ("og.Water2D", &pond)] {
+        let entry = dump["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["id"] == json!(id));
+        assert_eq!(
+            entry.map(|e| e["reason"].clone()),
+            Some(json!("drawn")),
+            "{what} {id} in dump_drawn: {dump}"
+        );
+    }
+}

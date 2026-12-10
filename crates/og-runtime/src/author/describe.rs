@@ -52,6 +52,8 @@ pub(crate) struct DrawIds {
     pub crowds: Vec<u64>,
     /// Per `scene.world.water`.
     pub water: Vec<u64>,
+    /// Per `scene.sprite.water_2d`.
+    pub water_2d: Vec<u64>,
 }
 
 /// The owners of one drawn frame's drawables, parallel to its cull record
@@ -71,8 +73,9 @@ pub(crate) struct CullIds {
     tile_layers: Vec<u64>,
     /// What the renderer draws with no cull of its own, drawn when
     /// extracted unless off the main camera's layers: what lays itself out
-    /// around the camera (terrains, stamps, grass), 2D skeletons' meshes,
-    /// 2D fluids, particle systems, composed effects and ropes' strips.
+    /// around the camera (terrains, stamps, grass, water), 2D skeletons'
+    /// meshes, 2D fluids, 2D water, particle systems, composed effects and
+    /// ropes' strips.
     laid_out: Vec<(u64, og_render::Culled)>,
     /// Models drawn at a level: those with no instance of their own drew
     /// as an impostor card or a crowd.
@@ -96,6 +99,8 @@ impl CullIds {
         let laid_out = (rs.ids.terrains.iter())
             .chain(&rs.ids.stamps)
             .chain(&rs.ids.grass)
+            .chain(&rs.ids.water)
+            .chain(&rs.ids.water_2d)
             .chain(rs.ids.sprite_meshes.iter().map(|(_, e)| e))
             .chain(&rs.ids.fluids)
             .chain(&rs.ids.strips)

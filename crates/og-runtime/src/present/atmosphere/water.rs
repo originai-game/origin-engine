@@ -191,10 +191,13 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         draw,
         geometries,
         terrain,
+        ids,
         ..
     } = rs;
     scene.world.water.clear();
     scene.sprite.water_2d.clear();
+    ids.water.clear();
+    ids.water_2d.clear();
     let layouts = &draw.atmo;
     let physics = layouts.physics.as_ref();
     let reader = Reader::World(world);
@@ -224,6 +227,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             for b in &mut scene.world.water[start..] {
                 b.wakes.clone_from(&wakes);
             }
+            ids.water.resize(scene.world.water.len(), row.entity);
         }
     }
     // 2D water over its spring line.
@@ -258,6 +262,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                 layer: v.layer,
                 z: at.z,
             });
+            ids.water_2d.push(e);
         }
     }
 }
