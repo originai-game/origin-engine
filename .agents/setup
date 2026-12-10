@@ -18,6 +18,9 @@ step() {
 # and gamepads (og-host-c). minisign: release signing. libnss3 and libnspr4:
 # the browser tests' Chrome.
 packages=(build-essential mold pkg-config libasound2-dev libudev-dev minisign curl ca-certificates unzip xz-utils libnss3 libnspr4)
+if [[ -e /etc/vulkan/icd.d/nvidia_icd.json || -e /dev/nvidia0 ]]; then
+  packages+=(libvulkan1 libegl1 libgl1)
+fi
 missing=()
 for package in "${packages[@]}"; do
   [[ $(dpkg-query -W -f='${Status}' "$package" 2>/dev/null || true) == 'install ok installed' ]] || missing+=("$package")
@@ -65,7 +68,13 @@ fi
 # shellcheck disable=SC1091
 source .agents/environment
 if [[ -z ${CHROME:-} ]]; then
-  command -v agent-browser >/dev/null || step npm install --global --prefix "$HOME/.local" agent-browser
+  if ! command -v agent-browser >/dev/null; then
+    if command -v npm >/dev/null; then
+      step npm install --global --prefix "$HOME/.local" agent-browser
+    else
+      step env BUN_INSTALL="$HOME/.local" bun add -g agent-browser
+    fi
+  fi
   step agent-browser install --with-deps
 fi
 
