@@ -53,11 +53,13 @@ pub(super) const RESTORED: &str = "og.WorldRestored";
 /// own view of the world (names, views, the platform clock, the renderer's
 /// history) along.
 pub(super) fn apply(eng: &Engine, world: &mut World, pending: &Pending) -> Result<(), String> {
-    apply_keeping(eng, world, pending, &[])
+    apply_keeping(eng, world, pending, &[], true)
 }
 
 /// A peer's world snapshot (og.net's lockstep start or late join), restored
 /// as a save is, keeping the session and the resources `keep` names too.
+/// Like rollback's rewind, no `og.WorldRestored` is delivered: joining peers
+/// must step identically to the host, which did not load a save.
 pub(crate) fn restore_session(
     eng: &Engine,
     world: &mut World,
@@ -71,7 +73,7 @@ pub(crate) fn restore_session(
         session: false,
         ui: None,
     };
-    apply_keeping(eng, world, &pending, keep)
+    apply_keeping(eng, world, &pending, keep, false)
 }
 
 /// Rollback's rewind (og.net): the world back to `snapshot`, which
@@ -176,13 +178,13 @@ pub(super) fn apply_selection(
         )
         .map_err(refusal)?;
     let tick = world.time().tick;
-    refresh(eng, world, tick, tick);
+    refresh(eng, world, tick, tick, true);
     Ok(())
 }
 
 /// The runtime's own view of the world after a restore: names, views, the
 /// platform clock, the renderer's history.
-pub(super) fn refresh(eng: &Engine, world: &World, from: u64, to: u64) {
+pub(super) fn refresh(eng: &Engine, world: &World, from: u64, to: u64, notify: bool) {
     if let Some(link) = og_audio::link(eng.id) {
         link.clear_feedback();
     }
@@ -196,7 +198,9 @@ pub(super) fn refresh(eng: &Engine, world: &World, from: u64, to: u64) {
             st.name_of.insert(e.to_bits(), name.to_string());
         }
     }
-    eng.state.borrow_mut().restored = Some((from, to));
+    if notify {
+        eng.state.borrow_mut().restored = Some((from, to));
+    }
     crate::host::platform::shift_ticks(eng.id, from, to);
     if let Ok(mut rs) = eng.render.try_borrow_mut() {
         // A cut: the presentation state (the renderer's history: exposure,
@@ -215,6 +219,7 @@ pub(super) fn apply_keeping(
     world: &mut World,
     pending: &Pending,
     keep: &[&str],
+    notify: bool,
 ) -> Result<(), String> {
     if is_selection(&pending.snapshot) {
         return apply_selection(eng, world, pending);
@@ -252,7 +257,7 @@ pub(super) fn apply_keeping(
         og_input::actions::lock(&a).keep_player(&map);
     }
     let to = world.time().tick;
-    refresh(eng, world, from, to);
+    refresh(eng, world, from, to, notify);
     if let Some(saved) = &pending.ui {
         let mut rs = eng.render.borrow_mut();
         saved.restore(&mut rs.ui)?;

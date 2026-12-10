@@ -237,6 +237,9 @@ pub(crate) struct RenderState {
     pub ui: Option<Box<crate::present::ui::Ui>>,
     /// Warnings of the last extraction, for the engine's log.
     pub notes: Vec<String>,
+    /// Streaming groups whose models were hidden this frame; unrequested ones
+    /// are warned of once extraction finishes (`world::stream::warn_waiting`).
+    pub waiting_groups: std::collections::BTreeSet<String>,
     /// The engine this state draws (its id: the paths a river follows are
     /// its own, `timeline::path_of`).
     pub engine: u32,
@@ -365,6 +368,7 @@ impl RenderState {
             text_cache: Default::default(),
             ui: None,
             notes: Vec::new(),
+            waiting_groups: Default::default(),
             glyphs_judged: Default::default(),
             vfx_drawn: 0,
             vfx_dropped: 0,

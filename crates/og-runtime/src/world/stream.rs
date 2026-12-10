@@ -234,14 +234,32 @@ pub(crate) fn model_hidden(
     true
 }
 
-/// Says, outside the simulation, why the models of each group in
-/// `waiting` draw nothing.
-pub(crate) fn say_waiting(notes: &mut Vec<String>, waiting: BTreeSet<String>) {
-    notes.extend(waiting.into_iter().map(|group| {
-        format!(
-            "og.Model: the models of streaming group \"{group}\" are hidden until it is resident; og.stream.request(\"{group}\") or the group's trigger makes it resident"
-        )
-    }));
+/// Records groups whose models drew nothing this frame; [`warn_waiting`]
+/// warns for those that are still unloaded and unrequested.
+pub(crate) fn say_waiting(dst: &mut BTreeSet<String>, waiting: BTreeSet<String>) {
+    dst.extend(waiting);
+}
+
+/// Says, outside the simulation, why the models of each group in `waiting`
+/// draw nothing — only when the group is not yet resident (a resident group
+/// whose model is still preparing textures on its first frame is not waiting
+/// on `og.stream.request`).
+pub(crate) fn warn_waiting(eng: &Engine, waiting: BTreeSet<String>, notes: &mut Vec<String>) {
+    if waiting.is_empty() {
+        return;
+    }
+    let assets = eng.assets.borrow();
+    for group in waiting {
+        let resident = assets
+            .stream
+            .find(&group)
+            .is_some_and(|i| matches!(assets.stream.groups[i].state, State::Resident));
+        if !resident {
+            notes.push(format!(
+                "og.Model: the models of streaming group \"{group}\" are hidden until it is resident; og.stream.request(\"{group}\") or the group's trigger makes it resident"
+            ));
+        }
+    }
 }
 
 pub(crate) fn check_bundle_release(eng: &Engine, bundle: usize) -> Result<(), String> {

@@ -665,7 +665,10 @@ fn render(
         }
         crate::present::loading::compile_step(rs);
         super::assets::release_uploaded_textures(eng, rs);
-        std::mem::take(&mut rs.notes)
+        let mut notes = std::mem::take(&mut rs.notes);
+        let waiting = std::mem::take(&mut rs.waiting_groups);
+        crate::world::stream::warn_waiting(eng, waiting, &mut notes);
+        notes
     };
     if std::mem::take(&mut eng.render.borrow_mut().warm_tick) {
         crate::present::loading::warm_tick(eng.id);

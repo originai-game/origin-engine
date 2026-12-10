@@ -155,7 +155,7 @@ pub(super) fn models(
     drop(model_rows);
     // Said once a group, outside the simulation: a model that never draws
     // says why.
-    crate::world::stream::say_waiting(&mut rs.notes, waiting);
+    crate::world::stream::say_waiting(&mut rs.waiting_groups, waiting);
     // Levels of detail: per entity, the coarsest level whose error stays
     // under a pixel at its distance (og_render::lod), kept near a boundary
     // by the level it drew last. `RenderOptions.debugView lod` colours each

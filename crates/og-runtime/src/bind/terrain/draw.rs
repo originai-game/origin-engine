@@ -494,7 +494,7 @@ fn cover_model(
     // Hidden as its og.Model entities are (its streaming group not resident).
     let mut waiting = std::collections::BTreeSet::new();
     if crate::world::stream::model_hidden(&rs.decoded, &rs.fx.models, m.model, &mut waiting) {
-        crate::world::stream::say_waiting(&mut rs.notes, waiting);
+        crate::world::stream::say_waiting(&mut rs.waiting_groups, waiting);
         return;
     }
     let Some(model) = rs.models.get(&m.model) else {
