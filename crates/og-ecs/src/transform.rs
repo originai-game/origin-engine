@@ -90,13 +90,16 @@ pub trait ParentFrameSource: Send + Sync {
     fn frames(&self, world: &crate::World) -> og_core::Result<og_core::IdMap<u64, Mat4>>;
 }
 
-type CachedFrames = (FramesKey, Arc<og_core::IdMap<u64, Mat4>>);
+type CachedFrames = (FramesKey, u64, Arc<og_core::IdMap<u64, Mat4>>);
 
 /// The installed source and the frames it last produced, with what they
 /// were derived from. Derived state: never in a snapshot or the hash.
 pub(crate) struct ParentFrames {
     reads: Vec<crate::SchemaId>,
     source: Box<dyn ParentFrameSource>,
+    /// Cached `(archetype_index, column_index)` slots for `reads` at a given
+    /// `structural` version so `frames_key` never scans all archetypes per call.
+    slots: std::cell::RefCell<(u64, Vec<(usize, usize)>)>,
     cache: std::cell::RefCell<Option<CachedFrames>>,
 }
 
@@ -131,6 +134,7 @@ impl crate::World {
         self.parent_frames = Some(ParentFrames {
             reads,
             source: Box::new(source),
+            slots: std::cell::RefCell::new((u64::MAX, Vec::new())),
             cache: std::cell::RefCell::new(None),
         });
     }
@@ -138,16 +142,24 @@ impl crate::World {
     /// What frames derived now would depend on; `None` while a column of
     /// `reads` is borrowed for writing (frames are then derived uncached).
     fn frames_key(&self, pf: &ParentFrames) -> Option<FramesKey> {
-        let mut written = 0;
-        for arch in &self.archetypes {
-            for &id in &pf.reads {
-                let Some(position) = arch.position(id) else {
-                    continue;
-                };
-                for c in arch.columns_of(position) {
-                    written = written.max(arch.columns[c].try_borrow().ok()?.written());
+        let mut slots_ref = pf.slots.borrow_mut();
+        if slots_ref.0 != self.structural {
+            slots_ref.1.clear();
+            for (ai, arch) in self.archetypes.iter().enumerate() {
+                for &id in &pf.reads {
+                    let Some(position) = arch.position(id) else {
+                        continue;
+                    };
+                    for c in arch.columns_of(position) {
+                        slots_ref.1.push((ai, c));
+                    }
                 }
             }
+            slots_ref.0 = self.structural;
+        }
+        let mut written = 0;
+        for &(ai, c) in &slots_ref.1 {
+            written = written.max(self.archetypes[ai].columns[c].try_borrow().ok()?.written());
         }
         Some(FramesKey {
             structural: self.structural,
@@ -162,11 +174,22 @@ impl crate::World {
         let Some(pf) = &self.parent_frames else {
             return Ok(empty_parent_frames());
         };
+        let clock = self.write_clock.current();
+        let serial = pf.source.serial();
+        if let Some((cached, cached_clock, frames)) = &*pf.cache.borrow()
+            && *cached_clock == clock
+            && cached.structural == self.structural
+            && cached.restores == self.restores
+            && cached.serial == serial
+        {
+            return Ok(frames.clone());
+        }
         let key = self.frames_key(pf);
         if let Some(key) = key
-            && let Some((cached, frames)) = &*pf.cache.borrow()
+            && let Some((cached, cached_clock, frames)) = &mut *pf.cache.borrow_mut()
             && *cached == key
         {
+            *cached_clock = clock;
             return Ok(frames.clone());
         }
         let frames = pf.source.frames(self)?;
@@ -176,7 +199,7 @@ impl crate::World {
             Arc::new(frames)
         };
         if let Some(key) = key {
-            *pf.cache.borrow_mut() = Some((key, arc.clone()));
+            *pf.cache.borrow_mut() = Some((key, clock, arc.clone()));
         }
         Ok(arc)
     }
