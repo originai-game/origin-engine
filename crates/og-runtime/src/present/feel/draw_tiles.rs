@@ -38,6 +38,7 @@ pub(super) fn tile_layers(
         textures,
         art,
         notes,
+        ids,
         ..
     } = rs;
     let mut keep = BTreeSet::new();
@@ -198,6 +199,7 @@ pub(super) fn tile_layers(
                 Some(p) => super::art::paletted(scene, (&mut *art, &mut *notes), texture, p, row),
                 None => texture,
             };
+            ids.tile_layers.push(e);
             scene.sprite.tile_layers.push(og_render::TileLayer {
                 texture,
                 chunks,

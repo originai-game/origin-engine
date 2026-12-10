@@ -39,6 +39,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState) -> Vec<(u64, u32)> {
         draw,
         atmo,
         materials,
+        ids,
         ..
     } = rs;
     let layouts = &draw.atmo;
@@ -74,6 +75,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState) -> Vec<(u64, u32)> {
             for pair in points.windows(2) {
                 let (a, b) = (pair[0], pair[1]);
                 let d = b - a;
+                ids.sprites.push((scene.sprite.sprites.len() as u32, e));
                 scene.sprite.sprites.push(Sprite {
                     position: ((a + b) * 0.5).truncate().extend(a.z),
                     size: Vec2::new(d.truncate().length() + width, width),
@@ -83,6 +85,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState) -> Vec<(u64, u32)> {
                 });
             }
         } else {
+            ids.strips.push(e);
             scene.effects.ribbons.push(Ribbon {
                 points: points
                     .iter()

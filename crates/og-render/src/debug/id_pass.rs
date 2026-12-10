@@ -5,7 +5,7 @@
 //! Covers all drawable families: static instances (with alpha cutout), skinned
 //! instances (with CPU morph targets, deformed vertices, joint skinning, and
 //! alpha cutout), terrains, terrain stamps, grass fields, 2D `tile_layers`,
-//! `scatters` (via CPU-identical `og_cover::grid::place`), `crowds`, `water`,
+//! `sprite_meshes` (2D skeletons) and `metaballs` (2D fluids), `scatters` (via CPU-identical `og_cover::grid::place`), `crowds`, `water`,
 //! `particles`, and world `sprites`.
 
 use crate::frame::camera_frame;
@@ -18,7 +18,8 @@ mod extras;
 mod raster;
 
 use extras::{
-    AlphaCache, append_crowds, append_particles, append_scatters, append_tile_layers, append_water,
+    AlphaCache, append_crowds, append_metaballs, append_particles, append_scatters,
+    append_sprite_meshes, append_tile_layers, append_water,
 };
 pub use extras::{AlphaCutoutMask, IdAlpha};
 use raster::*;
@@ -42,6 +43,10 @@ pub struct IdSources {
     pub grass: Vec<u32>,
     /// Per `scene.sprite.tile_layers` (2D tilemaps).
     pub tile_layers: Vec<u32>,
+    /// Per `scene.sprite.sprite_meshes` (2D skeletons).
+    pub sprite_meshes: Vec<u32>,
+    /// Per `scene.sprite.metaballs` (2D fluids).
+    pub metaballs: Vec<u32>,
     /// Per `scene.world.scatters` (forests/rocks/props via CPU `og_cover::grid::place`).
     pub scatters: Vec<u32>,
     /// Per `scene.objects.crowds`.
@@ -533,6 +538,7 @@ pub fn render_ids_from(
     append_crowds(scene, sources, camera, &planes, &mut items);
     append_water(scene, sources, &main, &mut items);
     append_tile_layers(scene, sources, &planes, &mut alpha, &mut tests, &mut items);
+    append_metaballs(scene, sources, &planes, &mut items);
     append_particles(scene, sources, view, &planes, &mut items);
 
     // 5. World sprites.
@@ -569,6 +575,7 @@ pub fn render_ids_from(
             ground: None,
         });
     }
+    append_sprite_meshes(scene, sources, &mut alpha, &mut tests, &mut items);
 
     // Opaque first (grouped by id), then Water (grouped by id), then Overlays in draw order.
     og_core::sort::sort_by_key(&mut items, |item| {
@@ -993,5 +1000,55 @@ mod tests {
         let obj = frame.object(20).unwrap();
         let (_, world_pt) = frame.at(obj.point[0] as f32, obj.point[1] as f32).unwrap();
         assert!(world_pt.y.abs() < 0.1, "water plane y={}", world_pt.y);
+    }
+
+    /// A 2D skeleton's mesh shows where its skin poses it, and a 2D fluid
+    /// where its particles are.
+    #[test]
+    fn id_pass_covers_sprite_meshes_posed_and_metaballs() {
+        let mut scene = RenderScene::default();
+        scene.frame.camera = Camera {
+            position: Vec3::new(0.0, 0.0, 10.0),
+            target: Vec3::ZERO,
+            up: Vec3::Y,
+            projection: Projection::Orthographic { height: 10.0 },
+            ..Camera::default()
+        };
+        // Every corner at the origin, posed by one bone 3 units right.
+        let corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)];
+        scene.sprite.sprite_meshes.push(crate::SpriteMesh {
+            vertices: vec![crate::SpriteMeshVertex::default(); 4],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            skin: Some(crate::SpriteSkin {
+                bones: vec![Mat4::from_translation(Vec3::new(3.0, 0.0, 0.0))],
+                influences: corners
+                    .iter()
+                    .map(|&(x, y)| crate::SpriteInfluence {
+                        position: Vec2::new(x, y),
+                        weight: 1.0,
+                        bone: 0,
+                    })
+                    .collect(),
+                ranges: vec![[0, 1], [1, 1], [2, 1], [3, 1]],
+            }),
+            ..Default::default()
+        });
+        scene.sprite.metaballs.push(crate::Metaballs {
+            particles: std::sync::Arc::from(vec![Vec2::new(-3.0, 0.0)]),
+            radius: 1.0,
+            ..Default::default()
+        });
+        let sources = IdSources {
+            sprite_meshes: vec![1],
+            metaballs: vec![2],
+            ..Default::default()
+        };
+        let frame = render_ids(&scene, &sources, &|_, _, _| None, 64, 64);
+        let centre = |id: u32| {
+            let o = frame.object(id).filter(|o| o.visible > 0)?;
+            Some((o.bounds[0] + o.bounds[2]) as f32 / 2.0)
+        };
+        assert!(centre(1).is_some_and(|x| x > 32.0), "posed mesh right");
+        assert!(centre(2).is_some_and(|x| x < 32.0), "fluid left");
     }
 }

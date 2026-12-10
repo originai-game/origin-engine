@@ -203,6 +203,8 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                 }
             })
             .collect();
+        let at = rs.scene.sprite.sprite_meshes.len() as u32;
+        rs.ids.sprite_meshes.push((at, bits));
         rs.scene.sprite.sprite_meshes.push(og_render::SpriteMesh {
             texture: textures
                 .get(&s.rig)

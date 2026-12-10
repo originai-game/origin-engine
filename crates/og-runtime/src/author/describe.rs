@@ -36,6 +36,18 @@ pub(crate) struct DrawIds {
     pub grass: Vec<u64>,
     /// Per `scene.sprite.tile_layers`.
     pub tile_layers: Vec<u64>,
+    /// `(sprite mesh index, entity)` for og.Skeleton2D meshes.
+    pub sprite_meshes: Vec<(u32, u64)>,
+    /// Per `scene.sprite.metaballs` (og.Fluid2D).
+    pub fluids: Vec<u64>,
+    /// `(particle system index, entity)` for og.ParticleSystem and og.Vfx
+    /// emitters.
+    pub particles: Vec<(u32, u64)>,
+    /// Each og.Vfx that drew this frame, with its layers (og.Vfx.layers).
+    pub vfx: Vec<(u64, u32)>,
+    /// og.Rope drawn as a strip (a perspective camera's ribbon; under an
+    /// orthographic one its segments are sprites).
+    pub strips: Vec<u64>,
     /// Per `scene.objects.crowds`.
     pub crowds: Vec<u64>,
     /// Per `scene.world.water`.
@@ -55,9 +67,13 @@ pub(crate) struct CullIds {
     skinned: Vec<u64>,
     /// `(sprite index, entity)` for og.Sprite rows.
     sprites: Vec<(u32, u64)>,
-    /// What lays itself out around the camera (terrains, stamps, grass):
-    /// drawn when extracted.
-    laid_out: Vec<u64>,
+    /// Per tile layer (og.Tilemap): the record's tile layer verdicts.
+    tile_layers: Vec<u64>,
+    /// What the renderer draws with no cull of its own, drawn when
+    /// extracted unless off the main camera's layers: what lays itself out
+    /// around the camera (terrains, stamps, grass), 2D skeletons' meshes,
+    /// 2D fluids, particle systems, composed effects and ropes' strips.
+    laid_out: Vec<(u64, og_render::Culled)>,
     /// Models drawn at a level: those with no instance of their own drew
     /// as an impostor card or a crowd.
     levels: Vec<u64>,
@@ -70,10 +86,27 @@ impl CullIds {
     fn of(rs: &RenderState, frame: u64) -> CullIds {
         let by_palette: IdMap<u32, u64> =
             IdMap::from_iter(rs.atmo.palettes.iter().map(|(&e, &p)| (p, e)));
+        use og_render::Culled;
+        let main = rs.scene.frame.camera_layers;
+        let on = |layers: u32| match layers & main {
+            0 => Culled::Layer,
+            _ => Culled::Drawn,
+        };
+        let particle_layers = &rs.scene.effects.particle_layers;
         let laid_out = (rs.ids.terrains.iter())
             .chain(&rs.ids.stamps)
             .chain(&rs.ids.grass)
-            .copied()
+            .chain(rs.ids.sprite_meshes.iter().map(|(_, e)| e))
+            .chain(&rs.ids.fluids)
+            .chain(&rs.ids.strips)
+            .map(|&e| (e, Culled::Drawn))
+            .chain(
+                rs.ids
+                    .particles
+                    .iter()
+                    .map(|&(i, e)| (e, on(particle_layers.get(i as usize).copied().unwrap_or(1)))),
+            )
+            .chain(rs.ids.vfx.iter().map(|&(e, layers)| (e, on(layers))))
             .collect();
         CullIds {
             frame,
@@ -82,6 +115,7 @@ impl CullIds {
                 .map(|s| by_palette.get(&s.palette).copied().unwrap_or(0))
                 .collect(),
             sprites: rs.ids.sprites.clone(),
+            tile_layers: rs.ids.tile_layers.clone(),
             laid_out,
             levels: rs.lod_drawn.keys().copied().collect(),
             hlod: rs.hlod.replaced.keys().copied().collect(),
@@ -201,15 +235,22 @@ impl RuntimeView {
         sources.stamps = rs.ids.stamps.iter().map(|&e| id_of(e)).collect();
         sources.grass = rs.ids.grass.iter().map(|&e| id_of(e)).collect();
         sources.tile_layers = rs.ids.tile_layers.iter().map(|&e| id_of(e)).collect();
+        sources.sprite_meshes = vec![0; scene.sprite.sprite_meshes.len()];
+        for &(i, e) in &rs.ids.sprite_meshes {
+            if let Some(slot) = sources.sprite_meshes.get_mut(i as usize) {
+                *slot = id_of(e);
+            }
+        }
+        sources.metaballs = rs.ids.fluids.iter().map(|&e| id_of(e)).collect();
         sources.scatters = scene.world.scatters.iter().map(|s| id_of(s.id)).collect();
         sources.crowds = rs.ids.crowds.iter().map(|&e| id_of(e)).collect();
         sources.water = rs.ids.water.iter().map(|&e| id_of(e)).collect();
-        sources.particles = scene
-            .effects
-            .particles
-            .iter()
-            .map(|p| id_of(p.id))
-            .collect();
+        sources.particles = vec![0; scene.effects.particles.len()];
+        for &(i, e) in &rs.ids.particles {
+            if let Some(slot) = sources.particles.get_mut(i as usize) {
+                *slot = id_of(e);
+            }
+        }
         let heights = crate::bind::terrain::id_heights(&rs);
         let frame = og_render::render_ids(scene, &sources, &heights, pw, ph);
         // Each view from its own camera on its own layers, at a quarter of
@@ -387,7 +428,9 @@ impl RuntimeView {
 
     #[cfg(not(feature = "publish"))]
     /// What draws an entity: `model` (and its asset's path), `mesh`,
-    /// `terrain`, `terrainStamp`, `grass`, `skinned`, `sprite`.
+    /// `terrain`, `terrainStamp`, `grass`, `skinned`, `sprite`,
+    /// `skeleton2d`, `tilemap`, `fluid2d`, `rope`, `vfx`,
+    /// `particles`.
     fn labels(&self, world: &World, e: u64) -> Vec<String> {
         let entity = Entity::from_bits(e);
         let mut labels = Vec::new();
@@ -432,8 +475,18 @@ impl RuntimeView {
         {
             labels.push("skinned".into());
         }
-        if has("og.Sprite") {
-            labels.push("sprite".into());
+        for (component, label) in [
+            ("og.Sprite", "sprite"),
+            ("og.Skeleton2D", "skeleton2d"),
+            ("og.Tilemap", "tilemap"),
+            ("og.Fluid2D", "fluid2d"),
+            ("og.Rope", "rope"),
+            ("og.Vfx", "vfx"),
+            ("og.ParticleSystem", "particles"),
+        ] {
+            if has(component) {
+                labels.push(label.into());
+            }
         }
         labels
     }
@@ -503,9 +556,12 @@ impl SceneView for RuntimeView {
 
     /// The main camera's cull record of the last frame drawn (og-render's
     /// `Renderer::cull_record`, what the frame's own culls decided), per
-    /// entity: its instances, skinned instances, sprites and terrains drawn
-    /// and culled; a model drawn only as an impostor or a crowd counts
-    /// drawn; one in an HLOD proxy's place `hlod`; a shown model whose
+    /// entity: its instances, skinned instances, sprites and tile layers
+    /// drawn and culled; what the renderer draws with no cull of its own
+    /// ([`CullIds::laid_out`]: terrains, 2D skeletons, 2D fluids,
+    /// particles, composed effects, ropes' strips) drawn as extracted, or
+    /// off the camera's layers; a model drawn only as an impostor or a
+    /// crowd counts drawn; one in an HLOD proxy's place `hlod`; a shown model whose
     /// asset has not loaded `loading`. Without a record, why: no renderer,
     /// or no readback landed yet (the web's first call asks for the next
     /// frame's).
@@ -552,8 +608,11 @@ impl SceneView for RuntimeView {
                 add(e, c);
             }
         }
-        for &e in &ids.laid_out {
-            add(e, Culled::Drawn);
+        for (&e, &c) in ids.tile_layers.iter().zip(&record.tile_layers) {
+            add(e, c);
+        }
+        for &(e, c) in &ids.laid_out {
+            add(e, c);
         }
         // Models drawn as an impostor card or a crowd: no instance of their own.
         for &e in &ids.levels {

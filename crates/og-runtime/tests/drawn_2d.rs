@@ -1,0 +1,252 @@
+//! What a 2D frame draws, the probe knows: an og.Skeleton2D, an
+//! og.Tilemap, an og.Vfx, an og.Rope and an og.Fluid2D each answer in
+//! `dump_drawn` from the frame drawn (here a renderer whose cull keeps
+//! everything), and each shows in the id pass, so
+//! `expect:entity:<id>:within` finds its pixels in the frame.
+//!
+//! Ways this could fail: extraction makes a drawable without saying whose
+//! it is (`DrawIds`), or the cull record's owners leave a kind out
+//! (`CullIds`), or the id pass does not draw a kind. Broken before this
+//! test: a 2D skeleton was in neither, a composed effect was in neither
+//! (its particle systems carry its elements' ids, not its entity), and a
+//! tilemap, a fluid and a rope read `untracked` and showed no pixel.
+
+use og_render::{CullRecord, Culled, FrameStats, RenderScene, RgbaImage};
+use og_runtime::wire::{DumpResult, ExpectStatus, ToJson};
+use og_runtime::{
+    Dispatch, Fetch, Hooks, RenderBackend, og_engine_create, og_engine_frame, og_engine_probe_dump,
+    og_engine_probe_expect, og_engine_write_resource, og_game_game, og_host_begin_bundle,
+    og_load_rig2d, og_load_tilemap, og_load_vfx, og_vfx_spawn, og_world_get_tick, og_world_insert,
+    og_world_spawn, set_hooks, set_render_backend,
+};
+use serde_json::{Value, json};
+use std::rc::Rc;
+
+struct Files;
+
+impl Hooks for Files {
+    fn dispatch(&self, _: &Dispatch) -> Result<Value, String> {
+        Ok(Value::Null)
+    }
+    fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
+        match std::fs::read(path) {
+            Ok(bytes) => Fetch::Ready(bytes),
+            Err(e) => Fetch::Failed(format!("{path}: {e}")),
+        }
+    }
+}
+
+/// A renderer whose cull keeps every drawable of the frame it drew.
+#[derive(Default)]
+struct KeepsAll {
+    stats: FrameStats,
+    record: Option<CullRecord>,
+}
+
+impl RenderBackend for KeepsAll {
+    fn tier(&self) -> String {
+        "vulkan".into()
+    }
+    fn size(&self) -> (u32, u32) {
+        (320, 180)
+    }
+    fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+        self.stats.frame += 1;
+        let all = |n: usize| vec![Culled::Drawn; n];
+        self.record = Some(CullRecord {
+            frame: self.stats.frame,
+            instances: all(scene.objects.instances.len()),
+            skinned: all(scene.objects.skinned_instances.len()),
+            sprites: all(scene.sprite.sprites.len()),
+            tile_layers: all(scene.sprite.tile_layers.len()),
+        });
+        Ok(())
+    }
+    fn frame_stats(&self) -> FrameStats {
+        self.stats
+    }
+    fn cull_record(&mut self) -> Option<CullRecord> {
+        self.record.clone()
+    }
+    fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
+        None
+    }
+}
+
+fn wire(v: Value) -> Vec<u8> {
+    og_runtime::wire::encode_value(&og_runtime::wire::WireValue::from(v))
+}
+
+fn write(root: &std::path::Path, path: &str, text: &str) {
+    let p = root.join(path);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(
+        p,
+        format!("import {{file,ref}} from '@origingame/engine/author';\nexport default {text};\n"),
+    )
+    .unwrap();
+}
+
+/// A project with a one-stone rig, a tilemap and a burst of sparks.
+fn project(root: &std::path::Path) {
+    crate::init_project(root);
+    let png = root.join("assets/stone.png");
+    std::fs::create_dir_all(png.parent().unwrap()).unwrap();
+    image::RgbaImage::from_pixel(16, 16, image::Rgba([120, 140, 90, 255]))
+        .save(&png)
+        .unwrap();
+    write(
+        root,
+        "content/stone.ts",
+        "file.import({kind:'texture',source:'assets/stone.png',usage:'pixel'})",
+    );
+    write(
+        root,
+        "content/golem.ts",
+        "file.rig2d({texture:ref('base/stone'),unit:16,filter:'nearest',rig:{
+         bones:[{name:'root',at:[0,0]}],
+         slots:[{name:'body',bone:'root',attachment:'body'}],
+         attachments:{body:{kind:'region',slot:'body',rect:[0,0,16,16]}},
+         clips:[{name:'idle',duration:1,looping:true,bones:[]}]}})",
+    );
+    write(
+        root,
+        "content/set.ts",
+        "file.tileset({texture:ref('base/stone'),tileWidth:16,tileHeight:16,columns:1,rows:1,filter:'nearest'})",
+    );
+    write(
+        root,
+        "content/map.ts",
+        "file.tilemap({width:3,height:2,tileWidth:16,tileHeight:16,unit:16,tilesets:[ref('base/set')],
+         layers:[{name:'ground',tileset:0,cells:[1,1,1, 1,1,1]}]})",
+    );
+    write(
+        root,
+        "content/sparks.ts",
+        "file.particles({rate:40,lifetime:[1,1],speed:[0,0]})",
+    );
+    write(
+        root,
+        "content/burst.ts",
+        "file.vfx({duration:4,elements:[{node:{kind:'emitter',asset:ref('base/sparks')}}]})",
+    );
+    let report = og_cook::cook_project(root, &og_cook::CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+}
+
+/// Spawns an entity at `at` with `components`; answers its probe id.
+fn spawn(engine: u32, at: [f32; 2], components: &[(&str, Value)]) -> String {
+    let desc = json!({ "position": { "x": at[0], "y": at[1], "z": 0 } });
+    let e = og_world_spawn(engine, Some(&wire(desc))).unwrap() as f64;
+    for (name, v) in components {
+        og_world_insert(engine, e, name.to_string(), Some(&wire(v.clone()))).unwrap();
+    }
+    let bits = e as u64;
+    format!("#{}.{}", bits & 0xffff_ffff, bits >> 32)
+}
+
+fn ticks(engine: u32, n: u32) {
+    let goal = og_world_get_tick(engine) + n;
+    while og_world_get_tick(engine) < goal {
+        let answer = og_engine_frame(engine, 1000.0 / 60.0);
+        assert!(answer.ok, "{answer:?}");
+    }
+}
+
+#[test]
+fn every_2d_drawable_answers_in_dump_drawn_and_the_id_pass() {
+    let root = crate::temp::TempDir::new("drawn-2d");
+    project(&root);
+    set_hooks(Rc::new(Files));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
+    let engine = og_engine_create(
+        game,
+        &wire(json!({ "root": root.to_str().unwrap(), "project": { "profile": "2d" } })),
+    )
+    .unwrap();
+    set_render_backend(engine, Some(Box::new(KeepsAll::default()))).unwrap();
+    // 18 m by 10 m around the origin.
+    og_engine_write_resource(
+        engine,
+        "og.Camera".into(),
+        &wire(json!({
+            "orthographic": true,
+            "height": 10,
+            "position": { "x": 0, "y": 0, "z": 10 },
+        })),
+    )
+    .unwrap();
+    ticks(engine, 1);
+
+    let rig = og_load_rig2d(engine, "base/golem".into()).unwrap();
+    let map = og_load_tilemap(engine, "base/map".into()).unwrap();
+    let burst = og_load_vfx(engine, "base/burst".into()).unwrap();
+    let skeleton = spawn(
+        engine,
+        [-5.0, -2.0],
+        &[("og.Skeleton2D", json!({ "rig": rig.rig as f64 }))],
+    );
+    let tilemap = spawn(
+        engine,
+        [-1.0, -4.0],
+        &[("og.Tilemap", json!({ "map": map.map as f64 }))],
+    );
+    let rope = spawn(
+        engine,
+        [-3.0, 3.0],
+        &[(
+            "og.Rope",
+            json!({ "segments": 4, "length": 2, "width": 0.3 }),
+        )],
+    );
+    let fluid = spawn(
+        engine,
+        [3.0, -2.0],
+        &[(
+            "og.Fluid2D",
+            json!({ "count": 40, "size": { "x": 1, "y": 1 }, "bounds": { "x": 2, "y": 2 } }),
+        )],
+    );
+    let vfx = og_vfx_spawn(
+        engine,
+        Some(&wire(
+            json!({ "asset": burst as f64, "position": { "x": 5, "y": 2, "z": 0 } }),
+        )),
+    )
+    .unwrap();
+    let vfx = format!("#{}.{}", vfx & 0xffff_ffff, vfx >> 32);
+    ticks(engine, 12);
+
+    let Some(DumpResult::Drawn(dump)) =
+        og_engine_probe_dump(engine, Some(&wire(json!({ "what": "drawn" }))))
+    else {
+        panic!("expected a drawn dump");
+    };
+    let dump = dump.to_json();
+    for (what, id) in [
+        ("og.Skeleton2D", &skeleton),
+        ("og.Tilemap", &tilemap),
+        ("og.Rope", &rope),
+        ("og.Fluid2D", &fluid),
+        ("og.Vfx", &vfx),
+    ] {
+        let entry = dump["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["id"] == json!(id));
+        assert_eq!(
+            entry.map(|e| e["reason"].clone()),
+            Some(json!("drawn")),
+            "{what} {id} in dump_drawn: {dump}"
+        );
+        let seen = og_engine_probe_expect(engine, format!("entity:{id}:within:0,0,320,180"));
+        assert_eq!(
+            seen.status,
+            ExpectStatus::Pass,
+            "{what} {id} in the id pass: {}",
+            seen.reason
+        );
+    }
+}

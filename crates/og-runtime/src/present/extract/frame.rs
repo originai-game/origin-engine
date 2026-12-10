@@ -110,6 +110,10 @@ fn begin(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Begun {
     let blended = rs.interp.drawn;
     rs.atmo.palettes.clear();
     rs.ids.sprites.clear();
+    rs.ids.sprite_meshes.clear();
+    rs.ids.tile_layers.clear();
+    rs.ids.vfx.clear();
+    rs.ids.strips.clear();
     // A display frame draws without a pipeline that is not ready; every
     // other kind waits for the pipelines it meets (og-render
     // gpu/deferred.rs, `FrameKind`).

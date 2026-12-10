@@ -1,5 +1,6 @@
-//! `IdPass` v2 blind-spot collectors: `tile_layers`, `scatters` (via CPU-identical
-//! `og_cover::grid::place`), `crowds`, `water`, `particles`, and 64×64 `AlphaCutoutMask`.
+//! `IdPass` v2 blind-spot collectors: `tile_layers`, `sprite_meshes`,
+//! `metaballs`, `scatters` (via CPU-identical `og_cover::grid::place`),
+//! `crowds`, `water`, `particles`, and 64×64 `AlphaCutoutMask`.
 
 use super::*;
 use crate::scene::{MaterialHandle, TextureHandle};
@@ -197,6 +198,87 @@ pub(super) fn append_tile_layers<'a>(
                 indices,
                 layer: RasterLayer::Overlay,
                 ground: mask_test.map(|k| (k, uvs)),
+            });
+        }
+    }
+}
+
+/// The sprite meshes (a 2D skeleton's attachments) as drawn: their corners
+/// posed by their skins, their texture's alpha cut, in the sprite order
+/// after the sprites of their layer (`sprites` world sprites before them).
+pub(super) fn append_sprite_meshes<'a>(
+    scene: &RenderScene,
+    sources: &IdSources,
+    alpha: &mut AlphaCache,
+    tests: &mut Vec<Box<CutTest<'a>>>,
+    items: &mut Vec<Item>,
+) {
+    let sprites = scene.sprite.sprites.len();
+    for (i, m) in scene.sprite.sprite_meshes.iter().enumerate() {
+        let id = sources.sprite_meshes.get(i).copied().unwrap_or(0);
+        if id == 0 || m.indices.is_empty() {
+            continue;
+        }
+        let ground = m.texture.and_then(|t| alpha.get(scene, t)).map(|mask| {
+            tests.push(Box::new(move |uv: Vec2| mask.sample(uv) < 0.5));
+            let uvs = m.vertices.iter().map(|v| v.uv).collect();
+            (tests.len() - 1, uvs)
+        });
+        items.push(Item {
+            id,
+            order: (m.layer, sprites + i),
+            positions: (0..m.vertices.len()).map(|k| m.drawn_position(k)).collect(),
+            indices: m.indices.clone(),
+            layer: RasterLayer::Overlay,
+            ground,
+        });
+    }
+}
+
+/// The 2D fluids (metaballs): each particle as the disc its kernel alone
+/// lifts over the threshold (`metaballs.wgsl`: `(1 - d²)²`, so `d² <= 1 -
+/// √threshold`), before the sprites of its layer. Neighbours' kernels add,
+/// so the surface drawn is at least this.
+pub(super) fn append_metaballs(
+    scene: &RenderScene,
+    sources: &IdSources,
+    planes: &[Vec4; 6],
+    items: &mut Vec<Item>,
+) {
+    const SIDES: u32 = 8;
+    let ring: Vec<Vec2> = (0..SIDES)
+        .map(|k| {
+            let a = k as f32 / SIDES as f32 * std::f32::consts::TAU;
+            Vec2::new(a.cos(), a.sin())
+        })
+        .collect();
+    for (i, f) in scene.sprite.metaballs.iter().enumerate() {
+        let id = sources.metaballs.get(i).copied().unwrap_or(0);
+        let reach = 1.0 - f.threshold.clamp(0.0, 1.0).sqrt();
+        if id == 0 || reach <= 0.0 {
+            continue;
+        }
+        let r = f.radius.max(1e-4) * reach.sqrt();
+        let (mut positions, mut indices) = (Vec::new(), Vec::new());
+        for p in f.particles.iter().filter(|p| p.is_finite()) {
+            let c = p.extend(f.z);
+            if planes.iter().any(|pl| pl.truncate().dot(c) + pl.w < -r) {
+                continue;
+            }
+            let base = positions.len() as u32;
+            positions.extend(ring.iter().map(|d| c + (*d * r).extend(0.0)));
+            for k in 1..SIDES - 1 {
+                indices.extend_from_slice(&[base, base + k, base + k + 1]);
+            }
+        }
+        if !indices.is_empty() {
+            items.push(Item {
+                id,
+                order: (f.layer, 0),
+                positions,
+                indices,
+                layer: RasterLayer::Overlay,
+                ground: None,
             });
         }
     }

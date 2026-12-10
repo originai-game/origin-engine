@@ -81,6 +81,26 @@ impl Default for SpriteMesh {
     }
 }
 
+impl SpriteMesh {
+    /// Vertex `i`'s world position as drawn: its skin's influences
+    /// weighted (`sprite_skin.wgsl`'s `vs_mesh_skin`) when it has any,
+    /// else its own.
+    pub fn drawn_position(&self, i: usize) -> Vec3 {
+        let own = self.vertices[i].position;
+        let Some(s) = &self.skin else {
+            return own;
+        };
+        let [first, count] = s.ranges[i];
+        if count == 0 {
+            return own;
+        }
+        s.influences[first as usize..(first + count) as usize]
+            .iter()
+            .map(|n| s.bones[n.bone as usize].transform_point3(n.position.extend(0.0)) * n.weight)
+            .sum()
+    }
+}
+
 /// `struct MeshIn` in sprite_mesh.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -162,21 +182,13 @@ pub(crate) fn vertices(
         let lit = lit(m.layer, m.light_mask);
         out.extend(m.indices.iter().map(|&i| {
             let v = &m.vertices[i as usize];
-            let mut position = v.position;
-            let mut range = [0, 0];
-            if let Some(s) = &m.skin {
-                let [first, count] = s.ranges[i as usize];
-                if gpu {
-                    range = [influence_base + first, count];
-                } else if count != 0 {
-                    position = Vec3::ZERO;
-                    for i in &s.influences[first as usize..(first + count) as usize] {
-                        position += s.bones[i.bone as usize]
-                            .transform_point3(i.position.extend(0.0))
-                            * i.weight;
-                    }
+            let (position, range) = match &m.skin {
+                Some(s) if gpu => {
+                    let [first, count] = s.ranges[i as usize];
+                    (v.position, [influence_base + first, count])
                 }
-            }
+                _ => (m.drawn_position(i as usize), [0, 0]),
+            };
             MeshVertex {
                 position: position.to_array(),
                 uv: v.uv.to_array(),

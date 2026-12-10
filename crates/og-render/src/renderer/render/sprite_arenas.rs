@@ -237,7 +237,7 @@ impl Renderer {
                 forward: Some(cam.forward),
                 frustum: Some(view_frustum),
             },
-            record.as_mut().map(|f| &mut f.record.sprites[..]),
+            record.as_mut().map(|f| &mut f.record),
             &mut sprite_instances,
         )?;
         if let Some(records) = self.visibility.records.as_mut() {

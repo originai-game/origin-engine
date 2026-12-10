@@ -40,6 +40,8 @@ mod declared_weather;
 mod default_look;
 #[path = "../determinism_firewall.rs"]
 mod determinism_firewall;
+#[path = "../drawn_2d.rs"]
+mod drawn_2d;
 #[path = "../flow_acceptance.rs"]
 mod flow_acceptance;
 #[path = "../framing_camera.rs"]

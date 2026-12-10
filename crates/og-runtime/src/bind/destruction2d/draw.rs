@@ -202,6 +202,9 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         };
         let m = h.world_of(k);
         let xa = m.x_axis.truncate();
+        rs.ids
+            .sprites
+            .push((rs.scene.sprite.sprites.len() as u32, k));
         rs.scene.sprite.sprites.push(og_render::Sprite {
             texture: Some(texture),
             position: m.w_axis.truncate(),

@@ -17,8 +17,11 @@ use std::sync::Arc;
 // Rendering only: drawn fluid volumes.
 #[allow(clippy::disallowed_methods)]
 pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
-    let RenderState { scene, draw, .. } = rs;
+    let RenderState {
+        scene, draw, ids, ..
+    } = rs;
     scene.sprite.metaballs.clear();
+    ids.fluids.clear();
     scene.world.fluids_3d.clear();
     let layouts = &draw.atmo;
     let Some(physics) = layouts.physics.as_ref() else {
@@ -38,6 +41,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             Some((lane, mix)) => (v.group, lane, Arc::from(mix)),
             None => (0, 0, Arc::from(Vec::new())),
         };
+        ids.fluids.push(e);
         scene.sprite.metaballs.push(Metaballs {
             particles: Arc::from(particles),
             radius: v.radius * v.blob_scale,

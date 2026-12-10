@@ -243,7 +243,9 @@ pub struct SeenView {
 /// holds is the reason.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DrawReason {
-    /// A drawable of it survives the camera's cull.
+    /// A drawable of it survives the camera's cull; what the renderer
+    /// draws with no cull of its own is drawn when extracted and on the
+    /// camera's layers.
     Drawn,
     /// Its model is drawn by an HLOD proxy in its place.
     Hlod,
@@ -266,9 +268,10 @@ pub enum DrawReason {
     /// the frame (the detail says why: no renderer, the GPU cull's readback
     /// has not landed): whether it shows is not known.
     NoCull,
-    /// It draws through a path the cull record does not follow (particles,
-    /// lines, text, a tilemap; the detail names the component): whether
-    /// it shows is not known.
+    /// It has a component that draws, and the frame drawn holds nothing
+    /// of it the host names it for (lines, text, a wireframe, an asset not
+    /// loaded; the detail names the component): whether it shows is not
+    /// known.
     Untracked,
     /// It has nothing to draw: no component that draws.
     NothingToDraw,
@@ -314,8 +317,9 @@ pub struct Drawn {
     /// What the reason names, empty for none: the field that hides it, the
     /// asset loading, the component not tracked.
     pub detail: String,
-    /// Its drawables (instances, skinned instances, sprites, terrains) that
-    /// survived the cull, and those culled.
+    /// Its drawables (instances, skinned instances, sprites, tile layers,
+    /// and what draws with no cull of its own) that survived the cull, and
+    /// those culled.
     pub drawn: u32,
     pub culled: u32,
 }

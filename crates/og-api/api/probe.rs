@@ -811,7 +811,7 @@ pub struct EntityDump {
 
 /// Why the main camera draws an entity or not, the first that holds.
 pub enum DrawReason {
-    /// A drawable of it survives the camera's cull.
+    /// A drawable of it survives the camera's cull. What the renderer draws with no cull of its own (terrains, ground cover, a 2D skeleton's mesh, a 2D fluid, a particle system, a composed effect, a rope's strip) is drawn when extracted and on the camera's layers; whether it shows on screen is `expect:entity:<id>:within`.
     drawn,
     /// Its model is drawn by an HLOD proxy in its place.
     hlod,
@@ -821,7 +821,7 @@ pub enum DrawReason {
     loading,
     /// Every drawable of it is off the camera's layers (og.Camera.layers).
     layer,
-    /// Every drawable of it lies outside the camera's view, past near or far included.
+    /// Every drawable of it lies outside the camera's view, past near or far included (a tilemap: no chunk of it meets the view).
     outside_view,
     /// A drawable of it is inside the camera's view but behind what the occluders drew (the GPU cull's occlusion test), and none is drawn.
     occluded,
@@ -829,7 +829,7 @@ pub enum DrawReason {
     fading_in,
     /// It has a component that draws and there is no cull record of the frame; detail says why (the run has no renderer, or no frame's GPU readback has landed). Whether it shows is not known.
     no_cull,
-    /// It draws through a path the cull record does not follow (particles, lines, text, a tilemap, a wireframe material); detail names the component, or `wireframe`. Whether it shows is not known.
+    /// It has a component that draws, and the frame drawn holds nothing of it the renderer names it for (lines, text, a wireframe material, a tilemap whose map has not loaded); detail names the component, or `wireframe`. Whether it shows is not known.
     untracked,
     /// It has no component that draws.
     nothing_to_draw,
@@ -844,7 +844,7 @@ pub struct Visibility {
     /// What the reason names: the hiding field, the loading asset, why there is no cull record, the untracked component; absent for none.
     #[og::optional]
     pub detail: String,
-    /// Its drawables (instances, skinned instances, sprites, terrains) that survived the cull.
+    /// Its drawables that survived the cull: instances, skinned instances, sprites (a 2D rope's segments among them), tile layers, and what draws with no cull of its own (terrains, 2D skeletons' meshes, fluids, particle systems, composed effects, ropes' strips).
     pub drawn: u32,
     /// Its drawables culled by the layers, the view or the occluders.
     pub culled: u32,
@@ -1060,7 +1060,7 @@ pub struct DescribedEntity {
     pub order: u32,
     /// Its components, by name.
     pub archetype: List<String>,
-    /// What draws it: `model` with its asset path, `mesh`, `terrain`, `terrainStamp`, `groundCover`, `skinned`, `sprite`. A `groundCover` of blades is seen as the ground it grows on lifted half its tallest blade, not per blade.
+    /// What draws it: `model` with its asset path, `mesh`, `terrain`, `terrainStamp`, `groundCover`, `skinned`, `sprite`, `skeleton2d`, `tilemap`, `fluid2d`, `rope`, `vfx`, `particles`. A 2D fluid is seen as the disc each particle's blob alone covers; a particle system as a camera-facing square of its emitter's size. A `groundCover` of blades is seen as the ground it grows on lifted half its tallest blade, not per blade.
     pub labels: List<String>,
     /// The box of its visible pixels.
     pub r#box: ScreenBox,

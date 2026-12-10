@@ -33,6 +33,8 @@ use og_render::{
 /// and 0 at the tick. Every part of one og.Vfx is drawn at the entity's
 /// one alpha.
 struct Playing<'a> {
+    /// Its og.Vfx's entity.
+    entity: u64,
     l: &'a crate::bind::vfx::Loaded,
     start: u64,
     /// Its clock's tick (its start plus [`Vfx::clock_tick`]): what its
@@ -276,6 +278,7 @@ fn collect_playing<'a>(
             })
             .sum();
         playing.push(Playing {
+            entity: e,
             l,
             start,
             clock: start + k,
@@ -420,6 +423,7 @@ pub(crate) fn extract(
     for (p, share) in playing.into_iter().zip(kept).filter(|(_, k)| *k > 0.0) {
         let behind = p.behind();
         let Playing {
+            entity,
             l,
             clock,
             elapsed,
@@ -432,6 +436,16 @@ pub(crate) fn extract(
             drawn,
             ..
         } = p;
+        let made = |s: &og_render::RenderScene| {
+            let fx = &s.effects;
+            fx.particles.len()
+                + fx.effect_meshes.len()
+                + fx.trails.len()
+                + fx.beams.len()
+                + fx.decals.len()
+                + s.lighting.lights.len()
+        };
+        let before = made(&rs.scene);
         for (k, d) in draws.into_iter().enumerate() {
             let id = d.id;
             let moved = drawn.get(k).copied().unwrap_or(Mat4::IDENTITY);
@@ -475,6 +489,8 @@ pub(crate) fn extract(
                     }
                     // The frame's air, read once for the first emitter it carries.
                     let air = air.get_or_insert_with(|| rs.draw.atmo.air(world, h));
+                    let at = rs.scene.effects.particles.len() as u32;
+                    rs.ids.particles.push((at, entity));
                     rs.scene.effects.particles.push(ParticleSystem {
                         stop_tick,
                         start_tick,
@@ -628,6 +644,10 @@ pub(crate) fn extract(
                 }
                 _ => {}
             }
+        }
+        // What it drew: the renderer's, with no cull of its own.
+        if made(&rs.scene) > before {
+            rs.ids.vfx.push((entity, layers));
         }
     }
 }

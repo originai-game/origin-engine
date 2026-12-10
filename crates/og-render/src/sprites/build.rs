@@ -807,8 +807,8 @@ enum Seen {
 /// sprite ([`RenderScene::sprite_facing`]) is keyed back to front from
 /// `eye` unless it has a key of its own. A sprite whose bounds miss the
 /// eye's frustum is left out (its glow too, not its drop shadow). With
-/// `seen` (the cull record's, per scene sprite), what it made of each.
-/// Its draws are those a sort of everything it draws by (layer, order,
+/// `seen` (the main camera's cull record), what it made of each sprite and
+/// tile layer. Its draws are those a sort of everything it draws by (layer, order,
 /// source, tone), ties in submission order, gives.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn select(
@@ -821,14 +821,14 @@ pub(crate) fn select(
     strips: &[LayeredStrip],
     mask: u32,
     eye: &SpriteEye,
-    mut seen: Option<&mut [crate::Culled]>,
+    mut seen: Option<&mut crate::CullRecord>,
     instances: &mut Vec<SpriteInstance>,
 ) -> Result<SpriteFrame, RenderError> {
     if let Some((_, e)) = set.errors.iter().find(|(layers, _)| layers & mask != 0) {
         return Err(e.clone());
     }
     let mut verdict = |i: usize, c: crate::Culled| {
-        if let Some(v) = seen.as_deref_mut().and_then(|s| s.get_mut(i)) {
+        if let Some(v) = seen.as_deref_mut().and_then(|s| s.sprites.get_mut(i)) {
             *v = c;
         }
     };
@@ -979,6 +979,13 @@ pub(crate) fn select(
                 );
                 tiles += q;
                 tile_chunks += c;
+                if let Some(v) = seen.as_deref_mut().and_then(|s| s.tile_layers.get_mut(i)) {
+                    *v = if c > 0 {
+                        crate::Culled::Drawn
+                    } else {
+                        crate::Culled::OutsideView
+                    };
+                }
                 if let Some(draws) = &gpu_sprites.tiles {
                     for (k, draw) in draws.iter().enumerate().skip(gpu_first) {
                         push(
@@ -1198,5 +1205,75 @@ mod tests {
             })
             .collect();
         assert_eq!(order, [Some(-40), None, Some(10), Some(20)]);
+    }
+
+    /// The main camera's cull record says of each tile layer whether a
+    /// chunk of it is drawn: one in the view is, one past it is outside.
+    #[test]
+    fn tile_layers_are_recorded_drawn_or_outside_the_view() {
+        let mut scene = RenderScene::new();
+        let texture = scene.add_texture(crate::TextureData {
+            width: 1,
+            height: 1,
+            rgba: vec![255; 4],
+            color_space: crate::ColorSpace::Srgb,
+            mips: crate::Mips::None,
+        });
+        let chunk = std::sync::Arc::new(crate::TileChunk {
+            min: Vec2::ZERO,
+            max: Vec2::ONE,
+            quads: vec![crate::TileQuad {
+                min: Vec2::ZERO,
+                size: Vec2::ONE,
+                uv: [0.0, 0.0, 1.0, 1.0],
+                diagonal: false,
+            }],
+            animated: Vec::new(),
+        });
+        for x in [0.0, 100.0] {
+            scene.sprite.tile_layers.push(crate::TileLayer {
+                texture,
+                chunks: std::sync::Arc::new(vec![chunk.clone()]),
+                origin: Vec3::new(x, 0.0, 0.0),
+                axes: [Vec3::X, Vec3::Y],
+                layer: 0,
+                color: [1.0; 4],
+                repeat: [None, None],
+                time: 0.0,
+                lit: false,
+                light_mask: 1,
+            });
+        }
+        let mut instances = Vec::new();
+        let set = prepare(&scene, 1, |_| None, &[], 0, |_, _| 0.0, &mut instances).unwrap();
+        let mut record = crate::CullRecord {
+            tile_layers: vec![crate::Culled::Empty; 2],
+            ..Default::default()
+        };
+        select(
+            &set,
+            &scene,
+            |_| None,
+            (&[], &mut GpuSprites::default()),
+            |_, _| 0.0,
+            Some(ViewRect {
+                min: Vec2::splat(-5.0),
+                max: Vec2::splat(5.0),
+            }),
+            &[],
+            u32::MAX,
+            &SpriteEye {
+                position: Vec3::new(0.0, 0.0, 10.0),
+                forward: Some(Vec3::NEG_Z),
+                frustum: None,
+            },
+            Some(&mut record),
+            &mut instances,
+        )
+        .unwrap();
+        assert_eq!(
+            record.tile_layers,
+            [crate::Culled::Drawn, crate::Culled::OutsideView]
+        );
     }
 }

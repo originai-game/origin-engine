@@ -11,7 +11,8 @@
 //!   occluders' depth, read back with its counts;
 //! - on the GL tier (or a frame past the device's limits) the CPU cull of
 //!   the camera's opaque batches;
-//! - the transparent sort, the skinned cull and the sprites' build.
+//! - the transparent sort, the skinned cull and the sprites' build,
+//!   whose tile layers record whether a chunk of them is drawn.
 //!
 //! The record exists where the probe does (every build but `publish`).
 
@@ -62,6 +63,9 @@ pub struct CullRecord {
     pub skinned: Vec<Culled>,
     /// Per [`crate::RenderScene::sprites`].
     pub sprites: Vec<Culled>,
+    /// Per `scene.sprite.tile_layers`: drawn when a chunk of it is,
+    /// outside the view when none of its chunks meets the view.
+    pub tile_layers: Vec<Culled>,
 }
 
 /// Where the GPU cull's words of a frame go in its record: the culled
@@ -83,16 +87,16 @@ pub(crate) struct RecordFrame {
 }
 
 impl RecordFrame {
-    /// Starts frame `frame` of a scene of `instances` instances, `skinned`
-    /// skinned ones and `sprites` sprites: each is empty until a cull
-    /// records it.
-    pub fn begin(&mut self, frame: u64, instances: usize, skinned: usize, sprites: usize) {
+    /// Starts frame `frame` of `scene`: each of its instances, skinned
+    /// ones, sprites and tile layers is empty until a cull records it.
+    pub fn begin(&mut self, frame: u64, scene: &crate::RenderScene) {
         let r = &mut self.record;
         r.frame = frame;
         for (list, n) in [
-            (&mut r.instances, instances),
-            (&mut r.skinned, skinned),
-            (&mut r.sprites, sprites),
+            (&mut r.instances, scene.objects.instances.len()),
+            (&mut r.skinned, scene.objects.skinned_instances.len()),
+            (&mut r.sprites, scene.sprite.sprites.len()),
+            (&mut r.tile_layers, scene.sprite.tile_layers.len()),
         ] {
             list.clear();
             list.resize(n, Culled::Empty);

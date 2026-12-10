@@ -605,7 +605,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             masks.resize(scene.sprite.sprites.len(), m);
         }
     }
-    rs.ids.sprites = drawn;
+    rs.ids.sprites.extend(drawn);
     tile_layers(world, rs, &feel, &r, h, scaled_now, &light_masks);
 }
 

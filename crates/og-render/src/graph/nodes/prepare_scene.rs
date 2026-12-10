@@ -76,12 +76,7 @@ impl Renderer {
         origins.extend_from_slice(&submission);
         if let Some(records) = self.visibility.records.as_mut() {
             let f = records.frame.get_or_insert_default();
-            f.begin(
-                self.frame_index,
-                scene.objects.instances.len(),
-                scene.objects.skinned_instances.len(),
-                scene.sprite.sprites.len(),
-            );
+            f.begin(self.frame_index, scene);
             self.instances
                 .sorted
                 .record_left_out(scene, &mut f.record.instances);

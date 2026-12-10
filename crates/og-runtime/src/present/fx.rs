@@ -603,9 +603,11 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
         effects,
         geometries,
         interp,
+        ids,
         ..
     } = rs;
     let layouts = &draw.fx;
+    ids.particles.clear();
     scene.sprite.lights_2d.clear();
     scene.sprite.occluders_2d.clear();
     scene.effects.decals.clear();
@@ -821,6 +823,8 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                 let transform = h.tick_world_of(e);
                 let (drawn, behind) = drawn_emitter(h, e, transform);
                 let air = air.get_or_insert_with(|| draw.atmo.air(world, h));
+                ids.particles
+                    .push((scene.effects.particles.len() as u32, e));
                 scene.effects.particles.push(ParticleSystem {
                     id: e,
                     emitter,
