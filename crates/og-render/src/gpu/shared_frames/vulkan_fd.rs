@@ -98,6 +98,7 @@ fn hal_desc(width: u32, height: u32) -> wgpu::hal::TextureDescriptor<'static> {
             | wgpu::TextureUses::COPY_DST,
         memory_flags: wgpu::hal::MemoryFlags::empty(),
         view_formats: vec![super::OUTPUT_FORMAT],
+        texture_binding_view_dimension: None,
     }
 }
 
