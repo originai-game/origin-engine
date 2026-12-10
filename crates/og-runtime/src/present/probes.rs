@@ -133,6 +133,11 @@ pub(crate) fn extract_irradiance_regions(world: &World, rs: &mut RenderState, h:
             continue;
         }
         let (at, Some(shape)) = region(world, shape_layout.as_ref(), h, e) else {
+            #[cfg(not(feature = "publish"))]
+            rs.notes.push(format!(
+                "og.IrradianceRegion on {} has no og.Volume, so it has no box and lights nothing; add og.Volume to the entity (its size times og.Transform.scale is the region)",
+                og_ecs::Entity::from_bits(e),
+            ));
             continue;
         };
         let (min, max) = shape.bounds(&at);

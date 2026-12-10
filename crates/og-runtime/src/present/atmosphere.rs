@@ -150,7 +150,11 @@ pub(crate) struct AtmoState {
 /// the instances it added (cloth), for per-object motion.
 pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Vec<(u64, u32)> {
     let RenderState {
-        scene, draw, atmo, ..
+        scene,
+        draw,
+        atmo,
+        notes,
+        ..
     } = rs;
     let layouts = &draw.atmo;
     let world_wind = crate::bind::wind::extract(
@@ -163,7 +167,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     );
     sky::extract(world, scene, layouts, world_wind);
     weather::extract(world, scene, layouts, atmo, world_wind);
-    fog_volumes(world, scene, layouts, h);
+    fog_volumes(world, scene, layouts, h, notes);
 
     // Ragdolls blended into their models' palettes, interpolated across display frames.
     crate::bind::physics_ext::draw_ragdolls(world, rs, &mut |e| (h.world_of(e), h.blend_alpha(e)));
@@ -173,29 +177,41 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
 }
 
 /// og.FogVolume into `scene`: each at its entity's pose with the og.Volume
-/// beside it, in entity order.
+/// beside it, in entity order. One scaled without an og.Volume is noted:
+/// it fills the world, and the scale its author gave it bounds nothing.
 fn fog_volumes(
     world: &World,
     scene: &mut og_render::RenderScene,
     layouts: &AtmoLayouts,
     h: &mut Hierarchy,
+    notes: &mut Vec<String>,
 ) {
+    #[cfg(feature = "publish")]
+    let _ = &notes;
     scene.atmosphere.fog_volumes =
         crate::present::fx::read_rows::<record::FogVolume>(world, layouts.fog_volume.as_ref())
             .into_iter()
             .map(|(e, v)| {
                 let (scale, quaternion, position) = h.world_of(e).to_scale_rotation_translation();
+                let volume = crate::world::region::volume_of(
+                    world,
+                    layouts.volume.as_ref(),
+                    og_ecs::Entity::from_bits(e),
+                );
+                #[cfg(not(feature = "publish"))]
+                if volume.is_none() && (scale - glam::Vec3::ONE).abs().max_element() > 1e-3 {
+                    notes.push(format!(
+                        "og.FogVolume on {} has no og.Volume, so its fog fills the world: its og.Transform.scale {scale} bounds nothing; add og.Volume to the entity to keep the fog inside that box",
+                        og_ecs::Entity::from_bits(e),
+                    ));
+                }
                 og_render::FogVolume {
                     at: og_env::volume::Placement {
                         position,
                         quaternion,
                         scale,
                     },
-                    volume: crate::world::region::volume_of(
-                        world,
-                        layouts.volume.as_ref(),
-                        og_ecs::Entity::from_bits(e),
-                    ),
+                    volume,
                     color: rgb(&v.color),
                     density: v.density,
                     scattering: v.scattering,

@@ -521,6 +521,13 @@ pub(super) fn models(
             if posed.contains(&e)
                 && super::fx::posed_model(rs, e, asset, m, h.blend_alpha(e), &parts, look, keys)
             {
+                #[cfg(not(feature = "publish"))]
+                if crowds.contains_key(&e) {
+                    rs.notes.push(format!(
+                        "og.CrowdAnimation on {} is not drawn: the entity has an og.Skeleton, so og.anim poses it (its rest pose without a player or graph); remove og.Skeleton to draw the crowd clip, or og.CrowdAnimation to keep og.anim",
+                        og_ecs::Entity::from_bits(e),
+                    ));
+                }
                 continue;
             }
             if let Some(crowd) = crowds.get(&e) {
