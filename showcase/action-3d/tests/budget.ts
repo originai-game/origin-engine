@@ -1,8 +1,8 @@
 // The keep's GPU ceilings, one table for every playtest, and the picker each
 // test names the passes it draws with.
 
-/** p95 ceilings per GPU pass, at about 2.5x the passes' measured p95 (ms). */
-export const CEILINGS = { surfaces: 0.25, prepass: 0.5, main: 1.2, overlay: 3.5, "gi-probes": 7 } as const;
+/** p95 ceilings per GPU pass, calibrated on an idle L4 (ms). */
+export const CEILINGS = { surfaces: 2.5, prepass: 12, main: 65, overlay: 6, "gi-probes": 25 } as const;
 
 export type Pass = keyof typeof CEILINGS;
 

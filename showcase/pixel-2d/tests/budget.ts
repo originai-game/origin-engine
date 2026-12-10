@@ -1,7 +1,7 @@
 // The GPU passes' p95 ceilings in milliseconds, one table for every test,
 // and a picker: each test names the passes it draws, so no ceiling stands on
 // a pass a run never times.
-export const CEILINGS = { "lights-2d": 3, metaballs: 1, overlay: 18, prepass: 4, wind: 8 } as const;
+export const CEILINGS = { "lights-2d": 1, main: 2.5, metaballs: 1, overlay: 2, wind: 2 } as const;
 
 export type Pass = keyof typeof CEILINGS;
 

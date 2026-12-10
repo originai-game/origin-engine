@@ -1,11 +1,11 @@
 // The GPU passes' ceilings the study's rendered playtests are held to (PlaytestDesc.budget).
 
-/** One ceiling per pass, at about 2.5 times the highest p95 measured (ms). */
+/** One ceiling per pass, at about 2.5 times the highest p95 measured on an idle L4 (ms). */
 const CEILINGS = {
-  main: { p95: 40 },
-  overlay: { p95: 725 },
-  "gi-probes": { p95: 30 },
-  prepass: { p95: 15 },
+  main: { p95: 8 },
+  overlay: { p95: 3 },
+  "gi-probes": { p95: 15 },
+  prepass: { p95: 2 },
 };
 
 export type Pass = keyof typeof CEILINGS;

@@ -3,12 +3,12 @@
 import type { PlaytestBudget } from "@origingame/engine/playtest";
 
 export const CEILINGS = {
-  "live-sky": { p95: 18 },
-  "water fields": { p95: 0.6 },
-  main: { p95: 2 },
-  overlay: { p95: 4 },
-  "cascade.1": { p95: 1 },
-  "far-shadow": { p95: 1.2 },
+  "live-sky": { p95: 8 },
+  "water fields": { p95: 5 },
+  main: { p95: 40 },
+  overlay: { p95: 2.5 },
+  "cascade.1": { p95: 12 },
+  "far-shadow": { p95: 0.5 },
 } as const;
 
 export type Pass = keyof typeof CEILINGS;

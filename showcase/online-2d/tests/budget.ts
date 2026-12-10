@@ -1,6 +1,6 @@
 // The farm's GPU ceilings, one table for every rendered playtest: each pass's p95,
 // about 2.5 times what an idle machine measures. A test names the passes it draws.
-const CEILINGS = { "lights-2d": { p95: 5.5 } } as const;
+const CEILINGS = { "lights-2d": { p95: 2 } } as const;
 
 export type Pass = keyof typeof CEILINGS;
 
