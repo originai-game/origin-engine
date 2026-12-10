@@ -643,10 +643,13 @@ impl Tree {
             };
             // What overflows a box that does not show it is cut to it per axis:
             // `overflow-x-hidden` clips only X and leaves Y unclipped, and vice versa.
+            // A single-line `truncate` + `text-trim` box aligns its bottom edge to
+            // the alphabetic baseline; clipping Y there slices off descenders (`g`/`y`/`p`).
             let o = taffy::CoreStyle::overflow(&r.layout);
             let s_axes = self.scroll_axes(e as u32);
+            let trim_nowrap = el.eff.text.trim && el.eff.text.nowrap && el.eff.text.overflow != 0;
             let cut_x = s_axes[0] || o.x != taffy::Overflow::Visible;
-            let cut_y = s_axes[1] || o.y != taffy::Overflow::Visible;
+            let cut_y = s_axes[1] || (o.y != taffy::Overflow::Visible && !trim_nowrap);
             let cuts = cut_x || cut_y;
             // CSS clips overflow at the padding box: what scrolls or runs
             // over never covers the box's own border (or a frame's `fill_inset`).
