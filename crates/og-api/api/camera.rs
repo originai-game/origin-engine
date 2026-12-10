@@ -35,7 +35,7 @@ pub struct ViewportFit;
 #[og::resource]
 pub struct Camera {
     #[og::group("Pose")]
-    /// Where the camera is.
+    /// Where the camera is. An orthographic camera in an og.CameraZone (zoneActive) is drawn, and projects (worldToScreen and the screen-to-world calls), from this centre kept inside the zone for the play surface's aspect.
     #[og::unit(m)]
     #[og::worldspace(world)]
     pub position: Vector3,
@@ -212,7 +212,7 @@ impl Camera {
         target: Vector3,
     ) {
     }
-    /// Where a world point lands on the play surface.
+    /// Where a world point lands on the play surface, as the frame draws it at the tick (an orthographic camera kept inside its og.CameraZone; without the frame's shake, punch and kick).
     #[og::aliases(
         "world to screen, project to screen, screen position, Unity WorldToScreenPoint, Godot unproject_position, three.js Vector3.project"
     )]

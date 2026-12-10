@@ -253,28 +253,7 @@ impl CameraPresentation {
         {
             let half = Vec2::new(height * 0.5 * aspect, height * 0.5);
             let c = scene.frame.camera.position.truncate() + shift.truncate();
-            let clamp_axis = |v: f32, a: f32, b: f32, hf: f32| {
-                if b - a <= 2.0 * hf {
-                    (a + b) * 0.5
-                } else {
-                    v.clamp(a + hf, b - hf)
-                }
-            };
-            let inside = |lo: Vec2, hi: Vec2| {
-                Vec2::new(
-                    clamp_axis(c.x, lo.x, hi.x, half.x),
-                    clamp_axis(c.y, lo.y, hi.y, half.y),
-                )
-            };
-            let finite = |v: Vec2| Vec2::select(v.is_finite_mask(), v, Vec2::ZERO);
-            let mut n = inside(finite(cam.zone_min), finite(cam.zone_max));
-            let k = zone_scroll.clamp(0.0, 1.0);
-            if k < 1.0 && cam.zone_from_active {
-                let from = inside(finite(cam.zone_from_min), finite(cam.zone_from_max));
-                let e = k * k * (3.0 - 2.0 * k);
-                n = from + (n - from) * e;
-            }
-            shift += (n - c).extend(0.0);
+            shift += (zone_centre(cam, c, half, zone_scroll) - c).extend(0.0);
         }
         if shift != Vec3::ZERO {
             scene.frame.camera.position += shift;
@@ -282,6 +261,36 @@ impl CameraPresentation {
         }
         self.effective_position = scene.frame.camera.position;
     }
+}
+
+/// Where an orthographic og.CameraZone keeps the centre `c` of a view
+/// `half` wide and high: inside the zone (at its middle on an axis the view
+/// is wider than it), eased from inside the zone it scrolls from while
+/// `scroll` is below 1. The frame's camera and og.camera's projections
+/// (`worldToScreen`, the UI's world anchors) both keep to it.
+pub(crate) fn zone_centre(cam: &record::Camera, c: Vec2, half: Vec2, scroll: f32) -> Vec2 {
+    let clamp_axis = |v: f32, a: f32, b: f32, hf: f32| {
+        if b - a <= 2.0 * hf {
+            (a + b) * 0.5
+        } else {
+            v.clamp(a + hf, b - hf)
+        }
+    };
+    let inside = |lo: Vec2, hi: Vec2| {
+        Vec2::new(
+            clamp_axis(c.x, lo.x, hi.x, half.x),
+            clamp_axis(c.y, lo.y, hi.y, half.y),
+        )
+    };
+    let finite = |v: Vec2| Vec2::select(v.is_finite_mask(), v, Vec2::ZERO);
+    let n = inside(finite(cam.zone_min), finite(cam.zone_max));
+    let k = scroll.clamp(0.0, 1.0);
+    if k < 1.0 && cam.zone_from_active {
+        let from = inside(finite(cam.zone_from_min), finite(cam.zone_from_max));
+        let e = k * k * (3.0 - 2.0 * k);
+        return from + (n - from) * e;
+    }
+    n
 }
 
 /// Scales a camera projection's zoom factor by `k` (>1 zooms in, <1 zooms out).

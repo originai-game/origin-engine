@@ -28,6 +28,8 @@ fn init_project(root: &std::path::Path) {
 
 #[path = "../bundle_release_ownership.rs"]
 mod bundle_release_ownership;
+#[path = "../camera_zone_projection.rs"]
+mod camera_zone_projection;
 #[path = "../cell_bound_row.rs"]
 mod cell_bound_row;
 #[path = "../cjk_default_pack.rs"]

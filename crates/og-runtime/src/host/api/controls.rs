@@ -933,16 +933,36 @@ pub(crate) fn camera_view(cam: &Value, w: f32, h: f32) -> og_ui::view::WorldView
 pub(crate) fn camera_of(cam: &record::Camera, w: f32, h: f32) -> og_ui::view::WorldView {
     og_ui::view::WorldView {
         view_proj: camera_view_proj(cam, w, h),
-        eye: cam.position,
+        eye: eye(cam, (w / h).max(1e-4)),
         forward: og_core::facing::camera_forward(cam.quaternion),
         orthographic: cam.orthographic,
     }
 }
 
+/// Where og.Camera sees from on a surface of `aspect`, as the frame draws
+/// it at the tick: an orthographic camera's centre kept inside its
+/// og.CameraZone (`camera_presentation::zone_centre`); og.Camera.position
+/// otherwise. The frame's shake, punch and kick are not in it.
+fn eye(cam: &record::Camera, aspect: f32) -> glam::Vec3 {
+    if !(cam.orthographic && cam.zone_active) {
+        return cam.position;
+    }
+    let zoom = crate::present::camera_presentation::viewport_fit_zoom(cam, aspect);
+    let half_h = cam.height / 2.0 / zoom;
+    let half = glam::Vec2::new(half_h * aspect, half_h);
+    let c = crate::present::camera_presentation::zone_centre(
+        cam,
+        cam.position.truncate(),
+        half,
+        cam.zone_scroll,
+    );
+    c.extend(cam.position.z)
+}
+
 fn camera_view_proj(cam: &record::Camera, w: f32, h: f32) -> glam::Mat4 {
-    let view = glam::Mat4::from_rotation_translation(cam.quaternion, cam.position).inverse();
     let (near, far) = (cam.near, cam.far);
     let aspect = (w / h).max(1e-4);
+    let view = glam::Mat4::from_rotation_translation(cam.quaternion, eye(cam, aspect)).inverse();
     let zoom = crate::present::camera_presentation::viewport_fit_zoom(cam, aspect);
     let proj = if cam.orthographic {
         let half_h = cam.height / 2.0 / zoom;
