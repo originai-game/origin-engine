@@ -110,7 +110,7 @@ export function startExplorer(world: World): void {
   if (cam.ok) {
     cam.value.fov = 58;
     cam.value.near = 0.1;
-    cam.value.far = 600;
+    cam.value.far = 1000;
   }
 }
 

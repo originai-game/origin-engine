@@ -61,6 +61,14 @@
       "visibility": "public"
     },
     {
+      "path": "assets/terrain/stromboli.png",
+      "sha256": "3790a72c9419fa455fb902c4ddcd381364ea92db2e6e108f4d671bb8a62bd981",
+      "size": 24971,
+      "visibility": "public",
+      "source": "Terrain Tiles (Mapzen/Tilezen, Registry of Open Data on AWS), https://registry.opendata.aws/terrain-tiles/, by scripts/terrain-dem.ts (the command is in content/terrain/stromboli.ts)",
+      "licence": "Attribution required where shown or shipped: the text in assets/terrain/stromboli.json (https://github.com/tilezen/joerd/blob/master/docs/attribution.md)"
+    },
+    {
       "path": "assets/terrain/textures/aerial_grass_rock_diff_1k.jpg",
       "sha256": "802c867fa3ece0dc73b37c8fc053f492a2c43d405846d652edcc2663c03b3f32",
       "size": 443932,
@@ -94,6 +102,54 @@
       "path": "assets/terrain/textures/rock_face_03_nor_gl_1k.jpg",
       "sha256": "077fba3895cf8cc656b5a7c956f1a67a62116a69e897c1a92ca7dcab6967de24",
       "size": 657054,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/coastal-rock-diff.jpg",
+      "sha256": "5d346e91073d2ed6434dad18e939b1067061d6afcdc67f35cdd846b2e17a38c7",
+      "size": 291203,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/village-plaster-diff.jpg",
+      "sha256": "90b08e7b2829f0ba9dca38d61d54691667be6f64ceff2e593d5a22e013fbc07f",
+      "size": 225916,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/village-plaster-nor.png",
+      "sha256": "1024b5494e62a2bb861b33155a2d21f65f7bbb4c608fa1e756af6169c011e36b",
+      "size": 1994648,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/village-road-diff.jpg",
+      "sha256": "07bd87b5b0ab4a8287037f5c45cf09f1304885f40d3ffa4995c10c13c5c499c2",
+      "size": 190587,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/village-road-nor.png",
+      "sha256": "c2b966f661783d3a9ea31ca4da50ead88134c20bee50ddd7bda618322d71a46b",
+      "size": 1942165,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/village-roof-diff.jpg",
+      "sha256": "5d5434598f716bd8f98e42f8ab437f37815c06890b4e754f4a0072c63197f81d",
+      "size": 224168,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/village-stone-diff.jpg",
+      "sha256": "fc600d78ca599afa2f87b7f343f7ad553b524fdf3d43baeea8abbe7ace7f87ca",
+      "size": 351618,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/village-stone-nor.png",
+      "sha256": "9692f2975ed4d6095f00601321c8e4b7557e7398df9f85f9d7e2c8eadc7b7cae",
+      "size": 2875744,
       "visibility": "public"
     },
     {

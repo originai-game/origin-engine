@@ -51,6 +51,13 @@ export function startIsland(world: World, map: HeightmapResult): void {
   world.insert(entity.value, og.Terrain, { data });
   world.insert(entity.value, og.Collider, { shape: "heightfield", mesh: info.value.geometry, layers: 1 });
 
+  // The neighbouring island to the north: Stromboli at one sixteenth, real elevation data
+  // (content/terrain/stromboli.ts). Its data's sea is 0 m to its edges: it stands 3 m under this sea.
+  const volcano = og.terrain.load(world, "base/terrain/stromboli");
+  if (!volcano.ok) throw new Error(volcano.reason);
+  const neighbour = world.spawn({ name: "stromboli", position: { x: -40, y: SEA_LEVEL - 3, z: -390 } });
+  if (neighbour.ok) world.insert(neighbour.value, og.Terrain, { data: volcano.value.data });
+
   const island = world.resource(Island);
   if (!island.ok) return;
   const settlement = map.settlement;
