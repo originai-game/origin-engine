@@ -234,37 +234,138 @@ pub fn normalize(
         }
     }
 
-    let mut mn = Vec3::splat(f32::INFINITY);
-    let mut mx = Vec3::splat(f32::NEG_INFINITY);
-    fn visit(node: gltf::Node, parent: Mat4, buffers: &[Vec<u8>], mn: &mut Vec3, mx: &mut Vec3) {
+    // Precompute every node's world matrix so skinned meshes can evaluate
+    // bind-pose joint matrices (`node_world[joint] * IBM`). Per glTF 2.0
+    // §3.7.3.1, a skinned mesh node's own transform (and ancestors) is ignored;
+    // vertices deform solely through the skin's joint world matrices.
+    let node_count = gltf.nodes().count();
+    let mut node_worlds = vec![Mat4::IDENTITY; node_count];
+    fn collect_worlds(node: gltf::Node, parent: Mat4, out: &mut [Mat4]) {
         let local = Mat4::from_cols_array_2d(&node.transform().matrix());
         let world = parent * local;
-        if let Some(mesh) = node.mesh() {
-            for prim in mesh.primitives() {
-                let reader = prim.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
-                if let Some(pos) = reader.read_positions() {
-                    for p in pos {
-                        let wp = world.transform_point3(Vec3::from_array(p));
-                        *mn = mn.min(wp);
-                        *mx = mx.max(wp);
-                    }
-                }
-            }
+        if let Some(slot) = out.get_mut(node.index()) {
+            *slot = world;
         }
         for child in node.children() {
-            visit(child, world, buffers, mn, mx);
+            collect_worlds(child, world, out);
         }
     }
     let has_scenes = gltf.scenes().next().is_some();
     if has_scenes {
         for scene in gltf.scenes() {
             for root in scene.nodes() {
-                visit(root, Mat4::IDENTITY, &buffers, &mut mn, &mut mx);
+                collect_worlds(root, Mat4::IDENTITY, &mut node_worlds);
             }
         }
     } else {
         for node in gltf.nodes() {
-            visit(node, Mat4::IDENTITY, &buffers, &mut mn, &mut mx);
+            collect_worlds(node, Mat4::IDENTITY, &mut node_worlds);
+        }
+    }
+
+    let mut mn = Vec3::splat(f32::INFINITY);
+    let mut mx = Vec3::splat(f32::NEG_INFINITY);
+    fn visit(
+        node: gltf::Node,
+        parent: Mat4,
+        node_worlds: &[Mat4],
+        buffers: &[Vec<u8>],
+        mn: &mut Vec3,
+        mx: &mut Vec3,
+    ) {
+        let local = Mat4::from_cols_array_2d(&node.transform().matrix());
+        let world = parent * local;
+        if let Some(mesh) = node.mesh() {
+            let skin_mats: Option<Vec<Mat4>> = node.skin().map(|skin| {
+                let reader = skin.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+                let ibms: Vec<Mat4> = reader
+                    .read_inverse_bind_matrices()
+                    .map(|it| it.map(|m| Mat4::from_cols_array_2d(&m)).collect())
+                    .unwrap_or_default();
+                skin.joints()
+                    .enumerate()
+                    .map(|(i, joint)| {
+                        let jw = node_worlds
+                            .get(joint.index())
+                            .copied()
+                            .unwrap_or(Mat4::IDENTITY);
+                        let ibm = ibms.get(i).copied().unwrap_or(Mat4::IDENTITY);
+                        jw * ibm
+                    })
+                    .collect()
+            });
+            for prim in mesh.primitives() {
+                let reader = prim.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+                if let Some(pos) = reader.read_positions() {
+                    if let Some(mats) = &skin_mats {
+                        let joints: Option<Vec<[u16; 4]>> =
+                            reader.read_joints(0).map(|j| j.into_u16().collect());
+                        let weights: Option<Vec<[f32; 4]>> =
+                            reader.read_weights(0).map(|w| w.into_f32().collect());
+                        for (vi, p) in pos.enumerate() {
+                            let vp = Vec3::from_array(p);
+                            let wp = if let (Some(js), Some(ws)) = (&joints, &weights)
+                                && let (Some(&j), Some(&w)) = (js.get(vi), ws.get(vi))
+                            {
+                                let wsum = w[0] + w[1] + w[2] + w[3];
+                                if wsum > 1e-6 {
+                                    let mut acc = Vec3::ZERO;
+                                    for k in 0..4 {
+                                        if w[k] > 0.0 {
+                                            let m = mats
+                                                .get(j[k] as usize)
+                                                .copied()
+                                                .unwrap_or(Mat4::IDENTITY);
+                                            acc += m.transform_point3(vp) * (w[k] / wsum);
+                                        }
+                                    }
+                                    acc
+                                } else {
+                                    vp
+                                }
+                            } else {
+                                vp
+                            };
+                            *mn = mn.min(wp);
+                            *mx = mx.max(wp);
+                        }
+                    } else {
+                        for p in pos {
+                            let wp = world.transform_point3(Vec3::from_array(p));
+                            *mn = mn.min(wp);
+                            *mx = mx.max(wp);
+                        }
+                    }
+                }
+            }
+        }
+        for child in node.children() {
+            visit(child, world, node_worlds, buffers, mn, mx);
+        }
+    }
+    if has_scenes {
+        for scene in gltf.scenes() {
+            for root in scene.nodes() {
+                visit(
+                    root,
+                    Mat4::IDENTITY,
+                    &node_worlds,
+                    &buffers,
+                    &mut mn,
+                    &mut mx,
+                );
+            }
+        }
+    } else {
+        for node in gltf.nodes() {
+            visit(
+                node,
+                Mat4::IDENTITY,
+                &node_worlds,
+                &buffers,
+                &mut mn,
+                &mut mx,
+            );
         }
     }
     if !mn.x.is_finite() || !mx.x.is_finite() {
@@ -425,5 +526,96 @@ mod tests {
             ((mn.x + mx.x) * 0.5).abs() < 1e-4 && ((mn.z + mx.z) * 0.5).abs() < 1e-4,
             "expected XZ centered at 0, got {mn:?}..{mx:?}"
         );
+    }
+
+    #[test]
+    fn normalize_skinned_mesh_ignores_armature_scale() {
+        // Meshy/Blender-FBX rigged GLB layout: Armature root has scale 0.01,
+        // joint sits at 100 cm (= 1.0 m in world), IBM scales back to meters,
+        // and mesh vertices are already 0..1.65 m tall under the Armature node.
+        let positions: [[f32; 3]; 3] = [[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [0.0, 1.65, 0.0]];
+        let joints: [[u8; 4]; 3] = [[0, 0, 0, 0]; 3];
+        let weights: [[f32; 4]; 3] = [[1.0, 0.0, 0.0, 0.0]; 3];
+        // Joint world matrix = Mat4::from_scale(0.01) * Mat4::from_translation([0, 100, 0])
+        // = translation([0, 1, 0]) * scale(0.01). Its inverse maps bind-pose world back to joint space.
+        let joint_world = Mat4::from_scale(Vec3::splat(0.01))
+            * Mat4::from_translation(Vec3::new(0.0, 100.0, 0.0));
+        let ibm = joint_world.inverse();
+
+        let mut bin = Vec::new();
+        let pos_off = bin.len();
+        for p in positions {
+            for c in p {
+                bin.extend_from_slice(&c.to_le_bytes());
+            }
+        }
+        let j_off = bin.len();
+        for j in joints {
+            bin.extend_from_slice(&j);
+        }
+        let w_off = bin.len();
+        for w in weights {
+            for c in w {
+                bin.extend_from_slice(&c.to_le_bytes());
+            }
+        }
+        let ibm_off = bin.len();
+        for c in ibm.to_cols_array() {
+            bin.extend_from_slice(&c.to_le_bytes());
+        }
+        let idx_off = bin.len();
+        for i in [0u16, 1, 2] {
+            bin.extend_from_slice(&i.to_le_bytes());
+        }
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
+
+        let gltf_json = json!({
+            "asset": { "version": "2.0" },
+            "scene": 0,
+            "scenes": [{ "nodes": [0] }],
+            "nodes": [
+                { "name": "Armature", "scale": [0.01, 0.01, 0.01], "children": [1, 2] },
+                { "name": "RootJoint", "translation": [0.0, 100.0, 0.0] },
+                { "name": "Body", "mesh": 0, "skin": 0 }
+            ],
+            "skins": [{ "joints": [1], "inverseBindMatrices": 3 }],
+            "meshes": [{ "primitives": [{
+                "attributes": { "POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2 },
+                "indices": 4
+            }] }],
+            "buffers": [{ "byteLength": bin.len() }],
+            "bufferViews": [
+                { "buffer": 0, "byteOffset": pos_off, "byteLength": 36 },
+                { "buffer": 0, "byteOffset": j_off, "byteLength": 12 },
+                { "buffer": 0, "byteOffset": w_off, "byteLength": 48 },
+                { "buffer": 0, "byteOffset": ibm_off, "byteLength": 64 },
+                { "buffer": 0, "byteOffset": idx_off, "byteLength": 6 }
+            ],
+            "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0.0, 0.0, 0.0], "max": [0.5, 1.65, 0.0] },
+                { "bufferView": 1, "componentType": 5121, "count": 3, "type": "VEC4" },
+                { "bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC4" },
+                { "bufferView": 3, "componentType": 5126, "count": 1, "type": "MAT4" },
+                { "bufferView": 4, "componentType": 5123, "count": 3, "type": "SCALAR" }
+            ]
+        });
+        let glb = pack_glb_chunks(&gltf_json, Some(bin), true).expect("pack");
+        let out = normalize(&glb, Some(&ModelPivot::Bottom), Some(1.65), &|u| {
+            Err(format!("unexpected uri {u}"))
+        })
+        .expect("normalize skinned");
+        let (text, _) = super::super::plain::chunks(&out).expect("chunks");
+        let doc: Value = serde_json::from_slice(text).expect("json");
+        let norm_node = doc["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["name"] == NORMALIZE_NODE);
+        if let Some(n) = norm_node {
+            let s = n["scale"][1].as_f64().unwrap();
+            assert!((s - 1.0).abs() < 1e-3, "expected ~1.0x scale, got {s}x");
+        }
     }
 }
