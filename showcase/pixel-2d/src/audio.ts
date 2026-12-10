@@ -35,7 +35,7 @@ export function startAudio(world: World): void {
   freeOnRestart(world, { sound: music });
   const player = must(world.spawn({ name: "music" }));
   must(world.insert(player, og.AudioSource, { sound: music, bus: "music", volume: 0.55, loop: true, loopEnd: 16 * BEAT }));
-  must(world.insert(player, og.Music, { bpm: BPM, beatsPerBar: 4, start: 0 }));
+  must(world.insert(player, og.Music, { bpm: BPM, beatsPerBar: 4, start: must(world.resource(og.Time)).elapsed }));
   og.audio.defineCues(world, {
     jump: { preset: "jump", volume: 0.5 },
     land: { preset: "land", volume: 0.6 },

@@ -59,7 +59,7 @@ export function startRelics(world: World): void {
     if (!cache.ok) continue;
     if (streamed) {
       world.insert(cache.value, og.Volume, { size: { x: 6, y: 6, z: 6 } });
-      world.insert(cache.value, og.StreamCell, { scene: scene.value, load: 36, unload: 48, persist: true });
+      world.insert(cache.value, og.StreamCell, { scene: scene.value, load: 24, unload: 34, persist: true });
     } else {
       const placed = world.instantiate(scene.value, { parent: cache.value });
       if (!placed.ok) throw new Error(placed.reason);

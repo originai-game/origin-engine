@@ -44,14 +44,18 @@ export const AlarmPlate = defineSystem(
     for (const e of world.events(og.SensorEntered)) {
       og.assert.always(sensors.includes(e.sensor), "only the plate and the gate's threshold are sensors");
       if (e.sensor !== plate) continue;
-      og.assert.always((p.fromEvents & bitOf(world, e.other)) === 0, "a body enters the plate once before it leaves");
-      p.fromEvents |= bitOf(world, e.other);
+      const bit = bitOf(world, e.other);
+      if (bit === 0) continue;
+      og.assert.always((p.fromEvents & bit) === 0, "a body enters the plate once before it leaves");
+      p.fromEvents |= bit;
       p.entered += 1;
     }
     for (const e of world.events(og.SensorExited)) {
       if (e.sensor !== plate) continue;
-      og.assert.always((p.fromEvents & bitOf(world, e.other)) !== 0, "a body leaves the plate only after entering");
-      p.fromEvents &= ~bitOf(world, e.other);
+      const bit = bitOf(world, e.other);
+      if (bit === 0) continue;
+      og.assert.always((p.fromEvents & bit) !== 0, "a body leaves the plate only after entering");
+      p.fromEvents &= ~bit;
       p.exited += 1;
     }
     const inside = must(og.physics.sensorContents(world, plate));

@@ -17,7 +17,7 @@ import { Meadow, WispDrift, startWisps, wispFacts } from "./wisps.ts";
 import { Village, VillageStreaming, startVillage, villageFacts } from "./village.ts";
 import { BarrowDig, Earthworks, ShrineCourt, WetEarth, earthworksCommands, earthworksFacts, startEarthworks } from "./earthworks.ts";
 import { Lodge, LodgeWatch, lodgeFacts, startLodge } from "./lodge.ts";
-import { Beginning, startBeginning } from "./restart.ts";
+import { startBeginning } from "./restart.ts";
 import { standCommands, standHelp } from "./stands.ts";
 import { VistaCamera, Vistas, startVistas, vistaFacts } from "./vistas.ts";
 import { Skies, WeatherControl, startWeather, weatherCommands, weatherFacts } from "./weather.ts";
@@ -55,7 +55,7 @@ const facts: ReadonlyArray<(world: World) => Record<string, number | string>> = 
 
 export default og.game({
   states: gameStates,
-  resources: [Island, Tides, Expedition, Satchel, Chest, Grove, Village, Lodge, Earthworks, Roads, Meadow, Grotto, Skies, Shots, Vistas, Chart, Journal, Keeping, Beginning],
+  resources: [Island, Tides, Expedition, Satchel, Chest, Grove, Village, Lodge, Earthworks, Roads, Meadow, Grotto, Skies, Shots, Vistas, Chart, Journal, Keeping],
   systems: [
     UiRouter,
     ExplorerTraversal,

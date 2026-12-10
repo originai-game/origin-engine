@@ -20,9 +20,9 @@ describe("abilities and statuses", () => {
         ...OPEN,
         "0.40:expect:state:rollCharges==2",
         "0.40:expect:state:embers==50",
-        // Backing off while he rolls, away from the revenant.
-        "0.45:key_down:KeyS",
-        "1.30:key_up:KeyS",
+        // Sidestepping while he rolls, clear of the revenant and the south wall.
+        "0.45:key_down:KeyD",
+        "1.30:key_up:KeyD",
         ...tap(0.5, "Space"), // roll 1 (tick 30)
         ...tap(0.6, "Space"), // inside its 34-tick lock: not taken
         "0.70:expect:state:rolls==1",
@@ -34,17 +34,19 @@ describe("abilities and statuses", () => {
         "1.55:expect:state:rollCharges==1",
         "2.45:expect:state:rollCharges==1",
         "2.55:expect:state:rollCharges==2",
-        "0.95:screenshot:calm.png",
         ...tap(1.0, "KeyG"), // kindle (tick 60): 50 - 20 embers
         ...tap(1.1, "KeyG"), // no charge: not taken
         "1.15:expect:state:kindles==1",
         "1.15:expect:state:embers==30",
         "1.15:expect:state:kindled==1",
         "1.15:expect:entity:knight/sword/flame:og.Vfx.scale==0.22",
-        "1.15:screenshot:kindled.png",
-        "1.15:dump_drawn:kindled.json",
+        // Wait past the revenant's opening roar cut so cam/play frames the knight and his blade.
+        "2.50:screenshot:calm.png",
         ...tap(2.6, "KeyG"), // recharged at tick 150
         "2.65:expect:state:embers==10",
+        "2.65:expect:entity:knight/sword/flame:og.Vfx.scale==0.22",
+        "2.65:screenshot:kindled.png",
+        "2.65:dump_drawn:kindled.json",
         ...tap(4.2, "KeyG"), // recharged, but 10 embers are under its cost
         "4.30:expect:state:kindles==2",
         "4.30:expect:state:embers==10",

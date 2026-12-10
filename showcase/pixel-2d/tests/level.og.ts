@@ -57,7 +57,7 @@ test("planks fall and return, brambles and lava hurt, the see-saw tips, the leve
       "8.5:get:CavernLevel:level.json",
       "8.6:quit",
     ].join(";"),
-    budget: budget("wind", "prepass", "lights-2d", "metaballs", "overlay"),
+    budget: budget("wind", "main", "lights-2d", "metaballs", "overlay"),
   });
   expect(run.hashes[0], "two runs of the script end on one hash").toBe(run.hashes[1]);
   const level = run.json<{ value: { planksFallen: number; planksBack: number } }>("level.json").value;

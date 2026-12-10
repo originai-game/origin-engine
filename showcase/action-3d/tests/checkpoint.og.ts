@@ -32,8 +32,6 @@ describe("checkpoints and new games", () => {
         "2.00:expect:state:retries==1",
         "2.00:expect:state:heroZ>3.1",
         "2.00:dump_ui:risen.json",
-        "2.00:dump_drawn:risen-drawn.json",
-        "2.00:screenshot:risen.png",
         // He falls a second time and rises at the same checkpoint.
         "2.10:key_down:KeyW",
         "2.60:key_up:KeyW",
@@ -46,7 +44,10 @@ describe("checkpoints and new games", () => {
         "3.40:expect:state:heroHp==150",
         "3.40:expect:state:heroZ>3.1",
         "3.40:expect:state:checkpointSaved==1",
-        "3.50:quit",
+        // Wait past the revenant's opening roar cut so cam/play frames the risen knight.
+        "5.20:dump_drawn:risen-drawn.json",
+        "5.20:screenshot:risen.png",
+        "5.30:quit",
       ].join(";"),
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);

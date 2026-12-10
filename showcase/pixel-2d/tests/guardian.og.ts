@@ -39,7 +39,7 @@ test("the plate wakes the guardian, it slams, the blade breaks it, the door open
       "9.7:expect:state:x>151",
       "9.8:quit",
     ].join(";"),
-    budget: budget("wind", "prepass", "lights-2d", "overlay"),
+    budget: budget("wind", "main", "lights-2d", "overlay"),
   });
   expect(run.hashes[0], "two runs of the script end on one hash").toBe(run.hashes[1]);
   // The arena's frame: the runner on screen (an expect step); the golem's og.Skeleton2D is neither in

@@ -86,6 +86,7 @@ export function laySoil(world: World): void {
   plotCells().forEach(([x, y], k) => {
     if (k < soil.cells.length) must(og.tilemap.setTile(world, { entity: farmMap(world), layer: "ground", x, y, tile: soil.cells[k]! }));
   });
+  soil.cells = [];
 }
 
 export function startFarm(world: World): void {

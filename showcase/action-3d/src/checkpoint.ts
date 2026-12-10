@@ -9,7 +9,7 @@ import { must } from "./must.ts";
 /** Whether the duel's checkpoint is taken, and how often the knight rose there. */
 export const Checkpoint = defineResource("Checkpoint", { saved: u32(0), retries: u32(0) });
 
-const saves = (world: World) => og.ui.scope(world, "saves");
+const saves = (world: World) => og.ui.scope(world, "saves", { session: true });
 const fresh = (world: World) => saves(world).writable("fresh", "");
 const duel = (world: World) => saves(world).writable("duel", "");
 
@@ -36,21 +36,18 @@ export const Checkpoints = defineSystem(
   { reads: [Intro, Arena, og.WorldRestored, og.Input], writes: [Checkpoint], after: ["IntroShot", "Duel"], state: "session", value: "playing" },
   (_q, _time, world) => {
     const cp = must(world.resource(Checkpoint));
-    let rose = false;
     for (const _ of world.events(og.WorldRestored)) {
       if (cp.saved === 0) continue;
       og.assert.always(!must(world.resource(Arena)).defeat, "a restored duel has not been lost");
       og.assert.reachable("the knight rises at the checkpoint");
       cp.retries += 1;
-      rose = true;
     }
     if (must(world.resource(Arena)).defeat && cp.saved !== 0 && og.input.isActionJustPressed(world, "retry")) {
       retry(world);
       return;
     }
-    // The save is the system's last write. A rise saves again: the restore put
-    // the saves back as they were before the duel's went in.
-    if ((cp.saved === 0 && must(world.resource(Intro)).done) || rose) {
+    // The save is the system's last write.
+    if (cp.saved === 0 && must(world.resource(Intro)).done) {
       cp.saved = 1;
       must(duel(world).set(must(world.snapshot())));
     }

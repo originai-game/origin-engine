@@ -40,7 +40,7 @@ test("a fall before the shrine stands the runner up at the start; after it, goin
       "2.5:expect:state:x<102",
       "2.6:quit",
     ].join(";"),
-    budget: budget("wind", "prepass", "lights-2d", "overlay"),
+    budget: budget("wind", "main", "lights-2d", "overlay"),
   });
   expect(run.hashes[0], "two runs of the script end on one hash").toBe(run.hashes[1]);
   // The shrine's frame: the kindled shrine and the runner beside it on screen (expect steps).
@@ -63,7 +63,7 @@ test("quitting to the menu starts the cavern afresh", async () => {
     ].join(";"),
     // The menu command at 2.4 s: its restarted world is checked a tick later.
     restart: { at: 2.4 + 1 / 60 },
-    budget: budget("wind", "prepass", "lights-2d", "overlay"),
+    budget: budget("wind", "main", "lights-2d", "overlay"),
   });
   expect(run.restart?.ok, `the restarted world is a fresh start's: ${run.restart?.first ?? ""}`).toBe(true);
 });

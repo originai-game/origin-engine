@@ -46,10 +46,13 @@ export const PropPhysics = defineSystem(
   { reads: [og.HitEvent, og.JointBroken, og.CollisionStarted, og.Attack, og.AttackMove, og.Transform], writes: [Props, og.RigidBody, og.Velocity], after: ["og.combat"] },
   (_q, _time, world) => {
     const props = must(world.resource(Props));
-    // A blade's blow shoves what it strikes.
+    // A blade's blow shoves what it strikes (a light hanging lantern takes a smaller impulse than an 18 kg barrel).
     for (const hit of world.events(og.HitEvent)) {
       if (hit.hurt !== 0 || !isProp(world, hit.target)) continue;
-      must(og.physics.applyImpulse(world, hit.target, { x: -hit.normal.x * 160, y: 40, z: -hit.normal.z * 160 }, hit.point));
+      const lantern = (world.nameOf(hit.target) ?? "").startsWith("lantern-");
+      const horiz = lantern ? 45 : 160;
+      const up = lantern ? -10 : 40;
+      must(og.physics.applyImpulse(world, hit.target, { x: -hit.normal.x * horiz, y: up, z: -hit.normal.z * horiz }, hit.point));
       props.knocks += 1;
       og.assert.reachable("a blow knocks a prop");
     }

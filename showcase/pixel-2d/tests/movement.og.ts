@@ -89,7 +89,7 @@ test("the runner runs, jumps in coyote time and from a buffered press, dashes, a
       "9.7:touch:1:up:150,632",
       "9.8:quit",
     ].join(";"),
-    budget: budget("wind", "prepass", "lights-2d", "overlay"),
+    budget: budget("wind", "main", "lights-2d", "overlay"),
   });
   expect(run.hashes[0], "two runs of the script end on one hash").toBe(run.hashes[1]);
   const x = (file: string) => run.json<{ value: { position: [number, number, number] } }>(file).value.position[0];

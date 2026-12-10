@@ -24,7 +24,7 @@ test("a farm kept at dawn, and the language chosen, survive a relaunch", async (
 test("back to the title starts the game again, the same world as a launch", async () => {
   const run = await runPlaytest({
     runs: 2,
-    commands: ["0:show:playing", key(0.3, "KeyA", 1.83), key(2.3, "Space"), "2.45:expect:state:harvested==1", "2.5:menu", "2.8:expect:state:harvested==0", "2.8:expect:state:coins0==20", "3:quit"].join(";"),
+    commands: ["0.05:show:playing", key(0.3, "KeyA", 1.83), key(2.3, "Space"), "2.45:expect:state:harvested==1", "2.5:menu", "2.8:expect:state:harvested==0", "2.8:expect:state:coins0==20", "3:quit"].join(";"),
     // `menu` at 2.5 s runs at the start of the tick after.
     restart: { at: 2.5 + 1 / 60 },
     require: ["the farm starts afresh"],

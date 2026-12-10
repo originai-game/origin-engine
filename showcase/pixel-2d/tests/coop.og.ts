@@ -14,7 +14,7 @@ test("two peers play two runners in one lockstep world", async () => {
     room: { players: 2, commands: [host, guest], name: "coop" },
     invariants: ["state:hp>=0"],
     require: ["a second runner joins in lockstep"],
-    budget: budget("wind", "prepass", "lights-2d", "overlay"),
+    budget: budget("wind", "main", "lights-2d", "overlay"),
   });
   const peer = run.peers[0]!;
   expect(run.lockstep?.running === true && peer.lockstep?.running === true, "both worlds ran lockstep").toBe(true);

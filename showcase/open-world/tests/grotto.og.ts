@@ -12,6 +12,9 @@ import { budget, ISLAND_PASSES } from "./budget.ts";
 
 /** Inside the chamber, the way in from the mouth: in the hermit's sight. */
 
+/** Seventeen seconds of island, drawn twice: longer than a playtest's default ten minutes on a shared GPU. */
+const LONG = 1_200_000;
+
 const shot = (at: number, index: number, png: string) => `${at}:set:Vistas.index=${index};${(at + 0.6).toFixed(2)}:screenshot:${png}`;
 
 test("the grotto is cut, the stone lands on its floor and the hermit walks the cooked navmesh into the chamber and greets the explorer", async () => {
@@ -54,4 +57,4 @@ test("the grotto is cut, the stone lands on its floor and the hermit walks the c
   for (const png of ["mouth.png", "arch.png", "chamber.png", "blowhole.png", "greeting.png"]) {
     run.frame(png, () => expect(run.png(png).width, `${png} is drawn`).toBe(1280));
   }
-});
+}, LONG);
