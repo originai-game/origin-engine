@@ -154,6 +154,26 @@ impl Motion {
         self.clear_goals(character);
     }
 
+    /// Keeps at most `keep` queued frames of `character`, dropping later ones
+    /// and any pending or in-flight goals: the next generation continues from
+    /// the last four kept frames (back-filled from `recent` when fewer than
+    /// four remain). Returns the last kept frame's tag, if any.
+    pub fn trim(&mut self, character: usize, keep: usize, recent: &[Pose]) -> Option<u32> {
+        let ch = &mut self.characters[character];
+        if ch.frames.len() > keep {
+            ch.frames.truncate(keep);
+            let mut tail: Vec<Pose> = recent.to_vec();
+            tail.extend(ch.frames.iter().map(|f| f.pose));
+            if !tail.is_empty() {
+                let n = tail.len();
+                ch.context = std::array::from_fn(|i| tail[(n + i).saturating_sub(4).min(n - 1)]);
+            }
+        }
+        let last_tag = ch.frames.back().map(|f| f.tag);
+        self.clear_goals(character);
+        last_tag
+    }
+
     /// Goals the character has not started.
     pub fn goals(&self, character: usize) -> usize {
         self.characters[character].goals.len()
@@ -290,5 +310,47 @@ impl Motion {
         let generation = gpu.generate(&batch.inputs).await?;
         self.accept(&batch, &generation);
         Ok(batch.characters.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::motion::contract::JOINTS;
+
+    fn pose(x: f32) -> Pose {
+        Pose {
+            positions: [[x, 0.9, 0.0]; JOINTS],
+            rotations: [[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]; JOINTS],
+        }
+    }
+
+    #[test]
+    fn trim_keeps_tail_updates_context_and_cancels_stale_goals() {
+        let mut motion = Motion::default();
+        let ch = motion.add([pose(0.0); 4]);
+        for i in 1..=10 {
+            motion.characters[ch].frames.push_back(Frame {
+                pose: pose(i as f32),
+                contacts: [0.0; 4],
+                tag: if i <= 5 { 1 } else { 2 },
+                index: i as u32,
+            });
+        }
+        motion.push(ch, Goal::placed(&[pose(10.0)], [0.0, 0.0], 0.0));
+        let rev_before = motion.revision(ch);
+
+        let last_tag = motion.trim(ch, 5, &[pose(-1.0)]);
+
+        assert_eq!(motion.queued(ch), 5);
+        assert_eq!(motion.goals(ch), 0);
+        assert_eq!(last_tag, Some(1));
+        assert_ne!(motion.revision(ch), rev_before);
+        let ctx_x: Vec<f32> = motion.characters[ch]
+            .context
+            .iter()
+            .map(|p| p.positions[0][0])
+            .collect();
+        assert_eq!(ctx_x, vec![2.0, 3.0, 4.0, 5.0]);
     }
 }

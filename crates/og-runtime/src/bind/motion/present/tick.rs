@@ -356,6 +356,40 @@ pub(crate) fn step_goals(
             Compute::Cpu(_) => (ahead * RATE * s.warp.max(1.0)).ceil() as usize,
             Compute::Gpu { .. } => (ahead * RATE) as usize,
         };
+        // A non-driven agent (moved by game code or a character controller)
+        // has no simulation goal transition to bump `serial`, so a switch
+        // between standing and moving (or walk and run) trims stale queued
+        // frames to one batch's latency and cancels any stale in-flight goal.
+        if !a.settings.drive && s.clip.is_none() {
+            let (_, _, want_pose, _) = predict(goals, a, s, 0.0);
+            let stale = s
+                .issued
+                .back()
+                .is_some_and(|i| i.pose != want_pose && (is_gait(i.pose) || is_gait(want_pose)));
+            if stale {
+                let keep = ((BATCH_SECONDS * RATE).ceil() as usize).saturating_sub(s.pending.len());
+                let mut recent: Vec<Pose> = s
+                    .prev
+                    .iter()
+                    .chain(&s.next)
+                    .chain(&s.pending)
+                    .map(|f| f.pose)
+                    .collect();
+                if recent.is_empty() {
+                    recent.extend(r.library.frames(0).iter().take(4).copied());
+                }
+                let last_tag = r
+                    .motion
+                    .trim(s.character, keep, &recent)
+                    .or_else(|| s.pending.back().map(|f| f.tag))
+                    .or_else(|| s.next.map(|f| f.tag))
+                    .or_else(|| s.prev.map(|f| f.tag));
+                if let Some(tag) = last_tag {
+                    s.issued.retain(|i| i.id <= tag);
+                }
+                s.requested = None;
+            }
+        }
         if serial != s.serial
             || (r.motion.goals(s.character) == 0 && s.ahead(&r.motion) < lookahead.max(1))
         {
