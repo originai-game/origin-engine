@@ -349,7 +349,7 @@ pub(crate) fn step<V: Point>(
         previous.extend_from_slice(positions);
         for i in 0..n {
             let at = positions[i].world(depth);
-            let field = V::of_world(solids.acceleration(at) + solids.air(at));
+            let field = V::of_world(solids.acceleration(at));
             velocities[i] += (gravity * prop(i, |r| r.gravity_scale) + field) * ds;
             positions[i] += velocities[i] * ds;
         }

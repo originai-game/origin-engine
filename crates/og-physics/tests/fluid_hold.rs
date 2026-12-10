@@ -164,3 +164,66 @@ fn a_pool_on_pixel_terrain_outlines_is_held_in_both_profiles() {
         );
     }
 }
+
+/// Ambient wind (og.Wind) pushes cloth, ropes and air-drag bodies, never a
+/// 2D fluid pool out of its basin.
+#[test]
+fn a_pool_under_strong_wind_stays_in_its_basin() {
+    let (inside, lowest) = pour(|w, ph| {
+        ph.set_air(og_env::air::Air {
+            wind: Vec3::new(15.0, 0.0, 0.0),
+            ..Default::default()
+        });
+        spawn_static(
+            w,
+            at(0.0, -0.5, 0.0),
+            Collider::cuboid(Vec3::new(10.0, 1.0, 1.0)),
+        );
+    });
+    assert_eq!(inside, 520, "wind must not eject particles from the basin");
+    assert!(
+        lowest > -0.05,
+        "lowest particle stayed above floor: {lowest}"
+    );
+}
+
+/// Despawning one body of a touching pair emits CollisionEnded for the survivor;
+/// despawning both leaves no observer and emits none.
+#[test]
+fn despawning_both_colliding_bodies_emits_no_collision_ended() {
+    let run_case = |despawn_both: bool| -> usize {
+        let (mut w, _ph) = world(
+            Physics {
+                profile: PROFILE_2D,
+                ..Physics::default()
+            },
+            1,
+        );
+        let floor = spawn_static(
+            &mut w,
+            at(0.0, -0.5, 0.0),
+            Collider::cuboid(Vec3::new(10.0, 1.0, 1.0)),
+        );
+        let box_e = w
+            .spawn((
+                at(0.0, 0.5, 0.0),
+                RigidBody::dynamic(),
+                Collider::cuboid(Vec3::new(1.0, 1.0, 1.0)),
+                Velocity::default(),
+            ))
+            .unwrap();
+        run(&mut w, 10);
+        w.despawn(box_e).unwrap();
+        if despawn_both {
+            w.despawn(floor).unwrap();
+        }
+        run(&mut w, 1);
+        w.pending_events::<CollisionEnded>().unwrap().len()
+    };
+    assert_eq!(
+        run_case(false),
+        1,
+        "surviving floor observes CollisionEnded"
+    );
+    assert_eq!(run_case(true), 0, "despawning both emits no CollisionEnded");
+}

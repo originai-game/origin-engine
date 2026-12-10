@@ -266,10 +266,14 @@ fn run_here(ctx: &mut SystemContext<'_>, ids: &Ids, shared: &Mutex<Shared>) -> R
                 j += 1;
             }
             (Some(p), c) if c.is_none_or(|c| key(p) < key(c)) => {
-                if p.sensor == 0 {
-                    ctx.send(CollisionEnded { a: p.a, b: p.b })?;
-                } else {
-                    sensor_events(ctx, p, false)?;
+                // Skip end/exit events when both bodies were despawned (e.g. a
+                // full scene tear-down): neither entity exists to observe them.
+                if ctx.is_alive(Entity::from_bits(p.a)) || ctx.is_alive(Entity::from_bits(p.b)) {
+                    if p.sensor == 0 {
+                        ctx.send(CollisionEnded { a: p.a, b: p.b })?;
+                    } else {
+                        sensor_events(ctx, p, false)?;
+                    }
                 }
                 i += 1;
             }
