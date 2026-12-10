@@ -15,7 +15,7 @@ pub struct RectLight {
     /// The light's linear colour.
     #[og::default(1, 1, 1)]
     pub color: Color,
-    /// The emitted radiance (luminance), as three.js RectAreaLight.intensity.
+    /// The emitted radiance (luminance), as three.js RectAreaLight.intensity, in the frame's unit of light: 1 is 28 571 cd/m² (a 300 cd/m² panel is 0.01).
     #[og::default(1)]
     #[og::min(0)]
     #[og::tunable]

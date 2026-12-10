@@ -574,7 +574,7 @@ pub struct Lines {
     pub geometry: Geometry,
     /// How the vertices join.
     pub mode: LineMode,
-    /// The linear colour, times the vertex colours.
+    /// The linear colour, times the vertex colours (white without the attribute): the light it gives off, exposed with the scene, in the frame's unit of light (1 is 28 571 cd/m²; og.PointLight.intensity has a night's magnitudes).
     #[og::default(1, 1, 1)]
     pub color: Color,
     /// The alpha.
@@ -613,7 +613,7 @@ pub struct Lines {
 pub struct Points {
     /// The vertices.
     pub geometry: Geometry,
-    /// The linear colour, times the vertex colours.
+    /// The linear colour, times the vertex colours (white without the attribute): the light it gives off, exposed with the scene, in the frame's unit of light (1 is 28 571 cd/m²; og.PointLight.intensity has a night's magnitudes).
     #[og::default(1, 1, 1)]
     pub color: Color,
     /// The alpha.

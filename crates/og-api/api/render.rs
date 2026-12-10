@@ -334,7 +334,7 @@ pub struct StandardMaterialDesc {
     pub aoMapIntensity: f32,
     /// The emitted colour.
     pub emissive: Color,
-    /// A multiplier on the emitted colour.
+    /// A multiplier on the emitted colour: emissive times it is the surface's own luminance in the frame's unit of light, 1 being 28 571 cd/m² (a white wall in the sun), so a 300 cd/m² screen is 0.01 and snow under a full moon about 0.000002. Under auto exposure a glow shows by how far it stands above the light round it: a night scene's signs and lamps take a night's magnitudes.
     #[og::default(1)]
     #[og::min(0)]
     pub emissiveIntensity: f32,
@@ -734,7 +734,7 @@ pub struct PointLight {
     /// The light's linear colour.
     #[og::default(1, 1, 1)]
     pub color: Color,
-    /// Luminous intensity: the radiance at one metre for a zero-radius source, before the distance fade.
+    /// Luminous intensity: the radiance at one metre for a zero-radius source, before the distance fade. In the frame's unit of light, where og.DirectionalLight.intensity 1 is the sun: 1 is 28 571 cd, so the default 10 holds beside daylight, a 1000 cd street lamp is 0.035 and a candle 0.000035. A night under auto exposure takes those magnitudes: the full moon's 0.25 lx on the ground is what 0.000009 gives at one metre, and beside it a lamp of 10 is all the exposure sees, the sky and the land black round it.
     #[og::default(10)]
     #[og::min(0)]
     #[og::tunable]
@@ -766,7 +766,7 @@ pub struct SpotLight {
     /// The light's linear colour.
     #[og::default(1, 1, 1)]
     pub color: Color,
-    /// Luminous intensity on the axis: the radiance at one metre for a zero-radius source, before the distance fade.
+    /// Luminous intensity on the axis: the radiance at one metre for a zero-radius source, before the distance fade, in og.PointLight.intensity's unit (1 is 28 571 cd).
     #[og::default(10)]
     #[og::min(0)]
     #[og::tunable]
