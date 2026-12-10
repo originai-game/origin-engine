@@ -1,0 +1,87 @@
+import { math, og, type Vector3, type World } from "@origingame/engine";
+import { GROTTO_CHAMBER, GROTTO_MOUTH } from "../lib/grotto.ts";
+import { barrowAt } from "./earthworks.ts";
+import { Explorer, explorerStart } from "./explorer.ts";
+import { groundAt } from "./island.ts";
+import { Lodge } from "./lodge.ts";
+
+/** Metres from the barrow's middle the explorer stands to dig it, on its +z side. */
+const BARROW_STAND = 2.5;
+/** Metres from the hearth wayshrine the explorer stands inside its ward, on its +z side. */
+const WARD_STAND = 5;
+/** Metres in from the grotto's chamber towards its mouth: in the hermit's sight. */
+const SIGHT_STAND = 5;
+
+const toward = (from: Vector3, to: { x: number; z: number }) => math.atan2(to.x - from.x, to.z - from.z);
+
+/** The island's named stands, where the game puts the explorer and which way it faces there. */
+function stand(world: World, place: string): { position: Vector3; heading: number } | null {
+  if (place === "start") return explorerStart(world);
+  if (place === "barrow") {
+    const BARROW = barrowAt(world);
+    const position = { x: BARROW.x, y: groundAt(world, BARROW.x, BARROW.z + BARROW_STAND) + 0.1, z: BARROW.z + BARROW_STAND };
+    return { position, heading: toward(position, BARROW) };
+  }
+  if (place === "ward") {
+    const shrine = world.find("shrine-0");
+    const at = shrine === null ? null : world.get(shrine, og.Transform);
+    if (!at?.ok) return null;
+    const s = at.value.position;
+    const position = { x: s.x, y: groundAt(world, s.x, s.z + WARD_STAND) + 0.1, z: s.z + WARD_STAND };
+    return { position, heading: toward(position, s) };
+  }
+  if (place === "sight") {
+    const inX = GROTTO_MOUTH.x - GROTTO_CHAMBER.x;
+    const inZ = GROTTO_MOUTH.z - GROTTO_CHAMBER.z;
+    const length = math.sqrt(inX * inX + inZ * inZ);
+    const position = { x: GROTTO_CHAMBER.x + (inX / length) * SIGHT_STAND, y: GROTTO_CHAMBER.y + 0.3, z: GROTTO_CHAMBER.z + (inZ / length) * SIGHT_STAND };
+    return { position, heading: toward(position, GROTTO_CHAMBER) };
+  }
+  const lodge = world.resource(Lodge);
+  if (!lodge.ok) return null;
+  const l = lodge.value;
+  if (place === "hall") {
+    const position = { x: l.hallStandX, y: l.hallStandY, z: l.hallStandZ };
+    return { position, heading: toward(position, { x: l.doorX, z: l.doorZ }) };
+  }
+  if (place === "yard") {
+    const position = { x: l.yardStandX, y: l.yardStandY, z: l.yardStandZ };
+    const door = world.get(l.lamp, og.Transform);
+    return { position, heading: door.ok ? toward(position, door.value.position) : 0 };
+  }
+  return null;
+}
+
+function setHeading(world: World, heading: number): void {
+  const explorer = world.find("explorer");
+  if (explorer === null) return;
+  world.set(explorer, Explorer, { heading });
+  world.set(explorer, og.Transform, { quaternion: og.transform.fromHeading(heading) });
+}
+
+/** `stand:<place>` puts the explorer at one of the island's stands; `face:<entity>` turns it to a named thing. */
+export const standCommands = {
+  stand(world: World, args: readonly string[]) {
+    const at = stand(world, args[0] ?? "");
+    const explorer = world.find("explorer");
+    og.assert.always(at !== null, "a stand the game names", { place: args[0] ?? "" });
+    if (at === null || explorer === null) return;
+    world.set(explorer, og.Transform, { position: at.position });
+    if (world.get(explorer, og.Velocity).ok) world.set(explorer, og.Velocity, { linear: { x: 0, y: 0, z: 0 } });
+    setHeading(world, at.heading);
+  },
+  face(world: World, args: readonly string[]) {
+    const explorer = world.find("explorer");
+    const thing = world.find(args[0] ?? "");
+    const from = explorer === null ? null : world.get(explorer, og.Transform);
+    const to = thing === null ? null : og.transform.matrixWorld(world, thing);
+    og.assert.always(thing !== null, "a thing the explorer faces is named", { name: args[0] ?? "" });
+    if (!from?.ok || to === null || !to.ok) return;
+    setHeading(world, toward(from.value.position, og.transform.decompose(to.value).position));
+  },
+};
+
+export const standHelp = {
+  stand: { usage: "<start|barrow|ward|sight|hall|yard>", doc: "Put the explorer at one of the island's stands, facing what it is for." },
+  face: { usage: "<entity name>", doc: "Turn the explorer to face a named entity." },
+};

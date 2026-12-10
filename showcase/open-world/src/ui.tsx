@@ -1,7 +1,9 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
-import { Image, Show, Text, View, mount, t, useStore } from "@origingame/engine/ui";
+import { Image, Show, Text, View, mount, t, useRead, useStore } from "@origingame/engine/ui";
 import { Button, MenuEntry, MenuList, SafeFrame, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
 import { ExploreHud } from "./hud.tsx";
+import { foundJournal } from "./journal.ts";
+import { newJourney } from "./restart.ts";
 import "../content/strings/game.en.ts";
 
 const UiAction = defineEvent("UiAction", { action: str(16), value: str(32) });
@@ -13,7 +15,7 @@ const rules: Record<string, ScreenRule> = {
   paused: { maps: MENU, mix: { fade: 0.25, volume: [1, 0.6, 0.4], lowpass: [0, 900, 700] } },
 };
 
-export const screens = defineScreenStack<string>({ id: "ui", state: "session", initial: "title", screens: rules });
+const screens = defineScreenStack<string>({ id: "ui", state: "session", initial: "title", screens: rules });
 export const gameStates = screens.states;
 
 export const gameCommands = {
@@ -47,6 +49,7 @@ export function mountUi(world: World) {
   const stackStore = screens.stores(world).stack;
   const play = () => og.input.intent(world, UiAction, { action: "show", value: "playing" });
   const toTitle = () => og.input.intent(world, UiAction, { action: "show", value: "title" });
+  const afresh = () => newJourney(world);
 
   mount(
     world,
@@ -64,6 +67,7 @@ export function mountUi(world: World) {
     () => {
       const stack = useStore(stackStore);
       const view = () => stack().at(-1) ?? "title";
+      const journal = useRead(foundJournal);
       return (
         <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label="Vaelen Reach">
           <Show when={view() === "title"}>
@@ -89,17 +93,20 @@ export function mountUi(world: World) {
                   <Text class="font-sans text-base leading-relaxed text-sky-100/90 max-w-md text-shadow-sm">
                     Chart the windswept coastal highlands, glide across the sea cliffs, and rekindle the three ancient wayshrines.
                   </Text>
+                  <Show when={journal()}>
+                    <Text class="font-sans text-sm text-amber-200/95 text-shadow-sm">{t("world.journal", { kindled: journal()?.kindled ?? 0 })}</Text>
+                  </Show>
                   <View class="pt-3">
                     <Button
                       variant="primary"
                       size="lg"
                       autofocus
                       onPress={play}
-                      label={t("shell.newGame")}
+                      label={journal() ? t("shell.continue") : t("shell.newGame")}
                       class="corner-cut bg-gradient-to-b from-cyan-400/95 to-teal-600/95 hover:from-cyan-300 hover:to-teal-500 border border-cyan-100/65 surface-rim px-9 py-3 shadow-raise hover:shadow-raise-hover"
                     >
                       <Text class="font-title text-sm font-bold tracking-[0.18em] uppercase text-[#04141c] text-trim">
-                        {t("shell.newGame")}
+                        {journal() ? t("shell.continue") : t("shell.newGame")}
                       </Text>
                     </Button>
                   </View>
@@ -126,6 +133,7 @@ export function mountUi(world: World) {
                   </View>
                   <MenuList wrap label={t("shell.paused")} class="w-full">
                     <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
+                    <MenuEntry id="new-journey" label={t("world.newJourney")} size="md" minor onPress={afresh} />
                     <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={toTitle} />
                   </MenuList>
                 </View>

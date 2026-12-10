@@ -1,0 +1,221 @@
+import { defineResource, defineSystem, InstanceSet, og, u32, type Entity, type HeightmapResult, type PlaceExclusion, type Vector3, type World } from "@origingame/engine";
+import { GROTTO_MOUTH, ISLAND_SIZE } from "../lib/grotto.ts";
+import { groundAt, Island, islandTerrain } from "./island.ts";
+import { SHRINES } from "./relics.ts";
+import { Wayshrine } from "./schema/shrines.ts";
+import { Shrine } from "./shrines.ts";
+
+/** The kinds of the island's placed copies. */
+const PINE = 1;
+const BOULDER = 2;
+/** The bytes of one placed copy (og.procgen.place's layout): position f32 x3, then turn, scale, kind and tags. */
+const STRIDE = 32;
+/** Metres between the ground samples the grove is placed over. */
+const GROVE_SPACING = 4;
+/** The terrain layer the roads stage paves (lib/grotto.ts); layers from it up are no ground for the grove. */
+const ROAD_LAYER = 2;
+/** How far from a kindled wayshrine the grove falls back. */
+const GLADE = 12;
+
+/** The island's grass and flowers, its grove of pines and boulders in one instance set, and its landmarks. */
+export function startScenery(world: World, map: HeightmapResult): void {
+  const island = islandTerrain(world);
+  if (island === null) return;
+  const grass = world.spawn({ name: "island/grass" });
+  if (grass.ok) {
+    world.insert(grass.value, og.GroundCover, { data: island.data, layers: 1, minScale: 0.7, maxScale: 1.25 });
+    world.insert(grass.value, og.CoverBlades, { density: 18, height: 0.36, sway: 0.6 });
+  }
+  // Daisies grown by og.procgen.plant, in patches through the grass.
+  const daisy = og.procgen.plant({ kind: "daisy", seed: 11 });
+  const petals = daisy.ok ? (daisy.value.leaves ?? daisy.value.wood) : null;
+  const flower = petals ? og.render.bufferGeometry(world, { positions: petals.positions, normals: petals.normals, uvs: petals.uvs, indices: petals.indices }) : null;
+  const bloom = og.render.standardMaterial(world, { color: { r: 0.95, g: 0.92, b: 0.8 }, roughness: 0.7, side: "double" });
+  const meadow = world.spawn({ name: "island/flowers" });
+  if (flower?.ok && bloom.ok && meadow.ok) {
+    world.insert(meadow.value, og.GroundCover, { data: island.data, layers: 1, seed: 5, patchSize: 14, patchThreshold: 0.55, minScale: 0.6, maxScale: 1.1 });
+    world.insert(meadow.value, og.CoverMesh, { geometry: flower.value, material: bloom.value, density: 0.6, sway: 0.8 });
+  }
+
+  plantGrove(world);
+
+  const ruin = og.load.gltf(world, "base/models/ruin");
+  if (ruin.ok) {
+    const x = GROTTO_MOUTH.x + 6;
+    const z = GROTTO_MOUTH.z - 4;
+    world.instantiate(ruin.value, { name: "coastal-ruin", position: { x, y: groundAt(world, x, z), z } });
+  }
+}
+
+/** The keeper's plot, the settlement's last (the village stands a house on each): its middle at its height and the middle of its front edge, on the road. */
+export function cottagePlot(_world: World, map: HeightmapResult): { middle: Vector3; front: Vector3 } | null {
+  const plot = map.settlement.plots[map.settlement.plots.length - 1];
+  if (plot === undefined) return null;
+  const [a, b, c, d] = plot.footprint;
+  const middle = { x: (a!.x + b!.x + c!.x + d!.x) / 4, y: plot.height, z: (a!.y + b!.y + c!.y + d!.y) / 4 };
+  return { middle, front: { x: (a!.x + b!.x) / 2, y: plot.height, z: (a!.y + b!.y) / 2 } };
+}
+
+/** The grove's instance set, drawn and collided per kind by the children of island/grove. */
+function plantGrove(world: World): void {
+  const placed = placeGrove(world);
+  const set = og.terrain.createInstances(world, placed);
+  if (!set.ok) throw new Error(set.reason);
+  const state = world.resource(Grove);
+  if (state.ok) Object.assign(state.value, { set: set.value, copies: placed.byteLength / STRIDE, glades: 0 });
+  // Placed copies stand in metres from the lattice's first sample, the island's -x, -z corner.
+  const corner = -ISLAND_SIZE / 2;
+  const grove = world.spawn({ name: "island/grove", position: { x: corner, y: 0, z: corner } });
+  if (!grove.ok) return;
+  const pine = og.load.gltf(world, "base/models/pine-tree");
+  const boulder = og.load.gltf(world, "base/models/boulder");
+  const kinds = [
+    { kind: PINE, name: "pines", model: pine, sway: 1, collider: { shape: "capsule", radius: 0.35, height: 3.2, offset: { x: 0, y: 2, z: 0 } } },
+    { kind: BOULDER, name: "boulders", model: boulder, sway: 0, collider: { shape: "sphere", radius: 0.9, offset: { x: 0, y: 0.4, z: 0 } } },
+  ] as const;
+  for (const k of kinds) {
+    const of = world.spawn({ name: `island/grove/${k.name}`, parent: grove.value });
+    if (!of.ok || !k.model.ok) continue;
+    world.insert(of.value, og.GroundCover, { instances: set.value, kind: k.kind });
+    world.insert(of.value, og.CoverModel, { model: k.model.value, sway: k.sway });
+    world.insert(of.value, og.Collider, { ...k.collider, instances: set.value, instanceKind: k.kind, layers: 1 });
+  }
+}
+
+/**
+ * Pines in clusters and boulders among them over the ground as it stands now, kept off the shore, the roads'
+ * plots, the wayshrines (wider round a kindled one), their caches and the sprint lane to the hearth.
+ */
+function placeGrove(world: World): Uint8Array {
+  const samples = ISLAND_SIZE / GROVE_SPACING + 1;
+  const half = (samples - 1) / 2;
+  const island = islandTerrain(world);
+  const heights = new Float32Array(samples * samples);
+  // One field: 1 where the ground is wild (its grass or rock layer), 0 on the roads' and plots' paving.
+  const wild = new Float32Array(samples * samples);
+  for (let r = 0; r < samples; r++) {
+    for (let c = 0; c < samples; c++) {
+      const x = (c - half) * GROVE_SPACING;
+      const z = (r - half) * GROVE_SPACING;
+      const at = island === null ? null : og.terrain.sample(world, { data: island.data, origin: { x: 0, y: 0, z: 0 }, x, z });
+      heights[r * samples + c] = at?.ok ? at.value.height : 0;
+      wild[r * samples + c] = at?.ok && at.value.layer < ROAD_LAYER && at.value.slope < 38 ? 1 : 0;
+    }
+  }
+  const clear: PlaceExclusion[] = [
+    { kind: "polygon", points: [{ x: -8, y: -24 }, { x: 8, y: -24 }, { x: 8, y: 16 }, { x: -8, y: 16 }] },
+    { kind: "circle", points: [{ x: GROTTO_MOUTH.x, y: GROTTO_MOUTH.z }], size: 9 },
+  ];
+  const rows = og.table.rows(world, SHRINES);
+  for (const [i, row] of (rows.ok ? rows.value : []).entries()) {
+    const shrine = og.table.get(world, row, Wayshrine);
+    const entity = world.find(`shrine-${i}`);
+    const state = entity === null ? null : world.get(entity, Shrine);
+    const kindled = state?.ok === true && state.value.kindled;
+    if (!shrine.ok) continue;
+    clear.push({ kind: "circle", points: [{ x: shrine.value.x, y: shrine.value.z }], size: kindled ? GLADE : 7 });
+    clear.push({ kind: "circle", points: [{ x: shrine.value.cacheX, y: shrine.value.cacheZ }], size: 4 });
+  }
+  const placed = og.procgen.place({
+    spacingX: GROVE_SPACING,
+    spacingZ: GROVE_SPACING,
+    startX: -half,
+    startZ: -half,
+    columns: samples,
+    rows: samples,
+    heights,
+    fields: wild,
+    layers: [
+      { kind: PINE, seed: 21, radius: 8, rounds: 6, density: [{ field: 0, min: 0.5, max: 1.5 }], priority: 1, footprint: 1.5, clusterScale: 30, clusterThreshold: 0.45, minScale: 0.8, maxScale: 1.15, tilt: 4, exclude: clear },
+      { kind: BOULDER, seed: 22, radius: 14, rounds: 4, density: [{ field: 0, min: 0.5, max: 1.5 }], footprint: 1, minScale: 0.9, maxScale: 1.9, scaleJitter: 0.3, align: 0.7, sink: 0.25, exclude: clear },
+    ],
+  });
+  if (!placed.ok) throw new Error(placed.reason);
+  return aboveShore(placed.value.instances);
+}
+
+/** The copies standing on dry ground: nothing of the grove grows on the beach or in the sea. */
+function aboveShore(instances: Uint8Array): Uint8Array {
+  const view = new DataView(instances.buffer, instances.byteOffset, instances.byteLength);
+  const out = new Uint8Array(instances.byteLength);
+  let n = 0;
+  for (let at = 0; at < instances.byteLength; at += STRIDE) {
+    if (view.getFloat32(at + 4, true) <= 3.4) continue;
+    out.set(instances.subarray(at, at + STRIDE), n);
+    n += STRIDE;
+  }
+  return out.slice(0, n);
+}
+
+/** The grove's instance set, how many copies it holds and which wayshrines' glades it was placed round (a bit each). */
+export const Grove = defineResource("Grove", { set: InstanceSet(), copies: u32(0), glades: u32(0) });
+
+/** A wayshrine kindled since the grove was placed opens a glade: the grove is placed again round it and its set updated. */
+export const GroveGlades = defineSystem(
+  "GroveGlades",
+  { reads: [Shrine, Island, og.Terrain, og.Transform], writes: [Grove, og.GroundCover, og.Collider] },
+  (_q, _time, world) => {
+    const grove = world.resource(Grove);
+    if (!grove.ok || grove.value.set === 0) return;
+    const glades = kindledShrines(world);
+    if (glades === grove.value.glades) return;
+    const placed = placeGrove(world);
+    const updated = og.terrain.updateInstances(world, grove.value.set, placed);
+    og.assert.always(updated.ok, "the grove's set takes the re-placed grove");
+    const felled = grove.value.copies - placed.byteLength / STRIDE;
+    grove.value.glades = glades;
+    grove.value.copies = placed.byteLength / STRIDE;
+    og.assert.reachable("a kindled wayshrine opens a glade in the grove", { felled });
+  },
+);
+
+/**
+ * A new journey, after its restore: the grove's records let go of the set the restored world names, `made` (the
+ * set the ending journey drew) is freed, and the grove is made again in a new set round the wayshrines kindled now.
+ */
+export function remakeGrove(world: World, made: InstanceSet): void {
+  const grove = world.resource(Grove);
+  if (!grove.ok) return;
+  const holders = groveHolders(world);
+  for (const h of holders) {
+    world.set(h, og.GroundCover, { instances: 0 as InstanceSet });
+    world.set(h, og.Collider, { instances: 0 as InstanceSet });
+  }
+  grove.value.set = 0 as InstanceSet;
+  if (made !== 0) {
+    const freed = og.terrain.destroyInstances(world, made);
+    og.assert.always(freed.ok, "the ending journey's grove is freed", { reason: freed.ok ? "" : freed.reason });
+  }
+  const placed = placeGrove(world);
+  const set = og.terrain.createInstances(world, placed);
+  og.assert.always(set.ok, "a new journey's grove is made again", { reason: set.ok ? "" : set.reason });
+  if (!set.ok) return;
+  for (const h of holders) {
+    world.set(h, og.GroundCover, { instances: set.value });
+    world.set(h, og.Collider, { instances: set.value });
+  }
+  Object.assign(grove.value, { set: set.value, glades: kindledShrines(world), copies: placed.byteLength / STRIDE });
+}
+
+/** The grove's kinds: the children of island/grove that draw and collide its set. */
+function groveHolders(world: World): readonly Entity[] {
+  const grove = world.find("island/grove");
+  return grove === null ? [] : world.children(grove);
+}
+
+/** The kindled wayshrines, a bit each. */
+function kindledShrines(world: World): number {
+  let bits = 0;
+  for (let i = 0; i < 32; i++) {
+    const shrine = world.find(`shrine-${i}`);
+    if (shrine === null) break;
+    const state = world.get(shrine, Shrine);
+    if (state.ok && state.value.kindled) bits |= 1 << i;
+  }
+  return bits;
+}
+
+export function sceneryFacts(world: World) {
+  const grove = world.resource(Grove);
+  return { groveCopies: grove.ok ? grove.value.copies : 0 };
+}

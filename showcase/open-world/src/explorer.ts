@@ -1,0 +1,230 @@
+import { bool, defineComponent, defineSystem, Entity, f32, math, og, u32, type Vector3, type World } from "@origingame/engine";
+import { SEA_LEVEL } from "../lib/grotto.ts";
+import { groundAt } from "./island.ts";
+
+export const EXPLORER_TUNING = {
+  walkSpeed: 5.5,
+  sprintSpeed: 9.2,
+  glideSpeed: 10.5,
+  jumpSpeed: 8.6,
+  maxStamina: 100,
+  sprintDrain: 18,
+  glideDrain: 10,
+  staminaRegen: 26,
+  swimStroke: 2.4,
+  swimDrain: 6,
+} as const;
+
+/** The share of the explorer under water past which it swims. */
+const SWIM_DEPTH = 0.45;
+
+/** The explorer's stamina and stride, and whether it glides or swims (read by the HUD). */
+export const Explorer = defineComponent("Explorer", {
+  stamina: f32(EXPLORER_TUNING.maxStamina),
+  maxStamina: f32(EXPLORER_TUNING.maxStamina),
+  sprinting: bool(false),
+  gliding: bool(false),
+  swimming: bool(false),
+  heading: f32(0),
+  airTicks: u32(0),
+  wingEntity: Entity(),
+  clearance: f32(0),
+});
+
+function defineExplorerInputs(world: World): void {
+  og.input.defineAction(world, { name: "move", label: "Move", kind: "axis2", actionMap: "gameplay", bindings: [{ up: "KeyW", down: "KeyS", left: "KeyA", right: "KeyD" }, { control: "pad.leftXY" }] });
+  og.input.defineAction(world, { name: "look", label: "Look", kind: "axis2", actionMap: "gameplay", bindings: [{ control: "mouse.xy" }, { control: "pad.rightXY", scale: 12 }] });
+  og.input.defineAction(world, { name: "jump", label: "Jump / Glide", actionMap: "gameplay", bufferTicks: 8, bindings: [{ control: "Space" }, { control: "pad.a" }] });
+  og.input.defineAction(world, { name: "sprint", label: "Sprint", actionMap: "gameplay", bindings: [{ control: "ShiftLeft" }, { control: "pad.leftStick" }] });
+  og.input.defineAction(world, { name: "use", label: "Use", actionMap: "gameplay", bufferTicks: 4, bindings: [{ control: "KeyE" }, { control: "pad.b" }] });
+  og.input.defineAction(world, { name: "weather", label: "Weather", actionMap: "gameplay", bindings: [{ control: "KeyR" }, { control: "pad.x" }] });
+  og.input.defineAction(world, { name: "time", label: "Time", actionMap: "gameplay", bindings: [{ control: "KeyT" }, { control: "pad.y" }] });
+}
+
+/** Where the explorer starts: 10 m from the first wayshrine on dry ground, facing it. */
+export function explorerStart(world: World): { position: Vector3; heading: number } {
+  const first = world.find("shrine-0");
+  const at = first !== null ? world.get(first, og.Transform) : null;
+  const sx = at?.ok ? at.value.position.x : 0;
+  const sz = at?.ok ? at.value.position.z : -14;
+  const offsetZ = groundAt(world, sx, sz + 10) > SEA_LEVEL + 1.5 ? 10 : -10;
+  const z = sz + offsetZ;
+  const heading = offsetZ > 0 ? Math.PI : 0;
+  return { position: { x: sx, y: groundAt(world, sx, z) + 0.1, z }, heading };
+}
+
+/** The explorer, at its start. */
+export function startExplorer(world: World): void {
+  defineExplorerInputs(world);
+  const { position, heading } = explorerStart(world);
+  const spawned = world.spawn({ name: "explorer", position, quaternion: og.transform.fromHeading(heading) });
+  if (!spawned.ok) throw new Error(spawned.reason);
+  const explorer = spawned.value;
+
+  const body = og.load.gltf(world, "base/models/explorer");
+  if (body.ok) world.instantiate(body.value, { name: "explorer/body", parent: explorer });
+
+  // The glider's wing, folded to nothing on the ground and spread while gliding.
+  const wing = world.spawn({ name: "explorer/glider", parent: explorer, position: { x: 0, y: 1.95, z: 0 }, scale: { x: 0.001, y: 0.001, z: 0.001 } });
+  const glider = og.load.gltf(world, "base/models/glider");
+  if (wing.ok && glider.ok) world.instantiate(glider.value, { name: "explorer/glider-mesh", parent: wing.value, scale: { x: 2.6, y: 2.6, z: 2.6 } });
+
+  world.insert(explorer, Explorer, { wingEntity: wing.ok ? wing.value : (0 as Entity), heading });
+  world.insert(explorer, og.Collider, { shape: "capsule", radius: 0.34, height: 1.1, offset: { x: 0, y: 0.9, z: 0 }, layers: 2 });
+  world.insert(explorer, og.CharacterController, {
+    mass: 75,
+    jumpSpeed: EXPLORER_TUNING.jumpSpeed,
+    maxSlope: 50,
+    stepHeight: 0.45,
+    snapDistance: 0.4,
+    coyoteTime: 0.14,
+    waterSpeed: 0.55,
+  });
+  // In the sea it floats and swims: og.Buoyancy turns CharacterController.move.y into its stroke. The
+  // water's density is on og.Collider.density's scale: a 75 kg body in this capsule floats with its head out.
+  world.insert(explorer, og.Buoyancy, { waterDensity: 4, samples: 2, drag: 6 });
+  world.insert(explorer, og.CoverPusher, { radius: 0.6, height: 1.7, strength: 0.8 });
+  // The island's folk see the explorer (og.Perception of another team).
+  world.insert(explorer, og.Perceivable, { team: 1, eyeHeight: 1.4 });
+  // It uses what it faces and sees: a thing behind a solid collider (layer 1) is never focused.
+  world.insert(explorer, og.Interactor, { action: "use", range: 4, cone: 1.4, sight: true, sightMask: 1, rule: "centred", aimMode: "entity", eye: { x: 0, y: 1.4, z: 0 } });
+  world.insert(explorer, og.OrbitCamera, {
+    target: { x: 0, y: 1.6, z: 0 },
+    shoulderOffset: { x: 0.4, y: 0.2 },
+    distance: 5.5,
+    minDistance: 2.5,
+    maxDistance: 12,
+    azimuth: heading === 0 ? Math.PI : 0,
+    polar: 1.32,
+    minPolarAngle: 0.6,
+    maxPolarAngle: 1.75,
+    lookAction: "look",
+    rotateSpeed: 1,
+    smoothTime: 0.08,
+    collide: true,
+    radius: 0.3,
+    recoverTime: 0.25,
+    collisionMask: 1,
+  });
+  const cam = world.resource(og.Camera);
+  if (cam.ok) {
+    cam.value.fov = 58;
+    cam.value.near = 0.1;
+    cam.value.far = 600;
+  }
+}
+
+export const ExplorerTraversal = defineSystem(
+  "ExplorerTraversal",
+  {
+    queries: {
+      explorers: {
+        all: [Explorer, og.Transform, og.CharacterController, og.OrbitCamera, og.Buoyancy],
+        write: [Explorer, og.Transform, og.CharacterController],
+      },
+    },
+    access: { write: [og.Transform], resourcesWrite: [og.PointerLock] },
+    state: "session",
+    value: "playing",
+  },
+  (q, time, world) => {
+    const dt = time.scaledDt;
+    const lock = world.resource(og.PointerLock);
+    if (lock.ok && !lock.value.wanted && og.input.device(world) !== "touch") lock.value.wanted = true;
+
+    for (const arch of q.archetypes()) {
+      for (let i = 0; i < arch.count; i++) {
+        const entity = arch.entity(i);
+        const exRes = world.get(entity, Explorer);
+        const ccRes = world.get(entity, og.CharacterController);
+        const orbitRes = world.get(entity, og.OrbitCamera);
+        if (!exRes.ok || !ccRes.ok || !orbitRes.ok) continue;
+        const ex = { ...exRes.value };
+        const cc = ccRes.value;
+        const buoy = world.get(entity, og.Buoyancy);
+        const under = buoy.ok ? buoy.value.submerged : 0;
+
+        // The stick turned into the ground plane by the camera's azimuth.
+        const axis = og.input.actionVector(world, "move");
+        const sa = math.sin(orbitRes.value.azimuth);
+        const ca = math.cos(orbitRes.value.azimuth);
+        let wx = ca * axis.x - sa * axis.y;
+        let wz = -sa * axis.x - ca * axis.y;
+        const len = math.sqrt(wx * wx + wz * wz);
+        if (len > 1) {
+          wx /= len;
+          wz /= len;
+        }
+
+        const jumpPressed = og.input.consume(world, "jump");
+        const jumpHeld = og.input.isActionDown(world, "jump");
+        const sprintHeld = og.input.isActionDown(world, "sprint");
+
+        ex.swimming = under > SWIM_DEPTH;
+        if (cc.grounded || ex.swimming) {
+          ex.airTicks = 0;
+          ex.gliding = false;
+        } else {
+          ex.airTicks += 1;
+          if ((jumpPressed || (jumpHeld && ex.airTicks > 10 && cc.velocity.y < 1.5)) && ex.stamina > 6) ex.gliding = true;
+          if (!jumpHeld && ex.airTicks > 14 && ex.gliding && jumpPressed) ex.gliding = false;
+        }
+
+        if (ex.swimming) {
+          ex.sprinting = false;
+          ex.stamina = Math.max(0, ex.stamina - EXPLORER_TUNING.swimDrain * dt);
+          og.assert.reachable("the explorer swims", { under });
+        } else if (ex.gliding) {
+          ex.stamina = Math.max(0, ex.stamina - EXPLORER_TUNING.glideDrain * dt);
+          if (ex.stamina <= 0) ex.gliding = false;
+          ex.sprinting = false;
+        } else {
+          ex.sprinting = cc.grounded && sprintHeld && len > 0.1 && ex.stamina > 2;
+          ex.stamina = ex.sprinting
+            ? Math.max(0, ex.stamina - EXPLORER_TUNING.sprintDrain * dt)
+            : Math.min(ex.maxStamina, ex.stamina + EXPLORER_TUNING.staminaRegen * dt);
+        }
+
+        const speed = ex.gliding ? EXPLORER_TUNING.glideSpeed : ex.sprinting ? EXPLORER_TUNING.sprintSpeed : EXPLORER_TUNING.walkSpeed;
+        if (len > 0.1) ex.heading = math.atan2(wx, wz);
+
+        // The glider softens gravity and caps the fall.
+        world.set(entity, og.CharacterController, {
+          move: { x: wx * speed, y: ex.swimming && jumpHeld ? EXPLORER_TUNING.swimStroke : 0, z: wz * speed },
+          jump: cc.grounded && jumpPressed,
+          gravityScale: ex.gliding ? 0.18 : 1.0,
+          ...(ex.gliding && cc.velocity.y < -2.2 ? { velocityOp: "setY" as const, velocityArg: { x: 0, y: -2.2, z: 0 } } : {}),
+        });
+        world.set(entity, og.Transform, { quaternion: og.transform.fromHeading(ex.heading) });
+        // How high the glider rides over the ground, by a ray cast straight down onto the island's solid layer.
+        const at = world.get(entity, og.Transform);
+        const below = at.ok ? og.physics.castRay(world, { origin: at.value.position, direction: { x: 0, y: -1, z: 0 }, maxDistance: 200, filter: { mask: 1 } }) : null;
+        ex.clearance = below?.ok && below.value ? below.value.distance : 0;
+        if (ex.gliding) og.assert.sometimes(ex.clearance > 4, "the explorer glides high over the ground", { clearance: ex.clearance });
+        if (ex.wingEntity !== 0) {
+          const s = ex.gliding ? 1 : 0.001;
+          world.set(ex.wingEntity, og.Transform, { scale: { x: s, y: s, z: s } });
+        }
+        world.set(entity, Explorer, ex);
+      }
+    }
+  },
+);
+
+export function explorerFacts(world: World) {
+  const e = world.find("explorer");
+  const t = e !== null ? world.get(e, og.Transform) : null;
+  const cc = e !== null ? world.get(e, og.CharacterController) : null;
+  const ex = e !== null ? world.get(e, Explorer) : null;
+  const round = (v: number) => Math.round(v * 100) / 100;
+  return {
+    x: t?.ok ? round(t.value.position.x) : 0,
+    y: t?.ok ? round(t.value.position.y) : 0,
+    z: t?.ok ? round(t.value.position.z) : 0,
+    grounded: cc?.ok && cc.value.grounded ? 1 : 0,
+    gliding: ex?.ok && ex.value.gliding ? 1 : 0,
+    swimming: ex?.ok && ex.value.swimming ? 1 : 0,
+    clearance: ex?.ok ? Math.round(ex.value.clearance * 10) / 10 : 0,
+    stamina: ex?.ok ? Math.round(ex.value.stamina * 10) / 10 : 0,
+  };
+}

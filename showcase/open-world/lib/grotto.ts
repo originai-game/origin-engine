@@ -1,5 +1,4 @@
-import type { TerrainDesc, TerrainVolume, TerrainVolumeResult } from "@origingame/engine";
-import { procgen } from "@origingame/engine/generate";
+import type { TerrainDesc, TerrainEditOp, TerrainVolume, TerrainVolumeDesc } from "@origingame/engine";
 
 export const ISLAND_SIZE = 320;
 export const ISLAND_SAMPLES = 161;
@@ -40,15 +39,37 @@ export const ISLAND_DESC: TerrainDesc = {
         height: { min: 4, max: 38, fade: 6 },
         water: { min: 0, max: 300, fade: 120 },
       },
-      section: { parts: [{ width: 2.8, layer: 2 }] },
+      // A crowned carriageway, gravel verges falling to the ground the section grades under it, then a shoulder of that ground.
+      section: {
+        clearance: 0,
+        cutSlope: 1,
+        fillSlope: 1.5,
+        parts: [
+          { name: "carriageway", width: 2.5, top: { x: 0.07, y: 0.05 }, layer: 2 },
+          { name: "verge", width: 1.1, top: { x: 0.05, y: -0.05 }, layer: 2 },
+          { name: "shoulder", width: 0.9, top: { x: -0.05, y: -0.05 } },
+        ],
+      },
     },
-    { kind: "plots", seed: 7, radius: 42, minWidth: 8, maxWidth: 12, minDepth: 10, maxDepth: 15, setback: 4, gap: 3, slope: 16, level: true, layer: 2 },
+    // The plots keep their slope: the ground above each one's mean is cut down to it, and a house stands on a stone plinth over its cut.
+    { kind: "plots", seed: 7, radius: 46, minWidth: 11, maxWidth: 16, minDepth: 15, maxDepth: 22, setback: 6, gap: 3, slope: 16, level: false, layer: 2, foundation: 1 },
+    {
+      kind: "materials",
+      breakup: { wavelength: 24 },
+      rules: [
+        { layer: 0, bands: [{ input: "height", min: 3.5, max: 120, fade: 2 }, { input: "slope", max: 32, fade: 6, breakup: 4 }] },
+        { layer: 1, bands: [{ input: "slope", min: 32, max: 90, fade: 6, breakup: 4 }] },
+        { layer: 2, bands: [{ input: "height", min: -40, max: 4.2, fade: 1.5, breakup: 1 }] },
+      ],
+    },
   ],
 };
 
-/** Coastal sea-grotto carved into the southern ridge via Step::Volumes. */
-export const GROTTO_MOUTH = { x: -24, z: 36 };
-export const GROTTO_CHAMBER = { x: -16, y: 6, z: 22 };
+/** The sea-grotto: a tunnel from the south shore into a chamber under the downs, a blowhole down into it and a sea arch on the beach. */
+export const GROTTO_MOUTH = { x: -6, z: 116 };
+/** The chamber, at its floor. */
+export const GROTTO_CHAMBER = { x: -10, y: 2, z: 92 };
+export const GROTTO_BLOWHOLE = { x: -12, z: 94 };
 
 export const GROTTO_VOLUMES: TerrainVolume[] = [
   {
@@ -56,40 +77,67 @@ export const GROTTO_VOLUMES: TerrainVolume[] = [
     spline: true,
     blend: 1.5,
     points: [
-      { x: -26, y: 5.5, z: 42 },
-      { x: -22, y: 6.0, z: 32 },
-      { x: -16, y: 6.5, z: 22 },
+      { x: -6, y: 5, z: 122 },
+      { x: -6, y: 5.2, z: 108 },
+      { x: -8, y: 5.6, z: 98 },
+      { x: -10, y: 6.2, z: 92 },
     ],
-    radius: [3.2, 3.6, 5.2],
+    radius: [3, 3.2, 3.6, 5.2],
   },
+  // Pockets in the chamber's walls and roof, where world-space noise is high.
+  {
+    kind: "cave",
+    blend: 1,
+    threshold: 0.15,
+    noise: { seed: 5, kind: "perlin", octaves: 3, frequency: 0.12 },
+    min: { x: -18, y: 4, z: 84 },
+    max: { x: -2, y: 11, z: 100 },
+  },
+  // The blowhole: a shaft from the downs into the chamber.
+  {
+    kind: "tunnel",
+    blend: 1,
+    points: [
+      { x: GROTTO_BLOWHOLE.x, y: 24, z: GROTTO_BLOWHOLE.z },
+      { x: GROTTO_BLOWHOLE.x, y: 8, z: GROTTO_BLOWHOLE.z },
+    ],
+    radius: [2.2, 2],
+  },
+  // A sea arch standing on the beach east of the mouth.
   {
     kind: "arch",
     blend: 1.2,
-    height: 6.5,
-    radius: [1.5],
+    height: 7,
+    radius: [1.6],
     points: [
-      { x: 32, y: 6, z: 18 },
-      { x: 32, y: 6, z: 30 },
+      { x: 9, y: 3, z: 120 },
+      { x: 21, y: 1, z: 120 },
     ],
   },
 ];
 
-export function generateIslandHeights(): Float32Array {
-  const res = procgen.heightmap(ISLAND_DESC);
-  if (!res.ok) throw new Error(res.reason);
-  return res.value.heights;
+/** The arch's middle, for the views. */
+export const GROTTO_ARCH = { x: 15, z: 120 };
+
+/** What og.procgen.terrainVolume carves into the island's heights: the cook and the game carve the same. */
+export function grottoCarving(heights: Float32Array): TerrainVolumeDesc {
+  return { size: { x: ISLAND_SIZE, y: ISLAND_SIZE }, columns: ISLAND_SAMPLES, rows: ISLAND_SAMPLES, heights, volumes: GROTTO_VOLUMES, subdivide: 2, step: 0.75 };
 }
 
-export function carveGrotto(heights: Float32Array = generateIslandHeights()): TerrainVolumeResult {
-  const res = procgen.terrainVolume({
-    size: { x: ISLAND_SIZE, y: ISLAND_SIZE },
-    columns: ISLAND_SAMPLES,
-    rows: ISLAND_SAMPLES,
-    heights,
-    volumes: GROTTO_VOLUMES,
-    subdivide: 2,
-    step: 0.75,
-  });
-  if (!res.ok) throw new Error(res.reason);
-  return res.value;
+/** The island's cells the carving cuts out, each as a hole edit (a square a hair inside its cell), for the cooked terrain. */
+export function holeEdits(holes: Uint8Array): TerrainEditOp[] {
+  const cell = ISLAND_SIZE / (ISLAND_SAMPLES - 1);
+  const half = ISLAND_SIZE / 2;
+  const edits: TerrainEditOp[] = [];
+  for (let r = 0; r < ISLAND_SAMPLES - 1; r++) {
+    for (let c = 0; c < ISLAND_SAMPLES - 1; c++) {
+      if (holes[r * (ISLAND_SAMPLES - 1) + c] === 0) continue;
+      const x0 = c * cell - half + 0.05;
+      const z0 = r * cell - half + 0.05;
+      const x1 = x0 + cell - 0.1;
+      const z1 = z0 + cell - 0.1;
+      edits.push({ kind: "hole", area: { kind: "polygon", points: [{ x: x0, y: z0 }, { x: x1, y: z0 }, { x: x1, y: z1 }, { x: x0, y: z1 }] } });
+    }
+  }
+  return edits;
 }

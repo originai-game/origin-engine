@@ -1,60 +1,53 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
-
-interface GetDump<T> {
-  value: T;
-}
-
-interface ExpeditionDump {
-  semanticsQueried: boolean;
-  nearestSiteName: string;
-  discoveredCount: number;
-  weatherKind: string;
-}
+import { budget, ISLAND_PASSES } from "./budget.ts";
+import { reasonOf, type DrawnDump } from "./drawn.ts";
 
 interface UiDump {
-  elements: { name?: string; text?: string; role?: string }[];
+  elements: { text?: string }[];
 }
 
-describe("Vaelen Reach open micro-world", () => {
-  test("queries terrain semantics deterministically, discovers a shrine, glides, and cycles weather", async () => {
+describe("crossing the island", () => {
+  test("sprints to the hearth, glides on the chase camera, and steps the weather into the sea gale", async () => {
     const run = await runPlaytest({
       runs: 2,
-      invariants: ["entity:explorer:og.Transform.position.y>-15"],
+      invariants: ["entity:explorer:og.Transform.position.y>-15", "state:stamina>=0", "state:stamina<=100"],
+      require: ["a wayshrine is discovered", "lightning strikes the island"],
+      budget: budget(ISLAND_PASSES),
       commands: [
         "0.05:show:playing",
-        "0.3:expect:state:semanticsQueried==1",
         "0.3:expect:state:grounded==1",
-        "0.3:get:Expedition:start.json",
-        // Sprint forward toward the first beacon shrine.
+        "0.3:expect:state:liveShot==orbit",
         "0.35:key_down:ShiftLeft",
         "0.35:key_down:KeyW",
         "2.0:key_up:KeyW",
         "2.0:key_up:ShiftLeft",
-        "2.1:get:Expedition:discovered.json",
-        // Cycle weather cleanly via KeyR.
-        "2.2:key_down:KeyR",
-        "2.25:key_up:KeyR",
-        "2.4:expect:state:weatherKind==cloudy",
-        // Jump and hold Space past apex to deploy glider in air.
-        "2.5:key_down:Space",
-        "3.25:expect:state:gliding==1",
-        "3.35:key_up:Space",
-        "3.45:dump_ui:hud.json",
-        "3.55:quit",
+        "2.1:expect:state:discoveredCount==1",
+        // Jump and hold Space past the apex: the glider opens and the brain cuts to the chase camera.
+        "2.2:key_down:Space",
+        "2.95:expect:state:gliding==1",
+        "3.0:expect:state:liveShot==glide",
+        "3.0:screenshot:glide.png",
+        "3.0:dump_drawn:glide-drawn.json",
+        "3.05:key_up:Space",
+        "3.15:dump_ui:hud.json",
+        // R steps fair, cloudy, rain, fog, storm, then the island's own gale.
+        ...[3.3, 3.4, 3.5, 3.6, 3.7].flatMap((t) => [`${t}:key_down:KeyR`, `${t + 0.04}:key_up:KeyR`]),
+        "3.8:expect:state:weatherKind==gale",
+        "3.8:expect:state:galeDrawn==1",
+        "6.0:expect:state:strikes>=1",
+        "6.1:quit",
       ].join(";"),
     });
 
-    const start = run.json<GetDump<ExpeditionDump>>("start.json").value;
-    const discovered = run.json<GetDump<ExpeditionDump>>("discovered.json").value;
     const ui = run.json<UiDump>("hud.json");
-
     expect(run.quit).toBe(true);
-    expect(run.hashes[0], "open-world simulation is deterministic across replays").toBe(run.hashes[1]);
-    expect(start.semanticsQueried, "og.terrain.sites/roads semantics queried cleanly").toBe(true);
-    expect(start.nearestSiteName.length, "nearest landmark resolved").toBeGreaterThan(0);
-    expect(discovered.discoveredCount, "traversing toward beacon discovers a shrine").toBeGreaterThanOrEqual(1);
-    expect(ui.elements.some((e) => (e.text ?? "").includes("Stamina")), "reactive HUD renders stamina label").toBe(true);
-    expect(ui.elements.some((e) => (e.text ?? "").includes("1 / 3")), "reactive HUD reflects discovered shrine count").toBe(true);
+    expect(run.hashes[0], "crossing the island replays to the same world").toBe(run.hashes[1]);
+    expect(ui.elements.some((e) => (e.text ?? "").includes("Gliding")), "the HUD marks the glide").toBe(true);
+    expect(ui.elements.some((e) => (e.text ?? "").includes("1 / 3")), "the HUD counts the found shrine").toBe(true);
+    run.frame("glide.png", () => {
+      // Gliding over the island: the island is drawn below.
+      expect(reasonOf(run.json<DrawnDump>("glide-drawn.json"), "island"), "the island is drawn under the glider").toBe("drawn");
+    });
   });
 });

@@ -1,9 +1,14 @@
-import { og } from "@origingame/engine";
+import { og, type World } from "@origingame/engine";
 import { For, Icon, Image, Path, Show, Text, View, t, useRead, useRecord, useResource } from "@origingame/engine/ui";
 import { InputGlyph, Progress, SafeFrame } from "@origingame/engine/ui/controls";
 import { ISLAND_SIZE } from "../lib/grotto.ts";
-import { EXPLORER_TUNING, Expedition, Explorer } from "./state.ts";
-import { shrinePositions } from "./world.ts";
+import { EXPLORER_TUNING, Explorer } from "./explorer.ts";
+import { Chart } from "./chart.ts";
+import { Grotto } from "./grotto.ts";
+import { furnishingStage } from "./village.ts";
+import { Satchel } from "./relics.ts";
+import { Expedition, Shrine, shrinePositions } from "./shrines.ts";
+import { Skies } from "./weather.ts";
 
 const CARDINALS: ReadonlyArray<{ label: string; rad: number; major: boolean }> = [
   { label: "N", rad: 0, major: true },
@@ -32,16 +37,35 @@ function formatClock(hour: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
+/** What the explorer is about to use: its prompt's label and the ticks use must be held on it (0: a press). */
+function focusPrompt(world: World): { label: string; hold: number } | null {
+  const explorer = world.find("explorer");
+  const me = explorer === null ? null : world.get(explorer, og.Interactor);
+  if (!me?.ok || me.value.focus === 0) return null;
+  const target = world.get(me.value.focus, og.Interactable);
+  const hold = target.ok ? target.value.holdTicks : 0;
+  const label = world.get(me.value.focus, Shrine).ok ? "world.kindle" : me.value.focus === world.find("barrow") ? "world.dig" : hold > 0 ? "world.hold" : "world.hint.use";
+  return { label, hold };
+}
+
 /**
  * 0-FFI reactive exploration HUD:
  * - Coastal sea-glass compass ribbon with horizontal edge-fade mask, separated caret, and nearest shrine distance.
- * - Circular beveled glass minimap with rotating explorer heading vector, quest tracker, and stamina gauge.
+ * - Circular beveled glass minimap with rotating explorer heading vector, quest tracker, satchel, and stamina gauge.
+ * - A prompt for what the explorer faces (kindling a ready wayshrine, forcing a door, pulling a lever), with its hold progress.
  */
 export function ExploreHud() {
   const explorer = useRecord("explorer", Explorer);
   const transform = useRecord("explorer", og.Transform);
   const expedition = useResource(Expedition);
+  const grotto = useResource(Grotto);
+  const skies = useResource(Skies);
+  const satchel = useResource(Satchel);
+  const chart = useResource(Chart);
+  const interactor = useRecord("explorer", og.Interactor);
   const shrines = useRead(shrinePositions);
+  const prompt = useRead(focusPrompt);
+  const furnishing = useRead(furnishingStage);
 
   const headingRad = () => {
     const h = explorer()?.heading ?? 0;
@@ -64,7 +88,7 @@ export function ExploreHud() {
     const h = headingRad();
     const px = transform()?.position.x ?? 0;
     const pz = transform()?.position.z ?? 0;
-    const out: Array<{ id: string; pct: number; discovered: boolean; dist: number }> = [];
+    const out: Array<{ id: string; pct: number; discovered: boolean; kindled: boolean; dist: number }> = [];
     for (const s of shrines() ?? []) {
       const dx = s.x - px;
       const dz = s.z - pz;
@@ -72,7 +96,7 @@ export function ExploreHud() {
       const bearing = ((Math.atan2(dx, -dz) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
       const delta = wrapDelta(bearing - h);
       const pct = Math.max(8, Math.min(92, 50 + (delta / (Math.PI * 0.52)) * 46));
-      out.push({ id: s.id, pct, discovered: s.discovered, dist });
+      out.push({ id: s.id, pct, discovered: s.discovered, kindled: s.kindled, dist });
     }
     return out;
   };
@@ -92,8 +116,10 @@ export function ExploreHud() {
 
   const discoveredCount = () => expedition()?.discoveredCount ?? 0;
   const totalShrines = () => expedition()?.totalShrines ?? 3;
-  const grottoDone = () => expedition()?.grottoDiscovered ?? false;
-  const weatherLabel = () => t(`world.weather.${expedition()?.weatherKind ?? "fair"}`);
+  const kindledCount = () => expedition()?.kindledCount ?? 0;
+  const grottoDone = () => grotto()?.discovered ?? false;
+  const holdPct = () => Math.min(100, ((interactor()?.progress ?? 0) / Math.max(1, prompt()?.hold ?? 1)) * 100);
+  const weatherLabel = () => t(`world.weather.${skies()?.weatherKind ?? "fair"}`);
 
   return (
     <SafeFrame class="pointer-events-none">
@@ -131,7 +157,7 @@ export function ExploreHud() {
                 >
                   <View
                     class={`w-2 h-2 rotate-45 border border-black/50 ${
-                      s().discovered ? "bg-emerald-400" : "bg-amber-300"
+                      s().kindled ? "bg-orange-400" : s().discovered ? "bg-emerald-400" : "bg-amber-300"
                     }`}
                   />
                 </View>
@@ -177,6 +203,18 @@ export function ExploreHud() {
           </View>
           <View class="flex-row items-center gap-x-2">
             <Show
+              when={kindledCount() >= totalShrines()}
+              fallback={<View class="w-2 h-2 rotate-45 bg-amber-300/60 flex-none" />}
+            >
+              <Icon name="check" class="size-3.5 text-emerald-400 flex-none" />
+            </Show>
+            <Text class="flex-1 min-w-0 font-sans text-xs text-sky-100/90 text-start">
+              {t("world.obj.kindle")}
+            </Text>
+            <Text class="font-mono text-[10px] text-cyan-200 tabular-nums">{`${kindledCount()}/${totalShrines()}`}</Text>
+          </View>
+          <View class="flex-row items-center gap-x-2">
+            <Show
               when={grottoDone()}
               fallback={<View class="w-2 h-2 rotate-45 border border-cyan-300/60 bg-cyan-400/20 flex-none" />}
             >
@@ -187,7 +225,39 @@ export function ExploreHud() {
             </Text>
           </View>
         </View>
+        <View class="flex-row items-center justify-between gap-x-2 pt-1 border-t border-white/10">
+          <Text class="font-sans text-[10px] tracking-wider uppercase text-sky-200/80">{t("world.satchel")}</Text>
+          <Text class="font-mono text-[10px] text-cyan-200 tabular-nums">{`${satchel()?.relics ?? 0} · ${satchel()?.shards ?? 0}`}</Text>
+        </View>
       </View>
+
+      {/* Centre: the island chart, drawn from above by its og.CameraView, while it is open */}
+      <Show when={chart()?.open}>
+        <View class="absolute inset-0 items-center justify-center">
+          <View class="w-[62vh] h-[62vh] rounded-xl overflow-hidden border-2 border-white/30 bg-[#08131b] shadow-float">
+            <Image src={chart()?.texture ?? 0} class="w-full h-full object-cover" />
+          </View>
+        </View>
+      </Show>
+
+      {/* Top-center: the village's furnishings' loading stage while they stream in */}
+      <Show when={furnishing()}>
+        <View class="absolute top-4 left-1/2 -translate-x-1/2 rounded bg-black/50 px-3 py-1">
+          <Text class="font-sans text-xs uppercase tracking-wider text-amber-100">{t("world.furnishing")}</Text>
+        </View>
+      </Show>
+      {/* Bottom-center: the prompt for what the explorer faces, with a hold's progress */}
+      <Show when={prompt() !== null}>
+        <View class="absolute bottom-24 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 w-pane-xs flex-col items-center gap-y-1.5 px-3 py-2 rounded-lg backdrop-blur-md bg-[#08141e]/78 border border-amber-300/50 shadow-panel">
+          <View class="flex-row items-center gap-x-2">
+            <InputGlyph action="use" size="sm" />
+            <Text class="font-sans text-xs font-semibold uppercase tracking-wider text-amber-100">{t(prompt()?.label ?? "world.hint.use")}</Text>
+          </View>
+          <Show when={(prompt()?.hold ?? 0) > 0}>
+            <Progress value={holdPct()} size="sm" label={t(prompt()?.label ?? "world.hint.use")} class="w-full h-1.5 bg-black/55" fillClass="bg-amber-300" />
+          </Show>
+        </View>
+      </Show>
 
       {/* Top-end: Circular Beveled Glass Minimap + Weather/Time Pill */}
       <View class="absolute top-5 end-6 flex-col items-center gap-y-2">
@@ -200,7 +270,7 @@ export function ExploreHud() {
               {(s) => (
                 <View
                   class={`absolute w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-black/75 ${
-                    s().discovered ? "bg-emerald-400" : "bg-amber-300"
+                    s().kindled ? "bg-orange-400" : s().discovered ? "bg-emerald-400" : "bg-amber-300"
                   }`}
                   style={{ left: `${toMapPct(s().x)}%`, top: `${toMapPct(s().z)}%` }}
                 />
@@ -231,7 +301,7 @@ export function ExploreHud() {
           </Text>
           <View class="w-1 h-1 rounded-full bg-white/35" />
           <Text class="font-mono text-xs font-semibold text-sky-50 tabular-nums text-trim">
-            {formatClock(expedition()?.hour ?? 10.5)}
+            {formatClock(skies()?.hour ?? 10.5)}
           </Text>
         </View>
       </View>
@@ -273,6 +343,8 @@ export function ExploreHud() {
         {[
           { action: "sprint", label: t("world.hint.sprint") },
           { action: "jump", label: t("world.hint.jump") },
+          { action: "use", label: t("world.hint.use") },
+          { action: "chart", label: t("world.hint.chart") },
           { action: "weather", label: t("world.hint.weather") },
           { action: "time", label: t("world.hint.time") },
         ].map((h) => (
