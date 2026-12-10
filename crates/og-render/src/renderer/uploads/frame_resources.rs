@@ -242,7 +242,9 @@ impl Renderer {
                 self.lights.environment = None;
             }
         }
-        if self.info.caps.contains(crate::Caps::COMPUTE) {
+        if self.info.caps.contains(crate::Caps::COMPUTE)
+            && matches!(scene.lighting.background(), Background::Procedural)
+        {
             let viewer_y = scene.frame.camera.position.y + scene.frame.origin.y;
             if self
                 .sky

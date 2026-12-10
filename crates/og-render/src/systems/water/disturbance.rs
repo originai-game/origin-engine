@@ -157,10 +157,10 @@ impl Disturbance {
             return None;
         }
         let side = frame.side.clamp(64, 256).next_power_of_two();
-        let (index, body, wakes) = stirred(frame.bodies, held)?;
-        if self.grid.as_ref().is_none_or(|g| g.side != side) {
+        if !frame.bodies.is_empty() && self.grid.as_ref().is_none_or(|g| g.side != side) {
             self.grid = Some(Grid::new(device, side));
         }
+        let (index, body, wakes) = stirred(frame.bodies, held)?;
         let grid = self.grid.as_mut().expect("made above");
         if held.is_some_and(|h| h != index) {
             grid.rest();
@@ -316,12 +316,7 @@ struct Pending {
 /// between its passes, what the surfaces read, and where it lies.
 struct Grid {
     side: u32,
-    press: wgpu::ComputePipeline,
-    rows: wgpu::ComputePipeline,
-    columns: wgpu::ComputePipeline,
-    unrows: wgpu::ComputePipeline,
-    compose: wgpu::ComputePipeline,
-    calm: wgpu::ComputePipeline,
+    pipelines: crate::deferred::Deferred<[wgpu::ComputePipeline; 6]>,
     /// `groups[0]` reads state A and writes B, `groups[1]` the other way.
     groups: [wgpu::BindGroup; 2],
     view: wgpu::TextureView,
@@ -389,30 +384,37 @@ fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 impl Grid {
     fn new(device: &wgpu::Device, side: u32) -> Grid {
         let layout = layout(device);
-        let module = crate::gpu::shader_module(
-            device,
-            wgpu::ShaderModuleDescriptor {
-                label: Some("water disturbance"),
-                source: wgpu::ShaderSource::Wgsl(source(side).into()),
-            },
-        );
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("water disturbance"),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = |entry| {
-            crate::traffic::create_compute_pipeline(
-                device,
-                &wgpu::ComputePipelineDescriptor {
-                    label: Some("water disturbance"),
-                    layout: Some(&pl),
-                    module: &module,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    cache: crate::pipeline_cache::of(device).as_ref(),
-                },
-            )
+        let pipelines = {
+            let device = device.clone();
+            let p = crate::deferred::Deferred::anywhere(move || {
+                let module = crate::gpu::shader_module(
+                    &device,
+                    wgpu::ShaderModuleDescriptor {
+                        label: Some("water disturbance"),
+                        source: wgpu::ShaderSource::Wgsl(source(side).into()),
+                    },
+                );
+                ["press", "rows", "columns", "unrows", "compose", "calm"].map(|entry| {
+                    crate::traffic::create_compute_pipeline(
+                        &device,
+                        &wgpu::ComputePipelineDescriptor {
+                            label: Some("water disturbance"),
+                            layout: Some(&pl),
+                            module: &module,
+                            entry_point: Some(entry),
+                            compilation_options: Default::default(),
+                            cache: crate::pipeline_cache::of(&device).as_ref(),
+                        },
+                    )
+                })
+            });
+            p.start_at(crate::deferred::Priority::Background);
+            p
         };
         let texture = |format| {
             device.create_texture(&wgpu::TextureDescriptor {
@@ -500,12 +502,7 @@ impl Grid {
         };
         Grid {
             side,
-            press: pipeline("press"),
-            rows: pipeline("rows"),
-            columns: pipeline("columns"),
-            unrows: pipeline("unrows"),
-            compose: pipeline("compose"),
-            calm: pipeline("calm"),
+            pipelines,
             groups: [group(0), group(1)],
             view,
             uniform,
@@ -638,8 +635,9 @@ impl Grid {
             label: Some("water disturbance"),
             timestamp_writes: None,
         });
+        let [press, rows, columns, unrows, compose_p, calm] = self.pipelines.wait();
         if planned.calm {
-            pass.set_pipeline(&self.calm);
+            pass.set_pipeline(calm);
             for group in &self.groups {
                 pass.set_bind_group(0, group, &[compose]);
                 pass.dispatch_workgroups(groups, groups, 1);
@@ -648,18 +646,18 @@ impl Grid {
         for k in 0..planned.steps {
             let slot = (k as u64 * SLOT) as u32;
             pass.set_bind_group(0, &self.groups[0], &[slot]);
-            pass.set_pipeline(&self.press);
+            pass.set_pipeline(press);
             pass.dispatch_workgroups(groups, groups, 1);
             pass.set_bind_group(0, &self.groups[1], &[slot]);
-            pass.set_pipeline(&self.rows);
+            pass.set_pipeline(rows);
             pass.dispatch_workgroups(self.side, 1, 1);
-            pass.set_pipeline(&self.columns);
+            pass.set_pipeline(columns);
             pass.dispatch_workgroups(self.side, 1, 1);
-            pass.set_pipeline(&self.unrows);
+            pass.set_pipeline(unrows);
             pass.dispatch_workgroups(self.side, 1, 1);
         }
         pass.set_bind_group(0, &self.groups[0], &[compose]);
-        pass.set_pipeline(&self.compose);
+        pass.set_pipeline(compose_p);
         pass.dispatch_workgroups(groups, groups, 1);
     }
 }

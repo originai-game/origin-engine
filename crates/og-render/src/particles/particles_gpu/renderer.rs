@@ -654,21 +654,29 @@ impl ParticleRenderer {
         samples: u32,
         shaders: &[crate::MaterialShader],
     ) {
+        let mut any_non_sprite = false;
         let mut any_half = false;
         for s in frame.systems.iter().filter(|s| s.kind != DrawKind::Sprite) {
+            any_non_sprite = true;
             let key = (s.fx.blend(), samples, s.kind, s.look);
             if !self.draw.contains_key(&key) {
                 self.make_draw(device, key, shaders);
             }
             if s.half_res {
                 any_half = true;
-                if self.half_draw.is_none() {
-                    self.make_half_draw(device);
-                }
             }
         }
-        if any_half {
-            self.half_res.start();
+        if any_non_sprite {
+            if self.half_draw.is_none() {
+                self.make_half_draw(device);
+            }
+            if any_half {
+                self.half_res.start();
+            } else {
+                self.half_res.start_background();
+            }
+            self.compact_pipeline
+                .start_at(crate::deferred::Priority::Background);
         }
         self.effect_meshes.ensure_pipelines(
             device,

@@ -393,13 +393,13 @@ impl Renderer {
         stats.draw_calls += main_list.ranges.len() as u32;
         // The clustered batches (meshlet_gpu.rs), each one draw of its
         // visible clusters.
-        part!("main: meshlets");
         if let Some(m) = self
             .visibility
             .meshlet
             .as_ref()
             .filter(|m| !m.frame.is_empty())
         {
+            part!("main: meshlets");
             stats.draw_calls += bundled!("main: meshlets", |d| {
                 let n = m.draw(d, batches, 0, false, self.frame_features, |b| {
                     &self.cache.materials[b.material].bind_group
@@ -410,19 +410,21 @@ impl Renderer {
                 })
             });
         }
-        part!("main: skinned");
-        stats.draw_calls += bundled!("main: skinned", |d| ctx.draw_skinned(
-            d,
-            skinned_visible,
-            false,
-            1,
-            3,
-            lit_skinned,
-            physical_fx,
-            main_list.indirect,
-        ));
-        part!("main: terrain");
+        if !skinned_visible.is_empty() {
+            part!("main: skinned");
+            stats.draw_calls += bundled!("main: skinned", |d| ctx.draw_skinned(
+                d,
+                skinned_visible,
+                false,
+                1,
+                3,
+                lit_skinned,
+                physical_fx,
+                main_list.indirect,
+            ));
+        }
         if let Some(indices) = terrain_indices {
+            part!("main: terrain");
             let (n, tris) = bundled!("main: terrain", |d| {
                 d.set_bind_group(3, self.world.terrain_fx.group(true), &[]);
                 terrain::draw_levels(
@@ -438,7 +440,6 @@ impl Renderer {
             stats.terrain_triangles += tris;
             stats.triangles += tris;
         }
-        part!("main: scatter");
         // The cards take the surface the prepass found (scatter draw.rs).
         let has_scatter_cards = !scatter_batches.scatters.is_empty()
             || !scatter_batches.impostors.is_empty()
@@ -452,7 +453,8 @@ impl Renderer {
                     .get()
                     .and_then(|x| x.card_depth_group(&self.device, v))
             });
-        if let Some(x) = self.world.scatter.get() {
+        if has_scatter_cards && let Some(x) = self.world.scatter.get() {
+            part!("main: scatter");
             let (n, copies) = bundled!("main: scatter", |d| x.draw(
                 d,
                 scatter::ScatterPass::Lit,
@@ -470,8 +472,10 @@ impl Renderer {
             stats.scatter_draws += n;
             stats.scatter_copies += copies;
         }
-        part!("main: grass");
-        if let Some(x) = self.world.grass.get() {
+        if !scene.world.grass.is_empty()
+            && let Some(x) = self.world.grass.get()
+        {
+            part!("main: grass");
             stats.draw_calls += bundled!("main: grass", |d| x.draw(
                 d,
                 blades::GrassPass::Lit,

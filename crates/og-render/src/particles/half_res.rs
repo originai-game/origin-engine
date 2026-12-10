@@ -190,6 +190,14 @@ impl HalfResFx {
         crate::deferred::Start::start(&self.reactive);
     }
 
+    pub(crate) fn start_background(&self) {
+        let bg = crate::deferred::Priority::Background;
+        self.downsample.start_at(bg);
+        self.upsample.start_at(bg);
+        self.upsample_marked.start_at(bg);
+        self.reactive.start_at(bg);
+    }
+
     pub(crate) fn set_samples(&self, samples: u32) {
         self.upsample.set_samples(samples);
     }
