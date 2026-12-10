@@ -1,0 +1,34 @@
+{
+  "files": [
+    {
+      "path": "assets/anims/soldier-clips.glb",
+      "sha256": "3d3933de1b7cd9ec356ea2155c620c2e6a1dcd9068f294bd62c52b30181f6a56",
+      "size": 4792732,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/audio/outpost-ambient.mp3",
+      "sha256": "8a4248205cb46a3d57621d3d2ecc674e76ce420b09c6bb4c01c6ff4586d7a3f5",
+      "size": 481004,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/InstrumentSans-Regular.ttf",
+      "sha256": "a22cb26e48fd79bcb01bf2fc92d36785474dce36d9c544ab0a8868c2657c4a87",
+      "size": 68028,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/fonts/PTMono-Regular.ttf",
+      "sha256": "db7134f3be63a56f9648aa775cc8980dfd2a28d4eed38cfbf46b118b098eb270",
+      "size": 157120,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/commando.glb",
+      "sha256": "a4f815983fd78365a499d1e8b4c6bed8e91ca34f325302aa4e6c72b7e109a15c",
+      "size": 2577280,
+      "visibility": "public"
+    }
+  ]
+}
