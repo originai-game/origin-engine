@@ -25,10 +25,11 @@ describe("effects", () => {
         "1.10:expect:state:draughts==1",
         "2.20:expect:state:healed==0",
         "2.20:expect:state:heroHp==100",
-        "2.28:screenshot:healed.png",
-        "2.28:dump_drawn:healed.json",
         "2.30:expect:state:healed==1",
         "2.30:expect:state:heroHp==145",
+        // The revenant's roar holds the camera on its close-up until 2.3 s and blends back over 0.6 s: the frame is taken once the play shot is back.
+        "3.00:screenshot:healed.png",
+        "3.00:dump_drawn:healed.json",
         "3.30:expect:state:healed==1",
         "3.35:quit",
       ]),
