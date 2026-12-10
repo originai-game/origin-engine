@@ -609,10 +609,10 @@ impl StateBlock for AnimState {
                 .collect();
             entities.push(
                 Record::new(e, "pose")
-                    .field("skeleton", Field::of(&s.skeleton))
+                    .field("skeleton", Field::Handle(s.skeleton))
                     .field("skin", Field::of(&s.skin))
                     .field("mesh", Field::of(&s.mesh))
-                    .field("graph", Field::of(&s.graph.asset))
+                    .field("graph", Field::Handle(s.graph.asset))
                     .field("pose", Field::of(&pose))
                     .field("weights", Field::of(&&s.weights[..]))
                     .field("visible", Field::of(&s.visible))

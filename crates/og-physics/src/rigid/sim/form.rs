@@ -151,6 +151,26 @@ fn members_but(r: Record, value: &impl Serialize, skip: &str) -> Record {
     r
 }
 
+/// `collider`'s non-handle fields as JSON, with `mesh` and `instances` zeroed
+/// so they are compared as `Field::Handle` instead of raw bits.
+fn collider_without_handles(c: &Collider) -> Collider {
+    Collider {
+        mesh: 0,
+        instances: 0,
+        ..*c
+    }
+}
+
+fn push_collider_fields(rec: Record, prefix: &str, c: Option<&Collider>) -> Record {
+    match c {
+        Some(c) => rec
+            .field(prefix, Field::of(&Some(collider_without_handles(c))))
+            .field(&format!("{prefix}.mesh"), Field::Handle(c.mesh))
+            .field(&format!("{prefix}.instances"), Field::Handle(c.instances)),
+        None => rec.field(prefix, Field::of(&Option::<Collider>::None)),
+    }
+}
+
 impl Sim {
     /// The simulation by entity ([`og_core::block_form`]): every body,
     /// collider, joint, vehicle, ragdoll, rope, cloth, fluid, soft volume,
@@ -169,8 +189,8 @@ impl Sim {
         let r = &mut out.entities;
         for (&e, t) in self.bodies.iter() {
             let mut rec = body_record(e, "body", Field::of(&()), t.handle, w, t.position)
-                .field("last.body", Field::of(&t.body))
-                .field("last.collider", Field::of(&t.collider))
+                .field("last.body", Field::of(&t.body));
+            rec = push_collider_fields(rec, "last.collider", t.collider.as_ref())
                 .field("last.scale", Field::of(&t.scale))
                 .field("last.position", Field::of(&t.position))
                 .field("last.quaternion", Field::of(&t.quaternion))
@@ -198,15 +218,25 @@ impl Sim {
                 for (rec, c) in r[first..].iter_mut().skip(skip).zip(children) {
                     rec.fields.push((
                         "last".to_owned(),
-                        Field::of(&(c.position, c.quaternion, c.scale, c.collider)),
+                        Field::of(&(
+                            c.position,
+                            c.quaternion,
+                            c.scale,
+                            collider_without_handles(&c.collider),
+                        )),
+                    ));
+                    rec.fields
+                        .push(("last.mesh".to_owned(), Field::Handle(c.collider.mesh)));
+                    rec.fields.push((
+                        "last.instances".to_owned(),
+                        Field::Handle(c.collider.instances),
                     ));
                 }
             }
         }
         for (&e, t) in self.statics.iter() {
             r.push(
-                Record::new(e, "static")
-                    .field("last.collider", Field::of(&t.collider))
+                push_collider_fields(Record::new(e, "static"), "last.collider", Some(&t.collider))
                     .field("last.scale", Field::of(&t.scale))
                     .field("last.position", Field::of(&t.position))
                     .field("last.quaternion", Field::of(&t.quaternion)),

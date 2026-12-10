@@ -369,18 +369,35 @@ impl Snapshot {
         }
     }
 
-    /// og.Time.elapsed, the clock a world time (unit `time`) is on; `None`
-    /// without og.Time.
+    /// og.Time's elapsed seconds, the clock a world time (unit `time`) is on;
+    /// computed as `tick / rate` when `og.Time` stores `tick` and `rate`
+    /// without an explicit `elapsed` field. `None` without `og.Time`.
     pub fn elapsed(&self) -> Option<f64> {
         let t = self.types.iter().position(|t| t.name == "og.Time")?;
         let (_, bytes) = self.resources.iter().find(|(r, _)| *r == t)?;
         let ty = &self.types[t];
-        let i = ty.schema.fields.iter().position(|f| f.name == "elapsed")?;
-        let b = bytes.get(ty.layout.range(i))?;
-        match ty.schema.fields[i].ty {
-            FieldType::F64 => Some(f64::from_le_bytes(b.try_into().ok()?)),
-            FieldType::F32 => Some(f64::from(f32::from_le_bytes(b.try_into().ok()?))),
-            _ => None,
+        if let Some(i) = ty.schema.fields.iter().position(|f| f.name == "elapsed") {
+            let b = bytes.get(ty.layout.range(i))?;
+            return match ty.schema.fields[i].ty {
+                FieldType::F64 => Some(f64::from_le_bytes(b.try_into().ok()?)),
+                FieldType::F32 => Some(f64::from(f32::from_le_bytes(b.try_into().ok()?))),
+                _ => None,
+            };
+        }
+        let tick = self.clock()?;
+        let r = ty.schema.fields.iter().position(|f| f.name == "rate")?;
+        let rb = bytes.get(ty.layout.range(r))?;
+        let rate = match ty.schema.fields[r].ty {
+            FieldType::U32 => u32::from_le_bytes(rb.try_into().ok()?) as f64,
+            FieldType::U64 => u64::from_le_bytes(rb.try_into().ok()?) as f64,
+            FieldType::F32 => f64::from(f32::from_le_bytes(rb.try_into().ok()?)),
+            FieldType::F64 => f64::from_le_bytes(rb.try_into().ok()?),
+            _ => return None,
+        };
+        if rate > 0.0 {
+            Some(tick as f64 / rate)
+        } else {
+            None
         }
     }
 

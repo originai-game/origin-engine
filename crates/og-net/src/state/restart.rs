@@ -467,15 +467,120 @@ fn structural_hash(s: &Snapshot, order: &[usize], ignore: &Ignore, names: Names<
         .collect();
     events.sort_by_key(|q| s.type_name(q.ty));
     for q in events {
-        h.write_str(s.type_name(q.ty));
-        for list in [&q.current, &q.pending] {
-            h.write_u32(list.len() as u32);
-            for e in list {
-                record(&mut h, q.ty, e, &[]);
-            }
+        let name = s.type_name(q.ty);
+        if ignored(ignore, name).is_some_and(<[String]>::is_empty) {
+            continue;
         }
+        let skip = ignored(ignore, name).unwrap_or(&[]);
+        h.write_str(name);
+        // Only `pending` (matching `restart_diff`): `current` holds events
+        // emitted on the tick before the compared tick. Hash order-independently
+        // since recycled entity ids can reorder emitted events or swap symmetric
+        // `(a, b)` pairs on restart.
+        h.write_u32(q.pending.len() as u32);
+        let mut sum: u64 = 0;
+        let mut xor: u64 = 0;
+        for e in &q.pending {
+            let mut eh = StableHasher::new();
+            let swapped = should_swap_pair(s, q.ty, e, &place);
+            if swapped {
+                let flipped = swap_pair_event(s, q.ty, e);
+                record(&mut eh, q.ty, &flipped, skip);
+            } else {
+                record(&mut eh, q.ty, e, skip);
+            }
+            let v = eh.finish();
+            sum = sum.wrapping_add(v);
+            xor ^= v;
+        }
+        h.write_u64(sum);
+        h.write_u64(xor);
     }
     h.finish()
+}
+
+/// Whether a symmetric physics pair event (`og.CollisionStarted`,
+/// `og.CollisionEnded`, `og.Contact`) has `place(a) > place(b)` and should be
+/// canonicalized by swapping `(a, b)` for order-independent comparison/hashing.
+fn is_symmetric_pair_event(name: &str) -> bool {
+    matches!(
+        name,
+        "og.CollisionStarted" | "og.CollisionEnded" | "og.Contact"
+    )
+}
+
+fn should_swap_pair(
+    s: &Snapshot,
+    ty_idx: usize,
+    bytes: &[u8],
+    place: &std::collections::HashMap<u64, u32>,
+) -> bool {
+    let ty = &s.types[ty_idx];
+    if !is_symmetric_pair_event(&ty.name) {
+        return false;
+    }
+    let read_u64 = |field: &str| -> Option<u64> {
+        let i = ty.schema.fields.iter().position(|f| f.name == field)?;
+        let b = bytes.get(ty.layout.range(i))?;
+        Some(u64::from_le_bytes(b.try_into().ok()?))
+    };
+    let (Some(a), Some(b)) = (read_u64("a"), read_u64("b")) else {
+        return false;
+    };
+    let pa = place.get(&a).copied().unwrap_or(u32::MAX);
+    let pb = place.get(&b).copied().unwrap_or(u32::MAX);
+    pa > pb
+}
+
+/// Returns a copy of a symmetric physics pair event with `(a, b)` swapped and
+/// directional/side-specific fields adjusted (`normal` and `relativeVelocity`
+/// negated, `surfaceTagA` <-> `surfaceTagB`, `Contact.sensor` 1 <-> 2).
+fn swap_pair_event(s: &Snapshot, ty_idx: usize, bytes: &[u8]) -> Vec<u8> {
+    let ty = &s.types[ty_idx];
+    let mut out = bytes.to_vec();
+    let range_of = |field: &str| -> Option<std::ops::Range<usize>> {
+        let i = ty.schema.fields.iter().position(|f| f.name == field)?;
+        Some(ty.layout.range(i))
+    };
+    let swap_fields = |buf: &mut [u8], f1: &str, f2: &str| {
+        if let (Some(r1), Some(r2)) = (range_of(f1), range_of(f2))
+            && r1.len() == r2.len()
+        {
+            let v1 = buf[r1.clone()].to_vec();
+            let v2 = buf[r2.clone()].to_vec();
+            buf[r1].copy_from_slice(&v2);
+            buf[r2].copy_from_slice(&v1);
+        }
+    };
+    let negate_vec3 = |buf: &mut [u8], f: &str| {
+        if let Some(r) = range_of(f)
+            && r.len() == 12
+        {
+            for k in 0..3 {
+                let off = r.start + k * 4;
+                let v = f32::from_le_bytes(buf[off..off + 4].try_into().expect("4 bytes"));
+                buf[off..off + 4].copy_from_slice(&(-v).to_le_bytes());
+            }
+        }
+    };
+    swap_fields(&mut out, "a", "b");
+    if ty.name == "og.CollisionStarted" {
+        negate_vec3(&mut out, "normal");
+        negate_vec3(&mut out, "relativeVelocity");
+        swap_fields(&mut out, "surfaceTagA", "surfaceTagB");
+    } else if ty.name == "og.Contact"
+        && let Some(r) = range_of("sensor")
+        && r.len() == 4
+    {
+        let v = u32::from_le_bytes(out[r.clone()].try_into().expect("4 bytes"));
+        let swapped = match v {
+            1 => 2,
+            2 => 1,
+            other => other,
+        };
+        out[r].copy_from_slice(&swapped.to_le_bytes());
+    }
+    out
 }
 
 /// A state block's saved bytes in the form the world's own block reads them
@@ -497,17 +602,25 @@ fn relative(s: &Snapshot, f: &Field) -> Option<i64> {
 }
 
 /// Whether `now`'s field stands for `start`'s: entities through the
-/// pairing, ticks relative to each world's clock.
+/// pairing, handles through the world's handle names, ticks relative to each
+/// world's clock.
 fn same_field(
     (s1, start): (&Snapshot, &Field),
     (s2, now): (&Snapshot, &Field),
     map: &std::collections::HashMap<u64, u64>,
+    handles: Names<'_>,
 ) -> bool {
     let entity = |a: &u64, b: &u64| a == b || map.get(b) == Some(a);
     match (start, now) {
         (Field::Entity(a), Field::Entity(b)) => entity(a, b),
         (Field::Entities(a), Field::Entities(b)) => {
             a.len() == b.len() && a.iter().zip(b).all(|(x, y)| entity(x, y))
+        }
+        (Field::Handle(a), Field::Handle(b)) => {
+            a == b || map.get(b) == Some(a) || {
+                let (x, y) = (handles("", "", *a), handles("", "", *b));
+                x.iter().any(|n| y.contains(n))
+            }
         }
         // A fresh start's tick 0 is both its first tick and "never": a
         // stamp as old as the fresh start itself stands for either.
@@ -521,9 +634,10 @@ fn same_field(
     }
 }
 
-/// A field as JSON: an entity by its path in its own world, a tick by how
-/// long ago it was (`{ ticksAgo }`) or how long is left (`{ ticksLeft }`).
-fn field_value(s: &Snapshot, f: &Field) -> Value {
+/// A field as JSON: an entity by its path in its own world, a handle by its
+/// first name (or bits), a tick by how long ago it was (`{ ticksAgo }`) or
+/// how long is left (`{ ticksLeft }`).
+fn field_value(s: &Snapshot, f: &Field, handles: Names<'_>) -> Value {
     let id = |e: u64| {
         if s.rows.iter().any(|r| r.entity == e) {
             json!(s.entity_path(e))
@@ -536,6 +650,10 @@ fn field_value(s: &Snapshot, f: &Field) -> Value {
     match f {
         Field::Entity(e) => id(*e),
         Field::Entities(l) => Value::Array(l.iter().map(|e| id(*e)).collect()),
+        Field::Handle(h) => handles("", "", *h)
+            .into_iter()
+            .next()
+            .map_or_else(|| json!(*h), Value::String),
         Field::Tick(_) => relative(s, f).map_or(Value::Null, |n| json!({ "ticksAgo": n })),
         Field::Until(_) => relative(s, f).map_or(Value::Null, |n| json!({ "ticksLeft": n })),
         Field::Value(v) => v.clone(),
@@ -553,19 +671,20 @@ fn block_changes(
     (start, a): (&Snapshot, &Records),
     (now, b): (&Snapshot, &Records),
     pairing: &Pairing,
+    handles: Names<'_>,
 ) -> Vec<Value> {
     let map = &pairing.now_to_start;
     let mut out = Vec::new();
     for (g, f) in &a.global {
         match b.global.iter().find(|(h, _)| h == g) {
-            Some((_, f2)) if same_field((start, f), (now, f2), map) => {}
-            other => out.push(json!({ "block": name, "global": g, "start": field_value(start, f), "now": other.map(|(_, f2)| field_value(now, f2)) })),
+            Some((_, f2)) if same_field((start, f), (now, f2), map, handles) => {}
+            other => out.push(json!({ "block": name, "global": g, "start": field_value(start, f, handles), "now": other.map(|(_, f2)| field_value(now, f2, handles)) })),
         }
     }
     for (g, f2) in &b.global {
         if !a.global.iter().any(|(h, _)| h == g) {
             out.push(
-                json!({ "block": name, "global": g, "start": null, "now": field_value(now, f2) }),
+                json!({ "block": name, "global": g, "start": null, "now": field_value(now, f2, handles) }),
             );
         }
     }
@@ -587,6 +706,10 @@ fn block_changes(
         match f {
             Field::Entity(e) => format!("e{}", at(e)),
             Field::Entities(l) => format!("{:?}", l.iter().map(at).collect::<Vec<_>>()),
+            Field::Handle(h) => handles("", "", *h)
+                .into_iter()
+                .next()
+                .map_or_else(|| format!("h{h}"), |n| format!("h:{n}")),
             Field::Tick(_) | Field::Until(_) => {
                 format!("t{:?}", relative(if from_now { now } else { start }, f))
             }
@@ -596,7 +719,7 @@ fn block_changes(
     let label = |r: &Record| match &r.key {
         Field::Value(Value::Null) => r.kind.clone(),
         Field::Value(v) => format!("{} {v}", r.kind),
-        other => format!("{} {}", r.kind, field_value(start, other)),
+        other => format!("{} {}", r.kind, field_value(start, other, handles)),
     };
     let theirs: std::collections::HashMap<(u64, &str, String), &Record> = b
         .entities
@@ -617,21 +740,21 @@ fn block_changes(
             continue;
         }
         let k = (r.entity, r.kind.as_str(), key(&r.key, false));
-        let entity = field_value(start, &Field::Entity(r.entity));
+        let entity = field_value(start, &Field::Entity(r.entity), handles);
         match theirs.get(&k) {
             Some(r2) => {
                 seen.insert(k);
                 let mut fields = Vec::new();
                 for (n, f) in &r.fields {
                     match r2.fields.iter().find(|(m, _)| m == n) {
-                        Some((_, f2)) if same_field((start, f), (now, f2), map) => {}
-                        other => fields.push(json!({ "field": n, "start": field_value(start, f), "now": other.map(|(_, f2)| field_value(now, f2)) })),
+                        Some((_, f2)) if same_field((start, f), (now, f2), map, handles) => {}
+                        other => fields.push(json!({ "field": n, "start": field_value(start, f, handles), "now": other.map(|(_, f2)| field_value(now, f2, handles)) })),
                     }
                 }
                 for (n, f2) in &r2.fields {
                     if !r.fields.iter().any(|(m, _)| m == n) {
                         fields.push(
-                            json!({ "field": n, "start": null, "now": field_value(now, f2) }),
+                            json!({ "field": n, "start": null, "now": field_value(now, f2, handles) }),
                         );
                     }
                 }
@@ -646,7 +769,7 @@ fn block_changes(
     }
     for (k, r2) in &theirs {
         if !seen.contains(k) {
-            out.push(json!({ "block": name, "entity": field_value(now, &Field::Entity(r2.entity)), "record": label(r2), "only": "now" }));
+            out.push(json!({ "block": name, "entity": field_value(now, &Field::Entity(r2.entity), handles), "record": label(r2), "only": "now" }));
         }
     }
     out
@@ -822,17 +945,55 @@ pub fn restart_diff(
         let skip = ignored(ignore, name).unwrap_or(&[]);
         // Only what the compared tick sent (`pending`): the events it was
         // delivered were sent the tick before, which for a restart is the
-        // old game's last tick and for a fresh start its start.
+        // old game's last tick and for a fresh start its start. Match as an
+        // order-insensitive multiset (and allow swapped `(a, b)` on symmetric
+        // physics pair events), since recycled entity indices on restart can
+        // change emission order or which entity has the lower id.
         let changed = theirs.and_then(|r| {
-            q.pending
-                .iter()
-                .zip(&r.pending)
-                .enumerate()
-                .find_map(|(index, (x, y))| {
-                    let fields =
-                        record_changes((start, q.ty, x), (now, r.ty, y), skip, map, handles);
-                    (!fields.is_empty()).then_some((index, fields))
-                })
+            let symmetric = is_symmetric_pair_event(name);
+            let mut used = vec![false; r.pending.len()];
+            let mut first_mismatch: Option<(usize, Vec<Value>)> = None;
+            for (index, x) in q.pending.iter().enumerate() {
+                let matched = r.pending.iter().enumerate().position(|(j, y)| {
+                    if used[j] {
+                        return false;
+                    }
+                    if record_changes((start, q.ty, x), (now, r.ty, y), skip, map, handles)
+                        .is_empty()
+                    {
+                        return true;
+                    }
+                    if symmetric {
+                        let flipped = swap_pair_event(now, r.ty, y);
+                        return record_changes(
+                            (start, q.ty, x),
+                            (now, r.ty, &flipped),
+                            skip,
+                            map,
+                            handles,
+                        )
+                        .is_empty();
+                    }
+                    false
+                });
+                if let Some(j) = matched {
+                    used[j] = true;
+                } else if first_mismatch.is_none() {
+                    let other = r
+                        .pending
+                        .iter()
+                        .enumerate()
+                        .find(|(j, _)| !used[*j])
+                        .map(|(_, y)| y)
+                        .or_else(|| r.pending.get(index));
+                    if let Some(y) = other {
+                        let fields =
+                            record_changes((start, q.ty, x), (now, r.ty, y), skip, map, handles);
+                        first_mismatch = Some((index, fields));
+                    }
+                }
+            }
+            first_mismatch
         });
         let count = theirs.map_or(0, |r| r.pending.len());
         if theirs.is_none() || q.pending.len() != count || changed.is_some() {
@@ -842,6 +1003,16 @@ pub fn restart_diff(
                 event["fields"] = json!(fields);
             }
             events.push(event);
+        }
+    }
+    for r in &now.events {
+        let name = now.type_name(r.ty);
+        if !now.is_session_type(r.ty)
+            && !ignored(ignore, name).is_some_and(<[String]>::is_empty)
+            && !r.pending.is_empty()
+            && !start.events.iter().any(|q| start.type_name(q.ty) == name)
+        {
+            events.push(json!({ "event": name, "start": 0, "now": r.pending.len() }));
         }
     }
     let (mut blocks, mut records, mut unchecked) = (Vec::new(), Vec::new(), Vec::new());
@@ -873,7 +1044,7 @@ pub fn restart_diff(
         };
         match (forms(name, ours), forms(name, theirs)) {
             (Some(Ok(BlockForm::Entities(a))), Some(Ok(BlockForm::Entities(b)))) => {
-                for d in block_changes(name, (start, &a), (now, &b), &pairing) {
+                for d in block_changes(name, (start, &a), (now, &b), &pairing, handles) {
                     push(&mut records, d);
                 }
             }
@@ -1118,5 +1289,131 @@ mod tests {
             Vec::<String>::new()
         );
         assert_eq!(fields(&start, &containers((1, 3), true), &none), ["slot"]);
+    }
+
+    /// Pending event queues match order-independently with symmetric `(a, b)`
+    /// pair swapping (ignoring `current`), block `Field::Handle` resolves via
+    /// `names`, and `elapsed()` falls back to `tick / rate` when `og.Time`
+    /// has no explicit `elapsed` field.
+    #[test]
+    fn pending_events_match_as_symmetric_multiset_and_handles_resolve_by_name() {
+        let time_ty = ty(
+            "og.Time",
+            vec![
+                field("tick", FieldType::U32, None, None),
+                field("rate", FieldType::U32, None, None),
+            ],
+        );
+        let contact_ty = ty(
+            "og.CollisionStarted",
+            vec![
+                field("a", FieldType::U64, None, None),
+                field("b", FieldType::U64, None, None),
+            ],
+        );
+        let pair_bytes = |a: u64, b: u64| -> Vec<u8> {
+            let mut v = Vec::with_capacity(16);
+            v.extend_from_slice(&a.to_le_bytes());
+            v.extend_from_slice(&b.to_le_bytes());
+            v
+        };
+        let time_bytes = |tick: u32, rate: u32| -> Vec<u8> {
+            let mut v = Vec::with_capacity(8);
+            v.extend_from_slice(&tick.to_le_bytes());
+            v.extend_from_slice(&rate.to_le_bytes());
+            v
+        };
+        let (a1, b1, c1) = (1u64 << 32, (1u64 << 32) | 1, (1u64 << 32) | 2);
+        // On restart, entity ids flip order so (a, b) becomes (b, a) and event
+        // order reverses; stale `current` events also appear on the restart tick.
+        let (a2, b2, c2) = ((2u64 << 32) | 9, (2u64 << 32) | 4, (2u64 << 32) | 1);
+        let snap = |tick: u32,
+                    ids: (u64, u64, u64),
+                    current: Vec<Vec<u8>>,
+                    pending: Vec<Vec<u8>>,
+                    block_bytes: Vec<u8>| {
+            Snapshot {
+                types: vec![time_ty.clone(), contact_ty.clone()],
+                slots: vec![(2, true); 12],
+                free: vec![],
+                rows: vec![
+                    Row {
+                        entity: ids.0,
+                        components: vec![],
+                    },
+                    Row {
+                        entity: ids.1,
+                        components: vec![],
+                    },
+                    Row {
+                        entity: ids.2,
+                        components: vec![],
+                    },
+                ],
+                resources: vec![(0, time_bytes(tick, 60))],
+                events: vec![Queue {
+                    ty: 1,
+                    current,
+                    pending,
+                }],
+                names: vec![
+                    (ids.0, "hero".into()),
+                    (ids.1, "wall".into()),
+                    (ids.2, "slime".into()),
+                ],
+                tags: vec![],
+                blocks: vec![crate::state::Block {
+                    name: "test.block".into(),
+                    scope: StateScope::Sim,
+                    bytes: block_bytes,
+                }],
+                resume: None,
+            }
+        };
+        let start = snap(
+            1,
+            (a1, b1, c1),
+            vec![],
+            vec![pair_bytes(a1, b1), pair_bytes(a1, c1)],
+            vec![1],
+        );
+        let now = snap(
+            120,
+            (a2, b2, c2),
+            vec![pair_bytes(b2, c2)],
+            vec![pair_bytes(c2, a2), pair_bytes(b2, a2)],
+            vec![2],
+        );
+        assert!((start.elapsed().unwrap() - 1.0 / 60.0).abs() < 1e-9);
+        assert!((now.elapsed().unwrap() - 2.0).abs() < 1e-9);
+        let mut ignore = Ignore::new();
+        ignore.insert("og.Time".into(), vec![]);
+        let forms = |_name: &str, bytes: &[u8]| {
+            let (entity, handle) = if bytes == [1] {
+                (a1, 10u64)
+            } else {
+                (a2, 99u64)
+            };
+            Some(Ok(BlockForm::Entities(Records {
+                entities: vec![Record {
+                    entity,
+                    kind: "anim".into(),
+                    key: Field::Value(Value::Null),
+                    fields: vec![("graph".into(), Field::Handle(handle))],
+                }],
+                global: vec![],
+            })))
+        };
+        let names = |_ty: &str, _field: &str, h: u64| match h {
+            10 | 99 => vec!["hero-graph".into()],
+            _ => vec![],
+        };
+        let d = restart_diff(&start, &now, &ignore, &forms, &names);
+        assert!(
+            !d.differs,
+            "symmetric pending events & matching handles should not differ: events={:?} records={:?}",
+            d.events, d.records
+        );
+        assert_eq!(d.hash, d.start_hash);
     }
 }

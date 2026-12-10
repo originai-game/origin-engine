@@ -102,6 +102,8 @@ pub(crate) struct GarmentState {
     reach: Vec<f32>,
     edges: Vec<(u32, u32, f32)>,
     bends: Vec<Bend>,
+    #[serde(default)]
+    age: u64,
     #[serde(skip)]
     scratch: xpbd::ScratchCell<GarmentScratch>,
 }
@@ -157,6 +159,7 @@ impl GarmentState {
                 .map(|(a, b)| (a, b, (rig.rest[b as usize] - rig.rest[a as usize]).length()))
                 .collect(),
             bends: xpbd::bends(&rig.rest, &rig.triangles),
+            age: 0,
             scratch: xpbd::ScratchCell::default(),
         }
     }
@@ -177,6 +180,9 @@ impl GarmentState {
         if dt <= 0.0 || g.substeps == 0 {
             return;
         }
+        let _ = tick;
+        let age = self.age;
+        self.age = self.age.saturating_add(1);
         let n = self.points.len();
         let scale = pose.scale.abs();
         if g.teleport_distance > 0.0
@@ -228,7 +234,7 @@ impl GarmentState {
                     continue;
                 }
                 let p = self.points[i];
-                let air = (g.wind + solids.air(p)) * (1.0 + g.gust * xpbd::gust(p, tick));
+                let air = (g.wind + solids.air(p)) * (1.0 + g.gust * xpbd::gust(p, age));
                 let acceleration = gravity * g.gravity_scale
                     + solids.acceleration(p)
                     + xpbd::aero(

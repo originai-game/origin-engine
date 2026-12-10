@@ -885,7 +885,7 @@ impl StateBlock for SkeletonState {
             }
         }
         for (&e, m) in &driven {
-            entities.push(Record::new(e, "graph").field("graph", Field::of(&m.asset)));
+            entities.push(Record::new(e, "graph").field("graph", Field::Handle(m.asset)));
             for (i, l) in m.layers.iter().enumerate() {
                 entities.push(l.record(e, i));
             }

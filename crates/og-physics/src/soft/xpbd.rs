@@ -494,6 +494,8 @@ pub(crate) struct ClothState {
     triangles: Vec<[u32; 3]>,
     bends: Vec<Bend>,
     tethers: Vec<(usize, usize, f32)>,
+    #[serde(default)]
+    age: u64,
     #[serde(skip)]
     edges: ScratchCell<Vec<(usize, usize, f32)>>,
     #[serde(skip)]
@@ -544,6 +546,7 @@ impl ClothState {
             triangles,
             bends,
             tethers,
+            age: 0,
             edges: ScratchCell(edges),
             scratch: ScratchCell::default(),
         }
@@ -575,6 +578,9 @@ impl ClothState {
         if dt <= 0.0 || cloth.substeps == 0 {
             return;
         }
+        let _ = tick;
+        let age = self.age;
+        self.age = self.age.saturating_add(1);
         let (cols, _) = self.dims();
         let steps = cloth.substeps.min(16);
         let h = dt / steps as f32;
@@ -619,7 +625,7 @@ impl ClothState {
                     continue;
                 }
                 let p = self.points[i];
-                let air = (cloth.wind + solids.air(p)) * (1.0 + cloth.gust * gust(p, tick));
+                let air = (cloth.wind + solids.air(p)) * (1.0 + cloth.gust * gust(p, age));
                 // In 2D use the in-plane perpendicular rather than dropping z normals.
                 let normal = if flat {
                     let tangent = self.points[(i + 1).min(n_points - 1)] - p;

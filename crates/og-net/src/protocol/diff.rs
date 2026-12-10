@@ -113,6 +113,7 @@ fn block_field_json(f: &Field) -> Value {
     match f {
         Field::Entity(e) => json!(e),
         Field::Entities(es) => json!(es),
+        Field::Handle(h) => json!(h),
         Field::Tick(t) => json!(t),
         Field::Until(t) => json!(t),
         Field::Value(v) => v.clone(),

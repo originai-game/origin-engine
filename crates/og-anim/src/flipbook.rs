@@ -723,7 +723,7 @@ impl StateBlock for FlipState {
         for (&e, p) in &playback {
             entities.push(
                 Record::new(e, "flipbook")
-                    .field("sheet", Field::of(&p.sheet))
+                    .field("sheet", Field::Handle(p.sheet))
                     .field("clip", Field::of(&p.clip))
                     .field("time", Field::of(&p.time))
                     .field("step", Field::of(&p.step))
@@ -733,7 +733,7 @@ impl StateBlock for FlipState {
         for (&e, d) in &driven {
             entities.push(
                 Record::new(e, "graph")
-                    .field("graph", Field::of(&d.machine.asset))
+                    .field("graph", Field::Handle(d.machine.asset))
                     .field("layer", Field::of(&d.layer))
                     .field("state", Field::of(&d.state))
                     .field("sync", Field::of(&d.sync)),

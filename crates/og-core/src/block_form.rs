@@ -57,6 +57,10 @@ pub enum Field {
     Entity(u64),
     /// A list of entities' id bits.
     Entities(Vec<u64>),
+    /// A runtime asset or registry handle (`og.Geometry`, `og.InstanceSet`,
+    /// `og.SpriteSheet`, `og.AnimGraph`, etc.), compared through the world's
+    /// handle names rather than its raw bits. 0 is none.
+    Handle(u64),
     /// A tick in the past on og.Time's clock (`state_since`, last seen),
     /// compared by how long ago it was in each world's own snapshot: a
     /// restart does not turn the clock back. 0 is never.
