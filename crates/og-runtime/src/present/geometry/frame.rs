@@ -2,10 +2,13 @@
 
 use super::*;
 
-/// The vertices of a geometry handle field as points and colours.
+/// The vertices of a geometry handle field as points and colours: its
+/// vertex colours (white without the attribute) times the component's
+/// `color` and `alpha`.
 pub(super) fn vertices_of(
     rs: &RenderState,
     geometry: u64,
+    color: &wire::Color,
     alpha: f32,
 ) -> Option<(Vec<Vec3>, Vec<[f32; 4]>)> {
     let index = index_of(geometry as f64)?;
@@ -18,7 +21,14 @@ pub(super) fn vertices_of(
     let colors = mesh
         .vertices
         .iter()
-        .map(|v| [v.color[0], v.color[1], v.color[2], v.color[3] * alpha])
+        .map(|v| {
+            [
+                v.color[0] * color.r,
+                v.color[1] * color.g,
+                v.color[2] * color.b,
+                v.color[3] * alpha,
+            ]
+        })
         .collect();
     Some((points, colors))
 }
@@ -45,7 +55,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy, vp
                 continue;
             }
             let alpha = v.opacity.clamp(0.0, 1.0);
-            let Some((points, colors)) = vertices_of(rs, v.geometry, alpha) else {
+            let Some((points, colors)) = vertices_of(rs, v.geometry, &v.color, alpha) else {
                 continue;
             };
             let dash = v.dash_size;
@@ -77,7 +87,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy, vp
                 continue;
             }
             let alpha = v.opacity.clamp(0.0, 1.0);
-            let Some((positions, colors)) = vertices_of(rs, v.geometry, alpha) else {
+            let Some((positions, colors)) = vertices_of(rs, v.geometry, &v.color, alpha) else {
                 continue;
             };
             let at = rs.scene.effects.points.len();
