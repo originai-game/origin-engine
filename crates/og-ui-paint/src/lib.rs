@@ -2831,6 +2831,7 @@ impl PaintRenderer {
             let drew = fx.results[k].is_some();
             fx.kept[k] = drew;
         }
+        fx.filters.flush(cx.queue);
         draws
     }
 
@@ -2959,6 +2960,7 @@ impl PaintRenderer {
                 &Step::Blend(k) => draws += self.blend_over(fx, encoder, cx, k, under, origin),
             }
         }
+        fx.filters.flush(cx.queue);
         draws
     }
 

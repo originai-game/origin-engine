@@ -714,10 +714,11 @@ impl<T> std::ops::Index<usize> for Pool<T> {
     }
 }
 
-/// One pass of a prepared filter: its group and the pooled target it
-/// draws into.
+/// One pass of a prepared filter: its group, dynamic uniform byte offset, and
+/// the pooled target it draws into.
 struct Pass {
     group: wgpu::BindGroup,
+    offset: u32,
     target: usize,
 }
 
@@ -779,6 +780,17 @@ pub struct Inputs<'a> {
     pub layer: &'a dyn Fn(u32) -> Option<LayerInput>,
 }
 
+/// Number of aligned `FilterParams` slots per GPU uniform slab buffer.
+const UNIFORM_SLAB_SLOTS: usize = 64;
+
+/// One dynamic-offset uniform buffer slab and its CPU staging copy.
+struct UniformSlab {
+    buffer: wgpu::Buffer,
+    staging: Vec<u8>,
+    dirty_start: usize,
+    dirty_end: usize,
+}
+
 /// The filter pipeline, its result targets and parameters, and the
 /// turbulence lattices by seed.
 pub struct FilterRunner {
@@ -789,11 +801,12 @@ pub struct FilterRunner {
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     pool: Pool<Pooled>,
-    uniforms: Vec<wgpu::Buffer>,
+    uniform_stride: u32,
+    slabs: Vec<UniformSlab>,
     next_uniform: usize,
     lattices: Vec<(u32, wgpu::TextureView)>,
-    /// Cached filter pass bind groups keyed by `(in1, in2, aux, uniform_slot)`
-    /// so steady-state UI filters avoid recreating 20+ BindGroups every frame.
+    /// Cached filter pass bind groups keyed by `(in1, in2, aux, slab_idx)`
+    /// with dynamic uniform offsets so all slots in a slab share one bind group.
     groups: std::collections::HashMap<
         (
             wgpu::TextureView,
@@ -831,8 +844,10 @@ impl FilterRunner {
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
+                        has_dynamic_offset: true,
+                        min_binding_size: std::num::NonZeroU64::new(
+                            std::mem::size_of::<FilterParams>() as u64,
+                        ),
                     },
                     count: None,
                 },
@@ -864,6 +879,8 @@ impl FilterRunner {
                 source: wgpu::ShaderSource::Wgsl(source().into()),
             },
         );
+        let align = device.limits().min_uniform_buffer_offset_alignment.max(1) as usize;
+        let uniform_stride = std::mem::size_of::<FilterParams>().next_multiple_of(align) as u32;
         let device = device.clone();
         let pipeline = og_gpu::deferred::Deferred::anywhere(move || {
             og_gpu::traffic::create_render_pipeline(
@@ -900,7 +917,8 @@ impl FilterRunner {
             layout,
             sampler,
             pool: Pool::new(),
-            uniforms: Vec::new(),
+            uniform_stride,
+            slabs: Vec::new(),
             next_uniform: 0,
             lattices: Vec::new(),
             groups: Default::default(),
@@ -914,9 +932,9 @@ impl FilterRunner {
         in1: &wgpu::TextureView,
         in2: &wgpu::TextureView,
         aux: &wgpu::TextureView,
-        u: usize,
+        slab_idx: usize,
     ) -> wgpu::BindGroup {
-        let key = (in1.clone(), in2.clone(), aux.clone(), u);
+        let key = (in1.clone(), in2.clone(), aux.clone(), slab_idx);
         if let Some(g) = self.groups.get(&key) {
             return g.clone();
         }
@@ -931,7 +949,11 @@ impl FilterRunner {
                 wgpu::BindingResource::TextureView(in1),
                 wgpu::BindingResource::TextureView(in2),
                 wgpu::BindingResource::TextureView(aux),
-                self.uniforms[u].as_entire_binding(),
+                wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &self.slabs[slab_idx].buffer,
+                    offset: 0,
+                    size: std::num::NonZeroU64::new(std::mem::size_of::<FilterParams>() as u64),
+                }),
                 wgpu::BindingResource::Sampler(&self.sampler),
             ],
         );
@@ -951,11 +973,32 @@ impl FilterRunner {
             .start_at(og_gpu::deferred::Priority::Background);
     }
 
-    /// Frees every target and parameter buffer for a new frame; the
+    /// Frees every target and parameter slot for a new frame; the
     /// targets stay made for it (let go only when they stood idle).
     pub fn begin(&mut self) {
         self.pool.begin();
         self.next_uniform = 0;
+        for slab in &mut self.slabs {
+            slab.dirty_start = usize::MAX;
+            slab.dirty_end = 0;
+        }
+    }
+
+    /// Flushes all staged filter uniform slots into GPU slab buffers with at
+    /// most one `queue.write_buffer` per touched slab.
+    pub fn flush(&mut self, queue: &wgpu::Queue) {
+        for slab in &mut self.slabs {
+            if slab.dirty_start < slab.dirty_end {
+                og_gpu::traffic::write_buffer(
+                    queue,
+                    &slab.buffer,
+                    slab.dirty_start as u64,
+                    &slab.staging[slab.dirty_start..slab.dirty_end],
+                );
+                slab.dirty_start = usize::MAX;
+                slab.dirty_end = 0;
+            }
+        }
     }
 
     /// Whether `view` is one of its targets, still made.
@@ -1046,31 +1089,36 @@ impl FilterRunner {
         view
     }
 
-    fn uniform(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        params: &FilterParams,
-    ) -> usize {
-        if self.next_uniform == self.uniforms.len() {
-            self.uniforms.push(og_gpu::traffic::create_buffer(
-                device,
-                &wgpu::BufferDescriptor {
-                    label: Some("ui filter"),
-                    size: std::mem::size_of::<FilterParams>() as u64,
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                },
-            ));
-        }
+    fn uniform(&mut self, device: &wgpu::Device, params: &FilterParams) -> (usize, u32) {
+        let slot = self.next_uniform;
         self.next_uniform += 1;
-        og_gpu::traffic::write_buffer(
-            queue,
-            &self.uniforms[self.next_uniform - 1],
-            0,
-            bytemuck::bytes_of(params),
-        );
-        self.next_uniform - 1
+        let slab_idx = slot / UNIFORM_SLAB_SLOTS;
+        let local = slot % UNIFORM_SLAB_SLOTS;
+        let stride = self.uniform_stride as usize;
+        if slab_idx >= self.slabs.len() {
+            let size = UNIFORM_SLAB_SLOTS * stride;
+            self.slabs.push(UniformSlab {
+                buffer: og_gpu::traffic::create_buffer(
+                    device,
+                    &wgpu::BufferDescriptor {
+                        label: Some("ui filter slab"),
+                        size: size as u64,
+                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    },
+                ),
+                staging: vec![0u8; size],
+                dirty_start: usize::MAX,
+                dirty_end: 0,
+            });
+        }
+        let offset = local * stride;
+        let bytes = bytemuck::bytes_of(params);
+        let slab = &mut self.slabs[slab_idx];
+        slab.staging[offset..offset + bytes.len()].copy_from_slice(bytes);
+        slab.dirty_start = slab.dirty_start.min(offset);
+        slab.dirty_end = slab.dirty_end.max(offset + bytes.len());
+        (slab_idx, offset as u32)
     }
 
     /// Writes a layer's passes: for a backdrop (`source` a [`Source::Capture`])
@@ -1134,16 +1182,20 @@ impl FilterRunner {
                     ..Default::default()
                 };
                 let out = self.take(device, shrink(size, cap));
-                let u = self.uniform(device, queue, &params);
+                let (slab_idx, offset) = self.uniform(device, &params);
                 let group = self.cached_group(
                     device,
                     "ui filter capture",
                     c.view,
                     inputs.white,
                     inputs.white,
-                    u,
+                    slab_idx,
                 );
-                passes.push(Pass { group, target: out });
+                passes.push(Pass {
+                    group,
+                    offset,
+                    target: out,
+                });
                 self.pool[out].view.clone()
             }
         };
@@ -1224,9 +1276,13 @@ impl FilterRunner {
                 params.res[3] = size.1 as f32;
                 from = to;
                 out = self.take(device, shrink(size, to));
-                let u = self.uniform(device, queue, &params);
-                let group = self.cached_group(device, "ui filter", &in1, &in2, &aux, u);
-                passes.push(Pass { group, target: out });
+                let (slab_idx, offset) = self.uniform(device, &params);
+                let group = self.cached_group(device, "ui filter", &in1, &in2, &aux, slab_idx);
+                passes.push(Pass {
+                    group,
+                    offset,
+                    target: out,
+                });
                 if n < last {
                     in1 = self.pool[out].view.clone();
                 }
@@ -1247,16 +1303,20 @@ impl FilterRunner {
                     res: [1.0, 0.0, size.0 as f32, size.1 as f32],
                     ..Default::default()
                 };
-                let u = self.uniform(device, queue, &params);
+                let (slab_idx, offset) = self.uniform(device, &params);
                 let group = self.cached_group(
                     device,
                     "ui filter",
                     inputs.white,
                     inputs.white,
                     inputs.white,
-                    u,
+                    slab_idx,
                 );
-                passes.push(Pass { group, target: out });
+                passes.push(Pass {
+                    group,
+                    offset,
+                    target: out,
+                });
                 out
             }
         };
@@ -1291,7 +1351,7 @@ impl FilterRunner {
                 return 0;
             };
             rp.set_pipeline(pipeline);
-            rp.set_bind_group(0, &pass.group, &[]);
+            rp.set_bind_group(0, &pass.group, &[pass.offset]);
             rp.draw(0..3, 0..1);
         }
         prepared.passes.len() as u32
