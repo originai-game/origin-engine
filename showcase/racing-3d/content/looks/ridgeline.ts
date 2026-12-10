@@ -1,0 +1,46 @@
+import { file } from "@origingame/engine/author";
+
+export default file.look({
+  name: "Ridgeline Alpine",
+  antialias: "taa",
+  RenderSettings: {
+    sky: true,
+    bloom: true,
+    bloomIntensity: 0.28,
+    bloomThreshold: 1.15,
+    autoExposure: true,
+    autoExposureMin: -1,
+    autoExposureMax: 11,
+    toneMapping: "agx",
+    shadowFilter: "layered",
+    shadowCascades: 3,
+    volumetricFog: true,
+    contactShadows: true,
+  },
+  PostEffects: {
+    ao: true,
+    aoRadius: 0.85,
+    aoIntensity: 0.95,
+    vignette: true,
+    vignetteIntensity: 0.22,
+    vignetteRadius: 0.74,
+    contrast: 0.06,
+    saturation: 0.06,
+    sharpen: 0.22,
+  },
+  Sky: {
+    haze: 1.5,
+    airDensity: 1.05,
+    stars: 0.5,
+  },
+  Fog: {
+    enabled: true,
+    color: [0.76, 0.85, 0.96],
+    density: 0.001,
+    heightDensity: 0.003,
+    height: 3,
+    falloff: 0.65,
+    anisotropy: 0.55,
+    sky: 0.7,
+  },
+});

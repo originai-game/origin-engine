@@ -1,6 +1,18 @@
 {
   "files": [
     {
+      "path": "assets/audio/engine-loop.mp3",
+      "sha256": "a2fd4f46e8bb358a6055a05b21c52ad824931f7def8447687f6009f03e6546c1",
+      "size": 97009,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/audio/tire-skid.mp3",
+      "sha256": "784f3013be4532bae1e8a456eac527b551586c49271cf95074e53aac5e6f8513",
+      "size": 48944,
+      "visibility": "public"
+    },
+    {
       "path": "assets/fonts/InstrumentSans-Regular.ttf",
       "sha256": "a22cb26e48fd79bcb01bf2fc92d36785474dce36d9c544ab0a8868c2657c4a87",
       "size": 68028,
@@ -10,6 +22,66 @@
       "path": "assets/fonts/PTMono-Regular.ttf",
       "sha256": "db7134f3be63a56f9648aa775cc8980dfd2a28d4eed38cfbf46b118b098eb270",
       "size": 157120,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/coupe-car.glb",
+      "sha256": "f2a03c8d715dc942892c2052a7d0c976dde1c9e7211f4f1213fac091ceda9916",
+      "size": 2158272,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/gt-roadster.glb",
+      "sha256": "253f34cb15b0572cf37d8fc4a1ed22761d6e88869a1062bdcb80b4e4ced7a091",
+      "size": 3233244,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/rally-car.glb",
+      "sha256": "8bbbd80f34411370b941fb0c4f864fb71f89cd967b94db53c2dff67360b23f5c",
+      "size": 2652708,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/asphalt-diff.jpg",
+      "sha256": "046f358c70d6b52780d6c542bf77b7d9cc606e916f8fc4aa61c2950341f4f1cc",
+      "size": 289324,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/asphalt-nor.png",
+      "sha256": "d027521e0521e76fa7457ce3919a5ad2bc21b379ebeb8262cd60698fff395528",
+      "size": 1820181,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/asphalt-rough.png",
+      "sha256": "0a50b923380176c604e832c1989c9e4894c2033e376f48c678d561b96764a91c",
+      "size": 1727305,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/grass-diff.jpg",
+      "sha256": "608154591fad2717a229b01cac0b2264c042657b81ad7b05a25e1bd720677d13",
+      "size": 446618,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/grass-nor.png",
+      "sha256": "6018eb26a34f328c9e3147fdfa4edfe7e8c3982657fc985a885e309e44f4f292",
+      "size": 2693875,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/gravel-diff.jpg",
+      "sha256": "07bd87b5b0ab4a8287037f5c45cf09f1304885f40d3ffa4995c10c13c5c499c2",
+      "size": 190587,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/gravel-nor.png",
+      "sha256": "c2b966f661783d3a9ea31ca4da50ead88134c20bee50ddd7bda618322d71a46b",
+      "size": 1942165,
       "visibility": "public"
     }
   ]

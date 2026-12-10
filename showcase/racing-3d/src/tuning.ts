@@ -34,15 +34,26 @@ export function vehicleOf(world: World, id: string): Partial<Vehicle> {
   };
 }
 
-/** A car's paint from its row. */
-export function paintOf(world: World, id: string): Material {
-  return must(og.render.standardMaterial(world, { color: tuning(world, id).paint, metalness: 0.3, roughness: 0.4 }));
+/** The cooked PBR car model for each tuning row. */
+const CAR_MODELS: Record<string, string> = {
+  roadster: "base/models/gt-roadster",
+  rally: "base/models/rally-car",
+  coupe: "base/models/coupe-car",
+};
+
+export function carModelAsset(id: string): string {
+  return CAR_MODELS[id] ?? CAR_MODELS.roadster!;
 }
 
-/** Retune a car that is in place, `body` its painted mesh: its mass, og.Vehicle and paint from the row; a manual gearbox in first. */
+/** A car's paint from its row. */
+export function paintOf(world: World, id: string): Material {
+  return must(og.render.standardMaterial(world, { color: tuning(world, id).paint, metalness: 0.35, roughness: 0.25 }));
+}
+
+/** Retune a car that is in place, `body` its model entity: its mass, og.Vehicle and 3D model from the row; a manual gearbox in first. */
 export function tune(world: World, car: Entity, body: Entity, id: string): void {
   must(world.set(car, og.RigidBody, { mass: tuning(world, id).mass }));
   const vehicle = vehicleOf(world, id);
   must(world.set(car, og.Vehicle, vehicle.model === "drivetrain" && vehicle.automatic === false ? { ...vehicle, gear: 1 } : vehicle));
-  must(world.set(body, og.Mesh, { material: paintOf(world, id) }));
+  must(world.set(body, og.Model, { asset: must(og.load.gltf(world, carModelAsset(id))) }));
 }

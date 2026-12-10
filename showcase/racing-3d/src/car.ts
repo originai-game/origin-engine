@@ -7,13 +7,13 @@
 import { defineComponent, defineResource, defineSystem, f32, og, quat, type Entity, type Quaternion, type Vector3, type World } from "@origingame/engine";
 import { Hills, START } from "./hills.ts";
 import { must, named } from "./must.ts";
-import { paintOf, tuning, vehicleOf } from "./tuning.ts";
+import { carModelAsset, tuning, vehicleOf } from "./tuning.ts";
 
 /** The run as the HUD, the tyres and the playtest read it. */
 export const Drive = defineResource("Drive", { kmh: f32(), slip: f32(), lowest: f32(99) });
 
-/** A wheel cylinder turned to roll about the chassis' x axis. */
-const ACROSS = og.transform.fromAxisAngle({ x: 0, y: 0, z: 1 }, Math.PI / 2);
+/** A wheel cylinder turned to roll about the chassis' x axis (PI/2 around Z). */
+const ACROSS: Quaternion = { x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 };
 
 /** The wheel spots: left front, right front, left rear, right rear (the order og.physics.vehicleWheels answers in). */
 const CORNERS = [["lf", -1, 1], ["rf", 1, 1], ["lb", -1, -1], ["rb", 1, -1]] as const;
@@ -30,15 +30,11 @@ export function spawnCar(world: World, name: string, id: string, at: Vector3, qu
   must(world.insert(car, og.Collider, { shape: "box", size: { x: t.track, y: 0.25, z: t.wheelBase + 1.4 }, friction: 0.05 }));
   must(world.insert(car, og.Velocity, {}));
   must(world.insert(car, og.Vehicle, vehicleOf(world, id)));
-  const box = must(og.render.boxGeometry(world, {}));
-  const body = must(world.spawn({ name: `${name}/body`, parent: car, position: { x: 0, y: 0.25, z: 0 }, scale: { x: t.track, y: 0.6, z: t.wheelBase + 1.4 } }));
-  must(world.insert(body, og.Mesh, { geometry: box, material: paintOf(world, id), castShadow: true }));
-  const tyre = must(og.render.cylinderGeometry(world, { radiusTop: t.wheelRadius, radiusBottom: t.wheelRadius, height: 0.25, radialSegments: 16 }));
-  const rubber = must(og.render.standardMaterial(world, { color: { r: 0.06, g: 0.06, b: 0.06 }, roughness: 0.8 }));
+  const model = must(og.load.gltf(world, carModelAsset(id)));
+  must(world.instantiate(model, { name: `${name}/body`, parent: car, position: { x: 0, y: -0.34, z: 0 } }));
   for (const [spot, side, end] of CORNERS) {
     const mount = { x: (side * t.track) / 2, y: t.mountHeight, z: (end * t.wheelBase) / 2 };
     const w = must(world.spawn({ name: `${name}/wheel-${spot}`, parent: car, position: mount, quaternion: ACROSS }));
-    must(world.insert(w, og.Mesh, { geometry: tyre, material: rubber, castShadow: true }));
     if (ownWheels) {
       must(world.insert(w, og.VehicleWheel, {
         mount, radius: t.wheelRadius, suspensionRest: t.suspensionRest, suspensionTravel: t.suspensionTravel, suspensionStiffness: t.suspensionStiffness,

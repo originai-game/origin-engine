@@ -12,15 +12,14 @@ import { Drive } from "./car.ts";
 import { must, named } from "./must.ts";
 import { RaceFinished, RaceGo, RaceStaged } from "./race.ts";
 
-/** A sine with its first overtones, one second looped: the engine's hum, pitched by og.AudioSource.playbackRate. */
+/** Cooked commercial engine loop sound, pitched by og.AudioSource.playbackRate. */
 function engineTone(world: World) {
-  const rate = 48000;
-  const samples = new Float32Array(rate);
-  for (let i = 0; i < rate; i++) {
-    const t = (i / rate) * Math.PI * 2 * 55;
-    samples[i] = 0.3 * math.sin(t) + 0.15 * math.sin(2 * t) + 0.08 * math.sin(3 * t);
-  }
-  return must(og.audio.createSound(world, { samples, rate, channels: 1 }));
+  return must(og.load.sound(world, "base/sounds/engine-loop"));
+}
+
+/** Cooked commercial tire-skid screech loop, volume driven by tyre slip. */
+function skidTone(world: World) {
+  return must(og.load.sound(world, "base/sounds/tire-skid"));
 }
 
 /** Two bars at 128 bpm: a bass on the beat and a fifth above it on the off-beat, A minor to F. */
@@ -42,19 +41,28 @@ function musicLoop(world: World) {
 }
 
 export function startAudio(world: World): void {
-  must(world.insert(named(world, "car"), og.AudioSource, { sound: engineTone(world), bus: "sfx", loop: true, volume: 0.4, playbackRate: 0.6 }));
+  const car = named(world, "car");
+  must(world.insert(car, og.AudioSource, { sound: engineTone(world), bus: "sfx", loop: true, volume: 0.42, playbackRate: 0.65 }));
+  const skid = must(world.spawn({ name: "car/skid-sfx", parent: car }));
+  must(world.insert(skid, og.AudioSource, { sound: skidTone(world), bus: "sfx", loop: true, volume: 0, playing: true }));
 }
 
 /** An engine's pitch: the revs for a car with a gearbox, else the speed. */
 function pitch(world: World, car: Entity, kmh: number): number {
   const v = must(world.get(car, og.Vehicle));
-  return v.model === "drivetrain" ? 0.5 + 1.5 * (v.rpm / v.maxRpm) : 0.6 + Math.min(1.4, kmh / 60);
+  return v.model === "drivetrain" ? 0.55 + 1.45 * (v.rpm / v.maxRpm) : 0.65 + Math.min(1.35, kmh / 60);
 }
 
-/** The engines' pitch. */
+/** The engines' pitch and tire-skid screech level. */
 export const EngineNote = defineSystem("EngineNote", { reads: [Drive, og.Vehicle], writes: [og.AudioSource], after: ["Ground"] }, (_q, _t, world) => {
   const car = named(world, "car");
-  must(world.set(car, og.AudioSource, { playbackRate: pitch(world, car, must(world.resource(Drive)).kmh) }));
+  const d = must(world.resource(Drive));
+  must(world.set(car, og.AudioSource, { playbackRate: pitch(world, car, d.kmh) }));
+  const skid = world.find("car/skid-sfx");
+  if (skid !== null && world.has(skid, og.AudioSource)) {
+    const slide = Math.abs(d.slip) > 0.15 && d.kmh > 10 ? Math.min(0.65, Math.abs(d.slip) * 0.75) : 0;
+    must(world.set(skid, og.AudioSource, { volume: slide }));
+  }
   const rival = world.find("rival");
   if (rival !== null && world.has(rival, og.AudioSource)) {
     must(world.set(rival, og.AudioSource, { playbackRate: pitch(world, rival, Math.abs(must(world.get(rival, og.Vehicle)).speed) * 3.6) }));

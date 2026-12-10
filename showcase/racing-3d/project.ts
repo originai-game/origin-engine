@@ -8,6 +8,7 @@ export default defineProject({
   tick: 60,
   seed: 1,
   scene: "circuit",
+  look: ref("base/looks/ridgeline"),
   scenes: { circuit: ref("base/scenes/circuit"), garage: ref("base/scenes/garage") },
   screens: {
     title: "0:show:title",

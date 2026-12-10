@@ -3,6 +3,18 @@ cooked/
 og-out/
 
 # og-assets: the files og-assets.json pins, installed by `bun scripts/assets.ts ensure` (written by the tool)
+/assets/audio/engine-loop.mp3
+/assets/audio/tire-skid.mp3
 /assets/fonts/InstrumentSans-Regular.ttf
 /assets/fonts/PTMono-Regular.ttf
+/assets/models/coupe-car.glb
+/assets/models/gt-roadster.glb
+/assets/models/rally-car.glb
+/assets/textures/asphalt-diff.jpg
+/assets/textures/asphalt-nor.png
+/assets/textures/asphalt-rough.png
+/assets/textures/grass-diff.jpg
+/assets/textures/grass-nor.png
+/assets/textures/gravel-diff.jpg
+/assets/textures/gravel-nor.png
 # og-assets end
