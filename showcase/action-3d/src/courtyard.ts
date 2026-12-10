@@ -50,13 +50,19 @@ export function buildCourtyard(world: World): void {
   must(world.insert(floor, og.Mesh, { geometry: must(og.render.boxGeometry(world, { width: 26, height: 0.5, depth: 26 })), material: floorMat, receiveShadow: true, castShadow: false }));
   must(world.insert(floor, og.Collider, { shape: "box", size: { x: 26, y: 0.5, z: 26 }, layers: LAYER_WORLD, surfaceTag: SURFACE_STONE }));
 
-  const wallMat = stone(world, "stone-brick", { x: 8, y: 2 }, {
+  const wallMat = must(og.render.standardMaterial(world, {
+    map: must(og.load.texture(world, "base/textures/castle-stone-diff")),
+    normalMap: must(og.load.texture(world, "base/textures/castle-stone-nor")),
+    normalScale: { x: 1.35, y: 1.35 },
+    mapRepeat: { x: 8, y: 2 },
+    normalMapRepeat: { x: 8, y: 2 },
+    roughness: 0.9,
     color: { r: 0.72, g: 0.68, b: 0.64 },
     grime: 1,
     grimeColor: { r: 0.05, g: 0.045, b: 0.04 },
     grimeHeight: 1.2,
     stains: 0.6,
-  });
+  }));
   const walls: readonly { name: string; pos: Vector3; size: Vector3 }[] = [
     { name: "wall-north", pos: { x: 0, y: 2.25, z: -12.6 }, size: { x: 26, y: 4.5, z: 1.2 } },
     { name: "wall-south", pos: { x: 0, y: 2.25, z: 12.6 }, size: { x: 26, y: 4.5, z: 1.2 } },
@@ -67,6 +73,16 @@ export function buildCourtyard(world: World): void {
     const e = must(world.spawn({ name: w.name, position: w.pos }));
     must(world.insert(e, og.Mesh, { geometry: must(og.render.boxGeometry(world, { width: w.size.x, height: w.size.y, depth: w.size.z })), material: wallMat, castShadow: true, receiveShadow: true }));
     must(world.insert(e, og.Collider, { shape: "box", size: w.size, layers: LAYER_WORLD, surfaceTag: SURFACE_STONE }));
+  }
+  // Fortress battlements crowning the four keep walls.
+  const merlonGeo = must(og.render.boxGeometry(world, { width: 1.2, height: 0.85, depth: 1.2 }));
+  let merlonIdx = 0;
+  for (let d = -10.5; d <= 10.5; d += 3.0) {
+    for (const [x, z] of [[d, -12.6], [d, 12.6], [-12.6, d], [12.6, d]] as const) {
+      if (z < -12 && Math.abs(x) < 3.2) continue;
+      const m = must(world.spawn({ name: `merlon-${merlonIdx++}`, position: { x, y: 4.9, z } }));
+      must(world.insert(m, og.Mesh, { geometry: merlonGeo, material: wallMat, castShadow: true, receiveShadow: true }));
+    }
   }
 
   const column = must(og.load.gltf(world, "base/models/column"));

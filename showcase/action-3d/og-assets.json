@@ -301,6 +301,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/gothic-arch.glb",
+      "sha256": "ca57f38b137d1290cecaff32689b21cfbb4ed95a10de34e4b2044bb865962ea9",
+      "size": 2263984,
+      "visibility": "public"
+    },
+    {
       "path": "assets/props/axe.glb",
       "sha256": "b3b815e6c9df6b07ec6b5eef0dde7b389c658de497e941d576b2750b3cda066e",
       "size": 387940,
@@ -430,6 +436,18 @@
       "path": "assets/textures/atlas.png",
       "sha256": "5618c4daa45fc2071dacf76d302e4bf100fde7f68efc2be1c4e909625fc651dc",
       "size": 46280,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/castle-stone-diff.jpg",
+      "sha256": "fc600d78ca599afa2f87b7f343f7ad553b524fdf3d43baeea8abbe7ace7f87ca",
+      "size": 351618,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/castle-stone-nor.png",
+      "sha256": "9692f2975ed4d6095f00601321c8e4b7557e7398df9f85f9d7e2c8eadc7b7cae",
+      "size": 2875744,
       "visibility": "public"
     },
     {

@@ -55,6 +55,7 @@ node_modules/
 /assets/fonts/latin/sv.hyph
 /assets/fonts/latin/tk.hyph
 /assets/fonts/latin/tr.hyph
+/assets/models/gothic-arch.glb
 /assets/props/axe.glb
 /assets/props/barrel/barrel_03.bin
 /assets/props/barrel/barrel_03_1k.gltf
@@ -77,6 +78,8 @@ node_modules/
 /assets/props/sword.glb
 /assets/props/war-banner.glb
 /assets/textures/atlas.png
+/assets/textures/castle-stone-diff.jpg
+/assets/textures/castle-stone-nor.png
 /assets/textures/flagstone/arm.jpg
 /assets/textures/flagstone/diff.jpg
 /assets/textures/flagstone/nor.jpg
