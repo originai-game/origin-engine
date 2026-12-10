@@ -38,7 +38,9 @@
 //!    permissive collapses account for normals, UVs and vertex colours
 //!    while retaining source corners and locking deformation seams. The
 //!    surface moves at most `ArtShape.silhouette`, else
-//!    [`SHAPE_ERROR`] of the model's bounding radius. Each primitive goes as
+//!    [`SHAPE_ERROR`] of the model's bounding radius with flat normals and
+//!    [`SHAPE_ERROR_SMOOTH`] otherwise (a tenth of it: a shaded curve shows
+//!    a collapse a facet hides). Each primitive goes as
 //!    far as that bound lets it, and the budget's remainder is shared in
 //!    proportion to what each has left, so the model lands at the budget
 //!    ([`Plan`]). When even that is past the budget, every primitive stops
@@ -150,7 +152,7 @@ pub struct Conform {
     pub character_faces: u32,
     /// `ArtShape.silhouette`: the thinnest feature a model keeps, in
     /// metres; the most decimation may move its surface (0: a fraction of
-    /// the model's bounding radius, [`SHAPE_ERROR`]).
+    /// the model's bounding radius, [`SHAPE_ERROR`] or [`SHAPE_ERROR_SMOOTH`]).
     pub silhouette: f32,
     pub normals: Normals,
     /// `ArtShape.facetAngle`: with flat normals, the degrees within which
@@ -374,10 +376,12 @@ impl Conform {
             return atlas;
         }
         format!(
-            "conform-mesh faces {} {} silhouette {} normals {:?} facets {} bevel {} voxel {} bakes {} {} line {:?}{atlas}",
+            "conform-mesh faces {} {} silhouette {} shape-error flat {} shaded {} normals {:?} smooth-by-position facets {} bevel {} voxel {} bakes {} {} line {:?}{atlas}",
             self.prop_faces,
             self.character_faces,
             self.silhouette,
+            geometry::SHAPE_ERROR,
+            geometry::SHAPE_ERROR_SMOOTH,
             self.normals,
             self.facet_angle,
             self.bevel,

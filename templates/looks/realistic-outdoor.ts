@@ -54,6 +54,6 @@ export default file.look({
   ArtShape: {
     propFaces: 40000,
     characterFaces: 60000,
-    normals: "smooth",
+    normals: "any",
   },
 });

@@ -127,9 +127,14 @@ fn by_position(v: &[FVertex], idx: &[u32]) -> Vec<u32> {
     idx.iter().map(|&i| rep[i as usize]).collect()
 }
 
-/// Without `ArtShape.silhouette`, the most decimation may move a model's
-/// surface: this fraction of its bounding radius (half its longest side).
+/// Without `ArtShape.silhouette`, the most decimation may move a flat-shaded
+/// model's surface: this fraction of its bounding radius (half its longest side).
 pub const SHAPE_ERROR: f32 = 0.05;
+
+/// Without `ArtShape.silhouette`, the tighter surface tolerance for smooth or
+/// authored-normal models (0.5 % of bounding radius) so decimation preserves
+/// curved panels and hard-surface silhouettes instead of collapsing them.
+pub const SHAPE_ERROR_SMOOTH: f32 = 0.005;
 
 /// Edge collapses towards `target` triangles (0: the error-bound floor).
 /// Open/material borders stay locked; seams may collapse within the
@@ -151,7 +156,7 @@ fn simplified(
         error,
         opts,
         locks,
-        if normals == Normals::Any { 0.5 } else { 0.0 },
+        if normals == Normals::Flat { 0.0 } else { 0.5 },
     )
     .0
 }
@@ -233,9 +238,14 @@ impl Plan {
         let metres = if c.silhouette > 0.0 {
             (c.silhouette, "ArtShape.silhouette".to_string())
         } else {
+            let frac = if c.normals == Normals::Flat {
+                SHAPE_ERROR
+            } else {
+                SHAPE_ERROR_SMOOTH
+            };
             (
-                SHAPE_ERROR * extent(src) / 2.0,
-                format!("{:.0} % of its bounding radius", SHAPE_ERROR * 100.0),
+                frac * extent(src) / 2.0,
+                format!("{:.1} % of its bounding radius", frac * 100.0),
             )
         };
         let mut plan = Plan {
@@ -599,10 +609,11 @@ pub(super) fn bevel(
     Some((hard_edges.len(), added))
 }
 
-/// Drops only faces that collapse or reverse on the stored position grid.
-/// A face thinner than a grid step can still round to a nonzero triangle;
-/// removing it would open an otherwise closed surface.
-fn drop_degenerate(v: &mut Vec<FVertex>, idx: &mut Vec<u32>, src: &mut Vec<u32>) {
+/// Drops only truly degenerate (zero-area) triangles. For `Normals::Flat`,
+/// also drops triangles that collapse or invert on the 16-bit quantized grid
+/// so flat face normals never flip; for smooth/authored meshes, thin valid
+/// triangles are kept so curved surfaces never develop black cracks/holes.
+fn drop_degenerate(v: &mut Vec<FVertex>, idx: &mut Vec<u32>, src: &mut Vec<u32>, flat: bool) {
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
     for x in v.iter() {
         lo = lo.min(pos(x));
@@ -624,9 +635,17 @@ fn drop_degenerate(v: &mut Vec<FVertex>, idx: &mut Vec<u32>, src: &mut Vec<u32>)
         .iter()
         .map(|t| {
             let [a, b, c] = t.each_ref().map(pos);
-            let [qa, qb, qc] = [a, b, c].map(|p| quantized(p).as_dvec3());
-            let [a, b, c] = [a, b, c].map(|p| p.as_dvec3());
-            (qb - qa).cross(qc - qa).dot((b - a).cross(c - a)) > 0.0
+            let [da, db, dc] = [a, b, c].map(|p| p.as_dvec3());
+            let area_n = (db - da).cross(dc - da);
+            if area_n.length_squared() <= 0.0 {
+                return false;
+            }
+            if flat {
+                let [qa, qb, qc] = [a, b, c].map(|p| quantized(p).as_dvec3());
+                (qb - qa).cross(qc - qa).dot(area_n) > 0.0
+            } else {
+                true
+            }
         })
         .collect();
     if keep.iter().all(|&k| k) {
@@ -644,7 +663,7 @@ fn drop_degenerate(v: &mut Vec<FVertex>, idx: &mut Vec<u32>, src: &mut Vec<u32>)
 /// the same.
 fn shade(v: &mut Vec<FVertex>, idx: &mut Vec<u32>, src: &mut Vec<u32>, normals: Normals) {
     unweld(v, idx, src);
-    drop_degenerate(v, idx, src);
+    drop_degenerate(v, idx, src, normals == Normals::Flat);
     let tris = v.len() / 3;
     let face: Vec<Vec3> = (0..tris)
         .map(|f| cross(v, &idx[f * 3..f * 3 + 3]))
@@ -660,13 +679,14 @@ fn shade(v: &mut Vec<FVertex>, idx: &mut Vec<u32>, src: &mut Vec<u32>, normals: 
             }
         }
         Normals::Smooth => {
-            let mut sum: BTreeMap<([u32; 3], [u32; 2]), Vec3> = BTreeMap::new();
+            // Smooth across UV chart seams by position so xatlas UV islands
+            // never introduce hard lighting creases across continuous curves.
+            let mut sum: BTreeMap<[u32; 3], Vec3> = BTreeMap::new();
             for i in 0..v.len() {
-                *sum.entry((pkey(v[i].p), v[i].uv.map(f32::to_bits)))
-                    .or_insert(Vec3::ZERO) += face[i / 3];
+                *sum.entry(pkey(v[i].p)).or_insert(Vec3::ZERO) += face[i / 3];
             }
             for i in 0..v.len() {
-                let n = sum[&(pkey(v[i].p), v[i].uv.map(f32::to_bits))];
+                let n = sum[&pkey(v[i].p)];
                 set(v, i, n);
             }
         }
@@ -1306,4 +1326,67 @@ pub(in crate::cook) fn hull_header(l: &Line, primitives: usize) -> Vec<u8> {
         primitives as u32,
     ];
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vert(p: [f32; 3], uv: [f32; 2]) -> FVertex {
+        FVertex {
+            p,
+            n: [0.0, 1.0, 0.0],
+            uv,
+            c: [1.0; 4],
+            t: [0.0; 4],
+            key: [0, 0],
+        }
+    }
+
+    #[test]
+    fn shade_smooth_crosses_uv_seams() {
+        // Two triangles sharing edge (0,0,0)-(0,0,1) at a 90° fold, but with
+        // disjoint UV coordinates (simulating an xatlas UV island seam).
+        let mut v = vec![
+            vert([0.0, 0.0, 0.0], [0.0, 0.0]),
+            vert([0.0, 0.0, 1.0], [0.0, 0.5]),
+            vert([1.0, 0.0, 0.0], [0.5, 0.0]),
+            vert([0.0, 0.0, 0.0], [0.9, 0.9]),
+            vert([0.0, 1.0, 0.0], [0.9, 1.0]),
+            vert([0.0, 0.0, 1.0], [1.0, 0.9]),
+        ];
+        let mut idx = vec![0, 1, 2, 3, 4, 5];
+        let mut src = vec![0, 1, 2, 3, 4, 5];
+        shade(&mut v, &mut idx, &mut src, Normals::Smooth);
+        assert_eq!(idx.len(), 6);
+        let n0 = Vec3::from(v[0].n);
+        let n3 = Vec3::from(v[3].n);
+        assert!(
+            n0.dot(n3) > 0.999,
+            "smooth shading must cross UV seams: got {n0:?} vs {n3:?}"
+        );
+    }
+
+    #[test]
+    fn shade_smooth_keeps_thin_valid_triangles() {
+        // A large bounding box [0, 10] with a thin valid triangle whose
+        // thickness is sub-step on the u16 quantization grid. Smooth shading
+        // must keep it intact rather than punching a hole in the surface.
+        let mut v = vec![
+            vert([0.0, 0.0, 0.0], [0.0, 0.0]),
+            vert([10.0, 0.0, 0.0], [1.0, 0.0]),
+            vert([10.0, 10.0, 0.0], [1.0, 1.0]),
+            vert([1.0, 1.0, 0.0], [0.1, 0.1]),
+            vert([1.0 + 1e-4, 1.0, 0.0], [0.1, 0.1]),
+            vert([1.0, 1.0 + 1e-4, 0.0], [0.1, 0.1]),
+        ];
+        let mut idx = vec![0, 1, 2, 3, 4, 5];
+        let mut src = vec![0, 1, 2, 3, 4, 5];
+        shade(&mut v, &mut idx, &mut src, Normals::Smooth);
+        assert_eq!(
+            idx.len(),
+            6,
+            "smooth shading must not drop thin valid faces"
+        );
+    }
 }
