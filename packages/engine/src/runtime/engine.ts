@@ -51,6 +51,8 @@ function dispatchCall(kind: number, engine: number, id: number, query: number, t
     }
   }
   if (kind === DISPATCH_PLATFORM) {
+    const outerCall = rt.calling;
+    rt.calling = { engine, tick, world: worldFor(engine) };
     try {
       const eng = engines.get(engine);
       eng?.pumpPlatform();
@@ -72,6 +74,8 @@ function dispatchCall(kind: number, engine: number, id: number, query: number, t
       return { ok: true, value: null };
     } catch (e) {
       return refused(message(e));
+    } finally {
+      rt.calling = outerCall;
     }
   }
   const fn = callbacks[id];

@@ -79,7 +79,7 @@ function decodedOnce<T>(key: string, bytes: Uint8Array): T {
 }
 
 export const ui = Object.freeze({
-  scope: (world: W, id: string): Api.UiScope => uiReactor(world).scope(id),
+  scope: (world: W, id: string, desc?: Api.UiScopeDesc): Api.UiScope => uiReactor(world).scope(id, desc),
   frameViewport: (): Api.Viewport => decodedOnce("viewport", abi().og_ui_frame_viewport()),
   frameTheme: (): Api.UiTheme => decodedOnce("theme", abi().og_ui_frame_theme()),
 });

@@ -36,7 +36,7 @@ function uiStores(world: World) {
 }
 
 function resetSnapshot(world: World, initial = "") {
-  return og.ui.scope(world, "reset").writable("initial", initial);
+  return og.ui.scope(world, "reset", { session: true }).writable("initial", initial);
 }
 
 export function showScreen(world: World, view: string) {

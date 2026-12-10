@@ -115,9 +115,13 @@ export class UiReactor {
     return true;
   }
 
-  scope(id: string): UiScope {
+  scope(id: string, desc?: { readonly session?: boolean }): UiScope {
     let scope = this.scopes.get(id);
-    if (!scope) this.scopes.set(id, scope = new Scope(this, id));
+    if (!scope) {
+      this.scopes.set(id, scope = new Scope(this, id, desc?.session === true));
+    } else if (desc?.session !== undefined && desc.session !== scope.session) {
+      this.error({ scope: id, id: "$scope" }, "scope was already declared with a different session setting");
+    }
     return scope;
   }
 
@@ -130,6 +134,7 @@ export class UiReactor {
   }
 
   changed(store?: Store): void {
+    if (store && this.scopes.get(store.source.scope)?.session) return;
     this.dirty = true;
     if (store && store.kind !== "derived") this.dirtyStores.add(store);
   }
@@ -141,7 +146,7 @@ export class UiReactor {
   captureDelta(): UiStoreDelta | null {
     if (this.dirtyStores.size === 0 && this.removedStores.length === 0) return null;
     const upserts = [...this.dirtyStores]
-      .filter((s) => !s.disposed && s.kind !== "derived")
+      .filter((s) => !s.disposed && s.kind !== "derived" && !this.scopes.get(s.source.scope)?.session)
       .sort((a, b) =>
         a.source.scope !== b.source.scope
           ? (a.source.scope < b.source.scope ? -1 : 1)
@@ -159,6 +164,7 @@ export class UiReactor {
    */
   captureCheckpoint(): Uint8Array {
     const values = [...this.scopes.values()]
+      .filter((scope) => !scope.session)
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       .flatMap((scope) =>
         [...scope.stores.values()]
@@ -236,6 +242,7 @@ export class UiReactor {
       scope.set(entry.id, valueCopy(entry.value));
     }
     for (const scope of this.scopes.values()) {
+      if (scope.session) continue;
       for (const store of scope.stores.values()) {
         const values = saved.get(scope.id);
         if (store.kind !== "derived" && values?.has(store.source.id)) store.validate(values.get(store.source.id));
@@ -244,6 +251,7 @@ export class UiReactor {
     this.saved = saved;
     batch(() => {
       for (const scope of this.scopes.values()) {
+        if (scope.session) continue;
         for (const store of scope.stores.values()) {
           if (store.kind === "derived") continue;
           const value = saved.get(scope.id);
@@ -256,6 +264,7 @@ export class UiReactor {
   }
 
   initial(source: UiSource, fallback: unknown): unknown {
+    if (this.scopes.get(source.scope)?.session) return fallback;
     const scope = this.saved.get(source.scope);
     return scope?.has(source.id) ? scope.get(source.id) : fallback;
   }
@@ -345,14 +354,14 @@ export class UiReactor {
   dispose(scope: Scope): Result<void> {
     if (this.computing || this.notifying) return this.error({ scope: scope.id, id: "dispose" }, "cannot dispose during a store callback");
     for (const store of scope.stores.values()) {
-      if (store.kind !== "derived") this.removedStores.push({ ...store.source });
+      if (!scope.session && store.kind !== "derived") this.removedStores.push({ ...store.source });
       this.dirtyStores.delete(store);
       store.dispose();
     }
     this.scopes.delete(scope.id);
     this.saved.delete(scope.id);
     this.managed.delete(scope);
-    this.changed();
+    if (!scope.session) this.changed();
     return ok();
   }
 }
@@ -404,7 +413,8 @@ class Scope implements UiScope {
   readonly stores = new Map<string, Store>();
   private readonly reactor: UiReactor;
   readonly id: string;
-  constructor(reactor: UiReactor, id: string) { this.reactor = reactor; this.id = id; }
+  readonly session: boolean;
+  constructor(reactor: UiReactor, id: string, session = false) { this.reactor = reactor; this.id = id; this.session = session; }
 
   private declare(id: string, kind: Kind, initial: unknown): Store {
     const source = Object.freeze({ scope: this.id, id });

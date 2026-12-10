@@ -225,3 +225,47 @@ test.skipIf(STALE_WASM)("one world saves to the same text on both hosts, publish
     if (to !== "publish") expect(back.restored?.hash).toBe(node.hash);
   }
 });
+
+test("session UI scope survives world.restore and stays out of world.snapshot", () => {
+  const Counter = defineResource("SessionScopeCounter", { value: u32(0) });
+  let saved = "";
+  let afterFirst = "";
+  let afterSecond = "";
+  const g = og.game({
+    resources: [Counter],
+    start(world: World) {
+      const saves = og.ui.scope(world, "saves", { session: true });
+      const slot = saves.writable("start", "");
+      const normal = og.ui.scope(world, "sim").writable("note", "initial");
+      const snap = world.snapshot();
+      if (!snap.ok) throw new Error(snap.reason);
+      saved = snap.value;
+      expect(slot.set(snap.value).ok).toBeTrue();
+      expect(normal.set("changed").ok).toBeTrue();
+      const c = world.resource(Counter);
+      if (c.ok) c.value.value = 42;
+      // Restoring from the snapshot stored in the session scope must leave the
+      // session scope intact while rolling back normal scopes and resources.
+      expect(world.restore(saves.get(slot)).ok).toBeTrue();
+      afterFirst = saves.get(slot);
+      expect(og.ui.scope(world, "sim").get(normal)).toBe("initial");
+      const cAfter = world.resource(Counter);
+      expect(cAfter.ok && cAfter.value.value).toBe(0);
+      // A second restore proves the session scope was not cleared by the first.
+      if (cAfter.ok) cAfter.value.value = 99;
+      expect(world.restore(saves.get(slot)).ok).toBeTrue();
+      afterSecond = saves.get(slot);
+      expect(world.resource(Counter)).toEqual({ ok: true, value: expect.objectContaining({ value: 0 }) });
+    },
+  });
+  const r = createEngine(g as unknown as GameToken);
+  if (!r.ok) throw new Error(r.reason);
+  const engine = r.value;
+  try {
+    expect(saved.length).toBeGreaterThan(0);
+    expect(afterFirst).toBe(saved);
+    expect(afterSecond).toBe(saved);
+  } finally {
+    engine.destroy();
+  }
+});

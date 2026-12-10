@@ -82,12 +82,25 @@ pub trait UiScope {
     fn dispose() -> Result<Void>;
 }
 
-/// Named svelte/store-compatible presentation data, owned by TypeScript on the same signals graph as TSX. Only source-value OGWire checkpoints enter Rust; derived callbacks and subscriptions stay in TypeScript. A snapshot holds the source values and world.restore puts them back, before a system reads them.
+/// Options for [`scope`].
+#[og::desc]
+pub struct UiScopeDesc {
+    /// Keep this scope outside world snapshots and restores (the session's own
+    /// stores, such as a saved fresh-start snapshot or in-memory checkpoint).
+    /// False by default: ordinary UI scopes are saved with `world.snapshot`
+    /// and put back by `world.restore`.
+    pub session: bool,
+}
+
+/// Named svelte/store-compatible presentation data, owned by TypeScript on the same signals graph as TSX. Only source-value OGWire checkpoints enter Rust; derived callbacks and subscriptions stay in TypeScript. By default a snapshot holds the source values and world.restore puts them back before a system reads them; with `desc.session` true the scope lives on the world across restores and is left out of snapshots.
 #[og::host(false)]
 pub fn scope(
     /// The world that owns the presentation checkpoint.
     world: World,
     /// An explicit, nonempty stable scope name.
     id: String,
+    /// Whether the scope is session-scoped (excluded from snapshots and preserved across world.restore).
+    #[og::optional]
+    desc: UiScopeDesc,
 ) -> UiScope {
 }
