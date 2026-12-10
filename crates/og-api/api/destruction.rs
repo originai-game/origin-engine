@@ -378,7 +378,7 @@ pub fn info(
 ) -> Result<DestructibleInfo> {
 }
 
-/// A material's og.Destructible tuning (MATERIAL_*): toughness, strength, friction, tension, density and how hard a hit must be to hurt it, measured against the props of the destruction-yard test fixture (a brick wall, a concrete pillar, a crate, a pane). Pair it with a model whose fracture block has the same `style` (brick, concrete, wood, glass).
+/// A material's og.Destructible tuning (MATERIAL_*): toughness, strength, friction, tension, density and how hard a hit must be to hurt it, measured against a brick wall, a concrete pillar, a crate and a pane. Pair it with a model whose fracture block has the same `style` (brick, concrete, wood, glass).
 #[og::returns("Refused for a kind that is none of MATERIAL_*.")]
 pub fn material(
     /// The world.
