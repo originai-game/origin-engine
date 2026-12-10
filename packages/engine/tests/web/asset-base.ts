@@ -1,5 +1,5 @@
 // A package served from an asset base, in
-// headless Chrome: a fixture is built with an asset base (webBuild's
+// headless Chrome: a showcase is built with an asset base (webBuild's
 // `publish.assets`, as `og build --assets` gives it), its page served from
 // 127.0.0.1 and its cooked/ from a CDN on localhost (another origin, CORS
 // `*`). The Worker's boot (src/web/boot.ts preloadBundle, run here on the
@@ -41,7 +41,7 @@ if (!existsSync(glueFile) || !readFileSync(glueFile, "utf8").includes("og_web_pu
 // The CDN: the build's cooked/, answering any origin. `/tampered/` serves
 // the same package with one byte of `victim` flipped, `/forged/` with the
 // manifest changed.
-const project = join(repo, "tests", "fixtures", "side-scroller");
+const project = join(repo, "showcase", "pixel-2d");
 cookProject(project, repo);
 let cooked = "";
 let victim = "";
@@ -68,9 +68,7 @@ if (!built.ok) throw new Error(built.reason);
 cooked = join(dist, "cooked");
 const config = JSON.parse(/<script type="application\/json" id="og-config">(.*?)<\/script>/s.exec(readFileSync(join(dist, "index.html"), "utf8"))![1]!) as { assets?: { base: string; manifest: string } };
 const listed = JSON.parse(readFileSync(join(dist, "og-build.json"), "utf8")) as { assets: { base: string; origin: string } | null; files: Array<{ path: string; bytes: number }> };
-// The first group's blobs, the largest of them the one changed.
-const firstGroup = listed.files.filter((f) => f.path.startsWith("cooked/") && f.path.endsWith(".ogb") && f.path !== "cooked/bundle.ogb" && !f.path.startsWith("cooked/stream/")).sort((a, b) => b.bytes - a.bytes);
-victim = firstGroup[0]!.path.slice("cooked/".length);
+const bytesOf = new Map(listed.files.map((f) => [f.path, f.bytes]));
 
 const boot = await Bun.build({ entrypoints: [join(pkg, "src", "web", "boot.ts")], target: "browser", format: "esm" });
 if (!boot.success) throw new Error(`bundling boot.ts: ${boot.logs.map(String).join("\n")}`);
@@ -113,7 +111,10 @@ try {
   const run = (variant: string) => tab.eval<Booted>(`globalThis.__boot(${JSON.stringify(base(variant))}, ${JSON.stringify(config.assets!.manifest)})`);
 
   const intact = await run("intact");
-  check(!intact.error && intact.failed === 0 && intact.files === firstGroup.length && intact.files > 2 && intact.fails.length === 0, `the intact package boots whole (${intact.files} files)`, intact);
+  // What the boot fetched, its manifests aside: the largest of them is the one changed.
+  const fetched = [...new Set(intact.puts ?? [])].filter((p) => !p.endsWith("/bundle.ogb")).map((p) => p.slice(`${base("intact")}/cooked/`.length));
+  check(!intact.error && intact.failed === 0 && intact.files === fetched.length && intact.files > 2 && intact.fails.length === 0, `the intact package boots whole (${intact.files} files)`, intact);
+  victim = fetched.sort((a, b) => (bytesOf.get(`cooked/${b}`) ?? 0) - (bytesOf.get(`cooked/${a}`) ?? 0))[0] ?? "";
   check(intact.puts.length > 1 && intact.puts.every((p) => p.startsWith(`${base("intact")}/cooked/`)), "every file came from the asset base", intact.puts.filter((p) => !p.startsWith(base("intact"))));
   check(intact.checked >= intact.files, `every file had its integrity (${intact.checked} listed)`, intact.checked);
 
