@@ -36,9 +36,10 @@ interface Hero {
   hold: number;
 }
 const HEROES: Record<string, Hero> = {
-  // The cover as the game starts (sunset, clear, summer), once the cloak
-  // hangs and the sea runs.
-  "the-last-light": { commands: "", hold: 4 },
+  // The island from where the explorer starts, once the sea runs.
+  "open-world": { commands: "0:show:playing", hold: 4 },
+  // The courtyard as the duel opens.
+  "action-3d": { commands: "0:show:playing", hold: 4 },
 };
 
 const args = process.argv.slice(2);
@@ -76,8 +77,14 @@ const catalogue = JSON.parse(readFileSync(join(repo, "packages/knowledge/looks/c
 const all = catalogue.styles.filter((s) => s.look.profiles.includes("3d")).flatMap((s) => [s.slug, ...(s.variants ?? []).map((v) => `${s.slug}:${v.name}`)]);
 const todo = !draw ? [] : names.length ? names : all;
 
-const metadata = JSON.parse(readFileSync(join(project, "og-project.json"), "utf8")) as { look: { $ogRef: string } };
-const look = `content/${metadata.look.$ogRef.replace(/^base\//, "")}.ts`;
+// The look the project starts in, as og reads its project.ts.
+const inspected = spawnSync(og, ["inspect", "project", "--project", project, "--json"], { encoding: "utf8" });
+if (inspected.status !== 0) {
+  console.error((inspected.stderr || inspected.stdout).trim());
+  process.exit(1);
+}
+const { startup } = JSON.parse(inspected.stdout) as { startup: { look: string } };
+const look = `content/${startup.look.replace(/^base\//, "")}.ts`;
 const ownLook = readFileSync(join(project, look), "utf8");
 
 const ensure = spawnSync("bun", [join(repo, "scripts/assets.ts"), "ensure", project], { encoding: "utf8" });
