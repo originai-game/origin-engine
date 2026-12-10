@@ -1,0 +1,460 @@
+// Sakura Shrine: stylized 3D courtyard showcasing live NPR Look switching
+// (anime, cartoon, ink-comic, watercolor), deformable Cloth + WindMotor +
+// SoftBody physics, Afterimage dash trails, Beam channeling, SpringBone +
+// SpringCollider, Equipment + ItemInstance, DoF + chromatic aberration, and
+// koto/shamisen shrine audio.
+import {
+  defineEvent,
+  defineResource,
+  defineSystem,
+  f32,
+  math,
+  og,
+  str,
+  u32,
+  type Entity,
+  type World,
+} from "@origingame/engine";
+
+export const LOOKS = ["anime", "cartoon", "ink-comic", "watercolor"] as const;
+export type LookName = (typeof LOOKS)[number];
+
+export const ShrineState = defineResource("ShrineState", {
+  look: str(20, "anime"),
+  lookChanges: u32(0),
+  equipped: u32(1),
+  dashing: u32(0),
+  dashTicks: u32(0),
+  beamOn: u32(1),
+  clothMotion: f32(0),
+  softCenterY: f32(0),
+  attackPower: f32(25),
+});
+
+export const ShrineAction = defineEvent("ShrineAction", {
+  action: str(16),
+  value: str(24),
+});
+
+function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
+  if (!r.ok) throw new Error(r.reason);
+  return r.value;
+}
+
+function named(world: World, name: string): Entity {
+  const e = world.find(name);
+  if (e === null) throw new Error(`missing entity: ${name}`);
+  return e;
+}
+
+export function startShrine(world: World): void {
+  // Golden spring daylight with soft warm rim lighting.
+  const sun = must(world.spawn({
+    name: "sun",
+    quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0.42, y: -0.62, z: -0.66 }),
+  }));
+  must(world.insert(sun, og.DirectionalLight, {
+    color: { r: 1.0, g: 0.94, b: 0.88 },
+    intensity: 2.35,
+    castShadow: true,
+    shadowDistance: 30,
+  }));
+
+  // Mossy stone shrine courtyard terrace + central stone walkway + low perimeter wall + distant hills.
+  const grassMat = must(og.render.standardMaterial(world, { color: { r: 0.34, g: 0.56, b: 0.32 }, roughness: 0.88 }));
+  const ground = must(world.spawn({ name: "shrine-ground", position: { x: 0, y: -0.25, z: 0 } }));
+  must(world.insert(ground, og.Mesh, {
+    geometry: must(og.render.boxGeometry(world, { width: 120, height: 0.5, depth: 120 })),
+    material: grassMat,
+    receiveShadow: true,
+    castShadow: false,
+  }));
+  must(world.insert(ground, og.Collider, { shape: "box", size: { x: 120, y: 0.5, z: 120 } }));
+
+  // Low mossy stone shrine wall framing the back & sides so the courtyard feels grounded.
+  const wallMat = must(og.render.standardMaterial(world, { color: { r: 0.54, g: 0.55, b: 0.52 }, roughness: 0.88 }));
+  const wallCapMat = must(og.render.standardMaterial(world, { color: { r: 0.25, g: 0.28, b: 0.32 }, roughness: 0.72 }));
+  const walls: ReadonlyArray<readonly [string, number, number, number, number]> = [
+    ["wall-back", 0, -14.5, 32, 0.7],
+    ["wall-left", -15.5, -2.5, 0.7, 24],
+    ["wall-right", 15.5, -2.5, 0.7, 24],
+  ];
+  for (const [name, x, z, w, d] of walls) {
+    const wall = must(world.spawn({ name, position: { x, y: 0.75, z } }));
+    must(world.insert(wall, og.Mesh, {
+      geometry: must(og.render.boxGeometry(world, { width: w, height: 1.5, depth: d })),
+      material: wallMat,
+      receiveShadow: true,
+    }));
+    const cap = must(world.spawn({ name: `${name}-cap`, position: { x, y: 1.58, z } }));
+    must(world.insert(cap, og.Mesh, {
+      geometry: must(og.render.boxGeometry(world, { width: w + 0.25, height: 0.22, depth: d + 0.25 })),
+      material: wallCapMat,
+      receiveShadow: true,
+    }));
+  }
+
+  // Rolling distant spring mountain ridge beyond the shrine wall.
+  const hillMat = must(og.render.standardMaterial(world, { color: { r: 0.36, g: 0.48, b: 0.56 }, roughness: 0.94 }));
+  const hills: ReadonlyArray<readonly [number, number, number, number, number]> = [
+    [-22, -38, 18, 9, 14],
+    [0, -44, 24, 13, 16],
+    [24, -36, 19, 10, 14],
+  ];
+  for (let i = 0; i < hills.length; i++) {
+    const [x, z, sx, sy, sz] = hills[i]!;
+    const h = must(world.spawn({ name: `hill-${i}`, position: { x, y: sy * 0.2, z }, scale: { x: sx, y: sy, z: sz } }));
+    must(world.insert(h, og.Mesh, {
+      geometry: must(og.render.icosahedronGeometry(world, { radius: 1, detail: 2 })),
+      material: hillMat,
+      castShadow: false,
+      receiveShadow: false,
+    }));
+  }
+
+  const stoneMat = must(og.render.standardMaterial(world, { color: { r: 0.72, g: 0.7, b: 0.67 }, roughness: 0.82 }));
+  const walkway = must(world.spawn({ name: "shrine-walkway", position: { x: 0, y: 0.02, z: -1 } }));
+  must(world.insert(walkway, og.Mesh, {
+    geometry: must(og.render.boxGeometry(world, { width: 4.4, height: 0.08, depth: 20 })),
+    material: stoneMat,
+    receiveShadow: true,
+    castShadow: false,
+  }));
+
+  const daisMat = must(og.render.standardMaterial(world, { color: { r: 0.64, g: 0.62, b: 0.6 }, roughness: 0.78 }));
+  const dais = must(world.spawn({ name: "shrine-dais", position: { x: 0, y: 0.08, z: -5.2 } }));
+  must(world.insert(dais, og.Mesh, {
+    geometry: must(og.render.cylinderGeometry(world, { radiusTop: 3.4, radiusBottom: 3.8, height: 0.16, radialSegments: 24 })),
+    material: daisMat,
+    receiveShadow: true,
+    castShadow: false,
+  }));
+
+  // Commercial Meshy 7.1 crimson Torii gate framing the courtyard.
+  const torii = must(og.load.gltf(world, "base/models/torii"));
+  must(world.instantiate(torii, { name: "torii-gate", position: { x: 0, y: 0.06, z: -5.2 } }));
+
+  // Procedural weeping cherry blossom trees surrounding the shrine.
+  const sakura = must(og.load.gltf(world, "base/models/sakura-tree"));
+  const trees: ReadonlyArray<readonly [number, number, number, number]> = [
+    [-5.8, -5.6, 1.15, 0.3],
+    [5.8, -5.4, 1.1, 1.8],
+    [-6.6, 0.8, 1.0, 2.7],
+    [6.4, 1.4, 1.05, 4.1],
+    [-2.8, -10.5, 1.25, 0.9],
+    [3.2, -10.2, 1.2, 3.3],
+  ];
+  for (let i = 0; i < trees.length; i++) {
+    const [x, z, s, yaw] = trees[i]!;
+    must(world.instantiate(sakura, {
+      name: `sakura-${i}`,
+      position: { x, y: 0, z },
+      quaternion: og.transform.fromHeading(yaw),
+      scale: { x: s, y: s, z: s },
+    }));
+  }
+
+  // Traditional Toro stone lanterns flanking the walkway with warm point lights.
+  const lantern = must(og.load.gltf(world, "base/models/stone-lantern"));
+  const lanterns: ReadonlyArray<readonly [number, number]> = [
+    [-3.1, -2.2],
+    [3.1, -2.2],
+    [-3.1, 2.6],
+    [3.1, 2.6],
+  ];
+  for (let i = 0; i < lanterns.length; i++) {
+    const [x, z] = lanterns[i]!;
+    must(world.instantiate(lantern, { name: `lantern-${i}`, position: { x, y: 0, z } }));
+    const glow = must(world.spawn({ name: `lantern-light-${i}`, position: { x, y: 1.4, z } }));
+    must(world.insert(glow, og.PointLight, { color: { r: 1.0, g: 0.72, b: 0.36 }, intensity: 9, distance: 10 }));
+  }
+
+  // Commercial Meshy 7.1 rigged anime shrine heroine + animated clip + Afterimage + SpringBone/Collider.
+  const heroineAnim = must(og.load.animation(world, "base/models/heroine"));
+  const heroineModel = must(og.load.gltf(world, "base/models/heroine"));
+  const heroine = must(world.instantiate(heroineModel, {
+    name: "heroine",
+    position: { x: 0, y: 0.06, z: 0.5 },
+    quaternion: og.transform.fromHeading(0),
+  }));
+  must(world.insert(heroine, og.Skeleton, { asset: heroineAnim.skeleton, rootMotion: "off" }));
+  must(world.insert(heroine, og.MotionAgent, { drive: false }));
+  must(og.motion.pose(world, heroine, { pose: "idle", duration: 60 }));
+  must(world.insert(heroine, og.Afterimage, {
+    count: 5,
+    intervalTicks: 3,
+    opacity: 0.55,
+    color: { r: 1.0, g: 0.55, b: 0.78 },
+    additive: true,
+    active: false,
+  }));
+  must(world.insert(heroine, og.SpringCollider, {
+    skeleton: heroine,
+    joint: 2,
+    shape: "sphere",
+    offset: { x: 0, y: 0.1, z: 0 },
+    radius: 0.24,
+  }));
+  const ribbonBone = must(world.spawn({ name: "heroine-spring", parent: heroine, position: { x: 0, y: 1.5, z: -0.1 } }));
+  must(world.insert(ribbonBone, og.SpringBone, {
+    skeleton: heroine,
+    bone: "head_end",
+    stiffness: 45,
+    drag: 0.45,
+    tailOffset: { x: 0, y: 0.08, z: -0.18 },
+    wind: 0.35,
+  }));
+
+  // RPG Attributes + Equipment + ItemInstance (celestial spirit blade slung at the obi sash).
+  must(og.play.attrDefine(world, { entity: heroine, name: "attack", base: 10, min: 0, max: 200 }));
+  const bladeModel = must(og.load.gltf(world, "base/models/spirit-blade"));
+  const blade = must(world.instantiate(bladeModel, {
+    name: "spirit-blade",
+    parent: heroine,
+    position: { x: -0.24, y: 0.96, z: 0.08 },
+    quaternion: og.transform.fromAxisAngle({ x: 0.7, y: 0.15, z: -0.7 }, 1.15),
+  }));
+  must(world.insert(blade, og.Equipment, {
+    slot: "weapon",
+    attr: "attack",
+    bonus: 15,
+    equippedBy: heroine,
+  }));
+  must(world.insert(blade, og.ItemInstance, {
+    durability: 100,
+    maxDurability: 100,
+    affix: "Sakura-Blessed",
+    seed: 7,
+  }));
+
+  // Deformable Cloth vermilion shrine pennant fluttering beside the Torii pillar, driven by WindMotor.
+  const clothMat = must(og.render.standardMaterial(world, {
+    color: { r: 0.84, g: 0.14, b: 0.22 },
+    roughness: 0.68,
+    side: "double",
+  }));
+  const banner = must(world.spawn({ name: "shrine-banner", position: { x: -2.05, y: 3.15, z: -4.95 } }));
+  must(world.insert(banner, og.Cloth, {
+    columns: 6,
+    rows: 13,
+    spacing: 0.11,
+    pins: 1,
+    stiffness: 80000,
+    bending: 0.02,
+    damping: 0.92,
+    wind: { x: 2.2, y: 0.2, z: 0.8 },
+    gust: 0.8,
+    material: clothMat,
+  }));
+
+  const breeze = must(world.spawn({ name: "wind-motor", position: { x: -4.5, y: 2.6, z: -5.0 } }));
+  must(world.insert(breeze, og.WindMotor, { kind: "directional", radius: 12, strength: 8.5 }));
+
+  // Deformable SoftBody spirit orb bouncing on the stone terrace.
+  const orbMat = must(og.render.standardMaterial(world, {
+    color: { r: 0.78, g: 0.9, b: 1.0 },
+    emissive: { r: 0.35, g: 0.65, b: 1.0 },
+    emissiveIntensity: 1.2,
+    roughness: 0.18,
+  }));
+  const orb = must(world.spawn({ name: "spirit-orb", position: { x: 2.1, y: 1.65, z: -1.6 } }));
+  must(world.insert(orb, og.SoftBody, {
+    shape: "sphere",
+    radius: 0.42,
+    detail: 2,
+    pressure: 1.4,
+    stiffness: 65000,
+    volumeStiffness: 75000,
+    damping: 0.35,
+    material: orbMat,
+  }));
+
+  // Celestial spirit Beam arching between the two front lanterns through the Torii court.
+  const beam = must(world.spawn({
+    name: "spirit-beam",
+    position: { x: -3.1, y: 1.45, z: -2.2 },
+  }));
+  must(world.insert(beam, og.Beam, {
+    end: { x: 3.1, y: 1.45, z: -2.2 },
+    width: 0.14,
+    color: { r: 0.95, g: 0.52, b: 0.88 },
+    opacity: 0.85,
+    segments: 12,
+    jitter: 0.08,
+    seed: 19,
+    look: "emissive",
+  }));
+
+  // Drifting sakura blossom petals overhead.
+  const petals = must(og.load.emitter(world, "base/fx/petals"));
+  const canopyFx = must(world.spawn({ name: "sakura-petals", position: { x: 0, y: 4.8, z: -2.2 } }));
+  must(world.insert(canopyFx, og.ParticleSystem, { emitter: petals, seed: 31, startTick: 0, stopTick: 0 }));
+
+  // Commercial ElevenLabs shamisen/koto ambient theme.
+  const theme = must(og.load.sound(world, "base/sounds/shrine-theme"));
+  const music = must(world.spawn({ name: "shrine-music" }));
+  must(world.insert(music, og.AudioSource, { sound: theme, bus: "music", loop: true, volume: 0.55, playing: true }));
+
+  // Framing camera aimed at the heroine beneath the crimson Torii and sakura canopy.
+  const focus = must(world.spawn({ name: "cam-focus", position: { x: 0, y: 1.45, z: -1.6 } }));
+  must(world.insert(focus, og.OrbitCamera, {
+    distance: 7.4,
+    polar: 1.42,
+    azimuth: 0.18,
+    minDistance: 4,
+    maxDistance: 14,
+    smoothTime: 0.12,
+  }));
+
+  // Keyboard shortcuts for live play.
+  must(og.input.defineAction(world, { name: "dash", label: "Dash", actionMap: "gameplay", bindings: [{ control: "Space" }] }));
+  must(og.input.defineAction(world, { name: "cycleLook", label: "Cycle Look", actionMap: "gameplay", bindings: [{ control: "KeyL" }] }));
+  must(og.input.defineAction(world, { name: "toggleBlade", label: "Spirit Blade", actionMap: "gameplay", bindings: [{ control: "KeyE" }] }));
+  must(og.input.defineAction(world, { name: "toggleBeam", label: "Spirit Beam", actionMap: "gameplay", bindings: [{ control: "KeyB" }] }));
+}
+
+function applyStyle(world: World, lookName: string): void {
+  const name = (LOOKS as readonly string[]).includes(lookName) ? lookName : "anime";
+  const handle = must(og.load.look(world, `base/looks/${name}`));
+  must(og.render.applyLook(world, handle));
+  const st = must(world.resource(ShrineState));
+  st.look = name;
+  st.lookChanges += 1;
+  og.assert.reachable("stylized look switched", { look: name });
+}
+
+export const ShrineDirector = defineSystem(
+  "ShrineDirector",
+  {
+    reads: [ShrineAction],
+    writes: [
+      ShrineState,
+      og.Transform,
+      og.Afterimage,
+      og.Beam,
+      og.Equipment,
+      og.Model,
+      og.MaterialStyle,
+      og.Stylise,
+      og.RenderSettings,
+      og.PostEffects,
+      og.Sky,
+      og.Fog,
+      og.Environment,
+    ],
+    access: {
+      read: [og.Cloth, og.SoftBody],
+      resources: [og.Input],
+    },
+  },
+  (_q, time, world) => {
+    const st = must(world.resource(ShrineState));
+    const heroine = named(world, "heroine");
+    const blade = named(world, "spirit-blade");
+    const beam = named(world, "spirit-beam");
+
+    for (const ev of world.events(ShrineAction)) {
+      if (ev.action === "look") {
+        applyStyle(world, ev.value);
+      } else if (ev.action === "dash") {
+        st.dashing = 1;
+        st.dashTicks = 28;
+        must(world.set(heroine, og.Afterimage, { active: true }));
+        og.assert.reachable("heroine dashes with afterimages");
+      } else if (ev.action === "equip") {
+        const on = ev.value === "on" || (ev.value === "" && st.equipped === 0);
+        st.equipped = on ? 1 : 0;
+        must(world.set(blade, og.Equipment, { equippedBy: on ? heroine : (0 as Entity) }));
+        must(world.set(blade, og.Model, { visible: on }));
+        st.attackPower = on ? 25 : 10;
+        og.assert.reachable("spirit blade toggled", { equipped: st.equipped });
+      } else if (ev.action === "beam") {
+        const on = ev.value === "on" || (ev.value === "" && st.beamOn === 0);
+        st.beamOn = on ? 1 : 0;
+        must(world.set(beam, og.Beam, { opacity: on ? 0.85 : 0 }));
+        og.assert.reachable("spirit beam toggled", { on: st.beamOn });
+      }
+    }
+
+    if (og.input.isActionJustPressed(world, "cycleLook")) {
+      const idx = (LOOKS.indexOf(st.look as LookName) + 1) % LOOKS.length;
+      applyStyle(world, LOOKS[idx]!);
+    }
+    if (og.input.isActionJustPressed(world, "dash")) {
+      st.dashing = 1;
+      st.dashTicks = 28;
+      must(world.set(heroine, og.Afterimage, { active: true }));
+    }
+    if (og.input.isActionJustPressed(world, "toggleBlade")) {
+      const on = st.equipped === 0;
+      st.equipped = on ? 1 : 0;
+      must(world.set(blade, og.Equipment, { equippedBy: on ? heroine : (0 as Entity) }));
+      must(world.set(blade, og.Model, { visible: on }));
+      st.attackPower = on ? 25 : 10;
+    }
+    if (og.input.isActionJustPressed(world, "toggleBeam")) {
+      const on = st.beamOn === 0;
+      st.beamOn = on ? 1 : 0;
+      must(world.set(beam, og.Beam, { opacity: on ? 0.85 : 0 }));
+    }
+
+    // Arc dash along the stone walkway so Afterimage trails fan cleanly across the shrine.
+    if (st.dashTicks > 0) {
+      st.dashTicks -= 1;
+      const p = (28 - st.dashTicks) / 28;
+      const angle = p * Math.PI * 2;
+      const x = math.sin(angle) * 2.2;
+      const z = 0.5 - (1 - math.cos(angle)) * 1.4;
+      must(world.set(heroine, og.Transform, {
+        position: { x, y: 0.06, z },
+        quaternion: og.transform.fromHeading(angle + Math.PI / 2),
+      }));
+      if (st.dashTicks === 0) {
+        st.dashing = 0;
+        must(world.set(heroine, og.Afterimage, { active: false }));
+      }
+    }
+
+    // Sample live Cloth & SoftBody physics for deterministic playtest verification.
+    const clothPts = og.physics.clothPoints(world, named(world, "shrine-banner"));
+    if (clothPts.ok && clothPts.value.length > 0) {
+      const tip = clothPts.value[clothPts.value.length - 1]!;
+      st.clothMotion = Math.hypot(tip.x + 2.55, tip.z + 4.8);
+      if (st.clothMotion > 0.05) og.assert.reachable("cloth banner flutters in wind");
+    }
+    const soft = world.get(named(world, "spirit-orb"), og.SoftBody);
+    if (soft.ok) {
+      st.softCenterY = soft.value.center.y;
+      if (time.tick > 15 && st.softCenterY > 0.05) og.assert.reachable("soft body spirit orb settles");
+    }
+  },
+);
+
+export const shrineCommands = {
+  look: (world: World, [name = "anime"]: readonly string[]) => {
+    og.input.intent(world, ShrineAction, { action: "look", value: name });
+  },
+  dash: (world: World) => {
+    og.input.intent(world, ShrineAction, { action: "dash", value: "" });
+  },
+  equip: (world: World, [mode = ""]: readonly string[]) => {
+    og.input.intent(world, ShrineAction, { action: "equip", value: mode });
+  },
+  beam: (world: World, [mode = ""]: readonly string[]) => {
+    og.input.intent(world, ShrineAction, { action: "beam", value: mode });
+  },
+};
+
+export function shrineFacts(world: World) {
+  const st = must(world.resource(ShrineState));
+  return {
+    look: st.look,
+    lookChanges: st.lookChanges,
+    equipped: st.equipped,
+    dashing: st.dashing,
+    beamOn: st.beamOn,
+    clothMotion: Number(st.clothMotion.toFixed(3)),
+    softCenterY: Number(st.softCenterY.toFixed(3)),
+    attackPower: st.attackPower,
+  };
+}

@@ -1,0 +1,45 @@
+import { file } from "@origingame/engine/author";
+
+export default file.look({
+  name: "Anime",
+  mood: "bright",
+  antialias: "taa",
+  MaterialStyle: {
+    toon: true,
+    shadowTint: "#2e2864",
+    shadowTintAmount: 0.65,
+    rimColor: "#ffe4ec",
+    rimIntensity: 0.4,
+    rimPower: 3.2,
+    outlineWidth: 2.2,
+    outlineDistance: 12,
+    outlineNearCap: 1.0,
+    outlinePlace: "outside",
+    outlineColor: "#1b122c",
+  },
+  RenderSettings: {
+    sky: true,
+    bloom: true,
+    bloomThreshold: 1.05,
+    bloomIntensity: 0.35,
+    toneMapping: "agx",
+    autoExposure: true,
+    adaptSpeedUp: 1,
+    adaptSpeedDown: 3,
+  },
+  PostEffects: {
+    ao: false,
+    depthOfField: true,
+    dofFocusDistance: 7.5,
+    dofFocusRange: 4.5,
+    dofMaxBlur: 0.008,
+    chromaticAberration: 0.0012,
+    vignette: true,
+    vignetteIntensity: 0.18,
+    saturation: 0.12,
+  },
+  Sky: {
+    haze: 1.4,
+    airDensity: 1.15,
+  },
+});

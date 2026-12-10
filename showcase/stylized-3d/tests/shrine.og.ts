@@ -1,0 +1,60 @@
+import { describe, expect, test } from "bun:test";
+import { runPlaytest } from "@origingame/engine/playtest";
+import { budget } from "./budget.ts";
+
+interface Drawn {
+  entities: { id: string; reason: string }[];
+}
+
+describe("sakura shrine stylized 3D showcase", () => {
+  test("live NPR look switching, cloth, softbody, afterimage dash, beam, equipment and audio", async () => {
+    const run = await runPlaytest({
+      runs: 2,
+      size: "960x540",
+      budget: budget("prepass", "main", "overlay"),
+      require: [
+        "stylized look switched",
+        "heroine dashes with afterimages",
+        "spirit blade toggled",
+        "spirit beam toggled",
+        "cloth banner flutters in wind",
+        "soft body spirit orb settles",
+      ],
+      commands: [
+        "0.1:show:playing",
+        "0.5:expect:state:look==anime",
+        "0.5:expect:state:equipped==1",
+        "0.5:dump_drawn:anime.json",
+        "0.5:listen:shrine.wav:1",
+        "0.5:screenshot:anime.png",
+        "0.7:dash",
+        "0.9:expect:state:dashing==1",
+        "0.9:screenshot:dash.png",
+        "1.3:look:cartoon",
+        "1.5:expect:state:look==cartoon",
+        "1.5:screenshot:cartoon.png",
+        "1.7:look:ink-comic",
+        "1.9:expect:state:look==ink-comic",
+        "1.9:screenshot:ink-comic.png",
+        "2.1:look:watercolor",
+        "2.3:expect:state:look==watercolor",
+        "2.3:screenshot:watercolor.png",
+        "2.5:equip:off",
+        "2.6:expect:state:equipped==0",
+        "2.6:expect:state:attackPower==10",
+        "2.7:beam:off",
+        "2.8:expect:state:beamOn==0",
+        "2.9:quit",
+      ].join(";"),
+    });
+    expect(run.hashes[0], "deterministic replay hash").toBe(run.hashes[1]);
+    const heard = run.wav("shrine.wav");
+    expect(heard.rms, "shrine koto/shamisen music plays").toBeGreaterThan(0.005);
+    expect(heard.peak, "audio does not clip").toBeLessThan(1);
+    run.frame("anime.png", () => {
+      const drawn = run.json<Drawn>("anime.json").entities;
+      expect(drawn.find((e) => e.id === "heroine")?.reason, "heroine drawn").toBe("drawn");
+      expect(drawn.find((e) => e.id === "torii-gate")?.reason, "torii drawn").toBe("drawn");
+    });
+  });
+});

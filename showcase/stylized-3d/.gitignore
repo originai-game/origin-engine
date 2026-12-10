@@ -1,0 +1,11 @@
+cooked/
+.og/
+og-out/
+
+# og-assets: the files og-assets.json pins, installed by `bun scripts/assets.ts ensure` (written by the tool)
+/assets/audio/shrine-theme.mp3
+/assets/fonts/InstrumentSans-Regular.ttf
+/assets/fonts/PTMono-Regular.ttf
+/assets/models/heroine.glb
+/assets/models/torii.glb
+# og-assets end
