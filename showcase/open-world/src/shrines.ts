@@ -54,9 +54,9 @@ export function startShrines(world: World): void {
     // A ring of the flame's light thrown on the ground round the steps once the shrine burns (a decal projected straight down).
     const ring = world.spawn({ name: `shrine-${i}/ring`, parent: shrine.value, position: { x: 0, y: 1, z: 0 }, quaternion: og.transform.fromAxisAngle({ x: 1, y: 0, z: 0 }, -Math.PI / 2), scale: { x: 7, y: 7, z: 3 } });
     if (ring.ok) world.insert(ring.value, og.Decal, { color: flame, emissive: flame, opacity: 0, visible: false, angleFade: 60 });
-    // The grass keeps off the shrine's steps.
+    // The grass keeps off the shrine's steps and no further: a wider clearing shows as a bare square round them.
     const steps = world.spawn({ name: `shrine-${i}/steps`, parent: shrine.value });
-    if (steps.ok) world.insert(steps.value, og.CoverClearing, { size: { x: 4, y: 3, z: 4 } });
+    if (steps.ok) world.insert(steps.value, og.CoverClearing, { size: { x: 2.3, y: 3, z: 2.3 } });
     world.insert(shrine.value, og.Collider, { shape: "sphere", radius: WARD_RADIUS, sensor: true, layers: SENSE_LAYER, mask: 2 });
     world.insert(shrine.value, og.Interactable, { holdTicks: KINDLE_HOLD, disabled: true });
     world.insert(shrine.value, Shrine, { row, index: i, beacon: beacon.ok ? beacon.value : (0 as Entity), flame: lit.ok ? lit.value : (0 as Entity) });
