@@ -229,6 +229,11 @@ pub(crate) fn dump_physics(engine_id: u32, world: &World) -> Result<Value, Strin
             "threads": d.stats.threads,
             "pool": d.stats.pool,
             "ms": (d.stats.ms * 1000.0).round() / 1000.0,
+            "phases": d.stats.phases.iter().map(|p| json!({
+                "name": p.name,
+                "ms": (p.ms * 1000.0).round() / 1000.0,
+                "split": p.split,
+            })).collect::<Vec<_>>(),
         },
         "bodies": bodies,
         "colliders": colliders,
