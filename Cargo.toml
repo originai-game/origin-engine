@@ -304,6 +304,20 @@ opt-level = 3
 [profile.dev.package.memchr]
 opt-level = 3
 
+# A game that generates its world at start runs these kernels before its
+# first tick (world generation, og.procgen, the modeling kernel behind
+# buildings and carved rock, cover placement): at -O0 showcase/open-world
+# took 45 s from its cook to its first tick, and every one of its suites
+# pays that once a run.
+[profile.dev.package.og-worldgen]
+opt-level = 3
+[profile.dev.package.og-generation]
+opt-level = 3
+[profile.dev.package.og-shape]
+opt-level = 3
+[profile.dev.package.og-cover]
+opt-level = 3
+
 # Keep hot runtime/render/UI/AI crates at opt-level 1 (og-gpu at 2) in dev
 # alongside the serde_json overrides above so tests stay fast without slow rebuilds.
 [profile.dev.package.og-runtime]
