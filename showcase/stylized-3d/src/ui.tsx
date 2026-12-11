@@ -60,7 +60,7 @@ function Hud(props: { world: World }) {
     <View class="absolute inset-0 pointer-events-none">
       <SafeFrame class="justify-between">
         <View class="flex-row items-start justify-between p-5">
-          <View class="flex-col gap-y-1 bg-[#1b1228]/80 border border-pink-300/35 rounded-panel px-4 py-3">
+          <View class="flex-col gap-y-1 ps-3 border-s-2 border-s-pink-200/90">
             <Text class="text-xs font-semibold tracking-[0.22em] uppercase text-pink-200">{t("game.title")}</Text>
             <Text class="text-sm font-mono text-stone-100">{`${t("hud.look")}: ${st()?.look ?? "anime"}`}</Text>
             <Text class="text-xs font-mono text-pink-100/85">
@@ -84,7 +84,7 @@ function Hud(props: { world: World }) {
           </View>
         </View>
         <View class="flex-row items-center justify-end gap-x-3 p-5">
-          <View class="bg-[#1b1228]/78 border border-pink-300/30 rounded-sm px-3 py-1.5">
+          <View>
             <Text class="text-xs font-mono text-stone-100">{`Space ${t("hud.dash")}  ·  E ${t("hud.blade")}  ·  B ${t("hud.beam")}  ·  L ${t("hud.style")}`}</Text>
           </View>
         </View>

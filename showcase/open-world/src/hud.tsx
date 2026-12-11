@@ -49,9 +49,10 @@ function focusPrompt(world: World): { label: string; hold: number } | null {
 }
 
 /**
- * 0-FFI reactive exploration HUD:
- * - Coastal sea-glass compass ribbon with horizontal edge-fade mask, separated caret, and nearest shrine distance.
- * - Circular beveled glass minimap with rotating explorer heading vector, quest tracker, satchel, and stamina gauge.
+ * 0-FFI reactive exploration HUD, drawn as ink on the world: no plates behind its text, which the hud layer's
+ * halo holds against sky and grass; only the compass rail, the minimap's ring and the key caps are surfaces.
+ * - Compass rail with horizontal edge-fade mask, separated caret, and nearest shrine distance.
+ * - Circular minimap with rotating explorer heading vector, quest tracker, satchel, and stamina gauge.
  * - A prompt for what the explorer faces (kindling a ready wayshrine, forcing a door, pulling a lever), with its hold progress.
  */
 export function ExploreHud() {
@@ -123,24 +124,25 @@ export function ExploreHud() {
 
   return (
     <SafeFrame class="pointer-events-none">
-      {/* Top-center: Coastal Sea-Glass Compass Ribbon with above-bar caret & edge-fade mask */}
+      {/* Top-center: compass rail with above-rail caret & edge-fade mask */}
       <View class="absolute top-4 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 w-pane-sm max-w-[44%] flex-col items-center gap-y-1">
         {/* Crisp center heading caret perched cleanly ABOVE the bar — zero overlap with cardinals */}
         <View class="w-2 h-2 rotate-45 bg-cyan-300 border border-white/60 shadow-plate -mb-1.5" />
-        <View class="w-full h-10 relative overflow-hidden rounded-full backdrop-blur-md backdrop-saturate-150 bg-[#08141e]/74 border border-white/18 border-t-cyan-200/38 surface-ticks surface-rim shadow-panel">
-          <View class="absolute inset-0 mask-[linear-gradient(90deg,transparent,black_14%,black_86%,transparent)]">
+        <View class="w-full h-9 relative mask-[linear-gradient(90deg,transparent,black_18%,black_82%,transparent)]">
+          <View class="absolute inset-x-0 bottom-0 h-3 bg-gradient-to-b from-transparent to-black/20 border-b border-white/70 surface-ticks" />
+          <View class="absolute inset-0">
             {/* Cardinal labels */}
             <For each={visibleCardinals()} key={(c) => c.label}>
               {(c) => (
                 <View
-                  class="absolute top-1.5 -translate-x-1/2 items-center"
+                  class="absolute top-0.5 -translate-x-1/2 items-center"
                   style={{ left: `${c().pct}%` }}
                 >
                   <Text
                     class={
                       c().major
-                        ? "font-title text-xs font-bold tracking-wider text-sky-50 text-shadow-sm"
-                        : "font-mono text-[10px] text-sky-200/70"
+                        ? "font-title text-sm font-bold tracking-wider text-white"
+                        : "font-mono text-[10px] text-sky-100/85"
                     }
                   >
                     {c().label}
@@ -152,7 +154,7 @@ export function ExploreHud() {
             <For each={compassShrines()} key={(s) => s.id}>
               {(s) => (
                 <View
-                  class="absolute bottom-1.5 -translate-x-1/2 flex-row items-center"
+                  class="absolute bottom-0.5 -translate-x-1/2 flex-row items-center"
                   style={{ left: `${s().pct}%` }}
                 >
                   <View
@@ -167,67 +169,67 @@ export function ExploreHud() {
         </View>
         {/* Live nearest shrine distance readout */}
         <Show when={nearestShrineDist() !== null}>
-          <View class="flex-row items-center gap-x-1.5 px-2.5 py-0.5 rounded-full backdrop-blur-sm bg-[#08141e]/68 border border-white/14">
-            <View class="w-1.5 h-1.5 rotate-45 bg-amber-300" />
-            <Text class="font-mono text-[10px] font-semibold text-sky-100/90 tabular-nums text-trim">
+          <View class="flex-row items-center gap-x-1.5">
+            <View class="w-1.5 h-1.5 rotate-45 bg-amber-300 border border-black/50" />
+            <Text class="font-mono text-[11px] font-semibold text-white tabular-nums text-trim">
               {`${nearestShrineDist()}m`}
             </Text>
           </View>
         </Show>
       </View>
 
-      {/* Top-start: Coastal Sea-Glass Quest Tracker */}
-      <View class="absolute top-5 start-6 w-pane-xs flex-col gap-y-2 backdrop-blur-md backdrop-saturate-150 bg-[#08141e]/76 border border-white/15 border-s-2 border-s-cyan-300/90 border-t-white/25 surface-rim rounded-md px-3.5 py-3 shadow-panel">
+      {/* Top-start: quest tracker, a column of ink off an accent rule */}
+      <View class="absolute top-6 start-7 w-64 flex-col gap-y-1.5 ps-3 border-s-2 border-s-cyan-300/90">
         <View class="flex-row items-center justify-between gap-x-2">
-          <Text class="font-title text-[10px] tracking-[0.2em] uppercase text-cyan-300/95">
+          <Text class="font-sans text-[10px] font-semibold tracking-[0.2em] uppercase text-cyan-200">
             {t("world.objectives")}
           </Text>
-          <Text class="font-mono text-xs font-semibold text-cyan-200 tabular-nums">
+          <Text class="font-mono text-xs font-semibold text-cyan-100 tabular-nums">
             {`${discoveredCount()} / ${totalShrines()}`}
           </Text>
         </View>
-        <Text class="font-sans text-sm font-semibold text-sky-50 text-start">
+        <Text class="font-sans text-sm font-semibold text-white text-start">
           {t("world.quest.title")}
         </Text>
         <View class="flex-col gap-y-1.5 pt-0.5">
           <View class="flex-row items-center gap-x-2">
             <Show
               when={discoveredCount() >= totalShrines()}
-              fallback={<View class="w-2 h-2 rotate-45 bg-amber-300 flex-none" />}
+              fallback={<View class="w-2 h-2 rotate-45 bg-amber-300 border border-black/50 flex-none" />}
             >
               <Icon name="check" class="size-3.5 text-emerald-400 flex-none" />
             </Show>
-            <Text class="flex-1 min-w-0 font-sans text-xs text-sky-100/90 text-start">
+            <Text class="flex-1 min-w-0 font-sans text-xs text-white/95 text-start">
               {t("world.obj.shrines")}
             </Text>
           </View>
           <View class="flex-row items-center gap-x-2">
             <Show
               when={kindledCount() >= totalShrines()}
-              fallback={<View class="w-2 h-2 rotate-45 bg-amber-300/60 flex-none" />}
+              fallback={<View class="w-2 h-2 rotate-45 bg-amber-300/70 border border-black/50 flex-none" />}
             >
               <Icon name="check" class="size-3.5 text-emerald-400 flex-none" />
             </Show>
-            <Text class="flex-1 min-w-0 font-sans text-xs text-sky-100/90 text-start">
+            <Text class="flex-1 min-w-0 font-sans text-xs text-white/95 text-start">
               {t("world.obj.kindle")}
             </Text>
-            <Text class="font-mono text-[10px] text-cyan-200 tabular-nums">{`${kindledCount()}/${totalShrines()}`}</Text>
+            <Text class="font-mono text-[10px] text-cyan-100 tabular-nums">{`${kindledCount()}/${totalShrines()}`}</Text>
           </View>
           <View class="flex-row items-center gap-x-2">
             <Show
               when={grottoDone()}
-              fallback={<View class="w-2 h-2 rotate-45 border border-cyan-300/60 bg-cyan-400/20 flex-none" />}
+              fallback={<View class="w-2 h-2 rotate-45 border border-cyan-200 bg-black/40 flex-none" />}
             >
               <Icon name="check" class="size-3.5 text-emerald-400 flex-none" />
             </Show>
-            <Text class="flex-1 min-w-0 font-sans text-xs text-sky-100/80 text-start">
+            <Text class="flex-1 min-w-0 font-sans text-xs text-white/85 text-start">
               {t("world.obj.grotto")}
             </Text>
           </View>
         </View>
-        <View class="flex-row items-center justify-between gap-x-2 pt-1 border-t border-white/10">
-          <Text class="font-sans text-[10px] tracking-wider uppercase text-sky-200/80">{t("world.satchel")}</Text>
-          <Text class="font-mono text-[10px] text-cyan-200 tabular-nums">{`${satchel()?.relics ?? 0} · ${satchel()?.shards ?? 0}`}</Text>
+        <View class="flex-row items-center gap-x-3 pt-0.5">
+          <Text class="font-sans text-[10px] tracking-wider uppercase text-white/80">{t("world.satchel")}</Text>
+          <Text class="font-mono text-[10px] text-cyan-100 tabular-nums">{`${satchel()?.relics ?? 0} · ${satchel()?.shards ?? 0}`}</Text>
         </View>
       </View>
 
@@ -242,27 +244,27 @@ export function ExploreHud() {
 
       {/* Top-center: the village's furnishings' loading stage while they stream in */}
       <Show when={furnishing()}>
-        <View class="absolute top-4 left-1/2 -translate-x-1/2 rounded bg-black/50 px-3 py-1">
+        <View class="absolute top-20 left-1/2 -translate-x-1/2">
           <Text class="font-sans text-xs uppercase tracking-wider text-amber-100">{t("world.furnishing")}</Text>
         </View>
       </Show>
       {/* Bottom-center: the prompt for what the explorer faces, with a hold's progress */}
       <Show when={prompt() !== null}>
-        <View class="absolute bottom-24 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 w-pane-xs flex-col items-center gap-y-1.5 px-3 py-2 rounded-lg backdrop-blur-md bg-[#08141e]/78 border border-amber-300/50 shadow-panel">
+        <View class="absolute bottom-24 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 w-44 flex-col items-center gap-y-1.5">
           <View class="flex-row items-center gap-x-2">
             <InputGlyph action="use" size="sm" />
-            <Text class="font-sans text-xs font-semibold uppercase tracking-wider text-amber-100">{t(prompt()?.label ?? "world.hint.use")}</Text>
+            <Text class="font-sans text-sm font-semibold uppercase tracking-wider text-white">{t(prompt()?.label ?? "world.hint.use")}</Text>
           </View>
           <Show when={(prompt()?.hold ?? 0) > 0}>
-            <Progress value={holdPct()} size="sm" label={t(prompt()?.label ?? "world.hint.use")} class="w-full h-1.5 bg-black/55" fillClass="bg-amber-300" />
+            <Progress value={holdPct()} size="sm" label={t(prompt()?.label ?? "world.hint.use")} class="w-full h-1 bg-black/50 shadow-plate" fillClass="bg-amber-300" />
           </Show>
         </View>
       </Show>
 
-      {/* Top-end: Circular Beveled Glass Minimap + Weather/Time Pill */}
+      {/* Top-end: circular minimap, weather and time under it */}
       <View class="absolute top-5 end-6 flex-col items-center gap-y-2">
         <View class="relative items-center justify-center">
-          <View class="w-36 h-36 rounded-full overflow-hidden border-2 border-white/28 bg-[#08131b] surface-rim shadow-float relative">
+          <View class="w-36 h-36 rounded-full overflow-hidden border border-white/55 bg-[#08131b] shadow-float relative">
             <Image src={chart()?.texture ?? 0} class="absolute inset-0 w-full h-full object-cover opacity-90" />
             <View class="absolute inset-1 rounded-full border border-cyan-200/20" />
             {/* Shrine markers */}
@@ -295,36 +297,36 @@ export function ExploreHud() {
           </View>
         </View>
 
-        <View class="flex-row items-center gap-x-2 backdrop-blur-md backdrop-saturate-150 bg-[#08141e]/78 border border-white/16 border-t-white/28 surface-rim rounded-full px-3 py-1 shadow-panel">
-          <Text class="font-sans text-[11px] font-semibold tracking-wider uppercase text-cyan-200 text-trim">
+        <View class="flex-row items-center gap-x-2">
+          <Text class="font-sans text-[11px] font-semibold tracking-wider uppercase text-cyan-100 text-trim">
             {weatherLabel()}
           </Text>
-          <View class="w-1 h-1 rounded-full bg-white/35" />
-          <Text class="font-mono text-xs font-semibold text-sky-50 tabular-nums text-trim">
+          <View class="w-1 h-1 rounded-full bg-white/70 shadow-plate" />
+          <Text class="font-mono text-xs font-semibold text-white tabular-nums text-trim">
             {formatClock(skies()?.hour ?? 10.5)}
           </Text>
         </View>
       </View>
 
-      {/* Bottom-start: Explorer Portrait & Stamina Gauge */}
-      <View class="absolute bottom-6 start-6 w-pane-xs flex-row items-center gap-x-3 backdrop-blur-md backdrop-saturate-150 bg-[#08141e]/78 border border-white/16 border-t-white/28 surface-rim rounded-lg px-3.5 py-2.5 shadow-panel">
+      {/* Bottom-start: explorer portrait & stamina gauge */}
+      <View class="absolute bottom-7 start-7 w-60 flex-row items-center gap-x-3">
         <Image
           src="base/ui/explorer-portrait"
-          class="w-11 h-11 rounded-full border border-cyan-300/55 object-cover flex-none shadow-plate"
+          class="w-10 h-10 rounded-full border border-white/70 object-cover flex-none shadow-plate"
         />
         <View class="flex-1 min-w-0 flex-col gap-y-1.5">
           <View class="flex-row items-center justify-between gap-x-2">
-            <Text class="font-sans text-xs font-semibold tracking-wider uppercase text-sky-100/95">
+            <Text class="font-sans text-[11px] font-semibold tracking-wider uppercase text-white">
               {t("world.stamina")}
             </Text>
             <Show when={explorer()?.gliding}>
-              <View class="px-1.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/55">
-                <Text class="font-sans text-[10px] font-semibold uppercase text-amber-200 text-trim">{t("world.gliding")}</Text>
+              <View>
+                <Text class="font-sans text-[10px] font-semibold uppercase tracking-wider text-amber-200 text-trim">{t("world.gliding")}</Text>
               </View>
             </Show>
             <Show when={!explorer()?.gliding && explorer()?.sprinting}>
-              <View class="px-1.5 py-0.5 rounded-full bg-cyan-400/20 border border-cyan-300/55">
-                <Text class="font-sans text-[10px] font-semibold uppercase text-cyan-200 text-trim">{t("world.sprinting")}</Text>
+              <View>
+                <Text class="font-sans text-[10px] font-semibold uppercase tracking-wider text-cyan-200 text-trim">{t("world.sprinting")}</Text>
               </View>
             </Show>
           </View>
@@ -332,14 +334,14 @@ export function ExploreHud() {
             value={staminaPct()}
             size="sm"
             label={t("world.stamina")}
-            class="w-full h-2 bg-black/55 border border-white/15"
+            class="w-full h-1.5 bg-black/50 border border-white/25 shadow-plate"
             fillClass="bg-gradient-to-r from-cyan-400 to-emerald-300"
           />
         </View>
       </View>
 
-      {/* Bottom-end: Exploration Key Hints */}
-      <View class="absolute bottom-6 end-6 flex-row items-center gap-x-2">
+      {/* Bottom-end: exploration key hints, a cap and its word each */}
+      <View class="absolute bottom-7 end-7 flex-row items-center gap-x-5">
         {[
           { action: "sprint", label: t("world.hint.sprint") },
           { action: "jump", label: t("world.hint.jump") },
@@ -348,9 +350,9 @@ export function ExploreHud() {
           { action: "weather", label: t("world.hint.weather") },
           { action: "time", label: t("world.hint.time") },
         ].map((h) => (
-          <View class="flex-row items-center gap-x-1.5 px-2.5 py-1 rounded-full backdrop-blur-md bg-[#08141e]/72 border border-white/15 surface-rim">
+          <View class="flex-row items-center gap-x-1.5">
             <InputGlyph action={h.action} size="sm" />
-            <Text class="font-sans text-[11px] font-medium tracking-wider uppercase text-sky-100/90 text-shadow-sm">{h.label}</Text>
+            <Text class="font-sans text-[11px] font-semibold tracking-wider uppercase text-white">{h.label}</Text>
           </View>
         ))}
       </View>

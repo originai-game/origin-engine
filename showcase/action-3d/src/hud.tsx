@@ -126,7 +126,7 @@ export function CombatHud() {
       {/* Top-center Souls-like Boss Health & Stagger Bar, dimmed while the revenant is out of sight, gone once it is slain */}
       <Show when={foeHp() !== undefined && foe() !== undefined && !foe()!.dead}>
         <View class={`absolute top-6 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 w-pane-md max-w-[64%] flex-col gap-y-1.5 transition duration-300 ${sighted()?.foeVisible ? "opacity-100" : "opacity-55"}`}>
-          <View class="flex-row items-end justify-between gap-x-3 px-2 py-1 rounded-xs bg-[#0d0807]/58 border border-amber-200/12 backdrop-blur-sm">
+          <View class="flex-row items-end justify-between gap-x-3 px-1">
             <View class="flex-row items-center gap-x-2.5">
               <Image
                 src="base/ui/revenant-portrait"
@@ -179,7 +179,7 @@ export function CombatHud() {
         <View
           cue="pop"
           cueKey={hero()?.combo ?? 0}
-          class="absolute top-6 end-6 flex-col items-end corner-cut backdrop-blur-md bg-[#120d0b]/84 border border-amber-400/40 surface-brushed surface-rim px-4 py-2 shadow-panel"
+          class="absolute top-6 end-6 flex-col items-end"
         >
           <Text class="font-title text-[10px] tracking-[0.22em] uppercase text-amber-300/90 text-shadow-sm">
             {t("arena.combo")}
@@ -191,7 +191,7 @@ export function CombatHud() {
       </Show>
 
       {/* Bottom-start Hero Portrait & Vitals */}
-      <View class="absolute bottom-6 start-6 flex-row items-center gap-x-3 corner-cut backdrop-blur-md backdrop-saturate-125 bg-[#110d0b]/86 border border-stone-400/24 border-t-amber-300/38 surface-brushed surface-rim px-3.5 py-3 shadow-panel w-pane-xs">
+      <View class="absolute bottom-6 start-6 flex-row items-center gap-x-3 w-pane-xs">
         <Image
           src="base/ui/knight-portrait"
           class="w-14 h-14 rounded-xs border border-amber-300/45 object-cover flex-none shadow-plate"
@@ -262,14 +262,14 @@ export function CombatHud() {
 
       {/* The intro's captions */}
       <Show when={(intro()?.caption ?? "") !== ""}>
-        <View class="absolute bottom-28 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 max-w-[70%] flex-col items-center gap-y-1 px-5 py-2.5 rounded-xs bg-[#0d0807]/70 backdrop-blur-sm">
+        <View class="absolute bottom-28 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 max-w-[70%] flex-col items-center gap-y-1">
           <Text class="font-title text-[10px] tracking-[0.22em] uppercase text-amber-300/90">{intro()?.speaker ?? ""}</Text>
           <Text class="font-serif text-base italic text-stone-50 text-center text-shadow-md">{intro()?.caption ?? ""}</Text>
         </View>
       </Show>
 
       {/* The flask's draughts and the knives in hand */}
-      <View class="absolute bottom-32 end-6 flex-row items-center gap-x-4 px-3 py-1.5 corner-cut bg-[#120d0a]/80 border border-stone-400/24">
+      <View class="absolute bottom-32 end-6 flex-row items-center gap-x-4">
         {([["flask", "arena.flask", flask], ["throw", "arena.knives", knives]] as const).map(([action, label, ability]) => (
           <View class="flex-row items-center gap-x-1.5">
             <InputGlyph action={action} size="sm" />

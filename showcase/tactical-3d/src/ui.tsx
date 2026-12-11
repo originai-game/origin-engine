@@ -60,7 +60,7 @@ function Hud(props: { world: World }) {
     <View class="absolute inset-0 pointer-events-none">
       <SafeFrame class="justify-between">
         <View class="flex-row items-start justify-between p-5">
-          <View class="flex-col gap-y-1 bg-[#0b1524]/84 border border-cyan-400/35 rounded-panel px-4 py-3">
+          <View class="flex-col gap-y-1 ps-3 border-s-2 border-s-cyan-300/90">
             <Text class="text-xs font-semibold tracking-[0.22em] uppercase text-cyan-300">{t("game.title")}</Text>
             <Text class="text-sm font-mono text-slate-100">{`${t("hud.camera")}: ${st()?.cameraMode === "fps" ? t("hud.fps") : t("hud.pan")}`}</Text>
             <Text class="text-xs font-mono text-cyan-100/85">{`${t("hud.squad")}: ${SQUAD_COUNT} units  ·  ${t("hud.formation")}: ${st()?.formation ?? "perimeter"}`}</Text>
@@ -87,7 +87,7 @@ function Hud(props: { world: World }) {
           </View>
         </View>
         <View class="flex-row items-center justify-end gap-x-3 p-5">
-          <View class="bg-[#0b1524]/80 border border-cyan-400/30 rounded-sm px-3 py-1.5">
+          <View>
             <Text class="text-xs font-mono text-slate-100">{`V ${t("hud.camera")}  ·  R ${t("hud.rally")}  ·  F ${t("hud.vortex")}`}</Text>
           </View>
         </View>

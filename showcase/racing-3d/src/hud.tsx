@@ -69,7 +69,7 @@ function RacePanel(props: { world: World }) {
   const revs = useStore(s.revs);
   return (
     <View class="absolute inset-0 pointer-events-none">
-      <View class="absolute top-hud-6 start-hud-6 flex-col gap-1 py-2.5 px-4 bg-layer-1 rounded-panel border border-border" role="status">
+      <View class="absolute top-hud-6 start-hud-6 flex-col gap-1" role="status">
         <View class="flex-row items-baseline gap-x-4">
           <Text class="text-display-sm font-mono text-fg">{t("hud.place", { place: place() })}</Text>
           <Text class="text-meta text-fg-muted">{t("hud.lap", { lap: lap(), laps: laps() })}</Text>
@@ -88,9 +88,9 @@ function RacePanel(props: { world: World }) {
         </View>
       </Show>
       <Show when={gear() !== ""}>
-        <View class="absolute bottom-hud-6 end-[150px] flex-col items-center gap-1 py-2.5 px-4 bg-layer-1 rounded-panel border border-border">
+        <View class="absolute bottom-hud-6 end-[150px] flex-col items-center gap-1">
           <Text class="text-display-sm font-mono text-fg">{gear()}</Text>
-          <View class="w-16 h-1.5 bg-layer-2 rounded-full overflow-hidden">
+          <View class="w-16 h-1.5 bg-black/50 border border-white/25 rounded-full overflow-hidden">
             <View class={`h-full rounded-full ${revs() > 0.9 ? "bg-rose-400" : "bg-amber-300"}`} style={{ width: `${Math.round(revs() * 100)}%` }} />
           </View>
           <Text class="text-meta text-fg-muted">{t("hud.gear")}</Text>
