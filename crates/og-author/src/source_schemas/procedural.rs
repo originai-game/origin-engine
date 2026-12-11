@@ -198,6 +198,7 @@ input! {
     SynthLayer {
         wave: Option<Wave>,
         sample: Option<SampleInput>,
+        /// The oscillator's pitch (440 when omitted). A noise layer's is how often it draws a new level: omitted (or 24000 and over) it is white noise for `lowpass` and `highpass` to shape, and a low rate is a stepped rumble.
         #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "Hz"))]
         freq: Option<f64>,
         #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "Hz"))]

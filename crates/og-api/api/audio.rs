@@ -866,8 +866,7 @@ pub struct SfxLayerDesc {
     /// Oscillator waveform.
     #[og::default(square)]
     pub wave: SfxWave,
-    /// Start frequency (for noise, >= 24000 or 0 runs full-rate white noise; lower values sample-and-hold at freq).
-    #[og::default(440)]
+    /// Start frequency; 0 is 440 for an oscillator or a sample, and white noise for a noise layer. A noise layer at 24000 or over is white too; a lower rate draws a new level that often (a stepped rumble).
     #[og::min(0)]
     #[og::max(48000)]
     #[og::unit(hz)]

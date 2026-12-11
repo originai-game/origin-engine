@@ -448,7 +448,12 @@ fn synth_render(d: &wire::SfxDesc) -> Result<Vec<f32>, String> {
                     wire::SfxWave::Triangle => Wave::Triangle,
                     wire::SfxWave::Noise => Wave::Noise,
                 },
-                freq: f64::from(l.freq),
+                // Unset: the oscillators' 440, and white for noise.
+                freq: match l.wave {
+                    _ if l.freq > 0.0 => f64::from(l.freq),
+                    wire::SfxWave::Noise if l.sample.is_none() => og_audio::synth::WHITE_NOISE_FREQ,
+                    _ => og_audio::synth::L.freq,
+                },
                 freq_end: (l.freq_end > 0.0).then(|| f64::from(l.freq_end)),
                 slide: f64::from(l.slide),
                 arp_at: f64::from(l.arp_at),

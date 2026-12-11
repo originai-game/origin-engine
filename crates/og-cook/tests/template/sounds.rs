@@ -2,7 +2,8 @@ use super::*;
 
 /// `variants` cooks takes of one sound beside it: the sound itself is the
 /// declared one, every take differs, `spread` says by how much, and a
-/// publish keeps the takes of a sound it keeps.
+/// publish keeps the takes of a sound it keeps. A noise layer is white
+/// unless it names a rate.
 #[test]
 fn a_sound_declaration_cooks_its_takes() {
     let root = crate::temp::TempDir::new("sound-takes");
@@ -21,6 +22,20 @@ fn a_sound_declaration_cooks_its_takes() {
     write("content/one.ts", "");
     write("content/step.ts", "variants:4,");
     write("content/tight.ts", "variants:4,spread:0,");
+    // A noise layer with no rate is white noise, not the oscillators' 440 Hz.
+    for (name, freq) in [
+        ("hiss", ""),
+        ("white", "freq:48000,"),
+        ("rumble", "freq:440,"),
+    ] {
+        std::fs::write(
+            root.join(format!("content/{name}.ts")),
+            format!(
+                "import {{file}} from '@origingame/engine/author';export default file.sfx({{layers:[{{wave:'noise',{freq}lowpass:2400,decay:0.09}}]}});"
+            ),
+        )
+        .unwrap();
+    }
     let report = cook_project(&root, &CookOptions::default()).unwrap();
     assert!(report.ok(), "{:?}", report.errors());
     let bundle = Bundle::open(&root.join("cooked")).unwrap();
@@ -43,6 +58,8 @@ fn a_sound_declaration_cooks_its_takes() {
         assert_eq!(lengths > 0, sound == "base/step", "{sound}");
     }
     assert!(bundle.read("base/one#1").is_err());
+    assert_eq!(pcm("base/hiss"), pcm("base/white"));
+    assert_ne!(pcm("base/hiss"), pcm("base/rumble"));
     let index = og_cook::cook::assets::Index::read(&root).unwrap();
     let refs = |id: &str| &index.assets.iter().find(|a| a.id == id).unwrap().refs;
     assert_eq!(

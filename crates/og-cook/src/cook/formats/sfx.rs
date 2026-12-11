@@ -10,7 +10,7 @@ use crate::qoa;
 use og_blob::BlobWriter;
 
 pub use og_audio::synth::{
-    L, Layer, MAX_DURATION, MAX_SPREAD, PRESETS, RATE, SfxDesc, Variation, Wave,
+    L, Layer, MAX_DURATION, MAX_SPREAD, PRESETS, RATE, SfxDesc, Variation, WHITE_NOISE_FREQ, Wave,
     preset_layers as layers, render, render_desc, render_layers, render_layers_f32,
 };
 
@@ -81,17 +81,24 @@ fn layer(
     resolve: &mut dyn FnMut(&str) -> Result<super::audio::Pcm, String>,
 ) -> Result<Layer, String> {
     use crate::cook::source_schemas::procedural::Wave as InputWave;
+    let wave = match input.wave {
+        None => L.wave,
+        Some(InputWave::Sine) => Wave::Sine,
+        Some(InputWave::Square) => Wave::Square,
+        Some(InputWave::Saw) => Wave::Saw,
+        Some(InputWave::Triangle) => Wave::Triangle,
+        Some(InputWave::Noise) => Wave::Noise,
+    };
+    // Noise with no rate of its own is white: what its filters are written for.
+    let freq = match input.freq {
+        Some(freq) => freq,
+        None if wave == Wave::Noise && input.sample.is_none() => WHITE_NOISE_FREQ,
+        None => L.freq,
+    };
     let layer = Layer {
-        wave: match input.wave {
-            None => L.wave,
-            Some(InputWave::Sine) => Wave::Sine,
-            Some(InputWave::Square) => Wave::Square,
-            Some(InputWave::Saw) => Wave::Saw,
-            Some(InputWave::Triangle) => Wave::Triangle,
-            Some(InputWave::Noise) => Wave::Noise,
-        },
+        wave,
         sample: input.sample.map(|s| sample(s, resolve)).transpose()?,
-        freq: input.freq.unwrap_or(L.freq),
+        freq,
         freq_end: input.freq_end,
         slide: input.slide.unwrap_or(L.slide),
         arp: input.arp.unwrap_or(L.arp),

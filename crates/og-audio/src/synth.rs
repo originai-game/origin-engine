@@ -152,9 +152,10 @@ pub const PRESETS: &[(&str, &str)] = &[
     ("levelup", "a three-note rising fanfare"),
 ];
 
-/// Full-rate white noise marker frequency for built-in presets (stays well
-/// above Nyquist across typical pitch scales, eliminating the 1 kHz cliff).
-const WHITE_NOISE_FREQ: f64 = 48_000.0;
+/// Full-rate white noise marker frequency: the built-in presets' and an
+/// authored noise layer's with no `freq` (stays well above Nyquist across
+/// typical pitch scales, eliminating the 1 kHz cliff).
+pub const WHITE_NOISE_FREQ: f64 = 48_000.0;
 
 /// Built-in preset layers by name.
 pub fn preset_layers(name: &str) -> Option<Vec<Layer>> {
