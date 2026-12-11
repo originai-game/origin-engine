@@ -128,7 +128,7 @@ const B: [f64; NF] = [0.3, 0.5, 0.5, 0.75, 0.3];
 const K1: f64 = 1.2;
 /// The weight of an index word a query word reaches only by a typo.
 const FUZZY: f64 = 0.8;
-/// What a query holding an entry's whole multi-word name adds to its score.
+/// What a query holding an entry's whole multi-word name or alias adds to its score.
 const PHRASE: f64 = 2.0;
 
 /// An entry's text split into the scored fields.
@@ -451,18 +451,9 @@ impl SearchIndex {
         // ("character controller" for og.CharacterController).
         let query_words = tokens(query);
         let spelled = query_words.concat();
-        // A query that holds a whole multi-word name in order
-        // ("character controller zzzqx") leans to that name.
-        let holds = |doc: &Doc| {
-            let matches = |label: &str| {
-                let name = tokens(label);
-                name.len() >= 2
-                    && query_words
-                        .windows(name.len())
-                        .any(|w| w == name.as_slice())
-            };
-            matches(doc.name.rsplit('.').next().unwrap_or(""))
-        };
+        // A query that holds a whole multi-word name or alias in order
+        // ("character controller zzzqx") leans to that entry.
+        let holds = |doc: &Doc| holds_label(doc, &query_words);
         let exact = |doc: &Doc| {
             let name = bare(&doc.name);
             let last = name.rsplit('.').next().unwrap_or("");
@@ -513,20 +504,10 @@ impl SearchIndex {
     /// of it names.
     pub fn search(&self, query: &str, kind: Option<&str>) -> Vec<Hit> {
         let lexical = self.bm25(query, kind);
-        // An entry whose whole multi-word name the query holds in order
-        // leads the fusion behind an exact name, as it leads BM25F.
+        // An entry whose whole multi-word name or alias the query holds in
+        // order leads the fusion behind an exact name, as it leads BM25F.
         let query_words = tokens(query);
-        let holds = |d: usize| {
-            let doc = &self.docs[d];
-            let matches = |label: &str| {
-                let name = tokens(label);
-                name.len() >= 2
-                    && query_words
-                        .windows(name.len())
-                        .any(|w| w == name.as_slice())
-            };
-            matches(doc.name.rsplit('.').next().unwrap_or(""))
-        };
+        let holds = |d: usize| holds_label(&self.docs[d], &query_words);
         let model = crate::embed::model();
         let q = model.embed(query);
         let cosine = |d: usize| -> f32 {
@@ -586,6 +567,26 @@ impl SearchIndex {
         });
         out
     }
+}
+
+/// Whether the query's words hold, in order, the entry's whole multi-word
+/// name or one of its aliases: an alias is another name for it ("health
+/// bar" for Progress).
+fn holds_label(doc: &Doc, query_words: &[String]) -> bool {
+    let held = |label: &str| {
+        let label = tokens(label);
+        label.len() >= 2
+            && query_words
+                .windows(label.len())
+                .any(|w| w == label.as_slice())
+    };
+    held(doc.name.rsplit('.').next().unwrap_or(""))
+        || doc
+            .body
+            .lines()
+            .filter_map(|l| l.strip_prefix(ALSO_KNOWN_AS))
+            .flat_map(|l| l.split(','))
+            .any(held)
 }
 
 /// Whether `a` and `b` are within `max` edits (insert, delete, substitute,

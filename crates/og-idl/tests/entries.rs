@@ -110,3 +110,35 @@ fn search_index_round_trips_losslessly_with_inline_bodies() {
     assert_eq!(parsed.terms.len(), built.terms.len());
     assert_eq!(parsed, built);
 }
+
+/// An alias is another name for an entry: a query that holds one whole leads
+/// with that entry, ahead of entries that only share its words.
+#[test]
+fn a_query_holding_an_alias_leads_with_its_entry() {
+    let entry = |name: &str, summary: &str, aliases: &str| og_idl::search::Entry {
+        name: name.to_string(),
+        kind: "record".to_string(),
+        module: "test".to_string(),
+        summary: summary.to_string(),
+        body: if aliases.is_empty() {
+            format!("{summary}\n")
+        } else {
+            format!("{summary}\n\n{}{aliases}\n", og_idl::search::ALSO_KNOWN_AS)
+        },
+    };
+    let index = og_idl::search::SearchIndex::build(&[
+        entry("og.Health", "What a target has left of its health.", ""),
+        entry("og.combat.heal", "Restore health to a target.", ""),
+        entry(
+            "Progress",
+            "A horizontal bar that fills.",
+            "health bar, stamina bar, loading bar",
+        ),
+        entry("og.Music", "A musical bar of the score.", ""),
+    ]);
+    let first = |query: &str| index.docs[index.search(query, None)[0].doc].name.clone();
+    assert_eq!(first("health bar"), "Progress");
+    assert_eq!(first("boss health bar"), "Progress");
+    // A word of an alias alone is no alias: the entry named for it leads.
+    assert_eq!(first("health"), "og.Health");
+}
