@@ -37,14 +37,14 @@ export default file.look({
     vignetteIntensity: 0.18,
   },
   ArtTexels: {
-    density: 512,
-    maxSize: 2048,
+    density: 1024,
+    maxSize: 4096,
     filter: "linear",
     mips: "full",
   },
   ArtShape: {
-    propFaces: 50000,
-    characterFaces: 60000,
+    propFaces: 300000,
+    characterFaces: 150000,
     normals: "any",
   },
 });

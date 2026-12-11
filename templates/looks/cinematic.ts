@@ -37,14 +37,14 @@ export default file.look({
     filmGrainSize: 1.4,
   },
   ArtTexels: {
-    density: 512,
-    maxSize: 2048,
+    density: 2048,
+    maxSize: 4096,
     filter: "linear",
     mips: "full",
   },
   ArtShape: {
-    propFaces: 60000,
-    characterFaces: 80000,
+    propFaces: 500000,
+    characterFaces: 300000,
     normals: "any",
   },
 });
