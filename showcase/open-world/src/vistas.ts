@@ -24,11 +24,11 @@ interface Vista {
 /** The island's fixed viewpoints: the grotto's in metres, the lodge's about its front door. */
 const FIXED: readonly Vista[] = [
   { name: "the island from the sea", eye: { x: 0, y: 260, z: 300 }, at: { x: 0, y: 20, z: 0 } },
-  { name: "the village from the air", eye: { x: 60, y: 90, z: 90 }, at: { x: 0, y: 30, z: 0 } },
+  { name: "the village from the air", eye: { x: 60, y: 80, z: 140 }, at: { x: -15, y: 22, z: 60 } },
   { name: "the grotto's mouth", eye: { x: GROTTO_MOUTH.x + 4, y: 6, z: GROTTO_MOUTH.z + 16 }, at: { x: GROTTO_MOUTH.x, y: 4, z: GROTTO_MOUTH.z - 2 } },
   { name: "the sea arch", eye: { x: GROTTO_ARCH.x - 2, y: 4, z: GROTTO_ARCH.z + 16 }, at: { x: GROTTO_ARCH.x, y: 5, z: GROTTO_ARCH.z } },
   { name: "the grotto's chamber", eye: { x: GROTTO_CHAMBER.x + 2, y: GROTTO_CHAMBER.y + 2, z: GROTTO_CHAMBER.z + 6 }, at: { x: GROTTO_CHAMBER.x - 1, y: GROTTO_CHAMBER.y + 0.5, z: GROTTO_CHAMBER.z - 2 } },
-  { name: "the blowhole", eye: { x: GROTTO_BLOWHOLE.x + 7, y: 24, z: GROTTO_BLOWHOLE.z + 8 }, at: { x: GROTTO_BLOWHOLE.x, y: 8, z: GROTTO_BLOWHOLE.z } },
+  { name: "the blowhole", eye: { x: GROTTO_BLOWHOLE.x + 7, y: 31, z: GROTTO_BLOWHOLE.z + 8 }, at: { x: GROTTO_BLOWHOLE.x, y: 8, z: GROTTO_BLOWHOLE.z } },
   { name: "the lodge from the street", eye: { x: -2, y: 1.7, z: 12 }, at: { x: 0, y: 2, z: 0 }, lodge: "outside" },
   { name: "the lodge's foundation and steps", eye: { x: 5, y: 1.4, z: 5 }, at: { x: 0, y: 0.6, z: 0 }, lodge: "outside" },
   { name: "the lodge's hall", eye: { x: 0.3, y: 1.6, z: -1.2 }, at: { x: 0, y: 0.8, z: -6 }, lodge: "floor" },

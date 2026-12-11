@@ -1,5 +1,5 @@
 import { defineResource, Entity, og, str, u32, type HeightmapResult, type TerrainData, type World } from "@origingame/engine";
-import { ISLAND_DESC, ISLAND_SAMPLES, ISLAND_SIZE, SEA_LEVEL } from "../lib/grotto.ts";
+import { ISLAND_DESC, ISLAND_SAMPLES, ISLAND_SIZE, SEA_LEVEL, islandHeights } from "../lib/grotto.ts";
 
 /** Metres between two of the island's height samples. */
 export const ISLAND_SPACING = ISLAND_SIZE / (ISLAND_SAMPLES - 1);
@@ -17,9 +17,9 @@ export const Island = defineResource("Island", {
   biome: str(32, ""),
 });
 
-/** The island as og.procgen.heightmap generates it from the description its terrain is cooked from: heights and settlement. Every feature's start is handed it. */
+/** The island as og.procgen.heightmap lays its stages over its real elevation, as its terrain is cooked: heights and settlement. Every feature's start is handed it. */
 export function generateIsland(): HeightmapResult {
-  const map = og.procgen.heightmap(ISLAND_DESC);
+  const map = og.procgen.heightmap(ISLAND_DESC, islandHeights());
   if (!map.ok) throw new Error(map.reason);
   return map.value;
 }

@@ -22,12 +22,12 @@ describe("the relic caches", () => {
       commands: [
         "0.05:show:playing",
         "0.2:expect:state:cellsLoaded==0",
-        // The windward cache stands at (28, -18): set the explorer down 12 m short of it, inside its cell's reach.
-        "0.3:teleport:explorer:28,45,-6",
+        // The game's stands (src/stands.ts): 12 m short of the windward cache, inside its cell's reach.
+        "0.3:stand:cache-near",
         "1.2:expect:state:cellsLoaded>=1",
         "1.2:get:Satchel:near.json",
-        // Then drop it onto the cache itself.
-        "1.3:teleport:explorer:28,43,-18",
+        // Then onto the cache itself.
+        "1.3:stand:cache",
         "2.4:get:Satchel:after.json",
         "2.5:screenshot:cache.png",
         "2.6:quit",

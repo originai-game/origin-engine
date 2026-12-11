@@ -1,27 +1,55 @@
 import type { TerrainDesc, TerrainEditOp, TerrainVolume, TerrainVolumeDesc } from "@origingame/engine";
+import * as ustica from "./ustica.ts";
 
 export const ISLAND_SIZE = 320;
 export const ISLAND_SAMPLES = 161;
 export const SEA_LEVEL = 2;
 
+/** The deepest the seabed lies under the sea, and how fast it falls away from the shore (metres a sample). */
+const SEABED_DEPTH = 14;
+const SEABED_FALL = 1.4;
+
+/**
+ * The island's heights before its stages: Ustica, the real island north of Sicily (lib/ustica.ts: real elevation at
+ * 1:14.4, its heights at 1:5.9), standing on this sea. The data has no seabed (its sea is 0 m to the box's edges),
+ * so the seabed here is made: it falls away from the nearest shore to SEABED_DEPTH.
+ */
+export function islandHeights(): Float32Array {
+  const n = ISLAND_SAMPLES;
+  if (ustica.columns !== n || ustica.rows !== n) throw new Error(`lib/ustica.ts is ${ustica.columns} × ${ustica.rows} samples, not ${n} × ${n}`);
+  const out = new Float32Array(n * n);
+  // Samples from the nearest land, breadth first from every shore at once.
+  const far = new Int32Array(n * n).fill(-1);
+  const queue = new Int32Array(n * n);
+  let tail = 0;
+  for (let i = 0; i < out.length; i++) {
+    if (ustica.heights[i]! <= 0.05) continue;
+    out[i] = ustica.heights[i]! + SEA_LEVEL;
+    far[i] = 0;
+    queue[tail++] = i;
+  }
+  for (let head = 0; head < tail; head++) {
+    const i = queue[head]!;
+    const [c, r] = [i % n, Math.floor(i / n)];
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const [x, z] = [c + dc, r + dr];
+      if (x < 0 || z < 0 || x >= n || z >= n || far[z * n + x] !== -1) continue;
+      far[z * n + x] = far[i]! + 1;
+      out[z * n + x] = SEA_LEVEL - Math.min(SEABED_DEPTH, 0.4 + SEABED_FALL * far[i]!);
+      queue[tail++] = z * n + x;
+    }
+  }
+  return out;
+}
+
+/** The stages laid over islandHeights(): the cook and the game run the same description (og.procgen.heightmap with those heights). */
 export const ISLAND_DESC: TerrainDesc = {
   size: { x: ISLAND_SIZE, y: ISLAND_SIZE },
   columns: ISLAND_SAMPLES,
   rows: ISLAND_SAMPLES,
   seed: 42,
   sea: SEA_LEVEL,
-  noise: {
-    minHeight: -10,
-    maxHeight: 42,
-    octaves: 5,
-    frequency: 1.8,
-    gain: 0.48,
-    warp: 0.35,
-    mask: { kind: "island", falloff: 0.65 },
-  },
   stages: [
-    { kind: "erosion", steps: 45, erosion: 0.003, uplift: 0.1 },
-    { kind: "thermal", talus: 34, iterations: 8 },
     { kind: "shore", width: 4 },
     { kind: "water", source: 12000, width: 2.5, maxWidth: 10, depth: 0.5, maxDepth: 2, bank: 3 },
     {
@@ -65,11 +93,11 @@ export const ISLAND_DESC: TerrainDesc = {
   ],
 };
 
-/** The sea-grotto: a tunnel from the south shore into a chamber under the downs, a blowhole down into it and a sea arch on the beach. */
-export const GROTTO_MOUTH = { x: -6, z: 116 };
+/** The sea-grotto: a tunnel from the southern headland's shore into a chamber under the downs, a blowhole down into it and a sea arch in the surf west of it. */
+export const GROTTO_MOUTH = { x: -32, z: 128 };
 /** The chamber, at its floor. */
-export const GROTTO_CHAMBER = { x: -10, y: 2, z: 92 };
-export const GROTTO_BLOWHOLE = { x: -12, z: 94 };
+export const GROTTO_CHAMBER = { x: -36, y: 2, z: 104 };
+export const GROTTO_BLOWHOLE = { x: -38, z: 106 };
 
 export const GROTTO_VOLUMES: TerrainVolume[] = [
   {
@@ -77,10 +105,10 @@ export const GROTTO_VOLUMES: TerrainVolume[] = [
     spline: true,
     blend: 1.5,
     points: [
-      { x: -6, y: 5, z: 122 },
-      { x: -6, y: 5.2, z: 108 },
-      { x: -8, y: 5.6, z: 98 },
-      { x: -10, y: 6.2, z: 92 },
+      { x: -32, y: 5, z: 134 },
+      { x: -32, y: 5.2, z: 120 },
+      { x: -34, y: 5.6, z: 110 },
+      { x: -36, y: 6.2, z: 104 },
     ],
     radius: [3, 3.2, 3.6, 5.2],
   },
@@ -90,8 +118,8 @@ export const GROTTO_VOLUMES: TerrainVolume[] = [
     blend: 1,
     threshold: 0.15,
     noise: { seed: 5, kind: "perlin", octaves: 3, frequency: 0.12 },
-    min: { x: -18, y: 4, z: 84 },
-    max: { x: -2, y: 11, z: 100 },
+    min: { x: -44, y: 4, z: 96 },
+    max: { x: -28, y: 11, z: 112 },
   },
   // The blowhole: a shaft from the downs into the chamber.
   {
@@ -103,21 +131,27 @@ export const GROTTO_VOLUMES: TerrainVolume[] = [
     ],
     radius: [2.2, 2],
   },
-  // A sea arch standing on the beach east of the mouth.
+  // A sea arch standing in the surf west of the mouth, clear of the cliff.
   {
     kind: "arch",
     blend: 1.2,
     height: 7,
     radius: [1.6],
     points: [
-      { x: 9, y: 3, z: 120 },
-      { x: 21, y: 1, z: 120 },
+      { x: -44, y: 2, z: 126 },
+      { x: -56, y: 1, z: 126 },
     ],
   },
 ];
 
+/** The box the hermit's navmesh is baked in: the shingle outside the mouth, the tunnel and the chamber, with room each side. */
+export const GROTTO_NAV_BOUNDS = {
+  min: [Math.min(GROTTO_MOUTH.x, GROTTO_CHAMBER.x) - 14, -2, GROTTO_CHAMBER.z - 12] as [number, number, number],
+  max: [Math.max(GROTTO_MOUTH.x, GROTTO_CHAMBER.x) + 14, 30, GROTTO_MOUTH.z + 16] as [number, number, number],
+};
+
 /** The arch's middle, for the views. */
-export const GROTTO_ARCH = { x: 15, z: 120 };
+export const GROTTO_ARCH = { x: -50, z: 126 };
 
 /** What og.procgen.terrainVolume carves into the island's heights: the cook and the game carve the same. */
 export function grottoCarving(heights: Float32Array): TerrainVolumeDesc {

@@ -5,7 +5,7 @@ import { Expedition, Shrine } from "./shrines.ts";
 import { Skies } from "./weather.ts";
 
 /** Where the barrow is sought: the meadow west of the hearth's crossroads; it stands on the first wild, gentle ground near. */
-const BARROW_NEAR = { x: -6, z: 8 };
+const BARROW_NEAR = { x: -6, z: -28 };
 /** Metres round the barrow that must be wild ground (grass or rock, no paving) and gentler than BARROW_SLOPE degrees. */
 const BARROW_CLEAR = 3.5;
 const BARROW_SLOPE = 16;

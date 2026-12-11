@@ -71,7 +71,8 @@ test("the barrow is dug, cleared and keeps its pit; the court opens and closes t
       "7.1:key_up:KeyE",
       "7.3:expect:state:courtOpen==1",
       "7.3:expect:state:courtOpens==1",
-      "7.3:expect:state:courtDrop>0.2",
+      // The court sinks 0.35 m under the shrine's foot; the drop is read 2.8 m out, where the ground itself falls away some.
+      "7.3:expect:state:courtDrop>0.1",
       // The kindling's close-up frames the shrine in its court.
       "7.9:screenshot:court.png",
       // Out of the ward: the court closes to the heights it had, and the unstamp replays the dig.

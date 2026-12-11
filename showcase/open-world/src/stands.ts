@@ -12,6 +12,9 @@ const WARD_STAND = 5;
 /** Metres in from the grotto's chamber towards its mouth: in the hermit's sight. */
 const SIGHT_STAND = 5;
 
+/** Metres short of the windward cache, on its +z side: inside its stream cell's reach, clear of the cache itself. */
+const CACHE_SHORT = 12;
+
 const toward = (from: Vector3, to: { x: number; z: number }) => math.atan2(to.x - from.x, to.z - from.z);
 
 /** The island's named stands, where the game puts the explorer and which way it faces there. */
@@ -29,6 +32,15 @@ function stand(world: World, place: string): { position: Vector3; heading: numbe
     const s = at.value.position;
     const position = { x: s.x, y: groundAt(world, s.x, s.z + WARD_STAND) + 0.1, z: s.z + WARD_STAND };
     return { position, heading: toward(position, s) };
+  }
+  if (place === "cache" || place === "cache-near") {
+    const cache = world.find("cache-feather");
+    const at = cache === null ? null : world.get(cache, og.Transform);
+    if (!at?.ok) return null;
+    const c = at.value.position;
+    const z = c.z + (place === "cache" ? 0 : CACHE_SHORT);
+    const position = { x: c.x, y: groundAt(world, c.x, z) + 0.1, z };
+    return { position, heading: toward(position, c) };
   }
   if (place === "sight") {
     const inX = GROTTO_MOUTH.x - GROTTO_CHAMBER.x;
@@ -82,6 +94,6 @@ export const standCommands = {
 };
 
 export const standHelp = {
-  stand: { usage: "<start|barrow|ward|sight|hall|yard>", doc: "Put the explorer at one of the island's stands, facing what it is for." },
+  stand: { usage: "<start|barrow|ward|cache-near|cache|sight|hall|yard>", doc: "Put the explorer at one of the island's stands, facing what it is for." },
   face: { usage: "<entity name>", doc: "Turn the explorer to face a named entity." },
 };

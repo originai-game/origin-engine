@@ -1,5 +1,7 @@
 import { defineResource, defineSystem, Entity, f32, og, str, u32, type WeatherKind, type World } from "@origingame/engine";
 
+/** The sea mist's density in fair and cloudy weather: the far shore stays clear from the beach. */
+const FAIR_MIST = 0.008;
 /** The order R steps the island's weather through: the engine's kinds, then the island's own sea gale (an og.WeatherForm). */
 const WEATHER_CYCLE = ["fair", "cloudy", "rain", "fog", "storm", "gale"] as const;
 /** The day of the year the island's season stands at: early autumn. */
@@ -30,7 +32,7 @@ function applyWeather(world: World, index: number): void {
   weather.value.intensity = kind === "fog" ? 0.85 : 1.0;
   weather.value.change = 0;
   // Sea mist: height fog banks over the water in fog and the gale.
-  if (fog.ok) fog.value.heightDensity = kind === "fog" ? 0.6 : kind === "gale" ? 0.25 : 0.04;
+  if (fog.ok) fog.value.heightDensity = kind === "fog" ? 0.6 : kind === "gale" ? 0.25 : kind === "fair" || kind === "cloudy" ? FAIR_MIST : 0.04;
 }
 
 function advanceTimeOfDay(world: World, deltaHours: number): void {
@@ -54,7 +56,7 @@ export function startWeather(world: World): void {
   const wind = world.resource(og.Wind);
   if (wind.ok) Object.assign(wind.value, { direction: { x: 0.8, y: 0, z: -0.6 }, speed: 4.5, gust: 0.55, gustSize: 22 });
   const fog = world.resource(og.Fog);
-  if (fog.ok) Object.assign(fog.value, { height: 2.5, falloff: 0.35, heightDensity: 0.04 });
+  if (fog.ok) Object.assign(fog.value, { height: 2.5, falloff: 0.35, heightDensity: FAIR_MIST });
 
   // Tall sea-cumulus: the engine's cumulus form, lifted and built higher.
   const heaps = world.spawn({ name: "sky/heaps" });

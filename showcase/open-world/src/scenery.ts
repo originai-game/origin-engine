@@ -1,5 +1,5 @@
 import { defineResource, defineSystem, InstanceSet, og, u32, type Entity, type HeightmapResult, type PlaceExclusion, type Vector3, type World } from "@origingame/engine";
-import { GROTTO_MOUTH, ISLAND_SIZE } from "../lib/grotto.ts";
+import { GROTTO_BLOWHOLE, GROTTO_MOUTH, ISLAND_SIZE } from "../lib/grotto.ts";
 import { groundAt, Island, islandTerrain } from "./island.ts";
 import { SHRINES } from "./relics.ts";
 import { Wayshrine } from "./schema/shrines.ts";
@@ -99,12 +99,14 @@ function placeGrove(world: World): Uint8Array {
       const z = (r - half) * GROVE_SPACING;
       const at = island === null ? null : og.terrain.sample(world, { data: island.data, origin: { x: 0, y: 0, z: 0 }, x, z });
       heights[r * samples + c] = at?.ok ? at.value.height : 0;
-      wild[r * samples + c] = at?.ok && at.value.layer < ROAD_LAYER && at.value.slope < 38 ? 1 : 0;
+      wild[r * samples + c] = at?.ok && at.value.layer < ROAD_LAYER && at.value.slope < 26 ? 1 : 0;
     }
   }
   const clear: PlaceExclusion[] = [
-    { kind: "polygon", points: [{ x: -8, y: -24 }, { x: 8, y: -24 }, { x: 8, y: 16 }, { x: -8, y: 16 }] },
+    { kind: "polygon", points: [{ x: -8, y: -60 }, { x: 8, y: -60 }, { x: 8, y: -20 }, { x: -8, y: -20 }] },
     { kind: "circle", points: [{ x: GROTTO_MOUTH.x, y: GROTTO_MOUTH.z }], size: 9 },
+    // The blowhole opens in a glade: no pine stands over the shaft or between it and its view.
+    { kind: "circle", points: [{ x: GROTTO_BLOWHOLE.x, y: GROTTO_BLOWHOLE.z }], size: 14 },
   ];
   const rows = og.table.rows(world, SHRINES);
   for (const [i, row] of (rows.ok ? rows.value : []).entries()) {

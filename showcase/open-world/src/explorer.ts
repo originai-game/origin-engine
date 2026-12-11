@@ -46,7 +46,7 @@ export function explorerStart(world: World): { position: Vector3; heading: numbe
   const first = world.find("shrine-0");
   const at = first !== null ? world.get(first, og.Transform) : null;
   const sx = at?.ok ? at.value.position.x : 0;
-  const sz = at?.ok ? at.value.position.z : -14;
+  const sz = at?.ok ? at.value.position.z : -50;
   const offsetZ = groundAt(world, sx, sz + 10) > SEA_LEVEL + 1.5 ? 10 : -10;
   const z = sz + offsetZ;
   const heading = offsetZ > 0 ? Math.PI : 0;

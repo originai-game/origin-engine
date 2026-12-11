@@ -1,14 +1,16 @@
 import { file, ref } from "@origingame/engine/author";
 import { carveGrotto } from "../../lib/carve.ts";
-import { ISLAND_DESC, holeEdits } from "../../lib/grotto.ts";
+import { ISLAND_DESC, ISLAND_SAMPLES, holeEdits, islandHeights } from "../../lib/grotto.ts";
 
 const tex = (name: string) => ref(`base/terrain/textures/${name}`);
 
-// The island as lib/grotto.ts describes it (the same description og.procgen.heightmap
-// runs in the game), drawn with grass, rock and sand, with the cells the grotto
-// replaces cut out by an edit layer.
+// The island: Ustica's real elevation (lib/ustica.ts, by scripts/terrain-dem.ts)
+// under the stages lib/grotto.ts describes (the same heights and description
+// og.procgen.heightmap runs in the game), drawn with grass, rock and sand, with
+// the cells the grotto replaces cut out by an edit layer.
 const holes = carveGrotto().holes;
 export default file.terrain({
+  source: { kind: "heightfield", field: { columns: ISLAND_SAMPLES, rows: ISLAND_SAMPLES, heights: islandHeights() } },
   generate: { ...ISLAND_DESC, stages: [...(ISLAND_DESC.stages ?? []), { kind: "edit", edits: holes ? holeEdits(holes) : [] }] },
   // Render tiles of 40 quads (80 m): a pyramid of three levels whose finer tiles stream in as a view nears the ground.
   tile: 40,

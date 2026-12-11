@@ -29,14 +29,14 @@ export default file.look({
     sharpen: 0.2,
   },
   Sky: {
-    haze: 2.2,
+    haze: 1.5,
     airDensity: 1.1,
     stars: 0.7,
   },
   Fog: {
     enabled: true,
     color: [0.76, 0.83, 0.92],
-    density: 0.0018,
+    density: 0.0008,
     heightDensity: 0.006,
     height: 2,
     falloff: 0.65,
