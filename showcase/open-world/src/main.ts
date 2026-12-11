@@ -2,6 +2,7 @@ import { og, type HeightmapResult, type World } from "@origingame/engine";
 import { CameraDirector, Shots, cameraFacts, startCameras } from "./cameras.ts";
 import { ExplorerTraversal, explorerFacts, startExplorer } from "./explorer.ts";
 import { FootstepSounds, footstepFacts, startFootsteps } from "./footsteps.ts";
+import { Soundscape, soundscapeFacts, startSoundscape } from "./soundscape.ts";
 import { Chart, ChartToggle, chartFacts, startChart } from "./chart.ts";
 import { Grotto, GrottoWatch, grottoFacts, startGrotto } from "./grotto.ts";
 import { Island, generateIsland, islandFacts, startIsland } from "./island.ts";
@@ -47,13 +48,14 @@ const starts: ReadonlyArray<(world: World, map: HeightmapResult) => void> = [
   startVistas,
   startChart,
   startWeather,
+  startSoundscape,
   startUi,
   startJournal,
   // Last: the island as start built it, for a new journey.
   startBeginning,
 ];
 
-const facts: ReadonlyArray<(world: World) => Record<string, number | string>> = [islandFacts, seaFacts, explorerFacts, footstepFacts, shrineFacts, relicFacts, chestFacts, sceneryFacts, villageFacts, lodgeFacts, earthworksFacts, roadFacts, wispFacts, grottoFacts, weatherFacts, cameraFacts, vistaFacts, chartFacts, journalFacts];
+const facts: ReadonlyArray<(world: World) => Record<string, number | string>> = [islandFacts, seaFacts, explorerFacts, footstepFacts, shrineFacts, relicFacts, chestFacts, sceneryFacts, villageFacts, lodgeFacts, earthworksFacts, roadFacts, wispFacts, grottoFacts, weatherFacts, soundscapeFacts, cameraFacts, vistaFacts, chartFacts, journalFacts];
 
 export default og.game({
   states: gameStates,
@@ -79,6 +81,7 @@ export default og.game({
     ChestKeeping,
     GrottoWatch,
     WeatherControl,
+    Soundscape,
     WetEarth,
     CameraDirector,
     VistaCamera,

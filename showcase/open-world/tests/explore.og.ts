@@ -18,6 +18,9 @@ describe("crossing the island", () => {
         "0.05:show:playing",
         "0.3:expect:state:grounded==1",
         "0.3:expect:state:liveShot==orbit",
+        // Fair weather's breeze is a low murmur and no rain is heard.
+        "0.3:expect:state:windBand<700",
+        "0.3:expect:state:rainVolume==0",
         "0.35:key_down:ShiftLeft",
         "0.35:key_down:KeyW",
         "2.0:key_up:KeyW",
@@ -35,6 +38,10 @@ describe("crossing the island", () => {
         ...[3.3, 3.4, 3.5, 3.6, 3.7].flatMap((t) => [`${t}:key_down:KeyR`, `${t + 0.04}:key_up:KeyR`]),
         "3.8:expect:state:weatherKind==gale",
         "3.8:expect:state:galeDrawn==1",
+        // The gale is heard: the wind's band has risen over an octave with its speed, and the rain falls.
+        "3.8:expect:state:windBand>1200",
+        "3.8:expect:state:windVolume>1",
+        "3.8:expect:state:rainVolume>0",
         "6.0:expect:state:strikes>=1",
         "6.1:quit",
       ].join(";"),
