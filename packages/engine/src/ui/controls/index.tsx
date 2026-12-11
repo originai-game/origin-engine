@@ -1,4 +1,5 @@
 // @origingame/engine/ui/controls: lean, dark-stage-ready interactive mechanism controls and screen/safe-area helpers.
+export { AbilitySlot, type AbilitySlotProps } from "./ability-slot";
 export { Button, type ButtonOptions, type ButtonProps, type ButtonVariant } from "./button";
 export { Checkbox, type CheckboxOptions, type CheckboxProps } from "./checkbox";
 export {
@@ -14,12 +15,15 @@ export {
 export { Dialog, type DialogHint, type DialogOptions, type DialogProps, type DialogSize } from "./dialog";
 export { TextArea, TextField, type FieldOptions, type TextAreaProps, type TextFieldProps } from "./field";
 export { InputGlyph, type InputGlyphProps } from "./input-glyph";
+export { KeyHints, type KeyHint, type KeyHintsProps } from "./key-hints";
 export { KeybindCapture, type KeybindCaptureProps } from "./keybind-capture";
 export { MenuEntry, MenuList, type MenuEntryProps, type MenuListOptions, type MenuListProps } from "./menu-list";
 export { PanZoom, type PanZoomProps } from "./pan-zoom";
 export { Popover, type PopoverProps } from "./popover";
 export { Pressable, type PressableProps } from "./pressable";
+export { Prompt, type PromptProps } from "./prompt";
 export { Progress, type ProgressProps, type ProgressSize, type ProgressTone } from "./progress";
+export { QuestTracker, type QuestTrackerProps, type TrackedObjective, type TrackedQuest } from "./quest-tracker";
 export { RadialMenu, type RadialMenuItem, type RadialMenuProps } from "./radial-menu";
 export { RadialProgress, type RadialProgressProps, type RadialProgressSize } from "./radial-progress";
 export {
@@ -42,6 +46,8 @@ export {
 } from "./rich-text";
 export { Select, type SelectOption, type SelectOptions, type SelectProps } from "./select";
 export { Slider, type SliderOptions, type SliderProps } from "./slider";
+export { StatusGrid, type StatusEffect, type StatusGridProps } from "./status-grid";
+export { Subtitles, type SubtitleCaption, type SubtitlesProps } from "./subtitles";
 export { Switch, type SwitchOptions, type SwitchProps } from "./switch";
 export { Tab, Tabs, type TabProps, type TabsOptions, type TabsOrientation, type TabsProps, type TabsVariant } from "./tabs";
 export { Toaster, type ToasterPosition, type ToasterProps } from "./toaster";

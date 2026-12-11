@@ -222,7 +222,7 @@ pub struct RollView {
     pub passed: bool,
 }
 
-/// What a conversation shows now: the line in full (the dialogue box paces its own reveal), its speaker and the choices, if it waits on them.
+/// What a conversation shows now: the line in full (a dialogue box paces its own reveal, with RichText's `charsPerSecond`), its speaker and the choices, if it waits on them.
 pub struct DialogueView {
     /// The conversation.
     pub conversation: u32,
@@ -461,7 +461,7 @@ pub struct QuestView {
     pub stage: String,
     /// active, completed or failed.
     pub status: String,
-    /// Shown in the HUD tracker (og.story.track; the first quest started is tracked).
+    /// Shown in the HUD tracker, a QuestTracker (og.story.track; the first quest started is tracked).
     pub tracked: bool,
     /// Not looked at since it started (og.story.markSeen clears it).
     pub isNew: bool,
@@ -750,7 +750,7 @@ pub fn quests(
 ) -> List<QuestView> {
 }
 
-/// Show a quest in the HUD tracker, or stop showing it.
+/// Show a quest in the HUD tracker (QuestTracker draws the quest whose `tracked` is set), or stop showing it.
 #[og::returns("False for a quest not started.")]
 pub fn track(
     /// The world.

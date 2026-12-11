@@ -313,7 +313,7 @@ pub struct FlowChartNode {
     pub ending: String,
     /// Its column: the fewest flow nodes from the start before it (unreached nodes after the deepest).
     pub depth: u32,
-    /// Its centre across, graph units (NodeGraph's).
+    /// Its centre across, graph units.
     pub x: f32,
     /// Its centre down.
     pub y: f32,
@@ -333,17 +333,17 @@ pub struct FlowChartLink {
     pub outcome: String,
     /// True when reaching `to` passes through a Yarn condition or multiple targets.
     pub conditional: bool,
-    /// A curve from one to the other as x, y pairs in graph units: a cubic leaving and arriving level, sampled in 16 segments (NodeGraph's link `points`).
+    /// A curve from one to the other as x, y pairs in graph units: a cubic leaving and arriving level, sampled in 16 segments.
     pub points: List<f32>,
 }
 
-/// A dialogue's flow nodes laid out as a flowchart, columns by depth from the start with barycenter crossing minimisation: what a flowchart screen draws (the built-in NodeGraph), the game marking what the player has seen.
+/// A dialogue's flow nodes laid out as a flowchart, columns by depth from the start with barycenter crossing minimisation: what a flowchart screen of the game's own draws (inside a PanZoom, to drag and zoom it), the game marking what the player has seen. No built-in control draws it.
 pub struct FlowChart {
     /// Its flow nodes, in file order.
     pub nodes: List<FlowChartNode>,
     /// Where each leads.
     pub links: List<FlowChartLink>,
-    /// Its extent across, graph units (NodeGraph's view is `[0, 0, width, height]`).
+    /// Its extent across, graph units (the chart spans `[0, 0, width, height]`).
     pub width: f32,
     /// Its extent down.
     pub height: f32,

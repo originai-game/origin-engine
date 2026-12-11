@@ -13,21 +13,14 @@ import {
   type UiEvent,
 } from "@origingame/engine/ui";
 import { Button, type ButtonVariant } from "./button";
-import { InputGlyph } from "./input-glyph";
+import { KeyHints, type KeyHint } from "./key-hints";
 import "./dialog.en.strings.ts";
 
 /** Width preset for `Dialog`. */
 export type DialogSize = "sm" | "md" | "lg" | "full";
 
-/** Footer input hint badge rendered along the bottom of a `Dialog`. */
-export interface DialogHint {
-  /** Input action name whose active device glyph is rendered. */
-  action?: string | undefined;
-  /** Fallback literal key cap text when no input action is bound. */
-  keyLabel?: string | undefined;
-  /** Accessible label read by screen readers and probes. */
-  label: string;
-}
+/** Footer input hint rendered along the bottom of a `Dialog`: a `KeyHints` hint. */
+export type DialogHint = KeyHint;
 
 const SIZE_CLASS: Record<DialogSize, string> = {
   sm: "w-[360px]",
@@ -92,7 +85,11 @@ export interface DialogProps extends DialogOptions {
   children?: any;
 }
 
-/** Modal dialog overlay with backdrop blur, focus trap, sub-part styling hooks, and optional confirm-hold button. */
+/**
+ * Modal dialog overlay with backdrop blur, focus trap, sub-part styling hooks, and optional confirm-hold button.
+ *
+ * Also known as: modal, popup window, confirm quit, confirmation, alert, message box, shop window, settings window
+ */
 export function Dialog(props: DialogProps): UiChild {
   const world = useWorld();
   const dismiss = (e: UiEvent) => {
@@ -202,13 +199,8 @@ export function Dialog(props: DialogProps): UiChild {
                   </View>
                 </Show>
                 <Show when={hasHints()}>
-                  <View class="flex-none flex-row items-center justify-center gap-5 px-6 py-2.5 bg-shade/30 border-t border-tint/5">
-                    {props.hints!.map((h) => (
-                      <View class="flex-row items-center gap-1.5">
-                        <InputGlyph action={h.action} keyLabel={h.keyLabel} size="sm" variant="badge" />
-                        <Text class="text-xs text-fg-subtle">{h.label}</Text>
-                      </View>
-                    ))}
+                  <View class="flex-none flex-row items-center justify-center px-6 py-2.5 bg-shade/30 border-t border-tint/5">
+                    <KeyHints hints={props.hints!} variant="badge" labelClass="text-fg-subtle" />
                   </View>
                 </Show>
               </View>

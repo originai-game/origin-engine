@@ -1,0 +1,92 @@
+import type { Texture } from "@origingame/engine";
+import { Image, Show, Text, View, formatNumber } from "@origingame/engine/ui";
+import { InputGlyph } from "./input-glyph";
+
+export interface AbilitySlotProps {
+  /** The ability's picture: a texture or an asset id. */
+  icon: Texture | string;
+  /** Its name in the player's language, read by screen readers and probes, and drawn under the slot with `showName`. */
+  name: string;
+  /** The input action that uses it; its glyph shows under the slot. Empty or absent shows none. */
+  action?: string | undefined;
+  /** Seconds until it can be used again; 0 when it waits for nothing. */
+  cooldown?: number | undefined;
+  /** The whole length of that wait in seconds: `cooldown` over it is the share the slot shades. */
+  cooldownMax?: number | undefined;
+  /** The charges it has, drawn in the corner when `maxCharges` is over 1. */
+  charges?: number | undefined;
+  /** The charges it holds at most. */
+  maxCharges?: number | undefined;
+  /** What a use takes from its pool; not drawn. */
+  cost?: number | undefined;
+  /** Its pool holds less than its cost: the picture dims. */
+  unaffordable?: boolean | undefined;
+  /** It can be used now; not ready and not waiting (locked, silenced) dims the picture too. */
+  ready?: boolean | undefined;
+  /** Draws `name` beside the glyph under the slot. */
+  showName?: boolean | undefined;
+  /** Additional Tailwind utility classes applied to the root element. */
+  class?: string | undefined;
+  /** Additional Tailwind classes for the square socket (its size, corners and plate). */
+  slotClass?: string | undefined;
+}
+
+/**
+ * One ability as a HUD shows it: its picture in a socket, shaded clockwise
+ * for the share of its cooldown left with the seconds over it, dimmed while
+ * it cannot be paid for, its charges in the corner and its key under it.
+ * The props are `AbilityView`'s fields, so a slot spreads the engine's own
+ * reading of the ability and never restates a cost or a cooldown:
+ *
+ * ```tsx
+ * const dodge = useRead((world) => og.abilities.view(world, dodgeAbility));
+ * <AbilitySlot {...dodge()} icon="ui/dodge" name={t("skill.dodge")} />
+ * ```
+ *
+ * Also known as: ability slot, skill slot, skill button, hotbar slot, action bar, cooldown slot, spell icon, item slot, charges
+ */
+export function AbilitySlot(props: AbilitySlotProps) {
+  const left = () => {
+    const c = props.cooldown ?? 0;
+    return Number.isFinite(c) && c > 0 ? c : 0;
+  };
+  const share = () => {
+    const max = props.cooldownMax ?? 0;
+    return left() > 0 ? (max > 0 ? Math.min(left() / max, 1) : 1) : 0;
+  };
+  const dim = () => props.unaffordable === true || (props.ready === false && left() <= 0);
+  return (
+    <View
+      role="img"
+      label={props.name}
+      valueText={left() > 0 ? formatNumber(Math.ceil(left())) : undefined}
+      data-ready={props.ready !== false && left() <= 0}
+      data-cooling={left() > 0}
+      data-unaffordable={props.unaffordable === true}
+      class={`flex-col items-center gap-y-1 flex-none pointer-events-none ${props.class ?? ""}`}
+    >
+      <View class={`relative size-ability overflow-hidden rounded-control bg-layer-2/90 border border-tint/20 shadow-plate ${props.slotClass ?? ""}`}>
+        <Image src={props.icon} class={`size-full object-cover transition duration-150 ${dim() ? "opacity-40" : ""}`} hidden />
+        <Show when={left() > 0}>
+          <View wipe={share()} wipeCcw class="absolute inset-0 bg-shade/75" />
+          <View class="absolute inset-0 items-center justify-center">
+            <Text class="text-sm font-mono font-bold tabular-nums text-fg text-trim" hidden>{formatNumber(Math.ceil(left()))}</Text>
+          </View>
+        </Show>
+        <Show when={(props.maxCharges ?? 0) > 1}>
+          <Text class="absolute bottom-0.5 end-1 text-xs font-mono font-bold tabular-nums text-fg" hidden>{formatNumber(props.charges ?? 0)}</Text>
+        </Show>
+      </View>
+      <Show when={props.action || props.showName}>
+        <View class="flex-row items-center gap-x-1.5">
+          <Show when={props.action}>
+            <InputGlyph action={props.action} size="sm" variant="badge" />
+          </Show>
+          <Show when={props.showName}>
+            <Text class="text-xs font-semibold text-fg-soft" hidden>{props.name}</Text>
+          </Show>
+        </View>
+      </Show>
+    </View>
+  );
+}

@@ -121,7 +121,7 @@ pub struct TimelineCaption {
     pub position: String,
 }
 
-/// The captions the world's timelines are saying as of the last tick, in the timelines' order and then their tracks': what a subtitles screen shows (the built-in Subtitles takes them as `captions`). Nothing draws them otherwise.
+/// The captions the world's timelines are saying as of the last tick, in the timelines' order and then their tracks': what the built-in Subtitles draws, given them as `captions`. Nothing draws them otherwise.
 #[og::returns("Empty when none is showing.")]
 pub fn captions(
     /// The world.
