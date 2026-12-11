@@ -150,6 +150,17 @@ fn probe_ready(port: u16) -> Option<(Option<u64>, Option<String>)> {
 fn pid_alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
+        // A process that exited and nobody reaped (its starter is gone and
+        // the container has no init) still answers `kill(pid, 0)`: its stat
+        // says it is a zombie, and it is not running.
+        #[cfg(target_os = "linux")]
+        if let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat"))
+            && stat
+                .rsplit_once(')')
+                .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z'))
+        {
+            return false;
+        }
         // SAFETY: `kill(pid, 0)` only checks process existence without sending a signal.
         unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
     }
