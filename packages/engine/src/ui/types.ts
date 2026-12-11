@@ -75,7 +75,7 @@ export interface UiFrame {
 
 /** What every host element takes. Every optional prop also takes `undefined`. */
 export interface HostProps {
-  /** Its Tailwind utility classes (`flex gap-2 text-ink`). `og check` reports any unknown token. */
+  /** Its Tailwind utility classes (`flex gap-2 text-fg`). `og api list --kind class` lists the theme's names and the engine's own utilities; `og check` reports any class that does not resolve. */
   class?: string | undefined;
   /** Direct nine-slice / three-slice frame box model on this element. */
   frame?: UiFrame | null | undefined;

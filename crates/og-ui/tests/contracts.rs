@@ -4,6 +4,7 @@
 //! - Binary `PackBlob` (`default/pack.ogp`) roundtrip & `Theme::from_compiled()` 0-JSON parity
 //! - Native Rust `<Scroll>` single-op creation & child routing
 //! - Binary `PatchOp` (`CMD_UI_PATCH_SLICE`) codec roundtrip
+//! - Every class the vocabulary (`og api`, kind `class`) names resolves
 
 use og_api::wire::{UiCreateOp, UiHostTag, UiInsertOp, UiOp, UiPropOp, UiTextOp};
 use og_draw::glyphs::Atlas;
@@ -376,4 +377,42 @@ fn patch_wire_roundtrip_all_op_variants() {
     let bytes = encode_ops(&ops);
     let decoded = decode_ops(&bytes).expect("decode PatchOp");
     assert_eq!(ops, decoded);
+}
+
+#[test]
+fn every_class_the_vocabulary_names_resolves() {
+    let pack = Pack::default_pack();
+    let (mut classes, _) = Classes::new(Some(&pack.theme_json())).unwrap();
+    classes.set_effects(&pack, |_| None, |_| None);
+    classes.set_images(
+        pack.images()
+            .iter()
+            .map(|(n, i)| (n.clone(), og_ui::classes::nine_slice(i, 0)))
+            .collect(),
+    );
+    let families = og_ui::classes::vocabulary::families(&pack);
+    // The scales a theme names and the engine's own utilities are all there.
+    for name in [
+        "class:color",
+        "class:size",
+        "class:image",
+        "class:surface",
+        "class:inset",
+    ] {
+        assert!(families.iter().any(|f| f.name == name), "no {name}");
+    }
+    let mut unknown = Vec::new();
+    for family in &families {
+        assert!(!family.rows.is_empty(), "{} names nothing", family.name);
+        for class in family.classes() {
+            if !classes.unknown(&class).is_empty() {
+                unknown.push(format!("{}: {class}", family.name));
+            }
+        }
+    }
+    assert!(
+        unknown.is_empty(),
+        "the vocabulary names classes that do not resolve:\n{}",
+        unknown.join("\n")
+    );
 }

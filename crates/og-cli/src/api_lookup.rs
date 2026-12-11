@@ -205,6 +205,7 @@ fn group(kind: &str) -> String {
     match kind {
         "commands" | "creation" => kind.to_string(),
         "vfx" | "sfx" | "ui" => kind.to_string(),
+        "class" => "classes".to_string(),
         _ => format!("{kind}s"),
     }
 }
@@ -255,7 +256,7 @@ pub fn load_index(path: &Path) -> std::io::Result<SearchIndex> {
 }
 
 /// The entry kinds `og api find --kind` takes.
-pub const KINDS: [&str; 21] = [
+pub const KINDS: [&str; 22] = [
     "module",
     "fn",
     "record",
@@ -269,6 +270,7 @@ pub const KINDS: [&str; 21] = [
     "ui",
     "file",
     "control",
+    "class",
     "system",
     "genre",
     "look",

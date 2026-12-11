@@ -74,12 +74,12 @@ pub struct Viewport {
     pub covered: UiRect,
     /// Its size class: phone portrait or landscape, tablet, desktop.
     pub breakpoint: Breakpoint,
-    /// The HUD band (read only): the safe area, where toasts lay out and a HUD document's CSS env(-og-hud-inset-*) places it; a game drawing its own HUD reads it so it sits with them on an ultrawide. Ignored where a host passes a viewport in.
+    /// The HUD band (read only): the safe area, where toasts lay out and the `hud` classes (`top-hud-6`, `p-hud`) place a HUD; a game drawing its own HUD reads it so it sits with them on an ultrawide. Ignored where a host passes a viewport in.
     #[og::optional]
     pub hud: UiRect,
 }
 
-/// How the UI looks: its fonts, the contrast, the seed colours its palette is derived from, motion, transparency, the icon atlas, the style and the sounds. og.ui.configure takes it in part: a field left out keeps the value the last call (or project.ts's `ui`, configured before GameDesc.start) gave it, null clears it.
+/// How the UI looks: its fonts, the contrast, motion, its text and unit scales, the player's colour vision, the icon atlas, inline images and the sounds. og.ui.configure takes it in part: a field left out keeps the value the last call (or project.ts's `ui`, configured before GameDesc.start) gave it, null clears it.
 #[og::aliases(
     "UI scale, text scale, font size, accessibility, high contrast, reduced motion, UI settings"
 )]
@@ -121,7 +121,7 @@ pub struct UiDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub colorVisionStrength: f32,
-    /// The icon atlas a document's `<og-icon>` draws from; null takes the style's.
+    /// The icon atlas `<Icon name>` draws from; null takes the pack's icon set.
     pub icons: Option<IconAtlasDesc>,
     /// Pictures rich text draws inline by name ([img=<name>]): a portrait in a line of dialogue, an item's art in a tooltip. Any texture, not only the icon atlas's cells; each one em tall at its aspect, in its own colours.
     pub images: List<UiInlineImage>,
@@ -289,7 +289,7 @@ pub struct IconAtlasDesc {
     #[og::default(1)]
     #[og::min(1)]
     pub rows: u32,
-    /// Each cell's name, in reading order: a document's `<og-icon>` draws a cell by its name.
+    /// Each cell's name, in reading order: `<Icon name>` draws a cell by its name.
     pub names: List<String>,
     /// The cells are full-colour pictures, such as item art: drawn in their own colours, as an `<img>` is, whatever the icon's `color`. false: they are masks drawn in the icon's `color`, as a CSS `mask-image` over `currentColor` is. An icon set (font) is always masks.
     pub pictures: bool,

@@ -1385,6 +1385,7 @@ fn camel(name: &str) -> String {
 }
 
 mod record;
+pub mod vocabulary;
 use record::record_of;
 
 #[cfg(test)]
