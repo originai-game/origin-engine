@@ -24,7 +24,7 @@ export function startScenery(world: World, map: HeightmapResult): void {
   const grass = world.spawn({ name: "island/grass" });
   if (grass.ok) {
     world.insert(grass.value, og.GroundCover, { data: island.data, layers: 1, minScale: 0.7, maxScale: 1.25 });
-    world.insert(grass.value, og.CoverBlades, { density: 18, height: 0.36, sway: 0.6 });
+    world.insert(grass.value, og.CoverBlades, { height: 0.36, sway: 0.6 });
   }
   // Daisies grown by og.procgen.plant, in patches through the grass.
   const daisy = og.procgen.plant({ kind: "daisy", seed: 11 });
