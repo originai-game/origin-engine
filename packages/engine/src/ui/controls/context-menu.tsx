@@ -79,7 +79,11 @@ interface ContextMenuCtx {
 
 const ContextMenuContext = createContext<ContextMenuCtx | null>(null);
 
-/** Right-click and keyboard (`ContextMenu` / `Shift+F10`) floating context menu clamped inside the viewport safe area. */
+/**
+ * Right-click and keyboard (`ContextMenu` / `Shift+F10`) floating context menu clamped inside the viewport safe area.
+ *
+ * Also known as: right-click menu, popup menu, dropdown menu, action menu
+ */
 export function ContextMenu(props: ContextMenuProps): UiChild {
   const viewport = useViewport();
   const open = createSignal(false);

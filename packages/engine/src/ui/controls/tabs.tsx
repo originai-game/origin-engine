@@ -101,7 +101,11 @@ interface TabsCtx {
 
 const TabsContext = createContext<TabsCtx | null>(null);
 
-/** Accessible tab strip and optional panels with roving focus, gliding indicator, and bumper cycling. */
+/**
+ * Accessible tab strip and optional panels with roving focus, gliding indicator, and bumper cycling.
+ *
+ * Also known as: tab bar, tab strip, category tabs, journal tabs, inventory tabs
+ */
 export function Tabs(props: TabsProps): UiChild {
   const world = useWorld();
   const internal = createSignal<string | null>(untrack(() => props.value ?? props.defaultValue ?? null));
@@ -262,7 +266,11 @@ export function Tabs(props: TabsProps): UiChild {
   );
 }
 
-/** Individual tab trigger inside a `Tabs` control. */
+/**
+ * Individual tab trigger inside a `Tabs` control.
+ *
+ * Also known as: tab button, tab header
+ */
 export function Tab(props: TabProps): UiChild {
   const ctx = useContext(TabsContext);
   if (ctx) {

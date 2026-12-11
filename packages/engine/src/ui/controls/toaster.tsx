@@ -59,7 +59,11 @@ const TONE_ACCENT: Record<string, string> = {
   error: "border-s-2 border-s-danger/80",
 };
 
-/** Deterministic toast notification host backed by `createToastQueue` with hover pause and zero idle tick work. */
+/**
+ * Deterministic toast notification host backed by `createToastQueue` with hover pause and zero idle tick work.
+ *
+ * Also known as: notification, toast, achievement popup, pickup notice, message feed, kill feed, banner notice
+ */
 export function Toaster(props: ToasterProps): UiChild {
   const clock = useClock();
 

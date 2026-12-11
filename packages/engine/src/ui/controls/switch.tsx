@@ -55,7 +55,11 @@ export interface SwitchProps extends SwitchOptions, Omit<HostProps, keyof Switch
   children?: any;
 }
 
-/** Accessible binary toggle switch control with full `HostProps` forwarding and sub-part styling hooks. */
+/**
+ * Accessible binary toggle switch control with full `HostProps` forwarding and sub-part styling hooks.
+ *
+ * Also known as: toggle, on off switch, setting toggle
+ */
 export function Switch(props: SwitchProps): UiChild {
   const world = useWorld();
   const internal = createSignal(untrack(() => props.checked ?? props.defaultChecked ?? false));

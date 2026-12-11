@@ -80,7 +80,11 @@ interface RadioGroupCtx {
 
 const RadioGroupContext = createContext<RadioGroupCtx | null>(null);
 
-/** Accessible radio selection group supporting list, segmented pill bar, and card variants with roving focus. */
+/**
+ * Accessible radio selection group supporting list, segmented pill bar, and card variants with roving focus.
+ *
+ * Also known as: segmented control, segmented buttons, toggle buttons, mode switch, language switcher, car picker, character select, difficulty select, option group, listbox
+ */
 export function RadioGroup(props: RadioGroupProps): UiChild {
   const world = useWorld();
   const internal = createSignal(untrack(() => props.value ?? props.defaultValue ?? ""));
@@ -149,7 +153,11 @@ export function RadioGroup(props: RadioGroupProps): UiChild {
   ));
 }
 
-/** Individual selectable radio option inside a `RadioGroup`. */
+/**
+ * Individual selectable radio option inside a `RadioGroup`.
+ *
+ * Also known as: segment, radio option, option card
+ */
 export function RadioItem(props: RadioItemProps): UiChild {
   const ctx = useContext(RadioGroupContext);
   const isSelected = () => ctx !== null && ctx.value() === props.value;

@@ -62,7 +62,11 @@ interface MenuListCtx {
 
 const MenuListContext = createContext<MenuListCtx | null>(null);
 
-/** Keyboard- and gamepad-navigable vertical menu list with sliding focus highlight and wrapping navigation. */
+/**
+ * Keyboard- and gamepad-navigable vertical menu list with sliding focus highlight and wrapping navigation.
+ *
+ * Also known as: pause menu, title menu, main menu, options menu, vertical menu, results menu
+ */
 export function MenuList(props: MenuListProps): UiChild {
   const current = createSignal<string | null>(null);
   const ctx: MenuListCtx = {
@@ -86,7 +90,11 @@ export function MenuList(props: MenuListProps): UiChild {
   ));
 }
 
-/** Interactive row inside a `MenuList`. */
+/**
+ * Interactive row inside a `MenuList`.
+ *
+ * Also known as: menu item, menu row, menu option
+ */
 export function MenuEntry(props: MenuEntryProps): UiChild {
   const ctx = useContext(MenuListContext);
   const isLit = () => ctx !== null && ctx.current() === props.id && props.disabled !== true;

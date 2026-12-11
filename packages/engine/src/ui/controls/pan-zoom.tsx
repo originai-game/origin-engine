@@ -48,7 +48,11 @@ export interface PanZoomProps {
 
 const DEFAULT_VP: PanViewportValue = { x: 0, y: 0, zoom: 1 };
 
-/** Interactive pan-and-zoom surface supporting drag pan, wheel/pinch focal zoom, bounds clamping, and deterministic inertia. */
+/**
+ * Interactive pan-and-zoom surface supporting drag pan, wheel/pinch focal zoom, bounds clamping, and deterministic inertia.
+ *
+ * Also known as: world map, zoomable map, pinch zoom, drag to pan, tech tree view, fullscreen map
+ */
 export function PanZoom(props: PanZoomProps): UiChild {
   const world = useWorld();
   const clock = useClock();

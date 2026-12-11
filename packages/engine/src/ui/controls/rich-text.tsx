@@ -88,7 +88,11 @@ function needsSeparator(spans: ReadonlyArray<RichSpan>, index: number): boolean 
   return Boolean(prevText || prev.icon || prev.action) && Boolean(currText || curr.icon || curr.action);
 }
 
-/** Inline rich text renderer supporting markup tags, keyword actions, and deterministic typewriter reveal. */
+/**
+ * Inline rich text renderer supporting markup tags, keyword actions, and deterministic typewriter reveal.
+ *
+ * Also known as: typewriter text, dialogue text, text reveal, coloured text, inline icon text, markup text
+ */
 export function RichText(props: RichTextProps) {
   const clock = useClock();
   const parsed = createMemo<ParsedRichMarkup | null>(() => {

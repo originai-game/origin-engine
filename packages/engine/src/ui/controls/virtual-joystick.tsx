@@ -53,7 +53,11 @@ export interface VirtualJoystickProps {
   children?: any;
 }
 
-/** Native touch joystick, directional pad, or aimed action button backed by `TouchPrimitive` and hardware-tracked `knob`. */
+/**
+ * Native touch joystick, directional pad, or aimed action button backed by `TouchPrimitive` and hardware-tracked `knob`.
+ *
+ * Also known as: touch joystick, touch controls, mobile stick, thumbstick, touch button, d-pad
+ */
 export function VirtualJoystick(props: VirtualJoystickProps): UiChild {
   const kind = () => props.kind ?? "stick";
   const size = () => props.size ?? "md";

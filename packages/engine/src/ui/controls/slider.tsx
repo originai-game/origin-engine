@@ -79,7 +79,11 @@ function segmentFractions(segments: number | undefined, min: number, max: number
   return n < 2 ? [] : Array.from({ length: n - 1 }, (_, i) => (i + 1) / n);
 }
 
-/** Accessible range slider supporting pointer drag, keyboard stepping, vertical orientation, and optional readout. */
+/**
+ * Accessible range slider supporting pointer drag, keyboard stepping, vertical orientation, and optional readout.
+ *
+ * Also known as: volume slider, range input, sensitivity slider
+ */
 export function Slider(props: SliderProps): UiChild {
   const world = useWorld();
   const min = () => finite(props.min, 0);

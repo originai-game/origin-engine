@@ -54,12 +54,39 @@ struct Component {
 }
 
 /// A doc comment's text: `/** … */` without its delimiters and leading
-/// stars, lines joined, blank lines kept as paragraph breaks.
+/// stars, lines joined, blank lines kept as paragraph breaks. A fenced
+/// block (an example) keeps its lines and indentation as written.
 fn doc_text(raw: &str) -> String {
     let body = raw.trim_start_matches("/**").trim_end_matches("*/");
     let mut paras: Vec<String> = vec![String::new()];
+    let mut fenced = false;
     for line in body.lines() {
-        let line = line.trim().trim_start_matches('*').trim();
+        // The line after its leading star and the one space that follows it.
+        let line = line.trim_start();
+        let line = line.strip_prefix('*').unwrap_or(line);
+        let line = line.strip_prefix(' ').unwrap_or(line).trim_end();
+        if line.trim_start().starts_with("```") {
+            if !fenced && !paras.last().is_some_and(String::is_empty) {
+                paras.push(String::new());
+            }
+            let p = paras.last_mut().expect("one paragraph");
+            if !p.is_empty() {
+                p.push('\n');
+            }
+            p.push_str(line.trim_start());
+            fenced = !fenced;
+            if !fenced {
+                paras.push(String::new());
+            }
+            continue;
+        }
+        if fenced {
+            let p = paras.last_mut().expect("one paragraph");
+            p.push('\n');
+            p.push_str(line);
+            continue;
+        }
+        let line = line.trim();
         if line.is_empty() {
             if !paras.last().is_some_and(String::is_empty) {
                 paras.push(String::new());

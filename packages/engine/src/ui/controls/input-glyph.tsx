@@ -33,7 +33,11 @@ const BADGE = {
 };
 const PAD = { sm: "min-w-5 aspect-square px-0", md: "min-w-6 aspect-square px-0", lg: "min-w-8 aspect-square px-0" };
 
-/** Renders the active input device glyph for an action or a styled key cap fallback. */
+/**
+ * Renders the active input device glyph for an action or a styled key cap fallback.
+ *
+ * Also known as: key hint, key cap, button prompt, button icon, controller glyph, input hint, key icon
+ */
 export function InputGlyph(props: InputGlyphProps) {
   const size = () => props.size ?? "md";
   const badge = () => props.variant === "badge";

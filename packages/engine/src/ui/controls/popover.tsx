@@ -60,7 +60,11 @@ export interface PopoverProps {
   children?: any;
 }
 
-/** Anchored floating popover with focus trap, outside/Escape dismissal, and safe-area clamping. */
+/**
+ * Anchored floating popover with focus trap, outside/Escape dismissal, and safe-area clamping.
+ *
+ * Also known as: flyout, callout, dropdown panel, floating panel
+ */
 export function Popover(props: PopoverProps): UiChild {
   const world = useWorld();
   const instanceId = untrack(() => props.id ?? `popover-${++nextPopoverId}`);

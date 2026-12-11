@@ -13,6 +13,8 @@ export interface SafeFrameProps extends HostProps {
  * (`p-safe`) on its outer shell while keeping caller classes (`p-*`, `flex-*`,
  * `absolute` corner children) on an inner `relative size-full` container so
  * caller padding stacks inside the safe area instead of clobbering `p-safe`.
+ *
+ * Also known as: safe area, notch inset, screen margin, hud frame, title safe
  */
 export function SafeFrame(props: SafeFrameProps): UiChild {
   return (

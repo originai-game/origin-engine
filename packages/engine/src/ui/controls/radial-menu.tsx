@@ -65,7 +65,11 @@ export interface RadialMenuProps {
   centerClass?: string | undefined;
 }
 
-/** Polar radial wheel menu built on `createRadial` with pointer angle selection, stick hysteresis, and keyboard cycling. */
+/**
+ * Polar radial wheel menu built on `createRadial` with pointer angle selection, stick hysteresis, and keyboard cycling.
+ *
+ * Also known as: action wheel, weapon wheel, emote wheel, pie menu, ring menu
+ */
 export function RadialMenu(props: RadialMenuProps): UiChild {
   const highlighted = createSignal<number | null>(null);
 

@@ -128,7 +128,11 @@ export interface Viewport3DProps {
 
 const wrapYaw = (deg: number) => ((deg % 360) + 360) % 360;
 
-/** Interactive 3D preview viewport supporting degree-based orbit, zoom, pan, hotspots, and lighting presets. */
+/**
+ * Interactive 3D preview viewport supporting degree-based orbit, zoom, pan, hotspots, and lighting presets.
+ *
+ * Also known as: character preview, model viewer, 3d item preview, garage view, turntable
+ */
 export function Viewport3D(props: Viewport3DProps): UiChild {
   const clock = useClock();
   const internalYaw = createSignal(untrack(() => props.yaw ?? 0));

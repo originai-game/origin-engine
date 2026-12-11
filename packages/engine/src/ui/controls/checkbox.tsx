@@ -55,7 +55,11 @@ export interface CheckboxProps extends CheckboxOptions, Omit<HostProps, keyof Ch
   children?: any;
 }
 
-/** Accessible checkbox control with keyboard, pointer, and indeterminate state support. */
+/**
+ * Accessible checkbox control with keyboard, pointer, and indeterminate state support.
+ *
+ * Also known as: tick box, check box, option tick
+ */
 export function Checkbox(props: CheckboxProps): UiChild {
   const world = useWorld();
   const internal = createSignal(untrack(() => props.checked ?? props.defaultChecked ?? false));

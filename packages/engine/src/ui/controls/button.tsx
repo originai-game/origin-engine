@@ -95,7 +95,11 @@ export interface ButtonProps extends ButtonOptions, HostProps {
   children?: any;
 }
 
-/** Dark-stage-ready interactive button with keyboard, pointer, gamepad, and hold support. */
+/**
+ * Dark-stage-ready interactive button with keyboard, pointer, gamepad, and hold support.
+ *
+ * Also known as: push button, start button, play button, menu button, toggle button, buy button, confirm button, call to action
+ */
 export function Button(props: ButtonProps): UiChild {
   const iconClass = () => `${ICON_SIZE[props.size ?? "md"]} shrink-0 ${props.iconClass ?? ""}`;
   const liveHold = createSignal(0);

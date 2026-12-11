@@ -305,12 +305,20 @@ function FieldShell(props: ShellProps): UiChild {
   );
 }
 
-/** Single-line text input field with optional icons, prefix/suffix, clear button, and password reveal toggle. */
+/**
+ * Single-line text input field with optional icons, prefix/suffix, clear button, and password reveal toggle.
+ *
+ * Also known as: text input, input box, name entry, chat box, search box
+ */
 export function TextField(props: TextFieldProps): UiChild {
   return <FieldShell {...props} />;
 }
 
-/** Multi-line text input area with label, validation state, and optional character counter. */
+/**
+ * Multi-line text input area with label, validation state, and optional character counter.
+ *
+ * Also known as: multiline input, note field, text box
+ */
 export function TextArea(props: TextAreaProps): UiChild {
   return <FieldShell {...props} multiline />;
 }

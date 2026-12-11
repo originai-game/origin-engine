@@ -53,7 +53,11 @@ function formatKeyCode(code: string): string {
   return code;
 }
 
-/** Interactive keybinding capture control: activates on press, traps focus to record the next key press, cancels on Escape. */
+/**
+ * Interactive keybinding capture control: activates on press, traps focus to record the next key press, cancels on Escape.
+ *
+ * Also known as: rebind key, remap controls, key binding row, controls screen
+ */
 export function KeybindCapture(props: KeybindCaptureProps): UiChild {
   const internal = createSignal(untrack(() => props.value ?? props.defaultValue ?? ""));
   const listening = createSignal(false);

@@ -77,7 +77,11 @@ export interface SelectProps extends SelectOptions {
   chevronClass?: string | undefined;
 }
 
-/** Accessible dropdown selection control with keyboard stepping, safe-area clamping, and full sub-part styling hooks. */
+/**
+ * Accessible dropdown selection control with keyboard stepping, safe-area clamping, and full sub-part styling hooks.
+ *
+ * Also known as: dropdown, combo box, picker, language picker, resolution picker
+ */
 export function Select(props: SelectProps): UiChild {
   const world = useWorld();
   const instanceId = untrack(() => props.id ?? `select-${++nextSelectId}`);

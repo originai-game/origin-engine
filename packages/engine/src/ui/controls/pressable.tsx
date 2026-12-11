@@ -48,6 +48,8 @@ export interface PressableProps extends HostProps {
 /**
  * Bare interactive press target with zero visual chrome (no button plate, frame, padding, or min-height).
  * Use for slots, tiles, cards, world labels, and custom hit targets that supply their own visual surface.
+ *
+ * Also known as: custom button, clickable area, tap target, card button, choice row, slot
  */
 export function Pressable(props: PressableProps): UiChild {
   return (

@@ -73,7 +73,11 @@ export interface TooltipProps extends TooltipOptions {
   children?: any;
 }
 
-/** Hover- and focus-triggered floating tooltip with safe-area clamping and zero idle per-tick overhead. */
+/**
+ * Hover- and focus-triggered floating tooltip with safe-area clamping and zero idle per-tick overhead.
+ *
+ * Also known as: hover text, hover hint, item tooltip
+ */
 export function Tooltip(props: TooltipProps): UiChild {
   const world = useWorld();
   const clock = useClock();

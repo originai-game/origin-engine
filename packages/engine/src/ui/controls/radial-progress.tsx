@@ -43,7 +43,11 @@ export interface RadialProgressProps {
   children?: any;
 }
 
-/** GPU-rendered circular ring gauge powered by native `wipe` and analytic `wipeRound` (`sd_arc_round`) caps. */
+/**
+ * GPU-rendered circular ring gauge powered by native `wipe` and analytic `wipeRound` (`sd_arc_round`) caps.
+ *
+ * Also known as: cooldown ring, hold ring, countdown ring, circular progress, timer ring, gauge
+ */
 export function RadialProgress(props: RadialProgressProps): UiChild {
   const max = () => {
     const m = props.max ?? 100;

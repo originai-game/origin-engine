@@ -90,7 +90,11 @@ function must<T>(result: Result<T>): T {
   return result.value;
 }
 
-/** A game's screen stack. */
+/**
+ * A game's screen stack.
+ *
+ * Also known as: title screen, pause screen, game over screen, results screen, screen navigation, menu flow, show screen, screen transition
+ */
 export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Name>): ScreenStack<Name> {
   const names = Object.keys(desc.screens) as Name[];
   const fade = desc.musicFade ?? 0.8;

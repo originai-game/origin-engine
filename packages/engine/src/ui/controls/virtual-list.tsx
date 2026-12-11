@@ -42,7 +42,11 @@ export interface VirtualListProps<T> {
   itemClass?: string | undefined;
 }
 
-/** High-performance windowed list built on `createVirtualizer` and native `<Scroll scrollTop>`. */
+/**
+ * High-performance windowed list built on `createVirtualizer` and native `<Scroll scrollTop>`.
+ *
+ * Also known as: long list, scrolling list, leaderboard rows, inventory list, transcript, backlog, recycled rows
+ */
 export function VirtualList<T>(props: VirtualListProps<T>): UiChild {
   const virt = createVirtualizer({
     count: () => props.items.length,
