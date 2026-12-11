@@ -10,8 +10,14 @@
 //
 //   bun src/node/ui-run.ts check|preview --entry <bundle> --root <project> --out <dir>
 //       [--screen <name>[=<commands>]]... [--show <template, default show:{screen}>]
-//       [--breakpoints desktop,ultrawide,phonePortrait,phoneLandscape,tablet] [--locales game,pseudo,ja,ar]
+//       [--all] [--breakpoints desktop,ultrawide,phonePortrait,phoneLandscape,tablet] [--locales game,pseudo,ja,ar]
 //       [--scales 100,150] [--high-contrast] [--settle S] [--film <commands> --at t,t,...] [--json]
+//
+// Each cell starts the game, so the matrix is as wide as asked: without
+// --breakpoints and --locales a screen is one cell, the desktop in the game's
+// own locale (what an edit is checked against in the time of a game's start);
+// --all is every breakpoint in the game's locale, the pseudo-locale, a CJK and
+// a right-to-left one.
 //
 // A screen's commands are `t:action[:args];...` from the cell's start (a
 // bare action is at 0); without a screen the game's first screen is the
@@ -126,13 +132,15 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     const eq = s.indexOf("=");
     return eq < 0 ? { name: s, commands: show.replaceAll("{screen}", s) } : { name: s.slice(0, eq), commands: s.slice(eq + 1) };
   });
-  const bps = list("--breakpoints", "desktop,ultrawide,phonePortrait,phoneLandscape,tablet");
+  // Without --all the matrix is one cell a screen: the desktop in the game's own locale, about a game's start each.
+  const whole = argv.includes("--all");
+  const bps = list("--breakpoints", whole ? "desktop,ultrawide,phonePortrait,phoneLandscape,tablet" : "desktop");
   for (const b of bps) if (!BREAKPOINTS[b]) fail(`--breakpoints: '${b}' is not one of ${Object.keys(BREAKPOINTS).join(", ")}`);
   // The locales: the game's own, pseudo, then a CJK and a right-to-left one the game has strings for.
   const have = readProject(root!) ? [...new Set(readStringTables(root!).map(t => t.locale))] : [];
   const cjk = have.find((l) => /^(ja|zh|ko)/.test(l)) ?? "ja";
   const rtl = have.find((l) => /^(ar|he|fa|ur)/.test(l)) ?? "ar";
-  const locales = list("--locales", `game,pseudo,${cjk},${rtl}`).map((l) => (l === "game" ? "" : l));
+  const locales = list("--locales", whole ? `game,pseudo,${cjk},${rtl}` : "game").map((l) => (l === "game" ? "" : l));
   // The check holds every screen to 200 % text (§15.2) in the game's
   // locale and the pseudo-locale (the longest text: CJK and right to left
   // add no length) unless --scales asks for every cell; a preview draws
@@ -506,13 +514,15 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     process.stderr.write(`${command}: ${uncheckedCount} GPU captures unchecked${softwareCells > 0 ? ` (${softwareCells} on software adapter vulkan-cpu)` : ""}\n`);
   }
   const exitCode = argv.includes("--require-checked") && uncheckedCount > 0 ? 1 : 0;
+  // What a run of the default matrix left unmeasured, said where its numbers are read.
+  const narrow = whole || opt("--breakpoints") !== undefined || opt("--locales") !== undefined ? "" : "; --all: every breakpoint, the pseudo-locale, CJK and right to left";
   const findings = mergeFindings(all);
   const project_ = basename(resolve(root!));
   const rules = RULES.map((r) => (r.kind === "finding" ? { ...r, findings: findings.filter((f) => f.rule === r.id).length } : { ...r, measures: measures.filter((m) => m.measure === r.id).length }));
   // Every cell's frame, so a reader holds a finding's `at` against the frame it was measured on.
   const frames = cells.map((c) => ({ cell: cellName(c), screen: c.screen, breakpoint: c.breakpoint, viewport: [BREAKPOINTS[c.breakpoint]!.width, BREAKPOINTS[c.breakpoint]!.height], frame: c.frame ? join(outDir, c.frame) : null }));
   writeFileSync(join(outDir, "check.json"), JSON.stringify({ project: project_, cells: cells.length, uncheckedCount, findings, measures, rules, frames, cellList: cells.map((c) => ({ index: c.index, cell: cellName(c), dpr: c.dpr, frame: c.frame, uiFrame: c.uiFrame })) }, null, 1) + "\n");
-  writeFileSync(join(outDir, "check.txt"), formatText(findings, `og inspect ui: ${project_}, ${cells.length} cell(s) (${screens.length} screen(s) × ${bps.length} breakpoint(s) × ${locales.length} locale(s) × ${scales.length} scale(s))`, measures));
+  writeFileSync(join(outDir, "check.txt"), formatText(findings, `og inspect ui: ${project_}, ${cells.length} cell(s) (${screens.length} screen(s) × ${bps.length} breakpoint(s) × ${locales.length} locale(s) × ${scales.length} scale(s)${narrow})`, measures));
   if (mode === "preview") {
     // One sheet per screen: a row per breakpoint, a column per locale and scale.
     const sheets: string[] = [];

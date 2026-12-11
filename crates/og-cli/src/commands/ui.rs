@@ -1,7 +1,9 @@
 //! `og inspect ui` and `og preview ui`: a project's
 //! screens laid out over breakpoints × locales × text scale on
 //! the native host (packages/engine/src/node/ui-run.ts), each cell driven
-//! by a command script. `check` reports every rule of ui-check.ts with the
+//! by a command script. Each cell starts the game, so a screen is one cell
+//! (the desktop, the game's locale) unless `--breakpoints`, `--locales` or
+//! `--all` (every breakpoint in four locales) widens the matrix. `check` reports every rule of ui-check.ts with the
 //! element paths, what was found and the prop that sets it, and every
 //! measure (contrast, text size, touch target, text scale, primary actions,
 //! element count) with no bar, into DIR/check.json and check.txt (default
@@ -38,10 +40,13 @@ pub struct InspectUiReq {
     /// Show template override.
     #[serde(default)]
     pub show: Option<String>,
-    /// Comma-separated breakpoints (`desktop,ultrawide,phonePortrait,phoneLandscape,tablet`).
+    /// Every breakpoint in the game's locale, the pseudo-locale, a CJK and a right-to-left one, each cell a start of the game; without it a screen is one cell, the desktop in the game's locale.
+    #[serde(default)]
+    pub all: bool,
+    /// Comma-separated breakpoints (`desktop,ultrawide,phonePortrait,phoneLandscape,tablet`); default `desktop`.
     #[serde(default)]
     pub breakpoints: Option<String>,
-    /// Comma-separated locales (`game,pseudo,<cjk>,<rtl>`).
+    /// Comma-separated locales (`game,pseudo,<cjk>,<rtl>`); default `game`.
     #[serde(default)]
     pub locales: Option<String>,
     /// Comma-separated text scales (`100,150`).
@@ -80,6 +85,9 @@ impl Action for InspectUiAction {
         if let Some(v) = &req.show {
             forward.extend(["--show".to_owned(), v.clone()]);
         }
+        if req.all {
+            forward.push("--all".to_owned());
+        }
         if let Some(v) = &req.breakpoints {
             forward.extend(["--breakpoints".to_owned(), v.clone()]);
         }
@@ -111,10 +119,13 @@ pub struct PreviewUiReq {
     /// Show template override.
     #[serde(default)]
     pub show: Option<String>,
-    /// Comma-separated breakpoints.
+    /// Every breakpoint in the game's locale, the pseudo-locale, a CJK and a right-to-left one; without it a screen is one cell, the desktop in the game's locale.
+    #[serde(default)]
+    pub all: bool,
+    /// Comma-separated breakpoints; default `desktop`.
     #[serde(default)]
     pub breakpoints: Option<String>,
-    /// Comma-separated locales.
+    /// Comma-separated locales; default `game`.
     #[serde(default)]
     pub locales: Option<String>,
     /// Comma-separated text scales.
@@ -158,6 +169,9 @@ impl Action for PreviewUiAction {
         }
         if let Some(v) = &req.show {
             forward.extend(["--show".to_owned(), v.clone()]);
+        }
+        if req.all {
+            forward.push("--all".to_owned());
         }
         if let Some(v) = &req.breakpoints {
             forward.extend(["--breakpoints".to_owned(), v.clone()]);
