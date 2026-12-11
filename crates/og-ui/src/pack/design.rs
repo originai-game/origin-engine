@@ -16,8 +16,6 @@ use crate::tokens::Tokens;
 use serde_json::{Map, Value, json};
 
 #[cfg(feature = "design-gen")]
-const SEED: &str = include_str!("../../tokens/seed.css");
-#[cfg(feature = "design-gen")]
 const COLOR: &str = include_str!("../../tokens/color.css");
 #[cfg(feature = "design-gen")]
 const MOTION: &str = include_str!("../../tokens/motion.css");
@@ -25,8 +23,7 @@ const MOTION: &str = include_str!("../../tokens/motion.css");
 /// The token files the theme reads, in the order the design applies them.
 /// Compiled only under the `design-gen` feature.
 #[cfg(feature = "design-gen")]
-const FILES: [&str; 8] = [
-    SEED,
+const FILES: [&str; 7] = [
     COLOR,
     include_str!("../../tokens/type.css"),
     include_str!("../../tokens/space.css"),
@@ -36,9 +33,9 @@ const FILES: [&str; 8] = [
     include_str!("../../tokens/role.css"),
 ];
 
-/// The palette's files: the seeds and the colours derived from them.
+/// The palette's file.
 #[cfg(feature = "design-gen")]
-const PALETTE: [&str; 2] = [SEED, COLOR];
+const PALETTE: [&str; 1] = [COLOR];
 
 /// The generated default pack JSON (used by test drift checks; runtime
 /// decodes `default/pack.ogp` via [`super::PackBlob::default_cached`]).

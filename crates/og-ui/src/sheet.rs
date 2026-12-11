@@ -1,4 +1,4 @@
-//! The design tokens' CSS (`packages/design/tokens/*.css`) split once at
+//! The design tokens' CSS (`crates/og-ui/tokens/*.css`) split once at
 //! load: its rule blocks and their declarations, which [`crate::tokens`]
 //! reads. Nothing here runs per element or per frame.
 

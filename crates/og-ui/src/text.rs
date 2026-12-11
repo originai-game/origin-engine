@@ -95,7 +95,7 @@ pub struct RichBox {
 
 /// Whether `text` contains CJK ideographs, kana, Hangul, or CJK punctuation
 /// whose glyphs fill the full em box and require zero negative tracking and
-/// breathable CJK line heights (matching `packages/design/tokens/type.css`).
+/// breathable CJK line heights (matching `crates/og-ui/tokens/type.css`).
 fn has_cjk(text: &str) -> bool {
     text.chars().any(|c| {
         matches!(
