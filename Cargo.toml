@@ -318,6 +318,16 @@ opt-level = 3
 [profile.dev.package.og-cover]
 opt-level = 3
 
+# The deterministic math every tick calls (og-core `math`) and the sea,
+# rivers, air and force fields physics samples for each floating body's
+# hull points (og-env: 48 Gerstner waves a point, inverted by Newton
+# steps): at -O0 four floating logs took 12 ms of showcase/open-world's
+# every tick, under og-physics at opt-level 3.
+[profile.dev.package.og-core]
+opt-level = 3
+[profile.dev.package.og-env]
+opt-level = 3
+
 # Keep hot runtime/render/UI/AI crates at opt-level 1 (og-gpu at 2) in dev
 # alongside the serde_json overrides above so tests stay fast without slow rebuilds.
 [profile.dev.package.og-runtime]
