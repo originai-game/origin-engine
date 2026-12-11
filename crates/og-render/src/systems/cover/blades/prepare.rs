@@ -364,12 +364,10 @@ impl GrassRenderer {
                 let Some(held) = cache.chunks.get(&c.at) else {
                     continue;
                 };
-                let share = share_at(c.near) * density;
-                if share <= 0.0 {
+                if share_at(c.near) * density <= 0.0 {
                     continue;
                 }
-                let points =
-                    level_points(level_of(share), keep).min(level_points(held.level, keep));
+                let held_points = level_points(held.level, keep);
                 let corner = Vec2::new(c.at[0] as f32, c.at[1] as f32) * layout.chunk - half;
                 for l in 0..3u32 {
                     let spans = if view.frame.orthographic {
@@ -384,6 +382,20 @@ impl GrassRenderer {
                     if records.len() as u32 >= MAX_DRAWS {
                         break 'draws;
                     }
+                    // The prefix the level draws: the points its nearest
+                    // blade keeps. A blade of the level stands no nearer
+                    // than where its band starts, a strip stands for
+                    // several blades, and a rank is stored a step either
+                    // way: every vertex past the prefix would be hidden.
+                    let nearest = c.near.max(starts[l as usize] - lod.band * 0.5);
+                    let stands_for = if l == 2 && !has_texture {
+                        STRIP_BLADES
+                    } else {
+                        1.0
+                    };
+                    let share = share_at(nearest) * density / stands_for + RANK_STEP;
+                    let points =
+                        ((keep * share * TILE_POINTS as f32).ceil() as u32).clamp(1, held_points);
                     records.push([
                         held.first_page * PAGE,
                         corner.x.to_bits(),

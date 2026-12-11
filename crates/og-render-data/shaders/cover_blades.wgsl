@@ -99,8 +99,12 @@ fn grass_eye(previous: bool) -> GrassEye {
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> GrassOut {
   let r = grass_ref(vi, ii);
-  let v = grass_vertex(r, grass_eye(false));
   var o: GrassOut;
+  if (!r.shown) {
+    o.clip = GRASS_HIDDEN;
+    return o;
+  }
+  let v = grass_vertex(r, grass_eye(false));
   o.clip = frame.view_proj * vec4<f32>(v.world, 1.0);
   o.world = v.world;
   o.normal = v.normal;
@@ -122,8 +126,12 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
 @vertex
 fn vs_prepass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> GrassPrepassIn {
   let r = grass_ref(vi, ii);
-  let v = grass_vertex(r, grass_eye(false));
   var o: GrassPrepassIn;
+  if (!r.shown) {
+    o.clip = GRASS_HIDDEN;
+    return o;
+  }
+  let v = grass_vertex(r, grass_eye(false));
   o.clip = frame.view_proj * vec4<f32>(v.world, 1.0);
   o.world = v.world;
   o.normal = v.normal;

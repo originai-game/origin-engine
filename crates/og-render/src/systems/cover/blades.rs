@@ -308,6 +308,12 @@ pub const FILL_SLICES: u32 = 4096;
 /// level a quad of 4 standing for several blades, cover_blades_vertex.wgsl
 /// `grass_strip_cut`).
 pub const LOD_ROWS: [u32; 3] = [7, 3, 1];
+/// Blades one strip of the farthest level stands for
+/// (cover_blades_vertex.wgsl `GRASS_STRIP_BLADES`).
+const STRIP_BLADES: f32 = 4.0;
+/// The step a blade's rank is stored in (cover_blades_common.wgsl
+/// `grass_pack`: 12 bits).
+const RANK_STEP: f32 = 1.0 / 4095.0;
 /// The narrowest a blade draws (px).
 const MIN_WIDTH_PX: f32 = 1.0;
 /// The upper blade's gloss (cover_blades.wgsl grass_sheen): gusts show as

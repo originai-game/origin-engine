@@ -172,6 +172,13 @@ fn grass_ref(vertex_index: u32, instance_index: u32) -> GrassRef {
   // keep single-card aspect ratio at LOD 2 instead of stretching 4x wide.
   let strip = select(1.0, GRASS_STRIP_BLADES, lod == 2u && grass.style.z <= 0.5);
   keep /= strip;
+  // A blade its rank or its level leaves out of this draw: most of the
+  // vertices a chunk's prefix submits. Nothing more of it is built, and
+  // the vertex stages put it at GRASS_HIDDEN.
+  if (b.rank >= keep || lod != level) {
+    r.blade = b;
+    return r;
+  }
   // Over the last fade the survivors also shorten, so the field's edge
   // sinks into the ground's colour rather than ending on a line.
   let edge = grass.lod.w * grass.lod_density.w;
@@ -198,10 +205,15 @@ fn grass_ref(vertex_index: u32, instance_index: u32) -> GrassRef {
   r.previous_bend = clamp((rest + sway_stem(previous, b.seed, grass.motion.y, grass.wind[1].time.x)) * free + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
   tall *= 1.0 - 0.65 * crushed;
   r.height = tall;
-  r.shown = b.rank < keep && lod == level && tall >= 0.01;
+  r.shown = tall >= 0.01;
   r.blade = b;
   return r;
 }
+
+// Where every vertex of a blade a draw leaves out goes (`GrassRef.shown`
+// false): one point outside the clip volume, so its triangles have no
+// area and no fragment.
+const GRASS_HIDDEN: vec4<f32> = vec4<f32>(2.0, 2.0, 2.0, 1.0);
 
 // Whom a blade is built for.
 struct GrassEye {
@@ -280,8 +292,7 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   out.t = t;
   out.uv = vec3<f32>(side + 0.5, 1.0 - t, f32(b.variant));
   out.normal = normalize(normal + across * side * 2.0 * 0.577 * taper);
-  // A blade the draw leaves out collapses to its root: no area, no fragment.
-  out.world = select(b.root, b.root + point + across * side * width, r.shown);
+  out.world = b.root + point + across * side * width;
   return out;
 }
 

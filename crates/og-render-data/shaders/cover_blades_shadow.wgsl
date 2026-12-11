@@ -26,6 +26,7 @@ fn vs_shadow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -
   e.pixel = grass.forward.w;
   e.previous = false;
   let r = grass_ref(vi, ii);
+  if (!r.shown) { return GrassCaster(GRASS_HIDDEN, vec3<f32>(0.0), vec3<f32>(0.0)); }
   let v = grass_vertex(r, e);
   return GrassCaster(shadow_pass.view_proj * vec4<f32>(v.world, 1.0), grass_strip_at(r, v.t), v.uv);
 }
