@@ -48,8 +48,14 @@ pub const PRESETS: &[(&str, &str)] = &[
     ),
 ];
 
-/// No built-in variants. A view is a camera/drawing choice, not a look layer.
-pub const VARIANT_LAYERS: &[(&str, &str, &str)] = &[];
+/// The presets' variants (`templates/looks/variants/<slug>/`), compiled into
+/// the cook: `(slug, variant, layer)`. A variant is the preset under another
+/// light (a night); a view is a camera or drawing choice, not a look layer.
+pub const VARIANT_LAYERS: &[(&str, &str, &str)] = &[(
+    "realistic-outdoor",
+    "night",
+    include_str!("../../../../../templates/looks/variants/realistic-outdoor/night.ts"),
+)];
 
 /// The moods' layers (`templates/looks/moods/`), compiled
 /// into the cook: `(mood, None)` is the layer for every style; a keyed entry

@@ -47,15 +47,19 @@ impl LookValue {
 }
 
 /// The resources a look may set, by IDL name (each registers as `og.<name>`):
-/// the frame's render resources, then the art contract (the IDL's `art`
-/// module), what every asset of the style holds.
-pub const LOOK_RESOURCES: [&str; 14] = [
+/// the frame's render resources with the sky's hour and aurora (a night is a
+/// look: DayNight holding midnight, the moon and the stars of Sky), then
+/// the art contract (the IDL's `art` module), what every asset of the style
+/// holds.
+pub const LOOK_RESOURCES: [&str; 16] = [
     "RenderSettings",
     "PostEffects",
     "Stylise",
     "MaterialStyle",
     "Fog",
     "Sky",
+    "DayNight",
+    "Aurora",
     "Environment",
     "ArtPalette",
     "ArtPixels",

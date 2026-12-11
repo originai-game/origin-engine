@@ -67,6 +67,25 @@ fn embedded_looks_cover_the_template_catalogue() {
         assert_eq!(look_json(&look), look_json(&decoded));
         assert!(LookFile::from_bytes(b"type look\n---\n").is_err());
     }
+    // Every variant of a preset cooks as a game's look that asks for it does.
+    for (slug, variant, _) in VARIANT_LAYERS {
+        let mut look = flatten(
+            "@check",
+            &BTreeMap::from([(
+                "@check".into(),
+                LookFile {
+                    extends: vec![slug.to_string()],
+                    variant: Some(variant.to_string()),
+                    ..Default::default()
+                },
+            )]),
+        )
+        .unwrap();
+        check(&mut look, &known).unwrap_or_else(|e| panic!("{slug} {variant}: {e}"));
+        assert_eq!(look.variant.as_deref(), Some(*variant), "{slug}");
+        let decoded = LookFile::from_bytes(&look.to_bytes().unwrap()).unwrap();
+        assert_eq!(look_json(&look), look_json(&decoded));
+    }
 }
 
 #[test]

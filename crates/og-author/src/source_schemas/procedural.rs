@@ -1366,6 +1366,8 @@ record! {
     MaterialStyle => "MaterialStyle";
     Fog => "Fog";
     Sky => "Sky";
+    DayNight => "DayNight";
+    Aurora => "Aurora";
     Environment => "Environment";
     ArtPalette => "ArtPalette";
     ArtPixels => "ArtPixels";
@@ -1398,6 +1400,10 @@ input! {
         fog: Option<Reflected<Fog>>,
         #[serde(rename = "Sky")]
         sky: Option<Reflected<Sky>>,
+        #[serde(rename = "DayNight")]
+        day_night: Option<Reflected<DayNight>>,
+        #[serde(rename = "Aurora")]
+        aurora: Option<Reflected<Aurora>>,
         #[serde(rename = "Environment")]
         environment: Option<Reflected<Environment>>,
         #[serde(rename = "ArtPalette")]

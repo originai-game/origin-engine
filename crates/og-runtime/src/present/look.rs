@@ -138,7 +138,7 @@ fn field_value(
     let at = |i: usize| n.get(i).copied().unwrap_or(0.0);
     Ok(match decl.column {
         "bool" => json!(v.first().and_then(LookValue::as_word) == Some("true")),
-        "f32" | "u32" | "i32" => json!(at(0)),
+        "f32" | "f64" | "u32" | "i32" => json!(at(0)),
         "Color" => json!({ "r": at(0), "g": at(1), "b": at(2) }),
         "Vector2" => json!({ "x": at(0), "y": at(1) }),
         "Vector3" => json!({ "x": at(0), "y": at(1), "z": at(2) }),

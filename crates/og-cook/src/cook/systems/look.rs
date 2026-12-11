@@ -553,7 +553,10 @@ fn lay_mood(base: &LookFile, mood: &str, keys: &[&str]) -> Result<LookFile, Stri
             };
             let layer_numbers: Option<Vec<f64>> = values.iter().map(Value::as_f64).collect();
             let default = default_numbers(decl.default);
-            let numeric = matches!(decl.column, "f32" | "u32" | "i32" | "Vector2" | "Vector3");
+            let numeric = matches!(
+                decl.column,
+                "f32" | "f64" | "u32" | "i32" | "Vector2" | "Vector3"
+            );
             let value = match layer_numbers {
                 Some(l) if numeric && !l.is_empty() && l.len() == default.len() => {
                     let have: Vec<f64> = target
@@ -768,7 +771,7 @@ fn check(look: &mut LookFile, known: &dyn Fn(&str) -> bool) -> Result<(), String
                         return Err(format!("{at} is true or false"));
                     }
                 }
-                "f32" => range(numbers(1)?[0])?,
+                "f32" | "f64" => range(numbers(1)?[0])?,
                 "u32" | "i32" => {
                     let n = numbers(1)?[0];
                     if n.fract() != 0.0 || (decl.column == "u32" && n < 0.0) {
