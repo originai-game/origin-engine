@@ -39,6 +39,9 @@ describe("masonry", () => {
         "2.90:expect:state:paneIntact==0",
         "2.90:expect:state:quakes==1",
         "2.90:expect:state:masonryBlows==1",
+        // Each break was heard as its pieces landing: rubble for the wall and the pillar, shards for the pane.
+        "2.90:expect:state:rubbleGrains>=12",
+        "2.90:expect:state:shardGrains>=6",
         "3.00:screenshot:masonry.png",
         "3.05:quit",
       ]),

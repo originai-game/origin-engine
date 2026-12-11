@@ -32,6 +32,12 @@ export const Masonry = defineResource("Masonry", { fractures: u32(0), quakes: u3
 
 const obstacle = (i: number) => 200 + i;
 
+/** The most grains a scatter still owes: a collapse's pieces land over most of a second, not all at once. */
+const RUBBLE_PENDING = 28;
+
+/** The scatters of a break's pieces, by entity name: the sound (content/sounds) each one's grains are takes of. */
+const SCATTERS = { "masonry-rubble": "rubble", "masonry-shards": "glass-shard" } as const;
+
 export function startMasonry(world: World): void {
   const dust = must(og.load.emitter(world, "base/fx/dust"));
   const material = (kind: number) => must(og.destruction.material(world, kind));
@@ -47,6 +53,12 @@ export function startMasonry(world: World): void {
     const e = must(world.instantiate(must(og.load.gltf(world, p.model)), { name, position: p.at }));
     must(world.insert(e, og.Destructible, settings[name]));
     if (nav !== null) must(og.nav.setObstacle(world, nav, obstacle(i), { min: { x: p.at.x - p.half.x, y: 0, z: p.at.z - p.half.z }, max: { x: p.at.x + p.half.x, y: p.at.y + p.height, z: p.at.z + p.half.z } }));
+  }
+  // What a break sounds like: its pieces landing. One og.SoundScatter a material, moved to each break
+  // and burst by its chunks; every grain is one take of one piece, placed about where it broke.
+  for (const [name, takes] of Object.entries(SCATTERS)) {
+    const scatter = must(world.spawn({ name }));
+    must(world.insert(scatter, og.SoundScatter, { sounds: must(og.load.soundVariants(world, `base/sounds/${takes}`)), burstTime: 0.9, extent: { x: 1.2, y: 0.6, z: 1.2 }, volume: 0.5, volumeJitter: 5, pitchJitter: 3, refDistance: 3, maxDistance: 40, maxVoices: 10 }));
   }
   // The pane's plinth.
   const plinth = must(world.spawn({ name: "ward-glass-plinth", position: { x: PIECES["ward-glass"].at.x, y: 0.2, z: PIECES["ward-glass"].at.z } }));
@@ -78,7 +90,7 @@ function hurl(world: World, name: Piece): void {
 
 export const Masonries = defineSystem(
   "Masonries",
-  { reads: [og.HitEvent, og.Fractured, og.Chunk, og.Attack, og.AttackMove, og.Transform], writes: [Masonry, og.Destructible], after: ["RevenantBrain"], state: "session", value: "playing" },
+  { reads: [og.HitEvent, og.Fractured, og.Chunk, og.Attack, og.AttackMove], writes: [Masonry, og.Destructible, og.SoundScatter, og.Transform], after: ["RevenantBrain"], state: "session", value: "playing" },
   (_q, _time, world) => {
     const m = must(world.resource(Masonry));
     const k = world.find("knight")!;
@@ -103,6 +115,9 @@ export const Masonries = defineSystem(
       m.blowSwing = hit.swing + 1;
       og.assert.reachable("a heavy blow breaks the masonry");
     }
+    // A break is hundreds of islands coming loose over a few ticks (one og.Fractured each): it is heard
+    // once a piece a tick, and then as its pieces landing, a grain a chunk where the tick's islands broke.
+    const broke = new Map<Piece, { chunks: number; at: Vector3 }>();
     for (const f of world.events(og.Fractured)) {
       const piece = pieceOf(world, f.entity);
       if (piece === null) continue;
@@ -110,7 +125,14 @@ export const Masonries = defineSystem(
       if (piece === "brick-wall") og.assert.reachable("the brick wall breaks");
       if (piece === "cast-pillar") og.assert.reachable("the cast pillar breaks");
       if (piece === "ward-glass") og.assert.reachable("the ward-glass shatters");
+      const seen = broke.get(piece);
+      broke.set(piece, { chunks: (seen?.chunks ?? 0) + f.chunks, at: f.point });
+    }
+    for (const [piece, { chunks, at }] of broke) {
       sound(world, "crate-break", 0.7);
+      const scatter = world.find(piece === "ward-glass" ? "masonry-shards" : "masonry-rubble")!;
+      must(world.set(scatter, og.Transform, { position: at }));
+      must(world.set(scatter, og.SoundScatter, { burst: Math.min(RUBBLE_PENDING, must(world.get(scatter, og.SoundScatter)).burst + chunks) }));
     }
   },
 );
@@ -153,6 +175,7 @@ export function masonryFacts(world: World) {
     return r?.ok ? r.value : null;
   };
   const [wall, pillar, pane] = [info("brick-wall"), info("cast-pillar"), info("ward-glass")];
+  const grains = (name: keyof typeof SCATTERS) => must(world.get(world.find(name)!, og.SoundScatter));
   return {
     masonryFractures: m.fractures,
     quakes: m.quakes,
@@ -162,5 +185,9 @@ export function masonryFacts(world: World) {
     wallAnchored: wall ? wall.anchored : 0,
     pillarAnchored: pillar ? pillar.anchored : 0,
     paneIntact: pane ? pane.intact : -1,
+    // The pieces heard landing so far, and those the scatters' voice budgets dropped.
+    rubbleGrains: grains("masonry-rubble").emitted,
+    shardGrains: grains("masonry-shards").emitted,
+    grainsDropped: grains("masonry-rubble").dropped + grains("masonry-shards").dropped,
   };
 }
