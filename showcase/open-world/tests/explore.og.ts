@@ -50,4 +50,33 @@ describe("crossing the island", () => {
       expect(reasonOf(run.json<DrawnDump>("glide-drawn.json"), "island"), "the island is drawn under the glider").toBe("drawn");
     });
   });
+
+  test("each step sounds the ground under the boot: rock, then sand, then grass", async () => {
+    const run = await runPlaytest({
+      runs: 2,
+      invariants: ["state:stepsUnheard==0"],
+      budget: budget(ISLAND_PASSES),
+      commands: [
+        "0.05:show:playing",
+        // The island's rock is its steep slopes: the first stride from its stand still falls on it.
+        "0.3:stand:rock",
+        "0.5:key_down:KeyW",
+        "0.95:expect:state:stepSurface==rock",
+        "0.95:key_up:KeyW",
+        "1.7:stand:sand",
+        "1.9:key_down:KeyW",
+        "2.9:expect:state:stepSurface==sand",
+        "2.9:key_up:KeyW",
+        "3.0:stand:grass",
+        "3.2:key_down:KeyW",
+        "4.6:expect:state:stepSurface==grass",
+        // A stride is 2 m at a walk: 2.8 steps a second.
+        "4.6:expect:state:steps>=7",
+        "4.6:expect:state:steps<=10",
+        "4.7:quit",
+      ].join(";"),
+    });
+    expect(run.quit).toBe(true);
+    expect(run.hashes[0], "the takes each step plays replay the same").toBe(run.hashes[1]);
+  });
 });

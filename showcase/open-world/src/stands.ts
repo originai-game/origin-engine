@@ -1,8 +1,9 @@
 import { math, og, type Vector3, type World } from "@origingame/engine";
-import { GROTTO_CHAMBER, GROTTO_MOUTH } from "../lib/grotto.ts";
+import { GROTTO_CHAMBER, GROTTO_MOUTH, ISLAND_SIZE, SEA_LEVEL } from "../lib/grotto.ts";
 import { barrowAt } from "./earthworks.ts";
 import { Explorer, explorerStart } from "./explorer.ts";
-import { groundAt } from "./island.ts";
+import { SURFACES } from "./footsteps.ts";
+import { groundAt, islandTerrain } from "./island.ts";
 import { Lodge } from "./lodge.ts";
 
 /** Metres from the barrow's middle the explorer stands to dig it, on its +z side. */
@@ -17,9 +18,46 @@ const CACHE_SHORT = 12;
 
 const toward = (from: Vector3, to: { x: number; z: number }) => math.atan2(to.x - from.x, to.z - from.z);
 
+/** Metres between the points a surface stand is looked for at, and the reach of ground about it that is all that surface: a few strides. */
+const SURFACE_GRID = 2;
+const SURFACE_PATCH = 3;
+/** The steepest ground a surface stand is on: the island's rock is its slopes over 32 degrees, and the explorer climbs 50. */
+const SURFACE_SLOPE = 46;
+
+/** The dry, walkable ground nearest the explorer's start that is one terrain layer for SURFACE_PATCH metres every way. */
+function surfaceStand(world: World, layer: number): Vector3 | null {
+  const island = islandTerrain(world);
+  const origin = island === null ? null : world.get(island.entity, og.Transform);
+  if (island === null || !origin?.ok) return null;
+  const sample = (x: number, z: number) => og.terrain.sample(world, { data: island.data, origin: origin.value.position, x, z });
+  const is = (x: number, z: number) => {
+    const at = sample(x, z);
+    return at.ok && at.value.inside && !at.value.hole && at.value.layer === layer && at.value.slope < SURFACE_SLOPE && at.value.height > SEA_LEVEL + 0.5;
+  };
+  const start = explorerStart(world).position;
+  const half = ISLAND_SIZE / 2;
+  let best: Vector3 | null = null;
+  let bestD = Infinity;
+  for (let z = -half; z <= half; z += SURFACE_GRID) {
+    for (let x = -half; x <= half; x += SURFACE_GRID) {
+      const d = (x - start.x) ** 2 + (z - start.z) ** 2;
+      if (d >= bestD || !is(x, z)) continue;
+      if (![[1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, j]) => is(x + i! * SURFACE_PATCH, z + j! * SURFACE_PATCH))) continue;
+      best = { x, y: groundAt(world, x, z) + 0.1, z };
+      bestD = d;
+    }
+  }
+  return best;
+}
+
 /** The island's named stands, where the game puts the explorer and which way it faces there. */
 function stand(world: World, place: string): { position: Vector3; heading: number } | null {
   if (place === "start") return explorerStart(world);
+  const surface = (SURFACES as readonly string[]).indexOf(place);
+  if (surface >= 0) {
+    const position = surfaceStand(world, surface);
+    return position === null ? null : { position, heading: 0 };
+  }
   if (place === "barrow") {
     const BARROW = barrowAt(world);
     const position = { x: BARROW.x, y: groundAt(world, BARROW.x, BARROW.z + BARROW_STAND) + 0.1, z: BARROW.z + BARROW_STAND };
@@ -94,6 +132,6 @@ export const standCommands = {
 };
 
 export const standHelp = {
-  stand: { usage: "<start|barrow|ward|cache-near|cache|sight|hall|yard>", doc: "Put the explorer at one of the island's stands, facing what it is for." },
+  stand: { usage: "<start|barrow|ward|cache-near|cache|sight|hall|yard|grass|rock|sand>", doc: "Put the explorer at one of the island's stands, facing what it is for; a surface names the nearest open ground of that terrain layer." },
   face: { usage: "<entity name>", doc: "Turn the explorer to face a named entity." },
 };
