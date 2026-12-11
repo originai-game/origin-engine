@@ -23,7 +23,8 @@
 //! field that casts, throwing their shadow into it) and their levels of
 //! detail, and three compute passes (cover_blades_show.wgsl: mark, place,
 //! list) walk the prefix of each chunk its nearest point keeps and list
-//! the blades the view keeps there, each by its own distance (the
+//! the blades there that stand in the view (or throw their shadow into
+//! it) and that it keeps, each by its own distance (the
 //! survivors widen to keep the ground covered) at its level of detail
 //! (strips of 7 and 3 rows, then from the quality's strip distance quads
 //! each standing for four blades, dithered over a 4 m band at each
@@ -317,6 +318,11 @@ const STRIP_BLADES: f32 = 4.0;
 /// The step a blade's rank is stored in (cover_blades_common.wgsl
 /// `grass_pack`: 12 bits).
 const RANK_STEP: f32 = 1.0 / 4095.0;
+/// How far past its shadow on level ground a blade outside the view is
+/// still listed when its field casts (m): a shadow map's filter reads
+/// round a receiver, and ground that falls away from the sun carries a
+/// shadow farther.
+const CAST_MARGIN: f32 = 2.0;
 /// The narrowest a blade draws (px).
 const MIN_WIDTH_PX: f32 = 1.0;
 /// The upper blade's gloss (cover_blades.wgsl grass_sheen): gusts show as

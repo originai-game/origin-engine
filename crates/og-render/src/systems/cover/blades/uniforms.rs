@@ -58,19 +58,42 @@ pub(super) struct DrawGpu {
 }
 
 /// `GrassShow` in cover_blades_show.wgsl, as the words the CPU writes:
-/// its counts, an owner per page of the pool, then four words per drawn
-/// chunk.
+/// its counts, the view (a blade's shadow's sweep and its planes), an
+/// owner per page of the pool, then four words per drawn chunk.
 pub(super) struct ShowGpu(pub(super) Vec<u32>);
 
 impl ShowGpu {
-    /// Words before the chunks'.
-    const HEAD: usize = 4 + (POOL_BLADES / PAGE) as usize;
+    /// The view's planes it holds.
+    const PLANES: usize = 6;
+    /// Words before the owners', and before the chunks'.
+    const OWNERS: usize = 8 + Self::PLANES * 4;
+    const HEAD: usize = Self::OWNERS + (POOL_BLADES / PAGE) as usize;
     /// Bytes of the whole uniform.
     pub(super) const BYTES: u64 = (Self::HEAD as u64 + MAX_CHUNKS as u64 * 4) * 4;
 
-    pub(super) fn new(crossed: bool) -> Self {
+    /// For a view of `planes` (`n · p + d >= 0` inside; those past
+    /// [`Self::PLANES`] are not tested, which only lists more blades) and
+    /// a field whose blades' shadows land `sweep` from their roots (zero:
+    /// it casts none).
+    pub(super) fn new(crossed: bool, planes: &[glam::Vec4], sweep: Vec3) -> Self {
         let mut words = vec![0; Self::HEAD];
+        let planes = &planes[..planes.len().min(Self::PLANES)];
         words[1] = u32::from(crossed);
+        words[2] = planes.len() as u32;
+        let margin = if sweep == Vec3::ZERO {
+            0.0
+        } else {
+            CAST_MARGIN
+        };
+        for (w, v) in words[4..8].iter_mut().zip(sweep.extend(margin).to_array()) {
+            *w = v.to_bits();
+        }
+        for (w, v) in words[8..]
+            .iter_mut()
+            .zip(planes.iter().flat_map(|p| p.to_array()))
+        {
+            *w = v.to_bits();
+        }
         ShowGpu(words)
     }
 
@@ -81,7 +104,7 @@ impl ShowGpu {
         let record = self.0[0];
         self.0[0] += 1;
         for page in first_page..first_page + pages {
-            self.0[4 + page as usize] = record + 1;
+            self.0[Self::OWNERS + page as usize] = record + 1;
         }
         self.0.extend([table, buckets, pages, 0]);
         record

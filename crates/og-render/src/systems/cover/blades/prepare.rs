@@ -353,7 +353,7 @@ impl GrassRenderer {
             // detail its ground spans, and the prefix of the chunk the
             // list's passes walk for them: what its nearest point keeps.
             let mut records: Vec<[u32; 4]> = Vec::new();
-            let mut show = ShowGpu::new(g.crossed);
+            let mut show = ShowGpu::new(g.crossed, frustum.planes(), shadow);
             let mut draws: Vec<u32> = Vec::new();
             let mut show_slices = 0;
             let starts = [

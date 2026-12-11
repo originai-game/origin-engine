@@ -6,8 +6,10 @@
 // `grass_kept`), so most of any prefix of a chunk is blades a level's
 // draw would leave out; a vertex of one costs the GPU nearly what a shown
 // one does. The draws read the blades through the list instead and
-// submit none they do not show. Needs cover_blades_common.wgsl and
-// cover_blades_view.wgsl before it.
+// submit none they do not show: a chunk is drawn when any of it is in the
+// view, so the list also leaves out each blade that stands outside the
+// view and throws no shadow into it (`grass_seen`). Needs
+// cover_blades_common.wgsl and cover_blades_view.wgsl before it.
 //
 // The pool is walked in slices of GRASS_SHOW_SLICE blades, a workgroup
 // each, a lane a block of GRASS_SHOW_BLOCK:
@@ -34,7 +36,13 @@ const GRASS_NO_LEVEL: u32 = 3u;
 
 // blades.rs ShowGpu.
 struct GrassShow {
-  counts: vec4<u32>,  // x: chunks drawn, y: 1 crossed
+  counts: vec4<u32>,  // x: chunks drawn, y: 1 crossed, z: the view's planes
+  // xyz: from a blade's root to where its shadow lands on level ground
+  // (0: the field casts none), w: how far past that a blade out of the
+  // view is still listed (m).
+  sweep: vec4<f32>,
+  // The view's planes in the frame (n . p + d >= 0 inside).
+  planes: array<vec4<f32>, 6>,
   // Per page of the pool: 1 + the drawn chunk whose blades it may hold
   // (0: none of a chunk's the view draws).
   owners: array<vec4<u32>, 256>,
@@ -80,6 +88,23 @@ fn grass_owner(w: u32) -> u32 {
   return show.owners[page / 4u][page % 4u];
 }
 
+// Whether blade `b` (its root in the frame), drawn at level `lod`, can
+// show in the view or throw its shadow there: no plane of the view has
+// both the blade and its shadow's end beyond it. Every point of a blade
+// lies within twice its height of its root (its arch and its flutter:
+// cover_blades_vertex.wgsl grass_vertex), half its widest width to either
+// side, and the view's own planes move by under a pixel (TAA's jitter).
+fn grass_seen(b: GrassBlade, lod: u32) -> bool {
+  let pixel = abs((grass.view_proj * vec4<f32>(b.root, 1.0)).w) * grass.forward.w;
+  let width = b.width * GRASS_WIDTH_RANGE * grass.shape.y * grass.limits.x * grass_stands_for(lod);
+  let reach = 2.0 * b.height * grass.shape.x + 0.5 * max(width, grass.limits.y * pixel) + pixel + show.sweep.w;
+  for (var i = 0u; i < show.counts.z; i++) {
+    let p = show.planes[i];
+    if (dot(p.xyz, b.root) + p.w + max(dot(p.xyz, show.sweep.xyz), 0.0) < -reach) { return false; }
+  }
+  return true;
+}
+
 // A block's blades of each level, 10 bits a level (the sum of the blocks
 // before a slice's last fits).
 fn grass_marked(word: u32) -> u32 {
@@ -120,7 +145,7 @@ fn mark(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index
       var b = grass_unpack(grass_blade_word(i), corner, grass.heights.z, grass.heights.x, grass.heights.y);
       b.root = (grass.model * vec4<f32>(b.root, 1.0)).xyz;
       let kept = grass_kept(b);
-      if (b.rank < kept.share / grass_stands_for(kept.lod)) {
+      if (b.rank < kept.share / grass_stands_for(kept.lod) && grass_seen(b, kept.lod)) {
         word ^= (GRASS_NO_LEVEL ^ kept.lod) << (2u * k);
         marked[kept.lod] += 1u;
       }
