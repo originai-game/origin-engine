@@ -24,6 +24,7 @@ export const uiCommands = {
 
 export function startUi(world: World): void {
   og.ui.configure(world, {
+    theme: { radius: { panel: 10 } },
     font: (() => {
       const f = og.load.font(world, "base/fonts/InstrumentSans-Regular");
       if (!f.ok) throw new Error(f.reason);

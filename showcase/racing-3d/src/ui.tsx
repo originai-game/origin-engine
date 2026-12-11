@@ -66,6 +66,11 @@ export function startUi(world: World): void {
   og.ui.configure(world, {
     font: must(og.load.font(world, "base/fonts/InstrumentSans-Regular")),
     monoFont: must(og.load.font(world, "base/fonts/PTMono-Regular")),
+    // The paddock's skin: ivory inks on warm charcoal, for the HUD and every built-in control alike.
+    theme: {
+      colors: { "fg-strong": "#fbf8f0", fg: "#f4efe3", "fg-soft": "#e2dccd", "fg-muted": "#c4bdae", "fg-subtle": "#a8a294", "layer-1": "#17171c", accent: "#f4efe3", "accent-hover": "#fbf8f0", "accent-active": "#e2dccd" },
+      radius: { panel: 10 },
+    },
   });
   og.i18n.setLocale(world, "en");
   must(og.input.defineAction(world, { name: "session.pause", kind: "button", actionMap: "session", locked: true, bindings: [{ control: "Escape" }, { control: "pad.start" }] }));
