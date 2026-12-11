@@ -209,6 +209,16 @@ export function normalizeToUiFacts(frame: UiFacts | UiFrameSnapshot): UiFacts {
   });
 
   const byPath = new Map(elements.map((e) => [e.path, e]));
+  // Whether a text's box is trimmed to its cap height and baseline (`text-trim`, inherited; `text-trim-none` ends it).
+  const classOf = new Map(frame.elements.map((e, i) => [paths[i]!, typeof e.detail?.class === "string" ? e.detail.class.split(/\s+/) : []]));
+  const trimmed = (path: string): boolean => {
+    for (let p = path; p !== ""; p = p.slice(0, Math.max(0, p.lastIndexOf("/")))) {
+      const cls = classOf.get(p) ?? [];
+      if (cls.includes("text-trim-none")) return false;
+      if (cls.includes("text-trim") || cls.includes("text-box-trim")) return true;
+    }
+    return false;
+  };
   const textLines: UiTextLineFact[] = [];
   const lineIdxByPath = new Map<string, number>();
   for (const t of frame.texts) {
@@ -218,7 +228,9 @@ export function normalizeToUiFacts(frame: UiFacts | UiFrameSnapshot): UiFacts {
     const idx = lineIdxByPath.get(srcPath) ?? 0;
     lineIdxByPath.set(srcPath, idx + 1);
     const overflowX = el ? Math.max(0, t.bounds[2] - el.rect[2]) : 0;
-    const overflowY = el ? Math.max(0, t.bounds[1] + t.bounds[3] - (el.rect[1] + el.rect[3])) : 0;
+    // A trimmed box ends at the baseline: the descent under it (0.3 em at most) is the trim, not text out of its box.
+    const descent = trimmed(srcPath) ? 0.3 * t.size : 0;
+    const overflowY = el ? Math.max(0, t.bounds[1] + t.bounds[3] - (el.rect[1] + el.rect[3]) - descent) : 0;
     const raw = el?.textRaw ?? t.text;
     const ellipsisDrawn = /(…|\.\.\.)$/.test(t.text.trim()) && !/(…|\.\.\.)$/.test(raw.trim());
     const truncated = ellipsisDrawn || (el?.textOverflow === "ellipsis" && overflowX > 1);
