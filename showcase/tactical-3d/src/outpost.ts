@@ -61,22 +61,6 @@ export function startOutpost(world: World): void {
     off: false,
   });
 
-  // Vivid northern lights aurora borealis dancing across the arctic night sky.
-  Object.assign(must(world.resource(og.Aurora)), {
-    enabled: true,
-    intensity: 16,
-    activity: 0.85,
-    curtains: 5,
-    // Over the bunker, towards -Z, where both cameras look.
-    direction: 180,
-    energy: 0.92,
-    speed: 0.7,
-    seed: 13,
-    greenColor: { r: 0.14, g: 1.0, b: 0.58 },
-    redColor: { r: 0.78, g: 0.22, b: 0.72 },
-    nitrogenColor: { r: 0.28, g: 0.52, b: 1.0 },
-  });
-
   // Optical lens flare from the outpost floodlight & radar beacon.
   Object.assign(must(world.resource(og.LensFlare)), {
     enabled: true,
@@ -93,12 +77,9 @@ export function startOutpost(world: World): void {
     lights: 0.35,
   });
 
-  // Polar night: the sun 30 degrees under the horizon behind the bunker (astronomical night
-  // starts at 18), so the full moon of the look lights the snow and the aurora shows.
-  const sun = must(world.spawn({
-    name: "arctic-sun",
-    quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0.2, y: 0.5, z: 0.84 }),
-  }));
+  // The look holds the clock at midnight (og.DayNight) and draws the aurora; this is the sun and
+  // moon's light on the land, for its shadows' reach.
+  const sun = must(world.spawn({ name: "arctic-sun" }));
   must(world.insert(sun, og.DirectionalLight, {
     color: { r: 0.7, g: 0.82, b: 1.0 },
     intensity: 1.0,

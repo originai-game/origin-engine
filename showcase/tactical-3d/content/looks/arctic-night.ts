@@ -1,30 +1,39 @@
 import { file } from "@origingame/engine/author";
 
+// The engine's night (realistic-outdoor's night variant: the clock held at
+// midnight, a full moon, the stars, auto exposure) with the aurora over it.
+// Everything the game lights beside it takes a night's magnitudes (src/outpost.ts).
 export default file.look({
   name: "Arctic Night",
+  extends: ["realistic-outdoor"],
+  variant: "night",
   mood: "cold",
   antialias: "taa",
-  RenderSettings: {
-    sky: true,
-    bloom: true,
-    bloomThreshold: 1.25,
-    bloomIntensity: 0.25,
-    toneMapping: "aces",
-    autoExposure: true,
-    exposure: 1,
-  },
   Sky: {
-    stars: 1.0,
     airDensity: 0.85,
-    // A full moon high over the camera's left shoulder: the night's light on the snow.
-    moonPhase: 0.5,
+    // The full moon high over the camera's left shoulder: the night's light on the snow.
     moonDirection: [-0.45, 0.7, 0.55],
   },
+  // Clear polar air: the river's mist is its own og.FogVolume.
+  Fog: {
+    enabled: false,
+  },
+  // Vivid curtains over the bunker, towards -Z, where both cameras look.
+  Aurora: {
+    enabled: true,
+    intensity: 16,
+    activity: 0.85,
+    curtains: 5,
+    direction: 180,
+    energy: 0.92,
+    speed: 0.7,
+    seed: 13,
+    greenColor: [0.14, 1.0, 0.58],
+    redColor: [0.78, 0.22, 0.72],
+    nitrogenColor: [0.28, 0.52, 1.0],
+  },
   PostEffects: {
-    ao: true,
     aoIntensity: 1.15,
-    aoRadius: 0.75,
-    vignette: true,
     vignetteIntensity: 0.22,
     temperature: -0.08,
     saturation: 0.08,
