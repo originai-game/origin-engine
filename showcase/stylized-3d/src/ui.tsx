@@ -1,6 +1,6 @@
 import { defineEvent, defineSystem, og, str, type World } from "@origingame/engine";
 import { For, Show, Text, View, mount, t, useResource, useStore } from "@origingame/engine/ui";
-import { Button, MenuEntry, MenuList, SafeFrame, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
+import { Button, KeyHints, MenuEntry, MenuList, SafeFrame, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
 import { LOOKS, ShrineAction, ShrineState } from "./shrine.ts";
 import "../content/strings/game.en.ts";
 
@@ -85,9 +85,14 @@ function Hud(props: { world: World }) {
           </View>
         </View>
         <View class="flex-row items-center justify-end gap-x-3 p-5">
-          <View>
-            <Text class="text-xs font-mono text-stone-100">{`Space ${t("hud.dash")}  ·  E ${t("hud.blade")}  ·  B ${t("hud.beam")}  ·  L ${t("hud.style")}`}</Text>
-          </View>
+          <KeyHints
+            hints={[
+              { action: "dash", label: t("hud.dash") },
+              { action: "toggleBlade", label: t("hud.blade") },
+              { action: "toggleBeam", label: t("hud.beam") },
+              { action: "cycleLook", label: t("hud.style") },
+            ]}
+          />
         </View>
       </SafeFrame>
     </View>

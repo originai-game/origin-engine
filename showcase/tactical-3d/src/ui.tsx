@@ -1,6 +1,6 @@
 import { defineEvent, defineSystem, og, str, type World } from "@origingame/engine";
 import { Show, Text, View, mount, t, useResource, useStore } from "@origingame/engine/ui";
-import { Button, MenuEntry, MenuList, SafeFrame, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
+import { Button, KeyHints, MenuEntry, MenuList, SafeFrame, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
 import { OutpostAction, OutpostState, SQUAD_COUNT } from "./outpost.ts";
 import "../content/strings/game.en.ts";
 
@@ -88,9 +88,13 @@ function Hud(props: { world: World }) {
           </View>
         </View>
         <View class="flex-row items-center justify-end gap-x-3 p-5">
-          <View>
-            <Text class="text-xs font-mono text-slate-100">{`V ${t("hud.camera")}  ·  R ${t("hud.rally")}  ·  F ${t("hud.vortex")}`}</Text>
-          </View>
+          <KeyHints
+            hints={[
+              { action: "toggleCam", label: t("hud.camera") },
+              { action: "rallySquad", label: t("hud.rally") },
+              { action: "toggleVortex", label: t("hud.vortex") },
+            ]}
+          />
         </View>
       </SafeFrame>
     </View>

@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
 import { For, Icon, Image, Path, Show, Text, View, t, useRead, useRecord, useResource } from "@origingame/engine/ui";
-import { InputGlyph, Progress, SafeFrame } from "@origingame/engine/ui/controls";
+import { KeyHints, Progress, Prompt, SafeFrame } from "@origingame/engine/ui/controls";
 import { ISLAND_SIZE } from "../lib/grotto.ts";
 import { EXPLORER_TUNING, Explorer } from "./explorer.ts";
 import { Chart } from "./chart.ts";
@@ -113,13 +113,11 @@ export function ExploreHud() {
 
   const staminaVal = () => Math.round(explorer()?.stamina ?? EXPLORER_TUNING.maxStamina);
   const staminaMax = () => Math.max(1, Math.round(explorer()?.maxStamina ?? EXPLORER_TUNING.maxStamina));
-  const staminaPct = () => Math.max(0, Math.min(100, (staminaVal() / staminaMax()) * 100));
 
   const discoveredCount = () => expedition()?.discoveredCount ?? 0;
   const totalShrines = () => expedition()?.totalShrines ?? 3;
   const kindledCount = () => expedition()?.kindledCount ?? 0;
   const grottoDone = () => grotto()?.discovered ?? false;
-  const holdPct = () => Math.min(100, ((interactor()?.progress ?? 0) / Math.max(1, prompt()?.hold ?? 1)) * 100);
   const weatherLabel = () => t(`world.weather.${skies()?.weatherKind ?? "fair"}`);
 
   return (
@@ -244,20 +242,19 @@ export function ExploreHud() {
 
       {/* Top-center: the village's furnishings' loading stage while they stream in */}
       <Show when={furnishing()}>
-        <View class="absolute top-20 left-1/2 -translate-x-1/2">
+        <View class="absolute inset-x-0 top-20 flex-row justify-center">
           <Text class="font-sans text-xs uppercase tracking-wider text-amber-100">{t("world.furnishing")}</Text>
         </View>
       </Show>
-      {/* Bottom-center: the prompt for what the explorer faces, with a hold's progress */}
+      {/* Bottom-center: the prompt for what the explorer faces, its ring filling over a hold */}
       <Show when={prompt() !== null}>
-        <View class="absolute bottom-24 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 w-44 flex-col items-center gap-y-1.5">
-          <View class="flex-row items-center gap-x-2">
-            <InputGlyph action="use" size="sm" />
-            <Text class="font-sans text-sm font-semibold uppercase tracking-wider text-white">{t(prompt()?.label ?? "world.hint.use")}</Text>
-          </View>
-          <Show when={(prompt()?.hold ?? 0) > 0}>
-            <Progress value={holdPct()} size="sm" label={t(prompt()?.label ?? "world.hint.use")} class="w-full h-1 bg-black/50 shadow-plate" fillClass="bg-amber-300" />
-          </Show>
+        <View class="absolute inset-x-0 bottom-24 flex-row justify-center">
+          <Prompt
+            action="use"
+            label={t(prompt()?.label ?? "world.hint.use")}
+            hold={(prompt()?.hold ?? 0) > 0 ? (interactor()?.progress ?? 0) / (prompt()?.hold ?? 1) : undefined}
+            labelClass="uppercase tracking-wider"
+          />
         </View>
       </Show>
 
@@ -331,7 +328,8 @@ export function ExploreHud() {
             </Show>
           </View>
           <Progress
-            value={staminaPct()}
+            value={staminaVal()}
+            max={staminaMax()}
             size="sm"
             label={t("world.stamina")}
             class="w-full h-1.5 bg-black/50 border border-white/25 shadow-plate"
@@ -341,21 +339,18 @@ export function ExploreHud() {
       </View>
 
       {/* Bottom-end: exploration key hints, a cap and its word each */}
-      <View class="absolute bottom-7 end-7 flex-row items-center gap-x-5">
-        {[
+      <KeyHints
+        class="absolute bottom-7 end-7"
+        labelClass="font-semibold uppercase tracking-wider text-fg"
+        hints={[
           { action: "sprint", label: t("world.hint.sprint") },
           { action: "jump", label: t("world.hint.jump") },
           { action: "use", label: t("world.hint.use") },
           { action: "chart", label: t("world.hint.chart") },
           { action: "weather", label: t("world.hint.weather") },
           { action: "time", label: t("world.hint.time") },
-        ].map((h) => (
-          <View class="flex-row items-center gap-x-1.5">
-            <InputGlyph action={h.action} size="sm" />
-            <Text class="font-sans text-[11px] font-semibold tracking-wider uppercase text-white">{h.label}</Text>
-          </View>
-        ))}
-      </View>
+        ]}
+      />
     </SafeFrame>
   );
 }

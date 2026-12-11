@@ -1,9 +1,8 @@
 import { og } from "@origingame/engine";
 import { For, Image, Show, Text, View, createEffect, createSignal, t, untrack, useClock, useRead, useRecord, useResource } from "@origingame/engine/ui";
-import { InputGlyph, Progress, SafeFrame, WorldAnchor } from "@origingame/engine/ui/controls";
+import { AbilitySlot, InputGlyph, Progress, SafeFrame, Subtitles, WorldAnchor } from "@origingame/engine/ui/controls";
 import { Arena } from "./duel.ts";
 import { HERO_TUNING, Hero } from "./hero.ts";
-import { Intro } from "./intro.ts";
 import { Revenant } from "./revenant.ts";
 import { Sighted } from "./sight.ts";
 import { Victory, bestTicks } from "./victory.ts";
@@ -16,11 +15,12 @@ interface DamageHit {
   readonly expiresAt: number;
 }
 
+/** The knight's four moves as the HUD's sockets show them; `ability` names the og.Ability a socket reads its cost and its waits from. */
 const ACTION_SLOTS = [
-  { action: "attack", icon: "base/ui/icon-slash", labelKey: "arena.hint.attack", minStamina: 0 },
-  { action: "heavy", icon: "base/ui/icon-heavy", labelKey: "arena.hint.heavy", minStamina: 20 },
-  { action: "dodge", icon: "base/ui/icon-dodge", labelKey: "arena.hint.dodge", minStamina: 18 },
-  { action: "parry", icon: "base/ui/icon-parry", labelKey: "arena.hint.parry", minStamina: 0 },
+  { action: "attack", icon: "base/ui/icon-slash", labelKey: "arena.hint.attack", ability: "" },
+  { action: "heavy", icon: "base/ui/icon-heavy", labelKey: "arena.hint.heavy", ability: "" },
+  { action: "dodge", icon: "base/ui/icon-dodge", labelKey: "arena.hint.dodge", ability: "knight/dodge" },
+  { action: "parry", icon: "base/ui/icon-parry", labelKey: "arena.hint.parry", ability: "knight/parry" },
 ] as const;
 
 /** The duel's HUD, read straight from the world: health, stamina, the flask and knives, the revenant's posture and phase, the combo, the intro's captions and the outcome. */
@@ -35,7 +35,14 @@ export function CombatHud() {
   const flask = useRecord("knight/flask", og.Ability);
   const knives = useRecord("knight/knives", og.Ability);
   const arena = useResource(Arena);
-  const intro = useResource(Intro);
+  const captions = useRead((world) => og.timeline.captions(world));
+  // Each socket's ability as the engine reads it: its cost against the stamina pool, its recharge and its charges.
+  const slots = useRead((world) =>
+    ACTION_SLOTS.map((slot) => {
+      const ability = slot.ability === "" ? null : world.find(slot.ability);
+      return ability === null ? null : og.abilities.view(world, ability);
+    }),
+  );
   const sighted = useResource(Sighted);
   const victory = useResource(Victory);
   const best = useRead(bestTicks);
@@ -78,15 +85,12 @@ export function CombatHud() {
 
   const heroVal = () => Math.round(heroHp()?.value ?? HERO_TUNING.health);
   const heroMax = () => Math.max(1, Math.round(heroHp()?.max ?? HERO_TUNING.health));
-  const heroPct = () => Math.max(0, Math.min(100, (heroVal() / heroMax()) * 100));
   const heroLow = () => heroVal() <= HERO_TUNING.health * 0.25;
 
   const staminaVal = () => Math.round(stamina()?.value ?? HERO_TUNING.stamina);
-  const staminaPct = () => Math.max(0, Math.min(100, (staminaVal() / HERO_TUNING.stamina) * 100));
 
   const foeVal = () => Math.round(foeHp()?.value ?? 0);
   const foeMax = () => Math.max(1, Math.round(foeHp()?.max ?? 120));
-  const foePct = () => Math.max(0, Math.min(100, (foeVal() / foeMax()) * 100));
   // Posture: what the blows have taken of its poise.
   const staggerPct = () => {
     const g = foeGuard();
@@ -155,7 +159,8 @@ export function CombatHud() {
 
           {/* Boss HP bar with live gold damage-drain trail and iron end brackets */}
           <Progress
-            value={foePct()}
+            value={foeVal()}
+            max={foeMax()}
             trail
             size="md"
             label={t("arena.foe.name")}
@@ -219,7 +224,8 @@ export function CombatHud() {
 
           {/* Hero HP */}
           <Progress
-            value={heroPct()}
+            value={heroVal()}
+            max={heroMax()}
             trail
             critical={25}
             size="md"
@@ -231,8 +237,10 @@ export function CombatHud() {
 
           {/* Hero Stamina */}
           <Progress
-            value={staminaPct()}
+            value={staminaVal()}
+            max={HERO_TUNING.stamina}
             size="sm"
+            label={t("arena.stamina")}
             class="w-full h-1.5 rounded-xs bg-[#0e1510]/92 border border-white/12"
             fillClass="rounded-xs bg-gradient-to-r from-emerald-700 to-emerald-400"
           />
@@ -241,32 +249,13 @@ export function CombatHud() {
 
       {/* Bottom-end Forged Iron Skill Sockets & Unified InputGlyphs */}
       <View class="absolute bottom-6 end-6 flex-row items-end gap-x-2.5">
-        {ACTION_SLOTS.map((slot) => (
-          <View class="flex-col items-center gap-y-1.5">
-            <View
-              class={`w-13 h-13 corner-cut backdrop-blur-md bg-[#120d0a]/88 border border-stone-400/28 border-t-amber-300/38 surface-bevel shadow-sunk p-1.5 items-center justify-center relative transition duration-150 ${
-                staminaVal() < slot.minStamina ? "opacity-45" : "opacity-100"
-              }`}
-            >
-              <Image src={slot.icon} class="w-full h-full object-contain rounded-xs" />
-            </View>
-            <View class="flex-row items-center gap-x-1.5">
-              <InputGlyph action={slot.action} size="sm" />
-              <Text class="font-sans text-[10px] font-semibold tracking-wider uppercase text-stone-100/90 text-shadow-sm">
-                {t(slot.labelKey)}
-              </Text>
-            </View>
-          </View>
+        {ACTION_SLOTS.map((slot, i) => (
+          <AbilitySlot {...(slots()?.[i] ?? {})} action={slot.action} icon={slot.icon} name={t(slot.labelKey)} showName />
         ))}
       </View>
 
-      {/* The intro's captions */}
-      <Show when={(intro()?.caption ?? "") !== ""}>
-        <View class="absolute bottom-28 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 max-w-[70%] flex-col items-center gap-y-1">
-          <Text class="font-title text-[10px] tracking-[0.22em] uppercase text-amber-300/90">{intro()?.speaker ?? ""}</Text>
-          <Text class="font-serif text-base italic text-stone-50 text-center text-shadow-md">{intro()?.caption ?? ""}</Text>
-        </View>
-      </Show>
+      {/* The intro's captions, as the timeline says them */}
+      <Subtitles captions={captions()} />
 
       {/* The flask's draughts and the knives in hand */}
       <View class="absolute bottom-32 end-6 flex-row items-center gap-x-4">
