@@ -11,8 +11,8 @@ use crate::rt::{AtomicMixStats, AudioSimTx, BusMeterSnapshot, VisemeWeights};
 use crate::schema::{
     Audio, AudioBusFx, AudioBusNode, AudioEvent, AudioEventVoice, AudioListener, AudioMix,
     AudioPlayback, AudioSnapshot, AudioSource, AudioStream, BUS_COUNT, CameraPose, GRAPH_LEN,
-    GRAPH_STRIDE, LipSync, MAX_BUSES, Parent, ReverbZone, SoundEnded, SoundStarted, Transform,
-    Volume, end_reason, panning_model, zone_weight,
+    GRAPH_STRIDE, LipSync, MAX_BUSES, Parent, ReverbZone, SoundEnded, SoundScatter, SoundStarted,
+    Transform, Volume, end_reason, panning_model, zone_weight,
 };
 use crate::sound::SoundBank;
 use og_core::IdMap;
@@ -24,6 +24,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+mod scatter;
 mod tick;
 pub use tick::{clamp_pitch, restored};
 use tick::{fresh_mix, run};
@@ -623,6 +624,7 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
     world.register::<AudioSnapshot>()?;
     world.register::<AudioEvent>()?;
     world.register::<AudioEventVoice>()?;
+    world.register::<SoundScatter>()?;
     world.register::<AudioMix>()?;
     world.register::<LipSync>()?;
     crate::music::register(world)?;
@@ -678,6 +680,7 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
         .write::<AudioMix>()
         .write::<ReverbZone>()
         .write::<AudioSource>()
+        .write::<SoundScatter>()
         .write::<AudioPlayback>()
         .write::<AudioStream>()
         .write::<SoundStarted>()
@@ -707,9 +710,10 @@ pub fn install(world: &mut World, desc: &AudioDesc) -> Result<AudioLink> {
         // 6: child entities, whose sources, listeners and zones are
         // placed down the og.Parent chain.
         .query(QueryDesc::new().read::<Parent>())
-        // 7: user buses, 8: mixer snapshots.
+        // 7: user buses, 8: mixer snapshots, 9: sound scatters.
         .query(QueryDesc::new().read::<AudioBusNode>())
-        .query(QueryDesc::new().write::<AudioSnapshot>());
+        .query(QueryDesc::new().write::<AudioSnapshot>())
+        .query(QueryDesc::new().write::<SoundScatter>().read::<Transform>());
     // The camera as the listener, read only when the world has it (a game's
     // host always registers og.Camera, as ui_world declares its read;
     // without it the origin stand-in holds).

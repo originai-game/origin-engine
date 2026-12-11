@@ -79,8 +79,8 @@ pub use rt::{
 pub use schema::{
     Audio, AudioBusFx, AudioBusNode, AudioEvent, AudioEventVoice, AudioListener, AudioMix,
     AudioPlayback, AudioSnapshot, AudioSource, AudioStream, Bus, CameraPose, LipSync, MAX_BUSES,
-    Music, MusicBeat, Parent, ReverbZone, SoundEnded, SoundStarted, Transform, Volume, end_reason,
-    event_order, zone_weight,
+    Music, MusicBeat, Parent, ReverbZone, SCATTER_VOICES, SoundEnded, SoundScatter, SoundStarted,
+    Transform, Volume, end_reason, event_order, zone_weight,
 };
 pub use sink::{HeadlessMode, HeadlessSink, SinkStats, wav};
 pub use sound::{

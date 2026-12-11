@@ -5,7 +5,7 @@ use super::*;
 /// its `og.Transform` composed down the chain, as the renderer composes
 /// `og.MatrixWorld` and physics places soft bodies (one helper,
 /// `og_core::math::world_pose`). A function of the tick's transforms alone.
-struct Places {
+pub(super) struct Places {
     /// Parents by child bits; empty when nothing is parented.
     parents: IdMap<u64, Entity>,
     frames: IdMap<u64, Mat4>,
@@ -28,7 +28,7 @@ impl Places {
 
     /// `e`'s transform in the world: its own composed down `og.Parent` (a
     /// parent without `og.Transform` ends the chain).
-    fn world(&self, ctx: &SystemContext<'_>, e: Entity) -> Result<Transform> {
+    pub(super) fn world(&self, ctx: &SystemContext<'_>, e: Entity) -> Result<Transform> {
         let t = ctx.get::<Transform>(e)?;
         let parent = |c: Entity| self.parents.get(&c.to_bits()).copied();
         if og_ecs::transform::under_parent_frame(e, &self.frames, parent) {
@@ -587,7 +587,7 @@ impl Default for SnapMix {
     }
 }
 
-fn collect_entities(ctx: &SystemContext<'_>, q: usize) -> Result<Vec<Entity>> {
+pub(super) fn collect_entities(ctx: &SystemContext<'_>, q: usize) -> Result<Vec<Entity>> {
     let mut out = Vec::new();
     for a in ctx.query(q)? {
         out.extend_from_slice(a.entities());
@@ -1421,7 +1421,8 @@ pub(super) fn run(
     }
 
     // Fire-and-forget deterministic spatial one-shots (`og.audio.playAt`).
-    let play_ats = link.take_play_at();
+    let mut play_ats = link.take_play_at();
+    play_ats.extend(scatter::emit(ctx, &places, &bank)?);
     for (seq, req) in play_ats.into_iter().enumerate() {
         let Some((_rate, frames)) = bank.info(req.sound) else {
             continue;
@@ -1482,7 +1483,7 @@ pub(super) fn run(
             loop_start: 0,
             loop_end: frames as u32,
             lowpass,
-            position: 0.0,
+            position: f64::from(req.start.clamp(0.0, 0.99)) * frames as f64,
         };
         commands.push(cmd);
         if direction != Vec3::ZERO {

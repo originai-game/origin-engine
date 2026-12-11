@@ -120,6 +120,7 @@ pub(crate) fn schema_scope(name: &str) -> og_core::StateScope {
         | "og.PointerLock"
         | "og.Audio"
         | "og.AudioEvent"
+        | "og.SoundScatter"
         | "og.Camera"
         | "og.CameraBrain"
         | "og.RenderSettings"

@@ -633,6 +633,104 @@ pub struct AudioEvent {
     pub voices: u32,
 }
 
+/// A scatter of sound grains, as a particle emitter is of sprites: `rate` grains a second while `playing`, and `burst` more thinning out over `burstTime`, each one of `sounds` at a random place in a box about the entity, with its own volume, pitch and start. For debris, rain on a roof, a crowd, a fire's crackle, leaves: many small sounds from a few samples (og.load.soundVariants).
+/// og.audio draws every grain from the engine's own random stream (og.Rng's seed forked with the label og.audio, kept in the world), so the same seed scatters the same grains on every host and replay. A grain is a one-shot voice with no entity and no og.SoundStarted; all of a tick's grains start on that tick. `maxVoices` is the scatter's own budget, apart from og.Audio.maxVoices.
+#[og::aliases(
+    "granular sound, particle sound, sound emitter, debris sound, impact scatter, rubble, crackle, GameSynth particles, Wwise random container, FMOD scatterer instrument"
+)]
+#[og::component]
+pub struct SoundScatter {
+    #[og::group("Grains")]
+    /// The grains' sounds (og.load.soundVariants, og.load.sound or og.audio.createSound); 0s are skipped.
+    pub sounds: List<Sound, 8>,
+    /// Emits `rate` grains a second while true.
+    pub playing: bool,
+    /// Grains a second while `playing`.
+    #[og::min(0)]
+    #[og::max(240)]
+    #[og::tunable]
+    pub rate: f32,
+    /// Grains to emit beside the rate, most at once and the rest thinning out over `burstTime`: set it on an impact or a collapse, to a count that grows with its force. The engine counts it down to 0.
+    #[og::min(0)]
+    #[og::max(256)]
+    pub burst: u32,
+    /// The time a burst's grains are spread over; 0 emits them in one tick.
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub burstTime: f32,
+    /// Half the size of the box grains are placed in, about the entity and along its axes.
+    #[og::unit(m)]
+    pub extent: Vector3,
+    #[og::group("Level and pitch")]
+    /// Linear gain.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::tunable]
+    pub volume: f32,
+    /// Each grain's volume varies uniformly by up to this many dB either way.
+    #[og::min(0)]
+    #[og::max(24)]
+    #[og::unit(db)]
+    #[og::tunable]
+    pub volumeJitter: f32,
+    /// Playback rate.
+    #[og::default(1)]
+    #[og::min(0.0625)]
+    #[og::max(16)]
+    #[og::tunable]
+    pub playbackRate: f32,
+    /// Each grain's pitch varies uniformly by up to this many semitones either way.
+    #[og::min(0)]
+    #[og::max(24)]
+    #[og::tunable]
+    pub pitchJitter: f32,
+    /// Each grain starts up to this share of the way into its sound.
+    #[og::min(0)]
+    #[og::max(0.9)]
+    #[og::tunable]
+    pub offsetJitter: f32,
+    #[og::group("Voices")]
+    /// The bus its grains play on.
+    #[og::default(sfx)]
+    pub bus: AudioBus,
+    /// Its grains are spatial, each heard where it was placed; false plays them centred.
+    #[og::default(true)]
+    pub spatial: bool,
+    /// AudioSource.refDistance of its grains.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub refDistance: f32,
+    /// AudioSource.maxDistance of its grains.
+    #[og::default(100)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub maxDistance: f32,
+    /// The most grains sounding at once; a grain past it is dropped (counted in `dropped`).
+    #[og::default(12)]
+    #[og::min(1)]
+    #[og::max(32)]
+    pub maxVoices: u32,
+    #[og::group("State")]
+    /// Grains started so far (written by og.audio).
+    #[og::readonly]
+    pub emitted: u32,
+    /// Grains dropped at `maxVoices` so far (written by og.audio).
+    #[og::readonly]
+    pub dropped: u32,
+    /// The share of a grain the rate still owes (written by og.audio).
+    #[og::readonly]
+    pub owed: f32,
+    /// The world times its sounding grains end at (written by og.audio).
+    #[og::readonly]
+    pub busy: List<f32, 32>,
+}
+
 /// PCM a game made itself (og.audio.createSound): a tone, a procedural effect, a recording it synthesised.
 #[og::desc]
 pub struct SoundDesc {

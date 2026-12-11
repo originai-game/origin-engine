@@ -174,6 +174,7 @@ fn physics_audio_animation_and_input_records_have_the_idl_layouts() {
     check::<og_audio::AudioBusNode>(&mut failures);
     check::<og_audio::AudioSnapshot>(&mut failures);
     check::<og_audio::AudioEvent>(&mut failures);
+    check::<og_audio::SoundScatter>(&mut failures);
     check::<og_audio::LipSync>(&mut failures);
     check::<og_anim::Transform>(&mut failures);
     check::<og_anim::Skeleton>(&mut failures);

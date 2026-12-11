@@ -35,6 +35,8 @@ pub struct PlayAtDesc {
     pub occlude: bool,
     /// Priority (for future voice culling parity).
     pub priority: u32,
+    /// The share of the sound skipped before it starts, in `[0.0, 1.0)`.
+    pub start: f32,
 }
 
 impl Default for PlayAtDesc {
@@ -53,6 +55,7 @@ impl Default for PlayAtDesc {
             max_distance: 50.0,
             occlude: false,
             priority: 128,
+            start: 0.0,
         }
     }
 }

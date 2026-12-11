@@ -918,6 +918,101 @@ impl Default for AudioEvent {
     }
 }
 
+/// The most grains of one og.SoundScatter at once.
+pub const SCATTER_VOICES: usize = 32;
+
+/// A scatter of sound grains, as a particle emitter is of sprites: `rate`
+/// grains a second while `playing`, and `burst` more thinning out over
+/// `burstTime`, each one of `sounds` at a random place in a box about the
+/// entity, with its own volume, pitch and start. og.audio draws them from
+/// the engine's seeded random stream (world state) and starts each as a
+/// one-shot voice with no entity; `maxVoices` is the scatter's own budget.
+#[derive(Clone, Copy, Debug, PartialEq, Reflect)]
+#[reflect(name = "og.SoundScatter")]
+pub struct SoundScatter {
+    /// The grains' sounds (og.load.soundVariants); 0s are skipped.
+    pub sounds: List<u64, 8>,
+    /// Emits `rate` grains a second while true.
+    pub playing: bool,
+    /// Grains a second while `playing`.
+    #[reflect(min = 0, max = 240, tunable)]
+    pub rate: f32,
+    /// Grains to emit beside the rate, most at once and the rest thinning out over `burstTime`; the engine counts it down to 0.
+    #[reflect(min = 0, max = 256)]
+    pub burst: u32,
+    /// The time a burst's grains are spread over; 0 emits them in one tick.
+    #[reflect(name = "burstTime", min = 0, max = 10, unit = "s", tunable)]
+    pub burst_time: f32,
+    /// Half the size of the box grains are placed in, about the entity and along its axes.
+    #[reflect(unit = "m")]
+    pub extent: Vec3,
+    /// Linear gain.
+    #[reflect(min = 0, max = 4, default = 1, tunable)]
+    pub volume: f32,
+    /// Each grain's volume varies by up to this many dB either way.
+    #[reflect(name = "volumeJitter", min = 0, max = 24, unit = "db", tunable)]
+    pub volume_jitter: f32,
+    /// Playback rate.
+    #[reflect(name = "playbackRate", min = 0.0625, max = 16, default = 1, tunable)]
+    pub pitch: f32,
+    /// Each grain's pitch varies by up to this many semitones either way.
+    #[reflect(name = "pitchJitter", min = 0, max = 24, tunable)]
+    pub pitch_jitter: f32,
+    /// Each grain starts up to this share of the way into its sound.
+    #[reflect(name = "offsetJitter", min = 0, max = 0.9, tunable)]
+    pub offset_jitter: f32,
+    /// The bus its grains play on.
+    #[reflect(variants = ["master", "music", "sfx", "ui", "voice"], default = 2)]
+    pub bus: u32,
+    /// Its grains are spatial, each heard where it was placed.
+    #[reflect(default = 1)]
+    pub spatial: bool,
+    /// og.AudioSource.refDistance of its grains.
+    #[reflect(name = "refDistance", min = 0, default = 1, unit = "m", tunable)]
+    pub ref_distance: f32,
+    /// og.AudioSource.maxDistance of its grains.
+    #[reflect(name = "maxDistance", min = 0, default = 100, unit = "m", tunable)]
+    pub max_distance: f32,
+    /// The most grains sounding at once; a grain past it is dropped.
+    #[reflect(name = "maxVoices", min = 1, max = 32, default = 12)]
+    pub max_voices: u32,
+    /// Grains started so far (written by og.audio).
+    pub emitted: u32,
+    /// Grains dropped at `maxVoices` so far (written by og.audio).
+    pub dropped: u32,
+    /// The share of a grain the rate still owes (written by og.audio).
+    pub owed: f32,
+    /// The world times its sounding grains end at (written by og.audio).
+    pub busy: List<f32, SCATTER_VOICES>,
+}
+
+impl Default for SoundScatter {
+    fn default() -> Self {
+        SoundScatter {
+            sounds: List::new(),
+            playing: false,
+            rate: 0.0,
+            burst: 0,
+            burst_time: 0.0,
+            extent: Vec3::ZERO,
+            volume: 1.0,
+            volume_jitter: 0.0,
+            pitch: 1.0,
+            pitch_jitter: 0.0,
+            offset_jitter: 0.0,
+            bus: Bus::Sfx as u32,
+            spatial: true,
+            ref_distance: 1.0,
+            max_distance: 100.0,
+            max_voices: 12,
+            emitted: 0,
+            dropped: 0,
+            owed: 0.0,
+            busy: List::new(),
+        }
+    }
+}
+
 /// Engine-owned: a voice an audio event spawned (beside its og.AudioSource
 /// and an og.Parent to the event's entity). Despawned when it ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]

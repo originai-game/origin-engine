@@ -233,6 +233,97 @@ fn source_start_order_does_not_depend_on_its_start_path() {
     }
 }
 
+/// A scatter's grains: its rate's count, a burst thinning out, never more
+/// at once than its budget, no entity, and the same grains on a second run.
+#[test]
+fn a_sound_scatter_emits_its_grains_within_its_budget() {
+    use og_audio::{Op, SoundScatter, Transform};
+    use og_core::List;
+
+    // What each of 60 ticks started, then the scatter and the stream's hash.
+    let scatter = |budget: u32| {
+        let bank = SoundBank::new();
+        let short = insert(&bank, "short", 1, &[0; 4800]);
+        let long = insert(&bank, "long", 1, &[0; 9600]);
+        let (mut world, link) = world_with(&bank, |_| {});
+        // A sink is listening: the link queues each tick's commands.
+        link.attach();
+        let rate = SoundScatter {
+            sounds: List::from_slice(&[short, long]).unwrap(),
+            playing: true,
+            rate: 30.0,
+            extent: Vec3::splat(2.0),
+            volume_jitter: 3.0,
+            pitch_jitter: 2.0,
+            offset_jitter: 0.3,
+            max_voices: budget,
+            ..SoundScatter::default()
+        };
+        let e = world
+            .spawn((
+                Transform {
+                    position: Vec3::new(10.0, 0.0, 0.0),
+                    ..Transform::default()
+                },
+                rate,
+            ))
+            .unwrap();
+        let entities = world.entity_count();
+        let mut plays = Vec::new();
+        for tick in 0..60 {
+            if tick == 30 {
+                let now = world.get::<SoundScatter>(e).unwrap();
+                world
+                    .insert(
+                        e,
+                        SoundScatter {
+                            playing: false,
+                            burst: 20,
+                            burst_time: 0.5,
+                            ..now
+                        },
+                    )
+                    .unwrap();
+            }
+            world.step().unwrap();
+            plays.push(
+                link.drain()
+                    .iter()
+                    .flat_map(|p| &p.commands)
+                    .filter(|c| c.op == Op::Play)
+                    .count(),
+            );
+        }
+        assert_eq!(world.entity_count(), entities, "a grain is no entity");
+        let sc = world.get::<SoundScatter>(e).unwrap();
+        let hash = world.resource::<AudioStream>().unwrap().hash;
+        (plays, sc.emitted, sc.dropped, hash)
+    };
+
+    let (plays, emitted, dropped, hash) = scatter(32);
+    // 30 grains a second at 60 ticks a second: one every other tick.
+    assert_eq!(plays[..30].iter().sum::<usize>(), 15);
+    assert!(plays[..30].iter().all(|&n| n <= 1), "{plays:?}");
+    // The burst: every grain within its time, densest first.
+    assert_eq!(plays[30..].iter().sum::<usize>(), 20, "{plays:?}");
+    assert!(plays[30] > 1 && plays[30] >= plays[40], "{plays:?}");
+    assert_eq!((emitted, dropped), (35, 0));
+    assert_eq!(scatter(32).3, hash, "the same grains on a second run");
+
+    // The shortest grain lasts 3 ticks (0.1 s, 30% in, 2 semitones up):
+    // a budget of 2 lets no 3 ticks start more than 2.
+    let (plays, emitted, dropped, _) = scatter(2);
+    assert!(
+        dropped > 0 && emitted + dropped == 35,
+        "{emitted} {dropped}"
+    );
+    assert_eq!(plays.iter().sum::<usize>(), emitted as usize);
+    assert!(
+        plays.windows(3).all(|w| w.iter().sum::<usize>() <= 2),
+        "{plays:?}"
+    );
+}
+
 #[test]
 fn chunked_opus_stream_encoder_matches_whole_decode() {
     use og_audio::opus;
