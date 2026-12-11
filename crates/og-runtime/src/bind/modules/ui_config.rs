@@ -19,6 +19,7 @@ fn merged_ui_desc(mut last: wire::UiDesc, given: Option<&[u8]>) -> Result<wire::
         match key {
             "sounds" => last.sounds = None,
             "icons" => last.icons = None,
+            "theme" => last.theme = None,
             _ => {}
         }
         if matches!(value, wire::WireValue::Null) {
@@ -46,6 +47,7 @@ fn merged_ui_desc(mut last: wire::UiDesc, given: Option<&[u8]>) -> Result<wire::
             "icons" => desc.icons = None,
             "images" => desc.images.clear(),
             "sounds" => desc.sounds = None,
+            "theme" => desc.theme = None,
             _ => {}
         }
     }
@@ -172,6 +174,16 @@ fn apply_ui_desc(eng: &Engine, u: wire::UiDesc) -> Result<(), String> {
                 },
             }))
         };
+    if let Some(theme) = &u.theme {
+        let refused =
+            og_ui::pack::Pack::default_pack().skin_errors(&crate::present::ui::skin(theme));
+        if !refused.is_empty() {
+            return Err(format!(
+                "theme: {} (`og api list --kind class` lists the theme's names)",
+                refused.join("; ")
+            ));
+        }
+    }
     let mut atlas = atlas_of("icons", &u.icons)?.unwrap_or_default();
     let mut rs = eng.render.borrow_mut();
     atlas.under = rs.ui_icons.under.take();

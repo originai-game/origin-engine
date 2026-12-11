@@ -240,28 +240,17 @@ pub struct UiFacts {
     pub warnings: Vec<String>,
 }
 
-/// Resolves the active pack's accent/primary linear RGBA swatches from the compiled binary `PackBlob`.
+/// The accent colours the engine's UI draws with, as linear RGBA: the
+/// theme's in the contrast in effect, the game's values over the engine's.
 #[cfg(not(feature = "publish"))]
-pub(super) fn resolve_primary_swatches(high_contrast: bool) -> Vec<[f32; 4]> {
-    let blob = og_ui::pack::PackBlob::default_cached();
+pub(super) fn resolve_primary_swatches(engine: u32, high_contrast: bool) -> Vec<[f32; 4]> {
+    let theme = crate::engine::engine(engine)
+        .ok()
+        .and_then(|eng| eng.state.borrow().ui_desc.theme.clone());
+    let compiled = crate::present::ui::pack_compiled_theme(theme.as_ref(), high_contrast);
     let mut out = Vec::new();
-    for key in [
-        "accent",
-        "accent-hover",
-        "accent-active",
-        "primary",
-        "primary-hover",
-        "primary-active",
-    ] {
-        let rgba = if high_contrast {
-            blob.contrast
-                .colors
-                .get(key)
-                .or_else(|| blob.theme.colors.get(key))
-        } else {
-            blob.theme.colors.get(key)
-        };
-        if let Some(&[r, g, b, a]) = rgba {
+    for key in ["accent", "accent-hover", "accent-active"] {
+        if let Some(&[r, g, b, a]) = compiled.colors.get(key) {
             let lin = [
                 og_core::color::srgb_to_linear(f32::from(r) / 255.0),
                 og_core::color::srgb_to_linear(f32::from(g) / 255.0),

@@ -251,8 +251,47 @@ pub(crate) fn pack_images(engine: u32) {
     }
 }
 
-/// The embedded default compiled theme in the requested contrast (zero JSON parsing).
-pub(crate) fn pack_compiled_theme(high_contrast: bool) -> og_ui::pack::CompiledTheme {
+/// A game's theme values (`UiDesc.theme`) as a pack layer's theme: by
+/// scale, then name. Scales it gives nothing for are left out.
+pub(crate) fn skin(theme: &wire::UiThemeDesc) -> serde_json::Map<String, serde_json::Value> {
+    let mut out = serde_json::Map::new();
+    let mut scale = |key: &str, values: serde_json::Value| {
+        if values.as_object().is_some_and(|m| !m.is_empty()) {
+            out.insert(key.into(), values);
+        }
+    };
+    scale("colors", json!(theme.colors));
+    scale("radius", json!(theme.radius));
+    scale("shadow", json!(theme.shadow));
+    scale("insetShadow", json!(theme.inset_shadow));
+    scale("textShadow", json!(theme.text_shadow));
+    out
+}
+
+/// The pack the UI draws with: the engine's, with the game's theme values
+/// over its theme.
+pub(crate) fn pack(theme: Option<&wire::UiThemeDesc>) -> Pack {
+    match theme.map(skin).filter(|over| !over.is_empty()) {
+        Some(over) => Pack::new(&[
+            og_ui::pack::Layer::default_pack(),
+            og_ui::pack::Layer {
+                theme: over,
+                ..Default::default()
+            },
+        ]),
+        None => Pack::default_pack(),
+    }
+}
+
+/// The theme the UI draws with in the requested contrast: the embedded
+/// default's tables (zero JSON parsing) unless the game gave values.
+pub(crate) fn pack_compiled_theme(
+    theme: Option<&wire::UiThemeDesc>,
+    high_contrast: bool,
+) -> og_ui::pack::CompiledTheme {
+    if theme.is_some() {
+        return pack(theme).compiled_theme(high_contrast);
+    }
     let blob = og_ui::pack::PackBlob::default_cached();
     let mut theme = blob.theme.clone();
     if high_contrast && !blob.contrast.is_empty() {
@@ -274,7 +313,8 @@ pub(crate) fn durations() -> Rc<BTreeMap<String, f32>> {
 pub(crate) type TextureSize<'a> = dyn Fn(og_render::TextureHandle) -> Option<(u32, u32)> + 'a;
 
 /// What a class resolver was made for: the font roles, high contrast, size class,
-/// exact window (if read), RTL direction, touch mode, and reduced-motion preference.
+/// exact window (if read), RTL direction, touch mode, reduced-motion preference,
+/// and the game's theme values.
 pub(super) type Resolved = (
     [String; 4],
     bool,
@@ -283,6 +323,7 @@ pub(super) type Resolved = (
     bool,
     bool,
     bool,
+    Option<wire::UiThemeDesc>,
 );
 
 impl Ui {
@@ -299,10 +340,13 @@ impl Ui {
         let exact = self.sized.get().then_some(window);
         let rtl = crate::bind::i18n::rtl(engine);
         let roles = crate::present::faces::roles(engine);
+        let theme = crate::engine::engine(engine)
+            .ok()
+            .and_then(|eng| eng.state.borrow().ui_desc.theme.clone());
         if self
             .resolved
             .as_ref()
-            .is_some_and(|(r, h, c, w, l, t, rm)| {
+            .is_some_and(|(r, h, c, w, l, t, rm, th)| {
                 *r == roles
                     && *h == high
                     && *c == at
@@ -310,26 +354,31 @@ impl Ui {
                     && *l == rtl
                     && *t == touch
                     && *rm == reduce_motion
+                    && *th == theme
             })
         {
             return;
         }
         use og_ui::classes::deps;
-        let reading = self.resolved.as_ref().and_then(|(r, h, c, w, l, t, rm)| {
-            (*r == roles && *h == high && *l == rtl && *rm == reduce_motion).then(|| {
-                let mut moved = 0;
-                if *t != touch {
-                    moved |= deps::DEVICE;
-                }
-                if *c != at {
-                    moved |= deps::WIDTH | deps::HEIGHT | deps::SIZE;
-                }
-                if *w != exact {
-                    moved |= deps::SIZE;
-                }
-                moved
-            })
-        });
+        let reading = self
+            .resolved
+            .as_ref()
+            .and_then(|(r, h, c, w, l, t, rm, th)| {
+                (*r == roles && *h == high && *l == rtl && *rm == reduce_motion && *th == theme)
+                    .then(|| {
+                        let mut moved = 0;
+                        if *t != touch {
+                            moved |= deps::DEVICE;
+                        }
+                        if *c != at {
+                            moved |= deps::WIDTH | deps::HEIGHT | deps::SIZE;
+                        }
+                        if *w != exact {
+                            moved |= deps::SIZE;
+                        }
+                        moved
+                    })
+            });
         let sized = Rc::new(std::cell::Cell::new(reading.is_some() && self.sized.get()));
         let mut materials = BTreeMap::new();
         for (src, handle) in &self.pack_materials {
@@ -345,7 +394,7 @@ impl Ui {
             }
         }
         let (resolve, widths) = og_ui::resolver::resolver(og_ui::resolver::ResolverDesc {
-            pack: Pack::default_pack(),
+            pack: pack(theme.as_ref()),
             font_roles: roles.clone(),
             high_contrast: high,
             touch,
@@ -372,6 +421,7 @@ impl Ui {
             rtl,
             touch,
             reduce_motion,
+            theme,
         ));
         self.widths = widths;
     }

@@ -79,7 +79,7 @@ pub struct Viewport {
     pub hud: UiRect,
 }
 
-/// How the UI looks: its fonts, the contrast, motion, its text and unit scales, the player's colour vision, the icon atlas, inline images and the sounds. og.ui.configure takes it in part: a field left out keeps the value the last call (or project.ts's `ui`, configured before GameDesc.start) gave it, null clears it.
+/// How the UI looks: its fonts, the contrast, motion, its text and unit scales, the player's colour vision, the icon atlas, inline images, the sounds and the theme's values. og.ui.configure takes it in part: a field left out keeps the value the last call gave it, null clears it.
 #[og::aliases(
     "UI scale, text scale, font size, accessibility, high contrast, reduced motion, UI settings"
 )]
@@ -127,6 +127,23 @@ pub struct UiDesc {
     pub images: List<UiInlineImage>,
     /// Sounds for UI events (they win over the defaults).
     pub sounds: Option<UiSounds>,
+    /// The game's own values for the theme's names: every class that names one (the built-in controls' and the game's) draws with them. null is the engine's theme.
+    pub theme: Option<UiThemeDesc>,
+}
+
+/// A game's values for names of the theme (`og api list --kind class`): a skin. The built-in controls draw with the theme's roles, so `colors: { accent: "#3ce6d8", "accent-fg": "#04201d" }` recolours every primary button, bar, slider and switch, and `radius: { control: 0 }` squares every control. A name the theme lacks is refused: a colour of the game's own is an arbitrary class (`bg-[#3ce6d8]`).
+#[og::desc]
+pub struct UiThemeDesc {
+    /// Colours by name (`og api show class:color`), each a CSS colour: `#rrggbb`, `#rrggbbaa`, `rgb(60 230 216 / 0.8)`.
+    pub colors: Map<String>,
+    /// Corner radii by name (`og api show class:radius`), in CSS px.
+    pub radius: Map<f32>,
+    /// Box shadows by name (`og api show class:shadow`), as CSS `box-shadow` values.
+    pub shadow: Map<String>,
+    /// Inner shadows by name (`og api show class:inset-shadow`), as CSS `box-shadow` values without `inset`.
+    pub insetShadow: Map<String>,
+    /// Text shadows by name (`og api show class:text-shadow`), as CSS `text-shadow` values.
+    pub textShadow: Map<String>,
 }
 
 /// Sounds the UI plays through og-audio (the ui bus) on its events; null is silent.
@@ -148,7 +165,7 @@ pub struct UiSounds {
     pub error: Option<Sound>,
 }
 
-/// What the UI draws with, read-only: the style pack's theme (the default pack with the game's over it) in the contrast in effect, in the design tokens' own names, and the player's settings in effect.
+/// What the UI draws with, read-only: the engine's theme with the game's values (UiDesc.theme) over it, in the contrast in effect, in the design tokens' own names, and the player's settings in effect.
 pub struct UiTheme {
     /// Each colour of the theme by its token name (`--color-fg` is fg), as `#rrggbb` or `#rrggbbaa`.
     pub colors: Map<String>,
@@ -182,7 +199,7 @@ pub struct UiTheme {
     pub colorVisionStrength: f32,
 }
 
-/// Set how the UI looks (fonts, style, sounds, motion…), typically in GameDesc.start; it takes effect from the next tick. The desc is a partial: a field left out keeps the last UiDesc's value, the one an earlier call or project.ts's `ui` gave it, so a settings screen that configures sounds or reducedMotion keeps the style and the fonts; null clears a field to its default (`style: null` goes back to the default style). A UI left with no font at all (no font, no style with fonts, no fallback or locale font) warns: it would draw no text.
+/// Set how the UI looks (fonts, style, sounds, motion…), typically in GameDesc.start; it takes effect from the next tick. The desc is a partial: a field left out keeps the last UiDesc's value, the one an earlier call gave it, so a settings screen that configures sounds or reducedMotion keeps the style and the fonts; null clears a field to its default (`style: null` goes back to the default style). A UI left with no font at all (no font, no style with fonts, no fallback or locale font) warns: it would draw no text.
 #[og::returns("Refused for a dead font or style, or a desc that is not an object.")]
 pub fn configure(
     /// The world whose UI is configured.

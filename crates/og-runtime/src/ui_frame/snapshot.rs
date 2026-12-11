@@ -30,7 +30,7 @@ pub fn ui_frame(engine: u32) -> Result<NativeUiFrame, String> {
     let paint = crate::ui_check_paint(engine);
     let (live_stats, _, _) = collect_live_stats(engine, elements.len() as u32, paint.draws);
     let high_contrast = vp.high_contrast || matches!(theme.contrast, og_api::wire::Contrast::High);
-    let primary: Vec<Vec<f32>> = resolve_primary_swatches(high_contrast)
+    let primary: Vec<Vec<f32>> = resolve_primary_swatches(engine, high_contrast)
         .into_iter()
         .map(|c| c.to_vec())
         .collect();

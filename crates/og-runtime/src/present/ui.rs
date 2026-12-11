@@ -141,7 +141,7 @@ pub(crate) use checkpoint::{
 };
 pub use probe::CheckPaint;
 use style::{Resolved, TextureSize};
-pub(crate) use style::{durations, glyph_of, pack_compiled_theme, pack_images};
+pub(crate) use style::{durations, glyph_of, pack_compiled_theme, pack_images, skin};
 
 /// Engine `engine`'s UI frame, as og.ui.begin recorded it last; the
 /// default without the engine.

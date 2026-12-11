@@ -124,7 +124,7 @@ pub fn ui_facts(engine: u32, params: &UiFactsParams) -> Result<UiFacts, String> 
     let (stats, tick, settling) =
         collect_live_stats(engine, raw_elements.len() as u32, paint.draws);
     let high_contrast = vp.high_contrast || matches!(theme.contrast, og_api::wire::Contrast::High);
-    let primary_swatches = resolve_primary_swatches(high_contrast);
+    let primary_swatches = resolve_primary_swatches(engine, high_contrast);
 
     let fills: Vec<UiFillFact> = paint
         .fills
@@ -486,7 +486,7 @@ mod tests {
 
     #[test]
     fn primary_swatches_resolve_from_compiled_pack_blob() {
-        let swatches = resolve_primary_swatches(false);
+        let swatches = resolve_primary_swatches(u32::MAX, false);
         assert!(
             !swatches.is_empty(),
             "default PackBlob must expose primary/accent swatches"

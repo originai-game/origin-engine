@@ -5,6 +5,7 @@
 //! - Native Rust `<Scroll>` single-op creation & child routing
 //! - Binary `PatchOp` (`CMD_UI_PATCH_SLICE`) codec roundtrip
 //! - Every class the vocabulary (`og api`, kind `class`) names resolves
+//! - A skin layer's values reach every class that names them; a name the theme lacks is refused
 
 use og_api::wire::{UiCreateOp, UiHostTag, UiInsertOp, UiOp, UiPropOp, UiTextOp};
 use og_draw::glyphs::Atlas;
@@ -415,4 +416,46 @@ fn every_class_the_vocabulary_names_resolves() {
         "the vocabulary names classes that do not resolve:\n{}",
         unknown.join("\n")
     );
+}
+
+#[test]
+fn a_skin_layer_recolours_the_classes_that_name_its_roles() {
+    let skin = |json: &str| -> serde_json::Map<String, serde_json::Value> {
+        serde_json::from_str(json).unwrap()
+    };
+    let over = skin(r##"{"colors":{"accent":"#3ce6d8"},"radius":{"control":0}}"##);
+    let default = Pack::default_pack();
+    assert!(default.skin_errors(&over).is_empty());
+    let pack = Pack::new(&[
+        Layer::default_pack(),
+        Layer {
+            theme: over,
+            ..Default::default()
+        },
+    ]);
+    let env = Env::default();
+    let mut themed = Classes::from_compiled(&pack.compiled_theme(false));
+    let mut plain = Classes::from_compiled(&default.compiled_theme(false));
+    // sRGB #3ce6d8, linear.
+    let fill = themed.record("bg-accent", &env).skin.fill;
+    let want = [0x3c, 0xe6, 0xd8].map(og_core::color::srgb8_to_linear);
+    for (got, want) in fill.iter().zip(want) {
+        assert!((got - want).abs() < 1e-4, "bg-accent is {fill:?}");
+    }
+    assert_ne!(fill, plain.record("bg-accent", &env).skin.fill);
+    assert_eq!(themed.record("rounded-control", &env).skin.radius, [0.0; 4]);
+    // A role the skin left alone keeps the engine's value.
+    assert_eq!(
+        themed.record("text-fg", &env).skin.ink,
+        plain.record("text-fg", &env).skin.ink
+    );
+    // A name the theme lacks and a value it cannot read are both refused.
+    let errors = default.skin_errors(&skin(
+        r##"{"colors":{"brand":"#fff","accent":"teal-ish"}}"##,
+    ));
+    assert!(
+        errors.iter().any(|e| e.contains("colors.brand")),
+        "{errors:?}"
+    );
+    assert!(errors.iter().any(|e| e.contains("accent")), "{errors:?}");
 }

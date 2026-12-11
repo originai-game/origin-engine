@@ -278,6 +278,28 @@ impl Pack {
         }
     }
 
+    /// What a skin cannot give this pack's theme: `over` holds values by
+    /// scale then name (`{"colors": {"accent": "#3ce6d8"}}`), and each must
+    /// be a name the theme has, with a value the theme reads. Empty when the
+    /// skin applies whole.
+    pub fn skin_errors(&self, over: &Map<String, Value>) -> Vec<String> {
+        let mut errors = Vec::new();
+        for (scale, values) in over {
+            let known = self.theme().get(scale).and_then(Value::as_object);
+            for name in values.as_object().into_iter().flat_map(Map::keys) {
+                if !known.is_some_and(|k| k.contains_key(name)) {
+                    errors.push(format!("{scale}.{name}: the theme has no such name"));
+                }
+            }
+        }
+        let json = Value::Object(over.clone()).to_string();
+        match nsh_tailwind::tailwind::Theme::from_json_lenient(&json) {
+            Ok((_, ignored)) => errors.extend(ignored),
+            Err(e) => errors.push(e.0),
+        }
+        errors
+    }
+
     /// The theme as `Theme::from_json` reads it: the default Tailwind theme.
     pub fn theme_json(&self) -> String {
         Value::Object(self.theme().clone()).to_string()

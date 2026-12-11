@@ -45,7 +45,10 @@ pub fn og_ui_theme(world: u32) -> crate::host::wire::UiTheme {
         }
         Err(_) => super::UiSettings::of(&wire::UiDesc::default(), (false, false)),
     };
-    theme_wire(&settings)
+    let theme = engine(world)
+        .ok()
+        .and_then(|eng| eng.state.borrow().ui_desc.theme.clone());
+    theme_wire(&settings, theme.as_ref())
 }
 
 pub fn og_ui_frame_viewport() -> Vec<u8> {
@@ -237,7 +240,10 @@ pub fn og_ui_frame_theme() -> Vec<u8> {
     }) {
         return hit;
     }
-    let bytes = wire::encode_value(&theme_wire(&settings));
+    let theme = id
+        .and_then(|id| engine(id).ok())
+        .and_then(|eng| eng.state.borrow().ui_desc.theme.clone());
+    let bytes = wire::encode_value(&theme_wire(&settings, theme.as_ref()));
     answered(|a| {
         if let Some(a) = a {
             a.theme = Some((settings, bytes.clone()));
@@ -246,9 +252,13 @@ pub fn og_ui_frame_theme() -> Vec<u8> {
     bytes
 }
 
-/// og.ui.theme's answer: reads directly from the embedded compiled theme tables.
-fn theme_wire(s: &super::UiSettings) -> crate::host::wire::UiTheme {
-    let compiled = crate::present::ui::pack_compiled_theme(s.high_contrast);
+/// og.ui.theme's answer: the compiled theme's tables, the game's values
+/// (`UiDesc.theme`) over the engine's.
+fn theme_wire(
+    s: &super::UiSettings,
+    theme: Option<&wire::UiThemeDesc>,
+) -> crate::host::wire::UiTheme {
+    let compiled = crate::present::ui::pack_compiled_theme(theme, s.high_contrast);
     let colors: BTreeMap<String, String> = compiled
         .colors
         .iter()
