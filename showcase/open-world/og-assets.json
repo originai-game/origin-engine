@@ -43,12 +43,6 @@
       "visibility": "public"
     },
     {
-      "path": "assets/models/pine-tree.glb",
-      "sha256": "844eaddc4ddf11b2b346818cf437a90d9fdbae17a61c830653c48e732d157b2c",
-      "size": 13335216,
-      "visibility": "public"
-    },
-    {
       "path": "assets/models/ruin.glb",
       "sha256": "9595e8ddfd99b64588f4a8a6a7f733493168dd3982cf43f03c290addd0fa3ffe",
       "size": 6057808,

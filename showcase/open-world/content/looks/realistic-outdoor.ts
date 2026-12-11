@@ -13,6 +13,7 @@ export default file.look({
     autoExposureMax: 11,
     toneMapping: "agx",
     exposure: 1.55,
+    vegetationQuality: "high",
     shadowFilter: "layered",
     shadowCascades: 3,
     volumetricFog: true,

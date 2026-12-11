@@ -1,15 +1,19 @@
-import { defineResource, defineSystem, InstanceSet, og, u32, type Entity, type HeightmapResult, type PlaceExclusion, type Vector3, type World } from "@origingame/engine";
+import { defineResource, defineSystem, InstanceSet, og, u32, type Entity, type HeightmapResult, type PlaceExclusion, type TerrainData, type Vector3, type World } from "@origingame/engine";
 import { GROTTO_BLOWHOLE, GROTTO_MOUTH, ISLAND_SIZE } from "../lib/grotto.ts";
 import { groundAt, Island, islandTerrain } from "./island.ts";
 import { SHRINES } from "./relics.ts";
 import { Wayshrine } from "./schema/shrines.ts";
 import { Shrine } from "./shrines.ts";
 
-/** The kinds of the island's placed copies. */
+/** The kinds of the island's placed copies: the grove's trees are placed as pines, and each is then one of its trees. */
 const PINE = 1;
 const BOULDER = 2;
+const PINE_TALL = 3;
+const OAK = 4;
 /** The bytes of one placed copy (og.procgen.place's layout): position f32 x3, then turn, scale, kind and tags. */
 const STRIDE = 32;
+/** Where a copy's kind lies in it (a u16). */
+const KIND_AT = 26;
 /** Metres between the ground samples the grove is placed over. */
 const GROVE_SPACING = 4;
 /** The terrain layer the roads stage paves (lib/grotto.ts); layers from it up are no ground for the grove. */
@@ -24,7 +28,19 @@ export function startScenery(world: World, map: HeightmapResult): void {
   const grass = world.spawn({ name: "island/grass" });
   if (grass.ok) {
     world.insert(grass.value, og.GroundCover, { data: island.data, layers: 1, minScale: 0.7, maxScale: 1.25 });
-    world.insert(grass.value, og.CoverBlades, { height: 0.36, sway: 0.6 });
+    // A tussock meadow: broad blades in loose tufts, a third of it curing, darker than the engine's lawn.
+    world.insert(grass.value, og.CoverBlades, {
+      height: 0.46,
+      width: 0.024,
+      heightVariation: 0.7,
+      curve: 0.6,
+      clumpSize: 0.9,
+      tufts: 0.13,
+      dryness: 0.32,
+      sway: 0.6,
+      baseColor: { r: 0.02, g: 0.06, b: 0.015 },
+      tipColor: { r: 0.19, g: 0.33, b: 0.085 },
+    });
   }
   // Daisies grown by og.procgen.plant, in patches through the grass.
   const daisy = og.procgen.plant({ kind: "daisy", seed: 11 });
@@ -38,6 +54,7 @@ export function startScenery(world: World, map: HeightmapResult): void {
   }
 
   plantGrove(world);
+  growUnderstory(world, island.data);
 
   const ruin = og.load.gltf(world, "base/models/ruin");
   if (ruin.ok) {
@@ -67,11 +84,13 @@ function plantGrove(world: World): void {
   const corner = -ISLAND_SIZE / 2;
   const grove = world.spawn({ name: "island/grove", position: { x: corner, y: 0, z: corner } });
   if (!grove.ok) return;
-  const pine = og.load.gltf(world, "base/models/pine-tree");
-  const boulder = og.load.gltf(world, "base/models/boulder");
+  const trunk = { shape: "capsule", radius: 0.35, height: 3.2, offset: { x: 0, y: 2, z: 0 } } as const;
+  // The trees are grown by the engine's plant generator (content/models/island-*.ts): two pines and an oak.
   const kinds = [
-    { kind: PINE, name: "pines", model: pine, sway: 1, collider: { shape: "capsule", radius: 0.35, height: 3.2, offset: { x: 0, y: 2, z: 0 } } },
-    { kind: BOULDER, name: "boulders", model: boulder, sway: 0, collider: { shape: "sphere", radius: 0.9, offset: { x: 0, y: 0.4, z: 0 } } },
+    { kind: PINE, name: "pines", model: og.load.gltf(world, "base/models/island-pine-a"), sway: 1, collider: trunk },
+    { kind: PINE_TALL, name: "tall-pines", model: og.load.gltf(world, "base/models/island-pine-b"), sway: 1, collider: trunk },
+    { kind: OAK, name: "oaks", model: og.load.gltf(world, "base/models/island-oak"), sway: 1, collider: trunk },
+    { kind: BOULDER, name: "boulders", model: og.load.gltf(world, "base/models/boulder"), sway: 0, collider: { shape: "sphere", radius: 0.9, offset: { x: 0, y: 0.4, z: 0 } } },
   ] as const;
   for (const k of kinds) {
     const of = world.spawn({ name: `island/grove/${k.name}`, parent: grove.value });
@@ -128,7 +147,7 @@ function placeGrove(world: World): Uint8Array {
     heights,
     fields: wild,
     layers: [
-      { kind: PINE, seed: 21, radius: 8, rounds: 6, density: [{ field: 0, min: 0.5, max: 1.5 }], priority: 1, footprint: 1.5, clusterScale: 30, clusterThreshold: 0.45, minScale: 0.8, maxScale: 1.15, tilt: 4, exclude: clear },
+      { kind: PINE, seed: 21, radius: 8, rounds: 6, density: [{ field: 0, min: 0.5, max: 1.5 }], priority: 1, footprint: 1.5, clusterScale: 30, clusterThreshold: 0.45, minScale: 0.5, maxScale: 0.9, scaleSkew: 0.6, tilt: 4, exclude: clear },
       { kind: BOULDER, seed: 22, radius: 14, rounds: 4, density: [{ field: 0, min: 0.5, max: 1.5 }], footprint: 1, minScale: 0.9, maxScale: 1.9, scaleJitter: 0.3, align: 0.7, sink: 0.25, exclude: clear },
     ],
   });
@@ -136,17 +155,41 @@ function placeGrove(world: World): Uint8Array {
   return aboveShore(placed.value.instances);
 }
 
-/** The copies standing on dry ground: nothing of the grove grows on the beach or in the sea. */
+/**
+ * The copies standing on dry ground: nothing of the grove grows on the beach or in the sea. Each tree placed is a
+ * pine, a tall pine or an oak by where it stands (about 9 in 20, 7 in 20 and 4 in 20), the same on every run.
+ */
 function aboveShore(instances: Uint8Array): Uint8Array {
   const view = new DataView(instances.buffer, instances.byteOffset, instances.byteLength);
   const out = new Uint8Array(instances.byteLength);
+  const kinds = new DataView(out.buffer);
   let n = 0;
   for (let at = 0; at < instances.byteLength; at += STRIDE) {
     if (view.getFloat32(at + 4, true) <= 3.4) continue;
     out.set(instances.subarray(at, at + STRIDE), n);
+    if (view.getUint16(at + KIND_AT, true) === PINE) {
+      const draw = (Math.imul(Math.round(view.getFloat32(at, true) * 8), 73856093) ^ Math.imul(Math.round(view.getFloat32(at + 8, true) * 8), 19349663)) >>> 0;
+      const share = draw % 20;
+      kinds.setUint16(n + KIND_AT, share < 9 ? PINE : share < 16 ? PINE_TALL : OAK, true);
+    }
     n += STRIDE;
   }
   return out.slice(0, n);
+}
+
+/** Scrub in patches over the meadow and ferns in the damper ground, both grown by the engine's plant generator and placed by the ground cover's rules. */
+function growUnderstory(world: World, data: TerrainData): void {
+  const covers = [
+    { name: "scrub", model: "base/models/island-shrub", density: 0.02, cover: { seed: 31, patchSize: 26, patchThreshold: 0.58, footprint: 1.2, minScale: 0.6, maxScale: 1.3, hueVariation: 0.15 } },
+    { name: "ferns", model: "base/models/island-fern", density: 0.5, cover: { seed: 37, patchSize: 11, patchThreshold: 0.62, moistureMin: 0.6, minScale: 0.7, maxScale: 1.4, hueVariation: 0.1 } },
+  ] as const;
+  for (const c of covers) {
+    const model = og.load.gltf(world, c.model);
+    const of = world.spawn({ name: `island/${c.name}` });
+    if (!model.ok || !of.ok) continue;
+    world.insert(of.value, og.GroundCover, { data, layers: 1, ...c.cover });
+    world.insert(of.value, og.CoverModel, { model: model.value, density: c.density, sway: 1 });
+  }
 }
 
 /** The grove's instance set, how many copies it holds and which wayshrines' glades it was placed round (a bit each). */
