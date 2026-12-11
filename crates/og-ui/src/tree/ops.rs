@@ -1005,7 +1005,13 @@ impl Tree {
                                 "toast" => 4,
                                 "tooltip" => 5,
                                 "system" => 6,
-                                _ => 0,
+                                other => {
+                                    self.warnings.push(format!(
+                                        "node {} is on layer \"{other}\", which is none of hud, menu, modal, popover, toast, tooltip and system: it is drawn on hud, under every other layer, its text in the hud's halo",
+                                        self.els[e as usize].node,
+                                    ));
+                                    0
+                                }
                             };
                             if self.els[e as usize].layer != rank {
                                 self.els[e as usize].layer = rank;

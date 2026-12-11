@@ -1,5 +1,5 @@
 /* The halo text over the scene wears (`text-shadow-tag`): a tight edge and a
-   soft pool in the colour that contrasts with the text's ink, so a label or
+   soft pool, dark under the text's ink (light under a near-black ink), so a label or
    a HUD line reads on sky, grass and snow with no plate under it. A root on
    the `hud` layer passes it down. Component styling lives in the default
    pack's @Slot classes, not in a second, unused role-token vocabulary. */

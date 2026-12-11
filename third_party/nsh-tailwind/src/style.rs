@@ -1112,8 +1112,9 @@ pub enum ShadowInk {
     /// `currentColor`: the ink of each text it reaches (it inherits as the
     /// keyword, as CSS's does), at `color`'s alpha.
     Current,
-    /// `contrast-color(currentColor)`: white or black, whichever contrasts
-    /// more with each text's ink, at `color`'s alpha.
+    /// `contrast-color(currentColor)`: the shadow that sets each text's ink
+    /// off, at `color`'s alpha: black, and white only under an ink too dark
+    /// for black to show (the host draws it).
     ContrastCurrent,
 }
 

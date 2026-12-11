@@ -327,8 +327,8 @@ export function useTexture(id: string): Texture | 0 {
  * Puts `Component(props)` on `world`'s UI, on `layer` (`hud` without one), and
  * sends it at once, so it builds while the game loads. Returns the unmount.
  * Text on the `hud` layer is over the scene, so it wears the theme's scene halo
- * (`text-shadow-tag`: an edge and a soft pool in the colour that contrasts with
- * its ink) and reads on sky, grass and snow with no plate under it; a text's own
+ * (`text-shadow-tag`: an edge and a soft pool, dark under its ink and light only
+ * under a near-black ink) and reads on sky, grass and snow with no plate under it; a text's own
  * `text-shadow-*` replaces the halo (`text-shadow-none`: none). The other layers
  * pass down no text shadow.
  */

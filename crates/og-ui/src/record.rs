@@ -553,11 +553,14 @@ impl TextShadows {
         match kind {
             K::Color => layer.color,
             K::Current => [ink[0], ink[1], ink[2], a * ink[3]],
-            // CSS Color 5's contrast-color(): white or black, whichever
-            // contrasts more with the ink (WCAG 2 contrast).
+            // A shadow under the ink: black, and white only under an ink
+            // black would swallow (one that contrasts with black under
+            // 2.5:1, WCAG 2). CSS Color 5's contrast-color() turns white
+            // at 4.6:1 already, which lit red, blue and green text from
+            // behind instead of shadowing it.
             K::ContrastCurrent => {
                 let y = 0.2126 * ink[0] + 0.7152 * ink[1] + 0.0722 * ink[2];
-                let white = 1.05 / (y + 0.05) >= (y + 0.05) / 0.05;
+                let white = (y + 0.05) / 0.05 < 2.5;
                 let v = if white { 1.0 } else { 0.0 };
                 [v, v, v, a]
             }

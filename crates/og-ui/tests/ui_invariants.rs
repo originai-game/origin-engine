@@ -1133,6 +1133,16 @@ fn a_glyph_text_shows_its_fallback_on_a_device_its_action_has_no_binding_on() {
 
 /// The glyph quads a root on `layer` draws for one line of text in `class`.
 fn glyph_quads_on(layer: &str, class: &str) -> usize {
+    hud_line(layer, class)
+        .drawn
+        .quads
+        .iter()
+        .filter(|q| q.kind == PaintKind::Raster as u32)
+        .count()
+}
+
+/// A tree presenting one line of text in `class` under a root on `layer`.
+fn hud_line(layer: &str, class: &str) -> Tree {
     let pack = Pack::new(&[Layer::default_pack()]);
     let classes = Classes::from_compiled(&pack.compiled_theme(false));
     let mut tree = Tree::new();
@@ -1195,11 +1205,7 @@ fn glyph_quads_on(layer: &str, class: &str) -> usize {
     let mut atlas = Atlas::default();
     let icons = IconAtlas::default();
     tree.present(&mut fonts, &mut atlas, &icons);
-    tree.drawn
-        .quads
-        .iter()
-        .filter(|q| q.kind == PaintKind::Raster as u32)
-        .count()
+    tree
 }
 
 #[test]
@@ -1220,5 +1226,41 @@ fn hud_text_wears_the_scene_halo_and_menu_text_does_not() {
         glyph_quads_on("hud", "text-sm text-white text-shadow-tag"),
         hud,
         "the halo is the theme's text-shadow-tag"
+    );
+}
+
+#[test]
+fn the_scene_halo_is_dark_under_coloured_ink_and_light_under_near_black() {
+    use og_ui::record::{Shadow, TextShadows};
+    let layer = Shadow {
+        color: [0.0, 0.0, 0.0, 0.5],
+        ..Shadow::default()
+    };
+    let halo = |ink: [f32; 3]| {
+        TextShadows::color(
+            &layer,
+            nsh_tailwind::ShadowInk::ContrastCurrent,
+            [ink[0], ink[1], ink[2], 1.0],
+        )
+    };
+    // Linear RGB of white, red-600 (#dc2626), blue-700 (#1d4ed8) and zinc-900 (#18181b).
+    assert_eq!(halo([1.0, 1.0, 1.0]), [0.0, 0.0, 0.0, 0.5]);
+    assert_eq!(halo([0.716, 0.019, 0.019]), [0.0, 0.0, 0.0, 0.5]);
+    assert_eq!(halo([0.012, 0.076, 0.687]), [0.0, 0.0, 0.0, 0.5]);
+    assert_eq!(halo([0.009, 0.009, 0.011]), [1.0, 1.0, 1.0, 0.5]);
+}
+
+#[test]
+fn an_unknown_layer_is_warned_of() {
+    let mut tree = hud_line("menus", "text-sm text-white");
+    let warnings = tree.take_warnings();
+    assert!(
+        warnings.iter().any(|w| w.contains("\"menus\"")),
+        "the misspelt layer is named: {warnings:?}"
+    );
+    assert!(
+        hud_line("menu", "text-sm text-white")
+            .take_warnings()
+            .is_empty()
     );
 }
