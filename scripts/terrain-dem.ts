@@ -8,7 +8,7 @@
 //
 //   --bbox        the box in degrees (WGS84), west < east and south < north, within ±85° of latitude and not across ±180°
 //   --samples     the image's columns; its rows follow the box's shape on the ground, so a cell is square but for the rounding of the row count
-//   --out         the heightmap; <file>.json is written beside it
+//   --out         the heightmap: a .png with <file>.json written beside it, or a .ts module (see below)
 //   --zoom        the tile zoom read, 0..15 (default: the coarsest whose pixel is no larger than a sample, at most 15)
 //   --horizontal  multiplies the ground size the JSON reports (default 1; about 0.5 makes slopes steeper underfoot)
 //   --vertical    multiplies the heights the JSON reports (default 1; about 1.4 exaggerates relief)
@@ -31,6 +31,13 @@
 //     bbox: [west, south, east, north], zoom, tiles,
 //     source: { name, url, tiles, accessed, citation },
 //     attribution: { text, url } }
+//
+// With `--out <file>.ts` the heights are a module instead, for a terrain whose
+// game also reads its heights (og.procgen.heightmap's `heights`, as the cook's
+// `source: { kind: "heightfield", field }` takes them): it exports `columns`,
+// `rows`, `size`, `heights` (a Float32Array in metres after --vertical, rows
+// from the north, to the centimetre) and `credit` (the JSON's bbox, zoom,
+// source and attribution). No JSON is written beside it.
 //
 // The service (https://registry.opendata.aws/terrain-tiles/, documented at
 // https://github.com/tilezen/joerd/tree/master/docs): Terrarium tiles at
@@ -246,7 +253,8 @@ if (bbox.length !== 4 || bbox.some((v) => !Number.isFinite(v)) || west < -180 ||
 const columns = Number(needed("--samples"));
 if (!Number.isSafeInteger(columns) || columns < 2) fail(`--samples is a whole number of columns, 2 or more, not ${needed("--samples")}`);
 const out = resolve(needed("--out"));
-if (!out.toLowerCase().endsWith(".png")) fail(`--out is a .png file, not ${needed("--out")}`);
+const module = out.toLowerCase().endsWith(".ts");
+if (!module && !out.toLowerCase().endsWith(".png")) fail(`--out is a .png or .ts file, not ${needed("--out")}`);
 const horizontal = factor("--horizontal");
 const vertical = factor("--vertical");
 
@@ -345,18 +353,36 @@ const described = {
 };
 const json = `${out.slice(0, -4)}.json`;
 mkdirSync(dirname(out), { recursive: true });
-writeFileSync(out, encodeGrey16(columns, rows, grey));
-writeFileSync(json, `${JSON.stringify(described, null, 2)}\n`);
+if (module) {
+  const { heightmap: _, columns: __, rows: ___, size, ...credit } = described;
+  const centimetres = Array.from(heights, (h) => Math.round(h * vertical * 100));
+  writeFileSync(out, [
+    `// Real elevation, not generated: ${SOURCE}, by scripts/terrain-dem.ts`,
+    `//   ${["fetch", ...rest].join(" ")}`,
+    "// The data's licence is its attribution (credit.attribution), required wherever the terrain is shown or shipped.",
+    `export const columns = ${columns};`,
+    `export const rows = ${rows};`,
+    "/** Metres, east-west then north-south. */",
+    `export const size = ${JSON.stringify(size)} as const;`,
+    "/** Row-major metres, rows from the north (-z), each from the west (-x). */",
+    `export const heights = Float32Array.from([${centimetres.join(",")}], (cm) => cm / 100);`,
+    `export const credit = ${JSON.stringify(credit, null, 2)} as const;`,
+    "",
+  ].join("\n"));
+} else {
+  writeFileSync(out, encodeGrey16(columns, rows, grey));
+  writeFileSync(json, `${JSON.stringify(described, null, 2)}\n`);
+}
 
 const km = (v: number) => (v / 1000).toFixed(2);
 const scaled = (k: number, what: string) => (k === 1 ? "" : ` (the real ${what} × ${k})`);
 console.log([
-  `terrain-dem: ${shown(out)}, ${columns} × ${rows} samples, 16-bit grey; row 0 is north, column 0 is west`,
+  `terrain-dem: ${shown(out)}, ${columns} × ${rows} samples, ${module ? "a heightfield module" : "16-bit grey"}; row 0 is north, column 0 is west`,
   `  box       ${bbox.join(",")}, ${km(width)} × ${km(depth)} km on the ground`,
   `  size      ${described.size.join(" × ")} m, east-west × north-south${scaled(horizontal, "ground")}`,
   `  height    ${described.height.join(" .. ")} m${scaled(vertical, "heights")}; real ${metres(min)} .. ${metres(max)} m, ${((max - min) / 65535).toFixed(3)} m a grey level`,
   `  spacing   ${described.spacing.join(" × ")} m${scaled(horizontal, "ground")}`,
   `  zoom      ${zoom}, a tile pixel is ${resolution(zoom).toFixed(2)} m here${options.has("--zoom") || wanted <= MAX_ZOOM ? "" : `: the service's finest, coarser than the ${Math.min(...spacing).toFixed(2)} m samples`}`,
   `  tiles     ${wanting.length}: ${fetched} fetched, ${wanting.length - fetched} from ${CACHE}`,
-  `  credit    ${shown(json)} holds the required attribution (${ATTRIBUTION_URL})`,
+  `  credit    ${shown(module ? out : json)} holds the required attribution (${ATTRIBUTION_URL})`,
 ].join("\n"));
