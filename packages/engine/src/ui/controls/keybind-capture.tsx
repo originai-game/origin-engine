@@ -129,12 +129,12 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
         onBlur={() => {
           if (listening()) setListening(false);
         }}
-        class={`flex-row items-center justify-center gap-2 min-h-9 min-w-28 px-3 py-1.5 rounded-md bg-zinc-900/85 border border-white/15 surface-rim shadow-plate text-sm text-zinc-100 hover:border-white/30 data-listening:border-white/75 data-listening:bg-white/12 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-white/75 transition duration-100 ${props.buttonClass ?? ""}`}
+        class={`flex-row items-center justify-center gap-2 min-h-9 min-w-28 px-3 py-1.5 rounded-control bg-layer-2/85 border border-tint/15 surface-rim shadow-plate text-sm text-fg hover:border-tint/30 data-listening:border-tint/75 data-listening:bg-tint/12 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100 ${props.buttonClass ?? ""}`}
       >
         <Show
           when={!listening()}
           fallback={
-            <Text live="polite" class={`text-xs font-medium tracking-wide text-zinc-100 animate-pulse ${props.labelClass ?? ""}`}>
+            <Text live="polite" class={`text-xs font-medium tracking-wide text-fg animate-pulse ${props.labelClass ?? ""}`}>
               {props.listeningLabel ?? "Press a key…"}
             </Text>
           }
@@ -142,7 +142,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
           <Show
             when={props.action || currentValue()}
             fallback={
-              <Text class={`text-xs text-zinc-400 ${props.labelClass ?? ""}`}>
+              <Text class={`text-xs text-fg-subtle ${props.labelClass ?? ""}`}>
                 {props.placeholder ?? "Unbound"}
               </Text>
             }

@@ -45,7 +45,7 @@ export interface FieldOptions {
 }
 
 const INPUT_SURFACE =
-  "rounded-md bg-black/60 border border-white/15 shadow-sunk px-3 py-2 text-sm text-zinc-100 focus-within:border-white/55 focus-visible:border-white/55 aria-invalid:border-red-400 disabled:opacity-40 transition duration-100";
+  "rounded-control bg-shade/60 border border-tint/15 shadow-sunk px-3 py-2 text-sm text-fg focus-within:border-tint/55 focus-visible:border-tint/55 aria-invalid:border-danger disabled:opacity-40 transition duration-100";
 
 /** Props accepted by `TextField`. */
 export interface TextFieldProps extends FieldOptions {
@@ -187,9 +187,9 @@ function FieldShell(props: ShellProps): UiChild {
       class={`flex-col gap-1.5 w-full ${props.class ?? ""}`}
     >
       <View class="flex-row items-baseline gap-1">
-        <Text class={`text-sm font-medium text-zinc-200 leading-snug ${props.labelClass ?? ""}`}>{props.label}</Text>
+        <Text class={`text-sm font-medium text-fg-soft leading-snug ${props.labelClass ?? ""}`}>{props.label}</Text>
         <Show when={required()}>
-          <Text class="text-red-400 font-bold" hidden>*</Text>
+          <Text class="text-danger font-bold" hidden>*</Text>
         </Show>
       </View>
 
@@ -223,10 +223,10 @@ function FieldShell(props: ShellProps): UiChild {
           class={`flex-row items-center gap-2 w-full min-h-10 ${INPUT_SURFACE} ${props.inputClass ?? ""}`}
         >
           <Show when={props.leadingIcon}>
-            <Icon name={props.leadingIcon!} class="size-4 text-zinc-400 shrink-0" />
+            <Icon name={props.leadingIcon!} class="size-4 text-fg-subtle shrink-0" />
           </Show>
           <Show when={props.prefix}>
-            <Text class="text-sm text-zinc-400 whitespace-nowrap shrink-0">{props.prefix}</Text>
+            <Text class="text-sm text-fg-subtle whitespace-nowrap shrink-0">{props.prefix}</Text>
           </Show>
           <Input
             value={currentValue()}
@@ -243,10 +243,10 @@ function FieldShell(props: ShellProps): UiChild {
             required={required()}
             onChange={handleInputChange}
             onKey={handleInputKey}
-            class="flex-1 min-w-0 bg-transparent border-0 p-0 min-h-0 text-sm text-zinc-100 focus-visible:outline-0"
+            class="flex-1 min-w-0 bg-transparent border-0 p-0 min-h-0 text-sm text-fg focus-visible:outline-0"
           />
           <Show when={props.suffix}>
-            <Text class="text-sm text-zinc-400 whitespace-nowrap shrink-0">{props.suffix}</Text>
+            <Text class="text-sm text-fg-subtle whitespace-nowrap shrink-0">{props.suffix}</Text>
           </Show>
           <Show when={canClear()}>
             <Button
@@ -272,7 +272,7 @@ function FieldShell(props: ShellProps): UiChild {
             </Button>
           </Show>
           <Show when={props.trailingIcon}>
-            <Icon name={props.trailingIcon!} class="size-4 text-zinc-400 shrink-0" />
+            <Icon name={props.trailingIcon!} class="size-4 text-fg-subtle shrink-0" />
           </Show>
         </View>
       </Show>
@@ -283,18 +283,18 @@ function FieldShell(props: ShellProps): UiChild {
             when={hasError()}
             fallback={
               <Show when={hasDescription()}>
-                <Text class={`flex-1 min-w-0 text-xs text-zinc-400 ${props.hintClass ?? ""}`}>{props.description}</Text>
+                <Text class={`flex-1 min-w-0 text-xs text-fg-subtle ${props.hintClass ?? ""}`}>{props.description}</Text>
               </Show>
             }
           >
-            <Text role="alert" class={`flex-1 min-w-0 text-xs text-red-400 ${props.errorClass ?? ""}`}>
+            <Text role="alert" class={`flex-1 min-w-0 text-xs text-danger ${props.errorClass ?? ""}`}>
               {props.error}
             </Text>
           </Show>
           <Show when={props.maxLength}>
             <Text
               data-over={currentValue().length >= (props.maxLength ?? 0) || undefined}
-              class="flex-none text-xs font-mono tabular-nums text-zinc-400 data-over:text-red-400"
+              class="flex-none text-xs font-mono tabular-nums text-fg-subtle data-over:text-danger"
             >
               {`${formatNumber(currentValue().length)} / ${formatNumber(props.maxLength ?? 0)}`}
             </Text>

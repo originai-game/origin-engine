@@ -177,7 +177,7 @@ export function ContextMenu(props: ContextMenuProps): UiChild {
                   }
                 }}
                 style={clampedPos()}
-                class={`absolute z-50 min-w-44 flex-col p-1 rounded-md backdrop-blur-md backdrop-saturate-150 bg-zinc-950/95 border border-white/15 surface-rim shadow-overlay text-zinc-100 pointer-events-auto transition duration-100 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95 ${props.menuClass ?? ""}`}
+                class={`absolute z-50 min-w-44 flex-col p-1 rounded-control backdrop-blur-md backdrop-saturate-150 bg-layer-1/95 border border-tint/15 surface-rim shadow-overlay text-fg pointer-events-auto transition duration-100 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95 ${props.menuClass ?? ""}`}
               >
                 {renderMenu()}
               </View>
@@ -212,8 +212,8 @@ export function ContextMenuItem(props: ContextMenuItemProps): UiChild {
         props.onSelect?.(e);
         ctx?.close();
       }}
-      class={`flex-row items-center gap-2 px-2.5 py-1.5 rounded text-sm hover:bg-white/10 focus-visible:bg-white/12 focus-visible:outline-0 disabled:opacity-35 transition duration-75 ${
-        props.danger ? "text-red-300 hover:bg-red-500/20" : "text-zinc-100"
+      class={`flex-row items-center gap-2 px-2.5 py-1.5 rounded text-sm hover:bg-tint/10 focus-visible:bg-tint/12 focus-visible:outline-0 disabled:opacity-35 transition duration-75 ${
+        props.danger ? "text-danger-soft hover:bg-danger-strong/20" : "text-fg"
       } ${ctx?.itemClass() ?? ""} ${props.class ?? ""}`}
     >
       <Show when={props.icon}>
@@ -221,7 +221,7 @@ export function ContextMenuItem(props: ContextMenuItemProps): UiChild {
       </Show>
       {renderChildren()}
       <Show when={props.shortcut}>
-        <Text class="ms-auto ps-3 text-xs font-mono text-zinc-400 whitespace-nowrap">{props.shortcut}</Text>
+        <Text class="ms-auto ps-3 text-xs font-mono text-fg-subtle whitespace-nowrap">{props.shortcut}</Text>
       </Show>
     </View>
   );
@@ -229,13 +229,13 @@ export function ContextMenuItem(props: ContextMenuItemProps): UiChild {
 
 /** Horizontal separator between groups in a `ContextMenu`. */
 export function ContextMenuSeparator(props: ContextMenuSeparatorProps): UiChild {
-  return <View role="separator" class={`my-1 h-px bg-white/10 ${props.class ?? ""}`} />;
+  return <View role="separator" class={`my-1 h-px bg-tint/10 ${props.class ?? ""}`} />;
 }
 
 /** Non-interactive section heading inside a `ContextMenu`. */
 export function ContextMenuLabel(props: ContextMenuLabelProps): UiChild {
   return (
-    <Text class={`px-2.5 py-1 text-xs font-semibold uppercase tracking-wider text-zinc-400 ${props.class ?? ""}`}>
+    <Text class={`px-2.5 py-1 text-xs font-semibold uppercase tracking-wider text-fg-subtle ${props.class ?? ""}`}>
       {props.children}
     </Text>
   );

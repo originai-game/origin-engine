@@ -456,12 +456,8 @@ impl Tree {
             shadow = [0.0, 0.0, 0.0, 1.0];
         }
         shadow[3] = (shadow[3] * 0.60).clamp(0.38, 0.72);
-        let primary = resolve
-            .resolve("text-fg bg-focus border-rim", "", 0, "")
-            .skin;
-        let secondary = resolve
-            .resolve("bg-accent border-rim-strong", "", 0, "")
-            .skin;
+        let primary = resolve.resolve("text-fg bg-focus", "", 0, "").skin;
+        let secondary = resolve.resolve("bg-accent", "", 0, "").skin;
         let ink = if primary.ink[3] > 0.0 {
             primary.ink
         } else {
@@ -477,18 +473,11 @@ impl Tree {
         } else {
             focus
         };
-        let rim = if secondary.border_color[3] > 0.0 {
-            secondary.border_color
-        } else if primary.border_color[3] > 0.0 {
-            primary.border_color
-        } else {
-            ink
-        };
         self.cursor_theme = super::vcursor::Theme {
             shadow,
             focus,
             accent,
-            rim,
+            rim: ink,
             ink,
         };
         let mut root = resolve.resolve("text-fg text-body font-body", "", 0, "");
@@ -615,11 +604,11 @@ impl Tree {
 
     /// Whether op element `e` is a control a finger presses: it answers a
     /// press, or it is an action's touch button (`touchButton`).
-    /// An `Input`'s class: clean dark-stage field defaults followed by the game's
-    /// own classes so author utilities always win.
+    /// An `Input`'s class: the field's defaults in the theme's roles, then the
+    /// game's own classes, so author utilities always win.
     pub(in crate::tree) fn field_class(&mut self, e: u32) {
-        const INPUT_BASE: &str = "min-h-control px-3.5 py-2 rounded-lg bg-zinc-950/75 border border-white/12 text-zinc-100 text-base placeholder:text-zinc-500 focus:border-white/55 aria-invalid:border-rose-400/70 disabled:opacity-45";
-        const AREA_BASE: &str = "min-h-24 px-3.5 py-2 rounded-lg bg-zinc-950/75 border border-white/12 text-zinc-100 text-base placeholder:text-zinc-500 focus:border-white/55 aria-invalid:border-rose-400/70 disabled:opacity-45";
+        const INPUT_BASE: &str = "min-h-control px-3.5 py-2 rounded-field bg-layer-1/75 border border-tint/12 text-fg text-base focus:border-tint/55 aria-invalid:border-danger/70 disabled:opacity-45";
+        const AREA_BASE: &str = "min-h-24 px-3.5 py-2 rounded-field bg-layer-1/75 border border-tint/12 text-fg text-base focus:border-tint/55 aria-invalid:border-danger/70 disabled:opacity-45";
         let p = &self.input.per[e as usize];
         let base = if p.multiline { AREA_BASE } else { INPUT_BASE };
         let class = if p.own_class.is_empty() {

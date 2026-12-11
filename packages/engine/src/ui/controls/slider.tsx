@@ -178,18 +178,18 @@ export function Slider(props: SliderProps): UiChild {
       onAgent={onAgent}
       label={props.label}
       valueText={formatted()}
-      class={`group/slider flex items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-white/75 disabled:opacity-40 ${
+      class={`group/slider flex items-center justify-center rounded-control focus-visible:outline-2 focus-visible:outline-focus/75 disabled:opacity-40 ${
         vertical() ? "py-2.5 min-w-10 h-full" : "px-2.5 min-h-10"
       } ${growClass}`}
     >
       <View
         disabled={disabled() || undefined}
-        class={`relative rounded-full bg-black/60 border border-white/10 shadow-sunk ${
+        class={`relative rounded-full bg-shade/60 border border-tint/10 shadow-sunk ${
           vertical() ? "h-full w-2" : "w-full h-2"
         } ${props.trackClass ?? ""}`}
       >
         <View
-          class={`absolute rounded-full bg-zinc-100 surface-rim ${
+          class={`absolute rounded-full bg-accent surface-rim ${
             vertical() ? "inset-x-0" : "inset-y-0"
           } ${props.fillClass ?? ""}`}
           style={rangeStyle()}
@@ -199,7 +199,7 @@ export function Slider(props: SliderProps): UiChild {
             <View
               hidden
               data-passed={f() <= range.share() || undefined}
-              class={`absolute bg-black/50 pointer-events-none ${
+              class={`absolute bg-shade/50 pointer-events-none ${
                 vertical() ? "inset-x-0 h-px" : "inset-y-0 w-px"
               }`}
               style={vertical() ? { bottom: `${f() * 100}%` } : { start: `${f() * 100}%` }}
@@ -208,7 +208,7 @@ export function Slider(props: SliderProps): UiChild {
         </For>
         <Show when={centerFraction() !== null}>
           <View
-            class={`absolute pointer-events-none bg-white/50 ${
+            class={`absolute pointer-events-none bg-tint/50 ${
               vertical()
                 ? "inset-x-0 h-0.5 translate-y-1/2"
                 : "inset-y-0 w-0.5 -translate-x-1/2 rtl:translate-x-1/2"
@@ -222,7 +222,7 @@ export function Slider(props: SliderProps): UiChild {
         </Show>
         <View
           disabled={disabled() || undefined}
-          class={`absolute size-4 rounded-full bg-zinc-100 border border-white/70 surface-rim shadow-raise group-hover/slider:scale-110 group-focus-visible/slider:scale-110 transition duration-100 ${
+          class={`absolute size-4 rounded-full bg-accent border border-tint/70 surface-rim shadow-raise group-hover/slider:scale-110 group-focus-visible/slider:scale-110 transition duration-100 ${
             vertical()
               ? "left-1/2 -translate-x-1/2 translate-y-1/2"
               : "top-1/2 -translate-y-1/2 -translate-x-1/2 rtl:translate-x-1/2"
@@ -230,7 +230,7 @@ export function Slider(props: SliderProps): UiChild {
           style={thumbStyle()}
         >
           <Show when={readout() === "bubble"}>
-            <View class="absolute bottom-full start-1/2 -translate-x-1/2 rtl:translate-x-1/2 mb-2 px-2 py-0.5 rounded bg-zinc-950/92 border border-white/15 surface-rim text-xs font-mono text-zinc-100 shadow-plate pointer-events-none hidden group-data-dragging/slider:flex group-focus-visible/slider:flex">
+            <View class="absolute bottom-full start-1/2 -translate-x-1/2 rtl:translate-x-1/2 mb-2 px-2 py-0.5 rounded bg-layer-1/92 border border-tint/15 surface-rim text-xs font-mono text-fg shadow-plate pointer-events-none hidden group-data-dragging/slider:flex group-focus-visible/slider:flex">
               <Text class={`whitespace-nowrap ${props.valueClass ?? ""}`}>{formatted()}</Text>
             </View>
           </Show>
@@ -244,14 +244,14 @@ export function Slider(props: SliderProps): UiChild {
       class={`${vertical() ? "flex-col items-center gap-2 h-full" : "flex-col gap-1"} ${props.class ?? (vertical() ? "h-40" : "w-full")}`}
     >
       <Show when={props.showLabel && props.label}>
-        <Text class={`text-sm font-medium text-zinc-200 ${props.labelClass ?? ""}`}>{props.label}</Text>
+        <Text class={`text-sm font-medium text-fg-soft ${props.labelClass ?? ""}`}>{props.label}</Text>
       </Show>
       <View class={`${vertical() ? "flex-col items-center gap-2 grow min-h-0" : "flex-row items-center gap-3 w-full"}`}>
         {sliderTrack("grow min-w-0 min-h-0")}
         <Show when={readout() === "inline"}>
           <Text
             hidden
-            class={`min-w-12 text-end text-sm font-mono tabular-nums text-zinc-200 ${props.valueClass ?? ""}`}
+            class={`min-w-12 text-end text-sm font-mono tabular-nums text-fg-soft ${props.valueClass ?? ""}`}
           >
             {formatted()}
           </Text>

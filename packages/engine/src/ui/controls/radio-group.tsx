@@ -117,7 +117,7 @@ export function RadioGroup(props: RadioGroupProps): UiChild {
   const groupBase = () => {
     const dir = orientation() === "horizontal" ? "flex-row items-center" : "flex-col items-stretch";
     if (variant() === "segmented") {
-      return `${dir} gap-1 p-0.5 rounded-md bg-black/45 border border-white/15`;
+      return `${dir} gap-1 p-0.5 rounded-control bg-shade/45 border border-tint/15`;
     }
     if (variant() === "cards") {
       return `${dir} gap-2`;
@@ -160,12 +160,12 @@ export function RadioItem(props: RadioItemProps): UiChild {
 
   const baseClass = () => {
     if (variant() === "segmented") {
-      return "flex-none flex-row items-center justify-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium text-zinc-300 hover:text-zinc-100 hover:bg-white/10 checked:bg-zinc-100 checked:text-zinc-950 checked:font-semibold disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-white/75 transition duration-100";
+      return "flex-none flex-row items-center justify-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium text-fg-muted hover:text-fg hover:bg-tint/10 checked:bg-accent checked:text-accent-fg checked:font-semibold disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100";
     }
     if (variant() === "cards") {
-      return "flex-row items-center gap-3 px-3.5 py-2.5 rounded-md bg-zinc-900/75 border border-white/15 hover:border-white/30 checked:bg-white/12 checked:border-white/55 checked:surface-rim text-sm text-zinc-100 disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-white/75 transition duration-100";
+      return "flex-row items-center gap-3 px-3.5 py-2.5 rounded-control bg-layer-2/75 border border-tint/15 hover:border-tint/30 checked:bg-tint/12 checked:border-tint/55 checked:surface-rim text-sm text-fg disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100";
     }
-    return "flex-row items-center gap-2.5 min-h-9 px-2.5 py-1.5 rounded-md text-sm font-medium text-zinc-200 hover:bg-white/5 checked:text-zinc-50 disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-white/75 transition duration-100";
+    return "flex-row items-center gap-2.5 min-h-9 px-2.5 py-1.5 rounded-control text-sm font-medium text-fg-soft hover:bg-tint/5 checked:text-fg-strong disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100";
   };
 
   const renderChildren = () => {
@@ -203,10 +203,10 @@ export function RadioItem(props: RadioItemProps): UiChild {
         <View
           checked={isSelected()}
           hidden
-          class={`flex items-center justify-center size-4 shrink-0 rounded-full bg-black/60 border border-white/30 checked:border-white/85 transition duration-100 ${ctx?.indicatorClass() ?? ""}`}
+          class={`flex items-center justify-center size-4 shrink-0 rounded-full bg-shade/60 border border-tint/30 checked:border-tint/85 transition duration-100 ${ctx?.indicatorClass() ?? ""}`}
         >
           <Show when={isSelected()}>
-            <View class="size-2 rounded-full bg-zinc-100 transition duration-100 starting:scale-50" />
+            <View class="size-2 rounded-full bg-accent transition duration-100 starting:scale-50" />
           </Show>
         </View>
       </Show>

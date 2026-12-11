@@ -192,7 +192,7 @@ export function Tabs(props: TabsProps): UiChild {
         onAction={tabActions()}
         class={`${
           orientation() === "vertical" ? "flex-col items-stretch gap-1" : "flex-row flex-nowrap items-stretch gap-1"
-        } ${variant() === "underline" ? "border-b border-white/10" : ""} min-w-0 shrink ${extraClass ?? ""}`}
+        } ${variant() === "underline" ? "border-b border-tint/10" : ""} min-w-0 shrink ${extraClass ?? ""}`}
       >
         {props.children}
       </View>
@@ -296,29 +296,29 @@ export function Tab(props: TabProps): UiChild {
         if (!props.disabled) ctx?.select(props.value, { reason: "item-press", source: "input", event: e });
         props.onPress?.(e);
       }}
-      class={`flex-none whitespace-nowrap relative group/tab flex-row items-center gap-2 px-3.5 py-2 text-sm font-medium tracking-wide transition duration-100 disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-white/75 ${
+      class={`flex-none whitespace-nowrap relative group/tab flex-row items-center gap-2 px-3.5 py-2 text-sm font-medium tracking-wide transition duration-100 disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-focus/75 ${
         variant() === "pills"
-          ? "rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-white/5 selected:bg-white/15 selected:text-zinc-50 selected:border selected:border-white/25 selected:surface-rim"
+          ? "rounded-full text-fg-subtle hover:text-fg hover:bg-tint/5 selected:bg-tint/15 selected:text-fg-strong selected:border selected:border-tint/25 selected:surface-rim"
           : variant() === "bar"
-            ? "rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-white/5 selected:bg-white/12 selected:text-zinc-50 selected:surface-rim"
-            : "text-zinc-400 hover:text-zinc-100 selected:text-zinc-50"
+            ? "rounded-control text-fg-subtle hover:text-fg hover:bg-tint/5 selected:bg-tint/12 selected:text-fg-strong selected:surface-rim"
+            : "text-fg-subtle hover:text-fg selected:text-fg-strong"
       } ${ctx?.tabClass() ?? ""} ${props.class ?? ""}`}
     >
       <Show when={variant() !== "pills" && isSelected()}>
         <View
           class={`${
             orientation() === "vertical"
-              ? "absolute inset-y-1 start-0 w-0.5 rounded-full bg-white/90 pointer-events-none glide-tabs transition-layout duration-150 ease-out"
-              : "absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-white/90 pointer-events-none glide-tabs transition-layout duration-150 ease-out"
+              ? "absolute inset-y-1 start-0 w-0.5 rounded-full bg-accent/90 pointer-events-none glide-tabs transition-layout duration-150 ease-out"
+              : "absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent/90 pointer-events-none glide-tabs transition-layout duration-150 ease-out"
           } ${props.markClass ?? ""}`}
         />
       </Show>
       <View class="relative flex-row items-center gap-2">{renderChildren()}</View>
       <Show when={props.badge !== undefined && props.badge !== ""}>
-        <Text class="text-xs font-mono text-trim text-zinc-400">{String(props.badge)}</Text>
+        <Text class="text-xs font-mono text-trim text-fg-subtle">{String(props.badge)}</Text>
       </Show>
       <Show when={props.dot}>
-        <View class="size-1.5 rounded-full bg-white/85" />
+        <View class="size-1.5 rounded-full bg-accent/85" />
       </Show>
     </View>
   );

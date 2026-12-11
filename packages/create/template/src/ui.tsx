@@ -136,8 +136,8 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
             </Show>
           ))}
           <Show when={open("title")}>
-            <View class={`${layer("title")} flex-col justify-center items-start px-14 gap-8 bg-linear-to-r from-black/75 via-black/40 to-transparent`} modal focusGroup="stop" focusMemory>
-              <Text role="heading" level={1} class="font-display text-5xl font-bold tracking-wider text-zinc-50">{gameConfig.name}</Text>
+            <View class={`${layer("title")} flex-col justify-center items-start px-14 gap-8 bg-linear-to-r from-shade/75 via-shade/40 to-transparent`} modal focusGroup="stop" focusMemory>
+              <Text role="heading" level={1} class="font-display text-5xl font-bold tracking-wider text-fg-strong">{gameConfig.name}</Text>
               <MenuList label={gameConfig.name} wrap>
                 <MenuEntry id="start" label={t("game.start")} autofocus onPress={() => sendCommand(world, "start")} />
                 <MenuEntry id="settings" label={t("game.settings")} onPress={() => showScreen(world, "settings")} />
@@ -145,8 +145,8 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
             </View>
           </Show>
           <Show when={open("paused")}>
-            <View class={`${layer("paused")} flex-col justify-center items-start px-14 gap-8 backdrop-blur-md bg-black/60`} modal focusGroup="stop" focusMemory onAction={{ back: resume, start: resume }}>
-              <Text role="heading" level={1} class="font-display text-4xl font-bold tracking-wider text-zinc-50">{t("game.paused")}</Text>
+            <View class={`${layer("paused")} flex-col justify-center items-start px-14 gap-8 backdrop-blur-md bg-shade/60`} modal focusGroup="stop" focusMemory onAction={{ back: resume, start: resume }}>
+              <Text role="heading" level={1} class="font-display text-4xl font-bold tracking-wider text-fg-strong">{t("game.paused")}</Text>
               <MenuList wrap label={t("game.paused")}>
                 <MenuEntry id="resume" label={t("game.resume")} size="md" autofocus onPress={resume} />
                 <MenuEntry id="settings" label={t("game.settings")} size="md" onPress={() => showScreen(world, "settings")} />
@@ -155,19 +155,19 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
             </View>
           </Show>
           <Show when={open("settings")}>
-            <View class={`${layer("settings")} flex-col items-center justify-center p-8 backdrop-blur-md bg-black/65`} modal focusGroup="stop" focusMemory onAction={{ back: () => sendCommand(world, "back") }}>
-              <View class="w-full max-w-[520px] flex-col gap-5 p-6 rounded-lg backdrop-blur-md bg-zinc-950/90 border border-white/15 shadow-overlay">
-                <Text role="heading" level={1} class="font-display text-2xl font-semibold text-zinc-50">{t("game.settings")}</Text>
+            <View class={`${layer("settings")} flex-col items-center justify-center p-8 backdrop-blur-md bg-shade/65`} modal focusGroup="stop" focusMemory onAction={{ back: () => sendCommand(world, "back") }}>
+              <View class="w-full max-w-[520px] flex-col gap-5 p-6 rounded-panel backdrop-blur-md bg-layer-1/90 border border-tint/15 shadow-overlay">
+                <Text role="heading" level={1} class="font-display text-2xl font-semibold text-fg-strong">{t("game.settings")}</Text>
                 <View class="flex-col gap-3">
                   {(["volume", "music", "effects"] as const).map((id) => (
                     <View class="flex-col gap-1">
-                      <Text class="text-sm text-zinc-300">{t(`game.${id}`)}</Text>
+                      <Text class="text-sm text-fg-muted">{t(`game.${id}`)}</Text>
                       <Slider value={settings()[id]} min={0} max={1} step={0.05} label={t(`game.${id}`)} formatValue={(v) => `${Math.round(v * 100)}%`} onValueChange={(v) => applySettings(world, { ...settings(), [id]: v })} />
                     </View>
                   ))}
                   <Switch checked={settings().reducedMotion} onCheckedChange={(v) => applySettings(world, { ...settings(), reducedMotion: v })}>{t("game.reducedMotion")}</Switch>
                   <View class="flex-row items-center justify-between gap-4">
-                    <Text class="text-sm text-zinc-300">{t("game.language")}</Text>
+                    <Text class="text-sm text-fg-muted">{t("game.language")}</Text>
                     <Select
                       class="w-48"
                       value={settings().language}
@@ -176,7 +176,7 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
                     />
                   </View>
                 </View>
-                <View class="flex-row items-center justify-between pt-2 border-t border-white/10">
+                <View class="flex-row items-center justify-between pt-2 border-t border-tint/10">
                   <Button variant="ghost-muted" onPress={() => applySettings(world, defaultSettings())}>{t("game.defaults")}</Button>
                   <Button variant="primary" onPress={() => sendCommand(world, "back")}>{t("game.back")}</Button>
                 </View>

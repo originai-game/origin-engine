@@ -54,19 +54,19 @@ export interface RichTextProps {
 
 const TONE: Record<RichTone, string> = {
   fg: "",
-  muted: "text-zinc-400",
-  accent: "text-amber-300",
-  success: "text-emerald-400",
-  warn: "text-amber-400",
-  danger: "text-red-400",
-  info: "text-sky-400",
-  gold: "text-amber-300",
-  common: "text-zinc-300",
-  uncommon: "text-emerald-400",
-  rare: "text-sky-400",
-  epic: "text-purple-400",
-  legendary: "text-amber-400",
-  mythic: "text-rose-400",
+  muted: "text-fg-subtle",
+  accent: "text-accent-ink",
+  success: "text-success",
+  warn: "text-warn",
+  danger: "text-danger",
+  info: "text-info",
+  gold: "text-gold",
+  common: "text-common",
+  uncommon: "text-uncommon",
+  rare: "text-rare",
+  epic: "text-epic",
+  legendary: "text-legendary",
+  mythic: "text-mythic",
 };
 
 const NO_SPACE_BEFORE = /^[\s.,;:!?)\]\}”’'…%°。，、；：！？）】》]/;
@@ -230,7 +230,7 @@ export function RichText(props: RichTextProps) {
       tabIndex={0}
       label={span().keyword}
       description={span().gloss}
-      class="flex-row items-center gap-0.5 px-0.5 border-b border-current/45 hover:border-current focus-visible:outline-2 focus-visible:outline-white/70"
+      class="flex-row items-center gap-0.5 px-0.5 border-b border-current/45 hover:border-current focus-visible:outline-2 focus-visible:outline-focus/70"
       onFocus={(e) => props.onKeyword?.(e, span().keyword ?? "")}
       onPress={(e) => props.onKeyword?.(e, span().keyword ?? "")}
     >
@@ -289,8 +289,8 @@ export function RichText(props: RichTextProps) {
                     interactive
                     content={() => (
                       <View class="flex-col gap-0.5 max-w-[240px]">
-                        <Text class="font-bold text-zinc-100">{s().keyword}</Text>
-                        <Text class="text-zinc-300">{s().gloss}</Text>
+                        <Text class="font-bold text-fg">{s().keyword}</Text>
+                        <Text class="text-fg-muted">{s().gloss}</Text>
                       </View>
                     )}
                   >

@@ -9,8 +9,8 @@ use super::*;
 
 const VBAR_CLASS: &str = "absolute z-10 top-1 bottom-1 end-0.5 w-2.5 flex-col items-center pointer-coarse:w-1.5 group-data-overflow-x/scroll:bottom-3.5";
 const HBAR_CLASS: &str = "absolute z-10 start-1 end-1 bottom-0.5 h-2.5 flex-row items-center pointer-coarse:h-1.5 group-data-overflow-y/scroll:end-3.5";
-const VTHUMB_CLASS: &str = "w-1 rounded-full bg-white/25 transition duration-instant hover:scale-x-150 hover:bg-white/45 active:scale-x-150 active:bg-white/60";
-const HTHUMB_CLASS: &str = "h-1 rounded-full bg-white/25 transition duration-instant hover:scale-y-150 hover:bg-white/45 active:scale-y-150 active:bg-white/60";
+const VTHUMB_CLASS: &str = "w-1 rounded-full bg-tint/25 transition duration-instant hover:scale-x-150 hover:bg-tint/45 active:scale-x-150 active:bg-tint/60";
+const HTHUMB_CLASS: &str = "h-1 rounded-full bg-tint/25 transition duration-instant hover:scale-y-150 hover:bg-tint/45 active:scale-y-150 active:bg-tint/60";
 const VIEWPORT_BASE_CLASS: &str = "flex-auto min-w-0 min-h-0";
 const DOCUMENT_BASE_CLASS: &str = "flex-col flex-none w-full min-h-full";
 

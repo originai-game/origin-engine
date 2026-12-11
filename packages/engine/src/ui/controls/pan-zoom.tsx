@@ -109,7 +109,7 @@ export function PanZoom(props: PanZoomProps): UiChild {
         else if (e.key === "zoomOut") vp.zoomBy(0.8, undefined, undefined, { reason: "step", source: "agent", event: e });
       }}
       label={props.label}
-      class={`relative overflow-hidden select-none focus-visible:outline-2 focus-visible:outline-white/75 ${props.class ?? "w-full h-full"}`}
+      class={`relative overflow-hidden select-none focus-visible:outline-2 focus-visible:outline-focus/75 ${props.class ?? "w-full h-full"}`}
     >
       <View
         {...vp.contentProps()}

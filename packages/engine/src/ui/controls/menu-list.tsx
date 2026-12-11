@@ -111,31 +111,31 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
         props.onPointerMove?.(e);
       }}
       onPress={props.disabled ? undefined : props.onPress}
-      class={`group/entry relative flex-row items-center gap-3 min-h-11 px-4 py-2 rounded-md font-medium text-zinc-200 hover:text-zinc-50 data-current:text-zinc-50 disabled:opacity-35 transition duration-100 ${ctx?.itemClass() ?? ""} ${props.class ?? ""}`}
+      class={`group/entry relative flex-row items-center gap-3 min-h-11 px-4 py-2 rounded-control font-medium text-fg-soft hover:text-fg-strong data-current:text-fg-strong disabled:opacity-35 transition duration-100 ${ctx?.itemClass() ?? ""} ${props.class ?? ""}`}
     >
       <Show when={isLit()}>
         <View
-          class={`absolute inset-0 rounded-md pointer-events-none glide-menu transition-layout duration-150 ease-out surface-rim ${
-            props.danger ? "bg-red-500/20 border border-red-400/35" : "bg-white/10 border border-white/20"
+          class={`absolute inset-0 rounded-control pointer-events-none glide-menu transition-layout duration-150 ease-out surface-rim ${
+            props.danger ? "bg-danger-strong/20 border border-danger/35" : "bg-tint/10 border border-tint/20"
           }`}
         />
         <View
           class={`absolute start-0 inset-y-2 w-0.5 rounded-full pointer-events-none glide-menu-bar transition-layout duration-150 ease-out ${
-            props.danger ? "bg-red-400" : "bg-white/90"
+            props.danger ? "bg-danger" : "bg-accent/90"
           }`}
         />
       </Show>
       <View class="relative flex-1 min-w-0 flex-col">
-        <Text class={`tracking-wide text-trim ${props.size === "md" ? "text-base" : "text-lg"} ${props.danger ? "text-red-300" : ""}`}>
+        <Text class={`tracking-wide text-trim ${props.size === "md" ? "text-base" : "text-lg"} ${props.danger ? "text-danger-soft" : ""}`}>
           {props.label}
         </Text>
         <Show when={props.line}>
-          <Text class="text-xs text-zinc-400 truncate">{props.line}</Text>
+          <Text class="text-xs text-fg-subtle truncate">{props.line}</Text>
         </Show>
       </View>
       <Show when={!props.minor}>
         <Icon
-          class="relative size-4 text-zinc-400 group-data-current/entry:text-zinc-50 transition duration-100"
+          class="relative size-4 text-fg-subtle group-data-current/entry:text-fg-strong transition duration-100"
           name="chevronRight"
         />
       </Show>

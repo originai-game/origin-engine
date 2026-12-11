@@ -1,18 +1,22 @@
-/* Colour: perceptual OKLCH palette with a single neutral elevation ladder
-   (`bg` -> `bg-subtle` -> `layer-1`..`layer-4` + `hover`/`pressed`),
-   frosted glass materials, tonal ramps, award metals, game roles, and
-   colour-vision-safe team palettes. Runtime seed overrides and theme variants
-   (`tonal | vibrant | fidelity` + `neutralChroma`) are computed by the Rust
-   OKLCH palette engine in `crates/og-ui/src/theme/color.rs`. */
+/* Colour: the roles the built-in controls and a game's classes draw with
+   (grounds `layer-1`..`layer-4`, the `tint` and `shade` overlays are mixed
+   from, the `fg` inks, the accent, the status ramps), then materials,
+   metals, game roles and team palettes. A game's theme (`UiDesc.theme`)
+   gives its own value for any name. */
 :root {
-  /* Ivory is text, steel is structure, gold is what the player acts on or
-     has chosen. Warm ink grounds, never navy. */
+  /* The roles the built-in controls draw with: a neutral dark stage. A
+     game's theme (`UiDesc.theme`) gives its own values for any of them. */
   --color-bg: #0b0b0e;
   --color-bg-subtle: #101014;
-  --color-layer-1: #17171c;
-  --color-layer-2: #1d1d23;
-  --color-layer-3: #25252d;
-  --color-layer-4: #2e2e38;
+  --color-layer-1: #09090b;
+  --color-layer-2: #18181b;
+  --color-layer-3: #27272a;
+  --color-layer-4: #3f3f46;
+  /* What hovers, hairlines and rims are mixed from over a surface, and what
+     wells, tracks and scrims are mixed from: `bg-tint/10`, `border-tint/15`,
+     `bg-shade/60`. A light theme swaps them. */
+  --color-tint: #ffffff;
+  --color-shade: #000000;
   --color-hover: rgb(255 255 255 / 0.07);
   --color-pressed: rgb(0 0 0 / 0.26);
   --color-fill: rgb(170 168 160 / 0.15);
@@ -24,44 +28,59 @@
   --color-border-muted: #2a2a32;
   --color-border-strong: #5a5a68;
   --color-well-rim: #7c7c8a;
-  --color-fg: #f4efe3;
-  --color-fg-muted: #c4bdae;
-  --color-fg-subtle: #a8a294;
+  --color-fg: #f4f4f5;
+  --color-fg-muted: #d4d4d8;
+  --color-fg-subtle: #9f9fa9;
+  /* The inks a step above and below the body ink: what a hovered or chosen
+     label rises to, and a secondary label. */
+  --color-fg-strong: #fafafa;
+  --color-fg-soft: #e4e4e7;
   --color-fg-inverse: #121014;
-  /* The one accent: gold */
-  --color-accent: #f2c24f;
+  /* The accent: what the player acts on or has chosen (a primary button,
+     a bar's fill, a switch that is on), its ink, and it as an ink on a
+     surface. */
+  --color-accent: #f4f4f5;
   --color-accent-hi: #ffe08a;
   --color-accent-lo: #e09a1f;
-  --color-accent-hover: #f9d984;
-  --color-accent-active: #d9a53c;
+  --color-accent-hover: #ffffff;
+  --color-accent-active: #e4e4e7;
   --color-accent-soft: rgb(242 194 79 / 0.12);
   --color-accent-surface: rgb(242 194 79 / 0.17);
   --color-accent-border: rgb(242 194 79 / 0.45);
-  --color-accent-fg: #231402;
-  --color-accent-ink: #f7d27a;
-  --color-focus: #ffe9ad;
+  --color-accent-fg: #09090b;
+  --color-accent-ink: #ffd230;
+  --color-focus: #ffffff;
   --color-shadow: #050507;
   /* Status tonal ramps */
-  --color-danger: #ff9aa3;
+  --color-danger: #ff6467;
+  --color-danger-soft: #ffa2a2;
+  --color-danger-strong: #fb2c36;
+  --color-danger-fill: #e7000b;
+  --color-danger-fill-active: #c10007;
   --color-danger-hi: #d3344a;
   --color-danger-lo: #b01f35;
   --color-danger-fill-fg: #ffffff;
   --color-danger-surface: rgb(211 52 74 / 0.20);
   --color-danger-border: rgb(255 120 134 / 0.44);
   --color-danger-fg: #1c0306;
-  --color-success: #4ade80;
+  --color-success: #00d492;
   --color-success-hi: #22c55e;
   --color-success-lo: #1ca64e;
   --color-success-surface: rgb(34 197 94 / 0.18);
   --color-success-border: rgb(74 222 128 / 0.40);
   --color-success-fg: #031f0c;
-  --color-warn: #ffb340;
+  --color-warn: #ffb900;
+  --color-warn-soft: #ffd230;
+  --color-warn-strong: #fe9a00;
+  --color-warn-fill: #e17100;
+  --color-warn-fill-active: #bb4d00;
+  --color-warn-fill-fg: #09090b;
   --color-warn-hi: #f59e0b;
   --color-warn-lo: #c26d06;
   --color-warn-surface: rgb(245 158 11 / 0.18);
   --color-warn-border: rgb(255 179 64 / 0.42);
   --color-warn-fg: #1c0f00;
-  --color-info: #5cc8ff;
+  --color-info: #00bcff;
   --color-info-hi: #38bdf8;
   --color-info-lo: #199de0;
   --color-info-surface: rgb(56 189 248 / 0.18);
@@ -93,7 +112,7 @@
   --color-mana-hi: #4b8ff2;
   --color-mana-lo: #124494;
   --color-xp: #b77bf2;
-  --color-gold: #f0c45e;
+  --color-gold: #ffd230;
   --color-gold-fg: #1d1302;
   --color-gold-hi: #fbe3a6;
   --color-gold-fill: #f5b82e;
@@ -222,11 +241,11 @@
   --color-uncommon-fg: var(--color-success-fg);
   --color-rare: var(--color-info);
   --color-rare-fg: var(--color-info-fg);
-  --color-epic: var(--color-xp);
+  --color-epic: #c27aff;
   --color-epic-fg: #1a0529;
   --color-legendary: var(--color-warn);
   --color-legendary-fg: var(--color-warn-fg);
-  --color-mythic: var(--color-danger);
+  --color-mythic: #ff637e;
   --color-mythic-fg: var(--color-danger-fg);
   /* Stage inks: the status, rarity and team inks as the dark tone solves
      them, for type over the scene whatever the palette's tone. */
@@ -262,8 +281,8 @@
    control grounds step up to stronger contrast, and borders rise to the
    well rim. Only lightness and alpha move; hue and chroma stay the scheme's. */
 :root[data-contrast=more] {
-  --color-fg-muted: #f4efe3;
-  --color-fg-subtle: #dcd6c7;
+  --color-fg-muted: #f4f4f5;
+  --color-fg-subtle: #e4e4e7;
   --color-stage-muted: #f6f1e6;
   --color-fill: rgb(170 168 160 / 0.34);
   --color-fill-strong: #5a5a68;

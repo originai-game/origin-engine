@@ -114,12 +114,12 @@ export function Switch(props: SwitchProps): UiChild {
         props.onPress?.(e);
         toggle({ reason: "press", source: "input", event: e });
       }}
-      class={`flex-none group/switch flex-row items-center justify-between gap-6 min-h-10 py-1.5 px-3 rounded-md text-base font-medium text-zinc-100 hover:bg-white/5 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-white/75 transition duration-100 ${props.class ?? ""}`}
+      class={`flex-none group/switch flex-row items-center justify-between gap-6 min-h-10 py-1.5 px-3 rounded-control text-base font-medium text-fg hover:bg-tint/5 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100 ${props.class ?? ""}`}
     >
       {renderChildren()}
       <View class="flex-row items-center gap-2 shrink-0">
         <Show when={showWord()}>
-          <Text class="text-xs font-medium text-zinc-400 text-trim" hidden>
+          <Text class="text-xs font-medium text-fg-subtle text-trim" hidden>
             {word()}
           </Text>
         </Show>
@@ -127,12 +127,12 @@ export function Switch(props: SwitchProps): UiChild {
           checked={isChecked()}
           disabled={disabled()}
           hidden
-          class={`relative flex-row items-center w-11 h-6 p-0.5 rounded-full bg-black/60 border border-white/15 shadow-sunk checked:bg-white/85 checked:border-white/60 transition duration-150 shrink-0 ${props.trackClass ?? ""}`}
+          class={`relative flex-row items-center w-11 h-6 p-0.5 rounded-full bg-shade/60 border border-tint/15 shadow-sunk checked:bg-accent/85 checked:border-tint/60 transition duration-150 shrink-0 ${props.trackClass ?? ""}`}
         >
           <View
             checked={isChecked()}
             disabled={disabled()}
-            class={`size-5 rounded-full bg-zinc-100 checked:bg-zinc-950 surface-rim shadow-raise transition-layout duration-150 ease-out checked:order-last ${props.thumbClass ?? ""}`}
+            class={`size-5 rounded-full bg-fg checked:bg-accent-fg surface-rim shadow-raise transition-layout duration-150 ease-out checked:order-last ${props.thumbClass ?? ""}`}
           />
           <View checked={isChecked()} class="flex-1" />
         </View>

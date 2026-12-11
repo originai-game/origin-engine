@@ -60,7 +60,7 @@ export function Pressable(props: PressableProps): UiChild {
       pressed={props.pressed}
       data-pressed={props.pressed}
       onPress={props.disabled ? undefined : props.onPress}
-      class={`flex-none focus-visible:outline-2 focus-visible:outline-white/75 ${props.class ?? ""}`}
+      class={`flex-none focus-visible:outline-2 focus-visible:outline-focus/75 ${props.class ?? ""}`}
     />
   );
 }

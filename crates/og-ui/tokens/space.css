@@ -19,11 +19,11 @@
   --space-plate-tag-y: 1px;
   --space-gutter: 24px;
   --space-section: 40px;
-  --radius-control: 4px;
-  --radius-field: 5px;
+  --radius-control: 6px;
+  --radius-field: 8px;
   --radius-block: 5px;
   --radius-card: 7px;
-  --radius-panel: 10px;
+  --radius-panel: 8px;
   --radius-sheet: 10px;
   --radius-button: 6px;
   --radius-capsule: 9999px;

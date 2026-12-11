@@ -136,7 +136,7 @@ export function Dialog(props: DialogProps): UiChild {
               <View
                 tabIndex={-1}
                 onPress={(e) => dismiss(e)}
-                class={`absolute inset-0 bg-black/65 backdrop-blur-sm transition-opacity duration-150 ease-out starting:opacity-0 exit:opacity-0 ${props.scrimClass ?? ""}`}
+                class={`absolute inset-0 bg-shade/65 backdrop-blur-sm transition-opacity duration-150 ease-out starting:opacity-0 exit:opacity-0 ${props.scrimClass ?? ""}`}
               />
               <View
                 role={props.role ?? ((hasActions || hasConfirmButton()) && !hasBody ? "alertdialog" : "dialog")}
@@ -144,13 +144,13 @@ export function Dialog(props: DialogProps): UiChild {
                 description={props.description}
                 sound="open"
                 exitSound="close"
-                class={`relative flex-col rounded-lg backdrop-blur-md backdrop-saturate-150 bg-zinc-950/90 border border-white/15 surface-rim shadow-overlay text-zinc-100 transition duration-200 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95 ${SIZE_CLASS[props.size ?? "md"]} max-w-full max-h-full overflow-hidden ${props.panelClass ?? ""}`}
+                class={`relative flex-col rounded-panel backdrop-blur-md backdrop-saturate-150 bg-layer-1/90 border border-tint/15 surface-rim shadow-overlay text-fg transition duration-200 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95 ${SIZE_CLASS[props.size ?? "md"]} max-w-full max-h-full overflow-hidden ${props.panelClass ?? ""}`}
               >
                 <Show when={hasHeader()}>
-                  <View class={`flex-none flex-row items-center gap-3 px-6 py-4 border-b border-white/10 ${props.headerClass ?? ""}`}>
+                  <View class={`flex-none flex-row items-center gap-3 px-6 py-4 border-b border-tint/10 ${props.headerClass ?? ""}`}>
                     <Show when={props.title}>
                       <Text
-                        class={`flex-1 min-w-0 text-lg font-semibold tracking-wide text-zinc-50 ${props.titleClass ?? ""}`}
+                        class={`flex-1 min-w-0 text-lg font-semibold tracking-wide text-fg-strong ${props.titleClass ?? ""}`}
                         role="heading"
                         level={2}
                       >
@@ -176,7 +176,7 @@ export function Dialog(props: DialogProps): UiChild {
                       <View class="flex-none flex-row items-center justify-center">{emblemNode}</View>
                     </Show>
                     <Show when={props.description}>
-                      <Text class="flex-none text-sm leading-relaxed text-zinc-300">{props.description}</Text>
+                      <Text class="flex-none text-sm leading-relaxed text-fg-muted">{props.description}</Text>
                     </Show>
                     <Show when={hasBody}>
                       <Scroll class="flex-1 min-h-0" contentClass="gap-3">
@@ -186,7 +186,7 @@ export function Dialog(props: DialogProps): UiChild {
                   </View>
                 </Show>
                 <Show when={hasActions || hasConfirmButton()}>
-                  <View class={`flex-none flex-row items-center gap-2.5 px-6 py-4 border-t border-white/10 ${props.footerClass ?? ""}`}>
+                  <View class={`flex-none flex-row items-center gap-2.5 px-6 py-4 border-t border-tint/10 ${props.footerClass ?? ""}`}>
                     <View class="flex-1" />
                     {footerActions}
                     <Show when={hasConfirmButton()}>
@@ -202,11 +202,11 @@ export function Dialog(props: DialogProps): UiChild {
                   </View>
                 </Show>
                 <Show when={hasHints()}>
-                  <View class="flex-none flex-row items-center justify-center gap-5 px-6 py-2.5 bg-black/30 border-t border-white/5">
+                  <View class="flex-none flex-row items-center justify-center gap-5 px-6 py-2.5 bg-shade/30 border-t border-tint/5">
                     {props.hints!.map((h) => (
                       <View class="flex-row items-center gap-1.5">
                         <InputGlyph action={h.action} keyLabel={h.keyLabel} size="sm" variant="badge" />
-                        <Text class="text-xs text-zinc-400">{h.label}</Text>
+                        <Text class="text-xs text-fg-subtle">{h.label}</Text>
                       </View>
                     ))}
                   </View>

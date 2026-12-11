@@ -44,10 +44,10 @@ export interface TooltipOptions {
 }
 
 const FRAME_CLASS =
-  "rounded-md backdrop-blur-md backdrop-saturate-150 bg-zinc-950/92 border border-white/15 surface-rim px-3 py-2 text-xs text-zinc-100 shadow-plate";
+  "rounded-control backdrop-blur-md backdrop-saturate-150 bg-layer-1/92 border border-tint/15 surface-rim px-3 py-2 text-xs text-fg shadow-plate";
 
 const ARROW_BASE =
-  "absolute size-2 rotate-45 bg-zinc-950/92 border border-white/15 pointer-events-none hidden " +
+  "absolute size-2 rotate-45 bg-layer-1/92 border border-tint/15 pointer-events-none hidden " +
   "group-data-side-top/tooltip:flex group-data-side-top/tooltip:top-full group-data-side-top/tooltip:left-1/2 group-data-side-top/tooltip:-translate-x-1/2 group-data-side-top/tooltip:-translate-y-1/2 group-data-side-top/tooltip:border-t-transparent group-data-side-top/tooltip:border-l-transparent " +
   "group-data-side-bottom/tooltip:flex group-data-side-bottom/tooltip:bottom-full group-data-side-bottom/tooltip:left-1/2 group-data-side-bottom/tooltip:-translate-x-1/2 group-data-side-bottom/tooltip:translate-y-1/2 group-data-side-bottom/tooltip:border-b-transparent group-data-side-bottom/tooltip:border-r-transparent " +
   "group-data-side-left/tooltip:flex group-data-side-left/tooltip:left-full group-data-side-left/tooltip:top-1/2 group-data-side-left/tooltip:-translate-x-1/2 group-data-side-left/tooltip:-translate-y-1/2 group-data-side-left/tooltip:border-l-transparent group-data-side-left/tooltip:border-b-transparent " +

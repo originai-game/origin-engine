@@ -174,7 +174,7 @@ export function Select(props: SelectProps): UiChild {
           if (e.key === "ArrowRight") step(1, { reason: "list-navigation", source: "input", event: e });
           else if (e.key === "ArrowLeft") step(-1, { reason: "list-navigation", source: "input", event: e });
         }}
-        class={`group/select w-full flex-row items-center gap-2 min-h-10 px-2.5 rounded-md bg-zinc-900/85 border border-white/15 surface-rim shadow-plate text-zinc-100 hover:border-white/30 disabled:opacity-40 aria-invalid:border-red-400 focus-visible:outline-2 focus-visible:outline-white/75 transition duration-100 ${props.triggerClass ?? ""}`}
+        class={`group/select w-full flex-row items-center gap-2 min-h-10 px-2.5 rounded-control bg-layer-2/85 border border-tint/15 surface-rim shadow-plate text-fg hover:border-tint/30 disabled:opacity-40 aria-invalid:border-danger focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100 ${props.triggerClass ?? ""}`}
       >
         <View
           role="button"
@@ -184,12 +184,12 @@ export function Select(props: SelectProps): UiChild {
           onPress={(e) => {
             step(-1, { reason: "item-press", source: "input", event: e });
           }}
-          class={`flex-none p-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30 ${props.chevronClass ?? ""}`}
+          class={`flex-none p-1 text-fg-subtle hover:text-fg disabled:opacity-30 ${props.chevronClass ?? ""}`}
         >
           <Icon name="chevronLeft" class="size-4 rtl:-scale-x-100" />
         </View>
         <View class="flex-1 min-w-0 items-center justify-center">
-          <Text class={`truncate text-sm font-medium ${chosenLabel() === undefined ? "text-zinc-400" : "text-zinc-100"}`}>
+          <Text class={`truncate text-sm font-medium ${chosenLabel() === undefined ? "text-fg-subtle" : "text-fg"}`}>
             {chosenLabel() ?? props.placeholder ?? ""}
           </Text>
         </View>
@@ -201,14 +201,14 @@ export function Select(props: SelectProps): UiChild {
           onPress={(e) => {
             step(1, { reason: "item-press", source: "input", event: e });
           }}
-          class={`flex-none p-1 text-zinc-400 hover:text-zinc-100 disabled:opacity-30 ${props.chevronClass ?? ""}`}
+          class={`flex-none p-1 text-fg-subtle hover:text-fg disabled:opacity-30 ${props.chevronClass ?? ""}`}
         >
           <Icon name="chevronRight" class="size-4 rtl:-scale-x-100" />
         </View>
       </View>
 
       <Show when={(props.error ?? "") !== ""}>
-        <Text class="text-xs text-red-400" role="alert">
+        <Text class="text-xs text-danger" role="alert">
           {props.error}
         </Text>
       </Show>
@@ -220,7 +220,7 @@ export function Select(props: SelectProps): UiChild {
             {...popup.contentProps()}
             role="listbox"
             label={props.label}
-            class={`flex-initial min-w-0 min-h-0 z-40 rounded-md backdrop-blur-md backdrop-saturate-150 bg-zinc-950/92 border border-white/15 surface-rim shadow-overlay overflow-hidden p-1 pointer-events-auto transition duration-150 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95 ${props.menuClass ?? ""}`}
+            class={`flex-initial min-w-0 min-h-0 z-40 rounded-control backdrop-blur-md backdrop-saturate-150 bg-layer-1/92 border border-tint/15 surface-rim shadow-overlay overflow-hidden p-1 pointer-events-auto transition duration-150 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95 ${props.menuClass ?? ""}`}
           >
             <Scroll>
               <For each={props.options} key={(o) => o.value}>
@@ -237,11 +237,11 @@ export function Select(props: SelectProps): UiChild {
                       pick(o().value, { reason: "item-press", source: "input", event: e });
                       popup.close({ reason: "item-press", source: "input", event: e });
                     }}
-                    class={`flex-row items-center gap-2 px-3 py-2 rounded text-sm text-zinc-200 hover:bg-white/10 selected:bg-white/12 selected:text-zinc-50 disabled:opacity-35 focus-visible:bg-white/10 transition duration-100 ${props.optionClass ?? ""}`}
+                    class={`flex-row items-center gap-2 px-3 py-2 rounded text-sm text-fg-soft hover:bg-tint/10 selected:bg-tint/12 selected:text-fg-strong disabled:opacity-35 focus-visible:bg-tint/10 transition duration-100 ${props.optionClass ?? ""}`}
                   >
                     <Text class="flex-1 min-w-0 truncate">{o().label}</Text>
                     <Show when={currentValue() === o().value}>
-                      <Icon name="check" class="size-3.5 text-zinc-100 shrink-0" />
+                      <Icon name="check" class="size-3.5 text-fg shrink-0" />
                     </Show>
                   </View>
                 )}

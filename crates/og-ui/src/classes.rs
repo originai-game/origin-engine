@@ -96,7 +96,7 @@ struct ClassesCore {
     /// Whether any parsed class depends on `ultrawide:`.
     ultrawide: bool,
     /// The placeholder ink a field without its own takes: the theme's
-    /// `fg-muted`, which the ink solver holds on every ground. `None` until
+    /// `fg-subtle`, which the ink solver holds on every ground. `None` until
     /// first read.
     placeholder: Option<Option<Rgba>>,
 }
@@ -1305,13 +1305,13 @@ impl Classes {
         record
     }
 
-    /// The theme's placeholder ink: `fg-muted`, held on every ground,
+    /// The theme's placeholder ink: `fg-subtle`, held on every ground,
     /// where half the field's ink alpha read too faint on dark art.
     fn ensure_placeholder(&mut self, _env: &Env) -> Option<Rgba> {
         if let Some(c) = self.core.placeholder {
             return c;
         }
-        let c = self.core.theme.color("fg-muted").map(record::linear);
+        let c = self.core.theme.color("fg-subtle").map(record::linear);
         self.core.placeholder = Some(c);
         c
     }

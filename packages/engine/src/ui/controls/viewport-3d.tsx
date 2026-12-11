@@ -223,7 +223,7 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
       tabIndex={0}
       keys="KeyQ KeyE KeyW KeyA KeyS KeyD Equal Minus NumpadAdd NumpadSubtract KeyR"
       data-dragging={dragging() || undefined}
-      class={`relative overflow-hidden rounded-lg bg-zinc-950/90 border border-white/15 surface-rim shadow-panel focus-visible:outline-2 focus-visible:outline-white/75 select-none ${props.class ?? "w-pane-sm h-90"}`}
+      class={`relative overflow-hidden rounded-panel bg-layer-1/90 border border-tint/15 surface-rim shadow-panel focus-visible:outline-2 focus-visible:outline-focus/75 select-none ${props.class ?? "w-pane-sm h-90"}`}
       onLayout={(e) => {
         const b = e.bounds;
         if (!b || b.width <= 0 || b.height <= 0) return;
@@ -286,11 +286,11 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
         when={props.texture && props.texture !== 0}
         fallback={
           <View class="absolute inset-0 flex-col items-center justify-center gap-3 pointer-events-none">
-            <View class="relative flex items-center justify-center size-16 rounded-full bg-zinc-900/80 border border-white/10">
-              <Icon name={props.placeholderIcon ?? "person"} class="size-8 text-zinc-400" />
+            <View class="relative flex items-center justify-center size-16 rounded-full bg-layer-2/80 border border-tint/10">
+              <Icon name={props.placeholderIcon ?? "person"} class="size-8 text-fg-subtle" />
             </View>
             <Show when={props.placeholderLabel}>
-              <Text class="text-sm font-medium text-zinc-400">{props.placeholderLabel}</Text>
+              <Text class="text-sm font-medium text-fg-subtle">{props.placeholderLabel}</Text>
             </Show>
           </View>
         }
@@ -299,8 +299,8 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
       </Show>
 
       <Show when={props.vignette !== false}>
-        <View class="absolute inset-x-0 top-0 h-14 bg-linear-to-b from-black/60 to-transparent pointer-events-none" />
-        <View class="absolute inset-x-0 bottom-0 h-20 bg-linear-to-t from-black/75 to-transparent pointer-events-none" />
+        <View class="absolute inset-x-0 top-0 h-14 bg-linear-to-b from-shade/60 to-transparent pointer-events-none" />
+        <View class="absolute inset-x-0 bottom-0 h-20 bg-linear-to-t from-shade/75 to-transparent pointer-events-none" />
       </Show>
 
       <Show when={(props.hotspots ?? []).length > 0}>
@@ -316,7 +316,7 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
               }}
               onPress={(e) => props.onHotspot?.(h().id, e)}
             >
-              <View class={`size-1.5 rounded-full ${h().active ? "bg-zinc-950" : "bg-white/85 animate-pulse"}`} />
+              <View class={`size-1.5 rounded-full ${h().active ? "bg-accent-fg" : "bg-accent/85 animate-pulse"}`} />
               <Text class="text-xs font-semibold whitespace-nowrap">{h().label}</Text>
             </Button>
           )}
@@ -364,15 +364,15 @@ export function Viewport3D(props: Viewport3DProps): UiChild {
 
       <Show when={props.hint !== false}>
         <View
-          class={`absolute bottom-3 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 flex-row items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/70 border border-white/15 surface-rim pointer-events-none ${props.hintClass ?? ""}`}
+          class={`absolute bottom-3 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 flex-row items-center gap-1.5 px-2.5 py-1 rounded-full bg-shade/70 border border-tint/15 surface-rim pointer-events-none ${props.hintClass ?? ""}`}
         >
-          <Show when={props.rotateAction} fallback={<Icon name="refresh" class="size-3.5 text-zinc-400" />}>
+          <Show when={props.rotateAction} fallback={<Icon name="refresh" class="size-3.5 text-fg-subtle" />}>
             <InputGlyph action={props.rotateAction} size="sm" />
           </Show>
-          <Text class="text-xs font-medium text-zinc-200 whitespace-nowrap">
+          <Text class="text-xs font-medium text-fg-soft whitespace-nowrap">
             {typeof props.hint === "string" ? props.hint : t("control.viewport3d.dragToRotate")}
           </Text>
-          <Text class="text-xs font-mono tabular-nums text-zinc-400 whitespace-nowrap">
+          <Text class="text-xs font-mono tabular-nums text-fg-subtle whitespace-nowrap">
             {`${Math.round(wrapYaw(currentYaw())) % 360}°`}
           </Text>
         </View>

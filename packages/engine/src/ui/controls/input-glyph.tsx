@@ -39,11 +39,11 @@ export function InputGlyph(props: InputGlyphProps) {
   const badge = () => props.variant === "badge";
   const widePad = () => props.pad === true && (props.keyLabel?.trim().length ?? 0) > 2;
   const chipClass = () =>
-    `flex items-center justify-center font-mono font-semibold text-trim text-zinc-100 text-center whitespace-nowrap ${
+    `flex items-center justify-center font-mono font-semibold text-trim text-fg text-center whitespace-nowrap ${
       badge()
-        ? `${BADGE[size()]} rounded bg-black/55 border border-white/15`
-        : `${CAP[size()]} rounded bg-zinc-900/90 border border-white/20 surface-rim shadow-plate`
-    } ${props.pad ? (widePad() ? "w-auto px-2 rounded-full" : `${PAD[size()]} rounded-full`) : ""} group-data-pressed/glyph:bg-white/90 group-data-pressed/glyph:text-zinc-950 ${props.capClass ?? ""}`;
+        ? `${BADGE[size()]} rounded bg-shade/55 border border-tint/15`
+        : `${CAP[size()]} rounded bg-layer-2/90 border border-tint/20 surface-rim shadow-plate`
+    } ${props.pad ? (widePad() ? "w-auto px-2 rounded-full" : `${PAD[size()]} rounded-full`) : ""} group-data-pressed/glyph:bg-accent/90 group-data-pressed/glyph:text-accent-fg ${props.capClass ?? ""}`;
   return (
     <View
       class={`group/glyph flex-row items-center justify-center flex-none pointer-events-none disabled:opacity-40 ${props.class ?? ""}`}

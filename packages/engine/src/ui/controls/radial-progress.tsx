@@ -63,7 +63,7 @@ export function RadialProgress(props: RadialProgressProps): UiChild {
     const ch = props.children;
     if (ch === undefined || ch === null || ch === false) return null;
     return typeof ch === "string" || typeof ch === "number" ? (
-      <Text class={`text-xs font-mono font-semibold tabular-nums text-zinc-100 text-trim ${props.labelClass ?? ""}`}>
+      <Text class={`text-xs font-mono font-semibold tabular-nums text-fg text-trim ${props.labelClass ?? ""}`}>
         {String(ch)}
       </Text>
     ) : (
@@ -83,7 +83,7 @@ export function RadialProgress(props: RadialProgressProps): UiChild {
     >
       <Show when={props.showTrack !== false}>
         <View
-          class={`absolute inset-0 rounded-full border-white/15 pointer-events-none ${props.trackClass ?? ""}`}
+          class={`absolute inset-0 rounded-full border-tint/15 pointer-events-none ${props.trackClass ?? ""}`}
           style={{ borderWidth: `${thickness()}px` }}
         />
       </Show>
@@ -93,7 +93,7 @@ export function RadialProgress(props: RadialProgressProps): UiChild {
           wipeStart={((props.startAngle ?? 0) * Math.PI) / 180}
           wipeCcw={props.ccw === true}
           wipeRound={props.roundCap !== false}
-          class={`absolute inset-0 rounded-full border-zinc-100 pointer-events-none ${props.fillClass ?? ""}`}
+          class={`absolute inset-0 rounded-full border-accent pointer-events-none ${props.fillClass ?? ""}`}
           style={{ borderWidth: `${thickness()}px` }}
         />
       </Show>

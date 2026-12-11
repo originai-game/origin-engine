@@ -126,7 +126,7 @@ export function Popover(props: PopoverProps): UiChild {
             {...popup.contentProps()}
             role="dialog"
             label={props.label}
-            class={`relative z-40 flex-col rounded-md backdrop-blur-md backdrop-saturate-150 bg-zinc-950/92 border border-white/15 surface-rim shadow-overlay p-3 text-zinc-100 pointer-events-auto transition duration-150 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95 ${props.contentClass ?? ""}`}
+            class={`relative z-40 flex-col rounded-control backdrop-blur-md backdrop-saturate-150 bg-layer-1/92 border border-tint/15 surface-rim shadow-overlay p-3 text-fg pointer-events-auto transition duration-150 ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:scale-95 ${props.contentClass ?? ""}`}
           >
             {props.children}
           </View>

@@ -110,7 +110,7 @@ export function RadialMenu(props: RadialMenuProps): UiChild {
     }
     const active = highlightedItem();
     return (
-      <Text class="text-xs font-semibold tracking-wide text-zinc-100 text-center truncate max-w-20">
+      <Text class="text-xs font-semibold tracking-wide text-fg text-center truncate max-w-20">
         {active ? active.label : ""}
       </Text>
     );
@@ -130,13 +130,13 @@ export function RadialMenu(props: RadialMenuProps): UiChild {
         }}
         label={props.label}
         style={{ width: `${wheelSize()}px`, height: `${wheelSize()}px` }}
-        class={`relative flex items-center justify-center select-none rounded-full focus-visible:outline-2 focus-visible:outline-white/75 transition duration-150 ease-out starting:opacity-0 starting:scale-90 exit:opacity-0 exit:scale-90 ${props.class ?? ""}`}
+        class={`relative flex items-center justify-center select-none rounded-full focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-150 ease-out starting:opacity-0 starting:scale-90 exit:opacity-0 exit:scale-90 ${props.class ?? ""}`}
       >
         <View
-          class={`absolute inset-0 rounded-full backdrop-blur-md backdrop-saturate-125 bg-zinc-950/78 border border-white/15 surface-rim shadow-overlay pointer-events-none ${props.ringClass ?? ""}`}
+          class={`absolute inset-0 rounded-full backdrop-blur-md backdrop-saturate-125 bg-layer-1/78 border border-tint/15 surface-rim shadow-overlay pointer-events-none ${props.ringClass ?? ""}`}
         />
         <View
-          class={`relative z-10 flex items-center justify-center size-20 rounded-full bg-zinc-950/90 border border-white/20 surface-rim px-2 pointer-events-none ${props.centerClass ?? ""}`}
+          class={`relative z-10 flex items-center justify-center size-20 rounded-full bg-layer-1/90 border border-tint/20 surface-rim px-2 pointer-events-none ${props.centerClass ?? ""}`}
         >
           {renderCenter()}
         </View>
@@ -154,7 +154,7 @@ export function RadialMenu(props: RadialMenuProps): UiChild {
                 label={item().label}
                 disabled={item().disabled}
                 style={pos()}
-                class={`absolute -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-1 min-w-14 min-h-14 px-2 py-1.5 rounded-full bg-zinc-900/90 border border-white/15 surface-rim text-zinc-200 hover:border-white/40 data-highlighted:bg-zinc-100 data-highlighted:text-zinc-950 data-highlighted:border-white data-highlighted:scale-110 disabled:opacity-35 transition duration-100 ${props.itemClass ?? ""}`}
+                class={`absolute -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-1 min-w-14 min-h-14 px-2 py-1.5 rounded-full bg-layer-2/90 border border-tint/15 surface-rim text-fg-soft hover:border-tint/40 data-highlighted:bg-accent data-highlighted:text-accent-fg data-highlighted:border-accent-hover data-highlighted:scale-110 disabled:opacity-35 transition duration-100 ${props.itemClass ?? ""}`}
               >
                 <Show
                   when={props.renderItem}

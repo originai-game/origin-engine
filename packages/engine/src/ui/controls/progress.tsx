@@ -127,16 +127,16 @@ export function Progress(props: ProgressProps) {
       valueNow={props.indeterminate ? undefined : percent()}
       busy={props.indeterminate}
       data-critical={isCritical() || undefined}
-      class={`relative overflow-hidden rounded-full bg-black/60 border border-white/10 shadow-sunk ${TRACK_SIZE[size()]} ${props.trackClass ?? ""} ${extraClass ?? ""}`}
+      class={`relative overflow-hidden rounded-full bg-shade/60 border border-tint/10 shadow-sunk ${TRACK_SIZE[size()]} ${props.trackClass ?? ""} ${extraClass ?? ""}`}
     >
       <Show when={effectiveTrail() > 0}>
         <View
-          class={`absolute inset-y-0 start-0 pointer-events-none transition-layout duration-150 ${props.trailClass ?? "bg-white/35"}`}
+          class={`absolute inset-y-0 start-0 pointer-events-none transition-layout duration-150 ${props.trailClass ?? "bg-tint/35"}`}
           style={{ width: `${effectiveTrail()}%` }}
         />
       </Show>
       <View
-        class={`relative h-full rounded-full surface-rim transition-layout duration-150 ease-out data-empty:hidden ${props.indeterminate ? "w-1/3 animate-shimmer" : ""} ${props.fillClass ?? "bg-zinc-100"} ${isCritical() ? "bg-red-500 animate-pulse" : ""}`}
+        class={`relative h-full rounded-full surface-rim transition-layout duration-150 ease-out data-empty:hidden ${props.indeterminate ? "w-1/3 animate-shimmer" : ""} ${props.fillClass ?? "bg-accent"} ${isCritical() ? "bg-danger-strong animate-pulse" : ""}`}
         data-empty={!props.indeterminate && percent() <= 0}
         style={props.indeterminate ? undefined : { width: `${percent()}%` }}
       />
@@ -144,7 +144,7 @@ export function Progress(props: ProgressProps) {
         <For each={notchFractions()} key={(x) => x}>
           {(x) => (
             <View
-              class="absolute inset-y-0 w-px pointer-events-none bg-black/60"
+              class="absolute inset-y-0 w-px pointer-events-none bg-shade/60"
               style={{ start: `${x()}%` }}
             />
           )}
@@ -158,10 +158,10 @@ export function Progress(props: ProgressProps) {
       <View class={`flex-col gap-1 w-full ${props.class ?? ""}`}>
         <View class="flex-row items-center justify-between gap-2">
           <Show when={props.showLabel && props.label}>
-            <Text class={`text-xs font-medium text-zinc-200 ${props.labelClass ?? ""}`}>{props.label}</Text>
+            <Text class={`text-xs font-medium text-fg-soft ${props.labelClass ?? ""}`}>{props.label}</Text>
           </Show>
           <Show when={props.valueText}>
-            <Text class={`ms-auto text-xs font-mono tabular-nums text-zinc-300 ${props.valueClass ?? ""}`}>
+            <Text class={`ms-auto text-xs font-mono tabular-nums text-fg-muted ${props.valueClass ?? ""}`}>
               {props.valueText}
             </Text>
           </Show>

@@ -122,7 +122,7 @@ export function Checkbox(props: CheckboxProps): UiChild {
         props.onPress?.(e);
         toggle({ reason: "press", source: "input", event: e });
       }}
-      class={`flex-none group/checkbox flex-row items-center justify-between gap-4 min-h-10 py-1.5 px-3 rounded-md text-base font-medium text-zinc-100 hover:bg-white/5 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-white/75 transition duration-100 ${props.class ?? ""}`}
+      class={`flex-none group/checkbox flex-row items-center justify-between gap-4 min-h-10 py-1.5 px-3 rounded-control text-base font-medium text-fg hover:bg-tint/5 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100 ${props.class ?? ""}`}
     >
       {renderChildren()}
       <View
@@ -130,14 +130,14 @@ export function Checkbox(props: CheckboxProps): UiChild {
         disabled={disabled()}
         invalid={invalid() || undefined}
         hidden
-        class={`flex items-center justify-center size-5 shrink-0 rounded bg-black/60 border border-white/25 shadow-sunk checked:bg-zinc-100 checked:border-white/70 checked:surface-rim aria-invalid:border-red-400 transition duration-100 ${props.boxClass ?? ""}`}
+        class={`flex items-center justify-center size-5 shrink-0 rounded bg-shade/60 border border-tint/25 shadow-sunk checked:bg-accent checked:border-tint/70 checked:surface-rim aria-invalid:border-danger transition duration-100 ${props.boxClass ?? ""}`}
       >
         <Show when={checkedState() === "mixed"}>
-          <View class={`w-2.5 h-0.5 rounded-full bg-zinc-950 transition duration-150 starting:scale-50 ${props.checkClass ?? ""}`} />
+          <View class={`w-2.5 h-0.5 rounded-full bg-accent-fg transition duration-150 starting:scale-50 ${props.checkClass ?? ""}`} />
         </Show>
         <Show when={checkedState() === true}>
-          <View class="flex items-center justify-center text-zinc-950 transition duration-150 starting:scale-50">
-            <Icon name="check" class={`size-3.5 text-zinc-950 ${props.checkClass ?? ""}`} />
+          <View class="flex items-center justify-center text-accent-fg transition duration-150 starting:scale-50">
+            <Icon name="check" class={`size-3.5 text-accent-fg ${props.checkClass ?? ""}`} />
           </View>
         </Show>
       </View>

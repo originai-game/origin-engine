@@ -71,7 +71,7 @@ export function VirtualJoystick(props: VirtualJoystickProps): UiChild {
       class={`relative flex items-center justify-center rounded-full pointer-events-auto select-none disabled:opacity-35 ${RING_SIZE[size()]} ${props.class ?? ""}`}
     >
       <View
-        class={`absolute inset-0 rounded-full bg-zinc-950/55 border border-white/20 surface-rim shadow-sunk pointer-events-none ${props.ringClass ?? ""}`}
+        class={`absolute inset-0 rounded-full bg-layer-1/55 border border-tint/20 surface-rim shadow-sunk pointer-events-none ${props.ringClass ?? ""}`}
       />
       <Show
         when={kind() !== "button"}
@@ -83,7 +83,7 @@ export function VirtualJoystick(props: VirtualJoystickProps): UiChild {
       >
         <View
           knob
-          class={`relative flex items-center justify-center rounded-full bg-zinc-100/85 border border-white/70 surface-rim shadow-raise pointer-events-none ${KNOB_SIZE[size()]} ${props.knobClass ?? ""}`}
+          class={`relative flex items-center justify-center rounded-full bg-accent/85 border border-tint/70 surface-rim shadow-raise pointer-events-none ${KNOB_SIZE[size()]} ${props.knobClass ?? ""}`}
         >
           {props.children}
         </View>
