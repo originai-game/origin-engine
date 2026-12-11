@@ -2095,6 +2095,7 @@ fn bare_values_follow_tailwinds_grammar() {
         "shadow-xl/20",
         "drop-shadow-md/20",
         "text-shadow-md/20",
+        "text-shadow-[0_1px_2px_rgb(0_0_0/0.8),0_0_6px_black]",
     ] {
         assert_eq!(
             parse(&theme, known).unknown(),

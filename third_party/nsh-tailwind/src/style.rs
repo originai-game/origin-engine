@@ -5655,6 +5655,19 @@ mod tests {
             ]
         );
         assert_eq!(s.text.shadows.unwrap().layers()[2].offset_x, px(-1.0));
+        // The contrast colour at an alpha, mixed with transparent as CSS writes it.
+        s.set(
+            "textShadow",
+            StyleValue::Str(
+                "0 1px 3px color-mix(in srgb, contrast-color(currentColor) 60%, transparent)",
+            ),
+        )
+        .unwrap();
+        let soft = s.text.shadows.unwrap().layers()[0];
+        assert_eq!(
+            (soft.ink, soft.radius, soft.color),
+            (ShadowInk::ContrastCurrent, px(3.0), Color(0x0000_0099))
+        );
         assert_eq!(
             s.set("textShadow", StyleValue::Str("inset 0 1px red")),
             Err(StyleError::InvalidValue)

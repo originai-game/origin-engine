@@ -838,7 +838,9 @@ pub(crate) fn shadow_layers(s: &str) -> Option<Vec<(BoxShadow, bool)>> {
 /// A `text-shadow` list (`none` is empty): offsets, blur and color. A layer
 /// in `currentColor`, `contrast-color(currentColor)` or no colour at all
 /// keeps that as its ink, resolved against each text's own ink when drawn
-/// (CSS inherits `currentColor` as the keyword).
+/// (CSS inherits `currentColor` as the keyword). The contrast colour takes
+/// an alpha as CSS mixes one in: `color-mix(in srgb,
+/// contrast-color(currentColor) 60%, transparent)`.
 pub(crate) fn text_shadows(s: &str) -> Option<Vec<crate::style::TextShadow>> {
     use crate::style::ShadowInk;
     let s = s.trim();
@@ -848,21 +850,28 @@ pub(crate) fn text_shadows(s: &str) -> Option<Vec<crate::style::TextShadow>> {
     split_top(s, ',')
         .into_iter()
         .map(|layer| {
-            let (rest, ink) = match contrast_current(layer) {
-                Some(rest) => (rest, ShadowInk::ContrastCurrent),
+            let (rest, ink, alpha) = match contrast_current(layer) {
+                Some((rest, alpha)) => (rest, ShadowInk::ContrastCurrent, alpha),
                 None if mentions_current_color(layer) => (
                     with_current_color(layer, Color(0x0000_00ff)),
                     ShadowInk::Current,
+                    1.0,
                 ),
-                None => (layer.to_owned(), ShadowInk::Color),
+                None => (layer.to_owned(), ShadowInk::Color, 1.0),
             };
             let (l, colored) = shadow_layer(&rest)?;
             let ink = match ink {
                 ShadowInk::Color if !colored => ShadowInk::Current,
                 ink => ink,
             };
+            let color = match ink {
+                ShadowInk::ContrastCurrent => {
+                    Color((l.color.0 & !0xff) | (alpha * 255.0).round() as u32)
+                }
+                _ => l.color,
+            };
             (!l.inset && l.spread.0 == 0.0).then_some(crate::style::TextShadow {
-                color: l.color,
+                color,
                 ink,
                 offset_x: l.offset_x,
                 offset_y: l.offset_y,
@@ -873,14 +882,40 @@ pub(crate) fn text_shadows(s: &str) -> Option<Vec<crate::style::TextShadow>> {
 }
 
 /// `layer` without its `contrast-color(currentColor)` (in any case and
-/// spacing), if it writes one.
-fn contrast_current(layer: &str) -> Option<String> {
+/// spacing), if it writes one, and the alpha it writes it at: 1, or the
+/// share `color-mix(in srgb, contrast-color(currentColor) <n>%,
+/// transparent)` keeps of it.
+fn contrast_current(layer: &str) -> Option<(String, f32)> {
     let lower = layer.to_ascii_lowercase();
+    if let Some(start) = lower.find("color-mix(") {
+        let open = start + "color-mix(".len();
+        let mut depth = 1;
+        let close = open
+            + lower[open..].find(|c| {
+                depth += i32::from(c == '(') - i32::from(c == ')');
+                depth == 0
+            })?;
+        let [space, kept, rest] = split_top(&lower[open..close], ',')[..] else {
+            return None;
+        };
+        if space.trim() != "in srgb" || rest.trim() != "transparent" {
+            return None;
+        }
+        let kept = kept.trim().strip_prefix("contrast-color(")?;
+        let (inner, share) = kept.split_once(')')?;
+        let share: f32 = share.trim().strip_suffix('%')?.trim().parse().ok()?;
+        return is_current_color(inner).then(|| {
+            (
+                format!("{}{}", &layer[..start], &layer[close + 1..]),
+                (share / 100.0).clamp(0.0, 1.0),
+            )
+        });
+    }
     let start = lower.find("contrast-color(")?;
     let open = start + "contrast-color(".len();
     let close = open + lower[open..].find(')')?;
     is_current_color(&lower[open..close])
-        .then(|| format!("{}{}", &layer[..start], &layer[close + 1..]))
+        .then(|| (format!("{}{}", &layer[..start], &layer[close + 1..]), 1.0))
 }
 
 /// One shadow, `[inset] <x> <y> [<blur> [<spread>]] [<color>]` (words in

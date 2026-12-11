@@ -2807,6 +2807,11 @@ static PREFIXES: &[(&str, Handler)] = &[
             d.extend(alpha.map(|a| Decl::Part(Part::TextShadowAlpha(a))));
             return Some(d);
         }
+        // Arbitrary layers (`text-shadow-[0_1px_2px_rgb(0_0_0/0.8)]`), as `shadow-[...]` takes them.
+        if v.starts_with('[') && v.ends_with(']') {
+            let layers = css::text_shadows(&arbitrary(v)?)?;
+            return one(Decl::Part(Part::TextShadow(Arc::from(layers))));
+        }
         if let Some(a) = current(v) {
             return one(Decl::CurrentPart(ColorSlot::TextShadow, a));
         }
