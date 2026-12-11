@@ -283,7 +283,7 @@ fn extend_reference_entries(
     let file_kinds = og_cook::cook::file_types::entries()?;
     let behaviors = crate::ui_components::behaviors(root)?;
     let runtime_ui = crate::ui_components::runtime(root)?;
-    let mut extra = crate::api_lookup::catalogue::entries(root, entries, &components)?;
+    let mut extra = crate::api_lookup::catalogue::entries(root, entries)?;
     extra.extend(crate::api_lookup::genres::entries(
         root,
         entries,
@@ -310,6 +310,12 @@ fn extend_reference_entries(
                 format!("file:{name}")
             } else {
                 name
+            };
+            // A component of the controls kit is a control: one entry, one kind.
+            let kind = if kind == "component" && body.contains("(kit `controls`") {
+                "control"
+            } else {
+                kind
             };
             let trimmed = body.trim();
             let summary =

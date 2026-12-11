@@ -179,7 +179,7 @@ pub fn entries(
         }
         let _ = write!(
             body,
-            "\nEvery built-in component, by what it is for: {every}. `og api list --kind component` lists them all, `og api list --kind control` the controls and `og api list --kind behavior` what a component of the game's own is built from.\n"
+            "\nEvery built-in component, by what it is for: {every}. `og api list --kind control` lists the controls, `og api list --kind component` the layout and screen pieces beside them and `og api list --kind behavior` what a component of the game's own is built from.\n"
         );
         out.push(super::catalogue::entry("genre", id, &body));
     }
