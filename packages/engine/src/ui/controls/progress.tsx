@@ -1,6 +1,16 @@
 import { For, Show, Text, View, createEffect, createSignal, untrack, useClock } from "@origingame/engine/ui";
 
 export type ProgressSize = "sm" | "md" | "lg";
+/** What a bar's fill says: `accent` (the theme's accent), or a status colour of the theme. */
+export type ProgressTone = "accent" | "danger" | "warn" | "success" | "info";
+
+const FILL: Record<ProgressTone, string> = {
+  accent: "bg-accent",
+  danger: "bg-danger-strong",
+  warn: "bg-warn",
+  success: "bg-success",
+  info: "bg-info",
+};
 
 const TRACK_SIZE: Record<ProgressSize, string> = {
   sm: "h-1.5",
@@ -9,19 +19,23 @@ const TRACK_SIZE: Record<ProgressSize, string> = {
 };
 
 export interface ProgressProps {
-  /** Current controlled value. */
+  /** How full the bar is, from 0 to `max`: a hero's health, a loader's percent. Clamped to that range. */
   value: number;
+  /** What `value` is full at (a hero's maximum health); 100 without it, so `value` is a percentage. */
+  max?: number | undefined;
+  /** The fill's colour, from the theme: `accent` (the default), `danger` (health), `warn`, `success` (stamina) or `info` (mana, shield). `fillClass` draws any other fill. */
+  tone?: ProgressTone | undefined;
   /** Shows an indeterminate animated bar instead of a fixed fraction. */
   indeterminate?: boolean | undefined;
   /** Control size token (`sm`, `md`, `lg`). */
   size?: ProgressSize | undefined;
-  /** Enables delayed damage/drain trail indicator. */
+  /** Shows what was just lost: when `value` drops, a paler bar holds the old value for 0.3 s, then drains to the new one. */
   trail?: boolean | undefined;
-  /** Explicit value for the delayed trail indicator. */
+  /** Where the trail stands, in `value`'s units, for a game that paces the drain itself. */
   trailValue?: number | undefined;
-  /** Number of discrete visual segments along the track. */
+  /** Divides the track into this many equal cells by notches (2 to 20): pips of health, charges. */
   segments?: number | undefined;
-  /** Applies critical/danger fill styling. */
+  /** The percentage of `max` at or under which the fill turns `danger` and pulses (25: the last quarter); never, without it. */
   critical?: number | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
@@ -44,11 +58,17 @@ export interface ProgressProps {
 }
 
 const clampPct = (v: number) => (Number.isFinite(v) ? Math.min(Math.max(v, 0), 100) : 0);
+/** `value` of `max` as a percentage; a `max` that is not a positive number counts as 100. */
+const percentOf = (value: number, max: number | undefined) => clampPct(max !== undefined && Number.isFinite(max) && max > 0 ? (value / max) * 100 : value);
 
-/** Horizontal progress bar supporting determinate, segmented, critical, and trail states. */
+/**
+ * Horizontal progress bar supporting determinate, segmented, critical, and trail states.
+ *
+ * Also known as: health bar, hp bar, boss bar, boss health bar, stamina bar, mana bar, shield bar, xp bar, posture bar, loading bar, cast bar, meter, trust meter, rev counter, tachometer, hearts, pips
+ */
 export function Progress(props: ProgressProps) {
   const size = () => props.size ?? "md";
-  const percent = () => clampPct(props.value);
+  const percent = () => percentOf(props.value, props.max);
   const clock = useClock();
   const initial = untrack(percent);
   const trailPct = createSignal(initial);
@@ -100,7 +120,7 @@ export function Progress(props: ProgressProps) {
 
   const effectiveTrail = () => {
     if (!props.trail || props.indeterminate) return 0;
-    const base = props.trailValue !== undefined ? clampPct(props.trailValue) : trailPct();
+    const base = props.trailValue !== undefined ? percentOf(props.trailValue, props.max) : trailPct();
     return base > percent() ? base : 0;
   };
   const notchFractions = () => {
@@ -136,7 +156,7 @@ export function Progress(props: ProgressProps) {
         />
       </Show>
       <View
-        class={`relative h-full rounded-full surface-rim transition-layout duration-150 ease-out data-empty:hidden ${props.indeterminate ? "w-1/3 animate-shimmer" : ""} ${props.fillClass ?? "bg-accent"} ${isCritical() ? "bg-danger-strong animate-pulse" : ""}`}
+        class={`relative h-full rounded-full surface-rim transition-layout duration-150 ease-out data-empty:hidden ${props.indeterminate ? "w-1/3 animate-shimmer" : ""} ${props.fillClass ?? FILL[props.tone ?? "accent"]} ${isCritical() ? "bg-danger-strong animate-pulse" : ""}`}
         data-empty={!props.indeterminate && percent() <= 0}
         style={props.indeterminate ? undefined : { width: `${percent()}%` }}
       />

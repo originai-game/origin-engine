@@ -19,7 +19,7 @@ export { MenuEntry, MenuList, type MenuEntryProps, type MenuListOptions, type Me
 export { PanZoom, type PanZoomProps } from "./pan-zoom";
 export { Popover, type PopoverProps } from "./popover";
 export { Pressable, type PressableProps } from "./pressable";
-export { Progress, type ProgressProps, type ProgressSize } from "./progress";
+export { Progress, type ProgressProps, type ProgressSize, type ProgressTone } from "./progress";
 export { RadialMenu, type RadialMenuItem, type RadialMenuProps } from "./radial-menu";
 export { RadialProgress, type RadialProgressProps, type RadialProgressSize } from "./radial-progress";
 export {
