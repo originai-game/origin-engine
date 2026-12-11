@@ -16,6 +16,7 @@ struct GrassUniform {
   view_proj: mat4x4<f32>,       // unjittered (the prepass's motion)
   prev_view_proj: mat4x4<f32>,
   model: mat4x4<f32>,           // the terrain's space to the frame's
+  unmodel: mat4x4<f32>,         // and back
   eye: vec4<f32>,       // xyz: the camera (frame coordinates), w: 1 orthographic
   forward: vec4<f32>,   // xyz: its forward, w: metres a pixel covers per unit of clip w
   heights: vec4<f32>,   // x: the lowest root height stored (the terrain's space), y: the range above it, z: a chunk's side, w: the share of the table's blades the plan keeps
@@ -33,6 +34,7 @@ struct GrassUniform {
   rows: vec4<u32>,      // xyz: rows of each level of detail, w: the sun's cascades the field casts into
   canopy: vec4<f32>,    // x: the canopy's extinction (per metre), y: its top (m): cover_blades.wgsl grass_canopy, z: clump lean, w: 1 seasonal
   style: vec4<f32>,     // x: tip_width (0..1), y: variants (1..16), z: 1 has texture, w: 1 MSAA alpha-to-coverage
+  light: vec4<f32>,     // the light grid (cover_blades_light.wgsl): xy its first cell's corner (x, z in the frame), z a cell's side (m), w how far over the ground it is gathered (m)
   wind: array<WindField, 2>,
 };
 
@@ -68,6 +70,8 @@ fn grass_lod(d: f32, dither: f32) -> u32 {
 
 // Blades one strip of the farthest level stands for.
 const GRASS_STRIP_BLADES: f32 = 4.0;
+// Cells a side of the light grid (blades.rs LIGHT_CELLS).
+const GRASS_LIGHT_CELLS: u32 = 320u;
 
 fn grass_random(b: GrassBlade, salt: u32) -> f32 {
   let bits = u32(round(b.seed * 255.0)) | (u32(b.facing * 256.0) << 8u) | (u32(round(b.clump * 255.0)) << 16u);

@@ -70,6 +70,21 @@ pub(crate) fn shadow_source(vertex_storage: bool) -> String {
     .concat()
 }
 
+/// The light grid's module over a terrain's group.
+pub(crate) fn light_source() -> String {
+    [
+        crate::LIBRARY_WGSL,
+        crate::wind::WIND_COMMON_WGSL,
+        crate::ground::GRASS_COMMON_WGSL,
+        crate::ground::TERRAIN_WGSL,
+        wgsl!("cover_blades_view.wgsl"),
+        wgsl!("gi_common.wgsl"),
+        wgsl!("gi_sample.wgsl"),
+        wgsl!("cover_blades_light.wgsl"),
+    ]
+    .concat()
+}
+
 /// The chunks' fill module over a terrain's group (`vertex_storage`: the
 /// pool a linear storage buffer instead of a 2D `rgba32uint` DataTexture).
 pub(crate) fn fill_source(vertex_storage: bool) -> String {
@@ -213,6 +228,36 @@ impl GrassRenderer {
                 entry(8, cs, show_list),
             ],
         });
+        let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("grass light"),
+            entries: &[
+                entry(0, cs, buffer(uniform)),
+                entry(1, cs, buffer(ro)),
+                entry(
+                    2,
+                    cs,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                ),
+                entry(
+                    3,
+                    cs,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                ),
+                entry(
+                    4,
+                    cs,
+                    wgpu::BindingType::StorageTexture {
+                        access: wgpu::StorageTextureAccess::WriteOnly,
+                        format: wgpu::TextureFormat::Rgba32Float,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                    },
+                ),
+            ],
+        });
         let map = wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable: true },
             view_dimension: wgpu::TextureViewDimension::D2,
@@ -290,6 +335,7 @@ impl GrassRenderer {
                 ),
                 list_read,
                 entry(8, vs, buffer(uniform)),
+                entry(9, fs, lean),
             ],
         });
         let pl = |label, layouts: &[&wgpu::BindGroupLayout]| {
@@ -310,6 +356,7 @@ impl GrassRenderer {
             shadow_layout: pl("grass shadow", &[p.shadow_layout, &draw_layout]),
             fill_layout,
             show_layout,
+            light_layout,
             maps_layout,
             white,
             map_sampler,
@@ -505,12 +552,12 @@ impl GrassRenderer {
     }
 
     /// The fill pipelines (evaluate, scan, compact) over the terrain's
-    /// layout and the shown blades' (mark, place, list).
+    /// layout, the shown blades' (mark, place, list) and the light grid's.
     pub(super) fn make_fill(
         &self,
         device: &wgpu::Device,
         terrain_layout: &wgpu::BindGroupLayout,
-    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 6]> {
+    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 7]> {
         let module = |label, src: String| {
             crate::gpu::shader_module(
                 device,
@@ -522,6 +569,7 @@ impl GrassRenderer {
         };
         let fill_module = module("grass fill", fill_source(self.vertex_storage));
         let show_module = module("grass show", show_source(self.vertex_storage));
+        let light_module = module("grass light", light_source());
         let layout = |label, layouts: &[&wgpu::BindGroupLayout]| {
             let layouts: Vec<_> = layouts.iter().map(|l| Some(*l)).collect();
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -535,6 +583,7 @@ impl GrassRenderer {
             &[&self.fill_layout, terrain_layout, &self.maps_layout],
         );
         let show_layout = layout("grass show", &[&self.show_layout]);
+        let light_layout = layout("grass light", &[&self.light_layout, terrain_layout]);
         let device = device.clone();
         let fill = crate::deferred::Deferred::anywhere(move || {
             let device = &device;
@@ -558,6 +607,7 @@ impl GrassRenderer {
                 pipeline(&show_layout, &show_module, "mark"),
                 pipeline(&show_layout, &show_module, "place"),
                 pipeline(&show_layout, &show_module, "list"),
+                pipeline(&light_layout, &light_module, "light"),
             ]
         });
         crate::deferred::Start::start(&fill);

@@ -76,7 +76,20 @@ fn surface_reflection(at: ShadeAt, r: vec3<f32>, roughness: f32, gi: GiSample) -
 // its Fresnel taken at `facet`. `cover` is the fraction shaded by a
 // porous canopy rather than screen horizons, and its premultiplied sky visibility.
 fn surface_gather(at: ShadeAt, around: vec3<f32>, facet: vec3<f32>, roughness: f32, cover: vec2<f32>) -> Gathered {
-  var o: Gathered;
+  let open = surface_open(at, cover);
+  return surface_gather_from(at, open, around, facet, roughness, gi_sample_at(at.p, open.ambient_n));
+}
+
+// What stands open round a surface: the screen's occlusion at its pixel
+// and the normal its diffuse light arrives along (`cover` as
+// surface_gather's).
+struct SurfaceOpen {
+  occlusion: ScreenOcclusion,
+  ambient_n: vec3<f32>,
+};
+
+fn surface_open(at: ShadeAt, cover: vec2<f32>) -> SurfaceOpen {
+  var o: SurfaceOpen;
   o.occlusion = ScreenOcclusion(1.0, 1.0, vec3<f32>(0.0));
   var ambient_n = at.n;
   if (at.screen) {
@@ -93,11 +106,19 @@ fn surface_gather(at: ShadeAt, around: vec3<f32>, facet: vec3<f32>, roughness: f
     if (cover.x < 1.0) { ambient_n = normalize(mix(ambient_n, at.n, cover.y / max(visible, 1e-8))); }
     o.occlusion.ambient = visible;
   }
-  // The field's one gather, for the diffuse light along the ambient
-  // normal and the reflections' stand-in for the sky.
-  let gi = gi_sample_at(at.p, ambient_n);
+  o.ambient_n = ambient_n;
+  return o;
+}
+
+// surface_gather from the field's gather `gi` at the surface (its one
+// gather, for the diffuse light along the ambient normal and the
+// reflections' stand-in for the sky): the field's own there, or what a
+// surface reads of it from a table of its own (the grass's light grid).
+fn surface_gather_from(at: ShadeAt, open: SurfaceOpen, around: vec3<f32>, facet: vec3<f32>, roughness: f32, gi: GiSample) -> Gathered {
+  var o: Gathered;
+  o.occlusion = open.occlusion;
   o.gi = gi;
-  o.irradiance = surface_irradiance(at, ambient_n, gi);
+  o.irradiance = surface_irradiance(at, open.ambient_n, gi);
   // three.js's getIBLRadiance (r170): the reflection bent towards the
   // normal by roughness squared before the prefiltered map is read (a
   // rough surface reflects around its normal, not the mirror direction;
@@ -302,6 +323,14 @@ fn surface_direct(s: Surface, at: ShadeAt, sun: vec3<f32>, sunlit: f32, ao: f32)
 fn surface_shade(s: Surface, at: ShadeAt, sun: StyleSun, sunlit: f32, emissive: vec3<f32>, intensity: f32, keep: f32) -> Shaded {
   let direct = surface_direct(s, at, sun.direct, sunlit, 1.0);
   return surface_sum(s, direct, surface_ambient(s, at, at.n, 0.0), emissive, intensity, keep * sun.keep);
+}
+
+// surface_shade with the field's gather at the surface given (`gi`:
+// surface_gather_from).
+fn surface_shade_from(s: Surface, at: ShadeAt, sun: StyleSun, sunlit: f32, emissive: vec3<f32>, intensity: f32, keep: f32, gi: GiSample) -> Shaded {
+  let direct = surface_direct(s, at, sun.direct, sunlit, 1.0);
+  let g = surface_gather_from(at, surface_open(at, vec2<f32>(0.0)), at.n, at.n, s.roughness, gi);
+  return surface_sum(s, direct, surface_ambient_from(s, at, at.n, g), emissive, intensity, keep * sun.keep);
 }
 
 // A matte body at `at` under `sun` (a lit particle, a puff of smoke): the

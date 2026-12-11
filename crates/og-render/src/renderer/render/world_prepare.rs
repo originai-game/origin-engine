@@ -156,6 +156,8 @@ impl Renderer {
                     .1
                     .map(|w| w.field),
                     trample: self.world.trample.grid(),
+                    probes: &self.lights.field.buffer,
+                    moments: &self.lights.field.moments.view,
                 },
                 view_frustum,
                 &|h| textures.get(h.index()).map(|t| &t.view),

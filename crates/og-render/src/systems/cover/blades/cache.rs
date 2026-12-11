@@ -71,6 +71,11 @@ pub(super) struct FieldCache {
     pub(super) pool: Pool,
     /// The shown blades, a place per blade of the pool.
     pub(super) list: Pool,
+    /// The light grid (cover_blades_light.wgsl), and its group by the
+    /// irradiance field's buffer and moments it was made over.
+    pub(super) light: wgpu::TextureView,
+    pub(super) light_cache:
+        crate::gpu::bind_cache::SingleBindCache<(wgpu::Buffer, wgpu::TextureView)>,
     pub(super) blade_tex: wgpu::TextureView,
     pub(super) fill_group: wgpu::BindGroup,
     pub(super) show_group: wgpu::BindGroup,
@@ -106,6 +111,7 @@ impl FieldCache {
             sampler,
             &self.list,
             &self.starts,
+            &self.light,
         );
     }
     /// Pages the pool holds.
@@ -196,6 +202,7 @@ fn build_draw_group(
     sampler: &wgpu::Sampler,
     list: &Pool,
     starts: &wgpu::Buffer,
+    light: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("grass"),
@@ -241,6 +248,10 @@ fn build_draw_group(
                     offset: 0,
                     size: std::num::NonZeroU64::new(u64::from(MAX_CHUNKS) * 16),
                 }),
+            },
+            wgpu::BindGroupEntry {
+                binding: 9,
+                resource: wgpu::BindingResource::TextureView(light),
             },
         ],
     })
@@ -365,6 +376,24 @@ impl GrassRenderer {
                 wgpu::TextureUsages::STORAGE_BINDING,
             ))
         };
+        // Four texels a cell, side by side.
+        let light = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("grass light"),
+                size: wgpu::Extent3d {
+                    width: LIGHT_CELLS * 4,
+                    height: LIGHT_CELLS,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+            .create_view(&Default::default());
         let blocks = make(
             "grass blocks",
             u64::from(blades / SHOW_BLOCK) * 4,
@@ -437,6 +466,7 @@ impl GrassRenderer {
             &self.map_sampler,
             &list,
             &starts,
+            &light,
         );
         FieldCache {
             key: 0,
@@ -457,6 +487,8 @@ impl GrassRenderer {
             args,
             pool,
             list,
+            light,
+            light_cache: Default::default(),
             blade_tex,
             fill_group,
             show_group,

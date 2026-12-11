@@ -37,6 +37,7 @@ pub(super) struct DrawGpu {
     pub(super) view_proj: [[f32; 4]; 4],
     pub(super) prev_view_proj: [[f32; 4]; 4],
     pub(super) model: [[f32; 4]; 4],
+    pub(super) unmodel: [[f32; 4]; 4],
     pub(super) eye: [f32; 4],
     pub(super) forward: [f32; 4],
     pub(super) heights: [f32; 4],
@@ -54,6 +55,7 @@ pub(super) struct DrawGpu {
     pub(super) rows: [u32; 4],
     pub(super) canopy: [f32; 4],
     pub(super) style: [f32; 4],
+    pub(super) light: [f32; 4],
     pub(super) wind: [WindFieldGpu; 2],
 }
 

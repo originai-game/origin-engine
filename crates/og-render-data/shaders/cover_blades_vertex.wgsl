@@ -50,6 +50,8 @@ fn grass_listed(i: u32) -> u32 { return textureLoad(grass_list, data_at(i), 0).x
 //#endif
 // Per drawn chunk: where each level's blades start in its part of the list.
 @group(1) @binding(8) var<uniform> grass_starts: array<vec4<u32>, 2048>;
+// The light grid (cover_blades_light.wgsl): four texels a cell.
+@group(1) @binding(9) var grass_light_tex: texture_2d<f32>;
 
 // A card's texel at `uv` (GrassVertex.uv), for the fragment stages: its
 // tile read at the level the card is drawn at, half that level's texel

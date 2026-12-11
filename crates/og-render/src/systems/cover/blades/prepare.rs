@@ -433,10 +433,17 @@ impl GrassRenderer {
             let per_pixel = 2.0 / (proj.y_axis.y.abs().max(1e-6) * view.height.max(1) as f32);
             let [base_color, tip_color, dry_color, variation] = look_gpu(&g, distance);
             let [extinction, top] = canopy(&g);
+            // The light grid: over the blades' reach round the camera, its
+            // corner on a whole cell.
+            let light_cell = (2.0 * distance / (LIGHT_CELLS - 2) as f32).max(LIGHT_CELL);
+            let eye = Vec2::new(view.camera.x, view.camera.z);
+            let light_corner =
+                ((eye / light_cell).floor() - Vec2::splat((LIGHT_CELLS / 2) as f32)) * light_cell;
             let draw = DrawGpu {
                 view_proj: view.frame.view_proj.to_cols_array_2d(),
                 prev_view_proj: view.prev_view_proj.to_cols_array_2d(),
                 model: t.transform.to_cols_array_2d(),
+                unmodel: t.transform.inverse().to_cols_array_2d(),
                 eye: view
                     .camera
                     .extend(f32::from(u8::from(view.frame.orthographic)))
@@ -495,6 +502,12 @@ impl GrassRenderer {
                     f32::from(u8::from(has_texture)),
                     a2c,
                 ],
+                light: [
+                    light_corner.x,
+                    light_corner.y,
+                    light_cell,
+                    g.tallest() * 0.5,
+                ],
                 wind: view.wind,
             };
             let w = |b: &wgpu::Buffer, bytes: &[u8]| {
@@ -536,9 +549,43 @@ impl GrassRenderer {
                     })
                 })
                 .clone();
+            let f = &mut self.fields[slot];
+            let (uniform, out) = (f.draw_uniform.clone(), f.light.clone());
+            let light = f
+                .light_cache
+                .get_or_insert_with((view.probes.clone(), view.moments.clone()), || {
+                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("grass light"),
+                        layout: &self.light_layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: uniform.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: view.probes.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::TextureView(view.moments),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: wgpu::BindingResource::Sampler(&self.map_sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 4,
+                                resource: wgpu::BindingResource::TextureView(&out),
+                            },
+                        ],
+                    })
+                })
+                .clone();
             frame.fields.push(GrassField {
                 slot,
                 maps,
+                light,
                 terrain_draw: k,
                 jobs: jobs.len() as u32,
                 slices: slices.len() as u32,

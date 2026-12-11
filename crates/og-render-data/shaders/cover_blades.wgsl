@@ -181,6 +181,31 @@ fn grass_canopy(above: f32, l: vec3<f32>) -> f32 {
   return exp(-grass.canopy.x * path);
 }
 
+// The irradiance field's harmonics at `p`, from the field's light grid
+// (cover_blades_light.wgsl) and not a gather of its own: a blade is a
+// pixel or two wide and the field's probes stand a metre and more apart,
+// so the cells round a blade hold all the field says there. The four
+// cells round `p`, each weighed by its share of the field (bilinear, the
+// harmonics stored times their weight).
+fn grass_light(p: vec3<f32>) -> GiSample {
+  var o = GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0);
+  if (!OG_GI) { return o; }
+  let g = clamp((p.xz - grass.light.xy) / grass.light.z - 0.5, vec2<f32>(0.0), vec2<f32>(f32(GRASS_LIGHT_CELLS - 1u)));
+  let base = min(vec2<u32>(g), vec2<u32>(GRASS_LIGHT_CELLS - 2u));
+  let f = g - vec2<f32>(base);
+  for (var i = 0u; i < 4u; i++) {
+    let c = vec2<u32>(i & 1u, i >> 1u);
+    let share = mix(1.0 - f.x, f.x, f32(c.x)) * mix(1.0 - f.y, f.y, f32(c.y));
+    let at = vec2<i32>(vec2<u32>((base.x + c.x) * 4u, base.y + c.y));
+    o.r += textureLoad(grass_light_tex, at, 0) * share;
+    o.g += textureLoad(grass_light_tex, at + vec2<i32>(1, 0), 0) * share;
+    o.b += textureLoad(grass_light_tex, at + vec2<i32>(2, 0), 0) * share;
+    o.w += textureLoad(grass_light_tex, at + vec2<i32>(3, 0), 0).x * share;
+  }
+  if (o.w <= 1e-5) { return GiSample(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0.0); }
+  return GiSample(o.r / o.w, o.g / o.w, o.b / o.w, o.w);
+}
+
 @fragment
 fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
   let strip_du = max(fwidthFine(in.strip.x), 1e-4);
@@ -289,7 +314,7 @@ fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
   let at = ShadeAt(p, n0, n0, v, in.clip.xy, false, true, true);
   let under = n_dot_l * shadow * select(1.0, grass.base_color.w, backlit);
   s.translucency = grass.base_color.w * (1.0 - in.far);
-  let lit = surface_shade(s, at, own, under, decaled.emissive, 1.0, mix(in.shading.x, in.mean.y, in.far));
+  let lit = surface_shade_from(s, at, own, under, decaled.emissive, 1.0, mix(in.shading.x, in.mean.y, in.far), grass_light(p));
   if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), out_a); }
   return vec4<f32>(apply_fog(shaded_color(lit), p), out_a);
 }

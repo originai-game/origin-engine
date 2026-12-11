@@ -4,15 +4,16 @@ use super::*;
 use crate::gpu::bundle::Encode;
 
 impl GrassRenderer {
-    /// Fills this frame's new chunks, lists the blades the view shows and
-    /// writes the draws' arguments (before every pass that draws them).
+    /// Fills this frame's new chunks, lists the blades the view shows,
+    /// writes the draws' arguments and gathers the light grids (before
+    /// every pass that draws them).
     pub(crate) fn encode(
         &self,
         encoder: &mut crate::Encoder,
         frame: &GrassFrame,
         terrain_draws: &[impl GroundDraw],
     ) {
-        let Some([evaluate, scan, compact, mark, place, list]) =
+        let Some([evaluate, scan, compact, mark, place, list, light]) =
             self.fill.as_ref().and_then(|f| f.ready())
         else {
             return;
@@ -45,6 +46,10 @@ impl GrassRenderer {
                 pass.dispatch_workgroups(field.shown_chunks.div_ceil(64), 1, 1);
                 pass.set_pipeline(list);
                 pass.dispatch_workgroups(field.show_slices, 1, 1);
+                pass.set_bind_group(0, &field.light, &[]);
+                pass.set_bind_group(1, terrain_draws[field.terrain_draw].group(), &[0]);
+                pass.set_pipeline(light);
+                pass.dispatch_workgroups(LIGHT_CELLS / 8, LIGHT_CELLS / 8, 1);
             }
         }
     }

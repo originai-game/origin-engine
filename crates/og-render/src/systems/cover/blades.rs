@@ -31,7 +31,10 @@
 //! boundary): an indexed indirect draw per chunk and level, of the blades
 //! it shows and no other. The vertex stage reads a blade through the list
 //! and bends it in og.Wind's simulated field (foliage_sway.wgsl
-//! `sway_stem`) and the trample map. Past the blades the terrain takes
+//! `sway_stem`) and the trample map. A fourth pass
+//! (cover_blades_light.wgsl) gathers the irradiance field's light over the
+//! ground round the camera into the field's light grid, which the blades'
+//! fragments read in place of a gather each. Past the blades the terrain takes
 //! the cover field's colour (cover/field.rs, terrain_cover.wgsl), so the
 //! far field is the same colour as the near one.
 //!
@@ -323,6 +326,11 @@ const RANK_STEP: f32 = 1.0 / 4095.0;
 /// round a receiver, and ground that falls away from the sun carries a
 /// shadow farther.
 const CAST_MARGIN: f32 = 2.0;
+/// Cells a side of a field's light grid (cover_blades_light.wgsl; a
+/// multiple of its workgroup's 8), and the least a cell's side (m): the
+/// irradiance field's finest probes stand about that far apart.
+pub const LIGHT_CELLS: u32 = 320;
+const LIGHT_CELL: f32 = 1.0;
 /// The narrowest a blade draws (px).
 const MIN_WIDTH_PX: f32 = 1.0;
 /// The upper blade's gloss (cover_blades.wgsl grass_sheen): gusts show as
@@ -350,6 +358,8 @@ pub(crate) struct GrassField {
     /// Draws this frame: each one's chunk record times 4 plus its level
     /// of detail, its place in the draws' arguments.
     draws: Vec<u32>,
+    /// Its light grid's group (cover_blades_light.wgsl).
+    light: wgpu::BindGroup,
     /// The chunks it draws, and the slices of the pool their blades reach
     /// (cover_blades_show.wgsl).
     shown_chunks: u32,
@@ -427,12 +437,17 @@ pub(crate) struct GrassView<'a> {
     pub wind: [WindFieldGpu; 2],
     /// The trample map this frame (`trample.rs` `Trample::grid`).
     pub trample: [f32; 4],
+    /// The irradiance field's buffer and moments atlas (`field.rs`), which
+    /// the fields' light grids are gathered from.
+    pub probes: &'a wgpu::Buffer,
+    pub moments: &'a wgpu::TextureView,
 }
 
 /// Fills and draws [`GrassDraw`]s.
 pub(crate) struct GrassRenderer {
     fill_layout: wgpu::BindGroupLayout,
     show_layout: wgpu::BindGroupLayout,
+    light_layout: wgpu::BindGroupLayout,
     /// The fill's group 2: a field's density and height maps and their
     /// sampler; `white` stands in for a map a field lacks.
     maps_layout: wgpu::BindGroupLayout,
@@ -459,9 +474,9 @@ pub(crate) struct GrassRenderer {
     /// field is in the scene (gpu/deferred.rs).
     pipelines: Option<crate::deferred::Deferred<[wgpu::RenderPipeline; 4]>>,
     /// The fill pipelines (evaluate, scan, compact) over the terrain
-    /// layout and the shown blades' (mark, place, list), asked for as the
-    /// draw pipelines are.
-    fill: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 6]>>,
+    /// layout, the shown blades' (mark, place, list) and the light
+    /// grid's, asked for as the draw pipelines are.
+    fill: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 7]>>,
     tile: wgpu::Buffer,
     indices: wgpu::Buffer,
     fields: Vec<cache::FieldCache>,
