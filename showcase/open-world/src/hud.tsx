@@ -263,7 +263,7 @@ export function ExploreHud() {
       <View class="absolute top-5 end-6 flex-col items-center gap-y-2">
         <View class="relative items-center justify-center">
           <View class="w-36 h-36 rounded-full overflow-hidden border-2 border-white/28 bg-[#08131b] surface-rim shadow-float relative">
-            <Image src="base/ui/island-map" class="absolute inset-0 w-full h-full object-cover opacity-90" />
+            <Image src={chart()?.texture ?? 0} class="absolute inset-0 w-full h-full object-cover opacity-90" />
             <View class="absolute inset-1 rounded-full border border-cyan-200/20" />
             {/* Shrine markers */}
             <For each={shrines() ?? []} key={(s) => s.id}>

@@ -159,12 +159,6 @@
       "visibility": "public"
     },
     {
-      "path": "assets/ui/island-map.png",
-      "sha256": "354af6313d7826e51e8f696da7e04491d76250742d2f6ebb0b2dda1fa2f6472a",
-      "size": 660515,
-      "visibility": "public"
-    },
-    {
       "path": "assets/ui/key-art.png",
       "sha256": "fc88155f33401b638f8792a40836d65a5ece6faa0f6d6e66f931b9c4a325c169",
       "size": 2075370,
