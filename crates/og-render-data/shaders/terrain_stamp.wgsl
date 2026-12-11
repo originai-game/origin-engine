@@ -18,7 +18,8 @@ struct StampIn {
 };
 
 struct StampOut {
-  @builtin(position) clip: vec4<f32>,
+  // Invariant, as TerrainOut's (terrain_lit.wgsl).
+  @invariant @builtin(position) clip: vec4<f32>,
   @location(0) world: vec3<f32>,
   @location(1) normal: vec3<f32>,
   @location(2) cur_clip: vec4<f32>,

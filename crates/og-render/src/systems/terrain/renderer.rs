@@ -23,7 +23,9 @@ impl TerrainRenderer {
         self.samples = samples;
         let all = std::iter::once(&self.passes).chain(&self.holed);
         for passes in all {
-            for lit in passes.lit.iter().chain(&passes.stamp_lit) {
+            let lit = passes.lit.iter().chain(&passes.stamp_lit);
+            let over = passes.lit_over.iter().chain(&passes.stamp_lit_over);
+            for lit in lit.chain(over) {
                 for lit in lit.each() {
                     lit.set_samples(samples);
                 }

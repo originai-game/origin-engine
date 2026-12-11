@@ -431,7 +431,11 @@ impl Renderer {
                     d,
                     terrain_draws,
                     indices,
-                    terrain::TerrainPass::Lit,
+                    if shared_depth {
+                        terrain::TerrainPass::LitOver
+                    } else {
+                        terrain::TerrainPass::Lit
+                    },
                     view_frustum,
                 )
             });
@@ -478,7 +482,11 @@ impl Renderer {
             part!("main: grass");
             stats.draw_calls += bundled!("main: grass", |d| x.draw(
                 d,
-                blades::GrassPass::Lit,
+                if shared_depth {
+                    blades::GrassPass::LitOver
+                } else {
+                    blades::GrassPass::Lit
+                },
                 grass_frame,
                 Some(fx_group),
                 f32::INFINITY,

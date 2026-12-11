@@ -19,7 +19,10 @@
 // shaded past the cascades by the terrain's horizon map, then fogged.
 
 struct TerrainOut {
-  @builtin(position) clip: vec4<f32>,
+  // Invariant: the lit pass draws over the depth the prepass laid and
+  // tests it for equality (terrain/passes.rs `over`); a position computed
+  // a bit apart in the two leaves pinholes to the background.
+  @invariant @builtin(position) clip: vec4<f32>,
   @location(0) world: vec3<f32>,
   @location(1) cur_clip: vec4<f32>,
   @location(2) prev_clip: vec4<f32>,

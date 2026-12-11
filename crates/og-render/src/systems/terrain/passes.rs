@@ -73,12 +73,17 @@ pub(super) fn terrain_passes(
         }
         .front()
     };
+    // `over`: the lit pass over the depth the prepass laid for the ground
+    // (post::shares_prepass_depth), tested for equality and left as it
+    // is: a ground with holes discards, and a stage that discards with
+    // the depth write on is tested after it has run.
     let lit = |label: &'static str,
                layout: &wgpu::PipelineLayout,
                vs: &'static str,
                fs: &'static str,
                buffers: &'static [Option<wgpu::VertexBufferLayout<'static>>],
-               mirrored: bool| {
+               mirrored: bool,
+               over: bool| {
         let (device, layout, module) = (device.clone(), layout.clone(), lit_module.clone());
         Variants::new(declared, move |features| {
             let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
@@ -97,8 +102,12 @@ pub(super) fn terrain_passes(
                         fs,
                         buffers,
                         cull: Some(wgpu::Face::Back),
-                        depth_write: true,
-                        depth_compare: crate::LIT_DEPTH_COMPARE,
+                        depth_write: !over,
+                        depth_compare: if over {
+                            wgpu::CompareFunction::Equal
+                        } else {
+                            crate::LIT_DEPTH_COMPARE
+                        },
                         blend: None,
                         samples,
                     },
@@ -221,7 +230,18 @@ pub(super) fn terrain_passes(
         })
     };
     TerrainPasses {
-        lit: [false, true].map(|m| Rc::new(lit("terrain", &lit_layout, "vs", "fs", &[], m))),
+        lit: [false, true].map(|m| Rc::new(lit("terrain", &lit_layout, "vs", "fs", &[], m, false))),
+        lit_over: [false, true].map(|m| {
+            Rc::new(lit(
+                "terrain over prepass",
+                &lit_layout,
+                "vs",
+                "fs",
+                &[],
+                m,
+                true,
+            ))
+        }),
         prepass: [false, true].map(|m| {
             Rc::new(prepass(
                 "terrain prepass",
@@ -247,6 +267,18 @@ pub(super) fn terrain_passes(
                 "fs_stamp",
                 STAMP_BUFFERS,
                 m,
+                false,
+            ))
+        }),
+        stamp_lit_over: [false, true].map(|m| {
+            Rc::new(lit(
+                "terrain stamp over prepass",
+                &stamp_lit_layout,
+                "vs_stamp",
+                "fs_stamp",
+                STAMP_BUFFERS,
+                m,
+                true,
             ))
         }),
         stamp_prepass: [false, true].map(|m| {

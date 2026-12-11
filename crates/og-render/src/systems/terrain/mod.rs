@@ -521,9 +521,12 @@ pub(crate) struct TerrainPasses {
     /// determinant, [`crate::mirrors`]), which take clockwise as the
     /// front. The shadows draw both faces and need no second.
     pub lit: [Rc<Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>>; 2],
+    /// `lit` over the depth the prepass laid (`post::shares_prepass_depth`).
+    pub lit_over: [Rc<Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>>; 2],
     pub prepass: [Rc<Variants<Deferred<wgpu::RenderPipeline>>>; 2],
     pub shadow: Rc<Deferred<wgpu::RenderPipeline>>,
     pub stamp_lit: [Rc<Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>>; 2],
+    pub stamp_lit_over: [Rc<Variants<crate::deferred::Sampled<wgpu::RenderPipeline>>>; 2],
     pub stamp_prepass: [Rc<Variants<Deferred<wgpu::RenderPipeline>>>; 2],
     pub stamp_shadow: Rc<Deferred<wgpu::RenderPipeline>>,
     /// The corner cache's writer (`terrain_corners.wgsl`).
@@ -548,11 +551,15 @@ impl TerrainPasses {
         let m = usize::from(mirrored);
         self.lit[m].start(features);
         if prepass {
+            // A frame of one sample a pixel draws the lit pass over the
+            // prepass's depth; one of more draws `lit`, started above.
+            self.lit_over[m].start(features);
             self.prepass[m].start(features);
         }
         if stamps {
             self.stamp_lit[0].start(features);
             if prepass {
+                self.stamp_lit_over[0].start(features);
                 self.stamp_prepass[0].start(features);
             }
         }
@@ -571,6 +578,8 @@ impl TerrainPasses {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TerrainPass {
     Lit,
+    /// The lit pass over the depth the prepass laid.
+    LitOver,
     Prepass,
     Shadow,
 }

@@ -316,7 +316,7 @@ impl GrassRenderer {
     pub(super) fn make_pipelines(
         &self,
         device: &wgpu::Device,
-    ) -> crate::deferred::Deferred<[wgpu::RenderPipeline; 3]> {
+    ) -> crate::deferred::Deferred<[wgpu::RenderPipeline; 4]> {
         let device = device.clone();
         let (off, samples, vertex_storage, pcss) =
             (self.off, self.samples, self.vertex_storage, self.pcss);
@@ -339,24 +339,37 @@ impl GrassRenderer {
             };
             let lit_module = module("grass", off.compose_lit(lit_source(vertex_storage), pcss));
             let shadow_module = module("grass shadow", shadow_source(vertex_storage));
-            let lit = crate::hdr_pipeline_with(
-                device,
-                &[filter],
-                crate::HdrPipeline {
-                    alpha_to_coverage: samples > 1,
-                    label: "grass",
-                    layout: &lit_layout,
-                    module: &lit_module,
-                    vs: "vs",
-                    fs: "fs",
-                    buffers: &[],
-                    cull: None,
-                    depth_write: true,
-                    depth_compare: crate::LIT_DEPTH_COMPARE,
-                    blend: None,
-                    samples,
-                },
-            );
+            // `over`: over the depth the prepass laid for the blades
+            // (post::shares_prepass_depth), which the pass tests for
+            // equality and leaves as it is. With the write on, a stage
+            // that discards (a blade's cut) is depth tested after it has
+            // run, so every blade behind another is shaded first.
+            let lit_as = |label, over: bool| {
+                crate::hdr_pipeline_with(
+                    device,
+                    &[filter],
+                    crate::HdrPipeline {
+                        alpha_to_coverage: samples > 1,
+                        label,
+                        layout: &lit_layout,
+                        module: &lit_module,
+                        vs: "vs",
+                        fs: "fs",
+                        buffers: &[],
+                        cull: None,
+                        depth_write: !over,
+                        depth_compare: if over {
+                            wgpu::CompareFunction::Equal
+                        } else {
+                            crate::LIT_DEPTH_COMPARE
+                        },
+                        blend: None,
+                        samples,
+                    },
+                )
+            };
+            let lit = lit_as("grass", false);
+            let lit_over = lit_as("grass over prepass", true);
             let depth = Some(wgpu::DepthStencilState {
                 format: crate::DEPTH_FORMAT,
                 depth_write_enabled: Some(true),
@@ -435,7 +448,7 @@ impl GrassRenderer {
                 unclipped,
                 &[],
             );
-            [lit, prepass, shadow]
+            [lit, prepass, shadow, lit_over]
         });
         crate::deferred::Start::start(&pipelines);
         pipelines
