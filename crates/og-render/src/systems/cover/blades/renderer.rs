@@ -8,15 +8,27 @@ const SHADING: crate::Shading = crate::Shading::lit().weather().effects(2).decal
 
 const BLADE_BUF_DECL: &str = "@group(1) @binding(1) var<storage, read> grass_blades: array<vec4<u32>>;\nfn grass_blade_word(i: u32) -> vec4<u32> { return grass_blades[i]; }";
 
+const LIST_BUF_DECL: &str = "@group(1) @binding(7) var<storage, read> grass_list: array<u32>;\nfn grass_listed(i: u32) -> u32 { return grass_list[i]; }";
+
+const SHOW_BLADE_BUF_DECL: &str = "@group(0) @binding(1) var<storage, read> grass_blades: array<vec4<u32>>;\nfn grass_blade_word(i: u32) -> vec4<u32> { return grass_blades[i]; }";
+
+const SHOW_LIST_BUF_DECL: &str = "@group(0) @binding(8) var<storage, read_write> grass_list: array<u32>;\nfn grass_list_blade(i: u32, blade: u32) { grass_list[i] = blade; }";
+
 const FILL_BUF_DECL: &str = "@group(0) @binding(5) var<storage, read_write> pool: array<vec4<u32>>;\nfn grass_store_blade(i: u32, words: vec4<u32>) { pool[i] = words; }";
 
 fn grass_blade_wgsl(vertex_storage: bool) -> String {
     use og_gpu::shader_composer::{ShaderComposeRequest, ShaderDefines, compose};
-    let base = wgsl!("cover_blades_vertex.wgsl");
+    let base = concat!(
+        wgsl!("cover_blades_view.wgsl"),
+        wgsl!("cover_blades_vertex.wgsl")
+    );
     compose(&ShaderComposeRequest {
         source: base,
         defines: ShaderDefines::NONE.with(ShaderDefines::VERTEX_STORAGE, vertex_storage),
-        hooks: &[("grass_blades_read", BLADE_BUF_DECL)],
+        hooks: &[
+            ("grass_blades_read", BLADE_BUF_DECL),
+            ("grass_list_read", LIST_BUF_DECL),
+        ],
         ..ShaderComposeRequest::new(base)
     })
     .expect("valid cover_blades_vertex WGSL composition")
@@ -81,13 +93,28 @@ pub(crate) fn fill_source(vertex_storage: bool) -> String {
     .concat()
 }
 
-/// The draws' arguments module.
-pub(crate) fn args_source() -> String {
+/// The shown blades' module: the frame's list of them and the draws'
+/// arguments (`vertex_storage`: the pool and the list linear storage
+/// buffers instead of data textures).
+pub(crate) fn show_source(vertex_storage: bool) -> String {
+    use og_gpu::shader_composer::{ShaderComposeRequest, ShaderDefines, compose};
+    let base = wgsl!("cover_blades_show.wgsl");
+    let show = compose(&ShaderComposeRequest {
+        source: base,
+        defines: ShaderDefines::NONE.with(ShaderDefines::VERTEX_STORAGE, vertex_storage),
+        hooks: &[
+            ("grass_blades_read", SHOW_BLADE_BUF_DECL),
+            ("grass_list_write", SHOW_LIST_BUF_DECL),
+        ],
+        ..ShaderComposeRequest::new(base)
+    })
+    .expect("valid cover_blades_show WGSL composition");
     [
         crate::LIBRARY_WGSL,
         crate::wind::WIND_COMMON_WGSL,
         crate::ground::GRASS_COMMON_WGSL,
-        wgsl!("cover_blades_args.wgsl"),
+        wgsl!("cover_blades_view.wgsl"),
+        &show,
     ]
     .concat()
 }
@@ -159,13 +186,31 @@ impl GrassRenderer {
                 entry(6, cs, buffer(ro)),
             ],
         });
-        let args_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("grass args"),
+        // The pool read and the list written: buffers, or data textures.
+        let (show_pool, show_list) = if p.vertex_storage {
+            (buffer(ro), buffer(rw))
+        } else {
+            (
+                crate::gpu::data_texture::data_entry(1, cs, true).ty,
+                wgpu::BindingType::StorageTexture {
+                    access: wgpu::StorageTextureAccess::WriteOnly,
+                    format: wgpu::TextureFormat::R32Uint,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                },
+            )
+        };
+        let show_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("grass show"),
             entries: &[
                 entry(0, cs, buffer(uniform)),
-                entry(1, cs, buffer(ro)),
-                entry(2, cs, buffer(ro)),
-                entry(3, cs, buffer(rw)),
+                entry(1, cs, show_pool),
+                entry(2, cs, buffer(uniform)),
+                entry(3, cs, buffer(uniform)),
+                entry(4, cs, buffer(ro)),
+                entry(5, cs, buffer(rw)),
+                entry(6, cs, buffer(rw)),
+                entry(7, cs, buffer(rw)),
+                entry(8, cs, show_list),
             ],
         });
         let map = wgpu::BindingType::Texture {
@@ -216,10 +261,13 @@ impl GrassRenderer {
         });
         let vs = wgpu::ShaderStages::VERTEX;
         let fs = wgpu::ShaderStages::FRAGMENT;
-        let pool_read = if p.vertex_storage {
-            entry(1, vs, buffer(ro))
+        let (pool_read, list_read) = if p.vertex_storage {
+            (entry(1, vs, buffer(ro)), entry(7, vs, buffer(ro)))
         } else {
-            crate::gpu::data_texture::data_entry(1, vs, true)
+            (
+                crate::gpu::data_texture::data_entry(1, vs, true),
+                crate::gpu::data_texture::data_entry(7, vs, true),
+            )
         };
         let lean = wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable: false },
@@ -240,6 +288,8 @@ impl GrassRenderer {
                     fs,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 ),
+                list_read,
+                entry(8, vs, buffer(uniform)),
             ],
         });
         let pl = |label, layouts: &[&wgpu::BindGroupLayout]| {
@@ -259,7 +309,7 @@ impl GrassRenderer {
             ),
             shadow_layout: pl("grass shadow", &[p.shadow_layout, &draw_layout]),
             fill_layout,
-            args_layout,
+            show_layout,
             maps_layout,
             white,
             map_sampler,
@@ -455,12 +505,12 @@ impl GrassRenderer {
     }
 
     /// The fill pipelines (evaluate, scan, compact) over the terrain's
-    /// layout and the args pipeline.
+    /// layout and the shown blades' (mark, place, list).
     pub(super) fn make_fill(
         &self,
         device: &wgpu::Device,
         terrain_layout: &wgpu::BindGroupLayout,
-    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 4]> {
+    ) -> crate::deferred::Deferred<[wgpu::ComputePipeline; 6]> {
         let module = |label, src: String| {
             crate::gpu::shader_module(
                 device,
@@ -471,7 +521,7 @@ impl GrassRenderer {
             )
         };
         let fill_module = module("grass fill", fill_source(self.vertex_storage));
-        let args_module = module("grass args", args_source());
+        let show_module = module("grass show", show_source(self.vertex_storage));
         let layout = |label, layouts: &[&wgpu::BindGroupLayout]| {
             let layouts: Vec<_> = layouts.iter().map(|l| Some(*l)).collect();
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -484,7 +534,7 @@ impl GrassRenderer {
             "grass fill",
             &[&self.fill_layout, terrain_layout, &self.maps_layout],
         );
-        let args_layout = layout("grass args", &[&self.args_layout]);
+        let show_layout = layout("grass show", &[&self.show_layout]);
         let device = device.clone();
         let fill = crate::deferred::Deferred::anywhere(move || {
             let device = &device;
@@ -505,7 +555,9 @@ impl GrassRenderer {
                 pipeline(&fill_layout, &fill_module, "evaluate"),
                 pipeline(&fill_layout, &fill_module, "scan"),
                 pipeline(&fill_layout, &fill_module, "compact"),
-                pipeline(&args_layout, &args_module, "args"),
+                pipeline(&show_layout, &show_module, "mark"),
+                pipeline(&show_layout, &show_module, "place"),
+                pipeline(&show_layout, &show_module, "list"),
             ]
         });
         crate::deferred::Start::start(&fill);

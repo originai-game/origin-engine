@@ -108,9 +108,10 @@ impl DataTexture {
         )
     }
 
-    /// At least `texels` (one row at least) of `format`, a four-component
-    /// 32-bit format (`Rgba32Uint`, `Rgba32Float`), readable as a texture
-    /// and with `usage`.
+    /// At least `texels` (one row at least) of `format`, readable as a
+    /// texture and with `usage`: a four-component 32-bit format
+    /// (`Rgba32Uint`, `Rgba32Float`) for [`Self::write`], or a texel a
+    /// shader stores (`R32Uint`).
     pub fn new(
         device: &wgpu::Device,
         label: &str,

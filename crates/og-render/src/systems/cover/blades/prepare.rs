@@ -350,25 +350,32 @@ impl GrassRenderer {
                 }
             }
             // The draws: each held chunk the view draws at each level of
-            // detail its ground spans, the prefix its nearest point keeps.
+            // detail its ground spans, and the prefix of the chunk the
+            // list's passes walk for them: what its nearest point keeps.
             let mut records: Vec<[u32; 4]> = Vec::new();
-            let mut draws_in: Vec<[u32; 4]> = Vec::new();
-            let mut levels: Vec<u8> = Vec::new();
+            let mut show = ShowGpu::new(g.crossed);
+            let mut draws: Vec<u32> = Vec::new();
+            let mut show_slices = 0;
             let starts = [
                 f32::NEG_INFINITY,
                 lod.lod_start[0],
                 lod.lod_start[1],
                 f32::INFINITY,
             ];
-            'draws: for c in views.iter().filter(|c| c.drawn) {
+            for c in views.iter().filter(|c| c.drawn) {
                 let Some(held) = cache.chunks.get(&c.at) else {
                     continue;
                 };
                 if share_at(c.near) * density <= 0.0 {
                     continue;
                 }
+                if records.len() as u32 >= MAX_CHUNKS {
+                    break;
+                }
                 let held_points = level_points(held.level, keep);
                 let corner = Vec2::new(c.at[0] as f32, c.at[1] as f32) * layout.chunk - half;
+                let record = records.len() as u32;
+                let mut points = 0;
                 for l in 0..3u32 {
                     let spans = if view.frame.orthographic {
                         l == 0
@@ -379,14 +386,11 @@ impl GrassRenderer {
                     if !spans {
                         continue;
                     }
-                    if records.len() as u32 >= MAX_DRAWS {
-                        break 'draws;
-                    }
-                    // The prefix the level draws: the points its nearest
-                    // blade keeps. A blade of the level stands no nearer
-                    // than where its band starts, a strip stands for
-                    // several blades, and a rank is stored a step either
-                    // way: every vertex past the prefix would be hidden.
+                    // The prefix that holds the level's blades: the
+                    // points its nearest blade keeps. A blade of the level
+                    // stands no nearer than where its band starts, a strip
+                    // stands for several blades, and a rank is stored a
+                    // step either way: no blade past the prefix is shown.
                     let nearest = c.near.max(starts[l as usize] - lod.band * 0.5);
                     let stands_for = if l == 2 && !has_texture {
                         STRIP_BLADES
@@ -394,17 +398,27 @@ impl GrassRenderer {
                         1.0
                     };
                     let share = share_at(nearest) * density / stands_for + RANK_STEP;
-                    let points =
-                        ((keep * share * TILE_POINTS as f32).ceil() as u32).clamp(1, held_points);
-                    records.push([
-                        held.first_page * PAGE,
-                        corner.x.to_bits(),
-                        corner.y.to_bits(),
-                        0,
-                    ]);
-                    draws_in.push([held.table, points, l, 0]);
-                    levels.push(l as u8);
+                    points = points
+                        .max(((keep * share * TILE_POINTS as f32).ceil() as u32).min(held_points));
+                    draws.push(record * 4 + l);
                 }
+                if points == 0 {
+                    continue;
+                }
+                // Whole buckets of the rank table, and the pages that
+                // hold their candidates: no fewer than their blades.
+                let buckets = points.div_ceil(BUCKET).min(BUCKETS);
+                let pages = ((buckets * BUCKET).min(held_points) * cells)
+                    .div_ceil(PAGE)
+                    .min(held.pages);
+                show.chunk(held.table, buckets, held.first_page, pages);
+                show_slices = show_slices.max((held.first_page + pages) * (PAGE / SHOW_SLICE));
+                records.push([
+                    held.first_page * PAGE,
+                    corner.x.to_bits(),
+                    corner.y.to_bits(),
+                    0,
+                ]);
             }
             if records.is_empty() && jobs.is_empty() {
                 continue;
@@ -483,14 +497,6 @@ impl GrassRenderer {
                 ],
                 wind: view.wind,
             };
-            let args = ArgsGpu {
-                counts: [
-                    records.len() as u32,
-                    u32::from(g.crossed),
-                    rows[0],
-                    rows[1] | (rows[2] << 8),
-                ],
-            };
             let w = |b: &wgpu::Buffer, bytes: &[u8]| {
                 if !bytes.is_empty() {
                     crate::traffic::write_buffer(queue, b, 0, bytes);
@@ -505,9 +511,8 @@ impl GrassRenderer {
                 .collect();
             w(&cache.work, bytemuck::cast_slice(&work));
             w(&cache.draw_uniform, bytemuck::bytes_of(&draw));
-            w(&cache.args_uniform, bytemuck::bytes_of(&args));
+            w(&cache.show_uniform, bytemuck::cast_slice(&show.0));
             w(&cache.records, bytemuck::cast_slice(&records));
-            w(&cache.draws_in, bytemuck::cast_slice(&draws_in));
             let maps = self.fields[slot]
                 .maps_cache
                 .get_or_insert_with((density_view.clone(), height_view.clone()), || {
@@ -537,7 +542,9 @@ impl GrassRenderer {
                 terrain_draw: k,
                 jobs: jobs.len() as u32,
                 slices: slices.len() as u32,
-                draws: levels,
+                draws,
+                shown_chunks: records.len() as u32,
+                show_slices,
                 cast,
                 cascades: budget.blade_cascades as usize,
                 // A level starts half a dither band before its distance;

@@ -1,18 +1,19 @@
-//! The grass's fill and args passes and its draws.
+//! The grass's fill passes, its list of shown blades and its draws.
 
 use super::*;
 use crate::gpu::bundle::Encode;
 
 impl GrassRenderer {
-    /// Fills this frame's new chunks and writes the draws' arguments
-    /// (before every pass that draws them).
+    /// Fills this frame's new chunks, lists the blades the view shows and
+    /// writes the draws' arguments (before every pass that draws them).
     pub(crate) fn encode(
         &self,
         encoder: &mut crate::Encoder,
         frame: &GrassFrame,
         terrain_draws: &[impl GroundDraw],
     ) {
-        let Some([evaluate, scan, compact, args]) = self.fill.as_ref().and_then(|f| f.ready())
+        let Some([evaluate, scan, compact, mark, place, list]) =
+            self.fill.as_ref().and_then(|f| f.ready())
         else {
             return;
         };
@@ -37,9 +38,13 @@ impl GrassRenderer {
                 pass.dispatch_workgroups(field.slices, 1, 1);
             }
             if !field.draws.is_empty() {
-                pass.set_bind_group(0, &f.args_group, &[]);
-                pass.set_pipeline(args);
-                pass.dispatch_workgroups((field.draws.len() as u32).div_ceil(64), 1, 1);
+                pass.set_bind_group(0, &f.show_group, &[]);
+                pass.set_pipeline(mark);
+                pass.dispatch_workgroups(field.show_slices, 1, 1);
+                pass.set_pipeline(place);
+                pass.dispatch_workgroups(field.shown_chunks.div_ceil(64), 1, 1);
+                pass.set_pipeline(list);
+                pass.dispatch_workgroups(field.show_slices, 1, 1);
             }
         }
     }
@@ -74,13 +79,14 @@ impl GrassRenderer {
                 pass.set_bind_group(2, fx, &[]);
             }
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-            for (i, &l) in field.draws.iter().enumerate() {
+            for &draw in &field.draws {
                 // A level none of whose blades shades what the pass holds
                 // (a near cascade's: only its vertices would be spent).
+                let l = draw % 4;
                 if l > 0 && field.shades_from[l as usize - 1] > reach {
                     continue;
                 }
-                pass.draw_indexed_indirect(&f.args, i as u64 * 20);
+                pass.draw_indexed_indirect(&f.args, u64::from(draw) * 20);
                 draws += 1;
             }
         }

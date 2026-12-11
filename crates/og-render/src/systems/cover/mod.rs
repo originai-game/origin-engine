@@ -60,7 +60,7 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add("grass", crate::blades::lit_source(false));
     add("grass shadow", crate::blades::shadow_source(false));
     add("grass fill", crate::blades::fill_source(false));
-    add("grass args", crate::blades::args_source());
+    add("grass show", crate::blades::show_source(false));
 }
 
 /// Grass modules compiled only when [`crate::Caps::VERTEX_STORAGE`] is present.
@@ -79,6 +79,11 @@ pub(crate) fn vertex_storage_shader_sources(out: &mut Vec<crate::ShaderSource>) 
     out.push(crate::ShaderSource::with_caps(
         "grass fill (vertex storage)",
         crate::blades::fill_source(true),
+        caps,
+    ));
+    out.push(crate::ShaderSource::with_caps(
+        "grass show (vertex storage)",
+        crate::blades::show_source(true),
         caps,
     ));
 }

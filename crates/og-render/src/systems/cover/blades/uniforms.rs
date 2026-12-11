@@ -30,7 +30,7 @@ pub(super) struct FillGpu {
     pub(super) maps: [f32; 4],
 }
 
-/// `GrassUniform` in cover_blades_vertex.wgsl.
+/// `GrassUniform` in cover_blades_view.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct DrawGpu {
@@ -57,11 +57,35 @@ pub(super) struct DrawGpu {
     pub(super) wind: [WindFieldGpu; 2],
 }
 
-/// `GrassArgs` in cover_blades_args.wgsl.
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(super) struct ArgsGpu {
-    pub(super) counts: [u32; 4],
+/// `GrassShow` in cover_blades_show.wgsl, as the words the CPU writes:
+/// its counts, an owner per page of the pool, then four words per drawn
+/// chunk.
+pub(super) struct ShowGpu(pub(super) Vec<u32>);
+
+impl ShowGpu {
+    /// Words before the chunks'.
+    const HEAD: usize = 4 + (POOL_BLADES / PAGE) as usize;
+    /// Bytes of the whole uniform.
+    pub(super) const BYTES: u64 = (Self::HEAD as u64 + MAX_CHUNKS as u64 * 4) * 4;
+
+    pub(super) fn new(crossed: bool) -> Self {
+        let mut words = vec![0; Self::HEAD];
+        words[1] = u32::from(crossed);
+        ShowGpu(words)
+    }
+
+    /// Adds a drawn chunk whose rank table is `table` and whose longest
+    /// draw keeps `buckets` buckets of points, their blades within its
+    /// first `pages` pages from `first_page`; answers its record.
+    pub(super) fn chunk(&mut self, table: u32, buckets: u32, first_page: u32, pages: u32) -> u32 {
+        let record = self.0[0];
+        self.0[0] += 1;
+        for page in first_page..first_page + pages {
+            self.0[4 + page as usize] = record + 1;
+        }
+        self.0.extend([table, buckets, pages, 0]);
+        record
+    }
 }
 
 /// A field's look as `GrassUniform` holds it: `base_color`, `tip_color`,

@@ -1,6 +1,6 @@
 //! A field's chunks as the GPU holds them: the pool of their blades in
-//! pages, their rank tables, and the buffers the fill, the draws'
-//! arguments and the draws bind.
+//! pages, their rank tables, the frame's list of the shown blades, and
+//! the buffers the fill, the list's passes and the draws bind.
 
 use super::*;
 use std::collections::BTreeMap;
@@ -23,8 +23,8 @@ pub(super) struct Chunk {
     pub(super) seen: u64,
 }
 
-/// Where the pool lives: a storage buffer the vertex stage reads, or a
-/// data texture.
+/// Where the pool, or the list of shown blades, lives: a storage buffer
+/// the vertex stage reads, or a data texture.
 pub(super) enum Pool {
     Buffer(wgpu::Buffer),
     Texture(crate::gpu::data_texture::DataTexture),
@@ -57,17 +57,23 @@ pub(super) struct FieldCache {
     /// The placement kernel's job (og-cover): the field's rule on its terrain.
     pub(super) job: wgpu::Buffer,
     pub(super) draw_uniform: wgpu::Buffer,
-    pub(super) args_uniform: wgpu::Buffer,
+    pub(super) show_uniform: wgpu::Buffer,
     pub(super) work: wgpu::Buffer,
     /// Slices the scratch, the work and the slices' counts hold.
     pub(super) slice_cap: u32,
     pub(super) records: wgpu::Buffer,
-    pub(super) draws_in: wgpu::Buffer,
+    /// Per drawn chunk where each level's blades start in its part of the
+    /// list, then the list's passes' words per slice
+    /// (cover_blades_show.wgsl `starts`).
+    pub(super) starts: wgpu::Buffer,
+    /// The draws' arguments: four a drawn chunk, one a level.
     pub(super) args: wgpu::Buffer,
     pub(super) pool: Pool,
+    /// The shown blades, a place per blade of the pool.
+    pub(super) list: Pool,
     pub(super) blade_tex: wgpu::TextureView,
     pub(super) fill_group: wgpu::BindGroup,
-    pub(super) args_group: wgpu::BindGroup,
+    pub(super) show_group: wgpu::BindGroup,
     pub(super) draw_group: wgpu::BindGroup,
     pub(super) maps_cache:
         crate::gpu::bind_cache::SingleBindCache<(wgpu::TextureView, wgpu::TextureView)>,
@@ -98,6 +104,8 @@ impl FieldCache {
             trample,
             &self.blade_tex,
             sampler,
+            &self.list,
+            &self.starts,
         );
     }
     /// Pages the pool holds.
@@ -186,6 +194,8 @@ fn build_draw_group(
     trample: &wgpu::TextureView,
     blade_tex: &wgpu::TextureView,
     sampler: &wgpu::Sampler,
+    list: &Pool,
+    starts: &wgpu::Buffer,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("grass"),
@@ -218,6 +228,19 @@ fn build_draw_group(
             wgpu::BindGroupEntry {
                 binding: 6,
                 resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 7,
+                resource: list.binding(),
+            },
+            // The drawn chunks' words of it.
+            wgpu::BindGroupEntry {
+                binding: 8,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: starts,
+                    offset: 0,
+                    size: std::num::NonZeroU64::new(u64::from(MAX_CHUNKS) * 16),
+                }),
             },
         ],
     })
@@ -298,7 +321,7 @@ impl GrassRenderer {
         let draw_uniform = make("grass", std::mem::size_of::<DrawGpu>() as u64, uniform);
         // The job's header and the words it carries (og-cover `Job::bytes`).
         let job = make("grass job", job_bytes, storage);
-        let args_uniform = make("grass args", 16, uniform);
+        let show_uniform = make("grass show", ShowGpu::BYTES, uniform);
         // Two words a job (a slice's at most) and one a slice.
         let work = make("grass work", u64::from(slice_cap) * 3 * 16, storage);
         let scratch = make(
@@ -327,11 +350,35 @@ impl GrassRenderer {
                 wgpu::TextureUsages::STORAGE_BINDING,
             ))
         };
-        let records = make("grass records", u64::from(MAX_DRAWS) * 16, uniform);
-        let draws_in = make("grass draws", u64::from(MAX_DRAWS) * 16, storage);
+        let list = if self.vertex_storage {
+            Pool::Buffer(make(
+                "grass list",
+                u64::from(blades) * 4,
+                wgpu::BufferUsages::STORAGE,
+            ))
+        } else {
+            Pool::Texture(crate::gpu::data_texture::DataTexture::new(
+                device,
+                "grass list",
+                wgpu::TextureFormat::R32Uint,
+                blades,
+                wgpu::TextureUsages::STORAGE_BINDING,
+            ))
+        };
+        let blocks = make(
+            "grass blocks",
+            u64::from(blades / SHOW_BLOCK) * 4,
+            wgpu::BufferUsages::STORAGE,
+        );
+        let starts = make(
+            "grass starts",
+            u64::from(MAX_CHUNKS + blades / SHOW_SLICE) * 16,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::UNIFORM,
+        );
+        let records = make("grass records", u64::from(MAX_CHUNKS) * 16, uniform);
         let args = make(
             "grass args",
-            u64::from(MAX_DRAWS) * 20,
+            u64::from(MAX_CHUNKS) * 4 * 20,
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT,
         );
         let group = |label, layout, entries: &[wgpu::BindingResource]| {
@@ -362,14 +409,19 @@ impl GrassRenderer {
                 job.as_entire_binding(),
             ],
         );
-        let args_group = group(
-            "grass args",
-            &self.args_layout,
+        let show_group = group(
+            "grass show",
+            &self.show_layout,
             &[
-                args_uniform.as_entire_binding(),
-                draws_in.as_entire_binding(),
+                draw_uniform.as_entire_binding(),
+                pool.binding(),
+                records.as_entire_binding(),
+                show_uniform.as_entire_binding(),
                 tally.as_entire_binding(),
+                blocks.as_entire_binding(),
+                starts.as_entire_binding(),
                 args.as_entire_binding(),
+                list.binding(),
             ],
         );
         let blade_tex = blade_tex.clone();
@@ -383,6 +435,8 @@ impl GrassRenderer {
             &self.trample,
             &blade_tex,
             &self.map_sampler,
+            &list,
+            &starts,
         );
         FieldCache {
             key: 0,
@@ -395,16 +449,17 @@ impl GrassRenderer {
             fill_uniform,
             job,
             draw_uniform,
-            args_uniform,
+            show_uniform,
             work,
             slice_cap,
             records,
-            draws_in,
+            starts,
             args,
             pool,
+            list,
             blade_tex,
             fill_group,
-            args_group,
+            show_group,
             draw_group,
             maps_cache: Default::default(),
         }

@@ -21,23 +21,24 @@
 //!
 //! **Each frame** the CPU lists the drawn chunks (in the view or, for a
 //! field that casts, throwing their shadow into it) and their levels of
-//! detail, one compute pass (cover_blades_args.wgsl) turns each chunk's rank
-//! table into an indexed indirect draw of the prefix its nearest point
-//! keeps, and the vertex stage keeps each blade by its own distance (the
-//! survivors widen to keep the ground covered), takes its level of detail
+//! detail, and three compute passes (cover_blades_show.wgsl: mark, place,
+//! list) walk the prefix of each chunk its nearest point keeps and list
+//! the blades the view keeps there, each by its own distance (the
+//! survivors widen to keep the ground covered) at its level of detail
 //! (strips of 7 and 3 rows, then from the quality's strip distance quads
 //! each standing for four blades, dithered over a 4 m band at each
-//! boundary)
+//! boundary): an indexed indirect draw per chunk and level, of the blades
+//! it shows and no other. The vertex stage reads a blade through the list
 //! and bends it in og.Wind's simulated field (foliage_sway.wgsl
-//! `sway_stem`) and the trample map; the rest collapse to their root. Past
-//! the blades the terrain takes the cover field's colour (cover/field.rs,
-//! terrain_cover.wgsl), so the far field is the same colour as the near
-//! one.
+//! `sway_stem`) and the trample map. Past the blades the terrain takes
+//! the cover field's colour (cover/field.rs, terrain_cover.wgsl), so the
+//! far field is the same colour as the near one.
 //!
 //! **Drawn** in the main camera's prepass and lit pass with pipelines and
-//! groups of their own (group 1: the field's uniform, the pool, the draws'
-//! records, the wind and trample maps; no binding is added to any other
-//! pipeline), and into the sun's nearest cascades (as many as the
+//! groups of their own (group 1: the field's uniform, the pool, the drawn
+//! chunks' records, the list and where each level starts in it, the wind
+//! and trample maps; no binding is added to any other pipeline), and into
+//! the sun's nearest cascades (as many as the
 //! vegetation quality casts blades into), built as the camera sees them.
 //!
 //! Ported from bevy_grass v0.20.3 (third_party/bevy-grass: src/mirror.rs,
@@ -297,11 +298,13 @@ pub const PAGE: u32 = 4096;
 /// the whole field evenly (its survivors widen) rather than dropping the
 /// far chunks.
 pub const POOL_BLADES: u32 = 1 << 22;
-/// The most chunks a field holds.
-pub const MAX_CHUNKS: u32 = 2048;
-/// The most draws (a chunk at a level of detail) a field makes in a frame
+/// The most chunks a field holds, and so draws in a frame
 /// (cover_blades_vertex.wgsl `grass_records`).
-pub const MAX_DRAWS: u32 = 2048;
+pub const MAX_CHUNKS: u32 = 2048;
+/// Blades of the pool one workgroup lists the shown of, and one of its
+/// lanes (cover_blades_show.wgsl).
+pub const SHOW_SLICE: u32 = 1024;
+pub const SHOW_BLOCK: u32 = 16;
 /// The most slices a field fills in a frame; the rest wait for the next.
 pub const FILL_SLICES: u32 = 4096;
 /// Rows of each level of detail's strip (15 and 7 vertices; the farthest
@@ -309,7 +312,7 @@ pub const FILL_SLICES: u32 = 4096;
 /// `grass_strip_cut`).
 pub const LOD_ROWS: [u32; 3] = [7, 3, 1];
 /// Blades one strip of the farthest level stands for
-/// (cover_blades_vertex.wgsl `GRASS_STRIP_BLADES`).
+/// (cover_blades_view.wgsl `GRASS_STRIP_BLADES`).
 const STRIP_BLADES: f32 = 4.0;
 /// The step a blade's rank is stored in (cover_blades_common.wgsl
 /// `grass_pack`: 12 bits).
@@ -338,8 +341,13 @@ pub(crate) struct GrassField {
     /// Fill jobs and slices this frame (0: none).
     jobs: u32,
     slices: u32,
-    /// Draws this frame, and each one's level of detail.
-    draws: Vec<u8>,
+    /// Draws this frame: each one's chunk record times 4 plus its level
+    /// of detail, its place in the draws' arguments.
+    draws: Vec<u32>,
+    /// The chunks it draws, and the slices of the pool their blades reach
+    /// (cover_blades_show.wgsl).
+    shown_chunks: u32,
+    show_slices: u32,
     cast: bool,
     /// The sun's cascades it casts into (the quality's).
     cascades: usize,
@@ -394,9 +402,10 @@ pub(crate) struct GrassPipelines<'a> {
     pub trample: wgpu::TextureView,
     /// The lit features the renderer is made without (pipeline_features.rs).
     pub off: crate::pipeline_features::Features,
-    /// True when the device supports vertex-stage storage buffers and >= 5
-    /// storage buffers per compute stage: stores compacted blades in a linear
-    /// storage buffer instead of a 2D rgba32uint DataTexture.
+    /// True when the device supports vertex-stage storage buffers and >= 6
+    /// storage buffers per compute stage: stores the blades and the list
+    /// of the shown ones in linear storage buffers instead of 2D
+    /// DataTextures.
     pub vertex_storage: bool,
     /// Enable `Tier::Full` PCSS blocker-search shadows (`ShaderDefines::SHADOW_PCSS`).
     pub pcss: bool,
@@ -417,7 +426,7 @@ pub(crate) struct GrassView<'a> {
 /// Fills and draws [`GrassDraw`]s.
 pub(crate) struct GrassRenderer {
     fill_layout: wgpu::BindGroupLayout,
-    args_layout: wgpu::BindGroupLayout,
+    show_layout: wgpu::BindGroupLayout,
     /// The fill's group 2: a field's density and height maps and their
     /// sampler; `white` stands in for a map a field lacks.
     maps_layout: wgpu::BindGroupLayout,
@@ -434,8 +443,9 @@ pub(crate) struct GrassRenderer {
     filter: crate::pipeline_features::Features,
     /// The lit features its lit module is made without (pipeline_features.rs).
     off: crate::pipeline_features::Features,
-    /// The pool in a linear storage buffer on `Tier::Full`
-    /// (`Caps::VERTEX_STORAGE`), a `DataTexture` on `Tier::Compat`.
+    /// The pool and the list of shown blades in linear storage buffers on
+    /// `Tier::Full` (`Caps::VERTEX_STORAGE`), `DataTexture`s on
+    /// `Tier::Compat`.
     vertex_storage: bool,
     /// Enable `Tier::Full` PCSS blocker-search shadows (`ShaderDefines::SHADOW_PCSS`).
     pcss: bool,
@@ -443,8 +453,9 @@ pub(crate) struct GrassRenderer {
     /// field is in the scene (gpu/deferred.rs).
     pipelines: Option<crate::deferred::Deferred<[wgpu::RenderPipeline; 4]>>,
     /// The fill pipelines (evaluate, scan, compact) over the terrain
-    /// layout and the args pipeline, asked for as the draw pipelines are.
-    fill: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 4]>>,
+    /// layout and the shown blades' (mark, place, list), asked for as the
+    /// draw pipelines are.
+    fill: Option<crate::deferred::Deferred<[wgpu::ComputePipeline; 6]>>,
     tile: wgpu::Buffer,
     indices: wgpu::Buffer,
     fields: Vec<cache::FieldCache>,

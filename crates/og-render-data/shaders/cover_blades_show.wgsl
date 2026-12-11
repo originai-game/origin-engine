@@ -1,0 +1,192 @@
+// Grass draws' blades (blades.rs): each frame, the blades of every drawn
+// chunk the view keeps, listed level by level, and the draws' arguments.
+// A chunk's blades lie in the pool by rank (cover_blades_fill.wgsl) and
+// the view keeps a share of them that falls with distance, each at the
+// level its distance and its dither give (cover_blades_view.wgsl
+// `grass_kept`), so most of any prefix of a chunk is blades a level's
+// draw would leave out; a vertex of one costs the GPU nearly what a shown
+// one does. The draws read the blades through the list instead and
+// submit none they do not show. Needs cover_blades_common.wgsl and
+// cover_blades_view.wgsl before it.
+//
+// The pool is walked in slices of GRASS_SHOW_SLICE blades, a workgroup
+// each, a lane a block of GRASS_SHOW_BLOCK:
+//
+// 1. `mark`: a slice's blades each marked with the level that draws it
+//    (GRASS_NO_LEVEL: none), the slice's blades of each level counted.
+// 2. `place`: one invocation per chunk: where each level's blades start
+//    in the chunk's part of the list (level 0's first, then 1's, then
+//    2's, from the chunk's first blade's place on), where each slice's
+//    go, and the three draws' arguments.
+// 3. `list`: each marked blade's index to its level's start plus its
+//    slice's plus those marked before it in the slice, in pool order.
+//
+// Every blade's place follows from the pool and the view alone, so a
+// level's blades are drawn in the same order every frame.
+
+// blades.rs SHOW_SLICE, SHOW_BLOCK, PAGE, BUCKETS, MAX_CHUNKS.
+const GRASS_SHOW_SLICE: u32 = 1024u;
+const GRASS_SHOW_BLOCK: u32 = 16u;
+const GRASS_PAGE: u32 = 4096u;
+const GRASS_BUCKETS: u32 = 64u;
+const GRASS_CHUNKS: u32 = 2048u;
+const GRASS_NO_LEVEL: u32 = 3u;
+
+// blades.rs ShowGpu.
+struct GrassShow {
+  counts: vec4<u32>,  // x: chunks drawn, y: 1 crossed
+  // Per page of the pool: 1 + the drawn chunk whose blades it may hold
+  // (0: none of a chunk's the view draws).
+  owners: array<vec4<u32>, 256>,
+  // Per drawn chunk: x its rank table, y the buckets of points its
+  // longest draw keeps, z the pages their blades reach.
+  chunks: array<vec4<u32>, 2048>,
+};
+
+@group(0) @binding(0) var<uniform> grass: GrassUniform;
+// The pool of the chunks' blades (cover_blades_fill.wgsl).
+//#if !VERTEX_STORAGE
+@group(0) @binding(1) var grass_blades: texture_2d<u32>;
+fn grass_blade_word(i: u32) -> vec4<u32> { return textureLoad(grass_blades, data_at(i), 0); }
+//#else
+//#hook grass_blades_read
+//#endif
+// cover_blades_vertex.wgsl's.
+@group(0) @binding(2) var<uniform> grass_records: array<vec4<u32>, 2048>;
+@group(0) @binding(3) var<uniform> show: GrassShow;
+// The chunks' rank tables (cover_blades_fill.wgsl).
+@group(0) @binding(4) var<storage, read> tally: array<u32>;
+// Per block a word: two bits a blade, the level that draws it.
+@group(0) @binding(5) var<storage, read_write> blocks: array<u32>;
+// Per drawn chunk (the draws' `grass_starts`): where each level's blades
+// start in its part of the list. Then, from GRASS_CHUNKS, per slice: its
+// blades of each level, then (after `place`) where they go in its chunk's
+// part.
+@group(0) @binding(6) var<storage, read_write> starts: array<vec4<u32>>;
+// Per chunk and level (4 a chunk) an indexed indirect draw (index count,
+// instances, first index, base vertex, first instance).
+@group(0) @binding(7) var<storage, read_write> draws_out: array<u32>;
+// The list (cover_blades_vertex.wgsl `grass_listed`).
+//#if !VERTEX_STORAGE
+@group(0) @binding(8) var grass_list: texture_storage_2d<r32uint, write>;
+fn grass_list_blade(i: u32, blade: u32) { textureStore(grass_list, data_at(i), vec4<u32>(blade, 0u, 0u, 0u)); }
+//#else
+//#hook grass_list_write
+//#endif
+
+// The drawn chunk slice `w`'s page holds blades of, plus 1 (0: none).
+fn grass_owner(w: u32) -> u32 {
+  let page = w * GRASS_SHOW_SLICE / GRASS_PAGE;
+  return show.owners[page / 4u][page % 4u];
+}
+
+// A block's blades of each level, 10 bits a level (the sum of the blocks
+// before a slice's last fits).
+fn grass_marked(word: u32) -> u32 {
+  let lo = word & 0x55555555u;
+  let hi = (word >> 1u) & 0x55555555u;
+  return countOneBits(~(lo | hi) & 0x55555555u) | (countOneBits(lo & ~hi) << 10u) | (countOneBits(hi & ~lo) << 20u);
+}
+
+// Blades the slice's chunk's longest draw keeps: those of its first
+// buckets of points.
+var<workgroup> slice_blades: u32;
+var<workgroup> slice_marked: array<atomic<u32>, 3>;
+
+@compute @workgroup_size(64)
+fn mark(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
+  let w = group.x;
+  let owner = grass_owner(w);
+  if (lane == 0u) {
+    var blades = 0u;
+    if (owner != 0u) {
+      let chunk = show.chunks[owner - 1u];
+      for (var b = 0u; b < min(chunk.y, GRASS_BUCKETS); b++) { blades += tally[chunk.x * GRASS_BUCKETS + b]; }
+    }
+    slice_blades = blades;
+    for (var l = 0u; l < 3u; l++) { atomicStore(&slice_marked[l], 0u); }
+  }
+  workgroupBarrier();
+  if (owner != 0u) {
+    let record = grass_records[owner - 1u];
+    let corner = vec2<f32>(bitcast<f32>(record.y), bitcast<f32>(record.z));
+    let first = w * GRASS_SHOW_SLICE + lane * GRASS_SHOW_BLOCK;
+    let blades = slice_blades;
+    var word = 0xffffffffu;
+    var marked = array<u32, 3>(0u, 0u, 0u);
+    for (var k = 0u; k < GRASS_SHOW_BLOCK; k++) {
+      let i = first + k;
+      if (i - record.x >= blades) { break; }
+      var b = grass_unpack(grass_blade_word(i), corner, grass.heights.z, grass.heights.x, grass.heights.y);
+      b.root = (grass.model * vec4<f32>(b.root, 1.0)).xyz;
+      let kept = grass_kept(b);
+      if (b.rank < kept.share / grass_stands_for(kept.lod)) {
+        word ^= (GRASS_NO_LEVEL ^ kept.lod) << (2u * k);
+        marked[kept.lod] += 1u;
+      }
+    }
+    blocks[first / GRASS_SHOW_BLOCK] = word;
+    for (var l = 0u; l < 3u; l++) {
+      if (marked[l] != 0u) { atomicAdd(&slice_marked[l], marked[l]); }
+    }
+  }
+  workgroupBarrier();
+  if (lane == 0u && owner != 0u) {
+    starts[GRASS_CHUNKS + w] = vec4<u32>(atomicLoad(&slice_marked[0]), atomicLoad(&slice_marked[1]), atomicLoad(&slice_marked[2]), 0u);
+  }
+}
+
+@compute @workgroup_size(64)
+fn place(@builtin(global_invocation_id) id: vec3<u32>) {
+  let c = id.x;
+  if (c >= show.counts.x) { return; }
+  let first = GRASS_CHUNKS + grass_records[c].x / GRASS_SHOW_SLICE;
+  let slices = show.chunks[c].z * (GRASS_PAGE / GRASS_SHOW_SLICE);
+  var shown = vec3<u32>(0u);
+  for (var s = 0u; s < slices; s++) { shown += starts[first + s].xyz; }
+  var run = vec3<u32>(0u, shown.x, shown.x + shown.y);
+  starts[c] = vec4<u32>(run, 0u);
+  for (var s = 0u; s < slices; s++) {
+    let n = starts[first + s].xyz;
+    starts[first + s] = vec4<u32>(run, 0u);
+    run += n;
+  }
+  // Uncrossed: 7-row quad strip at index 0 (6 indices per row).
+  // Crossed: 7-row crossed pair at index 42 (12 indices per row).
+  let crossed = show.counts.y != 0u;
+  for (var l = 0u; l < 3u; l++) {
+    let draw = c * 4u + l;
+    draws_out[draw * 5u] = select(6u, 12u, crossed) * grass.rows[l];
+    draws_out[draw * 5u + 1u] = shown[l];
+    draws_out[draw * 5u + 2u] = select(0u, 42u, crossed);
+    draws_out[draw * 5u + 3u] = draw * GRASS_LOD_STRIDE;
+    draws_out[draw * 5u + 4u] = 0u;
+  }
+}
+
+var<workgroup> lane_marked: array<u32, 64>;
+
+@compute @workgroup_size(64)
+fn list(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
+  let w = group.x;
+  let owner = grass_owner(w);
+  let block = w * (GRASS_SHOW_SLICE / GRASS_SHOW_BLOCK) + lane;
+  var word = 0xffffffffu;
+  if (owner != 0u) { word = blocks[block]; }
+  lane_marked[lane] = grass_marked(word);
+  workgroupBarrier();
+  if (owner != 0u) {
+    var before = 0u;
+    for (var i = 0u; i < lane; i++) { before += lane_marked[i]; }
+    let start = starts[GRASS_CHUNKS + w];
+    var at = array<u32, 3>(start.x + (before & 0x3ffu), start.y + ((before >> 10u) & 0x3ffu), start.z + (before >> 20u));
+    let chunk = grass_records[owner - 1u].x;
+    for (var k = 0u; k < GRASS_SHOW_BLOCK; k++) {
+      let level = (word >> (2u * k)) & 3u;
+      if (level != GRASS_NO_LEVEL) {
+        grass_list_blade(chunk + at[level], block * GRASS_SHOW_BLOCK + k);
+        at[level] += 1u;
+      }
+    }
+  }
+}
