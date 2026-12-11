@@ -324,6 +324,81 @@ fn a_sound_scatter_emits_its_grains_within_its_budget() {
     );
 }
 
+/// A live synth through an og.AudioSource, with no samples: its pitch is its
+/// frequency knob, a turned knob is heard, its filter shapes its noise, and
+/// it does not end.
+#[test]
+fn a_live_synth_plays_its_knobs() {
+    use og_audio::live_synth::{Filter, LiveSynthDesc, Wave, param};
+    use og_audio::{AudioSource, Transform};
+
+    // The left channel of `seconds` of a synth whose knob is turned to
+    // `turned` half way.
+    let play = |desc: LiveSynthDesc, knob: usize, turned: f32| {
+        let bank = SoundBank::new();
+        let synth = bank.insert_synth("synth", &desc);
+        let (mut world, link) = world_with(&bank, |_| {});
+        let mut sink = HeadlessSink::new(&link, HeadlessMode::Capture { sample_rate: RATE });
+        world
+            .spawn((Transform::default(), AudioSource::new(synth)))
+            .unwrap();
+        for tick in 0..60 {
+            if tick == 30 {
+                assert!(bank.set_synth(synth, knob, turned));
+            }
+            world.step().unwrap();
+            sink.pump();
+        }
+        let left: Vec<f32> = sink.pcm().iter().step_by(2).copied().collect();
+        assert!(left.len() >= RATE as usize * 9 / 10, "{}", left.len());
+        left
+    };
+    let span = |pcm: &[f32], from: f32, to: f32| {
+        pcm[(from * RATE as f32) as usize..(to * RATE as f32) as usize].to_vec()
+    };
+    let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+    // A tone's frequency: half its zero crossings a second.
+    let hertz = |x: &[f32]| {
+        let crossings = x
+            .windows(2)
+            .filter(|w| (w[0] < 0.0) != (w[1] < 0.0))
+            .count();
+        crossings as f32 * RATE as f32 / (2.0 * x.len() as f32)
+    };
+    // How bright noise is: its mean step against its mean level.
+    let bright = |x: &[f32]| {
+        let step: f32 = x.windows(2).map(|w| (w[1] - w[0]).abs()).sum();
+        step / x.iter().map(|v| v.abs()).sum::<f32>()
+    };
+
+    let mut tone = LiveSynthDesc::default();
+    tone.params[param::FREQUENCY] = 440.0;
+    tone.params[param::GLIDE] = 0.01;
+    let pcm = play(tone, param::FREQUENCY, 880.0);
+    let (before, after) = (span(&pcm, 0.1, 0.4), span(&pcm, 0.65, 0.95));
+    assert!((hertz(&before) - 440.0).abs() < 5.0, "{}", hertz(&before));
+    assert!((hertz(&after) - 880.0).abs() < 10.0, "{}", hertz(&after));
+    // Still sounding at the end, as loud as at the start.
+    assert!(rms(&before) > 0.1 && rms(&after) > 0.8 * rms(&before));
+
+    let mut hiss = LiveSynthDesc {
+        wave: Wave::Noise,
+        filter: Filter::Lowpass,
+        ..LiveSynthDesc::default()
+    };
+    hiss.params[param::CUTOFF] = 300.0;
+    hiss.params[param::GLIDE] = 0.01;
+    let pcm = play(hiss, param::CUTOFF, 8000.0);
+    let (dull, open) = (span(&pcm, 0.1, 0.4), span(&pcm, 0.65, 0.95));
+    assert!(
+        bright(&open) > 4.0 * bright(&dull),
+        "{} {}",
+        bright(&dull),
+        bright(&open)
+    );
+    assert!(rms(&dull) > 0.005 && rms(&open) > rms(&dull));
+}
+
 #[test]
 fn chunked_opus_stream_encoder_matches_whole_decode() {
     use og_audio::opus;

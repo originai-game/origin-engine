@@ -784,6 +784,28 @@ macro_rules! __og_host_bindings_present {
                     desc.as_deref(),
                 ))
             }
+            fn og_audio_create_live_synth(
+                &self,
+                world: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_audio_create_live_synth(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_audio_set_live_synth(
+                &self,
+                world: u32,
+                sound: f64,
+                params: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_audio_set_live_synth(
+                    world,
+                    sound,
+                    params.as_deref(),
+                ))
+            }
             fn og_audio_destroy_sound(&self, world: u32, sound: f64) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_audio_destroy_sound(world, sound))
             }

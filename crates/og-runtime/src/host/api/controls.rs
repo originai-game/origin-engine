@@ -574,6 +574,102 @@ pub fn og_audio_create_stream(world: u32, desc: Option<&[u8]>) -> Result<u64, St
     Ok(handle)
 }
 
+/// `og.audio.createLiveSynth`: a live synth in the bank, listed among the
+/// loaded sounds (its frames are 0: it has no samples and no end).
+pub fn og_audio_create_live_synth(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
+    use og_audio::live_synth::{Filter, LfoShape, LiveSynthDesc, Wave, param};
+    let eng = engine(world)?;
+    let d: wire::LiveSynthDesc = wire::decode(desc, "desc")?;
+    let mut params = [0.0; param::COUNT];
+    for (i, name, value) in [
+        (param::FREQUENCY, "frequency", d.frequency),
+        (param::CUTOFF, "cutoff", d.cutoff),
+        (param::RESONANCE, "resonance", d.resonance),
+        (param::NOISE, "noise", d.noise),
+        (param::LFO_RATE, "lfoRate", d.lfo_rate),
+        (param::LFO_CUTOFF, "lfoCutoff", d.lfo_cutoff),
+        (param::LFO_GAIN, "lfoGain", d.lfo_gain),
+        (param::GLIDE, "glide", d.glide),
+    ] {
+        if !value.is_finite() {
+            return Err(format!("desc.{name} must be finite"));
+        }
+        params[i] = value;
+    }
+    let patch = LiveSynthDesc {
+        wave: match d.wave {
+            wire::LiveSynthWave::Sine => Wave::Sine,
+            wire::LiveSynthWave::Triangle => Wave::Triangle,
+            wire::LiveSynthWave::Saw => Wave::Saw,
+            wire::LiveSynthWave::Square => Wave::Square,
+            wire::LiveSynthWave::Noise => Wave::Noise,
+        },
+        filter: match d.filter {
+            wire::LiveSynthFilter::Lowpass => Filter::Lowpass,
+            wire::LiveSynthFilter::Bandpass => Filter::Bandpass,
+            wire::LiveSynthFilter::Highpass => Filter::Highpass,
+        },
+        lfo_shape: match d.lfo {
+            wire::LiveSynthLfo::Sine => LfoShape::Sine,
+            wire::LiveSynthLfo::Random => LfoShape::Random,
+        },
+        params,
+    };
+    let link = og_audio::link(eng.id).ok_or("this engine has no audio")?;
+    let id = format!(
+        "og.audio.createLiveSynth#{}",
+        eng.assets.borrow().sounds.len()
+    );
+    let handle = link.bank().insert_synth(&id, &patch);
+    list_sound(&eng, id, og_audio::synth::RATE, 1, 0, handle);
+    eng.assets.borrow_mut().made(
+        "Sound",
+        handle,
+        "og.audio.createLiveSynth",
+        &[desc.unwrap_or_default()],
+    );
+    Ok(handle)
+}
+
+/// `og.audio.setLiveSynth`: the knobs given, each to its atomic.
+pub fn og_audio_set_live_synth(
+    world: u32,
+    sound: f64,
+    params: Option<&[u8]>,
+) -> Result<(), String> {
+    use og_audio::live_synth::param;
+    let eng = engine(world)?;
+    let d: wire::LiveSynthParams = wire::decode(params, "params")?;
+    let link = og_audio::link(eng.id).ok_or("this engine has no audio")?;
+    let synth = link
+        .bank()
+        .get(sound as u64)
+        .and_then(|s| s.live_synth().cloned())
+        .ok_or_else(|| format!("{sound} is not a live synth (og.audio.createLiveSynth)"))?;
+    let knobs = [
+        (param::FREQUENCY, "frequency", d.frequency),
+        (param::CUTOFF, "cutoff", d.cutoff),
+        (param::RESONANCE, "resonance", d.resonance),
+        (param::NOISE, "noise", d.noise),
+        (param::LFO_RATE, "lfoRate", d.lfo_rate),
+        (param::LFO_CUTOFF, "lfoCutoff", d.lfo_cutoff),
+        (param::LFO_GAIN, "lfoGain", d.lfo_gain),
+        (param::GLIDE, "glide", d.glide),
+    ];
+    if let Some((_, name, _)) = knobs
+        .iter()
+        .find(|(_, _, v)| v.is_some_and(|v| !v.is_finite()))
+    {
+        return Err(format!("params.{name} must be finite"));
+    }
+    for (i, _, value) in knobs {
+        if let Some(value) = value {
+            synth.set(i, value);
+        }
+    }
+    Ok(())
+}
+
 /// `og.audio.destroySound`: frees a sound og.audio.createSound,
 /// createSynthSound or createStream made: its samples or ring, and its
 /// listing among the loaded sounds (left empty, as a released bundle's).

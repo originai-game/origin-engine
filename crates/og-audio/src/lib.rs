@@ -50,6 +50,7 @@ pub mod device;
 pub mod dsp;
 pub mod events;
 pub mod listen;
+pub mod live_synth;
 pub mod mixer;
 pub mod music;
 pub mod play_at;

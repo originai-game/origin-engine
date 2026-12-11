@@ -350,7 +350,15 @@ impl Voice {
             limit = limit.min(self.ramp as usize);
         }
         let mut input = [(0.0f32, 0.0f32); RUN];
-        let (n, ended) = if self.reader.is_live_stream() {
+        let (n, ended) = if self.reader.is_synth() {
+            // A live synth has no samples to find: this voice makes them at
+            // the mixer's rate, its oscillator at the voice's pitch.
+            let rate = (f64::from(crate::synth::RATE) / self.base_step) as f32;
+            self.reader
+                .render_synth(rate, self.pitch, &mut input[..limit]);
+            self.pos += step * limit as f64;
+            (limit, false)
+        } else if self.reader.is_live_stream() {
             let mut count = 0;
             let mut stream_ended = false;
             while count < limit {
@@ -1185,6 +1193,7 @@ impl Mixer {
             viseme_lp_mid: 0.0,
         };
         v.apply(c);
+        v.reader.seed_synth(c.voice);
         if v.bus == crate::schema::Bus::Voice as usize
             && let Some(stats) = self.atomic_stats.as_deref()
         {

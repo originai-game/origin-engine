@@ -1192,6 +1192,148 @@ pub fn outputLatency(
 ) -> Result<f64> {
 }
 
+/// A live synth's oscillator.
+pub enum LiveSynthWave {
+    /// A sine: a hum, a drone, a whistle.
+    sine,
+    /// A triangle: softer than a square, with a few odd overtones.
+    triangle,
+    /// A band-limited sawtooth: every overtone, for an engine or a buzz.
+    saw,
+    /// A band-limited square: the odd overtones, hollow.
+    square,
+    /// White noise alone, for the filter to shape: wind, rain, surf, steam, fire.
+    noise,
+}
+
+/// What a live synth's filter passes.
+pub enum LiveSynthFilter {
+    /// Below the cutoff: a duller sound as it closes.
+    lowpass,
+    /// A band about the cutoff, narrower as the resonance rises: wind whistling through a gap.
+    bandpass,
+    /// Above the cutoff: hiss and air.
+    highpass,
+}
+
+/// How a live synth's LFO moves.
+pub enum LiveSynthLfo {
+    /// A sine: a steady wobble or tremolo.
+    sine,
+    /// A smooth wander between random levels, a new one each period: gusts, a flame, an idling engine.
+    random,
+}
+
+/// A live synth's patch (og.audio.createLiveSynth): an oscillator beside white noise, through a resonant filter, with an LFO on the cutoff and the level. Its shape is fixed; its numbers are the knobs og.audio.setLiveSynth turns as it plays.
+#[og::desc]
+pub struct LiveSynthDesc {
+    /// The oscillator.
+    #[og::default(sine)]
+    pub wave: LiveSynthWave,
+    /// What the filter passes.
+    #[og::default(lowpass)]
+    pub filter: LiveSynthFilter,
+    /// How the LFO moves.
+    #[og::default(sine)]
+    pub lfo: LiveSynthLfo,
+    /// The oscillator's pitch; AudioSource.playbackRate and its Doppler shift multiply it.
+    #[og::default(220)]
+    #[og::min(1)]
+    #[og::max(20000)]
+    #[og::unit(hz)]
+    pub frequency: f32,
+    /// The filter's cutoff (a band-pass's centre).
+    #[og::default(20000)]
+    #[og::min(20)]
+    #[og::max(20000)]
+    #[og::unit(hz)]
+    pub cutoff: f32,
+    /// The filter's resonance, Q: 0.7 is flat, higher rings at the cutoff.
+    #[og::default(0.7)]
+    #[og::min(0.5)]
+    #[og::max(20)]
+    pub resonance: f32,
+    /// The share of white noise beside the oscillator (a `noise` wave is all noise).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub noise: f32,
+    /// The LFO's rate.
+    #[og::min(0)]
+    #[og::max(40)]
+    #[og::unit(hz)]
+    pub lfoRate: f32,
+    /// How far the LFO moves the cutoff either way, in octaves.
+    #[og::min(0)]
+    #[og::max(4)]
+    pub lfoCutoff: f32,
+    /// How far the LFO lowers the level at its trough: 1 falls silent there.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub lfoGain: f32,
+    /// The time a turned knob glides to its new value over, so a turn every tick is one smooth sweep.
+    #[og::default(0.05)]
+    #[og::min(0)]
+    #[og::max(5)]
+    #[og::unit(s)]
+    pub glide: f32,
+}
+
+/// The knobs of a live synth to turn (og.audio.setLiveSynth): each one given moves, the others stay. A value outside a knob's range is held to it.
+#[og::desc]
+pub struct LiveSynthParams {
+    /// LiveSynthDesc.frequency.
+    #[og::unit(hz)]
+    pub frequency: Option<f32>,
+    /// LiveSynthDesc.cutoff.
+    #[og::unit(hz)]
+    pub cutoff: Option<f32>,
+    /// LiveSynthDesc.resonance.
+    pub resonance: Option<f32>,
+    /// LiveSynthDesc.noise.
+    #[og::unit(ratio)]
+    pub noise: Option<f32>,
+    /// LiveSynthDesc.lfoRate.
+    #[og::unit(hz)]
+    pub lfoRate: Option<f32>,
+    /// LiveSynthDesc.lfoCutoff.
+    pub lfoCutoff: Option<f32>,
+    /// LiveSynthDesc.lfoGain.
+    #[og::unit(ratio)]
+    pub lfoGain: Option<f32>,
+    /// LiveSynthDesc.glide.
+    #[og::unit(s)]
+    pub glide: Option<f32>,
+}
+
+/// Make a sound that is synthesised as it plays, with no samples and no end: wind, an engine, a hum, rain, a fire. Play it with an og.AudioSource (spatial, on a bus, with its volume and playbackRate as any sound), and turn its knobs from the game with og.audio.setLiveSynth: wind speed to its cutoff and level, engine revs to its frequency. Every source playing it hears the same knobs, each with its own noise. Free it with og.audio.destroySound.
+/// What it plays is presentation: its knobs are not world state (a restored world keeps them where they stand, so a game sets them from its state each tick), and no two runs play the same samples.
+#[og::aliases(
+    "runtime synth, real-time synthesis, procedural audio, parametric sound, RTPC, wind sound, engine sound, GameSynth, Wwise SoundSeed, FMOD parameter, Web Audio oscillator"
+)]
+#[og::returns("Refused when the engine has no audio bank or a number is not finite.")]
+pub fn createLiveSynth(
+    /// The world that owns the sound.
+    world: World,
+    /// Its shape and where its knobs start.
+    #[og::optional]
+    desc: LiveSynthDesc,
+) -> Result<Sound> {
+}
+
+/// Turn a live synth's knobs: each glides to its new value over the synth's `glide`, in every source playing it, from the mixer's next few milliseconds on. Call it every tick with the game's state for a continuous sweep.
+#[og::returns("Refused for a sound og.audio.createLiveSynth did not make, or a value that is not finite.")]
+pub fn setLiveSynth(
+    /// The world that owns the sound.
+    world: World,
+    /// The live synth.
+    sound: Sound,
+    /// The knobs to turn.
+    params: LiveSynthParams,
+) -> Result<Void> {
+}
+
 /// Parameters for a live lock-free PCM audio stream (`og.audio.createStream`).
 #[og::desc]
 pub struct AudioStreamDesc {
@@ -1249,7 +1391,7 @@ pub fn createStream(
 ) -> Result<Sound> {
 }
 
-/// Free a sound og.audio.createSound, createSynthSound or createStream made: its samples or its stream's ring, and its listing (og.load.soundInfo refuses it). Its handle then names nothing and is never given to another sound; a voice already playing it plays to its end. Not in a snapshot: restoring one taken before the free does not bring it back, and an og.AudioSource or og.AudioEvent that names it then plays nothing, until the game makes the sound again and names the new one. Call it between ticks, after despawning or re-pointing what plays it.
+/// Free a sound og.audio.createSound, createSynthSound, createLiveSynth or createStream made: its samples or its stream's ring, and its listing (og.load.soundInfo refuses it). Its handle then names nothing and is never given to another sound; a voice already playing it plays to its end. Not in a snapshot: restoring one taken before the free does not bring it back, and an og.AudioSource or og.AudioEvent that names it then plays nothing, until the game makes the sound again and names the new one. Call it between ticks, after despawning or re-pointing what plays it.
 #[og::aliases("free sound, dispose audio buffer, unload generated sound, close stream")]
 #[og::returns(
     "Refused for a sound og.audio did not make (a loaded one goes with its bundle: og.load.release) or one destroyed, an engine without audio, inside a system, or while a record still names it (the refusal names the record)."
