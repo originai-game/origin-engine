@@ -8,21 +8,27 @@
 //!
 //! ```text
 //! budgets {
-//!   triangles 100000     # per model, LOD 0
-//!   vertices 65536       # per model
-//!   textureSize 2048     # the longer side of any texture
-//!   bones 128            # joints of a skin
-//!   clips 64             # animation clips of a model
-//!   assetBytes 8388608   # cooked bytes of one source asset
-//!   totalBytes 67108864  # cooked bytes of the project
+//!   triangles 1000000    # per model, LOD 0
+//!   vertices 1000000     # per model
+//!   textureSize 4096     # the longer side of any texture
+//!   bones 512            # joints of a skin
+//!   clips 256            # animation clips of a model
+//!   assetBytes 67108864  # cooked bytes of one source asset
+//!   totalBytes 2147483648 # cooked bytes of the project
 //!   soundSeconds 600     # the length of one sound
 //!   videoSeconds 300     # the length of one video
 //!   navPolygons 65536    # polygons of one navmesh
-//!   sceneEntities 10000  # entities one scene spawns
-//!   emitterParticles 16384 # max particles of one emitter
+//!   sceneEntities 100000 # entities one scene spawns
+//!   emitterParticles 131072 # max particles of one emitter
 //!   bvhShare 30          # percent of a model's blob its raycast BVH may be
+//!   gpuBytes 2147483648  # GPU bytes of the project's textures and models loaded at once
 //! }
 //! ```
+//!
+//! The defaults are what a desktop GPU and a streamed download carry, far
+//! under what the engine itself holds (32-bit indices, 16-bit joint
+//! indices, 2^20 particles an emitter). A project for phones writes its own
+//! lower `budgets { }`.
 //!
 //! Every budget but `bvhShare` is a limit: an asset over it is flagged
 //! (`flags`, an error for `og doctor --project`). `bvhShare` is a warning
@@ -56,8 +62,8 @@ pub struct Budgets {
     pub triangles: u64,
     /// Vertices of one model.
     pub vertices: u64,
-    /// The longer side of a texture: 2048 (set as WebGL2's guaranteed
-    /// `MAX_TEXTURE_SIZE` while that tier existed; WebGPU guarantees 8192).
+    /// The longer side of a texture: 4096, what every WebGPU device draws
+    /// (the Compatibility tier's guaranteed size; core guarantees 8192).
     pub texture_size: u64,
     /// Joints of one skin.
     pub bones: u64,
@@ -81,9 +87,11 @@ pub struct Budgets {
     /// report warns (a warning, not a flag; the module's documentation).
     pub bvh_share: u64,
     /// The GPU memory the whole project's textures and models would take
-    /// loaded at once ([`gpu_bytes`]): 256 MiB by default, what a phone's
-    /// browser gives a page's WebGPU comfortably beside the page itself
-    /// (iOS Safari ends a tab at about 1.5 GB in all). The renderer's own
+    /// loaded at once ([`gpu_bytes`]): 2 GiB by default, a quarter of a
+    /// desktop card's 8 GB; streaming groups hold what is resident under
+    /// it (og.stream.setBudget). A project for phones writes 256 MiB, what
+    /// a phone's browser gives a page's WebGPU beside the page itself (iOS
+    /// Safari ends a tab at about 1.5 GB in all). The renderer's own
     /// targets come on top; the running count is ProbeMemory.gpu.
     pub gpu_bytes: u64,
 }
@@ -95,20 +103,20 @@ pub const BVH_WARN_BYTES: u64 = 16 * 1024;
 impl Default for Budgets {
     fn default() -> Budgets {
         Budgets {
-            triangles: 100_000,
-            vertices: 65_536,
-            texture_size: 2048,
-            bones: 128,
-            clips: 64,
-            asset_bytes: 8 << 20,
-            total_bytes: 64 << 20,
+            triangles: 1_000_000,
+            vertices: 1_000_000,
+            texture_size: 4096,
+            bones: 512,
+            clips: 256,
+            asset_bytes: 64 << 20,
+            total_bytes: 2 << 30,
             sound_seconds: 600,
             video_seconds: 300,
             nav_polygons: 65_536,
-            scene_entities: 10_000,
-            emitter_particles: 16_384,
+            scene_entities: 100_000,
+            emitter_particles: 131_072,
             bvh_share: 30,
-            gpu_bytes: 256 << 20,
+            gpu_bytes: 2 << 30,
         }
     }
 }
