@@ -4,6 +4,7 @@
 use crate::action::registry;
 use crate::action::{ActionOutput, ProjectCtx};
 use crate::output_error::OgCliError;
+use crate::relay;
 use serde_json::{Value, json};
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
@@ -21,9 +22,15 @@ pub fn run_bun_action(
     image_pointers: &[&str],
 ) -> Result<ActionOutput<Value>, OgCliError> {
     if !ctx.json && ctx.fields.is_none() && ctx.stream_to_stdout {
-        let status = cmd
-            .status()
+        let mut child = cmd
+            .spawn()
             .map_err(|e| OgCliError::new("CLI_TRANSPORT_ERROR", e.to_string()))?;
+        // A signal that stops og stops its bun process with it (crate::relay;
+        // one child at a time, which the command line's one action is).
+        relay::start(relay::Target::Process(child.id()));
+        let status = child.wait();
+        relay::stop();
+        let status = status.map_err(|e| OgCliError::new("CLI_TRANSPORT_ERROR", e.to_string()))?;
         let code = status.code().unwrap_or(1) as u8;
         return Ok(ActionOutput::new(json!({ "ok": code == 0 }))
             .with_human("")
