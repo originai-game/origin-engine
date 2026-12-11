@@ -435,13 +435,25 @@ pub fn preset_layers(name: &str) -> Option<Vec<Layer>> {
 }
 
 /// How a sound is varied.
+///
+/// A non-zero `seed` reseeds the noise and moves each layer's frequency ±6%,
+/// slide ±20%, decay ±15% and duty ±20%; `spread` scales those amounts.
+/// `take` numbers the recordings of one sound: take 0 is the sound itself,
+/// and every other take is varied by its own draws even at seed 0, its
+/// filter cutoffs following its frequency and each layer's gain moving ±10%
+/// (times `spread`), as a second strike of the same object would differ.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Variation {
     pub seed: u32,
     pub pitch: f64,
     pub length: f64,
     pub volume: f64,
+    pub spread: f64,
+    pub take: u32,
 }
+
+/// The widest [`Variation::spread`].
+pub const MAX_SPREAD: f64 = 4.0;
 
 impl Default for Variation {
     fn default() -> Self {
@@ -450,6 +462,8 @@ impl Default for Variation {
             pitch: 1.0,
             length: 1.0,
             volume: 1.0,
+            spread: 1.0,
+            take: 0,
         }
     }
 }
@@ -536,9 +550,17 @@ pub fn render_desc(desc: &SfxDesc) -> Vec<i16> {
 /// at [`RATE`].
 pub fn render_layers_f32(base_layers: &[Layer], v: Variation) -> Vec<f32> {
     let mut layers = base_layers.to_vec();
+    // Take 0 adds nothing to either seed: the sound itself is unchanged.
+    let take = u64::from(v.take).wrapping_mul(0xd6e8_feb8_6659_fd93);
     let mut rng = SynthRng::new(
-        0x9e37_79b9_7f4a_7c15 ^ (u64::from(v.seed).wrapping_mul(0xbf58_476d_1ce4_e5b9)),
+        0x9e37_79b9_7f4a_7c15 ^ (u64::from(v.seed).wrapping_mul(0xbf58_476d_1ce4_e5b9)) ^ take,
     );
+    let mut detail = SynthRng::new(0x6a09_e667_f3bc_c908 ^ u64::from(v.seed) ^ take);
+    let spread = if v.spread.is_finite() {
+        v.spread.clamp(0.0, MAX_SPREAD)
+    } else {
+        1.0
+    };
     let pitch = if v.pitch.is_finite() {
         v.pitch.clamp(0.1, 10.0)
     } else {
@@ -566,17 +588,24 @@ pub fn render_layers_f32(base_layers: &[Layer], v: Variation) -> Vec<f32> {
         // Preserve total pitch/filter sweep interval when stretching duration.
         l.slide /= len_scale;
         l.lp_slide /= len_scale;
-        if v.seed != 0 {
-            let f_jit = rng.around(0.06);
+        if v.seed != 0 || v.take != 0 {
+            let f_jit = rng.around(0.06 * spread);
             if l.sample.is_some() || l.wave != Wave::Noise || l.freq < f64::from(RATE) * 0.5 {
                 l.freq *= f_jit;
                 if let Some(end) = l.freq_end {
                     l.freq_end = Some(end * f_jit);
                 }
             }
-            l.slide *= rng.around(0.2);
-            l.decay *= rng.around(0.15);
-            l.duty = (l.duty * rng.around(0.2)).clamp(0.05, 0.95);
+            l.slide *= rng.around(0.2 * spread);
+            l.decay *= rng.around(0.15 * spread);
+            l.duty = (l.duty * rng.around(0.2 * spread)).clamp(0.05, 0.95);
+            if v.take != 0 {
+                // A filtered noise layer has no pitch to move: its colour is
+                // its cutoffs, so they follow the layer's frequency draw.
+                l.lowpass *= f_jit;
+                l.highpass *= f_jit;
+                l.gain *= detail.around(0.1 * spread);
+            }
         }
         let total_len = l.attack + l.sustain + l.decay + l.release;
         if let Some(end) = l.freq_end
@@ -609,7 +638,8 @@ pub fn render_layers_f32(base_layers: &[Layer], v: Variation) -> Vec<f32> {
         let mut noise = SynthRng::new(
             0x2545_f491_4f6c_dd1d
                 ^ ((k as u64 + 1).wrapping_mul(0x94d0_49bb_1331_11eb))
-                ^ (u64::from(v.seed) << 32),
+                ^ (u64::from(v.seed) << 32)
+                ^ take,
         );
         let mut phase = 0.0f64;
         let mut fm_phase = 0.0f64;

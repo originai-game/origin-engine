@@ -1,5 +1,7 @@
 //! Typed sound declarations feed the shared deterministic synthesizer directly.
-//! The output remains an ordinary mono QOA sound; no author text is generated.
+//! Each output is an ordinary mono QOA sound; no author text is generated.
+//! A declaration with `variants` cooks that many takes: the sound itself and
+//! `<id>#1` onward ([`crate::runtime::take_id`]), each from its own [`Variation::take`].
 
 use super::{ActionKey, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, stamp};
 use crate::cook::source_schemas::procedural::{SampleInput, SfxInput, SfxPreset, SynthLayer};
@@ -8,9 +10,11 @@ use crate::qoa;
 use og_blob::BlobWriter;
 
 pub use og_audio::synth::{
-    L, Layer, MAX_DURATION, PRESETS, RATE, SfxDesc, Variation, Wave, preset_layers as layers,
-    render, render_desc, render_layers, render_layers_f32,
+    L, Layer, MAX_DURATION, MAX_SPREAD, PRESETS, RATE, SfxDesc, Variation, Wave,
+    preset_layers as layers, render, render_desc, render_layers, render_layers_f32,
 };
+
+use crate::runtime::{SOUND_TAKES, take_id};
 
 /// A standalone `file.sfx` declaration using the same factory as hand authors.
 pub fn preset_ts(name: &str, v: Variation) -> String {
@@ -117,10 +121,11 @@ fn layer(
     Ok(layer)
 }
 
+/// The sound a declaration describes and how many takes of it to cook.
 fn description(
     input: SfxInput,
     resolve: &mut dyn FnMut(&str) -> Result<super::audio::Pcm, String>,
-) -> Result<SfxDesc, String> {
+) -> Result<(SfxDesc, u32), String> {
     let preset = input.preset.map(|preset| {
         match preset {
             SfxPreset::Coin => "coin",
@@ -150,7 +155,18 @@ fn description(
         pitch: input.pitch.unwrap_or(defaults.pitch),
         length: input.length.unwrap_or(defaults.length),
         volume: input.volume.unwrap_or(defaults.volume),
+        spread: input.spread.unwrap_or(defaults.spread),
+        take: 0,
     };
+    let variants = input.variants.unwrap_or(1);
+    if !(1..=SOUND_TAKES).contains(&variants) {
+        return Err(format!(
+            "variants is {variants}: 1 to {SOUND_TAKES}, what one og.AudioEvent holds"
+        ));
+    }
+    if !(0.0..=MAX_SPREAD).contains(&variation.spread) {
+        return Err(format!("spread is {}: 0 to {MAX_SPREAD}", variation.spread));
+    }
     let mut all_layers = match &preset {
         Some(name) => layers(name).ok_or_else(|| format!("no sound preset '{name}'"))?,
         None => Vec::new(),
@@ -171,11 +187,14 @@ fn description(
             "synthesised sound is {max_end:.2} s, above the {MAX_DURATION:.0} s limit"
         ));
     }
-    Ok(SfxDesc {
-        preset,
-        layers: all_layers,
-        variation,
-    })
+    Ok((
+        SfxDesc {
+            preset,
+            layers: all_layers,
+            variation,
+        },
+        variants,
+    ))
 }
 
 fn cook_desc(desc: &SfxDesc, stamp: u64) -> Result<(Vec<u8>, String), CookError> {
@@ -195,8 +214,12 @@ fn cook_desc(desc: &SfxDesc, stamp: u64) -> Result<(Vec<u8>, String), CookError>
         Some(name) => format!("preset {name} + {} layer(s)", desc.layers.len()),
         None => format!("synth ({} layer(s))", desc.layers.len()),
     };
+    let take = match desc.variation.take {
+        0 => String::new(),
+        n => format!(", take {n}"),
+    };
     let note = format!(
-        "{label} (seed {}), {:.2} s synthesised to QOA",
+        "{label} (seed {}{take}), {:.2} s synthesised to QOA",
         desc.variation.seed,
         f64::from(frames) / f64::from(RATE)
     );
@@ -239,15 +262,29 @@ fn plan_sfx<'a>(
             super::audio::decode(name, &bytes)
         })
     });
-    let mut parts = vec![b"sfx".as_slice(), Area::Audio.identity().as_bytes(), &hash];
-    parts.extend(inputs.iter().map(Vec::as_slice));
-    let st = stamp(&[Area::Audio], &parts);
-    outs.push((
-        s.rel.clone(),
-        format::Sound::NAME,
-        st,
-        Box::new(SfxJob(s, desc)),
-    ));
+    // A declaration that fails is one output: the sound that reports why.
+    let variants = desc.as_ref().map_or(1, |(_, n)| *n);
+    for take in 0..variants {
+        let n = take.to_le_bytes();
+        let mut parts = vec![b"sfx".as_slice(), Area::Audio.identity().as_bytes(), &hash];
+        parts.extend(inputs.iter().map(Vec::as_slice));
+        if take != 0 {
+            parts.extend([b"take".as_slice(), &n]);
+        }
+        let desc = desc.clone().map(|(mut desc, _)| {
+            desc.variation.take = take;
+            desc
+        });
+        outs.push((
+            match take {
+                0 => s.rel.clone(),
+                n => take_id(&s.rel, n),
+            },
+            format::Sound::NAME,
+            stamp(&[Area::Audio], &parts),
+            Box::new(SfxJob(s, desc)),
+        ));
+    }
 }
 
 struct SfxJob<'a>(&'a Source, Result<SfxDesc, String>);
@@ -257,6 +294,12 @@ impl Job for SfxJob<'_> {
             .map(|(b, n)| (b, vec![n]))
     }
     fn action(&self) -> ActionKey {
-        ActionKey::content(&self.0.bytes, false)
+        match self.1.as_ref().map_or(0, |d| d.variation.take) {
+            0 => ActionKey::content(&self.0.bytes, false),
+            take => ActionKey::input_set(
+                &[("sfx", &self.0.bytes), ("take", &take.to_le_bytes())],
+                false,
+            ),
+        }
     }
 }

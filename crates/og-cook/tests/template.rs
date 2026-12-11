@@ -7,7 +7,9 @@
 //!   uninitialised padding → `every_thread_count_cooks_the_same_bytes`
 //!   (cooks of a small template on 1, 2 and 8 threads, three at a time);
 //! - QOA, font and scene compilation produce data the loaders cannot read
-//!   or that means something else → `sounds_fonts_and_scenes_load_as_authored`.
+//!   or that means something else → `sounds_fonts_and_scenes_load_as_authored`;
+//! - a sound's takes are the same sound, change the sound itself, ignore
+//!   `spread` or are dropped by a publish → `a_sound_declaration_cooks_its_takes`.
 
 use og_cook::cook::{CookOptions, cook_project};
 use og_cook::runtime::Bundle;
@@ -40,6 +42,8 @@ mod pixel_effects;
 mod rigs;
 #[path = "template/skin.rs"]
 mod skin;
+#[path = "template/sounds.rs"]
+mod sounds;
 #[path = "template/stories.rs"]
 mod stories;
 #[path = "template/tables.rs"]

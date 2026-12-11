@@ -381,6 +381,19 @@ pub fn sound(
 ) -> Result<Sound> {
 }
 
+/// Load a sound and every take cooked beside it (a `file.sfx` declaration's `variants`), in take order: the list og.AudioEvent.sounds takes, so each play picks a different take of the same sound. A sound with no takes answers itself alone.
+#[og::aliases(
+    "sound variations, round robin, random container, footstep variants, impact variants, Wwise random container, FMOD multi instrument"
+)]
+#[og::returns("Refused as og.load.sound refuses the sound.")]
+pub fn soundVariants(
+    /// The world that owns the sounds.
+    world: World,
+    /// The sound's asset id, such as `base/sounds/step`.
+    path: String,
+) -> Result<List<Sound>> {
+}
+
 /// A colour lookup table for PostEffects.lut, from a cooked `.cube` file (Adobe/Resolve 3D LUT; other sizes are resampled to 32). Loaded once per path. One in a streaming group's pack loads once its group is resident (refused before, naming the group); while the group is unloaded PostEffects.lut grades nothing with it, and it comes back under the same handle.
 #[og::returns("Refused for a content ID not declared in the bundle.")]
 pub fn lut(

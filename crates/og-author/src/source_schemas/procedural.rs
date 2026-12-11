@@ -157,6 +157,12 @@ input! {
         length: Option<f64>,
         #[schemars(range(min = 0))]
         volume: Option<f64>,
+        /// Takes to cook, as a recordist strikes the same object several times: the sound itself and `<id>#1` to `<id>#<variants - 1>`, each with its own noise and its own draws. og.load.soundVariants answers them all for og.AudioEvent.sounds.
+        #[schemars(range(min = 1, max = 8))]
+        variants: Option<u32>,
+        /// How far a seeded sound and each take differ from the declared one, as a multiple of the usual amounts (frequency and filter cutoffs 6%, slide 20%, decay 15%, duty 20%, layer gain 10%). 0 leaves only the noise different.
+        #[schemars(range(min = 0, max = 4))]
+        spread: Option<f64>,
         layers: Option<Vec<SynthLayer>>,
     }
 }

@@ -499,6 +499,7 @@ fn synth_render(d: &wire::SfxDesc) -> Result<Vec<f32>, String> {
         pitch,
         length,
         volume: f64::from(d.volume).clamp(0.0, 4.0),
+        ..Variation::default()
     };
     Ok(render_layers_f32(&layers, v))
 }

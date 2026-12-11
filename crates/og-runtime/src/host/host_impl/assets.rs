@@ -79,6 +79,9 @@ macro_rules! __og_host_bindings_assets {
             fn og_load_sound(&self, world: u32, path: String) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_load_sound(world, path))
             }
+            fn og_load_sound_variants(&self, world: u32, path: String) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_load_sound_variants(world, path))
+            }
             fn og_load_sound_info(&self, world: u32, sound: f64) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_load_sound_info(world, sound))
             }

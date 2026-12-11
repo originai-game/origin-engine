@@ -115,6 +115,7 @@ pub(crate) const ASSET_LOADERS: &[(&str, &str)] = &[
         "og_load_sound_info",
         "static:read-only query on a loaded sound",
     ),
+    ("og_load_sound_variants", "bundle"),
     ("og_load_status", "static:read-only load status query"),
     ("og_load_texture", "bundle"),
     ("og_load_texture_array", "bundle"),

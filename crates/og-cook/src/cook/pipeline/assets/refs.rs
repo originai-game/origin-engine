@@ -271,6 +271,12 @@ pub(super) fn retained(
             for n in 1..bundle.sound(id, &bytes)?.meta.chunk_count {
                 out.insert(crate::runtime::chunk_id(id, n));
             }
+            // Its takes are loaded by its id (og.load.soundVariants).
+            out.extend(
+                (1..crate::runtime::SOUND_TAKES)
+                    .map(|n| crate::runtime::take_id(id, n))
+                    .filter(|t| exists(t)),
+            );
         }
         "og.Video" => {
             bundle.video(id, &bytes)?;

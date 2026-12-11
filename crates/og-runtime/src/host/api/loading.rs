@@ -287,6 +287,21 @@ pub fn og_load_sound(world: u32, path: String) -> Result<u64, String> {
     })
 }
 
+/// `og.load.soundVariants`: the sound and each take cooked beside it, in
+/// take order.
+pub fn og_load_sound_variants(world: u32, path: String) -> Result<Vec<u64>, String> {
+    let eng = engine(world)?;
+    let mut sounds = vec![og_load_sound(world, path.clone())?];
+    for n in 1..og_bundle::runtime::SOUND_TAKES {
+        let take = og_bundle::runtime::take_id(&path, n);
+        if eng.assets.borrow().source(&take, None).is_err() {
+            break;
+        }
+        sounds.push(og_load_sound(world, take)?);
+    }
+    Ok(sounds)
+}
+
 pub fn og_load_sound_info(world: u32, sound: f64) -> Result<crate::host::wire::SoundInfo, String> {
     (|| {
         let eng = engine(world)?;

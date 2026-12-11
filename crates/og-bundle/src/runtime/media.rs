@@ -678,6 +678,19 @@ pub fn chunk_id(id: &str, n: u32) -> String {
     format!("{}#chunk{n}", asset_id(id))
 }
 
+/// The most takes one sound declaration cooks (`file.sfx` `variants`): what
+/// one `og.AudioEvent` holds.
+pub const SOUND_TAKES: u32 = 8;
+
+/// The id of take `n` of a sound: take 0 is the sound itself, the others
+/// `sounds/step#1` onward.
+pub fn take_id(id: &str, n: u32) -> String {
+    match n {
+        0 => asset_id(id).to_string(),
+        n => format!("{}#{n}", asset_id(id)),
+    }
+}
+
 impl CookedSound {
     /// Whether it was cooked in chunks (the others are blobs of their own).
     pub fn chunked(&self) -> bool {

@@ -162,6 +162,7 @@ fn generated_pcm_cooks_as_an_authored_sound() {
             pitch: 1.17,
             length: 0.6,
             volume: 0.65,
+            ..Default::default()
         },
     );
     let apply_req = serde_json::json!({
