@@ -70,8 +70,6 @@ export interface UiFrameSnapshot {
     source?: { path: string | null; clipped: boolean };
   }>;
   fills: Array<{ rect: Rect4; color: number[] }>;
-  grounds?: number[][];
-  dimInks?: number[][];
   a11y: {
     navigation?: boolean;
     focused: string;

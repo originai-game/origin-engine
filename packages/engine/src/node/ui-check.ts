@@ -20,7 +20,7 @@ import {
   type UiTextLineFact,
 } from "./ui-check/schema.ts";
 import { padFindings, padGraph } from "./ui-check/navigation.ts";
-import { gated, laidRun, textBoxes } from "./ui-check/pixels.ts";
+import { laidRun, textBoxes } from "./ui-check/pixels.ts";
 import { cellName } from "./ui-check/report.ts";
 
 export { RULES } from "./ui-check/schema.ts";
@@ -44,7 +44,7 @@ export type {
   UiTextOverflowPolicy,
 } from "./ui-check/schema.ts";
 export { neighbour, padFindings, padGraph } from "./ui-check/navigation.ts";
-export { gated, luminance, median, pct, textBoxes, type TextBox } from "./ui-check/pixels.ts";
+export { luminance, median, pct, textBoxes, type TextBox } from "./ui-check/pixels.ts";
 export { cellName, formatText, measureExtremes, mergeFindings } from "./ui-check/report.ts";
 export { screensFromHelp, screensFromPlaytest } from "./ui-check/screens.ts";
 
@@ -661,7 +661,6 @@ export function measureUiFacts(facts: UiFacts, cell: UiCell, opts: MeasureOption
       return r && r !== "hidden" ? { ink: r.ink, box: r.box.map((val) => val * scale) as Rect4 } : r;
     };
     for (const b of textBoxes(opts.image, scaled, laid)) {
-      if (!gated({ texts: textsForPixels }, legacyEls[b.index]!)) continue;
       const p = facts.elements[b.index]!.path;
       add("contrast", {
         paths: [p],

@@ -32,34 +32,6 @@ export interface TextBox {
   ink: number;
 }
 
-/**
- * Whether an element's text is read as text: not a picture (og-ui reports
- * an icon's name as its text), not cut by a scroll container (a sliver of a
- * line is no measure of it) and not a disabled control or inside one (WCAG
- * exempts inactive controls from contrast). The dump names each element's
- * `kind`, `clipped` and `disabled`.
- */
-/**
- * Whether a text element's contrast is gated (§16.5): live text on a UI
- * ground. Text drawn in a dimmed ink (inkMuted, inkFaint) is dimmed on
- * purpose, and text whose centre the UI's grounds cover less than half of,
- * composited (a plate's translucent gradient under its scanlines covers it
- * as one ground), is HUD over the scene: both are judged by eye.
- */
-export function gated(f: Pick<UiFrameSnapshot, "texts" | "grounds" | "dimInks">, e: UiElementDump): boolean {
-  const inside = (r: Rect4, x: number, y: number) => x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3];
-  const cx = e.x + e.width / 2, cy = e.y + e.height / 2;
-  const same = (a: number[], b: number[]) => a.length >= 3 && b.length >= 3 && [0, 1, 2].every((k) => Math.abs(a[k]! - b[k]!) < 0.004);
-  const drawn = f.texts.filter((t) => inside([e.x - 1, e.y - 1, e.width + 2, e.height + 2], t.bounds[0] + t.bounds[2] / 2, t.bounds[1] + t.bounds[3] / 2));
-  if (drawn.length > 0 && f.dimInks && drawn.every((t) => f.dimInks!.some((d) => same(t.color, d)))) return false;
-  if (f.grounds) {
-    let clear = 1;
-    for (const g of f.grounds) if (inside(g as Rect4, cx, cy)) clear *= 1 - Math.min(1, g[4] ?? 1);
-    if (1 - clear < 0.5) return false;
-  }
-  return true;
-}
-
 /** A run the layout draws an element's text in: its ink's luminance and the part of its line box in view, CSS px. */
 interface LaidRun {
   ink: number;
@@ -95,6 +67,13 @@ export function laidRun(f: Pick<UiFrameSnapshot, "texts">, e: UiElementDump): La
   return best === null && !drawn && f.texts.length > 0 ? "hidden" : best;
 }
 
+/**
+ * Whether an element's text is read as text: not a picture (og-ui reports
+ * an icon's name as its text), not cut by a scroll container (a sliver of a
+ * line is no measure of it) and not a disabled control or inside one (WCAG
+ * exempts inactive controls from contrast). The dump names each element's
+ * `kind`, `clipped` and `disabled`.
+ */
 function readsAsText(e: UiElementDump, byId: Map<string, UiElementDump>, laid = false): boolean {
   if (PICTURES.has(e.kind ?? "") || (e.clipped && !laid)) return false;
   for (let at: UiElementDump | undefined = e, n = 0; at && n < 64; at = at.parent ? byId.get(at.parent) : undefined, n++) {
