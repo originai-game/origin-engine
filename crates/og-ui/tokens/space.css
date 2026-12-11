@@ -27,19 +27,9 @@
   --radius-sheet: 10px;
   --radius-button: 6px;
   --radius-capsule: 9999px;
-  /* Icon, avatar and art sizes (`--size-*`); `touch` is the smallest target a
-     finger gets. */
-  --size-xs: 16px;
-  --size-sm: 24px;
-  --size-md: 32px;
-  --size-lg: 48px;
-  --size-xl: 64px;
-  --size-xxl: 96px;
-  --size-3xl: 128px;
-  --size-4xl: 160px;
-  --size-5xl: 192px;
-  --size-6xl: 240px;
-  --size-7xl: 288px;
+  /* Named sizes (`--size-*`), each one length for `w-`, `h-` and `size-`;
+     `touch` is the smallest target a finger gets. None is named `xs`..`3xl`:
+     those are the measures (`w-lg`, `max-w-md`), and one name is one length. */
   --size-touch: 44px;
   --size-control-sm: 36px;
   --size-control: 44px;

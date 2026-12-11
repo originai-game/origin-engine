@@ -1117,11 +1117,6 @@
       "tab-selected": "0 0 0 1px #050507, inset 0 1px 0 0 #ffffff80"
     },
     "size": {
-      "3xl": 128.0,
-      "4xl": 160.0,
-      "5xl": 192.0,
-      "6xl": 240.0,
-      "7xl": 288.0,
       "ability": {
         "comfortable": 52.0,
         "compact": 36.0,
@@ -1253,10 +1248,8 @@
         "touch": 14.0
       },
       "indicator": 3.0,
-      "lg": 48.0,
       "line": 1.0,
       "line-thick": 2.0,
-      "md": 32.0,
       "meter": {
         "comfortable": 6.0,
         "compact": 6.0,
@@ -1302,7 +1295,6 @@
         "touch": 48.0
       },
       "slot": 72.0,
-      "sm": 24.0,
       "speech": 176.0,
       "tile": {
         "comfortable": 180.0,
@@ -1333,10 +1325,7 @@
         "pad": 84.0,
         "touch": 84.0
       },
-      "waypoint": 200.0,
-      "xl": 64.0,
-      "xs": 16.0,
-      "xxl": 96.0
+      "waypoint": 200.0
     },
     "space": {
       "3xl": {
