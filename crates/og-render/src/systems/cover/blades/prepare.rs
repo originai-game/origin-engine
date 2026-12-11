@@ -127,7 +127,9 @@ impl GrassRenderer {
             while need(density) > POOL_BLADES / PAGE && density > 1.0 / 64.0 {
                 density *= 0.5;
             }
-            let pages = need(density) + need(density) / 4;
+            // A quarter over what the view draws, for the chunks it turns
+            // to; never more than the pool holds, or no cache would fit it.
+            let pages = (need(density) + need(density) / 4).min(POOL_BLADES / PAGE);
             let slot = frame.fields.len();
             let base = [
                 layout.candidates,
