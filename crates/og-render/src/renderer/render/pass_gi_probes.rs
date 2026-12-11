@@ -32,23 +32,55 @@ impl Pass for GiProbesPass {
     }
 
     fn encode<'f>(st: &Self::State, _: &(), _: FramePass, cx: &mut EncodeCx<'_, 'f>) {
-        let r = cx.ctx.r;
         let g = st.as_ref().expect("planned with it");
-        let ibl = r.lights.ibl.views();
-        g.record(
-            &r.device,
-            cx.encoder,
-            &r.lights.frame_buffer,
-            (&r.shadows.atlas.array_view, &r.shadows.compare),
-            (&r.lights.reflections.view, &ibl.sampler),
-            &r.lights.light_tables,
-            &r.lights.field,
-            &r.sky.cloud_shadow.view,
-        );
+        cx.ctx.r.record_gi_probes(g, cx.encoder);
     }
 }
 
 impl Renderer {
+    /// The probes' trace and blend over what the frame's lights, shadows,
+    /// sky and field hold.
+    fn record_gi_probes(&self, g: &crate::gi_probes::GiProbes, encoder: &mut Encoder) {
+        let ibl = self.lights.ibl.views();
+        g.record(
+            &self.device,
+            encoder,
+            &self.lights.frame_buffer,
+            (&self.shadows.atlas.array_view, &self.shadows.compare),
+            (&self.lights.reflections.view, &ibl.sampler),
+            &self.lights.light_tables,
+            &self.lights.field,
+            &self.sky.cloud_shadow.view,
+        );
+    }
+
+    /// The probe GI's next slice relit and nothing else drawn: a step of a
+    /// capture's startup ([`Renderer::render_capture`]) after a frame of
+    /// `scene` drew everything the probes read (the shadows, the sky, the
+    /// lights and the field's header), which a capture's frames never
+    /// change. A probe's light is the same as a whole frame would leave
+    /// it; the frame around it is not drawn.
+    pub(in crate::renderer) fn relight_probes(&mut self, scene: &RenderScene) {
+        self.prepare_field(scene);
+        let kept = self.lights.clusters.kept.len();
+        let Some(g) = &mut self.gi_probes else {
+            return;
+        };
+        g.write_params(&self.queue, kept);
+        if !g.due() {
+            return;
+        }
+        let mut encoder = Encoder::untimed(self.device.create_command_encoder(
+            &wgpu::CommandEncoderDescriptor {
+                label: Some("gi probes (capture)"),
+            },
+        ));
+        if let Some(g) = &self.gi_probes {
+            self.record_gi_probes(g, &mut encoder);
+        }
+        self.queue.submit(Some(encoder.finish()));
+    }
+
     /// What the probe GI traces this frame on this renderer: its cascades
     /// (the quality's count and rays; none, with live regions alone) and
     /// the live regions; none when it has neither, or the quality's GI
@@ -90,7 +122,7 @@ impl Renderer {
     /// (gi_probes.rs), the buffer and the moments atlas grown to hold them
     /// before the frame groups that bind them are made, and its header. A
     /// renderer without GI draws none of it.
-    pub(super) fn prepare_field(&mut self, scene: &RenderScene) {
+    pub(in crate::renderer) fn prepare_field(&mut self, scene: &RenderScene) {
         let trace = self.frame_gi_probes(scene);
         let relit = trace.map_or(&[][..], |(_, r)| r);
         let baked = if self.info.without.contains(LitFeatures::GI) {

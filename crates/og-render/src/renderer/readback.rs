@@ -399,8 +399,10 @@ impl Renderer {
     /// frame at once, and frames of the same scene are drawn, the last kept:
     /// complete jitter cycles until TAA's initial weight falls below 1%
     /// (also accumulating AO, which has no separate temporal history),
-    /// [`CAPTURE_WARMUP`] for screen GI/SSR, and probe GI's cascade-dependent
-    /// startup before these screen histories; one without temporal features.
+    /// [`CAPTURE_WARMUP`] for screen GI/SSR, and before these screen
+    /// histories probe GI's cascade-dependent startup, of which only the
+    /// first jitter cycle is drawn as frames ([`Renderer::relight_probes`]);
+    /// one frame without temporal features.
     /// Afterwards the display's frame history is put back
     /// (`history.rs`), so the frames the display draws next go on from the
     /// frame before the capture, as if it had not been taken.
@@ -435,13 +437,27 @@ impl Renderer {
         let probes = self
             .frame_gi_probes(scene)
             .map_or(0, |(d, r)| gi_probes::capture_frames(&d, r));
-        let warmup = (probes + screen).div_ceil(jitter) * jitter;
+        let screen = screen.div_ceil(jitter) * jitter;
         if let Some(t) = self.world.terrain.get_mut() {
             t.settled = true;
         }
         self.capturing = true;
         let mut stats = self.render(scene, target);
-        for _ in 1..warmup {
+        if probes > 0 {
+            // The probes' startup: one jitter cycle of frames draws what
+            // they read, the rest of it relights them alone (a frame of a
+            // large scene costs a hundred times its relighting), and the
+            // screen's frames below start from their settled light.
+            for _ in 1..jitter {
+                // As every frame before the last: only the last one's outcome is the capture's.
+                let _ = self.render(scene, target);
+            }
+            for _ in jitter..probes {
+                self.relight_probes(scene);
+            }
+            stats = self.render(scene, target);
+        }
+        for _ in 1..screen {
             stats = self.render(scene, target);
         }
         self.capturing = false;
