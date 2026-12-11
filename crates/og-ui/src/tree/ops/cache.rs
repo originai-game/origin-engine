@@ -421,7 +421,7 @@ impl Tree {
         if self.classes.resolve.is_none() {
             return self.set_resolver(resolve);
         }
-        let root = self.root;
+        let root = (self.root, self.scene_halo);
         self.take_root(&resolve);
         self.classes.resolve = Some(resolve);
         let again = self.classes.reresolve_reading(deps);
@@ -435,7 +435,7 @@ impl Tree {
                 self.paint = true;
             }
         }
-        if self.root != root {
+        if (self.root, self.scene_halo) != root {
             for e in 0..self.els.len() as u32 {
                 let el = &self.els[e as usize];
                 if !el.dead && el.parent == NONE {
@@ -446,9 +446,10 @@ impl Tree {
         }
     }
 
-    /// What `resolve` makes of the page: the virtual cursor's colours and
-    /// the theme's body text in its ink, which the root passes down as the
-    /// page's body does.
+    /// What `resolve` makes of the page: the virtual cursor's colours, the
+    /// theme's body text in its ink, which the root passes down as the
+    /// page's body does, and its halo for text over the scene, which a
+    /// root on the `hud` layer passes down.
     fn take_root(&mut self, resolve: &Resolve) {
         let mut shadow = resolve.resolve("bg-bg", "", 0, "").skin.fill;
         if shadow[3] <= 0.0 {
@@ -499,6 +500,10 @@ impl Tree {
             opacity: 1.0,
             ..self.root
         };
+        self.scene_halo = resolve
+            .resolve("text-shadow-tag", "", 0, "")
+            .skin
+            .text_shadows;
     }
 
     /// Whether it holds any op node.

@@ -187,6 +187,11 @@ pub struct Tree {
     /// What the root passes down: the theme's body text and ink
     /// ([`Tree::set_resolver`]).
     root: Inherit,
+    /// The text shadow a root on the `hud` layer passes down instead of the
+    /// root's none: the theme's halo for text over the scene
+    /// (`text-shadow-tag`), so a HUD's text reads on sky and grass without
+    /// a plate under it. A text's own `text-shadow-*` replaces it.
+    scene_halo: TextShadows,
     paint: bool,
     /// Device safe-area insets (top, right, bottom, left), which
     /// `env(safe-area-inset-*)` and `*-safe-*` read ([`Tree::set_insets`]).
@@ -578,6 +583,7 @@ impl Tree {
                 text_outer_stroke: TextStroke::default(),
                 decoration: Decoration::default(),
             },
+            scene_halo: TextShadows::default(),
             els: Vec::new(),
             refresh: None,
             free_els: Vec::new(),

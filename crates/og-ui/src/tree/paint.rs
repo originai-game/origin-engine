@@ -132,7 +132,10 @@ impl Tree {
     /// not reached yet gives what its record folds to.
     fn inherited(&self, e: usize, top: Shown) -> Shown {
         match self.els[e].parent {
-            NONE => top,
+            NONE => Shown {
+                text_shadows: self.root_of(e).text_shadows,
+                ..top
+            },
             p if !self.shown[p as usize].alpha.is_nan() => self.shown[p as usize],
             p => {
                 let eff = &self.els[p as usize].eff;

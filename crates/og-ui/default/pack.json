@@ -1465,7 +1465,7 @@
       "glow": "0 0 10px #f2c24f2b",
       "lift": "0 2px 0 #050507",
       "soft": "0 2px 0 #050507, 0 3px 10px #00000080",
-      "tag": "1.5px 0 0 contrast-color(currentColor), -1.5px 0 0 contrast-color(currentColor), 0 1.5px 0 contrast-color(currentColor), 0 -1.5px 0 contrast-color(currentColor), 1px 1px 0 contrast-color(currentColor), -1px 1px 0 contrast-color(currentColor), 1px -1px 0 contrast-color(currentColor), -1px -1px 0 contrast-color(currentColor)"
+      "tag": "0 0 1px color-mix(in srgb, contrast-color(currentColor) 100%, transparent), 0 0 3px color-mix(in srgb, contrast-color(currentColor) 100%, transparent), 0 0 3px color-mix(in srgb, contrast-color(currentColor) 100%, transparent), 0 1px 5px color-mix(in srgb, contrast-color(currentColor) 65%, transparent), 0 0 14px color-mix(in srgb, contrast-color(currentColor) 40%, transparent)"
     },
     "tracking": {
       "2xl": 0.0,

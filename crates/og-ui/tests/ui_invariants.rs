@@ -14,6 +14,7 @@
 //! 5. `inv7_scroll_flex_row_text_wraps_inside_viewport`
 //! 6. `inv8_positive_z_child_escapes_over_frame_bezel`
 //! 7. `inv9_direct_view_frame_prop_renders_without_pack_slot`
+//! 8. `hud_text_wears_the_scene_halo_and_menu_text_does_not`
 
 use og_api::wire::{UiCreateOp, UiHostTag, UiInsertOp, UiOp, UiTextOp};
 use og_draw::glyphs::Atlas;
@@ -1128,4 +1129,96 @@ fn a_glyph_text_shows_its_fallback_on_a_device_its_action_has_no_binding_on() {
     // A device it is bound on.
     tree.set_glyphs(&|_| Some(("Y".to_owned(), 0)));
     assert_eq!(text(&mut tree).as_deref(), Some("Y"));
+}
+
+/// The glyph quads a root on `layer` draws for one line of text in `class`.
+fn glyph_quads_on(layer: &str, class: &str) -> usize {
+    let pack = Pack::new(&[Layer::default_pack()]);
+    let classes = Classes::from_compiled(&pack.compiled_theme(false));
+    let mut tree = Tree::new();
+    tree.resize(400.0, 200.0);
+    tree.set_resolver(Box::new(ClassesResolver::new(
+        classes,
+        Env {
+            window: [400.0, 200.0],
+            ..Env::default()
+        },
+    )));
+    tree.apply(&[
+        UiOp::Create(UiCreateOp {
+            id: 1,
+            tag: UiHostTag::View,
+        }),
+        UiOp::SetProp(og_api::wire::UiPropOp {
+            id: 1,
+            name: "layer".into(),
+            value: layer.into(),
+        }),
+        UiOp::Create(UiCreateOp {
+            id: 2,
+            tag: UiHostTag::Text,
+        }),
+        UiOp::SetClass(UiTextOp {
+            id: 2,
+            text: class.into(),
+        }),
+        UiOp::CreateText(UiTextOp {
+            id: 3,
+            text: "Stamina".into(),
+        }),
+        UiOp::Insert(UiInsertOp {
+            parent: 2,
+            child: 3,
+            before: u32::MAX,
+        }),
+        UiOp::Insert(UiInsertOp {
+            parent: 1,
+            child: 2,
+            before: u32::MAX,
+        }),
+        UiOp::Insert(UiInsertOp {
+            parent: 0,
+            child: 1,
+            before: u32::MAX,
+        }),
+    ])
+    .unwrap();
+    let mut fonts = Collection::new();
+    let font_path = repo_root().join("templates/styles/shared/InstrumentSans-Regular.ttf");
+    let face = fonts
+        .add(std::sync::Arc::new(
+            std::fs::read(&font_path).expect("read test font"),
+        ))
+        .expect("register test font");
+    let family = format!("\"{}\"", fonts.family_name(face).expect("font family"));
+    fonts.set_generic(og_text::fonts::GenericFamily::SansSerif, &family);
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    tree.drawn
+        .quads
+        .iter()
+        .filter(|q| q.kind == PaintKind::Raster as u32)
+        .count()
+}
+
+#[test]
+fn hud_text_wears_the_scene_halo_and_menu_text_does_not() {
+    let bare = glyph_quads_on("menu", "text-sm text-white");
+    assert!(bare >= 7, "the line draws its glyphs, got {bare}");
+    let hud = glyph_quads_on("hud", "text-sm text-white");
+    assert!(
+        hud > bare,
+        "text on the hud layer draws its halo under its glyphs: {hud} quads against {bare} bare"
+    );
+    assert_eq!(
+        glyph_quads_on("hud", "text-sm text-white text-shadow-none"),
+        bare,
+        "text-shadow-none takes the halo off"
+    );
+    assert_eq!(
+        glyph_quads_on("hud", "text-sm text-white text-shadow-tag"),
+        hud,
+        "the halo is the theme's text-shadow-tag"
+    );
 }

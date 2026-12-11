@@ -1666,7 +1666,8 @@ fn phase3_keyframes_v4_typewriter_char_fx_trauma_and_audio_feel() {
     b.create(1, UiHostTag::View);
     b.class(1, "w-[320px] h-[120px] p-4");
     b.create(2, UiHostTag::Text);
-    b.class(2, "text-base text-white text-stroke-1 text-stroke-[#000] text-stroke-outer-2 text-stroke-outer-[#ff0000]");
+    // No halo of the hud layer's: the layers counted are the fill and the two strokes.
+    b.class(2, "text-base text-white text-shadow-none text-stroke-1 text-stroke-[#000] text-stroke-outer-2 text-stroke-outer-[#ff0000]");
     b.prop(2, "revealChars", "3");
     b.prop(2, "charFx", "wave");
     b.text(3, "HelloWorld");

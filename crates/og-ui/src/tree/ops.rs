@@ -1011,6 +1011,10 @@ impl Tree {
                                 self.els[e as usize].layer = rank;
                                 self.ordered = false;
                                 self.paint = true;
+                                // A root's layer decides the text shadow it inherits.
+                                if self.els[e as usize].parent == NONE {
+                                    self.reapply(e);
+                                }
                             }
                         }
                         // The rest are read by their own heads: roles and

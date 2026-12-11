@@ -5,11 +5,24 @@ use super::{Inherit, Kind, NONE, RUBY, Tree};
 use crate::arena::{Id, Run};
 
 impl Tree {
+    /// What root `e` inherits: the tree's root, and on the `hud` layer
+    /// (rank 0) the scene halo as its text shadow.
+    pub(super) fn root_of(&self, e: usize) -> Inherit {
+        Inherit {
+            text_shadows: if self.els[e].layer == 0 {
+                self.scene_halo
+            } else {
+                self.root.text_shadows
+            },
+            ..self.root
+        }
+    }
+
     /// Applies `e`'s record over what it inherits, then its children's.
     pub(super) fn inherit(&mut self, e: u32) {
         let parent = self.els[e as usize].parent;
         let from = if parent == NONE {
-            self.root
+            self.root_of(e as usize)
         } else {
             self.els[parent as usize].eff
         };
