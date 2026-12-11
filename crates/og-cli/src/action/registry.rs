@@ -162,6 +162,8 @@ impl Action for ProbeAction {
 pub struct GameStartReq {
     #[serde(default)]
     pub port: Option<u16>,
+    /// Seconds the starting game may write nothing to its log before the
+    /// start gives up (30). A cook that is still reporting progress is waited for.
     #[serde(default)]
     pub timeout: Option<u64>,
     #[serde(default)]

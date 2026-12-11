@@ -174,7 +174,8 @@ fn terminate_owned_pid(pid: u32) {
     }
 }
 
-/// Start a detached probe-enabled game process for `root` on `port`.
+/// Start a detached probe-enabled game process for `root` on `port`, giving
+/// up once it has written nothing to its log for `timeout_secs`.
 pub fn start(
     root: &Path,
     port: u16,
@@ -256,8 +257,19 @@ pub fn start(
     };
     write_record(&root, &record)?;
 
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs.max(1));
+    // The wait is for silence, not for the whole start: a first cook writes
+    // its progress to the log for minutes, and a game that is still writing
+    // is not stuck.
+    let quiet = Duration::from_secs(timeout_secs.max(1));
+    let log_len = || fs::metadata(&log_file).map(|m| m.len()).unwrap_or(0);
+    let mut seen = log_len();
+    let mut deadline = Instant::now() + quiet;
     loop {
+        let len = log_len();
+        if len != seen {
+            seen = len;
+            deadline = Instant::now() + quiet;
+        }
         if let Some((tick, build)) = probe_ready(port) {
             return Ok(GameStatus {
                 running: true,
@@ -282,7 +294,7 @@ pub fn start(
             let _ = fs::remove_file(state_path(&root, port));
             let (_, tail) = read_log_tail(&log_file, Some(40)).unwrap_or((0, String::new()));
             return Err(format!(
-                "timed out after {timeout_secs}s waiting for probe on port {port}:\n{tail}"
+                "no probe on port {port} and nothing written to the log for {timeout_secs}s:\n{tail}"
             ));
         }
         std::thread::sleep(Duration::from_millis(80));
