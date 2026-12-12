@@ -1,5 +1,6 @@
 //! The textures a plant draws with, painted here so the cook and
-//! og.procgen.plant draw the same: a pine branchlet's needles for
+//! og.procgen.plant draw the same: a veined blade for the leaf atlas,
+//! a pine branchlet's needles for
 //! [`super::LeafShape::Tuft`] cards ([`tuft_texture`]) and the bark
 //! ([`bark_texture`]: a colour and a normal map that tile, in one of five
 //! patterns). Rows from the top, RGBA8.
@@ -15,6 +16,38 @@ pub const TUFT_TEXELS: u32 = 256;
 
 /// The bark textures' side, in texels: [`super::BARK_TILE`] of wood.
 pub const BARK_TEXELS: u32 = 256;
+
+/// One broad leaf in the atlas. The blade's UVs run from stem (bottom)
+/// to tip. Side veins bend towards the tip and end at the teeth of the
+/// margin. Keep colour outside the cut for filtering at a distance.
+pub(super) fn blade_texture() -> Vec<u8> {
+    let n = super::ATLAS_TILE as usize;
+    let mut rgba = Vec::with_capacity(n * n * 4);
+    for y in 0..n {
+        let t = 1.0 - (y as f64 + 0.5) / n as f64;
+        // Round the blade's two shoulders inside its polygon. A hard
+        // minimum leaves both corners visible even through the teeth.
+        let join = |a: f64, b: f64| {
+            let overlap = (0.48 - (a - b).abs()).max(0.0);
+            a.min(b) - overlap * overlap / (4.0 * 0.48)
+        };
+        let width = join(join(3.0 * t, 1.06 - 0.48 * t), 2.3 * (1.0 - t));
+        for x in 0..n {
+            let u = 2.0 * (x as f64 + 0.5) / n as f64 - 1.0;
+            let r = u.abs();
+            let phase = 9.0 * (t - 0.13 * r - 0.05 * r * r) + 0.16 * u;
+            let vein = (phase - phase.round()).abs();
+            let edge = width * (1.0 - 0.15 * vein);
+            let coverage = (0.5 + (edge - r) * n as f64 * 0.5).clamp(0.0, 1.0);
+            let rib = (1.0 - r / (0.035 - 0.025 * t)).max(0.0);
+            let side = (1.0 - vein / 0.09).max(0.0) * (1.0 - r);
+            let shade = 0.95 - 0.12 * r + 0.05 * rib + 0.09 * side;
+            let c = unorm(srgb(shade.min(1.0)));
+            rgba.extend([c, c, c, unorm(coverage)]);
+        }
+    }
+    rgba
+}
 
 /// A pine branchlet's needles for [`super::LeafShape::Tuft`] cards, as
 /// [`TUFT_TEXELS`]² RGBA8 rows from the top (sRGB colour, straight alpha

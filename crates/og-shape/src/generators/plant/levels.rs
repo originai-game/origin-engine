@@ -11,11 +11,10 @@
 
 use super::PlantMesh;
 use super::clusters::cards;
-use super::desc::{Canopy, LeafShape, Plant};
+use super::desc::{Canopy, Plant};
 use super::grow::Skeleton;
 use super::leaves::FoliageSpans;
 use super::masses::masses;
-use super::textures::{TUFT_TEXELS, tuft_texture};
 use super::wood::wood;
 use crate::generators::Mesh;
 
@@ -62,11 +61,7 @@ pub(super) fn chain(
     let mut atlas = None;
     match p.canopy {
         Canopy::Leaves => {
-            let tuft =
-                p.leaf_mesh.is_none() && p.leaves.is_some_and(|l| l.shape == LeafShape::Tuft);
-            let texture = tuft.then(tuft_texture);
-            let cut = texture.as_deref().map(|t| (t, TUFT_TEXELS as usize));
-            if let Some(c) = cards(sk, spans, leaves, cut) {
+            if let Some(c) = cards(sk, spans, leaves, p) {
                 let twigs = deepest.max(1);
                 // Calibrate near and far card errors to stay strictly ordered
                 // below the impostor switch so crossed cluster cards actually

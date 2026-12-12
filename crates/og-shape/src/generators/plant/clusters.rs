@@ -16,10 +16,11 @@
 //! silhouette, its gaps, its colour drift and its shade with one texture.
 
 use super::crown::Envelope;
+use super::desc::{LeafShape, Plant};
 use super::grow::{Leaf, Skeleton};
 use super::leaves::{DOME, FoliageSpans};
 use super::raster::{Corner, Cut, Target};
-use super::textures::{srgb, unorm};
+use super::textures::{TUFT_TEXELS, blade_texture, srgb, tuft_texture, unorm};
 use super::{LeafKind, PlantMesh, wind_of};
 use crate::generators::Mesh;
 
@@ -33,7 +34,7 @@ pub const ATLAS_TILE: u32 = 256;
 pub const ATLAS_TEXELS: u32 = ATLAS_TILES * ATLAS_TILE;
 /// Tiles for near cards (the atlas's first three rows) and far cards (its
 /// last row but one tile), and that tile: the leaves' own texture (a
-/// tuft's needles, else opaque white), so the full level's leaves read the
+/// blade, a tuft's needles or opaque white), so the full level's leaves read the
 /// same atlas and one material draws every level.
 const NEAR_TEMPLATES: usize = 12;
 const FAR_TEMPLATES: usize = 3;
@@ -86,20 +87,31 @@ pub(super) struct Cards {
 }
 
 /// A crown's cards (see the module's doc), from its skeleton and its full
-/// leaves (`spans` each leaf's and flower's place in `mesh`). `cut`: the
-/// leaves' alpha texture (a tuft's needles), with its side in texels.
+/// leaves (`spans` each leaf's and flower's place in `mesh`).
 /// `None` with too few leaves to be worth a card.
 pub(super) fn cards(
     sk: &Skeleton,
     spans: &FoliageSpans,
     mesh: &Mesh,
-    cut: Option<(&[u8], usize)>,
+    plant: &Plant,
 ) -> Option<Cards> {
     if spans.leaves.len() < 48 {
         return None;
     }
     let env = sk.envelope.as_ref();
-    let cut = cut.map(|(rgba, side)| Cut { side, rgba });
+    // Flowers share the full level's material. Do not cut their petals
+    // with a broad leaf's outline.
+    let texture = match (plant.leaf_mesh.as_ref(), plant.leaves.map(|l| l.shape)) {
+        (None, Some(LeafShape::Tuft)) => Some((tuft_texture(), TUFT_TEXELS)),
+        (None, Some(LeafShape::Blade)) if spans.flowers.is_empty() => {
+            Some((blade_texture(), ATLAS_TILE))
+        }
+        _ => None,
+    };
+    let cut = texture.as_ref().map(|(rgba, side)| Cut {
+        side: *side as usize,
+        rgba,
+    });
     // Near: runs of about a dozen leaves along each limb, carrying any flowers
     // attached to that segment of the limb.
     let mut by_limb: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
@@ -526,7 +538,13 @@ fn emit(
             let first = m.positions.len() as u32;
             for (p, uv) in corners {
                 m.positions.push(p.as_vec3().to_array());
-                m.normals.push(n.as_vec3().to_array());
+                // A cluster shades as a rounded spray, not a flat sheet.
+                // Fan out in the tangent plane so even a grazing card
+                // keeps the same normal hemisphere across both triangles.
+                let radial = (p - mid).normalize_or_zero();
+                let tangent = radial - n * radial.dot(n);
+                let corner = (n + 0.45 * tangent).normalize_or(n);
+                m.normals.push(corner.as_vec3().to_array());
                 m.uvs.push(uv);
                 m.colors.push([tint[0], tint[1], tint[2], 1.0]);
                 out.leaf_wind.push(wind);

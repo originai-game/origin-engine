@@ -112,7 +112,7 @@ pub(super) fn cook(
         None
     };
     // With cards the plant's own leaf material reads their atlas (the full
-    // level's leaves its own tile: a tuft's needles, else white) and draws
+    // level's leaves its own tile: a blade, needles or white) and draws
     // every level, cut at half coverage; a named leaf material keeps the
     // full level and the cards take a copy of it reading the atlas.
     // Material `m` reading the atlas, as `at` (`m` itself, or a new one).

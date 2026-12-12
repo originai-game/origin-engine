@@ -147,7 +147,7 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantModel, String> {
     }
     let (levels, atlas) = levels::chain(p, &sk, &full, &grown.leaves, &spans);
     // With cards, the full level's leaves read the atlas too (its own
-    // tile: a tuft's needles, else white), so one material draws them all.
+    // tile: a blade, needles or white), so one material draws them all.
     let atlas = atlas.map(
         |levels::Atlas {
              rgba,

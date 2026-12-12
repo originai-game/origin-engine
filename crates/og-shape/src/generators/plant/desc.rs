@@ -121,7 +121,7 @@ pub enum Canopy {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LeafShape {
-    /// A pointed leaf cupped along its midrib: six vertices, no texture.
+    /// A pointed leaf cupped along its midrib: six vertices, veined in the leaf atlas.
     Blade,
     /// A conifer's tuft: four thin needles fanned in a cone round the
     /// leaf's stem (the cone's half-width a share of their length,
