@@ -1,9 +1,10 @@
 import { og } from "@origingame/engine";
 import { For, Image, Show, Text, View, createEffect, createSignal, t, untrack, useClock, useRead, useRecord, useResource } from "@origingame/engine/ui";
-import { AbilitySlot, InputGlyph, Progress, SafeFrame, Subtitles, WorldAnchor } from "@origingame/engine/ui/controls";
+import { AbilitySlot, BossBar, InputGlyph, Progress, SafeFrame, StatusGrid, Subtitles, WorldAnchor } from "@origingame/engine/ui/controls";
 import { Arena } from "./duel.ts";
 import { HERO_TUNING, Hero } from "./hero.ts";
-import { Revenant } from "./revenant.ts";
+import { Intro } from "./intro.ts";
+import { REVENANT, Revenant } from "./revenant.ts";
 import { Sighted } from "./sight.ts";
 import { Victory, bestTicks } from "./victory.ts";
 
@@ -23,10 +24,23 @@ const ACTION_SLOTS = [
   { action: "parry", icon: "base/ui/icon-parry", labelKey: "arena.hint.parry", ability: "knight/parry" },
 ] as const;
 
+const STATUS_ICONS: Record<string, string> = {
+  burning: "base/ui/icon-heavy",
+  rattled: "base/ui/icon-dodge",
+  ward: "base/ui/icon-parry",
+  kindled: "base/ui/icon-slash",
+};
+
 /** The duel's HUD, read straight from the world: health, stamina, the flask and knives, the revenant's posture and phase, the combo, the intro's captions and the outcome. */
 export function CombatHud() {
   const heroHp = useRecord("knight", og.Health);
   const hero = useRecord("knight", Hero);
+  const guard = useRecord("knight", og.Guard);
+  const intro = useResource(Intro);
+  const effects = useRead((world) => {
+    const knight = world.find("knight");
+    return knight === null ? [] : og.abilities.statuses(world, knight);
+  });
   const foeHp = useRecord("revenant-0", og.Health);
   const foeTransform = useRecord("revenant-0", og.Transform);
   const foe = useRecord("revenant-0", Revenant);
@@ -49,7 +63,7 @@ export function CombatHud() {
   const clock = useClock();
 
   const hits = createSignal<readonly DamageHit[]>([]);
-  let prevFoeHp = 120;
+  let prevFoeHp: number = REVENANT.health;
   let hitSeq = 0;
 
   createEffect(() => {
@@ -68,7 +82,12 @@ export function CombatHud() {
         crit: delta >= 25 || combo >= 3,
         expiresAt: now + 1.05,
       };
-      hits.set([...untrack(hits).filter((h) => h.expiresAt > now).slice(-7), next]);
+      hits.set([
+        ...untrack(hits)
+          .filter((h) => h.expiresAt > now)
+          .slice(-7),
+        next,
+      ]);
     }
     prevFoeHp = curFoe;
   });
@@ -90,7 +109,7 @@ export function CombatHud() {
   const staminaVal = () => Math.round(stamina()?.value ?? HERO_TUNING.stamina);
 
   const foeVal = () => Math.round(foeHp()?.value ?? 0);
-  const foeMax = () => Math.max(1, Math.round(foeHp()?.max ?? 120));
+  const foeMax = () => Math.max(1, Math.round(foeHp()?.max ?? REVENANT.health));
   // Posture: what the blows have taken of its poise.
   const staggerPct = () => {
     const g = foeGuard();
@@ -101,7 +120,7 @@ export function CombatHud() {
     const phase = foe()?.phase ?? "dormant";
     if (phase === "strike" || phase === "hurl") return t("arena.phase.telegraph");
     if (phase === "stagger") return t("arena.phase.stagger");
-    if (phase === "dormant") return t("arena.phase.dormant");
+    if (phase === "roar") return t("arena.phase.roar");
     if (phase === "search") return t("arena.phase.search");
     return t("arena.phase.engage");
   };
@@ -127,162 +146,135 @@ export function CombatHud() {
         )}
       </For>
 
-      {/* Top-center Souls-like Boss Health & Stagger Bar, dimmed while the revenant is out of sight, gone once it is slain */}
-      <Show when={foeHp() !== undefined && foe() !== undefined && !foe()!.dead}>
-        <View class={`absolute top-6 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 w-pane-md max-w-[64%] flex-col gap-y-1.5 transition duration-300 ${sighted()?.foeVisible ? "opacity-100" : "opacity-55"}`}>
-          <View class="flex-row items-end justify-between gap-x-3 px-1">
-            <View class="flex-row items-center gap-x-2.5">
-              <Image
-                src="base/ui/revenant-portrait"
-                class="w-10 h-10 rounded-xs border border-amber-300/50 object-cover flex-none shadow-panel"
-              />
-              <View class="flex-col gap-y-0.5">
-                <Text class="font-title text-base tracking-[0.14em] uppercase text-stone-50 text-shadow-lg">
-                  {t("arena.foe.name")}
-                </Text>
-                <Text class="font-serif text-xs italic text-amber-200 text-shadow-md">
-                  {t("arena.foe.epithet")}
-                </Text>
-              </View>
-            </View>
-            <View class="flex-row items-center gap-x-2">
-              <View class="px-2 py-0.5 rounded-xs bg-[#120c0a]/85 border border-amber-300/40 surface-rim shadow-plate">
-                <Text class="font-sans text-[10px] font-semibold tracking-widest uppercase text-amber-200 text-trim">
-                  {foePhaseLabel()}
-                </Text>
-              </View>
-              <Text class="font-mono text-xs font-semibold text-stone-50 tabular-nums text-shadow-md">
-                {`${foeVal()} / ${foeMax()}`}
-              </Text>
-            </View>
-          </View>
-
-          {/* Boss HP bar with live gold damage-drain trail and iron end brackets */}
-          <Progress
+      {/* The wake marker precedes the end of the final line. Leave that line alone. */}
+      <Subtitles
+        captions={captions()}
+        textClass="font-serif text-lg text-stone-50 text-shadow-lg"
+        speakerClass="font-title text-xs tracking-widest uppercase text-amber-200 text-shadow-md"
+      />
+      <Show when={intro()?.done && !captions()?.length}>
+        <Show when={foeVal() > 0 && foe() && !foe()?.dead && foe()?.phase !== "dormant"}>
+          <BossBar
+            class={`absolute top-5 self-center w-pane-md max-w-[64%] transition duration-300 ${sighted()?.foeVisible ? "opacity-100" : "opacity-55"}`}
+            name={t("arena.foe.name")}
+            phase={foePhaseLabel()}
+            portrait="base/ui/revenant-portrait"
+            nameClass="font-title tracking-widest uppercase text-stone-50"
+            phaseClass="font-title uppercase tracking-wider text-amber-200"
             value={foeVal()}
             max={foeMax()}
+            segments={4}
             trail
-            size="md"
-            label={t("arena.foe.name")}
-            class="w-full h-3 rounded-xs bg-[#140b0b]/90 border border-amber-200/30 surface-brackets shadow-panel"
+            trackClass="w-full h-3 rounded-xs bg-[#140b0b]/90 border border-amber-200/30 surface-brackets shadow-panel"
             fillClass="rounded-xs bg-gradient-to-r from-[#731414] via-[#b82522] to-[#e04c38]"
             trailClass="bg-amber-200/75"
+            secondary={{
+              value: staggerPct(),
+              label: t("arena.posture"),
+              trackClass: "rounded-xs bg-[#14100c]/85 border-amber-200/18",
+              fillClass: "rounded-xs bg-gradient-to-r from-amber-600 to-amber-300",
+            }}
           />
+        </Show>
 
-          {/* Boss posture / stagger hairline */}
-          <Progress
-            value={staggerPct()}
-            size="sm"
-            class="w-full h-1 rounded-xs bg-[#14100c]/85 border border-amber-200/18"
-            fillClass="rounded-xs bg-gradient-to-r from-amber-600 to-amber-300"
-          />
-        </View>
-      </Show>
+        {/* Top-end Combo Readout */}
+        <Show when={(hero()?.combo ?? 0) > 0}>
+          <View cue="pop" cueKey={hero()?.combo ?? 0} class="absolute top-6 end-6 flex-col items-end">
+            <Text class="font-title text-[10px] tracking-[0.22em] uppercase text-amber-300/90 text-shadow-sm">{t("arena.combo")}</Text>
+            <Text class="font-display text-3xl font-bold leading-none text-amber-200 tabular-nums text-shadow-md">{`${hero()?.combo ?? 0}×`}</Text>
+          </View>
+        </Show>
 
-      {/* Top-end Combo Readout */}
-      <Show when={(hero()?.combo ?? 0) > 0}>
-        <View
-          cue="pop"
-          cueKey={hero()?.combo ?? 0}
-          class="absolute top-6 end-6 flex-col items-end"
-        >
-          <Text class="font-title text-[10px] tracking-[0.22em] uppercase text-amber-300/90 text-shadow-sm">
-            {t("arena.combo")}
-          </Text>
-          <Text class="font-display text-3xl font-bold leading-none text-amber-200 tabular-nums text-shadow-md">
-            {`${hero()?.combo ?? 0}×`}
-          </Text>
-        </View>
-      </Show>
-
-      {/* Bottom-start Hero Portrait & Vitals */}
-      <View class="absolute bottom-6 start-6 flex-row items-center gap-x-3 w-pane-xs">
-        <Image
-          src="base/ui/knight-portrait"
-          class="w-14 h-14 rounded-xs border border-amber-300/45 object-cover flex-none shadow-plate"
+        {/* Bottom-start Hero Portrait & Vitals */}
+        <StatusGrid
+          compact
+          class="absolute bottom-24 start-6"
+          cellClass="size-7 rounded-xs"
+          effects={(effects() ?? []).map((effect) => ({
+            ...effect,
+            name: t(`arena.status.${effect.kind}`),
+            harmful: effect.kind === "burning" || effect.kind === "rattled",
+            icon: STATUS_ICONS[effect.kind] ?? "base/ui/knight-portrait",
+          }))}
         />
-        <View class="flex-1 min-w-0 flex-col gap-y-1.5">
-          <View class="flex-row items-center justify-between gap-x-2">
-            <Text class="font-title text-xs tracking-[0.16em] uppercase text-amber-200/95 text-shadow-sm">
-              {t("arena.title")}
-            </Text>
-            <Show
-              when={hero()?.guarding ?? false}
-              fallback={
-                <Text class={`font-mono text-xs font-semibold tabular-nums ${heroLow() ? "text-red-400" : "text-stone-100"}`}>
-                  {`${heroVal()} / ${heroMax()}`}
-                </Text>
-              }
-            >
-              <View class="px-1.5 py-0.5 rounded-xs bg-amber-500/25 border border-amber-300/60">
-                <Text class="font-title text-[10px] tracking-widest uppercase text-amber-200 text-trim">
-                  {t("arena.parry")}
-                </Text>
-              </View>
+        <View class="absolute bottom-6 start-6 flex-row items-center gap-x-3 w-pane-xs max-w-[44%]">
+          <Image src="base/ui/knight-portrait" class="w-14 h-14 rounded-xs border border-amber-300/45 object-cover flex-none shadow-plate" />
+          <View class="flex-1 min-w-0 flex-col gap-y-1.5">
+            <View class="flex-row items-center justify-between gap-x-2">
+              <Text class="font-title text-xs tracking-[0.16em] uppercase text-amber-200/95 text-shadow-sm">{t("arena.health")}</Text>
+              <Show
+                when={hero()?.guarding ?? false}
+                fallback={
+                  <Text class={`font-mono text-xs font-semibold tabular-nums ${heroLow() ? "text-red-400" : "text-stone-100"}`}>{`${heroVal()} / ${heroMax()}`}</Text>
+                }
+              >
+                <View class="px-1.5 py-0.5 rounded-xs bg-amber-500/25 border border-amber-300/60">
+                  <Text class="font-title text-[10px] tracking-widest uppercase text-amber-200 text-trim">{t("arena.parry")}</Text>
+                </View>
+              </Show>
+            </View>
+
+            {/* Hero HP */}
+            <Progress
+              value={heroVal()}
+              max={heroMax()}
+              trail
+              critical={25}
+              size="md"
+              label={t("arena.health")}
+              class="w-full h-2.5 rounded-xs bg-[#1b0e0e]/92 border border-white/15"
+              fillClass="rounded-xs bg-gradient-to-r from-[#8f1d1d] to-[#e04036]"
+              trailClass="bg-amber-200/70"
+            />
+
+            {/* Hero Stamina */}
+            <Progress
+              value={staminaVal()}
+              max={HERO_TUNING.stamina}
+              size="sm"
+              label={t("arena.stamina")}
+              class="w-full h-1.5 rounded-xs bg-[#0e1510]/92 border border-white/12"
+              fillClass="rounded-xs bg-gradient-to-r from-emerald-700 to-emerald-400"
+            />
+            <Show when={hero()?.guarding}>
+              <Progress value={guard()?.poise ?? 0} max={guard()?.maxPoise} size="sm" tone="info" trail label={t("arena.guard")} trackClass="rounded-xs" />
             </Show>
           </View>
-
-          {/* Hero HP */}
-          <Progress
-            value={heroVal()}
-            max={heroMax()}
-            trail
-            critical={25}
-            size="md"
-            label={t("arena.health")}
-            class="w-full h-2.5 rounded-xs bg-[#1b0e0e]/92 border border-white/15"
-            fillClass="rounded-xs bg-gradient-to-r from-[#8f1d1d] to-[#e04036]"
-            trailClass="bg-amber-200/70"
-          />
-
-          {/* Hero Stamina */}
-          <Progress
-            value={staminaVal()}
-            max={HERO_TUNING.stamina}
-            size="sm"
-            label={t("arena.stamina")}
-            class="w-full h-1.5 rounded-xs bg-[#0e1510]/92 border border-white/12"
-            fillClass="rounded-xs bg-gradient-to-r from-emerald-700 to-emerald-400"
-          />
         </View>
-      </View>
 
-      {/* Bottom-end Forged Iron Skill Sockets & Unified InputGlyphs */}
-      <View class="absolute bottom-6 end-6 flex-row items-end gap-x-2.5">
-        {ACTION_SLOTS.map((slot, i) => (
-          <AbilitySlot {...(slots()?.[i] ?? {})} action={slot.action} icon={slot.icon} name={t(slot.labelKey)} showName />
-        ))}
-      </View>
+        {/* Bottom-end Forged Iron Skill Sockets & Unified InputGlyphs */}
+        <View class="absolute bottom-6 end-6 flex-row items-end gap-x-2.5">
+          {ACTION_SLOTS.map((slot, i) => (
+            <AbilitySlot {...(slots()?.[i] ?? {})} action={slot.action} icon={slot.icon} name={t(slot.labelKey)} compact slotClass="rounded-xs border-amber-300/40" />
+          ))}
+        </View>
 
-      {/* The intro's captions, as the timeline says them */}
-      <Subtitles captions={captions()} />
-
-      {/* The flask's draughts and the knives in hand */}
-      <View class="absolute bottom-32 end-6 flex-row items-center gap-x-4">
-        {([["flask", "arena.flask", flask], ["throw", "arena.knives", knives]] as const).map(([action, label, ability]) => (
-          <View class="flex-row items-center gap-x-1.5">
-            <InputGlyph action={action} size="sm" />
-            <Text class="font-sans text-[10px] font-semibold tracking-wider uppercase text-stone-100/90">{t(label)}</Text>
-            <Text class="font-mono text-sm font-bold text-amber-200 tabular-nums">{`${ability()?.charges ?? 0}`}</Text>
-          </View>
-        ))}
-      </View>
+        {/* The flask's draughts and the knives in hand */}
+        <View class="absolute bottom-24 end-6 flex-row items-center gap-x-4">
+          {(
+            [
+              ["flask", "arena.flask", flask],
+              ["throw", "arena.knives", knives],
+            ] as const
+          ).map(([action, label, ability]) => (
+            <View class="flex-row items-center gap-x-1.5">
+              <InputGlyph action={action} size="sm" />
+              <Text class="font-sans text-[10px] font-semibold tracking-wider uppercase text-stone-100/90">{t(label)}</Text>
+              <Text class="font-mono text-sm font-bold text-amber-200 tabular-nums">{`${ability()?.charges ?? 0}`}</Text>
+            </View>
+          ))}
+        </View>
+      </Show>
 
       {/* Victory / Defeat centered banner, lifted once the gate opens */}
       <Show when={(arena()?.victory && (victory()?.stage ?? 0) < 2) || arena()?.defeat}>
         <View class="absolute inset-0 items-center justify-center bg-black/55 backdrop-blur-sm starting:opacity-0 transition duration-200">
           <View class="w-pane-sm max-w-[90%] flex-col items-center gap-y-3 corner-cut backdrop-blur-md bg-[#120d0a]/94 border border-amber-300/35 border-y-2 border-y-amber-400/65 surface-brushed surface-filigree surface-rim px-8 py-6 shadow-float starting:scale-95 transition duration-200 ease-out">
-            <Text class="font-title text-3xl tracking-[0.22em] uppercase text-amber-200 text-shadow-md">
-              {arena()?.victory ? t("arena.victory") : t("arena.defeat")}
-            </Text>
-            <Text class="font-serif text-sm italic text-stone-300/90 text-center">
-              {arena()?.victory ? t("arena.victory.sub") : t("arena.defeat.sub")}
-            </Text>
+            <Text class="font-title text-3xl tracking-[0.22em] uppercase text-amber-200 text-shadow-md">{arena()?.victory ? t("arena.victory") : t("arena.defeat")}</Text>
+            <Text class="font-serif text-sm italic text-stone-300/90 text-center">{arena()?.victory ? t("arena.victory.sub") : t("arena.defeat.sub")}</Text>
             <View class="w-full pt-2 flex-row items-center justify-between border-t border-amber-200/18">
               <Text class="font-sans text-xs uppercase tracking-wider text-stone-400">{t("arena.health")}</Text>
-              <Text class="font-mono text-sm font-semibold text-stone-100 tabular-nums">
-                {`${heroVal()} / ${heroMax()}`}
-              </Text>
+              <Text class="font-mono text-sm font-semibold text-stone-100 tabular-nums">{`${heroVal()} / ${heroMax()}`}</Text>
             </View>
             <Show when={(arena()?.victory ?? false) && best() > 0}>
               <Text class="font-mono text-xs text-amber-200/90 tabular-nums">{t("arena.best", { time: (best() / 60).toFixed(2) })}</Text>

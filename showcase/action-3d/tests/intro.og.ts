@@ -17,7 +17,7 @@ describe("the opening", () => {
       require: ["the intro hands over the duel", "the revenant roars", "the camera cuts to the roar", "the music keeps the beat"],
       budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
       commands: [
-        "0.05:show:playing",
+        "0.05:ui:activate:#newgame",
         // Held while the camera sweeps: neither fighter moves.
         "1.00:key_down:KeyW",
         "1.50:key_up:KeyW",
@@ -29,6 +29,7 @@ describe("the opening", () => {
         "4.00:screenshot:sweep.png",
         "5.40:expect:state:introDone==1",
         "6.00:expect:state:liveShot==cam/roar",
+        "6.00:dump_ui:duel.json",
         "6.00:dump_drawn:roar.json",
         "6.00:screenshot:roar.png",
         "7.50:expect:state:musicBar>=2",
@@ -42,6 +43,15 @@ describe("the opening", () => {
     expect(first, "the first caption").toContain("The Ash Gate is sealed, and its warden does not sleep.");
     expect(first).toContain("The Keep");
     expect(second, "the second caption").toContain("Break the revenant, and the gate is yours.");
+    for (const caption of [first, second]) {
+      expect(caption).not.toContain("Keep Revenant");
+      expect(caption).not.toContain("Flask");
+    }
+    const duel = run.json<UiDump>("duel.json").elements.map((e) => e.text);
+    expect(duel).toContain("Keep Revenant");
+    expect(duel).toContain("Roaring");
+    expect(duel).toContain("Flask");
+    expect(duel).not.toContain("The Keep");
     const heard = run.wav("courtyard.wav");
     expect(heard.frames, "two seconds heard").toBe(heard.rate * 2);
     expect(heard.rms, "music, fire and wind are heard").toBeGreaterThan(0.02);

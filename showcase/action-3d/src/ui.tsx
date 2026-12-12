@@ -1,8 +1,9 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
 import { Image, Show, Text, View, mount, t } from "@origingame/engine/ui";
-import { Button, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { newGame } from "./checkpoint.ts";
 import { CombatHud } from "./hud.tsx";
+import { must } from "./must.ts";
 import "../content/strings/game.en.ts";
 import "../content/strings/game.zh-CN.ts";
 
@@ -35,16 +36,23 @@ export function startUi(world: World) {
   screens.start(world);
 }
 
-/** The title's New Game, asked for by its button: the world as it started, then into play. */
+/** Restore applies at tick end, including the saved title. Enter play only after it lands. */
 const NewGame = defineEvent("NewGame", { from: str(16) });
 
 export const NewGameStarter = defineSystem(
   "NewGameStarter",
-  { reads: [NewGame], writes: [og.AudioSource, og.AudioSnapshot, og.PointerLock] },
+  { reads: [NewGame, og.WorldRestored], writes: [og.AudioSource, og.AudioSnapshot, og.PointerLock] },
   (_q, _t, world) => {
-    for (const _asked of world.events(NewGame)) {
-      newGame(world);
+    const session = og.ui.scope(world, "saves", { session: true });
+    const pending = session.writable("newGame", false);
+    for (const _restored of world.events(og.WorldRestored)) {
+      if (!session.get(pending)) continue;
+      must(pending.set(false));
       screens.go(world, "playing");
+    }
+    for (const _asked of world.events(NewGame)) {
+      must(pending.set(true));
+      newGame(world);
     }
   },
 );
@@ -97,25 +105,11 @@ export function mountUi(world: World) {
                 level={1}
                 class="font-title text-6xl leading-none tracking-[0.14em] uppercase bg-gradient-to-b from-stone-50 via-stone-200 to-stone-400 bg-clip-text text-transparent text-shadow-lg"
               >
-                Ashfall Keep
+                {t("arena.title")}
               </Text>
-              <Text class="font-serif text-base leading-relaxed text-stone-300/90 max-w-md text-shadow-sm">
-                Step into the cinder courtyard and duel the Ashbound Revenant beneath the burning gothic gate.
-              </Text>
-              <View class="pt-3">
-                <Button
-                  variant="primary"
-                  size="lg"
-                  autofocus
-                  onPress={start}
-                  label={t("shell.newGame")}
-                  class="corner-cut bg-gradient-to-b from-[#9c281c] to-[#681610] hover:from-[#b53022] hover:to-[#7a1a13] border border-amber-300/55 surface-brushed surface-rim px-10 py-3 shadow-raise hover:shadow-raise-hover"
-                >
-                  <Text class="font-title text-sm font-bold tracking-[0.2em] uppercase text-amber-50 text-trim">
-                    {t("shell.newGame")}
-                  </Text>
-                </Button>
-              </View>
+              <MenuList class="w-52">
+                <MenuEntry id="newgame" label={t("shell.newGame")} size="lg" autofocus onPress={start} class="font-title tracking-widest uppercase text-amber-200" />
+              </MenuList>
             </View>
           </Screen>
 
@@ -124,9 +118,9 @@ export function mountUi(world: World) {
             name="paused"
             class="justify-center"
             onBack={play}
-            backdrop={() => <View class="absolute inset-0 bg-[#080605]/82 backdrop-blur-md" />}
+            backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-[#080605]/95 via-[#080605]/65 to-[#080605]/25" />}
           >
-            <View class="flex-col items-start gap-y-6 ms-6 p-6 w-pane-xs corner-cut bg-[#120d0b]/90 border border-stone-400/25 border-t-amber-300/40 surface-brushed surface-rim shadow-float">
+            <View class="flex-col items-start gap-y-6 ms-6 w-pane-xs max-w-full">
               <View class="flex-col gap-y-2">
                 <View class="w-10 h-px bg-amber-500/80" />
                 <Text role="heading" level={1} class="font-title text-3xl tracking-[0.16em] uppercase text-stone-100 text-shadow-sm">

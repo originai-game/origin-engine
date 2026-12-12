@@ -21,15 +21,18 @@ test("the plate wakes the guardian, it slams, the blade breaks it, the door open
       "the vault opens to its depth",
     ],
     commands: [
-      "0.05:show:playing",
+      "0.05:ui:activate:#newgame",
+      "0.28:dump_ui:dormant.json",
       "0.3:teleport:hero:112,5.3",
       "0.6:expect:state:guardian==1",
+      "0.6:dump_ui:awake.json",
       "0.7:teleport:hero:130.4,5.3",
       "0.9:key_down:KeyA",
       "0.95:key_up:KeyA",
       ...slashes(1.1, 16, 0.3),
       "6:expect:state:guardian==3",
       "6:expect:state:doorOpen==1",
+      "6:dump_ui:broken.json",
       "6:screenshot:arena.png",
       "6:expect:entity:hero:within:0,0,1280,720",
       "8:expect:state:vaultWidth==16",
@@ -42,6 +45,13 @@ test("the plate wakes the guardian, it slams, the blade breaks it, the door open
     budget: budget("wind", "main", "lights-2d", "overlay"),
   });
   expect(run.hashes[0], "two runs of the script end on one hash").toBe(run.hashes[1]);
+  const words = (file: string) => run.json<{ elements: { text?: string }[] }>(file).elements.map((e) => e.text);
+  expect(words("dormant.json")).toContain("Dash Ready");
+  expect(words("dormant.json"), "hearts alone show vitality").not.toContain("5 / 5");
+  expect(words("dormant.json")).not.toContain("Guardian");
+  expect(words("awake.json")).toContain("Guardian");
+  expect(words("awake.json")).toContain("Watching");
+  expect(words("broken.json")).not.toContain("Guardian");
   // The arena's frame: the runner on screen (an expect step); the golem's og.Skeleton2D is neither in
   // dump_drawn nor found by `expect:entity:guardian:within`, so its frame holds no fact of it.
   run.frame("arena.png", () => {

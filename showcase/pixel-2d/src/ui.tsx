@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
 import { Image, Show, Text, View, mount, t } from "@origingame/engine/ui";
-import { Button, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { InputGlyph, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { PlatformerHud } from "./hud.tsx";
 import "../content/strings/game.en.ts";
 
@@ -58,39 +58,17 @@ export function mountUi(world: World, restart: (world: World) => void) {
             backdrop={() => (
               <>
                 <Image src="base/ui/key-art" class="absolute inset-0 w-full h-full object-cover pixelated" />
-                {/* Subtle full-frame dusk tint so key art stays seamless with zero vertical seam */}
-                <View class="absolute inset-0 bg-[#0c0815]/20" />
+                <View class="absolute inset-0 bg-gradient-to-r from-[#0c0815]/90 via-[#0c0815]/35 to-transparent" />
               </>
             )}
           >
-            <View class="flex-col items-start gap-y-5 max-w-lg ps-6">
-              <View class="flex-col items-start gap-y-3 bg-[#140e22]/96 border-2 border-t-[#ffe29a] border-l-[#ffe29a] border-b-[#8a4d16] border-r-[#8a4d16] corner-pixel rounded-xs px-6 py-5 shadow-[6px_6px_0_0_rgba(8,5,15,0.92)]">
-                <View class="px-2 py-0.5 bg-[#2a1f45] border border-[#e8a848]">
-                  <Text class="text-[11px] tracking-[0.18em] uppercase text-[#ffd26a]">
-                    16-BIT PIXEL ACTION PLATFORMER
-                  </Text>
-                </View>
-                <Text role="heading" level={1} class="text-4xl leading-tight tracking-wider uppercase text-[#fff5df] text-shadow-lift">
-                  Emberwood Cavern
-                </Text>
-                <Text class="text-sm leading-relaxed text-[#d7cde8]">
-                  Dash through mossy ruins, cleave patrolling slimes, and gather the lost ember shards.
-                </Text>
-                <View class="pt-2">
-                  <Button
-                    variant="primary"
-                    size="lg"
-                    autofocus
-                    onPress={play}
-                    label={t("shell.newGame")}
-                    class="bg-[#e89d38] hover:bg-[#f7b654] border-2 border-t-[#fff4cc] border-l-[#fff4cc] border-b-[#8c4912] border-r-[#8c4912] corner-pixel rounded-xs px-7 py-2.5 shadow-[3px_3px_0_0_rgba(10,6,18,0.92)]"
-                  >
-                    <Text class="text-sm font-bold tracking-[0.16em] uppercase text-[#1a1124] text-trim">
-                      {t("shell.newGame")}
-                    </Text>
-                  </Button>
-                </View>
-              </View>
+            <View class="flex-col items-start gap-y-5 ps-6">
+              <Text role="heading" level={1} class="text-5xl leading-tight tracking-wider uppercase text-[#fff5df] text-shadow-lift">
+                {"Emberwood\nCavern"}
+              </Text>
+              <MenuList class="w-48">
+                <MenuEntry id="newgame" label={t("shell.newGame")} autofocus onPress={play} class="uppercase text-[#ffd26a]" />
+              </MenuList>
             </View>
           </Screen>
 
@@ -109,6 +87,14 @@ export function mountUi(world: World, restart: (world: World) => void) {
                 <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
                 <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={toTitle} />
               </MenuList>
+              <View class="flex-row flex-wrap gap-3">
+                {["jump", "dash", "attack"].map((action) => (
+                  <View class="flex-row items-center gap-x-1">
+                    <InputGlyph action={action} size="sm" variant="badge" capClass="font-sans rounded-none" />
+                    <Text class="text-xs uppercase text-[#fff5df]">{t(`cavern.hint.${action}`)}</Text>
+                  </View>
+                ))}
+              </View>
             </View>
           </Screen>
         </View>

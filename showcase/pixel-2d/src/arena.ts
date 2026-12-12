@@ -18,7 +18,7 @@ import { BIT, GROUND, Kept, LAYER, PLACE, TEAM, must } from "./state.ts";
 export const Guardian = defineResource("CavernGuardian", {
   state: u32(), wait: f32(), slams: u32(), blows: u32(), slowTicks: u32(), vaultWidth: u32(),
 });
-const STATE = { dormant: 0, idle: 1, slam: 2, broken: 3 };
+export const STATE = { dormant: 0, idle: 1, slam: 2, broken: 3 };
 const HP = 6;
 /** The door: the wall's columns and the rows cleared (content/tiles/level.ts). */
 const DOOR = { x: PLACE.wall, width: 9, row: 14, rows: 3 };
