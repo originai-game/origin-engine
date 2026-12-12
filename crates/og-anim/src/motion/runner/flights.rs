@@ -495,10 +495,8 @@ pub(crate) fn should_decode_landing(
     due <= tick || starved.is_some_and(|c| batch_covers_current(motion, batch, c))
 }
 
-/// Advances batches due by `tick` (or covering `starved`). On GPU, strictly
-/// non-blocking on both native and web (`PollType::Poll`); returns `false`
-/// while any wanted batch is still in flight so the caller blends/falls back
-/// without stalling.
+/// Advances batches due by `tick` (or covering `starved`). Only native
+/// capture and replay barriers may wait. Live frames and web retry later.
 pub fn settle_batches(
     r: &mut Ready,
     tick: u64,
@@ -525,6 +523,15 @@ pub fn settle_batches(
         };
         if has_wanted_in_flight {
             if !run_flights(r, tick, wanted, may_wait, errors) {
+                #[cfg(not(target_arch = "wasm32"))]
+                if may_wait && let Compute::Gpu { device, .. } = &r.compute {
+                    // The last slice can be submitted but still awaiting its map callback.
+                    // Poll the future again at this same tick once the device has caught up.
+                    match device.poll(wgpu::PollType::wait_indefinitely()) {
+                        Ok(_) => continue,
+                        Err(e) => errors.push(e.to_string()),
+                    }
+                }
                 return false;
             }
         } else if r.queued.iter().any(|(b, due)| wanted(b, *due)) && r.free() {
