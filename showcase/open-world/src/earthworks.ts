@@ -1,4 +1,4 @@
-import { bool, defineResource, defineSystem, Entity, f32, InstanceSet, math, og, u32, type TerrainSample, type World } from "@origingame/engine";
+import { bool, defineResource, defineSystem, Entity, f32, Geometry, InstanceSet, Material, math, og, u32, type TerrainSample, type World } from "@origingame/engine";
 import { Island, islandTerrain } from "./island.ts";
 import { relicRow } from "./relics.ts";
 import { Expedition, Shrine } from "./shrines.ts";
@@ -59,6 +59,8 @@ export const Earthworks = defineResource("Earthworks", {
   capstoneFall: f32(0),
   /** The open court: the wayshrine it is round, its stamp, its flagstones, the ground in it before it opened and now. */
   courtShrine: Entity(),
+  courtRing: Geometry(),
+  courtFlags: Material(),
   /** The wayshrine whose court last opened, kept once it closes. */
   courtAt: Entity(),
   courtStamp: u32(0),
@@ -129,6 +131,12 @@ export function startEarthworks(world: World): void {
   const state = world.resource(Earthworks);
   if (!state.ok) return;
   const e = state.value;
+  const ring = og.render.ringGeometry(world, { innerRadius: COURT.inner, outerRadius: COURT.outer, thetaSegments: 40 });
+  if (!ring.ok) throw new Error(ring.reason);
+  const flags = og.render.standardMaterial(world, { color: { r: 0.55, g: 0.52, b: 0.47 }, roughness: 0.8 });
+  if (!flags.ok) throw new Error(flags.reason);
+  e.courtRing = ring.value;
+  e.courtFlags = flags.value;
   const island = islandTerrain(world);
   const earth = island === null ? null : og.terrain.layer(world, island.data, EARTH_LAYER);
   if (earth?.ok) {
@@ -340,9 +348,6 @@ export const ShrineCourt = defineSystem(
     if (wanted === 0 || !foot?.ok) return;
     e.courtAt = wanted;
     const where = foot.value.position;
-    const ring = og.render.ringGeometry(world, { innerRadius: COURT.inner, outerRadius: COURT.outer, thetaSegments: 40 });
-    const flags = og.render.standardMaterial(world, { color: { r: 0.55, g: 0.52, b: 0.47 }, roughness: 0.8 });
-    if (!ring.ok || !flags.ok) return;
     const position = { x: where.x, y: where.y - COURT.sink, z: where.z };
     const quaternion = og.transform.fromAxisAngle({ x: 1, y: 0, z: 0 }, -Math.PI / 2);
     const isl = world.get(island.entity, og.Transform);
@@ -350,7 +355,7 @@ export const ShrineCourt = defineSystem(
     const opened = og.terrain.stamp(world, {
       data: island.data,
       origin: isl.ok ? isl.value.position : { x: 0, y: 0, z: 0 },
-      geometry: ring.value,
+      geometry: e.courtRing,
       meshPosition: position,
       meshQuaternion: quaternion,
       mode: "carve",
@@ -359,7 +364,7 @@ export const ShrineCourt = defineSystem(
     og.assert.always(opened.ok, "a kindled wayshrine's court opens", { reason: opened.ok ? "" : opened.reason });
     if (!opened.ok) return;
     const court = world.spawn({ name: "shrine-court", position, quaternion });
-    if (court.ok) world.insert(court.value, og.Mesh, { geometry: ring.value, material: flags.value, receiveShadow: true });
+    if (court.ok) world.insert(court.value, og.Mesh, { geometry: e.courtRing, material: e.courtFlags, receiveShadow: true });
     Object.assign(e, { courtShrine: wanted, courtStamp: opened.value.stamp, court: court.ok ? court.value : 0 });
     e.courtOpens += 1;
     og.assert.reachable("a kindled wayshrine's court opens round the explorer");
