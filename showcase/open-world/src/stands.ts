@@ -43,7 +43,11 @@ function surfaceStand(world: World, layer: number): Vector3 | null {
       const d = (x - start.x) ** 2 + (z - start.z) ** 2;
       if (d >= bestD || !is(x, z)) continue;
       if (![[1, 0], [-1, 0], [0, 1], [0, -1]].every(([i, j]) => is(x + i! * SURFACE_PATCH, z + j! * SURFACE_PATCH))) continue;
-      best = { x, y: groundAt(world, x, z) + 0.1, z };
+      // Face across the slope. Running straight down a rock face can put the
+      // walker in free fall before its first step, even on a climbable slope.
+      const height = groundAt(world, x, z);
+      if (Math.abs(groundAt(world, x, z - SURFACE_PATCH) - height) > 0.5) continue;
+      best = { x, y: height + 0.2, z };
       bestD = d;
     }
   }

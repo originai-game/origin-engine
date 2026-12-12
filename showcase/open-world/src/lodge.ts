@@ -1,5 +1,8 @@
 import { bool, defineResource, f32, defineSystem, Entity, math, NAV_ARRIVED, Navigation, og, u32, type HeightmapResult, type Vector3, type World } from "@origingame/engine";
 import { groundAt } from "./island.ts";
+import { traveller } from "./traveller.ts";
+import { Skies } from "./weather.ts";
+import { LAMP_INTENSITY } from "../lib/lamp.ts";
 
 /** The warden's study door is stiff: use must be held on it this many ticks. */
 const DOOR_HOLD = 30;
@@ -26,7 +29,9 @@ export const Lodge = defineResource("Lodge", {
   plate: Entity(),
   gate: Entity(),
   warden: Entity(),
+  body: Entity(),
   lamp: Entity(),
+  hallLight: Entity(),
   interacted: u32(0),
   linkReached: u32(0),
   gateSwung: bool(false),
@@ -119,9 +124,8 @@ function onGround(world: World, x: number, z: number, up = 0): Vector3 {
   return { x, y: groundAt(world, x, z) + up, z };
 }
 
-function mesh(world: World, e: Entity, geometry: ReturnType<typeof og.render.boxGeometry>, color: { r: number; g: number; b: number }): void {
-  const material = og.render.standardMaterial(world, { color, roughness: 0.8 });
-  if (geometry.ok && material.ok) world.insert(e, og.Mesh, { geometry: geometry.value, material: material.value, castShadow: true });
+function mesh(world: World, e: Entity, geometry: ReturnType<typeof og.render.boxGeometry>, material: ReturnType<typeof og.render.standardMaterial>): void {
+  if (geometry.ok && material.ok) world.insert(e, og.Mesh, { geometry: geometry.value, material: material.value, castShadow: true, receiveShadow: true });
 }
 
 function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
@@ -144,8 +148,11 @@ export function startLodge(world: World, map: HeightmapResult): void {
   if (study === null) throw new Error("the lodge has no study door with the hall's floor before it");
   l.door = study.door;
   world.set(study.door, og.Interactable, { holdTicks: DOOR_HOLD });
-  const hallLight = must(world.spawn({ name: "lodge/hall-light", position: { ...study.stand, y: study.stand.y + 2.4 } }));
-  must(world.insert(hallLight, og.PointLight, { color: { r: 1, g: 0.8, b: 0.6 }, intensity: 8, distance: 5 }));
+  const position = { x: front.at.x - front.out.x * 1.6, y: front.at.y + 2.2, z: front.at.z - front.out.z * 1.6 };
+  l.hallLight = must(world.spawn({ name: "lodge/hall-light", position, quaternion: og.transform.lookAt(position, study.at) }));
+  must(world.insert(l.hallLight, og.RectLight, {
+    width: 3, height: 1.8, color: { r: 1, g: 0.82, b: 0.65 }, intensity: 1, castShadow: true,
+  }));
 
   // The explorer's stand in the yard before the front door, and the yard's things about it: right, behind and left of it seen from there.
   const out = front.out;
@@ -159,7 +166,13 @@ export function startLodge(world: World, map: HeightmapResult): void {
   if (yard !== null) Object.assign(l, { yardFound: true, yardX: yard.x, yardY: yard.y, yardZ: yard.z });
 
   const post = og.render.boxGeometry(world, { width: 0.12, height: 1.1, depth: 0.12 });
-  const iron = { r: 0.18, g: 0.18, b: 0.2 };
+  const iron = og.render.standardMaterial(world, { color: { r: 0.09, g: 0.1, b: 0.105 }, metalness: 0.65, roughness: 0.48 });
+  const timber = og.render.standardMaterial(world, { color: { r: 0.19, g: 0.105, b: 0.055 }, roughness: 0.8 });
+  const stone = og.render.standardMaterial(world, {
+    map: must(og.load.texture(world, "base/terrain/textures/rock_face_03_grey_1k")),
+    normalMap: must(og.load.texture(world, "base/terrain/textures/rock_face_03_nor_gl_1k")),
+    color: { r: 0.68, g: 0.64, b: 0.57 }, roughness: 0.88,
+  });
   const lever = must(world.spawn({ name: "lodge/lever", position: at(2.4, 0, 0.55) }));
   world.insert(lever, og.Interactable, {});
   world.insert(lever, og.Toggle, {});
@@ -171,7 +184,9 @@ export function startLodge(world: World, map: HeightmapResult): void {
   mesh(world, hidden, post, iron);
   const pillar = must(world.spawn({ name: "lodge/pillar", position: at(0, 1.3, 1), quaternion: facing }));
   world.insert(pillar, og.Collider, { shape: "box", size: { x: 1, y: 2, z: 0.4 }, layers: 1 });
-  mesh(world, pillar, og.render.boxGeometry(world, { width: 1, height: 2, depth: 0.4 }), { r: 0.6, g: 0.59, b: 0.56 });
+  mesh(world, pillar, og.render.boxGeometry(world, { width: 1, height: 2, depth: 0.4 }), stone);
+  const cap = must(world.spawn({ parent: pillar, position: { x: 0, y: 0.94, z: 0 } }));
+  mesh(world, cap, og.render.boxGeometry(world, { width: 1.12, height: 0.14, depth: 0.52 }), stone);
 
   // The crate, thrown onto the plate two metres past it; only the crate's layer (8) weighs on the plate.
   const crate = must(world.spawn({ name: "lodge/crate", position: at(-2, 0, 0.3), quaternion: facing }));
@@ -179,14 +194,21 @@ export function startLodge(world: World, map: HeightmapResult): void {
   world.insert(crate, og.Collider, { shape: "box", size: { x: 0.5, y: 0.5, z: 0.5 }, layers: 9 });
   world.insert(crate, og.Interactable, {});
   world.insert(crate, og.Grab, { carry: { x: 0, y: 1, z: 0.8 }, throwSpeed: 8 });
-  mesh(world, crate, og.render.boxGeometry(world, { width: 0.5, height: 0.5, depth: 0.5 }), { r: 0.55, g: 0.4, b: 0.25 });
+  mesh(world, crate, og.render.boxGeometry(world, { width: 0.5, height: 0.5, depth: 0.5 }), timber);
   const plate = must(world.spawn({ name: "lodge/plate", position: at(-4.2, 0, 0.05), quaternion: facing }));
   world.insert(plate, og.Collider, { shape: "box", size: { x: 2, y: 0.6, z: 3 }, sensor: true, layers: 4, mask: 8 });
   world.insert(plate, og.Toggle, { plate: true });
-  mesh(world, plate, og.render.boxGeometry(world, { width: 2, height: 0.06, depth: 3 }), { r: 0.45, g: 0.44, b: 0.42 });
+  mesh(world, plate, og.render.boxGeometry(world, { width: 2, height: 0.06, depth: 3 }), stone);
   const gate = must(world.spawn({ name: "lodge/gate", position: at(-6.5, 0, 0.9), quaternion: facing }));
   world.insert(gate, og.Door, { toggle: plate });
-  mesh(world, gate, og.render.boxGeometry(world, { width: 0.08, height: 1.8, depth: 1.6 }), { r: 0.4, g: 0.27, b: 0.17 });
+  const board = og.render.boxGeometry(world, { width: 0.06, height: 1.8, depth: 0.17 });
+  const rail = og.render.boxGeometry(world, { width: 0.08, height: 0.1, depth: 1.6 });
+  for (let i = 0; i < 8; i++) {
+    mesh(world, must(world.spawn({ parent: gate, position: { x: 0, y: 0, z: (i - 3.5) * 0.2 } })), board, timber);
+  }
+  for (const y of [-0.6, 0.6]) {
+    mesh(world, must(world.spawn({ parent: gate, position: { x: 0, y, z: 0 } })), rail, iron);
+  }
 
   // The lodge's lamp over the door, lit by the lever.
   const lamp = must(world.spawn({ name: "lodge/lamp", position: { x: front.at.x + out.x * 0.6, y: front.at.y + 2.6, z: front.at.z + out.z * 0.6 } }));
@@ -196,9 +218,8 @@ export function startLodge(world: World, map: HeightmapResult): void {
   const into = og.nav.nearest(world, nav.mesh, { x: study.at.x + study.hall.x * 1.6, y: study.at.y, z: study.at.z + study.hall.z * 1.6 }, { x: 0.4, y: 0.6, z: 0.4 });
   if (into === null) throw new Error("the lodge's navmesh has no floor in its hall");
   const warden = must(world.spawn({ name: "warden", position: study.behind }));
-  world.insert(warden, og.NavAgent, { nav: nav.mesh, target: into, seeking: true, speed: 2.5, acceleration: 30, stopDistance: 0.3 });
-  const body = og.load.gltf(world, "base/models/explorer");
-  if (body.ok) world.instantiate(body.value, { name: "warden/body", parent: warden, scale: { x: 1.05, y: 1.05, z: 1.05 } });
+  world.insert(warden, og.NavAgent, { nav: nav.mesh, target: into, seeking: true, speed: 2.5, acceleration: 30, stopDistance: 0.3, faceMovement: true });
+  const body = traveller(world, warden, "warden/body", 1.05);
 
   const yardStand = onGround(world, stand.x, stand.z, 0.1);
   // The upper floor: the lowest door of the house above the front door's storey.
@@ -212,13 +233,13 @@ export function startLodge(world: World, map: HeightmapResult): void {
   }
   Object.assign(l, { frontDoor: front.door, frontX: front.at.x, frontY: front.at.y, frontZ: front.at.z, outX: out.x, outZ: out.z, upperY });
   Object.assign(l, { hallStandX: study.stand.x, hallStandY: study.stand.y + 0.1, hallStandZ: study.stand.z, yardStandX: yardStand.x, yardStandY: yardStand.y, yardStandZ: yardStand.z });
-  Object.assign(l, { lever, hidden, crate, plate, gate, warden, lamp, doorX: study.at.x, doorZ: study.at.z, hallX: study.hall.x, hallZ: study.hall.z });
+  Object.assign(l, { lever, hidden, crate, plate, gate, warden, body, lamp, doorX: study.at.x, doorZ: study.at.z, hallX: study.hall.x, hallZ: study.hall.z });
 }
 
 /** What og.systems.interact and og.nav did at the lodge: uses counted, the lamp lit by its lever, the gate swung with its door, the warden through the door. */
 export const LodgeWatch = defineSystem(
   "LodgeWatch",
-  { reads: [og.Interacted, og.NavLinkReached, og.Toggle, og.Door], writes: [Lodge, og.PointLight, og.Transform, og.NavAgent, og.Door], after: ["og.interact"] },
+  { reads: [Skies, og.Interacted, og.NavLinkReached, og.Toggle, og.Door], writes: [Lodge, og.PointLight, og.RectLight, og.Transform, og.NavAgent, og.Door, og.AnimationGraph], after: ["og.interact"] },
   (_q, _time, world) => {
     const lodge = world.resource(Lodge);
     if (!lodge.ok || lodge.value.door === 0) return;
@@ -236,6 +257,10 @@ export const LodgeWatch = defineSystem(
     }
     // Out in the hall, the warden goes on through the front door into the yard.
     const agent = world.get(l.warden, og.NavAgent);
+    if (agent.ok) {
+      const v = agent.value.velocity;
+      must(og.anim.setParams(world, l.body, { speed: Math.hypot(v.x, v.z) / 1.05 }));
+    }
     if (!l.wardenSentOut && l.yardFound && l.linkReached > 0 && agent.ok && agent.value.status === NAV_ARRIVED) {
       // He opens the front door on his way: its navmesh link opens with it.
       world.set(l.frontDoor, og.Door, { open: true });
@@ -247,7 +272,13 @@ export const LodgeWatch = defineSystem(
       og.assert.reachable("the warden walks out of the lodge's front door into the yard");
     }
     const lever = world.get(l.lever, og.Toggle);
-    world.set(l.lamp, og.PointLight, { intensity: lever.ok && lever.value.on ? 30 : 0 });
+    world.set(l.lamp, og.PointLight, { intensity: lever.ok && lever.value.on ? LAMP_INTENSITY : 0 });
+    // The entrance admits moonlight (~19 stops below daylight), not lamplight.
+    const skies = world.resource(Skies);
+    if (skies.ok) {
+      const daylight = Math.max(0, math.sin((skies.value.hour - 6) * Math.PI / 12));
+      world.set(l.hallLight, og.RectLight, { intensity: 2 ** -19 + daylight * daylight });
+    }
     const gate = world.get(l.gate, og.Door);
     const open = gate.ok && gate.value.open;
     if (open !== l.gateSwung) {

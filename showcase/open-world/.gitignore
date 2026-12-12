@@ -12,7 +12,6 @@ node_modules/
 /assets/models/explorer.glb
 /assets/models/glider.glb
 /assets/models/lantern.glb
-/assets/models/pine-tree.glb
 /assets/models/ruin.glb
 /assets/models/wayshrine.glb
 /assets/terrain/stromboli.png
@@ -31,6 +30,5 @@ node_modules/
 /assets/textures/village-stone-diff.jpg
 /assets/textures/village-stone-nor.png
 /assets/ui/explorer-portrait.png
-/assets/ui/island-map.png
 /assets/ui/key-art.png
 # og-assets end

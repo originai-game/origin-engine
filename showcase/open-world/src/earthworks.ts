@@ -3,6 +3,7 @@ import { Island, islandTerrain } from "./island.ts";
 import { relicRow } from "./relics.ts";
 import { Expedition, Shrine } from "./shrines.ts";
 import { Skies } from "./weather.ts";
+import { LAMP_INTENSITY } from "../lib/lamp.ts";
 
 /** Where the barrow is sought: the meadow west of the hearth's crossroads; it stands on the first wild, gentle ground near. */
 const BARROW_NEAR = { x: -6, z: -28 };
@@ -263,7 +264,7 @@ export function digBarrow(world: World, relic: boolean): void {
   world.insert(torc.value, og.Pickup, { partial: true });
   world.insert(torc.value, og.Collider, { shape: "sphere", radius: 1.1, offset: { x: 0, y: 0.6, z: 0 }, sensor: true, layers: 4, mask: 2 });
   const glow = world.spawn({ name: "relic-torc/glow", parent: torc.value, position: { x: 0, y: 0.7, z: 0 } });
-  if (glow.ok) world.insert(glow.value, og.PointLight, { color: { r: 1, g: 0.78, b: 0.3 }, intensity: 5, distance: 7 });
+  if (glow.ok) world.insert(glow.value, og.PointLight, { color: { r: 1, g: 0.78, b: 0.3 }, intensity: LAMP_INTENSITY, distance: 7 });
 }
 
 /** Between ticks: the cairn's instance set, which nothing draws any more, is freed. */

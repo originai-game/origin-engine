@@ -21,6 +21,7 @@ describe("the sea", () => {
         "1.6:expect:state:swimming==1",
         "1.6:get:explorer.og.Transform.position:floating.json",
         "1.7:key_down:KeyW",
+        "2.5:expect:state:swimming==1",
         "2.7:key_up:KeyW",
         "2.8:get:explorer.og.Transform.position:swum.json",
         "2.8:screenshot:swim.png",

@@ -1,4 +1,6 @@
 import { defineResource, defineSystem, f32, og, u32, type HeightmapResult, type World } from "@origingame/engine";
+import { traveller } from "./traveller.ts";
+import { LAMP_INTENSITY } from "../lib/lamp.ts";
 
 /** The island's roads as the generator laid them, and where the pilgrim walking the first one has got to. */
 export const Roads = defineResource("Roads", { roads: u32(0), length: f32(0), pilgrimLaps: u32(0), explorerOffRoad: f32(0) });
@@ -14,13 +16,14 @@ export function startRoads(world: World, map: HeightmapResult): void {
   if (!path.ok) throw new Error(path.reason);
   const length = og.path.length(world, path.value);
   if (state.ok && length.ok) state.value.length = length.value;
-  const explorer = og.load.gltf(world, "base/models/explorer");
   const pilgrim = world.spawn({ name: "pilgrim" });
   if (!pilgrim.ok) return;
-  world.insert(pilgrim.value, og.PathFollower, { path: path.value, speed: 1.4, align: true, loop: true });
-  if (explorer.ok) world.instantiate(explorer.value, { name: "pilgrim/body", parent: pilgrim.value, scale: { x: 0.95, y: 0.95, z: 0.95 } });
+  const speed = 1.4;
+  world.insert(pilgrim.value, og.PathFollower, { path: path.value, speed, align: true, loop: true });
+  const body = traveller(world, pilgrim.value, "pilgrim/body", 0.95);
+  og.anim.setParams(world, body, { speed: speed / 0.95 });
   const lamp = world.spawn({ name: "pilgrim/lamp", parent: pilgrim.value, position: { x: 0.35, y: 1.2, z: 0.3 } });
-  if (lamp.ok) world.insert(lamp.value, og.PointLight, { color: { r: 1, g: 0.72, b: 0.4 }, intensity: 4, distance: 8 });
+  if (lamp.ok) world.insert(lamp.value, og.PointLight, { color: { r: 1, g: 0.72, b: 0.4 }, intensity: LAMP_INTENSITY * 0.1, distance: 8 });
 }
 
 /** The pilgrim's laps of the first road, and how far the explorer strays from it. */

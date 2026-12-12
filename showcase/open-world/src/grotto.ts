@@ -1,6 +1,8 @@
 import { bool, defineResource, defineSystem, f32, math, og, u32, type HeightmapResult, type Vector3, type World } from "@origingame/engine";
 import { GROTTO_BLOWHOLE, GROTTO_CHAMBER, GROTTO_MOUTH, grottoCarving } from "../lib/grotto.ts";
 import { groundAt, islandTerrain } from "./island.ts";
+import { LAMP_INTENSITY } from "../lib/lamp.ts";
+import { traveller } from "./traveller.ts";
 
 const CHAMBER_RADIUS = 9.5;
 /** The hermit's behaviour's greeting state, by its index in base/ai/hermit. */
@@ -44,7 +46,7 @@ export function startGrotto(world: World, map: HeightmapResult): void {
   world.insert(cave.value, og.TerrainStamp, { data: island.data, geometry: mesh.value, blend: 1.5 });
   world.insert(cave.value, og.Collider, { shape: "trimesh", mesh: mesh.value, layers: 1 });
   const lamp = world.spawn({ name: "grotto-lamp", position: { x: GROTTO_CHAMBER.x, y: GROTTO_CHAMBER.y + 1.8, z: GROTTO_CHAMBER.z } });
-  if (lamp.ok) world.insert(lamp.value, og.PointLight, { color: { r: 0.35, g: 0.85, b: 0.95 }, intensity: 28, distance: 18 });
+  if (lamp.ok) world.insert(lamp.value, og.PointLight, { color: { r: 0.35, g: 0.85, b: 0.95 }, intensity: LAMP_INTENSITY * 6, distance: 18 });
 
   // A loose stone at the blowhole's lip drops down the shaft onto the chamber's floor.
   const top = groundAt(world, GROTTO_BLOWHOLE.x, GROTTO_BLOWHOLE.z);
@@ -74,7 +76,6 @@ export function startGrotto(world: World, map: HeightmapResult): void {
     if (surface.ok && p.y < surface.value.height - 2) state.value.pathBelow += 1;
   }
   const hermit = world.spawn({ name: "hermit", position: start });
-  const body = og.load.gltf(world, "base/models/explorer");
   const mind = og.ai.load(world, "base/ai/hermit");
   if (!mind.ok) throw new Error(mind.reason);
   if (!hermit.ok) return;
@@ -88,15 +89,15 @@ export function startGrotto(world: World, map: HeightmapResult): void {
   world.insert(hermit.value, og.Perception, { sight: 12, fov: 140, eyeHeight: 1.5, team: 2, hearing: 0, memory: 1, occluderMask: 1, forward });
   world.insert(hermit.value, og.AiAgent, { behaviour: mind.value.behaviour, thinkEveryTicks: 2 });
   og.ai.set(world, hermit.value, "hearth", target);
-  if (body.ok) world.instantiate(body.value, { name: "hermit/body", parent: hermit.value, scale: { x: 0.9, y: 0.9, z: 0.9 } });
+  traveller(world, hermit.value, "hermit/body", 0.9);
   const torch = world.spawn({ name: "hermit/torch", parent: hermit.value, position: { x: 0.3, y: 1.3, z: 0.3 } });
-  if (torch.ok) world.insert(torch.value, og.PointLight, { color: { r: 1, g: 0.6, b: 0.3 }, intensity: 6, distance: 9 });
+  if (torch.ok) world.insert(torch.value, og.PointLight, { color: { r: 1, g: 0.6, b: 0.3 }, intensity: LAMP_INTENSITY, distance: 9 });
 }
 
 /** The explorer finds the chamber; the stone and the hermit, as the grotto's facts read them. */
 export const GrottoWatch = defineSystem(
   "GrottoWatch",
-  { reads: [og.Transform, og.Velocity, og.NavAgent, og.AiAgent, og.Perception], writes: [Grotto] },
+  { reads: [og.Velocity, og.NavAgent, og.AiAgent, og.Perception], writes: [Grotto, og.Transform, og.AnimationGraph] },
   (_q, _time, world) => {
     const grotto = world.resource(Grotto);
     if (!grotto.ok) return;
@@ -108,6 +109,15 @@ export const GrottoWatch = defineSystem(
       og.assert.always(g.stoneY > GROTTO_CHAMBER.y - 1.5, "the stone never falls through the grotto's floor", { y: g.stoneY });
     }
     const hermit = world.find("hermit");
+    const body = world.find("hermit/body");
+    const agent = hermit === null ? null : world.get(hermit, og.NavAgent);
+    if (body !== null && agent?.ok) {
+      const v = agent.value.velocity;
+      const speed = Math.hypot(v.x, v.z);
+      og.anim.setParams(world, body, { speed: speed / 0.9 });
+      // Turn the mesh without turning the hermit's lookout away from the cave mouth.
+      if (speed > 0.05) world.set(body, og.Transform, { quaternion: og.transform.fromHeading(math.atan2(v.x, v.z)) });
+    }
     const at = hermit === null ? null : world.get(hermit, og.Transform);
     if (at?.ok) {
       const p = at.value.position;

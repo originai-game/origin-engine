@@ -1,4 +1,5 @@
 import { file, ref } from "@origingame/engine/author";
+import { LAMP_INTENSITY } from "../../lib/lamp.ts";
 
 // A street lamp: its model, and a warm light under the head that lights
 // the road at dusk.
@@ -10,7 +11,7 @@ export default file.prefab({
       name: "light",
       components: {
         "og.Transform": { position: [0, 4.1, 0] },
-        "og.PointLight": { color: [1, 0.78, 0.5], intensity: 40, distance: 16, radius: 0.15 },
+        "og.PointLight": { color: [1, 0.78, 0.5], intensity: LAMP_INTENSITY, distance: 16, radius: 0.15 },
       },
     }],
   },

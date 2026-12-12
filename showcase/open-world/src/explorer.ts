@@ -1,6 +1,7 @@
 import { bool, defineComponent, defineSystem, Entity, f32, math, og, u32, type Vector3, type World } from "@origingame/engine";
 import { SEA_LEVEL } from "../lib/grotto.ts";
 import { groundAt } from "./island.ts";
+import { traveller } from "./traveller.ts";
 
 export const EXPLORER_TUNING = {
   walkSpeed: 5.5,
@@ -15,8 +16,9 @@ export const EXPLORER_TUNING = {
   swimDrain: 6,
 } as const;
 
-/** The share of the explorer under water past which it swims. */
-const SWIM_DEPTH = 0.45;
+/** The trough of a wave should not switch a swimmer back to a ground gait. */
+const SWIM_ENTER = 0.45;
+const SWIM_EXIT = 0.32;
 
 /** The explorer's stamina and stride, and whether it glides or swims (read by the HUD). */
 export const Explorer = defineComponent("Explorer", {
@@ -27,6 +29,9 @@ export const Explorer = defineComponent("Explorer", {
   swimming: bool(false),
   heading: f32(0),
   airTicks: u32(0),
+  body: Entity(),
+  leftFoot: Entity(),
+  rightFoot: Entity(),
   wingEntity: Entity(),
   clearance: f32(0),
 });
@@ -61,15 +66,23 @@ export function startExplorer(world: World): void {
   if (!spawned.ok) throw new Error(spawned.reason);
   const explorer = spawned.value;
 
-  const body = og.load.gltf(world, "base/models/explorer");
-  if (body.ok) world.instantiate(body.value, { name: "explorer/body", parent: explorer });
+  const body = traveller(world, explorer, "explorer/body");
+  function lockFoot(bone: string): Entity {
+    const foot = world.spawn({ name: `explorer/${bone}`, parent: body });
+    if (!foot.ok) throw new Error(foot.reason);
+    const lock = world.insert(foot.value, og.FootLock, {
+      skeleton: body, bone, groundReach: 0.3, ankleHeight: 0.09, pelvisDrop: 0.1, release: 0.06, maxDistance: 0.28,
+    });
+    if (!lock.ok) throw new Error(lock.reason);
+    return foot.value;
+  }
 
   // The glider's wing, folded to nothing on the ground and spread while gliding.
   const wing = world.spawn({ name: "explorer/glider", parent: explorer, position: { x: 0, y: 1.95, z: 0 }, scale: { x: 0.001, y: 0.001, z: 0.001 } });
   const glider = og.load.gltf(world, "base/models/glider");
   if (wing.ok && glider.ok) world.instantiate(glider.value, { name: "explorer/glider-mesh", parent: wing.value, scale: { x: 2.6, y: 2.6, z: 2.6 } });
 
-  world.insert(explorer, Explorer, { wingEntity: wing.ok ? wing.value : (0 as Entity), heading });
+  world.insert(explorer, Explorer, { body, leftFoot: lockFoot("LeftFoot"), rightFoot: lockFoot("RightFoot"), wingEntity: wing.ok ? wing.value : (0 as Entity), heading });
   world.insert(explorer, og.Collider, { shape: "capsule", radius: 0.34, height: 1.1, offset: { x: 0, y: 0.9, z: 0 }, layers: 2 });
   world.insert(explorer, og.CharacterController, {
     mass: 75,
@@ -80,9 +93,8 @@ export function startExplorer(world: World): void {
     coyoteTime: 0.14,
     waterSpeed: 0.55,
   });
-  // In the sea it floats and swims: og.Buoyancy turns CharacterController.move.y into its stroke. The
-  // water's density is on og.Collider.density's scale: a 75 kg body in this capsule floats with its head out.
-  world.insert(explorer, og.Buoyancy, { waterDensity: 4, samples: 2, drag: 6 });
+  // The controller balances gravity at density × submerged = 1, near the waist.
+  world.insert(explorer, og.Buoyancy, { waterDensity: 1.85, drag: 6 });
   world.insert(explorer, og.CoverPusher, { radius: 0.6, height: 1.7, strength: 0.8 });
   // The island's folk see the explorer (og.Perception of another team).
   world.insert(explorer, og.Perceivable, { team: 1, eyeHeight: 1.4 });
@@ -124,7 +136,7 @@ export const ExplorerTraversal = defineSystem(
         write: [Explorer, og.Transform, og.CharacterController],
       },
     },
-    access: { write: [og.Transform], resourcesWrite: [og.PointerLock] },
+    access: { write: [og.Transform, og.AnimationGraph, og.FootLock], resourcesWrite: [og.PointerLock] },
     state: "session",
     value: "playing",
   },
@@ -161,7 +173,7 @@ export const ExplorerTraversal = defineSystem(
         const jumpHeld = og.input.isActionDown(world, "jump");
         const sprintHeld = og.input.isActionDown(world, "sprint");
 
-        ex.swimming = under > SWIM_DEPTH;
+        ex.swimming = under > (ex.swimming ? SWIM_EXIT : SWIM_ENTER);
         if (cc.grounded || ex.swimming) {
           ex.airTicks = 0;
           ex.gliding = false;
@@ -197,6 +209,13 @@ export const ExplorerTraversal = defineSystem(
           ...(ex.gliding && cc.velocity.y < -2.2 ? { velocityOp: "setY" as const, velocityArg: { x: 0, y: -2.2, z: 0 } } : {}),
         });
         world.set(entity, og.Transform, { quaternion: og.transform.fromHeading(ex.heading) });
+        const weight = cc.grounded && !ex.swimming ? 1 : 0;
+        world.set(ex.leftFoot, og.FootLock, { weight });
+        world.set(ex.rightFoot, og.FootLock, { weight });
+        og.anim.setParams(world, ex.body, {
+          speed: Math.hypot(cc.velocity.x, cc.velocity.z),
+          mode: ex.swimming ? 2 : ex.airTicks > 2 ? 1 : 0,
+        });
         // How high the glider rides over the ground, by a ray cast straight down onto the island's solid layer.
         const at = world.get(entity, og.Transform);
         const below = at.ok ? og.physics.castRay(world, { origin: at.value.position, direction: { x: 0, y: -1, z: 0 }, maxDistance: 200, filter: { mask: 1 } }) : null;

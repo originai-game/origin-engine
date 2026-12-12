@@ -2,6 +2,7 @@ import { bool, defineComponent, defineEvent, defineResource, defineSystem, Entit
 import { groundAt } from "./island.ts";
 import { SHRINES, Satchel, satchelCount } from "./relics.ts";
 import { Wayshrine } from "./schema/shrines.ts";
+import { LAMP_INTENSITY } from "../lib/lamp.ts";
 
 const WARD_RADIUS = 6.5;
 /** Ticks the use action is held on a wayshrine to kindle it. */
@@ -46,7 +47,7 @@ export function startShrines(world: World): void {
     // The wayshrines are what the island is read by: they keep their finer levels of detail twice as far.
     if (stone?.ok) world.set(stone.value, og.Model, { lodBias: 2 });
     const beacon = world.spawn({ name: `shrine-${i}/beacon`, parent: shrine.value, position: { x: 0, y: 3.1, z: 0 } });
-    if (beacon.ok) world.insert(beacon.value, og.PointLight, { color: { r: 0.25, g: 0.92, b: 0.82 }, intensity: 8, distance: 18 });
+    if (beacon.ok) world.insert(beacon.value, og.PointLight, { color: { r: 0.25, g: 0.92, b: 0.82 }, intensity: LAMP_INTENSITY, distance: 18 });
     // The flame the relic lights, folded to nothing until then.
     const lit = world.spawn({ name: `shrine-${i}/flame`, parent: shrine.value, position: { x: 0, y: 3.7, z: 0 }, scale: { x: 0.001, y: 0.001, z: 0.001 } });
     const glow = og.render.standardMaterial(world, { color: flame, emissive: flame, emissiveIntensity: 6, roughness: 0.4 });
@@ -83,7 +84,7 @@ export const ShrineWards = defineSystem(
       const shrine = world.get(entered.sensor, Shrine);
       if (!shrine.ok || shrine.value.discovered) continue;
       world.set(entered.sensor, Shrine, { discovered: true });
-      world.set(shrine.value.beacon, og.PointLight, { color: { r: 1, g: 0.82, b: 0.35 }, intensity: 16, distance: 24 });
+      world.set(shrine.value.beacon, og.PointLight, { color: { r: 1, g: 0.82, b: 0.35 }, intensity: 2 * LAMP_INTENSITY, distance: 24 });
       exp.value.discoveredCount += 1;
       og.assert.reachable("a wayshrine is discovered", { index: shrine.value.index });
     }
@@ -150,7 +151,7 @@ export function lightShrine(world: World, entity: Entity): void {
   if (!shrine.ok || !data?.ok) return;
   world.set(entity, Shrine, { kindled: true, discovered: true });
   world.set(shrine.value.beacon, og.PointLight, { color: data.value.flame });
-  og.tween.to(world, { entity: shrine.value.beacon, component: og.PointLight, field: "intensity", to: 60, duration: 1.2, ease: "power2.out" });
+  og.tween.to(world, { entity: shrine.value.beacon, component: og.PointLight, field: "intensity", to: 8 * LAMP_INTENSITY, duration: 1.2, ease: "power2.out" });
   og.tween.to(world, { entity: shrine.value.beacon, component: og.PointLight, field: "distance", to: 40, duration: 1.2, ease: "power2.out" });
   og.tween.to(world, { entity: shrine.value.flame, field: "scale", to: 1, duration: 0.9, ease: "back.out" });
   const ring = world.find(`shrine-${shrine.value.index}/ring`);

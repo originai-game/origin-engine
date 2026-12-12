@@ -110,6 +110,7 @@ pub struct WaterLine {
 #[og::component]
 pub struct Buoyancy {
     /// The water's density, in og.Collider.density's units: the default 2 floats a body of the colliders' default density 1 half under, as wood floats; at 1 the same body hangs just under the surface, under it sinks.
+    /// For og.CharacterController, lift balances gravity at submerged = 1 / waterDensity in still water, regardless of mass. At 4 only a quarter of the character stays under: a swim threshold of 0.45 would switch back to walking after the splash.
     #[og::default(2)]
     #[og::min(0)]
     #[og::unit(kgPerM3)]

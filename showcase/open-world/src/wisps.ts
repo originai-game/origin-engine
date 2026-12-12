@@ -1,5 +1,6 @@
 import { defineResource, defineSystem, math, NAV_ARRIVED, Navigation, og, u32, type HeightmapResult, type World } from "@origingame/engine";
 import { ISLAND_SAMPLES } from "../lib/grotto.ts";
+import { LAMP_INTENSITY } from "../lib/lamp.ts";
 import { ISLAND_SPACING } from "./island.ts";
 
 /** The meadow the wisps roam: a square of the island's samples about the hearth shrine, in sample columns and rows. */
@@ -49,7 +50,7 @@ export function startWisps(world: World, map: HeightmapResult): void {
     const light = world.spawn({ name: `wisp-${i}/light`, parent: wisp.value, position: { x: 0, y: HOVER, z: 0 } });
     if (light.ok) {
       if (orb.ok && glow.ok) world.insert(light.value, og.Mesh, { geometry: orb.value, material: glow.value });
-      world.insert(light.value, og.PointLight, { color: { r: 0.5, g: 1, b: 0.85 }, intensity: 3, distance: 6 });
+      world.insert(light.value, og.PointLight, { color: { r: 0.5, g: 1, b: 0.85 }, intensity: LAMP_INTENSITY * 0.15, distance: 6 });
       og.tween.to(world, { entity: light.value, field: "position.y", to: HOVER + 0.5, duration: 1.4 + i * 0.3, ease: "power1.inOut", repeat: -1, yoyo: true });
     }
     world.insert(wisp.value, og.NavAgent, { nav: baked.value.mesh, speed: 2.4, acceleration: 8, radius: 0.4, stopDistance: 0.8, slowRadius: 2, faceMovement: true });

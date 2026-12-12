@@ -40,6 +40,9 @@ describe("crossing the island", () => {
         // Fair weather's breeze is a low murmur and no rain is heard.
         "0.3:expect:state:windBand<700",
         "0.3:expect:state:rainVolume==0",
+        // A ground ray hitting the parent capsule releases the idle foot every other tick.
+        "0.3:get:explorer/RightFoot.og.FootLock.locked:plant.json",
+        "0.32:get:explorer/RightFoot.og.FootLock.locked:hold.json",
         "0.35:key_down:ShiftLeft",
         "0.35:key_down:KeyW",
         "2.0:key_up:KeyW",
@@ -68,6 +71,8 @@ describe("crossing the island", () => {
 
     const ui = run.json<UiDump>("hud.json");
     expect(run.quit).toBe(true);
+    expect(run.json<{ value: boolean }>("plant.json").value).toBe(true);
+    expect(run.json<{ value: boolean }>("hold.json").value).toBe(true);
     expect(run.hashes[0], "crossing the island replays to the same world").toBe(run.hashes[1]);
     expect(ui.elements.some((e) => (e.text ?? "").includes("Gliding")), "the HUD marks the glide").toBe(true);
     expect(ui.elements.some((e) => (e.text ?? "").includes("1 / 3")), "the HUD counts the found shrine").toBe(true);

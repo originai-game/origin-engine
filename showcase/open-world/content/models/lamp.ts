@@ -1,4 +1,5 @@
 import { file } from "@origingame/engine/author";
+import { LAMP_LUMINANCE } from "../../lib/lamp.ts";
 
 // Wrought-iron coastal streetlamp with stone plinth, tapered post, bracket arm,
 // faceted glass lantern housing and warm flame core.
@@ -8,7 +9,7 @@ export default file.model({
     items: [
       { name: "stone", input: { kind: "material", desc: { color: [0.32, 0.31, 0.29], roughness: 0.92, metalness: 0.05 } } },
       { name: "iron", input: { kind: "material", desc: { color: [0.06, 0.07, 0.08], roughness: 0.42, metalness: 0.78 } } },
-      { name: "light", input: { kind: "material", desc: { color: [1.0, 0.88, 0.62], emissive: [1.0, 0.78, 0.42], emissiveIntensity: 3.4, roughness: 0.15 } } },
+      { name: "light", input: { kind: "material", desc: { color: [1.0, 0.88, 0.62], emissive: [1.0, 0.78, 0.5], emissiveIntensity: LAMP_LUMINANCE, roughness: 0.15 } } },
       {
         name: "plinth",
         input: {

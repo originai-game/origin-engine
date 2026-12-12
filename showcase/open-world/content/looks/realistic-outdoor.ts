@@ -10,7 +10,12 @@ export default file.look({
     bloomThreshold: 1.15,
     autoExposure: true,
     autoExposureMin: -1,
-    autoExposureMax: 11,
+    // In the lodge and grotto the camera can see a bright slit of outdoor sky.
+    autoExposureIncident: 0.25,
+    // Keep the engine's full night range. A three-hour clock jump can
+    // cross the entire daylight-to-moonlight gap (~19 EV) in one tick.
+    adaptSpeedUp: 30,
+    adaptSpeedDown: 30,
     toneMapping: "agx",
     exposure: 1.55,
     vegetationQuality: "high",
