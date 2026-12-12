@@ -169,6 +169,7 @@ struct GrassVertex {
   // the field's texture (`grass_card`).
   uv: vec3<f32>,
   t: f32,   // 0 at the root, 1 at the tip
+  resolved: f32,  // nominal blade width in pixels, saturated before LOD widening
 };
 
 
@@ -225,7 +226,10 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   var out: GrassVertex;
   out.t = t;
   out.uv = vec3<f32>(side + 0.5, 1.0 - t, f32(b.variant));
-  out.normal = normalize(normal + across * side * 2.0 * 0.577 * taper);
+  // Filter the edge tilt, not the bend. A widened strip still stands for
+  // narrow leaves; changing LOD must not sharpen its highlights again.
+  out.resolved = clamp(grass.shape.y / max(per_pixel, 1e-6), 0.0, 1.0);
+  out.normal = normalize(normal + across * side * 2.0 * 0.577 * taper * out.resolved);
   out.world = b.root + point + across * side * width;
   return out;
 }
@@ -252,29 +256,19 @@ fn grass_strip_at(r: GrassRef, t: f32) -> vec3<f32> {
   return vec3<f32>(f32((r.local % GRASS_PLANE_STRIDE) % 2u), t, r.blade.seed);
 }
 
-// Analytic anti-aliased coverage (0..1) of a far strip's GRASS_STRIP_BLADES
-// blades at (`u` across, `t` up) given screen-space footprint `(du, dt)`.
-fn grass_strip_coverage(u: f32, t: f32, seed: f32, du: f32, dt: f32) -> f32 {
+// Signed margins inside a strip blade's sides and below its tip. Recover
+// the packed seed by rounding: interpolation can land just below a byte
+// boundary, which would otherwise reroll the silhouette as the eye moves.
+fn grass_strip_margins(u: f32, t: f32, seed: f32) -> vec2<f32> {
   let n = GRASS_STRIP_BLADES;
   let i = min(floor(u * n), n - 1.0);
-  let h = pcg(u32(seed * 255.0) * 7u + u32(i));
+  let h = pcg(u32(round(seed * 255.0)) * 7u + u32(i));
   let top = 0.55 + 0.45 * hash_to_unit(h);
   let centre = (i + 0.3 + 0.4 * hash_to_unit(pcg(h))) / n;
   let half = 0.5 / n * mix(1.0, grass.style.x, pow(clamp(t / top, 0.0, 1.0), 1.4));
-  let edge_u = clamp((half - abs(u - centre)) / max(du, 1e-4) + 0.5, 0.0, 1.0);
-  let edge_t = clamp((top - t) / max(dt, 1e-4) + 0.5, 0.0, 1.0);
-  return edge_u * edge_t;
+  return vec2<f32>(half - abs(u - centre), top - t);
 }
 
-// Whether point (`u` across, 0..1; `t` up, 0..1) of a strip whose blade
-// draws `rand` from (grass_random) falls outside its GRASS_STRIP_BLADES
-// blades: each tapering to its own height at its own place across.
-fn grass_strip_cut(u: f32, t: f32, seed: f32) -> bool {
-  let n = GRASS_STRIP_BLADES;
-  let i = min(floor(u * n), n - 1.0);
-  let h = pcg(u32(seed * 255.0) * 7u + u32(i));
-  let top = 0.55 + 0.45 * hash_to_unit(h);
-  let centre = (i + 0.3 + 0.4 * hash_to_unit(pcg(h))) / n;
-  let half = 0.5 / n * mix(1.0, grass.style.x, pow(clamp(t / top, 0.0, 1.0), 1.4));
-  return t >= top || abs(u - centre) > half;
+fn grass_strip_cut(margins: vec2<f32>) -> bool {
+  return margins.y <= 0.0 || margins.x < 0.0;
 }

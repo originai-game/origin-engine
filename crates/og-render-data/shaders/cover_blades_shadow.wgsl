@@ -33,7 +33,7 @@ fn vs_shadow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -
 
 @fragment
 fn fs_shadow(in: GrassCaster) {
-  var cut = in.strip.z >= 0.0 && grass_strip_cut(in.strip.x, in.strip.y, in.strip.z);
+  var cut = in.strip.z >= 0.0 && grass_strip_cut(grass_strip_margins(in.strip.x, in.strip.y, in.strip.z));
   if (grass.style.z > 0.5) { cut = shadow_alpha_cut(grass_card(in.uv).a, BAKED_CUTOFF); }
   shadow_cut(cut);
 }

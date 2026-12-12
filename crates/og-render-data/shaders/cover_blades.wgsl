@@ -33,10 +33,8 @@ struct GrassOut {
   @location(4) far: f32,
   // How high above its root this point of the blade stands (m).
   @location(5) above: f32,
-  // The sun's and the sky's light the field shows on average from here,
-  // and the sun's through its blades (cover_blades_common.wgsl grass_mean's sun,
-  // sky and through), a far blade's.
-  @location(6) mean: vec2<f32>,
+  // One footprint per blade, independent of its bend and strip LOD.
+  @location(6) @interpolate(flat) resolved: f32,
   @location(7) local: vec3<f32>,
   // A strip's point: x across it, y up it, z its blade's seed (-1: a blade).
   @location(8) strip: vec3<f32>,
@@ -63,22 +61,28 @@ struct GrassPrepassIn {
 // darker per clump and a little per blade, in patches several metres
 // across; cured where the ground is dry (grass_dryness) and as the year
 // turns (foliage_season.wgsl season_grass), dormant brown in winter.
-fn grass_color(b: GrassBlade, t: f32, far: f32, world: vec2<f32>) -> vec3<f32> {
+fn grass_color(b: GrassBlade, t: f32, far: f32, resolved: f32, world: vec2<f32>) -> vec3<f32> {
   let v = grass.variation.x;
-  // Average the blade profile before curing: distant straw and dormant
-  // fields must not turn green again as the strips give way to terrain.
-  let shade = mix(mix(1.0 - 0.35 * v, 1.0 + 0.25 * v, b.clump) * (1.0 + v * (0.2 * b.seed - 0.1)), 1.0, far);
-  let profile = mix(pow(t, 0.7), 0.6, far);
+  // Give the world-space patch more of the contrast than the Voronoi
+  // cells. Return to the ground's patch tone as the strips give way to it.
+  let clump = 0.4 * (b.clump - 0.5) - 0.05;
+  let shade = 1.0 + v * (clump + 0.15 * resolved * (b.seed - 0.5)) * (1.0 - far);
+  let profile = mix(pow(t, 0.7), 0.6, mix(0.25 * (1.0 - resolved), 0.55, far));
   var c = mix(grass.base_color.rgb, grass.tip_color.rgb, profile) * shade;
-  c *= patch_tone(world, grass.variation.z, v);
+  if (v > 0.0) { c *= patch_tone(world, grass.variation.z, v * mix(1.4, 1.0, far)); }
   // The year: the sward cures from the leaves' turn and lies dormant over
   // the winter, each clump on its own day, the meadow in patches.
   let year = season_grass(b.clump, foliage_tree(vec3<f32>(world.x, 0.0, world.y)), grass.canopy.w, LeafYear(frame.leaf_year[0], frame.leaf_year[1]));
   // Dry ground and dry tips.
-  let dry_ground = grass_dryness(world, grass.variation.y, b.clump);
-  let dry_tip = grass.variation.y * smoothstep(0.45, 1.0, t) * (0.4 + 1.2 * grass_random(b, 0x7d1u));
+  var cure = year.turn;
+  if (grass.variation.y > 0.0) {
+    let dry_ground = grass_dryness(world, grass.variation.y, b.clump);
+    let tip = 1.0 + 1.2 * resolved * (grass_random(b, 0x7d1u) - 0.5);
+    let dry_tip = grass.variation.y * smoothstep(0.45, 1.0, t) * tip;
+    cure = max(cure, max(dry_ground, dry_tip));
+  }
   let dry = grass.dry_color.rgb * shade * mix(0.6, 1.0, profile);
-  c = mix(c, dry, clamp(max(max(dry_ground, dry_tip), year.turn), 0.0, 1.0));
+  c = mix(c, dry, clamp(cure, 0.0, 1.0));
   return mix(c, grass_straw(c) * 0.55, year.brown);
 }
 
@@ -114,8 +118,8 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   // the ground's colour past the blades' reach (cover_field_update.wgsl).
   o.far = smoothstep(0.45, 0.92, distance(r.blade.root, grass.eye.xyz) / max(grass.variation.w, 1e-3));
   let world_xz = r.blade.root.xz + grass.wind[0].time.zw;
-  o.mean = vec2<f32>(0.85, 0.8);
-  o.color = grass_color(r.blade, v.t, 0.55 * o.far, world_xz) * grass_gust_sheen(grass.wind[0], world_xz, GRASS_GUST_SHEEN);
+  o.resolved = v.resolved;
+  o.color = grass_color(r.blade, v.t, o.far, v.resolved, world_xz) * grass_gust_sheen(grass.wind[0], world_xz, GRASS_GUST_SHEEN);
   o.shading = vec3<f32>(grass_occlusion(max(v.world.y - r.blade.root.y, 0.0)), grass_sheen(v.t), v.t);
   o.above = max(v.world.y - r.blade.root.y, 0.0);
   o.local = v.world - r.blade.root;
@@ -209,8 +213,7 @@ fn grass_light(p: vec3<f32>) -> GiSample {
 
 @fragment
 fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-  let strip_du = max(fwidthFine(in.strip.x), 1e-4);
-  let strip_dt = max(fwidthFine(in.strip.y), 1e-4);
+  let footprint = max(fwidthFine(in.strip.xy), vec2<f32>(1e-4));
   let a2c = grass.style.w > 0.5;
   // The prepass's cut (fs_prepass) and, past it, what the fragment still
   // covers of its pixel: a card's texture under half over one pixel's
@@ -224,8 +227,12 @@ fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     cut = tex.a < 0.5;
     cov = clamp((tex.a - 0.5) / max(fwidthFine(tex.a), 1e-4) + 0.5, 0.0, 1.0);
   } else if (in.strip.z >= 0.0) {
-    cut = grass_strip_cut(in.strip.x, in.strip.y, in.strip.z);
-    cov = grass_strip_coverage(in.strip.x, in.strip.y, in.strip.z, strip_du, strip_dt);
+    let margins = grass_strip_margins(in.strip.x, in.strip.y, in.strip.z);
+    cut = grass_strip_cut(margins);
+    if (a2c) {
+      let edge = clamp(margins / footprint + 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
+      cov = edge.x * edge.y;
+    }
   }
   // The one cut (wgsl_rules.rs: a fragment stage discards once). What the
   // prepass kept is drawn whole: its depth is laid, and a sample left
@@ -248,14 +255,12 @@ fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
   // Energy-conserving specular anti-aliasing: widen roughness as blades narrow
   // below a pixel while preserving physical dielectric f0 so mid- and far-range
   // meadows keep grazing Fresnel sky reflection and sunlit wind sheen.
-  let depth = select(dot(p - frame.view_pos.xyz, frame.view_forward.xyz), 1.0, frame.view_pos.w > 0.5);
-  let resolved = clamp(grass.shape.y / max(depth * grass.forward.w, 1e-6), 0.0, 1.0);
-  let sheen = in.shading.y * (0.35 + 0.65 * resolved);
+  let sheen = in.shading.y * (0.35 + 0.65 * in.resolved);
   var s: Surface;
   s.albedo = in.color * tex_rgb;
   s.metallic = 0.0;
   let base_rough = clamp(grass.dry_color.w * (1.0 - 0.45 * sheen), 0.08, 1.0);
-  s.roughness = mix(0.82, base_rough, sqrt(resolved));
+  s.roughness = mix(0.82, base_rough, sqrt(in.resolved));
   s.f0 = vec3<f32>(mix(0.035, 0.055, sheen));
   // The decals over the blades (decals.wgsl): a blade takes what is
   // projected onto the ground it stands on, so a mark on a meadow covers
@@ -281,7 +286,7 @@ fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
   if (n_dot_l > 0.0) {
     // The field's own canopy over the blade; a far blade under the
     // field's mean, as the ground it stands on.
-    let canopy = mix(grass_canopy(in.above, l), in.mean.x, in.far);
+    let canopy = mix(grass_canopy(in.above, l), 0.85, in.far);
     if (backlit) {
       // The field's own blades are among the casters between a backlit
       // blade and the sun, and the light comes through them: Beer-Lambert
@@ -315,7 +320,7 @@ fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
   let at = ShadeAt(p, n0, n0, v, in.clip.xy, false, true, true);
   let under = n_dot_l * shadow * select(1.0, grass.base_color.w, backlit);
   s.translucency = grass.base_color.w * (1.0 - in.far);
-  let lit = surface_shade_from(s, at, own, under, decaled.emissive, 1.0, mix(in.shading.x, in.mean.y, in.far), grass_light(p));
+  let lit = surface_shade_from(s, at, own, under, decaled.emissive, 1.0, mix(in.shading.x, 0.8, in.far), grass_light(p));
   if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), out_a); }
   return vec4<f32>(apply_fog(shaded_color(lit), p), out_a);
 }
@@ -329,7 +334,7 @@ struct GrassPrepass {
 
 @fragment
 fn fs_prepass(in: GrassPrepassIn, @builtin(front_facing) front: bool) -> GrassPrepass {
-  var cut = in.strip.z >= 0.0 && grass_strip_cut(in.strip.x, in.strip.y, in.strip.z);
+  var cut = in.strip.z >= 0.0 && grass_strip_cut(grass_strip_margins(in.strip.x, in.strip.y, in.strip.z));
   if (grass.style.z > 0.5) { cut = grass_card(in.uv).a < 0.5; }
   if (cut) { discard; }
   let n = normalize(in.normal) * select(-1.0, 1.0, front);
