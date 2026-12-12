@@ -361,57 +361,44 @@ export const ShrineDirector = defineSystem(
     if (st.bladeTicks) st.bladeTicks--;
     const equipped = st.equipped;
 
-    for (const ev of world.events(ShrineAction)) {
-      if (ev.action === "look") {
-        applyStyle(world, ev.value);
-      } else if (ev.action === "dash") {
+    function perform(action: string, value = "") {
+      if (action === "look") {
+        applyStyle(world, value);
+      } else if (action === "dash" && !st.dashTicks) {
         st.dashing = 1;
         st.dashTicks = DASH_TICKS;
         must(world.set(heroine, og.Afterimage, { active: true }));
         og.assert.reachable("heroine dashes with afterimages");
-      } else if (ev.action === "equip") {
-        const on = ev.value === "on" || (ev.value === "" && st.equipped === 0);
+      } else if (action === "equip") {
+        const on = value === "on" || (value === "" && st.equipped === 0);
         st.equipped = on ? 1 : 0;
         must(world.set(blade, og.Equipment, { equippedBy: on ? heroine : (0 as Entity) }));
         must(world.set(blade, og.Model, { visible: on }));
         st.attackPower = on ? 25 : 10;
         og.assert.reachable("spirit blade toggled", { equipped: st.equipped });
-      } else if (ev.action === "beam") {
-        const on = ev.value === "on" || (ev.value === "" && st.beamOn === 0);
+      } else if (action === "beam") {
+        const on = value === "on" || (value === "" && st.beamOn === 0);
         st.beamOn = on ? 1 : 0;
         must(world.set(beam, og.Beam, { opacity: on ? 0.85 : 0 }));
         og.assert.reachable("spirit beam toggled", { on: st.beamOn });
       }
     }
 
+    for (const ev of world.events(ShrineAction)) perform(ev.action, ev.value);
     if (og.input.isActionJustPressed(world, "cycleLook")) {
       const idx = (LOOKS.indexOf(st.look as LookName) + 1) % LOOKS.length;
-      applyStyle(world, LOOKS[idx]!);
+      perform("look", LOOKS[idx]!);
     }
-    if (og.input.isActionJustPressed(world, "dash")) {
-      st.dashing = 1;
-      st.dashTicks = DASH_TICKS;
-      must(world.set(heroine, og.Afterimage, { active: true }));
-    }
-    if (og.input.isActionJustPressed(world, "toggleBlade")) {
-      const on = st.equipped === 0;
-      st.equipped = on ? 1 : 0;
-      must(world.set(blade, og.Equipment, { equippedBy: on ? heroine : (0 as Entity) }));
-      must(world.set(blade, og.Model, { visible: on }));
-      st.attackPower = on ? 25 : 10;
-    }
-    if (og.input.isActionJustPressed(world, "toggleBeam")) {
-      const on = st.beamOn === 0;
-      st.beamOn = on ? 1 : 0;
-      must(world.set(beam, og.Beam, { opacity: on ? 0.85 : 0 }));
-    }
+    if (og.input.isActionJustPressed(world, "dash")) perform("dash");
+    if (og.input.isActionJustPressed(world, "toggleBlade")) perform("equip");
+    if (og.input.isActionJustPressed(world, "toggleBeam")) perform("beam");
 
     if (equipped !== st.equipped) st.bladeTicks = 120;
 
     // Arc dash along the stone walkway so Afterimage trails fan cleanly across the shrine.
     if (st.dashTicks > 0) {
       st.dashTicks -= 1;
-      const p = (28 - st.dashTicks) / 28;
+      const p = (DASH_TICKS - st.dashTicks) / DASH_TICKS;
       const angle = p * Math.PI * 2;
       const x = math.sin(angle) * 2.2;
       const z = 0.5 - (1 - math.cos(angle)) * 1.4;

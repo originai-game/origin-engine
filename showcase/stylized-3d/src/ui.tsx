@@ -66,7 +66,7 @@ function Hud(props: { world: World }) {
     <SafeFrame class="pointer-events-none">
       <View class="absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-shade/90 to-transparent" />
       <Pressable id="cycle-style" label={t("hud.style")} valueText={t(`look.${look()}`)} onPress={cycle}
-        class="absolute bottom-5 start-5 flex-row items-center gap-x-3 pointer-events-auto hover:text-accent py-3">
+        class="absolute bottom-5 start-5 flex-row items-center gap-x-3 hover:text-accent py-3">
         <View class="flex-col gap-y-1">
           <Text class={`${heading} text-xl`}>{t(`look.${look()}`)}</Text>
           <View class="flex-row items-center gap-x-2">
@@ -85,16 +85,13 @@ function Hud(props: { world: World }) {
         </View>
       </Show>
       <Show when={st()?.bladeTicks}><View class="absolute bottom-32 end-8"><BladeStatus /></View></Show>
-      <View class="absolute bottom-5 end-6 flex-row items-end gap-x-5 pointer-events-auto">
-        <Pressable id="dash" label={t("hud.dash")} onPress={() => ask("dash")}>
-          <AbilitySlot slotClass={seal} icon="base/ui/icon-dash" name={t("hud.dash")} action="dash" cooldown={(st()?.dashTicks ?? 0) / TICKS_PER_SECOND} cooldownMax={DASH_TICKS / TICKS_PER_SECOND} showName />
-        </Pressable>
-        <Pressable id="blade" label={t("hud.blade")} pressed={!!st()?.equipped} onPress={() => ask("equip")} class="mb-3">
-          <AbilitySlot slotClass={`${seal} size-16`} icon="base/ui/icon-blade" name={st()?.equipped ? t("hud.blade") : t("hud.sheathed")} action="toggleBlade" ready={!!st()?.equipped} showName />
-        </Pressable>
-        <Pressable id="beam" label={t("hud.beam")} pressed={!!st()?.beamOn} onPress={() => ask("beam")}>
-          <AbilitySlot slotClass={seal} icon="base/ui/icon-beam" name={st()?.beamOn ? t("hud.beam") : t("hud.dark")} action="toggleBeam" ready={!!st()?.beamOn} showName />
-        </Pressable>
+      <View class="absolute bottom-5 end-6 flex-row items-end gap-x-5">
+        <AbilitySlot id="dash" onPress={() => ask("dash")} slotClass={seal} icon="base/ui/icon-dash" name={t("hud.dash")} action="dash"
+          cooldown={(st()?.dashTicks ?? 0) / TICKS_PER_SECOND} cooldownMax={DASH_TICKS / TICKS_PER_SECOND} showName />
+        <AbilitySlot id="blade" pressed={!!st()?.equipped} onPress={() => ask("equip")} class="mb-3" slotClass={`${seal} size-16`}
+          icon="base/ui/icon-blade" name={st()?.equipped ? t("hud.blade") : t("hud.sheathed")} action="toggleBlade" showName />
+        <AbilitySlot id="beam" pressed={!!st()?.beamOn} onPress={() => ask("beam")} slotClass={seal}
+          icon="base/ui/icon-beam" name={st()?.beamOn ? t("hud.beam") : t("hud.dark")} action="toggleBeam" showName />
       </View>
     </SafeFrame>
   );

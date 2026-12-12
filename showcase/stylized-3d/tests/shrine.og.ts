@@ -29,9 +29,16 @@ describe("sakura shrine stylized 3D showcase", () => {
         "0.5:dump_drawn:anime.json",
         "0.5:listen:shrine.wav:1",
         "0.5:screenshot:anime.png",
-        "0.7:ui:activate:#dash",
+        "0.6:touch_move_to:dash",
+        "0.65:touch_start",
+        "0.7:touch_end",
         "0.9:expect:state:dashing==1",
+        "0.9:dump_ui:cooling.json",
         "0.9:screenshot:dash.png",
+        "0.95:touch_start",
+        "1:touch_end",
+        "1.25:expect:state:dashing==0",
+        "1.25:dump_ui:ready.json",
         "1.3:ui:activate:#cycle-style",
         "1.5:expect:state:look==cartoon",
         "1.5:expect:ui:text:Cartoon",
@@ -52,10 +59,15 @@ describe("sakura shrine stylized 3D showcase", () => {
         "3.2:expect:ui:text:Attack 10",
         "3.3:ui:activate:#resume",
         "3.5:expect:state:screen==playing",
-        "3.6:quit",
+        "3.55:ui:activate:#blade",
+        "3.7:expect:state:equipped==1",
+        "3.8:quit",
       ].join(";"),
     });
     expect(run.hashes[0], "deterministic replay hash").toBe(run.hashes[1]);
+    const dash = (file: string) => run.json<{ elements: { id: string; disabled: boolean }[] }>(file).elements.find(e => e.id === "dash");
+    expect(dash("cooling.json")?.disabled).toBe(true);
+    expect(dash("ready.json")?.disabled).toBe(false);
     const heard = run.wav("shrine.wav");
     expect(heard.rms, "shrine koto/shamisen music plays").toBeGreaterThan(0.005);
     expect(heard.peak, "audio does not clip").toBeLessThan(1);
