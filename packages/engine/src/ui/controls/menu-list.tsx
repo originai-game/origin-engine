@@ -133,7 +133,7 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
           }`}
         />
       </Show>
-      <View class="relative flex-1 min-w-0 flex-col">
+      <View class="relative flex-1 min-w-0 flex-col gap-y-1.5">
         <Text class={`tracking-wide text-trim ${props.size === "md" ? "text-base" : "text-lg"} ${props.danger ? "text-danger-soft" : ""}`}>
           {props.label}
         </Text>
