@@ -58,8 +58,8 @@ export function QuestTracker(props: QuestTrackerProps) {
     <Show when={props.quest}>
       <View role="group" label={props.heading ?? props.quest?.title} class={`relative w-hud-objectives flex-col gap-y-2 ps-4 py-3 pointer-events-none ${props.class ?? ""}`}>
         {/* Its ground: the scrim's shade under the lines, thinning to nothing past them toward the scene, and the accent's rule at its edge. */}
-        <View class="absolute inset-0 bg-shade/70" />
-        <View class="absolute inset-y-0 start-full w-16 bg-gradient-to-r from-shade/70 to-transparent" />
+        <View class="absolute inset-0 bg-gradient-to-r rtl:bg-gradient-to-l from-shade/65 to-shade/25" />
+        <View class="absolute inset-y-0 start-full w-16 bg-gradient-to-r rtl:bg-gradient-to-l from-shade/25 to-transparent" />
         <View class="absolute inset-y-0 start-0 w-0.5 bg-accent" />
         <Show when={props.heading}>
           <Text class="relative text-xs font-semibold uppercase tracking-[0.2em] text-accent-ink text-start">{props.heading}</Text>

@@ -73,6 +73,7 @@ export function ExploreHud() {
 
   return (
     <SafeFrame class="pointer-events-none">
+      <Show when={!chart()?.open}>
       {/* Top-center: the compass, the nearest unfound shrine's distance under it */}
       <View class="absolute top-4 inset-x-0 flex-col items-center gap-y-1">
         <Compass class="max-w-[44%]" heading={headingRad()} x={transform()?.position.x} z={transform()?.position.z} markers={markers()} />
@@ -103,6 +104,7 @@ export function ExploreHud() {
         <Readout size="sm" label={t("world.relics")} value={satchel()?.relics ?? 0} />
         <Readout size="sm" label={t("world.shards")} value={satchel()?.shards ?? 0} />
       </QuestTracker>
+      </Show>
 
       {/* Centre: the island chart, drawn from above by its og.CameraView, while it is open: the island whole, the shrines and the explorer on it */}
       <Show when={chart()?.open}>
@@ -126,6 +128,7 @@ export function ExploreHud() {
         </View>
       </Show>
 
+      <Show when={!chart()?.open}>
       {/* Top-center: the village's furnishings' loading stage while they stream in */}
       <Show when={furnishing()}>
         <View class="absolute inset-x-0 top-20 flex-row justify-center">
@@ -218,6 +221,7 @@ export function ExploreHud() {
           { action: "time", label: t("world.hint.time") },
         ]}
       />
+      </Show>
     </SafeFrame>
   );
 }

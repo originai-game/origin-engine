@@ -59,7 +59,7 @@ function Hud(props: { world: World }) {
       {/* Top-end: the look the scene is drawn in */}
       <View class="absolute top-5 end-6 flex-col items-end gap-y-2 pointer-events-auto">
         <Text class={`${kicker} text-shadow-sm`}>{t("hud.look")}</Text>
-        <Tabs label={t("hud.look")} variant="pills" value={st()?.look ?? "anime"} onValueChange={(look) => ask("look", look)} class="p-1 rounded-full bg-shade/60" tabClass="text-fg-soft">
+        <Tabs label={t("hud.look")} value={st()?.look ?? "anime"} onValueChange={(look) => ask("look", look)} class="bg-gradient-to-l from-shade/65 to-transparent" tabClass="text-fg text-shadow-lift selected:text-accent-ink">
           <For each={[...LOOKS]}>{(name: () => string) => <Tab agentId={`look-${name()}`} value={name()}>{t(`look.${name()}`)}</Tab>}</For>
         </Tabs>
       </View>

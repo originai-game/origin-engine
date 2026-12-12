@@ -99,9 +99,9 @@ export function mountUi(world: World, restart: (world: World) => void) {
             name="paused"
             class="items-center justify-center"
             onBack={play}
-            backdrop={() => <View class="absolute inset-0 bg-[#0d0916]/88" />}
+            backdrop={() => <View class="absolute inset-0 bg-[#0d0916]/70" />}
           >
-            <View class="flex-col items-center gap-y-5 bg-[#151024]/98 border-2 border-t-[#ffe29a] border-l-[#ffe29a] border-b-[#8a4d16] border-r-[#8a4d16] corner-pixel rounded-xs px-8 py-6 w-pane-xs shadow-[6px_6px_0_0_rgba(8,5,15,0.94)]">
+            <View class="flex-col items-start gap-y-5 w-pane-xs max-w-full px-6">
               <Text role="heading" level={1} class="text-3xl tracking-widest uppercase text-[#fff5df] text-shadow-lift">
                 {t("shell.paused")}
               </Text>

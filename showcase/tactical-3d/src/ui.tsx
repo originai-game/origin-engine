@@ -56,7 +56,7 @@ function Hud(props: { world: World }) {
           <Text class={`${kicker} text-shadow-sm`}>{t("hud.camera")}</Text>
           <InputGlyph action="toggleCam" size="sm" variant="badge" />
         </View>
-        <Tabs label={t("hud.camera")} variant="pills" value={st()?.cameraMode === "fps" ? "fps" : "pan"} onValueChange={(mode) => ask("cam", mode)} class="p-1 rounded-full bg-shade/60" tabClass="text-fg-soft">
+        <Tabs label={t("hud.camera")} value={st()?.cameraMode === "fps" ? "fps" : "pan"} onValueChange={(mode) => ask("cam", mode)} class="bg-gradient-to-l from-shade/65 to-transparent" tabClass="text-fg text-shadow-lift selected:text-accent-ink">
           <Tab agentId="cam-pan" value="pan">{t("hud.pan")}</Tab>
           <Tab agentId="cam-fps" value="fps">{t("hud.fps")}</Tab>
         </Tabs>
