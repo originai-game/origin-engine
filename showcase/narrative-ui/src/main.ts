@@ -74,6 +74,8 @@ export default og.game({
     startAchievements(world);
     startSave(world);
     startUi(world);
+    const start = world.saveCheckpoint("start");
+    if (!start.ok) throw new Error(start.reason);
   },
   ui: mountUi,
   facts: (world) => ({

@@ -55,7 +55,7 @@ function gather(world: World, p: { pace: number; textScale: number; reducedMotio
     textScale: p.textScale,
     reducedMotion: p.reducedMotion,
     inspector: typeof inspector === "string" ? inspector : "",
-    bindings: bindings.ok ? bindings.value : undefined,
+    ...(bindings.ok ? { bindings: bindings.value } : {}),
   };
 }
 
@@ -65,11 +65,21 @@ function gather(world: World, p: { pace: number; textScale: number; reducedMotio
  */
 export const StudyPreferences = defineSystem(
   "StudyPreferences",
-  { reads: [og.PlatformAnswered, StudyRequest], access: { resources: [Investigation], resourcesWrite: [Preferences, og.Audio] } },
+  { reads: [og.PlatformAnswered, og.WorldRestored, StudyRequest], access: { resources: [Investigation], resourcesWrite: [Preferences, og.Audio] } },
   (_q, _t, world) => {
     const p = world.resource(Preferences);
     if (!p.ok) return;
     let configure = false;
+    // The player's current settings belong to the session, not to the chapter being restored.
+    const session = og.ui.scope(world, "study-settings", { session: true });
+    const current = session.writable<SavedPreferences | null>("current", null);
+    if (world.events(og.WorldRestored).length) {
+      const latest = session.get(current);
+      if (latest) {
+        apply(world, latest, p.value);
+        configure = true;
+      }
+    }
     for (const ev of world.events(og.PlatformAnswered)) {
       if (ev.request !== p.value.loadRequest) continue;
       const result = og.platform.result(world, ev.request);
@@ -81,7 +91,9 @@ export const StudyPreferences = defineSystem(
       }
     }
     let changed = false;
+    let restoring = false;
     for (const req of world.events(StudyRequest)) {
+      if (req.action === "continue" || req.action === "discard") restoring = true;
       if (req.action === "pace") p.value.pace = Number(req.value);
       else if (req.action === "textScale") p.value.textScale = Number(req.value);
       else if (req.action === "reducedMotion") p.value.reducedMotion = req.value === "on";
@@ -94,7 +106,14 @@ export const StudyPreferences = defineSystem(
       const view = og.flow.view(world, flow);
       if (view && view.speed !== p.value.pace) og.flow.setSpeed(world, flow, p.value.pace);
     }
-    if (changed) og.platform.saveSettings(world, gather(world, p.value) as never);
+    if (restoring || changed) {
+      const latest = gather(world, p.value);
+      if (restoring) {
+        const kept = current.set(latest);
+        if (!kept.ok) throw new Error(kept.reason);
+      }
+      if (changed) og.platform.saveSettings(world, latest as never);
+    }
   },
 );
 

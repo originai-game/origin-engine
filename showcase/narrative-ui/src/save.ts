@@ -28,17 +28,19 @@ export const CaseSave = defineResource("CaseSave", {
 
 /** What the slot holds, read through world.openSave without restoring it. */
 export interface SavedCase {
+  readonly text: string;
   readonly version: number;
   readonly clues: number;
   readonly node: string;
 }
 
-/**
- * The saved case the title offers to continue: presentation, kept in the UI's scope rather
- * than the world, since it depends on what earlier sessions left on the platform.
- */
+/** Restoring the study must not rewind the platform slot or nest a save inside the next one. */
+function slot(world: World) {
+  return og.ui.scope(world, "case-save", { session: true });
+}
+
 export function savedCaseStore(world: World) {
-  return og.ui.scope(world, "case-save").writable<SavedCase | null>("found", null);
+  return slot(world).writable<SavedCase | null>("found", null);
 }
 
 /** Asks the platform for the case slot, so the title can offer to continue it. */
@@ -68,16 +70,28 @@ export const CaseSaves = defineSystem(
     if (!s.ok || !inv.ok) return;
 
     for (const _ of world.events(og.WorldRestored)) {
+      if (world.state("session") === "title") continue;
       s.value.restores += 1;
       og.assert.reachable("the case is restored from its slot", { node: inv.value.currentNode });
     }
 
+    // Keep offering the last confirmed save until a replacement actually lands.
+    const scope = slot(world);
+    const pending = scope.writable<Record<number, SavedCase>>("writes", {});
     for (const ev of world.events(og.PlatformAnswered)) {
-      if (ev.ok && og.platform.result(world, ev.request)?.method === "slot.save") {
+      const written = scope.get(pending)[ev.request];
+      if (written) {
+        const remaining = { ...scope.get(pending) };
+        delete remaining[ev.request];
+        pending.set(remaining);
+        if (!ev.ok) continue;
+        savedCaseStore(world).set(written);
         s.value.saved += 1;
         og.assert.reachable("the case is saved to its slot", {});
+        continue;
       }
-      if (ev.request !== s.value.loadRequest) continue;
+      // A late answer to the launch read cannot replace a save confirmed since then.
+      if (ev.request !== s.value.loadRequest || scope.get(savedCaseStore(world))) continue;
       const text = slotText(world, ev.request);
       if (text === null) continue;
       const edit = world.openSave(text);
@@ -85,17 +99,21 @@ export const CaseSaves = defineSystem(
       if (!edit.ok) continue;
       const rec = edit.value.records("Investigation");
       const saved = rec.ok ? (rec.value[0]?.value as { clueCount?: number; currentNode?: string } | undefined) : undefined;
-      savedCaseStore(world).set({ version: edit.value.version, clues: saved?.clueCount ?? 0, node: saved?.currentNode ?? "" });
+      savedCaseStore(world).set({ text, version: edit.value.version, clues: saved?.clueCount ?? 0, node: saved?.currentNode ?? "" });
       og.assert.reachable("a saved case is found on the title", { version: edit.value.version });
       edit.value.close();
     }
 
-    let restore = false;
-    for (const req of world.events(StudyRequest)) if (req.action === "continue") restore = true;
-    if (restore && og.ui.scope(world, "case-save").get(savedCaseStore(world)) !== null) {
-      const text = slotText(world, s.value.loadRequest);
-      if (text !== null) {
-        const restored = world.restore(text);
+    for (const { action } of world.events(StudyRequest)) {
+      if (action === "discard") {
+        const restored = world.restoreCheckpoint("start");
+        if (!restored.ok) throw new Error(restored.reason);
+        return;
+      }
+      if (action === "continue") {
+        const found = scope.get(savedCaseStore(world));
+        if (!found) return;
+        const restored = world.restore(found.text);
         og.assert.always(restored.ok, "a found case restores", { reason: restored.ok ? "" : restored.reason });
         return;
       }
@@ -107,8 +125,12 @@ export const CaseSaves = defineSystem(
       s.value.pending = 0;
       const text = world.snapshot();
       if (text.ok) {
-        const saved = og.platform.saveSlot(world, { slot: SLOT, text: text.value, meta: { node: inv.value.currentNode, clues: inv.value.clueCount } });
-        if (saved.ok) s.value.saves += 1;
+        const meta = { node: inv.value.currentNode, clues: inv.value.clueCount };
+        const saved = og.platform.saveSlot(world, { slot: SLOT, text: text.value, meta });
+        if (saved.ok) {
+          pending.set({ ...scope.get(pending), [saved.value]: { text: text.value, version: SAVE_VERSION, ...meta } });
+          s.value.saves += 1;
+        }
       }
     }
   },
@@ -117,7 +139,7 @@ export const CaseSaves = defineSystem(
 /** Save facts for tests. */
 export function saveFacts(world: World) {
   const s = world.resource(CaseSave);
-  const found = og.ui.scope(world, "case-save").get(savedCaseStore(world));
+  const found = slot(world).get(savedCaseStore(world));
   return {
     saves: s.ok ? s.value.saves : 0,
     savesAnswered: s.ok ? s.value.saved : 0,

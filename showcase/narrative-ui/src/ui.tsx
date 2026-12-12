@@ -50,12 +50,12 @@ export function startUi(world: World): void {
 
 /**
  * The study's own part in its screens, after the stack's router: the folio and the action
- * wheel from their keys, play on a continued case, and the flow and cutscene held while a
+ * wheel from their keys, and the flow and cutscene held while a
  * menu covers the study.
  */
 export const StudyShell = defineSystem(
   "StudyShell",
-  { reads: [StudyRequest], writes: [StudyChoice, StudyRequest, og.AudioSource, og.AudioSnapshot, og.PointerLock, og.Timeline], access: { resources: [Investigation], resourcesWrite: [Cutscene] } },
+  { writes: [StudyChoice, StudyRequest, og.Timeline], access: { resources: [Investigation], resourcesWrite: [Cutscene] } },
   (_q, _t, world) => {
     const ui = narrativeUiStores(world);
     const playing = screens.top(world) === "playing";
@@ -77,9 +77,6 @@ export const StudyShell = defineSystem(
       }
       if (og.input.isActionJustPressed(world, "choice1")) world.emit(StudyChoice, { index: 0 });
       else if (og.input.isActionJustPressed(world, "choice2")) world.emit(StudyChoice, { index: 1 });
-    }
-    for (const { action } of world.events(StudyRequest)) {
-      if (action === "continue") screens.go(world, "playing");
     }
     setFlowPaused(world, overlay || screens.top(world) === "paused");
     setCutscenePaused(world, overlay || screens.top(world) !== "playing");
@@ -112,7 +109,7 @@ export function mountUi(world: World): void {
   const play = () => screens.request(world, "go", "playing");
   const toTitle = () => {
     ui.quitOpen.set(false);
-    screens.request(world, "go", "title");
+    request(world, "discard");
   };
 
   mount(

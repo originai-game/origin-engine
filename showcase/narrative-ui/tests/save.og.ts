@@ -7,6 +7,55 @@ import { ALWAYS, type DrawnDump, OPEN, STUDY_SEEN, type UiDump, drawn, press, te
 const TO_CLOSED_CASE = [...OPEN, ...press(0.25, "Digit1"), ...press(0.7, "Digit1"), ...press(1.4, "Space"), ...press(1.6, "Space")];
 
 describe("the case on the platform", () => {
+  test("discarding a case starts a fresh investigation without losing preferences or the last save", async () => {
+    const run = await runPlaytest({
+      runs: 2,
+      invariants: ALWAYS,
+      commands: [
+        "0.10:ui:activate:#new-investigation",
+        ...press(0.4, "Digit1"),
+        "0.90:expect:state:flowNode==ledger",
+        "0.90:expect:state:savesAnswered==1",
+        ...press(1, "Escape"),
+        "1.15:ui:activate:#settings",
+        "1.40:ui:set:#scene-pace:1.5",
+        "1.50:ui:set:#text-scale:1.1",
+        "1.60:ui:act:#reduced-motion:setChecked:true",
+        "1.65:ui:act:#settings-page:section:audio",
+        "1.75:ui:set:#volume-music:0.8",
+        ...press(1.9, "Escape"),
+        "2.10:ui:activate:#quit",
+        "2.30:ui:act:#quit-confirm:confirm",
+        "2.60:ui:activate:#new-investigation",
+        "3.00:expect:state:flowNode==arrival",
+        "3.00:expect:state:windowOpen==1",
+        "3.00:expect:state:choicesTaken==0",
+        "3.00:expect:state:clueCount==0",
+        "3.00:expect:state:rapport==50",
+        "3.00:expect:state:musicVolume==0.8",
+        "3.00:expect:state:flowSpeed==1.5",
+        "3.00:expect:state:textScale==1.1",
+        "3.00:expect:state:reducedMotion==1",
+        ...press(3.1, "Escape"),
+        "3.30:ui:activate:#quit",
+        "3.50:ui:act:#quit-confirm:confirm",
+        "3.85:expect:state:savedNode==ledger",
+        "3.90:ui:activate:#continue-case",
+        "4.20:expect:state:flowNode==ledger",
+        "4.20:expect:state:clueCount==1",
+        "4.20:expect:state:musicVolume==0.8",
+        "4.20:expect:state:flowSpeed==1.5",
+        "4.20:expect:state:textScale==1.1",
+        "4.20:expect:state:reducedMotion==1",
+        "4.20:expect:state:savedNode==ledger",
+        ...press(4.3, "Digit2"),
+        "4.85:expect:state:flowNode==reckoning_guarded",
+        "4.90:quit",
+      ].join(";"),
+    });
+    expect(run.hashes[0]).toBe(run.hashes[1]);
+  });
+
   test("the case is saved as it goes and continues after a relaunch", async () => {
     const run = await runPlaytest({
       runs: 2,
