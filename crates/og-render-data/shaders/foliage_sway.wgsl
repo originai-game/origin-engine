@@ -52,7 +52,9 @@ fn sway_stem(lean: vec2f, seed: f32, stiffness: f32, time: f32) -> vec2f {
   let flex = sway_flex(stiffness);
   let s = sin(time * sway_frequency(stiffness, seed) + seed * 2.0 * PI);
   let across = vec2f(-dir.y, dir.x);
-  let wobble = (dir * 0.5 + across * 0.5) * s * (0.03 + 0.3 * strength) * flex;
+  // The simulated field already carries the gust and spring response.
+  // Residual oscillation must die with the wind, even as it reverses.
+  let wobble = (dir * 0.06 + across * 0.09) * s * strength * flex;
   return clamp(lean * flex + wobble, vec2f(-1.0), vec2f(1.0));
 }
 
@@ -101,7 +103,10 @@ fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageW
   if (lean <= 1e-6 || wind.gust_top.y <= 0.0) { return vec3f(0.0); }
   let time = wind.field.time.x;
   let seed = sway_root_seed(model[3].xyz + wind.origin.xyz);
-  let tip = sway_stem(lean_xz, seed, SWAY_TRUNK_STIFFNESS, time);
+  // A woody stem resists the load more than its twigs. Use the source
+  // height so a distance fade shrinking the copy cannot change its pose.
+  let compliance = mix(1.0, 0.16, smoothstep(0.5, 5.0, wind.gust_top.y));
+  let tip = sway_stem(lean_xz * compliance, seed, SWAY_TRUNK_STIFFNESS, time);
   // Bring the wind into model space before bending: rotated and scaled
   // instances still lean with the world wind, not with their own +x.
   let a = model[0].xyz;
@@ -123,7 +128,9 @@ fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageW
   let bend = select(0.0, length(tip), dot(tip_h, tip_h) > 1e-12);
   // The branches and leaves: the gust wave over the branch's place.
   let branch_world = (model * vec4f(f0.xyz, 1.0)).xyz;
-  let branch_phase = wind.origin.w * dot(branch_world + wind.origin.xyz, d);
+  // Project on the travelling wave, not the instantaneous local bend.
+  // Otherwise turbulence rotates the wave about the world origin.
+  let branch_phase = wind.origin.w * dot(branch_world.xz + wind.origin.xz, wind.field.dir.xy);
   let travel = (sin(branch_phase - wind.gust_top.z) + 0.5 * sin(2.3 * branch_phase + 1.7 - wind.gust_top.w)) / 1.5;
   let leaf_phase = dot(f1.xyz, vec3f(1.7, 2.3, 1.1)) + branch_phase;
   let leaf_axis = normalize(direction + vec3f(0.0, 0.6, 0.0));

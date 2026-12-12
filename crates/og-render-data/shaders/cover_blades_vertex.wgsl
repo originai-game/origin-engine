@@ -135,8 +135,9 @@ fn grass_ref(vertex_index: u32, instance_index: u32) -> GrassRef {
   let tr = vegetation_trample(grass_trample_tex, grass.trample, b.root, tall, grass.motion.z);
   let crushed = clamp(tr.z, 0.0, 1.0);
   let free = 1.0 - crushed;
-  r.bend = clamp((rest + sway_stem(lean, b.seed, grass.motion.y, grass.wind[0].time.x)) * free + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
-  r.previous_bend = clamp((rest + sway_stem(previous, b.seed, grass.motion.y, grass.wind[1].time.x)) * free + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
+  // Stems in a tuft move together; individual tips still flutter independently.
+  r.bend = clamp((rest + sway_stem(lean, b.clump, grass.motion.y, grass.wind[0].time.x)) * free + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
+  r.previous_bend = clamp((rest + sway_stem(previous, b.clump, grass.motion.y, grass.wind[1].time.x)) * free + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
   tall *= 1.0 - 0.65 * crushed;
   r.height = tall;
   r.shown = tall >= 0.01;
@@ -211,7 +212,7 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   var point = grass_curve_point(curve, t);
   let tangent = normalize(grass_curve_tangent(curve, t) + vec3<f32>(0.0, 1e-5, 0.0));
   let wind = grass.wind[u32(eye.previous)];
-  point += flutter_dir * (0.17 * t * t * height * sway_leaf(wind.dir.z, grass.shape.w, b.seed * 37.0, wind.time.x));
+  point += flutter_dir * (0.17 * t * t * height * sway_leaf(wind.dir.z * grass.motion.x, grass.shape.w, b.seed * 37.0, wind.time.x));
 
   // A blade narrower on screen than the narrowest width widens, keeping
   // its taper: thinner ones shimmer. Textured cards and untextured LOD 2
