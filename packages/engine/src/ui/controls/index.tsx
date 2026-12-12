@@ -20,6 +20,7 @@ export {
 export { Currency, ItemRow, type CurrencyProps, type ItemRowProps } from "./item-row";
 export { DialogueBox, type DialogueBoxProps } from "./dialogue-box";
 export { TextArea, TextField, type FieldOptions, type TextAreaProps, type TextFieldProps } from "./field";
+export { Gauge, type GaugeProps } from "./gauge";
 export { InputGlyph, type InputGlyphProps } from "./input-glyph";
 export { KeyHints, type KeyHint, type KeyHintsProps } from "./key-hints";
 export { KeybindCapture, type KeybindCaptureProps } from "./keybind-capture";
@@ -62,6 +63,7 @@ export {
   type RichTone,
   type RichTextProps,
 } from "./rich-text";
+export { Readout, Standings, type ReadoutProps, type ReadoutTone, type StandingsProps, type StandingsRow } from "./readout";
 export { Select, type SelectOption, type SelectOptions, type SelectProps } from "./select";
 export { Slider, type SliderOptions, type SliderProps } from "./slider";
 export { StatusGrid, type StatusEffect, type StatusGridProps } from "./status-grid";
