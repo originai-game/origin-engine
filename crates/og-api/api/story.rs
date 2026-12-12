@@ -222,7 +222,7 @@ pub struct RollView {
     pub passed: bool,
 }
 
-/// What a conversation shows now: the line in full (a dialogue box paces its own reveal, with RichText's `charsPerSecond`), its speaker and the choices, if it waits on them.
+/// What a conversation shows now: the line in full (the `DialogueBox` control draws it and paces its own reveal; `ChoiceList` draws the choices), its speaker and the choices, if it waits on them.
 pub struct DialogueView {
     /// The conversation.
     pub conversation: u32,
@@ -525,7 +525,7 @@ pub fn graph(
 ) -> Result<List<GraphNode>> {
 }
 
-/// A conversation's lines so far, oldest first, with the choice made on each (a VN backlog).
+/// A conversation's lines so far, oldest first, with the choice made on each (a VN backlog; the `Backlog` control draws it).
 #[og::returns("Empty for an unknown conversation.")]
 pub fn history(
     /// The world.

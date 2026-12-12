@@ -588,7 +588,7 @@ pub fn setMusic(
 ) -> Result<Void> {
 }
 
-/// Recent captions and player choices recorded by this flow (backlog).
+/// Recent captions and player choices recorded by this flow (the `Backlog` control draws them).
 #[og::returns("Empty for an entity that is no flow.")]
 pub fn history(
     /// The world.
