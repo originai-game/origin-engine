@@ -17,7 +17,6 @@ export {
   type ContextMenuProps,
   type ContextMenuSeparatorProps,
 } from "./context-menu";
-export { Dialog, type DialogHint, type DialogOptions, type DialogProps, type DialogSize } from "./dialog";
 export { Currency, ItemRow, type CurrencyProps, type ItemRowProps } from "./item-row";
 export { DialogueBox, type DialogueBoxProps } from "./dialogue-box";
 export { TextArea, TextField, type FieldOptions, type TextAreaProps, type TextFieldProps } from "./field";

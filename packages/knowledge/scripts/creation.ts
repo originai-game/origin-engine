@@ -167,7 +167,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Chapters, the story so far and endings", use: ["og.FlowChapter", "og.FlowEnded"] },
       SAVES,
     ],
-    ui: ["SafeFrame", "RichText", "Button", "Tabs", "InputGlyph", "Dialog"],
+    ui: ["SafeFrame", "RichText", "Button", "Tabs", "InputGlyph", "MenuPage", "Confirm"],
   },
   "action-platformer": {
     needs: [
@@ -188,12 +188,12 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Weapons, ammunition and cooldowns", use: ["abilities", "og.systems.abilities", "table"] },
       MINDS, BODIES, ITEMS, FEEL, BEST,
     ],
-    ui: ["SafeFrame", "Progress", "WorldAnchor", "InputGlyph", "Tabs", "Dialog"],
+    ui: ["SafeFrame", "Progress", "WorldAnchor", "InputGlyph", "Tabs", "MenuPage", "Confirm"],
   },
   rpg: {
     needs: [HERO, POWERS, FIGHT, { need: "Items, loot and equipment", use: ["inventory", "og.systems.inventory", "table", "file:table"] }, TALK, USE, MINDS,
       { need: "Places", use: ["file:scene", "tilemap", "procgen"] }, SAVES, FEEL],
-    ui: ["SafeFrame", "Progress", "Tabs", "Tooltip", "RichText", "WorldAnchor", "InputGlyph", "Dialog", "Viewport3D"],
+    ui: ["SafeFrame", "Progress", "Tabs", "Tooltip", "RichText", "WorldAnchor", "InputGlyph", "MenuPage", "Confirm", "Viewport3D"],
   },
   "puzzle-match": {
     needs: [
@@ -204,7 +204,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Swaps, falls and clears in motion", use: ["tween", "vfx", "og.audio.defineCues", "og.audio.cue"] },
       BEST, SAVES,
     ],
-    ui: ["SafeFrame", "Button", "Progress", "Dialog", "Tooltip"],
+    ui: ["SafeFrame", "Button", "Progress", "MenuPage", "Confirm", "Tooltip"],
   },
   "strategy-tower-defense": {
     needs: [
@@ -250,7 +250,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Plays in motion", use: ["tween", "vfx", "og.audio.defineCues", "og.audio.cue"] },
       SAVES,
     ],
-    ui: ["SafeFrame", "Pressable", "Tooltip", "Progress", "RichText", "Dialog"],
+    ui: ["SafeFrame", "Pressable", "Tooltip", "Progress", "RichText", "MenuPage", "Confirm"],
   },
   idle: {
     needs: [
@@ -260,7 +260,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       SAVES,
       { need: "Feedback: sound cues and motion", use: ["og.audio.defineCues", "og.audio.cue", "tween"] },
     ],
-    ui: ["SafeFrame", "Button", "Progress", "Tabs", "Tooltip", "Dialog"],
+    ui: ["SafeFrame", "Button", "Progress", "Tabs", "Tooltip", "MenuPage", "Confirm"],
   },
   rhythm: {
     needs: [
@@ -279,7 +279,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Standings", use: ["platform"] },
       FEEL,
     ],
-    ui: ["SafeFrame", "Progress", "WorldAnchor", "InputGlyph", "Tabs", "Dialog"],
+    ui: ["SafeFrame", "Progress", "WorldAnchor", "InputGlyph", "Tabs", "MenuPage", "Confirm"],
   },
   "open-world": {
     needs: [
@@ -288,7 +288,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "A large world loaded in pieces", use: ["stream", "scene"] },
       BODIES, USE, ITEMS, TALK, MINDS, SAVES, FEEL,
     ],
-    ui: ["SafeFrame", "Progress", "WorldAnchor", "Tabs", "Tooltip", "InputGlyph", "Dialog"],
+    ui: ["SafeFrame", "Progress", "WorldAnchor", "Tabs", "Tooltip", "InputGlyph", "MenuPage", "Confirm"],
   },
 };
 
