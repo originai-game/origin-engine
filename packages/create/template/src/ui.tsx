@@ -1,6 +1,6 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
 import { Show, Text, View, mount, t, useStore, type UiChild } from "@origingame/engine/ui";
-import { Button, MenuEntry, MenuList, Panel, SafeFrame, Screen, Select, Slider, Switch, defineScreenStack, useScreen, type ScreenRule } from "@origingame/engine/ui/controls";
+import { Button, MenuEntry, MenuList, MenuPage, SafeFrame, Screen, Select, SettingRow, Slider, Switch, defineScreenStack, useScreen, type ScreenRule } from "@origingame/engine/ui/controls";
 import { gameConfig } from "./game-config.ts";
 import screenRoutes from "./screens.tsx";
 import "./locales.ts";
@@ -140,31 +140,32 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
               <MenuEntry id="quit" label={t("game.quit")} size="md" danger minor onPress={() => screens.request(world, "go", "title")} />
             </MenuList>
           </Screen>
-          <Screen stack={screens} name="settings" scrim class="items-center justify-center p-8" onBack={back}>
-            <Panel title={t("game.settings")} level={1} size="md" class="gap-y-5" titleClass="font-display text-2xl font-semibold text-fg-strong">
-              <View class="flex-col gap-3">
-                {(["volume", "music", "effects"] as const).map((id) => (
-                  <View class="flex-col gap-1">
-                    <Text class="text-sm text-fg-muted">{t(`game.${id}`)}</Text>
-                    <Slider value={settings()[id]} min={0} max={1} step={0.05} label={t(`game.${id}`)} formatValue={(v) => `${Math.round(v * 100)}%`} onValueChange={(v) => applySettings(world, { ...settings(), [id]: v })} />
-                  </View>
-                ))}
-                <Switch checked={settings().reducedMotion} onCheckedChange={(v) => applySettings(world, { ...settings(), reducedMotion: v })}>{t("game.reducedMotion")}</Switch>
-                <View class="flex-row items-center justify-between gap-4">
-                  <Text class="text-sm text-fg-muted">{t("game.language")}</Text>
-                  <Select
-                    class="w-48"
-                    value={settings().language}
-                    options={gameConfig.lang.map((l) => ({ value: l, label: names[l] ?? l }))}
-                    onValueChange={(v) => applySettings(world, { ...settings(), language: v })}
-                  />
-                </View>
-              </View>
-              <View class="flex-row items-center justify-between pt-2 border-t border-tint/10">
-                <Button variant="ghost-muted" onPress={() => applySettings(world, defaultSettings())}>{t("game.defaults")}</Button>
-                <Button variant="primary" onPress={back}>{t("game.back")}</Button>
-              </View>
-            </Panel>
+          <Screen stack={screens} name="settings" scrim onBack={back}>
+            <MenuPage title={t("game.settings")} kicker={gameConfig.name} onClose={back}>
+              {(["volume", "music", "effects"] as const).map((id) => (
+                <SettingRow label={t(`game.${id}`)} description={t(`game.${id}.about`)}>
+                  <Slider class="w-full" value={settings()[id]} min={0} max={1} step={0.05} label={t(`game.${id}`)} readout="inline" formatValue={(v) => `${Math.round(v * 100)}%`} onValueChange={(v) => applySettings(world, { ...settings(), [id]: v })} />
+                </SettingRow>
+              ))}
+              <SettingRow label={t("game.textScale")} description={t("game.textScale.about")}>
+                <Slider class="w-full" value={settings().textScale} min={0.85} max={1.3} step={0.05} label={t("game.textScale")} readout="inline" formatValue={(v) => `${Math.round(v * 100)}%`} onValueChange={(v) => applySettings(world, { ...settings(), textScale: v })} />
+              </SettingRow>
+              <SettingRow label={t("game.reducedMotion")} description={t("game.reducedMotion.about")}>
+                <Switch label={t("game.reducedMotion")} checked={settings().reducedMotion} onCheckedChange={(v) => applySettings(world, { ...settings(), reducedMotion: v })} />
+              </SettingRow>
+              <SettingRow label={t("game.language")} description={t("game.language.about")}>
+                <Select
+                  class="w-full"
+                  label={t("game.language")}
+                  value={settings().language}
+                  options={gameConfig.lang.map((l) => ({ value: l, label: names[l] ?? l }))}
+                  onValueChange={(v) => applySettings(world, { ...settings(), language: v })}
+                />
+              </SettingRow>
+              <MenuList class="w-full mt-3" itemClass="ps-5">
+                <MenuEntry id="defaults" label={t("game.defaults")} size="md" minor onPress={() => applySettings(world, defaultSettings())} />
+              </MenuList>
+            </MenuPage>
           </Screen>
         </View>
       );
