@@ -126,7 +126,7 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
       class={`group/entry relative flex-row items-center min-h-11 ps-7 pe-2 py-2 font-medium text-shadow-soft ${props.minor ? "text-fg-muted" : "text-fg"} hover:text-fg-strong data-current:text-accent-ink disabled:opacity-35 transition duration-100 ${ctx?.itemClass() ?? ""} ${props.class ?? ""}`}
     >
       <Show when={isLit()}>
-        <Show when={!ctx?.marker()} fallback={<View class="absolute inset-0 justify-center pointer-events-none">{ctx?.marker()?.(props.id)}</View>}>
+        <Show when={!ctx?.marker()} fallback={<View class="absolute inset-0 justify-center items-start pointer-events-none">{ctx?.marker()?.(props.id)}</View>}>
           <View
             class={`absolute start-0 size-2.5 rotate-45 pointer-events-none glide-menu transition-layout duration-150 ease-out ${
               props.danger ? "bg-danger" : "bg-accent"

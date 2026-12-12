@@ -162,18 +162,16 @@ function PitBoard(props: { car: string }) {
   );
 }
 
-function RallyAction(props: { id: string; label: string; onPress: () => void; primary?: boolean }) {
+function rallyMarker() {
   return (
-    <Pressable id={props.id} label={props.label} autofocus={props.primary} onPress={props.onPress}
-      class="group min-h-11 w-56 flex-row items-center gap-x-4 ps-3 bg-gradient-to-r from-shade/60 to-transparent focus:from-[#ffc231] focus:to-[#e68c22] hover:from-[#ffc231] hover:to-[#e68c22]">
-      <View class="flex-row gap-x-1 rotate-12">
-        <View class="h-5 w-1.5 bg-accent-ink group-focus:bg-shade group-hover:bg-shade" />
-        <View class="h-5 w-1 bg-accent-ink group-focus:bg-shade group-hover:bg-shade" />
-      </View>
-      <Text class="text-base font-bold uppercase tracking-wide text-trim text-fg-strong group-focus:text-shade group-hover:text-shade">{props.label}</Text>
-    </Pressable>
+    <View class="flex-row gap-x-1 rotate-12">
+      <View class="h-5 w-1.5 bg-accent-ink" />
+      <View class="h-5 w-1 bg-accent-ink" />
+    </View>
   );
 }
+
+const rallyRow = "font-bold uppercase text-fg-strong data-current:bg-gradient-to-r data-current:from-shade/85 data-current:to-transparent";
 
 function Title(props: { world: World; stores: MenuStores }) {
   const { world, stores: s } = props;
@@ -193,12 +191,12 @@ function Title(props: { world: World; stores: MenuStores }) {
           </Text>
           <Text class="text-sm text-fg-muted">{best() > 0 ? t("menu.best", { time: formatDuration(best(), "stopwatch"), car: t(`cars.${bestCar()}`) }) : t("menu.noBest")}</Text>
         </View>
-        <View role="menu" focusGroup="wrap" focusMemory label={t("game.title")} class="flex-col gap-y-1">
-          <RallyAction id="race" label={t("menu.race")} primary onPress={() => screens.request(world, "push", "cars")} />
-          <RallyAction id="free-drive" label={t("menu.freeDrive")} onPress={() => screens.request(world, "go", "playing")} />
-          <RallyAction id="garage" label={t("menu.garage")} onPress={() => ask("garage", "enter")} />
-          <RallyAction id="settings" label={t("menu.settings")} onPress={() => screens.request(world, "push", "settings")} />
-        </View>
+        <MenuList wrap label={t("game.title")} marker={rallyMarker} itemClass={rallyRow}>
+          <MenuEntry id="race" label={t("menu.race")} autofocus onPress={() => screens.request(world, "push", "cars")} />
+          <MenuEntry id="free-drive" label={t("menu.freeDrive")} onPress={() => screens.request(world, "go", "playing")} />
+          <MenuEntry id="garage" label={t("menu.garage")} onPress={() => ask("garage", "enter")} />
+          <MenuEntry id="settings" label={t("menu.settings")} onPress={() => screens.request(world, "push", "settings")} />
+        </MenuList>
       </View>
     </Screen>
   );
@@ -325,10 +323,10 @@ function Results(props: { world: World; stores: MenuStores }) {
         <Show when={rank() > 0}>
           <Text class={kicker}>{t("results.rank", { rank: rank() })}</Text>
         </Show>
-        <View role="menu" label={result()} focusGroup="wrap" class="gap-y-1">
-          <RallyAction id="again" label={t("results.again")} primary onPress={() => ask("again")} />
-          <RallyAction id="title" label={t("results.toTitle")} onPress={() => ask("newgame")} />
-        </View>
+        <MenuList wrap label={result()} marker={rallyMarker} itemClass={rallyRow}>
+          <MenuEntry id="again" label={t("results.again")} autofocus onPress={() => ask("again")} />
+          <MenuEntry id="title" label={t("results.toTitle")} onPress={() => ask("newgame")} />
+        </MenuList>
       </View>
     </Screen>
   );
@@ -377,10 +375,10 @@ export function mountUi(world: World): void {
       <Screen stack={screens} name="paused" class="flex-col justify-center items-start ps-8 gap-y-7" onBack={play}
         backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-shade/95 via-shade/30 to-transparent" />}>
         <PitStop />
-        <View role="menu" focusGroup="wrap" label={t("shell.paused")} class="flex-col gap-y-1">
-          <RallyAction id="resume" label={t("shell.resume")} primary onPress={play} />
-          <RallyAction id="quit" label={t("shell.quitToMenu.confirm")} onPress={toTitle} />
-        </View>
+        <MenuList wrap label={t("shell.paused")} marker={rallyMarker} itemClass={rallyRow}>
+          <MenuEntry id="resume" label={t("shell.resume")} autofocus onPress={play} />
+          <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} onPress={toTitle} />
+        </MenuList>
       </Screen>
     </View>
   ), {}, { layer: "menu" });
