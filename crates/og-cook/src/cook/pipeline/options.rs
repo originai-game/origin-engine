@@ -310,7 +310,7 @@ pub struct CookOptions {
     /// longer does anything is refused instead of noted.
     pub publish: bool,
     /// Dev fast-cook mode (`og run`, `og dev`, `og test`, `og cook --fast`):
-    /// RGBA8 passthrough textures, LOD0 meshes without clusters/BVH/impostors,
+    /// RGBA8 passthrough textures, LOD0 meshes unless bound by a lightmap,
     /// fast QOA audio, and single-stream video without web fallback renditions.
     pub fast: bool,
     /// A run or entry build cooks its reference closure; catalogue tooling
@@ -325,19 +325,10 @@ pub struct CookOptions {
 }
 
 impl CookOptions {
-    /// Applies dev fast-cook settings (RGBA8 passthrough, LOD0 without clusters/BVH/impostors).
+    /// Mesh settings depend on the reachable lightmaps, resolved at the contract stage.
     pub fn with_fast(mut self, fast: bool) -> Self {
         self.fast = fast;
-        if fast {
-            self.texture.fast = true;
-            self.mesh.fast = true;
-            self.mesh.lods = None;
-            self.mesh.lod_levels = 1;
-            self.mesh.clusters = false;
-            self.mesh.raycast = false;
-            self.mesh.impostor = None;
-            self.mesh.collider = false;
-        }
+        self.texture.fast = fast;
         self
     }
 }

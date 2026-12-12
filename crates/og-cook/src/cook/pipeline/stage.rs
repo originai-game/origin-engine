@@ -1118,6 +1118,25 @@ pub(crate) fn contract(
     // The 3D conformance reads the contract: every
     // model, the textures it uses, clips and flipbooks are held to it.
     let mut with_contract = options.clone();
+    // LODs share a vertex buffer. Dropping the coarse levels can renumber
+    // even LOD0 and invalidate the bake's vertex references. Keep the same
+    // mesh contract for the scene and its HLOD proxies in local runs.
+    if options.fast
+        && !sources.iter().any(|s| {
+            s.lightmap
+                .as_ref()
+                .is_some_and(|lm| !lm.file.models.is_empty())
+        })
+    {
+        let mesh = &mut with_contract.mesh;
+        mesh.fast = true;
+        mesh.lods = None;
+        mesh.lod_levels = 1;
+        mesh.clusters = false;
+        mesh.raycast = false;
+        mesh.impostor = None;
+        mesh.collider = false;
+    }
     if let Some((id, c)) = &contract {
         let palette = |p: &str| -> Result<Vec<[u8; 3]>, String> {
             let bytes = match look::builtin(p) {

@@ -52,10 +52,10 @@ struct TriGpu {
     albedo_pad: vec4<f32>,
     // xyz = emissive color, w = 0
     emissive_pad: vec4<f32>,
-    // xy = uv0, zw = uv1
-    uv01: vec4<f32>,
-    // xy = uv2, zw = 0
-    uv2_pad: vec4<f32>,
+    // Per corner: xy = base/cutout UV, zw = emissive UV.
+    uv0: vec4<f32>,
+    uv1: vec4<f32>,
+    uv2: vec4<f32>,
 }
 
 struct LightGpu {
@@ -400,7 +400,7 @@ fn passes_alpha(h: HitInfo) -> bool {
     var map_alpha = 1.0;
     if (base_img != INVALID_U32) {
         let w0 = 1.0 - h.u - h.v;
-        let uv = tr.uv01.xy * w0 + tr.uv01.zw * h.u + tr.uv2_pad.xy * h.v;
+        let uv = tr.uv0.xy * w0 + tr.uv1.xy * h.u + tr.uv2.xy * h.v;
         map_alpha = sample_image(base_img, uv).w;
     }
     return map_alpha * tr.n2_op.w >= cutoff;
@@ -602,18 +602,18 @@ fn trace_radiance(origin_in: vec3<f32>, dir_in: vec3<f32>, rng: ptr<function, u3
             normal = -normal;
         }
 
-        let uv = tr.uv01.xy * w0 + tr.uv01.zw * h.u + tr.uv2_pad.xy * h.v;
+        let uv = tr.uv0 * w0 + tr.uv1 * h.u + tr.uv2 * h.v;
         var albedo = tr.albedo_pad.xyz;
         let base_img = bitcast<u32>(tr.p0_base_img.w);
         if (base_img != INVALID_U32) {
-            albedo *= sample_image(base_img, uv).xyz;
+            albedo *= sample_image(base_img, uv.xy).xyz;
         }
         albedo = clamp(albedo, vec3<f32>(0.0), vec3<f32>(0.98));
 
         var emissive = tr.emissive_pad.xyz;
         let em_img = bitcast<u32>(tr.e1_em_img.w);
         if (em_img != INVALID_U32 && max(emissive.x, max(emissive.y, emissive.z)) > 0.0) {
-            emissive *= sample_image(em_img, uv).xyz;
+            emissive *= sample_image(em_img, uv.zw).xyz;
         }
 
         if (max(emissive.x, max(emissive.y, emissive.z)) > 0.0) {

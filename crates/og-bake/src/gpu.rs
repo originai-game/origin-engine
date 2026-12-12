@@ -50,8 +50,9 @@ struct TriGpu {
     n2_op: [f32; 4],
     albedo_pad: [f32; 4],
     emissive_pad: [f32; 4],
-    uv01: [f32; 4],
-    uv2_pad: [f32; 4],
+    uv0: [f32; 4],
+    uv1: [f32; 4],
+    uv2: [f32; 4],
 }
 
 #[repr(C)]
@@ -262,11 +263,18 @@ fn pack_scene(scene: &Scene, tracer: &Tracer<'_>) -> PackedScene {
         } else {
             (face, face, face)
         };
-        let (uv0, uv1, uv2) = if m.uvs.len() == m.positions.len() {
-            (m.uvs[a as usize], m.uvs[b as usize], m.uvs[c as usize])
-        } else {
-            (Vec2::ZERO, Vec2::ZERO, Vec2::ZERO)
-        };
+        let [uv0, uv1, uv2] = [a, b, c].map(|i| {
+            let uv = |uvs: &[Vec2]| {
+                if uvs.len() == m.positions.len() {
+                    uvs[i as usize]
+                } else {
+                    Vec2::ZERO
+                }
+            };
+            let base = uv(&m.uvs);
+            let emission = uv(m.emissive_uvs());
+            [base.x, base.y, emission.x, emission.y]
+        });
         let avg_tint = if m.colors.len() == m.positions.len() {
             (m.colors[a as usize] + m.colors[b as usize] + m.colors[c as usize]) / 3.0
         } else {
@@ -298,8 +306,9 @@ fn pack_scene(scene: &Scene, tracer: &Tracer<'_>) -> PackedScene {
             n2_op: [n2.x, n2.y, n2.z, avg_op],
             albedo_pad: [albedo.x, albedo.y, albedo.z, 0.0],
             emissive_pad: [mat.emissive.x, mat.emissive.y, mat.emissive.z, 0.0],
-            uv01: [uv0.x, uv0.y, uv1.x, uv1.y],
-            uv2_pad: [uv2.x, uv2.y, 0.0, 0.0],
+            uv0,
+            uv1,
+            uv2,
         });
     }
     if tris.is_empty() {

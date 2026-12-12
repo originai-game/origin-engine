@@ -65,10 +65,11 @@ impl EmissiveLightTable {
                 .emissive_map
                 .and_then(|img_i| scene.images.get(img_i))
                 .map_or(Vec3::ONE, |img| {
-                    let uv = if m.uvs.len() == m.positions.len() {
-                        (m.uvs[a as usize] + m.uvs[b as usize] + m.uvs[c as usize]) / 3.0
+                    let uvs = m.emissive_uvs();
+                    let uv = if uvs.len() == m.positions.len() {
+                        (uvs[a as usize] + uvs[b as usize] + uvs[c as usize]) / 3.0
                     } else {
-                        Vec2::splat(0.5)
+                        Vec2::ZERO
                     };
                     let s = img.sample(uv);
                     Vec3::new(s[0], s[1], s[2])

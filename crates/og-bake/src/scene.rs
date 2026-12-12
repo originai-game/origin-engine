@@ -90,6 +90,8 @@ pub struct Mesh {
     pub tangents: Vec<glam::Vec4>,
     /// The material's uvs (empty: none).
     pub uvs: Vec<Vec2>,
+    /// Independently transformed emission coordinates (empty: share `uvs`).
+    pub emissive_uvs: Vec<Vec2>,
     /// Linear vertex colours (empty: white).
     pub colors: Vec<Vec3>,
     /// Vertex colour alpha (empty: opaque).
@@ -99,6 +101,16 @@ pub struct Mesh {
     /// Whether the mesh receives a lightmap (a static entity's part); every
     /// mesh casts and bounces light.
     pub lightmapped: bool,
+}
+
+impl Mesh {
+    pub(crate) fn emissive_uvs(&self) -> &[Vec2] {
+        if self.emissive_uvs.len() == self.positions.len() {
+            &self.emissive_uvs
+        } else {
+            &self.uvs
+        }
+    }
 }
 
 /// Everything the bake lights and traces.

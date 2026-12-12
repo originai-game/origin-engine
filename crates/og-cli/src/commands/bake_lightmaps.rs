@@ -34,8 +34,10 @@ use og_cook::lightmap::{BakedModel, BakedPart, BakedVolume, LightmapFile};
 use og_cook::runtime::{Bundle, ComponentTable, SceneDesc};
 use og_core::reflect::source::schemars::{self, JsonSchema};
 use og_render_data::light::{DirectionalLight, LightDesc, LightKind, LightMobility};
+use og_render_data::{ColorSpace, MaterialHandle, MeshHandle, TextureHandle, UvTransform};
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
@@ -157,14 +159,33 @@ impl Action for BakeLightmapsAction {
 
 /// The scenes of a cooked bundle that have static models or irradiance
 /// regions.
-fn bakeable_scenes(bundle: &Bundle) -> Vec<(String, SceneDesc)> {
-    bundle
-        .manifest()
-        .outputs()
-        .filter(|o| o.ty == "og.Scene")
-        .filter_map(|o| Some((o.id.clone(), bundle.load_scene(&o.id).ok()?)))
-        .filter(|(_, s)| !statics(s).is_empty() || table(s, "IrradianceRegion").is_some())
-        .collect()
+fn bakeable_scenes(
+    bundle: &Bundle,
+    requested: Option<&str>,
+) -> Result<Vec<(String, SceneDesc)>, String> {
+    let mut scenes = Vec::new();
+    for output in bundle.manifest().outputs().filter(|o| o.ty == "og.Scene") {
+        let id = &output.id;
+        let scene = bundle.load_scene(id).map_err(|e| format!("{id}: {e}"))?;
+        if !statics(&scene).is_empty() || table(&scene, "IrradianceRegion").is_some() {
+            scenes.push((id.clone(), scene));
+        }
+    }
+    if let Some(id) = requested {
+        let Some(i) = scenes.iter().position(|(name, _)| name == id) else {
+            let ids = scenes
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(format!(
+                "cannot bake --scene {id}: choose a scene with a static model or an IrradianceRegion. Bakeable scenes: {}",
+                if ids.is_empty() { "(none)" } else { &ids }
+            ));
+        };
+        return Ok(vec![scenes.swap_remove(i)]);
+    }
+    Ok(scenes)
 }
 
 fn table<'a>(s: &'a SceneDesc, name: &str) -> Option<&'a ComponentTable> {
@@ -374,10 +395,7 @@ fn bake(o: &Options) -> Result<(), String> {
     let root = project.root.clone();
     crate::cook::cook(&root, o.threads, false)?;
     let bundle = Bundle::open(&root.join("cooked")).map_err(|e| e.to_string())?;
-    let scenes: Vec<_> = bakeable_scenes(&bundle)
-        .into_iter()
-        .filter(|(id, _)| o.scene.as_ref().is_none_or(|s| s == id))
-        .collect();
+    let scenes = bakeable_scenes(&bundle, o.scene.as_deref())?;
     if scenes.is_empty() {
         println!(
             "og bake lightmaps: no scene of {} has a static model or an IrradianceRegion",
@@ -403,6 +421,121 @@ fn bake(o: &Options) -> Result<(), String> {
 /// and per part its og-bake mesh and its vertex count.
 type StaticModel = (usize, String, u64, Vec<(usize, usize)>);
 
+fn add_part(
+    scene: &mut Scene,
+    render: &og_render::RenderScene,
+    images: &mut BTreeMap<u32, usize>,
+    (mesh, material, local): (MeshHandle, MaterialHandle, Mat4),
+    world: Mat4,
+    lightmapped: bool,
+) -> Result<(usize, usize), String> {
+    let data = render.mesh(mesh).ok_or("a model part without its mesh")?;
+    let sm = render
+        .standard_material(material)
+        .copied()
+        .unwrap_or_default();
+    let mut image = |slot| -> Result<Option<usize>, String> {
+        let Some(handle) = TextureHandle::from_slot(slot) else {
+            return Ok(None);
+        };
+        if let Some(&index) = images.get(&slot) {
+            return Ok(Some(index));
+        }
+        let texture = render
+            .texture(handle)
+            .ok_or_else(|| format!("missing RGBA texture in slot {slot}"))?;
+        let rgb: [f32; 256] = std::array::from_fn(|i| match texture.color_space {
+            ColorSpace::Srgb => og_core::color::srgb8_to_linear(i as u8),
+            ColorSpace::Linear => i as f32 / 255.0,
+        });
+        let index = scene.images.len();
+        scene.images.push(og_bake::Image {
+            width: texture.width,
+            height: texture.height,
+            texels: texture
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&[r, g, b, a]| {
+                    [
+                        rgb[r as usize],
+                        rgb[g as usize],
+                        rgb[b as usize],
+                        a as f32 / 255.0,
+                    ]
+                })
+                .collect(),
+        });
+        images.insert(slot, index);
+        Ok(Some(index))
+    };
+    let transforms = sm.uv_transforms();
+    let emission = transforms[UvTransform::EMISSIVE];
+    let uv = if sm.map == 0 {
+        emission
+    } else {
+        transforms[UvTransform::MAP]
+    };
+    let uvs = |transform: UvTransform| {
+        data.vertices
+            .iter()
+            .map(|v| Vec2::from(transform.apply(v.uv)))
+            .collect()
+    };
+    scene.materials.push(Material {
+        base_color: sm.color,
+        base_map: image(sm.map)?,
+        metallic: sm.metalness,
+        emissive: sm.emissive * sm.emissiveIntensity,
+        emissive_map: image(sm.emissiveMap)?,
+        double_sided: sm.side == 2,
+        alpha_cutoff: sm.alphaTest,
+    });
+    let m = world * local;
+    let normal = m.inverse().transpose();
+    scene.meshes.push(Mesh {
+        positions: data
+            .vertices
+            .iter()
+            .map(|v| m.transform_point3(Vec3::from(v.position)))
+            .collect(),
+        normals: data
+            .vertices
+            .iter()
+            .map(|v| {
+                normal
+                    .transform_vector3(Vec3::from(v.normal))
+                    .normalize_or(Vec3::Y)
+            })
+            .collect(),
+        uvs: uvs(uv),
+        emissive_uvs: if sm.emissiveMap != 0 && uv != emission {
+            uvs(emission)
+        } else {
+            Vec::new()
+        },
+        colors: data
+            .vertices
+            .iter()
+            .map(|v| Vec3::new(v.color[0], v.color[1], v.color[2]))
+            .collect(),
+        opacity: if sm.alphaTest > 0.0 {
+            data.vertices
+                .iter()
+                .map(|v| v.color[3] * sm.opacity)
+                .collect()
+        } else {
+            Vec::new()
+        },
+        indices: data.indices.clone(),
+        material: scene.materials.len() - 1,
+        lightmapped,
+        ..Default::default()
+    });
+    Ok((scene.meshes.len() - 1, data.vertices.len()))
+}
+
 fn bake_scene(
     o: &Options,
     root: &Path,
@@ -423,6 +556,8 @@ fn bake_scene(
     };
     // Per static entity: (entity, asset, per part: scene mesh index, vertex count).
     let mut baked_models: Vec<StaticModel> = Vec::new();
+    // Each model has its own render scene and slot numbering, shared by its instances.
+    let mut model_images = BTreeMap::new();
     for (e, ent) in s.entities.iter().enumerate() {
         let Some(asset) = &ent.instance else { continue };
         let (rscene, parts) = model_parts(bundle, asset)?;
@@ -431,49 +566,12 @@ fn bake_scene(
         );
         let lightmapped = statics.contains(&e);
         let mut entry = Vec::new();
-        for &(mesh, material, local) in &parts.parts {
-            let data = rscene.mesh(mesh).ok_or("a model part without its mesh")?;
-            let m = world[e] * local;
-            let mat = rscene.standard_material(material);
-            scene.materials.push(match mat {
-                Some(sm) => Material {
-                    base_color: sm.color,
-                    metallic: sm.metalness,
-                    emissive: sm.emissive * sm.emissiveIntensity,
-                    double_sided: sm.side == 2,
-                    alpha_cutoff: sm.alphaTest,
-                    ..Default::default()
-                },
-                None => Material::default(),
-            });
-            let normal = m.inverse().transpose();
-            scene.meshes.push(Mesh {
-                positions: data
-                    .vertices
-                    .iter()
-                    .map(|v| m.transform_point3(Vec3::from(v.position)))
-                    .collect(),
-                normals: data
-                    .vertices
-                    .iter()
-                    .map(|v| {
-                        normal
-                            .transform_vector3(Vec3::from(v.normal))
-                            .normalize_or(Vec3::Y)
-                    })
-                    .collect(),
-                uvs: data.vertices.iter().map(|v| Vec2::from(v.uv)).collect(),
-                colors: data
-                    .vertices
-                    .iter()
-                    .map(|v| Vec3::new(v.color[0], v.color[1], v.color[2]))
-                    .collect(),
-                indices: data.indices.clone(),
-                material: scene.materials.len() - 1,
-                lightmapped,
-                ..Default::default()
-            });
-            entry.push((scene.meshes.len() - 1, data.vertices.len()));
+        let images = model_images.entry(asset).or_default();
+        for &part in &parts.parts {
+            entry.push(
+                add_part(&mut scene, &rscene, images, part, world[e], lightmapped)
+                    .map_err(|err| format!("{asset}: {err}"))?,
+            );
         }
         if lightmapped {
             baked_models.push((e, asset.clone(), geometry, entry));
@@ -1158,4 +1256,127 @@ fn padded(page: &[[f32; 4]], w: u32, h: u32, width: u32, height: u32) -> Vec<[f3
         out[y * width as usize..y * width as usize + w as usize].copy_from_slice(row);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_bake::trace::Tracer;
+    use og_render_data::{MeshData, StandardMaterial, TextureData, Vertex};
+
+    fn triangle(render: &mut og_render::RenderScene) -> MeshHandle {
+        render.add_mesh(MeshData {
+            vertices: [[0.0, 0.0], [2.0, 0.0], [0.0, 2.0]]
+                .into_iter()
+                .map(|[x, y]| Vertex {
+                    position: [x, y, 0.0],
+                    normal: [0.0, 0.0, 1.0],
+                    uv: [x * 0.5, y],
+                    color: [1.0, 0.5, 1.0, 0.5],
+                    ..Default::default()
+                })
+                .collect(),
+            indices: vec![0, 1, 2],
+        })
+    }
+
+    #[test]
+    fn transformed_texels_drive_cpu_bounce_and_cutout_shadows() {
+        let mut render = og_render::RenderScene::new();
+        let mesh = triangle(&mut render);
+        let map = render.add_texture(TextureData {
+            width: 2,
+            height: 2,
+            rgba: vec![255, 255, 255, 127, 128, 255, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0],
+            color_space: ColorSpace::Srgb,
+            ..Default::default()
+        });
+        let emission = render.add_texture(TextureData {
+            width: 2,
+            height: 1,
+            rgba: vec![255, 0, 0, 255, 0, 0, 255, 255],
+            color_space: ColorSpace::Linear,
+            ..Default::default()
+        });
+        let material = render.add_standard_material(StandardMaterial {
+            color: Vec3::new(0.5, 1.0, 1.0),
+            map: map.slot(),
+            mapOffset: Vec2::new(0.5, 0.0),
+            mapRepeat: Vec2::new(2.0, 1.0),
+            emissive: Vec3::ONE,
+            emissiveMap: emission.slot(),
+            emissiveMapOffset: Vec2::new(0.125, 0.0),
+            opacity: 0.5,
+            alphaTest: 0.125,
+            ..Default::default()
+        });
+        let mut scene = Scene::default();
+        add_part(
+            &mut scene,
+            &render,
+            &mut BTreeMap::new(),
+            (mesh, material, Mat4::IDENTITY),
+            Mat4::IDENTITY,
+            true,
+        )
+        .unwrap();
+        let tracer = Tracer::new(&scene, 1);
+        // UV (.75,.25) just passes: 128/255 × vertex .5 × material .5.
+        let solid = Vec3::new(0.25, 0.25, 1.0);
+        let (_, hit) = tracer.hit(solid, Vec3::NEG_Z).unwrap();
+        assert!(
+            hit.albedo
+                .abs_diff_eq(Vec3::new(0.10793025, 0.5, 0.0), 1e-6)
+        );
+        // Emission samples u = .25 here, and 1/3 + 1/8 at the MIS centroid.
+        assert_eq!(hit.emissive, Vec3::X);
+        let light = tracer.emissive.sample(0.0, Vec2::ZERO).unwrap();
+        assert!(
+            light
+                .emissive
+                .abs_diff_eq(Vec3::new(7.0, 0.0, 5.0) / 12.0, 1e-6)
+        );
+        assert!(tracer.occluded(solid, Vec3::NEG_Z, 2.0));
+        // UV (1.25,.25) wraps to the adjacent 127/255 texel, just below cutoff.
+        let hole = Vec3::new(0.75, 0.25, 1.0);
+        assert!(tracer.hit(hole, Vec3::NEG_Z).is_none());
+        assert!(!tracer.occluded(hole, Vec3::NEG_Z, 2.0));
+    }
+
+    #[test]
+    fn emission_uses_its_own_uv_without_a_base_map_and_shares_linear_texels() {
+        let mut render = og_render::RenderScene::new();
+        let mesh = triangle(&mut render);
+        let map = render.add_texture(TextureData {
+            width: 2,
+            height: 1,
+            rgba: vec![0, 0, 0, 255, 128, 0, 0, 0],
+            color_space: ColorSpace::Linear,
+            ..Default::default()
+        });
+        let material = render.add_standard_material(StandardMaterial {
+            emissive: Vec3::ONE,
+            emissiveIntensity: 2.0,
+            emissiveMap: map.slot(),
+            emissiveMapOffset: Vec2::new(0.5, 0.0),
+            ..Default::default()
+        });
+        let mut scene = Scene::default();
+        let mut images = BTreeMap::new();
+        for offset in [Vec3::ZERO, Vec3::X * 3.0] {
+            add_part(
+                &mut scene,
+                &render,
+                &mut images,
+                (mesh, material, Mat4::IDENTITY),
+                Mat4::from_translation(offset),
+                true,
+            )
+            .unwrap();
+        }
+        assert_eq!(scene.images.len(), 1);
+        let tracer = Tracer::new(&scene, 1);
+        let (_, hit) = tracer.hit(Vec3::new(3.5, 0.25, 1.0), Vec3::NEG_Z).unwrap();
+        assert_eq!(hit.emissive, Vec3::new(256.0 / 255.0, 0.0, 0.0));
+    }
 }

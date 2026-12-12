@@ -221,26 +221,28 @@ impl<'a> Tracer<'a> {
         } else {
             face
         };
-        let uv = if m.uvs.len() == m.positions.len() {
-            m.uvs[a as usize] * w.x + m.uvs[b as usize] * w.y + m.uvs[c as usize] * w.z
-        } else {
-            Vec2::ZERO
-        };
         let tint = if m.colors.len() == m.positions.len() {
             lerp3(&m.colors)
         } else {
             Vec3::ONE
         };
-        let map = |i: Option<usize>| {
+        let map = |i: Option<usize>, uvs: &[Vec2]| {
             i.and_then(|i| self.scene.images.get(i))
                 .map_or(Vec3::ONE, |img| {
+                    let uv = if uvs.len() == m.positions.len() {
+                        uvs[a as usize] * w.x + uvs[b as usize] * w.y + uvs[c as usize] * w.z
+                    } else {
+                        Vec2::ZERO
+                    };
                     let s = img.sample(uv);
                     Vec3::new(s[0], s[1], s[2])
                 })
         };
-        let albedo =
-            mat.base_color * map(mat.base_map) * tint * (1.0 - mat.metallic.clamp(0.0, 1.0));
-        let emissive = mat.emissive * map(mat.emissive_map);
+        let albedo = mat.base_color
+            * map(mat.base_map, &m.uvs)
+            * tint
+            * (1.0 - mat.metallic.clamp(0.0, 1.0));
+        let emissive = mat.emissive * map(mat.emissive_map, m.emissive_uvs());
         let mut face_n = face;
         let back = face.dot(dir) > 0.0;
         let inside = back && !mat.double_sided;

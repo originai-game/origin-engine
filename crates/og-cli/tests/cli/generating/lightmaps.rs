@@ -20,7 +20,7 @@ fn lightmap_bakes_roundtrip_typed_sources_and_module_ownership() {
     write("modules/north/lib/empty.ts", "");
     write(
         "content/box.ts",
-        "import {file} from '@origingame/engine/author'; export default file.model({kind:'geometry',desc:{items:[{name:'box',input:{kind:'part',desc:{geometry:{kind:'boxGeometry',desc:{width:1,height:1,depth:1}}}}}]}});",
+        "import {file} from '@origingame/engine/author'; export default file.model({kind:'geometry',desc:{items:[{name:'box',input:{kind:'part',desc:{geometry:{kind:'boxGeometry',desc:{width:1,height:1,depth:1}}}}},{name:'post',input:{kind:'part',desc:{geometry:{kind:'cylinderGeometry',desc:{radiusTop:0.2,radiusBottom:0.3,height:2,radialSegments:64}}}}}]}});",
     );
     write(
         "content/room.ts",
@@ -33,6 +33,14 @@ fn lightmap_bakes_roundtrip_typed_sources_and_module_ownership() {
             .output()
             .unwrap()
     };
+    let missing = run(&["bake", "lightmaps", ".", "--scene", "base/rom"]);
+    assert!(!missing.status.success());
+    let diagnostic = text(&missing);
+    assert!(
+        diagnostic.contains("base/rom") && diagnostic.contains("base/room"),
+        "{diagnostic}"
+    );
+    assert!(!root.join("content/lightmaps/room.ts").exists());
     let bake = || {
         let out = run(&[
             "bake",
@@ -65,6 +73,19 @@ fn lightmap_bakes_roundtrip_typed_sources_and_module_ownership() {
     );
     assert!(lighting.file.models.iter().any(|m| m.entity.is_empty()));
     assert_eq!(lighting.file.volumes.len(), 1);
+    // A local run must use the baked vertex order, including the vertices
+    // shared with the post's coarser levels and the room's HLOD proxies.
+    let fast = run(&["cook", ".", "--fast"]);
+    assert!(fast.status.success(), "{}", text(&fast));
+    let preview = Bundle::open(&root.join("cooked")).unwrap();
+    for model in &lighting.file.models {
+        assert_eq!(
+            preview.model_geometry_hash(&model.asset).unwrap(),
+            model.hash,
+            "{}",
+            model.asset
+        );
+    }
     let expected_uv = lighting.file.models[0].parts[0].uv.clone();
     let source = std::fs::read_to_string(root.join("content/lightmaps/room.ts")).unwrap();
     let out = run(&["check", "."]);
