@@ -12,6 +12,7 @@ import {
   t,
   untrack,
   useContext,
+  useViewport,
   useWorld,
   type Accessor,
   type UiChild,
@@ -125,6 +126,9 @@ export function useMenuPage(): MenuPageCtx | null {
  */
 export function MenuPage(props: MenuPageProps): UiChild {
   const world = useWorld();
+  const viewport = useViewport();
+  const narrow = () => viewport().width < 900;
+  const compact = () => narrow() || viewport().height < 550;
   const internal = createSignal(untrack(() => props.section ?? props.defaultSection ?? props.sections?.[0]?.value ?? ""));
   const section = () => props.section ?? internal();
   const note = createSignal<{ label: string; text: string } | null>(null);
@@ -178,50 +182,52 @@ export function MenuPage(props: MenuPageProps): UiChild {
         exitSound={overlay() ? "close" : undefined}
         class={`${overlay() ? "absolute inset-0 p-safe bg-shade/80 backdrop-blur-md transition-opacity duration-150 ease-out starting:opacity-0 exit:opacity-0" : "size-full"} flex-col pointer-events-auto text-fg ${props.class ?? ""}`}
       >
-        <View class="flex-1 min-h-0 flex-col px-14 pt-10 pb-5">
+        <View class={`flex-1 min-h-0 flex-col ${compact() ? "px-4 py-3" : "px-14 pt-10 pb-5"}`}>
           <View class="flex-none flex-row items-end gap-x-6">
             <View class="flex-1 min-w-0 flex-col gap-y-2">
-              <Show when={props.kicker}>
+              <Show when={props.kicker && !compact()}>
                 <Text class="text-xs font-semibold tracking-[0.28em] uppercase text-accent-ink text-trim">{props.kicker}</Text>
               </Show>
-              <Text role="heading" level={1} class={`text-trim ${props.titleClass ?? "text-4xl font-semibold tracking-wide text-fg-strong"}`}>
+              <Text role="heading" level={1} class={`text-trim ${props.titleClass ?? `font-title font-semibold tracking-wide text-fg-strong ${compact() ? "text-xl" : "text-4xl"}`}`}>
                 {props.title}
               </Text>
             </View>
             <View class="flex-none flex-row items-center gap-x-5">{status}</View>
           </View>
-          <View class="flex-none h-px mt-5 bg-gradient-to-r rtl:bg-gradient-to-l from-tint/40 via-tint/12 to-tint/0" />
           <Show when={props.sections && props.sections.length > 0}>
             <Tabs
               label={props.title}
               variant="underline"
+              tabClass="selected:bg-transparent selected:text-accent-ink uppercase tracking-wider"
               bumpers
               value={section()}
               onValueChange={(value: string) => choose(value)}
-              class="flex-none self-start mt-2 -ms-2"
+              class="flex-none self-start mt-2 -ms-2 border-b-0"
             >
               <For each={props.sections} key={(s) => s.value}>
                 {(s) => (
-                  <Tab value={s().value} label={s().label} badge={s().badge} disabled={s().disabled} tabIndex={-1} class="px-4 py-2.5 text-base">
+                  <Tab value={s().value} label={s().label} badge={s().badge} disabled={s().disabled} tabIndex={-1} class={compact() ? "px-2 py-2 text-xs" : "px-4 py-2.5 text-base"}>
                     {s().label}
                   </Tab>
                 )}
               </For>
             </Tabs>
           </Show>
-          <View class="flex-1 min-h-0 flex-row gap-x-12 pt-5">
+          <View class={`flex-1 min-h-0 ${narrow() ? "flex-col gap-y-2" : "flex-row gap-x-12"} ${compact() ? "pt-2" : "pt-7"}`}>
             {provide(MenuPageContext, ctx, () => (
-              <Scroll autofocus={`rows:${section()}`} class={`flex-1 min-w-0 min-h-0 max-w-2xl ${props.bodyClass ?? ""}`} contentClass="flex-col gap-y-1 pe-3">
+              <Scroll autofocus={`rows:${section()}`} class={`flex-1 min-w-0 min-h-0 max-w-2xl ${props.bodyClass ?? ""}`} contentClass={`flex-col pe-3 ${compact() ? "" : "gap-y-1"}`}>
                 {rows()}
               </Scroll>
             ))}
-            <View class="flex-1 min-w-0 max-w-sm flex-col gap-y-3 pt-2">
+            <View class={`${narrow() ? "flex-none" : "flex-1 min-w-0 max-w-sm pt-2"} flex-col gap-y-3`}>
               <Show
                 when={hasAside}
                 fallback={
                   <Show when={note()}>
-                    <View class="flex-col gap-y-2.5 ps-6 border-s border-tint/15">
-                      <Text class="text-sm font-semibold tracking-wide uppercase text-fg-strong">{note()?.label}</Text>
+                    <View class="flex-col gap-y-2.5">
+                      <Show when={!narrow()}>
+                        <Text class="text-sm font-semibold tracking-widest uppercase text-accent-ink">{note()?.label}</Text>
+                      </Show>
                       <Text live="polite" class="text-sm leading-relaxed text-fg-muted">{note()?.text}</Text>
                     </View>
                   </Show>
@@ -231,7 +237,6 @@ export function MenuPage(props: MenuPageProps): UiChild {
               </Show>
             </View>
           </View>
-          <View class="flex-none h-px mt-4 bg-gradient-to-r rtl:bg-gradient-to-l from-tint/25 via-tint/8 to-tint/0" />
           <View class="flex-none flex-row items-center justify-end gap-x-5 pt-3 min-h-9">
             <Show when={props.hints && props.hints.length > 0}>
               <KeyHints hints={props.hints!} labelClass="font-medium text-fg-muted" />
@@ -291,6 +296,16 @@ export function MenuGroup(props: MenuGroupProps): UiChild {
   );
 }
 
+/** Shared focus treatment for settings and bindings, behind the row's content. */
+export function RowFocus(): UiChild {
+  return (
+    <>
+      <View class="absolute inset-0 bg-gradient-to-r rtl:bg-gradient-to-l from-accent/20 to-transparent opacity-0 group-hover/row:opacity-50 group-focus-within/row:opacity-100 pointer-events-none transition duration-100" />
+      <View class="absolute start-1 size-2 rotate-45 bg-accent opacity-0 group-focus-within/row:opacity-100 pointer-events-none" />
+    </>
+  );
+}
+
 /** Props accepted by `SettingRow`. */
 export interface SettingRowProps {
   /** What the row sets, in the player's language (`t("settings.music")`). */
@@ -326,6 +341,7 @@ export interface SettingRowProps {
  */
 export function SettingRow(props: SettingRowProps): UiChild {
   const page = useMenuPage();
+  const viewport = useViewport();
   const tell = () => page?.describe(props.label, props.description);
   return (
     <View
@@ -336,9 +352,9 @@ export function SettingRow(props: SettingRowProps): UiChild {
       focusCursor
       onFocus={tell}
       onPointerEnter={tell}
-      class={`group/row relative flex-none flex-row items-center gap-x-6 min-h-12 ps-5 pe-2 py-1 rounded-control hover:bg-tint/5 focus-within:bg-tint/10 transition duration-100 ${props.class ?? ""}`}
+      class={`group/row relative flex-none flex-row items-center gap-x-3 ps-5 pe-2 ${viewport().height < 550 ? "min-h-10" : "min-h-12 py-1"} ${props.class ?? ""}`}
     >
-      <View class="absolute start-0 inset-y-2.5 w-0.5 rounded-full bg-accent/90 opacity-0 group-focus-within/row:opacity-100 pointer-events-none transition duration-100" />
+      <RowFocus />
       <View class="flex-1 min-w-0 flex-col gap-y-1">
         <Text class={`text-trim text-fg-soft group-focus-within/row:text-fg-strong ${props.labelClass ?? "text-base font-medium tracking-wide"}`}>{props.label}</Text>
         <Show when={page === null && props.description}>

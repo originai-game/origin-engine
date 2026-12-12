@@ -125,24 +125,26 @@ export function Switch(props: SwitchProps): UiChild {
     >
       {renderChildren()}
       <View class="flex-row items-center gap-2 shrink-0">
-        <Show when={showWord()}>
-          <Text class="text-xs font-medium text-fg-subtle text-trim" hidden>
+        <Show when={rowed || showWord()}>
+          <Text class={rowed ? `text-sm uppercase tracking-wider text-trim ${isChecked() ? "text-accent-ink" : "text-fg-muted"}` : "text-xs font-medium text-fg-subtle text-trim"} hidden>
             {word()}
           </Text>
         </Show>
-        <View
-          checked={isChecked()}
-          disabled={disabled()}
-          hidden
-          class={`relative flex-row items-center w-11 h-6 p-0.5 rounded-full bg-shade/60 border border-tint/15 shadow-sunk checked:bg-accent/85 checked:border-tint/60 transition duration-150 shrink-0 ${props.trackClass ?? ""}`}
-        >
+        <Show when={!rowed} fallback={<View class={`size-2.5 rotate-45 border ${isChecked() ? "border-accent bg-accent" : "border-fg-muted"}`} />}>
           <View
             checked={isChecked()}
             disabled={disabled()}
-            class={`size-5 rounded-full bg-fg checked:bg-accent-fg surface-rim shadow-raise transition-layout duration-150 ease-out checked:order-last ${props.thumbClass ?? ""}`}
-          />
-          <View checked={isChecked()} class="flex-1" />
-        </View>
+            hidden
+            class={`relative flex-row items-center w-11 h-6 p-0.5 rounded-full bg-shade/60 border border-tint/15 shadow-sunk checked:bg-accent/85 checked:border-tint/60 transition duration-150 shrink-0 ${props.trackClass ?? ""}`}
+          >
+            <View
+              checked={isChecked()}
+              disabled={disabled()}
+              class={`size-5 rounded-full bg-fg checked:bg-accent-fg surface-rim shadow-raise transition-layout duration-150 ease-out checked:order-last ${props.thumbClass ?? ""}`}
+            />
+            <View checked={isChecked()} class="flex-1" />
+          </View>
+        </Show>
       </View>
     </View>
   );

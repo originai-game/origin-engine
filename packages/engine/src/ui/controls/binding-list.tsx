@@ -1,7 +1,7 @@
 import { For, Show, Text, View, createSignal, t, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { KeybindCapture } from "./keybind-capture";
-import { useMenuPage } from "./menu-page";
+import { RowFocus, useMenuPage } from "./menu-page";
 import "./binding-list.en.strings.ts";
 
 /** One row of a `BindingList`: an input action and the control it is bound to. */
@@ -67,8 +67,7 @@ export function BindingList(props: BindingListProps): UiChild {
     const c = clash();
     return c !== null && c.action === entry.action && c.was === entry.control ? c : null;
   };
-  const row = "group/row relative flex-none flex-row items-center gap-x-6 min-h-12 ps-5 pe-2 py-1 rounded-control hover:bg-tint/5 focus-within:bg-tint/10 transition duration-100";
-  const bar = "absolute start-0 inset-y-2.5 w-0.5 rounded-full bg-accent/90 opacity-0 group-focus-within/row:opacity-100 pointer-events-none transition duration-100";
+  const row = "group/row relative flex-none flex-row items-center gap-x-3 min-h-12 ps-5 pe-2 py-1";
 
   return (
     <View role="list" agentId={props.id} class={`flex-col gap-y-1 ${props.class ?? ""}`}>
@@ -78,7 +77,7 @@ export function BindingList(props: BindingListProps): UiChild {
           return (
             <View role="listitem" class="flex-none flex-col">
               <View class={`${row} ${b().locked ? "opacity-60" : ""}`} focusCursor onFocus={tell} onPointerEnter={tell}>
-                <View class={bar} />
+                <RowFocus />
                 <Text class="flex-1 min-w-0 text-base font-medium tracking-wide text-trim text-fg-soft group-focus-within/row:text-fg-strong">{b().label}</Text>
                 <Show
                   when={!b().locked}
@@ -121,7 +120,7 @@ export function BindingList(props: BindingListProps): UiChild {
           }}
           class={`${row} mt-2`}
         >
-          <View class={bar} />
+          <RowFocus />
           <Text class="flex-1 min-w-0 text-sm font-medium tracking-wide text-trim text-fg-muted group-focus-within/row:text-fg-strong">
             {props.resetLabel ?? t("control.bindings.reset")}
           </Text>

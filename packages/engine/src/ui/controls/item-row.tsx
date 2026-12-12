@@ -80,7 +80,7 @@ export interface ItemRowProps extends HostProps {
   autofocus?: boolean | undefined;
   /** Additional Tailwind utility classes applied to the row. */
   class?: string | undefined;
-  /** Additional Tailwind classes for the picture's socket (`size-10 rounded-control`). */
+  /** Additional Tailwind classes for the picture's socket (`size-10`). */
   socketClass?: string | undefined;
   /** Fired when activated by pointer click, Enter, Space, or confirm action. */
   onPress?: ((e: UiEvent) => void) | undefined;
@@ -120,10 +120,12 @@ export function ItemRow(props: ItemRowProps): UiChild {
         props.onPointerEnter?.(e);
       }}
       onPress={props.disabled ? undefined : props.onPress}
-      class={`group/item relative flex-none flex-row items-center gap-x-4 min-h-14 ps-5 pe-4 py-1.5 rounded-control hover:bg-tint/5 focus:bg-tint/10 active:bg-tint/15 disabled:opacity-40 transition duration-100 ${props.class ?? ""}`}
+      focusCursor
+      class={`group/item relative flex-none flex-row items-center gap-x-2 min-h-12 ps-4 pe-2 py-1 disabled:opacity-40 ${props.class ?? ""}`}
     >
-      <View class="absolute start-0 inset-y-2.5 w-0.5 rounded-full bg-accent/90 opacity-0 group-focus/item:opacity-100 pointer-events-none transition duration-100" />
-      <View class={`relative flex-none flex items-center justify-center size-10 rounded-control bg-shade/55 border border-tint/15 shadow-sunk ${props.unaffordable ? "opacity-50" : ""} ${props.socketClass ?? ""}`}>
+      <View class="absolute inset-0 bg-gradient-to-r rtl:bg-gradient-to-l from-accent/20 to-transparent opacity-0 group-hover/item:opacity-50 group-focus/item:opacity-100 pointer-events-none transition duration-100" />
+      <View class="absolute start-1 size-2 rotate-45 bg-accent opacity-0 group-focus/item:opacity-100 pointer-events-none" />
+      <View class={`relative flex-none flex items-center justify-center size-10 ${props.unaffordable ? "opacity-50" : ""} ${props.socketClass ?? ""}`}>
         <Show when={props.image !== undefined} fallback={<Show when={props.icon}><Icon name={props.icon!} class="size-5 text-fg-soft" /></Show>}>
           <Image src={props.image} class="size-8 object-contain" />
         </Show>

@@ -188,12 +188,12 @@ export function Slider(props: SliderProps): UiChild {
     >
       <View
         disabled={disabled() || undefined}
-        class={`relative rounded-full bg-shade/60 border border-tint/10 shadow-sunk ${
-          vertical() ? "h-full w-2" : "w-full h-2"
+        class={`relative bg-tint/25 ${
+          vertical() ? "h-full w-1" : "w-full h-1"
         } ${props.trackClass ?? ""}`}
       >
         <View
-          class={`absolute rounded-full bg-accent surface-rim ${
+          class={`absolute bg-accent ${
             vertical() ? "inset-x-0" : "inset-y-0"
           } ${props.fillClass ?? ""}`}
           style={rangeStyle()}
@@ -226,10 +226,10 @@ export function Slider(props: SliderProps): UiChild {
         </Show>
         <View
           disabled={disabled() || undefined}
-          class={`absolute size-4 rounded-full bg-accent border border-tint/70 surface-rim shadow-raise group-hover/slider:scale-110 group-focus-visible/slider:scale-110 transition duration-100 ${
+          class={`absolute bg-fg-strong group-hover/slider:scale-110 group-focus-visible/slider:scale-110 transition duration-100 ${
             vertical()
-              ? "left-1/2 -translate-x-1/2 translate-y-1/2"
-              : "top-1/2 -translate-y-1/2 -translate-x-1/2 rtl:translate-x-1/2"
+              ? "w-4 h-1 left-1/2 -translate-x-1/2 translate-y-1/2"
+              : "w-1 h-4 top-1/2 -translate-y-1/2 -translate-x-1/2 rtl:translate-x-1/2"
           } ${props.thumbClass ?? ""}`}
           style={thumbStyle()}
         >

@@ -120,8 +120,8 @@ function FieldShell(props: ShellProps): UiChild {
   const hasError = () => (props.error ?? "") !== "";
   const invalid = () => props.invalid === true || hasError();
   const hasDescription = () => (props.description ?? "") !== "";
-  // In a SettingRow the row draws the name and the page the description: the field is its box, and an error under it.
   const rowed = inSettingRow();
+  const surface = rowed ? "rounded-none bg-transparent border-0 border-b border-tint/25 focus-within:border-accent focus-visible:border-accent aria-invalid:border-danger px-3 py-2 text-fg disabled:opacity-40" : INPUT_SURFACE;
   const showFooter = () => hasError() || (!rowed && (hasDescription() || Boolean(props.maxLength)));
   const showReveal = () => !props.multiline && props.type === "password" && props.revealPassword !== false;
   const hasAffordances = () =>
@@ -218,14 +218,14 @@ function FieldShell(props: ShellProps): UiChild {
             required={required()}
             onChange={handleInputChange}
             onKey={props.multiline ? undefined : handleInputKey}
-            class={`w-full ${props.multiline ? "min-h-24" : "min-h-10"} ${INPUT_SURFACE} ${props.inputClass ?? ""}`}
+            class={`w-full ${props.multiline ? "min-h-24" : "min-h-10"} ${surface} ${props.inputClass ?? ""}`}
           />
         }
       >
         <View
           invalid={invalid() || undefined}
           disabled={disabled() || undefined}
-          class={`flex-row items-center gap-2 w-full min-h-10 ${INPUT_SURFACE} ${props.inputClass ?? ""}`}
+          class={`flex-row items-center gap-2 w-full min-h-10 ${surface} ${props.inputClass ?? ""}`}
         >
           <Show when={props.leadingIcon}>
             <Icon name={props.leadingIcon!} class="size-4 text-fg-subtle shrink-0" />

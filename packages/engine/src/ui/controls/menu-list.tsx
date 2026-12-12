@@ -1,5 +1,4 @@
 import {
-  Icon,
   Show,
   Text,
   View,
@@ -119,17 +118,18 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
         props.onPointerMove?.(e);
       }}
       onPress={props.disabled ? undefined : props.onPress}
-      class={`group/entry relative flex-row items-center gap-3 min-h-11 px-4 py-2 rounded-control font-medium text-fg-soft hover:text-fg-strong data-current:text-fg-strong disabled:opacity-35 transition duration-100 ${ctx?.itemClass() ?? ""} ${props.class ?? ""}`}
+      focusCursor={ctx !== null}
+      class={`group/entry relative flex-row items-center min-h-11 ps-7 pe-2 py-2 font-medium text-shadow-soft ${props.minor ? "text-fg-muted" : "text-fg"} hover:text-fg-strong data-current:text-accent-ink disabled:opacity-35 transition duration-100 ${ctx?.itemClass() ?? ""} ${props.class ?? ""}`}
     >
       <Show when={isLit()}>
         <View
-          class={`absolute inset-0 rounded-control pointer-events-none glide-menu transition-layout duration-150 ease-out surface-rim ${
-            props.danger ? "bg-danger-strong/20 border border-danger/35" : "bg-tint/10 border border-tint/20"
+          class={`absolute start-0 size-2.5 rotate-45 pointer-events-none glide-menu transition-layout duration-150 ease-out ${
+            props.danger ? "bg-danger" : "bg-accent"
           }`}
         />
         <View
-          class={`absolute start-0 inset-y-2 w-0.5 rounded-full pointer-events-none glide-menu-bar transition-layout duration-150 ease-out ${
-            props.danger ? "bg-danger" : "bg-accent/90"
+          class={`absolute start-7 bottom-0 end-0 h-px bg-gradient-to-r rtl:bg-gradient-to-l to-transparent pointer-events-none glide-menu-bar transition-layout duration-150 ease-out ${
+            props.danger ? "from-danger" : "from-accent"
           }`}
         />
       </Show>
@@ -141,12 +141,6 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
           <Text class="text-xs text-fg-subtle truncate">{props.line}</Text>
         </Show>
       </View>
-      <Show when={!props.minor}>
-        <Icon
-          class="relative size-4 text-fg-subtle group-data-current/entry:text-fg-strong transition duration-100"
-          name="chevronRight"
-        />
-      </Show>
     </View>
   );
 }
