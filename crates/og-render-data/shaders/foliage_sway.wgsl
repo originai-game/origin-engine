@@ -92,11 +92,9 @@ fn foliage_turn(axis: vec3f, angle: f32) -> mat3x3f {
                  vec3f(s.y, -s.x, c) + t * axis.z);
 }
 
-// A tree's lot (0..1) for its trunk's phase, from where its root stands in
-// the world to the centimetre, so rebasing the render origin never moves
-// it.
-fn sway_root_seed(world_root: vec3f) -> f32 {
-  let q = vec3<i32>(floor(world_root * 100.0 + 0.5));
+// A stable phase seed from a world root or model-space pivot, to the centimetre.
+fn sway_seed(point: vec3f) -> f32 {
+  let q = vec3<i32>(floor(point * 100.0 + 0.5));
   return hash_unit((bitcast<u32>(q.x) * 73856093u) ^ (bitcast<u32>(q.y) * 19349663u) ^ (bitcast<u32>(q.z) * 83492791u) ^ 0x5a7f1e3u);
 }
 
@@ -114,7 +112,7 @@ fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageW
   let lean = length(lean_xz);
   if (lean <= 1e-6 || wind.gust_top.y <= 0.0) { return FOLIAGE_REST; }
   let time = wind.field.time.x;
-  let seed = sway_root_seed(model[3].xyz + wind.origin.xyz);
+  let seed = sway_seed(model[3].xyz + wind.origin.xyz);
   // A woody stem resists the load more than its twigs. Use the source
   // height so a distance fade shrinking the copy cannot change its pose.
   let compliance = mix(1.0, 0.16, smoothstep(0.5, 5.0, wind.gust_top.y));
@@ -142,8 +140,11 @@ fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageW
   let branch_world = (model * vec4f(f0.xyz, 1.0)).xyz;
   // Project on the travelling wave, not the instantaneous local bend.
   // Otherwise turbulence rotates the wave about the world origin.
-  let branch_phase = wind.origin.w * dot(branch_world.xz + wind.origin.xz, wind.field.dir.xy);
-  let travel = (sin(branch_phase - wind.gust_top.z) + 0.5 * sin(2.3 * branch_phase + 1.7 - wind.gust_top.w)) / 1.5;
+  let wave = wind.origin.w * dot(branch_world.xz + wind.origin.xz, wind.field.dir.xy);
+  let travel = (sin(wave - wind.gust_top.z) + 0.5 * sin(2.3 * wave + 1.7 - wind.gust_top.w)) / 1.5;
+  // Vertically stacked pivots share the passing gust, not their natural
+  // oscillation. Turning the wind must not reset the branch or leaf phase.
+  let branch_phase = 2.0 * PI * (seed + sway_seed(f0.xyz));
   let leaf_phase = dot(f1.xyz, vec3f(1.7, 2.3, 1.1)) + branch_phase;
   let leaf_axis = normalize(direction + vec3f(0.0, 0.6, 0.0));
   let leaf = foliage_turn(leaf_axis, sway_leaf(lean, f1.w, leaf_phase, time));
