@@ -41,8 +41,8 @@ export const Race = defineResource("Race", {
   gates: u32(),
 });
 
-/** A car in the race: its lap (from 1), the gate it must pass next, and whether it has finished. */
-export const Racer = defineComponent("Racer", { lap: u32(1), next: u32(1), done: bool(false) });
+/** A car's lap (from 1), next gate and finish time in race seconds (zero until it finishes). */
+export const Racer = defineComponent("Racer", { lap: u32(1), next: u32(1), total: f32() });
 
 /** A request from the title, the results or a command: `start` a race, race `again`. */
 export const RaceRequest = defineEvent("RaceRequest", { action: str(8), car: str(16), laps: u32() });
@@ -55,7 +55,7 @@ export const LapCompleted = defineEvent("LapCompleted", { lap: u32(), seconds: f
 /** The player passed a gate in order (0 the line). */
 export const GatePassed = defineEvent("GatePassed", { gate: u32(), lap: u32() });
 /** The player crossed the line after the last lap. */
-export const RaceFinished = defineEvent("RaceFinished", { place: u32(), total: f32(), bestLap: f32() });
+export const RaceFinished = defineEvent("RaceFinished", { place: u32(), total: f32(), rivalTotal: f32(), bestLap: f32() });
 
 /** Put both cars on the grid, held, and count down again. */
 function stage(world: World, race: Value<typeof Race>): void {
@@ -66,7 +66,7 @@ function stage(world: World, race: Value<typeof Race>): void {
     const position = { x: at.position.x + at.left.x * side, y: at.position.y + 0.6, z: at.position.z + at.left.z * side };
     must(world.set(car, og.Transform, { position, quaternion: at.quaternion }));
     must(world.set(car, og.Velocity, { linear: { x: 0, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } }));
-    if (world.has(car, Racer)) must(world.set(car, Racer, { lap: 1, next: 1, done: false }));
+    if (world.has(car, Racer)) must(world.set(car, Racer, { lap: 1, next: 1, total: 0 }));
     else must(world.insert(car, Racer, {}));
     if (!world.has(car, Held)) must(world.insert(car, Held, {}));
   }
@@ -90,6 +90,7 @@ function stage(world: World, race: Value<typeof Race>): void {
 /** How far round a car is: gates passed, then nearness to the next one. */
 function standing(world: World, car: Entity): number {
   const r = must(world.get(car, Racer));
+  if (r.total > 0) return r.lap * GATES;
   const passed = (r.lap - 1) * GATES + ((r.next - 1 + GATES) % GATES);
   const gate = must(world.get(named(world, `gate-${r.next}`), og.Transform)).position;
   const at = must(world.get(car, og.Transform)).position;
@@ -112,7 +113,8 @@ export const RaceDirector = defineSystem(
     if (race.phase === Phase.Grid) {
       const group = must(og.stream.status(world, RACE_GROUP));
       og.assert.always(group.state !== "failed", "the race's stream group loads", { reason: group.reason });
-      if (group.state === "resident" || group.state === "failed") {
+      if (group.state === "failed") throw new Error(`Circuit streaming failed: ${group.reason}`);
+      if (group.state === "resident") {
         must(og.loading.done(world));
         // The barrier's model is in the group: the hazards are laid once it is resident, never hidden.
         if (world.find("barrier") === null) layHazards(world, named(world, "course"), named(world, "hills"));
@@ -174,7 +176,7 @@ export const Laps = defineSystem(
       if (!world.has(entered.sensor, Gate) || !world.has(entered.other, Racer)) continue;
       const gate = must(world.get(entered.sensor, Gate)).index;
       const racer = must(world.get(entered.other, Racer));
-      if (racer.done || gate !== racer.next) continue;
+      if (racer.total > 0 || gate !== racer.next) continue;
       const mine = entered.other === player;
       const split = race.clock - race.lapStart;
       og.assert.each(gate, mine, "the player passes every gate");
@@ -201,18 +203,22 @@ export const Laps = defineSystem(
           og.assert.reachable("the player completes a lap", { seconds: split });
         }
         const done = racer.lap >= race.laps;
-        must(world.set(entered.other, Racer, { lap: done ? racer.lap : racer.lap + 1, next: 1, done }));
+        must(world.set(entered.other, Racer, { lap: done ? racer.lap : racer.lap + 1, next: 1, total: done ? race.clock : 0 }));
         if (done && mine) {
           const rival = must(world.get(named(world, "rival"), Racer));
-          race.place = rival.done ? 2 : 1;
+          race.place = rival.total > 0 ? 2 : 1;
           race.total = race.clock;
           race.phase = Phase.Finished;
-          must(world.emit(RaceFinished, { place: race.place, total: race.total, bestLap: race.bestLap }));
-          og.assert.reachable("the player finishes the race", { place: race.place });
         }
       } else {
         must(world.set(entered.other, Racer, { next: (gate + 1) % GATES }));
       }
+    }
+    // Keep the crossing order, but include a rival crossing later in this same tick.
+    if (race.phase === Phase.Finished) {
+      const rivalTotal = must(world.get(named(world, "rival"), Racer)).total;
+      must(world.emit(RaceFinished, { place: race.place, total: race.total, rivalTotal, bestLap: race.bestLap }));
+      og.assert.reachable("the player finishes the race", { place: race.place });
     }
   },
 );
@@ -250,4 +256,3 @@ export function raceFacts(world: World) {
     raceGroupWanted: group.ok && group.value.wanted ? 1 : 0,
   };
 }
-

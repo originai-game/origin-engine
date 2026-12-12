@@ -13,11 +13,6 @@ const ALWAYS = ["entity:car:og.Transform.position.y>-1", "state:kmh<250"];
 /** Two whole laps and a relaunch: longer than a playtest's default ten minutes on a shared GPU. */
 const LONG = 1_800_000;
 
-/** A one-lap race on the autopilot, ending on the results. */
-function race(car: string, checks: readonly string[]): string {
-  return ["0:race:" + car + ":1", "0:show:playing", "1:autopilot", "26.0:expect:state:phase==4", ...checks, "29.1:quit"].join(";");
-}
-
 describe("records", () => {
   test("the best lap reaches the leaderboard and the save, and is the title's record after a relaunch", async () => {
     const run = await runPlaytest({
@@ -28,7 +23,20 @@ describe("records", () => {
       require: ["the leaderboard takes the best lap", "the records come back from the save"],
       store: "keep",
       platform: { player: { name: "Test Driver" } },
-      commands: race("coupe", ["29.0:expect:state:rank==1", "29.0:expect:state:recordCar==coupe", "29.0:expect:state:recordLap>15"]),
+      commands: [
+        "0:race:coupe:1",
+        "0:show:playing",
+        "1:autopilot",
+        // A slower rival is still on the course when the player's record is posted.
+        "2:set:rival.Pilot.cruise=10",
+        "26.0:expect:state:phase==4",
+        "29.0:expect:entity:rival:Racer.total==0",
+        "29.0:expect:state:rank==1",
+        "29.0:expect:state:recordCar==coupe",
+        "29.0:expect:state:recordLap>15",
+        "29.0:dump_ui:results.json",
+        "29.1:quit",
+      ].join(";"),
       then: [
         {
           // Relaunched: the title shows the record before any race.
@@ -37,6 +45,9 @@ describe("records", () => {
       ],
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
+    const results = run.json<UiDump>("results.json").elements.map((e) => e.text);
+    expect(results).toContain("You win");
+    expect(results).toContain("DNF");
     expect(run.then.length).toBe(1);
     // The record's line on the relaunched title, laid out on the screen.
     const record = run.then[0]!.json<UiDump>("title.json").elements.find((e) => e.text?.startsWith("Best lap 0:") && e.text.endsWith("in the Coupe"));

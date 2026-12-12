@@ -18,6 +18,7 @@ export default file.strings({
     "menu.settings": "Settings",
     "results.you": "You",
     "results.rival": "Rival",
+    "results.dnf": "DNF",
     "menu.best": "Best lap {time} in the {car}",
     "menu.noBest": "No lap set yet",
     "cars.roadster": "Roadster",

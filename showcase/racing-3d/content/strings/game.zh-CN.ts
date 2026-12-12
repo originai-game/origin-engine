@@ -18,6 +18,7 @@ export default file.strings({
     "menu.settings": "设置",
     "results.you": "你",
     "results.rival": "对手",
+    "results.dnf": "未完赛",
     "menu.best": "最佳单圈 {time}（{car}）",
     "menu.noBest": "尚无单圈成绩",
     "cars.roadster": "敞篷跑车",

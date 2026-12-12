@@ -109,6 +109,7 @@ export function float(world: World, car: Entity): void {
 export const Hazard = defineSystem(
   "Hazard",
   {
+    // sensorContents reads the ford's contacts even without an event loop.
     reads: [og.Fractured, og.CollisionStarted, og.Splash, og.Contact],
     writes: [Hazards],
     access: { read: [og.Joint, og.Transform, og.Terrain, og.Vehicle], write: [Cone] },

@@ -7,7 +7,7 @@ import { runPlaytest } from "@origingame/engine/playtest";
 import { budget } from "./budget.ts";
 
 interface UiDump {
-  elements: { text?: string }[];
+  elements: { text?: string; y: number }[];
 }
 interface Drawn {
   entities: { id: string; reason: string }[];
@@ -57,6 +57,7 @@ describe("a race", () => {
         "26.0:expect:state:phase==4",
         "26.0:expect:state:lastLap>15",
         "26.0:expect:state:lastLap<30",
+        "26.0:expect:entity:rival:Racer.total>0",
         "26.0:expect:state:wading>0",
         "29.0:expect:state:screen==results",
         "29.0:expect:state:slow==0",
@@ -69,8 +70,13 @@ describe("a race", () => {
     const grid = run.json<UiDump>("grid.json").elements.map((e) => e.text ?? "");
     expect(grid, "the HUD's place and lap").toContain("P1");
     expect(grid).toContain("Lap 1/1");
-    const results = run.json<UiDump>("results.json").elements.map((e) => e.text ?? "");
-    expect(results.some((t) => t === "You win" || t === "Second place"), results.join(" | ")).toBe(true);
+    const elements = run.json<UiDump>("results.json").elements;
+    const results = elements.map((e) => e.text ?? "");
+    expect(results).toContain("Second place");
+    const times = elements.filter((e) => /^0:\d\d\.\d\d$/.test(e.text ?? "")).sort((a, b) => a.y - b.y);
+    expect(times).toHaveLength(2);
+    expect(times[0]!.text! < times[1]!.text!, "the rival finished first").toBe(true);
+    expect(results).toContain(`Race ${times[1]!.text}`);
     expect(results.some((t) => t.startsWith("Best lap 0:")), results.join(" | ")).toBe(true);
     run.frame(["racing.png", "results.png"], () => {
       // On the road (gravel under the car), the chase shot draws the car and the hills the road is painted on.

@@ -57,6 +57,7 @@ const stores = (world: World) => ({
   rank: menu(world).writable("rank", 0),
   place: menu(world).writable("place", 0),
   total: menu(world).writable("total", 0),
+  rivalTotal: menu(world).writable("rivalTotal", 0),
   raceBest: menu(world).writable("raceBest", 0),
   locale: menu(world).writable("locale", "en"),
   keys: menu(world).writable<Record<string, string>>("keys", {}),
@@ -121,6 +122,7 @@ export const MenuActions = defineSystem(
     for (const done of world.events(RaceFinished)) {
       s.place.set(done.place);
       s.total.set(done.total);
+      s.rivalTotal.set(done.rivalTotal);
       s.raceBest.set(done.bestLap);
       screens.go(world, "results");
     }
@@ -257,13 +259,14 @@ function Results(props: { world: World; stores: MenuStores }) {
   const { world, stores: s } = props;
   const place = useStore(s.place);
   const total = useStore(s.total);
+  const rivalTotal = useStore(s.rivalTotal);
   const raceBest = useStore(s.raceBest);
   const rank = useStore(s.rank);
   const ask = (action: string) => og.input.intent(world, UiAction, { action, value: "" });
-  // The order over the line: the driver's time is the race's; the rival's is not kept.
+  const result = () => place() === 1 ? t("results.won") : t("results.second");
   const order = () => {
     const you = { place: place(), name: t("results.you"), value: lapTime(total()), self: true };
-    const rival = { place: place() === 1 ? 2 : 1, name: t("results.rival"), value: "" };
+    const rival = { place: place() === 1 ? 2 : 1, name: t("results.rival"), value: rivalTotal() > 0 ? lapTime(rivalTotal()) : t("results.dnf") };
     return place() === 1 ? [you, rival] : [rival, you];
   };
   return (
@@ -271,16 +274,16 @@ function Results(props: { world: World; stores: MenuStores }) {
       <View class="flex-col items-start gap-y-5 ps-8 pb-8">
         <View class="flex-col items-start gap-y-3">
           <Text class={kicker}>{t("results.total", { time: lapTime(total()) })}</Text>
-          <Text role="heading" level={1} class={`${heading} text-5xl leading-none`}>{place() === 1 ? t("results.won") : t("results.second")}</Text>
+          <Text role="heading" level={1} class={`${heading} text-5xl leading-none`}>{result()}</Text>
         </View>
-        <Standings rows={order()} label={t("results.won")} />
+        <Standings rows={order()} label={result()} />
         <View class="flex-row items-baseline gap-x-6 ps-4">
           <Text class="font-mono text-base text-fg">{t("results.bestLap", { time: lapTime(raceBest()) })}</Text>
           <Show when={rank() > 0}>
             <Text class="text-sm font-semibold text-accent-ink">{t("results.rank", { rank: rank() })}</Text>
           </Show>
         </View>
-        <MenuList wrap label={t("results.won")}>
+        <MenuList wrap label={result()}>
           <MenuEntry id="again" label={t("results.again")} size="md" autofocus onPress={() => ask("again")} />
           <MenuEntry id="title" label={t("results.toTitle")} size="md" minor onPress={() => ask("newgame")} />
         </MenuList>
