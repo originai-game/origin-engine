@@ -185,6 +185,12 @@
       "sha256": "3fd29ffc860195a34f44db51da6b595d208f1e5be58d52b8bc300db948085d3d",
       "size": 849,
       "visibility": "public"
+    },
+    {
+      "path": "assets/ui/dusk.png",
+      "sha256": "507ac168cbc3171d97d1657632fdfcfc671f9edfa39fb9175fd26dd4c5c7cc3b",
+      "size": 1125456,
+      "visibility": "public"
     }
   ]
 }
