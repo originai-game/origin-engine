@@ -525,6 +525,7 @@ pub(crate) struct GiProbes {
     /// What the probes were traced with (another starts them again): the
     /// trace, the live regions and where their probes start.
     trace_desc: Option<Trace>,
+    sky_light: Option<f32>,
     regions: Vec<IrradianceRegion>,
     live_at: usize,
     /// Frames traced since the last start.
@@ -752,6 +753,7 @@ impl GiProbes {
             history: Grown::new("gi probes moments"),
             scene: GiScene::default(),
             trace_desc: None,
+            sky_light: None,
             regions: Vec::new(),
             live_at: 0,
             frame: 0,
@@ -797,9 +799,14 @@ impl GiProbes {
         regions: &[IrradianceRegion],
         live_at: usize,
     ) {
-        let kept = self.live_at == live_at
+        // A time jump must not bounce yesterday's irradiance back into the
+        // field and then freeze it in a room capture. Gradual changes still blend.
+        let sky_light = crate::sky_clear::live_light(scene);
+        let kept = !crate::sky_clear::light_changed(self.sky_light, sky_light)
+            && self.live_at == live_at
             && (self.trace_desc.as_ref())
                 .is_some_and(|was| same_probes((was, &self.regions), (&trace, regions)));
+        self.sky_light = sky_light;
         if !kept {
             self.frame = 0;
         }

@@ -108,8 +108,7 @@ impl Renderer {
             &self.queue,
             &self.lights.ibl,
             (&self.lights.reflections, &self.lights.field.buffer),
-            &scene.lighting.reflection_probes,
-            scene.frame.tick,
+            scene,
             self.samples,
             |h| {
                 self.cache

@@ -92,6 +92,27 @@ pub(crate) fn clear_sky_light_cached(p: &ProceduralSky) -> ([Vec3; 4], Vec3) {
     out
 }
 
+/// Clear-sky luminance on an upward-facing surface, before camera exposure.
+fn overhead(p: &ProceduralSky) -> f32 {
+    clear_sky_light_cached(p).0[0]
+        .dot(Vec3::new(0.2126, 0.7152, 0.0722))
+        .max(1e-12)
+}
+
+pub(crate) fn live_light(scene: &crate::RenderScene) -> Option<f32> {
+    scene
+        .sky_captured()
+        .then(|| overhead(&scene.lighting.environment.sky))
+}
+
+/// Two stops from the light a cache was built under, or a switch to/from a live sky.
+pub(crate) fn light_changed(old: Option<f32>, now: Option<f32>) -> bool {
+    match (old, now) {
+        (Some(a), Some(b)) => a.max(b) >= 4.0 * a.min(b),
+        _ => old != now,
+    }
+}
+
 /// The scale the sky's own images hold its radiance in (the Sky-View LUT,
 /// the live sky's capture and what is filtered from it: half floats, which
 /// hold nothing under 6·10⁻⁸ and have their precision only above 6·10⁻⁵):
@@ -106,8 +127,7 @@ pub(crate) fn clear_sky_light_cached(p: &ProceduralSky) -> ([Vec3; 4], Vec3) {
 /// exposure: what the sky lights is the same whatever the eye is adapted
 /// to.
 pub(crate) fn stored_scale(p: &ProceduralSky) -> f32 {
-    let mean = clear_sky_light_cached(p).0[0].dot(Vec3::new(0.2126, 0.7152, 0.0722));
-    let fours = ((0.25 / mean.max(1e-12)).log2() * 0.5).floor();
+    let fours = ((0.25 / overhead(p)).log2() * 0.5).floor();
     (2.0 * fours.clamp(0.0, 14.0)).exp2()
 }
 

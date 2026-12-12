@@ -1506,7 +1506,7 @@ pub const MAX_REFLECTION_PROBES: u32 = 16;
 
 /// When a reflection probe's cube is rendered.
 pub enum ReflectionProbeMode {
-    /// Once: read from the project's cook cache when `og bake probes` wrote it there, otherwise rendered on its first frame and kept. Static rooms.
+    /// Use the map from `og bake probes` for a static room. Without a matching map, capture on the first frame and refresh when live sky light changes by two stops. Stale rooms use the environment until refreshed, nearest first, one per frame.
     baked,
     /// Again every `interval` ticks, so moving things show in it (a cost per update of six faces).
     realtime,
@@ -1524,7 +1524,7 @@ pub struct ReflectionProbe {
     #[og::min(16)]
     #[og::max(1024)]
     pub resolution: u32,
-    /// baked (rendered once, or loaded from `og bake probes`) or realtime (every intervalTicks ticks).
+    /// baked (a baked map or a cached room capture) or realtime (every intervalTicks ticks).
     pub mode: ReflectionProbeMode,
     /// With realtime: ticks between updates (1 is every frame).
     #[og::default(30)]

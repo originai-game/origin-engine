@@ -24,9 +24,8 @@
 //! only while one is due: a frame without a due capture pays nothing, and
 //! only a realtime probe keeps them between its captures.
 //!
-//! A baked probe draws its capture once, the first frame it is in a
-//! scene, unless it brings one ([`ReflectionProbe::baked`], an environment
-//! map `og bake probes` wrote, copied into its layer); a realtime probe
+//! A baked probe uses its map ([`ReflectionProbe::baked`]) or caches a
+//! first-frame capture until the live sky changes by two stops. A realtime probe
 //! draws it again every [`ReflectionProbe::interval`] ticks. A probe keeps
 //! its layer while it stays among the frame's probes, and draws its
 //! capture again when it takes another.
@@ -58,8 +57,7 @@ pub const PROBE_MAX_RESOLUTION: u32 = 1024;
 /// When a probe's capture is drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ProbeMode {
-    /// Once: from [`ReflectionProbe::baked`] when it has one, else drawn the
-    /// first frame the probe is in the scene.
+    /// From [`ReflectionProbe::baked`] or a capture cached under the sky's light.
     #[default]
     Baked,
     /// Every [`ReflectionProbe::interval`] ticks.
@@ -94,6 +92,10 @@ pub struct ReflectionProbe {
 }
 
 impl ReflectionProbe {
+    fn stale(&self, old: Option<f32>, now: Option<f32>) -> bool {
+        self.mode == ProbeMode::Baked && crate::sky_clear::light_changed(old, now)
+    }
+
     /// A baked probe at `position` with a box of `size`: 128² faces,
     /// intensity 1, a hard edge.
     pub fn new(id: u64, position: Vec3, size: Vec3) -> ReflectionProbe {
@@ -169,8 +171,8 @@ pub(crate) struct ProbeSlot {
     pub id: u64,
     pub size: u32,
     samples: u32,
-    /// The tick of the last capture (`None`: never drawn).
-    pub captured: Option<u64>,
+    /// Tick and incident sky luminance when the faces were drawn.
+    pub captured: Option<(u64, Option<f32>)>,
     /// The atlas layer its last capture was filtered into.
     pub layer: Option<u32>,
     /// The six faces as drawn (one level): each one's view, the MSAA
@@ -316,6 +318,7 @@ pub(crate) struct FaceTargets {
 /// What the frame does with its probes ([`Probes::prepare`]).
 #[derive(Default)]
 pub(crate) struct ProbeFrame {
+    pub sky_light: Option<f32>,
     /// The probes this frame (the scene's first
     /// [`crate::RenderQuality::reflection_layers`]), each with its slot
     /// (`None`: baked from an environment map).
@@ -411,12 +414,16 @@ impl Probes {
         queue: &wgpu::Queue,
         ibl: &crate::ibl::IblGenerator,
         (atlas, probe_buffer): (&crate::reflection_atlas::ReflectionAtlas, &wgpu::Buffer),
-        probes: &[ReflectionProbe],
-        tick: u64,
+        scene: &crate::RenderScene,
         samples: u32,
         baked: impl Fn(EnvironmentMapHandle) -> Option<&'m wgpu::TextureView>,
     ) -> ProbeFrame {
         let mut frame = ProbeFrame::default();
+        let tick = scene.frame.tick;
+        let probes = &scene.lighting.reflection_probes;
+        if !probes.is_empty() {
+            frame.sky_light = crate::sky_clear::live_light(scene);
+        }
         let active: Vec<ReflectionProbe> = probes
             .iter()
             .filter(|p| p.size.cmpgt(Vec3::ZERO).all())
@@ -462,6 +469,7 @@ impl Probes {
         });
         let dims = (atlas.layers.size, atlas.layers.levels());
         let mut table: Vec<(ReflectionProbe, u32)> = Vec::with_capacity(active.len());
+        let mut refreshing = false;
         for (i, p) in active.iter().enumerate() {
             let layer = frame.layers[i];
             if let Some((h, view)) = map(p) {
@@ -491,18 +499,24 @@ impl Probes {
                 }
             };
             let s = &mut self.slots[slot];
-            if s.captured.is_some() && s.layer == Some(layer) {
+            // A daylight cube overwhelms night-adapted materials. Let the live
+            // environment stand in while refreshing the nearest stale room first.
+            let stale = s
+                .captured
+                .is_some_and(|(_, old)| p.stale(old, frame.sky_light));
+            if !stale && s.captured.is_some() && s.layer == Some(layer) {
                 table.push((*p, layer));
             }
             let due = s.layer != Some(layer)
                 || match (p.mode, s.captured) {
                     (_, None) => true,
-                    (ProbeMode::Baked, Some(_)) => false,
-                    (ProbeMode::Realtime, Some(at)) => {
+                    (ProbeMode::Baked, Some(_)) => stale && !refreshing,
+                    (ProbeMode::Realtime, Some((at, _))) => {
                         tick.saturating_sub(at) >= p.interval as u64 || tick < at
                     }
                 };
             if due {
+                refreshing |= stale;
                 s.layer = Some(layer);
                 frame.due.push((slot, i));
             }
@@ -789,4 +803,22 @@ pub(crate) fn read_back(
         levels.push(rgb);
     }
     Some(Ok((size, levels)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cached_rooms_follow_two_stops_of_sky_change_in_either_direction() {
+        let mut room = ReflectionProbe::new(1, Vec3::ZERO, Vec3::ONE);
+        assert!(!room.stale(Some(0.25), Some(0.99)));
+        assert!(room.stale(Some(0.25), Some(1.0)));
+        assert!(room.stale(Some(1.0), Some(0.25)));
+        assert!(!room.stale(None, None));
+        assert!(room.stale(None, Some(1.0)));
+        assert!(room.stale(Some(1.0), None));
+        room.mode = ProbeMode::Realtime;
+        assert!(!room.stale(Some(1.0), Some(0.001)));
+    }
 }

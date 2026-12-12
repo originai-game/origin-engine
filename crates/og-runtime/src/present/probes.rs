@@ -14,8 +14,9 @@
 //! scatter and lights in its box, by value) (`probes/<16 hex digits>`, an
 //! `og.EnvironmentMap` output of the manifest). A baked probe whose key is
 //! in the bundle samples that map; one whose key is not (never baked,
-//! moved, or its room changed since) draws its own capture on its first
-//! frame, as a realtime probe does every `intervalTicks` ticks.
+//! moved, or its room changed since) captures on its first frame and
+//! refreshes after two stops of live sky change. A realtime probe captures
+//! every `intervalTicks` ticks.
 
 use crate::engine::Engine;
 use crate::host::wire::{ReflectionProbeMode, RegionUpdate, record};

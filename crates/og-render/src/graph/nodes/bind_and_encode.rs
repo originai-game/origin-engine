@@ -445,7 +445,8 @@ impl Renderer {
         encoder.expect(self.info.caps, self.info.caps);
         if self.runs(FramePass::Probes) {
             for &(slot_idx, _) in &prep.probe_frame.due {
-                self.probes.slots[slot_idx].captured = Some(scene.frame.tick);
+                self.probes.slots[slot_idx].captured =
+                    Some((scene.frame.tick, prep.probe_frame.sky_light));
             }
         }
         self.submit_frame(SubmitFrameInputs {
