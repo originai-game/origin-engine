@@ -240,21 +240,22 @@ pub(crate) fn say_waiting(dst: &mut BTreeSet<String>, waiting: BTreeSet<String>)
     dst.extend(waiting);
 }
 
-/// Says, outside the simulation, why the models of each group in `waiting`
-/// draw nothing — only when the group is not yet resident (a resident group
-/// whose model is still preparing textures on its first frame is not waiting
-/// on `og.stream.request`).
+/// A request made during this tick is already recorded, but admission and
+/// the transition out of Unloaded happen at the next tick boundary.
 pub(crate) fn warn_waiting(eng: &Engine, waiting: BTreeSet<String>, notes: &mut Vec<String>) {
     if waiting.is_empty() {
         return;
     }
+    let asked = requests::all(eng);
     let assets = eng.assets.borrow();
     for group in waiting {
-        let resident = assets
+        let state = assets
             .stream
             .find(&group)
-            .is_some_and(|i| matches!(assets.stream.groups[i].state, State::Resident));
-        if !resident {
+            .map(|i| assets.stream.groups[i].state);
+        if state == Some(State::Failed) {
+            notes.push(format!("og.Model: streaming group \"{group}\" failed to load; check og.stream.status for the failure"));
+        } else if matches!(state, None | Some(State::Unloaded)) && !asked.contains(&group) {
             notes.push(format!(
                 "og.Model: the models of streaming group \"{group}\" are hidden until it is resident; og.stream.request(\"{group}\") or the group's trigger makes it resident"
             ));

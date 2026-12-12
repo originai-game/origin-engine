@@ -637,7 +637,6 @@ mod tests {
         let game = crate::og_game_game(None);
         let world = crate::og_engine_create(game, &[]).expect("create engine");
         let eng = crate::engine::engine(world).expect("engine");
-        crate::world::stream::requests::set(&eng, "oversized-courtyard", true).unwrap();
         {
             let mut a = eng.assets.borrow_mut();
             a.stream.budget = Some(1024);
@@ -669,8 +668,24 @@ mod tests {
                 loads: 0,
             });
         }
+        let model_notes = || {
+            let mut notes = Vec::new();
+            super::super::warn_waiting(
+                &eng,
+                BTreeSet::from(["oversized-courtyard".into()]),
+                &mut notes,
+            );
+            notes
+        };
+        assert!(model_notes()[0].contains("og.stream.request"));
+        crate::world::stream::requests::set(&eng, "oversized-courtyard", true).unwrap();
+        assert!(
+            model_notes().is_empty(),
+            "already requested before admission"
+        );
         update(&eng);
         update(&eng);
+        assert!(model_notes()[0].contains("failed to load"));
         let warnings: Vec<String> = eng
             .state
             .borrow()
