@@ -1,19 +1,28 @@
-// The folio's entry list: a listbox built from og.ui behaviours, one tab stop whose arrows,
-// Home, End, d-pad and stick rove among the entries, and whose Enter, pad A, click or touch
-// picks the entry the inspector reads.
 import { createChange, createRovingFocus, definePrimitive, type ChangeDetails } from "@origingame/engine/ui";
 
-interface FolioListOptions {
+export interface ListboxOptions {
+  /** Unique Listbox.Item ids, in display order. */
   items: readonly string[];
+  /** Controlled selection, independent of keyboard focus. */
   value?: string | undefined;
+  /** Initial selection when uncontrolled. */
   defaultValue?: string | undefined;
+  /** Reports the id picked and which input selected it. */
   onValueChange?: ((value: string, details: ChangeDetails) => void) | undefined;
+  /** Accessible name for the list. */
   label?: string | undefined;
 }
 
-export const FolioList = definePrimitive({
-  name: "FolioList",
-  state: (o: FolioListOptions) => ({ value: o.value ?? o.defaultValue ?? "", focused: null as string | null }),
+/**
+ * Select one entry without changing selection as focus moves. Arrows, Home, End and the pad
+ * move focus within one tab stop; Enter, pad A, click or touch select the focused entry.
+ * `<Listbox.Root items={ids} value={selected()} onValueChange={select}><Listbox.Item id="map">…</Listbox.Item></Listbox.Root>`
+ *
+ * Also known as: listbox, selectable list, journal entries, evidence list
+ */
+export const Listbox = definePrimitive({
+  name: "Listbox",
+  state: (o: ListboxOptions) => ({ value: o.value ?? o.defaultValue ?? "", focused: null as string | null }),
   sync: ["value"],
   api: (ctx) => {
     const change = createChange(ctx);

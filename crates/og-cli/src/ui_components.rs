@@ -456,12 +456,35 @@ fn parse_component(
             }
             Declaration::VariableDeclaration(v) => {
                 for d in &v.declarations {
-                    if d.id
+                    if !d
+                        .id
                         .get_binding_identifier()
                         .is_some_and(|id| id.name == local)
-                        && let Some(Expression::ArrowFunctionExpression(f)) =
-                            d.init.as_ref().map(Expression::get_inner_expression)
                     {
+                        continue;
+                    }
+                    let init = d.init.as_ref().map(Expression::get_inner_expression);
+                    // A compound control takes its options on the state factory, not the barrel export.
+                    let signature = match init {
+                        Some(Expression::CallExpression(call)) if matches!(&call.callee, Expression::Identifier(id) if id.name == "definePrimitive") =>
+                        {
+                            let Some(Expression::ObjectExpression(spec)) =
+                                call.arguments.first().and_then(|a| a.as_expression())
+                            else {
+                                continue;
+                            };
+                            spec.properties.iter().find_map(|p| match p {
+                                ObjectPropertyKind::ObjectProperty(p)
+                                    if p.key.static_name().is_some_and(|n| n == "state") =>
+                                {
+                                    Some(p.value.get_inner_expression())
+                                }
+                                _ => None,
+                            })
+                        }
+                        _ => init,
+                    };
+                    if let Some(Expression::ArrowFunctionExpression(f)) = signature {
                         found_fn = true;
                         doc = doc_at(comments, src, at);
                         if let Some(t) = f

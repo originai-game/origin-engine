@@ -1,8 +1,7 @@
 import { For, Image, Scroll, Show, Text, View, type ChangeDetails, t, useRead, useStore } from "@origingame/engine/ui";
-import { Backlog, Tab, Tabs } from "@origingame/engine/ui/controls";
+import { Backlog, Listbox, Tab, Tabs } from "@origingame/engine/ui/controls";
 import { readQuests } from "./case.ts";
 import { heldEvidence, type EvidenceKind } from "./evidence.ts";
-import { FolioList } from "./folio-list.tsx";
 import { readCaseHeader } from "./locale.ts";
 import { STUDY_CONSTANTS } from "./state.ts";
 import { readCaseMap, readTranscript } from "./story.ts";
@@ -51,7 +50,7 @@ export function Folio(props: { ui: NarrativeUiStores; compact: boolean }) {
           <Scroll class="flex-1 min-h-0" contentClass="flex-col gap-y-3 py-3">
             <Show when={TAB_KIND[activeTab()] !== undefined}>
               <Show when={entries().length > 0} fallback={<Text class="font-serif italic text-amber-100/75 text-start">{t("study.empty.clues")}</Text>}>
-                <FolioList.Root
+                <Listbox.Root
                   id="folio-entries"
                   items={entries().map((e) => e.id)}
                   value={selectedEntry().id}
@@ -61,7 +60,7 @@ export function Folio(props: { ui: NarrativeUiStores; compact: boolean }) {
                 >
                   <For each={entries()} key={(entry) => entry.id}>
                     {(entry) => (
-                      <FolioList.Item id={entry().id} class="w-full items-start border-s-2 border-transparent selected:border-amber-300 hover:bg-amber-200/5 selected:bg-gradient-to-r rtl:selected:bg-gradient-to-l selected:from-amber-300/15 selected:to-transparent">
+                      <Listbox.Item id={entry().id} class="w-full items-start border-s-2 border-transparent selected:border-amber-300 hover:bg-amber-200/5 selected:bg-gradient-to-r rtl:selected:bg-gradient-to-l selected:from-amber-300/15 selected:to-transparent">
                         <Image src={entry().icon} class="size-11 object-cover flex-none" />
                         <View class="flex-1 min-w-0 flex-col gap-y-1">
                           <Text class="font-serif text-base text-amber-50 text-start">{t(entry().title)}</Text>
@@ -70,10 +69,10 @@ export function Folio(props: { ui: NarrativeUiStores; compact: boolean }) {
                             <Text class="text-xs italic text-amber-300/75 text-start">{t("study.folio.filedFrom", { archive: t(entry().archive) })}</Text>
                           </Show>
                         </View>
-                      </FolioList.Item>
+                      </Listbox.Item>
                     )}
                   </For>
-                </FolioList.Root>
+                </Listbox.Root>
               </Show>
               <Show when={activeTab() === "clues"}>
                 <For each={quests() ?? []} key={(q) => q.id}>

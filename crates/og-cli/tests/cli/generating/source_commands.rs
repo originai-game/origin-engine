@@ -24,6 +24,11 @@ fn find_and_apply_runnable_hud_control() {
         assert!(out.status.success(), "{args:?}: {}", text(&out));
         terminal_json(&out)
     };
+    let list = run(&["api", "find", "selectable", "list"]);
+    assert_eq!(list["entries"][0]["name"], "Listbox");
+    let list = run(&["api", "show", "Listbox"]);
+    let body = list["entries"][0]["text"].as_str().unwrap();
+    assert!(body.contains("Listbox.Item") && body.contains("`onValueChange?`"));
     let found = run(&["api", "find", "generate", "hud", "controls"]);
     assert!(
         found["entries"]

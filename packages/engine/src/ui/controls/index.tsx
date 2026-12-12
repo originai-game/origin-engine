@@ -27,6 +27,7 @@ export { InputGlyph, type InputGlyphProps } from "./input-glyph";
 export { InventoryGrid, ItemDetail, type InventoryGridProps, type InventoryItem, type ItemDetailProps } from "./inventory";
 export { KeyHints, type KeyHint, type KeyHintsProps } from "./key-hints";
 export { KeybindCapture, type KeybindCaptureProps } from "./keybind-capture";
+export { Listbox, type ListboxOptions } from "./listbox";
 export { MenuEntry, MenuList, type MenuEntryProps, type MenuListOptions, type MenuListProps } from "./menu-list";
 export {
   MenuGroup,
