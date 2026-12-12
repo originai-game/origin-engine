@@ -228,7 +228,9 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   out.uv = vec3<f32>(side + 0.5, 1.0 - t, f32(b.variant));
   // Filter the edge tilt, not the bend. A widened strip still stands for
   // narrow leaves; changing LOD must not sharpen its highlights again.
-  out.resolved = clamp(grass.shape.y / max(per_pixel, 1e-6), 0.0, 1.0);
+  // Both edges need a sample. A one-pixel blade already averages its
+  // rounded cross-section, and a pointed tip loses detail before its root.
+  out.resolved = smoothstep(0.0, 2.0, grass.shape.y * taper / max(per_pixel, 1e-6));
   out.normal = normalize(normal + across * side * 2.0 * 0.577 * taper * out.resolved);
   out.world = b.root + point + across * side * width;
   return out;

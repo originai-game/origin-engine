@@ -49,8 +49,8 @@ struct GrassPrepassIn {
   @invariant @builtin(position) clip: vec4<f32>,
   @location(0) world: vec3<f32>,
   @location(1) normal: vec3<f32>,
-  // How much sheen shows here (GrassOut's shading.y).
-  @location(2) sheen: f32,
+  // Sheen, blade width in pixels and distance fade, as in the lit pass.
+  @location(2) shading: vec3<f32>,
   @location(3) cur_clip: vec4<f32>,
   @location(4) prev_clip: vec4<f32>,
   @location(5) strip: vec3<f32>,
@@ -87,8 +87,24 @@ fn grass_color(b: GrassBlade, t: f32, far: f32, resolved: f32, world: vec2<f32>)
 }
 
 // How much of the field's sheen shows at `t` along a blade.
-fn grass_sheen(t: f32) -> f32 {
-  return grass.tip_color.w * smoothstep(0.4, 0.8, t);
+fn grass_sheen(t: f32, resolved: f32) -> f32 {
+  return grass.tip_color.w * smoothstep(0.4, 0.8, t) * (0.35 + 0.65 * resolved);
+}
+
+fn grass_far(root: vec3f) -> f32 {
+  return smoothstep(0.45, 0.92, distance(root, grass.eye.xyz) / max(grass.variation.w, 1e-3));
+}
+
+// A subpixel tuft presents a distribution of leaf normals. Use its mean
+// for both the screen-space effects and the light, even on a long draw range.
+fn grass_normal(normal: vec3f, front: bool, resolved: f32, far: f32) -> vec3f {
+  let mean = max(0.65 * far, 0.78 * (1.0 - smoothstep(0.0, 1.0, resolved)));
+  return normalize(mix(normalize(normal) * select(-1.0, 1.0, front), vec3f(0.0, 1.0, 0.0), mean));
+}
+
+fn grass_roughness(sheen: f32, resolved: f32) -> f32 {
+  let base = clamp(grass.dry_color.w * (1.0 - 0.45 * sheen), 0.08, 1.0);
+  return mix(0.82, base, sqrt(resolved));
 }
 
 fn grass_eye(previous: bool) -> GrassEye {
@@ -116,11 +132,11 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   o.normal = v.normal;
   // Far off, a blade eases towards the field's mean in its patch's tone:
   // the ground's colour past the blades' reach (cover_field_update.wgsl).
-  o.far = smoothstep(0.45, 0.92, distance(r.blade.root, grass.eye.xyz) / max(grass.variation.w, 1e-3));
+  o.far = grass_far(r.blade.root);
   let world_xz = r.blade.root.xz + grass.wind[0].time.zw;
   o.resolved = v.resolved;
   o.color = grass_color(r.blade, v.t, o.far, v.resolved, world_xz) * grass_gust_sheen(grass.wind[0], world_xz, GRASS_GUST_SHEEN);
-  o.shading = vec3<f32>(grass_occlusion(max(v.world.y - r.blade.root.y, 0.0)), grass_sheen(v.t), v.t);
+  o.shading = vec3<f32>(grass_occlusion(max(v.world.y - r.blade.root.y, 0.0)), grass_sheen(v.t, v.resolved), v.t);
   o.above = max(v.world.y - r.blade.root.y, 0.0);
   o.local = v.world - r.blade.root;
   o.strip = grass_strip_at(r, v.t);
@@ -140,7 +156,7 @@ fn vs_prepass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) 
   o.clip = frame.view_proj * vec4<f32>(v.world, 1.0);
   o.world = v.world;
   o.normal = v.normal;
-  o.sheen = grass_sheen(v.t);
+  o.shading = vec3f(grass_sheen(v.t, v.resolved), v.resolved, grass_far(r.blade.root));
   o.cur_clip = grass.view_proj * vec4<f32>(v.world, 1.0);
   // Where the blade stood last frame: its last bend and flutter.
   o.strip = grass_strip_at(r, v.t);
@@ -249,18 +265,17 @@ fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
     return vec4<f32>(vec3<f32>(select(1.0, ao, fx.ao.x > 0.5)), out_a);
   }
   // Two-sided: the back face is lit with the flipped normal.
-  var n0 = normalize(mix(normalize(in.normal) * select(-1.0, 1.0, front), vec3<f32>(0.0, 1.0, 0.0), 0.65 * in.far));
+  var n0 = grass_normal(in.normal, front, in.resolved, in.far);
   let v = toward_eye(p);
   let l = normalize(frame.light_dir.xyz);
   // Energy-conserving specular anti-aliasing: widen roughness as blades narrow
   // below a pixel while preserving physical dielectric f0 so mid- and far-range
   // meadows keep grazing Fresnel sky reflection and sunlit wind sheen.
-  let sheen = in.shading.y * (0.35 + 0.65 * in.resolved);
+  let sheen = in.shading.y;
   var s: Surface;
   s.albedo = in.color * tex_rgb;
   s.metallic = 0.0;
-  let base_rough = clamp(grass.dry_color.w * (1.0 - 0.45 * sheen), 0.08, 1.0);
-  s.roughness = mix(0.82, base_rough, sqrt(in.resolved));
+  s.roughness = grass_roughness(sheen, in.resolved);
   s.f0 = vec3<f32>(mix(0.035, 0.055, sheen));
   // The decals over the blades (decals.wgsl): a blade takes what is
   // projected onto the ground it stands on, so a mark on a meadow covers
@@ -337,11 +352,11 @@ fn fs_prepass(in: GrassPrepassIn, @builtin(front_facing) front: bool) -> GrassPr
   var cut = in.strip.z >= 0.0 && grass_strip_cut(grass_strip_margins(in.strip.x, in.strip.y, in.strip.z));
   if (grass.style.z > 0.5) { cut = grass_card(in.uv).a < 0.5; }
   if (cut) { discard; }
-  let n = normalize(in.normal) * select(-1.0, 1.0, front);
+  let n = grass_normal(in.normal, front, in.shading.y, in.shading.z);
   let cur = in.cur_clip.xy / in.cur_clip.w;
   let prev = in.prev_clip.xy / max(in.prev_clip.w, 1e-6);
   var o: GrassPrepass;
-  let roughness = clamp(grass.dry_color.w * (1.0 - 0.45 * in.sheen), 0.04, 1.0);
+  let roughness = grass_roughness(in.shading.x, in.shading.y);
   let wet = wet_decal_gloss(in.clip.xy, in.world, n, vec3<f32>(0.0, 1.0, 0.0), roughness);
   o.gbuffer = vec4<f32>(oct_encode(wet.xyz), (cur - prev) * vec2<f32>(0.5, -0.5));
   o.motion_depth = in.prev_clip.z / max(in.prev_clip.w, 1e-6);
