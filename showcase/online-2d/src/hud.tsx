@@ -5,8 +5,8 @@
 // the panels give go into the game as og.input.intent (src/input.ts's
 // Order), then to every peer as one-tick orders.
 import { og, type TableRow, type World } from "@origingame/engine";
-import { Show, Text, View, createEffect, createToastQueue, t, useClock, useRead, useResource, useStore, useWorld } from "@origingame/engine/ui";
-import { Confirm, Currency, ItemRow, MenuGroup, MenuPage, SafeFrame, Toaster, VirtualJoystick } from "@origingame/engine/ui/controls";
+import { For, Image, Show, Text, View, createEffect, createMemo, createSignal, createToastQueue, t, useClock, useRead, useResource, useStore, useViewport, useWorld } from "@origingame/engine/ui";
+import { Confirm, Currency, InventoryGrid, ItemDetail, ItemRow, MenuGroup, MenuPage, SafeFrame, Toaster, VirtualJoystick } from "@origingame/engine/ui/controls";
 import { Daylight } from "./daylight.ts";
 import { Farmer, farmerOf } from "./farmers.ts";
 import { coins, contents, good, goodOf } from "./goods.ts";
@@ -21,19 +21,20 @@ import { toolOf } from "./farmers.ts";
 /** Which panel is open on this screen: presentation, kept in the UI's scope, never in the world. */
 const panel = (world: World) => og.ui.scope(world, "farm-hud").writable<"" | "shop" | "mail">("panel", "");
 
-type Purse = { seat: number; coins: number; seeds: number; pours: number; away: boolean } | null;
-
-function purses(world: World): Purse[] {
-  return [0, 1].map((seat) => {
+function purses(world: World) {
+  return [0, 1].flatMap((seat) => {
     const f = farmerOf(world, seat);
-    if (f === null || !world.has(f, og.Container)) return null;
-    const held = contents(world, f);
+    if (f === null || !world.has(f, og.Container)) return [];
+    const seeds = contents(world, f).filter((s) => goodOf(world, s.item).days > 0);
     const can = toolOf(world, seat, "can");
+    const water = can === null ? null : must(world.get(can, og.Ability));
     return {
       seat,
       coins: coins(world, f),
-      seeds: held.filter((s) => goodOf(world, s.item).days > 0).reduce((n, s) => n + s.count, 0),
-      pours: can === null ? 0 : must(world.get(can, og.Ability)).charges,
+      seeds: seeds.reduce((n, s) => n + s.count, 0),
+      next: seeds.length ? goodOf(world, good(world, goodOf(world, seeds[0]!.item).grows)).art : "",
+      pours: water?.charges ?? 0,
+      capacity: water?.maxCharges ?? 0,
       away: must(world.get(f, Farmer)).away === 1,
     };
   });
@@ -52,9 +53,16 @@ const cropImages: Readonly<Record<string, string>> = {
 /** The shop's lines: seeds to buy, and the local farmer's crops to sell. */
 function wares(world: World) {
   const me = farmerOf(world, must(world.resource(og.Lockstep)).localPlayer);
+  const held = me === null || !world.has(me, og.Container) ? [] : contents(world, me);
   return {
-    seeds: must(og.table.rows(world, GOODS)).map((row) => ({ row, g: goodOf(world, row) })).filter((r) => r.g.price > 0).map(({ row, g }) => ({ row, name: g.name, price: g.price, art: goodOf(world, good(world, g.grows)).art })),
-    crops: me === null || !world.has(me, og.Container) ? [] : contents(world, me).flatMap((s) => {
+    seeds: must(og.table.rows(world, GOODS)).flatMap((row) => {
+      const g = goodOf(world, row);
+      if (g.price <= 0) return [];
+      const crop = goodOf(world, good(world, g.grows));
+      const count = held.reduce((n, s) => n + (s.name === g.name ? s.count : 0), 0);
+      return { row, id: g.grows, name: g.name, price: g.price, count, days: g.days, worth: crop.worth, image: cropImages[crop.art] };
+    }),
+    crops: held.flatMap((s) => {
       const g = goodOf(world, s.item);
       return g.worth > 0 ? [{ row: s.item, name: s.name, worth: g.worth, count: s.count, art: g.art }] : [];
     }),
@@ -106,26 +114,58 @@ export function FarmHud() {
     return n;
   });
 
-  const mine = (p: Purse) => p !== null && p.seat === (local() ?? 0);
-  const purse = (p: Purse, i: number) => (
-    <View class={`relative flex-col gap-y-1.5 ps-4 pe-3 py-2 rounded-control bg-shade/70 ${p === null ? "opacity-40" : ""}`}>
-      <Show when={mine(p)}>
-        <View class="absolute start-0 inset-y-2 w-0.5 rounded-full bg-accent" />
-      </Show>
-      <Text class="text-xs font-semibold tracking-[0.18em] uppercase text-trim text-fg-muted">{mine(p) ? t("farm.you") : t("farm.seat", { seat: i + 1 })}{p?.away ? ` · ${t("farm.away")}` : ""}</Text>
-      <Currency amount={p?.coins ?? 0} label={t("goods.coin")} size="sm" />
-      <Text class="text-xs text-trim text-fg-subtle">{t("farm.seeds", { seeds: p?.seeds ?? 0 })} · {t("farm.pours", { pours: p?.pours ?? 0 })}</Text>
-    </View>
-  );
-  const coinsNow = () => (both() ?? []).find(mine)?.coins ?? 0;
+  const viewport = useViewport();
+  const narrow = () => viewport().width < 900;
+  const selected = createSignal("");
+  const stock = createMemo(() => (goods()?.seeds ?? []).map((s) => ({ ...s, name: t(s.name), description: t("shop.grow", { days: s.days, worth: s.worth }) })));
+  const current = createMemo(() => {
+    const crop = goods()?.crops.find((c) => c.name === selected());
+    if (crop) return { id: crop.name, name: t(crop.name), image: cropImages[crop.art], count: crop.count, description: t("shop.sell", { name: t(crop.name), worth: crop.worth }) };
+    return stock().find((s) => s.id === selected()) ?? stock()[0];
+  });
+  const coinsNow = () => both()?.find((p) => p.seat === local())?.coins ?? 0;
+  const time = () => Math.floor((day()?.hour ?? 0) * 60);
   const wanted = () => (ledger()?.crop ?? "") !== "";
 
   return (
     <SafeFrame class="pointer-events-none">
-      <View class="absolute top-4 start-4 flex-row gap-x-2">{(both() ?? [null, null]).map(purse)}</View>
-      <View class="absolute top-4 end-4 flex-col items-end gap-y-1.5 px-3 py-2 rounded-control bg-shade/70">
-        <Text class="text-base font-semibold tracking-wide text-trim text-fg-strong">{t("farm.day", { day: day()?.day ?? 1 })}</Text>
-        <Text class="text-xs text-trim text-fg-subtle">{room()?.running ? t("farm.room", { peers: room()?.peers ?? 0 }) : t("farm.alone")}</Text>
+      <View class="absolute top-3 start-3 flex-col items-start gap-y-1">
+        <View class="flex-row items-stretch bg-shade border-2 border-shade rounded-control">
+          <View class="flex-col items-center justify-center gap-y-1 px-2 py-1.5 bg-accent">
+            <Text class="text-sm text-trim font-bold text-accent-fg">{t("farm.day", { day: day()?.day ?? 1 })}</Text>
+            <Text class="text-xs text-trim font-mono text-accent-fg">{Math.floor(time() / 60)}:{String(time() % 60).padStart(2, "0")}</Text>
+          </View>
+          <View class="flex-col">
+            <For each={both() ?? []} key={(p) => p.seat}>
+              {(p) => (
+                <View role="group" agentId={`purse-${p().seat}`} label={p().seat === local() ? t("farm.you") : t("farm.seat", { seat: p().seat + 1 })}
+                  class={`flex-row items-center gap-x-3 px-2 h-10 bg-layer-2 border border-accent/60 ${p().away ? "opacity-60" : ""}`}>
+                  <Show when={(both()?.length ?? 0) > 1}>
+                    <Text class="w-16 flex-none text-xs text-trim font-bold text-accent-ink">{p().seat === local() ? t("farm.you") : t("farm.seat", { seat: p().seat + 1 })}{p().away ? ` · ${t("farm.away")}` : ""}</Text>
+                  </Show>
+                  <Currency amount={p().coins} label={t("goods.coin")} />
+                  <View role="status" label={t("farm.seeds", { seeds: p().seeds })} class="flex-row items-center gap-x-1">
+                    <Show when={p().next} fallback={<Text class="text-xs text-fg">{t("shop.seeds")}</Text>}>
+                      <Image src={cropImages[p().next]} class="size-8 object-contain" />
+                    </Show>
+                    <Text class="font-mono text-lg text-trim text-fg-strong">{p().seeds}</Text>
+                  </View>
+                  <View class="flex-col gap-y-1">
+                    <Text class="text-xs text-trim text-[#90ddff]">{t("farm.pours", { pours: p().pours })}</Text>
+                    <View class="flex-row gap-x-0.5">
+                      <For each={Array.from({ length: p().capacity }, (_, i) => i)} key={(i) => i}>
+                        {(i) => <View class={`h-2 w-1.5 ${i() < p().pours ? "bg-[#67cafa] border-t-2 border-[#bcefff]" : "bg-shade"}`} />}
+                      </For>
+                    </View>
+                  </View>
+                </View>
+              )}
+            </For>
+          </View>
+        </View>
+        <Show when={room()?.running}>
+          <Text class="text-xs bg-shade/85 px-2 text-fg">{t("farm.room", { peers: room()?.peers ?? 0 })}</Text>
+        </Show>
       </View>
       <Toaster queue={toasts} position="bottom-start" label={t("toast.notice")} />
       <Show when={touch() === true}>
@@ -142,27 +182,44 @@ export function FarmHud() {
         open={open() === "shop"}
         onClose={close}
         title={t("shop.title")}
+        bodyClass={narrow() ? "" : "max-w-[55%]"}
         kicker={t("farm.day", { day: day()?.day ?? 1 })}
         status={() => <Currency amount={coinsNow()} label={t("goods.coin")} size="lg" />}
         aside={() => (
-          <View class="flex-col gap-y-2.5 ps-6 border-s border-tint/15">
-            <Text class="text-xs font-semibold tracking-[0.22em] uppercase text-trim text-accent-ink">{t("shop.keeper")}</Text>
-            <Text class="text-sm leading-relaxed text-fg-muted">{shop()?.line || t("shop.greeting")}</Text>
+          <View class={`flex-col gap-y-3 ${narrow() ? "" : "ps-4 border-s-2 border-accent/30"}`}>
+            <Show when={current()}>
+              <ItemDetail item={current()!} compact={narrow()} description={current()!.description} />
+            </Show>
+            <Text class="text-xs font-semibold tracking-[0.15em] uppercase text-trim text-fg-soft">{t("shop.stock")}</Text>
+            <InventoryGrid id="bag" label={t("shop.stock")} items={stock()} selected={current()?.id} onSelect={(id) => selected.set(id)} class={narrow() ? "" : "max-w-44 gap-3"} />
+            <Show when={!narrow()}>
+              <Text class="text-xs font-semibold tracking-[0.22em] uppercase text-trim text-accent-ink">{t("shop.keeper")}</Text>
+              <Text class="text-sm leading-relaxed text-fg-muted">{shop()?.line || t("shop.greeting")}</Text>
+            </Show>
           </View>
         )}
       >
         <MenuGroup label={t("shop.seeds")}>
-          {(goods()?.seeds ?? []).map((s, i) => (
-            <ItemRow id={`buy-${i}`} name={t(s.name)} label={t("shop.buy", { name: t(s.name), price: s.price })} image={cropImages[s.art]} verb={t("shop.verb.buy")} price={s.price} unaffordable={coinsNow() < s.price} onPress={() => order(VERB.buy, s.row, 1)} />
-          ))}
-          <ItemRow id="pack" name={t("shop.pack")} icon="gift" verb={t("shop.verb.store")} onPress={() => og.platform.purchase(world, { product: "seed-pack", quantity: 1 })} />
+          <For each={stock()} key={(s) => s.id}>
+            {(s, i) => (
+              <ItemRow id={`buy-${i()}`} name={s().name} label={t("shop.buy", { name: s().name, price: s().price })}
+                image={s().image} line={t("shop.owned", { count: s().count })} verb={t("shop.verb.buy")} price={s().price} unaffordable={coinsNow() < s().price}
+                socketClass="border border-accent/40 bg-accent/10 rounded-control" class={current()?.id === s().id ? "bg-accent/15" : ""}
+                onFocus={() => selected.set(s().id)} onPointerEnter={() => selected.set(s().id)} onPress={() => { selected.set(s().id); order(VERB.buy, s().row, 1); }} />
+            )}
+          </For>
         </MenuGroup>
         <Show when={(goods()?.crops ?? []).length > 0}>
           <MenuGroup label={t("shop.harvest")}>
             {(goods()?.crops ?? []).map((c, i) => (
-              <ItemRow id={`sell-${i}`} name={t(c.name)} label={t("shop.sell", { name: t(c.name), worth: c.worth })} image={cropImages[c.art]} count={c.count} verb={t("shop.verb.sell")} price={c.worth * c.count} onPress={() => order(VERB.sell, c.row, c.count)} />
+              <ItemRow id={`sell-${i}`} name={t(c.name)} label={t("shop.sell", { name: t(c.name), worth: c.worth })} image={cropImages[c.art]} count={c.count} verb={t("shop.verb.sell")} price={c.worth * c.count}
+                onFocus={() => selected.set(c.name)} onPointerEnter={() => selected.set(c.name)} onPress={() => order(VERB.sell, c.row, c.count)} />
             ))}
           </MenuGroup>
+        </Show>
+        <ItemRow id="pack" name={t("shop.pack")} icon="gift" verb={t("shop.verb.store")} onPress={() => og.platform.purchase(world, { product: "seed-pack", quantity: 1 })} />
+        <Show when={narrow()}>
+          <Text class="text-sm text-fg-muted">{shop()?.line || t("shop.greeting")}</Text>
         </Show>
       </MenuPage>
       <Confirm

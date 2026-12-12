@@ -3,8 +3,11 @@
 // the language (src/locale.ts). Back to
 // the title starts the farm afresh (src/restart.ts).
 import { og, type World } from "@origingame/engine";
-import { Show, Text, View, mount, t } from "@origingame/engine/ui";
-import { MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { Image, Show, Text, View, mount, t, useRead, useResource } from "@origingame/engine/ui";
+import { Currency, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { Daylight } from "./daylight.ts";
+import { farmerOf } from "./farmers.ts";
+import { coins } from "./goods.ts";
 import { FarmHud } from "./hud.tsx";
 import { must, type Command } from "./state.ts";
 
@@ -40,6 +43,37 @@ export const uiCommands: Record<string, Command> = {
   show: { ...screens.commandHelp.show, run: screens.commands.show },
 };
 
+function FarmSign(props: { paused?: boolean }) {
+  const day = useResource(Daylight);
+  const purse = useRead((world) => {
+    const f = farmerOf(world, must(world.resource(og.Lockstep)).localPlayer);
+    return f === null || !world.has(f, og.Container) ? 0 : coins(world, f);
+  });
+  return (
+    <View class="flex-col items-start gap-y-3">
+      <View class="flex-row items-center gap-x-2">
+        <Image src="base/ui/sunflower" class="size-14 object-contain" />
+        <Text role="heading" level={1} class="font-title text-4xl font-bold text-accent-ink text-shadow-lg">{props.paused ? t("farm.paused") : t("farm.title")}</Text>
+      </View>
+      <View class="flex-row items-center min-w-56 gap-x-4 ps-2 pe-4 py-1 border-2 border-[#aa7042] bg-[#412639] rounded-control">
+        <Image src="base/ui/wheat_a" class="size-7 object-contain" />
+        <Text class="flex-1 text-base font-semibold text-fg text-trim">{t("farm.day", { day: day()?.day ?? 1 })}</Text>
+        <Currency amount={purse() ?? 0} label={t("goods.coin")} />
+      </View>
+    </View>
+  );
+}
+
+function FarmAction(props: { id: string; label: string; onPress: () => void; primary?: boolean }) {
+  return (
+    <View role="button" agentId={props.id} label={props.label} tabIndex={0} autofocus={props.primary} onPress={props.onPress}
+      class="group flex-row items-center w-56 min-h-12 px-3 gap-x-3 bg-[#543040] border-2 border-[#ad7650] rounded-control focus:bg-accent hover:bg-accent focus:border-[#ffe2a4] hover:border-[#ffe2a4] active:bg-accent-active">
+      <Image src={props.primary ? "base/ui/pumpkin" : "base/ui/tomato"} class="size-8 object-contain" />
+      <Text class="font-semibold text-base text-fg group-focus:text-accent-fg group-hover:text-accent-fg text-trim">{props.label}</Text>
+    </View>
+  );
+}
+
 /** The HUD in play, and the title and pause menus. */
 export function mountUi(world: World, restart: (world: World) => void): void {
   const play = () => screens.request(world, "go", "playing");
@@ -64,23 +98,19 @@ export function mountUi(world: World, restart: (world: World) => void): void {
           <Screen
             stack={screens}
             name="title"
-            class="flex-col justify-end items-start px-14 pb-14 gap-y-6"
-            backdrop={() => <View class="absolute inset-0 bg-gradient-to-t from-shade/95 via-shade/55 to-shade/10" />}
+            class="flex-col justify-end items-start p-8 gap-y-5"
+            backdrop={() => <View class="absolute inset-0 bg-gradient-to-t from-shade/95 via-shade/40 to-transparent" />}
           >
-            <View class="flex-col gap-y-3 max-w-lg">
-              <Text role="heading" level={1} class="text-5xl font-semibold tracking-wide text-fg-strong text-shadow-lg">{t("farm.title")}</Text>
-              <Text class="text-sm leading-relaxed text-fg-muted text-shadow-sm">{t("farm.premise")}</Text>
-            </View>
-            <MenuList wrap label={t("farm.title")}>
-              <MenuEntry id="play" label={t("farm.play")} autofocus onPress={play} />
-            </MenuList>
+            <FarmSign />
+            <FarmAction id="play" label={t("farm.play")} primary onPress={play} />
           </Screen>
-          <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start px-14 gap-y-8" onBack={play}>
-            <Text role="heading" level={1} class="text-4xl font-semibold tracking-wide text-fg-strong">{t("farm.paused")}</Text>
-            <MenuList wrap label={t("farm.paused")}>
-              <MenuEntry id="resume" label={t("farm.resume")} size="md" autofocus onPress={play} />
-              <MenuEntry id="title" label={t("farm.toTitle")} size="md" minor onPress={() => restart(world)} />
-            </MenuList>
+          <Screen stack={screens} name="paused" class="flex-col justify-center items-start ps-8 gap-y-5" onBack={play}
+            backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-shade/95 via-shade/45 to-transparent" />}>
+            <FarmSign paused />
+            <View role="menu" focusGroup="wrap" class="flex-col gap-y-2">
+              <FarmAction id="resume" label={t("farm.resume")} primary onPress={play} />
+              <FarmAction id="title" label={t("farm.toTitle")} onPress={() => restart(world)} />
+            </View>
           </Screen>
         </View>
       );

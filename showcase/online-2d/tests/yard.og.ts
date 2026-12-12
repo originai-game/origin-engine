@@ -24,7 +24,8 @@ test("the merchant buys a crop and sells seeds through his shop at the table's p
       "3.0:ui:activate:#sell-0", "3.2:expect:state:shopSold==1", "3.2:expect:state:crops0==0", "3.2:expect:state:coins0==32",
       "3.3:ui:activate:#buy-0", "3.5:expect:state:shopBought==1", "3.5:expect:state:coins0==30",
       "3.6:screenshot:shop.png", "3.6:dump_ui:shop.json",
-      "3.8:quit",
+      "3.7:ui:activate:#bag-pumpkin", "3.9:dump_ui:preview.json", "3.9:expect:state:coins0==30", "3.9:expect:state:shopBought==1",
+      "4:quit",
     ].join(";"),
     invariants: ["state:coins0>=0", "state:seated==1"],
     require: ["crops are sold to the merchant", "seeds are bought from the merchant", "the merchant is asked for a greeting", "the merchant greets in his own words when no mind answers"],
@@ -32,6 +33,9 @@ test("the merchant buys a crop and sells seeds through his shop at the table's p
   });
   expect(run.hashes[0], "the shop trades the same on a replay").toBe(run.hashes[1]);
   const ui = run.json<UiDump>("shop.json");
+  expect(ui.elements.find((e) => e.id === "bag-parsnip")?.name).toBe("Parsnip seeds × 7");
+  const preview = run.json<UiDump>("preview.json");
+  expect(preview.elements.some((e) => e.text === "Days to grow: 3 · Sells for 20 coins"), "inspecting an unowned seed shows the crop's maturity and value without buying").toBe(true);
   // The row reads its trade to a screen reader and draws the name and the price apart.
   expect(ui.elements.some((e) => e.id === "buy-0" && (e.name ?? "").includes("Buy Parsnip seeds for 2")), "the shop lists its seeds at the table's prices").toBe(true);
   // The shop's buy button stands on screen.

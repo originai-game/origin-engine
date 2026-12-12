@@ -14,7 +14,9 @@ test("a second pad brings in a couch partner who walks, fills a can and harvests
     runs: 2,
     commands: [
       "0:show:playing",
+      "0.2:dump_ui:solo.json",
       "0.3:gamepad:-@1", "0.6:expect:state:seated==2",
+      "0.6:dump_ui:party.json",
       // East on seat 1's stick: only its farmer moves.
       "0.7:gamepad:-@1:1,0", "1.7:gamepad:-@1", "1.8:expect:state:x0==23", "1.8:expect:state:steps1>=2",
       "1.8:get:og.Camera:cam.json",
@@ -28,6 +30,9 @@ test("a second pad brings in a couch partner who walks, fills a can and harvests
     budget: budget("lights-2d"),
   });
   expect(run.hashes[0], "the couch plays the same on a replay").toBe(run.hashes[1]);
+  const seats = (file: string) => run.json<{ elements: { id: string }[] }>(file).elements.map((e) => e.id).filter((id) => id.startsWith("purse-")).sort();
+  expect(seats("solo.json")).toEqual(["purse-0"]);
+  expect(seats("party.json")).toEqual(["purse-0", "purse-1"]);
   // The view holds both: halfway between the farmers (x 23 and seat 1's).
   const cam = run.json<Camera>("cam.json").value.position;
   expect(cam[0], "the camera is between the farmers").toBeGreaterThan(23.5);
