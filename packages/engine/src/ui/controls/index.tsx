@@ -4,6 +4,7 @@ export { Backlog, type BacklogLine, type BacklogProps } from "./backlog";
 export { Button, type ButtonOptions, type ButtonProps, type ButtonVariant } from "./button";
 export { Checkbox, type CheckboxOptions, type CheckboxProps } from "./checkbox";
 export { ChoiceList, type ChoiceListProps, type ChoiceTone, type DialogueChoice } from "./choice-list";
+export { Compass, bearingTo, type CompassProps, type MapMarker, type MarkerTone } from "./compass";
 export {
   ContextMenu,
   ContextMenuItem,
@@ -21,6 +22,7 @@ export { InputGlyph, type InputGlyphProps } from "./input-glyph";
 export { KeyHints, type KeyHint, type KeyHintsProps } from "./key-hints";
 export { KeybindCapture, type KeybindCaptureProps } from "./keybind-capture";
 export { MenuEntry, MenuList, type MenuEntryProps, type MenuListOptions, type MenuListProps } from "./menu-list";
+export { Minimap, type MinimapProps } from "./minimap";
 export { Panel, type PanelProps, type PanelSize } from "./panel";
 export { PanZoom, type PanZoomProps } from "./pan-zoom";
 export { Popover, type PopoverProps } from "./popover";
