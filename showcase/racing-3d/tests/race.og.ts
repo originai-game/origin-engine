@@ -7,7 +7,7 @@ import { runPlaytest } from "@origingame/engine/playtest";
 import { budget } from "./budget.ts";
 
 interface UiDump {
-  elements: { text?: string; y: number }[];
+  elements: { text?: string; x: number; y: number }[];
 }
 interface Drawn {
   entities: { id: string; reason: string }[];
@@ -61,23 +61,30 @@ describe("a race", () => {
         "26.0:expect:state:wading>0",
         "29.0:expect:state:screen==results",
         "29.0:expect:state:slow==0",
+        "29.0:get:Race:finish.json",
         "29.0:dump_ui:results.json",
         "29.0:screenshot:results.png",
         "29.1:quit",
       ].join(";"),
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
-    const grid = run.json<UiDump>("grid.json").elements.map((e) => e.text ?? "");
+    const gauges = run.json<UiDump>("grid.json").elements;
+    const grid = gauges.map((e) => e.text ?? "");
     expect(grid, "the HUD's place and lap").toContain("P1");
     expect(grid).toContain("Lap 1/1");
+    for (const unit of ["Gear", "km/h"]) expect(gauges.find((e) => e.text === unit)?.x, "both dials stay in the right quarter of a 640px frame").toBeGreaterThan(480);
     const elements = run.json<UiDump>("results.json").elements;
     const results = elements.map((e) => e.text ?? "");
     expect(results).toContain("Second place");
     const times = elements.filter((e) => /^0:\d\d\.\d\d$/.test(e.text ?? "")).sort((a, b) => a.y - b.y);
     expect(times).toHaveLength(2);
     expect(times[0]!.text! < times[1]!.text!, "the rival finished first").toBe(true);
-    expect(results).toContain(`Race ${times[1]!.text}`);
-    expect(results.some((t) => t.startsWith("Best lap 0:")), results.join(" | ")).toBe(true);
+    expect(results).toContain("P2");
+    expect(results).toContain("You");
+    expect(results).toContain("Rival");
+    const { total } = run.json<{ value: { total: number } }>("finish.json").value;
+    expect(times[1]!.text, "the player's final race clock").toBe(`0:${(Math.floor(total * 100) / 100).toFixed(2)}`);
+    expect(results).toContain(`Best lap ${times[1]!.text}`);
     run.frame(["racing.png", "results.png"], () => {
       // On the road (gravel under the car), the chase shot draws the car and the hills the road is painted on.
       const drawn = run.json<Drawn>("racing.json").entities;

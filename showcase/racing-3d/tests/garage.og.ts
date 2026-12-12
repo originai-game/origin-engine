@@ -20,16 +20,17 @@ describe("the garage", () => {
       budget: budget("prepass", "main", "overlay", "gi-probes"),
       require: ["the garage is put in place", "a car is picked in the garage", "the circuit comes back from the garage"],
       commands: [
-        "0.2:garage",
+        "0.2:ui:activate:#garage",
         "1.0:expect:state:garage==3",
         "1.0:expect:state:scene==base/scenes/garage",
         "1.0:expect:state:shot==cam/garage",
         "1.0:expect:entity:garage/lamp-key:og.PointLight.intensity>0",
         "1.0:dump_drawn:garage.json",
         "1.0:screenshot:garage.png",
-        "1.2:garage:pick:rally",
+        "1.2:ui:activate:#pick-rally",
         "1.4:expect:state:garageCar==rally",
-        "1.5:garage:leave",
+        "1.4:dump_ui:selection.json",
+        "1.5:ui:activate:#garage-back",
         "2.0:expect:state:garage==0",
         "2.0:expect:state:scene==base/scenes/circuit",
         "2.1:show:playing",
@@ -41,6 +42,9 @@ describe("the garage", () => {
       ].join(";"),
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
+    const choices = run.json<{ elements: { id: string; name: string }[] }>("selection.json").elements.filter((e) => e.id.startsWith("pick-"));
+    expect(choices).toHaveLength(3);
+    expect(choices.find((e) => e.id === "pick-rally")?.name).toBe("Driving the Rally");
     run.frame("garage.png", () => {
       // The car on the turntable under the garage's lamps, in the solo shot's view.
       const drawn = run.json<Drawn>("garage.json").entities.find((e) => e.id === "car/body");

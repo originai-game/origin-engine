@@ -4,12 +4,13 @@
 // that holds the world; the garage's picks; and the race's results. The UI's
 // fonts and locale.
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
-import { For, Show, Text, View, mount, t, useStore, useViewport } from "@origingame/engine/ui";
-import { BindingList, MenuEntry, MenuGroup, MenuList, MenuPage, Screen, Select, SettingRow, Standings, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { For, Show, Text, View, mount, t, useResource, useStore, useViewport } from "@origingame/engine/ui";
+import { BindingList, MenuEntry, MenuGroup, MenuList, MenuPage, Readout, Screen, Select, SettingRow, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { Hud, lapTime } from "./hud.tsx";
 import { must } from "./must.ts";
 import { Garage, GarageRequest } from "./garage.ts";
-import { RaceFinished, RaceRequest } from "./race.ts";
+import { Phase, Race, RaceFinished, RaceRequest } from "./race.ts";
+import { Drive } from "./car.ts";
 import { Records } from "./records.ts";
 import { saveControls } from "./controls.ts";
 import { newGame } from "./session.ts";
@@ -61,7 +62,7 @@ const stores = (world: World) => ({
   raceBest: menu(world).writable("raceBest", 0),
   locale: menu(world).writable("locale", "en"),
   keys: menu(world).writable<Record<string, string>>("keys", {}),
-  cars: menu(world).writable<readonly { id: string; name: string }[]>("cars", []),
+  cars: menu(world).writable<readonly { id: string; name: string; speed: number }[]>("cars", []),
   garageCar: menu(world).writable("garageCar", ""),
   garageReady: menu(world).writable("garageReady", false),
 });
@@ -131,7 +132,10 @@ export const MenuActions = defineSystem(
     s.bestCar.set(records.car);
     s.rank.set(records.rank);
     s.keys.set(keys(world));
-    if (menu(world).get(s.cars).length === 0) s.cars.set(carIds(world).map((id) => ({ id, name: tuning(world, id).name })));
+    if (menu(world).get(s.cars).length === 0) s.cars.set(carIds(world).map((id) => {
+      const car = tuning(world, id);
+      return { id, name: car.name, speed: Math.round(car.maxSpeed * 3.6) };
+    }));
     s.locale.set(og.i18n.locale(world).active);
     const garage = must(world.resource(Garage));
     s.garageCar.set(garage.car);
@@ -142,30 +146,59 @@ export const MenuActions = defineSystem(
 const heading = "font-sans font-bold tracking-[0.06em] uppercase text-fg-strong text-shadow-lg";
 const kicker = "font-sans text-xs font-semibold tracking-[0.26em] uppercase text-accent-ink";
 
+function PitBoard(props: { car: string }) {
+  return (
+    <View class="flex-row items-center gap-x-3">
+      <View class="flex-row bg-shade">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <View class="flex-col">
+            <View class={`size-2 ${i % 2 ? "bg-fg" : ""}`} />
+            <View class={`size-2 ${i % 2 ? "" : "bg-fg"}`} />
+          </View>
+        ))}
+      </View>
+      <Text class={kicker}>{t(`cars.${props.car}`)}</Text>
+    </View>
+  );
+}
+
+function RallyAction(props: { id: string; label: string; onPress: () => void; primary?: boolean }) {
+  return (
+    <View role="button" agentId={props.id} label={props.label} tabIndex={0} autofocus={props.primary} onPress={props.onPress}
+      class="group min-h-11 w-56 flex-row items-center gap-x-4 ps-3 bg-gradient-to-r from-shade/60 to-transparent focus:from-[#ffc231] focus:to-[#e68c22] hover:from-[#ffc231] hover:to-[#e68c22]">
+      <View class="flex-row gap-x-1 rotate-12">
+        <View class="h-5 w-1.5 bg-accent-ink group-focus:bg-shade group-hover:bg-shade" />
+        <View class="h-5 w-1 bg-accent-ink group-focus:bg-shade group-hover:bg-shade" />
+      </View>
+      <Text class="text-base font-bold uppercase tracking-wide text-trim text-fg-strong group-focus:text-shade group-hover:text-shade">{props.label}</Text>
+    </View>
+  );
+}
+
 function Title(props: { world: World; stores: MenuStores }) {
   const { world, stores: s } = props;
   const best = useStore(s.best);
   const bestCar = useStore(s.bestCar);
+  const car = useStore(s.garageCar);
   const viewport = useViewport();
-  // A phone on its side is too short for one column: the menu stands beside the title.
-  const beside = () => viewport().breakpoint === "phoneLandscape";
+  const compact = () => viewport().height < 520 || viewport().width < 860;
   const ask = (action: string, value = "") => og.input.intent(world, UiAction, { action, value });
   return (
-    <Screen stack={screens} name="title" class="justify-center" backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-shade/90 via-shade/50 to-transparent" />}>
-      <View class={beside() ? "flex-row items-center gap-x-10 ps-8" : "flex-col items-start gap-y-7 max-w-xl ps-8"}>
-        <View class="flex-col items-start gap-y-4">
-          <Text class={kicker}>{t("game.tagline")}</Text>
-          <Text role="heading" level={1} class={`${heading} ${beside() ? "text-4xl" : "text-6xl"} leading-none`}>
+    <Screen stack={screens} name="title" class="justify-center" backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-shade/95 via-shade/15 to-transparent" />}>
+      <View class={compact() ? "flex-col items-start gap-y-3 ps-5" : "flex-col items-start gap-y-7 max-w-xl ps-8"}>
+        <View class={`flex-col items-start ${compact() ? "gap-y-1" : "gap-y-4"}`}>
+          <PitBoard car={car() || "roadster"} />
+          <Text role="heading" level={1} class={`${heading} ${compact() ? "text-3xl" : "text-6xl"} leading-none`}>
             {t("game.title")}
           </Text>
           <Text class="text-sm text-fg-muted">{best() > 0 ? t("menu.best", { time: lapTime(best()), car: t(`cars.${bestCar()}`) }) : t("menu.noBest")}</Text>
         </View>
-        <MenuList wrap label={t("game.title")}>
-          <MenuEntry id="race" label={t("menu.race")} size={beside() ? "md" : "lg"} autofocus onPress={() => screens.request(world, "push", "cars")} />
-          <MenuEntry id="free-drive" label={t("menu.freeDrive")} size={beside() ? "md" : "lg"} onPress={() => screens.request(world, "go", "playing")} />
-          <MenuEntry id="garage" label={t("menu.garage")} size={beside() ? "md" : "lg"} onPress={() => ask("garage", "enter")} />
-          <MenuEntry id="settings" label={t("menu.settings")} size={beside() ? "md" : "lg"} minor onPress={() => screens.request(world, "push", "settings")} />
-        </MenuList>
+        <View role="menu" focusGroup="wrap" focusMemory label={t("game.title")} class="flex-col gap-y-1">
+          <RallyAction id="race" label={t("menu.race")} primary onPress={() => screens.request(world, "push", "cars")} />
+          <RallyAction id="free-drive" label={t("menu.freeDrive")} onPress={() => screens.request(world, "go", "playing")} />
+          <RallyAction id="garage" label={t("menu.garage")} onPress={() => ask("garage", "enter")} />
+          <RallyAction id="settings" label={t("menu.settings")} onPress={() => screens.request(world, "push", "settings")} />
+        </View>
       </View>
     </Screen>
   );
@@ -232,24 +265,36 @@ function GarageMenu(props: { world: World; stores: MenuStores }) {
   const cars = useStore(s.cars);
   const picked = useStore(s.garageCar);
   const ready = useStore(s.garageReady);
+  const viewport = useViewport();
+  const compact = () => viewport().height < 520 || viewport().width < 860;
   const ask = (action: string, value: string) => og.input.intent(world, UiAction, { action, value });
   return (
-    <Screen stack={screens} name="garage" class="justify-end" onBack={() => ask("garage", "leave")} backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-shade/85 via-shade/25 to-transparent" />}>
-      <View class="flex-col items-start gap-y-5 ps-8 pb-8">
-        <View class="flex-col items-start gap-y-3">
-          <Text class={kicker}>{t("garage.title")}</Text>
-          <Text role="heading" level={1} class={`${heading} text-5xl leading-none`}>{ready() ? t(`cars.${picked()}`) : t("garage.loading")}</Text>
+    <Screen stack={screens} name="garage" onBack={() => ask("garage", "leave")} backdrop={() => <View class="absolute inset-0 bg-gradient-to-b from-shade/95 via-shade/10 to-transparent" />}>
+      <View class={`flex-col ${compact() ? "p-4 gap-y-2" : "p-8 gap-y-5"}`}>
+        <View class="flex-row items-center justify-between">
+          <View class="flex-col gap-y-1">
+            <Text class={kicker}>{t("garage.title")}</Text>
+            <Text role="heading" level={1} class={`${heading} ${compact() ? "text-2xl" : "text-5xl"} leading-none`}>{ready() ? t(`cars.${picked()}`) : t("garage.loading")}</Text>
+          </View>
+          <MenuEntry id="garage-back" label={t("garage.back")} size="md" minor class="w-52" autofocus={!ready()} onPress={() => ask("garage", "leave")} />
         </View>
-        <MenuList wrap label={t("garage.title")}>
-          <Show when={ready()}>
-            <For each={cars()}>
-              {(car: () => { id: string; name: string }) => (
-                <MenuEntry id={`pick-${car().id}`} label={t(car().name)} size="md" line={car().id === picked() ? t("garage.driving", { car: t(car().name) }) : undefined} minor={car().id !== picked()} autofocus={car().id === picked()} onPress={() => ask("pick", car().id)} />
+        <Show when={ready()}>
+          <View role="group" label={t("garage.title")} focusGroup="wrap" class="flex-row gap-x-2 max-w-2xl">
+            <For each={cars()} key={(car) => car.id}>
+              {(car) => (
+                <View role="button" agentId={`pick-${car().id}`} tabIndex={0} selected={car().id === picked()} autofocus={car().id === picked()}
+                  label={car().id === picked() ? t("garage.driving", { car: t(car().name) }) : t(car().name)} onPress={() => ask("pick", car().id)}
+                  class="group flex-1 flex-row items-center gap-x-3 py-2 text-shadow-soft focus-visible:border-b-2 focus-visible:border-accent hover:border-b-2 hover:border-accent">
+                  <View class={`w-1.5 h-8 rotate-12 group-hover:bg-accent ${car().id === picked() ? "bg-accent-ink" : "bg-tint/40"}`} />
+                  <View class="flex-col gap-y-2">
+                    <Text class={`text-base uppercase tracking-wide font-bold text-trim ${car().id === picked() ? "text-accent-ink" : "text-fg"}`}>{t(car().name)}</Text>
+                    <Text class="text-xs font-mono text-trim text-fg">{car().speed} km/h</Text>
+                  </View>
+                </View>
               )}
             </For>
-          </Show>
-          <MenuEntry id="garage-back" label={t("garage.back")} size="md" minor autofocus={!ready()} onPress={() => ask("garage", "leave")} />
-        </MenuList>
+          </View>
+        </Show>
       </View>
     </Screen>
   );
@@ -264,31 +309,47 @@ function Results(props: { world: World; stores: MenuStores }) {
   const rank = useStore(s.rank);
   const ask = (action: string) => og.input.intent(world, UiAction, { action, value: "" });
   const result = () => place() === 1 ? t("results.won") : t("results.second");
-  const order = () => {
-    const you = { place: place(), name: t("results.you"), value: lapTime(total()), self: true };
-    const rival = { place: place() === 1 ? 2 : 1, name: t("results.rival"), value: rivalTotal() > 0 ? lapTime(rivalTotal()) : t("results.dnf") };
-    return place() === 1 ? [you, rival] : [rival, you];
-  };
+  const viewport = useViewport();
+  const compact = () => viewport().height < 520 || viewport().width < 860;
   return (
     <Screen stack={screens} name="results" class="justify-end" backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-shade/90 via-shade/40 to-transparent" />}>
-      <View class="flex-col items-start gap-y-5 ps-8 pb-8">
-        <View class="flex-col items-start gap-y-3">
-          <Text class={kicker}>{t("results.total", { time: lapTime(total()) })}</Text>
-          <Text role="heading" level={1} class={`${heading} text-5xl leading-none`}>{result()}</Text>
+      <View class={`flex-col items-start ${compact() ? "gap-y-3 p-4" : "gap-y-7 p-8"}`}>
+        <View class="flex-row items-center gap-x-4">
+          <Text class="font-mono text-5xl font-bold text-accent-ink text-trim">{t("hud.place", { place: place() })}</Text>
+          <Text role="heading" level={1} class={`${heading} ${compact() ? "text-2xl" : "text-5xl"} leading-none`}>{result()}</Text>
         </View>
-        <Standings rows={order()} label={result()} />
-        <View class="flex-row items-baseline gap-x-6 ps-4">
-          <Text class="font-mono text-base text-fg">{t("results.bestLap", { time: lapTime(raceBest()) })}</Text>
-          <Show when={rank() > 0}>
-            <Text class="text-sm font-semibold text-accent-ink">{t("results.rank", { rank: rank() })}</Text>
-          </Show>
+        <View class="flex-row items-start gap-x-6">
+          <Readout class={place() === 1 ? "" : "mt-4"} label={t("results.you")} value={lapTime(total())} size={compact() ? "md" : "lg"} note={t("results.bestLap", { time: lapTime(raceBest()) })} noteTone="accent" />
+          <Readout class={place() === 1 ? "mt-4" : ""} label={t("results.rival")} value={rivalTotal() > 0 ? lapTime(rivalTotal()) : t("results.dnf")} size="sm" />
         </View>
-        <MenuList wrap label={result()}>
-          <MenuEntry id="again" label={t("results.again")} size="md" autofocus onPress={() => ask("again")} />
-          <MenuEntry id="title" label={t("results.toTitle")} size="md" minor onPress={() => ask("newgame")} />
-        </MenuList>
+        <Show when={rank() > 0}>
+          <Text class={kicker}>{t("results.rank", { rank: rank() })}</Text>
+        </Show>
+        <View role="menu" label={result()} focusGroup="wrap" class="gap-y-1">
+          <RallyAction id="again" label={t("results.again")} primary onPress={() => ask("again")} />
+          <RallyAction id="title" label={t("results.toTitle")} onPress={() => ask("newgame")} />
+        </View>
       </View>
     </Screen>
+  );
+}
+
+function PitStop() {
+  const race = useResource(Race);
+  const garage = useResource(Garage);
+  const drive = useResource(Drive);
+  const racing = () => (race()?.phase ?? Phase.Free) !== Phase.Free;
+  return (
+    <View class="flex-col items-start gap-y-3">
+      <PitBoard car={(racing() ? race()?.car : garage()?.car) ?? "roadster"} />
+      <Text role="heading" level={1} class={`${heading} text-4xl leading-none`}>{t("shell.paused")}</Text>
+      <View class="flex-row items-center gap-x-4">
+        <Readout label={racing() ? t("hud.place", { place: race()!.place }) : t("menu.freeDrive")} value={`${Math.round(drive()?.kmh ?? 0)} km/h`} size="sm" tone="accent" />
+        <Show when={racing()}>
+          <Readout label={t("menu.race")} value={lapTime(race()!.clock)} size="sm" />
+        </Show>
+      </View>
+    </View>
   );
 }
 
@@ -313,12 +374,13 @@ export function mountUi(world: World): void {
       <GarageMenu world={world} stores={s} />
       <Cars world={world} stores={s} />
       <Settings world={world} stores={s} />
-      <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start ps-8 gap-y-7" onBack={play}>
-        <Text role="heading" level={1} class={`${heading} text-4xl leading-none`}>{t("shell.paused")}</Text>
-        <MenuList wrap label={t("shell.paused")}>
-          <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
-          <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={toTitle} />
-        </MenuList>
+      <Screen stack={screens} name="paused" class="flex-col justify-center items-start ps-8 gap-y-7" onBack={play}
+        backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-shade/95 via-shade/30 to-transparent" />}>
+        <PitStop />
+        <View role="menu" focusGroup="wrap" label={t("shell.paused")} class="flex-col gap-y-1">
+          <RallyAction id="resume" label={t("shell.resume")} primary onPress={play} />
+          <RallyAction id="quit" label={t("shell.quitToMenu.confirm")} onPress={toTitle} />
+        </View>
       </Screen>
     </View>
   ), {}, { layer: "menu" });
