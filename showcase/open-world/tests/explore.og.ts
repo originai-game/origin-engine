@@ -77,7 +77,7 @@ describe("crossing the island", () => {
     });
   });
 
-  test("each step sounds the ground under the boot: rock, then sand, then grass", async () => {
+  test("each step sounds the supporting surface, including floors above and below terrain", async () => {
     const run = await runPlaytest({
       runs: 2,
       invariants: ["state:stepsUnheard==0"],
@@ -99,7 +99,16 @@ describe("crossing the island", () => {
         // A stride is 2 m at a walk: 2.8 steps a second.
         "4.6:expect:state:steps>=7",
         "4.6:expect:state:steps<=10",
-        "4.7:quit",
+        "4.6:key_up:KeyW",
+        "4.8:stand:hall",
+        "5.3:key_down:KeyS",
+        "5.85:key_up:KeyS",
+        "5.9:expect:state:stepSurface==boards",
+        "6:stand:sight",
+        "6.4:key_down:KeyW",
+        "7.1:key_up:KeyW",
+        "7.2:expect:state:stepSurface==rock",
+        "7.3:quit",
       ].join(";"),
     });
     expect(run.quit).toBe(true);
