@@ -481,6 +481,23 @@ test("commands files preserve script steps and arguments across run and replay",
   expect(compared.code, compared.stderr).toBe(0);
 }, 120_000);
 
+gpuTest("og render keeps the exposure history when a clip starts mid-shot", () => {
+  const project = join(root, "render-exposure");
+  const made = og("create", project, "--form", "3d", "--look", "cinematic", "--no-prompt");
+  expect(made.code, made.stderr).toBe(0);
+  const history = (from: number) => {
+    const out = join(root, `clip-${from}`);
+    const r = Bun.spawnSync([ogBin(), "render", project, "--commands", "1.2:dump_render:view.json",
+      "--from", String(from), "--to", "1.4", "--fps", "15", "--size", "160x90", "--out", out],
+      { cwd: repo, env: { ...env, OG_RENDERER: process.env.OG_RENDERER ?? "hardware" } });
+    expect(r.exitCode, new TextDecoder().decode(r.stderr)).toBe(0);
+    return JSON.parse(readFileSync(join(out, "outputs", "view.json"), "utf8")).frameIndex;
+  };
+  const full = history(0);
+  expect(full).toBeGreaterThan(15);
+  expect(history(1)).toBe(full);
+}, 180_000);
+
 gpuTest("og render records its whole frame grid through New game's snapshot rewind", () => {
   const project = join(root, "render-rewind");
   const made = og("create", project, "--form", "2d", "--look", "pixel", "--no-prompt");

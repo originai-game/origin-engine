@@ -11,9 +11,9 @@
 //
 // Frame i of the render shows the world after T0 + i·k steps, where T0 is
 // round(from · rate) and k = rate / fps (the fps must divide the tick rate).
-// - A range sends frames I to I + N - 1, after W warm-up frames on the same
-//   grid before it (drawn, not sent: the renderer's history, TAA and the
-//   adapted exposure, is then that of a run that drew them). Ticks between
+// - A range sends frames I to I + N - 1, after at least W warm-up frames on
+//   the same grid. Replay from the first adapting exposure: its history
+//   depends on all the light changes before the range. Ticks between
 //   frames are simulated without drawing, from the start: a range never starts
 //   from another process's world, which would lack what lives outside it
 //   (the terrains and assets the script loaded). With --audio the capture mixer's
@@ -37,6 +37,7 @@ import { attachRenderer, loadNativeHost, native } from "./index.ts";
 import { readProject } from "./project.ts";
 import { openAudio } from "./audio.ts";
 import { nativePlatform } from "./platform.ts";
+import { og } from "../index.ts";
 import { createEngine, fixedClock, type Engine, type GameToken, type Result } from "../runtime.ts";
 import { decodeWire } from "../runtime/wire.ts";
 import type { NativeRenderFrame } from "../../types/internal.d.ts";
@@ -254,8 +255,21 @@ if (leader) {
   simulate(tickOf(end!));
 } else {
   const from = tickOf(first!);
-  // Warm-up frames on the frame grid before the range: drawn, not sent.
-  for (let t = Math.max(elapsed, warmTick(first!)); t < from && !quit; t += step) drawAt(t);
+  // A fixed number of frames can warm TAA but cannot reconstruct the eye's
+  // exposure after a bright-to-dark cut. Check after stepping: a command or
+  // game system may switch the look on this very tick. Once metering starts,
+  // draw the rest of the grid, including any manual frames that reset it.
+  const warm = warmTick(first!);
+  let replay = false;
+  for (let t = from % step; t < from && !quit; t += step) {
+    if (!replay && t < warm) {
+      simulate(t);
+      const settings = engine.world.resource(og.RenderSettings);
+      replay = settings.ok && settings.value.autoExposure && (settings.value.adaptSpeedUp > 0 || settings.value.adaptSpeedDown > 0);
+      if (!replay) continue;
+    }
+    drawAt(t);
+  }
   // What happened in the warm-up belongs to the frames before the range.
   if (first! > 0) engine.probe.timeline();
   let sent = 0;

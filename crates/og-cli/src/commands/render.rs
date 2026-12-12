@@ -25,9 +25,9 @@
 //! with their times and ticks (`contact_sheet.rs`): the review surface.
 //!
 //! `--jobs N` splits the range in N parts, run at once. Each part runs the
-//! script from tick 0, simulating without drawing up to a few frames before
-//! its range, draws those warm-up frames (so the renderer's history, TAA
-//! and adapted exposure, has settled) and renders its frames; ffmpeg
+//! script from tick 0, drawing from the first adapting exposure or the
+//! start of TAA warm-up, whichever comes first. Only frames in the range
+//! are sent to the encoder; ffmpeg
 //! concatenates the parts. A part never starts from another process's
 //! world: what lives outside the world (terrains and other assets the
 //! script loaded, the UI) would be missing from it. With `--audio`, a
@@ -59,7 +59,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 
 const USAGE: &str = "usage: og render [project] --commands \"t:action[:args];...\" | --commands-file <f> | --timeline <name> [--fps F] [--from S] [--to S] [--size WxH] [--out DIR|out.mp4|out.webm] [--frames png|jpg] [--audio] [--contact-sheet COLS] [--keyframes [--keyframe-change F] [--keyframe-gap S]] [--jobs N] [--seed S] [--json] [--no-check]";
 
-/// Frames each job of `--jobs` draws before its range, unsent.
+/// TAA warm-up frames before a range, unsent.
 const WARMUP: u32 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,7 +92,7 @@ pub struct RenderReq {
     /// Output frame rate (must divide tick rate; default 30).
     #[serde(default)]
     pub fps: Option<u32>,
-    /// Start time in seconds (default 0.0).
+    /// Start time in seconds (default 0.0). Earlier frames replay for exposure adaptation.
     #[serde(default)]
     pub from: Option<f64>,
     /// End time in seconds (defaults to timeline duration when `--timeline` is set).
@@ -122,7 +122,7 @@ pub struct RenderReq {
     /// Minimum gap in seconds between keyframes.
     #[serde(default)]
     pub keyframe_gap: Option<f64>,
-    /// Parallel render worker count (default 1).
+    /// Parallel render workers (default 1). Each replays its own exposure history.
     #[serde(default)]
     pub jobs: Option<u32>,
     /// Deterministic RNG seed.
