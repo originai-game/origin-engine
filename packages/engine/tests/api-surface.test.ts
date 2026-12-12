@@ -34,6 +34,11 @@ const Every = defineComponent(
 // A list of handles of one of the kinds rumpus-isle #2 lacked, and one beside it.
 const Fonts = defineComponent("SurfaceFonts", { fonts: engineExports.list(engineExports.Font(), 2) });
 const Noop = defineSystem("SurfaceNoop", { reads: [Marker] }, () => {});
+
+test("an uninitialised import identifies the system and declaration that needs it", () => {
+  expect(() => defineSystem("Camera", { reads: [Marker, undefined as never] }, () => {})).toThrow(/Camera.*reads\[1\].*circular/);
+  expect(() => defineSystem("Lens", { access: { resources: [undefined as never] } }, () => {})).toThrow(/Lens.*access.resources\[0\]/);
+});
 const game = og.game({ systems: [Noop] }) as unknown as GameToken;
 
 let engine: Engine;

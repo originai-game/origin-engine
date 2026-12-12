@@ -124,6 +124,12 @@ export function defineHook(name: string, component: Token, desc: HookDescIn, run
 const tokenRef = (t: Token) => ({ kind: t.kind, name: t.name });
 
 export function defineSystem(name: string, desc: SystemDescIn, run: Function): SystemToken {
+  function checkTokens(path: string, tokens?: readonly Token[]) {
+    const index = tokens?.findIndex((token) => !token?.name) ?? -1;
+    if (index >= 0) throw new Error(`defineSystem('${name}'): missing type at ${path}[${index}]. Check the import and circular dependencies; declare shared types before the systems that use them.`);
+  }
+  for (const key of ["reads", "writes", "changed", "added", "removed", "without"] as const) checkTokens(key, desc[key]);
+  for (const key of ["read", "write", "resources", "resourcesWrite"] as const) checkTokens(`access.${key}`, desc.access?.[key]);
   const reads = [...(desc.reads ?? [])];
   const writes = [...(desc.writes ?? [])];
   const filters = [...(desc.changed ?? []), ...(desc.added ?? []), ...(desc.removed ?? [])];
@@ -131,6 +137,7 @@ export function defineSystem(name: string, desc: SystemDescIn, run: Function): S
   const queryWrites: Token[] = [];
   const wireQueries: Record<string, unknown> = {};
   for (const [qName, qd] of Object.entries(desc.queries ?? {})) {
+    for (const key of ["all", "write", "none", "changed", "added"] as const) checkTokens(`queries.${qName}.${key}`, qd[key]);
     queryReads.push(...(qd.all ?? []), ...(qd.changed ?? []), ...(qd.added ?? []));
     queryWrites.push(...(qd.write ?? []));
     wireQueries[qName] = {
