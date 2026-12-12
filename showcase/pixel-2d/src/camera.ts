@@ -20,7 +20,6 @@ export function startCamera(world: World): void {
     orthographic: orthographic(world),
     height: viewHeight(world),
     position: { x: (viewHeight(world) * ASPECT) / 2, y: low + 1, z: 50 },
-    // Match the HUD's ink where integer scaling leaves a margin.
     background: { r: 0.007, g: 0.004, b: 0.016 },
   });
   // The title's dolly: it drifts along the meadow and back, the rail carrying the view with it.

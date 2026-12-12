@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
-import { Image, Show, Text, View, mount, t } from "@origingame/engine/ui";
-import { InputGlyph, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { Image, Show, Text, View, createSignal, mount, t } from "@origingame/engine/ui";
+import { Confirm, InputGlyph, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { PlatformerHud } from "./hud.tsx";
 import "../content/strings/game.en.ts";
 
@@ -27,10 +27,11 @@ export function startUi(world: World) {
   screens.start(world);
 }
 
+const shard = () => <Image src="base/ui/icon-shard" class="size-6 object-contain pixelated" />;
+
 /** The HUD and the menus; quitting to the menu restarts the cavern. */
 export function mountUi(world: World, restart: (world: World) => void) {
   const play = () => screens.request(world, "go", "playing");
-  const toTitle = () => restart(world);
 
   mount(
     world,
@@ -49,12 +50,13 @@ export function mountUi(world: World, restart: (world: World) => void) {
   mount(
     world,
     () => {
+      const quitting = createSignal(false);
       return (
         <View class="absolute inset-0 overflow-hidden pointer-events-none pixelated" focusGroup="wrap" focusMemory label="Emberwood Cavern">
           <Screen
             stack={screens}
             name="title"
-            class="justify-center"
+            class="justify-between items-start ps-[6%] py-8"
             backdrop={() => (
               <>
                 <Image src="base/ui/key-art" class="absolute inset-0 w-full h-full object-cover pixelated" />
@@ -62,30 +64,29 @@ export function mountUi(world: World, restart: (world: World) => void) {
               </>
             )}
           >
-            <View class="flex-col items-start gap-y-5 ps-6">
-              <Text role="heading" level={1} class="text-5xl leading-tight tracking-wider uppercase text-[#fff5df] text-shadow-lift">
-                {"Emberwood\nCavern"}
-              </Text>
-              <MenuList class="w-48">
-                <MenuEntry id="newgame" label={t("shell.newGame")} autofocus onPress={play} class="uppercase text-[#ffd26a]" />
-              </MenuList>
+            <View class="flex-col items-start">
+              <Text role="heading" level={1} class="text-5xl leading-tight tracking-wider uppercase text-[#fff5df] text-shadow-lift">{t("cavern.title")}</Text>
+              <Text class="text-3xl tracking-widest uppercase text-[#ffd26a] text-shadow-lift">{t("cavern.subtitle")}</Text>
             </View>
+            <MenuList class="w-48" marker={shard}>
+              <MenuEntry id="newgame" label={t("shell.newGame")} autofocus onPress={play} class="uppercase text-[#ffd26a]" />
+            </MenuList>
           </Screen>
 
           <Screen
             stack={screens}
             name="paused"
-            class="items-center justify-center"
+            class="items-start justify-center ps-[6%]"
             onBack={play}
-            backdrop={() => <View class="absolute inset-0 bg-[#0d0916]/70" />}
+            backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-[#0d0916]/95 via-[#0d0916]/70 to-[#0d0916]/20" />}
           >
-            <View class="flex-col items-start gap-y-5 w-pane-xs max-w-full px-6">
+            <View class="flex-col items-start gap-y-5 w-pane-xs max-w-full">
               <Text role="heading" level={1} class="text-3xl tracking-widest uppercase text-[#fff5df] text-shadow-lift">
                 {t("shell.paused")}
               </Text>
-              <MenuList wrap label={t("shell.paused")} class="w-full">
+              <MenuList wrap label={t("shell.paused")} class="w-full" marker={shard}>
                 <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
-                <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={toTitle} />
+                <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={() => quitting.set(true)} />
               </MenuList>
               <View class="flex-row flex-wrap gap-3">
                 {["jump", "dash", "attack"].map((action) => (
@@ -96,6 +97,9 @@ export function mountUi(world: World, restart: (world: World) => void) {
                 ))}
               </View>
             </View>
+            <Confirm id="leave" open={quitting()} danger question={t("shell.quitToMenu")} detail={t("shell.quitToMenu.about")}
+              confirmLabel={t("shell.quitToMenu.confirm")} cancelLabel={t("shell.cancel")}
+              onCancel={() => quitting.set(false)} onConfirm={() => { quitting.set(false); restart(world); }} />
           </Screen>
         </View>
       );

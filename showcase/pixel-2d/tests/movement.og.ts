@@ -3,8 +3,7 @@
 // when in its tick each press went down, a jump pressed before landing taken
 // on landing within the action's buffer and one pressed too early lost, a
 // jump taken in coyote time off the mound's edge, a dash, a run on a pad's
-// stick and one on the touch stick. In the meadow's frame the HUD names
-// the cavern and the runner is on screen.
+// stick and one on the touch stick. The meadow shows the runner, dash and shard count.
 import { expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 import { budget } from "./budget.ts";
@@ -95,11 +94,11 @@ test("the runner runs, jumps in coyote time and from a buffered press, dashes, a
   const x = (file: string) => run.json<{ value: { position: [number, number, number] } }>(file).value.position[0];
   expect(x("after-pad.json"), "the pad's stick runs the runner right").toBeGreaterThan(x("before-pad.json") + 1);
   expect(x("after-touch.json"), "the touch stick runs the runner right").toBeGreaterThan(x("after-pad.json") + 1);
-  // The meadow's frame: the HUD names the cavern in its top-left panel (the runner on screen is an expect step).
   run.frame("meadow.png", () => {
     const { width, height } = run.png("meadow.png");
-    const ui = run.json<{ elements: Array<{ text: string; x: number; y: number }> }>("meadow-ui.json");
-    const title = ui.elements.find((e) => e.text === "Emberwood");
-    expect(title !== undefined && title.x < width / 4 && title.y < height / 8, "the HUD's panel names the cavern top left").toBe(true);
+    const ui = run.json<{ elements: Array<{ text: string; x: number; y: number; width: number; clipped: boolean }> }>("meadow-ui.json");
+    const top = ui.elements.filter((e) => !e.clipped && e.y >= 0 && e.y < height / 8);
+    expect(top.some((e) => /^(Dash Ready|Recharging)$/.test(e.text) && e.x >= 0 && e.x < width / 4), "dash status at top left").toBe(true);
+    expect(top.some((e) => /^[1-9]\d* \/ \d+$/.test(e.text) && e.x > width * 0.75 && e.x + e.width <= width), "collected shards at top right").toBe(true);
   });
 });

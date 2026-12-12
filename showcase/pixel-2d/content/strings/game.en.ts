@@ -34,6 +34,7 @@ export default file.strings({
     "shell.language": "Language",
     "shell.language.about": "Menu and text language.",
     "cavern.title": "Emberwood",
+    "cavern.subtitle": "Cavern",
     "cavern.health": "Vitality",
     "cavern.guardian": "Guardian",
     "cavern.slam": "Slam!",

@@ -101,6 +101,9 @@ function scenery(world: World): void {
 
 export function startLevel(world: World): void {
   backdrops(world);
+  const cliff = must(og.load.tilemap(world, "base/tiles/cliff"));
+  const edge = must(world.spawn({ name: "cliff", position: { x: -16, y: LEVEL_TOP - 6, z: 0 } }));
+  must(world.insert(edge, og.Tilemap, { map: cliff.map, layer: LAYER.level, collision: false }));
   const map = must(og.load.tilemap(world, "base/tiles/level"));
   const level = must(world.spawn({ name: "level", position: { x: 0, y: LEVEL_TOP, z: 0 } }));
   must(world.insert(level, og.Tilemap, { map: map.map, layer: LAYER.level, collision: true }));

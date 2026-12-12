@@ -18,23 +18,11 @@ export function PlatformerHud() {
   const embers = useResource(Embers);
   const touch = useRead((world) => og.input.device(world) === "touch");
   const viewport = useViewport();
-  const grid = useResource(og.Stylise);
-  // The pixel look centres an integer multiple of its logical rows inside the output.
-  const inset = () => {
-    const { width, height, dpr } = viewport();
-    const rows = grid()?.pixelHeight ?? 0;
-    if (!rows || height <= 0) return { top: 0, bottom: 0, left: 0, right: 0 };
-    const fit = Math.floor((height * dpr) / rows);
-    const scale = Math.min(grid()?.pixelUpscale || fit, fit);
-    const y = scale ? (height - (rows * scale) / dpr) / 2 : 0;
-    const x = (y * width) / height;
-    return { top: y, bottom: y, left: x, right: x };
-  };
   const dashReady = () => (dash()?.charges ?? 1) > 0;
 
   return (
     <SafeFrame class="pointer-events-none pixelated">
-      <View class="absolute" style={inset()}>
+      <View class="absolute inset-0">
         <View class="absolute top-3 start-3 flex-row items-center gap-x-2">
           <View class="size-10 bg-[#221938] border-2 border-t-[#ffe29a] border-l-[#ffe29a] border-b-[#8a4d16] border-r-[#8a4d16] overflow-hidden flex-none">
             <Image src="base/ui/hero-portrait" class="w-full h-full object-cover pixelated" />
@@ -59,7 +47,7 @@ export function PlatformerHud() {
 
         <Show when={guardian()?.state === STATE.idle || guardian()?.state === STATE.slam}>
           <BossBar
-            class={`absolute self-center w-52 max-w-[80%] ${viewport().width - 2 * inset().left < 580 ? "bottom-2" : "top-3"}`}
+            class={`absolute self-center w-52 max-w-[80%] ${viewport().width < 580 ? "bottom-2" : "top-3"}`}
             name={t("cavern.guardian")}
             phase={guardian()?.state === STATE.slam ? t("cavern.slam") : t("cavern.idle")}
             value={boss()?.value ?? 0}
