@@ -10,6 +10,28 @@ import { budget } from "./budget.ts";
 
 const press = (t: number, key: string) => [`${t.toFixed(2)}:key_down:${key}`, `${(t + 0.05).toFixed(2)}:key_up:${key}`];
 
+test("touching the lever button starts the raft and a touch pauses play", async () => {
+  const run = await runPlaytest({
+    size: "844x390",
+    runs: 2,
+    commands: [
+      "0.05:show:playing",
+      "0.3:touch:1:down:400,160", "0.35:touch:1:up:400,160",
+      "0.5:teleport:hero:84.2,5.3", "1.2:expect:state:leverOn==0",
+      "1.3:touch:1:down:touch-use", "1.4:touch:1:up:touch-use",
+      "1.6:expect:state:leverOn==1", "2.4:expect:state:raftX>89",
+      "2.5:touch:1:down:touch-pause", "2.55:touch:1:up:804,84",
+      "2.9:dump_ui:pause.json", "3:quit",
+    ].join(";"),
+    require: ["a runner throws the lever", "the lever sets the raft moving"],
+    budget: budget("wind", "main", "lights-2d", "metaballs", "overlay"),
+  });
+  expect(run.hashes[0]).toBe(run.hashes[1]);
+  const pause = run.json<{ elements: { id: string; text?: string }[] }>("pause.json").elements;
+  expect(pause.some((e) => e.id === "resume")).toBe(true);
+  for (const hint of ["jump", "dash", "slash"]) expect(pause.filter((e) => e.text?.toLowerCase() === hint)).toHaveLength(1);
+});
+
 test("planks fall and return, brambles and lava hurt, the see-saw tips, the lever moves the raft, the rubble breaks", async () => {
   const run = await runPlaytest({
     runs: 2,

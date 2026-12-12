@@ -1,5 +1,6 @@
 import {
   Show,
+  Text,
   TouchPrimitive,
   View,
   type UiChild,
@@ -41,7 +42,7 @@ export interface VirtualJoystickProps {
   size?: VirtualJoystickSize | undefined;
   /** Stable agent/probe identifier (`agentId`). */
   id?: string | undefined;
-  /** Accessible label read by screen readers and probes. */
+  /** Accessible label. A button without custom children also draws this text, defaulting to the action name. */
   label?: string | undefined;
   /** Additional Tailwind utility classes applied to the outer touch zone container. */
   class?: string | undefined;
@@ -55,6 +56,7 @@ export interface VirtualJoystickProps {
 
 /**
  * Native touch joystick, directional pad, or aimed action button backed by `TouchPrimitive` and hardware-tracked `knob`.
+ * `<VirtualJoystick kind="button" action="use" label={t("hint.use")} />` drives the same action as the keyboard. Pass an icon as children to replace the caption.
  *
  * Also known as: touch joystick, touch controls, mobile stick, thumbstick, touch button, d-pad
  */
@@ -81,7 +83,7 @@ export function VirtualJoystick(props: VirtualJoystickProps): UiChild {
         when={kind() !== "button"}
         fallback={
           <View class={`relative flex items-center justify-center pointer-events-none ${props.knobClass ?? ""}`}>
-            {props.children}
+            {props.children ?? <Text class="text-sm font-bold text-fg-strong text-center text-shadow-md">{props.label ?? props.action}</Text>}
           </View>
         }
       >

@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
 import { Image, Show, Text, View, createSignal, mount, t } from "@origingame/engine/ui";
-import { Confirm, InputGlyph, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { Confirm, KeyHints, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { PlatformerHud } from "./hud.tsx";
 import "../content/strings/game.en.ts";
 
@@ -88,14 +88,8 @@ export function mountUi(world: World, restart: (world: World) => void) {
                 <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
                 <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={() => quitting.set(true)} />
               </MenuList>
-              <View class="flex-row flex-wrap gap-3">
-                {["jump", "dash", "attack"].map((action) => (
-                  <View class="flex-row items-center gap-x-1">
-                    <InputGlyph action={action} size="sm" variant="badge" capClass="font-sans rounded-none" />
-                    <Text class="text-xs uppercase text-[#fff5df]">{t(`cavern.hint.${action}`)}</Text>
-                  </View>
-                ))}
-              </View>
+              <KeyHints variant="badge" capClass="font-sans rounded-none" labelClass="uppercase text-[#fff5df]"
+                hints={["jump", "dash", "attack"].map((action) => ({ action, label: t(`cavern.hint.${action}`) }))} />
             </View>
             <Confirm id="leave" open={quitting()} danger question={t("shell.quitToMenu")} detail={t("shell.quitToMenu.about")}
               confirmLabel={t("shell.quitToMenu.confirm")} cancelLabel={t("shell.cancel")}

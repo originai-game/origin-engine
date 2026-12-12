@@ -62,7 +62,7 @@ export function PlatformerHud() {
           />
         </Show>
 
-        <Show when={(focus()?.focus ?? 0) !== 0}>
+        <Show when={!touch() && (focus()?.focus ?? 0) !== 0}>
           <View class="absolute bottom-20 self-center flex-row items-center gap-x-1.5 bg-[#140e22]/95 border-2 border-[#ffe29a] corner-pixel rounded-xs px-2.5 py-1">
             <InputGlyph action="use" size="sm" variant="badge" capClass="font-sans rounded-none bg-[#23193b] border-[#8b7ab3] text-[#fff2d6]" />
             <Text class="text-[11px] uppercase tracking-wider text-[#ffd26a]">{t("cavern.hint.lever")}</Text>
@@ -70,8 +70,13 @@ export function PlatformerHud() {
         </Show>
       </View>
 
-      {/* Touch: the run stick bottom-start, jump, dash and slash buttons bottom-end, once a finger has played. */}
+      {/* Keep the three moves in place when the lever comes into reach. */}
       <Show when={touch()}>
+        <VirtualJoystick id="touch-pause" action="session.pause" kind="button" class="absolute top-14 end-3 size-14" label={t("shell.pause")} />
+        <Show when={(focus()?.focus ?? 0) !== 0}>
+          <VirtualJoystick id="touch-use" action="use" kind="button" size="sm" label={t("cavern.hint.lever")}
+            class={viewport().width < 800 ? "absolute bottom-44 self-center" : "absolute bottom-16 self-center"} ringClass="border-[#ffe29a] bg-[#140e22]/90" />
+        </Show>
         <View class="absolute bottom-6 start-6 pointer-events-auto">
           <VirtualJoystick id="stick" action="move" size="md" floating label={t("cavern.hint.run")} />
         </View>
