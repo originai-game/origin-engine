@@ -1,30 +1,26 @@
-import { defineEvent, defineSystem, og, str, type World } from "@origingame/engine";
-import { Show, Text, View, mount, t, useResource, useStore } from "@origingame/engine/ui";
-import { Button, KeyHints, MenuEntry, MenuList, SafeFrame, defineScreenStack, type ScreenRule } from "@origingame/engine/ui/controls";
+import { og, type World } from "@origingame/engine";
+import { Show, Text, View, mount, t, useResource } from "@origingame/engine/ui";
+import { Button, KeyHints, MenuEntry, MenuList, Panel, SafeFrame, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { OutpostAction, OutpostState, SQUAD_COUNT } from "./outpost.ts";
 import "../content/strings/game.en.ts";
 
-const UiAction = defineEvent("OutpostUiAction", { action: str(16), value: str(24) });
-
-const rules: Record<string, ScreenRule> = {
-  title: { world: "run", maps: ["menu"], mix: null },
-  playing: { world: "run", above: "hold", maps: ["session", "gameplay"], mix: null },
-  paused: { maps: ["menu"], mix: { fade: 0.25, volume: [1, 0.5, 0.4], lowpass: [0, 900, 700] } },
-};
-
-export const screens = defineScreenStack<string>({ id: "ui", state: "session", initial: "title", screens: rules });
-export const gameStates = screens.states;
-
-export const uiCommands = {
-  show: (world: World, [view = "playing"]: readonly string[]) => {
-    if (!(view in rules)) throw new Error(`Unknown screen: ${view}`);
-    og.input.intent(world, UiAction, { action: "show", value: view });
+/** The screens: the title, play, and the pause menu that holds the world on Escape or the gamepad's Start. */
+export const screens = defineScreenStack<string>({
+  id: "ui",
+  state: "session",
+  initial: "title",
+  screens: {
+    title: { world: "run", maps: ["menu"], mix: null },
+    playing: { world: "run", above: "hold", maps: ["session", "gameplay"], mix: null },
+    paused: { maps: ["menu"], mix: { fade: 0.25, volume: [1, 0.5, 0.4], lowpass: [0, 900, 700] } },
   },
-};
+  pause: { from: "playing", open: "paused" },
+});
 
 export function startUi(world: World): void {
   og.ui.configure(world, {
-    theme: { radius: { panel: 10 } },
+    // The skin: the scrim and the wells take the scene's dusk, the panels its plate.
+    theme: { radius: { panel: 10 }, colors: { shade: "#07101c", "layer-1": "#0d192b" } },
     font: (() => {
       const f = og.load.font(world, "base/fonts/InstrumentSans-Regular");
       if (!f.ok) throw new Error(f.reason);
@@ -37,21 +33,8 @@ export function startUi(world: World): void {
     })(),
   });
   og.i18n.setLocale(world, "en");
-  og.input.defineAction(world, { name: "session.pause", kind: "button", actionMap: "session", locked: true, bindings: [{ control: "Escape" }] });
-  screens.go(world, "title");
+  screens.start(world);
 }
-
-export const UiRouter = defineSystem(
-  "UiRouter",
-  { reads: [UiAction], writes: [og.AudioSource, og.AudioSnapshot, og.PointerLock] },
-  (_q, _t, world) => {
-    screens.sync(world);
-    if (screens.top(world) === "playing" && og.input.isActionJustPressed(world, "session.pause")) screens.push(world, "paused");
-    for (const ev of world.events(UiAction)) {
-      if (ev.action === "show") screens.go(world, ev.value);
-    }
-  },
-);
 
 function Hud(props: { world: World }) {
   const { world } = props;
@@ -102,47 +85,41 @@ function Hud(props: { world: World }) {
 }
 
 export function mountUi(world: World): void {
-  const stackStore = screens.stores(world).stack;
-  const play = () => og.input.intent(world, UiAction, { action: "show", value: "playing" });
-
-  mount(world, () => (
-    <Show when={useStore(stackStore)().at(-1) === "playing"}>
-      <Hud world={world} />
-    </Show>
-  ), {}, { layer: "hud" });
+  const play = () => screens.request(world, "go", "playing");
 
   mount(world, () => {
-    const view = () => useStore(stackStore)().at(-1) ?? "title";
+    const screen = useScreen(screens);
     return (
-      <View class="absolute inset-0 pointer-events-none" focusGroup="wrap" focusMemory label={t("game.title")}>
-        <Show when={view() === "title"}>
-          <View class={`absolute inset-0 pointer-events-auto ${screens.transitionClass("title")}`} modal focusGroup="stop" focusMemory>
-            <View class="absolute inset-0 bg-gradient-to-r from-[#07101c]/88 via-[#07101c]/42 to-transparent" />
-            <SafeFrame class="justify-center">
-              <View class="flex-col items-start gap-y-4 max-w-lg ps-8">
-                <Text class="text-xs font-semibold tracking-[0.26em] uppercase text-cyan-300">{t("game.tagline")}</Text>
-                <Text role="heading" level={1} class="text-6xl leading-none font-bold tracking-[0.04em] uppercase text-slate-50">{t("game.title")}</Text>
-                <Text class="text-sm leading-relaxed text-slate-200">{t("game.premise")}</Text>
-                <Button id="deploy-squad" variant="primary" size="lg" autofocus onPress={play} label={t("menu.deploy")}>{t("menu.deploy")}</Button>
-              </View>
-            </SafeFrame>
-          </View>
-        </Show>
-        <Show when={view() === "paused"}>
-          <View class={`absolute inset-0 bg-[#07101c]/82 pointer-events-auto ${screens.transitionClass("paused")}`} modal focusGroup="stop" focusMemory onAction={{ back: play, start: play }}>
-            <SafeFrame class="items-center justify-center">
-              <View class="flex-col items-center gap-y-4 bg-[#0d192b]/95 border border-cyan-400/35 rounded-panel p-6 w-pane-xs">
-                <Text role="heading" level={1} class="text-3xl font-bold uppercase text-slate-50">{t("menu.paused")}</Text>
-                <MenuList wrap label={t("menu.paused")} class="w-full">
-                  <MenuEntry id="resume" label={t("menu.resume")} size="md" autofocus onPress={play} />
-                </MenuList>
-              </View>
-            </SafeFrame>
-          </View>
-        </Show>
-      </View>
+      <Show when={screen() === "playing"}>
+        <Hud world={world} />
+      </Show>
     );
-  }, {}, { layer: "menu" });
+  }, {}, { layer: "hud" });
+
+  mount(world, () => (
+    <View class="absolute inset-0 pointer-events-none" focusGroup="wrap" focusMemory label={t("game.title")}>
+      <Screen
+        stack={screens}
+        name="title"
+        class="justify-center"
+        backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-shade/85 via-shade/40 to-transparent" />}
+      >
+        <View class="flex-col items-start gap-y-4 max-w-lg ps-8">
+          <Text class="text-xs font-semibold tracking-[0.26em] uppercase text-cyan-300">{t("game.tagline")}</Text>
+          <Text role="heading" level={1} class="text-6xl leading-none font-bold tracking-[0.04em] uppercase text-slate-50">{t("game.title")}</Text>
+          <Text class="text-sm leading-relaxed text-slate-200">{t("game.premise")}</Text>
+          <Button id="deploy-squad" variant="primary" size="lg" autofocus onPress={play} label={t("menu.deploy")}>{t("menu.deploy")}</Button>
+        </View>
+      </Screen>
+      <Screen stack={screens} name="paused" scrim class="items-center justify-center" onBack={play}>
+        <Panel title={t("menu.paused")} level={1} size="xs" class="items-center" titleClass="text-3xl font-bold uppercase text-fg-strong">
+          <MenuList wrap label={t("menu.paused")} class="w-full">
+            <MenuEntry id="resume" label={t("menu.resume")} size="md" autofocus onPress={play} />
+          </MenuList>
+        </Panel>
+      </Screen>
+    </View>
+  ), {}, { layer: "menu" });
 }
 
 export function uiFacts(world: World) {

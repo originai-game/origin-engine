@@ -14,7 +14,7 @@ import { RoadWatch, Roads, roadFacts, startRoads } from "./roads.ts";
 import { RelicLedger, Satchel, relicFacts, startGathering, startRelics } from "./relics.ts";
 import { Chest, ChestKeeping, chestCommands, chestFacts, startChest } from "./chest.ts";
 import { Expedition, ShrineKindling, ShrineReadiness, ShrineWards, shrineFacts, startShrines } from "./shrines.ts";
-import { UiRouter, gameCommands, gameStates, mountUi, startUi } from "./ui.tsx";
+import { mountUi, screens, startUi } from "./ui.tsx";
 import { Meadow, WispDrift, startWisps, wispFacts } from "./wisps.ts";
 import { Village, VillageStreaming, startVillage, villageFacts } from "./village.ts";
 import { BarrowDig, Earthworks, ShrineCourt, WetEarth, earthworksCommands, earthworksFacts, startEarthworks } from "./earthworks.ts";
@@ -58,10 +58,10 @@ const starts: ReadonlyArray<(world: World, map: HeightmapResult) => void> = [
 const facts: ReadonlyArray<(world: World) => Record<string, number | string>> = [islandFacts, seaFacts, explorerFacts, footstepFacts, shrineFacts, relicFacts, chestFacts, sceneryFacts, villageFacts, lodgeFacts, earthworksFacts, roadFacts, wispFacts, grottoFacts, weatherFacts, soundscapeFacts, cameraFacts, vistaFacts, chartFacts, journalFacts];
 
 export default og.game({
-  states: gameStates,
+  states: screens.states,
   resources: [Island, Tides, Expedition, Satchel, Chest, Grove, Village, Lodge, Earthworks, Roads, Meadow, Grotto, Skies, Shots, Vistas, Chart, Journal, Keeping],
   systems: [
-    UiRouter,
+    screens.router,
     ExplorerTraversal,
     FootstepSounds,
     ShrineWards,
@@ -90,7 +90,7 @@ export default og.game({
     LoadingGate,
     ...og.systems.cameras,
   ],
-  commands: { ...gameCommands, ...weatherCommands, ...chestCommands, ...earthworksCommands, ...standCommands },
+  commands: { ...screens.commands, ...weatherCommands, ...chestCommands, ...earthworksCommands, ...standCommands },
   commandHelp: standHelp,
   start(world) {
     const map = generateIsland();

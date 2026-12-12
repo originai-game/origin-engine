@@ -18,7 +18,7 @@ import { Platforms, Rides, platformFacts, startPlatforms } from "./platforms.ts"
 import { RunnerControl, runnerFacts } from "./runner.ts";
 import { restartWith } from "./restart.ts";
 import { JoinSeats, startSeats } from "./seats.ts";
-import { UiRouter, gameCommands, gameStates, mountUi, startUi } from "./ui.tsx";
+import { mountUi, screens, startUi } from "./ui.tsx";
 
 const resources = [Fx, JumpLog, LevelLog, Embers, Foes, Shrine, View, Guardian, Rubble, Lava, Sway, Rides, Beat];
 
@@ -44,13 +44,13 @@ function start(world: World): void {
 const restart = restartWith(start, resources);
 
 export default og.game({
-  states: gameStates,
+  states: screens.states,
   resources,
   systems: [
     ...og.systems.abilities,
     ...og.systems.interact,
     ...og.systems.inventory,
-    UiRouter,
+    screens.router,
     SubmitInput,
     JoinSeats,
     RunnerControl,
@@ -70,7 +70,7 @@ export default og.game({
     ...og.systems.cameras,
     ...og.systems.viewportFit,
   ],
-  commands: { ...gameCommands, menu: restart },
+  commands: { ...screens.commands, menu: restart },
   start,
   ui: (world: World) => mountUi(world, restart),
   facts: (world: World) => ({

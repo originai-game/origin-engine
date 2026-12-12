@@ -18,7 +18,7 @@ import { Keep, KeepFarm, saveCommands, saveFacts, startSave } from "./save.ts";
 import { Shop, Trade, freeMerchant, shopFacts, startMerchant } from "./merchant.ts";
 import { Platform, PlatformAnswers, Purchases, platformCommands, platformFacts, startPlatform } from "./platform.ts";
 import { localeCommands, startLocale } from "./locale.ts";
-import { UiRouter, mountUi, screenStates, startUi, uiCommands } from "./ui.tsx";
+import { mountUi, screens, startUi, uiCommands } from "./ui.tsx";
 import { restartWith } from "./restart.ts";
 import { UseYard, Yard, startYard, yardFacts } from "./yard.ts";
 import { DayWeather, Rainfall, startWeather, weatherCommands, weatherFacts } from "./weather.ts";
@@ -59,7 +59,7 @@ const restart = (world: World) => {
 export default og.game({
   resources,
   systems: [
-    UiRouter,
+    screens.router,
     SubmitInput,
     JoinSeats,
     Walk,
@@ -87,7 +87,7 @@ export default og.game({
     ...og.systems.abilities,
     ...og.systems.rig,
   ],
-  states: screenStates,
+  states: screens.states,
   start,
   ui: (world: World) => mountUi(world, restart),
   commands: { ...Object.fromEntries(Object.entries(commands).map(([name, c]) => [name, c.run])), menu: restart },

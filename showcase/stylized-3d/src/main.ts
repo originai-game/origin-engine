@@ -1,15 +1,15 @@
 // Sakura Shrine: stylized 3D NPR & deformable physics showcase.
 import { og } from "@origingame/engine";
 import { ShrineDirector, ShrineState, shrineCommands, shrineFacts, startShrine } from "./shrine.ts";
-import { UiRouter, gameStates, mountUi, startUi, uiCommands, uiFacts } from "./ui.tsx";
+import { mountUi, screens, startUi, uiFacts } from "./ui.tsx";
 
 export default og.game({
   tick: 60,
   seed: 7,
-  states: gameStates,
+  states: screens.states,
   resources: [ShrineState],
-  systems: [UiRouter, ShrineDirector, ...og.systems.cameras],
-  commands: { ...uiCommands, ...shrineCommands },
+  systems: [screens.router, ShrineDirector, ...og.systems.cameras],
+  commands: { ...screens.commands, ...shrineCommands },
   start(world) {
     startShrine(world);
     startUi(world);

@@ -21,14 +21,15 @@ import { RevenantBrain, revenantFacts, startRevenant } from "./revenant.ts";
 import { StrideMarkers, Strides, startStrides, strideFacts } from "./strides.ts";
 import { squireFacts, startSquire } from "./squire.ts";
 import { Sighted, Sightlines, sightFacts, startSight } from "./sight.ts";
-import { UiRouter, gameCommands, gameStates, mountUi, startUi, uiHelp } from "./ui.tsx";
+import { NewGameStarter, gameCommands, mountUi, screens, startUi, uiHelp } from "./ui.tsx";
 import { Victory, VictoryLap, startVictory, victoryFacts } from "./victory.ts";
 
 export default og.game({
-  states: gameStates,
+  states: screens.states,
   resources: [Arena, Afflictions, Kindling, Crates, Masonry, Plate, Draughts, Strides, Props, Cinders, Knives, Shots, Sighted, Intro, Soundstage, Victory, Checkpoint],
   systems: [
-    UiRouter,
+    screens.router,
+    NewGameStarter,
     ...og.systems.abilities,
     ...og.systems.cast,
     ...og.systems.combat,
