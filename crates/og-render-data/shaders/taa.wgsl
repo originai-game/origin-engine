@@ -284,7 +284,11 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   // unjittered centre. Otherwise a static sloping floor can reject valid
   // history every few jitter phases and leave dotted edges and seams.
   let sample_uv = (vec2<f32>(at) + 0.5 - jitter) * inv_size;
-  if (!smaa && !own_motion && depth_valid && was_occluded(sample_uv - motion, reprojected.z)) {
+  // With a stationary camera jitter can sample through a gap between
+  // leaves. A nearer layer still present in this footprint is coverage,
+  // not a vanished occluder. Keep the colour clip for that mixed pixel.
+  let expected = select(reprojected.z, closest_depth, taa.still.x > 0.5 && !upscale);
+  if (!smaa && !own_motion && depth_valid && was_occluded(sample_uv - motion, expected)) {
     return fallback;
   }
   if (any(motion_at != at)) {

@@ -183,7 +183,9 @@ fn sharpened(uv: vec2<f32>, sharpen: bool) -> vec3<f32> {
   let mn = min(c_l, min(min(n_l, s_l), min(w_l, e_l)));
   let mx = max(c_l, max(max(n_l, s_l), max(w_l, e_l)));
   let amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
-  let w = amp * (-1.0 / mix(8.0, 5.0, post.grain.w));
+  // Fade from the unsharpened signal. The CAS kernel itself has a
+  // non-zero minimum gain even at its softest setting.
+  let w = -amp * post.grain.w / 5.0;
   let sharp_l = clamp((c_l + (n_l + w_l + e_l + s_l) * w) / (1.0 + 4.0 * w), 0.0, 1.0);
   let delta = sharp_l - c_l;
   let highlights = select(vec3<f32>(0.0), max(center - 1.0, vec3<f32>(0.0)), post.hdr.x > 0.0);

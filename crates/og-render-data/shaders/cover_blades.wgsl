@@ -33,8 +33,9 @@ struct GrassOut {
   @location(4) far: f32,
   // How high above its root this point of the blade stands (m).
   @location(5) above: f32,
-  // One footprint per blade, independent of its bend and strip LOD.
-  @location(6) @interpolate(flat) resolved: f32,
+  // Taper changes the footprint along the blade. Interpolate it exactly
+  // as the prepass does, not from a triangle's provoking vertex.
+  @location(6) resolved: f32,
   @location(7) local: vec3<f32>,
   // A strip's point: x across it, y up it, z its blade's seed (-1: a blade).
   @location(8) strip: vec3<f32>,
@@ -67,7 +68,7 @@ fn grass_color(b: GrassBlade, t: f32, far: f32, resolved: f32, world: vec2<f32>)
   // cells. Return to the ground's patch tone as the strips give way to it.
   let clump = 0.4 * (b.clump - 0.5) - 0.05;
   let shade = 1.0 + v * (clump + 0.15 * resolved * (b.seed - 0.5)) * (1.0 - far);
-  let profile = mix(pow(t, 0.7), 0.6, mix(0.25 * (1.0 - resolved), 0.55, far));
+  let profile = mix(pow(t, 0.7), 0.6, 0.55 * max(1.0 - resolved, far));
   var c = mix(grass.base_color.rgb, grass.tip_color.rgb, profile) * shade;
   if (v > 0.0) { c *= patch_tone(world, grass.variation.z, v * mix(1.4, 1.0, far)); }
   // The year: the sward cures from the leaves' turn and lies dormant over
@@ -98,7 +99,7 @@ fn grass_far(root: vec3f) -> f32 {
 // A subpixel tuft presents a distribution of leaf normals. Use its mean
 // for both the screen-space effects and the light, even on a long draw range.
 fn grass_normal(normal: vec3f, front: bool, resolved: f32, far: f32) -> vec3f {
-  let mean = max(0.65 * far, 0.78 * (1.0 - smoothstep(0.0, 1.0, resolved)));
+  let mean = max(0.65 * far, 0.78 * (1.0 - resolved));
   return normalize(mix(normalize(normal) * select(-1.0, 1.0, front), vec3f(0.0, 1.0, 0.0), mean));
 }
 
@@ -136,8 +137,10 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   let world_xz = r.blade.root.xz + grass.wind[0].time.zw;
   o.resolved = v.resolved;
   o.color = grass_color(r.blade, v.t, o.far, v.resolved, world_xz) * grass_gust_sheen(grass.wind[0], world_xz, GRASS_GUST_SHEEN);
-  o.shading = vec3<f32>(grass_occlusion(max(v.world.y - r.blade.root.y, 0.0)), grass_sheen(v.t, v.resolved), v.t);
-  o.above = max(v.world.y - r.blade.root.y, 0.0);
+  // A narrow strip samples several stems at different depths in the
+  // canopy. Filter self-shadow and ambient occlusion together.
+  o.above = mix(grass.canopy.y * 0.6, max(v.world.y - r.blade.root.y, 0.0), 0.4 + 0.6 * v.resolved);
+  o.shading = vec3<f32>(grass_occlusion(o.above), grass_sheen(v.t, v.resolved), v.t);
   o.local = v.world - r.blade.root;
   o.strip = grass_strip_at(r, v.t);
   o.uv = v.uv;

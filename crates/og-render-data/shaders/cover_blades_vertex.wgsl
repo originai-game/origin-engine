@@ -231,7 +231,9 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   // narrow leaves; changing LOD must not sharpen its highlights again.
   // Both edges need a sample. A one-pixel blade already averages its
   // rounded cross-section, and a pointed tip loses detail before its root.
-  out.resolved = smoothstep(0.0, 2.0, grass.shape.y * taper / max(per_pixel, 1e-6));
+  let blade_width = b.width * GRASS_WIDTH_RANGE * grass.shape.y;
+  let projected = blade_width * taper * abs(dot(face, to_eye));
+  out.resolved = smoothstep(0.0, 2.0, projected / max(per_pixel, 1e-6));
   out.normal = normalize(normal + across * side * 2.0 * 0.577 * taper * out.resolved);
   out.world = b.root + point + across * side * width;
   return out;

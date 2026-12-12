@@ -56,13 +56,10 @@ fn grass_clump(p: vec2<f32>, size: f32, seed: u32) -> vec4<f32> {
   return vec4<f32>(hash_to_unit(pcg(id ^ 0x5bd1e995u)), hash_to_unit(pcg(id ^ 0x1b873593u)), (q - centre) * size);
 }
 
-// How much brighter grass at world point `at` shows where a gust presses
-// it down (its paler, glossier sides turned up), by `amount` (blades.rs
-// GUST_SHEEN): the same on the blades and on the ground past them, so a
-// gust band rolls across both.
+// The same travelling gust that drives the stems turns up their pale
+// undersides. Steady wind has no moving bands.
 fn grass_gust_sheen(w: WindField, at: vec2<f32>, amount: f32) -> f32 {
-  let g = wind_gust(w, at);
-  return 1.0 + amount * w.dir.z * (smoothstep(0.4, 0.75, g) - 0.2);
+  return 1.0 + amount * w.dir.z * w.dir.w * max(wind_gust_share(w, at), 0.0);
 }
 
 // How cured the ground's grass is at world point `at` (0 green, 1 straw),
