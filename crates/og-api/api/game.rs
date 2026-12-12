@@ -607,6 +607,16 @@ pub fn runAssets(
 ) {
 }
 
+/// Fit display text such as a player name into str(capacity). Keeps the longest prefix of complete Unicode scalars before a NUL or the UTF-8 byte limit. Never shorten identifiers this way. Ordinary field writes still refuse overflow.
+#[og::host(false)]
+pub fn fitText(
+    /// Display text from a player or provider.
+    text: String,
+    /// The field's capacity in bytes, as in str(32).
+    capacity: u32,
+) -> String {
+}
+
 /// Read one type's records from snapshot text without restoring it. Opens and closes the save even if the type is missing. The game decides where to get the text and whether to restore it.
 #[og::host(false)]
 #[og::returns("Refused for invalid save text or a type the save does not hold.")]

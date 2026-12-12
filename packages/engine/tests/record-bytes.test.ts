@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { og } from "@origingame/engine";
 import {
   decodeField,
   encodeField,
@@ -10,6 +11,14 @@ import type { PackedLayoutField } from "../types/index.d.ts";
 function field(kind: string, size: number, extra: Partial<PackedLayoutField> = {}): PackedLayoutField {
   return { name: "f", kind, offset: 0, size, ...extra } as PackedLayoutField;
 }
+
+test("fitText stops at a field's byte boundary without splitting a scalar or accepting NUL", () => {
+  expect(og.fitText("禾🌾x", 6)).toBe("禾");
+  expect(og.fitText("禾🌾x", 7)).toBe("禾🌾");
+  expect(og.fitText("a\0b", 3)).toBe("a");
+  expect(og.fitText("\uFEFFx", 3)).toBe("\uFEFF");
+  expect(og.fitText("abc🌾", 4)).toBe("abc");
+});
 
 test("record-bytes: Color and Quaternion preserve consistent lane values across resource and component codecs", () => {
   const colorF = field("Color", 12);

@@ -67,7 +67,7 @@ export const LedgerAnswers = defineSystem(
       if (r === null) continue;
       if (!r.ok) {
         l.refused += 1;
-        l.error = `${r.error?.code ?? ""}: ${r.error?.message ?? ""}`.slice(0, 48);
+        l.error = og.fitText(`${r.error?.code ?? ""}: ${r.error?.message ?? ""}`, 48);
         continue;
       }
       const d = r.data as Data;

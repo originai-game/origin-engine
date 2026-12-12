@@ -74,7 +74,7 @@ export const Trade = defineSystem(
       if (ev.request !== shop.lineReq || shop.lineReq === 0) continue;
       const r = og.platform.result(world, ev.request);
       if (r === null) continue;
-      if (r.ok) shop.line = String((r.data as Record<string, unknown> | null)?.["text"] ?? "").slice(0, 96);
+      if (r.ok) shop.line = og.fitText(String((r.data as Record<string, unknown> | null)?.["text"] ?? ""), 96);
       else {
         shop.unanswered += 1;
         og.assert.reachable("the merchant greets in his own words when no mind answers", { code: r.error?.code ?? "" });

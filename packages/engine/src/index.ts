@@ -6,6 +6,7 @@
 import type * as Api from "@origingame/engine";
 import { BUILTINS, calls, clip, environmentSunRotation, top, ui } from "./runtime.ts";
 import { resetWorld, runAsset, runAssets, saveRecords } from "./runtime/world.ts";
+import { fitText } from "./runtime/record-bytes.ts";
 import * as systems from "./systems/index.ts";
 import { combatModule } from "./systems/combat.ts";
 import { inventoryModule } from "./systems/inventory.ts";
@@ -49,6 +50,7 @@ export const og: typeof Api.og = Object.freeze({
   ...calls,
   resetWorld,
   runAssets,
+  fitText,
   saveRecords,
   Shape,
   Path2,

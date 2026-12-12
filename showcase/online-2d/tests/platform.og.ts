@@ -17,7 +17,7 @@ test("the platform answers: a cancelled then completed seed pack, invites, a not
     platform: {
       products: [{ id: "seed-pack", title: "Seed pack" }],
       outcomes: { "purchase.buy": ["cancelled", "ok"] },
-      player: { name: "Wren" },
+      player: { name: "风吹稻田里的守望者🌾丰收" },
       friends: [{ player: "p-ash", name: "Ash", online: true }],
       invites: [{ invite: "i-1", from: { player: "p-ash", name: "Ash" } }],
       notices: [{ kind: "invite", data: { invite: "i-2", from: { player: "p-rook", name: "Rook" } }, tick: 60 }],

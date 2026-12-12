@@ -12,6 +12,15 @@ const utf8out = new utf8.TextDecoder();
 /** Throws on bytes that are not UTF-8 and keeps a leading U+FEFF, as the engine reads text. */
 const utf8strict = new utf8.TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
+export function fitText(text: string, capacity: number): string {
+  if (!Number.isInteger(capacity) || capacity < 0 || capacity > 4096) throw new RangeError("fitText expects 0 to 4096 bytes");
+  const bytes = utf8in.encode(text.slice(0, capacity + 1));
+  const nul = bytes.indexOf(0);
+  let end = Math.min(capacity, nul < 0 ? bytes.length : nul);
+  while (end < bytes.length && (bytes[end]! & 0xc0) === 0x80) end--;
+  return utf8strict.decode(bytes.subarray(0, end));
+}
+
 const LANES: Readonly<Record<string, readonly string[]>> = {
   Vector2: ["x", "y"],
   Vector3: ["x", "y", "z"],

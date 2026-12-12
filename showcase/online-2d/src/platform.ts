@@ -62,17 +62,17 @@ export const PlatformAnswers = defineSystem(
         continue;
       }
       const d = (r.data ?? {}) as Data;
-      if (r.method === "player.get") p.name = String(d["name"] ?? "");
+      if (r.method === "player.get") p.name = og.fitText(String(d["name"] ?? ""), 32);
       else if (r.method === "friends.list") p.friends = list(d, "friends");
       else if (r.method === "invite.list") p.invites = list(d, "invites");
       else if (r.method === "purchase.products") p.products = list(d, "products");
       else if (r.method === "achievement.list") p.achievements = list(d, "achievements");
       else if (r.method === "leaderboard.top") p.top = list(d, "entries");
       else if (r.method === "leaderboard.around") {
-        // The player's own row carries the name player.get gave.
-        const rows = (d["entries"] as { name?: string; me?: boolean }[] | undefined) ?? [];
+        // Display names may be shortened or shared by several players.
+        const rows = (d["entries"] as { me?: boolean }[] | undefined) ?? [];
         p.around = rows.length;
-        p.mine = rows.some((e) => e.me === true && e.name === p.name) ? 1 : 0;
+        p.mine = rows.some((e) => e.me === true) ? 1 : 0;
       }
       else if (r.method === "store.list") p.keys = list(d, "keys");
       else if (r.method === "store.get" && d["key"] === RECORD) p.record = Number((d["value"] as Data | null)?.["harvested"] ?? 0);
@@ -93,7 +93,7 @@ export const PlatformAnswers = defineSystem(
       const n = og.platform.notice(world, ev.notice);
       if (n === null) continue;
       p.notices += 1;
-      p.lastNotice = n.kind;
+      p.lastNotice = og.fitText(n.kind, 24);
       og.assert.reachable("a platform notice arrives", { kind: n.kind });
     }
     const field = must(world.resource(Field));
