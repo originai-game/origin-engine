@@ -18,6 +18,7 @@ import {
   type UiEvent,
 } from "@origingame/engine/ui";
 import { Button } from "./button";
+import { inSettingRow } from "./menu-page";
 import "./field.en.strings.ts";
 
 /** Shared value, validation, and accessibility options for `TextField` and `TextArea`. */
@@ -119,7 +120,9 @@ function FieldShell(props: ShellProps): UiChild {
   const hasError = () => (props.error ?? "") !== "";
   const invalid = () => props.invalid === true || hasError();
   const hasDescription = () => (props.description ?? "") !== "";
-  const showFooter = () => hasError() || hasDescription() || Boolean(props.maxLength);
+  // In a SettingRow the row draws the name and the page the description: the field is its box, and an error under it.
+  const rowed = inSettingRow();
+  const showFooter = () => hasError() || (!rowed && (hasDescription() || Boolean(props.maxLength)));
   const showReveal = () => !props.multiline && props.type === "password" && props.revealPassword !== false;
   const hasAffordances = () =>
     !props.multiline &&
@@ -186,12 +189,14 @@ function FieldShell(props: ShellProps): UiChild {
       data-invalid={invalid() || undefined}
       class={`flex-col gap-1.5 w-full ${props.class ?? ""}`}
     >
-      <View class="flex-row items-baseline gap-1">
-        <Text class={`text-sm font-medium text-fg-soft leading-snug ${props.labelClass ?? ""}`}>{props.label}</Text>
-        <Show when={required()}>
-          <Text class="text-danger font-bold" hidden>*</Text>
-        </Show>
-      </View>
+      <Show when={!rowed}>
+        <View class="flex-row items-baseline gap-1">
+          <Text class={`text-sm font-medium text-fg-soft leading-snug ${props.labelClass ?? ""}`}>{props.label}</Text>
+          <Show when={required()}>
+            <Text class="text-danger font-bold" hidden>*</Text>
+          </Show>
+        </View>
+      </Show>
 
       <Show
         when={hasAffordances()}
@@ -291,7 +296,7 @@ function FieldShell(props: ShellProps): UiChild {
               {props.error}
             </Text>
           </Show>
-          <Show when={props.maxLength}>
+          <Show when={props.maxLength && !rowed}>
             <Text
               data-over={currentValue().length >= (props.maxLength ?? 0) || undefined}
               class="flex-none text-xs font-mono tabular-nums text-fg-subtle data-over:text-danger"

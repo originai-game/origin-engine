@@ -304,7 +304,7 @@ export function Tab(props: TabProps): UiChild {
         if (!props.disabled) ctx?.select(props.value, { reason: "item-press", source: "input", event: e });
         props.onPress?.(e);
       }}
-      class={`flex-none whitespace-nowrap relative group/tab flex-row items-center gap-2 px-3.5 py-2 text-sm font-medium tracking-wide transition duration-100 disabled:opacity-35 focus-visible:outline-2 focus-visible:outline-focus/75 ${
+      class={`flex-none whitespace-nowrap relative group/tab flex-row items-center gap-2 px-3.5 py-2 text-sm font-medium tracking-wide transition duration-100 disabled:opacity-35 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus/75 ${
         variant() === "pills"
           ? "rounded-full text-fg-subtle hover:text-fg hover:bg-tint/5 selected:bg-tint/15 selected:text-fg-strong selected:border selected:border-tint/25 selected:surface-rim"
           : variant() === "bar"

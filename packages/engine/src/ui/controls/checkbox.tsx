@@ -16,6 +16,7 @@ import {
   type UiChild,
   type UiEvent,
 } from "@origingame/engine/ui";
+import { inSettingRow } from "./menu-page";
 
 /** Shared checked and validation state options for `Checkbox`. */
 export interface CheckboxOptions {
@@ -100,8 +101,10 @@ export function Checkbox(props: CheckboxProps): UiChild {
     }
   };
 
+  const rowed = inSettingRow();
   const renderChildren = () => {
-    const ch = props.children;
+    // Without children its `label` is its text, except in a SettingRow, which draws the name itself.
+    const ch = props.children ?? (rowed ? undefined : props.label);
     return typeof ch === "string" || typeof ch === "number" ? (
       <Text class={`text-trim ${props.labelClass ?? ""}`}>{String(ch)}</Text>
     ) : (
@@ -134,7 +137,7 @@ export function Checkbox(props: CheckboxProps): UiChild {
         disabled={disabled()}
         invalid={invalid() || undefined}
         hidden
-        class={`flex items-center justify-center size-5 shrink-0 rounded bg-shade/60 border border-tint/25 shadow-sunk checked:bg-accent checked:border-tint/70 checked:surface-rim aria-invalid:border-danger transition duration-100 ${props.boxClass ?? ""}`}
+        class={`flex items-center justify-center size-5 shrink-0 rounded bg-shade/60 border border-tint/25 shadow-sunk checked:bg-accent checked:border-tint/70 checked:surface-rim indeterminate:bg-accent indeterminate:border-tint/70 indeterminate:surface-rim aria-invalid:border-danger transition duration-100 ${props.boxClass ?? ""}`}
       >
         <Show when={checkedState() === "mixed"}>
           <View class={`w-2.5 h-0.5 rounded-full bg-accent-fg transition duration-150 starting:scale-50 ${props.checkClass ?? ""}`} />

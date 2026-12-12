@@ -15,6 +15,7 @@ import {
   type UiChild,
   type UiEvent,
 } from "@origingame/engine/ui";
+import { inSettingRow } from "./menu-page";
 import "./switch.en.strings.ts";
 
 /** Shared toggle state options for `Switch`. */
@@ -93,8 +94,10 @@ export function Switch(props: SwitchProps): UiChild {
 
   const word = () => (isChecked() ? (props.onLabel ?? t("control.switch.on")) : (props.offLabel ?? t("control.switch.off")));
   const showWord = () => props.onLabel !== undefined || props.offLabel !== undefined;
+  const rowed = inSettingRow();
   const renderChildren = () => {
-    const ch = props.children;
+    // Without children its `label` is its text, except in a SettingRow, which draws the name itself.
+    const ch = props.children ?? (rowed ? undefined : props.label);
     return typeof ch === "string" || typeof ch === "number" ? (
       <Text class={`text-trim ${props.labelClass ?? ""}`}>{String(ch)}</Text>
     ) : (

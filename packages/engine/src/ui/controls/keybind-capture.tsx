@@ -133,7 +133,7 @@ export function KeybindCapture(props: KeybindCaptureProps): UiChild {
         onBlur={() => {
           if (listening()) setListening(false);
         }}
-        class={`flex-row items-center justify-center gap-2 min-h-9 min-w-28 px-3 py-1.5 rounded-control bg-layer-2/85 border border-tint/15 surface-rim shadow-plate text-sm text-fg hover:border-tint/30 data-listening:border-tint/75 data-listening:bg-tint/12 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100 ${props.buttonClass ?? ""}`}
+        class={`flex-row items-center justify-end gap-2 min-h-9 min-w-12 px-2.5 py-1 rounded-control border border-transparent text-sm text-fg hover:bg-tint/10 data-listening:border-accent/60 data-listening:bg-accent/10 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100 ${props.buttonClass ?? ""}`}
       >
         <Show
           when={!listening()}

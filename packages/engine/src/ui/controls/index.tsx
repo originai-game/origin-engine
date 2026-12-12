@@ -1,9 +1,11 @@
 // @origingame/engine/ui/controls: lean, dark-stage-ready interactive mechanism controls and screen/safe-area helpers.
 export { AbilitySlot, type AbilitySlotProps } from "./ability-slot";
 export { Backlog, type BacklogLine, type BacklogProps } from "./backlog";
+export { BindingList, type BindingEntry, type BindingListProps } from "./binding-list";
 export { Button, type ButtonOptions, type ButtonProps, type ButtonVariant } from "./button";
 export { Checkbox, type CheckboxOptions, type CheckboxProps } from "./checkbox";
 export { ChoiceList, type ChoiceListProps, type ChoiceTone, type DialogueChoice } from "./choice-list";
+export { Confirm, type ConfirmProps } from "./confirm";
 export { Compass, bearingTo, type CompassProps, type MapMarker, type MarkerTone } from "./compass";
 export {
   ContextMenu,
@@ -16,12 +18,23 @@ export {
   type ContextMenuSeparatorProps,
 } from "./context-menu";
 export { Dialog, type DialogHint, type DialogOptions, type DialogProps, type DialogSize } from "./dialog";
+export { Currency, ItemRow, type CurrencyProps, type ItemRowProps } from "./item-row";
 export { DialogueBox, type DialogueBoxProps } from "./dialogue-box";
 export { TextArea, TextField, type FieldOptions, type TextAreaProps, type TextFieldProps } from "./field";
 export { InputGlyph, type InputGlyphProps } from "./input-glyph";
 export { KeyHints, type KeyHint, type KeyHintsProps } from "./key-hints";
 export { KeybindCapture, type KeybindCaptureProps } from "./keybind-capture";
 export { MenuEntry, MenuList, type MenuEntryProps, type MenuListOptions, type MenuListProps } from "./menu-list";
+export {
+  MenuGroup,
+  MenuPage,
+  SettingRow,
+  useMenuPage,
+  type MenuGroupProps,
+  type MenuPageProps,
+  type MenuSection,
+  type SettingRowProps,
+} from "./menu-page";
 export { Minimap, type MinimapProps } from "./minimap";
 export { Panel, type PanelProps, type PanelSize } from "./panel";
 export { PanZoom, type PanZoomProps } from "./pan-zoom";
