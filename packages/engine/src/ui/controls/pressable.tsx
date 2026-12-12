@@ -48,6 +48,7 @@ export interface PressableProps extends HostProps {
 /**
  * Bare interactive press target with zero visual chrome (no button plate, frame, padding, or min-height).
  * Use for slots, tiles, cards, world labels, and custom hit targets that supply their own visual surface.
+ * Receives pointer input inside passive `SafeFrame` and `WorldAnchor` containers.
  *
  * Also known as: custom button, clickable area, tap target, card button, choice row, slot
  */
@@ -62,7 +63,7 @@ export function Pressable(props: PressableProps): UiChild {
       pressed={props.pressed}
       data-pressed={props.pressed}
       onPress={props.disabled ? undefined : props.onPress}
-      class={`flex-none focus-visible:outline-2 focus-visible:outline-focus/75 ${props.class ?? ""}`}
+      class={`flex-none pointer-events-auto focus-visible:outline-2 focus-visible:outline-focus/75 ${props.class ?? ""}`}
     />
   );
 }

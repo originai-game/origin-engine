@@ -97,7 +97,7 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
             <HudRail edge="top" end={() => (
               <>
                 <KeyHints class="pointer-coarse:hidden" hints={[{ action: "session.pause", label: t("game.pause") }]} />
-                <Button class="hidden pointer-coarse:flex pointer-events-auto" onPress={() => showScreen(world, "paused")} label={t("game.pause")}>
+                <Button class="hidden pointer-coarse:flex" onPress={() => showScreen(world, "paused")} label={t("game.pause")}>
                   <Text>{t("game.pause")}</Text>
                 </Button>
               </>

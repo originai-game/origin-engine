@@ -1,8 +1,14 @@
 import type { Texture } from "@origingame/engine";
-import { Image, Show, Text, View, formatNumber } from "@origingame/engine/ui";
+import { Image, Show, Text, View, formatNumber, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 
 export interface AbilitySlotProps {
+  /** Stable identifier for probes and input navigation. */
+  id?: string | undefined;
+  /** Makes the slot a button. Send a gameplay intent here; `action` only draws the input glyph. */
+  onPress?: ((event: UiEvent) => void) | undefined;
+  /** Active state of a toggle such as an equipped weapon. An off toggle can still be pressed. */
+  pressed?: boolean | undefined;
   /** The ability's picture: a texture or an asset id. */
   icon: Texture | string;
   /** Its name in the player's language, read by screen readers and probes, and drawn under the slot with `showName`. */
@@ -34,15 +40,16 @@ export interface AbilitySlotProps {
 }
 
 /**
- * One ability as a HUD shows it: its picture in a socket, shaded clockwise
- * for the share of its cooldown left with the seconds over it, dimmed while
- * it cannot be paid for, its charges in the corner and its key under it.
+ * A HUD skill icon with charges and a radial cooldown. Add `onPress` for a
+ * touch, pointer and gamepad button inside `SafeFrame`, without a wrapper.
+ * Cooldown, `ready={false}` and `unaffordable` prevent activation. Use
+ * `pressed` for a toggle, not `ready`. Without `onPress` the slot is passive.
  * The props are `AbilityView`'s fields, so a slot spreads the engine's own
  * reading of the ability and never restates a cost or a cooldown:
  *
  * ```tsx
  * const dodge = useRead((world) => og.abilities.view(world, dodgeAbility));
- * <AbilitySlot {...dodge()} icon="ui/dodge" name={t("skill.dodge")} />
+ * <AbilitySlot {...dodge()} id="dodge" icon="ui/dodge" name={t("skill.dodge")} onPress={requestDodge} />
  * ```
  *
  * Also known as: ability slot, skill slot, skill button, hotbar slot, action bar, cooldown slot, spell icon, item slot, charges
@@ -56,16 +63,22 @@ export function AbilitySlot(props: AbilitySlotProps) {
     const max = props.cooldownMax ?? 0;
     return left() > 0 ? (max > 0 ? Math.min(left() / max, 1) : 1) : 0;
   };
-  const dim = () => props.unaffordable === true || (props.ready === false && left() <= 0);
+  const ready = () => props.ready !== false && !props.unaffordable && left() === 0;
+  const dim = () => props.pressed === false || props.unaffordable === true || (props.ready === false && left() <= 0);
   return (
     <View
-      role="img"
+      agentId={props.id}
+      role={props.onPress ? "button" : "img"}
+      tabIndex={props.onPress && ready() ? 0 : undefined}
+      disabled={props.onPress ? !ready() : undefined}
+      onPress={ready() ? props.onPress : undefined}
+      pressed={props.pressed}
       label={props.name}
       valueText={left() > 0 ? formatNumber(Math.ceil(left())) : undefined}
-      data-ready={props.ready !== false && left() <= 0}
+      data-ready={ready()}
       data-cooling={left() > 0}
       data-unaffordable={props.unaffordable === true}
-      class={`flex-col items-center flex-none pointer-events-none ${props.compact ? "gap-y-0.5" : "gap-y-1"} ${props.class ?? ""}`}
+      class={`flex-col items-center flex-none ${props.onPress ? "pointer-events-auto focus-visible:outline-2 focus-visible:outline-focus active:translate-y-px" : "pointer-events-none"} ${props.compact ? "gap-y-0.5" : "gap-y-1"} ${props.class ?? ""}`}
     >
       <View class={`relative ${props.compact ? "size-10" : "size-ability"} overflow-hidden rounded-control bg-layer-2/90 border border-tint/20 shadow-plate ${props.slotClass ?? ""}`}>
         <Image src={props.icon} class={`size-full object-cover transition duration-150 ${dim() ? "opacity-40" : ""}`} hidden />

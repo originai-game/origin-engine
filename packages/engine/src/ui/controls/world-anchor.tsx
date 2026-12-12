@@ -14,7 +14,7 @@ export interface WorldAnchorProps extends Omit<HostProps, "anchor" | "lift"> {
   edgeRotate?: boolean | number | undefined;
   /** Behind a drawn mesh: `fade` draws it at 0.35 opacity, `hide` hides it, `depth` and `depth-fade` clip or dim it per pixel against the scene's depth. */
   occlusion?: "none" | "fade" | "hide" | "depth" | "depth-fade" | undefined;
-  /** Over another anchored element that declutters: `stack` moves it straight up clear of it, `hide` hides it. Higher `priority`, then the nearer, keeps its place. */
+  /** Over another anchored element: `stack` tries above, then below within the safe area. `hide` hides it. Higher `priority`, then the nearer, keeps its place. */
   declutter?: "none" | "stack" | "hide" | undefined;
   /** Which of two decluttering anchors keeps its place: higher first (0). */
   priority?: number | undefined;
@@ -30,6 +30,8 @@ export interface WorldAnchorProps extends Omit<HostProps, "anchor" | "lift"> {
  * Draws its children over a point of the world: an entity or an `[x, y, z]`
  * position, in 3D or 2D, followed every frame. It takes every prop of a
  * `View` besides; the ones for a world anchor are listed here.
+ * For clickable unit markers, put a `Pressable` inside a sized anchor with
+ * `declutter="stack"`. The engine projects the hit target along with the art.
  *
  * ```tsx
  * <WorldAnchor target={enemy} offset={[0, 2.2, 0]} occlusion="fade" declutter="stack">
@@ -37,7 +39,7 @@ export interface WorldAnchorProps extends Omit<HostProps, "anchor" | "lift"> {
  * </WorldAnchor>
  * ```
  *
- * Also known as: name tag, nameplate, world label, label over entity, name above unit, damage number, floating damage text, speech bubble, world marker, waypoint marker, objective marker, health bar over enemy, lock-on reticle, world space ui
+ * Also known as: name tag, nameplate, clickable unit marker, squad selection, overlapping labels, world label, label over entity, name above unit, damage number, floating damage text, speech bubble, world marker, waypoint marker, objective marker, health bar over enemy, lock-on reticle, world space ui
  */
 export function WorldAnchor(props: WorldAnchorProps): UiChild {
   return (
