@@ -632,8 +632,7 @@ fn warn_once(eng: &Engine, text: String) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn stream_group_over_budget_emits_deduplicated_warning() {
+    fn courtyard_world(trigger: StreamTrigger) -> u32 {
         let game = crate::og_game_game(None);
         let world = crate::og_engine_create(game, &[]).expect("create engine");
         let eng = crate::engine::engine(world).expect("engine");
@@ -644,7 +643,7 @@ mod tests {
                 desc: ManifestStream {
                     name: "oversized-courtyard".into(),
                     scene: String::new(),
-                    trigger: StreamTrigger::Manual,
+                    trigger,
                     priority: 0,
                     file: "stream/oversized-courtyard.ogb".into(),
                     bytes: 4096,
@@ -668,16 +667,48 @@ mod tests {
                 loads: 0,
             });
         }
-        let model_notes = || {
-            let mut notes = Vec::new();
-            super::super::warn_waiting(
-                &eng,
-                BTreeSet::from(["oversized-courtyard".into()]),
-                &mut notes,
-            );
-            notes
-        };
-        assert!(model_notes()[0].contains("og.stream.request"));
+        world
+    }
+
+    fn model_notes(eng: &Engine, group: &str) -> Vec<String> {
+        let mut notes = Vec::new();
+        warn_waiting(eng, BTreeSet::from([group.into()]), &mut notes);
+        notes
+    }
+
+    #[test]
+    fn hidden_models_warn_for_missing_groups_not_normal_streaming_states() {
+        let world = courtyard_world(StreamTrigger::Distance {
+            anchor: [1000.0, 0.0, 0.0],
+            radius: 10.0,
+            unload: 20.0,
+        });
+        let eng = crate::engine::engine(world).expect("engine");
+        update(&eng);
+        let group = "oversized-courtyard";
+        let status = og_stream_status(world, group.into()).unwrap();
+        assert!(status.state == StreamState::Unloaded);
+        assert_eq!(status.trigger, "distance");
+        assert!(!status.wanted && !status.requested);
+        assert!(model_notes(&eng, group).is_empty());
+        for state in [State::Queued, State::Loading, State::Resident] {
+            eng.assets.borrow_mut().stream.groups[0].state = state;
+            assert!(model_notes(&eng, group).is_empty(), "{state:?}");
+        }
+        let notes = model_notes(&eng, "missing-courtyard");
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("no ready open bundle declares"));
+        assert!(notes[0].contains("missing-courtyard"));
+        drop(eng);
+        crate::og_engine_destroy(world);
+    }
+
+    #[test]
+    fn stream_group_over_budget_emits_deduplicated_warning() {
+        let world = courtyard_world(StreamTrigger::Manual);
+        let eng = crate::engine::engine(world).expect("engine");
+        let model_notes = || model_notes(&eng, "oversized-courtyard");
+        assert!(model_notes().is_empty(), "manual group on standby");
         crate::world::stream::requests::set(&eng, "oversized-courtyard", true).unwrap();
         assert!(
             model_notes().is_empty(),
@@ -686,6 +717,8 @@ mod tests {
         update(&eng);
         update(&eng);
         assert!(model_notes()[0].contains("failed to load"));
+        let status = og_stream_status(world, "oversized-courtyard".into()).unwrap();
+        assert!(status.reason.contains("needs 4096 B"));
         let warnings: Vec<String> = eng
             .state
             .borrow()

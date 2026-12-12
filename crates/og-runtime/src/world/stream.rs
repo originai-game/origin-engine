@@ -234,31 +234,31 @@ pub(crate) fn model_hidden(
     true
 }
 
-/// Records groups whose models drew nothing this frame; [`warn_waiting`]
-/// warns for those that are still unloaded and unrequested.
+/// Records groups whose models drew nothing this frame for [`warn_waiting`].
 pub(crate) fn say_waiting(dst: &mut BTreeSet<String>, waiting: BTreeSet<String>) {
     dst.extend(waiting);
 }
 
-/// A request made during this tick is already recorded, but admission and
-/// the transition out of Unloaded happen at the next tick boundary.
+/// A declared group can stay unloaded until triggered or requested. Its
+/// state, trigger and demand are visible in og.stream.status and dump_stream.
 pub(crate) fn warn_waiting(eng: &Engine, waiting: BTreeSet<String>, notes: &mut Vec<String>) {
     if waiting.is_empty() {
         return;
     }
-    let asked = requests::all(eng);
     let assets = eng.assets.borrow();
     for group in waiting {
         let state = assets
             .stream
             .find(&group)
             .map(|i| assets.stream.groups[i].state);
-        if state == Some(State::Failed) {
-            notes.push(format!("og.Model: streaming group \"{group}\" failed to load; check og.stream.status for the failure"));
-        } else if matches!(state, None | Some(State::Unloaded)) && !asked.contains(&group) {
-            notes.push(format!(
-                "og.Model: the models of streaming group \"{group}\" are hidden until it is resident; og.stream.request(\"{group}\") or the group's trigger makes it resident"
-            ));
+        match state {
+            None => notes.push(format!(
+                "og.Model: models are hidden because no ready open bundle declares streaming group \"{group}\""
+            )),
+            Some(State::Failed) => notes.push(format!(
+                "og.Model: streaming group \"{group}\" failed to load; check og.stream.status for the failure"
+            )),
+            Some(State::Unloaded | State::Queued | State::Loading | State::Resident) => {}
         }
     }
 }

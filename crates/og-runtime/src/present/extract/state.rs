@@ -237,8 +237,8 @@ pub(crate) struct RenderState {
     pub ui: Option<Box<crate::present::ui::Ui>>,
     /// Warnings of the last extraction, for the engine's log.
     pub notes: Vec<String>,
-    /// Streaming groups whose models were hidden this frame; unrequested ones
-    /// are warned of once extraction finishes (`world::stream::warn_waiting`).
+    /// Streaming groups whose models were hidden this frame; extraction
+    /// warns about missing or failed groups (`world::stream::warn_waiting`).
     pub waiting_groups: std::collections::BTreeSet<String>,
     /// The engine this state draws (its id: the paths a river follows are
     /// its own, `timeline::path_of`).
