@@ -71,7 +71,6 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   o.fade = scatter_near(i.m3);
   o.keep = bitcast<vec2<f32>>(i.look.zw);
   o.object = clump_id(i.m3);
-  let scale = length(i.m1) * size;
   // A leaf in its year: drawn in to its anchor while in bud or fallen.
   var rest = v.position;
   var leaf = MeshletLeaf(SeasonLeaf(1.0, 0.0, 0.0), 0.0);
@@ -91,9 +90,9 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   if (foliage) {
     o.season = meshlet_leaf_color(scatter.foliage[2], scatter.foliage[3], leaf);
     let axis = meshlet_crown_axis(normal, f.leaf, scatter.foliage[0], scatter.foliage[1]);
-    let sun = meshlet_model_dir(model, frame.light_dir.xyz);
-    let c = meshlet_crown(rest, axis, sun, scatter.foliage[0], scatter.foliage[4], scatter.foliage[1].w);
-    o.crown = vec3<f32>(c.xy, c.z * scale);
+    let sun = meshlet_model_ray(model, frame.light_dir.xyz);
+    let c = meshlet_crown(rest, axis, sun.xyz, scatter.foliage[0], scatter.foliage[4], scatter.foliage[1].w);
+    o.crown = vec3<f32>(c.xy, c.z * sun.w);
   }
   var h: Hook;
   h.world = world.xyz;

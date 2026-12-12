@@ -24,17 +24,18 @@ fn foliage_normal(n: vec3f, anchor: vec3f, center: vec3f, strength: f32) -> vec3
 
 // The path inside a crown (an ellipsoid of half-extents `h`, in the
 // mesh's own space) from the point `q` (its position over `h`) along the
-// unit direction `d`: from inside, to where the ray leaves; from outside,
-// the chord ahead of the point.
-fn meshlet_crown_path(q: vec3<f32>, d: vec3<f32>, h: vec3<f32>) -> f32 {
+// unit direction `d`: x is the length in foliage; y is the distance to
+// the exit, including any open air before the ray enters the crown.
+fn meshlet_crown_path(q: vec3<f32>, d: vec3<f32>, h: vec3<f32>) -> vec2f {
   let e = d / h;
   let qa = dot(e, e);
   let qb = dot(q, e);
   let qc = dot(q, q) - 1.0;
   let disc = qb * qb - qa * qc;
-  if (disc <= 0.0) { return 0.0; }
+  if (disc <= 0.0) { return vec2f(0.0); }
   let root = sqrt(disc);
-  return select(max(2.0 * root / qa, 0.0) * f32(qb < 0.0), (root - qb) / qa, qc < 0.0);
+  let far = max(root - qb, 0.0) / qa;
+  return vec2f(min(far, 2.0 * root / qa), far);
 }
 
 // The least reach a crown's outline states and the step between two
@@ -58,12 +59,17 @@ fn crown_reach(outline: f32, up: f32) -> f32 {
   return CROWN_REACH_MIN + CROWN_REACH_STEP * mix(below, above, at - f32(band));
 }
 
-// A world direction `d` in the mesh's own space (normalised: a scaled
-// instance turns it as its shape turns).
-fn meshlet_model_dir(model: mat4x4<f32>, d: vec3<f32>) -> vec3<f32> {
-  let m = transpose(mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz)) * d;
-  if (dot(m, m) <= 1e-20) { return vec3<f32>(0.0, 1.0, 0.0); }
-  return normalize(m);
+// Inverse-transform a world unit ray, retaining the world distance per
+// local metre in w. The longest model axis need not point at the sun.
+fn meshlet_model_ray(model: mat4x4<f32>, d: vec3<f32>) -> vec4f {
+  let a = model[0].xyz;
+  let b = model[1].xyz;
+  let c = model[2].xyz;
+  let det = dot(a, cross(b, c));
+  let ray = vec3f(dot(cross(b, c), d), dot(cross(c, a), d), dot(cross(a, b), d));
+  let len = length(ray);
+  if (len <= 1e-12 || det == 0.0) { return vec4f(0.0, 1.0, 0.0, 0.0); }
+  return vec4f(ray * sign(det), abs(det)) / len;
 }
 
 // What the tree's own crown hides from the point `p` (the mesh's own
@@ -92,10 +98,10 @@ fn meshlet_crown(p: vec3<f32>, axis: vec3<f32>, sun: vec3<f32>, h0: vec4<f32>, h
       d = z * 0.643 + (x * cos(a) + y * sin(a)) * 0.766;
       w = 0.125;
     }
-    seen += w / (1.0 + h4.w * meshlet_crown_path(q, d, h));
+    seen += w / (1.0 + h4.w * meshlet_crown_path(q, d, h).x);
   }
   let sun_path = meshlet_crown_path(q, sun, h);
-  return vec3<f32>(1.0 - seen, 1.0 - 1.0 / (1.0 + h4.w * sun_path), sun_path);
+  return vec3<f32>(1.0 - seen, 1.0 - 1.0 / (1.0 + h4.w * sun_path.x), sun_path.y);
 }
 
 // `meshlet_crown`'s axis for a vertex of normal `n` (the mesh's own
