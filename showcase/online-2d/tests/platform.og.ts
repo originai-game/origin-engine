@@ -9,6 +9,19 @@ import { budget } from "./budget.ts";
 
 interface UiDump { elements: { name?: string; text?: string; role?: string; fontSize?: number; textLines?: [number, number, number, number][] }[] }
 
+test("one free slot cannot take half a pack; a second slot delivers it without a restart", async () => {
+  const run = await runPlaytest({
+    platform: { products: [{ id: "seed-pack", title: "Seed pack" }] },
+    commands: [
+      "0:show:playing", "0.3:set:farmer-0.og.Container.slots=4", "0.4:pack",
+      "0.8:expect:state:seeds0==10", "0.8:expect:state:bought==0",
+      "0.9:set:farmer-0.og.Container.slots=5", "1.3:expect:state:seeds0==16",
+      "1.3:expect:state:bought==1", "1.3:expect:state:savesAnswered==1", "1.4:quit",
+    ].join(";"),
+  });
+  expect(run.quit).toBeTrue();
+});
+
 test("a delayed pack survives a failed write and an entitlement replay without doubling the seeds", async () => {
   const run = await runPlaytest({
     platform: {

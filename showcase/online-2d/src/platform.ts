@@ -11,7 +11,7 @@ import { og, defineResource, defineSystem, str, u32, type World } from "@origing
 import { Field } from "./crops.ts";
 import { Dawn, Daylight } from "./daylight.ts";
 import { farmerOf } from "./farmers.ts";
-import { good } from "./goods.ts";
+import { addPacks } from "./goods.ts";
 import { FarmCommand, VERB } from "./input.ts";
 import { must, type Command } from "./state.ts";
 
@@ -26,8 +26,6 @@ const RECORD = "farm.record";
 /** The store key og.platform.loadSettings reads. */
 const SETTINGS = "og.settings";
 const PACK = "seed-pack";
-/** What one seed pack holds. */
-const PACK_SEEDS = [["pumpkin_seeds", 3], ["sunflower_seeds", 3]] as const;
 
 export function startPlatform(world: World): void {
   og.platform.player(world);
@@ -115,17 +113,24 @@ export const PlatformAnswers = defineSystem(
 /** On a personal farm, save the whole pack and its grant together before consuming the receipt. */
 export function deliverPacks(world: World): string[] {
   const delivered: string[] = [];
-  for (const { purchase, quantity } of og.platform.consumables(world, PACK)) {
+  const scope = og.ui.scope(world, "farm-purchases", { session: true });
+  const blocked = scope.writable<Record<string, number>>("blocked", {});
+  const waiting = new Map(Object.entries(scope.get(blocked)));
+  const incoming = og.platform.consumables(world, PACK);
+  if (!incoming.length && !waiting.size) return delivered;
+  for (const { purchase, quantity } of incoming) waiting.set(purchase, quantity);
+  for (const [purchase, quantity] of waiting) {
     if (!og.platform.granted(world, purchase)) {
       const bag = farmerOf(world, 0);
-      const outputs = PACK_SEEDS.map(([id, n]) => ({ item: good(world, id), count: n * quantity }));
-      if (bag === null || !og.inventory.craft(world, bag, { inputs: [], outputs }).ok) continue;
+      if (bag === null || !addPacks(world, bag, quantity)) continue;
       must(og.platform.grant(world, purchase));
       must(world.resource(Platform)).bought += quantity;
       og.assert.reachable("a seed pack is bought");
     }
+    waiting.delete(purchase);
     delivered.push(purchase);
   }
+  if (incoming.length || delivered.length) must(blocked.set(Object.fromEntries(waiting)));
   return delivered;
 }
 
@@ -137,7 +142,7 @@ export const Purchases = defineSystem(
     if (og.platform.roomInfo(world).state === "none") return;
     for (const { purchase, quantity } of og.platform.consumables(world, PACK)) {
       if (!must(og.platform.grant(world, purchase))) continue;
-      for (const [id, n] of PACK_SEEDS) must(og.net.command(world, FarmCommand, { verb: VERB.gift, item: good(world, id), count: n * quantity }));
+      must(og.net.command(world, FarmCommand, { verb: VERB.pack, count: quantity }));
       must(og.platform.consume(world, purchase));
     }
   },

@@ -14,7 +14,7 @@ import { BUTTON, must } from "./state.ts";
 export const FarmCommand = defineComponent("FarmCommand", { player: u32(), verb: u32(), item: TableRow(), count: i32(), ref: u32() });
 
 /** What a FarmCommand asks for. */
-export const VERB = { work: 1, use: 2, buy: 3, sell: 4, deliver: 5, gift: 6 } as const;
+export const VERB = { work: 1, use: 2, buy: 3, sell: 4, deliver: 5, gift: 6, pack: 7 } as const;
 
 /** An order the HUD gives for this peer's seat (src/hud.tsx), sent on as a FarmCommand; `item` is a row of the goods table. */
 export const Order = defineEvent("FarmOrder", { verb: u32(), item: TableRow(), count: i32(), ref: u32() });

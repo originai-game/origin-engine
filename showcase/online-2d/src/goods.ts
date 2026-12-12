@@ -26,7 +26,12 @@ export function startGoods(world: World): void {
 }
 
 /** A farmer's bag, and whether its kit is in it yet (a bag given in a system fills on the next tick). */
-const Bag = defineComponent("FarmBag", { packed: u32() });
+const Bag = defineComponent("FarmBag", { packed: u32(), waiting: u32() });
+
+export function addPacks(world: World, bag: Entity, quantity: number): boolean {
+  const outputs = ["pumpkin_seeds", "sunflower_seeds"].map((id) => ({ item: good(world, id), count: 3 * quantity }));
+  return og.inventory.craft(world, bag, { inputs: [], outputs }).ok;
+}
 
 /** Make an entity the farm chest. */
 export function makeChest(world: World, chest: Entity): void {
@@ -67,23 +72,31 @@ export function contents(world: World, holder: Entity): Array<{ item: TableRow; 
 /** A farmer that joined gets its bag, then its kit, on every peer on the same ticks. */
 export const PackBags = defineSystem(
   "PackBags",
-  { access: { read: [Farmer], write: [og.Container, og.ItemStack, Bag] } },
+  { access: { resources: [og.Lockstep], read: [Farmer], write: [og.Container, og.ItemStack, Bag] } },
   (_q, _t, world) => {
+    const packs = seatOrders(world, VERB.pack);
     for (let seat = 0; seat < SEATS; seat++) {
       const f = farmerOf(world, seat);
       if (f === null) continue;
-      if (!world.has(f, Bag)) {
+      const incoming = packs.filter((o) => o.player === seat && o.count > 0 && o.count <= 99).reduce((n, o) => n + o.count, 0);
+      const bag = world.get(f, Bag);
+      if (!bag.ok) {
         must(world.insert(f, og.Container, { slots: BAG, stack: "maxStack" }));
-        must(world.insert(f, Bag, {}));
-      } else if (!must(world.get(f, Bag)).packed && og.inventory.slots(world, f).length > 0) {
+        must(world.insert(f, Bag, { waiting: incoming }));
+        continue;
+      }
+      let waiting = bag.value.waiting + incoming;
+      if (!bag.value.packed && og.inventory.slots(world, f).length > 0) {
         for (const [id, n] of KIT) must(og.inventory.add(world, f, good(world, id), n));
         must(world.set(f, Bag, { packed: 1 }));
       }
+      while (waiting > 0 && addPacks(world, f, 1)) waiting--;
+      if (waiting !== bag.value.waiting) must(world.set(f, Bag, { waiting }));
     }
   },
 );
 
-/** Gifts (a bought pack's seeds, an order's reward) land in the bag of the seat they came from. */
+/** An order's reward lands in the bag of the seat it came from. */
 export const Gifts = defineSystem(
   "Gifts",
   { access: { resources: [og.Lockstep], write: [og.Container, og.ItemStack] } },
