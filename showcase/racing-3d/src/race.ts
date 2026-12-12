@@ -9,6 +9,7 @@
 import { bool, defineComponent, defineEvent, defineResource, defineSystem, f32, f64, list, og, str, u32, type Entity, type Value, type World } from "@origingame/engine";
 import { Held } from "./car.ts";
 import { Course, GATES, Gate, along, layCourse } from "./course.ts";
+import { dressRoad } from "./paddock.ts";
 import { must, named } from "./must.ts";
 import { Cone, float, layHazards } from "./hazards.ts";
 import { Pilot } from "./pilot.ts";
@@ -117,7 +118,11 @@ export const RaceDirector = defineSystem(
       if (group.state === "resident") {
         must(og.loading.done(world));
         // The barrier's model is in the group: the hazards are laid once it is resident, never hidden.
-        if (world.find("barrier") === null) layHazards(world, named(world, "course"), named(world, "hills"));
+        if (world.find("barrier") === null) {
+          const course = named(world, "course");
+          layHazards(world, course, named(world, "hills"));
+          dressRoad(world, course);
+        }
         stage(world, race);
       } else {
         must(og.loading.stage(world, { id: RACE_GROUP, fraction: group.progress, label: "Circuit" }));

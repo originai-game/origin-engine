@@ -48,6 +48,11 @@ export function startHills(world: World): void {
     [42, -22, 1.35], [38, 6, 1.1], [24, 44, 1.05], [-52, 34, 1.2],
     [8, -62, 1.15], [-18, -70, 1.25], [-52, -62, 1.1], [32, -60, 1.0],
     [64, 54, 1.3], [58, 66, 1.05], [40, 64, 1.2],
+    [17, -52, 0.8], [12, -56, 1.25], [28, -57, 1.4], [42, -62, 1.1],
+    [-12, -22, 0.85], [-16, -17, 1.3], [14, -19, 1.35], [12, -14, 0.7],
+    [8, 9, 1.5], [4, 25, 1.2], [-4, 27, 1.45], [-8, 31, 0.95],
+    [-48, 38, 0.9], [-56, 36, 1.5], [-69, 28, 1.2], [-72, 6, 1.35],
+    [-74, -23, 1.5], [-66, -42, 1.2], [-43, -60, 0.9], [-28, -74, 1.5],
   ];
   for (let i = 0; i < grove.length; i++) {
     const [x, z, s] = grove[i]!;
@@ -58,6 +63,25 @@ export function startHills(world: World): void {
       quaternion: og.transform.fromHeading(i * 1.17),
       scale: { x: s, y: s, z: s },
     }));
+  }
+  // Overlapping ridges beyond the playable heightfield, a cool backdrop
+  // behind the warm gravel and flags. One shared silhouette per layer.
+  const peak = must(og.render.coneGeometry(world, { radius: 1, height: 1, radialSegments: 7 }));
+  const slate = must(og.render.standardMaterial(world, { color: { r: 0.19, g: 0.28, b: 0.37 } }));
+  const snow = must(og.render.standardMaterial(world, { color: { r: 0.79, g: 0.87, b: 0.98 } }));
+  const foothill = must(og.render.standardMaterial(world, { color: { r: 0.055, g: 0.13, b: 0.15 } }));
+  for (let i = 0; i < 32; i++) {
+    const a = i * Math.PI / 16;
+    const height = 36 + 13 * Math.sin(i * 2.4);
+    const quaternion = og.transform.fromHeading(a);
+    for (const [material, radius, y, w, h] of [
+      [slate, 160, height / 2 - 4, 49, height],
+      [snow, 160, height * 0.89 - 4, 11.3, height * 0.23],
+      [foothill, 127, 3, 39, height * 0.47],
+    ] as const) {
+      const ridge = must(world.spawn({ position: { x: radius * Math.sin(a), y, z: radius * Math.cos(a) }, quaternion, scale: { x: w, y: h, z: w * 0.72 } }));
+      must(world.insert(ridge, og.Mesh, { geometry: peak, material }));
+    }
   }
   const sun = must(world.spawn({ name: "sun", quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0.45, y: -0.58, z: 0.68 }) }));
   must(world.insert(sun, og.DirectionalLight, { color: { r: 1.0, g: 0.93, b: 0.82 }, intensity: 2.6, castShadow: true }));

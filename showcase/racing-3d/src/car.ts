@@ -31,7 +31,10 @@ export function spawnCar(world: World, name: string, id: string, at: Vector3, qu
   must(world.insert(car, og.Velocity, {}));
   must(world.insert(car, og.Vehicle, vehicleOf(world, id)));
   const model = must(og.load.gltf(world, carModelAsset(id)));
-  must(world.instantiate(model, { name: `${name}/body`, parent: car, position: { x: 0, y: -0.34, z: 0 } }));
+  // The explicit-wheel chassis rides higher. Align the imported bottom
+  // pivot with its tyres, without moving the vehicle or wheel mounts.
+  const bodyY = ownWheels ? t.mountHeight - t.suspensionRest - t.wheelRadius : -0.34;
+  must(world.instantiate(model, { name: `${name}/body`, parent: car, position: { x: 0, y: bodyY, z: 0 } }));
   for (const [spot, side, end] of CORNERS) {
     const mount = { x: (side * t.track) / 2, y: t.mountHeight, z: (end * t.wheelBase) / 2 };
     const w = must(world.spawn({ name: `${name}/wheel-${spot}`, parent: car, position: mount, quaternion: ACROSS }));

@@ -5,7 +5,7 @@
 // fonts and locale.
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
 import { For, Show, Text, View, mount, t, useResource, useStore, useViewport } from "@origingame/engine/ui";
-import { BindingList, MenuEntry, MenuGroup, MenuList, MenuPage, Readout, Screen, Select, SettingRow, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { BindingList, MenuEntry, MenuGroup, MenuList, MenuPage, Pressable, Readout, Screen, Select, SettingRow, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { Hud, lapTime } from "./hud.tsx";
 import { must } from "./must.ts";
 import { Garage, GarageRequest } from "./garage.ts";
@@ -164,14 +164,14 @@ function PitBoard(props: { car: string }) {
 
 function RallyAction(props: { id: string; label: string; onPress: () => void; primary?: boolean }) {
   return (
-    <View role="button" agentId={props.id} label={props.label} tabIndex={0} autofocus={props.primary} onPress={props.onPress}
+    <Pressable id={props.id} label={props.label} autofocus={props.primary} onPress={props.onPress}
       class="group min-h-11 w-56 flex-row items-center gap-x-4 ps-3 bg-gradient-to-r from-shade/60 to-transparent focus:from-[#ffc231] focus:to-[#e68c22] hover:from-[#ffc231] hover:to-[#e68c22]">
       <View class="flex-row gap-x-1 rotate-12">
         <View class="h-5 w-1.5 bg-accent-ink group-focus:bg-shade group-hover:bg-shade" />
         <View class="h-5 w-1 bg-accent-ink group-focus:bg-shade group-hover:bg-shade" />
       </View>
       <Text class="text-base font-bold uppercase tracking-wide text-trim text-fg-strong group-focus:text-shade group-hover:text-shade">{props.label}</Text>
-    </View>
+    </Pressable>
   );
 }
 
@@ -282,7 +282,7 @@ function GarageMenu(props: { world: World; stores: MenuStores }) {
           <View role="group" label={t("garage.title")} focusGroup="wrap" class="flex-row gap-x-2 max-w-2xl">
             <For each={cars()} key={(car) => car.id}>
               {(car) => (
-                <View role="button" agentId={`pick-${car().id}`} tabIndex={0} selected={car().id === picked()} autofocus={car().id === picked()}
+                <Pressable id={`pick-${car().id}`} selected={car().id === picked()} autofocus={car().id === picked()}
                   label={car().id === picked() ? t("garage.driving", { car: t(car().name) }) : t(car().name)} onPress={() => ask("pick", car().id)}
                   class="group flex-1 flex-row items-center gap-x-3 py-2 text-shadow-soft focus-visible:border-b-2 focus-visible:border-accent hover:border-b-2 hover:border-accent">
                   <View class={`w-1.5 h-8 rotate-12 group-hover:bg-accent ${car().id === picked() ? "bg-accent-ink" : "bg-tint/40"}`} />
@@ -290,7 +290,7 @@ function GarageMenu(props: { world: World; stores: MenuStores }) {
                     <Text class={`text-base uppercase tracking-wide font-bold text-trim ${car().id === picked() ? "text-accent-ink" : "text-fg"}`}>{t(car().name)}</Text>
                     <Text class="text-xs font-mono text-trim text-fg">{car().speed} km/h</Text>
                   </View>
-                </View>
+                </Pressable>
               )}
             </For>
           </View>

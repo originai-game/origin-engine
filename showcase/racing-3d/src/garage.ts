@@ -33,7 +33,7 @@ export const GarageKeeper = defineSystem(
   {
     reads: [GarageRequest, og.SceneChanged],
     writes: [Garage, og.CameraBrain],
-    access: { read: [og.Terrain], write: [og.Transform, og.Parent, og.Velocity, og.Vehicle, og.RigidBody, og.Mesh, og.Model, og.VirtualCamera, Held] },
+    access: { read: [og.Terrain], write: [og.Transform, og.Parent, og.Velocity, og.Vehicle, og.RigidBody, og.Mesh, og.Model, og.VirtualCamera, og.FollowCamera, Held] },
   },
   (_q, _t, world) => {
     const g = must(world.resource(Garage));
@@ -69,8 +69,8 @@ export const GarageKeeper = defineSystem(
         const plinth = must(og.load.gltf(world, "base/models/turntable"));
         must(world.instantiate(plinth, { name: "garage/turntable", parent: changed.root, position: { x: TURNTABLE.x, y: ground - 0.24, z: TURNTABLE.z } }));
         park(world, car, TURNTABLE.x, TURNTABLE.z);
-        const shot = must(world.spawn({ name: "cam/garage", parent: changed.root, position: { x: TURNTABLE.x - 4.4, y: ground + 1.55, z: TURNTABLE.z + 4.8 } }));
-        must(world.insert(shot, og.VirtualCamera, { lookAt: car, fov: 36, blendTime: 0 }));
+        const shot = must(world.spawn({ name: "cam/garage", parent: changed.root, position: { x: TURNTABLE.x - 5.4, y: ground + 1.85, z: TURNTABLE.z + 4.2 } }));
+        must(world.insert(shot, og.VirtualCamera, { lookAt: car, lookOffset: { x: 0.25, y: 0.55, z: 0.25 }, fov: 34, blendTime: 0 }));
         must(world.resource(og.CameraBrain)).solo = shot;
         og.assert.reachable("the garage is put in place");
       } else if (g.phase === 4 && name.endsWith(CIRCUIT)) {
@@ -78,6 +78,7 @@ export const GarageKeeper = defineSystem(
         must(og.scene.release(world, GARAGE));
         must(world.resource(og.CameraBrain)).solo = 0 as Entity;
         park(world, car, START.x, START.z);
+        must(world.set(car, og.FollowCamera, { primed: false }));
         must(world.remove(car, Held));
         og.assert.reachable("the circuit comes back from the garage");
       }

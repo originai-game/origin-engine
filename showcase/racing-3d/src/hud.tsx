@@ -70,12 +70,12 @@ function RacePanel(props: { world: World }) {
   const note = () => (deltaShown() ? `${delta() <= 0 ? "−" : "+"}${Math.abs(delta()).toFixed(2)}` : best() > 0 ? t("hud.best", { time: lapTime(best()) }) : undefined);
   return (
     <View class="absolute inset-0 pointer-events-none">
-      <View class="absolute top-hud-6 start-hud-6 flex-row items-start gap-x-8">
+      <View class="absolute top-hud-4 start-hud-4 flex-row items-start gap-x-5 bg-gradient-to-r from-shade/90 to-shade/50 border-s-4 border-accent-ink px-4 py-2">
         <Readout value={t("hud.place", { place: place() })} size="lg" tone={place() === 1 ? "accent" : "neutral"} />
         <Readout label={t("hud.lap", { lap: lap(), laps: laps() })} value={lapTime(clock())} note={note()} noteTone={deltaShown() ? (delta() <= 0 ? "good" : "bad") : undefined} />
       </View>
       <Show when={call() !== ""}>
-        <View class="absolute inset-0 justify-center items-center">
+        <View class="absolute inset-0 pb-32 justify-center items-center">
           <Text class="text-8xl font-bold tracking-wide text-accent-ink text-shadow-lg">{call()}</Text>
         </View>
       </Show>
@@ -99,6 +99,15 @@ export function Hud(props: { world: World }) {
       })}
       <Show when={racing()}>
         <RacePanel world={props.world} />
+      </Show>
+      <Show when={!racing()}>
+        <View class="absolute top-hud-4 start-hud-4 flex-row items-center gap-x-3 bg-gradient-to-r from-shade/95 to-shade/60 px-3 py-2">
+          <View class="flex-row gap-x-1 rotate-12">
+            <View class="h-5 w-1.5 bg-accent-ink" />
+            <View class="h-5 w-1 bg-accent-ink" />
+          </View>
+          <Text class="text-sm font-bold tracking-wide uppercase text-fg-strong">{t("menu.freeDrive")}</Text>
+        </View>
       </Show>
     </View>
   );

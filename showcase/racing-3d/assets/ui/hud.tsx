@@ -27,7 +27,7 @@ export function Hud(props: HudProps) {
             </View>
           </Gauge>
         </Show>
-        <Gauge class={small() ? "size-24" : ""} valueClass={small() ? "text-2xl font-bold" : undefined} thickness={small() ? 4 : 6} value={props.kmh} max={240} unit="km/h" />
+        <Gauge class={small() ? "size-24" : ""} fillClass="border-accent-ink" valueClass={small() ? "text-3xl font-bold" : undefined} thickness={small() ? 4 : 6} value={props.kmh} max={240} unit="km/h" />
       </View>
     </View>
   );

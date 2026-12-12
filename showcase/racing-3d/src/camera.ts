@@ -1,6 +1,5 @@
-// The cameras. Free driving: og.FollowCamera on the car, 8 m behind and
-// 3.5 m over it, writing og.Camera itself. In a race the same chase solves
-// into a virtual camera and og.CameraBrain blends between shots: the grid
+// The cameras. Free driving and racing share a chase shot; og.CameraBrain
+// switches between it and the title portrait or the race shots: the grid
 // from the roadside closing in through the countdown, the chase from the `go`,
 // a solo shot by the line zooming on the player's finish (in slow motion), then
 // on the results a rail (og.CameraRail) round the course above the line,
@@ -8,6 +7,7 @@
 // `go` punches it.
 import { Path, defineResource, defineSystem, f64, og, u32, type Entity, type World } from "@origingame/engine";
 import { Course, along } from "./course.ts";
+import { screens } from "./ui.tsx";
 import { must, named } from "./must.ts";
 import { RaceFinished, RaceGo, RaceRequest, RaceStaged } from "./race.ts";
 
@@ -23,18 +23,27 @@ const COUNTDOWN_SECONDS = 4.4;
 export const Shots = defineResource("Shots", { rail: Path(), slowSince: f64(), knocks: u32() });
 
 export function startCamera(world: World): void {
-  must(world.insert(named(world, "car"), og.FollowCamera, { offset: { x: 0, y: 3.5, z: 8 }, lookOffset: { x: 0, y: 1, z: 0 }, followRotation: true, smoothTime: CHASE_SMOOTH }));
+  const car = named(world, "car");
+  const chase = must(world.spawn({ name: "cam/chase" }));
+  must(world.insert(chase, og.VirtualCamera, { priority: 5, blendTime: 0, fov: 50 }));
+  must(world.insert(car, og.FollowCamera, { vcam: chase, offset: { x: 0, y: 2.65, z: 6.8 }, lookOffset: { x: 0, y: 0.86, z: 0 }, followRotation: true, smoothTime: CHASE_SMOOTH }));
+  const title = must(world.spawn({ name: "cam/title" }));
+  must(world.insert(title, og.VirtualCamera, {
+    enabled: false, priority: 6, follow: car, smoothTime: 0,
+    followOffset: { x: -5.2, y: 1.25, z: 4.6 }, lookAt: car,
+    lookOffset: { x: -0.8, y: 0.36, z: -0.8 }, fov: 36, blendTime: 0,
+  }));
 }
 
 /** The race's shots, spawned as the first race lays the course, a tick before it is staged. */
 function spawnShots(world: World): void {
   const car = named(world, "car");
-  const chase = must(world.spawn({ name: "cam/chase" }));
-  must(world.insert(chase, og.VirtualCamera, { priority: 5, blendTime: 1.2 }));
-  must(world.set(car, og.FollowCamera, { vcam: chase }));
+  must(world.set(named(world, "cam/chase"), og.VirtualCamera, { blendTime: 1.2 }));
+  // Keep the camera above a drafting rival instead of trailing behind it.
+  must(world.set(car, og.FollowCamera, { offset: { x: 0, y: 3.5, z: 8 }, smoothTime: 0.095 }));
   const grid = along(world, must(world.resource(Course)).length - 4);
   const start = must(world.spawn({ name: "cam/start", position: { x: grid.position.x + grid.left.x * 9, y: grid.position.y + 2.5, z: grid.position.z + grid.left.z * 9 } }));
-  must(world.insert(start, og.VirtualCamera, { priority: 10, lookAt: car, fov: 40, blendTime: 1.5 }));
+  must(world.insert(start, og.VirtualCamera, { priority: 10, lookAt: car, lookOffset: { x: 0, y: 0.42, z: 0 }, fov: 40, blendTime: 1.5 }));
   const line = along(world, 6);
   const finish = must(world.spawn({ name: "cam/finish", position: { x: line.position.x - line.left.x * 10, y: line.position.y + 1.5, z: line.position.z - line.left.z * 10 } }));
   must(world.insert(finish, og.VirtualCamera, { priority: 0, enabled: false, lookAt: car, fov: 35, blendTime: 0 }));
@@ -66,8 +75,12 @@ export const ShotDirector = defineSystem(
   },
   (_q, time, world) => {
     const shots = must(world.resource(Shots));
+    const screen = screens.top(world);
+    const title = named(world, "cam/title");
+    const onTitle = screen === "title" || screen === "settings" || screen === "cars";
+    if (must(world.get(title, og.VirtualCamera)).enabled !== onTitle) must(world.set(title, og.VirtualCamera, { enabled: onTitle }));
     for (const req of world.events(RaceRequest)) {
-      if (req.action === "start" && world.find("cam/chase") === null && must(world.resource(Course)).laid) spawnShots(world);
+      if (req.action === "start" && world.find("cam/start") === null && must(world.resource(Course)).laid) spawnShots(world);
     }
     for (const _ of world.events(RaceStaged)) {
       gridShots(world);
