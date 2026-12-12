@@ -148,6 +148,23 @@ fn wrap_scene_roots(
     pack_glb_chunks(&json, bin, bytes.starts_with(b"glTF"))
 }
 
+/// Drop emission before any atlas, LOD or fracture bake reads the source.
+/// Keep all indices stable: other materials may share the same image.
+pub fn without_emission(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let (text, bin) = super::plain::chunks(bytes)?;
+    let mut doc: Value = serde_json::from_slice(text).map_err(|e| format!("glTF: {e}"))?;
+    if let Some(materials) = doc.get_mut("materials").and_then(Value::as_array_mut) {
+        for m in materials.iter_mut().filter_map(Value::as_object_mut) {
+            m.remove("emissiveFactor");
+            m.remove("emissiveTexture");
+            if let Some(ext) = m.get_mut("extensions").and_then(Value::as_object_mut) {
+                ext.remove("KHR_materials_emissive_strength");
+            }
+        }
+    }
+    pack_glb_chunks(&doc, bin, bytes.starts_with(b"glTF"))
+}
+
 fn pack_glb_chunks(json: &Value, bin: Option<Vec<u8>>, was_glb: bool) -> Result<Vec<u8>, String> {
     let mut text = serde_json::to_vec(json).map_err(|e| e.to_string())?;
     if bin.is_none() && !was_glb {
@@ -412,6 +429,28 @@ mod tests {
     use super::*;
     use crate::cook::source_schemas::world::import::ModelPivot;
     use glam::{Mat4, Vec3};
+
+    #[test]
+    fn disabling_emission_preserves_shared_textures_and_other_extensions() {
+        let source = json!({"materials":[{
+            "emissiveFactor":[1,1,1], "emissiveTexture":{"index":0},
+            "pbrMetallicRoughness":{"baseColorTexture":{"index":0}},
+            "extensions":{"KHR_materials_emissive_strength":{"emissiveStrength":2},"KHR_materials_unlit":{}}
+        }], "textures":[{"source":0}]});
+        let glb = pack_glb_chunks(&source, Some(vec![1, 2, 3, 4]), true).unwrap();
+        let result = without_emission(&glb).unwrap();
+        let (text, bin) = super::super::plain::chunks(&result).unwrap();
+        let doc: Value = serde_json::from_slice(text).unwrap();
+        assert_eq!(
+            doc["materials"][0],
+            json!({
+                "pbrMetallicRoughness":{"baseColorTexture":{"index":0}},
+                "extensions":{"KHR_materials_unlit":{}}
+            })
+        );
+        assert_eq!(doc["textures"], source["textures"]);
+        assert_eq!(bin.unwrap(), [1, 2, 3, 4]);
+    }
 
     fn make_shifted_box_glb() -> Vec<u8> {
         // Two triangles spanning x in [2, 3], y in [5, 7] (height 2), z in [-1, 1] (center 0).

@@ -61,6 +61,8 @@ input!(Model {
     /// Target model height in metres (uniform scale after orientation).
     #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "m"))]
     height: Option<f32>,
+    /// Keep the source materials' self-illumination (default true). Set false for non-luminous models with stray glow from a compressed emissive map, especially under night exposure.
+    import_emissive: Option<bool>,
     #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "m/voxel"))]
     vox_scale: Option<f32>,
     vox_origin: Option<VoxOrigin>,

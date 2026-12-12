@@ -716,6 +716,15 @@ fn import_source(
     // to +Z and +Y before pivot/height normalization, fracture cut, and load
     // (`model/orient.rs`).
     if s.kind == &crate::cook::model::MODEL {
+        if imported_model.is_some_and(|d| d.import_emissive == Some(false)) {
+            match model::orient::without_emission(&s.bytes) {
+                Ok(bytes) => s.bytes = bytes,
+                Err(e) => {
+                    s.error = Some(e);
+                    return None;
+                }
+            }
+        }
         match model::orient::from_input(imported_model).and_then(|o| {
             o.map(|(front, up)| model::orient::apply(&s.bytes, front, up))
                 .transpose()
