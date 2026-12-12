@@ -814,7 +814,8 @@ impl Tree {
             .or_else(|| stops.first().copied())
     }
 
-    /// An `autofocus` node takes the focus once it shows. Run before a
+    /// An `autofocus` node takes the focus once it shows, or gives it to
+    /// its first stop where it takes none itself. Run before a
     /// frame's keys, actions and moves as well as at its end, so a focus a
     /// handler asked for at one tick boundary (a list's Home) holds for the
     /// next frame's Enter, not the frame after.
@@ -824,16 +825,28 @@ impl Tree {
             let e = self.input.autofocus[k];
             if self.els[e as usize].dead {
                 self.input.autofocus.swap_remove(k);
-            } else if self.focusable(e) {
+            } else if let Some(to) = self.autofocus_target(e) {
                 self.input.autofocus.swap_remove(k);
                 if self.input.pad {
                     self.input.modality = Modality::Keyboard;
                 }
-                self.focus(e);
+                self.focus(to);
             } else {
                 k += 1;
             }
         }
+    }
+
+    /// What an `autofocus` node `e` gives the focus to: itself where it
+    /// takes it, else the first stop inside it (a menu page's list asks for
+    /// its first row, whichever that is), `None` while neither shows.
+    fn autofocus_target(&mut self, e: u32) -> Option<u32> {
+        if self.focusable(e) {
+            return Some(e);
+        }
+        self.tab_stops();
+        let stops = &self.input.stops;
+        stops.iter().copied().find(|&s| s != e && self.within(s, e))
     }
 
     /// The frame's input ended: what a key consumed is forgotten.

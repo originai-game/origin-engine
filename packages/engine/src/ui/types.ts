@@ -135,7 +135,7 @@ export interface HostProps {
   hold?: number | undefined;
   /** Optional input action name whose hold drives this node's `hold` timer (instead of requiring `"confirm"`). */
   holdAction?: string | undefined;
-  /** Takes focus when it appears (a dialog's first control); pass a string key to re-trigger focus when the key changes. */
+  /** Takes focus when it appears (a menu's first entry); on a container that takes no focus itself, its first focusable descendant does (a page's list of rows). Pass a string key to re-trigger focus when the key changes. */
   autofocus?: boolean | string | undefined;
   /** Its focusable descendants are one group for the arrows and the d-pad: they move among its members first; at its edge `"stop"` leaves it for the control beyond, `"wrap"` goes round inside it. */
   focusGroup?: "stop" | "wrap" | undefined;

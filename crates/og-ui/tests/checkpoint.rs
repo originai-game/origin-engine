@@ -365,6 +365,70 @@ fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
 }
 
 #[test]
+fn a_page_of_rows_focuses_its_first_row_and_a_cursor_row_rings_nothing_in_it() {
+    // A menu page's list asks for the focus (`autofocus`) and takes none
+    // itself: its first stop gets it. Each row is the focus's cursor
+    // (`focusCursor`), so the control inside it draws no ring of its own.
+    let mut tree = pack_tree();
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::View);
+    b.class(1, "flex-col items-start size-full gap-8 p-8");
+    // A control outside any row rings.
+    b.create(2, UiHostTag::View);
+    b.class(
+        2,
+        "w-32 h-12 bg-layer-1 focus-visible:outline-2 focus-visible:outline-accent",
+    );
+    b.listen(2, UiEventKind::Press);
+    b.insert(1, 2);
+    // The list: two rows, a control in each.
+    b.create(3, UiHostTag::View);
+    b.class(3, "flex-col gap-4");
+    b.prop(3, "autofocus", "rows");
+    b.insert(1, 3);
+    for (row, control) in [(4, 5), (6, 7)] {
+        b.create(row, UiHostTag::View);
+        b.class(row, "w-64 h-12 px-2");
+        b.prop(row, "focusCursor", "true");
+        b.create(control, UiHostTag::View);
+        b.class(
+            control,
+            "w-48 h-8 bg-layer-1 focus-visible:outline-2 focus-visible:outline-accent",
+        );
+        b.listen(control, UiEventKind::Press);
+        b.insert(row, control);
+        b.insert(3, row);
+    }
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+    tree.set_time(0.1, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    tree.input_done(false);
+    assert_eq!(tree.focused_id(), Some(5), "the list's first row's control");
+
+    let rings = |tree: &Tree, w: f32| {
+        let ring = |q: &&og_draw::paint::PaintQuad| {
+            q.rect[2] > w && q.rect[2] <= w + 16.0 && q.color[3] > 0.0
+        };
+        tree.drawn.quads.iter().filter(ring).count()
+    };
+    // Tab: the second row's control, then round to the one outside.
+    assert!(tree.key("Tab", false, false, false, false));
+    assert_eq!(tree.focused_id(), Some(7));
+    tree.set_time(1.0, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(rings(&tree, 192.0), 0, "no ring in a cursor row");
+    assert!(tree.key("Tab", false, false, false, false));
+    assert_eq!(tree.focused_id(), Some(2));
+    tree.set_time(2.0, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(rings(&tree, 128.0), 1, "a ring outside one");
+}
+
+#[test]
 fn tree_checkpoint_restores_focus_scroll_input_sound_rng_and_vcursor() {
     let mut tree = pack_tree();
     let mut fonts = face();

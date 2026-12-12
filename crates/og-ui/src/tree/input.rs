@@ -1017,9 +1017,22 @@ impl Tree {
         self.events.push(f);
     }
 
+    /// Whether `e` is, or is inside, a `focusCursor` element.
+    fn behind_cursor(&self, mut e: u32) -> bool {
+        while e != NONE {
+            if self.input.per(e).is_some_and(|p| p.cursor) {
+                return true;
+            }
+            e = self.els[e as usize].parent;
+        }
+        false
+    }
+
     /// Sets (or clears) interaction state `bit` on op element `e`, and
     /// restyles it when its classes read that state.
     pub(super) fn set_state(&mut self, e: u32, bit: u16, on: bool) {
+        // A `focusCursor` row marks the focus: nothing in it rings.
+        let on = on && !(bit == FOCUS_VISIBLE && self.behind_cursor(e));
         let Some(p) = self.input.per.get_mut(e as usize) else {
             return;
         };
