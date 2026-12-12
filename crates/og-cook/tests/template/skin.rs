@@ -159,6 +159,14 @@ fn skin_relax_is_explicit_local_and_deterministic() {
         repaired, scaled_repaired,
         "skin weights must not depend on accessor units"
     );
+
+    // A skeleton in the file does not mean the exported mesh is bound to it.
+    for i in [7, 8] {
+        source["nodes"][i].as_object_mut().unwrap().remove("skin");
+    }
+    std::fs::write(assets.join("mesh.gltf"), source.to_string()).unwrap();
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(format!("{:?}", report.errors()).contains("relaxSkin needs a skinned mesh"));
 }
 
 /// A skinned model streams: its meshes and textures go in the group's pack,

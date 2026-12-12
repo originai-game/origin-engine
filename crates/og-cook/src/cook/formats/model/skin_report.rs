@@ -192,6 +192,13 @@ pub(in crate::cook) fn repair(
     rigs: &Rigs,
     rig: Option<&str>,
 ) -> Result<(), String> {
+    if !src
+        .doc
+        .nodes()
+        .any(|n| n.mesh().is_some() && n.skin().is_some())
+    {
+        return Err("relaxSkin needs a skinned mesh: export the character with joints and weights, or remove relaxSkin for a rigid model".into());
+    }
     let (notes, repairs) = inspect(src, rigs, rig, true)?;
     src.skin_rig_hash = rig.and_then(|id| rigs.get(id).map(|rig| rig.hash));
     for ((mesh, prim), (joints, weights)) in repairs {
@@ -428,8 +435,10 @@ fn inspect(
                     };
                     let hint = if bad.is_empty() {
                         ""
+                    } else if !src.skin_relax_notes.is_empty() {
+                        "; stretch remains after relaxSkin; inspect the listed source triangles' joint weights"
                     } else {
-                        "; opt in to model { relaxSkin true } in import settings to relax stretched regions"
+                        "; set relaxSkin: true on the model to relax stretched regions"
                     };
                     notes.push(format!("{severity} {label}: {name}: {} stretched triangles (longest edge >2.5x bind and >0.08 model units); source triangle IDs {bad:?}{hint}", bad.len()));
                 }

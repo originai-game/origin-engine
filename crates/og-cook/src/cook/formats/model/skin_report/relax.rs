@@ -72,6 +72,7 @@ pub(super) fn relax(
         }
     }
     let mut touched = BTreeSet::new();
+    let mut next = Vec::new();
     for pass in 0..12 {
         if found.iter().all(Vec::is_empty) {
             break;
@@ -92,19 +93,24 @@ pub(super) fn relax(
                 .collect();
             region.extend(neighbours);
         }
-        for _ in 0..16 {
-            let mut next = dense.clone();
-            for &g in &region {
+        // Try a light correction before spreading weights across a joint.
+        // Jacobi needs a second buffer only for the affected neighbourhood.
+        next.resize_with(region.len(), || vec![0.0; count]);
+        for _ in 0..if pass == 0 { 1 } else { 16 } {
+            for (&g, row) in region.iter().zip(&mut next) {
                 if near[g].is_empty() {
+                    row.copy_from_slice(&dense[g]);
                     continue;
                 }
-                for j in 0..count {
+                for (j, weight) in row.iter_mut().enumerate() {
                     let mean =
                         near[g].iter().map(|&n| dense[n][j]).sum::<f32>() / near[g].len() as f32;
-                    next[g][j] = 0.5 * dense[g][j] + 0.5 * mean;
+                    *weight = 0.5 * dense[g][j] + 0.5 * mean;
                 }
             }
-            dense = next;
+            for (&g, row) in region.iter().zip(&mut next) {
+                std::mem::swap(&mut dense[g], row);
+            }
         }
         touched.extend(region);
         let mut packed = BTreeMap::new();
