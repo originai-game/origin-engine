@@ -90,7 +90,7 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
   const wheelItems = [
     { id: "journal", label: t("study.wheel.journal"), icon: "book" },
     { id: "replay", label: t("study.wheel.replay"), icon: "refresh" },
-    { id: "skip", label: t("study.wheel.skip"), icon: "fast-forward" },
+    { id: "skip", label: t("study.wheel.skip"), icon: "play" },
     { id: "settings", label: t("study.wheel.settings"), icon: "settings" },
   ];
   const pickWheel = (id: string) => {
