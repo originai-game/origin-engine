@@ -39,12 +39,25 @@ function purses(world: World): Purse[] {
   });
 }
 
+// Literal asset IDs let the cook include the shop textures alongside the field's flipbook.
+const cropImages: Readonly<Record<string, string>> = {
+  parsnip_2: "base/ui/parsnip_2",
+  wheat_a: "base/ui/wheat_a",
+  tomato: "base/ui/tomato",
+  cauliflower: "base/ui/cauliflower",
+  sunflower: "base/ui/sunflower",
+  pumpkin: "base/ui/pumpkin",
+};
+
 /** The shop's lines: seeds to buy, and the local farmer's crops to sell. */
 function wares(world: World) {
   const me = farmerOf(world, must(world.resource(og.Lockstep)).localPlayer);
   return {
-    seeds: must(og.table.rows(world, GOODS)).map((row) => ({ row, g: goodOf(world, row) })).filter((r) => r.g.price > 0).map((r) => ({ row: r.row, name: r.g.name, price: r.g.price })),
-    crops: me === null || !world.has(me, og.Container) ? [] : contents(world, me).filter((s) => goodOf(world, s.item).worth > 0).map((s) => ({ row: s.item, name: s.name, worth: goodOf(world, s.item).worth, count: s.count })),
+    seeds: must(og.table.rows(world, GOODS)).map((row) => ({ row, g: goodOf(world, row) })).filter((r) => r.g.price > 0).map(({ row, g }) => ({ row, name: g.name, price: g.price, art: goodOf(world, good(world, g.grows)).art })),
+    crops: me === null || !world.has(me, og.Container) ? [] : contents(world, me).flatMap((s) => {
+      const g = goodOf(world, s.item);
+      return g.worth > 0 ? [{ row: s.item, name: s.name, worth: g.worth, count: s.count, art: g.art }] : [];
+    }),
   };
 }
 
@@ -140,14 +153,14 @@ export function FarmHud() {
       >
         <MenuGroup label={t("shop.seeds")}>
           {(goods()?.seeds ?? []).map((s, i) => (
-            <ItemRow id={`buy-${i}`} name={t(s.name)} label={t("shop.buy", { name: t(s.name), price: s.price })} icon="leaf" verb={t("shop.verb.buy")} price={s.price} unaffordable={coinsNow() < s.price} onPress={() => order(VERB.buy, s.row, 1)} />
+            <ItemRow id={`buy-${i}`} name={t(s.name)} label={t("shop.buy", { name: t(s.name), price: s.price })} image={cropImages[s.art]} verb={t("shop.verb.buy")} price={s.price} unaffordable={coinsNow() < s.price} onPress={() => order(VERB.buy, s.row, 1)} />
           ))}
           <ItemRow id="pack" name={t("shop.pack")} icon="gift" verb={t("shop.verb.store")} onPress={() => og.platform.purchase(world, { product: "seed-pack", quantity: 1 })} />
         </MenuGroup>
         <Show when={(goods()?.crops ?? []).length > 0}>
           <MenuGroup label={t("shop.harvest")}>
             {(goods()?.crops ?? []).map((c, i) => (
-              <ItemRow id={`sell-${i}`} name={t(c.name)} label={t("shop.sell", { name: t(c.name), worth: c.worth })} icon="bag" count={c.count} verb={t("shop.verb.sell")} price={c.worth * c.count} onPress={() => order(VERB.sell, c.row, c.count)} />
+              <ItemRow id={`sell-${i}`} name={t(c.name)} label={t("shop.sell", { name: t(c.name), worth: c.worth })} image={cropImages[c.art]} count={c.count} verb={t("shop.verb.sell")} price={c.worth * c.count} onPress={() => order(VERB.sell, c.row, c.count)} />
             ))}
           </MenuGroup>
         </Show>
