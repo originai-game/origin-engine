@@ -73,10 +73,21 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   // skylight plus canopy-bounced indirect light (~42% under full closure),
   // never crushing the floor by single-leaf albedo (~9%).
   let open_sky = mix(1.0, 0.42, cover_canopy_seen(c, 1.0));
-  o.blades = vec2<f32>(c.ground.a * (1.0 - c.copies), c.root_sky);
-  o.light = vec2<f32>(mix(1.0, 0.85, low), mix(1.0, 0.8, max(low - o.blades.x, 0.0)) * open_sky);
   let v = toward_eye(p);
   let l = normalize(frame.light_dir.xyz);
+  let blades = c.ground.a * (1.0 - c.copies);
+  let copies = max(low - blades, 0.0);
+  o.light = vec2f(1.0 - 0.15 * copies, (1.0 - 0.2 * copies) * open_sky);
+  if (blades > 0.0) {
+    // Recover k * height from the field's premultiplied root visibility
+    // (field_inputs.rs). Gaps between bent stems see the same light as
+    // their roots, not the sunlit meadow the terrain represents far away.
+    let sky = clamp(c.root_sky / blades, 1e-4, 1.0);
+    let depth = (inverseSqrt(sky) - 1.0) / 0.75;
+    let handoff = meadow_far(dist, cover_view.info.z);
+    o.light.x -= blades * (1.0 - meadow_sun(depth, l.y, handoff));
+    o.blades = vec2f(blades, blades * mix(sky, 0.8, handoff));
+  }
   o.through = foliage_transmission(c.ground.rgb, vec3<f32>(1.0), 0.5, n, v, l) * low * 0.5;
   // The far canopy: past the trees' copies the ground's surface is their
   // crowns', as much of it as they hide from this eye (more aslant), lit

@@ -16,6 +16,16 @@
 const FOLIAGE_FORWARD: f32 = 0.5;
 const FOLIAGE_FORWARD_POWER: f32 = 4.0;
 
+// Over the same band the ground stops shading as the floor below the
+// blades and both surfaces take the light of the unresolved meadow.
+fn meadow_far(distance_m: f32, reach: f32) -> f32 {
+  return smoothstep(0.45, 0.92, distance_m / max(reach, 1e-3));
+}
+
+fn meadow_sun(optical_depth: f32, elevation: f32, far: f32) -> f32 {
+  return mix(exp(-optical_depth / max(elevation, 0.08)), 0.85, far);
+}
+
 // The transmission lobe, per steradian: to the eye along `v` of light
 // arriving along `l` (towards the light) through the leaf.
 fn foliage_lobe(v: vec3f, l: vec3f) -> f32 {

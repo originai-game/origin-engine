@@ -93,7 +93,7 @@ fn grass_sheen(t: f32, resolved: f32) -> f32 {
 }
 
 fn grass_far(root: vec3f) -> f32 {
-  return smoothstep(0.45, 0.92, distance(root, grass.eye.xyz) / max(grass.variation.w, 1e-3));
+  return meadow_far(distance(root, grass.eye.xyz), grass.variation.w);
 }
 
 // A subpixel tuft presents a distribution of leaf normals. Use its mean
@@ -206,10 +206,9 @@ const GRASS_EXTINCTION: f32 = 1.6;
 // the ray standing for their leaf area index). Self-shadowing the
 // cascades are too coarse to draw: dense grass darkens towards its roots,
 // the more the lower the sun.
-fn grass_canopy(above: f32, l: vec3<f32>) -> f32 {
+fn grass_canopy(above: f32, l: vec3<f32>, far: f32) -> f32 {
   let deep = max(grass.canopy.y - above, 0.0);
-  let path = deep / max(l.y, 0.08);
-  return exp(-grass.canopy.x * path);
+  return meadow_sun(grass.canopy.x * deep, l.y, far);
 }
 
 // The irradiance field's harmonics at `p`, from the field's light grid
@@ -323,7 +322,7 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   if (n_dot_l > 0.0) {
     // The field's own canopy over the blade; a far blade under the
     // field's mean, as the ground it stands on.
-    let canopy = mix(grass_canopy(in.above, l), 0.85, in.far);
+    let canopy = grass_canopy(in.above, l, in.far);
     if (backlit) {
       // The field's own blades are among the casters between a backlit
       // blade and the sun, and the light comes through them: Beer-Lambert
