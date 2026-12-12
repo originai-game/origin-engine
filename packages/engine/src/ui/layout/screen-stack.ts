@@ -4,7 +4,29 @@
 // while it is up, and a screen that leaves a field out takes it from the
 // screens under it. The stack is a named store, saved and restored with the
 // world, and a world state follows its top, which the game's systems bind to.
-import { og, type Result, type Sound, type UiScope, type UiWritable, type World } from "@origingame/engine";
+// The stack brings what moves it: a router system, the request a control or a
+// command sends it, the `show` command and the pause key.
+import {
+  defineEvent,
+  defineSystem,
+  og,
+  str,
+  type CommandDesc,
+  type CommandHandler,
+  type EventType,
+  type Result,
+  type Sound,
+  type System,
+  type UiScope,
+  type UiWritable,
+  type World,
+} from "@origingame/engine";
+
+/** The input action that pauses (ScreenStackDesc.pause), in the action map `session`. */
+const PAUSE_ACTION = "session.pause";
+
+/** How a request moves the stack: `go` leaves every screen for one, `push` opens one over the top, `replace` swaps the top, `back` closes the top. */
+export type ScreenMove = "go" | "push" | "replace" | "back";
 
 /** The audio mix a screen holds while it is up (og.AudioSnapshot), by bus: master, music, sfx, ui. */
 export interface ScreenMix {
@@ -48,6 +70,8 @@ export interface ScreenStackDesc<Name extends string> {
   initial: NoInfer<Name>;
   /** Seconds a music slot takes to come in and go out; 0.8 left out. */
   musicFade?: number;
+  /** The pause: while `from` is the top screen, a press of the action `session.pause` (Escape, the gamepad's Start; the player cannot rebind it) opens `open` over it. The action lives in the action map `session`, which `from`'s rule must list among its `maps`. Left out, no key pauses. */
+  pause?: { from: NoInfer<Name>; open: NoInfer<Name> };
 }
 
 export interface ScreenStack<Name extends string> {
@@ -79,8 +103,20 @@ export interface ScreenStack<Name extends string> {
   back(world: World, home: Name): void;
   /** Gives a music slot its sound (og.load.sound); 0 empties it. */
   setMusic(world: World, slot: string, sound: Sound | 0): void;
-  /** Holds the stack's sounds to its top: call every tick (a restored world gets them back). */
+  /** Holds the stack's sounds to its top: `router` does it every tick (a restored world gets them back). */
   sync(world: World): void;
+  /** The system that moves the stack, for GameDesc.systems, before the game's own: each tick it holds the sounds to the top screen, opens the pause screen on its key and carries out the requests sent since the last tick. Named `<Id>ScreenRouter` (`UiScreenRouter` for the id `ui`). */
+  readonly router: System;
+  /** The event a request is sent as (`<Id>ScreenRequest`), for a system of the game's own that reads the requests or sends one (list it among its reads or writes). */
+  readonly Request: EventType<{ move: string; screen: string }>;
+  /** Asks for the stack to move at the next tick: what a control's handler and a command call, since the UI never moves the world itself (`onPress={() => screens.request(world, "go", "playing")}`). `back` closes the top screen, and at the bottom of the stack goes to `screen` (the initial screen, left out). An unknown screen throws. */
+  request(world: World, move: ScreenMove, screen?: Name): void;
+  /** The `show:<screen>` command, for GameDesc.commands (`commands: { ...screens.commands }`): a test or `og run --commands "0:show:playing"` goes to a screen. */
+  readonly commands: Readonly<Record<"show", CommandHandler>>;
+  /** That command's usage and sentence, for GameDesc.commandHelp. */
+  readonly commandHelp: Readonly<Record<"show", Required<CommandDesc>>>;
+  /** Defines the pause action and shows the initial screen: call it from GameDesc.start, once the world is built. */
+  start(world: World): void;
 }
 
 const same = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -98,6 +134,16 @@ function must<T>(result: Result<T>): T {
 export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Name>): ScreenStack<Name> {
   const names = Object.keys(desc.screens) as Name[];
   const fade = desc.musicFade ?? 0.8;
+  const pause = desc.pause;
+  if (pause !== undefined && !(desc.screens[pause.from]?.maps ?? []).includes("session")) {
+    throw new Error(`screen stack ${desc.id}: the pause action is in the action map "session"; list it in the maps of "${pause.from}"`);
+  }
+  const pascal = desc.id
+    .split(/[^A-Za-z0-9]+/)
+    .filter((word) => word !== "")
+    .map((word) => word[0]!.toUpperCase() + word.slice(1))
+    .join("");
+  const Request = defineEvent(`${pascal}ScreenRequest`, { move: str(8), screen: str(32) });
   type StackStores = {
     scope: UiScope;
     stack: UiWritable<string[]>;
@@ -197,6 +243,49 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
     const s = stores(world);
     return s.scope.get(s.paramsStack);
   };
+  const go = (world: World, screen: Name, params?: Record<string, unknown>) => show(world, [screen], [params ?? {}]);
+  const push = (world: World, screen: Name, params?: Record<string, unknown>) =>
+    show(world, [...current(world), screen], [...currentParams(world), params ?? {}]);
+  const replace = (world: World, screen: Name, params?: Record<string, unknown>) => {
+    const stack = current(world);
+    const pStack = currentParams(world);
+    show(
+      world,
+      stack.length > 0 ? [...stack.slice(0, -1), screen] : [screen],
+      stack.length > 0 ? [...pStack.slice(0, stack.length - 1), params ?? {}] : [params ?? {}],
+    );
+  };
+  const back = (world: World, home: Name) => {
+    const stack = current(world);
+    const pStack = currentParams(world);
+    if (stack.length > 1) {
+      show(world, stack.slice(0, -1), pStack.slice(0, stack.length - 1));
+    } else {
+      show(world, [home], [{}]);
+    }
+  };
+  const known = (screen: string): Name => {
+    if (!(screen in desc.screens)) throw new Error(`screen stack ${desc.id}: no screen named "${screen}" (${names.join(", ")})`);
+    return screen as Name;
+  };
+  const request = (world: World, move: ScreenMove, screen?: Name) => {
+    must(og.input.intent(world, Request, { move, screen: known(screen ?? desc.initial) }));
+  };
+  const router = defineSystem(
+    `${pascal}ScreenRouter`,
+    { reads: [Request], writes: [og.AudioSource, og.AudioSnapshot, og.PointerLock] },
+    (_query, _time, world) => {
+      sync(world);
+      if (pause !== undefined && current(world).at(-1) === pause.from && og.input.isActionJustPressed(world, PAUSE_ACTION)) push(world, pause.open);
+      for (const { move, screen } of world.events(Request)) {
+        const name = known(screen);
+        if (move === "go") go(world, name);
+        else if (move === "push") push(world, name);
+        else if (move === "replace") replace(world, name);
+        else if (move === "back") back(world, name);
+      }
+    },
+  );
   return {
     states: [{ name: desc.state, values: names, initial: desc.initial }],
     stores,
@@ -220,30 +309,27 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
           return "transition-opacity duration-200 ease-out starting:opacity-0 exit:opacity-0";
       }
     },
-    go: (world, screen, params) => show(world, [screen], [params ?? {}]),
-    push: (world, screen, params) => show(world, [...current(world), screen], [...currentParams(world), params ?? {}]),
-    replace: (world, screen, params) => {
-      const stack = current(world);
-      const pStack = currentParams(world);
-      show(
-        world,
-        stack.length > 0 ? [...stack.slice(0, -1), screen] : [screen],
-        stack.length > 0 ? [...pStack.slice(0, stack.length - 1), params ?? {}] : [params ?? {}],
-      );
-    },
-    back: (world, home) => {
-      const stack = current(world);
-      const pStack = currentParams(world);
-      if (stack.length > 1) {
-        show(world, stack.slice(0, -1), pStack.slice(0, stack.length - 1));
-      } else {
-        show(world, [home], [{}]);
-      }
-    },
+    go,
+    push,
+    replace,
+    back,
     setMusic: (world, slot, sound) => {
       const s = stores(world);
       must(s.music.update((slots) => ({ ...slots, [slot]: sound as unknown as number })));
     },
     sync,
+    router,
+    Request,
+    request,
+    commands: {
+      show: (world, [screen = ""]) => request(world, "go", known(screen)),
+    },
+    commandHelp: { show: { usage: `<${names.join("|")}>`, doc: "Go to a screen." } },
+    start: (world) => {
+      if (pause !== undefined) {
+        must(og.input.defineAction(world, { name: PAUSE_ACTION, kind: "button", actionMap: "session", locked: true, bindings: [{ control: "Escape" }, { control: "pad.start" }] }));
+      }
+      go(world, desc.initial);
+    },
   };
 }
