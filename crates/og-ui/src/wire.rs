@@ -124,9 +124,9 @@ pub fn format_time(l: &og_i18n::Localization, time_ms: f64, format: Option<&[u8]
 }
 
 pub fn format_duration(l: &og_i18n::Localization, seconds: f64, style: Option<&str>) -> String {
-    if style == Some("short") {
-        og_i18n::format::format_duration_short(seconds, &l.tag())
-    } else {
-        og_i18n::format_duration(seconds, &l.tag())
+    match style {
+        Some("short") => og_i18n::format::format_duration_short(seconds, &l.tag()),
+        Some("stopwatch") => og_i18n::format::format_stopwatch(seconds, &l.tag()),
+        _ => og_i18n::format_duration(seconds, &l.tag()),
     }
 }

@@ -4,9 +4,9 @@
 // that holds the world; the garage's picks; and the race's results. The UI's
 // fonts and locale.
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
-import { For, Show, Text, View, mount, t, useResource, useStore, useViewport } from "@origingame/engine/ui";
+import { For, Show, Text, View, formatDuration, mount, t, useResource, useStore, useViewport } from "@origingame/engine/ui";
 import { BindingList, MenuEntry, MenuGroup, MenuList, MenuPage, Pressable, Readout, Screen, Select, SettingRow, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
-import { Hud, lapTime } from "./hud.tsx";
+import { Hud } from "./hud.tsx";
 import { must } from "./must.ts";
 import { Garage, GarageRequest } from "./garage.ts";
 import { Phase, Race, RaceFinished, RaceRequest } from "./race.ts";
@@ -191,7 +191,7 @@ function Title(props: { world: World; stores: MenuStores }) {
           <Text role="heading" level={1} class={`${heading} ${compact() ? "text-3xl" : "text-6xl"} leading-none`}>
             {t("game.title")}
           </Text>
-          <Text class="text-sm text-fg-muted">{best() > 0 ? t("menu.best", { time: lapTime(best()), car: t(`cars.${bestCar()}`) }) : t("menu.noBest")}</Text>
+          <Text class="text-sm text-fg-muted">{best() > 0 ? t("menu.best", { time: formatDuration(best(), "stopwatch"), car: t(`cars.${bestCar()}`) }) : t("menu.noBest")}</Text>
         </View>
         <View role="menu" focusGroup="wrap" focusMemory label={t("game.title")} class="flex-col gap-y-1">
           <RallyAction id="race" label={t("menu.race")} primary onPress={() => screens.request(world, "push", "cars")} />
@@ -220,7 +220,7 @@ function Cars(props: { world: World; stores: MenuStores }) {
               <MenuEntry
                 id={`race-${car().id}`}
                 label={t(car().name)}
-                line={best() > 0 && bestCar() === car().id ? t("hud.best", { time: lapTime(best()) }) : undefined}
+                line={best() > 0 && bestCar() === car().id ? t("hud.best", { time: formatDuration(best(), "stopwatch") }) : undefined}
                 onPress={() => og.input.intent(world, UiAction, { action: "race", value: car().id })}
               />
             )}
@@ -319,8 +319,8 @@ function Results(props: { world: World; stores: MenuStores }) {
           <Text role="heading" level={1} class={`${heading} ${compact() ? "text-2xl" : "text-5xl"} leading-none`}>{result()}</Text>
         </View>
         <View class="flex-row items-start gap-x-6">
-          <Readout class={place() === 1 ? "" : "mt-4"} label={t("results.you")} value={lapTime(total())} size={compact() ? "md" : "lg"} note={t("results.bestLap", { time: lapTime(raceBest()) })} noteTone="accent" />
-          <Readout class={place() === 1 ? "mt-4" : ""} label={t("results.rival")} value={rivalTotal() > 0 ? lapTime(rivalTotal()) : t("results.dnf")} size="sm" />
+          <Readout class={place() === 1 ? "" : "mt-4"} label={t("results.you")} value={formatDuration(total(), "stopwatch")} size={compact() ? "md" : "lg"} note={t("results.bestLap", { time: formatDuration(raceBest(), "stopwatch") })} noteTone="accent" />
+          <Readout class={place() === 1 ? "mt-4" : ""} label={t("results.rival")} value={rivalTotal() > 0 ? formatDuration(rivalTotal(), "stopwatch") : t("results.dnf")} size="sm" />
         </View>
         <Show when={rank() > 0}>
           <Text class={kicker}>{t("results.rank", { rank: rank() })}</Text>
@@ -346,7 +346,7 @@ function PitStop() {
       <View class="flex-row items-center gap-x-4">
         <Readout label={racing() ? t("hud.place", { place: race()!.place }) : t("menu.freeDrive")} value={`${Math.round(drive()?.kmh ?? 0)} km/h`} size="sm" tone="accent" />
         <Show when={racing()}>
-          <Readout label={t("menu.race")} value={lapTime(race()!.clock)} size="sm" />
+          <Readout label={t("menu.race")} value={formatDuration(race()!.clock, "stopwatch")} size="sm" />
         </Show>
       </View>
     </View>

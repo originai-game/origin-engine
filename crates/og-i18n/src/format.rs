@@ -881,6 +881,15 @@ pub fn format_time(time_ms: f64, offset_minutes: i32, style: TimeStyle, locale: 
 /// A length of time on a clock face: "1:02:03" from an hour, else "2:03",
 /// whole seconds rounded down, in the locale's digits and time separator.
 pub fn format_duration(seconds: f64, locale: &str) -> String {
+    clock(seconds, locale, false)
+}
+
+/// Race clock, including the hundredths already completed.
+pub fn format_stopwatch(seconds: f64, locale: &str) -> String {
+    clock(seconds, locale, true)
+}
+
+fn clock(seconds: f64, locale: &str, stopwatch: bool) -> String {
     let d = data(locale);
     let s = if seconds.is_finite() {
         seconds.abs().floor() as u64
@@ -889,12 +898,31 @@ pub fn format_duration(seconds: f64, locale: &str) -> String {
     };
     let sep = d.time_separator;
     let (h, m, sec) = (s / 3600, s / 60 % 60, s % 60);
-    let body = if h > 0 {
+    let mut body = if h > 0 {
         format!("{h}{sep}{m:02}{sep}{sec:02}")
     } else {
         format!("{m}{sep}{sec:02}")
     };
-    let sign = if seconds < 0.0 && s > 0 { d.minus } else { "" };
+    let mut hundredths = 0;
+    if stopwatch {
+        // Recover exact decimal boundaries such as 0.29 without rounding a shorter lap up.
+        let scaled = seconds.abs() * 100.0;
+        let whole = if scaled.round() / 100.0 == seconds.abs() {
+            scaled.round()
+        } else {
+            scaled.floor()
+        };
+        hundredths = (whole % 100.0) as u32;
+        let decimal = regional(locale)
+            .and_then(|r| r.decimal)
+            .unwrap_or(d.decimal);
+        body.push_str(&format!("{decimal}{hundredths:02}"));
+    }
+    let sign = if seconds < 0.0 && (s > 0 || hundredths > 0) {
+        d.minus
+    } else {
+        ""
+    };
     finish(native(format!("{sign}{body}"), d), locale)
 }
 
@@ -925,6 +953,15 @@ pub fn format_duration_short(seconds: f64, locale: &str) -> String {
 #[cfg(test)]
 mod format_edge_tests {
     use super::*;
+
+    #[test]
+    fn stopwatch_keeps_completed_hundredths_and_locale_separators() {
+        assert_eq!(format_stopwatch(0.29, "en"), "0:00.29");
+        assert_eq!(format_stopwatch(59.999, "de"), "0:59,99");
+        assert_eq!(format_stopwatch(3661.05, "en"), "1:01:01.05");
+        assert_eq!(format_stopwatch(-0.035, "en"), "-0:00.03");
+        assert_eq!(format_duration(65.99, "en"), "1:05");
+    }
 
     #[test]
     fn digits_with_zero_secondary_grouping_does_not_loop() {

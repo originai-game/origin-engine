@@ -3,7 +3,7 @@
 // as a value. `mount` puts a component on a world's UI; `useStore` reads a store
 // as a signal; `t` and the formatters read the mount's world.
 
-import type { ParticleEmitter, Texture, VfxAsset, Viewport, World } from "@origingame/engine";
+import type { DurationStyle, ParticleEmitter, Texture, VfxAsset, Viewport, World } from "@origingame/engine";
 import { abi } from "../runtime/host.ts";
 import { isFrameHeaderActive, readUiHeaderRevs } from "../runtime/ui-sync.ts";
 import { decodeWire, encodeWireOpt } from "../runtime/wire.ts";
@@ -427,8 +427,8 @@ export function formatNumber(value: number, format?: unknown): string {
 export function formatCompact(value: number, decimals?: number): string {
   return abi().og_i18n_format_compact(localized(), value, decimals);
 }
-/** `seconds` as a clock face, `2:05` and `1:02:03`, or by `style` a narrow cooldown label (`og.i18n.formatDuration`); redrawn when the locale changes. */
-export function formatDuration(seconds: number, style?: string): string {
+/** Localized time: `clock` (2:05), `stopwatch` for lap times (2:05.42), or `short` for cooldowns. */
+export function formatDuration(seconds: number, style?: DurationStyle): string {
   return abi().og_i18n_format_duration(localized(), seconds, style);
 }
 /** `amount` of money in the mount's locale, `$1,234.50`, by its ISO `currency` code (`og.i18n.formatCurrency`); redrawn when the locale changes. */

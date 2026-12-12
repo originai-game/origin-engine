@@ -196,15 +196,18 @@ pub enum DurationStyle {
     clock,
     /// Narrow largest-unit label: `2h`, `3m`, rounded up; under a minute, whole seconds.
     short,
+    /// Stopwatch or lap time, truncated to hundredths: `1:05.42`.
+    stopwatch,
 }
 
-/// A length of time as a clock face, `1:02:03` from an hour and `2:05` below, in the locale's digits; whole seconds, rounded down. og.ui's `duration` and `clock` formats are the in-document equivalents.
+/// A length of time in the locale's digits. Use `stopwatch` for lap times, `short` for cooldowns or the default clock for whole seconds.
+#[og::aliases("lap time, race timer, stopwatch, cooldown timer")]
 pub fn formatDuration(
     /// The world (its active locale).
     world: World,
     /// The length in seconds; negative is written with a minus.
     seconds: f64,
-    /// Clock face (default) or a narrow cooldown label.
+    /// Clock face (default), stopwatch or a narrow cooldown label.
     #[og::optional]
     style: DurationStyle,
 ) -> String {

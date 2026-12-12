@@ -4,7 +4,7 @@
 // top left, and the countdown's calls in the middle. A system feeds it through
 // og.ui.scope stores in the tick each value is true.
 import { defineSystem, og, type World } from "@origingame/engine";
-import { Show, Text, View, formatDuration, t, useStore } from "@origingame/engine/ui";
+import { Show, Text, View, formatDuration, formatNumber, t, useStore } from "@origingame/engine/ui";
 import { Readout } from "@origingame/engine/ui/controls";
 import { Hud as Speed } from "../assets/ui/hud.tsx";
 import { Drive } from "./car.ts";
@@ -28,12 +28,6 @@ const stores = (world: World) => {
     revs: scope.writable("revs", 0),
   };
 };
-
-/** Race seconds as a lap clock, `1:05.42`, in the locale's digits. */
-export function lapTime(seconds: number): string {
-  const hundredths = Math.floor((seconds % 1) * 100);
-  return `${formatDuration(Math.floor(seconds))}.${hundredths < 10 ? "0" : ""}${hundredths}`;
-}
 
 /** What the HUD shows, written in the tick it is true. */
 export const HudFeed = defineSystem("HudFeed", { reads: [Drive, Race], access: { read: [og.Vehicle, Racer] } }, (_q, _t, world) => {
@@ -67,12 +61,12 @@ function RacePanel(props: { world: World }) {
   const deltaShown = useStore(s.deltaShown);
   const call = useStore(s.call);
   // Under the lap clock: the split against the best lap while a gate shows it, else the best lap.
-  const note = () => (deltaShown() ? `${delta() <= 0 ? "−" : "+"}${Math.abs(delta()).toFixed(2)}` : best() > 0 ? t("hud.best", { time: lapTime(best()) }) : undefined);
+  const note = () => (deltaShown() ? `${delta() <= 0 ? "−" : "+"}${formatNumber(Math.abs(delta()), { decimals: 2 })}` : best() > 0 ? t("hud.best", { time: formatDuration(best(), "stopwatch") }) : undefined);
   return (
     <View class="absolute inset-0 pointer-events-none">
       <View class="absolute top-hud-4 start-hud-4 flex-row items-start gap-x-5 bg-gradient-to-r from-shade/90 to-shade/50 border-s-4 border-accent-ink px-4 py-2">
         <Readout value={t("hud.place", { place: place() })} size="lg" tone={place() === 1 ? "accent" : "neutral"} />
-        <Readout label={t("hud.lap", { lap: lap(), laps: laps() })} value={lapTime(clock())} note={note()} noteTone={deltaShown() ? (delta() <= 0 ? "good" : "bad") : undefined} />
+        <Readout label={t("hud.lap", { lap: lap(), laps: laps() })} value={formatDuration(clock(), "stopwatch")} note={note()} noteTone={deltaShown() ? (delta() <= 0 ? "good" : "bad") : undefined} />
       </View>
       <Show when={call() !== ""}>
         <View class="absolute inset-0 pb-32 justify-center items-center">
