@@ -8,4 +8,7 @@ og-out/
 /assets/fonts/PTMono-Regular.ttf
 /assets/models/heroine.glb
 /assets/models/torii.glb
+/assets/ui/icon-beam.png
+/assets/ui/icon-blade.png
+/assets/ui/icon-dash.png
 # og-assets end

@@ -16,6 +16,8 @@ import {
   type World,
 } from "@origingame/engine";
 
+/** How many ticks a dash lasts. */
+export const DASH_TICKS = 28;
 export const LOOKS = ["anime", "cartoon", "ink-comic", "watercolor"] as const;
 export type LookName = (typeof LOOKS)[number];
 
@@ -358,7 +360,7 @@ export const ShrineDirector = defineSystem(
         applyStyle(world, ev.value);
       } else if (ev.action === "dash") {
         st.dashing = 1;
-        st.dashTicks = 28;
+        st.dashTicks = DASH_TICKS;
         must(world.set(heroine, og.Afterimage, { active: true }));
         og.assert.reachable("heroine dashes with afterimages");
       } else if (ev.action === "equip") {
@@ -382,7 +384,7 @@ export const ShrineDirector = defineSystem(
     }
     if (og.input.isActionJustPressed(world, "dash")) {
       st.dashing = 1;
-      st.dashTicks = 28;
+      st.dashTicks = DASH_TICKS;
       must(world.set(heroine, og.Afterimage, { active: true }));
     }
     if (og.input.isActionJustPressed(world, "toggleBlade")) {

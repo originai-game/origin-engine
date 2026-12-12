@@ -29,6 +29,24 @@
       "sha256": "f0e274b8261f25c6af84058f19db6ff8661458aed98c687553a5f9d929afe0e8",
       "size": 1055268,
       "visibility": "public"
+    },
+    {
+      "path": "assets/ui/icon-beam.png",
+      "sha256": "0e8d5c097f3fb4760ddf1717feecf1ac87174d291ab3c91a16efbc356b3b3249",
+      "size": 24565,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/icon-blade.png",
+      "sha256": "a8c186187b479b7c615fea2cbb29e203ae6aeffd94fc4aa4ef63050a6805eb5a",
+      "size": 23004,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/icon-dash.png",
+      "sha256": "82f09729289c33d5447cecc3ba8cc50f4a9cec55f701d58ace569b54c0aa2b4f",
+      "size": 28046,
+      "visibility": "public"
     }
   ]
 }

@@ -1,8 +1,10 @@
 import { og, type World } from "@origingame/engine";
 import { For, Show, Text, View, mount, t, useResource } from "@origingame/engine/ui";
-import { Button, KeyHints, MenuEntry, MenuList, Panel, SafeFrame, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
-import { LOOKS, ShrineAction, ShrineState } from "./shrine.ts";
+import { AbilitySlot, KeyHints, MenuEntry, MenuList, Readout, SafeFrame, Screen, Tab, Tabs, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { DASH_TICKS, LOOKS, ShrineAction, ShrineState } from "./shrine.ts";
 import "../content/strings/game.en.ts";
+
+const TICKS_PER_SECOND = 60;
 
 /** The screens: the title, play, and the pause menu that holds the world on Escape or the gamepad's Start. */
 export const screens = defineScreenStack<string>({
@@ -19,8 +21,8 @@ export const screens = defineScreenStack<string>({
 
 export function startUi(world: World): void {
   og.ui.configure(world, {
-    // The skin: the scrim and the wells take the scene's dusk, the panels its plate.
-    theme: { radius: { panel: 10 }, colors: { shade: "#180f24", "layer-1": "#1c132a" } },
+    // The skin: blossom pink for what the player acts on, the scene's dusk for the scrim and the wells.
+    theme: { radius: { panel: 10 }, colors: { accent: "#f9a8d4", "accent-hover": "#fbcfe8", "accent-active": "#f472b6", "accent-fg": "#2a0a1c", "accent-ink": "#fbcfe8", shade: "#180f24", "layer-1": "#1c132a" } },
     font: (() => {
       const f = og.load.font(world, "base/fonts/InstrumentSans-Regular");
       if (!f.ok) throw new Error(f.reason);
@@ -36,49 +38,39 @@ export function startUi(world: World): void {
   screens.start(world);
 }
 
+const heading = "font-sans font-bold tracking-[0.04em] uppercase text-fg-strong text-shadow-lg";
+const kicker = "font-sans text-xs font-semibold tracking-[0.26em] uppercase text-accent-ink";
+
 function Hud(props: { world: World }) {
   const { world } = props;
   const st = useResource(ShrineState);
   const ask = (action: string, value = "") => og.input.intent(world, ShrineAction, { action, value });
   return (
-    <View class="absolute inset-0 pointer-events-none">
-      <SafeFrame class="justify-between">
-        <View class="flex-row items-start justify-between p-5">
-          <View class="flex-col gap-y-1 ps-3 border-s-2 border-s-pink-200/90">
-            <Text class="text-xs font-semibold tracking-[0.22em] uppercase text-pink-200">{t("game.title")}</Text>
-            <Text class="text-sm font-mono text-stone-100">{`${t("hud.look")}: ${st()?.look ?? "anime"}`}</Text>
-            <Text class="text-xs font-mono text-pink-100/85">
-              {`${t("hud.blade")}: ${st()?.equipped ? t("hud.equipped") : t("hud.sheathed")} (+${st()?.attackPower ?? 25} ATK)`}
-            </Text>
-          </View>
-          <View class="flex-row gap-x-2 pointer-events-auto">
-            <For each={[...LOOKS]}>
-              {(name: () => string) => (
-                <Button
-                  id={`look-${name()}`}
-                  variant={st()?.look === name() ? "primary" : "outline"}
-                  size="sm"
-                  label={name()}
-                  onPress={() => ask("look", name())}
-                >
-                  {name()}
-                </Button>
-              )}
-            </For>
-          </View>
-        </View>
-        <View class="flex-row items-center justify-end gap-x-3 p-5">
-          <KeyHints
-            hints={[
-              { action: "dash", label: t("hud.dash") },
-              { action: "toggleBlade", label: t("hud.blade") },
-              { action: "toggleBeam", label: t("hud.beam") },
-              { action: "cycleLook", label: t("hud.style") },
-            ]}
-          />
-        </View>
-      </SafeFrame>
-    </View>
+    <SafeFrame class="pointer-events-none">
+      {/* Top-start: what the blade strikes for */}
+      <Readout
+        class="absolute top-6 start-7"
+        label={t("hud.blade")}
+        value={`+${Math.round(st()?.attackPower ?? 25)}`}
+        of={t("hud.attack")}
+        note={st()?.equipped ? t("hud.equipped") : t("hud.sheathed")}
+        tone={st()?.equipped ? "accent" : "neutral"}
+      />
+      {/* Top-end: the look the scene is drawn in */}
+      <View class="absolute top-5 end-6 flex-col items-end gap-y-2 pointer-events-auto">
+        <Text class={`${kicker} text-shadow-sm`}>{t("hud.look")}</Text>
+        <Tabs label={t("hud.look")} variant="pills" value={st()?.look ?? "anime"} onValueChange={(look) => ask("look", look)} class="p-1 rounded-full bg-shade/60" tabClass="text-fg-soft">
+          <For each={[...LOOKS]}>{(name: () => string) => <Tab agentId={`look-${name()}`} value={name()}>{t(`look.${name()}`)}</Tab>}</For>
+        </Tabs>
+      </View>
+      {/* Bottom-end: what the heroine can do, each on its key */}
+      <View class="absolute bottom-6 end-6 flex-row items-end gap-x-3">
+        <AbilitySlot icon="base/ui/icon-dash" name={t("hud.dash")} action="dash" cooldown={(st()?.dashTicks ?? 0) / TICKS_PER_SECOND} cooldownMax={DASH_TICKS / TICKS_PER_SECOND} showName />
+        <AbilitySlot icon="base/ui/icon-blade" name={t("hud.blade")} action="toggleBlade" ready={(st()?.equipped ?? 1) !== 0} showName />
+        <AbilitySlot icon="base/ui/icon-beam" name={t("hud.beam")} action="toggleBeam" ready={(st()?.beamOn ?? 1) !== 0} showName />
+      </View>
+      <KeyHints class="absolute bottom-7 start-7" hints={[{ action: "cycleLook", label: t("hud.style") }]} />
+    </SafeFrame>
   );
 }
 
@@ -102,19 +94,22 @@ export function mountUi(world: World): void {
         class="justify-center"
         backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-shade/85 via-shade/40 to-transparent" />}
       >
-        <View class="flex-col items-start gap-y-4 max-w-lg ps-8">
-          <Text class="text-xs font-semibold tracking-[0.26em] uppercase text-pink-300">{t("game.tagline")}</Text>
-          <Text role="heading" level={1} class="text-6xl leading-none font-bold tracking-[0.04em] uppercase text-stone-50">{t("game.title")}</Text>
-          <Text class="text-sm leading-relaxed text-stone-200">{t("game.premise")}</Text>
-          <Button id="enter-shrine" variant="primary" size="lg" autofocus onPress={play} label={t("menu.enter")}>{t("menu.enter")}</Button>
+        <View class="flex-col items-start gap-y-7 max-w-lg ps-8">
+          <View class="flex-col items-start gap-y-4">
+            <Text class={kicker}>{t("game.tagline")}</Text>
+            <Text role="heading" level={1} class={`${heading} text-6xl leading-none`}>{t("game.title")}</Text>
+            <Text class="text-base leading-relaxed text-fg-soft text-shadow-sm">{t("game.premise")}</Text>
+          </View>
+          <MenuList wrap label={t("game.title")}>
+            <MenuEntry id="enter-shrine" label={t("menu.enter")} size="lg" autofocus onPress={play} />
+          </MenuList>
         </View>
       </Screen>
-      <Screen stack={screens} name="paused" scrim class="items-center justify-center" onBack={play}>
-        <Panel title={t("menu.paused")} level={1} size="xs" class="items-center" titleClass="text-3xl font-bold uppercase text-fg-strong">
-          <MenuList wrap label={t("menu.paused")} class="w-full">
-            <MenuEntry id="resume" label={t("menu.resume")} size="md" autofocus onPress={play} />
-          </MenuList>
-        </Panel>
+      <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start ps-8 gap-y-7" onBack={play}>
+        <Text role="heading" level={1} class={`${heading} text-4xl leading-none`}>{t("menu.paused")}</Text>
+        <MenuList wrap label={t("menu.paused")}>
+          <MenuEntry id="resume" label={t("menu.resume")} size="md" autofocus onPress={play} />
+        </MenuList>
       </Screen>
     </View>
   ), {}, { layer: "menu" });
