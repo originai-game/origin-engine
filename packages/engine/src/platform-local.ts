@@ -250,8 +250,9 @@ class Fake {
   }
 
   /** The next scripted outcome of `method`, or undefined (the default). */
-  #next(method: string): string | undefined {
+  next(method: string): string | undefined {
     const queue = this.#fake.outcomes?.[method];
+    if (!queue) return undefined;
     const at = this.#used.get(method) ?? 0;
     this.#used.set(method, at + 1);
     return queue?.[at];
@@ -266,10 +267,8 @@ class Fake {
   }
 
   /** Answers one service call against `doc` (null: answered later, by `poll`). */
-  answer(doc: LocalDocument, call: PlatformCall, link: PlatformLink | undefined): PlatformAnswer | null {
+  answer(doc: LocalDocument, call: PlatformCall, link: PlatformLink | undefined, outcome: string | undefined): PlatformAnswer | null {
     const a = call.args;
-    const outcome = this.#next(call.method);
-    if (outcome && (ERROR_CODES as readonly string[]).includes(outcome)) return fail(outcome, `${call.method}: ${outcome} (the fake's scripted outcome)`);
     const purchases = (doc.purchases ??= []);
     const id = (prefix: string) => `${prefix}-${(doc.seq = (doc.seq ?? 0) + 1)}`;
     switch (call.method) {
@@ -444,10 +443,15 @@ function localStore(persistence: LocalPersistence, fake: LocalFake | undefined):
           if (c.method !== "telemetry") answers.push([c.request, fail("unavailable", `this host has no ${c.method} (the fake's unavailable list)`)]);
           continue;
         }
+        const outcome = faked?.next(c.method);
+        if (outcome && (ERROR_CODES as readonly string[]).includes(outcome)) {
+          if (c.method !== "telemetry") answers.push([c.request, fail(outcome, `${c.method}: ${outcome} (the fake's scripted outcome)`)]);
+          continue;
+        }
         if (!READ_ONLY.has(c.method)) mutated = true;
         const r = SERVICES.has(c.method)
           ? faked
-            ? faked.answer(doc, c, link)
+            ? faked.answer(doc, c, link, outcome)
             : fail("unavailable", `no platform answers ${c.method} here: a page without a Player sells, shows and shares nothing`)
           : answerLocally(doc, c);
         if (r) answers.push([c.request, r]);

@@ -15,6 +15,18 @@ function callOnce(host: ReturnType<typeof localPlatform>, method: string, args: 
   return out;
 }
 
+test("a failed store write preserves the last revision through a read timeout and retry", () => {
+  const host = localPlatform(memoryPersistence(), { outcomes: { "store.set": ["ok", "offline"], "store.get": ["timeout"] } });
+  const slot = { key: "journey", revision: 0, create: false };
+  expect(callOnce(host, "store.set", { ...slot, value: 17 })).toMatchObject({ ok: true });
+  const before = host.checkpoint();
+  expect(callOnce(host, "store.set", { ...slot, value: 0 })).toMatchObject({ ok: false });
+  expect(callOnce(host, "store.get", slot)).toMatchObject({ ok: false });
+  expect(callOnce(host, "store.get", slot)).toMatchObject({ data: { value: 17, revision: 1 } });
+  host.restore(before);
+  expect(callOnce(host, "store.get", slot)).toMatchObject({ ok: false });
+});
+
 test("localPlatform persists and roundtrips lossless WireValue types (TypedArrays, -0, NaN, ±Infinity)", () => {
   const persistence = memoryPersistence();
   const host = localPlatform(persistence);

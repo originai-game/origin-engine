@@ -87,7 +87,7 @@ pub struct LeaderboardQueryDesc {
 pub struct SaveSlotDesc {
     /// The slot's name: 1 to 60 of letters, digits, `.`, `_` and `-` (`slot1`). Its keys are the name itself (the manifest) and `<slot>.a0`, `<slot>.a1`, ... or `<slot>.b0`, ... (the parts).
     pub slot: String,
-    /// The text: at most 512 KiB of UTF-8 (eight parts of 64 KiB).
+    /// Up to 64 parts of 64 KiB each, including JSON quoting and escapes. A part never splits a UTF-8 character.
     pub text: String,
     /// What a title screen shows of the slot (`{ place, hour }`), kept in the manifest so loadSlot with metaOnly reads it without the parts: any JSON, at most 4 KiB encoded.
     pub meta: WireValue,
