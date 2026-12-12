@@ -231,7 +231,7 @@ pub(crate) fn mount_back(
                         next.apply_zone_feedback(router.zone_feedback());
                     }
                     // The tick's camera and anchored entities.
-                    let view = feed.view(ctx, &viewport_of(engine_id));
+                    let view = feed.view(ctx, &eng.state.borrow().ui_frame.viewport());
                     let glyphs = scene.ui.glyphs.clone();
                     let mut atlas = glyphs.lock().unwrap_or_else(|e| e.into_inner());
                     warnings = next.end(

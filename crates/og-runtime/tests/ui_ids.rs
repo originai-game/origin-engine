@@ -120,3 +120,58 @@ fn a_component_id_names_its_element_in_dump_ui_touch_and_the_ui_selector() {
         .expect("the button");
     assert_eq!(button["path"], "bind/3");
 }
+
+#[test]
+fn world_marker_uses_the_ui_frames_aspect_ratio() {
+    set_hooks(Rc::new(NoAssets));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
+    let engine = og_engine_create(game, &wire(json!({}))).unwrap();
+    set_viewport(
+        engine,
+        Viewport {
+            width: 844.0,
+            height: 390.0,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    og_runtime::og_engine_write_resource(
+        engine,
+        "og.Camera".into(),
+        &wire(json!({
+            "orthographic": true, "height": 10.0, "position": {"x": 0, "y": 0, "z": 10}
+        })),
+    )
+    .unwrap();
+    let patch = UiPatch {
+        ops: view(
+            1,
+            0,
+            "size-4",
+            &[("agentId", "marker"), ("anchor", "4 1 0")],
+        ),
+        ..Default::default()
+    };
+    og_engine_ui_patch(engine, &og_runtime::wire::encode_value(&patch));
+    og_engine_probe_commands(engine, "0.1:dump_ui:marker.json;0.2:quit".into()).unwrap();
+    for _ in 0..20 {
+        if og_engine_frame(engine, 1000.0 / 60.0).quit == Some(true) {
+            break;
+        }
+    }
+    let dump = og_engine_take_outputs(engine)
+        .into_iter()
+        .find(|o| o.file == "marker.json")
+        .unwrap();
+    let ui: Value = serde_json::from_str(&dump.data).unwrap();
+    let marker = ui["elements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] == "marker")
+        .unwrap();
+    // 39 px per metre on both axes, relative to the centre (422, 195).
+    assert_eq!(marker["x"], 578.0);
+    assert_eq!(marker["y"], 156.0);
+}
