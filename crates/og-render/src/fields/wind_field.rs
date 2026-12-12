@@ -143,10 +143,18 @@ struct Gpu {
     buffers: [wgpu::Buffer; 7],
 }
 
+/// A calm frame is known history even though it needed no GPU buffers.
+#[derive(Clone, Copy)]
+enum LastField {
+    Unknown,
+    Calm(u64),
+    Active(u64, [IVec2; 2]),
+}
+
 /// [`WindFieldSim::save`].
 pub(crate) struct WindSave {
     copy: Option<GpuCopy>,
-    last: Option<(u64, [IVec2; 2])>,
+    last: LastField,
     drive: Option<Drive>,
 }
 
@@ -162,8 +170,7 @@ pub(crate) struct WindFieldSim {
     layout: Option<wgpu::BindGroupLayout>,
     _lean: wgpu::Texture,
     pub(crate) lean_view: wgpu::TextureView,
-    /// The tick last stepped and the level cells it stepped at.
-    last: Option<(u64, [IVec2; 2])>,
+    last: LastField,
     /// This frame's steps (uniform slots) to encode.
     steps: u32,
     /// This frame's grid.
@@ -257,7 +264,7 @@ impl WindFieldSim {
             layout,
             _lean: lean,
             lean_view,
-            last: None,
+            last: LastField::Unknown,
             steps: 0,
             grid: [NO_GRID; 2],
             drive: None,
@@ -407,7 +414,7 @@ impl WindFieldSim {
         let driven = wind.is_some() || motors_on;
         let off = |me: &mut Self| {
             me.grid = [NO_GRID; 2];
-            me.last = None;
+            me.last = LastField::Calm(scene.frame.tick);
             me.drive = None;
             me.cap = lean_cap(wind, motors_on);
         };
@@ -453,7 +460,6 @@ impl WindFieldSim {
         let camera_cells = level_cells(DVec2::new(eye.x, eye.z));
         // The buffers are made once, with a slot for every warm-up tick;
         // new buffers hold nothing, so the field starts again.
-        let fresh = self.gpu.is_none();
         let Some(gpu) = self.gpu(device, WARM_STEPS + 1) else {
             self.grid = [NO_GRID; 2];
             return;
@@ -463,13 +469,22 @@ impl WindFieldSim {
         // frame that runs catches up the ticks since.
         if gpu.pipelines.ready().is_none() {
             self.grid = [NO_GRID; 2];
+            self.last = LastField::Unknown;
             return;
         }
         let uniform = gpu.uniform.clone();
-        let last = if fresh { None } else { self.last.map(|l| l.0) };
-        let steps = catch_up(last, scene.frame.tick, WARM_STEPS);
+        // A gust after still air starts with a resting spring. Seed one
+        // calm step instead of replaying the new wind before it existed.
+        let tick = scene.frame.tick;
+        let (last, previous_cells, calm) = match self.last {
+            LastField::Active(t, cells) => (Some(t), cells, None),
+            LastField::Calm(t) if tick >= t && tick - t <= crate::fields::MAX_CATCH_UP => {
+                (None, camera_cells, Some(t))
+            }
+            _ => (None, camera_cells, None),
+        };
+        let steps = catch_up(last, tick, calm.map_or(WARM_STEPS, |t| tick - t + 1));
         let (restart, first, count) = (steps.restart, steps.first, steps.count);
-        let previous_cells = self.last.map_or(camera_cells, |l| l.1);
         let cells = if count == 0 {
             previous_cells
         } else {
@@ -484,8 +499,11 @@ impl WindFieldSim {
         for k in 0..count {
             let motors = motors.as_ref().expect("stepping the field");
             let tick = first + k;
+            let seed_calm = Some(tick) == calm;
+            let wind = wind.filter(|_| !seed_calm);
             let w = wind.unwrap_or(crate::Wind {
                 strength: 0.0,
+                turbulence: 0.0,
                 ..crate::Wind::default()
             });
             let sref = sref(w);
@@ -519,7 +537,7 @@ impl WindFieldSim {
                 step: [
                     1.0 / scene.frame.tick_rate.max(1e-3),
                     0.0,
-                    motors.1 as f32,
+                    if seed_calm { 0.0 } else { motors.1 as f32 },
                     N as f32,
                 ],
                 motors: motors.0,
@@ -539,7 +557,7 @@ impl WindFieldSim {
         bytes[at..at + std::mem::size_of::<SimGpu>()].copy_from_slice(bytemuck::bytes_of(&present));
         crate::traffic::write_buffer(queue, &uniform, 0, &bytes);
         self.steps = count as u32;
-        self.last = Some((scene.frame.tick, cells));
+        self.last = LastField::Active(scene.frame.tick, cells);
     }
 
     /// The field as the last frame left it, copied for a presentation
@@ -570,14 +588,14 @@ impl WindFieldSim {
                 c.back(encoder, &[&self._lean], &buffers)
             }
             (None, None) => true,
-            (None, Some(_)) => saved.last.is_none(),
+            (None, Some(_)) => !matches!(saved.last, LastField::Active(..)),
             (Some(_), None) => false,
         };
         if back {
             self.last = saved.last;
             self.drive = saved.drive;
         } else {
-            self.last = None;
+            self.last = LastField::Unknown;
             self.drive = None;
         }
         back
