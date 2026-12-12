@@ -1,3 +1,4 @@
+import type { TextSpan } from "@origingame/engine";
 import {
   For,
   Icon,
@@ -36,6 +37,10 @@ export interface RichTextProps {
   spans?: ReadonlyArray<RichSpan> | undefined;
   /** Inline rich text markup string parsed into styled spans. */
   markup?: string | undefined;
+  /** Plain words drawn with `attributes`, in place of `markup`: a dialogue line's `text`, a caption's. */
+  text?: string | undefined;
+  /** The attributes of `text` (`DialogueView.spans`, `TimelineCaption.spans`): `b`, `i`, `u`, `s`, `emphasis`, a tone's name (`[danger]`), `color` with a `value`, a character effect (`[wave]`). Another name is left as plain words. */
+  attributes?: readonly TextSpan[] | undefined;
   /** Explicit typewriter character reveal count (`-1` reveals all). Overrides `charsPerSecond`. */
   revealChars?: number | undefined;
   /** Deterministic typewriter reveal rate in characters per second; honors `<pause=s/>` and `<speed=k>` markup tags. */
@@ -69,6 +74,57 @@ const TONE: Record<RichTone, string> = {
   mythic: "text-mythic",
 };
 
+const FLAG: Record<string, Partial<RichSpan>> = {
+  b: { bold: true },
+  bold: { bold: true },
+  strong: { bold: true },
+  i: { italic: true },
+  italic: { italic: true },
+  em: { italic: true },
+  emphasis: { italic: true },
+  u: { underline: true },
+  underline: { underline: true },
+  s: { strike: true },
+  strike: { strike: true },
+  wave: { charFx: "wave" },
+  shake: { charFx: "shake" },
+  jitter: { charFx: "jitter" },
+  pop: { charFx: "pop" },
+  rainbow: { charFx: "rainbow" },
+};
+
+/** What an attribute draws its words with; nothing for a name RichText does not know. */
+function styleOf(attribute: TextSpan): Partial<RichSpan> | null {
+  const flag = FLAG[attribute.name];
+  if (flag !== undefined) return flag;
+  if (attribute.name in TONE) return { tone: attribute.name as RichTone };
+  if (attribute.name === "color" || attribute.name === "c") {
+    const value = String(attribute.properties?.value ?? attribute.properties?.[attribute.name] ?? "");
+    if (value in TONE) return { tone: value as RichTone };
+    if (/^#[0-9a-fA-F]{3,8}$/.test(value)) return { color: value };
+  }
+  return null;
+}
+
+/** Plain words cut where their attributes begin and end, each run with the styles of the attributes over it. Offsets count Unicode scalars. */
+function attributed(text: string, attributes: readonly TextSpan[] | undefined): RichSpan[] {
+  const chars = Array.from(text);
+  const styled: { from: number; to: number; style: Partial<RichSpan> }[] = [];
+  for (const a of attributes ?? []) {
+    const style = a.length > 0 ? styleOf(a) : null;
+    if (style !== null) styled.push({ from: Math.max(a.position, 0), to: Math.min(a.position + a.length, chars.length), style });
+  }
+  const cuts = [...new Set([0, chars.length, ...styled.flatMap((r) => [r.from, r.to])])].filter((c) => c >= 0 && c <= chars.length).sort((a, b) => a - b);
+  const out: RichSpan[] = [];
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const from = cuts[i]!, to = cuts[i + 1]!;
+    const span: RichSpan = { text: chars.slice(from, to).join(""), noSpace: true };
+    for (const r of styled) if (r.from <= from && r.to >= to) Object.assign(span, r.style);
+    out.push(span);
+  }
+  return out;
+}
+
 const NO_SPACE_BEFORE = /^[\s.,;:!?)\]\}”’'…%°。，、；：！？）】》]/;
 const NO_SPACE_AFTER = /[\s(\[\{“‘/—–-]$/;
 
@@ -97,12 +153,14 @@ export function RichText(props: RichTextProps) {
   const clock = useClock();
   const parsed = createMemo<ParsedRichMarkup | null>(() => {
     if (props.spans && props.spans.length > 0) return null;
+    if (props.text !== undefined) return null;
     if (props.markup) return parseRichMarkup(props.markup);
     return null;
   });
 
   const resolvedSpans = createMemo<ReadonlyArray<RichSpan>>(() => {
     if (props.spans && props.spans.length > 0) return props.spans;
+    if (props.text !== undefined) return attributed(props.text, props.attributes);
     return parsed()?.spans ?? [];
   });
 
@@ -132,6 +190,7 @@ export function RichText(props: RichTextProps) {
     // Track markup / spans identity so changing dialogue resets the typewriter.
     props.markup;
     props.spans;
+    props.text;
     if (props.revealChars !== undefined || rate <= 0 || props.skipReveal || total <= 0) {
       floatChars = total;
       pauseRemaining = 0;
