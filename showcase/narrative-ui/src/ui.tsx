@@ -1,6 +1,6 @@
 import { og, defineSystem, type World } from "@origingame/engine";
 import { Image, Show, Text, View, mount, t, useStore } from "@origingame/engine/ui";
-import { Button, Confirm, MenuEntry, MenuList, Panel, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { Button, Confirm, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { Cutscene, setCutscenePaused } from "./cutscene.ts";
 import { NarrativeHud } from "./hud.tsx";
 import { savedCaseStore } from "./save.ts";
@@ -159,15 +159,14 @@ export function mountUi(world: World): void {
             </View>
           </Screen>
 
-          <Screen stack={screens} name="paused" scrim class="justify-center" onBack={play}>
-            <Panel title={t("shell.paused")} level={1} size="xs" class="items-start gap-y-6 ms-6 surface-grain surface-filigree" titleClass="font-title text-3xl tracking-[0.14em] uppercase text-amber-50 text-shadow-sm">
-              <MenuList wrap label={t("shell.paused")} class="w-full">
-                <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
-                <MenuEntry id="settings" label={t("shell.settings")} size="md" onPress={() => ui.settingsOpen.set(true)} />
-                <MenuEntry id="rewind" label={t("shell.rewind")} size="md" onPress={() => { request(world, "rewind"); play(); }} />
-                <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={() => ui.quitOpen.set(true)} />
-              </MenuList>
-            </Panel>
+          <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start ps-8 gap-y-7" onBack={play}>
+            <Text role="heading" level={1} class="font-title text-4xl leading-none tracking-[0.14em] uppercase text-amber-50 text-shadow-lg">{t("shell.paused")}</Text>
+            <MenuList wrap label={t("shell.paused")}>
+              <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
+              <MenuEntry id="settings" label={t("shell.settings")} size="md" onPress={() => ui.settingsOpen.set(true)} />
+              <MenuEntry id="rewind" label={t("shell.rewind")} size="md" onPress={() => { request(world, "rewind"); play(); }} />
+              <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={() => ui.quitOpen.set(true)} />
+            </MenuList>
           </Screen>
           <Confirm
             id="quit-confirm"

@@ -95,9 +95,6 @@ export default file.strings({
     "study.note.sanctum.body": "مكتب بلوط واحد وثلاثة رفوف مضاءة ومقصورة مقببة تحفظ ميثاق التأسيس منذ العام 402.",
     "study.note.verdict.title": "تفويض التدقيق",
     "study.note.verdict.body": "تحقق مما إذا كانت الصفحات المفقودة قد سُرقت أم حُفظت، وسجّل حكمًا ملزمًا.",
-
-    "study.hint.choice1": "الخيار 1",
-    "study.hint.choice2": "الخيار 2",
     "study.hint.journal": "السجل",
     "study.hint.locale": "اللغة",
     "study.dir.ltr": "يسار-يمين",

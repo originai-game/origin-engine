@@ -303,8 +303,6 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
         class="absolute bottom-5 end-6 items-end"
         direction="column"
         hints={[
-          { action: "choice1", label: t("study.hint.choice1"), keyLabel: "1" },
-          { action: "choice2", label: t("study.hint.choice2"), keyLabel: "2" },
           { action: "skip", label: t("study.hint.skip") },
           { action: "journal", label: t("study.hint.journal") },
           { action: "wheel", label: t("study.hint.wheel") },

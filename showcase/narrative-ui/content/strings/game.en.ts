@@ -93,9 +93,6 @@ export default file.strings({
     "study.note.sanctum.body": "One oak desk, three lamp-lit stacks, and a vaulted alcove holding the founding charter since year 402.",
     "study.note.verdict.title": "Audit Mandate",
     "study.note.verdict.body": "Establish whether the missing pages were stolen or sheltered, and log a binding verdict.",
-
-    "study.hint.choice1": "Choice 1",
-    "study.hint.choice2": "Choice 2",
     "study.hint.journal": "Journal",
     "study.hint.locale": "Language",
     "study.dir.ltr": "LTR",

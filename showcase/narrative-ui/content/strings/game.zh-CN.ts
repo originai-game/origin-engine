@@ -95,9 +95,6 @@ export default file.strings({
     "study.note.sanctum.body": "一张橡木书桌、三排灯火映照的书架，以及自402年起存放宪章的拱形壁龛。",
     "study.note.verdict.title": "核查委任",
     "study.note.verdict.body": "查明失踪书页究竟是被盗还是被庇护，并写下具约束力的裁定。",
-
-    "study.hint.choice1": "选项 1",
-    "study.hint.choice2": "选项 2",
     "study.hint.journal": "日志",
     "study.hint.locale": "语言",
     "study.dir.ltr": "从左至右",
