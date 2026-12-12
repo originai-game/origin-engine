@@ -88,6 +88,7 @@ test("OrbitCamera pulls clear of walls with spring-arm collision and routes thro
       must(world.insert(hero, og.Collider, { shape: "capsule", radius: 0.3, height: 1.0 }));
       must(world.insert(hero, og.OrbitCamera, {
         target: { x: 0, y: 1.4, z: 0 },
+        shoulderOffset: { x: 0.6, y: 0.25 },
         distance: 6,
         azimuth: 0,
         polar: Math.PI / 2,
@@ -110,6 +111,9 @@ test("OrbitCamera pulls clear of walls with spring-arm collision and routes thro
   // CameraBrain copied vcam's Transform to og.Camera.
   const cam = must(engine.world.resource(og.Camera));
   expect(cam.position.z).toBeCloseTo(vcamPos.z, 3);
+  // Moving the eye inward must not turn the player's aim toward the offset shoulder.
+  expect(cam.quaternion.x).toBeCloseTo(0, 5);
+  expect(cam.quaternion.y).toBeCloseTo(0, 5);
 
   // Removing wall allows spring arm to ease back out towards distance 6.
   must(engine.world.despawn(engine.world.find("wall") as Entity));

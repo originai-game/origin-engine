@@ -74,9 +74,15 @@ pub(super) fn apply(
         } else {
             None
         };
-        if near && let Some(&palette) = rs.atmo.palettes.get(&s.entity) {
+        if near {
+            let hidden: std::collections::HashSet<_> = rs
+                .atmo
+                .palettes
+                .iter()
+                .filter_map(|(&entity, &palette)| h.descends(entity, s.entity).then_some(palette))
+                .collect();
             for inst in &mut rs.scene.objects.skinned_instances {
-                if inst.baked.is_none() && inst.palette == palette {
+                if inst.baked.is_none() && hidden.contains(&inst.palette) {
                     inst.fx.sightlines |= 4;
                 }
             }
@@ -86,10 +92,11 @@ pub(super) fn apply(
         }
         for (i, &(entity, _)) in keys.iter().enumerate() {
             let inst = rs.scene.objects.instances[i];
-            let mask = if entity == s.entity && near {
+            let subject = h.descends(entity, s.entity);
+            let mask = if subject && near {
                 4
             } else if let Some(ray) = &ray
-                && !h.descends(entity, s.entity)
+                && !subject
                 && ray.hits(&mut rs.geo, &rs.scene, inst.mesh, inst.transform)
             {
                 1 << slot

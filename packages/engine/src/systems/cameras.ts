@@ -356,6 +356,11 @@ export const orbitCamera = defineSystem(
         }
       }
       set(world, e, OrbitCamera, { azimuth, polar, distance, dragging, pointer, eased, pull: resolved.pull, primed: true }, "og.orbitCamera");
+      // A compressed arm translates the free camera, not its aim. At full pull
+      // the shoulder would otherwise become a sideways (or zero-length) target.
+      if (resolved.pull > 0 && !o.lockTarget) {
+        lookPoint = { x: eye.x - sp * sa, y: eye.y - cp, z: eye.z - sp * ca };
+      }
       deliver(world, o.vcam, eye, lookPoint, "og.orbitCamera");
       }
     }
