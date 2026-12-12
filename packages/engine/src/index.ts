@@ -13,6 +13,7 @@ import { abilitiesModule } from "./systems/abilities.ts";
 import { rigModule } from "./systems/rig.ts";
 import { best, submitBest } from "./best-score.ts";
 import { cue, defineCues } from "./audio-cues.ts";
+import { formationSlots } from "./formation.ts";
 import { gridFromBoxes, slideBox } from "./nav-boxes.ts";
 import { assertModule } from "./assert.ts";
 import { Path2, Shape } from "./geom.ts";
@@ -57,7 +58,7 @@ export const og: typeof Api.og = Object.freeze({
   load: Object.freeze({ ...calls.load, environmentSunRotation }),
   platform: Object.freeze({ ...calls.platform, ...({ best, submitBest } satisfies Pick<typeof Api.og.platform, "best" | "submitBest">) }),
   audio: Object.freeze({ ...calls.audio, createSynthSound: sound.create, destroySound: sound.destroy, ...({ defineCues, cue } satisfies Pick<typeof Api.og.audio, "defineCues" | "cue">) }),
-  nav: Object.freeze({ ...calls.nav, gridFromTilemap: grid.create, destroy: grid.destroy, ...({ gridFromBoxes, slideBox } satisfies Pick<typeof Api.og.nav, "gridFromBoxes" | "slideBox">) }),
+  nav: Object.freeze({ ...calls.nav, gridFromTilemap: grid.create, destroy: grid.destroy, formationSlots, ...({ gridFromBoxes, slideBox } satisfies Pick<typeof Api.og.nav, "gridFromBoxes" | "slideBox">) }),
   assert: Object.freeze({ ...calls.assert, ...assertModule }),
   ui: Object.freeze({ ...ui, formatNumber: formatNotation }),
   combat: combatModule,

@@ -357,6 +357,8 @@ export function startOutpost(world: World): void {
       speed: RUN_PACE,
       radius: 0.45,
       faceMovement: true,
+      turnBeforeMoving: true,
+      turnSpeed: 16,
     }));
     must(world.insert(unit, og.Crowd, {
       neighbours: 8,
@@ -420,17 +422,18 @@ function issueRally(world: World, form: string): void {
   const st = must(world.resource(OutpostState));
   st.formation = form === "wedge" ? "wedge" : "perimeter";
   st.rallyCount += 1;
-  // Swap the chosen commando with the front slot; keep every destination unique.
-  const front = st.formation === "wedge" ? 3 : 6;
-  const point = st.pointUnit ? st.pointUnit - 1 : front;
-  for (let i = 0; i < SQUAD_COUNT; i++) {
-    const unit = named(world, `commando-${i === front ? point : i === point ? front : i}`);
-    const target =
-      st.formation === "wedge"
-        ? { x: (i - 3.5) * 1.45, y: 0.07, z: 1.5 + Math.abs(i - 3.5) * 1.1 }
-        : perimeter(i);
-    must(world.set(unit, og.NavAgent, { target, seeking: true }));
+  const wedge = st.formation === "wedge";
+  const units = Array.from({ length: SQUAD_COUNT }, (_, i) => named(world, `commando-${i}`));
+  const slots = units.map((_, i) => wedge
+    ? { x: (i - 3.5) * 1.45, y: 0.07, z: 1.5 + Math.abs(i - 3.5) * 1.1 }
+    : perimeter(i));
+  if (st.pointUnit) {
+    const [leader] = units.splice(st.pointUnit - 1, 1);
+    const [target] = slots.splice(wedge ? 3 : 6, 1);
+    must(world.set(leader!, og.NavAgent, { target: target!, seeking: true }));
   }
+  const assigned = must(og.nav.formationSlots(units.map(unit => must(world.get(unit, og.Transform)).position), slots));
+  units.forEach((unit, i) => must(world.set(unit, og.NavAgent, { target: slots[assigned[i]!]!, seeking: true })));
   og.assert.reachable("squad crowd rallied", { formation: st.formation });
 }
 

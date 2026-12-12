@@ -1023,6 +1023,25 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         }
         // Velocity and position.
         let speed_cap = agent.speed.max(0.0);
+        let mut t = ctx.get::<Transform>(e)?;
+        let rotation = t.quaternion;
+        // Turn toward the intent even when braking to a stop. Apply this to
+        // preferred velocity, never to the crowd solver's escape velocity.
+        let steering_turn =
+            agent.face_movement && agent.turn_before_moving && desired.length_squared() > 0.0025;
+        if steering_turn {
+            t.quaternion = turn_toward(rotation, desired, plane, agent.turn_speed, dt);
+            let forward = t.quaternion
+                * match plane {
+                    Plane::Xz => Vec3::Z,
+                    Plane::Xy => Vec3::X,
+                };
+            let alignment = plane
+                .to_plane(forward)
+                .dot(desired.normalize())
+                .clamp(0.0, 1.0);
+            desired *= alignment * alignment;
+        }
         let idle_or_arrived = !agent.seeking || status == STATUS_ARRIVED;
         if let (Some(c), Some((velocities, index, at, max_radius, max_speed))) = (crowding, &crowd)
         {
@@ -1113,16 +1132,12 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
         }
         agent.velocity = plane.to_world(v2, 0.0);
         agent.status = status;
-        let mut t = ctx.get::<Transform>(e)?;
         let changed_pos = new_pos != t.position;
         t.position = new_pos;
-        let mut changed_rot = false;
-        if agent.face_movement && v2.length_squared() > 0.0025 {
-            let q = turn_toward(t.quaternion, v2, plane, agent.turn_speed, dt);
-            changed_rot = q != t.quaternion;
-            t.quaternion = q;
+        if !steering_turn && agent.face_movement && v2.length_squared() > 0.0025 {
+            t.quaternion = turn_toward(rotation, v2, plane, agent.turn_speed, dt);
         }
-        if changed_pos || changed_rot {
+        if changed_pos || t.quaternion != rotation {
             ctx.set(e, t)?;
         }
         if agent != row.agent {

@@ -230,6 +230,9 @@ pub struct NavAgent {
     /// Turns the entity to face where it moves (3D: about +Y, its +Z forward; 2D: about +Z, its +X forward).
     #[reflect(name = "faceMovement")]
     pub face_movement: bool,
+    /// With faceMovement, brake for sharp turns and turn in place before running towards a target behind the agent. Crowd avoidance can still move it sideways.
+    #[reflect(name = "turnBeforeMoving")]
+    pub turn_before_moving: bool,
     /// How fast it turns when facing its movement.
     #[reflect(name = "turnSpeed", min = 0, max = 100, default = 10, unit = "radps")]
     pub turn_speed: f32,
@@ -272,6 +275,7 @@ impl Default for NavAgent {
             repath_distance: 0.5,
             smooth: true,
             face_movement: false,
+            turn_before_moving: false,
             turn_speed: 10.0,
             drive: true,
             status: STATUS_IDLE,

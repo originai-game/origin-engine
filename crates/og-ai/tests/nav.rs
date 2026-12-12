@@ -50,6 +50,45 @@ fn world_with(navs: Arc<Mutex<Navs>>, plane: Plane) -> World {
     w
 }
 
+#[test]
+fn agents_turn_before_running_backwards_on_either_plane() {
+    use og_ai::nav::system::Transform;
+    for (plane, forward) in [(Plane::Xy, Vec3::X), (Plane::Xz, Vec3::Z)] {
+        let mut navs = Navs::default();
+        let nav = navs.insert(Nav::Grid(Grid::new(10, 10, 1.0, Vec2::ZERO)));
+        let mut w = world_with(Arc::new(Mutex::new(navs)), plane);
+        let position = plane.to_world(Vec2::splat(6.5), 0.0);
+        let e = w
+            .spawn((
+                Transform {
+                    position,
+                    ..Default::default()
+                },
+                NavAgent {
+                    nav,
+                    target: position - forward * 5.0,
+                    seeking: true,
+                    face_movement: true,
+                    turn_before_moving: true,
+                    turn_speed: 6.0,
+                    ..Default::default()
+                },
+            ))
+            .unwrap();
+        for _ in 0..12 {
+            w.step().unwrap();
+        }
+        let t = w.get::<Transform>(e).unwrap();
+        assert_eq!(t.position, position);
+        assert!((t.quaternion * forward).dot(forward) < 0.5);
+        for _ in 0..30 {
+            w.step().unwrap();
+        }
+        let t = w.get::<Transform>(e).unwrap();
+        assert!((t.position - position).dot(forward) < -0.5);
+    }
+}
+
 /// 200 agents on a 256 × 256 grid with scattered walls, to opposite corners.
 fn crowd(seed_agents: u32) -> (World, Vec<og_ecs::Entity>) {
     let mut navs = Navs::default();

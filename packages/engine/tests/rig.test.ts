@@ -81,6 +81,16 @@ test("og.rig.move turns rig.move into the view's world direction", () => {
   }
 });
 
+test("formation slots minimize total travel, even when the nearest slot strands the next member", () => {
+  const p = (x: number, z = 0) => ({ x, y: 0, z });
+  const assign = og.nav.formationSlots;
+  expect(must(assign([p(4), p(0), p(0, 8)], [p(1), p(0, 8), p(9)]))).toEqual([2, 0, 1]);
+  expect(must(assign([p(0), p(0)], [p(-1), p(1)]))).toEqual([0, 1]);
+  expect(must(assign([], []))).toEqual([]);
+  expect(assign([p(0)], []).ok).toBeFalse();
+  expect(assign([p(Infinity)], [p(1)]).ok).toBeFalse();
+});
+
 test("og.nav.gridFromBoxes blocks its border and its boxes, and og.nav.slideBox stops at them", () => {
   const engine = start(og.game({ start() {} }));
   const world = engine.world;

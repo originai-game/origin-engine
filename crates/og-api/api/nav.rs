@@ -105,6 +105,8 @@ pub struct NavAgent {
     pub smooth: bool,
     /// Turns the entity to face where it moves (3D: about +Y, its +Z forward; 2D: about +Z, its +X forward).
     pub faceMovement: bool,
+    /// With faceMovement, brake for sharp turns and turn in place before running towards a target behind the agent. Crowd avoidance can still move it sideways.
+    pub turnBeforeMoving: bool,
     /// How fast it turns when facing its movement.
     #[og::default(10)]
     #[og::min(0)]
@@ -550,6 +552,18 @@ pub fn gridFromBoxes(
     /// Its size, cell size, origin, walls and boxes.
     desc: BoxGridDesc,
 ) -> Result<Navigation> {
+}
+
+/// Assign one distinct formation slot to each squad member, minimizing total straight-line distance in the xz plane. Returns zero-based slot indices in member order. Reserve a leader by leaving it and its slot out. Run on orders, not every tick; NavAgent and Crowd handle obstacles and avoidance on the way.
+#[og::aliases("squad formation, RTS rally, group movement, assign destinations")]
+#[og::host(false)]
+#[og::returns("Refused for unequal counts or non-finite ground positions.")]
+pub fn formationSlots(
+    /// Current world positions in stable member order.
+    members: List<Vector3>,
+    /// World destinations in stable slot order.
+    slots: List<Vector3>,
+) -> Result<List<u32>> {
 }
 
 /// og.nav.slideBox's bounds and obstacles.
