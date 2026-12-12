@@ -43,14 +43,14 @@ export const Deliver = defineSystem(
     }
     for (const o of seatOrders(world, VERB.deliver)) {
       const f = farmerOf(world, o.player);
-      if (f === null || l.crop === "") continue;
+      if (f === null || l.crop === "" || l.day !== must(world.resource(Daylight)).day || l.shipped >= l.count) continue;
       const crop = good(world, l.crop);
-      const n = Math.min(og.inventory.count(world, f, crop), Math.max(1, l.count - l.shipped));
+      const n = Math.min(og.inventory.count(world, f, crop), l.count - l.shipped);
       if (n === 0) continue;
       must(og.inventory.remove(world, f, crop, n));
       l.shipped += n;
       og.assert.reachable("crops are shipped to the order board", { seat: o.player, n });
-      if (o.player === must(world.resource(og.Lockstep)).localPlayer) must(og.server.mutate(world, "ledger.ship", { day: must(world.resource(Daylight)).day, crop: l.crop, count: n }));
+      if (o.player === must(world.resource(og.Lockstep)).localPlayer) must(og.server.mutate(world, "ledger.ship", { day: l.day, crop: l.crop, count: n }));
     }
   },
 );
@@ -72,7 +72,10 @@ export const LedgerAnswers = defineSystem(
       }
       const d = r.data as Data;
       if (ev.request === l.boardReq) {
-        Object.assign(l, { day: Number(d["day"]), crop: String(d["crop"]), count: Number(d["count"]), reward: Number(d["reward"]), shipped: Number(d["shipped"]) });
+        // A board query sent before a shipment can answer after it.
+        const day = Number(d["day"]);
+        const shipped = Math.max(day === l.day ? l.shipped : 0, Number(d["shipped"]));
+        Object.assign(l, { day, crop: String(d["crop"]), count: Number(d["count"]), reward: Number(d["reward"]), shipped });
         og.assert.reachable("the order board answers");
       } else if (ev.request === l.totalReq || ev.request === l.reportReq) {
         Object.assign(l, { days: Number(d["days"]), total: Number(d["shipped"]), filled: Number(d["filled"]) });

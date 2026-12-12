@@ -45,6 +45,31 @@ test("the merchant buys a crop and sells seeds through his shop at the table's p
   run.frame("shop.png", () => expect([run.png("shop.png").width, run.png("shop.png").height]).toEqual([960, 540]));
 });
 
+test("the mailbox takes only the remaining parsnips, even if delivery is repeated", async () => {
+  const run = await runPlaytest({
+    // The server retains completed orders across replays of the same farm.
+    runs: 1,
+    commands: [
+      "0:show:playing",
+      // Five ripe parsnips along the west plot's diagonal. Today's order wants four.
+      ...Array.from({ length: 5 }, (_, i) => [
+        `${0.2 + i * 0.3}:teleport:farmer-0:${17.5 - i},${24 - i}`, key(0.3 + i * 0.3, "Space"),
+      ]).flat(),
+      "1.7:expect:state:crops0==5",
+      "1.8:teleport:farmer-0:24.8,24", key(2, "KeyE"), "4.5:expect:state:orderCount==4",
+      "4.6:ui:activate:#mail-confirm", "4.9:expect:state:orderShipped==4", "4.9:expect:state:crops0==1",
+      "5:deliver", "5.3:expect:state:orderShipped==4", "5.3:expect:state:crops0==1",
+      "7:expect:state:coins0==50", key(7.1, "KeyE"), "7.6:dump_ui:filled.json", "7.7:quit",
+    ].join(";"),
+    require: ["crops are shipped to the order board", "a filled order pays its reward"],
+    budget: budget("lights-2d"),
+  });
+  const board = run.json<UiDump>("filled.json");
+  expect(board.elements.some((e) => e.id === "board")).toBe(true);
+  expect(board.elements.some((e) => e.text === "Order filled")).toBe(true);
+  expect(board.elements.some((e) => e.id === "mail-confirm")).toBe(false);
+});
+
 test("the well fills the can, the chest takes the crops, and the board takes the day's order", async () => {
   const run = await runPlaytest({
     runs: 2,

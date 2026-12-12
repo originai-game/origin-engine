@@ -9,6 +9,7 @@ export default file.strings({
     "farm.title": "Duskacre Co-op",
     "farm.premise": "Two farmers, one field: till, water, sow and bring the harvest in together.",
     "farm.play": "Farm",
+    "farm.pause": "Pause",
     "farm.paused": "Paused",
     "farm.resume": "Resume",
     "farm.toTitle": "Back to the title",

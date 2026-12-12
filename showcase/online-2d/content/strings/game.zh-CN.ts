@@ -9,6 +9,7 @@ export default file.strings({
     "farm.title": "暮田合作社",
     "farm.premise": "两位农夫，一片田地：一起翻土、浇水、播种，把收成带回家。",
     "farm.play": "开始耕作",
+    "farm.pause": "暂停",
     "farm.paused": "已暂停",
     "farm.resume": "继续",
     "farm.toTitle": "返回标题",

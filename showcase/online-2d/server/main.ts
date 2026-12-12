@@ -27,7 +27,7 @@ export default defineServer({
     async "ledger.ship"(ctx, input) {
       const [crop, count, reward] = orderOf(input.day);
       const row = (await ctx.db.ledger.get(key(input.day))) ?? { id: key(input.day), day: input.day, shipped: 0, filled: false, by: "" };
-      const shipped = row.shipped + (input.crop === crop ? input.count : 0);
+      const shipped = Math.min(count, row.shipped + (input.crop === crop ? input.count : 0));
       const filled = !row.filled && shipped >= count;
       await ctx.db.ledger.upsert({ ...row, shipped, filled: row.filled || filled, by: filled ? ctx.player.id : row.by });
       if (filled) ctx.notify(ctx.player.id, "order.filled", { day: input.day, reward });

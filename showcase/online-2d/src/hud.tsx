@@ -6,7 +6,7 @@
 // Order), then to every peer as one-tick orders.
 import { og, type TableRow, type World } from "@origingame/engine";
 import { For, Image, Show, Text, View, createEffect, createMemo, createSignal, createToastQueue, t, useClock, useRead, useResource, useStore, useViewport, useWorld } from "@origingame/engine/ui";
-import { Confirm, Currency, InventoryGrid, ItemDetail, ItemRow, MenuGroup, MenuPage, SafeFrame, Toaster, VirtualJoystick } from "@origingame/engine/ui/controls";
+import { Confirm, Currency, InventoryGrid, ItemDetail, ItemRow, KeyHints, MenuGroup, MenuPage, SafeFrame, Toaster, VirtualJoystick } from "@origingame/engine/ui/controls";
 import { Daylight } from "./daylight.ts";
 import { Farmer, farmerOf } from "./farmers.ts";
 import { coins, contents, good, goodOf } from "./goods.ts";
@@ -125,7 +125,8 @@ export function FarmHud() {
   });
   const coinsNow = () => both()?.find((p) => p.seat === local())?.coins ?? 0;
   const time = () => Math.floor((day()?.hour ?? 0) * 60);
-  const wanted = () => (ledger()?.crop ?? "") !== "";
+  const posted = () => ledger()?.day === day()?.day && !!ledger()?.crop;
+  const wanted = () => posted() && ledger()!.shipped < ledger()!.count;
 
   return (
     <SafeFrame class="pointer-events-none">
@@ -168,7 +169,14 @@ export function FarmHud() {
         </Show>
       </View>
       <Toaster queue={toasts} position="bottom-start" label={t("toast.notice")} />
-      <Show when={touch() === true}>
+      <Show when={touch()} fallback={
+        <KeyHints class="absolute bottom-4 end-4 bg-shade/85 rounded-control px-3 py-2" hints={[
+          { action: "work", label: t("farm.hint.work") },
+          { action: "use", label: t("farm.hint.use") },
+          { action: "session.pause", label: t("farm.pause") },
+        ]} />
+      }>
+        <VirtualJoystick id="touch-pause" action="session.pause" kind="button" class="absolute top-3 end-3 size-14" label={t("farm.pause")} />
         <View class="absolute bottom-12 start-8 pointer-events-auto">
           <VirtualJoystick id="stick" action="rig.move" size="md" floating label={t("farm.hint.move")} />
         </View>
@@ -224,14 +232,17 @@ export function FarmHud() {
       </MenuPage>
       <Confirm
         id="mail"
-        open={open() === "mail"}
+        open={open() === "mail" && wanted()}
         question={wanted() ? t("mail.order", { count: ledger()!.count, name: t(`goods.${ledger()!.crop}`), reward: ledger()!.reward }) : t("mail.none")}
         detail={t("mail.shipped", { shipped: ledger()?.shipped ?? 0, count: ledger()?.count ?? 0 })}
         confirmLabel={t("mail.deliver")}
         cancelLabel={t("mail.leave")}
-        onConfirm={() => order(VERB.deliver, null, 0)}
+        onConfirm={() => { order(VERB.deliver, null, 0); close(); }}
         onCancel={close}
       />
+      <MenuPage id="board" open={open() === "mail" && !wanted()} title={t("mail.title")} onClose={close}>
+        <Text class="text-fg">{posted() ? t("toast.filled") : t("mail.none")}</Text>
+      </MenuPage>
     </SafeFrame>
   );
 }
