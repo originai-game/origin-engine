@@ -5,6 +5,7 @@
 
 import type * as Api from "@origingame/engine";
 import { BUILTINS, calls, clip, environmentSunRotation, top, ui } from "./runtime.ts";
+import { resetWorld } from "./runtime/world.ts";
 import * as systems from "./systems/index.ts";
 import { combatModule } from "./systems/combat.ts";
 import { inventoryModule } from "./systems/inventory.ts";
@@ -30,7 +31,7 @@ export * from "./generated/vocabulary.ts";
 
 // The package's own functions and og's namespaces are generated from the IDL
 // (src/generated/calls.ts); what is added here is TypeScript the IDL declares
-// `host false` (og.anim.clip, og.load.environmentSunRotation, og.assert's sites, og.Shape, og.combat, og.inventory, og.abilities, og.rig,
+// `host false` (og.resetWorld, og.anim.clip, og.load.environmentSunRotation, og.assert's sites, og.Shape, og.combat, og.inventory, og.abilities, og.rig,
 // og.platform.best and submitBest, og.audio.defineCues and cue, og.nav.gridFromBoxes and slideBox) and og.ui's
 // TypeScript-side scope, memoized frame queries, and formatNumber.
 export const { defineComponent, defineResource, defineEvent, defineSystem, defineHook } = top as unknown as Pick<
@@ -41,6 +42,7 @@ export const { defineComponent, defineResource, defineEvent, defineSystem, defin
 export const og: typeof Api.og = Object.freeze({
   ...BUILTINS,
   ...calls,
+  resetWorld,
   Shape,
   Path2,
   anim: Object.freeze({ ...calls.anim, clip }),

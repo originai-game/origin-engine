@@ -114,6 +114,30 @@ beforeAll(() => {
   loadNativeHost();
 });
 
+test("resetWorld validates before despawning, keeps the tick and replays the seed", () => {
+  const engine = start();
+  try {
+    const w = engine.world;
+    engine.advance(12);
+    const first = run(engine).coins;
+    run(engine).marker = 42;
+    expect(og.resetWorld(w, [SvRun, og.Time]).ok).toBeFalse();
+    expect(w.find("sv-2")).not.toBeNull();
+    expect(run(engine).marker).toBe(42);
+    expect(og.resetWorld(w, [SvRun]).ok).toBeTrue();
+    expect(w.find("sv-2")).toBeNull();
+    expect(w.tick).toBe(12);
+    expect(run(engine).marker).toBe(0);
+    spawn(w);
+    engine.advance(12);
+    expect(run(engine).coins).toBe(first);
+    expect(og.resetWorld(w, []).ok).toBeTrue();
+    expect(run(engine).coins).toBe(first);
+  } finally {
+    engine.destroy();
+  }
+});
+
 test("a save restored between ticks hashes as the saved world, and the world goes on as if it never left", () => {
   const engine = start();
   engine.advance(30);

@@ -1,8 +1,4 @@
-// Quitting to the menu starts the cavern afresh: every entity goes, what
-// the start made at run time (graphs, paths, maps, sounds) is freed, the
-// game's resources return to their defaults, the random stream to its
-// seed's first draw and time to its pace, and the start runs again, so the
-// world is a fresh start's (the `restart` playtest holds it to that).
+// Keep run-time handles until the reset has removed everything using them.
 import { og, defineComponent, GraphAsset, Path, Sound, TilemapAsset, type AnyResource, type World } from "@origingame/engine";
 import { must } from "./state.ts";
 
@@ -24,17 +20,11 @@ function free(world: World, m: { graph: number; path: number; map: number; sound
 
 export function restartWith(start: (world: World) => void, resources: readonly AnyResource[]): (world: World) => void {
   return (world) => {
-    const all = [];
-    const handles = [];
-    for (const a of must(world.query()).archetypes()) for (let i = 0; i < a.count; i++) all.push(a.entity(i));
-    for (const e of all) if (world.has(e, Made)) handles.push({ ...must(world.get(e, Made)) });
-    for (const e of all) if (world.alive(e)) must(world.despawn(e));
+    const owners = [];
+    for (const a of must(world.query({ with: [Made] })).archetypes()) for (let i = 0; i < a.count; i++) owners.push(a.entity(i));
+    const handles = owners.map((e) => ({ ...must(world.get(e, Made)) }));
+    must(og.resetWorld(world, resources));
     for (const m of handles) free(world, m);
-    for (const r of resources) {
-      const value = must(world.resource(r)) as Record<string, unknown>;
-      for (const [name, spec] of Object.entries(r.fields as Record<string, { default: unknown }>)) value[name] = spec.default;
-    }
-    must(world.resource(og.Rng)).reset();
     must(og.time.setScale(world, 1));
     start(world);
     og.assert.reachable("the cavern starts afresh");

@@ -1,8 +1,9 @@
+import type * as Api from "@origingame/engine";
 import { type Custom, SaveEdit, SpatialIndex, World } from "../generated/calls.ts";
 import { spawnSite } from "../spawn-site.ts";
 import { UiReactor } from "../ui/reactive.ts";
 import { componentRecord, decodeComponent, encodeComponent, forgetComponents } from "./components.ts";
-import { type Token, engineGames, engineRoots, gameMigrations } from "./declare.ts";
+import { BUILTINS, type Token, engineGames, engineRoots, gameMigrations } from "./declare.ts";
 import { message } from "./engine.ts";
 import { abi } from "./host.ts";
 import { plain } from "./record-bytes.ts";
@@ -11,6 +12,34 @@ import { classifyRefusal, type Result } from "./result.ts";
 import { rt } from "./state.ts";
 import { QueryImpl, checkAccess } from "./views.ts";
 import { decodeWire, encodeWire, encodeWireOpt } from "./wire.ts";
+
+/** og.resetWorld (IDL `game`). Only between ticks: systems defer despawns. */
+export function resetWorld(world: Api.World, resources: readonly Api.AnyResource[]): Result<void> {
+  if (rt.running) return { ok: false, reason: "og.resetWorld runs between ticks, not in a system or hook" };
+  // Resolve live handles before removing anything, so an unknown resource leaves the world intact.
+  const resets: { fields: Api.Fields; value: Record<string, unknown> }[] = [];
+  for (const resource of resources) {
+    if (resource.name.startsWith("og.")) return { ok: false, reason: `og.resetWorld takes game resources, not ${resource.name}` };
+    const result = world.resource(resource);
+    if (!result.ok) return result;
+    resets.push({ fields: resource.fields, value: result.value });
+  }
+  const rng = world.resource(BUILTINS.Rng as typeof Api.og.Rng);
+  if (!rng.ok) return rng;
+  const query = world.query();
+  if (!query.ok) return query;
+  // The first despawn invalidates every query view and may also remove descendants.
+  const entities = [];
+  for (const a of query.value.archetypes()) for (let i = 0; i < a.count; i++) entities.push(a.entity(i));
+  for (const entity of entities) {
+    if (!world.alive(entity)) continue;
+    const result = world.despawn(entity);
+    if (!result.ok) return result;
+  }
+  for (const { fields, value } of resets) for (const [name, spec] of Object.entries(fields)) value[name] = spec.default;
+  rng.value.reset();
+  return { ok: true, value: undefined };
+}
 
 // ── the world: its `custom` members over the generated class ──────────────
 

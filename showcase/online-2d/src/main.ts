@@ -19,7 +19,7 @@ import { Shop, Trade, freeMerchant, shopFacts, startMerchant } from "./merchant.
 import { Platform, PlatformAnswers, Purchases, platformCommands, platformFacts, startPlatform } from "./platform.ts";
 import { localeCommands, startLocale } from "./locale.ts";
 import { mountUi, screens, startUi, uiCommands } from "./ui.tsx";
-import { restartWith } from "./restart.ts";
+import { must } from "./state.ts";
 import { UseYard, Yard, startYard, yardFacts } from "./yard.ts";
 import { DayWeather, Rainfall, startWeather, weatherCommands, weatherFacts } from "./weather.ts";
 
@@ -45,7 +45,6 @@ function start(world: World): void {
   startUi(world);
 }
 
-const afresh = restartWith(start, resources);
 // The loaded map outlives its entity: its plots get their cooked soil back first;
 // what start made at run time (the merchant's grid, the crows' loop, the synth sounds) is freed.
 const restart = (world: World) => {
@@ -53,7 +52,9 @@ const restart = (world: World) => {
   freeMerchant(world);
   freeCrows(world);
   freeAudio(world);
-  afresh(world);
+  must(og.resetWorld(world, resources));
+  start(world); // Ask the platform and the save slot anew.
+  og.assert.reachable("the farm starts afresh");
 };
 
 export default og.game({

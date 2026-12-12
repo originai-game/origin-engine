@@ -597,6 +597,20 @@ pub fn game(
 ) -> Game {
 }
 
+/// Between ticks, despawn every entity, restore the listed game resources to their field defaults and rewind og.Rng to its seed. Keeps the tick, time scale and session. The game owns run-time assets and calls its start again when ready.
+#[og::aliases("restart game, play again, reset world")]
+#[og::host(false)]
+#[og::returns(
+    "Refused inside a system or hook, for engine resources or if a world operation fails. Does not roll back earlier changes."
+)]
+pub fn resetWorld(
+    /// The world.
+    world: World,
+    /// Game resources to reset, usually GameDesc.resources. Omit a resource from the list to keep it.
+    resources: List<AnyResource>,
+) -> Result<Void> {
+}
+
 /// One field of a reflected record's packed layout, in byte offsets.
 pub struct PackedLayoutField {
     /// Registered field name.
