@@ -64,25 +64,9 @@ export function startHills(world: World): void {
       scale: { x: s, y: s, z: s },
     }));
   }
-  // Overlapping ridges beyond the playable heightfield, a cool backdrop
-  // behind the warm gravel and flags. One shared silhouette per layer.
-  const peak = must(og.render.coneGeometry(world, { radius: 1, height: 1, radialSegments: 7 }));
-  const slate = must(og.render.standardMaterial(world, { color: { r: 0.19, g: 0.28, b: 0.37 } }));
-  const snow = must(og.render.standardMaterial(world, { color: { r: 0.79, g: 0.87, b: 0.98 } }));
-  const foothill = must(og.render.standardMaterial(world, { color: { r: 0.055, g: 0.13, b: 0.15 } }));
-  for (let i = 0; i < 32; i++) {
-    const a = i * Math.PI / 16;
-    const height = 36 + 13 * Math.sin(i * 2.4);
-    const quaternion = og.transform.fromHeading(a);
-    for (const [material, radius, y, w, h] of [
-      [slate, 160, height / 2 - 4, 49, height],
-      [snow, 160, height * 0.89 - 4, 11.3, height * 0.23],
-      [foothill, 127, 3, 39, height * 0.47],
-    ] as const) {
-      const ridge = must(world.spawn({ position: { x: radius * Math.sin(a), y, z: radius * Math.cos(a) }, quaternion, scale: { x: w, y: h, z: w * 0.72 } }));
-      must(world.insert(ridge, og.Mesh, { geometry: peak, material }));
-    }
-  }
+  // The surrounding range is scenery only. Only the hills carry a collider.
+  const range = must(og.terrain.load(world, "base/terrain/range"));
+  must(world.insert(must(world.spawn({ name: "range" })), og.Terrain, { data: range.data }));
   const sun = must(world.spawn({ name: "sun", quaternion: og.transform.lookAt({ x: 0, y: 0, z: 0 }, { x: 0.45, y: -0.58, z: 0.68 }) }));
   must(world.insert(sun, og.DirectionalLight, { color: { r: 1.0, g: 0.93, b: 0.82 }, intensity: 2.6, castShadow: true }));
   must(world.resource(og.RenderSettings)).sky = true;
