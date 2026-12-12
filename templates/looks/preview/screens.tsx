@@ -1,14 +1,7 @@
-// The review matrix composes real built-in UI components over each look's scene.
-import { og } from "@origingame/engine";
-import type { World } from "@origingame/engine";
-import { mount, Text, useStore, View } from "@origingame/engine/ui";
-import { ScreenStage } from "@origingame/engine/ui/layout/screen-stage.tsx";
-import { Wordmark } from "@origingame/engine/ui/components/base/wordmark.tsx";
-import { Badge } from "@origingame/engine/ui/controls/badge.tsx";
-import { Button } from "@origingame/engine/ui/controls/button.tsx";
-import { Panel } from "@origingame/engine/ui/controls/panel.tsx";
+import { og, type World } from "@origingame/engine";
+import { Show, Text, View, mount, useStore } from "@origingame/engine/ui";
+import { HudRail, MenuEntry, MenuList, QuestTracker, Readout, SafeFrame } from "@origingame/engine/ui/controls";
 
-const press = () => {};
 const page = (world: World) => og.ui.scope(world, "look-review").writable("page", "play");
 
 export function screen(world: World, args: readonly string[]) {
@@ -18,47 +11,28 @@ export function screen(world: World, args: readonly string[]) {
 export function reviewUi(world: World) {
   mount(world, () => {
     const shown = useStore(page(world));
+    const results = () => shown() === "results";
     return (
-      <View class="absolute inset-0">
-        {shown() === "title" ? (
-          <ScreenStage stageClass="@container/stage" screen="title" arrangement="center" keyArt={0}>
-            <View class="@Layout.fill items-center justify-center gap-y-2xl">
-              <Wordmark name="Lantern Valley" tagline="A journey through light and colour" size="hero" />
-              <Button variant="primary" size="lg" onPress={press}><Text>Press any button</Text></Button>
-            </View>
-          </ScreenStage>
-        ) : shown() === "results" ? (
-          <ScreenStage stageClass="@container/stage" screen="results" arrangement="center" measure="md" glass>
-            <Panel
-              class="w-full"
-              title="Valley explored"
-              icon="crown"
-              footer={() => (
-                <View class="flex-row gap-sm ms-auto">
-                  <Button variant="neutral" onPress={press}><Text>Play again</Text></Button>
-                  <Button variant="primary" onPress={press}><Text>Continue</Text></Button>
-                </View>
-              )}
-            >
-              <View class="flex-col gap-md">
-                <View class="flex-row items-center gap-sm">
-                  <Badge tone="gold">Grade A</Badge>
-                </View>
-                <View class="flex-row justify-between"><Text class="text-fg-muted">Lantern shards</Text><Text class="font-bold text-fg">7</Text></View>
-                <View class="flex-row justify-between"><Text class="text-fg-muted">Paths discovered</Text><Text class="font-bold text-fg">3</Text></View>
+      <SafeFrame>
+        <Show when={shown() === "play"} fallback={
+          <View class="absolute inset-0 justify-center items-start ps-10 gap-y-6 bg-gradient-to-r from-shade/90 to-transparent">
+            <Text role="heading" level={1} class="font-display text-5xl text-fg-strong">{results() ? "Valley explored" : "Lantern Valley"}</Text>
+            <Show when={results()}>
+              <View class="flex-row gap-x-8">
+                <Readout label="Lantern shards" value={7} />
+                <Readout label="Paths discovered" value={3} />
               </View>
-            </Panel>
-          </ScreenStage>
-        ) : (
-          <>
-            <View class="absolute top-xl start-xl rounded-panel bg-layer-1 border border-rim px-5 py-3 gap-1">
-              <Text class="font-display text-xl font-bold text-fg">Lantern Valley</Text>
-              <Text class="text-sm text-fg-muted">Find the path through the valley</Text>
-            </View>
-            <View class="absolute bottom-xl end-xl"><Button onPress={press} label="Journal"><Text>Journal · 7 shards</Text></Button></View>
-          </>
-        )}
-      </View>
+            </Show>
+            <MenuList label="Lantern Valley" class="pointer-events-auto">
+              <MenuEntry id="play" autofocus label={results() ? "Play again" : "Start journey"} onPress={() => page(world).set("play")} />
+            </MenuList>
+          </View>
+        }>
+          <HudRail edge="top" end={() => <Readout label="Lantern shards" value={7} />}>
+            <QuestTracker currentOnly quest={{ title: "Lantern Valley", objectives: [{ id: "path", text: "Find the path through the valley" }] }} />
+          </HudRail>
+        </Show>
+      </SafeFrame>
     );
   }, {}, { layer: "hud" });
 }

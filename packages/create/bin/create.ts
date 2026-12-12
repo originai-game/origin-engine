@@ -269,7 +269,7 @@ export function createProject(options: CreateOptions): Created {
   if (!english) throw new Error("scaffold has no base/strings/game.en table");
   const builtinTables = readStringTables(template, true);
   const chinese: Record<string, string> = {
-    "game.start": "开始游戏", "game.paused": "已暂停", "game.resume": "继续游玩",
+    "game.start": "开始游戏", "game.pause": "暂停", "game.paused": "已暂停", "game.resume": "继续游玩",
     "game.settings": "设置", "game.defaults": "恢复默认", "game.back": "返回", "game.quit": "返回标题",
     "game.general": "通用", "game.volume": "主音量", "game.volume.about": "整个游戏的音量。",
     "game.music": "音乐音量", "game.music.about": "音乐的音量。",

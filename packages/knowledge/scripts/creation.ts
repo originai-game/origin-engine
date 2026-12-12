@@ -167,7 +167,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Chapters, the story so far and endings", use: ["og.FlowChapter", "og.FlowEnded"] },
       SAVES,
     ],
-    ui: ["SafeFrame", "RichText", "Button", "Tabs", "InputGlyph", "MenuPage", "Confirm"],
+    ui: ["SafeFrame", "DialogueBox", "ChoiceList", "Subtitles", "Backlog", "RichText", "InputGlyph", "MenuPage", "Confirm"],
   },
   "action-platformer": {
     needs: [
@@ -178,7 +178,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Animated characters", use: ["anim", "og.Flipbook", "og.Skeleton2D", "og.AnimationGraph"] },
       FEEL, BEST,
     ],
-    ui: ["SafeFrame", "Progress", "WorldAnchor", "InputGlyph", "MenuList"],
+    ui: ["SafeFrame", "HudRail", "IconMeter", "BossBar", "AbilitySlot", "Progress", "WorldAnchor", "KeyHints", "MenuList"],
   },
   shooter: {
     needs: [
@@ -188,12 +188,12 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Weapons, ammunition and cooldowns", use: ["abilities", "og.systems.abilities", "table"] },
       MINDS, BODIES, ITEMS, FEEL, BEST,
     ],
-    ui: ["SafeFrame", "Progress", "WorldAnchor", "InputGlyph", "Tabs", "MenuPage", "Confirm"],
+    ui: ["SafeFrame", "HudRail", "Readout", "Compass", "Minimap", "Progress", "WorldAnchor", "Prompt", "MenuPage", "Confirm"],
   },
   rpg: {
     needs: [HERO, POWERS, FIGHT, { need: "Items, loot and equipment", use: ["inventory", "og.systems.inventory", "table", "file:table"] }, TALK, USE, MINDS,
       { need: "Places", use: ["file:scene", "tilemap", "procgen"] }, SAVES, FEEL],
-    ui: ["SafeFrame", "Progress", "Tabs", "Tooltip", "RichText", "WorldAnchor", "InputGlyph", "MenuPage", "Confirm", "Viewport3D"],
+    ui: ["SafeFrame", "HudRail", "InventoryGrid", "ItemDetail", "Currency", "QuestTracker", "StatusGrid", "DialogueBox", "ChoiceList", "WorldAnchor", "MenuPage", "Confirm", "Viewport3D"],
   },
   "puzzle-match": {
     needs: [
@@ -229,7 +229,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Lap times and the best one kept", use: ["time", "og.platform.best", "og.platform.submitBest"] },
       FEEL,
     ],
-    ui: ["SafeFrame", "Progress", "InputGlyph", "MenuList"],
+    ui: ["SafeFrame", "HudRail", "Gauge", "Readout", "Standings", "KeyHints", "MenuList"],
   },
   runner: {
     needs: [
@@ -279,7 +279,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Standings", use: ["platform"] },
       FEEL,
     ],
-    ui: ["SafeFrame", "Progress", "WorldAnchor", "InputGlyph", "Tabs", "MenuPage", "Confirm"],
+    ui: ["SafeFrame", "HudRail", "Progress", "BossBar", "AbilitySlot", "StatusGrid", "WorldAnchor", "InputGlyph", "MenuPage", "Confirm"],
   },
   "open-world": {
     needs: [
@@ -288,7 +288,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "A large world loaded in pieces", use: ["stream", "scene"] },
       BODIES, USE, ITEMS, TALK, MINDS, SAVES, FEEL,
     ],
-    ui: ["SafeFrame", "Progress", "WorldAnchor", "Tabs", "Tooltip", "InputGlyph", "MenuPage", "Confirm"],
+    ui: ["SafeFrame", "HudRail", "QuestTracker", "Compass", "Minimap", "Prompt", "Progress", "WorldAnchor", "Toaster", "KeyHints", "MenuPage", "Confirm"],
   },
 };
 

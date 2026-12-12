@@ -6,6 +6,7 @@ export default file.strings({
   locale: "en",
   entries: {
     "game.start": "Start Game",
+    "game.pause": "Pause",
     "game.paused": "Paused",
     "game.resume": "Resume",
     "game.settings": "Settings",
