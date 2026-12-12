@@ -53,6 +53,9 @@ const furnish = [
   group(["hall", "stair", "store"], "wall", 0, 9, shelves, [], 0.3),
   // A bed, its head to the wall, with a chest at its foot.
   group(["bedroom"], "wall", 0, 9, bed, [{ piece: chest, side: "front", facing: "along", offset: 0, gap: 0.05 }], 0.5),
+  // A low sea chest fits below the hall windows where tall shelves cannot.
+  { ...group(["hall", "stair", "living"], "wall", 0, 0, chest, [], 0.15), count: 2 },
+  group(["hall", "stair"], "wall", 0, 0, cupboard, [], 0.2),
 ];
 const interior = (rooms: number[], stairRoom: number) => ({
   rooms, partition: 0.12, door: 2, loops: 0.25,

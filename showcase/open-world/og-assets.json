@@ -105,6 +105,18 @@
       "visibility": "public"
     },
     {
+      "path": "assets/textures/planks.color.jpg",
+      "sha256": "cda21deda7c1a6ba6cc037c79b021051954d5f8668a84156ad55e59a48607188",
+      "size": 295083,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/textures/planks.normal.jpg",
+      "sha256": "780ab62f98a63b0732c9c7234cf4595ff035d182b3b115ee1d460b65db1cc257",
+      "size": 211817,
+      "visibility": "public"
+    },
+    {
       "path": "assets/textures/village-plaster-diff.jpg",
       "sha256": "90b08e7b2829f0ba9dca38d61d54691667be6f64ceff2e593d5a22e013fbc07f",
       "size": 225916,

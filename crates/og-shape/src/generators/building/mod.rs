@@ -57,6 +57,8 @@ mod acc;
 mod furnish;
 pub mod modular;
 mod rooms;
+#[cfg(test)]
+mod stair_tests;
 mod trim;
 
 use glam::{DVec2, DVec3};
@@ -980,6 +982,9 @@ pub fn build(b: &Building) -> Result<Built, String> {
             }
             if let Some(fl) = &flights[k] {
                 stair(&mut acc, fl);
+                if let Some(room) = holder {
+                    stair_trim(&mut acc, fl, &p.rooms[room]);
+                }
                 well(
                     &mut acc,
                     fl,
@@ -1761,6 +1766,74 @@ fn stair(acc: &mut Acc, fl: &Flight) {
         [0.0, acc.datum],
         SOLID,
     );
+}
+
+/// Draw only within the reserved flight, never over either landing. `side`
+/// points away from the backing wall (or previous well on a return), even
+/// when the flight climbs in the reverse direction along the wall.
+fn stair_trim(acc: &mut Acc, fl: &Flight, room: &[DVec2]) {
+    let run = (fl.steps - 1) as f64 * fl.tread;
+    let pitch = fl.rise / fl.tread;
+    // Treat a side within 10 cm of a wall as closed, as for a well.
+    let edge = fl.a + fl.side * (fl.width + 0.1);
+    let rail = fl.width >= PATH + RAIL_WIDTH
+        && fl.steps >= 3
+        && (1..fl.steps).all(|j| rooms::inside(room, edge + fl.e * ((j as f64 - 0.5) * fl.tread)));
+    for j in 1..fl.steps {
+        let s = (j - 1) as f64 * fl.tread;
+        let y = fl.floor + j as f64 * fl.rise;
+        // A slightly proud nosing, lipped over the preceding tread only.
+        let lip = 0.022_f64.min(fl.tread * 0.1);
+        trim::block(
+            acc,
+            "stairs",
+            fl.a,
+            fl.e,
+            fl.side,
+            [if j == 1 { 0.002 } else { s - lip }, s + 2.0 * lip],
+            [0.002, fl.width - 0.002],
+            [
+                y - 0.03_f64.min(fl.rise * 0.2),
+                y + 0.004_f64.min(fl.rise * 0.1),
+            ],
+            trim::DRAWN,
+        );
+        if rail {
+            let mid = s + fl.tread / 2.0;
+            let axis = fl.width - RAIL_WIDTH / 2.0;
+            // Seat each post inside the sloping handrail, even on steep runs.
+            let half = 0.016_f64
+                .min(fl.tread / 4.0)
+                .min(RAIL_WIDTH / (2.0 * pitch));
+            let seat = y + fl.rise / 2.0 + RAIL - RAIL_WIDTH / 2.0;
+            trim::block(
+                acc,
+                "rail",
+                fl.a,
+                fl.e,
+                fl.side,
+                [mid - half, mid + half],
+                [axis - half, axis + half],
+                [y, seat],
+                trim::DRAWN,
+            );
+        }
+    }
+    if rail {
+        let high = fl.floor + fl.rise + RAIL;
+        trim::pitched_block(
+            acc,
+            "rail",
+            fl.a,
+            fl.e,
+            fl.side,
+            [0.0, run],
+            [fl.width - RAIL_WIDTH, fl.width],
+            [high - RAIL_WIDTH, high],
+            pitch,
+            trim::DRAWN,
+        );
+    }
 }
 
 /// A storey's partition walls along its plan's cuts, `t` thick, with

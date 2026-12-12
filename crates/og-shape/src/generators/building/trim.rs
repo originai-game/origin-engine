@@ -8,8 +8,8 @@ use glam::{DVec2, DVec3};
 use super::acc::{Acc, SOLID, Use, at, dir};
 use crate::generators::grammar::face;
 
-/// Drawn and not collided: a door leaf the game opens and closes.
-const DRAWN: Use = Use {
+/// Drawn and not collided: door leaves and stair trim.
+pub(super) const DRAWN: Use = Use {
     solid: false,
     walk: false,
 };
@@ -106,11 +106,30 @@ pub(super) fn block(
     y: [f64; 2],
     how: Use,
 ) {
+    pitched_block(acc, label, a, e, out, s, d, y, 0.0, how);
+}
+
+/// Like `block`, rising `pitch` metres per metre along `e`, with plumb ends.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn pitched_block(
+    acc: &mut Acc,
+    label: &str,
+    a: DVec2,
+    e: DVec2,
+    out: DVec2,
+    s: [f64; 2],
+    d: [f64; 2],
+    y: [f64; 2],
+    pitch: f64,
+    how: Use,
+) {
     if s[1] - s[0] <= 1e-9 || d[1] - d[0] <= 1e-9 || y[1] - y[0] <= 1e-9 {
         return;
     }
     let (e3, o3) = (dir(e), dir(out));
-    let p = |si: usize, di: usize, yi: usize| at(a + e * s[si] + out * d[di], y[yi]);
+    let up = (DVec3::Y - e3 * pitch).normalize();
+    let p =
+        |si: usize, di: usize, yi: usize| at(a + e * s[si] + out * d[di], y[yi] + pitch * s[si]);
     let datum = acc.datum;
     let along = move |q: DVec3| DVec2::new((q - at(a, 0.0)).dot(e3), q.y - datum);
     let across = move |q: DVec3| DVec2::new((q - at(a, 0.0)).dot(o3), q.y - datum);
@@ -152,7 +171,7 @@ pub(super) fn block(
         label,
         &quad([(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]),
         &[],
-        DVec3::Y,
+        up,
         &level,
         how,
     );
@@ -160,7 +179,7 @@ pub(super) fn block(
         label,
         &quad([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]),
         &[],
-        -DVec3::Y,
+        -up,
         &level,
         how,
     );
