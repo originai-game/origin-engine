@@ -60,6 +60,16 @@ fn skin_matrix(joints: vec4<u32>, weights: vec4<f32>, palette: vec4<f32>) -> mat
   return m;
 }
 
+// A baked crowd can hold the last pose of its outgoing clip during a fade.
+fn pose_matrix(joints: vec4<u32>, weights: vec4<f32>, palette: vec4<f32>, fraction: f32, weight: f32) -> mat4x4<f32> {
+  let pose = skin_matrix(joints, weights, palette);
+  if (palette.w < -0.5 && weight > 0.0) {
+    let source = vec4<f32>(palette.z, palette.y, 0.0, -1.0 - fraction);
+    return pose * (1.0 - weight) + skin_matrix(joints, weights, source) * weight;
+  }
+  return pose;
+}
+
 fn morph_delta(i: u32) -> vec4<f32> {
   return textureLoad(morph_deltas, data_at(i), 0);
 }

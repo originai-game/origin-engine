@@ -3,7 +3,7 @@
 //! at its own frame, drawn at the level of detail its distance asks for.
 //!
 //! A crowd is the GPU-driven path's skinned workload. Each frame its
-//! members are one table (a record of 80 bytes each, [`MemberGpu`]); under
+//! members are one table (a record of 96 bytes each, [`MemberGpu`]); under
 //! GPU culling (`crowd_gpu.rs`, `shaders/crowd_cull.wgsl`) a compute pass
 //! per culled view (the camera, its planar reflection, each shadow pass)
 //! tests every member's clip box against the view's planes and, for the
@@ -148,6 +148,15 @@ pub struct CrowdPart {
     pub level_materials: Vec<MaterialHandle>,
 }
 
+/// A held outgoing pose and its contribution to this and the previous frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CrowdFade {
+    pub clip: u32,
+    pub frame: f32,
+    pub weight: f32,
+    pub previous_weight: f32,
+}
+
 /// One member of a crowd: where it stands and the baked frame it shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CrowdMember {
@@ -155,6 +164,7 @@ pub struct CrowdMember {
     /// Its clip ([`crate::RenderScene::baked_clips`]) and frame, and the
     /// frame before's clip, frame and transform for motion vectors.
     pub pose: BakedPose,
+    pub fade: Option<CrowdFade>,
     /// Its own hit flash and tint ([`crate::InstanceFx`]).
     pub fx: crate::InstanceFx,
     /// Darkened by the shadow maps.
@@ -167,6 +177,7 @@ impl CrowdMember {
     pub fn new(transform: Mat4, clip: u32, frame: f32) -> Self {
         CrowdMember {
             transform,
+            fade: None,
             pose: BakedPose {
                 clip,
                 frame,
@@ -296,7 +307,12 @@ pub fn member_level(
 /// keeps the coarsest mesh in the card's place.
 pub fn drawn_level(crowd: &Crowd, member: &CrowdMember, level: usize) -> usize {
     match &crowd.impostor {
-        Some(i) if level == crowd.mesh_levels() && member.pose.clip != i.clip => level - 1,
+        Some(i)
+            if level == crowd.mesh_levels()
+                && (member.pose.clip != i.clip || member.fade.is_some()) =>
+        {
+            level - 1
+        }
         _ => level,
     }
 }
@@ -320,6 +336,7 @@ pub(crate) struct MemberGpu {
     pub columns: [[f32; 3]; 4],
     pub pose: [f32; 4],
     pub look: [u32; 4],
+    pub fade: [f32; 4],
 }
 
 /// A crowd as the cull reads it (`crowd_cull.wgsl` `CrowdGpu`).
@@ -530,11 +547,14 @@ pub(crate) fn build<'m>(
             .resize(f.clips.len() + clips.len(), ClipGpu::default());
         let boxed = &mut f.clips[clip_base as usize..];
         let first = f.members.len() as u32;
-        let mut last_clip = u32::MAX;
+        let mut last_clip = None;
         for (mi, m) in c.members.iter().enumerate() {
             let b = m.pose;
-            for clip in [b.clip, b.previous_clip] {
-                if clip == last_clip {
+            for clip in [b.clip, b.previous_clip]
+                .into_iter()
+                .chain(m.fade.map(|s| s.clip))
+            {
+                if Some(clip) == last_clip {
                     continue;
                 }
                 let Some(k) = clips.get(clip as usize).filter(|k| {
@@ -556,7 +576,14 @@ pub(crate) fn build<'m>(
                     };
                 }
             }
-            last_clip = b.clip;
+            last_clip = Some(b.clip);
+            if let Some(s) = m.fade
+                && boxed[s.clip as usize].info[1] != boxed[b.clip as usize].info[1]
+            {
+                return Err(RenderError::InvalidData(format!(
+                    "crowd {ci} member {mi}: fade clips need matching joint counts"
+                )));
+            }
             let [fx_packed, flash_rgb, tint_rgb] = if m.fx == crate::InstanceFx::NONE {
                 no_look
             } else {
@@ -564,6 +591,9 @@ pub(crate) fn build<'m>(
             };
             f.members.push(MemberGpu {
                 columns: crate::instances::gpu_columns(&m.transform),
+                fade: m.fade.map_or([b.clip as f32, b.frame, 0.0, 0.0], |s| {
+                    [s.clip as f32, s.frame, s.weight, s.previous_weight]
+                }),
                 pose: [
                     b.clip as f32,
                     b.frame,
@@ -580,7 +610,8 @@ pub(crate) fn build<'m>(
             if motion {
                 f.previous.push(b.previous_transform.to_cols_array_2d());
             }
-            f.moved |= b.clip != b.previous_clip
+            f.moved |= m.fade.is_some()
+                || b.clip != b.previous_clip
                 || b.frame != b.previous_frame
                 || b.previous_transform != m.transform;
         }
@@ -700,11 +731,12 @@ pub(crate) fn record(
     };
     let (now, joints, t) = at(m.pose[0], m.pose[1]);
     let (then, _, pt) = at(m.pose[2], m.pose[3]);
+    let (source, _, fraction) = at(m.fade[0], m.fade[1]);
     SkinnedInstanceGpu {
         transform: m.columns,
-        palette: [now, joints, 0.0, -1.0 - t],
-        morph0: [0.0; 4],
-        morph1: [previous as f32, then, pt, 0.0],
+        palette: [now, joints, source, -1.0 - t],
+        morph0: [fraction, -m.fade[2], 0.0, 0.0],
+        morph1: [previous as f32, then, pt, m.fade[3]],
         look: m.look,
     }
 }
@@ -825,10 +857,11 @@ pub(crate) fn cpu_records(
                     let previous = previous_base.map_or(0, |b| b + first + k as u32 + 1);
                     data.push(record(m, &frame.clips, clip_base, previous));
                     let clip = &frame.clips[(clip_base + m.pose[0] as u32) as usize];
+                    let from = &frame.clips[(clip_base + m.fade[0] as u32) as usize];
                     boxes.push(crate::skin::moved_box(
                         &member_transform(m),
-                        Vec3::from_slice(&clip.lo[..3]),
-                        Vec3::from_slice(&clip.hi[..3]),
+                        Vec3::from_slice(&clip.lo[..3]).min(Vec3::from_slice(&from.lo[..3])),
+                        Vec3::from_slice(&clip.hi[..3]).max(Vec3::from_slice(&from.hi[..3])),
                     ));
                 }
                 let n = data.len() as u32 - start;

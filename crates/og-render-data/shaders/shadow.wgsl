@@ -137,7 +137,7 @@ fn vs_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInstanceIn,
   } else {
     let m = morphed(v.position, v.normal, vi, i.palette, i.morph0.x, i.morph0.y);
     mv.position = m.position;
-    model = model * skin_matrix(s.joints, s.weights, i.palette);
+    model = model * pose_matrix(s.joints, s.weights, i.palette, i.morph0.x, -i.morph0.y);
   }
   var o = shadow_vertex(model, mv);
   o.hidden = look_hidden(i.look);
@@ -156,7 +156,7 @@ fn vs_skinned_hooked(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInst
     let m = morphed(v.position, v.normal, vi, i.palette, i.morph0.x, i.morph0.y);
     mv.position = m.position;
     mv.normal = m.normal;
-    model = model * skin_matrix(s.joints, s.weights, i.palette);
+    model = model * pose_matrix(s.joints, s.weights, i.palette, i.morph0.x, -i.morph0.y);
   }
   var o = shadow_vertex_hooked(model, mv);
   o.hidden = look_hidden(i.look);

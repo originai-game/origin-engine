@@ -158,7 +158,7 @@ pub struct BoneAttachment {
     pub inheritScale: bool,
 }
 
-/// Plays a clip on a model on the GPU, for crowds: on an entity with og.Model and no og.Skeleton (which og.anim would pose on the CPU), the model is drawn skinned by `clip` baked into joint palettes, shared by every entity playing that clip on that skeleton. Nothing reads the pose (no markers, root motion, IK, blendshapes or joint attachments) and a change of `clip` cuts without a fade.
+/// Plays a clip on a model on the GPU, for crowds: on an entity with og.Model and no og.Skeleton (which og.anim would pose on the CPU), the model is drawn skinned by `clip` baked into joint palettes, shared by every entity playing that clip on that skeleton. Nothing reads the pose (no markers, root motion, IK, blendshapes or joint attachments).
 /// On first draw or a clip cut, time is `offset` plus `speed` times world time. While drawn, speed changes apply from the start of the current tick without jumping, and offset changes shift playback by the difference. Only drawn ticks supply speed samples. Drawn only, never fed back; TAA takes its motion vectors from the frame before.
 #[og::component]
 #[og::split(render3d)]
@@ -170,6 +170,10 @@ pub struct CrowdAnimation {
     pub skin: u32,
     /// The clip played (og.load.animation's `clips`); 0 holds the rest pose.
     pub clip: ClipAsset,
+    /// On a clip switch, blend from the outgoing baked pose over this many seconds. Zero cuts immediately.
+    #[og::unit(s)]
+    #[og::min(0)]
+    pub fade: f32,
     /// Seconds into the clip at the world's time 0.
     #[og::unit(s)]
     #[og::tunable]

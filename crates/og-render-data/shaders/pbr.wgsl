@@ -297,7 +297,7 @@ fn vs_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInstanceIn,
     mv.normal = ps.normal;
     mv.tangent = ps.tangent;
   } else {
-    model = model * skin_matrix(s.joints, s.weights, i.palette);
+    model = model * pose_matrix(s.joints, s.weights, i.palette, i.morph0.x, -i.morph0.y);
     mv = morph_vertex(v, vi, i);
   }
   var o = lit_vertex(model, mv);
@@ -392,7 +392,7 @@ fn vs_prepass_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedIns
       before = preskinned_pos(slot + u32(section), vi);
     }
   } else {
-    model = model * skin_matrix(s.joints, s.weights, i.palette);
+    model = model * pose_matrix(s.joints, s.weights, i.palette, i.morph0.x, -i.morph0.y);
     prev = model;
     now = morph_vertex(v, vi, i);
     before = now.position;
@@ -400,8 +400,8 @@ fn vs_prepass_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedIns
       // A baked clip: its previous transform and frame in the current
       // section (morph1), so it needs no previous palette.
       if (i.morph1.x > 0.5) {
-        let then = vec4<f32>(i.morph1.y, i.palette.y, 0.0, -1.0 - i.morph1.z);
-        prev = joint_matrix(u32(i.morph1.x) - 1u) * skin_matrix(s.joints, s.weights, then);
+        let then = vec4<f32>(i.morph1.y, i.palette.y, i.palette.z, -1.0 - i.morph1.z);
+        prev = joint_matrix(u32(i.morph1.x) - 1u) * pose_matrix(s.joints, s.weights, then, i.morph0.x, i.morph1.w);
       }
     } else if (section > 0.5) {
       if (dot(s.weights, vec4<f32>(1.0)) >= 1e-6) {

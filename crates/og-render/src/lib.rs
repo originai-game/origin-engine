@@ -392,7 +392,8 @@ pub mod impostors {
     };
 }
 pub use crowd::{
-    Crowd, CrowdImpostor, CrowdMember, CrowdPart, MAX_CROWD_LEVELS, drawn_level, member_level,
+    Crowd, CrowdFade, CrowdImpostor, CrowdMember, CrowdPart, MAX_CROWD_LEVELS, drawn_level,
+    member_level,
 };
 pub use ground::{
     DEFAULT_HEIGHT_BLEND, DEFAULT_TERRAIN_BUDGET, GroundMoisture, MAX_TERRAIN_LAYERS,

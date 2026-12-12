@@ -199,7 +199,7 @@ fn custom_skinned(vi: u32, v: CustomVertexIn, i: CustomSkinnedIn, s: CustomSkinI
     cv.normal = ps.normal;
     cv.tangent = ps.tangent;
   } else {
-    model = model * skin_matrix(s.joints, s.weights, i.palette);
+    model = model * pose_matrix(s.joints, s.weights, i.palette, i.morph0.x, -i.morph0.y);
     cv = custom_morph(cv, vi, i.palette, i.morph0);
   }
   var o = custom_place(cv, model);

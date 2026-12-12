@@ -71,7 +71,7 @@ fn vs_physical_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedIn
     mv.normal = ps.normal;
     mv.tangent = ps.tangent;
   } else {
-    model = model * skin_matrix(s.joints, s.weights, i.palette);
+    model = model * pose_matrix(s.joints, s.weights, i.palette, i.morph0.x, -i.morph0.y);
     mv = morph_vertex(v, vi, i);
   }
   var p = physical_vertex(model, mv);

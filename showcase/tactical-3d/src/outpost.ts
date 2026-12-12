@@ -341,6 +341,7 @@ export function startOutpost(world: World): void {
       must(world.insert(unit, og.CrowdAnimation, {
         skeleton: commandoAnim.skeleton,
         clip: squad.stanceClip,
+        fade: 0.14,
         offset: i * 0.17,
         loop: true,
         rate: 30,
@@ -495,7 +496,7 @@ export const OutpostDirector = defineSystem(
       if (i < CROWD_FROM) {
         must(og.anim.setParams(world, unit, { speed }));
       } else {
-        // GPU clips cut rather than blend. Keep the same stride through braking
+        // Keep the same stride through braking
         // and use separate start/stop thresholds so residual drift cannot chatter.
         const play = must(world.get(unit, og.CrowdAnimation));
         const running = speed > (play.clip === st.runClip ? 0.05 : 0.1);

@@ -26,7 +26,7 @@ const OCCLUDERS: u32 = 2u;
 const MAIN: u32 = 3u;
 
 // The floats of a member (crowd.rs `MemberGpu`) and of a skinned record.
-const MEMBER_FLOATS: u32 = 20u;
+const MEMBER_FLOATS: u32 = 24u;
 const RECORD_FLOATS: u32 = 28u;
 
 struct Params {
@@ -148,8 +148,10 @@ fn member_level(c: CrowdGpu, m: mat4x4<f32>) -> u32 {
 // crowd.rs `drawn_level`: a member playing a clip other than the
 // impostor's keeps the coarsest mesh in the card's place.
 fn drawn_level(c: CrowdGpu, k: u32, level: u32) -> u32 {
-  let clip = u32(member_f32(k * MEMBER_FLOATS + 12u));
-  if (c.layers.y > 0u && level == u32(c.lod.y) && clip != c.layers.z) { return level - 1u; }
+  let a = k * MEMBER_FLOATS;
+  let clip = u32(member_f32(a + 12u));
+  let fading = member_f32(a + 22u) > 0.0 || member_f32(a + 23u) > 0.0;
+  if (c.layers.y > 0u && level == u32(c.lod.y) && (clip != c.layers.z || fading)) { return level - 1u; }
   return level;
 }
 
@@ -181,9 +183,13 @@ fn visibility(@builtin(global_invocation_id) gid: vec3<u32>,
     let row = rows[r];
     let kind = row.info.x;
     let m = member_matrix(k);
-    let clip = clips[c.info.w + u32(member_f32(k * MEMBER_FLOATS + 12u))];
-    let center = (clip.lo.xyz + clip.hi.xyz) * 0.5;
-    let extent = max(clip.hi.xyz - clip.lo.xyz, vec3<f32>(0.0)) * 0.5;
+    let a = k * MEMBER_FLOATS;
+    let clip = clips[c.info.w + u32(member_f32(a + 12u))];
+    let source = clips[c.info.w + u32(member_f32(a + 20u))];
+    let lo = min(clip.lo.xyz, source.lo.xyz);
+    let hi = max(clip.hi.xyz, source.hi.xyz);
+    let center = (lo + hi) * 0.5;
+    let extent = max(hi - lo, vec3<f32>(0.0)) * 0.5;
     let on_layers = (row.info.z & c.layers.x) != 0u;
     var inside = kind != OCCLUDERS && on_layers && (kind != SHADOW || c.info.y != 0u);
     // The world box around the member's (skin.rs `moved_box`), as the CPU
@@ -313,15 +319,19 @@ fn scatter(@builtin(global_invocation_id) gid: vec3<u32>,
       let then = frame_slot(c, member_f32(a + 14u), member_f32(a + 15u));
       records[o + 12u] = bitcast<u32>(now.x);
       records[o + 13u] = bitcast<u32>(f32(clip.info.y));
-      records[o + 14u] = 0u;
+      let source = frame_slot(c, member_f32(a + 20u), member_f32(a + 21u));
+      records[o + 14u] = bitcast<u32>(source.x);
       records[o + 15u] = bitcast<u32>(-1.0 - now.y);
-      for (var j = 16u; j < 20u; j++) { records[o + j] = 0u; }
+      records[o + 16u] = bitcast<u32>(source.y);
+      records[o + 17u] = bitcast<u32>(-member_f32(a + 22u));
+      records[o + 18u] = 0u;
+      records[o + 19u] = 0u;
       var previous = 0.0;
       if (params.lod.w > 0.5) { previous = params.lod.w + f32(k); }
       records[o + 20u] = bitcast<u32>(previous);
       records[o + 21u] = bitcast<u32>(then.x);
       records[o + 22u] = bitcast<u32>(then.y);
-      records[o + 23u] = 0u;
+      records[o + 23u] = members[a + 23u];
       for (var j = 0u; j < 4u; j++) { records[o + 24u + j] = members[a + 16u + j]; }
     }
   }

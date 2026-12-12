@@ -57,7 +57,7 @@ fn vs_object_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInst
     o.object_normal = mv.normal / scale;
     return o;
   }
-  let model = instance * skin_matrix(s.joints, s.weights, i.palette);
+  let model = instance * pose_matrix(s.joints, s.weights, i.palette, i.morph0.x, -i.morph0.y);
   return object_vertex(model, scale, mv);
 }
 

@@ -184,14 +184,14 @@ fn vs_prepass_skinned(@builtin(vertex_index) vi: u32, v: CustomVertexIn, i: Cust
       prev_w = now_w;
     }
   } else {
-    let model = instance_matrix(i.m0, i.m1, i.m2, i.m3) * skin_matrix(s.joints, s.weights, i.palette);
+    let model = instance_matrix(i.m0, i.m1, i.m2, i.m3) * pose_matrix(s.joints, s.weights, i.palette, i.morph0.x, -i.morph0.y);
     let now_pos = morphed(v.position, v.normal, vi, i.palette, i.morph0.x, i.morph0.y).position;
     var prev_model = model;
     var prev_pos = now_pos;
     if (i.palette.w < -0.5) {
       if (i.morph1.x > 0.5) {
-        let then = vec4<f32>(i.morph1.y, i.palette.y, 0.0, -1.0 - i.morph1.z);
-        prev_model = joint_matrix(u32(i.morph1.x) - 1u) * skin_matrix(s.joints, s.weights, then);
+        let then = vec4<f32>(i.morph1.y, i.palette.y, i.palette.z, -1.0 - i.morph1.z);
+        prev_model = joint_matrix(u32(i.morph1.x) - 1u) * pose_matrix(s.joints, s.weights, then, i.morph0.x, i.morph1.w);
       }
     } else if (section > 0.5) {
       if (dot(s.weights, vec4<f32>(1.0)) >= 1e-6) {

@@ -396,6 +396,7 @@ pub(crate) struct CrowdPlay {
     pub speed: f32,
     pub looping: bool,
     pub rate: f32,
+    fade: f32,
     tick_start: f64,
 }
 
@@ -404,6 +405,43 @@ pub(crate) struct DrawnBaked {
     frame: f32,
     transform: Mat4,
     clock: CrowdClock,
+    transition: Option<Transition>,
+    skin: (u64, u32),
+}
+
+#[derive(Clone, Copy)]
+struct Transition {
+    clip: u32,
+    frame: f32,
+    start: f64,
+    weight: f32,
+}
+
+impl Transition {
+    fn sample(
+        previous: &DrawnBaked,
+        play: &CrowdPlay,
+        clip: u32,
+        seconds: f64,
+    ) -> Option<(Self, f32)> {
+        if play.fade <= 0.0 || play.tick_start < previous.clock.start {
+            return None;
+        }
+        let mut from = if previous.clip != clip {
+            Transition {
+                clip: previous.clip,
+                frame: previous.frame,
+                start: play.tick_start,
+                weight: 0.0,
+            }
+        } else {
+            previous.transition?
+        };
+        let before = from.weight;
+        let t = ((seconds - from.start) / f64::from(play.fade)).clamp(0.0, 1.0) as f32;
+        from.weight = 1.0 - t * t * (3.0 - 2.0 * t);
+        (before > 0.0 || from.weight > 0.0).then_some((from, before))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -455,6 +493,7 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
     };
     let slot = |key| Slot::of(layout, key);
     let (skeleton, skin, clip) = (slot("skeleton"), slot("skin"), slot("clip"));
+    let fade = slot("fade");
     let (offset, speed, looping, rate) =
         (slot("offset"), slot("speed"), slot("loop"), slot("rate"));
     let time = world.time();
@@ -473,6 +512,7 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
                     speed: num(&speed, 1.0) as f32,
                     looping: v.flag(&looping).unwrap_or(true),
                     rate: num(&rate, 30.0) as f32,
+                    fade: num(&fade, 0.0) as f32,
                     tick_start,
                 },
             )
@@ -619,7 +659,9 @@ pub(crate) fn crowd_model(
     // The clip's time, then its frame (in f64: a world hours old keeps
     // its sub-frame precision).
     let length = f64::from(length);
-    let previous = fx.drawn_baked.get(&entity);
+    let skin_key = (crowd.skeleton, crowd.skin);
+    let previous = fx.drawn_baked.get(&entity).filter(|p| p.skin == skin_key);
+    let transition = previous.and_then(|p| Transition::sample(p, crowd, clip, seconds));
     let clock = CrowdClock::advance(
         previous.filter(|p| p.clip == clip).map(|p| p.clock),
         crowd,
@@ -648,6 +690,8 @@ pub(crate) fn crowd_model(
             frame,
             transform: world_matrix,
             clock,
+            transition: transition.map(|(from, _)| from),
+            skin: skin_key,
         },
     );
     let pose = og_render::BakedPose {
@@ -671,6 +715,14 @@ pub(crate) fn crowd_model(
     if has_skinned {
         let mut member = og_render::CrowdMember::new(world_matrix, clip, frame);
         member.pose = pose;
+        if let Some((from, before)) = transition {
+            member.fade = Some(og_render::CrowdFade {
+                clip: from.clip,
+                frame: from.frame,
+                weight: from.weight,
+                previous_weight: before,
+            });
+        }
         member.fx = look.fx;
         member.receive_shadows = look.receive;
         let mirrored = og_render::mirrors(&world_matrix);
@@ -756,7 +808,42 @@ pub(crate) fn crowd_model(
 
 #[cfg(test)]
 mod tests {
-    use super::{CrowdClock, CrowdPlay};
+    use super::{CrowdClock, CrowdPlay, DrawnBaked, Mat4, Transition};
+
+    #[test]
+    fn crowd_fade_keeps_the_outgoing_pose_through_the_last_motion_vector() {
+        let play = CrowdPlay {
+            skeleton: 1,
+            skin: 0,
+            clip: 2,
+            offset: 0.0,
+            speed: 1.0,
+            looping: true,
+            rate: 30.0,
+            fade: 0.25,
+            tick_start: 12.0,
+        };
+        let mut drawn = DrawnBaked {
+            clip: 1,
+            frame: 3.75,
+            transform: Mat4::IDENTITY,
+            clock: CrowdClock::advance(None, &play, 1.0),
+            transition: None,
+            skin: (1, 0),
+        };
+        let (start, _) = Transition::sample(&drawn, &play, 2, 12.0).unwrap();
+        assert_eq!(start.weight, 1.0);
+        drawn.clip = 2;
+        drawn.frame = 8.0;
+        drawn.transition = Some(start);
+        let (mid, last) = Transition::sample(&drawn, &play, 2, 12.125).unwrap();
+        assert_eq!((mid.clip, mid.frame, mid.weight, last), (1, 3.75, 0.5, 1.0));
+        drawn.transition = Some(mid);
+        let (end, last) = Transition::sample(&drawn, &play, 2, 12.25).unwrap();
+        assert_eq!((end.weight, last), (0.0, 0.5));
+        drawn.transition = Some(end);
+        assert!(Transition::sample(&drawn, &play, 2, 12.3).is_none());
+    }
 
     #[test]
     fn crowd_speed_changes_only_advance_the_current_step() {
@@ -768,6 +855,7 @@ mod tests {
             speed: 1.0,
             looping: true,
             rate: 30.0,
+            fade: 0.0,
             tick_start: 3600.0,
         };
         let first = CrowdClock::advance(None, &play, 1.0);
