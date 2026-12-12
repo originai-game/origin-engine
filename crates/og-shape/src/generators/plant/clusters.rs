@@ -485,7 +485,7 @@ fn emit(
     };
     let most = cs.iter().map(Cluster::piece_count).max().unwrap_or(1) as f64;
     for c in cs {
-        let (t, tile) = templates
+        let tile = templates
             .iter()
             .zip(tiles)
             .min_by(|(a, _), (b, _)| {
@@ -496,26 +496,27 @@ fn emit(
                 };
                 d(&cs[**a]).total_cmp(&d(&cs[**b]))
             })
-            .map(|(t, tile)| (&cs[*t], tile))
+            .map(|(_, tile)| tile)
             .expect("a template");
-        let [w, h] = c.size();
-        let area = w * h;
-        let aspect = t.aspect();
-        let (cw, ch) = ((area * aspect).sqrt(), (area / aspect).sqrt());
+        // Fit both planes to this cluster, not the template's proportions:
+        // a limb pointing out of the crown can run mostly along the depth axis.
+        let [cw, ch] = c.size();
         let mid = c.centre
             + c.x * (0.5 * (c.rect[0] + c.rect[1]))
             + c.y * (0.5 * (c.rect[2] + c.rect[3]))
             + c.n * (0.5 * (c.depth[0] + c.depth[1]));
         let (hx, hy) = (c.x * (0.5 * cw), c.y * (0.5 * ch));
-        let cd = (c.depth[1] - c.depth[0]).clamp(0.45 * ch, ch);
+        let cd = (c.depth[1] - c.depth[0]).max(0.45 * ch);
         let hn = c.n * (0.5 * cd);
         let leaf: &Leaf = &sk.leaves[c.leaves[0]];
         let wind = wind_of(leaf.sway, c.centre, 0.6);
         let dome = env.map(|e| e.outward(c.centre));
         let normal = dome.map_or(c.n, |o| c.n.lerp(o, DOME).normalize_or(c.n));
-        let cross_normal = dome.map_or(c.y, |o| {
-            let side = if c.y.dot(o) < 0.0 { -c.y } else { c.y };
-            side.lerp(o, 0.7).normalize_or(o)
+        // The second quad winds around x × n = -y. Bend its normal on
+        // that same side, as for full leaves, before two-sided shading.
+        let cross_normal = dome.map_or(-c.y, |o| {
+            let d = if c.y.dot(o) > 0.0 { -o } else { o };
+            (-c.y).lerp(d, 0.7).normalize_or(-c.y)
         });
         let tint: [f32; 3] =
             std::array::from_fn(|k| (c.color[k] / tile.gain[k]).clamp(0.0, 1.0) as f32);
@@ -544,10 +545,10 @@ fn emit(
         );
         push_quad(
             [
-                (mid - hx + hn, [u1, v0]),
-                (mid - hx - hn, [u1, v1]),
-                (mid + hx - hn, [u0, v1]),
-                (mid + hx + hn, [u0, v0]),
+                (mid - hx + hn, [u0, v0]),
+                (mid - hx - hn, [u0, v1]),
+                (mid + hx - hn, [u1, v1]),
+                (mid + hx + hn, [u1, v0]),
             ],
             cross_normal,
         );

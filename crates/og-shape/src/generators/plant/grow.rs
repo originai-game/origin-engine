@@ -188,16 +188,13 @@ fn spread(
 fn spread_whorls(
     sections: &[Section],
     count: u32,
+    per_whorl: usize,
     (start, end): (f64, f64),
     rng: &mut Rng,
 ) -> Vec<(f64, Section, f64)> {
     let count = count as usize;
-    if count < 8 {
-        return spread(sections, count as u32, (start, end), 0, rng);
-    }
     let start = start.clamp(0.0, 1.0);
     let end = end.clamp(start, 1.0);
-    let per_whorl = if count < 16 { 4 } else { 5 };
     let tiers = count.div_ceil(per_whorl).max(1);
     let tier_step = (end - start) / tiers as f64;
     let offset = rng.next_f64() * double::TAU;
@@ -593,8 +590,10 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
             } else {
                 l.children
             };
-            let places = if p.growth == Growth::Evergreen && bud.level == 0 {
-                spread_whorls(&sections, child_count, (c.start, 1.0), &mut rng)
+            let whorled = p.growth == Growth::Evergreen && bud.level == 0 && child_count >= 8;
+            let per_whorl = if child_count < 16 { 4 } else { 5 };
+            let places = if whorled {
+                spread_whorls(&sections, child_count, per_whorl, (c.start, 1.0), &mut rng)
             } else {
                 spread(&sections, child_count, (c.start, 1.0), 0, &mut rng)
             };
@@ -617,7 +616,15 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                     (Some(env), Some(space)) => {
                         let mut best = (f64::NEG_INFINITY, leaving(s.q, round, c.angle));
                         for k in 0..TRIES {
-                            let r = round + double::TAU * f64::from(k) / f64::from(TRIES);
+                            // Searching the whole circle lets siblings in a five-limb
+                            // whorl trade or share slots. Search either side of the
+                            // jittered turn within its sector (±0.2 of a slot).
+                            let turn = if whorled {
+                                (f64::from(k) / f64::from(TRIES - 1) - 0.5) * 0.4 / per_whorl as f64
+                            } else {
+                                f64::from(k) / f64::from(TRIES)
+                            };
+                            let r = round + double::TAU * turn;
                             let q = leaving(s.q, r, c.angle);
                             let to = s.origin + q * DVec3::Y * length;
                             let score = space.score(env, s.origin, to, competition);
