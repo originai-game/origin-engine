@@ -102,6 +102,7 @@ export function startExplorer(world: World): void {
     rotateSpeed: 1,
     smoothTime: 0.08,
     collide: true,
+    hideWithin: 0.8,
     radius: 0.3,
     recoverTime: 0.25,
     collisionMask: 1,

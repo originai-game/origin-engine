@@ -56,7 +56,7 @@ function stand(world: World, place: string): { position: Vector3; heading: numbe
   const surface = (SURFACES as readonly string[]).indexOf(place);
   if (surface >= 0) {
     const position = surfaceStand(world, surface);
-    return position === null ? null : { position, heading: 0 };
+    return position === null ? null : { position, heading: Math.PI };
   }
   if (place === "barrow") {
     const BARROW = barrowAt(world);
@@ -107,6 +107,7 @@ function setHeading(world: World, heading: number): void {
   if (explorer === null) return;
   world.set(explorer, Explorer, { heading });
   world.set(explorer, og.Transform, { quaternion: og.transform.fromHeading(heading) });
+  world.set(explorer, og.OrbitCamera, { azimuth: heading + Math.PI });
 }
 
 /** `stand:<place>` puts the explorer at one of the island's stands; `face:<entity>` turns it to a named thing. */
@@ -117,6 +118,7 @@ export const standCommands = {
     og.assert.always(at !== null, "a stand the game names", { place: args[0] ?? "" });
     if (at === null || explorer === null) return;
     world.set(explorer, og.Transform, { position: at.position });
+    world.set(explorer, og.OrbitCamera, { primed: false });
     if (world.get(explorer, og.Velocity).ok) world.set(explorer, og.Velocity, { linear: { x: 0, y: 0, z: 0 } });
     setHeading(world, at.heading);
   },

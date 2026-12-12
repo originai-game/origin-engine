@@ -144,6 +144,8 @@ export function startLodge(world: World, map: HeightmapResult): void {
   if (study === null) throw new Error("the lodge has no study door with the hall's floor before it");
   l.door = study.door;
   world.set(study.door, og.Interactable, { holdTicks: DOOR_HOLD });
+  const hallLight = must(world.spawn({ name: "lodge/hall-light", position: { ...study.stand, y: study.stand.y + 2.4 } }));
+  must(world.insert(hallLight, og.PointLight, { color: { r: 1, g: 0.8, b: 0.6 }, intensity: 8, distance: 5 }));
 
   // The explorer's stand in the yard before the front door, and the yard's things about it: right, behind and left of it seen from there.
   const out = front.out;
