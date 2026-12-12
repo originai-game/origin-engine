@@ -131,7 +131,7 @@ impl Default for Wind {
 pub const WIND_WAVELENGTH: f32 = 10.0;
 
 /// The wind's second octave: its wavenumber and time phase over the
-/// first's (foliage_sway.wgsl `foliage_offset`).
+/// first's (wind_common.wgsl `wind_gust_share`).
 const WIND_OCTAVE: f64 = 2.3;
 
 /// The wind's two time phases at `time_s` seconds (radians, reduced in f64):

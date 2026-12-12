@@ -8,8 +8,7 @@
 //     the stem's natural frequency, stiffer stems bending less and swinging
 //     faster. A grass blade is this level alone.
 //   - the branch (`sway_branch`): about its pivot, by its own stiffness,
-//     swinging at its natural frequency and lifted by the gust wave
-//     travelling downwind.
+//     swinging at its natural frequency about the downwind load.
 //   - the leaf: about its anchor, fluttering fast.
 // Anchor-coherent branch/leaf motion adapted from SeedThree's wind.js,
 // Copyright (c) 2026 SkyeShark, MIT (third_party/vegetation/SeedThree.LICENSE).
@@ -60,12 +59,13 @@ fn sway_stem(lean: vec2f, seed: f32, stiffness: f32, time: f32) -> vec2f {
 
 // The branch level: the angle (radians) a branch of `stiffness` swings by
 // about its pivot under a lean of `strength`, at the clock `time`: its
-// natural swing (phase `phase`) mixed with the gust wave `travel` (-1..1)
-// rolling downwind over it. A rigid branch (1) does not swing.
-fn sway_branch(strength: f32, stiffness: f32, phase: f32, travel: f32, time: f32) -> f32 {
+// natural swing (phase `phase`) about the load. The field already carries
+// the passing gust. Evaluating speed * time again here would snap every
+// branch to a different wave when the wind changes speed.
+fn sway_branch(strength: f32, stiffness: f32, phase: f32, time: f32) -> f32 {
   let k = clamp(stiffness, 0.0, 1.0);
   let natural = sin(time * wind_periodic(mix(1.8, 4.2, k)) + phase);
-  return atan(strength * (1.0 - k)) * (0.55 * natural + 0.45 * travel);
+  return atan(strength * (1.0 - k)) * (0.55 * natural + 0.45);
 }
 
 // The leaf level: the angle a leaf of `flutter` (0 still, 1 free) turns
@@ -136,19 +136,13 @@ fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageW
   let tip_m = vec3f(dot(cross(b, c), tip_w), dot(cross(c, a), tip_w), dot(cross(a, b), tip_w)) / det;
   let tip_h = vec3f(tip_m.x, 0.0, tip_m.z);
   let bend = select(0.0, length(tip), dot(tip_h, tip_h) > 1e-12);
-  // The branches and leaves: the gust wave over the branch's place.
-  let branch_world = (model * vec4f(f0.xyz, 1.0)).xyz;
-  // Project on the travelling wave, not the instantaneous local bend.
-  // Otherwise turbulence rotates the wave about the world origin.
-  let wave = wind.origin.w * dot(branch_world.xz + wind.origin.xz, wind.field.dir.xy);
-  let travel = (sin(wave - wind.gust_top.z) + 0.5 * sin(2.3 * wave + 1.7 - wind.gust_top.w)) / 1.5;
   // Vertically stacked pivots share the passing gust, not their natural
   // oscillation. Turning the wind must not reset the branch or leaf phase.
   let branch_phase = 2.0 * PI * (seed + sway_seed(f0.xyz));
   let leaf_phase = dot(f1.xyz, vec3f(1.7, 2.3, 1.1)) + branch_phase;
   let leaf_axis = normalize(direction + vec3f(0.0, 0.6, 0.0));
   let leaf = foliage_turn(leaf_axis, sway_leaf(lean, f1.w, leaf_phase, time));
-  let branch = foliage_turn(axis, sway_branch(lean, f0.w, branch_phase, travel, time));
+  let branch = foliage_turn(axis, sway_branch(lean, f0.w, branch_phase, time));
   var moved = f1.xyz + leaf * (p - f1.xyz);
   moved = f0.xyz + branch * (moved - f0.xyz);
   var turn = branch * leaf;
