@@ -321,9 +321,9 @@ export function startOutpost(world: World): void {
   const commandoModel = must(og.load.gltf(world, "base/models/commando"));
   const commandoAnim = must(og.load.animation(world, "base/models/commando"));
   const clipOf = (name: string) => {
-    const c = commandoAnim.clips.find((c) => c.name === name);
-    if (!c) throw new Error(`the commando has no ${name} clip`);
-    return c.clip;
+    const clip = og.anim.clip(commandoAnim, name);
+    if (!clip) throw new Error(`the commando has no ${name} clip`);
+    return clip;
   };
   const commandoGraph = must(og.load.animgraph(world, "base/anim/commando"));
   const squad = must(world.resource(OutpostState));
@@ -340,7 +340,7 @@ export function startOutpost(world: World): void {
       // Drawn on the GPU as a crowd: og.CrowdAnimation poses a model that has no og.Skeleton.
       must(world.insert(unit, og.CrowdAnimation, {
         skeleton: commandoAnim.skeleton,
-        clip: squad.runClip,
+        clip: squad.stanceClip,
         offset: i * 0.17,
         speed: RUN_CLIP_SPEED,
         loop: true,
@@ -484,37 +484,30 @@ export const OutpostDirector = defineSystem(
       st.orderTicks = 84;
     }
 
-    // Track crowd movement & 3D fluid particle count for deterministic playtest facts.
+    // Both animation paths use actual ground speed, including braking and avoidance.
     let moved = 0;
     for (let i = 0; i < SQUAD_COUNT; i++) {
-      const tr = world.get(named(world, `commando-${i}`), og.Transform);
-      if (tr.ok) {
-        const start = perimeter(i, 0.72);
-        moved += Math.hypot(tr.value.position.x - start.x, tr.value.position.z - start.z);
+      const unit = named(world, `commando-${i}`);
+      const at = must(world.get(unit, og.Transform)).position;
+      const start = perimeter(i, 0.72);
+      moved += Math.hypot(at.x - start.x, at.z - start.z);
+      const v = must(world.get(unit, og.NavAgent)).velocity;
+      const speed = Math.hypot(v.x, v.z);
+      if (i < CROWD_FROM) {
+        must(og.anim.setParams(world, unit, { speed }));
+      } else {
+        // GPU crowd clips cut rather than blend. Ignore residual motion at rest.
+        const clip = speed > 0.1 ? st.runClip : st.stanceClip;
+        if (must(world.get(unit, og.CrowdAnimation)).clip !== clip) must(world.set(unit, og.CrowdAnimation, { clip }));
       }
     }
     st.squadMoved = moved;
-
-    // The graph blends stance, walk and run by each member's ground speed.
-    for (let i = 0; i < CROWD_FROM; i++) {
-      const unit = named(world, `commando-${i}`);
-      const v = must(world.get(unit, og.NavAgent)).velocity;
-      must(og.anim.setParams(world, unit, { speed: Math.hypot(v.x, v.z) }));
-    }
-    // A crowd member runs until it reaches its place, then stands guard.
-    for (let i = CROWD_FROM; i < SQUAD_COUNT; i++) {
-      const unit = named(world, `commando-${i}`);
-      const at = must(world.get(unit, og.Transform)).position;
-      const to = must(world.get(unit, og.NavAgent)).target;
-      const clip = Math.hypot(to.x - at.x, to.z - at.z) > 0.6 ? st.runClip : st.stanceClip;
-      if (must(world.get(unit, og.CrowdAnimation)).clip !== clip) must(world.set(unit, og.CrowdAnimation, { clip }));
-    }
     if (moved > 1.5) og.assert.reachable("crowd squad navigates outpost");
 
-    const fl = world.get(named(world, "coolant-fluid"), og.Fluid3D);
-    if (fl.ok) {
-      st.fluidCount = fl.value.count;
-      if (time.tick > 15 && fl.value.count > 0) og.assert.reachable("3D coolant fluid active");
+    // A particle readback copies the full tank. Sample twice a second.
+    if (time.tick > 0 && time.tick % 30 === 0) {
+      st.fluidCount = must(og.physics.fluid3dParticles(world, named(world, "coolant-fluid"))).length;
+      if (st.fluidCount > 0) og.assert.reachable("3D coolant fluid active");
     }
     const orig = world.resource(og.WorldOrigin);
     if (orig.ok) st.originShifts = orig.value.shifts;
@@ -535,8 +528,16 @@ export const outpostCommands = {
 
 export function outpostFacts(world: World) {
   const st = must(world.resource(OutpostState));
+  const brain = must(world.resource(og.CameraBrain));
+  const live = world.nameOf(brain.live);
+  let crowdRunning = 0;
+  for (let i = CROWD_FROM; i < SQUAD_COUNT; i++) {
+    if (must(world.get(named(world, `commando-${i}`), og.CrowdAnimation)).clip === st.runClip) crowdRunning++;
+  }
   return {
-    cameraMode: st.cameraMode,
+    cameraMode: live === "fps-vcam" ? "fps" : live === "pan-vcam" ? "pan" : "",
+    cameraBlend: brain.blend,
+    crowdRunning,
     pointUnit: st.pointUnit,
     formation: st.formation,
     rallyCount: st.rallyCount,
