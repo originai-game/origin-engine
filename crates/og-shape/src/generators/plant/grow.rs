@@ -614,17 +614,17 @@ fn run(p: &Plant, topo: &Topology, env: Option<&Envelope>) -> Skeleton {
                 // already there.
                 let q = match (env, &mut space) {
                     (Some(env), Some(space)) => {
+                        // Centre the search on the seeded turn. Siblings share
+                        // height as well as azimuth, except in a whorl where
+                        // each must stay within ±0.2 of its slot.
+                        let mut span = competition / f64::from(child_count).sqrt();
+                        if whorled {
+                            span = span.min(0.4 / per_whorl as f64);
+                        }
                         let mut best = (f64::NEG_INFINITY, leaving(s.q, round, c.angle));
                         for k in 0..TRIES {
-                            // Searching the whole circle lets siblings in a five-limb
-                            // whorl trade or share slots. Search either side of the
-                            // jittered turn within its sector (±0.2 of a slot).
-                            let turn = if whorled {
-                                (f64::from(k) / f64::from(TRIES - 1) - 0.5) * 0.4 / per_whorl as f64
-                            } else {
-                                f64::from(k) / f64::from(TRIES)
-                            };
-                            let r = round + double::TAU * turn;
+                            let offset = f64::from(k) / f64::from(TRIES - 1) - 0.5;
+                            let r = round + double::TAU * offset * span;
                             let q = leaving(s.q, r, c.angle);
                             let to = s.origin + q * DVec3::Y * length;
                             let score = space.score(env, s.origin, to, competition);

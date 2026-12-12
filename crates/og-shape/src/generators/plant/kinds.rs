@@ -160,7 +160,7 @@ impl Kind {
                     angle: 58.0,
                     facing: 0.65,
                     size_variance: 0.38,
-                    ..leaves(32, 0.29, 0.68, [0.055, 0.125, 0.028], [0.1, 0.19, 0.04])
+                    ..leaves(32, 0.18, 0.68, [0.055, 0.125, 0.028], [0.1, 0.19, 0.04])
                 });
                 p.crown.density = 0.85;
                 p.crown.competition = 0.35;

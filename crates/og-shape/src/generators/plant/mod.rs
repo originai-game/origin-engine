@@ -198,6 +198,25 @@ fn wind_of(sway: Sway, anchor: DVec3, flutter: f32) -> [f32; 8] {
 mod tests {
     use super::*;
 
+    #[test]
+    fn slight_competition_preserves_seeded_branch_directions() {
+        for kind in [Kind::Oak, Kind::Pine] {
+            let (mut p, _) = kind.plant();
+            p.levels = 1;
+            p.level[0].children = 9;
+            p.level[1].sections = 1;
+            p.leaves = None;
+            p.crown.competition = 0.0;
+            let free = plant(&p, 1.0).unwrap().full.wood.positions;
+            p.crown.competition = 1e-6;
+            let competing = plant(&p, 1.0).unwrap().full.wood.positions;
+            assert_eq!(free.len(), competing.len());
+            for (a, b) in free.into_iter().zip(competing) {
+                assert!(glam::Vec3::from(a).distance(b.into()) < 0.001);
+            }
+        }
+    }
+
     /// Ways this could fail: a seed grows another plant on another run (a
     /// map's order, libm), two seeds grow the same one, or the colours'
     /// and flowers' draws move the wood.
