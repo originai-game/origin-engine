@@ -5,6 +5,7 @@ import {
   TouchPrimitive,
   View,
   useRead,
+  useViewport,
   type UiChild,
 } from "@origingame/engine/ui";
 import { PAUSE_ACTION } from "../layout/screen-stack";
@@ -98,6 +99,58 @@ export function VirtualJoystick(props: VirtualJoystickProps): UiChild {
         </View>
       </Show>
     </TouchPrimitive.Root>
+  );
+}
+
+function useCompactTouch() {
+  const viewport = useViewport();
+  return () => viewport().width < 600 || viewport().height < 480;
+}
+
+export interface TouchLayoutProps {
+  /** Floating movement stick, e.g. `rig.move`, or a steering axis. */
+  move?: string;
+  /** Camera drag action, e.g. `rig.look`. Receives pixel deltas, not stick deflection. */
+  look?: string;
+  /** Action rows at the bottom end, last row nearest the edge. */
+  children?: UiChild;
+  /** Keyboard/gamepad content instead of the touch zones. */
+  fallback?: UiChild;
+}
+
+/**
+ * Inside SafeFrame, put touch controls below pause and other interactive HUD elements.
+ * `<TouchLayout move="rig.move" look="rig.look"><TouchButton action="jump" label={t("jump")} /></TouchLayout>`
+ * Only the stick, buttons and optional right-half look surface capture fingers.
+ */
+export function TouchLayout(props: TouchLayoutProps): UiChild {
+  const touch = useRead((world) => og.input.device(world) === "touch");
+  const small = useCompactTouch();
+  return (
+    <Show when={touch()} fallback={props.fallback}>
+      <Show when={props.look}>
+        <TouchPrimitive.Root id="touch-look" kind="look" action={props.look!} label={props.look}
+          class="absolute right-0 inset-y-0 w-1/2 pointer-events-auto" />
+      </Show>
+      <Show when={props.move}>
+        <VirtualJoystick id="touch-move" action={props.move!} floating size={small() ? "sm" : "md"}
+          class={small() ? "absolute start-4 bottom-4" : "absolute start-8 bottom-8"} />
+      </Show>
+      <View class={`absolute flex-col items-end gap-y-2 pointer-events-none ${small() ? "end-3 bottom-4" : "end-8 bottom-8"}`}>
+        {props.children}
+      </View>
+    </Show>
+  );
+}
+
+/** A held action for TouchLayout. Put siblings in a `flex-row gap-x-2` for a thumb row. */
+export function TouchButton(props: Pick<VirtualJoystickProps, "action" | "label" | "children" | "class" | "aim">): UiChild {
+  const small = useCompactTouch();
+  return (
+    <VirtualJoystick id={`touch-${props.action}`} kind="button" action={props.action} label={props.label} aim={props.aim}
+      class={`${small() ? "size-14" : "size-20"} ${props.class ?? ""}`}>
+      {props.children ?? <Text class="text-xs font-bold text-fg-strong text-center text-shadow-md">{props.label ?? props.action}</Text>}
+    </VirtualJoystick>
   );
 }
 

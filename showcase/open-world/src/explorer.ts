@@ -130,7 +130,7 @@ export const ExplorerTraversal = defineSystem(
   (q, time, world) => {
     const dt = time.scaledDt;
     const lock = world.resource(og.PointerLock);
-    if (lock.ok && !lock.value.wanted && og.input.device(world) !== "touch") lock.value.wanted = true;
+    if (lock.ok) lock.value.wanted = og.input.device(world) !== "touch";
 
     for (const arch of q.archetypes()) {
       for (let i = 0; i < arch.count; i++) {

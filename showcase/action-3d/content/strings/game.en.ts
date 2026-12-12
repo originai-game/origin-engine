@@ -63,5 +63,8 @@ export default file.strings({
     "arena.hint.heavy": "Heavy",
     "arena.hint.dodge": "Dodge",
     "arena.hint.parry": "Parry",
+    "arena.hint.skip": "Skip",
+    "arena.hint.kindle": "Kindle",
+    "arena.hint.lock": "Lock",
   },
 });

@@ -5,7 +5,7 @@
 // og.ui.scope stores in the tick each value is true.
 import { defineSystem, og, type World } from "@origingame/engine";
 import { Show, Text, View, formatDuration, formatNumber, t, useStore } from "@origingame/engine/ui";
-import { Readout, TouchPause } from "@origingame/engine/ui/controls";
+import { Readout, SafeFrame, TouchButton, TouchLayout, TouchPause } from "@origingame/engine/ui/controls";
 import { Hud as Speed } from "../assets/ui/hud.tsx";
 import { Drive } from "./car.ts";
 import { must, named } from "./must.ts";
@@ -25,6 +25,7 @@ const stores = (world: World) => {
     deltaShown: scope.writable("deltaShown", false),
     call: scope.writable("call", ""),
     gear: scope.writable("gear", ""),
+    manual: scope.writable("manual", false),
     revs: scope.writable("revs", 0),
   };
 };
@@ -35,11 +36,12 @@ export const HudFeed = defineSystem("HudFeed", { reads: [Drive, Race], access: {
   s.kmh.set(Math.round(must(world.resource(Drive)).kmh));
   const race = must(world.resource(Race));
   s.racing.set(race.phase >= Phase.Countdown);
-  if (race.phase < Phase.Countdown) return;
   const player = named(world, "car");
   const car = must(world.get(player, og.Vehicle));
+  s.manual.set(car.model === "drivetrain" && !car.automatic);
   s.gear.set(car.model === "drivetrain" ? (car.gear < 0 ? "R" : car.gear === 0 ? "N" : String(car.gear)) : "");
   s.revs.set(car.maxRpm > 0 ? car.rpm / car.maxRpm : 0);
+  if (race.phase < Phase.Countdown) return;
   s.lap.set(must(world.get(player, Racer)).lap);
   s.laps.set(race.laps);
   s.clock.set(race.phase === Phase.Finished ? race.total : race.clock - race.lapStart);
@@ -82,16 +84,34 @@ export function Hud(props: { world: World }) {
   const kmh = useStore(s.kmh);
   const racing = useStore(s.racing);
   const gear = useStore(s.gear);
+  const manual = useStore(s.manual);
   const revs = useStore(s.revs);
   return (
-    <View class="absolute inset-0 pointer-events-none">
-      <TouchPause class="absolute top-hud-4 end-hud-4" label={t("shell.paused")} />
-      {Speed({
+    <SafeFrame>
+      <TouchLayout move="steer" fallback={Speed({
         get kmh() { return kmh(); },
         get gear() { return racing() ? gear() : ""; },
         get revs() { return revs(); },
         get gearLabel() { return t("hud.gear"); },
-      })}
+      })}>
+        <View class="flex-row items-center gap-x-2">
+          <Readout value={`${kmh()} km/h`} note={gear() ? `${t("hud.gear")} ${gear()} · ${Math.round(revs() * 100)}%` : undefined} />
+          <Show when={racing()}><TouchButton action="reset" label={t("controls.reset")} /></Show>
+          <TouchButton action="lights" label={t("controls.beam")} />
+        </View>
+        <Show when={manual()}>
+          <View class="flex-row gap-x-2">
+            <TouchButton action="shiftDown" label={`${t("hud.gear")} −`} />
+            <TouchButton action="shiftUp" label={`${t("hud.gear")} +`} />
+          </View>
+        </Show>
+        <View class="flex-row gap-x-2">
+          <TouchButton action="handbrake" label={t("controls.drift")} />
+          <TouchButton action="brake" label={t("controls.brake")} />
+          <TouchButton action="throttle" label={t("controls.gas")} />
+        </View>
+      </TouchLayout>
+      <TouchPause class="absolute top-hud-4 end-hud-4" label={t("shell.paused")} />
       <Show when={racing()}>
         <RacePanel world={props.world} />
       </Show>
@@ -104,6 +124,6 @@ export function Hud(props: { world: World }) {
           <Text class="text-sm font-bold tracking-wide uppercase text-fg-strong">{t("menu.freeDrive")}</Text>
         </View>
       </Show>
-    </View>
+    </SafeFrame>
   );
 }

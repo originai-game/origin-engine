@@ -63,5 +63,8 @@ export default file.strings({
     "arena.hint.heavy": "重击",
     "arena.hint.dodge": "翻滚",
     "arena.hint.parry": "弹反",
+    "arena.hint.skip": "跳过",
+    "arena.hint.kindle": "引燃",
+    "arena.hint.lock": "锁定",
   },
 });

@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
 import { Image, Show, Text, View, t, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
-import { Compass, HudRail, KeyHints, Minimap, Progress, Prompt, QuestTracker, Readout, SafeFrame, TouchPause, type MapMarker } from "@origingame/engine/ui/controls";
+import { Compass, HudRail, KeyHints, Minimap, Progress, Prompt, QuestTracker, Readout, SafeFrame, TouchButton, TouchLayout, TouchPause, type MapMarker } from "@origingame/engine/ui/controls";
 import { ISLAND_SIZE } from "../lib/grotto.ts";
 import { EXPLORER_TUNING, Explorer } from "./explorer.ts";
 import { Chart } from "./chart.ts";
@@ -36,6 +36,8 @@ function focusPrompt(world: World): { label: string; hold: number } | null {
  */
 export function ExploreHud() {
   const viewport = useViewport();
+  const touch = useRead((world) => og.input.device(world) === "touch");
+  const narrow = () => viewport().width < 600;
   const explorer = useRecord("explorer", Explorer);
   const transform = useRecord("explorer", og.Transform);
   const expedition = useResource(Expedition);
@@ -93,7 +95,7 @@ export function ExploreHud() {
       {/* Unfold the full expedition log beside the chart. */}
       <Show when={chart()?.open || viewport().width >= 600}>
       <QuestTracker
-        class={chart()?.open ? "absolute top-12 start-6 w-[40%] z-10" : "absolute top-5 start-5 w-[28%]"}
+        class={chart()?.open ? "absolute top-4 start-4 w-[40%] z-10" : "absolute top-5 start-5 w-[28%]"}
         currentOnly={!chart()?.open}
         titleClass="font-title text-base text-amber-100"
         heading={chart()?.open ? t("world.objectives") : undefined}
@@ -115,10 +117,10 @@ export function ExploreHud() {
 
       {/* Centre: the island chart, drawn from above by its og.CameraView, while it is open: the island whole, the shrines and the explorer on it */}
       <Show when={chart()?.open}>
-        <View class="absolute inset-0 flex-col items-center justify-center gap-y-3 ps-[44%] bg-shade/80">
+        <View class={`absolute inset-0 flex-col items-center justify-center gap-y-3 bg-shade/80 ${narrow() ? "pt-[40%]" : "ps-[44%]"}`}>
           <Text role="heading" level={2} class="font-title text-xl tracking-[0.14em] uppercase text-amber-100">{t("world.title")}</Text>
           <Minimap
-            class="size-[64vh] max-w-[49vw] max-h-[49vw]"
+            class={touch() ? "size-[54vh] max-w-[48vw] max-h-[48vw]" : "size-[64vh] max-w-[49vw] max-h-[49vw]"}
             shape="square"
             label={t("world.hint.chart")}
             image={chart()?.texture ?? 0}
@@ -128,8 +130,16 @@ export function ExploreHud() {
             heading={headingRad()}
             markers={markers()}
           />
-          <KeyHints hints={[{ action: "chart", label: t("world.chart.close") }]} />
-          <KeyHints class="absolute start-6 bottom-5" hints={[{ action: "weather", label: t("world.hint.weather") }, { action: "time", label: t("world.hint.time") }]} />
+          <Show when={!touch()} fallback={
+            <View class="flex-row gap-x-2">
+              <TouchButton action="weather" label={t("world.hint.weather")} class="w-20" />
+              <TouchButton action="time" label={t("world.hint.time")} />
+              <TouchButton action="chart" label={t("world.chart.close")} class="w-28" />
+            </View>
+          }>
+            <KeyHints hints={[{ action: "chart", label: t("world.chart.close") }]} />
+            <KeyHints class="absolute start-6 bottom-5" hints={[{ action: "weather", label: t("world.hint.weather") }, { action: "time", label: t("world.hint.time") }]} />
+          </Show>
         </View>
       </Show>
 
@@ -141,7 +151,7 @@ export function ExploreHud() {
         </View>
       </Show>
       {/* Bottom-center: the prompt for what the explorer faces, its ring filling over a hold */}
-      <Show when={prompt() !== null}>
+      <Show when={!touch() && prompt() !== null}>
         <View class="absolute inset-x-0 bottom-24 flex-row justify-center">
           <Prompt
             action="use"
@@ -156,7 +166,7 @@ export function ExploreHud() {
       <View class="absolute top-5 end-5 flex-col items-center gap-y-2">
         <View class="relative items-center justify-center">
           <Minimap
-            class={viewport().height < 540 ? "size-24" : "size-36"}
+            class={viewport().height < 540 || narrow() ? "size-24" : "size-36"}
             image={chart()?.texture ?? 0}
             bounds={[-ISLAND_SIZE / 2, -ISLAND_SIZE / 2, ISLAND_SIZE / 2, ISLAND_SIZE / 2]}
             x={transform()?.position.x ?? 0}
@@ -182,7 +192,7 @@ export function ExploreHud() {
       </View>
 
       {/* Bottom-start: explorer portrait & stamina gauge */}
-      <HudRail edge="bottom" endMinWidth={480} end={() => (
+      <HudRail edge="bottom" class={touch() ? "bottom-40" : ""} endMinWidth={480} end={() => !touch() && (
         <KeyHints class="justify-end" variant="badge" hints={[
           { action: "sprint", label: t("world.hint.sprint") },
           { action: "jump", label: t("world.hint.jump") },
@@ -222,6 +232,21 @@ export function ExploreHud() {
       </View>
 
       </HudRail>
+      <TouchLayout move="move" look="look">
+        <View class="flex-row gap-x-2">
+          <TouchButton action="chart" label={t("world.hint.chart")} />
+          <TouchButton action="use" label={t(prompt()?.label ?? "world.hint.use")} class="w-28">
+            <Text class="text-xs text-fg-strong font-bold">{t(prompt()?.label ?? "world.hint.use")}</Text>
+            <Show when={(prompt()?.hold ?? 0) > 0}>
+              <Progress class="w-20 h-1" value={interactor()?.progress ?? 0} max={prompt()?.hold} />
+            </Show>
+          </TouchButton>
+        </View>
+        <View class="flex-row gap-x-2">
+          <TouchButton action="sprint" label={t("world.hint.sprint")} />
+          <TouchButton action="jump" label={t("world.hint.jump")} class="w-28" />
+        </View>
+      </TouchLayout>
       </Show>
       <TouchPause label={t("shell.pause")} class={`absolute top-5 ${chart()?.open ? "end-5" : viewport().width < 600 ? "start-5" : viewport().height < 540 ? "end-32" : "end-44"}`} />
     </SafeFrame>

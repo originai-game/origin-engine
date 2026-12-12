@@ -1,6 +1,6 @@
 import { og } from "@origingame/engine";
-import { Image, Show, Text, View, t, useRead, useRecord, useResource } from "@origingame/engine/ui";
-import { AbilitySlot, BossBar, DamageNumbers, InputGlyph, Progress, SafeFrame, StatusGrid, Subtitles, TouchPause, WorldAnchor } from "@origingame/engine/ui/controls";
+import { Image, Show, Text, View, t, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
+import { AbilitySlot, BossBar, DamageNumbers, InputGlyph, Progress, SafeFrame, StatusGrid, Subtitles, TouchButton, TouchLayout, TouchPause, WorldAnchor } from "@origingame/engine/ui/controls";
 import { Arena } from "./duel.ts";
 import { HERO_TUNING, Hero } from "./hero.ts";
 import { Intro } from "./intro.ts";
@@ -25,6 +25,9 @@ const STATUS_ICONS: Record<string, string> = {
 
 /** The duel's HUD, read straight from the world: health, stamina, the flask and knives, the revenant's posture and phase, the combo, the intro's captions and the outcome. */
 export function CombatHud() {
+  const touch = useRead((world) => og.input.device(world) === "touch");
+  const viewport = useViewport();
+  const narrow = () => viewport().width < 600;
   const heroHp = useRecord("knight", og.Health);
   const hero = useRecord("knight", Hero);
   const guard = useRecord("knight", og.Guard);
@@ -52,6 +55,11 @@ export function CombatHud() {
   const sighted = useResource(Sighted);
   const victory = useResource(Victory);
   const best = useRead(bestTicks);
+  const touchSkill = (slot: typeof ACTION_SLOTS[number], i: number) => (
+    <TouchButton action={slot.action} label={t(slot.labelKey)}>
+      <AbilitySlot {...(slots()?.[i] ?? {})} action="" compact icon={slot.icon} name={t(slot.labelKey)} slotClass="rounded-full" />
+    </TouchButton>
+  );
 
   const heroVal = () => Math.round(heroHp()?.value ?? HERO_TUNING.health);
   const heroMax = () => Math.max(1, Math.round(heroHp()?.max ?? HERO_TUNING.health));
@@ -91,7 +99,9 @@ export function CombatHud() {
       <Show when={intro()?.done && !captions()?.length}>
         <View class="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/80 to-transparent" />
         <View class="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/85 to-transparent" />
-        <Text class="absolute top-5 start-5 font-title tracking-widest uppercase text-xs text-amber-200 text-shadow-md">{t("arena.title")}</Text>
+        <Show when={!narrow()}>
+          <Text class="absolute top-5 start-5 font-title tracking-widest uppercase text-xs text-amber-200 text-shadow-md">{t("arena.title")}</Text>
+        </Show>
         <Show when={foeVal() > 0 && foe() && !foe()?.dead && foe()?.phase !== "dormant"}>
           <Show when={sighted()?.foeVisible && foe()?.phase !== "roar"}>
             <WorldAnchor target={target()} offset={[0, 2.1, 0]} declutter="hide" class="size-2 -translate-x-1/2 -translate-y-1/2">
@@ -124,7 +134,7 @@ export function CombatHud() {
         {/* Bottom-start Hero Portrait & Vitals */}
         <StatusGrid
           compact
-          class="absolute bottom-24 start-6"
+          class={touch() ? "absolute bottom-56 start-4" : "absolute bottom-24 start-6"}
           cellClass="size-7 rounded-xs"
           effects={(effects() ?? []).map((effect) => ({
             ...effect,
@@ -133,8 +143,10 @@ export function CombatHud() {
             icon: STATUS_ICONS[effect.kind] ?? "base/ui/knight-portrait",
           }))}
         />
-        <View class="absolute bottom-5 start-5 flex-row items-center gap-x-3 w-pane-xs max-w-[29%]">
-          <Image src="base/ui/knight-portrait" class="size-12 rounded-xs border border-amber-300/45 object-cover flex-none shadow-plate" />
+        <View class={`absolute flex-row items-center gap-x-3 ${touch() ? "bottom-44 start-4 w-52" : "bottom-5 start-5 w-pane-xs max-w-[29%]"}`}>
+          <Show when={!touch() || !narrow()}>
+            <Image src="base/ui/knight-portrait" class="size-12 rounded-xs border border-amber-300/45 object-cover flex-none shadow-plate" />
+          </Show>
           <View class="flex-1 min-w-0 flex-col gap-y-1.5">
             <View class="flex-row items-center justify-between gap-x-2">
               <Text class="font-title text-xs tracking-[0.16em] uppercase text-amber-200/95 text-shadow-sm">{t("arena.health")}</Text>
@@ -179,6 +191,7 @@ export function CombatHud() {
         </View>
 
         {/* Bottom-end Forged Iron Skill Sockets & Unified InputGlyphs */}
+        <Show when={!touch()}>
         <View class="absolute bottom-6 end-6 flex-row items-end gap-x-2.5">
           {ACTION_SLOTS.map((slot, i) => (
             <AbilitySlot {...(slots()?.[i] ?? {})} action={slot.action} icon={slot.icon} name={t(slot.labelKey)} compact slotClass="rounded-xs border-amber-300/40" />
@@ -200,6 +213,28 @@ export function CombatHud() {
             </View>
           ))}
         </View>
+        </Show>
+      </Show>
+
+      {/* A held skip finger must not land on a newly mounted combat button. */}
+      <Show when={touch() && !intro()?.done}>
+        <TouchButton action="skip" label={t("arena.hint.skip")} class="absolute start-4 top-4" />
+      </Show>
+      <Show when={intro()?.done && !arena()?.defeat && !arena()?.victory}>
+        <TouchLayout move="rig.move" look="rig.look">
+          <View class="flex-row gap-x-2">
+            <TouchButton action="kindle" label={t("arena.hint.kindle")} />
+            <TouchButton action="lock" label={t("arena.hint.lock")} />
+          </View>
+          <View class="flex-row gap-x-2">
+            <TouchButton action="flask" label={`${t("arena.flask")} ${flask()?.charges ?? 0}`} />
+            <TouchButton action="throw" label={`${t("arena.knives")} ${knives()?.charges ?? 0}`} />
+            {touchSkill(ACTION_SLOTS[3], 3)}
+          </View>
+          <View class="flex-row gap-x-2">
+            {ACTION_SLOTS.slice(0, 3).map(touchSkill)}
+          </View>
+        </TouchLayout>
       </Show>
 
       {/* Victory / Defeat centered banner, lifted once the gate opens */}
@@ -216,15 +251,17 @@ export function CombatHud() {
               <Text class="font-mono text-xs text-amber-200/90 tabular-nums">{t("arena.best", { time: (best() / 60).toFixed(2) })}</Text>
             </Show>
             <Show when={arena()?.defeat ?? false}>
-              <View class="flex-row items-center gap-x-2">
-                <InputGlyph action="retry" size="sm" />
-                <Text class="font-sans text-xs uppercase tracking-wider text-amber-200">{t("arena.retry")}</Text>
-              </View>
+              <Show when={!touch()} fallback={<TouchButton action="retry" label={t("arena.retry")} class="w-32" />}>
+                <View class="flex-row items-center gap-x-2">
+                  <InputGlyph action="retry" size="sm" />
+                  <Text class="font-sans text-xs uppercase tracking-wider text-amber-200">{t("arena.retry")}</Text>
+                </View>
+              </Show>
             </Show>
           </View>
         </View>
       </Show>
-      <View class="absolute top-6 end-6 flex-row items-start gap-x-3">
+      <View class={narrow() ? "absolute top-3 end-3 flex-col-reverse items-end gap-y-2" : "absolute top-6 end-6 flex-row items-start gap-x-3"}>
         <Show when={intro()?.done && !captions()?.length && (hero()?.combo ?? 0) > 0}>
           <View cue="pop" cueKey={hero()?.combo ?? 0} class="flex-col items-end">
             <Text class="font-title text-[10px] tracking-[0.22em] uppercase text-amber-300/90 text-shadow-sm">{t("arena.combo")}</Text>

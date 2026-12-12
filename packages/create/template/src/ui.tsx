@@ -1,6 +1,6 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
 import { Show, Text, View, mount, t, useStore, type UiChild } from "@origingame/engine/ui";
-import { HudRail, KeyHints, MenuEntry, MenuList, MenuPage, SafeFrame, Screen, Select, SettingRow, Slider, Switch, TouchPause, defineScreenStack, useScreen, type ScreenRule } from "@origingame/engine/ui/controls";
+import { HudRail, KeyHints, MenuEntry, MenuList, MenuPage, SafeFrame, Screen, Select, SettingRow, Slider, Switch, TouchLayout, TouchPause, defineScreenStack, useScreen, type ScreenRule, type TouchLayoutProps } from "@origingame/engine/ui/controls";
 import { gameConfig } from "./game-config.ts";
 import screenRoutes from "./screens.tsx";
 import "./locales.ts";
@@ -82,7 +82,7 @@ export const NewGame = defineSystem(
   },
 );
 
-export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?: () => UiChild) {
+export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?: TouchLayoutProps) {
   const stores = uiStores(world);
   resetSnapshot(world);
   const back = () => screens.request(world, "back", "title");
@@ -94,6 +94,7 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
       return (
         <Show when={screen() === "playing"}>
           <SafeFrame>
+            {playingTouch && <TouchLayout {...playingTouch} />}
             <HudRail edge="top" end={() => (
               <TouchPause label={t("game.pause")} fallback={
                 <KeyHints hints={[{ action: "session.pause", label: t("game.pause") }]} />
@@ -101,7 +102,6 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
             )}>
               {playingHud?.()}
             </HudRail>
-            {playingTouch?.()}
           </SafeFrame>
         </Show>
       );
