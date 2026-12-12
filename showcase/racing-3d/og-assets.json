@@ -31,12 +31,6 @@
       "visibility": "public"
     },
     {
-      "path": "assets/models/gt-roadster.glb",
-      "sha256": "253f34cb15b0572cf37d8fc4a1ed22761d6e88869a1062bdcb80b4e4ced7a091",
-      "size": 3233244,
-      "visibility": "public"
-    },
-    {
       "path": "assets/models/rally-car.glb",
       "sha256": "8bbbd80f34411370b941fb0c4f864fb71f89cd967b94db53c2dff67360b23f5c",
       "size": 2652708,
