@@ -98,18 +98,23 @@ export const JournalKeeper = defineSystem(
 
     for (const ev of world.events(og.PlatformAnswered)) {
       if (ev.request === k.saveRequest && ev.ok) k.saved += 1;
-      if (ev.request !== k.loadRequest) continue;
-      k.looked = true;
+      // Only a confirmed empty slot or a readable journal permits autosaving.
+      if (ev.request !== k.loadRequest || !ev.ok) continue;
       const text = slotText(world, ev.request);
-      if (text === null) continue;
+      if (text === null) {
+        k.looked = true;
+        continue;
+      }
       const edit = world.openSave(text);
       og.assert.always(edit.ok, "a saved journal opens", { reason: edit.ok ? "" : edit.reason });
       if (!edit.ok) continue;
       const records = edit.value.has("Journal") ? edit.value.records("Journal") : null;
       const saved = records?.ok ? (records.value[0]?.value as { kindled?: number } | undefined) : undefined;
-      k.found = true;
-      k.foundKindled = bits(saved?.kindled ?? 0);
       edit.value.close();
+      if (!saved) continue;
+      k.looked = true;
+      k.found = true;
+      k.foundKindled = bits(saved.kindled ?? 0);
       og.assert.reachable("a saved journal is found", { kindled: k.foundKindled });
     }
     if (k.found && k.restores === 0 && world.state("session") === "playing") {
