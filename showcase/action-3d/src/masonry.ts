@@ -50,7 +50,19 @@ export function startMasonry(world: World): void {
   const nav = r === null ? null : must(world.get(r, og.NavAgent)).nav;
   for (const [i, name] of NAMES.entries()) {
     const p = PIECES[name];
-    const e = must(world.instantiate(must(og.load.gltf(world, p.model)), { name, position: p.at }));
+    const model = must(og.load.gltf(world, p.model));
+    if (name === "brick-wall") {
+      // Dress the outer face only; broken edges keep the cooked mortar and core.
+      const face = must(og.load.gltfInfo(world, model)).parts[0]!;
+      const repeat = { x: 2, y: 1 };
+      must(og.render.updateMaterial(world, face.material, {
+        map: must(og.load.texture(world, "base/textures/stone-brick-diff")),
+        normalMap: must(og.load.texture(world, "base/textures/stone-brick-nor")),
+        mapRepeat: repeat, normalMapRepeat: repeat,
+        color: { r: 0.78, g: 0.72, b: 0.66 },
+      }));
+    }
+    const e = must(world.instantiate(model, { name, position: p.at }));
     must(world.insert(e, og.Destructible, settings[name]));
     if (nav !== null) must(og.nav.setObstacle(world, nav, obstacle(i), { min: { x: p.at.x - p.half.x, y: 0, z: p.at.z - p.half.z }, max: { x: p.at.x + p.half.x, y: p.at.y + p.height, z: p.at.z + p.half.z } }));
   }

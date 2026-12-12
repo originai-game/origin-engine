@@ -1,6 +1,6 @@
 // Sakura Shrine: stylized 3D courtyard showcasing live NPR Look switching
 // (anime, cartoon, ink-comic, watercolor), deformable Cloth + WindMotor +
-// SoftBody physics, Afterimage dash trails, Beam channeling, SpringBone +
+// SoftBody physics, dash ribbons, Beam channeling, SpringBone +
 // SpringCollider, Equipment + ItemInstance, DoF + chromatic aberration, and
 // koto/shamisen shrine audio.
 import {
@@ -182,7 +182,7 @@ export function startShrine(world: World): void {
     must(world.insert(glow, og.PointLight, { color: { r: 1.0, g: 0.72, b: 0.36 }, intensity: 9, distance: 10 }));
   }
 
-  // Commercial Meshy 7.1 rigged anime shrine heroine + animated clip + Afterimage + SpringBone/Collider.
+  // Rigged shrine heroine with a spring chain and a sash-height dash ribbon.
   const heroineAnim = must(og.load.animation(world, "base/models/heroine"));
   const heroineModel = must(og.load.gltf(world, "base/models/heroine"));
   const heroine = must(world.instantiate(heroineModel, {
@@ -193,13 +193,10 @@ export function startShrine(world: World): void {
   must(world.insert(heroine, og.Skeleton, { asset: heroineAnim.skeleton, rootMotion: "off" }));
   must(world.insert(heroine, og.MotionAgent, { drive: false }));
   must(og.motion.pose(world, heroine, { pose: "idle", duration: 60 }));
-  must(world.insert(heroine, og.Afterimage, {
-    count: 5,
-    intervalTicks: 3,
-    opacity: 0.55,
-    color: { r: 1.0, g: 0.55, b: 0.78 },
-    additive: true,
-    active: false,
+  const sash = must(world.spawn({ name: "sash", parent: heroine, position: { x: 0, y: 0.9, z: 0 } }));
+  must(world.insert(sash, og.Trail, {
+    lifetime: 0.26, widthStart: 0.28, widthEnd: 0.015, opacity: 0.75,
+    color: { r: 3, g: 0.65, b: 1.2 }, colorEnd: { r: 0.6, g: 0.06, b: 0.35 },
   }));
   must(world.insert(heroine, og.SpringCollider, {
     skeleton: heroine,
@@ -291,8 +288,8 @@ export function startShrine(world: World): void {
   }));
   must(world.insert(beam, og.Beam, {
     end: { x: 3.1, y: 1.45, z: -2.2 },
-    width: 0.14,
-    color: { r: 0.95, g: 0.52, b: 0.88 },
+    width: 0.085,
+    color: { r: 14, g: 2, b: 8 },
     opacity: 0.85,
     segments: 12,
     jitter: 0.08,
@@ -346,7 +343,6 @@ export const ShrineDirector = defineSystem(
     writes: [
       ShrineState,
       og.Transform,
-      og.Afterimage,
       og.Beam,
       og.Equipment,
       og.Model,
@@ -378,8 +374,6 @@ export const ShrineDirector = defineSystem(
       } else if (action === "dash" && !st.dashTicks) {
         st.dashing = 1;
         st.dashTicks = DASH_TICKS;
-        must(world.set(heroine, og.Afterimage, { active: true }));
-        og.assert.reachable("heroine dashes with afterimages");
       } else if (action === "equip") {
         const on = value === "on" || (value === "" && st.equipped === 0);
         if (on === (must(world.get(blade, og.Equipment)).equippedBy === heroine)) return;
@@ -407,7 +401,7 @@ export const ShrineDirector = defineSystem(
 
     if (equipped !== st.equipped) st.bladeTicks = 120;
 
-    // Arc dash along the stone walkway so Afterimage trails fan cleanly across the shrine.
+    // Arc dash along the stone walkway.
     if (st.dashTicks > 0) {
       st.dashTicks -= 1;
       const p = (DASH_TICKS - st.dashTicks) / DASH_TICKS;
@@ -418,9 +412,9 @@ export const ShrineDirector = defineSystem(
         position: { x, y: 0.06, z },
         quaternion: og.transform.fromHeading(angle + Math.PI / 2),
       }));
+      og.assert.reachable("heroine dashes along the walkway");
       if (st.dashTicks === 0) {
         st.dashing = 0;
-        must(world.set(heroine, og.Afterimage, { active: false }));
       }
     }
 

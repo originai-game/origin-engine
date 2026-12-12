@@ -108,6 +108,11 @@ export function startOutpost(world: World): void {
   const fill = must(world.spawn({ position: { x: 0, y: 5, z: 2.5 } }));
   must(world.insert(fill, og.PointLight, { color: { r: 0.52, g: 0.77, b: 1 }, intensity: 0.007, distance: 12 }));
 
+  // A broad light from the river side catches the armour below the overhead floods.
+  const rimAt = { x: 0, y: 3, z: 9 };
+  const rim = must(world.spawn({ position: rimAt, quaternion: og.transform.lookAt(rimAt, { x: 0, y: 1, z: 0 }) }));
+  must(world.insert(rim, og.RectLight, { width: 12, height: 1, color: { r: 0.48, g: 0.88, b: 1 }, intensity: 0.001 }));
+
   // Snow-covered Arctic basin terrain slab + reinforced concrete landing pad.
   const snowMat = must(og.render.standardMaterial(world, { color: { r: 0.72, g: 0.79, b: 0.88 }, roughness: 0.86 }));
   const ground = must(world.spawn({ name: "arctic-ground", position: { x: 0, y: -0.25, z: 0 } }));
@@ -390,7 +395,7 @@ export function startOutpost(world: World): void {
   must(world.insert(recon, og.FirstPersonCamera, {
     eyeOffset: { x: 0, y: 1.68, z: 0 },
     yaw: -0.19,
-    pitch: 0.05,
+    pitch: 0.14,
     vcam: fpsVcam,
     enabled: false,
   }));

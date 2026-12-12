@@ -21,11 +21,12 @@ export default file.look({
   // Vivid curtains over the bunker, towards -Z, where both cameras look.
   Aurora: {
     enabled: true,
-    intensity: 16,
-    activity: 0.85,
+    intensity: 20,
+    distance: 175000,
+    activity: 0.75,
     curtains: 5,
     direction: 180,
-    energy: 0.92,
+    energy: 1.5,
     speed: 0.7,
     seed: 13,
     greenColor: [0.14, 1.0, 0.58],

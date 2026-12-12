@@ -61,6 +61,8 @@ export const RaceFinished = defineEvent("RaceFinished", { place: u32(), total: f
 /** Put both cars on the grid, held, and count down again. */
 function stage(world: World, race: Value<typeof Race>): void {
   const course = must(world.resource(Course));
+  // Keep the rival distinct even when the player also chooses the blue coupe.
+  must(world.set(named(world, "rival/body"), og.Model, { tint: { r: 1, g: 0.16, b: 0.06 } }));
   const grid: ReadonlyArray<readonly [Entity, number, number]> = [[named(world, "car"), -9, 1.8], [named(world, "rival"), -16, -1.8]];
   for (const [car, back, side] of grid) {
     const at = along(world, course.length + back);

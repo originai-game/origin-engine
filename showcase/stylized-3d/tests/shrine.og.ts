@@ -27,14 +27,14 @@ describe("sakura shrine stylized 3D showcase", () => {
     expect(buttons("keyboard.json")).toHaveLength(0);
   });
 
-  test("live NPR look switching, cloth, softbody, afterimage dash, beam, equipment and audio", async () => {
+  test("live NPR look switching, cloth, softbody, ribbon dash, beam, equipment and audio", async () => {
     const run = await runPlaytest({
       runs: 2,
       size: "960x540",
       budget: budget("prepass", "main", "overlay"),
       require: [
         "stylized look switched",
-        "heroine dashes with afterimages",
+        "heroine dashes along the walkway",
         "spirit blade toggled",
         "spirit beam toggled",
         "cloth banner flutters in wind",
