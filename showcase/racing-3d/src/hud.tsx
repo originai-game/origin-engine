@@ -1,10 +1,11 @@
-// The HUD over play: the speed panel (assets/ui/hud.tsx), bottom right; in a
-// race, the lap, the clock, the place and the split against the best lap,
-// top left, the countdown's calls in the middle and, for a car with a
-// gearbox, its gear and revs beside the speed. A system feeds it through
+// The HUD over play: the dials (assets/ui/hud.tsx), bottom right, the speed
+// and, in a race for a car with a gearbox, its revs with the gear in them;
+// in a race, the place, the lap clock and the split against the best lap,
+// top left, and the countdown's calls in the middle. A system feeds it through
 // og.ui.scope stores in the tick each value is true.
 import { defineSystem, og, type World } from "@origingame/engine";
 import { Show, Text, View, formatDuration, t, useStore } from "@origingame/engine/ui";
+import { Readout } from "@origingame/engine/ui/controls";
 import { Hud as Speed } from "../assets/ui/hud.tsx";
 import { Drive } from "./car.ts";
 import { must, named } from "./must.ts";
@@ -65,35 +66,17 @@ function RacePanel(props: { world: World }) {
   const delta = useStore(s.delta);
   const deltaShown = useStore(s.deltaShown);
   const call = useStore(s.call);
-  const gear = useStore(s.gear);
-  const revs = useStore(s.revs);
+  // Under the lap clock: the split against the best lap while a gate shows it, else the best lap.
+  const note = () => (deltaShown() ? `${delta() <= 0 ? "−" : "+"}${Math.abs(delta()).toFixed(2)}` : best() > 0 ? t("hud.best", { time: lapTime(best()) }) : undefined);
   return (
     <View class="absolute inset-0 pointer-events-none">
-      <View class="absolute top-hud-6 start-hud-6 flex-col gap-1" role="status">
-        <View class="flex-row items-baseline gap-x-4">
-          <Text class="text-display-sm font-mono text-fg">{t("hud.place", { place: place() })}</Text>
-          <Text class="text-meta text-fg-muted">{t("hud.lap", { lap: lap(), laps: laps() })}</Text>
-        </View>
-        <Text class="text-lg font-mono text-fg">{lapTime(clock())}</Text>
-        <Show when={best() > 0}>
-          <Text class="text-meta text-fg-muted">{t("hud.best", { time: lapTime(best()) })}</Text>
-        </Show>
-        <Show when={deltaShown()}>
-          <Text class={`text-sm font-mono ${delta() <= 0 ? "text-emerald-300" : "text-rose-300"}`}>{`${delta() <= 0 ? "−" : "+"}${Math.abs(delta()).toFixed(2)}`}</Text>
-        </Show>
+      <View class="absolute top-hud-6 start-hud-6 flex-row items-start gap-x-8">
+        <Readout value={t("hud.place", { place: place() })} size="lg" tone={place() === 1 ? "accent" : "neutral"} />
+        <Readout label={t("hud.lap", { lap: lap(), laps: laps() })} value={lapTime(clock())} note={note()} noteTone={deltaShown() ? (delta() <= 0 ? "good" : "bad") : undefined} />
       </View>
       <Show when={call() !== ""}>
         <View class="absolute inset-0 justify-center items-center">
-          <Text class="text-7xl font-bold text-amber-200 text-shadow-lg">{call()}</Text>
-        </View>
-      </Show>
-      <Show when={gear() !== ""}>
-        <View class="absolute bottom-hud-6 end-[150px] flex-col items-center gap-1">
-          <Text class="text-display-sm font-mono text-fg">{gear()}</Text>
-          <View class="w-16 h-1.5 bg-black/50 border border-white/25 rounded-full overflow-hidden">
-            <View class={`h-full rounded-full ${revs() > 0.9 ? "bg-rose-400" : "bg-amber-300"}`} style={{ width: `${Math.round(revs() * 100)}%` }} />
-          </View>
-          <Text class="text-meta text-fg-muted">{t("hud.gear")}</Text>
+          <Text class="text-8xl font-bold tracking-wide text-accent-ink text-shadow-lg">{call()}</Text>
         </View>
       </Show>
     </View>
@@ -104,9 +87,16 @@ export function Hud(props: { world: World }) {
   const s = stores(props.world);
   const kmh = useStore(s.kmh);
   const racing = useStore(s.racing);
+  const gear = useStore(s.gear);
+  const revs = useStore(s.revs);
   return (
     <View class="absolute inset-0 pointer-events-none">
-      {Speed({ get kmh() { return kmh(); } })}
+      {Speed({
+        get kmh() { return kmh(); },
+        get gear() { return racing() ? gear() : ""; },
+        get revs() { return revs(); },
+        get gearLabel() { return t("hud.gear"); },
+      })}
       <Show when={racing()}>
         <RacePanel world={props.world} />
       </Show>
