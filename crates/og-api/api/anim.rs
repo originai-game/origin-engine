@@ -159,7 +159,7 @@ pub struct BoneAttachment {
 }
 
 /// Plays a clip on a model on the GPU, for crowds: on an entity with og.Model and no og.Skeleton (which og.anim would pose on the CPU), the model is drawn skinned by `clip` baked into joint palettes, shared by every entity playing that clip on that skeleton. Nothing reads the pose (no markers, root motion, IK, blendshapes or joint attachments) and a change of `clip` cuts without a fade.
-/// The clip's time is `offset` plus `speed` times the world's time. Drawn only, never fed back; TAA takes its motion vectors from the frame before.
+/// On first draw or a clip cut, time is `offset` plus `speed` times world time. While drawn, speed changes apply from the start of the current tick without jumping, and offset changes shift playback by the difference. Only drawn ticks supply speed samples. Drawn only, never fed back; TAA takes its motion vectors from the frame before.
 #[og::component]
 #[og::split(render3d)]
 pub struct CrowdAnimation {

@@ -287,10 +287,9 @@ pub(crate) struct FxState {
     /// bits): their index in `RenderScene::baked_clips`, its frames and
     /// the clip's seconds.
     pub baked: BTreeMap<(u64, u32, u64, u32), Baked>,
-    /// Each crowd entity's baked clip, frame and transform as the last
-    /// frame drew it (TAA's motion), and this frame's.
-    pub drawn_baked: IdMap<u64, (u32, f32, Mat4)>,
-    pub baked_now: IdMap<u64, (u32, f32, Mat4)>,
+    /// Each crowd entity's playback clock and pose for TAA, last frame and this one.
+    pub drawn_baked: IdMap<u64, DrawnBaked>,
+    pub baked_now: IdMap<u64, DrawnBaked>,
     /// Each hosted particle system's copy handed to the renderer
     /// (`RenderScene::hosted_particles`), by entity bits, with the tick
     /// and presentation generation it was copied at

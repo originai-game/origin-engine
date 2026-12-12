@@ -20,9 +20,9 @@ import {
 export const SQUAD_COUNT = 8;
 /** The first squad member drawn by og.CrowdAnimation; those before it play the commando's og.AnimationGraph. */
 const CROWD_FROM = 6;
-/** The squad's pace, m/s: what the run clip strides at the speed the graph and the crowd play it. */
+/** Navigation cap and Run_02's authored planted-foot speed, in m/s (see content/anim/commando). */
 const RUN_PACE = 3.7;
-const RUN_CLIP_SPEED = 0.8;
+const RUN_STRIDE_SPEED = 4.66;
 
 function perimeter(i: number, radius = 1) {
   const angle = i * Math.PI / 4;
@@ -342,7 +342,6 @@ export function startOutpost(world: World): void {
         skeleton: commandoAnim.skeleton,
         clip: squad.stanceClip,
         offset: i * 0.17,
-        speed: RUN_CLIP_SPEED,
         loop: true,
         rate: 30,
       }));
@@ -496,9 +495,15 @@ export const OutpostDirector = defineSystem(
       if (i < CROWD_FROM) {
         must(og.anim.setParams(world, unit, { speed }));
       } else {
-        // GPU crowd clips cut rather than blend. Ignore residual motion at rest.
-        const clip = speed > 0.1 ? st.runClip : st.stanceClip;
-        if (must(world.get(unit, og.CrowdAnimation)).clip !== clip) must(world.set(unit, og.CrowdAnimation, { clip }));
+        // GPU clips cut rather than blend. Keep the same stride through braking
+        // and use separate start/stop thresholds so residual drift cannot chatter.
+        const play = must(world.get(unit, og.CrowdAnimation));
+        const running = speed > (play.clip === st.runClip ? 0.05 : 0.1);
+        const clip = running ? st.runClip : st.stanceClip;
+        const playback = running ? Math.fround(speed / RUN_STRIDE_SPEED) : 1;
+        if (play.clip !== clip || play.speed !== playback) {
+          must(world.set(unit, og.CrowdAnimation, { clip, speed: playback }));
+        }
       }
     }
     st.squadMoved = moved;

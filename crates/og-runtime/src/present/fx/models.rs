@@ -396,6 +396,54 @@ pub(crate) struct CrowdPlay {
     pub speed: f32,
     pub looping: bool,
     pub rate: f32,
+    tick_start: f64,
+}
+
+pub(crate) struct DrawnBaked {
+    clip: u32,
+    frame: f32,
+    transform: Mat4,
+    clock: CrowdClock,
+}
+
+#[derive(Clone, Copy)]
+struct CrowdClock {
+    start: f64,
+    phase: f64,
+    speed: f32,
+    offset: f32,
+}
+
+impl CrowdClock {
+    // Anchor changes to the start of the simulated step, not to a display
+    // frame: drawing the same step at several blend alphas must not change it.
+    fn advance(previous: Option<Self>, play: &CrowdPlay, length: f64) -> Self {
+        let start = play.tick_start;
+        let phase = match previous.filter(|p| p.start <= start) {
+            Some(p) => {
+                let t = p.sample(start);
+                // Reverse immediately from a held endpoint, but preserve an
+                // authored delay (negative offset) while speed is unchanged.
+                let held = if !play.looping && p.speed != play.speed {
+                    t.clamp(0.0, length)
+                } else {
+                    t
+                };
+                held + (f64::from(play.offset) - f64::from(p.offset))
+            }
+            None => f64::from(play.offset) + start * f64::from(play.speed),
+        };
+        Self {
+            start,
+            phase,
+            speed: play.speed,
+            offset: play.offset,
+        }
+    }
+
+    fn sample(self, seconds: f64) -> f64 {
+        self.phase + (seconds - self.start) * f64::from(self.speed)
+    }
 }
 
 /// The entities with og.CrowdAnimation and its fields, read in place (a
@@ -409,6 +457,8 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
     let (skeleton, skin, clip) = (slot("skeleton"), slot("skin"), slot("clip"));
     let (offset, speed, looping, rate) =
         (slot("offset"), slot("speed"), slot("loop"), slot("rate"));
+    let time = world.time();
+    let tick_start = time.tick.saturating_sub(1) as f64 / f64::from(time.rate);
     crate::present::extract::column_rows(world, layout)
         .iter()
         .map(|(e, v)| {
@@ -423,6 +473,7 @@ pub(crate) fn crowds(world: &World, rs: &RenderState) -> IdMap<u64, CrowdPlay> {
                     speed: num(&speed, 1.0) as f32,
                     looping: v.flag(&looping).unwrap_or(true),
                     rate: num(&rate, 30.0) as f32,
+                    tick_start,
                 },
             )
         })
@@ -567,8 +618,14 @@ pub(crate) fn crowd_model(
     let (meshes, skin_levels) = ensure_skinned_meshes(scene, info, skin, info.prim_mesh.len());
     // The clip's time, then its frame (in f64: a world hours old keeps
     // its sub-frame precision).
-    let t = f64::from(crowd.offset) + f64::from(crowd.speed) * seconds;
     let length = f64::from(length);
+    let previous = fx.drawn_baked.get(&entity);
+    let clock = CrowdClock::advance(
+        previous.filter(|p| p.clip == clip).map(|p| p.clock),
+        crowd,
+        length,
+    );
+    let t = clock.sample(seconds);
     let t = if length <= 0.0 {
         0.0
     } else if crowd.looping {
@@ -581,12 +638,18 @@ pub(crate) fn crowd_model(
     } else {
         0.0
     };
-    let (previous_clip, previous_frame, previous_transform) = fx
-        .drawn_baked
-        .get(&entity)
-        .copied()
+    let (previous_clip, previous_frame, previous_transform) = previous
+        .map(|p| (p.clip, p.frame, p.transform))
         .unwrap_or((clip, frame, world_matrix));
-    fx.baked_now.insert(entity, (clip, frame, world_matrix));
+    fx.baked_now.insert(
+        entity,
+        DrawnBaked {
+            clip,
+            frame,
+            transform: world_matrix,
+            clock,
+        },
+    );
     let pose = og_render::BakedPose {
         clip,
         frame,
@@ -689,4 +752,43 @@ pub(crate) fn crowd_model(
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CrowdClock, CrowdPlay};
+
+    #[test]
+    fn crowd_speed_changes_only_advance_the_current_step() {
+        let mut play = CrowdPlay {
+            skeleton: 1,
+            skin: 0,
+            clip: 2,
+            offset: 0.25,
+            speed: 1.0,
+            looping: true,
+            rate: 30.0,
+            tick_start: 3600.0,
+        };
+        let first = CrowdClock::advance(None, &play, 1.0);
+        play.tick_start += 0.125;
+        play.speed = 0.5;
+        let slow = CrowdClock::advance(Some(first), &play, 1.0);
+        assert_eq!(slow.sample(play.tick_start), 3600.375);
+        assert_eq!(slow.sample(play.tick_start + 0.0625), 3600.40625);
+        let repeated = CrowdClock::advance(Some(slow), &play, 1.0);
+        play.tick_start += 0.125;
+        play.speed = 0.0;
+        let paused = CrowdClock::advance(Some(repeated), &play, 1.0);
+        assert_eq!(paused.sample(3601.0), 3600.4375);
+        play.tick_start = 3601.0;
+        play.offset += 0.25;
+        play.speed = -1.0;
+        let reverse = CrowdClock::advance(Some(paused), &play, 1.0);
+        assert_eq!(reverse.sample(3601.125), 3600.5625);
+
+        play.looping = false;
+        let reverse = CrowdClock::advance(Some(paused), &play, 1.0);
+        assert_eq!(reverse.sample(3601.5), 0.75);
+    }
 }
