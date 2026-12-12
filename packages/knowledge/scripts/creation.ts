@@ -178,7 +178,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Animated characters", use: ["anim", "og.Flipbook", "og.Skeleton2D", "og.AnimationGraph"] },
       FEEL, BEST,
     ],
-    ui: ["SafeFrame", "HudRail", "IconMeter", "BossBar", "AbilitySlot", "Progress", "WorldAnchor", "KeyHints", "MenuList"],
+    ui: ["SafeFrame", "HudRail", "IconMeter", "BossBar", "DamageNumbers", "AbilitySlot", "Progress", "WorldAnchor", "KeyHints", "MenuList"],
   },
   shooter: {
     needs: [
@@ -213,12 +213,12 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Towers, units and waves as data", use: ["table", "file:table"] },
       { need: "Shots, hits and health", use: ["combat", "og.systems.combat", "og.Projectile", "og.Health"] },
       POWERS,
-      { need: "Placing and selecting with a pointer", use: ["input", "og.Pointers", "createDragDrop"] },
+      { need: "Placing and selecting with a pointer", use: ["input", "og.Pointers", "createDragDrop", "WorldAnchor", "Pressable"] },
       { need: "Many units at once", use: ["og.Crowd", "og.CrowdAnimation"] },
       { need: "What each side sees", use: ["sight"] },
       FEEL, BEST,
     ],
-    ui: ["SafeFrame", "Button", "Progress", "Tabs", "Tooltip", "WorldAnchor", "InputGlyph"],
+    ui: ["SafeFrame", "Button", "Progress", "Tabs", "Tooltip", "WorldAnchor", "Pressable", "AbilitySlot", "InputGlyph"],
   },
   racing: {
     needs: [
@@ -279,7 +279,7 @@ export const GENRE_GUIDES: { readonly [G in Genre]: GenreGuide } = {
       { need: "Standings", use: ["platform"] },
       FEEL,
     ],
-    ui: ["SafeFrame", "HudRail", "Progress", "BossBar", "AbilitySlot", "StatusGrid", "WorldAnchor", "InputGlyph", "MenuPage", "Confirm"],
+    ui: ["SafeFrame", "HudRail", "Progress", "BossBar", "DamageNumbers", "AbilitySlot", "StatusGrid", "WorldAnchor", "InputGlyph", "MenuPage", "Confirm"],
   },
   "open-world": {
     needs: [

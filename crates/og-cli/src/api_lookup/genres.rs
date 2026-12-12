@@ -108,18 +108,15 @@ pub fn entries(
 ) -> Result<Vec<Entry>, String> {
     let guides = guides(root)?;
     let known = known(idl, files, components, behaviors);
-    let mut groups: BTreeMap<&str, Vec<(&str, String)>> = BTreeMap::new();
-    for (name, body) in components {
-        if let Some(group) = group(body).filter(|g| *g != "controls") {
-            groups
-                .entry(group)
-                .or_default()
-                .push((name.as_str(), summary(body)));
+    let mut groups = BTreeMap::new();
+    for (_, body) in components {
+        if let Some(group) = group(body) {
+            *groups.entry(group).or_insert(0) += 1;
         }
     }
     let every = groups
         .iter()
-        .map(|(group, list)| format!("`{group}` ({})", list.len()))
+        .map(|(group, count)| format!("`{group}` ({count})"))
         .collect::<Vec<_>>()
         .join(", ");
     let mut out = Vec::new();
