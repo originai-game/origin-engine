@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
 import { For, Image, Scroll, Show, Text, View, createEffect, type ChangeDetails, createToastQueue, t, useClock, useRead, useRecord, useResource, useStore, useWorld } from "@origingame/engine/ui";
-import { Button, InputGlyph, Pressable, Progress, RadialMenu, RadioGroup, RadioItem, RichText, SafeFrame, Tab, Tabs, Toaster } from "@origingame/engine/ui/controls";
+import { Backlog, Button, ChoiceList, DialogueBox, KeyHints, Progress, RadialMenu, RadioGroup, RadioItem, SafeFrame, Tab, Tabs, Toaster } from "@origingame/engine/ui/controls";
 import { Achievements } from "./achievements.ts";
 import { readQuests, readTracked } from "./case.ts";
 import { heldEvidence, type EvidenceKind } from "./evidence.ts";
@@ -14,13 +14,6 @@ import { readBark, readLine } from "./testimony.ts";
 import { request, type NarrativeUiStores } from "./ui.tsx";
 
 const LOCALE_LABELS: Readonly<Record<string, string>> = { en: "EN", "zh-CN": "中文", ar: "العربية" };
-
-const TONE_CLASS: Readonly<Record<string, string>> = {
-  trust: "text-emerald-300 border-emerald-400/30 bg-emerald-950/50",
-  clue: "text-amber-300 border-amber-400/35 bg-amber-950/55",
-  secret: "text-orange-300 border-orange-400/35 bg-orange-950/55",
-  replay: "text-amber-200 border-amber-300/30 bg-amber-950/45",
-};
 
 const JOURNAL_TABS = ["clues", "artifacts", "notes", "map", "transcript"] as const;
 const TAB_KIND: Readonly<Record<string, EvidenceKind>> = { clues: "clue", artifacts: "artifact", notes: "note" };
@@ -203,6 +196,7 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
               ))}
             </Tabs>
           </View>
+          <Show when={activeTab() !== "transcript"} fallback={<Backlog class="flex-1 p-3" label={t("study.journal.title")} lines={transcript()} textClass="font-serif text-sm leading-snug" />}>
           <Scroll class="flex-1 min-h-0" contentClass="flex-col gap-y-2.5 p-3">
             <Show when={TAB_KIND[activeTab()] !== undefined}>
               <Show
@@ -261,38 +255,25 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
                 )}
               </For>
             </Show>
-            <Show when={activeTab() === "transcript"}>
-              <For each={transcript()} key={(l) => String(l.seq)}>
-                {(l) => (
-                  <Text class={`font-serif text-xs leading-snug text-start ${l().chosen ? "text-amber-300/90 italic" : "text-amber-100/80"}`}>
-                    {l().speaker ? `${l().speaker}: ${l().text}` : l().text}
-                  </Text>
-                )}
-              </For>
-            </Show>
           </Scroll>
+          </Show>
         </View>
       </Show>
 
       {/* The dialogue box: a line of Solen's, else the beat's caption, and the replies */}
-      <View class="absolute bottom-5 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 w-pane-lg max-w-[54%] flex-col backdrop-blur-md backdrop-saturate-125 bg-[#100b07]/90 border border-amber-200/24 border-t-amber-300/48 surface-grain surface-filigree surface-rim rounded-sm shadow-float pointer-events-auto overflow-hidden">
-        <View class="flex-row items-center gap-x-4 px-5 pt-4 pb-3 border-b border-amber-200/14">
-          <Show when={(line()?.portrait ?? "base/ui/solen-portrait") !== ""}>
-            <Image src={line()?.portrait ?? "base/ui/solen-portrait"} class="w-16 h-16 rounded-sm border border-amber-300/45 object-cover flex-none shadow-plate" />
-          </Show>
-          <View class="flex-1 min-w-0 flex-col gap-y-1">
-            <Text class="font-title text-xs tracking-[0.2em] uppercase text-amber-300/95 text-start">
-              {line() !== null ? (line()?.speakerId === "narrator" ? t("story.speaker.narrator") : t("story.speaker.solen")) : (captions()[0]?.speaker ?? "")}
-            </Text>
-            <RichText markup={line()?.text ?? captions()[0]?.text ?? ""} class="font-serif text-[15px] leading-snug text-amber-50/95 text-start" />
-          </View>
-          <Show when={line() !== null}>
-            <Button id="continue-line" size="sm" variant="neutral" onPress={() => request(world, "advance")} label={t("study.hint.continue")} class="bg-[#221810]/92 border border-amber-300/35 px-3 py-1 rounded-sm flex-none">
-              <InputGlyph action="advance" size="sm" />
-            </Button>
-          </Show>
-        </View>
-
+      <DialogueBox
+        speaker={line() !== null ? (line()?.speakerId === "narrator" ? t("story.speaker.narrator") : t("story.speaker.solen")) : (captions()[0]?.speaker ?? "")}
+        portrait={line()?.portrait ?? "base/ui/solen-portrait"}
+        markup={line()?.text ?? captions()[0]?.text ?? ""}
+        advance={line() !== null ? "advance" : undefined}
+        onAdvance={() => {
+          if (line() !== null) request(world, "advance");
+        }}
+        // The line and its replies keep clear of the open folio.
+        class={drawerOpen() ? "pe-[37rem]" : ""}
+        speakerClass="font-title text-base tracking-[0.2em] uppercase text-accent-ink"
+        textClass="font-serif text-2xl leading-snug"
+      >
         <Show when={flow().hotspots.length > 0}>
           <View class="flex-row gap-x-2 px-4 pt-2">
             <For each={flow().hotspots} key={(h) => h.id}>
@@ -305,47 +286,31 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
           </View>
         </Show>
 
-        <Show when={flow().windowOpen && flow().choices.length > 0}>
-          <View class="flex-col gap-y-1.5 px-4 py-3 bg-black/28">
-            <For each={flow().choices} key={(c) => String(c.index)}>
-              {(reply) => (
-                <Pressable
-                  class="w-full flex-row items-center justify-between gap-x-3 px-3 py-2 rounded-sm border border-amber-200/14 bg-[#1a130d]/76 hover:bg-amber-500/16 hover:border-amber-300/50 transition duration-150"
-                  disabled={!reply().enabled}
-                  onPress={() => sendChoice(world, reply().index)}
-                >
-                  <View class="flex-1 min-w-0 flex-row items-center gap-x-3">
-                    <InputGlyph action={reply().index === 0 ? "choice1" : "choice2"} keyLabel={String(reply().index + 1)} size="sm" />
-                    <Text class="flex-1 min-w-0 font-serif text-sm leading-snug text-amber-50/95 text-start">{reply().text}</Text>
-                  </View>
-                  <Show when={reply().kind !== ""}>
-                    <View class={`px-2 py-0.5 rounded-sm border flex-none ${TONE_CLASS[reply().kind] ?? TONE_CLASS.replay}`}>
-                      <Text class="font-title text-[10px] tracking-[0.14em] uppercase text-trim">{t(`story.tag.${reply().kind}`)}</Text>
-                    </View>
-                  </Show>
-                </Pressable>
-              )}
-            </For>
-          </View>
+        <Show when={flow().windowOpen}>
+          <ChoiceList
+            itemClass="font-serif"
+            choices={flow().choices}
+            actions={["choice1", "choice2"]}
+            kindLabel={(kind) => (kind === "" ? undefined : t(`story.tag.${kind}`))}
+            kindTone={(kind) => (kind === "trust" ? "success" : kind === "secret" ? "warn" : "accent")}
+            onChoose={(index) => sendChoice(world, index)}
+          />
         </Show>
-      </View>
+      </DialogueBox>
 
       {/* Key hints; key-only actions name their key cap on a pad too */}
-      <View class="absolute bottom-5 end-6 flex-col items-end gap-y-1.5">
-        {[
+      <KeyHints
+        class="absolute bottom-5 end-6 items-end"
+        direction="column"
+        hints={[
           { action: "choice1", label: t("study.hint.choice1"), keyLabel: "1" },
           { action: "choice2", label: t("study.hint.choice2"), keyLabel: "2" },
           { action: "skip", label: t("study.hint.skip") },
           { action: "journal", label: t("study.hint.journal") },
           { action: "wheel", label: t("study.hint.wheel") },
           { action: "locale_cycle", label: t("study.hint.locale"), keyLabel: "L" },
-        ].map((h: { action: string; label: string; keyLabel?: string }) => (
-          <View class="flex-row items-center gap-x-2 px-2 py-0.5 rounded-sm backdrop-blur-sm bg-[#0f0b08]/72 border border-amber-200/15">
-            <InputGlyph action={h.action} keyLabel={h.keyLabel} size="sm" />
-            <Text class="font-sans text-[11px] tracking-wider uppercase text-amber-100/85 whitespace-nowrap text-shadow-sm">{h.label}</Text>
-          </View>
-        ))}
-      </View>
+        ]}
+      />
 
       <Show when={wheelOpen()}>
         <View class="absolute inset-0 items-center justify-center pointer-events-auto">

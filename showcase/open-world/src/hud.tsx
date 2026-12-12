@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
-import { For, Icon, Image, Path, Show, Text, View, t, useRead, useRecord, useResource } from "@origingame/engine/ui";
-import { KeyHints, Progress, Prompt, SafeFrame } from "@origingame/engine/ui/controls";
+import { Icon, Image, Show, Text, View, t, useRead, useRecord, useResource } from "@origingame/engine/ui";
+import { Compass, KeyHints, Minimap, Progress, Prompt, SafeFrame, type MapMarker } from "@origingame/engine/ui/controls";
 import { ISLAND_SIZE } from "../lib/grotto.ts";
 import { EXPLORER_TUNING, Explorer } from "./explorer.ts";
 import { Chart } from "./chart.ts";
@@ -9,27 +9,6 @@ import { furnishingStage } from "./village.ts";
 import { Satchel } from "./relics.ts";
 import { Expedition, Shrine, shrinePositions } from "./shrines.ts";
 import { Skies } from "./weather.ts";
-
-const CARDINALS: ReadonlyArray<{ label: string; rad: number; major: boolean }> = [
-  { label: "N", rad: 0, major: true },
-  { label: "NE", rad: Math.PI * 0.25, major: false },
-  { label: "E", rad: Math.PI * 0.5, major: true },
-  { label: "SE", rad: Math.PI * 0.75, major: false },
-  { label: "S", rad: Math.PI, major: true },
-  { label: "SW", rad: Math.PI * 1.25, major: false },
-  { label: "W", rad: Math.PI * 1.5, major: true },
-  { label: "NW", rad: Math.PI * 1.75, major: false },
-];
-
-function wrapDelta(rad: number): number {
-  let d = ((rad + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
-  if (d < -Math.PI) d += Math.PI * 2;
-  return d;
-}
-
-function toMapPct(v: number): number {
-  return Math.max(10, Math.min(90, (v / ISLAND_SIZE + 0.5) * 100));
-}
 
 function formatClock(hour: number): string {
   const h = Math.floor(((hour % 24) + 24) % 24);
@@ -73,43 +52,15 @@ export function ExploreHud() {
     return ((h % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
   };
 
-  const visibleCardinals = () => {
-    const h = headingRad();
-    const out: Array<{ label: string; pct: number; major: boolean }> = [];
-    for (const c of CARDINALS) {
-      const delta = wrapDelta(c.rad - h);
-      if (Math.abs(delta) <= Math.PI * 0.52) {
-        out.push({ label: c.label, pct: 50 + (delta / (Math.PI * 0.52)) * 46, major: c.major });
-      }
-    }
-    return out;
-  };
-
-  const compassShrines = () => {
-    const h = headingRad();
-    const px = transform()?.position.x ?? 0;
-    const pz = transform()?.position.z ?? 0;
-    const out: Array<{ id: string; pct: number; discovered: boolean; kindled: boolean; dist: number }> = [];
-    for (const s of shrines() ?? []) {
-      const dx = s.x - px;
-      const dz = s.z - pz;
-      const dist = Math.round(Math.hypot(dx, dz));
-      const bearing = ((Math.atan2(dx, -dz) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-      const delta = wrapDelta(bearing - h);
-      const pct = Math.max(8, Math.min(92, 50 + (delta / (Math.PI * 0.52)) * 46));
-      out.push({ id: s.id, pct, discovered: s.discovered, kindled: s.kindled, dist });
-    }
-    return out;
-  };
+  // The shrines on the compass and the minimap: unfound ones in the warning colour, found ones green, kindled ones spent.
+  const markers = (): MapMarker[] => (shrines() ?? []).map((s) => ({ id: s.id, x: s.x, z: s.z, tone: s.kindled ? "muted" : s.discovered ? "success" : "warn", pinned: true }));
 
   const nearestShrineDist = () => {
-    const remaining = compassShrines().filter((s) => !s.discovered);
-    if (remaining.length === 0) return null;
-    return Math.min(...remaining.map((s) => s.dist));
+    const px = transform()?.position.x ?? 0;
+    const pz = transform()?.position.z ?? 0;
+    const far = (shrines() ?? []).filter((s) => !s.discovered).map((s) => Math.round(Math.hypot(s.x - px, s.z - pz)));
+    return far.length === 0 ? null : Math.min(...far);
   };
-
-  const playerMapX = () => toMapPct(transform()?.position.x ?? 0);
-  const playerMapY = () => toMapPct(transform()?.position.z ?? 0);
 
   const staminaVal = () => Math.round(explorer()?.stamina ?? EXPLORER_TUNING.maxStamina);
   const staminaMax = () => Math.max(1, Math.round(explorer()?.maxStamina ?? EXPLORER_TUNING.maxStamina));
@@ -122,49 +73,9 @@ export function ExploreHud() {
 
   return (
     <SafeFrame class="pointer-events-none">
-      {/* Top-center: compass rail with above-rail caret & edge-fade mask */}
-      <View class="absolute top-4 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 w-pane-sm max-w-[44%] flex-col items-center gap-y-1">
-        {/* Crisp center heading caret perched cleanly ABOVE the bar — zero overlap with cardinals */}
-        <View class="w-2 h-2 rotate-45 bg-cyan-300 border border-white/60 shadow-plate -mb-1.5" />
-        <View class="w-full h-9 relative mask-[linear-gradient(90deg,transparent,black_18%,black_82%,transparent)]">
-          <View class="absolute inset-x-0 bottom-0 h-3 bg-gradient-to-b from-transparent to-black/20 border-b border-white/70 surface-ticks" />
-          <View class="absolute inset-0">
-            {/* Cardinal labels */}
-            <For each={visibleCardinals()} key={(c) => c.label}>
-              {(c) => (
-                <View
-                  class="absolute top-0.5 -translate-x-1/2 items-center"
-                  style={{ left: `${c().pct}%` }}
-                >
-                  <Text
-                    class={
-                      c().major
-                        ? "font-title text-sm font-bold tracking-wider text-white"
-                        : "font-mono text-[10px] text-sky-100/85"
-                    }
-                  >
-                    {c().label}
-                  </Text>
-                </View>
-              )}
-            </For>
-            {/* Shrine waypoint diamonds along lower rail */}
-            <For each={compassShrines()} key={(s) => s.id}>
-              {(s) => (
-                <View
-                  class="absolute bottom-0.5 -translate-x-1/2 flex-row items-center"
-                  style={{ left: `${s().pct}%` }}
-                >
-                  <View
-                    class={`w-2 h-2 rotate-45 border border-black/50 ${
-                      s().kindled ? "bg-orange-400" : s().discovered ? "bg-emerald-400" : "bg-amber-300"
-                    }`}
-                  />
-                </View>
-              )}
-            </For>
-          </View>
-        </View>
+      {/* Top-center: the compass, the nearest unfound shrine's distance under it */}
+      <View class="absolute top-4 inset-x-0 flex-col items-center gap-y-1">
+        <Compass class="max-w-[44%]" heading={headingRad()} x={transform()?.position.x} z={transform()?.position.z} markers={markers()} />
         {/* Live nearest shrine distance readout */}
         <Show when={nearestShrineDist() !== null}>
           <View class="flex-row items-center gap-x-1.5">
@@ -261,33 +172,14 @@ export function ExploreHud() {
       {/* Top-end: circular minimap, weather and time under it */}
       <View class="absolute top-5 end-6 flex-col items-center gap-y-2">
         <View class="relative items-center justify-center">
-          <View class="w-36 h-36 rounded-full overflow-hidden border border-white/55 bg-[#08131b] shadow-float relative">
-            <Image src={chart()?.texture ?? 0} class="absolute inset-0 w-full h-full object-cover opacity-90" />
-            <View class="absolute inset-1 rounded-full border border-cyan-200/20" />
-            {/* Shrine markers */}
-            <For each={shrines() ?? []} key={(s) => s.id}>
-              {(s) => (
-                <View
-                  class={`absolute w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-black/75 ${
-                    s().kindled ? "bg-orange-400" : s().discovered ? "bg-emerald-400" : "bg-amber-300"
-                  }`}
-                  style={{ left: `${toMapPct(s().x)}%`, top: `${toMapPct(s().z)}%` }}
-                />
-              )}
-            </For>
-            {/* Rotating directional explorer chevron */}
-            <View
-              class="absolute w-4 h-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
-              style={{ left: `${playerMapX()}%`, top: `${playerMapY()}%` }}
-              rotateRad={headingRad()}
-            >
-              <Path
-                d="M 6 0.5 L 11 11 L 6 8.2 L 1 11 Z"
-                viewBox={[12, 12]}
-                class="w-3.5 h-3.5 fill-cyan-300 stroke-white stroke-[1.2]"
-              />
-            </View>
-          </View>
+          <Minimap
+            image={chart()?.texture ?? 0}
+            bounds={[-ISLAND_SIZE / 2, -ISLAND_SIZE / 2, ISLAND_SIZE / 2, ISLAND_SIZE / 2]}
+            x={transform()?.position.x ?? 0}
+            z={transform()?.position.z ?? 0}
+            heading={headingRad()}
+            markers={markers()}
+          />
           {/* Crisp North bezel medallion */}
           <View class="absolute -top-1.5 px-1.5 py-0.5 rounded-full bg-[#08141e]/92 border border-cyan-200/40 shadow-plate">
             <Text class="font-title text-[9px] font-bold text-cyan-200 leading-none text-trim">N</Text>
