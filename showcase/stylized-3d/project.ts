@@ -11,6 +11,7 @@ export default defineProject({
     title: "0:show:title",
     playing: "0:show:playing",
     paused: "0:show:paused",
+    workshop: "0:show:workshop",
   },
   perf: {
     "cpu ticks": 12,

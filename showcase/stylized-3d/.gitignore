@@ -1,6 +1,8 @@
 cooked/
 .og/
 og-out/
+/assets/lightmaps/workshop.*
+/content/lightmaps/workshop.ts
 
 # og-assets: the files og-assets.json pins, installed by `bun scripts/assets.ts ensure` (written by the tool)
 /assets/audio/shrine-theme.mp3
@@ -8,6 +10,9 @@ og-out/
 /assets/fonts/PTMono-Regular.ttf
 /assets/models/heroine.glb
 /assets/models/torii.glb
+/assets/textures/planks.color.jpg
+/assets/textures/planks.normal.jpg
+/assets/textures/village-plaster-diff.jpg
 /assets/ui/icon-beam.png
 /assets/ui/icon-blade.png
 /assets/ui/icon-dash.png

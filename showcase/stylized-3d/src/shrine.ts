@@ -43,7 +43,7 @@ export const ShrineAction = defineEvent("ShrineAction", {
   value: str(24),
 });
 
-function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
+export function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   if (!r.ok) throw new Error(r.reason);
   return r.value;
 }
@@ -361,6 +361,7 @@ export const ShrineDirector = defineSystem(
   },
   (_q, time, world) => {
     const st = must(world.resource(ShrineState));
+    if (st.look === "workshop") return;
     const heroine = named(world, "heroine");
     const blade = named(world, "spirit-blade");
     const beam = named(world, "spirit-beam");
