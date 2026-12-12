@@ -30,9 +30,12 @@ export const ShrineState = defineResource("ShrineState", {
   dashing: u32(0),
   dashTicks: u32(0),
   beamOn: u32(1),
+  tipX: f32(),
+  tipZ: f32(),
   clothMotion: f32(0),
   softCenterY: f32(0),
-  attackPower: f32(25),
+  steadyTicks: u32(),
+  attackPower: f32(),
 });
 
 export const ShrineAction = defineEvent("ShrineAction", {
@@ -49,6 +52,12 @@ function named(world: World, name: string): Entity {
   const e = world.find(name);
   if (e === null) throw new Error(`missing entity: ${name}`);
   return e;
+}
+
+function attackPower(world: World, heroine: Entity): number {
+  const power = og.play.attrGet(world, heroine, "attack");
+  if (power === null) throw new Error("missing heroine attack attribute");
+  return power;
 }
 
 export function startShrine(world: World): void {
@@ -222,8 +231,9 @@ export function startShrine(world: World): void {
     slot: "weapon",
     attr: "attack",
     bonus: 15,
-    equippedBy: heroine,
   }));
+  must(og.inventory.equip(world, heroine, blade));
+  must(world.resource(ShrineState)).attackPower = attackPower(world, heroine);
   must(world.insert(blade, og.ItemInstance, {
     durability: 100,
     maxDurability: 100,
@@ -246,6 +256,7 @@ export function startShrine(world: World): void {
     stiffness: 80000,
     bending: 0.02,
     damping: 0.92,
+    drag: 0.2, // Wind has no effect with both aerodynamic coefficients at zero.
     wind: { x: 2.2, y: 0.2, z: 0.8 },
     gust: 0.8,
     material: clothMat,
@@ -371,10 +382,11 @@ export const ShrineDirector = defineSystem(
         og.assert.reachable("heroine dashes with afterimages");
       } else if (action === "equip") {
         const on = value === "on" || (value === "" && st.equipped === 0);
-        st.equipped = on ? 1 : 0;
-        must(world.set(blade, og.Equipment, { equippedBy: on ? heroine : (0 as Entity) }));
+        if (on === (must(world.get(blade, og.Equipment)).equippedBy === heroine)) return;
+        must(on ? og.inventory.equip(world, heroine, blade) : og.inventory.unequip(world, blade));
         must(world.set(blade, og.Model, { visible: on }));
-        st.attackPower = on ? 25 : 10;
+        st.equipped = on ? 1 : 0;
+        st.attackPower = attackPower(world, heroine);
         og.assert.reachable("spirit blade toggled", { equipped: st.equipped });
       } else if (action === "beam") {
         const on = value === "on" || (value === "" && st.beamOn === 0);
@@ -412,17 +424,25 @@ export const ShrineDirector = defineSystem(
       }
     }
 
-    // Sample live Cloth & SoftBody physics for deterministic playtest verification.
-    const clothPts = og.physics.clothPoints(world, named(world, "shrine-banner"));
-    if (clothPts.ok && clothPts.value.length > 0) {
-      const tip = clothPts.value[clothPts.value.length - 1]!;
-      st.clothMotion = Math.hypot(tip.x + 2.55, tip.z + 4.8);
+    // Read the whole grid only four times a second. Compare with the first simulated tip.
+    if (time.tick > 0 && time.tick % 15 === 0) {
+      const points = must(og.physics.clothPoints(world, named(world, "shrine-banner")));
+      const tip = points[points.length - 1]!;
+      if (time.tick === 15) {
+        st.tipX = tip.x;
+        st.tipZ = tip.z;
+      }
+      st.clothMotion = Math.max(st.clothMotion, Math.hypot(tip.x - st.tipX, tip.z - st.tipZ));
       if (st.clothMotion > 0.05) og.assert.reachable("cloth banner flutters in wind");
     }
-    const soft = world.get(named(world, "spirit-orb"), og.SoftBody);
-    if (soft.ok) {
-      st.softCenterY = soft.value.center.y;
-      if (time.tick > 15 && st.softCenterY > 0.05) og.assert.reachable("soft body spirit orb settles");
+    // Require a quarter second at rest near the ground, not just a positive height in flight.
+    if (time.scaledDt > 0) {
+      const orb = must(world.get(named(world, "spirit-orb"), og.SoftBody));
+      const y = orb.center.y;
+      const steady = Math.abs(y - orb.radius) < 0.15 && Math.abs(y - st.softCenterY) < 0.002;
+      st.steadyTicks = steady ? Math.min(15, st.steadyTicks + 1) : 0;
+      st.softCenterY = y;
+      if (st.steadyTicks === 15) og.assert.reachable("soft body spirit orb settles");
     }
   },
 );
@@ -444,14 +464,15 @@ export const shrineCommands = {
 
 export function shrineFacts(world: World) {
   const st = must(world.resource(ShrineState));
+  const heroine = named(world, "heroine");
   return {
     look: st.look,
     lookChanges: st.lookChanges,
-    equipped: st.equipped,
+    equipped: must(world.get(named(world, "spirit-blade"), og.Equipment)).equippedBy === heroine ? 1 : 0,
     dashing: st.dashing,
     beamOn: st.beamOn,
     clothMotion: Number(st.clothMotion.toFixed(3)),
     softCenterY: Number(st.softCenterY.toFixed(3)),
-    attackPower: st.attackPower,
+    attackPower: attackPower(world, heroine),
   };
 }
