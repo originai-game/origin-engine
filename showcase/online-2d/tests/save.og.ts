@@ -25,6 +25,15 @@ test("a farm kept at dawn, and the language chosen, survive a relaunch", async (
   expect(run.then[0]!.quit).toBe(true);
 });
 
+test("an unanswered farm cannot be overwritten at dawn or by an explicit save", async () => {
+  const run = await runPlaytest({
+    platform: { outcomes: { "store.get": ["timeout"] } },
+    commands: ["0:show:playing", "0.4:sleep", "0.8:expect:state:day==2", "0.9:save", "1.1:expect:state:saves==0",
+      "1.2:menu", "1.7:show:playing", "1.9:save", "2.3:expect:state:savesAnswered==1", "2.4:quit"].join(";"),
+  });
+  expect(run.quit).toBe(true);
+});
+
 test("back to the title starts the game again, the same world as a launch", async () => {
   const run = await runPlaytest({
     runs: 2,

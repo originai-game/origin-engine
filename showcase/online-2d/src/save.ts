@@ -4,7 +4,7 @@
 // day, without restoring it) and then taken up again with world.restore, so
 // the farm survives a relaunch. Played alone: in a room the farm is the
 // room's.
-import { og, defineResource, defineSystem, u32, type World } from "@origingame/engine";
+import { og, bool, defineResource, defineSystem, u32, type World } from "@origingame/engine";
 import { Dawn, Daylight } from "./daylight.ts";
 import { must, type Command } from "./state.ts";
 
@@ -12,7 +12,7 @@ import { must, type Command } from "./state.ts";
 const SLOT = "farm";
 
 /** Saves made and answered, restores, and a save asked for. */
-export const Keep = defineResource("FarmKeep", { saves: u32(), saved: u32(), restores: u32(), asked: u32() });
+export const Keep = defineResource("FarmKeep", { saves: u32(), saved: u32(), restores: u32(), asked: u32(), ready: bool(false) });
 
 const alone = (world: World) => og.platform.roomInfo(world).state === "none";
 
@@ -35,6 +35,7 @@ export const KeepFarm = defineSystem(
     if (!alone(world)) return;
     const k = must(world.resource(Keep));
     for (const _ of world.events(og.WorldRestored)) {
+      k.ready = true;
       k.restores += 1;
       og.assert.reachable("the farm is taken up again from its slot", { day: must(world.resource(Daylight)).day });
     }
@@ -44,16 +45,20 @@ export const KeepFarm = defineSystem(
         k.saved += 1;
         og.assert.reachable("the farm is saved to its slot");
       }
-      if (r?.method !== "slot.load") continue;
-      const text = r.ok ? (r.data as { text?: string | null }).text : null;
+      if (r?.method !== "slot.load" || !r.ok || k.ready) continue;
+      const { slot, text } = r.data as { slot: string; text: string | null };
+      if (slot !== SLOT) continue;
+      if (text === null) k.ready = true;
       if (typeof text !== "string") continue;
-      const day = (must(og.saveRecords(world, text, Daylight.name))[0]?.value as { day?: number } | undefined)?.day ?? 0;
-      og.assert.always(day >= 1, "a kept farm holds its day", { day });
-      must(world.restore(text));
+      const records = og.saveRecords(world, text, Daylight.name);
+      if (!records.ok) continue;
+      const day = (records.value[0]?.value as { day?: number } | undefined)?.day ?? 0;
+      if (day < 1 || !world.restore(text).ok) continue;
       // The restored world carries the slot's numbers as saved; what was found is noted once it applies.
       return;
     }
-    if (world.events(Dawn).length > 0 || k.asked > 0) {
+    // A timeout is not an empty farm. Returning to the title retries the read.
+    if (k.ready && (world.events(Dawn).length > 0 || k.asked > 0)) {
       k.asked = 0;
       save(world);
     }
