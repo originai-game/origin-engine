@@ -31,8 +31,8 @@ struct GrassOut {
   // How far into the field's distance the blade stands (0 near, 1 where
   // it lights as the ground under it does).
   @location(4) far: f32,
-  // How high above its root this point of the blade stands (m).
-  @location(5) above: f32,
+  // Signed optical depth below the local canopy (negative above it).
+  @location(5) optical_depth: f32,
   // Taper changes the footprint along the blade. Interpolate it exactly
   // as the prepass does, not from a triangle's provoking vertex.
   @location(6) resolved: f32,
@@ -146,8 +146,10 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   o.color = grass_color(r.blade, v.t, o.far, v.resolved, world_xz) * grass_gust_sheen(grass.wind[0], world_xz, GRASS_GUST_SHEEN);
   // A narrow strip samples several stems at different depths in the
   // canopy. Filter self-shadow and ambient occlusion together.
-  o.above = mix(grass.canopy.y * 0.6, max(v.world.y - r.blade.root.y, 0.0), 0.4 + 0.6 * v.resolved);
-  o.shading = vec3<f32>(grass_occlusion(o.above), grass_sheen(v.t, v.resolved), v.t);
+  let top = mix(r.blade.canopy * grass.shape.x, grass.canopy.y, o.far);
+  let above = mix(top * 0.6, max(v.world.y - r.blade.root.y, 0.0), 0.4 + 0.6 * v.resolved);
+  o.optical_depth = grass.canopy.x * (top - above);
+  o.shading = vec3<f32>(grass_occlusion(o.optical_depth), grass_sheen(v.t, v.resolved), v.t);
   o.local = v.world - r.blade.root;
   o.strip = grass_strip_at(r, v.t);
   o.uv = v.uv;
@@ -196,20 +198,6 @@ fn grass_transmittance(p: vec3<f32>) -> f32 {
 
 // How fast light dims through a canopy of blades (per metre).
 const GRASS_EXTINCTION: f32 = 1.6;
-
-// The sunlight left at a point `above` metres over its root after
-// crossing the field's own canopy towards the sun `l` (G5): the canopy a
-// slab from the ground to grass.canopy.y, as thick along the ray as the
-// point is deep in it over the sun's height, its extinction the blades'
-// density times their width (Beer-Lambert through a turbid layer: Monsi
-// and Saeki's law of light in a plant canopy, 1953, the leaf area along
-// the ray standing for their leaf area index). Self-shadowing the
-// cascades are too coarse to draw: dense grass darkens towards its roots,
-// the more the lower the sun.
-fn grass_canopy(above: f32, l: vec3<f32>, far: f32) -> f32 {
-  let deep = max(grass.canopy.y - above, 0.0);
-  return meadow_sun(grass.canopy.x * deep, l.y, far);
-}
 
 // The irradiance field's harmonics at `p`, from the field's light grid
 // (cover_blades_light.wgsl) and not a gather of its own: a blade is a
@@ -322,7 +310,7 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
   if (n_dot_l > 0.0) {
     // The field's own canopy over the blade; a far blade under the
     // field's mean, as the ground it stands on.
-    let canopy = grass_canopy(in.above, l, in.far);
+    let canopy = meadow_sun(max(in.optical_depth, 0.0), l.y, in.far);
     if (backlit) {
       // The field's own blades are among the casters between a backlit
       // blade and the sun, and the light comes through them: Beer-Lambert

@@ -246,18 +246,16 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   return out;
 }
 
-// The share of the sky a point `above` metres over its root sees through
-// the field's canopy (grass_canopy's slab, its extinction k per metre of
-// a level ray): the neighbours' shade, darkest at the root. Blades stand
+// The share of the sky a point sees through its local canopy at signed
+// optical depth k·deep: the neighbours' shade, darkest at the root. Blades stand
 // upright, so a ray at θ from the zenith crosses k·deep·tan θ of them;
 // over a uniform sky that is 2∫exp(-k·deep·tan θ) cos θ sin θ dθ, which
-// 1 / (1 + 0.6 k·deep)² fits within 0.03 (Monsi and Saeki's canopy, lit
+// we approximate as 1 / (1 + 0.75 k·deep)² (Monsi and Saeki's canopy, lit
 // by diffuse light: Campbell and Norman, *An Introduction to
 // Environmental Biophysics*, 1998, §15.4). A sparse field barely shades
 // its roots; a dense one darkens towards them.
-fn grass_occlusion(above: f32) -> f32 {
-  let a = grass.canopy.x * max(grass.canopy.y - above, 0.0);
-  let d = 1.0 + 0.75 * a;
+fn grass_occlusion(optical_depth: f32) -> f32 {
+  let d = 1.0 + 0.75 * max(optical_depth, 0.0);
   return 1.0 / (d * d);
 }
 

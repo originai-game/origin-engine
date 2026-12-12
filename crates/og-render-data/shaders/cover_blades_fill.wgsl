@@ -36,7 +36,7 @@ const GRASS_SLICE: u32 = 512u;
 const GRASS_TILE_POINTS: u32 = 1024u;
 const GRASS_BUCKET: u32 = 16u;
 const GRASS_BUCKETS: u32 = 64u;
-// A packed blade's mark (grass_pack leaves w's top bits clear).
+// A packed blade's mark (grass_pack leaves w's top bit clear).
 const GRASS_STORED: u32 = 0x80000000u;
 
 // blades.rs FillGpu.
@@ -103,7 +103,9 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
   // stacking every root that would cross it on a straight line.
   let local = rel - corner;
   let room = select(fill.chunk.x - local, local, pull > vec2<f32>(0.0));
-  rel -= pull * smoothstep(vec2<f32>(0.0), max(2.0 * abs(pull), vec2<f32>(1e-5)), room);
+  let shift = pull * smoothstep(vec2<f32>(0.0), max(2.0 * abs(pull), vec2<f32>(1e-5)), room);
+  rel -= shift;
+  let radial = (clump.zw - shift) / (0.5 * fill.clump.x);
   if (any(rel < vec2<f32>(0.0)) || any(rel >= terrain.extent.xy)) { return none; }
   let rank = (f32(point) + 0.5) / f32(GRASS_TILE_POINTS);
   // Where the field grows: the placement kernel's chance at the point
@@ -144,11 +146,17 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
   // clump's, and the swales the field lies in (six clumps and two across),
   // which carry the variation over the clumps' edges. None is taller than
   // the tallest blade, and none varies where the variation is 0.
-  let wave = 0.6 * wind_noise(rel / (6.0 * fill.clump.x) + vec2<f32>(17.0, 31.0))
-    + 0.4 * wind_noise(rel / (2.0 * fill.clump.x) + vec2<f32>(53.0, 11.0));
-  let short = 0.3 * hash_to_unit(pcg(seed ^ 0x68u)) + 0.25 * clump.y + 0.45 * (1.0 - wave);
+  // Rotate the shorter octave off the long one's grid. Restore the
+  // contrast lost by averaging, keeping the canopy's midpoint at 0.5.
+  let q = rel / fill.clump.x;
+  let across = vec2f(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y);
+  let wave = 0.6 * wind_noise(q / 6.0 + vec2f(17.0, 31.0))
+    + 0.4 * wind_noise(across / 2.0 + vec2f(53.0, 11.0));
+  let growth = smoothstep(0.15, 0.85, wave);
+  let patch_short = 0.2 * clump.y + 0.6 * (1.0 - growth);
+  let short = 0.2 * hash_to_unit(pcg(seed ^ 0x68u)) + patch_short;
   // A tuft is a mound: its rim's blades shorter than its centre's.
-  let rim = clamp(length(clump.zw) / max(fill.clump.x * 0.5, 1e-4), 0.0, 1.0);
+  let rim = min(length(radial), 1.0);
   let mound = 1.0 - 0.2 * rim * rim * clamp(fill.clump.y, 0.0, 1.0);
   let tall = scaled * mound * (1.0 - fill.shape.y * short);
   if (tall < 0.01) { return none; }
@@ -158,15 +166,18 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
   b.variant = variant_hash % variants;
   b.facing = hash_to_unit(pcg(seed ^ 0x66u));
   b.height = tall / max(fill.shape.x, 1e-3);
+  // Average only the independent stem variation. Neighbours share this
+  // patch's growth, painted height, edge scale and tuft profile.
+  b.canopy = scaled * mound * (1.0 - fill.shape.y * (0.1 + patch_short)) / max(fill.shape.x, 1e-3);
   let width = fill.chunk.w * (0.75 + 0.5 * hash_to_unit(pcg(seed ^ 0x77u)));
   b.width = width / (GRASS_WIDTH_RANGE * max(fill.chunk.w, 1e-5));
   b.seed = hash_to_unit(pcg(seed ^ 0x5eu));
   b.clump = clump.x;
   b.rank = rank / keep;
-  // Out from its clump's centre, more at its rim.
-  let out = clump.zw / max(fill.clump.x * 0.5, 1e-4);
-  let out_len = length(out);
-  b.away = select(vec2<f32>(0.0), out / max(out_len, 1e-6) * min(out_len, 1.0), out_len > 1e-4);
+  // Some tussocks stand upright while others fan out. Measure from the
+  // settled root, including the reduced pull at a chunk boundary.
+  let fan = 0.55 + 0.45 * hash_to_unit(pcg(clump_hash ^ 0xb3u));
+  b.away = radial * (fan / max(length(radial), 1.0));
   let words = grass_pack(b, corner, fill.chunk.x, fill.clump.z, fill.clump.w);
   return vec4<u32>(words.xyz, words.w | GRASS_STORED);
 }

@@ -94,11 +94,13 @@ fn grass_straw(c: vec3<f32>) -> vec3<f32> {
 // 0..variants); w its rank over the share its spot keeps (12 bits: a
 // draw keeps it while the distance's share is above it), and how far it
 // leans out of its clump at rest (8 bits each, x and z, -1..1, the
-// terrain's space).
+// terrain's space). The local canopy height as a fraction of the field's
+// tallest uses z[28..31] and w[28..30]; w[31] is the fill's stored flag.
 struct GrassBlade {
   root: vec3<f32>,
   facing: f32,
   height: f32,
+  canopy: f32,
   width: f32,
   seed: f32,
   clump: f32,
@@ -118,11 +120,12 @@ fn grass_pack(b: GrassBlade, corner: vec2<f32>, side: f32, low: f32, range: f32)
   let r = (b.root.xz - corner) / side;
   let y = (b.root.y - low) / max(range, 1e-6);
   let facing = u32(fract(b.facing) * 256.0) & 0xffu;
+  let canopy = grass_q(b.canopy, 127.0);
   return vec4<u32>(
     grass_q(r.x, 65535.0) | (grass_q(r.y, 65535.0) << 16u),
     grass_q(y, 65535.0) | (facing << 16u) | (grass_q(b.seed, 255.0) << 24u),
-    grass_q(b.height, 255.0) | (grass_q(b.width, 255.0) << 8u) | (grass_q(b.clump, 255.0) << 16u) | ((b.variant & 0xfu) << 24u),
-    grass_q(b.rank, 4095.0) | (grass_q(b.away.x * 0.5 + 0.5, 255.0) << 12u) | (grass_q(b.away.y * 0.5 + 0.5, 255.0) << 20u),
+    grass_q(b.height, 255.0) | (grass_q(b.width, 255.0) << 8u) | (grass_q(b.clump, 255.0) << 16u) | ((b.variant & 0xfu) << 24u) | (canopy << 28u),
+    grass_q(b.rank, 4095.0) | (grass_q(b.away.x * 0.5 + 0.5, 255.0) << 12u) | (grass_q(b.away.y * 0.5 + 0.5, 255.0) << 20u) | ((canopy >> 4u) << 28u),
   );
 }
 
@@ -137,6 +140,7 @@ fn grass_unpack(words: vec4<u32>, corner: vec2<f32>, side: f32, low: f32, range:
   b.facing = f32((words.y >> 16u) & 0xffu) / 256.0;
   b.seed = f32(words.y >> 24u) / 255.0;
   b.height = f32(words.z & 0xffu) / 255.0;
+  b.canopy = f32((words.z >> 28u) | ((words.w >> 24u) & 0x70u)) / 127.0;
   b.width = f32((words.z >> 8u) & 0xffu) / 255.0;
   b.clump = f32((words.z >> 16u) & 0xffu) / 255.0;
   b.variant = (words.z >> 24u) & 0xfu;
