@@ -29,6 +29,18 @@
       "sha256": "a4f815983fd78365a499d1e8b4c6bed8e91ca34f325302aa4e6c72b7e109a15c",
       "size": 2577280,
       "visibility": "public"
+    },
+    {
+      "path": "assets/ui/icon-coolant.png",
+      "sha256": "3c9a9ebb6594f1a0e3f1c4a2f39137dba3ac28714a7ec54e0c02ad3202ac25f5",
+      "size": 40774,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/ui/icon-rally.png",
+      "sha256": "c810f8becfd8f69268bfef044b4730c561e982ea43cf1900f272ae1a35a629a7",
+      "size": 34933,
+      "visibility": "public"
     }
   ]
 }

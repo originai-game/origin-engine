@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
 import { Show, Text, View, mount, t, useResource } from "@origingame/engine/ui";
-import { Button, KeyHints, MenuEntry, MenuList, Panel, SafeFrame, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { AbilitySlot, InputGlyph, MenuEntry, MenuList, Readout, SafeFrame, Screen, Tab, Tabs, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { OutpostAction, OutpostState, SQUAD_COUNT } from "./outpost.ts";
 import "../content/strings/game.en.ts";
 
@@ -20,7 +20,7 @@ export const screens = defineScreenStack<string>({
 export function startUi(world: World): void {
   og.ui.configure(world, {
     // The skin: the scrim and the wells take the scene's dusk, the panels its plate.
-    theme: { radius: { panel: 10 }, colors: { shade: "#07101c", "layer-1": "#0d192b" } },
+    theme: { radius: { panel: 10 }, colors: { accent: "#67e8f9", "accent-hover": "#a5f3fc", "accent-active": "#22d3ee", "accent-fg": "#04202a", "accent-ink": "#a5f3fc", shade: "#07101c", "layer-1": "#0d192b" } },
     font: (() => {
       const f = og.load.font(world, "base/fonts/InstrumentSans-Regular");
       if (!f.ok) throw new Error(f.reason);
@@ -36,51 +36,37 @@ export function startUi(world: World): void {
   screens.start(world);
 }
 
+const heading = "font-sans font-bold tracking-[0.04em] uppercase text-fg-strong text-shadow-lg";
+const kicker = "font-sans text-xs font-semibold tracking-[0.26em] uppercase text-accent-ink";
+
 function Hud(props: { world: World }) {
   const { world } = props;
   const st = useResource(OutpostState);
   const ask = (action: string, value = "") => og.input.intent(world, OutpostAction, { action, value });
   return (
-    <View class="absolute inset-0 pointer-events-none">
-      <SafeFrame class="justify-between">
-        <View class="flex-row items-start justify-between p-5">
-          <View class="flex-col gap-y-1 ps-3 border-s-2 border-s-cyan-300/90">
-            <Text class="text-xs font-semibold tracking-[0.22em] uppercase text-cyan-300">{t("game.title")}</Text>
-            <Text class="text-sm font-mono text-slate-100">{`${t("hud.camera")}: ${st()?.cameraMode === "fps" ? t("hud.fps") : t("hud.pan")}`}</Text>
-            <Text class="text-xs font-mono text-cyan-100/85">{`${t("hud.squad")}: ${SQUAD_COUNT} units  ·  ${t("hud.formation")}: ${st()?.formation ?? "perimeter"}`}</Text>
-          </View>
-          <View class="flex-row gap-x-2 pointer-events-auto">
-            <Button
-              id="cam-pan"
-              variant={st()?.cameraMode !== "fps" ? "primary" : "outline"}
-              size="sm"
-              label={t("hud.pan")}
-              onPress={() => ask("cam", "pan")}
-            >
-              {t("hud.pan")}
-            </Button>
-            <Button
-              id="cam-fps"
-              variant={st()?.cameraMode === "fps" ? "primary" : "outline"}
-              size="sm"
-              label={t("hud.fps")}
-              onPress={() => ask("cam", "fps")}
-            >
-              {t("hud.fps")}
-            </Button>
-          </View>
+    <SafeFrame class="pointer-events-none">
+      {/* Top-start: the squad and how it stands */}
+      <View class="absolute top-6 start-7 flex-row items-start gap-x-8">
+        <Readout label={t("hud.squad")} value={SQUAD_COUNT} of={t("hud.units")} />
+        <Readout label={t("hud.formation")} value={t(`formation.${st()?.formation ?? "perimeter"}`)} tone="accent" note={t("hud.rallies", { count: st()?.rallyCount ?? 0 })} />
+      </View>
+      {/* Top-end: the view the commander looks through */}
+      <View class="absolute top-5 end-6 flex-col items-end gap-y-2 pointer-events-auto">
+        <View class="flex-row items-center gap-x-2">
+          <Text class={`${kicker} text-shadow-sm`}>{t("hud.camera")}</Text>
+          <InputGlyph action="toggleCam" size="sm" variant="badge" />
         </View>
-        <View class="flex-row items-center justify-end gap-x-3 p-5">
-          <KeyHints
-            hints={[
-              { action: "toggleCam", label: t("hud.camera") },
-              { action: "rallySquad", label: t("hud.rally") },
-              { action: "toggleVortex", label: t("hud.vortex") },
-            ]}
-          />
-        </View>
-      </SafeFrame>
-    </View>
+        <Tabs label={t("hud.camera")} variant="pills" value={st()?.cameraMode === "fps" ? "fps" : "pan"} onValueChange={(mode) => ask("cam", mode)} class="p-1 rounded-full bg-shade/60" tabClass="text-fg-soft">
+          <Tab agentId="cam-pan" value="pan">{t("hud.pan")}</Tab>
+          <Tab agentId="cam-fps" value="fps">{t("hud.fps")}</Tab>
+        </Tabs>
+      </View>
+      {/* Bottom-end: the squad's orders, each on its key */}
+      <View class="absolute bottom-6 end-6 flex-row items-end gap-x-3">
+        <AbilitySlot icon="base/ui/icon-rally" name={t("hud.rally")} action="rallySquad" showName />
+        <AbilitySlot icon="base/ui/icon-coolant" name={t("hud.vortex")} action="toggleVortex" ready={(st()?.vortexOn ?? 1) !== 0} showName />
+      </View>
+    </SafeFrame>
   );
 }
 
@@ -104,19 +90,22 @@ export function mountUi(world: World): void {
         class="justify-center"
         backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-shade/85 via-shade/40 to-transparent" />}
       >
-        <View class="flex-col items-start gap-y-4 max-w-lg ps-8">
-          <Text class="text-xs font-semibold tracking-[0.26em] uppercase text-cyan-300">{t("game.tagline")}</Text>
-          <Text role="heading" level={1} class="text-6xl leading-none font-bold tracking-[0.04em] uppercase text-slate-50">{t("game.title")}</Text>
-          <Text class="text-sm leading-relaxed text-slate-200">{t("game.premise")}</Text>
-          <Button id="deploy-squad" variant="primary" size="lg" autofocus onPress={play} label={t("menu.deploy")}>{t("menu.deploy")}</Button>
+        <View class="flex-col items-start gap-y-7 max-w-xl ps-8">
+          <View class="flex-col items-start gap-y-4">
+            <Text class={kicker}>{t("game.tagline")}</Text>
+            <Text role="heading" level={1} class={`${heading} text-6xl leading-none`}>{t("game.title")}</Text>
+            <Text class="text-base leading-relaxed text-fg-soft text-shadow-sm">{t("game.premise")}</Text>
+          </View>
+          <MenuList wrap label={t("game.title")}>
+            <MenuEntry id="deploy-squad" label={t("menu.deploy")} size="lg" autofocus onPress={play} />
+          </MenuList>
         </View>
       </Screen>
-      <Screen stack={screens} name="paused" scrim class="items-center justify-center" onBack={play}>
-        <Panel title={t("menu.paused")} level={1} size="xs" class="items-center" titleClass="text-3xl font-bold uppercase text-fg-strong">
-          <MenuList wrap label={t("menu.paused")} class="w-full">
-            <MenuEntry id="resume" label={t("menu.resume")} size="md" autofocus onPress={play} />
-          </MenuList>
-        </Panel>
+      <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start ps-8 gap-y-7" onBack={play}>
+        <Text role="heading" level={1} class={`${heading} text-4xl leading-none`}>{t("menu.paused")}</Text>
+        <MenuList wrap label={t("menu.paused")}>
+          <MenuEntry id="resume" label={t("menu.resume")} size="md" autofocus onPress={play} />
+        </MenuList>
       </Screen>
     </View>
   ), {}, { layer: "menu" });
