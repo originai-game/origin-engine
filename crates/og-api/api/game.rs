@@ -634,12 +634,12 @@ pub fn saveRecords(
 #[og::aliases("restart game, play again, reset world")]
 #[og::host(false)]
 #[og::returns(
-    "Refused inside a system or hook, for engine resources or if a world operation fails. Does not roll back earlier changes."
+    "Refused inside a system or hook, for engine resources other than og.PlatformGrants or if a world operation fails. Does not roll back earlier changes."
 )]
 pub fn resetWorld(
     /// The world.
     world: World,
-    /// Game resources to reset, usually GameDesc.resources. Omit a resource from the list to keep it.
+    /// Game resources to reset, usually GameDesc.resources. Include og.PlatformGrants only when discarding the inventory and reloading its matching grants from the same save before requesting entitlements.
     resources: List<AnyResource>,
 ) -> Result<Void> {
 }

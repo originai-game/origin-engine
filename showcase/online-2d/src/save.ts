@@ -6,6 +6,7 @@
 // room's.
 import { og, bool, defineResource, defineSystem, u32, type World } from "@origingame/engine";
 import { Dawn, Daylight } from "./daylight.ts";
+import { deliverPacks, Platform } from "./platform.ts";
 import { must, type Command } from "./state.ts";
 
 /** The slot the farm is kept in. */
@@ -20,35 +21,50 @@ export function startSave(world: World): void {
   must(og.platform.loadSlot(world, { slot: SLOT }));
 }
 
-function save(world: World): void {
+function save(world: World): number {
   const k = must(world.resource(Keep));
   const text = must(world.snapshot());
-  must(og.platform.saveSlot(world, { slot: SLOT, text, meta: { day: must(world.resource(Daylight)).day } }));
+  const request = must(og.platform.saveSlot(world, { slot: SLOT, text, meta: { day: must(world.resource(Daylight)).day } }));
   k.saves += 1;
+  return request;
 }
 
 /** Save at dawn or when asked; take up a found farm; count the restores. */
 export const KeepFarm = defineSystem(
   "KeepFarm",
-  { reads: [og.PlatformAnswered, og.WorldRestored, Dawn], writes: [Keep], access: { resources: [Daylight] } },
+  { reads: [og.PlatformAnswered, og.PlatformNotice, og.WorldRestored, Dawn], writes: [Keep, Platform, og.PlatformGrants], access: { resources: [Daylight], write: [og.Container, og.ItemStack] } },
   (_q, _t, world) => {
     if (!alone(world)) return;
     const k = must(world.resource(Keep));
+    const scope = og.ui.scope(world, "farm-purchases", { session: true });
+    const pending = scope.writable<Record<number, string[]>>("pending", {});
     for (const _ of world.events(og.WorldRestored)) {
       k.ready = true;
+      og.platform.entitlements(world);
       k.restores += 1;
       og.assert.reachable("the farm is taken up again from its slot", { day: must(world.resource(Daylight)).day });
     }
     for (const ev of world.events(og.PlatformAnswered)) {
       const r = og.platform.result(world, ev.request);
-      if (r?.method === "slot.save" && r.ok) {
+      if (r?.method === "slot.save") {
+        const receipts = scope.get(pending)[ev.request];
+        if (receipts) {
+          const remaining = { ...scope.get(pending) };
+          delete remaining[ev.request];
+          must(pending.set(remaining));
+          if (r.ok) for (const purchase of receipts) must(og.platform.consume(world, purchase));
+        }
+        if (!r.ok) continue;
         k.saved += 1;
         og.assert.reachable("the farm is saved to its slot");
       }
       if (r?.method !== "slot.load" || !r.ok || k.ready) continue;
       const { slot, text } = r.data as { slot: string; text: string | null };
       if (slot !== SLOT) continue;
-      if (text === null) k.ready = true;
+      if (text === null) {
+        k.ready = true;
+        og.platform.entitlements(world);
+      }
       if (typeof text !== "string") continue;
       const records = og.saveRecords(world, text, Daylight.name);
       if (!records.ok) continue;
@@ -58,9 +74,12 @@ export const KeepFarm = defineSystem(
       return;
     }
     // A timeout is not an empty farm. Returning to the title retries the read.
-    if (k.ready && (world.events(Dawn).length > 0 || k.asked > 0)) {
+    if (!k.ready) return;
+    const receipts = deliverPacks(world);
+    if (receipts.length || world.events(Dawn).length > 0 || k.asked > 0) {
       k.asked = 0;
-      save(world);
+      const request = save(world);
+      if (receipts.length) must(pending.set({ ...scope.get(pending), [request]: receipts }));
     }
   },
 );

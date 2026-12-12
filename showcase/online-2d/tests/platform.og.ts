@@ -1,6 +1,6 @@
 // The farm on a scripted platform (PlaytestDesc.platform): who plays and
 // their friends and invites, the store's seed pack bought after a cancelled
-// try (its seeds reach the bag as a one-tick order), an invitation sent, the
+// try (its seeds and receipt are saved together), an invitation sent, the
 // farm shared, a host notice arriving as a toast, and at dawn the harvest
 // sent to the leaderboard, the best, the cloud record and an achievement.
 import { expect, test } from "bun:test";
@@ -8,6 +8,23 @@ import { runPlaytest } from "@origingame/engine/playtest";
 import { budget } from "./budget.ts";
 
 interface UiDump { elements: { name?: string; text?: string; role?: string; fontSize?: number; textLines?: [number, number, number, number][] }[] }
+
+test("a delayed pack survives a failed write and an entitlement replay without doubling the seeds", async () => {
+  const run = await runPlaytest({
+    platform: {
+      products: [{ id: "seed-pack", title: "Seed pack" }],
+      outcomes: { "purchase.buy": ["pending"], "store.set": ["timeout", "ok"] },
+    },
+    commands: [
+      "0:show:playing", "0.4:pack", "0.8:expect:state:bought==1", "0.8:expect:state:seeds0==16",
+      "0.8:expect:state:savesAnswered==0", "0.9:menu",
+      "1.5:expect:state:seeds0==16", "1.5:expect:state:savesAnswered==1", "1.6:menu",
+      "2.3:expect:state:restores==1", "2.3:expect:state:seeds0==16", "2.3:expect:state:bought==1", "2.4:quit",
+    ].join(";"),
+    invariants: ["state:bought<=1", "state:seeds0<=16"],
+  });
+  expect(run.quit).toBeTrue();
+});
 
 test("the platform answers: a cancelled then completed seed pack, invites, a notice, and a dawn's harvest on the board", async () => {
   const key = (at: number, code: string, hold = 0.05) => `${at}:key_down:${code};${at + hold}:key_up:${code}`;

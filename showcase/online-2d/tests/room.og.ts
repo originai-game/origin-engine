@@ -16,11 +16,12 @@ const START = { x: 23, y: 22.5 };
 
 test("both seats supply inputs: each farmer walks from its own peer's keys, one shared farm", async () => {
   const end = ["3:dump_entity:farmer-0:f0.json", "3:dump_entity:farmer-1:f1.json", "3:dump_entity:ears:ears.json", "3:get:og.Lockstep:lock.json", "3:get:og.Camera:cam.json", "3:expect:state:seated==2", "3:expect:state:running==1", "3:expect:state:finalKnown==1", "3.1:quit"];
-  const south = ["0:show:playing", "0.5:key_down:KeyS", "1.6:key_up:KeyS", ...end].join(";");
-  const east = ["0:show:playing", "0.5:key_down:KeyD", "1.6:key_up:KeyD", ...end].join(";");
+  const south = ["0:show:playing", "0.5:key_down:KeyS", "1.6:key_up:KeyS", "1.8:pack", "2.9:expect:state:localSeeds==16", ...end].join(";");
+  const east = ["0:show:playing", "0.5:key_down:KeyD", "1.6:key_up:KeyD", "2.9:expect:state:localSeeds==10", ...end].join(";");
   const run = await runPlaytest({
     size: "960x540",
     commands: south,
+    platform: { products: [{ id: "seed-pack", title: "Seed pack" }], outcomes: { "purchase.buy": ["pending"] } },
     room: { players: 2, name: "farm", commands: [south, east] },
     invariants: ["state:seated>=1"],
     require: ["both seats supply inputs", "a second farmer joins", "a farmer steps"],

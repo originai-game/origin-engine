@@ -3,7 +3,7 @@
 // read with og.table); coins are a row too, so a purse is a count. The
 // farm chest in the yard is a container both farmers share (src/yard.ts).
 import { og, defineComponent, defineSystem, u32, type Entity, type TableRow, type World } from "@origingame/engine";
-import { Farmer, farmerOf } from "./farmers.ts";
+import { Farmer, farmerOf, localSeat } from "./farmers.ts";
 import { GoodRow } from "./schema/goods.ts";
 import { VERB, seatOrders } from "./input.ts";
 import { GOODS, SEATS, must } from "./state.ts";
@@ -105,6 +105,7 @@ export function goodsFacts(world: World) {
     out[`seeds${seat}`] = held.filter((s) => goodOf(world, s.item).days > 0).reduce((n, s) => n + s.count, 0);
     out[`crops${seat}`] = held.filter((s) => goodOf(world, s.item).worth > 0).reduce((n, s) => n + s.count, 0);
   }
+  out.localSeeds = out[`seeds${localSeat(world)}`] ?? 0;
   const chest = world.find("chest");
   if (chest !== null && world.has(chest, og.Container)) out.chest = contents(world, chest).reduce((n, s) => n + s.count, 0);
   return out;

@@ -599,6 +599,24 @@ pub fn entitlements(
 ) -> u32 {
 }
 
+/// A completed purchase reported by the host.
+pub struct PurchaseReceipt {
+    /// Opaque purchase id for grant and consume.
+    pub purchase: String,
+    /// Number of units purchased.
+    pub quantity: u32,
+}
+
+/// Completed purchases of one consumable product in this tick's buy answers, settlement notices and unconsumed entitlements. Read og.PlatformAnswered and og.PlatformNotice. Ask for entitlements after loading the save. Deduplicated within the tick only: call grant before delivery and consume after saving delivery. Does not grant, consume or start a request.
+#[og::host(false)]
+pub fn consumables(
+    /// The world receiving the host's answers.
+    world: World,
+    /// A consumable id from the game's store.
+    product: String,
+) -> List<PurchaseReceipt> {
+}
+
 /// Tell the host a consumable purchase was delivered: it leaves the entitlements. Grant it first (og.platform.grant).
 #[og::returns(
     "Refused for a malformed id (1 to 128 of letters, digits, `.`, `_`, `-` and `:`). The answer's data is `{ purchase, product, consumed: true }`; `not_found` for a purchase not owned or already consumed."

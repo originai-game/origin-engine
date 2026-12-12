@@ -105,7 +105,7 @@ export const Walk = defineSystem(
 );
 
 /** This peer's seat: og.Lockstep.localPlayer in a room, seat 0 alone or on one screen. */
-const localSeat = (world: World): number => {
+export const localSeat = (world: World): number => {
   const lock = must(world.resource(og.Lockstep));
   return lock.running ? lock.localPlayer : 0;
 };

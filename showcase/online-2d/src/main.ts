@@ -48,7 +48,7 @@ function start(world: World): void {
 // The loaded map outlives its entity: its plots get their cooked soil back first.
 const restart = (world: World) => {
   laySoil(world);
-  must(og.resetWorld(world, resources));
+  must(og.resetWorld(world, [...resources, og.PlatformGrants]));
   start(world); // Ask the platform and the save slot anew.
   og.assert.reachable("the farm starts afresh");
 };

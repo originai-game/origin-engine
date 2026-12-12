@@ -72,7 +72,9 @@ export function resetWorld(world: Api.World, resources: readonly Api.AnyResource
   // Resolve live handles before removing anything, so an unknown resource leaves the world intact.
   const resets: { fields: Api.Fields; value: Record<string, unknown> }[] = [];
   for (const resource of resources) {
-    if (resource.name.startsWith("og.")) return { ok: false, reason: `og.resetWorld takes game resources, not ${resource.name}` };
+    if (resource.name.startsWith("og.") && resource !== BUILTINS.PlatformGrants) {
+      return { ok: false, reason: `og.resetWorld takes game resources and og.PlatformGrants, not ${resource.name}` };
+    }
     const result = world.resource(resource);
     if (!result.ok) return result;
     resets.push({ fields: resource.fields, value: result.value });

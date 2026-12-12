@@ -10,6 +10,7 @@
 import { og, defineResource, defineSystem, str, u32, type World } from "@origingame/engine";
 import { Field } from "./crops.ts";
 import { Dawn, Daylight } from "./daylight.ts";
+import { farmerOf } from "./farmers.ts";
 import { good } from "./goods.ts";
 import { FarmCommand, VERB } from "./input.ts";
 import { must, type Command } from "./state.ts";
@@ -33,7 +34,6 @@ export function startPlatform(world: World): void {
   og.platform.friends(world, { count: 10 });
   og.platform.invites(world);
   must(og.platform.products(world, { ids: [PACK] }));
-  og.platform.entitlements(world);
   og.platform.achievements(world);
   og.platform.leaderboardTop(world, { board: BOARD, count: 5 });
   must(og.platform.storeGet(world, RECORD));
@@ -74,7 +74,11 @@ export const PlatformAnswers = defineSystem(
         p.around = rows.length;
         p.mine = rows.some((e) => e.me === true) ? 1 : 0;
       }
-      else if (r.method === "store.list") p.keys = list(d, "keys");
+      else if (r.method === "store.list") {
+        // The record and the best score are public keys. A slot may occupy several private parts.
+        const keys = (d["keys"] ?? []) as { key: string }[];
+        p.keys = keys.filter(({ key }) => key === RECORD || key === BOARD).length;
+      }
       else if (r.method === "store.get" && d["key"] === RECORD) p.record = Number((d["value"] as Data | null)?.["harvested"] ?? 0);
       else if (r.method === "store.get" && d["key"] === SETTINGS) {
         // The language the player chose last time (the `lang` command saves it).
@@ -84,10 +88,6 @@ export const PlatformAnswers = defineSystem(
       else if (d["unlocked"] === true && d["new"] === true) p.unlocked += 1;
       else if (d["shared"] === true) p.shared += 1;
       else if (typeof d["invite"] === "string") p.invited += 1;
-      else if (typeof d["purchase"] === "string" && d["state"] === "completed") {
-        p.bought += 1;
-        og.assert.reachable("a seed pack is bought");
-      }
     }
     for (const ev of world.events(og.PlatformNotice)) {
       const n = og.platform.notice(world, ev.notice);
@@ -112,19 +112,32 @@ export const PlatformAnswers = defineSystem(
   },
 );
 
-/** A bought pack, read without writing the world, becomes a one-tick order: every peer puts its seeds in the buyer's bag. */
+/** On a personal farm, save the whole pack and its grant together before consuming the receipt. */
+export function deliverPacks(world: World): string[] {
+  const delivered: string[] = [];
+  for (const { purchase, quantity } of og.platform.consumables(world, PACK)) {
+    if (!og.platform.granted(world, purchase)) {
+      const bag = farmerOf(world, 0);
+      const outputs = PACK_SEEDS.map(([id, n]) => ({ item: good(world, id), count: n * quantity }));
+      if (bag === null || !og.inventory.craft(world, bag, { inputs: [], outputs }).ok) continue;
+      must(og.platform.grant(world, purchase));
+      must(world.resource(Platform)).bought += quantity;
+      og.assert.reachable("a seed pack is bought");
+    }
+    delivered.push(purchase);
+  }
+  return delivered;
+}
+
+/** In a room only the buyer hears the host; every peer applies the same one-tick order. */
 export const Purchases = defineSystem(
   "Purchases",
-  { reads: [og.PlatformAnswered], access: { resources: [og.Lockstep], resourcesWrite: [og.PlatformGrants] } },
+  { reads: [og.PlatformAnswered, og.PlatformNotice], access: { resources: [og.Lockstep], resourcesWrite: [og.PlatformGrants] } },
   (_q, _t, world) => {
-    for (const ev of world.events(og.PlatformAnswered)) {
-      const r = og.platform.result(world, ev.request);
-      const d = (r?.ok ? r.data : null) as Data | null;
-      if (d === null || d["product"] !== PACK || d["state"] !== "completed" || typeof d["purchase"] !== "string") continue;
-      const purchase = d["purchase"];
-      if (og.platform.granted(world, purchase)) continue;
-      must(og.platform.grant(world, purchase));
-      for (const [id, n] of PACK_SEEDS) must(og.net.command(world, FarmCommand, { verb: VERB.gift, item: good(world, id), count: n }));
+    if (og.platform.roomInfo(world).state === "none") return;
+    for (const { purchase, quantity } of og.platform.consumables(world, PACK)) {
+      if (!must(og.platform.grant(world, purchase))) continue;
+      for (const [id, n] of PACK_SEEDS) must(og.net.command(world, FarmCommand, { verb: VERB.gift, item: good(world, id), count: n * quantity }));
       must(og.platform.consume(world, purchase));
     }
   },

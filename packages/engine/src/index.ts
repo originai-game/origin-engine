@@ -13,6 +13,7 @@ import { inventoryModule } from "./systems/inventory.ts";
 import { abilitiesModule } from "./systems/abilities.ts";
 import { rigModule } from "./systems/rig.ts";
 import { best, submitBest } from "./best-score.ts";
+import { consumables } from "./consumables.ts";
 import { cue, defineCues } from "./audio-cues.ts";
 import { formationSlots } from "./formation.ts";
 import { gridFromBoxes, slideBox } from "./nav-boxes.ts";
@@ -58,7 +59,7 @@ export const og: typeof Api.og = Object.freeze({
   path: Object.freeze({ ...calls.path, ...runAsset(calls.path.create, calls.path.destroy) }),
   tilemap: Object.freeze({ ...calls.tilemap, ...runAsset(calls.tilemap.create, calls.tilemap.destroy) }),
   load: Object.freeze({ ...calls.load, environmentSunRotation }),
-  platform: Object.freeze({ ...calls.platform, ...({ best, submitBest } satisfies Pick<typeof Api.og.platform, "best" | "submitBest">) }),
+  platform: Object.freeze({ ...calls.platform, ...({ best, submitBest, consumables } satisfies Pick<typeof Api.og.platform, "best" | "submitBest" | "consumables">) }),
   audio: Object.freeze({ ...calls.audio, createSynthSound: sound.create, destroySound: sound.destroy, ...({ defineCues, cue } satisfies Pick<typeof Api.og.audio, "defineCues" | "cue">) }),
   nav: Object.freeze({ ...calls.nav, gridFromTilemap: grid.create, destroy: grid.destroy, formationSlots, ...({ gridFromBoxes, slideBox } satisfies Pick<typeof Api.og.nav, "gridFromBoxes" | "slideBox">) }),
   assert: Object.freeze({ ...calls.assert, ...assertModule }),
