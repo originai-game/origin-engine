@@ -39,15 +39,15 @@
   /* The accent: what the player acts on or has chosen (a primary button,
      a bar's fill, a switch that is on), its ink, and it as an ink on a
      surface. */
-  --color-accent: #f4f4f5;
+  --color-accent: #f2c24f;
   --color-accent-hi: #ffe08a;
   --color-accent-lo: #e09a1f;
-  --color-accent-hover: #ffffff;
-  --color-accent-active: #e4e4e7;
+  --color-accent-hover: #ffe08a;
+  --color-accent-active: #e09a1f;
   --color-accent-soft: rgb(242 194 79 / 0.12);
   --color-accent-surface: rgb(242 194 79 / 0.17);
   --color-accent-border: rgb(242 194 79 / 0.45);
-  --color-accent-fg: #09090b;
+  --color-accent-fg: #231402;
   --color-accent-ink: #ffd230;
   --color-focus: #ffffff;
   --color-shadow: #050507;
