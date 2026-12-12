@@ -83,6 +83,11 @@ export const ShotDirector = defineSystem(
       if (req.action === "start" && world.find("cam/start") === null && must(world.resource(Course)).laid) spawnShots(world);
     }
     for (const _ of world.events(RaceStaged)) {
+      // A rematch can leave results before the finish shot hands off to the rail.
+      if (shots.slowSince > 0) {
+        shots.slowSince = 0;
+        must(og.time.setScale(world, 1));
+      }
       gridShots(world);
       must(og.tween.fromTo(world, { entity: named(world, "cam/start"), component: og.VirtualCamera, field: "fov", from: 40, to: 26, duration: COUNTDOWN_SECONDS, ease: "power1.inOut" }));
     }
