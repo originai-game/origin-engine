@@ -6,6 +6,7 @@ mod colliders;
 mod debris;
 mod lights;
 mod models;
+mod occlusion;
 mod origin;
 
 use colliders::*;
@@ -56,14 +57,20 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
     let mut keys: Vec<(u64, u32)> = Vec::new();
     models(world, rs, &mut h, &b, &mut keys);
     meshes(world, rs, &mut h, &mut keys);
+    let rigid = keys.len();
     // The authored environment before the lights (a map drawn as the sky
     // keeps the light its own sun) and the atmosphere (whose clouds, weather
     // and lightning modulate its intensity rather than being overwritten).
     super::environment::extract(world, rs);
     lights(world, rs, &mut h);
     let (vp, tick) = effects(world, rs, &mut h, &mut keys);
+    let faded = rs.review.is_none() && occlusion::apply(world, rs, &mut h, &keys[..rigid]);
     texts(rs, b.fresh, vp);
     finish(world, rs, h, &b, &view, &keys, vp, tick);
+    if faded {
+        // The retained model list is unmodified; the published instances are not.
+        rs.scene.objects.kept = Default::default();
+    }
 }
 
 /// The frame begins: the hierarchy, timelines' materials and the art
@@ -598,6 +605,7 @@ mod tests {
     struct Recorded {
         main: Exposure,
         views: Vec<Exposure>,
+        rigid: Vec<(glam::Vec3, f32)>,
     }
 
     struct Recorder(Rc<RefCell<Option<Recorded>>>);
@@ -612,6 +620,12 @@ mod tests {
         fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
             *self.0.borrow_mut() = Some(Recorded {
                 main: scene.frame.camera.exposure,
+                rigid: scene
+                    .objects
+                    .instances
+                    .iter()
+                    .map(|i| (i.transform.w_axis.truncate(), i.fx.reveal))
+                    .collect(),
                 views: scene
                     .frame
                     .views
@@ -628,6 +642,56 @@ mod tests {
 
     fn wire(v: Value) -> Vec<u8> {
         crate::wire::encode_value(&crate::wire::WireValue::from(v))
+    }
+
+    #[test]
+    fn camera_only_removes_geometry_between_eye_and_subject() {
+        set_hooks(Rc::new(NoAssets));
+        og_host_begin_bundle();
+        let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
+        let engine = og_engine_create(game, &wire(json!({}))).unwrap();
+        let recorded = Rc::new(RefCell::new(None));
+        set_render_backend(engine, Some(Box::new(Recorder(recorded.clone())))).unwrap();
+        let geometry = crate::og_render_box_geometry(engine, None).unwrap();
+        let material = crate::og_render_standard_material(engine, None).unwrap();
+        let cube = |x, z| {
+            let e = og_world_spawn(engine, Some(&wire(json!({"position":{"x":x,"y":0,"z":z}}))))
+                .unwrap() as f64;
+            og_world_insert(
+                engine,
+                e,
+                "og.Mesh".into(),
+                Some(&wire(json!({"geometry":geometry,"material":material}))),
+            )
+            .unwrap();
+            e
+        };
+        let subject = cube(0, 0);
+        cube(0, 2);
+        cube(3, 2);
+        cube(0, -2);
+        og_world_insert(engine, subject, "og.FollowCamera".into(), Some(&wire(json!({"primed":true,"occludeFade":true,"hideWithin":0.5,"lookOffset":{"x":0,"y":0,"z":0}})))).unwrap();
+        let draw = |z: f32| {
+            og_engine_write_resource(
+                engine,
+                "og.Camera".into(),
+                &wire(json!({"position":{"x":0,"y":0,"z":z}})),
+            )
+            .unwrap();
+            let frame = og_engine_frame(engine, 1000.0 / 60.0);
+            assert!(frame.ok, "{frame:?}");
+            let rec = recorded.borrow();
+            let rigid = &rec.as_ref().unwrap().rigid;
+            assert_eq!(rigid.len(), 4);
+            rigid
+                .iter()
+                .filter(|(_, reveal)| *reveal < 1.0)
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(draw(5.0), vec![(glam::Vec3::Z * 2.0, 0.0)]);
+        assert_eq!(draw(0.25), vec![(glam::Vec3::ZERO, 0.0)]);
+        assert!(draw(1.0).is_empty());
     }
 
     #[test]

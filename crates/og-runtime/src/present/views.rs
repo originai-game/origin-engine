@@ -27,6 +27,8 @@ pub(crate) const POST_SLOTS: usize = og_render::MAX_CUSTOM_POSTS;
 pub(crate) struct ViewLayouts {
     pub camera_view: Option<Layout>,
     pub mirror: Option<Layout>,
+    pub orbit: Option<Layout>,
+    pub follow: Option<Layout>,
 }
 
 impl ViewLayouts {
@@ -34,6 +36,8 @@ impl ViewLayouts {
         ViewLayouts {
             camera_view: get("og.CameraView"),
             mirror: get("og.Mirror"),
+            orbit: get("og.OrbitCamera"),
+            follow: get("og.FollowCamera"),
         }
     }
 }

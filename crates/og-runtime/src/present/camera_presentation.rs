@@ -359,6 +359,20 @@ pub(crate) fn viewport_fit_zoom(cam: &record::Camera, aspect: f32) -> f32 {
     }
 }
 
+pub(crate) fn shot_blend(world: &World) -> (Option<record::CameraBrain>, f32) {
+    let brain = (|| -> Option<record::CameraBrain> {
+        let id = world.id_by_name("og.CameraBrain").ok()?;
+        let layout = Layout::from_schema(world.schema(id).ok()?, RecordKind::Resource);
+        layout.read(&world.resource_bytes(id).ok()?).ok()
+    })()
+    .filter(|b| b.enabled);
+    let weight = brain.as_ref().map_or(1.0, |b| {
+        let t = b.blend.clamp(0.0, 1.0);
+        og_tween::Ease::from_text(&b.blend_curve).map_or(t, |e| e.apply(t))
+    });
+    (brain, weight)
+}
+
 /// The view the og.FramingCameras draw over `base` (the drawn og.Camera's
 /// eye and rotation), solved for `aspect` during extraction and never
 /// written to any og.Transform. The first, in query order, whose `vcam` is
@@ -380,16 +394,7 @@ fn framing_view(
         read: vec!["og.FramingCamera".into(), "og.Transform".into()],
         ..QueryDesc::default()
     };
-    let brain = (|| -> Option<record::CameraBrain> {
-        let id = world.id_by_name("og.CameraBrain").ok()?;
-        let layout = Layout::from_schema(world.schema(id).ok()?, RecordKind::Resource);
-        layout.read(&world.resource_bytes(id).ok()?).ok()
-    })()
-    .filter(|b| b.enabled);
-    let weight = brain.as_ref().map_or(1.0, |b| {
-        let t = b.blend.clamp(0.0, 1.0);
-        og_tween::Ease::from_text(&b.blend_curve).map_or(t, |e| e.apply(t))
-    });
+    let (brain, weight) = shot_blend(world);
     let (mut from, mut live) = (None, None);
     for a in world.query(&q).ok()? {
         for &e in a.entities() {

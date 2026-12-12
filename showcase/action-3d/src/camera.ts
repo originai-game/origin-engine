@@ -13,9 +13,6 @@ import { Sighted } from "./sight.ts";
 
 export const Shots = defineResource("Shots", { cuts: u32(0), finisherTicks: u32(0), locked: u32(0) });
 
-/** How near the play shot's eye may come to the orbit's pivot before the knight is not drawn. */
-const INSIDE = 0.6;
-
 const FINISHER_TICKS = 150;
 
 export function startCamera(world: World): void {
@@ -29,7 +26,7 @@ export function startCamera(world: World): void {
   must(world.insert(ember, og.PointLight, { color: { r: 1, g: 0.34, b: 0.12 }, intensity: 3, distance: 2.6, radius: 0.55, mobility: "movable" }));
   const play = must(world.spawn({ name: "cam/play" }));
   must(world.insert(play, og.VirtualCamera, { priority: 10, fov: 55, blendTime: 0.6 }));
-  must(world.set(k, og.OrbitCamera, { vcam: play, occludeFade: true }));
+  must(world.set(k, og.OrbitCamera, { vcam: play, occludeFade: true, hideWithin: 0.6 }));
   const roar = must(world.spawn({ name: "cam/roar" }));
   must(world.insert(roar, og.VirtualCamera, {
     priority: 20,
@@ -63,7 +60,7 @@ export const Cinematography = defineSystem(
   "Cinematography",
   {
     reads: [og.CameraCut, og.Damaged, og.Parried, og.Died, Revenant, Sighted, og.Input, og.Transform],
-    writes: [Shots, og.VirtualCamera, og.CameraBrain, og.OrbitCamera, og.Model],
+    writes: [Shots, og.VirtualCamera, og.CameraBrain, og.OrbitCamera],
     after: ["Duel", "Sightlines"],
     state: "session",
     value: "playing",
@@ -131,11 +128,6 @@ export const Cinematography = defineSystem(
     let target = orbit.lockTarget;
     if (og.input.isActionJustPressed(world, "lock")) target = target === 0 && seen ? foe : (0 as typeof target);
     if (target !== 0 && !seen) target = 0 as typeof target;
-    // The play shot's eye (the orbit writes it to cam/play) inside the knight hides him.
-    const eye = must(world.get(world.find("cam/play")!, og.Transform)).position;
-    const pivot = orbit.eased;
-    const near = Math.hypot(eye.x - pivot.x, eye.y - pivot.y, eye.z - pivot.z) < INSIDE;
-    if (must(world.get(k, og.Model)).visible === near) must(world.set(k, og.Model, { visible: !near }));
     if (target !== orbit.lockTarget) {
       must(world.set(k, og.OrbitCamera, { lockTarget: target }));
       if (target !== 0) {

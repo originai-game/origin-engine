@@ -117,8 +117,11 @@ pub struct OrbitCamera {
     pub pull: f32,
     /// Optional lock-on target entity: biases orbit look point between owner and lockTarget.
     pub lockTarget: Entity,
-    /// Tag foreground occluders between the camera and target for see-through fading.
+    /// Dither rigid mesh and model parts crossing the sightline from the drawn eye to the orbit pivot. Independent of spring-arm collision. The subject and its children are excluded.
     pub occludeFade: bool,
+    /// Hide the subject's model and mesh when the drawn eye enters this distance from the pivot, in metres. Zero disables it. Presentation only; never changes visible.
+    #[og::unit(m)]
+    pub hideWithin: f32,
     /// Controller state: initialized on the first tick so smoothing snaps cleanly instead of flying from the origin.
     #[og::readonly]
     pub primed: bool,
@@ -176,8 +179,11 @@ pub struct FollowCamera {
     pub pull: f32,
     /// Optional lock-on target entity: biases orbit look point between owner and lockTarget.
     pub lockTarget: Entity,
-    /// Tag foreground occluders between the camera and target for see-through fading.
+    /// Dither rigid mesh and model parts crossing the sightline from the drawn eye to the followed entity plus lookOffset and focusOffset. The subject and its children are excluded.
     pub occludeFade: bool,
+    /// Hide the subject's model and mesh when the drawn eye enters this distance from the look point, in metres. Zero disables it. Presentation only; never changes visible.
+    #[og::unit(m)]
+    pub hideWithin: f32,
     /// Controller state: initialized on the first tick so smoothing snaps cleanly instead of flying from the origin.
     #[og::readonly]
     pub primed: bool,

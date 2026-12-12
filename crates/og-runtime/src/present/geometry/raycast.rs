@@ -310,14 +310,9 @@ pub(crate) fn blocked(
     (from, to): (Vec3, Vec3),
     skip: Option<u64>,
 ) -> bool {
-    let run = to - from;
-    let length = run.length();
-    if !length.is_finite() || length < 1e-4 {
+    let Some(ray) = Sightline::new(from, to) else {
         return false;
-    }
-    let dir = run / length;
-    // Short of the target itself, so a surface it stands on is not in front.
-    let reach = length * (1.0 - 1e-3);
+    };
     let GeoState {
         record, hierarchy, ..
     } = g;
@@ -327,17 +322,54 @@ pub(crate) fn blocked(
     };
     list.iter()
         .filter(|t| t.visible && Some(t.entity) != skip)
-        .any(|t| {
-            let det = t.transform.determinant();
-            if !det.is_finite() || det.abs() < 1e-12 {
-                return false;
-            }
-            let Some(bvh) = bvh_of(g, scene, t.mesh) else {
-                return false;
-            };
-            let inv = t.transform.inverse();
-            // Not normalised: t along it is the world distance.
-            let (lo, ld) = (inv.transform_point3(from), inv.transform_vector3(dir));
-            !bvh.raycast(lo, ld, reach, true).is_empty()
+        .any(|t| ray.hits(g, scene, t.mesh, t.transform))
+}
+
+pub(crate) struct Sightline {
+    from: Vec3,
+    dir: Vec3,
+    reach: f32,
+}
+
+impl Sightline {
+    pub(crate) fn new(from: Vec3, to: Vec3) -> Option<Self> {
+        let run = to - from;
+        let length = run.length();
+        if !length.is_finite() || length < 1e-4 {
+            return None;
+        }
+        // Short of the target itself, so a surface it stands on is not in front.
+        Some(Self {
+            from,
+            dir: run / length,
+            reach: length * (1.0 - 1e-3),
         })
+    }
+
+    pub(crate) fn hits(
+        &self,
+        g: &mut GeoState,
+        scene: &og_render::RenderScene,
+        mesh: MeshHandle,
+        transform: Mat4,
+    ) -> bool {
+        let det = transform.determinant();
+        if !det.is_finite() || det.abs() < 1e-12 {
+            return false;
+        }
+        let inv = transform.inverse();
+        // Not normalised: t along it is the world distance.
+        let lo = inv.transform_point3(self.from);
+        let ld = inv.transform_vector3(self.dir);
+        let end = lo + ld * self.reach;
+        let Some(bvh) = bvh_of(g, scene, mesh) else {
+            return false;
+        };
+        if let Some((min, max)) = bvh.bounds()
+            && (lo.min(end).cmpgt(max).any() || lo.max(end).cmplt(min).any())
+        {
+            return false;
+        }
+        !bvh.raycast(lo, ld, self.reach, true).is_empty()
+    }
 }
