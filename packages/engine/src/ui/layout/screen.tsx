@@ -33,12 +33,10 @@ export interface ScreenProps {
  * its content inside the safe area and plays the screen's transition.
  *
  * ```tsx
- * <Screen stack={screens} name="paused" scrim class="items-center justify-center" onBack={() => screens.request(world, "go", "playing")}>
- *   <Panel title={t("menu.paused")} size="xs">
- *     <MenuList label={t("menu.paused")} class="w-full">
- *       <MenuEntry id="resume" label={t("menu.resume")} autofocus onPress={() => screens.request(world, "go", "playing")} />
- *     </MenuList>
- *   </Panel>
+ * <Screen stack={screens} name="paused" scrim class="items-start justify-center ps-8" onBack={() => screens.request(world, "go", "playing")}>
+ *   <MenuList label={t("menu.paused")}>
+ *     <MenuEntry id="resume" label={t("menu.resume")} autofocus onPress={() => screens.request(world, "go", "playing")} />
+ *   </MenuList>
  * </Screen>
  * ```
  *
@@ -63,7 +61,7 @@ export function Screen(props: ScreenProps): UiChild {
             class={`${top() ? "absolute inset-0" : "hidden"} pointer-events-auto ${props.stack.transitionClass(props.name)} ${props.scrim ? "bg-shade/65 backdrop-blur-sm" : ""}`}
           >
             {backdrop}
-            <SafeFrame class={props.class}>{props.children}</SafeFrame>
+            <SafeFrame class={`pointer-events-auto ${props.class ?? ""}`}>{props.children}</SafeFrame>
           </View>
         );
       }}
