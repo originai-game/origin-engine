@@ -148,6 +148,86 @@ fn fields(sigs: &[TSSignature], comments: &[Comment], src: &str) -> Vec<Field> {
         .collect()
 }
 
+/// A file's exported interfaces and object type aliases, each with its fields.
+fn exported_types(
+    program: &Program<'_>,
+    comments: &[Comment],
+    src: &str,
+) -> Vec<(String, Vec<Field>)> {
+    let mut types = Vec::new();
+    for s in &program.body {
+        let Statement::ExportDeclaration(e) = s else {
+            continue;
+        };
+        match &e.declaration {
+            Declaration::TSInterfaceDeclaration(i) => {
+                types.push((i.id.name.to_string(), fields(&i.body.body, comments, src)));
+            }
+            Declaration::TSTypeAliasDeclaration(t) => {
+                if let TSType::TSTypeLiteral(l) = &t.type_annotation {
+                    types.push((t.id.name.to_string(), fields(&l.members, comments, src)));
+                }
+            }
+            _ => {}
+        }
+    }
+    types
+}
+
+/// Those of `types` a signature names, and those their fields' types name in
+/// turn, in the file's order: what a function takes and answers, to the last
+/// field (`defineScreenStack`'s desc, its rules and the stack it returns).
+fn named_types<'t>(types: &'t [(String, Vec<Field>)], sig: &str) -> Vec<&'t (String, Vec<Field>)> {
+    let names = |text: &str, t: &str| {
+        text.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|w| w == t)
+    };
+    let mut picked = vec![false; types.len()];
+    loop {
+        let mut grew = false;
+        for (i, (t, fs)) in types.iter().enumerate() {
+            if picked[i] || fs.is_empty() {
+                continue;
+            }
+            let named = names(sig, t)
+                || types
+                    .iter()
+                    .zip(&picked)
+                    .any(|((_, of), &p)| p && of.iter().any(|f| names(&f.ty, t)));
+            if named {
+                picked[i] = true;
+                grew = true;
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    types
+        .iter()
+        .zip(picked)
+        .filter_map(|(t, p)| p.then_some(t))
+        .collect()
+}
+
+/// A type's fields as a table under its name.
+fn type_table(out: &mut String, name: &str, fs: &[Field]) {
+    let _ = write!(
+        out,
+        "\n`{name}`:\n\n| Field | Type | What |\n|---|---|---|\n"
+    );
+    for f in fs {
+        let _ = writeln!(
+            out,
+            "| `{}{}` | `{}` | {} |",
+            f.name,
+            if f.optional { "?" } else { "" },
+            cell(&f.ty),
+            cell(&f.doc)
+        );
+    }
+}
+
 /// One heritage base: `(base_name, omitted_field_names)`.
 type HeritageBase = (String, Vec<String>);
 
@@ -269,15 +349,15 @@ fn file_of(root: &Path, barrel_dir: &str, rel: &str) -> String {
     }
 }
 
+/// A function's signature after its name, its doc comment and the types its
+/// signature names.
+type Helper = (String, String, Vec<(String, Vec<Field>)>);
+
 /// An exported function that is not a component (its name is not
-/// capitalized): its signature after the name (`(text: string): T[]`) and
-/// its doc comment; none when the file exports no function `local`.
-fn helper(
-    root: &Path,
-    barrel_dir: &str,
-    local: &str,
-    rel: &str,
-) -> Result<Option<(String, String)>, String> {
+/// capitalized): its signature after the name (`(text: string): T[]`), its
+/// doc comment and the types of its file the signature names; none when the
+/// file exports no function `local`.
+fn helper(root: &Path, barrel_dir: &str, local: &str, rel: &str) -> Result<Option<Helper>, String> {
     let file = file_of(root, barrel_dir, rel);
     let src = std::fs::read_to_string(root.join(&file)).map_err(|e| format!("{file}: {e}"))?;
     let alloc = Allocator::default();
@@ -297,7 +377,9 @@ fn helper(
         let end = f.body.as_ref().map_or(f.span.end, |b| b.span.start);
         let sig = squash(Span::new(id.span.end, end).source_text(&src));
         let doc = doc_at(&program.comments[..], &src, e.span.start);
-        Some((sig, doc))
+        let types = exported_types(program, &program.comments[..], &src);
+        let named = named_types(&types, &sig).into_iter().cloned().collect();
+        Some((sig, doc, named))
     }))
 }
 
@@ -618,34 +700,39 @@ fn cell(s: &str) -> String {
 pub fn entries(root: &Path) -> Result<Vec<(String, String)>, String> {
     let list = exports(root)?;
     let mut comps: Vec<Component> = Vec::new();
-    let mut helpers: Vec<(&String, &str, String, String, String)> = Vec::new();
+    let mut helpers: Vec<(&String, &str, String, Helper)> = Vec::new();
     for (dir, import, name, local, rel) in &list {
         // A component is capitalized; a function beside one (a layout's
         // save and restore) is listed on its file's component.
         let got = if name.starts_with(|c: char| c.is_ascii_uppercase()) {
             read(root, dir, import, name, local, rel).map(|c| c.map(|c| comps.push(c)))
         } else {
-            helper(root, dir, local, rel).map(|h| {
-                h.map(|(sig, doc)| helpers.push((name, import, file_of(root, dir, rel), sig, doc)))
-            })
+            helper(root, dir, local, rel)
+                .map(|h| h.map(|h| helpers.push((name, import, file_of(root, dir, rel), h))))
         };
         got.map_err(|e| format!("{name}: {e}"))?;
     }
     let mut standalone_helpers: Vec<(String, String)> = Vec::new();
-    for (name, import, file, sig, doc) in helpers {
+    let mut bare = Vec::new();
+    for (name, import, file, (sig, doc, types)) in helpers {
         match comps.iter_mut().find(|c| c.file == file) {
             Some(c) => c.helpers.push((name.clone(), sig, doc)),
             None => {
-                let body = format!(
+                let mut body = format!(
                     "{doc}\n\n`import {{ {name} }} from \"{import}\"` (function, `{file}`).\n\n```ts\n{name}{sig}\n```\n"
                 );
+                for (t, fs) in &types {
+                    for f in fs.iter().filter(|f| f.doc.is_empty()) {
+                        bare.push(format!("{t}.{} ({file})", f.name));
+                    }
+                    type_table(&mut body, t, fs);
+                }
                 standalone_helpers.push((name.clone(), body));
             }
         }
     }
     // The page is the component's only documentation: a component, prop or
     // row field without a doc comment fails generation, every one named.
-    let mut bare = Vec::new();
     for c in &comps {
         if c.doc.is_empty() {
             bare.push(format!("{} ({})", c.name, c.file));
@@ -769,24 +856,7 @@ pub fn behaviors(root: &Path) -> Result<Vec<(String, String)>, String> {
         }
         let program = &parsed.program;
         let comments = &program.comments[..];
-        let mut types: Vec<(String, Vec<Field>)> = Vec::new();
-        for s in &program.body {
-            let decl = match s {
-                Statement::ExportDeclaration(e) => &e.declaration,
-                _ => continue,
-            };
-            match decl {
-                Declaration::TSInterfaceDeclaration(i) => {
-                    types.push((i.id.name.to_string(), fields(&i.body.body, comments, &src)));
-                }
-                Declaration::TSTypeAliasDeclaration(t) => {
-                    if let TSType::TSTypeLiteral(l) = &t.type_annotation {
-                        types.push((t.id.name.to_string(), fields(&l.members, comments, &src)));
-                    }
-                }
-                _ => {}
-            }
-        }
+        let types = exported_types(program, comments, &src);
         for s in &program.body {
             let Statement::ExportDeclaration(e) = s else {
                 continue;
@@ -807,24 +877,8 @@ pub fn behaviors(root: &Path) -> Result<Vec<(String, String)>, String> {
                 "{doc}\n\n`import {{ {n} }} from \"@origingame/engine/ui\"` (behavior, `{file}`).\n\n```ts\n{n}{sig}\n```\n",
                 n = id.name
             );
-            for (t, fs) in &types {
-                let named = sig
-                    .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                    .any(|w| w == t);
-                if !named || fs.is_empty() {
-                    continue;
-                }
-                let _ = write!(body, "\n`{t}`:\n\n| Field | Type | What |\n|---|---|---|\n");
-                for f in fs {
-                    let _ = writeln!(
-                        body,
-                        "| `{}{}` | `{}` | {} |",
-                        f.name,
-                        if f.optional { "?" } else { "" },
-                        cell(&f.ty),
-                        cell(&f.doc)
-                    );
-                }
+            for (t, fs) in named_types(&types, &sig) {
+                type_table(&mut body, t, fs);
             }
             out.push((id.name.to_string(), body));
         }
