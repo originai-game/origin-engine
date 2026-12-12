@@ -1,6 +1,52 @@
 use super::*;
 use serde_json::{Value, json};
 
+#[test]
+fn find_and_apply_runnable_hud_control() {
+    let root = TempDir::new("og-apply-ui");
+    std::fs::create_dir(root.join("src")).unwrap();
+    std::fs::write(root.join("og-project.json"), r#"{"engine":"0.9.0"}"#).unwrap();
+    std::fs::write(
+        root.join("project.ts"),
+        "import {defineProject} from '@origingame/engine/author';export default defineProject({name:'counter',id:'counter',entry:'src/main.ts'});",
+    )
+    .unwrap();
+    std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
+    let run = |args: &[&str]| {
+        let out = og()
+            .args(args)
+            .arg("--json")
+            .current_dir(&root)
+            .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
+            .env("OG_API_INDEX", repo().join(og_idl::API_INDEX_PATH))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {}", text(&out));
+        terminal_json(&out)
+    };
+    let found = run(&["api", "find", "generate", "hud", "controls"]);
+    assert!(
+        found["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["name"] == "apply-ui"
+                && row["summary"].as_str().unwrap().contains("og apply")),
+        "{found}"
+    );
+    let shown = run(&["api", "show", "apply-ui"]);
+    let input = shown["entries"][0]["text"]
+        .as_str()
+        .unwrap()
+        .lines()
+        .find_map(|line| line.strip_prefix("og apply --input '")?.strip_suffix('\''))
+        .unwrap();
+    assert_eq!(run(&["apply", "--input", input])["cooked"], true);
+    let catalogue = run(&["ui", "--list"]);
+    assert_eq!(catalogue["items"][0]["name"], "HudCounter");
+    assert_eq!(catalogue["items"][0]["fixtures"], json!(["zero", "ten"]));
+}
+
 /// End-to-end transactional authoring via `og apply`, `og set`, `og mv`, `og rm`,
 /// semantic `file.table` row addressing, dry-run, rollback, structured
 /// `computed-source` diagnostics, and `og check` `OG9122` table integrity checks.

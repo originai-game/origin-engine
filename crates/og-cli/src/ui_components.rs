@@ -759,7 +759,7 @@ pub fn entries(root: &Path) -> Result<Vec<(String, String)>, String> {
         let _ = writeln!(out, "{}", c.doc);
         let _ = writeln!(
             out,
-            "\n`import {{ {} }} from \"{}\"` (kit `{}`, `{}`). Import directly or author a project-owned variant under `src/ui/`.",
+            "\n`import {{ {} }} from \"{}\"` (kit `{}`, `{}`). Import directly or author a project-owned variant under `src/ui/` (`og api show apply-ui` for a runnable example).",
             c.name, c.import, c.kit, c.file
         );
         if !c.props.is_empty() {

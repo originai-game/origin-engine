@@ -188,6 +188,41 @@ pub fn entries(root: &Path, idl: &[Entry]) -> Result<Vec<Entry>, String> {
             &json!({"preset": name, "description": description}),
         )?);
     }
+    let counter = r#"import { Text, createSignal } from "@origingame/engine/ui";
+import { Button } from "@origingame/engine/ui/controls";
+
+export const fixtures = { zero: { initial: 0 }, ten: { initial: 10 } };
+
+export function HudCounter(props: { initial: number }) {
+  const count = createSignal(props.initial);
+  return <Button id="hud-counter" label="Increment" onPress={() => count.set(count() + 1)}><Text>{String(count())}</Text></Button>;
+}
+"#;
+    let request =
+        json!({"ops": [{"op": "write", "path": "src/ui/HudCounter.tsx", "content": counter}]});
+    out.push(entry(
+        "ui",
+        "apply-ui",
+        &format!(
+            r#"Write a runnable UI control or HUD widget with `og apply` and try it in `og ui`.
+
+Also known as: generate HUD controls, add UI component, scaffold widget, write TSX, create button, UI fixture
+
+Run from the project root. The write creates a new file, not a replacement for your game UI. Append `--dry-run` to preview it first.
+
+```sh
+og apply --input '{request}'
+og ui
+```
+
+Select HudCounter in the workbench and press the button to increment the count. The file contains:
+
+```tsx
+{counter}```
+
+To mount it in a fresh `og create` game, import `{{ HudCounter }}` from `"./ui/HudCounter.tsx"` in `src/main.ts` and replace `ui: mountUi,` with `ui: world => mountUi(world, () => HudCounter({{ initial: 0 }})),`. Run `og check` and `og run .`, then start playing. For other controls use `og api list --kind control` and `og api show Button`."#
+        ),
+    ));
     out.push(data_entry("commands", "commands", "Built-in --commands actions. Times are seconds; separate steps with semicolons. Game-registered actions are listed by the running game's help action.", &commands())?);
     out.push(data_entry(
         "creation",

@@ -34,7 +34,7 @@ fn default_true() -> bool {
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ApplyReq {
-    /// Ordered list of authoring operations executed in one atomic transaction.
+    /// Ordered operations in one atomic transaction. For a runnable UI/HUD write example see `og api show apply-ui`.
     pub ops: Vec<ApplyOp>,
     /// Validate and return the planned file changes without mutating disk.
     #[serde(default)]
