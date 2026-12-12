@@ -63,11 +63,13 @@ struct GrassPrepassIn {
 // darker per clump and a little per blade, in patches several metres
 // across; cured where the ground is dry (grass_dryness) and as the year
 // turns (foliage_season.wgsl season_grass), dormant brown in winter.
-fn grass_color(b: GrassBlade, t: f32) -> vec3<f32> {
+fn grass_color(b: GrassBlade, t: f32, far: f32, world: vec2<f32>) -> vec3<f32> {
   let v = grass.variation.x;
-  let shade = mix(1.0 - 0.35 * v, 1.0 + 0.25 * v, b.clump) * (1.0 + v * (0.2 * b.seed - 0.1));
-  var c = mix(grass.base_color.rgb, grass.tip_color.rgb, pow(t, 0.7)) * shade;
-  let world = b.root.xz + grass.wind[0].time.zw;
+  // Average the blade profile before curing: distant straw and dormant
+  // fields must not turn green again as the strips give way to terrain.
+  let shade = mix(mix(1.0 - 0.35 * v, 1.0 + 0.25 * v, b.clump) * (1.0 + v * (0.2 * b.seed - 0.1)), 1.0, far);
+  let profile = mix(pow(t, 0.7), 0.6, far);
+  var c = mix(grass.base_color.rgb, grass.tip_color.rgb, profile) * shade;
   c *= patch_tone(world, grass.variation.z, v);
   // The year: the sward cures from the leaves' turn and lies dormant over
   // the winter, each clump on its own day, the meadow in patches.
@@ -75,7 +77,7 @@ fn grass_color(b: GrassBlade, t: f32) -> vec3<f32> {
   // Dry ground and dry tips.
   let dry_ground = grass_dryness(world, grass.variation.y, b.clump);
   let dry_tip = grass.variation.y * smoothstep(0.45, 1.0, t) * (0.4 + 1.2 * grass_random(b, 0x7d1u));
-  let dry = grass.dry_color.rgb * shade * mix(0.6, 1.0, pow(t, 0.7));
+  let dry = grass.dry_color.rgb * shade * mix(0.6, 1.0, profile);
   c = mix(c, dry, clamp(max(max(dry_ground, dry_tip), year.turn), 0.0, 1.0));
   return mix(c, grass_straw(c) * 0.55, year.brown);
 }
@@ -112,9 +114,8 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   // the ground's colour past the blades' reach (cover_field_update.wgsl).
   o.far = smoothstep(0.45, 0.92, distance(r.blade.root, grass.eye.xyz) / max(grass.variation.w, 1e-3));
   let world_xz = r.blade.root.xz + grass.wind[0].time.zw;
-  let average = mix(grass.base_color.rgb, grass.tip_color.rgb, 0.6) * patch_tone(world_xz, grass.variation.z, grass.variation.x);
   o.mean = vec2<f32>(0.85, 0.8);
-  o.color = mix(grass_color(r.blade, v.t), average, 0.55 * o.far) * grass_gust_sheen(grass.wind[0], world_xz, GRASS_GUST_SHEEN);
+  o.color = grass_color(r.blade, v.t, 0.55 * o.far, world_xz) * grass_gust_sheen(grass.wind[0], world_xz, GRASS_GUST_SHEEN);
   o.shading = vec3<f32>(grass_occlusion(max(v.world.y - r.blade.root.y, 0.0)), grass_sheen(v.t), v.t);
   o.above = max(v.world.y - r.blade.root.y, 0.0);
   o.local = v.world - r.blade.root;

@@ -92,13 +92,18 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
   let p = fract(tp + offset);
   let corner = vec2<f32>(f32(job.x), f32(job.y)) * fill.chunk.x;
   var rel = corner + (vec2<f32>(f32(cell % tiles), f32(cell / tiles)) + p) * fill.field.z;
-  // Clumps: Voronoi cells of the terrain's space. Tufts pull a blade part
-  // of the way to its clump's centre, each clump by its own share.
-  let clump = grass_clump(rel, fill.clump.x, seed_bits);
-  rel -= clump.zw * min(fill.clump.y * (0.6 + 0.8 * clump.y), 0.95);
-  // A tuft pulled over the chunk's edge stays in it, so it is stored in
-  // the chunk it was drawn for.
-  rel = clamp(rel, corner, corner + vec2<f32>(fill.chunk.x * 0.99998));
+  // Neighbouring tussocks interleave. Jitter membership, not the blue-noise
+  // roots: lean and pull still use the real offset to the chosen centre.
+  let seed = wind_hash2(cell_hash, point);
+  let jitter = (vec2<f32>(hash_to_unit(pcg(seed ^ 0x32u)), hash_to_unit(pcg(seed ^ 0x83u))) - 0.5) * (0.38 * fill.clump.x);
+  let site = grass_clump(rel + jitter, fill.clump.x, seed_bits);
+  let clump = vec4<f32>(site.xy, site.zw - jitter);
+  let pull = clump.zw * min(fill.clump.y * (0.6 + 0.8 * clump.y), 0.95);
+  // Ease outward pulls to zero at the storage boundary rather than
+  // stacking every root that would cross it on a straight line.
+  let local = rel - corner;
+  let room = select(fill.chunk.x - local, local, pull > vec2<f32>(0.0));
+  rel -= pull * smoothstep(vec2<f32>(0.0), max(2.0 * abs(pull), vec2<f32>(1e-5)), room);
   if (any(rel < vec2<f32>(0.0)) || any(rel >= terrain.extent.xy)) { return none; }
   let rank = (f32(point) + 0.5) / f32(GRASS_TILE_POINTS);
   // Where the field grows: the placement kernel's chance at the point
@@ -129,7 +134,6 @@ fn grass_evaluate(j: u32, index: u32) -> vec4<u32> {
   let keep = clamp(fill.field.y * density * painted / fill.field.x, 0.0, 1.0);
   if (rank >= keep) { return none; }
 
-  let seed = wind_hash2(cell_hash, point);
   let variants = max(u32(fill.shape.z), 1u);
   let variant_hash = select(pcg(seed ^ 0x45u), pcg(clump_hash ^ 0x45u), fill.shape.w > 0.5);
   // Blades shorten towards the edge to the rule's edge scale, so the
