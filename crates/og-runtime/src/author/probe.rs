@@ -588,11 +588,21 @@ pub(crate) fn with_probe<T>(
 }
 
 pub(crate) fn flush_names(eng: &Engine) {
-    let ops = std::mem::take(&mut eng.state.borrow_mut().name_ops);
     let Ok(mut world) = eng.world() else {
         return;
     };
-    for op in ops {
+    apply_name_ops(eng, &mut world);
+    // The names of entities despawned without world.despawn between ticks
+    // (inside a system, by a hook or a cell) leave the runtime's table.
+    let mut st = eng.state.borrow_mut();
+    st.names
+        .retain(|_, b| world.is_alive(Entity::from_bits(*b)));
+    st.name_of
+        .retain(|b, _| world.is_alive(Entity::from_bits(*b)));
+}
+
+pub(crate) fn apply_name_ops(eng: &Engine, world: &mut World) {
+    for op in std::mem::take(&mut eng.state.borrow_mut().name_ops) {
         // An entity despawned before its name went in has no name to give.
         match op {
             NameOp::Set(e, name) => {
@@ -605,13 +615,6 @@ pub(crate) fn flush_names(eng: &Engine) {
             }
         }
     }
-    // The names of entities despawned without world.despawn between ticks
-    // (inside a system, by a hook or a cell) leave the runtime's table.
-    let mut st = eng.state.borrow_mut();
-    st.names
-        .retain(|_, b| world.is_alive(Entity::from_bits(*b)));
-    st.name_of
-        .retain(|b, _| world.is_alive(Entity::from_bits(*b)));
 }
 
 /// After a call that may have restored a snapshot, the runtime's names are

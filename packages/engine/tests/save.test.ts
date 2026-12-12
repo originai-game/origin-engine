@@ -226,6 +226,36 @@ test.skipIf(STALE_WASM)("one world saves to the same text on both hosts, publish
   }
 });
 
+test("named checkpoints stay local to a session, survive restores and replace only on success", () => {
+  const a = start();
+  const b = start();
+  try {
+    const w = a.world;
+    const before = w.snapshot();
+    expect(w.saveCheckpoint("").ok).toBeFalse();
+    expect(w.saveCheckpoint("start").ok).toBeTrue();
+    expect(w.snapshot()).toEqual(before);
+    expect(b.world.restoreCheckpoint("start").ok).toBeFalse();
+    run(a).marker = 17;
+    expect(w.saveCheckpoint("retry", { resources: [SvRun] }).ok).toBeTrue();
+    run(a).marker = 31;
+    expect(w.saveCheckpoint("retry", { resources: [SvRun] }).ok).toBeTrue();
+    const missing = defineResource("UnregisteredSaveTarget", { value: u32() });
+    expect(w.saveCheckpoint("retry", { resources: [missing] }).ok).toBeFalse();
+    for (let i = 0; i < 2; i++) {
+      expect(w.restoreCheckpoint("start").ok).toBeTrue();
+      expect(run(a).marker).toBe(0);
+      expect(w.spawn({ name: "outside" }).ok).toBeTrue();
+      expect(w.restoreCheckpoint("retry").ok).toBeTrue();
+      expect(run(a).marker).toBe(31);
+      expect(w.find("outside")).not.toBeNull();
+    }
+  } finally {
+    a.destroy();
+    b.destroy();
+  }
+});
+
 test("session UI scope survives world.restore and stays out of world.snapshot", () => {
   const Counter = defineResource("SessionScopeCounter", { value: u32(0) });
   let saved = "";

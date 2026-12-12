@@ -1,6 +1,4 @@
-// Saves of the whole world (world.snapshot). The world as it starts, which
-// `newgame` and the menus' way back to the title restore at once, is kept in
-// a session UI scope beside the world so world.restore never wipes it. The
+// New game restores the session checkpoint on the title. The
 // world as the player last passed a gate is kept in a platform slot; `reset`
 // (R, pad Y) reads it back when the car is stuck or upside down.
 import { defineResource, defineSystem, og, u32, type World } from "@origingame/engine";
@@ -13,18 +11,15 @@ const GATE = "gate";
 /** Whether a gate's save is taken, and how often the race was put back to one. */
 export const Checkpoint = defineResource("Checkpoint", { saved: u32(), resets: u32() });
 
-const saves = (world: World) => og.ui.scope(world, "saves", { session: true });
-const fresh = (world: World) => saves(world).writable(FRESH, "");
-
 /** Takes the fresh start's save: call it last in GameDesc.start. */
 export function startSession(world: World): void {
   must(og.input.defineAction(world, { name: "reset", label: "Reset to checkpoint", actionMap: "vehicle", bindings: [{ control: "KeyR" }, { control: "pad.y" }] }));
-  must(fresh(world).set(must(world.snapshot())));
+  must(world.saveCheckpoint(FRESH));
 }
 
 /** A new game: the world as it started, on the title. */
 export function newGame(world: World): void {
-  must(world.restore(saves(world).get(fresh(world))));
+  must(world.restoreCheckpoint(FRESH));
 }
 
 /** Back to the last gate the player passed: restored as the platform answers. */

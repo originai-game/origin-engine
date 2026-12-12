@@ -476,7 +476,7 @@ pub trait World {
         /// Name, parent and transform of the root entity.
         desc: SpawnDesc,
     ) -> Result<Entity>;
-    /// The world as og-save: text: entities, components, names, resources, pending events, module state, schema hashes, and GameDesc.saveVersion. Compatibility is validated strictly by format version, checksum, and per-schema layout hashes (across engine builds whose schemas match). Available in every build with identical text on both hosts. SnapshotDesc selects tagged entities or resources. Inside a system it captures mid-tick state without queued structural changes; restore completes that tick. Make this the system's last write. Between ticks it captures the world between ticks. It holds the og.ui.scope stores (except those created with `{ session: true }`), so GameDesc.ui's registration, which is still declaring them, may not call it; a handler registration attaches (a button's press) may, as it may world.restore. A snapshot GameDesc.start takes as its last step is the same text on every run of a build and seed: keep it in a session scope (`og.ui.scope(world, "saves", { session: true })`) to go back to the start with world.restore without carrying it inside later snapshots or wiping it on restore.
+    /// The world as og-save: text: entities, components, names, resources, pending events, module state, schema hashes, and GameDesc.saveVersion. Compatibility is validated strictly by format version, checksum, and per-schema layout hashes (across engine builds whose schemas match). Available in every build with identical text on both hosts. SnapshotDesc selects tagged entities or resources. Inside a system it captures mid-tick state without queued structural changes; restore completes that tick. Make this the system's last write. Between ticks it captures the world between ticks. It holds the og.ui.scope stores (except those created with `{ session: true }`), so GameDesc.ui's registration, which is still declaring them, may not call it; a handler registration attaches (a button's press) may, as it may world.restore. For a retry within this session use world.saveCheckpoint and world.restoreCheckpoint instead of storing the text yourself.
     #[og::aliases(
         "save game, savegame, checkpoint, serialise the world, persist state, quick save"
     )]
@@ -489,6 +489,25 @@ pub trait World {
         #[og::optional]
         desc: SnapshotDesc,
     ) -> Result<String>;
+    /// Save a named checkpoint for this world session. Call `world.saveCheckpoint("start")` last in GameDesc.start for a repeatable new game, or last in a system for a retry. Reusing the name replaces it only on success. Checkpoints survive restore but are not part of a snapshot, replay hash or platform save. For persistent saves use world.snapshot and og.platform.saveSlot.
+    #[og::aliases("restart level, new game, retry, save checkpoint, quicksave")]
+    #[og::host(false)]
+    #[og::returns("Refused for an empty name or as world.snapshot is refused.")]
+    fn saveCheckpoint(
+        /// A stable name, such as `start` or `boss`.
+        name: String,
+        /// The whole world by default, or a selection as in world.snapshot.
+        #[og::optional]
+        desc: SnapshotDesc,
+    ) -> Result<Void>;
+    /// Restore a session checkpoint without consuming it. `world.restoreCheckpoint("start")` returns to the start saved by world.saveCheckpoint. The timing, og.WorldRestored event and run-time asset lifetimes are the same as world.restore.
+    #[og::aliases("restart level, play again, retry checkpoint, load checkpoint, quickload")]
+    #[og::host(false)]
+    #[og::returns("Refused if this session has no such checkpoint or as world.restore is refused.")]
+    fn restoreCheckpoint(
+        /// The name passed to world.saveCheckpoint.
+        name: String,
+    ) -> Result<Void>;
     /// Open a save for editing (SaveEdit), without restoring it. GameDesc.migrations may explicitly edit game-owned records (including unloaded persisted StreamCells) before strict layout validation.
     #[og::custom]
     #[og::returns(

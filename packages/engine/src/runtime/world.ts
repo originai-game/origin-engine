@@ -36,6 +36,9 @@ function sited<T>(world: World, answer: Result<T>): Result<T> {
     : { ok: false, reason: `${answer.reason} (at ${site})`, code: "VIEW_BORROW_CONFLICT" };
 }
 
+// worldFor interns a World until engine disposal. Never key saves by a reusable numeric id.
+const checkpoints = new WeakMap<World, Map<string, string>>();
+
 /** World's `custom` members (IDL `world`): the shared-buffer fast paths, access checks, views going stale, save migrations. */
 export const worldCustom: Custom["World"] = {
   spawn(world, desc) {
@@ -95,6 +98,20 @@ export const worldCustom: Custom["World"] = {
     const d = desc as { with?: readonly Token[]; resources?: readonly Token[] } | undefined;
     const wire = d && { with: d.with ?? [], resources: d.resources ?? [] };
     return decodeWire(abi().og_world_snapshot(world.id, encodeWireOpt(wire)));
+  },
+  saveCheckpoint(world, name, desc) {
+    if (!name) return { ok: false, reason: "world.saveCheckpoint needs a non-empty name" };
+    const save = world.snapshot(desc) as Result<string>;
+    if (!save.ok) return save;
+    let slots = checkpoints.get(world);
+    if (!slots) checkpoints.set(world, slots = new Map());
+    slots.set(name, save.value);
+    return { ok: true, value: undefined };
+  },
+  restoreCheckpoint(world, name) {
+    const save = checkpoints.get(world)?.get(name);
+    if (save === undefined) return { ok: false, reason: `no checkpoint '${name}' in this session; call world.saveCheckpoint first` };
+    return world.restore(save);
   },
   openSave(world, save) {
     const answer = decodeWire<Result<number>>(abi().og_world_open_save(world.id, save));

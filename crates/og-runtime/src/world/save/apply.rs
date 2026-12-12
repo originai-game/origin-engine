@@ -167,6 +167,8 @@ pub(super) fn apply_selection(
             .unwrap_or_default()
     };
     let lenient = |_: &str| false;
+    // refresh rebuilds the name index from ECS. Keep same-tick spawns outside the selection addressable.
+    crate::author::probe::apply_name_ops(eng, world);
     crate::engine::lazy::before_restore(eng, world, &pending.snapshot);
     world
         .restore_selection(

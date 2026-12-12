@@ -1,4 +1,4 @@
-// Saves of the world (world.snapshot), kept in a UI scope beside it: the world
+// Two session checkpoints: the world
 // as it starts, which a new game restores, and the world as the intro hands
 // the duel over, where a fallen knight rises again when the player asks.
 import { defineResource, defineSystem, og, u32, type World } from "@origingame/engine";
@@ -9,26 +9,21 @@ import { must } from "./must.ts";
 /** Whether the duel's checkpoint is taken, and how often the knight rose there. */
 export const Checkpoint = defineResource("Checkpoint", { saved: u32(0), retries: u32(0) });
 
-const saves = (world: World) => og.ui.scope(world, "saves", { session: true });
-const fresh = (world: World) => saves(world).writable("fresh", "");
-const duel = (world: World) => saves(world).writable("duel", "");
-
 /** Takes the fresh start's save: call it last in GameDesc.start. */
 export function startCheckpoint(world: World): void {
   must(og.input.defineAction(world, { name: "retry", label: "Rise Again", actionMap: "gameplay", bindings: [{ control: "KeyY" }, { control: "pad.a" }] }));
-  must(fresh(world).set(must(world.snapshot())));
+  must(world.saveCheckpoint("fresh"));
 }
 
 /** A new game: the world as it started. */
 export function newGame(world: World): void {
-  must(world.restore(saves(world).get(fresh(world))));
+  must(world.restoreCheckpoint("fresh"));
 }
 
 /** Rise again at the duel's checkpoint. */
 export function retry(world: World): void {
-  const text = saves(world).get(duel(world));
-  if (text === "") throw new Error("no checkpoint yet: the duel has not begun");
-  must(world.restore(text));
+  if (!must(world.resource(Checkpoint)).saved) throw new Error("no checkpoint yet: the duel has not begun");
+  must(world.restoreCheckpoint("duel"));
 }
 
 export const Checkpoints = defineSystem(
@@ -49,7 +44,7 @@ export const Checkpoints = defineSystem(
     // The save is the system's last write.
     if (cp.saved === 0 && must(world.resource(Intro)).done) {
       cp.saved = 1;
-      must(duel(world).set(must(world.snapshot())));
+      must(world.saveCheckpoint("duel"));
     }
   },
 );
