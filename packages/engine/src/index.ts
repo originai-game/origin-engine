@@ -5,7 +5,7 @@
 
 import type * as Api from "@origingame/engine";
 import { BUILTINS, calls, clip, environmentSunRotation, top, ui } from "./runtime.ts";
-import { resetWorld } from "./runtime/world.ts";
+import { resetWorld, runAsset, runAssets, saveRecords } from "./runtime/world.ts";
 import * as systems from "./systems/index.ts";
 import { combatModule } from "./systems/combat.ts";
 import { inventoryModule } from "./systems/inventory.ts";
@@ -39,17 +39,25 @@ export const { defineComponent, defineResource, defineEvent, defineSystem, defin
   "defineComponent" | "defineResource" | "defineEvent" | "defineSystem" | "defineHook"
 >;
 
+const graph = runAsset(calls.anim.graph, calls.anim.destroyGraph);
+const sound = runAsset(calls.audio.createSynthSound, calls.audio.destroySound);
+const grid = runAsset(calls.nav.gridFromTilemap, calls.nav.destroy);
+
 export const og: typeof Api.og = Object.freeze({
   ...BUILTINS,
   ...calls,
   resetWorld,
+  runAssets,
+  saveRecords,
   Shape,
   Path2,
-  anim: Object.freeze({ ...calls.anim, clip }),
+  anim: Object.freeze({ ...calls.anim, graph: graph.create, destroyGraph: graph.destroy, clip }),
+  path: Object.freeze({ ...calls.path, ...runAsset(calls.path.create, calls.path.destroy) }),
+  tilemap: Object.freeze({ ...calls.tilemap, ...runAsset(calls.tilemap.create, calls.tilemap.destroy) }),
   load: Object.freeze({ ...calls.load, environmentSunRotation }),
   platform: Object.freeze({ ...calls.platform, ...({ best, submitBest } satisfies Pick<typeof Api.og.platform, "best" | "submitBest">) }),
-  audio: Object.freeze({ ...calls.audio, ...({ defineCues, cue } satisfies Pick<typeof Api.og.audio, "defineCues" | "cue">) }),
-  nav: Object.freeze({ ...calls.nav, ...({ gridFromBoxes, slideBox } satisfies Pick<typeof Api.og.nav, "gridFromBoxes" | "slideBox">) }),
+  audio: Object.freeze({ ...calls.audio, createSynthSound: sound.create, destroySound: sound.destroy, ...({ defineCues, cue } satisfies Pick<typeof Api.og.audio, "defineCues" | "cue">) }),
+  nav: Object.freeze({ ...calls.nav, gridFromTilemap: grid.create, destroy: grid.destroy, ...({ gridFromBoxes, slideBox } satisfies Pick<typeof Api.og.nav, "gridFromBoxes" | "slideBox">) }),
   assert: Object.freeze({ ...calls.assert, ...assertModule }),
   ui: Object.freeze({ ...ui, formatNumber: formatNotation }),
   combat: combatModule,

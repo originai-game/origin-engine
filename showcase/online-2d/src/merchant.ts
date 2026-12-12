@@ -31,15 +31,6 @@ export function startMerchant(world: World): void {
   must(world.insert(merchant, og.AiAgent, { behaviour: behaviour.behaviour, thinkEveryTicks: 6 }));
 }
 
-/** Back to the title: the merchant goes and his grid is freed (startMerchant makes both again). */
-export function freeMerchant(world: World): void {
-  const merchant = world.find("merchant");
-  if (merchant === null) return;
-  const grid = must(world.get(merchant, og.NavAgent)).nav;
-  must(world.despawn(merchant));
-  must(og.nav.destroy(world, grid));
-}
-
 /** The shop's orders on every peer; a visit remembered and a greeting asked. */
 export const Trade = defineSystem(
   "Trade",

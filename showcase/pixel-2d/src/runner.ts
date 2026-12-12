@@ -11,7 +11,6 @@ import {
 } from "@origingame/engine";
 import { texels } from "./art.ts";
 import { burst, FxCue } from "./fx.ts";
-import { freeOnRestart } from "./restart.ts";
 import { BIT, BUTTON, Kept, LAYER, TEAM, must } from "./state.ts";
 
 /** A runner: its seat, its facing, what it is doing, its abilities and blade, and the clip events it has played (hit frames, steps). */
@@ -92,7 +91,6 @@ export function spawnRunner(world: World, seat: number, x: number, y: number): E
   must(world.insert(hero, og.Sprite, { width: sheet.frameWidth / px, height: sheet.frameHeight / px, layer: LAYER.hero, color: seat === 0 ? { r: 1, g: 1, b: 1 } : { r: 0.7, g: 0.9, b: 1 } }));
   must(world.insert(hero, og.Flipbook, { sheet: sheet.sheet, clip: og.anim.clip(sheet, "idle") }));
   const graph = must(og.anim.graph(world, SPRITE_GRAPH));
-  freeOnRestart(world, { graph });
   must(world.insert(hero, og.AnimationGraph, { asset: graph }));
   must(world.insert(hero, og.Collider, { shape: "box", size: { x: 0.9, y: 2, z: 1 }, offset: { x: 0, y: 1, z: 0 }, layers: BIT.runner, mask: BIT.solid | BIT.oneWay | BIT.body | BIT.rubble | BIT.sensor }));
   must(world.insert(hero, og.PlatformerController, {

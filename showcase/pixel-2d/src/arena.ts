@@ -9,7 +9,6 @@
 // to its full depth (og.tilemap.resize) as its floor is laid.
 import { og, defineResource, defineSystem, f32, u32, type World } from "@origingame/engine";
 import { burst, FxCue } from "./fx.ts";
-import { freeOnRestart } from "./restart.ts";
 import { levelEntity, levelObjects } from "./level.ts";
 import { hurtRunner, Runner } from "./runner.ts";
 import { BIT, GROUND, Kept, LAYER, PLACE, TEAM, must } from "./state.ts";
@@ -48,7 +47,6 @@ export function startArena(world: World): void {
     tilesets: ["base/tiles/terrain-set"],
     layers: [{ name: "floor", terrain: "stone", collision: true }],
   }));
-  freeOnRestart(world, { map: vault.map });
   const ve = must(world.spawn({ name: "vault", position: { x: PLACE.wall + DOOR.width, y: GROUND + VAULT.height - 1, z: 0 } }));
   must(world.insert(ve, og.Tilemap, { map: vault.map, layer: LAYER.level, collision: true }));
   must(world.resource(Guardian)).vaultWidth = VAULT.closed;

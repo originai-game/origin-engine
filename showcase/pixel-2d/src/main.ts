@@ -16,7 +16,7 @@ import { LoadingDone, startLoading } from "./loading.ts";
 import { Embers, Gather, pickupFacts, startPickups } from "./pickups.ts";
 import { Platforms, Rides, platformFacts, startPlatforms } from "./platforms.ts";
 import { RunnerControl, runnerFacts } from "./runner.ts";
-import { restartWith } from "./restart.ts";
+import { must } from "./state.ts";
 import { JoinSeats, startSeats } from "./seats.ts";
 import { mountUi, screens, startUi } from "./ui.tsx";
 
@@ -27,21 +27,26 @@ function start(world: World): void {
   startInput(world);
   startLevel(world);
   startPickups(world);
-  startSeats(world);
-  startFoes(world);
-  startArena(world);
+  og.runAssets(world, startSeats);
+  og.runAssets(world, startFoes);
+  og.runAssets(world, startArena);
   startDestruction(world);
   startLava(world);
-  startPlatforms(world);
+  og.runAssets(world, startPlatforms);
   startHangings(world);
   startCheckpoint(world);
-  startAudio(world);
+  og.runAssets(world, startAudio);
   startCamera(world);
   startUi(world);
   startLoading(world);
 }
 
-const restart = restartWith(start, resources);
+function restart(world: World): void {
+  must(og.resetWorld(world, resources));
+  must(og.time.setScale(world, 1));
+  start(world);
+  og.assert.reachable("the cavern starts afresh");
+}
 
 export default og.game({
   states: screens.states,

@@ -1,4 +1,4 @@
-// Saving and starting again (src/checkpoint.ts, src/restart.ts): before the
+// Saving and starting again (src/checkpoint.ts, src/main.ts): before the
 // shrine a fallen runner stands up at the start; the shrine kindles and
 // saves; a runner burnt and then fallen out of the cavern afterwards comes
 // back as it was at the shrine, whole, its embers with it; and quitting to the menu starts a world
@@ -57,8 +57,10 @@ test("quitting to the menu starts the cavern afresh", async () => {
       "0.05:show:playing",
       "0.2:key_down:KeyD",
       "1.5:key_up:KeyD",
-      "1.6:teleport:hero:39.5,5.3",
+      "1.6:teleport:hero:99.2,5.3",
+      "2:expect:state:kindled==1",
       "2.4:menu",
+      "2.8:expect:state:kindled==0",
       "3:quit",
     ].join(";"),
     // The menu command at 2.4 s: its restarted world is checked a tick later.

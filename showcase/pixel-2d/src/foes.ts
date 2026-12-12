@@ -7,7 +7,6 @@ import { og, defineComponent, defineResource, defineSystem, u32, type World } fr
 import { texels } from "./art.ts";
 import { burst, FxCue } from "./fx.ts";
 import { levelObjects } from "./level.ts";
-import { freeOnRestart } from "./restart.ts";
 import { hurtRunner, Runner } from "./runner.ts";
 import { Kept, LAYER, TEAM, must } from "./state.ts";
 
@@ -25,7 +24,6 @@ export function startFoes(world: World): void {
   for (const o of levelObjects(world, "slime")) {
     const range = Number(o.properties["range"] ?? 3);
     const path = must(og.path.create(world, { points: [{ x: o.x - range, y: o.y, z: 0 }, { x: o.x + range, y: o.y, z: 0 }], kind: "linear", closed: true }));
-    freeOnRestart(world, { path });
     // It starts where its spawn point lies on its path.
     const start = must(og.path.nearest(world, path, { x: o.x, y: o.y, z: 0 }));
     const e = must(world.spawn({ name: o.name, position: start.position }));

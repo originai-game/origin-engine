@@ -7,7 +7,6 @@ import { og, defineSystem, type World } from "@origingame/engine";
 import { levelObjects } from "./level.ts";
 import { equipRunner } from "./pickups.ts";
 import { Runner, runnerOf, spawnRunner } from "./runner.ts";
-import { Made } from "./restart.ts";
 import { Kept, must } from "./state.ts";
 
 const SEATS = 2;
@@ -31,7 +30,7 @@ export const JoinSeats = defineSystem(
     // What a runner is made of (src/runner.ts spawnRunner, src/pickups.ts equipRunner).
     access: {
       write: [
-        Runner, Kept, Made, og.Parent, og.Sprite, og.Flipbook, og.AnimationGraph, og.Collider, og.PlatformerController, og.Health, og.Hurt,
+        Runner, Kept, og.Parent, og.Sprite, og.Flipbook, og.AnimationGraph, og.Collider, og.PlatformerController, og.Health, og.Hurt,
         og.HurtVolume, og.HitVolume, og.Light2D, og.Ability, og.Container, og.Collector, og.Interactor,
       ],
     },
@@ -42,7 +41,7 @@ export const JoinSeats = defineSystem(
       if (runnerOf(world, seat) !== null) continue;
       const first = runnerOf(world, 0);
       const at = first === null ? { x: 6, y: 5 } : must(world.get(first, og.Transform)).position;
-      equipRunner(world, spawnRunner(world, seat, at.x - 1.2 * seat, at.y));
+      og.runAssets(world, () => equipRunner(world, spawnRunner(world, seat, at.x - 1.2 * seat, at.y)));
       og.assert.reachable("a second runner joins in lockstep");
     }
   },

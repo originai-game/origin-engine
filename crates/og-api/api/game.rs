@@ -597,7 +597,30 @@ pub fn game(
 ) -> Game {
 }
 
-/// Between ticks, despawn every entity, restore the listed game resources to their field defaults and rewind og.Rng to its seed. Keeps the tick, time scale and session. The game owns run-time assets and calls its start again when ready.
+/// Own assets for one run. During this synchronous call only, successful og.anim.graph, og.path.create, og.tilemap.create, og.nav.gridFromTilemap and og.audio.createSynthSound calls on this world are released by og.resetWorld unless explicitly destroyed first. Loaded content, named audio cues and assets made outside the scope stay live. Ownership belongs to this session, not a snapshot.
+#[og::host(false)]
+pub fn runAssets(
+    /// The live world.
+    world: World,
+    /// Make the run's assets and their users, for example `og.runAssets(world, startLevel)`.
+    setup: StartFn,
+) {
+}
+
+/// Read one type's records from snapshot text without restoring it. Opens and closes the save even if the type is missing. The game decides where to get the text and whether to restore it.
+#[og::host(false)]
+#[og::returns("Refused for invalid save text or a type the save does not hold.")]
+pub fn saveRecords(
+    /// The world opening the save.
+    world: World,
+    /// The snapshot text.
+    text: String,
+    /// The saved type name.
+    name: String,
+) -> Result<List<SaveRecord>> {
+}
+
+/// Between ticks, despawn every entity, restore the listed game resources to their field defaults, rewind og.Rng to its seed, forget this world's named checkpoints and release og.runAssets creations in reverse order. Keeps the tick, time scale, session and platform saves. The game calls its start again when ready.
 #[og::aliases("restart game, play again, reset world")]
 #[og::host(false)]
 #[og::returns(

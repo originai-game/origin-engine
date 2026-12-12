@@ -1,6 +1,6 @@
 // The farm is kept: at each dawn, and when asked, the world is saved to the
 // platform's slot (world.snapshot, og.platform.saveSlot). At launch the
-// slot is asked for; a farm found there is read through world.openSave (its
+// slot is asked for; a farm found there is read through og.saveRecords (its
 // day, without restoring it) and then taken up again with world.restore, so
 // the farm survives a relaunch. Played alone: in a room the farm is the
 // room's.
@@ -47,9 +47,7 @@ export const KeepFarm = defineSystem(
       if (r?.method !== "slot.load") continue;
       const text = r.ok ? (r.data as { text?: string | null }).text : null;
       if (typeof text !== "string") continue;
-      const edit = must(world.openSave(text));
-      const day = (must(edit.records("FarmDaylight"))[0]?.value as { day?: number } | undefined)?.day ?? 0;
-      edit.close();
+      const day = (must(og.saveRecords(world, text, Daylight.name))[0]?.value as { day?: number } | undefined)?.day ?? 0;
       og.assert.always(day >= 1, "a kept farm holds its day", { day });
       must(world.restore(text));
       // The restored world carries the slot's numbers as saved; what was found is noted once it applies.

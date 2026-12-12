@@ -1,11 +1,10 @@
 // The shrine is the checkpoint. A runner stepping into its sensor kindles
-// it and what a checkpoint keeps is saved there (world.snapshot of the
+// it and what a checkpoint keeps is saved there (world.saveCheckpoint of the
 // entities tagged Kept and the progress resources); a runner going down
-// afterwards brings those back as they were (world.restore of the
+// afterwards brings those back as they were (world.restoreCheckpoint of the
 // selection), its og.WorldRestored counted. Before the shrine is kindled a
-// fallen runner stands up again at the level's start. The save is world
-// state too: its text in chunks, an entity each, which the selection leaves.
-import { og, defineComponent, defineResource, defineSystem, str, u32, type World } from "@origingame/engine";
+// fallen runner stands up again at the level's start.
+import { og, defineResource, defineSystem, u32, type World } from "@origingame/engine";
 import { texels } from "./art.ts";
 import { ambient, burst, FxCue } from "./fx.ts";
 import { levelObjects } from "./level.ts";
@@ -14,28 +13,8 @@ import { Embers } from "./pickups.ts";
 import { Foes } from "./foes.ts";
 import { BIT, Kept, LAYER, must } from "./state.ts";
 
-/** Whether the shrine burns, how many chunks its save fills, and how often a fallen runner came back. */
-export const Shrine = defineResource("CavernShrine", { kindled: u32(), chunks: u32(), restores: u32(), respawns: u32() });
-
-/** The most bytes a str field holds: the save is cut into pieces of this size. */
-const CHUNK = 4096;
-
-/** A piece of the shrine's save, in order. */
-export const SaveChunk = defineComponent("CavernSaveChunk", { index: u32(), text: str(CHUNK) });
-
-function writeSave(world: World, text: string): number {
-  let n = 0;
-  for (let at = 0; at < text.length; at += CHUNK, n++) {
-    must(world.insert(must(world.spawn({ name: `save-${n}` })), SaveChunk, { index: n, text: text.slice(at, at + CHUNK) }));
-  }
-  return n;
-}
-
-function readSave(world: World, chunks: number): string {
-  let text = "";
-  for (let n = 0; n < chunks; n++) text += must(world.get(world.find(`save-${n}`)!, SaveChunk)).text;
-  return text;
-}
+/** Whether the shrine burns and how often a fallen runner came back. */
+export const Shrine = defineResource("CavernShrine", { kindled: u32(), restores: u32(), respawns: u32() });
 
 export function startCheckpoint(world: World): void {
   const o = levelObjects(world, "shrine")[0];
@@ -53,7 +32,7 @@ export const Checkpoint = defineSystem(
   "Checkpoint",
   {
     reads: [og.SensorEntered, RunnerDown, og.WorldRestored, Runner],
-    writes: [Shrine, SaveChunk, FxCue, og.Transform, og.PlatformerController, og.Health, og.Light2D],
+    writes: [Shrine, FxCue, og.Transform, og.PlatformerController, og.Health, og.Light2D],
     state: "session",
     value: "playing",
   },
@@ -76,8 +55,8 @@ export const Checkpoint = defineSystem(
     for (const down of world.events(RunnerDown)) {
       // Sent each tick it was down: the first one stood it up, or brought back the shrine's world without it.
       if (!world.alive(down.runner) || !isDown(world, down.runner)) continue;
-      if (shrine.chunks > 0) {
-        must(world.restore(readSave(world, shrine.chunks)));
+      if (shrine.kindled && !save) {
+        must(world.restoreCheckpoint("shrine"));
         return;
       }
       const start = levelObjects(world, "spawn")[0]!;
@@ -87,8 +66,7 @@ export const Checkpoint = defineSystem(
       shrine.respawns += 1;
       og.assert.reachable("a fallen runner stands up at the start");
     }
-    // The save is taken last, the chunks written after it, outside what it keeps.
-    if (save) shrine.chunks = writeSave(world, must(world.snapshot({ with: [Kept], resources: [Embers, Foes] })));
+    if (save) must(world.saveCheckpoint("shrine", { with: [Kept], resources: [Embers, Foes] }));
   },
 );
 

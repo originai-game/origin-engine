@@ -13,9 +13,62 @@ import { rt } from "./state.ts";
 import { QueryImpl, checkAccess } from "./views.ts";
 import { decodeWire, encodeWire, encodeWireOpt } from "./wire.ts";
 
+// Only successful creations in an explicit run scope are owned. Handles alone
+// cannot identify their session or distinguish a loaded asset from a made one.
+type Owner = { readonly id: number };
+type Destroy = (world: Owner, handle: number) => unknown;
+const collecting = new WeakSet<Owner>();
+const owned = new WeakMap<Owner, { destroy: Destroy; handle: number }[]>();
+
+export function runAssets(world: World, setup: (world: World) => void): void {
+  if (worlds.get(world.id) !== world) throw new Error("og.runAssets needs a live world");
+  if (collecting.has(world)) return setup(world);
+  collecting.add(world);
+  try {
+    setup(world);
+  } finally {
+    collecting.delete(world);
+  }
+}
+
+export function runAsset(create: (world: Owner, desc?: unknown) => unknown, destroy: Destroy) {
+  return {
+    create(world: Owner, desc?: unknown) {
+      const result = create(world, desc) as Result<number | { map: number }>;
+      if (result.ok && collecting.has(world)) {
+        let assets = owned.get(world);
+        if (!assets) owned.set(world, assets = []);
+        assets.push({ destroy, handle: typeof result.value === "number" ? result.value : result.value.map });
+      }
+      return result;
+    },
+    destroy(world: Owner, handle: number) {
+      const result = destroy(world, handle) as Result<void>;
+      const assets = owned.get(world);
+      if (result.ok && assets) {
+        const i = assets.findIndex(a => a.destroy === destroy && a.handle === handle);
+        if (i >= 0) assets.splice(i, 1);
+      }
+      return result;
+    },
+  };
+}
+
+export function saveRecords(world: Api.World, text: string, name: string): Result<readonly Api.SaveRecord[]> {
+  const edit = world.openSave(text);
+  if (!edit.ok) return edit;
+  try {
+    return edit.value.records(name);
+  } finally {
+    edit.value.close();
+  }
+}
+
 /** og.resetWorld (IDL `game`). Only between ticks: systems defer despawns. */
 export function resetWorld(world: Api.World, resources: readonly Api.AnyResource[]): Result<void> {
   if (rt.running) return { ok: false, reason: "og.resetWorld runs between ticks, not in a system or hook" };
+  const owner = world as unknown as World;
+  if (worlds.get(owner.id) !== owner) return { ok: false, reason: "og.resetWorld needs a live world" };
   // Resolve live handles before removing anything, so an unknown resource leaves the world intact.
   const resets: { fields: Api.Fields; value: Record<string, unknown> }[] = [];
   for (const resource of resources) {
@@ -38,6 +91,16 @@ export function resetWorld(world: Api.World, resources: readonly Api.AnyResource
   }
   for (const { fields, value } of resets) for (const [name, spec] of Object.entries(fields)) value[name] = spec.default;
   rng.value.reset();
+  // Checkpoints may name the assets we are about to destroy. Release in
+  // reverse creation order, retaining anything not yet freed for a retry.
+  checkpoints.delete(owner);
+  const assets = owned.get(owner);
+  while (assets?.length) {
+    const { destroy, handle } = assets[assets.length - 1]!;
+    const result = destroy(owner, handle) as Result<void>;
+    if (!result.ok) return result;
+    assets.pop();
+  }
   return { ok: true, value: undefined };
 }
 

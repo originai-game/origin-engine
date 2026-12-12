@@ -5,7 +5,6 @@
 // on a hinge (og.Joint revolute, its swing limited) that tips under a
 // runner's weight; its angle (og.Joint.value) is read back each tick.
 import { og, defineResource, defineSystem, f32, u32, type Entity, type World } from "@origingame/engine";
-import { freeOnRestart } from "./restart.ts";
 import { BIT, GROUND, LAYER, PLACE, must } from "./state.ts";
 
 /** The raft's runs and the see-saw's widest tilt either way, in radians. */
@@ -22,7 +21,6 @@ export function startPlatforms(world: World): void {
   };
   // The raft: back and forth across the pool, a metre over the ground's height.
   const path = must(og.path.create(world, { points: [{ x: PLACE.lavaStart + 1.5, y: GROUND + 0.3, z: 0 }, { x: PLACE.lavaEnd - 1.5, y: GROUND + 0.3, z: 0 }], kind: "linear", closed: true }));
-  freeOnRestart(world, { path });
   const raft = must(world.spawn({ name: "raft", position: { x: PLACE.lavaStart + 1.5, y: GROUND + 0.3, z: 0 } }));
   must(world.insert(raft, og.RigidBody, { kind: "kinematic" }));
   must(world.insert(raft, og.Collider, { shape: "box", size: { x: 2.4, y: 0.4, z: 1 }, layers: BIT.solid }));

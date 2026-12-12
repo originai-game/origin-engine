@@ -5,7 +5,6 @@
 // (og.audio.defineCues), played as the events they belong to arrive.
 import { og, CHARACTER_JUMPED, CHARACTER_LANDED, defineResource, defineSystem, u32, type SfxLayerDesc, type World } from "@origingame/engine";
 import { Torch } from "./level.ts";
-import { freeOnRestart } from "./restart.ts";
 import { Runner } from "./runner.ts";
 import { must } from "./state.ts";
 
@@ -32,7 +31,6 @@ function loop(): SfxLayerDesc[] {
 
 export function startAudio(world: World): void {
   const music = must(og.audio.createSynthSound(world, { layers: loop(), seed: 7 }));
-  freeOnRestart(world, { sound: music });
   const player = must(world.spawn({ name: "music" }));
   must(world.insert(player, og.AudioSource, { sound: music, bus: "music", volume: 0.55, loop: true, loopEnd: 16 * BEAT }));
   must(world.insert(player, og.Music, { bpm: BPM, beatsPerBar: 4, start: must(world.resource(og.Time)).elapsed }));

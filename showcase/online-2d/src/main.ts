@@ -8,14 +8,14 @@ import { Daylight, Daylit, daylightCommands, daylightFacts, startDaylight } from
 import { Field, Grow, Work, cropFacts, startCrops } from "./crops.ts";
 import { ReadSoil, farmFacts, laySoil, startFarm } from "./farm.ts";
 import { Hear, Look, View, Walk, farmerCommands, farmerFacts, startFarmers } from "./farmers.ts";
-import { Sound, Soundtrack, audioFacts, freeAudio, startAudio } from "./audio.ts";
+import { Sound, Soundtrack, audioFacts, startAudio } from "./audio.ts";
 import { Gifts, PackBags, goodsFacts, startGoods } from "./goods.ts";
 import { Deliver, Ledger, LedgerAnswers, Rewards, ledgerCommands, ledgerFacts } from "./ledger.ts";
 import { SubmitInput, startInput } from "./input.ts";
 import { JoinSeats, Seats, seatCommands, seatFacts, startSeats } from "./seats.ts";
-import { Crows, freeCrows, startCrows } from "./crows.ts";
+import { Crows, startCrows } from "./crows.ts";
 import { Keep, KeepFarm, saveCommands, saveFacts, startSave } from "./save.ts";
-import { Shop, Trade, freeMerchant, shopFacts, startMerchant } from "./merchant.ts";
+import { Shop, Trade, shopFacts, startMerchant } from "./merchant.ts";
 import { Platform, PlatformAnswers, Purchases, platformCommands, platformFacts, startPlatform } from "./platform.ts";
 import { localeCommands, startLocale } from "./locale.ts";
 import { mountUi, screens, startUi, uiCommands } from "./ui.tsx";
@@ -33,10 +33,10 @@ function start(world: World): void {
   startFarm(world);
   startCrops(world);
   startYard(world);
-  startMerchant(world);
-  startCrows(world);
+  og.runAssets(world, startMerchant);
+  og.runAssets(world, startCrows);
   startSave(world);
-  startAudio(world);
+  og.runAssets(world, startAudio);
   startPlatform(world);
   startDaylight(world);
   startWeather(world);
@@ -45,13 +45,9 @@ function start(world: World): void {
   startUi(world);
 }
 
-// The loaded map outlives its entity: its plots get their cooked soil back first;
-// what start made at run time (the merchant's grid, the crows' loop, the synth sounds) is freed.
+// The loaded map outlives its entity: its plots get their cooked soil back first.
 const restart = (world: World) => {
   laySoil(world);
-  freeMerchant(world);
-  freeCrows(world);
-  freeAudio(world);
   must(og.resetWorld(world, resources));
   start(world); // Ask the platform and the save slot anew.
   og.assert.reachable("the farm starts afresh");

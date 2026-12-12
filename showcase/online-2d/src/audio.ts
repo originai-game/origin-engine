@@ -51,17 +51,6 @@ export function startAudio(world: World): void {
   });
 }
 
-/** Back to the title: the tune and the hiss go and their sounds are freed (startAudio makes them again). */
-export function freeAudio(world: World): void {
-  for (const name of ["music", "rain-hiss"]) {
-    const e = world.find(name);
-    if (e === null) continue;
-    const sound = must(world.get(e, og.AudioSource)).sound;
-    must(world.despawn(e));
-    must(og.audio.destroySound(world, sound));
-  }
-}
-
 /** Cues for what happened; the rain's hiss follows the rain. */
 export const Sound = defineSystem(
   "Sound",

@@ -138,6 +138,57 @@ test("resetWorld validates before despawning, keeps the tick and replays the see
   }
 });
 
+test("resetWorld releases only this run's assets and checkpoints, even if their users are gone", () => {
+  const a = start(), b = start();
+  const make = (world: World) => {
+    const path = og.path.create(world, { points: [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }] });
+    if (!path.ok) throw new Error(path.reason);
+    return path.value;
+  };
+  try {
+    const w = a.world;
+    let owned!: ReturnType<typeof make>, other!: ReturnType<typeof make>;
+    og.runAssets(b.world, world => { other = make(world); });
+    expect(() => og.runAssets(w, world => {
+      og.runAssets(world, nested => { owned = make(nested); });
+      expect(og.path.destroy(world, make(world)).ok).toBeTrue();
+      throw new Error("setup stopped");
+    })).toThrow("setup stopped");
+    const persistent = make(w);
+    for (const world of [w, b.world]) expect(world.saveCheckpoint("retry", { resources: [SvRun] }).ok).toBeTrue();
+    expect(og.resetWorld(w, [og.Time]).ok).toBeFalse();
+    expect(w.restoreCheckpoint("retry").ok).toBeTrue();
+    expect(og.path.length(w, owned).ok).toBeTrue();
+    expect(og.resetWorld(w, []).ok).toBeTrue();
+    expect(og.resetWorld(w, []).ok).toBeTrue();
+    expect(w.restoreCheckpoint("retry").ok).toBeFalse();
+    expect(og.path.length(w, owned).ok).toBeFalse();
+    expect(og.path.length(w, persistent).ok).toBeTrue();
+    expect(b.world.restoreCheckpoint("retry").ok).toBeTrue();
+    expect(og.path.length(b.world, other).ok).toBeTrue();
+  } finally {
+    a.destroy();
+    b.destroy();
+  }
+});
+
+test("saveRecords reads the saved value without restoring and refuses missing records or bad text", () => {
+  const engine = start();
+  try {
+    const w = engine.world;
+    run(engine).marker = 7;
+    const save = w.snapshot();
+    if (!save.ok) throw new Error(save.reason);
+    run(engine).marker = 23;
+    expect(og.saveRecords(w, save.value, SvRun.name)).toMatchObject({ ok: true, value: [{ value: { marker: 7 } }] });
+    expect(og.saveRecords(w, save.value, "Missing").ok).toBeFalse();
+    expect(og.saveRecords(w, "not a save", SvRun.name).ok).toBeFalse();
+    expect(run(engine).marker).toBe(23);
+  } finally {
+    engine.destroy();
+  }
+});
+
 test("a save restored between ticks hashes as the saved world, and the world goes on as if it never left", () => {
   const engine = start();
   engine.advance(30);

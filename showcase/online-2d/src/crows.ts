@@ -2,7 +2,7 @@
 // (og.path.create, a catmull-rom loop), each an og.PathFollower set apart
 // along it. While a farmer works near the scarecrow they wheel wider and
 // faster, scared up; they settle back as the field goes quiet.
-import { og, defineSystem, math, type Path, type World } from "@origingame/engine";
+import { og, defineSystem, math, type World } from "@origingame/engine";
 import { farmerOf } from "./farmers.ts";
 import { LAYER, SEATS, must } from "./state.ts";
 
@@ -27,18 +27,6 @@ export function startCrows(world: World): void {
     must(world.insert(crow, og.Sprite, { width: 0.42, height: 0.16, color: { r: 0.06, g: 0.05, b: 0.08 }, layer: LAYER.birds, shadow: 0.15 }));
     must(world.insert(crow, og.PathFollower, { path: loop, speed: CALM, distance: (i * length) / CROWS, loop: true }));
   }
-}
-
-/** Back to the title: the crows go and their loop is freed (startCrows makes both again). */
-export function freeCrows(world: World): void {
-  let loop: Path | null = null;
-  for (let i = 0; i < CROWS; i++) {
-    const crow = world.find(`crow-${i}`);
-    if (crow === null) continue;
-    loop = must(world.get(crow, og.PathFollower)).path;
-    must(world.despawn(crow));
-  }
-  if (loop !== null) must(og.path.destroy(world, loop));
 }
 
 /** Near a working farmer the crows are scared up; otherwise they wheel calmly. */

@@ -13,7 +13,11 @@ test("a farm kept at dawn, and the language chosen, survive a relaunch", async (
   const run = await runPlaytest({
     store: "keep",
     commands: ["0:show:playing", key(0.3, "KeyA", 1.83), key(2.3, "Space"), "2.5:expect:state:harvested==1", "2.6:sleep", "3:expect:state:day==2", "3.2:expect:state:savesAnswered==1", "3.25:lang:zh-CN", "3.3:quit"].join(";"),
-    then: [{ commands: ["0:show:playing", "1:expect:state:restores==1", "1:expect:state:day==2", "1:expect:state:harvested==1", "1:expect:state:crops0==1", "1:expect:state:zh==1", "1.1:quit"].join(";") }],
+    then: [{ commands: [
+      "0:show:playing", "1:expect:state:restores==1", "1:expect:state:day==2", "1:expect:state:harvested==1", "1:expect:state:crops0==1", "1:expect:state:zh==1",
+      // A new run forgets local checkpoints, not the platform's slot.
+      "1.1:menu", "2:expect:state:restores==1", "2:expect:state:day==2", "2:expect:state:harvested==1", "2.1:quit",
+    ].join(";") }],
     require: ["the farm is saved to its slot"],
     budget: budget("lights-2d"),
   });
