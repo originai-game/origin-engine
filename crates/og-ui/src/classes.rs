@@ -1093,12 +1093,10 @@ impl Classes {
         props.ellipsize = own.ellipsize.or(props.ellipsize);
         props.selectable = own.selectable.or(props.selectable);
         props.pointer_events = own.pointer_events.or(props.pointer_events);
-        // `ps-4`, `me-2`, `rounded-s-lg`: the start and end sides on the
-        // page's direction's (NSH's core places them; this tree has none).
-        // Only the sides: the layout's direction stays what it was.
-        let (direction, logical) = (out.layout.direction, out.logical);
+        // NSH maps start/end to physical sides once. Taffy needs the same
+        // direction for flow and alignment, not a reversed flex-direction.
+        let logical = out.logical;
         nsh_tailwind::style::apply_direction(&mut out.layout, &mut out.view, &logical, env.rtl);
-        out.layout.direction = direction;
         let mut record = record_of(&out, &props, &core.theme);
         record.groups = parsed.groups.clone();
         record.containers = parsed.containers.clone();

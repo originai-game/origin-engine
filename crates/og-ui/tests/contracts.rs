@@ -117,6 +117,54 @@ fn style_probe_count_100_unique_classes_at_most_130() {
 }
 
 #[test]
+fn writing_direction_reorders_rows_and_logical_sides_but_not_physical_insets() {
+    use crate::support::Batch;
+    use og_i18n::Direction;
+
+    let theme = Pack::default_pack().compiled_theme(false);
+    let mut tree = Tree::new();
+    tree.resize(200.0, 100.0);
+    let mut batch = Batch::default();
+    for (id, class) in [
+        (1, "relative size-full flex-row ps-2"),
+        (2, "size-5"),
+        (3, "size-5"),
+        (4, "absolute size-5 top-6 start-3"),
+        (5, "absolute size-5 top-6 end-4"),
+        (6, "absolute size-5 top-12 left-3"),
+        (7, "absolute size-5 top-12 right-4"),
+    ] {
+        batch.create(id, UiHostTag::View);
+        batch.class(id, class);
+        batch.insert(if id == 1 { 0 } else { 1 }, id);
+    }
+    let mut fonts = Collection::new();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    for (direction, locale, expected) in [
+        (Direction::Ltr, "en", [8.0, 28.0, 12.0, 164.0]),
+        (Direction::Rtl, "ar", [172.0, 152.0, 168.0, 16.0]),
+    ] {
+        tree.set_writing(direction, locale);
+        tree.set_resolver(Box::new(ClassesResolver::new(
+            Classes::from_compiled(&theme),
+            Env {
+                window: [200.0, 100.0],
+                rtl: direction == Direction::Rtl,
+                ..Env::default()
+            },
+        )));
+        if direction == Direction::Ltr {
+            tree.apply(batch.ops()).unwrap();
+        }
+        tree.present(&mut fonts, &mut atlas, &icons);
+        assert_eq!([2, 3, 4, 5].map(|id| tree.op_box(id).unwrap()[0]), expected);
+        assert_eq!(tree.op_box(6).unwrap(), [12.0, 48.0, 20.0, 20.0]);
+        assert_eq!(tree.op_box(7).unwrap(), [164.0, 48.0, 20.0, 20.0]);
+    }
+}
+
+#[test]
 fn retable_shares_arc_paint_geometry_and_direct_xf_scale_x_zero_clone() {
     let pack = Pack::new(&[Layer::default_pack()]);
     let classes = Classes::from_compiled(&pack.compiled_theme(false));
