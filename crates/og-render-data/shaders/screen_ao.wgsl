@@ -10,7 +10,7 @@
 // probes then light; `n` itself otherwise (and in a pipeline without the
 // probe GI's code, OG_GI: the bent normals are made only for it).
 fn ambient_normal(clip: vec2<f32>, n: vec3<f32>) -> vec3<f32> {
-  if (!OG_GI || fx.ao.x < 0.5 || fx.ao.w < 1.5) { return n; }
+  if (!OG_GI || fx.ao.x < 0.5 || fx.ao.w < 1.5 || frame.drawn.z == 1u) { return n; }
   let b = textureSampleLevel(ssao_tex, fx_sampler, clip * fx.screen.zw, 0, 0.0).gba;
   let l = length(b);
   if (l < 0.25) { return n; }
@@ -25,7 +25,7 @@ fn ambient_normal(clip: vec2<f32>, n: vec3<f32>) -> vec3<f32> {
 // not darkened by the AO on its own; three.js's post AO (FogShader)
 // darkened every pixel, unlit water included, and a shader can do the same.
 fn screen_ao(p: vec3<f32>) -> f32 {
-  if (fx.ao.x < 0.5 || oit_pass) { return 1.0; }
+  if (fx.ao.x < 0.5 || oit_pass || frame.drawn.z == 1u) { return 1.0; }
   let c = fx.view_proj_unjittered * vec4<f32>(p, 1.0);
   let ndc = c.xy / max(c.w, 1e-4);
   return textureSampleLevel(ssao_tex, fx_sampler, vec2<f32>(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y), 0, 0.0).r;
@@ -50,7 +50,9 @@ struct ScreenOcclusion {
 // the image-based light to the floor the whole colour takes (0.35).
 fn screen_occlusion(frag: vec2<f32>) -> ScreenOcclusion {
   var o = ScreenOcclusion(1.0, 1.0, vec3<f32>(0.0));
-  if (fx.ao.x < 0.5 || oit_pass) { return o; }
+  // Cube faces have neither the main camera's pixel coordinates nor its
+  // pre-exposure. Its screen bounce would become light in the room capture.
+  if (fx.ao.x < 0.5 || oit_pass || frame.drawn.z == 1u) { return o; }
   let texel = textureSampleLevel(ssao_tex, fx_sampler, frag * fx.screen.zw, 0, 0.0);
   if (fx.ao.w > 0.5 && fx.ao.w < 1.5) { o.bounce = unexposed(texel.gba); }
   o.ambient = mix(mix(1.0, texel.r, fx.ao.y), mix(0.35, 1.0, texel.r), fx.ao.z);
@@ -74,7 +76,7 @@ fn screen_occlusion(frag: vec2<f32>) -> ScreenOcclusion {
 // sits on the ground. 1 where the camera's mask is not drawn (fx.motion.y 0: views, reflections, no contact pass) and
 // for a blended surface in the order-independent passes, as `contact_shadow`.
 fn contact_visibility(w: f32, sun: bool, frag: vec2f) -> f32 {
-  if (oit_pass) { return 1.0; }
+  if (oit_pass || frame.drawn.z == 1u) { return 1.0; }
   let c = select(i32(round(fract(w) * 4.0)), 0, sun);
   if (select(w < 0.0 || c == 0 || frame.cluster.x <= 0.0, fx.motion.y < 0.5, sun)) { return 1.0; }
   let m = textureSampleLevel(ssao_tex, fx_sampler, frag * fx.screen.zw, 1, 0.0);
