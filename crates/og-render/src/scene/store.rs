@@ -126,6 +126,7 @@ impl RenderScene {
                 camera_cut: false,
                 motion_camera: None,
                 camera_layers: 1,
+                sightlines: [[0.0; 4]; 3],
                 plate: None,
                 plate_over: None,
                 views: Vec::new(),

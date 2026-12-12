@@ -202,6 +202,7 @@ impl Renderer {
                 0,
                 dither,
             ],
+            sightlines: [[0.0; 4]; 3],
             leaf_year: crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves),
             view_rays: frame::view_rays(cam.jittered_view_proj),
             vol_froxel: if volumetric_froxels
@@ -353,6 +354,7 @@ impl Renderer {
         // it resolves into; every other copy (the live sky's, the probe
         // faces', the planar reflections', the views') at its own size.
         let main = frame::FrameUniform {
+            sightlines: scene.frame.sightlines,
             texture_lod: texture_lod((self.width, self.height), self.history_size(), taa),
             aerial: [
                 if aerial_volume {

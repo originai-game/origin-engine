@@ -421,7 +421,7 @@ fn fs_volume_exit(in: PhysicalOut) -> @location(0) vec4<u32> {
   hook.wind = frame.foliage_wind[0][0];
   let at = material_uv(UV_MAP, uv);
   let base = surface_color(hook, shader_params(), look_tint(material.base_color * base_texel(at, dpdxFine(at), dpdyFine(at)) * in.color, in.look));
-  if ((material.emissive.w >= 0.0 && base.a < material.emissive.w) || (EFFECTS && dissolve_at(uv, in.local_pos).w > 0.5) || dither_cut(look_hidden(in.look), in.clip.xy, frame.drawn.w)) { discard; }
+  if ((material.emissive.w >= 0.0 && base.a < material.emissive.w) || (EFFECTS && dissolve_at(uv, in.local_pos).w > 0.5) || dither_cut(look_hidden(in.look), in.clip.xy, frame.drawn.w) || dither_cut(sightline_share(in.look.y, in.world_pos), in.clip.xy, frame.drawn.w)) { discard; }
   var n = normalize(in.normal);
   // Backface pass (`front = -1.0`): cross(dx, dy) points inward for back faces,
   // so negate with `hook.front` (leaving +cross(dx, dy) pointing outward).
@@ -680,7 +680,7 @@ fn physical_alpha_mark(in: PhysicalOut) -> f32 {
   var coverage = 1.0;
   if (DISCARD) {
     coverage = clamp((base.a - material.emissive.w) / max(fwidthFine(base.a), 1e-4) + 0.5, 0.0, 1.0);
-    if ((material.emissive.w >= 0.0 && select(base.a < material.emissive.w, coverage <= 0.0, a2c)) || dissolve.w > 0.5 || dither_cut(look_hidden(in.look), in.clip.xy, frame.drawn.w)) {
+    if ((material.emissive.w >= 0.0 && select(base.a < material.emissive.w, coverage <= 0.0, a2c)) || dissolve.w > 0.5 || dither_cut(look_hidden(in.look), in.clip.xy, frame.drawn.w) || dither_cut(sightline_share(in.look.y, in.world_pos), in.clip.xy, frame.drawn.w)) {
       discard;
     }
   }
@@ -760,7 +760,7 @@ fn physical_fragment(in: PhysicalOut) -> vec4<f32> {
   var coverage = 1.0;
   if (DISCARD) {
     coverage = clamp((base.a - material.emissive.w) / max(fwidthFine(base.a), 1e-4) + 0.5, 0.0, 1.0);
-    if ((material.emissive.w >= 0.0 && select(base.a < material.emissive.w, coverage <= 0.0, a2c)) || dissolve.w > 0.5 || dither_cut(look_hidden(in.look), in.clip.xy, frame.drawn.w)) {
+    if ((material.emissive.w >= 0.0 && select(base.a < material.emissive.w, coverage <= 0.0, a2c)) || dissolve.w > 0.5 || dither_cut(look_hidden(in.look), in.clip.xy, frame.drawn.w) || dither_cut(sightline_share(in.look.y, in.world_pos), in.clip.xy, frame.drawn.w)) {
       discard;
     }
   }

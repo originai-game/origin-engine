@@ -106,6 +106,7 @@ pub(super) fn models(
                             outline: 0,
                             reveal: 1.0,
                             fade_out: false,
+                            sightlines: 0,
                         },
                         cast: on(&cast, true),
                         receive: on(&receive, true),

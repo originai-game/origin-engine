@@ -495,6 +495,9 @@ pub struct SceneFrame {
     /// water, trails, text, tile layers and sprite meshes) draws on every
     /// camera.
     pub camera_layers: u32,
+    /// Main shot and outgoing shot: eye-relative pivot xyz and blend weight;
+    /// last row holds their cutaway radii and the main-view flag.
+    pub sightlines: [[f32; 4]; 3],
     /// A plate behind the scene in the background's place
     /// (og.Camera.backgroundTexture or a flow's `layer under` footage), drawn
     /// at the far plane as display-referred (`HDR.a = 0`, outside exposure and

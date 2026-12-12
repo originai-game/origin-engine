@@ -145,7 +145,7 @@ impl Renderer {
                 s.mesh,
                 s.material,
                 !s.cast_shadows,
-                s.fx.hidden_steps() != 0,
+                s.fx.hidden_steps() != 0 || s.fx.sightlines != 0,
                 views::layer_of(&scene.objects.skinned_layers, i),
                 mirrors(&s.transform),
             )
@@ -173,7 +173,7 @@ impl Renderer {
             let (mesh, material, cast) = (s.mesh.index(), s.material.index(), s.cast_shadows);
             // Fading in (`InstanceFx::reveal`): a batch of its own, whose
             // casters draw the fragment the dither cuts.
-            let reveal = s.fx.hidden_steps() != 0;
+            let reveal = s.fx.hidden_steps() != 0 || s.fx.sightlines != 0;
             let layers = views::layer_of(&scene.objects.skinned_layers, i);
             let mirrored = mirrors(&s.transform);
             if self.cache.meshes[mesh].index_count == 0 {

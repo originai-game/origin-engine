@@ -120,6 +120,7 @@ pub(crate) struct FrameUniform {
     /// not land far off (sky.wgsl `land_fog`); w: the frames drawn since
     /// the last capture, the dither's turn (common.wgsl `dither_cut`).
     pub drawn: [u32; 4],
+    pub sightlines: [[f32; 4]; 3],
     /// The year the seasonal leaves are drawn in (foliage_season.wgsl
     /// `LeafYear`, `LeafCalendar::gpu`; zero: as modelled).
     pub leaf_year: [[f32; 4]; 2],

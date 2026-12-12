@@ -64,6 +64,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
     super::environment::extract(world, rs);
     lights(world, rs, &mut h);
     let (vp, tick) = effects(world, rs, &mut h, &mut keys);
+    rs.scene.frame.sightlines = Default::default();
     let faded = rs.review.is_none() && occlusion::apply(world, rs, &mut h, &keys[..rigid]);
     texts(rs, b.fresh, vp);
     finish(world, rs, h, &b, &view, &keys, vp, tick);
@@ -605,7 +606,7 @@ mod tests {
     struct Recorded {
         main: Exposure,
         views: Vec<Exposure>,
-        rigid: Vec<(glam::Vec3, f32)>,
+        rigid: Vec<(glam::Vec3, u8, f32)>,
     }
 
     struct Recorder(Rc<RefCell<Option<Recorded>>>);
@@ -624,7 +625,7 @@ mod tests {
                     .objects
                     .instances
                     .iter()
-                    .map(|i| (i.transform.w_axis.truncate(), i.fx.reveal))
+                    .map(|i| (i.transform.w_axis.truncate(), i.fx.sightlines, i.fx.reveal))
                     .collect(),
                 views: scene
                     .frame
@@ -685,12 +686,12 @@ mod tests {
             assert_eq!(rigid.len(), 4);
             rigid
                 .iter()
-                .filter(|(_, reveal)| *reveal < 1.0)
+                .filter(|(_, mask, _)| *mask != 0)
                 .copied()
                 .collect::<Vec<_>>()
         };
-        assert_eq!(draw(5.0), vec![(glam::Vec3::Z * 2.0, 0.0)]);
-        assert_eq!(draw(0.25), vec![(glam::Vec3::ZERO, 0.0)]);
+        assert_eq!(draw(5.0), vec![(glam::Vec3::Z * 2.0, 1, 1.0)]);
+        assert_eq!(draw(0.25), vec![(glam::Vec3::ZERO, 4, 1.0)]);
         assert!(draw(1.0).is_empty());
     }
 

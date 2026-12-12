@@ -72,7 +72,7 @@ pub(crate) fn fx_bits(fx: &crate::InstanceFx) -> [u32; 3] {
     } & 0xFF;
     // Bits [16..24]: hidden steps (0..=255); bit [24]: fade_cross (bit 8 of hidden_bits).
     let hidden = fx.hidden_bits() & 0x1FF;
-    let fx_packed = flash_q | (group << 8) | (hidden << 16);
+    let fx_packed = flash_q | (group << 8) | (hidden << 16) | (u32::from(fx.sightlines) << 25);
     let tint_rgb = pack_rgb(Vec3::ONE - fx.tint.clamp(Vec3::ZERO, Vec3::ONE));
     [fx_packed, flash_rgb, tint_rgb]
 }
@@ -363,7 +363,7 @@ fn run_dequant(
 
 /// Whether an instance is fading in ([`Run::reveal`]).
 fn revealing(inst: &Instance) -> bool {
-    inst.fx.hidden_steps() != 0
+    inst.fx.hidden_steps() != 0 || inst.fx.sightlines != 0
 }
 
 /// Whether an instance fading in is still wholly hidden
@@ -424,6 +424,7 @@ fn same_fx(a: &crate::InstanceFx, b: &crate::InstanceFx) -> bool {
             f.tint.z.to_bits(),
             f.outline,
             f.reveal.to_bits(),
+            u32::from(f.sightlines) | (u32::from(f.fade_out) << 8),
         ]
     };
     fx(a) == fx(b)
@@ -950,6 +951,7 @@ mod tests {
             outline: 19,
             reveal: 0.35,
             fade_out: true,
+            sightlines: 5,
         };
         let [fx_packed, flash_rgb, tint_rgb] = fx_bits(&fx);
         // Full 8-bit flash precision preserved even with fade + outline active!
@@ -958,6 +960,7 @@ mod tests {
         let hidden = (fx_packed >> 16) & 0x1FF;
         assert_eq!(hidden, fx.hidden_bits());
         assert_ne!(hidden & 256, 0); // fade_out cross bit preserved
+        assert_eq!(fx_packed >> 25, 5);
         assert_eq!(flash_rgb, (255 << 16) | (128 << 8));
         assert_ne!(tint_rgb, 0);
     }

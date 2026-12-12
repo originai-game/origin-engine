@@ -87,6 +87,8 @@ pub struct InstanceFx {
     /// proxy and the models it stands in for so). Read only while
     /// `reveal` is under 1.
     pub fade_out: bool,
+    /// Main camera only: bits 0/1 select sightlines, bit 2 hides the subject.
+    pub sightlines: u8,
 }
 
 impl InstanceFx {
@@ -98,6 +100,7 @@ impl InstanceFx {
         outline: 0,
         reveal: 1.0,
         fade_out: false,
+        sightlines: 0,
     };
 
     /// [`Self::reveal`] as the GPU reads it: how much is hidden, in 255

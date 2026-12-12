@@ -119,6 +119,10 @@ pub struct OrbitCamera {
     pub lockTarget: Entity,
     /// Dither rigid mesh and model parts crossing the sightline from the drawn eye to the orbit pivot. Independent of spring-arm collision. The subject and its children are excluded.
     pub occludeFade: bool,
+    /// Radius in metres of the opening at the pivot. Zero fades the whole blocking part. Other cameras and shadows keep the original surface.
+    #[og::unit(m)]
+    #[og::min(0)]
+    pub occludeRadius: f32,
     /// Hide the subject's model and mesh when the drawn eye enters this distance from the pivot, in metres. Zero disables it. Presentation only; never changes visible.
     #[og::unit(m)]
     pub hideWithin: f32,
@@ -181,6 +185,10 @@ pub struct FollowCamera {
     pub lockTarget: Entity,
     /// Dither rigid mesh and model parts crossing the sightline from the drawn eye to the followed entity plus lookOffset and focusOffset. The subject and its children are excluded.
     pub occludeFade: bool,
+    /// Radius in metres of the opening at the look point. Zero fades the whole blocking part. Other cameras and shadows keep the original surface.
+    #[og::unit(m)]
+    #[og::min(0)]
+    pub occludeRadius: f32,
     /// Hide the subject's model and mesh when the drawn eye enters this distance from the look point, in metres. Zero disables it. Presentation only; never changes visible.
     #[og::unit(m)]
     pub hideWithin: f32,

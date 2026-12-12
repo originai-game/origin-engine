@@ -114,6 +114,7 @@ struct Frame {
   toon: vec4<f32>,
   ssr: vec4<f32>,             // screen-space reflections (ssr.rs): x 1 when ssr_tex holds this camera's, y intensity
   drawn: vec4<u32>,           // x: the renderer's frames drawn before this one (it counts on while the clock is paused), y: 1 when a view tints clustered instances by level (View::lod_debug), z: 1 in a cube face (probes.rs face_uniform), w: the frames drawn since the last capture (common.wgsl dither_cut's turn)
+  sightlines: array<vec4<f32>, 3>,
   // The year the seasonal leaves are drawn in: foliage_season.wgsl's
   // LeafYear (foliage.rs LeafCalendar::gpu; zero: every leaf as modelled).
   leaf_year: array<vec4<f32>, 2>,
@@ -187,6 +188,27 @@ fn toward_eye(p: vec3<f32>) -> vec3<f32> {
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
+
+// Only the main frame has sightlines. Project the opening onto the surface
+// in front of the pivot; the far side of a room may be in the same mesh.
+fn sightline_share(bits: u32, world: vec3<f32>) -> f32 {
+  let mask = bits >> 25u;
+  if (mask == 0u || frame.sightlines[2].z == 0.0) { return 0.0; }
+  if ((mask & 4u) != 0u) { return 1.0; }
+  let offset = world - frame.view_pos.xyz;
+  var share = 0.0;
+  for (var i = 0u; i < 2u; i++) {
+    if ((mask & (1u << i)) == 0u) { continue; }
+    let ray = frame.sightlines[i];
+    let radius = frame.sightlines[2][i];
+    if (radius <= 0.0) { share = max(share, ray.w); continue; }
+    let t = dot(offset, ray.xyz) / max(dot(ray.xyz, ray.xyz), 1e-8);
+    if (t <= 0.0 || t >= 1.0) { continue; }
+    let r = radius * select(t, 1.0, frame.view_pos.w > 0.5);
+    share = max(share, ray.w * (1.0 - smoothstep(0.84 * r, r, length(offset - t * ray.xyz))));
+  }
+  return share;
+}
 
 // Whether a material's shader parameters changed in this frame: `stamp` is the drawn frame its uniform's `custom`
 // was written in (material.wgsl `MaterialFactors.stamp`), so `previous_shader_params()` (hooks.rs) reads

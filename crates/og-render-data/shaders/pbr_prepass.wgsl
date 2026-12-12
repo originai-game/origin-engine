@@ -55,7 +55,7 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
     let dissolved = dissolve_at(uv, in.local_pos).w > 0.5;
     // An instance fading in: the pixels the lit pass cuts (instance.wgsl
     // `dither_cut`), from the bits `outline_object` put above its id.
-    let hidden = dither_cut(hidden_share((in.object >> 16u) & 511u), in.clip.xy, frame.drawn.w);
+    let hidden = dither_cut(hidden_share((in.object >> 16u) & 511u), in.clip.xy, frame.drawn.w) || dither_cut(sightline_share(in.object, in.world_pos), in.clip.xy, frame.drawn.w);
     if ((material.emissive.w >= 0.0 && base.a < material.emissive.w) || dissolved || hidden) {
       discard;
     }

@@ -145,7 +145,7 @@ fn look_outline(look: vec4<u32>) -> u32 {
 // (`look_hidden_steps`): the prepass has no look of its own to cut by
 // (pbr_prepass.wgsl).
 fn outline_object(m0: vec3<f32>, m1: vec3<f32>, m2: vec3<f32>, m3: vec3<f32>, look: vec4<u32>) -> u32 {
-  let hidden = look_hidden_steps(look) << 16u;
+  let hidden = look.y & 0x0fff0000u;
   let group = look_outline(look);
   if (group > 0u) { return group | hidden; }
   return object_id(m0, m1, m2, m3) | hidden;

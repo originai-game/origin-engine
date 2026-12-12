@@ -9,6 +9,7 @@ struct Subject {
     shot: u64,
     target: Vec3,
     fade: bool,
+    radius: f32,
     hide: f32,
 }
 
@@ -29,6 +30,7 @@ pub(super) fn apply(
             shot: c.vcam,
             target: c.eased,
             fade: c.occlude_fade,
+            radius: c.occlude_radius,
             hide: c.hide_within,
         })
         .chain(
@@ -40,6 +42,7 @@ pub(super) fn apply(
                     shot: c.vcam,
                     target: h.world_of(entity).w_axis.truncate() + c.look_offset + c.focus_offset,
                     fade: c.occlude_fade,
+                    radius: c.occlude_radius,
                     hide: c.hide_within,
                 }),
         )
@@ -51,16 +54,20 @@ pub(super) fn apply(
     let eye = rs.scene.frame.camera.position;
     let mut changed = false;
     for s in subjects {
-        let weight = match &brain {
-            Some(b) if b.live != 0 && s.shot == b.live => blend,
-            Some(b) if b.from != 0 && s.shot == b.from => 1.0 - blend,
+        let (slot, weight) = match &brain {
+            Some(b) if b.live != 0 && s.shot == b.live => (0, blend),
+            Some(b) if b.from != 0 && s.shot == b.from => (1, 1.0 - blend),
             Some(b) if b.live != 0 => continue,
-            _ if s.shot == 0 => 1.0,
+            _ if s.shot == 0 => (0, 1.0),
             _ => continue,
         };
-        if weight <= 0.0 {
+        let lines = &mut rs.scene.frame.sightlines;
+        if weight <= 0.0 || lines[slot][3] > 0.0 {
             continue;
         }
+        lines[slot] = (s.target - eye).extend(weight.min(1.0)).to_array();
+        lines[2][slot] = s.radius;
+        lines[2][2] = 1.0;
         let near = eye.distance(s.target) < s.hide;
         let ray = if s.fade {
             geometry::Sightline::new(eye, s.target)
@@ -70,7 +77,7 @@ pub(super) fn apply(
         if near && let Some(&palette) = rs.atmo.palettes.get(&s.entity) {
             for inst in &mut rs.scene.objects.skinned_instances {
                 if inst.baked.is_none() && inst.palette == palette {
-                    inst.fx.reveal = 0.0;
+                    inst.fx.sightlines |= 4;
                 }
             }
         }
@@ -79,19 +86,17 @@ pub(super) fn apply(
         }
         for (i, &(entity, _)) in keys.iter().enumerate() {
             let inst = rs.scene.objects.instances[i];
-            let reveal = if entity == s.entity && near {
-                0.0
+            let mask = if entity == s.entity && near {
+                4
             } else if let Some(ray) = &ray
                 && !h.descends(entity, s.entity)
                 && ray.hits(&mut rs.geo, &rs.scene, inst.mesh, inst.transform)
             {
-                // Dither only during the cut. A settled shot must not leave a
-                // permanent screen of foreground pixels across the player.
-                1.0 - weight.min(1.0)
+                1 << slot
             } else {
                 continue;
             };
-            rs.scene.objects.instances[i].fx.reveal = inst.fx.reveal.min(reveal);
+            rs.scene.objects.instances[i].fx.sightlines |= mask;
             changed = true;
         }
     }

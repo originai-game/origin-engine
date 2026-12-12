@@ -26,7 +26,7 @@ export function startCamera(world: World): void {
   must(world.insert(ember, og.PointLight, { color: { r: 1, g: 0.34, b: 0.12 }, intensity: 3, distance: 2.6, radius: 0.55, mobility: "movable" }));
   const play = must(world.spawn({ name: "cam/play" }));
   must(world.insert(play, og.VirtualCamera, { priority: 10, fov: 55, blendTime: 0.6 }));
-  must(world.set(k, og.OrbitCamera, { vcam: play, occludeFade: true, hideWithin: 0.6 }));
+  must(world.set(k, og.OrbitCamera, { vcam: play, occludeFade: true, occludeRadius: 2.4, hideWithin: 0.6 }));
   const roar = must(world.spawn({ name: "cam/roar" }));
   must(world.insert(roar, og.VirtualCamera, {
     priority: 20,
