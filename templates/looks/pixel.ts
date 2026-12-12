@@ -7,8 +7,7 @@ export default file.look({
   name: "Pixel",
   mood: "bright",
   antialias: "off",
-  // 270 lines: a whole 4x at 1080p, 8x at 2160p, so those outputs fill the
-  // frame without a border (224 left one at 1080p).
+  // Fullscreen at every aspect, with exact 4x pixels at 1080p and 8x at 2160p.
   Stylise: {
     pixelHeight: 270,
     pixelSnap: true,

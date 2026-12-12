@@ -118,15 +118,15 @@ pub enum HalftoneRegion {
 #[og::column(array = Uint32Array, stride = 1, value = HalftoneRegion)]
 pub struct HalftoneRegion;
 
-/// Stylisation primitives that move the frame away from the photographic: a whole-number pixel grid, fewer tones or a fixed palette through a dither, halftone dots, cross-hatching, paint and watercolour, ink lines on tonal edges, colour bands by depth, and early 3D's vertex snapping, affine textures and coarse depth. Every primitive is off at its zero value (0, false, none) and then costs nothing. RenderCapabilities.stylise names the primitives this renderer draws; a field it does not name is carried and read back but not drawn. Read after each tick; it never feeds back into the simulation.
+/// Stylisation primitives that move the frame away from the photographic: a pixel art grid, fewer tones or a fixed palette through a dither, halftone dots, cross-hatching, paint and watercolour, ink lines on tonal edges, colour bands by depth, and early 3D's vertex snapping, affine textures and coarse depth. Every primitive is off at its zero value (0, false, none) and then costs nothing. RenderCapabilities.stylise names the primitives this renderer draws; a field it does not name is carried and read back but not drawn. Read after each tick; it never feeds back into the simulation.
 #[og::resource]
 pub struct Stylise {
     #[og::group("Pixel grid")]
-    /// The logical resolution: the scene is rendered this many pixels tall and scaled up to the output by a whole number (pixelUpscale) with nearest filtering; 0 renders at the output's resolution. The width follows the output's aspect, at most the output's width over the scale.
+    /// Pixel art resolution in rows. The width follows the screen aspect. Use pixelHeight: 240 for a 240-line scene with a native-resolution HUD; 0 renders at output resolution.
     #[og::min(0)]
     #[og::max(2160)]
     pub pixelHeight: u32,
-    /// The whole-number scale from the logical to the output resolution, a hard request: honoured whenever pixelHeight times it fits the output's height, else the largest that fits; 0 takes the largest that fits. A frame that does not fill the output is centred with Camera.background round it.
+    /// Fullscreen pixel art: 0 fills the screen without borders using nearest filtering. At fractional scales texels can differ by one screen pixel. For uniform square pixels set an integer scale (e.g. 3), capped at the largest that fits, centred with Camera.background around it.
     #[og::min(0)]
     #[og::max(16)]
     pub pixelUpscale: u32,

@@ -98,7 +98,7 @@
       "slug": "pixel",
       "name": "Pixel",
       "category": "pixel",
-      "descriptor": "Crisp sprites and tiles with stepped colour ramps on a strict pixel grid, drawn from the side with parallax or from above with upright y-sorted figures and readable paths.",
+      "descriptor": "Fullscreen pixel art with crisp sprites and tiles, stepped colour ramps, side-view parallax or top-down y-sorting. Stylise.pixelUpscale defaults to 0 for borderless nearest scaling; set an integer for centred square pixels.",
       "preview": "previews/pixel.webp",
       "checks": [
         "Sprite shading steps through four to six tones per material and edges stay on one logical pixel grid.",
@@ -110,7 +110,7 @@
       "look": {
         "preset": "templates/looks/pixel.ts", "presetReady": true, "support": "full",
         "layers": ["frame", "conform", "runtime"], "profiles": ["2d"], "views": ["side-2d", "top-down-2d"], "mood": "bright",
-        "primitives": ["Stylise.pixelHeight", "Stylise.pixelSnap", "Antialias off", "sprite layers for parallax"], "missing": []
+        "primitives": ["Stylise.pixelHeight", "Stylise.pixelUpscale", "Stylise.pixelSnap", "Antialias off", "sprite layers for parallax"], "missing": []
       },
       "palette": {"size": "32 to 64 colours", "rules": "Four to six tone ramps; cool shadows and warm highlights; characters saturated, paths and floors quieter."},
       "assets": {"logicalResolution": "480 x 270", "spriteScale": "16 x 16 tiles, 24 to 48 px characters", "faceBudget": "none (2D)", "outlinePx": "1 dark logical pixel, selectively broken by light", "textureDensity": "1 texel per logical pixel"},

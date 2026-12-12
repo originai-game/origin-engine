@@ -9,8 +9,7 @@ impl Renderer {
         st: &Stylise,
         scene: &RenderScene,
         (camera, cam): (&Camera, &frame::CameraFrame),
-        upscale: u32,
-        grid_offset: (u32, u32),
+        pixel: Option<crate::PixelFit>,
         lens: Option<LensDistortion>,
         prepass: bool,
         canvas_stats: [f32; 2],
@@ -78,14 +77,16 @@ impl Renderer {
                     c(origin.z, canvas_size.y),
                 ]
             };
+            let extent = pixel.map_or((0, 0), |p| p.extent);
+            let grid_offset = pixel.map_or((0, 0), |p| p.offset);
             let u = post::StyliseUniform {
                 screen: [w, h, 1.0 / w, 1.0 / h],
                 jitter: self.prepass_jitter(cam),
                 output: [
                     self.out_width as f32,
                     self.out_height as f32,
-                    upscale as f32,
-                    0.0,
+                    extent.0 as f32,
+                    extent.1 as f32,
                 ],
                 offset: [
                     grid_offset.0 as f32,

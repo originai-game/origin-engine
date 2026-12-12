@@ -3,7 +3,10 @@
 use super::*;
 
 impl Renderer {
-    pub(super) fn prepare_frame_resources(&mut self, scene: &RenderScene) -> (u32, (u32, u32)) {
+    pub(super) fn prepare_frame_resources(
+        &mut self,
+        scene: &RenderScene,
+    ) -> Option<crate::PixelFit> {
         self.apply_quality(&scene.frame.quality);
         // The render origin moved (`origin.rs`): what the renderer keeps
         // from the frames before moves with it, so the move is invisible.
@@ -37,12 +40,12 @@ impl Renderer {
             self.ssr.reset();
         }
         self.stylise_chain = Some(chain);
-        let (grid, upscale, grid_offset) = self.pixel_grid(scene.look.stylise.pixel);
-        // The render scale's frame (upscale 0, not a pixel grid) below the
+        let (grid, pixel) = self.pixel_grid(scene.look.stylise.pixel);
+        // The render scale's frame (not a pixel grid) below the
         // output under TAA is resolved to the output by TAA itself (TAAU);
         // above it, it is supersampled and scaled down after TAA.
         let out = (self.out_width, self.out_height);
-        let taau = upscale == 0 && grid != out && grid.0 <= out.0 && grid.1 <= out.1;
+        let taau = pixel.is_none() && grid != out && grid.0 <= out.0 && grid.1 <= out.1;
         self.scene_size(grid.0, grid.1, taau);
         self.warn_without(scene);
         self.fit_shadow_atlas(scene);
@@ -60,7 +63,7 @@ impl Renderer {
         self.fit_reflection_atlas(scene);
         self.ensure_environment(scene);
         self.write_sky_params(scene);
-        (upscale, grid_offset)
+        pixel
     }
 
     /// Says once for each lit feature the renderer was made without

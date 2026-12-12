@@ -311,8 +311,7 @@ impl Renderer {
                 scene,
                 camera: &prep.camera,
                 cam: &prep.cam,
-                upscale: prep.upscale,
-                grid_offset: prep.grid_offset,
+                pixel: prep.pixel,
                 lens,
                 prepass: fx.effects.prepass,
             });

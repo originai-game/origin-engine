@@ -9,6 +9,8 @@ mod gpu_tests;
 
 #[path = "../meshlet.rs"]
 mod meshlet;
+#[path = "../pixel.rs"]
+mod pixel;
 #[path = "../shader_loops.rs"]
 mod shader_loops;
 #[path = "../shaders.rs"]

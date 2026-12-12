@@ -7,8 +7,7 @@ use std::collections::HashMap;
 /// Stage 1 outputs: batches, crowds, skinned culling, camera, reflections,
 /// and secondary view/probe culling plans.
 pub(super) struct ScenePrepBoard {
-    pub upscale: u32,
-    pub grid_offset: (u32, u32),
+    pub pixel: Option<crate::PixelFit>,
     pub probe_frame: probes::ProbeFrame,
     pub active_probes: Vec<ReflectionProbe>,
     pub batches: Vec<Batch>,

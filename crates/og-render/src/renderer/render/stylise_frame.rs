@@ -8,8 +8,7 @@ pub(super) struct PrepareFrameStyliseInputs<'a> {
     pub scene: &'a RenderScene,
     pub camera: &'a Camera,
     pub cam: &'a frame::CameraFrame,
-    pub upscale: u32,
-    pub grid_offset: (u32, u32),
+    pub pixel: Option<crate::PixelFit>,
     pub lens: Option<LensDistortion>,
     pub prepass: bool,
 }
@@ -27,8 +26,7 @@ impl Renderer {
             scene,
             camera,
             cam,
-            upscale,
-            grid_offset,
+            pixel,
             lens,
             prepass,
         }: PrepareFrameStyliseInputs<'_>,
@@ -73,15 +71,14 @@ impl Renderer {
         if st.chain_bits() != 0
             || self.plate_ink(scene)
             || lens.is_some()
-            || upscale > 0
+            || pixel.is_some()
             || self.history_size() != (self.out_width, self.out_height)
         {
             self.write_frame_stylise_uniform(
                 st,
                 scene,
                 (camera, cam),
-                upscale,
-                grid_offset,
+                pixel,
                 lens,
                 prepass,
                 self.canvas_stats.1,

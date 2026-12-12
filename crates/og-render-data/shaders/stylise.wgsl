@@ -22,15 +22,15 @@
 //             space, on the surfaces (Obra Dinn's world-anchored dither); a
 //             pixel already on a palette colour (art the cook conformed) is
 //             kept as it is;
-//   upscale   the logical frame scaled up by a whole number with nearest
-//             filtering, centred in the output with the background round it;
+//   upscale   the logical frame filling the output with nearest filtering
+//             or centred at an explicit integer scale;
 //             or the render scale's frame (Renderer::set_render_scale)
 //             filling the output, bilinear.
 //
 // Prepended by fullscreen.wgsl. Every pass binds the same layout.
 struct Stylise {
   screen: vec4<f32>,          // logical w, h, 1/w, 1/h
-  output: vec4<f32>,          // output w, h, the whole-number upscale (0: the render scale's, bilinear), 0
+  output: vec4<f32>,          // output w, h, pixel grid destination w, h (zero: bilinear)
   offset: vec4<f32>,          // xy: where the scaled frame starts in the output, z: 1 with a canvas, w: palette colours
   background: vec4<f32>,      // the display colour round the frame (linear)
   quantize: vec4<f32>,        // x: tones per channel (0: none), y: dither (0 none, 2/4/8 Bayer, -1 interleaved gradient, -2 blue noise), z: strength in steps, w: cell size
@@ -1757,7 +1757,7 @@ fn lens(in: VsOut) -> vec3<f32> {
   if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
     return vec3<f32>(0.0);
   }
-  if (st.output.z > 1.5) {
+  if (st.output.z > 0.0) {
     return textureLoad(source, clamp(vec2<i32>(floor(uv * size)), vec2<i32>(0), vec2<i32>(size) - 1), 0).rgb;
   }
   return sample_exact(source, clamp_sampler, uv).rgb;
@@ -1780,17 +1780,15 @@ fn upscale(in: VsOut) -> vec3<f32> {
   if (st.output.z < 0.5) {
     return sample_exact(source, clamp_sampler, in.uv).rgb;
   }
-  let scale = max(st.output.z, 1.0);
-  let p = (in.pos.xy - st.offset.xy) / scale;
-  let size = vec2<f32>(textureDimensions(source));
-  if (p.x < 0.0 || p.y < 0.0 || p.x >= size.x || p.y >= size.y) {
+  let p = in.pos.xy - st.offset.xy;
+  if (any(p < vec2<f32>(0.0)) || any(p >= st.output.zw)) {
     return st.background.rgb;
   }
-  return textureLoad(source, vec2<i32>(floor(p)), 0).rgb;
+  let size = vec2<f32>(textureDimensions(source));
+  return textureLoad(source, vec2<i32>(floor(p * size / st.output.zw)), 0).rgb;
 }
 
 @fragment
 fn fs_upscale(in: VsOut) -> @location(0) vec4<f32> {
   return vec4<f32>(to_output(upscale(in), in.pos.xy, true), 1.0);
 }
-

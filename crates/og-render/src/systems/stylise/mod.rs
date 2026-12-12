@@ -205,56 +205,46 @@ pub(crate) fn conformed_table(colors: &[[u8; 3]]) -> (u32, Vec<u8>) {
     (size, table.iter().flat_map(|k| k.to_le_bytes()).collect())
 }
 
-/// A low-resolution render target scaled up by whole numbers with nearest
+/// A low-resolution render target scaled up with nearest
 /// filtering ([`PixelScale::fit`] places it in the output).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PixelScale {
     /// The logical height in pixels (the width follows the output's aspect).
     pub height: u32,
-    /// The whole-number upscale; 0 takes the largest that fits the output.
+    /// A fixed integer scale, or 0 to fill the output.
     pub upscale: u32,
     /// Snap the camera and world sprites to the logical pixel grid.
     pub snap: bool,
 }
 
-/// Where a [`PixelScale`] grid lands in an output: its logical size, the
-/// whole-number scale and the scaled frame's top-left corner (the border
-/// round it is the camera's background).
+/// The logical grid and its destination rectangle in output pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PixelFit {
     pub width: u32,
     pub height: u32,
-    pub upscale: u32,
+    pub extent: (u32, u32),
     pub offset: (u32, u32),
 }
 
 impl PixelScale {
-    /// The grid in an output of `out` pixels. The height decides the
-    /// scale: `height` rows (at most the output's) at `upscale` when
-    /// `height × upscale` fits the output's height, else (and for 0) at
-    /// the largest whole number that does. The width is the output's
-    /// aspect times the height, rounded, but at most the output's width
-    /// over the scale: the scale wins over the last column. Since the
-    /// scale fits the height, at most one column is dropped (240 rows at
-    /// 1280 × 720 are 426.67 columns, rounded to 427, and 427 × 3 = 1281
-    /// does not fit: 426 columns at 3x, 1278 pixels, a 1-pixel border each
-    /// side, where the grid used to fall back to 2x inside a 213-pixel
-    /// border). Pixels stay square: the scene's aspect is the grid's.
+    /// Auto covers the output, including the last partial column. At an
+    /// explicit scale drop that column instead of shrinking the whole grid.
     pub fn fit(&self, out: (u32, u32)) -> PixelFit {
         let out = (out.0.max(1), out.1.max(1));
         let h = self.height.clamp(1, out.1);
-        let largest = out.1 / h;
-        let up = if self.upscale > 0 && self.upscale <= largest {
-            self.upscale
+        let w = ((h as f64 * out.0 as f64 / out.1 as f64).round() as u32).max(1);
+        let (width, extent) = if self.upscale == 0 {
+            (w, out)
         } else {
-            largest
+            let up = self.upscale.min(out.1 / h).min(out.0);
+            let width = w.min(out.0 / up);
+            (width, (width * up, h * up))
         };
-        let w = ((h as f64 * out.0 as f64 / out.1 as f64).round() as u32).clamp(1, out.0 / up);
         PixelFit {
-            width: w,
+            width,
             height: h,
-            upscale: up,
-            offset: ((out.0 - w * up) / 2, (out.1 - h * up) / 2),
+            extent,
+            offset: ((out.0 - extent.0) / 2, (out.1 - extent.1) / 2),
         }
     }
 }

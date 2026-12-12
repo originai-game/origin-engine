@@ -261,19 +261,18 @@ impl Renderer {
         self.lights.lightmaps.forget_pipelines();
     }
 
-    /// The size the scene is drawn at this frame: the output's, the
-    /// output's at the render scale ([`Renderer::set_render_scale`]), or
-    /// the stylisation's logical grid ([`PixelScale::fit`]), with the
-    /// whole-number upscale (0: the render scale's, filling the output
-    /// bilinearly) and the scaled frame's offset in the output.
-    pub(crate) fn pixel_grid(&self, pixel: Option<PixelScale>) -> ((u32, u32), u32, (u32, u32)) {
+    /// The scene resolution and, for pixel art only, its nearest-filtered destination.
+    pub(crate) fn pixel_grid(
+        &self,
+        pixel: Option<PixelScale>,
+    ) -> ((u32, u32), Option<crate::PixelFit>) {
         let out = (self.out_width, self.out_height);
         let Some(p) = pixel.filter(|p| p.height > 0) else {
             let scaled = render_scaled(out, self.render_scale, self.info.max_texture_size);
-            return (scaled, u32::from(scaled == out), (0, 0));
+            return (scaled, None);
         };
         let f = p.fit(out);
-        ((f.width, f.height), f.upscale, f.offset)
+        ((f.width, f.height), Some(f))
     }
 
     /// Draws the scene at `width` × `height` from now on (the output keeps

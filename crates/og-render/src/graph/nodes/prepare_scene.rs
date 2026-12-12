@@ -17,7 +17,7 @@ impl Renderer {
         self.world.trample.prepare(&self.device, &self.queue, scene);
         self.refresh_foliage_bounds(scene);
         let samples = self.samples;
-        let (upscale, grid_offset) = self.prepare_frame_resources(scene);
+        let pixel = self.prepare_frame_resources(scene);
         let samples_changed = (cfg!(not(target_arch = "wasm32")) && self.samples != samples)
             .then(|| crate::deferred::FramePolicy::open(true));
         let (probe_frame, active_probes) = self.prepare_frame_probes(scene);
@@ -176,8 +176,7 @@ impl Renderer {
 
         Ok((
             ScenePrepBoard {
-                upscale,
-                grid_offset,
+                pixel,
                 probe_frame,
                 active_probes,
                 batches,
