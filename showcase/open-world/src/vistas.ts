@@ -110,7 +110,10 @@ export const VistaCamera = defineSystem(
       return vista.ground || vista.lodge === "outside" ? { x: p.x, y: groundAt(world, p.x, p.z) + p.y, z: p.z } : p;
     };
     const eye = lift(vista.eye);
-    world.set(v.vcam, og.Transform, { position: eye, quaternion: og.transform.lookAt(eye, lift(vista.at)) });
+    const target = lift(vista.at);
+    // On the downhill side a road cut can be taller than the camera.
+    if (vista.road && vista.eye.x !== 0) eye.y = Math.max(eye.y, target.y + vista.eye.y);
+    world.set(v.vcam, og.Transform, { position: eye, quaternion: og.transform.lookAt(eye, target) });
     og.assert.reachable(vista.name);
   },
 );

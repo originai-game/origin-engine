@@ -44,16 +44,6 @@ export function startScenery(world: World, map: HeightmapResult): void {
       roughness: 0.78,
     });
   }
-  // Daisies grown by og.procgen.plant, in patches through the grass.
-  const daisy = og.procgen.plant({ kind: "daisy", seed: 11 });
-  const petals = daisy.ok ? (daisy.value.leaves ?? daisy.value.wood) : null;
-  const flower = petals ? og.render.bufferGeometry(world, { positions: petals.positions, normals: petals.normals, uvs: petals.uvs, indices: petals.indices }) : null;
-  const bloom = og.render.standardMaterial(world, { color: { r: 0.95, g: 0.92, b: 0.8 }, roughness: 0.7, side: "double" });
-  const meadow = world.spawn({ name: "island/flowers" });
-  if (flower?.ok && bloom.ok && meadow.ok) {
-    world.insert(meadow.value, og.GroundCover, { data: island.data, layers: 1, seed: 5, patchSize: 14, patchThreshold: 0.55, minScale: 0.6, maxScale: 1.1 });
-    world.insert(meadow.value, og.CoverMesh, { geometry: flower.value, material: bloom.value, density: 0.6, sway: 0.8 });
-  }
 
   plantGrove(world);
   growUnderstory(world, island.data);
@@ -129,6 +119,14 @@ function placeGrove(world: World): Uint8Array {
     // The blowhole opens in a glade: no pine stands over the shaft or between it and its view.
     { kind: "circle", points: [{ x: GROTTO_BLOWHOLE.x, y: GROTTO_BLOWHOLE.z }], size: 14 },
   ];
+  // The grove's four-metre lattice misses narrow verges. Reserve the actual
+  // swept road plus three metres on either side for overhanging branches.
+  const roads = island && og.terrain.roads(world, island.data);
+  if (roads?.ok) {
+    for (const road of roads.value) {
+      clear.push({ kind: "path", size: road.width + 6, points: road.stations.map(({ position }) => ({ x: position.x, y: position.z })) });
+    }
+  }
   const rows = og.table.rows(world, SHRINES);
   for (const [i, row] of (rows.ok ? rows.value : []).entries()) {
     const shrine = og.table.get(world, row, Wayshrine);
@@ -179,9 +177,11 @@ function aboveShore(instances: Uint8Array): Uint8Array {
   return out.slice(0, n);
 }
 
-/** Scrub in patches over the meadow and ferns in the damper ground, both grown by the engine's plant generator and placed by the ground cover's rules. */
+/** Whole plants retain their stems, leaves and flowers. Tulips favour the dry banks, ferns the damp groves. */
 function growUnderstory(world: World, data: TerrainData): void {
   const covers = [
+    { name: "flowers", model: "base/models/island-daisy", density: 0.6, cover: { seed: 5, patchSize: 14, patchThreshold: 0.55, minScale: 0.85, maxScale: 1.5 } },
+    { name: "tulips", model: "base/models/island-tulip", density: 1.2, cover: { seed: 19, patchSize: 6, patchThreshold: 0.62, moistureMax: 0.55, minScale: 1, maxScale: 1.65, hueVariation: 0.06 } },
     { name: "scrub", model: "base/models/island-shrub", density: 0.02, cover: { seed: 31, patchSize: 26, patchThreshold: 0.58, footprint: 1.2, minScale: 0.6, maxScale: 1.3, hueVariation: 0.15 } },
     { name: "ferns", model: "base/models/island-fern", density: 0.5, cover: { seed: 37, patchSize: 11, patchThreshold: 0.62, moistureMin: 0.6, minScale: 0.7, maxScale: 1.4, hueVariation: 0.1 } },
   ] as const;

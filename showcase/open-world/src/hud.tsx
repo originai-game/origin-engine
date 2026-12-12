@@ -8,6 +8,7 @@ import { Grotto } from "./grotto.ts";
 import { furnishingStage } from "./village.ts";
 import { Satchel } from "./relics.ts";
 import { Expedition, Shrine, shrinePositions } from "./shrines.ts";
+import { Vistas } from "./vistas.ts";
 import { Skies } from "./weather.ts";
 
 function formatClock(hour: number): string {
@@ -45,6 +46,7 @@ export function ExploreHud() {
   const skies = useResource(Skies);
   const satchel = useResource(Satchel);
   const chart = useResource(Chart);
+  const vistas = useResource(Vistas);
   const interactor = useRecord("explorer", og.Interactor);
   const shrines = useRead(shrinePositions);
   const prompt = useRead(focusPrompt);
@@ -151,7 +153,7 @@ export function ExploreHud() {
         </View>
       </Show>
       {/* Bottom-center: the prompt for what the explorer faces, its ring filling over a hold */}
-      <Show when={!touch() && prompt() !== null}>
+      <Show when={!touch() && (vistas()?.shown ?? -1) < 0 && prompt() !== null}>
         <View class="absolute inset-x-0 bottom-24 flex-row justify-center">
           <Prompt
             action="use"

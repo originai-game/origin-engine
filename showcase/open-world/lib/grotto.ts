@@ -54,6 +54,9 @@ export const ISLAND_DESC: TerrainDesc = {
     { kind: "water", source: 12000, width: 2.5, maxWidth: 10, depth: 0.5, maxDepth: 2, bank: 3 },
     {
       kind: "roads",
+      // The island compresses the horizontal distances 2.44 times as much as
+      // the elevations. An 8% climb here becomes a 20% hillside lane.
+      cost: { grade: 0.2, turnCost: 18 },
       points: [
         { x: -55, y: -40 },
         { x: 48, y: -35 },
@@ -80,7 +83,8 @@ export const ISLAND_DESC: TerrainDesc = {
       },
     },
     // The plots keep their slope: the ground above each one's mean is cut down to it, and a house stands on a stone plinth over its cut.
-    { kind: "plots", seed: 7, radius: 46, minWidth: 11, maxWidth: 16, minDepth: 15, maxDepth: 22, setback: 6, gap: 3, slope: 16, level: false, layer: 2, foundation: 1 },
+    // Leave room for the 4.5 m road half-section and the 6 m bank blending the pad back into the hillside.
+    { kind: "plots", seed: 7, radius: 36, minWidth: 11, maxWidth: 16, minDepth: 15, maxDepth: 22, setback: 12, gap: 3, slope: 12, level: false, layer: 2, foundation: 1 },
     {
       kind: "materials",
       breakup: { wavelength: 24 },
