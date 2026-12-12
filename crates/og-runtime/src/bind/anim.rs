@@ -218,11 +218,28 @@ struct PhysicsEnvironment(og_physics::PhysicsSystem);
 impl og_anim::AnimationEnvironment for PhysicsEnvironment {
     fn raycast(
         &self,
+        ctx: &og_ecs::SystemContext<'_>,
         origin: glam::Vec3,
         direction: glam::Vec3,
         max_distance: f32,
         exclude: og_ecs::Entity,
     ) -> og_core::Result<Option<og_anim::SurfaceHit>> {
+        // A visual child starts its ground ray inside the controller's capsule.
+        let mut owner = exclude;
+        if let Some(parent) = ctx.try_get::<og_ecs::transform::Parent>(exclude)?
+            && parent.entity != 0
+            && ctx
+                .try_get::<og_physics::CharacterController>(exclude)?
+                .is_none()
+        {
+            let parent = og_ecs::Entity::from_bits(parent.entity);
+            if ctx
+                .try_get::<og_physics::CharacterController>(parent)?
+                .is_some()
+            {
+                owner = parent;
+            }
+        }
         Ok(self
             .0
             .tick_query()?
@@ -231,7 +248,7 @@ impl og_anim::AnimationEnvironment for PhysicsEnvironment {
                 direction,
                 max_distance,
                 filter: og_physics::QueryFilter {
-                    exclude: Some(exclude),
+                    exclude: Some(owner),
                     ..Default::default()
                 },
                 ..Default::default()

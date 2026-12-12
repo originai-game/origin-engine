@@ -51,6 +51,7 @@ pub trait AnimationEnvironment: Send + Sync {
     /// Nearest ground surface, excluding the skeleton's own collider.
     fn raycast(
         &self,
+        ctx: &SystemContext<'_>,
         origin: Vec3,
         direction: Vec3,
         max_distance: f32,
@@ -1795,7 +1796,7 @@ fn run(
                 continue;
             }
             let prev = prev.map_or(Lock::Free, |l| l.lock);
-            let prep = prepare_foot_lock(&sh, w, f, fl, prev, w.step, &mut scratch)?;
+            let prep = prepare_foot_lock(ctx, &sh, w, f, fl, prev, w.step, &mut scratch)?;
             if prep.lock != Lock::Free {
                 locks.insert(
                     f.to_bits(),

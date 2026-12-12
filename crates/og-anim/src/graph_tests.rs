@@ -583,6 +583,7 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
     impl AnimationEnvironment for SlopedGround {
         fn raycast(
             &self,
+            _ctx: &SystemContext<'_>,
             origin: Vec3,
             _direction: Vec3,
             _max_distance: f32,

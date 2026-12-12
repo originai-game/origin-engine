@@ -22,6 +22,7 @@ pub(super) struct PreparedFootLock {
 /// on the same skeleton share a single maximum pelvis drop.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_foot_lock(
+    ctx: &SystemContext<'_>,
     sh: &Shared,
     w: &Work,
     entity: Entity,
@@ -69,6 +70,7 @@ pub(super) fn prepare_foot_lock(
             .as_ref()
             .map(|q| {
                 q.raycast(
+                    ctx,
                     ray_at + Vec3::Y * fl.ground_reach,
                     -Vec3::Y,
                     2.0 * fl.ground_reach,
