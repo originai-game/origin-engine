@@ -9,6 +9,9 @@
 
 use glam::Vec3;
 
+mod leaf_surface;
+pub use leaf_surface::{LeafImage, leaf_surface};
+
 /// The directions a crown's reach is stated in ([`CrownReach`]): from
 /// straight down to straight up, evenly over the direction's height.
 pub const CROWN_BANDS: usize = 6;

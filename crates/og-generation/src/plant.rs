@@ -260,26 +260,26 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
         None => tufts.then(|| image(plant::TUFT_TEXELS, plant::tuft_texture())),
     };
     let full = &grown.full;
-    let crown = grown.crown.map(|stats| {
+    let crown = grown.crown.map(|_| {
         use og_core::glam::Vec3;
         let centre = og_render_data::meshlet::canopy_center(
             full.leaf_wind
                 .iter()
                 .map(|w| (true, Vec3::from_slice(&w[4..7]))),
         );
-        // The full level reads only its own tile of a cluster atlas. A
-        // tuft's tile is the needle mask, not the whole atlas's alpha.
-        let covered = if tufts {
-            let rgba = plant::tuft_texture();
-            rgba.as_chunks::<4>()
-                .0
-                .iter()
-                .filter(|p| p[3] >= 128)
-                .count() as f32
-                / (rgba.len() / 4) as f32
-        } else {
-            1.0
-        };
+        let (covered, albedo) = og_render_data::crown::leaf_surface(
+            &full.leaves.positions,
+            &full.leaves.uvs,
+            &full.leaves.colors,
+            &full.leaves.indices,
+            [1.0; 4],
+            Some(0.5),
+            leaves.as_ref().map(|i| og_render_data::crown::LeafImage {
+                width: i.side,
+                height: i.side,
+                rgba: &i.rgba,
+            }),
+        );
         let leaves = full
             .leaves
             .indices
@@ -299,7 +299,7 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
             half_extent: fit.half_extents,
             reach: fit.reach.0.to_vec(),
             extinction: fit.extinction,
-            albedo: colour(stats.albedo),
+            albedo: colour(albedo),
         }
     });
     Ok(wire::PlantMeshResult {
