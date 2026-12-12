@@ -4,10 +4,29 @@ import { budget, ISLAND_PASSES } from "./budget.ts";
 import { reasonOf, type DrawnDump } from "./drawn.ts";
 
 interface UiDump {
-  elements: { text?: string }[];
+  elements: { text?: string; path: string; kind: string; x: number; width: number }[];
 }
 
 describe("crossing the island", () => {
+  test("the first key cap clears the stamina rail and the chart expands the task list", async () => {
+    const run = await runPlaytest({
+      size: "844x390",
+      commands: "0:show:playing;0.5:dump_ui:walk.json;0.6:key_down:KeyM;0.7:key_up:KeyM;1:dump_ui:chart.json;1.1:quit",
+    });
+    const walk = run.json<UiDump>("walk.json").elements;
+    const stamina = walk.find((e) => e.text === "Stamina")!;
+    // The smallest group containing the portrait and stamina includes the full gauge, not just its label.
+    const vitals = walk.filter((e) => stamina.path.startsWith(`${e.path}/`) &&
+      walk.some((i) => i.kind === "image" && i.path.startsWith(`${e.path}/`)))
+      .sort((a, b) => b.path.length - a.path.length)[0]!;
+    const shift = walk.find((e) => e.text === "Shift")!;
+    expect(vitals.x + vitals.width).toBeLessThan(shift.x);
+    expect(walk.some((e) => e.text === "Explore the coastal grotto")).toBe(false);
+    const chart = run.json<UiDump>("chart.json").elements;
+    expect(chart.some((e) => e.text === "Explore the coastal grotto")).toBe(true);
+    expect(chart.some((e) => e.text === "Stamina")).toBe(false);
+  });
+
   test("sprints to the hearth, glides on the chase camera, and steps the weather into the sea gale", async () => {
     const run = await runPlaytest({
       runs: 2,

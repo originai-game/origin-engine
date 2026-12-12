@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
-import { Image, Show, Text, View, t, useRead, useRecord, useResource } from "@origingame/engine/ui";
-import { Compass, KeyHints, Minimap, Progress, Prompt, QuestTracker, Readout, SafeFrame, type MapMarker } from "@origingame/engine/ui/controls";
+import { Image, Show, Text, View, t, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
+import { Compass, HudRail, KeyHints, Minimap, Progress, Prompt, QuestTracker, Readout, SafeFrame, type MapMarker } from "@origingame/engine/ui/controls";
 import { ISLAND_SIZE } from "../lib/grotto.ts";
 import { EXPLORER_TUNING, Explorer } from "./explorer.ts";
 import { Chart } from "./chart.ts";
@@ -35,6 +35,7 @@ function focusPrompt(world: World): { label: string; hold: number } | null {
  * - A prompt for what the explorer faces (kindling a ready wayshrine, forcing a door, pulling a lever), with its hold progress.
  */
 export function ExploreHud() {
+  const viewport = useViewport();
   const explorer = useRecord("explorer", Explorer);
   const transform = useRecord("explorer", og.Transform);
   const expedition = useResource(Expedition);
@@ -76,7 +77,7 @@ export function ExploreHud() {
       <Show when={!chart()?.open}>
       {/* Top-center: the compass, the nearest unfound shrine's distance under it */}
       <View class="absolute top-4 inset-x-0 flex-col items-center gap-y-1">
-        <Compass class="max-w-[44%]" heading={headingRad()} x={transform()?.position.x} z={transform()?.position.z} markers={markers()} />
+        <Compass class="max-w-[36%]" heading={headingRad()} x={transform()?.position.x} z={transform()?.position.z} markers={markers()} />
         {/* Live nearest shrine distance readout */}
         <Show when={nearestShrineDist() !== null}>
           <View class="flex-row items-center gap-x-1.5">
@@ -88,10 +89,14 @@ export function ExploreHud() {
         </Show>
       </View>
 
-      {/* Top-start: the expedition's objectives, the satchel's counts under them */}
+      </Show>
+      {/* Unfold the full expedition log beside the chart. */}
+      <Show when={chart()?.open || viewport().width >= 600}>
       <QuestTracker
-        class="absolute top-6 start-7"
-        heading={t("world.objectives")}
+        class={chart()?.open ? "absolute top-12 start-6 w-[40%] z-10" : "absolute top-5 start-5 w-[28%]"}
+        currentOnly={!chart()?.open}
+        titleClass="font-title text-base text-amber-100"
+        heading={chart()?.open ? t("world.objectives") : undefined}
         quest={{
           title: t("world.quest.title"),
           objectives: [
@@ -101,20 +106,19 @@ export function ExploreHud() {
           ],
         }}
       >
-        <Readout size="sm" label={t("world.relics")} value={satchel()?.relics ?? 0} />
-        <Readout size="sm" label={t("world.shards")} value={satchel()?.shards ?? 0} />
+        <Show when={chart()?.open}>
+          <Readout size="sm" label={t("world.relics")} value={satchel()?.relics ?? 0} />
+          <Readout size="sm" label={t("world.shards")} value={satchel()?.shards ?? 0} />
+        </Show>
       </QuestTracker>
       </Show>
 
       {/* Centre: the island chart, drawn from above by its og.CameraView, while it is open: the island whole, the shrines and the explorer on it */}
       <Show when={chart()?.open}>
-        <View class="absolute inset-0 flex-col items-center justify-center gap-y-4 bg-shade/55">
-          <View class="flex-col items-center gap-y-2">
-            <Text class="text-xs font-semibold tracking-[0.26em] uppercase text-accent-ink">{t("world.hint.chart")}</Text>
-            <Text role="heading" level={2} class="text-3xl leading-none font-bold tracking-[0.06em] uppercase text-fg-strong">{t("world.title")}</Text>
-          </View>
+        <View class="absolute inset-0 flex-col items-center justify-center gap-y-3 ps-[44%] bg-shade/80">
+          <Text role="heading" level={2} class="font-title text-xl tracking-[0.14em] uppercase text-amber-100">{t("world.title")}</Text>
           <Minimap
-            class="size-[62vh]"
+            class="size-[64vh] max-w-[49vw] max-h-[49vw]"
             shape="square"
             label={t("world.hint.chart")}
             image={chart()?.texture ?? 0}
@@ -125,6 +129,7 @@ export function ExploreHud() {
             markers={markers()}
           />
           <KeyHints hints={[{ action: "chart", label: t("world.chart.close") }]} />
+          <KeyHints class="absolute start-6 bottom-5" hints={[{ action: "weather", label: t("world.hint.weather") }, { action: "time", label: t("world.hint.time") }]} />
         </View>
       </Show>
 
@@ -148,9 +153,10 @@ export function ExploreHud() {
       </Show>
 
       {/* Top-end: circular minimap, weather and time under it */}
-      <View class="absolute top-5 end-6 flex-col items-center gap-y-2">
+      <View class="absolute top-5 end-5 flex-col items-center gap-y-2">
         <View class="relative items-center justify-center">
           <Minimap
+            class={viewport().height < 540 ? "size-24" : "size-36"}
             image={chart()?.texture ?? 0}
             bounds={[-ISLAND_SIZE / 2, -ISLAND_SIZE / 2, ISLAND_SIZE / 2, ISLAND_SIZE / 2]}
             x={transform()?.position.x ?? 0}
@@ -159,7 +165,7 @@ export function ExploreHud() {
             markers={markers()}
           />
           {/* Crisp North bezel medallion */}
-          <View class="absolute -top-1.5 px-1.5 py-0.5 rounded-full bg-[#08141e]/92 border border-cyan-200/40 shadow-plate">
+          <View class="absolute -top-1.5">
             <Text class="font-title text-[9px] font-bold text-cyan-200 leading-none text-trim">N</Text>
           </View>
         </View>
@@ -176,7 +182,14 @@ export function ExploreHud() {
       </View>
 
       {/* Bottom-start: explorer portrait & stamina gauge */}
-      <View class="absolute bottom-7 start-7 w-60 flex-row items-center gap-x-3">
+      <HudRail edge="bottom" endMinWidth={480} end={() => (
+        <KeyHints class="justify-end" variant="badge" hints={[
+          { action: "sprint", label: t("world.hint.sprint") },
+          { action: "jump", label: t("world.hint.jump") },
+          { action: "chart", label: t("world.hint.chart") },
+        ]} />
+      )}>
+      <View class="w-52 flex-row items-center gap-x-3">
         <Image
           src="base/ui/explorer-portrait"
           class="w-10 h-10 rounded-full border border-white/70 object-cover flex-none shadow-plate"
@@ -208,19 +221,7 @@ export function ExploreHud() {
         </View>
       </View>
 
-      {/* Bottom-end: exploration key hints, a cap and its word each */}
-      <KeyHints
-        class="absolute bottom-7 end-7"
-        labelClass="font-semibold uppercase tracking-wider text-fg"
-        hints={[
-          { action: "sprint", label: t("world.hint.sprint") },
-          { action: "jump", label: t("world.hint.jump") },
-          { action: "use", label: t("world.hint.use") },
-          { action: "chart", label: t("world.hint.chart") },
-          { action: "weather", label: t("world.hint.weather") },
-          { action: "time", label: t("world.hint.time") },
-        ]}
-      />
+      </HudRail>
       </Show>
     </SafeFrame>
   );

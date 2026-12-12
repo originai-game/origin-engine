@@ -1,10 +1,15 @@
 import { og, type World } from "@origingame/engine";
-import { Image, Show, Text, View, mount, t, useRead } from "@origingame/engine/ui";
-import { Button, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { Image, Path, Show, Text, View, mount, t, useRead, useResource } from "@origingame/engine/ui";
+import { MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { ExploreHud } from "./hud.tsx";
 import { foundJournal } from "./journal.ts";
 import { newJourney } from "./restart.ts";
+import { Expedition } from "./shrines.ts";
 import "../content/strings/game.en.ts";
+
+function windRose() {
+  return <Path d="M 10 0 L 12 8 L 20 10 L 12 12 L 10 20 L 8 12 L 0 10 L 8 8 Z M 10 4 L 10 10 L 16 10 L 10 10 L 10 16 L 10 10 L 4 10 L 10 10 Z" viewBox={[20, 20]} class="size-5 fill-amber-100 stroke-cyan-200 stroke-[0.6]" />;
+}
 
 /** The screens: the title, play, and the pause menu that holds the world on Escape or the gamepad's Start. */
 export const screens = defineScreenStack<string>({
@@ -52,6 +57,7 @@ export function mountUi(world: World) {
     world,
     () => {
       const journal = useRead(foundJournal);
+      const expedition = useResource(Expedition);
       return (
         <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label="Vaelen Reach">
           <Screen
@@ -80,23 +86,22 @@ export function mountUi(world: World) {
               >
                 Vaelen Reach
               </Text>
-              <Text class="font-sans text-base leading-relaxed text-sky-100/90 max-w-md text-shadow-sm">
-                Chart the windswept coastal highlands, glide across the sea cliffs, and rekindle the three ancient wayshrines.
-              </Text>
               <Show when={journal()}>
                 <Text class="font-sans text-sm text-amber-200/95 text-shadow-sm">{t("world.journal", { kindled: journal()?.kindled ?? 0 })}</Text>
               </Show>
-              <View class="pt-3">
-                <Button variant="primary" size="lg" autofocus onPress={play} label={journal() ? t("shell.continue") : t("shell.newGame")} class="corner-cut surface-rim px-9">
-                  <Text class="font-title text-sm font-bold tracking-[0.18em] uppercase text-accent-fg text-trim">{journal() ? t("shell.continue") : t("shell.newGame")}</Text>
-                </Button>
-              </View>
+              <MenuList label={t("world.title")} class="w-52" marker={windRose}>
+                <MenuEntry id="embark" autofocus onPress={play} label={journal() ? t("shell.continue") : t("shell.newGame")} />
+              </MenuList>
             </View>
           </Screen>
 
           <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start ps-8 gap-y-7" onBack={play}>
-            <Text role="heading" level={1} class="font-title text-4xl leading-none tracking-[0.14em] uppercase text-fg-strong text-shadow-lg">{t("shell.paused")}</Text>
-            <MenuList wrap label={t("shell.paused")}>
+            <View class="gap-y-2">
+              <Text class="text-xs tracking-widest uppercase text-cyan-200">{t("shell.paused")}</Text>
+              <Text role="heading" level={1} class="font-title text-4xl leading-none tracking-[0.14em] uppercase text-fg-strong text-shadow-lg">{t("world.title")}</Text>
+              <Text class="font-title text-amber-100">{t("world.journal", { kindled: expedition()?.kindledCount ?? 0 })}</Text>
+            </View>
+            <MenuList wrap label={t("shell.paused")} marker={windRose}>
               <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
               <MenuEntry id="new-journey" label={t("world.newJourney")} size="md" minor onPress={afresh} />
               <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={toTitle} />
