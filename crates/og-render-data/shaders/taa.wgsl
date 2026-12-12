@@ -235,6 +235,7 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   var closest_depth = center_depth;
   var spatial = vec4<f32>(0.0);
   var spatial_w = 0.0;
+  var nearer = vec4f(0.0);
   let bh_center = s + jitter;
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {
@@ -259,6 +260,9 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
       // Same-surface Blackman-Harris weight for disocclusion reconstruction.
       let delta = vec2<f32>(q) + 0.5 - bh_center;
       let surface_w = select(0.0, 1.0, same_surface(d, center_depth));
+      if (!upscale && !smaa && d > center_depth && surface_w == 0.0) {
+        nearer += vec4f(c, 1.0);
+      }
       let bw = blackman_harris(dot(delta, delta)) * select(surface_w, 1.0, x == 0 && y == 0);
       spatial += t * bw;
       spatial_w += bw;
@@ -312,7 +316,17 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
       expected = max(expected, foreground.z);
     }
   }
-  if (check_visibility && was_occluded(previous_sample, expected)) { return fallback; }
+  if (check_visibility && was_occluded(previous_sample, expected)) {
+    // A straight edge can occupy at most half the neighbours. Beyond
+    // that, ease into this frame's coverage estimate for a narrow gap.
+    // Keep different tonemap layers separate and bound HDR outliers.
+    if (nearer.w > 4.0 && a_lo == a_hi) {
+      let coverage = smoothstep(4.0, 7.0, nearer.w) * (nearer.w / 9.0);
+      let mixed = mix(tonemap_ycocg(fallback.rgb), nearer.xyz / nearer.w, coverage);
+      return vec4f(untonemap_ycocg(mixed), fallback.a);
+    }
+    return fallback;
+  }
 
   var hist4: vec4<f32>;
   let motion_px = abs(motion) * out_size;
