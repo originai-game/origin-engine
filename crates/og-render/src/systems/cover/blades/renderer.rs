@@ -451,7 +451,7 @@ impl GrassRenderer {
                         layout: &lit_layout,
                         module: &lit_module,
                         vs: "vs",
-                        fs: "fs",
+                        fs: if over { "fs_equal" } else { "fs" },
                         buffers: &[],
                         cull: None,
                         depth_write: !over,

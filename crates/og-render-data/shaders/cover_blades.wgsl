@@ -258,7 +258,19 @@ fn fs(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32
   // undrawn there is a hole to the background. Alpha to coverage only adds
   // the rim past the cut.
   if (cut && (!a2c || cov <= 0.0)) { discard; }
-  let out_a = select(1.0, cov, cut);
+  return grass_lit(in, front, tex_rgb, select(1.0, cov, cut));
+}
+
+// With the prepass's depth and an equality test, only covered samples
+// reach this pass. Keep card colour but don't repeat the silhouette cut.
+@fragment
+fn fs_equal(in: GrassOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  var tex_rgb = vec3<f32>(1.0);
+  if (grass.style.z > 0.5) { tex_rgb = grass_card(in.uv).rgb; }
+  return grass_lit(in, front, tex_rgb, 1.0);
+}
+
+fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<f32> {
   let p = in.world;
   let view = u32(frame.light_color.w);
   if (view > 6u) { return debug_unsupported(in.clip.xy); }
