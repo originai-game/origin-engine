@@ -158,7 +158,7 @@ fn surface_history(uv: vec2<f32>, expected: f32, fallback: vec4<f32>) -> vec4<f3
 
 // Blackman-Harris spatial window weight for squared distance `d2` (in scene
 // pixels squared, support radius 1.5): smooth anti-aliased spatial fallback
-// on disocclusion under TAAU without ringing.
+// on disocclusion under TAA and TAAU without ringing.
 fn blackman_harris(d2: f32) -> f32 {
   return exp(-2.29 * d2);
 }
@@ -264,7 +264,11 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
       spatial_w += bw;
     }
   }
-  let fallback = select(cur4, spatial / max(spatial_w, 1e-5), upscale && spatial_w > 0.0);
+  // A rejected history leaves just one jittered sample even at native
+  // resolution. Reconstruct the pixel from its own depth layer there too;
+  // otherwise gaps between moving leaves flash their raw background.
+  // SMAA's input already went through its spatial pass.
+  let fallback = select(cur4, spatial / max(spatial_w, 1e-5), !smaa && spatial_w > 0.0);
 
   // Motion: camera reprojection through depth, or prepass velocity where the
   // prepass surface matches the final hardware depth (rejecting the velocity
@@ -284,13 +288,9 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   // unjittered centre. Otherwise a static sloping floor can reject valid
   // history every few jitter phases and leave dotted edges and seams.
   let sample_uv = (vec2<f32>(at) + 0.5 - jitter) * inv_size;
-  // With a stationary camera jitter can sample through a gap between
-  // leaves. A nearer layer still present in this footprint is coverage,
-  // not a vanished occluder. Keep the colour clip for that mixed pixel.
-  let expected = select(reprojected.z, closest_depth, taa.still.x > 0.5 && !upscale);
-  if (!smaa && !own_motion && depth_valid && was_occluded(sample_uv - motion, expected)) {
-    return fallback;
-  }
+  let previous_sample = sample_uv - motion;
+  let check_visibility = !smaa && !own_motion && depth_valid;
+  var expected = select(reprojected.z, closest_depth, taa.still.x > 0.5 && !upscale);
   if (any(motion_at != at)) {
     let foreground = camera_reprojection(motion_at, size, closest_depth);
     var fg_motion = foreground.xy;
@@ -304,8 +304,15 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
       motion = fg_motion;
       own_motion = fg_own;
       own_motion_at = motion_at;
+    } else {
+      // A gap between leaves can expose a different stem on each jitter.
+      // When both layers travel together within a quarter pixel, the
+      // foreground still covers this footprint. Compare in previous clip
+      // space even while the camera moves forward.
+      expected = max(expected, foreground.z);
     }
   }
+  if (check_visibility && was_occluded(previous_sample, expected)) { return fallback; }
 
   var hist4: vec4<f32>;
   let motion_px = abs(motion) * out_size;
