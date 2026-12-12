@@ -9,10 +9,9 @@ use og_worldgen::road::{Cost, Network, Roads};
 use og_worldgen::settle::{Plots, Sites};
 use og_worldgen::terrain::{Mask, NoiseSource, Recipe, Road, Source, Step};
 
-#[test]
-fn plots_front_their_road() {
+fn hillside_roads() -> Roads {
     let band = |min, max, fade| Band { min, max, fade };
-    let roads = Roads {
+    Roads {
         points: vec![[-140.0, -140.0], [140.0, 130.0]],
         sites: Some(Sites {
             count: 2,
@@ -64,7 +63,51 @@ fn plots_front_their_road() {
         },
         smooth: 20.0,
         camber: 0.0,
+    }
+}
+
+#[test]
+fn a_wide_bed_favours_a_straight_climb_over_a_tight_flat_bend() {
+    use og_worldgen::{Field, Lattice, Region};
+    let mut roads = hillside_roads();
+    roads.points = vec![[0.0, 0.0], [8.0, 4.0]];
+    roads.sites = None;
+    roads.network.cost.reach = 2;
+    roads.network.simplify = 0.0;
+    roads.smooth = 0.0;
+    let deviation = |roads: &Roads| {
+        let mut field = Field {
+            region: Region {
+                start: [0, 0],
+                size: [9, 5],
+                halo: 0,
+            },
+            data: vec![3.0; 45],
+        };
+        // A flat detour through (2,0) and (6,2), or straight over the rise.
+        for (x, z) in [(0, 0), (2, 0), (6, 2), (8, 4)] {
+            field.data[z * 9 + x] = 0.0;
+        }
+        field.data[2 * 9 + 4] = 0.35;
+        let done = roads
+            .run(&Lattice { spacing: [1.0; 2] }, &mut field, None, None)
+            .unwrap();
+        done.roads[0]
+            .line
+            .stations
+            .iter()
+            .map(|s| (s.at[2] - s.at[0] * 0.5).abs())
+            .fold(0.0, f64::max)
     };
+    let narrow = deviation(&roads);
+    roads.section.parts[0].width = 4.0;
+    let wide = deviation(&roads);
+    assert!(wide < 0.01 && narrow > 0.9, "wide {wide}, narrow {narrow}");
+}
+
+#[test]
+fn plots_front_their_road() {
+    let roads = hillside_roads();
     let plots = Plots {
         seed: 2,
         radius: 80.0,

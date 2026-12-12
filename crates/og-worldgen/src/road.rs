@@ -13,8 +13,8 @@
 //!   switchbacks;
 //! - a move costs its length times `1 + slope · (grade of the move /
 //!   grade)²`, plus `turn` metres for each 90° of heading change, plus
-//!   `hairpin` metres for a turn past 90° (a switchback's landing: the
-//!   route avoids them, its grade holds through them);
+//!   `hairpin` metres for a turn past 90° or too tight for the section
+//!   being graded;
 //! - water is a class per sample: fordable water costs `ford` per metre;
 //!   water that cannot be forded is crossed only by a bridge, a straight
 //!   jump from a dry node across it to the first dry node past it, no
@@ -57,7 +57,7 @@ pub struct Cost {
     pub slope: f32,
     /// Metres of cost per 90° of turn.
     pub turn: f32,
-    /// Metres of cost for a turn past 90° (a hairpin).
+    /// Metres of cost for a turn past 90° or too tight for the road bed.
     pub hairpin: f32,
     /// Cost factor along a road already laid (0 to 1).
     pub reuse: f32,
@@ -322,7 +322,7 @@ impl Built {
 /// allocating/zeroing 100+ MB on every pair.
 struct SearchScratch {
     dirs: Vec<(i32, i32)>,
-    turn_cos: Vec<[f64; 2]>,
+    turns: Vec<f64>,
     cost: Vec<f64>,
     prev: Vec<u32>,
     how: Vec<Crossing>,
@@ -332,20 +332,38 @@ struct SearchScratch {
 }
 
 impl SearchScratch {
-    fn new(g: &Grid, reach: u32) -> Self {
-        let dirs = moves(reach);
-        let turn_cos: Vec<[f64; 2]> = dirs
+    fn new(g: &Grid, cost: &Cost, width: f64) -> Self {
+        let dirs = moves(cost.reach);
+        let [sx, sz] = g.t.lattice.spacing;
+        let legs: Vec<_> = dirs
             .iter()
             .map(|&(x, z)| {
-                let l = f64::from(x * x + z * z).sqrt();
-                [f64::from(x) / l, f64::from(z) / l]
+                let (x, z) = (f64::from(x) * sx, f64::from(z) * sz);
+                let l = (x * x + z * z).sqrt();
+                (x / l, z / l, l * g.step as f64)
             })
             .collect();
+        // At a corner the inside edge uses half-width * tan(angle/2)
+        // of each leg. Reserve half a leg for the turn at its other end.
+        // Penalise folds rather than cutting across a grade or water limit.
+        let mut turns = vec![0.0; (dirs.len() + 1) * dirs.len()];
+        for (i, &(ax, az, a)) in legs.iter().enumerate() {
+            for (j, &(bx, bz, b)) in legs.iter().enumerate() {
+                let cos = (ax * bx + az * bz).clamp(-1.0, 1.0);
+                let short = a.min(b);
+                let fold = width * width * (1.0 - cos) > short * short * (1.0 + cos);
+                let mut turn = f64::from(cost.turn) * (1.0 - cos);
+                if cos < -1e-9 || fold {
+                    turn += f64::from(cost.hairpin);
+                }
+                turns[i * dirs.len() + j] = turn;
+            }
+        }
         let headings = dirs.len() + 1;
         let total = g.size[0] * g.size[1] * headings;
         Self {
             dirs,
-            turn_cos,
+            turns,
             cost: vec![f64::INFINITY; total],
             prev: vec![u32::MAX; total],
             how: vec![Crossing::Ground; total],
@@ -418,18 +436,7 @@ fn search(
         let y = f64::from(g.height(node));
         for d in 0..any {
             let dir = scratch.dirs[d];
-            let turn = if heading == any {
-                0.0
-            } else {
-                let (a, b) = (scratch.turn_cos[heading], scratch.turn_cos[d]);
-                let cos = a[0] * b[0] + a[1] * b[1];
-                f64::from(c.turn) * (1.0 - cos)
-                    + if cos < -1e-9 {
-                        f64::from(c.hairpin)
-                    } else {
-                        0.0
-                    }
-            };
+            let turn = scratch.turns[heading * any + d];
             // The move to the neighbour, or a bridge across deep water.
             if let Some(q) = g.neighbour(node, dir, 1) {
                 let wet = g.wet(node, q);
@@ -553,7 +560,7 @@ pub fn route(t: Terrain, c: &Cost, from: [f64; 2], to: [f64; 2]) -> Result<Road,
     let g = Grid::new(t, c.step);
     let road = Built::new(g.size[0] * g.size[1]);
     let (a, b) = (g.nearest(from[0], from[1]), g.nearest(to[0], to[1]));
-    let mut scratch = SearchScratch::new(&g, c.reach);
+    let mut scratch = SearchScratch::new(&g, c, 0.0);
     let p = search(&g, c, a, b, &road, &mut scratch).ok_or_else(|| no_route(from, to))?;
     Ok(road_of(&g, &p.nodes, &p.moves, [0, 1], 0.0))
 }
@@ -657,6 +664,15 @@ pub struct Network {
 
 /// Roads joining `points` (world x, z) over the terrain.
 pub fn network(t: Terrain, n: &Network, points: &[[f64; 2]]) -> Result<Vec<Road>, String> {
+    route_network(t, n, points, 0.0)
+}
+
+fn route_network(
+    t: Terrain,
+    n: &Network,
+    points: &[[f64; 2]],
+    width: f64,
+) -> Result<Vec<Road>, String> {
     n.cost.check()?;
     if !(n.loops.is_finite() && (0.0..=8.0).contains(&n.loops)) {
         return Err(format!("loops must be 0 to 8, got {}", n.loops));
@@ -683,7 +699,7 @@ pub fn network(t: Terrain, n: &Network, points: &[[f64; 2]]) -> Result<Vec<Road>
         }
         i
     }
-    let mut scratch = SearchScratch::new(&g, n.cost.reach);
+    let mut scratch = SearchScratch::new(&g, &n.cost, width);
     let mut lay = |a: usize, b: usize, road: &mut Built, roads: &mut Vec<Road>| -> bool {
         if nodes[a] == nodes[b] {
             return true;
@@ -910,7 +926,7 @@ impl Roads {
                 height,
                 water: water.as_ref(),
             };
-            network(t, &self.network, &points)?
+            route_network(t, &self.network, &points, 2.0 * self.section.half())?
         };
         // The roads given in `paths` follow the ground's grade: the grade
         // is the router's, and holding a laid road to it would cut it into

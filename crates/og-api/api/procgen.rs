@@ -1359,7 +1359,7 @@ pub struct RoadCostDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub turnCost: f32,
-    /// Metres of cost for a turn past 90° (a hairpin).
+    /// Metres of cost for a turn past 90° or too tight for the road's section. Raise it to favour wider bends on hillsides.
     #[og::default(30)]
     #[og::min(0)]
     #[og::unit(m)]
