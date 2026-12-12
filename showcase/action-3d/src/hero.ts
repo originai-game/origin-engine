@@ -117,7 +117,7 @@ export function startHero(world: World): void {
   ability("knight/dodge", "dodge", { maxCharges: HERO_TUNING.rolls, charges: HERO_TUNING.rolls, rechargeTicks: HERO_TUNING.rollRechargeTicks, lockTicks: HERO_TUNING.rollTicks, pool: stamina, cost: HERO_TUNING.dodgeCost });
   ability("knight/parry", "parry", { rechargeTicks: 28, pool: stamina, cost: HERO_TUNING.parryCost });
 
-  must(og.rig.attach(world, k, { view: VIEW, fov: 55, distance: 4.5, polar: 1.36, azimuth: 0.18, shoulder: { x: 0.55, y: 0.1 }, eyeHeight: 1.45 }));
+  must(og.rig.attach(world, k, { view: VIEW, fov: 55, distance: 5, polar: 1.17, azimuth: 0.18, shoulder: { x: 1, y: 0 }, eyeHeight: 1.45 }));
   must(world.set(k, og.OrbitCamera, { minDistance: 2.4, maxDistance: 7, minPolarAngle: 0.7, maxPolarAngle: 1.75, smoothTime: 0.08, collide: true, radius: 0.25, recoverTime: 0.25, collisionMask: LAYER_WORLD }));
   must(world.resource(og.Camera)).near = 0.05;
 }

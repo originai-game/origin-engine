@@ -1,6 +1,6 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
 import { Image, Show, Text, View, mount, t } from "@origingame/engine/ui";
-import { MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { Pressable, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { newGame } from "./checkpoint.ts";
 import { CombatHud } from "./hud.tsx";
 import { must } from "./must.ts";
@@ -57,6 +57,15 @@ export const NewGameStarter = defineSystem(
   },
 );
 
+function BattleOrder(props: { id: string; label: string; onPress: () => void; primary?: boolean }) {
+  return (
+    <Pressable id={props.id} label={props.label} autofocus={props.primary} onPress={props.onPress}
+      class="group w-56 h-12 items-center justify-center border-y border-amber-200/20 bg-black/40 focus:bg-[#841e14] hover:bg-[#a72e17] active:bg-[#57110c] focus:border-amber-300 hover:border-amber-300 surface-brushed">
+      <Text class="font-title text-base tracking-[0.2em] uppercase text-stone-300 group-focus:text-amber-100 group-hover:text-white text-shadow-md">{props.label}</Text>
+    </Pressable>
+  );
+}
+
 export function mountUi(world: World) {
   const play = () => screens.request(world, "go", "playing");
   const start = () => og.input.intent(world, NewGame, { from: "title" });
@@ -84,32 +93,30 @@ export function mountUi(world: World) {
           <Screen
             stack={screens}
             name="title"
-            class="justify-center"
+            class="justify-end items-center"
             backdrop={() => (
               <>
                 <Image src="base/ui/key-art" class="absolute inset-0 w-full h-full object-cover" />
-                <View class="absolute inset-0 bg-gradient-to-r from-[#080605]/96 via-[#0c0807]/66 to-transparent" />
-                <View class="absolute inset-0 bg-gradient-to-t from-[#070504]/90 via-transparent to-[#080605]/40" />
+                <View class="absolute inset-0 bg-gradient-to-t from-[#070504] via-[#100503]/55 to-transparent" />
               </>
             )}
           >
-            <View class="flex-col items-start gap-y-5 max-w-xl ps-6">
+            <View class="items-center gap-y-3 pb-10">
               <View class="flex-row items-center gap-x-3">
-                <View class="w-10 h-px bg-gradient-to-r from-amber-400/90 to-red-700/30" />
+                <View class="w-16 h-px bg-gradient-to-r from-transparent to-amber-300" />
                 <Text class="font-title text-xs tracking-[0.28em] uppercase text-amber-400/95 text-shadow-sm">
                   {t("arena.foe.epithet")}
                 </Text>
+                <View class="w-16 h-px bg-gradient-to-l from-transparent to-amber-300" />
               </View>
               <Text
                 role="heading"
                 level={1}
-                class="font-title text-6xl leading-none tracking-[0.14em] uppercase bg-gradient-to-b from-stone-50 via-stone-200 to-stone-400 bg-clip-text text-transparent text-shadow-lg"
+                class="font-title text-7xl leading-none tracking-[0.14em] uppercase bg-gradient-to-b from-stone-50 via-amber-100 to-amber-700 bg-clip-text text-transparent text-shadow-lg mb-4"
               >
                 {t("arena.title")}
               </Text>
-              <MenuList class="w-52">
-                <MenuEntry id="newgame" label={t("shell.newGame")} size="lg" autofocus onPress={start} class="font-title tracking-widest uppercase text-amber-200" />
-              </MenuList>
+              <BattleOrder id="newgame" label={t("shell.newGame")} primary onPress={start} />
             </View>
           </Screen>
 
@@ -118,19 +125,16 @@ export function mountUi(world: World) {
             name="paused"
             class="justify-center"
             onBack={play}
-            backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-[#080605]/95 via-[#080605]/65 to-[#080605]/25" />}
+            backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-[#080505]/95 via-[#080505]/35 to-[#080505]/10" />}
           >
-            <View class="flex-col items-start gap-y-6 ms-6 w-pane-xs max-w-full">
-              <View class="flex-col gap-y-2">
-                <View class="w-10 h-px bg-amber-500/80" />
-                <Text role="heading" level={1} class="font-title text-3xl tracking-[0.16em] uppercase text-stone-100 text-shadow-sm">
-                  {t("shell.paused")}
-                </Text>
-              </View>
-              <MenuList wrap label={t("shell.paused")} class="w-full">
-                <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
-                <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={toTitle} />
-              </MenuList>
+            <View focusGroup="wrap" class="ms-6 w-64 h-full items-center justify-center gap-y-3 bg-gradient-to-b from-[#480e09]/95 via-[#180907]/90 to-black/85 border-x border-amber-300/40">
+              <Image src="base/ui/knight-portrait" class="size-20 object-cover rounded-full border-2 border-amber-300/65 shadow-plate" />
+              <Text class="font-title text-xs tracking-[0.25em] uppercase text-amber-300">{t("arena.title")}</Text>
+              <Text role="heading" level={1} class="font-title text-4xl tracking-[0.16em] uppercase text-stone-100 text-shadow-sm mb-3">
+                {t("shell.paused")}
+              </Text>
+              <BattleOrder id="resume" label={t("shell.resume")} primary onPress={play} />
+              <BattleOrder id="quit" label={t("shell.quitToMenu.confirm")} onPress={toTitle} />
             </View>
           </Screen>
         </View>

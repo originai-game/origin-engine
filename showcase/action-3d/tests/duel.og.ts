@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { runPlaytest } from "@origingame/engine/playtest";
 import { budget } from "./budget.ts";
-import { OPEN, drawn, type DrawnDump } from "./support.ts";
+import { OPEN, drawn, script, type DrawnDump } from "./support.ts";
 
 interface Get<T> {
   value: T;
@@ -105,20 +105,29 @@ describe("the duel in the courtyard", () => {
       invariants: ALWAYS,
       require: ["the revenant's posture breaks", "the revenant dies", "the finisher shot goes live"],
       budget: budget("surfaces", "prepass", "main", "overlay", "gi-probes"),
-      commands: [
+      commands: script([
         ...OPEN,
         "0.50:get:revenant-0.og.Health:before.json",
         ...combos(1.6, 4.0),
+        "3.80:get:revenant-0.og.Health:hit.json",
+        "3.80:dump_ui:damage.json",
+        "4.90:dump_ui:expired.json",
         "6.00:expect:state:liveShot==cam/finisher",
         "6.00:expect:state:timeScale<1",
         "6.00:get:Arena:arena.json",
         "6.00:dump_drawn:victory.json",
         "6.00:screenshot:victory.png",
         "6.10:quit",
-      ].join(";"),
+      ]),
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
-    expect(run.json<Get<{ value: number }>>("before.json").value.value).toBe(120);
+    const health = (file: string) => run.json<Get<{ value: number }>>(file).value.value;
+    expect(health("before.json")).toBe(120);
+    const loss = health("hit.json") - health("before.json");
+    expect(loss).toBeLessThan(0);
+    const popups = (file: string) => run.json<UiDump>(file).elements.filter(e => e.text === String(loss));
+    expect(popups("damage.json")).toHaveLength(1);
+    expect(popups("expired.json")).toHaveLength(0);
     const arena = run.json<Get<{ victory: boolean; foesAlive: number; postureBreaks: number; lastDamage: number }>>("arena.json").value;
     expect(arena.postureBreaks, "the posture broke").toBeGreaterThanOrEqual(1);
     expect(arena.victory, "killing the revenant wins the duel").toBe(true);

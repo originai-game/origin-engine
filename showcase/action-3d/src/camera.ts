@@ -1,5 +1,5 @@
 // The duel's shots (og.VirtualCamera under og.CameraBrain): the knight's
-// orbit writes the play shot; the revenant's roar cuts to a low close-up; its
+// orbit writes the play shot; the revenant's roar cuts to a wide two-shot; its
 // death is a slow-motion finisher held solo. Lock-on turns the orbit towards
 // the revenant while the knight can see it, and blows kick and shake the view.
 // Backed against a wall, the orbit's eye is pulled into the knight: he is not
@@ -22,6 +22,11 @@ export function startCamera(world: World): void {
   must(og.input.defineAction(world, { name: "lock", label: "Lock on", actionMap: "gameplay", bindings: [{ control: "KeyT" }, { control: "mouse.middle" }, { control: "pad.rightStick" }] }));
   const k = world.find("knight")!;
   const foe = world.find("revenant-0")!;
+  // Separate steel and bone against the torch-lit stone, even at melee range.
+  const steel = must(world.spawn({ name: "knight/rim", parent: k, position: { x: 0.85, y: 2.2, z: -0.65 } }));
+  must(world.insert(steel, og.PointLight, { color: { r: 0.45, g: 0.7, b: 1 }, intensity: 4, distance: 2.6, radius: 0.55, mobility: "movable" }));
+  const ember = must(world.spawn({ name: "revenant-0/rim", parent: foe, position: { x: 0.8, y: 2, z: 0.65 } }));
+  must(world.insert(ember, og.PointLight, { color: { r: 1, g: 0.34, b: 0.12 }, intensity: 3, distance: 2.6, radius: 0.55, mobility: "movable" }));
   const play = must(world.spawn({ name: "cam/play" }));
   must(world.insert(play, og.VirtualCamera, { priority: 10, fov: 55, blendTime: 0.6 }));
   must(world.set(k, og.OrbitCamera, { vcam: play, occludeFade: true }));
@@ -29,13 +34,10 @@ export function startCamera(world: World): void {
   must(world.insert(roar, og.VirtualCamera, {
     priority: 20,
     enabled: false,
-    follow: foe,
-    followOffset: { x: 1.1, y: 1.1, z: -3.2 },
-    followRotation: true,
-    lookAt: foe,
-    lookOffset: { x: 0, y: 1.7, z: 0 },
-    fov: 38,
-    roll: -4,
+    follow: k,
+    followOffset: { x: 4.2, y: 3.25, z: 3.4 },
+    lookAt: k,
+    fov: 46,
     blendTime: 0.35,
     collide: true,
     collisionMask: LAYER_WORLD,
@@ -88,11 +90,22 @@ export const Cinematography = defineSystem(
     }
     for (const _ of world.events(og.Parried)) og.camera.shake(world, 0.35);
 
-    // The roar's close-up is live while the revenant screams.
+    // Hold the two-shot while the revenant screams.
     const r = must(world.get(foe, Revenant));
     const roaring = r.action === Act.Scream && r.actionTicks > 0;
     const roarCam = world.find("cam/roar")!;
-    if (must(world.get(roarCam, og.VirtualCamera)).enabled !== roaring) must(world.set(roarCam, og.VirtualCamera, { enabled: roaring }));
+    if (roaring) {
+      // The knight can already run or roll. Keep his feet clear of the lower HUD.
+      const a = must(world.get(k, og.Transform)).position;
+      const b = must(world.get(foe, og.Transform)).position;
+      const weight = Math.min(0.4, 2.1 / Math.max(1, Math.hypot(b.x - a.x, b.z - a.z)));
+      must(world.set(roarCam, og.VirtualCamera, {
+        enabled: true,
+        lookOffset: { x: (b.x - a.x) * weight, y: 0.85, z: (b.z - a.z) * weight },
+      }));
+    } else if (must(world.get(roarCam, og.VirtualCamera)).enabled) {
+      must(world.set(roarCam, og.VirtualCamera, { enabled: false }));
+    }
 
     // The killing blow: slow motion under a solo shot, then back to play.
     for (const died of world.events(og.Died)) {

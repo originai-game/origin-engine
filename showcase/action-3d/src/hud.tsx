@@ -1,20 +1,12 @@
 import { og } from "@origingame/engine";
-import { For, Image, Show, Text, View, createEffect, createSignal, t, untrack, useClock, useRead, useRecord, useResource } from "@origingame/engine/ui";
-import { AbilitySlot, BossBar, InputGlyph, Progress, SafeFrame, StatusGrid, Subtitles, WorldAnchor } from "@origingame/engine/ui/controls";
+import { Image, Show, Text, View, t, useRead, useRecord, useResource } from "@origingame/engine/ui";
+import { AbilitySlot, BossBar, DamageNumbers, InputGlyph, Progress, SafeFrame, StatusGrid, Subtitles, WorldAnchor } from "@origingame/engine/ui/controls";
 import { Arena } from "./duel.ts";
 import { HERO_TUNING, Hero } from "./hero.ts";
 import { Intro } from "./intro.ts";
 import { REVENANT, Revenant } from "./revenant.ts";
 import { Sighted } from "./sight.ts";
 import { Victory, bestTicks } from "./victory.ts";
-
-interface DamageHit {
-  readonly id: string;
-  readonly at: { x: number; y: number; z: number };
-  readonly amount: number;
-  readonly crit: boolean;
-  readonly expiresAt: number;
-}
 
 /** The knight's four moves as the HUD's sockets show them; `ability` names the og.Ability a socket reads its cost and its waits from. */
 const ACTION_SLOTS = [
@@ -42,7 +34,7 @@ export function CombatHud() {
     return knight === null ? [] : og.abilities.statuses(world, knight);
   });
   const foeHp = useRecord("revenant-0", og.Health);
-  const foeTransform = useRecord("revenant-0", og.Transform);
+  const target = useRead((world) => world.find("revenant-0"));
   const foe = useRecord("revenant-0", Revenant);
   const foeGuard = useRecord("revenant-0", og.Guard);
   const stamina = useRecord("knight/stamina", og.Stat);
@@ -60,47 +52,6 @@ export function CombatHud() {
   const sighted = useResource(Sighted);
   const victory = useResource(Victory);
   const best = useRead(bestTicks);
-  const clock = useClock();
-
-  const hits = createSignal<readonly DamageHit[]>([]);
-  let prevFoeHp: number = REVENANT.health;
-  let hitSeq = 0;
-
-  createEffect(() => {
-    const curFoe = foeHp()?.value ?? prevFoeHp;
-    if (curFoe < prevFoeHp) {
-      const delta = Math.round(prevFoeHp - curFoe);
-      const pos = untrack(foeTransform)?.position;
-      const at = pos ? { x: pos.x, y: pos.y + 1.9, z: pos.z } : { x: 0, y: 2, z: 0 };
-      const combo = untrack(hero)?.combo ?? 0;
-      const c = untrack(clock);
-      const now = c.tick * c.dt;
-      const next: DamageHit = {
-        id: `dmg-${++hitSeq}`,
-        at,
-        amount: delta,
-        crit: delta >= 25 || combo >= 3,
-        expiresAt: now + 1.05,
-      };
-      hits.set([
-        ...untrack(hits)
-          .filter((h) => h.expiresAt > now)
-          .slice(-7),
-        next,
-      ]);
-    }
-    prevFoeHp = curFoe;
-  });
-
-  createEffect(() => {
-    if (hits().length === 0) return;
-    const c = clock();
-    const now = c.tick * c.dt;
-    const active = untrack(hits);
-    if (active.some((h) => h.expiresAt <= now)) {
-      hits.set(active.filter((h) => h.expiresAt > now));
-    }
-  });
 
   const heroVal = () => Math.round(heroHp()?.value ?? HERO_TUNING.health);
   const heroMax = () => Math.max(1, Math.round(heroHp()?.max ?? HERO_TUNING.health));
@@ -127,24 +78,9 @@ export function CombatHud() {
 
   return (
     <SafeFrame class="pointer-events-none">
-      {/* Floating world-space damage numbers */}
-      <For each={hits()} key={(h) => h.id}>
-        {(hit) => (
-          <WorldAnchor target={[hit().at.x, hit().at.y, hit().at.z]} clamp="none">
-            <Text
-              cue="pop"
-              cueKey={hit().id}
-              class={
-                hit().crit
-                  ? "font-display text-2xl font-bold text-amber-300 tabular-nums text-shadow-md starting:translate-y-2 transition duration-200 ease-out"
-                  : "font-display text-lg font-bold text-stone-100 tabular-nums text-shadow-md starting:translate-y-1.5 transition duration-200 ease-out"
-              }
-            >
-              {`-${hit().amount}`}
-            </Text>
-          </WorldAnchor>
-        )}
-      </For>
+      <DamageNumbers target={target()} value={foeHp()?.value} offset={[0, 1.9, 0]}
+        emphasize={(amount) => amount >= 25 || (hero()?.combo ?? 0) >= 3}
+        class="font-display" emphasisClass="text-amber-300" />
 
       {/* The wake marker precedes the end of the final line. Leave that line alone. */}
       <Subtitles
@@ -153,9 +89,17 @@ export function CombatHud() {
         speakerClass="font-title text-xs tracking-widest uppercase text-amber-200 text-shadow-md"
       />
       <Show when={intro()?.done && !captions()?.length}>
+        <View class="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/80 to-transparent" />
+        <View class="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/85 to-transparent" />
+        <Text class="absolute top-5 start-5 font-title tracking-widest uppercase text-xs text-amber-200 text-shadow-md">{t("arena.title")}</Text>
         <Show when={foeVal() > 0 && foe() && !foe()?.dead && foe()?.phase !== "dormant"}>
+          <Show when={sighted()?.foeVisible && foe()?.phase !== "roar"}>
+            <WorldAnchor target={target()} offset={[0, 2.1, 0]} declutter="hide" class="size-2 -translate-x-1/2 -translate-y-1/2">
+              <View class="size-2 rotate-45 border border-amber-100 bg-red-600 shadow-plate" />
+            </WorldAnchor>
+          </Show>
           <BossBar
-            class={`absolute top-5 self-center w-pane-md max-w-[64%] transition duration-300 ${sighted()?.foeVisible ? "opacity-100" : "opacity-55"}`}
+            class={`absolute top-4 self-center w-pane-md max-w-[52%] transition duration-300 ${sighted()?.foeVisible ? "opacity-100" : "opacity-55"}`}
             name={t("arena.foe.name")}
             phase={foePhaseLabel()}
             portrait="base/ui/revenant-portrait"
@@ -197,8 +141,8 @@ export function CombatHud() {
             icon: STATUS_ICONS[effect.kind] ?? "base/ui/knight-portrait",
           }))}
         />
-        <View class="absolute bottom-6 start-6 flex-row items-center gap-x-3 w-pane-xs max-w-[44%]">
-          <Image src="base/ui/knight-portrait" class="w-14 h-14 rounded-xs border border-amber-300/45 object-cover flex-none shadow-plate" />
+        <View class="absolute bottom-5 start-5 flex-row items-center gap-x-3 w-pane-xs max-w-[29%]">
+          <Image src="base/ui/knight-portrait" class="size-12 rounded-xs border border-amber-300/45 object-cover flex-none shadow-plate" />
           <View class="flex-1 min-w-0 flex-col gap-y-1.5">
             <View class="flex-row items-center justify-between gap-x-2">
               <Text class="font-title text-xs tracking-[0.16em] uppercase text-amber-200/95 text-shadow-sm">{t("arena.health")}</Text>
@@ -223,7 +167,7 @@ export function CombatHud() {
               size="md"
               label={t("arena.health")}
               class="w-full h-2.5 rounded-xs bg-[#1b0e0e]/92 border border-white/15"
-              fillClass="rounded-xs bg-gradient-to-r from-[#8f1d1d] to-[#e04036]"
+              fillClass="rounded-xs bg-gradient-to-r from-sky-600 to-sky-200"
               trailClass="bg-amber-200/70"
             />
 
