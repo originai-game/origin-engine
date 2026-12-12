@@ -24,6 +24,11 @@ const CROWD_FROM = 6;
 const RUN_PACE = 3.7;
 const RUN_CLIP_SPEED = 0.8;
 
+function perimeter(i: number, radius = 1) {
+  const angle = i * Math.PI / 4;
+  return { x: Math.cos(angle) * 5.2 * radius, y: 0.07, z: 2.2 + Math.sin(angle) * 3.8 * radius };
+}
+
 export const OutpostState = defineResource("OutpostState", {
   cameraMode: str(16, "pan"),
   formation: str(16, "perimeter"),
@@ -97,8 +102,11 @@ export function startOutpost(world: World): void {
   for (const [i, x] of [-11, 11].entries()) {
     const at = { x, y: 8.5, z: 11.5 };
     const flood = must(world.spawn({ name: `plaza-flood-${i}`, position: at, quaternion: og.transform.lookAt(at, { x: -x * 0.25, y: 0.8, z: 2.5 }) }));
-    must(world.insert(flood, og.SpotLight, { color: { r: 0.82, g: 0.92, b: 1.0 }, intensity: 0.02, distance: 34, angle: 0.62, penumbra: 0.45, castShadow: i === 0 }));
+    must(world.insert(flood, og.SpotLight, { color: i ? { r: 0.21, g: 0.52, b: 1 } : { r: 0.68, g: 0.9, b: 1 }, intensity: i ? 0.016 : 0.042, distance: 34, angle: 0.53, penumbra: 0.6, castShadow: i === 0 }));
   }
+
+  const fill = must(world.spawn({ position: { x: 0, y: 5, z: 2.5 } }));
+  must(world.insert(fill, og.PointLight, { color: { r: 0.52, g: 0.77, b: 1 }, intensity: 0.007, distance: 12 }));
 
   // Snow-covered Arctic basin terrain slab + reinforced concrete landing pad.
   const snowMat = must(og.render.standardMaterial(world, { color: { r: 0.72, g: 0.79, b: 0.88 }, roughness: 0.86 }));
@@ -111,7 +119,7 @@ export function startOutpost(world: World): void {
   }));
   must(world.insert(ground, og.Collider, { shape: "box", size: { x: 160, y: 0.5, z: 160 } }));
 
-  const padMat = must(og.render.standardMaterial(world, { color: { r: 0.22, g: 0.26, b: 0.31 }, roughness: 0.72, metalness: 0.22 }));
+  const padMat = must(og.render.standardMaterial(world, { color: { r: 0.22, g: 0.26, b: 0.31 }, roughness: 0.44, metalness: 0.32 }));
   const pad = must(world.spawn({ name: "landing-pad", position: { x: 0, y: 0.03, z: 2.0 } }));
   must(world.insert(pad, og.Mesh, {
     geometry: must(og.render.boxGeometry(world, { width: 18, height: 0.08, depth: 14 })),
@@ -152,14 +160,19 @@ export function startOutpost(world: World): void {
     quaternion: og.transform.lookAt({ x: 0, y: 3.2, z: -4.2 }, { x: 0, y: 0, z: 3.0 }),
   }));
   must(world.insert(bayLight, og.RectLight, {
-    color: { r: 1.0, g: 0.72, b: 0.32 },
-    intensity: 0.002,
+    color: { r: 1.0, g: 0.41, b: 0.1 },
+    intensity: 0.004,
     width: 5.5,
     height: 1.2,
   }));
 
   const beaconLight = must(world.spawn({ name: "beacon-light", position: { x: 3.2, y: 9.4, z: -10.1 } }));
   must(world.insert(beaconLight, og.PointLight, { color: { r: 0.25, g: 0.85, b: 1.0 }, intensity: 0.006, distance: 26 }));
+
+  for (const x of [-9, 9]) {
+    const lamp = must(world.spawn({ position: { x, y: 1.8, z: -2.8 } }));
+    must(world.insert(lamp, og.PointLight, { color: x < 0 ? { r: 1, g: 0.28, b: 0.05 } : { r: 0.04, g: 0.9, b: 1 }, intensity: 0.003, distance: 12 }));
+  }
 
   // IrradianceRegion for GI light probes over the outpost plaza.
   const giRegion = must(world.spawn({ name: "outpost-gi", position: { x: 0, y: 2.5, z: -1.0 }, scale: { x: 24, y: 8, z: 24 } }));
@@ -170,14 +183,16 @@ export function startOutpost(world: World): void {
   const mirrorRt = must(og.render.renderTarget(world, { width: 512, height: 512 }));
   const mirrorMat = must(og.render.standardMaterial(world, {
     color: { r: 0.92, g: 0.96, b: 1.0 },
+    emissive: { r: 0.06, g: 0.42, b: 0.55 },
+    emissiveIntensity: 0.000018,
     map: mirrorRt.texture,
     roughness: 0.06,
     metalness: 0.88,
   }));
+  const display = { x: -6.8, y: 2.1, z: -4.4 };
   const mirror = must(world.spawn({
     name: "optic-mirror",
-    position: { x: -6.8, y: 2.1, z: -4.4 },
-    quaternion: og.transform.fromHeading(0.42),
+    position: display,
   }));
   must(world.insert(mirror, og.Mesh, {
     geometry: must(og.render.planeGeometry(world, { width: 3.2, height: 2.4 })),
@@ -203,6 +218,8 @@ export function startOutpost(world: World): void {
     [15, 7, 1.05],
     [-9, -18, 1.3],
     [9, -17, 1.2],
+    [-10, -8, 0.8], [-12, -15, 1.7], [-13, 1, 0.65], [-17, 3, 1.35],
+    [11, -8, 0.85], [15, -17, 1.7], [12, 2, 0.75], [19, 5, 1.5],
   ];
   for (let i = 0; i < pines.length; i++) {
     const [x, z, s] = pines[i]!;
@@ -252,15 +269,15 @@ export function startOutpost(world: World): void {
     enabled: true,
   }));
 
-  // Tactical perimeter laser grid (Lines) + floating radar contact cloud (Points).
+  // Tactical perimeter laser grid (Lines) + radar contact cloud on the west display (Points).
   const gridGeo = must(og.render.bufferGeometry(world, {
     positions: new Float32Array([
       -9, 0.25, -4, 9, 0.25, -4,
       9, 0.25, -4, 9, 0.25, 8.5,
       9, 0.25, 8.5, -9, 0.25, 8.5,
       -9, 0.25, 8.5, -9, 0.25, -4,
-      -9, 0.25, 2.2, 9, 0.25, 2.2,
-      0, 0.25, -4, 0, 0.25, 8.5,
+      -1.4, 0.1, -4, -1.4, 0.1, -2,
+      1.4, 0.1, -4, 1.4, 0.1, -2,
     ]),
   }));
   const laserGrid = must(world.spawn({ name: "tactical-grid" }));
@@ -268,21 +285,21 @@ export function startOutpost(world: World): void {
     geometry: gridGeo,
     mode: "segments",
     color: { r: 0.00001, g: 0.00007, b: 0.00006 },
-    opacity: 0.72,
-    width: 2.0,
-    dashSize: 0.6,
-    gapSize: 0.3,
+    opacity: 0.52,
+    width: 1.5,
+    dashSize: 0.4,
+    gapSize: 0.6,
     visible: true,
   }));
 
   const radarPts: number[] = [];
   for (let i = 0; i < 36; i++) {
     const a = (i / 36) * Math.PI * 2;
-    const r = 4.2 + (i % 3) * 1.4;
-    radarPts.push(Math.cos(a) * r, 3.8 + (i % 4) * 0.45, -1.0 + Math.sin(a) * r);
+    const r = i % 3 === 0 ? 0.52 : 0.94;
+    radarPts.push(Math.cos(a) * r, Math.sin(a) * r, 0.05);
   }
   const radarGeo = must(og.render.bufferGeometry(world, { positions: new Float32Array(radarPts) }));
-  const radarCloud = must(world.spawn({ name: "radar-points" }));
+  const radarCloud = must(world.spawn({ name: "radar-points", position: display }));
   must(world.insert(radarCloud, og.Points, {
     geometry: radarGeo,
     color: { r: 0.00003, g: 0.00009, b: 0.00007 },
@@ -313,13 +330,9 @@ export function startOutpost(world: World): void {
   squad.stanceClip = clipOf("Combat_Stance");
   squad.runClip = clipOf("Run_02");
   for (let i = 0; i < SQUAD_COUNT; i++) {
-    const col = i % 4;
-    const row = Math.floor(i / 4);
-    const x = -4.5 + col * 3.0;
-    const z = 0.5 + row * 3.2;
     const unit = must(world.instantiate(commandoModel, {
       name: `commando-${i}`,
-      position: { x, y: 0.07, z },
+      position: perimeter(i, 0.72),
       quaternion: og.transform.fromHeading(0),
     }));
     must(world.insert(unit, og.PersistentId, { hi: 0xae91, lo: 2000 + i }));
@@ -339,7 +352,7 @@ export function startOutpost(world: World): void {
     }
     must(world.insert(unit, og.NavAgent, {
       nav: nav.mesh,
-      target: { x: x * 0.7, y: 0.07, z: z + 2.4 },
+      target: perimeter(i),
       seeking: true,
       speed: RUN_PACE,
       radius: 0.45,
@@ -357,25 +370,25 @@ export function startOutpost(world: World): void {
   // 1) PanCamera (Tactical RTS elevated vista framing squad, bunker, mirror, fluid & aurora)
   // 2) FirstPersonCamera (Recon leader eye-level view looking across the squad toward the bunker)
   const panVcam = must(world.spawn({ name: "pan-vcam", position: { x: 0, y: 7, z: 18 } }));
-  must(world.insert(panVcam, og.VirtualCamera, { priority: 20, fov: 50 }));
-  const panRig = must(world.spawn({ name: "pan-rig", position: { x: 0, y: 2.2, z: -2.0 } }));
+  must(world.insert(panVcam, og.VirtualCamera, { priority: 20, fov: 39 }));
+  const panRig = must(world.spawn({ name: "pan-rig", position: { x: 0, y: 1.9, z: 1.35 } }));
   must(world.insert(panRig, og.PanCamera, {
-    distance: 21,
+    distance: 19,
     minDistance: 10,
     maxDistance: 36,
-    pitch: 0.24,
-    yaw: 0.08,
+    pitch: 0.49,
+    yaw: 0.15,
     vcam: panVcam,
     enabled: true,
   }));
 
-  const fpsVcam = must(world.spawn({ name: "fps-vcam", position: { x: -3.8, y: 1.72, z: 7.5 } }));
+  const fpsVcam = must(world.spawn({ name: "fps-vcam", position: { x: -2.2, y: 1.72, z: 12 } }));
   must(world.insert(fpsVcam, og.VirtualCamera, { priority: 10, fov: 60 }));
-  const recon = must(world.spawn({ name: "recon-fp", position: { x: -3.8, y: 0.07, z: 7.5 } }));
+  const recon = must(world.spawn({ name: "recon-fp", position: { x: -2.2, y: 0.07, z: 12 } }));
   must(world.insert(recon, og.FirstPersonCamera, {
     eyeOffset: { x: 0, y: 1.68, z: 0 },
-    yaw: -0.22,
-    pitch: 0.1,
+    yaw: -0.19,
+    pitch: 0.05,
     vcam: fpsVcam,
     enabled: false,
   }));
@@ -415,7 +428,7 @@ function issueRally(world: World, form: string): void {
     const target =
       st.formation === "wedge"
         ? { x: (i - 3.5) * 1.45, y: 0.07, z: 1.5 + Math.abs(i - 3.5) * 1.1 }
-        : { x: Math.cos((i / SQUAD_COUNT) * Math.PI * 2) * 5.2, y: 0.07, z: 2.2 + Math.sin((i / SQUAD_COUNT) * Math.PI * 2) * 3.8 };
+        : perimeter(i);
     must(world.set(unit, og.NavAgent, { target, seeking: true }));
   }
   og.assert.reachable("squad crowd rallied", { formation: st.formation });
@@ -476,9 +489,8 @@ export const OutpostDirector = defineSystem(
     for (let i = 0; i < SQUAD_COUNT; i++) {
       const tr = world.get(named(world, `commando-${i}`), og.Transform);
       if (tr.ok) {
-        const x0 = -4.5 + (i % 4) * 3.0;
-        const z0 = 0.5 + Math.floor(i / 4) * 3.2;
-        moved += Math.hypot(tr.value.position.x - x0, tr.value.position.z - z0);
+        const start = perimeter(i, 0.72);
+        moved += Math.hypot(tr.value.position.x - start.x, tr.value.position.z - start.z);
       }
     }
     st.squadMoved = moved;

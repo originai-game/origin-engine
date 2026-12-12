@@ -1,5 +1,5 @@
 import { og, type World } from "@origingame/engine";
-import { For, Image, Show, Text, View, mount, t, useResource, useViewport } from "@origingame/engine/ui";
+import { For, Image, Show, Text, View, mount, t, useResource } from "@origingame/engine/ui";
 import { InputGlyph, Pressable, SafeFrame, Screen, WorldAnchor, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { OutpostAction, OutpostState, SQUAD_COUNT } from "./outpost.ts";
 import "../content/strings/game.en.ts";
@@ -38,7 +38,7 @@ export function startUi(world: World): void {
 
 const heading = "font-sans font-bold tracking-[0.04em] uppercase text-fg-strong text-shadow-lg";
 const kicker = "font-mono text-xs tracking-[0.12em] uppercase text-accent-ink";
-const command = "flex-row items-center gap-x-3 bg-shade/90 hover:bg-layer-1 active:bg-accent/30 border-b-2 border-accent pe-4";
+const command = "absolute bottom-4 flex-row items-center gap-x-2 bg-shade/80 hover:bg-layer-1 active:bg-accent/30 border-s-2 border-accent pe-3";
 const deploy = "flex-row items-center gap-x-3 border-b-2 border-accent hover:bg-accent/15 active:bg-accent/30 pe-4";
 const squad = Array.from({ length: SQUAD_COUNT }, (_, i) => i + 1);
 
@@ -62,17 +62,17 @@ function Formation() {
 
 function Hud(props: { world: World }) {
   const { world } = props;
-  const viewport = useViewport();
   const st = useResource(OutpostState);
   const ask = (action: string, value = "") => og.input.intent(world, OutpostAction, { action, value });
   const fps = () => st()?.cameraMode === "fps";
   const next = () => st()?.formation === "wedge" ? "perimeter" : "wedge";
   const point = () => st()?.pointUnit ?? 0;
+  const units = squad.map(n => world.find(`commando-${n - 1}`));
   const pointLabel = () => point() ? t("hud.point", { unit: point() }) : t("hud.squad");
   const coolant = () => st()?.vortexOn ? t("hud.vortex") : t("hud.off");
   const confirmation = () => {
     switch (st()?.order) {
-      case "rally": return t("hud.issued");
+      case "rally": return t("hud.issued", { formation: t(`formation.${st()?.formation}`) });
       case "cam": return t("hud.link");
       case "point": return pointLabel();
       default: return coolant();
@@ -80,55 +80,47 @@ function Hud(props: { world: World }) {
   };
   return (
     <SafeFrame class="pointer-events-none">
-      <Show when={point() > 0}>
-        <WorldAnchor target={world.find(`commando-${point() - 1}`)} offset={[0, 2.1, 0]} clamp="edge" class="items-center flex-col">
-          <Text class="font-mono text-xs bg-accent text-accent-fg px-1">{`0${point()}`}</Text>
-          <View class="bg-accent w-0.5 h-3" />
+      <For each={squad}>{(unit: () => number) => (
+        <WorldAnchor target={units[unit() - 1]} offset={[0, 2, 0]} declutter="stack" clamp="edge"
+          priority={point() === unit() ? 1 : 0} class="size-9 -translate-x-1/2 -translate-y-1/2">
+          <Pressable id={`unit-${unit()}`} label={t("hud.point", { unit: unit() })} pressed={point() === unit()}
+            onPress={() => ask("point", String(unit() === point() ? 0 : unit()))}
+            class="size-9 items-center justify-center flex-col">
+            <Text class={`font-mono text-xs px-1 ${unit() === point() ? "bg-[#ffca68] text-accent-fg" : "bg-shade/75 text-accent-ink hover:bg-accent hover:text-accent-fg"}`}>{`0${unit()}`}</Text>
+            <View class={unit() === point() ? "w-1 h-2 bg-[#ffca68]" : "w-1 h-1 bg-accent"} />
+          </Pressable>
         </WorldAnchor>
-      </Show>
+      )}</For>
+      <View class="absolute start-4 top-4 flex-col items-start gap-y-1 border-s-2 border-accent bg-gradient-to-r from-shade/90 to-transparent ps-3 pe-10 py-1">
+        <Formation />
+        <Text class="font-bold text-sm text-fg text-shadow-lg">{pointLabel()}</Text>
+      </View>
       <Show when={st()?.orderTicks}>
         <View class="absolute inset-x-0 top-6 items-center">
           <Text class={`${kicker} bg-shade/90 px-5 py-2 border-x-2 border-accent`}>{confirmation()}</Text>
         </View>
       </Show>
       <Pressable id="switch-view" label={t("hud.camera")} valueText={fps() ? t("hud.fps") : t("hud.pan")} onPress={() => ask("cam", fps() ? "pan" : "fps")}
-        class="absolute top-5 end-5 flex-row items-center gap-x-3 bg-shade/85 hover:bg-layer-1 px-4 py-2 pointer-events-auto">
+        class="absolute top-5 end-5 flex-row items-center gap-x-3 bg-shade/85 hover:bg-layer-1 px-4 py-2">
         <View class="flex-col items-end">
           <Text class={kicker}>{fps() ? t("hud.fps") : t("hud.pan")}</Text>
           <Text class="text-xs text-fg">{t("hud.camera")}</Text>
         </View>
         <InputGlyph action="toggleCam" variant="badge" />
       </Pressable>
-      <View class="absolute bottom-5 start-5 flex-col gap-y-2 bg-shade/85 p-3 border-s-2 border-accent pointer-events-auto">
-        <View class="flex-row justify-between items-center gap-x-4">
-          <Text class="font-bold text-sm text-fg">{pointLabel()}</Text>
-          <Formation />
+      <Pressable id="rally" class={`${command} start-4`} label={t("hud.rally")} valueText={t(`formation.${next()}`)} onPress={() => ask("rally", next())}>
+        <Image src="base/ui/icon-rally" class="size-12" />
+        <View class="flex-col">
+          <Text class={kicker}>{t("hud.rally")}</Text>
+          <Text class="font-bold text-fg">{t(`formation.${next()}`)}</Text>
         </View>
-        <View class="flex-row gap-x-1">
-          <For each={squad}>{(unit: () => number) => (
-            <Pressable id={`unit-${unit()}`} label={t("hud.point", { unit: unit() })} pressed={point() === unit()}
-              onPress={() => ask("point", String(unit() === point() ? 0 : unit()))}
-              class={`w-9 h-10 items-center justify-center border-b-2 border-accent/60 ${unit() === point() ? "bg-accent" : "bg-accent/10 hover:bg-accent/30"}`}>
-              <Text class={`font-mono text-sm ${unit() === point() ? "text-accent-fg" : "text-fg"}`}>{`0${unit()}`}</Text>
-            </Pressable>
-          )}</For>
-        </View>
-      </View>
-      <View class={`absolute bottom-5 end-5 gap-2 pointer-events-auto ${viewport().width < 830 ? "flex-col" : "flex-row"}`}>
-        <Pressable id="rally" class={command} label={t("hud.rally")} valueText={t(`formation.${next()}`)} onPress={() => ask("rally", next())}>
-          <Image src="base/ui/icon-rally" class="size-16" />
-          <View class="flex-col">
-            <Text class={kicker}>{t("hud.rally")}</Text>
-            <Text class="font-bold text-fg">{t(`formation.${next()}`)}</Text>
-          </View>
-          <InputGlyph action="rallySquad" variant="badge" />
-        </Pressable>
-        <Pressable id="coolant" class={command} label={coolant()} pressed={!!st()?.vortexOn} onPress={() => ask("vortex")}>
-          <Image src="base/ui/icon-coolant" class={`size-16 ${st()?.vortexOn ? "" : "opacity-40"}`} />
-          <Text class="font-bold text-fg">{coolant()}</Text>
-          <InputGlyph action="toggleVortex" variant="badge" />
-        </Pressable>
-      </View>
+        <InputGlyph action="rallySquad" variant="badge" />
+      </Pressable>
+      <Pressable id="coolant" class={`${command} end-4`} label={coolant()} pressed={!!st()?.vortexOn} onPress={() => ask("vortex")}>
+        <Image src="base/ui/icon-coolant" class={`size-12 ${st()?.vortexOn ? "" : "opacity-40"}`} />
+        <Text class="font-bold text-fg">{coolant()}</Text>
+        <InputGlyph action="toggleVortex" variant="badge" />
+      </Pressable>
     </SafeFrame>
   );
 }
@@ -150,25 +142,25 @@ export function mountUi(world: World): void {
       <Screen
         stack={screens}
         name="title"
-        class="justify-end pb-12 px-10"
-        backdrop={() => <View class="absolute inset-0 bg-gradient-to-t from-shade via-shade/30 to-transparent" />}
+        class="justify-center px-8"
+        backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-shade via-shade/35 to-transparent" />}
       >
-        <View class="flex-row flex-wrap items-end justify-between gap-y-4">
-          <View class="flex-col items-start gap-y-2 border-s-4 border-accent ps-5">
+        <View class="flex-col items-start gap-y-6">
+          <View class="flex-col items-start gap-y-2">
             <Text class={kicker}>{t("game.tagline")}</Text>
-            <Text role="heading" level={1} class={`${heading} text-6xl leading-none`}>{t("game.title")}</Text>
+            <Text role="heading" level={1} class={`${heading} text-5xl leading-none w-60`}>{t("game.title")}</Text>
           </View>
           <Pressable id="deploy-squad" label={t("menu.deploy")} class={deploy} autofocus onPress={play}>
-            <Image src="base/ui/icon-rally" class="size-16" />
+            <Image src="base/ui/icon-rally" class="size-12" />
             <Text class="uppercase font-mono tracking-wider text-accent-ink text-shadow-soft text-lg">{t("menu.deploy")}</Text>
           </Pressable>
         </View>
       </Screen>
-      <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start" onBack={play}>
-        <View class="flex-col items-start gap-y-5 bg-gradient-to-r from-shade/90 to-transparent p-8">
+      <Screen stack={screens} name="paused" backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-shade via-shade/60 to-shade/20" />} class="flex-col justify-center items-start" onBack={play}>
+        <View class="flex-col items-start gap-y-4 p-8">
+          <Text class={kicker}>{t("game.tagline")}</Text>
           <Text role="heading" level={1} class={`${heading} text-3xl`}>{t("menu.paused")}</Text>
-          <Formation />
-          <RallyCount />
+          <Status />
           <Pressable id="resume" label={t("menu.resume")} class={deploy} autofocus onPress={play}>
             <Image src="base/ui/icon-rally" class="size-12" />
             <Text class="uppercase font-mono tracking-wider text-accent-ink text-shadow-soft">{t("menu.resume")}</Text>
@@ -179,9 +171,16 @@ export function mountUi(world: World): void {
   ), {}, { layer: "menu" });
 }
 
-function RallyCount() {
+function Status() {
   const st = useResource(OutpostState);
-  return <Text class="font-mono text-fg text-sm">{t("hud.rallies", { count: st()?.rallyCount ?? 0 })}</Text>;
+  return (
+    <View class="flex-col gap-y-2 border-s-2 border-accent ps-3">
+      <Formation />
+      <Show when={st()?.pointUnit}><Text class="font-mono text-fg text-sm">{t("hud.point", { unit: st()?.pointUnit ?? 0 })}</Text></Show>
+      <Text class="font-mono text-fg text-sm">{t("hud.rallies", { count: st()?.rallyCount ?? 0 })}</Text>
+      <Text class="font-mono text-fg text-sm">{st()?.vortexOn ? t("hud.vortex") : t("hud.off")}</Text>
+    </View>
+  );
 }
 
 export function uiFacts(world: World) {
