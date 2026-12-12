@@ -79,7 +79,7 @@ fn create_scaffolds_from_an_installed_distribution_and_new_is_rejected() {
                 .env("OG_ENGINE_PACKAGE", repo().join("packages/engine"))
                 .env("OG_RENDERER", "none")
                 .args(["run", dir.join(command).to_str().unwrap(), "--headless", "--json", "--commands",
-                    "0.1:expect:ui:text:=Start Game;0.2:gamepad:a;0.25:gamepad:-;0.8:intent:GameCommand:{\"action\":\"show\",\"value\":\"title\"};1.0:intent:GameCommand:{\"action\":\"start\",\"value\":\"\"};1.6:gamepad:start;1.65:gamepad:-;1.9:expect:ui:text:=Paused;2.0:gamepad:a;2.05:gamepad:-;2.4:gamepad:start;2.45:gamepad:-;2.7:gamepad:down;2.75:gamepad:-;2.9:gamepad:a;2.95:gamepad:-;3.2:expect:ui:text:=Settings;3.3:gamepad:b;3.35:gamepad:-;3.6:expect:ui:text:=Paused;3.7:quit"])
+                    "0.1:expect:ui:text:=Start Game;0.2:gamepad:a;0.25:gamepad:-;0.8:show:title;1.0:intent:GameCommand:{\"action\":\"start\",\"value\":\"\"};1.6:gamepad:start;1.65:gamepad:-;1.9:expect:ui:text:=Paused;2.0:gamepad:a;2.05:gamepad:-;2.4:gamepad:start;2.45:gamepad:-;2.7:gamepad:down;2.75:gamepad:-;2.9:gamepad:a;2.95:gamepad:-;3.2:expect:ui:text:=Settings;3.3:gamepad:b;3.35:gamepad:-;3.6:expect:ui:text:=Paused;3.7:quit"])
                 .output()
                 .unwrap();
     assert!(run.status.success(), "{}", text(&run));
