@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
-import { Icon, Image, Show, Text, View, t, useRead, useRecord, useResource } from "@origingame/engine/ui";
-import { Compass, KeyHints, Minimap, Progress, Prompt, SafeFrame, type MapMarker } from "@origingame/engine/ui/controls";
+import { Image, Show, Text, View, t, useRead, useRecord, useResource } from "@origingame/engine/ui";
+import { Compass, KeyHints, Minimap, Progress, Prompt, QuestTracker, Readout, SafeFrame, type MapMarker } from "@origingame/engine/ui/controls";
 import { ISLAND_SIZE } from "../lib/grotto.ts";
 import { EXPLORER_TUNING, Explorer } from "./explorer.ts";
 import { Chart } from "./chart.ts";
@@ -87,67 +87,42 @@ export function ExploreHud() {
         </Show>
       </View>
 
-      {/* Top-start: quest tracker, a column of ink off an accent rule */}
-      <View class="absolute top-6 start-7 w-64 flex-col gap-y-1.5 ps-3 border-s-2 border-s-cyan-300/90">
-        <View class="flex-row items-center justify-between gap-x-2">
-          <Text class="font-sans text-[10px] font-semibold tracking-[0.2em] uppercase text-cyan-200">
-            {t("world.objectives")}
-          </Text>
-          <Text class="font-mono text-xs font-semibold text-cyan-100 tabular-nums">
-            {`${discoveredCount()} / ${totalShrines()}`}
-          </Text>
-        </View>
-        <Text class="font-sans text-sm font-semibold text-white text-start">
-          {t("world.quest.title")}
-        </Text>
-        <View class="flex-col gap-y-1.5 pt-0.5">
-          <View class="flex-row items-center gap-x-2">
-            <Show
-              when={discoveredCount() >= totalShrines()}
-              fallback={<View class="w-2 h-2 rotate-45 bg-amber-300 border border-black/50 flex-none" />}
-            >
-              <Icon name="check" class="size-3.5 text-emerald-400 flex-none" />
-            </Show>
-            <Text class="flex-1 min-w-0 font-sans text-xs text-white/95 text-start">
-              {t("world.obj.shrines")}
-            </Text>
-          </View>
-          <View class="flex-row items-center gap-x-2">
-            <Show
-              when={kindledCount() >= totalShrines()}
-              fallback={<View class="w-2 h-2 rotate-45 bg-amber-300/70 border border-black/50 flex-none" />}
-            >
-              <Icon name="check" class="size-3.5 text-emerald-400 flex-none" />
-            </Show>
-            <Text class="flex-1 min-w-0 font-sans text-xs text-white/95 text-start">
-              {t("world.obj.kindle")}
-            </Text>
-            <Text class="font-mono text-[10px] text-cyan-100 tabular-nums">{`${kindledCount()}/${totalShrines()}`}</Text>
-          </View>
-          <View class="flex-row items-center gap-x-2">
-            <Show
-              when={grottoDone()}
-              fallback={<View class="w-2 h-2 rotate-45 border border-cyan-200 bg-black/40 flex-none" />}
-            >
-              <Icon name="check" class="size-3.5 text-emerald-400 flex-none" />
-            </Show>
-            <Text class="flex-1 min-w-0 font-sans text-xs text-white/85 text-start">
-              {t("world.obj.grotto")}
-            </Text>
-          </View>
-        </View>
-        <View class="flex-row items-center gap-x-3 pt-0.5">
-          <Text class="font-sans text-[10px] tracking-wider uppercase text-white/80">{t("world.satchel")}</Text>
-          <Text class="font-mono text-[10px] text-cyan-100 tabular-nums">{`${satchel()?.relics ?? 0} · ${satchel()?.shards ?? 0}`}</Text>
-        </View>
-      </View>
+      {/* Top-start: the expedition's objectives, the satchel's counts under them */}
+      <QuestTracker
+        class="absolute top-6 start-7"
+        heading={t("world.objectives")}
+        quest={{
+          title: t("world.quest.title"),
+          objectives: [
+            { id: "shrines", text: t("world.obj.shrines"), count: `${discoveredCount()} / ${totalShrines()}`, done: discoveredCount() >= totalShrines() },
+            { id: "kindle", text: t("world.obj.kindle"), count: `${kindledCount()} / ${totalShrines()}`, done: kindledCount() >= totalShrines() },
+            { id: "grotto", text: t("world.obj.grotto"), done: grottoDone(), optional: true },
+          ],
+        }}
+      >
+        <Readout size="sm" label={t("world.relics")} value={satchel()?.relics ?? 0} />
+        <Readout size="sm" label={t("world.shards")} value={satchel()?.shards ?? 0} />
+      </QuestTracker>
 
-      {/* Centre: the island chart, drawn from above by its og.CameraView, while it is open */}
+      {/* Centre: the island chart, drawn from above by its og.CameraView, while it is open: the island whole, the shrines and the explorer on it */}
       <Show when={chart()?.open}>
-        <View class="absolute inset-0 items-center justify-center">
-          <View class="w-[62vh] h-[62vh] rounded-xl overflow-hidden border-2 border-white/30 bg-[#08131b] shadow-float">
-            <Image src={chart()?.texture ?? 0} class="w-full h-full object-cover" />
+        <View class="absolute inset-0 flex-col items-center justify-center gap-y-4 bg-shade/55">
+          <View class="flex-col items-center gap-y-2">
+            <Text class="text-xs font-semibold tracking-[0.26em] uppercase text-accent-ink">{t("world.hint.chart")}</Text>
+            <Text role="heading" level={2} class="text-3xl leading-none font-bold tracking-[0.06em] uppercase text-fg-strong">{t("world.title")}</Text>
           </View>
+          <Minimap
+            class="size-[62vh]"
+            shape="square"
+            label={t("world.hint.chart")}
+            image={chart()?.texture ?? 0}
+            bounds={[-ISLAND_SIZE / 2, -ISLAND_SIZE / 2, ISLAND_SIZE / 2, ISLAND_SIZE / 2]}
+            x={transform()?.position.x ?? 0}
+            z={transform()?.position.z ?? 0}
+            heading={headingRad()}
+            markers={markers()}
+          />
+          <KeyHints hints={[{ action: "chart", label: t("world.chart.close") }]} />
         </View>
       </Show>
 
