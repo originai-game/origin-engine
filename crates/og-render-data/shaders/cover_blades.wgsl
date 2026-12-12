@@ -116,6 +116,13 @@ fn grass_eye(previous: bool) -> GrassEye {
   e.view_proj = frame.view_proj;
   e.pixel = grass.forward.w;
   e.previous = previous;
+  if (previous) {
+    e.position = grass.prev_eye.xyz;
+    e.toward = grass.prev_eye.xyz;
+    e.orthographic = grass.prev_eye.w < 0.0;
+    e.view_proj = grass.prev_view_proj;
+    e.pixel = abs(grass.prev_eye.w);
+  }
   return e;
 }
 

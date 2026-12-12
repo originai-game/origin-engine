@@ -33,6 +33,17 @@ impl GrassRenderer {
         let (sources, revisions) = scene.terrain_sources();
         let budget = crate::VegetationBudget::of(scene.frame.quality.vegetation);
         let distance = budget.blade_reach;
+        // Inverse clip Z is the perspective eye in homogeneous coordinates,
+        // or the direction towards an orthographic eye (reverse Z). Use the
+        // motion matrix so cuts, origin shifts and explicit motion agree.
+        let inverse = view.prev_view_proj.inverse();
+        let eye = inverse.z_axis;
+        let pixel = 2.0 * inverse.y_axis.truncate().length() / view.height.max(1) as f32;
+        let prev_eye = if eye.w == 0.0 {
+            eye.truncate().normalize().extend(-pixel)
+        } else {
+            (eye.truncate() / eye.w).extend(pixel)
+        };
         let rows = [
             budget.blade_segments.clamp(1, LOD_ROWS[0]),
             LOD_ROWS[1],
@@ -449,6 +460,7 @@ impl GrassRenderer {
                     .extend(f32::from(u8::from(view.frame.orthographic)))
                     .to_array(),
                 forward: view.frame.forward.extend(per_pixel).to_array(),
+                prev_eye: prev_eye.to_array(),
                 heights: [low, span, layout.chunk, density],
                 lod: [lod.lod_start[0], lod.lod_start[1], lod.band, lod.radius],
                 lod_density: [

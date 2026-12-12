@@ -40,6 +40,7 @@ pub(super) struct DrawGpu {
     pub(super) unmodel: [[f32; 4]; 4],
     pub(super) eye: [f32; 4],
     pub(super) forward: [f32; 4],
+    pub(super) prev_eye: [f32; 4],
     pub(super) heights: [f32; 4],
     pub(super) lod: [f32; 4],
     pub(super) lod_density: [f32; 4],

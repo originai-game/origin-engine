@@ -198,7 +198,10 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   var face = select(face0, vec2<f32>(-face0.y, face0.x), plane == 1u);
   let facing_eye = dot(face, to_eye);
   let edge_on = 1.0 - abs(facing_eye);
-  face = normalize(mix(face, to_eye * select(-1.0, 1.0, facing_eye >= 0.0), edge_on * grass.limits.z));
+  // Cross grazing continuously: flipping the turn at zero used to snap
+  // both edges and the flutter axis across the blade as the camera moved.
+  let turn = smoothstep(-0.12, 0.12, facing_eye) * 2.0 - 1.0;
+  face = normalize(mix(face, to_eye * turn, edge_on * grass.limits.z));
   let across = vec3<f32>(face.y, 0.0, -face.x);
   let flutter_dir = select(across, vec3<f32>(face0.y, 0.0, -face0.x), plane == 1u);
 

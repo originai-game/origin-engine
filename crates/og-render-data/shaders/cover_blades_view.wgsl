@@ -19,6 +19,7 @@ struct GrassUniform {
   unmodel: mat4x4<f32>,         // and back
   eye: vec4<f32>,       // xyz: the camera (frame coordinates), w: 1 orthographic
   forward: vec4<f32>,   // xyz: its forward, w: metres a pixel covers per unit of clip w
+  prev_eye: vec4<f32>,  // xyz: previous eye or direction towards it, w: previous pixel scale (negative for ortho)
   heights: vec4<f32>,   // x: the lowest root height stored (the terrain's space), y: the range above it, z: a chunk's side, w: the share of the table's blades the plan keeps
   lod: vec4<f32>,       // x: where LOD 1 starts, y: LOD 2 (m), z: the band they dither over (m), w: the radius (m)
   lod_density: vec4<f32>,  // x: the share kept where LOD 2 starts, y: where the fade starts, z: the further share from LOD 1 on, w: where the fade starts (share of the radius)
