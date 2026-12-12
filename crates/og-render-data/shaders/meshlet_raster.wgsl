@@ -80,7 +80,7 @@ fn raster_position(base: u32, local: u32, region: u32, level: u32, inst: u32, mo
   let scale = meshlet_level_scale(vertices[meshlet_scale_row(region, level)], level);
   p = meshlet_grown(p, vertices[at + 1u], raster_leaf(local, region, model).leaf.kept * scale);
   let layer = instances[inst * 4u + 3u].x;
-  return p + meshlet_sway(p, vertices[region - 1u], vertices[at], vertices[at + 1u], model, raster.wind[0], foliage_sway(layer), false);
+  return p + meshlet_sway(p, vertices[region - 1u], vertices[at], vertices[at + 1u], model, raster.wind[0], foliage_sway(layer), false).offset;
 }
 
 fn transform_at(buf_index: u32) -> mat4x4<f32> {

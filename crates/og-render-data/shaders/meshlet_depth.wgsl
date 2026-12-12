@@ -40,7 +40,7 @@ fn vs_depth(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     let leaf = meshlet_leaf(meshlet_foliage[c.w], meshlet_foliage[at + 1u], model, meshlet_draw.wind[0].origin.xyz, meshlet_draw.leaf_year);
     let scale = meshlet_level_scale(meshlet_foliage[meshlet_scale_row(c.w, c.z)], c.z);
     position = meshlet_grown(position, meshlet_foliage[at + 1u], leaf.leaf.kept * scale);
-    position += meshlet_sway(position, meshlet_foliage[c.w - 1u], meshlet_foliage[at], meshlet_foliage[at + 1u], model, meshlet_draw.wind[0], sway, false);
+    position += meshlet_sway(position, meshlet_foliage[c.w - 1u], meshlet_foliage[at], meshlet_foliage[at + 1u], model, meshlet_draw.wind[0], sway, false).offset;
   }
   let world = model * vec4<f32>(position, 1.0);
   return mul_point(depth_view.view_proj, world);

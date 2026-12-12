@@ -75,9 +75,21 @@ fn sway_leaf(strength: f32, flutter: f32, phase: f32, time: f32) -> f32 {
   return atan(0.35 * strength * flutter) * s;
 }
 
-fn foliage_rotate(p: vec3f, axis: vec3f, angle: f32) -> vec3f {
+// Keep the material frame attached to the leaf. Pivots translate the
+// vertex but only the rotations act on its normal and tangent.
+struct FoliagePose {
+  offset: vec3f,
+  turn: mat3x3f,
+};
+const FOLIAGE_REST = FoliagePose(vec3f(0.0), mat3x3f(vec3f(1,0,0), vec3f(0,1,0), vec3f(0,0,1)));
+
+fn foliage_turn(axis: vec3f, angle: f32) -> mat3x3f {
   let c = cos(angle);
-  return p * c + cross(axis, p) * sin(angle) + axis * dot(axis, p) * (1.0 - c);
+  let s = axis * sin(angle);
+  let t = axis * (1.0 - c);
+  return mat3x3f(vec3f(c, s.z, -s.y) + t * axis.x,
+                 vec3f(-s.z, c, s.x) + t * axis.y,
+                 vec3f(s.y, -s.x, c) + t * axis.z);
 }
 
 // A tree's lot (0..1) for its trunk's phase, from where its root stands in
@@ -92,15 +104,15 @@ fn sway_root_seed(world_root: vec3f) -> f32 {
 // swings at about a quarter of a hertz.
 const SWAY_TRUNK_STIFFNESS: f32 = 0.5;
 
-// World-space offset of a foliage mesh's vertex at `p` (its own space),
-// added to model * p: its leaf about its anchor (f1: anchor, flutter;
+// Model-space offset and turn of a foliage mesh's vertex at `p`:
+// its leaf about its anchor (f1: anchor, flutter;
 // bark has flutter 0), its branch about its pivot (f0: pivot, stiffness),
 // then the trunk about its root (`sway_stem`, its height share over
 // wind.gust_top.y, the model's top). `lean_xz` is the tree's lean at its
 // root (world x, z, its sway included): wind_lean.wgsl.
-fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageWind, lean_xz: vec2f) -> vec3f {
+fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageWind, lean_xz: vec2f) -> FoliagePose {
   let lean = length(lean_xz);
-  if (lean <= 1e-6 || wind.gust_top.y <= 0.0) { return vec3f(0.0); }
+  if (lean <= 1e-6 || wind.gust_top.y <= 0.0) { return FOLIAGE_REST; }
   let time = wind.field.time.x;
   let seed = sway_root_seed(model[3].xyz + wind.origin.xyz);
   // A woody stem resists the load more than its twigs. Use the source
@@ -113,11 +125,11 @@ fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageW
   let b = model[1].xyz;
   let c = model[2].xyz;
   let det = dot(a, cross(b, c));
-  if (abs(det) <= 1e-12) { return vec3f(0.0); }
+  if (abs(det) <= 1e-12) { return FOLIAGE_REST; }
   let d = vec3f(lean_xz.x, 0.0, lean_xz.y) / lean;
   let inverse_d = vec3f(dot(cross(b, c), d), dot(cross(c, a), d), dot(cross(a, b), d)) / det;
   let horizontal = vec3f(inverse_d.x, 0.0, inverse_d.z);
-  if (dot(horizontal, horizontal) <= 1e-12) { return vec3f(0.0); }
+  if (dot(horizontal, horizontal) <= 1e-12) { return FOLIAGE_REST; }
   let direction = normalize(horizontal);
   let axis = cross(vec3f(0.0, 1.0, 0.0), direction);
   // The trunk's tip share (`sway_stem`) is the world's; only its
@@ -134,14 +146,19 @@ fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageW
   let travel = (sin(branch_phase - wind.gust_top.z) + 0.5 * sin(2.3 * branch_phase + 1.7 - wind.gust_top.w)) / 1.5;
   let leaf_phase = dot(f1.xyz, vec3f(1.7, 2.3, 1.1)) + branch_phase;
   let leaf_axis = normalize(direction + vec3f(0.0, 0.6, 0.0));
-  var moved = f1.xyz + foliage_rotate(p - f1.xyz, leaf_axis, sway_leaf(lean, f1.w, leaf_phase, time));
-  moved = f0.xyz + foliage_rotate(moved - f0.xyz, axis, sway_branch(lean, f0.w, branch_phase, travel, time));
+  let leaf = foliage_turn(leaf_axis, sway_leaf(lean, f1.w, leaf_phase, time));
+  let branch = foliage_turn(axis, sway_branch(lean, f0.w, branch_phase, travel, time));
+  var moved = f1.xyz + leaf * (p - f1.xyz);
+  moved = f0.xyz + branch * (moved - f0.xyz);
+  var turn = branch * leaf;
   if (bend > 1e-6) {
     let height = clamp(moved.y / wind.gust_top.y, 0.0, 1.0);
     let trunk_axis = cross(vec3f(0.0, 1.0, 0.0), normalize(tip_h));
-    moved = foliage_rotate(moved, trunk_axis, atan(bend * height * height));
+    let trunk = foliage_turn(trunk_axis, atan(bend * height * height));
+    moved = trunk * moved;
+    turn = trunk * turn;
   }
-  return (model * vec4f(moved - p, 0.0)).xyz;
+  return FoliagePose(moved - p, turn);
 }
 
 // An instance's sway from its record's `meta_bits` word (`look.x` bits [16..24],

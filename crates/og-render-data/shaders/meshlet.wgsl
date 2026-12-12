@@ -50,6 +50,7 @@ struct MeshletVertex {
   region: u32,
   index: u32,
   rest: vec3<f32>,
+  rest_normal: vec3f,
   leaf: MeshletLeaf,
 };
 
@@ -100,13 +101,17 @@ fn meshlet_vertex(vi: u32, ii: u32) -> MeshletVertex {
   r.region = c.w;
   r.index = index;
   r.rest = r.v.position;
+  r.rest_normal = r.v.normal;
   r.leaf = MeshletLeaf(SeasonLeaf(1.0, 0.0, 0.0), 0.0);
   if (c.w != 0u) {
     let f = meshlet_rows(c.w, index);
     r.leaf = meshlet_leaf(meshlet_foliage[c.w], f[2], r.model, meshlet_draw.wind[0].origin.xyz, meshlet_draw.leaf_year);
     let scale = meshlet_level_scale(meshlet_foliage[meshlet_scale_row(c.w, c.z)], c.z);
     r.rest = meshlet_grown(r.rest, f[2], r.leaf.leaf.kept * scale);
-    r.v.position = r.rest + meshlet_sway(r.rest, f[0], f[1], f[2], r.model, meshlet_draw.wind[0], foliage_sway(r.look.x), false);
+    let pose = meshlet_sway(r.rest, f[0], f[1], f[2], r.model, meshlet_draw.wind[0], foliage_sway(r.look.x), false);
+    r.v.position = r.rest + pose.offset;
+    r.v.normal = pose.turn * r.v.normal;
+    r.v.tangent = vec4f(pose.turn * r.v.tangent.xyz, r.v.tangent.w);
   }
   if (meshlet_draw.flags.x != 0u || frame.drawn.y != 0u) {
     r.look.y = (r.look.y & ~255u) | 204u;
@@ -147,12 +152,12 @@ fn vs_prepass_meshlet(@builtin(vertex_index) vi: u32, @builtin(instance_index) i
   }
   let q = p.slot * 4u;
   let prev = meshlet_transform(meshlet_previous[q], meshlet_previous[q + 1u], meshlet_previous[q + 2u]);
-  var before = p.rest;
+  var previous = FOLIAGE_REST;
   if (p.region != 0u) {
     let f = meshlet_rows(p.region, p.index);
-    before += meshlet_sway(p.rest, f[0], f[1], f[2], prev, meshlet_draw.wind[1], foliage_sway(meshlet_previous[q + 3u].x), true);
+    previous = meshlet_sway(p.rest, f[0], f[1], f[2], prev, meshlet_draw.wind[1], foliage_sway(meshlet_previous[q + 3u].x), true);
   }
-  var o = prepass_vertex_from(p.model, prev, p.v, before);
+  var o = prepass_vertex_from(p.model, prev, p.v, p.rest + previous.offset, previous.turn * p.rest_normal);
   // Its outline group and how much of it a fade hides, as every prepass
   // (pbr_prepass.wgsl cuts the same pixels the lit pass does).
   o.object = outline_object(p.model[0].xyz, p.model[1].xyz, p.model[2].xyz, p.model[3].xyz, p.look);
@@ -275,6 +280,7 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
   var locals: array<u32, 3>;
   var rest: array<vec3<f32>, 3>;
   var at: array<vec3<f32>, 3>;
+  var turns: array<mat3x3f, 3>;
   var clip: array<vec4<f32>, 3>;
   for (var j = 0u; j < 3u; j++) {
     let local = meshlet_indices[c.x + tri * 3u + j];
@@ -284,7 +290,9 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
     var sp = rp;
     if (c.w != 0u) {
       let fr = meshlet_rows(c.w, local);
-      sp += meshlet_sway(rp, fr[0], fr[1], fr[2], model, meshlet_draw.wind[0], sway_val, false);
+      let pose = meshlet_sway(rp, fr[0], fr[1], fr[2], model, meshlet_draw.wind[0], sway_val, false);
+      sp += pose.offset;
+      turns[j] = pose.turn;
     }
     at[j] = sp;
     clip[j] = retro_clip(mul_point(frame.view_proj, model * vec4<f32>(sp, 1.0)));
@@ -319,7 +327,12 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
     let vi = f.y + locals[j];
     let va = meshlet_foliage[vi * 4u];
     let vb = meshlet_foliage[vi * 4u + 1u];
-    let vn = vec3<f32>(va.w, vb.xy);
+    var vn = vec3<f32>(va.w, vb.xy);
+    var vt = meshlet_foliage[vi * 4u + 3u];
+    if (c.w != 0u) {
+      vn = turns[j] * vn;
+      vt = vec4f(turns[j] * vt.xyz, vt.w);
+    }
     let dbx = bx[j] - b[j];
     let dby = by[j] - b[j];
     position += at[j] * b[j];
@@ -335,7 +348,7 @@ fn vis_pull(pos: vec4<f32>, row: u32) -> VisPull {
     daff_x += vb.zw * (lx[j] - l[j]);
     daff_y += vb.zw * (ly[j] - l[j]);
     color += meshlet_foliage[vi * 4u + 2u] * b[j];
-    tangent += meshlet_foliage[vi * 4u + 3u] * b[j];
+    tangent += vt * b[j];
     if (c.w != 0u) {
       let fr = meshlet_rows(c.w, locals[j]);
       season += meshlet_leaf_color(meshlet_foliage[c.w + 1u], meshlet_foliage[c.w + 2u], vis_leaf(locals[j], c.w, model)) * b[j];
@@ -436,7 +449,7 @@ fn fs_prepass_meshlet_resolve(in: MeshletResolveOut) -> MeshletResolvePrepass {
     var wp = r.rest[j];
     if (r.region != 0u) {
       let fr = meshlet_rows(r.region, r.locals[j]);
-      wp += meshlet_sway(wp, fr[0], fr[1], fr[2], prev, meshlet_draw.wind[1], prev_sway, true);
+      wp += meshlet_sway(wp, fr[0], fr[1], fr[2], prev, meshlet_draw.wind[1], prev_sway, true).offset;
     }
     before += wp * r.bary[j];
   }

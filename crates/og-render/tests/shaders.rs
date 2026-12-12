@@ -128,7 +128,8 @@ fn every_module_validates_and_translates_to_msl_spirv_and_hlsl() {
   let wind = FoliageWind(vec4f(1, 0, 0, 0.3), vec4f(0.6, 10, 1, 2), vec4f(0, 0, 0, 0.628), field);
   let normal = foliage_normal(vec3f(0, 1, 0), f1.xyz, vec3f(0, 5, 0), f1.w);
   let lean = wind_lean_analytic(wind.field, p.xz);
-  return vec4f(p + normal + foliage_offset(p, f0, f1, model, wind, lean), 1);
+  let pose = foliage_offset(p, f0, f1, model, wind, lean);
+  return vec4f(p + pose.turn * normal + pose.offset, 1);
 }
 "#
         ),

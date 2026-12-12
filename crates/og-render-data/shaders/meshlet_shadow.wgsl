@@ -28,6 +28,7 @@ struct MeshletCorner {
   model: mat4x4<f32>,
   // The corner's position, swayed (meshlet_sway.wgsl) for a foliage mesh.
   position: vec3<f32>,
+  turn: mat3x3f,
 };
 
 fn meshlet_corner(vi: u32, ii: u32) -> MeshletCorner {
@@ -54,6 +55,7 @@ fn meshlet_corner(vi: u32, ii: u32) -> MeshletCorner {
   let t2 = bitcast<vec4<f32>>(meshlet_instances[item.x * 4u + 2u]);
   r.model = instance_matrix(t0.xyz, vec3<f32>(t0.w, t1.xy), vec3<f32>(t1.zw, t2.x), t2.yzw);
   r.position = meshlet_vertices[r.index * 4u].xyz;
+  r.turn = FOLIAGE_REST.turn;
   if (c.w != 0u) {
     let at = meshlet_sway_row(c.w, r.index);
     let sway = foliage_sway(meshlet_instances[item.x * 4u + 3u].x);
@@ -61,7 +63,9 @@ fn meshlet_corner(vi: u32, ii: u32) -> MeshletCorner {
     let leaf = meshlet_leaf(meshlet_foliage[c.w], meshlet_foliage[at + 1u], r.model, meshlet_draw.wind[0].origin.xyz, meshlet_draw.leaf_year);
     let scale = meshlet_level_scale(meshlet_foliage[meshlet_scale_row(c.w, c.z)], c.z);
     r.position = meshlet_grown(r.position, meshlet_foliage[at + 1u], leaf.leaf.kept * scale);
-    r.position += meshlet_sway(r.position, meshlet_foliage[c.w - 1u], meshlet_foliage[at], meshlet_foliage[at + 1u], r.model, meshlet_draw.wind[0], sway, false);
+    let pose = meshlet_sway(r.position, meshlet_foliage[c.w - 1u], meshlet_foliage[at], meshlet_foliage[at + 1u], r.model, meshlet_draw.wind[0], sway, false);
+    r.position += pose.offset;
+    r.turn = pose.turn;
   }
   return r;
 }
@@ -88,7 +92,7 @@ fn vs_meshlet(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) 
   let b = meshlet_vertices[p.index * 4u + 1u];
   var v: VertexIn;
   v.position = p.position;
-  v.normal = vec3<f32>(a.w, b.xy);
+  v.normal = p.turn * vec3<f32>(a.w, b.xy);
   v.uv = b.zw;
   v.color = meshlet_vertices[p.index * 4u + 2u];
   return shadow_vertex(p.model, v);

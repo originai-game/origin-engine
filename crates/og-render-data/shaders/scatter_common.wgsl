@@ -210,12 +210,15 @@ fn scatter_lean(base: vec3<f32>, scale: f32, wind: WindField, previous: bool) ->
 // frame's og.Wind): as the meshlet path bends a model's tree (foliage_sway.wgsl
 // `foliage_offset`: its leaf about its anchor, its branch about its pivot,
 // the trunk about its root) by the copy's lean (`scatter_lean`).
-fn scatter_offset(local: vec3<f32>, f: ScatterFoliage, model: mat4x4<f32>, wind: FoliageWind, previous: bool) -> vec3<f32> {
+fn scatter_offset(local: vec3<f32>, f: ScatterFoliage, model: mat4x4<f32>, wind: FoliageWind, previous: bool) -> FoliagePose {
   let top = scatter.wind_shape.y;
   if (scatter.wind.z <= 0.0 || top <= 0.0) {
-    return vec3<f32>(0.0);
+    return FOLIAGE_REST;
   }
   var w = wind;
   w.gust_top.y = top;
-  return foliage_offset(local, f.branch, f.leaf, model, w, scatter_lean(model[3].xyz, length(model[1].xyz), w.field, previous));
+  let pose = foliage_offset(local, f.branch, f.leaf, model, w, scatter_lean(model[3].xyz, length(model[1].xyz), w.field, previous));
+  // Copies and cards add a world displacement, but turn their normals
+  // before the instance transform.
+  return FoliagePose((model * vec4f(pose.offset, 0.0)).xyz, pose.turn);
 }

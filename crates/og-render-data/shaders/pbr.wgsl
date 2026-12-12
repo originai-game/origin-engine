@@ -308,12 +308,12 @@ fn vs_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedInstanceIn,
 //#endif
 
 fn prepass_vertex(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn) -> PrepassOut {
-  return prepass_vertex_from(model, prev, v, v.position);
+  return prepass_vertex_from(model, prev, v, v.position, v.normal);
 }
 
-// `before`: where the vertex was in its own space the frame before (a
-// morphing vertex's previous weights).
-fn prepass_vertex_from(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn, before: vec3<f32>) -> PrepassOut {
+// A material can displace along the normal, so replay both the position
+// and the orientation of a swaying leaf in the previous draw.
+fn prepass_vertex_from(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn, before: vec3<f32>, before_normal: vec3f) -> PrepassOut {
   let o = lit_vertex(model, v);
   var p: PrepassOut;
   p.clip = o.clip;
@@ -334,7 +334,7 @@ fn prepass_vertex_from(model: mat4x4<f32>, prev: mat4x4<f32>, v: VertexIn, befor
     var h: Hook;
     h.world = previous.xyz;
     h.local = before;
-    h.normal = world_normal(prev, v.normal);
+    h.normal = world_normal(prev, before_normal);
     h.uv = v.uv;
     h.color = v.color;
     h.time = frame.time.w;
@@ -363,7 +363,7 @@ fn vs_prepass(v: VertexIn, i: InstanceIn, prev: PrevIn, k: InstanceFxIn) -> Prep
 // Only simulated surfaces use this layout: never foliage or meshlets.
 @vertex
 fn vs_prepass_surface(v: VertexIn, i: InstanceIn, prev: PrevIn, k: InstanceFxIn, @location(9) before: vec3<f32>) -> PrepassOut {
-  var p = prepass_vertex_from(instance_matrix(i.m0,i.m1,i.m2,i.m3), instance_matrix(prev.p0,prev.p1,prev.p2,prev.p3), v, before);
+  var p = prepass_vertex_from(instance_matrix(i.m0,i.m1,i.m2,i.m3), instance_matrix(prev.p0,prev.p1,prev.p2,prev.p3), v, before, v.normal);
   p.object = outline_object(i.m0, i.m1, i.m2, i.m3, k.look);
   return p;
 }
@@ -417,7 +417,7 @@ fn vs_prepass_skinned(@builtin(vertex_index) vi: u32, v: VertexIn, i: SkinnedIns
       }
     }
   }
-  var p = prepass_vertex_from(model, prev, now, before);
+  var p = prepass_vertex_from(model, prev, now, before, now.normal);
   // The instance's, not the skinned vertex's (its joints move it); bit 8
   // marks a skinned instance, a character, whose face and hands the
   // painterly filter keeps (Stylise.paintCharacterDetail, pbr_prepass.wgsl).

@@ -83,13 +83,14 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   var prev_model = model;
   prev_model[3] -= vec4f(scatter.moved.xyz, 0.0);
   let prev_sway = scatter_offset(rest, f, prev_model, foliage_wind_unpack(frame.foliage_wind[1]), true);
-  var world = model * vec4<f32>(rest, 1.0) + vec4<f32>(sway, 0.0);
-  o.normal = normalize((model * vec4<f32>(v.normal, 0.0)).xyz);
+  var world = model * vec4<f32>(rest, 1.0) + vec4<f32>(sway.offset, 0.0);
+  let normal = sway.turn * v.normal;
+  o.normal = normalize((model * vec4<f32>(normal, 0.0)).xyz);
   // Its autumn colour, which the fragment puts in place of its own, and
   // the light its crown hides (meshlet.wgsl vs_meshlet).
   if (foliage) {
     o.season = meshlet_leaf_color(scatter.foliage[2], scatter.foliage[3], leaf);
-    let axis = meshlet_crown_axis(v.normal, f.leaf, scatter.foliage[0], scatter.foliage[1]);
+    let axis = meshlet_crown_axis(normal, f.leaf, scatter.foliage[0], scatter.foliage[1]);
     let sun = meshlet_model_dir(model, frame.light_dir.xyz);
     let c = meshlet_crown(rest, axis, sun, scatter.foliage[0], scatter.foliage[4], scatter.foliage[1].w);
     o.crown = vec3<f32>(c.xy, c.z * scale);
@@ -114,7 +115,8 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   // The camera and the wind move the copies on screen: where the vertex
   // was swayed to the previous frame.
   o.cur_clip = mul_point(scatter.view_proj, world);
-  h.world = (model * vec4<f32>(rest, 1.0)).xyz + prev_sway - scatter.moved.xyz;
+  h.world = (model * vec4<f32>(rest, 1.0)).xyz + prev_sway.offset - scatter.moved.xyz;
+  h.normal = normalize((prev_model * vec4f(prev_sway.turn * v.normal, 0.0)).xyz);
   h.time = frame.time.w;
   h.wind = frame.foliage_wind[1][0];
   let previous = h.world + vertex_offset(h, previous_shader_params());
