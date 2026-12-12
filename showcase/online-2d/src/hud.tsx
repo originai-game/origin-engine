@@ -7,6 +7,7 @@
 import { og, type TableRow, type World } from "@origingame/engine";
 import { For, Image, Show, Text, View, createEffect, createMemo, createSignal, createToastQueue, t, useClock, useRead, useResource, useStore, useViewport, useWorld } from "@origingame/engine/ui";
 import { Confirm, Currency, InventoryGrid, ItemDetail, ItemRow, KeyHints, MenuGroup, MenuPage, SafeFrame, Toaster, TouchPause, VirtualJoystick } from "@origingame/engine/ui/controls";
+import { workAhead } from "./crops.ts";
 import { Daylight } from "./daylight.ts";
 import { Farmer, farmerOf } from "./farmers.ts";
 import { coins, contents, good, goodOf } from "./goods.ts";
@@ -78,6 +79,8 @@ export function FarmHud() {
   const shop = useResource(Shop);
   const both = useRead(purses);
   const local = useRead((w) => must(w.resource(og.Lockstep)).localPlayer);
+  const task = useRead((w) => workAhead(w, must(w.resource(og.Lockstep)).localPlayer)?.action);
+  const workLabel = () => t(`farm.hint.${task() ?? "work"}`);
   const room = useRead((w) => ({ running: og.net.status(w).running, peers: og.platform.roomPeers(w).length }));
   const touch = useRead((w) => og.input.device(w) === "touch");
   const goods = useRead(wares);
@@ -171,7 +174,7 @@ export function FarmHud() {
       <Toaster queue={toasts} position="bottom-start" label={t("toast.notice")} />
       <Show when={touch()} fallback={
         <KeyHints class="absolute bottom-4 end-4 bg-shade/85 rounded-control px-3 py-2" hints={[
-          { action: "work", label: t("farm.hint.work") },
+          { action: "work", label: workLabel() },
           { action: "use", label: t("farm.hint.use") },
           { action: "session.pause", label: t("farm.pause") },
         ]} />
@@ -182,7 +185,7 @@ export function FarmHud() {
         </View>
         <View class="absolute bottom-14 end-8 flex-row gap-x-3 pointer-events-auto">
           <VirtualJoystick id="touch-use" action="use" kind="button" size="sm" label={t("farm.hint.use")} />
-          <VirtualJoystick id="touch-work" action="work" kind="button" size="sm" label={t("farm.hint.work")} />
+          <VirtualJoystick id="touch-work" action="work" kind="button" size="sm" label={workLabel()} />
         </View>
       </Show>
       <MenuPage

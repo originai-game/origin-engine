@@ -1,9 +1,9 @@
 import { defineSystem, og, type Entity, type World } from "@origingame/engine";
 
-/** The study's camera shots: a wide establishing view, Solen's close-up and the reliquary on the desk. */
+/** Solen speaks off camera: frame the open ledger during testimony, then push in on the seal. */
 const SHOTS = [
   { name: "shot-study", at: { x: 0.4, y: 2.1, z: 4.4 }, look: "oak-desk", offset: { x: 0, y: 1.1, z: 0 }, fov: 44, priority: 1 },
-  { name: "shot-solen", at: { x: -0.4, y: 1.75, z: 0.9 }, look: "solen", offset: { x: 0, y: 0.1, z: 0 }, fov: 30, priority: 0 },
+  { name: "shot-solen", at: { x: 0.55, y: 2.05, z: 1.25 }, look: "oak-desk", offset: { x: 0, y: 0.79, z: 0 }, fov: 32, priority: 0 },
   { name: "shot-codex", at: { x: -0.1, y: 1.45, z: 0.55 }, look: "vault-reliquary", offset: { x: 0, y: 0.18, z: 0 }, fov: 26, priority: 0 },
 ] as const;
 

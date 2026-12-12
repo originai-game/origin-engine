@@ -59,16 +59,28 @@ export function startCrops(world: World): void {
   });
 }
 
-/** The farmer at `seat` works the cell ahead: till, water, sow or harvest. */
-function work(world: World, seat: number): void {
+/** Read the same cell and task for the work button and for the press itself. */
+export function workAhead(world: World, seat: number) {
   const farmer = farmerOf(world, seat);
   if (farmer === null || must(world.get(farmer, Farmer)).away) return;
   const { x, y } = cellOf(world, aheadOf(world, farmer));
   if (!inPlot(x, y)) return;
   const t = tileAt(world, x, y);
   const crop = cropAt(world, x, y);
+  if (crop !== null && ripe(world, crop)) return { action: "harvest", farmer, x, y, crop } as const;
+  if (t === TILE.soilDark && crop === null) return { action: "till", farmer, x, y } as const;
+  if (t === TILE.soil) return { action: "water", farmer, x, y } as const;
+  if (t === TILE.watered && crop === null) return { action: "sow", farmer, x, y } as const;
+  if (crop !== null) return { action: "growing", farmer, x, y } as const;
+}
+
+function work(world: World, seat: number): void {
+  const task = workAhead(world, seat);
+  if (!task) return;
+  const { farmer, x, y } = task;
   const field = must(world.resource(Field));
-  if (crop !== null && ripe(world, crop)) {
+  if (task.action === "harvest") {
+    const { crop } = task;
     const c = must(world.get(crop, Crop));
     const harvest = good(world, goodOf(world, c.seed).grows);
     if (!og.inventory.add(world, farmer, harvest, 1).ok) return;
@@ -78,7 +90,7 @@ function work(world: World, seat: number): void {
     og.assert.reachable("a ripe crop is harvested", { seat, x, y });
     return;
   }
-  if (t === TILE.soilDark && crop === null) {
+  if (task.action === "till") {
     const hoe = toolOf(world, seat, "hoe")!;
     if (!og.abilities.ready(world, hoe)) return;
     must(og.abilities.use(world, hoe));
@@ -87,7 +99,7 @@ function work(world: World, seat: number): void {
     og.assert.reachable("a cell is tilled", { seat, x, y });
     return;
   }
-  if (t === TILE.soil) {
+  if (task.action === "water") {
     const can = toolOf(world, seat, "can")!;
     if (!og.abilities.ready(world, can)) return;
     must(og.abilities.use(world, can));
@@ -96,7 +108,7 @@ function work(world: World, seat: number): void {
     og.assert.reachable("a cell is watered", { seat, x, y });
     return;
   }
-  if (t === TILE.watered && crop === null) {
+  if (task.action === "sow") {
     const seed = firstSeeds(world, farmer);
     if (seed === null) return;
     must(og.inventory.remove(world, farmer, seed, 1));

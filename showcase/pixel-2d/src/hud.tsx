@@ -1,6 +1,6 @@
 import { og } from "@origingame/engine";
 import { Image, Show, Text, View, t, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
-import { BossBar, IconMeter, InputGlyph, SafeFrame, TouchPause, VirtualJoystick } from "@origingame/engine/ui/controls";
+import { BossBar, IconMeter, InputGlyph, Progress, SafeFrame, TouchPause, VirtualJoystick } from "@origingame/engine/ui/controls";
 import { Guardian, STATE } from "./arena.ts";
 import { Embers } from "./pickups.ts";
 
@@ -19,23 +19,25 @@ export function PlatformerHud() {
   const touch = useRead((world) => og.input.device(world) === "touch");
   const viewport = useViewport();
   const dashReady = () => (dash()?.charges ?? 1) > 0;
+  const charge = () => dashReady() ? 1 : (dash()?.rechargedTicks ?? 0) / Math.max(1, dash()?.rechargeTicks ?? 1);
 
   return (
     <SafeFrame class="pointer-events-none pixelated">
       <View class="absolute inset-0">
-        <View class="absolute top-3 start-3 flex-row items-center gap-x-2">
+        <View class="absolute top-3 start-3 flex-row items-center gap-x-2 bg-[#140e22]/90 p-1.5">
           <View class="size-10 bg-[#221938] border-2 border-t-[#ffe29a] border-l-[#ffe29a] border-b-[#8a4d16] border-r-[#8a4d16] overflow-hidden flex-none">
             <Image src="base/ui/hero-portrait" class="w-full h-full object-cover pixelated" />
           </View>
 
           <View class="flex-col items-start gap-y-0.5">
             <IconMeter icon="base/ui/icon-heart" label={t("cavern.health")} value={health()?.value ?? 0} max={health()?.max ?? 0} iconClass="pixelated" />
-            <View class="flex-row items-center gap-x-1 bg-[#140e22]/85 px-1">
+            <View class="flex-row items-center gap-x-1">
               <Image src="base/ui/icon-dash" class="size-4 object-contain pixelated" />
-              <Text class={`text-[11px] uppercase ${dashReady() ? "text-[#86efac]" : "text-[#d2c8e8]"}`}>
+              <Text class={`text-sm uppercase ${dashReady() ? "text-[#86efac]" : "text-[#d2c8e8]"}`}>
                 {dashReady() ? t("cavern.dash.ready") : t("cavern.dash.cooling")}
               </Text>
             </View>
+            <Progress class="w-28" size="sm" segments={8} value={charge()} max={1} trackClass="bg-[#514763]" fillClass={dashReady() ? "bg-[#86efac]" : "bg-[#83caff]"} />
           </View>
         </View>
 
