@@ -287,14 +287,10 @@ export function createProject(options: CreateOptions): Created {
     };
     read(english.entries);
     const isSimplifiedZh = /^zh(?:$|[-_])/i.test(locale) && !/(?:^|[-_])(hant|tw|hk|mo)(?:$|[-_])/i.test(locale);
-    for (const table of [
-      "controls/dialog", "controls/field", "controls/select",
-      "controls/switch", "controls/tabs", "controls/viewport-3d",
-    ]) {
-      const en = builtinTables.find(t => t.path === `${table}.en.strings.ts`);
-      if (!en) throw new Error(`no built-in ${table} English table`);
+    // Every built-in control's table, so a control added to the engine is never missing from a new game's strings.
+    for (const en of builtinTables.filter(t => /^controls\/[^/]+\.en\.strings\.ts$/.test(t.path))) {
       read(en.entries);
-      const translated = builtinTables.find(t => t.path === `${table}.${isSimplifiedZh ? "zh-CN" : locale}.strings.ts`);
+      const translated = builtinTables.find(t => t.path === en.path.replace(/\.en\.strings\.ts$/, `.${isSimplifiedZh ? "zh-CN" : locale}.strings.ts`));
       if (translated) read(translated.entries);
     }
     if (isSimplifiedZh) for (const [key, value] of Object.entries(chinese)) messages.set(key, value);
