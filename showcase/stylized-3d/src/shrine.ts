@@ -24,6 +24,8 @@ export type LookName = (typeof LOOKS)[number];
 export const ShrineState = defineResource("ShrineState", {
   look: str(20, "anime"),
   lookChanges: u32(0),
+  styleTicks: u32(0),
+  bladeTicks: u32(0),
   equipped: u32(1),
   dashing: u32(0),
   dashTicks: u32(0),
@@ -322,6 +324,7 @@ function applyStyle(world: World, lookName: string): void {
   const st = must(world.resource(ShrineState));
   st.look = name;
   st.lookChanges += 1;
+  st.styleTicks = 72;
   og.assert.reachable("stylized look switched", { look: name });
 }
 
@@ -354,6 +357,9 @@ export const ShrineDirector = defineSystem(
     const heroine = named(world, "heroine");
     const blade = named(world, "spirit-blade");
     const beam = named(world, "spirit-beam");
+    if (st.styleTicks) st.styleTicks--;
+    if (st.bladeTicks) st.bladeTicks--;
+    const equipped = st.equipped;
 
     for (const ev of world.events(ShrineAction)) {
       if (ev.action === "look") {
@@ -399,6 +405,8 @@ export const ShrineDirector = defineSystem(
       st.beamOn = on ? 1 : 0;
       must(world.set(beam, og.Beam, { opacity: on ? 0.85 : 0 }));
     }
+
+    if (equipped !== st.equipped) st.bladeTicks = 120;
 
     // Arc dash along the stone walkway so Afterimage trails fan cleanly across the shrine.
     if (st.dashTicks > 0) {

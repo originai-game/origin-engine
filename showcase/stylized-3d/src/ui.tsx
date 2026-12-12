@@ -1,7 +1,7 @@
 import { og, type World } from "@origingame/engine";
-import { For, Show, Text, View, mount, t, useResource } from "@origingame/engine/ui";
-import { AbilitySlot, KeyHints, MenuEntry, MenuList, Readout, SafeFrame, Screen, Tab, Tabs, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
-import { DASH_TICKS, LOOKS, ShrineAction, ShrineState } from "./shrine.ts";
+import { For, Image, Show, Text, View, mount, t, useResource } from "@origingame/engine/ui";
+import { AbilitySlot, InputGlyph, Pressable, SafeFrame, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { DASH_TICKS, LOOKS, type LookName, ShrineAction, ShrineState } from "./shrine.ts";
 import "../content/strings/game.en.ts";
 
 const TICKS_PER_SECOND = 60;
@@ -38,38 +38,64 @@ export function startUi(world: World): void {
   screens.start(world);
 }
 
-const heading = "font-sans font-bold tracking-[0.04em] uppercase text-fg-strong text-shadow-lg";
+const heading = "font-sans font-bold text-fg-strong text-shadow-lg";
 const kicker = "font-sans text-xs font-semibold tracking-[0.26em] uppercase text-accent-ink";
+const seal = "rounded-full border-2 border-accent overflow-hidden";
+const ribbon = "flex-row items-center gap-x-4 border-b border-accent/50 hover:border-accent active:translate-y-px py-2 pe-4";
+
+function BladeStatus() {
+  const st = useResource(ShrineState);
+  return (
+    <View class="flex-row items-center gap-x-3 text-shadow-soft p-1 pe-5">
+      <Image src="base/ui/icon-blade" class={`size-12 ${seal}`} />
+      <View class="flex-col">
+        <Text class="text-accent-ink text-sm">{st()?.equipped ? t("hud.equipped") : t("hud.sheathed")}</Text>
+        <Text class={heading}>{t("hud.attack", { power: st()?.attackPower ?? 25 })}</Text>
+      </View>
+    </View>
+  );
+}
 
 function Hud(props: { world: World }) {
   const { world } = props;
   const st = useResource(ShrineState);
   const ask = (action: string, value = "") => og.input.intent(world, ShrineAction, { action, value });
+  const look = () => (st()?.look ?? "anime") as LookName;
+  const cycle = () => ask("look", LOOKS[(LOOKS.indexOf(look()) + 1) % LOOKS.length]);
   return (
     <SafeFrame class="pointer-events-none">
-      {/* Top-start: what the blade strikes for */}
-      <Readout
-        class="absolute top-6 start-7"
-        label={t("hud.blade")}
-        value={`+${Math.round(st()?.attackPower ?? 25)}`}
-        of={t("hud.attack")}
-        note={st()?.equipped ? t("hud.equipped") : t("hud.sheathed")}
-        tone={st()?.equipped ? "accent" : "neutral"}
-      />
-      {/* Top-end: the look the scene is drawn in */}
-      <View class="absolute top-5 end-6 flex-col items-end gap-y-2 pointer-events-auto">
-        <Text class={`${kicker} text-shadow-sm`}>{t("hud.look")}</Text>
-        <Tabs label={t("hud.look")} value={st()?.look ?? "anime"} onValueChange={(look) => ask("look", look)} class="bg-gradient-to-l from-shade/65 to-transparent" tabClass="text-fg text-shadow-lift selected:text-accent-ink">
-          <For each={[...LOOKS]}>{(name: () => string) => <Tab agentId={`look-${name()}`} value={name()}>{t(`look.${name()}`)}</Tab>}</For>
-        </Tabs>
+      <View class="absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-shade/90 to-transparent" />
+      <Pressable id="cycle-style" label={t("hud.style")} valueText={t(`look.${look()}`)} onPress={cycle}
+        class="absolute bottom-5 start-5 flex-row items-center gap-x-3 pointer-events-auto hover:text-accent py-3">
+        <View class="flex-col gap-y-1">
+          <Text class={`${heading} text-xl`}>{t(`look.${look()}`)}</Text>
+          <View class="flex-row items-center gap-x-2">
+            <For each={[...LOOKS]}>{(name: () => string) => <View class={`w-4 h-2 rounded-full -rotate-12 ${look() === name() ? "bg-accent" : "bg-tint/35"}`} />}</For>
+          </View>
+        </View>
+        <InputGlyph action="cycleLook" variant="badge" />
+        <Text class="text-sm text-accent-ink">{t("hud.style")}</Text>
+      </Pressable>
+      <Show when={st()?.styleTicks}>
+        <View class="absolute inset-x-0 top-8 items-center">
+          <View class="items-center flex-col px-10 py-3">
+            <Text class={kicker}>{t("hud.awaken")}</Text>
+            <Text class={`${heading} text-3xl`}>{t(`look.${look()}`)}</Text>
+          </View>
+        </View>
+      </Show>
+      <Show when={st()?.bladeTicks}><View class="absolute bottom-32 end-8"><BladeStatus /></View></Show>
+      <View class="absolute bottom-5 end-6 flex-row items-end gap-x-5 pointer-events-auto">
+        <Pressable id="dash" label={t("hud.dash")} onPress={() => ask("dash")}>
+          <AbilitySlot slotClass={seal} icon="base/ui/icon-dash" name={t("hud.dash")} action="dash" cooldown={(st()?.dashTicks ?? 0) / TICKS_PER_SECOND} cooldownMax={DASH_TICKS / TICKS_PER_SECOND} showName />
+        </Pressable>
+        <Pressable id="blade" label={t("hud.blade")} pressed={!!st()?.equipped} onPress={() => ask("equip")} class="mb-3">
+          <AbilitySlot slotClass={`${seal} size-16`} icon="base/ui/icon-blade" name={st()?.equipped ? t("hud.blade") : t("hud.sheathed")} action="toggleBlade" ready={!!st()?.equipped} showName />
+        </Pressable>
+        <Pressable id="beam" label={t("hud.beam")} pressed={!!st()?.beamOn} onPress={() => ask("beam")}>
+          <AbilitySlot slotClass={seal} icon="base/ui/icon-beam" name={st()?.beamOn ? t("hud.beam") : t("hud.dark")} action="toggleBeam" ready={!!st()?.beamOn} showName />
+        </Pressable>
       </View>
-      {/* Bottom-end: what the heroine can do, each on its key */}
-      <View class="absolute bottom-6 end-6 flex-row items-end gap-x-3">
-        <AbilitySlot icon="base/ui/icon-dash" name={t("hud.dash")} action="dash" cooldown={(st()?.dashTicks ?? 0) / TICKS_PER_SECOND} cooldownMax={DASH_TICKS / TICKS_PER_SECOND} showName />
-        <AbilitySlot icon="base/ui/icon-blade" name={t("hud.blade")} action="toggleBlade" ready={(st()?.equipped ?? 1) !== 0} showName />
-        <AbilitySlot icon="base/ui/icon-beam" name={t("hud.beam")} action="toggleBeam" ready={(st()?.beamOn ?? 1) !== 0} showName />
-      </View>
-      <KeyHints class="absolute bottom-7 start-7" hints={[{ action: "cycleLook", label: t("hud.style") }]} />
     </SafeFrame>
   );
 }
@@ -94,22 +120,23 @@ export function mountUi(world: World): void {
         class="justify-center"
         backdrop={() => <View class="absolute inset-0 bg-gradient-to-r from-shade/85 via-shade/40 to-transparent" />}
       >
-        <View class="flex-col items-start gap-y-7 max-w-lg ps-8">
-          <View class="flex-col items-start gap-y-4">
-            <Text class={kicker}>{t("game.tagline")}</Text>
-            <Text role="heading" level={1} class={`${heading} text-6xl leading-none`}>{t("game.title")}</Text>
-            <Text class="text-base leading-relaxed text-fg-soft text-shadow-sm">{t("game.premise")}</Text>
-          </View>
-          <MenuList wrap label={t("game.title")}>
-            <MenuEntry id="enter-shrine" label={t("menu.enter")} size="lg" autofocus onPress={play} />
-          </MenuList>
+        <View class="flex-col items-center gap-y-4 w-96">
+          <View class="absolute top-0 size-52 bg-accent/20 rounded-full border border-accent/50" />
+          <Text role="heading" level={1} class={`${heading} text-7xl leading-none text-center w-80`}>{t("game.title")}</Text>
+          <Text class={kicker}>{t("game.tagline")}</Text>
+          <Pressable id="enter-shrine" label={t("menu.enter")} class={`${ribbon} mt-8`} autofocus onPress={play}>
+            <Image src="base/ui/icon-blade" class={`size-14 ${seal}`} />
+            <Text class="font-bold text-lg tracking-widest uppercase text-fg-strong text-shadow-soft">{t("menu.enter")}</Text>
+          </Pressable>
         </View>
       </Screen>
-      <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start ps-8 gap-y-7" onBack={play}>
-        <Text role="heading" level={1} class={`${heading} text-4xl leading-none`}>{t("menu.paused")}</Text>
-        <MenuList wrap label={t("menu.paused")}>
-          <MenuEntry id="resume" label={t("menu.resume")} size="md" autofocus onPress={play} />
-        </MenuList>
+      <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-center gap-y-6" onBack={play}>
+        <Text role="heading" level={1} class={`${heading} text-4xl`}>{t("menu.paused")}</Text>
+        <BladeStatus />
+        <Pressable id="resume" label={t("menu.resume")} class={ribbon} autofocus onPress={play}>
+          <Image src="base/ui/icon-dash" class={`size-12 ${seal}`} />
+          <Text class="font-bold text-lg tracking-widest uppercase text-fg-strong text-shadow-soft">{t("menu.resume")}</Text>
+        </Pressable>
       </Screen>
     </View>
   ), {}, { layer: "menu" });

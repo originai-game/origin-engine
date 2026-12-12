@@ -28,6 +28,10 @@ export const OutpostState = defineResource("OutpostState", {
   cameraMode: str(16, "pan"),
   formation: str(16, "perimeter"),
   rallyCount: u32(0),
+  // One-based callsign, or zero when no point unit has been assigned.
+  pointUnit: u32(0),
+  order: str(16, ""),
+  orderTicks: u32(0),
   vortexOn: u32(1),
   squadMoved: f32(0),
   fluidCount: u32(0),
@@ -403,8 +407,11 @@ function issueRally(world: World, form: string): void {
   const st = must(world.resource(OutpostState));
   st.formation = form === "wedge" ? "wedge" : "perimeter";
   st.rallyCount += 1;
+  // Swap the chosen commando with the front slot; keep every destination unique.
+  const front = st.formation === "wedge" ? 3 : 6;
+  const point = st.pointUnit ? st.pointUnit - 1 : front;
   for (let i = 0; i < SQUAD_COUNT; i++) {
-    const unit = named(world, `commando-${i}`);
+    const unit = named(world, `commando-${i === front ? point : i === point ? front : i}`);
     const target =
       st.formation === "wedge"
         ? { x: (i - 3.5) * 1.45, y: 0.07, z: 1.5 + Math.abs(i - 3.5) * 1.1 }
@@ -426,9 +433,14 @@ export const OutpostDirector = defineSystem(
   },
   (_q, time, world) => {
     const st = must(world.resource(OutpostState));
+    if (st.orderTicks) st.orderTicks--;
+    const { cameraMode, rallyCount, vortexOn, pointUnit } = st;
 
     for (const ev of world.events(OutpostAction)) {
-      if (ev.action === "cam") {
+      if (ev.action === "point") {
+        const unit = Number(ev.value);
+        if (Number.isInteger(unit) && unit >= 0 && unit <= SQUAD_COUNT) st.pointUnit = unit;
+      } else if (ev.action === "cam") {
         setCameraMode(world, ev.value);
       } else if (ev.action === "rally") {
         issueRally(world, ev.value);
@@ -450,6 +462,13 @@ export const OutpostDirector = defineSystem(
       const on = st.vortexOn === 0;
       st.vortexOn = on ? 1 : 0;
       must(world.set(named(world, "coolant-vortex"), og.ForceField, { enabled: on }));
+    }
+
+    const order = cameraMode !== st.cameraMode ? "cam" : rallyCount !== st.rallyCount ? "rally"
+      : vortexOn !== st.vortexOn ? "vortex" : pointUnit !== st.pointUnit ? "point" : "";
+    if (order) {
+      st.order = order;
+      st.orderTicks = 84;
     }
 
     // Track crowd movement & 3D fluid particle count for deterministic playtest facts.
@@ -506,6 +525,7 @@ export function outpostFacts(world: World) {
   const st = must(world.resource(OutpostState));
   return {
     cameraMode: st.cameraMode,
+    pointUnit: st.pointUnit,
     formation: st.formation,
     rallyCount: st.rallyCount,
     vortexOn: st.vortexOn,
