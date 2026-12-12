@@ -17,7 +17,7 @@ struct Trample {
   // xy: the cells the grid moved since the last step, z: 1 to start again
   // (nothing pressed), w: the step (s).
   shift: vec4<f32>,
-  // x: the pushers, y: the frame origin's y (absolute).
+  // x: pushers, y: frame origin's y, z: save pre-step history, w: repeat tick.
   count: vec4<f32>,
   // Per pusher: (x, z absolute, radius, strength 0..1), (bottom y
   // absolute, top y absolute, 0, 0).
@@ -41,6 +41,11 @@ fn trample_inside(c: vec2<i32>) -> bool {
   return c.x >= 0 && c.y >= 0 && c.x < n && c.y < n;
 }
 
+fn present_trample(c: vec2i, s: vec4f) {
+  let rel_y = select(s.z - trample.count.y, TRAMPLE_NONE, s.z >= TRAMPLE_NONE * 0.5);
+  textureStore(trample_out, c, vec4f(s.xy, rel_y, s.w));
+}
+
 // Carries the state along the grid's scroll, ages it, and presses it under
 // this tick's pushers: the push points away from the pusher's axis, its
 // crush a smooth fall to the capsule's edge; a cell pressed again keeps
@@ -48,14 +53,17 @@ fn trample_inside(c: vec2<i32>) -> bool {
 @compute @workgroup_size(8, 8, 1)
 fn press(@builtin(global_invocation_id) id: vec3<u32>) {
   let c = vec2<i32>(id.xy);
-  if (!trample_inside(c)) { return; }
+  if (!trample_inside(c) || trample.count.w > 0.5) { return; }
   let n = trample_n();
   let src = c + vec2<i32>(trample.shift.xy);
   var s = vec4<f32>(0.0, 0.0, TRAMPLE_NONE, TRAMPLE_MAX_AGE);
   if (trample.shift.z < 0.5 && trample_inside(src)) {
     s = state[src.y * n + src.x];
-    s.w = min(s.w + trample.shift.w, TRAMPLE_MAX_AGE);
   }
+  // Only the first catch-up step sees the last drawn frame. Store it
+  // after scrolling but before ageing or pressing any cells.
+  if (trample.count.z > 0.5) { present_trample(c + vec2i(n, 0), s); }
+  s.w = min(s.w + trample.shift.w, TRAMPLE_MAX_AGE);
   let at = trample.corner.xy + (vec2<f32>(c) + 0.5) * trample.corner.z;
   var lowest = TRAMPLE_NONE;
   let count = u32(trample.count.x);
@@ -115,7 +123,9 @@ fn store(@builtin(global_invocation_id) id: vec3<u32>) {
   if (!trample_inside(c)) { return; }
   let i = c.y * trample_n() + c.x;
   let s = scratch[i];
-  state[i] = s;
-  let rel_y = select(s.z - trample.count.y, TRAMPLE_NONE, s.z >= TRAMPLE_NONE * 0.5);
-  textureStore(trample_out, c, vec4<f32>(s.xy, rel_y, s.w));
+  if (trample.count.w < 0.5) { state[i] = s; }
+  present_trample(c, s);
+  if (trample.shift.z > 0.5 || trample.count.w > 0.5) {
+    present_trample(c + vec2i(trample_n(), 0), s);
+  }
 }

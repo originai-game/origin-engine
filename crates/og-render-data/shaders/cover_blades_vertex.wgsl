@@ -90,7 +90,7 @@ struct GrassRef {
   lod: u32,
   local: u32,   // the vertex within the level's strip
   shown: bool,  // drawn at this distance and this level
-  height: f32,  // m
+  height: vec2f,  // current and previous height (m)
   width: f32,   // its root's width (m)
   bend: vec2<f32>,
   previous_bend: vec2<f32>,
@@ -116,7 +116,7 @@ fn grass_ref(vertex_index: u32, instance_index: u32) -> GrassRef {
   // Over the last fade the survivors also shorten, so the field's edge
   // sinks into the ground's colour rather than ending on a line.
   let edge = grass.lod.w * grass.lod_density.w;
-  var tall = b.height * grass.shape.x * grass_emerge(b.rank, keep)
+  let tall = b.height * grass.shape.x * grass_emerge(b.rank, keep)
     * (1.0 - 0.6 * clamp((d - edge) / max(grass.lod.w - edge, 1e-4), 0.0, 1.0));
   r.width = b.width * GRASS_WIDTH_RANGE * grass.shape.y * grass_coverage(keep * strip, grass.limits.x) * strip;
   // The lean at rest: along the blade's face by a share of `lean`, and
@@ -132,15 +132,15 @@ fn grass_ref(vertex_index: u32, instance_index: u32) -> GrassRef {
   let previous = wind_lean(grass_wind_tex, grass.wind[1], b.root.xz).zw * grass.motion.x;
   // Trampled (G3): pressed away from the pusher and down, swaying less,
   // recovering over the field's `recovery`.
-  let tr = vegetation_trample(grass_trample_tex, grass.trample, b.root, tall, grass.motion.z);
-  let crushed = clamp(tr.z, 0.0, 1.0);
+  let tr = vegetation_trample(grass_trample_tex, grass.trample, b.root, tall, grass.motion.z, false);
+  let prev = vegetation_trample(grass_trample_tex, grass.trample, b.root, tall, grass.motion.z, true);
+  let crushed = clamp(vec2f(tr.z, prev.z), vec2f(0.0), vec2f(1.0));
   let free = 1.0 - crushed;
   // Stems in a tuft move together; individual tips still flutter independently.
-  r.bend = clamp((rest + sway_stem(lean, b.clump, grass.motion.y, grass.wind[0].time.x)) * free + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
-  r.previous_bend = clamp((rest + sway_stem(previous, b.clump, grass.motion.y, grass.wind[1].time.x)) * free + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
-  tall *= 1.0 - 0.65 * crushed;
-  r.height = tall;
-  r.shown = tall >= 0.01;
+  r.bend = clamp((rest + sway_stem(lean, b.clump, grass.motion.y, grass.wind[0].time.x)) * free.x + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
+  r.previous_bend = clamp((rest + sway_stem(previous, b.clump, grass.motion.y, grass.wind[1].time.x)) * free.y + prev.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
+  r.height = tall * (1.0 - 0.65 * crushed);
+  r.shown = r.height.x >= 0.01;
   r.blade = b;
   return r;
 }
@@ -176,7 +176,7 @@ struct GrassVertex {
 
 fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let b = r.blade;
-  let height = r.height;
+  let height = select(r.height.x, r.height.y, eye.previous);
   let root_width = r.width;
   let rows = grass.rows[r.lod];
   let plane = r.local / GRASS_PLANE_STRIDE;

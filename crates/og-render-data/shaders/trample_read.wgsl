@@ -54,9 +54,13 @@ fn trample_blend(s00: vec4<f32>, s10: vec4<f32>, s01: vec4<f32>, s11: vec4<f32>,
 
 // How the map presses a blade or a scattered copy of height `tall` rooted
 // at `root` (frame coordinates), read from a texture.
-fn vegetation_trample(tex: texture_2d<f32>, grid: vec4<f32>, root: vec3<f32>, tall: f32, recovery: f32) -> vec3<f32> {
-  let t = trample_tap(grid, root.xz);
+fn vegetation_trample(tex: texture_2d<f32>, grid: vec4<f32>, root: vec3<f32>, tall: f32, recovery: f32, previous: bool) -> vec3<f32> {
+  var t = trample_tap(grid, root.xz);
   if (!t.ok) { return vec3<f32>(0.0); }
+  if (previous) {
+    t.i.x += i32(grid.w);
+    t.j.x += i32(grid.w);
+  }
   return trample_blend(
     textureLoad(tex, t.i, 0),
     textureLoad(tex, vec2<i32>(t.j.x, t.i.y), 0),

@@ -161,7 +161,8 @@ impl Trample {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("grass trample"),
             size: wgpu::Extent3d {
-                width: side,
+                // Current and previous presentation, in the same grid.
+                width: 2 * side,
                 height: side,
                 depth_or_array_layers: 1,
             },
@@ -373,16 +374,24 @@ impl Trample {
         let uniform = gpu.uniform.clone();
         let origin = scene.frame.origin.as_dvec3();
         let eye = scene.frame.camera.position.as_dvec3() + origin;
-        let cell = grid_cell(DVec2::new(eye.x, eye.z));
-        let corner = window::corner(cell, CELL);
-        let rel = window::corner_from(cell, CELL, DVec2::new(origin.x, origin.z));
-        self.grid = [rel.x, rel.y, CELL as f32, N as f32];
-        // One step per tick; a first frame, a jump back or a long gap
-        // starts from nothing pressed at the tick drawn.
         let last = if fresh { None } else { self.last };
         let steps = catch_up(last.map(|l| l.0), scene.frame.tick, 1);
         let (restart, first, count) = (steps.restart, steps.first, steps.count);
+        let cell = match last {
+            Some((_, cell)) if count == 0 => cell,
+            _ => grid_cell(DVec2::new(eye.x, eye.z)),
+        };
+        let corner = window::corner(cell, CELL);
+        let rel = window::corner_from(cell, CELL, DVec2::new(origin.x, origin.z));
+        self.grid = [rel.x, rel.y, CELL as f32, N as f32];
+        // A repeated tick presents the same state in both halves, without
+        // advancing recovery or moving the map under a new camera.
         if count == 0 {
+            let mut present = <TrampleGpu as bytemuck::Zeroable>::zeroed();
+            present.corner[3] = N as f32;
+            present.count = [0.0, origin.y as f32, 0.0, 1.0];
+            crate::traffic::write_buffer(queue, &uniform, 0, bytemuck::bytes_of(&present));
+            self.steps = 1;
             return;
         }
         let previous = last.map_or(cell, |l| l.1);
@@ -414,7 +423,12 @@ impl Trample {
                     f32::from(u8::from(restart && k == 0)),
                     dt,
                 ],
-                count: [pushers.len() as f32, origin.y as f32, 0.0, 0.0],
+                count: [
+                    pushers.len() as f32,
+                    origin.y as f32,
+                    f32::from(u8::from(k == 0 && !restart)),
+                    0.0,
+                ],
                 pushers: rows(&pushers, &from, (k + 1) as f64 / count as f64),
             };
             let at = (SLOT * k) as usize;

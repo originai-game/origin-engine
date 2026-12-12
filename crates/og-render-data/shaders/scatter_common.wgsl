@@ -200,7 +200,7 @@ fn scatter_lean(base: vec3<f32>, scale: f32, wind: WindField, previous: bool) ->
   let lean4 = wind_lean(scatter_wind_tex, wind, base.xz);
   // Trampled (G3): parted away from the pusher, as the grass is.
   let tall = scatter.wind_shape.y * scale;
-  let tr = vegetation_trample(scatter_trample_tex, scatter.trample, base, tall, scatter.wind.w);
+  let tr = vegetation_trample(scatter_trample_tex, scatter.trample, base, tall, scatter.wind.w, previous);
   return select(lean4.xy, lean4.zw, previous) * scatter.wind.z * (1.0 - clamp(tr.z, 0.0, 1.0)) + tr.xy * 1.2;
 }
 
