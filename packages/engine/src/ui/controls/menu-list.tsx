@@ -25,6 +25,8 @@ export interface MenuListProps extends MenuListOptions, HostProps {
   class?: string | undefined;
   /** Additional Tailwind classes applied to every `MenuEntry` inside this list. */
   itemClass?: string | undefined;
+  /** Draw the active row's decoration instead of the default cursor. Focus, selection and activation stay with MenuEntry. */
+  marker?: (id: string) => UiChild;
   /** Child UI elements rendered inside this control. */
   children?: any;
 }
@@ -57,6 +59,7 @@ interface MenuListCtx {
   current: () => string | null;
   take: (id: string) => void;
   itemClass: () => string | undefined;
+  marker: () => MenuListProps["marker"];
 }
 
 const MenuListContext = createContext<MenuListCtx | null>(null);
@@ -74,6 +77,7 @@ export function MenuList(props: MenuListProps): UiChild {
       if (current() !== id) current.set(id);
     },
     itemClass: () => props.itemClass,
+    marker: () => props.marker,
   };
 
   return provide(MenuListContext, ctx, () => (
@@ -122,16 +126,18 @@ export function MenuEntry(props: MenuEntryProps): UiChild {
       class={`group/entry relative flex-row items-center min-h-11 ps-7 pe-2 py-2 font-medium text-shadow-soft ${props.minor ? "text-fg-muted" : "text-fg"} hover:text-fg-strong data-current:text-accent-ink disabled:opacity-35 transition duration-100 ${ctx?.itemClass() ?? ""} ${props.class ?? ""}`}
     >
       <Show when={isLit()}>
-        <View
-          class={`absolute start-0 size-2.5 rotate-45 pointer-events-none glide-menu transition-layout duration-150 ease-out ${
-            props.danger ? "bg-danger" : "bg-accent"
-          }`}
-        />
-        <View
-          class={`absolute start-7 bottom-0 end-0 h-px bg-gradient-to-r rtl:bg-gradient-to-l to-transparent pointer-events-none glide-menu-bar transition-layout duration-150 ease-out ${
-            props.danger ? "from-danger" : "from-accent"
-          }`}
-        />
+        <Show when={!ctx?.marker()} fallback={<View class="absolute inset-0 justify-center pointer-events-none">{ctx?.marker()?.(props.id)}</View>}>
+          <View
+            class={`absolute start-0 size-2.5 rotate-45 pointer-events-none glide-menu transition-layout duration-150 ease-out ${
+              props.danger ? "bg-danger" : "bg-accent"
+            }`}
+          />
+          <View
+            class={`absolute start-7 bottom-0 end-0 h-px bg-gradient-to-r rtl:bg-gradient-to-l to-transparent pointer-events-none glide-menu-bar transition-layout duration-150 ease-out ${
+              props.danger ? "from-danger" : "from-accent"
+            }`}
+          />
+        </Show>
       </Show>
       <View class="relative flex-1 min-w-0 flex-col gap-y-1.5">
         <Text class={`tracking-wide text-trim ${props.size === "md" ? "text-base" : "text-lg"} ${props.danger ? "text-danger-soft" : ""}`}>

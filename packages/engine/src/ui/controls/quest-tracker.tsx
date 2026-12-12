@@ -29,6 +29,8 @@ export interface TrackedQuest {
 export interface QuestTrackerProps {
   /** The quest to show, as `og.story.quests` answers it; nothing draws without one. */
   quest: TrackedQuest | null | undefined;
+  /** Track the next required objective, then optional ones. Completed quests leave the HUD. */
+  currentOnly?: boolean;
   /** A small heading over the title (`t("hud.objectives")`); none without it. */
   heading?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element (where it stands; its width is the theme's `hud-objectives`). */
@@ -41,8 +43,7 @@ export interface QuestTrackerProps {
 
 /**
  * The tracked quest on the HUD: its title and the objectives of its current
- * stage, each ticked off as it is done, on a ground of shade that thins
- * toward the scene so the lines read over sky and grass. It draws what `og.story` already
+ * stage, each ticked off as it is done. It draws what `og.story` already
  * knows, so the game keeps no count of its own:
  *
  * ```tsx
@@ -53,14 +54,16 @@ export interface QuestTrackerProps {
  * Also known as: quest tracker, objective tracker, objective list, objectives, mission list, quest hud, task list, to-do list
  */
 export function QuestTracker(props: QuestTrackerProps) {
-  const shown = () => (props.quest?.objectives ?? []).filter((o) => o.hidden !== true);
+  const shown = () => {
+    const visible = (props.quest?.objectives ?? []).filter((o) => !o.hidden);
+    if (!props.currentOnly) return visible;
+    const active = visible.filter((o) => !o.done && !o.failed);
+    const next = active.find((o) => !o.optional) ?? active[0];
+    return next ? [next] : [];
+  };
   return (
-    <Show when={props.quest}>
-      <View role="group" label={props.heading ?? props.quest?.title} class={`relative w-hud-objectives flex-col gap-y-2 ps-4 py-3 pointer-events-none ${props.class ?? ""}`}>
-        {/* Its ground: the scrim's shade under the lines, thinning to nothing past them toward the scene, and the accent's rule at its edge. */}
-        <View class="absolute inset-0 bg-gradient-to-r rtl:bg-gradient-to-l from-shade/65 to-shade/25" />
-        <View class="absolute inset-y-0 start-full w-16 bg-gradient-to-r rtl:bg-gradient-to-l from-shade/25 to-transparent" />
-        <View class="absolute inset-y-0 start-0 w-0.5 bg-accent" />
+    <Show when={props.quest && (!props.currentOnly || shown().length > 0)}>
+      <View role="group" label={props.heading ?? props.quest?.title} class={`relative w-hud-objectives max-w-full flex-col gap-y-2 pointer-events-none ${props.class ?? ""}`}>
         <Show when={props.heading}>
           <Text class="relative text-xs font-semibold uppercase tracking-[0.2em] text-accent-ink text-start">{props.heading}</Text>
         </Show>

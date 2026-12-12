@@ -19,7 +19,6 @@ import {
   type UiChild,
   type UiEvent,
 } from "@origingame/engine/ui";
-import { inSettingRow } from "./menu-page";
 import "./select.en.strings.ts";
 
 let nextSelectId = 0;
@@ -84,8 +83,6 @@ export interface SelectProps extends SelectOptions {
  * Also known as: dropdown, combo box, picker, language picker, resolution picker
  */
 export function Select(props: SelectProps): UiChild {
-  // In a SettingRow the row is the plate: the stepper is its arrows and its value.
-  const rowed = inSettingRow();
   const world = useWorld();
   const instanceId = untrack(() => props.id ?? `select-${++nextSelectId}`);
   const internalValue = createSignal(
@@ -181,7 +178,7 @@ export function Select(props: SelectProps): UiChild {
           if (e.key === "ArrowRight") step(1, { reason: "list-navigation", source: "input", event: e });
           else if (e.key === "ArrowLeft") step(-1, { reason: "list-navigation", source: "input", event: e });
         }}
-        class={`group/select w-full flex-row items-center gap-2 min-h-10 px-2.5 rounded-control ${rowed ? "border border-transparent" : "bg-layer-2/85 border border-tint/15 surface-rim shadow-plate hover:border-tint/30"} text-fg disabled:opacity-40 aria-invalid:border-danger focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100 ${props.triggerClass ?? ""}`}
+        class={`group/select w-full flex-row items-center gap-2 min-h-10 px-2.5 border-b border-transparent hover:border-accent text-fg disabled:opacity-40 aria-invalid:border-danger focus-visible:outline-2 focus-visible:outline-focus/75 transition duration-100 ${props.triggerClass ?? ""}`}
       >
         <View
           role="button"

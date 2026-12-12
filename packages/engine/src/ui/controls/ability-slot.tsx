@@ -25,6 +25,8 @@ export interface AbilitySlotProps {
   ready?: boolean | undefined;
   /** Draws `name` beside the glyph under the slot. */
   showName?: boolean | undefined;
+  /** Smaller socket and tighter spacing for a short action bar. */
+  compact?: boolean | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
   /** Additional Tailwind classes for the square socket (its size, corners and plate). */
@@ -63,9 +65,9 @@ export function AbilitySlot(props: AbilitySlotProps) {
       data-ready={props.ready !== false && left() <= 0}
       data-cooling={left() > 0}
       data-unaffordable={props.unaffordable === true}
-      class={`flex-col items-center gap-y-1 flex-none pointer-events-none ${props.class ?? ""}`}
+      class={`flex-col items-center flex-none pointer-events-none ${props.compact ? "gap-y-0.5" : "gap-y-1"} ${props.class ?? ""}`}
     >
-      <View class={`relative size-ability overflow-hidden rounded-control bg-layer-2/90 border border-tint/20 shadow-plate ${props.slotClass ?? ""}`}>
+      <View class={`relative ${props.compact ? "size-10" : "size-ability"} overflow-hidden rounded-control bg-layer-2/90 border border-tint/20 shadow-plate ${props.slotClass ?? ""}`}>
         <Image src={props.icon} class={`size-full object-cover transition duration-150 ${dim() ? "opacity-40" : ""}`} hidden />
         <Show when={left() > 0}>
           <View wipe={share()} wipeCcw class="absolute inset-0 bg-shade/75" />

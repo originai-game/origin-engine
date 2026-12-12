@@ -16,11 +16,11 @@ const ICON_SIZE = {
 };
 
 const VARIANT: Record<ButtonVariant, string> = {
-  neutral: "rounded-control bg-layer-2/85 border border-tint/15 text-fg surface-rim shadow-raise hover:bg-layer-3/90 hover:border-tint/25 hover:shadow-raise-hover active:translate-y-px data-pressed:bg-tint/15 data-pressed:border-tint/35 selected:bg-tint/15 selected:border-tint/35",
-  primary: "rounded-control bg-accent border border-tint/60 text-accent-fg font-semibold surface-rim shadow-raise hover:bg-accent-hover hover:shadow-raise-hover active:translate-y-px data-pressed:bg-accent-active selected:bg-accent-hover",
-  danger: "rounded-control bg-danger-fill/90 border border-danger/40 text-danger-fill-fg surface-rim shadow-raise hover:bg-danger-strong hover:shadow-raise-hover active:translate-y-px data-pressed:bg-danger-fill-active",
-  warning: "rounded-control bg-warn-fill/90 border border-warn/40 text-warn-fill-fg font-semibold surface-rim shadow-raise hover:bg-warn-strong hover:shadow-raise-hover active:translate-y-px data-pressed:bg-warn-fill-active",
-  contrast: "rounded-control bg-accent border border-tint/60 text-accent-fg font-semibold surface-rim shadow-raise hover:bg-accent-hover hover:shadow-raise-hover active:translate-y-px",
+  neutral: "text-fg text-shadow-soft border-b border-transparent hover:text-accent-ink hover:border-accent focus-visible:text-accent-ink selected:border-accent data-pressed:text-accent-ink active:translate-y-px",
+  primary: "corner-cut bg-accent text-accent-fg font-semibold hover:bg-accent-hover active:translate-y-px data-pressed:bg-accent-active selected:bg-accent-hover",
+  danger: "corner-cut bg-danger-fill text-danger-fill-fg hover:bg-danger-strong active:translate-y-px data-pressed:bg-danger-fill-active",
+  warning: "corner-cut bg-warn-fill text-warn-fill-fg font-semibold hover:bg-warn-strong active:translate-y-px data-pressed:bg-warn-fill-active",
+  contrast: "border-y border-accent bg-shade/80 text-accent-ink hover:bg-shade active:translate-y-px",
   outline: "rounded-control bg-transparent border border-tint/25 text-fg hover:bg-tint/10 hover:border-tint/40 active:translate-y-px data-pressed:bg-tint/15 data-pressed:border-tint/45 selected:bg-tint/15",
   ghost: "rounded-control bg-transparent text-fg hover:bg-tint/10 active:translate-y-px data-pressed:bg-tint/15 selected:bg-tint/15",
   "ghost-muted": "rounded-control bg-transparent text-fg-muted hover:bg-tint/10 hover:text-fg active:translate-y-px data-pressed:bg-tint/15 data-pressed:text-fg-strong selected:bg-tint/15",

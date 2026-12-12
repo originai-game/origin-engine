@@ -20,6 +20,8 @@ export interface GaugeProps {
   detailLabel?: string | undefined;
   /** Its name for screen readers and probes (`t("hud.speed")`). */
   label?: string | undefined;
+  /** Spoken reading when a custom centre displays something other than the arc's value. */
+  valueText?: string | undefined;
   /** Writes the figure, in place of the rounded value in the locale's digits. */
   format?: ((value: number) => string) | undefined;
   /** Draws the dark disc behind the dial that keeps it readable over a bright scene (default `true`). */
@@ -69,7 +71,7 @@ export function Gauge(props: GaugeProps): UiChild {
     <View
       role="meter"
       label={props.label}
-      valueText={`${figure()}${props.unit ? ` ${props.unit}` : ""}`}
+      valueText={props.valueText ?? `${figure()}${props.unit ? ` ${props.unit}` : ""}`}
       valueMin={0}
       valueMax={max()}
       valueNow={share() * max()}

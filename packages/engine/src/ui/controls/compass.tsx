@@ -129,7 +129,7 @@ export function Compass(props: CompassProps): UiChild {
           <For each={letters()} key={(d) => d.label}>
             {(d) => (
               <View class="absolute top-0.5 -translate-x-1/2 items-center" style={{ left: `${d().at}%` }}>
-                <Text class={d().major ? "text-sm font-bold tracking-wider text-fg-strong text-halo" : "text-xs text-fg-soft text-halo"}>{d().label}</Text>
+                <Text class={d().major ? "text-sm font-bold tracking-wider text-fg-strong" : "text-xs text-fg-soft"}>{d().label}</Text>
               </View>
             )}
           </For>

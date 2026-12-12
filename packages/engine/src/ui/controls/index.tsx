@@ -2,6 +2,7 @@
 export { AbilitySlot, type AbilitySlotProps } from "./ability-slot";
 export { Backlog, type BacklogLine, type BacklogProps } from "./backlog";
 export { BindingList, type BindingEntry, type BindingListProps } from "./binding-list";
+export { BossBar, IconMeter, type BossBarProps, type IconMeterProps } from "./combat";
 export { Button, type ButtonOptions, type ButtonProps, type ButtonVariant } from "./button";
 export { Checkbox, type CheckboxOptions, type CheckboxProps } from "./checkbox";
 export { ChoiceList, type ChoiceListProps, type ChoiceTone, type DialogueChoice } from "./choice-list";
@@ -22,6 +23,7 @@ export { DialogueBox, type DialogueBoxProps } from "./dialogue-box";
 export { TextArea, TextField, type FieldOptions, type TextAreaProps, type TextFieldProps } from "./field";
 export { Gauge, type GaugeProps } from "./gauge";
 export { InputGlyph, type InputGlyphProps } from "./input-glyph";
+export { InventoryGrid, ItemDetail, type InventoryGridProps, type InventoryItem, type ItemDetailProps } from "./inventory";
 export { KeyHints, type KeyHint, type KeyHintsProps } from "./key-hints";
 export { KeybindCapture, type KeybindCaptureProps } from "./keybind-capture";
 export { MenuEntry, MenuList, type MenuEntryProps, type MenuListOptions, type MenuListProps } from "./menu-list";
@@ -89,6 +91,7 @@ export { VirtualList, type VirtualListProps } from "./virtual-list";
 export { WorldAnchor, type WorldAnchorProps } from "./world-anchor";
 
 // Layout & screen navigation
+export { HudRail, type HudRailProps } from "../layout/hud-rail";
 export { SafeFrame, type SafeFrameProps } from "../layout/safe-frame";
 export { Screen, useScreen, type ScreenProps } from "../layout/screen";
 export {

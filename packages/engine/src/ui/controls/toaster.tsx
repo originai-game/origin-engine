@@ -31,7 +31,7 @@ export interface ToasterProps {
   position?: ToasterPosition | undefined;
   /** Accessible label read by screen readers and probes for the toast region. */
   label?: string | undefined;
-  /** Shows a dismiss close button on each toast (default `true`). */
+  /** Show a dismiss action. Defaults to true for persistent notices. */
   dismissible?: boolean | undefined;
   /** Additional Tailwind utility classes applied to the toast stack container. */
   class?: string | undefined;
@@ -98,7 +98,7 @@ export function Toaster(props: ToasterProps): UiChild {
                   data-tone={item().tone ?? "info"}
                   onPointerEnter={() => props.queue.pause(item().id, now())}
                   onPointerLeave={() => props.queue.resume(item().id, now())}
-                  class={`flex-row items-start gap-3 px-3.5 py-2.5 rounded-control backdrop-blur-md backdrop-saturate-150 bg-layer-1/92 border border-tint/15 surface-rim shadow-overlay text-fg pointer-events-auto transition duration-150 ease-out starting:opacity-0 starting:translate-y-2 exit:opacity-0 exit:translate-y-2 ${
+                  class={`flex-row items-start gap-3 px-3.5 py-2 bg-gradient-to-r rtl:bg-gradient-to-l from-shade/75 to-transparent text-shadow-soft text-fg pointer-events-auto transition duration-150 ease-out starting:opacity-0 starting:translate-y-2 exit:opacity-0 exit:translate-y-2 ${
                     TONE_ACCENT[item().tone ?? ""] ?? ""
                   } ${props.itemClass ?? ""}`}
                 >
@@ -125,7 +125,7 @@ export function Toaster(props: ToasterProps): UiChild {
                       {item().action}
                     </Button>
                   </Show>
-                  <Show when={props.dismissible !== false}>
+                  <Show when={props.dismissible ?? ((item().duration ?? 5) <= 0)}>
                     <Button
                       variant="ghost-muted"
                       size="sm"

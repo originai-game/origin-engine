@@ -86,7 +86,10 @@ export function Progress(props: ProgressProps) {
       draining.set(false);
       return;
     }
-    if (target >= prevTarget) {
+    // A record may refresh every tick even when this field didn't change.
+    // Only actual recovery cancels an in-flight damage trail.
+    if (target === prevTarget) return;
+    if (target > prevTarget) {
       prevTarget = target;
       trailPct.set(target);
       draining.set(false);

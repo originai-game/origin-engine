@@ -1,5 +1,4 @@
 import {
-  Show,
   Text,
   View,
   apiEvent,
@@ -42,9 +41,9 @@ export interface SwitchProps extends SwitchOptions, Omit<HostProps, keyof Switch
   description?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
   class?: string | undefined;
-  /** Additional Tailwind classes for the switch pill track. */
+  /** Additional classes for the state marker's outline. */
   trackClass?: string | undefined;
-  /** Additional Tailwind classes for the sliding switch thumb. */
+  /** Additional classes for the marker's lit core. */
   thumbClass?: string | undefined;
   /** Additional Tailwind classes for the switch label text. */
   labelClass?: string | undefined;
@@ -93,7 +92,6 @@ export function Switch(props: SwitchProps): UiChild {
   };
 
   const word = () => (isChecked() ? (props.onLabel ?? t("control.switch.on")) : (props.offLabel ?? t("control.switch.off")));
-  const showWord = () => props.onLabel !== undefined || props.offLabel !== undefined;
   const rowed = inSettingRow();
   const renderChildren = () => {
     // Without children its `label` is its text, except in a SettingRow, which draws the name itself.
@@ -125,26 +123,10 @@ export function Switch(props: SwitchProps): UiChild {
     >
       {renderChildren()}
       <View class="flex-row items-center gap-2 shrink-0">
-        <Show when={rowed || showWord()}>
-          <Text class={rowed ? `text-sm uppercase tracking-wider text-trim ${isChecked() ? "text-accent-ink" : "text-fg-muted"}` : "text-xs font-medium text-fg-subtle text-trim"} hidden>
-            {word()}
-          </Text>
-        </Show>
-        <Show when={!rowed} fallback={<View class={`size-2.5 rotate-45 border ${isChecked() ? "border-accent bg-accent" : "border-fg-muted"}`} />}>
-          <View
-            checked={isChecked()}
-            disabled={disabled()}
-            hidden
-            class={`relative flex-row items-center w-11 h-6 p-0.5 rounded-full bg-shade/60 border border-tint/15 shadow-sunk checked:bg-accent/85 checked:border-tint/60 transition duration-150 shrink-0 ${props.trackClass ?? ""}`}
-          >
-            <View
-              checked={isChecked()}
-              disabled={disabled()}
-              class={`size-5 rounded-full bg-fg checked:bg-accent-fg surface-rim shadow-raise transition-layout duration-150 ease-out checked:order-last ${props.thumbClass ?? ""}`}
-            />
-            <View checked={isChecked()} class="flex-1" />
-          </View>
-        </Show>
+        <Text class={`text-sm uppercase tracking-wider text-trim ${isChecked() ? "text-accent-ink" : "text-fg-muted"}`} hidden>{word()}</Text>
+        <View hidden class={`size-3 rotate-45 items-center justify-center border ${isChecked() ? "border-accent" : "border-fg-muted"} ${props.trackClass ?? ""}`}>
+          <View class={`size-1.5 bg-accent ${isChecked() ? "" : "opacity-0"} ${props.thumbClass ?? ""}`} />
+        </View>
       </View>
     </View>
   );

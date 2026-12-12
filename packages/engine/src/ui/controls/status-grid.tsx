@@ -20,6 +20,8 @@ export interface StatusEffect {
 export interface StatusGridProps {
   /** The effects, in the order they are drawn. */
   effects: readonly StatusEffect[];
+  /** Put seconds beside each effect, keeping the row one icon tall. */
+  compact?: boolean | undefined;
   /** Accessible label read by screen readers and probes (`t("hud.effects")`). */
   label?: string | undefined;
   /** Additional Tailwind utility classes applied to the root element. */
@@ -45,7 +47,7 @@ export function StatusGrid(props: StatusGridProps) {
     <View role="list" label={props.label} class={`flex-row flex-wrap items-start gap-1.5 pointer-events-none ${props.class ?? ""}`}>
       <For each={props.effects} key={(e) => e.id}>
         {(e) => (
-          <View role="listitem" label={e().name} class="flex-col items-center gap-y-0.5 flex-none">
+          <View role="listitem" label={e().name} class={`items-center flex-none ${props.compact ? "flex-row gap-x-1" : "flex-col gap-y-0.5"}`}>
             <View
               class={`relative size-icon-xl overflow-hidden rounded-control bg-layer-2/90 border shadow-plate ${e().harmful === true ? "border-danger/70" : e().harmful === false ? "border-success/70" : "border-tint/20"} ${props.cellClass ?? ""}`}
             >

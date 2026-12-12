@@ -45,7 +45,7 @@ export interface KeyHintsProps {
 export function KeyHints(props: KeyHintsProps) {
   return (
     <View
-      class={`pointer-events-none ${props.direction === "column" ? "flex-col items-start gap-y-1.5" : "flex-row flex-wrap items-center gap-x-5 gap-y-1.5"} ${props.class ?? ""}`}
+      class={`pointer-events-none max-w-full ${props.direction === "column" ? "flex-col items-start gap-y-1.5" : "flex-row flex-wrap items-center gap-x-5 gap-y-1.5"} ${props.class ?? ""}`}
     >
       <For each={props.hints} key={(h) => `${h.action ?? ""}/${h.keyLabel ?? ""}/${h.label}`}>
         {(h) => (

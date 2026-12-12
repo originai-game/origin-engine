@@ -137,7 +137,7 @@ export function Checkbox(props: CheckboxProps): UiChild {
         disabled={disabled()}
         invalid={invalid() || undefined}
         hidden
-        class={`flex items-center justify-center size-5 shrink-0 rounded bg-shade/60 border border-tint/25 shadow-sunk checked:bg-accent checked:border-tint/70 checked:surface-rim indeterminate:bg-accent indeterminate:border-tint/70 indeterminate:surface-rim aria-invalid:border-danger transition duration-100 ${props.boxClass ?? ""}`}
+        class={`flex items-center justify-center size-5 shrink-0 border border-fg-muted checked:bg-accent checked:border-accent indeterminate:bg-accent indeterminate:border-accent aria-invalid:border-danger transition duration-100 ${props.boxClass ?? ""}`}
       >
         <Show when={checkedState() === "mixed"}>
           <View class={`w-2.5 h-0.5 rounded-full bg-accent-fg transition duration-150 starting:scale-50 ${props.checkClass ?? ""}`} />

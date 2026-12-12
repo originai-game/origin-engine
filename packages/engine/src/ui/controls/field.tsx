@@ -46,7 +46,7 @@ export interface FieldOptions {
 }
 
 const INPUT_SURFACE =
-  "rounded-control bg-shade/60 border border-tint/15 shadow-sunk px-3 py-2 text-sm text-fg focus-within:border-tint/55 focus-visible:border-tint/55 aria-invalid:border-danger disabled:opacity-40 transition duration-100";
+  "bg-transparent border-b border-tint/35 px-3 py-2 text-fg focus-within:border-accent focus-visible:border-accent aria-invalid:border-danger disabled:opacity-40 transition duration-100";
 
 /** Props accepted by `TextField`. */
 export interface TextFieldProps extends FieldOptions {
@@ -121,7 +121,7 @@ function FieldShell(props: ShellProps): UiChild {
   const invalid = () => props.invalid === true || hasError();
   const hasDescription = () => (props.description ?? "") !== "";
   const rowed = inSettingRow();
-  const surface = rowed ? "rounded-none bg-transparent border-0 border-b border-tint/25 focus-within:border-accent focus-visible:border-accent aria-invalid:border-danger px-3 py-2 text-fg disabled:opacity-40" : INPUT_SURFACE;
+  const surface = rowed ? INPUT_SURFACE : `${INPUT_SURFACE} text-sm`;
   const showFooter = () => hasError() || (!rowed && (hasDescription() || Boolean(props.maxLength)));
   const showReveal = () => !props.multiline && props.type === "password" && props.revealPassword !== false;
   const hasAffordances = () =>
