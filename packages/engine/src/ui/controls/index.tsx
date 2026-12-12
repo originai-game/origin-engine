@@ -19,6 +19,7 @@ export {
   type ContextMenuSeparatorProps,
 } from "./context-menu";
 export { Currency, ItemRow, type CurrencyProps, type ItemRowProps } from "./item-row";
+export { DamageNumbers, type DamageNumbersProps } from "./damage-numbers";
 export { DialogueBox, type DialogueBoxProps } from "./dialogue-box";
 export { TextArea, TextField, type FieldOptions, type TextAreaProps, type TextFieldProps } from "./field";
 export { Gauge, type GaugeProps } from "./gauge";
