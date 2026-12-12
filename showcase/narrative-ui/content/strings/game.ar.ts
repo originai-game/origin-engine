@@ -60,7 +60,7 @@ export default file.strings({
 
     "study.title": "مكتب أمين الأرشيف",
     "study.rapport": "ثقة سولين",
-    "study.rapport.value": "{value} / {max}",
+    "study.rapport.value": "{value} من {max}",
     "study.journal.open": "السجل",
     "study.journal.close": "إغلاق السجل",
     "study.journal.title": "ملف المفتش",
