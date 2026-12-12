@@ -1,24 +1,12 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
 import { Image, Show, Text, View, mount, t } from "@origingame/engine/ui";
-import { Pressable, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { Pressable, Screen, useScreen } from "@origingame/engine/ui/controls";
+import { screens } from "./screens.ts";
 import { newGame } from "./checkpoint.ts";
 import { CombatHud } from "./hud.tsx";
 import { must } from "./must.ts";
 import "../content/strings/game.en.ts";
 import "../content/strings/game.zh-CN.ts";
-
-/** The screens: the title, play, and the pause menu that holds the world on Escape or the gamepad's Start. */
-export const screens = defineScreenStack<string>({
-  id: "ui",
-  state: "session",
-  initial: "title",
-  screens: {
-    title: { world: "run", maps: ["menu"], mix: null },
-    playing: { world: "run", above: "hold", maps: ["session", "gameplay"], mix: null, lock: true },
-    paused: { maps: ["menu"], mix: { fade: 0.25, volume: [1, 0.6, 0.4], lowpass: [0, 900, 700] } },
-  },
-  pause: { from: "playing", open: "paused" },
-});
 
 export const gameCommands = {
   ...screens.commands,

@@ -43,7 +43,7 @@ function start(world: World): void {
 
 function restart(world: World): void {
   must(og.resetWorld(world, resources));
-  must(og.time.setScale(world, 1));
+  screens.setRunScale(world, 1);
   start(world);
   og.assert.reachable("the cavern starts afresh");
 }

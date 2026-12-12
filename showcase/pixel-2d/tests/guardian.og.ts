@@ -35,6 +35,7 @@ test("the plate wakes the guardian, it slams, the blade breaks it, the door open
       "6:dump_ui:broken.json",
       "6:screenshot:arena.png",
       "6:expect:entity:hero:within:0,0,1280,720",
+      "6:expect:entity:guardian:within:0,0,1280,720",
       "8:expect:state:vaultWidth==16",
       "8.1:teleport:hero:143,5.3",
       "8.2:key_down:KeyD",
@@ -52,8 +53,6 @@ test("the plate wakes the guardian, it slams, the blade breaks it, the door open
   expect(words("awake.json")).toContain("Guardian");
   expect(words("awake.json")).toContain("Watching");
   expect(words("broken.json")).not.toContain("Guardian");
-  // The arena's frame: the runner on screen (an expect step); the golem's og.Skeleton2D is neither in
-  // dump_drawn nor found by `expect:entity:guardian:within`, so its frame holds no fact of it.
   run.frame("arena.png", () => {
     expect(run.png("arena.png").width, "the frame is drawn at the run's size").toBe(1280);
   });

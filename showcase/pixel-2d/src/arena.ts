@@ -12,6 +12,7 @@ import { burst, FxCue } from "./fx.ts";
 import { levelEntity, levelObjects } from "./level.ts";
 import { hurtRunner, Runner } from "./runner.ts";
 import { BIT, GROUND, Kept, LAYER, PLACE, TEAM, must } from "./state.ts";
+import { screens } from "./ui.tsx";
 
 /** The guardian's state: 0 dormant, 1 idle, 2 slamming, 3 broken; its wait, its slams and blows, the slow-motion left, the vault's width. */
 export const Guardian = defineResource("CavernGuardian", {
@@ -80,7 +81,7 @@ export const GuardianLife = defineSystem(
     if (e === null) return;
     const at = must(world.get(e, og.Transform)).position;
     const sk = must(world.get(e, og.Skeleton2D));
-    if (g.slowTicks > 0 && --g.slowTicks === 0) must(og.time.setScale(world, 1));
+    if (g.slowTicks > 0 && --g.slowTicks === 0) screens.setRunScale(world, 1);
     if (g.vaultWidth === VAULT.closed && sk.finished && g.state === STATE.broken) {
       // The vault grows to its depth once the golem has fallen apart.
       must(og.tilemap.resize(world, { map: must(world.get(world.find("vault")!, og.Tilemap)).map, width: VAULT.open, height: VAULT.height }));
@@ -136,7 +137,7 @@ export const GuardianLife = defineSystem(
       must(world.set(world.find("guardian/core")!, og.Light2D, { intensity: 0 }));
       burst(world, "victory", at.x, at.y + 2);
       // A moment in slow motion as it breaks.
-      must(og.time.setScale(world, 0.3));
+      screens.setRunScale(world, 0.3);
       g.slowTicks = 45;
       // The door at the foot of the wall opens.
       must(og.tilemap.fill(world, { entity: levelEntity(world), layer: "stone", x: DOOR.x, y: DOOR.row, width: DOOR.width, tiles: new Array(DOOR.width * DOOR.rows).fill(0) }));

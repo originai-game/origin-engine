@@ -21,7 +21,8 @@ import { RevenantBrain, revenantFacts, startRevenant } from "./revenant.ts";
 import { StrideMarkers, Strides, startStrides, strideFacts } from "./strides.ts";
 import { squireFacts, startSquire } from "./squire.ts";
 import { Sighted, Sightlines, sightFacts, startSight } from "./sight.ts";
-import { NewGameStarter, gameCommands, mountUi, screens, startUi, uiHelp } from "./ui.tsx";
+import { screens } from "./screens.ts";
+import { NewGameStarter, gameCommands, mountUi, startUi, uiHelp } from "./ui.tsx";
 import { Victory, VictoryLap, startVictory, victoryFacts } from "./victory.ts";
 
 export default og.game({

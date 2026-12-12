@@ -7,6 +7,7 @@
 // `go` punches it.
 import { Path, defineResource, defineSystem, f64, og, u32, type Entity, type World } from "@origingame/engine";
 import { Course, along } from "./course.ts";
+import { Hazards } from "./hazards.ts";
 import { screens } from "./ui.tsx";
 import { must, named } from "./must.ts";
 import { RaceFinished, RaceGo, RaceRequest, RaceStaged } from "./race.ts";
@@ -16,6 +17,7 @@ const CHASE_SMOOTH = 0.2584;
 /** Seconds of slow motion as the player crosses the line (simulation time, which runs on unscaled), and its scale. */
 const SLOW_SECONDS = 1.5;
 const SLOW_SCALE = 0.3;
+const CRASH_SCALE = 0.25;
 /** Seconds the grid shot takes to close in from 40 to 26 degrees: the countdown's length (content/timelines/countdown.ts). */
 const COUNTDOWN_SECONDS = 4.4;
 
@@ -69,12 +71,13 @@ export const ShotDirector = defineSystem(
   "ShotDirector",
   {
     reads: [RaceRequest, RaceStaged, RaceGo, RaceFinished, og.CollisionStarted],
-    writes: [Shots, og.CameraBrain, og.Camera],
+    writes: [Shots, Hazards, og.CameraBrain, og.Camera],
     access: { write: [og.VirtualCamera, og.FollowCamera, og.CameraRail, og.Transform, og.Parent], resources: [Course] },
-    after: ["Laps"],
+    after: ["Hazard"],
   },
   (_q, time, world) => {
     const shots = must(world.resource(Shots));
+    const hazards = must(world.resource(Hazards));
     const screen = screens.top(world);
     const title = named(world, "cam/title");
     const onTitle = screen === "title" || screen === "settings" || screen === "cars";
@@ -84,10 +87,8 @@ export const ShotDirector = defineSystem(
     }
     for (const _ of world.events(RaceStaged)) {
       // A rematch can leave results before the finish shot hands off to the rail.
-      if (shots.slowSince > 0) {
-        shots.slowSince = 0;
-        must(og.time.setScale(world, 1));
-      }
+      shots.slowSince = 0;
+      hazards.slowSince = 0;
       gridShots(world);
       must(og.tween.fromTo(world, { entity: named(world, "cam/start"), component: og.VirtualCamera, field: "fov", from: 40, to: 26, duration: COUNTDOWN_SECONDS, ease: "power1.inOut" }));
     }
@@ -101,19 +102,19 @@ export const ShotDirector = defineSystem(
       brain.solo = named(world, "cam/finish");
       // The zoom runs on real ticks: the slow motion does not slow it.
       must(og.tween.fromTo(world, { entity: brain.solo, component: og.VirtualCamera, field: "fov", from: 35, to: 18, duration: SLOW_SECONDS, ease: "power2.out", unscaled: true }));
-      must(og.time.setScale(world, SLOW_SCALE));
       shots.slowSince = time.elapsed;
       og.assert.reachable("the finish is shown slowed by the line");
     }
     if (shots.slowSince > 0 && time.elapsed - shots.slowSince >= SLOW_SECONDS) {
       shots.slowSince = 0;
-      must(og.time.setScale(world, 1));
       // The results: the rail round the course follows the car; the brain lets go of og.Camera.
       must(world.resource(og.CameraBrain)).solo = 0 as Entity;
       must(world.set(named(world, "cam/chase"), og.VirtualCamera, { enabled: false }));
       must(world.insert(named(world, "car"), og.CameraRail, { path: shots.rail, smoothTime: 0.6 }));
       og.assert.reachable("the results ride the rail");
     }
+    // A crash ending under the finish shot must not return the race to full speed.
+    screens.setRunScale(world, shots.slowSince > 0 ? SLOW_SCALE : hazards.slowSince > 0 ? CRASH_SCALE : 1);
     const car = named(world, "car");
     for (const hit of world.events(og.CollisionStarted)) {
       if ((hit.a !== car && hit.b !== car) || hit.impulse < 4000) continue;
@@ -128,5 +129,5 @@ export function cameraFacts(world: World) {
   const shots = must(world.resource(Shots));
   const brain = world.resource(og.CameraBrain);
   const live = brain.ok ? brain.value.live : 0;
-  return { shot: live !== 0 ? (world.nameOf(live) ?? "") : "", knocks: shots.knocks, slow: shots.slowSince > 0 ? 1 : 0 };
+  return { shot: live !== 0 ? (world.nameOf(live) ?? "") : "", knocks: shots.knocks, slow: shots.slowSince > 0 ? 1 : 0, timeScale: must(world.resource(og.Time)).scale };
 }

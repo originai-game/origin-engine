@@ -10,6 +10,7 @@ import { VIEW } from "./hero.ts";
 import { must } from "./must.ts";
 import { Act, Revenant } from "./revenant.ts";
 import { Sighted } from "./sight.ts";
+import { screens } from "./screens.ts";
 
 export const Shots = defineResource("Shots", { cuts: u32(0), finisherTicks: u32(0), locked: u32(0) });
 
@@ -110,14 +111,14 @@ export const Cinematography = defineSystem(
       brain.solo = world.find("cam/finisher")!;
       brain.soloBlend = 0.25;
       shots.finisherTicks = FINISHER_TICKS;
-      must(og.time.setScale(world, 0.35));
+      screens.setRunScale(world, 0.35);
       og.rig.setEnabled(world, k, VIEW, false);
     }
     if (shots.finisherTicks > 0 && time.dt > 0) {
       shots.finisherTicks -= 1;
       if (shots.finisherTicks === 0) {
         brain.solo = 0 as typeof brain.solo;
-        must(og.time.setScale(world, 1));
+        screens.setRunScale(world, 1);
         og.rig.setEnabled(world, k, VIEW, true);
       }
     }

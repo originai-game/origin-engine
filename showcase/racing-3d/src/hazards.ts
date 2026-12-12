@@ -18,9 +18,8 @@ const FORD_AT = 176;
 const GATE_AT = 150;
 /** The terrain layer of the road (content/terrain/hills.ts). */
 const GRAVEL = 2;
-/** Seconds the barrier's break plays slowed (simulation time), and the scale. */
+/** Duration of the crash shot in unscaled seconds. */
 const CRASH_SECONDS = 0.8;
-const CRASH_SCALE = 0.25;
 
 /** What the hazards have seen: the barrier broken, cones knocked, the gate's swing, ticks in the ford, splashes, ticks off the road, whether the car is on it now. */
 export const Hazards = defineResource("Hazards", {
@@ -123,12 +122,10 @@ export const Hazard = defineSystem(
       if (f.entity !== barrier || h.broken !== 0) continue;
       h.broken = 1;
       h.slowSince = time.elapsed;
-      must(og.time.setScale(world, CRASH_SCALE));
       og.assert.reachable("a car breaks the barrier", { chunks: f.chunks });
     }
     if (h.slowSince > 0 && time.elapsed - h.slowSince >= CRASH_SECONDS) {
       h.slowSince = 0;
-      must(og.time.setScale(world, 1));
     }
     for (const hit of world.events(og.CollisionStarted)) {
       for (const [e, other] of [[hit.a, hit.b], [hit.b, hit.a]] as const) {

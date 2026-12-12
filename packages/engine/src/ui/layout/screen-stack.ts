@@ -101,6 +101,8 @@ export interface ScreenStack<Name extends string> {
   replace(world: World, screen: Name, params?: Record<string, unknown>): void;
   /** Closes the top screen; at the bottom of the stack, goes to `home`. */
   back(world: World, home: Name): void;
+  /** Speed for screens that run the world (0 to 10, initially 1). A hold stays paused even if slow motion ends under it. */
+  setRunScale(world: World, scale: number): void;
   /** Gives a music slot its sound (og.load.sound); 0 empties it. */
   setMusic(world: World, slot: string, sound: Sound | 0): void;
   /** Holds the stack's sounds to its top: `router` does it every tick (a restored world gets them back). */
@@ -146,6 +148,7 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
   const Request = defineEvent(`${pascal}ScreenRequest`, { move: str(8), screen: str(32) });
   type StackStores = {
     scope: UiScope;
+    runScale: UiWritable<number>;
     stack: UiWritable<string[]>;
     params: UiWritable<Record<string, unknown>>;
     paramsStack: UiWritable<Record<string, unknown>[]>;
@@ -158,6 +161,7 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
     const scope = og.ui.scope(world, desc.id);
     const created: StackStores = {
       scope,
+      runScale: scope.writable("runScale", 1),
       stack: scope.writable("stack", [desc.initial as string]),
       params: scope.writable("params", {} as Record<string, unknown>),
       paramsStack: scope.writable("paramsStack", [{}] as Record<string, unknown>[]),
@@ -226,7 +230,7 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
     must(s.paramsStack.set(aligned));
     must(s.params.set(aligned.at(-1) ?? {}));
     must(world.setState(desc.state, top));
-    must(og.time.setScale(world, runs(stack) ? 1 : 0));
+    must(og.time.setScale(world, runs(stack) ? s.scope.get(s.runScale) : 0));
     const maps = held(stack, "maps");
     if (maps !== undefined) og.input.setActionMaps(world, maps);
     if (rule(top).lock !== true) {
@@ -313,6 +317,13 @@ export function defineScreenStack<Name extends string>(desc: ScreenStackDesc<Nam
     push,
     replace,
     back,
+    setRunScale: (world, scale) => {
+      if (!(scale >= 0 && scale <= 10)) throw new RangeError("setRunScale expects a speed from 0 to 10");
+      const s = stores(world);
+      if (s.scope.get(s.runScale) === scale) return;
+      must(s.runScale.set(scale));
+      if (runs(s.scope.get(s.stack))) must(og.time.setScale(world, scale));
+    },
     setMusic: (world, slot, sound) => {
       const s = stores(world);
       must(s.music.update((slots) => ({ ...slots, [slot]: sound as unknown as number })));
