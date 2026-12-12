@@ -191,19 +191,20 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   // The blade's flat side faces its facing (plane 1 rotated 90 degrees for
   // crossed placements); an uncrossed blade seen edge-on turns part of the
   // way towards the eye so it does not thin out to a line.
-  var to_eye = select(eye.position.xz - b.root.xz, eye.toward.xz, eye.orthographic);
+  let view = select(eye.position - b.root, eye.toward, eye.orthographic);
+  var to_eye = view.xz;
   to_eye = select(vec2<f32>(0.0, 1.0), normalize(to_eye), dot(to_eye, to_eye) > 1e-8);
   let yaw = b.facing * 2.0 * PI;
   let face0 = vec2<f32>(sin(yaw), cos(yaw));
   var face = select(face0, vec2<f32>(-face0.y, face0.x), plane == 1u);
   let facing_eye = dot(face, to_eye);
   let edge_on = 1.0 - abs(facing_eye);
-  // Cross grazing continuously: flipping the turn at zero used to snap
-  // both edges and the flutter axis across the blade as the camera moved.
+  // Turn only the ribbon edges toward the camera. The physical centreline
+  // flutters about the original axis, shared by both crossed planes.
   let turn = smoothstep(-0.12, 0.12, facing_eye) * 2.0 - 1.0;
   face = normalize(mix(face, to_eye * turn, edge_on * grass.limits.z));
   let across = vec3<f32>(face.y, 0.0, -face.x);
-  let flutter_dir = select(across, vec3<f32>(face0.y, 0.0, -face0.x), plane == 1u);
+  let flutter_dir = vec3<f32>(face0.y, 0.0, -face0.x);
 
   // Tall blades droop the most, each its own amount. Lying snow bows
   // them further, each its own way, tall and short alike (blades.rs
@@ -212,10 +213,10 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let droop = mix(own_droop, max(own_droop, 0.55 + 0.45 * grass_random(b, 0x5a1u)), grass.limits.w);
   let bend = select(r.bend, r.previous_bend, eye.previous);
   let curve = grass_curve(height, bend, droop);
-  var point = grass_curve_point(curve, t);
-  let tangent = normalize(grass_curve_tangent(curve, t) + vec3<f32>(0.0, 1e-5, 0.0));
   let wind = grass.wind[u32(eye.previous)];
-  point += flutter_dir * (0.17 * t * t * height * sway_leaf(wind.dir.z * grass.motion.x, grass.shape.w, b.seed * 37.0, wind.time.x));
+  let flutter = flutter_dir * (0.17 * height * sway_leaf(wind.dir.z * grass.motion.x, grass.shape.w, b.seed * 37.0, wind.time.x));
+  let point = grass_curve_point(curve, t) + t * t * flutter;
+  let tangent = grass_curve_tangent(curve, t) + 2.0 * t * flutter;
 
   // A blade narrower on screen than the narrowest width widens, keeping
   // its taper: thinner ones shimmer. Textured cards and untextured LOD 2
@@ -226,7 +227,7 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let width = root_width * widen * taper;
   // Rounded normals: each edge's normal tilts out by about 30 degrees, so
   // the flat strip shades as a curved leaf (fading with taper at pointed tips).
-  let normal = normalize(cross(across, tangent));
+  let normal = safe_normalize(cross(across, tangent), vec3f(face.x, 0.0, face.y));
   var out: GrassVertex;
   out.t = t;
   out.uv = vec3<f32>(side + 0.5, 1.0 - t, f32(b.variant));
@@ -235,7 +236,10 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   // Both edges need a sample. A one-pixel blade already averages its
   // rounded cross-section, and a pointed tip loses detail before its root.
   let blade_width = b.width * GRASS_WIDTH_RANGE * grass.shape.y;
-  let projected = blade_width * taper * abs(dot(face, to_eye));
+  // Width perpendicular to the projected stem, not the upright root.
+  // A bent leaf can be grazing even when its root faces the eye.
+  let lateral = safe_normalize(cross(tangent, view), vec3f(0.0));
+  let projected = blade_width * taper * abs(dot(across, lateral));
   out.resolved = smoothstep(0.0, 2.0, projected / max(per_pixel, 1e-6));
   out.normal = normalize(normal + across * side * 2.0 * 0.577 * taper * out.resolved);
   out.world = b.root + point + across * side * width;
