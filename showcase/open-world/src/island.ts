@@ -48,7 +48,8 @@ export function startIsland(world: World, map: HeightmapResult): void {
   const data = info.value.data;
   const entity = world.spawn({ name: "island" });
   if (!entity.ok) throw new Error(entity.reason);
-  world.insert(entity.value, og.Terrain, { data });
+  // Grass cures and ferns gather within each glade, not across a whole hillside.
+  world.insert(entity.value, og.Terrain, { data, moisturePatchSize: 14, moisturePatches: 0.34 });
   world.insert(entity.value, og.Collider, { shape: "heightfield", mesh: info.value.geometry, layers: 1 });
 
   // The neighbouring island to the north: Stromboli at one sixteenth, real elevation data

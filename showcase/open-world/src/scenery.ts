@@ -27,19 +27,21 @@ export function startScenery(world: World, map: HeightmapResult): void {
   if (island === null) return;
   const grass = world.spawn({ name: "island/grass" });
   if (grass.ok) {
-    world.insert(grass.value, og.GroundCover, { data: island.data, layers: 1, minScale: 0.7, maxScale: 1.25 });
-    // A tussock meadow: broad blades in loose tufts, a third of it curing, darker than the engine's lawn.
+    world.insert(grass.value, og.GroundCover, { data: island.data, layers: 1, colorVariation: 0.48 });
+    // Loose tussocks with cool roots and patches of pale straw.
     world.insert(grass.value, og.CoverBlades, {
-      height: 0.46,
+      height: 0.54,
       width: 0.024,
-      heightVariation: 0.7,
+      heightVariation: 0.84,
       curve: 0.6,
-      clumpSize: 0.9,
-      tufts: 0.13,
-      dryness: 0.32,
+      clumpSize: 1.25,
+      tufts: 0.06,
+      dryness: 0.4,
       sway: 0.6,
-      baseColor: { r: 0.02, g: 0.06, b: 0.015 },
-      tipColor: { r: 0.19, g: 0.33, b: 0.085 },
+      baseColor: { r: 0.018, g: 0.055, b: 0.027 },
+      tipColor: { r: 0.14, g: 0.29, b: 0.125 },
+      dryColor: { r: 0.43, g: 0.34, b: 0.19 },
+      roughness: 0.78,
     });
   }
   // Daisies grown by og.procgen.plant, in patches through the grass.
@@ -95,7 +97,7 @@ function plantGrove(world: World): void {
   for (const k of kinds) {
     const of = world.spawn({ name: `island/grove/${k.name}`, parent: grove.value });
     if (!of.ok || !k.model.ok) continue;
-    world.insert(of.value, og.GroundCover, { instances: set.value, kind: k.kind });
+    world.insert(of.value, og.GroundCover, { instances: set.value, kind: k.kind, hueVariation: k.kind === BOULDER ? 0 : 0.18, seasonal: k.kind === OAK });
     world.insert(of.value, og.CoverModel, { model: k.model.value, sway: k.sway });
     world.insert(of.value, og.Collider, { ...k.collider, instances: set.value, instanceKind: k.kind, layers: 1 });
   }

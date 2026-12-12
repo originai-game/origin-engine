@@ -56,7 +56,8 @@ export function startWeather(world: World): void {
   const wind = world.resource(og.Wind);
   if (wind.ok) Object.assign(wind.value, { direction: { x: 0.8, y: 0, z: -0.6 }, speed: 4.5, gust: 0.55, gustSize: 22 });
   const fog = world.resource(og.Fog);
-  if (fog.ok) Object.assign(fog.value, { height: 2.5, falloff: 0.35, heightDensity: FAIR_MIST });
+  // The peak across the strait is only 390 m away at island scale, above the sea mist.
+  if (fog.ok) Object.assign(fog.value, { density: 0.00125, start: 8, height: 2.5, falloff: 0.35, heightDensity: FAIR_MIST });
 
   // Tall sea-cumulus: the engine's cumulus form, lifted and built higher.
   const heaps = world.spawn({ name: "sky/heaps" });
