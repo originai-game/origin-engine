@@ -48,7 +48,7 @@ export interface ReadoutProps {
 export function Readout(props: ReadoutProps): UiChild {
   const align = () => (props.align === "end" ? "items-end" : props.align === "center" ? "items-center" : "items-start");
   return (
-    <View role="status" class={`flex-none flex-col gap-y-1.5 pointer-events-none ${align()} ${props.class ?? ""}`}>
+    <View role="status" class={`flex-none flex-col gap-y-2 pointer-events-none ${align()} ${props.class ?? ""}`}>
       <Show when={props.label}>
         <Text class="text-xs font-semibold tracking-[0.2em] uppercase text-trim text-fg-muted text-shadow-sm">{props.label}</Text>
       </Show>
