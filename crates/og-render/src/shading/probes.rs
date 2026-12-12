@@ -25,7 +25,7 @@
 //! only a realtime probe keeps them between its captures.
 //!
 //! A baked probe uses its map ([`ReflectionProbe::baked`]) or caches a
-//! first-frame capture until the live sky changes by two stops. A realtime probe
+//! capture of the settled room until the live sky changes by two stops. A realtime probe
 //! draws it again every [`ReflectionProbe::interval`] ticks. A probe keeps
 //! its layer while it stays among the frame's probes, and draws its
 //! capture again when it takes another.
@@ -89,6 +89,8 @@ pub struct ReflectionProbe {
     /// A baked capture to sample instead of drawing one (an environment map
     /// asset of the probe's face size: `og bake probes`).
     pub baked: Option<EnvironmentMapHandle>,
+    /// Keep existing reflections but don't cache an incomplete room during streaming.
+    pub defer_capture: bool,
 }
 
 impl ReflectionProbe {
@@ -109,6 +111,7 @@ impl ReflectionProbe {
             intensity: 1.0,
             fade: 0.0,
             baked: None,
+            defer_capture: false,
         }
     }
 
@@ -487,6 +490,10 @@ impl Probes {
             self.maps[layer as usize - 1] = None;
             let slot = match self.slots.iter().position(|s| s.id == p.id) {
                 Some(s) => s,
+                None if p.mode == ProbeMode::Baked && p.defer_capture => {
+                    frame.active.push((*p, None));
+                    continue;
+                }
                 None => {
                     self.slots.push(ProbeSlot::new(
                         device,
@@ -515,7 +522,7 @@ impl Probes {
                         tick.saturating_sub(at) >= p.interval as u64 || tick < at
                     }
                 };
-            if due {
+            if due && !(p.mode == ProbeMode::Baked && p.defer_capture) {
                 refreshing |= stale;
                 s.layer = Some(layer);
                 frame.due.push((slot, i));

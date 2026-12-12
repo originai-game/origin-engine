@@ -14,7 +14,7 @@
 //! scatter and lights in its box, by value) (`probes/<16 hex digits>`, an
 //! `og.EnvironmentMap` output of the manifest). A baked probe whose key is
 //! in the bundle samples that map; one whose key is not (never baked,
-//! moved, or its room changed since) captures on its first frame and
+//! moved, or its room changed since) captures once the room has faded in and
 //! refreshes after two stops of live sky change. A realtime probe captures
 //! every `intervalTicks` ticks.
 
@@ -176,11 +176,15 @@ pub(crate) fn load_bakes(eng: &Engine, rs: &mut RenderState) {
 pub(crate) fn apply_bakes(rs: &mut RenderState) -> Vec<(usize, String)> {
     rs.probe_bakes.rooms.clear();
     let mut wanted = Vec::new();
+    // A model can still be hidden or dithered even on a recorded frame.
+    // Caching that view would leave the sky reflected through solid walls.
+    let revealing = rs.decoded.preparing() || rs.reveal.active(rs.reveal.now());
     for i in 0..rs.scene.lighting.reflection_probes.len() {
         let p = rs.scene.lighting.reflection_probes[i];
         if p.mode != ProbeMode::Baked {
             continue;
         }
+        rs.scene.lighting.reflection_probes[i].defer_capture = revealing;
         let room = rs.probe_bakes.content.room(&rs.scene, &p);
         // Keyed by its place in the world, wherever the frame is drawn from.
         let mut at = p;
