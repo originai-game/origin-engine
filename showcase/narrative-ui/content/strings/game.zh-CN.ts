@@ -8,6 +8,8 @@ export default file.strings({
     "shell.back": "返回",
     "shell.cancel": "取消",
     "shell.general": "通用",
+    "shell.audio": "音频",
+    "shell.controls": "按键",
     "shell.newGame": "开始调查",
     "shell.pause": "暂停",
     "shell.paused": "已暂停",

@@ -2,7 +2,7 @@ import { defineResource, defineSystem, og, str, u32, type World } from "@origing
 import { StudyRequest } from "./state.ts";
 
 /** The actions the player may rebind from the settings screen. */
-const REBINDABLE: readonly string[] = ["skip", "journal", "replay"];
+export const REBINDABLE: readonly string[] = ["skip", "journal", "replay"];
 
 /** What the controls saw: rebinds applied or refused, screen-reader requests, the device in use. */
 export const ControlsLog = defineResource("ControlsLog", {

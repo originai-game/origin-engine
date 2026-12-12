@@ -8,6 +8,8 @@ export default file.strings({
     "shell.back": "Back",
     "shell.cancel": "Cancel",
     "shell.general": "General",
+    "shell.audio": "Audio",
+    "shell.controls": "Controls",
     "shell.newGame": "New Investigation",
     "shell.pause": "Pause",
     "shell.paused": "Paused",

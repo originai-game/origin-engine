@@ -1,10 +1,10 @@
 import { og, defineSystem, type World } from "@origingame/engine";
 import { Image, Show, Text, View, mount, t, useStore } from "@origingame/engine/ui";
-import { Button, Dialog, MenuEntry, MenuList, Panel, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { Button, Confirm, MenuEntry, MenuList, Panel, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { Cutscene, setCutscenePaused } from "./cutscene.ts";
 import { NarrativeHud } from "./hud.tsx";
 import { savedCaseStore } from "./save.ts";
-import { SettingsDialog } from "./settings.tsx";
+import { SettingsPage } from "./settings.tsx";
 import { Investigation, StudyRequest } from "./state.ts";
 import { setFlowPaused } from "./story.ts";
 
@@ -169,19 +169,18 @@ export function mountUi(world: World): void {
               </MenuList>
             </Panel>
           </Screen>
-          <Dialog
-            id="quit-dialog"
+          <Confirm
+            id="quit-confirm"
             open={quitOpen()}
-            onClose={() => ui.quitOpen.set(false)}
-            title={t("shell.quitToMenu")}
-            description={t("shell.quitToMenu.about")}
-            role="alertdialog"
-            size="sm"
+            question={t("shell.quitToMenu")}
+            detail={t("shell.quitToMenu.about")}
             confirmLabel={t("shell.quitToMenu.confirm")}
-            confirmVariant="danger"
+            cancelLabel={t("shell.cancel")}
+            danger
             onConfirm={toTitle}
+            onCancel={() => ui.quitOpen.set(false)}
           />
-          <SettingsDialog ui={ui} />
+          <SettingsPage ui={ui} />
         </View>
       );
     },

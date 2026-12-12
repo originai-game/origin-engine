@@ -8,6 +8,8 @@ export default file.strings({
     "shell.back": "رجوع",
     "shell.cancel": "إلغاء",
     "shell.general": "عام",
+    "shell.audio": "الصوت",
+    "shell.controls": "التحكم",
     "shell.newGame": "تحقيق جديد",
     "shell.pause": "إيقاف مؤقت",
     "shell.paused": "متوقف مؤقتًا",

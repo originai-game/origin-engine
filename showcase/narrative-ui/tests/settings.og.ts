@@ -16,33 +16,39 @@ describe("settings and controls", () => {
       commands: [
         "0.10:ui:activate:#title-settings",
         "0.20:expect:state:settingsOpen==1",
+        // The general section: language, pace, text, motion and the inspector's name.
         "0.25:ui:select:#language:en",
-        "0.35:ui:set:#volume-music:0.8",
-        "0.40:ui:set:#scene-pace:1.5",
-        "0.45:ui:set:#text-scale:1.1",
-        "0.50:ui:act:#reduced-motion:setChecked:true",
-        "0.55:ui:set:#inspector-name:Hart",
-        // The skip key: back to S, then K; J is the folio's and is refused.
-        "0.60:ui:activate:#reset-keys",
-        "0.65:expect:state:skipKey==KeyS",
-        "0.70:ui:activate:button/Skip key",
-        ...press(0.75, "KeyK"),
-        "0.85:expect:state:rebinds==1",
-        "0.85:expect:state:skipKey==KeyK",
-        "0.90:ui:activate:button/Skip key",
-        ...press(0.95, "KeyJ"),
-        "1.05:expect:state:rebindsRefused==1",
-        "1.05:expect:state:skipKey==KeyK",
-        "1.10:ui:select:#language:ar",
-        "1.30:expect:state:musicVolume==0.8",
-        "1.30:expect:state:pace==1.5",
-        "1.30:expect:state:textScale==1.1",
-        "1.30:expect:state:reducedMotion==1",
-        "1.30:expect:state:locale==ar",
-        "1.30:expect:state:a11y>=5",
-        "1.30:dump_ui:settings.json",
-        "1.35:screenshot:settings.png",
-        "1.40:quit",
+        "0.30:ui:set:#scene-pace:1.5",
+        "0.35:ui:set:#text-scale:1.1",
+        "0.40:ui:act:#reduced-motion:setChecked:true",
+        "0.45:ui:set:#inspector-name:Hart",
+        // The audio section.
+        "0.50:ui:act:#settings-page:section:audio",
+        "0.60:ui:set:#volume-music:0.8",
+        // The controls section. The skip key: back to S, then K; J is the folio's and is refused.
+        "0.65:ui:act:#settings-page:section:controls",
+        "0.75:ui:activate:#reset-keys",
+        "0.80:expect:state:skipKey==KeyS",
+        "0.85:ui:activate:button/Skip key",
+        ...press(0.90, "KeyK"),
+        "1.00:expect:state:rebinds==1",
+        "1.00:expect:state:skipKey==KeyK",
+        "1.05:ui:activate:button/Skip key",
+        ...press(1.10, "KeyJ"),
+        "1.20:expect:state:rebindsRefused==1",
+        "1.20:expect:state:skipKey==KeyK",
+        "1.20:dump_ui:controls.json",
+        "1.25:ui:act:#settings-page:section:general",
+        "1.35:ui:select:#language:ar",
+        "1.55:expect:state:musicVolume==0.8",
+        "1.55:expect:state:pace==1.5",
+        "1.55:expect:state:textScale==1.1",
+        "1.55:expect:state:reducedMotion==1",
+        "1.55:expect:state:locale==ar",
+        "1.55:expect:state:a11y>=5",
+        "1.55:dump_ui:settings.json",
+        "1.60:screenshot:settings.png",
+        "1.65:quit",
       ].join(";"),
       then: [
         {
@@ -66,7 +72,9 @@ describe("settings and controls", () => {
     expect(settings, "the inspector's new name").toContain("Hart");
     const relaunched = run.then[0]!;
     expect(relaunched.json<UiDump>("relaunched.json").elements.some((e) => (e.text ?? "").includes("Hart")), "Solen greets the renamed inspector").toBe(true);
-    // The dialog's title is on screen.
+    // The refused key is told to the player: the row names the action that holds it.
+    expect(texts(run.json<UiDump>("controls.json")), "the clash notice").toContain("Already used by Journal");
+    // The page's title is on screen.
     const heading = elementWithText(run.json<UiDump>("settings.json"), "الإعدادات");
     expect(heading && heading.x >= 0 && heading.x + heading.width <= 1280 && heading.y >= 0 && heading.y + heading.height <= 720, "the settings title on screen").toBe(true);
     run.frame("settings.png", () => {
