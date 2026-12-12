@@ -85,6 +85,9 @@ describe("the inspector's folio", () => {
       budget: budget("main", "overlay", "gi-probes", "prepass"),
       commands: [
         ...OPEN,
+        "0.20:gamepad:-",
+        "0.30:dump_ui:replies.json",
+        "0.35:gamepad:off",
         ...press(0.4, "Digit1"),
         ...press(0.9, "Digit1"),
         "1.40:expect:state:clueCount==2",
@@ -128,8 +131,11 @@ describe("the inspector's folio", () => {
     // With the pad in use, the key-only choices still show their key caps.
     const pad = run.json<UiDump>("pad.json");
     expect(besides(pad, "Reopen the inquiry from the study threshold."), "the reply's key cap").toContain("1");
-    expect(besides(pad, "Choice 1"), "the first choice hint's key cap").toContain("1");
-    expect(besides(pad, "Choice 2"), "the second choice hint's key cap").toContain("2");
+    const replies = run.json<UiDump>("replies.json");
+    expect(besides(replies, "Examine the torn ledger on the oak desk.")).toContain("1");
+    expect(besides(replies, "Question Archivist Solen about the cracked vault seal.")).toContain("2");
+    expect(texts(pad)).not.toContain("Choice 1");
+    expect(texts(pad)).not.toContain("Choice 2");
     expect(besides(pad, "Language"), "the language hint's key cap").toContain("L");
     expect(drawn(run.json<DrawnDump>("drawn.json")).length, "the study drawn").toBeGreaterThanOrEqual(STUDY_SEEN);
     run.frame("picked.png", () => {

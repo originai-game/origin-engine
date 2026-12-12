@@ -1,5 +1,5 @@
 import { og, type World } from "@origingame/engine";
-import { For, Image, Scroll, Show, Text, View, createEffect, type ChangeDetails, createToastQueue, t, useClock, useRead, useRecord, useResource, useStore, useWorld } from "@origingame/engine/ui";
+import { For, Image, Scroll, Show, Text, View, createEffect, type ChangeDetails, createToastQueue, t, useClock, useRead, useRecord, useResource, useStore, useViewport, useWorld } from "@origingame/engine/ui";
 import { Backlog, Button, ChoiceList, DialogueBox, KeyHints, Progress, RadialMenu, RadioGroup, RadioItem, SafeFrame, Tab, Tabs, Toaster } from "@origingame/engine/ui/controls";
 import { Achievements } from "./achievements.ts";
 import { readQuests, readTracked } from "./case.ts";
@@ -27,6 +27,8 @@ function readOr<T>(read: (world: World) => T, fallback: NoInfer<T>): () => T {
 /** The study's HUD: Solen's trust and the case's quest, the language switch, the folio, the dialogue box, barks, toasts and the action wheel. */
 export function NarrativeHud(props: { ui: NarrativeUiStores }) {
   const world = useWorld();
+  const viewport = useViewport();
+  const compact = () => viewport().height < 550 || viewport().width < 900;
   const ui = props.ui;
   const inv = useResource(Investigation);
   const flow = readOr(readFlowSnapshot, { node: "", held: false, paused: false, windowOpen: false, choices: [], hotspots: [] });
@@ -103,10 +105,10 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
   return (
     <SafeFrame class="pointer-events-none">
       {/* Chapter, the beat, Solen's trust and the tracked quest */}
-      <View class="absolute top-5 start-6 w-pane-xs flex-col gap-y-2 backdrop-blur-md backdrop-saturate-125 bg-[#120c08]/86 border border-amber-200/20 border-t-amber-300/40 border-s-2 border-s-amber-400/85 surface-grain surface-rim rounded-sm px-4 py-3 shadow-panel">
+      <View class="absolute top-5 start-6 w-pane-xs flex-col gap-y-2 bg-gradient-to-r rtl:bg-gradient-to-l from-shade/85 to-transparent border-s-2 border-s-amber-400/85 px-4 py-3">
         <View class="flex-row items-center justify-between gap-x-2">
           <Text class="font-title text-[10px] tracking-[0.11em] uppercase text-amber-300/90 whitespace-nowrap">{t("story.chapter.1")}</Text>
-          <View class="px-2 py-0.5 rounded-sm bg-amber-500/15 border border-amber-400/35 flex-none">
+          <View class="px-2 py-0.5 flex-none">
             <Text class="font-mono text-[11px] font-semibold text-amber-200 tabular-nums whitespace-nowrap text-trim">{header().clues}</Text>
           </View>
         </View>
@@ -129,7 +131,7 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
       </View>
 
       {/* Language, writing direction and the folio */}
-      <View class="absolute top-5 end-6 flex-row items-center gap-x-2 backdrop-blur-md backdrop-saturate-125 bg-[#120c08]/86 border border-amber-200/22 border-t-amber-300/38 surface-rim rounded-sm px-2.5 py-1.5 shadow-panel pointer-events-auto">
+      <View class="absolute top-5 end-6 flex-row items-center gap-x-2 bg-gradient-to-l rtl:bg-gradient-to-r from-shade/80 to-transparent px-2.5 py-1.5 pointer-events-auto">
         <RadioGroup
           variant="segmented"
           orientation="horizontal"
@@ -173,7 +175,7 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
       {/* The Inspector's Folio */}
       <Show when={drawerOpen()}>
         <View
-          class="absolute top-20 end-6 bottom-72 w-pane-md max-w-[44%] flex-col backdrop-blur-md backdrop-saturate-125 bg-[#130d09]/92 border border-amber-200/24 border-t-amber-300/45 surface-grain surface-filigree surface-rim rounded-sm shadow-float overflow-hidden pointer-events-auto starting:translate-x-6 starting:opacity-0 exit:translate-x-6 exit:opacity-0 transition duration-200 ease-out"
+          class={`absolute ${compact() ? "top-16 inset-x-4 bottom-3" : "top-20 end-6 bottom-72 w-pane-md max-w-[44%]"} flex-col backdrop-blur-md bg-[#130d09]/92 border-t border-amber-300/45 overflow-hidden pointer-events-auto starting:translate-x-6 starting:opacity-0 exit:translate-x-6 exit:opacity-0 transition duration-200 ease-out`}
           role="region"
           label={t("study.journal.title")}
         >
@@ -270,9 +272,9 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
           if (line() !== null) request(world, "advance");
         }}
         // The line and its replies keep clear of the open folio.
-        class={drawerOpen() ? "pe-[37rem]" : ""}
+        class={drawerOpen() ? (compact() ? "hidden" : "pe-[37rem]") : ""}
         speakerClass="font-title text-base tracking-[0.2em] uppercase text-accent-ink"
-        textClass="font-serif text-2xl leading-snug"
+        textClass={compact() ? "font-serif text-base leading-snug" : "font-serif text-2xl leading-snug"}
       >
         <Show when={flow().hotspots.length > 0}>
           <View class="flex-row gap-x-2 px-4 pt-2">
@@ -300,7 +302,7 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
 
       {/* Key hints; key-only actions name their key cap on a pad too */}
       <KeyHints
-        class="absolute bottom-5 end-6 items-end"
+        class={compact() ? "hidden" : "absolute bottom-5 end-6 items-end"}
         direction="column"
         hints={[
           { action: "skip", label: t("study.hint.skip") },

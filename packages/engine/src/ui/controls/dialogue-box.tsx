@@ -1,5 +1,5 @@
 import type { TextSpan } from "@origingame/engine";
-import { Image, Show, Text, View, createEffect, createSignal, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { Image, Show, Text, View, createEffect, createSignal, useViewport, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { RichText } from "./rich-text";
 
@@ -64,6 +64,8 @@ export interface DialogueBoxProps {
  * Also known as: dialogue box, dialog box, text box, speech box, conversation box, visual novel text box, message window, npc dialogue, cutscene dialogue
  */
 export function DialogueBox(props: DialogueBoxProps): UiChild {
+  const viewport = useViewport();
+  const short = () => viewport().height < 550;
   // Whole once the typewriter ends or a press cuts it short; a new line types again.
   const whole = createSignal(false);
   createEffect(() => {
@@ -84,7 +86,7 @@ export function DialogueBox(props: DialogueBoxProps): UiChild {
         charsPerSecond={props.charsPerSecond}
         skipReveal={whole()}
         onRevealComplete={() => whole.set(true)}
-        class={`${align} text-fg ${props.textClass ?? "text-2xl leading-snug"}`}
+        class={`${align} text-fg ${props.textClass ?? (short() ? "text-base leading-snug" : "text-2xl leading-snug")}`}
       />
     </View>
   );
@@ -97,7 +99,7 @@ export function DialogueBox(props: DialogueBoxProps): UiChild {
     </View>
   );
   // An auto margin on the start side, which follows the writing direction where `self-end` keeps to the right.
-  const replies = () => <View class="ms-auto w-[42%] min-w-96 max-w-full me-[4%] flex-col gap-y-3">{props.children}</View>;
+  const replies = () => <View class={`ms-auto max-w-full flex-col ${short() ? "w-[52%] me-[2%] gap-y-1" : "w-[42%] min-w-96 me-[4%] gap-y-3"}`}>{props.children}</View>;
 
   if (props.form === "plate") {
     return (
@@ -127,10 +129,10 @@ export function DialogueBox(props: DialogueBoxProps): UiChild {
     <View
       role="group"
       label={props.speaker}
-      class={`absolute inset-x-0 bottom-0 flex-col pt-28 pb-8 bg-gradient-to-t from-shade/85 via-shade/45 to-transparent pointer-events-none ${props.class ?? ""}`}
+      class={`absolute inset-x-0 bottom-0 flex-col ${short() ? "pt-10 pb-2" : "pt-28 pb-8"} bg-gradient-to-t from-shade/85 via-shade/45 to-transparent pointer-events-none ${props.class ?? ""}`}
     >
       {replies()}
-      <View class="self-center w-full max-w-4xl mt-10 px-8 flex-col items-center gap-y-2 pointer-events-auto" onPress={press}>
+      <View class={`self-center w-full max-w-4xl px-8 flex-col items-center pointer-events-auto ${short() ? "mt-3 gap-y-1" : "mt-10 gap-y-2"}`} onPress={press}>
         <Show when={props.speaker}>
           <View class="flex-row items-center gap-x-4">
             <View class="w-20 h-px bg-gradient-to-l from-accent-ink/80 to-transparent" />

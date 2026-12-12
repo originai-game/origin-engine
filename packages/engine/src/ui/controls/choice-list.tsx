@@ -1,5 +1,5 @@
 import type { TextSpan } from "@origingame/engine";
-import { For, Show, Text, View, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { For, Show, Text, View, useViewport, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { InputGlyph } from "./input-glyph";
 import { Pressable } from "./pressable";
 import { RichText } from "./rich-text";
@@ -76,6 +76,8 @@ export interface ChoiceListProps {
  * Also known as: dialogue choices, dialogue options, reply list, response list, choice menu, branching choices, visual novel choices, dialogue wheel
  */
 export function ChoiceList(props: ChoiceListProps): UiChild {
+  const viewport = useViewport();
+  const compact = () => viewport().height < 550 || viewport().width < 600;
   const rows = () => props.choices ?? [];
   const first = () => rows().find((c) => c.enabled !== false)?.index;
   const left = () => Math.min(Math.max(props.timeLeft ?? 0, 0), 1);
@@ -97,7 +99,7 @@ export function ChoiceList(props: ChoiceListProps): UiChild {
               autofocus={c().index === first()}
               data-visited={c().visited === true}
               onPress={(e) => props.onChoose(c().index, e)}
-              class={`group/choice relative w-full min-h-12 flex-row items-center gap-x-4 ps-5 pe-12 py-2.5 rounded-s-full bg-gradient-to-r rtl:bg-gradient-to-l from-shade/85 via-shade/55 to-transparent hover:from-tint/30 hover:via-tint/12 focus-visible:from-tint/30 focus-visible:via-tint/12 disabled:opacity-45 transition duration-100 ${props.itemClass ?? ""}`}
+              class={`group/choice relative w-full flex-row items-center ${compact() ? "min-h-10 gap-x-2 px-3 py-1" : "min-h-12 gap-x-4 ps-5 pe-12 py-2.5"} rounded-s-full bg-gradient-to-r rtl:bg-gradient-to-l from-shade/85 via-shade/55 to-transparent hover:from-tint/30 hover:via-tint/12 focus-visible:from-tint/30 focus-visible:via-tint/12 disabled:opacity-45 transition duration-100 ${props.itemClass ?? ""}`}
             >
               <InputGlyph action={props.actions?.[at()]} keyLabel={String(at() + 1)} size="sm" variant="badge" disabled={c().enabled === false} />
               <Show when={props.kindLabel?.(c().kind ?? "")}>
@@ -106,7 +108,7 @@ export function ChoiceList(props: ChoiceListProps): UiChild {
                 </Text>
               </Show>
               <View class="flex-1 min-w-0 flex-col">
-                <RichText text={c().text} attributes={c().spans} class={`text-xl leading-snug text-start ${c().visited ? "text-fg-muted" : "text-fg"}`} />
+                <RichText text={c().text} attributes={c().spans} class={`${compact() ? "text-sm" : "text-xl"} leading-snug text-start ${c().visited ? "text-fg-muted" : "text-fg"}`} />
                 <Show when={c().enabled === false && c().reason}>
                   <Text class="text-sm text-fg-subtle text-start">{c().reason}</Text>
                 </Show>
