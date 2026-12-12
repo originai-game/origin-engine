@@ -528,10 +528,24 @@ fn rgba8_dfd(srgb: bool) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
-/// An uncompressed, single-level RGBA8 KTX2 texture (`SS_NONE`): zero CPU
-/// compression overhead for dev fast-cook textures (the GPU generates mips on upload).
-pub fn write_rgba8_raw(width: u32, height: u32, rgba: &[u8], srgb: bool, writer: &str) -> Vec<u8> {
-    assert_eq!(rgba.len(), (width * height * 4) as usize);
+/// Uncompressed RGBA8 levels, largest first. A single level leaves mip generation to the GPU.
+pub fn write_rgba8_raw(
+    width: u32,
+    height: u32,
+    levels: Vec<Vec<u8>>,
+    srgb: bool,
+    writer: &str,
+) -> Vec<u8> {
+    assert!(!levels.is_empty());
+    let levels = levels
+        .into_iter()
+        .enumerate()
+        .map(|(i, bytes)| {
+            let len = ((width >> i).max(1) * (height >> i).max(1) * 4) as usize;
+            assert_eq!(bytes.len(), len);
+            (bytes, len)
+        })
+        .collect();
     assemble(Parts {
         vk_format: if srgb {
             VK_FORMAT_R8G8B8A8_SRGB
@@ -544,7 +558,7 @@ pub fn write_rgba8_raw(width: u32, height: u32, rgba: &[u8], srgb: bool, writer:
         supercompression: SS_NONE,
         dfd: rgba8_dfd(srgb),
         sgd: Vec::new(),
-        levels: vec![(rgba.to_vec(), rgba.len())],
+        levels,
         level_align: 1,
         writer,
         extra: Vec::new(),

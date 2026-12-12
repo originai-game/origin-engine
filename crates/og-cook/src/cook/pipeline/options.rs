@@ -205,15 +205,15 @@ pub struct TextureOptions {
     /// ETC1S for derived material and normal maps. Source maps stay UASTC.
     /// Normal maps use RGB = X, alpha = Y.
     pub data_etc1s: bool,
-    /// Dev fast-cook: write uncompressed single-level RGBA8 KTX2 (skipping BasisU,
-    /// RDO, Zstd, and CPU mip chains). GPU generates mips on upload.
+    /// Dev fast-cook: uncompressed RGBA8 KTX2. The GPU generates mips on
+    /// upload except for cutouts, whose chain preserves alpha coverage.
     pub fast: bool,
     /// This texture is a cut-out, the base colour of an alpha-tested material (a glTF material's `alphaMode`
     /// `MASK`), and the least alpha byte the material keeps: its mips are texture.rs `cutout_mips` and
     /// `keep_coverage`, so each level keeps at least the share of texels at or above the cut-off that the
     /// first has, where the encoder's own filter spreads a card's alpha into the transparent texels around it
     /// until minified levels fall under the cut-off. Set per texture by the cook (execute.rs), not a project
-    /// setting; through the basis-universal encoder.
+    /// setting.
     pub cutout: Option<u8>,
 }
 
@@ -246,7 +246,7 @@ impl TextureOptions {
 
     pub(crate) fn describe(&self) -> String {
         if self.fast {
-            return "fast rgba8".to_string();
+            return format!("fast rgba8 dilated cutout mips {}", self.mipmaps);
         }
         format!(
             "etc1s {} uastc {} rdo {} zstd {} mips {} normal y in alpha{}{}",

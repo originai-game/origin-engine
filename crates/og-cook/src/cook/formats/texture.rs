@@ -852,24 +852,32 @@ fn cook_with(
         return Ok(w.finish());
     }
     let srgb = k == kind::COLOR;
+    // GPU-generated mips also sample the RGB under transparent texels.
+    let dilated = (srgb && alpha && opts.mipmaps)
+        .then(|| dilate_transparent(img))
+        .flatten();
+    let img = dilated.as_ref().unwrap_or(img);
     if opts.fast {
-        // Dev fast-cook: raw single-level RGBA8 KTX2 (SS_NONE), skipping BasisU,
-        // RDO, Zstd, normal RRRG swizzle (normal_xyra() is false for RGBA8),
-        // transparent dilation, and CPU mip generation (GPU generates mips on upload).
-        let ktx = ktx2::write_rgba8_raw(
-            img.width,
-            img.height,
-            &img.rgba,
-            srgb,
-            crate::format::KTX_WRITER,
-        );
+        // A generic GPU box filter cannot preserve the material's alpha test.
+        // Supply the cutout chain, leaving other maps to the upload path.
+        let mut raw = vec![img.rgba.clone()];
+        if opts.mipmaps
+            && let Some(cut) = opts.cutout
+        {
+            let mut mips = cutout_mips(img, srgb);
+            keep_coverage(&mut mips, img, cut);
+            raw.extend(mips.into_iter().map(|m| m.rgba));
+        }
+        let levels = raw.len() as u32;
+        let ktx =
+            ktx2::write_rgba8_raw(img.width, img.height, raw, srgb, crate::format::KTX_WRITER);
         let hash = blake3::hash(&ktx);
         let hw =
             og_bundle::format::geom_hash_words(hash.as_bytes()[..16].try_into().expect("16 bytes"));
         let meta = TextureMeta {
             width: img.width,
             height: img.height,
-            levels: 1,
+            levels,
             kind: k,
             codec: codec::RGBA8,
             color_space: if srgb { 0 } else { 1 },
@@ -914,19 +922,6 @@ fn cook_with(
         (&normal, true)
     } else {
         (img, alpha)
-    };
-    // Transparent texels of a mipmapped colour texture take their visible
-    // neighbours' colour, so the mips do not average black into the edges.
-    let dilated;
-    let img = match (k == kind::COLOR && alpha && opts.mipmaps)
-        .then(|| dilate_transparent(img))
-        .flatten()
-    {
-        Some(d) => {
-            dilated = d;
-            &dilated
-        }
-        None => img,
     };
     let ktx = encode_basisu(img, k, opts, levels)
         .and_then(|basis| ktx2::from_basis(&basis, srgb, opts.zstd, crate::format::KTX_WRITER))
@@ -1312,6 +1307,39 @@ pub(crate) fn split_texture(
             let (tail, note) = tail(&whole, p.stamp)?;
             notes.push(format!("{}: {note}", p.id));
             Ok((tail, notes))
+        }
+    }
+}
+
+#[test]
+fn fast_cutouts_keep_their_coverage_chain() {
+    // A single opaque texel per 2x2 block would disappear under a box filter.
+    let image = Image {
+        width: 4,
+        height: 2,
+        rgba: (0..8)
+            .flat_map(|i| [15, 75, 25, if i == 0 || i == 2 { 255 } else { 0 }])
+            .collect(),
+    };
+    for cutout in [None, Some(128)] {
+        let options = TextureOptions {
+            fast: true,
+            cutout,
+            mipmaps: true,
+            ..Default::default()
+        };
+        let bytes = cook_oriented(&image, kind::COLOR, &options, 0, 1).unwrap();
+        let blob = og_blob::Blob::parse(&bytes, "foliage").unwrap();
+        let ktx = blob.raw("ktx2").unwrap();
+        let count = ktx2::parse(ktx).unwrap().levels.len();
+        if let Some(cut) = cutout {
+            assert_eq!(count, 3);
+            for level in 1..count {
+                let (_, _, rgba) = ktx2::decode_rgba8(ktx, level).unwrap();
+                assert!(rgba.as_chunks::<4>().0.iter().any(|p| p[3] >= cut));
+            }
+        } else {
+            assert_eq!(count, 1);
         }
     }
 }
