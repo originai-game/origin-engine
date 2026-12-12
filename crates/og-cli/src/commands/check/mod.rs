@@ -44,6 +44,7 @@ use std::time::Instant;
 
 mod content;
 mod fields;
+mod icons;
 pub mod system_access;
 mod tsgo;
 mod ui;
@@ -376,6 +377,7 @@ fn project_contracts(p: &Project, report: &mut Report) -> Vec<serde_json::Value>
     let cached_sources = read_project_sources(&dirs);
     unknown_classes(p, report);
     missing_tables(&p.root, &cached_sources, report);
+    icons::check_files(&p.root, &cached_sources, report);
     crate::ui_data::check_files(&p.root, &cached_sources, report);
     crate::ui_styles::check_files(&p.root, &cached_sources, report);
     fields::check(p, report);
@@ -526,6 +528,7 @@ impl crate::action::Action for CheckAction {
             let target = &targets[0];
             let cached_sources = read_project_sources(std::slice::from_ref(&target.root));
             missing_tables(&target.root, &cached_sources, &mut report);
+            icons::check_files(&target.root, &cached_sources, &mut report);
             crate::ui_data::check_files(&target.root, &cached_sources, &mut report);
             crate::ui_styles::check_files(&target.root, &cached_sources, &mut report);
             Vec::new()

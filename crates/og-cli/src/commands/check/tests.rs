@@ -13,6 +13,72 @@ fn empty_report() -> Report {
 }
 
 #[test]
+fn icon_names_follow_engine_controls_and_const_menu_items_only() {
+    let hud = r#"import { RadialMenu, Button, AbilitySlot } from '@origingame/engine/ui/controls';
+const wheelItems = [
+  { icon: "fast-forward" },
+  { icon: "play" },
+] as const;
+import { Icon as Glyph } from '@origingame/engine/ui';
+const evidence = { icon: 'base/ui/ledger' };
+function Local(Glyph) { return <Glyph name="unrelated" />; }
+const hud = <>
+  <RadialMenu items={wheelItems} />
+  <RadialMenu items={wheelItems} />
+  <AbilitySlot icon="base/ui/dodge" />
+  <Glyph name={current()} /><Glyph name="chevronLeft" />
+  <Glyph name="missing" /><Button leadingIcon={`typo`} trailingIcon="book" />
+</>;"#;
+    let mut report = empty_report();
+    icons::check_files(
+        Path::new("game"),
+        &[("game/src/hud.tsx".into(), hud.into())],
+        &mut report,
+    );
+    assert_eq!(report.diagnostics.len(), 3, "{}", report.raw);
+    assert!(
+        report
+            .raw
+            .contains("src/hud.tsx(3,12): error OG9107: unknown icon `fast-forward`")
+    );
+    for (d, name) in report
+        .diagnostics
+        .iter()
+        .zip(["fast-forward", "missing", "typo"])
+    {
+        assert_eq!(d.code, 9107);
+        assert!(d.message.contains(name));
+    }
+}
+
+#[test]
+fn icon_names_respect_custom_atlases_across_files() {
+    let check = |icons: &str| {
+        let files = [
+            (
+                "hud.tsx".into(),
+                r#"import * as UI from '@origingame/engine/ui';
+                const hud = <><UI.Icon name="gate"/><UI.Icon name={'typo'}/></>;"#
+                    .into(),
+            ),
+            (
+                "setup.ts".into(),
+                format!("const icons = {icons}; og.ui.configure(world, {{ icons }});"),
+            ),
+        ];
+        let mut report = empty_report();
+        icons::check_files(Path::new("."), &files, &mut report);
+        report.diagnostics
+    };
+    let grid = check("{ texture, names: ['gate'] }");
+    assert_eq!(grid.len(), 1);
+    assert!(grid[0].message.contains("typo"));
+    assert!(check("{ font: customFont }").is_empty());
+    assert!(check("loadAtlas()").is_empty());
+    assert_eq!(check("null").len(), 2);
+}
+
+#[test]
 fn error_at_resolves_line_and_col_for_og9115_through_og9118() {
     let dir = std::env::temp_dir().join(format!("og-check-loc-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
