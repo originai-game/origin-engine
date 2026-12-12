@@ -133,25 +133,8 @@ export function startOutpost(world: World): void {
     castShadow: false,
   }));
 
-  // Distant snowy mountain ridge surrounding the outpost valley.
-  const ridgeMat = must(og.render.standardMaterial(world, { color: { r: 0.52, g: 0.62, b: 0.74 }, roughness: 0.92 }));
-  const peaks: ReadonlyArray<readonly [number, number, number, number, number]> = [
-    [-38, -46, 22, 16, 18],
-    [-8, -54, 28, 22, 20],
-    [28, -48, 26, 18, 19],
-    [-52, -16, 20, 14, 24],
-    [52, -14, 22, 15, 24],
-  ];
-  for (let i = 0; i < peaks.length; i++) {
-    const [x, z, sx, sy, sz] = peaks[i]!;
-    const p = must(world.spawn({ name: `peak-${i}`, position: { x, y: sy * 0.3, z }, scale: { x: sx, y: sy, z: sz } }));
-    must(world.insert(p, og.Mesh, {
-      geometry: must(og.render.coneGeometry(world, { radius: 1, height: 1.6, radialSegments: 7 })),
-      material: ridgeMat,
-      castShadow: false,
-      receiveShadow: false,
-    }));
-  }
+  const ridge = must(og.terrain.load(world, "base/terrain/fjord"));
+  must(world.insert(must(world.spawn({ name: "fjord" })), og.Terrain, { data: ridge.data }));
 
   // Procedural fortified command bunker with PersistentId + warm RectLight bay floodlight + IrradianceRegion.
   const bunkerModel = must(og.load.gltf(world, "base/models/bunker"));

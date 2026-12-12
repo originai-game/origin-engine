@@ -9,6 +9,7 @@ export default file.look({
   variant: "night",
   mood: "cold",
   antialias: "taa",
+  RenderSettings: { exposure: 2.15 },
   Sky: {
     airDensity: 0.85,
     // The full moon high over the camera's left shoulder: the night's light on the snow.
@@ -22,8 +23,8 @@ export default file.look({
   Aurora: {
     enabled: true,
     intensity: 20,
-    distance: 175000,
-    activity: 0.75,
+    distance: 260000,
+    activity: 1,
     curtains: 5,
     direction: 180,
     energy: 1.5,
