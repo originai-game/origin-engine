@@ -32,7 +32,8 @@ test("the merchant buys a crop and sells seeds through his shop at the table's p
   });
   expect(run.hashes[0], "the shop trades the same on a replay").toBe(run.hashes[1]);
   const ui = run.json<UiDump>("shop.json");
-  expect(ui.elements.some((e) => (e.text ?? e.name ?? "").includes("Buy Parsnip seeds for 2")), "the shop lists its seeds at the table's prices").toBe(true);
+  // The row reads its trade to a screen reader and draws the name and the price apart.
+  expect(ui.elements.some((e) => e.id === "buy-0" && (e.name ?? "").includes("Buy Parsnip seeds for 2")), "the shop lists its seeds at the table's prices").toBe(true);
   // The shop's buy button stands on screen.
   const buy = ui.elements.find((e) => e.id === "buy-0");
   expect(buy, "the shop shows its first seed's button").toBeDefined();

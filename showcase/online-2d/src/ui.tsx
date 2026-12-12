@@ -4,7 +4,7 @@
 // the title starts the farm afresh (src/restart.ts).
 import { og, type World } from "@origingame/engine";
 import { Show, Text, View, mount, t } from "@origingame/engine/ui";
-import { Button, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { FarmHud } from "./hud.tsx";
 import { must, type Command } from "./state.ts";
 
@@ -22,6 +22,17 @@ export const screens = defineScreenStack<string>({
 });
 
 export function startUi(world: World): void {
+  // The farm's skin: dusk purple grounds, lamp-gold accent, cream text.
+  og.ui.configure(world, {
+    theme: {
+      radius: { panel: 3, control: 3 },
+      colors: {
+        shade: "#120c1c", "layer-1": "#1b1424", "layer-2": "#2a2038",
+        fg: "#fff1d0", "fg-strong": "#fff7e6", "fg-soft": "#f0e2c4", "fg-muted": "#d9cfe6", "fg-subtle": "#a99bbd",
+        accent: "#e8b45a", "accent-hover": "#f3c877", "accent-active": "#d39a3c", "accent-fg": "#1b1206", "accent-ink": "#ffd77a",
+      },
+    },
+  });
   screens.start(world);
 }
 
@@ -53,29 +64,23 @@ export function mountUi(world: World, restart: (world: World) => void): void {
           <Screen
             stack={screens}
             name="title"
-            class="justify-end"
-            backdrop={() => <View class="absolute inset-0 bg-[#0e0a16]/55" />}
+            class="flex-col justify-end items-start px-14 pb-14 gap-y-6"
+            backdrop={() => <View class="absolute inset-0 bg-gradient-to-t from-shade/95 via-shade/55 to-shade/10" />}
           >
-            <View class="flex-col items-start gap-y-3 max-w-lg ms-8 mb-10 bg-[#1b1424]/92 border-2 border-[#e8b45a] rounded-sm px-6 py-5">
-              <Text role="heading" level={1} class="text-4xl tracking-wide text-[#fff1d0]">{t("farm.title")}</Text>
-              <Text class="text-sm leading-relaxed text-[#d9cfe6]">{t("farm.premise")}</Text>
-              <Button variant="primary" size="lg" autofocus onPress={play} label={t("farm.play")}>{t("farm.play")}</Button>
+            <View class="flex-col gap-y-3 max-w-lg">
+              <Text role="heading" level={1} class="text-5xl font-semibold tracking-wide text-fg-strong text-shadow-lg">{t("farm.title")}</Text>
+              <Text class="text-sm leading-relaxed text-fg-muted text-shadow-sm">{t("farm.premise")}</Text>
             </View>
+            <MenuList wrap label={t("farm.title")}>
+              <MenuEntry id="play" label={t("farm.play")} autofocus onPress={play} />
+            </MenuList>
           </Screen>
-          <Screen
-            stack={screens}
-            name="paused"
-            class="items-center justify-center"
-            onBack={play}
-            backdrop={() => <View class="absolute inset-0 bg-[#0d0916]/85" />}
-          >
-            <View class="flex-col items-center gap-y-4 bg-[#1b1424]/96 border-2 border-[#e8b45a] rounded-sm px-8 py-6 w-pane-xs">
-              <Text role="heading" level={1} class="text-3xl text-[#fff1d0]">{t("farm.paused")}</Text>
-              <MenuList wrap label={t("farm.paused")} class="w-full">
-                <MenuEntry id="resume" label={t("farm.resume")} size="md" autofocus onPress={play} />
-                <MenuEntry id="title" label={t("farm.toTitle")} size="md" minor onPress={() => restart(world)} />
-              </MenuList>
-            </View>
+          <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start px-14 gap-y-8" onBack={play}>
+            <Text role="heading" level={1} class="text-4xl font-semibold tracking-wide text-fg-strong">{t("farm.paused")}</Text>
+            <MenuList wrap label={t("farm.paused")}>
+              <MenuEntry id="resume" label={t("farm.resume")} size="md" autofocus onPress={play} />
+              <MenuEntry id="title" label={t("farm.toTitle")} size="md" minor onPress={() => restart(world)} />
+            </MenuList>
           </Screen>
         </View>
       );

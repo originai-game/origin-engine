@@ -6,7 +6,7 @@
 // Order), then to every peer as one-tick orders.
 import { og, type TableRow, type World } from "@origingame/engine";
 import { Show, Text, View, createEffect, createToastQueue, t, useClock, useRead, useResource, useStore, useWorld } from "@origingame/engine/ui";
-import { Button, Dialog, SafeFrame, Toaster, VirtualJoystick } from "@origingame/engine/ui/controls";
+import { Confirm, Currency, ItemRow, MenuGroup, MenuPage, SafeFrame, Toaster, VirtualJoystick } from "@origingame/engine/ui/controls";
 import { Daylight } from "./daylight.ts";
 import { Farmer, farmerOf } from "./farmers.ts";
 import { coins, contents, good, goodOf } from "./goods.ts";
@@ -93,20 +93,26 @@ export function FarmHud() {
     return n;
   });
 
+  const mine = (p: Purse) => p !== null && p.seat === (local() ?? 0);
   const purse = (p: Purse, i: number) => (
-    <View class={`flex-col gap-y-0.5 px-3 py-2 rounded-sm border-2 ${p !== null && p.seat === (local() ?? 0) ? "border-[#e8b45a]" : "border-[#5a4a6e]"} bg-[#1b1424]/90 ${p === null ? "opacity-40" : ""}`}>
-      <Text class="text-xs uppercase tracking-wider text-[#fff1d0]">{p !== null && p.seat === (local() ?? 0) ? t("farm.you") : t("farm.seat", { seat: i + 1 })}{p?.away ? ` · ${t("farm.away")}` : ""}</Text>
-      <Text class="text-sm text-[#ffd77a]">{t("farm.coins", { coins: p?.coins ?? 0 })}</Text>
-      <Text class="text-xs text-[#cfe8b8]">{t("farm.seeds", { seeds: p?.seeds ?? 0 })} · {t("farm.pours", { pours: p?.pours ?? 0 })}</Text>
+    <View class={`relative flex-col gap-y-1.5 ps-4 pe-3 py-2 rounded-control bg-shade/70 ${p === null ? "opacity-40" : ""}`}>
+      <Show when={mine(p)}>
+        <View class="absolute start-0 inset-y-2 w-0.5 rounded-full bg-accent" />
+      </Show>
+      <Text class="text-xs font-semibold tracking-[0.18em] uppercase text-trim text-fg-muted">{mine(p) ? t("farm.you") : t("farm.seat", { seat: i + 1 })}{p?.away ? ` · ${t("farm.away")}` : ""}</Text>
+      <Currency amount={p?.coins ?? 0} label={t("goods.coin")} size="sm" />
+      <Text class="text-xs text-trim text-fg-subtle">{t("farm.seeds", { seeds: p?.seeds ?? 0 })} · {t("farm.pours", { pours: p?.pours ?? 0 })}</Text>
     </View>
   );
+  const coinsNow = () => (both() ?? []).find(mine)?.coins ?? 0;
+  const wanted = () => (ledger()?.crop ?? "") !== "";
 
   return (
     <SafeFrame class="pointer-events-none">
       <View class="absolute top-4 start-4 flex-row gap-x-2">{(both() ?? [null, null]).map(purse)}</View>
-      <View class="absolute top-4 end-4 flex-col items-end gap-y-1 bg-[#1b1424]/85 rounded-sm px-3 py-2">
-        <Text class="text-base text-[#fff1d0]">{t("farm.day", { day: day()?.day ?? 1 })}</Text>
-        <Text class="text-xs text-[#d9cfe6]">{room()?.running ? t("farm.room", { peers: room()?.peers ?? 0 }) : t("farm.alone")}</Text>
+      <View class="absolute top-4 end-4 flex-col items-end gap-y-1.5 px-3 py-2 rounded-control bg-shade/70">
+        <Text class="text-base font-semibold tracking-wide text-trim text-fg-strong">{t("farm.day", { day: day()?.day ?? 1 })}</Text>
+        <Text class="text-xs text-trim text-fg-subtle">{room()?.running ? t("farm.room", { peers: room()?.peers ?? 0 }) : t("farm.alone")}</Text>
       </View>
       <Toaster queue={toasts} position="bottom-start" label={t("toast.notice")} />
       <Show when={touch() === true}>
@@ -118,21 +124,44 @@ export function FarmHud() {
           <VirtualJoystick id="touch-work" action="work" kind="button" size="sm" label={t("farm.hint.work")} />
         </View>
       </Show>
-      <Show when={open() === "shop"}>
-        <Dialog id="shop" open onClose={close} title={t("shop.title")} description={shop()?.line || t("shop.greeting")} size="md" showClose>
-          <View class="flex-col gap-y-2 w-full">
-            {(goods()?.seeds ?? []).map((s, i) => <Button id={`buy-${i}`} size="sm" onPress={() => order(VERB.buy, s.row, 1)} label={t("shop.buy", { name: t(s.name), price: s.price })}><Text class="text-sm">{t("shop.buy", { name: t(s.name), price: s.price })}</Text></Button>)}
-            {(goods()?.crops ?? []).map((c, i) => <Button id={`sell-${i}`} size="sm" onPress={() => order(VERB.sell, c.row, c.count)} label={t("shop.sell", { name: t(c.name), worth: c.worth })}><Text class="text-sm">{t("shop.sell", { name: t(c.name), worth: c.worth })}</Text></Button>)}
-            <Button id="pack" size="sm" variant="ghost" onPress={() => og.platform.purchase(world, { product: "seed-pack", quantity: 1 })} label={t("shop.pack")}><Text class="text-sm">{t("shop.pack")}</Text></Button>
+      <MenuPage
+        id="shop"
+        open={open() === "shop"}
+        onClose={close}
+        title={t("shop.title")}
+        kicker={t("farm.day", { day: day()?.day ?? 1 })}
+        status={() => <Currency amount={coinsNow()} label={t("goods.coin")} size="lg" />}
+        aside={() => (
+          <View class="flex-col gap-y-2.5 ps-6 border-s border-tint/15">
+            <Text class="text-xs font-semibold tracking-[0.22em] uppercase text-trim text-accent-ink">{t("shop.keeper")}</Text>
+            <Text class="text-sm leading-relaxed text-fg-muted">{shop()?.line || t("shop.greeting")}</Text>
           </View>
-        </Dialog>
-      </Show>
-      <Show when={open() === "mail"}>
-        <Dialog id="mail" open onClose={close} title={t("mail.title")} size="sm" showClose confirmLabel={t("mail.deliver")} onConfirm={() => order(VERB.deliver, null, 0)}>
-          <Text class="text-sm">{(ledger()?.crop ?? "") === "" ? t("mail.none") : t("mail.order", { count: ledger()!.count, name: t(`goods.${ledger()!.crop}`), reward: ledger()!.reward })}</Text>
-          <Text class="text-xs opacity-80">{t("mail.shipped", { shipped: ledger()?.shipped ?? 0, count: ledger()?.count ?? 0 })}</Text>
-        </Dialog>
-      </Show>
+        )}
+      >
+        <MenuGroup label={t("shop.seeds")}>
+          {(goods()?.seeds ?? []).map((s, i) => (
+            <ItemRow id={`buy-${i}`} name={t(s.name)} label={t("shop.buy", { name: t(s.name), price: s.price })} icon="leaf" verb={t("shop.verb.buy")} price={s.price} unaffordable={coinsNow() < s.price} onPress={() => order(VERB.buy, s.row, 1)} />
+          ))}
+          <ItemRow id="pack" name={t("shop.pack")} icon="gift" verb={t("shop.verb.store")} onPress={() => og.platform.purchase(world, { product: "seed-pack", quantity: 1 })} />
+        </MenuGroup>
+        <Show when={(goods()?.crops ?? []).length > 0}>
+          <MenuGroup label={t("shop.harvest")}>
+            {(goods()?.crops ?? []).map((c, i) => (
+              <ItemRow id={`sell-${i}`} name={t(c.name)} label={t("shop.sell", { name: t(c.name), worth: c.worth })} icon="bag" count={c.count} verb={t("shop.verb.sell")} price={c.worth * c.count} onPress={() => order(VERB.sell, c.row, c.count)} />
+            ))}
+          </MenuGroup>
+        </Show>
+      </MenuPage>
+      <Confirm
+        id="mail"
+        open={open() === "mail"}
+        question={wanted() ? t("mail.order", { count: ledger()!.count, name: t(`goods.${ledger()!.crop}`), reward: ledger()!.reward }) : t("mail.none")}
+        detail={t("mail.shipped", { shipped: ledger()?.shipped ?? 0, count: ledger()?.count ?? 0 })}
+        confirmLabel={t("mail.deliver")}
+        cancelLabel={t("mail.leave")}
+        onConfirm={() => order(VERB.deliver, null, 0)}
+        onCancel={close}
+      />
     </SafeFrame>
   );
 }
