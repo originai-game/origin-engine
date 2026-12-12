@@ -19,35 +19,44 @@ export const Journal = defineResource("Journal", {
   grotto: bool(false),
 });
 
-/** The journal's requests in flight and what the slot was found to hold, read through world.openSave without restoring it. */
+/** Progress in the current journey and the title's preview of the slot. */
 export const Keeping = defineResource("Keeping", {
-  loadRequest: u32(0),
   saveRequest: u32(0),
   saves: u32(0),
   saved: u32(0),
   looked: bool(false),
+  readFailed: bool(false),
   found: bool(false),
   foundKindled: u32(0),
   restores: u32(0),
 });
 
-/** A new journey's journal: the slot is written over with the empty one the restored world holds. */
+// Platform requests outlive a world restore. Never rewind to the already answered launch read.
+function journalSlot(world: World) {
+  const scope = og.ui.scope(world, "journal", { session: true });
+  const request = scope.writable<{ id: number; replacing: boolean }>("request", { id: 0, replacing: false });
+  return { scope, request };
+}
+
 export function forgetJournal(world: World): void {
   const text = world.snapshot({ resources: [Journal] });
-  if (text.ok) og.platform.saveSlot(world, { slot: SLOT, text: text.value, meta: { kindled: 0, discovered: 0 } });
+  const saved = text.ok && og.platform.saveSlot(world, { slot: SLOT, text: text.value, meta: { kindled: 0, discovered: 0 } });
+  if (!saved || !saved.ok) return startJournal(world);
+  journalSlot(world).request.set({ id: saved.value, replacing: true });
 }
 
 /** Asks the platform for the journal's slot; a found journal is restored as the island is entered. */
 export function startJournal(world: World): void {
   const keeping = world.resource(Keeping);
   const request = og.platform.loadSlot(world, { slot: SLOT });
-  if (keeping.ok && request.ok) keeping.value.loadRequest = request.value;
+  if (!keeping.ok) return;
+  journalSlot(world).request.set({ id: request.ok ? request.value : 0, replacing: false });
+  keeping.value.readFailed = !request.ok;
 }
 
-function slotText(world: World, request: number): string | null {
+function slotText(world: World, request: number): string | null | undefined {
   const result = og.platform.result(world, request);
-  const text = result?.ok ? (result.data as { text?: string | null }).text : null;
-  return typeof text === "string" ? text : null;
+  return result?.ok ? (result.data as { text?: string | null }).text : undefined;
 }
 
 function bits(n: number): number {
@@ -96,30 +105,39 @@ export const JournalKeeper = defineSystem(
       og.assert.reachable("the journal is restored over the island", { kindled: journal.value.kindled });
     }
 
+    const { scope, request } = journalSlot(world);
     for (const ev of world.events(og.PlatformAnswered)) {
       if (ev.request === k.saveRequest && ev.ok) k.saved += 1;
-      // Only a confirmed empty slot or a readable journal permits autosaving.
-      if (ev.request !== k.loadRequest || !ev.ok) continue;
+      const pending = scope.get(request);
+      if (ev.request !== pending.id || k.looked) continue;
+      if (pending.replacing) {
+        if (ev.ok) k.looked = true;
+        else startJournal(world);
+        continue;
+      }
       const text = slotText(world, ev.request);
+      if (!ev.ok || text === undefined) {
+        k.readFailed = true;
+        continue;
+      }
       if (text === null) {
         k.looked = true;
         continue;
       }
-      const edit = world.openSave(text);
-      og.assert.always(edit.ok, "a saved journal opens", { reason: edit.ok ? "" : edit.reason });
-      if (!edit.ok) continue;
-      const records = edit.value.has("Journal") ? edit.value.records("Journal") : null;
-      const saved = records?.ok ? (records.value[0]?.value as { kindled?: number } | undefined) : undefined;
-      edit.value.close();
-      if (!saved) continue;
+      const records = og.saveRecords(world, text, Journal.name);
+      const saved = records.ok ? (records.value[0]?.value as { kindled?: number } | undefined) : undefined;
+      if (!saved) {
+        k.readFailed = true;
+        continue;
+      }
       k.looked = true;
       k.found = true;
       k.foundKindled = bits(saved.kindled ?? 0);
       og.assert.reachable("a saved journal is found", { kindled: k.foundKindled });
     }
     if (k.found && k.restores === 0 && world.state("session") === "playing") {
-      const text = slotText(world, k.loadRequest);
-      const restored = text === null ? null : world.restore(text);
+      const text = slotText(world, scope.get(request).id);
+      const restored = text == null ? null : world.restore(text);
       og.assert.always(restored === null || restored.ok, "a found journal restores", { reason: restored?.ok === false ? restored.reason : "" });
       if (restored?.ok) return;
     }

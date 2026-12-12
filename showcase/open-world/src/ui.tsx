@@ -1,8 +1,8 @@
 import { og, type World } from "@origingame/engine";
-import { Image, Path, Show, Text, View, mount, t, useRead, useResource } from "@origingame/engine/ui";
-import { MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { Image, Path, Show, Text, View, createSignal, mount, t, useRead, useResource } from "@origingame/engine/ui";
+import { Confirm, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { ExploreHud } from "./hud.tsx";
-import { foundJournal } from "./journal.ts";
+import { Keeping, foundJournal, startJournal } from "./journal.ts";
 import { newJourney } from "./restart.ts";
 import { Expedition } from "./shrines.ts";
 import "../content/strings/game.en.ts";
@@ -37,7 +37,6 @@ export function startUi(world: World) {
 export function mountUi(world: World) {
   const play = () => screens.request(world, "go", "playing");
   const toTitle = () => screens.request(world, "go", "title");
-  const afresh = () => newJourney(world);
 
   mount(
     world,
@@ -57,6 +56,8 @@ export function mountUi(world: World) {
     world,
     () => {
       const journal = useRead(foundJournal);
+      const keeping = useResource(Keeping);
+      const replacing = createSignal(false);
       const expedition = useResource(Expedition);
       return (
         <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label="Vaelen Reach">
@@ -89,23 +90,31 @@ export function mountUi(world: World) {
               <Show when={journal()}>
                 <Text class="font-sans text-sm text-amber-200/95 text-shadow-sm">{t("world.journal", { kindled: journal()?.kindled ?? 0 })}</Text>
               </Show>
-              <MenuList label={t("world.title")} class="w-52" marker={windRose}>
-                <MenuEntry id="embark" autofocus onPress={play} label={journal() ? t("shell.continue") : t("shell.newGame")} />
+              <Show when={keeping()?.readFailed}>
+                <Text class="text-sm text-amber-100 text-shadow-md">{t("world.readFailed")}</Text>
+              </Show>
+              <MenuList label={t("world.title")} class="w-64" marker={windRose}>
+                <MenuEntry id="embark" autofocus disabled={!keeping()?.looked && !keeping()?.readFailed}
+                  onPress={() => keeping()?.readFailed ? startJournal(world) : play()}
+                  label={keeping()?.readFailed ? t("world.retry") : !keeping()?.looked ? t("world.reading") : journal() ? t("shell.continue") : t("shell.newGame")} />
               </MenuList>
             </View>
           </Screen>
 
           <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start ps-8 gap-y-7" onBack={play}>
-            <View class="gap-y-2">
+            <View class={replacing() ? "gap-y-2 opacity-0" : "gap-y-2"}>
               <Text class="text-xs tracking-widest uppercase text-cyan-200">{t("shell.paused")}</Text>
               <Text role="heading" level={1} class="font-title text-4xl leading-none tracking-[0.14em] uppercase text-fg-strong text-shadow-lg">{t("world.title")}</Text>
               <Text class="font-title text-amber-100">{t("world.journal", { kindled: expedition()?.kindledCount ?? 0 })}</Text>
             </View>
-            <MenuList wrap label={t("shell.paused")} marker={windRose}>
+            <MenuList wrap label={t("shell.paused")} marker={windRose} class={replacing() ? "opacity-0" : ""}>
               <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
-              <MenuEntry id="new-journey" label={t("world.newJourney")} size="md" minor onPress={afresh} />
+              <MenuEntry id="new-journey" label={t("world.newJourney")} size="md" minor disabled={!keeping()?.looked} onPress={() => replacing.set(true)} />
               <MenuEntry id="quit" label={t("shell.quitToMenu.confirm")} size="md" danger minor onPress={toTitle} />
             </MenuList>
+            <Confirm id="replace-journal" open={replacing()} danger question={t("world.replace")} detail={t("world.replaceDetail")}
+              confirmLabel={t("world.newJourney")} cancelLabel={t("shell.cancel")}
+              onCancel={() => replacing.set(false)} onConfirm={() => { replacing.set(false); newJourney(world); }} />
           </Screen>
         </View>
       );
