@@ -616,7 +616,8 @@ fn suits(rule: &Rule, ground: &Ground, r: &Rasters, x: i32, z: i32, canopy: u32)
 /// Where a rule grows whatever its site, its chance at `(x, z)` and its
 /// edge there (Q16 both): zero in a hole, a mask, a clearing or water
 /// outside its depths; else its layer's presence (read on a triangular
-/// grid one edge width apart, at the warped point) times its cluster's,
+/// grid one edge width apart, at the warped point, capped at the root's
+/// own presence) times its cluster's,
 /// times its density. The edge is the presence times the cluster: a copy
 /// there grows that share of the way along its scale range.
 pub fn grows(
@@ -651,7 +652,12 @@ pub fn grows(
     }
     let mut edge = match rule.presence {
         None => ONE,
+        Some(p) if prep.width == 0 => presence(ground, r, p.layers, x, z),
         Some(p) => {
+            let local = presence(ground, r, p.layers, x, z);
+            if local == 0 {
+                return [0, 0];
+            }
             // Interpolate the habitat, not the random draw. Two random
             // samples of a painted step give each accepted tree either
             // full size or one intermediate size, even at the fringe.
@@ -674,7 +680,7 @@ pub fn grows(
             let c = read(w, w) as i32;
             (a + smul_shr(b - a, linear(fx.max(fz), 0, w) as i32, 16)
                 + smul_shr(c - b, linear(fx.min(fz), 0, w) as i32, 16))
-            .max(0) as u32
+            .clamp(0, local as i32) as u32
         }
     };
     if let Some(c) = rule.cluster {

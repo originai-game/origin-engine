@@ -51,6 +51,13 @@ fn areas_whose_margin_covers_the_reach_place_what_one_area_does() {
     );
     assert_eq!(tiles, one);
     for (i, a) in one.iter().enumerate() {
+        if let Some(p) = s.rules[a.rule as usize].presence {
+            let local = og_cover::rules::presence(&s.ground, &s.rasters(), p.layers, a.x, a.z);
+            assert!(
+                a.edge <= local,
+                "edge spread beyond root habitat: {a:?}, local {local}"
+            );
+        }
         for b in &one[i + 1..] {
             let least = if a.rule == b.rule {
                 a.radius.max(b.radius)

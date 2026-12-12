@@ -109,16 +109,20 @@ fn cover_grows(k: u32, x: i32, z: i32) -> vec2<u32> {
     let f = ((point % cell) + cell) % cell;
     let base = point - f;
     let mid = base + select(vec2<i32>(0, w), vec2<i32>(w, 0), f.x >= f.y);
-    // One call over the three corners: a driver inlines every call site,
-    // and the presence's layer loop is large.
-    let corners = array<vec2<i32>, 3>(base, mid, base + vec2<i32>(w));
-    var p = array<i32, 3>(0, 0, 0);
-    for (var i = 0u; i < 3u; i++) { p[i] = i32(cover_presence(layers, corners[i].x, corners[i].y)); }
-    let a = p[0];
-    let b = p[1];
-    let c = p[2];
-    edge = u32(max(a + cover_smul_shr(b - a, i32(cover_linear(max(f.x, f.y), 0, w)), 16u)
-      + cover_smul_shr(c - b, i32(cover_linear(min(f.x, f.y), 0, w)), 16u), 0));
+    // A sparse cover's triangle can span an entire road. Its warped edge
+    // may thin the habitat at the root but cannot extend it. Keep a single
+    // call site for the layer loop, which drivers inline.
+    let samples = array<vec2<i32>, 4>(vec2<i32>(x, z), base, mid, base + vec2<i32>(w));
+    var p = array<i32, 4>(0, 0, 0, 0);
+    for (var i = 0u; i < 4u; i++) {
+      p[i] = i32(cover_presence(layers, samples[i].x, samples[i].y));
+      if (i == 0u && p[0] == 0) { return vec2<u32>(0u); }
+    }
+    let a = p[1];
+    let b = p[2];
+    let c = p[3];
+    edge = u32(clamp(a + cover_smul_shr(b - a, i32(cover_linear(max(f.x, f.y), 0, w)), 16u)
+      + cover_smul_shr(c - b, i32(cover_linear(min(f.x, f.y), 0, w)), 16u), 0, p[0]));
   }
   if ((rule.rules.w & 1u) != 0u) {
     let n = i32(cover_fbm(cover_mix(rule.edge.x, 0x632be5abu), rule.cluster.z, rule.cluster.w, x, z));
