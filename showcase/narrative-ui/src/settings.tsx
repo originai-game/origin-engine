@@ -12,10 +12,11 @@ const LANGUAGE_NAMES: Readonly<Record<string, string>> = { en: "English", "zh-CN
 /** The keys the controls section lists, in order: the action, its name and what it does. Those not in REBINDABLE show locked. */
 const KEYS: readonly { action: string; label: string; about?: string }[] = [
   { action: "skip", label: "shell.rebind", about: "shell.rebind.about" },
-  { action: "journal", label: "study.hint.journal" },
+  { action: "journal", label: "study.journal.open" },
   { action: "replay", label: "study.wheel.replay" },
   { action: "advance", label: "study.hint.continue" },
   { action: "wheel", label: "study.hint.wheel" },
+  { action: "locale_cycle", label: "shell.language" },
 ];
 
 /** The settings page: the case's language, pace, text and name; the mix; the keys. */

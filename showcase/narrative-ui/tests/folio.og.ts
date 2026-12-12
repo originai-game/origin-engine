@@ -58,6 +58,13 @@ describe("the inspector's folio", () => {
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
     const clues = texts(run.json<UiDump>("clues.json"));
+    expect(clues).toContain("Solen's Trust");
+    expect(clues).toContain("80 / 100");
+    expect(clues).toContain("2 clues of 4");
+    expect(clues).toContain("Hear Solen's testimony");
+    expect(clues).not.toContain("Case saved");
+    expect(clues).not.toContain("The Archivist's Verdict");
+    expect(clues.some((s) => s.includes("Inspector Vale"))).toBe(false);
     expect(clues, "the ledger clue's row").toContain("Smudged Margin Ink");
     expect(clues, "the cipher clue's row").toContain("Folded Margin Cipher");
     const artifacts = texts(run.json<UiDump>("artifacts.json"));
@@ -92,7 +99,9 @@ describe("the inspector's folio", () => {
         ...press(0.9, "Digit1"),
         "1.40:expect:state:clueCount==2",
         // The folio opens with the focus on its first tab; nothing is picked yet.
-        ...press(1.45, "KeyJ"),
+        "1.41:move_to_text:=Journal",
+        "1.44:touch_start",
+        "1.47:touch_end",
         "1.55:expect:state:drawerOpen==1",
         // Tab enters the entries, End moves to the last, Enter picks it.
         ...press(1.60, "Tab"),
@@ -117,26 +126,30 @@ describe("the inspector's folio", () => {
         "2.10:dump_ui:picked.json",
         "2.12:dump_drawn:drawn.json",
         "2.12:screenshot:picked.png",
-        "2.20:quit",
+        ...press(2.15, "Digit1"),
+        "2.25:expect:state:flowNode==reckoning_trusted",
+        ...press(2.30, "KeyJ"),
+        "2.45:dump_ui:returned.json",
+        "2.50:quit",
       ].join(";"),
     });
     expect(run.quit).toBe(true);
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
-    // The picked entry is the one row drawn as picked, and it holds the cipher.
-    const elements = run.json<UiDump>("picked.json").elements;
-    const rims = elements.filter((e) => e.class.includes("bg-amber-950/60 border-amber-300/60"));
-    expect(rims.length, "one picked row").toBe(1);
-    const inside = elements.filter((e) => e.path.startsWith(`${rims[0]!.path}/`)).map((e) => e.text ?? "");
-    expect(inside, "the picked row is the cipher").toContain("Folded Margin Cipher");
+    // The listbox announces its current selection, independently of the focus ring.
+    const selection = (file: string) => run.json<UiDump>(file).elements.find((e) => e.role === "listbox" && e.id === "folio-entries")?.value;
+    expect(selection("pad.json")).toBe("Smudged Margin Ink");
+    expect(selection("picked.json")).toBe("Folded Margin Cipher");
     // With the pad in use, the key-only choices still show their key caps.
     const pad = run.json<UiDump>("pad.json");
-    expect(besides(pad, "Reopen the inquiry from the study threshold."), "the reply's key cap").toContain("1");
+    expect(pad.elements.some((e) => e.id === "choice-0")).toBe(false);
+    const returned = run.json<UiDump>("returned.json");
+    expect(besides(returned, "Reopen the inquiry from the study threshold."), "the reply's key cap").toContain("1");
     const replies = run.json<UiDump>("replies.json");
     expect(besides(replies, "Examine the torn ledger on the oak desk.")).toContain("1");
     expect(besides(replies, "Question Archivist Solen about the cracked vault seal.")).toContain("2");
-    expect(texts(pad)).not.toContain("Choice 1");
-    expect(texts(pad)).not.toContain("Choice 2");
-    expect(besides(pad, "Language"), "the language hint's key cap").toContain("L");
+    expect(texts(replies)).not.toContain("Choice 1");
+    expect(texts(replies)).not.toContain("Choice 2");
+    expect(texts(replies)).not.toContain("Language");
     expect(drawn(run.json<DrawnDump>("drawn.json")).length, "the study drawn").toBeGreaterThanOrEqual(STUDY_SEEN);
     run.frame("picked.png", () => {
       const px = run.pixels("picked.png");

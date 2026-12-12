@@ -1,5 +1,4 @@
-import { defineComponent, defineResource, defineSystem, f32, og, u32, type Entity, type Geometry, type Material, type World } from "@origingame/engine";
-import { Investigation } from "./state.ts";
+import { defineResource, defineSystem, og, u32, type Entity, type Geometry, type Material, type World } from "@origingame/engine";
 
 function spawnMesh(
   world: World,
@@ -125,9 +124,6 @@ export function buildStudy(world: World): void {
   }
 }
 
-/** The trust gauge's shown value: eased toward Solen's trust so the HUD bar glides. */
-export const TrustGauge = defineComponent("TrustGauge", { shown: f32(50) });
-
 /** Prop motion counted for tests: tweens finished and whether the study is dimmed for the verdict. */
 export const PropMotion = defineResource("PropMotion", { finished: u32(0), dimmed: u32(0) });
 
@@ -135,25 +131,16 @@ export const PropMotion = defineResource("PropMotion", { finished: u32(0), dimme
 const FILL_LIT = 11;
 const FILL_DIMMED = 4;
 
-/** Spawns the trust gauge the HUD reads. */
-export function startGauge(world: World): void {
-  const inv = world.resource(Investigation);
-  const e = world.spawn({ name: "trust-gauge" });
-  if (e.ok) world.insert(e.value, TrustGauge, { shown: inv.ok ? inv.value.rapport : 50 });
-}
-
 /**
  * Moves the study's props with the story: the brass lamp hops as each clue is filed, the
- * study dims around the desk for the verdict and brightens when the case reopens, and the
- * trust gauge eases to Solen's trust.
+ * study dims around the desk for the verdict and brightens when the case reopens.
  */
 export const StudyMotion = defineSystem(
   "StudyMotion",
-  { reads: [og.StoryEvent, og.FlowSegment, og.TweenCompleted, TrustGauge], writes: [og.Transform, og.PointLight, TrustGauge], access: { resources: [Investigation], resourcesWrite: [PropMotion] } },
+  { reads: [og.StoryEvent, og.FlowSegment, og.TweenCompleted], writes: [og.Transform, og.PointLight], access: { resourcesWrite: [PropMotion] } },
   (_q, _t, world) => {
     const motion = world.resource(PropMotion);
-    const inv = world.resource(Investigation);
-    if (!motion.ok || !inv.ok) return;
+    if (!motion.ok) return;
 
     const lamp = world.find("desk-lamp");
     const clueFiled = world.events(og.StoryEvent).some((e) => e.name === "evidence");
@@ -191,27 +178,17 @@ export const StudyMotion = defineSystem(
       motion.value.finished += 1;
       og.assert.each(done.tag, true, "the study's prop tweens finish");
     }
-
-    const gauge = world.find("trust-gauge");
-    const shown = gauge === null ? null : world.get(gauge, TrustGauge);
-    if (gauge !== null && shown && shown.ok && Math.abs(shown.value.shown - inv.value.rapport) > 0.01) {
-      const already = og.tween.cancelEntity(world, gauge);
-      og.tween.to(world, { entity: gauge, component: TrustGauge, field: "shown", to: inv.value.rapport, duration: already > 0 ? 0.3 : 0.6, ease: "power2.out", unscaled: true });
-    }
   },
 );
 
-/** Prop and gauge facts for tests. */
+/** Prop facts for tests. */
 export function studyFacts(world: World) {
   const motion = world.resource(PropMotion);
-  const gauge = world.find("trust-gauge");
-  const shown = gauge === null ? null : world.get(gauge, TrustGauge);
   const fill = world.find("study-fill-light");
   const light = fill === null ? null : world.get(fill, og.PointLight);
   return {
     propTweensDone: motion.ok ? motion.value.finished : 0,
     studyDimmed: motion.ok ? motion.value.dimmed : 0,
     fillIntensity: light && light.ok ? Math.round(light.value.intensity * 10) / 10 : 0,
-    gaugeShown: shown && shown.ok ? Math.round(shown.value.shown) : 0,
   };
 }

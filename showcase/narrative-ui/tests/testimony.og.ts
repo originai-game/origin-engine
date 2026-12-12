@@ -70,7 +70,7 @@ describe("Solen's testimony and the reliquary", () => {
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
     const ui = texts(run.json<UiDump>("testimony.json"));
     expect(ui.some((s) => s.includes("Inspector Vale")), "Solen names the inspector").toBe(true);
-    expect(ui, "the quest tracker's objective").toContain("Hear Solen's testimony");
+    expect(ui, "the objective belongs in the folio, not the testimony").not.toContain("Hear Solen's testimony");
     expect(drawn(run.json<DrawnDump>("reliquary-drawn.json")), "the reliquary drawn").toContain("vault-reliquary");
     run.frame("reliquary.png", () => {
       const px = run.pixels("reliquary.png");

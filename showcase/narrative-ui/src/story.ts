@@ -145,7 +145,7 @@ export const StudyStory = defineSystem(
 
     const trust = og.story.get(world, "trust");
     if (typeof trust === "number") inv.rapport = Math.max(0, Math.min(inv.maxRapport, trust));
-    og.assert.always(inv.rapport <= inv.maxRapport, "trust stays within its gauge", { rapport: inv.rapport });
+    og.assert.always(inv.rapport <= inv.maxRapport, "trust stays in range", { rapport: inv.rapport });
 
     for (const req of world.events(StudyRequest)) {
       if (req.action === "skip" && og.flow.view(world, flow)?.window === null) og.flow.skip(world, flow);
@@ -156,17 +156,8 @@ export const StudyStory = defineSystem(
         og.assert.reachable("the flow rewinds to the chapter's checkpoint", { node: mark.value.node });
       }
     }
-    const opening = og.flow.view(world, flow)?.window === null;
-    if (opening && og.input.isActionJustPressed(world, "skip")) og.flow.skip(world, flow);
-    if (og.input.isActionJustPressed(world, "replay")) og.flow.seek(world, flow, 0);
-
-    let pick: number | null = null;
-    for (const ev of world.events(StudyChoice)) pick = ev.index;
-    if (pick === null) {
-      if (og.input.isActionJustPressed(world, "choice1")) pick = 0;
-      else if (og.input.isActionJustPressed(world, "choice2")) pick = 1;
-    }
-    if (pick !== null) {
+    const pick = world.events(StudyChoice)[0]?.index;
+    if (pick !== undefined) {
       const view = og.flow.view(world, flow);
       const match = view && view.window !== null && !view.window.locked ? view.choices.find((c) => c.index === pick && c.enabled) : undefined;
       if (match) og.flow.choose(world, flow, match.index);

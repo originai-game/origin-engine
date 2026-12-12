@@ -1,11 +1,11 @@
 import { og, defineSystem, type World } from "@origingame/engine";
-import { Image, Show, Text, View, mount, t, useStore } from "@origingame/engine/ui";
-import { Button, Confirm, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { Image, Show, Text, View, mount, t, useResource, useStore, useViewport } from "@origingame/engine/ui";
+import { Confirm, MenuEntry, MenuList, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { Cutscene, setCutscenePaused } from "./cutscene.ts";
 import { NarrativeHud } from "./hud.tsx";
 import { savedCaseStore } from "./save.ts";
 import { SettingsPage } from "./settings.tsx";
-import { Investigation, StudyRequest } from "./state.ts";
+import { Investigation, StudyChoice, StudyRequest } from "./state.ts";
 import { setFlowPaused } from "./story.ts";
 
 /** The screens: the title, the study, and the pause menu that holds the world on Escape or the gamepad's Start. */
@@ -55,27 +55,56 @@ export function startUi(world: World): void {
  */
 export const StudyShell = defineSystem(
   "StudyShell",
-  { reads: [StudyRequest], writes: [StudyRequest, og.AudioSource, og.AudioSnapshot, og.PointerLock, og.Timeline], access: { resources: [Investigation], resourcesWrite: [Cutscene] } },
+  { reads: [StudyRequest], writes: [StudyChoice, StudyRequest, og.AudioSource, og.AudioSnapshot, og.PointerLock, og.Timeline], access: { resources: [Investigation], resourcesWrite: [Cutscene] } },
   (_q, _t, world) => {
     const ui = narrativeUiStores(world);
-    if (screens.top(world) === "playing") {
-      if (og.input.isActionJustPressed(world, "journal")) {
-        const open = !ui.scope.get(ui.drawerOpen);
-        ui.drawerOpen.set(open);
-        if (open) world.emit(StudyRequest, { action: "journal", value: "" });
-      }
+    const playing = screens.top(world) === "playing";
+    const settings = ui.scope.get(ui.settingsOpen);
+    if (playing && !settings && og.input.isActionJustPressed(world, "journal")) {
+      const open = !ui.scope.get(ui.drawerOpen);
+      ui.drawerOpen.set(open);
+      if (open) world.emit(StudyRequest, { action: "journal", value: "" });
     }
     // A pick closes the wheel even while its key is still held.
-    if (screens.top(world) !== "playing" || !og.input.isActionDown(world, "wheel")) ui.wheelOpen.set(false);
+    const reading = ui.scope.get(ui.drawerOpen);
+    if (!playing || reading || settings || !og.input.isActionDown(world, "wheel")) ui.wheelOpen.set(false);
     else if (og.input.isActionJustPressed(world, "wheel")) ui.wheelOpen.set(true);
-    for (const { action, value } of world.events(StudyRequest)) {
+    const overlay = reading || settings || ui.scope.get(ui.wheelOpen);
+    // Keys share the same requests as visible controls; a covered reply cannot be picked.
+    if (playing && !overlay) {
+      for (const action of ["skip", "replay", "advance"]) {
+        if (og.input.isActionJustPressed(world, action)) world.emit(StudyRequest, { action, value: "" });
+      }
+      if (og.input.isActionJustPressed(world, "choice1")) world.emit(StudyChoice, { index: 0 });
+      else if (og.input.isActionJustPressed(world, "choice2")) world.emit(StudyChoice, { index: 1 });
+    }
+    for (const { action } of world.events(StudyRequest)) {
       if (action === "continue") screens.go(world, "playing");
     }
-    const covered = screens.top(world) !== "playing";
-    setFlowPaused(world, covered && screens.top(world) === "paused");
-    setCutscenePaused(world, covered);
+    setFlowPaused(world, overlay || screens.top(world) === "paused");
+    setCutscenePaused(world, overlay || screens.top(world) !== "playing");
   },
 );
+
+/** The half-title and the bookmark share the same gilt rule and chapter imprint. */
+function Imprint(props: { title: string; compact: boolean }) {
+  return (
+    <View class="flex-col items-start gap-y-3">
+      <View class="flex-row items-center gap-x-3">
+        <View class="size-2 rotate-45 border border-[#e3bc7c]" />
+        <Text class="font-title text-xs tracking-[0.18em] uppercase text-[#e3bc7c] text-shadow-sm">{t("story.chapter.1")}</Text>
+      </View>
+      <Text role="heading" level={1} class={`font-title ${props.compact ? "text-4xl" : "text-6xl"} leading-[1.1] tracking-wide text-start text-shadow-lg text-[#fff1cf]`}>
+        {props.title}
+      </Text>
+      <View class="w-64 flex-row items-center gap-x-2">
+        <View class="w-10 h-px bg-[#d5ad70]" />
+        <View class="size-1.5 rotate-45 bg-[#d5ad70]" />
+        <View class="flex-1 h-px bg-gradient-to-r rtl:bg-gradient-to-l from-[#d5ad70] to-transparent" />
+      </View>
+    </View>
+  );
+}
 
 export function mountUi(world: World): void {
   const ui = narrativeUiStores(world);
@@ -105,65 +134,40 @@ export function mountUi(world: World): void {
     () => {
       const saved = useStore(savedCase);
       const quitOpen = useStore(ui.quitOpen);
+      const investigation = useResource(Investigation);
+      const viewport = useViewport();
+      const compact = () => viewport().height < 550 || viewport().width < 900;
       return (
         <View class="absolute inset-0 overflow-hidden pointer-events-none" focusGroup="wrap" focusMemory label={t("study.title")}>
           <Screen
             stack={screens}
             name="title"
-            class="justify-center"
+            class="justify-center items-start ps-[7%]"
             backdrop={() => (
               <>
                 <Image src="base/ui/key-art" class="absolute inset-0 w-full h-full object-cover" />
-                <View class="absolute inset-0 bg-gradient-to-r from-shade/96 via-shade/72 to-shade/20" />
-                <View class="absolute inset-0 bg-gradient-to-t from-shade/90 via-transparent to-shade/45" />
+                <View class="absolute inset-0 bg-gradient-to-r rtl:bg-gradient-to-l from-shade/90 via-shade/55 to-transparent" />
+                <View class="absolute inset-0 bg-gradient-to-t from-shade/70 to-transparent" />
               </>
             )}
           >
-            <View class="flex-col items-start gap-y-5 max-w-xl ps-6">
-              <View class="flex-row items-center gap-x-3">
-                <View class="w-10 h-px bg-gradient-to-r from-amber-300/90 to-amber-500/20" />
-                <Text class="font-title text-xs tracking-[0.28em] uppercase text-amber-300/95 text-shadow-sm">{t("story.chapter.1")}</Text>
-              </View>
-              <Text
-                role="heading"
-                level={1}
-                class="font-title text-5xl leading-[1.1] tracking-[0.07em] uppercase bg-gradient-to-b from-[#fff9eb] via-[#f5dcab] to-[#c9974c] bg-clip-text text-transparent text-shadow-lg text-start"
-              >
-                {t("study.title")}
-              </Text>
-              <Text class="font-serif text-base leading-relaxed text-amber-100/85 max-w-md text-shadow-sm text-start">{t("study.tagline")}</Text>
-              <View class="pt-3 flex-row items-center gap-x-4">
-                <Button
-                  id="new-investigation"
-                  variant="primary"
-                  size="lg"
-                  autofocus
-                  onPress={play}
-                  label={t("shell.newGame")}
-                  class="bg-gradient-to-b from-amber-500 to-amber-700 hover:from-amber-400 hover:to-amber-600 border border-amber-200/60 surface-rim surface-filigree px-9 py-3 rounded-sm shadow-raise hover:shadow-raise-hover"
-                >
-                  <Text class="font-title text-sm font-bold tracking-[0.18em] uppercase text-[#140c05] text-trim">{t("shell.newGame")}</Text>
-                </Button>
-                <Show when={saved() !== null}>
-                  <Button id="continue-case" variant="neutral" size="lg" onPress={() => request(world, "continue")} label={t("shell.continue")} class="bg-[#221810]/92 border border-amber-300/45 px-7 py-3 rounded-sm">
-                    <View class="flex-col items-start">
-                      <Text class="font-title text-sm tracking-[0.16em] uppercase text-amber-100 text-trim">{t("shell.continue")}</Text>
-                      <Text class="font-sans text-[11px] text-amber-200/75">
-                        {t("shell.continue.about", { clues: saved()?.clues ?? 0, node: t(`story.node.${(saved()?.node ?? "arrival").replace(/_.*$/, "")}`) })}
-                      </Text>
-                    </View>
-                  </Button>
-                </Show>
-                <Button id="title-settings" variant="ghost" size="lg" onPress={() => ui.settingsOpen.set(true)} label={t("shell.settings")}>
-                  <Text class="font-title text-sm tracking-[0.16em] uppercase text-amber-100/90 text-trim">{t("shell.settings")}</Text>
-                </Button>
-              </View>
+            <View class="w-[62%] max-w-xl mb-6">
+              <Imprint title={t("study.title")} compact={compact()} />
             </View>
+            <MenuList wrap label={t("study.title")} class="flex-row w-full items-start gap-x-2" itemClass="font-serif ps-5">
+              <MenuEntry id="new-investigation" label={t("shell.newGame")} class="w-52" size="md" autofocus onPress={play} />
+              <Show when={saved() !== null}>
+                <MenuEntry id="continue-case" label={t("shell.continue")} class="w-64" size="md" onPress={() => request(world, "continue")}
+                  line={t("shell.continue.about", { clues: saved()?.clues ?? 0, node: t(`story.node.${(saved()?.node ?? "arrival").replace(/_.*$/, "")}`) })} />
+              </Show>
+              <MenuEntry id="title-settings" label={t("shell.settings")} class="w-32" size="md" onPress={() => ui.settingsOpen.set(true)} />
+            </MenuList>
           </Screen>
 
-          <Screen stack={screens} name="paused" scrim class="flex-col justify-center items-start ps-8 gap-y-7" onBack={play}>
-            <Text role="heading" level={1} class="font-title text-4xl leading-none tracking-[0.14em] uppercase text-amber-50 text-shadow-lg">{t("shell.paused")}</Text>
-            <MenuList wrap label={t("shell.paused")}>
+          <Screen stack={screens} name="paused" class="flex-col justify-center items-start ps-[7%] gap-y-3" onBack={play}
+            backdrop={() => <View class="absolute inset-0 bg-gradient-to-r rtl:bg-gradient-to-l from-shade/95 via-shade/75 to-shade/20" />}>
+            <Imprint title={t(`story.node.${(investigation()?.currentNode ?? "arrival").replace(/_.*$/, "")}`)} compact={compact()} />
+            <MenuList wrap label={t("shell.paused")} itemClass="font-serif">
               <MenuEntry id="resume" label={t("shell.resume")} size="md" autofocus onPress={play} />
               <MenuEntry id="settings" label={t("shell.settings")} size="md" onPress={() => ui.settingsOpen.set(true)} />
               <MenuEntry id="rewind" label={t("shell.rewind")} size="md" onPress={() => { request(world, "rewind"); play(); }} />

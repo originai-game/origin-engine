@@ -23,23 +23,14 @@ export function startCase(world: World): void {
   if (desk !== null) og.story.mark(world, "audit", { entity: desk });
 }
 
-/** The tracked quest and its objectives, as the HUD tracker shows them. */
-export function readTracked(world: World) {
-  const tracked = og.story.quests(world).find((q) => q.tracked) ?? og.story.quest(world, "audit");
-  if (!tracked) return null;
-  return {
-    id: tracked.id,
-    title: tracked.title,
-    summary: tracked.summary,
-    status: tracked.status,
-    isNew: tracked.isNew,
-    objectives: tracked.objectives.filter((o) => !o.hidden).map((o) => ({ id: o.id, text: o.text, done: o.done })),
-  };
-}
-
 /** Every quest of the case, for the journal. */
 export function readQuests(world: World) {
-  return og.story.quests(world).map((q) => ({ id: q.id, title: q.title, status: q.status, category: q.category, updated: q.updated }));
+  return og.story.quests(world).map((q) => ({
+    id: q.id,
+    title: q.title,
+    status: q.status,
+    objectives: q.objectives.filter((o) => !o.hidden).map((o) => ({ id: o.id, text: o.text, done: o.done })),
+  }));
 }
 
 /**

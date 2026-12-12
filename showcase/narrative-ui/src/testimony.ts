@@ -168,7 +168,7 @@ export const SolenTestimony = defineSystem(
       og.assert.reachable("Solen barks", { bark: ev.bark });
     }
 
-    let advance = og.input.isActionJustPressed(world, "advance");
+    let advance = false;
     for (const req of world.events(StudyRequest)) {
       if (req.action === "advance") advance = true;
       else if (req.action === "journal") {

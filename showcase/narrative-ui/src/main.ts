@@ -13,7 +13,7 @@ import { CaseSave, CaseSaves, SAVE_MIGRATIONS, SAVE_VERSION, saveFacts, startSav
 import { ShotDirector, shotFacts, startShots } from "./shots.ts";
 import { Investigation } from "./state.ts";
 import { ChapterBookmark, StudyStory, startStudyStory, storyFacts } from "./story.ts";
-import { PropMotion, StudyMotion, buildStudy, startGauge, studyFacts } from "./study.ts";
+import { PropMotion, StudyMotion, buildStudy, studyFacts } from "./study.ts";
 import { SolenTestimony, Testimony, sayWelcome, startTestimony, testimonyFacts } from "./testimony.ts";
 import { StudyShell, mountUi, narrativeUiStores, screens, startUi } from "./ui.tsx";
 
@@ -70,7 +70,6 @@ export default og.game({
     startCutscene(world);
     reportLoading(world, "story", 0.8);
     startSound(world);
-    startGauge(world);
     startPreferences(world);
     startAchievements(world);
     startSave(world);

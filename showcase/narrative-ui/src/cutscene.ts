@@ -66,7 +66,7 @@ export const ReliquaryCutscene = defineSystem(
       if (ev.entity === e) c.value.ended = c.value.started;
     }
     const playing = c.value.started > c.value.ended;
-    const skip = og.input.isActionJustPressed(world, "skip") || world.events(StudyRequest).some((r) => r.action === "skip");
+    const skip = world.events(StudyRequest).some((r) => r.action === "skip");
     if (playing && skip) {
       og.timeline.stop(world, e);
       c.value.ended = c.value.started;

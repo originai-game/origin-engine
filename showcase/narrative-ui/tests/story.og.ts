@@ -31,19 +31,26 @@ describe("the investigation's flow", () => {
         "1.40:expect:state:rapport==80",
         "1.40:expect:state:endingsReached==1",
         "1.40:expect:state:studyDimmed==1",
-        "1.40:expect:state:gaugeShown==80",
         "1.40:expect:state:transcript>=4",
         "1.40:expect:state:caseMapReached==3",
         "1.40:dump_ui:verdict.json",
         "1.42:expect:state:fillIntensity>0",
         "1.42:dump_drawn:drawn.json",
         "1.42:screenshot:verdict.png",
-        "1.50:quit",
+        "4.60:dump_ui:quiet.json",
+        "4.65:quit",
       ].join(";"),
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
     const ui = texts(run.json<UiDump>("verdict.json"));
     expect(ui, "the verdict's title").toContain("The Archivist's Verdict");
+    expect(ui.some((s) => s.includes("Solen's Trust") && s.includes("+20"))).toBe(true);
+    const quiet = texts(run.json<UiDump>("quiet.json"));
+    expect(quiet.some((s) => s.includes("Solen's Trust"))).toBe(false);
+    expect(quiet).not.toContain("The Archivist's Verdict");
+    expect(quiet).not.toContain("Case saved");
+    expect(quiet).toContain("Journal");
+    expect(quiet).toContain("Reopen the inquiry from the study threshold.");
     expect(ui, "the reopen reply").toContain("Reopen the inquiry from the study threshold.");
     // The study behind the dialogue is drawn and, though dimmed, still lit (the step at 1.42).
     expect(drawn(run.json<DrawnDump>("drawn.json")).length, "the study drawn").toBeGreaterThanOrEqual(STUDY_SEEN);
@@ -78,6 +85,7 @@ describe("the investigation's flow", () => {
         // Paused, the chapter is rewound to its start.
         ...press(1.6, "Escape"),
         "1.75:expect:state:flowPaused==1",
+        "1.75:dump_ui:paused.json",
         "1.80:ui:activate:#rewind",
         "2.00:expect:state:flowNode==arrival",
         "2.00:expect:state:rapport==50",
@@ -93,5 +101,8 @@ describe("the investigation's flow", () => {
       ].join(";"),
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
+    const bookmark = texts(run.json<UiDump>("paused.json"));
+    expect(bookmark).toContain("Chapter I · Midnight Audit");
+    expect(bookmark).toContain("The Archivist's Verdict");
   });
 });

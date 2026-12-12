@@ -1,6 +1,6 @@
 /** What every playtest of the study shares: its invariants and its UI and draw readers. */
 
-/** Solen's trust stays on its gauge, and clues never exceed the case's four. */
+/** Solen's trust stays in range, and clues never exceed the case's four. */
 export const ALWAYS = ["state:rapport>=0", "state:rapport<=100", "state:clueCount<=4"];
 
 /** The study begins: past the title, straight into the first beat. */
@@ -19,7 +19,7 @@ export interface UiElement {
   readonly states: readonly string[];
   /** Its ancestors' ids and its own, joined by `/`. */
   readonly path: string;
-  readonly class: string;
+  readonly value: string;
   /** `view`, `text`, `image` … */
   readonly kind: string;
   readonly x: number;
