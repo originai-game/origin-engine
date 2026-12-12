@@ -3,8 +3,8 @@
 //! and Drettakis, "Approximate ambient occlusion for trees", I3D 2006): an
 //! ellipsoid of leaves placed at random, through which light dims by one
 //! extinction. [`Crown::of`] makes it from the leaves as they are drawn:
-//! the ellipsoid of their box, drawn in each way to where half of them
-//! lie outside it ([`CrownReach`]), and the extinction fitted, as the
+//! the ellipsoid of their box, drawn in towards the outer silhouette
+//! ([`CrownReach`]), and the extinction fitted, as the
 //! paper fits it, to what the leaves themselves hide from each other.
 
 use glam::Vec3;
@@ -22,8 +22,8 @@ pub const CROWN_BANDS: usize = 6;
 /// ellipsoid's radius that way, the same all the way round the trunk. The
 /// ellipsoid is the leaves' box's, which a crown fills only when it is
 /// one, and never evenly: its leaves thin out towards its longest twigs.
-/// The surface is the typical leaf's reach, half the leaves outside it in
-/// the open: a surface round every twig buries the leaves the eye sees
+/// The surface leaves the longest twigs in the open:
+/// a surface round every twig buries the leaves the eye sees
 /// (a conifer's flank, whose needles spread over a third of its radius,
 /// drew black). Each reach is one of 16 steps, so the header holds all of
 /// them in one number ([`CrownReach::packed`]) and the CPU and the GPU
@@ -105,6 +105,10 @@ impl CrownReach {
 /// material covers.
 pub type CrownLeaf = ([Vec3; 3], f32);
 
+fn covered_area(([a, b, c], coverage): &CrownLeaf) -> f32 {
+    0.5 * (*b - *a).cross(*c - *a).length() * coverage
+}
+
 /// A crown about its centre: the half-extents of its ellipsoid (zero: no
 /// crown), its reach, and its leaves' extinction per unit of length.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -171,23 +175,22 @@ impl Density {
             cell: half * 2.0 / Self::SIDE as f32,
             cells: vec![0.0; Self::SIDE.pow(3)],
         };
-        let per_area = 0.5 / (d.cell.x * d.cell.y * d.cell.z);
-        for ([a, b, c], covered) in leaves {
-            // A quarter of it at its middle and towards each corner.
-            let share = 0.125 * (*b - *a).cross(*c - *a).length() * covered * per_area;
-            let middle = (*a + *b + *c) / 3.0;
-            for at in [
-                middle,
-                (middle + *a) * 0.5,
-                (middle + *b) * 0.5,
-                (middle + *c) * 0.5,
-            ] {
-                if let Some(i) = d.index(at) {
-                    d.cells[i] += share;
-                }
+        for leaf in leaves {
+            let (cells, share) = d.deposit(leaf);
+            for i in cells.into_iter().flatten() {
+                d.cells[i] += share;
             }
         }
         d
+    }
+
+    /// A quarter of the projected area at the middle and towards each corner.
+    fn deposit(&self, leaf: &CrownLeaf) -> ([Option<usize>; 4], f32) {
+        let [a, b, c] = leaf.0;
+        let p = (a + b + c) / 3.0;
+        let cells = [p, (p + a) * 0.5, (p + b) * 0.5, (p + c) * 0.5];
+        let share = 0.125 * covered_area(leaf) / self.cell.element_product();
+        (cells.map(|at| self.index(at)), share)
     }
 
     fn index(&self, p: Vec3) -> Option<usize> {
@@ -264,20 +267,48 @@ impl Crown {
     /// no crown: a broadleaf's crowd its shell, a conifer's stand in
     /// whorls with the sky between them.
     pub fn of(centre: Vec3, leaves: &[CrownLeaf]) -> Crown {
-        let corners = || leaves.iter().flat_map(|(t, _)| *t);
+        let corners = || leaves.iter().filter(|l| l.1 > 0.0).flat_map(|(t, _)| *t);
         let half = corners().fold(Vec3::ZERO, |h, v| h.max((v - centre).abs()));
         if leaves.is_empty() || half.min_element() <= 0.0 {
             return Crown::default();
         }
         let reach = CrownReach::of(centre, half, corners());
-        let density = Density::of(centre, half, leaves);
+        let mut density = Density::of(centre, half, leaves);
         let eyes = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z, Vec3::Y];
-        let stride = leaves.len().div_ceil(Self::SAMPLES);
+        // Equal-area strata avoid repeatedly selecting the same corner of
+        // every blade when the triangle stride divides the blade's mesh.
+        let total = leaves
+            .iter()
+            .map(|l| f64::from(covered_area(l)))
+            .sum::<f64>();
+        if total <= 0.0 {
+            return Crown::default();
+        }
+        let mut area = 0.0;
+        let mut assigned = 0;
         let samples: Vec<Sample> = leaves
             .iter()
-            .step_by(stride)
-            .map(|([a, b, c], _)| {
-                let p = (*a + *b + *c) / 3.0;
+            .filter_map(|leaf| {
+                area += f64::from(covered_area(leaf));
+                let end = (area / total * Self::SAMPLES as f64).round() as usize;
+                let count = end - assigned;
+                if count == 0 {
+                    return None;
+                }
+                assigned = end;
+                // A ray starts on the receiving triangle. Remove just its
+                // deposits, not other leaves sharing its cells. Restore in
+                // reverse because multiple deposits can hit the same cell.
+                let (cells, share) = density.deposit(leaf);
+                let saved = cells.map(|cell| {
+                    cell.map(|i| {
+                        let old = density.cells[i];
+                        density.cells[i] = (old - share).max(0.0);
+                        (i, old)
+                    })
+                });
+                let [a, b, c] = leaf.0;
+                let p = (a + b + c) / 3.0;
                 let radial = (p - centre).normalize_or_zero();
                 let axis = (radial + Vec3::new(0.0, 0.45, 0.0)).normalize_or(Vec3::Y);
                 let around = gather(axis);
@@ -288,19 +319,24 @@ impl Crown {
                 let way = (p - centre) / half;
                 let h = half * reach.at(way.y / way.length().max(1e-6));
                 let q = (p - centre) / h;
-                Sample {
-                    weight: eyes.iter().map(|d| density.open(p, *d)).sum(),
+                let sample = Sample {
+                    weight: count as f32 * eyes.iter().map(|d| density.open(p, *d)).sum::<f32>(),
                     rays: std::array::from_fn(|k| {
                         let (d, w) = ray(k);
                         (path(q, d, h), density.open(p, d).sqrt(), w)
                     }),
+                };
+                for (i, old) in saved.into_iter().rev().flatten() {
+                    density.cells[i] = old;
                 }
+                Some(sample)
             })
             .collect();
         let thinnest = Self::DEPTHS.0 / half.min_element();
         let tried = (0..Self::DEPTHS.2).map(|k| thinnest * Self::DEPTHS.1.powi(k));
         let missed = |e: f32| samples.iter().map(|s| s.missed(e)).sum::<f32>();
-        let extinction = tried
+        let extinction = std::iter::once(0.0)
+            .chain(tried)
             .map(|e| (missed(e), e))
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map_or(0.0, |(_, e)| e);
@@ -310,4 +346,14 @@ impl Crown {
             extinction,
         }
     }
+}
+
+#[test]
+fn a_leaf_cannot_shade_itself_or_be_shaded_by_transparent_cards() {
+    let leaf = ([Vec3::X, Vec3::Y, Vec3::Z], 1.0);
+    let lone = Crown::of(Vec3::ZERO, &[leaf]);
+    assert_eq!(lone.extinction, 0.0);
+    let clear = (leaf.0.map(|p| p * 4.0), 0.0);
+    assert_eq!(Crown::of(Vec3::ZERO, &[clear, leaf]), lone);
+    assert!(Crown::of(Vec3::ZERO, &[leaf, leaf]).extinction > 0.0);
 }
