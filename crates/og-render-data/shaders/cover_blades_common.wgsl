@@ -152,30 +152,23 @@ fn grass_unpack(words: vec4<u32>, corner: vec2<f32>, side: f32, low: f32, range:
 // the stem rises from the root, the midpoint control carries the tilt
 // and the arch, and the tip lands where the bend puts it, the curve
 // scaled so its length stays the blade's (Gravesen's length estimate for
-// a cubic, the mean of its chord and its control polygon, twice).
+// a cubic, the mean of its chord and its control polygon).
 fn grass_curve(height: f32, offset: vec2<f32>, droop_wanted: f32) -> array<vec3<f32>, 4> {
-  let wanted = offset * height;
-  let leaning = dot(wanted, wanted) > 1e-12;
-  let droop = select(0.0, droop_wanted, leaning);
-  let horizontal = min(length(wanted) + droop * 0.7 * height, height * 0.95);
-  let dir = select(vec2<f32>(0.0), normalize(wanted), horizontal > 1e-6 && leaning);
-  let ratio = horizontal / max(height, 1e-6);
-  let p0 = vec3<f32>(0.0);
-  var p3 = vec3<f32>(dir.x * horizontal, sqrt(max(height * height - horizontal * horizontal, 0.0)) * (1.0 - 0.7 * droop), dir.y * horizontal);
-  // The stem: straight up a third of the blade, leaning a little.
-  var p1 = vec3<f32>(dir.x * horizontal * 0.05, height * 0.33, dir.y * horizontal * 0.05);
-  // The midpoint control: most of the lean, high enough for the arch.
-  let arch = mix(height * max(0.72 * (1.0 - 0.5 * ratio), 0.3), height * 0.95, min(droop * 2.0, 1.0));
-  var p2 = vec3<f32>(dir.x * horizontal * 0.6, arch, dir.y * horizontal * 0.6);
-  for (var i = 0; i < 2; i++) {
-    let chord = distance(p3, p0);
-    let polygon = distance(p1, p0) + distance(p2, p1) + distance(p3, p2);
-    let scale = height / max((chord + polygon) * 0.5, 1e-6);
-    p1 *= scale;
-    p2 *= scale;
-    p3 *= scale;
-  }
-  return array<vec3<f32>, 4>(p0, p1, p2, p3);
+  // When wind cancels the resting lean the stem passes through upright.
+  // A full droop along a vanishing offset flips the tip across the root.
+  let lean = length(offset);
+  let droop = droop_wanted * smoothstep(0.0, 0.2, lean);
+  let reach = min(lean + droop * 0.7, 0.95);
+  let dir = offset / max(lean, 1e-6);
+  // Work in the bend plane at unit height. Both length estimates scale
+  // linearly, so one scale gives the requested length for every control.
+  let stem = vec2f(reach * 0.05, 0.33);
+  let arch = vec2f(reach * 0.6, mix(0.72 * (1.0 - 0.5 * reach), 0.95, min(droop * 2.0, 1.0)));
+  let tip = vec2f(reach, sqrt(1.0 - reach * reach) * (1.0 - 0.7 * droop));
+  let polygon = length(stem) + distance(arch, stem) + distance(tip, arch);
+  let scale = 2.0 * height / (length(tip) + polygon);
+  let axis = vec3f(dir.x, 1.0, dir.y) * scale;
+  return array<vec3f, 4>(vec3f(0.0), axis * stem.xyx, axis * arch.xyx, axis * tip.xyx);
 }
 
 // The point of cubic `c` at `t`.
