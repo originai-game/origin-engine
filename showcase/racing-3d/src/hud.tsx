@@ -5,7 +5,7 @@
 // og.ui.scope stores in the tick each value is true.
 import { defineSystem, og, type World } from "@origingame/engine";
 import { Show, Text, View, formatDuration, formatNumber, t, useStore } from "@origingame/engine/ui";
-import { Readout } from "@origingame/engine/ui/controls";
+import { Readout, TouchPause } from "@origingame/engine/ui/controls";
 import { Hud as Speed } from "../assets/ui/hud.tsx";
 import { Drive } from "./car.ts";
 import { must, named } from "./must.ts";
@@ -85,6 +85,7 @@ export function Hud(props: { world: World }) {
   const revs = useStore(s.revs);
   return (
     <View class="absolute inset-0 pointer-events-none">
+      <TouchPause class="absolute top-hud-4 end-hud-4" label={t("shell.paused")} />
       {Speed({
         get kmh() { return kmh(); },
         get gear() { return racing() ? gear() : ""; },

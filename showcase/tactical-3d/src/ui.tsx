@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
 import { For, Image, Show, Text, View, mount, t, useResource } from "@origingame/engine/ui";
-import { InputGlyph, Pressable, SafeFrame, Screen, WorldAnchor, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { InputGlyph, Pressable, SafeFrame, Screen, TouchPause, WorldAnchor, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { OutpostAction, OutpostState, SQUAD_COUNT } from "./outpost.ts";
 import "../content/strings/game.en.ts";
 
@@ -106,20 +106,21 @@ function Hud(props: { world: World }) {
           <Text class={kicker}>{fps() ? t("hud.fps") : t("hud.pan")}</Text>
           <Text class="text-xs text-fg">{t("hud.camera")}</Text>
         </View>
-        <InputGlyph action="toggleCam" variant="badge" />
+        <InputGlyph action="toggleCam" shortcut variant="badge" />
       </Pressable>
+      <TouchPause class="absolute top-24 end-5" label={t("menu.paused")} />
       <Pressable id="rally" class={`${command} start-4`} label={t("hud.rally")} valueText={t(`formation.${next()}`)} onPress={() => ask("rally", next())}>
         <Image src="base/ui/icon-rally" class="size-12" />
         <View class="flex-col">
           <Text class={kicker}>{t("hud.rally")}</Text>
           <Text class="font-bold text-fg">{t(`formation.${next()}`)}</Text>
         </View>
-        <InputGlyph action="rallySquad" variant="badge" />
+        <InputGlyph action="rallySquad" shortcut variant="badge" />
       </Pressable>
       <Pressable id="coolant" class={`${command} end-4`} label={coolant()} pressed={!!st()?.vortexOn} onPress={() => ask("vortex")}>
         <Image src="base/ui/icon-coolant" class={`size-12 ${st()?.vortexOn ? "" : "opacity-40"}`} />
         <Text class="font-bold text-fg">{coolant()}</Text>
-        <InputGlyph action="toggleVortex" variant="badge" />
+        <InputGlyph action="toggleVortex" shortcut variant="badge" />
       </Pressable>
     </SafeFrame>
   );

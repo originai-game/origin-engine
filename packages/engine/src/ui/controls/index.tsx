@@ -83,6 +83,8 @@ export {
   type Viewport3DProps,
 } from "./viewport-3d";
 export {
+  TouchPause,
+  type TouchPauseProps,
   VirtualJoystick,
   type VirtualJoystickKind,
   type VirtualJoystickProps,

@@ -6,7 +6,7 @@
 // Order), then to every peer as one-tick orders.
 import { og, type TableRow, type World } from "@origingame/engine";
 import { For, Image, Show, Text, View, createEffect, createMemo, createSignal, createToastQueue, t, useClock, useRead, useResource, useStore, useViewport, useWorld } from "@origingame/engine/ui";
-import { Confirm, Currency, InventoryGrid, ItemDetail, ItemRow, KeyHints, MenuGroup, MenuPage, SafeFrame, Toaster, VirtualJoystick } from "@origingame/engine/ui/controls";
+import { Confirm, Currency, InventoryGrid, ItemDetail, ItemRow, KeyHints, MenuGroup, MenuPage, SafeFrame, Toaster, TouchPause, VirtualJoystick } from "@origingame/engine/ui/controls";
 import { Daylight } from "./daylight.ts";
 import { Farmer, farmerOf } from "./farmers.ts";
 import { coins, contents, good, goodOf } from "./goods.ts";
@@ -176,7 +176,7 @@ export function FarmHud() {
           { action: "session.pause", label: t("farm.pause") },
         ]} />
       }>
-        <VirtualJoystick id="touch-pause" action="session.pause" kind="button" class="absolute top-3 end-3 size-14" label={t("farm.pause")} />
+        <TouchPause class="absolute top-3 end-3" label={t("farm.pause")} />
         <View class="absolute bottom-12 start-8 pointer-events-auto">
           <VirtualJoystick id="stick" action="rig.move" size="md" floating label={t("farm.hint.move")} />
         </View>

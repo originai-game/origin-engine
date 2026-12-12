@@ -1,8 +1,11 @@
-import { Show, Text, View } from "@origingame/engine/ui";
+import { og } from "@origingame/engine";
+import { Show, Text, View, useRead } from "@origingame/engine/ui";
 
 export interface InputGlyphProps {
   /** Input action name whose active device glyph is rendered. */
   action?: string | undefined;
+  /** Hide a redundant shortcut next to an already labelled touch target. Keep standalone prompts visible. */
+  shortcut?: boolean | undefined;
   /** The cap's text without an `action`, and with one on a device the action has no binding on (the last-used device, as og.input.glyph reads it). */
   keyLabel?: string | undefined;
   /** Control size token (`sm`, `md`, `lg`). */
@@ -39,6 +42,7 @@ const PAD = { sm: "min-w-5 aspect-square px-0", md: "min-w-6 aspect-square px-0"
  * Also known as: key hint, key cap, button prompt, button icon, controller glyph, input hint, key icon
  */
 export function InputGlyph(props: InputGlyphProps) {
+  const touch = useRead((world) => og.input.device(world) === "touch");
   const size = () => props.size ?? "md";
   const badge = () => props.variant === "badge";
   const widePad = () => props.pad === true && (props.keyLabel?.trim().length ?? 0) > 2;
@@ -49,22 +53,21 @@ export function InputGlyph(props: InputGlyphProps) {
         : `${CAP[size()]} rounded bg-layer-2/90 border border-tint/20 surface-rim shadow-plate`
     } ${props.pad ? (widePad() ? "w-auto px-2 rounded-full" : `${PAD[size()]} rounded-full`) : ""} group-data-pressed/glyph:bg-accent/90 group-data-pressed/glyph:text-accent-fg ${props.capClass ?? ""}`;
   return (
-    <View
-      class={`group/glyph flex-row items-center justify-center flex-none pointer-events-none disabled:opacity-40 ${props.class ?? ""}`}
-      data-pressed={props.pressed === true}
-      disabled={props.disabled === true}
-      data-disabled={props.disabled === true}
-      data-pad={props.pad === true}
-      hidden
-    >
-      <Show
-        when={props.action}
-        fallback={<Text class={chipClass()}>{props.keyLabel ?? ""}</Text>}
+    <Show when={!props.shortcut || !touch()}>
+      <View
+        class={`group/glyph flex-row items-center justify-center flex-none pointer-events-none disabled:opacity-40 ${props.class ?? ""}`}
+        data-pressed={props.pressed === true}
+        disabled={props.disabled === true}
+        data-disabled={props.disabled === true}
+        data-pad={props.pad === true}
+        hidden
       >
-        <View class={chipClass()}>
-          <Text class="leading-none text-current whitespace-nowrap" glyph={props.action} glyphFallback={props.keyLabel} />
-        </View>
-      </Show>
-    </View>
+        <Show when={props.action} fallback={<Text class={chipClass()}>{props.keyLabel ?? ""}</Text>}>
+          <View class={chipClass()}>
+            <Text class="leading-none text-current whitespace-nowrap" glyph={props.action} glyphFallback={props.keyLabel} />
+          </View>
+        </Show>
+      </View>
+    </Show>
   );
 }

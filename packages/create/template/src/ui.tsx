@@ -1,6 +1,6 @@
 import { og, defineEvent, defineSystem, str, type World } from "@origingame/engine";
 import { Show, Text, View, mount, t, useStore, type UiChild } from "@origingame/engine/ui";
-import { Button, HudRail, KeyHints, MenuEntry, MenuList, MenuPage, SafeFrame, Screen, Select, SettingRow, Slider, Switch, defineScreenStack, useScreen, type ScreenRule } from "@origingame/engine/ui/controls";
+import { HudRail, KeyHints, MenuEntry, MenuList, MenuPage, SafeFrame, Screen, Select, SettingRow, Slider, Switch, TouchPause, defineScreenStack, useScreen, type ScreenRule } from "@origingame/engine/ui/controls";
 import { gameConfig } from "./game-config.ts";
 import screenRoutes from "./screens.tsx";
 import "./locales.ts";
@@ -95,12 +95,9 @@ export function mountUi(world: World, playingHud?: () => UiChild, playingTouch?:
         <Show when={screen() === "playing"}>
           <SafeFrame>
             <HudRail edge="top" end={() => (
-              <>
-                <KeyHints class="pointer-coarse:hidden" hints={[{ action: "session.pause", label: t("game.pause") }]} />
-                <Button class="hidden pointer-coarse:flex" onPress={() => showScreen(world, "paused")} label={t("game.pause")}>
-                  <Text>{t("game.pause")}</Text>
-                </Button>
-              </>
+              <TouchPause label={t("game.pause")} fallback={
+                <KeyHints hints={[{ action: "session.pause", label: t("game.pause") }]} />
+              } />
             )}>
               {playingHud?.()}
             </HudRail>

@@ -1,6 +1,6 @@
 import { og } from "@origingame/engine";
 import { For, Show, Text, View, createEffect, createSignal, createToastQueue, t, untrack, useClock, useRead, useResource, useStore, useViewport, useWorld } from "@origingame/engine/ui";
-import { Button, ChoiceList, DialogueBox, InputGlyph, RadialMenu, SafeFrame, Toaster } from "@origingame/engine/ui/controls";
+import { Button, ChoiceList, DialogueBox, InputGlyph, RadialMenu, SafeFrame, Toaster, TouchPause } from "@origingame/engine/ui/controls";
 import { Achievements } from "./achievements.ts";
 import { Folio } from "./folio.tsx";
 import { CaseSave } from "./save.ts";
@@ -75,11 +75,12 @@ export function NarrativeHud(props: { ui: NarrativeUiStores }) {
   return (
     <SafeFrame>
       <Show when={!settingsOpen() && !wheelOpen()}>
-        <View class={`absolute z-10 ${compact() ? "top-1 end-3" : "top-5 end-6"} pointer-events-auto`}>
+        <View class={`absolute z-10 flex-row items-center gap-x-2 ${compact() ? "top-1 end-3" : "top-5 end-6"} pointer-events-auto`}>
           <Button id="toggle-journal" size="sm" variant="ghost" onPress={toggleJournal} label={t(drawerOpen() ? "study.journal.close" : "study.journal.open")}>
-            <InputGlyph action="journal" size="sm" />
+            <InputGlyph action="journal" shortcut size="sm" />
             <Text class="font-serif text-sm text-amber-100 text-shadow-sm">{t(drawerOpen() ? "study.journal.close" : "study.journal.open")}</Text>
           </Button>
+          <TouchPause label={t("shell.pause")} />
         </View>
         <Show when={drawerOpen()} fallback={
           <>

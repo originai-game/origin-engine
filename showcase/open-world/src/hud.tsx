@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
 import { Image, Show, Text, View, t, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
-import { Compass, HudRail, KeyHints, Minimap, Progress, Prompt, QuestTracker, Readout, SafeFrame, type MapMarker } from "@origingame/engine/ui/controls";
+import { Compass, HudRail, KeyHints, Minimap, Progress, Prompt, QuestTracker, Readout, SafeFrame, TouchPause, type MapMarker } from "@origingame/engine/ui/controls";
 import { ISLAND_SIZE } from "../lib/grotto.ts";
 import { EXPLORER_TUNING, Explorer } from "./explorer.ts";
 import { Chart } from "./chart.ts";
@@ -223,6 +223,7 @@ export function ExploreHud() {
 
       </HudRail>
       </Show>
+      <TouchPause label={t("shell.pause")} class={`absolute top-5 ${chart()?.open ? "end-5" : viewport().width < 600 ? "start-5" : viewport().height < 540 ? "end-32" : "end-44"}`} />
     </SafeFrame>
   );
 }

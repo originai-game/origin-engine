@@ -1,10 +1,13 @@
+import { og } from "@origingame/engine";
 import {
   Show,
   Text,
   TouchPrimitive,
   View,
+  useRead,
   type UiChild,
 } from "@origingame/engine/ui";
+import { PAUSE_ACTION } from "../layout/screen-stack";
 
 /** Native touch input mode for `VirtualJoystick`. */
 export type VirtualJoystickKind = "stick" | "pad" | "button";
@@ -95,5 +98,33 @@ export function VirtualJoystick(props: VirtualJoystickProps): UiChild {
         </View>
       </Show>
     </TouchPrimitive.Root>
+  );
+}
+
+export interface TouchPauseProps {
+  /** Accessible name in the player's language. */
+  label: string;
+  /** Position in the game's HUD, inline by default. */
+  class?: string | undefined;
+  /** Content shown instead on keyboard or gamepad, such as `KeyHints`. */
+  fallback?: UiChild;
+}
+
+/**
+ * Place once in the HUD of the screen named by `defineScreenStack`'s `pause.from`.
+ * When touch is the last device used, the button drives `session.pause` like Escape or Start.
+ * `<TouchPause class="absolute top-4 end-4" label={t("game.pause")} />`
+ */
+export function TouchPause(props: TouchPauseProps): UiChild {
+  const touch = useRead((world) => og.input.device(world) === "touch");
+  return (
+    <Show when={touch()} fallback={props.fallback}>
+      <VirtualJoystick id="touch-pause" action={PAUSE_ACTION} kind="button" label={props.label} class={`size-14 ${props.class ?? ""}`}>
+        <View class="flex-row gap-x-1.5 pointer-events-none">
+          <View class="w-1.5 h-5 rounded-sm bg-fg-strong" />
+          <View class="w-1.5 h-5 rounded-sm bg-fg-strong" />
+        </View>
+      </VirtualJoystick>
+    </Show>
   );
 }

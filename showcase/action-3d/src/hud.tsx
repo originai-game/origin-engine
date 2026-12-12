@@ -1,6 +1,6 @@
 import { og } from "@origingame/engine";
 import { Image, Show, Text, View, t, useRead, useRecord, useResource } from "@origingame/engine/ui";
-import { AbilitySlot, BossBar, DamageNumbers, InputGlyph, Progress, SafeFrame, StatusGrid, Subtitles, WorldAnchor } from "@origingame/engine/ui/controls";
+import { AbilitySlot, BossBar, DamageNumbers, InputGlyph, Progress, SafeFrame, StatusGrid, Subtitles, TouchPause, WorldAnchor } from "@origingame/engine/ui/controls";
 import { Arena } from "./duel.ts";
 import { HERO_TUNING, Hero } from "./hero.ts";
 import { Intro } from "./intro.ts";
@@ -121,14 +121,6 @@ export function CombatHud() {
           />
         </Show>
 
-        {/* Top-end Combo Readout */}
-        <Show when={(hero()?.combo ?? 0) > 0}>
-          <View cue="pop" cueKey={hero()?.combo ?? 0} class="absolute top-6 end-6 flex-col items-end">
-            <Text class="font-title text-[10px] tracking-[0.22em] uppercase text-amber-300/90 text-shadow-sm">{t("arena.combo")}</Text>
-            <Text class="font-display text-3xl font-bold leading-none text-amber-200 tabular-nums text-shadow-md">{`${hero()?.combo ?? 0}×`}</Text>
-          </View>
-        </Show>
-
         {/* Bottom-start Hero Portrait & Vitals */}
         <StatusGrid
           compact
@@ -202,7 +194,7 @@ export function CombatHud() {
             ] as const
           ).map(([action, label, ability]) => (
             <View class="flex-row items-center gap-x-1.5">
-              <InputGlyph action={action} size="sm" />
+              <InputGlyph action={action} shortcut size="sm" />
               <Text class="font-sans text-[10px] font-semibold tracking-wider uppercase text-stone-100/90">{t(label)}</Text>
               <Text class="font-mono text-sm font-bold text-amber-200 tabular-nums">{`${ability()?.charges ?? 0}`}</Text>
             </View>
@@ -232,6 +224,15 @@ export function CombatHud() {
           </View>
         </View>
       </Show>
+      <View class="absolute top-6 end-6 flex-row items-start gap-x-3">
+        <Show when={intro()?.done && !captions()?.length && (hero()?.combo ?? 0) > 0}>
+          <View cue="pop" cueKey={hero()?.combo ?? 0} class="flex-col items-end">
+            <Text class="font-title text-[10px] tracking-[0.22em] uppercase text-amber-300/90 text-shadow-sm">{t("arena.combo")}</Text>
+            <Text class="font-display text-3xl font-bold leading-none text-amber-200 tabular-nums text-shadow-md">{`${hero()?.combo ?? 0}×`}</Text>
+          </View>
+        </Show>
+        <TouchPause label={t("shell.pause")} />
+      </View>
     </SafeFrame>
   );
 }

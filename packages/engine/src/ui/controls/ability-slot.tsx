@@ -95,7 +95,7 @@ export function AbilitySlot(props: AbilitySlotProps) {
       <Show when={props.action || props.showName}>
         <View class="flex-row items-center gap-x-1.5">
           <Show when={props.action}>
-            <InputGlyph action={props.action} size="sm" variant="badge" />
+            <InputGlyph action={props.action} shortcut={props.showName} size="sm" variant="badge" />
           </Show>
           <Show when={props.showName}>
             <Text class="text-xs font-semibold text-fg-soft" hidden>{props.name}</Text>

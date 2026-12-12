@@ -23,7 +23,7 @@ import {
 } from "@origingame/engine";
 
 /** The input action that pauses (ScreenStackDesc.pause), in the action map `session`. */
-const PAUSE_ACTION = "session.pause";
+export const PAUSE_ACTION = "session.pause";
 
 /** How a request moves the stack: `go` leaves every screen for one, `push` opens one over the top, `replace` swaps the top, `back` closes the top. */
 export type ScreenMove = "go" | "push" | "replace" | "back";
@@ -70,7 +70,7 @@ export interface ScreenStackDesc<Name extends string> {
   initial: NoInfer<Name>;
   /** Seconds a music slot takes to come in and go out; 0.8 left out. */
   musicFade?: number;
-  /** The pause: while `from` is the top screen, a press of the action `session.pause` (Escape, the gamepad's Start; the player cannot rebind it) opens `open` over it. The action lives in the action map `session`, which `from`'s rule must list among its `maps`. Left out, no key pauses. */
+  /** While `from` is on top, `session.pause` (Escape, gamepad Start or `TouchPause` in that screen's HUD) opens `open` over it. Include `session` in `from`'s `maps`. The player cannot rebind this action. */
   pause?: { from: NoInfer<Name>; open: NoInfer<Name> };
 }
 

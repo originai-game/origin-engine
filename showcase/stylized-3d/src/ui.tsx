@@ -1,6 +1,6 @@
 import { og, type World } from "@origingame/engine";
 import { For, Image, Show, Text, View, mount, t, useResource } from "@origingame/engine/ui";
-import { AbilitySlot, InputGlyph, Pressable, SafeFrame, Screen, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
+import { AbilitySlot, InputGlyph, Pressable, SafeFrame, Screen, TouchPause, defineScreenStack, useScreen } from "@origingame/engine/ui/controls";
 import { DASH_TICKS, LOOKS, type LookName, ShrineAction, ShrineState } from "./shrine.ts";
 import "../content/strings/game.en.ts";
 
@@ -64,6 +64,7 @@ function Hud(props: { world: World }) {
   const cycle = () => ask("look", LOOKS[(LOOKS.indexOf(look()) + 1) % LOOKS.length]);
   return (
     <SafeFrame class="pointer-events-none">
+      <TouchPause class="absolute top-5 end-5" label={t("menu.paused")} />
       <View class="absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-shade/90 to-transparent" />
       <Pressable id="cycle-style" label={t("hud.style")} valueText={t(`look.${look()}`)} onPress={cycle}
         class="absolute bottom-5 start-5 flex-row items-center gap-x-3 hover:text-accent py-3">
@@ -73,7 +74,7 @@ function Hud(props: { world: World }) {
             <For each={[...LOOKS]}>{(name: () => string) => <View class={`w-4 h-2 rounded-full -rotate-12 ${look() === name() ? "bg-accent" : "bg-tint/35"}`} />}</For>
           </View>
         </View>
-        <InputGlyph action="cycleLook" variant="badge" />
+        <InputGlyph action="cycleLook" shortcut variant="badge" />
         <Text class="text-sm text-accent-ink">{t("hud.style")}</Text>
       </Pressable>
       <Show when={st()?.styleTicks}>

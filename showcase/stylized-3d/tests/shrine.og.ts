@@ -7,6 +7,26 @@ interface Drawn {
 }
 
 describe("sakura shrine stylized 3D showcase", () => {
+  test("touch pauses through the screen stack and keyboard play hides the touch button", async () => {
+    const run = await runPlaytest({
+      size: "844x390",
+      budget: budget("prepass", "main", "overlay"),
+      commands: [
+        "0.05:show:playing",
+        "0.3:touch:1:down:400,160", "0.35:touch:1:up:400,160",
+        "0.5:dump_ui:touch.json",
+        "0.6:touch:1:down:touch-pause", "0.65:touch:1:up:796,48",
+        "0.9:expect:state:screen==paused",
+        "1:ui:activate:#resume", "1.2:expect:state:screen==playing",
+        "1.3:key_down:KeyW", "1.35:key_up:KeyW",
+        "1.5:dump_ui:keyboard.json", "1.6:quit",
+      ].join(";"),
+    });
+    const buttons = (file: string) => run.json<{ elements: { id: string }[] }>(file).elements.filter(e => e.id === "touch-pause");
+    expect(buttons("touch.json")).toHaveLength(1);
+    expect(buttons("keyboard.json")).toHaveLength(0);
+  });
+
   test("live NPR look switching, cloth, softbody, afterimage dash, beam, equipment and audio", async () => {
     const run = await runPlaytest({
       runs: 2,

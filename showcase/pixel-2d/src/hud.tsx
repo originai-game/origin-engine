@@ -1,6 +1,6 @@
 import { og } from "@origingame/engine";
 import { Image, Show, Text, View, t, useRead, useRecord, useResource, useViewport } from "@origingame/engine/ui";
-import { BossBar, IconMeter, InputGlyph, SafeFrame, VirtualJoystick } from "@origingame/engine/ui/controls";
+import { BossBar, IconMeter, InputGlyph, SafeFrame, TouchPause, VirtualJoystick } from "@origingame/engine/ui/controls";
 import { Guardian, STATE } from "./arena.ts";
 import { Embers } from "./pickups.ts";
 
@@ -72,7 +72,7 @@ export function PlatformerHud() {
 
       {/* Keep the three moves in place when the lever comes into reach. */}
       <Show when={touch()}>
-        <VirtualJoystick id="touch-pause" action="session.pause" kind="button" class="absolute top-14 end-3 size-14" label={t("shell.pause")} />
+        <TouchPause class="absolute top-14 end-3" label={t("shell.pause")} />
         <Show when={(focus()?.focus ?? 0) !== 0}>
           <VirtualJoystick id="touch-use" action="use" kind="button" size="sm" label={t("cavern.hint.lever")}
             class={viewport().width < 800 ? "absolute bottom-44 self-center" : "absolute bottom-16 self-center"} ringClass="border-[#ffe29a] bg-[#140e22]/90" />
