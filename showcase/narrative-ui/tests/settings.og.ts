@@ -103,22 +103,39 @@ describe("settings and controls", () => {
         "0.50:gamepad:-",
         "0.60:expect:state:settingsOpen==0",
         "0.65:show:playing",
-        "0.80:key_down:KeyQ",
-        "0.90:expect:state:wheelOpen==1",
-        "0.90:dump_ui:wheel.json",
-        "0.92:screenshot:wheel.png",
-        "0.95:ui:act:#action-wheel:pick:journal",
-        "1.00:key_up:KeyQ",
-        "1.10:expect:state:wheelOpen==0",
-        "1.10:expect:state:drawerOpen==1",
+        ...press(1.05, "ArrowDown"),
+        "1.15:dump_ui:before.json",
+        "1.20:key_down:KeyQ",
+        "1.40:expect:state:wheelOpen==1",
+        "1.40:move_to_text:Replay beat",
+        "1.55:dump_ui:wheel.json",
+        "1.55:screenshot:wheel.png",
+        ...press(1.60, "ArrowLeft"),
+        "1.70:dump_ui:previous.json",
+        "1.75:key_up:KeyQ",
+        "2.00:dump_ui:returned.json",
+        "2.05:key_down:KeyQ",
+        ...press(2.25, "ArrowRight"),
+        ...press(2.35, "Enter"),
+        "2.50:expect:state:wheelOpen==0",
+        "2.50:expect:state:drawerOpen==1",
+        "2.55:key_up:KeyQ",
         // A screen reader closes the folio again.
-        "1.15:ui:activate:#toggle-journal",
-        "1.25:expect:state:drawerOpen==0",
-        "1.25:expect:state:a11y>=1",
-        "1.30:quit",
+        "2.65:ui:activate:#toggle-journal",
+        "2.75:expect:state:drawerOpen==0",
+        "2.75:expect:state:a11y>=1",
+        "2.80:quit",
       ].join(";"),
     });
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
+    const focused = (file: string) => run.json<UiDump>(file).elements.find((e) => e.states.includes("focused"))?.id;
+    expect(focused("before.json")).toBe("choice-1");
+    expect(focused("wheel.json")).toBe("action-wheel");
+    expect(focused("returned.json")).toBe("choice-1");
+    // The highlighted label appears twice: on its sector and in the hub.
+    const labels = (file: string, label: string) => run.json<UiDump>(file).elements.filter((e) => e.path.includes("/action-wheel/") && e.text === label);
+    expect(labels("wheel.json", "Replay beat")).toHaveLength(2);
+    expect(labels("previous.json", "Journal")).toHaveLength(2);
     expect(texts(run.json<UiDump>("wheel.json")), "the wheel's folio entry").toContain("Journal");
     // The wheel sits whole on screen, around its centre.
     const wheel = run.json<UiDump>("wheel.json").elements.find((e) => e.id === "action-wheel");

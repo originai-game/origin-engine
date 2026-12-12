@@ -16,6 +16,7 @@ export interface UiElement {
   readonly role?: string;
   readonly name?: string;
   readonly text?: string;
+  readonly states: readonly string[];
   /** Its ancestors' ids and its own, joined by `/`. */
   readonly path: string;
   readonly class: string;

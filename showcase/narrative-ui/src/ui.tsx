@@ -64,8 +64,10 @@ export const StudyShell = defineSystem(
         ui.drawerOpen.set(open);
         if (open) world.emit(StudyRequest, { action: "journal", value: "" });
       }
-      ui.wheelOpen.set(og.input.isActionDown(world, "wheel"));
     }
+    // A pick closes the wheel even while its key is still held.
+    if (screens.top(world) !== "playing" || !og.input.isActionDown(world, "wheel")) ui.wheelOpen.set(false);
+    else if (og.input.isActionJustPressed(world, "wheel")) ui.wheelOpen.set(true);
     for (const { action, value } of world.events(StudyRequest)) {
       if (action === "continue") screens.go(world, "playing");
     }

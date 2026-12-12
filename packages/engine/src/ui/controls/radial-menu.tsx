@@ -134,6 +134,7 @@ export function RadialMenu(props: RadialMenuProps): UiChild {
     <Show when={props.open !== false}>
       <View
         {...radial.wheelProps()}
+        modal
         agentId={props.id}
         agentActions="pick"
         onAgent={(e) => {
@@ -183,6 +184,7 @@ export function RadialMenu(props: RadialMenuProps): UiChild {
             return (
               <View
                 {...merge(createMemo(() => radial.itemProps(index())))}
+                tabIndex={-1}
                 label={item().label}
                 disabled={item().disabled}
                 style={pos()}
