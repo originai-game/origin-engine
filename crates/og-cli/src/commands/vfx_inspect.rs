@@ -65,6 +65,9 @@ pub(crate) struct VfxFacts {
     pub element_count: usize,
     pub event_count: usize,
     pub param_count: usize,
+    pub params: Vec<og_cook::vfx::VfxParam>,
+    pub events: Vec<og_cook::vfx::VfxEventKey>,
+    pub elements: Vec<ElementFact>,
     pub particle_slot_budget: u64,
     pub cpu_fallback_reasons: Vec<String>,
     pub layered2d_unsupported: Vec<String>,
@@ -73,6 +76,16 @@ pub(crate) struct VfxFacts {
     pub unused_params: Vec<String>,
     pub hook_shaders: Vec<String>,
     pub derived_inline_assets: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(crate) struct ElementFact {
+    kind: &'static str,
+    at: f32,
+    life: f32,
+    when: Option<String>,
+    amount: Option<String>,
+    stretch: Option<String>,
 }
 
 fn normalize_id(raw: &str) -> String {
@@ -174,6 +187,9 @@ pub(crate) fn collect_facts(
             element_count: sheet.frames.len(),
             event_count: sheet.clips.iter().map(|c| c.events.len()).sum(),
             param_count: 0,
+            params: vec![],
+            events: vec![],
+            elements: vec![],
             particle_slot_budget: 0,
             cpu_fallback_reasons: Vec::new(),
             layered2d_unsupported: Vec::new(),
@@ -412,6 +428,23 @@ fn facts_from_vfx(bundle: &Bundle, id: &str, vfx: &Vfx) -> VfxFacts {
         element_count: vfx.elements.len(),
         event_count: vfx.events.len(),
         param_count: vfx.params.len(),
+        params: vfx.params.clone(),
+        events: vfx.events.clone(),
+        elements: vfx
+            .elements
+            .iter()
+            .map(|e| {
+                let name = |i: usize| vfx.params[i].name.clone();
+                ElementFact {
+                    kind: e.kind.name(),
+                    at: e.at,
+                    life: e.life,
+                    when: e.when.map(name),
+                    amount: e.amount.map(name),
+                    stretch: e.stretch.map(name),
+                }
+            })
+            .collect(),
         particle_slot_budget: slot_budget,
         cpu_fallback_reasons: cpu_reasons,
         layered2d_unsupported,
@@ -454,6 +487,9 @@ fn facts_from_emitter(bundle: &Bundle, id: &str, em: &Emitter) -> VfxFacts {
         element_count: 1,
         event_count: em.data.events.len(),
         param_count: 0,
+        params: vec![],
+        events: vec![],
+        elements: vec![],
         particle_slot_budget: slot_budget,
         cpu_fallback_reasons: cpu_reasons,
         layered2d_unsupported,
@@ -485,6 +521,9 @@ fn facts_from_effect(id: &str, ef: &Effect) -> VfxFacts {
         element_count: 0,
         event_count: 0,
         param_count: 0,
+        params: vec![],
+        events: vec![],
+        elements: vec![],
         particle_slot_budget: 0,
         cpu_fallback_reasons: Vec::new(),
         layered2d_unsupported: Vec::new(),
@@ -512,6 +551,25 @@ fn format_human(f: &VfxFacts) -> String {
         "  elements: {}, events: {}, params: {}, particle slots: {}",
         f.element_count, f.event_count, f.param_count, f.particle_slot_budget
     );
+    for p in &f.params {
+        let _ = writeln!(out, "  param {} = {}", p.name, p.default);
+    }
+    for e in &f.events {
+        let _ = writeln!(out, "  event {} at {}s", e.name, e.time);
+    }
+    for (i, e) in f.elements.iter().enumerate() {
+        let _ = write!(out, "  [{i}] {} at {}s, life {}s", e.kind, e.at, e.life);
+        for (key, value) in [
+            ("when", &e.when),
+            ("amount", &e.amount),
+            ("stretch", &e.stretch),
+        ] {
+            if let Some(name) = value {
+                let _ = write!(out, ", {key}: {name}");
+            }
+        }
+        out.push('\n');
+    }
     if !f.cpu_fallback_reasons.is_empty() {
         let _ = writeln!(
             out,
@@ -677,6 +735,10 @@ mod tests {
         assert_eq!(vfx.element_count, 3);
         assert_eq!(vfx.event_count, 2);
         assert_eq!(vfx.param_count, 2);
+        assert_eq!(vfx.params[0].default, 1.0);
+        assert_eq!(vfx.events[1].name, "end");
+        assert_eq!(vfx.elements[0].amount.as_deref(), Some("power"));
+        assert!(format_human(&vfx).contains("amount: power"));
         assert_eq!(vfx.particle_slot_budget, 64);
         assert!(vfx.cpu_fallback_reasons.is_empty());
         assert_eq!(vfx.layered2d_unsupported, vec!["emitterNonSprite", "beam"]);

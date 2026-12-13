@@ -450,8 +450,12 @@ fn cooked_examples(dir: &Path) -> Result<Vec<Example>, String> {
         og_cook::cook::source_project::Project::open(dir).map_err(|e| fail(e.to_string()))?;
     let index =
         og_cook::cook::source_index::Index::open(dir, &project).map_err(|e| fail(e.to_string()))?;
-    let report =
-        crate::cook::cook_roots(dir, index.entries.keys().cloned().collect()).map_err(fail)?;
+    let report = crate::cook::cook_roots(
+        dir,
+        index.entries.keys().cloned().collect(),
+        Default::default(),
+    )
+    .map_err(fail)?;
     let mut sources = std::collections::BTreeMap::new();
     for entry in index.entries.values() {
         let source = std::fs::read_to_string(dir.join(&entry.file))

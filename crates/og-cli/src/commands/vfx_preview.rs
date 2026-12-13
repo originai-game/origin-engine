@@ -1,7 +1,12 @@
 //! `og preview vfx <content-id>... [--project DIR] [--out DIR] [--size WxH]
 //! [--params '{"power":0.5}'] [--seed 42] [--release SECONDS]
+//! [--hud [--unit PX]]
 //! [--stage dusk|day] [--quality low|medium|high] [--no-cost | --cost-only | --together] [--keep] [--json]`: what an effect looks like, how big
 //! it is and what it costs, without writing a scene for it.
+//!
+//! `--hud` plays file.vfx or file.particles on a full-viewport HUD
+//! `<Effect>` instead. One run per asset fixes the first paint tick and
+//! attributes UI warnings (which don't name the asset). No world metrics.
 //!
 //! Each checked file.vfx (3D) or file.vfx2d (2D) declaration is played
 //! alone at the origin of a dark stage (`vfx_preview/stage.ts`, run inside
@@ -96,10 +101,16 @@ use std::path::{Path, PathBuf};
 pub struct PreviewVfxReq {
     /// One or more VFX content IDs or `content/*.ts` file paths.
     pub effects: Vec<String>,
+    /// Preview file.vfx or file.particles on a full-screen HUD Effect instead of a world stage. No bounds or GPU cost pass.
+    #[serde(default)]
+    pub hud: bool,
+    /// CSS pixels per effect unit with --hud (positive, default 1). The origin is the viewport centre; box emitters fill the viewport.
+    #[serde(default)]
+    pub unit: Option<f32>,
     /// Named file.vfx overrides as JSON, e.g. '{"power":0.5}'. Each selected effect must declare these names; other params use authored defaults.
     #[serde(default)]
     pub params: BTreeMap<String, f32>,
-    /// Fixed file.vfx instance seed, 1..4294967295 (default 1), shared by all passes.
+    /// Fixed file.vfx or HUD Effect seed, 1..4294967295 (default 1), shared by all passes.
     #[serde(default)]
     #[schemars(range(min = 1))]
     pub seed: Option<u32>,
@@ -194,13 +205,47 @@ impl Action for PreviewVfxAction {
     }
 }
 
+fn hud_unit(req: &PreviewVfxReq) -> Result<Option<f32>, String> {
+    if !req.hud {
+        return if req.unit.is_some() {
+            Err("--unit requires --hud".into())
+        } else {
+            Ok(None)
+        };
+    }
+    for (given, flag) in [
+        (req.release.is_some(), "--release"),
+        (req.motion.is_some(), "--motion"),
+        (req.sockets, "--sockets"),
+        (req.stage.is_some(), "--stage"),
+        (req.project_look, "--project-look"),
+        (req.look.is_some(), "--look"),
+        (req.scene.is_some(), "--scene"),
+        (req.position.is_some(), "--position"),
+        (req.camera.is_some(), "--camera"),
+        (req.quality.is_some(), "--quality"),
+        (req.together, "--together"),
+        (req.cost_only, "--cost-only"),
+    ] {
+        if given {
+            return Err(format!("{flag} does not apply to --hud Effect previews"));
+        }
+    }
+    let unit = req.unit.unwrap_or(1.0);
+    if !unit.is_finite() || unit <= 0.0 {
+        return Err("--unit requires a positive finite number of CSS pixels".into());
+    }
+    Ok(Some(unit))
+}
+
 fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
     let root = ctx
         .require_root()
         .map_err(|e| e.message)?
         .to_string_lossy()
         .into_owned();
-    let cost = !req.no_cost;
+    let hud_unit = hud_unit(&req)?;
+    let cost = !req.no_cost && !req.hud;
     let motion = if let Some(file) = req.motion {
         let bytes = std::fs::read(ctx.resolve_caller_path(&file))
             .map_err(|e| format!("--motion {file}: {e}"))?;
@@ -271,6 +316,7 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
         .map(|o| ctx.resolve_caller_path(o).to_string_lossy().into_owned());
     Ok(Args {
         effects: req.effects,
+        hud_unit,
         params: req.params,
         seed: req.seed,
         release_ticks: req.release.map(release_ticks).transpose()?,
@@ -348,6 +394,7 @@ const SPACING: f64 = 4.0;
 
 struct Args {
     effects: Vec<String>,
+    hud_unit: Option<f32>,
     params: BTreeMap<String, f32>,
     seed: Option<u32>,
     release_ticks: Option<u32>,
@@ -395,8 +442,7 @@ fn coordinates<const N: usize>(text: &str) -> Result<[f64; N], String> {
 struct Effect {
     /// Its canonical content id (`base/fx/hit`).
     id: String,
-    /// A file.vfx2d pixel effect, played as a sprite.
-    pixel: bool,
+    factory: String,
 }
 
 /// When an effect plays, from its cooked timeline.
@@ -487,7 +533,12 @@ impl Stage<'_> {
         antialias: &str,
     ) -> Result<project::NativeBundle, String> {
         let entry = self.scratch.join(format!("main-{antialias}.ts"));
-        let text = STAGE
+        let template = if self.context["hud"] == true {
+            include_str!("vfx_preview/hud.ts")
+        } else {
+            STAGE
+        };
+        let text = template
             .replace("__DIM__", dim)
             .replace("__VARIANTS__", &json!(self.variants).to_string())
             .replace("__W__", &size.0.to_string())
@@ -571,6 +622,7 @@ fn asset_id(
     root: &Path,
     arg: &str,
     index: &og_cook::cook::source_index::Index,
+    hud: bool,
 ) -> Result<Effect, String> {
     if arg.ends_with(".ogt") {
         return Err(format!(
@@ -591,15 +643,21 @@ fn asset_id(
                 .find(|e| e.file == arg || Some(e.file.as_str()) == relative)
         })
         .ok_or_else(|| format!("{arg}: no checked effect declaration in {}", root.display()))?;
-    if !matches!(entry.factory.as_str(), "vfx" | "vfx2d") {
+    if hud && !matches!(entry.factory.as_str(), "vfx" | "particles") {
         return Err(format!(
-            "{arg}: expected file.vfx or file.vfx2d, got {} (preview emitters and materials through a vfx)",
+            "{arg}: --hud requires file.vfx or file.particles, got file.{}",
+            entry.factory
+        ));
+    }
+    if !hud && !matches!(entry.factory.as_str(), "vfx" | "vfx2d") {
+        return Err(format!(
+            "{arg}: expected file.vfx or file.vfx2d, got {} (preview emitters with --hud or through a vfx)",
             entry.factory
         ));
     }
     Ok(Effect {
         id: entry.id.clone(),
-        pixel: entry.factory == "vfx2d",
+        factory: entry.factory.clone(),
     })
 }
 
@@ -720,7 +778,7 @@ fn emitter_tail(bundle: &Bundle, id: &str, depth: u32) -> Result<f32, og_cook::r
 /// Read each timeline independently: no fixed observation window or scene events.
 fn timeline(bundle: &Bundle, effect: &Effect, a: &Args) -> Result<(Timing, Value), (u8, String)> {
     let id = &effect.id;
-    if effect.pixel {
+    if effect.factory == "vfx2d" {
         let sheet = bundle.load_flipbook(id).map_err(|e| (1, e.to_string()))?;
         let clip = sheet
             .clips
@@ -744,6 +802,17 @@ fn timeline(bundle: &Bundle, effect: &Effect, a: &Args) -> Result<(Timing, Value
         return Ok((timing, json!({"pivot": frame.pivot})));
     }
     let bytes = bundle.read(id).map_err(|e| (1, e.to_string()))?;
+    if effect.factory == "particles" {
+        let em = bundle
+            .emitter(id, &bytes)
+            .map_err(|e| (1, e.to_string()))?
+            .data;
+        let mut timing = Timing::new(em.duration, em.looping, None, vec!["emitter".into()]);
+        if !em.looping {
+            timing.show = timing.show.max(f64::from(em.duration + em.max_lifetime()));
+        }
+        return Ok((timing, json!({"emitter":true,"seed":a.seed.unwrap_or(1)})));
+    }
     let vfx = bundle.vfx(id, &bytes).map_err(|e| (1, e.to_string()))?;
     let params = ordered_params(id, &vfx.params, &a.params).map_err(|e| (2, e))?;
     let impact = vfx.events.iter().find(|e| e.name == IMPACT).map(|e| e.time);
@@ -859,8 +928,12 @@ fn shots(
 ) -> Result<Vec<Shots>, String> {
     let mut done = Vec::new();
     let all: Vec<usize> = (0..effects.len()).collect();
-    for chunk in all.chunks(CHUNK) {
-        let mut commands = vec!["0:stage:show".to_string()];
+    let hud = stage.context["hud"] == true;
+    for chunk in all.chunks(if hud { 1 } else { CHUNK }) {
+        let mut commands = Vec::new();
+        if !hud {
+            commands.push("0:stage:show".to_string());
+        }
         let mut t = 0.5;
         // Each effect's frame times, in the chunk's order.
         let mut taken = Vec::new();
@@ -877,30 +950,36 @@ fn shots(
                 _ => tm.show,
             };
             let times = tm.samples(FRACTIONS, span);
-            let lift = if stage.context["enabled"] == true {
-                0.0
-            } else {
-                boxes[i].map_or(0.0, |m| m.lift())
-            };
-            commands.push(format!(
-                "{:.3}:{}",
-                t + 0.1,
-                view_command(boxes[i].map(|m| m.core), lift)
-            ));
-            commands.push(format!("{:.3}:lift:{lift:.4}", t + 0.1));
+            if !hud {
+                let lift = if stage.context["enabled"] == true {
+                    0.0
+                } else {
+                    boxes[i].map_or(0.0, |m| m.lift())
+                };
+                commands.push(format!(
+                    "{:.3}:{}",
+                    t + 0.1,
+                    view_command(boxes[i].map(|m| m.core), lift)
+                ));
+                commands.push(format!("{:.3}:lift:{lift:.4}", t + 0.1));
+            }
             commands.push(format!("{start:.3}:play:{}", effects[i].id));
             for (n, dt) in times.iter().enumerate() {
                 let at = start + dt;
                 commands.push(format!("{at:.3}:screenshot:s{i}-{n}.png"));
-                commands.push(format!("{at:.3}:dump_render:s{i}-{n}.json"));
+                if !hud {
+                    commands.push(format!("{at:.3}:dump_render:s{i}-{n}.json"));
+                }
             }
             t = start + tm.show;
-            commands.push(format!("{t:.3}:clear"));
+            if !hud {
+                commands.push(format!("{t:.3}:clear"));
+            }
             taken.push(times);
         }
         let (summary, dir) = stage.run(bundle, size, commands, t + 0.3, &[])?;
         // "WARN tick N: <text>", the run's log; each effect keeps the
-        // texts that quote its id.
+        // texts that quote its id, or all warnings in a solo HUD run.
         let logged: Vec<&str> = summary["warnings"]
             .as_array()
             .into_iter()
@@ -912,7 +991,7 @@ fn shots(
             let quoted = format!("'{}'", effects[i].id);
             let mut warnings: Vec<String> = logged
                 .iter()
-                .filter(|w| w.contains(&quoted))
+                .filter(|w| hud || w.contains(&quoted))
                 .map(|w| w.to_string())
                 .collect();
             if timing[i].elements.is_empty() {
@@ -928,6 +1007,9 @@ fn shots(
                     i64::from((n % 3) * size.0),
                     i64::from((n / 3) * size.1),
                 );
+                if hud {
+                    continue;
+                }
                 let dump = dir.join(format!("s{i}-{n}.json"));
                 let dump: Value = std::fs::read(&dump)
                     .ok()
@@ -1315,7 +1397,7 @@ fn matches_preview(
     content: &str,
 ) -> bool {
     record["effect"] == effect.id
-        && record["type"] == if effect.pixel { "vfx2d" } else { "vfx" }
+        && record["type"] == effect.factory
         && record["context"] == *context
         && record["variant"] == *variant
         && record["contentHash"] == content
@@ -1342,12 +1424,18 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
     let effects: Vec<Effect> = a
         .effects
         .iter()
-        .map(|e| asset_id(&p.root, e, &index))
+        .map(|e| asset_id(&p.root, e, &index, a.hud_unit.is_some()))
         .collect::<Result<_, _>>()
-        .map_err(fail)?;
+        .map_err(|e| (if a.hud_unit.is_some() { 2 } else { 1 }, e))?;
+    if !a.params.is_empty() && effects.iter().any(|e| e.factory == "particles") {
+        return Err((
+            2,
+            "--params requires file.vfx; file.particles has no parameters".into(),
+        ));
+    }
     let pixel: Vec<&str> = effects
         .iter()
-        .filter(|e| e.pixel)
+        .filter(|e| e.factory == "vfx2d")
         .map(|e| e.id.as_str())
         .collect();
     if !pixel.is_empty() && pixel.len() != effects.len() {
@@ -1415,16 +1503,6 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         roots.len()
     );
     let context_roots = roots[effects.len()..].to_vec();
-    let report = crate::cook::cook_roots(&p.root, roots).map_err(fail)?;
-    eprintln!("og preview vfx: {}", crate::cook::summary(&report));
-    let cooked = Bundle::open(&p.root.join("cooked")).map_err(|e| fail(e.to_string()))?;
-    let mut timing = Vec::new();
-    let mut variants = BTreeMap::new();
-    for e in &effects {
-        let (tm, variant) = timeline(&cooked, e, a)?;
-        timing.push(tm);
-        variants.insert(e.id.clone(), variant);
-    }
     let scratch = p.work_dir().join("vfx-preview");
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).map_err(|e| fail(format!("{}: {e}", scratch.display())))?;
@@ -1439,14 +1517,18 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
     std::fs::write(scratch.join("project.ts"), format!(
         "import {{ defineProject }} from '@origingame/engine/author';\nexport default defineProject({{name:'VFX preview',id:'vfx-preview',entry:'entry.ts',create:{{form:'{dim}'}}}});\n"
     )).map_err(|e| fail(e.to_string()))?;
-    let context = json!({
-        "enabled": !look.is_empty() || !a.scene.is_empty() || a.camera.is_some() || a.position != [0.0; 3],
-        "look": look, "scene": a.scene, "position": a.position, "camera": a.camera,
-        "motion": a.motion,
-        "sockets": a.sockets,
-        "stage": a.stage, "size": a.size, "quality": a.quality, "engine": p.engine,
-    });
-    let stage = Stage {
+    let context = if let Some(unit) = a.hud_unit {
+        json!({"hud":true, "unit":unit, "size":a.size, "engine":p.engine})
+    } else {
+        json!({
+            "enabled": !look.is_empty() || !a.scene.is_empty() || a.camera.is_some() || a.position != [0.0; 3],
+            "look": look, "scene": a.scene, "position": a.position, "camera": a.camera,
+            "motion": a.motion,
+            "sockets": a.sockets,
+            "stage": a.stage, "size": a.size, "quality": a.quality, "engine": p.engine,
+        })
+    };
+    let mut stage = Stage {
         project: &p,
         package: &package,
         scratch: scratch.clone(),
@@ -1454,9 +1536,35 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         quality: &a.quality,
         keep: a.keep,
         context,
-        variants,
+        variants: BTreeMap::new(),
     };
-    let show = stage.bundle(dim, a.size, "tier").map_err(fail)?;
+    // Mounting the HUD also loads the UI pack and its string tables. Cook
+    // the preview's own import graph, regardless of what the game imports.
+    let mut code = og_cook::cook::CodeGraph::default();
+    let hud = if a.hud_unit.is_some() {
+        for e in &effects {
+            stage.variants.insert(e.id.clone(), json!({"emitter":e.factory == "particles", "params":a.params, "seed":a.seed.unwrap_or(1)}));
+        }
+        let bundle = stage.bundle(dim, a.size, "tier").map_err(fail)?;
+        code =
+            og_cook::cook::CodeGraph::read(&project::graph_of(&bundle), &p.root).map_err(fail)?;
+        Some(bundle)
+    } else {
+        None
+    };
+    let report = crate::cook::cook_roots(&p.root, roots, code).map_err(fail)?;
+    eprintln!("og preview vfx: {}", crate::cook::summary(&report));
+    let cooked = Bundle::open(&p.root.join("cooked")).map_err(|e| fail(e.to_string()))?;
+    let mut timing = Vec::new();
+    for e in &effects {
+        let (tm, variant) = timeline(&cooked, e, a)?;
+        timing.push(tm);
+        stage.variants.entry(e.id.clone()).or_insert(variant);
+    }
+    let show = match hud {
+        Some(bundle) => bundle,
+        None => stage.bundle(dim, a.size, "tier").map_err(fail)?,
+    };
     if a.together {
         if dim == "2d" {
             return Err((
@@ -1532,8 +1640,8 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
             records.push(record);
         }
     } else {
-        eprintln!("og preview vfx: measuring bounds");
-        let boxes = if dim == "3d" {
+        let boxes = if dim == "3d" && a.hud_unit.is_none() {
+            eprintln!("og preview vfx: measuring bounds");
             let measure = stage.bundle(dim, a.size, "off").map_err(fail)?;
             bounds(&stage, &measure, &effects, &timing, &a.motion).map_err(fail)?
         } else {
@@ -1555,7 +1663,7 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
             });
             records.push(json!({
                 "effect": e.id,
-                "type": if e.pixel { "vfx2d" } else { "vfx" },
+                "type": e.factory,
                 "variant": stage.variants[&e.id],
                 "contentHash": content_key(&mut assets, &e.id, &context_roots),
                 "sheet": s.sheet,
@@ -1570,8 +1678,8 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
                 "core": core,
                 "raised": if stage.context["enabled"] == true { 0.0 } else { b.map_or(0.0, |m| (m.lift() * 100.0).round() / 100.0) },
                 "context": stage.context,
-                "draws": s.draws,
-                "peakParticles": s.particles,
+                "draws": a.hud_unit.is_none().then_some(s.draws),
+                "peakParticles": a.hud_unit.is_none().then_some(s.particles),
                 "warnings": s.warnings,
                 "cost": Value::Null,
             }));
@@ -1606,7 +1714,9 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
     let mut human = String::new();
     for r in &records {
         let b = &r["bounds"];
-        let size = if r["type"] == "vfx2d" {
+        let size = if let Some(unit) = a.hud_unit {
+            format!("HUD Effect, {unit} CSS px per unit")
+        } else if r["type"] == "vfx2d" {
             "a pixel effect, drawn at whole screen pixels".to_string()
         } else if b.is_null() {
             "nothing measurable".to_string()
@@ -1644,11 +1754,13 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
             "{}: {length}{impact}{release}; {size}",
             r["effect"].as_str().unwrap_or_default()
         );
-        let _ = writeln!(
-            human,
-            "  draws {}, particle slots {}",
-            r["draws"], r["peakParticles"]
-        );
+        if a.hud_unit.is_none() {
+            let _ = writeln!(
+                human,
+                "  draws {}, particle slots {}",
+                r["draws"], r["peakParticles"]
+            );
+        }
         if let Some(c) = r["cost"].as_object() {
             let ms = &c["peakFrameMs"];
             let _ = writeln!(
@@ -1673,6 +1785,25 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hud_has_its_own_scale_and_rejects_world_options_even_at_defaults() {
+        let mut req: PreviewVfxReq =
+            serde_json::from_value(json!({"effects":["base/hit"],"hud":true})).unwrap();
+        assert_eq!(hud_unit(&req), Ok(Some(1.0)));
+        req.unit = Some(0.0);
+        assert!(hud_unit(&req).is_err());
+        req.unit = Some(100.0);
+        req.position = Some("0,0,0".into());
+        assert!(hud_unit(&req).unwrap_err().contains("--position"));
+        req.position = None;
+        req.cost_only = true;
+        assert!(hud_unit(&req).unwrap_err().contains("--cost-only"));
+        req.cost_only = false;
+        assert_eq!(hud_unit(&req), Ok(Some(100.0)));
+        req.hud = false;
+        assert!(hud_unit(&req).is_err());
+    }
 
     #[test]
     fn release_is_a_positive_spawn_relative_tick() {
@@ -1791,13 +1922,16 @@ mod tests {
     fn cost_only_rejects_stale_or_different_variants() {
         let effect = Effect {
             id: "base/hit".into(),
-            pixel: false,
+            factory: "vfx".into(),
         };
         let context = json!({"quality":"high","size":[960,540]});
         let variant = json!({"params":[0.5],"seed":42,"releaseTicks":60});
         let record = json!({"effect":effect.id,"type":"vfx","context":context,"variant":variant,"contentHash":"abc"});
         let accepts = |r: &Value| matches_preview(r, &effect, &context, &variant, "abc");
         assert!(accepts(&record));
+        let mut hud = record.clone();
+        hud["context"]["hud"] = json!(true);
+        assert!(!accepts(&hud));
         for path in [
             "/variant/params/0",
             "/variant/seed",

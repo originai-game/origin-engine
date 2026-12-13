@@ -1,0 +1,39 @@
+// A separate run per asset: Effect randomness includes its first paint tick.
+import { og, type ParticleEmitter, type VfxAsset } from "@origingame/engine";
+import { createSignal, Effect, mount } from "@origingame/engine/ui";
+
+const variants: Record<string, { emitter: boolean; params?: Record<string, number>; seed: number }> = __VARIANTS__;
+const context: { unit: number } = __CONTEXT__;
+const shown = createSignal<{ effect: ParticleEmitter | VfxAsset; params?: Record<string, number>; seed: number } | null>(null);
+
+function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
+  if (!r.ok) throw new Error(r.reason);
+  return r.value;
+}
+
+export default og.game({
+  tick: 60,
+  seed: 1,
+  systems: [],
+  start(world) {
+    must(world.resource(og.Camera)).background = { r: 0.014, g: 0.02, b: 0.038 };
+    must(world.resource(og.RenderSettings)).sky = false;
+  },
+  ui(world) {
+    mount(world, () => Effect({
+      class: "absolute inset-0 text-white",
+      unit: context.unit,
+      get effect() { return shown()?.effect ?? 0; },
+      get params() { return shown()?.params; },
+      get seed() { return shown()?.seed; },
+    }), {}, { layer: "hud" });
+  },
+  commands: {
+    play(world, args) {
+      const id = args.map(String).join(":");
+      const variant = variants[id]!;
+      const effect = variant.emitter ? must(og.load.emitter(world, id)) : must(og.load.vfx(world, id));
+      shown.set({ ...variant, effect });
+    },
+  },
+});

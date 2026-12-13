@@ -752,6 +752,18 @@ fn authored(
         warnings: scan_warnings,
         prepared,
     } = scan_sources(&project, &source_index, cook_index, &options.code)?;
+    // Tool entries can import UI without a game entry. Their built-ins
+    // come from the code graph, outside the selected content declarations.
+    if options.roots.is_some()
+        && let Some(selected) = &mut project.source.selection
+    {
+        selected.extend(
+            sources
+                .iter()
+                .filter(|s| s.rel.starts_with('@'))
+                .map(|s| s.rel.clone()),
+        );
+    }
     laps.lap("scan");
     let (prepared, rigs, model_bindings) =
         pipeline::author::prepare(root, &project.source, &source_index, &mut sources, prepared)?;

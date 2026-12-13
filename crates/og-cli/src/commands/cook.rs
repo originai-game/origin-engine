@@ -141,8 +141,8 @@ pub fn cook_fast(root: &Path, threads: usize) -> Result<Report, String> {
 }
 
 /// A tooling preview cooks its own roots in fast mode, never the game's entry or boot scene.
-pub fn cook_roots(root: &Path, roots: Vec<String>) -> Result<Report, String> {
-    let mut options = options(root, 0, false, CodeGraph::default())?.with_fast(true);
+pub fn cook_roots(root: &Path, roots: Vec<String>, code: CodeGraph) -> Result<Report, String> {
+    let mut options = options(root, 0, false, code)?.with_fast(true);
     options.roots = Some(roots);
     checked_cook(root, &options)
 }
