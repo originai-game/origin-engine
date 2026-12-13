@@ -432,7 +432,7 @@ impl SsrSave {
 
 /// The reflections' passes, targets and history (`Renderer::ssr`).
 pub(crate) struct SsrRenderer {
-    pipelines: Option<Pipelines>,
+    pipelines: crate::deferred::Deferred<Pipelines>,
     targets: Option<Targets>,
     uniform: wgpu::Buffer,
     common_cache: std::cell::RefCell<
@@ -451,9 +451,16 @@ pub(crate) struct SsrRenderer {
 }
 
 impl SsrRenderer {
+    /// Asks for its passes' pipelines; whether they are made ([`crate::deferred::Deferred::ahead`]).
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn ahead(&self) -> bool {
+        self.pipelines.ahead()
+    }
+
     pub fn new(device: &wgpu::Device) -> SsrRenderer {
+        let d = device.clone();
         SsrRenderer {
-            pipelines: None,
+            pipelines: crate::deferred::Deferred::anywhere(move || Pipelines::new(&d)),
             targets: None,
             uniform: crate::traffic::create_buffer(
                 device,
@@ -591,10 +598,7 @@ impl SsrRenderer {
         frame: u64,
         prev_lit: bool,
     ) {
-        if self.pipelines.is_none() {
-            self.pipelines = Some(Pipelines::new(device));
-        }
-        let p = self.pipelines.as_ref().expect("initialized above");
+        let p = self.pipelines.wait();
         let t = self.targets.as_mut().expect("ensure_targets");
         t.ensure_groups(device, p);
         // The history is the previous frame's, or none.
@@ -675,7 +679,7 @@ impl SsrRenderer {
         prev_lit: &wgpu::TextureView,
         frame: u64,
     ) {
-        let (Some(p), Some(t)) = (&self.pipelines, &self.targets) else {
+        let (Some(p), Some(t)) = (self.pipelines.poll(), &self.targets) else {
             return;
         };
         let Some(g) = &t.groups else {

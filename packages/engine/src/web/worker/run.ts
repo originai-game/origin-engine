@@ -57,6 +57,8 @@ export class Run {
   playing = false;
   /** A manual clock has taken over; the play gate no longer has idle time. */
   driven = false;
+  /** The engine whose first scripted frame had its pipelines prepared (worker/calls.ts `frame`). */
+  prepared: unknown = null;
   ready = false;
   crashed = false;
   firstFrame = false;

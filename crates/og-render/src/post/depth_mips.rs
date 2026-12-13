@@ -91,6 +91,12 @@ pub(crate) struct DepthMipsPass {
 }
 
 impl DepthMipsPass {
+    /// Asks for its pipeline; whether it is made.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn ahead(&self) -> bool {
+        self.pipeline.ahead()
+    }
+
     pub fn new(device: &wgpu::Device) -> DepthMipsPass {
         let entries: Vec<_> = [B::Uniform, B::Tex(false)]
             .into_iter()

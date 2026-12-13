@@ -11,7 +11,7 @@ import { encodeWire } from "../src/runtime/wire.ts";
 import { callsOf } from "../src/web/worker/calls.ts";
 import { Run, type Glue } from "../src/web/worker/run.ts";
 
-test("a scripted frame waits for boot pipelines and never draws on a discarded engine", async () => {
+test("a scripted frame starts its pipelines with a frame that does not tick, and never draws on a discarded engine", async () => {
   const run = new Run(() => {});
   const events: string[] = [];
   let settled = 0;
@@ -22,6 +22,7 @@ test("a scripted frame waits for boot pipelines and never draws on a discarded e
       return encodeWire({ ok: true });
     },
     og_web_frames_in_flight: () => 0,
+    og_web_frame_skipped: () => 0,
   } as unknown as Glue;
   const engine = {
     frame: (ms: number) => events.push(`draw ${ms}`),
@@ -35,12 +36,12 @@ test("a scripted frame waits for boot pipelines and never draws on a discarded e
   expect(events).toEqual([]);
   settled = 2;
   await first;
-  expect(events).toEqual(["scripted", "draw 17", "display"]);
+  expect(events).toEqual(["draw 0", "scripted", "draw 17", "display"]);
   settled = 0;
   const pending = frame(engine, [19]);
   run.engine = null;
   await expect(pending).rejects.toThrow("engine stopped");
-  expect(events).toHaveLength(3);
+  expect(events).toHaveLength(4);
 });
 
 function frameBytes(payload: Uint8Array): Uint8Array {

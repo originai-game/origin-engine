@@ -277,6 +277,13 @@ pub(crate) struct ContactPasses {
 }
 
 impl ContactPasses {
+    /// Asks for its pipelines; whether they are made.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn ahead(&self) -> bool {
+        let made = [self.pipeline.ahead(), self.compose.ahead()];
+        made.iter().all(|&m| m)
+    }
+
     pub fn new(device: &wgpu::Device) -> ContactPasses {
         let stride = (std::mem::size_of::<DispatchUniform>() as u32)
             .next_multiple_of(device.limits().min_uniform_buffer_offset_alignment);

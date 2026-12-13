@@ -17,6 +17,21 @@ impl ParticleRenderer {
         self.effect_meshes.set_shadow_filter(features);
     }
 
+    /// Asks for the compute pipelines a loaded emitter runs; whether they are
+    /// made (true with none loaded).
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn ahead(&self) -> bool {
+        if self.reachable.2.is_empty() {
+            return true;
+        }
+        let made = [
+            self.sim.ahead(),
+            self.compact_pipeline.ahead(),
+            self.sprites_pipeline.ahead(),
+        ];
+        made.iter().all(|&m| m)
+    }
+
     /// Makes one compute pipeline not yet made; false when all are
     /// ([`crate::Renderer::warm`]).
     pub(crate) fn warm(&self) -> bool {

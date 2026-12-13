@@ -25,6 +25,9 @@ function adapterOf(run: Run): string {
   return report ? adapterName(report["info"] as Parameters<typeof adapterName>[0]) : "none";
 }
 
+/** Display frames at most before an engine's first scripted frame, each after the pipelines the last one started. */
+const PREPARE_FRAMES = 8;
+
 /** The calls `run` answers. */
 export function callsOf(run: Run): Calls {
   return {
@@ -69,12 +72,23 @@ export function callsOf(run: Run): Calls {
     fault: (e, [site]) => run.glue?.og_web_lanes_fault?.(e.id, String(site)) ?? false,
     frame: async (e, [ms]) => {
       run.driven = true;
-      // Ready precedes the first complete frame. Let its batches settle before
-      // a scripted draw would force every pending job into one synchronous task.
-      while (!run.firstFrame && !run.crashed && run.engine === e && compiling(run.glue) > 0) {
-        await new Promise((resolve) => setTimeout(resolve, 16));
+      // A scripted frame waits for every pipeline it meets, and on the web a wait compiles on the GPU process's main
+      // task, where a cold driver cache outlasted Chrome's watchdog. So before an engine's first scripted frame, display
+      // frames that do not tick (frame(0), as the play gate's first frame) start what it draws with on the browser's
+      // asynchronous constructors, until one draws the whole scene with none compiling.
+      const settled = async () => {
+        while (!run.crashed && run.engine === e && compiling(run.glue) > 0) await new Promise((resolve) => setTimeout(resolve, 16));
+        if (run.crashed || run.engine !== e) throw new Error("the engine stopped before the scripted frame");
+      };
+      if (run.prepared !== e) {
+        run.prepared = e;
+        for (let i = 0; i < PREPARE_FRAMES; i++) {
+          await settled();
+          run.relay(e.frame(0));
+          if (run.glue!.og_web_frame_skipped() === 0 && compiling(run.glue) === 0) break;
+        }
       }
-      if (run.crashed || run.engine !== e) throw new Error("the engine stopped before the scripted frame");
+      await settled();
       // A harness's frame is scripted: it waits for every pipeline it meets (og-render gpu/deferred.rs), as the
       // native one does. Its time is the harness's and the machine's, not the display's: automatic quality must
       // not read it (a loaded machine stepped the same script down a render-scale rung at a different tick each run).

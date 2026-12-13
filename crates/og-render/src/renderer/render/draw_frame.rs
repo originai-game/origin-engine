@@ -54,6 +54,21 @@ impl Renderer {
         }
         self.reach = super::readback::Reach::of(scene);
         self.particles.gpu.note_loaded(scene);
+        // On the web a frame that would wait compiles on the GPU process's
+        // main task, where a cold driver cache outlasted Chrome's watchdog.
+        // These passes' pipelines are drawn with outside a pass that can skip
+        // a draw, so a display frame asks for them ahead, on the browser's
+        // asynchronous constructors, and draws nothing until they are made:
+        // it counts as skipped, so the play gate (or the harness's prepare
+        // frames) draws it again. A frame that waits still makes them at once.
+        #[cfg(target_arch = "wasm32")]
+        if !crate::deferred::waits() && !self.pass_pipelines_ahead(scene) {
+            if let Some(gc) = self.visibility.gpu_cull.as_mut() {
+                gc.dropped();
+            }
+            crate::deferred::skip();
+            return Ok(FrameStats::default());
+        }
 
         // Match surface two-frame latency for offscreen submissions.
         #[cfg(not(target_arch = "wasm32"))]
@@ -105,6 +120,26 @@ impl Renderer {
             self.node_bind_and_encode(scene, target, prep, fx, cw, ug, frames, plans, &mut stages)?;
         self.stage_ms = stages.done;
         Ok(stats)
+    }
+
+    /// Asks for the pipelines of the passes drawn outside a skipping pass
+    /// (see `draw_frame`); whether all are made.
+    #[cfg(target_arch = "wasm32")]
+    fn pass_pipelines_ahead(&self, scene: &RenderScene) -> bool {
+        let post = &scene.look.post;
+        let quality = &scene.frame.quality;
+        let depth_mips = (quality.ambient_occlusion && post.ao.is_some())
+            || (quality.global_illumination && quality.ssgi && post.gi.is_some());
+        let made = [
+            !quality.bloom || post.bloom.is_none() || self.post.bloom_spd.ahead(),
+            !matches!(scene.frame.camera.exposure, Exposure::Auto { .. })
+                || self.post.exposure_hist.ahead(),
+            !quality.contact_shadows || !self.reach.world || self.post.contact.ahead(),
+            !depth_mips || self.post.depth_mips.ahead(),
+            self.frame_ssr(scene).is_none() || self.ssr.ahead(),
+            self.particles.gpu.ahead(),
+        ];
+        made.iter().all(|&m| m)
     }
 
     /// Updates shadow filter variant selectors on filter change without

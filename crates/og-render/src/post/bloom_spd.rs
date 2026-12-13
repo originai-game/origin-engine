@@ -136,6 +136,18 @@ pub(crate) struct DownDispatch {
 }
 
 impl BloomSpdPass {
+    /// Asks for its pipelines; whether they are made.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn ahead(&self) -> bool {
+        let made = [
+            self.prefilter.ahead(),
+            self.down.ahead(),
+            self.spd3.ahead(),
+            self.up.ahead(),
+        ];
+        made.iter().all(|&m| m)
+    }
+
     pub fn new(device: &wgpu::Device) -> BloomSpdPass {
         let make_layout = |label: &str, entries: &[(u32, B)]| {
             let list: Vec<_> = entries

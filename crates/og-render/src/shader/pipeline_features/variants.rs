@@ -297,6 +297,12 @@ impl<C: Cell> Variants<C> {
         if wanted | Features::FILTERS == Features::ALL {
             return full.get();
         }
+        // A scripted browser capture needs the full shaders. Request them
+        // with the draws it will capture, before the readback starts.
+        #[cfg(target_arch = "wasm32")]
+        if crate::deferred::waits() {
+            full.start_at(Priority::Background);
+        }
         let now = now();
         let exact = self.exact(wanted);
         if let Some(lean) = exact {
