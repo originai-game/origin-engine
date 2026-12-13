@@ -901,6 +901,7 @@ impl VfxInput {
                 }
             };
             elements.push(native::VfxElement {
+                muted: false,
                 at,
                 life,
                 offset: input.offset.unwrap_or([0.0; 3]).into(),

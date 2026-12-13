@@ -695,6 +695,7 @@ fn effect_plays_a_composed_effects_elements_and_what_it_cues() {
     // later 30 units to the right and 20 up, a shake and an event at a
     // quarter of a second.
     let element = |at: f32, offset: [f32; 2], kind: VfxKind| VfxElement {
+        muted: false,
         at,
         life: 0.0,
         offset: og_core::glam::Vec3::new(offset[0], offset[1], 0.0),

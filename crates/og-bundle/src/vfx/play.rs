@@ -206,9 +206,10 @@ impl Vfx {
         })
     }
 
-    /// Whether element `i` plays with these values (its `when` above 0).
+    /// Whether element `i` is selected and its `when`, if any, is above 0.
     pub fn plays(&self, i: usize, values: &[f32; MAX_PARAMS]) -> bool {
-        self.elements[i].when.is_none_or(|p| values[p] > 0.0)
+        let el = &self.elements[i];
+        !el.muted && el.when.is_none_or(|p| values[p] > 0.0)
     }
 
     /// What element `i`'s `stretch` multiplies its length by with these
@@ -1253,6 +1254,7 @@ mod tests {
 
     fn base_element(kind: VfxKind) -> VfxElement {
         VfxElement {
+            muted: false,
             at: 0.0,
             life: 0.0,
             offset: Vec3::ZERO,

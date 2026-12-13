@@ -101,6 +101,26 @@ pub(crate) struct Loaded {
     pub has_sim_elements: bool,
 }
 
+impl Loaded {
+    fn new(id: String, bundle: Option<usize>, vfx: Vfx, links: Vec<Link>, lives: Vec<f32>) -> Self {
+        let mut selected = vfx.elements.iter().filter(|e| !e.muted);
+        let has_emitters = selected
+            .clone()
+            .any(|e| matches!(e.kind, VfxKind::Emitter { .. }));
+        let has_sim_elements =
+            has_emitters || selected.any(|e| matches!(e.kind, VfxKind::Trail { .. }));
+        Self {
+            id,
+            bundle,
+            vfx,
+            links,
+            lives,
+            has_emitters,
+            has_sim_elements,
+        }
+    }
+}
+
 /// The effects a world loaded, by load index; shared by the loads, the
 /// og.vfx system and extraction.
 pub(crate) type Registry = Arc<Mutex<Vec<Arc<Loaded>>>>;
@@ -158,7 +178,9 @@ pub(crate) fn ui_effect(
     let parts = loaded
         .links
         .iter()
-        .map(|link| match link {
+        .zip(&loaded.vfx.elements)
+        .map(|(link, el)| match link {
+            _ if el.muted => EffectPart::None,
             Link::Emitter(_, h) => {
                 emitter(*h).map_or(EffectPart::None, |e| EffectPart::Emitter(Box::new(e)))
             }
@@ -322,24 +344,8 @@ pub(crate) fn load(eng: &crate::engine::Engine, path: &str) -> Result<usize, Str
             })
             .collect()
     };
-    let has_emitters = vfx
-        .elements
-        .iter()
-        .any(|e| matches!(e.kind, VfxKind::Emitter { .. }));
-    let has_sim_elements = vfx
-        .elements
-        .iter()
-        .any(|e| matches!(e.kind, VfxKind::Emitter { .. } | VfxKind::Trail { .. }));
     let mut r = lock(&registry);
-    r.push(Arc::new(Loaded {
-        id,
-        bundle: owner,
-        vfx,
-        links,
-        lives,
-        has_emitters,
-        has_sim_elements,
-    }));
+    r.push(Arc::new(Loaded::new(id, owner, vfx, links, lives)));
     eng.render.borrow_mut().effects.vfx = Some(registry.clone());
     Ok(r.len() - 1)
 }
@@ -405,6 +411,56 @@ pub fn og_load_vfx(world: u32, path: String) -> Result<u64, String> {
     })
 }
 
+pub fn og_vfx_select(world: u32, asset: f64, layers: &[u8]) -> Result<u64, String> {
+    let layers: Vec<u32> = crate::host::wire::decode(Some(layers), "layers")?;
+    if layers.is_empty() {
+        return Err("layers must contain at least one element index".into());
+    }
+    let eng = crate::engine::engine(world)?;
+    let mut registry = lock(&eng.modules.vfx.0);
+    let source = index(asset as u64)
+        .and_then(|i| registry.get(i))
+        .filter(|l| !l.id.is_empty() && asset.fract() == 0.0)
+        .ok_or_else(|| format!("{asset} is not a vfx loaded in this world (og.load.vfx)"))?;
+    let mut muted = vec![true; source.vfx.elements.len()];
+    for i in layers {
+        let Some(el) = source.vfx.elements.get(i as usize) else {
+            return Err(format!("{}: element index {i} is out of range", source.id));
+        };
+        if el.muted {
+            return Err(format!(
+                "{}: element {i} is outside the selection",
+                source.id
+            ));
+        }
+        muted[i as usize] = false;
+    }
+    // The original is always first for this id, so load(path) still finds it.
+    if let Some(i) = registry.iter().position(|l| {
+        l.id == source.id
+            && l.vfx
+                .elements
+                .iter()
+                .map(|e| e.muted)
+                .eq(muted.iter().copied())
+    }) {
+        return Ok(handle(i) as u64);
+    }
+    let mut vfx = source.vfx.clone();
+    for (el, muted) in vfx.elements.iter_mut().zip(muted) {
+        el.muted = muted;
+    }
+    let selection = Loaded::new(
+        source.id.clone(),
+        source.bundle,
+        vfx,
+        source.links.clone(),
+        source.lives.clone(),
+    );
+    registry.push(Arc::new(selection));
+    Ok(handle(registry.len() - 1) as u64)
+}
+
 pub fn og_vfx_info(world: u32, asset: f64) -> Result<crate::host::wire::VfxInfo, String> {
     (|| {
         crate::engine::engine(world)?;
@@ -414,6 +470,7 @@ pub fn og_vfx_info(world: u32, asset: f64) -> Result<crate::host::wire::VfxInfo,
             asset: asset as u64,
             duration: v.duration,
             r#loop: v.looping,
+            sustain: v.sustain.into_iter().flatten().collect(),
             events: v.events.iter().map(|e| e.name.clone()).collect(),
             impact: v
                 .events
@@ -462,11 +519,9 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
             // needs a 2D draw, none silently stays 3D.
             let eng = crate::engine::engine(world)?;
             let rs = eng.render.borrow();
-            if let Some((i, e)) =
-                l.vfx.elements.iter().enumerate().find(|(i, e)| {
-                    !crate::present::vfx::layered_draw(&e.kind, &rs.scene, &l.links[*i])
-                })
-            {
+            if let Some((i, e)) = l.vfx.elements.iter().enumerate().find(|(i, e)| {
+                !e.muted && !crate::present::vfx::layered_draw(&e.kind, &rs.scene, &l.links[*i])
+            }) {
                 let what = match e.kind {
                     VfxKind::Emitter { .. } => "an emitter that is not sprite mode (render sprite)",
                     _ => e.kind.name(),
@@ -1259,7 +1314,7 @@ fn system(
                 .elements
                 .iter()
                 .zip(&l.lives)
-                .filter(|(_, live)| **live > 0.0)
+                .filter(|(el, live)| !el.muted && **live > 0.0)
                 .map(|(el, live)| {
                     let end = if let Some([_, s1]) = fx.sustain {
                         let rel = stopped.unwrap_or(s);

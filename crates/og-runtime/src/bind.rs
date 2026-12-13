@@ -169,7 +169,7 @@ pub mod exports {
         og_path_nearest, og_path_sample, og_timeline_captions, og_timeline_info, og_timeline_pause,
         og_timeline_play, og_timeline_seek, og_timeline_stop,
     };
-    pub use super::vfx::{og_load_vfx, og_vfx_info, og_vfx_spawn};
+    pub use super::vfx::{og_load_vfx, og_vfx_info, og_vfx_select, og_vfx_spawn};
     pub use super::video::{
         og_load_video, og_load_video_info, og_video_buffering, og_video_capabilities,
         og_video_set_quality,

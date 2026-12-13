@@ -58,6 +58,9 @@ pub struct VfxEventKey {
 /// One element: when it runs, where it sits, what it is.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct VfxElement {
+    /// Excluded by og.vfx.select at runtime. Keep the slot for indices and seeds.
+    #[serde(skip)]
+    pub muted: bool,
     /// Seconds from the effect's start.
     pub at: f32,
     /// Seconds it lasts (`life`, or `until` − `at`); 0 for an instant

@@ -217,6 +217,8 @@ pub struct VfxInfo {
     pub duration: f32,
     /// Whether it starts over at its end.
     pub r#loop: bool,
+    /// The sustain window [start, end] in seconds, or empty without one.
+    pub sustain: List<f32>,
     /// Its events' names in time order, `impact` included.
     pub events: List<String>,
     /// Its impact's time, or -1 without one.
@@ -245,6 +247,20 @@ pub fn spawn(
     /// The effect and where.
     desc: VfxSpawnDesc,
 ) -> Result<Entity> {
+}
+
+/// Return a cached asset that plays only the selected elements without changing the original. Keeps element indices, seeds, parameters and the event timeline. og.vfx.info still lists all elements.
+#[og::returns(
+    "Refused for an unloaded asset, an empty selection or an index outside the asset or current selection."
+)]
+pub fn select(
+    /// The world.
+    world: World,
+    /// The loaded effect or a previous selection.
+    asset: VfxAsset,
+    /// Zero-based indices into og.vfx.info's elements, not a camera layer mask. Order and duplicates do not matter.
+    layers: List<u32>,
+) -> Result<VfxAsset> {
 }
 
 /// What a loaded composed effect holds.

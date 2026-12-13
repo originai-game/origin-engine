@@ -723,6 +723,9 @@ macro_rules! __og_host_bindings_present {
             fn og_vfx_spawn(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_vfx_spawn(world, desc.as_deref()))
             }
+            fn og_vfx_select(&self, world: u32, asset: f64, layers: Self::Bytes) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_vfx_select(world, asset, &layers))
+            }
             fn og_vfx_info(&self, world: u32, asset: f64) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_vfx_info(world, asset))
             }

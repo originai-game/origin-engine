@@ -9,9 +9,9 @@ use og_render::RenderScene;
 use og_runtime::wire::WireValue;
 use og_runtime::{
     Dispatch, Fetch, Hooks, RenderBackend, og_engine_create, og_engine_frame, og_game_game,
-    og_host_begin_bundle, og_load_vfx, og_system_define_system, og_vfx_info, og_vfx_spawn,
-    og_world_alive, og_world_events, og_world_get_tick, og_world_restore, og_world_snapshot,
-    set_hooks, set_render_backend,
+    og_host_begin_bundle, og_load_vfx, og_system_define_system, og_vfx_info, og_vfx_select,
+    og_vfx_spawn, og_world_alive, og_world_events, og_world_get_tick, og_world_restore,
+    og_world_snapshot, set_hooks, set_render_backend,
 };
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -129,6 +129,13 @@ fn project() -> &'static Path {
         write(
             "fx/hum.ts",
             "file.vfx({duration:1,looping:true,elements:[{node:{kind:'emitter',asset:ref('base/fx/ember')}}]})",
+        );
+        write(
+            "fx/mixed.ts",
+            "file.vfx({duration:0.4,params:[{name:'power',default:1}],events:[{time:0.1,name:'impact'}],elements:[
+             {life:0.4,node:{kind:'emitter',asset:ref('base/fx/ember')}},
+             {life:0.4,node:{kind:'flipbook',asset:ref('base/fx/burst'),size:1}},
+             {life:0.4,amount:'power',node:{kind:'flipbook',asset:ref('base/fx/burst'),size:2}}]})",
         );
         let report = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
         assert!(report.ok(), "{:?}", report.errors());
@@ -535,6 +542,47 @@ fn vfx_field(engine: u32, e: f64, field: &str) -> WireValue {
 }
 
 #[test]
+fn selection_keeps_declaration_indices_links_and_events_but_not_muted_tails() {
+    let (seen, drawn) = (Seen::default(), Drawn::default());
+    let engine = watched(&seen, &drawn);
+    let original = og_load_vfx(engine, "base/fx/mixed".into()).unwrap();
+    let select = |asset: u64, layers| og_vfx_select(engine, asset as f64, &wire(layers));
+    for invalid in [json!([]), json!([3]), json!([-1]), json!([1.5])] {
+        assert!(select(original, invalid).is_err());
+    }
+    assert!(select(0, json!([0])).is_err());
+    assert_eq!(select(original, json!([0, 1, 2])).unwrap(), original);
+    let sprites = select(original, json!([2, 1, 2])).unwrap();
+    assert_eq!(select(original, json!([1, 2])).unwrap(), sprites);
+    assert!(select(sprites, json!([0, 2])).is_err());
+    let last = select(sprites, json!([2])).unwrap();
+    assert_eq!(select(original, json!([2])).unwrap(), last);
+    assert_eq!(
+        og_load_vfx(engine, "base/fx/mixed".into()).unwrap(),
+        original
+    );
+    let info = og_vfx_info(engine, last as f64).unwrap();
+    assert_eq!(info.elements, ["emitter", "flipbook", "flipbook"]);
+    assert_eq!(info.params, ["power"]);
+    assert!(info.sustain.is_empty());
+    let layered = |asset| {
+        og_vfx_spawn(
+            engine,
+            Some(&wire(json!({"asset":asset,"layered":true,"params":[3]}))),
+        )
+    };
+    assert!(layered(original).is_err());
+    assert!(layered(last).is_ok());
+    ticks(engine, 5);
+    let frame = drawn.borrow().last().unwrap().clone();
+    assert_eq!(frame.4.len(), 1);
+    assert!((frame.4[0].1 - 6.0).abs() < 1e-4);
+    ticks(engine, 25);
+    let names: Vec<_> = seen.borrow().iter().map(|s| s.1.clone()).collect();
+    assert_eq!(names, ["impact", "ended"]);
+}
+
+#[test]
 fn events_snapshot_effective_values_at_each_cue_and_replay_them() {
     let engine = watched(&Seen::default(), &Drawn::default());
     let asset = og_load_vfx(engine, "base/fx/contact".into()).unwrap();
@@ -819,6 +867,10 @@ fn release_at_the_rounded_sustain_start_plays_the_outro() {
     let seen = Seen::default();
     let engine = watched(&seen, &Drawn::default());
     let asset = og_load_vfx(engine, "base/fx/hold".into()).unwrap();
+    assert_eq!(
+        og_vfx_info(engine, asset as f64).unwrap().sustain,
+        [0.304, 0.9]
+    );
     for elapsed in [17, 18] {
         seen.borrow_mut().clear();
         let stop = og_world_get_tick(engine) + elapsed;

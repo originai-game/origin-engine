@@ -955,6 +955,7 @@ pub fn from_compact_json(text: &str) -> Result<Vfx, String> {
             other => return Err(format!("unknown vfx node kind: {other:?}")),
         };
         elements.push(VfxElement {
+            muted: false,
             at: opt_f32(m, "at", 0.0)?,
             life: opt_f32(m, "life", 0.0)?,
             offset: Vec3::from(opt_vec3(m, "offset", [0.0; 3])?),
@@ -986,6 +987,7 @@ mod tests {
 
     fn sample_explosion() -> Vfx {
         let em = |id: &str, y: f32| VfxElement {
+            muted: false,
             at: 0.0,
             life: 0.0,
             offset: Vec3::new(0.0, y, 0.0),
@@ -1020,6 +1022,7 @@ mod tests {
                 em("base/vfx/cinematic-realism/emitters/embers", 0.2),
                 em("base/vfx/cinematic-realism/emitters/debris", 0.3),
                 VfxElement {
+                    muted: false,
                     at: 0.0,
                     life: 0.45,
                     offset: Vec3::new(0.0, 0.6, 0.0),
@@ -1040,6 +1043,7 @@ mod tests {
                     },
                 },
                 VfxElement {
+                    muted: false,
                     at: 0.0,
                     life: 0.0,
                     offset: Vec3::ZERO,

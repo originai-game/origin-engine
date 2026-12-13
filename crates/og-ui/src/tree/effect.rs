@@ -138,6 +138,7 @@ impl EffectSource {
                 sustain: None,
                 events: Vec::new(),
                 elements: vec![VfxElement {
+                    muted: false,
                     at: 0.0,
                     life: 0.0,
                     offset: Vec3::ZERO,
@@ -176,6 +177,9 @@ impl EffectSource {
             }
         };
         for (el, part) in self.vfx.elements.iter().zip(&self.parts) {
+            if el.muted {
+                continue;
+            }
             match (&el.kind, part) {
                 (VfxKind::Mesh { .. }, _) => push("mesh"),
                 (VfxKind::Trail { .. }, _) => push("trail"),
@@ -1118,6 +1122,7 @@ mod tests {
             ..Default::default()
         };
         let mk = |kind| VfxElement {
+            muted: false,
             at: 0.0,
             life: 0.5,
             offset: Vec3::ZERO,
@@ -1130,7 +1135,7 @@ mod tests {
             color_source: None,
             kind,
         };
-        let src = EffectSource {
+        let mut src = EffectSource {
             vfx: Arc::new(Vfx {
                 duration: 1.0,
                 looping: false,
@@ -1186,5 +1191,9 @@ mod tests {
                 "light"
             ]
         );
+        for el in &mut Arc::make_mut(&mut src.vfx).elements[..3] {
+            el.muted = true;
+        }
+        assert_eq!(src.undrawn_all(), ["light"]);
     }
 }
