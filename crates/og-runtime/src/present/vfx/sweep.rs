@@ -226,13 +226,27 @@ impl Pose {
     }
 }
 
-// Limit the tangents to this chord: a long preceding step must not pull
-// a short stopping segment back past its endpoints.
+// Both sides of a knot need the same derivative, including when a fast
+// swing brakes abruptly. Limit it by the shorter adjacent step.
+fn tangent(before: Vec3, after: Vec3) -> Vec3 {
+    let limit = before.length().min(after.length());
+    ((before + after) * 0.5).clamp_length_max(limit)
+}
+
 fn curve(prev: Vec3, a: Vec3, b: Vec3, next: Vec3, t: f32) -> Vec3 {
-    let length = a.distance(b);
-    let m = ((b - prev) * 0.5).clamp_length_max(length);
-    let n = ((next - a) * 0.5).clamp_length_max(length);
+    let m = tangent(a - prev, b - a);
+    let n = tangent(b - a, next - b);
     a.lerp(b, t * t * (3.0 - 2.0 * t)) + (m * (1.0 - t) - n * t) * (t * (1.0 - t))
+}
+
+#[test]
+fn braking_at_a_turn_has_one_velocity_on_both_sides() {
+    let (a, b, c) = (-Vec3::X, Vec3::ZERO, Vec3::Y * 0.1);
+    let dt = 0.001;
+    let arrival = (b - curve(a, a, b, c, 1.0 - dt)) / dt;
+    let departure = (curve(a, b, c, c, dt) - b) / dt;
+    assert!(arrival.abs_diff_eq(departure, 0.004));
+    assert!(departure.length() > 0.09);
 }
 
 #[test]
