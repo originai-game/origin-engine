@@ -583,7 +583,6 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     };
 
     let untilTick = -1;
-    const scheduledAt = worldTick();
     if (commands !== undefined) {
       const report = engine.probe.commands(commands) as { scheduled: number; untilTick: number; warnings: string[] } | null;
       drain();
@@ -595,17 +594,17 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     // --forks: snapshots at evenly spaced ticks of the script (to --ticks or
     // its last step), each with og.platform's state, and the run's world hash
     // on every tick from the first of them.
-    type Fork = { id: string; tick: number; pending: number; platform: ReturnType<typeof platform.checkpoint> };
+    type Fork = { id: string; tick: number; platform: ReturnType<typeof platform.checkpoint> };
     const forkEnd = ticks ?? untilTick;
     const forkTicks = [...new Set(Array.from({ length: forks }, (_, k) => Math.floor((forkEnd * (k + 1)) / (forks + 1))))].filter((t) => t > 0);
     const forkSnaps: Fork[] = [];
     const runHashes = new Map<number, string>();
-    function atTick(tick: number, pending: number): void {
+    function atTick(tick: number): void {
       if (forkTicks.length > 0 && tick >= forkTicks[0]!) runHashes.set(tick, engine.hash());
       while (forkSnaps.length < forkTicks.length && tick >= forkTicks[forkSnaps.length]!) {
         const s = engine.probe.snapshot() as unknown as { id: string; tick: number } | null;
         if (!s) fail(`--forks: the probe refused a snapshot at tick ${tick}`);
-        forkSnaps.push({ id: s!.id, tick: s!.tick, pending, platform: platform.checkpoint() });
+        forkSnaps.push({ id: s!.id, tick: s!.tick, platform: platform.checkpoint() });
       }
     }
     if (forks > 0 && forkTicks.length === 0) fail(`--forks: the script ends at tick ${forkEnd}, too soon to fork`);
@@ -921,7 +920,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         drain();
         const tick = answer.tick ?? 0;
         at = { tick, behind: answer.behind ?? 0 };
-        if (forks > 0) atTick(tick, answer.pending ?? 0);
+        if (forks > 0) atTick(tick);
         // Counted by the ticks run, not og.Time: a restart that restores the start's world turns it back.
         ticksRun += answer.ticks ?? 0;
         if (restartTick !== undefined && startWorld === null && ticksRun >= 1) startWorld = takeStart();
@@ -1040,13 +1039,6 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
             continue;
           }
           platform.restore(f.platform);
-          // The script's steps still queued at the snapshot, on their ticks:
-          // a probe snapshot holds the world, not the probe's queue.
-          const left = forkScript(commands!, f.pending, (f.tick - scheduledAt) / rate);
-          if (left !== "" && !engine.probe.commands(left)) {
-            mismatches.push(`the script's steps after tick ${f.tick} do not schedule again`);
-            continue;
-          }
           drain();
           let idle = 0;
           while (worldTick() < dump.tick) {
@@ -1219,33 +1211,4 @@ if (import.meta.main) {
     }, 200);
   }
   hostProcess.exit(await run(hostProcess.argv.slice(2)));
-}
-
-/**
- * The last `pending` steps of a command script, each `shift` seconds sooner
- * (at 0 at the soonest), as written: steps split on an unescaped `;`, a
- * step's time before its first `:` (`og-probe`'s `command::parse`).
- */
-export function forkScript(script: string, pending: number, shift: number): string {
-  const steps: string[] = [];
-  let step = "";
-  for (let i = 0; i < script.length; i++) {
-    const c = script[i]!;
-    if (c === "\\") {
-      step += c + (script[i + 1] ?? "");
-      i++;
-    } else if (c === ";") {
-      if (step.trim() !== "") steps.push(step.trim());
-      step = "";
-    } else step += c;
-  }
-  if (step.trim() !== "") steps.push(step.trim());
-  return steps
-    .slice(steps.length - Math.min(pending, steps.length))
-    .map((s) => {
-      const colon = s.indexOf(":");
-      const at = Math.max(0, Number(s.slice(0, colon)) - shift);
-      return `${at}${s.slice(colon)}`;
-    })
-    .join(";");
 }

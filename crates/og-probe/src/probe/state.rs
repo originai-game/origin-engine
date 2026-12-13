@@ -53,6 +53,7 @@ pub(crate) struct Clock {
 }
 
 /// The script's steps waiting to run, and the screenshot that holds them.
+#[derive(Clone)]
 pub(crate) struct Schedule {
     pub(super) queue: BTreeMap<(u64, u64), Queued>,
     pub(super) seq: u64,
@@ -123,9 +124,26 @@ pub(crate) struct Stats {
     pub(super) triangles: u64,
 }
 
+/// A probe fork also owns the scheduled inputs and checks outside the ECS.
+/// Capture sweeps only need `Saved`: they never run command steps.
+pub(super) struct Fork {
+    saved: Saved,
+    schedule: Schedule,
+    paused: bool,
+    script_paused: bool,
+    replay_until: u64,
+    pointer: (f32, f32),
+    written: BTreeMap<String, (f64, String)>,
+    assertions: Assertions,
+    expectations: Vec<ExpectResult>,
+    invariants: Vec<Vec<String>>,
+    events: BTreeMap<String, Watch>,
+    event_base: BTreeMap<String, u64>,
+}
+
 /// Worlds kept to go back to: the snapshots and a sweep in flight.
 pub(crate) struct Saves {
-    pub(super) snapshots: VecDeque<(String, Saved)>,
+    pub(super) snapshots: VecDeque<(String, Fork)>,
     pub(super) next_snapshot: u64,
     pub(super) sweeping: Option<SweepJob>,
     /// A `capture_views` whose frames land on later calls (the web): its
@@ -709,14 +727,15 @@ impl Stats {
     }
 }
 
-impl Saves {
+impl Probe {
     /// [`Probe::snapshot`]: the world, with the renderer's state beside it,
     /// kept under the next id.
-    pub(super) fn snapshot(&mut self, host: &mut Host, world: &World) -> Value {
-        let saved = host.save(world);
-        let id = format!("s{}", self.next_snapshot);
-        self.next_snapshot += 1;
-        let presentation = host
+    pub(super) fn save_fork(&mut self, world: &World) -> Value {
+        let saved = self.host.save(world);
+        let id = format!("s{}", self.saves.next_snapshot);
+        self.saves.next_snapshot += 1;
+        let presentation = self
+            .host
             .capture
             .as_ref()
             .and_then(|c| c.presentation_hash(world))
@@ -728,21 +747,56 @@ impl Saves {
             "bytes": saved.world.len(),
             "presentation": presentation,
         });
-        self.snapshots.push_back((id, saved));
-        while self.snapshots.len() > MAX_SNAPSHOTS {
-            self.snapshots.pop_front();
+        self.saves.snapshots.push_back((
+            id,
+            Fork {
+                saved,
+                schedule: self.schedule.clone(),
+                paused: self.clock.paused,
+                script_paused: self.clock.script_paused,
+                replay_until: self.clock.replay_until,
+                pointer: self.inject.pointer,
+                written: self.out.written.clone(),
+                assertions: self.checks.assertions.borrow().clone(),
+                expectations: self.checks.expectations.clone(),
+                invariants: self.checks.invariants.clone(),
+                events: self.checks.events.clone(),
+                event_base: self.checks.event_base.clone(),
+            },
+        ));
+        while self.saves.snapshots.len() > MAX_SNAPSHOTS {
+            self.saves.snapshots.pop_front();
         }
         info
     }
 
-    /// The snapshot kept under `id`.
-    pub(super) fn find(&self, id: &str) -> Option<Saved> {
-        self.snapshots
-            .iter()
-            .find(|(sid, _)| sid == id)
-            .map(|(_, s)| s.clone())
+    pub(super) fn load_fork(&mut self, world: &mut World, id: &str) -> bool {
+        let Some((_, fork)) = self.saves.snapshots.iter().find(|(sid, _)| sid == id) else {
+            return false;
+        };
+        if self.host.load(world, &fork.saved).is_err() {
+            return false;
+        }
+        self.schedule.clone_from(&fork.schedule);
+        self.clock.paused = fork.paused;
+        self.clock.script_paused = fork.script_paused;
+        self.clock.replay_until = fork.replay_until;
+        self.clock.quit = false;
+        self.inject.pointer = fork.pointer;
+        self.out.written.clone_from(&fork.written);
+        self.checks
+            .assertions
+            .borrow_mut()
+            .clone_from(&fork.assertions);
+        self.checks.expectations.clone_from(&fork.expectations);
+        self.checks.invariants.clone_from(&fork.invariants);
+        self.checks.events.clone_from(&fork.events);
+        self.checks.event_base.clone_from(&fork.event_base);
+        true
     }
+}
 
+impl Saves {
     /// The sweep in flight when it is `desc` from the world at `from` (its
     /// tick and hash), which goes on from the frames it has; else a new one.
     pub(super) fn sweep_job(&mut self, desc: &SweepDesc, from: (u64, u64)) -> SweepJob {
