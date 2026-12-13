@@ -1,6 +1,7 @@
 //! Binary STL of a scene's meshes.
 
 use crate::gltf::write::push_f32;
+use og_shape::math::DVec3;
 use og_shape_tools::export::*;
 use og_shape_tools::surface::face_normal;
 
@@ -15,17 +16,28 @@ pub fn stl(scene: &Scene) -> Result<Vec<u8>, ExportError> {
 /// (as slicers expect), placed at `at`.
 pub fn stl_at(scene: &Scene, at: Placement) -> Result<Vec<u8>, ExportError> {
     let parts = meshes(scene, at)?;
-    let count: usize = parts.iter().map(|p| p.2.len()).sum();
-    let mut out = Vec::with_capacity(84 + 50 * count);
     let posed = if at == Placement::Pose { ", posed" } else { "" };
-    let mut header =
-        format!("{} - written by og-shape, metres, Z up{posed}", scene.name).into_bytes();
+    Ok(binary(
+        &scene.name,
+        &format!("Z up{posed}"),
+        parts.iter().map(|(_, pos, tris)| (pos.as_slice(), *tris)),
+    ))
+}
+
+pub(crate) fn binary<'a>(
+    name: &str,
+    frame: &str,
+    parts: impl Iterator<Item = (&'a [DVec3], &'a [[u32; 3]])> + Clone,
+) -> Vec<u8> {
+    let count: usize = parts.clone().map(|(_, tris)| tris.len()).sum();
+    let mut out = Vec::with_capacity(84 + 50 * count);
+    let mut header = format!("{name} - written by og-shape, metres, {frame}").into_bytes();
     header.truncate(80);
     header.resize(80, b' ');
     out.extend_from_slice(&header);
     out.extend_from_slice(&(count as u32).to_le_bytes());
-    for (_, pos, tris) in &parts {
-        for t in tris.iter() {
+    for (pos, tris) in parts {
+        for t in tris {
             let [a, b, c] = t.map(|v| pos[v as usize]);
             let n = face_normal(a, b, c);
             for v in [n, a, b, c] {
@@ -36,5 +48,5 @@ pub fn stl_at(scene: &Scene, at: Placement) -> Result<Vec<u8>, ExportError> {
             out.extend_from_slice(&0u16.to_le_bytes());
         }
     }
-    Ok(out)
+    out
 }

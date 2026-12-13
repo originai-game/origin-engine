@@ -167,32 +167,6 @@ fn file_name(prefix: &str, part: &str) -> String {
     format!("{prefix}_{safe}.stl")
 }
 
-fn stl(name: &str, points: &[DVec3], triangles: &[[u32; 3]]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(84 + 50 * triangles.len());
-    let mut header = format!("{name} - written by og-shape, metres, the link's frame").into_bytes();
-    header.truncate(80);
-    header.resize(80, b' ');
-    out.extend_from_slice(&header);
-    out.extend_from_slice(&(triangles.len() as u32).to_le_bytes());
-    for t in triangles {
-        let [a, b, c] = t.map(|v| points[v as usize]);
-        let normal = (b - a).cross(c - a);
-        let length = normal.length();
-        let normal = if length > 0.0 {
-            normal / length
-        } else {
-            DVec3::ZERO
-        };
-        for v in [normal, a, b, c] {
-            for x in [v.x, v.y, v.z] {
-                out.extend_from_slice(&(x as f32).to_le_bytes());
-            }
-        }
-        out.extend_from_slice(&0u16.to_le_bytes());
-    }
-    out
-}
-
 /// `scene` as URDF, its meshes named `<prefix>_<part>.stl`; no
 /// `inertial`, limits of effort and velocity 0 ([`urdf_with`] with the
 /// zero desc).
@@ -291,7 +265,12 @@ pub fn urdf_with(scene: &Scene, prefix: &str, d: &UrdfDesc) -> Result<Urdf, Expo
                 geometry,
                 inertial
             ));
-            meshes.push((file, stl(&p.name, &points, &p.solid.triangles)));
+            let mesh = crate::stl::write::binary(
+                &p.name,
+                "the link's frame",
+                std::iter::once((points.as_slice(), p.solid.triangles.as_slice())),
+            );
+            meshes.push((file, mesh));
         }
         let parent = if p.parent.is_empty() {
             base.as_deref()
