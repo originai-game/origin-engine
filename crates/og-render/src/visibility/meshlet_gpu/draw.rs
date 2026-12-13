@@ -5,8 +5,7 @@ use crate::gpu::bundle::Encode;
 
 impl MeshletGpu {
     /// Draws the frame's clustered batches of lit view `view` (0 the
-    /// camera) into `pass` (the camera's lit pass, or its prepass with
-    /// `prepass`; a reflection's, a view's or a probe face's lit pass):
+    /// camera) into `pass` (`lit_samples` is absent for the depth prepass):
     /// groups 0 and 2 are bound by the caller; `material(b)` is batch `b`'s
     /// material group. Returns the draws made.
     pub fn draw<'m, E: Encode>(
@@ -14,21 +13,21 @@ impl MeshletGpu {
         pass: &mut E,
         batches: &[Batch],
         view: u32,
-        prepass: bool,
+        lit_samples: Option<u32>,
         features: crate::pipeline_features::Features,
         material: impl Fn(&Batch) -> &'m wgpu::BindGroup,
     ) -> u32 {
         let mut n = 0;
         for d in self.frame.iter().filter(|d| d.view == view && d.lit) {
             let b = &batches[d.batch as usize];
-            let pipeline = if prepass {
-                self.prepass
-                    .get(&(b.faces, b.dissolve))
-                    .and_then(|p| p.get())
-            } else {
+            let pipeline = if let Some(samples) = lit_samples {
                 self.lit
-                    .get(&(b.faces, b.effects, b.dissolve))
+                    .get(&(b.faces, b.effects, b.lit_discard(samples)))
                     .and_then(|v| v.get(features))
+            } else {
+                self.prepass
+                    .get(&(b.faces, b.lit_discard(1)))
+                    .and_then(|p| p.get())
             };
             let (Some(pipeline), Some((_, group))) = (pipeline, self.mesh_groups.get(&b.mesh))
             else {

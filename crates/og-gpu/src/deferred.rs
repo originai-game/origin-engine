@@ -161,6 +161,11 @@ pub fn waits() -> bool {
     frame(|f| f.waits)
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn in_waiting_frame() -> bool {
+    frame(|f| f.depth != 0 && f.waits)
+}
+
 fn skips() -> bool {
     frame(|f| !f.waits && f.skipping > 0)
 }

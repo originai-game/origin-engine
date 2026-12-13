@@ -575,6 +575,18 @@ pub(crate) struct DrawList {
 }
 
 impl Batch {
+    /// A reveal fade changes the discard test, not the single-sample target.
+    /// Share the cutout shader across both ends of the fade on WebGPU. Keep
+    /// the MSAA states separate (alpha-to-coverage), and the compact path
+    /// depth-friendly: fading instances never use compact vertices.
+    pub(crate) fn shared_discard(samples: u32) -> bool {
+        cfg!(target_arch = "wasm32") && samples == 1
+    }
+
+    pub(crate) fn lit_discard(&self, samples: u32) -> bool {
+        self.dissolve || (Self::shared_discard(samples) && !self.compact && !self.blend)
+    }
+
     /// Whether its casters cut texels in the shadow passes (the material
     /// group bound, a fragment stage): dissolving or alpha-tested, or
     /// blended or transmissive, whose shadow is alpha-hashed

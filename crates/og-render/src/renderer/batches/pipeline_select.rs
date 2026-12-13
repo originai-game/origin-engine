@@ -32,10 +32,10 @@ impl Renderer {
         physical: bool,
     ) -> Option<&wgpu::RenderPipeline> {
         if b.lean && !skinned {
-            return self.lit.lean_pipelines[&(b.faces, b.dissolve, b.compact)]
+            return self.lit.lean_pipelines[&(b.faces, b.lit_discard(self.samples), b.compact)]
                 .get(self.frame_features);
         }
-        let key = (b.faces, b.blend, skinned, b.dissolve);
+        let key = (b.faces, b.blend, skinned, b.lit_discard(self.samples));
         let filter_idx = self.frame_features.filter_index();
         if b.array && !physical {
             return self.lit.array_maps.as_ref().expect("an array batch").lit[&(key, filter_idx)]
@@ -86,7 +86,7 @@ impl Renderer {
             return self
                 .prepass
                 .lean_prepass_pipelines
-                .get(&(b.faces, b.dissolve, b.compact))
+                .get(&(b.faces, b.lit_discard(1), b.compact))
                 .and_then(|p| p.get(self.frame_features));
         }
         if b.array {
@@ -94,12 +94,12 @@ impl Renderer {
                 .lit
                 .array_maps
                 .as_ref()
-                .and_then(|a| a.prepass.get(&(b.faces, skinned, b.dissolve)))
+                .and_then(|a| a.prepass.get(&(b.faces, skinned, b.lit_discard(1))))
                 .and_then(|p| p.get());
         }
         self.prepass
             .prepass_pipelines
-            .get(&(b.faces, skinned, b.dissolve))
+            .get(&(b.faces, skinned, b.lit_discard(1)))
             .and_then(|p| p.get(self.frame_features))
     }
 

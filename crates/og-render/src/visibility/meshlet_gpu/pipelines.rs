@@ -80,7 +80,7 @@ impl MeshletGpu {
         let declared = module.declared & !Features::EFFECTS;
         for d in self.frame.iter().filter(|d| d.lit) {
             let b = &batches[d.batch as usize];
-            let lit_key = (b.faces, b.effects, b.dissolve);
+            let lit_key = (b.faces, b.effects, b.lit_discard(samples));
             if !self.lit.contains_key(&lit_key) {
                 let pl = layout
                     .get_or_insert_with(|| {
@@ -135,7 +135,8 @@ impl MeshletGpu {
                 v.start(features);
                 self.lit.insert(lit_key, v);
             }
-            if prepass && !self.prepass.contains_key(&(b.faces, b.dissolve)) {
+            let prepass_key = (b.faces, b.lit_discard(1));
+            if prepass && !self.prepass.contains_key(&prepass_key) {
                 let pl = layout
                     .get_or_insert_with(|| {
                         device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -150,7 +151,7 @@ impl MeshletGpu {
                         })
                     })
                     .clone();
-                let (faces, dissolve) = (b.faces, b.dissolve);
+                let (faces, dissolve) = prepass_key;
                 let dev = device.clone();
                 let module = module.clone();
                 let p = Deferred::anywhere(move || {

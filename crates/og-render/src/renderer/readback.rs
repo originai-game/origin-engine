@@ -246,7 +246,12 @@ impl Renderer {
     /// which batches otherwise make when one first draws; true when this
     /// call asked for one.
     fn warm_plain_lit(&mut self) -> bool {
-        let key = (Side::Front.into(), false, false, false);
+        let key = (
+            Side::Front.into(),
+            false,
+            false,
+            Batch::shared_discard(self.samples),
+        );
         if !self.lit.pbr_pipelines.contains_key(&key) {
             let variants = batches::variants(
                 &self.device,

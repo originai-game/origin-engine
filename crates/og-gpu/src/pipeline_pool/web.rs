@@ -194,12 +194,18 @@ pub(crate) fn submit<P: 'static>(label: String, make: Rc<dyn Fn() -> P>) -> Pipe
         stat(|s| s.sync += 1);
         return PipelineTicket::ready(make());
     }
-    let (value, started) = record(&*make);
-    if started.length() == 0 {
-        // It made no pipeline: its value is whole.
-        return PipelineTicket::ready(value);
-    }
-    drop(value);
+    // A scripted draw cannot yield to a browser promise. Give it this turn
+    // to take the ticket synchronously before dispatching any remaining
+    // ahead work. Display frames still start compiling during preparation.
+    let started = if crate::deferred::in_waiting_frame() {
+        None
+    } else {
+        let (value, started) = record(&*make);
+        if started.length() == 0 {
+            return PipelineTicket::ready(value);
+        }
+        Some(started)
+    };
     stat(|s| {
         s.asks += 1;
         s.requested += 1;
@@ -218,6 +224,24 @@ pub(crate) fn submit<P: 'static>(label: String, make: Rc<dyn Fn() -> P>) -> Pipe
     let pending = std::sync::Arc::downgrade(&slot);
     let replayed = make.clone();
     wasm_bindgen_futures::spawn_local(async move {
+        let started = if let Some(started) = started {
+            started
+        } else {
+            let Some(slot) = pending.upgrade() else {
+                finish(idx, "cancelled");
+                return;
+            };
+            if slot.try_get().is_some() {
+                return;
+            }
+            let (value, started) = record(&*replayed);
+            if started.length() == 0 {
+                slot.resolve(Ok(value));
+                finish(idx, "async");
+                return;
+            }
+            started
+        };
         let compiled = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::all(&started)).await;
         let Some(slot) = pending.upgrade() else {
             // The renderer dropped it (destroyed, or made again after a lost device).

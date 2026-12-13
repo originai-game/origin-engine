@@ -42,6 +42,8 @@ impl Renderer {
             .map(|b| (b, false))
             .chain(skinned.iter().map(|b| (b, true)));
         for (b, is_skinned) in all {
+            let discard = b.lit_discard(samples);
+            let prepass_discard = b.lit_discard(1);
             let key = (b.shader, b.faces, b.array);
             if prepass
                 && !is_skinned
@@ -84,7 +86,7 @@ impl Renderer {
                     .array_maps
                     .as_ref()
                     .expect("made with the material");
-                let key = (b.faces, b.blend, is_skinned, b.dissolve);
+                let key = (b.faces, b.blend, is_skinned, discard);
                 let map_key = (key, filter_idx);
                 add_job!(
                     jobs,
@@ -105,15 +107,19 @@ impl Renderer {
                         }))
                     }
                 );
-                let key = (b.faces, is_skinned, b.dissolve);
+                let key = (b.faces, is_skinned, prepass_discard);
                 if prepass && !b.transparent {
                     add_job!(
                         jobs,
                         Slot::ArrayPrepass(key),
                         a.prepass.contains_key(&key),
                         {
-                            let (layouts, module, side, discard) =
-                                (a.layouts.clone(), a.module.clone(), b.faces, b.dissolve);
+                            let (layouts, module, side, discard) = (
+                                a.layouts.clone(),
+                                a.module.clone(),
+                                b.faces,
+                                prepass_discard,
+                            );
                             Work::Once(Box::new(move || {
                                 Made::Desc(prepass_pipeline_desc(
                                     (&layouts.0, &layouts.1),
@@ -130,7 +136,7 @@ impl Renderer {
                     );
                 }
                 let key = (b.faces, b.shadow_cut());
-                if !is_skinned {
+                if b.cast && !is_skinned {
                     add_job!(jobs, Slot::ArrayShadow(key), a.shadow.contains_key(&key), {
                         let (d, layouts, module) = (
                             device.clone(),
@@ -154,7 +160,7 @@ impl Renderer {
             if b.physical {
                 // The physical lit pipeline (the standard ones below draw the
                 // material's reflection).
-                let key = (b.faces, b.blend, is_skinned, b.dissolve);
+                let key = (b.faces, b.blend, is_skinned, discard);
                 let physical = self.lit.physical.as_ref().expect("made with the material");
                 match b.shader {
                     None => {
@@ -234,7 +240,7 @@ impl Renderer {
                 add_job!(
                     jobs,
                     Slot::HookShadow(key),
-                    self.cache.hook_shadow_pipelines.contains_key(&key),
+                    !b.cast || self.cache.hook_shadow_pipelines.contains_key(&key),
                     {
                         let (d, layouts, module) = (
                             device.clone(),
@@ -275,7 +281,7 @@ impl Renderer {
             if b.lean && !is_skinned {
                 // A plain material: the lean lit and prepass pipelines (its
                 // shadows take the shadow pipeline below, lean as well).
-                let key = (b.faces, b.dissolve, b.compact);
+                let key = (b.faces, discard, b.compact);
                 add_job!(
                     jobs,
                     Slot::Lean(key),
@@ -287,7 +293,7 @@ impl Renderer {
                         }))
                     }
                 );
-                let key = (b.faces, b.dissolve, b.compact);
+                let key = (b.faces, prepass_discard, b.compact);
                 if prepass {
                     add_job!(
                         jobs,
@@ -295,7 +301,7 @@ impl Renderer {
                         self.prepass.lean_prepass_pipelines.contains_key(&key),
                         {
                             let (layouts, module) = (pbr.clone(), pbr_shader.clone());
-                            let (side, discard, compact) = (b.faces, b.dissolve, b.compact);
+                            let (side, discard, compact) = key;
                             Work::Variants(variant_job(move |off: &[(&'static str, f64)]| {
                                 Made::Desc(prepass_pipeline_desc(
                                     (&layouts.0, &layouts.1),
@@ -311,7 +317,7 @@ impl Renderer {
                         }
                     );
                 }
-                if b.compact {
+                if b.cast && b.compact {
                     add_job!(
                         jobs,
                         Slot::CompactShadow(b.faces),
@@ -340,7 +346,7 @@ impl Renderer {
             let uses_standard_lit =
                 !(b.lean && !is_skinned) && !(b.array && !b.physical) && b.shader.is_none();
             if uses_standard_lit {
-                let key = (b.faces, b.blend, is_skinned, b.dissolve);
+                let key = (b.faces, b.blend, is_skinned, discard);
                 add_job!(
                     jobs,
                     Slot::Pbr(key),
@@ -381,7 +387,7 @@ impl Renderer {
                 && !(b.lean && !is_skinned)
                 && !(!is_skinned && b.simulated && self.cache.meshes[b.mesh].surface.is_some());
             if uses_standard_prepass {
-                let key = (b.faces, is_skinned, b.dissolve);
+                let key = (b.faces, is_skinned, prepass_discard);
                 add_job!(
                     jobs,
                     Slot::Prepass(key),

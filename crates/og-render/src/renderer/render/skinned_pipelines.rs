@@ -33,6 +33,7 @@ impl Renderer {
         let shadow_skinned: Vec<Option<&wgpu::RenderPipeline>> = skinned_batches
             .iter()
             .map(|b| match b.shader {
+                _ if !b.cast => None,
                 Some(sh) => self.cache.hook_shadow_pipelines[&(sh, b.faces, true)].get(),
                 None => self.shadows.shadow_pipelines[&(b.faces, true, b.shadow_cut())].get(),
             })
@@ -49,14 +50,14 @@ impl Renderer {
                         .array_maps
                         .as_ref()
                         .filter(|_| b.array)
-                        .and_then(|a| a.prepass.get(&(b.faces, true, b.dissolve)));
+                        .and_then(|a| a.prepass.get(&(b.faces, true, b.lit_discard(1))));
                     hooked
                         .or(array)
                         .map(|p| p.get())
                         .or_else(|| {
                             self.prepass
                                 .prepass_pipelines
-                                .get(&(b.faces, true, b.dissolve))
+                                .get(&(b.faces, true, b.lit_discard(1)))
                                 .map(|p| p.get(self.frame_features))
                         })
                         .unwrap_or(lit_skinned[0])
