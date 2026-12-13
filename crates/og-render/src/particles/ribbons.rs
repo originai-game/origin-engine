@@ -126,6 +126,8 @@ impl TrailStyleHandle {
 pub struct Trail {
     pub id: u64,
     pub style: TrailStyleHandle,
+    /// After release only the recorded path remains, ageing in place.
+    pub sampling: bool,
     /// The head at the tick: what the history remembers.
     pub position: glam::Vec3,
     /// Where the frame draws the head, from `position`: on a display frame
@@ -572,9 +574,9 @@ impl Trails {
                 h.points.clear();
             }
             h.seen = self.frame;
-            if h.points.is_empty() {
+            if t.sampling && h.points.is_empty() {
                 h.points.push_back((t.position, t.tick));
-            } else if t.tick > h.last_tick {
+            } else if t.sampling && t.tick > h.last_tick {
                 // One sample per elapsed tick along the path since the last frame.
                 let (from, _) = *h.points.back().expect("non-empty");
                 let steps = (t.tick - h.last_tick).min(life_ticks.max(1) + 1);
@@ -600,17 +602,16 @@ impl Trails {
             // Head first: where the frame draws it, then the history newest
             // to oldest, less the points of the tick ahead of a head drawn
             // between ticks.
-            let between = t.drawn != Vec3::ZERO;
-            let mut path: Vec<Vec3> = vec![if between {
-                t.position + t.drawn
-            } else {
-                t.position
-            }];
+            let between = t.sampling && t.drawn != Vec3::ZERO;
+            let mut path = Vec::with_capacity(h.points.len() + 1);
+            if t.sampling {
+                path.push(t.position + t.drawn);
+            }
             for &(p, at) in h.points.iter().rev() {
                 if between && at >= t.tick {
                     continue;
                 }
-                if p.distance(*path.last().expect("head")) > 1e-5 {
+                if path.last().is_none_or(|last| p.distance(*last) > 1e-5) {
                     path.push(p);
                 }
             }
@@ -717,6 +718,47 @@ impl Trails {
         }
         out
     }
+}
+
+#[test]
+fn released_trail_stays_where_it_ended_until_the_points_expire() {
+    let mut trails = Trails::default();
+    let mut frame = |tick, x, sampling| {
+        let trail = Trail {
+            id: 1,
+            style: TrailStyleHandle(0),
+            sampling,
+            position: Vec3::X * x,
+            drawn: Vec3::ZERO,
+            tick,
+        };
+        let style = TrailStyle {
+            lifetime: 0.5,
+            ..Default::default()
+        };
+        trails
+            .build(
+                1,
+                &[style],
+                &[],
+                &[trail],
+                &[],
+                &[],
+                &[],
+                tick,
+                4.0,
+                Vec3::Z,
+                Vec3::NEG_Z,
+                false,
+                false,
+            )
+            .unwrap()
+            .segments
+    };
+    assert_eq!(frame(0, 0.0, true), 0);
+    assert_eq!(frame(1, 1.0, true), 1);
+    assert_eq!(frame(2, 9.0, false), 1);
+    assert_eq!(frame(3, 10.0, false), 0);
 }
 
 /// The ribbons' and beams' strips of a frame at `tick` (a beam's jitter

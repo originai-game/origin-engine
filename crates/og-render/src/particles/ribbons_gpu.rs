@@ -446,7 +446,7 @@ impl GpuTrails {
                 base: slot.base,
                 cap: slot.cap,
                 tick: t.tick as u32,
-                flags: u32::from(reset),
+                flags: u32::from(reset) | (u32::from(!t.sampling) << 1),
                 style: t.style.index() as u32,
                 out_first: 0,
                 out_count: (need_cap + 1).min(slot.cap + 1),

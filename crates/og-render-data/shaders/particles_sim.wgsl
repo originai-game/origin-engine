@@ -38,6 +38,10 @@ struct EmitterSim {
   counts: vec4<f32>,             // x: speed keys, y: attractors, z: emission share, w: die on hit
   trail: vec4<f32>,              // x: lifetime, y: width share, z: interval, w: first sample index (-1 none)
   spawn: vec4<u32>,              // x: first (low 32), y: count, z: first % max, w: bursts
+  distance_count: u32,
+  distance_first: f32,
+  distance_stride: f32,
+  pad_distance: u32,
   info: vec4<u32>,               // x: max particles, y: seed, z: collider list, w: points_base (vec4 offset)
   pool: vec4<u32>,               // x: particle_base, y: trail_base, z: grid_base, w: trail sample count (or clear counter idx)
   sub_info: vec4<u32>,           // x: sub_base (in sim_tiles), y: sub_count, z: scratch_tile_base, w: scratch_slot_base
@@ -149,8 +153,12 @@ fn spawn(ei: u32, n: u32, k: u32) -> Particle {
   let bursts = sim_entries[ei].spawn.w;
   var age = 0.0;
   var frac = 1.0;
-  if (k >= bursts) {
-    let c = f32(max(sim_entries[ei].spawn.y - bursts, 1u));
+  let timed_end = sim_entries[ei].spawn.y - sim_entries[ei].distance_count;
+  if (k >= timed_end && k >= bursts) {
+    frac = min(1.0, sim_entries[ei].distance_first + f32(k - timed_end) * sim_entries[ei].distance_stride);
+    age = (1.0 - frac) * dt;
+  } else if (k >= bursts) {
+    let c = f32(timed_end - bursts);
     let u = (f32(k - bursts) + 0.5) / c;
     age = u * dt;
     frac = 1.0 - u;

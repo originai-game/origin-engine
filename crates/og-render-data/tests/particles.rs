@@ -131,6 +131,34 @@ fn clock_handles_restart_delayed_start_stop_latch_and_hitstop() {
 }
 
 #[test]
+fn distance_crossings_keep_their_phase_across_ticks_and_time_emissions() {
+    let e = ParticleEmitter {
+        shape: og_render_data::EmitterShape::Point,
+        speed: [0.0; 2],
+        gravity: Vec3::ZERO,
+        rate: 20.0,
+        rate_over_distance: 4.0,
+        ..Default::default()
+    };
+    let mut cpu = CpuParticles::default();
+    for (tick, x) in [0.0, 0.125, 0.625, 0.75].into_iter().enumerate() {
+        let mut s = sys(tick as u64, 0, None, 1.0);
+        s.transform = Mat4::from_translation(Vec3::X * x);
+        cpu.advance(&e, &s, 60.0, &[], &[], &[], None, None, &Forces::default());
+    }
+    assert_eq!(cpu.alive(), 4);
+    // Timer at the third tick's midpoint, crossings every quarter metre.
+    for (slot, (x, age_ticks)) in
+        cpu.slots
+            .iter()
+            .zip([(0.375, 1.5), (0.25, 1.75), (0.5, 1.25), (0.75, 0.0)])
+    {
+        assert!((slot.pos_age[0] - x).abs() < 1e-6);
+        assert!((slot.pos_age[3] * 60.0 - age_ticks).abs() < 1e-5);
+    }
+}
+
+#[test]
 fn prewarm_distance_emission_swirl_field_scale_and_trails_behave_deterministically() {
     let forces = Forces::default();
     let rate = 60.0;

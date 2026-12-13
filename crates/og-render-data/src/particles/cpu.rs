@@ -202,11 +202,15 @@ fn spawn(
     } else {
         dir
     };
-    // Continuous spawns spread over the tick; bursts start at age 0.
+    let timed_end = step.count - step.distance_count;
     let (age, frac) = if k < step.bursts {
         (0.0, 1.0)
+    } else if k >= timed_end {
+        let [first, stride] = step.distance_phase;
+        let frac = (first + (k - timed_end) as f32 * stride).min(1.0);
+        ((1.0 - frac) * dt, frac)
     } else {
-        let c = (step.count - step.bursts).max(1) as f32;
+        let c = (timed_end - step.bursts) as f32;
         let u = ((k - step.bursts) as f32 + 0.5) / c;
         (u * dt, 1.0 - u)
     };

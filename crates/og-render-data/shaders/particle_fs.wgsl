@@ -116,11 +116,14 @@ fn puff_chord(in: ParticleOut) -> f32 {
 // A billboard's or trail's fragment as its look draws it, lit at pixel
 // `light_frag` (`depth_tested`: as `particle_soft`).
 fn board_fx(in: ParticleOut, light_frag: vec2<f32>, depth_tested: bool, front: bool) -> FxOut {
-  let c = particle_covered(in, board_color(in, front), depth_tested);
+  // A depth intersection or near fade hides the puff; it does not
+  // change its density or turn it into a forward-scattering rim.
+  let source = board_color(in, front);
+  let c = particle_covered(in, source, depth_tested);
   let kind = fx_kind(emitter.look);
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_MEDIUM) {
-    let light = medium_light(in.world, toward_eye(in.world), light_frag, emitter.look.y, 1.0 - c.a, puff_toward_sun(in.facing), puff_chord(in), in.depth.y, emitter.render.w > 0.5);
+    let light = medium_light(in.world, toward_eye(in.world), light_frag, emitter.look.y, 1.0 - source.a, puff_toward_sun(in.facing), puff_chord(in), in.depth.y, emitter.render.w > 0.5);
     o = fx_covering(c.rgb * light, c.a);
   } else if (kind == FX_EMISSIVE) {
     o = fx_emissive(c, emitter.look);
@@ -130,14 +133,15 @@ fn board_fx(in: ParticleOut, light_frag: vec2<f32>, depth_tested: bool, front: b
 
 // A mesh particle's fragment as its look draws it.
 fn mesh_fx(in: ParticleOut, front: bool) -> FxOut {
-  let c = particle_covered(in, mesh_color(in, front), true);
+  let source = mesh_color(in, front);
+  let c = particle_covered(in, source, true);
   let n = normalize(in.normal);
   let kind = fx_kind(emitter.look);
   var o = fx_covering(c.rgb, c.a);
   if (kind == FX_SURFACE) {
     o = surface_look(in.clip.xy, in.world, n, c, emitter.look);
   } else if (kind == FX_MEDIUM) {
-    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, emitter.look.y, 1.0 - c.a, 0.0, 0.0, 0.0, emitter.render.w > 0.5), c.a);
+    o = fx_covering(c.rgb * medium_light(in.world, toward_eye(in.world), in.clip.xy, emitter.look.y, 1.0 - source.a, 0.0, 0.0, 0.0, emitter.render.w > 0.5), c.a);
   } else if (kind == FX_EMISSIVE) {
     o = fx_emissive(c, emitter.look);
   }
@@ -210,8 +214,7 @@ fn fs_oit_mark(in: ParticleOut, @builtin(front_facing) front: bool) {
 
 @fragment
 fn fs_reactive(in: ParticleOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-  let c = board_color(in, front);
-  return particle_mark(vec4<f32>(c.rgb, c.a * particle_soft(in, true)));
+  return particle_mark(particle_covered(in, board_color(in, front), true));
 }
 
 @fragment
@@ -245,6 +248,5 @@ fn fs_mesh_oit_mark(in: ParticleOut, @builtin(front_facing) front: bool) {
 
 @fragment
 fn fs_mesh_reactive(in: ParticleOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-  let c = mesh_color(in, front);
-  return particle_mark(vec4<f32>(c.rgb, c.a * particle_soft(in, true)));
+  return particle_mark(particle_covered(in, mesh_color(in, front), true));
 }

@@ -232,6 +232,7 @@ fn hooked_vfx_survives_scene_switch_and_samples_toggle_and_non_uniform_effect_me
         });
         scene.effects.trails.push(Trail {
             id: 77,
+            sampling: true,
             style,
             position: Vec3::new(-1.0, 0.0, 0.0),
             drawn: Vec3::ZERO,
@@ -294,6 +295,7 @@ fn hooked_vfx_survives_scene_switch_and_samples_toggle_and_non_uniform_effect_me
     // Invalid trail style handle (index 1, out of range for scene_b) returns Err without corrupting subsequent frames.
     scene_b.effects.trails.push(Trail {
         id: 88,
+        sampling: true,
         style: extra_style_from_a,
         position: Vec3::ZERO,
         drawn: Vec3::ZERO,

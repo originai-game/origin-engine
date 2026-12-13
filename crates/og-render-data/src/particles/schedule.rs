@@ -12,10 +12,12 @@ pub struct TickStep {
     pub time: f32,
     /// The index of the first particle spawned this tick.
     pub first: u64,
-    /// Particles spawned: bursts first (age offset 0), then continuous ones
-    /// spread over the tick.
+    /// Bursts first, then time-rate spawns, then distance crossings.
     pub count: u32,
     pub bursts: u32,
+    pub distance_count: u32,
+    /// Fractions of the tick to the first crossing and between crossings.
+    pub distance_phase: [f32; 2],
     /// The emitter's transform during this tick.
     pub transform: Mat4,
     /// The emitter's transform at the start of this tick (for sub-tick spawn
@@ -212,12 +214,24 @@ fn tick_step_at(
             bursts.min(u32::MAX as u64) as u32,
         )
     };
+    // Keep the fractional metre carried from earlier ticks. Pooling these
+    // with time-rate spawns would move every crossing when a timer fires.
+    let distance_count = m1.saturating_sub(m0).min(u64::from(count)) as u32;
+    let distance_phase = if distance_count == 0 {
+        [0.0; 2]
+    } else {
+        let rate = f64::from(e.rate_over_distance);
+        let stride = 1.0 / ((d1 - d0) * rate);
+        [((1.0 - (d0 * rate).fract()) * stride) as f32, stride as f32]
+    };
     TickStep {
         tick,
         time,
         first,
         count,
         bursts,
+        distance_count,
+        distance_phase,
         transform,
         prev_transform: None,
         dt: (1.0 / tick_rate.max(1e-3)) * clock.scale,
@@ -292,6 +306,8 @@ fn push_prewarm_steps(
             first,
             count: count.min(u32::MAX as u64) as u32,
             bursts: bursts.min(u32::MAX as u64) as u32,
+            distance_count: 0,
+            distance_phase: [0.0; 2],
             transform,
             prev_transform: None,
             dt: (t_end - t_start) as f32,

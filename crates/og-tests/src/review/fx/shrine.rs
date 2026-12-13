@@ -376,6 +376,7 @@ pub(super) fn fx_shrine(g: &mut GfxScene) -> Result<(), String> {
     });
     scene.effects.trails.push(Trail {
         id: 5,
+        sampling: true,
         style,
         position: effect_trail_at(0),
         drawn: glam::Vec3::ZERO,
@@ -581,6 +582,7 @@ fn ward(scene: &mut RenderScene, fire: Vec3) {
         });
         scene.effects.trails.push(Trail {
             id: 10 + i as u64,
+            sampling: true,
             style,
             position: wisp(i, 0),
             drawn: Vec3::ZERO,

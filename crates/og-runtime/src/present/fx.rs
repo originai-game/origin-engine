@@ -969,6 +969,7 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                 };
                 scene.effects.trails.push(Trail {
                     id: e,
+                    sampling: true,
                     style: handle,
                     position,
                     drawn,

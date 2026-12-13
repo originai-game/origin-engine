@@ -917,6 +917,9 @@ input! {
         spread: Option<f32>,
         #[schemars(range(min = 0), extend("x-og-unit" = "particles/s"))]
         rate: Option<f32>,
+        /// Additional particles per world metre. Each spawns where the moving
+        /// emitter crosses the next interval, even across ticks. Use world
+        /// space for a wake; add rate for smoke while stationary.
         #[schemars(range(min = 0), extend("x-og-unit" = "particles/m"))]
         rate_over_distance: Option<f32>,
         bursts: Option<Vec<Burst>>,

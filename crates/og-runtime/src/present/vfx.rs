@@ -47,6 +47,7 @@ pub(crate) struct Limited {
 pub(crate) struct Layers {
     pub entity: u64,
     pub asset: String,
+    pub elapsed: f32,
     pub share: f32,
     pub layers: Vec<Layer>,
 }
@@ -619,6 +620,7 @@ pub(crate) fn extract(
         let mut record = frame.then(|| Layers {
             entity: p.entity,
             asset: p.l.id.clone(),
+            elapsed: p.elapsed,
             share,
             layers: p
                 .l
@@ -831,6 +833,7 @@ pub(crate) fn extract(
                     }
                     rs.scene.effects.trails.push(Trail {
                         id,
+                        sampling,
                         style: handle,
                         position,
                         drawn: moved.w_axis.truncate(),

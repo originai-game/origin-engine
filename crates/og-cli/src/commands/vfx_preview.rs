@@ -128,7 +128,7 @@ pub struct PreviewVfxReq {
     /// Release each file.vfx after this many positive seconds (nearest 60 Hz tick, minimum one). Shows sustain outro and fading trails.
     #[serde(default)]
     pub release: Option<f64>,
-    /// JSON file of 60 Hz samples [x,y,z,axisX,axisY,axisZ], relative to the spawn position. The axis points across the trail; zero faces the camera.
+    /// JSON file: one dump_render.vfx.sweeps entry (uses its effect-local ticks, rate and sockets; holds the first and last recorded poses outside that window, up to 60,000 preview ticks), or 60 Hz samples [x,y,z,axisX,axisY,axisZ] relative to spawn. Zero axis faces the camera.
     #[serde(default)]
     pub motion: Option<String>,
     /// Treat the last three values in each --motion sample as the offset to a second socket, retaining its length (og.Vfx.trailTarget).
@@ -249,6 +249,63 @@ fn hud_unit(req: &PreviewVfxReq) -> Result<Option<f32>, String> {
     Ok(Some(unit))
 }
 
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum Motion {
+    Samples(Vec<[f32; 6]>),
+    Sweep {
+        motion: Vec<[f32; 6]>,
+        ticks: Vec<u64>,
+        rate: f64,
+        sockets: bool,
+    },
+}
+
+fn preview_motion(bytes: &[u8]) -> Result<(Vec<[f32; 6]>, bool), String> {
+    let input: Motion = serde_json::from_slice(bytes).map_err(|e| {
+        format!("expected a vfx.sweeps entry or 60 Hz [x,y,z,axisX,axisY,axisZ] samples: {e}")
+    })?;
+    let poses = match &input {
+        Motion::Samples(v) | Motion::Sweep { motion: v, .. } => v,
+    };
+    if poses.len() < 2 || !poses.iter().flatten().all(|v| v.is_finite()) {
+        return Err("need at least two finite poses".into());
+    }
+    match input {
+        Motion::Samples(v) => Ok((v, false)),
+        Motion::Sweep {
+            motion,
+            ticks,
+            rate,
+            sockets,
+        } => {
+            if ticks.len() != motion.len() || ticks.windows(2).any(|w| w[0] >= w[1]) || rate <= 0.0
+            {
+                return Err("need one increasing tick per pose and a positive rate".into());
+            }
+            let end = (*ticks.last().unwrap() as f64 * TICK / rate).ceil();
+            if end > 60_000.0 {
+                return Err("sweep exceeds 60000 preview ticks".into());
+            }
+            let samples = (0..=end as u32)
+                .map(|tick| {
+                    let at = f64::from(tick) * rate / TICK;
+                    let i = ticks
+                        .partition_point(|&t| (t as f64) < at)
+                        .clamp(1, ticks.len() - 1);
+                    let f = ((at - ticks[i - 1] as f64) / (ticks[i] - ticks[i - 1]) as f64)
+                        .clamp(0.0, 1.0);
+                    std::array::from_fn(|k| {
+                        (f64::from(motion[i - 1][k]) * (1.0 - f) + f64::from(motion[i][k]) * f)
+                            as f32
+                    })
+                })
+                .collect();
+            Ok((samples, sockets))
+        }
+    }
+}
+
 fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
     let root = ctx
         .require_root()
@@ -257,18 +314,12 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
         .into_owned();
     let hud_unit = hud_unit(&req)?;
     let cost = !req.no_cost && !req.hud;
-    let motion = if let Some(file) = req.motion {
+    let (motion, sockets) = if let Some(file) = req.motion {
         let bytes = std::fs::read(ctx.resolve_caller_path(&file))
             .map_err(|e| format!("--motion {file}: {e}"))?;
-        let poses: Vec<[f32; 6]> = serde_json::from_slice(&bytes).map_err(|e| {
-            format!("--motion {file}: expected 60 Hz [x,y,z,axisX,axisY,axisZ] samples: {e}")
-        })?;
-        if poses.len() < 2 || !poses.iter().flatten().all(|v| v.is_finite()) {
-            return Err("--motion needs at least two finite poses".into());
-        }
-        poses
+        preview_motion(&bytes).map_err(|e| format!("--motion {file}: {e}"))?
     } else {
-        Vec::new()
+        (Vec::new(), false)
     };
     if req.sockets && motion.is_empty() {
         return Err("--sockets requires --motion".into());
@@ -355,7 +406,7 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
         seed: req.seed,
         release_ticks: req.release.map(release_ticks).transpose()?,
         motion,
-        sockets: req.sockets,
+        sockets: sockets || req.sockets,
         project: root,
         out,
         size,
@@ -2097,6 +2148,20 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sweep_replay_keeps_the_layer_delay_and_socket_span() {
+        let mut sweep =
+            json!({"rate":30,"ticks":[1,3],"sockets":true,"motion":[[0,0,0,0,2,0],[4,0,0,0,1,0]]});
+        let (poses, sockets) = preview_motion(sweep.to_string().as_bytes()).unwrap();
+        assert!(sockets);
+        assert_eq!(poses.len(), 7);
+        assert_eq!(poses[2], poses[0]);
+        assert_eq!(poses[4], [2.0, 0.0, 0.0, 0.0, 1.5, 0.0]);
+        assert_eq!(poses[6][0], 4.0);
+        sweep["ticks"] = json!([1, 1]);
+        assert!(preview_motion(sweep.to_string().as_bytes()).is_err());
+    }
 
     #[test]
     fn preview_distinguishes_capacity_missing_readbacks_and_measured_zero() {

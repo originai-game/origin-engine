@@ -479,6 +479,7 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
                 vfx["effects"] = rs.vfx_layers.iter().map(|e| json!({
                     "entity": e.entity,
                     "asset": e.asset,
+                    "elapsed": e.elapsed,
                     "share": (f64::from(e.share) * 1000.0).round() / 1000.0,
                     "layers": e.layers.iter().map(|l| json!({
                         "index": l.index,

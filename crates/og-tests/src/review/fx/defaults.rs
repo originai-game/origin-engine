@@ -36,6 +36,7 @@ pub(super) fn fx_defaults(g: &mut GfxScene) -> Result<(), String> {
     let style = scene.add_trail_style(TrailStyle::default());
     scene.effects.trails.push(Trail {
         id: 2,
+        sampling: true,
         style,
         position: trail_at(0),
         drawn: Vec3::ZERO,

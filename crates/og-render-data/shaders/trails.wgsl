@@ -18,7 +18,7 @@ struct Job {
   base: u32,
   cap: u32,
   tick: u32,
-  flags: u32,          // 1: start again (new, restyled, back in time)
+  flags: u32,          // 1: start again, 2: age without sampling
   style: u32,
   out_first: u32,
   out_count: u32,
@@ -153,11 +153,12 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
     }
   }
   let now = job.head.xyz;
-  if (held == 0u) {
+  let sampling = (job.flags & 2u) == 0u;
+  if (sampling && held == 0u) {
     head = 0u;
     ring[job.base + 1u] = vec4<u32>(bitcast<vec3<u32>>(now), job.tick);
     held = 1u;
-  } else if (job.tick > last) {
+  } else if (sampling && job.tick > last) {
     // One sample per elapsed tick along the path since the last frame.
     let start = ring_pos(ring_at(job, head, 0u));
     let steps = min(job.tick - last, max(s.life_ticks, 1u) + 1u);
@@ -182,8 +183,11 @@ fn advance(@builtin(global_invocation_id) id: vec3<u32>) {
   // to oldest, each point further than 1e-5 from the one before (bounded
   // by job.out_count). A head drawn between ticks leaves out the points of
   // the tick: they lie ahead of it.
-  let between = job.drawn.w > 0.5;
-  let drawn = select(now, now + job.drawn.xyz, between);
+  let between = sampling && job.drawn.w > 0.5;
+  var drawn = now + job.drawn.xyz;
+  if (!sampling && held > 0u) {
+    drawn = ring_pos(ring_at(job, head, 0u));
+  }
   let max_out = max(job.out_count, 1u);
   var total = 0.0;
   var kept = 1u;

@@ -62,6 +62,7 @@ pub struct Vfx {
     /// Local direction from the trail head across its width. Zero faces the camera; a nonzero axis sweeps the trail's width from its moving socket in 3D.
     pub trailAxis: Vector3,
     /// A second moving socket for 3D trails, instead of trailAxis. Width multiplies the span from the trail head to this entity (1 reaches it). A missing target breaks the strip.
+    /// In dump_render, match vfx.sweeps by entity and element to vfx.effects and its layer index. elapsed is effect-local seconds. Save one sweep with at least two poses for `og preview vfx --motion`; sampling false means only the tail remains.
     pub trailTarget: Entity,
     /// End all beam elements at this entity's drawn world position. Zero uses each authored `to`. A missing target hides only the beams.
     pub beamTarget: Entity,

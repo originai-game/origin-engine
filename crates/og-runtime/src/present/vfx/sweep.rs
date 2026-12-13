@@ -33,7 +33,24 @@ struct Pose {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct Sweeps(IdMap<u64, VecDeque<Pose>>);
+struct Sweep {
+    poses: VecDeque<Pose>,
+    #[cfg(not(feature = "publish"))]
+    source: Source,
+}
+
+#[cfg(not(feature = "publish"))]
+#[derive(Clone, Default)]
+struct Source {
+    entity: u64,
+    element: usize,
+    start: u64,
+    sockets: bool,
+    sampling: bool,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Sweeps(IdMap<u64, Sweep>);
 
 impl Sweeps {
     pub(super) fn record(&mut self, playing: &[Playing<'_>], rate: f32) {
@@ -62,7 +79,7 @@ impl Sweeps {
                     tip: position,
                     axis,
                 };
-                let mut poses = self.0.remove(&d.id).unwrap_or_default();
+                let mut poses = self.0.remove(&d.id).unwrap_or_default().poses;
                 let span = (lifetime * rate).ceil() as u64;
                 poses
                     .retain(|q| q.tick >= p.start && q.tick <= p.clock && p.clock - q.tick <= span);
@@ -78,7 +95,20 @@ impl Sweeps {
                         poses.pop_front();
                     }
                 }
-                live.insert(d.id, poses);
+                live.insert(
+                    d.id,
+                    Sweep {
+                        poses,
+                        #[cfg(not(feature = "publish"))]
+                        source: Source {
+                            entity: p.entity,
+                            element: d.element,
+                            start: p.start,
+                            sockets: matches!(edge, Edge::Socket(_)),
+                            sampling,
+                        },
+                    },
+                );
             }
         }
         self.0 = live;
@@ -88,8 +118,9 @@ impl Sweeps {
     pub(crate) fn dump(&self, rate: f32) -> Vec<serde_json::Value> {
         self.0
             .iter()
-            .filter_map(|(id, poses)| {
+            .filter_map(|(id, Sweep { poses, source })| {
                 let first = poses.front()?;
+                let ticks: Vec<_> = poses.iter().map(|p| p.tick - source.start).collect();
                 let motion: Vec<_> = poses
                     .iter()
                     .map(|p| {
@@ -97,18 +128,20 @@ impl Sweeps {
                         [v.x, v.y, v.z, p.axis.x, p.axis.y, p.axis.z]
                     })
                     .collect();
-                Some(
-                    serde_json::json!({"id": id.to_string(), "tick": first.tick, "rate": rate,
-                "origin": first.tip.to_array(), "motion": motion}),
-                )
+                Some(serde_json::json!({
+                    "id": id.to_string(), "entity": source.entity, "element": source.element,
+                    "sampling": source.sampling, "sockets": source.sockets,
+                    "tick": first.tick, "ticks": ticks, "rate": rate,
+                    "origin": first.tip.to_array(), "motion": motion,
+                }))
             })
             .collect()
     }
 
     pub(crate) fn fingerprint(&self, put: &mut impl FnMut(&[u8])) {
-        for (id, poses) in &self.0 {
+        for (id, sweep) in &self.0 {
             put(&id.to_le_bytes());
-            for p in poses {
+            for p in &sweep.poses {
                 put(&p.tick.to_le_bytes());
                 for v in p.tip.to_array().into_iter().chain(p.axis.to_array()) {
                     put(&v.to_le_bytes());
@@ -126,7 +159,7 @@ impl Sweeps {
         edge: Edge,
         style: &TrailStyle,
     ) -> Option<Ribbon> {
-        let history = self.0.get(&id)?;
+        let history = &self.0.get(&id)?.poses;
         let mut path = Vec::with_capacity(history.len() + 1);
         if let Some((tip, axis)) = head {
             path.push(Pose {
@@ -255,11 +288,14 @@ fn swept_trail_keeps_both_edges_when_turning_and_breaks_on_a_jump() {
     let mut sweeps = Sweeps::default();
     sweeps.0.insert(
         1,
-        VecDeque::from([Pose {
-            tick: 4,
-            tip: Vec3::X,
-            axis: Vec3::NEG_X,
-        }]),
+        Sweep {
+            poses: VecDeque::from([Pose {
+                tick: 4,
+                tip: Vec3::X,
+                axis: Vec3::NEG_X,
+            }]),
+            ..Default::default()
+        },
     );
     let style = TrailStyle {
         width: og_render::Curve::linear(1.0, 1.0),
