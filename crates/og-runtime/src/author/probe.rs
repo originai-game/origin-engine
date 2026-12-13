@@ -413,7 +413,7 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
         "dump_render",
         og_probe::CommandDesc {
             usage: "dump_render[:path]".into(),
-            doc: "the last frame drawn: its main-pass triangles (ProbeTimings.triangles), its draw calls (`draws`, every pass), blended instances and draws (`transparent`, `transparentDraws`), sprite draws, particle systems with their slots and CPU-simulated live particles (`particles`: systems, capacity, cpu), the og.Vfx drawn and left out past RenderSettings.maxVfx or maxVfxParticles (`vfx`: drawn, dropped) and trail strips and segments, render time, its order-independent transparency (`transparency`: whether the blended surfaces went through it, the nodes a pixel kept in the linked lists, 0 when weighted, and the pixels that fell back to weighted with how many frames old that count is), how many og.Model entities drew each level of detail, its og.GroundCover copies (`scatter`: the main pass's chunk draws and the chunks built for the frame; with the GPU cull, per scatter entity the chunks it took, the copies placed in them, the copies the main camera drew at each level of detail and as the impostor's card, and their triangles, counted on the GPU and read back when asked: natively the frame's own, on the web the frame after the call that first asked, `countsLag` frames earlier; scatters null without the GPU cull or before a read lands), its HLOD (`hlod`: the scenes' trees walked, the proxies drawn, those of them for cells not loaded, and the models they drew in place of), and the fraction between the last two ticks it was drawn at (interpolation, null at the tick), the antialiasing resolved, the frames drawn and the frames TAA's history holds (antialias, frameIndex, taaHistoryFrames), and the material shaders whose sprite pipelines the device refused (spriteShaderErrors: shader and message; their sprites draw plain)".into(),
+            doc: "the last frame drawn: its main-pass triangles (ProbeTimings.triangles), its draw calls (`draws`, every pass), blended instances and draws (`transparent`, `transparentDraws`), sprite draws, particle systems (`particles`: systems; capacity, their slots; cpu, the live particles of those simulated on the CPU; alive, every live particle, null while a compute system's count has not been read back, `aliveLag` frames old; spawned, what their schedules have spawned since each started before the quality's thinning, null where a host simulates one; in development builds `list`, each system's path gpu/cpu/host/off, capacity, spawned, alive, draws, halfRes, spilled to the CPU and thinning), the og.Vfx drawn and left out past RenderSettings.maxVfx or maxVfxParticles (`vfx`: drawn, dropped; in development builds `effects`, each playing og.Vfx's share kept and its layers: enabled by `when` and og.vfx.select, active in its time window, drawn, and an emitter's particle system as in `particles.list`) and trail strips and segments, render time, its order-independent transparency (`transparency`: whether the blended surfaces went through it, the nodes a pixel kept in the linked lists, 0 when weighted, and the pixels that fell back to weighted with how many frames old that count is, both null in the weighted mode or before the first count is read back), how many og.Model entities drew each level of detail, its og.GroundCover copies (`scatter`: the main pass's chunk draws and the chunks built for the frame; with the GPU cull, per scatter entity the chunks it took, the copies placed in them, the copies the main camera drew at each level of detail and as the impostor's card, and their triangles, counted on the GPU and read back when asked: natively the frame's own, on the web the frame after the call that first asked, `countsLag` frames earlier; scatters null without the GPU cull or before a read lands), its HLOD (`hlod`: the scenes' trees walked, the proxies drawn, those of them for cells not loaded, and the models they drew in place of), and the fraction between the last two ticks it was drawn at (interpolation, null at the tick), the antialiasing resolved, the frames drawn and the frames TAA's history holds (antialias, frameIndex, taaHistoryFrames), and the material shaders whose sprite pipelines the device refused (spriteShaderErrors: shader and message; their sprites draw plain)".into(),
         },
         0,
         move |world, _args| {
@@ -432,11 +432,61 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
             // builds add the limits that cut them and the live sweeps.
             #[cfg_attr(feature = "publish", allow(unused_mut))]
             let mut vfx = json!({ "drawn": rs.vfx_drawn, "dropped": rs.vfx_dropped, "thinned": rs.vfx_thinned });
+            let counts = rs.backend.as_ref().map_or_else(Vec::new, |b| b.particle_counts());
+            // A system's count as the dump writes it; unknown is null, never 0.
+            let count = |c: &og_render::particles::ParticleCount| json!({
+                // A hash: hex, which JSON numbers cannot hold whole.
+                "system": format!("{:#018x}", c.id),
+                "path": match c.path {
+                    og_render::particles::ParticlePath::Gpu => "gpu",
+                    og_render::particles::ParticlePath::Cpu => "cpu",
+                    og_render::particles::ParticlePath::Host => "host",
+                    og_render::particles::ParticlePath::Off => "off",
+                },
+                "capacity": c.capacity,
+                "spawned": c.spawned,
+                "alive": c.alive,
+                "aliveLag": c.alive.map(|_| c.alive_lag),
+                "draws": c.draws,
+                "halfRes": c.half_res,
+                "spilled": c.spilled,
+                "thinning": (f64::from(c.thinning) * 1000.0).round() / 1000.0,
+            });
+            let sum = |f: fn(&og_render::particles::ParticleCount) -> Option<u64>| {
+                counts.iter().map(f).sum::<Option<u64>>()
+            };
+            #[cfg_attr(feature = "publish", allow(unused_mut))]
+            let mut particles = json!({
+                "systems": st.frame.particle_systems,
+                "capacity": st.frame.particle_capacity,
+                "cpu": st.frame.particles_cpu,
+                "alive": sum(|c| c.alive.map(u64::from)),
+                "aliveLag": counts.iter().filter(|c| c.alive.is_some()).map(|c| c.alive_lag).max(),
+                "spawned": sum(|c| c.spawned),
+                "gpuSpills": st.frame.particle_gpu_spills,
+                "depthCollisionFallbacks": st.frame.particle_depth_collision_fallbacks,
+            });
             #[cfg(not(feature = "publish"))]
             {
                 vfx["limited"] = json!(rs.vfx_limits);
                 vfx["sweeps"] = json!(rs.sweeps.dump(rs.scene.frame.tick_rate));
+                particles["list"] = counts.iter().map(count).collect();
+                vfx["effects"] = rs.vfx_layers.iter().map(|e| json!({
+                    "entity": e.entity,
+                    "asset": e.asset,
+                    "share": (f64::from(e.share) * 1000.0).round() / 1000.0,
+                    "layers": e.layers.iter().map(|l| json!({
+                        "index": l.index,
+                        "kind": l.kind,
+                        "enabled": l.enabled,
+                        "active": l.active,
+                        "drawn": l.drawn,
+                        "particles": l.system.and_then(|id| counts.iter().find(|c| c.id == id)).map(count),
+                    })).collect::<Vec<_>>(),
+                })).collect();
             }
+            #[cfg(feature = "publish")]
+            let _ = count;
             Ok(json!({
                 "kind": "render",
                 "triangles": st.frame.triangles,
@@ -449,13 +499,7 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
                 "transparent": st.frame.transparent,
                 "transparentDraws": st.frame.transparent_draws,
                 "spriteDraws": st.frame.sprite_draws,
-                "particles": {
-                    "systems": st.frame.particle_systems,
-                    "capacity": st.frame.particle_capacity,
-                    "cpu": st.frame.particles_cpu,
-                    "gpuSpills": st.frame.particle_gpu_spills,
-                    "depthCollisionFallbacks": st.frame.particle_depth_collision_fallbacks,
-                },
+                "particles": particles,
                 "vfx": vfx,
                 "strips": st.frame.strips,
                 "stripSegments": st.frame.strip_segments,
@@ -485,8 +529,9 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
                 "transparency": {
                     "oit": transparency.oit,
                     "layers": transparency.layers,
-                    "fallbackPixels": transparency.fallback_pixels,
-                    "fallbackLag": (transparency.fallback_lag != u32::MAX)
+                    "fallbackPixels": (transparency.layers > 0 && transparency.fallback_lag != u32::MAX)
+                        .then_some(transparency.fallback_pixels),
+                    "fallbackLag": (transparency.layers > 0 && transparency.fallback_lag != u32::MAX)
                         .then_some(transparency.fallback_lag),
                 },
                 // The fraction of the way from the tick before the last to

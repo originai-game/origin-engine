@@ -370,6 +370,15 @@ impl Renderer {
         Some(arena.read_counts(&self.device, &self.queue))
     }
 
+    /// The last frame's particle systems: each one's slots, the particles
+    /// its schedule spawned, how it simulated and drew, and its live
+    /// particles ([`crate::particles::ParticleCount`]). Compute's live
+    /// counts come back without waiting, a frame or more later, in
+    /// development builds only; `None` until they do.
+    pub fn particle_counts(&self) -> Vec<crate::particles::ParticleCount> {
+        self.particles.gpu.counts()
+    }
+
     /// The main camera's scattered copies, by the scene's scatter, as the
     /// GPU cull counted them a frame or two ago ([`crate::ScatterCounts`]):
     /// `None` without the GPU cull (no compute), or before its first

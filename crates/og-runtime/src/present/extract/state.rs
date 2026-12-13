@@ -256,6 +256,9 @@ pub(crate) struct RenderState {
     pub vfx_thinned: u32,
     #[cfg(not(feature = "publish"))]
     pub vfx_limits: Vec<crate::present::vfx::Limited>,
+    /// The last frame's og.Vfx, layer by layer (the dump's `vfx.effects`).
+    #[cfg(not(feature = "publish"))]
+    pub vfx_layers: Vec<crate::present::vfx::Layers>,
     /// The inspector (development builds): its panel is drawn over the
     /// frame, above the game's UI.
     #[cfg(not(feature = "publish"))]
@@ -378,6 +381,8 @@ impl RenderState {
             vfx_thinned: 0,
             #[cfg(not(feature = "publish"))]
             vfx_limits: Vec::new(),
+            #[cfg(not(feature = "publish"))]
+            vfx_layers: Vec::new(),
             #[cfg(not(feature = "publish"))]
             inspector: None,
             feel: Default::default(),

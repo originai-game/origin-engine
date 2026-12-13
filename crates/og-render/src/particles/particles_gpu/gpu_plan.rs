@@ -281,7 +281,10 @@ fn slabs_fit(particles: u32, trails: u32, limit: u64) -> bool {
         && u64::from(trails) * TRAIL_POINTS as u64 * 16 <= limit
 }
 
-/// Plans compute waves, deferred commit, compaction and draws for one GPU system.
+/// Plans compute waves, deferred commit, compaction and draws for one GPU
+/// system. Answers the particles its schedule has spawned since it started
+/// (`None`: it stepped no tick) and the indirect slots whose instance counts are its live particles
+/// (empty: none can be alive; `None`: some are not counted).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn plan_gpu_system(
     cx: GpuSystemCtx<'_>,
@@ -291,7 +294,7 @@ pub(super) fn plan_gpu_system(
     texture_bounds: &impl Fn(usize) -> [f32; 4],
     draw_entries: &mut Vec<EmitterDrawGpu>,
     out: &mut ParticleFrame,
-) -> Result<(), RenderError> {
+) -> Result<(Option<u64>, Option<Vec<u32>>), RenderError> {
     let e = cx.e;
     let sys = cx.sys;
     let g = state.gpu.as_mut().expect("GPU slabs reserved");
@@ -314,6 +317,7 @@ pub(super) fn plan_gpu_system(
     let slots_empty = slots.iter().all(|r| r.is_empty());
     let steps_dt: f32 = steps.iter().map(|s| s.dt).sum();
     let any_spawn = steps.iter().any(|s| s.count > 0);
+    let spawned = steps.last().map(|s| s.first + u64::from(s.count));
     let any_child_clear = g.children.iter().any(|c| c.needs_clear);
     let next_child_idle =
         if !reset && !g.needs_clear && !any_child_clear && g.was_empty && slots_empty && !any_spawn
@@ -357,7 +361,7 @@ pub(super) fn plan_gpu_system(
         g.was_empty = true;
         g.child_idle_time = next_child_idle;
         state.shift = Vec3::ZERO;
-        return Ok(());
+        return Ok((spawned, Some(Vec::new())));
     }
 
     let n_points = (cx.shape_len / 2) as u32;
@@ -577,8 +581,10 @@ pub(super) fn plan_gpu_system(
     out.any_gpu = true;
 
     // Parent draw & compaction (skip if invisible zero-size parent or empty live window).
+    let mut counted = Some(Vec::new());
     if let Some((layer, array)) = cx.sprite {
         if !slots_empty {
+            counted = None;
             let live_count: u32 = slots.iter().map(|r| r.end - r.start).sum();
             let draw_entry = draw_entries.len() as u32;
             let mut draw = emitter_draw_gpu(
@@ -661,8 +667,12 @@ pub(super) fn plan_gpu_system(
             );
             work.compact_particle_slots = planner.particle_slots;
             work.compact_trail_slots = planner.trail_slots;
+            if let Some(c) = &mut counted {
+                c.push((hc.indirect_offset / INDIRECT_STRIDE) as u32);
+            }
             (VertexSource::Compact(hc), tc.map(VertexSource::Compact))
         } else {
+            counted = None;
             let ps = VertexSource::Pool(PoolSlice {
                 particles_offset: u64::from(g.particle_base) * PARTICLE_STRIDE,
                 trails_offset: u64::from(g.trail_base) * TRAIL_POINTS as u64 * 16,
@@ -726,6 +736,10 @@ pub(super) fn plan_gpu_system(
         }
     }
 
+    if cx.invisible_parent && !slots_empty {
+        counted = None;
+    }
+
     // GPU sub-emitter children draws + compaction.
     for (k, (gc, ce)) in g.children.iter().zip(cx.subs).enumerate() {
         let Some(ce) = ce else { continue };
@@ -744,8 +758,12 @@ pub(super) fn plan_gpu_system(
             let (hc, _) = planner.plan(gc.particle_base, None, &cslots, ckind, cmc, false);
             work.compact_particle_slots = planner.particle_slots;
             work.compact_trail_slots = planner.trail_slots;
+            if let Some(c) = &mut counted {
+                c.push((hc.indirect_offset / INDIRECT_STRIDE) as u32);
+            }
             VertexSource::Compact(hc)
         } else {
+            counted = None;
             VertexSource::Pool(PoolSlice {
                 particles_offset: u64::from(gc.particle_base) * PARTICLE_STRIDE,
                 trails_offset: 0,
@@ -783,7 +801,7 @@ pub(super) fn plan_gpu_system(
             out,
         )?;
     }
-    Ok(())
+    Ok((spawned, counted))
 }
 
 fn push_wave(

@@ -217,6 +217,9 @@ impl RenderBackend for OffscreenBackend {
     fn scatter_counts(&self) -> Option<og_render::ScatterCounts> {
         self.renderer.scatter_counts().cloned()
     }
+    fn particle_counts(&self) -> Vec<og_render::particles::ParticleCount> {
+        self.renderer.particle_counts()
+    }
     #[cfg(not(feature = "publish"))]
     fn request_frame_telemetry(&mut self) {
         self.renderer.request_frame_telemetry();

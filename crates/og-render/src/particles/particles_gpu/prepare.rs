@@ -256,6 +256,7 @@ impl ParticleRenderer {
         }
         let budget = crate::particles::budget::FxBudget::of(scene.frame.quality.effects);
         let mut sprite_bytes = 0u64;
+        let mut tallies: Vec<Tally> = Vec::with_capacity(runs.len());
         for run in &runs {
             let (sys, key, e, layers, history) =
                 (&run.sys, run.key, run.emitter, run.layers, run.history);
@@ -270,11 +271,27 @@ impl ParticleRenderer {
             }
             e.validate()
                 .map_err(|m| RenderError::InvalidData(format!("{key}: {m}")))?;
+            let quality_thinning = e.thinned(scene.frame.quality.particle_emission);
+            let mut count = ParticleCount {
+                id: sys.id,
+                path: ParticlePath::Off,
+                capacity: e.max_particles,
+                spawned: Some(0),
+                alive: Some(0),
+                alive_lag: 0,
+                draws: Some(0),
+                half_res: false,
+                spilled: false,
+                thinning: quality_thinning,
+            };
             // A quality without distortion neither simulates nor draws it.
             if !budget.distortion && matches!(e.look(), FxLook::Distortion { .. }) {
+                tallies.push(Tally {
+                    count,
+                    counted: Some(Vec::new()),
+                });
                 continue;
             }
-            let quality_thinning = e.thinned(scene.frame.quality.particle_emission);
             if let Some(t) = e.texture
                 && t.index() >= texture_count
             {
@@ -486,6 +503,15 @@ impl ParticleRenderer {
             if !use_gpu && let Some(old_gpu) = state.gpu.take() {
                 release_gpu_system(&mut self.pool, old_gpu, state.max);
             }
+            count.capacity += subs.iter().flatten().map(|c| c.max_particles).sum::<u32>();
+            count.spilled = eligible && !use_gpu;
+            count.path = match (use_gpu, hosted.is_some()) {
+                (true, _) => ParticlePath::Gpu,
+                (false, true) => ParticlePath::Host,
+                (false, false) => ParticlePath::Cpu,
+            };
+            let (alive_before, systems_before, sprite_systems_before) =
+                (out.cpu_alive, out.systems.len(), out.sprite_systems.len());
             let meets_colliders = !use_gpu || e.collides_with_colliders();
             if e.collision.is_some() && meets_colliders && scene.world.colliders.is_empty() {
                 out.collision_skipped += 1;
@@ -546,6 +572,13 @@ impl ParticleRenderer {
                     state,
                     &mut out,
                 )?;
+                count.spawned = hosted.is_none().then(|| spawned_by(state));
+                count.alive = Some(out.cpu_alive - alive_before);
+                count.draws = None;
+                tallies.push(Tally {
+                    count,
+                    counted: None,
+                });
                 continue;
             }
 
@@ -580,7 +613,7 @@ impl ParticleRenderer {
                 _ => None,
             };
 
-            if use_gpu {
+            let counted = if use_gpu {
                 let field_origin = e.field.as_ref().map_or([[0.0; 4]; 2], |f| {
                     let (whole, rest) = crate::particles::field_origin(f, origin);
                     [
@@ -595,7 +628,7 @@ impl ParticleRenderer {
                         rest.extend(0.0).to_array(),
                     ]
                 };
-                plan_gpu_system(
+                let (spawned, counted) = plan_gpu_system(
                     GpuSystemCtx {
                         scene,
                         sys,
@@ -644,6 +677,12 @@ impl ParticleRenderer {
                     &mut draw_entries,
                     &mut out,
                 )?;
+                if let Some(n) = spawned {
+                    state.spawned = n;
+                }
+                count.spawned = Some(state.spawned);
+                count.alive = None;
+                counted
             } else {
                 let pt = &self.points[&point_key];
                 plan_cpu_system(
@@ -683,7 +722,21 @@ impl ParticleRenderer {
                     &mut draw_entries,
                     &mut out,
                 )?;
-            }
+                count.spawned = hosted.is_none().then(|| spawned_by(state));
+                count.alive = Some(out.cpu_alive - alive_before);
+                None
+            };
+            let drawn_now = &out.systems[systems_before..];
+            count.draws =
+                Some((drawn_now.len() + out.sprite_systems.len() - sprite_systems_before) as u32);
+            count.half_res = drawn_now.iter().any(|s| s.half_res);
+            tallies.push(Tally { count, counted });
+        }
+        out.tallies = tallies;
+        {
+            let mut alive = self.alive.lock().unwrap_or_else(|e| e.into_inner());
+            *self.counts.lock().unwrap_or_else(|e| e.into_inner()) =
+                counts(&out.tallies, alive.poll(), self.frame);
         }
 
         out.effect_meshes = self.effect_meshes.prepare(
@@ -1033,4 +1086,13 @@ fn spill_stays_on_cpu_and_counts_depth_once_per_system_each_frame() {
         assert!(!try_gpu(&mut fresh, e, &[], &mut next, |_| false));
     }
     assert_eq!((next.gpu_spills, next.depth_collision_fallbacks), (4, 2));
+}
+
+/// The particles a CPU system's schedule has spawned since it started, as
+/// of the last tick it stepped.
+fn spawned_by(state: &mut SystemState) -> u64 {
+    if let Some(s) = state.cpu.steps.last() {
+        state.spawned = s.first + u64::from(s.count);
+    }
+    state.spawned
 }

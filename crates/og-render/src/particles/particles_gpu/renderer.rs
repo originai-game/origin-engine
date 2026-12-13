@@ -365,6 +365,8 @@ impl ParticleRenderer {
             scene_id: 0,
             points: HashMap::new(),
             frame: 0,
+            alive: Mutex::default(),
+            counts: Mutex::default(),
         }
     }
 }
@@ -590,7 +592,33 @@ impl ParticleRenderer {
                 pass.set_bind_group(0, &group, &[]);
                 pass.dispatch_workgroups(dx, dy, 1);
             }
+            // Development builds read the live counts back (count.rs).
+            #[cfg(not(feature = "publish"))]
+            self.alive.lock().unwrap_or_else(|e| e.into_inner()).copy(
+                device,
+                encoder,
+                &self.pool.indirect_args,
+                frame.gpu_plan.compact_indirect,
+                self.frame,
+                &frame.tallies,
+            );
         }
+    }
+
+    /// After the frame's submit: maps the live counts it copied.
+    pub fn after_submit(&self) {
+        self.alive
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .after_submit();
+    }
+
+    /// The last prepared frame's particle systems ([`ParticleCount`]).
+    pub fn counts(&self) -> Vec<ParticleCount> {
+        self.counts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// The draw bind group (emitter draw entries, view, scene depth): cached.

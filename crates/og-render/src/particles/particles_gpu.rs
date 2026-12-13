@@ -16,6 +16,7 @@ use og_render_data::{FxBlend, FxLook};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+mod count;
 mod cpu_plan;
 mod draw_build;
 mod emitter;
@@ -23,6 +24,8 @@ mod gpu_plan;
 mod pool;
 mod prepare;
 mod renderer;
+use count::{AliveReadback, Tally, counts};
+pub use count::{ParticleCount, ParticlePath};
 pub(crate) use emitter::ParticleViewGpu;
 use emitter::*;
 use pool::*;
@@ -210,6 +213,9 @@ struct SystemState {
     /// Where a world-space system's emitter stood in its particles' longest
     /// life ([`swept_bound`]).
     path: std::collections::VecDeque<(f64, Vec3)>,
+    /// The particles its schedule has spawned since it started, as of the
+    /// last tick it stepped ([`ParticleCount::spawned`]).
+    spawned: u64,
 }
 
 impl SystemState {
@@ -224,6 +230,7 @@ impl SystemState {
             seen: 0,
             shift: Vec3::ZERO,
             path: Default::default(),
+            spawned: 0,
         }
     }
 }
@@ -449,6 +456,8 @@ pub(crate) struct ParticleFrame {
     pub meshes: Vec<usize>,
     /// Planned compute waves and compaction counts for `simulate`.
     gpu_plan: FrameGpuPlan,
+    /// Each system's count as planned (`count.rs`).
+    tallies: Vec<Tally>,
 }
 
 struct SimPipelines {
@@ -522,6 +531,10 @@ pub(crate) struct ParticleRenderer {
     scene_id: u64,
     points: HashMap<EmitterKey, PointsTable>,
     frame: u64,
+    /// Compute's live counts on their way back (`count.rs`).
+    alive: Mutex<AliveReadback>,
+    /// The last frame's counts ([`Self::counts`]).
+    counts: Mutex<Vec<ParticleCount>>,
 }
 
 fn uniform_entry(

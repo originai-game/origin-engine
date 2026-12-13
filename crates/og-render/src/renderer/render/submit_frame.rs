@@ -157,6 +157,7 @@ impl Renderer {
         if let Some(s) = self.world.scatter.get_mut() {
             s.after_submit();
         }
+        self.particles.gpu.after_submit();
         #[cfg(not(feature = "publish"))]
         self.post.exposure_hist.after_submit();
         // A request covers the frame submitted (instances_stage, the

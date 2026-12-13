@@ -596,6 +596,9 @@ impl RenderBackend for WindowBackend {
     fn read_counts(&mut self) {
         self.renderer.finish_stats(&mut self.stats);
     }
+    fn particle_counts(&self) -> Vec<og_render::particles::ParticleCount> {
+        self.renderer.particle_counts()
+    }
     fn frame_stats(&self) -> og_render::FrameStats {
         self.stats
     }

@@ -156,6 +156,11 @@ pub trait RenderBackend {
     fn scatter_counts(&self) -> Option<og_render::ScatterCounts> {
         None
     }
+    /// The last frame's particle systems (og-render's
+    /// `Renderer::particle_counts`); empty without a renderer.
+    fn particle_counts(&self) -> Vec<og_render::particles::ParticleCount> {
+        Vec::new()
+    }
     /// The probe's capture: og-render's `Renderer::capture_frame` of the scene at
     /// `width`×`height` (0×0: the target's size), read back. Native hosts
     /// block on the readback; the web host answers a frame it requested

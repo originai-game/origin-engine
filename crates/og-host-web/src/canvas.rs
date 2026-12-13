@@ -378,6 +378,9 @@ impl RenderBackend for CanvasBackend {
     fn scatter_counts(&self) -> Option<og_render::ScatterCounts> {
         self.renderer.scatter_counts().cloned()
     }
+    fn particle_counts(&self) -> Vec<og_render::particles::ParticleCount> {
+        self.renderer.particle_counts()
+    }
     /// Request on one call, answer on a later one: the first call draws
     /// offscreen and starts the readback; a later call at the same size
     /// answers the frame once the copy has landed (the scene as it was

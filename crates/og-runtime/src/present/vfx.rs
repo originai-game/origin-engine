@@ -39,6 +39,36 @@ pub(crate) struct Limited {
     limit: &'static str,
 }
 
+/// A playing og.Vfx's layers as the last frame drew them (the render
+/// dump's `vfx.effects`): the share of its particles kept (0: left out
+/// past RenderSettings.maxVfx or maxVfxParticles) and each element.
+#[cfg(not(feature = "publish"))]
+#[derive(serde::Serialize)]
+pub(crate) struct Layers {
+    pub entity: u64,
+    pub asset: String,
+    pub share: f32,
+    pub layers: Vec<Layer>,
+}
+
+/// One element of a playing og.Vfx in the last frame: `enabled` by its
+/// `when` and og.vfx.select, `active` in its time window (it made a draw),
+/// `drawn` when the renderer was handed something for it (an emitter whose
+/// assets are loaded, a trail with a span, a beam with an end), and the
+/// particle system it ran as (`system`, the dump joins its counts). A cue
+/// (a shake, a sound, a flipbook) plays outside the frame's draws: `active`
+/// and `drawn` are null.
+#[cfg(not(feature = "publish"))]
+#[derive(serde::Serialize)]
+pub(crate) struct Layer {
+    pub index: usize,
+    pub kind: &'static str,
+    pub enabled: bool,
+    pub active: Option<bool>,
+    pub drawn: Option<bool>,
+    pub system: Option<u64>,
+}
+
 /// A playing og.Vfx expanded for the frame: its asset, start, clock, look,
 /// layers and draws, and the particle slots its emitters hold.
 ///
@@ -78,6 +108,9 @@ struct Playing<'a> {
     drawn: Vec<Mat4>,
     alpha_behind: f32,
     slots: u64,
+    /// Its og.Vfx.params as the asset reads them (`when`).
+    #[cfg_attr(feature = "publish", allow(dead_code))]
+    params: [f32; og_bundle::vfx::MAX_PARAMS],
 }
 
 impl Playing<'_> {
@@ -436,6 +469,7 @@ fn collect_playing<'a>(
             },
             drawn,
             slots,
+            params,
         });
     }
     playing
@@ -547,6 +581,7 @@ pub(crate) fn extract(
     #[cfg(not(feature = "publish"))]
     if frame {
         rs.vfx_limits.clear();
+        rs.vfx_layers.clear();
     }
     if playing.is_empty() {
         if frame {
@@ -579,7 +614,41 @@ pub(crate) fn extract(
         rs.vfx_thinned = kept.iter().filter(|k| **k > 0.0 && **k < 1.0).count() as u32;
     }
     let mut air: Option<og_env::air::Air> = None;
-    for (p, share) in playing.into_iter().zip(kept).filter(|(_, k)| *k > 0.0) {
+    for (p, share) in playing.into_iter().zip(kept) {
+        #[cfg(not(feature = "publish"))]
+        let mut record = frame.then(|| Layers {
+            entity: p.entity,
+            asset: p.l.id.clone(),
+            share,
+            layers: p
+                .l
+                .vfx
+                .elements
+                .iter()
+                .enumerate()
+                .map(|(index, el)| {
+                    let cue = matches!(
+                        el.kind,
+                        og_bundle::vfx::VfxKind::Shake { .. }
+                            | og_bundle::vfx::VfxKind::Sound { .. }
+                            | og_bundle::vfx::VfxKind::Flipbook { .. }
+                    );
+                    Layer {
+                        index,
+                        kind: el.kind.name(),
+                        enabled: p.l.vfx.plays(index, &p.params),
+                        active: (!cue).then(|| p.draws.iter().any(|d| d.element == index)),
+                        drawn: (!cue).then_some(false),
+                        system: None,
+                    }
+                })
+                .collect(),
+        });
+        if share <= 0.0 {
+            #[cfg(not(feature = "publish"))]
+            rs.vfx_layers.extend(record);
+            continue;
+        }
         let behind = p.behind();
         let Playing {
             entity,
@@ -609,8 +678,33 @@ pub(crate) fn extract(
                 + s.lighting.lights.len()
         };
         let before = made(&rs.scene);
+        // Whether the draw before made anything (its arm may `continue`).
+        #[cfg(not(feature = "publish"))]
+        let settle = |record: &mut Option<Layers>, last: Option<(usize, bool, u64, usize)>, now| {
+            if let Some((element, emitter, id, made_before)) = last
+                && now > made_before
+                && let Some(layer) = record.as_mut().and_then(|r| r.layers.get_mut(element))
+            {
+                layer.drawn = Some(true);
+                if emitter {
+                    layer.system = Some(id);
+                }
+            }
+        };
+        #[cfg(not(feature = "publish"))]
+        let mut last = None;
         for (k, d) in draws.into_iter().enumerate() {
             let id = d.id;
+            #[cfg(not(feature = "publish"))]
+            {
+                settle(&mut record, last, made(&rs.scene));
+                last = Some((
+                    d.element,
+                    matches!(d.kind, VfxDrawKind::Emitter { .. }),
+                    id,
+                    made(&rs.scene),
+                ));
+            }
             let moved = drawn.get(k).copied().unwrap_or(Mat4::IDENTITY);
             // A layered effect draws only what has a 2D draw (og.vfx.spawn
             // refuses the rest; an og.Vfx written directly leaves it out).
@@ -822,6 +916,11 @@ pub(crate) fn extract(
                 }
                 _ => {}
             }
+        }
+        #[cfg(not(feature = "publish"))]
+        {
+            settle(&mut record, last, made(&rs.scene));
+            rs.vfx_layers.extend(record);
         }
         // What it drew: the renderer's, with no cull of its own.
         if made(&rs.scene) > before {

@@ -46,6 +46,7 @@ pub(crate) mod half_res;
 pub(crate) mod particles_gpu;
 pub(crate) mod ranges;
 pub(crate) use particles_gpu::InternalSystem;
+pub use particles_gpu::{ParticleCount, ParticlePath};
 pub(crate) mod ribbons;
 pub(crate) mod ribbons_gpu;
 pub use og_render_data::particles::*;

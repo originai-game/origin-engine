@@ -265,7 +265,8 @@ impl ParticlePool {
                 INDIRECT_STRIDE * 64,
                 wgpu::BufferUsages::STORAGE
                     | wgpu::BufferUsages::INDIRECT
-                    | wgpu::BufferUsages::COPY_DST,
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
             ),
             indirect_args_gen: 1,
             sim_entries_cpu: Vec::new(),
@@ -513,7 +514,8 @@ impl ParticlePool {
                 buffer_growth(args_bytes.len() as u64, self.storage_limit)?,
                 wgpu::BufferUsages::STORAGE
                     | wgpu::BufferUsages::INDIRECT
-                    | wgpu::BufferUsages::COPY_DST,
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
             );
             self.indirect_args_gen += 1;
         }
