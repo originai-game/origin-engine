@@ -315,6 +315,47 @@ fn foot_y(rest: &[Trs], map: &HumanoidMap, leg: usize) -> f32 {
         })
 }
 
+/// Height of the ankle when the lowest of the heel, ball or toe tip
+/// touches the floor. The skeleton has no vertices: approximate the heel
+/// by a disk of radius half the ankle height. The toe can bend separately.
+fn sole_height(height: f32, ball: Vec3, tip: Vec3, foot: Quat, toe: Quat) -> f32 {
+    let up = foot.conjugate() * Vec3::Y;
+    let heel = height * (up.y + 0.5 * up.with_y(0.).length());
+    let at_ball = (foot * ball).y;
+    let depth = (height + ball.y).max(0.);
+    let under_ball = at_ball - up.y * depth;
+    let under_tip = at_ball + (toe * tip.with_y(-depth)).y;
+    heel.max(-under_ball).max(-under_tip)
+}
+
+/// Interpolating a fast swing into a stationary key carries the ankle
+/// sideways through touchdown. Ease its last horizontal step into the
+/// preceding three keys, keeping the vertical arc and the landing point.
+/// A passing foot (an in-place walk) has no stationary key to land on.
+fn approach(positions: &[Vec3], ground: f32, first_plant: Option<f32>) -> Vec3 {
+    let at = positions[0];
+    for (i, step) in positions.windows(2).take(3).enumerate() {
+        let (start, end) = (step[0], step[1]);
+        let travel = (end - start).with_y(0.);
+        if start.y > ground + 2. * PLANT_HEIGHT
+            || start.y <= end.y
+            || end.y > ground + PLANT_HEIGHT
+            || travel.length() <= PLANT_HEIGHT
+        {
+            continue;
+        }
+        // At a loop seam the first step supplies the outgoing velocity.
+        let stops = match positions.get(i + 2) {
+            Some(&p) => (p - end).with_y(0.).length() <= PLANT_HEIGHT,
+            None => first_plant.is_some_and(|y| (end.y - y).abs() < PLANT_HEIGHT),
+        };
+        if stops {
+            return at + travel * ((3 - i) as f32 / 3.);
+        }
+    }
+    at
+}
+
 /// A twist bone of the target (a node no standard bone maps whose name
 /// says `twist`, or a Rigify deform segment `….001`) on the limb segment
 /// from standard bone `a` to the next one, `c`.
@@ -557,6 +598,7 @@ pub struct PreparedRetarget {
     face: Quat,
     k: f32,
     correction: [Quat; HUMAN_BONE_COUNT],
+    toe_tips: [Vec3; 2],
     legs: Vec<usize>,
     moves_hips: bool,
     twists: Vec<TwistBone>,
@@ -705,6 +747,11 @@ impl PreparedRetarget {
                     for b in chain {
                         emit[b] = true;
                     }
+                    // Both soles are level at rest. Aligning the ankle-to-toe
+                    // bones would pitch the boot by the difference between
+                    // their slopes even when the source stands still.
+                    correction[l + 2] = Quat::IDENTITY;
+                    correction[l + 3] = Quat::IDENTITY;
                     legs.push(l);
                 }
             }
@@ -772,6 +819,19 @@ impl PreparedRetarget {
             });
             visibility.push(i);
         }
+        let toe_tips = LEG.map(|l| {
+            let toe = target_map.nodes[l + 3];
+            if toe == NONE {
+                return Vec3::ZERO;
+            }
+            target
+                .nodes
+                .iter()
+                .position(|n| n.parent == toe)
+                .map_or(Vec3::ZERO, |end| {
+                    t_rest[end].translation - t_rest[toe as usize].translation
+                })
+        });
         Ok(PreparedRetarget {
             source_nodes: source.nodes.len(),
             target_nodes: target.nodes.len(),
@@ -786,6 +846,7 @@ impl PreparedRetarget {
             face,
             k,
             correction,
+            toe_tips,
             legs,
             moves_hips,
             twists,
@@ -852,11 +913,16 @@ impl PreparedRetarget {
         for c in &mut out.channels[..first_twist + self.twists.len()] {
             emptied(&mut c.samples);
         }
-        for i in 0..clip.frames {
+        let mut frames = (0..clip.frames).map(|i| {
             let t = (i as f32 / clip.rate).min(clip.duration);
             let mut ps = Pose::rest(source);
             sample(source, clip, &self.binding, t, NONE, &mut ps);
-            let ms = faced(self.turn, self.face, model(source, &ps.nodes));
+            faced(self.turn, self.face, model(source, &ps.nodes))
+        });
+        let mut window: [_; 5] = std::array::from_fn(|_| frames.next());
+        let mut first_plant = [None; 2];
+        for i in 0..clip.frames {
+            let ms = window[0].as_ref().unwrap();
             let desired = |b: usize| -> Quat {
                 let s = source_map.nodes[b] as usize;
                 let tb = target_map.nodes[b] as usize;
@@ -897,7 +963,8 @@ impl PreparedRetarget {
             // rig with other proportions) lowers the hips until it reaches.
             // On the ground the rigs stand on: each foot's height above it is
             // the rig's `footHeight`, else its rest pose's.
-            let goal = |l: usize| {
+            let mut goals = [Vec3::ZERO; 2];
+            for &l in &self.legs {
                 let side = (l == LEG[1]) as usize;
                 let sf = source_map.nodes[l + 2] as usize;
                 let ft = target_map.nodes[l + 2] as usize;
@@ -905,8 +972,38 @@ impl PreparedRetarget {
                 base.y = foot_y(t_rest, target_map, side);
                 let mut from = s_rest[sf].translation;
                 from.y = foot_y(s_rest, source_map, side);
-                base + (ms[sf].translation - from) * k
-            };
+                let positions = window
+                    .each_ref()
+                    .map(|p| p.as_ref().map_or(Vec3::ZERO, |m| m[sf].translation));
+                let count = ((clip.frames - i) as usize).min(positions.len());
+                let at = if i == 0 {
+                    if count > 1
+                        && (positions[1] - positions[0]).with_y(0.).length() <= PLANT_HEIGHT
+                    {
+                        first_plant[side] = Some(positions[0].y);
+                    }
+                    positions[0]
+                } else {
+                    approach(&positions[..count], from.y, first_plant[side])
+                };
+                let mut goal = base + (at - from) * k;
+                let toe = target_map.nodes[l + 3];
+                if toe != NONE && base.y > 0. {
+                    let toe = toe as usize;
+                    let ball = t_rest[toe].translation - t_rest[ft].translation;
+                    let turn = desired(l + 2) * t_rest[ft].rotation.conjugate();
+                    let bend = if self.by_node[toe].is_some() {
+                        desired(l + 3) * t_rest[toe].rotation.conjugate()
+                    } else {
+                        turn
+                    };
+                    goal.y = goal
+                        .y
+                        .max(sole_height(base.y, ball, self.toe_tips[side], turn, bend));
+                }
+                goals[side] = goal;
+            }
+            let goal = |l| goals[usize::from(l == LEG[1])];
             let mut drop = 0f32;
             for &l in &self.legs {
                 let (up, lo, ft) = (
@@ -996,6 +1093,8 @@ impl PreparedRetarget {
             if let Some(k) = self.travel_channel {
                 emptied_push(&mut out.channels[k].samples, &pt[th].translation.to_array());
             }
+            window.rotate_left(1);
+            window[4] = frames.next();
         }
         let start = first_twist + self.twists.len();
         for (o, &i) in out.channels[start..].iter_mut().zip(&self.visibility) {

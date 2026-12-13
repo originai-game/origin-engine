@@ -1,3 +1,5 @@
+#[path = "../retarget.rs"]
+mod retarget;
 #[path = "../skeleton2d.rs"]
 mod skeleton2d;
 #[path = "../support/mod.rs"]
