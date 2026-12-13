@@ -7,6 +7,7 @@ pub(super) mod assets;
 pub(super) mod authoring;
 pub(super) mod bake_lightmaps;
 pub(super) mod bake_probes;
+#[path = "../bin/og-projection.rs"]
 pub(super) mod bake_projection;
 pub(super) mod brief;
 pub(super) mod bundle;

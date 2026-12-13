@@ -1,5 +1,6 @@
 [package]
 autotests = false
+autobins = false
 name = "og-cli"
 version = "0.1.1"
 edition.workspace = true
