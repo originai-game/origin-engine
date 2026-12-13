@@ -3503,6 +3503,7 @@ dependencies = [
  "blake3",
  "bytemuck",
  "draco-core",
+ "flate2",
  "glam 0.34.1",
  "gltf",
  "hound",

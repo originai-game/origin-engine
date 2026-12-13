@@ -1079,49 +1079,14 @@ fn unread(out: &mut Vec<String>, v: &Value, what: &str, known: &[(&str, &str)], 
     }
 }
 
-/// Decompress a single-member RFC 1952 gzip payload with CRC32 & size checks.
-fn gunzip(raw: &[u8], limit: usize) -> Result<Vec<u8>, String> {
-    if raw.len() < 18 || raw[0] != 0x1f || raw[1] != 0x8b || raw[2] != 8 {
-        return Err("invalid gzip header".into());
-    }
-    let flg = raw[3];
-    let mut pos = 10usize;
-    if flg & 0x04 != 0 {
-        if pos + 2 > raw.len() {
-            return Err("truncated gzip FEXTRA".into());
-        }
-        let xlen = u16::from_le_bytes([raw[pos], raw[pos + 1]]) as usize;
-        pos = pos.saturating_add(2 + xlen);
-    }
-    if flg & 0x08 != 0 {
-        while pos < raw.len() && raw[pos] != 0 {
-            pos += 1;
-        }
-        pos += 1;
-    }
-    if flg & 0x10 != 0 {
-        while pos < raw.len() && raw[pos] != 0 {
-            pos += 1;
-        }
-        pos += 1;
-    }
-    if flg & 0x02 != 0 {
-        pos += 2;
-    }
-    if pos + 8 > raw.len() {
-        return Err("truncated gzip body".into());
-    }
-    let body = &raw[pos..raw.len() - 8];
-    let trailer = &raw[raw.len() - 8..];
-    let want_crc = u32::from_le_bytes([trailer[0], trailer[1], trailer[2], trailer[3]]);
-    let want_len = u32::from_le_bytes([trailer[4], trailer[5], trailer[6], trailer[7]]);
-    let out = miniz_oxide::inflate::decompress_to_vec_with_limit(body, limit)
-        .map_err(|e| format!("gzip inflate failed: {e:?}"))?;
-    if og_core::crc32::crc32(&out) != want_crc {
-        return Err("gzip CRC32 mismatch".into());
-    }
-    if (out.len() as u32) != want_len {
-        return Err("gzip ISIZE mismatch".into());
+fn read_layer(decoder: impl Read, limit: usize) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    decoder
+        .take(limit as u64 + 1)
+        .read_to_end(&mut out)
+        .map_err(|e| e.to_string())?;
+    if out.len() > limit {
+        return Err("data exceeds cell limit".into());
     }
     Ok(out)
 }
@@ -1166,20 +1131,19 @@ fn decode_tiled_payload(
                         .map_err(|e| format!("layer '{name}': zlib decompression failed ({e:?})"))?
                 }
                 "gzip" => {
-                    gunzip(&raw, MAX_DATA_BYTES).map_err(|e| format!("layer '{name}': {e}"))?
-                }
-                "zstd" => {
-                    let mut dec = ruzstd::decoding::StreamingDecoder::new(&raw[..])
-                        .map_err(|e| format!("layer '{name}': zstd init failed ({e})"))?;
-                    let mut out = Vec::new();
-                    dec.by_ref()
-                        .take((MAX_DATA_BYTES + 1) as u64)
-                        .read_to_end(&mut out)
-                        .map_err(|e| format!("layer '{name}': zstd decode failed ({e})"))?;
-                    if out.len() > MAX_DATA_BYTES {
-                        return Err(format!("layer '{name}': zstd data exceeds cell limit"));
+                    let mut dec = flate2::bufread::GzDecoder::new(&raw[..]);
+                    let out = read_layer(&mut dec, MAX_DATA_BYTES)
+                        .map_err(|e| format!("layer '{name}': gzip decode failed ({e})"))?;
+                    if !dec.into_inner().is_empty() {
+                        return Err(format!("layer '{name}': trailing data after gzip member"));
                     }
                     out
+                }
+                "zstd" => {
+                    let dec = ruzstd::decoding::StreamingDecoder::new(&raw[..])
+                        .map_err(|e| format!("layer '{name}': zstd init failed ({e})"))?;
+                    read_layer(dec, MAX_DATA_BYTES)
+                        .map_err(|e| format!("layer '{name}': zstd decode failed ({e})"))?
                 }
                 other => {
                     return Err(format!(
@@ -1214,37 +1178,27 @@ fn tiled_data(l: &Value, name: &str) -> Result<Vec<u32>, String> {
 mod tests {
     use super::*;
 
-    fn encode_b64(bytes: &[u8]) -> String {
-        const LUT: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::new();
-        for chunk in bytes.chunks(3) {
-            let b0 = chunk[0] as u32;
-            let b1 = *chunk.get(1).unwrap_or(&0) as u32;
-            let b2 = *chunk.get(2).unwrap_or(&0) as u32;
-            let n = (b0 << 16) | (b1 << 8) | b2;
-            out.push(LUT[((n >> 18) & 63) as usize] as char);
-            out.push(LUT[((n >> 12) & 63) as usize] as char);
-            out.push(if chunk.len() > 1 {
-                LUT[((n >> 6) & 63) as usize] as char
-            } else {
-                '='
-            });
-            out.push(if chunk.len() > 2 {
-                LUT[(n & 63) as usize] as char
-            } else {
-                '='
-            });
-        }
-        out
-    }
+    // The four little-endian cells below compressed with gzip -n.
+    const GZIP: &str = "H4sIAAAAAAAAA2NkYGBgYmBYAKQYmBkYHADJKCUuEAAAAA==";
 
-    fn gzip_bytes(raw: &[u8]) -> Vec<u8> {
-        let deflate = miniz_oxide::deflate::compress_to_vec(raw, 6);
-        let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
-        out.extend_from_slice(&deflate);
-        out.extend_from_slice(&og_core::crc32::crc32(raw).to_le_bytes());
-        out.extend_from_slice(&(raw.len() as u32).to_le_bytes());
-        out
+    #[test]
+    fn gzip_layer_checks_limit_and_member_integrity() {
+        let mut bytes = og_core::base64::decode(GZIP).unwrap();
+        let decode = |raw: &[u8]| {
+            decode_tiled_payload(
+                &json!(og_core::base64::encode(raw)),
+                "base64",
+                "gzip",
+                "map",
+            )
+        };
+        let reader = || flate2::bufread::GzDecoder::new(&bytes[..]);
+        assert_eq!(read_layer(reader(), 16).unwrap().len(), 16);
+        assert!(read_layer(reader(), 15).is_err());
+        assert!(decode(&[&bytes[..], &bytes[..]].concat()).is_err());
+        let crc = bytes.len() - 8;
+        bytes[crc] ^= 1;
+        assert!(decode(&bytes).is_err());
     }
 
     fn base_settings() -> MapSettings {
@@ -1257,10 +1211,10 @@ mod tests {
     fn tiled_imports_zlib_gzip_diagonal_and_infinite_chunks() {
         let cells: [u32; 4] = [1, 2 | FLIP_DIAGONAL | FLIP_X, 0, 3 | FLIP_Y];
         let raw: Vec<u8> = cells.iter().flat_map(|c| c.to_le_bytes()).collect();
-        let zlib_b64 = encode_b64(&miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6));
-        let gzip_b64 = encode_b64(&gzip_bytes(&raw));
+        let zlib_b64 =
+            og_core::base64::encode(&miniz_oxide::deflate::compress_to_vec_zlib(&raw, 6));
 
-        for (comp, data_b64) in [("zlib", zlib_b64), ("gzip", gzip_b64)] {
+        for (comp, data_b64) in [("zlib", zlib_b64.as_str()), ("gzip", GZIP)] {
             let tmj = json!({
                 "orientation": "orthogonal",
                 "width": 2,
