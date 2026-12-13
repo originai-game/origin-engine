@@ -256,7 +256,7 @@ test("private staging round-trips all hosts and rejects a wrong commit or corrup
   try {
     const names = targets.map((t) => `origingame-engine-${t}-${version}.tgz`).concat([
       `origingame-engine-${version}.tgz`, `origingame-create-game-${version}.tgz`,
-      `origingame-design-${version}.tgz`, `origingame-engine-wasm-symbols-${version}.tgz`, "NOTES.md",
+      `origingame-engine-wasm-symbols-${version}.tgz`, "NOTES.md",
     ]);
     for (const name of names) writeFileSync(join(source, name), `distinct bytes of ${name}`);
     for (const target of targets) {

@@ -10,7 +10,7 @@
 #                                               which collects commit notes into changelog.json), Cargo.lock through cargo update;
 #                                               commit the generated bump on its own before landing more changes (the next notes boundary)
 #   scripts/release.sh pack --target <target> [--dry-run]
-#                                               linux-x64: orb builds zig/glibc 2.31, wasm, engine/create-game/design;
+#                                               linux-x64: orb builds zig/glibc 2.31, wasm, engine/create-game;
 #                                               darwin-arm64: Mac satellite builds native (ad-hoc signed as before);
 #                                               win32-x64: studio-win builds native only. No archive or publish.
 #                                               --dry-run permits a throwaway version bump in a dirty tree; publish refuses it.

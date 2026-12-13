@@ -20,7 +20,7 @@ export const recordName = (target: PackTarget) => `pack-${target}.json`;
 export function packFiles(version: string, target: PackTarget): string[] {
   return [`origingame-engine-${target}-${version}.tgz`, ...(target === "linux-x64" ? [
     `origingame-engine-${version}.tgz`, `origingame-create-game-${version}.tgz`,
-    `origingame-design-${version}.tgz`, `origingame-engine-wasm-symbols-${version}.tgz`, "NOTES.md",
+    `origingame-engine-wasm-symbols-${version}.tgz`, "NOTES.md",
   ] : [])].sort();
 }
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
