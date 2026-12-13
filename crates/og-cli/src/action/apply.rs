@@ -49,6 +49,7 @@ pub struct ApplyReq {
 #[serde(rename_all = "camelCase")]
 pub enum PackKind {
     Vfx,
+    Anim,
     Font,
     Materials,
 }
@@ -57,6 +58,7 @@ impl PackKind {
     fn as_str(self) -> &'static str {
         match self {
             Self::Vfx => "vfx",
+            Self::Anim => "anim",
             Self::Font => "font",
             Self::Materials => "materials",
         }
@@ -126,7 +128,7 @@ pub enum ApplyOp {
         #[serde(default)]
         force: bool,
     },
-    /// Install a binary VFX, font, or materials extension pack atomically.
+    /// Install a VFX, animation, font, or materials extension pack atomically.
     InstallPack {
         kind: PackKind,
         pack: String,
@@ -1059,18 +1061,24 @@ fn install_pack(
     } else {
         crate::ui::extensions::discover(root)?
             .into_iter()
+            // Installed metadata no longer contains content/. Replace from the original pack.
+            .filter(|e| !force || !e.installed)
             .find(|e| e.manifest.kind == kind_str && e.manifest.name == pack)
     };
-    let _download = if extension.is_none() && matches!(kind, PackKind::Vfx) && !local_path.exists()
+    let _download = if extension.is_none()
+        && matches!(kind, PackKind::Vfx | PackKind::Anim)
+        && !local_path.exists()
     {
         if pack.is_empty()
             || !pack
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
         {
-            return Err("a remote vfx pack name uses letters, digits, - and _".into());
+            return Err(format!(
+                "a remote {kind_str} pack name uses letters, digits, - and _"
+            ));
         }
-        let download = Staging(crate::ui::extensions::fetch_vfx(pack, root)?);
+        let download = Staging(crate::ui::extensions::fetch_pack(kind_str, pack, root)?);
         extension = Some(crate::ui::extensions::read(&download.0.join(pack), false)?);
         Some(download)
     } else {

@@ -383,8 +383,58 @@ fn extend_reference_entries(
             });
         }
     }
+    extra.extend(animation_entries(root)?);
     entries.extend(extra);
     Ok(vfx_catalogue)
+}
+
+/// Index the small catalogue even when no library GLBs are installed.
+fn animation_entries(root: &Path) -> Result<Vec<og_idl::search::Entry>, String> {
+    use std::collections::BTreeMap;
+    #[derive(Deserialize)]
+    struct Catalogue {
+        rig: String,
+        libraries: BTreeMap<String, Library>,
+    }
+    #[derive(Deserialize)]
+    struct Library {
+        variants: BTreeMap<String, String>,
+        categories: BTreeMap<String, Vec<String>>,
+    }
+    let mut entries = Vec::new();
+    for dir in std::fs::read_dir(root.join("packages/anim-packs")).map_err(|e| e.to_string())? {
+        let dir = dir.map_err(|e| e.to_string())?.path();
+        if !dir.join("extension.json").is_file() {
+            continue;
+        }
+        let pack = super::ui::extensions::read(&dir, false)?.manifest.name;
+        let path = dir.join("assets.json");
+        let catalogue: Catalogue =
+            serde_json::from_slice(&std::fs::read(&path).map_err(|e| e.to_string())?)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+        let rig = format!("base/anim/{pack}/{}", catalogue.rig);
+        for (library, data) in catalogue.libraries {
+            for variant in data.variants.keys() {
+                let source = format!("base/anim/{pack}/{library}-{variant}");
+                for (category, clips) in &data.categories {
+                    for clip in clips {
+                        let name = format!("{source}#{clip}");
+                        let summary =
+                            format!("{clip}: {category}, {variant} humanoid animation ({pack}).");
+                        entries.push(og_idl::search::Entry {
+                            body: format!("### `{name}`\n\n{summary}\n\nInstall with `og apply` (`installPack` kind `anim`, pack `{pack}`). Add `ref('{source}')` to the target model's `animation.libraries`, then play `{clip}`. Source rig: `{rig}`. Choose one variant per library; duplicate clip names keep the first clip."),
+                            name,
+                            kind: "animation".into(),
+                            module: "reference".into(),
+                            summary,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(entries)
 }
 
 /// The worked examples' project: one content file per example.

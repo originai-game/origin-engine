@@ -1,8 +1,7 @@
 // Minisign verification, the one implementation for both callers: the
 // launcher (`packages/launcher/og.ts`, whose installers carry this file
-// beside it) and `og apply` (`installPack`, `src/node/vfx-pack.ts`). It verifies the
-// release archives' `SHA256SUMS.minisig` and a vfx
-// pack's signature.
+// beside it) and `og apply` (`installPack`, `src/node/pack.ts`). It verifies the
+// signed SHA256SUMS for engine archives and downloadable packs.
 
 import { createHash, createPublicKey, verify } from "node:crypto";
 

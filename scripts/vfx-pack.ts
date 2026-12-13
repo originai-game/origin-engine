@@ -1,5 +1,5 @@
 // Prepare a `kind vfx` effect pack for the asset library (its contract:
-// packages/engine/src/node/vfx-pack.ts).
+// packages/engine/src/node/pack.ts).
 //
 //   bun scripts/vfx-pack.ts manifest <pack> --spec <spec.json> [--revision SHA]
 //   bun scripts/vfx-pack.ts preview <pack> [--og target/debug/og] [--stage dusk|day] [--cover <content/effect.ts>] [--cover-frame 0..5] [--only <content/a.ts,content/b.ts>] [--keep] [--skip-failed]

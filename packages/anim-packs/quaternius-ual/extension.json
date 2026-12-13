@@ -1,0 +1,7 @@
+{
+  "kind": "anim",
+  "name": "quaternius-ual",
+  "version": "1.0.0",
+  "minEngine": "0.1.1",
+  "description": "Quaternius Universal Animation Library 1 and 2 Standard, in-place and root-motion humanoid clips."
+}

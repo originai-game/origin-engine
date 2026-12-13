@@ -6,8 +6,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { finish, vfxPacks, writeCreation, writeLooks, writeVfxArchives, writeWasmCapabilities, type Slot } from "./release-dist.ts";
-import { packFiles as installedFiles } from "../packages/engine/src/node/vfx-pack.ts";
+import { finish, packNames, writeCreation, writeLooks, writePackArchives, writeWasmCapabilities, type Slot } from "./release-dist.ts";
+import { packFiles as installedFiles } from "../packages/engine/src/node/pack.ts";
 import { checkPacks, packFiles } from "./release-stage.ts";
 import { createHash } from "node:crypto";
 import { installers } from "../packages/launcher/build.ts";
@@ -27,7 +27,7 @@ delete process.env.OG_ENGINE_MINISIGN_KEY;
 describe("vfx archives", () => {
   test("the shipped catalog checksums describe the installed effect sources and textures", () => {
     const packs = join(import.meta.dir, "../packages/vfx-packs");
-    for (const name of vfxPacks(packs)) {
+    for (const name of packNames(packs)) {
       const dir = join(packs, name);
       const { files }: { files: { path: string; sha256: string }[] } = JSON.parse(readFileSync(join(dir, "assets.json"), "utf8"));
       const listed = new Map(files.map(f => [f.path, f.sha256]));
@@ -42,7 +42,8 @@ describe("vfx archives", () => {
 
   test("are named in manifest.json and listed in SHA256SUMS beside the engine archives", () => {
     const dir = scratch("og-vfx-release-");
-    const vfx = writeVfxArchives(dir, "0.2.3", fixture);
+    const vfx = writePackArchives(dir, "0.2.3", "vfx", fixture);
+    const anim = writePackArchives(dir, "0.2.3", "anim", join(fixture, "anim"));
     const symbols = "origingame-engine-wasm-symbols-0.2.3.tgz";
     writeFileSync(join(dir, symbols), "matching named modules");
     // Modular WASM core + async capability sidecars in the engine package:
@@ -80,12 +81,17 @@ describe("vfx archives", () => {
     writeFileSync(defaultPreview, "realistic");
     const { looks, filled } = drawn.looks();
     const creation = writeCreation(dir, "0.2.3", { previews: filled });
-    finish(dir, "0.2.3", "0".repeat(40), "2026-11-07T00:00:00.000Z", vfx, { looks, creation, files: ["looks/catalogue.json", ...SLOTS.map((s) => s.path), "creation.json"] }, wasmPack.wasm);
+    finish(dir, "0.2.3", "0".repeat(40), "2026-11-07T00:00:00.000Z", { vfx, anim }, { looks, creation, files: ["looks/catalogue.json", ...SLOTS.map((s) => s.path), "creation.json"] }, wasmPack.wasm);
     const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
     expect(manifest.vfx).toEqual(vfx);
+    const stride = readFileSync(join(dir, "anim/stride.tar.gz"));
+    expect(manifest.anim).toEqual({ stride: {
+      url: "https://origingame.ai/downloads/engine/0.2.3/anim/stride.tar.gz",
+      sha256: sha(stride), size: stride.length, version: "1.0.0", minEngine: "0.1.0",
+    } });
     expect(manifest.wasm).toEqual(wasmPack.wasm);
     // The shape a platform reads (AGENTS.md §Ownership, RFC-01 §6 manifest.json v2).
-    expect(Object.keys(manifest).sort()).toEqual(["checksums", "creation", "looks", "releasedAt", "revision", "signature", "targets", "version", "vfx", "wasm"]);
+    expect(Object.keys(manifest).sort()).toEqual(["anim", "checksums", "creation", "looks", "releasedAt", "revision", "signature", "targets", "version", "vfx", "wasm"]);
     // Origin reads looks.catalogue and looks.previews.<slug>.
     expect(manifest.looks).toEqual({
       catalogue: { url: "https://origingame.ai/downloads/engine/0.2.3/looks/catalogue.json", sha256: expect.stringMatching(/^[0-9a-f]{64}$/), size: expect.any(Number) },
@@ -103,6 +109,7 @@ describe("vfx archives", () => {
     const sums = readFileSync(join(dir, "SHA256SUMS"), "utf8");
     expect(sums).not.toContain(symbols);
     expect(sums).toContain(`${vfx["spark-pack"]!.sha256}  vfx/spark-pack.tar.gz\n`);
+    expect(sums).toContain(`${sha(stride)}  anim/stride.tar.gz\n`);
     expect(sums).toContain(`${coreHash}  wasm/og-core.${coreHash.slice(0, 12)}.wasm\n`);
     expect(sums).toContain(`${av1Hash}  wasm/og-cap-av1.${av1Hash.slice(0, 12)}.wasm\n`);
     expect(sums).toContain("  manifest.json\n");

@@ -275,13 +275,9 @@ pub(crate) fn stage_remove(
                 .into_iter()
                 .find(|e| e.installed && e.manifest.name == *name)
                 .ok_or("unknown content ID, project-owned path or installed extension")?;
-            let family = match extension.manifest.kind.as_str() {
-                "materials" => "materials",
-                "font" => "fonts",
-                _ => "vfx",
-            };
+            let family = extension.family();
             let mut roots = vec![
-                extension.directory,
+                extension.directory.clone(),
                 root.join(format!("content/{family}/{name}")),
             ];
             if extension.manifest.kind == "materials" {

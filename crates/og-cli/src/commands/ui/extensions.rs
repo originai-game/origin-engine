@@ -1,5 +1,4 @@
 //! Directory extensions; discovery never evaluates an extension's code.
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
@@ -9,9 +8,7 @@ pub struct Manifest {
     pub name: String,
     pub version: String,
     pub description: String,
-    /// A vfx pack's catalog fields (the asset library reads them; the engine
-    /// checks their shape): the lowest engine release it needs (x.y.z), its
-    /// tags and its lowercase search words.
+    /// Lowest engine release a downloadable pack needs (x.y.z).
     #[serde(rename = "minEngine", default, skip_serializing_if = "Option::is_none")]
     pub min_engine: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -51,7 +48,7 @@ const SHEET_DIR: &str = "sheet";
 /// Whether `file` (relative to the package) goes into a game on install.
 fn installs(kind: &str, file: &Path) -> bool {
     match kind {
-        "vfx" => !file.starts_with(PREVIEW_DIR),
+        "vfx" | "anim" => !file.starts_with(PREVIEW_DIR),
         "materials" => !file.starts_with(SHEET_DIR),
         _ => true,
     }
@@ -72,6 +69,15 @@ pub struct Extension {
     pub manifest: Manifest,
     pub directory: PathBuf,
     pub installed: bool,
+}
+
+impl Extension {
+    pub fn family(&self) -> &str {
+        match self.manifest.kind.as_str() {
+            "font" => "fonts",
+            kind => kind,
+        }
+    }
 }
 
 /// The release's complete catalogue, including packs not installed in a game.
@@ -161,7 +167,7 @@ pub fn read(directory: &Path, installed: bool) -> Result<Extension, String> {
     )
     .map_err(|e| format!("{}: {e}", path.display()))?;
     let m = &manifest;
-    if !matches!(m.kind.as_str(), "materials" | "vfx" | "font")
+    if !matches!(m.kind.as_str(), "materials" | "vfx" | "anim" | "font")
         || !m.name.starts_with(|c: char| c.is_ascii_lowercase())
         || !m
             .name
@@ -169,7 +175,8 @@ pub fn read(directory: &Path, installed: bool) -> Result<Extension, String> {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
         || !semver(&m.version)
         || m.description.trim().is_empty()
-        || (m.kind != "vfx" && (m.min_engine.is_some() || m.tags.is_some() || m.keywords.is_some()))
+        || (!matches!(m.kind.as_str(), "vfx" | "anim") && m.min_engine.is_some())
+        || (m.kind != "vfx" && (m.tags.is_some() || m.keywords.is_some()))
         || m.min_engine.as_deref().is_some_and(|v| !semver(v))
         || m.tags.as_ref().is_some_and(|t| {
             !matches!(t.style.as_str(), "stylised" | "realistic" | "pixel")
@@ -210,8 +217,9 @@ pub fn discover(project: &Path) -> Result<Vec<Extension>, String> {
     }
     roots.push((project.join("assets/materials"), true));
     roots.push((project.join("assets/vfx"), true));
+    roots.push((project.join("assets/anim"), true));
     roots.push((project.join("assets/fonts"), true));
-    let mut extensions = BTreeMap::new();
+    let mut extensions = Vec::new();
     for (root, installed) in roots {
         if !root.exists() {
             continue;
@@ -233,27 +241,17 @@ pub fn discover(project: &Path) -> Result<Vec<Extension>, String> {
                     dir.display()
                 ));
             }
-            extensions.insert(
-                (
-                    extension.manifest.kind.clone(),
-                    extension.manifest.name.clone(),
-                ),
-                extension,
-            );
+            extensions.push(extension);
         }
     }
-    Ok(extensions.into_values().collect())
+    Ok(extensions)
 }
 
 pub(crate) fn install(extension: &Extension, project: &Path) -> Result<PathBuf, String> {
     if !project.join("og-project.json").is_file() {
         return Err(format!("{}: no og-project.json", project.display()));
     }
-    let family = match extension.manifest.kind.as_str() {
-        "materials" => "materials",
-        "font" => "fonts",
-        _ => "vfx",
-    };
+    let family = extension.family();
     let target = project
         .join("assets")
         .join(family)
@@ -261,41 +259,24 @@ pub(crate) fn install(extension: &Extension, project: &Path) -> Result<PathBuf, 
     // Materials have checked declarations and external WGSL, not author data
     // under assets/. Keep metadata at the discovery path; install each source
     // root as a new directory, never overwrite any part of an existing pack.
-    let destinations = if extension.manifest.kind == "materials" {
-        vec![
-            ("metadata", target.clone()),
-            (
-                "content",
-                project
-                    .join("content/materials")
-                    .join(&extension.manifest.name),
-            ),
-            (
-                "sources",
-                project
-                    .join("sources/materials")
-                    .join(&extension.manifest.name),
-            ),
-        ]
-    } else if extension.manifest.kind == "font" {
-        vec![
-            ("metadata", target.clone()),
-            (
-                "content",
-                project.join("content/fonts").join(&extension.manifest.name),
-            ),
-        ]
-    } else if extension.manifest.kind == "vfx" {
-        vec![
-            ("metadata", target.clone()),
-            (
-                "content",
-                project.join("content/vfx").join(&extension.manifest.name),
-            ),
-        ]
-    } else {
-        vec![("metadata", target.clone())]
-    };
+    let mut destinations = vec![
+        ("metadata", target.clone()),
+        (
+            "content",
+            project
+                .join("content")
+                .join(family)
+                .join(&extension.manifest.name),
+        ),
+    ];
+    if family == "materials" {
+        destinations.push((
+            "sources",
+            project
+                .join("sources/materials")
+                .join(&extension.manifest.name),
+        ));
+    }
     if let Some((_, path)) = destinations.iter().find(|(_, p)| p.exists()) {
         return Err(format!(
             "{} already exists; nothing written",
@@ -322,21 +303,7 @@ pub(crate) fn install(extension: &Extension, project: &Path) -> Result<PathBuf, 
         let font_content = PathBuf::from("content/fonts").join(&extension.manifest.name);
         let font_assets = PathBuf::from("assets/fonts").join(&extension.manifest.name);
         for file in all {
-            let (part, local) = if extension.manifest.kind == "materials" {
-                if let Ok(local) = file.strip_prefix("content") {
-                    ("content", local)
-                } else if let Ok(local) = file.strip_prefix("sources") {
-                    ("sources", local)
-                } else {
-                    ("metadata", file.as_path())
-                }
-            } else if extension.manifest.kind == "vfx" {
-                if let Ok(local) = file.strip_prefix("content") {
-                    ("content", local)
-                } else {
-                    ("metadata", file.as_path())
-                }
-            } else if extension.manifest.kind == "font" {
+            let (part, local) = if extension.manifest.kind == "font" {
                 if let Ok(local) = file.strip_prefix(&font_content) {
                     ("content", local)
                 } else if let Ok(local) = file.strip_prefix(&font_assets) {
@@ -349,6 +316,12 @@ pub(crate) fn install(extension: &Extension, project: &Path) -> Result<PathBuf, 
                 } else {
                     ("metadata", file.as_path())
                 }
+            } else if let Ok(local) = file.strip_prefix("content") {
+                ("content", local)
+            } else if family == "materials"
+                && let Ok(local) = file.strip_prefix("sources")
+            {
+                ("sources", local)
             } else {
                 ("metadata", file.as_path())
             };
@@ -372,22 +345,22 @@ pub(crate) fn install(extension: &Extension, project: &Path) -> Result<PathBuf, 
     result
 }
 
-/// Downloads vfx pack `name` of this engine's release into a fresh temporary
-/// directory, verified and unpacked (`src/node/vfx-pack.ts` in the engine
+/// Downloads pack `name` of this engine's release into a fresh temporary
+/// directory, verified and unpacked (`src/node/pack.ts` in the engine
 /// package: the signed SHA256SUMS, the archive's sha256, safe paths only);
 /// returns that directory, which holds `<name>/`. Leaves nothing on failure.
-pub(crate) fn fetch_vfx(name: &str, project: &Path) -> Result<PathBuf, String> {
+pub(crate) fn fetch_pack(kind: &str, name: &str, project: &Path) -> Result<PathBuf, String> {
     let package = crate::project::engine_package(Some(project)).ok_or(crate::project::NO_ENGINE)?;
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     let download =
-        std::env::temp_dir().join(format!("og-vfx-{name}-{}-{nanos}", std::process::id()));
+        std::env::temp_dir().join(format!("og-{kind}-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir(&download).map_err(|e| format!("{}: {e}", download.display()))?;
-    // Downloadable effects remain part of the signed release, even for a development build.
+    // Downloadable packs remain part of the signed release, even for a development build.
     let release = env!("CARGO_PKG_VERSION");
-    let out = crate::project::bun(&package, "src/node/vfx-pack.ts")
-        .args(["fetch", name, release])
+    let out = crate::project::bun(&package, "src/node/pack.ts")
+        .args(["fetch", kind, name, release])
         .arg(&download)
         .stdin(std::process::Stdio::null())
         .output();
@@ -401,6 +374,6 @@ pub(crate) fn fetch_vfx(name: &str, project: &Path) -> Result<PathBuf, String> {
     };
     let _ = std::fs::remove_dir_all(&download);
     Err(format!(
-        "`{name}` is no bundled or installed vfx pack, and downloading it from engine {release}'s release failed: {failed}; nothing written"
+        "`{name}` is no bundled or installed {kind} pack, and downloading it from engine {release}'s release failed: {failed}; nothing written"
     ))
 }

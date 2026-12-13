@@ -44,12 +44,12 @@
 //   create/              @origingame/create-game as packed (`og create` runs its bin/create.ts, which reads engine/knowledge's brief.ts)
 //   node_modules/@tsrs/<tsrs platform>/   the type checker og check and og api gen find beside the engine
 //
-// Beside the target archives, one archive per downloadable effect pack:
-// every packages/vfx-packs/<name>/
-// with an extension.json, at the version's revision, as `vfx/<name>.tar.gz`
+// Beside the target archives, one archive per downloadable vfx or anim pack:
+// every packages/<kind>-packs/<name>/
+// with an extension.json, at the version's revision, as `<kind>/<name>.tar.gz`
 // (root directory `<name>/`, no preview/, the same bytes on every build:
-// packages/engine/src/node/vfx-pack.ts's packArchive), named in manifest.json's
-// `vfx` and listed in SHA256SUMS. No target archive carries packages/vfx-packs/
+// packages/engine/src/node/pack.ts's packArchive), named in manifest.json's
+// corresponding section and listed in SHA256SUMS. No target archive carries packs
 // (checkPacksOutside).
 //
 // Beside them, the look catalogue and its previews:
@@ -80,7 +80,8 @@ import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { MAX_ARCHIVE, archivePath, packArchive, type VfxEntry } from "../packages/engine/src/node/vfx-pack.ts";
+import { MAX_ARCHIVE, archivePath, packArchive, type PackEntry, type PackKind } from "../packages/engine/src/node/pack.ts";
+import { prepareAnimations } from "./anim-pack.ts";
 import { installers } from "../packages/launcher/build.ts";
 import { ENGINE_PUBKEY } from "../packages/engine/src/node/minisign.ts";
 import { BUILDS, ENGINE_PIN_RE, VERSION_RE } from "../packages/launcher/og.ts";
@@ -282,8 +283,8 @@ export function checkLayout(dir: string, t: Target): void {
   if (missing.length) die(`${dir} lacks ${missing.join(", ")}`);
 }
 
-/** The downloadable packs in `packs` (packages/vfx-packs/ or a copy): each subdirectory with an extension.json, sorted. */
-export function vfxPacks(packs: string): string[] {
+/** The downloadable packs in `packs`: each subdirectory with an extension.json, sorted. */
+export function packNames(packs: string): string[] {
   if (!existsSync(packs)) return [];
   return readdirSync(packs, { withFileTypes: true })
     .filter((e) => e.isDirectory() && existsSync(join(packs, e.name, "extension.json")))
@@ -291,39 +292,37 @@ export function vfxPacks(packs: string): string[] {
     .sort();
 }
 
-/**
- * Writes `<dir>/vfx/<name>.tar.gz` for each pack in `packs` (replacing
- * `<dir>/vfx/`) and returns manifest.json's `vfx` section. Throws on a pack
- * whose manifest is not a vfx pack of its directory's name.
- */
-export function writeVfxArchives(dir: string, version: string, packs: string): Record<string, VfxEntry> {
-  rmSync(join(dir, "vfx"), { recursive: true, force: true });
-  const out: Record<string, VfxEntry> = {};
-  for (const name of vfxPacks(packs)) {
+type PackSections = Record<PackKind, Record<string, PackEntry>>;
+
+/** Replace `<dir>/<kind>/` and return its manifest section. */
+export function writePackArchives(dir: string, version: string, kind: PackKind, packs: string): Record<string, PackEntry> {
+  rmSync(join(dir, kind), { recursive: true, force: true });
+  const out: Record<string, PackEntry> = {};
+  for (const name of packNames(packs)) {
     const m = JSON.parse(readFileSync(join(packs, name, "extension.json"), "utf8")) as { kind?: string; name?: string; version?: string; minEngine?: string };
-    if (m.kind !== "vfx" || m.name !== name || !/^\d+\.\d+\.\d+$/.test(m.version ?? "")) throw new Error(`${join(packs, name)}/extension.json is not the vfx pack ${name} at an x.y.z version`);
+    if (m.kind !== kind || m.name !== name || !/^\d+\.\d+\.\d+$/.test(m.version ?? "")) throw new Error(`${join(packs, name)}/extension.json is not the ${kind} pack ${name} at an x.y.z version`);
     const bytes = packArchive(join(packs, name), name);
-    if (bytes.length > MAX_ARCHIVE) throw new Error(`${archivePath(name)} is ${bytes.length} bytes; og apply (installPack) takes at most ${MAX_ARCHIVE}`);
-    mkdirSync(join(dir, "vfx"), { recursive: true });
-    writeFileSync(join(dir, archivePath(name)), bytes);
-    out[name] = { url: `${DOWNLOADS}/${version}/${archivePath(name)}`, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length, version: m.version!, minEngine: m.minEngine ?? null };
-    say(`${archivePath(name)}  ${bytes.length} bytes  sha256 ${out[name]!.sha256}`);
+    if (bytes.length > MAX_ARCHIVE) throw new Error(`${archivePath(kind, name)} is ${bytes.length} bytes; og apply (installPack) takes at most ${MAX_ARCHIVE}`);
+    mkdirSync(join(dir, kind), { recursive: true });
+    writeFileSync(join(dir, archivePath(kind, name)), bytes);
+    out[name] = { url: `${DOWNLOADS}/${version}/${archivePath(kind, name)}`, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length, version: m.version!, minEngine: m.minEngine ?? null };
+    say(`${archivePath(kind, name)}  ${bytes.length} bytes  sha256 ${out[name]!.sha256}`);
   }
   return out;
 }
 
 /**
- * A target's layout carries no downloadable pack: no `vfx-packs` directory
+ * A target's layout carries no downloadable pack: no `<kind>-packs` directory
  * in engine/, overlay/ or files/, no engine/extensions/<pack> of a
  * downloadable pack's name (a pack is bundled or downloadable), and no entry
- * of the engine package's `files` that reaches packages/vfx-packs/.
+ * of the engine package's `files` that reaches packages/<kind>-packs/.
  */
 export function checkPacksOutside(root: string, downloadable: string[]): void {
   const found: string[] = [];
   const walk = (rel: string) => {
     for (const e of readdirSync(join(root, rel), { withFileTypes: true })) {
       const path = `${rel}/${e.name}`;
-      if (e.name === "vfx-packs") found.push(path);
+      if (e.name === "vfx-packs" || e.name === "anim-packs") found.push(path);
       else if (e.isDirectory()) walk(path);
     }
   };
@@ -331,8 +330,8 @@ export function checkPacksOutside(root: string, downloadable: string[]): void {
   for (const name of downloadable) if (existsSync(join(root, "engine/extensions", name))) found.push(`engine/extensions/${name} (${name} is a downloadable pack)`);
   const pkg = join(root, "engine/package.json");
   const files = existsSync(pkg) ? ((JSON.parse(readFileSync(pkg, "utf8")) as { files?: string[] }).files ?? []) : [];
-  for (const f of files) if (f.includes("vfx-packs") || f.split("/").includes("..")) found.push(`engine/package.json files: ${f}`);
-  if (found.length) throw new Error(`${basename(root)} carries downloadable vfx packs (they ship as vfx/<name>.tar.gz only): ${found.join(", ")}`);
+  for (const f of files) if (f.includes("vfx-packs") || f.includes("anim-packs") || f.split("/").includes("..")) found.push(`engine/package.json files: ${f}`);
+  if (found.length) throw new Error(`${basename(root)} carries downloadable packs (they ship as <kind>/<name>.tar.gz only): ${found.join(", ")}`);
 }
 
 /** Installs the pinned files under `dir` (its og-assets.json; scripts/assets.ts), so a pack reads every file. */
@@ -342,20 +341,22 @@ function ensurePins(dir: string): string {
   return dir;
 }
 
-/** packages/vfx-packs/ at the packed commit, never the assembling orb's working tree. */
-function vfxSource(revision: string, work: string): string {
-  const to = join(work, "vfx-packs-src");
+/** Pack sources at the packed commit, never the assembling orb's working tree. */
+function packSource(revision: string, work: string, kind: PackKind): string {
+  const path = `packages/${kind}-packs`;
+  const to = join(work, `${kind}-packs-src`);
+  const packs = join(to, path);
   mkdirSync(to, { recursive: true });
   try {
     git("cat-file", "-e", `${revision}^{commit}`);
   } catch {
-    die(`the commit ${revision} is not in this clone: git fetch it, so its packages/vfx-packs/ can be archived`);
+    die(`the commit ${revision} is not in this clone: git fetch it, so its ${path}/ can be archived`);
   }
-  if (!git("ls-tree", "-d", "--name-only", revision, "packages/vfx-packs")) return join(to, "packages/vfx-packs");
-  const tar = spawnSync("sh", ["-c", 'git archive "$1" packages/vfx-packs | tar -xf - -C "$2"', "sh", revision, to], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] });
-  if (tar.status !== 0) die(`git archive ${revision} packages/vfx-packs failed`);
+  if (!git("ls-tree", "-d", "--name-only", revision, path)) return packs;
+  const tar = spawnSync("sh", ["-c", 'git archive "$1" "$3" | tar -xf - -C "$2"', "sh", revision, to, path], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] });
+  if (tar.status !== 0) die(`git archive ${revision} ${path} failed`);
+  if (kind === "anim") for (const name of packNames(packs)) prepareAnimations(join(packs, name));
   // A revision whose packs are pinned archives only their og-assets.json; one from before keeps its files in Git.
-  const packs = join(to, "packages/vfx-packs");
   return existsSync(join(packs, "og-assets.json")) ? ensurePins(packs) : packs;
 }
 
@@ -561,7 +562,7 @@ function sign(dir: string, version: string, revision: string): boolean {
  * (null for a backfill) names the catalogue, previews and creation document. Returns
  * the archives' targets.
  */
-export function finish(dir: string, version: string, revision: string, releasedAt: string, vfx: Record<string, VfxEntry>, looks: LooksRelease | null, wasm: WasmManifest | null = null): { archives: Target[]; signed: boolean } {
+export function finish(dir: string, version: string, revision: string, releasedAt: string, packs: PackSections, looks: LooksRelease | null, wasm: WasmManifest | null = null): { archives: Target[]; signed: boolean } {
   if (!VERSION_RE.test(version) || !/^[0-9a-f]{40}$/.test(revision)) die("manifest requires x.y.z and a full commit id");
   const archives = (Object.keys(TARGETS) as Target[]).filter((t) => existsSync(join(dir, archiveName(version, t))));
   const manifest = {
@@ -576,13 +577,14 @@ export function finish(dir: string, version: string, revision: string, releasedA
         return [t, { url: `${DOWNLOADS}/${version}/${archiveName(version, t)}`, sha256: sha256(f), size: statSync(f).size }];
       }),
     ),
-    vfx,
+    ...packs,
     ...(wasm ? { wasm } : {}),
     ...(looks ? { looks: looks.looks } : {}),
     ...(looks?.creation ? { creation: looks.creation } : {}),
   };
   writeFileSync(join(dir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
-  const files = [...archives.map((t) => archiveName(version, t)), ...Object.keys(vfx).map(archivePath), ...wasmFiles(dir), ...(looks?.files ?? []), "manifest.json"];
+  const packFiles = (["vfx", "anim"] as const).flatMap(kind => Object.keys(packs[kind]).map(name => archivePath(kind, name)));
+  const files = [...archives.map((t) => archiveName(version, t)), ...packFiles, ...wasmFiles(dir), ...(looks?.files ?? []), "manifest.json"];
   const { sh, ps1 } = installers();
   writeFileSync(join(dir, "install.sh"), sh, { mode: 0o755 });
   writeFileSync(join(dir, "install.ps1"), ps1);
@@ -681,18 +683,17 @@ function signAgain(dir: string, version: string) {
   }
   // The split modules in place, as the last SHA256SUMS named them.
   for (const f of wasmFiles(dir)) if (before.get(f) !== sha256(join(dir, f))) die(`${f} is not the module SHA256SUMS named; archive again (and verify) instead`);
-  // The vfx archives in place, as the last manifest named them.
-  const vfx = (JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as { vfx?: Record<string, VfxEntry> }).vfx ?? {};
-  for (const name of Object.keys(vfx)) {
-    const f = archivePath(name);
-    if (!existsSync(join(dir, f)) || before.get(f) !== sha256(join(dir, f)) || vfx[name]!.sha256 !== before.get(f)) die(`${f} is not the archive SHA256SUMS and manifest.json named; archive again (and verify) instead`);
+  const prior = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as Partial<PackSections> & { looks?: Looks; creation?: LookFile; wasm?: WasmManifest };
+  const packs = { vfx: prior.vfx ?? {}, anim: prior.anim ?? {} };
+  for (const kind of ["vfx", "anim"] as const) for (const [name, entry] of Object.entries(packs[kind])) {
+    const f = archivePath(kind, name);
+    if (!existsSync(join(dir, f)) || before.get(f) !== sha256(join(dir, f)) || entry.sha256 !== before.get(f)) die(`${f} is not the archive SHA256SUMS and manifest.json named; archive again (and verify) instead`);
   }
   // The catalogue, previews, and wasm manifest in place, as the last manifest named them.
-  const prior = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as { looks?: Looks; creation?: LookFile; wasm?: WasmManifest };
   const files = [...before.keys()].filter((f) => LOOK_FILE.test(f)).sort();
   for (const f of files) if (!existsSync(join(dir, f)) || before.get(f) !== sha256(join(dir, f))) die(`${f} is not the file SHA256SUMS named; archive again (and verify) instead`);
   const looks: LooksRelease | null = prior.looks ? { looks: prior.looks, creation: prior.creation ?? null, files } : null;
-  const { archives, signed } = finish(dir, version, record.revision, releasedAt, vfx, looks, prior.wasm ?? null);
+  const { archives, signed } = finish(dir, version, record.revision, releasedAt, packs, looks, prior.wasm ?? null);
   writeFileSync(recordFile, `${JSON.stringify({ ...record, releasedAt, targets: archives, signed }, null, 2)}\n`);
   say(`${version}: SHA256SUMS over ${archives.length} archive(s), manifest.json, install.sh, install.ps1${signed ? "; signed" : "; unsigned"}`);
 }
@@ -770,11 +771,14 @@ async function main() {
       copyFileSync(source, join(common, "files", f.path));
     }
     mkdirSync(join(common, "files"), { recursive: true });
-    const vfx = commit ? {} : writeVfxArchives(dir, version, vfxSource(revision, work));
+    const packs: PackSections = { vfx: {}, anim: {} };
+    if (!commit) for (const kind of ["vfx", "anim"] as const) {
+      packs[kind] = writePackArchives(dir, version, kind, packSource(revision, work, kind));
+    }
     // Before the archives are assembled: publish modular WASM core + capability sidecars under wasm/.
     const wasmPack = commit ? { files: [], wasm: null } : writeWasmCapabilities(join(common, "engine"), dir, version);
     if (wasmPack.files.length) say(`${wasmPack.files.length} modular wasm file(s) under wasm/`);
-    const downloadable = Object.keys(vfx);
+    const downloadable = Object.values(packs).flatMap(section => Object.keys(section));
 
     const builds: Partial<Record<Target, Layout>> = {};
     for (const t of targets) {
@@ -829,7 +833,7 @@ async function main() {
       }
       say(`looks/catalogue.json, ${slots.length} previews drawn by ${version} on ${PREVIEW_TIER}${looks.creation ? ", creation.json" : " (this create-game has no creation document)"}`);
     }
-    const { archives, signed } = finish(dir, version, revision, releasedAt, vfx, looks, wasmPack.wasm);
+    const { archives, signed } = finish(dir, version, revision, releasedAt, packs, looks, wasmPack.wasm);
     // The local record publish reads; the install test adds its passes (new archives clear them).
     writeFileSync(recordFile, `${JSON.stringify({ version, revision, releasedAt, dirty, source: registry ? "registry" : "build", builtAt: new Date().toISOString(), targets: archives, signed, looks: looks !== null, verified: {} }, null, 2)}\n`);
     if (dirty) say("note: the working tree is dirty; publish refuses these until a clean tree is packed");

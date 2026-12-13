@@ -1,7 +1,7 @@
 // A downloads tree laid out like https://origingame.ai/downloads/engine for
 // og apply (installPack) tests: <downloads>/<version>/ with vfx/spark-pack.tar.gz,
 // manifest.json and SHA256SUMS written by scripts/release-dist.ts's own
-// writeVfxArchives and finish, then SHA256SUMS signed (minisign's format)
+// writePackArchives and finish, then SHA256SUMS signed (minisign's format)
 // with a fresh test key. Prints `pubkey <key line>` last.
 //
 //   bun tests/fixtures/vfx-release/channel.ts <downloads> <version> [--evil traversal|symlink]
@@ -13,7 +13,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { finish, writeVfxArchives } from "../../../scripts/release-dist.ts";
+import { finish, writePackArchives } from "../../../scripts/release-dist.ts";
 
 const [out, version, flag, evil] = process.argv.slice(2);
 if (!out || !version || (flag && (flag !== "--evil" || !["traversal", "symlink"].includes(evil ?? "")))) {
@@ -24,7 +24,8 @@ if (!out || !version || (flag && (flag !== "--evil" || !["traversal", "symlink"]
 delete process.env.OG_ENGINE_MINISIGN_KEY;
 const dir = join(resolve(out), version);
 mkdirSync(dir, { recursive: true });
-const vfx = writeVfxArchives(dir, version, import.meta.dir);
+const vfx = writePackArchives(dir, version, "vfx", import.meta.dir);
+const anim = writePackArchives(dir, version, "anim", join(import.meta.dir, "anim"));
 
 if (evil) {
   const file = join(dir, "vfx/spark-pack.tar.gz");
@@ -44,7 +45,7 @@ if (evil) {
   writeFileSync(file, bytes);
   vfx["spark-pack"] = { ...vfx["spark-pack"]!, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length };
 }
-finish(dir, version, "0".repeat(40), "2026-11-07T00:00:00.000Z", vfx, null);
+finish(dir, version, "0".repeat(40), "2026-11-07T00:00:00.000Z", { vfx, anim }, null);
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const id = randomBytes(8);

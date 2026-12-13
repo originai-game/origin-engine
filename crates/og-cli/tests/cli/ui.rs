@@ -333,9 +333,9 @@ fn vfx_add_downloads_a_signed_pack_and_refuses_anything_else() {
             .unwrap()
             .to_string()
     };
-    let add = |case: &str, pack: &str, key: Option<&str>| {
+    let install = |case: &str, kind: &str, pack: &str, key: Option<&str>, force: bool| {
         let req = serde_json::json!({
-            "ops": [{ "op": "installPack", "kind": "vfx", "pack": pack }]
+            "ops": [{ "op": "installPack", "kind": kind, "pack": pack, "force": force }]
         });
         let mut c = og();
         c.args(["apply", "--input", &req.to_string(), "--project"])
@@ -362,7 +362,7 @@ fn vfx_add_downloads_a_signed_pack_and_refuses_anything_else() {
         let downloads: Vec<_> = std::fs::read_dir(&tmp)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
-            .filter(|n| n.starts_with("og-vfx-"))
+            .filter(|n| n.starts_with("og-vfx-") || n.starts_with("og-anim-"))
             .collect();
         assert!(
             downloads.is_empty(),
@@ -375,6 +375,22 @@ fn vfx_add_downloads_a_signed_pack_and_refuses_anything_else() {
     };
 
     let key = channel("good", &[]);
+    for force in [false, true] {
+        let (code, out) = install("good", "anim", "stride", Some(&key), force);
+        assert_eq!(code, Some(0), "{out}");
+        assert!(project.join("assets/anim/stride/extension.json").is_file());
+        assert!(project.join("content/anim/stride/rig.ts").is_file());
+        assert!(!project.join("assets/anim/stride/content").exists());
+    }
+    let out = og()
+        .args(["rm", "stride", "--project"])
+        .arg(&project)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!project.join("content/anim/stride").exists());
+    assert!(!project.join("assets/anim/stride").exists());
+    let add = |case: &str, pack: &str, key: Option<&str>| install(case, "vfx", pack, key, false);
     let (code, out) = add("good", "spark-pack", Some(&key));
     assert_eq!(code, Some(0), "{out}");
     let installed = project.join("assets/vfx/spark-pack");
