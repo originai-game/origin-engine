@@ -443,6 +443,8 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
                     "systems": st.frame.particle_systems,
                     "capacity": st.frame.particle_capacity,
                     "cpu": st.frame.particles_cpu,
+                    "gpuSpills": st.frame.particle_gpu_spills,
+                    "depthCollisionFallbacks": st.frame.particle_depth_collision_fallbacks,
                 },
                 // The composed effects the frame drew, and those left out
                 // past RenderSettings.maxVfx or maxVfxParticles.

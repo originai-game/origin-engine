@@ -789,6 +789,12 @@ pub struct FrameStats {
     pub particles_cpu: u32,
     pub particle_ticks: u32,
     pub particle_collision_skipped: u32,
+    /// GPU-eligible systems running on the CPU this frame because GPU storage
+    /// ran out, including systems kept there to preserve simulation state.
+    pub particle_gpu_spills: u32,
+    /// Spilled systems whose emitter or children would use depth collision
+    /// on the GPU. The CPU uses scene colliders instead, even if none exist.
+    pub particle_depth_collision_fallbacks: u32,
     /// Trail, ribbon and beam strips submitted, and their segments. With
     /// compute, a trail's history is on the GPU: it counts as a strip from
     /// its first frame, and its segments are its ring's (the points its

@@ -437,6 +437,8 @@ pub(crate) struct ParticleFrame {
     pub cpu_alive: u32,
     pub ticks: u32,
     pub collision_skipped: u32,
+    pub gpu_spills: u32,
+    pub depth_collision_fallbacks: u32,
     /// A system bends the scene behind it: the main pass copies the opaque
     /// scene for it (`DrawKind::Distort`).
     pub distortion: bool,

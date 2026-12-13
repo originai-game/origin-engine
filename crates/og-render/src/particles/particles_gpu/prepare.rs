@@ -85,6 +85,29 @@ struct SystemRun<'a> {
     history: Option<&'a crate::particles::ParticleHistory>,
 }
 
+/// Only GPU-eligible systems compete for storage. Once spilled, keep their
+/// CPU simulation even if space frees up, but report them every frame.
+fn try_gpu(
+    state: &mut SystemState,
+    e: &ParticleEmitter,
+    subs: &[Option<&ParticleEmitter>],
+    out: &mut ParticleFrame,
+    reserve: impl FnOnce(&mut SystemState) -> bool,
+) -> bool {
+    if !state.spilled && reserve(state) {
+        return true;
+    }
+    state.spilled = true;
+    out.gpu_spills += 1;
+    if std::iter::once(e)
+        .chain(subs.iter().flatten().copied())
+        .any(|emitter| emitter.collision.is_some() && !emitter.collides_with_colliders())
+    {
+        out.depth_collision_fallbacks += 1;
+    }
+    false
+}
+
 impl ParticleRenderer {
     /// Applies deferred GPU system state commits if the previous frame's
     /// simulation waves actually executed, or discards them on an aborted frame.
@@ -376,36 +399,35 @@ impl ParticleRenderer {
                 )),
                 _ => None,
             };
-            let mut use_gpu = gpu
-                && !state.spilled
+            let eligible = gpu
                 && hosted.is_none()
                 && (sprite.is_none() || e.sub_emitters.is_empty())
                 && gpu_subs_ok(e, &subs);
-            if use_gpu {
-                // Views share one range; probes need a second, unlit copy
-                // for lit layers. The target binds its whole power-of-two allocation.
-                let next = sprite_bytes
-                    + if let Some((layer, _)) = sprite {
-                        let unlit_copy = !scene.lighting.reflection_probes.is_empty()
-                            && scene
-                                .sprite
-                                .lighting_2d
-                                .is_some_and(|l| (l.min_layer..=l.max_layer).contains(&layer));
-                        u64::from(e.max_particles)
-                            * crate::sprites::SPRITE_STRIDE
-                            * (1 + u64::from(unlit_copy))
-                    } else {
-                        0
-                    };
-                use_gpu = points_fit
-                    && next.next_power_of_two() <= self.pool.storage_limit
-                    && reserve_system(e, &subs, trail_need, state, &mut self.pool);
-                if use_gpu {
-                    sprite_bytes = next;
-                } else {
-                    state.spilled = true;
-                }
-            }
+            let use_gpu = eligible
+                && try_gpu(state, e, &subs, &mut out, |state| {
+                    // Views share one range; probes need a second, unlit copy
+                    // for lit layers. The target binds its whole power-of-two allocation.
+                    let next = sprite_bytes
+                        + if let Some((layer, _)) = sprite {
+                            let unlit_copy = !scene.lighting.reflection_probes.is_empty()
+                                && scene
+                                    .sprite
+                                    .lighting_2d
+                                    .is_some_and(|l| (l.min_layer..=l.max_layer).contains(&layer));
+                            u64::from(e.max_particles)
+                                * crate::sprites::SPRITE_STRIDE
+                                * (1 + u64::from(unlit_copy))
+                        } else {
+                            0
+                        };
+                    let fits = points_fit
+                        && next.next_power_of_two() <= self.pool.storage_limit
+                        && reserve_system(e, &subs, trail_need, state, &mut self.pool);
+                    if fits {
+                        sprite_bytes = next;
+                    }
+                    fits
+                });
             if !use_gpu && let Some(old_gpu) = state.gpu.take() {
                 release_gpu_system(&mut self.pool, old_gpu, state.max);
             }
@@ -918,4 +940,42 @@ impl ParticleRenderer {
             pass.dispatch_workgroups(dx, dy, 1);
         }
     }
+}
+
+#[test]
+fn spill_stays_on_cpu_and_counts_depth_once_per_system_each_frame() {
+    use crate::particles::{CollisionTarget, ParticleCollision};
+
+    let depth = ParticleEmitter {
+        collision: Some(ParticleCollision {
+            against: CollisionTarget::Depth,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let sprite = ParticleEmitter {
+        render: ParticleRender::Sprite { layer: 0 },
+        ..depth.clone()
+    };
+    let parent = ParticleEmitter {
+        collision: Some(ParticleCollision::default()),
+        ..Default::default()
+    };
+    let key = EmitterKey::Scene(0);
+    let mut state = SystemState::new(key, parent.max_particles);
+    let mut first = ParticleFrame::default();
+    let subs = [Some(&depth), Some(&depth)];
+    assert!(!try_gpu(&mut state, &parent, &subs, &mut first, |_| false));
+    assert_eq!((first.gpu_spills, first.depth_collision_fallbacks), (1, 1));
+
+    let mut next = ParticleFrame::default();
+    assert!(!try_gpu(&mut state, &parent, &subs, &mut next, |_| true));
+    assert_eq!((next.gpu_spills, next.depth_collision_fallbacks), (1, 1));
+
+    for e in [&sprite, &parent, &depth] {
+        let mut fresh = SystemState::new(key, e.max_particles);
+        assert!(try_gpu(&mut fresh, e, &[], &mut next, |_| true));
+        assert!(!try_gpu(&mut fresh, e, &[], &mut next, |_| false));
+    }
+    assert_eq!((next.gpu_spills, next.depth_collision_fallbacks), (4, 2));
 }

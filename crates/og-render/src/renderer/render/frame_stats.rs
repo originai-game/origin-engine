@@ -104,6 +104,8 @@ impl Renderer {
             particles_cpu: particle_frame.cpu_alive,
             particle_ticks: particle_frame.ticks,
             particle_collision_skipped: particle_frame.collision_skipped,
+            particle_gpu_spills: particle_frame.gpu_spills,
+            particle_depth_collision_fallbacks: particle_frame.depth_collision_fallbacks,
             strips: ribbon_frame.strips,
             strip_segments: ribbon_frame.segments,
             line_instances: line_frame.instances,
