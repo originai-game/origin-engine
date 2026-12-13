@@ -774,7 +774,7 @@ fn hull_of(p: &Piece) -> (glam::Vec3, f32, Vec<glam::Vec3>) {
         .iter()
         .map(|q| DVec3::from(q.map(f64::from)))
         .collect();
-    let hull = og_shape::generators::hull::convex_hull(&points)
+    let hull = og_shape::generators::hull::hull_mesh(&points)
         .expect("a fracture chunk has positive volume");
     let (mut volume6, mut moment) = (0.0, DVec3::ZERO);
     for tri in &hull.triangles {

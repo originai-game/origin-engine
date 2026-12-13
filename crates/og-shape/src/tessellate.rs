@@ -7,9 +7,11 @@ use std::collections::BTreeMap;
 
 use crate::generators::Mesh;
 use crate::math::DVec3;
-use crate::mesh::edge_key;
 #[cfg(feature = "authoring")]
-use crate::{edit::EditError, mesh::Solid};
+use crate::{
+    edit::EditError,
+    mesh::{Solid, edge_key},
+};
 
 /// The most levels [`tessellate`] takes: each makes four times the triangles.
 #[cfg(feature = "authoring")]
@@ -32,8 +34,9 @@ fn split4(triangles: &[[u32; 3]], vertices: u32) -> (Vec<(u32, u32)>, Vec<Split>
         for k in 0..3 {
             let (a, b) = (t[k], t[(k + 1) % 3]);
             let next = vertices + edges.len() as u32;
-            m[k] = *mids.entry(edge_key(a, b)).or_insert_with(|| {
-                edges.push((a.min(b), a.max(b)));
+            let edge = (a.min(b), a.max(b));
+            m[k] = *mids.entry(edge).or_insert_with(|| {
+                edges.push(edge);
                 next
             });
         }

@@ -14,6 +14,27 @@ use og_shape::generators::extrude::ExtrudePath;
 use og_shape::generators::*;
 use og_shape::model::program::{Session, run};
 
+#[test]
+fn runtime_hulls_keep_the_cooked_vertex_order_and_winding() {
+    let mut points: Vec<_> = boxed(2.0, 4.0, 6.0)
+        .positions
+        .into_iter()
+        .map(|p| DVec3::from(p.map(f64::from)))
+        .collect();
+    // Duplicate corners, a point on an edge, one on a face and one inside.
+    points.extend([DVec3::new(1., 2., 0.), DVec3::new(-0., 0., 3.), DVec3::ZERO]);
+    for corners in [8, 9] {
+        let mesh = hull::hull_mesh(&points).unwrap();
+        assert_eq!(mesh.positions.len(), corners);
+        assert_eq!(mesh.triangles.len(), 2 * corners - 4);
+        points.reverse();
+        let solid = hull::convex_hull(&points).unwrap();
+        assert_eq!(mesh.positions, solid.positions);
+        assert_eq!(mesh.triangles, solid.triangles);
+        points.push(DVec3::new(0.1, 0.3, 4.0));
+    }
+}
+
 /// A box of three.js `BoxGeometry(w, h, d)`'s layout: four vertices a face,
 /// two triangles each, counter-clockwise seen from outside.
 fn boxed(w: f32, h: f32, d: f32) -> Mesh {

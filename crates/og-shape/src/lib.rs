@@ -9,6 +9,7 @@ pub mod boolean;
 pub mod edit;
 pub mod generators;
 pub mod math;
+#[cfg(feature = "authoring")]
 pub mod mesh;
 #[cfg(feature = "authoring")]
 pub mod model;

@@ -10,14 +10,14 @@ autoexamples = false
 
 [features]
 default = ["authoring"]
-authoring = ["dep:ttf-parser", "dep:serde_json"]
+authoring = ["dep:ttf-parser", "dep:serde_json", "dep:sha2"]
 
 [dependencies]
 glam = { workspace = true }
 # plant's seeded randomness and f32 angles (og_core::rng, og_core::math).
 og-core = { path = "../og-core" }
 robust = "1.2.0"
-sha2 = "0.11"
+sha2 = { version = "0.11", optional = true }
 spade = "2.15.1"
 ttf-parser = { version = "0.25.1", optional = true, default-features = false, features = ["std", "opentype-layout", "glyph-names"] }
 i_overlay = { version = "9.1.0", default-features = false }

@@ -18,9 +18,10 @@
 //! only positions that lie on one line, by `orient2d` in each axis plane,
 //! are joined.
 //!
-//! Entry: [`drop_slivers`] on a solid; the boolean calls [`flip`] on its
+//! Entry: `drop_slivers` on a solid; the boolean calls [`flip`] on its
 //! output.
 
+#[cfg(feature = "authoring")]
 use crate::mesh::Solid;
 use glam::DVec3;
 use robust::{Coord, orient2d};
@@ -140,6 +141,7 @@ pub(crate) fn flip(points: &[DVec3], w: &[u32], tris: &[[u32; 3]]) -> Vec<([u32;
 /// Returns whether anything changed; the solid is
 /// untouched when nothing did. Vertices are not renumbered, so call
 /// [`Solid::canonicalize`] after if order matters.
+#[cfg(feature = "authoring")]
 pub fn drop_slivers(s: &mut Solid) -> bool {
     let any = s.triangles.iter().any(|t| {
         let p = t.map(|v| s.positions[v as usize]);

@@ -1,4 +1,4 @@
-//! The convex hull of points in space: [`convex_hull`].
+//! The convex hull of points in space: [`hull_mesh`].
 //!
 //! Incremental, with every side decided by `orient3d` (exact), so the
 //! hull is the same on every host and no point is ever left outside it.
@@ -10,7 +10,7 @@
 //!
 //! The result is a closed solid of triangles. Triangles in one plane that
 //! share an edge are one surface, so a box's hull has six surfaces and
-//! twelve real edges. Every face is named `hull`; every real edge too.
+//! twelve real edges. Only the authoring path needs their names.
 //!
 //! Cost: each point is tested against every face of the hull so far, so
 //! it grows with points × hull faces. A hundred thousand points of a
@@ -21,12 +21,30 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::math::DVec3;
 use crate::math::predicates::{orient2d, orient3d};
+#[cfg(feature = "authoring")]
 use crate::mesh::Solid;
 
-/// The convex hull of `points`, as a closed solid. Refuses points that
-/// are not finite, and points that all lie in one plane (a hull with no
-/// volume), saying which.
-pub fn convex_hull(points: &[DVec3]) -> Result<Solid, &'static str> {
+/// Canonical hull geometry for colliders and plant masses.
+pub struct Hull {
+    /// Unique corners in lexicographic order.
+    pub positions: Vec<DVec3>,
+    /// Outward faces in the same order as a canonical solid.
+    pub triangles: Vec<[u32; 3]>,
+}
+
+/// Refuses non-finite or coplanar input. Hull corners are already sorted
+/// and welded, so only the triangle order needs canonicalising.
+pub fn hull_mesh(points: &[DVec3]) -> Result<Hull, &'static str> {
+    let (mut hull, _) = build(points)?;
+    for t in &mut hull.triangles {
+        let first = (0..3).min_by_key(|&i| t[i]).unwrap_or(0);
+        t.rotate_left(first);
+    }
+    hull.triangles.sort_unstable();
+    Ok(hull)
+}
+
+fn build(points: &[DVec3]) -> Result<(Hull, Vec<usize>), &'static str> {
     if points.iter().any(|p| !p.is_finite()) {
         return Err("hull points must be finite");
     }
@@ -61,20 +79,35 @@ pub fn convex_hull(points: &[DVec3]) -> Result<Solid, &'static str> {
 
     // Only the hull's own vertices, in order of position.
     let used: BTreeSet<usize> = faces.iter().flatten().copied().collect();
-    let index: BTreeMap<usize, u32> = used
-        .iter()
-        .enumerate()
-        .map(|(k, &i)| (i, k as u32))
-        .collect();
-    let mut s = Solid::default();
-    for &i in &used {
-        s.push_vertex(pts[i]);
+    let mut index = vec![0; pts.len()];
+    let mut positions = Vec::with_capacity(used.len());
+    for i in used {
+        index[i] = positions.len() as u32;
+        positions.push(pts[i]);
     }
+    let triangles = faces.into_iter().map(|f| f.map(|i| index[i])).collect();
+    Ok((
+        Hull {
+            positions,
+            triangles,
+        },
+        surface,
+    ))
+}
+
+/// A closed solid with every face and real edge named `hull`.
+#[cfg(feature = "authoring")]
+pub fn convex_hull(points: &[DVec3]) -> Result<Solid, &'static str> {
+    let (hull, surface) = build(points)?;
+    let mut s = Solid {
+        positions: hull.positions,
+        ..Default::default()
+    };
     let mut ids: BTreeMap<usize, u32> = BTreeMap::new();
-    for (t, f) in faces.iter().enumerate() {
+    for (f, plane) in hull.triangles.into_iter().zip(surface) {
         let next = ids.len() as u32;
-        let id = *ids.entry(surface[t]).or_insert(next);
-        s.push_triangle(f.map(|i| index[&i]), id, &["hull"]);
+        let id = *ids.entry(plane).or_insert(next);
+        s.push_triangle(f, id, &["hull"]);
     }
     for (u, v) in s.real_edges() {
         s.tag_edge(u, v, &["hull"]);

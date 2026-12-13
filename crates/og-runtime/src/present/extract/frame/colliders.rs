@@ -131,7 +131,7 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
                     .iter()
                     .map(|v| Vec3::from(v.position).as_dvec3())
                     .collect();
-                let Ok(hull) = og_shape::generators::hull::convex_hull(&points) else {
+                let Ok(hull) = og_shape::generators::hull::hull_mesh(&points) else {
                     continue;
                 };
                 let planes: Vec<_> = hull

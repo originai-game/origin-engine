@@ -9,7 +9,7 @@ use super::grow::Skeleton;
 use super::leaves::Span;
 use super::{LeafKind, PlantMesh, wind_of};
 use crate::generators::Mesh;
-use crate::generators::hull::convex_hull;
+use crate::generators::hull::hull_mesh;
 
 use glam::DVec3;
 
@@ -99,7 +99,7 @@ pub(super) fn masses(
             .into_iter()
             .map(|p| centre + (p - centre) * 0.85)
             .collect();
-        let Ok(solid) = convex_hull(&hull_points) else {
+        let Ok(solid) = hull_mesh(&hull_points) else {
             continue;
         };
         let color = mine.iter().fold([0.0f64; 3], |c, &i| {
