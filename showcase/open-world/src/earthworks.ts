@@ -433,7 +433,7 @@ export function earthworksFacts(world: World) {
     courtOpens: e?.courtOpens ?? 0,
     courtCloses: e?.courtCloses ?? 0,
     // How far below the barrow's undug ground the explorer stands (down in the pit when positive).
-    explorerDepth: e === null || !body?.ok ? 0 : round(e.groundBefore - body.value.position.y),
+    explorerDepth: e === null || !body?.ok ? 0 : e.groundBefore - body.value.position.y,
     earthWet: e?.wet ? 1 : 0,
     earthRoughness: e === null ? 0 : round(e.earthRoughness),
   };

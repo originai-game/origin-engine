@@ -73,6 +73,6 @@ export function seaFacts(world: World) {
   return {
     splashes: tides.ok ? tides.value.splashes : 0,
     driftwood: tides.ok ? tides.value.driftwood : 0,
-    explorerDepth: tides.ok ? Math.round(tides.value.explorerDepth * 100) / 100 : 0,
+    waterDepth: tides.ok ? tides.value.explorerDepth : 0,
   };
 }
