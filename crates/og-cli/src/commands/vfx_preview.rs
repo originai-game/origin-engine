@@ -707,8 +707,8 @@ impl Timing {
         self.show = (stop + tail).max(release + 0.2);
         self.impact = self.impact.and_then(|impact| {
             let cue = (impact * TICK).round() / TICK;
-            if let Some([_, end]) = fx.sustain {
-                let outro = (f64::from(end) * TICK).round() / TICK;
+            if let Some((_, end)) = fx.sustain_ticks(rate) {
+                let outro = end as f64 / TICK;
                 if cue >= outro {
                     return (!fx.early_release(at, rate)).then_some(at + (cue - outro));
                 }
@@ -1829,6 +1829,16 @@ mod tests {
             tm.released(fx, ticks, 0.75);
             tm
         };
+        let short = preview(
+            &Vfx {
+                sustain: Some([0.30, 0.301]),
+                ..fx.clone()
+            },
+            60,
+        );
+        // The hold occupies tick 18 alone. Releasing at 60 resumes at 19.
+        assert_eq!((short.impact.unwrap() * TICK).round(), 116.0);
+        assert_eq!((short.release.unwrap().1 * TICK).round(), 131.0);
         let tm = preview(&fx, 600);
         assert_eq!(tm.impact, Some(10.25));
         assert_eq!(tm.show, 11.25);

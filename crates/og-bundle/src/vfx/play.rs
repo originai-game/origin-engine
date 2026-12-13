@@ -232,6 +232,14 @@ impl Vfx {
         self.length_ticks(rate) as f64 / f64::from(rate)
     }
 
+    /// Playback needs a full tick even when both authored times round to the same tick.
+    pub fn sustain_ticks(&self, rate: f32) -> Option<(u64, u64)> {
+        let [start, end] = self.sustain?;
+        let len = self.length_ticks(rate);
+        let begin = ticks(start, rate).min(len);
+        Some((begin, ticks(end, rate).min(len).max(begin + 1)))
+    }
+
     /// A release before the first sustain tick stops without an outro.
     pub fn early_release(&self, seconds: f64, rate: f32) -> bool {
         self.sustain
@@ -245,9 +253,9 @@ impl Vfx {
     /// plays from `s` so the stop time is `s + (duration - sustain[1])`;
     /// an early stop `s < sustain[0]` stops immediately at `s`.
     pub fn stops_at(&self, stopped: Option<f64>, rate: f32) -> Option<f64> {
-        if let Some([_, s1]) = self.sustain {
+        if let Some((_, end)) = self.sustain_ticks(rate) {
             let s = stopped?;
-            let s1_sec = ticks(s1, rate) as f64 / f64::from(rate);
+            let s1_sec = end as f64 / f64::from(rate);
             if self.early_release(s, rate) {
                 return Some(s);
             }
@@ -301,11 +309,7 @@ impl Vfx {
             return Vec::new();
         }
         let len = self.length_ticks(rate);
-        let sustain = self.sustain.map(|[s0, s1]| {
-            let begin = ticks(s0, rate).min(len);
-            let end = ticks(s1, rate).min(len).max(begin + 1);
-            (begin, end)
-        });
+        let sustain = self.sustain_ticks(rate);
         let release_t = stopped.map(|s| Self::clock_tick(s, rate));
         let early = stopped.is_some_and(|s| self.early_release(s, rate));
         // Visit occurrences, not declarations: a fast tick can cross several
@@ -379,7 +383,7 @@ impl Vfx {
         if !elapsed.is_finite() || elapsed < 0.0 {
             return Vec::new();
         }
-        if let Some(sustain) = self.sustain {
+        if let Some(sustain) = self.sustain_ticks(rate) {
             return self.draws_at_sustain(at, elapsed, start, rate, stopped, sustain);
         }
         let len = self.length_ticks(rate);
@@ -741,12 +745,10 @@ impl Vfx {
         start: u64,
         rate: f32,
         stopped: Option<f64>,
-        [s0, s1]: [f32; 2],
+        (s0_t, s1_t): (u64, u64),
     ) -> Vec<VfxDraw> {
-        let len = self.length_ticks(rate);
-        let s0_t = ticks(s0, rate).min(len);
-        let s1_t = ticks(s1, rate).min(len).max(s0_t + 1);
-        let p_t = (s1_t - s0_t).max(1);
+        let [s0, s1] = self.sustain.unwrap();
+        let p_t = s1_t - s0_t;
         let s0_sec = s0_t as f64 / f64::from(rate);
         let s1_sec = s1_t as f64 / f64::from(rate);
         let p_sec = p_t as f64 / f64::from(rate);
