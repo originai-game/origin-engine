@@ -357,14 +357,18 @@ fn leftover(scene: &og_render::RenderScene, h: EmitterHandle, depth: u32) -> f32
 }
 
 /// Composed effect `path` loaded, as a timeline's `vfx` key plays it: its
-/// handle, length in seconds and whether it loops.
+/// handle, length in seconds and whether it needs an explicit stop.
 pub(crate) fn load_timed(
     eng: &crate::engine::Engine,
     path: &str,
 ) -> Result<(f64, f32, bool), String> {
     let i = load(eng, path)?;
     let l = lock(&eng.modules.vfx.0)[i].clone();
-    Ok((handle(i), l.vfx.duration, l.vfx.looping))
+    Ok((
+        handle(i),
+        l.vfx.duration,
+        l.vfx.looping || l.vfx.sustain.is_some(),
+    ))
 }
 
 fn loaded(engine: u32, asset: f64) -> Result<Arc<Loaded>, String> {
@@ -435,6 +439,9 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         let asset = d.asset as f64;
         let l = loaded(world, asset)?;
         if d.layered {
+            if given("trailAxis") && d.trail_axis != Vec3::ZERO {
+                return Err("desc.trailAxis is for 3D trails: omit it for layered effects".into());
+            }
             // A layered effect draws in the 2D sprite order: every node
             // needs a 2D draw, none silently stays 3D.
             let eng = crate::engine::engine(world)?;
@@ -544,6 +551,19 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         if given("layers") {
             v["layers"] = json!(d.layers);
         }
+        if given("priority") {
+            v["priority"] = json!(d.priority);
+        }
+        if d.pause_on_hit_stop {
+            v["pauseOnHitStop"] = json!(true);
+        }
+        if let Some(target) = d.beam_target {
+            v["beamTarget"] = json!(target);
+        }
+        if given("trailAxis") {
+            let a = d.trail_axis;
+            v["trailAxis"] = json!({ "x": a.x, "y": a.y, "z": a.z });
+        }
         if d.layered {
             v["layered"] = json!(true);
             v["layer"] = json!(d.layer);
@@ -556,12 +576,21 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
 
 // ── the tick: events, shakes, parts, the stop and the end ───────────────────
 
+pub(crate) fn clock_scale(time: &og_core::TimeScale, pause: Option<bool>) -> f32 {
+    if time.hit_stop > 0 && pause == Some(true) {
+        0.0
+    } else {
+        time.scale.max(0.0)
+    }
+}
+
 struct VfxSlots {
     asset: Slot,
     seed: Slot,
     start_tick: Slot,
     stop_tick: Slot,
     scale: Slot,
+    pause_on_hit_stop: Slot,
     tint: Slot,
     hue: Slot,
     params: Slot,
@@ -649,6 +678,7 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         start_tick: Slot::of(&vfx_l, "startTick"),
         stop_tick: Slot::of(&vfx_l, "stopTick"),
         scale: Slot::of(&vfx_l, "scale"),
+        pause_on_hit_stop: Slot::of(&vfx_l, "pauseOnHitStop"),
         tint: Slot::of(&vfx_l, "tint"),
         hue: Slot::of(&vfx_l, "hue"),
         params: Slot::of(&vfx_l, "params"),
@@ -970,8 +1000,7 @@ fn system(
     let time = ctx.time();
     let rate = time.rate as f32;
     let tick = time.tick;
-    // An effect's clock: the global scale (hit stop aside) times its group's.
-    let global = f64::from(ctx.time_scale().scale.max(0.0));
+    let time = ctx.time_scale();
     let groups = ctx.time_groups();
     og_core::sort::sort_by_key(&mut rows, |e| e.index());
 
@@ -1018,7 +1047,8 @@ fn system(
         if !first && (ran >= tick || row.flag(&vfx_s.ended).unwrap_or(false)) {
             continue;
         }
-        let ts = global * f64::from(ctx.group_dt(groups.as_ref(), e, 1.0).max(0.0));
+        let global = clock_scale(&time, row.flag(&vfx_s.pause_on_hit_stop));
+        let ts = f64::from(global) * f64::from(ctx.group_dt(groups.as_ref(), e, 1.0).max(0.0));
         let per_tick = ts / f64::from(rate);
         let prev = if first {
             0.0
@@ -1044,9 +1074,10 @@ fn system(
         // Cues run through a non-looping effect's last tick (its end's
         // events), and to a stop. For `sustain` released at or past `sustain[0]`,
         // cues continue through the outro up to `stop + 1 tick`.
-        let cue_end = if let Some([s0, _]) = fx.sustain {
+        let early = stopped.is_some_and(|s| fx.early_release(s, rate));
+        let cue_end = if fx.sustain.is_some() {
             match (stopped, stop) {
-                (Some(s), Some(end)) if s + eps >= f64::from(s0) => end + 1.0 / f64::from(rate),
+                (Some(_), Some(end)) if !early => end + 1.0 / f64::from(rate),
                 (Some(s), _) => s,
                 (None, _) => f64::INFINITY,
             }
@@ -1087,6 +1118,7 @@ fn system(
         } else {
             Vec::new()
         };
+        let over = stop.is_some_and(|s| next > s + eps);
         let mut sounding = false;
         for cue in cues {
             match cue {
@@ -1135,7 +1167,8 @@ fn system(
                     let link = &l.links[element];
                     let born = k as f64 / f64::from(rate);
                     let te = (next - born).max(0.0) as f32;
-                    if te >= flipbook_life(el, link) {
+                    // New parts aren't in this tick's cleanup snapshot.
+                    if over || te >= flipbook_life(el, link) {
                         continue;
                     }
                     let extra = flipbook_part(r, fx, &values, element, link, &look, te)?;
@@ -1146,7 +1179,6 @@ fn system(
         }
         // Its parts: moved and played on its clock; a flipbook goes at its
         // element's end or the effect's stop, a sound once played.
-        let over = stop.is_some_and(|s| next > s + eps);
         for &c in parts_of.get(&e.to_bits()).map_or(&[][..], Vec::as_slice) {
             let pb = ctx.get_bytes(c, *part_id)?;
             let p = Row::new(part_l, &pb);
@@ -1195,9 +1227,9 @@ fn system(
                 .zip(&l.lives)
                 .filter(|(_, live)| **live > 0.0)
                 .map(|(el, live)| {
-                    let end = if let Some([s0, s1]) = fx.sustain {
+                    let end = if let Some([_, s1]) = fx.sustain {
                         let rel = stopped.unwrap_or(s);
-                        if rel + eps < f64::from(s0) {
+                        if early {
                             rel.min(if el.life > 0.0 {
                                 f64::from(el.at + el.life)
                             } else {

@@ -285,6 +285,7 @@ fn push_slash_ribbon(
             );
             let env = (f * std::f32::consts::PI).sin().powf(0.68);
             RibbonPoint {
+                axis: Vec3::ZERO,
                 position: pivot + rot * local,
                 width: 0.03 + max_width * env,
                 color: color_fn(f, env),

@@ -468,7 +468,7 @@ fn col_vec2(v: &ColRow<'_>, s: &Slot, d: Vec2) -> Vec2 {
 }
 
 #[inline]
-fn col_vec3(v: &ColRow<'_>, s: &Slot, d: Vec3) -> Vec3 {
+pub(super) fn col_vec3(v: &ColRow<'_>, s: &Slot, d: Vec3) -> Vec3 {
     Vec3::new(
         v.lane(s, "x").map_or(d.x, |x| x as f32),
         v.lane(s, "y").map_or(d.y, |x| x as f32),
@@ -587,6 +587,14 @@ pub(crate) fn extract_particles(
             hue,
             layer: None,
         });
+    }
+}
+
+pub(super) fn beam_end(world: &World, h: &mut Hierarchy, target: u64, end: Vec3) -> Option<Vec3> {
+    match target {
+        0 => Some(end),
+        t if world.is_alive(Entity::from_bits(t)) => Some(h.world_of(t).w_axis.truncate()),
+        _ => None,
     }
 }
 
@@ -956,11 +964,8 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
             let look_s = Slot::of(layout, "look");
             for (e, v) in sorted_column_rows(&rows) {
                 let target = v.uint(&target_s).unwrap_or(0);
-                // Its far end at its target's place, or `end`; a target gone draws no beam.
-                let end = match target {
-                    0 => col_vec3(&v, &end_s, Vec3::ZERO),
-                    t if world.is_alive(Entity::from_bits(t)) => h.world_of(t).w_axis.truncate(),
-                    _ => continue,
+                let Some(end) = beam_end(world, h, target, col_vec3(&v, &end_s, Vec3::ZERO)) else {
+                    continue;
                 };
                 let c = col_rgb(&v, &color_s, Vec3::ONE);
                 let tile = v.num(&uv_tile_s).map_or(1.0, |x| x as f32);

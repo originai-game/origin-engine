@@ -66,6 +66,22 @@ fn project() -> &'static Path {
             "fx/pixel.ts",
             "file.vfx({duration:1,elements:[{at:0.1,node:{kind:'flipbook',asset:ref('base/fx/burst'),size:2}}]})",
         );
+        write(
+            "fx/last.ts",
+            "file.vfx({duration:1,events:[{time:1,name:'last'}],elements:[{at:1,node:{kind:'flipbook',asset:ref('base/fx/burst')}}]})",
+        );
+        write(
+            "fx/tether.ts",
+            "file.vfx({duration:1,elements:[{life:1,node:{kind:'beam',to:[0,0,3],width:0.1}},{life:1,node:{kind:'light'}}]})",
+        );
+        write(
+            "fx/hold.ts",
+            "file.vfx({duration:1.5,sustain:[0.304,0.9],events:[{time:0.6,name:'pulse'},{time:0.9,name:'release'}],elements:[{life:1.5,node:{kind:'light'}}]})",
+        );
+        write(
+            "timelines/channel.ts",
+            "file.timeline({name:'Channel',duration:4,tracks:[{kind:'vfx',keys:[{time:0,value:{effect:ref('base/fx/hold')}}]}]})",
+        );
         // Two sprites of the same sheet, ending apart, and the effect's
         // own impact where the sheet's clip has one of its own.
         write(
@@ -154,8 +170,8 @@ impl Hooks for Game {
 }
 
 /// Per frame: the scene's tick and its particle systems, effect meshes,
-/// lights and (width, height) of its sprites.
-type Drawn = Rc<RefCell<Vec<(u64, usize, usize, usize, Vec<(f32, f32)>)>>>;
+/// lights, (width, height) of its sprites and the first beam's endpoint.
+type Drawn = Rc<RefCell<Vec<(u64, usize, usize, usize, Vec<(f32, f32)>, Option<[f32; 3]>)>>>;
 
 struct Recorder(Drawn, og_render::FrameStats);
 
@@ -178,6 +194,7 @@ impl RenderBackend for Recorder {
                 .iter()
                 .map(|s| (s.size.x, s.size.y))
                 .collect(),
+            scene.effects.beams.first().map(|b| b.end.to_array()),
         ));
         // Stats that follow the scene, so the render dump can be checked
         // against the frame that made them.
@@ -512,6 +529,69 @@ fn vfx_field(engine: u32, e: f64, field: &str) -> WireValue {
 }
 
 #[test]
+fn priority_preserves_a_contact_among_looping_effects() {
+    let engine = watched(&Seen::default(), &Drawn::default());
+    let hum = og_load_vfx(engine, "base/fx/hum".into()).unwrap();
+    let pop = og_load_vfx(engine, "base/fx/pop".into()).unwrap();
+    for _ in 0..64 {
+        og_vfx_spawn(engine, Some(&wire(json!({"asset":hum})))).unwrap();
+    }
+    og_vfx_spawn(engine, Some(&wire(json!({"asset":pop,"priority":1})))).unwrap();
+    ticks(engine, 3);
+    og_runtime::og_engine_probe_commands(engine, "0:dump_render".into());
+    ticks(engine, 1);
+    let outputs = og_runtime::og_engine_take_outputs(engine);
+    let dump: Value =
+        serde_json::from_str(&outputs.iter().find(|o| o.kind == "json").unwrap().data).unwrap();
+    assert_eq!(dump["vfx"]["dropped"], 1);
+    assert_eq!(dump["vfx"]["limited"][0]["asset"], "base/fx/hum");
+    assert_eq!(dump["vfx"]["limited"][0]["limit"], "maxVfx");
+    og_runtime::og_engine_destroy(engine);
+}
+
+#[test]
+fn a_composed_beam_tracks_its_target_without_losing_the_other_elements() {
+    let drawn = Drawn::default();
+    let engine = watched(&Seen::default(), &drawn);
+    let beam = og_load_vfx(engine, "base/fx/tether".into()).unwrap();
+    let target = og_runtime::og_world_spawn(
+        engine,
+        Some(&wire(json!({"position":{"x":1,"y":2,"z":-3}}))),
+    )
+    .unwrap();
+    let effect = og_vfx_spawn(
+        engine,
+        Some(&wire(json!({"asset":beam,"beamTarget":target}))),
+    )
+    .unwrap();
+    ticks(engine, 2);
+    assert_eq!(drawn.borrow().last().unwrap().5, Some([1., 2., -3.]));
+    og_runtime::og_world_set(
+        engine,
+        target as f64,
+        "og.Transform".into(),
+        &wire(json!({"position":{"x":4,"y":5,"z":6}})),
+    )
+    .unwrap();
+    ticks(engine, 2);
+    assert_eq!(drawn.borrow().last().unwrap().5, Some([4., 5., 6.]));
+    og_runtime::og_world_despawn(engine, target as f64).unwrap();
+    ticks(engine, 2);
+    assert_eq!(drawn.borrow().last().unwrap().5, None);
+    assert_eq!(drawn.borrow().last().unwrap().3, 1);
+    og_runtime::og_world_set(
+        engine,
+        effect as f64,
+        "og.Vfx".into(),
+        &wire(json!({"beamTarget":0})),
+    )
+    .unwrap();
+    ticks(engine, 2);
+    assert_eq!(drawn.borrow().last().unwrap().5, Some([0., 0., 3.]));
+    og_runtime::og_engine_destroy(engine);
+}
+
+#[test]
 fn an_effect_plays_on_the_global_scale_and_through_hit_stop() {
     let (seen, drawn) = (Seen::default(), Drawn::default());
     let engine = watched(&seen, &drawn);
@@ -527,6 +607,11 @@ fn an_effect_plays_on_the_global_scale_and_through_hit_stop() {
     // after the resume, its events and its end inside the hit stop.
     og_runtime::og_time_set_scale(engine, 1.0).unwrap();
     let resumed = og_world_get_tick(engine);
+    let held = og_vfx_spawn(
+        engine,
+        Some(&wire(json!({"asset": hit, "pauseOnHitStop": true}))),
+    )
+    .unwrap() as f64;
     og_runtime::og_time_hit_stop(engine, 40).unwrap();
     ticks(engine, 38);
     let got = seen.borrow().clone();
@@ -538,6 +623,9 @@ fn an_effect_plays_on_the_global_scale_and_through_hit_stop() {
         got[0].0 - resumed
     );
     assert!(!og_world_alive(engine, e), "ended during the hit stop");
+    assert_eq!(vfx_field(engine, held, "elapsed"), WireValue::Number(0.0));
+    ticks(engine, 12);
+    assert_eq!(seen.borrow()[3].1, "impact");
 }
 
 #[test]
@@ -585,6 +673,86 @@ fn a_stopped_effect_lives_out_then_ends_and_leaves_its_entity() {
     assert!(og_world_alive(engine, e), "its entity stays");
     assert_eq!(vfx_field(engine, e, "ended"), WireValue::Bool(true));
     assert_eq!(drawn.borrow().last().map(|f| f.1), Some(0), "nothing drawn");
+}
+
+#[test]
+fn timeline_keeps_ownership_of_sustain_past_its_authored_duration() {
+    let seen = Seen::default();
+    let engine = watched(&seen, &Drawn::default());
+    let asset = og_runtime::og_load_timeline(engine, "base/timelines/channel".into()).unwrap();
+    let player = og_runtime::og_world_spawn(engine, None).unwrap() as f64;
+    og_runtime::og_world_insert(
+        engine,
+        player,
+        "og.Timeline".into(),
+        Some(&wire(json!({"asset": asset, "playing": true}))),
+    )
+    .unwrap();
+    ticks(engine, 150);
+    assert!(
+        seen.borrow()
+            .iter()
+            .any(|(tick, name, _)| *tick > 100 && name == "pulse")
+    );
+    og_runtime::og_timeline_stop(engine, player).unwrap();
+    ticks(engine, 2);
+    seen.borrow_mut().clear();
+    ticks(engine, 75);
+    assert!(
+        seen.borrow().is_empty(),
+        "sustain still running: {:?}",
+        seen.borrow()
+    );
+}
+
+#[test]
+fn release_at_the_rounded_sustain_start_plays_the_outro() {
+    let seen = Seen::default();
+    let engine = watched(&seen, &Drawn::default());
+    let asset = og_load_vfx(engine, "base/fx/hold".into()).unwrap();
+    for elapsed in [17, 18] {
+        seen.borrow_mut().clear();
+        let stop = og_world_get_tick(engine) + elapsed;
+        let e = og_vfx_spawn(engine, Some(&wire(json!({"asset": asset})))).unwrap() as f64;
+        og_runtime::og_world_set(engine, e, "og.Vfx".into(), &wire(json!({"stopTick": stop})))
+            .unwrap();
+        ticks(engine, 60);
+        let names: Vec<_> = seen.borrow().iter().map(|s| s.1.clone()).collect();
+        if elapsed == 17 {
+            assert_eq!(names, ["ended"]);
+        } else {
+            assert_eq!(names, ["release", "ended"]);
+        }
+    }
+}
+
+#[test]
+fn an_end_event_fires_without_leaving_a_frozen_flipbook() {
+    let (seen, drawn) = (Seen::default(), Drawn::default());
+    let engine = watched(&seen, &drawn);
+    let asset = og_load_vfx(engine, "base/fx/last".into()).unwrap();
+    for layered in [false, true] {
+        seen.borrow_mut().clear();
+        let e = og_runtime::og_world_spawn(engine, None).unwrap() as f64;
+        let start = og_world_get_tick(engine);
+        og_runtime::og_world_insert(
+            engine,
+            e,
+            "og.Vfx".into(),
+            Some(&wire(
+                json!({"asset": asset, "startTick": start, "layered": layered}),
+            )),
+        )
+        .unwrap();
+        ticks(engine, 65);
+        let names: Vec<_> = seen.borrow().iter().map(|s| s.1.clone()).collect();
+        assert_eq!(names, ["last", "ended"]);
+        assert_eq!(vfx_field(engine, e, "ended"), WireValue::Bool(true));
+        assert!(
+            drawn.borrow().last().unwrap().4.is_empty(),
+            "layered: {layered}"
+        );
+    }
 }
 
 #[test]

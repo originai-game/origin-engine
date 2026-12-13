@@ -128,6 +128,8 @@ pub enum VfxDrawKind {
     /// A trail's head this tick and its style's numbers.
     Trail {
         position: Vec3,
+        /// Append head samples while active; afterwards only age existing points.
+        sampling: bool,
         /// Seconds a point lasts.
         lifetime: f32,
         min_distance: f32,
@@ -230,6 +232,12 @@ impl Vfx {
         self.length_ticks(rate) as f64 / f64::from(rate)
     }
 
+    /// A release before the first sustain tick stops without an outro.
+    pub fn early_release(&self, seconds: f64, rate: f32) -> bool {
+        self.sustain
+            .is_some_and(|[s0, _]| seconds * f64::from(rate) + 1e-4 < ticks(s0, rate) as f64)
+    }
+
     /// When an instance stops, in its seconds: `stopped` (when it was
     /// told to stop), or a non-looping effect's end if that is sooner;
     /// None for a looping or sustaining effect playing on. For a `sustain`
@@ -237,12 +245,10 @@ impl Vfx {
     /// plays from `s` so the stop time is `s + (duration - sustain[1])`;
     /// an early stop `s < sustain[0]` stops immediately at `s`.
     pub fn stops_at(&self, stopped: Option<f64>, rate: f32) -> Option<f64> {
-        if let Some([s0, s1]) = self.sustain {
+        if let Some([_, s1]) = self.sustain {
             let s = stopped?;
-            let s0_sec = ticks(s0, rate) as f64 / f64::from(rate);
             let s1_sec = ticks(s1, rate) as f64 / f64::from(rate);
-            let eps = 1e-4 / f64::from(rate);
-            if s + eps < s0_sec {
+            if self.early_release(s, rate) {
                 return Some(s);
             }
             let outro = (self.cycle_seconds(rate) - s1_sec).max(0.0);
@@ -295,117 +301,63 @@ impl Vfx {
             return Vec::new();
         }
         let len = self.length_ticks(rate);
-        let lo = (lo as u64).max((hi as u64).saturating_sub(len));
-        if let Some(sustain) = self.sustain {
-            return self.cues_sustain(seed, values, lo..=(hi as u64), rate, sustain, stopped);
-        }
-        self.cues(seed, values, lo..=(hi as u64), rate)
-    }
-
-    fn cues_sustain(
-        &self,
-        seed: u32,
-        values: &[f32; MAX_PARAMS],
-        run: std::ops::RangeInclusive<u64>,
-        rate: f32,
-        [s0, s1]: [f32; 2],
-        stopped: Option<f64>,
-    ) -> Vec<VfxCue<'_>> {
-        let len = self.length_ticks(rate);
-        let s0_t = ticks(s0, rate).min(len);
-        let s1_t = ticks(s1, rate).min(len).max(s0_t + 1);
-        let period = (s1_t - s0_t).max(1);
+        let sustain = self.sustain.map(|[s0, s1]| {
+            let begin = ticks(s0, rate).min(len);
+            let end = ticks(s1, rate).min(len).max(begin + 1);
+            (begin, end)
+        });
         let release_t = stopped.map(|s| Self::clock_tick(s, rate));
-        let early_stop = release_t.is_some_and(|st| st < s0_t);
-        let due = |at: f32| -> Option<u64> {
-            let k = ticks(at, rate).min(len);
-            run.clone().rev().find(|&t| {
-                if early_stop {
-                    return t < release_t.unwrap() && k == t;
-                }
-                if let Some(st) = release_t
-                    && t >= st
-                {
-                    let outro_k = s1_t + (t - st);
-                    return outro_k <= len && k >= s1_t && k == outro_k;
-                }
-                if t < s0_t {
-                    k < s0_t && k == t
-                } else {
-                    k >= s0_t && k < s1_t && k == s0_t + (t - s0_t) % period
-                }
-            })
-        };
+        let early = stopped.is_some_and(|s| self.early_release(s, rate));
+        // Visit occurrences, not declarations: a fast tick can cross several
+        // wraps. Ties keep event order followed by element declaration order.
         let mut out = Vec::new();
-        for ev in &self.events {
-            if due(ev.time).is_some() {
-                out.push(VfxCue::Event(ev));
-            }
-        }
-        for (i, el) in self.elements.iter().enumerate() {
-            let Some(tick) = due(el.at).filter(|_| self.plays(i, values)) else {
-                continue;
+        for tick in lo as u64..=hi as u64 {
+            let local = match sustain {
+                Some((begin, end)) => {
+                    if let Some(release) = release_t
+                        && tick >= release
+                    {
+                        if early {
+                            break;
+                        }
+                        end.saturating_add(tick - release)
+                    } else if tick < begin {
+                        tick
+                    } else {
+                        begin + (tick - begin) % (end - begin)
+                    }
+                }
+                None if self.looping => tick % len,
+                None => tick,
             };
-            match &el.kind {
-                VfxKind::Shake { trauma } => out.push(VfxCue::Shake {
-                    trauma: (trauma * self.amount(i, values)).min(1.0),
-                }),
-                VfxKind::Sound { pitch, .. } => out.push(VfxCue::Sound {
-                    element: i,
-                    playback_rate: pitch[0] + (pitch[1] - pitch[0]) * random(seed, i),
-                    tick,
-                }),
-                VfxKind::Flipbook { .. } => out.push(VfxCue::Flipbook { element: i, tick }),
-                _ => {}
+            if local > len {
+                break;
             }
-        }
-        out
-    }
-
-    /// What an instance cues on its ticks `run` (counted from its start):
-    /// its events in time order, then its elements' starts in file order,
-    /// each with the tick it landed on. An element whose `when` is off with
-    /// `values` starts nothing; a shake's trauma comes multiplied by its
-    /// `amount` (a sound's volume and a flipbook's size are the caller's,
-    /// [`Vfx::amount`]).
-    fn cues(
-        &self,
-        seed: u32,
-        values: &[f32; MAX_PARAMS],
-        run: std::ops::RangeInclusive<u64>,
-        rate: f32,
-    ) -> Vec<VfxCue<'_>> {
-        let len = self.length_ticks(rate);
-        // The last of the ticks run a time lands on (its tick in the
-        // cycle; a looping effect's end is its next start).
-        let due = |at: f32| -> Option<u64> {
-            let k = ticks(at, rate).min(len);
-            let k = if self.looping { k % len } else { k };
-            run.clone()
-                .rev()
-                .find(|t| k == if self.looping { t % len } else { *t })
-        };
-        let mut out = Vec::new();
-        for ev in &self.events {
-            if due(ev.time).is_some() {
-                out.push(VfxCue::Event(ev));
-            }
-        }
-        for (i, el) in self.elements.iter().enumerate() {
-            let Some(tick) = due(el.at).filter(|_| self.plays(i, values)) else {
-                continue;
+            let due = |at: f32| {
+                let k = ticks(at, rate).min(len);
+                local == if self.looping { k % len } else { k }
             };
-            match &el.kind {
-                VfxKind::Shake { trauma } => out.push(VfxCue::Shake {
-                    trauma: (trauma * self.amount(i, values)).min(1.0),
-                }),
-                VfxKind::Sound { pitch, .. } => out.push(VfxCue::Sound {
-                    element: i,
-                    playback_rate: pitch[0] + (pitch[1] - pitch[0]) * random(seed, i),
-                    tick,
-                }),
-                VfxKind::Flipbook { .. } => out.push(VfxCue::Flipbook { element: i, tick }),
-                _ => {}
+            for ev in &self.events {
+                if due(ev.time) {
+                    out.push(VfxCue::Event(ev));
+                }
+            }
+            for (i, el) in self.elements.iter().enumerate() {
+                if !due(el.at) || !self.plays(i, values) {
+                    continue;
+                }
+                match &el.kind {
+                    VfxKind::Shake { trauma } => out.push(VfxCue::Shake {
+                        trauma: (trauma * self.amount(i, values)).min(1.0),
+                    }),
+                    VfxKind::Sound { pitch, .. } => out.push(VfxCue::Sound {
+                        element: i,
+                        playback_rate: pitch[0] + (pitch[1] - pitch[0]) * random(seed, i),
+                        tick,
+                    }),
+                    VfxKind::Flipbook { .. } => out.push(VfxCue::Flipbook { element: i, tick }),
+                    _ => {}
+                }
             }
         }
         out
@@ -579,6 +531,7 @@ impl Vfx {
                                 id: element_id_pass(at.id, i, pass),
                                 kind: VfxDrawKind::Trail {
                                     position: trail_local.transform_point3(p),
+                                    sampling: pass_te <= tc,
                                     lifetime: *lifetime,
                                     min_distance: 0.02 * scale,
                                     width: [width[0] * scale * amount, width[1] * scale * amount],
@@ -689,6 +642,7 @@ impl Vfx {
                     let p = Vec3::new(orbit[0] * ca, rise * tc, orbit[0] * sa);
                     VfxDrawKind::Trail {
                         position: trail_local.transform_point3(p),
+                        sampling: te <= tc,
                         lifetime: *lifetime,
                         min_distance: 0.02 * scale,
                         width: [width[0] * scale * amount, width[1] * scale * amount],
@@ -797,7 +751,7 @@ impl Vfx {
         let s1_sec = s1_t as f64 / f64::from(rate);
         let p_sec = p_t as f64 / f64::from(rate);
         let eps = 1e-4 / f64::from(rate);
-        let early_stop = stopped.is_some_and(|s| s + eps < s0_sec);
+        let early_stop = stopped.is_some_and(|s| self.early_release(s, rate));
         let final_stop = self.stops_at(stopped, rate);
         let final_stop_tick = final_stop.map(|s| start + Self::clock_tick(s, rate));
         let release_tick = stopped.map(|s| start + Self::clock_tick(s, rate));
@@ -1031,6 +985,7 @@ impl Vfx {
                             id: element_id_pass(at.id, i, pass),
                             kind: VfxDrawKind::Trail {
                                 position: trail_local.transform_point3(p),
+                                sampling: pass_te <= tc,
                                 lifetime: *lifetime,
                                 min_distance: 0.02 * scale,
                                 width: [width[0] * scale * amount, width[1] * scale * amount],
@@ -1188,6 +1143,7 @@ impl Vfx {
                 let p = Vec3::new(orbit[0] * ca, rise * tc, orbit[0] * sa);
                 VfxDrawKind::Trail {
                     position: trail_local.transform_point3(p),
+                    sampling: te <= tc,
                     lifetime: *lifetime,
                     min_distance: 0.02 * scale,
                     width: [width[0] * scale * amount, width[1] * scale * amount],
@@ -1306,6 +1262,55 @@ mod tests {
             stretch: None,
             color_source: None,
             kind,
+        }
+    }
+
+    #[test]
+    fn fast_forward_preserves_every_cue_in_playback_order() {
+        let params = [0.0; MAX_PARAMS];
+        for sustain in [None, Some([0.0, 0.05])] {
+            let fx = Vfx {
+                duration: if sustain.is_some() { 0.1 } else { 0.05 },
+                looping: sustain.is_none(),
+                sustain,
+                events: vec![
+                    VfxEventKey {
+                        time: 0.0,
+                        name: "A".into(),
+                    },
+                    VfxEventKey {
+                        time: 2.0 / 60.0,
+                        name: "B".into(),
+                    },
+                ],
+                params: Vec::new(),
+                elements: vec![base_element(VfxKind::Sound {
+                    id: "sfx/pulse".into(),
+                    volume: 1.0,
+                    pitch: [0.9, 1.1],
+                })],
+            };
+            let fast = fx.cues_timed(7, &params, 0.0, 7.0 / 60.0, 60.0);
+            let stepped: Vec<_> = (0..7)
+                .flat_map(|k| {
+                    fx.cues_timed(
+                        7,
+                        &params,
+                        f64::from(k) / 60.0,
+                        f64::from(k + 1) / 60.0,
+                        60.0,
+                    )
+                })
+                .collect();
+            assert_eq!(fast, stepped);
+            let names: Vec<_> = fast
+                .iter()
+                .filter_map(|cue| match cue {
+                    VfxCue::Event(ev) => Some(ev.name.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(names, ["A", "B", "A", "B", "A"]);
         }
     }
 
@@ -1433,8 +1438,18 @@ mod tests {
         };
         let at_end = vfx.draws_at(&inst(), 0.5, 100, 60.0, None);
         let after_end = vfx.draws_at(&inst(), 0.8, 100, 60.0, None);
-        let (VfxDrawKind::Trail { position: p0, .. }, VfxDrawKind::Trail { position: p1, .. }) =
-            (at_end[0].kind, after_end[0].kind)
+        let (
+            VfxDrawKind::Trail {
+                position: p0,
+                sampling: true,
+                ..
+            },
+            VfxDrawKind::Trail {
+                position: p1,
+                sampling: false,
+                ..
+            },
+        ) = (at_end[0].kind, after_end[0].kind)
         else {
             panic!("expected trail draws");
         };

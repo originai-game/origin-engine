@@ -90,6 +90,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState) -> Vec<(u64, u32)> {
                 points: points
                     .iter()
                     .map(|&position| RibbonPoint {
+                        axis: glam::Vec3::ZERO,
                         position,
                         width: width * 1.6,
                         color: [c.r, c.g, c.b, 1.0],

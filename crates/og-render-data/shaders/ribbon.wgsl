@@ -134,7 +134,13 @@ fn vs_strip(@builtin(vertex_index) vi: u32) -> RibbonOut {
   if (frame.view_pos.w < 0.5) {
     to_eye = strip_dir(frame.view_pos.xyz - p.position, -forward);
   }
-  let side = strip_dir(cross(tangent, to_eye), vec3<f32>(0.0, 1.0, 0.0)) * (p.width * 0.5);
+  var axis = strip_dir(cross(tangent, to_eye), vec3<f32>(0.0, 1.0, 0.0));
+  var seed = p.seed;
+  if ((p.flags & 8u) != 0u) {
+    axis = normalize(unpack4x8snorm(p.seed).xyz);
+    seed = 0u;
+  }
+  let side = axis * (p.width * 0.5);
   let start = strip_point(seg);
   o.oit_key = oit_key4(vec4<f32>(start.position, start.u), vec3<f32>(f32(k / 3u), start.width, 0.0));
   let world = p.position + select(-side, side, plus);
@@ -144,7 +150,7 @@ fn vs_strip(@builtin(vertex_index) vi: u32) -> RibbonOut {
   o.textured = select(0.0, 1.0, (p.flags & 4u) != 0u);
   o.cap = f32(p.flags >> 16u) / 131070.0;
   o.world = world;
-  strip_effect(&o, p.life, p.seed, o.uv.y);
+  strip_effect(&o, p.life, seed, o.uv.y);
   return o;
 }
 

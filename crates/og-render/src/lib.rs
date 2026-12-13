@@ -380,7 +380,9 @@ pub use particles::{
 pub use points::Points;
 pub use post_custom::{MAX_CUSTOM_POSTS, PostHandle, PostShader, example_crt, post_module_source};
 pub use quality::{QualityPreset, RenderQuality, ShadowFilter, TerrainQuality};
-pub use ribbons::{Beam, Ribbon, RibbonPoint, RibbonUv, Trail, TrailStyle, TrailStyleHandle};
+pub use ribbons::{
+    Beam, MAX_TRAIL_POINTS, Ribbon, RibbonPoint, RibbonUv, Trail, TrailStyle, TrailStyleHandle,
+};
 pub use scatter::{ScatterClearing, ScatterContext, ScatterDraw, ScatterInstances};
 pub use sprites::face_axes;
 pub use systems::cover::budget::{SMALL_COPY, VegetationBudget};

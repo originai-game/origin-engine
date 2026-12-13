@@ -140,12 +140,14 @@ pub struct Trail {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RibbonPoint {
     pub position: Vec3,
+    /// Unit direction across an oriented strip, or zero to face the view.
+    pub axis: Vec3,
     pub width: f32,
     /// Linear RGBA.
     pub color: [f32; 4],
 }
 
-/// An explicit camera-facing strip through `points`.
+/// An explicit strip through `points`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ribbon {
     pub points: Vec<RibbonPoint>,
@@ -260,7 +262,7 @@ pub(crate) struct RibbonRun {
 
 /// The points a trail remembers at most: a lifetime past this many ticks
 /// drops its oldest points early.
-pub(crate) const MAX_TRAIL_POINTS: u32 = 1024;
+pub const MAX_TRAIL_POINTS: u32 = 1024;
 
 /// What a strip draws as (og_render_data's `FxLook`, as a strip takes it:
 /// a lit medium, its colour solid (an emissive look that hides what lies
@@ -397,6 +399,15 @@ pub(crate) fn strip_points(s: &Strip, out: &mut Vec<StripPoint>) {
         if i + 1 < n {
             flags |= POINT_NEXT;
         }
+        // Explicit ribbons have a zero material seed. Reuse its word for
+        // the signed unit axis without growing the point texture for all trails.
+        let seed = if p.axis == Vec3::ZERO {
+            s.seed
+        } else {
+            flags |= 8;
+            let [x, y, z] = (p.axis * 127.0).round().to_array().map(|v| v as i8 as u8);
+            u32::from_le_bytes([x, y, z, 0])
+        };
         out.push(StripPoint {
             position: p.position.to_array(),
             width: p.width,
@@ -404,7 +415,7 @@ pub(crate) fn strip_points(s: &Strip, out: &mut Vec<StripPoint>) {
             u,
             flags,
             life: l / total,
-            seed: s.seed,
+            seed,
         });
     }
 }
@@ -614,6 +625,7 @@ impl Trails {
                 .map(|(&p, &s)| {
                     let f = s / total;
                     RibbonPoint {
+                        axis: Vec3::ZERO,
                         position: p,
                         width: style.width.eval(f),
                         color: style.color.eval(f),
@@ -752,6 +764,7 @@ pub(crate) fn fixed_strips(
                         * env;
                 }
                 RibbonPoint {
+                    axis: Vec3::ZERO,
                     position: p,
                     width: b.width,
                     color: b.color,
@@ -813,7 +826,12 @@ fn emit_strip(
         } else {
             (eye - p).normalize_or(-forward)
         };
-        let side = tangent.cross(to_eye).normalize_or(Vec3::Y) * (s.points[i].width * 0.5);
+        let axis = if s.points[i].axis == Vec3::ZERO {
+            tangent.cross(to_eye).normalize_or(Vec3::Y)
+        } else {
+            s.points[i].axis
+        };
+        let side = axis * (s.points[i].width * 0.5);
         let u = match s.uv {
             RibbonUv::Stretch => lengths[i] / total,
             RibbonUv::Tile { length } => lengths[i] / length.max(1e-6),

@@ -194,6 +194,7 @@ pub fn add_lightning(
                     let drawn = width.max(span * position.distance(eye)) * scale;
                     let g = gain * lift / drawn;
                     crate::RibbonPoint {
+                        axis: Vec3::ZERO,
                         position,
                         width: drawn,
                         color: [c.x * g, c.y * g, c.z * g, 1.0],

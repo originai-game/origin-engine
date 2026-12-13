@@ -910,6 +910,7 @@ pub fn og_render_ribbon(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
             .points
             .iter()
             .map(|p| og_render::RibbonPoint {
+                axis: glam::Vec3::ZERO,
                 position: p.position,
                 width: p.width,
                 color: [p.color.r, p.color.g, p.color.b, p.opacity],

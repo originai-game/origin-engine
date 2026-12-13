@@ -1028,10 +1028,10 @@ pub struct RenderSettings {
     #[og::min(0)]
     #[og::max(1)]
     pub particleEmission: f32,
-    /// At most this many composed effects (og.Vfx) drawn at once: past it the oldest one-shot effects are left out, then the oldest looping ones, and the probe's dump_render counts them (vfx.dropped). 64; the low preset 32, high 128. Drawing only: their events, shakes and sounds still come.
+    /// At most this many composed effects (og.Vfx) drawn at once: drop lower priority first, then the oldest one-shots before loops. The probe's dump_render counts them (vfx.dropped). 64; the low preset 32, high 128. Drawing only: their events, shakes and sounds still come.
     #[og::default(64)]
     pub maxVfx: u32,
-    /// At most this many particle slots (the emitters' maxParticles, summed) among the og.Vfx drawn: past it the oldest one-shot effects are left out, then the oldest looping ones, as with maxVfx. 65536; the low preset 32768, high 131072.
+    /// Particle slot budget (the emitters' maxParticles, summed) among the og.Vfx drawn: same priority as maxVfx. A single remaining oversized effect scales its emission, not its allocation. 65536; the low preset 32768, high 131072.
     #[og::default(65536)]
     pub maxVfxParticles: u32,
     /// PostEffects.ssr draws; false leaves smooth surfaces the reflection probes' and the environment's reflection. PostEffects keeps its settings either way.

@@ -22,6 +22,20 @@ use og_render::{
     Trail, TrailStyle,
 };
 
+mod sweep;
+pub(crate) use sweep::Sweeps;
+
+#[cfg(not(feature = "publish"))]
+#[derive(serde::Serialize)]
+pub(crate) struct Limited {
+    entity: u64,
+    asset: String,
+    priority: i32,
+    slots: u64,
+    share: f32,
+    limit: &'static str,
+}
+
 /// A playing og.Vfx expanded for the frame: its asset, start, clock, look,
 /// layers and draws, and the particle slots its emitters hold.
 ///
@@ -46,6 +60,10 @@ struct Playing<'a> {
     scale: f32,
     /// Effect-local elapsed seconds on its TimeGroup clock.
     elapsed: f32,
+    priority: i32,
+    axis: Vec3,
+    drawn_axis: Vec3,
+    beam_target: u64,
     layers: u32,
     /// og.Vfx.layer when og.Vfx.layered: its nodes in the 2D sprite order.
     layer: Option<i32>,
@@ -69,17 +87,25 @@ impl Playing<'_> {
 
 /// Which of the playing effects draw, and what share of their particles:
 /// all of them within RenderSettings.maxVfx and maxVfxParticles; past
-/// either, the oldest one-shot effects are left out first, then the oldest
+/// either, lower priority goes first, then the oldest one-shots, then the oldest
 /// looping ones (the same start: the later in the scene's order first
 /// kept), down to the last, which is thinned to the particle budget rather
 /// than left out. 0 is left out.
-fn kept(playing: &[Playing], q: &og_render::RenderQuality) -> Vec<f32> {
+fn kept(
+    playing: &[Playing],
+    q: &og_render::RenderQuality,
+    mut report: impl FnMut(&Playing, f32, &'static str),
+) -> Vec<f32> {
     let mut kept = vec![1.0; playing.len()];
     let (mut count, mut slots) = (playing.len(), playing.iter().map(|p| p.slots).sum::<u64>());
     let budget = u64::from(q.max_vfx_particles);
+    if count <= q.max_vfx as usize && slots <= budget {
+        return kept;
+    }
     let mut order: Vec<usize> = (0..playing.len()).collect();
     order.sort_by_key(|&k| {
         (
+            playing[k].priority,
             playing[k].l.vfx.looping || playing[k].l.vfx.sustain.is_some(),
             playing[k].start,
             k,
@@ -90,6 +116,12 @@ fn kept(playing: &[Playing], q: &og_render::RenderQuality) -> Vec<f32> {
         if fits || (count == 1 && q.max_vfx > 0) {
             break;
         }
+        let reason = match (count > q.max_vfx as usize, slots > budget) {
+            (true, true) => "maxVfx+maxVfxParticles",
+            (true, false) => "maxVfx",
+            _ => "maxVfxParticles",
+        };
+        report(&playing[k], 0.0, reason);
         kept[k] = 0.0;
         count -= 1;
         slots -= playing[k].slots;
@@ -97,7 +129,8 @@ fn kept(playing: &[Playing], q: &og_render::RenderQuality) -> Vec<f32> {
     if count > 0 && slots > budget {
         // One effect alone over the budget: thinned to it.
         let share = budget as f32 / slots as f32;
-        for k in kept.iter_mut().filter(|k| **k > 0.0) {
+        for (p, k) in playing.iter().zip(&mut kept).filter(|(_, k)| **k > 0.0) {
+            report(p, share, "maxVfxParticles");
             *k = share;
         }
     }
@@ -127,7 +160,8 @@ fn collect_playing<'a>(
         return Vec::new();
     }
     let groups = world.time_groups();
-    let global = world.time_scale().scale.max(0.0);
+    let time = world.time_scale();
+    let pause_s = Slot::of(layout, "pauseOnHitStop");
     let asset_s = Slot::of(layout, "asset");
     let seed_s = Slot::of(layout, "seed");
     let start_s = Slot::of(layout, "startTick");
@@ -136,6 +170,9 @@ fn collect_playing<'a>(
     let emission_s = Slot::of(layout, "emission");
     let hue_s = Slot::of(layout, "hue");
     let params_s = Slot::of(layout, "params");
+    let priority_s = Slot::of(layout, "priority");
+    let axis_s = Slot::of(layout, "trailAxis");
+    let target_s = Slot::of(layout, "beamTarget");
     let layers_s = Slot::of(layout, "layers");
     let layered_s = Slot::of(layout, "layered");
     let layer_s = Slot::of(layout, "layer");
@@ -161,7 +198,7 @@ fn collect_playing<'a>(
         if current && v.flag(&ended_s).unwrap_or(false) {
             continue;
         }
-        let time_scale = global
+        let time_scale = crate::bind::vfx::clock_scale(&time, v.flag(&pause_s))
             * groups
                 .as_ref()
                 .map_or(1.0, |g| world.group_scale(g, og_ecs::Entity::from_bits(e)))
@@ -197,6 +234,21 @@ fn collect_playing<'a>(
         let scale_m = Mat4::from_scale(Vec3::splat(scale));
         // The entity's one alpha for every part (none: drawn at the tick).
         let alpha = if interpolated { h.blend_alpha(e) } else { None };
+        let local = crate::present::fx::col_vec3(&v, &axis_s, Vec3::ZERO);
+        let (axis, drawn_axis) = if layer.is_none() && local != Vec3::ZERO {
+            let axis = h
+                .tick_world_of(e)
+                .transform_vector3(local)
+                .normalize_or_zero();
+            let drawn = if alpha.is_some() {
+                h.world_of(e).transform_vector3(local).normalize_or(axis)
+            } else {
+                axis
+            };
+            (axis, drawn)
+        } else {
+            (Vec3::ZERO, Vec3::ZERO)
+        };
         let mut drawn = Vec::new();
         let draws = if alpha.is_some() && l.has_sim_elements {
             let tick_inst = VfxInstance {
@@ -285,6 +337,10 @@ fn collect_playing<'a>(
             lag,
             scale: time_scale,
             elapsed: elapsed_now as f32,
+            priority: v.int(&priority_s).unwrap_or(0) as i32,
+            beam_target: v.uint(&target_s).unwrap_or(0),
+            axis,
+            drawn_axis,
             layers,
             layer,
             tint,
@@ -334,15 +390,16 @@ pub(crate) fn extract_particles(
         return;
     };
     let loaded = lock(&registry).clone();
-    if loaded.iter().all(|l| !l.has_emitters) {
+    if loaded.iter().all(|l| !l.has_sim_elements) {
         return;
     }
     let rate = rate.max(1.0);
     let playing = collect_playing(world, rs, h, &loaded, tick, rate, false);
+    rs.sweeps.record(&playing, rate);
     if playing.is_empty() {
         return;
     }
-    let kept = kept(&playing, &rs.scene.frame.quality);
+    let kept = kept(&playing, &rs.scene.frame.quality, |_, _, _| {});
     let mut air: Option<og_env::air::Air> = None;
     for (p, share) in playing.into_iter().zip(kept).filter(|(_, k)| *k > 0.0) {
         if !p.l.has_emitters {
@@ -405,6 +462,10 @@ pub(crate) fn extract(
     let loaded = lock(&registry).clone();
     let rate = rs.scene.frame.tick_rate.max(1.0);
     let playing = collect_playing(world, rs, h, &loaded, tick, rate, true);
+    #[cfg(not(feature = "publish"))]
+    if frame {
+        rs.vfx_limits.clear();
+    }
     if playing.is_empty() {
         if frame {
             rs.vfx_drawn = 0;
@@ -413,7 +474,22 @@ pub(crate) fn extract(
         }
         return;
     }
-    let kept = kept(&playing, &rs.scene.frame.quality);
+    #[cfg(feature = "publish")]
+    let report = |_: &Playing, _, _| {};
+    #[cfg(not(feature = "publish"))]
+    let report = |p: &Playing, share, limit| {
+        if frame {
+            rs.vfx_limits.push(Limited {
+                entity: p.entity,
+                asset: p.l.id.clone(),
+                priority: p.priority,
+                slots: p.slots,
+                share,
+                limit,
+            });
+        }
+    };
+    let kept = kept(&playing, &rs.scene.frame.quality, report);
     if frame {
         rs.vfx_drawn = kept.iter().filter(|k| **k > 0.0).count() as u32;
         rs.vfx_dropped = playing.len() as u32 - rs.vfx_drawn;
@@ -426,6 +502,8 @@ pub(crate) fn extract(
             entity,
             l,
             clock,
+            drawn_axis,
+            beam_target,
             elapsed,
             layers,
             layer,
@@ -439,6 +517,7 @@ pub(crate) fn extract(
         let made = |s: &og_render::RenderScene| {
             let fx = &s.effects;
             fx.particles.len()
+                + fx.ribbons.len()
                 + fx.effect_meshes.len()
                 + fx.trails.len()
                 + fx.beams.len()
@@ -533,6 +612,7 @@ pub(crate) fn extract(
                 }
                 (
                     VfxDrawKind::Trail {
+                        sampling,
                         position,
                         lifetime,
                         min_distance,
@@ -556,6 +636,14 @@ pub(crate) fn extract(
                         effect: *effect,
                         ..Default::default()
                     };
+                    if layer.is_none() && drawn_axis != Vec3::ZERO {
+                        let head =
+                            sampling.then_some((position + moved.w_axis.truncate(), drawn_axis));
+                        if let Some(ribbon) = rs.sweeps.ribbon(id, clock, rate, head, &style) {
+                            rs.scene.effects.ribbons.push(ribbon);
+                        }
+                        continue;
+                    }
                     let handle = rs.fx.trail_style(&mut rs.scene, id, style);
                     if let Some(layer) = layer {
                         rs.scene.effects.trail_layers.push((id, layer));
@@ -581,6 +669,9 @@ pub(crate) fn extract(
                     },
                     Link::Effect(effect),
                 ) => {
+                    let Some(end) = crate::present::fx::beam_end(world, h, beam_target, end) else {
+                        continue;
+                    };
                     rs.scene.effects.beams.push(Beam {
                         start,
                         end,

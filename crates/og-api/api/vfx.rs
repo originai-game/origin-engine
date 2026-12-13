@@ -1,5 +1,5 @@
 //! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, flipbooks, shakes and sounds.
-//! An og.Vfx plays one from its startTick at its entity's MatrixWorld, on one clock for everything in it: its seconds run at the global time scale (og.time.setScale; 0 pauses it) times its og.TimeGroup's scale, and hit stop does not hold it. Its visuals come from (asset, seed, startTick, its seconds) alone, never other world state, so a replay, restore or seek draws the same. In the tick the og.vfx system sends an og.VfxEvent for each `event` line, plays each `shake` and `sound`, shows each `flipbook` (an og.VfxPart child it moves and plays), and once it has stopped (stopTick, or a non-looping effect's end) and what it left has lived out, sends og.VfxEnded.
+//! An og.Vfx plays from startTick at its entity's MatrixWorld. Its clock follows global and group scale. Set pauseOnHitStop for pose-bound effects; leave it off for sparks that continue flying. The og.vfx system sends og.VfxEvent for each event, plays shakes and sounds, moves flipbook children and sends og.VfxEnded after the last part expires.
 #![og::module(vfx, core(VfxEvent, VfxEnded, spawn, VfxSpawnDesc))]
 
 /// A loaded composed effect (og.load.vfx): its elements and the emitters, effect materials, meshes, textures and sounds they name.
@@ -10,7 +10,7 @@ pub struct VfxAsset;
 #[og::column(array = Uint32Array, stride = 2, value = VfxAsset)]
 pub struct VfxAsset;
 
-/// Plays a composed effect at the entity's MatrixWorld from startTick (og.vfx.spawn makes one in a call). Its seconds run at the global time scale times its og.TimeGroup's (hit stop aside): 0 pauses it, cues and particles alike.
+/// Plays a composed effect at the entity's MatrixWorld from startTick. Global and group scale multiply; zero pauses cues and particles alike. Hit stop holds it only with pauseOnHitStop.
 #[og::component]
 pub struct Vfx {
     /// The effect (og.load.vfx); 0 plays nothing.
@@ -46,6 +46,14 @@ pub struct Vfx {
     /// Three.js layers, as Mesh.layers: its emitters and effect meshes are drawn by cameras whose masks share a bit with it.
     #[og::default(1)]
     pub layers: u32,
+    /// Higher draws first under maxVfx and maxVfxParticles pressure. Equal priorities keep looping effects first, then newer ones. Drawing never gates cues.
+    pub priority: i32,
+    /// Freeze this effect's clock during hit stop, including any pending cues and trail history. Defaults to false.
+    pub pauseOnHitStop: bool,
+    /// Local direction from the trail head across its width. Zero faces the camera; a nonzero axis sweeps the trail's width from its moving socket in 3D.
+    pub trailAxis: Vector3,
+    /// End all beam elements at this entity's drawn world position. Zero uses each authored `to`. A missing target hides only the beams.
+    pub beamTarget: Entity,
     /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. Spawning one with a beam, light, decal or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw.
     pub layered: bool,
     /// With layered: the sprite layer it is drawn in, before that layer's sprites.
@@ -157,6 +165,14 @@ pub struct VfxSpawnDesc {
     /// Three.js layer mask (og.Vfx.layers).
     #[og::default(1)]
     pub layers: u32,
+    /// Drawing priority under budget pressure (og.Vfx.priority). Higher survives longer.
+    pub priority: i32,
+    /// Freeze with the animated pose during hit stop (og.Vfx.pauseOnHitStop).
+    pub pauseOnHitStop: bool,
+    /// Local direction across a 3D trail, from its anchor to its other edge (og.Vfx.trailAxis). Omit for camera-facing trails.
+    pub trailAxis: Vector3,
+    /// Follow a moving entity with the beams' far ends (og.Vfx.beamTarget).
+    pub beamTarget: Option<Entity>,
     /// Draw it in the 2D sprite order at `layer` instead of with the 3D scene (og.Vfx.layered).
     pub layered: bool,
     /// With layered: the sprite layer it is drawn in, before that layer's sprites (og.Vfx.layer).

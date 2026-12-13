@@ -29,6 +29,7 @@ const KEPT: usize = 64;
 /// The presentation state a world snapshot was taken with.
 struct Checkpoint {
     particles: IdMap<u64, Arc<og_render::ParticleHistory>>,
+    sweeps: crate::present::vfx::Sweeps,
     /// og.motion's drawn agents and the model's queued work.
     motion: crate::bind::motion::present::MotionCheckpoint,
     /// The renderer's ([`crate::RenderBackend::save_state`]): its frame
@@ -116,6 +117,7 @@ pub(crate) fn save(rs: &mut RenderState) -> u64 {
         c.next,
         Checkpoint {
             particles: rs.particle_history.clone(),
+            sweeps: rs.sweeps.clone(),
             motion: rs.motion.checkpoint(),
             renderer,
             ui,
@@ -157,6 +159,7 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
         Some(at) => {
             let (k, c) = rs.checkpoints.kept.remove(at).expect("found");
             rs.particle_history = c.particles.clone();
+            rs.sweeps = c.sweeps.clone();
             rs.motion.restore(&c.motion);
             if let Some(b) = rs.backend.as_mut() {
                 b.restore_state(c.renderer);
@@ -179,6 +182,7 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
         }
         None => {
             rs.particle_history = Default::default();
+            rs.sweeps = Default::default();
             rs.motion.forget();
             if let Some(b) = rs.backend.as_mut() {
                 b.restore_state(0);
@@ -205,6 +209,7 @@ pub(crate) fn hash(rs: &RenderState) -> u64 {
             h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
         }
     };
+    rs.sweeps.fingerprint(&mut put);
     for (id, history) in rs.particle_history.iter() {
         put(&id.to_le_bytes());
         for t in history.ticks() {

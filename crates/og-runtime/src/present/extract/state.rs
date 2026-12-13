@@ -254,6 +254,8 @@ pub(crate) struct RenderState {
     /// The og.Vfx drawn with fewer particles, alone over
     /// RenderSettings.maxVfxParticles.
     pub vfx_thinned: u32,
+    #[cfg(not(feature = "publish"))]
+    pub vfx_limits: Vec<crate::present::vfx::Limited>,
     /// The inspector (development builds): its panel is drawn over the
     /// frame, above the game's UI.
     #[cfg(not(feature = "publish"))]
@@ -315,6 +317,7 @@ pub(crate) struct RenderState {
     pub motion: crate::bind::motion::present::Presenter,
     /// Each particle system's ticks, by its id (`crate::present::presentation`).
     pub particle_history: IdMap<u64, std::sync::Arc<og_render::ParticleHistory>>,
+    pub sweeps: crate::present::vfx::Sweeps,
     /// The presentation checkpoints kept for probe snapshots (`crate::present::presentation`).
     pub checkpoints: crate::present::presentation::Checkpoints,
 }
@@ -374,6 +377,8 @@ impl RenderState {
             vfx_dropped: 0,
             vfx_thinned: 0,
             #[cfg(not(feature = "publish"))]
+            vfx_limits: Vec::new(),
+            #[cfg(not(feature = "publish"))]
             inspector: None,
             feel: Default::default(),
             camera_presentation: crate::present::camera_presentation::CameraPresentation::shared(),
@@ -401,6 +406,7 @@ impl RenderState {
             decoded: Default::default(),
             motion: Default::default(),
             particle_history: IdMap::new(),
+            sweeps: Default::default(),
             checkpoints: Default::default(),
         }
     }

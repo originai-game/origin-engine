@@ -540,6 +540,7 @@ fn ward(scene: &mut RenderScene, fire: Vec3) {
             let a = f * std::f32::consts::TAU * 2.5;
             let r = 0.55 + 0.15 * f;
             RibbonPoint {
+                axis: Vec3::ZERO,
                 position: fire.with_y(0.15 + f * 2.9) + Vec3::new(a.cos() * r, 0.0, a.sin() * r),
                 width: 0.04 + 0.16 * f,
                 color: [
