@@ -19,6 +19,7 @@ pub struct Project {
     pub out: String,
     /// The ordinary JSON project's exact engine pin; absent for a bare entry.
     pub engine: Option<String>,
+    pub locales: Vec<String>,
     /// project.ts's named median-time limits in milliseconds.
     pub budgets: Vec<(String, f64)>,
 }
@@ -89,6 +90,7 @@ impl Project {
                     server: None,
                     out: "dist".into(),
                     engine: None,
+                    locales: Vec::new(),
                     budgets: Vec::new(),
                 });
             }
@@ -117,6 +119,11 @@ impl Project {
             manifest: true,
             out,
             engine: Some(checked.metadata.engine),
+            locales: checked
+                .input
+                .create
+                .and_then(|c| c.lang)
+                .unwrap_or_else(|| vec!["en".into()]),
             budgets: checked.input.perf.into_iter().collect(),
         })
     }

@@ -164,7 +164,7 @@ pub fn code_graph(root: &Path) -> Result<CodeGraph, String> {
     }
     let package = crate::project::engine_package(Some(&p.root))
         .ok_or_else(|| format!("og cook: {}", crate::project::NO_ENGINE))?;
-    CodeGraph::scan(&p.entry, &p.root, &package)
+    CodeGraph::scan(&p.entry, &p.root, &package, &p.locales)
 }
 
 /// [`cook_for`] with the code's graph given (`code_graph`, or the one the

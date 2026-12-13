@@ -70,7 +70,12 @@ impl CodeGraph {
     /// Scans the module import graph starting at `entry` in pure Rust using
     /// `oxc_parser`, resolving relative TS/TSX/JS imports and `@origingame/engine`
     /// package exports without spawning Bun or loading the native addon.
-    pub fn scan(entry: &Path, project: &Path, engine: &Path) -> Result<CodeGraph, String> {
+    pub fn scan(
+        entry: &Path,
+        project: &Path,
+        engine: &Path,
+        locales: &[String],
+    ) -> Result<CodeGraph, String> {
         let entry = entry
             .canonicalize()
             .map_err(|e| format!("{}: {e}", entry.display()))?;
@@ -85,6 +90,11 @@ impl CodeGraph {
             file.starts_with(&engine_dir) && !(in_project && file.starts_with(&project_canon))
         };
         let exports = EngineExports::load(&engine_dir);
+        let ui = engine_dir.join("src/ui");
+        let languages: BTreeSet<_> = locales
+            .iter()
+            .map(|l| og_i18n::locale::language(l))
+            .collect();
         let mut visited: BTreeSet<PathBuf> = BTreeSet::new();
         let mut queue: std::collections::VecDeque<PathBuf> = std::collections::VecDeque::new();
         visited.insert(entry.clone());
@@ -102,6 +112,31 @@ impl CodeGraph {
             // does not drag in internal `src/runtime/engine.ts` -> `src/ui/` hooks.
             // Direct imports of `@origingame/engine/ui` remain recorded in `visited`.
             if is_engine_code(&file) && !matches!(ext, Some("tsx" | "jsx")) {
+                // build.ts imports translations only for reached English UI tables.
+                if file.starts_with(&ui)
+                    && let Some(prefix) = file
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .and_then(|n| n.strip_suffix("en.strings.ts"))
+                    && prefix.ends_with('.')
+                {
+                    let dir = file.parent().unwrap();
+                    let entries =
+                        std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+                    for entry in entries {
+                        let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
+                        let name = entry.file_name();
+                        if let Some(tag) = name
+                            .to_str()
+                            .and_then(|n| n.strip_prefix(prefix))
+                            .and_then(|n| n.strip_suffix(".strings.ts"))
+                            && let Ok(locale) = tag.parse::<icu_locale::Locale>()
+                            && languages.contains(locale.id.language.as_str())
+                        {
+                            visited.insert(entry.path());
+                        }
+                    }
+                }
                 continue;
             }
             let text = match std::fs::read_to_string(&file) {
@@ -483,7 +518,7 @@ mod tests {
             ),
         )
         .unwrap();
-        let g_plain = CodeGraph::scan(&plain_ts, &tmp, &engine).unwrap();
+        let g_plain = CodeGraph::scan(&plain_ts, &tmp, &engine, &[]).unwrap();
         assert!(
             !g_plain.tsx,
             "plain .ts importing @origingame/engine and src/runtime.ts must not mark tsx"
@@ -495,7 +530,7 @@ mod tests {
             "import { og } from '@origingame/engine';\nimport { mount } from '@origingame/engine/ui';\nexport default [og, mount];\n",
         )
         .unwrap();
-        let g_ui = CodeGraph::scan(&ui_ts, &tmp, &engine).unwrap();
+        let g_ui = CodeGraph::scan(&ui_ts, &tmp, &engine, &[]).unwrap();
         assert!(g_ui.tsx, "importing @origingame/engine/ui must mark tsx");
 
         let game_tsx = tmp.join("hud.tsx");
@@ -504,8 +539,31 @@ mod tests {
             "import { og } from '@origingame/engine';\nexport default og;\n",
         )
         .unwrap();
-        let g_tsx = CodeGraph::scan(&game_tsx, &tmp, &engine).unwrap();
+        let g_tsx = CodeGraph::scan(&game_tsx, &tmp, &engine, &[]).unwrap();
         assert!(g_tsx.tsx, "a game .tsx file must mark tsx");
+
+        let ui = tmp.join("engine/src/ui");
+        std::fs::create_dir_all(&ui).unwrap();
+        for name in [
+            "menu.en",
+            "menu.zh-CN",
+            "menu.ar",
+            "other.zh-CN",
+            "other.fr",
+        ] {
+            std::fs::write(ui.join(format!("{name}.strings.ts")), "").unwrap();
+        }
+        std::fs::write(&game_tsx, "import './engine/src/ui/menu.en.strings.ts'; import './engine/src/ui/other.fr.strings.ts';").unwrap();
+        let graph =
+            CodeGraph::scan(&game_tsx, &tmp, &tmp.join("engine"), &["zh-Hans".into()]).unwrap();
+        assert_eq!(
+            graph.tables.keys().map(String::as_str).collect::<Vec<_>>(),
+            [
+                "@ui/menu.en.strings.ts",
+                "@ui/menu.zh-CN.strings.ts",
+                "@ui/other.fr.strings.ts"
+            ]
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
