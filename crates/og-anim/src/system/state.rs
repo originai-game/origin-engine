@@ -37,6 +37,8 @@ const SECTION_WEIGHTS: u32 = 5;
 const SECTION_HELD: u32 = 6;
 /// Active C1 cubic-Hermite inertialization offsets per entity.
 const SECTION_INERTIALIZE: u32 = 7;
+/// Last pre-IK foot samples used to distinguish support from a low swing.
+const SECTION_CONTACTS: u32 = 8;
 
 fn guard_code(g: Interrupt) -> u8 {
     match g {
@@ -107,7 +109,7 @@ fn encode(
             w.u64(l.skeleton);
             let (mode, at, t) = match l.lock {
                 Lock::Free => (0, Vec3::ZERO, 0.0),
-                Lock::Held(at) => (1, at, 0.0),
+                Lock::Held(at, point) => (if point == 0 { 1 } else { 3 }, at, 0.0),
                 Lock::Releasing(from, t) => (2, from, t),
             };
             w.u8(mode);
@@ -220,6 +222,18 @@ fn encode(
             }
         }
     }
+    let samples = locks.iter().filter_map(|(&e, l)| l.sample.map(|s| (e, s)));
+    let count = samples.clone().count();
+    if count > 0 {
+        w.u32(SECTION_CONTACTS);
+        w.u32(count as u32);
+        for (e, (foot, [heel, ball])) in samples {
+            w.u64(e);
+            w.u32(foot);
+            w.vec3(heel);
+            w.vec3(ball);
+        }
+    }
 }
 
 fn decode(bytes: &[u8]) -> Result<Saved> {
@@ -327,7 +341,8 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                     let t = r.f32()?;
                     let lock = match mode {
                         0 => Lock::Free,
-                        1 => Lock::Held(at),
+                        1 => Lock::Held(at, 0),
+                        3 => Lock::Held(at, 1),
                         2 => Lock::Releasing(at, t),
                         m => {
                             return Err(Error::new(
@@ -336,7 +351,14 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                             ));
                         }
                     };
-                    saved.locks.insert(e, LockState { skeleton, lock });
+                    saved.locks.insert(
+                        e,
+                        LockState {
+                            skeleton,
+                            lock,
+                            sample: None,
+                        },
+                    );
                 }
             }
             SECTION_GUARDS => {
@@ -473,11 +495,23 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
                     });
                 }
             }
+            SECTION_CONTACTS => {
+                for _ in 0..r.count(36)? {
+                    let e = r.u64()?;
+                    let l = saved.locks.get_mut(&e).ok_or_else(|| {
+                        Error::new(
+                            ErrorKind::Parse,
+                            format!("og.anim contact for missing lock {e}"),
+                        )
+                    })?;
+                    l.sample = Some((r.u32()?, [r.vec3()?, r.vec3()?]));
+                }
+            }
             t => {
                 return Err(Error::new(
                     ErrorKind::Parse,
                     format!(
-                        "og.anim state section {t}; this engine reads up to {SECTION_INERTIALIZE}"
+                        "og.anim state section {t}; this engine reads up to {SECTION_CONTACTS}"
                     ),
                 ));
             }
@@ -641,16 +675,21 @@ impl StateBlock for AnimState {
         for (&e, l) in &saved.locks {
             let (mode, at, t) = match l.lock {
                 Lock::Free => ("free", Vec3::ZERO, 0.0),
-                Lock::Held(at) => ("held", at, 0.0),
+                Lock::Held(at, 0) => ("held", at, 0.0),
+                Lock::Held(at, _) => ("ball", at, 0.0),
                 Lock::Releasing(from, t) => ("releasing", from, t),
             };
-            entities.push(
-                Record::new(e, "lock")
-                    .field("skeleton", Field::Entity(l.skeleton))
-                    .field("mode", Field::of(&mode))
-                    .field("at", Field::of(&at.to_array()))
-                    .field("t", Field::of(&t)),
-            );
+            let mut record = Record::new(e, "lock")
+                .field("skeleton", Field::Entity(l.skeleton))
+                .field("mode", Field::of(&mode))
+                .field("at", Field::of(&at.to_array()))
+                .field("t", Field::of(&t));
+            if let Some((foot, points)) = l.sample {
+                record = record
+                    .field("foot", Field::of(&foot))
+                    .field("contacts", Field::of(&points.map(|p| p.to_array())));
+            }
+            entities.push(record);
         }
         for (&e, s) in &saved.springs {
             let tails: Vec<[[f32; 3]; 2]> = s

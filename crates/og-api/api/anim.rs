@@ -485,7 +485,7 @@ pub struct JointLimit {
     pub twistMax: f32,
 }
 
-/// Foot locking: while the playing clips plant `foot`, it stays where it touched the ground through blends and root motion, its leg bent by two-bone IK, keeping its animated orientation; when the clips lift it, it rejoins its animation over `release`. One entity per foot. World state (the `og.anim` state block).
+/// Foot locking: after blending and root motion, hold a low sole point under the ankle or ball that moves at most 0.3 m/s in world space. A foot can turn around its ball. On lift-off the correction fades over `release` without stopping the stride. With groundReach, the foot tilts to the slope and clears the surface even during a step. One entity per foot. World state (the `og.anim` state block).
 #[og::component]
 pub struct FootLock {
     /// The entity with the og.Skeleton whose foot this holds.
@@ -524,7 +524,7 @@ pub struct FootLock {
     #[og::unit(m)]
     #[og::tunable]
     pub pelvisDrop: f32,
-    /// Ankle height offset added above the raycast ground point when grounding the foot.
+    /// Ankle-to-sole distance in metres. Zero uses the humanoid rig's rest height.
     #[og::min(0)]
     #[og::unit(m)]
     #[og::tunable]

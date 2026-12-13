@@ -32,7 +32,7 @@ mod motion;
 
 pub use motion::{
     FootPlants, PLANT_HEIGHT, PreparedRetarget, RetargetOptions, Retargeted, mirror, mirror_name,
-    mirror_pairs, retarget,
+    mirror_pairs, mirror_with_foot_ik, retarget,
 };
 pub(crate) use motion::{TwistBone, share_twist, twist_bones};
 

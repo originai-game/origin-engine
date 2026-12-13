@@ -517,29 +517,20 @@ impl Dominance {
 }
 
 impl Leaf<'_> {
-    /// The clip-time spans the playback covered, in order.
-    fn spans(&self) -> Vec<(f32, f32)> {
+    /// The clip-time spans the playback covered, in order, and repetitions.
+    fn spans(&self) -> Vec<(f32, f32, u32)> {
         let len = self.clip.duration;
         let w = self.wraps;
         if w == 0 {
-            return vec![(self.t0, self.t1)];
+            return vec![(self.t0, self.t1, 1)];
         }
-        // Full cycles in between count once (a tick never spans more in practice).
-        if w > 0 {
-            let mut s = vec![(self.t0, len)];
-            if w > 1 {
-                s.push((0.0, len));
-            }
-            s.push((0.0, self.t1));
-            s
-        } else {
-            let mut s = vec![(self.t0, 0.0)];
-            if w < -1 {
-                s.push((len, 0.0));
-            }
-            s.push((len, self.t1));
-            s
+        let (start, end) = if w > 0 { (0., len) } else { (len, 0.) };
+        let mut spans = vec![(self.t0, end, 1)];
+        if w.unsigned_abs() > 1 {
+            spans.push((start, end, w.unsigned_abs() - 1));
         }
+        spans.push((start, self.t1, 1));
+        spans
     }
 
     /// Writes the pose at clip time `t` (`t1`, or a stepped player's held
@@ -573,8 +564,19 @@ impl Leaf<'_> {
             return Trs::IDENTITY;
         };
         let mut d = Trs::IDENTITY;
-        for (a, b) in self.spans() {
-            d = d.mul(&r.delta(skeleton, self.clip, self.binding, a, b));
+        for (a, b, mut count) in self.spans() {
+            // Each cycle turns the frame of the next stride. Compose rather
+            // than scaling its translation, even for reverse playback.
+            let mut step = r.delta(skeleton, self.clip, self.binding, a, b);
+            while count > 0 {
+                if count & 1 != 0 {
+                    d = d.mul(&step);
+                }
+                count >>= 1;
+                if count > 0 {
+                    step = step.mul(&step);
+                }
+            }
         }
         d
     }
@@ -587,7 +589,8 @@ impl Leaf<'_> {
             return;
         }
         let len = self.clip.duration;
-        for (a, b) in self.spans() {
+        // Coalesce repeated complete cycles for marker delivery.
+        for (a, b, _) in self.spans() {
             for e in &self.clip.events {
                 let t = e.time;
                 let hit = if a < b {

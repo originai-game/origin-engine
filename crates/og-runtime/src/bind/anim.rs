@@ -73,6 +73,7 @@ pub(crate) struct AnimAssets {
     /// What og.anim.retarget answered per (clip, source, target, source rig,
     /// target rig, foot IK), so asking again answers the same clip.
     retargeted: BTreeMap<(u64, u64, u64, u64, u64, bool), ClipInfo>,
+    solved: IdMap<u64, (u64, Arc<HumanoidMap>)>,
     /// What og.anim.mirror answered per (clip, skeleton).
     mirrored: BTreeMap<(u64, u64), ClipInfo>,
     /// Source bundle index for cooked animation assets, graphs, and rigs.
@@ -164,6 +165,7 @@ impl AnimAssets {
         }
         for h in &clips {
             self.clips.remove(h);
+            self.solved.remove(h);
         }
         self.retargeted
             .retain(|_, info| !clips.contains(&info.clip));
@@ -193,7 +195,7 @@ impl AnimAssets {
             let _ = system.add_skeleton(*h, s.clone());
         }
         for (h, c) in &self.clips {
-            let _ = system.add_clip(*h, c.clone());
+            let _ = system.add_clip_with_rig(*h, c.clone(), self.solved.get(h).cloned());
         }
         for (h, g) in &self.graphs {
             let _ = system.add_graph(*h, g.clone());
@@ -939,8 +941,12 @@ pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, Strin
     let mut st = eng.state.borrow_mut();
     let assets = &mut st.anim_assets;
     let h = assets.mint();
-    sys.add_clip(h, out.clip.clone())
+    let solved = (out.legs > 0).then(|| (target_h, Arc::new(target_map)));
+    sys.add_clip_with_rig(h, out.clip.clone(), solved.clone())
         .map_err(|e| format!("og.anim.retarget: {}", e.reason()))?;
+    if let Some(rig) = solved {
+        assets.solved.insert(h, rig);
+    }
     let answer = clip_info(h, &out.clip);
     assets.clips.insert(h, out.clip);
     assets.retargeted.insert(key, answer.clone());
@@ -967,15 +973,35 @@ fn mirror(eng: &Engine, desc: &MirrorDesc) -> Result<ClipInfo, String> {
     let skeleton = sys.skeleton(skeleton_h).ok_or_else(|| {
         format!("desc.skeleton {skeleton_h} is not a loaded skeleton (og.load.animation)")
     })?;
-    let out =
-        og_anim::mirror(&skeleton, &clip).map_err(|e| format!("og.anim.mirror: {}", e.reason()))?;
+    let rig = eng
+        .state
+        .borrow()
+        .anim_assets
+        .solved
+        .get(&clip_h)
+        .filter(|(target, _)| *target == skeleton_h)
+        .cloned();
+    let out = if let Some((_, map)) = &rig {
+        og_anim::mirror_with_foot_ik(&skeleton, &clip, map)
+    } else {
+        og_anim::mirror(&skeleton, &clip)
+    }
+    .map_err(|e| format!("og.anim.mirror: {}", e.reason()))?;
     let mut st = eng.state.borrow_mut();
     let assets = &mut st.anim_assets;
     let h = assets.mint();
-    sys.add_clip(h, out.clone())
+    sys.add_clip_with_rig(h, out.clone(), rig.clone())
         .map_err(|e| format!("og.anim.mirror: {}", e.reason()))?;
     let answer = clip_info(h, &out);
     assets.clips.insert(h, out);
+    // Re-solving a shorter leg can clamp its reach. A second reflection
+    // must recover the original solved clip, not the clamped trajectory.
+    if let Some(rig) = rig {
+        assets.solved.insert(h, rig);
+        assets
+            .mirrored
+            .insert((h, skeleton_h), clip_info(clip_h, &clip));
+    }
     assets.mirrored.insert(key, answer.clone());
     Ok(answer)
 }

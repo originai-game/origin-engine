@@ -9,9 +9,8 @@ pub(super) struct PreparedFootLock {
     pub fl: FootLock,
     pub foot: u32,
     pub leg: [u32; 3],
-    pub lock: Lock,
+    pub state: LockState,
     pub target: Option<Vec3>,
-    pub ground: Option<SurfaceHit>,
     pub foot_rot: Quat,
     pub pelvis: u32,
     pub pelvis_drop: f32,
@@ -27,7 +26,7 @@ pub(super) fn prepare_foot_lock(
     w: &Work,
     entity: Entity,
     mut fl: FootLock,
-    prev: Lock,
+    prev: LockState,
     dt: f32,
     scratch: &mut AnimScratch,
 ) -> Result<PreparedFootLock> {
@@ -38,7 +37,8 @@ pub(super) fn prepare_foot_lock(
             fl.foot
         )));
     };
-    let (mut on, mut total) = (0.0f32, 0.0f32);
+    let (mut on, mut total) = ([0.0f32; 2], 0.0f32);
+    let mut offsets = [Vec3::ZERO; 2];
     for &(clip, t, weight) in &w.stance {
         if weight <= 0.0 {
             continue;
@@ -50,22 +50,54 @@ pub(super) fn prepare_foot_lock(
             continue;
         };
         total += weight;
-        if p.planted_at(c, t) {
-            on += weight;
+        for (i, low) in p.contacts_at(c, t).into_iter().enumerate() {
+            if low {
+                on[i] += weight;
+            }
+            offsets[i] += p.offsets[i] * weight;
         }
     }
-    let clip_planted = total > 0.0 && on >= 0.5 * total;
-    let planted = fl.always_ground || clip_planted;
     let frame = w.world_matrix();
     scratch.begin_skeleton(w.entity.to_bits(), w.asset.nodes.len());
     scratch.chain_model(&w.asset, &w.pose.nodes, &[foot]);
     let foot_model = scratch.model[foot as usize];
     let animated = frame.transform_point3(foot_model.translation);
-    let ray_at = match prev {
-        Lock::Held(at) | Lock::Releasing(at, _) => at,
-        Lock::Free => animated,
+    let mut sole = offsets.map(|v| {
+        if total > 0. {
+            foot_model.rotation * (v / total)
+        } else {
+            Vec3::ZERO
+        }
+    });
+    if fl.ankle_height > 0. {
+        let down = sole[0].normalize_or(-Vec3::Y);
+        let depth = fl.ankle_height / frame.transform_vector3(down).length().max(1e-6);
+        let adjust = down * depth - sole[0];
+        sole = sole.map(|s| s + adjust);
+    }
+    let points = sole.map(|v| animated + frame.transform_vector3(v));
+    let (old, previous, tracked) = match prev.sample {
+        Some((node, last)) if node == foot => (prev.lock, last, true),
+        _ => (Lock::Free, points, false),
     };
-    let ground = if fl.ground_reach > 0.0 {
+    // Five millimetres per 60 Hz tick is drift; faster travel is a step.
+    // Compare the same material point on both poses, never two minima.
+    let travel = [0, 1].map(|i| points[i].distance(previous[i]));
+    let support = |i: usize| tracked && total > 0. && on[i] >= total * 0.5 && travel[i] <= dt * 0.3;
+    let pivot = match old {
+        Lock::Held(_, i) if support(i) || fl.always_ground => Some(i),
+        _ if support(1) && (!support(0) || travel[1] < travel[0]) => Some(1),
+        _ if support(0) || fl.always_ground => Some(0),
+        _ => None,
+    };
+    // Roll onto the other point from the last corrected footprint. Taking
+    // the new anchor from the raw clip here would reintroduce its drift.
+    let ray_at = match (old, pivot) {
+        (Lock::Held(at, i), Some(j)) => at + (previous[j] - previous[i]),
+        (_, Some(j)) => points[j],
+        (_, None) => points[0],
+    };
+    let ground = if fl.weight > 0. && fl.ground_reach > 0.0 {
         sh.environment
             .as_ref()
             .map(|q| {
@@ -82,65 +114,94 @@ pub(super) fn prepare_foot_lock(
     } else {
         None
     };
-    let ankle_h = fl.ankle_height.max(0.0);
-    let planted_at = ground
-        .as_ref()
-        .map_or(animated, |h| h.point + Vec3::Y * ankle_h);
-    let release = fl.release.max(0.0);
-    let lifted = |at: Vec3| {
-        if release > 0.0 {
-            Lock::Releasing(at, 0.0)
-        } else {
-            Lock::Free
-        }
-    };
-    let lock = match prev {
-        Lock::Free if planted => Lock::Held(planted_at),
-        Lock::Free => Lock::Free,
-        Lock::Held(at) | Lock::Releasing(at, _)
-            if fl.max_distance > 0.0 && (at - animated).length() > fl.max_distance =>
-        {
-            Lock::Free
-        }
-        Lock::Held(at) if !planted => lifted(at),
-        Lock::Held(at) => Lock::Held(at),
-        Lock::Releasing(from, t) => {
-            let t = t + dt;
-            if t >= release {
-                Lock::Free
-            } else {
-                Lock::Releasing(from, t)
-            }
-        }
-    };
-    let target = match lock {
-        Lock::Free => None,
-        Lock::Held(at) => Some(at),
-        Lock::Releasing(from, t) => Some(from + (animated - from) * (t / release)),
-    }
-    .map(|tgt| {
-        ground
-            .as_ref()
-            .map_or(tgt, |h| Vec3::new(tgt.x, h.point.y + ankle_h, tgt.z))
+    let ground = ground.filter(|h| {
+        h.normal.y > 1e-4
+            && (fl.max_distance <= 0.
+                || h.point.distance(points[pivot.unwrap_or(0)]) <= fl.max_distance)
     });
+    let at = ground.map_or(ray_at, |hit| hit.point);
+    // Release the previous correction, not a fixed world position. The
+    // animated swing and root displacement continue from the first tick.
+    let lock = match (old, pivot) {
+        _ if fl.weight <= 0. => Lock::Free,
+        (_, Some(i)) if fl.max_distance > 0. && at.distance(points[i]) > fl.max_distance => {
+            Lock::Free
+        }
+        (_, Some(i)) => Lock::Held(at, i),
+        (Lock::Held(anchor, i), None) if fl.release > 0. => {
+            Lock::Releasing(anchor - previous[i], 0.)
+        }
+        (Lock::Releasing(delta, t), None) if t + dt < fl.release => Lock::Releasing(delta, t + dt),
+        _ => Lock::Free,
+    };
+    // Ground clearance is independent of locking. A low travelling foot
+    // can clear an uphill surface without losing any of its stride.
+    let tilt = ground.map_or(Quat::IDENTITY, |h| {
+        let normal = frame
+            .transpose()
+            .transform_vector3(h.normal)
+            .normalize_or(Vec3::Y);
+        let clearance = points
+            .into_iter()
+            .map(|p| (p - h.point).dot(h.normal))
+            .fold(f32::INFINITY, f32::min);
+        let blend = if matches!(lock, Lock::Held(..)) {
+            1.
+        } else {
+            (1. - clearance / 0.05).clamp(0., 1.)
+        };
+        nlerp(Quat::IDENTITY, rotation_arc(Vec3::Y, normal), blend)
+    });
+    let soles = sole.map(|s| frame.transform_vector3(tilt * s));
+    let mut target = match lock {
+        Lock::Free => None,
+        Lock::Held(at, i) => Some(at - soles[i]),
+        Lock::Releasing(delta, t) => Some(animated + delta * (1. - t / fl.release)),
+    };
+    if let Some(h) = ground {
+        let mut goal = target.unwrap_or(animated);
+        let lift = soles
+            .into_iter()
+            .map(|s| (h.point - goal - s).dot(h.normal) / h.normal.y)
+            .fold(0f32, f32::max)
+            .min(fl.ground_reach);
+        goal.y += lift;
+        target = Some(goal);
+    }
     let pelvis = w.asset.nodes[leg[0] as usize].parent;
     let pelvis_drop = match target {
         Some(tgt) if fl.pelvis_drop > 0.0 && pelvis != NONE => {
-            (animated.y - tgt.y).clamp(0.0, fl.pelvis_drop) * fl.weight.clamp(0.0, 1.0)
+            // A tangential correction also costs reach. Intersect the hip's
+            // world-down line with the leg's reach sphere in model space.
+            let hip = scratch.model[leg[0] as usize].translation;
+            let knee = scratch.model[leg[1] as usize].translation;
+            let reach = hip.distance(knee) + knee.distance(foot_model.translation);
+            let inverse = frame.inverse();
+            let down = inverse.transform_vector3(-Vec3::Y);
+            let to = inverse.transform_point3(tgt) - hip;
+            let along = to.dot(down.normalize_or_zero());
+            let available = (reach * reach - to.length_squared() + along * along)
+                .max(0.)
+                .sqrt();
+            let needed = (along - available) / down.length().max(1e-6);
+            (animated.y - tgt.y).max(needed).clamp(0.0, fl.pelvis_drop) * fl.weight.clamp(0.0, 1.0)
         }
         _ => 0.0,
     };
-    fl.planted = planted;
-    fl.locked = matches!(lock, Lock::Held(_));
+    fl.planted = pivot.is_some();
+    fl.locked = matches!(lock, Lock::Held(..));
     Ok(PreparedFootLock {
         entity,
         fl,
         foot,
         leg: [leg[0], leg[1], leg[2]],
-        lock,
+        state: LockState {
+            skeleton: fl.skeleton,
+            lock,
+            sample: Some((foot, points)),
+        },
         target,
-        ground,
-        foot_rot: foot_model.rotation,
+        foot_rot: unit(tilt * foot_model.rotation),
         pelvis,
         pelvis_drop,
     })
@@ -192,14 +253,7 @@ pub(super) fn apply_foot_lock(
     );
     let parent = w.asset.nodes[prep.foot as usize].parent as usize;
     scratch.chain_model(&w.asset, &w.pose.nodes, &[parent as u32]);
-    let turned = prep.ground.as_ref().map_or(prep.foot_rot, |h| {
-        let normal = frame
-            .transpose()
-            .transform_vector3(h.normal)
-            .normalize_or(Vec3::Y);
-        unit(rotation_arc(Vec3::Y, normal) * prep.foot_rot)
-    });
-    let local = unit(scratch.model[parent].rotation.conjugate() * turned);
+    let local = unit(scratch.model[parent].rotation.conjugate() * prep.foot_rot);
     w.pose.nodes[prep.foot as usize].rotation =
         nlerp(w.pose.nodes[prep.foot as usize].rotation, local, weight);
     scratch.mark_dirty_subtree(&w.asset, prep.leg[0]);

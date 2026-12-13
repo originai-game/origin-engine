@@ -687,17 +687,17 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
 
     world.step().unwrap();
     let out = anim.output(e).unwrap();
-    // Rest foot Y = 0.10. Left target = -0.15 + 0.08 = -0.07 (drop = 0.17).
-    // Right target = 0.0 + 0.08 = 0.08 (drop = 0.02). Shared max drop must be 0.17, NOT 0.19!
+    // The sole stays on the hit; the ankle lies along the normal, not world up.
+    let contact = Vec3::new(-0.2, -0.15, 0.);
+    let ankle = contact + Vec3::new(0.25, 0.968_245_8, 0.) * 0.08;
     let hips_y = out.nodes[1].w_axis.y;
+    assert!((hips_y - (0.9 + ankle.y)).abs() < 0.001);
+    assert!(out.nodes[4].w_axis.truncate().distance(ankle) < 0.001);
     assert!(
-        (hips_y - (1.0 - 0.17)).abs() < 0.01,
-        "expected shared max pelvis drop to ~0.83, got {hips_y}"
-    );
-    let left_foot_y = out.nodes[4].w_axis.y;
-    assert!(
-        (left_foot_y - (-0.07)).abs() < 0.02,
-        "left foot should land at ground + ankle_height (-0.07), got {left_foot_y}"
+        out.nodes[4]
+            .transform_point3(-Vec3::Y * 0.08)
+            .distance(contact)
+            < 0.001
     );
     // Left foot +Y axis should tilt toward the sloped surface normal (x > 0.2).
     let left_up = out.nodes[4].y_axis.truncate().normalize();

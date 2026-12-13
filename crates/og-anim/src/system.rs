@@ -331,15 +331,14 @@ const TWIST_ANIMATED: u8 = 2;
 /// and the player's clips, for foot locks.
 type Stance = Vec<((u64, bool), f32, f32)>;
 
-/// A foot lock between ticks (`og.FootLock`); positions are in the frame
-/// the skeleton entity's Transform is written in (model space without one).
+/// A foot lock between ticks (`og.FootLock`), in world space.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Lock {
     #[default]
     Free,
-    /// Held at this point.
-    Held(Vec3),
-    /// Rejoining the animation from this point, this many seconds in.
+    /// World anchor and sole point (0 under the ankle, 1 at the ball).
+    Held(Vec3, usize),
+    /// The correction to fade out and elapsed time since lift-off.
     Releasing(Vec3, f32),
 }
 
@@ -349,14 +348,18 @@ struct LockState {
     /// The skeleton entity it held (a lock moved to another restarts).
     skeleton: u64,
     lock: Lock,
+    /// Unconstrained world points from the last posed tick, never IK output.
+    sample: Option<(u32, [Vec3; 2])>,
 }
 
-impl Lock {
+impl LockState {
     fn shift(&mut self, d: og_core::glam::DVec3) {
         let m = |p: &mut Vec3| *p = (p.as_dvec3() + d).as_vec3();
-        match self {
-            Lock::Free => {}
-            Lock::Held(p) | Lock::Releasing(p, _) => m(p),
+        if let Lock::Held(p, _) = &mut self.lock {
+            m(p);
+        }
+        if let Some((_, points)) = &mut self.sample {
+            points.iter_mut().for_each(m);
         }
     }
 }
@@ -389,6 +392,8 @@ pub(crate) struct Shared {
     skeleton2d: Option<crate::Skeleton2dSystem>,
     skeletons: IdMap<u64, Arc<SkeletonAsset>>,
     clips: IdMap<u64, Arc<ClipAsset>>,
+    /// Foot-IK retargets use the same rig for graph mirrors and contacts.
+    solved: BTreeMap<(u64, u64), Arc<HumanoidMap>>,
     graphs: IdMap<u64, Arc<GraphAsset>>,
     /// Caches pre-resolved sequentially in `gather` (0 locks in `og_lanes`).
     bindings: RwLock<Bindings>,
@@ -461,10 +466,16 @@ impl Shared {
             return Some(p.clone());
         }
         let skel = self.skeletons.get(&skeleton)?;
-        let p = Arc::new(if mirrored {
-            FootPlants::new(skel, &self.mirrored(skeleton, clip).ok()??.0, foot)
+        let flipped;
+        let motion = if mirrored {
+            flipped = self.mirrored(skeleton, clip).ok()??;
+            &flipped.0
         } else {
-            FootPlants::new(skel, self.clips.get(&clip)?, foot)
+            self.clips.get(&clip)?.as_ref()
+        };
+        let p = Arc::new(match self.solved.get(&(skeleton, clip)) {
+            Some(map) => FootPlants::with_map(skel, motion, foot, map),
+            None => FootPlants::new(skel, motion, foot),
         });
         Some(write_cache(&self.plants).entry(key).or_insert(p).clone())
     }
@@ -478,7 +489,10 @@ impl Shared {
         let (Some(skel), Some(c)) = (self.skeletons.get(&skeleton), self.clips.get(&clip)) else {
             return Ok(None);
         };
-        let m = crate::retarget::mirror(skel, c)?;
+        let m = match self.solved.get(&(skeleton, clip)) {
+            Some(map) => crate::retarget::mirror_with_foot_ik(skel, c, map)?,
+            None => crate::retarget::mirror(skel, c)?,
+        };
         let b = bind(skel, &m);
         let m = Arc::new((m, b));
         Ok(Some(
@@ -550,7 +564,9 @@ impl Shared {
     }
 
     /// Forgets what was derived from skeleton `skeleton` or clip `clip`.
-    fn forget(&self, skeleton: Option<u64>, clip: Option<u64>) {
+    fn forget(&mut self, skeleton: Option<u64>, clip: Option<u64>) {
+        self.solved
+            .retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
         write_cache(&self.twist_rigs).retain(|&k, _| Some(k) != skeleton);
         write_cache(&self.twist_roles).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
         write_cache(&self.bindings).retain(|k, _| Some(k.0) != skeleton && Some(k.1) != clip);
@@ -569,7 +585,7 @@ impl Shared {
     /// og.WorldOrigin moved the world's zero ([`og_ecs::StateBlock::shift`]).
     fn shift(&mut self, s: &og_ecs::Shift) {
         for l in self.locks.values_mut() {
-            l.lock.shift(s.d);
+            l.shift(s.d);
         }
         for sp in self.springs.values_mut() {
             if sp.space == 0 {
@@ -1026,13 +1042,39 @@ impl AnimationSystem {
 
     /// Registers (or replaces) clip asset `handle` (not 0).
     pub fn add_clip(&self, handle: u64, asset: ClipAsset) -> Result<()> {
+        self.add_clip_with_rig(handle, asset, None)
+    }
+
+    /// Register a clip with the target rig used to solve its feet, if any.
+    pub fn add_clip_with_rig(
+        &self,
+        handle: u64,
+        asset: ClipAsset,
+        solved: Option<(u64, Arc<HumanoidMap>)>,
+    ) -> Result<()> {
         if handle == 0 {
             return Err(invalid("asset handle 0 means none".into()));
         }
         asset.validate()?;
         let mut sh = lock(&self.shared);
+        if let Some((s, map)) = &solved {
+            let skel = sh
+                .skeletons
+                .get(s)
+                .ok_or_else(|| invalid(format!("missing skeleton {s}")))?;
+            if map
+                .nodes
+                .iter()
+                .any(|&n| n != NONE && n as usize >= skel.nodes.len())
+            {
+                return Err(invalid("foot IK rig refers to a missing node".into()));
+            }
+        }
         sh.clips.insert(handle, Arc::new(asset));
         sh.forget(None, Some(handle));
+        if let Some((s, map)) = solved {
+            sh.solved.insert((s, handle), map);
+        }
         Ok(())
     }
 
@@ -1795,16 +1837,18 @@ fn run(
                 }
                 continue;
             }
-            let prev = prev.map_or(Lock::Free, |l| l.lock);
-            let prep = prepare_foot_lock(ctx, &sh, w, f, fl, prev, w.step, &mut scratch)?;
-            if prep.lock != Lock::Free {
-                locks.insert(
-                    f.to_bits(),
-                    LockState {
-                        skeleton: prep.fl.skeleton,
-                        lock: prep.lock,
-                    },
-                );
+            let prep = prepare_foot_lock(
+                ctx,
+                &sh,
+                w,
+                f,
+                fl,
+                prev.copied().unwrap_or_default(),
+                w.step,
+                &mut scratch,
+            )?;
+            if prep.fl.weight > 0. {
+                locks.insert(f.to_bits(), prep.state);
             }
             by_skel.entry(wi).or_default().push(prep);
         } else {

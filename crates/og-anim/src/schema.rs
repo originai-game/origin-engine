@@ -549,12 +549,10 @@ impl Default for JointLimit {
     }
 }
 
-/// Foot locking: while the playing clips plant `foot` (it is within 5 mm of
-/// its lowest in each clip, weighed across blends and cross-fades), the foot
-/// stays where it touched the ground, through clip blends and root motion,
-/// its leg bent by two-bone IK; when the clips lift it the foot rejoins its
-/// animation over `release`. Put it on its own entity, one per foot; locks
-/// apply after root motion and before og.IkChain, in query order.
+/// Foot locking: after root motion, hold a sole point under the ankle or
+/// ball if it is within 5 mm of the clip's lowest sole height across blends
+/// and travels at most 0.3 m/s in world space. A turn can pivot around the
+/// ball. On lift-off fade the correction over `release`. One entity per foot.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(name = "og.FootLock")]
 pub struct FootLock {
@@ -580,7 +578,7 @@ pub struct FootLock {
     /// Maximum pelvis lowering to reach the ground; zero disables it.
     #[reflect(name = "pelvisDrop", min = 0, unit = "m", tunable)]
     pub pelvis_drop: f32,
-    /// Ankle height offset added above the raycast ground point when grounding the foot.
+    /// Ankle-to-sole distance in metres. Zero uses the humanoid rig's rest height.
     #[reflect(name = "ankleHeight", min = 0, unit = "m", tunable)]
     pub ankle_height: f32,
     /// Always ground the foot onto terrain even when the clip does not report a plant.

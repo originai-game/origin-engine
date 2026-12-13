@@ -2,6 +2,7 @@ use crate::support::{clip, skeleton};
 use og_anim::*;
 use og_core::glam::{Quat, Vec3};
 use og_core::math::quat_from_axis_angle;
+use og_ecs::{World, WorldDesc};
 
 #[test]
 fn renamed_legs_use_toe_direction_or_require_a_side_anchor() {
@@ -92,6 +93,58 @@ fn mirror_preserves_an_asymmetric_bind_and_reflects_the_swing() {
 }
 
 #[test]
+fn mirrored_ik_keeps_a_low_stride_on_an_asymmetric_leg() {
+    let source = skeleton();
+    let mut target = skeleton();
+    target.nodes[9].rest.translation.z = -0.12;
+    let map = HumanoidMap::detect(&target);
+    let stride = clip(
+        "stride",
+        1.,
+        &[],
+        vec![
+            (
+                1,
+                "hips",
+                ChannelPath::Translation,
+                3,
+                Box::new(|t| vec![0., 1. - 0.15 * t, 0.]),
+            ),
+            (
+                6,
+                "foot.L",
+                ChannelPath::Translation,
+                3,
+                Box::new(|t| vec![0.08 * t, -0.45 + 0.15 * t, 0.25 * t]),
+            ),
+        ],
+    );
+    let c = retarget(
+        &source,
+        &map,
+        &target,
+        &map,
+        &stride,
+        &RetargetOptions::default(),
+    )
+    .unwrap()
+    .clip;
+    let mirrored = mirror_with_foot_ik(&target, &c, &map).unwrap();
+    let rest = target.model_space(&target.rest_pose());
+    for t in [0.25, 0.5, 0.75, 1.] {
+        let pose = at(&target, &mirrored, t);
+        let travel = pose[9].translation - rest[9].translation;
+        assert!(travel.distance(Vec3::new(-0.08 * t, 0., 0.25 * t)) < 1e-4);
+        assert!(
+            (pose[9].translation.distance(pose[8].translation)
+                - target.nodes[9].rest.translation.length())
+            .abs()
+                < 1e-5
+        );
+    }
+}
+
+#[test]
 fn foot_ik_finishes_horizontal_travel_before_the_heel_lands() {
     let s = skeleton();
     let map = HumanoidMap::detect(&s);
@@ -152,4 +205,144 @@ fn foot_ik_keeps_the_ball_above_ground_when_the_ankle_turns() {
     let sole = |p: Vec<Trs>| (p[13].translation - p[6].rotation * Vec3::Y * 0.04).y;
     assert!(sole(pose(false)) < -0.04);
     assert!(sole(pose(true)).abs() < 1e-4);
+}
+
+#[test]
+fn low_stride_stays_free_but_a_turn_locks_the_ball_not_the_ankle() {
+    let mut s = skeleton();
+    s.nodes[5].rest.translation.z = 0.16;
+    s.nodes[6].rest.translation.z = -0.16;
+    s.nodes.push(SkeletonNode {
+        name: "toe.L".into(),
+        parent: 6,
+        rest: Trs::new(Vec3::new(0., -0.1, 0.16), Quat::IDENTITY, Vec3::ONE),
+        mesh: NONE,
+    });
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    let anim = install(&mut world).unwrap();
+    anim.add_skeleton(1, s).unwrap();
+    let turn = |t: f32| quat_from_axis_angle(Vec3::Y, 3. * (t - 0.2).max(0.));
+    let travel = move |t: f32| {
+        let stride = t.min(0.2) * 2. + (t - 0.2).max(0.) * 0.05;
+        Vec3::Z * stride + (Vec3::Z - turn(t) * Vec3::Z) * 0.16
+    };
+    let c = clip(
+        "step then pivot",
+        1.,
+        &[],
+        vec![
+            (
+                1,
+                "hips",
+                ChannelPath::Translation,
+                3,
+                Box::new(move |t| (Vec3::Y + travel(t)).to_array().to_vec()),
+            ),
+            (
+                6,
+                "foot.L",
+                ChannelPath::Rotation,
+                4,
+                Box::new(move |t| turn(t).to_array().to_vec()),
+            ),
+        ],
+    );
+    anim.add_clip(10, c).unwrap();
+    let e = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: 1,
+                root_motion: ROOT_MOTION_PLANAR,
+                ..Default::default()
+            },
+            AnimationPlayer {
+                clip: 10,
+                looping: false,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    let f = world
+        .spawn((FootLock {
+            skeleton: e.to_bits(),
+            foot: 5,
+            ..Default::default()
+        },))
+        .unwrap();
+    let mut anchor = None;
+    for tick in 1..=42 {
+        world.step().unwrap();
+        let root = world.get::<Transform>(e).unwrap().position;
+        assert!(root.distance(travel(tick as f32 / 60.)) < 0.001);
+        let locked = world.get::<FootLock>(f).unwrap().locked;
+        if tick <= 12 {
+            assert!(!locked);
+        }
+        if tick >= 15 {
+            assert!(locked);
+            let pose = anim.output(e).unwrap();
+            let toe = root + pose.nodes[13].w_axis.truncate();
+            assert!(toe.distance(*anchor.get_or_insert(toe)) < 0.0001);
+        }
+    }
+}
+
+#[test]
+fn root_motion_composes_every_turn_when_a_tick_wraps_several_times() {
+    let mut world = World::new(&WorldDesc::default()).unwrap();
+    let anim = install(&mut world).unwrap();
+    anim.add_skeleton(1, skeleton()).unwrap();
+    let c = clip(
+        "quarter turn",
+        1. / 30.,
+        &[],
+        vec![
+            (
+                1,
+                "hips",
+                ChannelPath::Translation,
+                3,
+                Box::new(|t| vec![0., 1., t * 30.]),
+            ),
+            (
+                1,
+                "hips",
+                ChannelPath::Rotation,
+                4,
+                Box::new(|t| {
+                    quat_from_axis_angle(Vec3::Y, t * 30. * std::f32::consts::FRAC_PI_2)
+                        .to_array()
+                        .to_vec()
+                }),
+            ),
+        ],
+    );
+    anim.add_clip(10, c).unwrap();
+    for (speed, expected) in [(6., Vec3::X), (-6., Vec3::Z)] {
+        let e = world
+            .spawn((
+                Transform::default(),
+                Skeleton {
+                    asset: 1,
+                    root_motion: ROOT_MOTION_PLANAR,
+                    ..Default::default()
+                },
+                AnimationPlayer {
+                    clip: 10,
+                    speed,
+                    ..Default::default()
+                },
+            ))
+            .unwrap();
+        world.step().unwrap();
+        assert!(
+            world
+                .get::<Skeleton>(e)
+                .unwrap()
+                .root_delta
+                .distance(expected)
+                < 1e-4
+        );
+    }
 }

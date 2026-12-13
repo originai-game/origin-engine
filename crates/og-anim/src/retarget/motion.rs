@@ -92,6 +92,31 @@ fn reflect_rotation(q: Quat) -> Quat {
 /// counterpart gets none (it keeps its rest pose). Mirroring twice gives
 /// the clip back. Same name, duration, rate and markers.
 pub fn mirror(skeleton: &SkeletonAsset, clip: &ClipAsset) -> Result<ClipAsset> {
+    mirror_clip(skeleton, clip, None)
+}
+
+/// Mirror a retarget with solved legs. On an asymmetric rig, reflecting
+/// joint rotations alone loses the ankle trajectory that IK solved for.
+pub fn mirror_with_foot_ik(
+    skeleton: &SkeletonAsset,
+    clip: &ClipAsset,
+    map: &HumanoidMap,
+) -> Result<ClipAsset> {
+    if map
+        .nodes
+        .iter()
+        .any(|&n| n != NONE && n as usize >= skeleton.nodes.len())
+    {
+        return Err(invalid("the mirror map names a missing node".into()));
+    }
+    mirror_clip(skeleton, clip, Some(map))
+}
+
+fn mirror_clip(
+    skeleton: &SkeletonAsset,
+    clip: &ClipAsset,
+    ik: Option<&HumanoidMap>,
+) -> Result<ClipAsset> {
     clip.validate()?;
     let pairs = mirror_pairs(skeleton);
     let binding = bind(skeleton, clip);
@@ -116,6 +141,15 @@ pub fn mirror(skeleton: &SkeletonAsset, clip: &ClipAsset) -> Result<ClipAsset> {
     );
     let rest_pose = skeleton.rest_pose();
     let rest = model(skeleton, &rest_pose);
+    let legs = ik.filter(|map| {
+        (0..3).all(|i| {
+            let [a, b] = LEG.map(|l| map.nodes[l + i]);
+            a != NONE && b != NONE && pairs[a as usize] == b && rot[a as usize]
+        }) && (0..3).any(|i| {
+            let [a, b] = LEG.map(|l| rest[map.nodes[l + i] as usize].translation);
+            a.distance(reflect(b)) > 1e-5
+        })
+    });
     let mut samples: Vec<[Vec<f32>; 3]> = vec![Default::default(); n];
     for i in 0..clip.frames {
         let t = (i as f32 / clip.rate).min(clip.duration);
@@ -131,7 +165,6 @@ pub fn mirror(skeleton: &SkeletonAsset, clip: &ClipAsset) -> Result<ClipAsset> {
                 let change = ms[k].rotation * rest[k].rotation.conjugate();
                 let want = unit(reflect_rotation(change) * rest[j].rotation);
                 pose[j].rotation = unit(parent.rotation.conjugate() * want);
-                samples[j][1].extend_from_slice(&pose[j].rotation.to_array());
             }
             if pos[j] {
                 let at = rest[j].translation + reflect(ms[k].translation - rest[k].translation);
@@ -143,6 +176,42 @@ pub fn mirror(skeleton: &SkeletonAsset, clip: &ClipAsset) -> Result<ClipAsset> {
                 samples[j][2].extend_from_slice(&pose[j].scale.to_array());
             }
             mt.push(parent.mul(&pose[j]));
+        }
+        if let Some(map) = legs {
+            for (side, l) in LEG.into_iter().enumerate() {
+                let chain = [l, l + 1, l + 2].map(|b| map.nodes[b] as usize);
+                let foot = chain[2];
+                let other = pairs[foot] as usize;
+                let mut goal = rest[foot].translation
+                    + reflect(ms[other].translation - rest[other].translation);
+                let height = foot_y(&rest, map, side);
+                let toe = map.nodes[l + 3];
+                if toe != NONE && height > 0. {
+                    let toe = toe as usize;
+                    let delta = |i: usize| mt[i].rotation * rest[i].rotation.conjugate();
+                    let ball = rest[toe].translation - rest[foot].translation;
+                    goal.y = goal.y.max(sole_height(
+                        height,
+                        ball,
+                        toe_tip(skeleton, &rest, toe),
+                        delta(foot),
+                        delta(toe),
+                    ));
+                }
+                let rotation = mt[foot].rotation;
+                // A fore/aft offset in the receiving bind can put the FK
+                // knee on the wrong side of the hip-to-ankle line. Reflect
+                // the solved knee's bend, independent of that offset.
+                let [hip, knee, ankle] = chain.map(|j| ms[pairs[j] as usize].translation);
+                let axis = (ankle - hip).normalize_or_zero();
+                let hint = reflect(knee - hip - axis * axis.dot(knee - hip));
+                solve_leg(skeleton, &mut pose, &mut mt, chain, goal, rotation, hint);
+            }
+        }
+        for j in 0..n {
+            if rot[j] {
+                samples[j][1].extend_from_slice(&pose[j].rotation.to_array());
+            }
         }
     }
     let mut channels = Vec::new();
@@ -188,33 +257,62 @@ pub fn mirror(skeleton: &SkeletonAsset, clip: &ClipAsset) -> Result<ClipAsset> {
 /// skeleton's model units: 5 mm.
 pub const PLANT_HEIGHT: f32 = 0.005;
 
-/// Where a foot meets the ground over a clip: the one notion of "planted"
-/// the engine has (retargeting's contact checks, `og.FootLock`). The foot
-/// node's model-space height (the clip sampled over the rest pose, root
-/// motion not removed) at each of the clip's frames; a frame is planted when
-/// the foot is within [`PLANT_HEIGHT`] of its lowest over the clip.
+/// Contact candidates under the ankle and ball. A low point can still be
+/// travelling: FootLock checks its world motion after blending and root motion.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FootPlants {
-    /// The foot's model-space height at each frame.
+    /// Lower sole point at each frame, in model space.
     pub heights: Vec<f32>,
     /// The lowest of them (the clip's ground for this foot).
     pub lowest: f32,
+    pub(crate) offsets: [Vec3; 2],
+    contacts: Vec<[f32; 2]>,
 }
 
 impl FootPlants {
     /// The plants of node `foot` of `skeleton` over `clip` (made for it).
     pub fn new(skeleton: &SkeletonAsset, clip: &ClipAsset, foot: u32) -> FootPlants {
+        let map = HumanoidMap::detect(skeleton);
+        Self::with_map(skeleton, clip, foot, &map)
+    }
+
+    pub(crate) fn with_map(
+        skeleton: &SkeletonAsset,
+        clip: &ClipAsset,
+        foot: u32,
+        map: &HumanoidMap,
+    ) -> FootPlants {
         let binding = bind(skeleton, clip);
-        let heights: Vec<f32> = (0..clip.frames)
+        let rest = model(skeleton, &skeleton.rest_pose());
+        let ankle = rest[foot as usize];
+        let mut offsets = [Vec3::ZERO; 2];
+        if let Some(side) = LEG.iter().position(|&l| map.nodes[l + 2] == foot) {
+            let depth = foot_y(&rest, map, side).max(0.);
+            let toe = map.nodes[LEG[side] + 3];
+            let ball = if toe == NONE {
+                Vec3::ZERO
+            } else {
+                rest[toe as usize].translation - ankle.translation
+            };
+            offsets = [Vec3::ZERO, ball].map(|p| ankle.rotation.conjugate() * p.with_y(-depth));
+        }
+        let contacts: Vec<_> = (0..clip.frames)
             .map(|i| {
                 let t = (i as f32 / clip.rate).min(clip.duration);
                 let mut pose = Pose::rest(skeleton);
                 sample(skeleton, clip, &binding, t, NONE, &mut pose);
-                model(skeleton, &pose.nodes)[foot as usize].translation.y
+                let at = model(skeleton, &pose.nodes)[foot as usize];
+                offsets.map(|offset| (at.translation + at.rotation * offset).y)
             })
             .collect();
+        let heights: Vec<_> = contacts.iter().map(|p| p[0].min(p[1])).collect();
         let lowest = heights.iter().copied().fold(f32::MAX, f32::min);
-        FootPlants { heights, lowest }
+        FootPlants {
+            heights,
+            lowest,
+            offsets,
+            contacts,
+        }
     }
 
     /// Whether the foot is planted at frame `frame`.
@@ -228,11 +326,15 @@ impl FootPlants {
     /// plants were made from): its height interpolated between the frames
     /// around `t`, as the frames are.
     pub fn planted_at(&self, clip: &ClipAsset, t: f32) -> bool {
+        self.contacts_at(clip, t).into_iter().any(|low| low)
+    }
+
+    pub(crate) fn contacts_at(&self, clip: &ClipAsset, t: f32) -> [bool; 2] {
         let p = clip.frame_pos(t);
-        let (Some(&a), Some(&b)) = (self.heights.get(p.i0), self.heights.get(p.i1)) else {
-            return false;
+        let (Some(a), Some(b)) = (self.contacts.get(p.i0), self.contacts.get(p.i1)) else {
+            return [false; 2];
         };
-        a + (b - a) * p.frac <= self.lowest + PLANT_HEIGHT
+        [0, 1].map(|j| a[j] + (b[j] - a[j]) * p.frac <= self.lowest + PLANT_HEIGHT)
     }
 }
 
@@ -312,6 +414,16 @@ fn foot_y(rest: &[Trs], map: &HumanoidMap, leg: usize) -> f32 {
     map.foot_height
         .map_or(rest[map.nodes[LEG[leg] + 2] as usize].translation.y, |h| {
             h[leg]
+        })
+}
+
+fn toe_tip(skeleton: &SkeletonAsset, rest: &[Trs], toe: usize) -> Vec3 {
+    skeleton
+        .nodes
+        .iter()
+        .position(|n| n.parent == toe as u32)
+        .map_or(Vec3::ZERO, |end| {
+            rest[end].translation - rest[toe].translation
         })
 }
 
@@ -824,13 +936,7 @@ impl PreparedRetarget {
             if toe == NONE {
                 return Vec3::ZERO;
             }
-            target
-                .nodes
-                .iter()
-                .position(|n| n.parent == toe)
-                .map_or(Vec3::ZERO, |end| {
-                    t_rest[end].translation - t_rest[toe as usize].translation
-                })
+            toe_tip(target, &t_rest, toe as usize)
         });
         Ok(PreparedRetarget {
             source_nodes: source.nodes.len(),
@@ -1026,46 +1132,18 @@ impl PreparedRetarget {
                 pt[th].translation = p.inverse_transform_point(hips_at + Vec3::Y * drop);
                 mt = model(target, &pt);
             }
-            // The legs: the knee bent in its plane so the foot reaches the
-            // source's foot travel, scaled; then the foot turned back to its
-            // transferred rotation.
             for &l in &self.legs {
-                let (up, lo, ft) = (
-                    target_map.nodes[l] as usize,
-                    target_map.nodes[l + 1] as usize,
-                    target_map.nodes[l + 2] as usize,
+                let chain = [l, l + 1, l + 2].map(|b| target_map.nodes[b] as usize);
+                let hint = mt[chain[1]].translation - mt[chain[0]].translation;
+                solve_leg(
+                    target,
+                    &mut pt,
+                    &mut mt,
+                    chain,
+                    goal(l),
+                    desired(l + 2),
+                    hint,
                 );
-                let goal = goal(l);
-                let (a, b, c) = (mt[up].translation, mt[lo].translation, mt[ft].translation);
-                let (l1, l2) = ((b - a).length(), (c - b).length());
-                let to = goal - a;
-                let dist = to.length();
-                if l1 < 1e-6 || l2 < 1e-6 || dist < 1e-6 {
-                    continue;
-                }
-                let dir = to / dist;
-                let (reach_min, reach_max) = ((l1 - l2).abs(), l1 + l2);
-                let d = dist.clamp(reach_min + 1e-6, reach_max - 1e-6).max(1e-6);
-                let hint = b - a;
-                let mut bend = hint - dir * hint.dot(dir);
-                if bend.length_squared() < 1e-12 {
-                    // A straight leg: bend forward (+z), as knees do.
-                    bend = Vec3::Z - dir * dir.z;
-                }
-                let bend = bend / bend.length();
-                let x = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d);
-                let h = (l1 * l1 - x * x).max(0.0).sqrt();
-                let knee = a + dir * x + bend * h;
-                let tip = a + dir * d;
-                let r_up = unit(rotation_arc(b - a, knee - a) * mt[up].rotation);
-                set_model_rotation(target, &mut pt, &mt, up, r_up);
-                let mt2 = model(target, &pt);
-                let (b2, c2) = (mt2[lo].translation, mt2[ft].translation);
-                let r_lo = unit(rotation_arc(c2 - b2, tip - b2) * mt2[lo].rotation);
-                set_model_rotation(target, &mut pt, &mt2, lo, r_lo);
-                let mt3 = model(target, &pt);
-                set_model_rotation(target, &mut pt, &mt3, ft, desired(l + 2));
-                mt = model(target, &pt);
             }
             // Twist bones: a linear share of the segment's twist, from none
             // relative to the segment's parent at its head to the next bone's at
@@ -1105,6 +1183,51 @@ impl PreparedRetarget {
         }
         Ok(())
     }
+}
+
+/// Bend in the existing knee plane without changing the foot orientation.
+fn solve_leg(
+    target: &SkeletonAsset,
+    pt: &mut [Trs],
+    mt: &mut Vec<Trs>,
+    [up, lo, ft]: [usize; 3],
+    goal: Vec3,
+    rotation: Quat,
+    hint: Vec3,
+) {
+    let (a, b, c) = (mt[up].translation, mt[lo].translation, mt[ft].translation);
+    let (l1, l2) = ((b - a).length(), (c - b).length());
+    let to = goal - a;
+    let dist = to.length();
+    if l1 < 1e-6 || l2 < 1e-6 || dist < 1e-6 {
+        return;
+    }
+    let dir = to / dist;
+    let (reach_min, reach_max) = ((l1 - l2).abs(), l1 + l2);
+    let d = dist.clamp(reach_min + 1e-6, reach_max - 1e-6).max(1e-6);
+    let mut bend = hint - dir * hint.dot(dir);
+    if bend.length_squared() < 1e-12 {
+        let axis = if dir.z.abs() < 0.9999 {
+            Vec3::Z
+        } else {
+            Vec3::Y
+        };
+        bend = axis - dir * dir.dot(axis);
+    }
+    let bend = bend / bend.length();
+    let x = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d);
+    let h = (l1 * l1 - x * x).max(0.0).sqrt();
+    let knee = a + dir * x + bend * h;
+    let tip = a + dir * d;
+    let r_up = unit(rotation_arc(b - a, knee - a) * mt[up].rotation);
+    set_model_rotation(target, pt, mt, up, r_up);
+    let mt2 = model(target, pt);
+    let (b2, c2) = (mt2[lo].translation, mt2[ft].translation);
+    let r_lo = unit(rotation_arc(c2 - b2, tip - b2) * mt2[lo].rotation);
+    set_model_rotation(target, pt, &mt2, lo, r_lo);
+    let mt3 = model(target, pt);
+    set_model_rotation(target, pt, &mt3, ft, rotation);
+    *mt = model(target, pt);
 }
 
 /// Appends `values` to a channel's f32 samples ([`emptied`] made them f32).
