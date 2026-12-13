@@ -203,7 +203,7 @@ impl Csg {
     /// in one plane: one surface placed by two rounded motions.
     /// A candidate only: a result built with
     /// such pairs left uncut is kept or dropped by exact checks
-    /// ([`csg_points_repaired`]).
+    /// during offline repair.
     pub(crate) fn near_coplanar(&self, ia: u32, ib: u32, tol: f64) -> bool {
         let ta = self.solids[0].tris[ia as usize].map(|v| self.p(v));
         let tb = self.solids[1].tris[ib as usize].map(|v| self.p(v));

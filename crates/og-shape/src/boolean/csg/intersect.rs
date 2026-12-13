@@ -43,6 +43,7 @@ pub(crate) enum Origin {
     EdgeEdge(EdgeKey, EdgeKey),
     /// Three triangles of one mesh through one point (a self-union), in
     /// increasing order.
+    #[cfg(feature = "authoring")]
     Triple(u32, u32, u32),
 }
 
@@ -502,7 +503,10 @@ impl Csg {
             }
         }
     }
+}
 
+#[cfg(feature = "authoring")]
+impl Csg {
     /// The point where the planes of three triangles of mesh 0 meet
     /// (Cramer's rule, in a fixed order); None if two are parallel.
     pub(crate) fn three_planes(&self, t: [u32; 3]) -> Option<DVec3> {

@@ -6,6 +6,7 @@ use super::*;
 /// rounding error repaired ([`uncross`](crate::boolean::uncross)): unchanged, byte
 /// for byte, when none crosses; with the number of crossing pairs before
 /// and after.
+#[cfg(feature = "authoring")]
 pub fn uncross_output(
     a: &[DVec3],
     b: &[DVec3],

@@ -302,6 +302,7 @@ pub(crate) fn merge_points(c: &mut Csg, pieces: Vec<Piece>) -> Vec<Piece> {
 
 /// The self-union's steps: one mesh's arrangement with itself, keeping the
 /// pieces between winding number below 1 and at least 1.
+#[cfg(feature = "authoring")]
 pub(crate) fn arrange_self(points: Vec<DVec3>, s: Solid) -> (Csg, Vec<Kept>) {
     let empty = Solid {
         tris: Vec::new(),

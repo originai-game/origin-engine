@@ -44,7 +44,9 @@ use robust::{Coord, Coord3D, orient2d, orient3d};
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::boolean::{exact, selfcheck, sliver};
+#[cfg(feature = "authoring")]
+use crate::boolean::selfcheck;
+use crate::boolean::{exact, sliver};
 
 mod arrange;
 mod classify;
@@ -53,13 +55,17 @@ mod intersect;
 mod operands;
 mod pieces;
 mod rescue;
+#[cfg(feature = "authoring")]
 mod self_union;
 pub(crate) use arrange::*;
 pub(crate) use classify::*;
 pub(crate) use emit::*;
 pub(crate) use intersect::*;
 pub use operands::*;
-pub use rescue::*;
+use rescue::rejoined;
+#[cfg(feature = "authoring")]
+pub use rescue::uncross_output;
+#[cfg(feature = "authoring")]
 pub use self_union::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,7 +223,7 @@ pub struct CsgOutput {
 
 /// One pass of the arrangement (`robust`: the second, §5.4 item 5), with
 /// pairs of triangles within `flat` of each other's planes left uncut
-/// (0: none; [`csg_points_repaired`]).
+/// (0: none; nonzero only during offline repair).
 fn one_pass(
     a: (&[DVec3], &[[u32; 3]]),
     b: (&[DVec3], &[[u32; 3]]),
@@ -375,6 +381,7 @@ pub fn csg_points_traced(
 /// closed, manifold and crosses itself in fewer pairs; an open or
 /// non-manifold result is replaced only by one that does not cross itself
 /// at all.
+#[cfg(feature = "authoring")]
 pub fn csg_points_repaired(
     a: (&[DVec3], &[[u32; 3]]),
     b: (&[DVec3], &[[u32; 3]]),

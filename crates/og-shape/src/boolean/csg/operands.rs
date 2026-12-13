@@ -159,6 +159,7 @@ pub(crate) fn overlap(a: (DVec3, DVec3), b: (DVec3, DVec3)) -> bool {
 
 /// 2⁻⁴⁰ of the diagonal of the box around both operands' positions: the
 /// design's snap distance.
+#[cfg(feature = "authoring")]
 pub(crate) fn snap_distance(a: &[DVec3], b: &[DVec3]) -> f64 {
     let (mut lo, mut hi) = (DVec3::INFINITY, DVec3::NEG_INFINITY);
     for &p in a.iter().chain(b) {
