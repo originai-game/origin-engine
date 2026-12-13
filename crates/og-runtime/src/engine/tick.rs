@@ -863,8 +863,7 @@ pub(crate) fn take_restored_ui_stores(eng: &Engine, world: &mut og_ecs::World) {
 /// so JS boundary pumps skip idle FFI crossings in `O(1)`.
 pub(crate) fn publish_pending_mask(eng: &Engine) {
     use og_api::shared_layout::{
-        PENDING_INSPECTOR, PENDING_LOG, PENDING_PLATFORM, PENDING_ROOM, PENDING_SERVER,
-        PENDING_SHARED,
+        PENDING_LOG, PENDING_PLATFORM, PENDING_ROOM, PENDING_SERVER, PENDING_SHARED,
     };
     let id = eng.id;
     let mut mask = 0u32;
@@ -888,7 +887,7 @@ pub(crate) fn publish_pending_mask(eng: &Engine) {
     }
     #[cfg(not(feature = "publish"))]
     if crate::author::inspector::has_panel_update(eng) {
-        mask |= PENDING_INSPECTOR;
+        mask |= og_api::shared_layout::PENDING_INSPECTOR;
     }
     crate::data_plane::frame_header::update(|h| {
         h.pending_platform_msgs = mask;

@@ -8,7 +8,10 @@ use og_core::table::{Table, row_handle};
 use og_ecs::World;
 use serde_json::{Map, Value};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+#[cfg(not(feature = "publish"))]
+use std::collections::VecDeque;
+use std::collections::{BTreeMap, BTreeSet};
+#[cfg(not(feature = "publish"))]
 use std::sync::Arc;
 
 /// The column a TableRow field is declared with.
@@ -19,6 +22,7 @@ const COLUMN: &str = "TableRow";
 struct LoadedRow {
     id: String,
     handle: u64,
+    #[cfg(not(feature = "publish"))]
     value: Arc<Value>,
     wire: WireValue,
 }
@@ -41,11 +45,15 @@ struct Tables {
 }
 
 /// Maximum number of probe table checkpoints retained (matches `presentation::KEPT`).
+#[cfg(not(feature = "publish"))]
 const CHECKPOINT_CAP: usize = 16;
 
 /// og.table on one engine: the tables loaded into it and probe checkpoints.
 #[derive(Default)]
-pub(crate) struct ModuleState(RefCell<Tables>, RefCell<VecDeque<(u64, Tables)>>);
+pub(crate) struct ModuleState(
+    RefCell<Tables>,
+    #[cfg(not(feature = "publish"))] RefCell<VecDeque<(u64, Tables)>>,
+);
 
 fn asset_id(path: &str) -> String {
     og_bundle::runtime::asset_id(path).to_string()
@@ -118,12 +126,12 @@ fn build(
                     .map_err(|e| format!("{id}: row '{}': {e}", row.id))?;
                 layout.decode(&bytes)
             };
-            let wire = WireValue::from(canonical.clone());
             rows.push(LoadedRow {
                 id: row.id.clone(),
                 handle: row_handle(&id, &row.id),
-                value: Arc::new(canonical),
-                wire,
+                #[cfg(not(feature = "publish"))]
+                value: Arc::new(canonical.clone()),
+                wire: WireValue::from(canonical),
             });
         }
         Ok(rows)
