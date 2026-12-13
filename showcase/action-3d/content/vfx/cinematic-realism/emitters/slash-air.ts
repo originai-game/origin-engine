@@ -17,7 +17,7 @@ export default file.particles({
     1,
     1,
     1,
-    0
+    1
   ],
   "colorOverLife": [
     [

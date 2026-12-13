@@ -133,7 +133,7 @@ export const Knight = defineSystem(
   "Knight",
   {
     reads: [og.Damaged, og.AbilityUsed, og.Input, og.OrbitCamera, og.AttackMove, og.Ability, og.Stat, og.Modifier, og.Status, og.Health, Revenant],
-    writes: [Hero, og.Transform, og.CharacterController, og.Attack, og.Hurt, og.Guard, og.AnimationGraph, og.Stat, og.PostEffects, og.PointerLock, og.Vfx],
+    writes: [Hero, og.Transform, og.Parent, og.CharacterController, og.Attack, og.Hurt, og.Guard, og.AnimationGraph, og.Stat, og.PostEffects, og.PointerLock, og.Vfx],
     after: ["og.combat"],
     state: "session",
     value: "playing",
@@ -231,10 +231,12 @@ export const Knight = defineSystem(
         sound(world, action === Act.Heavy ? "swing-heavy" : "swing-light", 0.9);
       }
       const m = must(world.get(attack.move, og.AttackMove));
-      // The blade's arc as it starts to cut, at chest height along his heading.
       if (attack.tick === m.startup) {
         const asset = must(og.load.vfx(world, "base/vfx/cinematic-realism/slash"));
-        must(og.vfx.spawn(world, { asset, position: { x: t.position.x, y: t.position.y + 1.2, z: t.position.z }, quaternion: og.transform.fromHeading(hero.facing), scale: action === Act.Heavy ? 1.3 : 1 }));
+        must(og.vfx.spawn(world, {
+          asset, parent: world.find("knight/sword")!, position: { x: 0, y: -0.94, z: 0 },
+          params: [0, 1], scale: action === Act.Heavy ? 1.5 : 1,
+        }));
       }
       if (attack.tick >= m.startup - 6 && attack.tick < m.startup + m.active) {
         const lunge = action === Act.Heavy ? 3.8 : 2.4;
