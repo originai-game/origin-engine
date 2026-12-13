@@ -965,15 +965,17 @@ impl PaintRenderer {
                 "fs_paint",
             )
         });
-        // Every other pipeline a blend or a group draws with, asked for in
-        // the background (made from the renderer's second frame on,
-        // deferred.rs): the first page that shows one finds it made
-        // instead of waiting on its compile.
-        for p in pipelines[1..].iter().chain(&layer_pipelines) {
-            p.start_at(og_gpu::deferred::Priority::Background);
-        }
         let filters = FilterRunner::new(device);
-        filters.warm_in_background();
+        // Only the native pool holds background jobs until the second
+        // frame. On WebGPU they block the play gate; upload and upload_layers
+        // start just the blends and filters present in the paint list.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            for p in pipelines[1..].iter().chain(&layer_pipelines) {
+                p.start_at(og_gpu::deferred::Priority::Background);
+            }
+            filters.warm_in_background();
+        }
         let blank = og_gpu::target_texture(
             device,
             "ui paint blank",
