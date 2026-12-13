@@ -1686,7 +1686,7 @@
     },
     {
       "path": "content/emitters/tire-smoke.ts",
-      "sha256": "9afbaf2f676978d47075436324009f6fc9791e886820fa66b464fe56034da9ed",
+      "sha256": "afb0f8160acb762372bf665400b83c2476533e4e33c2615228f87cacca93e4a3",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"

@@ -20,11 +20,11 @@ function sliding(world: World): boolean {
 
 export function startTyres(world: World): void {
   const car = named(world, "car");
-  const smoke = must(og.load.emitter(world, "base/fx/smoke"));
+  const smoke = must(og.load.emitter(world, "base/vfx/cinematic-realism/emitters/tire-smoke"));
   for (const side of [-1, 1]) {
-    const e = must(world.spawn({ name: `smoke-${side < 0 ? "l" : "r"}`, parent: car, position: { x: side * 0.85, y: -0.4, z: -1.3 } }));
-    // Not emitting until a slide starts (stopTick before startTick).
-    must(world.insert(e, og.ParticleSystem, { emitter: smoke, seed: side < 0 ? 11 : 12, startTick: 1, stopTick: 0 }));
+    const e = must(world.spawn({ name: `smoke-${side < 0 ? "l" : "r"}`, parent: car, position: { x: side * 0.85, y: -0.25, z: -1.3 } }));
+    // An empty emission interval until a slide starts; stopTick 0 means continuous.
+    must(world.insert(e, og.ParticleSystem, { emitter: smoke, seed: side < 0 ? 11 : 12, startTick: 1, stopTick: 1 }));
   }
   for (let i = 0; i < MARKS; i++) {
     const e = must(world.spawn({ name: `mark-${i}`, position: { x: 0, y: -60, z: 0 }, scale: { x: 0.3, y: 1.2, z: 1 } }));
@@ -39,7 +39,7 @@ export const Smoke = defineSystem("Smoke", { reads: [Drive], writes: [Tyres, og.
   for (const name of ["smoke-l", "smoke-r"]) {
     const e = named(world, name);
     const ps = must(world.get(e, og.ParticleSystem));
-    const emitting = ps.startTick > ps.stopTick;
+    const emitting = ps.stopTick === 0;
     if (on && !emitting) must(world.set(e, og.ParticleSystem, { startTick: time.tick, stopTick: 0 }));
     if (!on && emitting) must(world.set(e, og.ParticleSystem, { stopTick: time.tick }));
   }

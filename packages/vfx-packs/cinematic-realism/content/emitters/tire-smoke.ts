@@ -1,14 +1,15 @@
 import { file, ref } from '@origingame/engine/author';
 
 export default file.particles({
+  "look": { "kind": "medium", "phase": 0.12 },
   "angularVelocity": [
     -25,
     25
   ],
   "color": [
-    1.7000000476837158,
-    1.7000000476837158,
-    1.75,
+    0.64,
+    0.66,
+    0.69,
     1
   ],
   "colorOverLife": [
@@ -22,12 +23,12 @@ export default file.particles({
       ]
     ],
     [
-      0.07999999821186066,
+      0.04,
       [
         1,
         1,
         1,
-        0.44999998807907104
+        0.32
       ]
     ],
     [
@@ -36,7 +37,7 @@ export default file.particles({
         1,
         1,
         1,
-        0.25999999046325684
+        0.09
       ]
     ],
     [
@@ -60,13 +61,15 @@ export default file.particles({
     1.2000000476837158,
     2.200000047683716
   ],
-  "maxParticles": 120,
+  "maxParticles": 512,
   "noise": {
     "frequency": 0.699999988079071,
     "scroll": 0.30000001192092896,
     "strength": 0.30000001192092896
   },
-  "rate": 50,
+  // A stationary burnout still smokes. In motion, keep the puffs overlapping per metre.
+  "rate": 24,
+  "rateOverDistance": 7,
   "rotation": [
     0,
     360
@@ -87,24 +90,24 @@ export default file.particles({
     "rows": 4
   },
   "size": [
-    0.30000001192092896,
-    0.5
+    0.95,
+    1.4
   ],
   "sizeOverLife": [
     [
       0,
-      0.5
+      0.7
     ],
     [
-      0.30000001192092896,
-      1
+      0.22,
+      1.65
     ],
     [
       1,
       2.5999999046325684
     ]
   ],
-  "softDistance": 0.30000001192092896,
+  "softDistance": 0.24,
   "speed": [
     0.5,
     1.600000023841858
