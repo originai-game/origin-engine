@@ -30,7 +30,12 @@
 //!   lacks). Weighted alone where the device writes no fragment storage.
 //! - [`Transparency::LinkedList`], the high tier: every fragment is also
 //!   kept in its pixel's own nodes in one storage arena (group 0 binding
-//!   12, [`Arena`]), up to [`RenderDesc::transparency_layers`] a pixel;
+//!   14, [`Arena`]), up to [`RenderDesc::transparency_layers`] a sample;
+//!   MSAA packs the keys to leave space for split triangle coverage in
+//!   the same pixel budget (five fragments for four layers). Where the
+//!   sample or storage budget is exceeded the entire pixel falls back;
+//!   the unused front target accumulates cover and emission depths to
+//!   distinguish light in front of smoke from light behind it. Otherwise
 //!   the resolve sorts a pixel's nodes by depth (equal depths by a stable
 //!   key of the draw and primitive) and composites them exactly. A pixel
 //!   with more fragments than nodes is resolved whole from the weighted
@@ -76,8 +81,8 @@ pub enum Transparency {
     #[default]
     Weighted,
     /// Per-pixel fragment lists, sorted and composited exactly up to
-    /// [`crate::RenderDesc::transparency_layers`] fragments a pixel; a pixel
-    /// with more is resolved weighted. Weighted where the device cannot
+    /// [`crate::RenderDesc::transparency_layers`] layers per sample within
+    /// the pixel's node budget. Weighted where the device cannot
     /// write storage from fragment shaders.
     LinkedList,
 }
@@ -117,7 +122,7 @@ pub(crate) const ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16
 pub(crate) const REVEAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 /// The front layer: its premultiplied colour and alpha, added (one
 /// fragment, or the coplanar ones that share the front), and the light
-/// effects add in front of it.
+/// effects add in front of it. Lists use this target for depth sums.
 pub(crate) const FRONT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// The light effects add behind the front layer (rgb, added unweighted).
 pub(crate) const EMIT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -201,6 +206,9 @@ pub(crate) fn pipeline_desc(
     let mut constants = constants.to_vec();
     if mode == Oit::List {
         constants.push(("OIT_KEY", 1.0));
+        if p.samples > 1 {
+            constants.push(("OIT_MSAA", 1.0));
+        }
     }
     let overrides: Vec<(Cow<'static, str>, f64)> = constants
         .iter()
@@ -500,8 +508,8 @@ impl Arena {
 pub struct TransparencyCounts {
     pub width: u32,
     pub height: u32,
-    /// The nodes a pixel keeps; a pixel whose count is above it was
-    /// resolved weighted.
+    /// The layers a sample can sort. With MSAA, split coverage can use
+    /// more fragments than this without overflowing the pixel.
     pub layers: u32,
     pub overflow_pixels: u32,
     pub counts: Vec<u32>,
@@ -555,7 +563,12 @@ impl Arena {
             height: words[1],
             layers: words[2],
             overflow_pixels: words[3],
-            counts: words[4..].to_vec(),
+            // oit_msaa_slot tags packed counts; the low seven bits hold
+            // the fragment count. Overflow and single-sample counts are plain.
+            counts: words[4..]
+                .iter()
+                .map(|&n| if n >= 0x8000_0000 { n & 127 } else { n })
+                .collect(),
         })
     }
 }
@@ -771,6 +784,7 @@ impl OitState {
 /// `OIT_SORT_LIMIT = limit` so the per-pixel sort array stays in registers).
 pub(crate) fn resolve_source(msaa: bool, list_limit: Option<u32>) -> String {
     let fullscreen = crate::post::FULLSCREEN_WGSL;
+    let list = list_limit.is_some();
     let (texture, sample) = if msaa {
         ("texture_multisampled_2d<f32>", "i32(s)")
     } else {
@@ -778,6 +792,8 @@ pub(crate) fn resolve_source(msaa: bool, list_limit: Option<u32>) -> String {
     };
     let mut s = format!(
         "{fullscreen}
+const OIT_LIST: bool = {list};
+const OIT_MSAA: bool = {msaa};
 @group(0) @binding(0) var oit_accum: {texture};
 @group(0) @binding(1) var oit_reveal: {texture};
 @group(0) @binding(2) var oit_front: {texture};

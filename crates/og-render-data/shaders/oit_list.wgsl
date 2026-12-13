@@ -19,14 +19,16 @@ struct OitNode {
 };
 
 // Front to back. Equal depths go by the fragments' keys (oit.wgsl
-// `oit_key`: the draw's transform, then the primitive, with the sample
-// mask in key.y's high bits), never by the order they arrived in nor by
-// their colours. Only one primitive drawn twice under one transform keeps
-// equal keys, and the insertion sort keeps those as they came.
+// `oit_key`: the draw's transform, then the primitive), never by mask.
+// Resolve collisions of compact keys deterministically as well.
 fn oit_before(a: OitNode, b: OitNode) -> bool {
   if (a.depth != b.depth) { return a.depth > b.depth; }
   if (a.key.x != b.key.x) { return a.key.x < b.key.x; }
-  return a.key.y < b.key.y;
+  if (a.key.y != b.key.y) { return a.key.y < b.key.y; }
+  if (a.color.a != b.color.a) { return a.color.a > b.color.a; }
+  if (a.color.r != b.color.r) { return a.color.r < b.color.r; }
+  if (a.color.g != b.color.g) { return a.color.g < b.color.g; }
+  return a.color.b < b.color.b;
 }
 
 fn oit_exact(p: vec2<i32>, sample: u32) -> vec4<f32> {
@@ -34,11 +36,14 @@ fn oit_exact(p: vec2<i32>, sample: u32) -> vec4<f32> {
   let height = oit_nodes[1];
   let budget = oit_nodes[2];
   let pixel = u32(p.y) * width + u32(p.x);
-  let count = oit_nodes[OIT_HEADER_WORDS + pixel];
-  // A pixel with more fragments than it sorts kept those that arrived
-  // first, an order-dependent subset: resolved whole from the weighted
-  // targets, which every fragment reached, and never mixed with it.
-  if (count > min(budget, OIT_SORT_LIMIT)) { return vec4<f32>(-1.0); }
+  var count = oit_nodes[OIT_HEADER_WORDS + pixel];
+  // Only a tagged MSAA count can exceed the sort budget: it guarantees
+  // the pixel fits and each sample has at most `budget` covered nodes.
+  if (OIT_MSAA && count >= 0x80000000u) {
+    count &= 127u;
+  } else if (count > min(budget, OIT_SORT_LIMIT)) {
+    return vec4<f32>(-1.0);
+  }
   // Fragment stores need not wait for the depth test, so a node may lie
   // behind the opaque scene: tested here against each sample's depth
   // (the pass's depth test is Greater), and kept only where it covered it.
@@ -47,10 +52,17 @@ fn oit_exact(p: vec2<i32>, sample: u32) -> vec4<f32> {
   var sorted: array<OitNode, OIT_SORT_LIMIT>;
   var used = 0u;
   for (var i = 0u; i < count; i++) {
-    let at = base + i * OIT_NODE_WORDS;
+    let at = base + i * select(OIT_NODE_WORDS, 4u, OIT_MSAA);
     let depth = bitcast<f32>(oit_nodes[at]);
-    let key = vec2<u32>(oit_nodes[at + 3u], oit_nodes[at + 4u]);
-    if (!(depth > opaque) || ((key.y >> 28u) & (1u << sample)) == 0u) { continue; }
+    if (!(depth > opaque)) { continue; }
+    let first = oit_nodes[at + 3u];
+    var key: vec2<u32>;
+    if (OIT_MSAA) {
+      if (((first >> 28u) & (1u << sample)) == 0u) { continue; }
+      key = vec2<u32>(first & 0x0fffffffu, 0u);
+    } else {
+      key = vec2<u32>(first, oit_nodes[at + 4u]);
+    }
     let rg = unpack_f16x2(oit_nodes[at + 1u]);
     let ba = unpack_f16x2(oit_nodes[at + 2u]);
     let node = OitNode(depth, vec4<f32>(rg, ba), key);

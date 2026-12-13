@@ -15,7 +15,7 @@
 // add (`emit`), dimmed by the mean transmittance in front of a source
 // spread evenly through a medium of the tail's whole transmittance R,
 // (1 - R) / -ln R: a fire inside its smoke.
-fn oit_weighted_color(accum: vec4<f32>, reveal: f32, emit: vec3<f32>) -> vec4<f32> {
+fn oit_weighted_color(accum: vec4<f32>, reveal: f32, emit: vec3<f32>, depths: vec4<f32>) -> vec4<f32> {
   let r = clamp(reveal, 0.0, 1.0);
   let alpha = 1.0 - r;
   // A saturated half float (infinity) stays finite; alpha is never
@@ -23,6 +23,17 @@ fn oit_weighted_color(accum: vec4<f32>, reveal: f32, emit: vec3<f32>) -> vec4<f3
   let sums = min(accum, vec4<f32>(65504.0));
   var seen = 1.0;
   if (r < 0.999) { seen = alpha / max(-log(max(r, 1e-6)), 1e-6); }
+  // List overflow: separated centroids approach either fully exposed
+  // light or the whole stack's transmission. Where the two coincide,
+  // keep the mixed-medium estimate. Relative reverse-Z separation makes
+  // the transition independent of the near plane; ignore half-float noise
+  // within 1%, treating a 6% separation as distinct layers.
+  if (all(depths > vec4<f32>(0.0)) && all(depths < vec4<f32>(65504.0))) {
+    let cover_z = depths.y / depths.x;
+    let light_z = depths.w / depths.z;
+    let delta = (light_z - cover_z) / max(cover_z, light_z);
+    seen = mix(seen, select(r, 1.0, delta > 0.0), smoothstep(0.01, 0.06, abs(delta)));
+  }
   return vec4<f32>(sums.rgb / max(sums.a, 1e-5) * alpha + min(emit, vec3<f32>(65504.0)) * seen, alpha);
 }
 
@@ -31,7 +42,8 @@ fn oit_weighted_color(accum: vec4<f32>, reveal: f32, emit: vec3<f32>) -> vec4<f3
 // average of coplanar ones) covering by one minus its transmittance, with
 // the light added in front of it whole.
 fn oit_hybrid_color(accum: vec4<f32>, reveal: vec2<f32>, front: vec4<f32>, emit: vec3<f32>) -> vec4<f32> {
-  let tail = oit_weighted_color(accum, reveal.x, emit);
+  if (OIT_LIST) { return oit_weighted_color(accum, reveal.x, emit, front); }
+  let tail = oit_weighted_color(accum, reveal.x, emit, vec4<f32>(0.0));
   let front_alpha = 1.0 - clamp(reveal.y, 0.0, 1.0);
   let sums = min(front, vec4<f32>(65504.0));
   let scale = select(1.0, front_alpha / sums.a, sums.a > 1e-5);

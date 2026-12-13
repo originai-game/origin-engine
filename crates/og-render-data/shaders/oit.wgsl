@@ -6,13 +6,12 @@
 //
 // Every transparent fragment of a frame is accumulated here, in both
 // transparency modes: into `accum` (RGBA16F, added) its premultiplied
-// colour and alpha times its weight, into `reveal` (R16F, multiplied) the
+// colour and alpha times its weight, into `reveal` (RG16F, multiplied) the
 // share of what lies behind that it lets through, and into `emit` (added,
 // unweighted) the light an effect gives off (fx_look.wgsl `FxOut.emit`),
 // which the resolve dims by the tail's transmittance in front of it. The
-// linked-list mode also keeps the fragment in its pixel's nodes
-// (oit_arena.wgsl, premultiplied) and uses these only where the pixel ran
-// out of nodes (oit_resolve.wgsl).
+// linked-list mode uses the otherwise idle `front` for depth sums, and
+// resolves these targets only where the pixel ran out of nodes.
 
 // Set by a lit module's OIT entry points before shading: the screen's
 // AO and contact shadows are the opaque surface's behind the fragment,
@@ -60,16 +59,25 @@ fn oit_limit(rgb: vec3<f32>, most: f32) -> vec3<f32> {
   return c * min(1.0, most / max(max(c.r, max(c.g, c.b)), 1e-20));
 }
 
+// In list pipelines `front`'s two pairs accumulate the depth centroids
+// of cover and light separately. Scale reverse Z up to keep distant,
+// faint fragments out of half-float subnormals.
+fn oit_depth_sum(weight: f32, depth: f32) -> vec2<f32> {
+  return vec2<f32>(weight, weight * depth * 64.0);
+}
+
 // A fragment's straight colour `color` (as the sorted blending drew it,
 // src alpha over the scene) into the weighted tail, its premultiplied
 // colour limited to OIT_MOST_LIGHT.
 fn oit_weighted(color: vec4<f32>, depth: f32) -> OitOutput {
   let alpha = clamp(color.a, 0.0, 1.0);
   let premultiplied = oit_limit(color.rgb * alpha, OIT_MOST_LIGHT);
+  var front = vec4<f32>(0.0);
+  if (OIT_KEY) { front = vec4<f32>(oit_depth_sum(alpha, depth), 0.0, 0.0); }
   return OitOutput(
     vec4<f32>(premultiplied, alpha) * oit_weight(alpha, depth),
     vec2<f32>(alpha, 0.0),
-    vec4<f32>(0.0),
+    front,
     vec4<f32>(0.0));
 }
 
@@ -94,6 +102,10 @@ fn oit_front(color: vec4<f32>) -> OitOutput {
 fn oit_weighted_fx(over: vec4<f32>, emit: vec3<f32>, depth: f32) -> OitOutput {
   var o = oit_weighted(over, depth);
   o.emit = vec4<f32>(oit_limit(emit, OIT_MOST_LIGHT), 0.0);
+  if (OIT_KEY) {
+    let power = dot(o.emit.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+    o.front = vec4<f32>(o.front.xy, oit_depth_sum(power / OIT_MOST_LIGHT, depth));
+  }
   return o;
 }
 

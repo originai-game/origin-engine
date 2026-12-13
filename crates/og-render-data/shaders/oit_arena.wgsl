@@ -7,18 +7,51 @@
 //
 // One arena of words: a header (the pass's width, height and nodes per
 // pixel, then the count of pixels that overflowed), one fragment count per
-// pixel, then each pixel's own nodes, five words each (20 bytes): the window
-// depth, packed RGBA16F premultiplied colour and alpha (2 words via
-// pack2x16float), and the fragment's
-// key (oit.wgsl `oit_key`) with its raster sample mask in the high four bits
-// of the second key word. A pixel's nodes are its own, so the order the GPU
-// runs fragments in never decides which pixel keeps a fragment: a pixel keeps
-// its first nodes-per-pixel fragments, and one with more is counted once
-// in the header and resolved whole from the weighted targets.
+// pixel, then each pixel's own nodes, five words each (20 bytes): window
+// depth, packed RGBA16F premultiplied colour and alpha (2 words), and the
+// fragment's key. With MSAA a compact key and mask share a word,
+// leaving room for split coverage in the same allocation. If either the
+// storage or a sample's sort budget overflows, count the pixel once and
+// resolve it whole from the weighted targets, never a subset of nodes.
 @group(0) @binding(14) var<storage, read_write> oit_arena: array<atomic<u32>>;
 
 const OIT_HEADER_WORDS: u32 = 4u;
 const OIT_NODE_WORDS: u32 = 5u;
+override OIT_MSAA: bool = false;
+
+// A shared triangle edge can contribute two disjoint masks for just
+// one layer. Count the fragments (low seven bits, at most 40 nodes) and
+// each sample's layers (four six-bit fields, budget <= 32) together.
+// The high bit tags this packed count. On overflow revert to a plain
+// fragment count so dense pixels cannot wrap the individual fields.
+fn oit_msaa_slot(counter: u32, budget: u32, mask: u32) -> u32 {
+  let lanes = vec4<u32>(7u, 13u, 19u, 25u);
+  let inc = (vec4<u32>(mask) >> vec4<u32>(0u, 1u, 2u, 3u)) & vec4<u32>(1u);
+  let add = inc << lanes;
+  let capacity = budget * OIT_NODE_WORDS / 4u;
+  var old = atomicLoad(&oit_arena[counter]);
+  loop {
+    if (old != 0u && old < 0x80000000u) {
+      atomicAdd(&oit_arena[counter], 1u);
+      break;
+    }
+    let slot = old & 127u;
+    let next = old + 1u + add.x + add.y + add.z + add.w;
+    let layers = (vec4<u32>(next) >> lanes) & vec4<u32>(63u);
+    let overflow = slot >= capacity || any(layers > vec4<u32>(budget));
+    let value = select(next | 0x80000000u, slot + 1u, overflow);
+    let result = atomicCompareExchangeWeak(&oit_arena[counter], old, value);
+    if (result.exchanged) {
+      if (overflow) {
+        atomicAdd(&oit_arena[3], 1u);
+        break;
+      }
+      return slot;
+    }
+    old = result.old_value;
+  }
+  return capacity;
+}
 
 // A straight-coloured fragment into its pixel's nodes.
 fn oit_store(position: vec4<f32>, color: vec4<f32>, mask: u32, key: vec2<u32>) {
@@ -43,19 +76,30 @@ fn oit_store_premultiplied(position: vec4<f32>, light: vec4<f32>, mask: u32, key
   let px = vec2<u32>(position.xy);
   if (px.x >= width || px.y >= height) { return; }
   let p = px.y * width + px.x;
-  let slot = atomicAdd(&oit_arena[OIT_HEADER_WORDS + p], 1u);
-  if (slot >= budget) {
-    if (slot == budget) { atomicAdd(&oit_arena[3], 1u); }
-    return;
+  let base = OIT_HEADER_WORDS + width * height + p * budget * OIT_NODE_WORDS;
+  var node: u32;
+  if (OIT_MSAA) {
+    let slot = oit_msaa_slot(OIT_HEADER_WORDS + p, budget, mask);
+    if (slot >= budget * OIT_NODE_WORDS / 4u) { return; }
+    node = base + slot * 4u;
+    // Keep the most significant draw and primitive bits in sort order.
+    let compact = ((key.x >> 8u) << 4u) | ((key.y >> 24u) & 15u);
+    atomicStore(&oit_arena[node + 3u], compact | ((mask & 15u) << 28u));
+  } else {
+    let slot = atomicAdd(&oit_arena[OIT_HEADER_WORDS + p], 1u);
+    if (slot >= budget) {
+      if (slot == budget) { atomicAdd(&oit_arena[3], 1u); }
+      return;
+    }
+    node = base + slot * OIT_NODE_WORDS;
+    atomicStore(&oit_arena[node + 3u], key.x);
+    atomicStore(&oit_arena[node + 4u], key.y & 0x0fffffffu);
   }
-  let node = OIT_HEADER_WORDS + width * height + (p * budget + slot) * OIT_NODE_WORDS;
   // Half floats end at 65504; past it scaled whole, as the weighted targets.
   let rgb = oit_limit(light.rgb, 65504.0);
   atomicStore(&oit_arena[node], bitcast<u32>(position.z));
   atomicStore(&oit_arena[node + 1u], pack_f16x2(rgb.rg));
   atomicStore(&oit_arena[node + 2u], pack_f16x2(vec2<f32>(rgb.b, alpha)));
-  atomicStore(&oit_arena[node + 3u], key.x);
-  atomicStore(&oit_arena[node + 4u], (key.y & 0x0fffffffu) | ((mask & 15u) << 28u));
 }
 
 // Hybrid transparency (Maule, Comba, Torchelsen and Bastos, I3D 2013),
