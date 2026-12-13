@@ -12,6 +12,7 @@
 //! state, and nothing here is read by the simulation.
 #![allow(clippy::disallowed_methods)]
 
+use crate::synth::Wave;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The knobs a live synth has: positions in its parameter list.
@@ -45,16 +46,6 @@ pub mod param {
         (0.0, 1.0),
         (0.0, 5.0),
     ];
-}
-
-/// The oscillator's shape; `Noise` is white noise alone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Wave {
-    Sine,
-    Triangle,
-    Saw,
-    Square,
-    Noise,
 }
 
 /// What the filter passes.

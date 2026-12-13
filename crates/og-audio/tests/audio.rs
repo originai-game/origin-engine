@@ -329,7 +329,8 @@ fn a_sound_scatter_emits_its_grains_within_its_budget() {
 /// it does not end.
 #[test]
 fn a_live_synth_plays_its_knobs() {
-    use og_audio::live_synth::{Filter, LiveSynthDesc, Wave, param};
+    use og_audio::live_synth::{Filter, LiveSynthDesc, param};
+    use og_audio::synth::Wave;
     use og_audio::{AudioSource, Transform};
 
     // The left channel of `seconds` of a synth whose knob is turned to

@@ -577,7 +577,8 @@ pub fn og_audio_create_stream(world: u32, desc: Option<&[u8]>) -> Result<u64, St
 /// `og.audio.createLiveSynth`: a live synth in the bank, listed among the
 /// loaded sounds (its frames are 0: it has no samples and no end).
 pub fn og_audio_create_live_synth(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
-    use og_audio::live_synth::{Filter, LfoShape, LiveSynthDesc, Wave, param};
+    use og_audio::live_synth::{Filter, LfoShape, LiveSynthDesc, param};
+    use og_audio::synth::Wave;
     let eng = engine(world)?;
     let d: wire::LiveSynthDesc = wire::decode(desc, "desc")?;
     let mut params = [0.0; param::COUNT];
