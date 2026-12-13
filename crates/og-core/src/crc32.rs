@@ -1,4 +1,4 @@
-//! Standard IEEE 802.3 / ISO-HDLC CRC-32 (PNG, ZIP/USDZ), backed by `crc32fast`.
+//! Standard IEEE 802.3 / ISO-HDLC CRC-32 for PNG chunks, backed by `crc32fast`.
 
 /// Computes the IEEE 802.3 CRC-32 checksum of `bytes`.
 #[inline]

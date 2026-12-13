@@ -1,7 +1,7 @@
 //! `shape unwrap <mesh> [-o out]`: the file's parts joined and UV-unwrapped
 //! (`og_shape_tools::unwrap`), as JSON: the charts, the UV scale and the
 //! measures with the new UVs. With `-o`, writes a plain GLB with the UVs
-//! (OBJ and STL carry none). A skinned file of one part is unwrapped as
+//! (OBJ carries none). A skinned file of one part is unwrapped as
 //! it is; the plain GLB refuses its skin.
 
 use std::path::PathBuf;

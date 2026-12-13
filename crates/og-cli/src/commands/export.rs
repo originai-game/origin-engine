@@ -37,20 +37,11 @@ use std::path::{Path, PathBuf};
 pub struct ExportModelReq {
     /// Cooked model content ID or mesh file (`.glb`, `.gltf`).
     pub input: String,
-    /// Output interchange path (`.glb`, `.obj`, `.stl`, `.usdz`, `.urdf`).
+    /// Output path (`.glb` or `.obj`). For other formats, convert the GLB in an external tool such as Blender.
     pub out: String,
     /// LOD level for cooked models (default 0).
     #[serde(default)]
     pub lod: Option<usize>,
-    /// URDF link density.
-    #[serde(default)]
-    pub density: Option<f64>,
-    /// URDF joint effort limit.
-    #[serde(default)]
-    pub effort: Option<f64>,
-    /// URDF joint velocity limit.
-    #[serde(default)]
-    pub velocity: Option<f64>,
     /// OBJ unit scale in millimetres.
     #[serde(default)]
     pub unit_mm: Option<f64>,
@@ -73,7 +64,7 @@ impl Action for ExportModelAction {
 
     const NAME: &'static str = "export.model";
     const CLI_PATH: &'static str = "export model";
-    const SUMMARY: &'static str = "Export a cooked asset or raw model to an interchange file";
+    const SUMMARY: &'static str = "Export a cooked asset or raw model to GLB or OBJ";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "input",
@@ -95,15 +86,6 @@ impl Action for ExportModelAction {
                     .to_string_lossy()
                     .into_owned(),
             ];
-            if let Some(v) = req.density {
-                argv.extend(["--density".into(), v.to_string()]);
-            }
-            if let Some(v) = req.effort {
-                argv.extend(["--effort".into(), v.to_string()]);
-            }
-            if let Some(v) = req.velocity {
-                argv.extend(["--velocity".into(), v.to_string()]);
-            }
             if let Some(v) = req.unit_mm {
                 argv.extend(["--unit-mm".into(), v.to_string()]);
             }

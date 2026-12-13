@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 autotests = false
-description = "Thin interop exporters (glTF/GLB, USD, URDF, OBJ, STL) and shared-codec import adapters for og-shape. Linked by tools only, never the runtime."
+description = "Thin interop exporters (glTF/GLB, OBJ) and shared-codec import adapters for og-shape. Linked by tools only, never the runtime."
 
 [dependencies]
 og-core = { path = "../og-core" }

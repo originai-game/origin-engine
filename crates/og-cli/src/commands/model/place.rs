@@ -4,7 +4,7 @@
 //! its base. Each step is optional and the report gives the numbers
 //! before and after (`og_shape_tools::PlaceReport`). With `-o`, writes the
 //! parts placed: GLB with their skins, UVs and base-colour textures, or
-//! OBJ or STL.
+//! OBJ.
 //!
 //! `--up` and `--front` name the file's own axes (as every mesh command
 //! reads them; `--z-up` is `--up +z --front -y`); the report's `up` and
@@ -13,18 +13,15 @@
 //! unit: `1.2`, `1.2m`,
 //! `90cm`, `900mm`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use og_interop::gltf::write::glb;
-use og_interop::obj::write::obj;
-use og_interop::stl::write::stl;
 use og_shape::mesh::Solid;
 use og_shape_tools::{Import, Pivot, Place, Size, place as place_parts};
 
 use super::args::{Args, IMPORT_OPTIONS};
-use super::export::written;
+use super::export::{encode_parts, written};
 use super::report::{self, object};
-use super::source::{Local, Mesh, extension, load_mesh, scene};
+use super::source::{Local, extension, load_mesh};
 use super::{Failure, Files, failed};
 
 /// What to place. The zero value has no input; with an input, it
@@ -87,25 +84,6 @@ pub fn place(files: &dyn Files, d: &PlaceDesc) -> Result<String, Failure> {
         ("place", r.to_json()),
         ("output", output),
     ]))
-}
-
-/// A mesh file's parts, as placed here, in the format `out` names: GLB
-/// keeps skins, UVs, vertex colours and each part's material with its
-/// maps.
-fn encode_parts(mesh: &Mesh, parts: &[(String, Solid)], out: &Path) -> Result<Vec<u8>, Failure> {
-    let mut s = scene(&mesh.name, parts);
-    for (part, p) in s.parts.iter_mut().zip(&mesh.imported.parts) {
-        part.material = p.material.clone();
-    }
-    match extension(out).as_str() {
-        "glb" => glb(&s).map_err(failed),
-        "obj" => obj(&s).map(String::into_bytes).map_err(failed),
-        "stl" => stl(&s).map_err(failed),
-        _ => Err(Failure::Usage(format!(
-            "{}: name the output .glb, .obj or .stl",
-            out.display()
-        ))),
-    }
 }
 
 /// A length (`1.2m`, `90cm`, `900mm`; a bare number is metres, the

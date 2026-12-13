@@ -8,7 +8,7 @@
 //! in the report; it comes after the steps that drop or move vertices,
 //! so the output stands on the base it reports. The repair's and the
 //! decimation's lengths are the file's. The output is a plain GLB with the UVs
-//! (one node, one mesh), or OBJ or STL without them. Repair and unwrap
+//! (one node, one mesh), or OBJ without them. Repair and unwrap
 //! take their zero values unless set, as in `shape repair` and
 //! `shape unwrap`.
 //!

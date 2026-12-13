@@ -4,22 +4,18 @@
 //! per part, each hull's vertices, triangles, volume, concavity (how
 //! deep the part's surface lies under the hull) and `outside` (how far
 //! the part pokes out of a hull thinned by `--max-vertices`). With `-o`,
-//! writes the hulls alone as parts named `<part>.collider.<k>`: GLB, OBJ
-//! or STL.
+//! writes the hulls alone as parts named `<part>.collider.<k>`: GLB or OBJ.
 
 use std::path::PathBuf;
 
-use og_interop::gltf::write::glb;
-use og_interop::obj::write::obj;
-use og_interop::stl::write::stl;
 use og_shape::mesh::Solid;
 use og_shape_tools::{Collide, Import, colliders};
 
 use super::args::{Args, IMPORT_OPTIONS};
-use super::export::written;
+use super::export::{encode_scene, written};
 use super::report::{array, object, string};
-use super::source::{Local, extension, load_mesh, scene};
-use super::{Failure, Files, failed};
+use super::source::{Local, load_mesh, scene};
+use super::{Failure, Files};
 
 /// What to cover. The zero value has no input; with an input, one hull
 /// a part.
@@ -76,17 +72,7 @@ pub fn collide(files: &dyn Files, d: &CollideDesc) -> Result<String, Failure> {
         None => "null".to_string(),
         Some(path) => {
             let s = scene(&mesh.name, &hulls);
-            let bytes = match extension(path).as_str() {
-                "glb" => glb(&s).map_err(failed)?,
-                "obj" => obj(&s).map(String::into_bytes).map_err(failed)?,
-                "stl" => stl(&s).map_err(failed)?,
-                _ => {
-                    return Err(Failure::Usage(format!(
-                        "{}: name the output .glb, .obj or .stl",
-                        path.display()
-                    )));
-                }
-            };
+            let bytes = encode_scene(&s, path)?;
             files.write(path, &bytes)?;
             written(path, bytes.len())
         }

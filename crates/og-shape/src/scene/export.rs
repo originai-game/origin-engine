@@ -8,7 +8,7 @@ use crate::mesh::Solid;
 use crate::scene::image::Texture;
 use og_core::math::double;
 
-/// Millimetres to metres: glTF, OBJ, STL and URDF write metres.
+/// Millimetres to metres: glTF and OBJ write metres.
 pub const METRES: f64 = 1e-3;
 
 /// Kernel Z-up `(x, y, z)` to glTF / OBJ Y-up `(x, z, -y)` (right-handed).
@@ -170,7 +170,7 @@ pub enum JointKind {
     /// Moves every way: no axis, no range.
     Floating,
     /// Does not move: a named mount point, written `fixed`, with no axis,
-    /// range or mimic (URDF's `fixed`).
+    /// range or mimic.
     Fixed,
 }
 

@@ -8,7 +8,7 @@
 //!
 //! - [`measure`]: measures as JSON, with no thresholds.
 //! - [`preview`]: engine-rendered views and UV layouts.
-//! - [`export`]: GLB, OBJ or STL.
+//! - [`export`]: GLB or OBJ.
 //! - [`repair`], [`decimate`], [`unwrap`]: the mesh tools on a mesh file.
 //! - [`place`]: a mesh file turned, sized and moved to a base pivot.
 //! - [`process`]: the chain import → repair → decimate → unwrap →

@@ -5,7 +5,7 @@
 //! (`og_shape_tools::lods`): level k keeps `ratio`^k of the triangles, or,
 //! with a target, level 1 keeps `target` and each next level half the
 //! one before. They are written as `<out stem>.lod1.<ext>` … With `-o`,
-//! writes each level (a plain GLB, OBJ or STL).
+//! writes each level (GLB or OBJ).
 
 use std::path::{Path, PathBuf};
 
