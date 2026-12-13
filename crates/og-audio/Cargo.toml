@@ -25,6 +25,7 @@ cpal = { version = "0.17.1", optional = true }
 device = ["dep:cpal"]
 
 [dev-dependencies]
+og-blob = { path = "../og-blob", features = ["audio-encode"] }
 proptest = { workspace = true }
 
 [[test]]

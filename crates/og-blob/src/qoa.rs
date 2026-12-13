@@ -18,10 +18,6 @@ const MAGIC: u32 = 0x716f_6166; // "qoaf"
 /// The most channels a QOA frame header can name.
 pub const MAX_CHANNELS: usize = 8;
 
-const QUANT_TAB: [i32; 17] = [7, 7, 7, 5, 5, 3, 3, 1, 0, 0, 2, 2, 4, 4, 6, 6, 6];
-const RECIPROCAL_TAB: [i32; 16] = [
-    65536, 9363, 3121, 1457, 781, 475, 311, 216, 156, 117, 90, 71, 57, 47, 39, 32,
-];
 const DEQUANT_TAB: [[i32; 8]; 16] = [
     [1, -1, 3, -3, 5, -5, 7, -7],
     [5, -5, 18, -18, 32, -32, 49, -49],
@@ -77,105 +73,118 @@ fn clamp_s16(v: i32) -> i32 {
     v.clamp(-32768, 32767)
 }
 
-fn div(v: i32, scalefactor: usize) -> i32 {
-    let reciprocal = RECIPROCAL_TAB[scalefactor];
-    // In i64: a full-scale residual times the largest reciprocal overflows i32.
-    let n = ((i64::from(v) * i64::from(reciprocal) + (1 << 15)) >> 16) as i32;
-    n + ((v > 0) as i32 - (v < 0) as i32) - ((n > 0) as i32 - (n < 0) as i32)
-}
+#[cfg(feature = "audio-encode")]
+pub use encoder::*;
 
-/// Encodes interleaved 16-bit samples (`channels` per frame, 1..=8).
-pub fn encode(samples: &[i16], channels: usize, sample_rate: u32) -> Result<Vec<u8>, String> {
-    if channels == 0 || channels > MAX_CHANNELS {
-        return Err(format!(
-            "{channels} channels; QOA carries 1 to {MAX_CHANNELS}"
-        ));
+#[cfg(feature = "audio-encode")]
+mod encoder {
+    use super::*;
+
+    const QUANT_TAB: [i32; 17] = [7, 7, 7, 5, 5, 3, 3, 1, 0, 0, 2, 2, 4, 4, 6, 6, 6];
+    const RECIPROCAL_TAB: [i32; 16] = [
+        65536, 9363, 3121, 1457, 781, 475, 311, 216, 156, 117, 90, 71, 57, 47, 39, 32,
+    ];
+
+    fn div(v: i32, scalefactor: usize) -> i32 {
+        let reciprocal = RECIPROCAL_TAB[scalefactor];
+        // In i64: a full-scale residual times the largest reciprocal overflows i32.
+        let n = ((i64::from(v) * i64::from(reciprocal) + (1 << 15)) >> 16) as i32;
+        n + ((v > 0) as i32 - (v < 0) as i32) - ((n > 0) as i32 - (n < 0) as i32)
     }
-    if sample_rate == 0 || sample_rate > 0xff_ffff {
-        return Err(format!(
-            "sample rate {sample_rate} does not fit QOA's 24 bits"
-        ));
-    }
-    if !samples.len().is_multiple_of(channels) {
-        return Err("sample count is not a multiple of the channel count".into());
-    }
-    let frames = samples.len() / channels;
-    if frames > u32::MAX as usize {
-        return Err("too many samples for one QOA file".into());
-    }
-    let mut out = Vec::with_capacity(8 + frames * channels / 2 + 64);
-    out.extend_from_slice(&MAGIC.to_be_bytes());
-    out.extend_from_slice(&(frames as u32).to_be_bytes());
-    let mut lms = vec![Lms::new(); channels];
-    let mut prev_sf = vec![0usize; channels];
-    let mut start = 0;
-    while start < frames {
-        let len = FRAME_LEN.min(frames - start);
-        let slices = len.div_ceil(SLICE_LEN);
-        let frame_size = 8 + LMS_LEN * 4 * channels + 8 * slices * channels;
-        out.push(channels as u8);
-        out.extend_from_slice(&sample_rate.to_be_bytes()[1..]);
-        out.extend_from_slice(&(len as u16).to_be_bytes());
-        out.extend_from_slice(&(frame_size as u16).to_be_bytes());
-        for l in &lms {
-            let mut h: u64 = 0;
-            let mut w: u64 = 0;
-            for i in 0..LMS_LEN {
-                h = (h << 16) | (l.history[i] as i16 as u16 as u64);
-                w = (w << 16) | (l.weights[i] as i16 as u16 as u64);
-            }
-            out.extend_from_slice(&h.to_be_bytes());
-            out.extend_from_slice(&w.to_be_bytes());
+
+    /// Encodes interleaved 16-bit samples (`channels` per frame, 1..=8).
+    pub fn encode(samples: &[i16], channels: usize, sample_rate: u32) -> Result<Vec<u8>, String> {
+        if channels == 0 || channels > MAX_CHANNELS {
+            return Err(format!(
+                "{channels} channels; QOA carries 1 to {MAX_CHANNELS}"
+            ));
         }
-        for slice_start in (0..len).step_by(SLICE_LEN) {
-            let slice_len = SLICE_LEN.min(len - slice_start);
-            for c in 0..channels {
-                let at = |i: usize| samples[(start + slice_start + i) * channels + c] as i32;
-                // Try every scale factor (starting from the previous one, as
-                // the reference does) and keep the one with the least error.
-                let mut best: Option<(u64, u64, usize, Lms)> = None;
-                for sfi in 0..16 {
-                    let sf = (sfi + prev_sf[c]) % 16;
-                    let mut l = lms[c];
-                    let mut slice: u64 = sf as u64;
-                    let mut error: u64 = 0;
-                    for i in 0..slice_len {
-                        let sample = at(i);
-                        let predicted = l.predict();
-                        let residual = sample - predicted;
-                        let scaled = div(residual, sf).clamp(-8, 8);
-                        let quantized = QUANT_TAB[(scaled + 8) as usize];
-                        let dequantized = DEQUANT_TAB[sf][quantized as usize];
-                        let reconstructed = clamp_s16(predicted + dequantized);
-                        let weights_penalty =
-                            (l.weights.iter().map(|&w| w as i64 * w as i64).sum::<i64>() >> 18)
-                                - 0x8ff;
-                        let mut e = (sample - reconstructed) as i64;
-                        e *= e;
-                        if weights_penalty > 0 {
-                            e += weights_penalty * weights_penalty;
-                        }
-                        error = error.saturating_add(e as u64);
-                        if best.is_some_and(|(be, ..)| error >= be) {
-                            break;
-                        }
-                        l.update(reconstructed, dequantized);
-                        slice = (slice << 3) | quantized as u64;
-                    }
-                    if best.is_none_or(|(be, ..)| error < be) {
-                        best = Some((error, slice, sf, l));
-                    }
+        if sample_rate == 0 || sample_rate > 0xff_ffff {
+            return Err(format!(
+                "sample rate {sample_rate} does not fit QOA's 24 bits"
+            ));
+        }
+        if !samples.len().is_multiple_of(channels) {
+            return Err("sample count is not a multiple of the channel count".into());
+        }
+        let frames = samples.len() / channels;
+        if frames > u32::MAX as usize {
+            return Err("too many samples for one QOA file".into());
+        }
+        let mut out = Vec::with_capacity(8 + frames * channels / 2 + 64);
+        out.extend_from_slice(&MAGIC.to_be_bytes());
+        out.extend_from_slice(&(frames as u32).to_be_bytes());
+        let mut lms = vec![Lms::new(); channels];
+        let mut prev_sf = vec![0usize; channels];
+        let mut start = 0;
+        while start < frames {
+            let len = FRAME_LEN.min(frames - start);
+            let slices = len.div_ceil(SLICE_LEN);
+            let frame_size = 8 + LMS_LEN * 4 * channels + 8 * slices * channels;
+            out.push(channels as u8);
+            out.extend_from_slice(&sample_rate.to_be_bytes()[1..]);
+            out.extend_from_slice(&(len as u16).to_be_bytes());
+            out.extend_from_slice(&(frame_size as u16).to_be_bytes());
+            for l in &lms {
+                let mut h: u64 = 0;
+                let mut w: u64 = 0;
+                for i in 0..LMS_LEN {
+                    h = (h << 16) | (l.history[i] as i16 as u16 as u64);
+                    w = (w << 16) | (l.weights[i] as i16 as u16 as u64);
                 }
-                let (_, mut slice, sf, l) = best.expect("sixteen candidates");
-                prev_sf[c] = sf;
-                lms[c] = l;
-                slice <<= (SLICE_LEN - slice_len) * 3;
-                out.extend_from_slice(&slice.to_be_bytes());
+                out.extend_from_slice(&h.to_be_bytes());
+                out.extend_from_slice(&w.to_be_bytes());
             }
+            for slice_start in (0..len).step_by(SLICE_LEN) {
+                let slice_len = SLICE_LEN.min(len - slice_start);
+                for c in 0..channels {
+                    let at = |i: usize| samples[(start + slice_start + i) * channels + c] as i32;
+                    // Try every scale factor (starting from the previous one, as
+                    // the reference does) and keep the one with the least error.
+                    let mut best: Option<(u64, u64, usize, Lms)> = None;
+                    for sfi in 0..16 {
+                        let sf = (sfi + prev_sf[c]) % 16;
+                        let mut l = lms[c];
+                        let mut slice: u64 = sf as u64;
+                        let mut error: u64 = 0;
+                        for i in 0..slice_len {
+                            let sample = at(i);
+                            let predicted = l.predict();
+                            let residual = sample - predicted;
+                            let scaled = div(residual, sf).clamp(-8, 8);
+                            let quantized = QUANT_TAB[(scaled + 8) as usize];
+                            let dequantized = DEQUANT_TAB[sf][quantized as usize];
+                            let reconstructed = clamp_s16(predicted + dequantized);
+                            let weights_penalty =
+                                (l.weights.iter().map(|&w| w as i64 * w as i64).sum::<i64>() >> 18)
+                                    - 0x8ff;
+                            let mut e = (sample - reconstructed) as i64;
+                            e *= e;
+                            if weights_penalty > 0 {
+                                e += weights_penalty * weights_penalty;
+                            }
+                            error = error.saturating_add(e as u64);
+                            if best.is_some_and(|(be, ..)| error >= be) {
+                                break;
+                            }
+                            l.update(reconstructed, dequantized);
+                            slice = (slice << 3) | quantized as u64;
+                        }
+                        if best.is_none_or(|(be, ..)| error < be) {
+                            best = Some((error, slice, sf, l));
+                        }
+                    }
+                    let (_, mut slice, sf, l) = best.expect("sixteen candidates");
+                    prev_sf[c] = sf;
+                    lms[c] = l;
+                    slice <<= (SLICE_LEN - slice_len) * 3;
+                    out.extend_from_slice(&slice.to_be_bytes());
+                }
+            }
+            start += len;
         }
-        start += len;
+        Ok(out)
     }
-    Ok(out)
 }
 
 /// A decoded QOA file.
@@ -196,6 +205,7 @@ fn be_u64(b: &[u8], at: usize) -> Option<u64> {
 /// frames decode exactly as they do in the whole file). The first is the
 /// file's header (the whole length) followed by the first chunk's frames;
 /// the others are frames only.
+#[cfg(feature = "audio-encode")]
 pub fn split(bytes: &[u8], per_chunk: usize) -> Result<Vec<Vec<u8>>, String> {
     let bad = |what: &str| format!("malformed QOA: {what}");
     let header = be_u64(bytes, 0).ok_or_else(|| bad("no header"))?;

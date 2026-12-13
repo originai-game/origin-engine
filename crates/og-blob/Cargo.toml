@@ -7,6 +7,10 @@ license.workspace = true
 rust-version.workspace = true
 description = "Origin Engine .ogb: the current cooked blob container (header with layout-derived type hash and cook stamp; named, aligned sections)."
 
+[features]
+# Playback needs the packet indexes and decoders, never the cook's encoders.
+audio-encode = []
+
 [dependencies]
 bytemuck = { workspace = true }
 lz4_flex = { workspace = true }
