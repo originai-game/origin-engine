@@ -17,6 +17,11 @@ pub struct Vfx {
     pub asset: VfxAsset,
     /// Its random seed: what `random` values, emitters and sound pitches pick (instances with different seeds differ).
     pub seed: u32,
+    /// Who caused the effect (0 for none). Copied to og.VfxEvent even if despawned; does not parent the effect.
+    #[og::weak]
+    pub source: Entity,
+    /// Game surface tag, as on og.Collider (0 if unspecified). Copied to og.VfxEvent.
+    pub surfaceTag: u32,
     /// The tick it started: write the tick (`world.tick`) to play it, or to play it again (from its start, even in the tick og.vfx ran it). Its default, never written, waits: an effect spawned ahead of its use plays nothing until a tick is written.
     #[og::default(4294967295)]
     #[og::unit(tick)]
@@ -46,8 +51,12 @@ pub struct Vfx {
     /// Three.js layers, as Mesh.layers: its emitters and effect meshes are drawn by cameras whose masks share a bit with it.
     #[og::default(1)]
     pub layers: u32,
-    /// Higher draws first under maxVfx and maxVfxParticles pressure. Equal priorities keep looping effects first, then newer ones. Drawing never gates cues.
+    /// Higher draws first under maxVfx and maxVfxParticles pressure. Equal priorities keep looping effects first, then larger screen coverage bands, then newer effects. Drawing never gates cues.
     pub priority: i32,
+    /// World radius supplied by the game, including scale. Only over budget, within the same priority and looping class, a positive radius ranks by main-camera screen coverage band. Zero keeps the ordinary band.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub significanceRadius: f32,
     /// Freeze this effect's clock during hit stop, including any pending cues and trail history. Defaults to false.
     pub pauseOnHitStop: bool,
     /// Local direction from the trail head across its width. Zero faces the camera; a nonzero axis sweeps the trail's width from its moving socket in 3D.
@@ -112,6 +121,14 @@ pub struct VfxEvent {
     /// Its time in the effect.
     #[og::unit(s)]
     pub time: f32,
+    /// Effective values when the event fired, including defaults, in og.vfx.info's params order.
+    pub params: List<f32, 4>,
+    /// The effect's seed when the event fired.
+    pub seed: u32,
+    /// The effect's source when the event fired (0 for none; may have despawned).
+    pub source: Entity,
+    /// The effect's surfaceTag when the event fired (0 if unspecified).
+    pub surfaceTag: u32,
 }
 
 /// A composed effect ended: it stopped (og.Vfx.stopTick, or a non-looping effect's end) and its particles, trails and sounds lived out. Read in the tick after; with og.Vfx.despawn its entity is gone by then.
@@ -128,6 +145,10 @@ pub struct VfxEnded {
 pub struct VfxSpawnDesc {
     /// The effect (og.load.vfx).
     pub asset: VfxAsset,
+    /// Who caused the effect (og.Vfx.source), independent of parent.
+    pub source: Option<Entity>,
+    /// Game surface tag (og.Vfx.surfaceTag), e.g. a hit's surfaceTag. Defaults to 0.
+    pub surfaceTag: u32,
     /// Where: in the world, or in the parent's space with a parent.
     #[og::unit(m)]
     pub position: Vector3,
@@ -169,6 +190,10 @@ pub struct VfxSpawnDesc {
     pub layers: u32,
     /// Drawing priority under budget pressure (og.Vfx.priority). Higher survives longer.
     pub priority: i32,
+    /// World radius including scale for main-camera screen coverage bands under budget pressure (og.Vfx.significanceRadius). Zero keeps the ordinary band.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub significanceRadius: f32,
     /// Freeze with the animated pose during hit stop (og.Vfx.pauseOnHitStop).
     pub pauseOnHitStop: bool,
     /// Local direction across a 3D trail, from its anchor to its other edge (og.Vfx.trailAxis). Omit for camera-facing trails.

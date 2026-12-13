@@ -50,6 +50,11 @@ pub struct VfxEvent {
     pub asset: u64,
     pub name: og_core::Str64,
     pub time: f32,
+    pub params: og_core::List<f32, { og_bundle::vfx::MAX_PARAMS }>,
+    pub seed: u32,
+    pub source: u64,
+    #[reflect(name = "surfaceTag")]
+    pub surface_tag: u32,
 }
 
 /// What an element draws from or plays, linked at load.
@@ -483,6 +488,9 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         if let Some(g) = d.time_group.filter(|g| *g > 15) {
             return Err(format!("desc.timeGroup is {g}: write a group of 0 to 15"));
         }
+        if !d.significance_radius.is_finite() || d.significance_radius < 0.0 {
+            return Err("desc.significanceRadius must be finite and non-negative".into());
+        }
         if d.params.len() > og_bundle::vfx::MAX_PARAMS {
             return Err(format!(
                 "desc.params has {} values; an effect has at most {} params",
@@ -540,6 +548,9 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         let mut v = json!({
             "asset": asset,
             "seed": seed,
+            "source": d.source.unwrap_or_default(),
+            "surfaceTag": d.surface_tag,
+            "significanceRadius": d.significance_radius,
             "startTick": crate::host::api::og_world_get_tick(world) + delay_ticks(world, d.delay),
             "despawn": true,
         });
@@ -601,6 +612,8 @@ pub(crate) fn clock_scale(time: &og_core::TimeScale, pause: Option<bool>) -> f32
 struct VfxSlots {
     asset: Slot,
     seed: Slot,
+    source: Slot,
+    surface_tag: Slot,
     start_tick: Slot,
     stop_tick: Slot,
     scale: Slot,
@@ -689,6 +702,8 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
     let vfx_s = VfxSlots {
         asset: Slot::of(&vfx_l, "asset"),
         seed: Slot::of(&vfx_l, "seed"),
+        source: Slot::of(&vfx_l, "source"),
+        surface_tag: Slot::of(&vfx_l, "surfaceTag"),
         start_tick: Slot::of(&vfx_l, "startTick"),
         stop_tick: Slot::of(&vfx_l, "stopTick"),
         scale: Slot::of(&vfx_l, "scale"),
@@ -1137,7 +1152,12 @@ fn system(
         for cue in cues {
             match cue {
                 VfxCue::Event(ev) => {
-                    let value = json!({ "entity": e.to_bits(), "asset": asset, "name": ev.name, "time": ev.time });
+                    let value = json!({
+                        "entity": e.to_bits(), "asset": asset, "name": ev.name, "time": ev.time,
+                        "params": &values[..fx.params.len()], "seed": seed,
+                        "source": row.uint(&vfx_s.source).unwrap_or(0),
+                        "surfaceTag": row.uint(&vfx_s.surface_tag).unwrap_or(0),
+                    });
                     let b = r.event.1.encode(None, Some(&value)).map_err(invalid)?;
                     ctx.send_bytes(r.event.0, &b)?;
                 }

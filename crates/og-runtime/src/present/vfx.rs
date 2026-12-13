@@ -32,6 +32,7 @@ pub(crate) struct Limited {
     entity: u64,
     asset: String,
     priority: i32,
+    significance: u8,
     slots: u64,
     share: f32,
     limit: &'static str,
@@ -62,6 +63,7 @@ struct Playing<'a> {
     /// Effect-local elapsed seconds on its TimeGroup clock.
     elapsed: f32,
     priority: i32,
+    significance: u8,
     edge: Edge,
     beam_target: u64,
     layers: u32,
@@ -85,10 +87,45 @@ impl Playing<'_> {
     }
 }
 
+// Use the model LOD projection, normalized to view height. Broad bands
+// keep small camera movements from continually evicting adjacent effects.
+fn significance(cam: &og_render::Camera, center: Vec3, radius: f32) -> u8 {
+    if radius <= 0.0 {
+        return 2;
+    }
+    let depth = (center - cam.position).dot((cam.target - cam.position).normalize_or_zero());
+    if depth + radius < cam.near || depth - radius > cam.far {
+        return 0;
+    }
+    let fraction = 2.0 * radius * og_render::lod::pixels_per_unit(cam, center, radius, 1.0);
+    match fraction {
+        f if f < 0.02 => 1,
+        f if f < 0.1 => 2,
+        _ => 3,
+    }
+}
+
+#[test]
+fn effect_significance_respects_projection_and_opt_out() {
+    let cam = og_render::Camera {
+        position: Vec3::ZERO,
+        target: Vec3::NEG_Z,
+        ..Default::default()
+    };
+    assert_eq!(significance(&cam, Vec3::Z, 0.0), 2);
+    assert_eq!(significance(&cam, Vec3::Z * 3.0, 1.0), 0);
+    assert_eq!(significance(&cam, Vec3::NEG_Z * 3.0, 1.0), 3);
+    assert_eq!(significance(&cam, Vec3::NEG_Z * 300.0, 1.0), 1);
+    let ortho = og_render::Camera::orthographic_2d(glam::Vec2::ZERO, 10.0);
+    for z in [-80.0, 80.0] {
+        assert_eq!(significance(&ortho, Vec3::Z * z, 0.25), 2);
+    }
+}
+
 /// Which of the playing effects draw, and what share of their particles:
 /// all of them within RenderSettings.maxVfx and maxVfxParticles; past
-/// either, lower priority goes first, then the oldest one-shots, then the oldest
-/// looping ones (the same start: the later in the scene's order first
+/// either, lower priority goes first, then one-shots before loops, then
+/// smaller projected size bands and older starts (ties: later in scene order first
 /// kept), down to the last, which is thinned to the particle budget rather
 /// than left out. 0 is left out.
 fn kept(
@@ -107,6 +144,7 @@ fn kept(
         (
             playing[k].priority,
             playing[k].l.vfx.looping || playing[k].l.vfx.sustain.is_some(),
+            playing[k].significance,
             playing[k].start,
             k,
         )
@@ -171,6 +209,7 @@ fn collect_playing<'a>(
     let hue_s = Slot::of(layout, "hue");
     let params_s = Slot::of(layout, "params");
     let priority_s = Slot::of(layout, "priority");
+    let radius_s = Slot::of(layout, "significanceRadius");
     let axis_s = Slot::of(layout, "trailAxis");
     let edge_s = Slot::of(layout, "trailTarget");
     let target_s = Slot::of(layout, "beamTarget");
@@ -349,6 +388,14 @@ fn collect_playing<'a>(
             scale: time_scale,
             elapsed: elapsed_now as f32,
             priority: v.int(&priority_s).unwrap_or(0) as i32,
+            significance: match v.num(&radius_s) {
+                Some(r) if r > 0.0 => significance(
+                    &rs.scene.frame.camera,
+                    h.tick_world_of(e).w_axis.truncate(),
+                    r as f32,
+                ),
+                _ => 2,
+            },
             beam_target: v.uint(&target_s).unwrap_or(0),
             edge,
             layers,
@@ -493,6 +540,7 @@ pub(crate) fn extract(
                 entity: p.entity,
                 asset: p.l.id.clone(),
                 priority: p.priority,
+                significance: p.significance,
                 slots: p.slots,
                 share,
                 limit,

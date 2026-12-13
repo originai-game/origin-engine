@@ -110,6 +110,12 @@ fn project() -> &'static Path {
             "fx/crit.ts",
             "file.vfx({duration:0.4,params:[{name:'crit',default:0}],elements:[{life:0.4,when:'crit',node:{kind:'mesh',shape:{kind:'ring'},effect:ref('base/fx/shock')}},{life:0.4,node:{kind:'light'}}]})",
         );
+        write(
+            "fx/contact.ts",
+            "file.vfx({duration:0.4,params:[{name:'power',default:1},{name:'crit',default:0.5}],
+             events:[{time:0,name:'start'},{time:0.1,name:'impact'}],
+             elements:[{life:0.4,when:'crit',amount:'power',node:{kind:'light'}}]})",
+        );
         // RenderSettings.maxVfx's effects: 100 particle slots each, two
         // seconds one-shot or looping every second.
         write(
@@ -287,7 +293,7 @@ fn a_spawned_effect_sends_its_events_draws_its_elements_and_ends() {
         (
             &json!(5),
             &json!(1),
-            &json!({ "systems": 1, "capacity": 64, "cpu": 0 })
+            &json!({ "systems": 1, "capacity": 64, "cpu": 0, "gpuSpills": 0, "depthCollisionFallbacks": 0 })
         ),
         "{dump}"
     );
@@ -529,14 +535,115 @@ fn vfx_field(engine: u32, e: f64, field: &str) -> WireValue {
 }
 
 #[test]
+fn events_snapshot_effective_values_at_each_cue_and_replay_them() {
+    let engine = watched(&Seen::default(), &Drawn::default());
+    let asset = og_load_vfx(engine, "base/fx/contact".into()).unwrap();
+    let source = og_runtime::og_world_spawn(engine, None).unwrap();
+    let effect = og_vfx_spawn(
+        engine,
+        Some(&wire(json!({
+            "asset":asset, "source":source, "surfaceTag":9, "params":[2],
+            "significanceRadius":3.5, "scale":2
+        }))),
+    )
+    .unwrap() as f64;
+    assert_eq!(
+        vfx_field(engine, effect, "significanceRadius"),
+        WireValue::Number(3.5)
+    );
+    let seed = vfx_field(engine, effect, "seed");
+    assert_ne!(seed, WireValue::Number(0.0));
+    og_runtime::og_world_despawn(engine, source as f64).unwrap();
+    ticks(engine, 1);
+    og_runtime::og_world_set(
+        engine,
+        effect,
+        "og.Vfx".into(),
+        &wire(json!({"params":[3,1,99], "seed":42, "source":0, "surfaceTag":0})),
+    )
+    .unwrap();
+    let events = || og_world_events(engine, "og.VfxEvent".into());
+    let start = events();
+    let [WireValue::Object(first)] = start.as_slice() else {
+        panic!("expected one start event: {start:?}");
+    };
+    assert_eq!(first["params"], WireValue::from(json!([2, 0.5])));
+    assert_eq!(first["seed"], seed);
+    assert_eq!(first["source"], WireValue::Number(source as f64));
+    assert_eq!(first["surfaceTag"], WireValue::Number(9.0));
+    let snap = og_world_snapshot(engine, None).unwrap();
+    ticks(engine, 6);
+    let impact = events();
+    let [WireValue::Object(second)] = impact.as_slice() else {
+        panic!("expected one impact event: {impact:?}");
+    };
+    assert_eq!(second["params"], WireValue::from(json!([3, 1])));
+    assert_eq!(second["seed"], WireValue::Number(42.0));
+    assert_eq!(second["source"], WireValue::Number(0.0));
+    assert_eq!(second["surfaceTag"], WireValue::Number(0.0));
+    og_world_restore(engine, snap, None).unwrap();
+    assert_eq!(events(), start);
+    ticks(engine, 6);
+    assert_eq!(events(), impact);
+    og_runtime::og_engine_destroy(engine);
+}
+
+#[test]
+fn restored_effect_cues_name_the_restored_source() {
+    let engine = watched(&Seen::default(), &Drawn::default());
+    let asset = og_load_vfx(engine, "base/fx/contact".into()).unwrap();
+    let source = og_runtime::og_world_spawn(engine, Some(&wire(json!({"name":"caster"})))).unwrap();
+    og_vfx_spawn(engine, Some(&wire(json!({"asset":asset, "source":source})))).unwrap();
+    let selection = wire(json!({"with":[{"kind":"component", "name":"og.Transform"}]}));
+    let snap = og_world_snapshot(engine, Some(&selection)).unwrap();
+    og_world_restore(engine, snap, None).unwrap();
+    let restored = og_runtime::og_world_find(engine, "caster".into()).unwrap();
+    assert_ne!(restored, source);
+    ticks(engine, 1);
+    let events = og_world_events(engine, "og.VfxEvent".into());
+    let [WireValue::Object(event)] = events.as_slice() else {
+        panic!("expected one restored event: {events:?}");
+    };
+    assert_eq!(event["source"], WireValue::Number(restored as f64));
+    og_runtime::og_engine_destroy(engine);
+}
+
+#[test]
+fn significance_radius_defaults_to_zero_and_rejects_negative_values() {
+    let engine = watched(&Seen::default(), &Drawn::default());
+    let asset = og_load_vfx(engine, "base/fx/pop".into()).unwrap();
+    let effect = og_vfx_spawn(engine, Some(&wire(json!({"asset":asset})))).unwrap() as f64;
+    for field in ["source", "surfaceTag", "significanceRadius"] {
+        assert_eq!(vfx_field(engine, effect, field), WireValue::Number(0.0));
+    }
+    let bad = wire(json!({"asset":asset, "significanceRadius":-1}));
+    assert!(og_vfx_spawn(engine, Some(&bad)).is_err());
+    assert!(og_runtime::og_world_set(engine, effect, "og.Vfx".into(), &bad).is_err());
+    og_runtime::og_engine_destroy(engine);
+}
+
+#[test]
 fn priority_preserves_a_contact_among_looping_effects() {
     let engine = watched(&Seen::default(), &Drawn::default());
     let hum = og_load_vfx(engine, "base/fx/hum".into()).unwrap();
     let pop = og_load_vfx(engine, "base/fx/pop".into()).unwrap();
-    for _ in 0..64 {
+    for _ in 0..63 {
         og_vfx_spawn(engine, Some(&wire(json!({"asset":hum})))).unwrap();
     }
-    og_vfx_spawn(engine, Some(&wire(json!({"asset":pop,"priority":1})))).unwrap();
+    let distant = og_vfx_spawn(
+        engine,
+        Some(&wire(
+            json!({"asset":hum, "position":{"x":0,"y":0,"z":-100}, "significanceRadius":0.01}),
+        )),
+    )
+    .unwrap();
+    og_vfx_spawn(
+        engine,
+        Some(&wire(
+            json!({"asset":pop,"priority":1,"significanceRadius":0.01}),
+        )),
+    )
+    .unwrap();
     ticks(engine, 3);
     og_runtime::og_engine_probe_commands(engine, "0:dump_render".into());
     ticks(engine, 1);
@@ -544,6 +651,8 @@ fn priority_preserves_a_contact_among_looping_effects() {
     let dump: Value =
         serde_json::from_str(&outputs.iter().find(|o| o.kind == "json").unwrap().data).unwrap();
     assert_eq!(dump["vfx"]["dropped"], 1);
+    assert_eq!(dump["vfx"]["limited"][0]["entity"], distant);
+    assert_eq!(dump["vfx"]["limited"][0]["significance"], 1);
     assert_eq!(dump["vfx"]["limited"][0]["asset"], "base/fx/hum");
     assert_eq!(dump["vfx"]["limited"][0]["limit"], "maxVfx");
     og_runtime::og_engine_destroy(engine);

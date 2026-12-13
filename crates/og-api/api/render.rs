@@ -1028,7 +1028,7 @@ pub struct RenderSettings {
     #[og::min(0)]
     #[og::max(1)]
     pub particleEmission: f32,
-    /// At most this many composed effects (og.Vfx) drawn at once: drop lower priority first, then the oldest one-shots before loops. The probe's dump_render counts them (vfx.dropped). 64; the low preset 32, high 128. Drawing only: their events, shakes and sounds still come.
+    /// At most this many composed effects (og.Vfx) drawn at once: drop lower priority first, then one-shots before loops, smaller significanceRadius projection bands before larger ones, then older starts. dump_render.vfx.limited reports significance: 0 outside near/far, 1 under 2% view height, 2 ordinary or unranked, 3 at least 10%. 64; low 32, high 128. Drawing only: events, shakes and sounds still come.
     #[og::default(64)]
     pub maxVfx: u32,
     /// Particle slot budget (the emitters' maxParticles, summed) among the og.Vfx drawn: same priority as maxVfx. A single remaining oversized effect scales its emission, not its allocation. 65536; the low preset 32768, high 131072.
