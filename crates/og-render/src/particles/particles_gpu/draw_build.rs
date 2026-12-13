@@ -254,7 +254,12 @@ pub(super) fn push_child_draw(
     let ce = args.ce;
     let ckind = draw_kind(ce);
     let budget = crate::particles::budget::FxBudget::of(scene.frame.quality.effects);
-    out.distortion |= ckind == DrawKind::Distort && budget.distortion;
+    if ckind == DrawKind::Distort {
+        if !budget.distortion {
+            return Ok(());
+        }
+        out.distortion = true;
+    }
     let (ceffect, cmaterial) = effect_of(
         scene,
         ce,
@@ -390,5 +395,7 @@ mod tests {
             !frame.distortion,
             "child distortion must respect FxBudget::distortion == false on Low quality"
         );
+        assert!(frame.systems.is_empty());
+        assert!(entries.is_empty());
     }
 }

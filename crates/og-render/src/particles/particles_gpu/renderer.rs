@@ -1,6 +1,14 @@
 use super::*;
 use crate::particles::blend::{HALF_RES_BLEND, blend_state};
 
+impl FrameSystem {
+    // For a fixed pass this also distinguishes reactive layouts and hooks.
+    // A reactive pipeline is a temporary handle, not a stable address.
+    fn pipeline_key(&self, samples: u32) -> (FxBlend, u32, DrawKind, Look) {
+        (self.fx.blend(), samples, self.kind, self.look)
+    }
+}
+
 impl ParticleRenderer {
     pub(crate) fn set_shadow_filter(&mut self, features: crate::pipeline_features::Features) {
         self.draw.clear();
@@ -658,7 +666,7 @@ impl ParticleRenderer {
         let mut any_half = false;
         for s in frame.systems.iter().filter(|s| s.kind != DrawKind::Sprite) {
             any_non_sprite = true;
-            let key = (s.fx.blend(), samples, s.kind, s.look);
+            let key = s.pipeline_key(samples);
             if !self.draw.contains_key(&key) {
                 self.make_draw(device, key, shaders);
             }
@@ -884,7 +892,7 @@ impl ParticleRenderer {
         mesh: impl Fn(crate::MeshHandle) -> Option<(wgpu::BufferSlice<'b>, &'b wgpu::Buffer, u32)>,
     ) -> u32 {
         let mut draws = 0;
-        let mut last_pipeline: Option<usize> = None;
+        let mut last_pipeline = None;
         let mut last_texture: Option<Option<crate::TextureHandle>> = None;
         let mut last_draw_entry: Option<u32> = None;
         let mut last_effect: Option<Option<crate::EffectMaterialHandle>> = None;
@@ -897,6 +905,7 @@ impl ParticleRenderer {
                     .zip(s.bound)
                     .is_some_and(|(f, (lo, hi))| !f.intersects_box(lo, hi))
         }) {
+            let key = s.pipeline_key(samples);
             let reactive;
             let Some(pipeline) = (match part {
                 ParticlePart::Oit => oit_source_of(s).and_then(&oit_lookup),
@@ -905,17 +914,13 @@ impl ParticleRenderer {
                     reactive = self.reactive_pipeline(s.kind, s.look);
                     reactive.as_ref()
                 }
-                _ => self
-                    .draw
-                    .get(&(s.fx.blend(), samples, s.kind, s.look))
-                    .and_then(|p| p.get()),
+                _ => self.draw.get(&key).and_then(|p| p.get()),
             }) else {
                 continue;
             };
-            let pipeline_ptr = std::ptr::from_ref(pipeline) as usize;
-            if last_pipeline != Some(pipeline_ptr) {
+            if last_pipeline != Some(key) {
                 pass.set_pipeline(pipeline);
-                last_pipeline = Some(pipeline_ptr);
+                last_pipeline = Some(key);
             }
             if last_texture != Some(s.texture) {
                 pass.set_bind_group(1, texture_group(s.texture), &[]);
@@ -1101,5 +1106,39 @@ impl ParticleRenderer {
         self.clear_hooked();
         self.reachable = (0, 0, Vec::new());
         self.effect_meshes.reset_scene();
+    }
+}
+
+#[test]
+fn reactive_pipeline_key_distinguishes_layouts_and_hooks() {
+    let mut s = FrameSystem {
+        id: 1,
+        draw_entry: 0,
+        fx: FxLook::MEDIUM,
+        texture: None,
+        depth: 1.0,
+        layers: 1,
+        child: None,
+        slots: [0..1, 0..0],
+        source: VertexSource::Cpu(Packed::default()),
+        bound: None,
+        kind: DrawKind::Billboard,
+        mesh: None,
+        effect: None,
+        look: Look::default(),
+        half_res: false,
+    };
+    let part = ParticlePart::Reactive {
+        oit: false,
+        skip_half: false,
+    };
+    let mut keys = std::collections::HashSet::new();
+    for kind in [DrawKind::Billboard, DrawKind::Mesh, DrawKind::Trail] {
+        s.kind = kind;
+        for hook in [None, Some(0), Some(1)] {
+            s.look.hook = hook;
+            assert!(part.draws(&s));
+            assert!(keys.insert(s.pipeline_key(1)));
+        }
     }
 }

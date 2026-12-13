@@ -75,11 +75,12 @@ fn scan(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid
   if (l == 0u) {
     let first = atomicLoad(&indirect_args[sys_slot * 8u + 7u]);
     wg_first = first;
-    wg_end = select(compact_tiles[first].end_tile, 0u, first == 0xffffffffu);
+    // Paired draws share a valid first tile. Only its owner scans the range.
+    wg_end = select(0u, compact_tiles[first].end_tile, compact_tiles[first].compact_idx == sys_slot);
   }
   let ft = workgroupUniformLoad(&wg_first);
   let et = workgroupUniformLoad(&wg_end);
-  if (ft == 0xffffffffu) { return; }
+  if (et == 0u) { return; }
   var running = 0u;
   for (var base = ft; base < et; base += 64u) {
     let idx = base + l;

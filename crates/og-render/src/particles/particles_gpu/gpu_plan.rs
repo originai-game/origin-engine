@@ -87,13 +87,13 @@ impl CompactPlanner<'_> {
         };
         let first_tile = self.tiles.len();
         let compact_idx = self.indirect.len() as u32;
-        // Word 7 carries `first_tile` for the parallel `scan` shader (or u32::MAX on paired trail).
+        // Both draws reference the same valid tile; only its owner scans.
         self.indirect
             .push([head_count, 0, 0, 0, 0, 0, 0, first_tile as u32]);
         let compact_idx2 = if pair_trail {
             let idx = self.indirect.len() as u32;
             self.indirect
-                .push([TRAIL_POINTS as u32 * 6, 0, 0, 0, 0, 0, 0, u32::MAX]);
+                .push([TRAIL_POINTS as u32 * 6, 0, 0, 0, 0, 0, 0, first_tile as u32]);
             idx
         } else {
             u32::MAX
@@ -194,7 +194,6 @@ pub(super) struct GpuSystemCtx<'a> {
     pub shape_radius: f32,
     pub points_base: u32,
     pub grid_base: u32,
-    pub trail_need: u32,
     pub interval: Option<f32>,
     pub pull: f32,
     pub force_fields_peak: f32,
@@ -215,31 +214,22 @@ pub(super) struct GpuSystemCtx<'a> {
     pub main_oit_capable: bool,
 }
 
-/// Plans Mega-Pool slabs, compute waves, deferred commit, compaction and draws
-/// for one GPU-simulated particle system.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn plan_gpu_system(
-    cx: GpuSystemCtx<'_>,
+/// Allocate before choosing the simulation path: the actual high water marks
+/// include holes and slabs still held by systems that retire this frame.
+pub(super) fn reserve_system(
+    e: &ParticleEmitter,
+    subs: &[Option<&ParticleEmitter>],
+    trail_need: u32,
     state: &mut SystemState,
     pool: &mut ParticlePool,
-    work: &mut GpuWork,
-    texture_bounds: &impl Fn(usize) -> [f32; 4],
-    draw_entries: &mut Vec<EmitterDrawGpu>,
-    out: &mut ParticleFrame,
-) -> Result<(), RenderError> {
-    let e = cx.e;
-    let sys = cx.sys;
+) -> bool {
     let g = state.gpu.get_or_insert_with(|| {
         let particle_base = pool.particle_ranges.alloc(e.max_particles);
-        let trail_base = if cx.trail_need > 0 {
-            pool.trail_ranges.alloc(cx.trail_need)
-        } else {
-            0
-        };
+        let trail_base = pool.trail_ranges.alloc(trail_need);
         GpuSystem {
             particle_base,
             trail_base,
-            trail_max: cx.trail_need,
+            trail_max: trail_need,
             needs_clear: true,
             time: 0.0,
             last_tick: None,
@@ -252,11 +242,11 @@ pub(super) fn plan_gpu_system(
     });
 
     // Sync GPU child slab allocations with the emitter's sub_emitters.
-    let children_match = g.children.len() == cx.subs.len()
+    let children_match = g.children.len() == subs.len()
         && g.children
             .iter()
             .zip(&e.sub_emitters)
-            .zip(cx.subs)
+            .zip(subs)
             .all(|((gc, sub), ce)| {
                 ce.is_some_and(|ce| gc.emitter == sub.emitter.index() && gc.max == ce.max_particles)
             });
@@ -265,7 +255,7 @@ pub(super) fn plan_gpu_system(
             pool.particle_ranges.release(old.particle_base, old.max);
             pool.counter_ranges.release(old.counter_idx, 1);
         }
-        for (sub, ce) in e.sub_emitters.iter().zip(cx.subs) {
+        for (sub, ce) in e.sub_emitters.iter().zip(subs) {
             let ce = ce.expect("validated above");
             let particle_base = pool.particle_ranges.alloc(ce.max_particles);
             let counter_idx = pool.counter_ranges.alloc(1);
@@ -279,6 +269,32 @@ pub(super) fn plan_gpu_system(
         }
     }
 
+    slabs_fit(
+        pool.particle_ranges.end,
+        pool.trail_ranges.end,
+        pool.storage_limit,
+    )
+}
+
+fn slabs_fit(particles: u32, trails: u32, limit: u64) -> bool {
+    u64::from(particles) * PARTICLE_STRIDE <= limit
+        && u64::from(trails) * TRAIL_POINTS as u64 * 16 <= limit
+}
+
+/// Plans compute waves, deferred commit, compaction and draws for one GPU system.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn plan_gpu_system(
+    cx: GpuSystemCtx<'_>,
+    state: &mut SystemState,
+    pool: &mut ParticlePool,
+    work: &mut GpuWork,
+    texture_bounds: &impl Fn(usize) -> [f32; 4],
+    draw_entries: &mut Vec<EmitterDrawGpu>,
+    out: &mut ParticleFrame,
+) -> Result<(), RenderError> {
+    let e = cx.e;
+    let sys = cx.sys;
+    let g = state.gpu.as_mut().expect("GPU slabs reserved");
     // Plan ticks against a copy of committed state so aborted frames never advance `g`.
     let mut next_clock = g.clock;
     let mut steps = Vec::new();
@@ -914,4 +930,48 @@ pub(super) fn assemble_waves(pool: &mut ParticlePool, work: &GpuWork) -> (Vec<Si
     }
 
     (waves, max_sub_counters)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paired_trails_reference_their_heads_scan_range() {
+        let mut tiles = Vec::new();
+        let mut args = Vec::new();
+        let mut planner = CompactPlanner {
+            tiles: &mut tiles,
+            indirect: &mut args,
+            particle_slots: 0,
+            trail_slots: 0,
+        };
+        for base in [0, 128] {
+            planner.plan(
+                base,
+                Some(base),
+                &[0..65, 96..128],
+                DrawKind::Billboard,
+                0,
+                true,
+            );
+        }
+        for (i, pair) in args.as_chunks::<2>().0.iter().enumerate() {
+            assert_eq!(pair[0][7], pair[1][7]);
+            let first = &tiles[pair[1][7] as usize];
+            assert_eq!(first.compact_idx, 2 * i as u32);
+            assert_eq!(first.compact_idx2, first.compact_idx + 1);
+            assert_eq!(first.end_tile - first.first_tile, 3);
+        }
+    }
+
+    #[test]
+    fn storage_limit_applies_to_combined_slab_extents() {
+        let limit = 128 << 20;
+        assert!(slabs_fit(600_000, 600_000, limit));
+        assert!(slabs_fit(1 << 20, 1 << 20, limit));
+        assert!(!slabs_fit(1_200_000, 1_200_000, limit));
+        assert!(slabs_fit(1_200_000, 0, limit));
+        assert!(!slabs_fit(3_000_000, 0, limit));
+    }
 }

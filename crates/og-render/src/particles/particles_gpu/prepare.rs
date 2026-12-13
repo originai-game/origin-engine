@@ -16,15 +16,16 @@ fn ensure_points(
     key: EmitterKey,
     e: &ParticleEmitter,
     frame: u64,
-) -> Result<(usize, f32, u32), RenderError> {
+) -> Result<(usize, f32, Option<u32>), RenderError> {
     let fresh = match points.get(&key) {
         Some(t) => t.shape != e.shape || t.field != e.field,
         None => true,
     };
     if fresh {
-        if let Some(old) = points.remove(&key) {
-            pool.points_ranges
-                .release(old.pool_offset, old.table.len() as u32);
+        if let Some(old) = points.remove(&key)
+            && let Some(offset) = old.pool_offset
+        {
+            pool.points_ranges.release(offset, old.table.len() as u32);
         }
         let mesh = match e.shape {
             EmitterShape::Mesh { mesh } => Some(scene.mesh(mesh).ok_or_else(|| {
@@ -43,13 +44,19 @@ fn ensure_points(
         if let Some(crate::particles::VectorField::Grid { vectors, .. }) = &e.field {
             table.extend(vectors.iter().map(|v| v.extend(0.0).to_array()));
         }
-        let pool_offset = pool.points_ranges.alloc(table.len() as u32);
-        let end = pool_offset as usize + table.len();
-        if pool.points_shadow.len() < end {
-            pool.points_shadow.resize(end, [0.0; 4]);
-        }
-        pool.points_shadow[pool_offset as usize..end].copy_from_slice(&table);
-        pool.points_dirty = true;
+        let offset = pool.points_ranges.alloc(table.len() as u32);
+        let end = offset as usize + table.len();
+        let pool_offset = if end as u64 * 16 > pool.storage_limit {
+            pool.points_ranges.release(offset, table.len() as u32);
+            None
+        } else {
+            if pool.points_shadow.len() < end {
+                pool.points_shadow.resize(end, [0.0; 4]);
+            }
+            pool.points_shadow[offset as usize..end].copy_from_slice(&table);
+            pool.points_dirty = true;
+            Some(offset)
+        };
         points.insert(
             key,
             PointsTable {
@@ -204,6 +211,7 @@ impl ParticleRenderer {
             });
         }
         let budget = crate::particles::budget::FxBudget::of(scene.frame.quality.effects);
+        let mut sprite_bytes = 0u64;
         for run in &runs {
             let (sys, key, e, layers, history) =
                 (&run.sys, run.key, run.emitter, run.layers, run.history);
@@ -233,6 +241,8 @@ impl ParticleRenderer {
             }
             let (shape_len, shape_radius, points_base) =
                 ensure_points(&mut self.points, &mut self.pool, scene, key, e, self.frame)?;
+            let mut points_fit = points_base.is_some();
+            let points_base = points_base.unwrap_or_default();
             let grid_base = points_base + shape_len as u32;
 
             // Validate sub-emitters and meshes ahead of state mutation.
@@ -300,22 +310,18 @@ impl ParticleRenderer {
                         ce,
                         self.frame,
                     )?;
+                    points_fit &= c_pbase.is_some();
+                    let c_pbase = c_pbase.unwrap_or_default();
                     child_grid_bases.push((c_pbase, c_pbase + c_slen as u32));
                 } else {
                     child_grid_bases.push((0, 0));
                 }
             }
 
-            let state = self.systems.entry(sys.id).or_insert_with(|| SystemState {
-                emitter: key,
-                max: e.max_particles,
-                gpu: None,
-                cpu: CpuParticles::default(),
-                hosted: None,
-                seen: 0,
-                shift: Vec3::ZERO,
-                path: Default::default(),
-            });
+            let state = self
+                .systems
+                .entry(sys.id)
+                .or_insert_with(|| SystemState::new(key, e.max_particles));
             let trail_need = if e.trail.is_some() {
                 e.max_particles
             } else {
@@ -331,16 +337,7 @@ impl ParticleRenderer {
                 if let Some(old_gpu) = state.gpu.take() {
                     release_gpu_system(&mut self.pool, old_gpu, state.max);
                 }
-                *state = SystemState {
-                    emitter: key,
-                    max: e.max_particles,
-                    gpu: None,
-                    cpu: CpuParticles::default(),
-                    hosted: None,
-                    seen: 0,
-                    shift: Vec3::ZERO,
-                    path: Default::default(),
-                };
+                *state = SystemState::new(key, e.max_particles);
             }
             state.seen = self.frame;
             out.capacity += e.max_particles;
@@ -379,10 +376,36 @@ impl ParticleRenderer {
                 )),
                 _ => None,
             };
-            let use_gpu = gpu
+            let mut use_gpu = gpu
+                && !state.spilled
                 && hosted.is_none()
                 && (sprite.is_none() || e.sub_emitters.is_empty())
                 && gpu_subs_ok(e, &subs);
+            if use_gpu {
+                // Views share one range; probes need a second, unlit copy
+                // for lit layers. The target binds its whole power-of-two allocation.
+                let next = sprite_bytes
+                    + if let Some((layer, _)) = sprite {
+                        let unlit_copy = !scene.lighting.reflection_probes.is_empty()
+                            && scene
+                                .sprite
+                                .lighting_2d
+                                .is_some_and(|l| (l.min_layer..=l.max_layer).contains(&layer));
+                        u64::from(e.max_particles)
+                            * crate::sprites::SPRITE_STRIDE
+                            * (1 + u64::from(unlit_copy))
+                    } else {
+                        0
+                    };
+                use_gpu = points_fit
+                    && next.next_power_of_two() <= self.pool.storage_limit
+                    && reserve_system(e, &subs, trail_need, state, &mut self.pool);
+                if use_gpu {
+                    sprite_bytes = next;
+                } else {
+                    state.spilled = true;
+                }
+            }
             if !use_gpu && let Some(old_gpu) = state.gpu.take() {
                 release_gpu_system(&mut self.pool, old_gpu, state.max);
             }
@@ -432,7 +455,7 @@ impl ParticleRenderer {
                 let pt = &self.points[&key];
                 plan_cpu_sprites(
                     scene,
-                    (sys, key),
+                    sys,
                     e,
                     &subs,
                     hosted,
@@ -518,7 +541,6 @@ impl ParticleRenderer {
                         shape_radius,
                         points_base,
                         grid_base,
-                        trail_need,
                         interval,
                         pull,
                         force_fields_peak,
@@ -613,9 +635,8 @@ impl ParticleRenderer {
         // systems do not leak Mega-Pool points ranges.
         self.points.retain(|key, pt| {
             let keep = !matches!(key, EmitterKey::Internal(_)) || pt.seen == frame;
-            if !keep {
-                pool.points_ranges
-                    .release(pt.pool_offset, pt.table.len() as u32);
+            if !keep && let Some(offset) = pt.pool_offset {
+                pool.points_ranges.release(offset, pt.table.len() as u32);
             }
             keep
         });
@@ -656,7 +677,10 @@ impl ParticleRenderer {
                 let words = pack_fields(&scene.world.force_fields);
                 let bytes: &[u8] = bytemuck::cast_slice(&words);
                 if bytes.len() as u64 > self.fields.size() {
-                    self.fields = collider_buffer(device, (bytes.len() as u64).next_power_of_two());
+                    self.fields = collider_buffer(
+                        device,
+                        buffer_growth(bytes.len() as u64, self.pool.storage_limit)?,
+                    );
                     self.fields_gen += 1;
                 }
                 crate::traffic::write_buffer(queue, &self.fields, 0, bytes);
@@ -680,8 +704,10 @@ impl ParticleRenderer {
                 }
                 let bytes: &[u8] = bytemuck::cast_slice(&words);
                 if bytes.len() as u64 > self.colliders.size() {
-                    self.colliders =
-                        collider_buffer(device, (bytes.len() as u64).next_power_of_two());
+                    self.colliders = collider_buffer(
+                        device,
+                        buffer_growth(bytes.len() as u64, self.pool.storage_limit)?,
+                    );
                     self.colliders_gen += 1;
                 }
                 crate::traffic::write_buffer(queue, &self.colliders, 0, bytes);
@@ -689,15 +715,15 @@ impl ParticleRenderer {
         }
 
         // Grow persistent Mega-Pool buffers and upload simulation/compaction work.
-        self.pool.ensure_persistent(device, min_sub_counters);
-        self.pool.upload_points(device, queue);
-        self.pool.upload_sim_work(device, queue);
+        self.pool.ensure_persistent(device, min_sub_counters)?;
+        self.pool.upload_points(device, queue)?;
+        self.pool.upload_sim_work(device, queue)?;
         self.pool.upload_compact_work(
             device,
             queue,
             work.compact_particle_slots,
             work.compact_trail_slots,
-        );
+        )?;
 
         // Record deferred commits so `simulate` confirms them if the frame runs.
         {
@@ -714,7 +740,7 @@ impl ParticleRenderer {
                     device,
                     &wgpu::BufferDescriptor {
                         label: Some("emitters (draw)"),
-                        size: size.next_power_of_two(),
+                        size: buffer_growth(size, device.limits().max_buffer_size)?,
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     },
@@ -736,7 +762,10 @@ impl ParticleRenderer {
             let size = self.cpu_bytes.len() as u64;
             let grown = size > self.cpu_vertices.size();
             if grown {
-                self.cpu_vertices = cpu_vertex_buffer(device, size.next_power_of_two());
+                self.cpu_vertices = cpu_vertex_buffer(
+                    device,
+                    buffer_growth(size, device.limits().max_buffer_size)?,
+                );
             }
             if grown || self.cpu_bytes != self.cpu_written {
                 crate::traffic::write_buffer(queue, &self.cpu_vertices, 0, &self.cpu_bytes);

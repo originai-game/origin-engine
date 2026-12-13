@@ -122,8 +122,8 @@ struct PointsTable {
     shape_len: usize,
     /// Bounding radius of sampled mesh vertices (0 for non-mesh shapes).
     shape_radius: f32,
-    /// Offset in vec4 elements inside `ParticlePool::points`.
-    pool_offset: u32,
+    /// Offset in vec4 elements, or CPU-only when the storage binding is full.
+    pool_offset: Option<u32>,
     /// Last frame this entry was referenced (used to retire stale internal emitters).
     seen: u64,
 }
@@ -194,6 +194,8 @@ struct SystemState {
     emitter: EmitterKey,
     max: u32,
     gpu: Option<GpuSystem>,
+    /// Stay on the CPU after spilling rather than restart when another slab retires.
+    spilled: bool,
     cpu: CpuParticles,
     /// The host's simulation `cpu` is a copy of (`take_hosted`): the same
     /// one again is not copied again.
@@ -205,6 +207,22 @@ struct SystemState {
     /// Where a world-space system's emitter stood in its particles' longest
     /// life ([`swept_bound`]).
     path: std::collections::VecDeque<(f64, Vec3)>,
+}
+
+impl SystemState {
+    fn new(emitter: EmitterKey, max: u32) -> Self {
+        Self {
+            emitter,
+            max,
+            gpu: None,
+            spilled: false,
+            cpu: CpuParticles::default(),
+            hosted: None,
+            seen: 0,
+            shift: Vec3::ZERO,
+            path: Default::default(),
+        }
+    }
 }
 
 /// Byte offsets of a system's raw slab in the Mega-Pool (for direct draws).

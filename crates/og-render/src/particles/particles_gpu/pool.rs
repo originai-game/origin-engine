@@ -12,6 +12,16 @@ pub(super) const SIM_DISPATCH_STRIDE: u64 = 256;
 /// word offset 1).
 pub(super) const INDIRECT_STRIDE: u64 = 32;
 
+/// Keep geometric growth within the binding even on non-power-of-two devices.
+pub(super) fn buffer_growth(bytes: u64, limit: u64) -> Result<u64, RenderError> {
+    if bytes > limit {
+        return Err(RenderError::InvalidData(format!(
+            "particle buffer needs {bytes} bytes, device limit is {limit}"
+        )));
+    }
+    Ok(bytes.next_power_of_two().min(limit))
+}
+
 /// Old pool buffers awaiting a GPU copy into their newly grown replacements
 /// before the next simulation wave runs.
 #[derive(Default)]
@@ -120,6 +130,7 @@ fn make_buffer(
 /// rings, surface points, sub-emitter counters, compaction buffers and
 /// indirect draw arguments.
 pub(super) struct ParticlePool {
+    pub(super) storage_limit: u64,
     // Persistent slab-allocated simulation buffers.
     pub(super) particle_ranges: Ranges,
     pub(super) particles: wgpu::Buffer,
@@ -175,7 +186,12 @@ impl ParticlePool {
             | wgpu::BufferUsages::COPY_SRC
             | wgpu::BufferUsages::COPY_DST;
         let storage_ro = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let limits = device.limits();
         ParticlePool {
+            storage_limit: limits
+                .max_storage_buffer_binding_size
+                .min(limits.max_buffer_size)
+                & !3,
             particle_ranges: Ranges::default(),
             particles: make_buffer(
                 device,
@@ -307,7 +323,11 @@ impl ParticlePool {
     /// Ensures the persistent particle, trail and sub-counter pools cover all
     /// live allocations (plus per-frame deterministic sub-emitter scratch),
     /// recording grow-copies for `simulate` when a buffer grows.
-    pub(super) fn ensure_persistent(&mut self, device: &wgpu::Device, min_sub_counters: u32) {
+    pub(super) fn ensure_persistent(
+        &mut self,
+        device: &wgpu::Device,
+        min_sub_counters: u32,
+    ) -> Result<(), RenderError> {
         let storage_rw = wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_SRC
             | wgpu::BufferUsages::COPY_DST;
@@ -316,7 +336,7 @@ impl ParticlePool {
             let grown = make_buffer(
                 device,
                 "particles pool",
-                need_p.next_power_of_two(),
+                buffer_growth(need_p, self.storage_limit)?,
                 storage_rw | wgpu::BufferUsages::VERTEX,
             );
             let old = std::mem::replace(&mut self.particles, grown);
@@ -332,7 +352,7 @@ impl ParticlePool {
             let grown = make_buffer(
                 device,
                 "particle trails pool",
-                need_t.next_power_of_two(),
+                buffer_growth(need_t, self.storage_limit)?,
                 storage_rw | wgpu::BufferUsages::VERTEX,
             );
             let old = std::mem::replace(&mut self.trails, grown);
@@ -348,7 +368,7 @@ impl ParticlePool {
             let grown = make_buffer(
                 device,
                 "particle sub counters",
-                need_c.next_power_of_two(),
+                buffer_growth(need_c, self.storage_limit)?,
                 storage_rw,
             );
             let old = std::mem::replace(&mut self.sub_counters, grown);
@@ -359,27 +379,37 @@ impl ParticlePool {
                 .pending
                 .sub_counters = Some(old);
         }
+        Ok(())
     }
 
-    pub(super) fn upload_points(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+    pub(super) fn upload_points(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<(), RenderError> {
         if !self.points_dirty || self.points_shadow.is_empty() {
-            return;
+            return Ok(());
         }
         let bytes: &[u8] = bytemuck::cast_slice(&self.points_shadow);
         if bytes.len() as u64 > self.points.size() {
             self.points = make_buffer(
                 device,
                 "particle points pool",
-                (bytes.len() as u64).next_power_of_two(),
+                buffer_growth(bytes.len() as u64, self.storage_limit)?,
                 wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             );
             self.points_gen += 1;
         }
         crate::traffic::write_buffer(queue, &self.points, 0, bytes);
         self.points_dirty = false;
+        Ok(())
     }
 
-    pub(super) fn upload_sim_work(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+    pub(super) fn upload_sim_work(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<(), RenderError> {
         let storage_ro = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
         if !self.sim_entries_cpu.is_empty() {
             let bytes: &[u8] = bytemuck::cast_slice(&self.sim_entries_cpu);
@@ -387,7 +417,7 @@ impl ParticlePool {
                 self.sim_entries = make_buffer(
                     device,
                     "particle sim entries",
-                    (bytes.len() as u64).next_power_of_two(),
+                    buffer_growth(bytes.len() as u64, self.storage_limit)?,
                     storage_ro,
                 );
                 self.sim_entries_gen += 1;
@@ -400,7 +430,7 @@ impl ParticlePool {
                 self.sim_tiles = make_buffer(
                     device,
                     "particle sim tiles",
-                    (bytes.len() as u64).next_power_of_two(),
+                    buffer_growth(bytes.len() as u64, self.storage_limit)?,
                     storage_ro,
                 );
                 self.sim_tiles_gen += 1;
@@ -413,13 +443,14 @@ impl ParticlePool {
                 self.sim_dispatch = make_buffer(
                     device,
                     "particle sim dispatch",
-                    size.next_power_of_two(),
+                    buffer_growth(size, device.limits().max_buffer_size)?,
                     wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 );
                 self.sim_dispatch_gen += 1;
             }
             crate::traffic::write_buffer(queue, &self.sim_dispatch, 0, &self.sim_dispatch_bytes);
         }
+        Ok(())
     }
 
     pub(super) fn upload_compact_work(
@@ -428,16 +459,16 @@ impl ParticlePool {
         queue: &wgpu::Queue,
         compact_particle_slots: u32,
         compact_trail_slots: u32,
-    ) {
+    ) -> Result<(), RenderError> {
         if self.compact_tiles_cpu.is_empty() {
-            return;
+            return Ok(());
         }
         let tile_bytes: &[u8] = bytemuck::cast_slice(&self.compact_tiles_cpu);
         if tile_bytes.len() as u64 > self.compact_tiles.size() {
             self.compact_tiles = make_buffer(
                 device,
                 "particle compact tiles",
-                (tile_bytes.len() as u64).next_power_of_two(),
+                buffer_growth(tile_bytes.len() as u64, self.storage_limit)?,
                 wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             );
             self.compact_tiles_gen += 1;
@@ -449,7 +480,7 @@ impl ParticlePool {
             self.compact_particles = make_buffer(
                 device,
                 "particles compact",
-                need_p.next_power_of_two(),
+                buffer_growth(need_p, self.storage_limit)?,
                 wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX,
             );
             self.compact_particles_gen += 1;
@@ -459,7 +490,7 @@ impl ParticlePool {
             self.compact_trails = make_buffer(
                 device,
                 "particle trails compact",
-                need_t.next_power_of_two(),
+                buffer_growth(need_t, self.storage_limit)?,
                 wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX,
             );
             self.compact_trails_gen += 1;
@@ -469,7 +500,7 @@ impl ParticlePool {
             self.indirect_args = make_buffer(
                 device,
                 "particle indirect args",
-                (args_bytes.len() as u64).next_power_of_two(),
+                buffer_growth(args_bytes.len() as u64, self.storage_limit)?,
                 wgpu::BufferUsages::STORAGE
                     | wgpu::BufferUsages::INDIRECT
                     | wgpu::BufferUsages::COPY_DST,
@@ -486,5 +517,14 @@ impl ParticlePool {
             dispatch_2d(indirect_count).0,
         ];
         crate::traffic::write_buffer(queue, &self.compact_info, 0, bytemuck::cast_slice(&info));
+        Ok(())
     }
+}
+
+#[test]
+fn growth_does_not_round_above_or_truncate_to_binding_limit() {
+    let limit = 192 << 20;
+    assert_eq!(buffer_growth(150 << 20, limit).unwrap(), limit);
+    assert_eq!(buffer_growth(limit, limit).unwrap(), limit);
+    assert!(buffer_growth(limit + 4, limit).is_err());
 }

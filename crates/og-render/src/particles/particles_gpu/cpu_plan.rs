@@ -171,12 +171,51 @@ pub(super) fn push_sprites(
     }
 }
 
+/// Child slots are already in world space, even under a local 3D parent.
+#[allow(clippy::too_many_arguments)]
+fn push_child_sprites(
+    scene: &RenderScene,
+    sys: &ParticleSystem,
+    ce: &ParticleEmitter,
+    drawn: (Mat4, f32),
+    slots: &[ParticleState],
+    layer: (i32, u32),
+    thinning: f32,
+    out: &mut ParticleFrame,
+) -> Result<(), RenderError> {
+    let array = match ce.array {
+        Some(a) => {
+            let data = scene.texture_array(a).ok_or_else(|| {
+                RenderError::InvalidHandle(format!(
+                    "particle system {}: sub-emitter texture array {}",
+                    sys.id,
+                    a.index()
+                ))
+            })?;
+            Some((a, array_frames(&ce.sheet, data.layers.len() as u32)))
+        }
+        None => None,
+    };
+    push_sprites(
+        ce,
+        sys,
+        drawn,
+        slots,
+        layer,
+        array,
+        true,
+        thinning,
+        &mut out.sprites,
+    );
+    Ok(())
+}
+
 /// Steps a CPU-simulated 2D sprite-mode particle system (and its sub-emitters)
 /// without cloning `ParticleEmitter`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn plan_cpu_sprites(
     scene: &RenderScene,
-    (sys, key): (&ParticleSystem, EmitterKey),
+    sys: &ParticleSystem,
     e: &ParticleEmitter,
     subs: &[Option<&ParticleEmitter>],
     hosted: Option<&std::sync::Arc<CpuParticles>>,
@@ -227,36 +266,27 @@ pub(super) fn plan_cpu_sprites(
         thinning,
         &mut out.sprites,
     );
-    for (k, (c, ce)) in state.cpu.children.iter().zip(subs).enumerate() {
+    for (c, ce) in state.cpu.children.iter().zip(subs) {
         let Some(ce) = ce else { continue };
+        if !crate::particles::budget::FxBudget::of(scene.frame.quality.effects).distortion
+            && matches!(ce.look(), FxLook::Distortion { .. })
+        {
+            continue;
+        }
         let child_layer = match ce.render {
             ParticleRender::Sprite { layer } => layer,
             _ => layer,
         };
-        let child_array = match ce.array {
-            Some(a) => {
-                let n_layers = scene.texture_array(a).map(|d| d.layers.len() as u32);
-                let n_layers = n_layers.ok_or_else(|| {
-                    RenderError::InvalidHandle(format!(
-                        "{key}: sub-emitter {k}: texture array {}",
-                        a.index()
-                    ))
-                })?;
-                Some((a, array_frames(&ce.sheet, n_layers)))
-            }
-            None => None,
-        };
-        push_sprites(
-            ce,
+        push_child_sprites(
+            scene,
             sys,
+            ce,
             drawn,
             &c.slots,
             (child_layer, layers),
-            child_array,
-            true,
             thinning,
-            &mut out.sprites,
-        );
+            out,
+        )?;
     }
     Ok(())
 }
@@ -414,6 +444,19 @@ pub(super) fn plan_cpu_system(
         }
         let (alive, live) = child_live(c);
         out.cpu_alive += alive;
+        if let ParticleRender::Sprite { layer } = ce.render {
+            push_child_sprites(
+                cx.scene,
+                sys,
+                ce,
+                (cx.drawn, cx.present),
+                &c.slots,
+                (layer, cx.layers),
+                thinning,
+                out,
+            )?;
+            continue;
+        }
         let cslots = drawn(c.slots.len() as u32, Some(live));
         let packed = Packed {
             particles: pack(cpu_bytes, &c.slots, 1, &cslots),
@@ -494,4 +537,97 @@ fn push_trail(
     };
     out.systems.push(trail);
     Ok(())
+}
+
+#[test]
+fn billboard_parent_routes_sprite_child_to_its_array_and_layer() {
+    let mut scene = RenderScene::new();
+    let array = scene
+        .add_texture_array(crate::TextureArrayData {
+            layers: vec![crate::TextureSource::Rgba(crate::TextureData {
+                width: 1,
+                height: 1,
+                rgba: vec![255; 4],
+                ..Default::default()
+            })],
+        })
+        .unwrap();
+    let child = ParticleEmitter {
+        render: ParticleRender::Sprite { layer: 7 },
+        array: Some(array),
+        space: SimulationSpace::Local,
+        ..Default::default()
+    };
+    let parent = ParticleEmitter {
+        sub_emitters: vec![crate::particles::SubEmitter {
+            trigger: crate::particles::SubTrigger::Life,
+            emitter: scene.add_emitter(child.clone()),
+            count: 1,
+            inherit_velocity: 0.0,
+        }],
+        ..Default::default()
+    };
+    let handle = scene.add_emitter(parent.clone());
+    let key = EmitterKey::Scene(handle.index());
+    let drawn = Mat4::from_translation(Vec3::new(10.0, 20.0, 30.0));
+    let sys = ParticleSystem::new(1, handle, drawn, 1, 1);
+    let hosted = std::sync::Arc::new(CpuParticles {
+        children: vec![crate::particles::ChildParticles {
+            born: 1,
+            slots: vec![ParticleState {
+                pos_age: [2.0, 3.0, 4.0, 0.5],
+                vel_life: [0.0, 0.0, 0.0, 1.0],
+                misc: [1.0, 0.0, 0.0, 0.0],
+            }],
+        }],
+        ..Default::default()
+    });
+    let mut out = ParticleFrame::default();
+    let mut bytes = Vec::new();
+    plan_cpu_system(
+        CpuSystemCtx {
+            scene: &scene,
+            sys: &sys,
+            key,
+            e: &parent,
+            subs: &[Some(&child)],
+            hosted: Some(&hosted),
+            history: None,
+            shape_pts: &[],
+            shape_radius: 0.0,
+            colliders: &[],
+            tick_rate: 60.0,
+            quality_thinning: 1.0,
+            seed: 1,
+            drawn,
+            present: 0.0,
+            depth: 1.0,
+            layers: 4,
+            interval: None,
+            pull: 0.0,
+            force_fields_peak: 0.0,
+            kind: DrawKind::Billboard,
+            fx: parent.look(),
+            look: Look::default(),
+            soft: 0.0,
+            effect: None,
+            mesh: None,
+            invisible_parent: false,
+            main_oit_capable: false,
+        },
+        &mut SystemState::new(key, parent.max_particles),
+        &mut bytes,
+        &|_| FULL_UV,
+        &mut Vec::new(),
+        &mut out,
+    )
+    .unwrap();
+    assert_eq!(out.systems.len(), 1);
+    assert!(bytes.is_empty());
+    assert_eq!(out.sprites.len(), 1);
+    let sprite = &out.sprites[0];
+    assert_eq!(sprite.array, Some((array, 0)));
+    assert_eq!(sprite.layers, 4);
+    assert_eq!(sprite.sprite.layer, 7);
+    assert_eq!(sprite.sprite.position, Vec3::new(2.0, 3.0, 30.0));
 }
