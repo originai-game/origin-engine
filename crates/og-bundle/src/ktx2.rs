@@ -5,13 +5,13 @@
 //! - **ETC1S / BasisLZ** (`vkFormat` 0, supercompression 1): colour.
 //! - **UASTC / Zstandard** (`vkFormat` 0, supercompression 2): normals and
 //!   linear data.
-//! - **RGBA8 / zlib** (`VK_FORMAT_R8G8B8A8_UNORM` or `_SRGB`, supercompression
-//!   3): lossless (MSDF atlases), decodable in pure Rust on every target.
+//! - **RGBA8 / raw or LZ4** (`VK_FORMAT_R8G8B8A8_UNORM` or `_SRGB`):
+//!   lossless (MSDF atlases), decodable in pure Rust on every target.
 //!
 //! The basis-universal crate (basisu 1.16) only emits `.basis` files, so
-//! [`from_basis`] rebuilds the KTX2 container from the `.basis` bits exactly
+//! `from_basis` rebuilds the KTX2 container from the `.basis` bits exactly
 //! as basisu's own `create_ktx2_file` does (same DFD, same global data
-//! layout); [`to_basis`] is the inverse the native transcoder needs.
+//! layout); `to_basis` is the inverse the native transcoder needs.
 
 /// The 12-byte KTX2 identifier.
 pub const IDENTIFIER: [u8; 12] = [
@@ -186,6 +186,7 @@ pub fn metadata(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     Ok(out)
 }
 
+#[cfg(feature = "basis")]
 fn kvd(writer: &str, extra: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut value = writer.as_bytes().to_vec();
     value.push(0);
@@ -211,55 +212,13 @@ fn kvd(writer: &str, extra: &[(String, Vec<u8>)]) -> Vec<u8> {
     out
 }
 
-/// The same KTX2 with `entries` (text values) set in its key/value data,
-/// the rest kept: texels, DFD and supercompression data are untouched.
-pub fn with_metadata(bytes: &[u8], entries: &[(&str, &str)]) -> Result<Vec<u8>, String> {
-    let info = parse(bytes)?;
-    let mut kv: Vec<(String, Vec<u8>)> = metadata(bytes)?
-        .into_iter()
-        .filter(|(k, _)| !entries.iter().any(|(e, _)| e == k))
-        .collect();
-    for (k, v) in entries {
-        let mut value = v.as_bytes().to_vec();
-        value.push(0);
-        kv.push((k.to_string(), value));
-    }
-    let writer = kv
-        .iter()
-        .find(|(k, _)| k == "KTXwriter")
-        .map(|(_, v)| String::from_utf8_lossy(v.strip_suffix(&[0]).unwrap_or(v)).into_owned())
-        .unwrap_or_default();
-    let (dfd_off, dfd_len) = (u32_at(bytes, 48)? as usize, u32_at(bytes, 52)? as usize);
-    Ok(assemble(Parts {
-        vk_format: info.vk_format,
-        type_size: u32_at(bytes, 16)?,
-        width: info.width,
-        height: info.height,
-        supercompression: info.supercompression,
-        dfd: bytes[dfd_off..dfd_off + dfd_len].to_vec(),
-        sgd: bytes[info.sgd.0..info.sgd.0 + info.sgd.1].to_vec(),
-        levels: info
-            .levels
-            .iter()
-            .map(|l| {
-                (
-                    bytes[l.offset..l.offset + l.length].to_vec(),
-                    l.uncompressed_length,
-                )
-            })
-            .collect(),
-        level_align: 16,
-        writer: &writer,
-        extra: kv,
-    }))
-}
-
 /// The same texture from level `from` down: level `from` becomes level 0,
 /// its texels, DFD, key/value data and supercompression kept byte for
 /// byte, so the result is the lower levels of the whole chain exactly (a
 /// mip tail). BasisLZ's global data keeps its codebooks and the
 /// image descriptors of the levels kept (their offsets are within each
 /// level, so none moves).
+#[cfg(feature = "cook")]
 pub fn tail(bytes: &[u8], from: usize) -> Result<Vec<u8>, String> {
     let info = parse(bytes)?;
     if from >= info.levels.len() {
@@ -268,49 +227,12 @@ pub fn tail(bytes: &[u8], from: usize) -> Result<Vec<u8>, String> {
             info.levels.len()
         ));
     }
-    let mut sgd = bytes[info.sgd.0..info.sgd.0 + info.sgd.1].to_vec();
-    if info.supercompression == SS_BASISLZ && from > 0 {
-        // Header (20 bytes), then one 20-byte image descriptor per level.
-        const HEAD: usize = 20;
-        const DESC: usize = 20;
-        let n = info.levels.len();
-        if sgd.len() < HEAD + n * DESC {
-            return Err("BasisLZ global data shorter than its image descriptors".into());
-        }
-        sgd.drain(HEAD..HEAD + from * DESC);
-    }
-    let kv = metadata(bytes)?;
-    let writer = kv
-        .iter()
-        .find(|(k, _)| k == "KTXwriter")
-        .map(|(_, v)| String::from_utf8_lossy(v.strip_suffix(&[0]).unwrap_or(v)).into_owned())
-        .unwrap_or_default();
-    let (dfd_off, dfd_len) = (u32_at(bytes, 48)? as usize, u32_at(bytes, 52)? as usize);
-    Ok(assemble(Parts {
-        vk_format: info.vk_format,
-        type_size: u32_at(bytes, 16)?,
-        width: (info.width >> from).max(1),
-        height: (info.height >> from).max(1),
-        supercompression: info.supercompression,
-        dfd: bytes[dfd_off..dfd_off + dfd_len].to_vec(),
-        sgd,
-        levels: info.levels[from..]
-            .iter()
-            .map(|l| {
-                (
-                    bytes[l.offset..l.offset + l.length].to_vec(),
-                    l.uncompressed_length,
-                )
-            })
-            .collect(),
-        level_align: 16,
-        writer: &writer,
-        extra: kv,
-    }))
+    mip_range(bytes, &info, from..info.levels.len())
 }
 
 /// Top `count` mip levels (`0..count`) of a KTX2 file, byte for byte, for
 /// delta mip streaming (`#mips` without duplicating the resident tail).
+#[cfg(feature = "cook")]
 pub fn head(bytes: &[u8], count: usize) -> Result<Vec<u8>, String> {
     let info = parse(bytes)?;
     if count == 0 || count > info.levels.len() {
@@ -319,18 +241,23 @@ pub fn head(bytes: &[u8], count: usize) -> Result<Vec<u8>, String> {
             info.levels.len()
         ));
     }
+    mip_range(bytes, &info, 0..count)
+}
+
+#[cfg(feature = "cook")]
+fn mip_range(bytes: &[u8], info: &Info, range: std::ops::Range<usize>) -> Result<Vec<u8>, String> {
     let mut sgd = bytes[info.sgd.0..info.sgd.0 + info.sgd.1].to_vec();
-    if info.supercompression == SS_BASISLZ && count < info.levels.len() {
+    if info.supercompression == SS_BASISLZ && range.len() < info.levels.len() {
         // Header (20 bytes), then one 20-byte image descriptor per level,
-        // followed by codebooks/tables. Remove descriptors for tail levels
-        // `count..n` while keeping the trailing codebooks intact.
+        // followed by codebooks/tables. Trim the end first to keep offsets stable.
         const HEAD: usize = 20;
         const DESC: usize = 20;
         let n = info.levels.len();
         if sgd.len() < HEAD + n * DESC {
             return Err("BasisLZ global data shorter than its image descriptors".into());
         }
-        sgd.drain(HEAD + count * DESC..HEAD + n * DESC);
+        sgd.drain(HEAD + range.end * DESC..HEAD + n * DESC);
+        sgd.drain(HEAD..HEAD + range.start * DESC);
     }
     let kv = metadata(bytes)?;
     let writer = kv
@@ -342,12 +269,12 @@ pub fn head(bytes: &[u8], count: usize) -> Result<Vec<u8>, String> {
     Ok(assemble(Parts {
         vk_format: info.vk_format,
         type_size: u32_at(bytes, 16)?,
-        width: info.width,
-        height: info.height,
+        width: (info.width >> range.start).max(1),
+        height: (info.height >> range.start).max(1),
         supercompression: info.supercompression,
         dfd: bytes[dfd_off..dfd_off + dfd_len].to_vec(),
         sgd,
-        levels: info.levels[..count]
+        levels: info.levels[range]
             .iter()
             .map(|l| {
                 (
@@ -362,6 +289,7 @@ pub fn head(bytes: &[u8], count: usize) -> Result<Vec<u8>, String> {
     }))
 }
 
+#[cfg(feature = "basis")]
 struct Parts<'a> {
     vk_format: u32,
     type_size: u32,
@@ -378,6 +306,7 @@ struct Parts<'a> {
     extra: Vec<(String, Vec<u8>)>,
 }
 
+#[cfg(feature = "basis")]
 fn assemble(p: Parts) -> Vec<u8> {
     let n = p.levels.len();
     let mut out = vec![0u8; HEADER_SIZE + 24 * n];
@@ -438,213 +367,226 @@ fn assemble(p: Parts) -> Vec<u8> {
     out
 }
 
-fn mip_count(width: u32, height: u32) -> usize {
-    32 - width.max(height).leading_zeros() as usize
-}
+#[cfg(feature = "cook")]
+pub use lossless::*;
 
-fn srgb_u8_to_linear(v: u8) -> f32 {
-    let x = v as f32 / 255.0;
-    if x <= 0.04045 {
-        x / 12.92
-    } else {
-        og_core::math::pow((x + 0.055) / 1.055, 2.4)
+#[cfg(feature = "cook")]
+mod lossless {
+    use super::*;
+
+    fn mip_count(width: u32, height: u32) -> usize {
+        32 - width.max(height).leading_zeros() as usize
     }
-}
 
-fn linear_to_srgb_u8(v: f32) -> u8 {
-    let x = v.clamp(0.0, 1.0);
-    let s = if x <= 0.0031308 {
-        x * 12.92
-    } else {
-        1.055 * og_core::math::pow(x, 1.0 / 2.4) - 0.055
-    };
-    (s * 255.0 + 0.5).clamp(0.0, 255.0) as u8
-}
+    fn srgb_u8_to_linear(v: u8) -> f32 {
+        let x = v as f32 / 255.0;
+        if x <= 0.04045 {
+            x / 12.92
+        } else {
+            og_core::math::pow((x + 0.055) / 1.055, 2.4)
+        }
+    }
 
-fn box_down(rgba: &[u8], w: u32, h: u32, srgb: bool) -> (Vec<u8>, u32, u32) {
-    let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-    let mut out = vec![0u8; (nw * nh * 4) as usize];
-    if srgb {
-        let lut: [f32; 256] = std::array::from_fn(|i| srgb_u8_to_linear(i as u8));
-        for y in 0..nh {
-            for x in 0..nw {
-                let dst = ((y * nw + x) * 4) as usize;
-                for c in 0..3usize {
-                    let mut sum = 0.0f32;
+    fn linear_to_srgb_u8(v: f32) -> u8 {
+        let x = v.clamp(0.0, 1.0);
+        let s = if x <= 0.0031308 {
+            x * 12.92
+        } else {
+            1.055 * og_core::math::pow(x, 1.0 / 2.4) - 0.055
+        };
+        (s * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+    }
+
+    fn box_down(rgba: &[u8], w: u32, h: u32, srgb: bool) -> (Vec<u8>, u32, u32) {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let mut out = vec![0u8; (nw * nh * 4) as usize];
+        if srgb {
+            let lut: [f32; 256] = std::array::from_fn(|i| srgb_u8_to_linear(i as u8));
+            for y in 0..nh {
+                for x in 0..nw {
+                    let dst = ((y * nw + x) * 4) as usize;
+                    for c in 0..3usize {
+                        let mut sum = 0.0f32;
+                        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                            let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
+                            sum += lut[rgba[((sy * w + sx) * 4) as usize + c] as usize];
+                        }
+                        out[dst + c] = linear_to_srgb_u8(sum * 0.25);
+                    }
+                    // Alpha is always linear even in sRGB textures.
+                    let mut a_sum = 0u32;
                     for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                         let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
-                        sum += lut[rgba[((sy * w + sx) * 4) as usize + c] as usize];
+                        a_sum += rgba[((sy * w + sx) * 4 + 3) as usize] as u32;
                     }
-                    out[dst + c] = linear_to_srgb_u8(sum * 0.25);
+                    out[dst + 3] = ((a_sum + 2) / 4) as u8;
                 }
-                // Alpha is always linear even in sRGB textures.
-                let mut a_sum = 0u32;
-                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
-                    a_sum += rgba[((sy * w + sx) * 4 + 3) as usize] as u32;
+            }
+            return (out, nw, nh);
+        }
+        for y in 0..nh {
+            for x in 0..nw {
+                for c in 0..4 {
+                    let mut sum = 0u32;
+                    let mut n = 0u32;
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
+                        sum += rgba[((sy * w + sx) * 4 + c) as usize] as u32;
+                        n += 1;
+                    }
+                    out[((y * nw + x) * 4 + c) as usize] = ((sum + n / 2) / n) as u8;
                 }
-                out[dst + 3] = ((a_sum + 2) / 4) as u8;
             }
         }
-        return (out, nw, nh);
+        (out, nw, nh)
     }
-    for y in 0..nh {
-        for x in 0..nw {
-            for c in 0..4 {
-                let mut sum = 0u32;
-                let mut n = 0u32;
-                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
-                    sum += rgba[((sy * w + sx) * 4 + c) as usize] as u32;
-                    n += 1;
-                }
-                out[((y * nw + x) * 4 + c) as usize] = ((sum + n / 2) / n) as u8;
+
+    fn rgba8_dfd(srgb: bool) -> Vec<u8> {
+        // Basic DFD block for R8G8B8A8 (KHR_DF_MODEL_RGBSDA, four 8-bit samples).
+        let mut words: Vec<u32> = vec![
+            0,                                                 // total size, patched below
+            0,                                                 // vendor 0, descriptor type 0
+            2 | (88 << 16),                                    // version 2, block size 24 + 16 * 4
+            1 | (1 << 8) | ((if srgb { 2 } else { 1 }) << 16), // RGBSDA, BT709, transfer
+            0,                                                 // texel block 1x1x1x1
+            4,                                                 // 4 bytes per plane 0
+            0,
+        ];
+        for (i, channel) in [0u32, 1, 2, 15].iter().enumerate() {
+            // KHR_DF_SAMPLE_DATATYPE_LINEAR: alpha stays linear in an sRGB texture.
+            let linear_alpha = if *channel == 15 && srgb { 0x10 } else { 0 };
+            words.push(((i as u32) * 8) | (7 << 16) | ((*channel | linear_alpha) << 24));
+            words.push(0);
+            words.push(0);
+            words.push(255);
+        }
+        words[0] = (words.len() * 4) as u32;
+        words.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    /// Uncompressed RGBA8 levels, largest first. A single level leaves mip generation to the GPU.
+    pub fn write_rgba8_raw(
+        width: u32,
+        height: u32,
+        levels: Vec<Vec<u8>>,
+        srgb: bool,
+        writer: &str,
+    ) -> Vec<u8> {
+        assert!(!levels.is_empty());
+        let levels = levels
+            .into_iter()
+            .enumerate()
+            .map(|(i, bytes)| {
+                let len = ((width >> i).max(1) * (height >> i).max(1) * 4) as usize;
+                assert_eq!(bytes.len(), len);
+                (bytes, len)
+            })
+            .collect();
+        assemble(Parts {
+            vk_format: if srgb {
+                VK_FORMAT_R8G8B8A8_SRGB
+            } else {
+                VK_FORMAT_R8G8B8A8_UNORM
+            },
+            type_size: 1,
+            width,
+            height,
+            supercompression: SS_NONE,
+            dfd: rgba8_dfd(srgb),
+            sgd: Vec::new(),
+            levels,
+            level_align: 1,
+            writer,
+            extra: Vec::new(),
+        })
+    }
+
+    /// An RGBA8 texture with a box-filtered mip chain, each level LZ4-compressed
+    /// (deterministic `og_blob::lz4`). Rows top to bottom.
+    pub fn write_rgba8_lz4(
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        srgb: bool,
+        mips: bool,
+        writer: &str,
+    ) -> Vec<u8> {
+        assert_eq!(rgba.len(), (width * height * 4) as usize);
+        let mut levels = Vec::new();
+        let (mut level, mut w, mut h) = (rgba.to_vec(), width, height);
+        let count = if mips { mip_count(width, height) } else { 1 };
+        for i in 0..count {
+            levels.push((og_blob::lz4::compress(&level), level.len()));
+            if i + 1 < count {
+                (level, w, h) = box_down(&level, w, h, srgb);
             }
         }
-    }
-    (out, nw, nh)
-}
-
-fn rgba8_dfd(srgb: bool) -> Vec<u8> {
-    // Basic DFD block for R8G8B8A8 (KHR_DF_MODEL_RGBSDA, four 8-bit samples).
-    let mut words: Vec<u32> = vec![
-        0,                                                 // total size, patched below
-        0,                                                 // vendor 0, descriptor type 0
-        2 | (88 << 16),                                    // version 2, block size 24 + 16 * 4
-        1 | (1 << 8) | ((if srgb { 2 } else { 1 }) << 16), // RGBSDA, BT709, transfer
-        0,                                                 // texel block 1x1x1x1
-        4,                                                 // 4 bytes per plane 0
-        0,
-    ];
-    for (i, channel) in [0u32, 1, 2, 15].iter().enumerate() {
-        // KHR_DF_SAMPLE_DATATYPE_LINEAR: alpha stays linear in an sRGB texture.
-        let linear_alpha = if *channel == 15 && srgb { 0x10 } else { 0 };
-        words.push(((i as u32) * 8) | (7 << 16) | ((*channel | linear_alpha) << 24));
-        words.push(0);
-        words.push(0);
-        words.push(255);
-    }
-    words[0] = (words.len() * 4) as u32;
-    words.iter().flat_map(|w| w.to_le_bytes()).collect()
-}
-
-/// Uncompressed RGBA8 levels, largest first. A single level leaves mip generation to the GPU.
-pub fn write_rgba8_raw(
-    width: u32,
-    height: u32,
-    levels: Vec<Vec<u8>>,
-    srgb: bool,
-    writer: &str,
-) -> Vec<u8> {
-    assert!(!levels.is_empty());
-    let levels = levels
-        .into_iter()
-        .enumerate()
-        .map(|(i, bytes)| {
-            let len = ((width >> i).max(1) * (height >> i).max(1) * 4) as usize;
-            assert_eq!(bytes.len(), len);
-            (bytes, len)
+        assemble(Parts {
+            vk_format: if srgb {
+                VK_FORMAT_R8G8B8A8_SRGB
+            } else {
+                VK_FORMAT_R8G8B8A8_UNORM
+            },
+            type_size: 1,
+            width,
+            height,
+            supercompression: SS_LZ4,
+            dfd: rgba8_dfd(srgb),
+            sgd: Vec::new(),
+            levels,
+            level_align: 1,
+            writer,
+            extra: Vec::new(),
         })
-        .collect();
-    assemble(Parts {
-        vk_format: if srgb {
-            VK_FORMAT_R8G8B8A8_SRGB
-        } else {
-            VK_FORMAT_R8G8B8A8_UNORM
-        },
-        type_size: 1,
-        width,
-        height,
-        supercompression: SS_NONE,
-        dfd: rgba8_dfd(srgb),
-        sgd: Vec::new(),
-        levels,
-        level_align: 1,
-        writer,
-        extra: Vec::new(),
-    })
-}
+    }
 
-/// An RGBA8 texture with a box-filtered mip chain, each level LZ4-compressed
-/// (deterministic `og_blob::lz4`). Rows top to bottom.
-pub fn write_rgba8_lz4(
-    width: u32,
-    height: u32,
-    rgba: &[u8],
-    srgb: bool,
-    mips: bool,
-    writer: &str,
-) -> Vec<u8> {
-    assert_eq!(rgba.len(), (width * height * 4) as usize);
-    let mut levels = Vec::new();
-    let (mut level, mut w, mut h) = (rgba.to_vec(), width, height);
-    let count = if mips { mip_count(width, height) } else { 1 };
-    for i in 0..count {
-        levels.push((og_blob::lz4::compress(&level), level.len()));
-        if i + 1 < count {
-            (level, w, h) = box_down(&level, w, h, srgb);
+    fn rgba16f_dfd() -> Vec<u8> {
+        // Basic DFD block for R16G16B16A16_SFLOAT: RGBSDA, linear, four signed
+        // float 16-bit samples.
+        let mut words: Vec<u32> = vec![0, 0, 2 | (88 << 16), 1 | (1 << 8) | (1 << 16), 0, 8, 0];
+        for (i, channel) in [0u32, 1, 2, 15].iter().enumerate() {
+            // KHR_DF_SAMPLE_DATATYPE_FLOAT | SIGNED.
+            words.push(((i as u32) * 16) | (15 << 16) | ((*channel | 0x80 | 0x40) << 24));
+            words.push(0);
+            words.push(0xBF80_0000);
+            words.push(0x3F80_0000);
         }
+        words[0] = (words.len() * 4) as u32;
+        words.iter().flat_map(|w| w.to_le_bytes()).collect()
     }
-    assemble(Parts {
-        vk_format: if srgb {
-            VK_FORMAT_R8G8B8A8_SRGB
-        } else {
-            VK_FORMAT_R8G8B8A8_UNORM
-        },
-        type_size: 1,
-        width,
-        height,
-        supercompression: SS_LZ4,
-        dfd: rgba8_dfd(srgb),
-        sgd: Vec::new(),
-        levels,
-        level_align: 1,
-        writer,
-        extra: Vec::new(),
-    })
-}
 
-fn rgba16f_dfd() -> Vec<u8> {
-    // Basic DFD block for R16G16B16A16_SFLOAT: RGBSDA, linear, four signed
-    // float 16-bit samples.
-    let mut words: Vec<u32> = vec![0, 0, 2 | (88 << 16), 1 | (1 << 8) | (1 << 16), 0, 8, 0];
-    for (i, channel) in [0u32, 1, 2, 15].iter().enumerate() {
-        // KHR_DF_SAMPLE_DATATYPE_FLOAT | SIGNED.
-        words.push(((i as u32) * 16) | (15 << 16) | ((*channel | 0x80 | 0x40) << 24));
-        words.push(0);
-        words.push(0xBF80_0000);
-        words.push(0x3F80_0000);
+    /// An RGBA16F 2D array (`layers` of `f16` bits, RGBA, rows top to bottom),
+    /// one level, LZ4-compressed (deterministic `og_blob::lz4`).
+    pub fn write_layers_rgba16f(
+        width: u32,
+        height: u32,
+        layers: &[Vec<u16>],
+        writer: &str,
+    ) -> Vec<u8> {
+        let raw: Vec<u8> = layers
+            .iter()
+            .flat_map(|l| {
+                assert_eq!(l.len(), (width * height * 4) as usize);
+                l.iter().flat_map(|h| h.to_le_bytes())
+            })
+            .collect();
+        let mut out = assemble(Parts {
+            vk_format: 97,
+            type_size: 2,
+            width,
+            height,
+            supercompression: SS_LZ4,
+            dfd: rgba16f_dfd(),
+            sgd: Vec::new(),
+            levels: vec![(og_blob::lz4::compress(&raw), raw.len())],
+            level_align: 1,
+            writer,
+            extra: Vec::new(),
+        });
+        // layerCount (header word 5).
+        out[32..36].copy_from_slice(&(layers.len() as u32).to_le_bytes());
+        out
     }
-    words[0] = (words.len() * 4) as u32;
-    words.iter().flat_map(|w| w.to_le_bytes()).collect()
-}
-
-/// An RGBA16F 2D array (`layers` of `f16` bits, RGBA, rows top to bottom),
-/// one level, LZ4-compressed (deterministic `og_blob::lz4`).
-pub fn write_layers_rgba16f(width: u32, height: u32, layers: &[Vec<u16>], writer: &str) -> Vec<u8> {
-    let raw: Vec<u8> = layers
-        .iter()
-        .flat_map(|l| {
-            assert_eq!(l.len(), (width * height * 4) as usize);
-            l.iter().flat_map(|h| h.to_le_bytes())
-        })
-        .collect();
-    let mut out = assemble(Parts {
-        vk_format: 97,
-        type_size: 2,
-        width,
-        height,
-        supercompression: SS_LZ4,
-        dfd: rgba16f_dfd(),
-        sgd: Vec::new(),
-        levels: vec![(og_blob::lz4::compress(&raw), raw.len())],
-        level_align: 1,
-        writer,
-        extra: Vec::new(),
-    });
-    // layerCount (header word 5).
-    out[32..36].copy_from_slice(&(layers.len() as u32).to_le_bytes());
-    out
 }
 
 /// Level `level` of an RGBA8 KTX2 file (supercompression none or LZ4).
@@ -891,7 +833,7 @@ pub fn from_basis(basis: &[u8], srgb: bool, zstd: bool, writer: &str) -> Result<
 }
 
 /// The `.basis` file a Basis Universal KTX2 file was built from (the inverse
-/// of [`from_basis`]), for basisu's `.basis` transcoder.
+/// of `from_basis`), for basisu's `.basis` transcoder.
 #[cfg(feature = "transcode")]
 pub fn to_basis(ktx2: &[u8]) -> Result<Vec<u8>, String> {
     use basis_file::*;

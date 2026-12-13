@@ -90,13 +90,14 @@ pub fn page_count(layers: usize) -> Result<usize, String> {
     Ok(layers / 2)
 }
 
-/// The pages' layers ([`page_layers`]) as zlib-supercompressed RGBA16F
+/// The pages' layers ([`page_layers`]) as LZ4-supercompressed RGBA16F
 /// array layers.
+#[cfg(feature = "cook")]
 pub fn pages_to_ktx2(width: u32, height: u32, pages: &[Vec<u16>]) -> Vec<u8> {
     crate::ktx2::write_layers_rgba16f(width, height, pages, "og bake lightmaps")
 }
 
-/// Read [`pages_to_ktx2`]: (width, height, RGBA half-float bits per layer).
+/// Read baked pages: (width, height, RGBA half-float bits per layer).
 pub fn pages_from_ktx2(bytes: &[u8]) -> Result<(u32, u32, Vec<Vec<u16>>), String> {
     let word = |at: usize| -> Result<u32, String> {
         bytes
