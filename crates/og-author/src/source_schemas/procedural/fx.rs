@@ -272,6 +272,20 @@ impl EffectInput {
         } else if self.params.as_ref().is_some_and(|p| !p.is_empty()) {
             return Err("effect params need a shader".into());
         }
+        if let Some(maps) = &self.shader_maps {
+            if self.shader.is_none() {
+                return Err("shaderMaps needs a shader".into());
+            }
+            for (target, source) in
+                m.shader_maps
+                    .iter_mut()
+                    .zip([&maps.mask, &maps.noise, &maps.flow])
+            {
+                if let Some(r) = source {
+                    *target = (links.texture)(&r.id)?;
+                }
+            }
+        }
         m.validate()?;
         Ok(m)
     }

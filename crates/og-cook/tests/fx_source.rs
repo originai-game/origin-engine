@@ -25,6 +25,7 @@ fn checked_fx_fields_round_trip_and_bind_typed_resources() {
     let input = EffectInput::schema().decode(json!({
         "main":{"texture":reference,"channel":"blue","uv":{"tile":[2,3],"offset":[0.2,0.7],"rotate":17}},
         "mask":{"texture":{"$ogRef":"north/mask"}},
+        "shaderMaps":{"noise":{"$ogRef":"north/grain"},"flow":{"$ogRef":"north/warp"}},
         "erosion":{"kind":"curve","keys":[[0,0.2],[1,0.9]]},
         "color":[3,2,1,0.7],"intensity":{"kind":"random","min":0.4,"max":3},
         "shader":{"$ogRef":"base/shader"},"params":{"tint":[1,0.25,0.5,0.75]}
@@ -42,6 +43,8 @@ fn checked_fx_fields_round_trip_and_bind_typed_resources() {
                 Ok(Some(r::TextureHandle(match id {
                     "north/texture" => 17,
                     "north/mask" => 29,
+                    "north/grain" => 37,
+                    "north/warp" => 43,
                     _ => panic!("unexpected texture {id}"),
                 })))
             },
@@ -54,6 +57,15 @@ fn checked_fx_fields_round_trip_and_bind_typed_resources() {
         .unwrap();
     assert_eq!(material.main.texture, Some(r::TextureHandle(17)));
     assert_eq!(material.mask.unwrap().texture, Some(r::TextureHandle(29)));
+    assert_eq!(
+        material.texture_slots(),
+        [17, 29, 37, 43].map(|i| Some(r::TextureHandle(i)))
+    );
+    assert!(material.flow.is_none());
+    assert!(material.erosion.as_ref().unwrap().noise.texture.is_none());
+    let mut conflict = decoded.clone();
+    conflict.data.shader_maps[0] = conflict.data.main.texture;
+    assert!(conflict.to_bytes().unwrap_err().contains("shaderMaps.mask"));
     assert_eq!(material.main.channel, r::EffectChannel::Blue);
     assert_eq!(material.main.uv.tile, glam::Vec2::new(2.0, 3.0));
     assert_eq!(material.main.uv.offset, glam::Vec2::new(0.2, 0.7));

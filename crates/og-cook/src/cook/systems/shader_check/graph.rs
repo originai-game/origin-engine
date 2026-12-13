@@ -1,6 +1,6 @@
 //! Lower each node once, in declaration order, using only the shared
 //! hook contract and the noise library present in every target module.
-use super::input::{Graph, Node, Value};
+use super::input::{Graph, Node, SampleSource, Value};
 use og_render_data::{
     ParamKind::{self, *},
     ShaderParam,
@@ -125,7 +125,16 @@ impl Symbols {
                     self.scalar(time)?
                 ),
             ),
-            Node::Sample { name, uv } => (name, Vec4, format!("hook_texel({})", self.uv(uv)?)),
+            Node::Sample { name, uv, source } => {
+                let sampler = match source.unwrap_or(SampleSource::Main) {
+                    SampleSource::Main => "hook_texel",
+                    SampleSource::Frame => "hook_frame_texel",
+                    SampleSource::Mask => "hook_mask_texel",
+                    SampleSource::Noise => "hook_noise_texel",
+                    SampleSource::Flow => "hook_flow_texel",
+                };
+                (name, Vec4, format!("{sampler}({})", self.uv(uv)?))
+            }
             Node::Noise { name, uv } => (name, Float, format!("value_noise2({}, 0)", self.uv(uv)?)),
             Node::Curl { name, uv } => (name, Vec2, format!("grad_curl2({}, 0u)", self.uv(uv)?)),
             Node::Noise3 {

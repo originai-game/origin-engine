@@ -59,11 +59,17 @@ export default file.shader({
       {kind:'multiply',name:'amount',a:'volume',b:0.04},
       {kind:'distort',name:'warp',uv:'local.xy',offset:'swirl',strength:'amount'},
       {kind:'sample',name:'tex',uv:'warp'},
+      {kind:'sample',name:'cell',source:'frame',uv:'local.xy'},
+      {kind:'sample',name:'stencil',source:'mask',uv:'uv'},
+      {kind:'sample',name:'cloud',source:'noise',uv:'flow'},
+      {kind:'sample',name:'field',source:'flow',uv:'warp'},
+      {kind:'mix',name:'ink',a:'cloud.rgb',b:'field.rgb',factor:'stencil.r'},
+      {kind:'mix',name:'base',a:'tex.rgb',b:'ink',factor:'cell.a'},
       {kind:'mask',name:'band',value:'ring.y',start:0.3,end:1,feather:0.2},
       {kind:'erode',name:'cut',value:'grain',amount:'life',softness:0.12},
       {kind:'multiply',name:'opacity',a:'band',b:'cut'},
       {kind:'multiply',name:'coverage',a:'opacity',b:'tex.a'},
-      {kind:'mix',name:'fire',a:'tex.rgb',b:'hot',factor:'cells'},
+      {kind:'mix',name:'fire',a:'base',b:'hot',factor:'cells'},
       {kind:'tint',name:'glow',color:'fire',intensity:1.5}
     ],
     color:'glow',alpha:'coverage'

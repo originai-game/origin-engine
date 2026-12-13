@@ -217,6 +217,17 @@ fn effect_in_frame(uv: vec2<f32>, frame: vec4<f32>, surface: texture_2d<f32>) ->
   return clamp(uv, frame.xy + half, max(frame.zw - half, frame.xy + half));
 }
 
+var<private> effect_hook_frame: vec4<f32>;
+fn effect_texel(coords: vec2<f32>, cell_local: bool, surface: texture_2d<f32>) -> vec4<f32> {
+  let cell = effect_hook_frame;
+  let uv = select(coords, mix(cell.xy, cell.zw, coords), cell_local && cell.z > cell.x);
+  let at = effect_in_frame(uv, cell, surface);
+  if ((effect.flags.x & FX_MAIN) != 0u) {
+    return textureSampleLevel(effect_main, effect_sampler, at, 0.0);
+  }
+  return textureSampleLevel(surface, effect_sampler, at, 0.0);
+}
+
 // The effect's colour at a fragment. `surface` is the surface's own
 // texture (group 1, white without one), sampled with the effect's
 // repeating sampler. Every texture is sampled in uniform control flow;
@@ -309,6 +320,7 @@ fn effect_shade(f: EffectFragment, surface: texture_2d<f32>) -> vec4<f32> {
     c.a *= mix(1.0, k, clamp(effect.fresnel.y, 0.0, 1.0));
   }
   // The hook (hooks.rs: surface_color, then surface_emissive added).
+  effect_hook_frame = f.frame;
   hook_effect = d.b.yz;
   hook_custom1 = d.c1;
   hook_custom2 = d.c2;

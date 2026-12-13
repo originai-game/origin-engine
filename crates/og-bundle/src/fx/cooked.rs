@@ -259,6 +259,9 @@ impl Effect {
         if let Some(flow) = &mut m.flow {
             flow.map.texture = self.texture(flow.map.texture, links.texture)?;
         }
+        for map in &mut m.shader_maps {
+            *map = self.texture(*map, links.texture)?;
+        }
         m.shader = m
             .shader
             .map(|h| match self.resource(h.0)? {

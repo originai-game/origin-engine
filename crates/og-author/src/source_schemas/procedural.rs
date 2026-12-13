@@ -822,6 +822,18 @@ impl ColorInput {
 }
 
 input! {
+    /// Raw inputs for shader sample nodes. Each shares the named texture binding
+    /// with the corresponding built-in operation, without enabling it.
+    ShaderMaps {
+        #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
+        mask: Option<ContentRef>,
+        #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
+        noise: Option<ContentRef>,
+        #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
+        flow: Option<ContentRef>,
+    }
+}
+input! {
     /// Effect material input, not text containing another author language.
     EffectInput {
         main: Option<EffectTextureSlot>,
@@ -849,6 +861,7 @@ input! {
         double_sided: Option<bool>,
         #[schemars(extend("x-og-ref-kinds" = ["shader"]))]
         shader: Option<ContentRef>,
+        shader_maps: Option<ShaderMaps>,
         params: Option<BTreeMap<String, ShaderParam>>,
     }
 }

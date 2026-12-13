@@ -16,7 +16,9 @@
 //! fn surface_roughness(h: Hook, p: Params, r: f32) -> f32          // roughness in 0.04..1 (r)
 //! fn surface_metalness(h: Hook, p: Params, m: f32) -> f32          // metalness in 0..1 (m)
 //! fn surface_ao(h: Hook, p: Params, ao: f32) -> f32                // ambient occlusion in 0..1 (ao)
-//! fn hook_texel(uv: vec2<f32>) -> vec4<f32> // raw map, sprite or effect main texture at mip 0
+//! fn hook_texel(uv: vec2<f32>) -> vec4<f32> // base or effect texture, constrained to the current sheet cell
+//! fn hook_frame_texel(uv: vec2<f32>) -> vec4<f32> // UV in the current cell
+//! fn hook_mask_texel(uv: vec2<f32>) -> vec4<f32> // also hook_noise_texel and hook_flow_texel
 //! ```
 //!
 //! `Params` holds the declared parameters by name (`p.amount`), at most
@@ -301,15 +303,45 @@ pub fn hook_functions_from(
     // Use the draw's existing texture and sampler. Emit only on demand:
     // array-map and full shader modules reuse the default hooks without
     // the standard texture_2d bindings.
-    if code.contains("hook_texel") && !defines(code, "hook_texel") {
-        let sample = match (current, previous) {
-            ("effect.params", _) => "textureSampleLevel(effect_main, effect_sampler, uv, 0.0)",
-            (_, None) => "sprite_texel(uv)",
-            (_, Some(_)) => "textureSampleLevel(base_color_tex, material_sampler, uv, 0.0)",
-        };
-        s.push_str(&format!(
-            "fn hook_texel(uv: vec2<f32>) -> vec4<f32> {{ return {sample}; }}\n"
-        ));
+    let base = if previous.is_none() {
+        "sprite_texel(uv)"
+    } else {
+        "textureSampleLevel(base_color_tex, material_sampler, uv, 0.0)"
+    };
+    let white = "vec4<f32>(1.0)";
+    for (name, effect, other) in [
+        ("hook_texel", "effect_texel(uv, false, sprite_tex)", base),
+        (
+            "hook_frame_texel",
+            "effect_texel(uv, true, sprite_tex)",
+            base,
+        ),
+        (
+            "hook_mask_texel",
+            "textureSampleLevel(effect_mask, effect_sampler, uv, 0.0)",
+            white,
+        ),
+        (
+            "hook_noise_texel",
+            "textureSampleLevel(effect_noise, effect_sampler, uv, 0.0)",
+            white,
+        ),
+        (
+            "hook_flow_texel",
+            "textureSampleLevel(effect_flow, effect_sampler, uv, 0.0)",
+            white,
+        ),
+    ] {
+        if code.contains(name) && !defines(code, name) {
+            let sample = if current == "effect.params" {
+                effect
+            } else {
+                other
+            };
+            s.push_str(&format!(
+                "fn {name}(uv: vec2<f32>) -> vec4<f32> {{ return {sample}; }}\n"
+            ));
+        }
     }
     s.push_str("struct Params {\n");
     if params.is_empty() {
@@ -411,6 +443,7 @@ pub fn shadow_module_source(shader: &MaterialShader) -> String {
 /// library and fragment hook calls, without any lit-material-only symbols.
 pub fn effect_hook_module_source(shader: &MaterialShader) -> String {
     let mut s = String::from(crate::FRAME_WGSL);
+    s.push_str("@group(1) @binding(0) var sprite_tex: texture_2d<f32>;\n");
     s.push_str(wgsl!("effect.wgsl"));
     s.push_str(&hook_functions_from(
         &shader.params,
@@ -422,7 +455,7 @@ pub fn effect_hook_module_source(shader: &MaterialShader) -> String {
         "\n@fragment fn fs_effect_hook_check(@builtin(front_facing) front: bool) -> @location(0) vec4<f32> {\n\
            var f: EffectFragment;\n\
            f.front = select(-1.0, 1.0, front);\n\
-           return effect_shade(f, effect_main);\n\
+           return effect_shade(f, sprite_tex);\n\
          }\n",
     );
     s

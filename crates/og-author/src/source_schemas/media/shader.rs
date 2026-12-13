@@ -65,6 +65,17 @@ type Color = Value<[f32; 3]>;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "lowercase")]
+pub enum SampleSource {
+    Main,
+    Frame,
+    Mask,
+    Noise,
+    Flow,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Node {
     /// UV × scale + offset.
@@ -115,13 +126,15 @@ pub enum Node {
         offset: Uv,
         strength: Scalar,
     },
-    /// Raw RGBA at the supplied UV (mip 0): material base map, sprite
-    /// texture or effect main texture (white without main, not the surface
-    /// fallback). No atlas bounds or UV transforms are applied by this node.
-    /// Use .rgb for color and .a for alpha; outputs still multiply the surface.
+    /// RGBA at mip 0. Main (default) reads the base map or effect main
+    /// texture, falling back to the surface. On a particle sheet main clamps
+    /// atlas UV to the active cell; frame maps cell-local UV (local.xy) into it.
+    /// Mask, noise and flow read raw UV from file.effect's matching map or
+    /// shaderMaps slot, white if absent or outside effects. Outputs multiply the surface.
     Sample {
         name: String,
         uv: Uv,
+        source: Option<SampleSource>,
     },
     /// Scalar band from start to end with inward feathering on both sides.
     Mask {

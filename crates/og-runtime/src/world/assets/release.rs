@@ -568,17 +568,10 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
         let mut bundle_effect_render = BTreeSet::new();
         for (i, &h) in rs.effects.handles.iter().enumerate() {
             let owned = rs.effects.bundles.get(&i) == Some(&bundle);
-            let uses_tex = rs.scene.effect_material(h).is_some_and(|m| {
-                [
-                    m.main.texture,
-                    m.mask.as_ref().and_then(|t| t.texture),
-                    m.erosion.as_ref().and_then(|e| e.noise.texture),
-                    m.flow.as_ref().and_then(|f| f.map.texture),
-                ]
-                .into_iter()
-                .flatten()
-                .any(|t| candidate_textures.contains(&t))
-            });
+            let uses_tex = rs
+                .scene
+                .effect_material(h)
+                .is_some_and(|m| m.textures().any(|t| candidate_textures.contains(&t)));
             if owned || uses_tex {
                 bundle_effects.insert(i);
                 bundle_effect_render.insert(h);
@@ -873,6 +866,11 @@ fn close_bundle(eng: &Engine, bundle: usize) -> Result<(), String> {
                         .is_some_and(|t| ba.candidate_textures.contains(&t))
                 {
                     fl.map.texture = None;
+                }
+                for map in &mut m.shader_maps {
+                    if map.is_some_and(|t| ba.candidate_textures.contains(&t)) {
+                        *map = None;
+                    }
                 }
                 rs.scene.set_effect_material(h, m);
             }

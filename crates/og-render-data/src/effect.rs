@@ -197,6 +197,8 @@ pub struct EffectMaterial {
     pub double_sided: bool,
     /// A fragment hook: a material shader in hooks mode.
     pub shader: Option<ShaderHandle>,
+    /// Raw shader inputs occupying otherwise unused mask, noise and flow slots.
+    pub shader_maps: [Option<TextureHandle>; 3],
     /// The hook's parameters, by its declaration order.
     pub params: [[f32; 4]; EFFECT_PARAMS],
 }
@@ -221,6 +223,7 @@ impl Default for EffectMaterial {
             look: None,
             double_sided: false,
             shader: None,
+            shader_maps: [None; 3],
             params: [[0.0; 4]; EFFECT_PARAMS],
         }
     }
@@ -253,6 +256,17 @@ impl EffectMaterial {
 
     /// Refuses a material the renderer cannot draw, naming why.
     pub fn validate(&self) -> Result<(), String> {
+        for ((name, fixed), raw) in ["mask", "noise", "flow"]
+            .into_iter()
+            .zip(self.aux_textures())
+            .zip(self.shader_maps)
+        {
+            if fixed.is_some() && raw.is_some() {
+                return Err(format!(
+                    "shaderMaps.{name} conflicts with the built-in {name} texture; sample the existing binding instead"
+                ));
+            }
+        }
         if let Some(look) = self.look {
             look.validate()?;
             if matches!(
@@ -307,16 +321,24 @@ impl EffectMaterial {
         Ok(())
     }
 
-    /// The textures it samples (the renderer uploads and checks them).
-    pub fn textures(&self) -> impl Iterator<Item = TextureHandle> + '_ {
+    fn aux_textures(&self) -> [Option<TextureHandle>; 3] {
         [
-            self.main.texture,
             self.mask.and_then(|m| m.texture),
             self.erosion.as_ref().and_then(|e| e.noise.texture),
             self.flow.and_then(|f| f.map.texture),
         ]
-        .into_iter()
-        .flatten()
+    }
+
+    /// In effect bind group order, including vacant slots.
+    pub fn texture_slots(&self) -> [Option<TextureHandle>; 4] {
+        let [mask, noise, flow] = self.aux_textures();
+        let [a, b, c] = self.shader_maps;
+        [self.main.texture, mask.or(a), noise.or(b), flow.or(c)]
+    }
+
+    /// The textures it samples (the renderer uploads and checks them).
+    pub fn textures(&self) -> impl Iterator<Item = TextureHandle> + '_ {
+        self.texture_slots().into_iter().flatten()
     }
 
     /// The driven values, in [`EFFECT_DRIVERS`] order.

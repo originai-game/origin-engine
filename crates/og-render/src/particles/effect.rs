@@ -541,13 +541,7 @@ impl EffectRenderer {
                 dirty = true;
             }
             let mut views = [None; 4];
-            let textures = [
-                m.main.texture,
-                m.mask.and_then(|t| t.texture),
-                m.erosion.as_ref().and_then(|e| e.noise.texture),
-                m.flow.and_then(|f| f.map.texture),
-            ];
-            for (slot, t) in views.iter_mut().zip(textures) {
+            for (slot, t) in views.iter_mut().zip(m.texture_slots()) {
                 if let Some(t) = t {
                     *slot = Some(view(t).ok_or_else(|| {
                         crate::RenderError::InvalidHandle(format!(

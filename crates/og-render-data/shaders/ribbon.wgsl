@@ -20,7 +20,7 @@
 // the hook contract prepended) shades through `effect_shade`: its life
 // runs along the strip, its driven values are evaluated per vertex.
 
-@group(1) @binding(0) var ribbon_tex: texture_2d<f32>;
+@group(1) @binding(0) var sprite_tex: texture_2d<f32>;
 @group(1) @binding(1) var ribbon_sampler: sampler;
 
 struct RibbonIn {
@@ -157,7 +157,7 @@ fn vs_strip(@builtin(vertex_index) vi: u32) -> RibbonOut {
 // What a strip shows before its look: its colour times its texture or
 // effect material, else soft across its width.
 fn ribbon_color(in: RibbonOut, front: bool) -> vec4<f32> {
-  let tex = textureSample(ribbon_tex, ribbon_sampler, in.uv);
+  let tex = textureSample(sprite_tex, ribbon_sampler, in.uv);
   let e = 1.0 - abs(in.uv.y * 2.0 - 1.0);
   let soft = e * e * (3.0 - 2.0 * e);
   var c = in.color;
@@ -189,7 +189,7 @@ fn ribbon_color(in: RibbonOut, front: bool) -> vec4<f32> {
     d.c1 = in.fx_c1;
     d.c2 = in.fx_c2;
     f.driven = d;
-    c = effect_shade(f, ribbon_tex);
+    c = effect_shade(f, sprite_tex);
   } else if (in.textured > 0.5) {
     c *= tex;
   } else {
