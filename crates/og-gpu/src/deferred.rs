@@ -52,10 +52,23 @@ impl<T> AnywhereOnce for T {}
 type MakeHere<T> = Box<dyn FnOnce() -> T>;
 #[cfg(not(target_arch = "wasm32"))]
 type MakeEntry<T> = MakeAnywhere<T>;
+// On the web a value is made twice when its pipelines compile asynchronously
+// (pipeline_pool/web.rs `submit`), so its closure is kept, with its name.
 #[cfg(target_arch = "wasm32")]
-type MakeHere<T> = Box<dyn FnOnce() -> T>;
+type MakeHere<T> = (std::rc::Rc<dyn Fn() -> T>, &'static str);
 #[cfg(target_arch = "wasm32")]
-type MakeEntry<T> = Box<dyn FnOnce() -> T>;
+type MakeEntry<T> = MakeHere<T>;
+
+/// A closure that makes a deferred value: run once natively, and on the web
+/// once more when its pipelines compile asynchronously.
+#[cfg(not(target_arch = "wasm32"))]
+pub trait Maker<T>: FnOnce() -> T {}
+#[cfg(not(target_arch = "wasm32"))]
+impl<T, F: FnOnce() -> T> Maker<T> for F {}
+#[cfg(target_arch = "wasm32")]
+pub trait Maker<T>: Fn() -> T {}
+#[cfg(target_arch = "wasm32")]
+impl<T, F: Fn() -> T> Maker<T> for F {}
 
 #[cfg(target_arch = "wasm32")]
 enum WebSubmitResult<T> {
@@ -154,6 +167,12 @@ fn skips() -> bool {
 
 fn skipped() {
     frame(|f| f.skipped += 1);
+}
+
+/// Counts the frame as one that left work for a later frame
+/// ([`frame_skipped`]), as a draw skipped while its pipeline compiles does.
+pub fn skip() {
+    skipped();
 }
 
 pub fn skipped_now() -> u32 {
@@ -273,14 +292,26 @@ impl<T> Deferred<T> {
         }
     }
 
-    pub fn new<F: FnOnce() -> T + 'static>(make: F) -> Deferred<T> {
+    pub fn new<F: Maker<T> + 'static>(make: F) -> Deferred<T> {
         let asker = std::any::type_name::<F>();
-        Deferred::with(Make::Here(Box::new(move || logged(asker, make))))
+        #[cfg(not(target_arch = "wasm32"))]
+        return Deferred::with(Make::Here(Box::new(move || logged(asker, make))));
+        #[cfg(target_arch = "wasm32")]
+        Deferred::with(Make::Here((
+            std::rc::Rc::new(move || logged(asker, &make)),
+            asker,
+        )))
     }
 
-    pub fn anywhere<F: FnOnce() -> T + AnywhereOnce + 'static>(make: F) -> Deferred<T> {
+    pub fn anywhere<F: Maker<T> + AnywhereOnce + 'static>(make: F) -> Deferred<T> {
         let asker = std::any::type_name::<F>();
-        Deferred::with(Make::Anywhere(Box::new(move || logged(asker, make))))
+        #[cfg(not(target_arch = "wasm32"))]
+        return Deferred::with(Make::Anywhere(Box::new(move || logged(asker, make))));
+        #[cfg(target_arch = "wasm32")]
+        Deferred::with(Make::Anywhere((
+            std::rc::Rc::new(move || logged(asker, &make)),
+            asker,
+        )))
     }
 
     /// Wraps an already-submitted [`PipelineTicket`] directly.
@@ -405,6 +436,7 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
                 }
                 let _ = self.ticket.set(ticket);
             }
+            #[cfg(not(target_arch = "wasm32"))]
             Some(Make::Here(make)) => {
                 let _ = self.value.set(made_here(make));
             }
@@ -421,8 +453,12 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
                 self.make.set(Some(Make::Once(once)));
             }
             #[cfg(target_arch = "wasm32")]
-            Some(Make::Anywhere(make)) => {
-                let _ = self.value.set(made_here(make));
+            Some(Make::Here((make, asker)) | Make::Anywhere((make, asker))) => {
+                let ticket = crate::pipeline_pool::web::submit(asker.to_string(), make);
+                if ticket.try_get().is_some() {
+                    MADE_HERE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                let _ = self.ticket.set(ticket);
             }
             #[cfg(target_arch = "wasm32")]
             Some(Make::Submit(submit)) => match submit(Some(priority)) {
@@ -476,8 +512,14 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
             }
             #[cfg(not(target_arch = "wasm32"))]
             Some(Make::Once(once)) => self.value.get_or_init(|| once.wait_take()),
+            #[cfg(not(target_arch = "wasm32"))]
             Some(Make::Here(make)) => self.value.get_or_init(|| made_here(make)),
+            #[cfg(not(target_arch = "wasm32"))]
             Some(Make::Anywhere(make)) => self.value.get_or_init(|| made_here(make)),
+            #[cfg(target_arch = "wasm32")]
+            Some(Make::Here((make, _)) | Make::Anywhere((make, _))) => {
+                self.value.get_or_init(|| made_here(|| make()))
+            }
             #[cfg(target_arch = "wasm32")]
             Some(Make::Submit(submit)) => match submit(None) {
                 WebSubmitResult::Ready(value) => self.value.get_or_init(|| value),
@@ -504,6 +546,12 @@ impl<T: AnywhereOnce + 'static> Deferred<T> {
             skipped();
         }
         value
+    }
+
+    /// Asks for it at frame priority and answers whether it is made, without waiting.
+    pub fn ahead(&self) -> bool {
+        self.start_at(Priority::Frame);
+        self.poll().is_some()
     }
 
     pub fn ready(&self) -> Option<&T> {
@@ -621,9 +669,15 @@ impl<T: AnywhereOnce + 'static> Sampled<T> {
         self.cells[variant][slot].get_or_init(|| match &self.make {
             SampledMake::Here(make, asker) => {
                 let (make, asker) = (make.clone(), *asker);
-                Deferred::with(Make::Here(Box::new(move || {
+                #[cfg(not(target_arch = "wasm32"))]
+                return Deferred::with(Make::Here(Box::new(move || {
                     logged(asker, || make(samples, variant))
-                })))
+                })));
+                #[cfg(target_arch = "wasm32")]
+                Deferred::with(Make::Here((
+                    std::rc::Rc::new(move || logged(asker, || make(samples, variant))),
+                    asker,
+                )))
             }
             #[cfg(not(target_arch = "wasm32"))]
             SampledMake::Anywhere(make, asker) => {

@@ -1,4 +1,4 @@
-//! Pace upstream wgpu's synchronous pipeline constructors on the browser queue.
+//! Deferred pipelines compiled by the browser's asynchronous constructors.
 
 use super::desc::{OwnedComputePipelineDesc, OwnedRenderPipelineDesc};
 use super::ticket::{CompileState, PipelineTicket, TicketSlot};
@@ -103,35 +103,77 @@ pub(crate) fn compile_compute_sync(
     desc.compile_sync(device)
 }
 
+/// The Worker's hook on `GPUDevice.prototype` (packages/engine/src/web/worker/device.ts).
+/// While [`DIVERT`] is true, `createRenderPipeline` and `createComputePipeline`
+/// start their asynchronous twin, push its promise to the array in [`STARTED`]
+/// and return the promise in place of a pipeline. While [`READY`] holds
+/// resolved pipelines, a call whose label and kind match the first returns it
+/// instead of compiling.
+const DIVERT: &str = "__ogPipelineAsync";
+const STARTED: &str = "__ogPipelineStarted";
+const READY: &str = "__ogPipelineReady";
+
+/// Sets a hook global, and puts it back when dropped, a panic included.
+struct Hook(&'static str, wasm_bindgen::JsValue);
+
+impl Hook {
+    fn set(
+        name: &'static str,
+        value: &wasm_bindgen::JsValue,
+        after: wasm_bindgen::JsValue,
+    ) -> Hook {
+        let _ = js_sys::Reflect::set(&js_sys::global(), &name.into(), value);
+        Hook(name, after)
+    }
+}
+
+impl Drop for Hook {
+    fn drop(&mut self) {
+        let _ = js_sys::Reflect::set(&js_sys::global(), &self.0.into(), &self.1);
+    }
+}
+
+fn hooked() -> bool {
+    js_sys::Reflect::has(&js_sys::global(), &DIVERT.into()).unwrap_or(false)
+}
+
+/// Runs `make` with every pipeline it makes started asynchronously; its
+/// value holds no usable pipeline unless the array of promises is empty.
+fn record<P>(make: &dyn Fn() -> P) -> (P, js_sys::Array) {
+    let started = js_sys::Array::new();
+    let _started = Hook::set(STARTED, &started, wasm_bindgen::JsValue::UNDEFINED);
+    let _divert = Hook::set(DIVERT, &true.into(), false.into());
+    (make(), started)
+}
+
+/// Runs `make` with the hook answering its pipeline calls with `compiled`.
+fn replay<P>(compiled: &wasm_bindgen::JsValue, make: &dyn Fn() -> P) -> P {
+    let _ready = Hook::set(READY, compiled, wasm_bindgen::JsValue::UNDEFINED);
+    make()
+}
+
 pub(crate) fn submit_render(
     device: &wgpu::Device,
     desc: OwnedRenderPipelineDesc,
 ) -> PipelineTicket<wgpu::RenderPipeline> {
-    submit(device, desc.label.to_string(), move |d| {
-        desc.compile_sync(d)
-    })
+    let label = desc.label.to_string();
+    let device = device.clone();
+    submit(label, Rc::new(move || desc.compile_sync(&device)))
 }
 
 pub(crate) fn submit_compute(
     device: &wgpu::Device,
     desc: OwnedComputePipelineDesc,
 ) -> PipelineTicket<wgpu::ComputePipeline> {
-    submit(device, desc.label.to_string(), move |d| {
-        desc.compile_sync(d)
-    })
-}
-
-type Job = Box<dyn FnOnce() -> Option<usize>>;
-
-thread_local! {
-    static JOBS: RefCell<std::collections::VecDeque<(wgpu::Device, Job)>> = const { RefCell::new(std::collections::VecDeque::new()) };
-    static DRAINING: Cell<bool> = const { Cell::new(false) };
+    let label = desc.label.to_string();
+    let device = device.clone();
+    submit(label, Rc::new(move || desc.compile_sync(&device)))
 }
 
 fn finish(idx: usize, how: &'static str) {
     COMPILES.with(|c| {
         let mut c = c.borrow_mut();
-        // A frame may have taken the job and dropped its ticket before drain.
+        // A frame may have taken the value before its promises settled.
         if c[idx].how.is_some() {
             return;
         }
@@ -141,44 +183,23 @@ fn finish(idx: usize, how: &'static str) {
     });
 }
 
-// Returning to a microtask does not flush Chrome's wire. Fence small batches
-// so a cold scene cannot enqueue every compile in a single GPU-process task.
-async fn drain() {
-    while let Some((device, job)) = JOBS.with(|q| q.borrow_mut().pop_front()) {
-        let Some(first) = job() else { continue };
-        let mut batch = vec![first];
-        while batch.len() < 3 {
-            let next = JOBS.with(|q| {
-                let mut q = q.borrow_mut();
-                if q.front()?.0 != device {
-                    return None;
-                }
-                q.pop_front()
-            });
-            let Some((_, job)) = next else { break };
-            if let Some(idx) = job() {
-                batch.push(idx);
-            }
-        }
-        let queue = device.as_webgpu().expect("browser WebGPU device").queue();
-        queue.submit(&[]);
-        let done = wasm_bindgen_futures::JsFuture::from(queue.on_submitted_work_done()).await;
-        for idx in batch {
-            finish(idx, if done.is_ok() { "async" } else { "refused" });
-        }
-    }
-    DRAINING.set(false);
-}
-
-fn submit<P: 'static>(
-    device: &wgpu::Device,
-    label: String,
-    make: impl Fn(&wgpu::Device) -> P + 'static,
-) -> PipelineTicket<P> {
-    if !asks_async() {
+/// Makes `make`'s value, its pipelines compiled by the browser's
+/// asynchronous constructors when the mode asks for that: Chrome compiles
+/// them on Dawn's worker threads, off the GPU process's main task. `make` runs
+/// twice: once with every pipeline call started asynchronously (its value
+/// dropped), and once the promises resolve, with each call answered by its
+/// compiled pipeline. A draw that cannot wait runs it synchronously instead.
+pub(crate) fn submit<P: 'static>(label: String, make: Rc<dyn Fn() -> P>) -> PipelineTicket<P> {
+    if !asks_async() || !hooked() {
         stat(|s| s.sync += 1);
-        return PipelineTicket::ready(make(device));
+        return PipelineTicket::ready(make());
     }
+    let (value, started) = record(&*make);
+    if started.length() == 0 {
+        // It made no pipeline: its value is whole.
+        return PipelineTicket::ready(value);
+    }
+    drop(value);
     stat(|s| {
         s.asks += 1;
         s.requested += 1;
@@ -195,30 +216,35 @@ fn submit<P: 'static>(
     });
     let slot = TicketSlot::new(CompileState::Compiling);
     let pending = std::sync::Arc::downgrade(&slot);
-    let dev = device.clone();
-    let compile = Rc::new(move || make(&dev));
-    let queued = compile.clone();
-    let job = move || {
+    let replayed = make.clone();
+    wasm_bindgen_futures::spawn_local(async move {
+        let compiled = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::all(&started)).await;
         let Some(slot) = pending.upgrade() else {
+            // The renderer dropped it (destroyed, or made again after a lost device).
             finish(idx, "refused");
-            return None;
+            return;
         };
         if slot.try_get().is_some() {
-            return None;
+            return;
         }
-        slot.resolve(Ok(queued()));
-        Some(idx)
-    };
-    JOBS.with(|q| q.borrow_mut().push_back((device.clone(), Box::new(job))));
-    if !DRAINING.replace(true) {
-        wasm_bindgen_futures::spawn_local(drain());
-    }
+        match compiled {
+            Ok(pipelines) => {
+                slot.resolve(Ok(replay(&pipelines, &*replayed)));
+                finish(idx, "async");
+            }
+            // A refused pipeline is made synchronously, so wgpu reports its error as it would.
+            Err(_) => {
+                slot.resolve(Ok(replayed()));
+                finish(idx, "refused");
+            }
+        }
+    });
     PipelineTicket {
         slot,
         web_fallback: Some(Rc::new(move || {
             stat(|s| s.waited += 1);
             finish(idx, "waited");
-            compile()
+            make()
         })),
     }
 }

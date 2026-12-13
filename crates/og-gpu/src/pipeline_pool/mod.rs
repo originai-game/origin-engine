@@ -5,8 +5,9 @@
 //!   with `Frame` / `Background` / `Held` queues, priority promotion on
 //!   [`PipelineTicket::wait`], zero duplicate compiles, and clean worker thread
 //!   join via [`ShutdownGuard`] (no `Box::leak` or double `atexit`).
-//! - **Web (`wasm32`)**: paces deferred pipelines in batches on the browser
-//!   queue. A frame can take a pending job before its batch runs.
+//! - **Web (`wasm32`)**: starts deferred pipelines with the browser's
+//!   asynchronous constructors and reuses the returned pipelines once their
+//!   promises settle. A frame that cannot wait makes them at once.
 
 pub mod cache;
 pub mod desc;

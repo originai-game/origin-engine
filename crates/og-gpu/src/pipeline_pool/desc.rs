@@ -3,7 +3,8 @@
 //!
 //! Because every descriptor owns its shader modules, layouts, vertex buffer
 //! definitions, colour targets, and override constants, `PipelinePool` can
-//! compile it on a native worker thread or queue it for a WebGPU batch.
+//! compile it on a native worker thread or in the browser's asynchronous
+//! constructors.
 
 use std::borrow::Cow;
 

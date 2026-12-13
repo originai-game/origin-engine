@@ -5,8 +5,8 @@
 // renderer is made inside the wasm, so its device is met here, where the Worker asks for it).
 // A GPUInternalError popped from an error scope reaches wgpu as one it can read (gpu-errors.ts).
 //
-// The renderer's pipeline cache (og-gpu/src/pipeline_pool/web.rs) paces deferred
-// batches with WebGPU queue fences. The Worker picks the mode and reads the counts.
+// The renderer's pipeline cache (og-gpu/src/pipeline_pool/web.rs) starts its deferred pipelines with
+// the browser's asynchronous constructors through the hook below. The Worker picks the mode and reads the counts.
 
 import * as gpuErrors from "../gpu-errors.ts";
 import { decodeWire } from "../../runtime/wire.ts";
@@ -18,6 +18,27 @@ type Adapter = { info?: { vendor?: string; architecture?: string } };
 /** Called with the adapter as the renderer asks it for its device (before any pipeline is made): auto's pick. */
 let onAdapter: ((adapter: Adapter) => void) | null = null;
 
+// Even asynchronous constructors contend with synchronous draws for the driver.
+// Keep a cold scene from sending a hundred compiles into the GPU process at once.
+const compilers = new WeakMap<object, { busy: number; waiting: Array<() => void> }>();
+async function compile(device: object, make: () => Promise<unknown>): Promise<unknown> {
+  let queue = compilers.get(device);
+  if (!queue) {
+    queue = { busy: 0, waiting: [] };
+    compilers.set(device, queue);
+  }
+  const { waiting } = queue;
+  if (queue.busy === 3) await new Promise<void>((resume) => waiting.push(resume));
+  else queue.busy++;
+  try {
+    return await make();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else queue.busy--;
+  }
+}
+
 /** What hears the adapter when the renderer asks it for its device (start.ts: auto's pick). */
 export function onDeviceAdapter(heard: (adapter: Adapter) => void): void {
   onAdapter = heard;
@@ -28,6 +49,42 @@ export function onDeviceAdapter(heard: (adapter: Adapter) => void): void {
   const device = g.GPUDevice?.prototype;
   if (device && g.GPUInternalError && g.GPUValidationError)
     gpuErrors.install(device as Parameters<typeof gpuErrors.install>[0], { GPUInternalError: g.GPUInternalError, GPUValidationError: g.GPUValidationError });
+  // og-gpu pipeline_pool/web.rs makes a deferred value (one pipeline, or the closure that makes a pass's
+  // pipelines) in two runs. While `__ogPipelineAsync` is true, each pipeline call starts the asynchronous twin,
+  // which Chrome compiles on a Dawn worker thread instead of the GPU process's main task (its watchdog lost the
+  // device at 15 s), pushes the promise to `__ogPipelineStarted` and returns it; that run's value is dropped.
+  // Once every promise resolves, `__ogPipelineReady` holds the compiled pipelines in call order and the value is
+  // made again: a call whose label and kind match the first one takes it, so nothing compiles twice. A call that
+  // does not match (the value made differently the second time) compiles as usual. The wasm puts the globals back
+  // after each run, a throw included.
+  const pipelines = device as Record<string, unknown> | undefined;
+  type Flags = { __ogPipelineAsync?: boolean; __ogPipelineStarted?: unknown[]; __ogPipelineReady?: Array<{ label?: string }> };
+  const flags = globalThis as Flags & Record<string, unknown>;
+  if (pipelines) {
+    flags.__ogPipelineAsync = false;
+    for (const [made, started, kind] of [
+      ["createRenderPipeline", "createRenderPipelineAsync", "GPURenderPipeline"],
+      ["createComputePipeline", "createComputePipelineAsync", "GPUComputePipeline"],
+    ] as const) {
+      const sync = pipelines[made] as (this: Record<string, (d: unknown) => unknown>, d: unknown) => unknown;
+      pipelines[made] = function (this: Record<string, (d: unknown) => unknown>, desc: { label?: string; layout?: unknown }) {
+        const type = flags[kind] as (abstract new () => unknown) | undefined;
+        const ready = flags.__ogPipelineReady;
+        if (ready?.length && type && ready[0] instanceof type && ready[0].label === (desc.label ?? "")) return ready.shift();
+        const pending = flags.__ogPipelineStarted;
+        if (!flags.__ogPipelineAsync || !pending) return sync.call(this, desc);
+        // A pipeline with an automatic layout is asked for its bind group layouts at once: made now, and kept for the second run.
+        if (desc.layout === "auto") {
+          const now = sync.call(this, desc);
+          pending.push(Promise.resolve(now));
+          return now;
+        }
+        const promise = compile(this, () => this[started]!(desc) as Promise<unknown>);
+        pending.push(promise);
+        return promise;
+      };
+    }
+  }
   const proto = (globalThis as { GPUAdapter?: { prototype: { requestDevice(...a: unknown[]): Promise<GPUDeviceLike> } } }).GPUAdapter?.prototype;
   type GPUDeviceLike = { lost: Promise<{ reason: string; message: string }>; queue: GpuQueue; addEventListener(t: string, f: (e: { error?: { message?: string } }) => void): void };
   if (proto) {
@@ -90,11 +147,11 @@ export function usePipelines(glue: Glue, choice: PipelineChoice): void {
 
 /** The render and compute pipelines the renderer's cache made each way (og_web_pipeline_stats). */
 export interface PipelineStats {
-  /** Queued for deferred creation. */
+  /** Started with createRenderPipelineAsync or createComputePipelineAsync. */
   async: number;
   /** Made with the synchronous call in an entry made at once. */
   sync: number;
-  /** Queued, then taken immediately by a draw before their batch ran. */
+  /** Started asynchronously, then made synchronously by a draw that could not wait for the promise. */
   waited: number;
   /** Entries the cache made asking asynchronously. */
   asks: number;
@@ -153,5 +210,5 @@ export function warmPaced(warm: () => boolean): boolean {
   return more;
 }
 
-/** Queue at most two batches of speculative work ahead of a draw. */
+/** Speculative pipelines compiling at once on Dawn's workers, so a frame's own are not queued behind them all. */
 export const WARM_COMPILING = 6;

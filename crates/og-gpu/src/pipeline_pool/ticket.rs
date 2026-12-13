@@ -208,8 +208,8 @@ impl<P> PipelineTicket<P> {
     ///
     /// - **Native**: promotes the existing queued job to the front of the
     ///   frame queue and blocks on its condvar (zero duplicate compile).
-    /// - **Web**: takes an unstarted job immediately. The deferred batch
-    ///   skips the resolved slot instead of compiling it again.
+    /// - **Web**: makes it synchronously now; the settled promise then finds
+    ///   the slot resolved and makes nothing more.
     pub fn wait(&self) -> &P {
         if let Some(v) = self.slot.try_get() {
             return v;
