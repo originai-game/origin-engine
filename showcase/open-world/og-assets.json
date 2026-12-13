@@ -55,6 +55,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/lamp.glb",
+      "sha256": "44e6492ef8db6ab4abdb2e4e1eda3f50bd91e60d2718c11d65d8d5c6a03e0865",
+      "size": 42980,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/lantern.glb",
       "sha256": "0ac02152f06eb1640fb344448ca1f54290036eefbe113359d1b74c2fe38c8b97",
       "size": 304412,

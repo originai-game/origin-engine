@@ -43,6 +43,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/turntable.glb",
+      "sha256": "95a4c150ec46d2b63b3ca72b44c7ebbe8d2f37b85a5c6783e728546af59b5535",
+      "size": 595208,
+      "visibility": "public"
+    },
+    {
       "path": "assets/textures/asphalt-diff.jpg",
       "sha256": "046f358c70d6b52780d6c542bf77b7d9cc606e916f8fc4aa61c2950341f4f1cc",
       "size": 289324,

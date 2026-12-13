@@ -25,6 +25,30 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/pendulum.glb",
+      "sha256": "5e142fc0d6b5d37bf013df419ceb2618e0c495451779a07ce5960613d36fddea",
+      "size": 118376,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/sakura-tree.glb",
+      "sha256": "a876f0b646f03ba82ed54e52a7cdfcf98d67ae0319cdee1061d07e698e6aa20c",
+      "size": 739268,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/spirit-blade.glb",
+      "sha256": "7783a9348864e2043b310d464d779659cc44a036be3378dc7e21011430aac441",
+      "size": 48928,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/stone-lantern.glb",
+      "sha256": "64a9f68e152b175e24e3594d9ed8bbab2519cdf18f655c19e4c298f0aa2b17a4",
+      "size": 41668,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/torii.glb",
       "sha256": "f0e274b8261f25c6af84058f19db6ff8661458aed98c687553a5f9d929afe0e8",
       "size": 1055268,

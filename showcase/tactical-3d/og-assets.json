@@ -25,6 +25,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/bunker.glb",
+      "sha256": "02c4170e9abb87083d7212ab5288eb0247ac619d43f18a3f3731ea31062a628b",
+      "size": 470300,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/commando.glb",
       "sha256": "a4f815983fd78365a499d1e8b4c6bed8e91ca34f325302aa4e6c72b7e109a15c",
       "size": 2577280,
