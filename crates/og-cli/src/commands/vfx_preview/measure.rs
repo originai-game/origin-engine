@@ -124,8 +124,7 @@ fn metres(front: Option<[u32; 4]>, top: Option<[u32; 4]>, half: f64) -> Option<(
     ))
 }
 
-/// Step 2: each effect's measured bounds (None for one that draws nothing
-/// that shows over black).
+/// Step 2: retry silhouettes invisible over black against an unlit grey field.
 pub(super) fn bounds(
     stage: &Stage,
     bundle: &Path,
@@ -134,15 +133,17 @@ pub(super) fn bounds(
     motion: &[[f32; 6]],
 ) -> Result<Vec<Option<Measured>>, String> {
     let mut out: Vec<Option<Measured>> = vec![None; effects.len()];
-    // The half side each effect was last measured with.
-    let mut halves = vec![MEASURE_HALF; effects.len()];
+    // Keep the same background when remeasuring a raised effect's depth.
+    let mut views_used = vec![(MEASURE_HALF, "measure"); effects.len()];
     let mut todo: Vec<usize> = (0..effects.len()).collect();
     let mut half = MEASURE_HALF;
+    let mut mode = "measure";
+    let mut dark = Vec::new();
     while !todo.is_empty() {
         let views = measure_views(half);
         let mut again = Vec::new();
         for chunk in todo.chunks(CHUNK) {
-            let mut commands = vec!["0:stage:measure".to_string()];
+            let mut commands = vec![format!("0:stage:{mode}")];
             for (v, name) in views.iter().zip(["f", "t"]) {
                 commands.push(format!("0.3:{v}"));
                 commands.push(format!("0.3:screenshot:empty-{name}.png"));
@@ -186,8 +187,11 @@ pub(super) fn bounds(
                     .map_or(1.0, |dt| dt / tm.show);
                 let reach = metres(seen[0].pixels(0.0), seen[1].pixels(0.0), half);
                 let core = metres(seen[0].pixels(CORE_TRIM), seen[1].pixels(CORE_TRIM), half);
-                halves[i] = half;
+                views_used[i] = (half, mode);
                 match reach.zip(core) {
+                    None if mode == "measure" && tm.elements.iter().any(|e| e != "decal") => {
+                        dark.push(i);
+                    }
                     None => out[i] = None,
                     Some(((mut b, edge), (mut core, _))) => {
                         // A horizontal sweep can be edge-on to the front camera.
@@ -221,8 +225,13 @@ pub(super) fn bounds(
         }
         todo = again;
         half *= 2.0;
+        if todo.is_empty() && !dark.is_empty() {
+            mode = "silhouette";
+            half = MEASURE_HALF;
+            todo = std::mem::take(&mut dark);
+        }
     }
-    depth(stage, bundle, effects, timing, &halves, &mut out)?;
+    depth(stage, bundle, effects, timing, &views_used, &mut out)?;
     let flat: Vec<usize> = (0..effects.len())
         .filter(|&i| out[i].is_none() && timing[i].elements.iter().any(|e| e == "decal"))
         .collect();
@@ -239,25 +248,25 @@ fn depth(
     bundle: &Path,
     effects: &[Effect],
     timing: &[Timing],
-    halves: &[f64],
+    views_used: &[(f64, &str)],
     out: &mut [Option<Measured>],
 ) -> Result<(), String> {
     let raised: Vec<usize> = (0..effects.len())
         .filter(|&i| out[i].is_some_and(|m| m.lift() > 0.0))
         .collect();
-    let mut sizes: Vec<f64> = raised.iter().map(|&i| halves[i]).collect();
-    sizes.sort_by(f64::total_cmp);
+    let mut sizes: Vec<_> = raised.iter().map(|&i| views_used[i]).collect();
+    sizes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)));
     sizes.dedup();
-    for half in sizes {
+    for (half, mode) in sizes {
         let [_, top] = measure_views(half);
         let of: Vec<usize> = raised
             .iter()
             .copied()
-            .filter(|&i| halves[i] == half)
+            .filter(|&i| views_used[i] == (half, mode))
             .collect();
         for chunk in of.chunks(CHUNK) {
             let mut commands = vec![
-                "0:stage:measure".to_string(),
+                format!("0:stage:{mode}"),
                 format!("0.3:{top}"),
                 "0.3:screenshot:empty.png".to_string(),
             ];

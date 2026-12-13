@@ -18,7 +18,8 @@
 //!    black from far in front and from far above at [`SAMPLES`] moments,
 //!    and the pixels that differ from the empty stage give the box it
 //!    reaches (x and y from the front, x and z from above, to about
-//!    [`MEASURE_PX`]'s share of the view). An effect that reaches the
+//!    [`MEASURE_PX`]'s share of the view). Dark silhouettes that disappear
+//!    over black are measured again over unlit grey. An effect that reaches the
 //!    view's edge is measured again from twice as far. Its core is the
 //!    same box without the outermost hundredth of its pixels on each side
 //!    (the few sparks that fly furthest). The ground there is unlit, so a
@@ -33,14 +34,14 @@
 //!    which lands on the surface at its origin. From above, what a centred effect draws
 //!    below its origin is under the ground, so it is seen from above once
 //!    more raised to stand on it, for its x and z. A decal lands on lit surfaces alone, so
-//!    an effect with a `decal` that drew nothing over black (a bullet
+//!    an effect with a `decal` that drew nothing on the unlit stage (a bullet
 //!    hole, a skid mark) is measured once more from above on a ground lit
 //!    from straight overhead: its box is flat, what it left there;
 //! 3. **shots**: `--ticks` in time order (`frameTicks`, `frameSeconds`), or
 //!    six frames by default, expanding to fit distinct event beats. The
 //!    automatic samples cover the time it is shown, or for an effect
 //!    that leaves a mark (a `decal`) over the time it drew anything else
-//!    over black and a quarter more, so the last shows what is left, the
+//!    on the unlit stage and a quarter more, so the last shows what is left, the
 //!    camera placed so the measured core fills the view (an effect that
 //!    draws nothing measurable gets the default view) and an effect
 //!    anchored at its centre raised to stand whole on the ground, each with the
@@ -526,8 +527,8 @@ struct Measured {
     core: Bounds,
     /// The share of its pixels below its origin, seen from the front.
     below: f64,
-    /// The share of its shown time after which it drew nothing more over
-    /// black (the first of [`SAMPLES`] past the last that showed it; 1 for
+    /// The share of its shown time after which it drew nothing more on the
+    /// unlit stage (the first of [`SAMPLES`] past the last that showed it; 1 for
     /// one that showed to the end, and for a mark alone).
     busy: f64,
     /// It has a `decal`: the decal lands on the surface at its origin, so

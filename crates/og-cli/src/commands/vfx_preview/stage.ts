@@ -5,6 +5,7 @@
 //
 //   stage:measure   an unlit black ground and sky, no bloom or ambient light:
 //                   only what the effect draws differs from the empty frame
+//   stage:silhouette  the same against grey for dark absorbing media
 //   stage:marks     a grey ground lit from straight above, a black sky, no
 //                   bloom: what an effect of decals alone leaves on it
 //                   differs from the empty frame
@@ -50,11 +51,11 @@ function stage(world: World, mode: string): void {
   // marks), which a moon leaves near black.
   const day = show && CONTEXT.stage === "day";
   const marks = mode === "marks";
+  const background = mode === "silhouette" ? 0.5 : 0;
   // Shown, the sky is the far ground's tone: no bright band above the horizon.
-  cam.background = day ? { r: 0.1, g: 0.115, b: 0.135 } : show ? { r: 0.014, g: 0.02, b: 0.038 } : { r: 0, g: 0, b: 0 };
+  cam.background = day ? { r: 0.1, g: 0.115, b: 0.135 } : show ? { r: 0.014, g: 0.02, b: 0.038 } : { r: background, g: background, b: background };
   rs.bloom = show;
-  // The stage has no sky: its background is the camera's colour (black when
-  // measured), and its lights are plain lights, not og.Sky's sun.
+  // Use the camera's background and plain lights, not og.Sky's sun.
   rs.sky = false;
   if (DIM === "2d") {
     cam.orthographic = true;
@@ -66,13 +67,13 @@ function stage(world: World, mode: string): void {
   if (ground !== null) world.despawn(ground);
   if (moon !== null) world.despawn(moon);
   const box = must(og.render.boxGeometry(world, {}));
-  const tone = day ? 0.16 : show ? 0.12 : marks ? 0.5 : 0;
+  const tone = day ? 0.16 : show ? 0.12 : marks ? 0.5 : background;
   // Measured, the ground is a sheet: the front view, level with it, sees it
   // edge on and so sees what the effect draws under it.
   const thick = show ? 0.5 : 0.02;
   ground = must(world.spawn({ position: { x: 0, y: -thick / 2, z: 0 } }));
   must(world.set(ground, og.Transform, { scale: { x: 200, y: thick, z: 200 } }));
-  // Measured, the ground is unlit black: it stops what falls on it and shows
+  // Measured, the ground is unlit: it stops what falls on it and shows
   // no light. A decal lands on lit surfaces alone, so marks are measured on
   // a lit one.
   must(world.insert(ground, og.Mesh, { geometry: box, material: must(og.render.standardMaterial(world, { color: { r: tone, g: tone, b: tone + (show && !day ? 0.01 : 0) }, roughness: 0.85, unlit: !show && !marks })) }));
