@@ -18,6 +18,7 @@ og-idl = { path = "../og-idl" }
 og-i18n = { path = "../og-i18n" }
 og-core = { path = "../og-core", features = ["source"] }
 og-author = { path = "../og-author" }
+og-audio = { path = "../og-audio" }
 og-build-id = { path = "../og-build-id" }
 og-cook = { path = "../og-cook" }
 # Model processing, inspection, preview, baking and export kernels and file formats.

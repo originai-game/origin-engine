@@ -133,6 +133,20 @@ impl Drop for HeadlessSink {
 
 /// A 16-bit PCM WAV of interleaved f32 samples (`channels` per frame).
 pub fn wav(pcm: &[f32], channels: u16, sample_rate: u32) -> Vec<u8> {
+    wav_i16(
+        pcm.iter()
+            .map(|s| (s.clamp(-1.0, 1.0) * 32767.0).round() as i16),
+        channels,
+        sample_rate,
+    )
+}
+
+/// Encode interleaved PCM without requantizing already rounded samples.
+pub fn wav_i16(
+    pcm: impl ExactSizeIterator<Item = i16>,
+    channels: u16,
+    sample_rate: u32,
+) -> Vec<u8> {
     let data = (pcm.len() * 2) as u32;
     let mut out = Vec::with_capacity(44 + data as usize);
     out.extend_from_slice(b"RIFF");
@@ -147,8 +161,7 @@ pub fn wav(pcm: &[f32], channels: u16, sample_rate: u32) -> Vec<u8> {
     out.extend_from_slice(&16u16.to_le_bytes());
     out.extend_from_slice(b"data");
     out.extend_from_slice(&data.to_le_bytes());
-    for s in pcm {
-        let v = (s.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+    for v in pcm {
         out.extend_from_slice(&v.to_le_bytes());
     }
     out

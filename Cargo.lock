@@ -3461,6 +3461,7 @@ dependencies = [
  "nsh-jsx",
  "og-anim",
  "og-api",
+ "og-audio",
  "og-author",
  "og-bake",
  "og-build-id",

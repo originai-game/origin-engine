@@ -3,7 +3,7 @@
 use crate::action::subprocess::stamp_ok;
 use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
 use crate::output_error::OgCliError;
-use og_cook::cook::sfx::{PRESETS, RATE, Variation, render};
+use og_audio::synth::{RATE, Variation, preset_layers, render_layers};
 use og_core::reflect::source::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::Value;
@@ -50,12 +50,12 @@ impl Action for ExportSfxAction {
 
     fn run(&self, ctx: &ProjectCtx, req: ExportSfxReq) -> Result<ActionOutput<Value>, OgCliError> {
         let invalid = |msg: String| OgCliError::new("CLI_INVALID_ARGS", msg);
-        if !PRESETS.iter().any(|p| p.0 == req.preset) {
-            return Err(invalid(format!(
+        let layers = preset_layers(&req.preset).ok_or_else(|| {
+            invalid(format!(
                 "no preset '{}'; use og api list --kind sfx. {USAGE}",
                 req.preset
-            )));
-        }
+            ))
+        })?;
         let mut v = Variation::default();
         if let Some(seed) = req.seed {
             v.seed = seed;
@@ -86,14 +86,9 @@ impl Action for ExportSfxAction {
                 "--out must name a .wav; author `file.sfx(...)` TypeScript declarations directly via `og apply`. {USAGE}"
             )));
         }
-        write(
-            &path,
-            &wav(&render(&req.preset, v).expect("a listed preset")),
-        )
-        .map_err(|e| OgCliError::new("CLI_IO_ERROR", e))?;
-        let bytes = std::fs::metadata(&path)
-            .map_err(|e| OgCliError::new("CLI_IO_ERROR", e.to_string()))?
-            .len();
+        let wav = og_audio::sink::wav_i16(render_layers(&layers, v).into_iter(), 1, RATE);
+        write(&path, &wav).map_err(|e| OgCliError::new("CLI_IO_ERROR", e))?;
+        let bytes = wav.len();
         let payload = serde_json::json!({
             "preset": req.preset,
             "path": path.display().to_string(),
@@ -103,27 +98,6 @@ impl Action for ExportSfxAction {
         let human = payload.to_string();
         Ok(ActionOutput::new(stamp_ok(payload, true)).with_human(human))
     }
-}
-
-fn wav(samples: &[i16]) -> Vec<u8> {
-    let data = (samples.len() * 2) as u32;
-    let mut out = Vec::with_capacity(44 + data as usize);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&RATE.to_le_bytes());
-    out.extend_from_slice(&(RATE * 2).to_le_bytes());
-    out.extend_from_slice(&2u16.to_le_bytes());
-    out.extend_from_slice(&16u16.to_le_bytes());
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data.to_le_bytes());
-    for s in samples {
-        out.extend_from_slice(&s.to_le_bytes());
-    }
-    out
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {

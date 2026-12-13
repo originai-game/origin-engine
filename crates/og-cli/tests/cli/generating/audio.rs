@@ -155,16 +155,8 @@ fn generated_pcm_cooks_as_an_authored_sound() {
 
     // Distinct canonical IDs let the authored declaration and listening WAV
     // coexist while describing the same sound.
-    let preset_source = og_cook::cook::sfx::preset_ts(
-        "laser",
-        og_cook::cook::sfx::Variation {
-            seed: 23,
-            pitch: 1.17,
-            length: 0.6,
-            volume: 0.65,
-            ..Default::default()
-        },
-    );
+    let preset_source = r#"import { file } from '@origingame/engine/author';
+export default file.sfx({ preset: 'laser', seed: 23, pitch: 1.17, length: 0.6, volume: 0.65 });"#;
     let apply_req = serde_json::json!({
         "ops": [{
             "op": "write",

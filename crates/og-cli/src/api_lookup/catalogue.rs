@@ -180,7 +180,7 @@ pub fn entries(root: &Path, idl: &[Entry]) -> Result<Vec<Entry>, String> {
             &data,
         )?);
     }
-    for (name, description) in og_cook::cook::sfx::PRESETS {
+    for (name, description) in og_audio::synth::PRESETS {
         out.push(data_entry(
             "sfx",
             name,
