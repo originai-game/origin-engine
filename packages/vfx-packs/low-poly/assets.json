@@ -66,7 +66,7 @@
     },
     {
       "path": "content/bubble.ts",
-      "sha256": "176d48dff1193ef8622280aa0c58d499ae46d3cf6499c286cb2e8f39b01f2bb2",
+      "sha256": "6c329289cd65e1ce0c8f16874fbdf355c08edfcb74ad1bef230ecffe8ca63f2c",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -86,7 +86,7 @@
     },
     {
       "path": "content/buff.ts",
-      "sha256": "24d6e7caf4d0352bebddbb29947ddbdef1cef5a5f856a42d6c53755d8f9aceba",
+      "sha256": "3d4bcf63ceb8cbc1a1632ffe71a53ecd60968f1c24098fab405932dd2306cc6f",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -96,7 +96,7 @@
     },
     {
       "path": "content/build-place.ts",
-      "sha256": "0d590b78cb3d78586b3371494ac63f72a56cf5cefd34cd9d3af24bb554eec3f4",
+      "sha256": "70f34d71cdc6822c3f3ff2a1c79e22c67daa11bebcc0793e3494609f1764891c",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -116,7 +116,7 @@
     },
     {
       "path": "content/bullet.ts",
-      "sha256": "1c1ced129735150b8c99b7bacdbb6cedf0916971804cd09123f73f33e476f8af",
+      "sha256": "492638c7af7f3c73606afd1117760df56b0037585ec8d20eaeaa92e099864c67",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -146,7 +146,7 @@
     },
     {
       "path": "content/charge.ts",
-      "sha256": "c1d700f26a0929fbb6c5ddec21d51be314e37ac367905436c437b1dc7ad0bf92",
+      "sha256": "01686defd4f6e932ca92d3a63d657e1f1e44819fc7a0c0b2230305f0aa500d70",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -156,7 +156,7 @@
     },
     {
       "path": "content/checkpoint.ts",
-      "sha256": "9e4b504ba3db1c21620b72fce8085ef2f09e701349885961e54ceae76c13d3b1",
+      "sha256": "0c9d7ead1119ed376f5bbb0e84bada8a89e4aa061f06992199e925df2fc36278",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -186,7 +186,7 @@
     },
     {
       "path": "content/coin.ts",
-      "sha256": "ffc797cfbbd22e8e97b1a057dab6be81e6564a0be07a8040fd64274f5ff7a5f5",
+      "sha256": "c55e08e91908686e322f8a827c990a129bd16775fea2fec70f9772d3337e99c5",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -206,7 +206,7 @@
     },
     {
       "path": "content/confetti.ts",
-      "sha256": "44e71dfaf8739c3fe3ccfabf2c118bf2ed1555548877039aadaf2411a98962f5",
+      "sha256": "88552bb010b92171a210b86279555581e332a4d10bb73dc92e89dd4a1d1f87f2",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -236,7 +236,7 @@
     },
     {
       "path": "content/double-jump.ts",
-      "sha256": "62a672cfeb88febb2a02561a60a50215378f20bce727316da09aecf4ec3247b7",
+      "sha256": "00889ee45be2953d7c8574c455f65d667fa69485e60110fc4e1a7fbfdb92ee89",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -256,7 +256,7 @@
     },
     {
       "path": "content/drip.ts",
-      "sha256": "74db8ced4754b393c389422c933413013a505a4c01beab5d6efbf494b8c36f0c",
+      "sha256": "933e8aec6110d8123e461805f66e17960452c4005ac03af22f9e3b1f51d9152f",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -276,7 +276,7 @@
     },
     {
       "path": "content/emitters/block-bits.ts",
-      "sha256": "e4febdc9b26e72d9193acf9ffbded3620af0163d64b148f82f663ebc2e57d83a",
+      "sha256": "ba34e08bc37041e3c88c75cf383c53bc6e65553b9ada8212ea7beacc87f67c0f",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -286,7 +286,7 @@
     },
     {
       "path": "content/emitters/block-chunks.ts",
-      "sha256": "e5d834084bd18ea7b5f75d8bf71a8f7aab4d253d5d33148e6345620c6edfa518",
+      "sha256": "6c64835d34cc2716249a4e26ed7f63dcdfc03f76bf4ba0af6866c45184c394cc",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -296,7 +296,7 @@
     },
     {
       "path": "content/emitters/block-puffs.ts",
-      "sha256": "3e9ebb30f99290b5730aeafac35f59fb3f3562f870d91c361a9b871dbd5186a1",
+      "sha256": "43a7333d8fd0864d9f5220bb2f154264fa369d6c94d47111c750f5e6d085355d",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -306,7 +306,7 @@
     },
     {
       "path": "content/emitters/bolt-bits.ts",
-      "sha256": "671ef667a3b3693495ee78f6bf8f15e3457dc2b61bd0810c92d25e087947876e",
+      "sha256": "b818b97cffe3eb93b1453fdf80444963986ca2cc5d66bad522b9e68ab2b30909",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -316,7 +316,7 @@
     },
     {
       "path": "content/emitters/boost-flames.ts",
-      "sha256": "d738bc81cf57c01f2a2cebe1e423cfcc19ed46b1ee3ee848252275d173b7e13f",
+      "sha256": "8d2f2215e82c26ba50440f4ab6d2e0d5aa141d12474220c73d5e180eacd4fe2a",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -326,7 +326,7 @@
     },
     {
       "path": "content/emitters/boost-puffs.ts",
-      "sha256": "105a6f7b0d7e6c14d32ea5c3ac645fb690ccbb254abd07054ed8a531628b11d2",
+      "sha256": "2aac8f9939c26874f5846aa871f53262c9f6be021ab02f926921a503b55e687c",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -336,7 +336,7 @@
     },
     {
       "path": "content/emitters/boost-stars.ts",
-      "sha256": "02c0b42762176ce7dbe8b83594f0e273ec01274b55bef9ae8e2412cbad8d2e61",
+      "sha256": "df5f746b4effe99e7d854a296a447c80a43cd513cdbe536ea8f294aceb412782",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -346,7 +346,7 @@
     },
     {
       "path": "content/emitters/bubbles-rise.ts",
-      "sha256": "9523266d73b5f90c657652fdd4c28fce7cff15d1c145f78d5c0eec63c84d7913",
+      "sha256": "d1e9c7c99eb735c296bd88f6f16fca8ee359855cf527c8fa9d940a61eafed195",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -356,7 +356,7 @@
     },
     {
       "path": "content/emitters/buff-arrows.ts",
-      "sha256": "0d830505c2c754d0c3b50b22cbc0f7c691c7b84d4b907d70f0fad6cfd9834a10",
+      "sha256": "200d8d5b59687038fad701f2647a5d2442ceb93b6d1629508de9421faeb9c6db",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -366,7 +366,7 @@
     },
     {
       "path": "content/emitters/bullet-puffs.ts",
-      "sha256": "7cc11d2cc0f860f5d8a1b9da549f42bb589bfa0126d7e0e7f95829f0dd3615ac",
+      "sha256": "b053159a5b13bd32c2d98e4ea9564761c87baa70dc1770b1d7f6b12a00d59e64",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -376,7 +376,7 @@
     },
     {
       "path": "content/emitters/burning-flames.ts",
-      "sha256": "0be0df232e35983878865a74cadbd3b64354fc3f5793827b299a45cb84898789",
+      "sha256": "a7cc10e2ad51a5ceda9a717bbe8a6d69aded748f1fc513d28840d712d86a836a",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -386,7 +386,7 @@
     },
     {
       "path": "content/emitters/burning-puffs.ts",
-      "sha256": "215e107cdc2b1a209130692254cd5367081fec642333c6075067fd79c46c361b",
+      "sha256": "966992d64b3d3506c04ef6c9d738206b4b203fa55ad1caf05eb644f87923523a",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -396,7 +396,7 @@
     },
     {
       "path": "content/emitters/camp-embers.ts",
-      "sha256": "f94a76f4d4e06529ec50dcad19c995c9932a2ddf84dbf730669d676ec9bbd52a",
+      "sha256": "0556160f88114e95211fbd58ed26e2136d6a6b11e5d3a0d60e14c9a4db4b5278",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -406,7 +406,7 @@
     },
     {
       "path": "content/emitters/camp-flames.ts",
-      "sha256": "ed0c5b174327c47a4568fb78baadaa261f7eefa535c702d3940079b9cbb17c70",
+      "sha256": "483a139ea7c4b4d39c9c981ac2c12c8687e6cf64e2e4decfe8ea964432b934b5",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -416,7 +416,7 @@
     },
     {
       "path": "content/emitters/camp-puffs.ts",
-      "sha256": "09527b02a42e89259a2cf15ccd7535740fec4c622df53282d550c739632cf396",
+      "sha256": "e0348d3323166c8deca24c9fbf8789749ec6ad99b1566747e5e2feacade4de03",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -426,7 +426,7 @@
     },
     {
       "path": "content/emitters/charge-in.ts",
-      "sha256": "db83f5694abc5fa1ef81a0f6ff15dd5ab809c4c832f73642b58a4dd565d1d8a7",
+      "sha256": "6b5728634165f15c915075daaaaff013ac512abb1e2ce81359bf8ad4d8b09f57",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -436,7 +436,7 @@
     },
     {
       "path": "content/emitters/check-confetti-a.ts",
-      "sha256": "08bac469d7492123296a977d75585d58a9f3df407c095f637dcb7e35f8fd39ee",
+      "sha256": "c4549194f811e59dd2cb8633083884c29e116ade75d6ec1418e358b5bdd513bc",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -446,7 +446,7 @@
     },
     {
       "path": "content/emitters/check-confetti-b.ts",
-      "sha256": "4626b8cfe3ce81ba2cf9db2b2fe1f057133349ae2ad79a70292f028865f653ed",
+      "sha256": "9328c2be1047c282489d37588b6c55a427ba83e1f5abc698c003421549c697e0",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -456,7 +456,7 @@
     },
     {
       "path": "content/emitters/check-confetti-c.ts",
-      "sha256": "1b41f5393875f66d674ca792a4b732cb25bb766445ff9fd58563e83792ff0a7e",
+      "sha256": "eefd09a19b73a78d0fa64e236ee71c6c50fcdad3ca576d173bb66600661b61e4",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -466,7 +466,7 @@
     },
     {
       "path": "content/emitters/chest-coins.ts",
-      "sha256": "97e25dac0bcab023e6f8f938215fc21de4b2604ebcc6a9d0dc35da8e5050fb81",
+      "sha256": "32c149ba426d93135cf67b272690634a6f67fe30e7f5cc5369b9ceda7f2635a1",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -476,7 +476,7 @@
     },
     {
       "path": "content/emitters/chest-stars.ts",
-      "sha256": "421a5bd163146c479bc6182cae4273aebeb4debe94d4dc2a2964403e7577f2b6",
+      "sha256": "eece6c0effab8a52eec54340ae3eb847e3e18bd25506dcb98b47c57b04ed5733",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -486,7 +486,7 @@
     },
     {
       "path": "content/emitters/chimney-puffs.ts",
-      "sha256": "edef924542b9853d75d0435728cb072a7153249fcb94cea791242234afc074f1",
+      "sha256": "4aede46fb10caa9e28ea3308148271423a043ed430a51bf912058256eee1f8a7",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -496,7 +496,7 @@
     },
     {
       "path": "content/emitters/circle-stars.ts",
-      "sha256": "1b634e8d65dc9bf438df44874e95eb4067f0f58dcf3115215058db09a07aedcd",
+      "sha256": "61560bba3e5fdfa86f48877d0df263bcd64f95de90e753835c0065c5032d2424",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -506,7 +506,7 @@
     },
     {
       "path": "content/emitters/coin-stars.ts",
-      "sha256": "94f1e52f4a64ea39e4a3354e5a1c9f9eb027dbaaa77c4978f7a640171a45af2f",
+      "sha256": "b991db02e6d40f2db5705bfe63cabcd4ba13b9215e13ec1befbab75f15985524",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -516,7 +516,7 @@
     },
     {
       "path": "content/emitters/confetti-0.ts",
-      "sha256": "7419f1928de72898c58d55abedc17f5501cdf89a5b9476eb5bd311e13633562f",
+      "sha256": "90789f211f86da465ae122b830f68f5618d14217a7668235f9d03fa6667de771",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -526,7 +526,7 @@
     },
     {
       "path": "content/emitters/confetti-1.ts",
-      "sha256": "289b875d548e460e1e63f5e9390b5517f25ba56300d1d0f281fef6e02adfcddc",
+      "sha256": "e05dca4ee7f3dc654f5bba07f53301c6cc8df9f25e5fdbb427975ae2562558de",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -536,7 +536,7 @@
     },
     {
       "path": "content/emitters/confetti-2.ts",
-      "sha256": "81ebfb0f28f3eca2ab976a12def605d6f62ff1323f135728e62870bf9876cbd2",
+      "sha256": "d9d44ce4bd004f905907c99ce25d54ecd2c0f5f2f7ede0461ec77ac7a90b7765",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -546,7 +546,7 @@
     },
     {
       "path": "content/emitters/confetti-3.ts",
-      "sha256": "f6950e99eadf3428bf1b82840534693dc999d9dd9db2ed82d7a9e50d8fd9eddb",
+      "sha256": "51fb80134c874bac6d229112810b7da89d78b6a8aafa8f3e803050061eb0d7ae",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -556,7 +556,7 @@
     },
     {
       "path": "content/emitters/confetti-4.ts",
-      "sha256": "2d5721d95586c0f60326c91868591a709c6ddef3c4a46febe0a459215c37f772",
+      "sha256": "b2c1a9d99c3bf8c4824c1e71ef00ae05609f8b833b2f6a6dd681199ec88d3dd0",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -566,7 +566,7 @@
     },
     {
       "path": "content/emitters/confetti-rain-0.ts",
-      "sha256": "1be373a0ba5e33713c77672e8205bb5f4208ba6f09088ec95f479d879017b18b",
+      "sha256": "e04b500461d8faf0044fdf7e7fd8685e9a57b02285996a193c1d76b783194fd1",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -576,7 +576,7 @@
     },
     {
       "path": "content/emitters/confetti-rain-1.ts",
-      "sha256": "077730cef997c8f710c93043b45b109c6f6697737c57d16f1ccdf10cef46d812",
+      "sha256": "4b0403ff831a381bf98de558e2a1de4fee5dc5a3613586b0f6b840046e132528",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -586,7 +586,7 @@
     },
     {
       "path": "content/emitters/confetti-rain-2.ts",
-      "sha256": "f3a318c089c7412a654df53cd45e6677ca5e6ba0c460392cec6192c5cc2fb661",
+      "sha256": "11a41d8a2fc85ac4f79a8d63e86c7b8457cd0064c941351dc63282edd308795b",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -596,7 +596,7 @@
     },
     {
       "path": "content/emitters/confetti-rain-3.ts",
-      "sha256": "632619ea0d9913bcd4770e4783d6c68e3636ec4d2f837ffbc8c1679afa050c5a",
+      "sha256": "bc634cc444ec40c7fe577aebbbe4984bee9cceb99a7360b69f8fdc23192442a9",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -606,7 +606,7 @@
     },
     {
       "path": "content/emitters/confetti-rain-4.ts",
-      "sha256": "3acba3dcbf2fc7f1ee002216683151fa145d77e654cad7504bb26837faf18de1",
+      "sha256": "cd44933a41307038d5a36c5afa57721e02879325748baa1abd6a6c480db6b2d8",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -616,7 +616,7 @@
     },
     {
       "path": "content/emitters/crate-planks.ts",
-      "sha256": "09792d3382c0792a32a23e4aa6a8133d7a7911419a3b6338538eba6c09b200be",
+      "sha256": "47504268dd526f885d33568cd464ae3d7445c23f02719b65347dd199205b81a5",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -626,7 +626,7 @@
     },
     {
       "path": "content/emitters/crate-puffs.ts",
-      "sha256": "9a714011ae5fc0762a30d33e2c6ffd2d035edb7801f92df81510f822a747d2c7",
+      "sha256": "4d6ef1e2f9a3acc2b3072fe017c17078c6b1bcd7a20e4dd5105603fefae9c05c",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -636,7 +636,7 @@
     },
     {
       "path": "content/emitters/crate-splinters.ts",
-      "sha256": "9c2907fd29b4faa321d5244a2ee123e0ba73535a719f21f03b66c544d40b4e9c",
+      "sha256": "a06f4b631617aeb158a134400110d317c6b206597a09fb359f5a80a6a497b3cc",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -646,7 +646,7 @@
     },
     {
       "path": "content/emitters/dash-lines.ts",
-      "sha256": "2dd770c58418ec704cffb3c8ffc482faaa6eb3cc4edeffa858df283bd09ffdc1",
+      "sha256": "50b60a2acde5de8e04a2187190694397804f3f582ff0d2293119cd9158ab85e3",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -656,7 +656,7 @@
     },
     {
       "path": "content/emitters/dash-puffs.ts",
-      "sha256": "5d20e8854f3c2a143d7f1030eb0dcb77a73ab29a6c87f177d224e8f505606f6d",
+      "sha256": "7a8f1329d1aedf2170d9d1e34c7a6ad86388d7cf6595c1757461c8f6c2c307eb",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -666,7 +666,7 @@
     },
     {
       "path": "content/emitters/debuff-drops.ts",
-      "sha256": "127ec424ae90f9466a2df66e87369d63b78d0fc10116830d9029afb8c38e365d",
+      "sha256": "dbc1a5a57fa06ba8d14f5b5d2e7ee6ec903a37fcce8eec323a59df64676355b1",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -676,7 +676,7 @@
     },
     {
       "path": "content/emitters/debuff-puffs.ts",
-      "sha256": "339837671ebd3b4a26214db042b9017dc7d379d68b52a70f06600ba394fdd611",
+      "sha256": "68910e3c4de2176021e8f590d3333f3c0f8b716a5b8d60c90650f187138ad7c1",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -686,7 +686,7 @@
     },
     {
       "path": "content/emitters/double-puffs.ts",
-      "sha256": "e5c15fda9e966e03da5c3fcdde6fe37063d5fc41651d47590342796a82729d29",
+      "sha256": "4d0088a4cf8ae614c5b5469b1035d6d9a8893a5695dd02b05912bdad920cc92f",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -696,7 +696,7 @@
     },
     {
       "path": "content/emitters/double-stars.ts",
-      "sha256": "c70984bde3e81686212250fd659eb3589a7a7efb4932a4eadbe2d7940ecb4bd2",
+      "sha256": "23b791d0c11c65cfa65f49e05882149dcc82c83de8b41d66fa4f9df89a1c1544",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -706,7 +706,7 @@
     },
     {
       "path": "content/emitters/drift-puffs.ts",
-      "sha256": "ab77b04cf45ba03df5f2992abd0681b4abbda7875135a84f4c5ffe5ee3d736ec",
+      "sha256": "0c2bfbcb54e64320a74b344b6b6fa13659971ff351c68379de4e17bfc0dfecce",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -716,7 +716,7 @@
     },
     {
       "path": "content/emitters/drift-sparks.ts",
-      "sha256": "f60a8b4814094e1f1f2cc41ae235888d1ceb5f7a79987e14843e977fa0b2638d",
+      "sha256": "55a2cf8a33d3f982e99e72eec98db25a91ad1932afff131cb71ea1bebf4cc96c",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -726,7 +726,7 @@
     },
     {
       "path": "content/emitters/drip-drop.ts",
-      "sha256": "87091885e65b5deb4e2251a3985de795cd70e8b141022e3f8dd0868c5255c228",
+      "sha256": "675c3159ebc4065436d49313523111d18b8081e34ddffca9e703e88859ac7d11",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -736,7 +736,7 @@
     },
     {
       "path": "content/emitters/drip-plip.ts",
-      "sha256": "6bc34df12c305f3ffca9102ebf3b8c91ab5a9cba0e2141aa198acb50bd7b0765",
+      "sha256": "27ffffc5a78666307172270d7396dc22334b674eaeccbf21fc4b5be65e23eec7",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -746,7 +746,7 @@
     },
     {
       "path": "content/emitters/dust-grit.ts",
-      "sha256": "704569c0a1a5e4366bd68ef58bbac6c3469f6c74b9efab2b6308fbcc0b637aab",
+      "sha256": "9e32291e77d108f4bc199d7501292d6fb936ffdfd12a00f891b55aac631b9cfc",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -756,7 +756,7 @@
     },
     {
       "path": "content/emitters/dust-puffs.ts",
-      "sha256": "c700db2a515ab4f6e79d74521d2e7e67286db618703be39501e00329926e0a78",
+      "sha256": "0dabe13a5b737d1d900939e1feb73de5fbd615c82d93e8a3ea57fd1362de7c21",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -766,7 +766,7 @@
     },
     {
       "path": "content/emitters/exhaust-puffs.ts",
-      "sha256": "0182b3954e0e93192c6c924b10b04985a2e34919d43e8808a18543260ec679b1",
+      "sha256": "7bb88cb4dc70d28dfd227ce276eaf1f209d46f60c09f7a292b6b582edbab555b",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -776,7 +776,7 @@
     },
     {
       "path": "content/emitters/explosion-chips.ts",
-      "sha256": "a77ea27936798d88aeb3ef2efc0c5a44c520c0cfd195bfa54b9502e5235ee129",
+      "sha256": "5a52bd1d351c3b73f39b84c9a2fa266660e636a59bde406b1830fd54c7948b3f",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -786,7 +786,7 @@
     },
     {
       "path": "content/emitters/explosion-core.ts",
-      "sha256": "2f1d883468cd06319be3456e045030b0887610305539ef1092db8992c074839e",
+      "sha256": "58f42a6d7dfc3ad8d4e32749d5d4cd86c4a460b51dae31e7ad29df62cbce6897",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -796,7 +796,7 @@
     },
     {
       "path": "content/emitters/explosion-puffs.ts",
-      "sha256": "c0bfc8231f7fbd20bce2020d82a265faeea3aac7ecd709d772e85c93949a042e",
+      "sha256": "5a367bca3a98521a729de9ffb76ce78b098dcc08174cdd0f62840ec71e3ae5a6",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -806,7 +806,7 @@
     },
     {
       "path": "content/emitters/explosion-soot.ts",
-      "sha256": "f5f9f1ab2f4bc44ef2d7b8bdc63ea0bdea0b013e9ae630f714756cb42d9b28ec",
+      "sha256": "657ee558f7e4910c3e8b502e71744173ac35e4c932e254413c59fc5730cfdbe7",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -816,7 +816,7 @@
     },
     {
       "path": "content/emitters/fireflies-drift.ts",
-      "sha256": "2a28ed074a3c5a02877ce75f09c4e37c176fd6589a5de88c1f2c8d653062feb1",
+      "sha256": "313198d93b63ab0f551dce8c672d5b1a6f7eb7f24f0c38f78ebda9fd183d7e5b",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -826,7 +826,7 @@
     },
     {
       "path": "content/emitters/fountain-jet.ts",
-      "sha256": "1ccf800f6ba926efd714092ecc4fdd35cc5f4569da95cf7d5ce4235652a179ec",
+      "sha256": "c7568ae388a3e1d7c4b765bde0c7ea55bc40bf5d5e8f10a2777daf2d393e4ccd",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -836,7 +836,7 @@
     },
     {
       "path": "content/emitters/frozen-crystals.ts",
-      "sha256": "8e14abf86689e2d10554d841b80971434469c0b3cacea0cfcb53374710f7279a",
+      "sha256": "ac2f573a2632e3ba3b57ae17c9b3c0b4b959a5db1f98a5b64360b8dd9928b02d",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -846,7 +846,7 @@
     },
     {
       "path": "content/emitters/frozen-flakes.ts",
-      "sha256": "54f8ead524a89d68252ac26db2fbea5f988921ed695dd1caa380076de57ee9eb",
+      "sha256": "ce29454b524d3c1271cd4893abe105b6008d822f931f6cad5170ad9ceda81cb6",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -856,7 +856,7 @@
     },
     {
       "path": "content/emitters/fuse-stars.ts",
-      "sha256": "c4931695c5a81093a57cce1ebf71e87958d02dd4d24fcc7aa42477f0c06a5194",
+      "sha256": "83fcb1e7bc3e72b0a259501e4d95f6888df8cb9f28799ea37288358609f11d5f",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -866,7 +866,7 @@
     },
     {
       "path": "content/emitters/fw-burst-0.ts",
-      "sha256": "68fa73b523862ba5e891dfaa49986791718aad86180a16a61e73119ca76c6c8f",
+      "sha256": "c0516073b5842bf7b53525bf07d9e0cd08636bc6c67a3a1dd312a6d8472f1eeb",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -876,7 +876,7 @@
     },
     {
       "path": "content/emitters/fw-burst-1.ts",
-      "sha256": "b680ce60b66b1aab9385e53eaf24e25d66697baf350e78ce0300107d9017b9fe",
+      "sha256": "00083b42dcc3681f5b864c07a71a548ccb25f96606efb8c9d021627c759c6d0a",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -886,7 +886,7 @@
     },
     {
       "path": "content/emitters/fw-burst-2.ts",
-      "sha256": "13032d380bae0045523735e425929aebb6ef9e7c4d3e8cfbe44de35aac597079",
+      "sha256": "17c4e366278b5e1321c924f43e82f6a15f82f4f9b33c2540837a3962b46af065",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -896,7 +896,7 @@
     },
     {
       "path": "content/emitters/fw-rise.ts",
-      "sha256": "ee2096993c5f21a8ec1290b47c360cd39b8e366adc0467463ec9568523ae83e3",
+      "sha256": "1b829970adc9baf4d78062adbea8391c6a550d09e4f371f9fc9a2b1f848ebd02",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -906,7 +906,7 @@
     },
     {
       "path": "content/emitters/gem-bits.ts",
-      "sha256": "72091e9c34c513f63d47096eb6e2df3317b0633a10fd9632acb083bca91e7f03",
+      "sha256": "cc2ad18cce95a2b3a0d5fb41e87a00fe47a6acdcba19a9030f340d98bbd52071",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -916,7 +916,7 @@
     },
     {
       "path": "content/emitters/heal-hearts.ts",
-      "sha256": "6ca725c50171cff00d51491647b31d77d0d9e8a7f0a1eb29aa345d40704c7e23",
+      "sha256": "28ac458fbf51fb1f9b2c1cacd8206a36eb18dbe7e246d04d48b6e8fcc7bd56a8",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -926,7 +926,7 @@
     },
     {
       "path": "content/emitters/heal-plus.ts",
-      "sha256": "0bae702a1ae46b506a2424b9ca4c577111dac4b023daff03a6e23792f3a36b31",
+      "sha256": "88e357f9955f74532a809003497b2f99bce1cc80f351c9574d1815da74f80a16",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -936,7 +936,7 @@
     },
     {
       "path": "content/emitters/heart-little.ts",
-      "sha256": "1bac00ebe8f9bb53581b0aba42b6dda7977fcf9a5da5f3ad8951d85017920ab1",
+      "sha256": "daccdec8df19cb84df33f75bbbd3a9fb2aacda946cf95dd5c2ba619aaa419a22",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -946,7 +946,7 @@
     },
     {
       "path": "content/emitters/heavy-bits.ts",
-      "sha256": "b28b3d507a986059a006c7c1b9456c7975297de90b8a0aad2ffbee9135fd34d0",
+      "sha256": "fd5b4b56a5550145aa23ef41139320d74f7dab3195212412fd1c2498b0a556ae",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -956,7 +956,7 @@
     },
     {
       "path": "content/emitters/heavy-puffs.ts",
-      "sha256": "04b98f225d32e060cc25046bf002331aa06ec41774d7ce7505d596b999fe1061",
+      "sha256": "c760e44c552b9a65434bbfb843c711fbffbd5c935da20fa3b5de314ad81ccdd2",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -966,7 +966,7 @@
     },
     {
       "path": "content/emitters/heavy-stars.ts",
-      "sha256": "199bc5334d7bf1479b59246b2cb3408b5b8bdf1174199d0cdd4e53617f9656f5",
+      "sha256": "fe57d081bd666104c4e9f7974ba195876a26a6bdacaec7b991a9a49a44d1deed",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -976,7 +976,7 @@
     },
     {
       "path": "content/emitters/hit-bits.ts",
-      "sha256": "d0516852ef9d10290075f703a94606dfa27fc9c1cda214ef5e2718bc1da8f575",
+      "sha256": "d28ce8c0e0d7c2c802201889a574946e6123de405b90ff5a6251412604e4f2a3",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -986,7 +986,7 @@
     },
     {
       "path": "content/emitters/hit-stars.ts",
-      "sha256": "4164a7d664d810f91f613a034bd18ea2d5345eb439fe8f63c0a2a29bdec58e01",
+      "sha256": "f0359843cb80f2d56ebbfc2cc747d760ad3a1c761921c71ea61937903b179172",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -996,7 +996,7 @@
     },
     {
       "path": "content/emitters/ice-glints.ts",
-      "sha256": "963c202ad5f89e5548d0910b7626ca433dafac2f128ddb6a38a7ed034fabe424",
+      "sha256": "00022c34f2c4b9431cd4b21c16f01e1d9833a67fe3a7b18716ce1d682f7bd503",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1006,7 +1006,7 @@
     },
     {
       "path": "content/emitters/ice-shards.ts",
-      "sha256": "b8a4e6ae0a7d68c9bf79cccab7c44c9b00337057248d35e905641effb5f906cb",
+      "sha256": "894eadde04cd27cce6b31e740a3651680bb01c96562eb3abdd9ad1413c25f3eb",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1016,7 +1016,7 @@
     },
     {
       "path": "content/emitters/jet-flames.ts",
-      "sha256": "eddaf3a8695a6720c506e4817e089231c8f5d86c02949fbad3856d3473387bc7",
+      "sha256": "32b8f8b9a48cf56ef72130ff5da0c346dcfbdbbe6eca1f281e7d79c9ad597fc9",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1026,7 +1026,7 @@
     },
     {
       "path": "content/emitters/jet-puffs.ts",
-      "sha256": "d36939443f2ba6f28d95d07bd4dfc579f9d571bdf9c56ca35388ff95baf7a4d7",
+      "sha256": "a9b76617cc26b36bb20ec42ad959685a51f66b04b86e13496bf18dc2e7e70f41",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1036,7 +1036,7 @@
     },
     {
       "path": "content/emitters/jump-puffs.ts",
-      "sha256": "e44a1a4ffc117a524db1f513d610bc232ef41a319e034104615d4306661bfca7",
+      "sha256": "4bcec206364d6c6752ab71e35b8d0c314a93e0b135afa1bbd63f049adaefca46",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1046,7 +1046,7 @@
     },
     {
       "path": "content/emitters/land-puffs.ts",
-      "sha256": "789c37aad87d7ae3b27e34a31b89d78ee7942df658113a0342e812a998721ba8",
+      "sha256": "2d6801dc3b299e83ebdd2221b19e97835c69795e37f9fe7a8e6d94334f6451db",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1056,7 +1056,7 @@
     },
     {
       "path": "content/emitters/laser-bits.ts",
-      "sha256": "c283af9046eea1e8fcbc8ae801cca3e81671966d29783a2a2d0ac28e4d2678d6",
+      "sha256": "8a363f84e5f207af84da74511e3273aeb2397475859b2b2f8036ec2d55adb436",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1066,7 +1066,7 @@
     },
     {
       "path": "content/emitters/laser-hit.ts",
-      "sha256": "970a6045c2a17206b0515e708f61d7a044e58d084d53e65f6c9a318cd60678e8",
+      "sha256": "c6efe67de90fb0a77330e5931398866456ba1fb2fe0614935decfaf8cbbf68f7",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1076,7 +1076,7 @@
     },
     {
       "path": "content/emitters/leaves-fall.ts",
-      "sha256": "3e6c09d37f05bdf9545653f36b3828e2da3270039a0e66702263f55c264cdcb0",
+      "sha256": "f2abd2a7ddd1cb316c5d074277bf98b583225346b261394d6c18cc6f362589c2",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1086,7 +1086,7 @@
     },
     {
       "path": "content/emitters/level-confetti.ts",
-      "sha256": "efbbb7ada2b2fc30f43ab4c1c0e02be6ac98f46d088d21a6f5cabacd508c2491",
+      "sha256": "40fb06153082fe63deb3e0af47a24a76584d2de14baed5ea389588af262d3b6f",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1096,7 +1096,7 @@
     },
     {
       "path": "content/emitters/level-stars.ts",
-      "sha256": "46a7e5a9ecff08a770551d1c40a484bc4829c9c9a1b2feff26689cba5e1f0880",
+      "sha256": "9789439b13c13158c042a186747e2983d4404d099d351bd7d0832644cfb37553",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1106,7 +1106,7 @@
     },
     {
       "path": "content/emitters/magic-puffs.ts",
-      "sha256": "5419c085703613718470f058815516a5b3ae2e0923e5e8057f6fd6a40e65fbb5",
+      "sha256": "18a0b2f551443137cc1b16124969cc08b1a9aeab653af95eada29d1136510a2d",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1116,7 +1116,7 @@
     },
     {
       "path": "content/emitters/magic-stars.ts",
-      "sha256": "5a2324c4238d99be389fb3bb79616049f7a21fe9aa517fe82f4b589bc8831801",
+      "sha256": "b9373105f4b6616b88ad996dcac23f3dc63646211fc90d63004acab6f73321ab",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1126,7 +1126,7 @@
     },
     {
       "path": "content/emitters/muzzle-flame.ts",
-      "sha256": "a8aaa773667e42e17ffeed83421b406c99606658e78530d1c6aef13835769efc",
+      "sha256": "897d8cde3e271015a0d75d39debb9b99f0256f14aa6f91c80f5436d7220d0c01",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1136,7 +1136,7 @@
     },
     {
       "path": "content/emitters/muzzle-puffs.ts",
-      "sha256": "552629e9c4bb7f2c8d9953410e475c69362aa77872bb05b90c246ee881e4320b",
+      "sha256": "3beaed9fe92e20a67692f07009962742f6a71db2d4f516d41610d39cfefe26a3",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1146,7 +1146,7 @@
     },
     {
       "path": "content/emitters/muzzle-stars.ts",
-      "sha256": "62d2df3173339c4bee788c67edb74c1ba924bc2853aa7fddb35ebd526052c747",
+      "sha256": "9bf0c2698a0867bd92f3c681b76678693c61af38edcb12dc134aba18434760c5",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1156,7 +1156,7 @@
     },
     {
       "path": "content/emitters/place-puffs.ts",
-      "sha256": "a9d769bafca751422b070a350c1bcff6f11092f0a986dc102ef68f13e3fb3547",
+      "sha256": "a512e6a758b6d595ca6d867c783fe99788f1b2e102a0a6ef6a6f599b632aef6b",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1166,7 +1166,7 @@
     },
     {
       "path": "content/emitters/place-stars.ts",
-      "sha256": "d3a3ab9f2aea48c9d5525e788821db2746eab8bc217708ff32817b257d0fd504",
+      "sha256": "cd2c069499b7a251af08adc394b289645088295976ac531d3db1268f2271b471",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1176,7 +1176,7 @@
     },
     {
       "path": "content/emitters/poison-bubbles.ts",
-      "sha256": "76b73651beb5dcef68bdc13230ee020d0d00e99012c943b6f793722292722824",
+      "sha256": "8449bdec90127d49938c5be4639b197e590a93a8490e9d55a9e0b7d4dfc6168c",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1186,7 +1186,7 @@
     },
     {
       "path": "content/emitters/poof-puffs.ts",
-      "sha256": "9feb9a31e0b834d9157dfa3c1c9ca24b3f599914b7dcf0c83426d0459044105c",
+      "sha256": "85b4f5c629fc28ee749f4c8263df4ceb8408157a334b2b535b425e84614bf20f",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1196,7 +1196,7 @@
     },
     {
       "path": "content/emitters/poof-stars.ts",
-      "sha256": "799571dcd6a0a0aff836eb2ab22209465e147e10a2770d0f68aa2baf869ba732",
+      "sha256": "df4e8513ba504c123c05a5f19b10863ed6d4ef69ffccd955405f150acaade099",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1206,7 +1206,7 @@
     },
     {
       "path": "content/emitters/portal-stars.ts",
-      "sha256": "2e2654e1fe20ab35bc6694cc88c913ac9153cbf0ae327b449d2c28b5a3222795",
+      "sha256": "55d9e35db9ad3b30c99ed9b9ba747e0ca1d9ac7a690b95ee2147d8f8df814023",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1216,7 +1216,7 @@
     },
     {
       "path": "content/emitters/power-stars.ts",
-      "sha256": "50af86cc668310540a9794866c51a6bc4b58e06a292a2fbf8b679f9f9cf07f3e",
+      "sha256": "e860b55cfb839ec07963b35968c2f98754bcb794d8fae62e8e4baebea5e1f4d4",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1226,7 +1226,7 @@
     },
     {
       "path": "content/emitters/remove-bits.ts",
-      "sha256": "9c9f56269e5387481817922f72cd85855e0ac6e47f5530a7537e0a1b65dec76b",
+      "sha256": "4633611f3b42a263ee1993fa1b543035059265db5db1b65424f77e44071eb302",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1236,7 +1236,7 @@
     },
     {
       "path": "content/emitters/remove-puffs.ts",
-      "sha256": "7d1f3aa25d7b9d1db3307030f0ea826082ee9727d67e5e3a4531131fe7f68990",
+      "sha256": "3f1dcec5417c42eb33aed42dc35ee112ec8fbc6ee9194ae93abbac213dd1cd38",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1246,7 +1246,7 @@
     },
     {
       "path": "content/emitters/reward-coins.ts",
-      "sha256": "28c7b4c59c59f87aae98a3893b54bf555f375e1c8d652fc25477e4862f1c304b",
+      "sha256": "84f50c7f55608f7559c8d0b5d5c1cd61ea39d39372f38e7718db92017262945c",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1256,7 +1256,7 @@
     },
     {
       "path": "content/emitters/reward-stars.ts",
-      "sha256": "444f2a104d318a7948f5ae502522cb4451b6d23edb2f9d5c477fd3ae02c9a068",
+      "sha256": "943a78a08162b735b3a6e3b717fa86555aae6324bf616b6ca59e62cae924edce",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1266,7 +1266,7 @@
     },
     {
       "path": "content/emitters/rock-bits.ts",
-      "sha256": "674d6f4a4c7e3b23acb97ad872233df192ebed8c449b2f65ea1d2b6b407bbbcd",
+      "sha256": "47e3c2412daa434b56b0ed8a58ced1f658f47f61c402aebf9bbcac72c163ed67",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1276,7 +1276,7 @@
     },
     {
       "path": "content/emitters/rock-chunks.ts",
-      "sha256": "b94f9b2bcee9af1ee98e750d021df6ec2679a2c85692b5ac5aba033ab59065e0",
+      "sha256": "4753f055ecd7a3d3f8baa2123587f33b13e5a84c2be09df66c41163bfd7f39c0",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1286,7 +1286,7 @@
     },
     {
       "path": "content/emitters/rock-puffs.ts",
-      "sha256": "bbb896d119433d97b9cc8e245dd76098ebd1350f20b6549cfd65e262de0b7e35",
+      "sha256": "485349df3aad95db9986dc9ef733809b5236fe45ec4f48c030095dc0f5fe6bc8",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1296,7 +1296,7 @@
     },
     {
       "path": "content/emitters/rocket-flame.ts",
-      "sha256": "d50b358f4c53a8a852ea8aaeffe1ca3a49cc6ed9645496f3e94e2679285e50b5",
+      "sha256": "ea9392cc9cd693a2b5765e2417e4c23642a929bbb51ec20046484ce2250aa2b7",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1306,7 +1306,7 @@
     },
     {
       "path": "content/emitters/rocket-puffs.ts",
-      "sha256": "ee9a9f8485b98377d644ac620a1a229e414f0ea0ce3d8b98c9c4e29262a9b119",
+      "sha256": "03a17e6f7b22d626dd259ebe40d11e0f4e999ec91cd45ce8308af5d8bb64ef59",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1316,7 +1316,7 @@
     },
     {
       "path": "content/emitters/run-puffs.ts",
-      "sha256": "72ae5be4a89f2414e6bb5ebce3a6366d12c5280df700c84762876e1037d68400",
+      "sha256": "ada9808de239aea29ebecb4ac2846702b223e5b3118167acbbf58af079f20b87",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1326,7 +1326,7 @@
     },
     {
       "path": "content/emitters/shield-glints.ts",
-      "sha256": "6dfca75bbbf42ca54a001a88b536a11b58c3bc68b0f8cfffc79d45cf1aa7815c",
+      "sha256": "b5b5098b23f786033584f18759bb266430bbc3c2e87adf5192983952e19caae4",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1336,7 +1336,7 @@
     },
     {
       "path": "content/emitters/shock-stars.ts",
-      "sha256": "87c3583683365788b25f2629b7c688d9333e69d0621ab7ebd91f46a7b2e62eac",
+      "sha256": "f697bec34b077f3ec58b877bca0306c1a623c68bf4ad52a78ccd147af0c1a965",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1346,7 +1346,7 @@
     },
     {
       "path": "content/emitters/skid-grit.ts",
-      "sha256": "3122e770458859378822d860efb63553e595dea4c6fb0fc4df3ca2e306c743d8",
+      "sha256": "bd7a10b6fa5bb6d296e93e18176e55ab52566a94579a97f21083d37892f7bd58",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1356,7 +1356,7 @@
     },
     {
       "path": "content/emitters/skid-puffs.ts",
-      "sha256": "f2bd5a6fee1663f6640ccc4db33f382ed629aab0ede1fd5220d34d5a3ba0a261",
+      "sha256": "ed7d235aa29c833b7b1f6f21532b0d44291f619f49ef6cd54e3669fef01f7f35",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1366,7 +1366,7 @@
     },
     {
       "path": "content/emitters/small-chips.ts",
-      "sha256": "995a48e93ffa1552b1dff5d40e335569d5bdb01b80fcdfaf8a7ab83fcdd9c724",
+      "sha256": "4cb55c5afdb8c02e57d6007db5a84518252a70b6c310f2d503c4032e8754e63d",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1376,7 +1376,7 @@
     },
     {
       "path": "content/emitters/small-core.ts",
-      "sha256": "f2979112aaa8e9e1ee32df4696a67810d7d608cb9e76c0bb87db13158c3b27d8",
+      "sha256": "6080e21c0e15c9e5f5b0953bc54db3195cace2fdb318a312fbeacd0d3db30529",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1386,7 +1386,7 @@
     },
     {
       "path": "content/emitters/small-crown.ts",
-      "sha256": "eab6f01b8952826f242c85f248596128837bc3e2812a7a35427b8d500688c06d",
+      "sha256": "7023c586dfad2437bfdfe37f5570f4e537cae08d46b901295b7b996017631d78",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1396,7 +1396,7 @@
     },
     {
       "path": "content/emitters/small-puffs.ts",
-      "sha256": "7d769890348812714837fb41852319ebddc062969faa2db4c8de2042836beb94",
+      "sha256": "89a2da3c1e3879e5770f37e8f31d6f746fa0812daca2edf1de9ffa01ed2605f9",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1406,7 +1406,7 @@
     },
     {
       "path": "content/emitters/small-stars.ts",
-      "sha256": "2292ce2cabc4f10e55504fe28592e57c4fb7834e8cbfc2540d413ba97eaba2ea",
+      "sha256": "d22f1f804e6b2818ff1bfe669a67baa93f595ef0febee679246e63814861c22a",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1416,7 +1416,7 @@
     },
     {
       "path": "content/emitters/splash-column.ts",
-      "sha256": "fa839d4eab6970083779693b4b038ba2eec1b425d2ebc958e71297a954aa3206",
+      "sha256": "afc9ba19745913a541c17e0da871863811a1a5d095b4ac271863f86c9e7f7f4d",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1426,7 +1426,7 @@
     },
     {
       "path": "content/emitters/splash-crown.ts",
-      "sha256": "1325b9a4de37dba8fd03865a2e47a295513d1297eb935b1baf0346b54f86d3fd",
+      "sha256": "5c6f222a9e2473ff04e6869035fc51d4d8c6d105429b6121b01d7976678c5830",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1436,7 +1436,7 @@
     },
     {
       "path": "content/emitters/splash-foam.ts",
-      "sha256": "ec1738fd906c275eb225091a4f68094ca7fec40fdf4cfcec6907fb40d7c923f8",
+      "sha256": "970bc5cd276794f40ac2d945113a13fd6b0e89a34ff473a72526bc8f7cc1a008",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1446,7 +1446,7 @@
     },
     {
       "path": "content/emitters/star-ring.ts",
-      "sha256": "84d36b3fc22cb305f2534a916eaa56e8ba031fa44569ff8af83f7c3358c4a79f",
+      "sha256": "2f318e7f51774930cf73907e2d1b3d3b76271ca3b4632d1559b64da2f36f89d4",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1456,7 +1456,7 @@
     },
     {
       "path": "content/emitters/steam-puffs.ts",
-      "sha256": "2295f06e36fae12f2ca4fcf40db365ed4238e5faca6c256e7c7f8f4afb0c0924",
+      "sha256": "35d0b5f46b09168a47b2c3c95b4fdc772ced3c9e765258bbfd535184f38b7441",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1466,7 +1466,7 @@
     },
     {
       "path": "content/emitters/stomp-puffs.ts",
-      "sha256": "04f289774e8bd1dc8de1ad0c4a06ea0ae4c57866fe26aa7d76a1dc06e62fc90d",
+      "sha256": "0dbdd3693b19fbd937886b19ab15023e14c839b9b0b738212b51a61f9c6ae0f2",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1476,7 +1476,7 @@
     },
     {
       "path": "content/emitters/stomp-stars.ts",
-      "sha256": "b10a41614073abe619e329ea40eb238444941fb8aafd30b45f6457b46a691513",
+      "sha256": "3f0576dc7cb532304503bac634a3e98b9419804cab53b80c47a07ac93baf1836",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1486,7 +1486,7 @@
     },
     {
       "path": "content/emitters/stun-stars.ts",
-      "sha256": "692aedb6d14ee8ef9a9766d2ecd99f0eee4c9177c0a9ee8f25a05c28c353d552",
+      "sha256": "d56be093778a69413e243d5ddd36919e260dd080e9e4e2ca970514103200a837",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1496,7 +1496,7 @@
     },
     {
       "path": "content/emitters/teleport-column.ts",
-      "sha256": "a3c387a6c1be15d23d94753e96a59655ac9315b7d14fa1dc24ad47bb0ed0bff9",
+      "sha256": "8404288c2f8cc0d06707d113782d3c279bffb51773ea2345afff41dd72819ca4",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1506,7 +1506,7 @@
     },
     {
       "path": "content/emitters/teleport-poof.ts",
-      "sha256": "2e48ebc6460fe80db8072434d1850f83ac73e44696196b2628a9f7bec38f01bf",
+      "sha256": "8c35b3c7f07e367bb33e26a8be9c0956a8006e537f0462df690dc084954defcf",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1516,7 +1516,7 @@
     },
     {
       "path": "content/emitters/tire-puffs.ts",
-      "sha256": "6fc3840eba73c12535737a3cbbd0e71f37823823d7be2054c71fb76cad904663",
+      "sha256": "20987e0dbd8ebcf1a4015e6a09e014b0566dbf0c65fdfa73eecdf21f33551d97",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1526,7 +1526,7 @@
     },
     {
       "path": "content/emitters/torch-flames.ts",
-      "sha256": "237434d2c837fb88f4a742d19908821a0dbfce68dd06e49d6e1445bf74b92857",
+      "sha256": "6ad94985bd514ad837a031c8c8877408c2f6aa0bfba32f3a0d8f5f93974b1c1f",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1536,7 +1536,7 @@
     },
     {
       "path": "content/emitters/twinkle-stars.ts",
-      "sha256": "cef2e76243d74f2ac5a266e5624b104a67f63512caafe9e3d13fd3382c30ffcf",
+      "sha256": "af6134038435a64a173d50c4e8417833c8052d1ec0c598b02fd84ffaf38556f5",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1546,7 +1546,7 @@
     },
     {
       "path": "content/emitters/wake-drops.ts",
-      "sha256": "a7d9022172a37dc478146009b82195eb168a598bffd60ed71cd421f1ef2d5d18",
+      "sha256": "fa4ddb6a77eb272ec68ce9659b31d7470904382dd9eaea1d07e38e0e3a62ba69",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1556,7 +1556,7 @@
     },
     {
       "path": "content/emitters/wake-foam.ts",
-      "sha256": "36633e14cd43c18583d3e6c6158dbe37ea1e0aac33ed13eba69b38c957afa2e6",
+      "sha256": "54755722f3eb5db4868be8440f313c0390faa15e40a490bb5d37e818f2548570",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1566,7 +1566,7 @@
     },
     {
       "path": "content/emitters/wheel-grit.ts",
-      "sha256": "bb91dbebaf3d18b8ed3f2bb3958ada23187ec1fa99f80089db495202da8ed88f",
+      "sha256": "0660710c1371fe7373e6fa3bcad1a7484774a45fc3d5a576c52f4d7a0807efef",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1576,7 +1576,7 @@
     },
     {
       "path": "content/emitters/wheel-puffs.ts",
-      "sha256": "bd54d2e42c8c69beb60bee9305546af5cee051325875cd3266e85366564b373b",
+      "sha256": "2d4656a1a8cda8b127311de370875825c9baa121f7b4929b4e1fabf4954472a5",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1596,7 +1596,7 @@
     },
     {
       "path": "content/explosion-small.ts",
-      "sha256": "957b734fc691a56e41585baa9de362321cf3139c8a8f2e003f5c9eb9dad9ff17",
+      "sha256": "afeb2044643834ab44ea1535ff2d40bfdba4dd66ac36da18680ea42946c8e744",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1606,7 +1606,7 @@
     },
     {
       "path": "content/explosion.ts",
-      "sha256": "d235fc3f5db3ddcebd801fd4ed1a51ffc2ec1489f1ec5ca2ce480ebb9134a510",
+      "sha256": "3689cb71948e12446948a9c188b2c8225672f885e086032ab79339d883513d05",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1616,7 +1616,7 @@
     },
     {
       "path": "content/fade.ts",
-      "sha256": "5b81db744e6876c2f6aff2f7c18e3ddf6a3b4bb7bd956d2655c341f789ec659f",
+      "sha256": "329662522c1481133a6aeaa9f2236c528f5086b09aa0c82a2a9a92f107aac9cb",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1646,7 +1646,7 @@
     },
     {
       "path": "content/fountain.ts",
-      "sha256": "5a03a744ad9f2a598e1e475a08c133b9f755bd6f04dfab9e65cf31e1abad1d91",
+      "sha256": "ed3e9d314c93a880320b768ac3737d3c8abe4566af3307b9d93ae07a1975bde0",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1676,7 +1676,7 @@
     },
     {
       "path": "content/gem.ts",
-      "sha256": "8060162f3360aea2944f5adab6b8965382b7990ba097db3d2e595ac4184458b0",
+      "sha256": "a38807234ee823668676e7992c811b74170fec1f5345174ecd5bdb708e0d0cd9",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1706,7 +1706,7 @@
     },
     {
       "path": "content/geometric/emitters/chips.ts",
-      "sha256": "afd8cb763135965846d2c4e2eeb08cbd72875670955a23f06bb19dd403155c9f",
+      "sha256": "307f3d0a5699ceec64bf9b60b313a22c306bcf972875b8a555508ddf717c3123",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1716,7 +1716,7 @@
     },
     {
       "path": "content/geometric/emitters/confetti.ts",
-      "sha256": "6208da84bc2e7d57ee0fd62a1731ecd3160941121a325ef1a5d02f6e5544af1d",
+      "sha256": "c90194be4bb3b77a2f5ddb18cbe9cd924751070dd37d516171321461c1c8030e",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1726,7 +1726,7 @@
     },
     {
       "path": "content/geometric/emitters/dust.ts",
-      "sha256": "33df8ce77d967f8d9035f388daf8ad1f27ac9ed618ee91d3dd0b2c4e7cecb496",
+      "sha256": "9d9244b2a404143efac8c2cf3b85fb9fb778c32b67d0d799759b17a2d25974c3",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1736,7 +1736,7 @@
     },
     {
       "path": "content/geometric/emitters/fragments.ts",
-      "sha256": "01d5b139eb9501da08236092f28af891f09850e1687bb9a262be3e71279946fd",
+      "sha256": "c191fedde7f5088c339143b3a200b6d9b49a1eb1cc231020b5d26516e0a0c2b4",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1746,7 +1746,7 @@
     },
     {
       "path": "content/geometric/emitters/pickup.ts",
-      "sha256": "5adbafc19df96c5b9513c68b0014a144bbac889f2e4487c4fca7bfa874f6656d",
+      "sha256": "ab859cb683e6a6b1654b233fcf5421965c2e877fd9b26039dcc113ad2bfbe354",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1756,7 +1756,7 @@
     },
     {
       "path": "content/geometric/emitters/pulse.ts",
-      "sha256": "bb5c617a74ba457ebcb305651fbd9d1bca4cc4f035562df72c54ced2e63ed880",
+      "sha256": "0b83f1d2340859912c95f41d72de7c6485f5d91cfd29e553fcf7aa9944f516da",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1766,7 +1766,7 @@
     },
     {
       "path": "content/geometric/emitters/splash.ts",
-      "sha256": "94895f8436b3a6e40676ae9836ceeefc8604fcbb44a0d506336edfd05d0b57c7",
+      "sha256": "ff767f3839b03a54699f6b36b07c6cc69fef2f095929ab0e6f5d56399f4368c8",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1776,7 +1776,7 @@
     },
     {
       "path": "content/geometric/emitters/trail.ts",
-      "sha256": "6eb64280576b3a09b1ead61d07e05a53baf12049c2903b5c13f4b4283c5ef520",
+      "sha256": "c44b8c7749f32426338cd8eb15cd3909ad758db7ac046010e28a688ed39ae441",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1786,7 +1786,7 @@
     },
     {
       "path": "content/geometric/explosion.ts",
-      "sha256": "e24501c7db7f6a4249c9357dcaf429237565441316e36c29ce875bb18514d9eb",
+      "sha256": "6beb07c6ef69077f945a2c776842a3b7b51d136196c506096e215934ccb9c6e3",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1796,7 +1796,7 @@
     },
     {
       "path": "content/geometric/flat.ts",
-      "sha256": "d3948d547768b3bc342be8bb55ce6888526ebaa54f287279300fcc4e8b407639",
+      "sha256": "5c2fb720011dbf5fceff136f629dd81142f2a2d9692ca5a075b0644d7c0ecef4",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1806,7 +1806,7 @@
     },
     {
       "path": "content/geometric/impact.ts",
-      "sha256": "f67502011c68cf8588927451b7cc7764818372d0386e6bf420a1e167bc00e244",
+      "sha256": "7cfd93de1637bb361e045b9c7113b99ebf185f73dc3725c775c66e0632c256ac",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1816,7 +1816,7 @@
     },
     {
       "path": "content/geometric/magic.ts",
-      "sha256": "9202c6d482c0f00e93ace6d77ccd4e99f69e52e39c31655ded46525301c8c386",
+      "sha256": "fa7aa5b9df55691ffbfe1b6e65388c5ff4a48bf2d04977fc6911e33421cea985",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1866,7 +1866,7 @@
     },
     {
       "path": "content/heal.ts",
-      "sha256": "fe4df3469095aec45a0f05cf9a7b75a4115e790927b8fd5cee29648df546a524",
+      "sha256": "1b8f92a0c1dec9e192a507c00878d3033ea553b2b27d8f74de5f3413ac6b5a37",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1876,7 +1876,7 @@
     },
     {
       "path": "content/heart.ts",
-      "sha256": "f56a2f9831508792a714ab328250f4d3c0efeb0e8abbd18fa8e70f4f9ed15aa9",
+      "sha256": "49309589a4757c9c46b6c8c86523b06ab562c96a1d39fae823e36c0797980d6f",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1886,7 +1886,7 @@
     },
     {
       "path": "content/hit-heavy.ts",
-      "sha256": "b742f901c5af432260569f6fd622726649b94bd417bf98f8a00a191f4c4efa71",
+      "sha256": "91a4b1ef9d9240dda295e8934585968b443b18636390d6c3b6c1d4bf9d0428fc",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1896,7 +1896,7 @@
     },
     {
       "path": "content/hit-small.ts",
-      "sha256": "e92ddca0ca72ebceb80d089550e60323da76bd19c735bcd70b8a49c12564984a",
+      "sha256": "79fd4ee6e0c0790be8310389b56eba2a8f4f0ebf46c237c4dd20ff4b0cc14e2b",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1906,7 +1906,7 @@
     },
     {
       "path": "content/hit.ts",
-      "sha256": "af8afcc65e6375e21020778e020b049245a20bb0fb70cec52afbb2edd52a7226",
+      "sha256": "d429806f2fd15305a5bc5c03ddac915ec6bc9471c4c586dceab030b4872fdba8",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1926,7 +1926,7 @@
     },
     {
       "path": "content/land-dust.ts",
-      "sha256": "c24fa152bc79939a8d92bbb9b3451b7f7cfc99c18e07d473015cdb4f1581a6ba",
+      "sha256": "ed0551ee7ab551da66aad25a4f173093a11c8205d3035d473972eef5f2c6b7b3",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1956,7 +1956,7 @@
     },
     {
       "path": "content/level-up.ts",
-      "sha256": "de50fcfaba193bf6154b81c76127e166f5fdec1485aa713c3c71420616c514ff",
+      "sha256": "daf38988c4a511f8cab63ecfb5710a65a733229898e2ecc5b3cd5aeec3c499a4",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1966,7 +1966,7 @@
     },
     {
       "path": "content/magic-bolt.ts",
-      "sha256": "599873463057423a72fc1472465f29239c24a7d63837c9d1eb7cdd4e96b621ad",
+      "sha256": "52681a977e98eaf022fbcd887288f4737a656b112f6f85745dc6473b9d80bd34",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1976,7 +1976,7 @@
     },
     {
       "path": "content/magic-circle.ts",
-      "sha256": "bf03e8f9d5bbbc9693f621dd3c410bc3d6c781fff95e7e90573931a16f9fd113",
+      "sha256": "7a7da24fcf96aa1149d0175d3aa9af9370379f324728e0d3a2505bcf552874c5",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1986,7 +1986,7 @@
     },
     {
       "path": "content/magic.ts",
-      "sha256": "4591f42437afc427d661503dcf883e19c2ef1152dcfb8c71e6c8f1ed1a7463ac",
+      "sha256": "751e6cb960863a427e477b17c24c82b6a3ac5792a0a1f15d3059a704f2280e74",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -2116,7 +2116,7 @@
     },
     {
       "path": "content/portal.ts",
-      "sha256": "9ea421658140fbb9dc12abbd51a27ec9eb33677bca60531c853d43816405183d",
+      "sha256": "1e195112dcafc8052fc7c2fc26ebe8e2971e408e1688568d7ee3622605169ef2",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -2126,7 +2126,7 @@
     },
     {
       "path": "content/powerup.ts",
-      "sha256": "88e06845e5c2e340e35d2f5d0acbcff04f7ccd1b9b4767c6ccd21bb4c29caae5",
+      "sha256": "0f8802d50b47399eae1133a02c8ae234b4aba0456572fb413fedbb901f4f83a1",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -2136,7 +2136,7 @@
     },
     {
       "path": "content/reward-burst.ts",
-      "sha256": "587378123a081779d10fac14074d62cdd99d923e940152a1ba50cc366af45162",
+      "sha256": "9b3beb9ced38b1daa943feceea930e311f64977c6086cdf7e915554d7e2d5b74",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -2146,7 +2146,7 @@
     },
     {
       "path": "content/ripple.ts",
-      "sha256": "7f415ca515bfe4a99e4262a3d69236c374bbd3be247be0ee71c0e5d039b2e746",
+      "sha256": "0bb4eb19707d521b723fdc6a1c425c49a7540a3619b3be8428a69a52ae5cd7ff",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -2176,7 +2176,7 @@
     },
     {
       "path": "content/shield.ts",
-      "sha256": "26c0751c9c59842f12831c632d4d3eb4a8c25250dbb7590cfff9d1fabdd52c8a",
+      "sha256": "3597357a04d6d2963ec2b43fee334c9940348dae3e3df387e5d613a96a499cc3",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -2206,7 +2206,7 @@
     },
     {
       "path": "content/solid.ts",
-      "sha256": "5ed62f30d956091b2183bfbda9164e4c990862d666197a205dfadfaa72c884eb",
+      "sha256": "4959811dd3f16a577c5e7c35eaec7d33ef800ff200f378eff49400b9bdb0f90d",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -2216,7 +2216,7 @@
     },
     {
       "path": "content/splash-small.ts",
-      "sha256": "ef5a5fc81c923b499d8d7ef63216b9dcc2f6a291755270161284768c2fdc4319",
+      "sha256": "8e6aaf92dc8e6d4077d9a8f02bb5d71654b624d5069b4f5d1fcb8c9c2e227d13",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -2226,7 +2226,7 @@
     },
     {
       "path": "content/splash.ts",
-      "sha256": "155fc376a4c49ef60fcaabb7482121cefd83a27150536b59a03a4d8fa4fdf0a6",
+      "sha256": "8672e2cc9a21fa7c7d0d3dc68fc326472f1c1c45f8f1d3d5e3791e1213983fbc",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -2236,7 +2236,7 @@
     },
     {
       "path": "content/star-collect.ts",
-      "sha256": "195e54c4ca92b7aa7642ec0e3cefe6e6793b6f86051d7345fafd2795c0b12390",
+      "sha256": "44dc548d95ae4383f03d618e0401986fc38b58b19667ee0e0e857acc8e858995",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -2256,7 +2256,7 @@
     },
     {
       "path": "content/stomp.ts",
-      "sha256": "3ac7bc7086de66fbbb2ee5469f1b8c7d73648923a8079a255048129fc6258d46",
+      "sha256": "c41a542294b2b33b220a333ccd7a4274f049e1e3de709780e710ad7025877fac",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -2276,7 +2276,7 @@
     },
     {
       "path": "content/teleport.ts",
-      "sha256": "3dd343f2548979d4f296ff1a29ba446c82b3fe9b10364ac6ed5f6a9a0ee01180",
+      "sha256": "750041958f96858513cd805a23b4aa71a4cb0dfaca989c25783e466e7fd07539",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -2336,7 +2336,7 @@
     },
     {
       "path": "extension.json",
-      "sha256": "ef416b70b62605fdc26395f316bb6fa627a9b88ca55de20aced5532982c48041",
+      "sha256": "fc66eae72d0a67d954262d01de4a30cd696ae15663bef76f3f47c4f17659860d",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"

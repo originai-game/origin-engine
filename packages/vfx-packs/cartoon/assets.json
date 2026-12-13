@@ -596,7 +596,7 @@
     },
     {
       "path": "extension.json",
-      "sha256": "78d962fa5db6b61467c75b17f0745e314291f780016a0c4ea487fcc2daf435af",
+      "sha256": "f38cf2d0a6797acb7cb1d3d8ba07c85b0db578496bd84899281a2188008e880e",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"

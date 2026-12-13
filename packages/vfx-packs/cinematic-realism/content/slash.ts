@@ -1,134 +1,57 @@
 import { file, ref } from '@origingame/engine/author';
 
+// Use the +Z arc at the character pivot, or [0, 1] at a moving blade tip.
 export default file.vfx({
-  "duration": 0.4000000059604645,
-  "looping": false,
-  "events": [
+  duration: 0.4,
+  looping: false,
+  events: [{ name: "impact", time: 0.06 }],
+  params: [{ name: "arc", default: 1 }, { name: "trail", default: 0 }],
+  elements: [
     {
-      "name": "impact",
-      "time": 0.05999999865889549
-    }
-  ],
-  "params": [],
-  "elements": [
-    {
-      "at": 0,
-      "life": 0.20000000298023224,
-      "offset": [
-        0,
-        0,
-        0
-      ],
-      "rotate": [
-        -70,
-        0,
-        0
-      ],
-      "velocity": [
-        0,
-        0,
-        0
-      ],
-      "acceleration": [
-        0,
-        0,
-        0
-      ],
-      "node": {
-        "kind": "mesh",
-        "look": {
-          "kind": "emissive"
-        },
-        "color": [
-          1.399999976158142,
-          1.5,
-          1.649999976158142,
-          1
-        ],
-        "effect": ref("base/vfx/cinematic-realism/slash-arc"),
-        "faceCamera": false,
-        "scale": {
-          "kind": "curve",
-          "keys": [
-            [
-              0,
-              0.949999988079071
-            ],
-            [
-              1,
-              1.0499999523162842
-            ]
-          ]
-        },
-        "shape": {
-          "kind": "ring",
-          "ring": {
-            "band": 0.2199999988079071,
-            "colors": [
-              [
-                1,
-                1,
-                1,
-                0
-              ],
-              [
-                1,
-                1,
-                1,
-                0.8999999761581421
-              ],
-              [
-                1,
-                1,
-                1,
-                0
-              ]
-            ],
-            "height": [
-              0,
-              0
-            ],
-            "inner": 0.8999999761581421,
-            "length": 120,
-            "segments": 48,
-            "start": -60
-          }
-        },
-        "spin": [
-          0,
-          0,
-          -240
-        ]
-      }
+      when: "arc", at: 0, life: 0.16, rotate: [90, 0, 0],
+      node: {
+        kind: "mesh", effect: ref("base/vfx/cinematic-realism/slash-arc"),
+        color: [4, 4.6, 5.2, 1], spin: [0, 0, 750],
+        scale: { kind: "curve", keys: [[0, 0.9], [0.4, 1], [1, 1.04]] },
+        shape: { kind: "ring", ring: {
+          start: 3, length: 84, segments: 48, inner: 0.78, band: 0.87,
+          colors: [[1, 1, 1, 0], [1, 1, 1, 1], [0.35, 0.56, 1, 0]],
+        } },
+      },
     },
     {
-      "at": 0,
-      "life": 0,
-      "offset": [
-        0,
-        0,
-        0
-      ],
-      "rotate": [
-        0,
-        0,
-        0
-      ],
-      "velocity": [
-        0,
-        0,
-        0
-      ],
-      "acceleration": [
-        0,
-        0,
-        0
-      ],
-      "node": {
-        "kind": "emitter",
-        "seed": 0,
-        "asset": ref("base/vfx/cinematic-realism/emitters/slash-air")
-      }
-    }
-  ]
+      when: "arc", at: 0.025, life: 0.19, rotate: [90, 0, 0],
+      node: {
+        kind: "mesh", effect: ref("base/vfx/cinematic-realism/slash-arc"),
+        color: [1.2, 1.8, 2.5, 0.65], spin: [0, 0, 660],
+        scale: { kind: "curve", keys: [[0, 0.8], [1, 0.98]] },
+        shape: { kind: "ring", ring: {
+          start: 6, length: 72, segments: 36, inner: 0.94, band: 0.7,
+          colors: [[1, 1, 1, 0], [1, 1, 1, 1], [1, 1, 1, 0]],
+        } },
+      },
+    },
+    {
+      when: "arc", at: 0.04, life: 0, offset: [0, 0, 0.85],
+      node: { kind: "emitter", asset: ref("base/vfx/cinematic-realism/emitters/slash-air") },
+    },
+    {
+      when: "trail", at: 0, life: 0.17,
+      node: {
+        kind: "trail", lifetime: 0.072, width: [0.024, 0],
+        color: [1.3, 1.65, 2, 0.68], tailColor: [0.35, 0.48, 0.7, 0],
+      },
+    },
+    {
+      when: "trail", at: 0, life: 0.17,
+      node: {
+        kind: "trail", lifetime: 0.095, width: [0.13, 0],
+        color: [0.48, 0.78, 1.05, 0.21], tailColor: [0.15, 0.22, 0.36, 0],
+      },
+    },
+    {
+      when: "trail", at: 0.06, life: 0,
+      node: { kind: "emitter", asset: ref("base/vfx/cinematic-realism/emitters/slash-air") },
+    },
+  ],
 });
