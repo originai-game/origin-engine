@@ -71,6 +71,29 @@ pub(crate) struct WaterDraw {
 }
 
 impl WaterRenderer {
+    /// A face needs the whole ordered list unless every body misses it.
+    /// Only rectangular lakes have this bound: clip_rest clamps the grid
+    /// to the rotated rectangle, and field_displacement limits the length
+    /// of its only waves. Heights and disturbances can lift it further.
+    pub(crate) fn in_probe_face(&self, draws: &[WaterDraw], face: &crate::frame::Frustum) -> bool {
+        draws.iter().any(|d| {
+            let g = &self.prepared[d.body].gpu;
+            if g.body.kind[0] != super::uniform::FORM_LAKE_CLIP
+                || g.form.heights[2] != 0.0
+                || g.form.stir[3] != 0.0
+                || d.waterline
+            {
+                return true;
+            }
+            let [x, z, hx, hz] = g.waves.rect;
+            let centre = glam::Vec3::new(x, g.body.model[3][1], z);
+            // Round outwards for the shader's rotation and the plane test.
+            let radius = hx.hypot(hz) + og_env::ocean::DETAIL_HEIGHT;
+            let pad = 32.0 * f32::EPSILON * (centre.abs().max_element() + radius + 1.0);
+            face.intersects_sphere(centre, radius + pad)
+        })
+    }
+
     /// Draws `draws` into the depth prepass's targets (group 0: the
     /// frame's). Returns the draw calls.
     pub(crate) fn draw_prepass(&self, pass: &mut wgpu::RenderPass, draws: &[WaterDraw]) -> u32 {

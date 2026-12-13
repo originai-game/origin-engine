@@ -587,7 +587,9 @@ impl Probes {
             };
             let t = &mut self.targets[at];
             if copy && t.copy.is_none() {
-                let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+                let usage = wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT;
                 let copy = texture(device, "probe face copy", size, 1, 1, 1, HDR_FORMAT, usage);
                 t.copy = Some(copy.create_view(&Default::default()));
             }

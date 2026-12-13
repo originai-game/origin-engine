@@ -88,18 +88,25 @@ impl Renderer {
             // The faces' depth and copy (probes.rs `FaceTargets`),
             // and the water drawn through them.
             let targets = face_depth.then(|| self.probes.targets_of(slot));
-            let water = face_water.get(d).filter(|w| !w.is_empty());
-            let split = water.is_some() || !face_fluids.is_empty();
             for (face, cam) in probe_faces[d].iter().enumerate() {
                 let k = 6 * d + face;
                 let frustum = Frustum::from_view_proj(cam.view_proj);
+                let water = face_water.get(d).filter(|w| {
+                    self.world
+                        .water
+                        .get()
+                        .is_some_and(|x| x.in_probe_face(w, &frustum))
+                });
+                let fluid = face_fluids.get(k).and_then(Option::as_ref);
+                let split = water.is_some() || fluid.is_some();
                 // Scattered copies near the box only: farther,
                 // a blade is under a texel of the face.
                 let near = probes::near_box(active_probes[probe_frame.due[d].1].bounds());
                 let scattered = |c: Vec3, r: f32| near(c, r) && frustum.intersects_sphere(c, r);
-                // Its linear depth, before its pass reads it: the
-                // depth prepass a view draws (`depth_prepass`).
-                if let Some(t) = targets {
+                // Only the split pass and soft particles consume linear depth.
+                // Keep the planned mesh lists identical even on a face
+                // that needs neither.
+                if let Some(t) = targets.filter(|_| split || particle_frame.soft) {
                     stats.draw_calls += ctx.depth_prepass(
                         encoder,
                         "reflection probe face depth",
@@ -112,7 +119,6 @@ impl Renderer {
                     );
                 }
                 // Its 3D fluids' depth, thickness and smoothing.
-                let fluid = face_fluids.get(k).and_then(Option::as_ref);
                 if let (Some(f), Some(t), Some(fluid3d)) =
                     (fluid, targets, self.world.fluid3d.get())
                 {
@@ -122,15 +128,24 @@ impl Renderer {
                     );
                     stats.draw_calls += fluid3d.encode(encoder, f, &face_groups[k], &views);
                 }
-                let (view, resolve_target) = match &s.msaa {
-                    Some(m) => (m, Some(&s.faces[face])),
-                    None => (&s.faces[face], None),
-                };
+                let copy = targets
+                    .filter(|_| split)
+                    .map(|t| t.copy.as_ref().expect("made with the water"));
+                let view = s.msaa.as_ref().unwrap_or(&s.faces[face]);
                 // The face's pass; with water it ends after the
                 // sky (`first`), keeping its colour and depth,
                 // and goes on over the face's copy.
                 let begin = |encoder: &mut Encoder, first: bool| {
-                    let keep = split && first;
+                    // Resolve straight into the water's copy. The final
+                    // resolve alone writes the cube face.
+                    let keep = copy.is_some() && first;
+                    let resolve_target = if s.msaa.is_none() {
+                        None
+                    } else if keep {
+                        copy
+                    } else {
+                        Some(&s.faces[face])
+                    };
                     encoder
                         .begin_render_pass(&wgpu::RenderPassDescriptor {
                             label: Some("reflection probe face"),
@@ -238,27 +253,28 @@ impl Renderer {
                 // and the sky, as the main pass draws them before
                 // its transparents: through the copy of the face
                 // drawn so far.
-                if let (true, Some(t)) = (split, targets) {
+                if let Some(copy) = copy {
                     drop(pass);
-                    let copy = t.copy.as_ref().expect("made with the water");
-                    encoder.copy_texture_to_texture(
-                        wgpu::TexelCopyTextureInfo {
-                            texture: &s.capture,
-                            mip_level: 0,
-                            origin: wgpu::Origin3d {
-                                x: 0,
-                                y: 0,
-                                z: face as u32,
+                    if s.msaa.is_none() {
+                        encoder.copy_texture_to_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                texture: &s.capture,
+                                mip_level: 0,
+                                origin: wgpu::Origin3d {
+                                    x: 0,
+                                    y: 0,
+                                    z: face as u32,
+                                },
+                                aspect: wgpu::TextureAspect::All,
                             },
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        copy.texture().as_image_copy(),
-                        wgpu::Extent3d {
-                            width: s.size,
-                            height: s.size,
-                            depth_or_array_layers: 1,
-                        },
-                    );
+                            copy.texture().as_image_copy(),
+                            wgpu::Extent3d {
+                                width: s.size,
+                                height: s.size,
+                                depth_or_array_layers: 1,
+                            },
+                        );
+                    }
                     pass = begin(encoder, false);
                     pass.set_bind_group(0, &face_groups[k], &[]);
                     if let Some(water) = water {
