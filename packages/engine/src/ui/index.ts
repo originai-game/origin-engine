@@ -3,7 +3,7 @@
 // as a value. `mount` puts a component on a world's UI; `useStore` reads a store
 // as a signal; `t` and the formatters read the mount's world.
 
-import type { DurationStyle, ParticleEmitter, Texture, VfxAsset, Viewport, World } from "@origingame/engine";
+import type { DurationStyle, ParticleEmitter, Texture, VfxAsset, VfxSpawnDesc, Viewport, World } from "@origingame/engine";
 import { abi } from "../runtime/host.ts";
 import { isFrameHeaderActive, readUiHeaderRevs } from "../runtime/ui-sync.ts";
 import { decodeWire, encodeWireOpt } from "../runtime/wire.ts";
@@ -102,14 +102,26 @@ export const Path = host<HostProps & { d: string; fillRule?: "nonzero" | "evenod
  * box itself. An effect authored for the world, in metres, draws at a HUD's
  * size with `unit` the px a metre should cover. It starts when the node
  * first draws, `delay` seconds later when given, and again whenever
- * `restart`, `seed` or the effective `params` change. As in `og.Vfx`,
- * `params` supplies up to four numbers in declaration order; omitted values
- * use the asset's defaults. `seed` and the start tick are its randomness.
+ * `restart`, `seed` or the effective params change. As in `og.vfx.spawn`,
+ * `params` supplies up to four numbers by name or declaration order; omitted
+ * values use the loaded asset's defaults. `solo` selects `when` switches
+ * (1 unless supplied), `mute` turns them off even if soloed. Unknown names
+ * or non-switch selections warn and prevent playback until corrected.
+ * `seed` and the start tick are its randomness.
  * What it draws is the node's ink (`text-<colour>`) times its own colour, in
  * painter's order where the node stands, clipped as it is. Reduced motion
  * draws nothing and shakes nothing; its sounds and events still come.
  */
-export const Effect = host<HostProps & { effect?: ParticleEmitter | VfxAsset | 0 | undefined; params?: readonly number[] | undefined; seed?: number | undefined; delay?: number | undefined; restart?: string | number | undefined; unit?: number | undefined }>("effect");
+export const Effect = host<HostProps & {
+  effect?: ParticleEmitter | VfxAsset | 0 | undefined;
+  params?: VfxSpawnDesc["params"];
+  solo?: VfxSpawnDesc["solo"];
+  mute?: VfxSpawnDesc["mute"];
+  seed?: number | undefined;
+  delay?: number | undefined;
+  restart?: string | number | undefined;
+  unit?: number | undefined;
+}>("effect");
 /**
  * A text field the player types in: `value` its text, `onChange` each edit (`value` the new text), `placeholder` shown while empty.
  * `type` and `inputMode` choose the on-screen keyboard, `secret` masks what is typed, `multiline` takes several lines, `maxLength` caps its length.

@@ -15,8 +15,8 @@ import { compileJsx } from "../src/node/build.ts";
 import { loadNativeHost } from "../src/node/index.ts";
 import { createEngine, type GameToken } from "../src/runtime.ts";
 import { mount, renderers } from "../src/ui/index.ts";
-import { Renderer } from "../src/ui/rt.ts";
-import { createSignal } from "../src/ui/signals.ts";
+import { Renderer, bindProp, prop, spread } from "../src/ui/rt.ts";
+import { createRoot, createSignal } from "../src/ui/signals.ts";
 import { UiReactor } from "../src/ui/reactive.ts";
 import { hot } from "../src/ui/hot.ts";
 
@@ -37,6 +37,44 @@ export function Hud(props: { hp: number; on: boolean; press: (e: unknown) => voi
 function reply(events: [id: number, event: UiEventKind][]): Uint8Array {
   return encodeUiPatchReply({ events: events.map(([id, event]) => ({ id, event, x: 12, y: 34, key: "", value: "", bounds: null, scroll: null })), refusal: "", checkpoint: null });
 }
+
+test("Effect snapshots named params and switch lists across bindings and spreads", () => {
+  const ops: UiOp[] = [];
+  const ui = new Renderer(bytes => {
+    ops.push(...decodeUiPatch(bytes).ops);
+    return reply([]);
+  }, {} as World);
+  const params = { gain: 0.5 };
+  const solo = ["spark"];
+  const revision = createSignal(0);
+  const dispose = createRoot(stop => {
+    const node = ui.element("effect");
+    bindProp(node, "params", () => { revision(); return params; });
+    spread(node, { get solo() { revision(); return solo; }, mute: ["dust"] }, true);
+    expect(() => prop(node, "params", { gain: 1e80 })).toThrow("finite numbers");
+    expect(() => prop(node, "solo", "spark")).toThrow("switch names");
+    return stop;
+  });
+  try {
+    params.gain = 1;
+    solo[0] = "flash";
+    ui.flush();
+    const controls = () => ops.filter(op => op.op === "setProp").map(op => [op.name, op.value]);
+    expect(controls()).toEqual([["params", '{"gain":0.5}'], ["solo", '["spark"]'], ["mute", '["dust"]']]);
+    ops.length = 0;
+    revision.set(1);
+    ui.flush();
+    // Independent effects can run in either order; both changed props must arrive once.
+    expect(controls()).toHaveLength(2);
+    expect(controls()).toContainEqual(["params", '{"gain":1}']);
+    expect(controls()).toContainEqual(["solo", '["flash"]']);
+    revision.set(2);
+    expect(ui.pending).toBe(false);
+  } finally {
+    dispose();
+    ui.disposeAll();
+  }
+});
 
 test("named presentation stores settle a diamond, reload callbacks and stop shared sources", () => {
   const scope = new UiReactor(() => { throw new Error("a store operation crossed into Rust"); }).scope("hud");

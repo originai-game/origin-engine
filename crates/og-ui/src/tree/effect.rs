@@ -36,10 +36,13 @@
 use super::Tree;
 use super::input::Play;
 use super::ops::{Event, EventBit, Fired};
+use bytemuck::Zeroable;
 use og_bundle::vfx::{MAX_PARAMS, Vfx, VfxCue, VfxDrawKind, VfxElement, VfxInstance, VfxKind};
 use og_core::glam::{Mat4, Vec3};
 use og_core::math;
-use og_draw::paint::{IMAGE_FILL, Paint, PaintBlend, PaintKind, PaintQuad};
+use og_draw::paint::{
+    GRADIENT_RADIAL, IMAGE_FILL, Paint, PaintBlend, PaintGradient, PaintKind, PaintQuad,
+};
 use og_env::force::Forces;
 use og_render_data::{
     CpuParticles, EffectMaterial, EmitterHandle, EmitterShape, FxLook, ParticleAlign,
@@ -53,9 +56,6 @@ use std::sync::Arc;
 const HALO_CORE: f32 = 0.5;
 const HALO_BLUR: f32 = 0.45;
 const HALO_ALPHA: f32 = 0.45;
-/// A glow's core and its blur over its size.
-const GLOW_CORE: f32 = 0.4;
-const GLOW_BLUR: f32 = 0.3;
 
 /// What an `<Effect>` plays ([`Tree::resolve_effects`]): the effect and,
 /// per element, what the host loaded for it.
@@ -229,6 +229,66 @@ pub fn undrawn_emitter(e: &ParticleEmitter) -> Vec<&'static str> {
     checks.iter().filter(|c| c.0).map(|c| c.1).collect()
 }
 
+/// Retain the authored props, not their slot indices: a class change or a
+/// reload can replace the asset without sending the props again.
+#[derive(Debug, Default)]
+struct Controls {
+    params: Box<str>,
+    solo: Box<str>,
+    mute: Box<str>,
+}
+
+impl Controls {
+    fn resolve(&self, vfx: &Vfx) -> Result<[f32; MAX_PARAMS], String> {
+        let mut given = [f32::NAN; MAX_PARAMS];
+        let index = |name: &str| {
+            vfx.params
+                .iter()
+                .take(MAX_PARAMS)
+                .position(|p| p.name == name)
+        };
+        if self.params.starts_with('{') {
+            let named: std::collections::BTreeMap<String, f32> =
+                serde_json::from_str(&self.params).map_err(|e| e.to_string())?;
+            for (name, value) in named {
+                let i = index(&name).ok_or_else(|| format!("unknown param '{name}'"))?;
+                given[i] = value;
+            }
+        } else {
+            // Positional arrays arrive comma-separated; preserve holes.
+            for (slot, raw) in given.iter_mut().zip(self.params.split(',')) {
+                *slot = raw.trim().parse().unwrap_or(f32::NAN);
+            }
+        }
+        if !self.solo.is_empty() || !self.mute.is_empty() {
+            let switches = |raw: &str| -> Result<[bool; MAX_PARAMS], String> {
+                let mut selected = [false; MAX_PARAMS];
+                if !raw.is_empty() {
+                    let names: Vec<String> =
+                        serde_json::from_str(raw).map_err(|e| e.to_string())?;
+                    for name in names {
+                        let i = index(&name)
+                            .filter(|i| vfx.elements.iter().any(|e| e.when == Some(*i)))
+                            .ok_or_else(|| format!("'{name}' is not a when switch"))?;
+                        selected[i] = true;
+                    }
+                }
+                Ok(selected)
+            };
+            let solo = switches(&self.solo)?;
+            let mute = switches(&self.mute)?;
+            for i in vfx.elements.iter().filter_map(|e| e.when) {
+                if mute[i] || (solo.contains(&true) && !solo[i]) {
+                    given[i] = 0.0;
+                } else if solo[i] && !given[i].is_finite() {
+                    given[i] = 1.0;
+                }
+            }
+        }
+        Ok(vfx.values(&given))
+    }
+}
+
 /// An `<Effect>` node's props and what it is playing.
 #[derive(Debug)]
 pub(crate) struct Effect {
@@ -238,10 +298,10 @@ pub(crate) struct Effect {
     handle: f64,
     /// Explicit effect prop; absence follows the pack, zero suppresses it.
     given: Option<f64>,
-    /// Overrides in declaration order, NaN for an asset default.
-    overrides: [f32; MAX_PARAMS],
+    controls: Controls,
+    controls_dirty: bool,
     /// Values resolved against the current source for both step and paint.
-    params: [f32; MAX_PARAMS],
+    params: Option<[f32; MAX_PARAMS]>,
     /// `seed`.
     seed: u32,
     /// `delay`: seconds from the node's first paint (or its restart) to
@@ -300,8 +360,9 @@ impl Default for Effect {
         Effect {
             handle: f64::NAN,
             given: None,
-            overrides: [f32::NAN; MAX_PARAMS],
-            params: [0.0; MAX_PARAMS],
+            controls: Controls::default(),
+            controls_dirty: false,
+            params: None,
             seed: 0,
             delay: 0.0,
             restart: 0,
@@ -325,7 +386,7 @@ fn key(text: &str) -> u64 {
 }
 
 impl Effect {
-    /// A prop of the node (`effect`, `params`, `seed`, `delay`, `restart`, `unit`):
+    /// A source or playback prop of the node:
     /// whether `name` is one. `effect` is the handle's number (empty or 0:
     /// none); a new one, like a new `restart`, starts it again from
     /// nothing.
@@ -334,19 +395,13 @@ impl Effect {
             "effect" => {
                 self.given = value.trim().parse::<f64>().ok();
             }
-            "params" => {
-                // TS arrays arrive comma-separated. Keep missing slots in place.
-                self.overrides.fill(f32::NAN);
-                for (slot, raw) in self.overrides.iter_mut().zip(value.split(',')) {
-                    *slot = raw.trim().parse().unwrap_or(f32::NAN);
+            "params" | "solo" | "mute" => {
+                match name {
+                    "params" => self.controls.params = value.into(),
+                    "solo" => self.controls.solo = value.into(),
+                    _ => self.controls.mute = value.into(),
                 }
-                if let Some(source) = &self.source {
-                    let params = source.vfx.values(&self.overrides);
-                    if params != self.params {
-                        self.params = params;
-                        self.again();
-                    }
-                }
+                self.controls_dirty = true;
             }
             "seed" => {
                 let seed = value.trim().parse::<f64>().unwrap_or(0.0) as u32;
@@ -420,6 +475,7 @@ impl Effect {
     ) -> bool {
         let Effect {
             source: Some(source),
+            params: Some(params),
             sims,
             sprites,
             glows,
@@ -444,7 +500,7 @@ impl Effect {
         // The start is part of the seed: each play differs, and a replay's
         // are the same.
         let seed = *seed ^ (start as u32).wrapping_mul(0x9e37_79b9);
-        let params = self.params;
+        let params = *params;
         let seconds = |ticks: u64| ticks as f64 / f64::from(rate);
         if *stepped != Some(tick) {
             let from = stepped.filter(|s| *s >= start).map_or(0, |s| s - start + 1);
@@ -574,7 +630,9 @@ impl Effect {
     /// opacity), which everything it draws is tinted by, `clip` what it
     /// is drawn in, `xf` its transform of `p.transforms`.
     fn paint(&self, p: &mut Paint, ink: [f32; 4], clip: [f32; 4], xf: u32, tps: u32, at: [f32; 2]) {
-        let (Some(EffectSource { vfx, parts }), Some(tick)) = (&self.source, self.stepped) else {
+        let (Some(EffectSource { vfx, parts }), Some(tick), Some(params)) =
+            (&self.source, self.stepped, &self.params)
+        else {
             return;
         };
         let rate = tps.max(1) as f32;
@@ -608,18 +666,32 @@ impl Effect {
                 sim.paint(e, p, Place { ink, clip, xf }, tps, self.unit);
             }
             for g in self.glows.iter().filter(|g| g.element == i) {
-                let core = g.size * GLOW_CORE;
-                if core > 0.0 && g.color[3] > 0.0 {
-                    p.quads.push(PaintQuad {
-                        radius: [core / 2.0; 4],
-                        p: [0.0, 0.0, g.size * GLOW_BLUR, 0.0],
-                        kind: PaintKind::Shadow as u32,
-                        ..quad(
-                            [g.at[0] - core * 0.5, g.at[1] - core * 0.5, core, core],
-                            g.color,
-                            PaintBlend::Add,
-                        )
-                    });
+                if g.size > 0.0 && g.color[3] > 0.0 {
+                    // Outer shadows cut out the source box. A standalone glow
+                    // needs its maximum energy at the centre, including under clips.
+                    let r = g.size * 0.5;
+                    let mut q = quad(
+                        [g.at[0] - r, g.at[1] - r, g.size, g.size],
+                        g.color,
+                        PaintBlend::Add,
+                    );
+                    q.kind = PaintKind::Gradient as u32;
+                    q.a = p.shaped_gradient(
+                        PaintGradient {
+                            shape: GRADIENT_RADIAL,
+                            radii: [r; 2],
+                            ..PaintGradient::zeroed()
+                        },
+                        [(0.0, 1.0), (0.2, 0.8), (0.5, 0.25), (0.8, 0.03), (1.0, 0.0)].map(
+                            |(offset, alpha)| {
+                                let mut color = q.color;
+                                color[3] *= alpha;
+                                (offset, color)
+                            },
+                        ),
+                    );
+                    q.color = [1.0; 4];
+                    p.quads.push(q);
                 }
             }
             let (
@@ -639,7 +711,7 @@ impl Effect {
                 let t = tick.saturating_sub(born) as f32 / rate;
                 let Some(uv) = sprite.frame(t) else { continue };
                 let m = el.local_at(t);
-                let h = size * vfx.amount(i, &self.params) * self.unit;
+                let h = size * vfx.amount(i, params) * self.unit;
                 let w = h * sprite.aspect;
                 let (x, y) = (
                     at[0] + m.w_axis.x * self.unit,
@@ -890,7 +962,7 @@ impl Tree {
             };
             if let Some(found) = p.wants().and_then(effects) {
                 undrawn.extend(found.undrawn_all());
-                p.params = found.vfx.values(&p.overrides);
+                p.controls_dirty = true;
                 p.source = Some(found);
                 self.paint = true;
             }
@@ -985,6 +1057,24 @@ impl Tree {
         let Some(p) = el.effect.as_deref_mut() else {
             return;
         };
+        // Compare only the final effective values. Intermediate prop order
+        // must not restart the timeline or report errors for the old asset.
+        if p.controls_dirty
+            && let Some(source) = &p.source
+        {
+            p.controls_dirty = false;
+            let params = match p.controls.resolve(&source.vfx) {
+                Ok(values) => Some(values),
+                Err(reason) => {
+                    self.warnings.push(format!("og.ui: <Effect>: {reason}"));
+                    None
+                }
+            };
+            if params != p.params {
+                p.params = params;
+                p.again();
+            }
+        }
         let clock = &mut self.effects;
         let centre = [rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0];
         let mut cues = Cues::default();

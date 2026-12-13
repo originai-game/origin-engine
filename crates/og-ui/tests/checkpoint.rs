@@ -829,7 +829,16 @@ fn effect_params_select_draws_and_cues_on_each_play() {
     };
     frame(&mut tree, 0, false);
     assert_eq!(tree.drawn.quads.len(), 2);
-    assert_eq!(tree.drawn.quads[0].rect[2], 8.0, "glow core");
+    let glow = &tree.drawn.quads[0];
+    assert_eq!(glow.rect[2], 20.0, "glow diameter");
+    assert_eq!(glow.kind, og_draw::paint::PaintKind::Gradient as u32);
+    let gradient = &tree.drawn.gradients[glow.a as usize];
+    assert_eq!(gradient.shape, og_draw::paint::GRADIENT_RADIAL);
+    assert!(tree.drawn.stops[gradient.first as usize].color[3] > 0.0);
+    assert_eq!(
+        tree.drawn.stops[(gradient.first + gradient.count - 1) as usize].color[3],
+        0.0
+    );
     assert_eq!(tree.drawn.quads[1].rect[3], 20.0, "flipbook");
     set(&mut tree, "params", "1,2.0,0.5,0.75");
     frame(&mut tree, 15, false);
@@ -867,6 +876,106 @@ fn effect_params_select_draws_and_cues_on_each_play() {
             .iter()
             .any(|e| e.event == UiEventKind::Cue && &*e.key == "impact")
     );
+}
+
+#[test]
+fn effect_named_controls_resolve_together_against_each_loaded_asset() {
+    use og_bundle::vfx::Vfx;
+    use og_ui::tree::{EffectPart, EffectSource};
+    let mut vfx = Vfx::from_compact_json(
+        r#"{
+            "duration": 1,
+            "params": [{"name":"gain","default":0.5},{"name":"a"},{"name":"b","default":1},{"name":"size"}],
+            "elements": [
+                {"when":"a","amount":"size","life":1,"node":{"kind":"glow","size":10}},
+                {"when":"b","life":1,"node":{"kind":"glow","size":20}},
+                {"amount":"gain","at":0.25,"node":{"kind":"sound","asset":"fx/hit"}}
+            ]
+        }"#,
+    )
+    .unwrap();
+    let source = |vfx| EffectSource {
+        vfx: std::sync::Arc::new(vfx),
+        parts: vec![EffectPart::None, EffectPart::None, EffectPart::Sound(7)],
+    };
+    let mut tree = pack_tree();
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::Effect);
+    b.class(1, "size-0 text-white");
+    b.prop(1, "solo", r#"["a"]"#);
+    b.prop(1, "effect", "7");
+    b.prop(1, "params", r#"{"size":3}"#);
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+    tree.resolve_effects(&|_| Some(source(vfx.clone())));
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    let mut frame = |tree: &mut Tree, tick, props: &[(&str, &str)]| {
+        let mut b = Batch::default();
+        for &(name, value) in props {
+            b.prop(1, name, value);
+        }
+        tree.apply(b.ops()).unwrap();
+        tree.set_tick(tick, 60);
+        tree.set_time(tick as f64 / 60.0, false);
+        tree.present(&mut fonts, &mut atlas, &icons);
+    };
+    frame(&mut tree, 0, &[]);
+    assert_eq!(tree.drawn.quads.len(), 1);
+    assert_eq!(tree.drawn.quads[0].rect[2], 30.0);
+    // Both switches change transiently, but the final values stay [0.5,1,0,3].
+    frame(
+        &mut tree,
+        15,
+        &[
+            ("solo", ""),
+            ("mute", r#"["b"]"#),
+            ("params", r#"{"size":3,"a":1}"#),
+        ],
+    );
+    assert_eq!(tree.take_sounds()[0].volume, 0.5);
+    frame(
+        &mut tree,
+        16,
+        &[("solo", r#"["a","b"]"#), ("params", r#"{"a":0,"size":3}"#)],
+    );
+    assert!(
+        tree.drawn.quads.is_empty(),
+        "explicit zero and mute beat solo"
+    );
+    frame(&mut tree, 17, &[("mute", ""), ("restart", "again")]);
+    assert_eq!(tree.drawn.quads.len(), 1);
+    assert_eq!(tree.drawn.quads[0].rect[2], 20.0);
+    frame(&mut tree, 31, &[("restart", "again")]);
+    assert!(tree.take_sounds().is_empty());
+    frame(&mut tree, 32, &[]);
+    assert_eq!(tree.take_sounds()[0].volume, 0.5);
+
+    vfx.params[0].default = 0.75;
+    vfx.params.swap(0, 3);
+    vfx.elements[0].amount = Some(0);
+    vfx.elements[2].amount = Some(3);
+    tree.reload_effects();
+    tree.resolve_effects(&|_| Some(source(vfx.clone())));
+    frame(&mut tree, 33, &[]);
+    frame(&mut tree, 48, &[]);
+    assert_eq!(tree.take_sounds()[0].volume, 0.75);
+    frame(&mut tree, 49, &[("solo", r#"["size"]"#)]);
+    assert!(tree.drawn.quads.is_empty());
+    assert!(
+        tree.take_warnings()
+            .iter()
+            .any(|w| w.contains("not a when switch"))
+    );
+    frame(&mut tree, 50, &[("solo", ""), ("params", r#"{"bad":1}"#)]);
+    assert!(
+        tree.take_warnings()
+            .iter()
+            .any(|w| w.contains("unknown param 'bad'"))
+    );
+    frame(&mut tree, 51, &[("params", "")]);
+    assert_eq!(tree.drawn.quads.len(), 1);
 }
 
 #[test]

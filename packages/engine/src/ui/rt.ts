@@ -55,7 +55,7 @@ export const HOST_PROPS: ReadonlySet<string> = new Set([
   "value", "placeholder", "type", "inputMode", "autoComplete", "secret",
   "multiline", "rows", "maxLength", "readOnly",
   // Vector, path, effect, text & icon
-  "closed", "fit", "d", "fillRule", "effect", "params", "seed", "delay", "restart", "unit",
+  "closed", "fit", "d", "fillRule", "effect", "params", "solo", "mute", "seed", "delay", "restart", "unit",
   "ruby", "revealChars", "charFx", "glyph", "glyphFallback", "name", "spotlight",
   // Audio, haptics & motion juice cues
   "sound", "exitSound", "haptic", "cue", "cueKey", "trauma",
@@ -470,8 +470,20 @@ export function prop(node: UiNode, name: string, value: unknown): void {
   if (name === "material") { ui.setMaterial(node, value as UiMaterialBinding | undefined); return; }
   if (name === "points") { ui.setPoints(node, (value ?? []) as readonly number[]); return; }
   if (name === "viewBox") { ui.setViewBox(node, value as readonly number[] | undefined); return; }
-  if (name === "params" && value != null && (!Array.isArray(value) || value.length > 4 || value.some(n => !Number.isFinite(n)))) {
-    throw new Error("og.ui: Effect params needs at most four finite numbers");
+  if (name === "params" && value != null) {
+    const numbers = Array.isArray(value) ? value : Object.values(value);
+    if (typeof value !== "object" || numbers.length > 4 || numbers.some(n => typeof n !== "number" || !Number.isFinite(Math.fround(n)))) {
+      throw new Error("og.ui: Effect params needs at most four finite numbers by position or name");
+    }
+    ui.setProp(node, name, Array.isArray(value) ? value.join(",") : JSON.stringify(value));
+    return;
+  }
+  if ((name === "solo" || name === "mute") && value != null) {
+    if (!Array.isArray(value) || Array.from(value).some(n => typeof n !== "string")) {
+      throw new Error(`og.ui: Effect ${name} needs an array of when switch names`);
+    }
+    ui.setProp(node, name, JSON.stringify(value));
+    return;
   }
   if (name === "onAction") {
     // Input actions where focus is: their names as one prop, one listener.
@@ -487,7 +499,14 @@ export function prop(node: UiNode, name: string, value: unknown): void {
 
 const UNSET = Symbol("unset");
 
-const ARRAY_HOST_PROPS = new Set(["points", "viewBox", "params", "lift", "worldSize", "worldNormal", "lod"]);
+const ARRAY_HOST_PROPS = new Set(["points", "viewBox", "params", "solo", "mute", "lift", "worldSize", "worldNormal", "lod"]);
+
+// Compare with the controls we sent, even if a reactive getter reuses its object.
+function propSnapshot(name: string, value: unknown): unknown {
+  if (name !== "params" && name !== "solo" && name !== "mute") return value;
+  if (Array.isArray(value)) return value.slice();
+  return value && typeof value === "object" ? { ...value } : value;
+}
 
 function propEqual(name: string, a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
@@ -500,7 +519,7 @@ function propEqual(name: string, a: unknown, b: unknown): boolean {
     return true;
   }
   if (
-    (name === "classList" || name === "style" || name === "onAction") &&
+    (name === "classList" || name === "style" || name === "onAction" || name === "params") &&
     a !== null &&
     b !== null &&
     typeof a === "object" &&
@@ -526,10 +545,10 @@ function propEqual(name: string, a: unknown, b: unknown): boolean {
 export function bindProp(node: UiNode, name: string, read: () => unknown): void {
   let prev: unknown = UNSET;
   createRenderEffect(() => {
-    const next = read();
+    const next = propSnapshot(name, read());
     if (prev !== UNSET && propEqual(name, prev, next)) return;
-    prev = next;
     prop(node, name, next);
+    prev = next;
   });
 }
 
@@ -549,7 +568,7 @@ export function spread(node: UiNode, props: Record<string, unknown> | null | und
   let prev = new Map<string, unknown>();
   createRenderEffect(() => {
     const next = new Map<string, unknown>();
-    for (const key of Object.keys(props)) if (key !== "children" && !skip.includes(key) && isHostProp(key)) next.set(key, props[key]);
+    for (const key of Object.keys(props)) if (key !== "children" && !skip.includes(key) && isHostProp(key)) next.set(key, propSnapshot(key, props[key]));
     for (const key of prev.keys()) if (!next.has(key)) prop(node, key, undefined);
     for (const [key, value] of next) if (!prev.has(key) || !propEqual(key, prev.get(key), value)) prop(node, key, value);
     prev = next;
