@@ -398,22 +398,7 @@ impl Bin {
         json["accessors"] = std::mem::take(&mut self.accessors).into();
         json["bufferViews"] = std::mem::take(&mut self.views).into();
         json["buffers"] = serde_json::json!([{ "byteLength": self.bytes.len() }]);
-        let bin = self.bytes;
-        let mut json_bytes = serde_json::to_vec(&json).map_err(|e| e.to_string())?;
-        while !json_bytes.len().is_multiple_of(4) {
-            json_bytes.push(b' ');
-        }
-        let total = 12 + 8 + json_bytes.len() + 8 + bin.len();
-        let mut out = Vec::with_capacity(total);
-        out.extend_from_slice(b"glTF");
-        out.extend_from_slice(&2u32.to_le_bytes());
-        out.extend_from_slice(&(total as u32).to_le_bytes());
-        out.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
-        out.extend_from_slice(b"JSON");
-        out.extend_from_slice(&json_bytes);
-        out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
-        out.extend_from_slice(b"BIN\0");
-        out.extend_from_slice(&bin);
-        Ok(out)
+        let text = serde_json::to_vec(&json).map_err(|e| e.to_string())?;
+        Ok(og_interop::gltf::write::pack(&text, &self.bytes))
     }
 }

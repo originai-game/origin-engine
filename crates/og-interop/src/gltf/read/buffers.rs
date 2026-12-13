@@ -145,27 +145,13 @@ impl Doc<'_> {
     }
 }
 
-pub(crate) fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && i + 2 < b.len()
-            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
-        {
-            out.push(v);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 /// The bytes a URI names: a `data:` URI decoded, or the resolver's file.
-pub(crate) fn fetch(uri: &str, resolve: Resolve) -> Result<Vec<u8>, ImportError> {
+pub fn fetch(
+    uri: &str,
+    resolve: impl FnOnce(&str) -> Result<Vec<u8>, String>,
+) -> Result<Vec<u8>, ImportError> {
+    use percent_encoding::percent_decode_str;
+
     if let Some(rest) = uri.strip_prefix("data:") {
         let (head, data) = rest
             .split_once(',')
@@ -174,8 +160,31 @@ pub(crate) fn fetch(uri: &str, resolve: Resolve) -> Result<Vec<u8>, ImportError>
             return og_core::base64::decode(data)
                 .ok_or_else(|| fmt_err("a data URI that is not base64"));
         }
-        return Ok(percent_decode(data).into_bytes());
+        return Ok(percent_decode_str(data).collect());
     }
-    let path = percent_decode(uri);
-    resolve(&path).map_err(|why| ImportError::External { uri: path, why })
+    let path = percent_decode_str(uri)
+        .decode_utf8()
+        .map_err(|_| fmt_err("a glTF file path is not UTF-8"))?;
+    resolve(&path).map_err(|why| ImportError::External {
+        uri: path.into_owned(),
+        why,
+    })
+}
+
+#[test]
+fn uri_decodes_paths_as_utf8_but_embedded_buffers_as_bytes() {
+    let bytes = fetch("木材/%E6%A9%A1%20wood.bin", |path| {
+        assert_eq!(path, "木材/橡 wood.bin");
+        Ok(vec![1])
+    })
+    .unwrap();
+    assert_eq!(bytes, [1]);
+    assert_eq!(
+        fetch(
+            "data:application/octet-stream,%FF%00%80",
+            |_| unreachable!()
+        )
+        .unwrap(),
+        [255, 0, 128]
+    );
 }

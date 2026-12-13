@@ -3768,6 +3768,7 @@ dependencies = [
  "og-core",
  "og-shape",
  "og-shape-tools",
+ "percent-encoding",
  "serde_json",
 ]
 

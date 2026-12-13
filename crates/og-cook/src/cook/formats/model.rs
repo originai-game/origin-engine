@@ -325,59 +325,17 @@ pub(crate) fn skin_binds(src: &GltfSource) -> std::collections::BTreeMap<usize, 
     out
 }
 
-fn base64_decode(s: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(s.len() * 3 / 4);
-    let (mut acc, mut bits) = (0u32, 0u32);
-    for c in s.bytes() {
-        let v = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' | b'-' => 62,
-            b'/' | b'_' => 63,
-            b'=' => break,
-            b' ' | b'\n' | b'\r' | b'\t' => continue,
-            _ => return None,
-        };
-        acc = (acc << 6) | v as u32;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((acc >> bits) as u8);
-        }
-    }
-    Some(out)
-}
-
 fn read_uri(
     uri: &str,
     read: &dyn Fn(&str) -> Result<Vec<u8>, String>,
     external: &mut Vec<(String, Vec<u8>)>,
 ) -> Result<Vec<u8>, String> {
-    if let Some(rest) = uri.strip_prefix("data:") {
-        let (_, data) = rest
-            .split_once(";base64,")
-            .ok_or("only base64 data URIs are supported")?;
-        return base64_decode(data).ok_or_else(|| "invalid base64 data URI".into());
-    }
-    let mut path = String::new();
-    let b = uri.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && i + 2 < b.len()
-            && let Ok(v) = u8::from_str_radix(&uri[i + 1..i + 3], 16)
-        {
-            path.push(v as char);
-            i += 3;
-            continue;
-        }
-        path.push(b[i] as char);
-        i += 1;
-    }
-    let bytes = read(&path)?;
-    external.push((path, bytes.clone()));
-    Ok(bytes)
+    og_interop::gltf::read::fetch(uri, |path| {
+        let bytes = read(path)?;
+        external.push((path.to_owned(), bytes.clone()));
+        Ok(bytes)
+    })
+    .map_err(|e| e.to_string())
 }
 
 /// Parses a `.glb`/`.gltf`, resolving its buffers and image bytes, and lists

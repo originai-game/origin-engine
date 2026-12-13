@@ -18,6 +18,7 @@ mod mesh;
 mod nodes;
 mod skin;
 pub(crate) use animation::*;
+pub use buffers::fetch;
 pub(crate) use buffers::*;
 pub(crate) use codec::{Value, draco, jsonread, meshopt};
 pub(crate) use skin::*;

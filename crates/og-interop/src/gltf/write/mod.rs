@@ -727,28 +727,23 @@ pub(crate) fn glb_all(
     }
     let mut text = String::new();
     Json::Obj(doc).write(&mut text);
-    let mut json = text.into_bytes();
-    while json.len() % 4 != 0 {
-        json.push(b' ');
+    Ok(pack(text.as_bytes(), &bin))
+}
+
+/// Wrap serialized glTF JSON and an optional buffer in a GLB 2.0 container.
+pub fn pack(json: &[u8], bin: &[u8]) -> Vec<u8> {
+    // The writer computes the header length from the aligned chunks.
+    gltf::binary::Glb {
+        header: gltf::binary::Header {
+            magic: *b"glTF",
+            version: 2,
+            length: 0,
+        },
+        json: json.into(),
+        bin: (!bin.is_empty()).then(|| bin.into()),
     }
-    while bin.len() % 4 != 0 {
-        bin.push(0);
-    }
-    let with_bin = !bin.is_empty();
-    let total = 12 + 8 + json.len() + if with_bin { 8 + bin.len() } else { 0 };
-    let mut out = Vec::with_capacity(total);
-    out.extend_from_slice(b"glTF");
-    out.extend_from_slice(&2u32.to_le_bytes());
-    out.extend_from_slice(&(total as u32).to_le_bytes());
-    out.extend_from_slice(&(json.len() as u32).to_le_bytes());
-    out.extend_from_slice(b"JSON");
-    out.extend_from_slice(&json);
-    if with_bin {
-        out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
-        out.extend_from_slice(b"BIN\0");
-        out.extend_from_slice(&bin);
-    }
-    Ok(out)
+    .to_vec()
+    .expect("writing GLB to a Vec cannot fail")
 }
 
 /// The extension a texture's image format needs, if it is not one of

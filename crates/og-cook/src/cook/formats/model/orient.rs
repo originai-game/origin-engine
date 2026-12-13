@@ -142,30 +142,14 @@ pub fn without_emission(bytes: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 fn pack_glb_chunks(json: &Value, bin: Option<Vec<u8>>, was_glb: bool) -> Result<Vec<u8>, String> {
-    let mut text = serde_json::to_vec(json).map_err(|e| e.to_string())?;
+    let text = serde_json::to_vec(json).map_err(|e| e.to_string())?;
     if bin.is_none() && !was_glb {
         return Ok(text);
     }
-    while !text.len().is_multiple_of(4) {
-        text.push(b' ');
-    }
-    let bin = bin.unwrap_or_default();
-    let padded = bin.len().next_multiple_of(4);
-    let total = 12 + 8 + text.len() + if bin.is_empty() { 0 } else { 8 + padded };
-    let mut out = Vec::with_capacity(total);
-    out.extend_from_slice(b"glTF");
-    out.extend_from_slice(&2u32.to_le_bytes());
-    out.extend_from_slice(&(total as u32).to_le_bytes());
-    out.extend_from_slice(&(text.len() as u32).to_le_bytes());
-    out.extend_from_slice(b"JSON");
-    out.extend_from_slice(&text);
-    if !bin.is_empty() {
-        out.extend_from_slice(&(padded as u32).to_le_bytes());
-        out.extend_from_slice(b"BIN\0");
-        out.extend_from_slice(&bin);
-        out.resize(total, 0);
-    }
-    Ok(out)
+    Ok(og_interop::gltf::write::pack(
+        &text,
+        &bin.unwrap_or_default(),
+    ))
 }
 
 /// The glTF (a `.glb`'s bytes or a `.gltf`'s text) with each scene's roots
@@ -213,16 +197,8 @@ pub fn normalize(
                 buffers.push(gltf.blob.clone().unwrap_or_default());
             }
             gltf::buffer::Source::Uri(uri) => {
-                if let Some(rest) = uri.strip_prefix("data:") {
-                    let (_, b64) = rest
-                        .split_once(";base64,")
-                        .ok_or_else(|| format!("glTF: unsupported data URI in buffer: {uri}"))?;
-                    let decoded = og_core::base64::decode(b64)
-                        .ok_or_else(|| "glTF: invalid base64 buffer URI".to_string())?;
-                    buffers.push(decoded);
-                } else {
-                    buffers.push(resolve(uri)?);
-                }
+                buffers
+                    .push(og_interop::gltf::read::fetch(uri, resolve).map_err(|e| e.to_string())?);
             }
         }
     }
