@@ -1,5 +1,91 @@
 use super::*;
 
+#[test]
+fn authored_levels_keep_their_own_skin_and_all_weight_sets_participate() {
+    use serde_json::json;
+    let root = crate::temp::TempDir::new("skin-levels");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    let mut bytes = Vec::new();
+    let mut views = Vec::new();
+    let mut accessors = Vec::new();
+    let mut attr = |data: &[u8], component, kind: &str| {
+        views.push(json!({"buffer":0,"byteOffset":bytes.len(),"byteLength":data.len()}));
+        bytes.extend_from_slice(data);
+        accessors.push(
+            json!({"bufferView":accessors.len(),"componentType":component,"count":3,"type":kind}),
+        );
+    };
+    attr(
+        bytemuck::cast_slice(&[[0f32, 0., 0.], [1., 0., 0.], [0., 1., 0.]]),
+        5126,
+        "VEC3",
+    );
+    attr(&[0u8; 12], 5121, "VEC4");
+    attr(bytemuck::cast_slice(&[[1f32, 0., 0., 0.]; 3]), 5126, "VEC4");
+    attr(&[1u8, 2, 3, 4].repeat(3), 5121, "VEC4");
+    attr(
+        bytemuck::cast_slice(&[[0.1f32, 0.1, 0.1, 0.1]; 3]),
+        5126,
+        "VEC4",
+    );
+    attr(&[5u8, 0, 0, 0].repeat(3), 5121, "VEC4");
+    attr(
+        bytemuck::cast_slice(&[[0.6f32, 0., 0., 0.]; 3]),
+        5126,
+        "VEC4",
+    );
+    attr(bytemuck::cast_slice(&[[0f32, 0., 0.25]; 3]), 5126, "VEC3");
+    accessors[7]["min"] = json!([0, 0, 0.25]);
+    accessors[7]["max"] = json!([0, 0, 0.25]);
+    accessors[0]["min"] = json!([0, 0, 0]);
+    accessors[0]["max"] = json!([1, 1, 0]);
+    let source = json!({
+        "asset":{"version":"2.0"},"extensionsUsed":["MSFT_lod"],
+        "buffers":[{"uri":"mesh.bin","byteLength":bytes.len()}],"bufferViews":views,"accessors":accessors,
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"targets":[{"POSITION":0}]}]},
+                  {"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":3,"WEIGHTS_0":4,"JOINTS_1":5,"WEIGHTS_1":6},"targets":[{"POSITION":7}]}]}],
+        "nodes":[{"children":[1,2,3,4,5]},{},{},{},{},{},
+                 {"mesh":0,"skin":0,"extensions":{"MSFT_lod":{"ids":[7]}}},{"mesh":1,"skin":0}],
+        "skins":[{"joints":[0,1,2,3,4,5]}],"scenes":[{"nodes":[0,6]}],"scene":0
+    });
+    std::fs::write(root.join("assets/mesh.bin"), bytes).unwrap();
+    std::fs::write(root.join("assets/mesh.gltf"), source.to_string()).unwrap();
+    std::fs::write(root.join("content/mesh.ts"), "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/mesh.gltf'});").unwrap();
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let output = report
+        .assets
+        .iter()
+        .flat_map(|a| &a.outputs)
+        .find(|o| o.id == "base/mesh#anim")
+        .unwrap();
+    let bytes = std::fs::read(root.join("cooked").join(&output.file)).unwrap();
+    let animation = og_anim::cooked::CookedAnimation::from_bytes("base/mesh#anim", &bytes).unwrap();
+    let stream = &animation.skin_streams[0];
+    assert_eq!(stream.joints.len(), 6);
+    assert_eq!(stream.joints.iter().filter(|j| j[0] == 0).count(), 3);
+    for (j, delta) in stream.joints.iter().zip(&animation.morphs[0].positions[0]) {
+        assert_eq!(delta.z, if j[0] == 0 { 0.0 } else { 0.25 });
+    }
+    for (j, w) in stream
+        .joints
+        .iter()
+        .zip(&stream.weights)
+        .filter(|(j, _)| j[0] != 0)
+    {
+        assert_eq!(*j, [5, 1, 2, 3]);
+        assert!((w[0] - 2. / 3.).abs() < 0.00003);
+    }
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.contains("mesh 1 primitive 0") && w.contains("10.00%"))
+    );
+}
+
 /// A discontinuous weight at a seam stretches two coincident triangles;
 /// a disconnected, healthy triangle must retain its authored weights.
 /// Exercise import through cooked animation data, not the relaxation helper.

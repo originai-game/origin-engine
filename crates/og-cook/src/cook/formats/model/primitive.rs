@@ -536,6 +536,7 @@ pub(crate) fn encode_vertices(
 
 pub(crate) struct CookedPrimitive {
     pub(super) row: PrimitiveRow,
+    pub(super) face_notes: Vec<String>,
     pub(super) lods: Vec<LodRow>,
     pub(super) baked_levels: Vec<(usize, og_bake::transfer::Pages)>,
     /// Every level's clusters, `index_first` relative to the primitive's
@@ -847,7 +848,33 @@ pub(crate) fn cook_primitive(
         }
         keys.extend(level_keys);
     }
-    let _ = prim;
+    // Source IDs must precede conform, corner splitting and cache reordering.
+    let source = indices[given[0].clone()].as_chunks::<3>().0;
+    let mut face_notes = Vec::new();
+    if !coarsest {
+        let mut zero = 0;
+        let mut opposed = 0;
+        let mut examples = Vec::new();
+        for (id, tri) in source.iter().enumerate() {
+            let [a, b, c] = tri.map(|i| Vec3::from(positions[i as usize]));
+            let cross = (b - a).cross(c - a);
+            if cross == Vec3::ZERO {
+                zero += 1;
+            } else if let Some(n) = &normals
+                && cross.dot(tri.iter().map(|&i| Vec3::from(n[i as usize])).sum()) < 0.0
+            {
+                opposed += 1;
+            } else {
+                continue;
+            }
+            if examples.len() < 8 {
+                examples.push(id);
+            }
+        }
+        if !examples.is_empty() {
+            face_notes.push(format!("{zero} zero-area faces, {opposed} faces with winding opposite the mean vertex normal before cook; first source triangle IDs {examples:?}"));
+        }
+    }
     let mut verts: Vec<FVertex> = (0..positions.len())
         .map(|i| FVertex {
             p: positions[i],
@@ -1015,6 +1042,29 @@ pub(crate) fn cook_primitive(
     let adapter = positions_adapter(&pos);
     // Welding keeps the triangles in order: each given level is its range.
     let mut lod0 = welded[given[0].clone()].to_vec();
+    if !coarsest {
+        let mut collapsed = 0;
+        let mut flipped = 0;
+        for (before, after) in indices[given[0].clone()]
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(lod0.as_chunks::<3>().0)
+        {
+            let [a, b, c] = before.map(|i| Vec3::from(verts[i as usize].p));
+            let original = (b - a).cross(c - a);
+            let [a, b, c] = after.map(|i| Vec3::from(pos[i as usize]));
+            let decoded = (b - a).cross(c - a);
+            if decoded == Vec3::ZERO && original != Vec3::ZERO {
+                collapsed += 1;
+            } else if original.dot(decoded) < 0.0 {
+                flipped += 1;
+            }
+        }
+        if collapsed + flipped > 0 {
+            face_notes.push(format!("LOD 0 position quantization: {collapsed} faces collapsed, {flipped} reversed; inspect small details relative to primitive bounds"));
+        }
+    }
     lod0 = meshopt::optimize_vertex_cache(&lod0, q.len());
     meshopt::optimize_overdraw_in_place(&mut lod0, &adapter, opts.overdraw_threshold);
     let mut levels: Vec<(Vec<u32>, f32)> = vec![(lod0.clone(), 0.0)];
@@ -1561,6 +1611,7 @@ pub(crate) fn cook_primitive(
             geom_hash_3: geom_hash_words[3],
             ..Default::default()
         },
+        face_notes,
         lods,
         baked_levels,
         clusters,

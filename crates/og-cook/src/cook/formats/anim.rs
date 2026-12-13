@@ -831,7 +831,7 @@ pub(crate) fn cook(
     settings: &AnimSettings,
     stamp: u64,
     rigs: &Rigs,
-    primitives: &[(usize, usize, Vec<u32>)],
+    primitives: &[model::PrimitiveSource],
 ) -> Result<(Vec<u8>, Vec<String>), CookError> {
     let src = source.gltf.as_ref().expect("imported model");
     let bytes = &source.bytes;
@@ -933,7 +933,7 @@ fn cook_with(
     settings: &AnimSettings,
     stamp: u64,
     extra: &[og_anim::ClipAsset],
-    primitives: Option<&[(usize, usize, Vec<u32>)]>,
+    primitives: Option<&[model::PrimitiveSource]>,
 ) -> Result<(Vec<u8>, Vec<String>), CookError> {
     let doc = &src.doc;
     let json = json(bytes);
@@ -1166,10 +1166,14 @@ fn cook_with(
     let mut morphs = Vec::new();
     let mut targets = Vec::new();
     let mut morph_data: Vec<u8> = Vec::new();
-    for (index, (mi, pi, sources)) in primitives.unwrap_or_default().iter().enumerate() {
+    for (index, source) in primitives.unwrap_or_default().iter().enumerate() {
         let index = index as u32;
-        let m = doc.meshes().nth(*mi).expect("the model cook's mesh");
-        let prim = m.primitives().nth(*pi).expect("the model cook's primitive");
+        let pi = source.primitive;
+        let sources = &source.vertices;
+        let m = doc
+            .meshes()
+            .nth(source.meshes[0])
+            .expect("the model cook's mesh");
         let target_names: Vec<String> = json
             .as_ref()
             .and_then(|j| {
@@ -1188,16 +1192,59 @@ fn cook_with(
         let default_weights: Vec<f32> = m.weights().map(|w| w.to_vec()).unwrap_or_default();
         let what = format!("mesh '{}' primitive {pi}", m.name().unwrap_or(""));
         let vertex_count = sources.len();
-        let reader = prim.reader(|b| Some(&src.buffers[b.index()].0[..]));
-        if let (Some(j), Some(w)) = (reader.read_joints(0), reader.read_weights(0)) {
-            let j: Vec<[u16; 4]> = j.into_u16().collect();
-            let w: Vec<[f32; 4]> = w.into_f32().collect();
+        // cook_primitive concatenates MSFT_lod vertices before welding. Use
+        // exactly that address space for every deformation attribute too.
+        let mut skin = Vec::new();
+        let mut morph: Vec<(Deltas, Option<Deltas>)> = Vec::new();
+        let mut base = 0;
+        for (level, &mi) in source.meshes.iter().enumerate() {
+            let prim = doc
+                .meshes()
+                .nth(mi)
+                .and_then(|m| m.primitives().nth(pi))
+                .expect("the model cook's primitive");
+            let reader = prim.reader(|b| Some(&src.buffers[b.index()].0[..]));
+            let Some(positions) = reader.read_positions() else {
+                continue;
+            };
+            let count = positions.len();
+            let pair = reader.read_joints(0).zip(reader.read_weights(0));
+            if level > 0 && pair.is_some() == skin.is_empty() {
+                return Err(CookError(format!(
+                    "{what}: MSFT_lod level {level} must match the full mesh's skin attributes"
+                )));
+            }
+            if let Some((j, w)) = pair {
+                let (j, w) = (j.into_u16(), w.into_f32());
+                if j.len() != count || w.len() != count {
+                    return Err(CookError(format!(
+                        "{what}: level {level} skin attributes must match {count} positions"
+                    )));
+                }
+                skin.extend(j.zip(w));
+            }
+            if level == 0 {
+                morph.resize_with(prim.morph_targets().count(), Default::default);
+            } else if prim.morph_targets().count() != morph.len() {
+                notes.push(format!("{what}: MSFT_lod level {level} has {} morph targets, expected {}; missing deltas are zero, extra targets ignored",prim.morph_targets().count(),morph.len()));
+            }
+            for ((p, n), (dp, dn, _)) in morph.iter_mut().zip(reader.read_morph_targets()) {
+                if let Some(dp) = dp {
+                    p.resize(base, [0.; 3]);
+                    p.extend(dp);
+                }
+                if let Some(dn) = dn {
+                    let n = n.get_or_insert_with(Vec::new);
+                    n.resize(base, [0.; 3]);
+                    n.extend(dn);
+                }
+            }
+            base += count;
+        }
+        if !skin.is_empty() {
             let mut packed = Vec::with_capacity(vertex_count * 16);
             for &s in sources {
-                let (jj, ww) = (
-                    j.get(s as usize).copied().unwrap_or_default(),
-                    w.get(s as usize).copied().unwrap_or_default(),
-                );
+                let (jj, ww) = skin[s as usize];
                 let q = quantize_weights(ww);
                 for v in jj {
                     packed.extend_from_slice(&v.to_le_bytes());
@@ -1220,17 +1267,8 @@ fn cook_with(
             });
             skin_data.extend_from_slice(&enc);
         }
-        let morph: Vec<(Deltas, Option<Deltas>)> = reader
-            .read_morph_targets()
-            .map(|(p, n, _)| {
-                (
-                    p.map(|p| p.collect()).unwrap_or_default(),
-                    n.map(|n| n.collect()),
-                )
-            })
-            .collect();
         if !morph.is_empty() {
-            let normals = morph.iter().all(|t| t.1.is_some());
+            let normals = morph.iter().any(|t| t.1.is_some());
             let stride = if normals { 24 } else { 12 };
             // Sparse: per target only the vertices it moves (any bit
             // of a delta set), with their indices.

@@ -162,8 +162,8 @@ pub struct GltfSource {
     /// [`FLAT_PACK`] image in [`Self::images`] that is its roughness map.
     pub flat_roughness: Vec<Option<usize>>,
     pub warnings: Vec<String>,
-    /// Import-time skin relaxation facts, reported even on incremental cooks.
-    pub(crate) skin_relax_notes: Vec<String>,
+    /// Import-time skin changes, reported even on incremental cooks.
+    pub(crate) skin_notes: Vec<String>,
     /// Checked rig input used by weight relaxation, part of the model's stamp.
     pub(crate) skin_rig_hash: Option<u64>,
     /// How the art contract's face budget is shared over its primitives
@@ -844,7 +844,7 @@ pub(crate) fn load_with(
             }
         }
     }
-    Ok(GltfSource {
+    let mut src = GltfSource {
         doc,
         json,
         buffers,
@@ -856,13 +856,15 @@ pub(crate) fn load_with(
         spreads,
         flat_roughness,
         warnings,
-        skin_relax_notes: Vec::new(),
+        skin_notes: Vec::new(),
         skin_rig_hash: None,
         conform_plan: Default::default(),
         role: Default::default(),
         segments: None,
         impostor: Default::default(),
-    })
+    };
+    skin_report::combine_sets(&mut src)?;
+    Ok(src)
 }
 
 /// `MSFT_lod`: per mesh, the meshes of its coarser levels in order, from

@@ -74,10 +74,15 @@ pub struct ModelNotes {
     /// LOD 0 triangles and vertices of every primitive, summed.
     pub triangles: usize,
     pub vertices: usize,
-    /// Each cooked primitive in blob order: its glTF mesh and primitive
-    /// index, and the glTF vertex each cooked vertex came from (what the
-    /// `#anim` blob's skin and morph streams are indexed by).
-    pub sources: Vec<(usize, usize, Vec<u32>)>,
+    pub sources: Vec<PrimitiveSource>,
+}
+
+pub struct PrimitiveSource {
+    /// Full mesh followed by its authored levels, in cook_primitive order.
+    pub meshes: Vec<usize>,
+    pub primitive: usize,
+    /// Each cooked vertex indexes the concatenated source levels.
+    pub vertices: Vec<u32>,
 }
 
 pub struct LodTexture {
@@ -346,6 +351,7 @@ pub fn cook(
     // degenerate, or none left by the art contract).
     let mut emptied: Vec<String> = Vec::new();
     let mut sources = Vec::new();
+    let mut source_triangles = 0;
     // Each glTF mesh's cooked index (NONE for a level-only one).
     let mut mesh_index = vec![NONE; doc.meshes().count()];
     for mesh in doc.meshes() {
@@ -363,6 +369,10 @@ pub fn cook(
                 ));
                 continue;
             }
+            source_triangles += prim
+                .indices()
+                .or_else(|| prim.get(&gltf::Semantic::Positions))
+                .map_or(0, |a| a.count() / 3);
             let material = prim
                 .material()
                 .index()
@@ -370,9 +380,13 @@ pub fn cook(
             let normal_mapped = !proxy && prim.material().normal_texture().is_some();
             // MSFT_lod: the same primitive of each coarser mesh is a level.
             let mut levels = vec![prim.clone()];
+            let mut level_meshes = vec![mesh.index()];
             for &m in lod_meshes.get(&mesh.index()).into_iter().flatten() {
                 match doc.meshes().nth(m).and_then(|lm| lm.primitives().nth(pi)) {
-                    Some(lp) if lp.mode() == gltf::mesh::Mode::Triangles => levels.push(lp),
+                    Some(lp) if lp.mode() == gltf::mesh::Mode::Triangles => {
+                        levels.push(lp);
+                        level_meshes.push(m);
+                    }
                     _ => {
                         notes.push(format!(
                             "{what}: MSFT_lod mesh {m} has no triangle primitive {pi}; its levels stop there"
@@ -559,7 +573,16 @@ pub fn cook(
                             material: material as u32,
                         });
                     }
-                    sources.push((mesh.index(), pi, std::mem::take(&mut c.sources)));
+                    notes.extend(
+                        c.face_notes
+                            .into_iter()
+                            .map(|note| format!("mesh {} primitive {pi}: {note}", mesh.index())),
+                    );
+                    sources.push(PrimitiveSource {
+                        meshes: level_meshes,
+                        primitive: pi,
+                        vertices: std::mem::take(&mut c.sources),
+                    });
                     collider_meshes.push(c.collider_mesh.take());
                     prims.push(c.row);
                 }
@@ -916,7 +939,7 @@ pub fn cook(
         })
         .collect();
     notes.push(format!(
-        "{} primitives, {tris} triangles; LOD triangles {:?}; {} materials, {} textures, {} nodes",
+        "{} primitives, {tris} triangles; {source_triangles} source triangles; LOD triangles {:?}; {} materials, {} textures, {} nodes",
         prims.len(),
         tris_lod,
         materials.len(),

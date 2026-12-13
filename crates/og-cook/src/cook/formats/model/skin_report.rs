@@ -173,20 +173,96 @@ fn longest(points: &[Vec3], t: &[u32]) -> f32 {
     a.distance(b).max(b.distance(c)).max(c.distance(a))
 }
 
-/// Notes include informational counts and per-pose triangle IDs. Only a
-/// stretch note starts with `warning:`. Recomputed on incremental cooks too.
+/// Notes include import losses and per-pose triangle IDs on incremental cooks too.
 pub(in crate::cook) fn report(
     src: &GltfSource,
     rigs: &Rigs,
     rig: Option<&str>,
 ) -> Result<Vec<String>, String> {
     let (mut notes, _) = inspect(src, rigs, rig, false)?;
-    notes.extend(src.skin_relax_notes.iter().cloned());
+    notes.extend(src.skin_notes.iter().cloned());
     Ok(notes)
 }
 
-/// Replace only repaired primitives' attributes, with private accessors so
-/// shared/interleaved/normalized/sparse source accessors remain untouched.
+/// Blender can export more than four influences in successive VEC4s. Resolve
+/// them before bounds, weld keys, diagnostics and animation see the mesh.
+pub(super) fn combine_sets(src: &mut GltfSource) -> Result<(), String> {
+    use gltf::Semantic::{Joints, Positions, Weights};
+    let mut repairs = Repairs::new();
+    for mesh in src.doc.meshes() {
+        for prim in mesh.primitives() {
+            let sets = prim
+                .attributes()
+                .filter(|(s, _)| matches!(s, Joints(_) | Weights(_)))
+                .count();
+            if sets == 0
+                || (sets == 2 && prim.get(&Joints(0)).is_some() && prim.get(&Weights(0)).is_some())
+            {
+                continue;
+            }
+            let label = format!("mesh {} primitive {}", mesh.index(), prim.index());
+            let count = prim
+                .get(&Positions)
+                .ok_or_else(|| format!("{label}: skin needs positions"))?
+                .count();
+            let reader = prim.reader(|b| Some(&src.buffers[b.index()].0));
+            let mut streams = Vec::new();
+            for k in 0..sets.div_ceil(2) as u32 {
+                let (Some(j), Some(w)) = (reader.read_joints(k), reader.read_weights(k)) else {
+                    return Err(format!(
+                        "{label}: expected paired JOINTS_{k} and WEIGHTS_{k}"
+                    ));
+                };
+                let (j, w) = (j.into_u16(), w.into_f32());
+                if j.len() != count || w.len() != count {
+                    return Err(format!(
+                        "{label}: JOINTS_{k} and WEIGHTS_{k} must match {count} positions"
+                    ));
+                }
+                streams.push(j.zip(w));
+            }
+            let mut joints = Vec::with_capacity(count);
+            let mut weights = Vec::with_capacity(count);
+            let mut raw = Vec::with_capacity(4 * streams.len());
+            let mut reduced = 0;
+            let mut worst = 0.0f64;
+            for i in 0..count {
+                raw.clear();
+                for stream in &mut streams {
+                    let (js, ws) = stream.next().expect("checked attribute length");
+                    for (j, w) in js.into_iter().zip(ws) {
+                        if !w.is_finite() || w < 0.0 {
+                            return Err(format!("{label} vertex {i}: invalid skin weight {w}"));
+                        }
+                        if w > 0.0 {
+                            raw.push((u32::from(j), f64::from(w)));
+                        }
+                    }
+                }
+                let kept = og_shape::mesh::Weights::from_raw(raw.iter().copied());
+                if raw.len() > 4 {
+                    let lost: f64 = raw
+                        .iter()
+                        .filter(|(j, _)| !kept.bones.contains(j))
+                        .map(|(_, w)| w)
+                        .sum();
+                    if lost > 0.0 {
+                        reduced += 1;
+                        worst = worst.max(lost / raw.iter().map(|(_, w)| w).sum::<f64>());
+                    }
+                }
+                joints.push(kept.bones.map(|j| j as u16));
+                weights.push(kept.weights.map(|w| w as f32));
+            }
+            if reduced > 0 {
+                src.skin_notes.push(format!("warning: skin influences: {label}: kept the strongest four across {} sets on {reduced} of {count} vertices; maximum discarded weight {:.2}%; inspect weights in the source rig",streams.len(),100.0*worst));
+            }
+            repairs.insert((mesh.index(), prim.index()), (joints, weights));
+        }
+    }
+    replace_weights(src, repairs)
+}
+
 pub(in crate::cook) fn repair(
     src: &mut GltfSource,
     rigs: &Rigs,
@@ -201,7 +277,21 @@ pub(in crate::cook) fn repair(
     }
     let (notes, repairs) = inspect(src, rigs, rig, true)?;
     src.skin_rig_hash = rig.and_then(|id| rigs.get(id).map(|rig| rig.hash));
+    src.skin_notes
+        .extend(notes.into_iter().filter(|n| n.starts_with("skin relax:")));
+    replace_weights(src, repairs)
+}
+
+/// Private accessors leave shared/interleaved/normalized/sparse originals untouched.
+fn replace_weights(src: &mut GltfSource, repairs: Repairs) -> Result<(), String> {
+    if repairs.is_empty() {
+        return Ok(());
+    }
     for ((mesh, prim), (joints, weights)) in repairs {
+        src.json["meshes"][mesh]["primitives"][prim]["attributes"]
+            .as_object_mut()
+            .unwrap()
+            .retain(|k, _| !k.starts_with("JOINTS_") && !k.starts_with("WEIGHTS_"));
         for (semantic, component, bytes) in [
             ("JOINTS_0", 5123, bytemuck::cast_slice(&joints).to_vec()),
             ("WEIGHTS_0", 5126, bytemuck::cast_slice(&weights).to_vec()),
@@ -229,8 +319,6 @@ pub(in crate::cook) fn repair(
         serde_json::from_value(src.json.clone()).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
-    src.skin_relax_notes
-        .extend(notes.into_iter().filter(|n| n.starts_with("skin relax:")));
     Ok(())
 }
 
@@ -435,7 +523,7 @@ fn inspect(
                     };
                     let hint = if bad.is_empty() {
                         ""
-                    } else if !src.skin_relax_notes.is_empty() {
+                    } else if src.skin_notes.iter().any(|n| n.starts_with("skin relax:")) {
                         "; stretch remains after relaxSkin; inspect the listed source triangles' joint weights"
                     } else {
                         "; set relaxSkin: true on the model to relax stretched regions"
