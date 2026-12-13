@@ -1,5 +1,5 @@
 //! `og preview vfx <content-id>... [--project DIR] [--out DIR] [--size WxH]
-//! [--params '{"power":0.5}'] [--seed 42]
+//! [--params '{"power":0.5}'] [--seed 42] [--release SECONDS]
 //! [--stage dusk|day] [--quality low|medium|high] [--no-cost | --cost-only | --together] [--keep] [--json]`: what an effect looks like, how big
 //! it is and what it costs, without writing a scene for it.
 //!
@@ -59,6 +59,10 @@
 //! `<out>/together.png`, written to `<out>/together.json`. Each effect starts
 //! at its origin on the ground, whatever its anchor.
 //!
+//! `--release SECONDS` schedules og.Vfx.stopTick relative to every spawn,
+//! leaving the instance alive for its outro, particles and trails. The two
+//! rows of the sheet sample before and after release respectively.
+//!
 //! `--stage day` shows them on a grey ground under an overcast day instead
 //! of the dusk: what is lit (smoke, dust, debris, marks) reads there, and
 //! what glows reads at dusk. The measuring and the numbers are the same.
@@ -79,7 +83,7 @@ use crate::project::{self, Project};
 use image::RgbaImage;
 use og_anim::cooked::BundleAnim;
 use og_cook::runtime::Bundle;
-use og_cook::vfx::{IMPACT, VfxParam};
+use og_cook::vfx::{IMPACT, Vfx, VfxKind, VfxParam};
 use og_core::reflect::source::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -99,9 +103,15 @@ pub struct PreviewVfxReq {
     #[serde(default)]
     #[schemars(range(min = 1))]
     pub seed: Option<u32>,
+    /// Release each file.vfx after this many positive seconds (nearest 60 Hz tick, minimum one). Shows sustain outro and fading trails.
+    #[serde(default)]
+    pub release: Option<f64>,
     /// JSON file of 60 Hz samples [x,y,z,axisX,axisY,axisZ], relative to the spawn position. The axis points across the trail; zero faces the camera.
     #[serde(default)]
     pub motion: Option<String>,
+    /// Treat the last three values in each --motion sample as the offset to a second socket, retaining its length (og.Vfx.trailTarget).
+    #[serde(default)]
+    pub sockets: bool,
     /// Output directory for JSON records and contact sheets.
     #[serde(default)]
     pub out: Option<String>,
@@ -132,7 +142,7 @@ pub struct PreviewVfxReq {
     /// Skip GPU cost timing pass.
     #[serde(default)]
     pub no_cost: bool,
-    /// Time an earlier preview with the same content, params, seed, size, quality and stage context.
+    /// Time an earlier preview with the same content, params, seed, release, size, quality and stage context.
     #[serde(default)]
     pub cost_only: bool,
     /// Place all 3D effects together on one grid.
@@ -204,6 +214,9 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
     } else {
         Vec::new()
     };
+    if req.sockets && motion.is_empty() {
+        return Err("--sockets requires --motion".into());
+    }
     if req.seed == Some(0) {
         return Err("--seed must be nonzero: 0 generates a different seed per entity".into());
     }
@@ -260,7 +273,9 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
         effects: req.effects,
         params: req.params,
         seed: req.seed,
+        release_ticks: req.release.map(release_ticks).transpose()?,
         motion,
+        sockets: req.sockets,
         project: root,
         out,
         size,
@@ -335,7 +350,9 @@ struct Args {
     effects: Vec<String>,
     params: BTreeMap<String, f32>,
     seed: Option<u32>,
+    release_ticks: Option<u32>,
     motion: Vec<[f32; 6]>,
+    sockets: bool,
     project: String,
     out: Option<String>,
     size: (u32, u32),
@@ -352,6 +369,16 @@ struct Args {
     scene: String,
     position: [f64; 3],
     camera: Option<[f64; 7]>,
+}
+
+fn release_ticks(seconds: f64) -> Result<u32, String> {
+    let ticks = (seconds * TICK).round();
+    if !seconds.is_finite() || seconds <= 0.0 || ticks > f64::from(u32::MAX) {
+        return Err(
+            "--release requires positive finite seconds within the 60 Hz tick range".into(),
+        );
+    }
+    Ok((ticks as u32).max(1))
 }
 
 fn coordinates<const N: usize>(text: &str) -> Result<[f64; N], String> {
@@ -377,6 +404,8 @@ struct Effect {
 struct Timing {
     duration: f64,
     looping: bool,
+    /// Effective release and end of the outro, before particle/trail decay.
+    release: Option<(f64, f64)>,
     /// Seconds from its start, when it sends one.
     impact: Option<f64>,
     /// Seconds it is shown and timed.
@@ -467,7 +496,7 @@ impl Stage<'_> {
                 "__CONTEXT__",
                 &if antialias == "off" {
                     // Measure in isolation, but follow the same local path as the shot.
-                    json!({"motion": self.context["motion"]})
+                    json!({"motion": self.context["motion"], "sockets": self.context["sockets"]})
                 } else {
                     self.context.clone()
                 }
@@ -603,27 +632,89 @@ impl Timing {
         Self {
             duration,
             looping,
+            release: None,
             impact: impact.map(f64::from),
             elements,
             show: duration.max(if looping { LOOP_SHOW } else { 0.2 }),
         }
     }
 
+    fn released(&mut self, fx: &Vfx, ticks: u32, tail: f64) {
+        let at = f64::from(ticks) / TICK;
+        let rate = TICK as f32;
+        let stop = fx.stops_at(Some(at), rate).unwrap_or(at);
+        // A one-shot can already be over when a group is released.
+        let release = at.min(stop);
+        self.release = Some((release, stop));
+        self.show = (stop + tail).max(release + 0.2);
+        self.impact = self.impact.and_then(|impact| {
+            let cue = (impact * TICK).round() / TICK;
+            if let Some([_, end]) = fx.sustain {
+                let outro = (f64::from(end) * TICK).round() / TICK;
+                if cue >= outro {
+                    return (!fx.early_release(at, rate)).then_some(at + (cue - outro));
+                }
+            }
+            (cue < at).then_some(cue)
+        });
+    }
+
     /// Include the impact in both measuring views and the contact sheet.
     fn samples<const N: usize>(&self, fractions: [f64; N], span: f64) -> [f64; N] {
         let mut times = fractions.map(|f| (f * span).max(1.0 / TICK));
+        if let Some((release, stop)) = self.release {
+            // Keep both phases visible even for a long hold and a short outro.
+            let (before, after) = times.split_at_mut(N / 2);
+            let tick = 1.0 / TICK;
+            let last = (release - tick).max(0.0);
+            for (i, time) in before.iter_mut().enumerate() {
+                *time = (fractions[i] * 2.0 * release).max(tick).min(last);
+            }
+            before[N / 2 - 1] = last;
+            let n = after.len();
+            for (i, time) in after.iter_mut().enumerate() {
+                *time =
+                    release + ((self.show - release) * 0.8 * i as f64 / (n - 1) as f64).max(tick);
+            }
+            if stop > release {
+                after[1] = release + ((stop - release) * 0.5).max(tick);
+                after[n - 1] = stop + (self.show - stop) * 0.5;
+                after[n - 1] = after[n - 1].min(self.show - tick);
+            }
+        }
         if let Some(impact) = self.impact {
-            let at = (impact + 2.0 / TICK).min(self.show - 1.0 / TICK);
+            let end = match self.release {
+                Some((release, _)) if impact < release => release,
+                Some((_, stop)) => stop,
+                None => self.show,
+            };
+            let at = (impact + 2.0 / TICK).min(end - 1.0 / TICK);
             if let Some(nearest) = times
                 .iter_mut()
                 .min_by(|a, b| (**a - at).abs().total_cmp(&(**b - at).abs()))
             {
                 *nearest = at;
             }
-            times.sort_by(f64::total_cmp);
         }
+        times.sort_by(f64::total_cmp);
         times
     }
+}
+
+/// Conservative decay window after emission ends, including the runtime's
+/// four levels of sub-emitters and particle trails.
+fn emitter_tail(bundle: &Bundle, id: &str, depth: u32) -> Result<f32, og_cook::runtime::LoadError> {
+    use og_cook::fx::cooked::Resource;
+    let em = bundle.emitter(id, &bundle.read(id)?)?;
+    let mut child = 0.0_f32;
+    if depth < 4 {
+        for sub in &em.data.sub_emitters {
+            if let Some(Resource::Emitter(id)) = em.resources.get(sub.emitter.index()) {
+                child = child.max(emitter_tail(bundle, id, depth + 1)?);
+            }
+        }
+    }
+    Ok(em.data.max_lifetime() + em.data.trail.as_ref().map_or(0.0, |t| t.lifetime) + child)
 }
 
 /// Read each timeline independently: no fixed observation window or scene events.
@@ -657,17 +748,32 @@ fn timeline(bundle: &Bundle, effect: &Effect, a: &Args) -> Result<(Timing, Value
     let params = ordered_params(id, &vfx.params, &a.params).map_err(|e| (2, e))?;
     let impact = vfx.events.iter().find(|e| e.name == IMPACT).map(|e| e.time);
     let values = vfx.values(&params);
-    let elements = vfx
+    let mut elements = Vec::new();
+    let mut tail = 0.0_f32;
+    for (_, e) in vfx
         .elements
         .iter()
         .enumerate()
         .filter(|(i, _)| vfx.plays(*i, &values))
-        .map(|(_, e)| e.kind.name().to_string())
-        .collect();
-    Ok((
-        Timing::new(vfx.duration, vfx.looping, impact, elements),
-        json!({"params":params,"seed":a.seed.unwrap_or(1)}),
-    ))
+    {
+        elements.push(e.kind.name().to_string());
+        if a.release_ticks.is_some() {
+            tail = tail.max(match &e.kind {
+                VfxKind::Emitter { id, .. } => {
+                    emitter_tail(bundle, id, 0).map_err(|e| (1, e.to_string()))?
+                }
+                VfxKind::Trail { lifetime, .. } => *lifetime,
+                _ => 0.0,
+            });
+        }
+    }
+    let mut timing = Timing::new(vfx.duration, vfx.looping, impact, elements);
+    let mut variant = json!({"params":params,"seed":a.seed.unwrap_or(1)});
+    if let Some(ticks) = a.release_ticks {
+        variant["releaseTicks"] = json!(ticks);
+        timing.released(&vfx, ticks, f64::from(tail));
+    }
+    Ok((timing, variant))
 }
 
 /// Writes a sheet, packed as small as PNG allows: it is written once and
@@ -1060,7 +1166,14 @@ fn together(
     let start = BASE_FROM + GAP;
     let show = timing.iter().map(|t| t.show).fold(0.2, f64::max);
     let end = start + show;
-    let shots = [0.1, 0.4, 1.0].map(|t: f64| t.min(show));
+    let release = timing
+        .iter()
+        .filter_map(|t| t.release.map(|r| r.0))
+        .max_by(f64::total_cmp);
+    let shots = match release {
+        Some(at) => [at - 1.0 / TICK, at + 1.0 / TICK, at + (show - at) * 0.65],
+        None => [0.1, 0.4, 1.0].map(|t: f64| t.min(show)),
+    };
     let mut commands = vec![
         "0:stage:show".to_string(),
         format!("0.1:{}", view_command(Some(grid), 0.0)),
@@ -1143,6 +1256,8 @@ fn together(
         "renderer": summary["renderer"],
         "size": format!("{}x{}", size.0, size.1),
         "shownSeconds": round3(show),
+        "releaseSeconds": release.map(round3),
+        "frameSeconds": shots.map(round3),
         "sheet": sheet_path,
         "frame": frame,
         "passes": passes,
@@ -1239,10 +1354,15 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         return Err((2, "preview `type vfx` and `type vfx2d` effects in separate calls: one stage is 3D, the other 2D".into()));
     }
     let dim = if pixel.is_empty() { "3d" } else { "2d" };
-    if dim == "2d" && (!a.params.is_empty() || a.seed.is_some() || !a.motion.is_empty()) {
+    if dim == "2d"
+        && (!a.params.is_empty()
+            || a.seed.is_some()
+            || !a.motion.is_empty()
+            || a.release_ticks.is_some())
+    {
         return Err((
             2,
-            "--params, --motion and --seed require file.vfx; file.vfx2d is baked at cook time"
+            "--params, --motion, --seed and --release require file.vfx; file.vfx2d is baked at cook time"
                 .into(),
         ));
     }
@@ -1323,6 +1443,7 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         "enabled": !look.is_empty() || !a.scene.is_empty() || a.camera.is_some() || a.position != [0.0; 3],
         "look": look, "scene": a.scene, "position": a.position, "camera": a.camera,
         "motion": a.motion,
+        "sockets": a.sockets,
         "stage": a.stage, "size": a.size, "quality": a.quality, "engine": p.engine,
     });
     let stage = Stage {
@@ -1403,7 +1524,7 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
                 return Err((
                     2,
                     format!(
-                        "{}: --cost-only requires matching content, params, seed, size, quality and stage context; rerun with --no-cost first",
+                        "{}: --cost-only requires matching content, params, seed, release, size, quality and stage context; rerun with --no-cost first",
                         path.display()
                     ),
                 ));
@@ -1441,6 +1562,7 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
                 "durationSeconds": round3(tm.duration),
                 "loop": tm.looping,
                 "impactSeconds": tm.impact.map(round3),
+                "releaseSeconds": tm.release.map(|r| round3(r.0)),
                 "shownSeconds": round3(tm.show),
                 "frameSeconds": s.times.iter().copied().map(round3).collect::<Vec<_>>(),
                 "elements": tm.elements,
@@ -1514,9 +1636,12 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         let impact = r["impactSeconds"]
             .as_f64()
             .map_or(String::new(), |t| format!(", impact at {t} s"));
+        let release = r["releaseSeconds"]
+            .as_f64()
+            .map_or(String::new(), |t| format!(", release at {t} s"));
         let _ = writeln!(
             human,
-            "{}: {length}{impact}; {size}",
+            "{}: {length}{impact}{release}; {size}",
             r["effect"].as_str().unwrap_or_default()
         );
         let _ = writeln!(
@@ -1548,6 +1673,56 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_is_a_positive_spawn_relative_tick() {
+        for seconds in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::MAX] {
+            assert!(release_ticks(seconds).is_err());
+        }
+        assert_eq!(release_ticks(0.001), Ok(1));
+        assert_eq!(release_ticks(0.304), Ok(18));
+    }
+
+    #[test]
+    fn release_shows_hold_outro_and_decay_in_both_passes() {
+        let mut fx = Vfx {
+            duration: 1.5,
+            looping: false,
+            sustain: Some([0.304, 1.0]),
+            events: vec![],
+            elements: vec![],
+            params: vec![],
+        };
+        let preview = |fx: &Vfx, ticks| {
+            let mut tm = Timing::new(fx.duration, fx.looping, Some(1.25), vec![]);
+            tm.released(fx, ticks, 0.75);
+            tm
+        };
+        let tm = preview(&fx, 600);
+        assert_eq!(tm.impact, Some(10.25));
+        assert_eq!(tm.show, 11.25);
+        for times in [
+            tm.samples(SAMPLES, tm.show).to_vec(),
+            tm.samples(FRACTIONS, 0.1).to_vec(),
+        ] {
+            assert!(times.is_sorted());
+            assert!(times.iter().any(|&t| t < 10.0));
+            assert!(times.contains(&(10.25 + 2.0 / TICK)));
+            assert!(times.iter().any(|&t| t > 10.5));
+            assert!(times.iter().all(|&t| t < tm.show));
+        }
+        assert_eq!(preview(&fx, 18).impact, Some(0.55));
+        let early = preview(&fx, 12);
+        assert_eq!(early.impact, None);
+        assert_eq!(early.show, 0.95);
+
+        fx.sustain = None;
+        fx.looping = true;
+        let looped = preview(&fx, 30);
+        assert_eq!(looped.impact, None);
+        assert_eq!(looped.show, 1.25);
+        assert!(looped.samples(FRACTIONS, looped.show)[3] > 0.5);
+    }
 
     #[test]
     fn late_impacts_are_measured_and_shown_before_clear() {
@@ -1619,13 +1794,14 @@ mod tests {
             pixel: false,
         };
         let context = json!({"quality":"high","size":[960,540]});
-        let variant = json!({"params":[0.5],"seed":42});
+        let variant = json!({"params":[0.5],"seed":42,"releaseTicks":60});
         let record = json!({"effect":effect.id,"type":"vfx","context":context,"variant":variant,"contentHash":"abc"});
         let accepts = |r: &Value| matches_preview(r, &effect, &context, &variant, "abc");
         assert!(accepts(&record));
         for path in [
             "/variant/params/0",
             "/variant/seed",
+            "/variant/releaseTicks",
             "/context/quality",
             "/context/size",
             "/contentHash",

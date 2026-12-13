@@ -24,13 +24,13 @@ function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   return r.value;
 }
 const DIM: string = "__DIM__";
-const VARIANTS: Record<string, { params?: number[]; seed?: number; pivot?: [number, number] }> = __VARIANTS__;
+const VARIANTS: Record<string, { params?: number[]; seed?: number; releaseTicks?: number; pivot?: [number, number] }> = __VARIANTS__;
 const QUALITY: string = "__QUALITY__";
-const CONTEXT: { motion: [number, number, number, number, number, number][]; stage?: string; enabled?: boolean; look?: string; scene?: string; position?: number[]; camera?: number[] | null; size?: number[]; quality?: string; engine?: string | null } = __CONTEXT__;
+const CONTEXT: { motion: [number, number, number, number, number, number][]; sockets: boolean; stage?: string; enabled?: boolean; look?: string; scene?: string; position?: number[]; camera?: number[] | null; size?: number[]; quality?: string; engine?: string | null } = __CONTEXT__;
 const VIEW_HEIGHT = __H__;
 const VIEW_WIDTH = __W__;
 const shown: Entity[] = [];
-const moving = new Map<Entity, { start: number; x: number; y: number; z: number }>();
+const moving = new Map<Entity, { start: number; x: number; y: number; z: number; target: Entity | null }>();
 let lift = 0;
 let ground: Entity | null = null;
 let moon: Entity | null = null;
@@ -143,22 +143,32 @@ function spawn(world: World, path: string, x: number, y: number, z: number): voi
   const at = CONTEXT.position ?? [0, 0, 0];
   const base = { x: at[0]! + x, y: at[1]! + y, z: at[2]! + z };
   const first = CONTEXT.motion[0];
-  const e = must(og.vfx.spawn(world, { asset, params: variant.params!, seed: variant.seed!, ...(first ? pose(base, first) : { position: base }) }));
+  const initial = first ? pose(base, first) : null;
+  const target = initial && CONTEXT.sockets ? must(world.spawn({ position: initial.end })) : null;
+  if (target !== null) shown.push(target);
+  const e = must(og.vfx.spawn(world, { asset, params: variant.params!, seed: variant.seed!, position: initial?.position ?? base,
+    ...(target !== null ? { trailTarget: target } : initial ? { trailAxis: initial.trailAxis } : {}) }));
+  // Schedule on the instance clock, not the run's absolute command times.
+  if (variant.releaseTicks !== undefined) {
+    must(world.set(e, og.Vfx, { stopTick: world.tick + variant.releaseTicks }));
+  }
   shown.push(e);
-  if (first) moving.set(e, { ...base, start: world.tick });
+  if (first) moving.set(e, { ...base, start: world.tick, target });
 }
 
 function pose(base: { x: number; y: number; z: number }, [x, y, z, ax, ay, az]: typeof CONTEXT.motion[number]) {
-  return { position: { x: base.x + x, y: base.y + y, z: base.z + z }, trailAxis: { x: ax, y: ay, z: az } };
+  const position = { x: base.x + x, y: base.y + y, z: base.z + z };
+  return { position, trailAxis: { x: ax, y: ay, z: az }, end: { x: position.x + ax, y: position.y + ay, z: position.z + az } };
 }
 
 const move = defineSystem("PreviewMotion", { writes: [og.Transform, og.Vfx] }, (_q, _time, world) => {
   for (const [e, base] of moving) {
     const sample = CONTEXT.motion[world.tick - base.start];
     if (!sample || !world.alive(e)) continue;
-    const { position, trailAxis } = pose(base, sample);
+    const { position, trailAxis, end } = pose(base, sample);
     must(world.set(e, og.Transform, { position }));
-    must(world.set(e, og.Vfx, { trailAxis }));
+    if (base.target !== null) must(world.set(base.target, og.Transform, { position: end }));
+    else must(world.set(e, og.Vfx, { trailAxis }));
   }
 });
 
