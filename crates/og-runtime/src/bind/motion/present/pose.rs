@@ -119,17 +119,22 @@ pub(crate) fn palette(
     dt: f32,
 ) -> Option<(Vec<Mat4>, Vec<Mat4>)> {
     let (target, map) = s.target.as_ref()?;
-    let prev = s.prev?;
-    let next = s.next.unwrap_or(prev);
-    let (a0, l0) = rerooted(&r.soma_skeleton, &r.soma, &prev.pose);
-    let (a1, l1) = rerooted(&r.soma_skeleton, &r.soma, &next.pose);
-    s.lean = Some(l0 + (l1 - l0) * s.phase.clamp(0.0, 1.0));
+    // Before inference supplies a frame, keep authored playback or show
+    // the same idle pose that seeds the model, never the rig's bind pose.
+    let first = match &s.prev {
+        Some(frame) => &frame.pose,
+        None if a.authored => return None,
+        None => r.library.frames(0).first()?,
+    };
+    let second = s.next.as_ref().map_or(first, |f| &f.pose);
+    let (a0, l0) = rerooted(&r.soma_skeleton, &r.soma, first);
+    let (a1, l1) = rerooted(&r.soma_skeleton, &r.soma, second);
     let mut frames = [a0, a1];
     // In a jump the Transform carries the simulation's elevation: the hips
     // keep only their height over the lowest foot's clearance.
     if s.clip.is_some() {
-        for (local, f) in frames.iter_mut().zip([&prev, &next]) {
-            let foot = f.pose.positions[LEFT_ANKLE][1].min(f.pose.positions[RIGHT_ANKLE][1]);
+        for (local, f) in frames.iter_mut().zip([first, second]) {
+            let foot = f.positions[LEFT_ANKLE][1].min(f.positions[RIGHT_ANKLE][1]);
             local[0].translation.y =
                 flight::local_height(local[0].translation.y, foot, r.clearance);
         }
@@ -153,6 +158,22 @@ pub(crate) fn palette(
         NONE,
         &mut pose,
     );
+    let Some(prev) = s.prev else {
+        if let Some(agent) = goals.agents.get(&a.entity) {
+            let root = Trs::new(a.position, a.rotation, Vec3::splat(a.scale));
+            agent
+                .performance
+                .apply(sys, target, map, &root, &mut pose.nodes);
+        }
+        return matrices(
+            target,
+            a.skin,
+            &pose.nodes,
+            &target.model_space(&pose.nodes),
+        );
+    };
+    let next = s.next.unwrap_or(prev);
+    s.lean = Some(l0 + (l1 - l0) * s.phase.clamp(0.0, 1.0));
     // The feet's contacts from the generated pose itself: each ankle's
     // height over its rest height in the model's world and its speed
     // there (the model's own time), with hysteresis. Never in the air.
@@ -326,8 +347,17 @@ pub(crate) fn palette(
                 (mid - model[hips as usize].translation).dot(forward)
             });
     }
+    matrices(target, a.skin, &pose.nodes, &model)
+}
+
+fn matrices(
+    target: &SkeletonAsset,
+    skin: u32,
+    nodes: &[Trs],
+    model: &[Trs],
+) -> Option<(Vec<Mat4>, Vec<Mat4>)> {
     let mut m = Vec::new();
-    target.palette(a.skin, &pose.nodes, &mut m);
+    target.palette(skin, nodes, &mut m);
     if m.is_empty() {
         return None;
     }
@@ -401,14 +431,11 @@ pub(crate) fn fallback(
         agent
             .performance
             .apply(sys, &asset, &map, &root, &mut nodes);
-        let mut palette = Vec::new();
-        asset.palette(a.skin, &nodes, &mut palette);
-        let node_mats: Vec<Mat4> = asset
-            .model_space(&nodes)
-            .iter()
-            .map(|t| Mat4::from_scale_rotation_translation(t.scale, t.rotation, t.translation))
-            .collect();
-        p.palettes.insert(a.entity, palette);
-        p.nodes.insert(a.entity, node_mats);
+        if let Some((palette, node_mats)) =
+            matrices(&asset, a.skin, &nodes, &asset.model_space(&nodes))
+        {
+            p.palettes.insert(a.entity, palette);
+            p.nodes.insert(a.entity, node_mats);
+        }
     }
 }

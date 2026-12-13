@@ -233,8 +233,7 @@ pub(crate) fn step_tick(eng: &Engine, input: &Input, wait: bool) -> bool {
                 };
                 // The generated motion is drawn, never a gap: an agent that
                 // ran out waits for the batch outstanding. Until its first
-                // frames land it is drawn as og.anim poses it: the fallback
-                // covers the model's start, as its load.
+                // frames land it shows authored playback or library idle.
                 if !(starved && r.awaits(s.character) && s.prev.is_some()) {
                     break;
                 }
@@ -267,9 +266,12 @@ pub(crate) fn step_tick(eng: &Engine, input: &Input, wait: bool) -> bool {
             && let Some((m, node_mats)) =
                 palette(r, a, s, goals, sys, physics_query.as_ref(), elapsed)
         {
-            s.shown += 1;
             p.palettes.insert(a.entity, m);
             p.nodes.insert(a.entity, node_mats);
+            if s.prev.is_none() {
+                continue;
+            }
+            s.shown += 1;
             p.generated.insert(a.entity);
             if r.startup.first_palette_delay_ms.is_none() {
                 r.startup.first_palette_delay_ms =

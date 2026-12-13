@@ -38,6 +38,7 @@ fn agent(x: f32, snapped: bool) -> Seen {
         scale: 1.0,
         skeleton: 0,
         skin: 0,
+        authored: false,
         snapped,
     }
 }

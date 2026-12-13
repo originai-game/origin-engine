@@ -57,6 +57,7 @@ pub(crate) struct Seen {
     pub(crate) scale: f32,
     pub(crate) skeleton: u64,
     pub(crate) skin: u32,
+    pub(crate) authored: bool,
     /// og.render.snap (or the probe's teleport) asked for in the last tick:
     /// a move it made is a cut ([`Shown::cut`]).
     pub(crate) snapped: bool,
@@ -97,6 +98,8 @@ pub(crate) fn seen(eng: &Engine) -> Vec<Seen> {
                 scale: t.scale.x,
                 skeleton: s.asset,
                 skin: s.skin,
+                authored: world.has::<og_anim::AnimationPlayer>(e).unwrap_or(false)
+                    || world.has::<og_anim::AnimationGraph>(e).unwrap_or(false),
                 snapped: false,
             })
         })
