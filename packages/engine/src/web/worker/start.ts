@@ -37,6 +37,7 @@ import { probeSharedWasmMemory, runParallelBootDag } from "../dag-boot.ts";
 import { fetchResource, fetchResourceStream, fetchState } from "../fetch.js";
 import { loadWebHost } from "../host.ts";
 import { settle, SETTLE_FIRST_MS, SETTLE_MS } from "../settle.ts";
+import { webGpuMissing } from "../webgpu.ts";
 import type { Gate } from "./gate.ts";
 import { choose, onDeviceAdapter, usePipelines } from "./device.ts";
 import type { FrameLoop } from "./loop.ts";
@@ -58,22 +59,6 @@ async function loadOwnSourceMap(): Promise<void> {
   } catch {
     // No map: spawned entities have no source.
   }
-}
-
-/** Track A: pre-checks WebGPU availability concurrently with network tracks. */
-async function probeGpuTrack(data: Start): Promise<{ unsupportedReason: string | null }> {
-  if (!data.canvas && !data.offscreen) return { unsupportedReason: null };
-  const gpu = (globalThis as { navigator?: { gpu?: { requestAdapter?(opts?: { powerPreference?: string }): Promise<unknown> } } }).navigator?.gpu;
-  if (!gpu || typeof gpu.requestAdapter !== "function") {
-    return { unsupportedReason: null };
-  }
-  try {
-    const adapter = await gpu.requestAdapter({ powerPreference: data.lowPower ? "low-power" : "high-performance" });
-    if (!adapter) return { unsupportedReason: "the browser found no WebGPU adapter" };
-  } catch {
-    // Let `og_web_attach_canvas` surface the authoritative wgpu diagnostic.
-  }
-  return { unsupportedReason: null };
 }
 
 /** Boots `game` via the 4-track Parallel DAG Web Boot; a failure is the run's crash. */
@@ -101,7 +86,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     // Launch all 4 independent boot tracks concurrently in the same turn.
     const dag = await runParallelBootDag({
       // Track A: GPU adapter pre-warm (overlaps with WASM and bundle fetches).
-      trackGpu: () => probeGpuTrack(data),
+      trackGpu: () => data.canvas || data.offscreen ? webGpuMissing(!!data.lowPower) : Promise.resolve(null),
 
       // Track B: Microsecond SAB probe + stream-compile core WASM.
       trackWasm: async () => {
@@ -159,8 +144,11 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
           : Promise.resolve(null),
     });
 
-    if (dag.gpu.unsupportedReason) {
-      return self.postMessage({ type: "unsupported", reason: dag.gpu.unsupportedReason });
+    if (dag.gpu) {
+      // Chrome can fail to open its first command buffer while the GPU process starts.
+      // Confirm a failed early probe after the other boot tracks have settled.
+      const reason = await webGpuMissing(!!data.lowPower);
+      if (reason) return self.postMessage({ type: "unsupported", reason });
     }
 
     const { glue, lanes } = dag.wasm;

@@ -3,9 +3,7 @@
 //!
 //! Because every descriptor owns its shader modules, layouts, vertex buffer
 //! definitions, colour targets, and override constants, `PipelinePool` can
-//! compile it directly once on a native worker thread or pass it directly once
-//! to WebGPU's `createRenderPipelineAsync` / `createComputePipelineAsync`
-//! without double-executing closures or creating dummy stand-in pipelines.
+//! compile it on a native worker thread or queue it for a WebGPU batch.
 
 use std::borrow::Cow;
 
@@ -113,25 +111,6 @@ impl OwnedRenderPipelineDesc {
         };
         crate::traffic::create_render_pipeline(device, &desc)
     }
-
-    /// Starts asynchronous browser pipeline compilation by yielding to the
-    /// browser task queue before compiling on `device`.
-    #[cfg(target_arch = "wasm32")]
-    pub fn start_async(
-        &self,
-        device: &wgpu::Device,
-    ) -> impl std::future::Future<Output = Result<wgpu::RenderPipeline, wgpu::Error>> + 'static
-    {
-        let owned = self.clone();
-        let device = device.clone();
-        async move {
-            let _ = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(
-                &wasm_bindgen::JsValue::UNDEFINED,
-            ))
-            .await;
-            Ok(owned.compile_sync(&device))
-        }
-    }
 }
 
 /// Owned, self-contained compute pipeline descriptor.
@@ -167,24 +146,5 @@ impl OwnedComputePipelineDesc {
             cache: cache.as_ref(),
         };
         crate::traffic::create_compute_pipeline(device, &desc)
-    }
-
-    /// Starts asynchronous browser compute pipeline compilation by yielding to
-    /// the browser task queue before compiling on `device`.
-    #[cfg(target_arch = "wasm32")]
-    pub fn start_async(
-        &self,
-        device: &wgpu::Device,
-    ) -> impl std::future::Future<Output = Result<wgpu::ComputePipeline, wgpu::Error>> + 'static
-    {
-        let owned = self.clone();
-        let device = device.clone();
-        async move {
-            let _ = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(
-                &wasm_bindgen::JsValue::UNDEFINED,
-            ))
-            .await;
-            Ok(owned.compile_sync(&device))
-        }
     }
 }

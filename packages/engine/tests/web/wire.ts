@@ -15,7 +15,7 @@
 // contract's shapes; the clock held behind the play gate and released by a
 // real tap; the render pipelines made the way the build asked, the mode and why
 // on the probe's boot (auto's pick the one the adapter's vendor calls for; none through
-// createRenderPipelineAsync with sync, the frame's through it with async,
+// the deferred queue with sync, the frame's through it with async,
 // only the warm-up behind the gate's with prewarm);
 // real keyboard input reaching the engine; dev-only pause, advance,
 // bounds, patch (and their `unsupported` in a publish build); `refused`
@@ -174,16 +174,14 @@ async function run(kind: Kind, isolate: boolean, pipelines: Pipelines, browser: 
     const tHeld = await c("tick");
     const [n1, n2, n3, n4] = [t1, t2, tSettled, tHeld].map((t) => t.result as number);
     check(n2! >= n1! && n3! >= n2! && n3! - n1! <= SETTLE_TICKS && n4 === n3, `${label}: the clock holds behind the play gate (only settling ticks, within SETTLE_MS)`, { first: n1, after400ms: n2, afterSettle: n3, after400msMore: n4 });
-    // Fork s60: with `pipelines async` the first frame's pipelines went through createRenderPipelineAsync
-    // (wgpu's create_*_pipeline_async, og-render gpu/deferred.rs), not silently slower. With sync none did
-    // and the pipeline cache asked for none asynchronously.
+    // The counters distinguish deferred requests from immediate creation.
     const pl = await page.evalChild<{ async: number; sync: number; waited: number; asks: number; bypassed?: string; mode?: string; reason?: string } | null>("localhost", "__runtime_probe__.boot?.pipelines ?? null");
     check(!!pl, `${label}: the probe's boot counts the render pipelines`, pl);
     // Auto (the default) keeps Apple GPUs synchronous and compiles asynchronously on every other GPU.
     const vendor = await page.evalChild<string>("localhost", "navigator.gpu.requestAdapter().then((a) => a?.info?.vendor ?? '')");
     const ran = pipelines === "auto" ? (vendor.toLowerCase() === "apple" ? "sync" : "async") : pipelines;
     check(!!pl && pl.mode === ran && (pipelines === "auto" ? /^auto: /.test(pl.reason ?? "") : pl.reason === `publish { pipelines ${pipelines} }`), `${label}: the probe's boot says the pipelines run ${ran} and why`, { vendor, pl });
-    if (ran === "async") check(!!pl && pl.asks > 0 && pl.async > 0 && !pl.bypassed, `${label}: the frame pipelines compile through createRenderPipelineAsync`, pl);
+    if (ran === "async") check(!!pl && pl.asks > 0 && pl.async > 0 && !pl.bypassed, `${label}: the frame pipelines use the deferred queue`, pl);
     else if (ran === "prewarm") {
       // The first frame made its pipelines at once; the warm-up behind the gate then asks for the rest
       // asynchronously, and the counts are reported again when it ends.
@@ -193,7 +191,7 @@ async function run(kind: Kind, isolate: boolean, pipelines: Pipelines, browser: 
         await new Promise((r) => setTimeout(r, 100));
         warmed = await page.evalChild<typeof pl>("localhost", "__runtime_probe__.boot?.pipelines ?? null");
       }
-      check(!!warmed && warmed.async > 0 && warmed.waited === 0 && !warmed.bypassed, `${label}: the warm-up behind the gate compiles through createRenderPipelineAsync`, warmed);
+      check(!!warmed && warmed.async > 0 && warmed.waited === 0 && !warmed.bypassed, `${label}: the warm-up behind the gate uses the deferred queue`, warmed);
       const t2b = await c("tick");
       check(t2b.result === tHeld.result, `${label}: the clock still holds while it warms`, { before: tHeld.result, after: t2b.result });
     } else check(!!pl && pl.sync > 0 && pl.async === 0 && pl.waited === 0 && pl.asks === 0, `${label}: the pipelines are made synchronously`, pl);

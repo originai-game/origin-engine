@@ -55,6 +55,8 @@ export class Run {
   canvas: OffscreenCanvas | undefined;
   rendering = false;
   playing = false;
+  /** A manual clock has taken over; the play gate no longer has idle time. */
+  driven = false;
   ready = false;
   crashed = false;
   firstFrame = false;

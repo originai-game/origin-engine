@@ -362,8 +362,8 @@ pub fn og_web_warm_tick(engine: u32) {
 }
 
 /// How the renderer's pipeline cache makes its pipelines (og-render
-/// `set_pipeline_mode`): `"async"` with wgpu's `create_*_pipeline_async`
-/// (the browser's createRenderPipelineAsync), `"prewarm"` only for those
+/// `set_pipeline_mode`): `"async"` in batches paced by the browser queue,
+/// `"prewarm"` only for those
 /// warmed behind the play gate (`og_web_warm_behind_gate`), else (`"sync"`)
 /// each at once. The engine's wasm only.
 #[cfg(target_arch = "wasm32")]

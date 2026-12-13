@@ -61,7 +61,7 @@ export class Gate {
     // the height fields' chunk shapes, their code compiled): one task, before the pipelines.
     const tick = () => {
       if (run.crashed || !run.engine) return;
-      if (run.playing) return step();
+      if (run.playing || run.driven) return step();
       const t0 = performance.now();
       try {
         run.glue?.og_web_warm_tick?.(run.engine.id);
@@ -75,7 +75,7 @@ export class Gate {
     const step = () => {
       if (run.crashed || !run.engine) return;
       // Play stopped the warm-up: its counts so far, over the first frame's.
-      if (run.playing) return this.#reportPipelines();
+      if (run.playing || run.driven) return this.#reportPipelines();
  // with the pipelines asynchronous a warm call returns at once; at most WARM_COMPILING
       // (s75) compile at a time, so the ones a frame needs are not queued behind every pass's.
       if (compiling(run.glue) >= WARM_COMPILING || warmBusy()) {

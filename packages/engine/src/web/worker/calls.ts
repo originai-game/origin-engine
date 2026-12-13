@@ -9,6 +9,7 @@ import type { EnginePerfReport, ProbeMemory } from "../../../types/index.d.ts";
 import type { HostDevRefresh, WebLanesReport, WebPipelineCompile } from "../../../types/internal.d.ts";
 import { deviceReport } from "../boot.ts";
 import { adapterName } from "../webgpu.ts";
+import { compiling } from "./device.ts";
 import { pumpRoom } from "./platform.ts";
 import { pumpShared } from "./shared.ts";
 import type { Run } from "./run.ts";
@@ -67,6 +68,13 @@ export function callsOf(run: Run): Calls {
     /** Test hook: the next item at lanes site `site` panics (og_web_lanes_fault); false when the module has no such hook or site. */
     fault: (e, [site]) => run.glue?.og_web_lanes_fault?.(e.id, String(site)) ?? false,
     frame: async (e, [ms]) => {
+      run.driven = true;
+      // Ready precedes the first complete frame. Let its batches settle before
+      // a scripted draw would force every pending job into one synchronous task.
+      while (!run.firstFrame && !run.crashed && run.engine === e && compiling(run.glue) > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 16));
+      }
+      if (run.crashed || run.engine !== e) throw new Error("the engine stopped before the scripted frame");
       // A harness's frame is scripted: it waits for every pipeline it meets (og-render gpu/deferred.rs), as the
       // native one does. Its time is the harness's and the machine's, not the display's: automatic quality must
       // not read it (a loaded machine stepped the same script down a render-scale rung at a different tick each run).

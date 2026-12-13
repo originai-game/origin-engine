@@ -208,10 +208,8 @@ impl<P> PipelineTicket<P> {
     ///
     /// - **Native**: promotes the existing queued job to the front of the
     ///   frame queue and blocks on its condvar (zero duplicate compile).
-    /// - **Web**: returns immediately if the async Promise already settled;
-    ///   otherwise compiles synchronously once using the already-parsed
-    ///   `ShaderModule` and resolves the slot so any late Promise result is
-    ///   discarded cleanly.
+    /// - **Web**: takes an unstarted job immediately. The deferred batch
+    ///   skips the resolved slot instead of compiling it again.
     pub fn wait(&self) -> &P {
         if let Some(v) = self.slot.try_get() {
             return v;

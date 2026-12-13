@@ -1,5 +1,4 @@
-//! Web direct-async pipeline compilation (zero `StandIns`, zero `probe`/`take`
-//! double execution, zero WGSL re-parsing on sync fallback).
+//! Pace upstream wgpu's synchronous pipeline constructors on the browser queue.
 
 use super::desc::{OwnedComputePipelineDesc, OwnedRenderPipelineDesc};
 use super::ticket::{CompileState, PipelineTicket, TicketSlot};
@@ -108,69 +107,77 @@ pub(crate) fn submit_render(
     device: &wgpu::Device,
     desc: OwnedRenderPipelineDesc,
 ) -> PipelineTicket<wgpu::RenderPipeline> {
-    if !asks_async() {
-        stat(|s| s.sync += 1);
-        return PipelineTicket::ready(desc.compile_sync(device));
-    }
-    stat(|s| {
-        s.asks += 1;
-        s.requested += 1;
-    });
-    let idx = COMPILES.with(|c| {
-        let mut v = c.borrow_mut();
-        v.push(PipelineCompile {
-            label: desc.label.to_string(),
-            asked: now(),
-            made: None,
-            how: None,
-        });
-        v.len() - 1
-    });
-    let slot = TicketSlot::new(CompileState::Compiling);
-    let slot_async = std::sync::Arc::clone(&slot);
-    let fut = desc.start_async(device);
-    wasm_bindgen_futures::spawn_local(async move {
-        let res = fut.await;
-        stat(|s| s.settled += 1);
-        let how = if res.is_ok() { "async" } else { "refused" };
-        COMPILES.with(|c| {
-            if let Some(entry) = c.borrow_mut().get_mut(idx)
-                && entry.how.is_none()
-            {
-                entry.made = Some(now());
-                entry.how = Some(how);
-            }
-        });
-        if let Ok(pipeline) = res {
-            slot_async.resolve(Ok(pipeline));
-        }
-    });
-    let dev_fb = device.clone();
-    PipelineTicket {
-        slot,
-        web_fallback: Some(Rc::new(move || {
-            stat(|s| s.waited += 1);
-            COMPILES.with(|c| {
-                if let Some(entry) = c.borrow_mut().get_mut(idx)
-                    && entry.how.is_none()
-                {
-                    entry.made = Some(now());
-                    entry.how = Some("waited");
-                }
-            });
-            // Uses the already-parsed `desc.vertex_module` / `desc.fragment.module` — zero WGSL re-parse!
-            desc.compile_sync(&dev_fb)
-        })),
-    }
+    submit(device, desc.label.to_string(), move |d| {
+        desc.compile_sync(d)
+    })
 }
 
 pub(crate) fn submit_compute(
     device: &wgpu::Device,
     desc: OwnedComputePipelineDesc,
 ) -> PipelineTicket<wgpu::ComputePipeline> {
+    submit(device, desc.label.to_string(), move |d| {
+        desc.compile_sync(d)
+    })
+}
+
+type Job = Box<dyn FnOnce() -> Option<usize>>;
+
+thread_local! {
+    static JOBS: RefCell<std::collections::VecDeque<(wgpu::Device, Job)>> = const { RefCell::new(std::collections::VecDeque::new()) };
+    static DRAINING: Cell<bool> = const { Cell::new(false) };
+}
+
+fn finish(idx: usize, how: &'static str) {
+    COMPILES.with(|c| {
+        let mut c = c.borrow_mut();
+        // A frame may have taken the job and dropped its ticket before drain.
+        if c[idx].how.is_some() {
+            return;
+        }
+        stat(|s| s.settled += 1);
+        c[idx].made = Some(now());
+        c[idx].how = Some(how);
+    });
+}
+
+// Returning to a microtask does not flush Chrome's wire. Fence small batches
+// so a cold scene cannot enqueue every compile in a single GPU-process task.
+async fn drain() {
+    while let Some((device, job)) = JOBS.with(|q| q.borrow_mut().pop_front()) {
+        let Some(first) = job() else { continue };
+        let mut batch = vec![first];
+        while batch.len() < 3 {
+            let next = JOBS.with(|q| {
+                let mut q = q.borrow_mut();
+                if q.front()?.0 != device {
+                    return None;
+                }
+                q.pop_front()
+            });
+            let Some((_, job)) = next else { break };
+            if let Some(idx) = job() {
+                batch.push(idx);
+            }
+        }
+        let queue = device.as_webgpu().expect("browser WebGPU device").queue();
+        queue.submit(&[]);
+        let done = wasm_bindgen_futures::JsFuture::from(queue.on_submitted_work_done()).await;
+        for idx in batch {
+            finish(idx, if done.is_ok() { "async" } else { "refused" });
+        }
+    }
+    DRAINING.set(false);
+}
+
+fn submit<P: 'static>(
+    device: &wgpu::Device,
+    label: String,
+    make: impl Fn(&wgpu::Device) -> P + 'static,
+) -> PipelineTicket<P> {
     if !asks_async() {
         stat(|s| s.sync += 1);
-        return PipelineTicket::ready(desc.compile_sync(device));
+        return PipelineTicket::ready(make(device));
     }
     stat(|s| {
         s.asks += 1;
@@ -179,7 +186,7 @@ pub(crate) fn submit_compute(
     let idx = COMPILES.with(|c| {
         let mut v = c.borrow_mut();
         v.push(PipelineCompile {
-            label: desc.label.to_string(),
+            label,
             asked: now(),
             made: None,
             how: None,
@@ -187,38 +194,31 @@ pub(crate) fn submit_compute(
         v.len() - 1
     });
     let slot = TicketSlot::new(CompileState::Compiling);
-    let slot_async = std::sync::Arc::clone(&slot);
-    let fut = desc.start_async(device);
-    wasm_bindgen_futures::spawn_local(async move {
-        let res = fut.await;
-        stat(|s| s.settled += 1);
-        let how = if res.is_ok() { "async" } else { "refused" };
-        COMPILES.with(|c| {
-            if let Some(entry) = c.borrow_mut().get_mut(idx)
-                && entry.how.is_none()
-            {
-                entry.made = Some(now());
-                entry.how = Some(how);
-            }
-        });
-        if let Ok(pipeline) = res {
-            slot_async.resolve(Ok(pipeline));
+    let pending = std::sync::Arc::downgrade(&slot);
+    let dev = device.clone();
+    let compile = Rc::new(move || make(&dev));
+    let queued = compile.clone();
+    let job = move || {
+        let Some(slot) = pending.upgrade() else {
+            finish(idx, "refused");
+            return None;
+        };
+        if slot.try_get().is_some() {
+            return None;
         }
-    });
-    let dev_fb = device.clone();
+        slot.resolve(Ok(queued()));
+        Some(idx)
+    };
+    JOBS.with(|q| q.borrow_mut().push_back((device.clone(), Box::new(job))));
+    if !DRAINING.replace(true) {
+        wasm_bindgen_futures::spawn_local(drain());
+    }
     PipelineTicket {
         slot,
         web_fallback: Some(Rc::new(move || {
             stat(|s| s.waited += 1);
-            COMPILES.with(|c| {
-                if let Some(entry) = c.borrow_mut().get_mut(idx)
-                    && entry.how.is_none()
-                {
-                    entry.made = Some(now());
-                    entry.how = Some("waited");
-                }
-            });
-            desc.compile_sync(&dev_fb)
+            finish(idx, "waited");
+            compile()
         })),
     }
 }

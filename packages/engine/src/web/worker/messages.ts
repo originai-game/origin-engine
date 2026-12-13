@@ -43,8 +43,8 @@ export interface Start {
   /** The page draws the loading screen (project.ts `loading page`, fork s61): the canvas covered until og.loading.done. */
   stages?: boolean;
   /**
- * project.ts `publish { pipelines }`, absent for `auto` (worker/device.ts `choose`): `sync`; `async`, the frame pipelines with createRenderPipelineAsync;
-   * `prewarm`, only the warm-up behind the gate's; absent: synchronously.
+   * project.ts `publish { pipelines }`, absent for `auto` (worker/device.ts `choose`):
+   * `sync` creates immediately, `async` queues batches, `prewarm` batches only behind the gate.
    */
   pipelines?: "sync" | "async" | "prewarm";
   /** The URL base whose `cooked/` bundle the engine opens (`.` next to the page). */

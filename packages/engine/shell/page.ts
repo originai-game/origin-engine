@@ -91,7 +91,7 @@ export interface ShellConfig {
    * the gate, with `gate tap`), the page drawing its loader from the window events.
    */
   readonly bootScreen?: "engine" | "game" | "page";
-  /** project.ts `publish { pipelines }` (src/web/pipelines.ts): "sync"; "async", the frame pipelines with createRenderPipelineAsync; "prewarm", only the warm-up behind the gate's; absent: auto, picked at the adapter. */
+  /** project.ts `publish { pipelines }`: immediate, batched, or batched only during warm-up. Absent: choose by adapter. */
   readonly pipelines?: "sync" | "async" | "prewarm";
   /** Whether the build includes a game server served at `./_server`. */
   readonly server?: boolean;

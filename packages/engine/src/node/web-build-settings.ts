@@ -32,15 +32,10 @@ export interface PublishSettings {
    */
   readonly telemetry: "on" | "off";
   /**
-   * How the web page makes the renderer's frame pipelines:
-   * `auto` (the default) picks at the adapter, `async` on a
-   * mobile GPU and `sync` elsewhere (src/web/worker/device.ts `choose`); `sync`
-   * with createRenderPipeline when a pass first needs one; `async` with
-   * createRenderPipelineAsync, the frame's draws of one still compiling
-   * skipped; `prewarm`, only the warm-up behind the gate's. On a Pixel 10
-   * sync left the page without a frame for about 23 s behind the gate; on
-   * Chrome/Metal with a cold shader cache async made the first frame of a
-   * small game 2.5-5x later.
+   * `auto` (default) selects `sync` on Apple GPUs and `async` elsewhere.
+   * `sync` creates pipelines on demand. `async` queues small batches paced by
+   * the GPU queue, skipping pending draws until their pipelines are available.
+   * `prewarm` batches only speculative work behind the play gate.
    */
   readonly pipelines: "auto" | "sync" | "async" | "prewarm";
   /**

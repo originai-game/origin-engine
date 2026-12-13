@@ -5,10 +5,8 @@
 // renderer is made inside the wasm, so its device is met here, where the Worker asks for it).
 // A GPUInternalError popped from an error scope reaches wgpu as one it can read (gpu-errors.ts).
 //
-// The renderer's pipeline cache (crates/og-render/src/gpu/deferred.rs) makes its frame pipelines
-// with wgpu's `create_*_pipeline_async` (the browser's createRenderPipelineAsync, which compiles
-// off Chrome's GPU-process main task); the Worker only picks the mode (`choose`) and reads the
-// counts (`pipelineStats`).
+// The renderer's pipeline cache (og-gpu/src/pipeline_pool/web.rs) paces deferred
+// batches with WebGPU queue fences. The Worker picks the mode and reads the counts.
 
 import * as gpuErrors from "../gpu-errors.ts";
 import { decodeWire } from "../../runtime/wire.ts";
@@ -92,11 +90,11 @@ export function usePipelines(glue: Glue, choice: PipelineChoice): void {
 
 /** The render and compute pipelines the renderer's cache made each way (og_web_pipeline_stats). */
 export interface PipelineStats {
-  /** Asked for with createRenderPipelineAsync or createComputePipelineAsync. */
+  /** Queued for deferred creation. */
   async: number;
   /** Made with the synchronous call in an entry made at once. */
   sync: number;
-  /** Asked for asynchronously, then made with the synchronous call at a use that waited (or refused by the browser). */
+  /** Queued, then taken immediately by a draw before their batch ran. */
   waited: number;
   /** Entries the cache made asking asynchronously. */
   asks: number;
@@ -155,9 +153,5 @@ export function warmPaced(warm: () => boolean): boolean {
   return more;
 }
 
-/**
- * the warmed pipelines compiling at once (s60/s70 warm). Chrome compiles
- * `createRenderPipelineAsync` off its GPU-process main thread, so two at a time left
- * it idle: the warm tail after the 1072-cell boot was 4-8 s at two.
- */
+/** Queue at most two batches of speculative work ahead of a draw. */
 export const WARM_COMPILING = 6;
