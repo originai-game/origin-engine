@@ -36,12 +36,13 @@ now_s() {
 }
 
 case "$1" in
-  # nextest schedules the tests within this reservation by adapter memory.
-  rust-gpu)
+  # nextest schedules by adapter memory. Showcases enforce GPU time
+  # ceilings, so another render job must not share their timestamps.
+  rust-gpu|showcase)
     [ -z "${GATE_LOGS:-}" ] || now_s > "$GATE_LOGS/$1.resource-start"
     og_gpu_acquire_all "gate $1 ($PWD)" || exit 1
     [ -z "${GATE_LOGS:-}" ] || now_s > "$GATE_LOGS/$1.command-start" ;;
-  bun-native|fixtures|showcase|looks|browser)
+  bun-native|fixtures|looks|browser)
     [ -z "${GATE_LOGS:-}" ] || now_s > "$GATE_LOGS/$1.resource-start"
     og_gpu_acquire "gate $1 ($PWD)" 2048 || exit 1
     [ -z "${GATE_LOGS:-}" ] || now_s > "$GATE_LOGS/$1.command-start" ;;

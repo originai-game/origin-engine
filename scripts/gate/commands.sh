@@ -545,11 +545,11 @@ step_looks() {
 }
 
 # The showcases (showcase/*/ with tests/): `og test` in each whose inputs
-# changed since it last passed, as step_fixtures does. Runs up to
-# OG_FIXTURE_JOBS (default 2) independent showcase projects concurrently.
+# changed since it last passed, as step_fixtures does. Unlike fixtures,
+# these measure pass budgets: default to one project and one run per GPU.
 step_showcase() {
   local dir name log rc ran="" unchanged="" unchecked="" bad="" t0 times=""
-  local jobs="${OG_FIXTURE_JOBS:-2}" running=0
+  local jobs="${OG_FIXTURE_JOBS:-1}" running=0
   local dirs=() names=() pids=()
   require_ready showcase native-ready || return 1
   for dir in showcase/*/; do
@@ -573,7 +573,7 @@ step_showcase() {
       t0="$(date +%s)"
       rc=0
       if [ "${OG_GATE_ASSETS_ENSURED:-}" = 1 ] || bun scripts/assets.ts ensure "$dir"; then
-        "$OG_TARGET_DIR/debug/og" test "$dir" --jobs "${OG_TEST_JOBS:-2}"; rc=$?
+        "$OG_TARGET_DIR/debug/og" test "$dir" --jobs "${OG_TEST_JOBS:-1}"; rc=$?
       else
         rc=1
       fi
