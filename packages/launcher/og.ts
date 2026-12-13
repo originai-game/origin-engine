@@ -20,8 +20,8 @@
 //
 // The cache is `$ORIGIN_ENGINE_CACHE` (default ~/.cache/origin-engine), each
 // version at engines/<version>/<target>/, the archive's root directory.
-// Explicit development pins use the current main pointer from ORIGIN_ENGINE_BUILDS
-// and its SHA-256, or the matching installed build. A release install
+// An explicit development pin x.y.z+<sha> installs the archive and SHA-256
+// that <sha>/build.json under ORIGIN_ENGINE_BUILDS names, or the matching installed build. A release install
 // downloads <downloads>/<v>/SHA256SUMS and SHA256SUMS.minisig,
 // verifies the signature with the engine's public key, downloads the
 // target's archive and checks its sha256 against the signed list, unpacks it
@@ -60,7 +60,7 @@ import { DOWNLOADS, ENGINE_PUBKEY, MinisignError, verifyMinisign } from "../engi
 import { ENGINE_PIN_RE, METADATA, ProjectMetadataError, readProjectMetadata, type ProjectErrorCode } from "../engine/src/node/project-metadata.ts";
 import projectInputs from "./project-inputs.json";
 
-export const LAUNCHER_VERSION = "3";
+export const LAUNCHER_VERSION = "4";
 export { ENGINE_PIN_RE };
 /** Only releases can be selected implicitly or published as latest. */
 export const VERSION_RE = /^\d+\.\d+\.\d+$/;
@@ -401,10 +401,10 @@ async function archiveSource(c: Config, v: string, name: string, report: Report)
   const revision = v.split("+")[1];
   if (revision) {
     const source = { ...c, downloads: c.builds || BUILDS };
-    const pointer = JSON.parse(new TextDecoder().decode(await fetchBytes(source, "main/latest.json", report)));
-    const target = pointer?.targets?.[c.target];
+    const build = JSON.parse(new TextDecoder().decode(await fetchBytes(source, `${revision}/build.json`, report)));
+    const target = build?.targets?.[c.target];
     const path = `${revision}/${c.target}.tar.gz`;
-    if (pointer?.version !== v || pointer.revision !== revision || !target) fail(`development build ${v} for ${c.target} is not the current main build or cached locally`, "not_found");
+    if (build?.version !== v || build.revision !== revision || !target) fail(`development build ${v} has no ${c.target} archive`, "not_found");
     const base = isUrl(source.downloads) ? source.downloads : BUILDS;
     if (target.url !== `${base}/${path}` || !/^[0-9a-f]{64}$/.test(target.sha256)) fail(`invalid archive metadata for ${v}`, "checksum");
     return { source, path, want: target.sha256 as string };

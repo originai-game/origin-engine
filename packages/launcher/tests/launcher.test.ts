@@ -64,9 +64,11 @@ process.exit(status);
       mkdirSync(join(dir, revision), { recursive: true });
       mkdirSync(join(dir, "main"), { recursive: true });
       writeFileSync(join(dir, key), readFileSync(archive));
-      writeFileSync(join(dir, "main/latest.json"), JSON.stringify({ version: v, revision, builtAt: new Date().toISOString(), targets: {
+      const build = JSON.stringify({ version: v, revision, builtAt: new Date().toISOString(), targets: {
         [target]: { url: `https://origin-engine-builds.s3.bhs.io.cloud.ovh.net/${key}`, sha256: opts.corrupt ? "0".repeat(64) : sum },
-      } }));
+      } });
+      writeFileSync(join(dir, revision, "build.json"), build);
+      writeFileSync(join(dir, "main/latest.json"), build);
       return;
     }
     writeFileSync(join(dir, v, "SHA256SUMS"), `${opts.corrupt ? "0".repeat(64) : sum}  ${name}.tar.gz\n`);
@@ -215,14 +217,14 @@ describe.if(unix)("install events", () => {
     expect((await run(ch, ch.dir, ["test", "--json"], project)).result).toMatchObject({ version: pin });
   });
 
-  test("a development pointer, archive and cached dist must all match the full pin and revision", async () => {
+  test("a development build.json, archive and cached dist must all match the full pin and revision", async () => {
     const ch = channel();
     const revision = "a".repeat(40);
     const pin = `4.0.0+${revision}`;
     const args = ["engine", "install", pin, "--json"];
     ch.publish(pin, { revision, corrupt: true });
     expect((await run(ch, ch.dir, args, ch.dir)).result).toMatchObject({ ok: false, code: "checksum" });
-    const pointer = join(ch.dir, "main/latest.json");
+    const pointer = join(ch.dir, revision, "build.json");
     const doc = JSON.parse(readFileSync(pointer, "utf8"));
     writeFileSync(pointer, JSON.stringify({ ...doc, revision: "b".repeat(40) }));
     expect((await run(ch, ch.dir, args, ch.dir)).result).toMatchObject({ ok: false, code: "not_found" });
@@ -242,6 +244,14 @@ describe.if(unix)("install events", () => {
       expect(installed(ch.c)).toEqual([]);
       expect((await run(ch, ch.dir, args, ch.dir)).result).toMatchObject({ ok: false, code: "unpack" });
     }
+  });
+
+  test("a development pin installs after main has moved to a later build", async () => {
+    const ch = channel();
+    const older = `4.0.0+${"c".repeat(40)}`;
+    ch.publish(older, { revision: "c".repeat(40) });
+    ch.publish(`4.0.1+${"d".repeat(40)}`, { revision: "d".repeat(40) });
+    expect((await run(ch, ch.dir, ["engine", "install", older, "--json"], ch.dir)).result).toMatchObject({ ok: true, version: older, cached: false });
   });
 
   test("a failed request is retried with a retry event, and a cut download resumes with a Range request", async () => {
