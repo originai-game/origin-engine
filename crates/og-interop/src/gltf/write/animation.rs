@@ -2,10 +2,10 @@
 
 use super::*;
 
-/// Skinned parts' clips as glTF animations ([`glb_skin_clips`]): a clip
+/// Skinned parts' clips as glTF animations: a clip
 /// name is one animation, with channels for every part that has it.
 pub(crate) fn skin_animations(
-    skin_clips: &[(&str, &[og_shape::mesh::SkinClip])],
+    parts: &[Part<'_>],
     skin_nodes: &BTreeMap<&str, (&og_shape::mesh::Skin, Vec<usize>)>,
     (part_node, morph_counts): (&BTreeMap<&str, usize>, &BTreeMap<&str, usize>),
     bin: &mut Vec<u8>,
@@ -14,8 +14,8 @@ pub(crate) fn skin_animations(
 ) -> Result<Vec<Json>, ExportError> {
     use og_shape::mesh::skin::{affine_inverse, mat_mul};
     let mut names: Vec<&str> = Vec::new();
-    for (_, clips) in skin_clips {
-        for c in *clips {
+    for part in parts {
+        for c in part.clips {
             if !names.contains(&c.name.as_str()) {
                 names.push(&c.name);
             }
@@ -29,10 +29,11 @@ pub(crate) fn skin_animations(
         };
         let mut samplers = Vec::new();
         let mut channels = Vec::new();
-        for (part, clips) in skin_clips {
-            let Some(clip) = clips.iter().find(|c| c.name == name) else {
+        for p in parts {
+            let Some(clip) = p.clips.iter().find(|c| c.name == name) else {
                 continue;
             };
+            let part = p.name.as_str();
             let targets = morph_counts.get(part).copied().unwrap_or(0);
             let driven = !clip.morphs.is_empty();
             let none = (&og_shape::mesh::Skin::default(), Vec::new());

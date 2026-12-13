@@ -114,12 +114,13 @@ pub fn decimate(files: &dyn Files, d: &DecimateDesc) -> Result<String, Failure> 
             ("measures", m.to_json()),
             (
                 "output",
-                super::export::write_solid_clips(
+                super::export::write_solid(
                     files,
                     &mesh.name,
                     s,
-                    Some(&material),
+                    &material,
                     &clips,
+                    false,
                     out.as_deref(),
                 )?,
             ),

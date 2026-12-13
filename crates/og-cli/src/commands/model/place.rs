@@ -60,20 +60,37 @@ pub fn plain_and_place(
     Ok((plain, p))
 }
 
+pub(super) fn move_clips(
+    clips: &mut [og_shape::mesh::SkinClip],
+    placement: &og_shape_tools::PlaceReport,
+) -> Result<(), Failure> {
+    for clip in clips {
+        *clip = clip
+            .moved(&placement.matrix)
+            .ok_or_else(|| Failure::Failed("the placement is singular".into()))?;
+    }
+    Ok(())
+}
+
 /// The place report: `import`, `place` (what was done, and the axis
 /// measures before and after) and `output`.
 pub fn place(files: &dyn Files, d: &PlaceDesc) -> Result<String, Failure> {
     let format = extension(&d.input);
     let (plain, p) = plain_and_place(&format, &d.import, &d.place)?;
-    let mesh = load_mesh(files, &d.input, &plain)?;
+    let mut mesh = load_mesh(files, &d.input, &plain)?;
     let imported = report::imported(&mesh.format, &mesh.imported);
     let placed = mesh.placed()?;
-    let solids: Vec<Solid> = placed.iter().map(|(_, s)| s.clone()).collect();
+    let (names, solids): (Vec<_>, Vec<_>) = placed.into_iter().unzip();
     let (out, r) = place_parts(&solids, &p).map_err(failed)?;
-    let parts: Vec<(String, Solid)> = placed.into_iter().map(|(n, _)| n).zip(out).collect();
+    let parts: Vec<(String, Solid)> = names.into_iter().zip(out).collect();
     let output = match &d.out {
         None => "null".to_string(),
         Some(path) => {
+            if extension(path) == "glb" {
+                for part in &mut mesh.imported.parts {
+                    move_clips(&mut part.clips, &r)?;
+                }
+            }
             let bytes = encode_parts(&mesh, &parts, path)?;
             files.write(path, &bytes)?;
             written(path, bytes.len())

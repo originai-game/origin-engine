@@ -34,12 +34,13 @@ pub fn repair(files: &dyn Files, d: &RepairDesc) -> Result<String, Failure> {
     let (fixed, r) = og_shape_tools::repair_owned(joined, &d.repair).map_err(failed)?;
     let m = og_shape_tools::measure(&fixed, &Measure::default());
     let (material, defaults, dropped) = mesh.material();
-    let output = super::export::write_solid_clips(
+    let output = super::export::write_solid(
         files,
         &mesh.name,
         &fixed,
-        Some(&material),
+        &material,
         &clips,
+        false,
         d.out.as_deref(),
     )?;
     Ok(object(&[

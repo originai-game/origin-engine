@@ -48,7 +48,15 @@ pub fn unwrap(files: &dyn Files, d: &UnwrapDesc) -> Result<String, Failure> {
     );
     let (mut material, defaults, mut dropped) = mesh.material();
     dropped.extend(super::process::drop_maps(&mut material));
-    let output = write_solid(files, &mesh.name, &s, Some(&material), d.out.as_deref())?;
+    let output = if let Some(out) = d.out.as_deref() {
+        let clips = match &mesh.imported.parts[..] {
+            [one] => &one.clips,
+            _ => &mesh.clips()?,
+        };
+        write_solid(files, &mesh.name, &s, &material, clips, false, Some(out))?
+    } else {
+        "null".into()
+    };
     Ok(object(&[
         ("unwrap", report::unwrap(&uvs)),
         ("measures", m.to_json()),

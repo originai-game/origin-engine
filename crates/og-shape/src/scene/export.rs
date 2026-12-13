@@ -162,6 +162,8 @@ pub struct Part<'a> {
     pub name: String,
     /// Its geometry in millimetres, Z up.
     pub solid: &'a Solid,
+    /// Skin and morph animation in the same space as the geometry.
+    pub clips: &'a [crate::mesh::SkinClip],
     /// What it is made of.
     pub material: Material,
     /// Write `TANGENT` (on a solid with UVs), as `og_interop::PlainGlb`
@@ -175,6 +177,7 @@ impl<'a> Part<'a> {
         Part {
             name: name.to_string(),
             solid,
+            clips: &[],
             material: Material::default(),
             tangents: false,
         }

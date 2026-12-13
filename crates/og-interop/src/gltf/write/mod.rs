@@ -211,18 +211,6 @@ pub(crate) type SkinOut = (Vec<u8>, Vec<usize>, Option<usize>);
 ///
 /// The bytes depend only on the scene.
 pub fn glb(scene: &Scene) -> Result<Vec<u8>, ExportError> {
-    glb_skin_clips(scene, &[])
-}
-
-/// [`glb`], with the clips of its skinned parts as animations of their
-/// bones' nodes: `skin_clips` gives each such part's, by its name. Every
-/// bone gets its translation and rotation at each of the clip's times,
-/// and its scale where the clip scales it. Clips of one name on several
-/// parts are one animation.
-pub fn glb_skin_clips(
-    scene: &Scene,
-    skin_clips: &[(&str, &[og_shape::mesh::SkinClip])],
-) -> Result<Vec<u8>, ExportError> {
     check(scene)?;
     let mut bin: Vec<u8> = Vec::new();
     let mut views: Vec<Json> = Vec::new();
@@ -537,7 +525,7 @@ pub fn glb_skin_clips(
         skins_json.push(Json::Obj(fields));
     }
     let animations = skin_animations(
-        skin_clips,
+        &scene.parts,
         &skin_nodes,
         (&part_node, &morph_counts),
         &mut bin,

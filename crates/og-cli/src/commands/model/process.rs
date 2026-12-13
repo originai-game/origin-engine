@@ -320,12 +320,7 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
     let (mut low, placed) = if placing {
         let (mut out, r) =
             og_shape_tools::place(std::slice::from_ref(&low), &place).map_err(failed)?;
-        // The clips go where the mesh went.
-        clips = clips
-            .iter()
-            .map(|c| c.moved(&r.matrix))
-            .collect::<Option<_>>()
-            .ok_or_else(|| Failure::Failed("the placement is singular".into()))?;
+        super::place::move_clips(&mut clips, &r)?;
         (out.pop().unwrap_or_default(), Some(r.to_json()))
     } else {
         (low, None)
@@ -368,25 +363,15 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
         Some(dir) => Some(dir.join(format!("sources/{}.glb", prop_name(dir, &mesh.name)))),
         None => d.out.clone(),
     };
-    let output = if baked.is_some() {
-        super::export::write_solid_tangents(
-            files,
-            &mesh.name,
-            &low,
-            &material,
-            &clips,
-            out.as_deref(),
-        )?
-    } else {
-        super::export::write_solid_clips(
-            files,
-            &mesh.name,
-            &low,
-            Some(&material),
-            &clips,
-            out.as_deref(),
-        )?
-    };
+    let output = super::export::write_solid(
+        files,
+        &mesh.name,
+        &low,
+        &material,
+        &clips,
+        baked.is_some(),
+        out.as_deref(),
+    )?;
     let mut fields = vec![
         ("import", imported),
         ("repair", report::repair(&r)),

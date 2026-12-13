@@ -1,5 +1,57 @@
 use super::*;
 
+#[test]
+fn model_commands_keep_walk_motion_in_mesh_space() {
+    let root = TempDir::new("og-model-motion");
+    let input = repo().join("tests/fixtures/anim-markers/assets/models/walker.glb");
+    for (command, options, expected) in [
+        (["export", "model"], &[][..], [0., 0., 1.2]),
+        (["process", "unwrap"], &[][..], [0., 0., 1.2]),
+        (
+            ["process", "place"],
+            &["--turn", "90", "--scale", "2"][..],
+            [2.4, 0., 0.],
+        ),
+    ] {
+        let path = root.join(format!("{}.glb", command[1]));
+        let out = og()
+            .args(command)
+            .arg(&input)
+            .args(options)
+            .arg("--out")
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", text(&out));
+        let file = gltf::Gltf::open(path).unwrap();
+        let walk = file
+            .animations()
+            .find(|a| a.name() == Some("walk"))
+            .expect("walk clip");
+        let hips = walk
+            .channels()
+            .find(|c| {
+                c.target().node().name() == Some("hips")
+                    && c.target().property() == gltf::animation::Property::Translation
+            })
+            .unwrap();
+        let reader = hips.reader(|_| file.blob.as_deref());
+        let gltf::animation::util::ReadOutputs::Translations(mut keys) =
+            reader.read_outputs().unwrap()
+        else {
+            panic!("expected translations")
+        };
+        let start = keys.next().unwrap();
+        let end = keys.last().unwrap();
+        for i in 0..3 {
+            assert!(
+                (end[i] - start[i] - expected[i]).abs() < 1e-5,
+                "{command:?}: {start:?} to {end:?}"
+            );
+        }
+    }
+}
+
 /// A graph asset resolves clip names at cook, keeps bindings in its
 /// typed blob, and revalidates them when the source changes.
 #[test]
