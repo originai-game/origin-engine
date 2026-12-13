@@ -5,12 +5,12 @@
 // OIT (MIT/Apache-2.0) and WebGPU Samples' A-buffer (BSD-3-Clause), with
 // the engine's bounded allocation; notices in third_party/oit/.
 //
-// One arena of words: a header (the pass's width, height and nodes per
-// pixel, then the count of pixels that overflowed), one fragment count per
+// One arena of words: a header (width, height, packed sample limit and
+// pixel capacity, then the overflow count), one fragment count per
 // pixel, then each pixel's own nodes, five words each (20 bytes): window
 // depth, packed RGBA16F premultiplied colour and alpha (2 words), and the
-// fragment's key. With MSAA a compact key and mask share a word,
-// leaving room for split coverage in the same allocation. If either the
+// fragment's key. With MSAA a compact key and mask share a word for
+// four words per fragment, up to two fragments per layer. If either the
 // storage or a sample's sort budget overflows, count the pixel once and
 // resolve it whole from the weighted targets, never a subset of nodes.
 @group(0) @binding(14) var<storage, read_write> oit_arena: array<atomic<u32>>;
@@ -20,15 +20,14 @@ const OIT_NODE_WORDS: u32 = 5u;
 override OIT_MSAA: bool = false;
 
 // A shared triangle edge can contribute two disjoint masks for just
-// one layer. Count the fragments (low seven bits, at most 40 nodes) and
+// one layer. Count the fragments (low seven bits, at most 64 nodes) and
 // each sample's layers (four six-bit fields, budget <= 32) together.
 // The high bit tags this packed count. On overflow revert to a plain
 // fragment count so dense pixels cannot wrap the individual fields.
-fn oit_msaa_slot(counter: u32, budget: u32, mask: u32) -> u32 {
+fn oit_msaa_slot(counter: u32, budget: u32, capacity: u32, mask: u32) -> u32 {
   let lanes = vec4<u32>(7u, 13u, 19u, 25u);
   let inc = (vec4<u32>(mask) >> vec4<u32>(0u, 1u, 2u, 3u)) & vec4<u32>(1u);
   let add = inc << lanes;
-  let capacity = budget * OIT_NODE_WORDS / 4u;
   var old = atomicLoad(&oit_arena[counter]);
   loop {
     if (old != 0u && old < 0x80000000u) {
@@ -72,15 +71,17 @@ fn oit_store_premultiplied(position: vec4<f32>, light: vec4<f32>, mask: u32, key
   if (!(alpha > 0.0 || any(light.rgb > vec3<f32>(0.0))) || mask == 0u) { return; }
   let width = atomicLoad(&oit_arena[0]);
   let height = atomicLoad(&oit_arena[1]);
-  let budget = atomicLoad(&oit_arena[2]);
+  let limits = atomicLoad(&oit_arena[2]);
+  let budget = limits & 0xffffu;
+  let capacity = limits >> 16u;
   let px = vec2<u32>(position.xy);
   if (px.x >= width || px.y >= height) { return; }
   let p = px.y * width + px.x;
-  let base = OIT_HEADER_WORDS + width * height + p * budget * OIT_NODE_WORDS;
+  let base = OIT_HEADER_WORDS + width * height + p * capacity * select(OIT_NODE_WORDS, 4u, OIT_MSAA);
   var node: u32;
   if (OIT_MSAA) {
-    let slot = oit_msaa_slot(OIT_HEADER_WORDS + p, budget, mask);
-    if (slot >= budget * OIT_NODE_WORDS / 4u) { return; }
+    let slot = oit_msaa_slot(OIT_HEADER_WORDS + p, budget, capacity, mask);
+    if (slot >= capacity) { return; }
     node = base + slot * 4u;
     // Keep the most significant draw and primitive bits in sort order.
     let compact = ((key.x >> 8u) << 4u) | ((key.y >> 24u) & 15u);

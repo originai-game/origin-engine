@@ -185,7 +185,7 @@ impl Renderer {
             .then(|| {
                 oit.then(|| {
                     self.oit
-                        .frame_mode(&self.device, &self.queue, self.width, self.height)
+                        .frame_mode(&self.device, &self.queue, self.width, self.height, samples)
                 })
             })
             .flatten();

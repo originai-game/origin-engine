@@ -34,7 +34,8 @@ fn oit_before(a: OitNode, b: OitNode) -> bool {
 fn oit_exact(p: vec2<i32>, sample: u32) -> vec4<f32> {
   let width = oit_nodes[0];
   let height = oit_nodes[1];
-  let budget = oit_nodes[2];
+  let budget = oit_nodes[2] & 0xffffu;
+  let capacity = oit_nodes[2] >> 16u;
   let pixel = u32(p.y) * width + u32(p.x);
   var count = oit_nodes[OIT_HEADER_WORDS + pixel];
   // Only a tagged MSAA count can exceed the sort budget: it guarantees
@@ -48,11 +49,12 @@ fn oit_exact(p: vec2<i32>, sample: u32) -> vec4<f32> {
   // behind the opaque scene: tested here against each sample's depth
   // (the pass's depth test is Greater), and kept only where it covered it.
   let opaque = oit_depth_at(p, sample);
-  let base = OIT_HEADER_WORDS + width * height + pixel * budget * OIT_NODE_WORDS;
+  let stride = select(OIT_NODE_WORDS, 4u, OIT_MSAA);
+  let base = OIT_HEADER_WORDS + width * height + pixel * capacity * stride;
   var sorted: array<OitNode, OIT_SORT_LIMIT>;
   var used = 0u;
   for (var i = 0u; i < count; i++) {
-    let at = base + i * select(OIT_NODE_WORDS, 4u, OIT_MSAA);
+    let at = base + i * stride;
     let depth = bitcast<f32>(oit_nodes[at]);
     if (!(depth > opaque)) { continue; }
     let first = oit_nodes[at + 3u];

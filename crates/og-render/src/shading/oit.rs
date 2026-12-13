@@ -31,8 +31,8 @@
 //! - [`Transparency::LinkedList`], the high tier: every fragment is also
 //!   kept in its pixel's own nodes in one storage arena (group 0 binding
 //!   14, [`Arena`]), up to [`RenderDesc::transparency_layers`] a sample;
-//!   MSAA packs the keys to leave space for split triangle coverage in
-//!   the same pixel budget (five fragments for four layers). Where the
+//!   MSAA packs the keys and budgets up to two fragments per layer so
+//!   every layer can split across a shared triangle edge. Where the
 //!   sample or storage budget is exceeded the entire pixel falls back;
 //!   the unused front target accumulates cover and emission depths to
 //!   distinguish light in front of smoke from light behind it. Otherwise
@@ -304,17 +304,20 @@ pub(crate) fn arena_budget(limits: &wgpu::Limits) -> u64 {
 }
 
 /// `oit_arena.wgsl`'s layout: four header words, a fragment count per
-/// pixel, then each pixel's nodes of five words (20 bytes).
+/// pixel, then each pixel's nodes of five words (four with MSAA).
 const HEADER_BYTES: u64 = 16;
 const COUNT_BYTES: u64 = 4;
 const NODE_BYTES: u64 = 20;
+const MSAA_NODE_BYTES: u64 = 16;
 
 /// An arena's shape: the pass's size and the nodes each pixel keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ArenaSize {
     pub width: u32,
     pub height: u32,
+    /// Sort limit per sample, independent of split coverage.
     pub nodes_per_pixel: u32,
+    capacity: u32,
     pub bytes: u64,
 }
 
@@ -324,7 +327,13 @@ impl ArenaSize {
     /// for every pixel of `width` x `height`; `None` where not one does
     /// (the frame draws weighted). Every pixel gets the same number of its
     /// own, so no order of fragments lets one pixel take another's.
-    pub fn new(width: u32, height: u32, requested: u32, max_bytes: u64) -> Option<Self> {
+    pub fn new(
+        width: u32,
+        height: u32,
+        requested: u32,
+        max_bytes: u64,
+        msaa: bool,
+    ) -> Option<Self> {
         let pixels = u64::from(width) * u64::from(height);
         if pixels == 0 {
             return None;
@@ -332,18 +341,28 @@ impl ArenaSize {
         // Word indices are u32 in the shaders.
         let max_bytes = max_bytes.min(u64::from(u32::MAX) * 4);
         let per_pixel = max_bytes.checked_sub(HEADER_BYTES)? / pixels;
-        let fit = per_pixel.checked_sub(COUNT_BYTES)? / NODE_BYTES;
+        let node_bytes = if msaa { MSAA_NODE_BYTES } else { NODE_BYTES };
+        let fit = per_pixel.checked_sub(COUNT_BYTES)? / node_bytes;
         let requested = match requested {
             0 => DEFAULT_TRANSPARENCY_LAYERS,
             n => n,
         }
         .min(MAX_TRANSPARENCY_LAYERS);
         let nodes_per_pixel = u64::from(requested).min(fit) as u32;
+        // Buy split coverage only after the requested sample depth fits.
+        // At most 64 fragments, within oit_msaa_slot's seven-bit count.
+        let target = if msaa {
+            2 * nodes_per_pixel
+        } else {
+            nodes_per_pixel
+        };
+        let capacity = u64::from(target).min(fit) as u32;
         (nodes_per_pixel > 0).then(|| ArenaSize {
             width,
             height,
             nodes_per_pixel,
-            bytes: HEADER_BYTES + pixels * (COUNT_BYTES + NODE_BYTES * u64::from(nodes_per_pixel)),
+            capacity,
+            bytes: HEADER_BYTES + pixels * (COUNT_BYTES + node_bytes * u64::from(capacity)),
         })
     }
 
@@ -357,14 +376,16 @@ impl ArenaSize {
             width,
             height,
             nodes_per_pixel: 0,
+            capacity: 0,
             bytes,
         })
     }
 
-    /// The header words the shaders read: width, height, nodes per pixel,
-    /// and the overflowing pixels' count (cleared each frame).
+    /// Width, height, sample limit (low) and pixel capacity (high),
+    /// then the overflowing pixels' count (cleared each frame).
     pub fn header(self) -> [u32; 4] {
-        [self.width, self.height, self.nodes_per_pixel, 0]
+        let limits = self.nodes_per_pixel | (self.capacity << 16);
+        [self.width, self.height, limits, 0]
     }
 
     /// What each frame clears before its OIT pass (byte offset, size): the
@@ -561,7 +582,7 @@ impl Arena {
         Ok(TransparencyCounts {
             width: words[0],
             height: words[1],
-            layers: words[2],
+            layers: words[2] & 0xffff,
             overflow_pixels: words[3],
             // oit_msaa_slot tags packed counts; the low seven bits hold
             // the fragment count. Overflow and single-sample counts are plain.
@@ -724,12 +745,13 @@ impl OitState {
         queue: &wgpu::Queue,
         width: u32,
         height: u32,
+        samples: u32,
     ) -> Oit {
         if self.frame_list_layout.is_none() {
             return Oit::Weighted;
         }
         let list = (self.mode == Transparency::LinkedList)
-            .then(|| ArenaSize::new(width, height, self.layers, self.budget))
+            .then(|| ArenaSize::new(width, height, self.layers, self.budget, samples > 1))
             .flatten();
         let (size, mode) = match list {
             Some(size) => (Some(size), Oit::List),

@@ -192,9 +192,13 @@ impl Renderer {
         if sources.is_empty() || !self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND) {
             return false;
         }
-        let mode = self
-            .oit
-            .frame_mode(&self.device, &self.queue, self.width, self.height);
+        let mode = self.oit.frame_mode(
+            &self.device,
+            &self.queue,
+            self.width,
+            self.height,
+            self.samples,
+        );
         let modes: &[crate::oit::Oit] = if mode == crate::oit::Oit::Front {
             &[crate::oit::Oit::Front, crate::oit::Oit::Mark]
         } else {
