@@ -11,6 +11,8 @@ use crate::cook::source_schemas::media::shader as input;
 use crate::format::Area;
 use og_render_data::{MaterialShader, ParamKind, ShaderMode, ShaderParam};
 
+mod graph;
+
 fn params(input: Vec<input::Param>) -> Vec<ShaderParam> {
     use input::Param::*;
     input
@@ -43,15 +45,22 @@ fn params(input: Vec<input::Param>) -> Vec<ShaderParam> {
 
 /// The same typed shader construction for cook and og check's capability facts.
 pub fn material_shader(name: &str, input: input::Shader) -> Result<MaterialShader, String> {
+    let params = params(input.params);
+    let mode = match input.mode {
+        None | Some(input::Mode::Hooks) => ShaderMode::Hooks,
+        Some(input::Mode::Sprite) => ShaderMode::Sprite,
+        Some(input::Mode::Full { lit }) => ShaderMode::Full { lit },
+    };
+    let code = match input.code {
+        input::Code::Wgsl(code) => code,
+        input::Code::Graph(graph) if mode == ShaderMode::Hooks => graph::compile(graph, &params)?,
+        input::Code::Graph(_) => return Err("shader graphs require hooks mode".into()),
+    };
     let shader = MaterialShader {
         name: name.into(),
-        code: input.code,
-        params: params(input.params),
-        mode: match input.mode {
-            None | Some(input::Mode::Hooks) => ShaderMode::Hooks,
-            Some(input::Mode::Sprite) => ShaderMode::Sprite,
-            Some(input::Mode::Full { lit }) => ShaderMode::Full { lit },
-        },
+        code,
+        params,
+        mode,
     };
     shader.check()?;
     Ok(shader)

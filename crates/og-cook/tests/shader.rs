@@ -38,6 +38,50 @@ fn write(root: &std::path::Path, file: &str, text: &str) {
 }
 
 #[test]
+fn shader_graph_cooks_as_a_shared_material_and_effect_hook() {
+    let root = crate::temp::TempDir::new("typed-shader-graph");
+    crate::init_project(&root);
+    write(
+        &root,
+        "content/halo.ts",
+        r#"import {file} from '@origingame/engine/author';
+export default file.shader({
+  params:[{name:'hot',kind:'color',default:[4,1.6,0.4]}],
+  code:{
+    nodes:[
+      {kind:'polar',name:'ring',uv:'uv'},
+      {kind:'transform',name:'tiles',uv:'ring',scale:[26,4],offset:[0,0]},
+      {kind:'scroll',name:'flow',uv:'tiles',speed:[1,-2],time:'time'},
+      {kind:'noise',name:'grain',uv:'flow'},
+      {kind:'mask',name:'band',value:'ring.y',start:0.3,end:1,feather:0.2},
+      {kind:'erode',name:'cut',value:'grain',amount:'life',softness:0.12},
+      {kind:'multiply',name:'opacity',a:'band',b:'cut'},
+      {kind:'mix',name:'fire',a:[0.5,0.02,0],b:'hot',factor:'grain'},
+      {kind:'tint',name:'glow',color:'fire',intensity:1.5}
+    ],
+    color:'glow',alpha:'opacity'
+  }
+});"#,
+    );
+    write(
+        &root,
+        "content/aura.ts",
+        "import {file,ref} from '@origingame/engine/author';export default file.effect({shader:ref('base/halo')});",
+    );
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let shader = bundle
+        .shader("base/halo", &bundle.read("base/halo").unwrap())
+        .unwrap();
+    assert_eq!(shader.mode, og_render_data::ShaderMode::Hooks);
+    assert_eq!(shader.defaults()[0], [4.0, 1.6, 0.4, 0.0]);
+    for symbol in ["fn surface_color", "effect_life()", "h.time", "p.hot"] {
+        assert!(shader.code.contains(symbol), "{}", shader.code);
+    }
+}
+
+#[test]
 fn a_shader_cooks_for_every_back_end_and_loads() {
     use og_render_data::{ParamKind, ShaderMode};
     let root = crate::temp::TempDir::new("typed-shaders");
@@ -177,6 +221,26 @@ fn shaders_that_do_not_compile_are_refused_with_the_reason() {
         (
             "code:input.text('sources/nowhere.wgsl')",
             "sources/nowhere.wgsl",
+        ),
+        (
+            "code:{nodes:[{kind:'noise',name:'n',uv:'later'},{kind:'polar',name:'later',uv:'uv'}],color:[1,1,1],alpha:'n'}",
+            "forward shader graph reference 'later'",
+        ),
+        (
+            "code:{nodes:[{kind:'noise',name:'n',uv:'uv'}],color:'n',alpha:1}",
+            "expects Vec3, got Float",
+        ),
+        (
+            "code:{nodes:[],color:[1,1,1],alpha:'uv.z'}",
+            "invalid component 'uv.z'",
+        ),
+        (
+            "code:{nodes:[{kind:'polar',name:'uv',uv:'uv'}],color:[1,1,1],alpha:1}",
+            "duplicate shader graph name 'uv'",
+        ),
+        (
+            "mode:{kind:'sprite'},code:{nodes:[],color:[1,1,1],alpha:1}",
+            "shader graphs require hooks mode",
         ),
         ("code:'',params:[{kind:'matrix',name:'scale'}]", "params"),
     ] {
