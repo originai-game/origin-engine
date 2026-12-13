@@ -46,6 +46,9 @@ debug-assertions = false
 # which every test with a motion agent would wait for.
 [profile.dev.package.og-anim]
 opt-level = 3
+# The build script hashes the host, simulation and each cook area in pure Rust.
+[profile.dev.package.og-build-id]
+opt-level = 3
 
 # Native shipping. Development parallelism never changes these settings.
 # Without the symbol table: og and the addon print panics by message and

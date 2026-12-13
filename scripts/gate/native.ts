@@ -21,6 +21,12 @@ function excluded(): [string[], string[]] {
   return [crates, bins];
 }
 function build(): void {
+  // Package consumers need the two hosts, not nextest's workspace test binaries.
+  const steps = process.env.OG_GATE_STEPS?.split(" ");
+  if (steps?.includes("native-ready") && !steps.includes("rust-cpu") && !steps.includes("rust-gpu")) {
+    buildHosts();
+    return;
+  }
   const [exCrates, exBins] = excluded();
   const meta = metadata();
   const allowed = new Set(meta.packages.filter(p => meta.workspace_members.includes(p.id) && p.targets.some(t => t.kind.includes("test")) && !exCrates.includes(p.name)).map(p => p.name));
@@ -58,7 +64,7 @@ function build(): void {
   if (process.platform === "win32") libraries.push(resolve(buildMeta.platforms.host.libdir.path, "../../../..", "bin"));
   env[loader] = [...libraries, env[loader] ?? ""].join(delimiter);
   // Build once: later steps run these products, never cargo for them.
-  execFileSync("cargo", ["build", "--locked", "-q", "-p", "og-host-node", "-p", "og-cli"], { stdio: "inherit" });
+  buildHosts();
   const discovered: Record<string, { binary: Binary; tests: Test[] }> = {};
   for (const id of Object.keys(binaries).filter(b => !(b in reuse))) {
     const binary = binaries[id];
@@ -77,6 +83,9 @@ function build(): void {
   for (const id of Object.keys(reuse)) discovered[id] = { binary: binaries[id], tests: JSON.parse(readFileSync(join(GREEN, `${buildKey(id)}.tests.json`), "utf8")) };
   writeFileSync(join(LOGS, "discovered.json"), JSON.stringify(discovered, null, 2));
   writeFileSync(join(GREEN, "rust.build.list.binaries.json"), JSON.stringify(listing));
+}
+function buildHosts(): void {
+  execFileSync("cargo", ["build", "--locked", "-q", "-p", "og-host-node", "-p", "og-cli"], { stdio: "inherit" });
 }
 export function selection(id: string, tests: Test[], gpu: boolean): string {
   // Match Python re.escape, then escape the filterset's slash delimiter.
