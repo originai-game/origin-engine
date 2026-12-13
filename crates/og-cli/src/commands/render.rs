@@ -1,6 +1,6 @@
 //! `og render [project] --commands "..." | --commands-file <f> | --timeline <name> [--fps F] [--from S] [--to S]
 //! [--size WxH] [--out DIR | out.mp4 | out.webm] [--frames png|jpg] [--audio]
-//! [--contact-sheet COLS] [--jobs N] [--seed S] [--json] [--no-check]`
+//! [--contact-sheet COLS] [--jobs N] [--seed S] [--full-cook] [--json] [--no-check]`
 //!
 //! The video producer. The game runs headless on the
 //! native host at its own tick (`packages/engine/src/node/render.ts`); the
@@ -57,7 +57,7 @@ use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 
-const USAGE: &str = "usage: og render [project] --commands \"t:action[:args];...\" | --commands-file <f> | --timeline <name> [--fps F] [--from S] [--to S] [--size WxH] [--out DIR|out.mp4|out.webm] [--frames png|jpg] [--audio] [--contact-sheet COLS] [--keyframes [--keyframe-change F] [--keyframe-gap S]] [--jobs N] [--seed S] [--json] [--no-check]";
+const USAGE: &str = "usage: og render [project] --commands \"t:action[:args];...\" | --commands-file <f> | --timeline <name> [--fps F] [--from S] [--to S] [--size WxH] [--out DIR|out.mp4|out.webm] [--frames png|jpg] [--audio] [--contact-sheet COLS] [--keyframes [--keyframe-change F] [--keyframe-gap S]] [--jobs N] [--seed S] [--full-cook] [--json] [--no-check]";
 
 /// TAA warm-up frames before a range, unsent.
 const WARMUP: u32 = 8;
@@ -128,6 +128,9 @@ pub struct RenderReq {
     /// Deterministic RNG seed.
     #[serde(default)]
     pub seed: Option<i64>,
+    /// Cook full model LODs, impostors and compressed textures instead of fast preview assets.
+    #[serde(default)]
+    pub full_cook: bool,
     /// Skip type checking before bundling.
     #[serde(default)]
     pub no_check: bool,
@@ -327,8 +330,16 @@ impl Action for RenderAction {
             std::fs::create_dir_all(d).map_err(|e| fail(format!("{}: {e}", d.display())))?;
         }
         let mut events = Vec::new();
-        let bundle = crate::run::prepare_with_ctx(&p, &package, !req.no_check, ctx, &mut events)
-            .map_err(fail)?;
+        let bundle = crate::run::prepare_traced_ctx(
+            &p,
+            &package,
+            !req.no_check,
+            ctx,
+            &mut events,
+            None,
+            req.full_cook,
+        )
+        .map_err(fail)?;
         let work = std::env::temp_dir().join(format!("og-render-{}", std::process::id()));
         std::fs::create_dir_all(&work).map_err(|e| fail(e.to_string()))?;
         let commands_file = work.join("commands.txt");
