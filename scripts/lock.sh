@@ -40,7 +40,8 @@ og_temp_prepare() {
 og_gpu_root="${OG_GPU_ROOT:-$HOME/.cache/og-gate}"
 og_gpu_impl() {
   cat <<'OG_GPU_IMPL'
-og_gpu_lock_version=11
+og_gpu_lock_version=12
+og_self_identity=""
 
 # Process birth, not command text, identifies an owner after PID reuse.
 # Keep the human-readable owner file compatible with older lanes.
@@ -61,7 +62,11 @@ og_process_identity() {
 }
 
 og_owner_write() {
-  og_process_identity "$$" > "$1/identity" || return 1
+  # Every slot and queue ticket this shell owns has the same birth time.
+  if [ -z "$og_self_identity" ]; then
+    og_self_identity="$(og_process_identity "$$")" || return 1
+  fi
+  printf '%s\n' "$og_self_identity" > "$1/identity" || return 1
   printf '%s %s\n' "$$" "$2" > "$1/owner"
 }
 
@@ -151,7 +156,7 @@ og_queue_join() {
   printf '%s\n' "$og_queue_number" > "$1/next.$$"
   mv -f "$1/next.$$" "$1/next"
   og_queue_ticket="$1/$(printf '%012d' "$og_queue_number").ticket"
-  og_process_identity "$$" > "$og_queue_ticket.identity" || return 1
+  printf '%s\n' "$og_self_identity" > "$og_queue_ticket.identity" || return 1
   printf '%s %s\n' "$$" "$2" > "$og_queue_ticket.$$"
   mv -f "$og_queue_ticket.$$" "$og_queue_ticket"
   og_queue_files="${og_queue_files:-}${og_queue_files:+
@@ -200,7 +205,7 @@ og_lock_acquire() {
       og_lock_dirs="${og_lock_dirs:-}${og_lock_dirs:+
 }$og_lock_dir"
       OG_LOCK_OWNER=$$
-      OG_LOCK_IDENTITIES="${OG_LOCK_IDENTITIES:-} $(cat "$og_lock_dir/identity")"
+      OG_LOCK_IDENTITIES="${OG_LOCK_IDENTITIES:-} $og_self_identity"
       export OG_LOCK_OWNER OG_LOCK_IDENTITIES
       trap 'og_lock_release' EXIT
       trap 'exit 130' INT
@@ -307,8 +312,17 @@ og_gpu_capacity() {
 }
 
 og_gpu_dead() {
-  og_gpu_pid="$(cut -d' ' -f1 "$1/owner" 2>/dev/null || true)"
-  if [ -n "$og_gpu_pid" ]; then ! og_owner_alive "$1"; return; fi
+  if IFS=' ' read -r og_gpu_pid og_gpu_label 2>/dev/null < "$1/owner" && [ -n "$og_gpu_pid" ]; then
+    # A single holder may occupy every slot. Only reuse a live result
+    # within this scan; a missed exit is checked again on the next turn.
+    if [ "$og_gpu_pid" = "${og_gpu_live_pid:-}" ] &&
+       IFS= read -r og_gpu_birth 2>/dev/null < "$1/identity" &&
+       [ "$og_gpu_birth" = "$og_gpu_live_identity" ]; then return 1; fi
+    og_owner_alive "$1" || return 0
+    og_gpu_live_pid="$og_gpu_pid"
+    og_gpu_live_identity="$og_owner_current"
+    return 1
+  fi
   # A process can die between mkdir and publishing its owner.
   if [ "$(uname)" = Darwin ]; then
     og_gpu_created="$(stat -f %m "$1" 2>/dev/null)" || return 1
@@ -352,17 +366,17 @@ og_gpu_acquire() {
   while :; do
     if ! og_queue_turn; then sleep 1; continue; fi
     # An exclusive holder (og_gpu_acquire_all) blocks new single slots, so it is not starved.
+    og_gpu_live_pid=""
     if [ ! -d "$og_gpu_root/gpu-all.lock" ] || [ "$(cut -d' ' -f1 "$og_gpu_root/gpu-all.lock/owner" 2>/dev/null)" = "$$" ]; then
       og_gpu_n=1
       while [ "$og_gpu_n" -le "$OG_GPU_CAPACITY" ]; do
         if og_gpu_try "$og_gpu_n" "$1"; then
           og_gpu_taken=$((og_gpu_taken + 1))
           [ -n "$og_gpu_first" ] || og_gpu_first="$og_gpu_n"
-          OG_LOCK_IDENTITIES="${OG_LOCK_IDENTITIES:-} $(cat "$og_gpu_slot/identity")"
-          export OG_LOCK_IDENTITIES
           if [ "$og_gpu_taken" -eq "$og_gpu_need" ]; then
             OG_GPU_SLOT="$og_gpu_first"
-            export OG_GPU_SLOT
+            OG_LOCK_IDENTITIES="${OG_LOCK_IDENTITIES:-} $og_self_identity"
+            export OG_GPU_SLOT OG_LOCK_IDENTITIES
             og_queue_leave
             return 0
           fi
@@ -386,18 +400,19 @@ og_gpu_acquire_all() {
   og_queue_join "$og_gpu_root/gpu-wait-fifo" "$1" || return 1
   until og_queue_turn; do sleep 1; done
   while ! mkdir "$og_gpu_root/gpu-all.lock" 2>/dev/null; do
+    og_gpu_live_pid=""
     if og_gpu_dead "$og_gpu_root/gpu-all.lock"; then rm -rf "$og_gpu_root/gpu-all.lock"; fi
     sleep 2
   done
   og_owner_write "$og_gpu_root/gpu-all.lock" "$1" || return 1
   OG_GPU_OWNER=$$
-  OG_LOCK_IDENTITIES="${OG_LOCK_IDENTITIES:-} $(cat "$og_gpu_root/gpu-all.lock/identity")"
+  OG_LOCK_IDENTITIES="${OG_LOCK_IDENTITIES:-} $og_self_identity"
   export OG_GPU_OWNER OG_LOCK_IDENTITIES
   og_lock_dirs="${og_lock_dirs:-}${og_lock_dirs:+
 }$og_gpu_root/gpu-all.lock"
   og_gpu_n=1
   while [ "$og_gpu_n" -le "$OG_GPU_CAPACITY" ]; do
-    until og_gpu_try "$og_gpu_n" "$1"; do sleep 2; done
+    until og_gpu_try "$og_gpu_n" "$1"; do og_gpu_live_pid=""; sleep 2; done
     og_gpu_n=$((og_gpu_n + 1))
   done
   og_queue_leave
