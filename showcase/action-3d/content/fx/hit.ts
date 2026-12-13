@@ -37,10 +37,10 @@ export default file.vfx({
       "node": {
         "kind": "glow",
         "color": [
-          2.4000000953674316,
-          1.399999976158142,
-          0.6000000238418579,
-          1
+          1.2,
+          0.48,
+          0.12,
+          0.52
         ],
         "size": {
           "kind": "curve",
@@ -51,7 +51,7 @@ export default file.vfx({
             ],
             [
               1,
-              1.399999976158142
+              0.12
             ]
           ]
         }
@@ -205,7 +205,7 @@ export default file.vfx({
     },
     {
       "at": 0,
-      "life": 0.5,
+      "life": 0.18,
       "offset": [
         0,
         0.6000000238418579,
@@ -233,17 +233,17 @@ export default file.vfx({
           0.6000000238418579,
           0.25
         ],
-        "distance": 7,
+        "distance": 2.8,
         "intensity": {
           "kind": "curve",
           "keys": [
             [
               0,
-              25
+              2.5
             ],
             [
               0.30000001192092896,
-              8
+              0.6
             ],
             [
               1,

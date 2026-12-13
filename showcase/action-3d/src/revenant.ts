@@ -44,7 +44,7 @@ export function startRevenant(world: World): void {
   const at = og.nav.nearest(world, nav.mesh, { x: 0, y: 0, z: -2 }) ?? { x: 0, y: 0, z: -2 };
   const e = spawnBody(world, "revenant", "revenant-0", at, 0);
   const glow = must(world.spawn({ name: "revenant-0/telegraph", parent: e, position: { x: 0, y: 1.65, z: 0.35 } }));
-  must(world.insert(glow, og.PointLight, { color: { r: 1, g: 0.25, b: 0.12 }, intensity: 0, distance: 5 }));
+  must(world.insert(glow, og.PointLight, { color: { r: 1, g: 0.18, b: 0.055 }, intensity: 0, distance: 2.5, radius: 0.45 }));
   must(world.insert(e, Revenant, { telegraph: glow }));
   // A kinematic body the navmesh agent walks: the knight and the props collide with it.
   must(world.insert(e, og.RigidBody, { kind: "kinematic" }));
@@ -76,7 +76,7 @@ export function startRevenant(world: World): void {
 function telegraph(world: World, light: Entity, startup: number): void {
   og.tween.cancelEntity(world, light);
   must(og.tween.sequence(world, [
-    { entity: light, component: og.PointLight, field: "intensity", from: 0, to: 26, duration: startup / 60, ease: "power2.in" },
+    { entity: light, component: og.PointLight, field: "intensity", from: 0, to: 2.2, duration: startup / 60, ease: "power2.in" },
     { entity: light, component: og.PointLight, field: "intensity", to: 0, duration: 0.2 },
   ]));
 }

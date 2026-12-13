@@ -45,7 +45,7 @@ export const Arena = defineResource("Arena", {
 });
 
 function burst(world: World, id: string, position: Vector3, scale = 1): void {
-  must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, `base/vfx/cinematic-realism/${id}`)), position, scale, seed: world.tick }));
+  must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, `base/vfx/cinematic-realism/${id}`)), position, scale, seed: world.tick, priority: 3 }));
 }
 
 export const Duel = defineSystem(
@@ -89,7 +89,7 @@ export const Duel = defineSystem(
       burst(world, d.target === knight ? "impact" : "impact-flesh", d.point);
       if (heavy && d.move !== 0 && d.target === foe) {
         const at = must(world.get(foe, og.Transform)).position;
-        must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, "base/fx/hit")), position: { x: at.x, y: 0.01, z: at.z } }));
+        must(og.vfx.spawn(world, { asset: must(og.load.vfx(world, "base/fx/hit")), position: { x: at.x, y: 0.01, z: at.z }, priority: 1 }));
         arena.cracks += 1;
       } else sound(world, heavy ? "hit-heavy" : "hit-flesh", 0.95);
       // The pad answers a blow on the knight heavily, his own blows lightly.

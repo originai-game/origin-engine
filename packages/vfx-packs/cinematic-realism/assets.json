@@ -2406,7 +2406,7 @@
     },
     {
       "path": "content/slash.ts",
-      "sha256": "24196736d40bae483d6284a7e934764173d803d7f47948b0adf3b30ef332bc46",
+      "sha256": "7d065a8bd0fcd0701a5209f16d32b00bf40ddabf184f0c2bea1172ef3b16d12b",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
