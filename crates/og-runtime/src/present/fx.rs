@@ -178,8 +178,7 @@ impl ModelInfo {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SkinnedModel {
     pub skeleton: og_anim::SkeletonAsset,
-    pub streams: Vec<og_anim::cooked::SkinStream>,
-    pub morphs: Vec<og_anim::cooked::MorphTargets>,
+    pub deformation: crate::bind::anim::Deformation,
     pub meshes: Option<Vec<Option<MeshHandle>>>,
     /// The skinned copies of each primitive's coarser levels, made with
     /// `meshes` (`ModelInfo::lod_sources`): what a crowd draws far away.

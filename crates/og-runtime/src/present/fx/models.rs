@@ -15,8 +15,8 @@ fn ensure_skinned_meshes<'a>(
         let mut out = vec![None; prims];
         let mut levels = vec![Vec::new(); prims];
         for (p, slot) in out.iter_mut().enumerate() {
-            let stream = skin.streams.iter().find(|s| s.primitive == p);
-            let morph = skin.morphs.iter().find(|m| m.primitive == p);
+            let stream = skin.deformation.streams.iter().find(|s| s.primitive == p);
+            let morph = skin.deformation.morphs.iter().find(|m| m.primitive == p);
             if stream.is_none() && morph.is_none() {
                 continue;
             }
@@ -259,7 +259,7 @@ pub(crate) fn posed_model(
     };
     let reason = match fx.skins.get(&info.id) {
         None => Some("model skin data is not loaded; load its animation asset".to_string()),
-        Some(model) if !model.streams.is_empty() => {
+        Some(model) if !model.deformation.streams.is_empty() => {
             match model.skeleton.skins.get(out.skin as usize) {
                 None => Some(format!("model has no skin {}", out.skin)),
                 Some(expected) if expected.joints.len() != matrices.len() => Some(format!(

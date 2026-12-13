@@ -102,7 +102,7 @@ pub(crate) fn weld(
     };
     for &p in &prims {
         let data = scene.mesh(*info.meshes.get(p)?)?;
-        let stream = skin.streams.iter().find(|s| s.primitive == p)?;
+        let stream = skin.deformation.streams.iter().find(|s| s.primitive == p)?;
         if stream.joints.len() != data.vertices.len() {
             return None;
         }

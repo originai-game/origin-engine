@@ -788,8 +788,24 @@ pub(crate) fn build_previous(
     Some((out, moved || weights_moved))
 }
 
-fn pose(p: Vec3, k: usize, palette: &crate::JointPalette, skin: &crate::SkinData) -> Vec3 {
-    let (Some(joints), Some(weights)) = (skin.joints.get(k), skin.weights.get(k)) else {
+/// CPU surface position in model space: morph first, then apply joint matrices.
+/// Both fixed-tick emitters and drawn surfaces use this order and normalization.
+pub fn posed_position(
+    mut p: Vec3,
+    k: usize,
+    morphs: &[Vec<Vec3>],
+    morph_weights: &[f32],
+    palette: &[Mat4],
+    skin: Option<(&[u16; 4], &[f32; 4])>,
+) -> Vec3 {
+    for (target, &w) in morphs.iter().zip(morph_weights).take(MAX_MORPH_TARGETS) {
+        if w != 0.0
+            && let Some(delta) = target.get(k)
+        {
+            p += *delta * w;
+        }
+    }
+    let Some((joints, weights)) = skin else {
         return p;
     };
     let total: f32 = weights.iter().sum();
@@ -798,7 +814,7 @@ fn pose(p: Vec3, k: usize, palette: &crate::JointPalette, skin: &crate::SkinData
     }
     let mut out = Vec3::ZERO;
     for (j, w) in joints.iter().zip(weights) {
-        if let Some(m) = palette.matrices.get(*j as usize) {
+        if let Some(m) = palette.get(*j as usize) {
             out += m.transform_point3(p) * (*w / total);
         }
     }
@@ -828,35 +844,31 @@ pub(crate) fn world_vertex<'a>(
         .morphs()
         .get(inst.mesh.index())
         .and_then(Option::as_ref);
-    let has_morphs = morphs.is_some() && inst.morph_weights.iter().any(|&w| w != 0.0);
     let deformed = inst
         .deformed
         .and_then(|idx| scene.objects.deformed_vertices.get(idx as usize));
+    let targets = morphs
+        .filter(|_| deformed.is_none() && inst.morph_weights.iter().any(|&w| w != 0.0))
+        .map_or(&[][..], |m| m.positions.as_slice());
     move |k: usize| {
         let v = &data.vertices[k];
         let palette = match inst.baked {
             Some(_) => baked.as_ref(),
             None => scene.objects.joint_palettes.get(inst.palette as usize),
         };
-        let mut p = deformed
+        let p = deformed
             .and_then(|d| d.positions.get(k).copied())
             .unwrap_or_else(|| Vec3::from(v.position));
-        if has_morphs
-            && deformed.is_none()
-            && let Some(m) = morphs
-        {
-            for (t_idx, &w) in inst.morph_weights.iter().enumerate() {
-                if w != 0.0
-                    && let Some(delta) = m.positions.get(t_idx).and_then(|d| d.get(k))
-                {
-                    p += *delta * w;
-                }
-            }
-        }
-        let posed = match (palette, skin) {
-            (Some(palette), Some(skin)) => pose(p, k, palette, skin),
-            _ => p,
-        };
+        let posed = posed_position(
+            p,
+            k,
+            targets,
+            &inst.morph_weights,
+            palette.map_or(&[][..], |p| p.matrices.as_slice()),
+            palette
+                .and(skin)
+                .and_then(|s| s.joints.get(k).zip(s.weights.get(k))),
+        );
         inst.transform.transform_point3(posed)
     }
 }

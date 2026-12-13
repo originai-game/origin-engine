@@ -19,6 +19,7 @@ use og_core::block_form as bf;
 use og_core::bytes::ByteReader;
 use og_core::{Error, ErrorKind, IdMap};
 use og_ecs::{Entity, QueryDesc, SchemaId, StateBlock, SystemContext, SystemDesc, World};
+use og_render::particles::{MESH_SAMPLE_POINTS, MeshSamples};
 use og_render::{
     CpuParticles, ParticleClock, ParticleEmitter, ParticleEvent, ParticleEventKind, ParticleState,
     ParticleSystem, SceneCollider, SimulationSpace,
@@ -33,6 +34,58 @@ pub(crate) const EVENT: &str = "og.ParticleEvent";
 const SYSTEMS: &str = "og.ParticleSystem";
 /// og.ParticleSystem.startTick's unwritten value (`crate::present::fx::PARTICLES_ARMED`).
 const ARMED: u64 = u32::MAX as u64;
+
+pub(crate) type SurfaceCache = std::cell::RefCell<Option<Box<BTreeMap<usize, Surface>>>>;
+
+/// Bind geometry owned by the model asset. Only primitives actually sampled
+/// by a gameplay emitter build a triangle table. No pose survives a tick here.
+pub(crate) struct Surface {
+    nodes: Vec<usize>,
+    positions: Vec<Vec3>,
+    samples: MeshSamples,
+}
+
+impl Surface {
+    /// Reopen the same boot blob as load_gltf, never a resident stream's
+    /// visual replacement. Keep only this primitive's positions and samples.
+    fn load(
+        assets: &crate::world::assets::Assets,
+        entry: &crate::world::assets::Entry,
+        part: usize,
+        mesh: usize,
+    ) -> Result<Self, String> {
+        let path = &entry.path;
+        let source = match assets.group_from(path, entry.bundle) {
+            Some(_) => format!("{path}#proxy"),
+            None => path.clone(),
+        };
+        let (bytes, bundle) = assets.blob_from(&source, entry.bundle)?;
+        let mut model = bundle
+            .model(&source, bytes.bytes())
+            .map_err(|e| e.to_string())?;
+        let nodes = model
+            .default_scene
+            .into_iter()
+            .flat_map(|s| model.scene_nodes(s))
+            .filter(|&n| model.nodes[n].mesh == Some(mesh))
+            .collect();
+        let primitive = model
+            .primitives
+            .get_mut(part)
+            .filter(|p| !p.lods.is_empty())
+            .ok_or_else(|| format!("{source}: missing animated primitive {part}"))?;
+        let geometry = primitive.take_lod0_mesh();
+        Ok(Self {
+            nodes,
+            samples: MeshSamples::new(&geometry),
+            positions: geometry
+                .vertices
+                .iter()
+                .map(|v| Vec3::from(v.position))
+                .collect(),
+        })
+    }
+}
 
 /// What the tick needs of a loaded emitter that sends events.
 pub(crate) struct Definition {
@@ -113,6 +166,9 @@ struct ColliderSlots {
 
 /// The records the system reads, with field slots pre-resolved once at enable.
 struct Records {
+    engine: u32,
+    surface: (SchemaId, Layout, Slot, Slot),
+    model: (SchemaId, Layout, Slot, Slot),
     systems: (SchemaId, Layout, SystemSlots),
     transform: (SchemaId, Layout, TransformSlots),
     parent: Option<(SchemaId, Layout, Slot)>,
@@ -165,14 +221,31 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
             };
             (id, l, slots)
         });
+    let pair = |name: &str, a, b| -> og_core::Result<_> {
+        let (id, l) = layout(world, name, RecordKind::Component)?;
+        let slots = (Slot::of(&l, a), Slot::of(&l, b));
+        Ok((id, l, slots.0, slots.1))
+    };
     let r = Records {
+        engine: mount.id,
+        surface: pair("og.ParticleSurface", "source", "primitive")?,
+        model: pair("og.Model", "asset", "visible")?,
         systems: (sys_id, sys_l, sys_slots),
         transform: (tr_id, tr_l, tr_slots),
         parent,
         collider,
         event: layout(world, EVENT, RecordKind::Event)?,
     };
-    let mut reads = vec![SYSTEMS.to_string(), "og.Transform".to_string()];
+    let mut reads: Vec<_> = [
+        SYSTEMS,
+        "og.Transform",
+        "og.ParticleSurface",
+        "og.Model",
+        "og.Skeleton",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
     let mut queries = vec![QueryDesc {
         read: vec![SYSTEMS.to_string()],
         ..QueryDesc::default()
@@ -265,6 +338,91 @@ impl Places<'_> {
             |p| self.pose(ctx, p),
         );
         Mat4::from_scale_rotation_translation(s, q, p)
+    }
+
+    /// Sample the current fixed pose in emitter space. CpuParticles takes
+    /// these positions and face normals to world space at birth if needed.
+    fn surface(
+        &self,
+        ctx: &SystemContext<'_>,
+        e: Entity,
+        emitter: Mat4,
+        points: &mut Vec<[f32; 4]>,
+    ) -> Option<og_core::Result<()>> {
+        let (id, layout, source, primitive) = &self.r.surface;
+        let bytes = ctx.get_bytes(e, *id).ok()?;
+        let row = Row::new(layout, &bytes);
+        let source = row
+            .uint(source)
+            .filter(|&s| s != 0)
+            .map_or(e, Entity::from_bits);
+        let part = row.uint(primitive)? as usize;
+        let (id, layout, asset, visible) = &self.r.model;
+        let bytes = ctx.get_bytes(source, *id).ok()?;
+        let model = Row::new(layout, &bytes);
+        if !model.flag(visible)? || emitter.determinant() == 0.0 {
+            return None;
+        }
+        let index = crate::world::assets::index_of(model.uint(asset)? as f64)?;
+        let eng = crate::engine::engine(self.r.engine).ok()?;
+        let assets = eng.assets.borrow();
+        let entry = assets.entries.get(index)?;
+        let crate::world::assets::Payload::Gltf { surfaces, .. } = &entry.payload else {
+            return None;
+        };
+        entry.bundle?;
+        let state = eng.state.borrow();
+        let data = state.anim_assets.deformation.get(&entry.path)?;
+        ctx.try_get::<og_anim::Skeleton>(source).ok()??;
+        let pose = state.anim.as_ref()?.output(source)?;
+        let skin = data.streams.iter().find(|s| s.primitive == part);
+        let morph = data.morphs.iter().find(|m| m.primitive == part);
+        let mesh = skin.map(|s| s.mesh).or_else(|| morph.map(|m| m.mesh))?;
+        let mut surfaces = surfaces.borrow_mut();
+        let surface = match surfaces.get_or_insert_default().entry(part) {
+            std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
+            std::collections::btree_map::Entry::Vacant(slot) => {
+                match Surface::load(&assets, entry, part, mesh) {
+                    Ok(surface) => slot.insert(surface),
+                    // A missing target falls back, but a failed read of a loaded
+                    // asset must not silently change the simulation.
+                    Err(error) => return Some(Err(invalid(error))),
+                }
+            }
+        };
+        if !surface
+            .nodes
+            .iter()
+            .any(|&n| pose.drawn.get(n) == Some(&true))
+        {
+            return None;
+        }
+        let count = surface.positions.len();
+        if skin.is_some_and(|s| {
+            s.joints.len() != count || s.weights.len() != count || pose.palette.is_empty()
+        }) {
+            return None;
+        }
+        let targets = morph
+            .filter(|_| pose.mesh == og_anim::ALL_MESHES || pose.mesh == mesh as u32)
+            .map_or(&[][..], |m| m.positions.as_slice());
+        let local = emitter.inverse() * self.world(ctx, source);
+        if !local.is_finite() {
+            return None;
+        }
+        points.resize(MESH_SAMPLE_POINTS * 2, [0.0; 4]);
+        surface.samples.write(points, |k| {
+            let p = og_render::posed_position(
+                surface.positions[k],
+                k,
+                targets,
+                &pose.weights,
+                &pose.palette,
+                skin.map(|s| (&s.joints[k], &s.weights[k])),
+            );
+            local.transform_point3(p)
+        });
+        Some(Ok(()))
     }
 }
 
@@ -381,6 +539,7 @@ fn system(
     let Hosted { emitters, systems } = &mut *hosted;
     let mut live = Vec::new();
     let mut solid: Option<Vec<SceneCollider>> = None;
+    let mut surface = Vec::new();
     let mut events = Vec::new();
     // The tick's force fields (`forces::before_tick`), read once.
     let mut forces = None;
@@ -453,11 +612,21 @@ fn system(
         } else {
             &og_env::force::Forces::default()
         };
+        let points = if matches!(em.shape, og_render::EmitterShape::Mesh { .. })
+            && places
+                .surface(ctx, e, transform, &mut surface)
+                .transpose()?
+                .is_some()
+        {
+            &surface
+        } else {
+            &def.points
+        };
         cpu.advance(
             em,
             &sys,
             tick_rate,
-            &def.points,
+            points,
             colliders,
             &subs,
             Some(&mut fired),

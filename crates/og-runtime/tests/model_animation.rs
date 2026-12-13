@@ -381,15 +381,9 @@ impl RenderBackend for Counter {
     }
 }
 
-/// A skinned model in a streaming group animates while its group loads:
-/// hidden, with a note naming its group, and the world replays the
-/// same whether the group lands early, late, or after a restore taken
-/// before it landed.
-#[test]
-fn a_skinned_model_animates_the_same_while_its_group_loads() {
-    let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("skin-stream-{}", std::process::id()));
-    crate::init_project(&root);
+/// An XY triangle on one joint that turns 90 degrees about Y in one second.
+fn turning_triangle(root: &std::path::Path) {
+    crate::init_project(root);
     std::fs::create_dir_all(root.join("assets")).unwrap();
     std::fs::create_dir_all(root.join("content")).unwrap();
     let mut bytes = Vec::new();
@@ -405,6 +399,7 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
     push(floats(&[0.0, 1.0]));
     let half = std::f32::consts::FRAC_1_SQRT_2;
     push(floats(&[0.0, 0.0, 0.0, 1.0, 0.0, half, 0.0, half]));
+    push(floats(&[0.0, 0.0, 4.0].repeat(3)));
     let source = json!({
         "asset":{"version":"2.0"}, "buffers":[{"uri":"body.bin","byteLength":bytes.len()}],
         "bufferViews":views,
@@ -413,9 +408,10 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
             {"bufferView":1,"componentType":5123,"count":3,"type":"VEC4"},
             {"bufferView":2,"componentType":5126,"count":3,"type":"VEC4"},
             {"bufferView":3,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]},
-            {"bufferView":4,"componentType":5126,"count":2,"type":"VEC4"}
+            {"bufferView":4,"componentType":5126,"count":2,"type":"VEC4"},
+            {"bufferView":5,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,4],"max":[0,0,4]}
         ],
-        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2}}]}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"targets":[{"POSITION":5}]}]}],
         "nodes":[{"name":"bone"}, {"mesh":0,"skin":0}],
         "skins":[{"joints":[0]}],
         "animations":[{"name":"turn","channels":[{"sampler":0,"target":{"node":0,"path":"rotation"}}],
@@ -429,6 +425,113 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
         "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/body.gltf'});",
     )
     .unwrap();
+    std::fs::write(root.join("content/dust.ts"),
+        "import {file} from '@origingame/engine/author';export default file.particles({shape:{kind:'mesh',mesh:'box'},rate:120,speed:[0,0],events:['birth']});").unwrap();
+}
+
+#[test]
+fn particle_events_follow_tick_skin_and_morph_restore_and_fall_back_after_despawn() {
+    use wire::ToJson;
+    let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("particle-surface-{}", std::process::id()));
+    turning_triangle(&root);
+    let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    set_hooks(Rc::new(Assets));
+    og_host_begin_bundle();
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    let game = og_game_game(Some(&encode(json!({"seed":5}))));
+    let engine = og_engine_create(game, &encode(json!({"root":root}))).unwrap();
+    let animation = og_load_animation(engine, "base/body".into()).unwrap();
+    let model = og_load_gltf(engine, "base/body".into(), None).unwrap();
+    let emitter = og_load_emitter(engine, "base/dust".into()).unwrap();
+    let spawn = |x: i32| {
+        og_world_spawn(
+            engine,
+            Some(&encode(json!({"position":{"x":x,"y":0,"z":0}}))),
+        )
+        .unwrap() as f64
+    };
+    let source = spawn(5);
+    let system = spawn(-10);
+    for (entity, component, fields) in [
+        (source, "og.Model", json!({"asset":model})),
+        (source, "og.Skeleton", json!({"asset":animation.skeleton})),
+        (
+            source,
+            "og.AnimationPlayer",
+            json!({"clip":animation.clips[0].clip,"loop":false,"fade":0}),
+        ),
+        (source, "og.Blendshapes", json!({"w0":0.5})),
+        (system, "og.ParticleSystem", json!({"emitter":emitter})),
+        (system, "og.ParticleSurface", json!({"source":source})),
+    ] {
+        og_world_insert(engine, entity, component.into(), Some(&encode(fields))).unwrap();
+    }
+    // Enable events before stepping. No frame or backend supplies a pose.
+    let births = || {
+        og_world_events(engine, "og.ParticleEvent".into())
+            .iter()
+            .map(|e| e.to_json())
+            .collect::<Vec<_>>()
+    };
+    assert!(births().is_empty());
+    let advance = |ticks| {
+        assert!(og_engine_advance(engine, ticks).ok);
+        let events = births();
+        assert!(!events.is_empty());
+        events
+    };
+    // The half-weight morph offsets the triangle by +2Z. The joint then
+    // rotates that offset to +2X, relative to the model, not the emitter.
+    for event in advance(2) {
+        assert!(
+            (event["position"]["z"].as_f64().unwrap() - 2.0).abs() < 0.15,
+            "{event}"
+        );
+    }
+    let saved = og_world_snapshot(engine, None).unwrap();
+    let turned = advance(63);
+    let hash = || {
+        let wire::DumpResult::World(world) = og_engine_probe_dump(engine, None).unwrap() else {
+            panic!("expected a world dump");
+        };
+        world.hash
+    };
+    let expected = hash();
+    for event in &turned {
+        assert!(
+            (event["position"]["x"].as_f64().unwrap() - 7.0).abs() < 0.01,
+            "{event}"
+        );
+    }
+    og_world_restore(engine, saved, None).unwrap();
+    assert_eq!(advance(63), turned);
+    assert_eq!(hash(), expected);
+    og_world_despawn(engine, source).unwrap();
+    for event in advance(1) {
+        assert!(
+            (event["position"]["x"].as_f64().unwrap() + 10.0).abs() <= 0.501,
+            "{event}"
+        );
+        assert!(
+            event["index"].as_f64().unwrap() > turned.last().unwrap()["index"].as_f64().unwrap()
+        );
+    }
+    assert!(og_engine_destroy(engine));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A skinned model in a streaming group animates while its group loads:
+/// hidden, with a note naming its group, and the world replays the
+/// same whether the group lands early, late, or after a restore taken
+/// before it landed.
+#[test]
+fn a_skinned_model_animates_the_same_while_its_group_loads() {
+    use wire::ToJson;
+    let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("skin-stream-{}", std::process::id()));
+    turning_triangle(&root);
     std::fs::write(
         root.join("content/scene.ts"),
         "import {file,ref} from '@origingame/engine/author';export default file.scene({streams:{cast:{assets:[ref('base/body')]}}});",
@@ -450,17 +553,22 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
     };
     // Its assets, loaded as a game's boot does.
     let load = |engine: u32| {
+        assert!(og_world_events(engine, "og.ParticleEvent".into()).is_empty());
         (
             og_load_gltf(engine, "base/body".into(), None).unwrap(),
             og_load_animation(engine, "base/body".into()).unwrap(),
+            og_load_emitter(engine, "base/dust".into()).unwrap(),
         )
     };
     let spawn = |engine: u32| {
-        let (model, animation) = load(engine);
+        let (model, animation, emitter) = load(engine);
         let entity = og_world_spawn(engine, None).unwrap() as f64;
         for (component, fields) in [
             ("og.Model", json!({"asset": model})),
             ("og.Skeleton", json!({"asset": animation.skeleton})),
+            ("og.Blendshapes", json!({"w0":0.5})),
+            ("og.ParticleSystem", json!({"emitter":emitter})),
+            ("og.ParticleSurface", json!({"source":0})),
             (
                 "og.AnimationPlayer",
                 json!({"clip": animation.clips[0].clip, "loop": true, "fade": 0}),
@@ -492,6 +600,13 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
     spawn(early);
     hold.set(true);
     assert!(og_engine_advance(early, 10).ok);
+    // Even before the first frame or the pack, self-sampling sees the
+    // turned, morphed triangle, not the emitter's unit cube.
+    let births = og_world_events(early, "og.ParticleEvent".into());
+    assert!(!births.is_empty());
+    for event in births {
+        assert!(event.to_json()["position"]["z"].as_f64().unwrap() > 1.0);
+    }
     assert!(og_engine_frame(early, 0.0).ok);
     assert_eq!(drawn.get(), 0, "drawn before its group landed");
     assert!(matches!(

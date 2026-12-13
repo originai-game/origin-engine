@@ -712,7 +712,7 @@ pub struct Decal {
 /// ParticleSystem.startTick's default: never written. A looping emitter emits as if started at tick 0; a one-shot (`looping false`) emits nothing until its startTick is written, so a burst spawned in `start` waits for its first use. Write it back to re-arm a one-shot without firing it.
 pub const PARTICLES_ARMED: u32 = 4294967295;
 
-/// Add to a ParticleSystem or Vfx to emit its mesh-shaped layers from an animated Model's drawn surface. Samples follow skinning, morphs and cloth. A missing or hidden primitive uses the emitter's authored mesh. Tick-simulated ParticleEvent systems always use the authored mesh, independent of rendering.
+/// Add to a ParticleSystem or Vfx to emit its mesh-shaped layers from an animated Model. Tick-simulated ParticleEvent systems sample the fixed tick's joint pose, blendshapes and transforms, without interpolation or drawn cloth. Visual layers follow the drawn surface including cloth. A missing or hidden primitive uses the emitter's authored mesh for new births.
 #[og::component]
 pub struct ParticleSurface {
     /// Entity with the animated Model. Zero uses this entity.

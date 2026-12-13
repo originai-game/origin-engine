@@ -656,6 +656,7 @@ pub(crate) fn insert_model(
     let mut assets = eng.assets.borrow_mut();
     let payload = Payload::Gltf {
         scenes: model.scenes.len() as u32,
+        surfaces: Default::default(),
         geometries: geometries.clone(),
         materials,
         variants: model.variants.clone(),

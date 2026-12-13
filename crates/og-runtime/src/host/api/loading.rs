@@ -419,6 +419,7 @@ pub fn og_load_gltf_info(world: u32, asset: f64) -> Result<crate::host::wire::Gl
                 variants,
                 lights,
                 shape,
+                ..
             } => {
                 let rs = eng.render.borrow();
                 let parts = rs

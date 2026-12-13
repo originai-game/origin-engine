@@ -89,6 +89,7 @@ pub(crate) enum Payload {
     },
     Gltf {
         scenes: u32,
+        surfaces: crate::bind::particles::SurfaceCache,
         geometries: Vec<u64>,
         materials: Vec<u64>,
         /// `KHR_materials_variants`' names (og.Model.variant indexes them).

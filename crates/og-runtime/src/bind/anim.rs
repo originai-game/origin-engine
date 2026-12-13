@@ -31,9 +31,17 @@ use og_anim::{AnimationSystem, ClipAsset, GraphAsset, HumanoidMap, RigAsset, Ske
 use og_core::IdMap;
 use serde_json::json;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The record og-anim registers itself (its `name` is a `str64`).
 pub(crate) const REGISTERED_BY_ANIM: &[&str] = &["og.AnimationEvent"];
+
+/// Immutable model-space deformation data shared by simulation and drawing.
+#[derive(Clone, Default, Debug)]
+pub(crate) struct Deformation {
+    pub streams: Arc<[og_anim::cooked::SkinStream]>,
+    pub morphs: Arc<[og_anim::cooked::MorphTargets]>,
+}
 
 /// An engine's animation assets, by handle.
 #[derive(Clone, Default)]
@@ -44,6 +52,7 @@ pub(crate) struct AnimAssets {
     graphs: IdMap<u64, GraphAsset>,
     /// What og.load.animation answered per model id, so a second load answers the same handles.
     loaded: BTreeMap<String, Animation>,
+    pub(crate) deformation: BTreeMap<String, Deformation>,
     /// Cooked graphs loaded by asset id, for both skeletal and 2D targets.
     graph_ids: BTreeMap<String, u64>,
     /// Humanoid maps from og.load.rig, and their handles by asset id.
@@ -123,6 +132,7 @@ impl AnimAssets {
         for id in anim_ids {
             self.anim_bundles.remove(&id);
             self.loaded.remove(&id);
+            self.deformation.remove(id.trim_end_matches("#anim"));
         }
         for h in &skeletons {
             self.skeletons.remove(h);
@@ -526,20 +536,23 @@ pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Animation, Stri
     let model_id = og_bundle::runtime::asset_id(path)
         .trim_end_matches("#anim")
         .to_string();
+    let deformation = Deformation {
+        streams: cooked.skin_streams.into(),
+        morphs: cooked.morphs.into(),
+    };
     {
         let mut rs = eng.render.borrow_mut();
         rs.fx.skins.insert(
             model_id.clone(),
             crate::present::fx::SkinnedModel {
                 skeleton: cooked.skeleton.clone(),
-                streams: cooked.skin_streams.clone(),
-                morphs: cooked.morphs.clone(),
+                deformation: deformation.clone(),
                 meshes: None,
                 levels: Vec::new(),
             },
         );
         if let Some(b) = owner {
-            rs.fx.skin_bundles.insert(model_id, b);
+            rs.fx.skin_bundles.insert(model_id.clone(), b);
         }
     }
     let sys = system(eng)?;
@@ -578,8 +591,13 @@ pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Animation, Stri
             .iter()
             .map(|s| s.joints.clone())
             .collect(),
-        morph_targets: cooked.morphs.iter().map(|m| m.names.len()).sum::<usize>() as u32,
+        morph_targets: deformation
+            .morphs
+            .iter()
+            .map(|m| m.names.len())
+            .sum::<usize>() as u32,
     };
+    assets.deformation.insert(model_id, deformation);
     assets.loaded.insert(id.clone(), answer.clone());
     if let Some(b) = owner {
         assets.anim_bundles.insert(id, b);
