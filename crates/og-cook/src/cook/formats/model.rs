@@ -960,6 +960,7 @@ pub(crate) fn node_order(
                 new_index[parent[old] as usize]
             },
             mesh: n.mesh().map_or(NONE, |m| m.index() as u32),
+            skin: n.skin().map_or(NONE, |s| s.index() as u32),
             name_offset,
             name_len,
             tx: t[0],

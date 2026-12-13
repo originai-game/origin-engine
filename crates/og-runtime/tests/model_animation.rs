@@ -32,6 +32,16 @@ impl RenderBackend for Recorder {
             .instances
             .iter()
             .map(|i| i.transform)
+            .chain(scene.objects.skinned_instances.iter().map(|i| {
+                let palette = i
+                    .deformed
+                    .and_then(|d| scene.objects.deformed_vertices[d as usize].garment.as_ref())
+                    .map_or(
+                        &scene.objects.joint_palettes[i.palette as usize].matrices,
+                        |g| &g.palette,
+                    );
+                i.transform * palette[0]
+            }))
             .collect();
         Ok(())
     }
@@ -427,6 +437,91 @@ fn turning_triangle(root: &std::path::Path) {
     .unwrap();
     std::fs::write(root.join("content/dust.ts"),
         "import {file} from '@origingame/engine/author';export default file.particles({shape:{kind:'mesh',mesh:'box'},rate:120,speed:[0,0],events:['birth']});").unwrap();
+}
+
+#[test]
+fn shared_mesh_uses_each_nodes_skin_even_with_equal_joint_counts() {
+    use wire::ToJson;
+    let root = super::temp::TempDir::new("node-skins");
+    turning_triangle(&root);
+    let path = root.join("assets/body.gltf");
+    let mut doc: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    doc["nodes"] = json!([{"name":"bone"},{"mesh":0,"skin":1},{"mesh":0,"skin":0},
+                          {"name":"other","translation":[3,0,0]}, {"mesh":0,"translation":[7,0,0]}]);
+    // Joint 0 on the second skin has its own inverse bind, so merely
+    // selecting the right node without applying that bind is wrong too.
+    let mut binds = [og_core::glam::Mat4::IDENTITY; 2];
+    binds[0].w_axis.x = -1.0;
+    let mut bytes = std::fs::read(root.join("assets/body.bin")).unwrap();
+    doc["bufferViews"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"buffer":0,"byteOffset":bytes.len(),"byteLength":128}));
+    bytes.extend(
+        binds
+            .iter()
+            .flat_map(|m| m.to_cols_array())
+            .flat_map(f32::to_le_bytes),
+    );
+    doc["buffers"][0]["byteLength"] = json!(bytes.len());
+    std::fs::write(root.join("assets/body.bin"), bytes).unwrap();
+    doc["accessors"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"bufferView":6,"componentType":5126,"count":2,"type":"MAT4"}));
+    doc["skins"] = json!([{"joints":[0,3]},{"joints":[3,0],"inverseBindMatrices":6}]);
+    doc["scenes"][0]["nodes"] = json!([0, 1, 2, 3, 4]);
+    std::fs::write(path, doc.to_string()).unwrap();
+    let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(cooked.ok(), "{:?}", cooked.errors());
+    set_hooks(Rc::new(Assets));
+    og_host_begin_bundle();
+    let encode = |v: Value| wire::encode_value(&wire::WireValue::from(v));
+    let game = og_game_game(Some(&encode(json!({"seed": 5}))));
+    let engine = og_engine_create(game, &encode(json!({"root": &*root}))).unwrap();
+    let drawn = Rc::new(RefCell::new(Vec::new()));
+    set_render_backend(engine, Some(Box::new(Recorder(drawn.clone())))).unwrap();
+    let model = og_load_gltf(engine, "base/body".into(), None).unwrap();
+    let anim = og_load_animation(engine, "base/body".into()).unwrap();
+    let emitter = og_load_emitter(engine, "base/dust".into()).unwrap();
+    let e = og_world_spawn(engine, None).unwrap() as f64;
+    for (component, fields) in [
+        ("og.Model", json!({"asset":model})),
+        ("og.Skeleton", json!({"asset":anim.skeleton})),
+        ("og.AnimationPlayer", json!({"clip":anim.clips[0].clip})),
+        ("og.ParticleSystem", json!({"emitter":emitter})),
+        ("og.ParticleSurface", json!({"source":0})),
+        ("og.Garment", json!({"mesh":0,"pinTop":2.0})),
+    ] {
+        og_world_insert(engine, e, component.into(), Some(&encode(fields))).unwrap();
+    }
+    let births = || og_world_events(engine, "og.ParticleEvent".into());
+    assert!(births().is_empty());
+    assert!(og_engine_advance(engine, 30).ok);
+    let events = births();
+    let points = og_physics_garment_points(engine, e).unwrap();
+    assert!(og_engine_frame(engine, 0.0).ok);
+    let matrices = drawn.borrow();
+    assert_eq!(matrices.len(), 3);
+    let xs: Vec<_> = events
+        .iter()
+        .map(|e| e.to_json()["position"]["x"].as_f64().unwrap())
+        .collect();
+    // Both mesh consumers take the first bound instance: 3 + (-1) = 2.
+    assert!(
+        !xs.is_empty() && xs.iter().all(|x| (2.0..=3.0).contains(x)),
+        "{xs:?}"
+    );
+    assert_eq!(points.len(), 3);
+    assert!(
+        points.iter().all(|p| (2.0..=3.0).contains(&p.x)),
+        "{points:?}"
+    );
+    assert_eq!(matrices[0].w_axis.x, 2.0);
+    assert!(matrices[1].x_axis.z < -0.5);
+    assert_eq!(matrices[2].w_axis.x, 7.0);
+    assert_eq!(matrices[2].x_axis.x, 1.0);
+    assert!(og_engine_destroy(engine));
 }
 
 #[test]

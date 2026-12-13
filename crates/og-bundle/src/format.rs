@@ -725,6 +725,8 @@ row!(
     NodeRow, "og.ModelNode" {
         parent: u32,
         mesh: u32,
+        /// The skin indexing this instance's joint attributes, or NONE.
+        skin: u32,
         name_offset: u32,
         name_len: u32,
         tx: f32, ty: f32, tz: f32,

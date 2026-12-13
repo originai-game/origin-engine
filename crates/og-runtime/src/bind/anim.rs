@@ -39,8 +39,18 @@ pub(crate) const REGISTERED_BY_ANIM: &[&str] = &["og.AnimationEvent"];
 /// Immutable model-space deformation data shared by simulation and drawing.
 #[derive(Clone, Default, Debug)]
 pub(crate) struct Deformation {
+    pub node_skins: Arc<[u32]>,
     pub streams: Arc<[og_anim::cooked::SkinStream]>,
     pub morphs: Arc<[og_anim::cooked::MorphTargets]>,
+}
+
+/// Retarget the caller's copy of this tick's output, never the entity's
+/// primary palette. Mesh consumers share the pose, not the joint order.
+pub(crate) fn select_skin(pose: &mut og_anim::AnimOutput, skeleton: &SkeletonAsset, skin: u32) {
+    if skin != pose.skin {
+        skeleton.palette_from_model(skin, &pose.nodes, &mut pose.palette);
+        pose.skin = skin;
+    }
 }
 
 /// An engine's animation assets, by handle.
@@ -537,6 +547,7 @@ pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Animation, Stri
         .trim_end_matches("#anim")
         .to_string();
     let deformation = Deformation {
+        node_skins: cooked.node_skins.into(),
         streams: cooked.skin_streams.into(),
         morphs: cooked.morphs.into(),
     };

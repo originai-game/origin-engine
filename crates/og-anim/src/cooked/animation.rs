@@ -38,6 +38,8 @@ pub struct CookedAnimation {
     pub id: String,
     pub skeleton: crate::SkeletonAsset,
     pub clips: Vec<crate::ClipAsset>,
+    /// glTF node.skin in the same topological order as the model's nodes.
+    pub node_skins: Vec<u32>,
     pub skin_streams: Vec<SkinStream>,
     pub morphs: Vec<MorphTargets>,
 }
@@ -96,6 +98,9 @@ impl CookedAnimation {
             ..Default::default()
         };
         for n in &nodes {
+            if n.skin != NONE && n.skin as usize >= skins.len() {
+                return Err(bad(format!("node skin {} out of range", n.skin)));
+            }
             skeleton.nodes.push(crate::SkeletonNode {
                 name: s(n.name_offset, n.name_len)?,
                 parent: n.parent,
@@ -294,6 +299,7 @@ impl CookedAnimation {
             id: id.to_string(),
             skeleton,
             clips: out_clips,
+            node_skins: nodes.iter().map(|n| n.skin).collect(),
             skin_streams,
             morphs: out_morphs,
         })

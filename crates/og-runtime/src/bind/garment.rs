@@ -34,6 +34,9 @@ pub(crate) const SYSTEM: &str = "og.garments";
 pub(crate) struct Weld {
     /// The rig's key for og.physics (the model id and mesh, hashed).
     pub key: u64,
+    /// Garment.mesh selects the first bound instance in scene order.
+    node: usize,
+    skin_index: u32,
     pub rig: GarmentRig,
     /// The model primitives of the mesh, ascending.
     pub prims: Vec<usize>,
@@ -80,17 +83,27 @@ pub(crate) fn weld(
     skin: &SkinnedModel,
     mesh: u32,
 ) -> Option<Weld> {
+    let node = info.part_nodes.iter().copied().find(|&n| {
+        skin.skeleton.nodes[n].mesh == mesh && skin.deformation.node_skins[n] != og_anim::NONE
+    })?;
+    // Authored LODs can change the cooked mesh indices. Recover the
+    // complete primitive range from a stream with the original mesh id.
+    let first = skin
+        .deformation
+        .streams
+        .iter()
+        .find(|s| s.mesh == mesh as usize)?;
+    let cooked = *info.prim_mesh.get(first.primitive)?;
     let prims: Vec<usize> = (0..info.prim_mesh.len())
-        .filter(|&p| info.prim_mesh[p] == mesh)
+        .filter(|&p| info.prim_mesh[p] == cooked)
         .collect();
-    if prims.is_empty() {
-        return None;
-    }
     let mut at: BTreeMap<[i64; 3], u32> = BTreeMap::new();
     let mut seen_tris: std::collections::BTreeSet<[u32; 3]> = std::collections::BTreeSet::new();
     let mut rig = GarmentRig::default();
     let mut w = Weld {
         key: key_of(&info.id, mesh),
+        node,
+        skin_index: skin.deformation.node_skins[node],
         rig: GarmentRig::default(),
         prims: prims.clone(),
         point_of: Vec::new(),
@@ -260,7 +273,7 @@ pub(crate) fn schedule(
                         continue;
                     };
                     let asset = model.asset;
-                    let Some(out) = anim.output(e) else {
+                    let Some(mut out) = anim.output(e) else {
                         continue;
                     };
                     // A streamed model's meshes are its proxy until its group
@@ -279,11 +292,12 @@ pub(crate) fn schedule(
                     let Some(w) = welded(&mut rs.fx, &rs.scene, asset, g.mesh) else {
                         continue;
                     };
+                    let skeleton = ctx.get::<og_anim::Skeleton>(e)?;
+                    let rig_asset = anim.skeleton(skeleton.asset).expect("posed skeleton");
+                    super::anim::select_skin(&mut out, &rig_asset, w.skin_index);
                     if physics.garment_rig_key(e) != Some(w.key) {
-                        let skeleton = ctx.get::<og_anim::Skeleton>(e)?;
-                        let asset = anim.skeleton(skeleton.asset).expect("posed skeleton");
                         let mut palette = Vec::new();
-                        asset.palette(skeleton.skin, &asset.rest_pose(), &mut palette);
+                        rig_asset.palette(out.skin, &rig_asset.rest_pose(), &mut palette);
                         let mut rig = w.rig.clone();
                         // Vertex positions precede the bind palette's model
                         // transform; constraints must measure the skinned rest
@@ -310,9 +324,8 @@ pub(crate) fn schedule(
                     let (points, normals) = pose(w, &out.palette);
                     let mut capsules = Vec::new();
                     if g.body_radius > 0.0 {
-                        let skeleton = ctx.get::<og_anim::Skeleton>(e)?;
-                        if let Some(skeleton) = anim.skeleton(skeleton.asset)
-                            && let Some(skin) = skeleton.skins.get(out.skin as usize)
+                        let skeleton = &rig_asset;
+                        if let Some(skin) = skeleton.skins.get(out.skin as usize)
                         {
                             let radius = g.body_radius * s.abs().max_element();
                             for &i in &skin.joints {
@@ -382,7 +395,7 @@ fn welded<'a>(fx: &'a mut FxState, scene: &RenderScene, asset: u64, mesh: u32) -
 }
 
 /// The drawing of `entity`'s garment, when it has one and physics has its
-/// points: by model primitive, each garment primitive's weightless copy
+/// points: by node and primitive, each garment primitive's weightless copy
 /// and its vertices in the instance's space, posed by this frame's
 /// `palette` plus each point's offset from its target.
 #[allow(clippy::too_many_arguments)]
@@ -393,9 +406,9 @@ pub(crate) fn deformed(
     entity: u64,
     asset: u64,
     world: Mat4,
-    palette: &[Mat4],
-    skin_index: u32,
-) -> BTreeMap<usize, (MeshHandle, og_render::DeformedVertices)> {
+    primary: u32,
+    palettes: &[u32],
+) -> BTreeMap<(usize, usize), (MeshHandle, og_render::DeformedVertices)> {
     let mut out = BTreeMap::new();
     let Some((posed, mesh, garment, capsules)) = fx.garments.posed.get(&entity).cloned() else {
         return out;
@@ -406,14 +419,14 @@ pub(crate) fn deformed(
     let Some(meshes) = fx.models.get(&asset).map(|i| i.meshes.clone()) else {
         return out;
     };
-    let mut rest_palette = Vec::new();
-    if let Some(skin) = fx.models.get(&asset).and_then(|i| fx.skins.get(&i.id)) {
-        skin.skeleton
-            .palette(skin_index, &skin.skeleton.rest_pose(), &mut rest_palette);
-    }
     let Some(w) = fx.garments.welds.get_mut(&(asset, mesh)) else {
         return out;
     };
+    let index = palettes
+        .get(w.skin_index as usize)
+        .copied()
+        .unwrap_or(primary);
+    let palette = &scene.objects.joint_palettes[index as usize].matrices;
     let Some(sim) = physics.and_then(|p| p.garment_points(Entity::from_bits(entity))) else {
         return out;
     };
@@ -424,6 +437,9 @@ pub(crate) fn deformed(
     // SIMULATION_VISUAL: the renderer simulates it from this frame's
     // skinned pose (the tick's points are its targets), for looks only.
     let (points, targets, visual) = if garment.simulation == og_physics::SIMULATION_VISUAL {
+        let mut rest_palette = Vec::new();
+        let skeleton = &fx.skins[&fx.models[&asset].id].skeleton;
+        skeleton.palette(w.skin_index, &skeleton.rest_pose(), &mut rest_palette);
         let (posed, normals) = pose(w, palette);
         let turn = world.inverse().transpose();
         let targets: std::sync::Arc<Vec<Vec3>> =
@@ -485,7 +501,7 @@ pub(crate) fn deformed(
             }),
             ..Default::default()
         };
-        out.insert(p, (zero, vertices));
+        out.insert((w.node, p), (zero, vertices));
     }
     out
 }

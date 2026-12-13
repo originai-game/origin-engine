@@ -295,6 +295,24 @@ pub(crate) fn posed_model(
     let _ = ensure_skinned_meshes(scene, &info, skin, info.prim_mesh.len());
     let palette = scene.objects.joint_palettes.len() as u32;
     atmo.palettes.insert(entity, palette);
+    scene.objects.joint_palettes.push(JointPalette { matrices });
+    // JOINTS_0 indexes the skin of the mesh node. Build each additional
+    // palette once from the interpolated pose, including for cloth.
+    let mut palettes = Vec::new();
+    if skin.skeleton.skins.len() > 1 && out.nodes.len() == skin.skeleton.nodes.len() {
+        palettes.resize(skin.skeleton.skins.len(), palette);
+        for &node in &info.part_nodes {
+            let index = skin.deformation.node_skins[node];
+            if index == og_anim::NONE || index == out.skin || palettes[index as usize] != palette {
+                continue;
+            }
+            let mut matrices = Vec::new();
+            skin.skeleton
+                .palette_from_model(index, &out.nodes, &mut matrices);
+            palettes[index as usize] = scene.objects.joint_palettes.len() as u32;
+            scene.objects.joint_palettes.push(JointPalette { matrices });
+        }
+    }
     // og.Garment: its primitives drawn at the simulated points, posed by
     // this frame's palette (`crate::bind::garment::deformed`).
     let mut garment = crate::bind::garment::deformed(
@@ -304,16 +322,13 @@ pub(crate) fn posed_model(
         entity,
         asset,
         world_matrix,
-        &matrices,
-        out.skin,
+        palette,
+        &palettes,
     );
-    scene.objects.joint_palettes.push(JointPalette { matrices });
     let lips = lip_weights(fx, engine, entity);
-    let meshes = fx
-        .skins
-        .get(&info.id)
-        .and_then(|s| s.meshes.as_deref())
-        .unwrap_or(&[]);
+    let skin = &fx.skins[&info.id];
+    let meshes = skin.meshes.as_deref().unwrap_or(&[]);
+    let mut identity = None;
     // Parts and nodes line up unless the parts are not the model's own
     // (a bake's lightmapped parts): then every part is drawn.
     let nodes = (info.part_nodes.len() == parts.len()).then_some(&info.part_nodes);
@@ -322,13 +337,46 @@ pub(crate) fn posed_model(
             continue;
         }
         let p = info.primitive(mesh);
-        match meshes.get(p).copied().flatten() {
+        let node = nodes.map(|n| n[k]);
+        let index = node
+            .and_then(|n| skin.deformation.node_skins.get(n))
+            .copied()
+            .unwrap_or(out.skin);
+        let unbound = index == og_anim::NONE;
+        let local = || {
+            node.and_then(|n| out.nodes.get(n))
+                .map_or(local, |pose| *pose * info.part_offsets[k])
+        };
+        // A rigid copy of a skinned mesh still owns its node transform.
+        // Only morph targets need the skinned draw path in that case.
+        let morph_only = unbound && skin.deformation.morphs.iter().any(|m| m.primitive == p);
+        match meshes
+            .get(p)
+            .copied()
+            .flatten()
+            .filter(|_| !unbound || morph_only)
+        {
             Some(skinned) => {
-                let mut inst = SkinnedInstance::new(skinned, material, world_matrix, palette);
+                let (transform, palette) = if unbound {
+                    let id = *identity.get_or_insert_with(|| {
+                        let id = scene.objects.joint_palettes.len() as u32;
+                        scene.objects.joint_palettes.push(JointPalette {
+                            matrices: vec![Mat4::IDENTITY],
+                        });
+                        id
+                    });
+                    (world_matrix * local(), id)
+                } else {
+                    (
+                        world_matrix,
+                        palettes.get(index as usize).copied().unwrap_or(palette),
+                    )
+                };
+                let mut inst = SkinnedInstance::new(skinned, material, transform, palette);
                 inst.fx = look.fx;
                 inst.cast_shadows = look.cast;
                 inst.receive_shadows = look.receive;
-                if let Some((zero, vertices)) = garment.remove(&p) {
+                if let Some((zero, vertices)) = node.and_then(|n| garment.remove(&(n, p))) {
                     inst.mesh = zero;
                     inst.deformed = Some(scene.objects.deformed_vertices.len() as u32);
                     scene.objects.deformed_vertices.push(vertices);
@@ -354,20 +402,20 @@ pub(crate) fn posed_model(
                         }
                     }
                 }
-                if rs.draw.fx.particle_surface.is_some() {
+                if rs.draw.fx.particle_surface.is_some()
+                    && (!unbound || !skin.deformation.streams.iter().any(|s| s.primitive == p))
+                {
                     fx.surface_instances
-                        .insert((entity, p), scene.objects.skinned_instances.len());
+                        .entry((entity, p))
+                        .or_insert(scene.objects.skinned_instances.len());
                 }
                 scene.objects.skinned_instances.push(inst);
             }
             None => {
-                let local = nodes
-                    .and_then(|n| out.nodes.get(n[k]))
-                    .map_or(local, |pose| *pose * info.part_offsets[k]);
                 scene.objects.instances.push(og_render::Instance {
                     mesh,
                     material,
-                    transform: world_matrix * local,
+                    transform: world_matrix * local(),
                     material_layer: None,
                     fx: look.fx,
                     cast_shadows: look.cast,

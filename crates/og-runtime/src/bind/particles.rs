@@ -52,7 +52,6 @@ impl Surface {
         assets: &crate::world::assets::Assets,
         entry: &crate::world::assets::Entry,
         part: usize,
-        mesh: usize,
     ) -> Result<Self, String> {
         let path = &entry.path;
         let source = match assets.group_from(path, entry.bundle) {
@@ -67,7 +66,11 @@ impl Surface {
             .default_scene
             .into_iter()
             .flat_map(|s| model.scene_nodes(s))
-            .filter(|&n| model.nodes[n].mesh == Some(mesh))
+            .filter(|&n| {
+                model.nodes[n]
+                    .mesh
+                    .is_some_and(|m| model.meshes[m].primitives.contains(&part))
+            })
             .collect();
         let primitive = model
             .primitives
@@ -373,8 +376,9 @@ impl Places<'_> {
         entry.bundle?;
         let state = eng.state.borrow();
         let data = state.anim_assets.deformation.get(&entry.path)?;
-        ctx.try_get::<og_anim::Skeleton>(source).ok()??;
-        let pose = state.anim.as_ref()?.output(source)?;
+        let skeleton = ctx.try_get::<og_anim::Skeleton>(source).ok()??;
+        let anim = state.anim.as_ref()?;
+        let mut pose = anim.output(source)?;
         let skin = data.streams.iter().find(|s| s.primitive == part);
         let morph = data.morphs.iter().find(|m| m.primitive == part);
         let mesh = skin.map(|s| s.mesh).or_else(|| morph.map(|m| m.mesh))?;
@@ -382,7 +386,7 @@ impl Places<'_> {
         let surface = match surfaces.get_or_insert_default().entry(part) {
             std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
             std::collections::btree_map::Entry::Vacant(slot) => {
-                match Surface::load(&assets, entry, part, mesh) {
+                match Surface::load(&assets, entry, part) {
                     Ok(surface) => slot.insert(surface),
                     // A missing target falls back, but a failed read of a loaded
                     // asset must not silently change the simulation.
@@ -390,12 +394,15 @@ impl Places<'_> {
                 }
             }
         };
-        if !surface
-            .nodes
-            .iter()
-            .any(|&n| pose.drawn.get(n) == Some(&true))
-        {
-            return None;
+        // ParticleSurface names a primitive, not a node. As on the GPU,
+        // sample its first visible skinned instance, not a rigid copy.
+        let node = surface.nodes.iter().copied().find(|&n| {
+            pose.drawn.get(n) == Some(&true)
+                && (skin.is_none() || data.node_skins.get(n).is_some_and(|&s| s != og_anim::NONE))
+        })?;
+        if skin.is_some() && data.node_skins[node] != pose.skin {
+            let asset = anim.skeleton(skeleton.asset)?;
+            super::anim::select_skin(&mut pose, &asset, data.node_skins[node]);
         }
         let count = surface.positions.len();
         if skin.is_some_and(|s| {
@@ -406,7 +413,10 @@ impl Places<'_> {
         let targets = morph
             .filter(|_| pose.mesh == og_anim::ALL_MESHES || pose.mesh == mesh as u32)
             .map_or(&[][..], |m| m.positions.as_slice());
-        let local = emitter.inverse() * self.world(ctx, source);
+        let mut local = emitter.inverse() * self.world(ctx, source);
+        if skin.is_none() {
+            local *= *pose.nodes.get(node)?;
+        }
         if !local.is_finite() {
             return None;
         }
