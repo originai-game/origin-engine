@@ -18,7 +18,6 @@
 mod pinned;
 mod pipeline;
 pub use pipeline::author::project_assets;
-pub use pipeline::cook_index::{CookIndex, OutputRecord, SourceFingerprint};
 pub use pipeline::delivery::PackReport;
 pub use pipeline::{assets, cache, graph, preview, stats, ts_refs};
 use pipeline::{

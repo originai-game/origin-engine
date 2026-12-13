@@ -6,7 +6,7 @@ use og_core::bytes::{ByteReader, ByteWriter};
 use og_core::hash::hash_bytes;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 mod refs;
 
@@ -416,45 +416,6 @@ pub(crate) fn classify_ref_kind(target_id: &str) -> u32 {
     } else {
         ref_kind::GENERIC
     }
-}
-
-/// Game-owned source files only; no build products, dependency trees or nested projects.
-pub fn game_typescript(root: &Path) -> Result<Vec<PathBuf>, String> {
-    fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
-        for entry in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.')
-                || matches!(
-                    name.as_str(),
-                    "node_modules" | "cooked" | "dist" | "og-out" | "target"
-                )
-            {
-                continue;
-            }
-            let ty = entry.file_type().map_err(|e| e.to_string())?;
-            let path = entry.path();
-            if ty.is_dir() {
-                if path != root && path.join("og-project.json").exists() {
-                    continue;
-                }
-                walk(root, &path, out)?;
-            } else if ty.is_file()
-                && !name.ends_with(".d.ts")
-                && matches!(
-                    path.extension().and_then(|e| e.to_str()),
-                    Some("ts" | "tsx" | "js" | "jsx" | "mts" | "mjs")
-                )
-            {
-                out.push(path);
-            }
-        }
-        Ok(())
-    }
-    let mut files = Vec::new();
-    walk(root, root, &mut files)?;
-    files.sort();
-    Ok(files)
 }
 
 fn resolve(

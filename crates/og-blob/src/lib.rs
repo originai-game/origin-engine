@@ -153,9 +153,9 @@ pub struct Blob<'a> {
     sections: Vec<Section<'a>>,
 }
 
-impl<'a> Blob<'a> {
-    /// Validates the structure of `bytes`. `path` only labels errors.
-    pub fn parse(bytes: &'a [u8], path: &str) -> Result<Blob<'a>, BlobError> {
+impl Header {
+    /// Read the fixed prefix without loading the section table or payload.
+    pub fn parse(bytes: &[u8], path: &str) -> Result<Self, BlobError> {
         let bad = |reason: String| BlobError::Malformed {
             path: path.to_string(),
             reason,
@@ -175,7 +175,6 @@ impl<'a> Blob<'a> {
                 rd_u32(bytes, 8)
             )));
         }
-        let count = rd_u32(bytes, 12) as usize;
         let header = Header {
             type_hash: rd_u64(bytes, 16),
             flags: rd_u32(bytes, 24),
@@ -183,6 +182,22 @@ impl<'a> Blob<'a> {
             file_size: rd_u64(bytes, 40),
             max_align: rd_u32(bytes, 28),
         };
+        if rd_u32(bytes, 52) != 0 || header.flags != 0 {
+            return Err(bad("reserved header fields are not zero".into()));
+        }
+        Ok(header)
+    }
+}
+
+impl<'a> Blob<'a> {
+    /// Validates the structure of `bytes`. `path` only labels errors.
+    pub fn parse(bytes: &'a [u8], path: &str) -> Result<Blob<'a>, BlobError> {
+        let header = Header::parse(bytes, path)?;
+        let bad = |reason: String| BlobError::Malformed {
+            path: path.to_string(),
+            reason,
+        };
+        let count = rd_u32(bytes, 12) as usize;
         let names_size = rd_u32(bytes, 48) as usize;
         if header.file_size != bytes.len() as u64 {
             return Err(bad(format!(
@@ -190,9 +205,6 @@ impl<'a> Blob<'a> {
                 header.file_size,
                 bytes.len()
             )));
-        }
-        if rd_u32(bytes, 52) != 0 || header.flags != 0 {
-            return Err(bad("reserved header fields are not zero".into()));
         }
         let table_end = count
             .checked_mul(SECTION_ENTRY_SIZE)

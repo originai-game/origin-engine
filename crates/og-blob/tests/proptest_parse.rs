@@ -3,7 +3,7 @@
 //! 2. Valid `BlobWriter` blobs roundtrip every section cleanly; truncations and
 //!    single-byte corruptions never panic.
 
-use og_blob::{Blob, BlobWriter, MAGIC, lz4};
+use og_blob::{Blob, BlobWriter, HEADER_SIZE, Header, MAGIC, lz4};
 use proptest::prelude::*;
 
 proptest! {
@@ -54,6 +54,12 @@ proptest! {
         }
         let encoded = writer.finish();
         let parsed = Blob::parse(&encoded, "roundtrip.ogb").expect("valid blob must parse");
+        let prefix = &encoded[..HEADER_SIZE];
+        prop_assert_eq!(Header::parse(prefix, "prefix").unwrap(), *parsed.header());
+        prop_assert!(Header::parse(&prefix[..HEADER_SIZE - 1], "short").is_err());
+        let mut reserved = prefix.to_vec();
+        reserved[52] = 1;
+        prop_assert!(Header::parse(&reserved, "reserved").is_err());
         prop_assert_eq!(parsed.header().type_hash, type_hash);
         prop_assert_eq!(parsed.header().cook_stamp, cook_stamp);
         for (name, data) in &unique {

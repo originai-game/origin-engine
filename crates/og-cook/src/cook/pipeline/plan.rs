@@ -154,9 +154,16 @@ fn keep_fresh(cx: &Cx, plan: &mut [Planned], threads: usize) {
             if o.stamp != p.stamp || o.ty != p.ty {
                 return false;
             }
-            let path = cooked_dir.join(&o.file);
-            std::fs::metadata(&path).is_ok_and(|m| m.len() == o.bytes)
-                && super::cook_index::verify_header_56(&path, want, p.stamp)
+            use std::io::Read;
+            let Ok(mut file) = std::fs::File::open(cooked_dir.join(&o.file)) else {
+                return false;
+            };
+            let mut bytes = [0; og_blob::HEADER_SIZE];
+            file.metadata().is_ok_and(|m| m.len() == o.bytes)
+                && file.read_exact(&mut bytes).is_ok()
+                && og_blob::Header::parse(&bytes, &o.file).is_ok_and(|h| {
+                    h.type_hash == want && h.cook_stamp == p.stamp && h.file_size == o.bytes
+                })
         })
     });
     for (p, fresh) in plan.iter_mut().zip(fresh) {
