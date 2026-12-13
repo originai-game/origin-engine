@@ -46,8 +46,8 @@ pub use space::*;
 /// `up` and `front` (OBJ and glTF) name the file's own axes that are the
 /// object's up and the way it faces; they become the kernel's +Z and −Y
 /// by one of the 24 exact axis turns (`crate::place`), through
-/// [`import`]. Give one and the
-/// other follows by the smallest turn. Without either, the file is read
+/// [`import`]. Giving only front keeps the file Y up, as in the cook.
+/// Without either, the file is read
 /// Y up and facing +Z, as glTF says (`z_up`: Z up and facing −Y). FBX
 /// says its axes in its `GlobalSettings`, and takes none of these.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -65,25 +65,39 @@ pub struct Import {
 }
 
 impl Import {
+    /// File-space (front, up) shared by the glTF cook and model tools.
+    pub fn orientation(&self) -> Result<(Axis, Axis), String> {
+        use Axis::*;
+        if self.z_up {
+            if self.up.is_some() || self.front.is_some() {
+                return Err("z_up together with up or front: z_up is up +z, front -y; give one or the other".into());
+            }
+            return Ok((NegY, PosZ));
+        }
+        let up = self.up.unwrap_or(PosY);
+        let front = self.front.unwrap_or(match up {
+            PosZ => NegY,
+            NegZ => PosY,
+            _ => PosZ,
+        });
+        if up.cross(front).is_none() {
+            if self.up.is_none() {
+                return Err(format!(
+                    "front {front} lies along y, the default up: give up too (`up: '+z'`)"
+                ));
+            }
+            return Err(format!(
+                "front {front} and up {up} lie along one axis; give two axes at right angles"
+            ));
+        }
+        Ok((front, up))
+    }
+
     /// The turn from the file's axes to the kernel's, or why the options
     /// disagree.
     pub fn axes(&self) -> Result<AxisTurn, ImportError> {
-        let given = self.up.is_some() || self.front.is_some();
-        if self.z_up && given {
-            return Err(ImportError::Unsupported(
-                "z_up together with up or front: z_up is up +z, front -y; give one or the other"
-                    .into(),
-            ));
-        }
-        if self.z_up {
-            return Ok(AxisTurn::IDENTITY);
-        }
-        let (up, front) = if given {
-            (self.up, self.front)
-        } else {
-            (Some(Axis::PosY), None)
-        };
-        AxisTurn::new(up, front).map_err(ImportError::Unsupported)
+        let (front, up) = self.orientation().map_err(ImportError::Unsupported)?;
+        AxisTurn::new(Some(up), Some(front)).map_err(ImportError::Unsupported)
     }
 
     /// The same reading as a plain read and a turn after it: these
@@ -112,6 +126,29 @@ impl Import {
     pub fn turns(&self) -> bool {
         self.z_up || self.up.is_some() || self.front.is_some()
     }
+}
+
+#[test]
+fn sideways_gltf_keeps_its_roof_up_when_only_front_is_given() {
+    use Axis::*;
+    for front in [PosX, NegX, PosZ, NegZ] {
+        let turn = Import {
+            front: Some(front),
+            ..Default::default()
+        }
+        .axes()
+        .unwrap();
+        assert_eq!(turn.image(PosY), PosZ);
+        assert_eq!(turn.image(front), NegY);
+    }
+    assert!(
+        Import {
+            front: Some(PosY),
+            ..Default::default()
+        }
+        .axes()
+        .is_err()
+    );
 }
 
 /// One placed piece of an imported model.

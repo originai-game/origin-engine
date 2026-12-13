@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 pub const NODE: &str = "og:orient";
 
 /// The model's stated front and up (`None`: it faces as authored). Either
-/// may be left out: up is +y unless the front lies along y; with only up,
+/// may be left out: up defaults to +y; with only up,
 /// the front is the smallest turn's (`+z`, or `-y` for a `+z` up, `+y`
 /// for a `-z` up, as `og process place --z-up`).
 pub fn from_input(
@@ -39,36 +39,12 @@ pub fn from_input(
             Input::NegZ => Axis::NegZ,
         }
     };
-    let (front, up) = (d.front.as_ref().map(axis), d.up.as_ref().map(axis));
-    let (front, up) = match (front, up) {
-        (None, None) => return Ok(None),
-        (Some(f), Some(u)) => (f, u),
-        (Some(f), None) => (
-            f,
-            match f {
-                Axis::PosY | Axis::NegY => {
-                    return Err(format!(
-                        "front {f} lies along y, the default up: give up too (`up: '+z'`)"
-                    ));
-                }
-                _ => Axis::PosY,
-            },
-        ),
-        (None, Some(u)) => (
-            match u {
-                Axis::PosZ => Axis::NegY,
-                Axis::NegZ => Axis::PosY,
-                _ => Axis::PosZ,
-            },
-            u,
-        ),
+    let import = og_shape_tools::Import {
+        front: d.front.as_ref().map(axis),
+        up: d.up.as_ref().map(axis),
+        ..Default::default()
     };
-    if up.cross(front).is_none() {
-        return Err(format!(
-            "front {front} and up {up} lie along one axis; give two axes at right angles"
-        ));
-    }
-    Ok(Some((front, up)))
+    import.turns().then(|| import.orientation()).transpose()
 }
 
 /// The rotation taking `front` to +Z and `up` to +Y, as a glTF quaternion
