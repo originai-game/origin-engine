@@ -87,6 +87,10 @@ pub(crate) struct ElementFact {
     when: Option<String>,
     amount: Option<String>,
     stretch: Option<String>,
+    /// An emitter's particle slots, its sub-emitters' included: its
+    /// capacity, not what it spawns or keeps alive (`og preview vfx`
+    /// and the render dump count those).
+    slots: Option<u64>,
 }
 
 fn normalize_id(raw: &str) -> String {
@@ -338,8 +342,9 @@ fn facts_from_vfx(bundle: &Bundle, id: &str, vfx: &Vfx) -> VfxFacts {
     let mut derived_inline_assets = Vec::new();
     let mut seen_emitters = BTreeSet::new();
     let mut used_params = BTreeSet::new();
+    let mut element_slots = vec![None; vfx.elements.len()];
 
-    for el in &vfx.elements {
+    for (i, el) in vfx.elements.iter().enumerate() {
         for p in [el.when, el.amount, el.stretch].into_iter().flatten() {
             used_params.insert(p);
         }
@@ -348,6 +353,7 @@ fn facts_from_vfx(bundle: &Bundle, id: &str, vfx: &Vfx) -> VfxFacts {
         }
         match &el.kind {
             VfxKind::Emitter { id: em_id, .. } => {
+                let before = slot_budget;
                 inspect_emitter_blob(
                     bundle,
                     em_id,
@@ -361,6 +367,7 @@ fn facts_from_vfx(bundle: &Bundle, id: &str, vfx: &Vfx) -> VfxFacts {
                     &mut derived_inline_assets,
                     true,
                 );
+                element_slots[i] = Some(slot_budget - before);
             }
             VfxKind::Mesh { effect, .. } => {
                 push_unique(&mut ui_unsupported, "mesh");
@@ -445,6 +452,7 @@ fn facts_from_vfx(bundle: &Bundle, id: &str, vfx: &Vfx) -> VfxFacts {
                     when: e.when.map(name),
                     amount: e.amount.map(name),
                     stretch: e.stretch.map(name),
+                    slots: element_slots[index],
                 }
             })
             .collect(),
@@ -566,6 +574,9 @@ fn format_human(f: &VfxFacts) -> String {
             "  [{}] {} at {}s, life {}s",
             e.index, e.kind, e.at, e.life
         );
+        if let Some(slots) = e.slots {
+            let _ = write!(out, ", {slots} slots");
+        }
         for (key, value) in [
             ("when", &e.when),
             ("amount", &e.amount),

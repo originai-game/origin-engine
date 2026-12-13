@@ -28,7 +28,7 @@
 // day stage, which lit effects such as smoke, dust and debris read on:
 // `--stage day --only <those>` after the dusk run re-renders them alone),
 // preview/<effect>.cost.json (its peak GPU milliseconds over an empty frame,
-// its draws, particle slots and measured bounds) and preview/cover.png, and
+// its draws, particles (slots, live, spawned) and measured bounds) and preview/cover.png, and
 // its timing back into assets.json's effects:
 //
 // 1. the shots, `og preview vfx --no-cost` for the pack's effects in one
@@ -362,7 +362,7 @@ function preview(args: PreviewArgs) {
         engine: assets.engine,
         device,
         peakFrameMs: record.cost.peakFrameMs,
-        peakParticles: record.peakParticles,
+        particles: record.particles,
         draws: record.draws,
         // Measured by the preview: null for an effect that draws nothing
         // over black (and for a vfx2d).
@@ -405,7 +405,7 @@ function preview(args: PreviewArgs) {
     console.log(`on ${device}, each effect over its own run's empty frames`);
     for (const [rel, c] of rows) {
       const m = c.peakFrameMs;
-      console.log(`${rel}\t+${m.total.toFixed(3)} ms\tsim ${m.sim.toFixed(3)}\ttransparent +${m.transparent.toFixed(3)}\tparticles ${c.peakParticles}\tdraws ${c.draws}`);
+      console.log(`${rel}\t+${m.total.toFixed(3)} ms\tsim ${m.sim.toFixed(3)}\ttransparent +${m.transparent.toFixed(3)}\tslots ${c.particles.capacity}\tlive ${c.particles.peakAlive}\tdraws ${c.draws}`);
     }
   } finally {
     if (!args.keep) rmSync(root, { recursive: true, force: true });

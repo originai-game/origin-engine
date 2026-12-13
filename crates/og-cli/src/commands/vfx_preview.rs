@@ -45,7 +45,10 @@
 //!    camera placed so the measured core fills the view (an effect that
 //!    draws nothing measurable gets the default view) and an effect
 //!    anchored at its centre raised to stand whole on the ground, each with the
-//!    render dump's draw calls and particle slots, tiled row-major into
+//!    render dump's draw calls, particles (`particles`: slots, the peak
+//!    live count, spawned, null where compute's count had not come back),
+//!    each element's frames enabled, active and drawn (`layers`) and the
+//!    transparency overflow (`transparency`), tiled row-major into
 //!    `<out>/<effect>.png`, and the engine's warnings in that run that
 //!    quote the effect's id;
 //! 4. **cost**, one short traced run per effect: the 90th percentile of its
@@ -1040,7 +1043,12 @@ fn view_command(b: Option<Bounds>, lift: f64) -> String {
 struct Shots {
     sheet: PathBuf,
     draws: u64,
-    particles: u64,
+    /// Its particles over the frames: slots, live, spawned (`particles`).
+    particles: Value,
+    /// Each element over the frames (`layers`).
+    layers: Value,
+    /// Order-independent transparency's overflow over the frames.
+    transparency: Value,
     /// The engine's warnings of the run that name the effect.
     warnings: Vec<String>,
     /// Ticks from the effect's start to each frame.
@@ -1133,7 +1141,8 @@ fn shots(
             }
             let (cols, rows) = grid(ticks.len());
             let mut sheet = RgbaImage::new(size.0 * cols, size.1 * rows);
-            let (mut draws, mut particles) = (0, 0);
+            let mut draws = 0;
+            let mut frames = Vec::new();
             for n in 0..ticks.len() as u32 {
                 let frame = open(&dir.join(format!("s{i}-{n}.png")))?;
                 image::imageops::overlay(
@@ -1159,10 +1168,13 @@ fn shots(
                         ));
                     }
                 }
-                let p = &dump["particles"];
-                particles = particles
-                    .max(p["capacity"].as_u64().unwrap_or(0) + p["cpu"].as_u64().unwrap_or(0));
+                frames.push(dump);
             }
+            let (particles, layers, transparency) = if hud {
+                (Value::Null, Value::Null, Value::Null)
+            } else {
+                frame_facts(&frames, &effects[i].id)
+            };
             warnings.sort();
             warnings.dedup();
             let path = out.join(format!("{}.png", effects[i].id));
@@ -1175,6 +1187,8 @@ fn shots(
                 sheet: path,
                 draws,
                 particles,
+                layers,
+                transparency,
                 warnings,
                 ticks,
             });
@@ -1182,6 +1196,95 @@ fn shots(
         stage.done(&dir);
     }
     Ok(done)
+}
+
+/// What the shots' render dumps say of `effect`, alone on the stage:
+/// its particles (the peak of their slots and live count, the particles
+/// spawned by the last frame shot, the frames whose live count compute had
+/// not read back yet), each element's frames enabled, active and drawn with
+/// its system's peaks (a cue's frames null), and the transparency overflow.
+/// Unknown is null, never 0.
+fn frame_facts(frames: &[Value], effect: &str) -> (Value, Value, Value) {
+    let peak = |group: &str, key: &str| frames.iter().filter_map(|f| f[group][key].as_u64()).max();
+    let unknown = frames
+        .iter()
+        .filter(|f| f["particles"]["alive"].is_null())
+        .count();
+    let particles = json!({
+        "capacity": peak("particles", "capacity"),
+        "peakAlive": peak("particles", "alive"),
+        "peakCpu": peak("particles", "cpu"),
+        "spawned": peak("particles", "spawned"),
+        "aliveLag": peak("particles", "aliveLag"),
+        "aliveUnknownFrames": unknown,
+        "gpuSpills": peak("particles", "gpuSpills"),
+    });
+    let mut layers: BTreeMap<u64, Value> = BTreeMap::new();
+    for f in frames {
+        let mine = f["vfx"]["effects"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| e["asset"] == effect);
+        for e in mine {
+            for l in e["layers"].as_array().into_iter().flatten() {
+                let Some(index) = l["index"].as_u64() else {
+                    continue;
+                };
+                let row = layers.entry(index).or_insert_with(|| {
+                    json!({
+                        "index": index, "kind": l["kind"], "enabled": false,
+                        "activeFrames": l["active"].is_boolean().then_some(0), "drawnFrames": l["drawn"].is_boolean().then_some(0),
+                        "peakAlive": null, "spawned": null,
+                        "path": null, "halfRes": false, "spilled": false, "minShare": null, "minThinning": null,
+                    })
+                });
+                let add = |row: &mut Value, k: &str, yes: bool| {
+                    if let Some(n) = row[k].as_u64() {
+                        row[k] = json!(n + u64::from(yes));
+                    }
+                };
+                row["enabled"] = json!(row["enabled"] == true || l["enabled"] == true);
+                add(row, "activeFrames", l["active"] == true);
+                add(row, "drawnFrames", l["drawn"] == true);
+                if let Some(share) = e["share"].as_f64() {
+                    row["minShare"] =
+                        json!(row["minShare"].as_f64().map_or(share, |m| m.min(share)));
+                }
+                let s = &l["particles"];
+                if !s.is_null() {
+                    row["path"] = s["path"].clone();
+                    row["halfRes"] = json!(row["halfRes"] == true || s["halfRes"] == true);
+                    row["spilled"] = json!(row["spilled"] == true || s["spilled"] == true);
+                    if let Some(t) = s["thinning"].as_f64() {
+                        row["minThinning"] =
+                            json!(row["minThinning"].as_f64().map_or(t, |m| m.min(t)));
+                    }
+                    for (k, from) in [("peakAlive", "alive"), ("spawned", "spawned")] {
+                        if let Some(a) = s[from].as_u64() {
+                            row[k] = json!(row[k].as_u64().map_or(a, |m| m.max(a)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fn t(f: &Value) -> &Value {
+        &f["transparency"]
+    }
+    let oit = frames.iter().any(|f| t(f)["oit"] == true);
+    let transparency = json!({
+        "oit": oit,
+        "layers": peak("transparency", "layers"),
+        "peakFallbackPixels": frames.iter().filter(|f| t(f)["oit"] == true && t(f)["fallbackLag"].is_u64())
+            .filter_map(|f| t(f)["fallbackPixels"].as_u64()).max(),
+        "fallbackLag": peak("transparency", "fallbackLag"),
+    });
+    (
+        particles,
+        Value::Array(layers.into_values().collect()),
+        transparency,
+    )
 }
 
 /// A rendered frame of a trace: its tick, its milliseconds and each
@@ -1840,7 +1943,9 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
                 "raised": if stage.context["enabled"] == true { 0.0 } else { b.map_or(0.0, |m| (m.lift() * 100.0).round() / 100.0) },
                 "context": stage.context,
                 "draws": a.hud_unit.is_none().then_some(s.draws),
-                "peakParticles": a.hud_unit.is_none().then_some(s.particles),
+                "particles": s.particles,
+                "layers": s.layers,
+                "transparency": s.transparency,
                 "warnings": s.warnings,
                 "cost": Value::Null,
             }));
@@ -1916,11 +2021,57 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
             r["effect"].as_str().unwrap_or_default()
         );
         if a.hud_unit.is_none() {
+            let p = &r["particles"];
             let _ = writeln!(
                 human,
-                "  draws {}, particle slots {}",
-                r["draws"], r["peakParticles"]
+                "  draws {}, particle slots {}, live at most {}, spawned {}",
+                r["draws"], p["capacity"], p["peakAlive"], p["spawned"]
             );
+            let t = &r["transparency"];
+            if t["oit"] == true && t["layers"].as_u64().is_some_and(|n| n > 0) {
+                let _ = writeln!(
+                    human,
+                    "  transparency: {} layers a pixel, at most {} pixels over them",
+                    t["layers"], t["peakFallbackPixels"]
+                );
+            } else if t["oit"] == true {
+                let _ = writeln!(human, "  transparency: weighted, no per-pixel layers");
+            }
+            for l in r["layers"].as_array().into_iter().flatten() {
+                let frames = if l["activeFrames"].is_null() {
+                    "a cue, not drawn".to_string()
+                } else {
+                    format!(
+                        "active in {} frames, drawn in {}",
+                        l["activeFrames"], l["drawnFrames"]
+                    )
+                };
+                let mut live = if l["peakAlive"].is_null() {
+                    String::new()
+                } else {
+                    format!(", live at most {}", l["peakAlive"])
+                };
+                if let Some(t) = l["minThinning"].as_f64().filter(|t| *t < 1.0) {
+                    let _ = write!(live, ", thinned to {t}");
+                }
+                if l["spilled"] == true {
+                    live.push_str(", spilled to the CPU");
+                }
+                if l["halfRes"] == true {
+                    live.push_str(", half resolution");
+                }
+                let _ = writeln!(
+                    human,
+                    "  [{}] {}: {}{frames}{live}",
+                    l["index"],
+                    l["kind"].as_str().unwrap_or_default(),
+                    if l["enabled"] == false {
+                        "disabled, "
+                    } else {
+                        ""
+                    },
+                );
+            }
         }
         if let Some(c) = r["cost"].as_object() {
             let ms = &c["peakFrameMs"];
@@ -1946,6 +2097,21 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_distinguishes_capacity_missing_readbacks_and_measured_zero() {
+        let frames = [
+            json!({"particles":{"capacity":70,"alive":null},"transparency":{"oit":true,"fallbackLag":null}}),
+            json!({"particles":{"capacity":60,"alive":43},"transparency":{"oit":true,"fallbackLag":1,"fallbackPixels":0}}),
+        ];
+        let (p, _, t) = frame_facts(&frames[..1], "hit");
+        assert!(p["peakAlive"].is_null() && t["peakFallbackPixels"].is_null());
+        let (p, _, t) = frame_facts(&frames, "hit");
+        assert_eq!(p["capacity"], 70);
+        assert_eq!(p["peakAlive"], 43);
+        assert_eq!(p["aliveUnknownFrames"], 1);
+        assert_eq!(t["peakFallbackPixels"], 0);
+    }
 
     #[test]
     fn preview_indices_keep_the_requested_frames_in_playback_order() {
