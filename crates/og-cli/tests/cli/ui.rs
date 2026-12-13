@@ -25,7 +25,7 @@ fn vfx_pack_installs_checked_pixel_effects_and_cooks() {
     write("pack/content/hit.ts", declaration);
     let add = || {
         let req = serde_json::json!({
-            "ops": [{ "op": "installPack", "kind": "vfx", "pack": dir.join("pack") }]
+            "ops": [{ "op": "installPack", "kind": "vfx", "pack": dir.join("pack"), "anyEngine": true }]
         });
         og().args(["apply", "--input", &req.to_string(), "--json", "--project"])
             .arg(&dir)

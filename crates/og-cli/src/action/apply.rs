@@ -132,7 +132,7 @@ pub enum ApplyOp {
         pack: String,
         #[serde(default)]
         force: bool,
-        #[serde(default)]
+        #[serde(default, rename = "anyEngine")]
         any_engine: bool,
     },
     /// Create or synchronize a localization string table from extracted usages.
