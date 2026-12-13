@@ -19,10 +19,10 @@
 #                                                     written after the files it names; the launcher installs an
 #                                                     x.y.z+<sha> pin through it
 #   main/latest.json                                  build.json's bytes, Cache-Control no-cache, last, and only
-#                                                     while <sha> is origin/main's head
+#                                                     when <sha> descends from the build it names: it only moves forward
 #
-# A commit whose build.json is already public is not built again; main moves
-# to it when it is the head. Keys never hold `+` (S3 reads it as a space).
+# A commit whose build.json is already public is not built again; main still
+# moves to it when it is newer. Keys never hold `+` (S3 reads it as a space).
 # Needs cargo, zig and cargo-zigbuild (scripts/install-tools.sh), and
 # ENGINE_BUILDS_S3_ACCESS_KEY_ID and ENGINE_BUILDS_S3_SECRET_ACCESS_KEY.
 set -euo pipefail
@@ -81,8 +81,9 @@ else
   put "$sha/build.json" application/json
 fi
 
-if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$sha" ]; then
-  og_say "publish-dev: origin/main moved past $sha; main/latest.json stays"
+current="$(curl -fsS -H 'Cache-Control: no-cache' "$BASE/main/latest.json?t=$(date +%s%N)" 2>/dev/null | jq -r .revision || true)"
+if [ -n "$current" ] && ! { git cat-file -e "$current^{commit}" 2>/dev/null && git merge-base --is-ancestor "$current" "$sha"; }; then
+  og_say "publish-dev: main is $current, which $sha does not descend from; main/latest.json stays"
   exit 0
 fi
 mkdir -p "$dir/main"
