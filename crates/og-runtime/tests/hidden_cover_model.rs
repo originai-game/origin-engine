@@ -32,6 +32,9 @@ impl RenderBackend for Scatters {
         self.0.set(scene.world.scatters.len());
         Ok(())
     }
+    fn texture_uploaded(&self, _: &RenderScene, _: og_render::TextureHandle) -> bool {
+        true
+    }
     fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<RgbaImage> {
         None
     }
@@ -78,9 +81,19 @@ fn a_cover_model_whose_group_is_not_resident_draws_no_copies() {
         "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/tree.gltf'});",
     )
     .unwrap();
+    // The renderer uploads the ground's stand-in while the tree waits for
+    // the same pack. Repeated uploads must not restart its transcode.
+    image::RgbaImage::from_pixel(512, 512, image::Rgba([20, 90, 40, 255]))
+        .save(root.join("assets/ground.png"))
+        .unwrap();
+    std::fs::write(
+        root.join("content/ground.ts"),
+        "import {file} from '@origingame/engine/author';export default file.import({kind:'texture',source:'assets/ground.png'});",
+    )
+    .unwrap();
     std::fs::write(
         root.join("content/scene.ts"),
-        "import {file,ref} from '@origingame/engine/author';export default file.scene({streams:{wood:{assets:[ref('base/tree')]}}});",
+        "import {file,ref} from '@origingame/engine/author';export default file.scene({streams:{wood:{assets:[ref('base/tree'),ref('base/ground')]}}});",
     )
     .unwrap();
     let cooked = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
@@ -92,6 +105,7 @@ fn a_cover_model_whose_group_is_not_resident_draws_no_copies() {
     let engine = og_engine_create(game, &encode(json!({"root": root}))).unwrap();
     let drawn = Rc::new(Cell::new(0));
     set_render_backend(engine, Some(Box::new(Scatters(drawn.clone())))).unwrap();
+    og_load_texture(engine, "base/ground".into()).unwrap();
     let model = og_load_gltf(engine, "base/tree".into(), None).unwrap();
     let set = og_terrain_create_instances(
         engine,
@@ -107,7 +121,7 @@ fn a_cover_model_whose_group_is_not_resident_draws_no_copies() {
     }
     let frames = |n: usize| {
         for _ in 0..n {
-            assert!(og_engine_advance(engine, 5).ok);
+            assert!(og_engine_advance(engine, 1).ok);
             assert!(og_engine_frame(engine, 0.0).ok);
         }
         drawn.get()
@@ -119,7 +133,10 @@ fn a_cover_model_whose_group_is_not_resident_draws_no_copies() {
     ));
 
     og_stream_request(engine, "wood".into()).unwrap();
-    let resident = (0..60).any(|_| frames(1) > 0);
+    let resident = (0..200).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        frames(1) > 0
+    });
     assert!(resident, "the copies draw once their group is resident");
     assert!(og_engine_destroy(engine));
     std::fs::remove_dir_all(root).unwrap();

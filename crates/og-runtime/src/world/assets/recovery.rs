@@ -15,15 +15,17 @@ pub(crate) fn release_uploaded_textures(
         {
             continue;
         }
-        uploaded_ids.push(id.clone());
         let owner = rs.decoded.bundles.get(&texture).copied();
         let id = {
             let a = eng.assets.borrow();
-            if a.group_from(id, owner)
-                .is_some_and(|g| !a.stream.resident(&g))
-            {
+            // Uploading a stand-in must not cancel the transcode that
+            // replaces it. The pack can already be resident at this point.
+            if a.group_from(id, owner).is_some_and(|g| {
+                !a.stream.resident(&g) || a.stream.texture_placeholder(&g, texture)
+            }) {
                 continue;
             }
+            uploaded_ids.push(id.clone());
             // A pending swap still displays its old source; a completed
             // swap changes the revision and resets its recovery closure.
             if a.bundle_from(&og_bundle::runtime::mips_id(id), owner)

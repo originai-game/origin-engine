@@ -554,6 +554,14 @@ impl Streams {
         self.find(group)
             .is_some_and(|i| self.groups[i].state == State::Resident)
     }
+
+    pub(crate) fn texture_placeholder(&self, group: &str, texture: TextureHandle) -> bool {
+        self.slots.get(group).is_some_and(|slots| {
+            slots.iter().any(|(slot, up)| {
+                !*up && matches!(slot, Slot::Texture { handle, .. } if *handle == texture)
+            })
+        })
+    }
 }
 
 fn tick_of(eng: &Engine) -> u64 {
