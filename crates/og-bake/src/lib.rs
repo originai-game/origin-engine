@@ -21,6 +21,7 @@ pub mod atrous;
 pub mod bvh;
 #[cfg(feature = "gpu-preview")]
 pub mod gpu;
+pub mod impostor;
 pub mod lightmap;
 pub mod mis;
 pub mod oidn;

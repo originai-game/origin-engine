@@ -1280,7 +1280,7 @@ fn plan_model<'a>(
     if let Some(b) = mesh_for(s, options)
         .ok()
         .and_then(|m| m.impostor)
-        .map(|b| b.resolved(g))
+        .map(|b| impostor::resolved(b, g))
     {
         let size = [
             b.grid.to_le_bytes(),

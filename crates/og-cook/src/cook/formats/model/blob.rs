@@ -752,7 +752,11 @@ pub fn cook(
     // bounds', as og-runtime's levels use), its error two atlas texels.
     let mut impostors = Vec::new();
     let mut impostor_materials = Vec::new();
-    if let Some(b) = opts.impostor.filter(|_| !proxy).map(|b| b.resolved(src)) {
+    if let Some(b) = opts
+        .impostor
+        .filter(|_| !proxy)
+        .map(|b| super::impostor::resolved(b, src))
+    {
         let [albedo, normal, material] = impostor_ids(id);
         let (material_offset, material_len) = strings.add(&material);
         impostor_materials.push(ImpostorMaterialRow {
