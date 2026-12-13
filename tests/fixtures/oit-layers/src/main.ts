@@ -1,0 +1,7 @@
+// src/scene.ts at one sample a pixel:
+//
+//   og run tests/fixtures/oit-layers --size 1600x900 --commands "1:screenshot;2:screenshot;3:screenshot;3.7:screenshot;4.1:screenshot;4.15:quit"
+import { og } from "@origingame/engine";
+import { scene } from "./scene.ts";
+
+export default og.game(scene("off"));
