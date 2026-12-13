@@ -10,10 +10,11 @@ use og_interop::obj::write::obj;
 use og_shape::mesh::Solid;
 use og_shape_tools::Material;
 
-use super::args::{Args, IMPORT_OPTIONS};
 use super::report::{object, string};
 use super::source::{Local, Mesh, extension, load_mesh, scene};
 use super::{Failure, Files, failed};
+use crate::action::ProjectCtx;
+use crate::commands::export::ExportModelReq;
 
 fn bad_extension(out: &Path) -> Failure {
     Failure::Usage(format!(
@@ -158,14 +159,20 @@ pub fn write_solid(
 }
 
 /// The command line.
-pub fn run(a: &Args) -> Result<String, Failure> {
-    let mut known = vec!["-o", "--out"];
-    known.extend(IMPORT_OPTIONS);
-    a.only(&known)?;
-    let out = a.out()?;
+pub fn run(ctx: &ProjectCtx, req: &ExportModelReq) -> Result<String, Failure> {
+    let out = ctx.resolve_caller_path(&req.out);
     if !["glb", "obj"].contains(&extension(&out).as_str()) {
         return Err(bad_extension(&out));
     }
-    let mesh = load_mesh(&Local, &a.input()?, &a.import()?)?;
+    let mesh = load_mesh(
+        &Local,
+        &ctx.resolve_caller_path(&req.input),
+        &super::import(
+            req.unit_mm,
+            req.z_up,
+            req.up.as_deref(),
+            req.front.as_deref(),
+        )?,
+    )?;
     export(&Local, &mesh, &out)
 }

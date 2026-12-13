@@ -21,10 +21,11 @@ use og_shape_tools::{ColorSpace, Measure, Scene};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-use super::args::{Args, IMPORT_OPTIONS};
+use super::actions::InspectModelReq;
 use super::report::{array, object, string};
 use super::source::{Local, Mesh, load_mesh};
 use super::{Failure, failed};
+use crate::action::ProjectCtx;
 
 /// What to measure besides the defaults. The zero value skips the exact
 /// self-intersection count.
@@ -304,40 +305,45 @@ pub(super) fn colour(m: &og_shape_tools::Material) -> [u8; 3] {
     linear.map(|c| (srgb(c.clamp(0.0, 1.0)) * 255.0).round() as u8)
 }
 
-/// The project the model is in: `--project`, else the nearest folder
-/// above the model (or the current one) holding a project.ts.
-pub fn project_of(a: &Args, input: &Path) -> Result<Option<PathBuf>, Failure> {
-    if let Some(p) = a.value(&["--project"])? {
-        return Ok(Some(PathBuf::from(p)));
-    }
+/// The nearest project above the model.
+pub(super) fn project_of(input: &Path) -> Option<PathBuf> {
     let start = std::path::absolute(input)
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
         .or_else(|| std::env::current_dir().ok());
-    Ok(start.and_then(|s| {
+    start.and_then(|s| {
         s.ancestors()
             .find(|d| d.join("og-project.json").is_file())
             .map(Path::to_path_buf)
-    }))
+    })
 }
 
 /// The command line.
-pub fn run(a: &Args) -> Result<String, Failure> {
-    let mut known = vec!["--intersections", "--axes", "--project"];
-    known.extend(IMPORT_OPTIONS);
-    a.only(&known)?;
-    let input = a.input()?;
-    let source = load_mesh(&Local, &input, &a.import()?)?;
+pub fn run(ctx: &ProjectCtx, req: &InspectModelReq) -> Result<String, Failure> {
+    if req.view.is_some() {
+        return Err(Failure::Usage("unknown option --view".into()));
+    }
+    let input = ctx.resolve_caller_path(&req.input);
+    let source = load_mesh(
+        &Local,
+        &input,
+        &super::import(
+            req.unit_mm,
+            req.z_up,
+            req.up.as_deref(),
+            req.front.as_deref(),
+        )?,
+    )?;
     let report = measure(
         &source,
         &MeasureDesc {
-            intersections: a.switch("--intersections"),
-            axes: a.switch("--axes"),
+            intersections: req.intersections,
+            axes: req.axes,
         },
     )?;
     // The project's art contract, when it has one; a look that cannot be
     // read (an uncooked project) is said, not fatal.
-    let (contract, look_error) = match project_of(a, &input)? {
+    let (contract, look_error) = match project_of(&input) {
         Some(root) => match crate::style_check::contract(&root) {
             Ok(c) => (c, None),
             Err(e) => (None, Some(e)),

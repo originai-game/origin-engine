@@ -13,10 +13,11 @@ use og_author::source_schemas::world::model::process::DecimateBackend;
 use og_cook::cook::mesh_ops;
 use og_shape_tools::{Decimate, Import, Measure};
 
-use super::args::{Args, IMPORT_OPTIONS};
+use super::actions::ProcessDecimateReq;
 use super::report::{self, array, object};
 use super::source::{Local, extension, load_mesh};
 use super::{Failure, Files, failed};
+use crate::action::ProjectCtx;
 
 /// What to decimate. The zero value has no input.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -134,25 +135,8 @@ pub fn decimate(files: &dyn Files, d: &DecimateDesc) -> Result<String, Failure> 
 }
 
 /// The command line.
-pub fn run(a: &Args) -> Result<String, Failure> {
-    a.only(&[
-        "-o",
-        "--out",
-        "--ratio",
-        "--target",
-        "--max-error",
-        "--lock-border",
-        "--merge-charts",
-        "--cross-color-borders",
-        "--lods",
-        "--lod-ratios",
-        "--backend",
-        IMPORT_OPTIONS[0],
-        IMPORT_OPTIONS[1],
-        IMPORT_OPTIONS[2],
-        IMPORT_OPTIONS[3],
-    ])?;
-    let backend = match a.value(&["--backend"])? {
+pub fn run(ctx: &ProjectCtx, req: &ProcessDecimateReq) -> Result<String, Failure> {
+    let backend = match req.backend.as_deref() {
         None | Some("auto") => None,
         Some("meshopt") => Some(DecimateBackend::Meshopt),
         Some("qem") => Some(DecimateBackend::Qem),
@@ -163,16 +147,16 @@ pub fn run(a: &Args) -> Result<String, Failure> {
         }
     };
     let dec = Decimate {
-        ratio: a.number("--ratio")?.unwrap_or(0.0),
-        target: a.number("--target")?.unwrap_or(0),
-        max_error: a.number("--max-error")?.unwrap_or(0.0),
-        lock_border: a.switch("--lock-border"),
-        merge_charts: a.number("--merge-charts")?.unwrap_or(0.0),
-        cross_color_borders: a.switch("--cross-color-borders"),
+        ratio: req.ratio.unwrap_or(0.0),
+        target: req.target.unwrap_or(0) as usize,
+        max_error: req.max_error.unwrap_or(0.0),
+        lock_border: req.lock_border,
+        merge_charts: req.merge_charts.unwrap_or(0.0),
+        cross_color_borders: req.cross_color_borders,
         ..Default::default()
     };
     // `--lod-ratios 0.5,0.2,0.05`: one share a level.
-    let lod_ratios: Vec<f64> = match a.value(&["--lod-ratios"])? {
+    let lod_ratios: Vec<f64> = match req.lod_ratios.as_deref() {
         None => Vec::new(),
         Some(list) => list
             .split(',')
@@ -188,13 +172,18 @@ pub fn run(a: &Args) -> Result<String, Failure> {
     decimate(
         &Local,
         &DecimateDesc {
-            input: a.input()?,
-            import: a.import()?,
+            input: ctx.resolve_caller_path(&req.input),
+            import: super::import(
+                req.unit_mm,
+                req.z_up,
+                req.up.as_deref(),
+                req.front.as_deref(),
+            )?,
             decimate: dec,
             backend,
-            lods: a.number("--lods")?.unwrap_or(0),
+            lods: req.lods.unwrap_or(0),
             lod_ratios,
-            out: a.out_opt()?,
+            out: req.out.as_deref().map(|p| ctx.resolve_caller_path(p)),
         },
     )
 }

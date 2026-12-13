@@ -18,11 +18,12 @@ use std::path::PathBuf;
 use og_shape::mesh::Solid;
 use og_shape_tools::{Import, Pivot, Place, Size, place as place_parts};
 
-use super::args::{Args, IMPORT_OPTIONS};
+use super::actions::ProcessPlaceReq;
 use super::export::{encode_parts, written};
 use super::report::{self, object};
 use super::source::{Local, extension, load_mesh};
 use super::{Failure, Files, failed};
+use crate::action::ProjectCtx;
 
 /// What to place. The zero value has no input; with an input, it
 /// changes nothing.
@@ -165,67 +166,59 @@ pub fn pivot(v: &str) -> Result<Pivot, Failure> {
     }
 }
 
-/// The placement options of the command line.
-pub const OPTIONS: [&str; 8] = [
-    "--turn",
-    "--size",
-    "--pivot",
-    "--longest",
-    "--height",
-    "--width",
-    "--depth",
-    "--scale",
-];
-
-/// [`OPTIONS`] read into a placement (its axes are the import's).
-pub fn options(a: &Args) -> Result<Place, Failure> {
-    let mut sizes = Vec::new();
-    for (name, size) in [
-        ("--longest", Size::Longest as fn(f64) -> Size),
-        ("--height", Size::Height),
-        ("--width", Size::Width),
-        ("--depth", Size::Depth),
-    ] {
-        if let Some(v) = a.value(&[name])? {
-            sizes.push(size(length(name, v)?));
+mesh_options!(
+    ProcessPlaceReq,
+    pub(super) fn place_options(&self) -> Result<Place, Failure> {
+        let mut sizes = Vec::new();
+        for (name, value, size) in [
+            ("--longest", &self.longest, Size::Longest as fn(f64) -> Size),
+            ("--height", &self.height, Size::Height),
+            ("--width", &self.width, Size::Width),
+            ("--depth", &self.depth, Size::Depth),
+        ] {
+            if let Some(v) = value {
+                sizes.push(size(length(name, v)?));
+            }
         }
+        if let Some(f) = self.scale {
+            sizes.push(Size::Scale(f));
+        }
+        if let Some(v) = self.size.as_deref() {
+            sizes.push(Size::Fit(size(v)?));
+        }
+        if sizes.len() > 1 {
+            return Err(Failure::Usage(
+                "one size: --longest, --height, --width, --depth, --size or --scale".into(),
+            ));
+        }
+        Ok(Place {
+            turn: self.turn.unwrap_or(0.0),
+            size: sizes.pop().unwrap_or_default(),
+            pivot: self
+                .pivot
+                .as_deref()
+                .map(pivot)
+                .transpose()?
+                .unwrap_or_default(),
+            ..Default::default()
+        })
     }
-    if let Some(f) = a.number("--scale")? {
-        sizes.push(Size::Scale(f));
-    }
-    if let Some(v) = a.value(&["--size"])? {
-        sizes.push(Size::Fit(size(v)?));
-    }
-    if sizes.len() > 1 {
-        return Err(Failure::Usage(
-            "one size: --longest, --height, --width, --depth, --size or --scale".into(),
-        ));
-    }
-    Ok(Place {
-        turn: a.number("--turn")?.unwrap_or(0.0),
-        size: sizes.pop().unwrap_or_default(),
-        pivot: a
-            .value(&["--pivot"])?
-            .map(pivot)
-            .transpose()?
-            .unwrap_or_default(),
-        ..Default::default()
-    })
-}
+);
 
 /// The command line.
-pub fn run(a: &Args) -> Result<String, Failure> {
-    let mut known = vec!["-o", "--out"];
-    known.extend(IMPORT_OPTIONS);
-    known.extend(OPTIONS);
-    a.only(&known)?;
+pub fn run(ctx: &ProjectCtx, req: &ProcessPlaceReq) -> Result<String, Failure> {
     place(
         &Local,
         &PlaceDesc {
-            input: a.input()?,
-            import: a.import()?,
-            place: options(a)?,
-            out: a.out_opt()?,
+            input: ctx.resolve_caller_path(&req.input),
+            import: super::import(
+                req.unit_mm,
+                req.z_up,
+                req.up.as_deref(),
+                req.front.as_deref(),
+            )?,
+            place: req.place_options()?,
+            out: req.out.as_deref().map(|p| ctx.resolve_caller_path(p)),
         },
     )
 }

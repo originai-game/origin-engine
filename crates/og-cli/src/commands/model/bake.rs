@@ -34,10 +34,11 @@ use og_bake::projection::{
 use og_shape_tools::{Import, Material, Part, Scene, Texture, ViewCamera};
 use serde_json::{Value, json};
 
-use super::args::Args;
+use super::actions::BakeTexturesReq;
 use super::source::{Local, load_mesh};
 use super::views::View;
 use super::{Failure, Files, failed};
+use crate::action::ProjectCtx;
 
 /// What to bake. The zero value has no input and no views.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -367,10 +368,11 @@ fn write(
 }
 
 /// `--project <view>=<image>`, each.
-fn projections(a: &Args) -> Result<Vec<(View, PathBuf)>, Failure> {
-    a.values("--project")?
-        .into_iter()
+fn projections(ctx: &ProjectCtx, project: &[String]) -> Result<Vec<(View, PathBuf)>, Failure> {
+    project
+        .iter()
         .map(|v| {
+            let v = super::actions::resolve_image(ctx, v);
             let (view, image) = v.split_once('=').ok_or_else(|| {
                 Failure::Usage(format!("--project {v:?}: give <view>=<image.png>"))
             })?;
@@ -380,21 +382,20 @@ fn projections(a: &Args) -> Result<Vec<(View, PathBuf)>, Failure> {
 }
 
 /// The command line.
-pub fn run(a: &Args) -> Result<String, Failure> {
-    a.only(&["--project", "--size", "--view-size", "-o", "--out"])?;
-    let out = a.out_opt()?;
+pub fn run(ctx: &ProjectCtx, req: &BakeTexturesReq) -> Result<String, Failure> {
+    let out = req.out.as_deref().map(|p| ctx.resolve_caller_path(p));
     if let Some(dir) = &out {
         std::fs::create_dir_all(dir)
             .map_err(|e| Failure::Failed(format!("{}: {e}", dir.display())))?;
     }
-    let project = projections(a)?;
+    let project = projections(ctx, &req.project)?;
     bake(
         &Local,
         &BakeDesc {
-            input: a.input()?,
+            input: ctx.resolve_caller_path(&req.input),
             project,
-            size: a.number("--size")?.unwrap_or(0),
-            view_size: a.number("--view-size")?.unwrap_or(0),
+            size: req.size.unwrap_or(0),
+            view_size: req.view_size.unwrap_or(0),
             out,
         },
     )

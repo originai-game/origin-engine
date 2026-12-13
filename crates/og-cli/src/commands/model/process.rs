@@ -66,10 +66,11 @@ use og_interop::texture::Downsize;
 
 use og_interop::texture::downsize;
 
-use super::args::{Args, IMPORT_OPTIONS};
+use super::actions::ProcessMeshReq;
 use super::report::{self, object};
 use super::source::{Local, load_mesh};
 use super::{Failure, Files, failed};
+use crate::action::ProjectCtx;
 
 /// The chain. The zero value has no input and no budget (no
 /// decimation).
@@ -696,34 +697,11 @@ fn bake_onto(
 }
 
 /// The command line.
-pub fn run(a: &Args) -> Result<String, Failure> {
-    let mut known = vec![
-        "-o",
-        "--out",
-        "--budget",
-        "--ratio",
-        "--merge-charts",
-        "--cross-color-borders",
-        "--intersections",
-        "--unwrap",
-        "--max-texture",
-        "--ktx2",
-        "--etc1s",
-        "--webp",
-        "--ktx2-rdo",
-        "--bake",
-        "--bake-distance",
-        "--project",
-    ];
-    known.extend(IMPORT_OPTIONS);
-    known.extend(super::repair::OPTIONS);
-    known.extend(super::unwrap::OPTIONS);
-    known.extend(super::place::OPTIONS);
-    a.only(&known)?;
-    let mut repair = super::repair::options(a)?;
+pub fn run(ctx: &ProjectCtx, req: &ProcessMeshReq) -> Result<String, Failure> {
+    let mut repair = req.repair_options();
     repair.check_intersections = false;
-    let input = a.input()?;
-    let out = a.out_opt()?;
+    let input = ctx.resolve_caller_path(&req.input);
+    let out = req.out.as_deref().map(|p| ctx.resolve_caller_path(p));
     if let Some(dir) = out.as_ref().filter(|o| is_folder(o)) {
         for folder in ["sources", "content"] {
             let path = dir.join(folder);
@@ -734,26 +712,31 @@ pub fn run(a: &Args) -> Result<String, Failure> {
     process(
         &Local,
         &ProcessDesc {
-            import: a.import()?,
-            place: super::place::options(a)?,
+            import: super::import(
+                req.unit_mm,
+                req.z_up,
+                req.up.as_deref(),
+                req.front.as_deref(),
+            )?,
+            place: req.place_options()?,
             repair,
-            budget: a.number("--budget")?.unwrap_or(0),
-            ratio: a.number("--ratio")?.unwrap_or(0.0),
-            merge_charts: a.number("--merge-charts")?.unwrap_or(0.0),
-            cross_color_borders: a.switch("--cross-color-borders"),
-            unwrap: super::unwrap::options(a)?,
-            fresh_uvs: a.switch("--unwrap"),
-            intersections: a.switch("--intersections"),
-            texture_max: a.number("--max-texture")?.unwrap_or(0),
-            ktx2: a.switch("--ktx2"),
-            etc1s: a.switch("--etc1s"),
-            webp: a.switch("--webp"),
-            ktx2_rdo: a.number("--ktx2-rdo")?.unwrap_or(0.0),
-            bake: a.number("--bake")?.unwrap_or(0),
-            bake_distance: a.number("--bake-distance")?.unwrap_or(0.0),
+            budget: req.budget.unwrap_or(0) as usize,
+            ratio: req.ratio.unwrap_or(0.0),
+            merge_charts: req.merge_charts.unwrap_or(0.0),
+            cross_color_borders: req.cross_color_borders,
+            unwrap: req.unwrap_options(),
+            fresh_uvs: req.unwrap,
+            intersections: req.intersections,
+            texture_max: req.max_texture.unwrap_or(0),
+            ktx2: req.ktx2,
+            etc1s: req.etc1s,
+            webp: req.webp,
+            ktx2_rdo: req.ktx2_rdo.unwrap_or(0.0),
+            bake: req.bake.unwrap_or(0),
+            bake_distance: req.bake_distance.unwrap_or(0.0),
             out: out.clone().filter(|o| !is_folder(o)),
             prop: out.filter(|o| is_folder(o)),
-            project: super::measure::project_of(a, &input)?,
+            project: super::measure::project_of(&input),
             input,
         },
     )

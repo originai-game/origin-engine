@@ -10,11 +10,12 @@ use std::path::{Path, PathBuf};
 
 use og_shape_tools::{Part, Preview, Scene, UvView, ViewCamera, uv_view};
 
-use super::args::{Args, IMPORT_OPTIONS};
+use super::actions::PreviewModelReq;
 use super::export::written;
 use super::report::{array, object, string};
 use super::source::{Local, Mesh, load_mesh};
 use super::{Failure, Files, failed, views};
+use crate::action::ProjectCtx;
 
 /// The views and how to lay them out. The zero value is the kernel's
 /// default turntable (`og_shape_tools::Preview`) in one row.
@@ -483,110 +484,103 @@ pub fn write(files: &dyn Files, out: &Path, r: &Rendered) -> Result<String, Fail
 }
 
 /// The command line.
-pub fn run(a: &Args) -> Result<String, Failure> {
-    a.only(&[
-        "-o",
-        "--out",
-        "--views",
-        "--width",
-        "--height",
-        "--columns",
-        "--elevation",
-        "--azimuth",
-        "--no-edges",
-        "--no-ground",
-        "--fov",
-        "--unlit",
-        "--each",
-        "--uv",
-        "--uv-size",
-        "--clip",
-        "--morph",
-        "--time",
-        "--frames",
-        "--env",
-        "--axes",
-        IMPORT_OPTIONS[0],
-        IMPORT_OPTIONS[1],
-        IMPORT_OPTIONS[2],
-        IMPORT_OPTIONS[3],
-    ])?;
+pub fn run(ctx: &ProjectCtx, req: &PreviewModelReq) -> Result<String, Failure> {
+    let load = || {
+        load_mesh(
+            &Local,
+            &ctx.resolve_caller_path(&req.input),
+            &super::import(
+                req.unit_mm,
+                req.z_up,
+                req.up.as_deref(),
+                req.front.as_deref(),
+            )?,
+        )
+    };
+    let out = ctx.resolve_caller_path(&req.out);
     // `--views front,right,…`: one cut-out PNG a named view into the
     // directory `--out`.
-    if let Some(list) = a.value(&["--views"])?
+    if let Some(list) = req.views.as_deref()
         && list.chars().any(|c| c.is_ascii_alphabetic())
     {
-        a.only(&[
-            "-o",
-            "--out",
-            "--views",
-            "--width",
-            "--unlit",
-            IMPORT_OPTIONS[0],
-            IMPORT_OPTIONS[1],
-            IMPORT_OPTIONS[2],
-            IMPORT_OPTIONS[3],
-        ])?;
-        let source = load_mesh(&Local, &a.input()?, &a.import()?)?;
-        let size = a.number("--width")?.unwrap_or(1024);
-        return named(
-            &source,
-            &views::parse(list)?,
-            size,
-            &a.out()?,
-            a.switch("--unlit"),
-        );
+        for (set, flag) in [
+            (req.height.is_some(), "--height"),
+            (req.columns.is_some(), "--columns"),
+            (req.elevation.is_some(), "--elevation"),
+            (req.azimuth.is_some(), "--azimuth"),
+            (req.no_edges, "--no-edges"),
+            (req.no_ground, "--no-ground"),
+            (req.fov.is_some(), "--fov"),
+            (req.each, "--each"),
+            (req.uv, "--uv"),
+            (req.uv_size.is_some(), "--uv-size"),
+            (req.clip.is_some(), "--clip"),
+            (req.morph.is_some(), "--morph"),
+            (req.time.is_some(), "--time"),
+            (req.frames.is_some(), "--frames"),
+            (req.env.is_some(), "--env"),
+            (req.axes, "--axes"),
+        ] {
+            if set {
+                return Err(Failure::Usage(format!("unknown option {flag}")));
+            }
+        }
+        let source = load()?;
+        let size = req.width.unwrap_or(1024);
+        return named(&source, &views::parse(list)?, size, &out, req.unlit);
     }
-    let out = a.out()?;
-    if a.value(&["--uv-size"])?.is_some() && !a.switch("--uv") {
+    if req.uv_size.is_some() && !req.uv {
         return Err(Failure::Usage("--uv-size goes with --uv".into()));
     }
     let d = PreviewDesc {
         preview: Preview {
-            width: a.number("--width")?.unwrap_or(0),
-            height: a.number("--height")?.unwrap_or(0),
-            views: a.number("--views")?.unwrap_or(0),
-            elevation: a.number::<f64>("--elevation")?.map(f64::to_radians),
-            azimuth: a.number::<f64>("--azimuth")?.unwrap_or(0.0).to_radians(),
-            no_edges: a.switch("--no-edges"),
-            no_ground: a.switch("--no-ground"),
-            fov: a.number::<f64>("--fov")?.map(f64::to_radians),
-            unlit: a.switch("--unlit"),
+            width: req.width.unwrap_or(0),
+            height: req.height.unwrap_or(0),
+            views: match req.views.as_deref() {
+                Some(v) => v
+                    .parse()
+                    .map_err(|_| Failure::Usage(format!("--views: not a number: {v:?}")))?,
+                None => 0,
+            },
+            elevation: req.elevation.map(f64::to_radians),
+            azimuth: req.azimuth.unwrap_or(0.0).to_radians(),
+            no_edges: req.no_edges,
+            no_ground: req.no_ground,
+            fov: req.fov.map(f64::to_radians),
+            unlit: req.unlit,
             frame: None,
             transparent: false,
             aim: None,
         },
-        columns: a.number("--columns")?.unwrap_or(0),
-        each: a.switch("--each"),
-        uv: if a.switch("--uv") {
+        columns: req.columns.unwrap_or(0),
+        each: req.each,
+        uv: if req.uv {
             Some(UvView {
-                size: a.number("--uv-size")?.unwrap_or(0),
+                size: req.uv_size.unwrap_or(0),
             })
         } else {
             None
         },
         // `--time` or `--frames` alone take the file's first clip.
-        clip: match a.value(&["--clip"])? {
+        clip: match req.clip.as_deref() {
             Some(c) => Some(c.to_string()),
-            None if a.value(&["--time"])?.is_some() || a.value(&["--frames"])?.is_some() => {
-                Some(String::new())
-            }
+            None if req.time.is_some() || req.frames.is_some() => Some(String::new()),
             None => None,
         },
-        morph: morph_weights(a.value(&["--morph"])?.unwrap_or(""))?,
-        time: a.number("--time")?.unwrap_or(0.0),
-        frames: a.number("--frames")?.unwrap_or(0),
-        environment: match a.value(&["--env"])? {
-            Some(path) => Some(environment(&Local, Path::new(path))?),
+        morph: morph_weights(req.morph.as_deref().unwrap_or(""))?,
+        time: req.time.unwrap_or(0.0),
+        frames: req.frames.unwrap_or(0),
+        environment: match req.env.as_deref() {
+            Some(path) => Some(environment(&Local, &ctx.resolve_caller_path(path))?),
             None => None,
         },
-        axes: a.switch("--axes"),
+        axes: req.axes,
     };
     if d.axes && d.uv.is_some() {
         return Err(Failure::Usage(
             "--axes draws over views, not --uv layouts".into(),
         ));
     }
-    let source = load_mesh(&Local, &a.input()?, &a.import()?)?;
+    let source = load()?;
     write(&Local, &out, &render(&source, &d)?)
 }

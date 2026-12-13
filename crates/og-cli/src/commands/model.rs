@@ -16,10 +16,22 @@
 //! - [`bake`]: base colour projected from concept images onto the UVs.
 //!
 //! Reports are JSON with keys in a fixed order ([`report`]); errors are
-//! [`Failure`] values. [`args`] reads the command line.
+//! [`Failure`] values. [`actions`] owns the typed requests.
+
+// The mesh pipeline and each standalone operation expose the same flat
+// fields. Share their conversion without changing either request schema.
+macro_rules! mesh_options {
+    ($standalone:ty, $method:item) => {
+        impl $standalone {
+            $method
+        }
+        impl super::actions::ProcessMeshReq {
+            $method
+        }
+    };
+}
 
 pub mod actions;
-pub mod args;
 pub mod axes;
 pub mod bake;
 pub mod collide;
@@ -64,19 +76,39 @@ pub fn failed(e: impl std::fmt::Display) -> Failure {
     Failure::Failed(e.to_string())
 }
 
+fn import(
+    unit_mm: Option<f64>,
+    z_up: bool,
+    up: Option<&str>,
+    front: Option<&str>,
+) -> Result<og_shape_tools::Import, Failure> {
+    use og_shape_tools::{Axis, Import};
+    fn axis(what: &str, v: &str) -> Result<Axis, Failure> {
+        Axis::parse(v).ok_or_else(|| {
+            Failure::Usage(format!(
+                "{what}: {v:?} is not an axis: +x, -x, +y, -y, +z or -z"
+            ))
+        })
+    }
+    Ok(Import {
+        unit_mm: unit_mm.unwrap_or_default(),
+        z_up,
+        up: up.map(|v| axis("--up", v)).transpose()?,
+        front: front.map(|v| axis("--front", v)).transpose()?,
+    })
+}
+
 /// Execute a model operation in-process with optional filesystem confinement
 /// (`ctx.confine_root`), structured JSON output, and explicit PNG image paths.
-pub fn run_typed(
+pub(super) fn execute(
     ctx: &crate::action::ProjectCtx,
-    argv: &[String],
     image_pointers: &[&str],
-    operation: fn(&args::Args) -> Result<String, Failure>,
+    operation: impl FnOnce() -> Result<String, Failure>,
 ) -> Result<crate::action::ActionOutput<serde_json::Value>, crate::output_error::OgCliError> {
     use crate::output_error::OgCliError;
-    let args = args::Args::new(argv);
     let result = match &ctx.confine_root {
-        Some(root) => source::with_confined_root(root, || operation(&args)),
-        None => operation(&args),
+        Some(root) => source::with_confined_root(root, operation),
+        None => operation(),
     };
     let out = match result {
         Ok(text) => text,

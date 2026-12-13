@@ -9,11 +9,12 @@ use std::path::PathBuf;
 use og_author::source_schemas::world::model::process::UnwrapBackend;
 use og_shape_tools::{Import, Measure, Unwrap};
 
-use super::args::{Args, IMPORT_OPTIONS};
+use super::actions::ProcessUnwrapReq;
 use super::export::write_solid;
 use super::report::{self, object};
 use super::source::{Local, load_mesh};
 use super::{Failure, Files, failed};
+use crate::action::ProjectCtx;
 
 /// What to unwrap. The zero value has no input.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -65,35 +66,23 @@ pub fn unwrap(files: &dyn Files, d: &UnwrapDesc) -> Result<String, Failure> {
     ]))
 }
 
-/// The unwrap options of the command line.
-pub const OPTIONS: [&str; 6] = [
-    "--angle",
-    "--resolution",
-    "--padding",
-    "--shared",
-    "--conformal",
-    "--seams",
-];
-
-/// [`OPTIONS`] read into an unwrap desc.
-pub fn options(a: &Args) -> Result<Unwrap, Failure> {
-    Ok(Unwrap {
-        angle: a.number("--angle")?.unwrap_or(0.0),
-        resolution: a.number("--resolution")?.unwrap_or(0),
-        padding: a.number("--padding")?.unwrap_or(0.0),
-        shared: a.switch("--shared"),
-        conformal: a.switch("--conformal"),
-        seams: a.switch("--seams"),
-    })
-}
+mesh_options!(
+    ProcessUnwrapReq,
+    pub(super) fn unwrap_options(&self) -> Unwrap {
+        Unwrap {
+            angle: self.angle.unwrap_or(0.0),
+            resolution: self.resolution.unwrap_or(0),
+            padding: f64::from(self.padding.unwrap_or(0)),
+            shared: self.shared,
+            conformal: self.conformal,
+            seams: self.seams,
+        }
+    }
+);
 
 /// The command line.
-pub fn run(a: &Args) -> Result<String, Failure> {
-    let mut known = vec!["-o", "--out", "--backend"];
-    known.extend(IMPORT_OPTIONS);
-    known.extend(OPTIONS);
-    a.only(&known)?;
-    let backend = match a.value(&["--backend"])? {
+pub fn run(ctx: &ProjectCtx, req: &ProcessUnwrapReq) -> Result<String, Failure> {
+    let backend = match req.backend.as_deref() {
         None | Some("auto") => None,
         Some("xatlas") => Some(UnwrapBackend::Xatlas),
         Some("planar") => Some(UnwrapBackend::Planar),
@@ -106,11 +95,16 @@ pub fn run(a: &Args) -> Result<String, Failure> {
     unwrap(
         &Local,
         &UnwrapDesc {
-            input: a.input()?,
-            import: a.import()?,
-            unwrap: options(a)?,
+            input: ctx.resolve_caller_path(&req.input),
+            import: super::import(
+                req.unit_mm,
+                req.z_up,
+                req.up.as_deref(),
+                req.front.as_deref(),
+            )?,
+            unwrap: req.unwrap_options(),
             backend,
-            out: a.out_opt()?,
+            out: req.out.as_deref().map(|p| ctx.resolve_caller_path(p)),
         },
     )
 }

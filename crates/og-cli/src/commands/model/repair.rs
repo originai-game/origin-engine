@@ -7,10 +7,11 @@ use std::path::PathBuf;
 
 use og_shape_tools::{Floaters, Import, Measure, Repair};
 
-use super::args::{Args, IMPORT_OPTIONS};
+use super::actions::ProcessRepairReq;
 use super::report::{self, object};
 use super::source::{Local, load_mesh};
 use super::{Failure, Files, failed};
+use crate::action::ProjectCtx;
 
 /// What to repair. The zero value has no input.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -52,52 +53,41 @@ pub fn repair(files: &dyn Files, d: &RepairDesc) -> Result<String, Failure> {
     ]))
 }
 
-/// The repair options of the command line.
-pub const OPTIONS: [&str; 10] = [
-    "--holes-through",
-    "--weld",
-    "--weld-all",
-    "--floaters",
-    "--floater-size",
-    "--non-manifold",
-    "--holes",
-    "--thicken",
-    "--fuse",
-    "--min-edge",
-];
-
-/// [`OPTIONS`] read into a repair desc.
-pub fn options(a: &Args) -> Result<Repair, Failure> {
-    Ok(Repair {
-        weld: a.number("--weld")?.unwrap_or(0.0),
-        weld_all: a.switch("--weld-all"),
-        floaters: Floaters {
-            size: a.number("--floater-size")?.unwrap_or(0.0),
-            fraction: a.number("--floaters")?.unwrap_or(0.0),
-        },
-        non_manifold: a.switch("--non-manifold"),
-        max_hole_edges: a.number("--holes")?.unwrap_or(0),
-        holes_through: a.switch("--holes-through"),
-        thicken: a.number("--thicken")?.unwrap_or(0.0),
-        fuse: a.switch("--fuse"),
-        min_edge: a.number("--min-edge")?.unwrap_or(0.0),
-        check_intersections: a.switch("--intersections"),
-    })
-}
+mesh_options!(
+    ProcessRepairReq,
+    pub(super) fn repair_options(&self) -> Repair {
+        Repair {
+            weld: self.weld.unwrap_or(0.0),
+            weld_all: self.weld_all,
+            floaters: Floaters {
+                size: self.floater_size.unwrap_or(0.0),
+                fraction: self.floaters.unwrap_or(0.0),
+            },
+            non_manifold: self.non_manifold,
+            max_hole_edges: self.holes.unwrap_or(0) as usize,
+            holes_through: self.holes_through,
+            thicken: self.thicken.unwrap_or(0.0),
+            fuse: self.fuse,
+            min_edge: self.min_edge.unwrap_or(0.0),
+            check_intersections: self.intersections,
+        }
+    }
+);
 
 /// The command line.
-pub fn run(a: &Args) -> Result<String, Failure> {
-    let mut known = vec!["-o", "--out", "--intersections"];
-    known.extend(IMPORT_OPTIONS);
-    known.extend(OPTIONS);
-    a.only(&known)?;
+pub fn run(ctx: &ProjectCtx, req: &ProcessRepairReq) -> Result<String, Failure> {
     repair(
         &Local,
         &RepairDesc {
-            input: a.input()?,
-            import: a.import()?,
-            repair: options(a)?,
-            out: a.out_opt()?,
+            input: ctx.resolve_caller_path(&req.input),
+            import: super::import(
+                req.unit_mm,
+                req.z_up,
+                req.up.as_deref(),
+                req.front.as_deref(),
+            )?,
+            repair: req.repair_options(),
+            out: req.out.as_deref().map(|p| ctx.resolve_caller_path(p)),
         },
     )
 }

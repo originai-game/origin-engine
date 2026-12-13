@@ -77,28 +77,8 @@ impl Action for ExportModelAction {
         ctx: &ProjectCtx,
         req: ExportModelReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
-        let resolved_in = ctx.resolve_caller_path(&req.input);
-        if resolved_in.is_file() {
-            let mut argv = vec![
-                resolved_in.to_string_lossy().into_owned(),
-                "--out".to_owned(),
-                ctx.resolve_caller_path(&req.out)
-                    .to_string_lossy()
-                    .into_owned(),
-            ];
-            if let Some(v) = req.unit_mm {
-                argv.extend(["--unit-mm".into(), v.to_string()]);
-            }
-            if let Some(v) = &req.up {
-                argv.extend(["--up".into(), v.clone()]);
-            }
-            if let Some(v) = &req.front {
-                argv.extend(["--front".into(), v.clone()]);
-            }
-            if req.z_up {
-                argv.push("--z-up".into());
-            }
-            return super::model::run_typed(ctx, &argv, &[], super::model::export::run);
+        if ctx.resolve_caller_path(&req.input).is_file() {
+            return super::model::execute(ctx, &[], || super::model::export::run(ctx, &req));
         }
 
         let project = ctx.root.clone().unwrap_or_else(|| ctx.caller_cwd.clone());

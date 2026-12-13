@@ -24,7 +24,7 @@
 //!   off by one pixel all round: the most a fit this size can show, so a
 //!   low `iou` on thin legs reads as the view's resolution.
 //!
-//! `--image <view>=<png>`, repeated, compares every view in one call:
+//! `--compare <view>=<png>`, repeated, compares every view in one call:
 //! `views` (each view's facts as above) and the same facts ranked
 //! (`byIou`, `byAspect`, `byColour`, `byWidth`), so one pass fixes them
 //! all.
@@ -33,27 +33,42 @@ use image::RgbaImage;
 use serde_json::{Value, json};
 use std::path::Path;
 
-use super::args::{Args, IMPORT_OPTIONS};
+use super::actions::InspectModelReq;
 use super::preview::with_scene;
 use super::source::{Local, Mesh, load_mesh};
 use super::views::View;
 use super::{Failure, failed};
+use crate::action::ProjectCtx;
 use crate::commands::compare::{aligned, delta_e00, lab, silhouette};
 
 /// Runs model comparison for `og inspect model --compare`.
-pub fn run(a: &Args) -> Result<String, Failure> {
-    a.only(&[
-        "--image",
-        "--view",
-        IMPORT_OPTIONS[0],
-        IMPORT_OPTIONS[1],
-        IMPORT_OPTIONS[2],
-        IMPORT_OPTIONS[3],
-    ])?;
-    let source = load_mesh(&Local, &a.input()?, &a.import()?)?;
+pub fn run(ctx: &ProjectCtx, req: &InspectModelReq) -> Result<String, Failure> {
+    if req.axes {
+        return Err(Failure::Usage(
+            "--axes cannot be combined with --compare".into(),
+        ));
+    }
+    if req.intersections {
+        return Err(Failure::Usage(
+            "--intersections cannot be combined with --compare".into(),
+        ));
+    }
+    let source = load_mesh(
+        &Local,
+        &ctx.resolve_caller_path(&req.input),
+        &super::import(
+            req.unit_mm,
+            req.z_up,
+            req.up.as_deref(),
+            req.front.as_deref(),
+        )?,
+    )?;
     let mut studio = super::preview::gpu::Studio::default();
-    let images = a.values("--image")?;
-    // `--image <view>=<png>`, repeated: every view in one call.
+    let images: Vec<_> = req
+        .compare
+        .iter()
+        .map(|v| super::actions::resolve_image(ctx, v))
+        .collect();
     let pairs: Vec<(View, &str)> = images
         .iter()
         .filter_map(|v| {
@@ -67,9 +82,10 @@ pub fn run(a: &Args) -> Result<String, Failure> {
             .map_err(|e| Failure::Failed(format!("{image}: {e}")))
     };
     if !pairs.is_empty() {
-        if pairs.len() != images.len() || a.value(&["--view"])?.is_some() {
+        if pairs.len() != images.len() || req.view.is_some() {
             return Err(Failure::Usage(
-                "give every image as --image <view>=<png>, or one --image <png> with --view".into(),
+                "give every image as --compare <view>=<png>, or one --compare <png> with --view"
+                    .into(),
             ));
         }
         let mut views = Vec::new();
@@ -78,13 +94,13 @@ pub fn run(a: &Args) -> Result<String, Failure> {
         }
         return Ok(summary(views).to_string());
     }
-    let [image] = images[..] else {
+    let [image] = images.as_slice() else {
         return Err(Failure::Usage(
-            "no image: --image <view.png> --view <view>, or --image <view>=<png> for each view"
+            "use --compare <view.png> --view <view>, or --compare <view>=<png> for each view"
                 .into(),
         ));
     };
-    let view = View::parse(a.value(&["--view"])?.unwrap_or("front"))?;
+    let view = View::parse(req.view.as_deref().unwrap_or("front"))?;
     Ok(compare(&mut studio, &source, &view, &read(image)?)?.to_string())
 }
 

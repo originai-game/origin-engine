@@ -11,11 +11,12 @@ use std::path::PathBuf;
 use og_shape::mesh::Solid;
 use og_shape_tools::{Collide, Import, colliders};
 
-use super::args::{Args, IMPORT_OPTIONS};
+use super::actions::ProcessCollideReq;
 use super::export::{encode_scene, written};
 use super::report::{array, object, string};
 use super::source::{Local, load_mesh, scene};
 use super::{Failure, Files};
+use crate::action::ProjectCtx;
 
 /// What to cover. The zero value has no input; with an input, one hull
 /// a part.
@@ -29,21 +30,6 @@ pub struct CollideDesc {
     pub collide: Collide,
     /// Where to write the hulls, if anywhere.
     pub out: Option<PathBuf>,
-}
-
-/// The options [`options`] reads.
-pub const OPTIONS: [&str; 4] = ["--hulls", "--concavity", "--max-vertices", "--no-merge"];
-
-/// The `Collide` the command line gives: `--hulls N`, `--concavity MM`,
-/// `--max-vertices N`, `--no-merge`.
-pub fn options(a: &Args) -> Result<Collide, Failure> {
-    Ok(Collide {
-        max_hulls: a.number("--hulls")?.unwrap_or(0),
-        concavity: a.number("--concavity")?.unwrap_or(0.0),
-        max_vertices: a.number("--max-vertices")?.unwrap_or(0),
-        no_merge: a.switch("--no-merge"),
-        lookahead: 0,
-    })
 }
 
 /// The collide report: `parts` (per part its `name` and `colliders`, the
@@ -85,18 +71,25 @@ pub fn collide(files: &dyn Files, d: &CollideDesc) -> Result<String, Failure> {
 }
 
 /// The command line.
-pub fn run(a: &Args) -> Result<String, Failure> {
-    let mut known = vec!["-o", "--out"];
-    known.extend(IMPORT_OPTIONS);
-    known.extend(OPTIONS);
-    a.only(&known)?;
+pub fn run(ctx: &ProjectCtx, req: &ProcessCollideReq) -> Result<String, Failure> {
     collide(
         &Local,
         &CollideDesc {
-            input: a.input()?,
-            import: a.import()?,
-            collide: options(a)?,
-            out: a.out_opt()?,
+            input: ctx.resolve_caller_path(&req.input),
+            import: super::import(
+                req.unit_mm,
+                req.z_up,
+                req.up.as_deref(),
+                req.front.as_deref(),
+            )?,
+            collide: Collide {
+                max_hulls: req.hulls.unwrap_or(0),
+                concavity: req.concavity.unwrap_or(0.0),
+                max_vertices: req.max_vertices.unwrap_or(0),
+                no_merge: req.no_merge,
+                lookahead: 0,
+            },
+            out: req.out.as_deref().map(|p| ctx.resolve_caller_path(p)),
         },
     )
 }

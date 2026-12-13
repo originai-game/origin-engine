@@ -7,20 +7,10 @@ use og_core::reflect::source::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::Value;
 
-fn resolve_str(ctx: &ProjectCtx, raw: &str) -> String {
-    ctx.resolve_caller_path(raw).to_string_lossy().into_owned()
-}
-
-fn push_flag(argv: &mut Vec<String>, flag: &str, enabled: bool) {
-    if enabled {
-        argv.push(flag.to_owned());
-    }
-}
-
-fn push_opt<T: ToString>(argv: &mut Vec<String>, flag: &str, val: Option<T>) {
-    if let Some(v) = val {
-        argv.push(flag.to_owned());
-        argv.push(v.to_string());
+pub(super) fn resolve_image(ctx: &ProjectCtx, raw: &str) -> String {
+    match raw.split_once('=') {
+        Some((view, path)) => format!("{view}={}", ctx.resolve_caller_path(path).display()),
+        None => ctx.resolve_caller_path(raw).to_string_lossy().into_owned(),
     }
 }
 
@@ -76,34 +66,13 @@ impl Action for InspectModelAction {
         ctx: &ProjectCtx,
         req: InspectModelReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
-        let mut argv = vec![resolve_str(ctx, &req.input)];
-        push_flag(&mut argv, "--axes", req.axes);
-        let has_compare = !req.compare.is_empty();
-        for c in &req.compare {
-            let resolved = if let Some((k, p)) = c.split_once('=') {
-                format!("{k}={}", resolve_str(ctx, p))
+        super::execute(ctx, &["/views"], || {
+            if req.compare.is_empty() {
+                super::measure::run(ctx, &req)
             } else {
-                resolve_str(ctx, c)
-            };
-            argv.push("--image".to_owned());
-            argv.push(resolved);
-        }
-        push_opt(&mut argv, "--view", req.view.as_deref());
-        push_flag(&mut argv, "--intersections", req.intersections);
-        push_opt(&mut argv, "--unit-mm", req.unit_mm);
-        push_opt(&mut argv, "--up", req.up.as_deref());
-        push_opt(&mut argv, "--front", req.front.as_deref());
-        push_flag(&mut argv, "--z-up", req.z_up);
-        super::run_typed(
-            ctx,
-            &argv,
-            &["/views"],
-            if has_compare {
-                super::compare::run
-            } else {
-                super::measure::run
-            },
-        )
+                super::compare::run(ctx, &req)
+            }
+        })
     }
 }
 
@@ -206,43 +175,7 @@ impl Action for PreviewModelAction {
         ctx: &ProjectCtx,
         req: PreviewModelReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
-        let mut argv = vec![resolve_str(ctx, &req.input)];
-        push_opt(&mut argv, "--out", Some(resolve_str(ctx, &req.out)));
-        push_opt(&mut argv, "--views", req.views.as_deref());
-        push_opt(&mut argv, "--width", req.width);
-        push_opt(&mut argv, "--height", req.height);
-        push_opt(&mut argv, "--columns", req.columns);
-        push_opt(&mut argv, "--elevation", req.elevation);
-        push_opt(&mut argv, "--azimuth", req.azimuth);
-        push_flag(&mut argv, "--no-edges", req.no_edges);
-        push_flag(&mut argv, "--no-ground", req.no_ground);
-        push_opt(&mut argv, "--fov", req.fov);
-        push_flag(&mut argv, "--unlit", req.unlit);
-        push_flag(&mut argv, "--each", req.each);
-        push_flag(&mut argv, "--uv", req.uv);
-        push_opt(&mut argv, "--uv-size", req.uv_size);
-        push_opt(&mut argv, "--clip", req.clip.as_deref());
-        push_opt(&mut argv, "--morph", req.morph.as_deref());
-        push_opt(&mut argv, "--time", req.time);
-        push_opt(&mut argv, "--frames", req.frames);
-        push_opt(
-            &mut argv,
-            "--env",
-            req.env.as_deref().map(|e| resolve_str(ctx, e)),
-        );
-        push_flag(&mut argv, "--axes", req.axes);
-        push_opt(&mut argv, "--unit-mm", req.unit_mm);
-        push_opt(&mut argv, "--up", req.up.as_deref());
-        push_opt(&mut argv, "--front", req.front.as_deref());
-        push_flag(&mut argv, "--z-up", req.z_up);
-        super::run_typed(ctx, &argv, &["/images"], super::preview::run)
-    }
-}
-
-fn push_resolved(argv: &mut Vec<String>, ctx: &ProjectCtx, flag: &str, path: Option<&str>) {
-    if let Some(p) = path {
-        argv.push(flag.to_owned());
-        argv.push(resolve_str(ctx, p));
+        super::execute(ctx, &["/images"], || super::preview::run(ctx, &req))
     }
 }
 
@@ -357,50 +290,7 @@ impl Action for ProcessMeshAction {
         ctx: &ProjectCtx,
         req: ProcessMeshReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
-        let mut argv = vec![resolve_str(ctx, &req.input)];
-        push_resolved(&mut argv, ctx, "--out", req.out.as_deref());
-        push_opt(&mut argv, "--budget", req.budget);
-        push_opt(&mut argv, "--ratio", req.ratio);
-        push_opt(&mut argv, "--merge-charts", req.merge_charts);
-        push_flag(&mut argv, "--cross-color-borders", req.cross_color_borders);
-        push_flag(&mut argv, "--intersections", req.intersections);
-        push_flag(&mut argv, "--unwrap", req.unwrap);
-        push_opt(&mut argv, "--max-texture", req.max_texture);
-        push_flag(&mut argv, "--ktx2", req.ktx2);
-        push_flag(&mut argv, "--etc1s", req.etc1s);
-        push_flag(&mut argv, "--webp", req.webp);
-        push_opt(&mut argv, "--ktx2-rdo", req.ktx2_rdo);
-        push_opt(&mut argv, "--bake", req.bake);
-        push_opt(&mut argv, "--bake-distance", req.bake_distance);
-        push_opt(&mut argv, "--unit-mm", req.unit_mm);
-        push_opt(&mut argv, "--up", req.up.as_deref());
-        push_opt(&mut argv, "--front", req.front.as_deref());
-        push_flag(&mut argv, "--z-up", req.z_up);
-        push_flag(&mut argv, "--holes-through", req.holes_through);
-        push_opt(&mut argv, "--weld", req.weld);
-        push_flag(&mut argv, "--weld-all", req.weld_all);
-        push_opt(&mut argv, "--floaters", req.floaters);
-        push_opt(&mut argv, "--floater-size", req.floater_size);
-        push_flag(&mut argv, "--non-manifold", req.non_manifold);
-        push_opt(&mut argv, "--holes", req.holes);
-        push_opt(&mut argv, "--thicken", req.thicken);
-        push_flag(&mut argv, "--fuse", req.fuse);
-        push_opt(&mut argv, "--min-edge", req.min_edge);
-        push_opt(&mut argv, "--angle", req.angle);
-        push_opt(&mut argv, "--resolution", req.resolution);
-        push_opt(&mut argv, "--padding", req.padding);
-        push_flag(&mut argv, "--shared", req.shared);
-        push_flag(&mut argv, "--conformal", req.conformal);
-        push_flag(&mut argv, "--seams", req.seams);
-        push_opt(&mut argv, "--turn", req.turn);
-        push_opt(&mut argv, "--size", req.size.as_deref());
-        push_opt(&mut argv, "--pivot", req.pivot.as_deref());
-        push_opt(&mut argv, "--longest", req.longest.as_deref());
-        push_opt(&mut argv, "--height", req.height.as_deref());
-        push_opt(&mut argv, "--width", req.width.as_deref());
-        push_opt(&mut argv, "--depth", req.depth.as_deref());
-        push_opt(&mut argv, "--scale", req.scale);
-        super::run_typed(ctx, &argv, &[], super::process::run)
+        super::execute(ctx, &[], || super::process::run(ctx, &req))
     }
 }
 
@@ -463,24 +353,7 @@ impl Action for ProcessRepairAction {
         ctx: &ProjectCtx,
         req: ProcessRepairReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
-        let mut argv = vec![resolve_str(ctx, &req.input)];
-        push_resolved(&mut argv, ctx, "--out", req.out.as_deref());
-        push_flag(&mut argv, "--intersections", req.intersections);
-        push_opt(&mut argv, "--unit-mm", req.unit_mm);
-        push_opt(&mut argv, "--up", req.up.as_deref());
-        push_opt(&mut argv, "--front", req.front.as_deref());
-        push_flag(&mut argv, "--z-up", req.z_up);
-        push_flag(&mut argv, "--holes-through", req.holes_through);
-        push_opt(&mut argv, "--weld", req.weld);
-        push_flag(&mut argv, "--weld-all", req.weld_all);
-        push_opt(&mut argv, "--floaters", req.floaters);
-        push_opt(&mut argv, "--floater-size", req.floater_size);
-        push_flag(&mut argv, "--non-manifold", req.non_manifold);
-        push_opt(&mut argv, "--holes", req.holes);
-        push_opt(&mut argv, "--thicken", req.thicken);
-        push_flag(&mut argv, "--fuse", req.fuse);
-        push_opt(&mut argv, "--min-edge", req.min_edge);
-        super::run_typed(ctx, &argv, &[], super::repair::run)
+        super::execute(ctx, &[], || super::repair::run(ctx, &req))
     }
 }
 
@@ -539,22 +412,7 @@ impl Action for ProcessDecimateAction {
         ctx: &ProjectCtx,
         req: ProcessDecimateReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
-        let mut argv = vec![resolve_str(ctx, &req.input)];
-        push_resolved(&mut argv, ctx, "--out", req.out.as_deref());
-        push_opt(&mut argv, "--ratio", req.ratio);
-        push_opt(&mut argv, "--target", req.target);
-        push_opt(&mut argv, "--max-error", req.max_error);
-        push_flag(&mut argv, "--lock-border", req.lock_border);
-        push_opt(&mut argv, "--merge-charts", req.merge_charts);
-        push_flag(&mut argv, "--cross-color-borders", req.cross_color_borders);
-        push_opt(&mut argv, "--lods", req.lods);
-        push_opt(&mut argv, "--lod-ratios", req.lod_ratios.as_deref());
-        push_opt(&mut argv, "--backend", req.backend.as_deref());
-        push_opt(&mut argv, "--unit-mm", req.unit_mm);
-        push_opt(&mut argv, "--up", req.up.as_deref());
-        push_opt(&mut argv, "--front", req.front.as_deref());
-        push_flag(&mut argv, "--z-up", req.z_up);
-        super::run_typed(ctx, &argv, &[], super::decimate::run)
+        super::execute(ctx, &[], || super::decimate::run(ctx, &req))
     }
 }
 
@@ -609,20 +467,7 @@ impl Action for ProcessUnwrapAction {
         ctx: &ProjectCtx,
         req: ProcessUnwrapReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
-        let mut argv = vec![resolve_str(ctx, &req.input)];
-        push_resolved(&mut argv, ctx, "--out", req.out.as_deref());
-        push_opt(&mut argv, "--angle", req.angle);
-        push_opt(&mut argv, "--resolution", req.resolution);
-        push_opt(&mut argv, "--padding", req.padding);
-        push_flag(&mut argv, "--shared", req.shared);
-        push_flag(&mut argv, "--conformal", req.conformal);
-        push_flag(&mut argv, "--seams", req.seams);
-        push_opt(&mut argv, "--backend", req.backend.as_deref());
-        push_opt(&mut argv, "--unit-mm", req.unit_mm);
-        push_opt(&mut argv, "--up", req.up.as_deref());
-        push_opt(&mut argv, "--front", req.front.as_deref());
-        push_flag(&mut argv, "--z-up", req.z_up);
-        super::run_typed(ctx, &argv, &[], super::unwrap::run)
+        super::execute(ctx, &[], || super::unwrap::run(ctx, &req))
     }
 }
 
@@ -679,21 +524,7 @@ impl Action for ProcessPlaceAction {
         ctx: &ProjectCtx,
         req: ProcessPlaceReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
-        let mut argv = vec![resolve_str(ctx, &req.input)];
-        push_resolved(&mut argv, ctx, "--out", req.out.as_deref());
-        push_opt(&mut argv, "--turn", req.turn);
-        push_opt(&mut argv, "--size", req.size.as_deref());
-        push_opt(&mut argv, "--pivot", req.pivot.as_deref());
-        push_opt(&mut argv, "--longest", req.longest.as_deref());
-        push_opt(&mut argv, "--height", req.height.as_deref());
-        push_opt(&mut argv, "--width", req.width.as_deref());
-        push_opt(&mut argv, "--depth", req.depth.as_deref());
-        push_opt(&mut argv, "--scale", req.scale);
-        push_opt(&mut argv, "--unit-mm", req.unit_mm);
-        push_opt(&mut argv, "--up", req.up.as_deref());
-        push_opt(&mut argv, "--front", req.front.as_deref());
-        push_flag(&mut argv, "--z-up", req.z_up);
-        super::run_typed(ctx, &argv, &[], super::place::run)
+        super::execute(ctx, &[], || super::place::run(ctx, &req))
     }
 }
 
@@ -742,17 +573,7 @@ impl Action for ProcessCollideAction {
         ctx: &ProjectCtx,
         req: ProcessCollideReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
-        let mut argv = vec![resolve_str(ctx, &req.input)];
-        push_resolved(&mut argv, ctx, "--out", req.out.as_deref());
-        push_opt(&mut argv, "--hulls", req.hulls);
-        push_opt(&mut argv, "--concavity", req.concavity);
-        push_opt(&mut argv, "--max-vertices", req.max_vertices);
-        push_flag(&mut argv, "--no-merge", req.no_merge);
-        push_opt(&mut argv, "--unit-mm", req.unit_mm);
-        push_opt(&mut argv, "--up", req.up.as_deref());
-        push_opt(&mut argv, "--front", req.front.as_deref());
-        push_flag(&mut argv, "--z-up", req.z_up);
-        super::run_typed(ctx, &argv, &[], super::collide::run)
+        super::execute(ctx, &[], || super::collide::run(ctx, &req))
     }
 }
 
@@ -796,19 +617,48 @@ impl Action for BakeTexturesAction {
         ctx: &ProjectCtx,
         req: BakeTexturesReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
-        let mut argv = vec![resolve_str(ctx, &req.input)];
-        for p in &req.project {
-            let resolved = if let Some((k, path)) = p.split_once('=') {
-                format!("{k}={}", resolve_str(ctx, path))
-            } else {
-                resolve_str(ctx, p)
-            };
-            argv.push("--project".to_owned());
-            argv.push(resolved);
-        }
-        push_opt(&mut argv, "--size", req.size);
-        push_opt(&mut argv, "--view-size", req.view_size);
-        push_resolved(&mut argv, ctx, "--out", req.out.as_deref());
-        super::run_typed(ctx, &argv, &[], super::bake::run)
+        super::execute(ctx, &[], || super::bake::run(ctx, &req))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn mode_specific_errors_precede_mesh_io() {
+        let ctx = ProjectCtx::from_env(None, false, None, true).unwrap();
+        let inspect = serde_json::from_value(json!({
+            "input": "missing.glb", "compare": ["front=a.png"], "axes": true
+        }))
+        .unwrap();
+        let err = InspectModelAction.run(&ctx, inspect).unwrap_err();
+        assert_eq!(err.code, "CLI_INVALID_ARGS");
+        assert_eq!(err.message, "--axes cannot be combined with --compare");
+
+        let preview = serde_json::from_value(json!({
+            "input": "missing.glb", "out": "views", "views": "front,right", "height": 0
+        }))
+        .unwrap();
+        let err = PreviewModelAction.run(&ctx, preview).unwrap_err();
+        assert_eq!(err.code, "CLI_INVALID_ARGS");
+        assert_eq!(err.message, "unknown option --height");
+    }
+
+    #[test]
+    fn collide_no_merge_does_not_consume_the_import_unit() {
+        let mut ctx = ProjectCtx::from_env(None, false, None, true).unwrap();
+        ctx.caller_cwd.push("mesh-inputs");
+        let req = serde_json::from_value(json!({
+            "input": "missing.glb", "noMerge": true, "unitMm": 10
+        }))
+        .unwrap();
+        let err = ProcessCollideAction.run(&ctx, req).unwrap_err();
+        assert_eq!(err.code, "CLI_MODEL_ERROR");
+        assert!(
+            err.message
+                .starts_with(&ctx.caller_cwd.join("missing.glb").display().to_string())
+        );
     }
 }
