@@ -107,11 +107,6 @@ impl HeadlessSink {
         &self.pcm
     }
 
-    /// Takes the captured PCM.
-    pub fn take_pcm(&mut self) -> Vec<f32> {
-        std::mem::take(&mut self.pcm)
-    }
-
     /// The capture rate, or `None` for a null sink.
     pub fn sample_rate(&self) -> Option<u32> {
         self.mixer

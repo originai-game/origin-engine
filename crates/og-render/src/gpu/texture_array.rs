@@ -3,12 +3,9 @@ pub use og_render_data::texture_array::*;
 /// A texture array on the GPU (a `D2Array` view of it is what a shader
 /// binds).
 pub(crate) struct GpuTextureArray {
-    /// Held for as long as the scene holds the array (read back natively).
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub texture: wgpu::Texture,
     pub info: TextureArrayInfo,
     /// The generation of the scene slot it was uploaded for.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub generation: u8,
 }
 
@@ -38,9 +35,7 @@ pub(crate) fn upload(
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
             // Bound as an array however many layers it has (WebGPU compatibility mode infers `2d` for one).
             texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),

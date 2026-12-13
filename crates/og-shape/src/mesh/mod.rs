@@ -241,27 +241,6 @@ impl Solid {
         e.dedup();
     }
 
-    /// Adds names to every face of the solid, e.g. its part name.
-    pub fn tag_all_faces(&mut self, tag: &str) {
-        let id = self.names.intern(tag);
-        // Each list once: triangles that shared one share the new one.
-        let mut done: BTreeMap<usize, (Tags, Tags)> = BTreeMap::new();
-        for t in &mut self.face_tags {
-            let key = std::sync::Arc::as_ptr(t) as usize;
-            if let Some((_, with)) = done.get(&key) {
-                *t = with.clone();
-                continue;
-            }
-            let mut with = (**t).clone();
-            if let Err(i) = with.binary_search(&id) {
-                with.insert(i, id);
-            }
-            let with = Tags::new(with);
-            done.insert(key, (t.clone(), with.clone()));
-            *t = with;
-        }
-    }
-
     /// Triangles whose face carries any of `names`. A name that no face
     /// carries is an error that lists the names faces do carry.
     pub fn faces(&self, names: &[&str]) -> Result<Vec<u32>, LookupError> {

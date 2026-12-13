@@ -332,22 +332,6 @@ impl SoundData {
         }
     }
 
-    /// The chunks a chunked sound holds now (ascending; the first always).
-    pub fn resident_chunks(&self) -> Vec<u32> {
-        match &self.storage {
-            Storage::Chunked(c) => c
-                .slots
-                .read()
-                .expect("chunk lock")
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| s.is_some())
-                .map(|(i, _)| i as u32)
-                .collect(),
-            _ => Vec::new(),
-        }
-    }
-
     /// Bytes its samples take in memory now: PCM, a QOA sound's file, a
     /// chunked sound's resident chunks, and the QOA frames decoded from
     /// them.

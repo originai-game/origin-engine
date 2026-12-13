@@ -815,11 +815,6 @@ impl Mixer {
         c
     }
 
-    /// The parent bus of each bus now (the graph the `fx` parent commands built).
-    pub fn bus_parents(&self) -> [usize; MAX_BUSES] {
-        self.parents
-    }
-
     /// A driven mixer for `link`'s world and bank.
     pub fn for_link(link: &AudioLink, sample_rate: u32, clock: Clock) -> Mixer {
         let mut m = Mixer::new(
@@ -1532,11 +1527,6 @@ impl Mixer {
             left -= n;
         }
         self.scratch = scratch;
-    }
-
-    /// Voices sounding now.
-    pub fn voice_count(&self) -> usize {
-        self.voices.len()
     }
 }
 

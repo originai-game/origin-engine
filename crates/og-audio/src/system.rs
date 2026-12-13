@@ -251,11 +251,6 @@ impl AudioLink {
         &self.listen
     }
 
-    /// Lock-free read of the RT 3-band speech viseme envelope for `voice`.
-    pub fn viseme_for_voice(&self, voice: u32) -> VisemeWeights {
-        self.atomic_stats.load_viseme(voice)
-    }
-
     /// Lock-free read of the RT 3-band speech viseme envelope for `entity`'s active `AudioSource`.
     pub fn viseme_for_entity(&self, entity: u64) -> VisemeWeights {
         let voice = self
