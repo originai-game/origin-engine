@@ -68,7 +68,11 @@ export const GarageKeeper = defineSystem(
         const ground = groundAt(world, TURNTABLE.x, TURNTABLE.z);
         const plinth = must(og.load.gltf(world, "base/models/turntable"));
         must(world.instantiate(plinth, { name: "garage/turntable", parent: changed.root, position: { x: TURNTABLE.x, y: ground - 0.24, z: TURNTABLE.z } }));
-        park(world, car, TURNTABLE.x, TURNTABLE.z);
+        // The deck is 0.28 m above the plinth pivot. The display car rests
+        // on it, not on the terrain sampled by the driving suspension.
+        const body = must(world.get(named(world, "car/body"), og.Transform));
+        must(world.set(car, og.RigidBody, { kind: "fixed" }));
+        park(world, car, TURNTABLE.x, TURNTABLE.z, ground - 0.24 + 0.28 - body.position.y);
         const shot = must(world.spawn({ name: "cam/garage", parent: changed.root, position: { x: TURNTABLE.x - 5.4, y: ground + 1.85, z: TURNTABLE.z + 4.2 } }));
         must(world.insert(shot, og.VirtualCamera, { lookAt: car, lookOffset: { x: 0.25, y: 0.55, z: 0.25 }, fov: 34, blendTime: 0 }));
         must(world.resource(og.CameraBrain)).solo = shot;
@@ -77,7 +81,8 @@ export const GarageKeeper = defineSystem(
         g.phase = 0;
         must(og.scene.release(world, GARAGE));
         must(world.resource(og.CameraBrain)).solo = 0 as Entity;
-        park(world, car, START.x, START.z);
+        must(world.set(car, og.RigidBody, { kind: "dynamic" }));
+        park(world, car, START.x, START.z, groundAt(world, START.x, START.z) + 1);
         must(world.set(car, og.FollowCamera, { primed: false }));
         must(world.remove(car, Held));
         og.assert.reachable("the circuit comes back from the garage");
@@ -87,8 +92,8 @@ export const GarageKeeper = defineSystem(
 );
 
 /** Stand the car still at (x, z), facing +Z, held. */
-function park(world: World, car: Entity, x: number, z: number): void {
-  must(world.set(car, og.Transform, { position: { x, y: groundAt(world, x, z) + 1, z }, quaternion: { x: 0, y: 0, z: 0, w: 1 } }));
+function park(world: World, car: Entity, x: number, z: number, y: number): void {
+  must(world.set(car, og.Transform, { position: { x, y, z }, quaternion: { x: 0, y: 0, z: 0, w: 1 } }));
   must(world.set(car, og.Velocity, { linear: { x: 0, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } }));
   if (!world.has(car, Held)) must(world.insert(car, Held, {}));
 }
