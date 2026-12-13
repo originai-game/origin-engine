@@ -45,13 +45,12 @@ pub(crate) fn dump_render(rs: &RenderState, entity: u64) -> Option<Value> {
     let regions: Vec<Value> = c
         .levels
         .iter()
-        .enumerate()
-        .map(|(level, l)| {
+        .map(|l| {
             let spacing = c.unit as f64 * l.step;
             let center = l.center.map(|v| v * c.unit as f64);
             let half = c.ring as f64 * spacing * 0.5;
             json!({
-                "level": level, "ring": l.hole.is_some(), "holeOffset": l.hole,
+                "level": l.decimation(), "ring": l.hole.is_some(), "holeOffset": l.hole,
                 "localBoundsXZ": [center[0] - half - layout.size.x as f64 * 0.5,
                     center[1] - half - layout.size.y as f64 * 0.5,
                     center[0] + half - layout.size.x as f64 * 0.5,

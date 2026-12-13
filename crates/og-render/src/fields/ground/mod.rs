@@ -174,13 +174,15 @@ impl Terrain {
             ring,
             (view.far / horizontal_scale(self.transform) / unit) as f64,
         );
-        for (l, level) in levels.iter_mut().enumerate() {
+        for level in &mut levels {
             let inner = if level.hole.is_some() {
                 ring as f32 * 0.25 + 1.0
             } else {
                 0.0
             };
-            level.morph_start = required(l as u32).max(preferred).clamp(inner, fits(ring));
+            level.morph_start = required(level.decimation())
+                .max(preferred)
+                .clamp(inner, fits(ring));
         }
         TerrainClipmap {
             unit,

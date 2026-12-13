@@ -14,6 +14,14 @@ pub struct TerrainLevel {
     pub morph_start: f32,
 }
 
+impl TerrainLevel {
+    /// Off the field the finer rings can miss it entirely, so the level's
+    /// position in the drawn list need not be its decimation.
+    pub fn decimation(&self) -> u32 {
+        (self.step as u64).ilog2()
+    }
+}
+
 /// The clipmap levels around `camera` (grid units, the terrain's -x, -z
 /// corner at 0) over a terrain `extent` grid units wide, with `ring` quads
 /// per side, out to `far` grid units.

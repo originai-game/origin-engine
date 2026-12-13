@@ -24,6 +24,8 @@ mod sprite_hooks;
 mod structure;
 #[path = "../surface.rs"]
 mod surface;
+#[path = "../terrain.rs"]
+mod terrain;
 #[path = "../tier.rs"]
 mod tier;
 #[path = "../ui_paint.rs"]
