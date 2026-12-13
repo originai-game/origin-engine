@@ -427,6 +427,16 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
                 levels[(l as usize).min(levels.len() - 1)] += 1;
             }
             let last = levels.iter().rposition(|&n| n > 0).map_or(0, |i| i + 1);
+            // The composed effects the frame drew, and those left out
+            // past RenderSettings.maxVfx or maxVfxParticles; development
+            // builds add the limits that cut them and the live sweeps.
+            #[cfg_attr(feature = "publish", allow(unused_mut))]
+            let mut vfx = json!({ "drawn": rs.vfx_drawn, "dropped": rs.vfx_dropped, "thinned": rs.vfx_thinned });
+            #[cfg(not(feature = "publish"))]
+            {
+                vfx["limited"] = json!(rs.vfx_limits);
+                vfx["sweeps"] = json!(rs.sweeps.dump(rs.scene.frame.tick_rate));
+            }
             Ok(json!({
                 "kind": "render",
                 "triangles": st.frame.triangles,
@@ -446,10 +456,7 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
                     "gpuSpills": st.frame.particle_gpu_spills,
                     "depthCollisionFallbacks": st.frame.particle_depth_collision_fallbacks,
                 },
-                // The composed effects the frame drew, and those left out
-                // past RenderSettings.maxVfx or maxVfxParticles.
-                "vfx": { "drawn": rs.vfx_drawn, "dropped": rs.vfx_dropped, "thinned": rs.vfx_thinned, "limited": rs.vfx_limits,
-                    "sweeps": rs.sweeps.dump(rs.scene.frame.tick_rate) },
+                "vfx": vfx,
                 "strips": st.frame.strips,
                 "stripSegments": st.frame.strip_segments,
                 "renderMs": (st.render_ms * 1000.0).round() / 1000.0,
