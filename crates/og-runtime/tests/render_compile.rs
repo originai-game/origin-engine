@@ -147,7 +147,14 @@ fn compile_makes_every_pipeline_before_play_and_counts_them() {
         "idle before compile made anything"
     );
     let mut last = (0u32, 0u32);
-    for _ in 0..600 {
+    // Driver compilation runs in real time. Pace the loading screen at
+    // the same 60 Hz as frame(), including the time spent rendering.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "host pacing only, never simulation time"
+    )]
+    let start = std::time::Instant::now();
+    for tick in 1..=600 {
         frame(engine);
         let s = og_loading_status(engine);
         let now = (s.pipelines_requested, s.pipelines_ready);
@@ -159,7 +166,8 @@ fn compile_makes_every_pipeline_before_play_and_counts_them() {
         if og_loading_idle(engine) {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        let elapsed = std::time::Duration::from_secs_f64(tick as f64 / 60.0);
+        std::thread::sleep(elapsed.saturating_sub(start.elapsed()));
     }
     assert!(og_loading_idle(engine), "compile never finished: {last:?}");
     let s = og_loading_status(engine);
