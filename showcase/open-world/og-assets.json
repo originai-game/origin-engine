@@ -13,15 +13,33 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/bed.glb",
+      "sha256": "d708520ae8cdec2b2e290c61962bbe5d3734c5b45a12ac9e3ecc769ed57bbd20",
+      "size": 1977140,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/boulder.glb",
       "sha256": "e85e399df8f5c7c67bc0b845337a0bf61efd75705c1ca6465f9b8298f4276e67",
       "size": 3673920,
       "visibility": "public"
     },
     {
+      "path": "assets/models/chest.glb",
+      "sha256": "cc88a4d18b8cead1c0d14dd6861dd4402e389d916ccd4fa7d608bf5bba8ebe0e",
+      "size": 943580,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/cottage.glb",
       "sha256": "8d0a10cd94989e5c4a9f53c0b724a2a9b7c19f0d4ae3eb887ac276f39365598f",
       "size": 7399160,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/cupboard.glb",
+      "sha256": "b925514d69e0884ad810974b46f16b8ce775db7f38898134bbea24b089ca2a93",
+      "size": 1377600,
       "visibility": "public"
     },
     {
@@ -46,6 +64,18 @@
       "path": "assets/models/ruin.glb",
       "sha256": "9595e8ddfd99b64588f4a8a6a7f733493168dd3982cf43f03c290addd0fa3ffe",
       "size": 6057808,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/shelves.glb",
+      "sha256": "b35617aaa9e3d2626a156dd5b095d9c449f89243fad6b63c7a9db865dec49795",
+      "size": 886516,
+      "visibility": "public"
+    },
+    {
+      "path": "assets/models/table.glb",
+      "sha256": "cbf5af253ffea3bc4f426afdd20b11431c621494184613923f37c09c87ca4d1f",
+      "size": 977804,
       "visibility": "public"
     },
     {

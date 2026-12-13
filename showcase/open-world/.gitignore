@@ -7,12 +7,17 @@ node_modules/
 # og-assets: the files og-assets.json pins, installed by `bun scripts/assets.ts ensure` (written by the tool)
 /assets/fonts/latin/NotoSans-Latin.ttf
 /assets/fonts/latin/en.hyph
+/assets/models/bed.glb
 /assets/models/boulder.glb
+/assets/models/chest.glb
 /assets/models/cottage.glb
+/assets/models/cupboard.glb
 /assets/models/explorer.glb
 /assets/models/glider.glb
 /assets/models/lantern.glb
 /assets/models/ruin.glb
+/assets/models/shelves.glb
+/assets/models/table.glb
 /assets/models/wayshrine.glb
 /assets/terrain/stromboli.png
 /assets/terrain/textures/aerial_grass_rock_diff_1k.jpg
