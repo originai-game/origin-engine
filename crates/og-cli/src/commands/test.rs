@@ -415,8 +415,31 @@ impl Action for TestAction {
             };
             let _results_guard = TempDirGuard(results_dir.clone());
             let results = results_dir;
+            // A checkout rebuild atomically replaces both files. Keep their
+            // original inodes beside this run's bundle for every suite.
+            let host = std::env::current_exe().ok().and_then(|exe| {
+                let platform = exe.file_name()?.to_str()?.strip_prefix("og.")?;
+                let addon = std::env::var_os("OG_NATIVE_ADDON")
+                    .filter(|path| !path.is_empty())
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| {
+                        package.join(format!("native/origin-engine.{platform}.node"))
+                    });
+                let pinned_bin = bundle.with_file_name(if cfg!(windows) { "og.exe" } else { "og" });
+                let pinned_addon = bundle.with_file_name("origin-engine.node");
+                // Installed packages and cross-device temp dirs may not
+                // permit links. Keep normal package resolution in that case.
+                std::fs::hard_link(&exe, &pinned_bin).ok()?;
+                std::fs::hard_link(addon, &pinned_addon).ok()?;
+                Some((pinned_bin, pinned_addon))
+            });
             let command = |i: usize, t: &PathBuf| {
                 let mut cmd = project::bun(&package, "src/node/playtest-run.ts");
+                if let Some((bin, addon)) = &host {
+                    cmd.env("OG_BIN", bin)
+                        .env("OG_NATIVE_ADDON", addon)
+                        .env("OG_ENGINE_PACKAGE", &package);
+                }
                 cmd.arg("--file").arg(t).arg("--entry").arg(&bundle);
                 cmd.arg("--result").arg(results.join(format!("{i}.json")));
                 if p.manifest {
