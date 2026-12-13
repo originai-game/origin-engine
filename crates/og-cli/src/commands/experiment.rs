@@ -1,23 +1,16 @@
-//! Headless multi-seed × multi-variant parameter experiment runner (`og experiment`).
-//!
-//! Prepares/checks the project once, then runs `(variant × seed)` headless instances
-//! (`OG_RENDERER=none`) in parallel with ephemeral probe ports, applies variant
-//! `table_patch` / `set` overrides via probe, runs the scripted commands, and
-//! aggregates deterministic per-variant numeric, boolean, and assertion metrics.
-
-use crate::action::cli::og_executable;
+//! One fixed-step host per seed. Compare only successful branches from the
+//! same seed and policy; the first variant supplies the control.
 use crate::action::{Action, ActionOutput, ProjectCtx, Scope};
-use crate::commands::probe::ProbeClient;
 use crate::output_error::OgCliError;
+use crate::project;
 use og_core::reflect::source::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
-use std::net::TcpListener;
-use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
+
+mod gameplay;
+mod influence;
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -42,33 +35,128 @@ pub struct VariantSpec {
     pub table_patches: Vec<TablePatchSpec>,
     #[serde(default)]
     pub sets: Vec<SetOverrideSpec>,
+    /// Replace the shared post-anchor script (empty to ablate it).
+    pub commands: Option<String>,
+    /// Override one policy key decision at this branch-relative tick.
+    pub decision: Option<KeyStep>,
 }
 
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KeyStep {
+    pub tick: u32,
+    pub key: String,
+    pub down: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StoreEntry {
+    pub value: Value,
+    pub revision: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Feedback {
+    /// Hold key while the numeric fact (facts.*) or instrumented probe path is below this threshold.
+    pub target: String,
+    pub below: f64,
+    pub key: String,
+    pub every_ticks: Option<std::num::NonZeroU32>,
+    #[serde(default)]
+    pub delay_ticks: u32,
+    /// Chance of dropping a sample, paired by seed and tick (0..1).
+    #[serde(default)]
+    pub miss_rate: f64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Policy {
+    pub name: String,
+    /// Privileged controller parameters set at the anchor, e.g. car.Pilot.cruise.
+    /// Instrumented policies are compared separately from input-only policies.
+    #[serde(default)]
+    pub instrument: Vec<SetOverrideSpec>,
+    /// Recorded key transitions, relative to the anchor.
+    #[serde(default)]
+    pub inputs: Vec<KeyStep>,
+    pub feedback: Option<Feedback>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Anchor {
+    Tick {
+        tick: u32,
+    },
+    Event {
+        event: String,
+        occurrence: Option<std::num::NonZeroU32>,
+        limit: u32,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ExperimentReq {
     /// Deterministic RNG seeds evaluated for each variant.
-    pub seeds: Vec<u64>,
-    /// Parameter/table variants to sweep.
+    pub seeds: Vec<u32>,
+    /// First variant is the paired control for each policy.
     pub variants: Vec<VariantSpec>,
+    #[serde(default)]
+    pub prefix: String,
+    pub anchor: Option<Anchor>,
+    #[serde(default)]
+    pub policies: Vec<Policy>,
+    /// Measure reachability, stalls and recovery until the goal or maxTicks.
+    /// Unlike waitUntil, a goal missed within the budget is a measured outcome.
+    pub gameplay: Option<gameplay::Gameplay>,
+    /// Capture gameplay landmarks in a separate hardware replay checked against every simulation tick.
+    #[serde(default)]
+    pub visual: bool,
+    /// Request specific branch-relative hardware replay frames instead of automatic landmarks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capture_ticks: Option<Vec<u32>>,
+    /// Initial in-memory platform store, including revisions. Supply {} to collect a new store.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub store: Option<BTreeMap<String, StoreEntry>>,
+    /// Record step changes in these numeric facts.* or probe paths with the step's events.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub track: Option<Vec<String>>,
+    /// Include static source dependencies, numeric edit sites and comparison boundaries in the report.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub influence: bool,
+    /// Read the unmodified numeric tuning fields at the anchor, before applying any branch changes.
+    #[serde(default)]
+    pub tuning: Vec<TuningField>,
     /// Command-channel script executed after applying variant overrides (e.g. `"0.1:key:Space;2.0:quit"`).
     #[serde(default)]
     pub commands: String,
     /// Optional dotted probe `read` paths (e.g. `["Tally.total"]`) collected after simulation.
     #[serde(default)]
     pub reads: Vec<String>,
-    /// Optional fixed-step advance budget after commands (default 60).
+    /// Fixed steps after the anchor (default 60, at most PLAYTEST_MAX_TICKS).
     #[serde(default)]
-    pub max_ticks: Option<u64>,
+    pub max_ticks: Option<u32>,
     /// Optional early-stop `wait_until` condition (`{ expect: "..." }` or `{ event: "..." }`).
     #[serde(default)]
     pub wait_until: Option<Value>,
     /// Parallel worker limit (defaults to min(available_parallelism, 4)).
     #[serde(default)]
     pub jobs: Option<usize>,
-    /// Skip pre-run check+cook step.
+    /// Skip pre-run type check.
     #[serde(default)]
     pub no_check: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TuningField {
+    pub table: String,
+    pub row: String,
+    pub field: String,
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -98,10 +186,13 @@ pub struct AssertionAggregate {
     pub runs: usize,
 }
 
-#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SeedRunOutcome {
     pub seed: u64,
+    pub status: String,
+    pub evidence: Value,
+    pub delta: BTreeMap<String, f64>,
     pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -116,6 +207,9 @@ pub struct SeedRunOutcome {
 #[serde(rename_all = "camelCase")]
 pub struct VariantSummary {
     pub name: String,
+    pub policy: String,
+    pub paired: usize,
+    pub deltas: BTreeMap<String, NumericStats>,
     pub runs: usize,
     pub succeeded: usize,
     pub failed: usize,
@@ -129,6 +223,12 @@ pub struct VariantSummary {
 #[serde(rename_all = "camelCase")]
 pub struct ExperimentResp {
     pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub influence: Option<Vec<influence::Node>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gameplay: Option<Value>,
+    pub evidence: Value,
+    pub plan: ExperimentReq,
     pub total_runs: usize,
     pub jobs: usize,
     pub elapsed_ms: u64,
@@ -144,7 +244,7 @@ impl Action for ExperimentAction {
     const NAME: &'static str = "experiment";
     const CLI_PATH: &'static str = "experiment";
     const SUMMARY: &'static str =
-        "Run deterministic multi-seed × multi-variant headless simulations and aggregate metrics";
+        "Compare seeded variants and policies; gameplay measures goals, stalls, risk and recovery";
     const SCOPE: Scope = Scope::Author;
 
     fn run(
@@ -156,333 +256,302 @@ impl Action for ExperimentAction {
     }
 }
 
-pub fn run_experiment(
+fn run_experiment(
     ctx: &ProjectCtx,
-    req: ExperimentReq,
+    mut req: ExperimentReq,
 ) -> Result<ActionOutput<ExperimentResp>, OgCliError> {
-    if req.seeds.is_empty() {
-        return Err(OgCliError::new(
-            "CLI_INVALID_ARGS",
-            "experiment requires at least one seed in `seeds`",
-        ));
-    }
-    if req.variants.is_empty() {
-        return Err(OgCliError::new(
-            "CLI_INVALID_ARGS",
-            "experiment requires at least one variant in `variants`",
-        ));
-    }
-    let root = ctx.require_root()?.to_path_buf();
     let started = Instant::now();
-
-    if !req.no_check {
-        let package = crate::project::engine_package(Some(&root))
-            .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", crate::project::NO_ENGINE))?;
-        let project = crate::project::Project::open(&root)
-            .map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
-        let report = crate::check::gate(&project, &package, false)
-            .map_err(|e| OgCliError::new("CLI_CHECK_ERROR", e))?;
-        if !report.ok() {
-            return Err(OgCliError::new(
-                "CLI_CHECK_FAILED",
-                format!(
-                    "experiment preflight check failed with {} error(s)",
-                    report.diagnostics.len()
-                ),
-            )
-            .with_context(report.json()));
-        }
-        crate::cook::cook(&root, 0, false).map_err(|e| OgCliError::new("COOK_ERROR", e))?;
+    if req.visual && req.capture_ticks.is_none() && req.gameplay.is_none() {
+        return Err(OgCliError::new(
+            "CLI_INVALID_ARGS",
+            "visual requires gameplay",
+        ));
     }
-
-    let default_jobs = std::thread::available_parallelism()
-        .map(|n| n.get().min(4))
-        .unwrap_or(2);
-    let total_runs = req.variants.len() * req.seeds.len();
-    let jobs = req.jobs.unwrap_or(default_jobs).max(1).min(total_runs);
-    let max_ticks = req.max_ticks.unwrap_or(60);
-
-    // Build deterministic task list `(variant_idx, seed_idx, variant, seed)`.
-    let mut work: Vec<(usize, usize, VariantSpec, u64)> = Vec::with_capacity(total_runs);
-    for (vi, variant) in req.variants.iter().enumerate() {
-        for (si, &seed) in req.seeds.iter().enumerate() {
-            work.push((vi, si, variant.clone(), seed));
-        }
+    if req.gameplay.is_some() && req.wait_until.is_some() {
+        return Err(OgCliError::new(
+            "CLI_INVALID_ARGS",
+            "choose gameplay.goal or waitUntil, not both",
+        ));
     }
-    let queue = Arc::new(Mutex::new(work.into_iter()));
-    let results: Arc<Mutex<Vec<(usize, usize, SeedRunOutcome)>>> =
-        Arc::new(Mutex::new(Vec::with_capacity(total_runs)));
-
-    let exe = og_executable();
-    let commands = req.commands.clone();
-    let reads = req.reads.clone();
-    let wait_until = req.wait_until.clone();
-
-    std::thread::scope(|scope| {
-        for _ in 0..jobs {
-            let queue = Arc::clone(&queue);
-            let results = Arc::clone(&results);
-            let root = root.clone();
-            let exe = exe.clone();
-            let commands = commands.clone();
-            let reads = reads.clone();
-            let wait_until = wait_until.clone();
-            scope.spawn(move || {
-                loop {
-                    let next = {
-                        let mut guard = queue.lock().unwrap_or_else(|e| e.into_inner());
-                        guard.next()
-                    };
-                    let Some((vi, si, variant, seed)) = next else {
-                        break;
-                    };
-                    let outcome = run_one_seed(
-                        &exe,
-                        &root,
-                        &variant,
-                        seed,
-                        &commands,
-                        &reads,
-                        max_ticks,
-                        wait_until.as_ref(),
-                    );
-                    results
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .push((vi, si, outcome));
-                }
-            });
-        }
-    });
-
-    let mut raw = results.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    raw.sort_by_key(|(vi, si, _)| (*vi, *si));
-
-    let mut summaries = Vec::with_capacity(req.variants.len());
-    let mut all_ok = true;
-    for (vi, variant) in req.variants.iter().enumerate() {
-        let seed_runs: Vec<SeedRunOutcome> = raw
-            .iter()
-            .filter(|(v, _, _)| *v == vi)
-            .map(|(_, _, o)| o.clone())
-            .collect();
-        let summary = aggregate_variant(&variant.name, seed_runs);
-        if summary.failed > 0 {
-            all_ok = false;
-        }
-        summaries.push(summary);
+    if req.policies.is_empty() {
+        req.policies.push(Policy {
+            name: "fixed".into(),
+            ..Default::default()
+        });
     }
-
-    let resp = ExperimentResp {
-        ok: all_ok,
-        total_runs,
-        jobs,
-        elapsed_ms: started.elapsed().as_millis() as u64,
-        variants: summaries,
+    let distinct = |names: Vec<&str>| {
+        names.iter().all(|n| !n.trim().is_empty())
+            && names
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                == names.len()
     };
-    Ok(ActionOutput::new(resp).with_exit_code(if all_ok { 0 } else { 1 }))
-}
-
-struct ChildGuard(Option<Child>);
-
-impl Drop for ChildGuard {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.0.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+    if req.seeds.is_empty()
+        || req.variants.is_empty()
+        || req
+            .seeds
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != req.seeds.len()
+        || !distinct(req.variants.iter().map(|v| v.name.as_str()).collect())
+        || !distinct(req.policies.iter().map(|p| p.name.as_str()).collect())
+    {
+        return Err(OgCliError::new(
+            "CLI_INVALID_ARGS",
+            "provide distinct seeds and unique nonempty variant and policy names",
+        ));
     }
-}
-
-fn allocate_ephemeral_port() -> Result<u16, String> {
-    let listener =
-        TcpListener::bind("127.0.0.1:0").map_err(|e| format!("failed to allocate port: {e}"))?;
-    let port = listener
-        .local_addr()
-        .map_err(|e| format!("failed to read port: {e}"))?
-        .port();
-    Ok(port)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn run_one_seed(
-    exe: &Path,
-    root: &Path,
-    variant: &VariantSpec,
-    seed: u64,
-    commands: &str,
-    reads: &[String],
-    max_ticks: u64,
-    wait_until: Option<&Value>,
-) -> SeedRunOutcome {
-    match run_one_seed_inner(
-        exe, root, variant, seed, commands, reads, max_ticks, wait_until,
-    ) {
-        Ok(outcome) => outcome,
-        Err(err) => SeedRunOutcome {
-            seed,
-            ok: false,
-            error: Some(err),
-            tick: 0,
-            numeric: BTreeMap::new(),
-            booleans: BTreeMap::new(),
-            violations: 0,
-            uncovered: 0,
-        },
+    if req
+        .policies
+        .iter()
+        .filter_map(|p| p.feedback.as_ref())
+        .any(|f| !(0.0..=1.0).contains(&f.miss_rate))
+    {
+        return Err(OgCliError::new(
+            "CLI_INVALID_ARGS",
+            "missRate must be in 0..1",
+        ));
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn run_one_seed_inner(
-    exe: &Path,
-    root: &Path,
-    variant: &VariantSpec,
-    seed: u64,
-    commands: &str,
-    reads: &[String],
-    max_ticks: u64,
-    wait_until: Option<&Value>,
-) -> Result<SeedRunOutcome, String> {
-    let port = allocate_ephemeral_port()?;
-    let mut cmd = Command::new(exe);
-    cmd.arg("run")
-        .arg(root)
-        .arg("--headless")
-        .arg("--no-check")
-        .arg("--no-render")
-        .arg("--port")
-        .arg(port.to_string())
-        .arg("--seed")
-        .arg(seed.to_string())
-        .env("OG_RENDERER", "none")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-
-    let child = cmd
-        .spawn()
-        .map_err(|e| format!("failed to spawn headless game: {e}"))?;
-    let mut guard = ChildGuard(Some(child));
-
-    let mut client = ProbeClient::new(port, Duration::from_secs(15), Some(root.into()));
-
-    // Wait for probe readiness.
-    let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        if client.call("hello", json!({}), None).is_ok() {
-            break;
-        }
-        if let Some(child) = guard.0.as_mut()
-            && let Ok(Some(exit)) = child.try_wait()
-        {
-            let mut err_buf = String::new();
-            if let Some(mut se) = child.stderr.take() {
-                use std::io::Read;
-                let _ = se.read_to_string(&mut err_buf);
-            }
-            return Err(format!(
-                "headless game exited early ({exit}) on port {port} for seed {seed}: {}",
-                err_buf.trim()
+    let prefix_ticks = match &req.anchor {
+        Some(Anchor::Tick { tick }) => *tick,
+        Some(Anchor::Event { limit, .. }) => *limit,
+        None => 0,
+    };
+    let cap = og_api::consts::PLAYTEST_MAX_TICKS;
+    let limit = req.max_ticks.unwrap_or(60);
+    if let Some(ticks) = &req.capture_ticks
+        && (ticks.is_empty()
+            || ticks.len() > 16
+            || ticks.iter().any(|&t| t > limit)
+            || ticks
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                != ticks.len())
+    {
+        return Err(OgCliError::new(
+            "CLI_INVALID_ARGS",
+            "captureTicks requires 1..16 distinct ticks in 0..=maxTicks",
+        ));
+    }
+    if let Some(paths) = &req.track
+        && (paths.len() > 32
+            || paths.iter().any(|p| p.len() > 256)
+            || !distinct(paths.iter().map(String::as_str).collect()))
+    {
+        return Err(OgCliError::new(
+            "CLI_INVALID_ARGS",
+            "track accepts up to 32 distinct nonempty paths of at most 256 bytes",
+        ));
+    }
+    if let Some(store) = &req.store
+        && (store.len() > 1024
+            || serde_json::to_vec(store).unwrap().len() > 16 << 20
+            || store.keys().any(|key| {
+                !(1..=64).contains(&key.len())
+                    || !key
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+            }))
+    {
+        return Err(OgCliError::new(
+            "CLI_INVALID_ARGS",
+            "store accepts up to 1024 platform keys (1..64 letters, digits, '.', '_' or '-') and 16 MiB of JSON",
+        ));
+    }
+    if req
+        .variants
+        .iter()
+        .filter_map(|v| v.decision.as_ref())
+        .any(|d| d.tick >= limit || d.key.trim().is_empty() || d.key.len() > 128)
+    {
+        return Err(OgCliError::new(
+            "CLI_INVALID_ARGS",
+            "decision requires a nonempty key of at most 128 bytes and a tick before maxTicks",
+        ));
+    }
+    for script in [&req.prefix, &req.commands]
+        .into_iter()
+        .chain(req.variants.iter().filter_map(|v| v.commands.as_ref()))
+    {
+        if script.len() > 256 << 10 {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "command script exceeds 256 KiB",
             ));
         }
-        if Instant::now() >= deadline {
-            return Err(format!("timed out waiting for probe on port {port}"));
+        let steps = og_probe::command::parse(script)
+            .map_err(|e| OgCliError::new("CLI_INVALID_ARGS", e.to_string()))?;
+        if steps.len() > 8192 || steps.iter().any(|s| s.at > f64::from(cap) * 2.0) {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "command schedule exceeds 8192 steps or the experiment time budget",
+            ));
         }
-        std::thread::sleep(Duration::from_millis(40));
     }
-
-    // Pause before applying overrides so variant patches take effect deterministically before ticking.
-    let _ = client.call("pause", json!({}), None);
-
-    for tp in &variant.table_patches {
-        client.call(
-            "table_patch",
-            json!({
-                "table": tp.table,
-                "row": tp.row,
-                "values": tp.values,
-            }),
-            None,
-        )?;
+    if prefix_ticks > cap || req.max_ticks.is_some_and(|ticks| ticks > cap) {
+        return Err(OgCliError::new(
+            "CLI_INVALID_ARGS",
+            format!("anchor and branch budgets may each be at most {cap} ticks"),
+        ));
     }
-    for s in &variant.sets {
-        client.call("set", json!({ "target": s.target, "value": s.value }), None)?;
-    }
-
-    if !commands.trim().is_empty() {
-        client.call("commands", json!({ "script": commands }), None)?;
-    }
-    if let Some(condition) = wait_until {
-        let cap = u32::try_from(max_ticks).unwrap_or(u32::MAX).max(1);
-        let _ = client.call(
-            "wait_until",
-            json!({ "condition": condition, "maxTicks": cap }),
-            None,
-        )?;
-    } else if max_ticks > 0 {
-        let _ = client.call("advance", json!({ "steps": max_ticks }), None);
-    }
-
-    let state = client.call("state", json!({}), None)?;
-    let mut read_values = Vec::with_capacity(reads.len());
-    for target in reads {
-        if let Ok(val) = client.call("get", json!({ "target": target }), None) {
-            // `probe.get` returns `{ ok: true, value: <v> }` (or `{ ok: false, reason }`).
-            // Unwrap the envelope so metrics record under `<target>` rather than `<target>.value` / `<target>.ok`.
-            if let Some(ok) = val.get("ok").and_then(Value::as_bool) {
-                if ok && let Some(inner) = val.get("value") {
-                    read_values.push((target.as_str(), inner.clone()));
+    let p = project::Project::open(ctx.require_root()?)
+        .map_err(|e| OgCliError::new("CLI_PROJECT_ERROR", e))?;
+    let package = project::engine_package(Some(&p.root))
+        .ok_or_else(|| OgCliError::new("CLI_NO_ENGINE", project::NO_ENGINE))?;
+    // `experiment --json` is a single report, not `run`'s NDJSON stream.
+    let quiet = ProjectCtx {
+        stream_to_stdout: false,
+        ..ctx.clone()
+    };
+    let mut events = Vec::new();
+    let bundle = crate::run::prepare_with_ctx(&p, &package, !req.no_check, &quiet, &mut events)
+        .map_err(|e| OgCliError::new("CLI_BUILD_ERROR", e).with_context(json!(events)))?;
+    let available = std::thread::available_parallelism().map_or(2, usize::from);
+    let jobs = req
+        .jobs
+        .unwrap_or(4)
+        .clamp(1, req.seeds.len().min(available));
+    let width = req.variants.len() * req.policies.len();
+    let mut columns = vec![Vec::new(); width];
+    // Source analysis belongs to the report, not the per-seed worker protocol.
+    let influence = std::mem::take(&mut req.influence);
+    let plan = serde_json::to_vec(&req).unwrap();
+    req.influence = influence;
+    let run = |seed: u32| -> Result<Vec<Value>, String> {
+        let mut child = project::bun(&package, "src/node/experiment.ts")
+            .current_dir(&p.root)
+            .arg(&bundle)
+            .arg(seed.to_string())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let sent = std::io::Write::write_all(&mut child.stdin.take().unwrap(), &plan);
+        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+        }
+        sent.map_err(|e| e.to_string())?;
+        let rows: Vec<Value> = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+        if rows.len() != width
+            || rows.iter().any(|r| {
+                r["status"].as_str().is_none()
+                    || (r["status"] == "complete"
+                        && (!r["violations"].is_u64()
+                            || !r["uncovered"].is_u64()
+                            || (req.store.is_some() && !r["store"].is_object())
+                            || (req.track.is_some() && !r["changes"].is_array())
+                            || ((req.visual || req.capture_ticks.is_some())
+                                && !r["frames"].is_array())
+                            || !r["metrics"].is_object()))
+            })
+        {
+            return Err("incomplete experiment worker output".into());
+        }
+        Ok(rows)
+    };
+    for batch in req.seeds.chunks(jobs) {
+        std::thread::scope(|s| {
+            let workers: Vec<_> = batch
+                .iter()
+                .map(|&seed| (seed, s.spawn(move || run(seed))))
+                .collect();
+            for (seed, worker) in workers {
+                let rows = worker
+                    .join()
+                    .unwrap()
+                    .unwrap_or_else(|e| vec![json!({"status":"invalid","error":e}); width]);
+                for (column, mut row) in columns.iter_mut().zip(rows) {
+                    let mut result = SeedRunOutcome {
+                        seed: seed.into(),
+                        status: row["status"].as_str().unwrap().into(),
+                        tick: row["tick"].as_u64().unwrap_or_default(),
+                        error: row["error"].as_str().map(str::to_owned),
+                        ..Default::default()
+                    };
+                    result.ok = result.status == "complete";
+                    if result.ok {
+                        flatten_metrics(
+                            "",
+                            &row["metrics"].take(),
+                            &mut result.numeric,
+                            &mut result.booleans,
+                        );
+                        result.violations = row["violations"].as_u64().unwrap();
+                        result.uncovered = row["uncovered"].as_u64().unwrap();
+                    }
+                    result.evidence = row;
+                    column.push(result);
                 }
-            } else {
-                read_values.push((target.as_str(), val));
             }
-        }
+        });
     }
-    let assertions = client
-        .call("assertions", json!({}), None)
-        .unwrap_or(Value::Null);
-    let _ = client.call("commands", json!({ "script": "0:quit" }), None);
-    client.close();
-
-    // Give child a brief chance to exit cleanly before ChildGuard drops and kills it.
-    if let Some(child) = guard.0.as_mut() {
-        let stop_by = Instant::now() + Duration::from_millis(500);
-        while Instant::now() < stop_by {
-            if matches!(child.try_wait(), Ok(Some(_))) {
-                guard.0 = None;
-                break;
+    let mut variants = Vec::new();
+    let mut iter = columns.into_iter();
+    for policy in &req.policies {
+        let control = iter.next().unwrap();
+        let first = variants.len();
+        for variant in &req.variants[1..] {
+            let mut runs = iter.next().unwrap();
+            let mut paired = 0;
+            for (a, b) in control.iter().zip(&mut runs) {
+                if a.ok && b.ok {
+                    paired += 1;
+                    for (key, value) in &b.numeric {
+                        if let Some(base) = a.numeric.get(key) {
+                            b.delta.insert(key.clone(), value - base);
+                        }
+                    }
+                    for (key, value) in &b.booleans {
+                        if let Some(base) = a.booleans.get(key) {
+                            b.delta
+                                .insert(key.clone(), f64::from(*value) - f64::from(*base));
+                        }
+                    }
+                }
             }
-            std::thread::sleep(Duration::from_millis(20));
+            let mut summary = aggregate_variant(&variant.name, runs);
+            summary.policy.clone_from(&policy.name);
+            summary.paired = paired;
+            variants.push(summary);
         }
+        let mut base = aggregate_variant(&req.variants[0].name, control);
+        base.policy.clone_from(&policy.name);
+        variants.insert(first, base);
     }
-
-    let tick = state.get("tick").and_then(Value::as_u64).unwrap_or(0);
-    let mut numeric = BTreeMap::new();
-    let mut booleans = BTreeMap::new();
-    flatten_metrics("", &state, &mut numeric, &mut booleans);
-    for (path, val) in read_values {
-        flatten_metrics(path, &val, &mut numeric, &mut booleans);
-    }
-
-    let violations = assertions
-        .get("violations")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let uncovered = assertions
-        .get("uncovered")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-
-    Ok(SeedRunOutcome {
-        seed,
-        ok: true,
-        error: None,
-        tick,
-        numeric,
-        booleans,
-        violations,
-        uncovered,
+    let ok = variants.iter().all(|v| v.failed == 0);
+    let coverage = if ok {
+        "complete"
+    } else if variants.iter().any(|v| v.succeeded > 0) {
+        "partial"
+    } else {
+        "error"
+    };
+    Ok(ActionOutput::new(ExperimentResp {
+        ok,
+        influence: req.influence.then(|| influence::index(&p.root)),
+        gameplay: req
+            .gameplay
+            .as_ref()
+            .map(|_| gameplay::report(&req, &variants)),
+        evidence: super::evidence::receipt(
+            "simulation",
+            "experiment.variants",
+            &req,
+            &variants,
+            coverage,
+        ),
+        total_runs: width * req.seeds.len(),
+        jobs,
+        elapsed_ms: started.elapsed().as_millis() as u64,
+        variants,
+        plan: req,
     })
+    .with_exit_code(if ok { 0 } else { 1 }))
 }
 
 fn flatten_metrics(
@@ -525,6 +594,7 @@ fn aggregate_variant(name: &str, seeds: Vec<SeedRunOutcome>) -> VariantSummary {
     let failed = runs - succeeded;
 
     let mut num_buckets: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    let mut deltas: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     let mut bool_buckets: BTreeMap<String, Vec<bool>> = BTreeMap::new();
     let mut violations = 0u64;
     let mut uncovered = 0u64;
@@ -535,6 +605,9 @@ fn aggregate_variant(name: &str, seeds: Vec<SeedRunOutcome>) -> VariantSummary {
         }
         violations += run.violations;
         uncovered += run.uncovered;
+        for (k, &v) in &run.delta {
+            deltas.entry(k.clone()).or_default().push(v);
+        }
         for (k, &v) in &run.numeric {
             num_buckets.entry(k.clone()).or_default().push(v);
         }
@@ -543,29 +616,31 @@ fn aggregate_variant(name: &str, seeds: Vec<SeedRunOutcome>) -> VariantSummary {
         }
     }
 
-    let numeric = num_buckets
-        .into_iter()
-        .map(|(k, mut vals)| {
-            vals.sort_by(|a, b| a.total_cmp(b));
-            let n = vals.len();
-            let min = vals[0];
-            let max = vals[n - 1];
-            let mean = vals.iter().sum::<f64>() / (n as f64);
-            let p50 = percentile(&vals, 0.50);
-            let p95 = percentile(&vals, 0.95);
-            (
-                k,
-                NumericStats {
-                    min,
-                    p50,
-                    p95,
-                    max,
-                    mean,
-                    n,
-                },
-            )
-        })
-        .collect();
+    let stats = |buckets: BTreeMap<String, Vec<f64>>| {
+        buckets
+            .into_iter()
+            .map(|(k, mut vals)| {
+                vals.sort_by(|a, b| a.total_cmp(b));
+                let n = vals.len();
+                let min = vals[0];
+                let max = vals[n - 1];
+                let mean = vals.iter().sum::<f64>() / (n as f64);
+                let p50 = percentile(&vals, 0.50);
+                let p95 = percentile(&vals, 0.95);
+                (
+                    k,
+                    NumericStats {
+                        min,
+                        p50,
+                        p95,
+                        max,
+                        mean,
+                        n,
+                    },
+                )
+            })
+            .collect()
+    };
 
     let booleans = bool_buckets
         .into_iter()
@@ -586,10 +661,13 @@ fn aggregate_variant(name: &str, seeds: Vec<SeedRunOutcome>) -> VariantSummary {
 
     VariantSummary {
         name: name.to_owned(),
+        policy: String::new(),
+        paired: 0,
+        deltas: stats(deltas),
         runs,
         succeeded,
         failed,
-        numeric,
+        numeric: stats(num_buckets),
         booleans,
         assertions: AssertionAggregate {
             violations,
@@ -623,6 +701,7 @@ mod tests {
             booleans: BTreeMap::from([("won".into(), won)]),
             violations,
             uncovered: 0,
+            ..Default::default()
         };
         let summary = aggregate_variant(
             "buffed",
