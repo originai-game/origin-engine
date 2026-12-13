@@ -278,10 +278,13 @@ pub(crate) fn arena_layout_entry() -> wgpu::BindGroupLayoutEntry {
 /// volumes, the LTC table, the decals and the palette).
 pub(crate) fn supports_lists(flags: wgpu::DownlevelFlags, limits: &wgpu::Limits) -> bool {
     // The lists ride on the weighted targets (independent blending) and
-    // read `sample_mask`, which compatibility mode refuses with it.
+    // read `sample_mask`, which compatibility mode refuses with it. An
+    // effect's list fragment reads 14 interpolants, the sample mask and
+    // its facing: 16 inter-stage variables.
     flags.contains(
         wgpu::DownlevelFlags::FRAGMENT_WRITABLE_STORAGE | wgpu::DownlevelFlags::INDEPENDENT_BLEND,
     ) && limits.max_storage_buffers_in_fragment_stage >= 8
+        && limits.max_inter_stage_shader_variables >= 16
 }
 
 /// The bytes the device lets one arena take: the smaller of its largest
@@ -1033,5 +1036,10 @@ mod tests {
         );
         limits.max_storage_buffers_in_fragment_stage = 8;
         assert!(supports_lists(flags, &limits));
+        limits.max_inter_stage_shader_variables = 15;
+        assert!(
+            !supports_lists(flags, &limits),
+            "must reject where an effect's list fragment cannot read its 16 inter-stage variables"
+        );
     }
 }

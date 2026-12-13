@@ -121,6 +121,14 @@ impl Renderer {
         limits.max_storage_textures_in_fragment_stage = limits
             .max_storage_textures_per_shader_stage
             .min(per_stage.max_storage_textures_in_fragment_stage);
+        // WebGPU core's 16 inter-stage variables where the adapter has them
+        // (the downlevel defaults ask for 15): the linked lists' effect
+        // fragments read 14 and the sample mask and facing beside them
+        // (oit.rs `supports_lists`).
+        limits.max_inter_stage_shader_variables = limits
+            .max_inter_stage_shader_variables
+            .max(16)
+            .min(per_stage.max_inter_stage_shader_variables);
         let limits = tier.compat_limits(limits);
 
         let rg11b10_usages = adapter
