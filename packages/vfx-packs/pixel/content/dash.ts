@@ -26,33 +26,34 @@ export default file.vfx2d({
         "type": "streaks",
         "ramp": "$main",
         "mode": "speed",
-        "count": 8,
-        "len": 0.85,
-        "th": 0.06,
-        "dir": 180,
-        "speed": 2.6,
-        "spanY": 0.55
+        "speed": 1,
+        "t1": 0.87,
+        "count": 12,
+        "len": 1.55,
+        "angle": 0,
+        "spanY": 0.94
       },
       {
         "type": "particles",
         "ramp": "$spark",
         "mode": "spray",
         "count": 8,
-        "x": 0.3,
-        "area": 0.35,
+        "x": 0.62,
+        "area": 0.42,
+        "emit": 0.22,
         "dir": 180,
         "spread": 18,
         "speed": [
-          1.5,
-          2.3
+          2.4,
+          4.2
         ],
-        "drag": 2.8,
+        "drag": 1.5,
         "life": [
           0.3,
           0.55
         ],
         "shape": "square",
-        "size": 4
+        "size": [2, 1]
       }
     ],
     "supersample": 1,

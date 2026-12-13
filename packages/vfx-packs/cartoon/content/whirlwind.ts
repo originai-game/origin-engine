@@ -33,7 +33,7 @@ export default file.vfx2d({
     "ramp": "$main",
     "w0": 0.25,
     "w1": 0.8,
-    "hgt": 2.6,
+    "hgt": 2.32,
     "twist": 2,
     "spin": 2,
     "sway": 0.15,
@@ -44,7 +44,7 @@ export default file.vfx2d({
     "type": "puffs",
     "ramp": "$smoke",
     "count": 9,
-    "spread": 0.95,
+    "spread": 0.58,
     "flat": 0.35,
     "rise": 0.04,
     "r0": 0.24,
@@ -57,7 +57,7 @@ export default file.vfx2d({
     "cone": 360,
     "speed": 0.1,
     "decay": 0.15,
-    "y": -1.2
+    "y": -0.97
    },
    {
     "type": "particles",
@@ -73,7 +73,7 @@ export default file.vfx2d({
      1
     ],
     "shape": "leaf",
-    "size": 4
+    "size": 8
    }
   ],
   "pivot": [

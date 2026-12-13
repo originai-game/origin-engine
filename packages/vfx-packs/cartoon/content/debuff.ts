@@ -11,9 +11,9 @@ export default file.vfx2d({
   "seed": 73,
   "ramps": {
    "main": [
-    "#3e2a66",
-    "#6c4a9c",
-    "#a68cd0"
+    "#663796",
+    "#c873e5",
+    "#ffe2ff"
    ]
   },
   "layers": [
@@ -29,7 +29,8 @@ export default file.vfx2d({
      0.5,
      0.9
     ],
-    "emit": 0.4,
+    "gain": 0.92,
+    "emit": 0.2,
     "decay": 0.5,
     "flat": 0.8,
     "y": -0.4
@@ -38,7 +39,9 @@ export default file.vfx2d({
     "type": "particles",
     "ramp": "$main",
     "mode": "burst",
-    "count": 6,
+    "count": 10,
+    "area": 0.48,
+    "areaY": 0.22,
     "y": -0.4,
     "dir": 90,
     "spread": 50,
@@ -51,9 +54,9 @@ export default file.vfx2d({
      0.5,
      0.8
     ],
-    "emit": 0.5,
+    "emit": 0.34,
     "shape": "drop",
-    "size": 6
+    "size": [9, 4]
    }
   ],
   "supersample": 4,

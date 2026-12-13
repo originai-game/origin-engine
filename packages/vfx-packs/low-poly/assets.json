@@ -316,7 +316,7 @@
     },
     {
       "path": "content/emitters/boost-flames.ts",
-      "sha256": "8d2f2215e82c26ba50440f4ab6d2e0d5aa141d12474220c73d5e180eacd4fe2a",
+      "sha256": "24c1c5a1a3e9159c34bc1dae93b380a9f9794028beece86eef071fb859e50276",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -346,7 +346,7 @@
     },
     {
       "path": "content/emitters/bubbles-rise.ts",
-      "sha256": "d1e9c7c99eb735c296bd88f6f16fca8ee359855cf527c8fa9d940a61eafed195",
+      "sha256": "fefb4bcbd098df99aad4428664cb73e8c87a928aa06e6ad726ee12572840132d",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1016,7 +1016,7 @@
     },
     {
       "path": "content/emitters/jet-flames.ts",
-      "sha256": "32b8f8b9a48cf56ef72130ff5da0c346dcfbdbbe6eca1f281e7d79c9ad597fc9",
+      "sha256": "c302eb659dc846278afbbd924736f3292e0454f42c44bf0e09b3057fe174b021",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1776,7 +1776,7 @@
     },
     {
       "path": "content/geometric/emitters/trail.ts",
-      "sha256": "c44b8c7749f32426338cd8eb15cd3909ad758db7ac046010e28a688ed39ae441",
+      "sha256": "486bc60d09bf28de25433910f3384c169d5f33030237e70c2ab673a7dcc5d4a6",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"

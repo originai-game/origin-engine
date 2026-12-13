@@ -21,7 +21,7 @@ export default file.vfx2d({
    {
     "type": "glyph",
     "ramp": "$main",
-    "r": 0.95,
+    "r": 1.52,
     "squash": 0.35,
     "rings": [
      1,
@@ -30,9 +30,21 @@ export default file.vfx2d({
     ],
     "star": 6,
     "step": 2,
-    "ticks": 0,
-    "runes": 0,
-    "spin": 1
+    "ticks": 12,
+    "runes": 6,
+    "spin": 1,
+    "glow": 0.4
+   },
+   {
+    "type": "particles",
+    "ramp": "$main",
+    "mode": "orbit",
+    "count": 10,
+    "orbitR": 1.6,
+    "squash": 0.35,
+    "life": [0.45, 0.82],
+    "shape": "star",
+    "size": [6, 2]
    }
   ],
   "supersample": 4,

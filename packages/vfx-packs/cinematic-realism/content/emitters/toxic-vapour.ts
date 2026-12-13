@@ -1,14 +1,15 @@
 import { file, ref } from '@origingame/engine/author';
 
 export default file.particles({
+  "look": { "kind": "emissive", "opacity": 0.7, "exposureWeight": 0.65 },
   "angularVelocity": [
     -12,
     12
   ],
   "color": [
-    0.6000000238418579,
-    0.7599999904632568,
-    0.2199999988079071,
+    0.25,
+    0.72,
+    0.055,
     1
   ],
   "colorOverLife": [
@@ -22,12 +23,12 @@ export default file.particles({
       ]
     ],
     [
-      0.25,
+      0.12,
       [
         1,
         1,
         1,
-        0.30000001192092896
+        0.48
       ]
     ],
     [

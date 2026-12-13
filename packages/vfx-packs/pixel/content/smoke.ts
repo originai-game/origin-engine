@@ -11,9 +11,9 @@ export default file.vfx2d({
     "seed": 106,
     "ramps": {
       "main": [
-        "#2c2a3a",
-        "#5c5a6c",
-        "#9896a4"
+        "#48445c",
+        "#928ea4",
+        "#dfddec"
       ]
     },
     "layers": [
@@ -22,15 +22,18 @@ export default file.vfx2d({
         "ramp": "$main",
         "count": 7,
         "spread": 0.36,
-        "rise": 0.25,
+        "y": 0.26,
+        "rise": 0.56,
+        "gain": 0.93,
         "r0": 0.18,
-        "r1": 0.38,
+        "r1": 0.48,
         "life": [
           0.55,
           0.95
         ],
-        "emit": 0.1,
-        "decay": 0.48,
+        "emit": 0.04,
+        "decay": 0.34,
+        "dissolve": 0.84,
         "flat": 0.8
       }
     ],

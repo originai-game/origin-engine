@@ -6,9 +6,9 @@ export default file.particles({
     "opacity": 1
   },
   "color": [
-    0.8999999761581421,
-    0.2199999988079071,
-    0.11999999731779099,
+    2.4,
+    0.56,
+    0.12,
     1
   ],
   "duration": 2,
@@ -18,11 +18,11 @@ export default file.particles({
     0
   ],
   "lifetime": [
-    0.30000001192092896,
-    0.6000000238418579
+    0.32,
+    0.46
   ],
-  "maxParticles": 16,
-  "rate": 20,
+  "maxParticles": 24,
+  "rate": 48,
   "render": {
     "kind": "mesh",
     "mesh": "tetrahedron"
@@ -31,13 +31,14 @@ export default file.particles({
     "kind": "point"
   },
   "size": [
-    0.054999999701976776,
-    0.054999999701976776
+    0.12,
+    0.16
   ],
   "sizeOverLife": [
+    [0, 1],
     [
-      0,
-      1
+      0.3,
+      0.85
     ],
     [
       1,

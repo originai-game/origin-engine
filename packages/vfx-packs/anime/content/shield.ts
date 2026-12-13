@@ -21,11 +21,22 @@ export default file.vfx2d({
         "type": "bubble",
         "ramp": "$main",
         "r": 0.82,
-        "th": 0.09,
+        "th": 0.034,
         "hex": 0,
         "fill": 0,
         "shimmer": 1,
         "glow": 0.5
+      },
+      {
+        "type": "glyph",
+        "ramp": "$main",
+        "rings": [1, 0.9],
+        "r": 0.74,
+        "star": 0,
+        "ticks": 16,
+        "runes": 6,
+        "spin": -1,
+        "glow": 0.4
       }
     ],
     "supersample": 4,

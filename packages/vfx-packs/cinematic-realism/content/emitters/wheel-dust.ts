@@ -27,7 +27,7 @@ export default file.particles({
         1,
         1,
         1,
-        0.4000000059604645
+        0.62
       ]
     ],
     [
@@ -82,8 +82,8 @@ export default file.particles({
     "rows": 4
   },
   "size": [
-    0.3499999940395355,
-    0.6000000238418579
+    0.48,
+    0.74
   ],
   "sizeOverLife": [
     [

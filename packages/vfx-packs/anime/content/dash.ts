@@ -25,13 +25,14 @@ export default file.vfx2d({
       {
         "type": "streaks",
         "ramp": "$main",
-        "mode": "speed",
-        "count": 8,
-        "len": 0.85,
-        "th": 0.06,
-        "dir": 180,
-        "speed": 2.6,
-        "spanY": 0.55,
+        "mode": "claw",
+        "count": 5,
+        "len": 2.8,
+        "th": 3,
+        "gap": 0.19,
+        "angle": 180,
+        "curve": 0.12,
+        "stagger": 0.035,
         "glow": 0.5
       },
       {
@@ -39,18 +40,19 @@ export default file.vfx2d({
         "ramp": "$spark",
         "mode": "spray",
         "count": 8,
-        "x": 0.3,
-        "area": 0.35,
+        "x": 0.85,
+        "area": 0.55,
+        "emit": 0.16,
         "dir": 180,
         "spread": 18,
         "speed": [
-          1.5,
-          2.3
+          2.8,
+          4.8
         ],
-        "drag": 2.8,
+        "drag": 1.3,
         "life": [
           0.3,
-          0.55
+          0.74
         ],
         "shape": "streak",
         "size": 8,

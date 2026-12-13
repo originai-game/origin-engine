@@ -5,7 +5,7 @@ export default file.particles({
   "maxParticles": 25,
   "shape": {
     "kind": "sphere",
-    "radius": 0.12
+    "radius": 0.18
   },
   "spread": 20,
   "rate": 10,
@@ -16,12 +16,12 @@ export default file.particles({
     1.4
   ],
   "speed": [
-    0.5,
-    0.8
+    0.65,
+    1.1
   ],
   "size": [
-    0.05,
-    0.11
+    0.075,
+    0.19
   ],
   "sizeOverLife": [
     [
@@ -72,8 +72,8 @@ export default file.particles({
     [
       0,
       [
-        0.262,
-        0.578,
+        0.4,
+        0.82,
         1,
         0.8
       ]
@@ -81,8 +81,8 @@ export default file.particles({
     [
       1,
       [
-        0.262,
-        0.578,
+        0.8,
+        0.95,
         1,
         0.8
       ]

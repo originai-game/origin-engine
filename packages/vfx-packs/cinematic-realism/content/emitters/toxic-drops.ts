@@ -1,6 +1,7 @@
 import { file, ref } from '@origingame/engine/author';
 
 export default file.particles({
+  "look": { "kind": "emissive", "opacity": 0.8 },
   "align": {
     "kind": "velocity",
     "stretch": 0.029999999329447746
@@ -67,8 +68,8 @@ export default file.particles({
     ]
   },
   "size": [
-    0.012000000104308128,
-    0.019999999552965164
+    0.035,
+    0.06
   ],
   "speed": [
     0,

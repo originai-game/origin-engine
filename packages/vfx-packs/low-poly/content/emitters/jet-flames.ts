@@ -6,7 +6,7 @@ export default file.particles({
   "shape": {
     "kind": "cone",
     "angleDegrees": 3,
-    "radius": 0.03
+    "radius": 0.058
   },
   "spread": 0,
   "rate": 110,
@@ -17,17 +17,21 @@ export default file.particles({
     0.22
   ],
   "speed": [
-    3,
-    3.8
+    3.5,
+    4.4
   ],
   "size": [
-    0.24,
-    0.32
+    0.32,
+    0.41
   ],
   "sizeOverLife": [
     [
       0,
       1
+    ],
+    [
+      0.52,
+      0.76
     ],
     [
       1,
@@ -51,7 +55,7 @@ export default file.particles({
     0,
     0
   ],
-  "drag": 4,
+  "drag": 2.5,
   "render": {
     "kind": "mesh",
     "mesh": ref("base/vfx/low-poly/models/flame")
@@ -64,9 +68,9 @@ export default file.particles({
     [
       0,
       [
-        1.5,
-        0.967,
-        0.063,
+        2.5,
+        1.85,
+        0.52,
         1
       ]
     ],

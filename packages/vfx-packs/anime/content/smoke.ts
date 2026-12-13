@@ -22,15 +22,18 @@ export default file.vfx2d({
         "ramp": "$main",
         "count": 7,
         "spread": 0.36,
-        "rise": 0.25,
-        "r0": 0.18,
-        "r1": 0.38,
+        "y": 0.25,
+        "rise": 0.52,
+        "gain": 0.94,
+        "r0": 0.22,
+        "r1": 0.48,
         "life": [
           0.55,
           0.95
         ],
-        "emit": 0.1,
-        "decay": 0.48,
+        "emit": 0.04,
+        "decay": 0.38,
+        "dissolve": 0.83,
         "flat": 0.8
       }
     ],

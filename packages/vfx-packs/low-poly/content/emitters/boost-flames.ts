@@ -6,7 +6,7 @@ export default file.particles({
   "shape": {
     "kind": "cone",
     "angleDegrees": 6,
-    "radius": 0.02
+    "radius": 0.055
   },
   "spread": 0,
   "rate": 90,
@@ -17,12 +17,12 @@ export default file.particles({
     0.2
   ],
   "speed": [
-    2.5,
-    3.5
+    3.5,
+    5
   ],
   "size": [
-    0.22,
-    0.3
+    0.31,
+    0.44
   ],
   "sizeOverLife": [
     [
@@ -55,7 +55,7 @@ export default file.particles({
     0,
     0
   ],
-  "drag": 3,
+  "drag": 2,
   "inheritVelocity": 0.2,
   "render": {
     "kind": "mesh",
@@ -69,9 +69,9 @@ export default file.particles({
     [
       0,
       [
-        1.5,
-        0.967,
-        0.063,
+        2.9,
+        1.65,
+        0.38,
         1
       ]
     ],

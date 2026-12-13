@@ -24,6 +24,16 @@ export default file.vfx2d({
   },
   "layers": [
    {
+    "type": "star",
+    "ramp": "$spark",
+    "points": 4,
+    "r": 0.55,
+    "inner": 0.23,
+    "sharp": 0.8,
+    "pop": 0.18,
+    "t1": 0.45
+   },
+   {
     "type": "ring",
     "ramp": "$main",
     "r0": 0.15,
@@ -38,16 +48,17 @@ export default file.vfx2d({
     "mode": "burst",
     "count": 9,
     "speed": [
-     1.2,
-     2
+     1.65,
+     2.35
     ],
-    "drag": 2.4,
+    "drag": 1.8,
     "life": [
      0.4,
      0.7
     ],
     "shape": "star",
-    "size": 6
+    "size": [8, 4],
+    "emit": 0.16
    },
    {
     "type": "particles",

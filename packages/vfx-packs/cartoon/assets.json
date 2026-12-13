@@ -176,7 +176,7 @@
     },
     {
       "path": "content/dash.ts",
-      "sha256": "f7dc44399b1a67396e7d227ae9d4fad097cf8b80f7dd26874284790125180aac",
+      "sha256": "189101abaa1cfcb53bf2ca000c7c5fe326c44bd778bd82ab7ec225aef9112a44",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -186,7 +186,7 @@
     },
     {
       "path": "content/debuff.ts",
-      "sha256": "04dd5dfd80b4fb83b6566fc4d525d1d1c86c6992c366347bf9e86aca7ae49a70",
+      "sha256": "d1742c139851b7747a223663e1eeed88b598e5b1111cc7569729ca3ec745f7b8",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -236,7 +236,7 @@
     },
     {
       "path": "content/fireworks.ts",
-      "sha256": "8797129bf2de4fee79ca601f475bb91bcc706e0147e8e77188fa947e3a4c2fa9",
+      "sha256": "58660ee8094bcf91ab86a50286063e60089ebc7949278076754b492ec2a26c6c",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -376,7 +376,7 @@
     },
     {
       "path": "content/magic-circle.ts",
-      "sha256": "12b690ba629ad74a3c465f79708abc271aed14090ab6ec18cc4d3cd001e5408f",
+      "sha256": "f9cd7a3cc855f1762d8007599dfb6b027cbd0db699e24b2d0fce1e67fb3309ec",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -386,7 +386,7 @@
     },
     {
       "path": "content/magic.ts",
-      "sha256": "00d8445ff97cf12a5588a3baed8b8a2a325fe799c4b43e5f3774475a8ca439f5",
+      "sha256": "bb995dcbc0cecf95603379d53da3ba69f7d2cd3b36551dbd8b5fd48fbceed23b",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -586,7 +586,7 @@
     },
     {
       "path": "content/whirlwind.ts",
-      "sha256": "176f697f0f54d0dfd9e25f95a2baa5f3052ad5c7429ed9a37377453e38939088",
+      "sha256": "4f39cb7a283f3af98d3fe7741a914865d39439814f9580e0f542b358146dab4d",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"

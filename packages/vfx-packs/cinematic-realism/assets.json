@@ -796,7 +796,7 @@
     },
     {
       "path": "content/emitters/exhaust-fumes.ts",
-      "sha256": "c5fb6134887ca7da97008a9363e2d492081a7e72b48d5785bf507ea81e6e0628",
+      "sha256": "96fa08a397f0f062a558d4d86429ff4a481371ac493d62e14898c6b6ca76ccd3",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1066,7 +1066,7 @@
     },
     {
       "path": "content/emitters/frost-glints.ts",
-      "sha256": "40078302b21debfec559638c721a14e48b1682e464b46f68590111a077d2532e",
+      "sha256": "d95fa331a4c3e6c057404a2d496825601d333437af50a8fa4fbbcabcc8c88f47",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1406,7 +1406,7 @@
     },
     {
       "path": "content/emitters/plip-jet.ts",
-      "sha256": "982bc2b477ed6affb129c0a401068ac0c5de386eaf01f112c57abbf8f07c952c",
+      "sha256": "8948cc4c2d3a18109e440380736f1f05658560a94ab4c78123f7b46247fc91b0",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1636,7 +1636,7 @@
     },
     {
       "path": "content/emitters/spray-small.ts",
-      "sha256": "d9126c9483b6226ff717ba89af883a37b68b2f63c24c3c8880517ba858c93917",
+      "sha256": "a5443ed265966bc870fde6d8bc82a2140cad3af530ed32e7a41ca09469ebd53a",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1646,7 +1646,7 @@
     },
     {
       "path": "content/emitters/spray.ts",
-      "sha256": "1b2e15d75e8c696c859c942942764f2e678d0488c1a87b4642966763e1aa37f7",
+      "sha256": "f37f3d3901086fef631887351f74a56e0d1fdd6b38c0f2c69bf2939d2c18f5a8",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1696,7 +1696,7 @@
     },
     {
       "path": "content/emitters/toxic-drops.ts",
-      "sha256": "29b13840c10ef7596a58bc8a3b1447e33f26faf02bffa81442fe962665d3d207",
+      "sha256": "70ec6f6caddb3a0180978f381c86251d238bf3e1111cfdfc2c371b5d5799b6cb",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1706,7 +1706,7 @@
     },
     {
       "path": "content/emitters/toxic-vapour.ts",
-      "sha256": "721a5f0a6ec8b9604837448804e0c2ddb8df1cb2bea33e4b9938237add51fc4c",
+      "sha256": "5aa383deb66b8946d44d130daef70b62a8c57cfc5cba6403f15f11503c843413",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1796,7 +1796,7 @@
     },
     {
       "path": "content/emitters/wheel-dust.ts",
-      "sha256": "dd804ebec447eda2a44acb8b01bac8cc4383daf0f910527f85c8e29f8731685c",
+      "sha256": "353dfe836ca32ebb74c203619cdcea8bab531504bc752b64eecedcf94229dd0d",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -1816,7 +1816,7 @@
     },
     {
       "path": "content/emitters/wisp-trail.ts",
-      "sha256": "c9cd29f98a2554cfecc46b24c62eeef939021cdaed63d2fb097f9fafe9961f8f",
+      "sha256": "ca80162b7f893285467ebe04ced536a64880bdd75d9f92fdb3776efbcd03784a",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"
@@ -2016,7 +2016,7 @@
     },
     {
       "path": "content/frozen.ts",
-      "sha256": "3b1d0f4dd03c12d154d89fe37f110b9dc200e60e03007f41ab21abef695037ee",
+      "sha256": "183357785d29781cb3824eb4705460e037914e91f82c46b56088c64b817ce72b",
       "licence": "MIT",
       "source": {
         "url": "https://github.com/originai-game/origin-engine"

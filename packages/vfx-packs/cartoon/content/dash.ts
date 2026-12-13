@@ -23,20 +23,31 @@ export default file.vfx2d({
   },
   "layers": [
    {
+    "type": "streaks",
+    "ramp": "$main",
+    "mode": "claw",
+    "count": 3,
+    "angle": 180,
+    "len": 2.35,
+    "th": 4,
+    "gap": 0.24,
+    "curve": 0.08
+   },
+   {
     "type": "particles",
     "ramp": "$main",
     "mode": "spray",
     "count": 12,
-    "x": 0.35,
-    "area": 0.4,
+    "x": 0.78,
+    "area": 0.58,
     "areaX": 0.3,
     "dir": 180,
     "spread": 12,
     "speed": [
-     1.6,
-     2.4
+     2.6,
+     4
     ],
-    "drag": 3,
+    "drag": 1.4,
     "life": [
      0.35,
      0.6
@@ -52,7 +63,7 @@ export default file.vfx2d({
     "spread": 0.25,
     "rise": 0.05,
     "r0": 0.12,
-    "r1": 0.22,
+    "r1": 0.33,
     "life": [
      0.4,
      0.8

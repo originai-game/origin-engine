@@ -21,10 +21,21 @@ export default file.vfx2d({
         "type": "bubble",
         "ramp": "$main",
         "r": 0.82,
-        "th": 0.09,
+        "th": 0.045,
         "hex": 0,
         "fill": 0,
         "shimmer": 1
+      },
+      {
+        "type": "particles",
+        "ramp": "$main",
+        "mode": "orbit",
+        "count": 9,
+        "orbitR": 0.72,
+        "life": [0.36, 0.68],
+        "shape": "diamond",
+        "size": [2, 1],
+        "twinkle": 1
       }
     ],
     "supersample": 1,

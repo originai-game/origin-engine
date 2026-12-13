@@ -18,12 +18,21 @@ export default file.particles({
       ]
     ],
     [
-      0.15000000596046448,
+      0.085,
       [
         1,
         1,
         1,
-        0.20000000298023224
+        0.52
+      ]
+    ],
+    [
+      0.42,
+      [
+        1,
+        1,
+        1,
+        0.24
       ]
     ],
     [
@@ -48,6 +57,11 @@ export default file.particles({
     1.7999999523162842
   ],
   "maxParticles": 48,
+  "noise": {
+    "frequency": 1.8,
+    "scroll": 0.6,
+    "strength": 0.32
+  },
   "rate": 20,
   "rotation": [
     0,
@@ -69,13 +83,17 @@ export default file.particles({
     "rows": 4
   },
   "size": [
-    0.10000000149011612,
-    0.1599999964237213
+    0.18,
+    0.26
   ],
   "sizeOverLife": [
     [
       0,
-      0.6000000238418579
+      0.76
+    ],
+    [
+      0.34,
+      2.4
     ],
     [
       1,
@@ -84,8 +102,8 @@ export default file.particles({
   ],
   "softDistance": 0.10000000149011612,
   "speed": [
-    0.6000000238418579,
-    1.2000000476837158
+    0.95,
+    1.56
   ],
   "texture": ref("base/vfx/cinematic-realism/textures/dust"),
   "wind": 1
