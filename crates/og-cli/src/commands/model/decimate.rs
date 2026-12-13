@@ -9,24 +9,14 @@
 
 use std::path::{Path, PathBuf};
 
-use og_shape_tools::{Decimate, Import, Measure, lods};
+use og_author::source_schemas::world::model::process::DecimateBackend;
+use og_cook::cook::mesh_ops;
+use og_shape_tools::{Decimate, Import, Measure};
 
 use super::args::{Args, IMPORT_OPTIONS};
 use super::report::{self, array, object};
 use super::source::{Local, extension, load_mesh};
 use super::{Failure, Files, failed};
-
-/// Decimation backend selection.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum DecimateBackend {
-    /// Automatic: uses `meshopt` on high-poly meshes (>= 2048 tris, no chart merge), else `qem`.
-    #[default]
-    Auto,
-    /// Attribute-aware meshoptimizer simplification.
-    Meshopt,
-    /// Pure-Rust f64 CAD QEM decimation.
-    Qem,
-}
 
 /// What to decimate. The zero value has no input.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -38,7 +28,7 @@ pub struct DecimateDesc {
     /// The decimation of each level (a ratio or a triangle target).
     pub decimate: Decimate,
     /// Decimation backend (`auto`, `meshopt`, `qem`).
-    pub backend: DecimateBackend,
+    pub backend: Option<DecimateBackend>,
     /// Levels of detail, each from the one before; 0 is one level
     /// written to `out` itself. Level k keeps `ratio`^k of the
     /// triangles; with a `target`, level 1 keeps it and each next level
@@ -84,11 +74,6 @@ pub fn decimate(files: &dyn Files, d: &DecimateDesc) -> Result<String, Failure> 
     let mut mesh = load_mesh(files, &d.input, &d.import)?;
     let clips = mesh.clips()?;
     let joined = mesh.take_joined()?;
-    let use_meshopt = match d.backend {
-        DecimateBackend::Meshopt => true,
-        DecimateBackend::Qem => false,
-        DecimateBackend::Auto => d.decimate.merge_charts == 0.0 && joined.triangles.len() >= 2048,
-    };
     let levels = if !d.lod_ratios.is_empty() {
         let falling = d.lod_ratios.windows(2).all(|w| w[1] < w[0]);
         let shares = d.lod_ratios.iter().all(|&r| r > 0.0 && r <= 1.0);
@@ -107,27 +92,12 @@ pub fn decimate(files: &dyn Files, d: &DecimateDesc) -> Result<String, Failure> 
                 ..d.decimate
             })
             .collect();
-        if use_meshopt {
-            og_cook::cook::mesh_ops::lods_solid_meshopt(&joined, &each).map_err(failed)?
-        } else {
-            lods(&joined, &each).map_err(failed)?
-        }
+        mesh_ops::lods(&joined, &each, d.backend).map_err(failed)?
     } else if d.lods == 0 {
-        if use_meshopt {
-            vec![
-                og_cook::cook::mesh_ops::decimate_solid_meshopt(&joined, &d.decimate)
-                    .map_err(failed)?,
-            ]
-        } else {
-            vec![og_shape_tools::decimate(&joined, &d.decimate).map_err(failed)?]
-        }
+        vec![mesh_ops::decimate(&joined, &d.decimate, d.backend).map_err(failed)?]
     } else {
         let lv = lod_levels(&d.decimate, d.lods);
-        if use_meshopt {
-            og_cook::cook::mesh_ops::lods_solid_meshopt(&joined, &lv).map_err(failed)?
-        } else {
-            lods(&joined, &lv).map_err(failed)?
-        }
+        mesh_ops::lods(&joined, &lv, d.backend).map_err(failed)?
     };
     let (material, defaults, dropped) = mesh.material();
     let mut list = Vec::new();
@@ -182,9 +152,9 @@ pub fn run(a: &Args) -> Result<String, Failure> {
         IMPORT_OPTIONS[3],
     ])?;
     let backend = match a.value(&["--backend"])? {
-        None | Some("auto") => DecimateBackend::Auto,
-        Some("meshopt") => DecimateBackend::Meshopt,
-        Some("qem") => DecimateBackend::Qem,
+        None | Some("auto") => None,
+        Some("meshopt") => Some(DecimateBackend::Meshopt),
+        Some("qem") => Some(DecimateBackend::Qem),
         Some(other) => {
             return Err(Failure::Usage(format!(
                 "--backend: expected meshopt, qem or auto, got {other:?}"

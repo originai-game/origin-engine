@@ -6,6 +6,7 @@
 
 use std::path::PathBuf;
 
+use og_author::source_schemas::world::model::process::UnwrapBackend;
 use og_shape_tools::{Import, Measure, Unwrap};
 
 use super::args::{Args, IMPORT_OPTIONS};
@@ -13,18 +14,6 @@ use super::export::write_solid;
 use super::report::{self, object};
 use super::source::{Local, load_mesh};
 use super::{Failure, Files, failed};
-
-/// UV unwrap backend selection.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum UnwrapBackend {
-    /// Automatic: uses `xatlas` unless `--conformal` or `--seams` is set.
-    #[default]
-    Auto,
-    /// `xatlas` charting and raster packing.
-    Xatlas,
-    /// Pure-Rust f64 planar/conformal/seamed unwrapping.
-    Planar,
-}
 
 /// What to unwrap. The zero value has no input.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -36,7 +25,7 @@ pub struct UnwrapDesc {
     /// The unwrap.
     pub unwrap: Unwrap,
     /// Unwrap backend (`auto`, `xatlas`, `planar`).
-    pub backend: UnwrapBackend,
+    pub backend: Option<UnwrapBackend>,
     /// Where to write the result, if anywhere.
     pub out: Option<PathBuf>,
 }
@@ -49,16 +38,7 @@ pub fn unwrap(files: &dyn Files, d: &UnwrapDesc) -> Result<String, Failure> {
         _ => mesh.joined()?,
     };
     let mut s = s;
-    let use_xatlas = match d.backend {
-        UnwrapBackend::Xatlas => true,
-        UnwrapBackend::Planar => false,
-        UnwrapBackend::Auto => !d.unwrap.conformal && !d.unwrap.seams,
-    };
-    let uvs = if use_xatlas {
-        og_cook::cook::mesh_ops::unwrap_solid_xatlas(&mut s, &d.unwrap).map_err(failed)?
-    } else {
-        og_shape_tools::unwrap(&mut s, &d.unwrap).map_err(failed)?
-    };
+    let uvs = og_cook::cook::mesh_ops::unwrap(&mut s, &d.unwrap, d.backend).map_err(failed)?;
     let m = og_shape_tools::measure(
         &s,
         &Measure {
@@ -106,9 +86,9 @@ pub fn run(a: &Args) -> Result<String, Failure> {
     known.extend(OPTIONS);
     a.only(&known)?;
     let backend = match a.value(&["--backend"])? {
-        None | Some("auto") => UnwrapBackend::Auto,
-        Some("xatlas") => UnwrapBackend::Xatlas,
-        Some("planar") => UnwrapBackend::Planar,
+        None | Some("auto") => None,
+        Some("xatlas") => Some(UnwrapBackend::Xatlas),
+        Some("planar") => Some(UnwrapBackend::Planar),
         Some(other) => {
             return Err(Failure::Usage(format!(
                 "--backend: expected xatlas, planar or auto, got {other:?}"

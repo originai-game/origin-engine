@@ -149,16 +149,7 @@ pub(crate) fn apply(
                 cross_color_borders: b.cross_color_borders.unwrap_or(false),
                 ..Default::default()
             };
-            let use_meshopt = match b.backend {
-                Some(input::DecimateBackend::Meshopt) => true,
-                Some(input::DecimateBackend::Qem) => false,
-                None => dec.merge_charts == 0.0 && solid.triangles.len() >= 2048,
-            };
-            solid = if use_meshopt {
-                super::mesh_ops::decimate_solid_meshopt(&solid, &dec)?.0
-            } else {
-                tools::decimate(&solid, &dec).map_err(|e| e.to_string())?.0
-            };
+            solid = super::mesh_ops::decimate(&solid, &dec, b.backend)?.0;
         }
         if let Some(b) = bake {
             let size = b.size.unwrap_or(1024);
@@ -166,12 +157,7 @@ pub(crate) fn apply(
                 return Err("bake.size must be positive".into());
             }
             solid.uvs = None;
-            let use_xatlas = match unwrap.and_then(|x| x.backend) {
-                Some(input::UnwrapBackend::Xatlas) => true,
-                Some(input::UnwrapBackend::Planar) => false,
-                None => !u.conformal && !u.seams,
-            };
-            if use_xatlas {
+            if super::mesh_ops::use_xatlas(&u, unwrap.and_then(|x| x.backend)) {
                 let xu = Unwrap {
                     resolution: size,
                     padding: f64::from(b.padding.unwrap_or(4)),
@@ -214,16 +200,7 @@ pub(crate) fn apply(
             if !material.maps().is_empty() {
                 return Err("unwrap on a textured primitive requires bake to retain its authored appearance".into());
             }
-            let use_xatlas = match ub.backend {
-                Some(input::UnwrapBackend::Xatlas) => true,
-                Some(input::UnwrapBackend::Planar) => false,
-                None => !u.conformal && !u.seams,
-            };
-            if use_xatlas {
-                super::mesh_ops::unwrap_solid_xatlas(&mut solid, &u)?;
-            } else {
-                tools::unwrap(&mut solid, &u).map_err(|e| e.to_string())?;
-            }
+            super::mesh_ops::unwrap(&mut solid, &u, ub.backend)?;
         }
         solids.push(solid);
         materials.push(material);

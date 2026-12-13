@@ -61,6 +61,7 @@ use og_shape_tools::{
     Decimate, ImageInfo, Import, Material, Measure, Pivot, Place, Repair, Size, Unwrap,
 };
 
+use og_cook::cook::mesh_ops;
 use og_interop::texture::Downsize;
 
 use og_interop::texture::downsize;
@@ -297,11 +298,7 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
             cross_color_borders: d.cross_color_borders,
             ..Default::default()
         };
-        let (low, dr) = if d.merge_charts == 0.0 && fixed.triangles.len() >= 2048 {
-            og_cook::cook::mesh_ops::decimate_solid_meshopt(&fixed, &dec_desc).map_err(failed)?
-        } else {
-            og_shape_tools::decimate(&fixed, &dec_desc).map_err(failed)?
-        };
+        let (low, dr) = mesh_ops::decimate(&fixed, &dec_desc, None).map_err(failed)?;
         (low, report::decimate(&dr))
     } else {
         (fixed, "null".to_string())
@@ -336,11 +333,7 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
     let unwrapped = if let Some((atlas, _)) = &baked {
         atlas.to_json()
     } else if low.uvs.is_none() || d.fresh_uvs {
-        let uvs = if !d.unwrap.conformal && !d.unwrap.seams {
-            og_cook::cook::mesh_ops::unwrap_solid_xatlas(&mut low, &d.unwrap).map_err(failed)?
-        } else {
-            og_shape_tools::unwrap(&mut low, &d.unwrap).map_err(failed)?
-        };
+        let uvs = mesh_ops::unwrap(&mut low, &d.unwrap, None).map_err(failed)?;
         dropped.extend(drop_maps(&mut material));
         report::unwrap(&uvs)
     } else {
@@ -668,11 +661,11 @@ fn bake_onto(
         padding,
         no_turns: false,
     };
-    let atlas = if !d.unwrap.conformal && !d.unwrap.seams {
+    let atlas = if mesh_ops::use_xatlas(&d.unwrap, None) {
         let mut xu = d.unwrap;
         xu.resolution = d.bake;
         xu.padding = f64::from(padding);
-        let uvs = og_cook::cook::mesh_ops::unwrap_solid_xatlas(low, &xu).map_err(failed)?;
+        let uvs = mesh_ops::unwrap_solid_xatlas(low, &xu).map_err(failed)?;
         let measures = og_shape_tools::atlas_measures(&[&*low], &atlas_desc);
         og_shape_tools::AtlasReport {
             size: d.bake,

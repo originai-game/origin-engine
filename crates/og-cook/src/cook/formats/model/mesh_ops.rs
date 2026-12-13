@@ -4,17 +4,56 @@
 //!   (vendored deterministic single-threaded `xatlas`) to unwrap organic and
 //!   imported `Solid` meshes with raster-packed charts and high texel
 //!   utilization.
-//! - [`decimate_solid_meshopt`] / [`lods_solid_meshopt`]: wraps
+//! - [`decimate`] / [`lods`]: on high-poly meshes without chart merging, wrap
 //!   `meshopt::ffi::meshopt_simplifyWithAttributes` with vertex protection on
 //!   UV, colour and skin-weight seams, preserving per-corner attributes and
 //!   skin bindings at high triangle counts.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::cook::source_schemas::world::model::process::{DecimateBackend, UnwrapBackend};
 use og_bake::{UnwrapMesh, UnwrapSettings, unwrap_with_options};
 use og_shape::math::{DVec2, DVec3};
 use og_shape::mesh::{CornerColors, Skin, Solid, Weights};
 use og_shape_tools::{Blocked, Decimate, DecimateReport, Unwrap, Uvs};
+
+/// Conformal and authored-seam layouts need the planar kernel unless overridden.
+pub fn use_xatlas(d: &Unwrap, backend: Option<UnwrapBackend>) -> bool {
+    backend.map_or(!d.conformal && !d.seams, |b| b == UnwrapBackend::Xatlas)
+}
+
+/// Use the same UV layout for standalone tools and imported models.
+pub fn unwrap(
+    solid: &mut Solid,
+    d: &Unwrap,
+    backend: Option<UnwrapBackend>,
+) -> Result<Uvs, String> {
+    if use_xatlas(d, backend) {
+        unwrap_solid_xatlas(solid, d)
+    } else {
+        og_shape_tools::unwrap(solid, d).map_err(|e| e.to_string())
+    }
+}
+
+fn use_meshopt(solid: &Solid, d: &Decimate, backend: Option<DecimateBackend>) -> bool {
+    backend.map_or(
+        d.merge_charts == 0.0 && solid.triangles.len() >= 2048,
+        |b| b == DecimateBackend::Meshopt,
+    )
+}
+
+/// Simplify one mesh with the selected backend, retaining QEM for chart merging.
+pub fn decimate(
+    solid: &Solid,
+    d: &Decimate,
+    backend: Option<DecimateBackend>,
+) -> Result<(Solid, DecimateReport), String> {
+    if use_meshopt(solid, d, backend) {
+        decimate_solid_meshopt(solid, d)
+    } else {
+        og_shape_tools::decimate(solid, d).map_err(|e| e.to_string())
+    }
+}
 
 /// Unwraps `solid` in-place using `og-bake`'s vendored deterministic `xatlas`
 /// charter and raster packer, returning [`Uvs`] compatible with
@@ -131,10 +170,7 @@ pub fn unwrap_solid_xatlas(solid: &mut Solid, d: &Unwrap) -> Result<Uvs, String>
 /// Simplifies `solid` using `meshopt_simplifyWithAttributes` with vertex
 /// protection on UV, colour, surface and skin-weight boundaries, returning a
 /// canonical [`Solid`] and a [`DecimateReport`].
-pub fn decimate_solid_meshopt(
-    solid: &Solid,
-    d: &Decimate,
-) -> Result<(Solid, DecimateReport), String> {
+fn decimate_solid_meshopt(solid: &Solid, d: &Decimate) -> Result<(Solid, DecimateReport), String> {
     let tris_before = solid.triangles.len();
     if tris_before == 0 {
         return Err("meshopt decimate: solid has no triangles".into());
@@ -436,15 +472,19 @@ pub fn decimate_solid_meshopt(
     ))
 }
 
-/// Generates a chain of LODs using [`decimate_solid_meshopt`], each level
-/// simplified from the previous one.
-pub fn lods_solid_meshopt(
+/// Select once from the original mesh so later levels don't switch algorithms.
+pub fn lods(
     solid: &Solid,
     levels: &[Decimate],
+    backend: Option<DecimateBackend>,
 ) -> Result<Vec<(Solid, DecimateReport)>, String> {
+    if let Some(first) = levels.first()
+        && !use_meshopt(solid, first, backend)
+    {
+        return og_shape_tools::lods(solid, levels).map_err(|e| e.to_string());
+    }
     let total_in = solid.triangles.len();
-    let mut out = Vec::with_capacity(levels.len());
-    let mut current = solid.clone();
+    let mut out: Vec<(Solid, DecimateReport)> = Vec::with_capacity(levels.len());
     for d in levels {
         let target = if d.target > 0 {
             d.target
@@ -457,9 +497,9 @@ pub fn lods_solid_meshopt(
             ratio: 0.0,
             ..*d
         };
-        let (next, mut report) = decimate_solid_meshopt(&current, &step)?;
+        let current = out.last().map_or(solid, |level| &level.0);
+        let (next, mut report) = decimate_solid_meshopt(current, &step)?;
         report.triangles_before = total_in;
-        current = next.clone();
         out.push((next, report));
     }
     Ok(out)
