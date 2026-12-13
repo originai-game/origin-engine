@@ -2,6 +2,7 @@
 // pinned in og-assets.json; neither is in Git). The images were generated
 // with origin's generate_image (gpt-image-2.6) on a flat magenta ground.
 //
+// Only regeneration needs Python 3 with Pillow (tested with Pillow 13.0.0).
 //   bun art/prepare.ts            (from showcase/pixel-2d)
 //
 // What it writes:
