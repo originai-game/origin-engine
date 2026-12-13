@@ -48,12 +48,24 @@ fn oit_weight(alpha: f32, depth: f32) -> f32 {
   return clamp(a * a * a * 1e5 * z * z, 1e-2, 3e3) / 3e3;
 }
 
+// The most light one fragment adds to the weighted and front targets, a
+// channel: a pixel of many bright layers keeps its half-float sums finite.
+const OIT_MOST_LIGHT: f32 = 64.0;
+
+// Light `rgb` scaled as a whole until no channel passes `most`: an
+// over-bright colour keeps its hue (a channel clamped alone would turn an
+// orange of 180, 63, 9 yellow), only its brightness is limited.
+fn oit_limit(rgb: vec3<f32>, most: f32) -> vec3<f32> {
+  let c = max(rgb, vec3<f32>(0.0));
+  return c * min(1.0, most / max(max(c.r, max(c.g, c.b)), 1e-20));
+}
+
 // A fragment's straight colour `color` (as the sorted blending drew it,
-// src alpha over the scene) into the weighted tail. The premultiplied
-// colour is kept below 64 so a pixel of many bright layers stays finite.
+// src alpha over the scene) into the weighted tail, its premultiplied
+// colour limited to OIT_MOST_LIGHT.
 fn oit_weighted(color: vec4<f32>, depth: f32) -> OitOutput {
   let alpha = clamp(color.a, 0.0, 1.0);
-  let premultiplied = clamp(color.rgb * alpha, vec3<f32>(0.0), vec3<f32>(64.0));
+  let premultiplied = oit_limit(color.rgb * alpha, OIT_MOST_LIGHT);
   return OitOutput(
     vec4<f32>(premultiplied, alpha) * oit_weight(alpha, depth),
     vec2<f32>(alpha, 0.0),
@@ -66,7 +78,7 @@ fn oit_weighted(color: vec4<f32>, depth: f32) -> OitOutput {
 // (oit_resolve.wgsl).
 fn oit_front_premultiplied(p: vec4<f32>) -> OitOutput {
   let alpha = clamp(p.a, 0.0, 1.0);
-  let light = clamp(p.rgb, vec3<f32>(0.0), vec3<f32>(64.0));
+  let light = oit_limit(p.rgb, OIT_MOST_LIGHT);
   return OitOutput(vec4<f32>(0.0), vec2<f32>(0.0, alpha), vec4<f32>(light, alpha), vec4<f32>(0.0));
 }
 
@@ -81,7 +93,7 @@ fn oit_front(color: vec4<f32>) -> OitOutput {
 // whole, which the resolve dims by the tail's transmittance.
 fn oit_weighted_fx(over: vec4<f32>, emit: vec3<f32>, depth: f32) -> OitOutput {
   var o = oit_weighted(over, depth);
-  o.emit = vec4<f32>(clamp(emit, vec3<f32>(0.0), vec3<f32>(64.0)), 0.0);
+  o.emit = vec4<f32>(oit_limit(emit, OIT_MOST_LIGHT), 0.0);
   return o;
 }
 

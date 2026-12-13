@@ -49,7 +49,8 @@ fn oit_store_premultiplied(position: vec4<f32>, light: vec4<f32>, mask: u32, key
     return;
   }
   let node = OIT_HEADER_WORDS + width * height + (p * budget + slot) * OIT_NODE_WORDS;
-  let rgb = clamp(light.rgb, vec3<f32>(0.0), vec3<f32>(65504.0));
+  // Half floats end at 65504; past it scaled whole, as the weighted targets.
+  let rgb = oit_limit(light.rgb, 65504.0);
   atomicStore(&oit_arena[node], bitcast<u32>(position.z));
   atomicStore(&oit_arena[node + 1u], pack_f16x2(rgb.rg));
   atomicStore(&oit_arena[node + 2u], pack_f16x2(vec2<f32>(rgb.b, alpha)));
@@ -128,7 +129,7 @@ fn oit_hybrid_fx(over: vec4<f32>, emit: vec3<f32>, position: vec4<f32>) -> OitOu
     return oit_front_premultiplied(vec4<f32>(over.rgb * alpha + emit, alpha));
   }
   var o = oit_weighted(over, position.z);
-  let light = clamp(emit, vec3<f32>(0.0), vec3<f32>(64.0));
+  let light = oit_limit(emit, OIT_MOST_LIGHT);
   let marked = oit_front_marked(position);
   if (marked != 0u && bitcast<u32>(max(position.z, 0.0)) > marked + OIT_FRONT_ULPS) {
     o.front = vec4<f32>(light, 0.0);

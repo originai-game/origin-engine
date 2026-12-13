@@ -35,9 +35,10 @@ fn oit_exact(p: vec2<i32>, sample: u32) -> vec4<f32> {
   let budget = oit_nodes[2];
   let pixel = u32(p.y) * width + u32(p.x);
   let count = oit_nodes[OIT_HEADER_WORDS + pixel];
-  let limit = min(budget, OIT_SORT_LIMIT);
-  if (count >= limit + 4u) { return vec4<f32>(-1.0); }
-  let stored = min(count, limit);
+  // A pixel with more fragments than it sorts kept those that arrived
+  // first, an order-dependent subset: resolved whole from the weighted
+  // targets, which every fragment reached, and never mixed with it.
+  if (count > min(budget, OIT_SORT_LIMIT)) { return vec4<f32>(-1.0); }
   // Fragment stores need not wait for the depth test, so a node may lie
   // behind the opaque scene: tested here against each sample's depth
   // (the pass's depth test is Greater), and kept only where it covered it.
@@ -45,7 +46,7 @@ fn oit_exact(p: vec2<i32>, sample: u32) -> vec4<f32> {
   let base = OIT_HEADER_WORDS + width * height + pixel * budget * OIT_NODE_WORDS;
   var sorted: array<OitNode, OIT_SORT_LIMIT>;
   var used = 0u;
-  for (var i = 0u; i < stored; i++) {
+  for (var i = 0u; i < count; i++) {
     let at = base + i * OIT_NODE_WORDS;
     let depth = bitcast<f32>(oit_nodes[at]);
     let key = vec2<u32>(oit_nodes[at + 3u], oit_nodes[at + 4u]);
@@ -68,13 +69,6 @@ fn oit_exact(p: vec2<i32>, sample: u32) -> vec4<f32> {
   for (var i = 0u; i < used; i++) {
     let c = sorted[i].color;
     result += c * (1.0 - result.a);
-  }
-  // Smoothly cross-fade overflow pixels (`limit < count < limit + 4`) into the
-  // hybrid weighted tail to prevent abrupt color pops at the budget boundary.
-  if (count > limit) {
-    let weighted = oit_hybrid_color(oit_accum_at(p, sample), oit_reveal_at(p, sample), oit_front_at(p, sample), oit_emit_at(p, sample));
-    let blend = clamp(f32(count - limit) * 0.25, 0.0, 1.0);
-    return mix(result, weighted, blend);
   }
   return result;
 }
