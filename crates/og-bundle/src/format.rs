@@ -346,6 +346,9 @@ pub mod attr {
     /// base vertices, then encoded [source vertex u32, atlas UV u16 x 2]
     /// records. Atlas UVs use [0,1], independently of the source UV range.
     pub const LOD_UV_REFS: u32 = 16;
+    /// Prefix before the vertex stream (including any UV reference header):
+    /// count u32, then [base vertex u32, position f32 x 3] per exception.
+    pub const EXACT_POSITIONS: u32 = 32;
 }
 
 /// The unit normal of an octahedral snorm pair as the vertex stream holds it.

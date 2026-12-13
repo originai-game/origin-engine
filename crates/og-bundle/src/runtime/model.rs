@@ -623,6 +623,16 @@ impl CookedModel {
         for (i, p) in prims.iter().enumerate() {
             let vb = &vertices[range(vertices, p.vertex_offset, p.vertex_size, "vertex stream")?];
             let ib = &indices[range(indices, p.index_offset, p.index_size, "index stream")?];
+            let (exact, vb) = if p.attributes & attr::EXACT_POSITIONS != 0 {
+                let invalid = || bad(format!("primitive {i}: invalid exact position table"));
+                let (count, data) = vb.split_first_chunk::<4>().ok_or_else(invalid)?;
+                let len = (u32::from_le_bytes(*count) as usize)
+                    .checked_mul(16)
+                    .ok_or_else(invalid)?;
+                data.split_at_checked(len).ok_or_else(invalid)?
+            } else {
+                (&[][..], vb)
+            };
             let (vb, base_count, uv_refs) = if p.attributes & attr::LOD_UV_REFS != 0 {
                 let header = vb
                     .get(..8)
@@ -678,6 +688,16 @@ impl CookedModel {
                 return Err(bad(format!("primitive {i}: index out of range")));
             }
             let (mut verts, mut tangents) = dequantize(p, raw);
+            // Atlas corners below inherit the corrected base position.
+            for row in exact.as_chunks::<16>().0 {
+                let [index, x, y, z] = row.as_chunks::<4>().0.try_into().expect("four words");
+                let vertex = verts
+                    .get_mut(u32::from_le_bytes(index) as usize)
+                    .ok_or_else(|| {
+                        bad(format!("primitive {i}: exact position index out of range"))
+                    })?;
+                vertex.position = [x, y, z].map(f32::from_le_bytes);
+            }
             if let Some(refs) = uv_refs {
                 let ref_count = p.vertex_count as usize - base_count;
                 let refs_len = ref_count

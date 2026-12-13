@@ -1,5 +1,53 @@
 use super::*;
 
+#[test]
+fn thin_faces_survive_position_quantization_and_welding() {
+    let root = crate::temp::TempDir::new("thin-faces");
+    crate::init_project(&root);
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::create_dir_all(root.join("content")).unwrap();
+    // One unit per grid step. The second triangle snaps to a line, the
+    // third snaps to (0,0), (2,2), (4,2) and changes winding.
+    let positions = [
+        [0f32, 0., 0.],
+        [65535., 0., 0.],
+        [0., 65535., 0.],
+        [0., 0., 0.],
+        [1., 0., 0.],
+        [0., 0.1, 0.],
+        [0., 0., 0.],
+        [2.4, 1.51, 0.],
+        [3.6, 2.49, 0.],
+    ];
+    std::fs::write(
+        root.join("assets/mesh.bin"),
+        bytemuck::cast_slice(&positions),
+    )
+    .unwrap();
+    std::fs::write(root.join("assets/mesh.gltf"), r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"buffers":[{"uri":"mesh.bin","byteLength":108}],"bufferViews":[{"buffer":0,"byteLength":108}],"accessors":[{"bufferView":0,"componentType":5126,"count":9,"type":"VEC3","min":[0,0,0],"max":[65535,65535,0]}]}"#).unwrap();
+    std::fs::write(root.join("content/mesh.ts"), "import {file} from '@origingame/engine/author';export default file.import({kind:'model',source:'assets/mesh.gltf',conform:'off'});").unwrap();
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    assert!(
+        report
+            .assets
+            .iter()
+            .flat_map(|a| &a.notes)
+            .any(|n| n.contains("1 faces collapsed, 1 reversed on grid"))
+    );
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let model = bundle.load_model("base/mesh").unwrap();
+    let mesh = &model.primitives[0];
+    assert_eq!(mesh.lods[0].count, 9);
+    for p in positions {
+        assert!(mesh.vertices.iter().any(|v| v.position == p));
+    }
+    for tri in mesh.indices[..9].as_chunks::<3>().0 {
+        let [a, b, c] = tri.map(|i| mesh.vertices[i as usize].position);
+        assert!((b[0] - a[0]) * (c[1] - a[1]) > (b[1] - a[1]) * (c[0] - a[0]));
+    }
+}
+
 /// Explicit imports own identity and controls; external model inputs invalidate
 /// the same native asset without depending on filename aliases or sidecars.
 #[test]

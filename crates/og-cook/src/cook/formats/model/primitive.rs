@@ -24,6 +24,56 @@ struct QVertex {
     c: [u8; 4],
     t: [i16; 4],
     key: [u32; 2],
+    /// What the loader will draw. Also part of the weld key: two points
+    /// that need different corrections must survive the quantised weld.
+    position: [f32; 3],
+}
+
+fn grid(p: [u16; 4], lo: Vec3, scale: Vec3) -> [f32; 3] {
+    [0, 1, 2].map(|a| lo[a] + p[a] as f32 / 65535.0 * scale[a])
+}
+
+/// Keep the three original corners where snapping to the grid would
+/// destroy a face. Move all copies at seams together, then recheck their
+/// neighbours: a partially restored triangle can itself turn inside out.
+fn preserve_faces(verts: &[FVertex], q: &mut [QVertex], indices: &[u32]) -> (usize, usize, usize) {
+    let mut initial = None;
+    let mut neighbours = 0;
+    let key = |p: [f32; 3]| p.map(|v| if v == 0.0 { 0 } else { v.to_bits() });
+    let mut restore = std::collections::HashSet::new();
+    loop {
+        let mut collapsed = 0;
+        let mut flipped = 0;
+        for tri in indices.as_chunks::<3>().0 {
+            let [a, b, c] = tri.map(|i| Vec3::from(verts[i as usize].p));
+            let original = (b - a).cross(c - a);
+            let [a, b, c] = tri.map(|i| Vec3::from(q[i as usize].position));
+            let decoded = (b - a).cross(c - a);
+            if decoded == Vec3::ZERO && original != Vec3::ZERO {
+                collapsed += 1;
+            } else if original.dot(decoded) < 0.0 {
+                flipped += 1;
+            } else {
+                continue;
+            }
+            restore.extend(tri.map(|i| key(verts[i as usize].p)));
+        }
+        if restore.is_empty() {
+            let (collapsed, flipped) = initial.unwrap_or_default();
+            return (collapsed, flipped, neighbours);
+        }
+        if initial.is_none() {
+            initial = Some((collapsed, flipped));
+        } else {
+            neighbours += collapsed + flipped;
+        }
+        for (v, encoded) in verts.iter().zip(q.iter_mut()) {
+            if restore.contains(&key(v.p)) {
+                encoded.position = v.p;
+            }
+        }
+        restore.clear();
+    }
 }
 
 fn oct_encode(v: Vec3) -> [i16; 2] {
@@ -575,9 +625,7 @@ pub(super) fn w_len_of_bvh(nodes: &[BvhNodeRow], tris: &[u32]) -> usize {
 }
 
 /// The raycast BVH og-render builds over LOD 0 as the runtime decodes it
-/// (`ordered` dequantised exactly as `runtime::dequantize` does), with its
-/// bounds quantised back onto the same grid: they decode to the bounds the
-/// build computed, bit for bit.
+/// with bounds rounded outwards for off-grid positions.
 fn cook_bvh(
     ordered: &[QVertex],
     lod0: &[u32],
@@ -589,15 +637,14 @@ fn cook_bvh(
         vertices: ordered
             .iter()
             .map(|v| og_render_data::Vertex {
-                position: [0, 1, 2].map(|a| deq(a, v.p[a])),
+                position: v.position,
                 ..bytemuck::Zeroable::zeroed()
             })
             .collect(),
         indices: lod0.to_vec(),
     };
     let bvh = og_render_data::geometry::Bvh::build(&mesh);
-    // The grid point of a bound; a value off the grid (never: every bound is
-    // some corner's coordinate) takes the next point outwards.
+    // An exact position between grid points takes the next point outwards.
     let quant = |a: usize, v: f32, up: bool| -> u32 {
         if scale[a] <= 0.0 {
             return 0;
@@ -987,40 +1034,45 @@ pub(crate) fn cook_primitive(
     if want_tangents {
         attributes |= attr::TANGENT;
     }
-    let q: Vec<QVertex> = verts
+    let mut q: Vec<QVertex> = verts
         .iter()
-        .map(|v| QVertex {
-            p: [
+        .map(|v| {
+            let p = [
                 unorm16(v.p[0], lo.x, scale.x),
                 unorm16(v.p[1], lo.y, scale.y),
                 unorm16(v.p[2], lo.z, scale.z),
                 0,
-            ],
-            n: oct_encode(Vec3::from(v.n)),
-            uv: if attributes & attr::UV != 0 {
-                [
-                    unorm16(v.uv[0], uvlo[0], uvscale[0]),
-                    unorm16(v.uv[1], uvlo[1], uvscale[1]),
-                ]
-            } else {
-                [0; 2]
-            },
-            c: if attributes & attr::COLOR != 0 {
-                v.c.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8)
-            } else {
-                // A recharted level may add a colour stream later. Its
-                // white vertices must not turn uncoloured LOD0 black.
-                [255; 4]
-            },
-            t: if attributes & attr::TANGENT != 0 {
-                let o = oct_encode(Vec3::new(v.t[0], v.t[1], v.t[2]));
-                [o[0], o[1], if v.t[3] < 0.0 { -32767 } else { 32767 }, 0]
-            } else {
-                [0; 4]
-            },
-            key: v.key,
+            ];
+            QVertex {
+                p,
+                position: grid(p, lo, scale),
+                n: oct_encode(Vec3::from(v.n)),
+                uv: if attributes & attr::UV != 0 {
+                    [
+                        unorm16(v.uv[0], uvlo[0], uvscale[0]),
+                        unorm16(v.uv[1], uvlo[1], uvscale[1]),
+                    ]
+                } else {
+                    [0; 2]
+                },
+                c: if attributes & attr::COLOR != 0 {
+                    v.c.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8)
+                } else {
+                    // A recharted level may add a colour stream later. Its
+                    // white vertices must not turn uncoloured LOD0 black.
+                    [255; 4]
+                },
+                t: if attributes & attr::TANGENT != 0 {
+                    let o = oct_encode(Vec3::new(v.t[0], v.t[1], v.t[2]));
+                    [o[0], o[1], if v.t[3] < 0.0 { -32767 } else { 32767 }, 0]
+                } else {
+                    [0; 4]
+                },
+                key: v.key,
+            }
         })
         .collect();
+    let (collapsed, flipped, neighbours) = preserve_faces(&verts, &mut q, &indices);
     let flat_source = normals.is_none();
     let mut quantized_sources: Vec<u32> = (0..verts.len() as u32).collect();
     let (mut q, welded) = weld(&q, &indices, &mut quantized_sources);
@@ -1029,42 +1081,10 @@ pub(crate) fn cook_primitive(
         .iter()
         .map(|&i| sources[i as usize])
         .collect();
-    let pos: Vec<[f32; 3]> = q
-        .iter()
-        .map(|v| {
-            [
-                lo.x + v.p[0] as f32 / 65535.0 * scale.x,
-                lo.y + v.p[1] as f32 / 65535.0 * scale.y,
-                lo.z + v.p[2] as f32 / 65535.0 * scale.z,
-            ]
-        })
-        .collect();
+    let pos: Vec<[f32; 3]> = q.iter().map(|v| v.position).collect();
     let adapter = positions_adapter(&pos);
     // Welding keeps the triangles in order: each given level is its range.
     let mut lod0 = welded[given[0].clone()].to_vec();
-    if !coarsest {
-        let mut collapsed = 0;
-        let mut flipped = 0;
-        for (before, after) in indices[given[0].clone()]
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .zip(lod0.as_chunks::<3>().0)
-        {
-            let [a, b, c] = before.map(|i| Vec3::from(verts[i as usize].p));
-            let original = (b - a).cross(c - a);
-            let [a, b, c] = after.map(|i| Vec3::from(pos[i as usize]));
-            let decoded = (b - a).cross(c - a);
-            if decoded == Vec3::ZERO && original != Vec3::ZERO {
-                collapsed += 1;
-            } else if original.dot(decoded) < 0.0 {
-                flipped += 1;
-            }
-        }
-        if collapsed + flipped > 0 {
-            face_notes.push(format!("LOD 0 position quantization: {collapsed} faces collapsed, {flipped} reversed; inspect small details relative to primitive bounds"));
-        }
-    }
     lod0 = meshopt::optimize_vertex_cache(&lod0, q.len());
     meshopt::optimize_overdraw_in_place(&mut lod0, &adapter, opts.overdraw_threshold);
     let mut levels: Vec<(Vec<u32>, f32)> = vec![(lod0.clone(), 0.0)];
@@ -1306,14 +1326,7 @@ pub(crate) fn cook_primitive(
     // Each level's error is measured against the full mesh over the
     // positions the runtime decodes (the simplifier's own estimate, kept
     // until here, is replaced; a glTF's MSFT_lod level gets one too).
-    let deq = |v: &QVertex| {
-        [
-            lo.x + v.p[0] as f32 / 65535.0 * scale.x,
-            lo.y + v.p[1] as f32 / 65535.0 * scale.y,
-            lo.z + v.p[2] as f32 / 65535.0 * scale.z,
-        ]
-    };
-    let pos_all: Vec<[f32; 3]> = q.iter().map(deq).collect();
+    let pos_all: Vec<[f32; 3]> = q.iter().map(|v| v.position).collect();
     if given.len() <= 1 && levels.len() > 1 {
         let adapter_all = positions_adapter(&pos_all);
         for l in levels.iter_mut().skip(1) {
@@ -1507,10 +1520,7 @@ pub(crate) fn cook_primitive(
     };
     let hull = match &opts.conform {
         Some(c) if c.line.is_some() && conformed.is_some() => {
-            let deq: Vec<[f32; 3]> = ordered
-                .iter()
-                .map(|v| [0, 1, 2].map(|a| lo[a] + v.p[a] as f32 / 65535.0 * scale[a]))
-                .collect();
+            let deq: Vec<[f32; 3]> = ordered.iter().map(|v| v.position).collect();
             let lod0 = &all[..lods[0].index_count as usize];
             super::conform::mesh::hull_normals(&deq, lod0)
                 .into_iter()
@@ -1532,6 +1542,30 @@ pub(crate) fn cook_primitive(
         bytes.extend(refs);
         bytes
     };
+    let mut exact = Vec::new();
+    if collapsed + flipped > 0 {
+        for (i, v) in ordered[..base_count].iter().enumerate() {
+            if v.position != grid(v.p, lo, scale) {
+                exact.push([
+                    i as u32,
+                    v.position[0].to_bits(),
+                    v.position[1].to_bits(),
+                    v.position[2].to_bits(),
+                ]);
+            }
+        }
+        face_notes.push(format!("position quantization across input levels: {collapsed} faces collapsed, {flipped} reversed on grid; restored these and {neighbours} neighbouring faces with {} exact base vertices; no remaining quantization collapses or reversals", exact.len()));
+    }
+    let vertices = if exact.is_empty() {
+        vertices
+    } else {
+        attributes |= attr::EXACT_POSITIONS;
+        let mut bytes = Vec::with_capacity(4 + exact.len() * 16 + vertices.len());
+        bytes.extend((exact.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(bytemuck::cast_slice(&exact));
+        bytes.extend(vertices);
+        bytes
+    };
     let index_bytes =
         meshopt::encode_index_buffer(&all, vertex_count).map_err(|e| format!("meshopt: {e}"))?;
     // No stream at all without clusters (`cook { clusters false }`).
@@ -1542,16 +1576,7 @@ pub(crate) fn cook_primitive(
         Vec::new()
     };
     let collider_mesh = opts.collider.then(|| {
-        let positions: Vec<Vec3> = ordered
-            .iter()
-            .map(|v| {
-                Vec3::new(
-                    lo.x + v.p[0] as f32 / 65535.0 * scale.x,
-                    lo.y + v.p[1] as f32 / 65535.0 * scale.y,
-                    lo.z + v.p[2] as f32 / 65535.0 * scale.z,
-                )
-            })
-            .collect();
+        let positions: Vec<Vec3> = ordered.iter().map(|v| Vec3::from(v.position)).collect();
         let l0 = &lods[0];
         let lod0_idx = &all[l0.index_first as usize..(l0.index_first + l0.index_count) as usize];
         let indices: Vec<[u32; 3]> = lod0_idx.as_chunks::<3>().0.to_vec();
@@ -1566,6 +1591,7 @@ pub(crate) fn cook_primitive(
         gh.update(&f.to_le_bytes());
     }
     gh.update(&packed);
+    gh.update(bytemuck::cast_slice(&exact));
     gh.update(bytemuck::cast_slice(&all));
     let gh_digest = gh.finalize();
     let geom_hash_words = og_bundle::format::geom_hash_words(
