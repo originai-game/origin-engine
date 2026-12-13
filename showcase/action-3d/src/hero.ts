@@ -233,10 +233,11 @@ export const Knight = defineSystem(
       const m = must(world.get(attack.move, og.AttackMove));
       if (moving && attack.tick === m.startup) {
         const asset = must(og.load.vfx(world, "base/vfx/cinematic-realism/slash"));
+        const sword = world.find("knight/sword")!;
         must(og.vfx.spawn(world, {
-          asset, parent: world.find("knight/sword")!, position: { x: 0, y: -0.94, z: 0 },
-          trailAxis: { x: 0, y: 1, z: 0 }, priority: 2, pauseOnHitStop: true,
-          params: [0, 1], scale: action === Act.Heavy ? 1.3 : 1,
+          asset, parent: sword, position: { x: 0, y: -0.94, z: 0 },
+          trailTarget: sword, priority: 2, pauseOnHitStop: true,
+          solo: ["trail"], scale: action === Act.Heavy ? 1.15 : 1,
         }));
       }
       if (attack.tick >= m.startup - 6 && attack.tick < m.startup + m.active) {

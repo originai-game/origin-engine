@@ -70,8 +70,13 @@ describe("effects", () => {
     expect(run.hashes[0], "the run replays to the same world").toBe(run.hashes[1]);
     run.frame(["calm.png", "slash.png", "crack.png"], () => {
       const calm = run.json<{ stripSegments: number }>("calm.json");
-      const slash = run.json<{ stripSegments: number }>("slash.json");
+      const slash = run.json<{ stripSegments: number; vfx: { sweeps: { motion: number[][] }[] } }>("slash.json");
       expect(slash.stripSegments, "the moving blade leaves a trail during the cut").toBeGreaterThan(calm.stripSegments);
+      const motion = slash.vfx.sweeps.find(s => s.motion.length >= 2)?.motion;
+      expect(motion, "the blade records both moving sockets").toBeDefined();
+      for (const sample of motion!) {
+        expect(Math.hypot(...sample.slice(3)), "the span retains the scaled blade length").toBeCloseTo(0.94 * 0.56, 3);
+      }
       expect(drawn(run.json<DrawnDump>("crack.json")), "the cracked-at revenant is drawn").toContain("revenant-0");
     });
   });

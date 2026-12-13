@@ -1,6 +1,6 @@
 import { file, ref } from '@origingame/engine/author';
 
-// Use the +Z arc at the pivot, or [0, 1] at a moving tip with trailAxis pointing inward.
+// Use the +Z arc at the pivot, or solo: ["trail"] at a moving tip with trailTarget at the grip.
 export default file.vfx({
   duration: 0.4,
   looping: false,
@@ -38,15 +38,22 @@ export default file.vfx({
     {
       when: "trail", at: 0, life: 0.17,
       node: {
-        kind: "trail", lifetime: 0.09, width: [0.028, 0.003],
-        color: [0.68, 0.98, 1.5, 0.46], tailColor: [0.16, 0.32, 0.62, 0],
+        kind: "trail", lifetime: 0.105, width: [0.062, 0.004],
+        color: [0.78, 1.04, 1.4, 0.42], tailColor: [0.14, 0.28, 0.5, 0],
       },
     },
     {
       when: "trail", at: 0, life: 0.17,
       node: {
-        kind: "trail", lifetime: 0.145, width: [0.46, 0.015],
-        color: [0.18, 0.42, 0.82, 0.13], tailColor: [0.04, 0.12, 0.31, 0],
+        kind: "trail", lifetime: 0.12, width: [0.24, 0.012],
+        color: [0.28, 0.56, 0.84, 0.16], tailColor: [0.08, 0.2, 0.36, 0],
+      },
+    },
+    {
+      when: "trail", at: 0, life: 0.17,
+      node: {
+        kind: "trail", lifetime: 0.15, width: [0.82, 0.03],
+        color: [0.12, 0.3, 0.56, 0.075], tailColor: [0.04, 0.12, 0.31, 0],
       },
     },
     {
