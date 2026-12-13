@@ -3,6 +3,54 @@ use og_anim::*;
 use og_core::glam::{Quat, Vec3};
 use og_core::math::quat_from_axis_angle;
 
+#[test]
+fn renamed_legs_use_toe_direction_or_require_a_side_anchor() {
+    let mut s = crate::support::tall();
+    for (i, node) in s.nodes.iter_mut().enumerate() {
+        node.name = format!("joint{i}");
+    }
+    s.nodes[0].rest.rotation = quat_from_axis_angle(Vec3::Y, 2.8);
+    let mut rig = RigAsset::default();
+    let map = rig.map(&s).unwrap();
+    assert_eq!(map.node("hips"), Some(1));
+    assert_eq!(&map.nodes[14..22], &[10, 11, 12, 13, 14, 15, 16, 17]);
+    for i in [13, 17] {
+        s.nodes[i].rest.translation = Vec3::ZERO;
+    }
+    let e = rig.map(&s).unwrap_err();
+    for hint in ["leftUpperLeg", "joint10", "joint14", "file.rig"] {
+        assert!(e.reason().contains(hint));
+    }
+    assert_eq!(HumanoidMap::detect(&s).node("leftUpperLeg"), None);
+    rig.bones.push((14, Some("joint14".into()), 0));
+    assert_eq!(rig.map(&s).unwrap().node("leftFoot"), Some(16));
+    rig.bones = vec![(16, Some("joint16".into()), 0)];
+    assert_eq!(rig.map(&s).unwrap().node("rightUpperLeg"), Some(10));
+    rig.bones.push((19, Some("joint15".into()), 0));
+    assert!(rig.map(&s).is_err());
+}
+
+#[test]
+fn mixed_names_resolve_below_the_right_parent_but_not_between_siblings() {
+    let mut s = skeleton();
+    s.nodes[12].name = "J_Bip_L_Hand".into();
+    let mut other = s.nodes[12].clone();
+    other.parent = 0;
+    other.name = "other:LeftHand".into();
+    s.nodes.push(other);
+    let mut rig = RigAsset::default();
+    assert_eq!(rig.map(&s).unwrap().node("leftHand"), Some(12));
+    s.nodes[13].parent = 11;
+    assert!(
+        rig.map(&s)
+            .unwrap_err()
+            .reason()
+            .contains("ambiguous leftHand")
+    );
+    rig.bones.push((9, Some("other:LeftHand".into()), 0));
+    assert_eq!(rig.map(&s).unwrap().node("leftHand"), Some(13));
+}
+
 fn at(s: &SkeletonAsset, c: &ClipAsset, t: f32) -> Vec<Trs> {
     let mut p = Pose::rest(s);
     sample(s, c, &bind(s, c), t, NONE, &mut p);

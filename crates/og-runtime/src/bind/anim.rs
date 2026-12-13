@@ -810,7 +810,9 @@ pub(crate) fn humanoid_of(
         .skeleton(h)
         .ok_or_else(|| format!("desc.{what} {h} is not a loaded skeleton (og.load.animation)"))?;
     let map = match rig {
-        0 => HumanoidMap::detect(&skeleton),
+        0 => RigAsset::default()
+            .map(&skeleton)
+            .map_err(|e| format!("the {what}: {}", e.reason()))?,
         r => {
             let st = eng.state.borrow();
             let rig = st

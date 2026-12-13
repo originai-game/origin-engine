@@ -147,6 +147,14 @@ row!(
     }
 );
 
+row!(
+    /// Imported humanoid role (HUMAN_BONES index) and its topologically sorted node.
+    HumanBoneRow, "og.AnimHumanBone" {
+        bone: u32,
+        node: u32,
+    }
+);
+
 /// VRMC_node_constraint 1.0 operations.
 pub mod node_constraint {
     pub const ROTATION: u32 = 0;
@@ -305,6 +313,7 @@ impl BlobKind for Animation {
         vec![
             AnimMeta::schema(),
             NodeRow::schema(),
+            HumanBoneRow::schema(),
             NodeConstraintRow::schema(),
             SkinRow::schema(),
             ClipRow::schema(),

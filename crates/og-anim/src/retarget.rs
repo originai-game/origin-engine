@@ -1,8 +1,8 @@
 //! Humanoid retargeting: a clip made for one rig played by another with
 //! other proportions, rest orientations and bone names.
 //!
-//! - [`HumanoidMap`]: which node of a skeleton is each of the 22 standard
-//!   humanoid bones ([`HUMAN_BONES`]), detected from the node names of the
+//! - [`HumanoidMap`]: which node of a skeleton is each of the 52 standard
+//!   humanoid bones ([`HUMAN_BONES`]), from imported roles, rest chains and the
 //!   common naming schemes ([`SCHEMES`]: Mixamo, VRM, Unity's humanoid,
 //!   Blender Rigify, Unreal's mannequin, plain Blender names, NVIDIA's SOMA,
 //!   the skeleton og.motion generates) or written in
@@ -27,6 +27,7 @@
 //! runtime for `og.anim.retarget`. Deterministic like the rest of the crate:
 //! `+ - * /` and `sqrt` on f32, in node order.
 
+mod detect;
 mod motion;
 
 pub use motion::{
@@ -525,7 +526,8 @@ fn classify(scheme: &str, name: &str) -> Option<usize> {
 /// Which node of a skeleton each standard humanoid bone is.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HumanoidMap {
-    /// The scheme the names were read in (one of [`SCHEMES`]), `custom`
+    /// The primary scheme ([`SCHEMES`], including `vrm` for embedded roles),
+    /// `topology` for unnamed rest chains, `custom`
     /// when a rig file named every bone it maps, `none` when nothing matched.
     pub scheme: String,
     /// Per standard bone ([`HUMAN_BONES`] order): the node index, or [`NONE`].
@@ -621,21 +623,10 @@ impl HumanoidMap {
         })
     }
 
-    /// The map of the scheme that recognises the most bones (ties go to the
-    /// earlier of [`SCHEMES`]); scheme `none` and no bones when none does.
+    /// Best-effort map for probes and pose display. Ambiguous roles stay
+    /// empty; use [`RigAsset::map`] with a default rig for checked auto detection.
     pub fn detect(skeleton: &SkeletonAsset) -> HumanoidMap {
-        let mut best = HumanoidMap {
-            scheme: "none".into(),
-            nodes: [NONE; HUMAN_BONE_COUNT],
-            foot_height: None,
-        };
-        for s in SCHEMES {
-            let m = HumanoidMap::with_scheme(skeleton, s).expect("a known scheme");
-            if m.count() > best.count() {
-                best = m;
-            }
-        }
-        best
+        detect::infer(skeleton, None, &[None; HUMAN_BONE_COUNT]).0
     }
 
     /// The node of the standard bone `bone` (a [`HUMAN_BONES`] name).
@@ -706,25 +697,46 @@ impl RigAsset {
     /// bones named outright. A named node the skeleton lacks is refused.
     pub fn map(&self, skeleton: &SkeletonAsset) -> Result<HumanoidMap> {
         self.validate()?;
-        let mut m = match &self.scheme {
-            Some(s) => HumanoidMap::with_scheme(skeleton, s)?,
-            None => HumanoidMap::detect(skeleton),
-        };
+        let mut overrides = [None; HUMAN_BONE_COUNT];
         for (b, node, line) in &self.bones {
-            m.nodes[*b] = match node {
+            overrides[*b] = Some(match node {
                 None => NONE,
-                Some(name) => skeleton.node(name).ok_or_else(|| {
-                    let at = if *line == 0 {
-                        String::new()
-                    } else {
-                        format!("line {line}: ")
-                    };
-                    invalid(format!(
-                        "{at}{} is '{name}', which the skeleton does not have",
-                        HUMAN_BONES[*b]
-                    ))
-                })?,
-            };
+                Some(name) => {
+                    let mut matches = skeleton
+                        .nodes
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, n)| n.name == *name);
+                    let (i, _) = matches.next().ok_or_else(|| {
+                        let at = if *line == 0 {
+                            String::new()
+                        } else {
+                            format!("line {line}: ")
+                        };
+                        invalid(format!(
+                            "{at}{} is '{name}', which the skeleton does not have",
+                            HUMAN_BONES[*b]
+                        ))
+                    })?;
+                    if matches.next().is_some() {
+                        return Err(invalid(format!(
+                            "{}: rename duplicate node '{name}' before using file.rig",
+                            HUMAN_BONES[*b]
+                        )));
+                    }
+                    if overrides.contains(&Some(i as u32)) {
+                        return Err(invalid(format!(
+                            "file.rig assigns '{name}' twice; name a distinct node for {}",
+                            HUMAN_BONES[*b]
+                        )));
+                    }
+                    i as u32
+                }
+            });
+        }
+        let (mut m, conflict) = detect::infer(skeleton, self.scheme.as_deref(), &overrides);
+        if let Some(reason) = conflict {
+            return Err(invalid(reason));
         }
         if m.count() > 0 && self.scheme.is_none() && m.scheme == "none" {
             m.scheme = "custom".into();

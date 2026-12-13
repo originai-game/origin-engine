@@ -326,7 +326,9 @@ pub(crate) fn humanoid(
     skeleton: &og_anim::SkeletonAsset,
 ) -> Result<og_anim::HumanoidMap, String> {
     match rig {
-        None => Ok(og_anim::HumanoidMap::detect(skeleton)),
+        None => og_anim::RigAsset::default()
+            .map(skeleton)
+            .map_err(|e| e.reason().to_string()),
         Some(r) => {
             let rig = rigs
                 .get(r)
@@ -338,9 +340,63 @@ pub(crate) fn humanoid(
     }
 }
 
+pub(crate) fn human_bones(
+    doc: &gltf::Document,
+    indices: &[u32],
+) -> Result<Vec<HumanBoneRow>, String> {
+    let mut rows = Vec::new();
+    let mut add = |name: &str, entry: &serde_json::Value| {
+        let Some(bone) = og_anim::human_bone(name) else {
+            return Ok(());
+        };
+        let node = entry["node"]
+            .as_u64()
+            .and_then(|i| indices.get(usize::try_from(i).ok()?))
+            .copied()
+            .ok_or_else(|| format!("humanoid.humanBones.{name}: invalid glTF node"))?;
+        if rows
+            .iter()
+            .any(|r: &HumanBoneRow| r.node == node || r.bone == bone as u32)
+        {
+            return Err(format!(
+                "humanoid.humanBones.{name}: duplicate role or node {node}; assign each joint once"
+            ));
+        }
+        rows.push(HumanBoneRow {
+            bone: bone as u32,
+            node,
+        });
+        Ok(())
+    };
+    if let Some(v) = doc.extension_value("VRMC_vrm") {
+        for (name, entry) in v["humanoid"]["humanBones"]
+            .as_object()
+            .ok_or("VRMC_vrm: expected humanoid.humanBones object")?
+        {
+            add(name, entry)?;
+        }
+    } else if let Some(v) = doc.extension_value("VRM") {
+        for entry in v["humanoid"]["humanBones"]
+            .as_array()
+            .ok_or("VRM: expected humanoid.humanBones array")?
+        {
+            let name = entry["bone"]
+                .as_str()
+                .ok_or("VRM: missing humanBones bone")?;
+            let role = name
+                .replace("ThumbProximal", "ThumbMetacarpal")
+                .replace("ThumbIntermediate", "ThumbProximal");
+            add(&role, entry)?;
+        }
+    }
+    Ok(rows)
+}
+
 /// Whether a glTF has anything for an animation blob.
 pub fn wanted(src: &GltfSource) -> bool {
     src.doc.skins().next().is_some()
+        || src.doc.extension_value("VRMC_vrm").is_some()
+        || src.doc.extension_value("VRM").is_some()
         || src.doc.animations().next().is_some()
         || src
             .doc
@@ -946,6 +1002,7 @@ fn cook_with(
     let mut strings = Strings(Vec::new());
     let order = model::node_order(doc, &mut |s| strings.add(s))?;
     let new_index = &order.new_index;
+    let bones = human_bones(doc, new_index).map_err(CookError)?;
     let constraints = constraints::read(doc, &order)?;
     if !constraints.is_empty() {
         notes.push(format!(
@@ -1376,6 +1433,7 @@ fn cook_with(
     w.table("meta", &[meta], row_hash::<AnimMeta>())
         .table("nodes", &order.rows, row_hash::<NodeRow>())
         .table("hidden", &hidden, 0)
+        .table("human_bones", &bones, row_hash::<HumanBoneRow>())
         .table("constraints", &constraints, row_hash::<NodeConstraintRow>())
         .table("skins", &skins, row_hash::<SkinRow>())
         .table("joints", &joints, 0)

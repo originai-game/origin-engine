@@ -1,6 +1,34 @@
 use super::*;
 
 #[test]
+fn humanoid_roles_survive_node_reordering_and_yield_to_explicit_bones() {
+    use og_anim::cooked::BundleAnim;
+    let root = crate::temp::TempDir::new("humanoid-roles");
+    crate::init_project(&root);
+    let path = root.join("assets/avatar.gltf");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let scene = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[2]}],
+        "nodes":[{"name":"hips"},{"name":"joint_X","children":[0]},{"name":"joint_Y","children":[1]}],
+        "extensions":{"VRMC_vrm":{"humanoid":{"humanBones":{"hips":{"node":2},"spine":{"node":1}}}}}}"#;
+    std::fs::write(&path, scene).unwrap();
+    crate::declare_import(&root, "avatar", "model", "assets/avatar.gltf");
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let s = bundle.load_animation("base/avatar").unwrap().skeleton;
+    let mut rig = og_anim::RigAsset::default();
+    assert_eq!(
+        rig.map(&s).unwrap().bones(&s),
+        [("hips", "joint_Y"), ("spine", "joint_X")]
+    );
+    rig.bones = vec![(0, Some("hips".into()), 0), (1, None, 0)];
+    assert_eq!(rig.map(&s).unwrap().bones(&s), [("hips", "hips")]);
+    std::fs::write(&path, scene.replace("\"node\":2", "\"node\":9")).unwrap();
+    let report = cook_project(&root, &CookOptions::default()).unwrap();
+    assert!(report.errors().join(" ").contains("humanBones.hips"));
+}
+
+#[test]
 fn node_constraints_follow_remapped_dependencies_without_clips() {
     use og_anim::cooked::BundleAnim;
     use og_core::glam::{Quat, Vec3};
@@ -102,6 +130,15 @@ fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
     for _ in 0..2 {
         let report = cook_project(&root, &options).unwrap();
         assert!(report.ok(), "{:?}", report.errors());
+        let markdown = report.to_markdown();
+        let draft = markdown
+            .lines()
+            .find(|line| line.contains("rig draft:") && line.contains("strider"))
+            .unwrap_or_else(|| panic!("{markdown}"));
+        assert!(draft.contains("export default file.rig("));
+        assert!(draft.contains(r#""hips":"mixamorig:Hips""#));
+        assert!(draft.contains(r#""leftToes":null"#));
+        assert!(draft.contains(r#""footHeight":[0.0625,0.1875]"#));
         let bundle = Bundle::open(&root.join("cooked")).unwrap();
         let bytes = bundle.read("cast/rigs/hero").unwrap();
         let rig = bundle.rig("cast/rigs/hero", &bytes).unwrap();
@@ -124,6 +161,12 @@ fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
             .rig("base/auto", &bundle.read("base/auto").unwrap())
             .unwrap();
         assert!(auto.scheme.is_none() && auto.foot_height.is_none() && auto.bones.is_empty());
+        let mut anonymous = animation.skeleton;
+        let named = og_anim::HumanoidMap::with_scheme(&anonymous, "mixamo").unwrap();
+        for (i, node) in anonymous.nodes.iter_mut().enumerate() {
+            node.name = format!("joint_{i}");
+        }
+        assert_eq!(auto.map(&anonymous).unwrap().nodes, named.nodes);
         let unicode = bundle
             .rig("base/unicode", &bundle.read("base/unicode").unwrap())
             .unwrap();

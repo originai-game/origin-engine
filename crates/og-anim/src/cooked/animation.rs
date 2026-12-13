@@ -95,6 +95,7 @@ impl CookedAnimation {
         }
         let mut skeleton = crate::SkeletonAsset {
             hidden,
+            human_bones: table::<HumanBoneRow>(blob, "human_bones")?,
             constraints: table::<NodeConstraintRow>(blob, "constraints")?,
             ..Default::default()
         };

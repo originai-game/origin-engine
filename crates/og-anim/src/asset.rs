@@ -41,6 +41,8 @@ pub struct Skin {
 pub struct SkeletonAsset {
     pub nodes: Vec<SkeletonNode>,
     pub skins: Vec<Skin>,
+    /// Humanoid roles declared by the source, independent of node names.
+    pub human_bones: Vec<og_bundle::format::HumanBoneRow>,
     /// VRM rotation drivers in evaluation order, independent of skin membership.
     pub constraints: Vec<og_bundle::format::NodeConstraintRow>,
     /// The nodes hidden at rest (glTF `KHR_node_visibility` `visible:
@@ -60,6 +62,18 @@ impl SkeletonAsset {
                 return Err(invalid(format!(
                     "skeleton node {i} '{}': its parent {} does not precede it",
                     n.name, n.parent
+                )));
+            }
+        }
+        let mut roles = [false; crate::HUMAN_BONE_COUNT];
+        for (i, row) in self.human_bones.iter().enumerate() {
+            if row.node as usize >= self.nodes.len()
+                || row.bone as usize >= roles.len()
+                || std::mem::replace(&mut roles[row.bone as usize], true)
+                || self.human_bones[..i].iter().any(|r| r.node == row.node)
+            {
+                return Err(invalid(format!(
+                    "invalid or duplicate humanoid mapping {row:?}"
                 )));
             }
         }

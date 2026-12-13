@@ -1058,7 +1058,7 @@ pub struct HumanBone {
 
 /// Which node of a skeleton is each standard humanoid bone (what retargeting maps).
 pub struct Humanoid {
-    /// The naming scheme the bones were read in: mixamo, vrm, unity, rigify, ue, blender or soma; custom when a rig named them, none when nothing matched.
+    /// The primary source: vrm for embedded roles or VRM names, mixamo, unity, rigify, ue, blender or soma for other names, topology for rest-pose inference, custom for explicit roles, none when nothing matched.
     pub scheme: String,
     /// The bones found, in the standard order (hips first).
     pub bones: List<HumanBone>,
@@ -1069,13 +1069,13 @@ pub struct Humanoid {
 pub struct HumanoidDesc {
     /// The skeleton (og.load.animation's `skeleton`).
     pub skeleton: SkeletonAsset,
-    /// A humanoid map from og.load.rig; 0 detects the bones from the node names (Mixamo, VRM, Unity, Rigify, Unreal, Blender or SOMA names).
+    /// A humanoid map from og.load.rig. Auto uses embedded humanoid roles, names and Y-up rest chains. A forced scheme selects only its names. Explicit bones override either, null omits a role. `og cook --report rig.md` includes file.rig drafts for skinned models.
     pub rig: Rig,
 }
 
 /// The standard humanoid bones of a skeleton, as retargeting sees them: to check a rig before retargeting onto it.
 #[og::returns(
-    "Refused for an unregistered skeleton or rig, or a rig naming a node the skeleton lacks."
+    "Refused for an unregistered skeleton or rig, ambiguous bones, or a rig naming a missing or duplicate node."
 )]
 pub fn humanoid(
     /// The world whose animation owns the skeleton.
