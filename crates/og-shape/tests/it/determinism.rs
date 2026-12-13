@@ -2,17 +2,14 @@
 //! Determinism: the same input builds the same bytes, twice in one run, on
 //! every host (the gate's `shape-wasm32` step runs this module on
 //! wasm32-wasip1 against the bits recorded natively), and as the
-//! TypeScript runtime flattens the same paths. A recorded model program
-//! replays to the same GLB.
+//! TypeScript runtime flattens the same paths.
 
 use glam::{DVec2, DVec3};
 
 use og_core::math::double;
-use og_interop::ModelFiles;
 use og_shape::boolean::*;
 use og_shape::generators::extrude::ExtrudePath;
 use og_shape::generators::*;
-use og_shape::model::program::{Session, run};
 
 #[test]
 fn runtime_hulls_keep_the_cooked_vertex_order_and_winding() {
@@ -204,6 +201,7 @@ fn two_builds_are_byte_identical() {
 
 // ── og.Path2 and og.Shape flattened in Rust, as the TypeScript runtime does ─
 
+#[cfg(feature = "authoring")]
 fn fnv_points(points: &[DVec2]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for p in points {
@@ -223,6 +221,7 @@ fn fnv_points(points: &[DVec2]) -> u64 {
 /// `.ogt` shape and a TypeScript one flatten to the same bits.
 // The angles are written as numbers on purpose: a `.ogt` names them so.
 #[allow(clippy::approx_constant)]
+#[cfg(feature = "authoring")]
 #[test]
 fn path2_flattens_to_the_typescript_runtime_s_points() {
     let v = |x: f64, y: f64| DVec2::new(x, y);
@@ -292,53 +291,4 @@ fn path2_flattens_to_the_typescript_runtime_s_points() {
         got, want,
         "arcs, curves, ellipse, a shape with a hole, set_from_points"
     );
-}
-
-#[test]
-fn a_recorded_program_replays_to_the_same_bytes() {
-    let mut s = Session::new("replay");
-    let ap = |s: &mut Session, op: &str| -> serde_json::Value {
-        serde_json::from_str(&s.apply(op).unwrap()).unwrap()
-    };
-    let cab = ap(
-        &mut s,
-        r#"{"op":"box","name":"cab","width":100,"depth":80,"height":120}"#,
-    );
-    s.apply(r#"{"op":"fillet","id":0,"radius":4,"edges":"side"}"#)
-        .unwrap();
-    let front = ap(&mut s, r#"{"op":"face","id":0,"name":"+X"}"#);
-    let porthole = ap(
-        &mut s,
-        &format!(r#"{{"op":"translate","frame":{front},"y":10}}"#),
-    );
-    s.apply(&format!(
-        r#"{{"op":"pocket","id":0,"profile":{{"circle":{{"radius":20}}}},"depth":30,"at":[{porthole}]}}"#
-    ))
-    .unwrap();
-    let lid = ap(
-        &mut s,
-        &format!(r#"{{"op":"cylinder","name":"lid","radius":24,"height":4,"on":{porthole}}}"#),
-    );
-    s.apply(&format!(
-        r##"{{"op":"material","ids":[{lid}],"color":"#3a3d42","metalness":0.5}}"##
-    ))
-    .unwrap();
-    s.apply(&format!(
-        r#"{{"op":"joint","child":{lid},"parent":{cab},"name":"door","on":{porthole},"axis":"-Z","range":[0,1.5]}}"#
-    ))
-    .unwrap();
-    s.apply(r#"{"op":"pose","joint":"door","value":1}"#)
-        .unwrap();
-    let program = s.program();
-    // Readers are not recorded.
-    assert!(!program.contains(r#""op":"face""#));
-    let replayed = run(&program).unwrap();
-    assert_eq!(replayed.glb().unwrap(), s.model().glb().unwrap());
-    // Errors are values, with the operation and field named.
-    let e = s.apply(r#"{"op":"box","name":"x","width":1}"#).unwrap_err();
-    assert!(e.to_string().contains("depth"), "{e}");
-    let e = s
-        .apply(r#"{"op":"face","id":0,"name":"nope"}"#)
-        .unwrap_err();
-    assert!(e.to_string().contains("top"), "{e}");
 }

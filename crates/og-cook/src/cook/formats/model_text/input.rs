@@ -4,19 +4,17 @@ use crate::cook::source_schemas::world::{geometry::Geometry, model as input};
 use std::sync::OnceLock;
 
 pub(crate) struct Prepared {
-    pub input: input::ModelInput,
-    pub program: Option<super::super::model_program::Program>,
+    input: Box<input::GeometryModel>,
     pub operands: OnceLock<BTreeMap<(String, Option<String>), Mesh>>,
-    pub images: BTreeMap<String, Vec<u8>>,
+    images: BTreeMap<String, Vec<u8>>,
     pub hash: Vec<u8>,
 }
 
 impl Prepared {
     pub fn new(
-        input: input::ModelInput,
+        input: Box<input::GeometryModel>,
         hash: Vec<u8>,
         read: &dyn Fn(&str) -> Result<Vec<u8>, String>,
-        program: Option<super::super::model_program::Program>,
     ) -> Result<Self, String> {
         let mut paths = Vec::new();
         let mut surface = |m: &crate::cook::source_schemas::world::materials::Material| {
@@ -27,41 +25,17 @@ impl Prepared {
                     .cloned(),
             );
         };
-        match &input {
-            input::ModelInput::Geometry(d) => {
-                for item in &d.items {
-                    if let input::ItemInput::Material(m) = &item.input {
-                        surface(m);
-                    }
-                }
-                if let Some(f) = &d.fracture {
-                    for m in [&f.interior, &f.mortar].into_iter().flatten() {
-                        surface(m);
-                    }
-                }
-            }
-            input::ModelInput::Program(d) => {
-                for m in &d.materials {
-                    paths.extend(
-                        [
-                            &m.map,
-                            &m.normal_map,
-                            &m.roughness_map,
-                            &m.emissive_map,
-                            &m.ao_map,
-                        ]
-                        .into_iter()
-                        .flatten()
-                        .cloned(),
-                    );
-                }
+        for item in &input.items {
+            if let input::ItemInput::Material(m) = &item.input {
+                surface(m);
             }
         }
-        let processing = match &input {
-            input::ModelInput::Geometry(d) => d.process.as_ref(),
-            input::ModelInput::Program(d) => d.process.as_ref(),
-        };
-        if let Some(p) = processing.and_then(|p| p.project.as_ref()) {
+        if let Some(f) = &input.fracture {
+            for m in [&f.interior, &f.mortar].into_iter().flatten() {
+                surface(m);
+            }
+        }
+        if let Some(p) = input.process.as_ref().and_then(|p| p.project.as_ref()) {
             paths.extend(p.views.iter().map(|v| v.image.clone()));
         }
         paths.sort();
@@ -78,7 +52,6 @@ impl Prepared {
         }
         Ok(Self {
             input,
-            program,
             operands: OnceLock::new(),
             images,
             hash,
@@ -86,46 +59,31 @@ impl Prepared {
     }
 
     pub fn process(&self) -> Option<&input::process::Process> {
-        match &self.input {
-            input::ModelInput::Geometry(d) => d.process.as_ref(),
-            input::ModelInput::Program(d) => d.process.as_ref(),
-        }
+        self.input.process.as_ref()
     }
 
     pub fn conform(&self) -> Option<&input::Conform> {
-        match &self.input {
-            input::ModelInput::Geometry(d) => d.conform.as_ref(),
-            input::ModelInput::Program(d) => d.conform.as_ref(),
-        }
+        self.input.conform.as_ref()
     }
 
     /// Whether it grows a plant (an item of kind plant).
     pub fn grows_plant(&self) -> bool {
-        match &self.input {
-            input::ModelInput::Geometry(d) => d
-                .items
-                .iter()
-                .any(|i| matches!(i.input, input::ItemInput::Plant(_))),
-            input::ModelInput::Program(_) => false,
-        }
+        self.input
+            .items
+            .iter()
+            .any(|i| matches!(i.input, input::ItemInput::Plant(_)))
     }
 
     pub fn options(&self) -> Option<&input::ModelOptions> {
-        match &self.input {
-            input::ModelInput::Geometry(d) => d.options.as_ref(),
-            input::ModelInput::Program(d) => d.options.as_ref(),
-        }
+        self.input.options.as_ref()
     }
 
     pub fn fracture(&self) -> Result<Option<crate::cook::fracture::Settings>, String> {
-        match &self.input {
-            input::ModelInput::Geometry(d) => d
-                .fracture
-                .as_ref()
-                .map(crate::cook::fracture::Settings::from_input)
-                .transpose(),
-            _ => Ok(None),
-        }
+        self.input
+            .fracture
+            .as_ref()
+            .map(crate::cook::fracture::Settings::from_input)
+            .transpose()
     }
 
     pub fn references(&self) -> Vec<(String, Option<String>)> {
@@ -145,17 +103,15 @@ impl Prepared {
             }
         }
         let mut out = Vec::new();
-        if let input::ModelInput::Geometry(d) = &self.input {
-            for item in &d.items {
-                match &item.input {
-                    input::ItemInput::Part(p) => geometry(&p.geometry, &mut out),
-                    input::ItemInput::Plant(p) => {
-                        for g in [&p.leaf_geometry, &p.flower_geometry].into_iter().flatten() {
-                            geometry(g, &mut out);
-                        }
+        for item in &self.input.items {
+            match &item.input {
+                input::ItemInput::Part(p) => geometry(&p.geometry, &mut out),
+                input::ItemInput::Plant(p) => {
+                    for g in [&p.leaf_geometry, &p.flower_geometry].into_iter().flatten() {
+                        geometry(g, &mut out);
                     }
-                    _ => {}
                 }
+                _ => {}
             }
         }
         out.sort();
@@ -177,14 +133,7 @@ impl Prepared {
         budget: u32,
         canopy: og_shape::generators::Canopy,
     ) -> Result<(Vec<u8>, f64), String> {
-        let input::ModelInput::Geometry(input) = &self.input else {
-            return self
-                .program
-                .as_ref()
-                .expect("checked program model")
-                .glb(&|f| self.read(f))
-                .map(|w| (w.glb, 1.0));
-        };
+        let input = &self.input;
         let models = |id: &str, node: Option<&str>| {
             self.operands
                 .get()

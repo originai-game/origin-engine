@@ -20,8 +20,7 @@ pub mod world;
 /// another entry. The project graph validates names, existence, subresources,
 /// module access and target kinds. A field declares its allowed kinds with
 /// `x-og-ref-kinds` schema metadata, not a second kind inside this token.
-/// `x-og-ref-factories` instead requires an original declaration (no suffix),
-/// for source consumers such as parameterized model programs or theme recipes.
+/// `x-og-ref-factories` instead requires an original declaration (no suffix).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-content-ref" = true))]
 #[serde(deny_unknown_fields)]

@@ -5,7 +5,6 @@
 
 pub mod gltf;
 pub mod import;
-pub mod model;
 pub mod obj;
 pub mod stl;
 pub mod texture;
@@ -13,4 +12,3 @@ pub mod urdf;
 pub mod usd;
 
 pub use import::import;
-pub use model::{AtlasExport, ModelFiles, Packed, pack};

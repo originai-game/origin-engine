@@ -856,8 +856,7 @@ fn import_source(
                     .map_or(String::new(), |(d, _)| format!("{d}/"));
                 for (p, _) in &g.external {
                     // As the asset it names: `cells/../textures/a.png` is
-                    // `textures/a.png` (s59). A program reads itself, and
-                    // a model is never part of itself.
+                    // `textures/a.png` (s59).
                     let file = normalise_rel(&format!("{base}{p}"));
                     if imported_input.is_none() && authored.is_none() && file != s.rel {
                         made.consumed.push(file);

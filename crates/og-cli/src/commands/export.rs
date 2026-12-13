@@ -35,7 +35,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ExportModelReq {
-    /// Cooked model content ID, model program, or mesh file.
+    /// Cooked model content ID or mesh file (`.glb`, `.gltf`).
     pub input: String,
     /// Output interchange path (`.glb`, `.obj`, `.stl`, `.usdz`, `.urdf`).
     pub out: String,
@@ -51,12 +51,6 @@ pub struct ExportModelReq {
     /// URDF joint velocity limit.
     #[serde(default)]
     pub velocity: Option<f64>,
-    /// Texture atlas resolution.
-    #[serde(default)]
-    pub atlas: Option<u32>,
-    /// Include UV statistics.
-    #[serde(default)]
-    pub uvs: bool,
     /// OBJ unit scale in millimetres.
     #[serde(default)]
     pub unit_mm: Option<f64>,
@@ -109,12 +103,6 @@ impl Action for ExportModelAction {
             }
             if let Some(v) = req.velocity {
                 argv.extend(["--velocity".into(), v.to_string()]);
-            }
-            if let Some(v) = req.atlas {
-                argv.extend(["--atlas".into(), v.to_string()]);
-            }
-            if req.uvs {
-                argv.push("--uvs".into());
             }
             if let Some(v) = req.unit_mm {
                 argv.extend(["--unit-mm".into(), v.to_string()]);
@@ -217,8 +205,7 @@ fn export(project: &Path, asset: &str, out: &Path, lod: usize) -> Result<Value, 
             &Default::default(),
         )
         .map_err(|e| e.to_string())?;
-        export::export(&source::Local, &source::Source::Mesh(mesh), out)
-            .map_err(|e| e.to_string())?;
+        export::export(&source::Local, &mesh, out).map_err(|e| e.to_string())?;
     }
     let triangles: usize = model.primitives.iter().map(|p| p.triangle_count(lod)).sum();
     Ok(

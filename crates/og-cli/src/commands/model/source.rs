@@ -1,20 +1,10 @@
-//! What a command reads: a model program or a mesh file.
-//!
-//! Entry: [`load`]. An [`Input`] is a path or a program's text. A path
-//! whose extension is `glb`, `gltf`, `obj` or `fbx` is a mesh, imported by
-//! `og_interop::import` (glTF's external buffers and images and OBJ's
-//! material libraries are read beside it, through the same [`Files`]);
-//! any other path is a program (`{"name", "ops"}`) replayed by
-//! `og_shape::model::program::run_files`, with the fonts its `text` profiles
-//! and the images its materials' `map`s name read through the same
-//! [`Files`], relative to the program. [`load_uvs`] asks the program for
-//! UVs first (`--uvs`, MCP `uvs`).
+//! Import a GLB or glTF mesh, resolving external buffers and images
+//! beside it through the same [`Files`].
 
 use std::path::{Path, PathBuf};
 
 use og_interop::import;
 use og_shape::mesh::Solid;
-use og_shape::model::Model;
 use og_shape_tools::{Import, Imported, Material, Part, Scene, apply_transform, join};
 
 use super::{Failure, failed};
@@ -155,16 +145,6 @@ fn is_confined_relative_uri(uri: &str) -> bool {
     !uri.split('/').any(|s| s == "..")
 }
 
-/// What to read. The zero value is no input, and an error.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Input {
-    /// Nothing given.
-    #[default]
-    None,
-    /// A program (`.json`) or a mesh file (`.glb`, `.gltf`).
-    Path(PathBuf),
-}
-
 /// The extensions read as meshes.
 pub const MESH_EXTENSIONS: [&str; 2] = ["glb", "gltf"];
 
@@ -186,180 +166,24 @@ pub fn is_mesh(p: &Path) -> bool {
 pub struct Mesh {
     /// The file's stem: the name outputs get.
     pub name: String,
-    /// The format, by the file's extension (`glb`, `gltf`, `obj`, `fbx`).
+    /// The format, by the file's extension (`glb`, `gltf`).
     pub format: String,
     /// What the importer read.
     pub imported: Imported,
 }
 
-/// A program or a mesh, read.
-#[derive(Clone, Debug)]
-pub enum Source {
-    /// A replayed program.
-    Program(Model),
-    /// An imported mesh.
-    Mesh(Mesh),
-}
-
-/// Reads an input. `d` says how to read an OBJ file's units and axes.
-pub fn load(files: &dyn Files, input: &Input, d: &Import) -> Result<Source, Failure> {
-    load_uvs(files, input, d, false)
-}
-
-/// [`load`]; with `uvs`, a program is replayed as if it began with the
-/// `uvs` operation (every part it makes gets UVs). A mesh with `uvs` is a
-/// usage error: its UVs are its own, or `unwrap`'s.
-pub fn load_uvs(
-    files: &dyn Files,
-    input: &Input,
-    d: &Import,
-    uvs: bool,
-) -> Result<Source, Failure> {
-    match input {
-        Input::None => Err(Failure::Usage(
-            "no input: give a program or a mesh file".into(),
-        )),
-        Input::Path(p) if is_mesh(p) && uvs => Err(Failure::Usage(
-            "uvs asks a program's parts for UVs; a mesh keeps its own, or `unwrap` makes them"
-                .into(),
-        )),
-        Input::Path(p) if is_mesh(p) => mesh_file(files, p, d).map(Source::Mesh),
-        Input::Path(p) if extension(p) == "ts" => match program_of(files, p)? {
-            Some((mut program, read)) => {
-                if uvs {
-                    let mut value: serde_json::Value =
-                        serde_json::from_str(&program.text).map_err(failed)?;
-                    value["ops"]
-                        .as_array_mut()
-                        .expect("checked program operations")
-                        .insert(0, serde_json::json!({"op":"uvs"}));
-                    program.text = value.to_string();
-                }
-                let w = program
-                    .glb(&read)
-                    .map_err(|e| Failure::Failed(format!("{}: {e}", p.display())))?;
-                mesh_bytes(files, p, w.glb, d).map(Source::Mesh)
-            }
-            None => Err(Failure::Usage(format!(
-                "{}: expected a checked program-model declaration",
-                p.display()
-            ))),
-        },
-        Input::Path(p) => {
-            let bytes = files.read(p)?;
-            let text = String::from_utf8(bytes)
-                .map_err(|_| Failure::Failed(format!("{}: not UTF-8 text", p.display())))?;
-            let dir = p.parent().map(Path::to_path_buf).unwrap_or_default();
-            program(files, &text, &p.display().to_string(), &dir, uvs).map(Source::Program)
-        }
-    }
-}
-
 /// Reads an input that must be a mesh file.
-pub fn load_mesh(files: &dyn Files, input: &Input, d: &Import) -> Result<Mesh, Failure> {
-    match input {
-        Input::Path(p) if is_mesh(p) => mesh_file(files, p, d),
-        Input::None => Err(Failure::Usage("no input: give a mesh file".into())),
-        _ => Err(Failure::Usage(format!(
-            "this tool takes a mesh file ({}), not a program",
+pub fn load_mesh(files: &dyn Files, input: &Path, d: &Import) -> Result<Mesh, Failure> {
+    if !is_mesh(input) {
+        return Err(Failure::Usage(format!(
+            "this tool takes a mesh file ({})",
             MESH_EXTENSIONS.join(", ")
-        ))),
+        )));
     }
+    mesh_bytes(files, input, files.read(input)?, d)
 }
 
-/// Replays a program, reading the fonts its `text` profiles and the
-/// images its materials' `map`s name as paths relative to `dir` (the
-/// program file's directory; for a program given as text, the current
-/// directory or the server's workspace root).
-fn program(
-    files: &dyn Files,
-    text: &str,
-    what: &str,
-    dir: &Path,
-    uvs: bool,
-) -> Result<Model, Failure> {
-    use og_shape::model::program as p;
-    let fail = |e: og_shape::model::ModelError| Failure::Failed(format!("{what}: {e}"));
-    let read = |kind: &str, names: Vec<String>| -> Result<p::Fonts, Failure> {
-        let mut out = p::Fonts::new();
-        for name in names {
-            let bytes = files
-                .read(&dir.join(&name))
-                .map_err(|e| Failure::Failed(format!("{what}: {kind} {name:?}: {e}")))?;
-            out.insert(name, bytes);
-        }
-        Ok(out)
-    };
-    let fonts = read("font", p::fonts_named(text).map_err(fail)?)?;
-    let textures = read("texture", p::textures_named(text).map_err(fail)?)?;
-    let asked;
-    let text = if uvs {
-        let mut v: serde_json::Value = serde_json::from_str(text)
-            .map_err(|e| Failure::Failed(format!("{what}: not JSON: {e}")))?;
-        if let Some(ops) = v.get_mut("ops").and_then(serde_json::Value::as_array_mut) {
-            ops.insert(0, serde_json::json!({"op": "uvs"}));
-        }
-        asked = v.to_string();
-        asked.as_str()
-    } else {
-        text
-    };
-    p::run_files(text, &fonts, &textures).map_err(fail)
-}
-
-/// A reader of files beside a source, by their path relative to it.
-pub type Beside<'a> = Box<dyn Fn(&str) -> Result<Vec<u8>, String> + 'a>;
-
-/// Standalone kernel JSON or a checked TS program model, with its image reader.
-pub fn program_of<'a>(
-    files: &'a dyn Files,
-    path: &Path,
-) -> Result<Option<(og_cook::cook::model_program::Program, Beside<'a>)>, Failure> {
-    use og_cook::cook::model_program as mp;
-    let rel = path.to_string_lossy();
-    if extension(path) == "ts" {
-        let path = std::path::absolute(path).map_err(failed)?;
-        let root = path
-            .ancestors()
-            .skip(1)
-            .find(|p| p.join("og-project.json").is_file())
-            .ok_or_else(|| {
-                Failure::Usage("a model declaration belongs to an og-project.json project".into())
-            })?;
-        let file = path
-            .strip_prefix(root)
-            .map_err(failed)?
-            .to_string_lossy()
-            .replace('\\', "/");
-        let (program, maps) = mp::read(root, &file).map_err(failed)?;
-        let read: Beside<'a> = Box::new(move |file| {
-            maps.iter()
-                .find(|(p, _)| p == file)
-                .map(|(_, b)| b.clone())
-                .ok_or_else(|| format!("{file}: not a captured model input"))
-        });
-        return Ok(Some((program, read)));
-    }
-    if !mp::is_program(&rel) {
-        return Ok(None);
-    }
-    let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let read: Beside<'a> = Box::new(move |f: &str| {
-        if !is_confined_relative_uri(f) {
-            return Err(format!("{f}: external path escapes model directory"));
-        }
-        files.read(&dir.join(f)).map_err(|e| e.to_string())
-    });
-    let p = mp::parse(&rel, &files.read(path)?, &read)
-        .map_err(|e| Failure::Failed(format!("{}: {e}", path.display())))?;
-    Ok(Some((p, read)))
-}
-
-fn mesh_file(files: &dyn Files, path: &Path, d: &Import) -> Result<Mesh, Failure> {
-    mesh_bytes(files, path, files.read(path)?, d)
-}
-
-/// [`mesh_file`] with its bytes read, also used for cooked model exports.
+/// [`load_mesh`] with its bytes read, also used for cooked model exports.
 pub(crate) fn mesh_bytes(
     files: &dyn Files,
     path: &Path,

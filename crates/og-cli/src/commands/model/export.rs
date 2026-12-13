@@ -1,11 +1,5 @@
-//! `shape export <program.json | mesh> -o <out>`: the posed model as GLB
-//! (with joints and materials), or its meshes as OBJ or STL, by the
-//! output's extension; prints what it wrote. A program's GLB keeps its
-//! meshes at rest and the pose in its joint nodes; its OBJ and STL are
-//! written at the pose when any joint has a value other than 0, at rest
-//! otherwise, and the report's `geometry` says which (`"posed"` or
-//! `"rest"`). A mesh file is written with its parts placed (skins kept
-//! in GLB).
+//! `og export model <mesh> -o <out>`: write the mesh's placed parts in
+//! the output file's format, keeping skins in GLB.
 //!
 //! [`encode_solid_clips`] writes the one solid the mesh tools make: GLB as
 //! `og_interop::gltf::write::plain::glb_plain` (one node, one mesh, with the solid's UVs and
@@ -26,9 +20,8 @@ use og_shape_tools::Material;
 
 use super::args::{Args, IMPORT_OPTIONS};
 use super::report::{object, string};
-use super::source::{Local, Source, extension, load_uvs, scene};
+use super::source::{Local, Mesh, extension, load_mesh, scene};
 use super::{Failure, Files, failed};
-use og_interop::ModelFiles;
 
 fn bad_extension(out: &Path) -> Failure {
     Failure::Usage(format!(
@@ -37,42 +30,30 @@ fn bad_extension(out: &Path) -> Failure {
     ))
 }
 
-/// The bytes of a program or a mesh in the format `out`'s extension
+/// The bytes of a mesh in the format `out`'s extension
 /// names.
-pub fn encode(source: &Source, out: &Path) -> Result<Vec<u8>, Failure> {
+pub fn encode(mesh: &Mesh, out: &Path) -> Result<Vec<u8>, Failure> {
     let ext = extension(out);
     if !["glb", "obj", "stl"].contains(&ext.as_str()) {
         return Err(bad_extension(out));
     }
-    match source {
-        Source::Program(model) => match ext.as_str() {
-            "glb" => model.glb().map_err(failed),
-            "obj" => model.obj().map(String::into_bytes).map_err(failed),
-            _ => model.stl().map_err(failed),
-        },
-        Source::Mesh(mesh) => {
-            let placed = mesh.placed()?;
-            let mut s = scene(&mesh.name, &placed);
-            for (part, p) in s.parts.iter_mut().zip(&mesh.imported.parts) {
-                part.material = p.material.clone();
-            }
-            match ext.as_str() {
-                "glb" => glb(&s).map_err(failed),
-                "obj" => obj(&s).map(String::into_bytes).map_err(failed),
-                _ => stl(&s).map_err(failed),
-            }
-        }
+    let placed = mesh.placed()?;
+    let mut s = scene(&mesh.name, &placed);
+    for (part, p) in s.parts.iter_mut().zip(&mesh.imported.parts) {
+        part.material = p.material.clone();
+    }
+    match ext.as_str() {
+        "glb" => glb(&s).map_err(failed),
+        "obj" => obj(&s).map(String::into_bytes).map_err(failed),
+        _ => stl(&s).map_err(failed),
     }
 }
 
-/// Writes a program or a mesh to `out`; reports the path, format and
-/// size, and for a program `geometry`: `"posed"` when an OBJ or STL was
-/// written at the model's pose, else `"rest"` (a GLB's meshes are always
-/// at rest, posed by its joint nodes).
-pub fn export(files: &dyn Files, source: &Source, out: &Path) -> Result<String, Failure> {
+/// Write a mesh and report the path, format, size and losses.
+pub fn export(files: &dyn Files, mesh: &Mesh, out: &Path) -> Result<String, Failure> {
     export_with(
         files,
-        source,
+        mesh,
         out,
         &og_interop::urdf::write::UrdfDesc::default(),
     )
@@ -83,63 +64,45 @@ pub fn export(files: &dyn Files, source: &Source, out: &Path) -> Result<String, 
 /// velocity.
 pub fn export_with(
     files: &dyn Files,
-    source: &Source,
+    mesh: &Mesh,
     out: &Path,
     robot: &og_interop::urdf::write::UrdfDesc,
 ) -> Result<String, Failure> {
     if extension(out) == "urdf" {
-        return export_urdf(files, source, out, robot);
+        return export_urdf(files, mesh, out, robot);
     }
     if ["usda", "usdz"].contains(&extension(out).as_str()) {
-        return export_usda(files, source, out);
+        return export_usda(files, mesh, out);
     }
-    let bytes = encode(source, out)?;
+    let bytes = encode(mesh, out)?;
     files.write(out, &bytes)?;
-    Ok(match source {
-        Source::Program(model) => {
-            let posed = extension(out) != "glb" && model.posed();
-            object(&[
-                ("path", string(&out.display().to_string())),
-                ("format", string(&extension(out))),
-                ("bytes", bytes.len().to_string()),
-                ("geometry", string(if posed { "posed" } else { "rest" })),
-            ])
+    let mut lost = Vec::new();
+    if extension(out) != "glb" {
+        for p in &mesh.imported.parts {
+            lost.extend(not_written(&p.solid, Some(&p.material), out));
         }
-        Source::Mesh(mesh) => {
-            let mut lost = Vec::new();
-            if extension(out) != "glb" {
-                for p in &mesh.imported.parts {
-                    lost.extend(not_written(&p.solid, Some(&p.material), out));
-                }
-                lost.sort();
-                lost.dedup();
-            }
-            written_lost(out, bytes.len(), &lost)
-        }
-    })
+        lost.sort();
+        lost.dedup();
+    }
+    Ok(written_lost(out, bytes.len(), &lost))
 }
 
-/// Writes a program or a mesh as URDF: the description to `out` and
+/// Writes a mesh as URDF: the description to `out` and
 /// each link's STL beside it, named `<out's stem>_<part>.stl`. Reports
 /// the path, format and size, the mesh files, and what URDF asks for
 /// that is not written.
 fn export_urdf(
     files: &dyn Files,
-    source: &Source,
+    mesh: &Mesh,
     out: &Path,
     robot: &og_interop::urdf::write::UrdfDesc,
 ) -> Result<String, Failure> {
     let stem = out
         .file_stem()
         .map_or("robot".to_string(), |s| s.to_string_lossy().into_owned());
-    let urdf = match source {
-        Source::Program(model) => model.urdf_with(&stem, robot).map_err(failed)?,
-        Source::Mesh(mesh) => {
-            let placed = mesh.placed()?;
-            og_interop::urdf::write::urdf_with(&scene(&mesh.name, &placed), &stem, robot)
-                .map_err(failed)?
-        }
-    };
+    let placed = mesh.placed()?;
+    let urdf = og_interop::urdf::write::urdf_with(&scene(&mesh.name, &placed), &stem, robot)
+        .map_err(failed)?;
     files.write(out, urdf.xml.as_bytes())?;
     let mut names = Vec::new();
     for (name, bytes) in &urdf.meshes {
@@ -169,33 +132,28 @@ fn export_urdf(
     ]))
 }
 
-/// Writes a program or a mesh as a USD stage: the `.usda` text to
+/// Writes a mesh as a USD stage: the `.usda` text to
 /// `out` and each map beside it, or (`.usdz`) all of it in one file. A
 /// mesh file's skins, morph targets and clips go with it. Reports the path, format and size, the
 /// map files, and what the stage leaves out.
-fn export_usda(files: &dyn Files, source: &Source, out: &Path) -> Result<String, Failure> {
+fn export_usda(files: &dyn Files, mesh: &Mesh, out: &Path) -> Result<String, Failure> {
     let stem = out
         .file_stem()
         .map_or("stage".to_string(), |s| s.to_string_lossy().into_owned());
-    let usd = match source {
-        Source::Program(model) => model.usda(&stem).map_err(failed)?,
-        Source::Mesh(mesh) => {
-            let placed = mesh.placed()?;
-            let mut s = scene(&mesh.name, &placed);
-            for (part, p) in s.parts.iter_mut().zip(&mesh.imported.parts) {
-                part.material = p.material.clone();
-            }
-            // Each part's clips, by the name the scene gives it.
-            let clips: Vec<(&str, &[og_shape::mesh::SkinClip])> = s
-                .parts
-                .iter()
-                .zip(&mesh.imported.parts)
-                .filter(|(_, p)| !p.clips.is_empty())
-                .map(|(part, p)| (part.name.as_str(), p.clips.as_slice()))
-                .collect();
-            og_interop::usd::write::usda_clips(&s, &stem, &clips).map_err(failed)?
-        }
-    };
+    let placed = mesh.placed()?;
+    let mut s = scene(&mesh.name, &placed);
+    for (part, p) in s.parts.iter_mut().zip(&mesh.imported.parts) {
+        part.material = p.material.clone();
+    }
+    // Each part's clips, by the name the scene gives it.
+    let clips: Vec<(&str, &[og_shape::mesh::SkinClip])> = s
+        .parts
+        .iter()
+        .zip(&mesh.imported.parts)
+        .filter(|(_, p)| !p.clips.is_empty())
+        .map(|(part, p)| (part.name.as_str(), p.clips.as_slice()))
+        .collect();
+    let usd = og_interop::usd::write::usda_clips(&s, &stem, &clips).map_err(failed)?;
     let packed = extension(out) == "usdz";
     let mut names = Vec::new();
     let bytes = if packed {
@@ -279,7 +237,7 @@ pub fn encode_solid_clips(
     let parts = [(name.to_string(), s.clone())];
     match extension(out).as_str() {
         // A skinned solid goes out as a scene of one part: a mesh node,
-        // its bones as nodes and a skin, as a program's skinned part does
+        // its bones as nodes and a skin
         // (a plain GLB is one node and carries none).
         "glb" if s.skin.is_some() || s.morphs.is_some() => {
             let mut part = og_shape_tools::Part::new(name, s);
@@ -403,74 +361,24 @@ pub fn write_solid_tangents(
     ))
 }
 
-/// A program to a GLB with its parts' UVs packed into one atlas of
-/// `size` texels (`Model::glb_atlas`); reports the file, `atlas` (the
-/// packing and its measures), `materials` (how many the packed parts
-/// share) and `own_uvs` (parts with a map, left with their UVs).
-pub fn export_atlas(
-    files: &dyn Files,
-    source: &Source,
-    out: &Path,
-    size: u32,
-) -> Result<String, Failure> {
-    let Source::Program(model) = source else {
-        return Err(Failure::Usage(
-            "--atlas packs a program's parts; a mesh's UVs are its own (process --bake)".into(),
-        ));
-    };
-    if extension(out) != "glb" {
-        return Err(Failure::Usage("--atlas writes a GLB".into()));
-    }
-    let e = model
-        .glb_atlas(&og_shape_tools::Atlas {
-            size,
-            ..Default::default()
-        })
-        .map_err(failed)?;
-    files.write(out, &e.glb)?;
-    Ok(object(&[
-        ("path", string(&out.display().to_string())),
-        ("format", string("glb")),
-        ("bytes", e.glb.len().to_string()),
-        ("geometry", string("rest")),
-        ("atlas", e.atlas.to_json()),
-        ("materials", e.materials.to_string()),
-        (
-            "own_uvs",
-            super::report::array(&e.own.iter().map(|n| string(n)).collect::<Vec<_>>()),
-        ),
-    ]))
-}
-
 /// The command line.
 pub fn run(a: &Args) -> Result<String, Failure> {
-    let mut known = vec![
-        "-o",
-        "--out",
-        "--uvs",
-        "--atlas",
-        "--density",
-        "--effort",
-        "--velocity",
-    ];
+    let mut known = vec!["-o", "--out", "--density", "--effort", "--velocity"];
     known.extend(IMPORT_OPTIONS);
     a.only(&known)?;
     let out = a.out()?;
     if !["glb", "obj", "stl", "urdf", "usda", "usdz"].contains(&extension(&out).as_str()) {
         return Err(bad_extension(&out));
     }
-    let source = load_uvs(&Local, &a.input()?, &a.import()?, a.switch("--uvs"))?;
-    match a.number::<u32>("--atlas")? {
-        Some(size) => export_atlas(&Local, &source, &out, size),
-        None => export_with(
-            &Local,
-            &source,
-            &out,
-            &og_interop::urdf::write::UrdfDesc {
-                density: a.number("--density")?.unwrap_or(0.0),
-                effort: a.number("--effort")?.unwrap_or(0.0),
-                velocity: a.number("--velocity")?.unwrap_or(0.0),
-            },
-        ),
-    }
+    let mesh = load_mesh(&Local, &a.input()?, &a.import()?)?;
+    export_with(
+        &Local,
+        &mesh,
+        &out,
+        &og_interop::urdf::write::UrdfDesc {
+            density: a.number("--density")?.unwrap_or(0.0),
+            effort: a.number("--effort")?.unwrap_or(0.0),
+            velocity: a.number("--velocity")?.unwrap_or(0.0),
+        },
+    )
 }

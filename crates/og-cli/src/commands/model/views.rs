@@ -12,11 +12,11 @@
 //! z], "target": [x, y, z], "up": [x, y, z], "fov": radians}` is in the
 //! GLB's frame; without `fov` it is orthographic along `target − eye`.
 //!
-//! Entry: [`parse`], then [`render`].
+//! Entry: [`parse`], then [`View::preview`].
 
 use og_core::math::double;
 use og_shape::math::DVec3;
-use og_shape_tools::{Aim, Image, Preview, Scene, ViewCamera};
+use og_shape_tools::{Aim, Preview, ViewCamera};
 use serde_json::{Value, json};
 
 use super::Failure;
@@ -197,38 +197,6 @@ fn kernel(v: [f64; 3]) -> DVec3 {
 /// A kernel point or direction in the GLB's frame, scaled by `k`.
 fn gltf(v: DVec3, k: f64) -> [f64; 3] {
     [v.x * k, v.z * k, -v.y * k]
-}
-
-/// How a view is drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Look {
-    /// Colour only, no light: each pixel its material's colour.
-    pub unlit: bool,
-    /// The real edges drawn.
-    pub edges: bool,
-}
-
-/// One view of the scene on a transparent background (alpha the
-/// silhouette), with its camera.
-pub fn render(
-    scene: &Scene,
-    view: &View,
-    size: (u32, u32),
-    look: Look,
-) -> Result<(Image, ViewCamera), Failure> {
-    let d = Preview {
-        transparent: true,
-        no_ground: true,
-        no_edges: !look.edges,
-        unlit: look.unlit,
-        ..view.preview(size)
-    };
-    let mut v =
-        og_shape_tools::views(scene, &d, &og_interop::texture::CODEC).map_err(super::failed)?;
-    match (v.images.pop(), v.cameras.pop()) {
-        (Some(i), Some(c)) => Ok((i, c)),
-        _ => Err(Failure::Failed("the view drew no image".into())),
-    }
 }
 
 /// A camera as the platform reads it: in the GLB's frame, metres;

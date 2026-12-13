@@ -7,8 +7,6 @@
 //! [`carried`] gives a solid made from others (cut, joined, bevelled)
 //! their targets.
 
-use std::collections::BTreeMap;
-
 use crate::math::DVec3;
 use crate::math::order::cmp_dvec3;
 
@@ -415,130 +413,6 @@ pub fn carry(sources: &[&Solid], onto: &mut Solid) -> Result<(), SkinsDiffer> {
     onto.morphs = carried(sources, onto);
     onto.skin = carried_skin(sources, onto)?;
     Ok(())
-}
-
-/// [`carry`] for an operation on one solid that moves with it (a
-/// bevel, a subdivision): each morph target is what `redo` (the
-/// operation again) makes of the solid at that target, less `onto`,
-/// where that is the same mesh ([`matched`]: the same triangles
-/// between the same vertices, in whatever order each keeps them); a
-/// target whose mesh comes out otherwise stays as [`carried`] left it.
-pub fn carry_redone(
-    source: &Solid,
-    onto: &mut Solid,
-    redo: &dyn Fn(&Solid) -> Option<Solid>,
-) -> Result<(), SkinsDiffer> {
-    carry(&[source], onto)?;
-    let (Some(from), Some(mut to)) = (&source.morphs, onto.morphs.take()) else {
-        return Ok(());
-    };
-    let rest = bare(source);
-    for (t, target) in from.targets.iter().zip(&mut to.targets) {
-        let mut moved = rest.clone();
-        for (p, delta) in moved.positions.iter_mut().zip(&t.deltas) {
-            *p += *delta;
-        }
-        let Some(at) = redo(&moved) else { continue };
-        let guess: Vec<DVec3> = onto
-            .positions
-            .iter()
-            .zip(&target.deltas)
-            .map(|(p, d)| *p + *d)
-            .collect();
-        if let Some(to_at) = matched(onto, &at, &guess) {
-            for (v, delta) in target.deltas.iter_mut().enumerate() {
-                *delta = at.positions[to_at[v] as usize] - onto.positions[v];
-            }
-        }
-    }
-    onto.morphs = Some(to);
-    Ok(())
-}
-
-/// For each vertex of `a`, the vertex of `b` that is the same one, when
-/// the two are one mesh: the same triangles between the same vertices,
-/// whatever order each solid keeps them in. `guess` says about where
-/// each of `a`'s vertices is in `b`; it only chooses where to start
-/// (and, on a mesh alike from several sides, which side), and the rest
-/// follows from triangle to triangle across edges. `None` when they
-/// are not one mesh, or an edge has more than two triangles.
-fn matched(a: &Solid, b: &Solid, guess: &[DVec3]) -> Option<Vec<u32>> {
-    if a.positions.len() != b.positions.len() || a.triangles.len() != b.triangles.len() {
-        return None;
-    }
-    // Each directed edge's triangle, by its third vertex.
-    let across = |s: &Solid| -> Option<BTreeMap<(u32, u32), (u32, u32)>> {
-        let mut m = BTreeMap::new();
-        for (i, t) in s.triangles.iter().enumerate() {
-            for k in 0..3 {
-                let e = (t[k], t[(k + 1) % 3]);
-                if m.insert(e, (t[(k + 2) % 3], i as u32)).is_some() {
-                    return None;
-                }
-            }
-        }
-        Some(m)
-    };
-    let (ea, eb) = (across(a)?, across(b)?);
-    let nearest = |p: DVec3| {
-        let mut best = (f64::INFINITY, 0u32);
-        for (i, q) in b.positions.iter().enumerate() {
-            let d = (*q - p).length_squared();
-            if d < best.0 {
-                best = (d, i as u32);
-            }
-        }
-        best.1
-    };
-    let mut to = vec![u32::MAX; a.positions.len()];
-    let mut from = vec![u32::MAX; b.positions.len()];
-    let mut done = vec![false; a.triangles.len()];
-    let mut used = vec![false; b.triangles.len()];
-    for (i, t) in a.triangles.iter().enumerate() {
-        if done[i] {
-            continue;
-        }
-        // A piece not yet reached: its first triangle, where the guess
-        // puts it.
-        let [x, y, z] = t.map(|v| nearest(guess[v as usize]));
-        let &(third, j) = eb.get(&(x, y))?;
-        if third != z {
-            return None;
-        }
-        let mut queue = vec![(i as u32, j, [(t[0], x), (t[1], y), (t[2], z)])];
-        while let Some((i, j, pairs)) = queue.pop() {
-            if done[i as usize] || used[j as usize] {
-                if done[i as usize] && used[j as usize] {
-                    continue;
-                }
-                return None;
-            }
-            done[i as usize] = true;
-            used[j as usize] = true;
-            for (v, w) in pairs {
-                if to[v as usize] == u32::MAX && from[w as usize] == u32::MAX {
-                    to[v as usize] = w;
-                    from[w as usize] = v;
-                } else if to[v as usize] != w || from[w as usize] != v {
-                    return None;
-                }
-            }
-            for k in 0..3 {
-                let ((v0, w0), (v1, w1)) = (pairs[k], pairs[(k + 1) % 3]);
-                let (Some(&(v2, ni)), Some(&(w2, nj))) = (ea.get(&(v1, v0)), eb.get(&(w1, w0)))
-                else {
-                    if ea.contains_key(&(v1, v0)) || eb.contains_key(&(w1, w0)) {
-                        return None;
-                    }
-                    continue;
-                };
-                if !done[ni as usize] {
-                    queue.push((ni, nj, [(v1, w1), (v0, w0), (v2, w2)]));
-                }
-            }
-        }
-    }
-    to.iter().all(|&w| w != u32::MAX).then_some(to)
 }
 
 /// How far each vertex of `onto` is from the nearest point of the

@@ -165,6 +165,9 @@ fn project_records_bind_module_scoped_world_inputs() {
 
 #[test]
 fn evaluated_content_resolves_snapshot_scoped_references() {
+    use og_cook::cook::source_schemas::ContentRef;
+    use og_core::reflect::source::InputSchema;
+
     let dir = temp::TempDir::new("evaluated-content");
     let write = |file: &str, text: &str| {
         let at = dir.join(file);
@@ -209,6 +212,16 @@ fn evaluated_content_resolves_snapshot_scoped_references() {
     let project = Project::open(&dir).unwrap();
     let index = Index::open(&dir, &project).unwrap();
     let schema = SceneInput::schema_with_records(&[], &[]).unwrap();
+    // A contextual source-only reference distinguishes authored geometry
+    // from imported models and derived outputs of the same kind.
+    let prefab = InputSchema::<serde_json::Value>::from_document(serde_json::json!({
+        "type":"object", "required":["source"],
+        "properties":{"source":{"allOf":[
+            InputSchema::<ContentRef>::new().unwrap().document(),
+            {"x-og-ref-factories":["model"]}
+        ]}}
+    }))
+    .unwrap();
     let empty = BTreeMap::new();
     let build = |project: &Project,
                  index: &Index,
@@ -219,12 +232,16 @@ fn evaluated_content_resolves_snapshot_scoped_references() {
         let mut graph = GraphBuilder::new(project, index);
         // Consumers arrive before producers: scheduling order is not authority.
         for entry in index.entries.values().rev() {
-            let contextual = (entry.factory == "scene").then_some(&schema as &dyn AuthorSchema);
+            let contextual: Option<&dyn AuthorSchema> = match entry.factory.as_str() {
+                "scene" => Some(&schema),
+                "prefab" => Some(&prefab),
+                _ => None,
+            };
             let content = evaluator.evaluate(&dir, project, entry, overlay, contextual)?;
             let derived = if entry.id == "base/model" {
                 kind.map(|kind| BTreeMap::from([("tex0".into(), kind.into())]))
                     .unwrap_or_default()
-            } else if entry.id == "base/program" {
+            } else if entry.id == "base/box" {
                 BTreeMap::from([("lod".into(), "model".into())])
             } else if entry.id == "base/texture" {
                 BTreeMap::from([
@@ -494,11 +511,11 @@ fn evaluated_content_resolves_snapshot_scoped_references() {
     // Factories describe how to author a declaration; kind describes what a
     // consumer gets. Source-only uses must still reject other same-kind entries.
     write(
-        "content/program.ts",
-        "import {file} from '@origingame/engine/author'; export default file['model-program']({ops:[]});",
+        "content/box.ts",
+        "import {file} from '@origingame/engine/author'; export default file.model({kind:'geometry',desc:{items:[]}});",
     );
-    let variant = "import {file,ref} from '@origingame/engine/author'; export default file.model({kind:'program',desc:{program:ref('base/program')}});";
-    write("content/variant.ts", variant);
+    let consumer = "import {file,ref} from '@origingame/engine/author'; export default file.prefab({source:ref('base/box')});";
+    write("content/consumer.ts", consumer);
     let texture = serde_json::json!({
         "mode":"noise","size":16,"frames":3,"columns":2,"grid":8,"steps":2,"dt":0.025,
         "pressure":7,"seed":17,"frequency":2.5,"range":1.5,"turbulence":0.2,
@@ -513,7 +530,7 @@ fn evaluated_content_resolves_snapshot_scoped_references() {
             "import {{file}} from '@origingame/engine/author'; export default file['effect-texture']({texture});"
         ),
     );
-    write(scene_file, &scene.replace("base/model", "base/program"));
+    write(scene_file, &scene.replace("base/model", "base/box"));
     let look = "import {file,ref} from '@origingame/engine/author'; export default file.look({MaterialStyle:{gradientMap:ref('base/texture#emission')}});";
     write("content/look.ts", look);
     write(
@@ -539,7 +556,7 @@ fn evaluated_content_resolves_snapshot_scoped_references() {
     let index = Index::open(&dir, &project).unwrap();
     let graph = build(&project, &index, &empty, Some("texture")).unwrap();
     for (id, factory, kind) in [
-        ("base/program", "model-program", "model"),
+        ("base/box", "model", "model"),
         ("base/texture", "effect-texture", "texture"),
         ("base/sound", "sfx", "sound"),
         ("base/pixel", "vfx2d", "flipbook"),
@@ -553,17 +570,17 @@ fn evaluated_content_resolves_snapshot_scoped_references() {
     assert_eq!(graph.nodes["base/look"].references[0].kind, "texture");
     for (file, source, from, to, message) in [
         (
-            "content/variant.ts",
-            variant,
-            "base/program",
+            "content/consumer.ts",
+            consumer,
+            "base/box",
             "base/model",
             "factory",
         ),
         (
-            "content/variant.ts",
-            variant,
-            "base/program",
-            "base/program#lod",
+            "content/consumer.ts",
+            consumer,
+            "base/box",
+            "base/box#lod",
             "factory",
         ),
         (

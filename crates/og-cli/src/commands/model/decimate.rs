@@ -13,7 +13,7 @@ use og_shape_tools::{Decimate, Import, Measure, lods};
 
 use super::args::{Args, IMPORT_OPTIONS};
 use super::report::{self, array, object};
-use super::source::{Input, Local, extension, load_mesh};
+use super::source::{Local, extension, load_mesh};
 use super::{Failure, Files, failed};
 
 /// Decimation backend selection.
@@ -32,7 +32,7 @@ pub enum DecimateBackend {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DecimateDesc {
     /// The mesh file.
-    pub input: Input,
+    pub input: PathBuf,
     /// How to read the mesh file: its unit (OBJ) and axes.
     pub import: Import,
     /// The decimation of each level (a ratio or a triangle target).

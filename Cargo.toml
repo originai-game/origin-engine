@@ -158,8 +158,6 @@ opt-level = "s"
 opt-level = "z"
 [profile.wasm.package.harfrust]
 opt-level = "z"
-[profile.wasm.package.ttf-parser]
-opt-level = "z"
 [profile.wasm.package.skrifa]
 opt-level = "z"
 [profile.wasm.package.read-fonts]
@@ -287,8 +285,6 @@ opt-level = 2
 [profile.dev.package.tiny-skia]
 opt-level = 2
 [profile.dev.package.ruzstd]
-opt-level = 2
-[profile.dev.package.ttf-parser]
 opt-level = 2
 [profile.dev.package.skrifa]
 opt-level = 2

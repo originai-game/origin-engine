@@ -105,13 +105,6 @@ pub struct Material {
     /// A thin film's colours over the reflection, 0 none to 1
     /// (`KHR_materials_iridescence`'s factor; three.js `iridescence`).
     pub iridescence: f64,
-    /// A procedural surface ([`crate::scene::Surface`]): its layers cooked
-    /// into the maps on a fresh atlas when the scene is painted.
-    pub surface: Option<Box<crate::scene::Surface>>,
-    /// A painted material's palette: the sRGB colours its maps were mixed
-    /// from (each part's colour, each layer's colour and emission), which
-    /// is what the look's colour budget counts for it, not its texels.
-    pub painted_from: Option<Vec<[u8; 3]>>,
 }
 
 /// The kinds of map a [`Material`] carries, in the order reports list
@@ -740,27 +733,6 @@ pub fn motions(scene: &Scene, at: Placement) -> Result<Vec<Option<Rigid>>, Expor
         out.push(mine);
     }
     Ok(out)
-}
-
-/// Each part's solid at the scene's pose (millimetres, kernel axes), as
-/// [`obj_at`] with [`Placement::Pose`] places it: a part that no non-zero
-/// joint value moves is its solid, bit for bit; the others are moved as
-/// the preview moves them (names, surfaces and tags kept).
-///
-/// Errors as [`glb`] does on an invalid scene.
-pub fn posed(scene: &Scene) -> Result<Vec<Solid>, ExportError> {
-    Ok(scene
-        .parts
-        .iter()
-        .zip(motions(scene, Placement::Pose)?)
-        .map(|(p, m)| {
-            let mut s = p.solid.clone();
-            if let Some(m) = m {
-                s.map_positions(|v| m.apply(v), false);
-            }
-            s
-        })
-        .collect())
 }
 
 /// Every part's triangles in metres, after the scene's checks, at `at`.

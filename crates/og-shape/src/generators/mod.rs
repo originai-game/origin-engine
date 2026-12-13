@@ -4,7 +4,7 @@
 //! parameter names, defaults, vertex orders and counts ([`shape_geometry`],
 //! [`extrude`], [`lathe`], [`polyhedron`] and its four solids), the one
 //! three.js lacks ([`sweep`]: a section along a path, scaled and twisted
-//! over it), and [`merge`]. CSG lives in `shape-bool`.
+//! over it), and [`merge`]. CSG lives in [`crate::boolean`].
 //!
 //! Everything is deterministic on every host: the generators use IEEE
 //! `+ - * /` and `sqrt` only (angles through `og_core::math::double`), and CSG decides
@@ -12,13 +12,9 @@
 //! [`Mesh`] into a renderer geometry (og-runtime's `geometry.rs`), the cook
 //! into a model (`type model`).
 //!
-//! Offline named generators return a `crate::mesh::Solid`.
-//!
 //! uvs follow og-render's convention: v runs down the image (glTF's), so
 //! where three.js writes `v` this crate writes `1 - v`.
 
-#[cfg(feature = "authoring")]
-pub mod body;
 pub mod building;
 pub mod earcut;
 pub mod extrude;
@@ -28,29 +24,15 @@ pub mod hull;
 pub mod lathe;
 #[cfg(feature = "authoring")]
 pub mod layout;
-#[cfg(feature = "authoring")]
-pub mod loft;
 pub mod merge;
 #[cfg(feature = "authoring")]
-pub mod parts;
-#[cfg(feature = "authoring")]
 pub mod path2;
-#[cfg(feature = "authoring")]
-pub mod path3;
-#[cfg(feature = "authoring")]
-pub mod paths;
 pub mod plant;
 pub mod polyhedron;
 pub mod rock;
 pub mod shape;
 pub mod skeleton;
-#[cfg(feature = "authoring")]
-pub mod solids;
-#[cfg(feature = "authoring")]
-pub mod spline;
 pub mod sweep;
-#[cfg(feature = "authoring")]
-pub mod wire;
 
 pub use extrude::{Extrude, extrude};
 pub use frames::{Frame, frenet_frames};

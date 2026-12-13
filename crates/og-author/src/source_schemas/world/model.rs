@@ -7,7 +7,7 @@ use super::{
 };
 use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
 use serde::Deserialize;
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::sync::OnceLock;
 
 // Source descriptors are closed and camelCase throughout this domain. The
 // macro adds only those invariants; constraints/docs stay on their Rust fields.
@@ -35,7 +35,6 @@ pub mod process;
 #[schemars(extend("x-og-aliases" = "procedural tree, plant, foliage, vegetation, generated model, mesh asset"))]
 pub enum ModelInput {
     Geometry(Box<GeometryModel>),
-    Program(Box<ProgramModel>),
 }
 
 input!(GeometryModel {
@@ -44,20 +43,6 @@ input!(GeometryModel {
     conform: Option<Conform>,
     process: Option<process::Process>,
     fracture: Option<process::Fracture>,
-    options: Option<ModelOptions>,
-});
-
-input!(ProgramModel {
-    #[schemars(extend("x-og-ref-factories" = ["model-program"]))]
-    program: ContentRef,
-    #[serde(default)]
-    params: BTreeMap<String, f64>,
-    #[serde(default)]
-    materials: Vec<ProgramMaterial>,
-    #[schemars(range(min = 16, max = 8192), extend("x-og-unit" = "px"))]
-    atlas: Option<u32>,
-    conform: Option<Conform>,
-    process: Option<process::Process>,
     options: Option<ModelOptions>,
 });
 
@@ -132,52 +117,6 @@ input!(Placement {
     transform: Option<Reflected<Transform>>,
     /// Reflections bake into geometry with corrected triangle winding.
     mirror: Option<super::super::desc::Desc<og_api::wire::MirrorAxis>>,
-});
-
-input!(
-/// Program material overrides have their own source semantics (sheen and
-/// roughness/emissive maps); they are not the procedural material's field set.
-ProgramMaterial {
-    name: String,
-    color: Option<[f64; 3]>,
-    #[schemars(range(min = 0, max = 1))]
-    metalness: Option<f64>,
-    #[schemars(range(min = 0, max = 1))]
-    roughness: Option<f64>,
-    #[schemars(range(min = 0, max = 1))]
-    opacity: Option<f64>,
-    emissive: Option<[f64; 3]>,
-    #[schemars(range(min = 0))]
-    emissive_intensity: Option<f64>,
-    #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
-    map: Option<String>,
-    #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
-    normal_map: Option<String>,
-    #[schemars(range(min = 0))]
-    normal_scale: Option<f64>,
-    #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
-    roughness_map: Option<String>,
-    #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
-    emissive_map: Option<String>,
-    #[schemars(length(min = 1), extend("x-og-input" = "bytes"))]
-    ao_map: Option<String>,
-    #[schemars(range(min = 0, max = 1))]
-    ao_map_intensity: Option<f64>,
-    #[schemars(range(min = 0, max = 1))]
-    clearcoat: Option<f64>,
-    #[schemars(range(min = 0, max = 1))]
-    clearcoat_roughness: Option<f64>,
-    sheen: Option<[f64; 3]>,
-    #[schemars(range(min = 0, max = 1))]
-    sheen_roughness: Option<f64>,
-    #[schemars(range(min = 0, max = 1))]
-    transmission: Option<f64>,
-    #[schemars(range(min = 0, max = 1))]
-    iridescence: Option<f64>,
-    #[schemars(range(min = 0, max = 1))]
-    alpha_test: Option<f64>,
-    transparent: Option<bool>,
-    double_sided: Option<bool>,
 });
 
 impl ModelInput {

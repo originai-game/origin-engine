@@ -30,15 +30,13 @@
 //! all.
 
 use image::RgbaImage;
-use og_shape::mesh::Solid;
-use og_shape_tools::{ColorSpace, Material, Part, Scene};
 use serde_json::{Value, json};
 use std::path::Path;
 
 use super::args::{Args, IMPORT_OPTIONS};
 use super::preview::with_scene;
-use super::source::{Local, Source, load_uvs};
-use super::views::{self, Look, View};
+use super::source::{Local, Mesh, load_mesh};
+use super::views::View;
 use super::{Failure, failed};
 use crate::commands::compare::{aligned, delta_e00, lab, silhouette};
 
@@ -47,13 +45,13 @@ pub fn run(a: &Args) -> Result<String, Failure> {
     a.only(&[
         "--image",
         "--view",
-        "--uvs",
         IMPORT_OPTIONS[0],
         IMPORT_OPTIONS[1],
         IMPORT_OPTIONS[2],
         IMPORT_OPTIONS[3],
     ])?;
-    let source = load_uvs(&Local, &a.input()?, &a.import()?, a.switch("--uvs"))?;
+    let source = load_mesh(&Local, &a.input()?, &a.import()?)?;
+    let mut studio = super::preview::gpu::Studio::default();
     let images = a.values("--image")?;
     // `--image <view>=<png>`, repeated: every view in one call.
     let pairs: Vec<(View, &str)> = images
@@ -76,7 +74,7 @@ pub fn run(a: &Args) -> Result<String, Failure> {
         }
         let mut views = Vec::new();
         for (view, path) in &pairs {
-            views.push(compare(&source, view, &read(path)?)?);
+            views.push(compare(&mut studio, &source, view, &read(path)?)?);
         }
         return Ok(summary(views).to_string());
     }
@@ -87,7 +85,7 @@ pub fn run(a: &Args) -> Result<String, Failure> {
         ));
     };
     let view = View::parse(a.value(&["--view"])?.unwrap_or("front"))?;
-    Ok(compare(&source, &view, &read(image)?)?.to_string())
+    Ok(compare(&mut studio, &source, &view, &read(image)?)?.to_string())
 }
 
 /// Every view's facts, and the same facts ranked so one pass can fix them
@@ -149,69 +147,25 @@ fn summary(views: Vec<Value>) -> Value {
     })
 }
 
-/// A part's ID as a flat colour, 8 apart per channel so the unlit render
-/// gives it back exactly.
-fn id_colour(k: usize) -> [u8; 3] {
-    let id = k + 1;
-    [
-        (id & 31) as u8 * 8,
-        ((id >> 5) & 31) as u8 * 8,
-        ((id >> 10) & 31) as u8 * 8,
-    ]
-}
-
-fn id_of(p: [u8; 3]) -> Option<usize> {
-    let c = p.map(|v| (usize::from(v) + 4) / 8);
-    (c[0] | c[1] << 5 | c[2] << 10).checked_sub(1)
-}
-
 fn rgba(i: og_shape_tools::Image) -> Result<RgbaImage, Failure> {
     RgbaImage::from_raw(i.width, i.height, i.rgba)
         .ok_or_else(|| Failure::Failed("the view's image has the wrong size".into()))
 }
 
 /// The facts for `source` drawn in `view` against `reference`.
-pub fn compare(source: &Source, view: &View, reference: &RgbaImage) -> Result<Value, Failure> {
+fn compare(
+    studio: &mut super::preview::gpu::Studio,
+    source: &Mesh,
+    view: &View,
+    reference: &RgbaImage,
+) -> Result<Value, Failure> {
     let (w, h) = reference.dimensions();
     if w == 0 || h == 0 {
         return Err(Failure::Failed("the image is empty".into()));
     }
-    let flat = Look {
-        unlit: true,
-        edges: false,
-    };
     with_scene(source, None, &[], |scene| {
-        let (drawn, _) = views::render(scene, view, (w, h), flat)?;
+        let (drawn, _, ids) = studio.named(scene, view, (w,h), true)?;
         let drawn = rgba(drawn)?;
-        // The same view with each part one flat ID colour.
-        let bare: Vec<Solid> = scene
-            .parts
-            .iter()
-            .map(|p| Solid {
-                colors: None,
-                ..p.solid.clone()
-            })
-            .collect();
-        let ids = Scene {
-            name: scene.name.clone(),
-            parts: scene
-                .parts
-                .iter()
-                .zip(&bare)
-                .enumerate()
-                .map(|(k, (p, s))| Part {
-                    solid: s,
-                    material: Material {
-                        color: Some(id_colour(k).map(|c| f64::from(c) / 255.0)),
-                        color_space: ColorSpace::Srgb,
-                        ..Default::default()
-                    },
-                    ..p.clone()
-                })
-                .collect(),
-        };
-        let (id_image, _) = views::render(&ids, view, (w, h), flat)?;
-        let id_image = rgba(id_image)?;
         let (ref_mask, _) = silhouette(reference, 8.0);
         let model_mask: Vec<bool> = drawn.pixels().map(|p| p[3] >= 128).collect();
         let to_model = aligned(&ref_mask, w, &model_mask, w).ok_or_else(|| {
@@ -241,8 +195,7 @@ pub fn compare(source: &Source, view: &View, reference: &RgbaImage) -> Result<Va
                 let Some((mx, my)) = m else {
                     continue;
                 };
-                let p = id_image.get_pixel(mx, my);
-                let Some(k) = id_of([p[0], p[1], p[2]]).filter(|&k| k < n) else {
+                let Some(k) = (ids[(my*w+mx) as usize] as usize).checked_sub(1).filter(|&k| k<n) else {
                     continue;
                 };
                 labels[(y * w + x) as usize] = Some(k);

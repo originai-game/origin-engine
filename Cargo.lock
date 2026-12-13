@@ -3956,16 +3956,10 @@ name = "og-shape"
 version = "0.1.1"
 dependencies = [
  "glam 0.34.1",
- "gltf",
  "i_overlay",
  "og-core",
- "og-interop",
- "og-shape-tools",
  "robust",
- "serde_json",
- "sha2",
  "spade",
- "ttf-parser",
 ]
 
 [[package]]
@@ -5960,17 +5954,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sha2"
-version = "0.11.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19"
-dependencies = [
- "cfg-if",
- "cpufeatures",
- "digest",
-]
-
-[[package]]
 name = "sharded-slab"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6715,12 +6698,6 @@ dependencies = [
  "tracing-core",
  "tracing-log",
 ]
-
-[[package]]
-name = "ttf-parser"
-version = "0.25.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
 name = "tungstenite"

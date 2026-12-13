@@ -355,10 +355,6 @@ static PROCESS_PLACE_ACTION: TypedAction<model::actions::ProcessPlaceAction> =
     TypedAction::new(model::actions::ProcessPlaceAction);
 static PROCESS_COLLIDE_ACTION: TypedAction<model::actions::ProcessCollideAction> =
     TypedAction::new(model::actions::ProcessCollideAction);
-static PROCESS_RIG_ACTION: TypedAction<model::actions::ProcessRigAction> =
-    TypedAction::new(model::actions::ProcessRigAction);
-static PROCESS_PROGRAM_ACTION: TypedAction<model::actions::ProcessProgramAction> =
-    TypedAction::new(model::actions::ProcessProgramAction);
 static BAKE_MATERIALS_ACTION: TypedAction<materials::BakeMaterialsAction> =
     TypedAction::new(materials::BakeMaterialsAction);
 static BAKE_TEXTURES_ACTION: TypedAction<model::actions::BakeTexturesAction> =
@@ -458,8 +454,6 @@ pub fn all_actions() -> Vec<&'static dyn ErasedAction> {
         &PROCESS_UNWRAP_ACTION,
         &PROCESS_PLACE_ACTION,
         &PROCESS_COLLIDE_ACTION,
-        &PROCESS_RIG_ACTION,
-        &PROCESS_PROGRAM_ACTION,
         &BAKE_MATERIALS_ACTION,
         &BAKE_TEXTURES_ACTION,
         &BAKE_LIGHTMAPS_ACTION,

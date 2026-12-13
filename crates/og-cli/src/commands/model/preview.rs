@@ -1,16 +1,11 @@
-//! `shape preview <program.json | mesh> -o <out.png>`: a turntable of the
-//! posed model (or of a mesh file's parts, placed) from the CPU
-//! rasterizer, its views side by side in one PNG; with `--each`, one PNG
-//! a view with its camera; with `--uv`, the UV layout of each material
-//! instead. A mesh file's parts are welded by exact position first, so
-//! the seams a file splits its vertices at are not drawn as edges, and
-//! each keeps its base-colour map.
+//! Inspect imported models with the engine renderer or lay out their UVs.
 //!
 //! The report (stdout, JSON) lists every PNG written with what it shows:
 //! the cameras (`og_shape_tools::ViewCamera`, in the scene's frame and in
 //! the GLB's), or a UV view's mapping from pixels to UVs; and the maps
 //! not drawn, with why.
 
+pub(super) mod gpu;
 use std::path::{Path, PathBuf};
 
 use og_shape_tools::{Part, Preview, Scene, UvView, ViewCamera, uv_view};
@@ -18,7 +13,7 @@ use og_shape_tools::{Part, Preview, Scene, UvView, ViewCamera, uv_view};
 use super::args::{Args, IMPORT_OPTIONS};
 use super::export::written;
 use super::report::{array, object, string};
-use super::source::{Local, Source, load_uvs};
+use super::source::{Local, Mesh, load_mesh};
 use super::{Failure, Files, failed, views};
 
 /// The views and how to lay them out. The zero value is the kernel's
@@ -49,7 +44,7 @@ pub struct PreviewDesc {
     pub frames: u32,
     /// A picture of what is all round the scene, to light it by in
     /// place of the plain sky over the ground ([`environment`]).
-    pub environment: Option<og_shape_tools::Environment>,
+    pub environment: Option<og_render::EnvironmentMapData>,
     /// The engine's axes drawn over each view at the model's origin,
     /// labelled (`--axes`, [`super::axes`]): which way it faces.
     pub axes: bool,
@@ -58,15 +53,13 @@ pub struct PreviewDesc {
 /// The picture at `path` as the light all round a scene: an
 /// equirectangular Radiance `.hdr`, or a PNG, JPEG, WebP or KTX2 image
 /// taken as sRGB.
-pub fn environment(files: &dyn Files, path: &Path) -> Result<og_shape_tools::Environment, Failure> {
+pub fn environment(
+    files: &dyn Files,
+    path: &Path,
+) -> Result<og_render::EnvironmentMapData, Failure> {
     let bytes = files.read(path)?;
     let why = |e: String| Failure::Usage(format!("{}: {e}", path.display()));
-    if bytes.starts_with(b"#?") {
-        return og_shape_tools::Environment::from_hdr(&bytes).map_err(why);
-    }
-    let image = og_interop::texture::decode(&bytes).map_err(|e| why(e.to_string()))?;
-    og_shape_tools::Environment::from_image(&image)
-        .ok_or_else(|| why("a picture with no light in it".into()))
+    gpu::environment(bytes).map_err(why)
 }
 
 /// The most frames of one clip drawn at once.
@@ -115,143 +108,116 @@ pub fn camera(c: &ViewCamera) -> String {
     ])
 }
 
-/// What the source shows: a program's built scene, or a mesh's parts
-/// placed, welded and each with its map.
+/// Place and pose each imported part before inspection.
 pub fn with_scene<T>(
-    source: &Source,
+    mesh: &Mesh,
     pose: Option<(&str, f64)>,
     morph: &[(String, f64)],
     run: impl FnOnce(&Scene) -> Result<T, Failure>,
 ) -> Result<T, Failure> {
-    match source {
-        Source::Program(m) => {
-            if pose.is_some() {
-                return Err(Failure::Usage(
-                    "--clip, --time and --frames pose a skinned mesh file; a program is posed \
-                     by its own pose and clip ops"
-                        .into(),
-                ));
-            }
-            let built = m.build().map_err(failed)?;
-            let mut scene = built.scene();
-            // Procedural surfaces drawn as the cook paints them.
-            let painted = og_shape_tools::paint_scene(
-                &scene,
-                &og_shape_tools::Paint::default(),
-                &og_interop::texture::decode::CODEC,
-            )
-            .map_err(|e| Failure::Failed(e.to_string()))?;
-            if let Some(p) = &painted {
-                p.apply(&mut scene);
-            }
-            run(&scene)
-        }
-        Source::Mesh(mesh) => {
-            // A file splits vertices at UV seams and hard normals; welded
-            // by exact position, a seam is no open edge (drawn as a line)
-            // and no crease (shaded flat).
-            let mut placed = mesh.placed()?;
-            // Each target named must be one of some part's.
-            for (name, _) in morph {
-                let known = |s: &og_shape::mesh::Solid| {
-                    s.morphs
-                        .as_ref()
-                        .is_some_and(|m| m.targets.iter().any(|t| t.name == *name))
-                };
-                if !placed.iter().any(|(_, s)| known(s)) {
-                    let names: Vec<&str> = placed
-                        .iter()
-                        .flat_map(|(_, s)| s.morphs.iter().flat_map(|m| &m.targets))
-                        .map(|t| t.name.as_str())
-                        .collect();
-                    return Err(Failure::Failed(format!(
-                        "no morph target {name:?}; the file's targets: {names:?}"
-                    )));
-                }
-            }
-            // A part's weights: its rest ones, a clip's over them, the
-            // ones asked for over both.
-            let weights_of = |s: &og_shape::mesh::Solid, from_clip: Option<Vec<f64>>| -> Vec<f64> {
-                let Some(m) = &s.morphs else {
-                    return Vec::new();
-                };
-                let mut w = from_clip.unwrap_or_else(|| m.weights());
-                w.resize(m.targets.len(), 0.0);
-                for (name, x) in morph {
-                    if let Some(k) = m.targets.iter().position(|t| t.name == *name) {
-                        w[k] = *x;
-                    }
-                }
-                w
-            };
-            if pose.is_none() {
-                for (_, s) in &mut placed {
-                    *s = s.morphed(&weights_of(s, None));
-                    // A file saved posed: its bones rest away from where
-                    // they were bound, and the file's own look is the
-                    // mesh at that rest.
-                    let posed = s.skin.as_ref().is_some_and(|k| {
-                        k.bones.iter().any(|b| {
-                            let m = og_shape::mesh::skin::mat_mul(
-                                &og_shape::mesh::skin::frame_matrix(&b.rest),
-                                &b.inverse_bind,
-                            );
-                            (0..16).any(|i| {
-                                let id = if i % 5 == 0 { 1.0 } else { 0.0 };
-                                (m[i] - id).abs() > 1e-6 * if i >= 12 { 1000.0 } else { 1.0 }
-                            })
-                        })
-                    });
-                    if posed {
-                        *s = og_shape::skin::pose(s, &Default::default()).map_err(failed)?;
-                    }
-                }
-            }
-            if let Some((clip, time)) = pose {
-                // Each skinned part by the clip of that name among its own.
-                let mut any = false;
-                for ((_, s), p) in placed.iter_mut().zip(&mesh.imported.parts) {
-                    let found = match clip {
-                        "" => p.clips.first(),
-                        name => p.clips.iter().find(|c| c.name == name),
-                    };
-                    let Some(c) = found else {
-                        *s = s.morphed(&weights_of(s, None));
-                        continue;
-                    };
-                    // The clip's morph weights first, then its bones.
-                    let driven = c.weights_at(time).filter(|_| s.morphs.is_some());
-                    any |= driven.is_some();
-                    *s = s.morphed(&weights_of(s, driven));
-                    if let Some(m) = c.at(time).filter(|_| s.skin.is_some()) {
-                        *s = og_shape::skin::pose_by(s, &m).map_err(failed)?;
-                        any = true;
-                    }
-                }
-                if !any {
-                    return Err(Failure::Failed(format!(
-                        "no clip {clip:?}; the file's clips: {:?}",
-                        clip_names(mesh)
-                    )));
-                }
-            }
-            for (_, s) in &mut placed {
-                s.canonicalize().map_err(failed)?;
-            }
-            let scene = Scene {
-                name: mesh.name.clone(),
-                parts: placed
-                    .iter()
-                    .zip(&mesh.imported.parts)
-                    .map(|((n, s), p)| Part {
-                        material: p.material.clone(),
-                        ..Part::new(n, s)
-                    })
-                    .collect(),
-            };
-            run(&scene)
+    // A file splits vertices at UV seams and hard normals; welded
+    // by exact position, a seam is no open edge (drawn as a line)
+    // and no crease (shaded flat).
+    let mut placed = mesh.placed()?;
+    // Each target named must be one of some part's.
+    for (name, _) in morph {
+        let known = |s: &og_shape::mesh::Solid| {
+            s.morphs
+                .as_ref()
+                .is_some_and(|m| m.targets.iter().any(|t| t.name == *name))
+        };
+        if !placed.iter().any(|(_, s)| known(s)) {
+            let names: Vec<&str> = placed
+                .iter()
+                .flat_map(|(_, s)| s.morphs.iter().flat_map(|m| &m.targets))
+                .map(|t| t.name.as_str())
+                .collect();
+            return Err(Failure::Failed(format!(
+                "no morph target {name:?}; the file's targets: {names:?}"
+            )));
         }
     }
+    // A part's weights: its rest ones, a clip's over them, the
+    // ones asked for over both.
+    let weights_of = |s: &og_shape::mesh::Solid, from_clip: Option<Vec<f64>>| -> Vec<f64> {
+        let Some(m) = &s.morphs else {
+            return Vec::new();
+        };
+        let mut w = from_clip.unwrap_or_else(|| m.weights());
+        w.resize(m.targets.len(), 0.0);
+        for (name, x) in morph {
+            if let Some(k) = m.targets.iter().position(|t| t.name == *name) {
+                w[k] = *x;
+            }
+        }
+        w
+    };
+    if pose.is_none() {
+        for (_, s) in &mut placed {
+            *s = s.morphed(&weights_of(s, None));
+            // A file saved posed: its bones rest away from where
+            // they were bound, and the file's own look is the
+            // mesh at that rest.
+            let posed = s.skin.as_ref().is_some_and(|k| {
+                k.bones.iter().any(|b| {
+                    let m = og_shape::mesh::skin::mat_mul(
+                        &og_shape::mesh::skin::frame_matrix(&b.rest),
+                        &b.inverse_bind,
+                    );
+                    (0..16).any(|i| {
+                        let id = if i % 5 == 0 { 1.0 } else { 0.0 };
+                        (m[i] - id).abs() > 1e-6 * if i >= 12 { 1000.0 } else { 1.0 }
+                    })
+                })
+            });
+            if posed {
+                *s = og_shape::skin::pose(s, &Default::default()).map_err(failed)?;
+            }
+        }
+    }
+    if let Some((clip, time)) = pose {
+        // Each skinned part by the clip of that name among its own.
+        let mut any = false;
+        for ((_, s), p) in placed.iter_mut().zip(&mesh.imported.parts) {
+            let found = match clip {
+                "" => p.clips.first(),
+                name => p.clips.iter().find(|c| c.name == name),
+            };
+            let Some(c) = found else {
+                *s = s.morphed(&weights_of(s, None));
+                continue;
+            };
+            // The clip's morph weights first, then its bones.
+            let driven = c.weights_at(time).filter(|_| s.morphs.is_some());
+            any |= driven.is_some();
+            *s = s.morphed(&weights_of(s, driven));
+            if let Some(m) = c.at(time).filter(|_| s.skin.is_some()) {
+                *s = og_shape::skin::pose_by(s, &m).map_err(failed)?;
+                any = true;
+            }
+        }
+        if !any {
+            return Err(Failure::Failed(format!(
+                "no clip {clip:?}; the file's clips: {:?}",
+                clip_names(mesh)
+            )));
+        }
+    }
+    for (_, s) in &mut placed {
+        s.canonicalize().map_err(failed)?;
+    }
+    let scene = Scene {
+        name: mesh.name.clone(),
+        parts: placed
+            .iter()
+            .zip(&mesh.imported.parts)
+            .map(|((n, s), p)| Part {
+                material: p.material.clone(),
+                ..Part::new(n, s)
+            })
+            .collect(),
+    };
+    run(&scene)
 }
 
 /// `--views` by name: `<dir>/<stem>.png` a view, transparent off the
@@ -259,7 +225,7 @@ pub fn with_scene<T>(
 /// and no edges, as `og inspect model --compare` draws it; the report lists each
 /// view, its file and its camera ([`views::camera_json`]).
 fn named(
-    source: &Source,
+    source: &Mesh,
     list: &[views::View],
     size: u32,
     dir: &Path,
@@ -267,17 +233,10 @@ fn named(
 ) -> Result<String, Failure> {
     std::fs::create_dir_all(dir).map_err(|e| Failure::Failed(format!("{}: {e}", dir.display())))?;
     let mut out = Vec::new();
+    let mut studio = gpu::Studio::default();
     for (v, stem) in list.iter().zip(views::stems(list)) {
-        let (image, cam) = with_scene(source, None, &[], |scene| {
-            views::render(
-                scene,
-                v,
-                (size, size),
-                views::Look {
-                    unlit,
-                    edges: !unlit,
-                },
-            )
+        let (image, cam, _) = with_scene(source, None, &[], |scene| {
+            studio.named(scene, v, (size, size), unlit)
         })?;
         let path = dir.join(format!("{stem}.png"));
         std::fs::write(&path, og_interop::texture::encode_png(&image))
@@ -320,9 +279,15 @@ fn clip_names(mesh: &super::source::Mesh) -> Vec<String> {
 
 /// The turntable, its views, or the UV layouts, as PNG bytes; with
 /// `frames`, a clip's frames, each as [`render`] draws one pose.
-pub fn render(source: &Source, d: &PreviewDesc) -> Result<Rendered, Failure> {
+pub fn render(source: &Mesh, d: &PreviewDesc) -> Result<Rendered, Failure> {
+    let mut studio = gpu::Studio::default();
     if d.frames == 0 {
-        return render_pose(source, d, d.clip.as_deref().map(|c| (c, d.time)));
+        return render_pose(
+            &mut studio,
+            source,
+            d,
+            d.clip.as_deref().map(|c| (c, d.time)),
+        );
     }
     if d.frames > MAX_FRAMES {
         return Err(Failure::Usage(format!(
@@ -330,11 +295,7 @@ pub fn render(source: &Source, d: &PreviewDesc) -> Result<Rendered, Failure> {
             d.frames
         )));
     }
-    let Source::Mesh(mesh) = source else {
-        return Err(Failure::Usage(
-            "--frames draws a skinned mesh file's clip".into(),
-        ));
-    };
+    let mesh = source;
     let name = d.clip.as_deref().unwrap_or("");
     let clip = mesh
         .imported
@@ -374,7 +335,7 @@ pub fn render(source: &Source, d: &PreviewDesc) -> Result<Rendered, Failure> {
     one.each = false;
     let mut out = Rendered::default();
     for (k, &t) in times.iter().enumerate() {
-        let r = render_pose(source, &one, Some((&name, t)))?;
+        let r = render_pose(&mut studio, source, &one, Some((&name, t)))?;
         for (png, about) in r.images {
             let about = object(&[
                 ("clip", string(&name)),
@@ -391,7 +352,8 @@ pub fn render(source: &Source, d: &PreviewDesc) -> Result<Rendered, Failure> {
 
 /// [`render`] of one pose: the bind pose, or a clip at a time.
 fn render_pose(
-    source: &Source,
+    studio: &mut gpu::Studio,
+    source: &Mesh,
     d: &PreviewDesc,
     pose: Option<(&str, f64)>,
 ) -> Result<Rendered, Failure> {
@@ -400,9 +362,7 @@ fn render_pose(
             let layouts = uv_view(scene, uv, &og_interop::texture::CODEC).map_err(failed)?;
             if layouts.is_empty() {
                 return Err(Failure::Failed(
-                    "no part has UVs: nothing to lay out (a program's parts get them with \
-                     `uvs`, a mesh with `unwrap`)"
-                        .into(),
+                    "no part has UVs: unwrap the mesh first".into(),
                 ));
             }
             let mut undrawn = Vec::new();
@@ -431,21 +391,14 @@ fn render_pose(
                 undrawn: array(&undrawn),
             });
         }
-        let v = og_shape_tools::views_in(
-            scene,
-            &d.preview,
-            d.environment.as_ref(),
-            &og_interop::texture::CODEC,
-        )
-        .map_err(failed)?;
+        let mut v = studio.draw(scene, &d.preview, d.environment.as_ref())?;
+        let cameras: Vec<String> = v.cameras.iter().map(camera).collect();
         let undrawn = array(
             &v.undrawn
                 .iter()
-                .map(|(p, why)| object(&[("part", string(p)), ("why", string(why))]))
+                .map(|(part, why)| object(&[("part", string(part)), ("why", string(why))]))
                 .collect::<Vec<_>>(),
         );
-        let cameras: Vec<String> = v.cameras.iter().map(camera).collect();
-        let mut v = v;
         if d.axes {
             for (im, c) in v.images.iter_mut().zip(&v.cameras) {
                 super::axes::draw(im, c);
@@ -547,7 +500,6 @@ pub fn run(a: &Args) -> Result<String, Failure> {
         "--each",
         "--uv",
         "--uv-size",
-        "--uvs",
         "--clip",
         "--morph",
         "--time",
@@ -570,13 +522,12 @@ pub fn run(a: &Args) -> Result<String, Failure> {
             "--views",
             "--width",
             "--unlit",
-            "--uvs",
             IMPORT_OPTIONS[0],
             IMPORT_OPTIONS[1],
             IMPORT_OPTIONS[2],
             IMPORT_OPTIONS[3],
         ])?;
-        let source = load_uvs(&Local, &a.input()?, &a.import()?, a.switch("--uvs"))?;
+        let source = load_mesh(&Local, &a.input()?, &a.import()?)?;
         let size = a.number("--width")?.unwrap_or(1024);
         return named(
             &source,
@@ -595,11 +546,11 @@ pub fn run(a: &Args) -> Result<String, Failure> {
             width: a.number("--width")?.unwrap_or(0),
             height: a.number("--height")?.unwrap_or(0),
             views: a.number("--views")?.unwrap_or(0),
-            elevation: a.number("--elevation")?,
-            azimuth: a.number("--azimuth")?.unwrap_or(0.0),
+            elevation: a.number::<f64>("--elevation")?.map(f64::to_radians),
+            azimuth: a.number::<f64>("--azimuth")?.unwrap_or(0.0).to_radians(),
             no_edges: a.switch("--no-edges"),
             no_ground: a.switch("--no-ground"),
-            fov: a.number("--fov")?,
+            fov: a.number::<f64>("--fov")?.map(f64::to_radians),
             unlit: a.switch("--unlit"),
             frame: None,
             transparent: false,
@@ -636,6 +587,6 @@ pub fn run(a: &Args) -> Result<String, Failure> {
             "--axes draws over views, not --uv layouts".into(),
         ));
     }
-    let source = load_uvs(&Local, &a.input()?, &a.import()?, a.switch("--uvs"))?;
+    let source = load_mesh(&Local, &a.input()?, &a.import()?)?;
     write(&Local, &out, &render(&source, &d)?)
 }

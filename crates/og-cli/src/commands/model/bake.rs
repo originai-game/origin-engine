@@ -15,16 +15,9 @@
 //! colour of the painted texel nearest it on the model; `padded` grows
 //! each chart's gutter. [`write`] puts the textures beside the model.
 //!
-//! A program is baked on its parts' own UVs. A new checked `<name>.baked.ts`
-//! declaration retains its parameters and overrides, with captured maps under
-//! the owning module's sources/. The original declaration is never rewritten.
 //! A material no view saw keeps its colour. A mesh file keeps its UVs (one without is
 //! refused: `og process mesh` or `og process unwrap` gives it some), and
 //! is rewritten with the textures as its materials' base-colour maps.
-//!
-//! A variant of a baked program (`og bake textures content/tall.ts --from
-//! content/chair.baked.ts`) is not painted from images: [`super::transfer`] carries the
-//! base's maps onto it part by part.
 //!
 //! The report: `views` (each view's image, its fitted scale, and
 //! `written`), `coverage` per material (`texels` in its charts, `covered`
@@ -42,17 +35,15 @@ use og_shape_tools::{Import, Material, Part, Scene, Texture, ViewCamera};
 use serde_json::{Value, json};
 
 use super::args::Args;
-use og_cook::cook::model_program::Program;
-
-use super::source::{Input, Local, Source};
-use super::views::{self, Look, View};
+use super::source::{Local, load_mesh};
+use super::views::View;
 use super::{Failure, Files, failed};
 
 /// What to bake. The zero value has no input and no views.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BakeDesc {
-    /// A program or a mesh file with UVs.
-    pub input: Input,
+    /// A mesh file with UVs.
+    pub input: PathBuf,
     /// Each view and the image drawn in it.
     pub project: Vec<(View, PathBuf)>,
     /// Texels across each texture; 0 is 1024.
@@ -66,17 +57,15 @@ pub struct BakeDesc {
 /// The model's triangles as og-bake's level, every corner its own vertex
 /// (so each material's texture sees its triangles alone), with each
 /// triangle's material: the level, and the materials in label order.
-pub(super) struct Surface {
-    pub(super) positions: Vec<Vec3>,
-    pub(super) uvs: Vec<Vec2>,
-    pub(super) labels: Vec<u16>,
-    pub(super) materials: Vec<(String, Material)>,
-    /// Per triangle, its part's index in the scene.
-    pub(super) parts: Vec<u32>,
+struct Surface {
+    positions: Vec<Vec3>,
+    uvs: Vec<Vec2>,
+    labels: Vec<u16>,
+    materials: Vec<(String, Material)>,
 }
 
 /// A part's material key: its material's name, else the part's.
-pub(super) fn key(p: &Part) -> String {
+fn key(p: &Part) -> String {
     if p.material.name.is_empty() {
         p.name.clone()
     } else {
@@ -85,15 +74,14 @@ pub(super) fn key(p: &Part) -> String {
 }
 
 /// The scene as a [`Surface`]; a part without UVs fails.
-pub(super) fn surface(scene: &Scene) -> Result<Surface, Failure> {
+fn surface(scene: &Scene) -> Result<Surface, Failure> {
     let mut s = Surface {
         positions: Vec::new(),
         uvs: Vec::new(),
         labels: Vec::new(),
         materials: Vec::new(),
-        parts: Vec::new(),
     };
-    for (part, p) in scene.parts.iter().enumerate() {
+    for p in &scene.parts {
         if p.solid.triangles.is_empty() {
             continue;
         }
@@ -124,7 +112,6 @@ pub(super) fn surface(scene: &Scene) -> Result<Surface, Failure> {
                 s.uvs.push(Vec2::new(uv.x as f32, (1.0 - uv.y) as f32));
             }
             s.labels.push(label as u16);
-            s.parts.push(part as u32);
         }
     }
     if s.labels.is_empty() {
@@ -136,7 +123,7 @@ pub(super) fn surface(scene: &Scene) -> Result<Surface, Failure> {
 impl Surface {
     /// The level, with the UVs of material `only`'s triangles (the others'
     /// collapsed to a point, which the rasteriser skips), or of all.
-    pub(super) fn level(&self, only: Option<u16>) -> Level {
+    fn level(&self, only: Option<u16>) -> Level {
         let uvs = match only {
             None => self.uvs.clone(),
             Some(m) => self
@@ -236,11 +223,13 @@ pub fn bake(files: &dyn Files, d: &BakeDesc) -> Result<String, Failure> {
             "give at least one --project <view>=<image.png>".into(),
         ));
     }
-    let Input::Path(input) = &d.input else {
+    let input = &d.input;
+    let mesh = load_mesh(files, &d.input, &Import::default())?;
+    if mesh.skinned() {
         return Err(Failure::Usage(
-            "no input: give a program or a mesh file".into(),
+            "bake --project paints a model at rest; this file is skinned".into(),
         ));
-    };
+    }
     let size = if d.size == 0 { 1024 } else { d.size };
     let images: Vec<RgbaImage> = d
         .project
@@ -251,69 +240,28 @@ pub fn bake(files: &dyn Files, d: &BakeDesc) -> Result<String, Failure> {
                 .map_err(|e| Failure::Failed(format!("{}: {e}", p.display())))
         })
         .collect::<Result<_, _>>()?;
-    let paint = |scene: &Scene| paint(scene, d, &images, size);
-    let (report, program) = match super::source::program_of(files, input)? {
-        // Paint the same packed atlas the checked model declaration cooks.
-        Some((p, read)) => {
-            let (r, _) = p
-                .scene(size, &read, |scene, _| {
-                    paint(scene)
-                        .map(|r| (r, scene_parts(scene)))
-                        .map_err(|e| e.to_string())
-                })
-                .map_err(Failure::Failed)?;
-            (r, Some(p))
+    super::preview::with_scene(&mesh, None, &[], |scene| {
+        let (views_report, coverage, maps) = paint(scene, d, &images, size)?;
+        if maps.is_empty() {
+            return Err(Failure::Failed(format!(
+                "no view painted a texel: the images do not fall on the model's UVs (coverage {})",
+                Value::Array(coverage)
+            )));
         }
-        None => {
-            let source = super::source::load(files, &d.input, &Import::default())?;
-            if let Source::Mesh(m) = &source
-                && m.skinned()
-            {
-                return Err(Failure::Usage(
-                    "bake --project paints a model at rest; this file is skinned".into(),
-                ));
-            }
-            let r = super::preview::with_scene(&source, None, &[], |scene| {
-                Ok((paint(scene)?, scene_parts(scene)))
-            })?;
-            (r, None)
-        }
-    };
-    let ((views_report, coverage, maps), parts) = report;
-    if maps.is_empty() {
-        return Err(Failure::Failed(format!(
-            "no view painted a texel: the images do not fall on the model's UVs (coverage {})",
-            Value::Array(coverage)
-        )));
-    }
-    let output = write(
-        files,
-        input,
-        program.as_ref(),
-        size,
-        &parts,
-        &maps,
-        d.out.as_deref(),
-    )?;
-    Ok(json!({
-        "size": size,
-        "views": views_report,
-        "coverage": coverage,
-        "output": output,
+        let dir = d
+            .out
+            .as_deref()
+            .or_else(|| input.parent())
+            .unwrap_or(Path::new(""));
+        let output = write(files, dir, scene, &maps)?;
+        Ok(json!({
+            "size": size,
+            "views": views_report,
+            "coverage": coverage,
+            "output": output,
+        })
+        .to_string())
     })
-    .to_string())
-}
-
-/// What a mesh's rewrite needs of the scene: each part's name, solid and
-/// material.
-pub(super) type Parts = Vec<(String, og_shape::mesh::Solid, Material)>;
-
-fn scene_parts(scene: &Scene) -> Parts {
-    scene
-        .parts
-        .iter()
-        .map(|p| (p.name.clone(), p.solid.clone(), p.material.clone()))
-        .collect()
 }
 
 /// The views' reports, the coverage per material, and each painted
@@ -333,12 +281,9 @@ fn paint(scene: &Scene, d: &BakeDesc, images: &[RgbaImage], size: u32) -> Result
         })
         .collect();
     let mut views_report = Vec::new();
-    let flat = Look {
-        unlit: true,
-        edges: false,
-    };
     for ((view, path), img) in d.project.iter().zip(images) {
-        let (_, camera) = views::render(scene, view, (vs, vs), flat)?;
+        let camera = og_shape_tools::preview::cameras(scene, &view.preview((vs, vs)))
+            .map_err(super::failed)?[0];
         let g = GBuffer::cast(&whole, spec(&camera), vs, 0);
         let (painting, scale) = view_image(&g, img)?;
         let edge = silhouette(&g);
@@ -377,7 +322,7 @@ fn paint(scene: &Scene, d: &BakeDesc, images: &[RgbaImage], size: u32) -> Result
 }
 
 /// An RGB texture as PNG.
-pub(super) fn encode(rgb: &[[u8; 3]], size: u32) -> Result<Vec<u8>, Failure> {
+fn encode(rgb: &[[u8; 3]], size: u32) -> Result<Vec<u8>, Failure> {
     let img = image::RgbImage::from_raw(size, size, rgb.concat())
         .ok_or_else(|| Failure::Failed("the texture has the wrong size".into()))?;
     let mut out = std::io::Cursor::new(Vec::new());
@@ -386,202 +331,38 @@ pub(super) fn encode(rgb: &[[u8; 3]], size: u32) -> Result<Vec<u8>, Failure> {
     Ok(out.into_inner())
 }
 
-/// The model's name: a program file's stem without `.shape`, or a mesh
-/// file's stem.
-fn name_of(input: &Path) -> String {
-    let stem = input
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("model");
-    stem.strip_suffix(".shape").unwrap_or(stem).to_string()
-}
-
 /// Writes each material's texture as `<name>.<material>.basecolor.png`,
-/// then a checked program variant or the mesh file with the maps.
-pub(super) fn write(
+/// then the mesh file with the maps.
+fn write(
     files: &dyn Files,
-    input: &Path,
-    program: Option<&Program>,
-    atlas: u32,
-    parts: &Parts,
+    dir: &Path,
+    scene: &Scene,
     maps: &[(String, Vec<u8>)],
-    out: Option<&Path>,
 ) -> Result<Value, Failure> {
-    let dir = out
-        .map(Path::to_path_buf)
-        .or_else(|| input.parent().map(Path::to_path_buf))
-        .unwrap_or_default();
-    let name = name_of(input);
-    let module = if program.is_some() {
-        let absolute = std::path::absolute(&dir).map_err(failed)?;
-        let root = absolute.ancestors().find(|p| p.join("og-project.json").is_file())
-            .ok_or_else(|| Failure::Usage("baked program declarations must be written inside a project's content/ directory".into()))?;
-        let project = og_cook::cook::source_project::Project::open(root).map_err(failed)?;
-        let owner = project
-            .modules
-            .values()
-            .filter_map(|m| {
-                let module = root.join(&m.root);
-                absolute
-                    .strip_prefix(module.join("content"))
-                    .ok()
-                    .map(|rel| (module, m.id.clone(), rel.to_path_buf()))
-            })
-            .max_by_key(|(root, _, _)| root.components().count())
-            .ok_or_else(|| {
-                Failure::Usage(
-                    "write a baked program declaration inside its owning module's content/".into(),
-                )
-            })?;
-        if super::source::extension(input) == "ts" {
-            let input = std::path::absolute(input).map_err(failed)?;
-            let index = og_cook::cook::source_index::Index::open(root, &project).map_err(failed)?;
-            if !index
-                .entries
-                .values()
-                .any(|entry| root.join(&entry.file) == input && entry.module == owner.1)
-            {
-                return Err(Failure::Usage(
-                    "write the baked variant in the input declaration's owning module".into(),
-                ));
-            }
-        }
-        Some(owner)
-    } else {
-        None
-    };
+    let mut baked = scene.clone();
+    let name = &baked.name;
     let mut textures = Vec::new();
-    let mut files_of = Vec::new();
     for (material, png) in maps {
         let file = format!(
             "{name}.{}.basecolor.png",
             super::process::file_stem(material)
         );
-        let file = if let Some((_, _, local)) = &module {
-            Path::new("sources/baked")
-                .join(local)
-                .join(&name)
-                .join(file)
-                .to_string_lossy()
-                .replace('\\', "/")
-        } else {
-            file
-        };
-        let path = module
-            .as_ref()
-            .map_or_else(|| dir.join(&file), |(root, _, _)| root.join(&file));
-        if module.is_some() {
-            std::fs::create_dir_all(path.parent().unwrap()).map_err(failed)?;
-        }
+        let path = dir.join(&file);
         files.write(&path, png)?;
         textures.push(
             json!({ "material": material, "path": path.display().to_string(), "bytes": png.len() }),
         );
-        files_of.push((material.clone(), file, png));
+        for part in &mut baked.parts {
+            if key(part) == *material {
+                part.material.map = Some(Texture::from_bytes(&file, png.clone()));
+                part.material.color = None;
+            }
+        }
     }
-    let model = match program {
-        Some(p) => {
-            let path = dir.join(format!("{name}.baked.ts"));
-            let (module_root, module_id, local) = module.as_ref().unwrap();
-            let mut desc = p.authoring.clone().unwrap_or_else(|| {
-                json!({
-                    "program":{"$ogRef":p.file}, "params":p.params, "materials":[]
-                })
-            });
-            if p.file.ends_with(".shape.json") {
-                let program_file = dir.join(format!("{name}.program.ts"));
-                let mut value: Value = serde_json::from_str(&p.text).map_err(failed)?;
-                fn inputs(value: &mut Value, names: &std::collections::BTreeMap<String, String>) {
-                    match value {
-                        Value::Object(o) => {
-                            for (key, v) in o {
-                                if matches!(key.as_str(), "font" | "map") {
-                                    if let Some(path) = v.as_str().and_then(|s| names.get(s)) {
-                                        *v = Value::String(path.clone());
-                                    }
-                                } else {
-                                    inputs(v, names);
-                                }
-                            }
-                        }
-                        Value::Array(a) => {
-                            for v in a {
-                                inputs(v, names);
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                let mut names = std::collections::BTreeMap::new();
-                for (i, (key, (_, bytes))) in p.inputs.iter().enumerate() {
-                    let source = Path::new("sources/baked")
-                        .join(local)
-                        .join(&name)
-                        .join(format!("input-{i}"))
-                        .to_string_lossy()
-                        .replace('\\', "/");
-                    files.write(&module_root.join(&source), bytes)?;
-                    names.insert(key.clone(), source);
-                }
-                inputs(&mut value, &names);
-                let text = format!(
-                    "import {{file}} from '@origingame/engine/author';\nexport default file['model-program']({});\n",
-                    serde_json::to_string_pretty(&value).map_err(failed)?
-                );
-                files.write(&program_file, text.as_bytes())?;
-                let id = local
-                    .join(format!("{name}.program"))
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                desc["program"] = json!({"$ogRef":format!("{module_id}/{id}")});
-            }
-            desc["atlas"] = json!(atlas);
-            let materials = desc
-                .as_object_mut()
-                .unwrap()
-                .entry("materials")
-                .or_insert_with(|| json!([]))
-                .as_array_mut()
-                .unwrap();
-            for (name, file, _) in &files_of {
-                if let Some(old) = materials.iter_mut().find(|m| m["name"] == *name) {
-                    old["color"] = json!([1, 1, 1]);
-                    old["map"] = json!(file);
-                } else {
-                    materials.push(json!({"name":name,"color":[1,1,1],"map":file}));
-                }
-            }
-            let value = json!({"kind":"program","desc":desc});
-            let text = format!(
-                "import {{file}} from '@origingame/engine/author';\nexport default file.model({});\n",
-                serde_json::to_string_pretty(&value).map_err(failed)?
-            );
-            files.write(&path, text.as_bytes())?;
-            json!({ "path": path.display().to_string(), "bytes": text.len() })
-        }
-        None => {
-            let path = dir.join(format!("{name}.glb"));
-            let parts: Vec<Part> = parts
-                .iter()
-                .map(|(n, s, m)| {
-                    let mut p = Part::new(n, s);
-                    p.material = m.clone();
-                    if let Some((_, file, png)) = files_of.iter().find(|(k, ..)| *k == key(&p)) {
-                        p.material.map = Some(Texture::from_bytes(file, png.to_vec()));
-                        p.material.color = None;
-                    }
-                    p
-                })
-                .collect();
-            let bytes = og_interop::gltf::write::glb(&Scene {
-                name: name.clone(),
-                parts,
-            })
-            .map_err(failed)?;
-            files.write(&path, &bytes)?;
-            json!({ "path": path.display().to_string(), "bytes": bytes.len() })
-        }
-    };
+    let path = dir.join(format!("{name}.glb"));
+    let bytes = og_interop::gltf::write::glb(&baked).map_err(failed)?;
+    files.write(&path, &bytes)?;
+    let model = json!({ "path": path.display().to_string(), "bytes": bytes.len() });
     Ok(json!({ "textures": textures, "model": model }))
 }
 
@@ -600,36 +381,13 @@ fn projections(a: &Args) -> Result<Vec<(View, PathBuf)>, Failure> {
 
 /// The command line.
 pub fn run(a: &Args) -> Result<String, Failure> {
-    a.only(&[
-        "--project",
-        "--from",
-        "--size",
-        "--view-size",
-        "-o",
-        "--out",
-    ])?;
+    a.only(&["--project", "--size", "--view-size", "-o", "--out"])?;
     let out = a.out_opt()?;
     if let Some(dir) = &out {
         std::fs::create_dir_all(dir)
             .map_err(|e| Failure::Failed(format!("{}: {e}", dir.display())))?;
     }
     let project = projections(a)?;
-    if let Some(base) = a.value(&["--from"])? {
-        if !project.is_empty() {
-            return Err(Failure::Usage(
-                "give --project images or --from a baked base, not both".into(),
-            ));
-        }
-        return super::transfer::transfer(
-            &Local,
-            &super::transfer::TransferDesc {
-                input: a.input()?,
-                base: PathBuf::from(base),
-                size: a.number("--size")?.unwrap_or(0),
-                out,
-            },
-        );
-    }
     bake(
         &Local,
         &BakeDesc {

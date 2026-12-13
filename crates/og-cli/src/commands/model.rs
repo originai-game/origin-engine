@@ -2,14 +2,12 @@
 //! result is the kernel's; these modules only read inputs, call the
 //! kernel and write its outputs.
 //!
-//! Entry: [`source::load`] reads a [`Source`]: a model program
-//! (`og_shape::model::program`) or a mesh file (glb, gltf, obj, fbx), through
+//! Entry: [`source::load_mesh`] reads a GLB or glTF mesh file through
 //! a [`Files`] that does the I/O (plain files for the command line, a
 //! confined workspace for the server). Each command is one module:
 //!
-//! - [`build`]: the built model's parts and joints.
 //! - [`measure`]: measures as JSON, with no thresholds.
-//! - [`preview`]: the CPU turntable as one PNG.
+//! - [`preview`]: engine-rendered views and UV layouts.
 //! - [`export`]: GLB, OBJ or STL.
 //! - [`repair`], [`decimate`], [`unwrap`]: the mesh tools on a mesh file.
 //! - [`place`]: a mesh file turned, sized and moved to a base pivot.
@@ -24,7 +22,6 @@ pub mod actions;
 pub mod args;
 pub mod axes;
 pub mod bake;
-pub mod build;
 pub mod collide;
 pub mod compare;
 pub mod decimate;
@@ -36,14 +33,12 @@ pub mod preview;
 pub mod process;
 pub mod repair;
 pub mod report;
-pub mod rig;
 pub mod source;
 pub mod thin;
-pub mod transfer;
 pub mod unwrap;
 pub mod views;
 
-pub use source::{Files, Input};
+pub use source::Files;
 
 /// Why a command did not run.
 #[derive(Clone, Debug, PartialEq, Eq)]

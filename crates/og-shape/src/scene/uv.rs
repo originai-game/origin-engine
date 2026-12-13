@@ -1,5 +1,4 @@
-//! Exact 2D UV triangle overlap and coverage measures, shared by
-//! [`crate::model`] and `og-shape-tools::measure`.
+//! Exact 2D UV triangle overlap and coverage measures.
 
 use core::cmp::Ordering;
 

@@ -27,11 +27,8 @@ fn push_opt<T: ToString>(argv: &mut Vec<String>, flag: &str, val: Option<T>) {
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InspectModelReq {
-    /// Model program or mesh file (`.glb`, `.gltf`, `.obj`, `.fbx`).
+    /// Mesh file (`.glb`, `.gltf`).
     pub input: String,
-    /// Measure posed skeleton/morph state.
-    #[serde(default)]
-    pub posed: bool,
     /// Report principal axes.
     #[serde(default)]
     pub axes: bool,
@@ -56,9 +53,6 @@ pub struct InspectModelReq {
     /// Treat input mesh as Z-up.
     #[serde(default)]
     pub z_up: bool,
-    /// Include UV statistics.
-    #[serde(default)]
-    pub uvs: bool,
 }
 
 pub struct InspectModelAction;
@@ -83,7 +77,6 @@ impl Action for InspectModelAction {
         req: InspectModelReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
         let mut argv = vec![resolve_str(ctx, &req.input)];
-        push_flag(&mut argv, "--posed", req.posed);
         push_flag(&mut argv, "--axes", req.axes);
         let has_compare = !req.compare.is_empty();
         for c in &req.compare {
@@ -101,7 +94,6 @@ impl Action for InspectModelAction {
         push_opt(&mut argv, "--up", req.up.as_deref());
         push_opt(&mut argv, "--front", req.front.as_deref());
         push_flag(&mut argv, "--z-up", req.z_up);
-        push_flag(&mut argv, "--uvs", req.uvs);
         super::run_typed(
             ctx,
             &argv,
@@ -118,7 +110,7 @@ impl Action for InspectModelAction {
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PreviewModelReq {
-    /// Model program or mesh file.
+    /// Mesh file (`.glb`, `.gltf`).
     pub input: String,
     /// Output PNG path.
     pub out: String,
@@ -191,9 +183,6 @@ pub struct PreviewModelReq {
     /// Treat input mesh as Z-up.
     #[serde(default)]
     pub z_up: bool,
-    /// Include UV statistics.
-    #[serde(default)]
-    pub uvs: bool,
 }
 
 pub struct PreviewModelAction;
@@ -246,7 +235,6 @@ impl Action for PreviewModelAction {
         push_opt(&mut argv, "--up", req.up.as_deref());
         push_opt(&mut argv, "--front", req.front.as_deref());
         push_flag(&mut argv, "--z-up", req.z_up);
-        push_flag(&mut argv, "--uvs", req.uvs);
         super::run_typed(ctx, &argv, &["/images"], super::preview::run)
     }
 }
@@ -770,105 +758,19 @@ impl Action for ProcessCollideAction {
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ProcessRigReq {
-    pub input: String,
-    #[serde(default)]
-    pub out: Option<String>,
-    #[serde(default)]
-    pub skeleton: Option<String>,
-    #[serde(default)]
-    pub check_clip: bool,
-    #[serde(default)]
-    pub unit_mm: Option<f64>,
-    #[serde(default)]
-    pub up: Option<String>,
-    #[serde(default)]
-    pub front: Option<String>,
-    #[serde(default)]
-    pub z_up: bool,
-}
-
-pub struct ProcessRigAction;
-
-impl Action for ProcessRigAction {
-    type Req = ProcessRigReq;
-    type Resp = Value;
-
-    const NAME: &'static str = "process.rig";
-    const CLI_PATH: &'static str = "process rig";
-    const SUMMARY: &'static str = "Bind or verify a model skeleton rig";
-    const SCOPE: Scope = Scope::Author;
-    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
-        field: "input",
-        required: true,
-        variadic: false,
-    }];
-
-    fn run(&self, ctx: &ProjectCtx, req: ProcessRigReq) -> Result<ActionOutput<Value>, OgCliError> {
-        let mut argv = vec![resolve_str(ctx, &req.input)];
-        push_resolved(&mut argv, ctx, "--out", req.out.as_deref());
-        push_resolved(&mut argv, ctx, "--skeleton", req.skeleton.as_deref());
-        push_flag(&mut argv, "--check-clip", req.check_clip);
-        push_opt(&mut argv, "--unit-mm", req.unit_mm);
-        push_opt(&mut argv, "--up", req.up.as_deref());
-        push_opt(&mut argv, "--front", req.front.as_deref());
-        push_flag(&mut argv, "--z-up", req.z_up);
-        super::run_typed(ctx, &argv, &[], super::rig::run)
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ProcessProgramReq {
-    pub input: String,
-    #[serde(default)]
-    pub uvs: bool,
-}
-
-pub struct ProcessProgramAction;
-
-impl Action for ProcessProgramAction {
-    type Req = ProcessProgramReq;
-    type Resp = Value;
-
-    const NAME: &'static str = "process.program";
-    const CLI_PATH: &'static str = "process program";
-    const SUMMARY: &'static str = "Evaluate a procedural model program";
-    const SCOPE: Scope = Scope::Author;
-    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
-        field: "input",
-        required: true,
-        variadic: false,
-    }];
-
-    fn run(
-        &self,
-        ctx: &ProjectCtx,
-        req: ProcessProgramReq,
-    ) -> Result<ActionOutput<Value>, OgCliError> {
-        let mut argv = vec![resolve_str(ctx, &req.input)];
-        push_flag(&mut argv, "--uvs", req.uvs);
-        super::run_typed(ctx, &argv, &[], super::build::run)
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BakeTexturesReq {
+    /// Mesh file with UVs (`.glb`, `.gltf`).
     pub input: String,
-    /// Projected concept views (`<view>=<path>` or `<path>`).
+    /// Projected concept views (`<view>=<path>`).
     #[serde(default)]
     pub project: Vec<String>,
-    /// Source model file for texture transfer.
-    #[serde(default)]
-    pub from: Option<String>,
     /// Output texture size in pixels.
     #[serde(default)]
     pub size: Option<u32>,
     /// Projection render view size in pixels.
     #[serde(default)]
     pub view_size: Option<u32>,
-    /// Output image or GLB path.
+    /// Output directory for the textures and GLB.
     #[serde(default)]
     pub out: Option<String>,
 }
@@ -904,7 +806,6 @@ impl Action for BakeTexturesAction {
             argv.push("--project".to_owned());
             argv.push(resolved);
         }
-        push_resolved(&mut argv, ctx, "--from", req.from.as_deref());
         push_opt(&mut argv, "--size", req.size);
         push_opt(&mut argv, "--view-size", req.view_size);
         push_resolved(&mut argv, ctx, "--out", req.out.as_deref());

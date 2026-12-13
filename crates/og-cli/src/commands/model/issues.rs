@@ -87,9 +87,7 @@ pub fn issues(measures: &Value, look: Option<&Value>) -> Vec<Value> {
     out
 }
 
-/// A measure report's defect counts in the mesh measures' names, every
-/// part's summed (a program's parts camelCase, a mesh file's under
-/// `measures`): parts that only touch are an assembly, not a
+/// Sum each part's defect counts. Parts that only touch are an assembly, not a
 /// non-manifold edge, so the joined `whole` is used only without parts.
 pub fn totals(report: &Value) -> Value {
     let parts = report.get("parts").and_then(Value::as_array);
@@ -99,28 +97,18 @@ pub fn totals(report: &Value) -> Value {
         return w.clone();
     }
     let keys = [
-        ("boundary_edges", "boundaryEdges"),
-        ("non_manifold_edges", "nonManifoldEdges"),
-        ("inconsistent_edges", "inconsistentEdges"),
-        ("degenerate_triangles", "degenerateTriangles"),
-        ("duplicate_triangles", "duplicateTriangles"),
-        ("floaters", "floaters"),
+        "boundary_edges",
+        "non_manifold_edges",
+        "inconsistent_edges",
+        "degenerate_triangles",
+        "duplicate_triangles",
+        "floaters",
     ];
     let mut out = serde_json::Map::new();
-    for p in report
-        .get("parts")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        let m = p.get("measures").unwrap_or(p);
-        for (snake, camel) in keys {
-            let n = m
-                .get(snake)
-                .or_else(|| m.get(camel))
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            let e = out.entry(snake).or_insert(json!(0));
+    for p in parts.into_iter().flatten() {
+        for key in keys {
+            let n = p["measures"][key].as_u64().unwrap_or(0);
+            let e = out.entry(key).or_insert(json!(0));
             *e = json!(e.as_u64().unwrap_or(0) + n);
         }
     }

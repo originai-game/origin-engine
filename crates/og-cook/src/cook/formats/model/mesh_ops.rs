@@ -468,11 +468,22 @@ pub fn lods_solid_meshopt(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use og_shape::generators::solids::sphere;
+    fn sphere(radius: f64) -> Solid {
+        let mesh = og_shape::generators::icosahedron(radius, 8);
+        let points: Vec<_> = mesh
+            .positions
+            .into_iter()
+            .map(|p| DVec3::from(p.map(f64::from)))
+            .collect();
+        let mut sphere = og_shape::generators::hull::convex_hull(&points).expect("sphere");
+        // The hull names each facet separately; a sphere has one smooth surface.
+        sphere.surfaces.fill(0);
+        sphere
+    }
 
     #[test]
     fn xatlas_unwraps_sphere_with_bounded_uvs_and_high_coverage() {
-        let mut s = sphere(100.0).expect("sphere");
+        let mut s = sphere(100.0);
         let uvs = unwrap_solid_xatlas(
             &mut s,
             &Unwrap {
@@ -496,7 +507,7 @@ mod tests {
 
     #[test]
     fn meshopt_decimates_sphere_preserving_uvs_and_reaching_target() {
-        let mut s = sphere(100.0).expect("sphere");
+        let mut s = sphere(100.0);
         unwrap_solid_xatlas(&mut s, &Unwrap::default()).expect("unwrap");
         let before = s.triangles.len();
         assert!(before > 1000);

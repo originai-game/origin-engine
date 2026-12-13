@@ -1,6 +1,6 @@
 //! Model preparation through the same kernels as `og process mesh` (static
 //! topology edits) and `og-conform` (skinned + static normalization).
-//! The file owns the choices; processing never guesses a budget or a rig.
+//! The file owns the choices; processing never guesses a budget.
 use crate::cook::source_schemas::world::model::process as input;
 use og_shape_tools::{
     self as tools, Atlas, Bake, BakeSource, Decimate, Part, Repair, Scene, Unwrap,
@@ -10,10 +10,12 @@ use std::{cell::RefCell, path::Path};
 pub(crate) mod projection;
 pub(crate) mod transfer;
 
+type ExternalFiles = Vec<(String, Vec<u8>)>;
+
 /// An already imported dependency, including bytes read by its normal importer.
 pub(crate) struct TransferInput {
     pub bytes: Vec<u8>,
-    pub files: crate::cook::model_program::Read,
+    pub files: ExternalFiles,
 }
 
 /// The result embeds maps; read dependencies remain attached to the original source.
@@ -24,7 +26,7 @@ pub(crate) fn apply(
     parameters: &[u8],
     cache: Option<&Path>,
     base: Option<&TransferInput>,
-) -> Result<(Vec<u8>, crate::cook::model_program::Read), String> {
+) -> Result<(Vec<u8>, ExternalFiles), String> {
     let (json, _) = super::plain::chunks(bytes)?;
     let json: serde_json::Value = serde_json::from_slice(json).map_err(|e| e.to_string())?;
     let has_skin_or_anim = ["animations", "skins"]
@@ -34,7 +36,6 @@ pub(crate) fn apply(
         || b.decimate.is_some()
         || b.unwrap.is_some()
         || b.bake.is_some()
-        || b.rig.is_some()
         || b.project.is_some()
         || b.transfer.is_some();
     // Skinned/animated models with no destructive static-only topology operations
@@ -45,7 +46,7 @@ pub(crate) fn apply(
     }
     if has_skin_or_anim {
         return Err(
-            "destructive static mesh ops (repair/decimate/unwrap/bake/rig) require a static model; skinned models normalize through og-conform"
+            "destructive static mesh ops (repair/decimate/unwrap/bake/project/transfer) require a static model; skinned models normalize through og-conform"
                 .into(),
         );
     }
@@ -100,7 +101,6 @@ pub(crate) fn apply(
     let decimate = b.decimate.as_ref();
     let unwrap = b.unwrap.as_ref();
     let bake = b.bake.as_ref();
-    let rig = b.rig.as_ref();
     let u = unwrap
         .map(|b| Unwrap {
             angle: b.angle.unwrap_or(0.0),
@@ -227,33 +227,6 @@ pub(crate) fn apply(
         }
         solids.push(solid);
         materials.push(material);
-    }
-    if let Some(b) = rig {
-        let skeleton = match b {
-            input::Rig::Auto => {
-                og_shape::skin::humanoid(&tools::join(&imported.parts).map_err(|e| e.to_string())?)
-                    .map_err(|e| e.to_string())?
-                    .0
-            }
-            input::Rig::Joints { joints } => og_shape::skin::Skeleton {
-                joints: joints
-                    .iter()
-                    .map(|j| {
-                        let [x, y, z] = j.position.map(f64::from);
-                        og_shape::skin::Joint {
-                            name: j.name.clone(),
-                            parent: j.parent.clone(),
-                            at: glam::DVec3::new(x, -z, y) * 1000.0,
-                        }
-                    })
-                    .collect(),
-            },
-        };
-        for solid in &mut solids {
-            *solid = og_shape::skin::bind(solid, &skeleton)
-                .map_err(|e| e.to_string())?
-                .0;
-        }
     }
     let mut scene = Scene {
         name: String::new(),

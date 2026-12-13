@@ -12,8 +12,7 @@ pub mod tree;
 
 pub use measure::Measures;
 pub use morph::{
-    Morph, MorphError, Morphs, SkinsDiffer, bare, carried, carried_skin, carry, carry_redone,
-    one_skin, rides,
+    Morph, MorphError, Morphs, SkinsDiffer, bare, carried, carried_skin, carry, one_skin, rides,
 };
 pub use names::{LookupError, Names, Tag, Tags};
 pub use skin::{Bone, Skin, SkinClip, SkinError, Weights};
@@ -21,7 +20,7 @@ pub use skin::{Bone, Skin, SkinClip, SkinError, Weights};
 use std::collections::BTreeMap;
 
 use crate::math::order::{cmp_dvec2, cmp_dvec3, cmp_f64, sorted_order};
-use crate::math::{DVec2, DVec3, HashError, OutputHash};
+use crate::math::{DVec2, DVec3, HashError};
 
 /// One triangle's texture coordinates, a corner each, in the order of
 /// its vertices.
@@ -483,77 +482,6 @@ impl Solid {
         Ok(())
     }
 
-    /// Writes the whole solid, names included, into an output hash.
-    pub fn hash_into(&self, h: &mut OutputHash) -> Result<(), HashError> {
-        h.str("positions");
-        h.dvec3s(&self.positions)?;
-        h.str("triangles");
-        h.u64(self.triangles.len() as u64);
-        for (i, t) in self.triangles.iter().enumerate() {
-            t.iter().for_each(|&v| h.u64(u64::from(v)));
-            h.u64(u64::from(self.surfaces[i]));
-            h.u64(self.face_tags[i].len() as u64);
-            self.face_tags[i]
-                .iter()
-                .for_each(|&x| h.str(self.names.name(x)));
-        }
-        h.str("edges");
-        h.u64(self.edge_tags.len() as u64);
-        for (&(a, b), tags) in &self.edge_tags {
-            h.u64(u64::from(a));
-            h.u64(u64::from(b));
-            h.u64(tags.len() as u64);
-            tags.iter().for_each(|&x| h.str(self.names.name(x)));
-        }
-        // Only a skinned solid adds to the stream, so unskinned hashes stay
-        // as they were.
-        if let Some(skin) = &self.skin {
-            h.str("skin");
-            h.u64(skin.bones.len() as u64);
-            for b in &skin.bones {
-                h.str(&b.name);
-                h.u64(b.parent.map_or(0, |p| u64::from(p) + 1));
-                let f = &b.rest;
-                h.dvec3s(&[f.origin, f.x, f.y, f.z])?;
-                h.f64s(&b.inverse_bind)?;
-            }
-            h.u64(skin.weights.len() as u64);
-            for w in &skin.weights {
-                w.bones.iter().for_each(|&b| h.u64(u64::from(b)));
-                h.f64s(&w.weights)?;
-            }
-        }
-        // Likewise morph targets.
-        if let Some(m) = &self.morphs {
-            h.str("morphs");
-            h.u64(m.targets.len() as u64);
-            for t in &m.targets {
-                h.str(&t.name);
-                h.f64s(&[t.weight])?;
-                h.dvec3s(&t.deltas)?;
-            }
-        }
-        // Likewise UVs: only a solid that has them adds them.
-        if let Some(uvs) = &self.uvs {
-            h.str("uvs");
-            h.u64(uvs.len() as u64);
-            for q in uvs.iter().flatten() {
-                h.f64s(&[q.x, q.y])?;
-            }
-        }
-        // And colours.
-        if let Some(colors) = &self.colors {
-            h.str("colors");
-            h.u64(colors.len() as u64);
-            // As f64, so a colour that is the same number hashes as
-            // it did when colours were kept in 64 bits.
-            for c in colors.iter().flatten() {
-                h.f64s(&wide(*c))?;
-            }
-        }
-        Ok(())
-    }
-
     /// Appends another solid; its surfaces are renumbered after this one's.
     ///
     /// Morph targets: the result has both solids' targets, matched by
@@ -733,9 +661,6 @@ mod tests {
         let mut b = tetra(DVec3::ZERO, true);
         a.canonicalize().unwrap();
         b.canonicalize().unwrap();
-        let (mut ha, mut hb) = (OutputHash::new(), OutputHash::new());
-        a.hash_into(&mut ha).unwrap();
-        b.hash_into(&mut hb).unwrap();
-        assert_eq!(ha.finish_hex(), hb.finish_hex());
+        assert_eq!(a, b);
     }
 }

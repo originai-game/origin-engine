@@ -40,7 +40,6 @@ pub(crate) const KINDS: &[(&str, Kind)] = &[
     ("scatter", &scene::SCENE),
     ("buildings", &scene::SCENE),
     ("model", &model::MODEL),
-    ("model-program", &model::MODEL),
     ("table", &table::TABLE),
     ("district", &district::DISTRICT),
     ("behaviour", &behaviour::BEHAVIOUR),
@@ -321,117 +320,22 @@ pub(crate) fn models(
     sources: &mut Vec<Source>,
     prepared: &mut BTreeMap<String, source_content::Content>,
 ) -> Result<(), CookError> {
-    use source_schemas::world::model::{ModelInput, ProgramModel};
+    use source_schemas::world::model::ModelInput;
     let mut evaluator = source_content::Evaluator::default();
-    for entry in index
-        .entries
-        .values()
-        .filter(|e| matches!(e.factory.as_str(), "model" | "model-program"))
-    {
+    for entry in index.entries.values().filter(|e| e.factory == "model") {
         let content = evaluator
             .evaluate(root, project, entry, &BTreeMap::new(), None)
             .map_err(|e| CookError(e.to_string()))?;
-        prepared.insert(entry.id.clone(), content);
-    }
-    for entry in index
-        .entries
-        .values()
-        .filter(|e| matches!(e.factory.as_str(), "model" | "model-program"))
-    {
-        let content = &prepared[&entry.id];
         let mut source = declaration(
             root,
             entry,
             &model::MODEL,
             content.data().as_bytes().to_vec(),
         );
-        let mut program = None;
-        let mut hash = source.bytes.clone();
-        let input = if entry.factory == "model-program" {
-            ModelInput::Program(Box::new(ProgramModel {
-                program: source_schemas::ContentRef {
-                    id: entry.id.clone(),
-                },
-                params: BTreeMap::new(),
-                materials: Vec::new(),
-                atlas: None,
-                conform: None,
-                process: None,
-                options: None,
-            }))
-        } else {
-            content
-                .data()
-                .decode_file_value::<ModelInput>()
-                .map_err(CookError)?
-        };
-        if let ModelInput::Program(d) = &input {
-            let target = index
-                .entries
-                .get(&d.program.id)
-                .filter(|e| e.factory == "model-program")
-                .ok_or_else(|| {
-                    CookError(
-                        source_content::diagnostic(
-                            content.source(),
-                            &entry.file,
-                            "/desc/program",
-                            format!("{} is not a model-program declaration", d.program.id),
-                        )
-                        .to_string(),
-                    )
-                })?;
-            let checked = &prepared[&target.id];
-            let program_root = checked.data().root();
-            let (_, program_val) = program_root.unwrap_file().map_err(CookError)?;
-            let content_root = content.data().root();
-            let (_, content_val) = content_root.unwrap_file().map_err(CookError)?;
-            let materials = content_val
-                .get("desc")
-                .and_then(|desc| desc.get("materials"))
-                .map(|m| m.deserialize())
-                .transpose()
-                .map_err(CookError)?
-                .unwrap_or_default();
-            let mut p = model_program::Program {
-                file: target.id.clone(),
-                text: program_val.to_validation_json(None).to_string(),
-                params: d.params.clone(),
-                materials,
-                atlas: d.atlas.unwrap_or(0),
-                inputs: BTreeMap::new(),
-                authoring: content_val.get("desc").map(|v| v.to_validation_json(None)),
-            };
-            let text = og_shape::model::program::with_params(&p.text, &p.params)
-                .map_err(|e| CookError(e.to_string()))?;
-            let paths = og_shape::model::program::fonts_named(&text)
-                .map_err(|e| CookError(e.to_string()))?
-                .into_iter()
-                .chain(
-                    og_shape::model::program::textures_named(&text)
-                        .map_err(|e| CookError(e.to_string()))?,
-                );
-            let module = &project.modules[&target.module].root;
-            for path in paths {
-                if !path.starts_with("assets/") && !path.starts_with("sources/") {
-                    return Err(CookError(format!(
-                        "{path}: program inputs belong under the owning module's assets/ or sources/"
-                    )));
-                }
-                let file = normalise_rel(&format!("{module}/{path}"));
-                let checked = crate::cook::source_path::checked(root, &file)
-                    .map_err(|e| CookError(e.to_string()))?;
-                p.inputs.insert(
-                    path,
-                    (
-                        file,
-                        std::fs::read(checked).map_err(|e| CookError(e.to_string()))?,
-                    ),
-                );
-            }
-            hash.extend_from_slice(checked.data().as_bytes());
-            program = Some(p);
-        }
+        let ModelInput::Geometry(input) = content
+            .data()
+            .decode_file_value::<ModelInput>()
+            .map_err(CookError)?;
         let module_root = root.join(&project.modules[&entry.module].root);
         let read = |path: &str| {
             let at = module_root.join(path);
@@ -443,12 +347,13 @@ pub(crate) fn models(
             std::fs::read(checked).map_err(|e| format!("{path}: {e}"))
         };
         source.authored_model = Some(std::sync::Arc::new(
-            model_text::Prepared::new(input, hash, &read, program).map_err(|e| {
+            model_text::Prepared::new(input, source.bytes.clone(), &read).map_err(|e| {
                 CookError(
                     source_content::diagnostic(content.source(), &entry.file, "", e).to_string(),
                 )
             })?,
         ));
+        prepared.insert(entry.id.clone(), content);
         sources.push(source);
     }
     Ok(())
@@ -530,7 +435,7 @@ pub(crate) fn sources(
         let bytes = content.data().as_bytes().to_vec();
         if matches!(
             entry.factory.as_str(),
-            "model" | "model-program" | "materials" | "look" | "pack" | "theme" | "layout"
+            "model" | "materials" | "look" | "pack" | "theme" | "layout"
         ) {
             let prefix = format!("{}#", entry.id);
             let outputs = if matches!(entry.factory.as_str(), "materials" | "theme") {

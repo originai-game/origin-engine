@@ -11,7 +11,7 @@ use og_shape_tools::{Import, Measure, Unwrap};
 use super::args::{Args, IMPORT_OPTIONS};
 use super::export::write_solid;
 use super::report::{self, object};
-use super::source::{Input, Local, load_mesh};
+use super::source::{Local, load_mesh};
 use super::{Failure, Files, failed};
 
 /// UV unwrap backend selection.
@@ -30,7 +30,7 @@ pub enum UnwrapBackend {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UnwrapDesc {
     /// The mesh file.
-    pub input: Input,
+    pub input: PathBuf,
     /// How to read the mesh file: its unit (OBJ) and axes.
     pub import: Import,
     /// The unwrap.

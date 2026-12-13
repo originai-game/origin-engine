@@ -1,18 +1,12 @@
-//! `og inspect model <content/model.ts | mesh>`: measures as JSON,
-//! with no thresholds. A program gives every part
-//! and the whole model at rest (`og_shape::model::program::measures_json`);
-//! with `--posed`, at its pose, with how each joint holds and the
-//! interference at the pose (`og_shape::model::program::posed_json`); a mesh
-//! file gives every part placed, and the parts joined
+//! `og inspect model <mesh>`: measures each placed part and the joined mesh
 //! (`og_shape_tools::MeshMeasures`, null for a skinned file, which cannot be
 //! joined). With `--axes`, a mesh's report adds `axes`
 //! (`og_shape_tools::AxisMeasures`) to each part and for the whole file.
 //!
-//! Every report but `--posed` also carries the facts a prop pipeline reads, at its top
+//! Every report also carries the facts a prop pipeline reads, at its top
 //! level and in the GLB's frame ([`facts`]): `size` `[x, y, z]` in metres
 //! (+Y up), `triangles`, `vertices`, `partCount`, `colours` (distinct
-//! sRGB colours over untextured materials, every map's opaque texels, and
-//! a painted surface's palette instead of its texels)
+//! sRGB colours over untextured materials and every map's opaque texels)
 //! and `materials`. In a
 //! project whose look sets an art contract (read from its cooked look, as
 //! `og check` does), `look` adds how the model sits against it: each
@@ -29,7 +23,7 @@ use std::path::{Path, PathBuf};
 
 use super::args::{Args, IMPORT_OPTIONS};
 use super::report::{array, object, string};
-use super::source::{Local, Mesh, Source, load_uvs};
+use super::source::{Local, Mesh, load_mesh};
 use super::{Failure, failed};
 
 /// What to measure besides the defaults. The zero value skips the exact
@@ -46,26 +40,7 @@ pub struct MeasureDesc {
     pub axes: bool,
 }
 
-/// The measures of a program or a mesh.
-pub fn measure(source: &Source, d: &MeasureDesc) -> Result<String, Failure> {
-    match source {
-        Source::Program(m) => og_shape::model::program::measures_json(m).map_err(failed),
-        Source::Mesh(mesh) => mesh_measures(mesh, d),
-    }
-}
-
-/// A program's measures at its pose (`og_shape::model::program::posed_json`).
-/// A mesh file has no joints: refused.
-pub fn measure_posed(source: &Source) -> Result<String, Failure> {
-    match source {
-        Source::Program(m) => og_shape::model::program::posed_json(m).map_err(failed),
-        Source::Mesh(_) => Err(Failure::Usage(
-            "--posed measures a program at its pose; a mesh file has no joints".into(),
-        )),
-    }
-}
-
-fn mesh_measures(mesh: &Mesh, d: &MeasureDesc) -> Result<String, Failure> {
+pub fn measure(mesh: &Mesh, d: &MeasureDesc) -> Result<String, Failure> {
     let placed = mesh.placed()?;
     let parts: Vec<String> = placed
         .iter()
@@ -149,12 +124,6 @@ pub fn facts(scene: &Scene, contract: Option<&crate::style_check::Contract>) -> 
     // each map's opaque texels (sRGB), as ArtPalette.maxColors counts.
     let mut colours = std::collections::BTreeSet::new();
     for p in &scene.parts {
-        // A painted map shows the palette it was mixed from (shaded, as
-        // a cel band shades a flat colour): those colours count.
-        if let Some(palette) = &p.material.painted_from {
-            colours.extend(palette.iter().copied());
-            continue;
-        }
         match p
             .material
             .map
@@ -337,17 +306,14 @@ pub(super) fn colour(m: &og_shape_tools::Material) -> [u8; 3] {
 
 /// The project the model is in: `--project`, else the nearest folder
 /// above the model (or the current one) holding a project.ts.
-pub fn project_of(a: &Args, input: &super::Input) -> Result<Option<PathBuf>, Failure> {
+pub fn project_of(a: &Args, input: &Path) -> Result<Option<PathBuf>, Failure> {
     if let Some(p) = a.value(&["--project"])? {
         return Ok(Some(PathBuf::from(p)));
     }
-    let start = match input {
-        super::Input::Path(p) => std::path::absolute(p)
-            .ok()
-            .and_then(|p| p.parent().map(Path::to_path_buf)),
-        super::Input::None => None,
-    }
-    .or_else(|| std::env::current_dir().ok());
+    let start = std::path::absolute(input)
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .or_else(|| std::env::current_dir().ok());
     Ok(start.and_then(|s| {
         s.ancestors()
             .find(|d| d.join("og-project.json").is_file())
@@ -357,16 +323,11 @@ pub fn project_of(a: &Args, input: &super::Input) -> Result<Option<PathBuf>, Fai
 
 /// The command line.
 pub fn run(a: &Args) -> Result<String, Failure> {
-    let mut known = vec!["--intersections", "--posed", "--uvs", "--axes", "--project"];
+    let mut known = vec!["--intersections", "--axes", "--project"];
     known.extend(IMPORT_OPTIONS);
     a.only(&known)?;
     let input = a.input()?;
-    let source = load_uvs(&Local, &input, &a.import()?, a.switch("--uvs"))?;
-    // At the pose: the kernel's report alone (its bounds are the pose's;
-    // the prop facts are the model at rest).
-    if a.switch("--posed") {
-        return measure_posed(&source);
-    }
+    let source = load_mesh(&Local, &input, &a.import()?)?;
     let report = measure(
         &source,
         &MeasureDesc {

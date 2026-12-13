@@ -24,7 +24,7 @@ use og_shape_tools::{Import, Pivot, Place, Size, place as place_parts};
 use super::args::{Args, IMPORT_OPTIONS};
 use super::export::written;
 use super::report::{self, object};
-use super::source::{Input, Local, Mesh, extension, load_mesh, scene};
+use super::source::{Local, Mesh, extension, load_mesh, scene};
 use super::{Failure, Files, failed};
 
 /// What to place. The zero value has no input; with an input, it
@@ -32,7 +32,7 @@ use super::{Failure, Files, failed};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlaceDesc {
     /// The mesh file.
-    pub input: Input,
+    pub input: PathBuf,
     /// How to read it: its unit, and the axes that are its up and front.
     pub import: Import,
     /// The placement. Its `up` and `front` are kernel axes, for a mesh
@@ -66,10 +66,7 @@ pub fn plain_and_place(
 /// The place report: `import`, `place` (what was done, and the axis
 /// measures before and after) and `output`.
 pub fn place(files: &dyn Files, d: &PlaceDesc) -> Result<String, Failure> {
-    let format = match &d.input {
-        Input::Path(p) => extension(p),
-        _ => String::new(),
-    };
+    let format = extension(&d.input);
     let (plain, p) = plain_and_place(&format, &d.import, &d.place)?;
     let mesh = load_mesh(files, &d.input, &plain)?;
     let imported = report::imported(&mesh.format, &mesh.imported);

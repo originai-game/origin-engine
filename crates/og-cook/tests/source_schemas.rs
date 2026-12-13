@@ -33,8 +33,8 @@ fn content_index_discovers_namespaces_and_types_without_evaluation() {
     let wind = "import {file as data} from '@origingame/engine/author';\nimport missing from '../../sources/missing.ts';\nthrow new Error('CONTENT_EXECUTED');\nexport default data.field(missing());";
     write("content/not-a-kind/wind.ts", wind);
     write(
-        "content/program.ts",
-        "import {file} from '@origingame/engine/author'; throw new Error('PROGRAM_EXECUTED'); export default file['model-program']({ops:[]});",
+        "content/box.ts",
+        "import {file} from '@origingame/engine/author'; throw new Error('MODEL_EXECUTED'); export default file.model({kind:'geometry',desc:{items:[]}});",
     );
     write(
         "content/texture.ts",
@@ -94,8 +94,8 @@ const kind: ContentIndex[typeof id]['kind'] = 'model';
 const factory: ContentIndex[typeof id]['factory'] = 'import';
 const file: ContentIndex[typeof id]['file'] = "modules/north/content/model/gate'北.ts";
 const wind: ContentIndex['base/not-a-kind/wind']['kind'] = 'field';
-const program: ContentIndex['base/program']['kind'] = 'model';
-const programFactory: ContentIndex['base/program']['factory'] = 'model-program';
+const box: ContentIndex['base/box']['kind'] = 'model';
+const boxFactory: ContentIndex['base/box']['factory'] = 'model';
 const texture: ContentIndex['base/texture']['kind'] = 'texture';
 // @ts-expect-error Source factory spellings are not aliases for output kinds.
 const sourceKind: ContentIndex['base/texture']['kind'] = 'effect-texture';

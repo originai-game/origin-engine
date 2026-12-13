@@ -10,7 +10,6 @@
 //! - `order`: total, sign-of-zero-insensitive ordering for canonical
 //!   output.
 //! - The one stable sort is `og_core::sort`, the engine's.
-//! - `hash`: the output hash the gate compares across targets.
 //!
 //! The determinism lint (`clippy.toml`) forbids the `std` maths and the
 //! hash containers these replace.
@@ -18,13 +17,27 @@
 #[cfg(feature = "authoring")]
 pub mod frame;
 #[cfg(feature = "authoring")]
-pub mod hash;
-#[cfg(feature = "authoring")]
 pub mod order;
 pub mod predicates;
 
 #[cfg(feature = "authoring")]
 pub use frame::Frame;
 pub use glam::{DVec2, DVec3};
+
+/// Why a mesh cannot be put in canonical order.
 #[cfg(feature = "authoring")]
-pub use hash::{HashError, OutputHash};
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HashError {
+    /// A NaN reached the output.
+    NaN,
+}
+
+#[cfg(feature = "authoring")]
+impl core::fmt::Display for HashError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("NaN in mesh output")
+    }
+}
+
+#[cfg(feature = "authoring")]
+impl std::error::Error for HashError {}

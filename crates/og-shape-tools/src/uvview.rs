@@ -21,7 +21,7 @@
 //!   UVs (a seam or an open edge). Edges inside a chart are not drawn: on
 //!   a generated atlas of tens of thousands of triangles they hide the
 //!   map.
-//! - A tiling map's UVs (a program's `mapSize`) can span many tiles; the
+//! - A tiling map's UVs can span many tiles; the
 //!   image shows all of them at one scale.
 //!
 //! Integer coverage and lines on the preview's fixed-point grid; the
@@ -33,7 +33,8 @@ use og_shape::math::DVec2;
 
 use crate::export::{ExportError, Material, Scene};
 use crate::image::Codec;
-use crate::preview::{Image, Maps};
+use crate::preview::Image;
+use crate::sampler::Mips;
 
 /// What [`uv_view`] draws. The zero value is 512 × 512 images.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -88,7 +89,6 @@ pub fn uv_view(scene: &Scene, d: &UvView, codec: &Codec) -> Result<Vec<UvImage>,
             None => groups.push((&p.material, vec![i])),
         }
     }
-    let mut maps = Maps::new(codec);
     let mut out = Vec::with_capacity(groups.len());
     for (material, list) in groups {
         let uvs: Vec<&Vec<[DVec2; 3]>> = list
@@ -120,14 +120,14 @@ pub fn uv_view(scene: &Scene, d: &UvView, codec: &Codec) -> Result<Vec<UvImage>,
         // Under the charts.
         let (mips, map_error) = match &material.map {
             None => (None, None),
-            Some(t) => match maps.get(t) {
-                Ok(k) => (maps.mips(k), None),
-                Err(e) => (None, Some(e)),
+            Some(t) => match (codec.decode)(&t.bytes) {
+                Ok(image) => (Some(Mips::new(image)), None),
+                Err(e) => (None, Some(format!("map {:?}: {e}", t.name))),
             },
         };
         let px = (size * size) as usize;
         let mut rgb = vec![[0u8; 3]; px];
-        match mips {
+        match &mips {
             Some(m) => {
                 let (tw, th) = m.size();
                 let step = n / s;

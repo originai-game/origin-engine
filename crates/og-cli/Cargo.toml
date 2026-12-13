@@ -26,7 +26,7 @@ og-shape-tools = { path = "../og-shape-tools" }
 og-interop = { path = "../og-interop" }
 og-bake = { path = "../og-bake", features = ["gpu-preview"] }
 og-env = { path = "../og-env" }
-og-render = { path = "../og-render" }
+og-render = { path = "../og-render", features = ["gltf"] }
 # Light and material data for baking and exporting.
 og-render-data = { path = "../og-render-data" }
 glam = { workspace = true }

@@ -42,8 +42,8 @@ pub use formats::texture::{
     Image as DecodedImage, decode as decode_image, orientation as image_orientation,
 };
 pub use formats::{
-    anim, audio, cube_source, icons, ktx2_source, model_program, model_text, prefab, sfx,
-    texture_array, timeline, video, vox,
+    anim, audio, cube_source, icons, ktx2_source, model_text, prefab, sfx, texture_array, timeline,
+    video, vox,
 };
 use formats::{font, font_pack, model, motion, scene, texture};
 pub use og_author::cache::atomic_write;

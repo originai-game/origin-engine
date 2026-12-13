@@ -9,14 +9,14 @@ use og_shape_tools::{Floaters, Import, Measure, Repair};
 
 use super::args::{Args, IMPORT_OPTIONS};
 use super::report::{self, object};
-use super::source::{Input, Local, load_mesh};
+use super::source::{Local, load_mesh};
 use super::{Failure, Files, failed};
 
 /// What to repair. The zero value has no input.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RepairDesc {
     /// The mesh file.
-    pub input: Input,
+    pub input: PathBuf,
     /// How to read the mesh file: its unit (OBJ) and axes.
     pub import: Import,
     /// The repair.

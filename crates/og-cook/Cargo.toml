@@ -58,8 +58,6 @@ og-physics-data = { path = "../og-physics-data" }
 # the asset (`cook/systems/fracture.rs`).
 og-shape = { path = "../og-shape", optional = true }
 og-shape-tools = { path = "../og-shape-tools", optional = true }
-# A model whose source is an og-shape program is written as a glTF binary
-# (`cook/formats/model_program.rs`).
 og-interop = { path = "../og-interop", optional = true }
 # A streamed file.video: the IVF ffmpeg writes is read into units, and its
 # poster is frame 0 as rav1d decodes it (the frame the runtime shows first).

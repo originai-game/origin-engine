@@ -4,7 +4,7 @@ version = "0.1.1"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Origin Engine offline mesh tools (repair, decimate, unwrap, atlas, bake, paint, collide, place, measure, preview, uvview) for og-shape. Linked by tools only, never the runtime."
+description = "Origin Engine offline mesh tools for imported assets: repair, decimate, unwrap, atlas, bake, collide, place, measure and UV inspection."
 autotests = false
 
 [dependencies]

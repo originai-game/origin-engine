@@ -5,36 +5,12 @@ use crate::math::DVec3;
 use crate::mesh::skin::Mat4;
 use og_core::math::double;
 
-/// `a · b`: `b` first.
-pub fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
-    let mut m = [0.0; 16];
-    for c in 0..4 {
-        for r in 0..4 {
-            let mut s = 0.0;
-            for k in 0..4 {
-                s += a[4 * k + r] * b[4 * c + k];
-            }
-            m[4 * c + r] = s;
-        }
-    }
-    m
-}
-
 /// The point `p` moved by `m`.
 pub fn apply(m: &Mat4, p: DVec3) -> DVec3 {
     DVec3::new(
         m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12],
         m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13],
         m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14],
-    )
-}
-
-/// The direction `v` turned by `m` (no translation).
-pub fn apply_vector(m: &Mat4, v: DVec3) -> DVec3 {
-    DVec3::new(
-        m[0] * v.x + m[4] * v.y + m[8] * v.z,
-        m[1] * v.x + m[5] * v.y + m[9] * v.z,
-        m[2] * v.x + m[6] * v.y + m[10] * v.z,
     )
 }
 

@@ -844,23 +844,19 @@ fn thin(p: &Piece, most: usize) -> (Solid, f64) {
 mod tests {
     use super::*;
     use og_shape::boolean::{BoolOp, Boolean, boolean};
-    use og_shape::generators::solids::{BoxDesc, cuboid};
+    fn block(w: f64, d: f64, h: f64) -> Solid {
+        let points = std::array::from_fn::<_, 8, _>(|i| {
+            let side = |bit: usize| if i & (1usize << bit) == 0 { -0.5 } else { 0.5 };
+            DVec3::new(w * side(0), d * side(1), h * side(2))
+        });
+        convex_hull(&points).expect("block")
+    }
 
     /// Builds an L-bracket rotated 45° around Z so axis-aligned cuts struggle
     /// while CoACD arbitrary-plane PCA + diagonal cuts slice cleanly.
     fn rotated_l_bracket() -> Solid {
-        let mut a = cuboid(&BoxDesc {
-            width: 100.0,
-            depth: 20.0,
-            height: 40.0,
-        })
-        .expect("bar a");
-        let mut b = cuboid(&BoxDesc {
-            width: 20.0,
-            depth: 100.0,
-            height: 40.0,
-        })
-        .expect("bar b");
+        let mut a = block(100.0, 20.0, 40.0);
+        let mut b = block(20.0, 100.0, 40.0);
         b.map_positions(|p| p + DVec3::new(-40.0, 40.0, 0.0), false);
         let mut l = boolean(
             &a,
@@ -916,18 +912,8 @@ mod tests {
 
     #[test]
     fn coacd_u_channel_converges_and_merges_redundant_splits() {
-        let base = cuboid(&BoxDesc {
-            width: 100.0,
-            depth: 80.0,
-            height: 60.0,
-        })
-        .expect("outer");
-        let mut cavity = cuboid(&BoxDesc {
-            width: 60.0,
-            depth: 100.0,
-            height: 45.0,
-        })
-        .expect("cavity");
+        let base = block(100.0, 80.0, 60.0);
+        let mut cavity = block(60.0, 100.0, 45.0);
         cavity.map_positions(|p| p + DVec3::new(0.0, 0.0, 20.0), false);
         let u = boolean(
             &base,

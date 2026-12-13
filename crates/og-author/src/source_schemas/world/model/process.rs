@@ -9,7 +9,6 @@ input!(Process {
     bake: Option<Bake>,
     project: Option<Project>,
     transfer: Option<Transfer>,
-    rig: Option<Rig>,
 });
 
 input!(Repair {
@@ -130,25 +129,6 @@ input!(Transfer {
     size: Option<u32>,
     #[schemars(range(max = 8192), extend("x-og-unit" = "px"))]
     padding: Option<u32>,
-});
-
-#[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
-pub enum Rig {
-    Auto,
-    Joints {
-        #[schemars(length(min = 1))]
-        joints: Vec<Joint>,
-    },
-}
-
-input!(Joint {
-    name: String,
-    /// Empty string denotes root; all other parents must precede the child.
-    parent: String,
-    #[schemars(extend("x-og-unit" = "m"))]
-    position: [f32; 3],
 });
 
 input!(Fracture {

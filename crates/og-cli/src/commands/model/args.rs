@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use og_shape_tools::{Axis, Import};
 
-use super::{Failure, Input};
+use super::Failure;
 
 /// The arguments after the command name.
 pub struct Args {
@@ -16,7 +16,7 @@ pub struct Args {
 }
 
 /// Flags that take no value.
-const SWITCHES: [&str; 29] = [
+const SWITCHES: [&str; 26] = [
     "--json",
     "--shared",
     "--webp",
@@ -33,9 +33,7 @@ const SWITCHES: [&str; 29] = [
     "--unlit",
     "--each",
     "--uv",
-    "--uvs",
     "--unwrap",
-    "--posed",
     "--no-edges",
     "--no-ground",
     "--weld-all",
@@ -45,7 +43,6 @@ const SWITCHES: [&str; 29] = [
     "--intersections",
     "--z-up",
     "--axes",
-    "--check-clip",
 ];
 
 impl Args {
@@ -74,10 +71,10 @@ impl Args {
         }
     }
 
-    /// The one input path: a program or a mesh file.
-    pub fn input(&self) -> Result<Input, Failure> {
+    /// The one input mesh path.
+    pub fn input(&self) -> Result<PathBuf, Failure> {
         match &self.positional[..] {
-            [p] => Ok(Input::Path(PathBuf::from(p))),
+            [p] => Ok(PathBuf::from(p)),
             [] => Err(Failure::Usage("no input given".into())),
             _ => Err(Failure::Usage(format!(
                 "one input, not {:?}",

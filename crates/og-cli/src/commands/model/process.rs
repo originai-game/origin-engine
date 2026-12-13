@@ -67,7 +67,7 @@ use og_interop::texture::downsize;
 
 use super::args::{Args, IMPORT_OPTIONS};
 use super::report::{self, object};
-use super::source::{Input, Local, load_mesh};
+use super::source::{Local, load_mesh};
 use super::{Failure, Files, failed};
 
 /// The chain. The zero value has no input and no budget (no
@@ -75,7 +75,7 @@ use super::{Failure, Files, failed};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProcessDesc {
     /// The mesh file.
-    pub input: Input,
+    pub input: PathBuf,
     /// How to read the mesh file: its unit (OBJ) and axes.
     pub import: Import,
     /// The placement after decimation; the zero value skips it. Its `up`
@@ -254,10 +254,7 @@ pub fn process(files: &dyn Files, d: &ProcessDesc) -> Result<String, Failure> {
     }
     let placing = want != Place::default();
     let (import, place) = if placing {
-        let format = match &d.input {
-            Input::Path(p) => super::source::extension(p),
-            _ => String::new(),
-        };
+        let format = super::source::extension(&d.input);
         super::place::plain_and_place(&format, &d.import, &want)?
     } else {
         (d.import, want)
