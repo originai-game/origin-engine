@@ -16,8 +16,8 @@ step() {
 
 # libasound2-dev and libudev-dev: the native hosts' ALSA output (og-audio)
 # and gamepads (og-host-c). minisign: release signing. libnss3 and libnspr4:
-# the browser tests' Chrome.
-packages=(build-essential mold pkg-config libasound2-dev libudev-dev minisign curl ca-certificates unzip xz-utils libnss3 libnspr4)
+# the browser tests' Chrome. ffmpeg includes ffprobe for video cooking.
+packages=(build-essential mold pkg-config libasound2-dev libudev-dev minisign curl ca-certificates unzip xz-utils libnss3 libnspr4 ffmpeg)
 if [[ -e /etc/vulkan/icd.d/nvidia_icd.json || -e /dev/nvidia0 ]]; then
   packages+=(libvulkan1 libegl1 libgl1)
 fi
@@ -82,4 +82,4 @@ fi
 # cargo check or TS typecheck works in a fresh orb.
 step sh scripts/gen-api.sh
 # shellcheck disable=SC2016 # Expand CHROME in the login shell.
-step bash -lc 'command -v cargo bun og-repro-rustc wasm-bindgen && test -x "$CHROME"'
+step bash -lc 'command -v cargo bun og-repro-rustc wasm-bindgen ffmpeg ffprobe && test -x "$CHROME"'

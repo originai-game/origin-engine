@@ -31,7 +31,7 @@ runs:
         apt-get update -qq
         DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
           build-essential pkg-config curl xz-utils unzip zstd procps \
-          mesa-vulkan-drivers libvulkan1 vulkan-tools libasound2-dev libudev-dev brotli >/dev/null
+          mesa-vulkan-drivers libvulkan1 vulkan-tools libasound2-dev libudev-dev brotli ffmpeg >/dev/null
         vulkaninfo --summary 2>/dev/null | grep -E 'deviceName|driverName|driverInfo' || echo "vulkaninfo: no Vulkan device"
         # The checkout belongs to the runner's user, the container runs as root.
         git config --global --add safe.directory '*'
