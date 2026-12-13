@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Start, Message } from "../web/worker/messages.ts";
 import { noPlatform, type PlatformCall } from "../platform-local.ts";
+import { PLAYTEST_CLOCK } from "../playtest.ts";
 import { installFileFetch } from "./file-fetch.ts";
 
 export interface WebReplay {
@@ -171,7 +172,7 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
     if (replay.capture) dawn = await installDawn(replay.capture.webgpu);
     await import(pathToFileURL(resolve(replay.bundle)).href);
     if (!scope.onmessage) throw new Error("bundle did not install the engine Worker");
-    await send({ ...replay.start, type: "start", autoplay: false, prime: false });
+    await send({ clock: PLAYTEST_CLOCK, ...replay.start, type: "start", autoplay: false, prime: false });
     if (!ready) throw new Error("web Worker did not become ready");
     if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0) {
       throw new Error("web Worker ready message did not report a positive simulation tick rate");

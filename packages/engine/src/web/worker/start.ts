@@ -10,7 +10,7 @@
 // Zero synchronous XHR, zero `WebAssembly.instantiate` monkey-patch,
 // and zero post-first-tick blocking capability loads.
 
-import { boundHost, createEngine, isPublishBuild, systemClock, type GameToken } from "../../runtime.ts";
+import { boundHost, createEngine, fixedClock, isPublishBuild, systemClock, type GameToken } from "../../runtime.ts";
 import { decodeWire, encodeWire } from "../../runtime/wire.ts";
 import type { Result } from "../../runtime/result.ts";
 import { SourceMap } from "../../sourcemap.ts";
@@ -218,7 +218,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
       run.trace.turn(engine, true);
       boundHost()?.abi.og_engine_trace(TRACE_BEFORE_ENGINE, false);
     }
-    engine.setClock(systemClock("browser"));
+    engine.setClock(data.clock === undefined ? systemClock("browser") : fixedClock(engine, data.clock));
     engine.attachPlatform(toPage("none", [], run.platformCounter));
     engine.attachServer(serverToPage("none", false));
     if (data.viewport) glue.og_web_set_viewport(engine.id, encodeWire(data.viewport));

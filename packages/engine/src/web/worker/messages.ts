@@ -33,6 +33,8 @@ export interface Start {
   /** A headless WebGPU texture target instead of a transferred canvas. */
   offscreen?: { width: number; height: number };
   seed?: number;
+  /** Replay clock at tick zero in UTC milliseconds. Omit for the browser clock. */
+  clock?: number;
   ring?: SharedArrayBuffer;
   /** The page and engine/lane Workers' shared download budget, when isolated. */
   network?: SharedArrayBuffer;

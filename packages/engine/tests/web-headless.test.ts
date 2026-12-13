@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { installFileFetch } from "../src/node/file-fetch.ts";
 import { replayWeb } from "../src/node/web-headless.ts";
+import { PLAYTEST_CLOCK } from "../src/playtest.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -42,7 +43,7 @@ test("installFileFetch serves file: URLs, delegates others, and restores globalT
   }
 });
 
-test("replayWeb reads simulation rate from worker ready message and rejects missing rate", async () => {
+test("replayWeb supplies the playtest clock and requires the worker's simulation rate", async () => {
   const dir = mkdtempSync(join(tmpdir(), "og-web-headless-"));
   try {
     const makeMockWorker = (name: string, readyPayload: string) => {
@@ -52,6 +53,7 @@ test("replayWeb reads simulation rate from worker ready message and rejects miss
         `let tick = 0;
 self.onmessage = async ({ data }) => {
   if (data.type === "start") {
+    if (data.clock !== ${PLAYTEST_CLOCK}) throw new Error("missing playtest clock at startup");
     self.postMessage(${readyPayload});
     return;
   }
