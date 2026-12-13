@@ -199,6 +199,13 @@ pub fn validate_effect_shader(shader: &MaterialShader, fast: bool) -> Result<Vec
     if fast {
         return Ok(vec!["WGSL (fast)".to_string()]);
     }
+    let (module, info) = naga::back::pipeline_constants::process_overrides(
+        &module,
+        &info,
+        None,
+        &Default::default(),
+    )
+    .map_err(|e| format!("effect shader '{}' overrides: {e}", shader.name))?;
     naga::back::spv::write_vec(&module, &info, &Default::default(), None)
         .map_err(|e| format!("effect shader '{}' SPIR-V: {e}", shader.name))?;
     let msl = naga::back::msl::Options {

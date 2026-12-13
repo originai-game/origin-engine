@@ -46,7 +46,11 @@ pub enum Code {
 }
 
 /// A literal or the name of a parameter, earlier node or built-in:
-/// uv, time, life, random, custom1 or custom2. Vector components use .x/y/z/w.
+/// uv (vec2), world, local, normal, eye, origin (vec3), wind (vec4), front
+/// (+1 or -1), time (seconds), life, random or custom1/custom2 (vec4).
+/// World and eye are relative to the render origin; local.xy is shape UV
+/// on effects. Life, random and custom data are zero outside effects.
+/// Select components with xyzw or rgba, e.g. world.xz, tex.rgb, tex.a.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(untagged)]
@@ -84,6 +88,38 @@ pub enum Node {
     },
     /// Smooth 2D value noise in [0, 1]. Scale the UV to set frequency.
     Noise {
+        name: String,
+        uv: Uv,
+    },
+    /// Smooth 3D value noise in [0, 1). Scale position to set frequency.
+    Noise3 {
+        name: String,
+        position: Value<[f32; 3]>,
+        scale: Scalar,
+    },
+    /// Distance to the nearest Worley cell centre in scaled 3D space.
+    Worley {
+        name: String,
+        position: Value<[f32; 3]>,
+        scale: Scalar,
+    },
+    /// Signed vec2 curl of gradient noise. Feed into distort.offset.
+    Curl {
+        name: String,
+        uv: Uv,
+    },
+    /// UV + signed vec2 offset × strength.
+    Distort {
+        name: String,
+        uv: Uv,
+        offset: Uv,
+        strength: Scalar,
+    },
+    /// Raw RGBA at the supplied UV (mip 0): material base map, sprite
+    /// texture or effect main texture (white without main, not the surface
+    /// fallback). No atlas bounds or UV transforms are applied by this node.
+    /// Use .rgb for color and .a for alpha; outputs still multiply the surface.
+    Sample {
         name: String,
         uv: Uv,
     },

@@ -16,6 +16,7 @@
 //! fn surface_roughness(h: Hook, p: Params, r: f32) -> f32          // roughness in 0.04..1 (r)
 //! fn surface_metalness(h: Hook, p: Params, m: f32) -> f32          // metalness in 0..1 (m)
 //! fn surface_ao(h: Hook, p: Params, ao: f32) -> f32                // ambient occlusion in 0..1 (ao)
+//! fn hook_texel(uv: vec2<f32>) -> vec4<f32> // raw map, sprite or effect main texture at mip 0
 //! ```
 //!
 //! `Params` holds the declared parameters by name (`p.amount`), at most
@@ -297,6 +298,19 @@ pub fn hook_functions_from(
 ) -> String {
     let mut s = String::from("// Material shader hooks (hooks.rs).\n");
     s.push_str(HOOK_STRUCT);
+    // Use the draw's existing texture and sampler. Emit only on demand:
+    // array-map and full shader modules reuse the default hooks without
+    // the standard texture_2d bindings.
+    if code.contains("hook_texel") && !defines(code, "hook_texel") {
+        let sample = match (current, previous) {
+            ("effect.params", _) => "textureSampleLevel(effect_main, effect_sampler, uv, 0.0)",
+            (_, None) => "sprite_texel(uv)",
+            (_, Some(_)) => "textureSampleLevel(base_color_tex, material_sampler, uv, 0.0)",
+        };
+        s.push_str(&format!(
+            "fn hook_texel(uv: vec2<f32>) -> vec4<f32> {{ return {sample}; }}\n"
+        ));
+    }
     s.push_str("struct Params {\n");
     if params.is_empty() {
         s.push_str("  unused: f32,\n");
@@ -393,17 +407,11 @@ pub fn shadow_module_source(shader: &MaterialShader) -> String {
     crate::shadow_source(&shader.hooks_wgsl())
 }
 
-/// Minimal WGSL module exercising an effect material's fragment hooks
-/// (`surface_color` and `surface_emissive`) under the effect hook contract
-/// (`Hook`, `Params` from `effect.params`, `effect_life()`, `effect_random()`,
-/// `effect_custom1()`, `effect_custom2()`, and `@builtin(front_facing)`).
-/// Used by `og-cook` to validate shaders attached to `file.effect` assets
-/// without pulling lit-material-only symbols into scope.
+/// Check `file.effect` shaders against the real effect bindings, noise
+/// library and fragment hook calls, without any lit-material-only symbols.
 pub fn effect_hook_module_source(shader: &MaterialShader) -> String {
-    let mut s = String::from(
-        "struct EffectStub {\n  params: array<vec4<f32>, 8>,\n};\n\
-         @group(0) @binding(0) var<uniform> effect: EffectStub;\n",
-    );
+    let mut s = String::from(crate::FRAME_WGSL);
+    s.push_str(wgsl!("effect.wgsl"));
     s.push_str(&hook_functions_from(
         &shader.params,
         &shader.code,
@@ -412,25 +420,9 @@ pub fn effect_hook_module_source(shader: &MaterialShader) -> String {
     ));
     s.push_str(
         "\n@fragment fn fs_effect_hook_check(@builtin(front_facing) front: bool) -> @location(0) vec4<f32> {\n\
-           hook_front = select(-1.0, 1.0, front);\n\
-           hook_effect = vec2<f32>(0.5, 0.25);\n\
-           hook_custom1 = vec4<f32>(0.0);\n\
-           hook_custom2 = vec4<f32>(0.0);\n\
-           var h: Hook;\n\
-           h.world = vec3<f32>(0.0);\n\
-           h.local = vec3<f32>(0.0);\n\
-           h.normal = vec3<f32>(0.0, 1.0, 0.0);\n\
-           h.uv = vec2<f32>(0.5, 0.5);\n\
-           h.color = vec4<f32>(1.0);\n\
-           h.time = 0.0;\n\
-           h.eye = vec3<f32>(0.0, 0.0, 1.0);\n\
-           h.front = hook_front;\n\
-           h.origin = vec3<f32>(0.0);\n\
-           h.wind = vec4<f32>(0.0);\n\
-           let p = shader_params();\n\
-           let c = surface_color(h, p, h.color);\n\
-           let e = surface_emissive(h, p, vec3<f32>(0.0));\n\
-           return vec4<f32>(c.rgb + e, c.a);\n\
+           var f: EffectFragment;\n\
+           f.front = select(-1.0, 1.0, front);\n\
+           return effect_shade(f, effect_main);\n\
          }\n",
     );
     s

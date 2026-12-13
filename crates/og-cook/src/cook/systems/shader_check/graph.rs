@@ -1,5 +1,5 @@
-//! Lower each node once, in declaration order. Only hook inputs exist in
-//! every target module; in particular effects can't call lit noise helpers.
+//! Lower each node once, in declaration order, using only the shared
+//! hook contract and the noise library present in every target module.
 use super::input::{Graph, Node, Value};
 use og_render_data::{
     ParamKind::{self, *},
@@ -7,21 +7,6 @@ use og_render_data::{
 };
 use std::collections::BTreeMap;
 use std::fmt::Write;
-
-const NOISE: &str = "fn graph_hash(cell: vec2<f32>) -> f32 {
-  let q = fract(cell.xyx * vec3<f32>(0.1031, 0.1030, 0.0973));
-  let r = q + vec3<f32>(dot(q, q.yzx + vec3<f32>(33.33)));
-  return fract((r.x + r.y) * r.z);
-}
-fn graph_noise(uv: vec2<f32>) -> f32 {
-  let cell = floor(uv);
-  let f = fract(uv);
-  let t = f * f * (vec2<f32>(3.0) - 2.0 * f);
-  let a = mix(graph_hash(cell), graph_hash(cell + vec2<f32>(1.0, 0.0)), t.x);
-  let b = mix(graph_hash(cell + vec2<f32>(0.0, 1.0)), graph_hash(cell + vec2<f32>(1.0)), t.x);
-  return mix(a, b, t.y);
-}
-";
 
 const POLAR: &str = "fn graph_polar(uv: vec2<f32>) -> vec2<f32> {
   let d = uv - vec2<f32>(0.5);
@@ -52,17 +37,29 @@ impl Symbols {
             .ok_or_else(|| format!("unknown or forward shader graph reference '{name}'"))?;
         let (actual, expr) = if base == name {
             (*kind, expr.clone())
-        } else if *kind != Float
-            && component.len() == 1
-            && "xyzw"[..kind.count()].contains(component)
-        {
-            (Float, format!("{expr}.{component}"))
         } else {
-            return Err(format!("invalid component '{name}' for {kind:?}"));
+            let valid = *kind != Float
+                && (1..=4).contains(&component.len())
+                && ["xyzw", "rgba"]
+                    .iter()
+                    .any(|set| component.chars().all(|c| set[..kind.count()].contains(c)));
+            if !valid {
+                return Err(format!(
+                    "invalid component '{name}' for {kind:?}; select 1–4 available vector components using either xyzw or rgba"
+                ));
+            }
+            let width = [Float, Vec2, Vec3, Vec4][component.len() - 1];
+            (width, format!("{expr}.{component}"))
         };
         if actual != expected {
+            let hint = match (actual, expected) {
+                (Vec4, Vec3) => "; select .rgb for color",
+                (Vec4, Float) => "; select one component, e.g. .a for alpha",
+                (Vec3 | Vec4, Vec2) => "; select two components, e.g. .xy",
+                _ => "",
+            };
             return Err(format!(
-                "shader graph reference '{name}' expects {expected:?}, got {actual:?}"
+                "shader graph reference '{name}' expects {expected:?}, got {actual:?}{hint}"
             ));
         }
         Ok(expr)
@@ -82,7 +79,7 @@ impl Symbols {
         }
     }
 
-    fn color(&self, input: Value<[f32; 3]>) -> Result<String, String> {
+    fn vec3(&self, input: Value<[f32; 3]>) -> Result<String, String> {
         match input {
             Value::Literal([r, g, b]) => Ok(format!("vec3<f32>({r:?}, {g:?}, {b:?})")),
             Value::Reference(name) => self.reference(&name, Vec3),
@@ -112,6 +109,12 @@ impl Symbols {
                 uv,
                 speed,
                 time,
+            }
+            | Node::Distort {
+                name,
+                uv,
+                offset: speed,
+                strength: time,
             } => (
                 name,
                 Vec2,
@@ -122,7 +125,35 @@ impl Symbols {
                     self.scalar(time)?
                 ),
             ),
-            Node::Noise { name, uv } => (name, Float, format!("graph_noise({})", self.uv(uv)?)),
+            Node::Sample { name, uv } => (name, Vec4, format!("hook_texel({})", self.uv(uv)?)),
+            Node::Noise { name, uv } => (name, Float, format!("value_noise2({}, 0)", self.uv(uv)?)),
+            Node::Curl { name, uv } => (name, Vec2, format!("grad_curl2({}, 0u)", self.uv(uv)?)),
+            Node::Noise3 {
+                name,
+                position,
+                scale,
+            } => (
+                name,
+                Float,
+                format!(
+                    "value_noise3({} * {}, 0u)",
+                    self.vec3(position)?,
+                    self.scalar(scale)?
+                ),
+            ),
+            Node::Worley {
+                name,
+                position,
+                scale,
+            } => (
+                name,
+                Float,
+                format!(
+                    "worley3_periodic({} * {}, vec3<i32>(0), 0u)",
+                    self.vec3(position)?,
+                    self.scalar(scale)?
+                ),
+            ),
             Node::Mask {
                 name,
                 value,
@@ -165,8 +196,8 @@ impl Symbols {
                 Vec3,
                 format!(
                     "mix({}, {}, {})",
-                    self.color(a)?,
-                    self.color(b)?,
+                    self.vec3(a)?,
+                    self.vec3(b)?,
                     self.scalar(factor)?
                 ),
             ),
@@ -177,7 +208,7 @@ impl Symbols {
             } => (
                 name,
                 Vec3,
-                format!("{} * {}", self.color(color)?, self.scalar(intensity)?),
+                format!("{} * {}", self.vec3(color)?, self.scalar(intensity)?),
             ),
         })
     }
@@ -187,6 +218,13 @@ pub(super) fn compile(graph: Graph, params: &[ShaderParam]) -> Result<String, St
     let mut symbols = Symbols::default();
     for (name, kind, expr) in [
         ("uv", Vec2, "h.uv"),
+        ("world", Vec3, "h.world"),
+        ("local", Vec3, "h.local"),
+        ("normal", Vec3, "h.normal"),
+        ("eye", Vec3, "h.eye"),
+        ("origin", Vec3, "h.origin"),
+        ("wind", Vec4, "h.wind"),
+        ("front", Float, "h.front"),
         ("time", Float, "h.time"),
         ("life", Float, "effect_life()"),
         ("random", Float, "effect_random()"),
@@ -199,9 +237,6 @@ pub(super) fn compile(graph: Graph, params: &[ShaderParam]) -> Result<String, St
         symbols.bind(&p.name, p.kind, format!("p.{}", p.name))?;
     }
     let mut code = String::new();
-    if graph.nodes.iter().any(|n| matches!(n, Node::Noise { .. })) {
-        code.push_str(NOISE);
-    }
     if graph.nodes.iter().any(|n| matches!(n, Node::Polar { .. })) {
         code.push_str(POLAR);
     }
@@ -210,10 +245,16 @@ pub(super) fn compile(graph: Graph, params: &[ShaderParam]) -> Result<String, St
         let (name, kind, expr) = symbols.node(node).map_err(|e| format!("nodes[{i}]: {e}"))?;
         let local = format!("node{i}");
         writeln!(code, "  let {local} = {expr};").unwrap();
-        symbols.bind(&name, kind, local)?;
+        symbols
+            .bind(&name, kind, local)
+            .map_err(|e| format!("nodes[{i}]: {e}"))?;
     }
-    let color = symbols.color(graph.color)?;
-    let alpha = symbols.scalar(graph.alpha)?;
+    let color = symbols
+        .vec3(graph.color)
+        .map_err(|e| format!("color: {e}"))?;
+    let alpha = symbols
+        .scalar(graph.alpha)
+        .map_err(|e| format!("alpha: {e}"))?;
     writeln!(
         code,
         "  return c * vec4<f32>({color}, clamp({alpha}, 0.0, 1.0));\n}}"

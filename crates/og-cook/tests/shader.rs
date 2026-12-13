@@ -53,13 +53,20 @@ export default file.shader({
       {kind:'transform',name:'tiles',uv:'ring',scale:[26,4],offset:[0,0]},
       {kind:'scroll',name:'flow',uv:'tiles',speed:[1,-2],time:'time'},
       {kind:'noise',name:'grain',uv:'flow'},
+      {kind:'noise3',name:'volume',position:'world',scale:3},
+      {kind:'worley',name:'cells',position:'local',scale:5},
+      {kind:'curl',name:'swirl',uv:'flow'},
+      {kind:'multiply',name:'amount',a:'volume',b:0.04},
+      {kind:'distort',name:'warp',uv:'local.xy',offset:'swirl',strength:'amount'},
+      {kind:'sample',name:'tex',uv:'warp'},
       {kind:'mask',name:'band',value:'ring.y',start:0.3,end:1,feather:0.2},
       {kind:'erode',name:'cut',value:'grain',amount:'life',softness:0.12},
       {kind:'multiply',name:'opacity',a:'band',b:'cut'},
-      {kind:'mix',name:'fire',a:[0.5,0.02,0],b:'hot',factor:'grain'},
+      {kind:'multiply',name:'coverage',a:'opacity',b:'tex.a'},
+      {kind:'mix',name:'fire',a:'tex.rgb',b:'hot',factor:'cells'},
       {kind:'tint',name:'glow',color:'fire',intensity:1.5}
     ],
-    color:'glow',alpha:'opacity'
+    color:'glow',alpha:'coverage'
   }
 });"#,
     );
@@ -78,6 +85,24 @@ export default file.shader({
     assert_eq!(shader.defaults()[0], [4.0, 1.6, 0.4, 0.0]);
     for symbol in ["fn surface_color", "effect_life()", "h.time", "p.hot"] {
         assert!(shader.code.contains(symbol), "{}", shader.code);
+    }
+    // Both graph outputs reuse the same texel. Check the other hook targets
+    // too: cook validates lit shaders and effects, not sprite or shadow hooks.
+    assert_eq!(shader.code.matches("hook_texel(").count(), 1);
+    for source in [
+        og_render_data::sprite_module_source(&shader),
+        og_render_data::physical_module_source(&shader),
+        og_render_data::shadow_module_source(&shader),
+        og_render_data::effect_hook_module_source(&shader),
+    ] {
+        let module = naga::front::wgsl::parse_str(&source)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
     }
 }
 
@@ -233,6 +258,22 @@ fn shaders_that_do_not_compile_are_refused_with_the_reason() {
         (
             "code:{nodes:[],color:[1,1,1],alpha:'uv.z'}",
             "invalid component 'uv.z'",
+        ),
+        (
+            "code:{nodes:[{kind:'sample',name:'tex',uv:'uv'}],color:'tex',alpha:1}",
+            "expects Vec3, got Vec4; select .rgb",
+        ),
+        (
+            "code:{nodes:[{kind:'sample',name:'tex',uv:'world'}],color:'tex.rgb',alpha:1}",
+            "nodes[0]: shader graph reference 'world' expects Vec2, got Vec3",
+        ),
+        (
+            "code:{nodes:[{kind:'curl',name:'flow',uv:'normal.xr'}],color:[1,1,1],alpha:1}",
+            "invalid component 'normal.xr'",
+        ),
+        (
+            "code:{nodes:[{kind:'distort',name:'warp',uv:'uv',offset:'time',strength:1}],color:[1,1,1],alpha:1}",
+            "expects Vec2, got Float",
         ),
         (
             "code:{nodes:[{kind:'polar',name:'uv',uv:'uv'}],color:[1,1,1],alpha:1}",
