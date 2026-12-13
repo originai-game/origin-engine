@@ -9,19 +9,18 @@ use crate::format::{self, *};
 use crate::qoa;
 use og_blob::BlobWriter;
 
-pub use og_audio::synth::{
-    L, Layer, MAX_DURATION, MAX_SPREAD, PRESETS, RATE, SfxDesc, Variation, WHITE_NOISE_FREQ, Wave,
-    preset_layers as layers, render, render_desc, render_layers, render_layers_f32,
+use og_audio::synth::{
+    L, Layer, MAX_DURATION, MAX_SPREAD, RATE, Variation, WHITE_NOISE_FREQ, Wave, preset_layers,
+    render_layers,
 };
 
 use crate::runtime::{SOUND_TAKES, take_id};
 
-/// A standalone `file.sfx` declaration using the same factory as hand authors.
-pub fn preset_ts(name: &str, v: Variation) -> String {
-    format!(
-        "import {{ file }} from '@origingame/engine/author';\n\nexport default file.sfx({{\n  preset: {name:?},\n  seed: {},\n  pitch: {},\n  length: {},\n  volume: {},\n}});\n",
-        v.seed, v.pitch, v.length, v.volume
-    )
+#[derive(Clone)]
+struct SfxDesc {
+    label: String,
+    layers: Vec<Layer>,
+    variation: Variation,
 }
 
 fn sample(
@@ -97,7 +96,11 @@ fn layer(
     };
     let layer = Layer {
         wave,
-        sample: input.sample.map(|s| sample(s, resolve)).transpose()?,
+        sample: input
+            .sample
+            .map(|s| sample(s, resolve))
+            .transpose()?
+            .map(Into::into),
         freq,
         freq_end: input.freq_end,
         slide: input.slide.unwrap_or(L.slide),
@@ -133,28 +136,25 @@ fn description(
     input: SfxInput,
     resolve: &mut dyn FnMut(&str) -> Result<super::audio::Pcm, String>,
 ) -> Result<(SfxDesc, u32), String> {
-    let preset = input.preset.map(|preset| {
-        match preset {
-            SfxPreset::Coin => "coin",
-            SfxPreset::Pickup => "pickup",
-            SfxPreset::Powerup => "powerup",
-            SfxPreset::Jump => "jump",
-            SfxPreset::Land => "land",
-            SfxPreset::Footstep => "footstep",
-            SfxPreset::Hit => "hit",
-            SfxPreset::Hurt => "hurt",
-            SfxPreset::Explosion => "explosion",
-            SfxPreset::Laser => "laser",
-            SfxPreset::Whoosh => "whoosh",
-            SfxPreset::Door => "door",
-            SfxPreset::Death => "death",
-            SfxPreset::Click => "click",
-            SfxPreset::Select => "select",
-            SfxPreset::Back => "back",
-            SfxPreset::Error => "error",
-            SfxPreset::Levelup => "levelup",
-        }
-        .to_string()
+    let preset = input.preset.map(|preset| match preset {
+        SfxPreset::Coin => "coin",
+        SfxPreset::Pickup => "pickup",
+        SfxPreset::Powerup => "powerup",
+        SfxPreset::Jump => "jump",
+        SfxPreset::Land => "land",
+        SfxPreset::Footstep => "footstep",
+        SfxPreset::Hit => "hit",
+        SfxPreset::Hurt => "hurt",
+        SfxPreset::Explosion => "explosion",
+        SfxPreset::Laser => "laser",
+        SfxPreset::Whoosh => "whoosh",
+        SfxPreset::Door => "door",
+        SfxPreset::Death => "death",
+        SfxPreset::Click => "click",
+        SfxPreset::Select => "select",
+        SfxPreset::Back => "back",
+        SfxPreset::Error => "error",
+        SfxPreset::Levelup => "levelup",
     });
     let defaults = Variation::default();
     let variation = Variation {
@@ -174,15 +174,19 @@ fn description(
     if !(0.0..=MAX_SPREAD).contains(&variation.spread) {
         return Err(format!("spread is {}: 0 to {MAX_SPREAD}", variation.spread));
     }
-    let mut all_layers = match &preset {
-        Some(name) => layers(name).ok_or_else(|| format!("no sound preset '{name}'"))?,
+    let mut all_layers = match preset {
+        Some(name) => preset_layers(name).ok_or_else(|| format!("no sound preset '{name}'"))?,
         None => Vec::new(),
     };
-    for input in input.layers.unwrap_or_default() {
+    let extra = input.layers.unwrap_or_default();
+    let label = match (preset, extra.len()) {
+        (Some(name), 0) => format!("preset {name}"),
+        (Some(name), n) => format!("preset {name} + {n} layer(s)"),
+        (None, 0) => return Err("file.sfx needs a preset or at least one layer".into()),
+        (None, n) => format!("synth ({n} layer(s))"),
+    };
+    for input in extra {
         all_layers.push(layer(input, resolve)?);
-    }
-    if all_layers.is_empty() {
-        return Err("file.sfx needs a preset or at least one layer".into());
     }
     let len_scale = variation.length.clamp(0.1, 10.0);
     let max_end = all_layers
@@ -196,7 +200,7 @@ fn description(
     }
     Ok((
         SfxDesc {
-            preset,
+            label,
             layers: all_layers,
             variation,
         },
@@ -205,7 +209,7 @@ fn description(
 }
 
 fn cook_desc(desc: &SfxDesc, stamp: u64) -> Result<(Vec<u8>, String), CookError> {
-    let samples = render_desc(desc);
+    let samples = render_layers(&desc.layers, desc.variation);
     let qoa = qoa::encode(&samples, 1, RATE).map_err(CookError)?;
     let frames = samples.len() as u32;
     let meta = SoundMeta {
@@ -214,13 +218,7 @@ fn cook_desc(desc: &SfxDesc, stamp: u64) -> Result<(Vec<u8>, String), CookError>
         frames,
         ..SoundMeta::default()
     };
-    let label = match &desc.preset {
-        Some(name) if desc.layers.len() == layers(name).map_or(0, |l| l.len()) => {
-            format!("preset {name}")
-        }
-        Some(name) => format!("preset {name} + {} layer(s)", desc.layers.len()),
-        None => format!("synth ({} layer(s))", desc.layers.len()),
-    };
+    let label = &desc.label;
     let take = match desc.variation.take {
         0 => String::new(),
         n => format!(", take {n}"),
@@ -265,8 +263,9 @@ fn plan_sfx<'a>(
             let path = crate::cook::source_path::checked(&super::assets_root(s), name)
                 .map_err(|e| format!("sample source '{name}': {e}"))?;
             let bytes = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
-            inputs.push(bytes.clone());
-            super::audio::decode(name, &bytes)
+            let pcm = super::audio::decode(name, &bytes);
+            inputs.push(bytes);
+            pcm
         })
     });
     // A declaration that fails is one output: the sound that reports why.

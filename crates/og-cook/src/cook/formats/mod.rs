@@ -16,7 +16,7 @@ pub(super) mod motion;
 pub(super) mod normal2d;
 pub mod prefab;
 pub(super) mod scene;
-pub mod sfx;
+pub(super) mod sfx;
 pub(super) mod sway2d;
 pub(super) mod texture;
 pub mod texture_array;

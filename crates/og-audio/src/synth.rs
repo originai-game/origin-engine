@@ -29,21 +29,8 @@ pub enum Wave {
     Noise,
 }
 
-impl Wave {
-    pub fn parse(name: &str) -> Option<Wave> {
-        match name {
-            "square" => Some(Wave::Square),
-            "saw" | "sawtooth" => Some(Wave::Saw),
-            "sine" | "sin" => Some(Wave::Sine),
-            "triangle" | "tri" => Some(Wave::Triangle),
-            "noise" => Some(Wave::Noise),
-            _ => None,
-        }
-    }
-}
-
 /// An authored mono recording used instead of an oscillator.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct Sample {
     pub samples: Vec<f32>,
     pub rate: u32,
@@ -56,7 +43,8 @@ pub struct Sample {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layer {
     pub wave: Wave,
-    pub sample: Option<Sample>,
+    /// Takes vary the oscillator parameters but share the immutable recording.
+    pub sample: Option<std::sync::Arc<Sample>>,
     /// Start frequency, Hz. For `Wave::Noise`, `>= 24_000 Hz` (or `<= 0`) runs
     /// full-rate white noise; lower values run sample-and-hold at `freq` Hz.
     pub freq: f64,
@@ -525,26 +513,6 @@ fn poly_blep(t: f64, dt_phase: f64) -> f64 {
     } else {
         0.0
     }
-}
-
-/// A parsed or programmatic SFX description: optional preset plus layers and
-/// variation parameters.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SfxDesc {
-    pub preset: Option<String>,
-    pub layers: Vec<Layer>,
-    pub variation: Variation,
-}
-
-/// Renders a preset: mono 16-bit PCM at [`RATE`]. `None` for an unknown name.
-pub fn render(name: &str, v: Variation) -> Option<Vec<i16>> {
-    let layers = preset_layers(name)?;
-    Some(render_layers(&layers, v))
-}
-
-/// Renders a parsed [`SfxDesc`]: mono 16-bit PCM at [`RATE`].
-pub fn render_desc(desc: &SfxDesc) -> Vec<i16> {
-    render_layers(&desc.layers, desc.variation)
 }
 
 /// Renders arbitrary oscillator layers into normalised mono `f32` PCM (`[-1, 1]`)

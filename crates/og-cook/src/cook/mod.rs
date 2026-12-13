@@ -42,10 +42,10 @@ pub use formats::texture::{
     Image as DecodedImage, decode as decode_image, orientation as image_orientation,
 };
 pub use formats::{
-    anim, audio, cube_source, icons, ktx2_source, model_text, prefab, sfx, texture_array, timeline,
+    anim, audio, cube_source, icons, ktx2_source, model_text, prefab, texture_array, timeline,
     video, vox,
 };
-use formats::{font, font_pack, model, motion, scene, texture};
+use formats::{font, font_pack, model, motion, scene, sfx, texture};
 pub use og_author::cache::atomic_write;
 pub use og_author::{
     file_types, generator, schemas::engine_schemas, source_content, source_index, source_metadata,

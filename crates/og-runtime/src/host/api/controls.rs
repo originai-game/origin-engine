@@ -388,7 +388,7 @@ pub fn og_audio_create_sound(world: u32, desc: Option<&[u8]>) -> Result<u64, Str
     })()
 }
 
-fn synth_render(d: &wire::SfxDesc) -> Result<Vec<f32>, String> {
+fn synth_render(d: wire::SfxDesc) -> Result<Vec<f32>, String> {
     use og_audio::synth::{Layer, Sample, Variation, Wave, preset_layers, render_layers_f32};
     for (name, val) in [
         ("pitch", d.pitch),
@@ -402,7 +402,7 @@ fn synth_render(d: &wire::SfxDesc) -> Result<Vec<f32>, String> {
     }
     let layers: Vec<Layer> = if !d.layers.is_empty() {
         let mut out = Vec::with_capacity(d.layers.len());
-        for (i, l) in d.layers.iter().enumerate() {
+        for (i, l) in d.layers.into_iter().enumerate() {
             let nums = [
                 l.freq,
                 l.freq_end,
@@ -431,16 +431,15 @@ fn synth_render(d: &wire::SfxDesc) -> Result<Vec<f32>, String> {
             if nums.iter().any(|x| !x.is_finite()) {
                 return Err(format!("desc.layers[{i}] contains a non-finite parameter"));
             }
-            let sample = l.sample.as_ref().map(|s| {
+            let sample = l.sample.map(|s| {
                 if s.samples.is_empty() || s.samples.iter().any(|v| !v.is_finite() || v.abs() > 1.0)
                     || !(8000..=192000).contains(&s.rate) || !s.reference.is_finite() || s.reference <= 0.0
                     || l.fm_index != 0.0 || l.fm_freq != 0.0 {
                     return Err(format!("desc.layers[{i}].sample needs finite mono PCM in -1..1, rate 8000..192000 and positive reference; FM is oscillator-only"));
                 }
-                Ok(Sample { samples: s.samples.clone(), rate: s.rate, reference: f64::from(s.reference), looping: s.r#loop })
+                Ok(Sample { samples: s.samples, rate: s.rate, reference: f64::from(s.reference), looping: s.r#loop }.into())
             }).transpose()?;
             out.push(Layer {
-                sample,
                 wave: match l.wave {
                     wire::SfxWave::Square => Wave::Square,
                     wire::SfxWave::Saw => Wave::Saw,
@@ -451,9 +450,10 @@ fn synth_render(d: &wire::SfxDesc) -> Result<Vec<f32>, String> {
                 // Unset: the oscillators' 440, and white for noise.
                 freq: match l.wave {
                     _ if l.freq > 0.0 => f64::from(l.freq),
-                    wire::SfxWave::Noise if l.sample.is_none() => og_audio::synth::WHITE_NOISE_FREQ,
+                    wire::SfxWave::Noise if sample.is_none() => og_audio::synth::WHITE_NOISE_FREQ,
                     _ => og_audio::synth::L.freq,
                 },
+                sample,
                 freq_end: (l.freq_end > 0.0).then(|| f64::from(l.freq_end)),
                 slide: f64::from(l.slide),
                 arp_at: f64::from(l.arp_at),
@@ -511,7 +511,7 @@ fn synth_render(d: &wire::SfxDesc) -> Result<Vec<f32>, String> {
 
 pub fn og_audio_synth(desc: Option<&[u8]>) -> Result<wire::SfxSamples, String> {
     let d: wire::SfxDesc = wire::decode(desc, "desc")?;
-    let samples = synth_render(&d)?;
+    let samples = synth_render(d)?;
     Ok(wire::SfxSamples {
         samples,
         rate: og_audio::synth::RATE,
@@ -522,7 +522,7 @@ pub fn og_audio_synth(desc: Option<&[u8]>) -> Result<wire::SfxSamples, String> {
 pub fn og_audio_create_synth_sound(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     let eng = engine(world)?;
     let d: wire::SfxDesc = wire::decode(desc, "desc")?;
-    let samples = synth_render(&d)?;
+    let samples = synth_render(d)?;
     let pcm: Vec<i16> = samples
         .into_iter()
         .map(|x| (f64::from(x).clamp(-1.0, 1.0) * 32767.0).round() as i16)
