@@ -445,12 +445,18 @@ impl<T> PartialEq for ScratchCell<T> {
     }
 }
 
+// Keep the solver's lexicographic sort local to this crate: a plain tuple
+// otherwise shares an unoptimised sort with unrelated dev dependencies.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct ContactPair(usize, usize);
+
 #[derive(Debug, Default)]
 pub(crate) struct SelfCollideScratch {
     v_cells: Vec<([i32; 3], usize)>,
-    vt_candidates: Vec<(usize, usize)>,
+    vt_candidates: Vec<ContactPair>,
     e_cells: Vec<([i32; 3], usize)>,
-    ee_candidates: Vec<(usize, usize)>,
+    e_min: Vec<[i32; 3]>,
+    ee_candidates: Vec<ContactPair>,
 }
 
 #[derive(Debug, Default)]
@@ -776,7 +782,7 @@ pub(crate) fn self_collide_with_scratch(
                             break;
                         }
                         if !ids.contains(&(i as u32)) {
-                            scratch.vt_candidates.push((i, t));
+                            scratch.vt_candidates.push(ContactPair(i, t));
                         }
                     }
                 }
@@ -791,14 +797,13 @@ pub(crate) fn self_collide_with_scratch(
                     continue;
                 }
                 if !ids.contains(&(i as u32)) {
-                    scratch.vt_candidates.push((i, t));
+                    scratch.vt_candidates.push(ContactPair(i, t));
                 }
             }
         }
     }
     scratch.vt_candidates.sort_unstable();
-    scratch.vt_candidates.dedup();
-    for &(i, t) in &scratch.vt_candidates {
+    for &ContactPair(i, t) in &scratch.vt_candidates {
         let ids = triangles[t].map(|i| i as usize);
         let [a, b, c] = ids.map(|j| points[j]);
         let (q, bary) = closest(points[i], a, b, c);
@@ -835,9 +840,11 @@ pub(crate) fn self_collide_with_scratch(
             .map(|x| (x / size).floor().clamp(-1e8, 1e8) as i32)
     };
     scratch.e_cells.clear();
+    scratch.e_min.clear();
     for (i, &(a, b, _)) in edges.iter().enumerate() {
         let lo = cell(points[a].min(points[b]) - Vec3::splat(thickness));
         let hi = cell(points[a].max(points[b]) + Vec3::splat(thickness));
+        scratch.e_min.push(lo);
         for x in lo[0]..=hi[0] {
             for y in lo[1]..=hi[1] {
                 for z in lo[2]..=hi[2] {
@@ -861,16 +868,22 @@ pub(crate) fn self_collide_with_scratch(
             for q in (p + 1)..run_end {
                 let j = scratch.e_cells[q].1;
                 let (c, d, _) = edges[j];
-                if a != c && a != d && b != c && b != d {
-                    scratch.ee_candidates.push((i, j));
+                // Emit only in the first shared cell of the two boxes.
+                if a != c
+                    && a != d
+                    && b != c
+                    && b != d
+                    && (0..3)
+                        .all(|axis| key[axis] == scratch.e_min[i][axis].max(scratch.e_min[j][axis]))
+                {
+                    scratch.ee_candidates.push(ContactPair(i, j));
                 }
             }
         }
         run_start = run_end;
     }
     scratch.ee_candidates.sort_unstable();
-    scratch.ee_candidates.dedup();
-    for &(i, j) in &scratch.ee_candidates {
+    for &ContactPair(i, j) in &scratch.ee_candidates {
         let (a, b, _) = edges[i];
         let (c, d, _) = edges[j];
         let u = points[b] - points[a];
