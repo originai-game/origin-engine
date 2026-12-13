@@ -539,6 +539,8 @@ pub struct SceneFrame {
     /// gpu/deferred.rs), where any other frame waits for every pipeline it
     /// meets. False by default; a capture always waits.
     pub display: bool,
+    /// Warm the scripted frame's shaders without blocking a display draw.
+    pub prepare_scripted: bool,
 }
 
 impl SceneFrame {

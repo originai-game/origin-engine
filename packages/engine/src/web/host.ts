@@ -250,7 +250,7 @@ export interface WebExtras {
   /** The work a played tick first reaches, without a tick (og_runtime::warm_tick). */
   og_web_warm_tick?(engine: number): void;
   /** Brackets the probe's `frame` with "scripted" and "display" (og-runtime's FrameKind). */
-  og_web_frame_kind(engine: number, kind: "display" | "scripted" | "recorded"): Uint8Array;
+  og_web_frame_kind(engine: number, kind: "display" | "prepare" | "scripted" | "recorded"): Uint8Array;
   /** Test hook: destroy the GPU device; the renderer is made again on a new one and the game goes on. */
   og_web_lose_device?(engine: number): boolean;
   /** The frames the renderer drew that the GPU has not finished (og-render's Renderer::frames_in_flight). */

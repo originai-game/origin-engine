@@ -9,7 +9,7 @@ import type { EnginePerfReport, ProbeMemory } from "../../../types/index.d.ts";
 import type { HostDevRefresh, WebLanesReport, WebPipelineCompile } from "../../../types/internal.d.ts";
 import { deviceReport } from "../boot.ts";
 import { adapterName } from "../webgpu.ts";
-import { compiling } from "./device.ts";
+import { compiling, currentDevice, GPU_STALL_MS } from "./device.ts";
 import { pumpRoom } from "./platform.ts";
 import { pumpShared } from "./shared.ts";
 import type { Run } from "./run.ts";
@@ -76,37 +76,63 @@ export function callsOf(run: Run): Calls {
       // task, where a cold driver cache outlasted Chrome's watchdog. So before an engine's first scripted frame, display
       // frames that do not tick (frame(0), as the play gate's first frame) start what it draws with on the browser's
       // asynchronous constructors, until one draws the whole scene with none compiling.
-      const settled = async () => {
-        while (!run.crashed && run.engine === e && compiling(run.glue) > 0) await new Promise((resolve) => setTimeout(resolve, 16));
+      const device = currentDevice();
+      const check = () => {
         if (run.crashed || run.engine !== e) throw new Error("the engine stopped before the scripted frame");
+        if (currentDevice() !== device) throw new Error("WebGPU device lost or replaced during the scripted frame");
       };
-      if (run.prepared !== e) {
-        run.prepared = e;
+      const wait = async (remaining: () => number, interval: number, work: string) => {
+        let previous = Infinity;
+        let completed = device?.completed;
+        let since = performance.now();
+        for (;;) {
+          check();
+          const left = remaining();
+          if (left <= 0) return;
+          if (left < previous || completed !== device?.completed) since = performance.now();
+          if (performance.now() - since >= GPU_STALL_MS) throw new Error(`WebGPU ${work} stalled during the scripted frame`);
+          previous = left;
+          completed = device?.completed;
+          await new Promise((resolve) => setTimeout(resolve, interval));
+        }
+      };
+      const settled = () => wait(() => compiling(run.glue), 16, "pipeline compilation");
+      const kind = (name: "prepare" | "display" | "scripted") => {
+        const result = decodeWire<Result<void>>(run.glue!.og_web_frame_kind(e.id, name));
+        if (!result.ok) throw new Error(result.reason);
+      };
+      if (run.prepared?.engine !== e || run.prepared.device !== device) {
         for (let i = 0; i < PREPARE_FRAMES; i++) {
           await settled();
-          run.relay(e.frame(0));
+          check();
+          kind("prepare");
+          try {
+            run.relay(e.frame(0));
+          } finally {
+            kind("display");
+          }
           if (run.glue!.og_web_frame_skipped() === 0 && compiling(run.glue) === 0) break;
         }
       }
       await settled();
+      check();
+      run.prepared = { engine: e, device };
       // A harness's frame is scripted: it waits for every pipeline it meets (og-render gpu/deferred.rs), as the
       // native one does. Its time is the harness's and the machine's, not the display's: automatic quality must
       // not read it (a loaded machine stepped the same script down a render-scale rung at a different tick each run).
-      const scripted = decodeWire<Result<void>>(run.glue!.og_web_frame_kind(e.id, "scripted"));
-      if (!scripted.ok) throw new Error(scripted.reason);
+      kind("scripted");
       let answered: ReturnType<typeof e.frame>;
       try {
         answered = e.frame(Number(ms));
       } finally {
-        const display = decodeWire<Result<void>>(run.glue!.og_web_frame_kind(e.id, "display"));
-        if (!display.ok) throw new Error(display.reason);
+        kind("display");
       }
       run.relay(answered);
       pumpRoom(e);
       pumpShared(e);
       // No display paces it: it answers once one frame is left on the GPU, as a native offscreen frame waits for
       // frame N-2. Unbounded, a software GPU fell a minute behind, and a capture waited out its budget behind them.
-      while (run.glue!.og_web_frames_in_flight(e.id) > 1) await new Promise((r) => setTimeout(r, 1));
+      await wait(() => run.glue!.og_web_frames_in_flight(e.id) - 1, 1, "frame submission");
       return answered;
     },
     /** og.shared.status on this page, as `og run --json` reports it natively (`shared`). */

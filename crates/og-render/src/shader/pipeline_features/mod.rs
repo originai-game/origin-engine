@@ -43,7 +43,7 @@
 //!
 //! The full variant is made ahead when the renderer warms
 //! ([`Renderer::warm`](crate::Renderer::warm)), as the variant a feature
-//! that turns on draws with meanwhile. Scripted frames wait for the
+//! that turns on draws with meanwhile. Native scripted frames wait for the
 //! variant made for exactly their features, as they wait for every other
 //! pipeline they draw with. Diagnostic views wait for the full variant: a
 //! beauty-only variant must never silently replace the requested
@@ -51,10 +51,8 @@
 //! draws with the full variants, waiting for them: its bytes are a function
 //! of the world and the presentation state, never of
 //! which variants have compiled, and the variants' binaries differ in their
-//! last bit. The web takes the same path, its compiler the browser's
-//! asynchronous calls: a cold driver compiles each full lit variant for
-//! seconds there, and a large scene's first frame waited for dozens of
-//! them.
+//! last bit. Web scripted frames use the capture variant from the start
+//! so a cold driver never has to build both sets for a scripted run.
 //!
 //! A renderer made without some of them ([`LitFeatures`],
 //! `RenderDesc::without`) has their overrides false in the text of every

@@ -17,31 +17,114 @@ type Adapter = { info?: { vendor?: string; architecture?: string } };
 
 /** Called with the adapter as the renderer asks it for its device (before any pipeline is made): auto's pick. */
 let onAdapter: ((adapter: Adapter) => void) | null = null;
+let onLoss: ((message: string) => void) | null = null;
 
 // Even asynchronous constructors contend with synchronous draws for the driver.
 // Keep a cold scene from sending a hundred compiles into the GPU process at once.
-const compilers = new WeakMap<object, { busy: number; waiting: Array<() => void> }>();
-async function compile(device: object, make: () => Promise<unknown>): Promise<unknown> {
-  let queue = compilers.get(device);
-  if (!queue) {
-    queue = { busy: 0, waiting: [] };
-    compilers.set(device, queue);
+const MAX_COMPILERS = 3;
+// Bound a stall, not the total cold compile time of a scene.
+export const GPU_STALL_MS = 60_000;
+type Device = { lost: Promise<{ reason: string; message: string }>; queue: GpuQueue; destroy(): void };
+type Job = { make: () => Promise<unknown>; resolve(value: unknown): void; reject(error: unknown): void };
+
+class Compiler {
+  readonly device: Device;
+  readonly #waiting: Job[] = [];
+  readonly #running = new Set<Job>();
+  #timer?: ReturnType<typeof setTimeout>;
+  #closed?: Error;
+  warmsInFlight = 0;
+  completed = 0;
+
+  constructor(device: Device) {
+    this.device = device;
   }
-  const { waiting } = queue;
-  if (queue.busy === 3) await new Promise<void>((resume) => waiting.push(resume));
-  else queue.busy++;
-  try {
-    return await make();
-  } finally {
-    const next = waiting.shift();
-    if (next) next();
-    else queue.busy--;
+
+  compile(make: Job["make"]): Promise<unknown> {
+    if (this.#closed) return Promise.reject(this.#closed);
+    return new Promise((resolve, reject) => {
+      this.#waiting.push({ make, resolve, reject });
+      if (this.#running.size < MAX_COMPILERS) this.#start();
+    });
+  }
+
+  #start(): void {
+    const job = this.#waiting.shift();
+    if (!job) return;
+    this.#running.add(job);
+    if (this.#running.size === 1) this.#watch();
+    const finish = (settle: Job["resolve"]) => (value: unknown) => {
+      if (!this.#running.delete(job)) return;
+      settle(value);
+      this.completed++;
+      this.#watch();
+      this.#start();
+    };
+    // A descriptor conversion can throw before the browser returns a promise.
+    try {
+      job.make().then(finish(job.resolve), finish(job.reject));
+    } catch (error) {
+      queueMicrotask(() => finish(job.reject)(error));
+    }
+  }
+
+  #watch(): void {
+    clearTimeout(this.#timer);
+    if (!this.#running.size) return;
+    this.#timer = setTimeout(() => {
+      // WebGPU cannot abort an individual constructor. Retire this device rather
+      // than starting more work behind it or replaying the backlog synchronously.
+      const error = new Error("WebGPU pipeline compilation stalled");
+      this.cancel(error);
+      this.device.destroy();
+      onLoss?.(error.message);
+    }, GPU_STALL_MS);
+  }
+
+  cancel(error: Error): void {
+    if (this.#closed) return;
+    // pipeline_pool/web.rs must not retry a cancelled job on the retired device.
+    error.name = "OgPipelineCancelled";
+    this.#closed = error;
+    clearTimeout(this.#timer);
+    for (const job of this.#running) job.reject(error);
+    this.#running.clear();
+    for (const job of this.#waiting.splice(0)) job.reject(error);
+    if (current === this) current = null;
   }
 }
 
-/** What hears the adapter when the renderer asks it for its device (start.ts: auto's pick). */
-export function onDeviceAdapter(heard: (adapter: Adapter) => void): void {
+const compilers = new WeakMap<object, Compiler>();
+let current: Compiler | null = null;
+export const currentDevice = () => current;
+
+/** One renderer per Worker. Lost and submitted-work callbacks belong to that device only. */
+export function watchDevice(device: Device): Compiler {
+  current?.cancel(new Error("WebGPU device replaced"));
+  const compiler = new Compiler(device);
+  compilers.set(device, compiler);
+  current = compiler;
+  void device.lost.then((l) => {
+    if (current !== compiler) return;
+    const error = new Error(`WebGPU device lost: reason=${l.reason} message=${l.message}`);
+    compiler.cancel(error);
+    onLoss?.(error.message);
+  });
+  return compiler;
+}
+
+let request = 0;
+export function stopDevice(): void {
+  request++;
+  onAdapter = null;
+  onLoss = null;
+  current?.cancel(new Error("WebGPU renderer stopped"));
+}
+
+/** The adapter for auto's pick and any failure of the active device. */
+export function onDeviceAdapter(heard: (adapter: Adapter) => void, lost: (message: string) => void): void {
   onAdapter = heard;
+  onLoss = lost;
 }
 
 {
@@ -79,24 +162,28 @@ export function onDeviceAdapter(heard: (adapter: Adapter) => void): void {
           pending.push(Promise.resolve(now));
           return now;
         }
-        const promise = compile(this, () => this[started]!(desc) as Promise<unknown>);
+        const promise = compilers.get(this)!.compile(() => this[started]!(desc) as Promise<unknown>);
         pending.push(promise);
         return promise;
       };
     }
   }
   const proto = (globalThis as { GPUAdapter?: { prototype: { requestDevice(...a: unknown[]): Promise<GPUDeviceLike> } } }).GPUAdapter?.prototype;
-  type GPUDeviceLike = { lost: Promise<{ reason: string; message: string }>; queue: GpuQueue; addEventListener(t: string, f: (e: { error?: { message?: string } }) => void): void };
+  type GPUDeviceLike = Device & { addEventListener(t: string, f: (e: { error?: { message?: string } }) => void): void };
   if (proto) {
     const requestDevice = proto.requestDevice;
     proto.requestDevice = async function (this: unknown, ...a: unknown[]) {
+      const id = ++request;
       onAdapter?.(this as Adapter);
       const device = await requestDevice.apply(this, a);
-      gpuQueue = device.queue;
-      void device.lost.then((l) => console.error(`[og] WebGPU device lost: reason=${l.reason} message=${l.message}`));
+      if (id !== request) {
+        device.destroy();
+        throw new Error("WebGPU device request superseded");
+      }
+      const compiler = watchDevice(device);
       let errors = 0;
       device.addEventListener("uncapturederror", (e) => {
-        if (errors++ < 20) console.error(`[og] WebGPU error: ${e.error?.message}`);
+        if (current === compiler && errors++ < 20) console.error(`[og] WebGPU error: ${e.error?.message}`);
       });
       return device;
     };
@@ -173,8 +260,6 @@ export function compiling(glue: Glue | null | undefined): number {
 }
 
 type GpuQueue = { submit(buffers: unknown[]): void; onSubmittedWorkDone(): Promise<unknown> };
-/** The renderer's device queue (set when the wasm asks for its device). */
-let gpuQueue: GpuQueue | null = null;
 /**
  * Warmed pipelines the GPU process has not finished yet. A synchronous createRenderPipeline returns at once in
  * the Worker; Chrome sends it to the GPU process only when something flushes its wire (a submit), and the GPU
@@ -183,9 +268,7 @@ let gpuQueue: GpuQueue | null = null;
  * it (11 s on a Pixel 10, warm cache; 15 s for a probe capture on a cold Metal cache). So each warm call is
  * flushed (an empty submit) and the next one waits until the queue's work so far, its compile included, is done:
  * the warm-up compiles behind the gate, and a tap or a capture waits for at most WARM_AHEAD compiles.
- */
-let warmsInFlight = 0;
-/**
+ *
  * The warm calls whose compile may be in flight at once. One was the bound until Firefox: Gecko sends a
  * pipeline to its GPU process at once (no wire to flush), but answers onSubmittedWorkDone about 100 ms
  * after an empty submit even on an idle device, with outliers of seconds, so a warm-up paced one a
@@ -195,17 +278,19 @@ let warmsInFlight = 0;
  */
 const WARM_AHEAD = 3;
 /** Whether the warm-up waits for a compile in flight before its next call. */
-export const warmBusy = () => warmsInFlight >= WARM_AHEAD;
+export const warmBusy = () => (current?.warmsInFlight ?? 0) >= WARM_AHEAD;
 /** Runs one warm call; until its compile is done in the GPU process, it counts in `warmsInFlight`. */
 export function warmPaced(warm: () => boolean): boolean {
   const more = warm();
-  if (more && gpuQueue) {
-    warmsInFlight++;
+  const compiler = current;
+  if (more && compiler) {
+    const gpuQueue = compiler.device.queue;
     const done = () => {
-      warmsInFlight--;
+      compiler.warmsInFlight--;
     };
     gpuQueue.submit([]);
     gpuQueue.onSubmittedWorkDone().then(done, done);
+    compiler.warmsInFlight++;
   }
   return more;
 }

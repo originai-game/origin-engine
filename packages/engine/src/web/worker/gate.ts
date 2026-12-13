@@ -146,7 +146,7 @@ export class Gate {
   present(): void {
     const run = this.#run;
     const engine = run.engine;
-    if (!engine || run.playing || this.settling) return;
+    if (!engine || run.crashed || run.playing || this.settling) return;
     const waiting = this.#waiting;
     try {
       const answered = engine.frame(0);
@@ -169,6 +169,7 @@ export class Gate {
           bar();
           const poll = () => {
             waiting.again = 0;
+            if (run.crashed || run.engine !== engine) return;
             if (compiling(run.glue) > 0) {
               bar();
               waiting.again = setTimeout(poll, 50);

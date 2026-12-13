@@ -137,6 +137,7 @@ impl RenderScene {
                 css_height: 0.0,
                 reference: false,
                 display: false,
+                prepare_scripted: false,
             },
             lighting: SceneLighting {
                 light: DirectionalLight::default(),

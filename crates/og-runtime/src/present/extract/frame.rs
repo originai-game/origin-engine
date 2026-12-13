@@ -126,6 +126,7 @@ fn begin(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Begun {
     // other kind waits for the pipelines it meets (og-render
     // gpu/deferred.rs, `FrameKind`).
     rs.scene.frame.display = rs.display.kind.displayed() && !rs.display.capture_only;
+    rs.scene.frame.prepare_scripted = rs.display.kind == crate::FrameKind::Prepare;
     let scene = &mut rs.scene;
     scene.objects.instances.clear();
     scene.lighting.lights.clear();

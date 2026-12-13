@@ -232,6 +232,15 @@ pub(crate) fn submit<P: 'static>(label: String, make: Rc<dyn Fn() -> P>) -> Pipe
                 slot.resolve(Ok(replay(&pipelines, &*replayed)));
                 finish(idx, "async");
             }
+            // The worker retired this device. Its renderer and tickets are
+            // discarded on recovery; never replay the backlog on a lost GPU.
+            Err(error)
+                if error
+                    .dyn_ref::<js_sys::Error>()
+                    .is_some_and(|e| e.name() == "OgPipelineCancelled") =>
+            {
+                finish(idx, "cancelled");
+            }
             // A refused pipeline is made synchronously, so wgpu reports its error as it would.
             Err(_) => {
                 slot.resolve(Ok(replayed()));

@@ -296,7 +296,11 @@ pub fn og_web_gpu(engine: u32) -> Vec<u8> {
 /// sample of automatic quality.
 #[wasm_bindgen]
 pub fn og_web_frame_kind(engine: u32, kind: &str) -> Vec<u8> {
-    wire::encode_result(og_runtime::FrameKind::parse(kind).map(|kind| {
+    let kind = match kind {
+        "prepare" => Ok(og_runtime::FrameKind::Prepare),
+        _ => og_runtime::FrameKind::parse(kind),
+    };
+    wire::encode_result(kind.map(|kind| {
         og_runtime::set_frame_kind(engine, kind);
     }))
 }

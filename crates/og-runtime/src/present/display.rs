@@ -248,6 +248,8 @@ pub enum FrameKind {
     /// compile, and automatic quality samples it.
     #[default]
     Display,
+    /// A zero-tick display draw warming the pipelines of a scripted run.
+    Prepare,
     /// Stepped for a script or a harness (`og run` without `--realtime`,
     /// the web Worker's probe `frame`): it never waits, and reproduces run
     /// to run, so it reads a fade by its ticks. Drawn at the configured
@@ -263,7 +265,7 @@ impl FrameKind {
     /// Drawn for the display: automatic quality samples it, and a fade
     /// waits for its pipelines in it.
     pub fn displayed(self) -> bool {
-        self == FrameKind::Display
+        matches!(self, FrameKind::Display | FrameKind::Prepare)
     }
 
     /// It waits for the work due by its tick (`crate::present::barrier`).

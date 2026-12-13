@@ -12,7 +12,7 @@ import type { WebExtras, WebGlue } from "../host.ts";
 import { drainRing, stampAt, takeRingSlots, type InjectedInput } from "../input.ts";
 import { PlatformCounter } from "../settle.ts";
 import type { HostError } from "../shell.ts";
-import { compiling } from "./device.ts";
+import { type currentDevice, stopDevice } from "./device.ts";
 import type { WorkerScope } from "./messages.ts";
 import { BootClock, EngineTrace, PageRelay, ProbeRequests } from "./state.ts";
 
@@ -58,7 +58,7 @@ export class Run {
   /** A manual clock has taken over; the play gate no longer has idle time. */
   driven = false;
   /** The engine whose first scripted frame had its pipelines prepared (worker/calls.ts `frame`). */
-  prepared: unknown = null;
+  prepared: { engine: Engine; device: ReturnType<typeof currentDevice> } | null = null;
   ready = false;
   crashed = false;
   firstFrame = false;
@@ -172,18 +172,24 @@ export class Run {
   async destroy(): Promise<void> {
     const engine = this.engine;
     this.engine = null;
+    this.prepared = null;
     this.playing = false;
     this.rendering = false;
     this.probes.rings = undefined;
-    this.audio?.close();
-    this.audio = null;
     try {
-      engine?.destroy();
-      // Destroying the renderer cancels held entries, not pipelines Dawn
-      // already compiles. Their wasm callbacks must finish before Dawn closes.
-      while (compiling(this.glue) > 0) await new Promise((done) => setTimeout(done, 1));
+      try {
+        this.audio?.close();
+      } finally {
+        this.audio = null;
+        engine?.destroy();
+      }
     } finally {
+      // Drop the tickets first so a rejection cannot trigger a synchronous
+      // fallback. Drain the wasm promise microtasks before Dawn closes, not
+      // the driver's uninterruptible constructors or a stale stats counter.
+      stopDevice();
       this.glue = null;
+      await new Promise((done) => setTimeout(done, 0));
     }
   }
 }

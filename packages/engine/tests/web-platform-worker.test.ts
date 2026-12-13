@@ -36,12 +36,13 @@ test("a scripted frame starts its pipelines with a frame that does not tick, and
   expect(events).toEqual([]);
   settled = 2;
   await first;
-  expect(events).toEqual(["draw 0", "scripted", "draw 17", "display"]);
+  expect(events).toEqual(["prepare", "draw 0", "display", "scripted", "draw 17", "display"]);
+  events.length = 0;
   settled = 0;
   const pending = frame(engine, [19]);
   run.engine = null;
   await expect(pending).rejects.toThrow("engine stopped");
-  expect(events).toHaveLength(4);
+  expect(events).toEqual([]);
 });
 
 function frameBytes(payload: Uint8Array): Uint8Array {

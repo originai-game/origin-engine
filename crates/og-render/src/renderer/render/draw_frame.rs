@@ -38,7 +38,12 @@ impl Renderer {
         crate::deferred::take_waited_us();
         self.surface_wait_ms.set(0.0);
 
-        let features = if self.capturing {
+        // Browser-driven frames and their readbacks share a single binary.
+        // Interactive frames still specialise to the active scene.
+        let features = if self.capturing
+            || (cfg!(target_arch = "wasm32")
+                && (!scene.frame.display || scene.frame.prepare_scripted))
+        {
             crate::pipeline_features::Features::ALL
         } else {
             super::setup::scene_features(scene)
