@@ -174,13 +174,17 @@ pub struct Mesh {
 
 /// Reads an input that must be a mesh file.
 pub fn load_mesh(files: &dyn Files, input: &Path, d: &Import) -> Result<Mesh, Failure> {
+    mesh_bytes(files, input, read_mesh(files, input)?, d)
+}
+
+pub(super) fn read_mesh(files: &dyn Files, input: &Path) -> Result<Vec<u8>, Failure> {
     if !is_mesh(input) {
         return Err(Failure::Usage(format!(
             "this tool takes a mesh file ({})",
             MESH_EXTENSIONS.join(", ")
         )));
     }
-    mesh_bytes(files, input, files.read(input)?, d)
+    files.read(input)
 }
 
 /// [`load_mesh`] with its bytes read, also used for cooked model exports.

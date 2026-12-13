@@ -15,6 +15,25 @@ const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
+
+#[test]
+fn fork_replays_held_input_and_only_the_original_pending_steps() {
+    let mut h = build(7, false);
+    h.result(
+        "commands",
+        json!({"script":"0:key_down:ArrowRight;0.5:key_up:ArrowRight"}),
+    );
+    h.result("advance", json!({"steps":15}));
+    let snap = h.result("snapshot", json!({}));
+    h.result("advance", json!({"steps":45}));
+    let hash = h.world.world_hash();
+    assert!((h.player_x() - 4.0).abs() < 0.1);
+    h.result("commands", json!({"script":"0:key_down:ArrowLeft"}));
+    assert_eq!(h.result("restore", json!({"id":snap["id"]})), true);
+    assert_eq!(h.result("advance", json!({"steps":45})), 60);
+    assert_eq!(h.world.world_hash(), hash);
+}
+
 /// Calls and their answers, in order, for the evidence file.
 struct Transcript {
     h: Harness,

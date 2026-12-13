@@ -318,6 +318,8 @@ static INSPECT_MODEL_ACTION: TypedAction<model::actions::InspectModelAction> =
     TypedAction::new(model::actions::InspectModelAction);
 static INSPECT_SPRITE_ACTION: TypedAction<sprite::InspectSpriteAction> =
     TypedAction::new(sprite::InspectSpriteAction);
+static INSPECT_SVG_ACTION: TypedAction<svg::InspectSvgAction> =
+    TypedAction::new(svg::InspectSvgAction);
 static INSPECT_VIDEO_ACTION: TypedAction<video::InspectVideoAction> =
     TypedAction::new(video::InspectVideoAction);
 static PREVIEW_UI_ACTION: TypedAction<ui::PreviewUiAction> = TypedAction::new(ui::PreviewUiAction);
@@ -417,6 +419,7 @@ pub fn all_actions() -> Vec<&'static dyn ErasedAction> {
         &INSPECT_COMPARE_ACTION,
         &INSPECT_MODEL_ACTION,
         &INSPECT_SPRITE_ACTION,
+        &INSPECT_SVG_ACTION,
         &INSPECT_VIDEO_ACTION,
         &PREVIEW_UI_ACTION,
         &PREVIEW_VFX_ACTION,

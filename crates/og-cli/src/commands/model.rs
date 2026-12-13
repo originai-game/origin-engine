@@ -45,6 +45,7 @@ pub mod preview;
 pub mod process;
 pub mod repair;
 pub mod report;
+mod round_trip;
 pub mod source;
 pub mod thin;
 pub mod unwrap;

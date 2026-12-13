@@ -759,9 +759,9 @@ impl Probe {
         }))
     }
 
-    /// `snapshot`: the whole world, kept in this process.
+    /// `snapshot`: the world, pending script and checks, kept in this process.
     pub fn snapshot(&mut self, world: &World) -> Value {
-        self.saves.snapshot(&mut self.host, world)
+        self.save_fork(world)
     }
 
     /// `timeline`: the run's events since the last call, in order, with
@@ -775,14 +775,7 @@ impl Probe {
     /// A `quit` that ran is undone with it: the restored world is from
     /// before it, and its ticks play again (`og run --forks`).
     pub fn restore(&mut self, world: &mut World, id: &str) -> bool {
-        let Some(saved) = self.saves.find(id) else {
-            return false;
-        };
-        let ok = self.host.load(world, &saved).is_ok();
-        if ok {
-            self.clock.quit = false;
-        }
-        ok
+        self.load_fork(world, id)
     }
 
     /// `dump` by name (IDL `probe.DumpResult`): the built-in dumps

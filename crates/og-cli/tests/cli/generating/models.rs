@@ -1,5 +1,96 @@
 use super::*;
 
+#[test]
+fn inspect_model_round_trip_measures_the_supplied_glb() {
+    use og_interop::gltf::write::glb;
+    use og_shape::math::{DVec2, DVec3};
+    use og_shape::mesh::Solid;
+    use og_shape_tools::{Part, Scene};
+    use serde_json::json;
+
+    let root = TempDir::new("og-model-round-trip");
+    let mut face = Solid {
+        positions: vec![
+            DVec3::new(0., 0., 0.),
+            DVec3::new(1000., 0., 0.),
+            DVec3::new(0., 500., 250.),
+        ],
+        ..Solid::default()
+    };
+    face.push_triangle([0, 1, 2], 0, &[]);
+    face.uvs = Some(vec![[
+        DVec2::new(0., 0.),
+        DVec2::new(1., 0.),
+        DVec2::new(0., 1.),
+    ]]);
+    let source = glb(&Scene {
+        name: "sample".into(),
+        parts: vec![Part::new("body", &face), Part::new("lid", &face)],
+    })
+    .unwrap();
+    std::fs::write(root.join("source.glb"), &source).unwrap();
+    let export = |bytes: &[u8]| {
+        std::fs::write(root.join("export.glb"), bytes).unwrap();
+        format!("fnv1a64:{:016x}", og_core::hash::hash_bytes(bytes))
+    };
+    let inspect = |args: &[&str]| {
+        og().current_dir(&root)
+            .args(["inspect", "model", "source.glb", "--json"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let plain = inspect(&[]);
+    assert!(plain.status.success(), "{}", text(&plain));
+    assert!(terminal_json(&plain).get("roundTrip").is_none());
+
+    let compare = || {
+        let out = inspect(&["--round-trip", "export.glb"]);
+        assert!(out.status.success(), "{}", text(&out));
+        terminal_json(&out)["roundTrip"].take()
+    };
+    let id = export(&source);
+    let first = compare();
+    assert_eq!(first["source"]["digest"], id);
+    assert_eq!(first["output"]["digest"], id);
+    assert_eq!(first["missingPartNames"], json!([]));
+    assert_eq!(first["output"]["triangles"], first["source"]["triangles"]);
+    assert_eq!(first["output"]["partsWithUvs"], 2);
+    assert!(first["output"]["parts"]["body"]["material"].is_string());
+    let bounds = &first["output"]["boundsMetres"];
+    for (i, size) in [1.0, 0.25, 0.5].into_iter().enumerate() {
+        let span = bounds["max"][i].as_f64().unwrap() - bounds["min"][i].as_f64().unwrap();
+        assert!((span - size).abs() < 1e-6, "{bounds}");
+    }
+
+    // Replace the same path, with no UVs and one part missing.
+    face.uvs = None;
+    let replacement = export(
+        &glb(&Scene {
+            name: "other".into(),
+            parts: vec![Part::new("body", &face)],
+        })
+        .unwrap(),
+    );
+    let second = compare();
+    assert_eq!(second["source"], first["source"]);
+    assert_eq!(second["output"]["digest"], replacement);
+    assert_ne!(second["output"]["digest"], first["output"]["digest"]);
+    assert_eq!(second["output"]["triangles"], 1);
+    assert_eq!(second["output"]["partsWithUvs"], 0);
+    assert_eq!(second["missingPartNames"], json!(["lid"]));
+    assert_eq!(second["changedPartSummaries"], json!(["body"]));
+
+    std::fs::write(root.join("export.glb"), b"{}").unwrap();
+    let invalid = inspect(&["--round-trip", "export.glb"]);
+    assert!(!invalid.status.success());
+    assert!(
+        text(&invalid).contains("expected a binary GLB"),
+        "{}",
+        text(&invalid)
+    );
+}
+
 /// Typed source attributes cross the public cook/load boundary, including
 /// a mirrored merge's tangent handedness and vertex colours without a map.
 #[test]

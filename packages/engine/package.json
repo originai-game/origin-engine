@@ -65,6 +65,7 @@
       "default": "./src/ui/workbench.ts"
     },
     "./playtest": "./src/playtest.ts",
+    "./critic": "./src/critic.ts",
     "./bun-test": {
       "types": "./vendor/bun-types/test.d.ts"
     },

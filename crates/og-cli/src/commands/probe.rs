@@ -13,7 +13,7 @@
 //! and JSON-RPC errors exit non-zero with a structured error envelope.
 //!
 //! Also exports [`ProbeClient`]: the shared persistent WebSocket client used by
-//! Code Mode (`og eval` / MCP `execute`) and `og experiment`.
+//! Code Mode (`og eval` / MCP `execute`).
 
 use serde_json::{Value, json};
 use std::net::{SocketAddr, TcpStream};

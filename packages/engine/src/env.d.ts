@@ -20,7 +20,7 @@ declare module "node:child_process" {
       env?: Record<string, string | undefined>;
     },
   ): ChildProcess;
-  export function spawnSync(command: string, args: string[], options: { encoding: "utf8"; maxBuffer?: number; timeout?: number; cwd?: string; env?: Record<string, string | undefined> }): {
+  export function spawnSync(command: string, args: string[], options: { encoding: "utf8"; input?: string; maxBuffer?: number; timeout?: number; cwd?: string; env?: Record<string, string | undefined> }): {
     status: number | null;
     signal: string | null;
     error?: Error;
@@ -48,10 +48,11 @@ declare module "node:path" {
 declare module "node:fs" {
   export function existsSync(path: string): boolean;
   export function readFileSync(path: string | URL): Uint8Array;
-  export function readFileSync(path: string | URL, encoding: string): string;
-  export function writeFileSync(path: string, data: string | Uint8Array, options?: string | { encoding?: string; mode?: number }): void;
+  export function readFileSync(path: string | URL | number, encoding: string): string;
+  export function writeFileSync(path: string, data: string | Uint8Array, options?: string | { encoding?: string; mode?: number; flag?: string }): void;
   export function chmodSync(path: string, mode: number): void;
   export function realpathSync(path: string): string;
+  export function linkSync(existing: string, path: string): void;
   export function symlinkSync(target: string, path: string): void;
   export function truncateSync(path: string, length?: number): void;
   export function appendFileSync(path: string, data: string): void;

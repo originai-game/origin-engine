@@ -25,6 +25,7 @@ pub const INSPECT_TARGETS: &[&str] = &[
     "compare",
     "model",
     "sprite",
+    "svg",
     "video",
     "doctor",
     "brief",

@@ -19,6 +19,9 @@ pub(super) fn resolve_image(ctx: &ProjectCtx, raw: &str) -> String {
 pub struct InspectModelReq {
     /// Mesh file (`.glb`, `.gltf`).
     pub input: String,
+    /// Re-import an exported GLB and compare digests, geometry, bounds (metres, +Y up), materials, UVs and part names.
+    #[serde(default)]
+    pub round_trip: Option<String>,
     /// Report principal axes.
     #[serde(default)]
     pub axes: bool,
@@ -53,7 +56,7 @@ impl Action for InspectModelAction {
 
     const NAME: &'static str = "inspect.model";
     const CLI_PATH: &'static str = "inspect model";
-    const SUMMARY: &'static str = "Measure a model and compare requested views";
+    const SUMMARY: &'static str = "Measure a model and compare views or an exported GLB";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "input",
@@ -67,6 +70,11 @@ impl Action for InspectModelAction {
         req: InspectModelReq,
     ) -> Result<ActionOutput<Value>, OgCliError> {
         super::execute(ctx, &["/views"], || {
+            if req.round_trip.is_some() && !req.compare.is_empty() {
+                return Err(super::Failure::Usage(
+                    "use --round-trip and --compare separately".into(),
+                ));
+            }
             if req.compare.is_empty() {
                 super::measure::run(ctx, &req)
             } else {

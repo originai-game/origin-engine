@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 
 use super::actions::InspectModelReq;
 use super::report::{array, object, string};
-use super::source::{Local, Mesh, load_mesh};
+use super::source::{Local, Mesh, mesh_bytes, read_mesh};
 use super::{Failure, failed};
 use crate::action::ProjectCtx;
 
@@ -94,9 +94,8 @@ pub fn measure(mesh: &Mesh, d: &MeasureDesc) -> Result<String, Failure> {
     Ok(object(&fields))
 }
 
-/// The prop facts of a scene (see the module doc), `look` against
-/// `contract` when there is one.
-pub fn facts(scene: &Scene, contract: Option<&crate::style_check::Contract>) -> Value {
+/// Kernel bounds (mm, +Z up) and counts for the scene shown by preview.
+pub(super) fn geometry(scene: &Scene) -> ([f64; 3], [f64; 3], usize, usize) {
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     let (mut triangles, mut vertices) = (0usize, 0usize);
     for p in &scene.parts {
@@ -109,6 +108,13 @@ pub fn facts(scene: &Scene, contract: Option<&crate::style_check::Contract>) -> 
             }
         }
     }
+    (lo, hi, triangles, vertices)
+}
+
+/// The prop facts of a scene (see the module doc), `look` against
+/// `contract` when there is one.
+pub fn facts(scene: &Scene, contract: Option<&crate::style_check::Contract>) -> Value {
+    let (lo, hi, triangles, vertices) = geometry(scene);
     // Kernel millimetres, +Z up, to the GLB's metres, +Y up.
     let d = |k: usize| {
         if hi[k] >= lo[k] {
@@ -324,9 +330,17 @@ pub fn run(ctx: &ProjectCtx, req: &InspectModelReq) -> Result<String, Failure> {
         return Err(Failure::Usage("unknown option --view".into()));
     }
     let input = ctx.resolve_caller_path(&req.input);
-    let source = load_mesh(
+    let bytes = read_mesh(&Local, &input)?;
+    let comparison = req.round_trip.as_ref().map(|output| {
+        (
+            super::round_trip::digest(&bytes),
+            ctx.resolve_caller_path(output),
+        )
+    });
+    let source = mesh_bytes(
         &Local,
         &input,
+        bytes,
         &super::import(
             req.unit_mm,
             req.z_up,
@@ -351,7 +365,11 @@ pub fn run(ctx: &ProjectCtx, req: &InspectModelReq) -> Result<String, Failure> {
         None => (None, None),
     };
     let facts = super::preview::with_scene(&source, None, &[], |scene| {
-        Ok(facts(scene, contract.as_ref()))
+        let mut report = facts(scene, contract.as_ref());
+        if let Some((digest, output)) = comparison {
+            report["roundTrip"] = super::round_trip::compare(scene, digest, &output)?;
+        }
+        Ok(report)
     })?;
     let mut v: Value = serde_json::from_str(&report).map_err(failed)?;
     if let (Value::Object(o), Value::Object(f)) = (&mut v, facts) {

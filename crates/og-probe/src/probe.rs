@@ -178,6 +178,7 @@ struct Saved {
 
 /// A `screenshot` step whose frame is in flight: written when it lands,
 /// at the tick it was asked at.
+#[derive(Clone)]
 struct Shot {
     tick: u64,
     /// The step's time, for the warning when it never lands.
@@ -200,6 +201,7 @@ struct SweepJob {
     polls: u32,
 }
 
+#[derive(Clone)]
 enum Queued {
     /// A step and where in its tick it falls (its time less the tick's, in
     /// ticks: -0.5 to 0.5), the stamp its input events carry.
