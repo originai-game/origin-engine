@@ -21,11 +21,11 @@ export const STRIKE = 1;
 export const COLUMNS: readonly (readonly [number, number])[] = [[-9.2, -9.2], [9.2, -9.2], [-9.2, 9.2], [9.2, 9.2]];
 export const BRAZIERS: readonly (readonly [number, number])[] = [[-8, -8], [8, -8], [-8, 8], [8, 8]];
 
-function stone(world: World, prefix: string, tile: { x: number; y: number }, extra: object) {
+export function stoneMaps(world: World, prefix: "flagstone" | "stone-brick", tile: { x: number; y: number }) {
   const map = must(og.load.texture(world, `base/textures/${prefix}-diff`));
   const normalMap = must(og.load.texture(world, `base/textures/${prefix}-nor`));
   const arm = must(og.load.texture(world, `base/textures/${prefix}-arm`));
-  return must(og.render.standardMaterial(world, {
+  return {
     roughness: 1,
     metalness: 1,
     map,
@@ -37,15 +37,14 @@ function stone(world: World, prefix: string, tile: { x: number; y: number }, ext
     normalMapRepeat: tile,
     aoMapRepeat: tile,
     metalnessMapRepeat: tile,
-    ...extra,
-  }));
+  };
 }
 
 export function buildCourtyard(world: World): void {
   // A blade rings off stone in sparks and splinters wood, and both carry to the revenant's ears.
   must(og.play.surfaceDefine(world, SURFACE_STONE, STRIKE, { vfx: "base/vfx/cinematic-realism/impact", sound: "base/sounds/hit-armor", loudness: 1.2 }));
   must(og.play.surfaceDefine(world, SURFACE_WOOD, STRIKE, { vfx: "base/vfx/cinematic-realism/impact-wood", sound: "base/sounds/hit-heavy", loudness: 0.8 }));
-  const floorMat = stone(world, "flagstone", { x: 9, y: 9 }, { color: { r: 0.66, g: 0.62, b: 0.58 }, normalScale: { x: 1.4, y: 1.4 }, stochastic: 1 });
+  const floorMat = must(og.render.standardMaterial(world, { ...stoneMaps(world, "flagstone", { x: 9, y: 9 }), color: { r: 0.66, g: 0.62, b: 0.58 }, normalScale: { x: 1.4, y: 1.4 }, stochastic: 1 }));
   const floor = must(world.spawn({ name: "courtyard-floor", position: { x: 0, y: -0.25, z: 0 } }));
   must(world.insert(floor, og.Mesh, { geometry: must(og.render.boxGeometry(world, { width: 26, height: 0.5, depth: 26 })), material: floorMat, receiveShadow: true, castShadow: false }));
   must(world.insert(floor, og.Collider, { shape: "box", size: { x: 26, y: 0.5, z: 26 }, layers: LAYER_WORLD, surfaceTag: SURFACE_STONE }));

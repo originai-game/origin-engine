@@ -5,6 +5,7 @@
 // what og.SensorEntered and og.SensorExited added up to.
 import { defineComponent, defineResource, defineSystem, f32, og, u32, type Entity, type World } from "@origingame/engine";
 import { sound } from "./audio.ts";
+import { stoneMaps } from "./courtyard.ts";
 import { must } from "./must.ts";
 
 /** The plate's centre, half sizes and top; what it weighs, a bit each; the band either side of its edge a body's footprint may straddle. */
@@ -23,7 +24,11 @@ export function startPlate(world: World): void {
   must(world.insert(plate, og.Collider, { shape: "box", size: { x: PLATE.half * 2, y: PLATE.top, z: PLATE.half * 2 }, sensor: true }));
   must(world.insert(plate, og.Mesh, {
     geometry: must(og.render.boxGeometry(world, { width: PLATE.half * 2, height: PLATE.top, depth: PLATE.half * 2 })),
-    material: must(og.render.standardMaterial(world, { color: { r: 0.36, g: 0.3, b: 0.24 }, roughness: 0.6, metalness: 0.4 })),
+    material: must(og.render.standardMaterial(world, {
+      ...stoneMaps(world, "flagstone", { x: 0.7, y: 0.7 }),
+      color: { r: 0.86, g: 0.56, b: 0.27 },
+      normalScale: { x: 1.4, y: 1.4 },
+    })),
     receiveShadow: true,
   }));
 }
