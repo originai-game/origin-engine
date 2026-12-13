@@ -317,16 +317,18 @@ impl Channel {
 
     /// Lanes `0..out.len()` of frame `i` (as [`Channel::lane`]; a quantised
     /// frame is located among its keys once).
+    #[inline]
     fn lanes_into(&self, i: usize, out: &mut [f32]) {
         match &self.samples {
-            Samples::Quantized(q) if self.path != ChannelPath::Rotation => {
-                q.lanes(self.lanes as usize, self.step, i, out)
+            Samples::Constant(v) => out.copy_from_slice(&v[..out.len()]),
+            Samples::F32(v) => {
+                let start = i * self.lanes as usize;
+                out.copy_from_slice(&v[start..start + out.len()]);
             }
-            _ => {
-                for (k, v) in out.iter_mut().enumerate() {
-                    *v = self.lane(i, k);
-                }
+            Samples::Quantized(q) if self.path == ChannelPath::Rotation => {
+                out.copy_from_slice(&q.quat(self.step, i)[..out.len()]);
             }
+            Samples::Quantized(q) => q.lanes(self.lanes as usize, self.step, i, out),
         }
     }
 
@@ -339,15 +341,9 @@ impl Channel {
 
     /// Frame `i` of a rotation channel, `[x, y, z, w]`.
     fn rotation(&self, i: usize) -> [f32; 4] {
-        match &self.samples {
-            Samples::Quantized(q) => q.quat(self.step, i),
-            _ => [
-                self.lane(i, 0),
-                self.lane(i, 1),
-                self.lane(i, 2),
-                self.lane(i, 3),
-            ],
-        }
+        let mut v = [0.0; 4];
+        self.lanes_into(i, &mut v);
+        v
     }
 
     /// Every frame as f32, `frames × lanes` (what a decoder writing the
@@ -555,23 +551,36 @@ impl ClipAsset {
     }
 
     /// A translation or scale channel at `p`.
+    #[inline]
     pub fn vec3(ch: &Channel, p: FramePos) -> Vec3 {
-        let a = ch.vec3(p.i0);
         if ch.step || p.frac == 0.0 {
-            return a;
+            return ch.vec3(p.i0);
         }
-        let b = ch.vec3(p.i1);
+        // Reuse the key, not the result: interpolation can change signed zero.
+        let (a, b) = if let Samples::Constant(v) = &ch.samples {
+            let value = Vec3::from_slice(v);
+            (value, value)
+        } else {
+            (ch.vec3(p.i0), ch.vec3(p.i1))
+        };
         a + (b - a) * p.frac
     }
 
     /// A rotation channel at `p` (normalised lerp between samples).
+    #[inline]
     pub fn quat(ch: &Channel, p: FramePos) -> Quat {
         let q = |i| Quat::from_array(ch.rotation(i));
-        let a = q(p.i0);
         if ch.step || p.frac == 0.0 {
-            return unit(a);
+            return unit(q(p.i0));
         }
-        nlerp(a, q(p.i1), p.frac)
+        // Even equal endpoints can round differently in nlerp than in unit.
+        let (a, b) = if let Samples::Constant(v) = &ch.samples {
+            let value = Quat::from_slice(v);
+            (value, value)
+        } else {
+            (q(p.i0), q(p.i1))
+        };
+        nlerp(a, b, p.frac)
     }
 
     /// A visibility channel at `p`: the sample held from `p.i0`.
