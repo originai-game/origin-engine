@@ -588,6 +588,31 @@ impl ParticlesInput {
                 },
             });
         }
+        if let Some(budget) = self.emission_budget {
+            if !matches!(em.look(), render::FxLook::Emissive { .. }) {
+                return Err("emissionBudget needs an emissive look".into());
+            }
+            if !budget.is_finite() || budget <= 0.0 || em.rate_over_distance > 0.0 {
+                return Err(
+                    "emissionBudget needs a positive finite value and time-based emission".into(),
+                );
+            }
+            // Bake into both gradients so runtime colour bindings and random
+            // interpolation retain the same scale on CPU and GPU.
+            let alive = em.estimated_alive();
+            if alive > budget {
+                let scale = budget / alive;
+                for curve in
+                    std::iter::once(&mut em.color_over_life).chain(&mut em.random_color_over_life)
+                {
+                    for (_, color) in &mut curve.keys {
+                        for channel in &mut color[..3] {
+                            *channel *= scale;
+                        }
+                    }
+                }
+            }
+        }
         em.validate()?;
         Ok(em)
     }

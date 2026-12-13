@@ -801,6 +801,16 @@ impl ParticleEmitter {
         if scale >= 1.0 {
             return 1.0;
         }
+        let alive = self.estimated_alive();
+        if alive <= THIN_KEEP {
+            return 1.0;
+        }
+        scale.max(THIN_KEEP / alive)
+    }
+
+    /// Nominal population from continuous emission and overlapping bursts
+    /// over one maximum lifetime. Independent of camera and GPU readback.
+    pub fn estimated_alive(&self) -> f32 {
         let life = self.max_lifetime();
         let bursts: f32 = self
             .bursts
@@ -816,11 +826,7 @@ impl ParticleEmitter {
                 b.count as f32 * overlap
             })
             .sum();
-        let alive = (self.rate * life + bursts).min(self.max_particles as f32);
-        if alive <= THIN_KEEP {
-            return 1.0;
-        }
-        scale.max(THIN_KEEP / alive)
+        (self.rate * life + bursts).min(self.max_particles as f32)
     }
 
     /// Refuses an emitter the renderer cannot draw, naming why (the

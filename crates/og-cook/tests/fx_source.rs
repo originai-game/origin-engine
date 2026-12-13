@@ -4,6 +4,43 @@ use og_cook::cook::source_schemas::procedural::{EffectInput, ParticlesInput, Vfx
 use og_render_data as r;
 use serde_json::json;
 
+#[test]
+fn emission_budget_shares_rgb_without_changing_coverage_or_count() {
+    let build = |budget: f32, look: &str| {
+        let input = ParticlesInput::schema()
+            .decode(json!({
+                "look":{"kind":look}, "emissionBudget":budget,
+                "rate":8, "lifetime":[0.5,1], "maxParticles":64,
+                "bursts":[{"time":0,"count":4,"cycles":3,"interval":0.5}],
+                "colorOverLife":[[0,[4,2,1,0.7]]], "randomColorOverLife":[[0,[1,2,8,0.3]]]
+            }))
+            .unwrap();
+        input.build(
+            &mut og_bundle::fx::EmitterLinks {
+                texture: &mut |_| unreachable!(),
+                array: &mut |_| unreachable!(),
+                mesh: &mut |_| unreachable!(),
+                emitter: &mut |_| unreachable!(),
+                effect: &mut |_| unreachable!(),
+            },
+            &|_, _, _| unreachable!(),
+        )
+    };
+    // Eight continuous particles and two overlapping bursts of four.
+    let e = build(4.0, "emissive").unwrap();
+    assert_eq!((e.rate, e.max_particles, e.bursts[0].count), (8.0, 64, 4));
+    assert_eq!(e.color_over_life.eval(0.0), [1.0, 0.5, 0.25, 0.7]);
+    assert_eq!(
+        e.random_color_over_life.unwrap().eval(0.0),
+        [0.25, 0.5, 2.0, 0.3]
+    );
+    assert_eq!(
+        build(32.0, "emissive").unwrap().color_over_life.eval(0.0),
+        [4.0, 2.0, 1.0, 0.7]
+    );
+    assert!(build(4.0, "medium").is_err());
+}
+
 fn shader_params() -> Vec<r::ShaderParam> {
     vec![
         r::ShaderParam {

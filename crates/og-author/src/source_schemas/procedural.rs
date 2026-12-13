@@ -905,6 +905,13 @@ input! {
     ParticlesInput {
         #[schemars(range(min = 1, max = 1_048_576))]
         max_particles: Option<u32>,
+        /// Emissive only. Share at most this many particles' worth of RGB
+        /// across the estimated population (rate × longest life plus overlapping
+        /// bursts, capped by maxParticles). Keeps dense auras readable without
+        /// changing alpha or spawn count. Not a pixel cap; use shader
+        /// highlightLimit for bright individual fragments. Omit for additive RGB.
+        #[schemars(extend("exclusiveMinimum" = 0))]
+        emission_budget: Option<f32>,
         shape: Option<EmitterShape>,
         #[schemars(extend("x-og-unit" = "degrees"))]
         spread: Option<f32>,
