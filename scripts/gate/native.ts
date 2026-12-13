@@ -39,6 +39,8 @@ function build(): void {
   if (!affected.size && Object.keys(reuse).length) listing = JSON.parse(readFileSync(join(GREEN, "rust.build.list.binaries.json"), "utf8"));
   else {
     const args = ["nextest", "list", "--locked", "--list-type", "binaries-only", "--message-format", "json"];
+    // Exercise the standalone producers without adding them to the runtime build.
+    if (!affected.size || affected.has("og-cli")) args.push("--features", "og-cli/offline-art");
     args.push(...(affected.size ? [...affected].sort().flatMap(p => ["-p", p]) : ["--workspace", ...exCrates.sort().map(c => `--exclude=${c}`)]));
     const out = openSync(join(LOGS, "binaries.json"), "w");
     try { execFileSync("cargo", args, { stdio: ["inherit", out, "inherit"] }); } finally { closeSync(out); }

@@ -113,28 +113,29 @@ fn typed_material_libraries_generate_maps_and_drive_author_tools() {
     );
     let out = cook();
     assert!(out.status.success(), "{}", text(&out));
-    let run = || {
-        og().args([
-            "bake",
-            "materials",
-            "modules/north/content/library.ts",
-            "--json",
-        ])
-        .current_dir(&root)
-        .output()
-        .unwrap()
+    #[cfg(feature = "offline-art")]
+    let run = |path: &str| {
+        Command::new(env!("CARGO_BIN_EXE_og-materials"))
+            .args([path, "--json"])
+            .current_dir(&root)
+            .output()
+            .unwrap()
     };
-    let out = run();
-    assert!(out.status.success(), "{}", text(&out));
-    let report = terminal_json(&out);
-    assert_eq!(report["made"][0]["density"], serde_json::json!([4.0, 8.0]));
-    assert_eq!(report["made"][0]["written"].as_array().unwrap().len(), 4);
-    assert!(root.join("modules/north/assets/stone.png").exists());
-    assert!(!root.join("assets/stone.png").exists());
-    let out = run();
-    assert!(out.status.success(), "{}", text(&out));
-    let report = terminal_json(&out);
-    assert_eq!(report["made"][0]["cached"], true);
+    #[cfg(feature = "offline-art")]
+    {
+        let out = run("modules/north/content/library.ts");
+        assert!(out.status.success(), "{}", text(&out));
+        let report = terminal_json(&out);
+        assert_eq!(report["made"][0]["density"], serde_json::json!([4.0, 8.0]));
+        assert_eq!(report["made"][0]["written"].as_array().unwrap().len(), 4);
+        assert!(root.join("modules/north/assets/stone.png").exists());
+        assert!(!root.join("assets/stone.png").exists());
+        let out = run("modules/north/content/library.ts");
+        assert!(out.status.success(), "{}", text(&out));
+        assert_eq!(terminal_json(&out)["made"][0]["cached"], true);
+    }
+    #[cfg(not(feature = "offline-art"))]
+    write("modules/north/assets/stone.png", "author-owned");
     let out = og()
         .args([
             "brief",
@@ -163,14 +164,17 @@ fn typed_material_libraries_generate_maps_and_drive_author_tools() {
         let saved = root.join("modules/north/saved-assets");
         std::fs::rename(&assets, &saved).unwrap();
         std::os::unix::fs::symlink(root.join("assets"), &assets).unwrap();
-        let out = run();
-        assert_eq!(
-            out.status.code(),
-            Some(2),
-            "asset-root symlink followed: {}",
-            text(&out)
-        );
-        assert!(text(&out).contains("symlink"), "{}", text(&out));
+        #[cfg(feature = "offline-art")]
+        {
+            let out = run("modules/north/content/library.ts");
+            assert_eq!(
+                out.status.code(),
+                Some(1),
+                "asset-root symlink followed: {}",
+                text(&out)
+            );
+            assert!(text(&out).contains("symlink"), "{}", text(&out));
+        }
         let out = cook();
         assert!(!out.status.success(), "cook followed an asset-root symlink");
         assert!(text(&out).contains("symlink"), "{}", text(&out));
@@ -183,15 +187,20 @@ fn typed_material_libraries_generate_maps_and_drive_author_tools() {
         "generated map overwrote an author output"
     );
     assert!(text(&out).contains("collides"), "{}", text(&out));
-    for name in ["stone.png", "stone-n.png", "stone-mr.png", "stone-ao.png"] {
+    std::fs::remove_file(root.join("modules/north/assets/stone.png")).unwrap();
+    #[cfg(feature = "offline-art")]
+    for name in ["stone-n.png", "stone-mr.png", "stone-ao.png"] {
         std::fs::remove_file(root.join("modules/north/assets").join(name)).unwrap();
     }
     write(
         "modules/north/content/library.ts",
         &library.replace("tile,brief", "tile,unknown:1,brief"),
     );
-    let out = run();
-    assert_eq!(out.status.code(), Some(2));
+    #[cfg(feature = "offline-art")]
+    let out = run("modules/north/content/library.ts");
+    #[cfg(not(feature = "offline-art"))]
+    let out = cook();
+    assert!(!out.status.success());
     assert!(text(&out).contains("unknown"), "{}", text(&out));
     write("modules/north/content/library.ts", library);
     write("assets/old.ogt", "type materials\n---\n");
@@ -200,10 +209,6 @@ fn typed_material_libraries_generate_maps_and_drive_author_tools() {
         !out.status.success(),
         "OGT material libraries were accepted"
     );
-    let out = og()
-        .args(["bake", "materials", "assets/old.ogt", "--json"])
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(2));
+    #[cfg(feature = "offline-art")]
+    assert_eq!(run("assets/old.ogt").status.code(), Some(1));
 }
