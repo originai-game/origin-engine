@@ -36,6 +36,7 @@ pub struct MorphTargets {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CookedAnimation {
     pub id: String,
+    pub rig: String,
     pub skeleton: crate::SkeletonAsset,
     pub clips: Vec<crate::ClipAsset>,
     /// glTF node.skin in the same topological order as the model's nodes.
@@ -299,6 +300,7 @@ impl CookedAnimation {
         }
         Ok(CookedAnimation {
             id: id.to_string(),
+            rig: s(meta.rig_offset, meta.rig_len)?,
             skeleton,
             clips: out_clips,
             node_skins: nodes.iter().map(|n| n.skin).collect(),

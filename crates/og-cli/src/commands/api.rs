@@ -422,7 +422,19 @@ fn animation_entries(root: &Path) -> Result<Vec<og_idl::search::Entry>, String> 
                         let summary =
                             format!("{clip}: {category}, {variant} humanoid animation ({pack}).");
                         entries.push(og_idl::search::Entry {
-                            body: format!("### `{name}`\n\n{summary}\n\nInstall with `og apply` (`installPack` kind `anim`, pack `{pack}`). Add `ref('{source}')` to the target model's `animation.libraries`, then play `{clip}`. Source rig: `{rig}`. Choose one variant per library; duplicate clip names keep the first clip."),
+                            body: format!(
+                                "### `{name}`\n\n{summary}\n\n\
+                                 Install with `og apply` (`installPack` kind `anim`, pack `{pack}`). \
+                                 With `target` from `og.load.animation` on the character, use:\n\n\
+                                 ```ts\n\
+                                 const r = og.anim.libraryClip(w, {{ id: {name:?}, target: target.skeleton }});\n\
+                                 if (r.ok) w.insert(e, og.AnimationPlayer, {{ clip: r.value.clip }});\n\
+                                 ```\n\n\
+                                 The full ID selects this variant even when names match. Source rig: `{rig}`. \
+                                 For root travel set Skeleton.rootMotion to `planar` and rootJoint to the hips joint index. \
+                                 For game-driven travel choose in-place and `off`. \
+                                 To bake the whole library instead, add `ref('{source}')` to `animation.libraries` (first duplicate wins)."
+                            ),
                             name,
                             kind: "animation".into(),
                             module: "reference".into(),

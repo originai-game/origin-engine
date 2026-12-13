@@ -17,6 +17,7 @@
         setParams,
         stateName,
         clip,
+        libraryClip,
         ClipInfo,
         Animation,
         GraphDesc,
@@ -1083,6 +1084,28 @@ pub fn humanoid(
     /// The skeleton and its rig.
     desc: HumanoidDesc,
 ) -> Result<Humanoid> {
+}
+
+/// A single animation from a cooked library, adapted to a loaded character.
+#[og::desc]
+pub struct LibraryClipDesc {
+    /// Exact `<model>#<clip>` from `og api find --kind animation`. The model ID selects the library and variant, even when names match.
+    pub id: String,
+    /// The character's og.load.animation skeleton.
+    pub target: SkeletonAsset,
+    /// Solve the legs for planted feet, as in og.anim.retarget.
+    #[og::default(true)]
+    pub footIk: bool,
+}
+
+/// Load one library clip by ID and adapt it to target, using each model's animation.rig or automatic humanoid detection. Shares og.anim.retarget's cache. No animation.libraries import needed. A travelling clip still needs Skeleton.rootMotion and rootJoint set for extraction.
+#[og::returns("A ClipInfo for AnimationPlayer or a graph. Refused for missing assets, absent or ambiguous clip names, or incompatible skeletons.")]
+pub fn libraryClip(
+    /// The world that owns both models.
+    world: World,
+    /// Library clip ID, target skeleton and foot IK choice.
+    desc: LibraryClipDesc,
+) -> Result<ClipInfo> {
 }
 
 /// A clip made for one skeleton, to play on another (other proportions, rest pose or bone names).

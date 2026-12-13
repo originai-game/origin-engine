@@ -1418,7 +1418,10 @@ fn cook_with(
     ));
     notes.push(store.describe());
     let hidden = hidden_at_rest(json.as_ref(), new_index);
+    let (rig_offset, rig_len) = strings.add(settings.rig.as_deref().unwrap_or_default());
     let meta = AnimMeta {
+        rig_offset,
+        rig_len,
         hidden_count: hidden.len() as u32,
         node_count: order.rows.len() as u32,
         skin_count: skins.len() as u32,

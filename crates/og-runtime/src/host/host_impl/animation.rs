@@ -251,6 +251,13 @@ macro_rules! __og_host_bindings_animation {
                 ))
             }
 
+            fn og_anim_library_clip(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_anim_library_clip(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+
             fn og_anim_retarget(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_anim_retarget(
                     world,

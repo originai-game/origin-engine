@@ -868,7 +868,7 @@ pub(crate) fn refresh(eng: &Engine) -> Vec<String> {
 /// A model's skeleton and clips by name (og.load.animation of it).
 fn clip_set(eng: &Engine, model: &str) -> Result<(u64, BTreeMap<String, u64>), String> {
     let a = crate::bind::anim::load_animation(eng, model)?;
-    let clips = og_core::sort::map(a.clips.into_iter().map(|c| (c.name, c.clip)));
+    let clips = og_core::sort::map(a.clips.iter().map(|c| (c.name.clone(), c.clip)));
     Ok((a.skeleton, clips))
 }
 

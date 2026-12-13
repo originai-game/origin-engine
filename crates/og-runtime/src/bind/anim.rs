@@ -61,13 +61,15 @@ pub(crate) struct AnimAssets {
     clips: IdMap<u64, ClipAsset>,
     graphs: IdMap<u64, GraphAsset>,
     /// What og.load.animation answered per model id, so a second load answers the same handles.
-    loaded: BTreeMap<String, Animation>,
+    loaded: BTreeMap<String, Arc<Animation>>,
     pub(crate) deformation: BTreeMap<String, Deformation>,
     /// Cooked graphs loaded by asset id, for both skeletal and 2D targets.
     graph_ids: BTreeMap<String, u64>,
     /// Humanoid maps from og.load.rig, and their handles by asset id.
     rigs: IdMap<u64, RigAsset>,
     rig_ids: BTreeMap<String, u64>,
+    /// Store IDs, not handles: a rig's bundle may unload independently.
+    skeleton_rigs: IdMap<u64, String>,
     /// What og.anim.retarget answered per (clip, source, target, source rig,
     /// target rig, foot IK), so asking again answers the same clip.
     retargeted: BTreeMap<(u64, u64, u64, u64, u64, bool), ClipInfo>,
@@ -100,7 +102,7 @@ impl AnimAssets {
                 clips.extend(anim.clips.iter().map(|c| c.clip));
             }
         }
-        let graphs: std::collections::BTreeSet<u64> = self
+        let mut graphs: std::collections::BTreeSet<u64> = self
             .graph_bundles
             .iter()
             .filter(|(_, owner)| **owner == bundle)
@@ -112,19 +114,31 @@ impl AnimAssets {
             .filter(|(_, owner)| **owner == bundle)
             .map(|(&h, _)| h)
             .collect();
-        for (&(clip, src, dst, src_rig, dst_rig, _), info) in &self.retargeted {
-            if clips.contains(&clip)
-                || skeletons.contains(&src)
-                || skeletons.contains(&dst)
-                || rigs.contains(&src_rig)
-                || rigs.contains(&dst_rig)
-            {
-                clips.insert(info.clip);
+        // Mirroring and retargeting can alternate in either order.
+        loop {
+            let before = clips.len();
+            for (&(clip, src, dst, src_rig, dst_rig, _), info) in &self.retargeted {
+                if clips.contains(&clip)
+                    || skeletons.contains(&src)
+                    || skeletons.contains(&dst)
+                    || rigs.contains(&src_rig)
+                    || rigs.contains(&dst_rig)
+                {
+                    clips.insert(info.clip);
+                }
+            }
+            for (&(clip, skel), info) in &self.mirrored {
+                if clips.contains(&clip) || skeletons.contains(&skel) {
+                    clips.insert(info.clip);
+                }
+            }
+            if clips.len() == before {
+                break;
             }
         }
-        for (&(clip, skel), info) in &self.mirrored {
-            if clips.contains(&clip) || skeletons.contains(&skel) {
-                clips.insert(info.clip);
+        for (&handle, graph) in &self.graphs {
+            if graph.clips().iter().any(|clip| clips.contains(clip)) {
+                graphs.insert(handle);
             }
         }
         (skeletons, clips, graphs, rigs)
@@ -146,6 +160,7 @@ impl AnimAssets {
         }
         for h in &skeletons {
             self.skeletons.remove(h);
+            self.skeleton_rigs.remove(h);
         }
         for h in &clips {
             self.clips.remove(h);
@@ -520,7 +535,7 @@ fn clip_info(h: u64, c: &ClipAsset) -> ClipInfo {
     }
 }
 
-pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Animation, String> {
+pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Arc<Animation>, String> {
     let id = og_bundle::runtime::anim_id(path);
     if let Some(v) = eng.state.borrow().anim_assets.loaded.get(&id) {
         return Ok(v.clone());
@@ -573,6 +588,9 @@ pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Animation, Stri
     sys.add_skeleton(skeleton, cooked.skeleton.clone())
         .map_err(|e| format!("{id}: {}", e.reason()))?;
     assets.skeletons.insert(skeleton, cooked.skeleton.clone());
+    if !cooked.rig.is_empty() {
+        assets.skeleton_rigs.insert(skeleton, cooked.rig);
+    }
     let mut clips = Vec::new();
     for c in &cooked.clips {
         let h = assets.mint();
@@ -581,7 +599,7 @@ pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Animation, Stri
         assets.clips.insert(h, c.clone());
         clips.push(clip_info(h, c));
     }
-    let answer = Animation {
+    let answer = Arc::new(Animation {
         skeleton,
         clips,
         nodes: cooked
@@ -607,7 +625,7 @@ pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Animation, Stri
             .iter()
             .map(|m| m.names.len())
             .sum::<usize>() as u32,
-    };
+    });
     assets.deformation.insert(model_id, deformation);
     assets.loaded.insert(id.clone(), answer.clone());
     if let Some(b) = owner {
@@ -617,7 +635,8 @@ pub(crate) fn load_animation(eng: &Engine, path: &str) -> Result<Animation, Stri
 }
 
 pub fn og_load_animation(world: u32, path: String) -> Result<Animation, String> {
-    engine(world).and_then(|eng| load_animation(&eng, &path))
+    let eng = engine(world)?;
+    Ok((*load_animation(&eng, &path)?).clone())
 }
 
 pub fn og_load_animgraph(world: u32, path: String) -> Result<u64, String> {
@@ -640,7 +659,7 @@ pub fn og_load_animgraph(world: u32, path: String) -> Result<u64, String> {
         let animation = load_animation(&eng, &b.source)?;
         let clip = animation
             .clips
-            .into_iter()
+            .iter()
             .find(|c| c.name == b.clip)
             .ok_or_else(|| format!("{id}: '{}' has no clip '{}'", b.source, b.clip))?;
         by_name.insert(b.name, clip.clip);
@@ -848,6 +867,49 @@ pub fn og_anim_humanoid(
     desc: Option<&[u8]>,
 ) -> Result<crate::host::wire::Humanoid, String> {
     engine(world).and_then(|eng| humanoid(&eng, &wire::decode(desc, "desc")?))
+}
+
+fn imported_rig(eng: &Engine, skeleton: u64) -> Result<u64, String> {
+    let id = eng
+        .state
+        .borrow()
+        .anim_assets
+        .skeleton_rigs
+        .get(&skeleton)
+        .cloned();
+    id.map_or(Ok(0), |id| load_rig(eng, &id))
+}
+
+fn library_clip(eng: &Engine, d: &wire::LibraryClipDesc) -> Result<ClipInfo, String> {
+    let (model, name) =
+        d.id.split_once('#')
+            .filter(|(model, name)| !model.is_empty() && !name.is_empty())
+            .ok_or("expected a library ID of the form <model>#<clip>")?;
+    let source = load_animation(eng, model)?;
+    let mut matches = source.clips.iter().filter(|c| c.name == name);
+    let clip = matches
+        .next()
+        .ok_or_else(|| format!("'{model}' has no clip '{name}'"))?;
+    if matches.next().is_some() {
+        return Err(format!("'{model}' has multiple clips named '{name}'"));
+    }
+    retarget(
+        eng,
+        &RetargetDesc {
+            clip: clip.clip,
+            source: source.skeleton,
+            target: d.target,
+            source_rig: imported_rig(eng, source.skeleton)?,
+            target_rig: imported_rig(eng, d.target)?,
+            foot_ik: d.foot_ik,
+        },
+    )
+}
+
+pub fn og_anim_library_clip(world: u32, desc: Option<&[u8]>) -> Result<ClipInfo, String> {
+    let d: wire::LibraryClipDesc = wire::decode(desc, "desc")?;
+    let eng = engine(world)?;
+    library_clip(&eng, &d).map_err(|e| format!("og.anim.libraryClip '{}': {e}", d.id))
 }
 
 pub(crate) fn retarget(eng: &Engine, d: &RetargetDesc) -> Result<ClipInfo, String> {

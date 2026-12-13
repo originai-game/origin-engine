@@ -57,6 +57,128 @@ LUT_3D_SIZE 2
 }
 
 #[test]
+fn library_clip_shares_retarget_cache_until_its_source_pack_unloads() {
+    use og_runtime::{
+        og_anim_library_clip, og_anim_mirror, og_anim_retarget, og_load_animation, og_load_rig,
+    };
+
+    let root = temp::TempDir::new("library-clip");
+    crate::init_project(&root);
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/motion/assets");
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::create_dir_all(root.join("content/pack")).unwrap();
+    for (name, source) in [
+        ("hero", "models/strider"),
+        ("library", "anims/humanoid-clips"),
+    ] {
+        std::fs::copy(
+            fixtures.join(format!("{source}.glb")),
+            root.join(format!("assets/{name}.glb")),
+        )
+        .unwrap();
+    }
+    std::fs::write(root.join("project.ts"), "import {defineProject,ref} from '@origingame/engine/author';export default defineProject({name:'library',id:'library',entry:'src/main.ts',packs:[{id:'pack',include:['base/pack/**'],roots:[ref('base/pack/library')]}]});").unwrap();
+    let write = |name: &str, body: &str| {
+        std::fs::write(
+            root.join(format!("content/{name}.ts")),
+            format!("import {{file,ref}} from '@origingame/engine/author';export default {body};"),
+        )
+        .unwrap()
+    };
+    write(
+        "hero",
+        "file.import({kind:'model',source:'assets/hero.glb',animation:{rig:ref('base/rig')}})",
+    );
+    write("rig", "file.rig({scheme:'mixamo'})");
+    write(
+        "pack/library",
+        "file.import({kind:'model',source:'assets/library.glb'})",
+    );
+    let report = og_cook::cook_project(&root, &og_cook::CookOptions::default()).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    set_hooks(Rc::new(Files));
+    og_host_begin_bundle();
+    let game = og_game_game(Some(&encode(json!({"seed":1}))));
+    let engine = og_engine_create(game, &encode(json!({"root":root.to_str().unwrap()}))).unwrap();
+    let target = og_load_animation(engine, "base/hero".into())
+        .unwrap()
+        .skeleton;
+    let open = || og_load_bundle(engine, "cooked/delivery/pack".into()).unwrap() as f64;
+    let pack = open();
+    let select =
+        |id: &str| og_anim_library_clip(engine, Some(&encode(json!({"target":target,"id":id}))));
+    assert!(select("walk").is_err());
+    assert!(select("base/pack/library#missing").is_err());
+    let walk = || select("base/pack/library#walk").unwrap();
+    let first = walk();
+    let src = og_load_animation(engine, "base/pack/library".into()).unwrap();
+    let rig = og_load_rig(engine, "base/rig".into()).unwrap();
+    let adapt = |source, clip, foot_ik| {
+        og_anim_retarget(
+            engine,
+            Some(&encode(
+                json!({"source":source,"clip":clip,"target":target,"targetRig":rig,"footIk":foot_ik}),
+            )),
+        )
+    };
+    let clip = src.clips.iter().find(|c| c.name == "walk").unwrap().clip;
+    assert_eq!(first, adapt(src.skeleton, clip, true).unwrap());
+    assert_ne!(first.clip, adapt(src.skeleton, clip, false).unwrap().clip);
+    let mirror = og_anim_mirror(
+        engine,
+        Some(&encode(json!({"clip":first.clip,"skeleton":target}))),
+    )
+    .unwrap();
+    let derived = adapt(target, mirror.clip, true).unwrap();
+    let player = og_world_spawn(engine, None).unwrap() as f64;
+    og_world_insert(
+        engine,
+        player,
+        "og.Skeleton".into(),
+        Some(&encode(json!({"asset":target}))),
+    )
+    .unwrap();
+    og_world_insert(
+        engine,
+        player,
+        "og.AnimationPlayer".into(),
+        Some(&encode(json!({"clip":derived.clip}))),
+    )
+    .unwrap();
+    assert!(og_engine_advance(engine, 2).ok);
+    let snap = og_runtime::og_engine_probe_snapshot(engine).unwrap();
+    let advance = || {
+        assert!(og_engine_advance(engine, 17).ok);
+        og_runtime::og_engine_probe_snapshot(engine).unwrap().hash
+    };
+    let hash = advance();
+    assert!(og_runtime::og_engine_probe_restore(engine, snap.id));
+    assert_eq!(walk(), first);
+    assert_eq!(advance(), hash);
+    og_load_release(engine, pack).unwrap();
+    assert!(
+        og_load_error(engine, pack)
+            .unwrap()
+            .contains("og.AnimationPlayer")
+    );
+    assert_eq!(walk(), first);
+    og_world_despawn(engine, player).unwrap();
+    og_load_release(engine, pack).unwrap();
+    assert!(
+        og_load_error(engine, pack)
+            .unwrap()
+            .contains("was released")
+    );
+    assert!(adapt(target, derived.clip, true).is_err());
+    open();
+    let fresh = walk();
+    assert_ne!(fresh.clip, first.clip);
+    assert_eq!(fresh.duration, first.duration);
+    assert_eq!(walk(), fresh);
+    assert!(og_engine_destroy(engine));
+}
+
+#[test]
 fn bundle_release_tears_down_textures_sidecars_and_sibling_loaders_and_reopens_fresh() {
     let root = temp::TempDir::new("bundle-release-ownership");
     crate::init_project(&root);

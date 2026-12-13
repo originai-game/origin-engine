@@ -144,6 +144,9 @@ row!(
         morph_count: u32,
         /// Nodes hidden at rest (`hidden`: glTF `KHR_node_visibility`).
         hidden_count: u32,
+        /// Imported humanoid rig asset ID, empty for automatic detection.
+        rig_offset: u32,
+        rig_len: u32,
     }
 );
 
