@@ -486,7 +486,7 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
         hash(engine)
     };
 
-    // Held: the model animates unseen, and says why once.
+    // A requested pack is loading, not a missing request.
     let drawn = Rc::new(std::cell::Cell::new(0));
     let early = start(drawn.clone());
     spawn(early);
@@ -494,11 +494,15 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
     assert!(og_engine_advance(early, 10).ok);
     assert!(og_engine_frame(early, 0.0).ok);
     assert_eq!(drawn.get(), 0, "drawn before its group landed");
-    let notes: Vec<_> = og_engine_take_log(early)
-        .into_iter()
-        .filter(|l| l.text.contains("\"cast\"") && l.text.contains("og.stream.request"))
-        .collect();
-    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(matches!(
+        og_stream_status(early, "cast".into()).unwrap().state,
+        wire::StreamState::Loading
+    ));
+    assert!(
+        !og_engine_take_log(early)
+            .iter()
+            .any(|l| l.text.contains("og.stream.request"))
+    );
     let early_hash = run(early, 10, 12);
     assert!(matches!(
         og_stream_status(early, "cast".into()).unwrap().state,
@@ -532,10 +536,9 @@ fn a_skinned_model_animates_the_same_while_its_group_loads() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// A model in a streaming group no one asks for never draws, and says why
-/// once: the group, and how to make it resident.
+/// A declared group may intentionally stay unloaded until requested.
 #[test]
-fn a_model_whose_group_is_never_asked_for_says_why() {
+fn a_model_whose_group_is_never_asked_for_stays_unloaded() {
     let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("unasked-stream-{}", std::process::id()));
     crate::init_project(&root);
@@ -584,14 +587,14 @@ fn a_model_whose_group_is_never_asked_for_says_why() {
         assert!(og_engine_frame(engine, 0.0).ok);
     }
     assert_eq!(drawn.get(), 0, "drawn with its group not resident");
-    let notes: Vec<_> = og_engine_take_log(engine)
-        .into_iter()
-        .filter(|l| l.text.contains("\"race\""))
-        .collect();
-    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(matches!(
+        og_stream_status(engine, "race".into()).unwrap().state,
+        wire::StreamState::Unloaded
+    ));
     assert!(
-        notes[0].text.contains("og.stream.request(\"race\")"),
-        "{notes:?}"
+        !og_engine_take_log(engine)
+            .iter()
+            .any(|l| l.text.contains("\"race\""))
     );
     assert!(og_engine_destroy(engine));
     std::fs::remove_dir_all(root).unwrap();

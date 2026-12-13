@@ -235,7 +235,10 @@ fn the_repository_idl_is_valid_and_covers_the_design() {
         ["defineComponent", "defineResource", "defineEvent"]
     );
     assert_eq!(fns("system"), ["defineHook", "defineSystem"]);
-    assert_eq!(fns("game"), ["game"]);
+    assert_eq!(
+        fns("game"),
+        ["game", "runAssets", "fitText", "saveRecords", "resetWorld"]
+    );
     assert_eq!(
         fns("i18n"),
         [

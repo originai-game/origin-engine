@@ -113,11 +113,10 @@ fn a_cover_model_whose_group_is_not_resident_draws_no_copies() {
         drawn.get()
     };
     assert_eq!(frames(3), 0, "copies drawn with their group not resident");
-    let notes: Vec<_> = og_engine_take_log(engine)
-        .into_iter()
-        .filter(|l| l.text.contains("og.stream.request(\"wood\")"))
-        .collect();
-    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(matches!(
+        og_stream_status(engine, "wood".into()).unwrap().state,
+        wire::StreamState::Unloaded
+    ));
 
     og_stream_request(engine, "wood".into()).unwrap();
     let resident = (0..60).any(|_| frames(1) > 0);
