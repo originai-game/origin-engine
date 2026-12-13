@@ -154,7 +154,7 @@ pub struct VfxSpawnDesc {
     /// Its hue turn (og.Vfx.hue).
     #[og::unit(rad)]
     pub hue: f32,
-    /// Its params' values (og.Vfx.params; at most 4).
+    /// Up to four values by position or name. Omitted names use file defaults. In TypeScript, `solo` and `mute` select `when` switches by name (og.vfx.info's switches); mute wins.
     pub params: List<f32>,
     /// Its seed (og.Vfx.seed); 0 takes one from the new entity's id, so each instance differs and a replay repeats it.
     pub seed: u32,
@@ -197,6 +197,10 @@ pub struct VfxInfo {
     pub elements: List<String>,
     /// Its `param` lines' names, in file order: og.Vfx.params' order.
     pub params: List<String>,
+    /// Values used for omitted parameters, in params order.
+    pub defaults: List<f32>,
+    /// Names used as element `when` switches, in params order.
+    pub switches: List<String>,
 }
 
 /// Play a composed effect now: a new entity with og.Transform (at the desc's position and rotation, a child of its parent when it has one) and og.Vfx started at this tick (world.tick) with despawn set, so the entity despawns when the effect ends. A system calling it writes og.Transform, og.Vfx and, with a parent, og.Parent; with a node og.BoneAttachment, with a timeGroup og.TimeGroup.

@@ -421,6 +421,14 @@ pub fn og_vfx_info(world: u32, asset: f64) -> Result<crate::host::wire::VfxInfo,
                 .map(|e| e.kind.name().to_string())
                 .collect(),
             params: v.params.iter().map(|p| p.name.clone()).collect(),
+            defaults: v.params.iter().map(|p| p.default).collect(),
+            switches: v
+                .params
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| v.elements.iter().any(|e| e.when == Some(*i)))
+                .map(|(_, p)| p.name.clone())
+                .collect(),
         })
     })()
 }

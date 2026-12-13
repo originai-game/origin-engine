@@ -554,11 +554,26 @@ impl<'a> Gen<'a, '_> {
         let mut group = None;
         for f in &s.fields {
             self.group_heading(&s.groups, &mut group, f);
-            let tags = self.field_tags(f, s.desc);
+            let mut tags = self.field_tags(f, s.desc);
+            let spawn_params = s.name == "VfxSpawnDesc" && f.name == "params";
+            if spawn_params {
+                tags.insert(0, "By position or name (og.vfx.info's params). Omitted names keep their file defaults.".into());
+            }
             self.jsdoc("  ", &f.doc, &tags);
             let opt = if s.desc || f.optional { "?" } else { "" };
             let ro = if mutable { "" } else { "readonly " };
             let ty = self.ty(&f.ty, &[]);
+            // The TypeScript spawn wrapper resolves names before the host call.
+            if spawn_params {
+                self.line(&format!(
+                    "  readonly params?: {ty} | Readonly<Record<string, number>>;"
+                ));
+                self.line("  /** Play only these `when` switches (1 unless given in params). Ungated elements are unaffected. */");
+                self.line("  readonly solo?: readonly string[];");
+                self.line("  /** Turn off these `when` switches, even when soloed. */");
+                self.line("  readonly mute?: readonly string[];");
+                continue;
+            }
             self.line(&format!("  {ro}{}{opt}: {ty};", f.name));
         }
         self.line("}");
