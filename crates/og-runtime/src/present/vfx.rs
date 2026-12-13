@@ -12,10 +12,11 @@
 //! two of its ticks draws them `behind` its latest.
 
 use crate::bind::vfx::{Link, UNSET, index, lock};
-use crate::host::codec::{Rec, Slot};
+use crate::host::codec::{Layout, Rec, Slot};
 use crate::present::extract::{Hierarchy, RenderState};
 use glam::{Mat4, Vec3};
 use og_bundle::vfx::{Vfx, VfxDrawKind, VfxInstance};
+use og_core::IdMap;
 use og_ecs::World;
 use og_render::{
     Beam, ColorCurve, Curve, Decal, EffectMesh, LightDesc, LightKind, ParticleSystem, RibbonUv,
@@ -65,6 +66,7 @@ struct Playing<'a> {
     priority: i32,
     significance: u8,
     edge: Edge,
+    anchored_edges: IdMap<usize, Edge>,
     beam_target: u64,
     layers: u32,
     /// og.Vfx.layer when og.Vfx.layered: its nodes in the 2D sprite order.
@@ -222,6 +224,25 @@ fn collect_playing<'a>(
     let stopped_s = Slot::of(layout, "stoppedAt");
     let ended_s = Slot::of(layout, "ended");
     let interpolated = separate_sim_transforms && h.frame_alpha().is_some();
+    // Resolve from the current world, never a cache of pre-restore ids.
+    static PART: std::sync::LazyLock<Layout> = std::sync::LazyLock::new(|| {
+        Layout::from_decl(
+            og_api::host::RECORDS
+                .iter()
+                .find(|d| d.schema == crate::bind::vfx::PART)
+                .unwrap(),
+        )
+        .unwrap()
+    });
+    let owner_s = Slot::of(&PART, "anchorFor");
+    let element_s = Slot::of(&PART, "element");
+    let mut anchors: IdMap<u64, IdMap<usize, u64>> = IdMap::new();
+    for (socket, part) in crate::present::extract::column_rows(world, &PART).iter() {
+        if let Some(owner) = part.uint(&owner_s).filter(|o| *o != 0) {
+            let i = part.uint(&element_s).unwrap_or(0) as usize;
+            anchors.entry(owner).or_default().insert(i, socket);
+        }
+    }
     let mut params_buf = Vec::new();
     let mut playing = Vec::new();
     for (e, v) in crate::present::fx::sorted_column_rows(&rows) {
@@ -299,32 +320,49 @@ fn collect_playing<'a>(
         } else {
             Edge::Camera
         };
+        let sockets = anchors.get(&e);
+        let mut anchored_edges = IdMap::new();
+        let mut evaluate = |frame: bool| {
+            let mut matrix = |entity| {
+                if frame {
+                    h.world_of(entity)
+                } else {
+                    h.tick_world_of(entity)
+                }
+            };
+            let instance = VfxInstance {
+                id: e,
+                seed,
+                transform: matrix(e) * scale_m,
+                scale,
+                tint,
+                hue,
+                params,
+            };
+            l.vfx
+                .draws_at_with(&instance, elapsed_now, start, rate, stopped, |i| {
+                    let Some(&socket) = sockets.and_then(|s| s.get(&i)) else {
+                        return instance.transform;
+                    };
+                    let m = matrix(socket);
+                    if matches!(edge, Edge::Axis(_))
+                        && matches!(
+                            l.vfx.elements[i].kind,
+                            og_bundle::vfx::VfxKind::Trail { .. }
+                        )
+                    {
+                        anchored_edges.insert(
+                            i,
+                            Edge::Axis(m.transform_vector3(local).normalize_or_zero()),
+                        );
+                    }
+                    m * scale_m
+                })
+        };
         let mut drawn = Vec::new();
         let draws = if alpha.is_some() && l.has_sim_elements {
-            let tick_inst = VfxInstance {
-                id: e,
-                seed,
-                transform: h.tick_world_of(e) * scale_m,
-                scale,
-                tint,
-                hue,
-                params,
-            };
-            let drawn_inst = VfxInstance {
-                id: e,
-                seed,
-                transform: h.world_of(e) * scale_m,
-                scale,
-                tint,
-                hue,
-                params,
-            };
-            let tick_draws = l
-                .vfx
-                .draws_at(&tick_inst, elapsed_now, start, rate, stopped);
-            let drawn_draws = l
-                .vfx
-                .draws_at(&drawn_inst, elapsed_now, start, rate, stopped);
+            let tick_draws = evaluate(false);
+            let drawn_draws = evaluate(true);
             let mut merged = Vec::with_capacity(tick_draws.len());
             for (td, dd) in tick_draws.into_iter().zip(drawn_draws) {
                 match (td.kind, dd.kind) {
@@ -350,21 +388,7 @@ fn collect_playing<'a>(
             }
             merged
         } else {
-            let world_m = if alpha.is_some() {
-                h.world_of(e)
-            } else {
-                h.tick_world_of(e)
-            };
-            let instance = VfxInstance {
-                id: e,
-                seed,
-                transform: world_m * scale_m,
-                scale,
-                tint,
-                hue,
-                params,
-            };
-            l.vfx.draws_at(&instance, elapsed_now, start, rate, stopped)
+            evaluate(alpha.is_some())
         };
         if draws.is_empty() {
             continue;
@@ -398,6 +422,7 @@ fn collect_playing<'a>(
             },
             beam_target: v.uint(&target_s).unwrap_or(0),
             edge,
+            anchored_edges,
             layers,
             layer,
             tint,
@@ -561,6 +586,7 @@ pub(crate) fn extract(
             l,
             clock,
             edge,
+            anchored_edges,
             beam_target,
             elapsed,
             layers,
@@ -694,6 +720,7 @@ pub(crate) fn extract(
                         effect: *effect,
                         ..Default::default()
                     };
+                    let edge = anchored_edges.get(&d.element).copied().unwrap_or(edge);
                     if !matches!(edge, Edge::Camera) {
                         let tip = position + moved.w_axis.truncate();
                         let Some(axis) = edge.span(tip) else { continue };

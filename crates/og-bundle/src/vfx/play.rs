@@ -381,11 +381,25 @@ impl Vfx {
         rate: f32,
         stopped: Option<f64>,
     ) -> Vec<VfxDraw> {
+        self.draws_at_with(at, elapsed, start, rate, stopped, |_| at.transform)
+    }
+
+    /// As [`Self::draws_at`], with a placement (including instance scale)
+    /// per original element index. Placement never changes timing or ids.
+    pub fn draws_at_with(
+        &self,
+        at: &VfxInstance,
+        elapsed: f64,
+        start: u64,
+        rate: f32,
+        stopped: Option<f64>,
+        mut placement: impl FnMut(usize) -> Mat4,
+    ) -> Vec<VfxDraw> {
         if !elapsed.is_finite() || elapsed < 0.0 {
             return Vec::new();
         }
         if let Some(sustain) = self.sustain_ticks(rate) {
-            return self.draws_at_sustain(at, elapsed, start, rate, stopped, sustain);
+            return self.draws_at_sustain(at, elapsed, start, rate, stopped, sustain, placement);
         }
         let len = self.length_ticks(rate);
         let cycle_len = self.cycle_seconds(rate);
@@ -408,12 +422,13 @@ impl Vfx {
         // Its stop, in the cycle's seconds and on its clock.
         let stop_t = stop.map(|s| (s - cycle_num as f64 * cycle_len) as f32);
         let stop_tick = stop.map(|s| start + Self::clock_tick(s, rate));
-        let (seed, scale, tint, hue, m) = (at.seed, at.scale, at.tint, at.hue, at.transform);
+        let (seed, scale, tint, hue) = (at.seed, at.scale, at.tint, at.hue);
         let mut out = Vec::new();
         for (i, el) in self.elements.iter().enumerate() {
             if !self.plays(i, &at.params) {
                 continue;
             }
+            let m = placement(i);
             let amount = self.amount(i, &at.params);
             let long = self.stretch(i, &at.params);
             let rnd = random(seed, i);
@@ -739,6 +754,7 @@ impl Vfx {
     /// Evaluates draws for a `sustain: Some([s0, s1])` timeline: intro `[0, s0)`,
     /// looping sustain `[s0, s1)` until stopped, then outro `[s1, duration]` from
     /// release (or immediate stop if released before `s0`).
+    #[allow(clippy::too_many_arguments)]
     fn draws_at_sustain(
         &self,
         at: &VfxInstance,
@@ -747,6 +763,7 @@ impl Vfx {
         rate: f32,
         stopped: Option<f64>,
         (s0_t, s1_t): (u64, u64),
+        mut placement: impl FnMut(usize) -> Mat4,
     ) -> Vec<VfxDraw> {
         let [s0, s1] = self.sustain.unwrap();
         let p_t = s1_t - s0_t;
@@ -760,13 +777,18 @@ impl Vfx {
         let release_tick = stopped.map(|s| start + Self::clock_tick(s, rate));
         let in_outro = !early_stop && stopped.is_some_and(|s| elapsed + eps >= s);
         let past_final = final_stop.is_some_and(|s| elapsed > s + eps);
-        let (seed, scale, tint, hue, m) = (at.seed, at.scale, at.tint, at.hue, at.transform);
+        let (seed, scale, tint, hue) = (at.seed, at.scale, at.tint, at.hue);
         let mut out = Vec::new();
 
         for (i, el) in self.elements.iter().enumerate() {
             if !self.plays(i, &at.params) {
                 continue;
             }
+            let m = placement(i);
+            let at = &VfxInstance {
+                transform: m,
+                ..*at
+            };
             let amount = self.amount(i, &at.params);
             let long = self.stretch(i, &at.params);
             let rnd = random(seed, i);

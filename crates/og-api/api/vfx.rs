@@ -93,9 +93,13 @@ pub struct Vfx {
     pub ended: bool,
 }
 
-/// A part of a composed effect that og.vfx plays as an entity of its own, a child (og.Parent) of the og.Vfx's: a `flipbook` element's sprite, which og.vfx moves and plays on the effect's clock (og.Flipbook.playing false, its time og.vfx's, so its clip's own frame events are not sent: the effect's are its `event` lines) and removes at the element's end, or a `sound` element's og.AudioSource, which it moves and reclaims once played.
+/// An element's bone anchor, or a child of the effect or anchor: a `flipbook` sprite moved and played on the effect's clock (og.Flipbook.playing false, so only the effect's events fire), or a `sound` element's spatial og.AudioSource. og.vfx reclaims sprites at the element's end, sounds once played and anchors with the effect.
 #[og::component]
 pub struct VfxPart {
+    /// On a bone anchor, the og.Vfx entity it serves. Zero on a sprite or sound.
+    #[og::readonly]
+    #[og::weak]
+    pub anchorFor: Entity,
     /// The element's index in the effect (og.vfx.info's elements).
     #[og::readonly]
     pub element: u32,
@@ -140,6 +144,14 @@ pub struct VfxEnded {
     pub asset: VfxAsset,
 }
 
+/// A spatial element to play at a named bone or socket.
+pub struct VfxAnchor {
+    /// Zero-based index in og.vfx.info's elements, including after og.vfx.select. Must be selected and not a shake.
+    pub element: u32,
+    /// Name in the parent's og.Skeleton (1 to 64 UTF-8 bytes).
+    pub bone: String,
+}
+
 /// Where and how og.vfx.spawn plays an effect.
 #[og::desc]
 pub struct VfxSpawnDesc {
@@ -160,6 +172,8 @@ pub struct VfxSpawnDesc {
     pub node: Option<u32>,
     /// With a parent that has og.Animation: the bone or socket name it follows (og.BoneAttachment.bone), position and quaternion then in that bone's space. Mutually exclusive with `node`.
     pub bone: Option<String>,
+    /// With parent, instead of bone or node: attach individual elements to that parent's bones. Give each element at most once. Each anchor takes the spawn position and quaternion in its bone's space. Other elements follow the effect entity. All share its seed, clock, events and lifetime.
+    pub anchors: List<VfxAnchor>,
     /// Its time group (og.TimeGroup.group, 0 to 15): the effect plays at that group's scale, as its owner does.
     pub timeGroup: Option<u32>,
     /// Its size (og.Vfx.scale).
@@ -234,12 +248,12 @@ pub struct VfxInfo {
     pub switches: List<String>,
 }
 
-/// Play a composed effect now: a new entity with og.Transform (at the desc's position and rotation, a child of its parent when it has one) and og.Vfx started at this tick (world.tick) with despawn set, so the entity despawns when the effect ends. A system calling it writes og.Transform, og.Vfx and, with a parent, og.Parent; with a node og.BoneAttachment, with a timeGroup og.TimeGroup.
+/// Play a composed effect now: a new entity with og.Transform (at the desc's position and rotation, a child of its parent when it has one) and og.Vfx started at this tick (world.tick) with despawn set, so the entity despawns when the effect ends. A system calling it writes og.Transform, og.Vfx and, with a parent, og.Parent; with a node, bone or anchors og.BoneAttachment, with a timeGroup og.TimeGroup. With anchors also read og.Skeleton and write og.VfxPart.
 #[og::aliases(
     "play effect, spawn particle effect, play vfx, spawn effect at, Unity Instantiate particle prefab, Unreal SpawnSystemAtLocation, SpawnSystemAttached, Godot GPUParticles3D restart, Effekseer play"
 )]
 #[og::returns(
-    "Refused for an asset not loaded in this world, a dead parent, a node without a parent or more than 4 params."
+    "Refused for an asset not loaded in this world, a dead parent, a node without a parent, invalid or duplicate element anchors, or more than 4 params."
 )]
 pub fn spawn(
     /// The world.

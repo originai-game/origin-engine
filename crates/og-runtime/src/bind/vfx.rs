@@ -553,6 +553,55 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
                 og_bundle::vfx::MAX_PARAMS
             ));
         }
+        // Validate the whole set before allocating the effect or any socket.
+        // Keep the name for skeleton changes and the node for paced playback.
+        let mut anchors = std::collections::BTreeMap::new();
+        if !d.anchors.is_empty() {
+            // Wire records zero-fill absent numbers, but zero is a real element.
+            if let WireValue::Object(fields) = &raw
+                && let Some(WireValue::Array(items)) = fields.get("anchors")
+                && items
+                    .iter()
+                    .any(|item| !matches!(item, WireValue::Object(m) if m.contains_key("element")))
+            {
+                return Err("desc.anchors: each anchor requires an element index".into());
+            }
+            if d.bone.is_some() || d.node.is_some() {
+                return Err("desc.anchors cannot be combined with desc.bone or desc.node".into());
+            }
+            let parent = d.parent.ok_or("desc.anchors requires desc.parent")?;
+            let skeleton: wire::record::Skeleton =
+                crate::host::api::component_read_typed(world, parent as f64, "og.Skeleton")?;
+            let eng = crate::engine::engine(world)?;
+            let rig = eng
+                .state
+                .borrow()
+                .anim
+                .as_ref()
+                .and_then(|anim| anim.skeleton(skeleton.asset))
+                .ok_or("desc.anchors: parent's skeleton is not loaded")?;
+            for anchor in &d.anchors {
+                let i = anchor.element;
+                let Some(el) = l.vfx.elements.get(i as usize).filter(|el| !el.muted) else {
+                    return Err(format!(
+                        "desc.anchors: element {i} outside the effect or selection"
+                    ));
+                };
+                if matches!(el.kind, VfxKind::Shake { .. }) {
+                    return Err(format!("desc.anchors: shake element {i} has no position"));
+                }
+                let bone = &anchor.bone;
+                if bone.is_empty() || bone.len() > 64 {
+                    return Err("desc.anchors: bone must be 1..=64 UTF-8 bytes".into());
+                }
+                let node = rig
+                    .node(bone)
+                    .ok_or_else(|| format!("desc.anchors: unknown bone '{bone}'"))?;
+                if anchors.insert(i, (bone, node)).is_some() {
+                    return Err(format!("desc.anchors repeats element {i}"));
+                }
+            }
+        }
         let mut spawn = serde_json::Map::new();
         if given("position") {
             let p = d.position;
@@ -650,6 +699,22 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         }
         let v_bytes = crate::host::wire::encode_value(&WireValue::from(v));
         crate::host::api::og_world_insert(world, bits as f64, COMPONENT.into(), Some(&v_bytes))?;
+        for (element, (bone, node)) in anchors {
+            // A sibling, not another effect: the ordinary attachment hierarchy
+            // supplies both tick and interpolated frames, including after restore.
+            let socket = crate::host::api::og_world_spawn(world, Some(&spawn_bytes))? as f64;
+            let part = wire::encode_value(&WireValue::from(
+                json!({"anchorFor": e, "element": element}),
+            ));
+            crate::host::api::og_world_insert(world, socket, PART.into(), Some(&part))?;
+            let joint = wire::encode_value(&WireValue::from(json!({"bone": bone, "node": node})));
+            crate::host::api::og_world_insert(
+                world,
+                socket,
+                "og.BoneAttachment".into(),
+                Some(&joint),
+            )?;
+        }
         Ok(e)
     })()
 }
@@ -688,6 +753,7 @@ struct VfxSlots {
 }
 
 struct PartSlots {
+    anchor_for: Slot,
     element: Slot,
     run: Slot,
     born: Slot,
@@ -778,6 +844,7 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
     };
     let (part_id, part_l) = spawned(world, PART)?;
     let part_s = PartSlots {
+        anchor_for: Slot::of(&part_l, "anchorFor"),
         element: Slot::of(&part_l, "element"),
         run: Slot::of(&part_l, "run"),
         born: Slot::of(&part_l, "born"),
@@ -1078,6 +1145,49 @@ fn system(
     for a in ctx.query(0)? {
         rows.extend_from_slice(a.entities());
     }
+    og_core::sort::sort_by_key(&mut rows, |e| e.index());
+    let live = |bits| {
+        let entity = Entity::from_bits(bits);
+        rows.binary_search_by_key(&entity.index(), |x| x.index())
+            .is_ok_and(|k| rows[k] == entity)
+    };
+    // An anchor shares the skeleton parent with its effect. Its sprite or
+    // sound children still belong to that effect's one clock and cleanup.
+    let (part_id, part_l, part_s) = &r.part;
+    let mut anchors: IdMap<u64, IdMap<usize, Entity>> = IdMap::new();
+    let mut owners = IdMap::new();
+    let mut children = Vec::new();
+    for a in ctx.query(1)? {
+        for &c in a.entities() {
+            let bytes = ctx.get_bytes(c, *part_id)?;
+            let part = Row::new(part_l, &bytes);
+            let owner = part.uint(&part_s.anchor_for).unwrap_or(0);
+            if owner == 0 {
+                children.push(c);
+            } else {
+                owners.insert(c.to_bits(), owner);
+                if live(owner) {
+                    let element = part.uint(&part_s.element).unwrap_or(0) as usize;
+                    anchors.entry(owner).or_default().insert(element, c);
+                } else {
+                    ctx.despawn(c)?;
+                }
+            }
+        }
+    }
+    let mut parts_of: IdMap<u64, Vec<Entity>> = IdMap::new();
+    for c in children {
+        let Ok(bytes) = ctx.get_bytes(c, r.parent.0) else {
+            continue;
+        };
+        let p = Row::new(&r.parent.1, &bytes).uint(&r.parent.2).unwrap_or(0);
+        let owner = owners.get(&p).copied().unwrap_or(p);
+        if live(owner) {
+            parts_of.entry(owner).or_default().push(c);
+        } else if owner != p {
+            ctx.despawn(c)?;
+        }
+    }
     if rows.is_empty() {
         return Ok(());
     }
@@ -1086,29 +1196,8 @@ fn system(
     let tick = time.tick;
     let time = ctx.time_scale();
     let groups = ctx.time_groups();
-    og_core::sort::sort_by_key(&mut rows, |e| e.index());
-
-    // Each effect's parts: og.VfxPart children of a live og.Vfx entity.
-    let mut parts_of: IdMap<u64, Vec<Entity>> = IdMap::new();
-    for a in ctx.query(1)? {
-        for &c in a.entities() {
-            let Ok(bytes) = ctx.get_bytes(c, r.parent.0) else {
-                continue;
-            };
-            let p = Row::new(&r.parent.1, &bytes).uint(&r.parent.2).unwrap_or(0);
-            let parent = Entity::from_bits(p);
-            if p != 0
-                && rows
-                    .binary_search_by_key(&parent.index(), |x| x.index())
-                    .is_ok_and(|k| rows[k] == parent)
-            {
-                parts_of.entry(p).or_default().push(c);
-            }
-        }
-    }
 
     let (vfx_id, vfx_l, vfx_s) = &r.vfx;
-    let (part_id, part_l, part_s) = &r.part;
     let loaded = lock(registry).clone();
     let mut params_buf = Vec::new();
     let eps = 1e-4 / f64::from(rate);
@@ -1204,6 +1293,8 @@ fn system(
         };
         let over = stop.is_some_and(|s| next > s + eps);
         let mut sounding = false;
+        let sockets = anchors.get(&e.to_bits());
+        let parent = |i| sockets.and_then(|a| a.get(&i)).copied().unwrap_or(e);
         for cue in cues {
             match cue {
                 VfxCue::Event(ev) => {
@@ -1243,7 +1334,7 @@ fn system(
                     spawn_part(
                         ctx,
                         r,
-                        e,
+                        parent(element),
                         &look,
                         (element, start, born),
                         &at,
@@ -1262,7 +1353,15 @@ fn system(
                     }
                     let extra = flipbook_part(r, fx, &values, element, link, &look, te)?;
                     let at = placed(el, te, look.scale);
-                    spawn_part(ctx, r, e, &look, (element, start, born), &at, extra)?;
+                    spawn_part(
+                        ctx,
+                        r,
+                        parent(element),
+                        &look,
+                        (element, start, born),
+                        &at,
+                        extra,
+                    )?;
                 }
             }
         }
@@ -1363,6 +1462,11 @@ fn system(
             }
             ctx.send_bytes(r.ended.0, &b)?;
             if despawn {
+                if let Some(sockets) = sockets {
+                    for &socket in sockets.values() {
+                        ctx.despawn(socket)?;
+                    }
+                }
                 ctx.despawn(e)?;
             }
         }

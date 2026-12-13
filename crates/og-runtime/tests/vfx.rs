@@ -43,6 +43,15 @@ fn project() -> &'static Path {
             "fx/shock.ts",
             "file.effect({fresnel:{power:2},alpha:{kind:'curve',keys:[[0,1],[1,0]]}})",
         );
+        write(
+            "rig.ts",
+            "file.model({kind:'geometry',desc:{conform:'off',items:[
+              {name:'root',input:{kind:'pivot',desc:{transform:{position:[1,0,0]}}}},
+              {name:'panel',input:{kind:'part',desc:{pivot:'root',geometry:{kind:'boxGeometry',desc:{width:1,height:2,depth:0.5}}}}}
+            ],options:{animation:{clips:[{name:'open',channels:[
+              {node:'panel',path:'translation',keys:[{time:0,values:[0,0,0]},{time:0.1,values:[2,0,0]}]}
+            ]}]}}}})",
+        );
         // 0.5 s: sparks for its first 0.2 s, an impact at 0.1 s with a ring,
         // a light and a shake, a second event at 0.3 s.
         write(
@@ -539,6 +548,125 @@ fn vfx_field(engine: u32, e: f64, field: &str) -> WireValue {
         panic!("og.Vfx reads as fields");
     };
     v[field].clone()
+}
+
+#[test]
+fn element_anchors_follow_two_bones_on_one_restorable_timeline() {
+    #[derive(Default)]
+    struct Positions {
+        emitters: Vec<(u64, f32)>,
+        meshes: Vec<(u64, f32)>,
+    }
+    struct Sockets(Rc<RefCell<Positions>>);
+    impl RenderBackend for Sockets {
+        fn tier(&self) -> String {
+            "none".into()
+        }
+        fn size(&self) -> (u32, u32) {
+            (320, 180)
+        }
+        fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+            let mut positions = self.0.borrow_mut();
+            positions.emitters = scene
+                .effects
+                .particles
+                .iter()
+                .map(|p| (p.id, p.transform.w_axis.x))
+                .collect();
+            positions.meshes = scene
+                .effects
+                .effect_meshes
+                .iter()
+                .map(|m| (m.id, m.transform.w_axis.x))
+                .collect();
+            Ok(())
+        }
+        fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<og_render::RgbaImage> {
+            None
+        }
+    }
+    let seen = Seen::default();
+    let engine = watched(&seen, &Drawn::default());
+    let positions = Rc::new(RefCell::new(Positions::default()));
+    set_render_backend(engine, Some(Box::new(Sockets(positions.clone())))).unwrap();
+    let rig = og_runtime::og_load_animation(engine, "base/rig".into()).unwrap();
+    let original = og_load_vfx(engine, "base/fx/hit".into()).unwrap();
+    let asset = og_vfx_select(engine, original as f64, &wire(json!([0, 1, 3]))).unwrap();
+    let parent = og_runtime::og_world_spawn(
+        engine,
+        Some(&wire(json!({"name":"rig", "position":{"x":5}}))),
+    )
+    .unwrap();
+    let spawn = |desc| og_vfx_spawn(engine, Some(&wire(desc)));
+    let anchors = json!([{"element":1,"bone":"panel"},{"element":0,"bone":"root"}]);
+    assert!(spawn(json!({"asset":asset,"anchors":anchors})).is_err());
+    assert!(spawn(json!({"asset":asset,"parent":parent,"anchors":anchors})).is_err());
+    for (name, fields) in [
+        ("og.Skeleton", json!({"asset":rig.skeleton})),
+        (
+            "og.AnimationPlayer",
+            json!({"clip":rig.clips[0].clip,"loop":false,"fade":0}),
+        ),
+    ] {
+        og_runtime::og_world_insert(engine, parent as f64, name.into(), Some(&wire(fields)))
+            .unwrap();
+    }
+    for invalid in [
+        json!([{"element":0,"bone":"root"},{"element":0,"bone":"panel"}]),
+        json!([{"element":0,"bone":"root"},{"element":1,"bone":"absent"}]),
+        json!([{"element":2,"bone":"root"}]), // deselected
+        json!([{"element":3,"bone":"root"}]), // shake
+        json!([{"element":4,"bone":"root"}]),
+        json!([{"bone":"root"}]),
+    ] {
+        assert!(
+            spawn(json!({"asset":asset,"parent":parent,"anchors":invalid})).is_err(),
+            "{invalid}"
+        );
+    }
+    assert!(spawn(json!({"asset":asset,"parent":parent,"node":0,"anchors":anchors})).is_err());
+    assert!(og_runtime::og_world_children(engine, parent as f64).is_empty());
+    let effect =
+        spawn(json!({"asset":asset,"parent":parent,"position":{"x":0.5},"anchors":anchors}))
+            .unwrap();
+    og_runtime::og_world_set_name(engine, effect as f64, "hit".into()).unwrap();
+    let selection = wire(json!({"with":[{"kind":"component", "name":"og.Transform"}]}));
+    let snap = og_world_snapshot(engine, Some(&selection)).unwrap();
+    og_world_restore(engine, snap, None).unwrap();
+    let restored = og_runtime::og_world_find(engine, "hit".into()).unwrap();
+    let rig = og_runtime::og_world_find(engine, "rig".into()).unwrap();
+    assert_ne!(restored, effect);
+    ticks(engine, 10);
+    {
+        let p = positions.borrow();
+        assert_eq!(p.emitters, [(og_bundle::vfx::element_id(restored, 0), 6.5)]);
+        assert_eq!(p.meshes, [(og_bundle::vfx::element_id(restored, 1), 8.5)]);
+    }
+    ticks(engine, 25);
+    assert!(og_runtime::og_world_children(engine, rig as f64).is_empty());
+    let names: Vec<_> = seen.borrow().iter().map(|s| s.1.clone()).collect();
+    assert_eq!(names, ["impact", "linger", "ended"]);
+
+    // A directly despawned effect has no next run of its own. Its anchors
+    // and any parts under them still need reclaiming by og.vfx.
+    let strike = og_load_vfx(engine, "base/fx/strike".into()).unwrap();
+    let effect = spawn(json!({"asset":strike,"parent":rig,"anchors":anchors})).unwrap();
+    ticks(engine, 2);
+    let sockets = og_runtime::og_world_children(engine, rig as f64);
+    let sprites: Vec<_> = sockets
+        .iter()
+        .flat_map(|s| og_runtime::og_world_children(engine, *s as f64))
+        .collect();
+    assert_eq!(sprites.len(), 2);
+    og_runtime::og_world_despawn(engine, effect as f64).unwrap();
+    ticks(engine, 1);
+    assert!(
+        sockets
+            .into_iter()
+            .chain(sprites)
+            .all(|e| !og_world_alive(engine, e as f64))
+    );
+    og_runtime::og_engine_destroy(engine);
 }
 
 #[test]

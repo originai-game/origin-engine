@@ -53,7 +53,8 @@ impl Sweeps {
                 else {
                     continue;
                 };
-                let Some(axis) = p.edge.span(position) else {
+                let edge = p.anchored_edges.get(&d.element).copied().unwrap_or(p.edge);
+                let Some(axis) = edge.span(position) else {
                     continue;
                 };
                 let pose = Pose {
