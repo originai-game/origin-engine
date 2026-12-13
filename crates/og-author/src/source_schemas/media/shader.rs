@@ -180,6 +180,12 @@ pub struct Graph {
     pub color: Color,
     /// Multiplier on incoming opacity, clamped to [0, 1].
     pub alpha: Scalar,
+    /// Optional positive linear RGB peak per fragment, after texture and tint, before
+    /// blending. Above half this value the highlight rolls off without changing hue
+    /// or coverage. Omit for unrestricted HDR. Overlapping glows still add together.
+    #[serde(rename = "highlightLimit")]
+    #[schemars(extend("exclusiveMinimum" = 0))]
+    pub highlight_limit: Option<f32>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

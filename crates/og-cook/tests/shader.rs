@@ -72,7 +72,7 @@ export default file.shader({
       {kind:'mix',name:'fire',a:'base',b:'hot',factor:'cells'},
       {kind:'tint',name:'glow',color:'fire',intensity:1.5}
     ],
-    color:'glow',alpha:'coverage'
+    color:'glow',alpha:'coverage',highlightLimit:3.5
   }
 });"#,
     );
@@ -264,6 +264,10 @@ fn shaders_that_do_not_compile_are_refused_with_the_reason() {
         (
             "code:{nodes:[],color:[1,1,1],alpha:'uv.z'}",
             "invalid component 'uv.z'",
+        ),
+        (
+            "code:{nodes:[],color:[2,4,8],alpha:1,highlightLimit:0}",
+            "highlightLimit",
         ),
         (
             "code:{nodes:[{kind:'sample',name:'tex',uv:'uv'}],color:'tex',alpha:1}",

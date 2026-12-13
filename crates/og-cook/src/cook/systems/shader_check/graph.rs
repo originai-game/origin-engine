@@ -264,10 +264,26 @@ pub(super) fn compile(graph: Graph, params: &[ShaderParam]) -> Result<String, St
     let alpha = symbols
         .scalar(graph.alpha)
         .map_err(|e| format!("alpha: {e}"))?;
-    writeln!(
-        code,
-        "  return c * vec4<f32>({color}, clamp({alpha}, 0.0, 1.0));\n}}"
-    )
-    .unwrap();
+    let output = format!("c * vec4<f32>({color}, clamp({alpha}, 0.0, 1.0))");
+    if let Some(limit) = graph.highlight_limit {
+        let knee = limit * 0.5;
+        if !knee.is_normal() || knee <= 0.0 {
+            return Err("highlightLimit must be a positive finite RGB peak".into());
+        }
+        // Peak p above k maps to 2k - k²/p, with unit slope at the join.
+        // Divide by p before scaling RGB so bright channels never clip separately.
+        writeln!(
+            code,
+            "  let shaded = {output};
+  let knee = {knee:?}f;
+  let peak = max(shaded.r, max(shaded.g, shaded.b));
+  let ratio = knee / max(knee, peak);
+  return vec4<f32>(shaded.rgb * (ratio * (2.0 - ratio)), shaded.a);
+}}"
+        )
+        .unwrap();
+    } else {
+        writeln!(code, "  return {output};\n}}").unwrap();
+    }
     Ok(code)
 }
