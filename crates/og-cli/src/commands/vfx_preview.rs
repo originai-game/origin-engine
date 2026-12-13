@@ -661,6 +661,10 @@ impl Stage<'_> {
             .find(|l| l.starts_with('{'))
             .and_then(|l| serde_json::from_str::<Value>(l).ok());
         match summary {
+            Some(s) if s["renderer"] == "none" => Err(format!(
+                "the VFX stage needs a renderer: {}",
+                s["adapterError"].as_str().unwrap_or("OG_RENDERER=none")
+            )),
             Some(s) if output.status.success() => Ok((s, out)),
             _ => {
                 let err = String::from_utf8_lossy(&output.stderr);
