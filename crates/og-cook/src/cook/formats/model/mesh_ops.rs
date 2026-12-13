@@ -17,9 +17,29 @@ use og_shape::math::{DVec2, DVec3};
 use og_shape::mesh::{CornerColors, Skin, Solid, Weights};
 use og_shape_tools::{Blocked, Decimate, DecimateReport, Unwrap, Uvs};
 
-/// Conformal and authored-seam layouts need the planar kernel unless overridden.
-pub fn use_xatlas(d: &Unwrap, backend: Option<UnwrapBackend>) -> bool {
-    backend.map_or(!d.conformal && !d.seams, |b| b == UnwrapBackend::Xatlas)
+fn try_xatlas(
+    solid: &mut Solid,
+    d: &Unwrap,
+    backend: Option<UnwrapBackend>,
+) -> Result<Option<Uvs>, String> {
+    if backend == Some(UnwrapBackend::Planar)
+        || (backend.is_none() && (d.conformal || d.seams || d.shared || d.angle != 0.0))
+    {
+        return Ok(None);
+    }
+    let layout = unwrap_solid_xatlas(solid, d)?;
+    if backend.is_none()
+        && og_shape::scene::uv::overlapping_pairs(
+            &layout.corners,
+            (0..layout.corners.len() as u32).collect(),
+        )
+        .next()
+        .is_some()
+    {
+        return Ok(None);
+    }
+    solid.uvs = Some(layout.corners.clone());
+    Ok(Some(layout))
 }
 
 /// Use the same UV layout for standalone tools and imported models.
@@ -28,16 +48,47 @@ pub fn unwrap(
     d: &Unwrap,
     backend: Option<UnwrapBackend>,
 ) -> Result<Uvs, String> {
-    if use_xatlas(d, backend) {
-        unwrap_solid_xatlas(solid, d)
+    if let Some(layout) = try_xatlas(solid, d, backend)? {
+        Ok(layout)
     } else {
         og_shape_tools::unwrap(solid, d).map_err(|e| e.to_string())
     }
 }
 
+/// Pack fresh charts on the bake grid using the same selection as standalone unwrap.
+pub fn unwrap_atlas(
+    solid: &mut Solid,
+    d: &Unwrap,
+    backend: Option<UnwrapBackend>,
+    atlas: &og_shape_tools::Atlas,
+) -> Result<og_shape_tools::AtlasReport, String> {
+    let (size, padding) = atlas.resolved();
+    let grid = Unwrap {
+        resolution: size,
+        padding: f64::from(padding),
+        ..*d
+    };
+    if !atlas.no_turns
+        && let Some(layout) = try_xatlas(solid, &grid, backend)?
+    {
+        return Ok(og_shape_tools::AtlasReport {
+            size,
+            padding,
+            places: Vec::new(),
+            scale: layout.scale * f64::from(size),
+            measures: og_shape_tools::atlas_measures(&[solid], atlas),
+        });
+    }
+    og_shape_tools::unwrap_atlas(solid, d, atlas).map_err(|e| e.to_string())
+}
+
 fn use_meshopt(solid: &Solid, d: &Decimate, backend: Option<DecimateBackend>) -> bool {
     backend.map_or(
-        d.merge_charts == 0.0 && solid.triangles.len() >= 2048,
+        d.merge_charts == 0.0
+            && solid.triangles.len() >= 2048
+            && solid.skin.is_none()
+            && solid.morphs.is_none()
+            && solid.edge_tags.is_empty(),
         |b| b == DecimateBackend::Meshopt,
     )
 }
@@ -55,10 +106,10 @@ pub fn decimate(
     }
 }
 
-/// Unwraps `solid` in-place using `og-bake`'s vendored deterministic `xatlas`
+/// Computes a candidate using `og-bake`'s vendored deterministic `xatlas`
 /// charter and raster packer, returning [`Uvs`] compatible with
 /// `og_shape_tools::measure` and CLI/cook reports.
-pub fn unwrap_solid_xatlas(solid: &mut Solid, d: &Unwrap) -> Result<Uvs, String> {
+fn unwrap_solid_xatlas(solid: &Solid, d: &Unwrap) -> Result<Uvs, String> {
     if solid.triangles.is_empty() {
         return Err("xatlas unwrap: solid has no triangles".into());
     }
@@ -158,7 +209,6 @@ pub fn unwrap_solid_xatlas(solid: &mut Solid, d: &Unwrap) -> Result<Uvs, String>
         0.0
     };
 
-    solid.uvs = Some(corners.clone());
     Ok(Uvs {
         corners,
         charts,
@@ -443,6 +493,13 @@ fn decimate_solid_meshopt(solid: &Solid, d: &Decimate) -> Result<(Solid, Decimat
     if out.triangles.is_empty() {
         return Err("meshopt decimate: produced an empty mesh".into());
     }
+    if let Some(morphs) = &solid.morphs {
+        let mut remap = vec![u32::MAX; solid.positions.len()];
+        for (src, dst) in src_to_new_pos {
+            remap[src as usize] = dst;
+        }
+        out.morphs = Some(morphs.remapped(&remap, out.positions.len()));
+    }
     if has_uvs {
         out.uvs = Some(out_uvs);
     }
@@ -524,13 +581,14 @@ mod tests {
     #[test]
     fn xatlas_unwraps_sphere_with_bounded_uvs_and_high_coverage() {
         let mut s = sphere(100.0);
-        let uvs = unwrap_solid_xatlas(
+        let uvs = unwrap(
             &mut s,
             &Unwrap {
                 resolution: 512,
                 padding: 2.0,
                 ..Default::default()
             },
+            Some(UnwrapBackend::Xatlas),
         )
         .expect("xatlas unwrap");
         assert!(uvs.chart_count >= 1);
@@ -548,7 +606,14 @@ mod tests {
     #[test]
     fn meshopt_decimates_sphere_preserving_uvs_and_reaching_target() {
         let mut s = sphere(100.0);
-        unwrap_solid_xatlas(&mut s, &Unwrap::default()).expect("unwrap");
+        unwrap(&mut s, &Unwrap::default(), Some(UnwrapBackend::Xatlas)).expect("unwrap");
+        s.morphs = Some(og_shape::mesh::Morphs {
+            targets: vec![og_shape::mesh::Morph {
+                name: "expand".into(),
+                deltas: s.positions.clone(),
+                weight: 0.2,
+            }],
+        });
         let before = s.triangles.len();
         assert!(before > 1000);
         let (low, rep) = decimate_solid_meshopt(
@@ -567,5 +632,6 @@ mod tests {
             low.triangles.len()
         );
         assert_eq!(low.uvs.as_ref().map(Vec::len), Some(low.triangles.len()));
+        assert_eq!(low.morphs.unwrap().targets[0].deltas, low.positions);
     }
 }

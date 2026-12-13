@@ -30,7 +30,7 @@ pub mod uvview;
 
 pub use atlas::{
     Atlas, AtlasError, AtlasMeasures, AtlasReport, ChartPlace, Packing, atlas_measures, pack,
-    repack, unwrap_atlas,
+    unwrap_atlas,
 };
 pub use bake::{Bake, BakeError, BakeReport, BakeSource, Baked, BakedMap, NormalMeasures, bake};
 pub use collide::{Collide, CollideError, ColliderReport, HullReport, colliders};

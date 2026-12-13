@@ -241,14 +241,7 @@ pub(crate) type SkinOut = (Vec<u8>, Vec<usize>, Option<usize>);
 ///
 /// The bytes depend only on the scene.
 pub fn glb(scene: &Scene) -> Result<Vec<u8>, ExportError> {
-    glb_with(scene, false, &[])
-}
-
-/// [`glb`], with parts whose materials are written alike (the same
-/// name, factors and maps) sharing one glTF material, as an atlas they
-/// share asks ([`og_shape_tools::atlas::repack`]).
-pub fn glb_shared(scene: &Scene) -> Result<Vec<u8>, ExportError> {
-    glb_with(scene, true, &[])
+    glb_all(scene, &[], &[])
 }
 
 /// [`glb`], with `clips` written as glTF animations: one a clip, a
@@ -265,7 +258,7 @@ pub fn glb_shared(scene: &Scene) -> Result<Vec<u8>, ExportError> {
 /// names a joint the scene has not, one that is fixed, floating or a
 /// follower, or a value outside the joint's range.
 pub fn glb_clips(scene: &Scene, clips: &[Clip]) -> Result<Vec<u8>, ExportError> {
-    glb_with(scene, false, clips)
+    glb_all(scene, clips, &[])
 }
 
 /// [`glb`], with the clips of its skinned parts as animations of their
@@ -277,16 +270,11 @@ pub fn glb_skin_clips(
     scene: &Scene,
     skin_clips: &[(&str, &[og_shape::mesh::SkinClip])],
 ) -> Result<Vec<u8>, ExportError> {
-    glb_all(scene, false, &[], skin_clips)
+    glb_all(scene, &[], skin_clips)
 }
 
-pub(crate) fn glb_with(scene: &Scene, share: bool, clips: &[Clip]) -> Result<Vec<u8>, ExportError> {
-    glb_all(scene, share, clips, &[])
-}
-
-pub(crate) fn glb_all(
+fn glb_all(
     scene: &Scene,
-    share: bool,
     clips: &[Clip],
     skin_clips: &[(&str, &[og_shape::mesh::SkinClip])],
 ) -> Result<Vec<u8>, ExportError> {
@@ -527,19 +515,8 @@ pub(crate) fn glb_all(
         )?;
         let (material, used) = material_json(&part.material, &part.name, maps)?;
         material_extensions.extend(used);
-        let same = |m: &Json| {
-            let (mut a, mut b) = (String::new(), String::new());
-            m.write(&mut a);
-            material.write(&mut b);
-            a == b
-        };
-        let index = match materials.iter().position(same).filter(|_| share) {
-            Some(k) => k,
-            None => {
-                materials.push(material);
-                materials.len() - 1
-            }
-        };
+        let index = materials.len();
+        materials.push(material);
         let mesh_index = meshes.len() as u64;
         if !primitive.is_empty() {
             primitive.push(("material", Json::Int(index as u64)));

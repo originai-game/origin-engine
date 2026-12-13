@@ -157,25 +157,16 @@ pub(crate) fn apply(
                 return Err("bake.size must be positive".into());
             }
             solid.uvs = None;
-            if super::mesh_ops::use_xatlas(&u, unwrap.and_then(|x| x.backend)) {
-                let xu = Unwrap {
-                    resolution: size,
-                    padding: f64::from(b.padding.unwrap_or(4)),
-                    ..u
-                };
-                super::mesh_ops::unwrap_solid_xatlas(&mut solid, &xu)?;
-            } else {
-                tools::unwrap_atlas(
-                    &mut solid,
-                    &u,
-                    &Atlas {
-                        size,
-                        padding: b.padding.unwrap_or(4),
-                        no_turns: false,
-                    },
-                )
-                .map_err(|e| e.to_string())?;
-            }
+            super::mesh_ops::unwrap_atlas(
+                &mut solid,
+                &u,
+                unwrap.and_then(|x| x.backend),
+                &Atlas {
+                    size,
+                    padding: b.padding.unwrap_or(4),
+                    no_turns: false,
+                },
+            )?;
             let baked = tools::bake(
                 &BakeSource {
                     solid: &source,

@@ -112,32 +112,39 @@ pub fn uv_measures(uv: &[[DVec2; 3]], res: u32) -> UvMeasures {
     let total = (r * r) as f64;
     m.coverage = hits.iter().filter(|&&h| h > 0).count() as f64 / total;
     m.overlap = hits.iter().filter(|&&h| h > 1).count() as f64 / total;
-    // Exact overlapping pairs: a sweep along u.
-    let boxes: Vec<(DVec2, DVec2)> = uv
-        .iter()
-        .map(|t| (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2])))
-        .collect();
-    live.sort_by(|&a, &b| {
-        boxes[a as usize]
-            .0
-            .x
-            .total_cmp(&boxes[b as usize].0.x)
-            .then(a.cmp(&b))
-    });
-    let mut active: Vec<u32> = Vec::new();
-    for &i in &live {
-        let (lo, hi) = boxes[i as usize];
-        active.retain(|&j| boxes[j as usize].1.x > lo.x);
-        for &j in &active {
-            let (lo2, hi2) = boxes[j as usize];
-            if lo2.y >= hi.y || hi2.y <= lo.y {
-                continue;
-            }
-            if tris_overlap_2d(uv[i as usize], uv[j as usize]) {
-                m.overlapping_pairs += 1;
-            }
-        }
-        active.push(i);
-    }
+    m.overlapping_pairs = overlapping_pairs(uv, live).count();
     m
+}
+
+/// Exact interior intersections in a chart or a whole atlas, swept along u.
+pub fn overlapping_pairs(
+    uv: &[[DVec2; 3]],
+    mut members: Vec<u32>,
+) -> impl Iterator<Item = (u32, u32)> + '_ {
+    let bounds = move |i: u32| {
+        let t = uv[i as usize];
+        (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]))
+    };
+    members.sort_by(|&a, &b| bounds(b).0.x.total_cmp(&bounds(a).0.x).then(b.cmp(&a)));
+    let mut active = Vec::new();
+    let mut next = 0;
+    std::iter::from_fn(move || {
+        loop {
+            let &i = members.last()?;
+            let (lo, hi) = bounds(i);
+            if next == 0 {
+                active.retain(|&j| bounds(j).1.x > lo.x);
+            }
+            while let Some(&j) = active.get(next) {
+                next += 1;
+                let (lo2, hi2) = bounds(j);
+                if lo2.y < hi.y && hi2.y > lo.y && tris_overlap_2d(uv[i as usize], uv[j as usize]) {
+                    return Some((i, j));
+                }
+            }
+            members.pop();
+            active.push(i);
+            next = 0;
+        }
+    })
 }

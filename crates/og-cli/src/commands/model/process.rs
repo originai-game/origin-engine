@@ -661,22 +661,7 @@ fn bake_onto(
         padding,
         no_turns: false,
     };
-    let atlas = if mesh_ops::use_xatlas(&d.unwrap, None) {
-        let mut xu = d.unwrap;
-        xu.resolution = d.bake;
-        xu.padding = f64::from(padding);
-        let uvs = mesh_ops::unwrap_solid_xatlas(low, &xu).map_err(failed)?;
-        let measures = og_shape_tools::atlas_measures(&[&*low], &atlas_desc);
-        og_shape_tools::AtlasReport {
-            size: d.bake,
-            padding,
-            places: Vec::new(),
-            scale: uvs.scale * f64::from(d.bake),
-            measures,
-        }
-    } else {
-        og_shape_tools::unwrap_atlas(low, &d.unwrap, &atlas_desc).map_err(failed)?
-    };
+    let atlas = mesh_ops::unwrap_atlas(low, &d.unwrap, None, &atlas_desc).map_err(failed)?;
     let parts = &mesh.imported.parts;
     let materials: Vec<Material> = parts.iter().map(|p| p.material.clone()).collect();
     let bare = |m: &Material| Material {

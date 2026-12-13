@@ -2,8 +2,7 @@
 //!
 //! Entry: [`pack`] places charts (triangles in surface units, grouped by
 //! chart) in the unit square; [`unwrap_atlas`] makes a solid's charts as
-//! [`crate::unwrap()`] does and packs them so; [`repack`] takes the UV
-//! islands a solid (or several parts) already has as charts. Each returns
+//! [`crate::unwrap()`] does and packs them so. It returns
 //! an [`AtlasReport`]: where every chart went and the measures (coverage,
 //! overlap, texel density).
 //!
@@ -125,8 +124,6 @@ pub enum AtlasError {
     BadDesc(String),
     /// Nothing to pack.
     Empty,
-    /// The solid has no UVs to repack.
-    NoUvs,
     /// The charts' padding alone does not fit in the square.
     TooManyCharts(usize),
     /// The unwrap refused (why).
@@ -138,7 +135,6 @@ impl fmt::Display for AtlasError {
         match self {
             AtlasError::BadDesc(w) => write!(f, "atlas: {w}"),
             AtlasError::Empty => f.write_str("atlas: no triangles"),
-            AtlasError::NoUvs => f.write_str("atlas: the solid has no UVs to repack"),
             AtlasError::TooManyCharts(n) => write!(
                 f,
                 "atlas: {n} charts do not fit in the square with their padding"
@@ -441,22 +437,28 @@ pub fn unwrap_atlas(s: &mut Solid, u: &Unwrap, d: &Atlas) -> Result<AtlasReport,
         ..*u
     };
     crate::unwrap::check(s, &probe).map_err(AtlasError::Unwrap)?;
-    let (mut charts, _, flat) = crate::unwrap::form(s, &probe);
+    let (packed, _) = pack_charts(crate::unwrap::form(s, &probe), d)?;
+    s.uvs = Some(packed.uvs);
+    let (size, padding) = d.resolved();
+    Ok(AtlasReport {
+        size,
+        padding,
+        places: packed.places,
+        scale: packed.scale,
+        measures: atlas_measures(&[s], d),
+    })
+}
+
+pub(crate) fn pack_charts(
+    (mut charts, mut chart_of, flat): crate::unwrap::Formed,
+    d: &Atlas,
+) -> Result<(Packing, Vec<u32>), AtlasError> {
     for round in 0..16 {
-        let mut chart_of = vec![0u32; s.triangles.len()];
-        for (c, m) in charts.iter().enumerate() {
-            for &i in m {
-                chart_of[i as usize] = c as u32;
-            }
-        }
-        let Packing {
-            uvs: uv,
-            places,
-            scale,
-        } = pack(&flat, &chart_of, &[], d)?;
+        let packed = pack(&flat, &chart_of, &[], d)?;
         let mut leaving: Vec<u32> = Vec::new();
         for members in &charts {
-            for (i, j) in crate::unwrap::overlapping(members, &uv) {
+            for (i, j) in og_shape::scene::uv::overlapping_pairs(&packed.uvs, members.clone()) {
+                // Split both after three rounds so rounding cannot keep the pair together.
                 leaving.push(i.max(j));
                 if round >= 3 {
                     leaving.push(i.min(j));
@@ -464,15 +466,7 @@ pub fn unwrap_atlas(s: &mut Solid, u: &Unwrap, d: &Atlas) -> Result<AtlasReport,
             }
         }
         if leaving.is_empty() {
-            s.uvs = Some(uv);
-            let measures = atlas_measures(&[&*s], d);
-            return Ok(AtlasReport {
-                size: d.resolved().0,
-                padding: d.resolved().1,
-                places,
-                scale,
-                measures,
-            });
+            return Ok((packed, chart_of));
         }
         leaving.sort_unstable();
         leaving.dedup();
@@ -481,6 +475,11 @@ pub fn unwrap_atlas(s: &mut Solid, u: &Unwrap, d: &Atlas) -> Result<AtlasReport,
         }
         charts.extend(leaving.iter().map(|&i| vec![i]));
         charts.retain(|m| !m.is_empty());
+        for (c, members) in charts.iter().enumerate() {
+            for &i in members {
+                chart_of[i as usize] = c as u32;
+            }
+        }
     }
     Err(AtlasError::BadDesc(
         "charts still overlap after rounding; this is a bug".into(),
@@ -535,93 +534,6 @@ pub(crate) fn islands(s: &Solid, uv: &[[DVec2; 3]]) -> Vec<u32> {
             *id.entry(r).or_insert(next)
         })
         .collect()
-}
-
-/// The UV islands of every part, repacked into one atlas at one texel
-/// density: each island is scaled to millimetres (√ of its surface area
-/// over its UV area) and packed by [`pack`]; an island of no UV area is
-/// split into its triangles, each laid flat on its own plane. Parts
-/// without UVs are left as they are and not counted. A file's maps no
-/// longer fit the new UVs: the caller drops or re-bakes them.
-pub fn repack(parts: &mut [Solid], d: &Atlas) -> Result<AtlasReport, AtlasError> {
-    let mut corners: Vec<[DVec2; 3]> = Vec::new();
-    let mut chart_of: Vec<u32> = Vec::new();
-    let mut next = 0u32;
-    for s in parts.iter() {
-        let Some(uv) = &s.uvs else { continue };
-        if uv.len() != s.triangles.len() {
-            return Err(AtlasError::BadDesc(
-                "the UVs are for another number of triangles".into(),
-            ));
-        }
-        let own = islands(s, uv);
-        let count = own.iter().copied().max().map_or(0, |m| m as usize + 1);
-        let (mut a3, mut a2) = (vec![0.0f64; count], vec![0.0f64; count]);
-        for (i, t) in s.triangles.iter().enumerate() {
-            let [a, b, c] = t.map(|v| s.positions[v as usize]);
-            a3[own[i] as usize] += (b - a).cross(c - a).length() / 2.0;
-            let q = uv[i];
-            a2[own[i] as usize] += ((q[1] - q[0]).perp_dot(q[2] - q[0]) / 2.0).abs();
-        }
-        let mut flat_ids: BTreeMap<usize, u32> = BTreeMap::new();
-        for (i, t) in s.triangles.iter().enumerate() {
-            let c = own[i] as usize;
-            if a2[c] > 0.0 {
-                let k = (a3[c] / a2[c]).sqrt();
-                corners.push(uv[i].map(|q| q * k));
-                chart_of.push(next + c as u32);
-            } else {
-                // No UV area: each triangle on its own plane.
-                let [a, b, c3] = t.map(|v| s.positions[v as usize]);
-                let e = b - a;
-                let len = e.length();
-                let x = if len > 0.0 {
-                    e / len
-                } else {
-                    og_shape::math::DVec3::X
-                };
-                let nrm = e.cross(c3 - a);
-                let y = nrm.cross(x);
-                let ly = y.length();
-                let y = if ly > 0.0 {
-                    y / ly
-                } else {
-                    og_shape::math::DVec3::Y
-                };
-                let f = |p: og_shape::math::DVec3| DVec2::new((p - a).dot(x), (p - a).dot(y));
-                corners.push([f(a), f(b), f(c3)]);
-                let id = flat_ids.len() as u32;
-                flat_ids.insert(i, id);
-                chart_of.push(u32::MAX - id);
-            }
-        }
-        next += count as u32;
-    }
-    if corners.is_empty() {
-        return Err(AtlasError::NoUvs);
-    }
-    let Packing {
-        uvs: uv,
-        places,
-        scale,
-    } = pack(&corners, &chart_of, &[], d)?;
-    let mut k = 0;
-    for s in parts.iter_mut() {
-        if let Some(own) = &mut s.uvs {
-            let n = own.len();
-            own.copy_from_slice(&uv[k..k + n]);
-            k += n;
-        }
-    }
-    let refs: Vec<&Solid> = parts.iter().filter(|s| s.uvs.is_some()).collect();
-    let measures = atlas_measures(&refs, d);
-    Ok(AtlasReport {
-        size: d.resolved().0,
-        padding: d.resolved().1,
-        places,
-        scale,
-        measures,
-    })
 }
 
 /// The measures of the UVs of `parts` together on `d`'s grid: coverage

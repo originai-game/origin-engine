@@ -33,65 +33,26 @@ pub(crate) fn cells(t: &[DVec2; 3], size: f64) -> impl Iterator<Item = Cell> {
 
 pub(crate) fn charts(s: &Solid, d: &Unwrap) -> Result<Uvs, UnwrapError> {
     let (resolution, padding) = check(s, d)?;
-    let (mut charts, mut chart_of, flat) = form(s, d);
+    let formed = form(s, d);
     let pad_px = padding.ceil().max(1.0) as u32;
     if pad_px >= resolution {
-        return Err(UnwrapError::TooManyCharts(charts.len()));
+        return Err(UnwrapError::TooManyCharts(formed.0.len()));
     }
     let atlas = crate::atlas::Atlas {
         size: resolution,
         padding: pad_px,
         no_turns: true,
     };
-    let mut corners = Vec::new();
-    let mut scale = 0.0;
-    for round in 0..16 {
-        let packed = crate::atlas::pack(&flat, &chart_of, &[], &atlas).map_err(|e| match e {
-            crate::atlas::AtlasError::TooManyCharts(n) => UnwrapError::TooManyCharts(n),
-            crate::atlas::AtlasError::Empty => UnwrapError::Empty,
-            other => UnwrapError::BadDesc(other.to_string()),
-        })?;
-        corners = packed.uvs;
-        scale = packed.scale / f64::from(resolution);
-        let mut leaving: Vec<u32> = Vec::new();
-        for members in &charts {
-            for (i, j) in overlapping(members, &corners) {
-                // The later leaves; after three rounds, both do, so this
-                // ends (a chart of one triangle overlaps nothing).
-                leaving.push(i.max(j));
-                if round >= 3 {
-                    leaving.push(i.min(j));
-                }
-            }
-        }
-        if leaving.is_empty() {
-            break;
-        }
-        if round == 15 {
-            return Err(UnwrapError::BadDesc(
-                "charts still overlap after rounding; this is a bug".into(),
-            ));
-        }
-        leaving.sort_unstable();
-        leaving.dedup();
-        for members in &mut charts {
-            members.retain(|i| leaving.binary_search(i).is_err());
-        }
-        for &i in &leaving {
-            charts.push(vec![i]);
-        }
-        charts.retain(|m| !m.is_empty());
-        for (c, members) in charts.iter().enumerate() {
-            for &i in members {
-                chart_of[i as usize] = c as u32;
-            }
-        }
-    }
+    let (packed, chart_of) = crate::atlas::pack_charts(formed, &atlas).map_err(|e| match e {
+        crate::atlas::AtlasError::TooManyCharts(n) => UnwrapError::TooManyCharts(n),
+        crate::atlas::AtlasError::Empty => UnwrapError::Empty,
+        other => UnwrapError::BadDesc(other.to_string()),
+    })?;
     Ok(Uvs {
-        corners,
+        corners: packed.uvs,
         charts: chart_of,
-        chart_count: charts.len(),
-        scale,
+        chart_count: packed.places.len(),
+        scale: packed.scale / f64::from(resolution),
     })
 }
 
@@ -126,31 +87,6 @@ pub(crate) fn lay(members: &[u32], projected: &[[DVec2; 3]], local: &mut [[DVec2
     } else {
         DVec2::new(size.y, size.x)
     }
-}
-
-/// Pairs of triangles of one chart that overlap, by a sweep along u with
-/// exact tests.
-pub(crate) fn overlapping(members: &[u32], uv: &[[DVec2; 3]]) -> Vec<(u32, u32)> {
-    let bounds = |i: u32| {
-        let t = uv[i as usize];
-        (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]))
-    };
-    let mut order: Vec<u32> = members.to_vec();
-    order.sort_by(|&a, &b| bounds(a).0.x.total_cmp(&bounds(b).0.x).then(a.cmp(&b)));
-    let mut active: Vec<u32> = Vec::new();
-    let mut out = Vec::new();
-    for &i in &order {
-        let (lo, hi) = bounds(i);
-        active.retain(|&j| bounds(j).1.x > lo.x);
-        for &j in &active {
-            let (lo2, hi2) = bounds(j);
-            if lo2.y < hi.y && hi2.y > lo.y && tris_overlap_2d(uv[i as usize], uv[j as usize]) {
-                out.push((i, j));
-            }
-        }
-        active.push(i);
-    }
-    out
 }
 
 /// The axes (unit `e` and its left normal) along which the points' box is
