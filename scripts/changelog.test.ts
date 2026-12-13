@@ -78,7 +78,7 @@ test("release collects commits once, preserves old notes, and refuses incomplete
     expect(notes().stdout).not.toContain("historical addition");
     expect(notes().stdout).not.toContain("new plain feature");
 
-    git("merge", "--no-ff", "late", "-m", "Merge late repair");
+    git("merge", "--no-gpg-sign", "--no-ff", "late", "-m", "Merge late repair");
     expect(bump("--next").stdout.trim()).toBe("0.1.1");
     expect(bump().status).toBe(0);
     expect(readLog(root).versions[0]).toEqual({ version: "0.1.1", date: first.date, kind: "patch", ...empty(), simulation: "changed", fixed: ["late merged repair"] });
