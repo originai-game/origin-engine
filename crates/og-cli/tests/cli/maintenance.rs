@@ -285,6 +285,21 @@ fn upgrade_rewrites_the_pin_applies_codemods_and_lists_hand_edits() {
     );
     assert_eq!(pin("0.5.0")["compatible"], false);
     assert_eq!(pin("0.99.0")["compatible"], false);
+    let build = format!("0.6.1+{}", "a".repeat(40));
+    let other = format!("0.6.1+{}", "b".repeat(40));
+    std::fs::write(
+        package.join("package.json"),
+        serde_json::json!({"version":build}).to_string(),
+    )
+    .unwrap();
+    write(&other);
+    assert!(upgrade(&["--to", &build]).status.success());
+    assert!(!upgrade(&["--to", &other]).status.success());
+    assert_eq!(
+        std::fs::read_to_string(dir.join("og-project.json")).unwrap(),
+        manifest(&build)
+    );
+    std::fs::write(package.join("package.json"), r#"{"version":"0.6.1"}"#).unwrap();
     // A patch may carry breaks: against an engine at 0.9.3 whose 0.9.2
     // breaks, a pin of 0.9.1 crosses it and is not compatible, a pin of
     // 0.9.2 (the pin itself is not crossed) is.

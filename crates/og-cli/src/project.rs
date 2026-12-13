@@ -412,7 +412,8 @@ pub fn semver(v: &str) -> Option<(u64, u64, u64)> {
     if !og_cook::cook::source_metadata::version(v) {
         return None;
     }
-    let mut it = v.split('.').map(|p| p.parse::<u64>().ok());
+    let release = v.split_once('+').map_or(v, |(base, _)| base);
+    let mut it = release.split('.').map(|p| p.parse::<u64>().ok());
     let r = (it.next()??, it.next()??, it.next()??);
     it.next().is_none().then_some(r)
 }
@@ -425,6 +426,9 @@ pub fn semver(v: &str) -> Option<(u64, u64, u64)> {
 pub fn compatible(pinned: &str, installed: &str, package: &Path) -> Result<(), String> {
     if pinned == installed {
         return Ok(());
+    }
+    if pinned.contains('+') || installed.contains('+') {
+        return Err("different engine builds".into());
     }
     let p = semver(pinned).ok_or("not a version")?;
     let i = semver(installed).ok_or("not a version")?;
@@ -460,9 +464,16 @@ pub fn compatible(pinned: &str, installed: &str, package: &Path) -> Result<(), S
     }
 }
 
-/// This og's engine version is the crate version.
+/// A development archive pins the CLI and its downloadable packs together.
+/// Checkout binaries have no distribution next to them.
 pub fn own_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+    static PIN: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {
+        let exe = std::env::current_exe().ok()?;
+        let dist = exe.parent()?.parent()?;
+        dist.join("origin-engine.json").is_file().then_some(())?;
+        package_version(&dist.join("engine"))
+    });
+    PIN.as_deref().unwrap_or(env!("CARGO_PKG_VERSION"))
 }
 
 /// What `og run`, `og test`, `og build` and `og dev` print to

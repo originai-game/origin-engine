@@ -55,11 +55,12 @@ import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, rea
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DOWNLOADS, ENGINE_PUBKEY, MinisignError, verifyMinisign } from "../engine/src/node/minisign.ts";
-import { METADATA, ProjectMetadataError, readProjectMetadata, type ProjectErrorCode } from "../engine/src/node/project-metadata.ts";
+import { ENGINE_PIN_RE, METADATA, ProjectMetadataError, readProjectMetadata, type ProjectErrorCode } from "../engine/src/node/project-metadata.ts";
 import projectInputs from "./project-inputs.json";
 
 export const LAUNCHER_VERSION = "3";
-/** Every engine publication has one concrete x.y.z version. */
+export { ENGINE_PIN_RE };
+/** Only releases can be selected implicitly or published as latest. */
 export const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const TARGETS: Record<string, string> = {
   "linux-x64": "x86_64-unknown-linux-gnu",
@@ -110,6 +111,9 @@ export class LauncherError extends Error {
 }
 function fail(why: string, code: ErrorCode = "usage", retryable?: boolean): never {
   throw new LauncherError(why, code, retryable);
+}
+function checkPin(v: string): void {
+  if (!ENGINE_PIN_RE.test(v)) fail(`${v} is not an engine pin (x.y.z or x.y.z+<40 lowercase hex digits>)`);
 }
 const note = (s: string) => process.stderr.write(`og: ${s}\n`);
 const writeResult = (result: { ok: boolean; [key: string]: unknown }) => writeSync(1, `${JSON.stringify(result)}\n`);
@@ -334,7 +338,16 @@ export async function latest(c: Config, report: Report = silent): Promise<string
 
 export const distDir = (c: Config, v: string) => join(c.cache, "engines", v, c.target);
 const ogExe = (dist: string) => join(dist, "bin", process.platform === "win32" ? "og.exe" : "og");
-const isInstalled = (c: Config, v: string) => existsSync(join(distDir(c, v), "origin-engine.json"));
+function matchesBuild(dist: string, v: string): boolean {
+  try {
+    const { build } = JSON.parse(readFileSync(join(dist, "origin-engine.json"), "utf8"));
+    const revision = v.split("+")[1];
+    return build?.version === v && (revision === undefined || build.revision === revision);
+  } catch {
+    return false;
+  }
+}
+const isInstalled = (c: Config, v: string) => ENGINE_PIN_RE.test(v) && matchesBuild(distDir(c, v), v);
 
 /**
  * Holds `lock` (a directory naming its owner's pid) while `f` runs: one
@@ -381,7 +394,7 @@ async function locked<T>(lock: string, f: () => Promise<T>): Promise<T> {
 
 /** Installs version `v` unless it is installed, reporting its progress; returns its dist directory. */
 export async function install(c: Config, v: string, report: Report = silent): Promise<string> {
-  if (!VERSION_RE.test(v)) fail(`${v} is not an engine version (x.y.z)`);
+  checkPin(v);
   const dist = distDir(c, v);
   report({ event: "resolve", version: v, target: c.target });
   if (isInstalled(c, v)) {
@@ -394,6 +407,7 @@ export async function install(c: Config, v: string, report: Report = silent): Pr
     const name = `origin-engine-${v}-${c.target}`;
     await locked(join(tmpRoot, `${name}.lock`), async () => {
       if (isInstalled(c, v)) return;
+      if (existsSync(dist)) fail(`${dist}/origin-engine.json does not match engine ${v}`, "unpack");
       const sums = await fetchBytes(c, `${v}/SHA256SUMS`, report);
       const sig = new TextDecoder().decode(await fetchBytes(c, `${v}/SHA256SUMS.minisig`, report));
       verifyMinisign(sums, sig, c.pubkey);
@@ -420,8 +434,7 @@ export async function install(c: Config, v: string, report: Report = silent): Pr
           fail(`unpacking ${name}.tar.gz failed: ${why}`, /no space left|disk quota/i.test(why) ? "disk_full" : "unpack");
         }
         const root = join(tmp, name);
-        const build = (JSON.parse(readFileSync(join(root, "origin-engine.json"), "utf8")) as { build?: { version?: string } }).build;
-        if (build?.version !== v) fail(`${name}.tar.gz holds engine ${build?.version}, not ${v}`, "unpack");
+        if (!matchesBuild(root, v)) fail(`${name}.tar.gz origin-engine.json does not match engine ${v}`, "unpack");
         if (!existsSync(ogExe(root))) fail(`${name}.tar.gz has no ${ogExe(root).slice(root.length + 1)}`, "unpack");
         mkdirSync(dirname(dist), { recursive: true });
         try {
@@ -447,18 +460,20 @@ export function installed(c: Config): string[] {
   const dir = join(c.cache, "engines");
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
-    .filter((v) => VERSION_RE.test(v) && isInstalled(c, v))
+    .filter((v) => isInstalled(c, v))
     .sort(compareVersions)
     .reverse();
 }
 
 /** Orders concrete versions numerically. */
 export function compareVersions(a: string, b: string): number {
-  const x = a.split(".").map(Number);
-  const y = b.split(".").map(Number);
+  const x = a.split("+", 1)[0]!.split(".").map(Number);
+  const y = b.split("+", 1)[0]!.split(".").map(Number);
   for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i]! < y[i]! ? -1 : 1;
-  return 0;
+  return a.localeCompare(b);
 }
+
+const newestRelease = (versions: string[]) => versions.find((v) => VERSION_RE.test(v));
 
 // ---------------------------------------------------------------- projects
 
@@ -591,7 +606,7 @@ async function versionFor(c: Config, root: string | undefined, report: Report = 
   const forced = process.env.OG_ENGINE_VERSION;
   if (forced) return forced;
   if (pin) return pin;
-  return installed(c)[0] ?? (await latest(c, report));
+  return newestRelease(installed(c)) ?? (await latest(c, report));
 }
 
 async function engineCommand(c: Config, args: string[], out: { report: Report; stdout: boolean }): Promise<number> {
@@ -608,7 +623,7 @@ async function engineCommand(c: Config, args: string[], out: { report: Report; s
       if (!value || value.startsWith("--")) fail(`${arg} needs a value`);
       if (arg === "--project") projectArgs.push(arg, value);
       else {
-        if (!VERSION_RE.test(value)) fail(`${value} is not an engine version (x.y.z)`);
+        checkPin(value);
         keep.add(value);
       }
     } else if (arg === "--dry-run" && sub === "prune") dry = true;
@@ -640,7 +655,7 @@ async function engineCommand(c: Config, args: string[], out: { report: Report; s
     case "path": {
       const root = projectOf(projectArgs);
       const v = positional[0] ?? (await versionFor(c, root, out.report));
-      if (!VERSION_RE.test(v)) fail(`${v} is not an engine version (x.y.z)`);
+      checkPin(v);
       if (!isInstalled(c, v)) fail(`engine ${v} is not installed (og engine install ${v})`);
       if (out.stdout) writeResult({ ok: true, command: "engine path", version: v, path: distDir(c, v) });
       else process.stdout.write(`${distDir(c, v)}\n`);
@@ -648,7 +663,7 @@ async function engineCommand(c: Config, args: string[], out: { report: Report; s
     }
     case "prune": {
       const all = installed(c);
-      const newest = all[0];
+      const newest = newestRelease(all);
       if (newest) keep.add(newest);
       const root = projectOf(projectArgs);
       const pin = root ? pinOf(root) : undefined;
@@ -723,12 +738,12 @@ async function command(argv: string[], out: { report: Report; stdout: boolean })
   }
   const isTopHelpOrVersion = cmd === "--help" || cmd === "-h" || cmd === "help" || cmd === "--version" || cmd === "-V" || cmd === undefined;
   const isSubHelp = !isTopHelpOrVersion && (rest.includes("--help") || rest.includes("-h"));
-  if (isTopHelpOrVersion || (isSubHelp && installed(c).length === 0)) {
+  if (isTopHelpOrVersion || (isSubHelp && !newestRelease(installed(c)))) {
     const cached = installed(c);
     if (cached.length > 0) {
       const root = projectOf(rest, process.cwd(), cmd);
       const pinned = root ? pinOf(root) : undefined;
-      const localVersion = pinned ? (cached.includes(pinned) ? pinned : undefined) : cached[0];
+      const localVersion = pinned ? (cached.includes(pinned) ? pinned : undefined) : newestRelease(cached);
       if (localVersion) {
         const dist = join(c.cache, "engines", localVersion, c.target);
         if (root) linkEngine(root, dist);

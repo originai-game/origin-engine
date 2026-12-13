@@ -29,8 +29,17 @@ pub struct Metadata {
     pub engine: String,
 }
 
-/// Concrete x.y.z project pins only.
+/// A release (x.y.z), optionally pinned to a full lowercase commit SHA.
 pub fn version(value: &str) -> bool {
+    let value = match value.split_once('+') {
+        Some((base, sha))
+            if sha.len() == 40 && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) =>
+        {
+            base
+        }
+        Some(_) => return false,
+        None => value,
+    };
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
     let parts: Vec<_> = value.split('.').collect();
     parts.len() == 3 && parts.iter().all(|s| digits(s))

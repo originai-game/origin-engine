@@ -6,7 +6,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { LAUNCHER_VERSION, config, install, installed } from "../og.ts";
+import { ENGINE_PIN_RE, LAUNCHER_VERSION, VERSION_RE, config, install, installed } from "../og.ts";
 import { installers } from "../build.ts";
 
 const fixtures = join(import.meta.dir, "fixtures");
@@ -36,13 +36,13 @@ function channel() {
     const global = sign(null, Buffer.concat([sig, Buffer.from(comment)]), privateKey);
     writeFileSync(`${file}.minisig`, `untrusted comment: test\n${Buffer.concat([Buffer.from("ED"), id, sig]).toString("base64")}\ntrusted comment: ${comment}\n${global.toString("base64")}\n`);
   };
-  const publish = (v: string, opts: { holds?: string; corrupt?: boolean; status?: number } = {}) => {
+  const publish = (v: string, opts: { holds?: string; revision?: string; corrupt?: boolean; status?: number } = {}) => {
     const name = `origin-engine-${v}-${target}`;
     const stage = scratch("og-stage-");
     mkdirSync(join(stage, name, "bin"), { recursive: true });
     mkdirSync(join(stage, name, "engine"), { recursive: true });
     mkdirSync(join(stage, name, "create/bin"), { recursive: true });
-    writeFileSync(join(stage, name, "origin-engine.json"), JSON.stringify({ build: { version: opts.holds ?? v } }));
+    writeFileSync(join(stage, name, "origin-engine.json"), JSON.stringify({ build: { version: opts.holds ?? v, revision: opts.revision } }));
     const child = `#!/usr/bin/env bun
 const args = process.argv.slice(2);
 const status = ${opts.status ?? 0};
@@ -173,6 +173,54 @@ describe.if(unix)("install events", () => {
       expect(readdirSync(join(ch.cache, "tmp"))).toEqual([]);
     } finally {
       http.stop();
+    }
+  });
+
+  test("development pins are explicit, including when creating and then running a project", async () => {
+    const ch = channel();
+    const cwd = scratch("og-development-");
+    const revision = "0123456789abcdef0123456789abcdef01234567";
+    const pin = `4.0.0+${revision}`;
+    expect(VERSION_RE.test(pin)).toBe(false);
+    expect(ENGINE_PIN_RE.test(pin)).toBe(true);
+    for (const bad of [pin.slice(0, -1), pin + "a", pin.toUpperCase(), pin.slice(0, -1) + "g"]) expect(ENGINE_PIN_RE.test(bad)).toBe(false);
+    ch.publish(pin, { revision });
+    ch.latest(pin);
+    const dist = await install(ch.c, pin);
+    expect((await run(ch, ch.dir, ["engine", "install", "latest", "--json"], cwd)).result).toMatchObject({ code: "not_found" });
+    expect((await run(ch, ch.dir, ["--version", "--json"], cwd)).result).toMatchObject({ launcherVersion: LAUNCHER_VERSION });
+    ch.publish("3.9.0");
+    ch.latest("3.9.0");
+    expect((await run(ch, ch.dir, ["test", "--json"], cwd)).result).toMatchObject({ version: "3.9.0" });
+    expect((await run(ch, ch.dir, ["--version", "--json"], cwd)).result).toMatchObject({ version: "3.9.0" });
+    expect((await run(ch, ch.dir, ["engine", "prune", "--dry-run", "--json"], cwd)).result).toMatchObject({ kept: ["3.9.0"], wouldRemove: [pin] });
+
+    const created = await run(ch, ch.dir, ["create", "game", "--engine", pin, "--no-prompt", "--json"], cwd);
+    expect(created.result).toMatchObject({ ok: true, version: pin, args: ["game", "--no-prompt", "--json"] });
+    const project = join(cwd, "game");
+    mkdirSync(project);
+    writeFileSync(join(project, "og-project.json"), JSON.stringify({ engine: pin }));
+    expect((await run(ch, ch.dir, ["engine", "path", "--json"], project)).result).toMatchObject({ version: pin, path: dist });
+    expect((await run(ch, ch.dir, ["test", "--json"], project)).result).toMatchObject({ version: pin });
+  });
+
+  test("a signed archive and cached dist must both match the full pin and revision", async () => {
+    const ch = channel();
+    const revision = "a".repeat(40);
+    const pin = `4.0.0+${revision}`;
+    const args = ["engine", "install", pin, "--json"];
+    for (const opts of [{}, { revision: "b".repeat(40) }, { holds: "4.0.0", revision }]) {
+      ch.publish(pin, opts);
+      expect((await run(ch, ch.dir, args, ch.dir)).result).toMatchObject({ ok: false, code: "unpack" });
+      expect(installed(ch.c)).toEqual([]);
+    }
+    ch.publish(pin, { revision });
+    const dist = await install(ch.c, pin);
+    expect((await run(ch, ch.dir, args, ch.dir)).result).toMatchObject({ cached: true, version: pin });
+    for (const build of [{ version: pin, revision: "b".repeat(40) }, { version: "4.0.0", revision }]) {
+      writeFileSync(join(dist, "origin-engine.json"), JSON.stringify({ build }));
+      expect(installed(ch.c)).toEqual([]);
+      expect((await run(ch, ch.dir, args, ch.dir)).result).toMatchObject({ ok: false, code: "unpack" });
     }
   });
 

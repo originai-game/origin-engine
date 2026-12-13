@@ -139,7 +139,9 @@ fn upgrade(dir: &Path, to: Option<&str>, dry: bool) -> Value {
     };
     let versions = log["versions"].as_array().cloned().unwrap_or_default();
     let known = |v: &str| versions.iter().any(|e| e["version"] == v);
-    if !known(&to) {
+    // Development commits have no release notes of their own. Only the
+    // installed build can attest to its SHA; never invent an arbitrary pin.
+    if !(known(&to) || to.contains('+') && to == installed) {
         return failed(
             format!(
                 "{to} is not in the installed engine's changelog (the installed engine is {installed}): run og upgrade --to {to} through the og launcher, which installs {to} and runs its og upgrade"
@@ -166,14 +168,16 @@ fn upgrade(dir: &Path, to: Option<&str>, dry: bool) -> Value {
         })
         .collect();
     crossed.reverse();
-    let kind = if f == t {
+    let kind = if from == to {
         "none"
     } else if f.0 == t.0 && f.1 == t.1 {
         "patch"
     } else {
         "minor"
     };
-    let simulation = if crossed.iter().any(|e| e["simulation"] != "unchanged") {
+    let simulation = if (from != to && (from.contains('+') || to.contains('+')))
+        || crossed.iter().any(|e| e["simulation"] != "unchanged")
+    {
         "changed"
     } else {
         "unchanged"
