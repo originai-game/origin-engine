@@ -446,6 +446,9 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         };
         let asset = d.asset as f64;
         let l = loaded(world, asset)?;
+        if d.trail_target.is_some() && (d.layered || d.trail_axis != Vec3::ZERO) {
+            return Err("desc.trailTarget requires a 3D effect without trailAxis".into());
+        }
         if d.layered {
             if given("trailAxis") && d.trail_axis != Vec3::ZERO {
                 return Err("desc.trailAxis is for 3D trails: omit it for layered effects".into());
@@ -567,6 +570,9 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         }
         if let Some(target) = d.beam_target {
             v["beamTarget"] = json!(target);
+        }
+        if let Some(target) = d.trail_target {
+            v["trailTarget"] = json!(target);
         }
         if given("trailAxis") {
             let a = d.trail_axis;

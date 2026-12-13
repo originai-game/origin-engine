@@ -52,6 +52,8 @@ pub struct Vfx {
     pub pauseOnHitStop: bool,
     /// Local direction from the trail head across its width. Zero faces the camera; a nonzero axis sweeps the trail's width from its moving socket in 3D.
     pub trailAxis: Vector3,
+    /// A second moving socket for 3D trails, instead of trailAxis. Width multiplies the span from the trail head to this entity (1 reaches it). A missing target breaks the strip.
+    pub trailTarget: Entity,
     /// End all beam elements at this entity's drawn world position. Zero uses each authored `to`. A missing target hides only the beams.
     pub beamTarget: Entity,
     /// Draw it in the 2D sprite order at `layer` (a hit spark over a tile background) instead of with the 3D scene: its flipbooks become flat sprites, its glows and meshes, trails and sprite-mode emitters draw at that layer. Spawning one with a beam, light, decal or a billboard or mesh emitter is refused (og.vfx.spawn), as those have no 2D draw.
@@ -171,6 +173,8 @@ pub struct VfxSpawnDesc {
     pub pauseOnHitStop: bool,
     /// Local direction across a 3D trail, from its anchor to its other edge (og.Vfx.trailAxis). Omit for camera-facing trails.
     pub trailAxis: Vector3,
+    /// Sweep between the trail head and this entity (og.Vfx.trailTarget). Mutually exclusive with trailAxis.
+    pub trailTarget: Option<Entity>,
     /// Follow a moving entity with the beams' far ends (og.Vfx.beamTarget).
     pub beamTarget: Option<Entity>,
     /// Draw it in the 2D sprite order at `layer` instead of with the 3D scene (og.Vfx.layered).

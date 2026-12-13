@@ -23,6 +23,7 @@ use og_render::{
 };
 
 mod sweep;
+use sweep::Edge;
 pub(crate) use sweep::Sweeps;
 
 #[cfg(not(feature = "publish"))]
@@ -61,8 +62,7 @@ struct Playing<'a> {
     /// Effect-local elapsed seconds on its TimeGroup clock.
     elapsed: f32,
     priority: i32,
-    axis: Vec3,
-    drawn_axis: Vec3,
+    edge: Edge,
     beam_target: u64,
     layers: u32,
     /// og.Vfx.layer when og.Vfx.layered: its nodes in the 2D sprite order.
@@ -172,6 +172,7 @@ fn collect_playing<'a>(
     let params_s = Slot::of(layout, "params");
     let priority_s = Slot::of(layout, "priority");
     let axis_s = Slot::of(layout, "trailAxis");
+    let edge_s = Slot::of(layout, "trailTarget");
     let target_s = Slot::of(layout, "beamTarget");
     let layers_s = Slot::of(layout, "layers");
     let layered_s = Slot::of(layout, "layered");
@@ -235,19 +236,29 @@ fn collect_playing<'a>(
         // The entity's one alpha for every part (none: drawn at the tick).
         let alpha = if interpolated { h.blend_alpha(e) } else { None };
         let local = crate::present::fx::col_vec3(&v, &axis_s, Vec3::ZERO);
-        let (axis, drawn_axis) = if layer.is_none() && local != Vec3::ZERO {
-            let axis = h
-                .tick_world_of(e)
-                .transform_vector3(local)
-                .normalize_or_zero();
-            let drawn = if alpha.is_some() {
-                h.world_of(e).transform_vector3(local).normalize_or(axis)
+        let target = v.uint(&edge_s).unwrap_or(0);
+        let edge = if layer.is_some() {
+            Edge::Camera
+        } else if target != 0 {
+            if world.is_alive(og_ecs::Entity::from_bits(target)) {
+                let transform = if interpolated {
+                    h.world_of(target)
+                } else {
+                    h.tick_world_of(target)
+                };
+                Edge::Socket(transform.w_axis.truncate())
             } else {
-                axis
+                Edge::Missing
+            }
+        } else if local != Vec3::ZERO {
+            let transform = if interpolated {
+                h.world_of(e)
+            } else {
+                h.tick_world_of(e)
             };
-            (axis, drawn)
+            Edge::Axis(transform.transform_vector3(local).normalize_or_zero())
         } else {
-            (Vec3::ZERO, Vec3::ZERO)
+            Edge::Camera
         };
         let mut drawn = Vec::new();
         let draws = if alpha.is_some() && l.has_sim_elements {
@@ -339,8 +350,7 @@ fn collect_playing<'a>(
             elapsed: elapsed_now as f32,
             priority: v.int(&priority_s).unwrap_or(0) as i32,
             beam_target: v.uint(&target_s).unwrap_or(0),
-            axis,
-            drawn_axis,
+            edge,
             layers,
             layer,
             tint,
@@ -502,7 +512,7 @@ pub(crate) fn extract(
             entity,
             l,
             clock,
-            drawn_axis,
+            edge,
             beam_target,
             elapsed,
             layers,
@@ -636,10 +646,12 @@ pub(crate) fn extract(
                         effect: *effect,
                         ..Default::default()
                     };
-                    if layer.is_none() && drawn_axis != Vec3::ZERO {
-                        let head =
-                            sampling.then_some((position + moved.w_axis.truncate(), drawn_axis));
-                        if let Some(ribbon) = rs.sweeps.ribbon(id, clock, rate, head, &style) {
+                    if !matches!(edge, Edge::Camera) {
+                        let tip = position + moved.w_axis.truncate();
+                        let Some(axis) = edge.span(tip) else { continue };
+                        let head = sampling.then_some((tip, axis));
+                        if let Some(ribbon) = rs.sweeps.ribbon(id, clock, rate, head, edge, &style)
+                        {
                             rs.scene.effects.ribbons.push(ribbon);
                         }
                         continue;
