@@ -13,8 +13,8 @@ pub(crate) struct FxBudget {
     pub half_res_size: f32,
     /// Every ordered look qualifies for half resolution, also where the
     /// main pass composites blended surfaces in order (the half-resolution
-    /// layer then goes over them): otherwise only glows that hide nothing,
-    /// or any look where the pass has no order-independent transparency.
+    /// layer then goes over them): otherwise only where the pass has no
+    /// order-independent transparency.
     pub half_res_ordered: bool,
     /// A medium is lit through one shadow lookup at its point and the
     /// sky's light alone (`fx_light.wgsl` `medium_light`'s `cheap`),

@@ -71,10 +71,7 @@ pub(super) fn cover(
 /// Whether a 3D system draws in the half-resolution pass (`fx.half`: a
 /// quarter of the fill, composited onto the full resolution against the
 /// depth): the engine's choice for large, low-detail billboards. A
-/// camera-facing billboard without an effect hook, a glow that hides
-/// nothing or (where the main pass has no order-independent transparency
-/// for it, or the quality's budget lets every ordered look:
-/// [`crate::particles::budget::FxBudget`]) any ordered look, whose
+/// camera-facing billboard without an effect hook, with an ordered look, whose
 /// particles are each at least the budget's share of the view's height and
 /// together cover [`HALF_RES_COVER`] of it. Whether it fades softly
 /// against the depth is apart from this: one without a soft distance is
@@ -97,8 +94,10 @@ pub(super) fn qualifies_half_res(
         && !matches!(align, ParticleAlign::Velocity { .. })
         && cover.share >= budget.half_res_size
         && cover.count as f32 * cover.share * cover.share >= HALF_RES_COVER
-        && (matches!(fx, FxLook::Emissive { opacity, .. } if opacity <= 0.0)
-            || (fx.blend() == FxBlend::Ordered && (budget.half_res_ordered || !main_oit_capable)))
+        // A pure glow hides nothing, but smoke can hide it. Compositing
+        // it after OIT would put it in front of every full-size layer.
+        && fx.blend() == FxBlend::Ordered
+        && (budget.half_res_ordered || !main_oit_capable)
 }
 
 /// The box a system's particles are drawn in, from `b`, the box they stay
