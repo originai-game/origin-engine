@@ -23,8 +23,10 @@
 #   scripts/release.sh archive [<version>]      scripts/release-dist.ts over dist/release/<version>/: an archive per target whose platform
 #                                               tarball is there, manifest.json, SHA256SUMS, and SHA256SUMS.minisig when
 #                                               OG_ENGINE_MINISIGN_KEY (the project secret) is set; release.json is the local record
-#   scripts/release.sh archive x.y.z+<sha>      archive clean x.y.z packs at that full commit into dist/release/x.y.z+<sha>/;
-#                                               <sha>/<target>.tar.gz and main/latest.json, separate from signed releases
+#   scripts/release.sh archive x.y.z+<sha> [--art-tools <dir>]
+#                                               archive clean x.y.z packs at that full commit into dist/release/x.y.z+<sha>/:
+#                                               <sha>/ (archive, install.sh, art tools, build.json) and main/latest.json,
+#                                               separate from signed releases (scripts/publish-dev.sh uploads them)
 #   scripts/release.sh previews [<version>]     on the GPU host (gcp-l4, a hardware L4), at the version's commit with a clean
 #                                               templates/looks/: draw every look's catalogue preview with the version's own linux-x64
 #                                               og and addon, unpacked from dist/release/<version>/'s tarballs (templates/looks/preview/
@@ -140,7 +142,7 @@ cmd_archive() {
   local v out
   if [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{40}$ ]]; then
     unset OG_ENGINE_MINISIGN_KEY OG_ENGINE_MINISIGN_PUBKEY
-    bun scripts/release-dist.ts "$(out_dir "$1")" --version "$1"
+    bun scripts/release-dist.ts "$(out_dir "$1")" --version "$1" "${@:2}"
     return $?
   fi
   v="$(pick_version "${1:-}")" || return 2

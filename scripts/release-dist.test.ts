@@ -10,6 +10,7 @@ import { finish, vfxPacks, writeCreation, writeLooks, writeVfxArchives, writeWas
 import { packFiles as installedFiles } from "../packages/engine/src/node/vfx-pack.ts";
 import { checkPacks, packFiles } from "./release-stage.ts";
 import { createHash } from "node:crypto";
+import { installers } from "../packages/launcher/build.ts";
 
 const fixture = join(import.meta.dir, "../tests/fixtures/vfx-release");
 const made: string[] = [];
@@ -188,7 +189,10 @@ test("archive pins a clean pack without modifying it or using the production key
   pack(join(packs, `origingame-create-game-${base}.tgz`), {
     "package.json": JSON.stringify({ version: base }), "bin/create.ts": "create", "template/og-project.json": metadata, "template/project.ts": "project",
   });
-  const archive = () => spawnSync("bash", ["scripts/release.sh", "archive", version], {
+  const art = join(root, "art");
+  mkdirSync(art);
+  writeFileSync(join(art, "og-paint"), "paint");
+  const archive = () => spawnSync("bash", ["scripts/release.sh", "archive", version, "--art-tools", art], {
     cwd: root, encoding: "utf8", env: { ...process.env, OG_ENGINE_MINISIGN_KEY: "do not use" },
   });
   const record = join(packs, "pack-linux-x64.json");
@@ -217,10 +221,15 @@ test("archive pins a clean pack without modifying it or using the production key
     expect(readFileSync(join(root, name, "engine", file), "utf8")).toBe(file);
   }
   for (const dir of ["overlay", "create/template", "engine/knowledge/scaffold/template"]) expect(json(`${dir}/og-project.json`)).toEqual({ engine: version });
-  const pointer = JSON.parse(readFileSync(join(out, "main/latest.json"), "utf8"));
-  expect(pointer).toEqual({ version, revision, builtAt: new Date(pointer.builtAt).toISOString(), targets: {
-    "x86_64-unknown-linux-gnu": { url: `https://origin-engine-builds.s3.bhs.io.cloud.ovh.net/${key}`, sha256: sha(readFileSync(join(out, key))) },
-  } });
+  const entry = (file: string) => ({ url: `https://origin-engine-builds.s3.bhs.io.cloud.ovh.net/${file}`, sha256: sha(readFileSync(join(out, file))) });
+  const build = readFileSync(join(out, revision, "build.json"), "utf8");
+  expect(readFileSync(join(out, "main/latest.json"), "utf8")).toBe(build);
+  const pointer = JSON.parse(build);
+  const tools = `${revision}/art-tools-x86_64-unknown-linux-gnu.tar.gz`;
+  expect(pointer).toEqual({ version, revision, builtAt: new Date(pointer.builtAt).toISOString(), targets: { "x86_64-unknown-linux-gnu": entry(key) },
+    installer: entry(`${revision}/install.sh`), artTools: { "x86_64-unknown-linux-gnu": entry(tools) } });
+  expect(readFileSync(join(out, revision, "install.sh"), "utf8")).toBe(installers().sh);
+  expect(execFileSync("tar", ["-tzf", join(out, tools)], { encoding: "utf8" })).toBe("og-paint\n");
 }, 20000);
 
 test("private staging round-trips all hosts and rejects a wrong commit or corrupt payload", async () => {

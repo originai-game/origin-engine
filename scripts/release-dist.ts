@@ -5,12 +5,18 @@
 // (what the platform's upload takes) and `SHA256SUMS.minisig`.
 //
 //   bun scripts/release-dist.ts <dir> --version <v> [--registry] [--revision <sha>] [--targets <t,...>]
+//   bun scripts/release-dist.ts <dir> --version <x.y.z+sha> [--art-tools <dir>]
 //   bun scripts/release-dist.ts <dir> --version <v> --sign    the files beside the archives again, and the signature,
 //                                                               over the archives in place (they must be the ones
 //                                                               SHA256SUMS names: the install test's passes stand)
 //
 // For x.y.z+<commit>, <dir> is a separate output directory. Read the packs
-// from its sibling x.y.z/ and emit a self-contained build and main/latest.json.
+// from its sibling x.y.z/ and emit a self-contained build under <commit>/:
+// the archive <target>.tar.gz, the launcher's install.sh, with
+// `--art-tools <dir>` art-tools-<target>.tar.gz (the dir's files at its root),
+// and build.json, which main/latest.json copies:
+// {version, revision, builtAt, targets: {<target>: {url, sha256}},
+//  installer: {url, sha256}, artTools: {<target>: {url, sha256}}}.
 // Otherwise <dir> (dist/release/<v>/) holds the npm-shaped tarballs packages/engine's
 // pack.sh writes: origingame-engine-<v>.tgz, origingame-engine-<platform>-<v>.tgz
 // (linux-x64 from the orb, darwin-arm64 from its Mac satellite, win32-x64 from
@@ -697,7 +703,7 @@ async function main() {
     const i = argv.indexOf(n);
     return i >= 0 ? argv[i + 1] : undefined;
   };
-  const dirArg = argv.find((a, i) => !a.startsWith("--") && !["--version", "--revision", "--targets"].includes(argv[i - 1] ?? ""));
+  const dirArg = argv.find((a, i) => !a.startsWith("--") && !["--version", "--revision", "--targets", "--art-tools"].includes(argv[i - 1] ?? ""));
   const version = opt("--version");
   if (!dirArg || !version) die("usage: bun scripts/release-dist.ts <dir> --version <v> [--registry] [--revision <sha>] [--targets <t,...>] | --sign");
   if (!ENGINE_PIN_RE.test(version)) die(`${version} is not an engine version (x.y.z or x.y.z+<full commit>)`);
@@ -709,7 +715,7 @@ async function main() {
     delete process.env.OG_ENGINE_MINISIGN_PUBKEY;
     if (basename(dir) !== version || argv.includes("--sign") || argv.includes("--registry")) die("development archives require their own version directory and local packs");
     if (opt("--revision") && opt("--revision") !== commit) die("--revision differs from development pin");
-  }
+  } else if (opt("--art-tools")) die("--art-tools is for development archives");
   if (argv.includes("--sign")) return signAgain(dir, version);
   mkdirSync(dir, { recursive: true });
   // Archiving again (after the win32-x64 tarball came in, or to sign) keeps what the first run recorded.
@@ -783,15 +789,27 @@ async function main() {
     }
 
     if (commit) {
+      mkdirSync(join(dir, revision), { recursive: true });
+      const entry = (key: string) => ({ url: `${BUILDS}/${key}`, sha256: sha256(join(dir, key)) });
       const entries = targets.map(t => {
         const key = `${revision}/${t}.tar.gz`;
-        mkdirSync(join(dir, revision), { recursive: true });
         renameSync(join(dir, archiveName(version, t)), join(dir, key));
-        return [t, { url: `${BUILDS}/${key}`, sha256: sha256(join(dir, key)) }];
+        return [t, entry(key)];
       });
+      writeFileSync(join(dir, revision, "install.sh"), installers().sh, { mode: 0o755 });
+      const artTools: Record<string, { url: string; sha256: string }> = {};
+      const art = opt("--art-tools");
+      if (art) {
+        const tools = readdirSync(art).sort();
+        if (!tools.length) die(`${art} holds no art tools`);
+        const key = `${revision}/art-tools-x86_64-unknown-linux-gnu.tar.gz`;
+        execFileSync("tar", ["--owner=0", "--group=0", "--numeric-owner", "-czf", join(dir, key), "-C", art, ...tools]);
+        artTools["x86_64-unknown-linux-gnu"] = entry(key);
+      }
+      const doc = `${JSON.stringify({ version, revision, builtAt: releasedAt, targets: Object.fromEntries(entries), installer: entry(`${revision}/install.sh`), artTools })}\n`;
+      writeFileSync(join(dir, revision, "build.json"), doc);
       mkdirSync(join(dir, "main"), { recursive: true });
-      const pointer = { version, revision, builtAt: releasedAt, targets: Object.fromEntries(entries) };
-      writeFileSync(join(dir, "main/latest.json"), `${JSON.stringify(pointer)}\n`);
+      writeFileSync(join(dir, "main/latest.json"), doc);
       return;
     }
     // The previews must be this version's own (writeLooks); a backfill ships none. The Mac's pack

@@ -42,4 +42,9 @@ rule_wasm() { echo crates third_party Cargo.toml Cargo.lock rust-toolchain.toml 
 . "$OG_ROOT/scripts/gate/commands.sh"
 step_wasm_build && step_wasm_bindgen || exit 1
 [ "$OG_WASM_PROFILE" = wasm ] || exit 0
-step_size_gate
+# A development build (scripts/publish-dev.sh sets OG_SIZE_GATE_REPORT=1) reports the sizes; a release meets the budgets.
+if [ "${OG_SIZE_GATE_REPORT:-}" = 1 ]; then
+  step_size_gate || og_err "release wasm: over scripts/budgets.txt; a development build ships anyway"
+else
+  step_size_gate
+fi
