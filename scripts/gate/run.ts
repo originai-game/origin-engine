@@ -71,7 +71,8 @@ function stopGroup(proc: Bun.Subprocess, signal: NodeJS.Signals): void {
 export async function main(): Promise<number> {
   let args = process.argv.slice(2);
   if (args.some(a => ["--help", "-h", "--list"].includes(a))) {
-    console.log("scripts/check.sh [quick|full] [--all | --resume RUN_ID]\nscripts/check.sh --only STEP...");
+    console.log("scripts/check.sh [quick|full] [--all | --resume RUN_ID]\nscripts/check.sh --only STEP... [--all | --resume RUN_ID]");
+    console.log("--resume: repeat the same selection using the previous log directory name. Only exact, checked receipts can replace showcase files. A continuation never certifies a fresh full gate.");
     console.log("Default lane: quick. Steps: " + Object.keys(NEEDS).join(" "));
     return 0;
   }
@@ -159,7 +160,9 @@ export async function main(): Promise<number> {
     }
     let note = skipped.length ? `; NOT RUN (OG_GATE_SKIP): ${skipped.join(", ")}` : "";
     if (resume) note += `; continuation of ${resume} (see per-suite reuse records)`;
-    console.log(`gate PASSED (${completed.size - skipped.length}/${wanted.size} steps, ${(monotonic() - started).toFixed(1)}s${note})`);
+    const passed = [...completed.values()].filter(s => s.startsWith("PASS ")).length;
+    const verdict = passed === wanted.size && !resume ? "PASSED" : "FINISHED";
+    console.log(`gate ${verdict} (${passed}/${wanted.size} steps passed, ${(monotonic() - started).toFixed(1)}s${note})`);
     return 0;
   } finally {
     for (const { proc } of active.values()) stopGroup(proc, "SIGTERM");

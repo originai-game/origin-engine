@@ -544,19 +544,38 @@ step_looks() {
   bun templates/looks/preview/render.ts --og "$OG_TARGET_DIR/debug/og" --out "$work/frames" --previews "$work/previews" --slots "$work/slots.json" --jobs "${OG_LOOK_JOBS:-2}"
 }
 
-# The showcases (showcase/*/ with tests/): `og test` in each whose inputs
-# changed since it last passed, as step_fixtures does. Unlike fixtures,
-# these measure pass budgets: default to one project and one run per GPU.
+# A completed project needs no og process. For an interrupted project og
+# continues the exact remaining files in one type check, bundle and cook.
+run_showcase() {
+  local dir="$1" name="${1##*/}" log="$2" key="$3"
+  if [ -n "$key" ] && [ -n "${OG_GATE_RESUME:-}" ]; then
+    if bun scripts/gate/continuation.ts reuse showcase "$name" "$key"; then return 4; fi
+    export OG_GATE_PREVIOUS_PLAYTESTS="${GATE_LOGS%/*}/$OG_GATE_RESUME/showcase-$name-$key"
+  fi
+  export OG_GATE_PLAYTESTS="$GATE_LOGS/showcase-$name-${key:-unkeyed}"
+  "$OG_TARGET_DIR/debug/og" test "$dir" --jobs "${OG_TEST_JOBS:-1}" --json > "$log.jsonl" || return 1
+  bun scripts/gate/continuation.ts result showcase "$log.jsonl" || return $?
+  if [ -n "$key" ]; then
+    bun scripts/gate/continuation.ts pass showcase "$name" "$key" || og_err "showcase: could not record $name"
+    mkdir -p "$OG_GATE_STATE/green" && printf '%s\n' "$key" > "$OG_GATE_STATE/green/showcase.$name"
+  fi
+}
+
+# Showcases measure pass budgets: default to one project and one run per GPU.
 step_showcase() {
-  local dir name log rc ran="" unchanged="" unchecked="" bad="" t0 times=""
-  local jobs="${OG_FIXTURE_JOBS:-1}" running=0
+  local dir name log rc ran="" reused="" unchanged="" unchecked="" bad="" t0 times=""
+  local jobs="${OG_FIXTURE_JOBS:-1}" running=0 key
   local dirs=() names=() pids=()
   require_ready showcase native-ready || return 1
+  unset OG_GATE_PREVIOUS_PLAYTESTS OG_GATE_PLAYTESTS
+  [ "${OG_GATE_ASSETS_ENSURED:-}" = 1 ] || bun scripts/assets.ts ensure showcase || return 1
+  key="$(bun scripts/gate/continuation.ts key showcase)" || key=""
+  [ -n "$key" ] || og_say 'showcase: unknown inputs, running without reuse'
   for dir in showcase/*/; do
     dir="${dir%/}"
     name="${dir##*/}"
     [ -f "$dir/og-project.json" ] && [ -d "$dir/tests" ] || continue
-    if skip_unchanged "showcase.$name" "showcase $name" "$(rule_fixture "$dir")"; then
+    if [ "$FORCE_ALL" != 1 ] && [ -n "$key" ] && [ "$(og_green_get "showcase.$name")" = "$key" ]; then
       unchanged="$unchanged $name"
       continue
     fi
@@ -571,12 +590,7 @@ step_showcase() {
     log="$GATE_LOGS/showcase-$name.txt"
     (
       t0="$(date +%s)"
-      rc=0
-      if [ "${OG_GATE_ASSETS_ENSURED:-}" = 1 ] || bun scripts/assets.ts ensure "$dir"; then
-        "$OG_TARGET_DIR/debug/og" test "$dir" --jobs "${OG_TEST_JOBS:-1}"; rc=$?
-      else
-        rc=1
-      fi
+      run_showcase "$dir" "$log" "$key"; rc=$?
       printf '%s\n' "$(( $(date +%s) - t0 ))" > "$log.time"
       printf '%s\n' "$rc" > "$log.rc"
       exit "$rc"
@@ -598,14 +612,12 @@ step_showcase() {
     rc="$(cat "$log.rc" 2>/dev/null || echo 1)"
     times="$times $name=$(cat "$log.time" 2>/dev/null || echo 0)s"
     cat "$log"
-    if [ "$rc" -ne 0 ]; then
-      bad="$bad $name"
-    elif grep -Eq '[1-9][0-9]* GPU frame/expectation checks unchecked' "$log"; then
-      unchecked="$unchecked $name"
-    else
-      ran="$ran $name"
-      og_green_set "showcase.$name"
-    fi
+    case "$rc" in
+      0) ran="$ran $name" ;;
+      3) unchecked="$unchecked $name" ;;
+      4) reused="$reused $name" ;;
+      *) bad="$bad $name" ;;
+    esac
   done
   SKIP_NOTE=""
   og_say "showcase:${times:- none run}"
@@ -613,12 +625,12 @@ step_showcase() {
     og_err "showcase: failed:$bad"
     return 1
   fi
-  PASS_NOTE="ran${ran:- none}${unchanged:+; unchanged$unchanged}${unchecked:+; unchecked (no renderer)$unchecked}${times:+;$times}"
+  PASS_NOTE="ran${ran:- none}${reused:+; reused$reused}${unchanged:+; unchanged$unchanged}${unchecked:+; unchecked (no renderer)$unchecked}${times:+;$times}"
   if [ -n "$unchecked" ]; then
     SKIP_NOTE="GPU checks unchecked:$unchecked (no passing step snapshot)"
     return $SKIP
   fi
-  if [ -z "$ran" ]; then
+  if [ -z "$ran$reused" ]; then
     SKIP_NOTE="no showcase's inputs changed (${unchanged# }; --all runs them)"
     return $SKIP
   fi

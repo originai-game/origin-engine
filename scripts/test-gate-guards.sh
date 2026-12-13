@@ -116,7 +116,7 @@ out="$(skip_run clippy,no-such-step clippy)" && { echo 'FAIL OG_GATE_SKIP accept
 case "$out" in *no-such-step*) ;; *) echo "FAIL OG_GATE_SKIP's refusal does not name the step: $out"; exit 1 ;; esac
 out="$(skip_run ' clippy,engine-typecheck' clippy engine-typecheck)" || { echo "FAIL OG_GATE_SKIP run: $out"; exit 1; }
 case "$out" in
-  *'SKIPPED clippy (OG_GATE_SKIP)'*'gate PASSED (0/2 steps'*'NOT RUN (OG_GATE_SKIP): clippy, engine-typecheck)'*) ;;
+  *'SKIPPED clippy (OG_GATE_SKIP)'*'gate FINISHED (0/2 steps passed'*'NOT RUN (OG_GATE_SKIP): clippy, engine-typecheck)'*) ;;
   *) echo "FAIL OG_GATE_SKIP's skips are not printed as not run: $out"; exit 1 ;;
 esac
 [ "$(cat "$scratch/skip/check-summary.txt")" = "$(printf 'SKIPPED clippy (OG_GATE_SKIP)\nSKIPPED engine-typecheck (OG_GATE_SKIP)')" ] ||
@@ -138,6 +138,16 @@ resume_guard() (
   bun "$helper" reuse browser player "$key" && exit 1
   bun "$helper" reuse browser run "$key" || exit 1
   cmp "$GATE_LOGS/browser-run.receipt" "$scratch/resume/100-1/browser-run.receipt" || exit 1
+  local result="$scratch/showcase.jsonl" report
+  report='{"event":"test","ok":true,"check":{"ok":true},"summary":{"failed":0,"passed":1,"suites":1,"skipped":0,"uncheckedCount":0,"uncheckedSuites":0},"suites":[{"ok":true,"cases":[{"status":"passed"}]}]}'
+  echo "$report" > "$result"
+  bun "$helper" result showcase "$result" || exit 1
+  echo "$report" | sed 's/"uncheckedCount":0/"uncheckedCount":1/' > "$result"
+  bun "$helper" result showcase "$result"; [ "$?" = 3 ] || exit 1
+  echo "$report" | sed 's/"status":"passed"/"status":"skipped"/' > "$result"
+  bun "$helper" result showcase "$result" && exit 1
+  echo '{' > "$result"
+  bun "$helper" result showcase "$result" && exit 1
   local out
   out="$(cd "$root" && bun scripts/gate/run.ts --all --resume 100-1 2>&1)" && exit 1
   [[ "$out" == *'incompatible with a fresh forced run'* ]]
