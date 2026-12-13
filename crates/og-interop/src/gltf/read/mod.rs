@@ -286,17 +286,29 @@ impl Doc<'_> {
                 .str()
                 .or(mesh.get("name").str())
                 .map_or_else(|| format!("node{i}"), str::to_string);
-            let name = unique(&name, &mut used);
-            let images = out.images.clone();
-            let (mut part, raw) =
-                self.part(&name, mesh, &world, &mut out, (&images, &image_bytes))?;
-            // A node's weights stand in for its mesh's.
-            if let (Some(m), Some(w)) = (&mut part.solid.morphs, n.get("weights").nums()) {
-                for (t, w) in m.targets.iter_mut().zip(w) {
-                    t.weight = w;
+            for (pi, prim) in mesh.get("primitives").items().iter().enumerate() {
+                if !(4..=6).contains(&prim.get("mode").index().unwrap_or(4)) {
+                    out.skipped
+                        .push(format!("{name}: primitive {pi} draws points or lines"));
+                    continue;
                 }
+                let name = unique(&name, &mut used);
+                let (mut part, raw) = self.part(
+                    &name,
+                    mesh,
+                    pi,
+                    &world,
+                    &mut out.skipped,
+                    (&out.images, &image_bytes),
+                )?;
+                // A node's weights stand in for its mesh's.
+                if let (Some(m), Some(w)) = (&mut part.solid.morphs, n.get("weights").nums()) {
+                    for (t, w) in m.targets.iter_mut().zip(w) {
+                        t.weight = w;
+                    }
+                }
+                pending.push((i, world, name, part, raw));
             }
-            pending.push((i, world, name, part, raw));
         }
         let mut skinned = vec![false; self.json.get("skins").items().len()];
         for (i, world, name, mut part, raw) in pending {
@@ -427,4 +439,41 @@ impl Doc<'_> {
         }
         Ok(out)
     }
+}
+
+#[test]
+fn primitives_keep_their_own_material_and_uvs() {
+    let document = serde_json::json!({
+        "asset": {"version":"2.0"},
+        "nodes":[{"name":"bed", "mesh":0, "translation":[2,0,0]}],
+        "meshes":[{"primitives":[
+            {"attributes":{"POSITION":0}, "material":1},
+            {"attributes":{"POSITION":0,"TEXCOORD_0":1}, "material":0}
+        ]}],
+        "materials":[{"name":"linen"},{"name":"oak"}],
+        "buffers":[{"uri":"mesh.bin", "byteLength":60}],
+        "bufferViews":[{"buffer":0, "byteLength":60}],
+        "accessors":[
+            {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},
+            {"bufferView":0,"byteOffset":36,"componentType":5126,"count":3,"type":"VEC2"}
+        ]
+    });
+    let mesh = import_gltf(document.to_string().as_bytes(), &|_| {
+        Ok(
+            [0f32, 0., 0., 1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 1.]
+                .into_iter()
+                .flat_map(f32::to_le_bytes)
+                .collect(),
+        )
+    })
+    .unwrap();
+    let [oak, linen] = mesh.parts.as_slice() else {
+        panic!("expected two material parts")
+    };
+    assert_eq!(oak.material.name, "oak");
+    assert_eq!(linen.material.name, "linen");
+    assert_ne!(oak.name, linen.name);
+    assert_eq!(oak.transform, linen.transform);
+    assert!(oak.solid.uvs.is_none());
+    assert_eq!(linen.solid.uvs.as_ref().unwrap().len(), 1);
 }

@@ -11,7 +11,7 @@
 //!
 //! Names: each part's faces carry the part's name (the glTF node's name,
 //! else its mesh's, else `node<i>`; the OBJ `o` or `g` name, else
-//! `object`), made unique with `.1`, `.2`… Each glTF primitive and each
+//! `object`), made unique with `.1`, `.2`… Each glTF primitive is its own part; each
 //! OBJ material run is its own surface.
 //!
 //! Every polygon is triangulated on the way in (glTF strips and fans,
