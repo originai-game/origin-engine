@@ -44,7 +44,7 @@ struct EffectMeshOut {
   @location(7) @interpolate(flat, either) fx_b: vec4<f32>,
   @location(8) @interpolate(flat, either) fx_c1: vec4<f32>,
   @location(9) @interpolate(flat, either) fx_c2: vec4<f32>,
-  // x: hue, y: its look's kind, z: soft enabled, w: unused
+  // x: hue, y: its look's kind, z: soft distance, w: unused
   @location(10) @interpolate(flat, either) fx_meta: vec4<f32>,
   // Its look (fx_look.wgsl's numbers).
   @location(11) @interpolate(flat, either) fx_look: vec4<f32>,
@@ -98,15 +98,21 @@ fn vs_effect_mesh(inst: EffectMeshInst, m: EffectMeshVert) -> EffectMeshOut {
     o.fx_c1 = d.c1;
     o.fx_c2 = d.c2;
   }
-  let soft_on = f32((inst.seed_flags.y >> 1u) & 1u);
-  o.fx_meta = vec4<f32>(inst.life_hue.y, inst.life_hue.z, soft_on, 0.0);
+  var soft = 0.0;
+  if ((inst.seed_flags.y & 2u) != 0u) {
+    soft = effect.fresnel.w;
+    if (soft < 0.0) {
+      soft = 0.25 * min(length(m3[0]), length(m3[1]));
+    }
+  }
+  o.fx_meta = vec4<f32>(inst.life_hue.y, inst.life_hue.z, soft, 0.0);
   o.fx_look = vec4<f32>(inst.life_hue.z, bitcast<f32>(inst.seed_flags.z), bitcast<f32>(inst.seed_flags.w), 0.0);
   return o;
 }
 
 fn em_soft(in: EffectMeshOut) -> f32 {
-  let dist = effect.fresnel.w;
-  if (in.fx_meta.z < 0.5 || dist <= 0.0) { return 1.0; }
+  let dist = in.fx_meta.z;
+  if (dist <= 0.0) { return 1.0; }
   let at = min(vec2<i32>(in.clip.xy), vec2<i32>(textureDimensions(scene_depth)) - vec2<i32>(1));
   let scene = textureLoad(scene_depth, at, 0).r;
   return clamp((scene - in.depth) / dist, 0.0, 1.0);

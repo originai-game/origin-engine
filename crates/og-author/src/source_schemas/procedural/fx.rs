@@ -222,9 +222,7 @@ impl EffectInput {
                 invert: v.invert.unwrap_or(false),
             });
         }
-        if let Some(v) = self.soft_depth {
-            m.soft_depth = v;
-        }
+        m.soft_depth = self.soft_depth;
         if let Some(v) = &self.color {
             m.color = v.resolve_default()?;
             m.color_source = v.source();

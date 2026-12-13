@@ -848,6 +848,8 @@ input! {
         flow_map: Option<EffectTextureSlot>,
         flow: Option<FlowInput>,
         fresnel: Option<FresnelInput>,
+        /// Fade against opaque geometry over this many metres. Omit for automatic
+        /// billboard softness, or set zero for hard edges. A larger particle softDistance wins.
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         soft_depth: Option<f32>,
         color: Option<ColorInput>,

@@ -392,7 +392,7 @@ fn flame_material(scene: &mut RenderScene) -> og_render::EffectMaterialHandle {
             (0.4, 1.0),
             (0.72, 0.0),
         ])),
-        soft_depth: 0.15,
+        soft_depth: Some(0.15),
         ..Default::default()
     })
 }

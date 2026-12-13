@@ -202,7 +202,7 @@ pub(super) fn fx_shrine(g: &mut GfxScene) -> Result<(), String> {
             ..Default::default()
         }),
         intensity: EffectValue::Constant(0.6),
-        soft_depth: 0.3,
+        soft_depth: Some(0.3),
         ..Default::default()
     });
     let puff_emitter = scene.add_emitter(ParticleEmitter {

@@ -176,9 +176,9 @@ pub struct EffectMaterial {
     pub flow: Option<Flow>,
     pub fresnel: Option<Fresnel>,
     /// Fade where the surface comes within this distance of the scene
-    /// behind it (particles and effect meshes; 0 off). An emitter's own
-    /// `soft_distance` wins when larger.
-    pub soft_depth: f32,
+    /// behind it. None uses automatic billboard softness, zero disables it.
+    /// An emitter's own `soft_distance` wins when larger.
+    pub soft_depth: Option<f32>,
     /// A linear tint; above 1 glows.
     pub color: [f32; 4],
     /// Optional semantic Look / Mood colour binding; when set, resolves into `color`.
@@ -213,7 +213,7 @@ impl Default for EffectMaterial {
             erosion: None,
             flow: None,
             fresnel: None,
-            soft_depth: 0.0,
+            soft_depth: None,
             color: [1.0; 4],
             color_source: None,
             intensity: EffectValue::Constant(1.0),
@@ -248,7 +248,7 @@ impl EffectMaterial {
                 (0.6, 0.1),
                 (1.0, 0.0),
             ])),
-            soft_depth: 0.4,
+            soft_depth: Some(0.4),
             look: Some(crate::FxLook::EMISSIVE),
             ..Default::default()
         }
@@ -315,8 +315,10 @@ impl EffectMaterial {
                 r.keys.len()
             ));
         }
-        if !(self.soft_depth.is_finite() && self.soft_depth >= 0.0) {
-            return Err(format!("softDepth {}", self.soft_depth));
+        if let Some(distance) = self.soft_depth
+            && !(distance.is_finite() && distance >= 0.0)
+        {
+            return Err(format!("softDepth {distance}"));
         }
         Ok(())
     }

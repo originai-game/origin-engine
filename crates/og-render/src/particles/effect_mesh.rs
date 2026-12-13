@@ -264,7 +264,10 @@ impl EffectMeshRenderer {
                 )));
             }
             meshes_out.push(m.mesh.index());
-            let soft = soft_quality && material.soft_depth > 0.0;
+            let soft = soft_quality
+                && material
+                    .soft_depth
+                    .map_or(m.billboard && m.layer.is_none(), |d| d > 0.0);
             *needs_depth |= soft;
             *soft_out |= soft;
             let fx = if diagnostic {

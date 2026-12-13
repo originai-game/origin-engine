@@ -210,10 +210,11 @@ pub(super) fn soft_of(
     if !scene.frame.quality.soft_particles {
         return 0.0;
     }
-    let material = material.map_or(0.0, |m| m.soft_depth);
-    let own = e.soft_distance.max(material);
-    if own > 0.0 {
-        own
+    let material = material.and_then(|m| m.soft_depth);
+    if let Some(distance) = material {
+        e.soft_distance.max(distance)
+    } else if e.soft_distance > 0.0 {
+        e.soft_distance
     } else if matches!(e.render, ParticleRender::Mesh { .. }) {
         0.0
     } else {
@@ -326,6 +327,23 @@ pub(super) fn push_child_draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn billboard_softness_distinguishes_omission_from_zero() {
+        let mut scene = RenderScene::new();
+        scene.frame.quality.soft_particles = true;
+        let mut e = ParticleEmitter::default();
+        let mut m = crate::EffectMaterial::default();
+        assert_eq!(soft_of(&scene, &e, Some(&m)), -1.0);
+        m.soft_depth = Some(0.0);
+        assert_eq!(soft_of(&scene, &e, Some(&m)), 0.0);
+        e.soft_distance = 0.15;
+        assert_eq!(soft_of(&scene, &e, Some(&m)), 0.15);
+        m.soft_depth = Some(0.4);
+        assert_eq!(soft_of(&scene, &e, Some(&m)), 0.4);
+        scene.frame.quality.soft_particles = false;
+        assert_eq!(soft_of(&scene, &e, Some(&m)), 0.0);
+    }
 
     #[test]
     fn mesh_emitter_without_soft_distance_does_not_force_depth() {

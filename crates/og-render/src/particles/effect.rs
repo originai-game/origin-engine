@@ -75,8 +75,7 @@ pub(crate) struct EffectGpu {
     /// x: erosion softness, y: erosion edge, z: flow strength, w: flow speed.
     erosion: [f32; 4],
     edge_color: [f32; 4],
-    /// x: fresnel power, y: strength, z: 1 inverted (the soft depth is
-    /// folded into the surface's own, `particles_gpu.rs`).
+    /// x: fresnel power, y: strength, z: 1 inverted, w: mesh fade distance (negative: automatic).
     fresnel: [f32; 4],
     color: [f32; 4],
     /// x: ramp keys, y: flow channel.
@@ -172,10 +171,10 @@ impl EffectGpu {
                 f.power,
                 f.strength,
                 f32::from(u8::from(f.invert)),
-                m.soft_depth.max(0.0),
+                m.soft_depth.unwrap_or(-1.0),
             ];
         } else {
-            g.fresnel[3] = m.soft_depth.max(0.0);
+            g.fresnel[3] = m.soft_depth.unwrap_or(-1.0);
         }
         if let Some(r) = &m.ramp {
             flags |= FLAG_RAMP;
