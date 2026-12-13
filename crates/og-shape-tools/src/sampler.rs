@@ -90,24 +90,11 @@ impl Linear {
 pub struct Mips {
     levels: Vec<Image>,
     lin: Linear,
-    /// Whether the bytes are data (a normal map), averaged and read as
-    /// they are, not colour in sRGB.
-    data: bool,
 }
 
 impl Mips {
     /// The chain of an image (§ the module's rule).
     pub fn new(image: Image) -> Mips {
-        Mips::build(image, false)
-    }
-
-    /// The chain of a data image (a normal map): each level the plain
-    /// mean of the one before, and samples the bytes as they are.
-    pub fn new_data(image: Image) -> Mips {
-        Mips::build(image, true)
-    }
-
-    fn build(image: Image, data: bool) -> Mips {
         let lin = linear_table();
         let mut levels = vec![image];
         loop {
@@ -128,13 +115,8 @@ impl Mips {
                         at(2 * x + 1, 2 * y + 1),
                     ];
                     for c in 0..3 {
-                        if data {
-                            let s: u32 = q.iter().map(|&i| u32::from(last.rgba[i + c])).sum();
-                            rgba.push(((s + 2) / 4) as u8);
-                        } else {
-                            let s: u32 = q.iter().map(|&i| lin.get(last.rgba[i + c])).sum();
-                            rgba.push(lin.encode((s + 2) / 4));
-                        }
+                        let s: u32 = q.iter().map(|&i| lin.get(last.rgba[i + c])).sum();
+                        rgba.push(lin.encode((s + 2) / 4));
                     }
                     let a: u32 = q.iter().map(|&i| u32::from(last.rgba[i + 3])).sum();
                     rgba.push(((a + 2) / 4) as u8);
@@ -146,7 +128,7 @@ impl Mips {
                 rgba,
             });
         }
-        Mips { levels, lin, data }
+        Mips { levels, lin }
     }
 
     /// Level 0's size.
@@ -200,7 +182,7 @@ impl Mips {
                 .iter()
                 .map(|&(i, wt)| {
                     let b = l.rgba[i + c];
-                    let v = if c < 3 && !self.data {
+                    let v = if c < 3 {
                         u64::from(self.lin.get(b))
                     } else {
                         u64::from(b) * 257

@@ -1,6 +1,6 @@
-//! GLB of a scene: nodes, meshes, materials and their textures, skins, and the joints in node extras.
+//! GLB of a scene: nodes, meshes, materials, textures, skins and animations.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use og_shape::math::DVec3;
 
@@ -181,31 +181,6 @@ pub(crate) fn map_indices<'t>(
     Ok(out)
 }
 
-pub(crate) fn joint_extras(j: &Checked) -> Json {
-    let mut fields = vec![
-        ("name", Json::Str(j.name.clone())),
-        ("type", Json::Str(j.kind.into())),
-        ("value", Json::Num(j.value)),
-    ];
-    if let Some(a) = j.axis {
-        fields.push(("axis", nums(&[a.x, a.y, a.z])));
-    }
-    if let Some((lo, hi)) = j.span {
-        fields.push(("lower", Json::Num(lo)));
-        fields.push(("upper", Json::Num(hi)));
-    }
-    if let Some((leader, k)) = &j.mimic {
-        fields.push((
-            "mimic",
-            Json::Obj(vec![
-                ("joint", Json::Str(leader.clone())),
-                ("multiplier", Json::Num(*k)),
-            ]),
-        ));
-    }
-    Json::Obj(vec![("s3d_joint", Json::Obj(fields))])
-}
-
 pub(crate) const ARRAY_BUFFER: u64 = 34962;
 
 pub(crate) const ELEMENT_ARRAY_BUFFER: u64 = 34963;
@@ -229,36 +204,14 @@ pub(crate) type SkinOut = (Vec<u8>, Vec<usize>, Option<usize>);
 /// - Normals smooth within a surface id and split at real edges and
 ///   creases ([`og_shape_tools::surface::split`]).
 /// - u32 indices; one node, one mesh and one material per part.
-/// - A part with a joint hangs under a node named after the joint, at its
-///   pivot, which hangs under the parent part's node; its extras are
-///   `{"s3d_joint": {name, type, value, axis, lower, upper, mimic}}` in SI
-///   units, the axis in the joint node's frame.
-///   Face and edge names are not written.
-/// - A skinned part (no joint) also gets a glTF skin: its bones as nodes
+/// - A skinned part also gets a glTF skin: its bones as nodes
 ///   under the part's node, each at its rest frame relative to its parent
 ///   bone, inverse bind matrices, and JOINTS_0 (u16) and WEIGHTS_0 (f32)
 ///   per vertex.
 ///
 /// The bytes depend only on the scene.
 pub fn glb(scene: &Scene) -> Result<Vec<u8>, ExportError> {
-    glb_all(scene, &[], &[])
-}
-
-/// [`glb`], with `clips` written as glTF animations: one a clip, a
-/// sampler and a channel per joint it moves (a follower's from its
-/// leader's), on the joint's node: `rotation` for a joint that turns,
-/// `translation` for one that slides, linear between keys, times in
-/// seconds. A turn of more than a quarter between two keys is written
-/// with keys between them, so a viewer's shortest-way rotation follows
-/// the joint round its axis. The nodes stand at the scene's pose, as
-/// [`glb`] writes them; a viewer playing a clip moves them from there.
-///
-/// A clip is refused, saying why, when its name is empty or used twice,
-/// it has no key, its times are not finite, not rising or negative, it
-/// names a joint the scene has not, one that is fixed, floating or a
-/// follower, or a value outside the joint's range.
-pub fn glb_clips(scene: &Scene, clips: &[Clip]) -> Result<Vec<u8>, ExportError> {
-    glb_all(scene, clips, &[])
+    glb_skin_clips(scene, &[])
 }
 
 /// [`glb`], with the clips of its skinned parts as animations of their
@@ -270,16 +223,7 @@ pub fn glb_skin_clips(
     scene: &Scene,
     skin_clips: &[(&str, &[og_shape::mesh::SkinClip])],
 ) -> Result<Vec<u8>, ExportError> {
-    glb_all(scene, &[], skin_clips)
-}
-
-fn glb_all(
-    scene: &Scene,
-    clips: &[Clip],
-    skin_clips: &[(&str, &[og_shape::mesh::SkinClip])],
-) -> Result<Vec<u8>, ExportError> {
-    let checked = check_joints(scene)?;
-    let mut joint_node: BTreeMap<&str, usize> = BTreeMap::new();
+    check(scene)?;
     let mut bin: Vec<u8> = Vec::new();
     let mut views: Vec<Json> = Vec::new();
     let mut accessors: Vec<Json> = Vec::new();
@@ -306,7 +250,7 @@ fn glb_all(
         ]));
         (views.len() - 1) as u64
     };
-    for (part, (joint, _)) in scene.parts.iter().zip(&checked) {
+    for part in &scene.parts {
         let skin = crate::gltf::write::skin::checked(part)?;
         let s = split(part.solid);
         // Positions and normals in glTF space, f32.
@@ -528,16 +472,6 @@ fn glb_all(
             mesh.extend(morph_fields);
             meshes.push(Json::Obj(mesh));
         }
-        // Where the part's node hangs.
-        let parent = if part.parent.is_empty() {
-            None
-        } else {
-            Some(part_node[part.parent.as_str()])
-        };
-        let mut attach = |child: usize, children: &mut Vec<Vec<usize>>| match parent {
-            Some(p) => children[p].push(child),
-            None => roots.push(child),
-        };
         let mut node = vec![("name", Json::Str(part.name.clone()))];
         if !pos.is_empty() {
             node.push(("mesh", Json::Int(mesh_index)));
@@ -545,59 +479,32 @@ fn glb_all(
                 node.push(("skin", Json::Int(skins.len() as u64)));
             }
         }
-        match joint {
-            Some(j) => {
-                // The joint's node at the pivot; the part's node undoes the
-                // pivot, so its mesh stays where it was built.
-                let jn = nodes.len();
-                joint_node.insert(j.name.as_str(), jn);
-                let (t, r) = j.node.gltf();
-                nodes.push(Json::Obj(vec![
-                    ("name", Json::Str(j.name.clone())),
-                    ("translation", vec3(t)),
-                    ("rotation", nums(&r)),
-                    ("extras", joint_extras(j)),
-                ]));
+        let pn = nodes.len();
+        nodes.push(Json::Obj(node));
+        children.push(Vec::new());
+        roots.push(pn);
+        part_node.insert(part.name.as_str(), pn);
+        if let (Some(sk), false) = (skin, pos.is_empty()) {
+            // The bones hang under the part's node, at the origin.
+            let mut joints: Vec<usize> = Vec::with_capacity(sk.bones.len());
+            for (fields, parent) in crate::gltf::write::skin::bone_nodes(sk) {
+                let bn = nodes.len();
+                nodes.push(Json::Obj(fields));
                 children.push(Vec::new());
-                attach(jn, &mut children);
-                let (t, r) = j.inverse.gltf();
-                node.push(("translation", vec3(t)));
-                node.push(("rotation", nums(&r)));
-                let pn = nodes.len();
-                nodes.push(Json::Obj(node));
-                children.push(Vec::new());
-                children[jn].push(pn);
-                part_node.insert(part.name.as_str(), pn);
-            }
-            None => {
-                let pn = nodes.len();
-                nodes.push(Json::Obj(node));
-                children.push(Vec::new());
-                attach(pn, &mut children);
-                part_node.insert(part.name.as_str(), pn);
-                if let (Some(sk), false) = (skin, pos.is_empty()) {
-                    // The bones hang under the part's node, at the origin.
-                    let mut joints: Vec<usize> = Vec::with_capacity(sk.bones.len());
-                    for (fields, parent) in crate::gltf::write::skin::bone_nodes(sk) {
-                        let bn = nodes.len();
-                        nodes.push(Json::Obj(fields));
-                        children.push(Vec::new());
-                        match parent {
-                            Some(p) => children[joints[p as usize]].push(bn),
-                            None => children[pn].push(bn),
-                        }
-                        joints.push(bn);
-                    }
-                    let roots_of = sk.bones.iter().filter(|b| b.parent.is_none()).count();
-                    let skeleton = (roots_of == 1).then(|| joints[0]);
-                    skin_nodes.insert(part.name.as_str(), (sk, joints.clone()));
-                    skins.push((
-                        crate::gltf::write::skin::inverse_binds(sk),
-                        joints,
-                        skeleton,
-                    ));
+                match parent {
+                    Some(p) => children[joints[p as usize]].push(bn),
+                    None => children[pn].push(bn),
                 }
+                joints.push(bn);
             }
+            let roots_of = sk.bones.iter().filter(|b| b.parent.is_none()).count();
+            let skeleton = (roots_of == 1).then(|| joints[0]);
+            skin_nodes.insert(part.name.as_str(), (sk, joints.clone()));
+            skins.push((
+                crate::gltf::write::skin::inverse_binds(sk),
+                joints,
+                skeleton,
+            ));
         }
     }
     // Inverse bind matrices go in last: their views carry no target.
@@ -629,22 +536,14 @@ fn glb_all(
         ));
         skins_json.push(Json::Obj(fields));
     }
-    let mut animations = animations(
-        clips,
-        &checked,
-        &joint_node,
-        &mut bin,
-        &mut views,
-        &mut accessors,
-    )?;
-    animations.extend(skin_animations(
+    let animations = skin_animations(
         skin_clips,
         &skin_nodes,
         (&part_node, &morph_counts),
         &mut bin,
         &mut views,
         &mut accessors,
-    )?);
+    )?;
     let texture_fields = texture_json(&textures, &mut bin, &mut views);
     // Children lists go in last, now that every node exists.
     for (n, kids) in nodes.iter_mut().zip(&children) {

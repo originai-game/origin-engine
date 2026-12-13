@@ -38,10 +38,7 @@ pub use decimate::{
     Blocked, Decimate, DecimateError, DecimateReport, Rigid, collapse_short_edges, decimate, lods,
     merge_charts,
 };
-pub use export::{
-    Clip, ClipKey, ColorSpace, ExportError, Joint, JointKind, MAP_KINDS, Material, Mimic, Part,
-    Placement, Scene,
-};
+pub use export::{ColorSpace, ExportError, MAP_KINDS, Material, Part, Scene};
 pub use image::{Codec, ImageInfo, Texture};
 pub use import::{
     Affine, Import, ImportError, Imported, ImportedPart, ImportedSkeleton, Resolve, SkinScale,

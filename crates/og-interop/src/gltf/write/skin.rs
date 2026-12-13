@@ -11,13 +11,12 @@ use og_shape::math::DVec3;
 use og_shape::mesh::skin::Mat4;
 use og_shape::mesh::{Skin, Solid};
 
-use og_shape_tools::export::{ExportError, Part, Rigid};
+use og_shape_tools::export::{ExportError, Part};
 use og_shape_tools::json::{Json, nums};
 use og_shape_tools::surface::{METRES, y_up};
 
 /// The skin of `part`, checked for export: valid, at most 65 536 bones
-/// (JOINTS_0 is u16), and on a part without a joint (a skinned mesh's
-/// node must stay at the world's origin, where its bones are bound).
+/// (JOINTS_0 is u16).
 pub(crate) fn checked<'a>(part: &Part<'a>) -> Result<Option<&'a Skin>, ExportError> {
     let solid: &'a Solid = part.solid;
     let Some(skin) = &solid.skin else {
@@ -31,9 +30,6 @@ pub(crate) fn checked<'a>(part: &Part<'a>) -> Result<Option<&'a Skin>, ExportErr
         .map_err(|e| bad(e.to_string()))?;
     if skin.bones.len() > usize::from(u16::MAX) + 1 {
         return Err(bad("more than 65536 bones".into()));
-    }
-    if part.joint.is_some() {
-        return Err(bad("a skinned part cannot hang on a joint".into()));
     }
     Ok(Some(skin))
 }
@@ -70,14 +66,14 @@ pub(crate) fn bone_nodes(skin: &Skin) -> Vec<BoneNode> {
     skin.bones
         .iter()
         .map(|b| {
-            let rest = Rigid::of(&b.rest);
             let local = match b.parent {
-                Some(p) => Rigid::of(&skin.bones[p as usize].rest)
-                    .inverse()
-                    .then(&rest),
-                None => rest,
+                Some(p) => skin.bones[p as usize].rest.inverse().compose(&b.rest),
+                None => b.rest,
             };
-            let (t, r) = local.gltf();
+            let t = y_up(local.origin) * METRES;
+            // Conjugate the rest rotation by the Z-up to Y-up axis change.
+            let r = super::animation::quaternion(y_up(local.x), y_up(local.z), y_up(-local.y));
+            let r = if r[3] < 0.0 { r.map(|c| -c) } else { r };
             (
                 vec![
                     ("name", Json::Str(b.name.clone())),

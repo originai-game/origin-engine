@@ -3,29 +3,18 @@
 use og_shape_tools::export::*;
 use og_shape_tools::surface::y_up;
 
-/// The scene's meshes as Wavefront OBJ text, at rest: [`obj_at`] with
-/// [`Placement::Rest`].
+/// Wavefront OBJ text: one object per part, in metres, Y up.
 pub fn obj(scene: &Scene) -> Result<String, ExportError> {
-    obj_at(scene, Placement::Rest)
-}
-
-/// The scene's meshes as Wavefront OBJ text: one `o` per part, in metres,
-/// Y up (the GLB's axes), coordinates as f32, placed at `at`. No normals,
-/// materials or joints.
-pub fn obj_at(scene: &Scene, at: Placement) -> Result<String, ExportError> {
-    let posed = if at == Placement::Pose { ", posed" } else { "" };
-    let mut out = format!(
-        "# {} - written by og-shape, metres, Y up{posed}\n",
-        scene.name
-    );
+    check(scene)?;
+    let mut out = format!("# {} - written by og-shape, metres, Y up\n", scene.name);
     let mut base = 1u64;
-    for (name, pos, tris) in meshes(scene, at)? {
-        out.push_str(&format!("o {name}\n"));
-        for p in &pos {
-            let q = y_up(*p);
+    for part in &scene.parts {
+        out.push_str(&format!("o {}\n", part.name));
+        for p in &part.solid.positions {
+            let q = y_up(*p * METRES);
             out.push_str(&format!("v {} {} {}\n", q.x as f32, q.y as f32, q.z as f32));
         }
-        for t in tris {
+        for t in &part.solid.triangles {
             out.push_str(&format!(
                 "f {} {} {}\n",
                 base + u64::from(t[0]),
@@ -33,7 +22,7 @@ pub fn obj_at(scene: &Scene, at: Placement) -> Result<String, ExportError> {
                 base + u64::from(t[2])
             ));
         }
-        base += pos.len() as u64;
+        base += part.solid.positions.len() as u64;
     }
     Ok(out)
 }

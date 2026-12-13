@@ -1,4 +1,4 @@
-//! A scene's clips and skin clips written as glTF animations, sampled and thinned.
+//! Skin and morph clips written as glTF animations, sampled and thinned.
 
 use super::*;
 
@@ -358,7 +358,11 @@ pub(crate) fn decompose(m: &Mat4) -> Trs {
         if l > 0.0 { v / l } else { fallback }
     };
     let (x, y, z) = (unit(x, DVec3::X), unit(y, DVec3::Y), unit(z, DVec3::Z));
-    // The quaternion of the rotation with columns x, y, z.
+    ([m[12], m[13], m[14]], quaternion(x, y, z), scale)
+}
+
+/// Unit quaternion of the rotation with columns x, y, z.
+pub(super) fn quaternion(x: DVec3, y: DVec3, z: DVec3) -> [f64; 4] {
     let (m00, m11, m22) = (x.x, y.y, z.z);
     let trace = m00 + m11 + m22;
     let q = if trace > 0.0 {
@@ -375,227 +379,9 @@ pub(crate) fn decompose(m: &Mat4) -> Trs {
         [(z.x + x.z) / s, (z.y + y.z) / s, 0.25 * s, (x.y - y.x) / s]
     };
     let len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
-    let q = if len > 0.0 {
+    if len > 0.0 {
         q.map(|c| c / len)
     } else {
         [0.0, 0.0, 0.0, 1.0]
-    };
-    ([m[12], m[13], m[14]], q, scale)
-}
-
-/// The clips as glTF animations ([`glb_clips`]): their accessors and
-/// views are appended.
-pub(crate) fn animations(
-    clips: &[Clip],
-    checked: &[(Option<Checked>, Rigid)],
-    joint_node: &BTreeMap<&str, usize>,
-    bin: &mut Vec<u8>,
-    views: &mut Vec<Json>,
-    accessors: &mut Vec<Json>,
-) -> Result<Vec<Json>, ExportError> {
-    let joints: BTreeMap<&str, &Checked> = checked
-        .iter()
-        .filter_map(|(c, _)| c.as_ref())
-        .map(|c| (c.name.as_str(), c))
-        .collect();
-    let mut seen: BTreeSet<&str> = BTreeSet::new();
-    let mut out = Vec::new();
-    for clip in clips {
-        let bad = |why: String| ExportError::BadClip {
-            clip: clip.name.clone(),
-            why,
-        };
-        if clip.name.is_empty() {
-            return Err(bad("it has no name".into()));
-        }
-        if !seen.insert(clip.name.as_str()) {
-            return Err(bad("another clip has this name".into()));
-        }
-        if clip.keys.is_empty() {
-            return Err(bad("it has no key".into()));
-        }
-        let mut last = -1.0;
-        // Each leader's own keys, in kernel units.
-        let mut tracks: BTreeMap<&str, Vec<(f64, f64)>> = BTreeMap::new();
-        for key in &clip.keys {
-            if !(key.time.is_finite() && key.time >= 0.0 && key.time > last) {
-                return Err(bad(format!(
-                    "its times must be 0 or more and rise: {} after {}",
-                    key.time,
-                    if last < 0.0 { 0.0 } else { last }
-                )));
-            }
-            last = key.time;
-            for (name, value) in &key.pose {
-                let Some(j) = joints.get(name.as_str()) else {
-                    return Err(bad(format!(
-                        "no joint {name:?}; joints: {}",
-                        joints.keys().copied().collect::<Vec<_>>().join(", ")
-                    )));
-                };
-                if j.local.is_none() {
-                    return Err(bad(format!(
-                        "joint {name:?} is fixed or floating: it has no value"
-                    )));
-                }
-                if let Some((leader, _)) = &j.follows {
-                    return Err(bad(format!(
-                        "joint {name:?} follows {leader:?}: key that one"
-                    )));
-                }
-                if !value.is_finite() {
-                    return Err(bad(format!("joint {name:?}'s value is not finite")));
-                }
-                let track = tracks.entry(j.name.as_str()).or_default();
-                if track.last().is_some_and(|&(t, _)| t == key.time) {
-                    return Err(bad(format!(
-                        "joint {name:?} is keyed twice at {}",
-                        key.time
-                    )));
-                }
-                track.push((key.time, *value));
-            }
-        }
-        // Followers take their leader's keys.
-        let led: Vec<(&str, Vec<(f64, f64)>)> = joints
-            .values()
-            .filter_map(|j| {
-                let (leader, k) = j.follows.as_ref()?;
-                let track = tracks.get(leader.as_str())?;
-                Some((
-                    j.name.as_str(),
-                    track.iter().map(|&(t, v)| (t, v * k)).collect(),
-                ))
-            })
-            .collect();
-        tracks.extend(led);
-
-        let mut samplers = Vec::new();
-        let mut channels = Vec::new();
-        for (name, track) in &tracks {
-            let j = joints[name];
-            let (Some(axis), Some(&node)) = (j.local, joint_node.get(name)) else {
-                continue;
-            };
-            if let Some((lo, hi)) = j.kernel_span {
-                let slack = 1e-9 * lo.abs().max(hi.abs()).max(1.0);
-                if let Some(&(t, v)) = track
-                    .iter()
-                    .find(|&&(_, v)| !(lo - slack <= v && v <= hi + slack))
-                {
-                    return Err(bad(format!(
-                        "joint {name:?} at {t}: {v} is outside its range {lo} to {hi}"
-                    )));
-                }
-            }
-            // A turn is written a quarter at a time at most.
-            let mut keys: Vec<(f64, f64)> = Vec::with_capacity(track.len());
-            for &(t, v) in track {
-                if let (Some(&(t0, v0)), false) = (keys.last(), j.slides) {
-                    let steps = ((v - v0).abs() / core::f64::consts::FRAC_PI_2).ceil();
-                    let mut k = 1.0;
-                    while k < steps {
-                        let f = k / steps;
-                        keys.push((t0 + (t - t0) * f, v0 + (v - v0) * f));
-                        k += 1.0;
-                    }
-                }
-                keys.push((t, v));
-            }
-            let start = bin.len();
-            for &(t, _) in &keys {
-                push_f32(bin, t as f32);
-            }
-            let mut plain = |bin: &Vec<u8>, start: usize| {
-                views.push(Json::Obj(vec![
-                    ("buffer", Json::Int(0)),
-                    ("byteOffset", Json::Int(start as u64)),
-                    ("byteLength", Json::Int((bin.len() - start) as u64)),
-                ]));
-                (views.len() - 1) as u64
-            };
-            let tv = plain(bin, start);
-            accessors.push(Json::Obj(vec![
-                ("bufferView", Json::Int(tv)),
-                ("componentType", Json::Int(FLOAT)),
-                ("count", Json::Int(keys.len() as u64)),
-                ("type", Json::Str("SCALAR".into())),
-                ("min", Json::Arr(vec![f32n(keys[0].0 as f32)])),
-                ("max", Json::Arr(vec![f32n(keys[keys.len() - 1].0 as f32)])),
-            ]));
-            let input = (accessors.len() - 1) as u64;
-            let start = bin.len();
-            let mut before: Option<[f64; 4]> = None;
-            for &(_, v) in &keys {
-                let motion = if j.slides {
-                    Rigid {
-                        t: axis * v,
-                        ..Rigid::IDENTITY
-                    }
-                } else {
-                    Rigid::turn(axis, v)
-                };
-                let (t, mut q) = j.pivot.then(&motion).gltf();
-                if j.slides {
-                    for c in [t.x, t.y, t.z] {
-                        push_f32(bin, c as f32);
-                    }
-                } else {
-                    // The same rotation the short way from the last key.
-                    if let Some(b) = before {
-                        let dot: f64 = (0..4).map(|k| q[k] * b[k]).sum();
-                        if dot < 0.0 {
-                            q = q.map(|c| -c);
-                        }
-                    }
-                    before = Some(q);
-                    for c in q {
-                        push_f32(bin, c as f32);
-                    }
-                }
-            }
-            let ov = plain(bin, start);
-            accessors.push(Json::Obj(vec![
-                ("bufferView", Json::Int(ov)),
-                ("componentType", Json::Int(FLOAT)),
-                ("count", Json::Int(keys.len() as u64)),
-                (
-                    "type",
-                    Json::Str(if j.slides { "VEC3" } else { "VEC4" }.into()),
-                ),
-            ]));
-            let output = (accessors.len() - 1) as u64;
-            channels.push(Json::Obj(vec![
-                ("sampler", Json::Int(samplers.len() as u64)),
-                (
-                    "target",
-                    Json::Obj(vec![
-                        ("node", Json::Int(node as u64)),
-                        (
-                            "path",
-                            Json::Str(if j.slides { "translation" } else { "rotation" }.into()),
-                        ),
-                    ]),
-                ),
-            ]));
-            samplers.push(Json::Obj(vec![
-                ("input", Json::Int(input)),
-                ("interpolation", Json::Str("LINEAR".into())),
-                ("output", Json::Int(output)),
-            ]));
-        }
-        if channels.is_empty() {
-            return Err(bad("it moves no joint".into()));
-        }
-        out.push(Json::Obj(vec![
-            ("name", Json::Str(clip.name.clone())),
-            ("channels", Json::Arr(channels)),
-            ("samplers", Json::Arr(samplers)),
-        ]));
     }
-    Ok(out)
-}
-
-pub(crate) fn vec3(v: DVec3) -> Json {
-    nums(&[v.x, v.y, v.z])
 }

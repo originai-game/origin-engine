@@ -106,8 +106,7 @@ pub const MAX_PIXELS: u64 = 1 << 28;
 
 /// Frame each view around the placed geometry or a shared animation box.
 pub fn cameras(scene: &Scene, d: &Preview) -> Result<Vec<ViewCamera>, ExportError> {
-    // The same checks as export, and each part's pose.
-    let placed = crate::export::check(scene)?;
+    crate::export::check(scene)?;
     let width = if d.width == 0 { 256 } else { d.width };
     let height = if d.height == 0 { width } else { d.height };
     let views = match (d.aim, d.views) {
@@ -146,9 +145,9 @@ pub fn cameras(scene: &Scene, d: &Preview) -> Result<Vec<ViewCamera>, ExportErro
     }
     let mut lo = DVec3::splat(f64::INFINITY);
     let mut hi = DVec3::splat(f64::NEG_INFINITY);
-    for (p, m) in scene.parts.iter().zip(placed) {
+    for p in &scene.parts {
         for &v in p.solid.triangles.iter().flatten() {
-            let q = m.apply(p.solid.positions[v as usize]);
+            let q = p.solid.positions[v as usize];
             lo = lo.min(q);
             hi = hi.max(q);
         }
