@@ -1,0 +1,60 @@
+name: Engine development build
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    container:
+      image: debian:trixie
+      options: --init
+      volumes:
+        - /usr/share/dotnet:/host/dotnet
+        - /usr/local/lib/android:/host/android
+        - /opt/ghc:/host/ghc
+        - /opt/hostedtoolcache/CodeQL:/host/codeql
+    defaults:
+      run:
+        shell: bash
+    env:
+      OG_GATE_MACHINE_LOCK: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates minisign
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/provision
+        with:
+          cache-key: engine-dev-trixie
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild@0.23.4
+      - name: Pack Linux and Web, then exercise a clean install with a disposable key
+        run: |
+          set -euo pipefail
+          version="$(bun scripts/release-bump.ts --print)+$GITHUB_SHA"
+          scripts/release.sh pack --target linux-x64
+          minisign -G -W -s "$RUNNER_TEMP/test.key" -p "$RUNNER_TEMP/test.pub"
+          pub=$(sed -n 2p "$RUNNER_TEMP/test.pub")
+          OG_ENGINE_DEV_MINISIGN_KEY="$(cat "$RUNNER_TEMP/test.key")" OG_ENGINE_DEV_MINISIGN_PUBKEY="$pub" scripts/release.sh archive "$version"
+          rm "$RUNNER_TEMP/test.key"
+          dir="dist/release/$version"
+          OG_RENDERER=none bun tests/install/run.ts --from "$dir" --version "$version" --host-only --core --pubkey "$pub"
+          mkdir channel
+          (cd "$dir" && { cut -c67- SHA256SUMS; echo SHA256SUMS; } | tar -cf - -T -) | tar -xf - -C channel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-dev
+          path: channel/
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error

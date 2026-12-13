@@ -3,10 +3,11 @@
 // and the check that keeps packages/vfx-packs/ out of the engine archives.
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { finish, writeCreation, writeLooks, writeVfxArchives, writeWasmCapabilities, type Slot } from "./release-dist.ts";
+import { checkPacks, packFiles } from "./release-stage.ts";
 import { createHash } from "node:crypto";
 
 const fixture = join(import.meta.dir, "../tests/fixtures/vfx-release");
@@ -124,6 +125,92 @@ function drawLooks(dir: string, version: string, revision: string) {
   write(record);
   return { engine, catalogue, record, write, looks: () => writeLooks(dir, version, revision, engine, LINUX, SLOTS) };
 }
+
+test("archive pins a clean pack without modifying it or using the production key", () => {
+  const root = scratch("og-dev-archive-");
+  symlinkSync(import.meta.dir, join(root, "scripts"), "dir");
+  const base = "0.2.9";
+  const revision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: import.meta.dir, encoding: "utf8" }).trim();
+  const version = `${base}+${revision}`;
+  const packs = join(root, "dist/release", base);
+  const out = join(root, "dist/release", version);
+  mkdirSync(packs, { recursive: true });
+  const pack = (file: string, entries: Record<string, string>) => {
+    for (const [name, bytes] of Object.entries(entries)) {
+      const path = join(root, "package", name);
+      mkdirSync(join(path, ".."), { recursive: true });
+      writeFileSync(path, bytes);
+    }
+    execFileSync("tar", ["-czf", file, "-C", root, "package"]);
+    rmSync(join(root, "package"), { recursive: true });
+  };
+  // Supply the third-party checker locally rather than depending on npm.
+  pack(join(root, "checker.tgz"), { tsrs: "checker" });
+  writeFileSync(join(root, "bunfig.toml"), 'preload = ["./registry.ts"]\n');
+  writeFileSync(join(root, "registry.ts"), `
+    const bytes = await Bun.file("checker.tgz").bytes();
+    const integrity = "sha256-" + new Bun.CryptoHasher("sha256").update(bytes).digest("base64");
+    globalThis.fetch = async url => url === "fixture" ? new Response(bytes) : Response.json({versions: {test: {dist: {integrity, tarball: "fixture"}}}});
+  `);
+  for (const file of packFiles(base, "linux-x64")) writeFileSync(join(packs, file), file);
+  const metadata = JSON.stringify({ engine: base });
+  const knowledge = (file: string) => readFileSync(join(import.meta.dir, "../packages/knowledge", file), "utf8");
+  pack(join(packs, `origingame-engine-${base}.tgz`), {
+    "package.json": JSON.stringify({ name: "@origingame/engine", version: base, optionalDependencies: { "@tsrs/linux-x64-gnu": "test" } }),
+    "knowledge/scripts/lib.ts": knowledge("scripts/lib.ts"), "knowledge/knowledge.json": knowledge("knowledge.json"),
+    "knowledge/scaffold/origin-engine.json": JSON.stringify({ engine: { version: base }, template: { version: base } }),
+    "knowledge/scaffold/distribution.json": '{"files":[]}', "knowledge/scaffold/template/og-project.json": metadata,
+    ...Object.fromEntries([
+      "knowledge/scaffold/template/project.ts", "knowledge/vfx/catalogue.json", "knowledge/looks/catalogue.json", "knowledge/scripts/brief.ts",
+      "knowledge/scripts/creation.ts", "styles/shared/LICENSES.md", "styles/shared/InstrumentSans-Regular.ttf", "styles/cjk/NotoSansSC-Regular.ttf",
+      "fonts/font", "src/node/run.ts", "types/index.d.ts", "dist/web/origin-engine.js", "dist/web/origin-engine_bg.wasm",
+      "dist/web-publish/origin-engine.js", "dist/web-publish/origin-engine_bg.wasm", "dist/web-publish/origin-engine-lanes_bg.wasm",
+      "dist/web-publish/origin-engine-lanes.js", "dist/web-publish/snippets/script.js",
+    ].map(file => [file, file])),
+  });
+  pack(join(packs, `origingame-engine-linux-x64-${base}.tgz`), { og: "og", "origin-engine.node": "addon" });
+  pack(join(packs, `origingame-create-game-${base}.tgz`), {
+    "package.json": JSON.stringify({ version: base }), "bin/create.ts": "create", "template/og-project.json": metadata, "template/project.ts": "project",
+  });
+  const archive = (env: Record<string, string> = {}) => spawnSync("bash", ["scripts/release.sh", "archive", version], {
+    cwd: root, encoding: "utf8", env: { ...process.env, OG_ENGINE_MINISIGN_KEY: "do not use", OG_ENGINE_DEV_MINISIGN_KEY: "", OG_ENGINE_DEV_MINISIGN_PUBKEY: "", ...env },
+  });
+  const record = join(packs, "pack-linux-x64.json");
+  execFileSync(process.execPath, [join(import.meta.dir, "release-stage.ts"), "record", "--dir", packs, "--version", base, "--revision", revision, "--target", "linux-x64", "--elapsed", "1"], { cwd: import.meta.dir });
+  const original = readFileSync(record, "utf8");
+  writeFileSync(record, JSON.stringify({ ...JSON.parse(original), revision: "0".repeat(40) }));
+  expect(archive().stderr).toContain("pack identity differs");
+  writeFileSync(record, JSON.stringify({ ...JSON.parse(original), dirty: true }));
+  expect(archive().stderr).toContain("require clean packs");
+  writeFileSync(record, original);
+  writeFileSync(join(out, `origin-engine-${version}-aarch64-apple-darwin.tar.gz`), "stale archive");
+  const result = archive();
+  expect(result.stderr).toBe("");
+  expect(result.status).toBe(0);
+  expect(existsSync(join(out, "SHA256SUMS.minisig"))).toBe(false);
+  expect(readFileSync(record, "utf8")).toBe(original);
+  checkPacks(packs, base, revision, ["linux-x64"]);
+  expect(existsSync(join(packs, "manifest.json"))).toBe(false);
+  const name = `origin-engine-${version}-x86_64-unknown-linux-gnu`;
+  execFileSync("tar", ["-xzf", join(out, `${name}.tar.gz`), "-C", root]);
+  const json = (file: string) => JSON.parse(readFileSync(join(root, name, file), "utf8"));
+  expect(json("origin-engine.json")).toMatchObject({ engine: { version }, build: { version, revision, ...LINUX } });
+  expect(json("engine/package.json").version).toBe(version);
+  for (const file of ["types/index.d.ts", "dist/web/origin-engine_bg.wasm", "dist/web-publish/origin-engine_bg.wasm"]) {
+    expect(readFileSync(join(root, name, "engine", file), "utf8")).toBe(file);
+  }
+  for (const dir of ["overlay", "create/template", "engine/knowledge/scaffold/template"]) expect(json(`${dir}/og-project.json`)).toEqual({ engine: version });
+  expect(JSON.parse(readFileSync(join(out, "manifest.json"), "utf8"))).toMatchObject({ version, revision });
+  expect(readFileSync(join(out, "SHA256SUMS"), "utf8")).toContain(`  ${name}.tar.gz\n`);
+  expect(readFileSync(join(out, "SHA256SUMS"), "utf8")).not.toContain("aarch64-apple-darwin");
+  if (Bun.which("minisign")) {
+    execFileSync("minisign", ["-G", "-W", "-s", "dev.key", "-p", "dev.pub"], { cwd: root });
+    const secret = readFileSync(join(root, "dev.key"), "utf8");
+    const pub = readFileSync(join(root, "dev.pub"), "utf8").trim().split("\n")[1]!;
+    expect(archive({ OG_ENGINE_DEV_MINISIGN_KEY: secret, OG_ENGINE_DEV_MINISIGN_PUBKEY: pub }).status).toBe(0);
+    execFileSync("minisign", ["-V", "-q", "-P", pub, "-m", "SHA256SUMS"], { cwd: out });
+  }
+}, 20000);
 
 test("private staging round-trips all hosts and rejects a wrong commit or corrupt payload", async () => {
   const source = scratch("og-stage-source-");

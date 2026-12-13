@@ -10,7 +10,7 @@
 //                            [--installer <install.sh|install.ps1>] [--core] [--host-only | --container-only]
 //                            [--keep] [--image <name>]
 //
-// <v> is a concrete x.y.z version.
+// <v> is a release or a development build pinned by its full commit.
 // --core runs steps 1 to 5 and 7's validate only, skipping the extra
 // presentation, mount, audio and pack-installation checks.
 //
@@ -76,7 +76,7 @@ const PLATFORM = `${process.platform}-${process.arch}`;
 const TRIPLE = ({ "linux-x64": "x86_64-unknown-linux-gnu", "darwin-arm64": "aarch64-apple-darwin", "win32-x64": "x86_64-pc-windows-msvc" } as Record<string, string>)[PLATFORM];
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-if (!VERSION || !/^\d+\.\d+\.\d+$/.test(VERSION) || !FROM) {
+if (!VERSION || !/^\d+\.\d+\.\d+(?:\+[a-f0-9]{40})?$/.test(VERSION) || !FROM) {
   process.stderr.write("usage: bun tests/install/run.ts --from <dir> --version <x.y.z> [--record <release.json>] [--host-only|--container-only] [--keep] [--image <name>]\n");
   process.exit(2);
 }
@@ -154,6 +154,7 @@ function install(step: Step, work: string): string {
   const build = (JSON.parse(readFileSync(join(dist, "origin-engine.json"), "utf8")) as { build: { version: string; revision: string; target: string; triple: string; og: string } }).build;
   if (build.version !== VERSION || build.target !== PLATFORM || build.triple !== TRIPLE) step.fail(`origin-engine.json's build record: ${JSON.stringify(build)}`);
   if (!/^[0-9a-f]{40}$/.test(build.revision)) step.fail(`build record names no full revision: ${JSON.stringify(build)}`);
+  if (VERSION!.includes("+") && !VERSION!.endsWith(`+${build.revision}`)) step.fail("installed revision differs from the requested build");
   if (sha256(join(dist, "bin", windows ? "og.exe" : "og")) !== build.og) step.fail("bin/og is not the build record's og");
   for (const f of ["overlay/og-project.json", "overlay/project.ts", "create/template/og-project.json", "create/template/project.ts", "create/bin/create.ts", "engine/dist/web-publish/origin-engine_bg.wasm", "engine/dist/web-publish/origin-engine-lanes_bg.wasm", "engine/shell", "engine/types/index.d.ts", `engine/native/origin-engine.${PLATFORM}.node`]) {
     if (!existsSync(join(dist, f))) step.fail(`the dist has no ${f}`);

@@ -9,7 +9,9 @@
 //                                                               over the archives in place (they must be the ones
 //                                                               SHA256SUMS names: the install test's passes stand)
 //
-// <dir> (dist/release/<v>/) holds the npm-shaped tarballs packages/engine's
+// For x.y.z+<commit>, <dir> is a separate output directory. Read the packs
+// from its sibling x.y.z/ and sign only with the development key pair.
+// Otherwise <dir> (dist/release/<v>/) holds the npm-shaped tarballs packages/engine's
 // pack.sh writes: origingame-engine-<v>.tgz, origingame-engine-<platform>-<v>.tgz
 // (linux-x64 from the orb, darwin-arm64 from its Mac satellite, win32-x64 from
 // studio-win) and origingame-create-game-<v>.tgz.
@@ -75,7 +77,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { MAX_ARCHIVE, archivePath, packArchive, type VfxEntry } from "../packages/engine/src/node/vfx-pack.ts";
 import { installers } from "../packages/launcher/build.ts";
 import { ENGINE_PUBKEY } from "../packages/engine/src/node/minisign.ts";
-import { VERSION_RE } from "../packages/launcher/og.ts";
+import { ENGINE_PIN_RE, VERSION_RE } from "../packages/launcher/og.ts";
 import { checkPacks, recordName, type PackRecord } from "./release-stage.ts";
 import { CAPABILITY_NAMES, type CapabilityName, type WasmManifest } from "../packages/engine/src/web/capabilities.ts";
 
@@ -166,6 +168,27 @@ interface Layout {
   wasm: string;
   wasmPublish: string;
   wasmLanes: string;
+}
+
+/** Retarget only unpacked copies, before knowledge generates the overlay and root manifest. */
+function pinDevelopment(common: string, version: string) {
+  const scaffold = "engine/knowledge/scaffold";
+  for (const file of ["engine/package.json", "create/package.json", "create/template/og-project.json", `${scaffold}/template/og-project.json`, `${scaffold}/origin-engine.json`]) {
+    const path = join(common, file);
+    const doc = JSON.parse(readFileSync(path, "utf8"));
+    if (file.endsWith("og-project.json")) doc.engine = version;
+    else if (file.endsWith("origin-engine.json")) {
+      doc.engine.version = version;
+      doc.template.version = version;
+    } else {
+      doc.version = version;
+      if (doc.dependencies?.["@origingame/create-game"]) doc.dependencies["@origingame/create-game"] = version;
+    }
+    writeFileSync(path, `${JSON.stringify(doc, null, 2)}\n`);
+  }
+  for (const file of ["engine/types/index.d.ts", "engine/dist/web/origin-engine.js", "engine/dist/web-publish/origin-engine.js"]) {
+    if (!existsSync(join(common, file))) die(`development archive lacks ${file}`);
+  }
 }
 
 /** Writes the scaffold overlay of an unpacked engine package (its knowledge, through its own lib.ts) into `to`. */
@@ -331,7 +354,7 @@ function vfxSource(revision: string, work: string): string {
 }
 
 /** Assembles one target's layout under `work` and packs it into `<dir>/<archive>`. */
-async function assemble(o: { dir: string; work: string; version: string; revision: string; t: Target; common: string; tsrsTgz: string | null; downloadable: string[] }): Promise<Layout> {
+async function assemble(o: { dir: string; work: string; version: string; revision: string; t: Target; common: string; platformTgz: string; tsrsTgz: string | null; downloadable: string[] }): Promise<Layout> {
   const { platform, tsrs, exe } = TARGETS[o.t];
   const name = `origin-engine-${o.version}-${o.t}`;
   const root = join(o.work, name);
@@ -343,10 +366,10 @@ async function assemble(o: { dir: string; work: string; version: string; revisio
   copyTree(join(o.common, "files"), join(root, "files"));
 
   const plat = join(o.work, `platform-${platform}`);
-  unpackTgz(join(o.dir, `origingame-engine-${platform}-${o.version}.tgz`), plat);
+  unpackTgz(o.platformTgz, plat);
   mkdirSync(join(root, "engine/native"), { recursive: true });
   copyFileSync(join(plat, "origin-engine.node"), join(root, "engine/native", `origin-engine.${platform}.node`));
-  if (!existsSync(join(plat, exe))) die(`origingame-engine-${platform}-${o.version}.tgz has no ${exe}`);
+  if (!existsSync(join(plat, exe))) die(`${basename(o.platformTgz)} has no ${exe}`);
   copyFileSync(join(plat, exe), join(root, "bin", exe));
   chmodSync(join(root, "bin", exe), 0o755);
   rmSync(plat, { recursive: true, force: true });
@@ -497,27 +520,27 @@ export async function creationOf(create: string, engine: string): Promise<{ slot
   return { slots: styles.map((s) => ({ path: `previews/${s.slug}.webp`, kind: "look", look: s.slug })), document: null };
 }
 
-/** Signs SHA256SUMS with the release key (minisign), when OG_ENGINE_MINISIGN_KEY is set; checks the signature. */
+/** Never fall back to either production key for a development pin. */
 function sign(dir: string, version: string, revision: string): boolean {
-  const secret = process.env.OG_ENGINE_MINISIGN_KEY?.trim();
+  const dev = !VERSION_RE.test(version);
+  const prefix = dev ? "OG_ENGINE_DEV_MINISIGN" : "OG_ENGINE_MINISIGN";
+  const secret = process.env[`${prefix}_KEY`]?.trim();
   if (!secret) {
     rmSync(join(dir, "SHA256SUMS.minisig"), { force: true });
-    say("no OG_ENGINE_MINISIGN_KEY: SHA256SUMS is unsigned (publish refuses it)");
+    say(`no ${prefix}_KEY: SHA256SUMS is unsigned (publish refuses it)`);
     return false;
   }
+  const pub = process.env[`${prefix}_PUBKEY`] ?? (dev ? undefined : ENGINE_PUBKEY);
+  if (!pub) die(`cannot verify SHA256SUMS.minisig: ${prefix}_PUBKEY is empty`);
   const tmp = mkdtempSync(join(tmpdir(), "og-sign-"));
   try {
     const key = join(tmp, "key");
     writeFileSync(key, `${secret}\n`, { mode: 0o600 });
     const r = spawnSync("minisign", ["-S", "-s", key, "-m", join(dir, "SHA256SUMS"), "-x", join(dir, "SHA256SUMS.minisig"), "-t", `origin-engine ${version} ${revision}`], { input: "", encoding: "utf8" });
     if (r.error) die(`minisign did not start (${r.error.message}): brew install minisign, or apt-get install minisign`);
-    if (r.status !== 0) die(`minisign -S failed (OG_ENGINE_MINISIGN_KEY must be an unencrypted key): ${r.stderr.trim()}`);
+    if (r.status !== 0) die(`minisign -S failed (${prefix}_KEY must be an unencrypted key): ${r.stderr.trim()}`);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
-  }
-  const pub = process.env.OG_ENGINE_MINISIGN_PUBKEY ?? ENGINE_PUBKEY;
-  if (!pub) {
-    die("cannot verify SHA256SUMS.minisig: OG_ENGINE_MINISIGN_PUBKEY is empty");
   }
   const v = spawnSync("minisign", ["-V", "-q", "-P", pub, "-m", join(dir, "SHA256SUMS"), "-x", join(dir, "SHA256SUMS.minisig")], { encoding: "utf8" });
   if (v.status !== 0) die(`SHA256SUMS.minisig does not verify with the public key ${pub}: ${v.stderr.trim()}`);
@@ -532,9 +555,9 @@ function sign(dir: string, version: string, revision: string): boolean {
  * (null for a backfill) names the catalogue, previews and creation document. Returns
  * the archives' targets.
  */
-export function finish(dir: string, version: string, revision: string, releasedAt: string, vfx: Record<string, VfxEntry>, looks: LooksRelease | null, wasm: WasmManifest | null = null): { archives: Target[]; signed: boolean } {
-  if (!VERSION_RE.test(version) || !/^[0-9a-f]{40}$/.test(revision)) die("manifest requires x.y.z and a full commit id");
-  const archives = (Object.keys(TARGETS) as Target[]).filter((t) => existsSync(join(dir, archiveName(version, t))));
+export function finish(dir: string, version: string, revision: string, releasedAt: string, vfx: Record<string, VfxEntry>, looks: LooksRelease | null, wasm: WasmManifest | null = null, targets = Object.keys(TARGETS) as Target[]): { archives: Target[]; signed: boolean } {
+  if (!ENGINE_PIN_RE.test(version) || !/^[0-9a-f]{40}$/.test(revision) || (!VERSION_RE.test(version) && !version.endsWith(`+${revision}`))) die("manifest requires an engine pin and matching full commit id");
+  const archives = targets.filter((t) => existsSync(join(dir, archiveName(version, t))));
   const manifest = {
     version,
     releasedAt,
@@ -677,17 +700,25 @@ async function main() {
   const dirArg = argv.find((a, i) => !a.startsWith("--") && !["--version", "--revision", "--targets"].includes(argv[i - 1] ?? ""));
   const version = opt("--version");
   if (!dirArg || !version) die("usage: bun scripts/release-dist.ts <dir> --version <v> [--registry] [--revision <sha>] [--targets <t,...>] | --sign");
-  if (!VERSION_RE.test(version)) die(`${version} is not an engine version (x.y.z)`);
+  if (!ENGINE_PIN_RE.test(version)) die(`${version} is not an engine version (x.y.z or x.y.z+<full commit>)`);
   const dir = resolve(dirArg);
+  const [base, commit] = version.split("+") as [string, string?];
+  const packDir = commit ? join(dirname(dir), base) : dir;
+  if (commit) {
+    delete process.env.OG_ENGINE_MINISIGN_KEY;
+    delete process.env.OG_ENGINE_MINISIGN_PUBKEY;
+    if (basename(dir) !== version || argv.includes("--sign") || argv.includes("--registry")) die("development archives require their own version directory and local packs");
+    if (opt("--revision") && opt("--revision") !== commit) die("--revision differs from development pin");
+  }
   if (argv.includes("--sign")) return signAgain(dir, version);
   mkdirSync(dir, { recursive: true });
   // Archiving again (after the win32-x64 tarball came in, or to sign) keeps what the first run recorded.
   const recordFile = join(dir, "release.json");
   const prior = existsSync(recordFile) ? (JSON.parse(readFileSync(recordFile, "utf8")) as { version: string; revision: string; dirty: boolean; source: string; verified?: unknown }) : undefined;
   const again = prior?.version === version ? prior : undefined;
-  const registry = argv.includes("--registry") || again?.source === "registry";
+  const registry = !commit && (argv.includes("--registry") || again?.source === "registry");
 
-  const tgz = (name: string) => join(dir, `origingame-${name}-${version}.tgz`);
+  const tgz = (name: string) => join(packDir, `origingame-${name}-${base}.tgz`);
   let releasedAt = new Date().toISOString();
   if (registry) {
     const doc = await registryDoc("@origingame/engine");
@@ -702,15 +733,16 @@ async function main() {
     targets = targets.filter((t) => want.includes(t));
   }
   for (const n of ["engine", "create-game"]) if (!existsSync(tgz(n))) die(`no ${tgz(n)}`);
-  if (!targets.length) die(`no platform tarball in ${dir} (origingame-engine-<platform>-${version}.tgz)`);
+  if (!targets.length) die(`no platform tarball in ${packDir} (origingame-engine-<platform>-${base}.tgz)`);
 
   // The records bind ALL hosts' payloads to one full commit, including common wasm/packages.
   // Never infer a distributed build's revision or cleanliness from the coordinator checkout.
-  const packed = registry ? undefined : JSON.parse(readFileSync(join(dir, recordName("linux-x64")), "utf8")) as PackRecord;
-  const revision = opt("--revision") ?? packed?.revision ?? again?.revision ?? revisionOf(version);
+  const packed = registry || commit ? undefined : JSON.parse(readFileSync(join(packDir, recordName("linux-x64")), "utf8")) as PackRecord;
+  const revision = commit ?? opt("--revision") ?? packed?.revision ?? again?.revision ?? revisionOf(version);
   if (!/^[a-f0-9]{40}$/.test(revision)) die("archive requires a full commit id");
-  const records = registry ? [] : checkPacks(dir, version, revision, targets.map((t) => TARGETS[t].platform));
+  const records = registry ? [] : checkPacks(packDir, base, revision, targets.map((t) => TARGETS[t].platform));
   const dirty = registry ? false : records.some((r) => r.dirty);
+  if (commit && dirty) die("development archives require clean packs");
   const work = mkdtempSync(join(dir, ".work-"));
   try {
     // What every target shares, unpacked once.
@@ -718,8 +750,9 @@ async function main() {
     mkdirSync(common, { recursive: true });
     unpackTgz(tgz("engine"), join(common, "engine"));
     const engineJson = JSON.parse(readFileSync(join(common, "engine/package.json"), "utf8")) as { version: string; optionalDependencies?: Record<string, string> };
-    if (engineJson.version !== version) die(`${tgz("engine")} is version ${engineJson.version}`);
+    if (engineJson.version !== base) die(`${tgz("engine")} is version ${engineJson.version}`);
     unpackTgz(tgz("create-game"), join(common, "create"));
+    if (commit) pinDevelopment(common, version);
     await writeOverlay(join(common, "engine"), join(common, "overlay"));
     const distribution = JSON.parse(readFileSync(join(common, "overlay/distribution.json"), "utf8")) as { files: { path: string; sha256?: string }[] };
     for (const f of distribution.files) {
@@ -746,7 +779,7 @@ async function main() {
         tsrsTgz = join(dir, ".tsrs", `tsrs-${tsrs}-${tsrsVersion}.tgz`);
         await fetchTarball(`@tsrs/${tsrs}`, tsrsVersion, tsrsTgz);
       } else if (tsrs) say(`@origingame/engine@${version} names no @tsrs/${tsrs}: the ${t} archive has no tsrs`);
-      builds[t] = await assemble({ dir, work, version, revision, t, common, tsrsTgz, downloadable });
+      builds[t] = await assemble({ dir, work, version, revision, t, common, platformTgz: tgz(`engine-${TARGETS[t].platform}`), tsrsTgz, downloadable });
     }
 
     // The previews must be this version's own (writeLooks); a backfill ships none. The Mac's pack
@@ -766,7 +799,8 @@ async function main() {
       }
       say(`looks/catalogue.json, ${slots.length} previews drawn by ${version} on ${PREVIEW_TIER}${looks.creation ? ", creation.json" : " (this create-game has no creation document)"}`);
     }
-    const { archives, signed } = finish(dir, version, revision, releasedAt, vfx, looks, wasmPack.wasm);
+    // A development signature must not pick up leftover targets without checked packs.
+    const { archives, signed } = finish(dir, version, revision, releasedAt, vfx, looks, wasmPack.wasm, commit ? targets : undefined);
     // The local record publish reads; the install test adds its passes (new archives clear them).
     writeFileSync(recordFile, `${JSON.stringify({ version, revision, releasedAt, dirty, source: registry ? "registry" : "build", builtAt: new Date().toISOString(), targets: archives, signed, looks: looks !== null, verified: {} }, null, 2)}\n`);
     if (dirty) say("note: the working tree is dirty; publish refuses these until a clean tree is packed");

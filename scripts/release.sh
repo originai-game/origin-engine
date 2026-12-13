@@ -23,6 +23,8 @@
 #   scripts/release.sh archive [<version>]      scripts/release-dist.ts over dist/release/<version>/: an archive per target whose platform
 #                                               tarball is there, manifest.json, SHA256SUMS, and SHA256SUMS.minisig when
 #                                               OG_ENGINE_MINISIGN_KEY (the project secret) is set; release.json is the local record
+#   scripts/release.sh archive x.y.z+<sha>      archive clean x.y.z packs at that full commit into dist/release/x.y.z+<sha>/;
+#                                               signs only with OG_ENGINE_DEV_MINISIGN_KEY and OG_ENGINE_DEV_MINISIGN_PUBKEY
 #   scripts/release.sh previews [<version>]     on the GPU host (gcp-l4, a hardware L4), at the version's commit with a clean
 #                                               templates/looks/: draw every look's catalogue preview with the version's own linux-x64
 #                                               og and addon, unpacked from dist/release/<version>/'s tarballs (templates/looks/preview/
@@ -136,6 +138,11 @@ cmd_pack() {
 
 cmd_archive() {
   local v out
+  if [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-f]{40}$ ]]; then
+    unset OG_ENGINE_MINISIGN_KEY OG_ENGINE_MINISIGN_PUBKEY
+    bun scripts/release-dist.ts "$(out_dir "$1")" --version "$1"
+    return $?
+  fi
   v="$(pick_version "${1:-}")" || return 2
   out="$(out_dir "$v")"
   [ -f "$out/origingame-engine-$v.tgz" ] || { og_err "release: no ${out#"$OG_ROOT"/}/origingame-engine-$v.tgz; run scripts/release.sh pack $v"; return 1; }
