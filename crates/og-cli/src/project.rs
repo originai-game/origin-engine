@@ -464,7 +464,7 @@ pub fn compatible(pinned: &str, installed: &str, package: &Path) -> Result<(), S
     }
 }
 
-/// A development archive pins the CLI and its downloadable packs together.
+/// A development archive pins the CLI and its engine package together.
 /// Checkout binaries have no distribution next to them.
 pub fn own_version() -> &'static str {
     static PIN: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {

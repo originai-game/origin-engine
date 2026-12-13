@@ -19,8 +19,10 @@
 //   og engine path [<v>]             the installed dist of a version (the pinned one by default)
 //
 // The cache is `$ORIGIN_ENGINE_CACHE` (default ~/.cache/origin-engine), each
-// version at engines/<version>/<target>/, the archive's root directory. An
-// install downloads <downloads>/<v>/SHA256SUMS and SHA256SUMS.minisig,
+// version at engines/<version>/<target>/, the archive's root directory.
+// Explicit development pins use the current main pointer from ORIGIN_ENGINE_BUILDS
+// and its SHA-256, or the matching installed build. A release install
+// downloads <downloads>/<v>/SHA256SUMS and SHA256SUMS.minisig,
 // verifies the signature with the engine's public key, downloads the
 // target's archive and checks its sha256 against the signed list, unpacks it
 // into a temporary directory beside the cache and renames it into place: an
@@ -62,6 +64,7 @@ export const LAUNCHER_VERSION = "3";
 export { ENGINE_PIN_RE };
 /** Only releases can be selected implicitly or published as latest. */
 export const VERSION_RE = /^\d+\.\d+\.\d+$/;
+export const BUILDS = "https://origin-engine-builds.s3.bhs.io.cloud.ovh.net";
 const TARGETS: Record<string, string> = {
   "linux-x64": "x86_64-unknown-linux-gnu",
   "darwin-arm64": "aarch64-apple-darwin",
@@ -71,6 +74,7 @@ const TARGETS: Record<string, string> = {
 export interface Config {
   cache: string;
   downloads: string;
+  builds?: string;
   pubkey: string;
   target: string;
 }
@@ -81,6 +85,7 @@ export function config(env = process.env): Config {
   return {
     cache: resolve(env.ORIGIN_ENGINE_CACHE || join(homedir(), ".cache", "origin-engine")),
     downloads: (env.ORIGIN_ENGINE_DOWNLOADS || DOWNLOADS).replace(/\/+$/, ""),
+    builds: env.ORIGIN_ENGINE_BUILDS?.replace(/\/+$/, ""),
     pubkey: env.ORIGIN_ENGINE_PUBKEY || ENGINE_PUBKEY,
     target,
   };
@@ -392,6 +397,26 @@ async function locked<T>(lock: string, f: () => Promise<T>): Promise<T> {
   }
 }
 
+async function archiveSource(c: Config, v: string, name: string, report: Report) {
+  const revision = v.split("+")[1];
+  if (revision) {
+    const source = { ...c, downloads: c.builds || BUILDS };
+    const pointer = JSON.parse(new TextDecoder().decode(await fetchBytes(source, "main/latest.json", report)));
+    const target = pointer?.targets?.[c.target];
+    const path = `${revision}/${c.target}.tar.gz`;
+    if (pointer?.version !== v || pointer.revision !== revision || !target) fail(`development build ${v} for ${c.target} is not the current main build or cached locally`, "not_found");
+    const base = isUrl(source.downloads) ? source.downloads : BUILDS;
+    if (target.url !== `${base}/${path}` || !/^[0-9a-f]{64}$/.test(target.sha256)) fail(`invalid archive metadata for ${v}`, "checksum");
+    return { source, path, want: target.sha256 as string };
+  }
+  const sums = await fetchBytes(c, `${v}/SHA256SUMS`, report);
+  const sig = new TextDecoder().decode(await fetchBytes(c, `${v}/SHA256SUMS.minisig`, report));
+  verifyMinisign(sums, sig, c.pubkey);
+  const line = new TextDecoder().decode(sums).split("\n").find((l) => l.trim().endsWith(`  ${name}.tar.gz`));
+  if (!line) fail(`engine ${v} has no ${c.target} archive (SHA256SUMS lists none)`, "not_found");
+  return { source: c, path: `${v}/${name}.tar.gz`, want: line.trim().split(/\s+/)[0]! };
+}
+
 /** Installs version `v` unless it is installed, reporting its progress; returns its dist directory. */
 export async function install(c: Config, v: string, report: Report = silent): Promise<string> {
   checkPin(v);
@@ -408,21 +433,16 @@ export async function install(c: Config, v: string, report: Report = silent): Pr
     await locked(join(tmpRoot, `${name}.lock`), async () => {
       if (isInstalled(c, v)) return;
       if (existsSync(dist)) fail(`${dist}/origin-engine.json does not match engine ${v}`, "unpack");
-      const sums = await fetchBytes(c, `${v}/SHA256SUMS`, report);
-      const sig = new TextDecoder().decode(await fetchBytes(c, `${v}/SHA256SUMS.minisig`, report));
-      verifyMinisign(sums, sig, c.pubkey);
-      const line = new TextDecoder().decode(sums).split("\n").find((l) => l.trim().endsWith(`  ${name}.tar.gz`));
-      if (!line) fail(`engine ${v} has no ${c.target} archive (SHA256SUMS lists none)`, "not_found");
-      const want = line.trim().split(/\s+/)[0]!;
+      const { source, path, want } = await archiveSource(c, v, name, report);
       const part = join(tmpRoot, `${name}.tar.gz.part`);
       // A download and its check are one attempt: a part that does not match is deleted and fetched again.
       await withRetry(report, async () => {
-        await download(c, `${v}/${name}.tar.gz`, part, report);
+        await download(source, path, part, report);
         report({ event: "verify" });
         const got = sha256File(part);
         if (got !== want) {
           rmSync(part, { force: true });
-          fail(`${name}.tar.gz is ${got}; the signed SHA256SUMS says ${want}`, "checksum");
+          fail(`${name}.tar.gz is ${got}; expected ${want}`, "checksum");
         }
       });
       report({ event: "unpack" });

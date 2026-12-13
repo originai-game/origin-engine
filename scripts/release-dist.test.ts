@@ -172,8 +172,8 @@ test("archive pins a clean pack without modifying it or using the production key
   pack(join(packs, `origingame-create-game-${base}.tgz`), {
     "package.json": JSON.stringify({ version: base }), "bin/create.ts": "create", "template/og-project.json": metadata, "template/project.ts": "project",
   });
-  const archive = (env: Record<string, string> = {}) => spawnSync("bash", ["scripts/release.sh", "archive", version], {
-    cwd: root, encoding: "utf8", env: { ...process.env, OG_ENGINE_MINISIGN_KEY: "do not use", OG_ENGINE_DEV_MINISIGN_KEY: "", OG_ENGINE_DEV_MINISIGN_PUBKEY: "", ...env },
+  const archive = () => spawnSync("bash", ["scripts/release.sh", "archive", version], {
+    cwd: root, encoding: "utf8", env: { ...process.env, OG_ENGINE_MINISIGN_KEY: "do not use" },
   });
   const record = join(packs, "pack-linux-x64.json");
   execFileSync(process.execPath, [join(import.meta.dir, "release-stage.ts"), "record", "--dir", packs, "--version", base, "--revision", revision, "--target", "linux-x64", "--elapsed", "1"], { cwd: import.meta.dir });
@@ -192,7 +192,8 @@ test("archive pins a clean pack without modifying it or using the production key
   checkPacks(packs, base, revision, ["linux-x64"]);
   expect(existsSync(join(packs, "manifest.json"))).toBe(false);
   const name = `origin-engine-${version}-x86_64-unknown-linux-gnu`;
-  execFileSync("tar", ["-xzf", join(out, `${name}.tar.gz`), "-C", root]);
+  const key = `${revision}/x86_64-unknown-linux-gnu.tar.gz`;
+  execFileSync("tar", ["-xzf", join(out, key), "-C", root]);
   const json = (file: string) => JSON.parse(readFileSync(join(root, name, file), "utf8"));
   expect(json("origin-engine.json")).toMatchObject({ engine: { version }, build: { version, revision, ...LINUX } });
   expect(json("engine/package.json").version).toBe(version);
@@ -200,16 +201,10 @@ test("archive pins a clean pack without modifying it or using the production key
     expect(readFileSync(join(root, name, "engine", file), "utf8")).toBe(file);
   }
   for (const dir of ["overlay", "create/template", "engine/knowledge/scaffold/template"]) expect(json(`${dir}/og-project.json`)).toEqual({ engine: version });
-  expect(JSON.parse(readFileSync(join(out, "manifest.json"), "utf8"))).toMatchObject({ version, revision });
-  expect(readFileSync(join(out, "SHA256SUMS"), "utf8")).toContain(`  ${name}.tar.gz\n`);
-  expect(readFileSync(join(out, "SHA256SUMS"), "utf8")).not.toContain("aarch64-apple-darwin");
-  if (Bun.which("minisign")) {
-    execFileSync("minisign", ["-G", "-W", "-s", "dev.key", "-p", "dev.pub"], { cwd: root });
-    const secret = readFileSync(join(root, "dev.key"), "utf8");
-    const pub = readFileSync(join(root, "dev.pub"), "utf8").trim().split("\n")[1]!;
-    expect(archive({ OG_ENGINE_DEV_MINISIGN_KEY: secret, OG_ENGINE_DEV_MINISIGN_PUBKEY: pub }).status).toBe(0);
-    execFileSync("minisign", ["-V", "-q", "-P", pub, "-m", "SHA256SUMS"], { cwd: out });
-  }
+  const pointer = JSON.parse(readFileSync(join(out, "main/latest.json"), "utf8"));
+  expect(pointer).toEqual({ version, revision, builtAt: new Date(pointer.builtAt).toISOString(), targets: {
+    "x86_64-unknown-linux-gnu": { url: `https://origin-engine-builds.s3.bhs.io.cloud.ovh.net/${key}`, sha256: sha(readFileSync(join(out, key))) },
+  } });
 }, 20000);
 
 test("private staging round-trips all hosts and rejects a wrong commit or corrupt payload", async () => {

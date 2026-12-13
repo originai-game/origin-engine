@@ -58,6 +58,17 @@ process.exit(status);
     spawnSync("tar", ["-czf", archive, "-C", stage, name]);
     rmSync(stage, { recursive: true, force: true });
     const sum = createHash("sha256").update(readFileSync(archive)).digest("hex");
+    if (v.includes("+")) {
+      const revision = v.split("+")[1]!;
+      const key = `${revision}/${target}.tar.gz`;
+      mkdirSync(join(dir, revision), { recursive: true });
+      mkdirSync(join(dir, "main"), { recursive: true });
+      writeFileSync(join(dir, key), readFileSync(archive));
+      writeFileSync(join(dir, "main/latest.json"), JSON.stringify({ version: v, revision, builtAt: new Date().toISOString(), targets: {
+        [target]: { url: `https://origin-engine-builds.s3.bhs.io.cloud.ovh.net/${key}`, sha256: opts.corrupt ? "0".repeat(64) : sum },
+      } }));
+      return;
+    }
     writeFileSync(join(dir, v, "SHA256SUMS"), `${opts.corrupt ? "0".repeat(64) : sum}  ${name}.tar.gz\n`);
     signFile(join(dir, v, "SHA256SUMS"), `origin-engine ${v}`);
   };
@@ -66,7 +77,7 @@ process.exit(status);
     writeFileSync(join(dir, "latest/manifest.json"), JSON.stringify({ version: v }));
   };
   const cache = scratch("og-cache-");
-  return { dir, pubkey, publish, latest, cache, c: { cache, downloads: dir, pubkey, target } };
+  return { dir, pubkey, publish, latest, cache, c: { cache, downloads: dir, builds: dir, pubkey, target } };
 }
 
 const unix = process.platform !== "win32";
@@ -133,7 +144,7 @@ describe.if(unix)("install events", () => {
       cwd,
       stdout: "pipe",
       stderr: "pipe",
-      env: { ...process.env, ORIGIN_ENGINE_CACHE: ch.cache, ORIGIN_ENGINE_DOWNLOADS: downloads, ORIGIN_ENGINE_PUBKEY: ch.pubkey, OG_ENGINE_VERSION: "", ORIGIN_ENGINE_RETRY_MS: "10", ...extra },
+      env: { ...process.env, ORIGIN_ENGINE_CACHE: ch.cache, ORIGIN_ENGINE_DOWNLOADS: downloads, ORIGIN_ENGINE_BUILDS: ch.dir, ORIGIN_ENGINE_PUBKEY: ch.pubkey, OG_ENGINE_VERSION: "", ORIGIN_ENGINE_RETRY_MS: "10", ...extra },
     });
     const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     const records = args.includes("--json") ? stdout.replace(/\n$/, "").split("\n").map((line) => {
@@ -204,11 +215,20 @@ describe.if(unix)("install events", () => {
     expect((await run(ch, ch.dir, ["test", "--json"], project)).result).toMatchObject({ version: pin });
   });
 
-  test("a signed archive and cached dist must both match the full pin and revision", async () => {
+  test("a development pointer, archive and cached dist must all match the full pin and revision", async () => {
     const ch = channel();
     const revision = "a".repeat(40);
     const pin = `4.0.0+${revision}`;
     const args = ["engine", "install", pin, "--json"];
+    ch.publish(pin, { revision, corrupt: true });
+    expect((await run(ch, ch.dir, args, ch.dir)).result).toMatchObject({ ok: false, code: "checksum" });
+    const pointer = join(ch.dir, "main/latest.json");
+    const doc = JSON.parse(readFileSync(pointer, "utf8"));
+    writeFileSync(pointer, JSON.stringify({ ...doc, revision: "b".repeat(40) }));
+    expect((await run(ch, ch.dir, args, ch.dir)).result).toMatchObject({ ok: false, code: "not_found" });
+    doc.targets[ch.c.target].url = "https://example.org/unrelated.tar.gz";
+    writeFileSync(pointer, JSON.stringify(doc));
+    expect((await run(ch, ch.dir, args, ch.dir)).result).toMatchObject({ ok: false, code: "checksum" });
     for (const opts of [{}, { revision: "b".repeat(40) }, { holds: "4.0.0", revision }]) {
       ch.publish(pin, opts);
       expect((await run(ch, ch.dir, args, ch.dir)).result).toMatchObject({ ok: false, code: "unpack" });

@@ -24,7 +24,7 @@
 #                                               tarball is there, manifest.json, SHA256SUMS, and SHA256SUMS.minisig when
 #                                               OG_ENGINE_MINISIGN_KEY (the project secret) is set; release.json is the local record
 #   scripts/release.sh archive x.y.z+<sha>      archive clean x.y.z packs at that full commit into dist/release/x.y.z+<sha>/;
-#                                               signs only with OG_ENGINE_DEV_MINISIGN_KEY and OG_ENGINE_DEV_MINISIGN_PUBKEY
+#                                               <sha>/<target>.tar.gz and main/latest.json, separate from signed releases
 #   scripts/release.sh previews [<version>]     on the GPU host (gcp-l4, a hardware L4), at the version's commit with a clean
 #                                               templates/looks/: draw every look's catalogue preview with the version's own linux-x64
 #                                               og and addon, unpacked from dist/release/<version>/'s tarballs (templates/looks/preview/

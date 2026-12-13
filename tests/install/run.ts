@@ -136,6 +136,7 @@ function wavRms(path: string): number {
 /** Installs the launcher with its installer, then this version through it; returns the dist in the cache. */
 function install(step: Step, work: string): string {
   const home = join(work, "home");
+  if (VERSION!.includes("+")) launcherEnv.ORIGIN_ENGINE_BUILDS = FROM!;
   Object.assign(launcherEnv, { ORIGIN_HOME: home, ORIGIN_ENGINE_CACHE: join(work, "cache"), ORIGIN_ENGINE_DOWNLOADS: dirname(FROM!) }, PUBKEY ? { ORIGIN_ENGINE_PUBKEY: PUBKEY } : {});
   const windows = process.platform === "win32";
   let installer = INSTALLER;

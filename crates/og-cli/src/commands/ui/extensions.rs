@@ -384,8 +384,10 @@ pub(crate) fn fetch_vfx(name: &str, project: &Path) -> Result<PathBuf, String> {
     let download =
         std::env::temp_dir().join(format!("og-vfx-{name}-{}-{nanos}", std::process::id()));
     std::fs::create_dir(&download).map_err(|e| format!("{}: {e}", download.display()))?;
+    // Downloadable effects remain part of the signed release, even for a development build.
+    let release = env!("CARGO_PKG_VERSION");
     let out = crate::project::bun(&package, "src/node/vfx-pack.ts")
-        .args(["fetch", name, crate::project::own_version()])
+        .args(["fetch", name, release])
         .arg(&download)
         .stdin(std::process::Stdio::null())
         .output();
@@ -399,7 +401,6 @@ pub(crate) fn fetch_vfx(name: &str, project: &Path) -> Result<PathBuf, String> {
     };
     let _ = std::fs::remove_dir_all(&download);
     Err(format!(
-        "`{name}` is no bundled or installed vfx pack, and downloading it from engine {}'s release failed: {failed}; nothing written",
-        crate::project::own_version()
+        "`{name}` is no bundled or installed vfx pack, and downloading it from engine {release}'s release failed: {failed}; nothing written"
     ))
 }
