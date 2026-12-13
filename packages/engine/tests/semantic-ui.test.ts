@@ -103,6 +103,8 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
       if (done) throw new Error(`og run ended before the probe was up: ${out}${await new Response(child.stderr).text()}`);
       out += new TextDecoder().decode(value);
     }
+    // Only explicit advances should count toward a hold between probe calls.
+    probe("pause");
     probe("advance", { steps: 3 });
 
     // The tree names every cell by what it holds, the grid by its id and agent actions.

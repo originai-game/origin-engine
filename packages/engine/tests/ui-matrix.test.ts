@@ -92,7 +92,14 @@ async function exerciseMatrix(): Promise<void> {
     worlds.length = 0;
     samples.length = 0;
     expect(await run("check", "defaults", [])).toBe(0);
-    expect(worlds).toHaveLength(10); // five default viewports × two locales, reused across 2 scales
+    expect(worlds).toHaveLength(2);
+    expect(samples).toHaveLength(4);
+    expect(samples.every(w => w.viewport?.width === 1280)).toBe(true);
+
+    worlds.length = 0;
+    samples.length = 0;
+    expect(await run("check", "all", ["--all"])).toBe(0);
+    expect(worlds).toHaveLength(10); // five viewports × two explicit locales, reused across 2 scales
     expect(samples).toHaveLength(20);
     expect(samples.some(w => w.viewport?.width === 2560)).toBe(true);
 
