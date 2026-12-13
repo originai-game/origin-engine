@@ -92,14 +92,20 @@ export class Run {
 
   /** A playing page captures its display history; a harness captures a settled reference, on every request and retry. */
   probeCall<T>(call: () => T): T {
-    if (this.playing) return call();
-    const scripted = decodeWire<Result<void>>(this.glue!.og_web_frame_kind(this.engine!.id, "scripted"));
-    if (!scripted.ok) throw new Error(scripted.reason);
+    return this.playing ? call() : this.withFrameKind("scripted", call);
+  }
+
+  /** A gate retry can interleave with a harness waiting on GPU promises. */
+  withFrameKind<T>(kind: "prepare" | "scripted", call: () => T): T {
+    const set = (name: "prepare" | "scripted" | "display") => {
+      const result = decodeWire<Result<void>>(this.glue!.og_web_frame_kind(this.engine!.id, name));
+      if (!result.ok) throw new Error(result.reason);
+    };
+    set(kind);
     try {
       return call();
     } finally {
-      const display = decodeWire<Result<void>>(this.glue!.og_web_frame_kind(this.engine!.id, "display"));
-      if (!display.ok) throw new Error(display.reason);
+      set("display");
     }
   }
 

@@ -17,7 +17,7 @@ type Adapter = { info?: { vendor?: string; architecture?: string } };
 
 /** Called with the adapter as the renderer asks it for its device (before any pipeline is made): auto's pick. */
 let onAdapter: ((adapter: Adapter) => void) | null = null;
-let onLoss: ((message: string) => void) | null = null;
+let onStall: ((message: string) => void) | null = null;
 
 // Even asynchronous constructors contend with synchronous draws for the driver.
 // Keep a cold scene from sending a hundred compiles into the GPU process at once.
@@ -77,7 +77,7 @@ class Compiler {
       const error = new Error("WebGPU pipeline compilation stalled");
       this.cancel(error);
       this.device.destroy();
-      onLoss?.(error.message);
+      onStall?.(error.message);
     }, GPU_STALL_MS);
   }
 
@@ -106,9 +106,9 @@ export function watchDevice(device: Device): Compiler {
   current = compiler;
   void device.lost.then((l) => {
     if (current !== compiler) return;
-    const error = new Error(`WebGPU device lost: reason=${l.reason} message=${l.message}`);
-    compiler.cancel(error);
-    onLoss?.(error.message);
+    // CanvasBackend::recover_device needs the next frame to replace the
+    // renderer. Stop this device's work, not the Worker's frame loop.
+    compiler.cancel(new Error(`WebGPU device lost: reason=${l.reason} message=${l.message}`));
   });
   return compiler;
 }
@@ -117,14 +117,14 @@ let request = 0;
 export function stopDevice(): void {
   request++;
   onAdapter = null;
-  onLoss = null;
+  onStall = null;
   current?.cancel(new Error("WebGPU renderer stopped"));
 }
 
-/** The adapter for auto's pick and any failure of the active device. */
-export function onDeviceAdapter(heard: (adapter: Adapter) => void, lost: (message: string) => void): void {
+/** The adapter for auto's pick and the watchdog for a stalled compiler. */
+export function onDeviceAdapter(heard: (adapter: Adapter) => void, stalled: (message: string) => void): void {
   onAdapter = heard;
-  onLoss = lost;
+  onStall = stalled;
 }
 
 {

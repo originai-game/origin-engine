@@ -8,7 +8,7 @@
 import { boundHost, type CursorImage, type Engine } from "../../runtime.ts";
 import { decodeWire } from "../../runtime/wire.ts";
 import { Trace, unixMs, type TraceDocument } from "../../trace.ts";
-import type { PipelineChoice, PipelineStats } from "./device.ts";
+import { currentDevice, GPU_STALL_MS, type PipelineChoice, type PipelineStats } from "./device.ts";
 import { readFrames, writeFrame, type RpcRings } from "../rpc-ring.ts";
 
 /** A message to the shell. */
@@ -235,7 +235,7 @@ export class ProbeRequests {
   readonly #run: ProbeRun;
   readonly #post: Post;
   /** Captures waiting for their readback without changing the requested tick. */
-  readonly #retries: Array<{ frame: string; until: number; viaRing: boolean; tick: number | null }> = [];
+  readonly #retries: Array<{ frame: string; started: number; viaRing: boolean; tick: number | null; timeout: number }> = [];
 
   constructor(run: ProbeRun, post: Post) {
     this.#run = run;
@@ -279,7 +279,23 @@ export class ProbeRequests {
     }
     if (this.#run.rendering() && isPendingCapture(frame, out)) {
       const method = (JSON.parse(frame) as { method: string }).method;
-      this.#retries.push({ frame, until: performance.now() + waitOf(frame), viaRing, tick: method === "sweep" ? null : engine.world.tick });
+      // Synchronous pipeline creation returns before Dawn processes it. A
+      // fence after the copy sees that work even when no async jobs remain.
+      const queue = currentDevice()?.device.queue;
+      const wait = waitOf(frame);
+      const retry = {
+        frame, viaRing, tick: method === "sweep" ? null : engine.world.tick,
+        started: performance.now(), timeout: queue ? GPU_STALL_MS : wait,
+      };
+      // The mapping callback can arrive in a later task than the fence.
+      // Give it its own budget, without moving the overall GPU deadline.
+      const deadline = retry.started + GPU_STALL_MS;
+      const done = () => {
+        retry.started = performance.now();
+        retry.timeout = Math.max(0, Math.min(wait, deadline - retry.started));
+      };
+      queue?.onSubmittedWorkDone().then(done, done);
+      this.#retries.push(retry);
       this.#run.schedule();
     } else this.#answer(out, viaRing);
   }
@@ -299,9 +315,9 @@ export class ProbeRequests {
       if (!isPendingCapture(r.frame, out)) {
         this.#retries.splice(i, 1);
         this.#answer(out, r.viaRing);
-      } else if (performance.now() >= r.until) {
+      } else if (performance.now() - r.started >= r.timeout) {
         this.#retries.splice(i, 1);
-        this.refuse(r.frame, `capture readback did not complete within ${waitOf(r.frame)} ms (presentation work or GPU mapping is still pending)`, r.viaRing);
+        this.refuse(r.frame, `capture readback did not complete within ${r.timeout} ms (presentation work or GPU mapping is still pending)`, r.viaRing);
       }
     }
   }

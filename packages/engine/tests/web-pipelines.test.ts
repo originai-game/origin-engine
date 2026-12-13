@@ -4,6 +4,8 @@ import { encodeWire } from "../src/runtime/wire.ts";
 import { callsOf } from "../src/web/worker/calls.ts";
 import { currentDevice, GPU_STALL_MS, onDeviceAdapter, stopDevice, warmBusy, warmPaced, watchDevice } from "../src/web/worker/device.ts";
 import { Run, type Glue } from "../src/web/worker/run.ts";
+import { Gate } from "../src/web/worker/gate.ts";
+import { ProbeRequests } from "../src/web/worker/state.ts";
 
 function pending<T>() {
   let resolve!: (value: T) => void;
@@ -69,22 +71,22 @@ test("loss cancels running and queued jobs; late results and warm fences cannot 
   expect(await replacement.compiler.compile(async () => 7)).toBe(7);
 });
 
-test("only loss of the active device reports a failure to the page", async () => {
-  const lost = jest.fn();
-  onDeviceAdapter(() => {}, lost);
+test("device loss leaves the frame loop alive to recover the renderer", async () => {
+  const crash = jest.fn();
+  onDeviceAdapter(() => {}, crash);
   const old = device();
   const active = device();
   old.destroy();
   await Promise.resolve();
-  expect(lost).not.toHaveBeenCalled();
+  expect(currentDevice()).toBe(active.compiler);
   active.destroy();
   await Promise.resolve();
-  expect(lost).toHaveBeenCalledWith("WebGPU device lost: reason=destroyed message=test");
+  expect(currentDevice()).toBeNull();
   const stopped = device();
   stopDevice();
   stopped.destroy();
   await Promise.resolve();
-  expect(lost).toHaveBeenCalledTimes(1);
+  expect(crash).not.toHaveBeenCalled();
 });
 
 test("only a stall retires the device, not a long batch making progress", async () => {
@@ -125,6 +127,43 @@ test("destroy drops tickets before cancelling and drains callbacks even with sta
   hung.resolve();
   await Promise.resolve();
   expect(currentDevice()).toBe(replacement.compiler);
+});
+
+test("a driven gate retry prepares the scripted variants and restores display mode", () => {
+  const run = new Run(() => {});
+  const events: string[] = [];
+  run.driven = true;
+  run.engine = { frame() { events.push("draw"); return { ok: true, rendered: false }; } } as unknown as Engine;
+  run.glue = { og_web_frame_kind(_: number, kind: string) { events.push(kind); return encodeWire({ ok: true }); } } as unknown as Glue;
+  run.relay = run.flushLog = () => {};
+  new Gate(run).present();
+  expect(events).toEqual(["prepare", "draw", "display"]);
+});
+
+test("only outstanding queue work extends a pending capture, bounded by the GPU deadline", async () => {
+  jest.useFakeTimers();
+  const replies: unknown[] = [];
+  const probes = new ProbeRequests({
+    engine: () => ({ world: { tick: 7 } }) as unknown as Engine,
+    call: () => '{"result":null}', rendering: () => true, crash: () => {}, schedule: () => {},
+  }, (message) => replies.push(JSON.parse(String(message.frame))));
+  const { submitted } = device();
+  probes.serve('{"method":"capture","id":1}', false);
+  jest.advanceTimersByTime(GPU_STALL_MS - 1);
+  probes.retry();
+  expect(probes.waiting).toBe(1);
+  jest.advanceTimersByTime(1);
+  probes.retry();
+  expect(replies).toMatchObject([{ id: 1, error: { code: -32603 } }]);
+  probes.serve('{"method":"capture","id":2}', false);
+  jest.advanceTimersByTime(24_000);
+  submitted.resolve();
+  await Promise.resolve();
+  probes.retry();
+  expect(probes.waiting).toBe(1);
+  jest.advanceTimersByTime(20_000);
+  probes.retry();
+  expect(probes.waiting).toBe(0);
 });
 
 test("scripted waits reject stalled counters, device changes and teardown during frame pacing", async () => {

@@ -31,9 +31,8 @@ struct CanvasBackend {
     canvas: Option<web_sys::OffscreenCanvas>,
     /// Devices lost and the renderer made again on a new one.
     losses: u32,
-    /// A new renderer is being made (the device was lost): frames
-    /// draw nothing until it lands in [`RECOVERED`].
-    recovering: bool,
+    /// Owned by this backend so a late result cannot reach another engine.
+    recovering: Option<Recovery>,
     /// While the device is lost: when the loss was found and when the
     /// next attempt at a new renderer may start (ms, `Date.now`).
     lost_at: Option<(f64, f64)>,
@@ -46,11 +45,12 @@ struct CanvasBackend {
 const RECOVERY_MS: f64 = 10_000.0;
 const RETRY_MS: f64 = 250.0;
 
+// A request already accepted by the browser can be queued behind the
+// previous device's pipeline compiles. Bound it separately from retries.
+const REQUEST_MS: f64 = 60_000.0;
+type Recovery = std::rc::Rc<std::cell::Cell<Option<Result<Renderer, String>>>>;
+
 thread_local! {
-    /// Renderers made on a new device after a loss, by engine, taken by
-    /// the next frame.
-    static RECOVERED: std::cell::RefCell<og_core::IdMap<u32, Result<Renderer, String>>> =
-        const { std::cell::RefCell::new(og_core::IdMap::new()) };
     // Like og-render's frame_skipped, describes the last display attempt.
     static PRESENT_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -79,8 +79,8 @@ impl CanvasBackend {
     /// from the loss; after that every frame is refused.
     fn recover_device(&mut self) -> Result<bool, String> {
         let now = js_sys::Date::now();
-        if let Some(made) = RECOVERED.with(|m| m.borrow_mut().remove(&self.engine)) {
-            self.recovering = false;
+        if let Some(made) = self.recovering.as_ref().and_then(|slot| slot.take()) {
+            self.recovering = None;
             let renderer = match made {
                 Ok(r) => r,
                 Err(e) => {
@@ -119,14 +119,20 @@ impl CanvasBackend {
             return Ok(false);
         };
         let (since, next) = *self.lost_at.get_or_insert((now, now));
-        if now - since > RECOVERY_MS {
+        let limit = if self.recovering.is_some() {
+            REQUEST_MS
+        } else {
+            RECOVERY_MS
+        };
+        if now - since > limit {
             return Err(format!(
                 "the GPU device was {why} and no new one was made in {} s",
-                RECOVERY_MS / 1000.0
+                limit / 1000.0
             ));
         }
-        if !self.recovering && now >= next {
-            self.recovering = true;
+        if self.recovering.is_none() && now >= next {
+            let slot = Recovery::default();
+            self.recovering = Some(slot.clone());
             if since == next {
                 super::console_warn(&format!(
                     "origin-engine: the GPU device was {why}; making the renderer again"
@@ -134,7 +140,6 @@ impl CanvasBackend {
             }
             let successor = self.renderer.successor();
             let canvas = self.canvas.clone();
-            let engine = self.engine;
             let readback = self.readback.is_some();
             wasm_bindgen_futures::spawn_local(async move {
                 let instance = Backend::WebGpu.instance();
@@ -149,7 +154,7 @@ impl CanvasBackend {
                 } else {
                     successor.make(None).await.map_err(|e| e.to_string())
                 };
-                RECOVERED.with(|m| m.borrow_mut().insert(engine, made));
+                slot.set(Some(made));
             });
         }
         Ok(true)
@@ -649,7 +654,7 @@ async fn attach(
             stats: Default::default(),
             canvas: canvas_kept,
             losses: 0,
-            recovering: false,
+            recovering: None,
             lost_at: None,
         })),
     )

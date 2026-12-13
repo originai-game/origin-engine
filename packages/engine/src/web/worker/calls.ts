@@ -97,20 +97,11 @@ export function callsOf(run: Run): Calls {
         }
       };
       const settled = () => wait(() => compiling(run.glue), 16, "pipeline compilation");
-      const kind = (name: "prepare" | "display" | "scripted") => {
-        const result = decodeWire<Result<void>>(run.glue!.og_web_frame_kind(e.id, name));
-        if (!result.ok) throw new Error(result.reason);
-      };
       if (run.prepared?.engine !== e || run.prepared.device !== device) {
         for (let i = 0; i < PREPARE_FRAMES; i++) {
           await settled();
           check();
-          kind("prepare");
-          try {
-            run.relay(e.frame(0));
-          } finally {
-            kind("display");
-          }
+          run.relay(run.withFrameKind("prepare", () => e.frame(0)));
           if (run.glue!.og_web_frame_skipped() === 0 && compiling(run.glue) === 0) break;
         }
       }
@@ -120,13 +111,7 @@ export function callsOf(run: Run): Calls {
       // A harness's frame is scripted: it waits for every pipeline it meets (og-render gpu/deferred.rs), as the
       // native one does. Its time is the harness's and the machine's, not the display's: automatic quality must
       // not read it (a loaded machine stepped the same script down a render-scale rung at a different tick each run).
-      kind("scripted");
-      let answered: ReturnType<typeof e.frame>;
-      try {
-        answered = e.frame(Number(ms));
-      } finally {
-        kind("display");
-      }
+      const answered = run.withFrameKind("scripted", () => e.frame(Number(ms)));
       run.relay(answered);
       pumpRoom(e);
       pumpShared(e);
