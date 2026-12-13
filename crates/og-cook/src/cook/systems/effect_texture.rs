@@ -4,7 +4,24 @@ use super::*;
 use og_core::noise::{Fbm, NoiseKind};
 use std::sync::{Arc, OnceLock};
 
+mod bake;
+#[cfg(test)]
+mod tests;
 mod volume;
+use bake::{Config, validate};
+
+pub fn bake_flipbook(root: &Path, id: &str, config: Config) -> Result<std::path::PathBuf, String> {
+    validate(&config)?;
+    if !matches!(config.mode.as_str(), "smoke" | "fire" | "explosion") {
+        return Err("only smoke, fire and explosion need volume bakes".into());
+    }
+    let path = source_path::editable(root, &bake::path(id)).map_err(|e| e.to_string())?;
+    let mut pixels = volume::render(&config);
+    let digest = bake::digest(&config, &pixels);
+    pixels.extend_from_slice(digest.as_bytes());
+    cache::atomic_write(&path, &pixels).map_err(|e| e.to_string())?;
+    Ok(path)
+}
 
 pub(crate) static TEXTURE: KindDef = KindDef {
     name: "effect-texture",
@@ -14,77 +31,6 @@ pub(crate) static TEXTURE: KindDef = KindDef {
     plan,
 };
 pub(crate) static KINDS: &[&KindDef] = &[&TEXTURE];
-
-pub use og_author::source_schemas::procedural::EffectTextureInput as Config;
-
-/// Domain relationships beyond the reflected structural constraints. Keep the
-/// same checks on every native entry, including a cached author IR.
-fn validate(c: &Config) -> Result<(), String> {
-    if !matches!(
-        c.mode.as_str(),
-        "smoke" | "fire" | "explosion" | "noise" | "worley" | "curl"
-    ) || !(8..=1024).contains(&c.size)
-        || !(1..=256).contains(&c.frames)
-        || !(1..=c.frames).contains(&c.columns)
-        || !(8..=96).contains(&c.grid)
-        || !(1..=64).contains(&c.steps)
-        || !(1..=128).contains(&c.pressure)
-        || !(0.0 < c.dt && c.dt <= 0.1)
-        || c.frequency <= 0.0
-        || c.range <= 0.0
-        || [
-            c.dt,
-            c.frequency,
-            c.range,
-            c.turbulence,
-            c.detail,
-            c.vorticity,
-            c.ambient,
-            c.direct,
-            c.radius,
-            c.inject,
-            c.density,
-            c.heat,
-            c.buoyancy,
-            c.expansion,
-            c.decay,
-            c.cooling,
-            c.absorption,
-        ]
-        .iter()
-        .any(|v| !v.is_finite())
-        || !(0.0..=1.0).contains(&c.detail)
-        || c.light.iter().any(|v| !v.is_finite())
-        || !c.light.iter().map(|v| v * v).sum::<f32>().is_normal()
-        || !(0.0 < c.radius && c.radius <= 0.5)
-        || c.source
-            .iter()
-            .chain(c.color.iter())
-            .chain(c.emission.iter())
-            .any(|v| !(0.0..=1.0).contains(v))
-        || [
-            c.turbulence,
-            c.vorticity,
-            c.ambient,
-            c.direct,
-            c.inject,
-            c.density,
-            c.heat,
-            c.expansion,
-            c.decay,
-            c.cooling,
-            c.absorption,
-        ]
-        .iter()
-        .any(|v| *v < 0.0)
-        || c.size * c.columns > 8192
-        || c.size * c.frames.div_ceil(c.columns) > 8192
-        || u64::from(c.size).pow(2) * u64::from(c.frames) > 16_777_216
-    {
-        return Err("effect-texture parameters outside documented ranges".into());
-    }
-    Ok(())
-}
 
 /// Actual outputs of this producer, shared by planning and the content graph.
 /// A reference never invents array/layer suffixes or their runtime kinds.
@@ -122,8 +68,31 @@ pub(crate) fn derived(data: &generator::value::Data) -> Result<BTreeMap<String, 
 struct Frames {
     config: Config,
     data: OnceLock<Vec<u8>>,
+    baked: Option<blake3::Hash>,
 }
 impl Frames {
+    fn prepare(root: &Path, id: &str, config: Config) -> Result<Self, String> {
+        validate(&config)?;
+        let mut frames = Self {
+            config,
+            data: OnceLock::new(),
+            baked: None,
+        };
+        if matches!(frames.config.mode.as_str(), "smoke" | "fire" | "explosion") {
+            let file = bake::path(id);
+            let path = match source_path::checked(root, &file) {
+                Ok(path) => path,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(frames),
+                Err(e) => return Err(format!("{file}: {e}")),
+            };
+            let (pixels, digest) = read_bake(&path, &frames.config)
+                .map_err(|e| format!("{file}: {e}; rebake {id} or remove the bake"))?;
+            frames.data = OnceLock::from(pixels);
+            frames.baked = Some(digest);
+        }
+        Ok(frames)
+    }
+
     fn data(&self) -> &Vec<u8> {
         self.data.get_or_init(|| {
             let config = serde_json::to_vec(&self.config).expect("finite configuration");
@@ -183,6 +152,40 @@ impl Frames {
     }
 }
 
+/// Bound all reads by the checked declaration, not the supplied file. An
+/// invalid bake must never silently fall through to expensive simulation.
+fn read_bake(path: &Path, c: &Config) -> Result<(Vec<u8>, blake3::Hash), String> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    let len = (c.frames * c.size * c.size * 8) as usize;
+    let total = len + blake3::OUT_LEN;
+    if !meta.is_file() || meta.len() != total as u64 {
+        return Err(format!("expected {total} bytes"));
+    }
+    let mut bytes = Vec::with_capacity(total + 1);
+    file.take(total as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() != total {
+        return Err("bake changed during read".into());
+    }
+    let digest = bake::digest(c, &bytes[..len]);
+    if &bytes[len..] != digest.as_bytes() {
+        return Err("damaged bake or changed effect-texture parameters".into());
+    }
+    bytes.truncate(len);
+    if bytes
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .any(|pair| pair[3] != pair[7])
+    {
+        return Err("scattering and emission alpha differ".into());
+    }
+    Ok((bytes, digest))
+}
+
 fn plan<'a>(
     cx: &Cx<'a>,
     state: &mut PlanState,
@@ -190,11 +193,8 @@ fn plan<'a>(
     hash: [u8; 8],
     outs: &mut Vec<Out<'a>>,
 ) {
-    let c = match s.input::<Config>().and_then(|c| {
-        validate(&c)?;
-        Ok(c)
-    }) {
-        Ok(c) => c,
+    let frames = match s.input().and_then(|c| Frames::prepare(cx.root, &s.rel, c)) {
+        Ok(frames) => Arc::new(frames),
         Err(e) => {
             state
                 .early_errors
@@ -202,11 +202,7 @@ fn plan<'a>(
             return;
         }
     };
-    let frames = Arc::new(Frames {
-        config: c.clone(),
-        data: OnceLock::new(),
-    });
-    for (suffix, frame, array, emission) in outputs(&c) {
+    for (suffix, frame, array, emission) in outputs(&frames.config) {
         let name = if suffix.is_empty() {
             s.rel.clone()
         } else {
@@ -219,6 +215,8 @@ fn plan<'a>(
                 name.as_bytes(),
                 cx.tex_desc.as_bytes(),
                 include_bytes!("effect_texture.rs"),
+                include_bytes!("effect_texture/bake.rs"),
+                frames.baked.as_ref().map_or(&[], |h| h.as_bytes()),
                 include_bytes!("effect_texture/volume.rs"),
                 include_bytes!("../../../../og-core/src/noise.rs"),
             ],

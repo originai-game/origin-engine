@@ -125,6 +125,16 @@ impl Art {
         contract: &LookFile,
         assets: &Path,
     ) -> Result<Option<Art>, String> {
+        // Automatic conformance requires an art contract. An explicit
+        // offline bake can also paint a look with just Stylise fields.
+        Ok(Self::for_bake(full, contract, assets)?.filter(|_| contract.constrains_art()))
+    }
+
+    pub(super) fn for_bake(
+        full: &LookFile,
+        contract: &LookFile,
+        assets: &Path,
+    ) -> Result<Option<Art>, String> {
         let mut h = StableHasher::new();
         h.write_str(og_bundle::format::Area::Texture.identity());
         h.write(&contract.to_bytes()?);
@@ -187,11 +197,9 @@ impl Art {
             paint,
             hash: h.finish(),
         };
-        // The contract is the switch: a look without art blocks (or with
-        // them all at zero) changes no texture, painted or not.
         let constrains =
             art.pixels || art.palette_active() || art.line > 0.0 || art.rotation_steps >= 2;
-        Ok((contract.constrains_art() && (constrains || art.paint.active())).then_some(art))
+        Ok((constrains || art.paint.active()).then_some(art))
     }
 
     pub(super) fn palette_active(&self) -> bool {

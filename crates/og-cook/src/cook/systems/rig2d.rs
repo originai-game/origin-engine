@@ -47,7 +47,9 @@ use og_anim::{
 };
 use og_blob::BlobWriter;
 use serde_json::Value as Json;
+mod export;
 mod input;
+pub use export::export_rig2d;
 pub(crate) use input::Prepared;
 
 pub(crate) fn bind(

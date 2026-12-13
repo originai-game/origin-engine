@@ -1,5 +1,4 @@
-//! A character's parts from its layered art: a PSD's layers, or a folder
-//! of PNGs, each named for a part of the template.
+//! A character's layers: canvas-sized PNGs named for parts of the template.
 
 use super::super::texture;
 use super::template::Template;
@@ -86,16 +85,25 @@ pub fn normalise(name: &str) -> String {
 
 /// A folder's PNG parts in draw order (their names sorted), leaving out
 /// those that start with `_`.
-pub fn folder_files(dir: &Path) -> Vec<String> {
-    let mut out: Vec<String> = std::fs::read_dir(dir)
-        .map(|r| {
-            r.filter_map(|e| e.ok()?.file_name().into_string().ok())
-                .filter(|n| n.to_lowercase().ends_with(".png") && !n.starts_with('_'))
-                .collect()
-        })
-        .unwrap_or_default();
+pub fn folder_files(dir: &Path) -> std::io::Result<Vec<String>> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| std::io::Error::other("layer names must be UTF-8"))?;
+        if name.to_ascii_lowercase().ends_with(".png") && !name.starts_with('_') {
+            if !entry.file_type()?.is_file() {
+                return Err(std::io::Error::other(format!(
+                    "{name}: expected a regular PNG file"
+                )));
+            }
+            out.push(name);
+        }
+    }
     out.sort();
-    out
+    Ok(out)
 }
 
 /// A file's part name: its stem without a `NN-` draw-order prefix.
@@ -210,7 +218,7 @@ fn flatten(pieces: &[Piece]) -> Option<(i32, i32, u32, u32, Vec<u8>)> {
     Some((l + x0 as i32, t + y0 as i32, tw as u32, th as u32, rgba))
 }
 
-/// Reads the captured parts `id` names (a PSD/PSB or a PNG directory) and
+/// Reads the captured parts `id` names (a PNG directory) and
 /// checks them against the template: every name one of its parts, each
 /// part drawn once, nothing empty, every required part there.
 pub fn read(
@@ -222,11 +230,6 @@ pub fn read(
     // (part, source, pieces), back to front by the first piece.
     let mut found: Vec<(String, String, Vec<Piece>)> = Vec::new();
     let _ = notes;
-    if id.to_lowercase().ends_with(".psd") || id.to_lowercase().ends_with(".psb") {
-        return Err(format!(
-            "{id}: PSD/PSB import was removed; export each layer as an untrimmed canvas-sized PNG in a folder named for its part"
-        ));
-    }
     let prefix = format!("{id}/");
     let files = inputs
         .keys()
@@ -240,6 +243,9 @@ pub fn read(
     let mut size = None;
     for f in &files {
         let path = format!("{id}/{f}");
+        if !inputs[&path].starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err(format!("{path}: expected a PNG layer"));
+        }
         let img = texture::decode(&inputs[&path]).map_err(|e| format!("{path}: {e}"))?;
         match size {
             None => size = Some((img.width, img.height, path.clone())),

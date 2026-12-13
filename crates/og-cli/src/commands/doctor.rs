@@ -15,6 +15,18 @@
 use std::path::Path;
 use std::process::Command;
 
+pub(crate) const OFFLINE_ART: &[(&str, &str)] = &[
+    ("og-projection", "Project painted views onto a level GLB"),
+    ("og-materials", "Write maps from drawn material sources"),
+    ("og-paint", "Bake a project look into a sprite PNG"),
+    (
+        "og-rig2d",
+        "Export layered parts as an explicit rig and atlas",
+    ),
+    ("og-flipbook", "Bake smoke, fire or explosion frames"),
+];
+pub(crate) const INSTALL_ART: &str = "Run `scripts/install-tools.sh --offline-art` in an engine checkout and add the install directory (default ~/.local/bin) to PATH.";
+
 struct Tool {
     name: &'static str,
     /// What the tool is for, shown when it is missing.
@@ -264,6 +276,23 @@ fn run_doctor(cwd: &Path, require_checked: bool) -> (serde_json::Value, String, 
                 Some((tool.install)(Some(p))),
             ),
             (Some(v), _) => out.check("ok", tool.name, &v, None),
+        }
+    }
+    // Standalone authoring tools support --help, not --version.
+    for &(name, role) in OFFLINE_ART {
+        if Command::new(name)
+            .arg("--help")
+            .output()
+            .is_ok_and(|output| output.status.success())
+        {
+            out.check("ok", name, role, None);
+        } else {
+            out.check(
+                "optional",
+                name,
+                &format!("not found or unusable on PATH: {role}"),
+                Some(INSTALL_ART.into()),
+            );
         }
     }
     // ffmpeg: og render's video (absent, og render writes frames only).

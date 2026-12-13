@@ -1,4 +1,4 @@
-//! Layered-art rigging from explicit, captured PSD/PSB or PNG parts.
+//! Layered-art rigging from explicit, captured PNG parts.
 //! Templates supply the skeleton and atlas, not motion.
 use super::texture::Image;
 use crate::cook::source_schemas::media::{clips::Filter, rig2d::Parts};

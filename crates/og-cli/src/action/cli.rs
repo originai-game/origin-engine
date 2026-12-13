@@ -518,6 +518,12 @@ pub fn render_help(prefix: &[&str]) -> Option<String> {
                 ));
             }
         }
+        out.push_str("\nOptional standalone tools (check PATH with `og doctor`):\n");
+        for &(name, role) in crate::doctor::OFFLINE_ART {
+            out.push_str(&format!("  {name} --help      {role}\n"));
+        }
+        out.push_str(crate::doctor::INSTALL_ART);
+        out.push('\n');
         out.push_str("\nRun `og <command> --help` or `og schema [op]` for JSON Schema details.\n");
         return Some(out);
     }

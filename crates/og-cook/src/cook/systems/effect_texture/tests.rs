@@ -1,0 +1,114 @@
+use super::{Config, Frames, bake, outputs, volume};
+
+const ID: &str = "base/textures/fire";
+
+fn config() -> Config {
+    Config {
+        mode: "fire".into(),
+        size: 8,
+        frames: 3,
+        columns: 2,
+        grid: 8,
+        steps: 2,
+        dt: 0.025,
+        pressure: 3,
+        seed: 17,
+        frequency: 2.5,
+        range: 1.5,
+        turbulence: 0.2,
+        source: [0.5, 0.3, 0.5],
+        detail: 0.25,
+        vorticity: 0.4,
+        radius: 0.25,
+        inject: 0.2,
+        density: 8.0,
+        heat: 5.0,
+        buoyancy: 0.3,
+        expansion: 0.4,
+        decay: 0.6,
+        cooling: 0.9,
+        absorption: 1.5,
+        color: [0.8, 0.85, 0.9],
+        emission: [1.0, 0.5, 0.1],
+        light: [-1.0, 2.0, 3.0],
+        ambient: 0.3,
+        direct: 0.7,
+    }
+}
+
+#[test]
+fn bake_supplies_both_atlases_and_layers_without_lazy_render() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join(bake::path(ID));
+    for mode in ["smoke", "fire", "explosion"] {
+        let c = Config {
+            mode: mode.into(),
+            ..config()
+        };
+        let pixels = volume::render(&c);
+        let digest = bake::digest(&c, &pixels);
+        assert_eq!(
+            super::bake_flipbook(root.path(), ID, c.clone()).unwrap(),
+            path
+        );
+        let frames = Frames::prepare(root.path(), ID, c).unwrap();
+        assert_eq!(frames.baked, Some(digest));
+        assert!(frames.data.get().is_some());
+        let ids: Vec<_> = outputs(&frames.config).map(|o| o.0).collect();
+        assert_eq!(
+            ids,
+            [
+                "",
+                "array",
+                "array#layer0",
+                "array#layer1",
+                "array#layer2",
+                "emission",
+                "emission#array",
+                "emission#array#layer0",
+                "emission#array#layer1",
+                "emission#array#layer2"
+            ]
+        );
+        for emission in [false, true] {
+            let sheet = frames.image(None, emission);
+            assert_eq!((sheet.width, sheet.height), (16, 16));
+            for f in 0..3 {
+                let layer = frames.image(Some(f), emission);
+                for (n, rgba) in layer.rgba.as_chunks::<4>().0.iter().enumerate() {
+                    let at = (f as usize * 64 + n) * 8 + usize::from(emission) * 4;
+                    assert_eq!(rgba, &pixels[at..at + 4]);
+                    let x = f as usize % 2 * 8 + n % 8;
+                    let y = f as usize / 2 * 8 + n / 8;
+                    let dst = (y * 16 + x) * 4;
+                    assert_eq!(rgba, &sheet.rgba[dst..dst + 4]);
+                }
+            }
+            for row in sheet.rgba.as_chunks::<64>().0.iter().skip(8) {
+                assert_eq!(&row[32..], &[0; 32]);
+            }
+        }
+    }
+}
+
+#[test]
+fn only_missing_bakes_fall_back_to_simulation() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join(bake::path(ID));
+    let c = config();
+    let unbaked = Frames::prepare(root.path(), ID, c.clone()).unwrap();
+    assert!(unbaked.data.get().is_none());
+    let mut bytes = vec![0; 8 * 8 * 3 * 8];
+    let digest = bake::digest(&c, &bytes);
+    bytes.extend_from_slice(digest.as_bytes());
+    og_author::cache::atomic_write(&path, &bytes).unwrap();
+    let mut edited = c.clone();
+    edited.seed += 1;
+    assert!(Frames::prepare(root.path(), ID, edited).is_err());
+    bytes[0] ^= 1;
+    std::fs::write(&path, &bytes).unwrap();
+    assert!(Frames::prepare(root.path(), ID, c.clone()).is_err());
+    bytes.pop();
+    std::fs::write(&path, &bytes).unwrap();
+    assert!(Frames::prepare(root.path(), ID, c).is_err());
+}

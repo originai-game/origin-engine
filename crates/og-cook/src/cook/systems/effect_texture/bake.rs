@@ -1,0 +1,85 @@
+//! Shared by the offline producer and the cook. The checked file remains the
+//! only layout/appearance declaration. A bake stores the exact uncompressed
+//! frame-major scattering + emission RGBA8 pairs followed by a BLAKE3 digest
+//! binding the pixels to that declaration, before any platform encoding.
+pub use og_author::source_schemas::procedural::EffectTextureInput as Config;
+
+pub fn path(id: &str) -> String {
+    format!("assets/effect-textures/{id}.ogfx")
+}
+
+pub fn digest(c: &Config, pixels: &[u8]) -> blake3::Hash {
+    let mut hash = blake3::Hasher::new();
+    hash.update(&serde_json::to_vec(c).expect("finite configuration"));
+    hash.update(pixels);
+    hash.finalize()
+}
+
+/// Domain relationships beyond the reflected structural constraints. Keep the
+/// same checks on every native entry, including a cached author IR.
+pub fn validate(c: &Config) -> Result<(), String> {
+    if !matches!(
+        c.mode.as_str(),
+        "smoke" | "fire" | "explosion" | "noise" | "worley" | "curl"
+    ) || !(8..=1024).contains(&c.size)
+        || !(1..=256).contains(&c.frames)
+        || !(1..=c.frames).contains(&c.columns)
+        || !(8..=96).contains(&c.grid)
+        || !(1..=64).contains(&c.steps)
+        || !(1..=128).contains(&c.pressure)
+        || !(0.0 < c.dt && c.dt <= 0.1)
+        || c.frequency <= 0.0
+        || c.range <= 0.0
+        || [
+            c.dt,
+            c.frequency,
+            c.range,
+            c.turbulence,
+            c.detail,
+            c.vorticity,
+            c.ambient,
+            c.direct,
+            c.radius,
+            c.inject,
+            c.density,
+            c.heat,
+            c.buoyancy,
+            c.expansion,
+            c.decay,
+            c.cooling,
+            c.absorption,
+        ]
+        .iter()
+        .any(|v| !v.is_finite())
+        || !(0.0..=1.0).contains(&c.detail)
+        || c.light.iter().any(|v| !v.is_finite())
+        || !c.light.iter().map(|v| v * v).sum::<f32>().is_normal()
+        || !(0.0 < c.radius && c.radius <= 0.5)
+        || c.source
+            .iter()
+            .chain(c.color.iter())
+            .chain(c.emission.iter())
+            .any(|v| !(0.0..=1.0).contains(v))
+        || [
+            c.turbulence,
+            c.vorticity,
+            c.ambient,
+            c.direct,
+            c.inject,
+            c.density,
+            c.heat,
+            c.expansion,
+            c.decay,
+            c.cooling,
+            c.absorption,
+        ]
+        .iter()
+        .any(|v| *v < 0.0)
+        || c.size * c.columns > 8192
+        || c.size * c.frames.div_ceil(c.columns) > 8192
+        || u64::from(c.size).pow(2) * u64::from(c.frames) > 16_777_216
+    {
+        return Err("effect-texture parameters outside documented ranges".into());
+    }
+    Ok(())
+}

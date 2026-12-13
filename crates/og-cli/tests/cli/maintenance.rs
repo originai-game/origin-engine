@@ -1,5 +1,48 @@
 use super::*;
 
+#[cfg(unix)]
+#[test]
+fn offline_art_is_discoverable_but_not_required() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = TempDir::new("offline-art");
+    let doctor = || {
+        let out = og()
+            .args(["doctor", "--json"])
+            .env("PATH", dir.as_path())
+            .output()
+            .unwrap();
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    let help = text(&og().arg("--help").output().unwrap());
+    let missing = doctor();
+    let tools = [
+        "og-materials",
+        "og-projection",
+        "og-paint",
+        "og-rig2d",
+        "og-flipbook",
+    ];
+    for name in tools {
+        assert!(help.contains(&format!("{name} --help")));
+        let bin = dir.join(name);
+        std::fs::write(&bin, "#!/bin/sh\n[ \"$1\" = --help ]\n").unwrap();
+        std::fs::set_permissions(bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let present = doctor();
+    assert_eq!(missing["problems"], present["problems"]);
+    for (report, status) in [(&missing, "optional"), (&present, "ok")] {
+        let checks = report["checks"].as_array().unwrap();
+        for name in tools {
+            let check = checks.iter().find(|c| c["name"] == name).unwrap();
+            assert_eq!(check["status"], status);
+            if status == "optional" {
+                assert!(check["fix"].as_str().unwrap().contains("--offline-art"));
+            }
+        }
+    }
+}
+
 /// Checkout commands read source docs despite a staged package copy; games
 /// read their installed package even when they live under an engine checkout.
 #[test]

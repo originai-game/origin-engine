@@ -34,6 +34,7 @@ pub use crate::cook::conform_core::texture2d::palette;
 use crate::cook::conform_core::texture2d::resample;
 use crate::cook::conform_core::texture2d::{Rect, Rgba};
 
+pub(super) mod offline;
 mod process;
 
 pub(in crate::cook) use art_layout::paint_of;

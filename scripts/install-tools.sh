@@ -29,6 +29,7 @@
 #   --dev       minimal daily loop (mold, bun, tsrs, cargo-nextest)
 #   --web       --dev + wasm-bindgen, rustfilt
 #   --release   all tools including release packing and conformance (default)
+#   --offline-art [--from DIR]  optional art producers, never part of the gate
 #
 # Each tool is skipped when the right version is already on PATH. Linux x86_64
 # and aarch64 download release binaries into OG_TOOLS_BIN (default
@@ -39,15 +40,28 @@ set -eu -o pipefail
 . "$(dirname "$0")/lib.sh"
 
 PROFILE=release
+art_dir=''
 for arg in "$@"; do
   case "$arg" in
     --dev) PROFILE=dev ;;
     --web) PROFILE=web ;;
     --release|--all) PROFILE=release ;;
+    --offline-art)
+      PROFILE=offline-art
+      if [ "$#" = 3 ] && [ "$1" = --offline-art ] && [ "$2" = --from ] && [ -n "$3" ]; then
+        art_dir=$3
+      elif [ "$#" != 1 ]; then
+        og_err 'usage: scripts/install-tools.sh --offline-art [--from DIR]'
+        exit 2
+      fi
+      break ;;
     -h|--help)
       og_say "usage: scripts/install-tools.sh [--dev | --web | --release]"
+      og_say "       scripts/install-tools.sh --offline-art [--from DIR]"
+      og_say 'Install offline art tools into OG_TOOLS_BIN (default ~/.local/bin).'
+      og_say 'Use --from DIR to install existing host binaries without building.'
       exit 0 ;;
-    *) og_err "install-tools: unknown option '$arg' (expected --dev, --web or --release)"; exit 2 ;;
+    *) og_err "install-tools: unknown option '$arg' (use --help)"; exit 2 ;;
   esac
 done
 need_web=0; need_release=0
@@ -70,8 +84,39 @@ CARGO_NEXTEST_VERSION="${CARGO_NEXTEST_VERSION:-0.9.148}"
 WASMTIME_VERSION="${WASMTIME_VERSION:-51.0.0}"
 BIN="${OG_TOOLS_BIN:-$HOME/.local/bin}"
 mkdir -p "$BIN"
+
+if [ "$PROFILE" = offline-art ]; then
+  tools=(og-projection og-materials og-paint og-rig2d og-flipbook)
+  if [ -z "$art_dir" ]; then
+    BIN="$(cd "$BIN" && pwd)"
+    cd "$OG_ROOT"
+    build_env="$(bun scripts/build-env.ts native 1 release)"
+    eval "$build_env"
+    og_admission_acquire shared 'install-tools.sh --offline-art'
+    og_lock_acquire "$OG_TARGET_DIR" 'install-tools.sh --offline-art'
+    cargo run --locked -q -p og-idl --bin og-idl-gen
+    cargo build --locked --release -p og-cli --features offline-art "${tools[@]/#/--bin=}"
+    art_dir="$OG_TARGET_DIR/release"
+  fi
+  exe=''
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) exe=.exe ;; esac
+  for name in "${tools[@]}"; do
+    if [ ! -x "$art_dir/$name$exe" ] || ! "$art_dir/$name$exe" --help >/dev/null; then
+      og_err "install-tools: missing or unusable $art_dir/$name$exe; run scripts/install-tools.sh --offline-art to build all tools"
+      exit 1
+    fi
+  done
+  for name in "${tools[@]}"; do
+    cp "$art_dir/$name$exe" "$BIN/.$name.new.$$${exe}"
+    mv -f "$BIN/.$name.new.$$${exe}" "$BIN/$name$exe"
+    og_say "Installed $BIN/$name$exe; try $name --help"
+  done
+  og_say "Put $BIN on PATH and run og doctor to check discovery."
+fi
+
 export PATH="$BIN:$PATH"
 [ -n "${GITHUB_PATH:-}" ] && echo "$BIN" >> "$GITHUB_PATH"
+[ "$PROFILE" != offline-art ] || exit 0
 
 os="$(uname -s)"; arch="$(uname -m)"
 case "$arch" in arm64) arch=aarch64 ;; esac

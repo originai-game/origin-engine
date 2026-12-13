@@ -17,6 +17,8 @@
 pub mod mesh;
 pub(super) mod texture2d;
 
+pub use texture2d::offline::{PaintedSprite, paint_sprite};
+
 /// Oklab palette extraction and pixel usage, shared with footage study.
 pub use texture2d::palette;
 

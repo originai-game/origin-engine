@@ -72,17 +72,18 @@ impl Prepared {
                 }
                 let path = crate::cook::source_path::checked(root, &input.parts)
                     .map_err(|e| format!("parts '{}': {e}", input.parts))?;
-                let inputs = if path.is_dir() {
-                    files.push(path.clone());
-                    autorig::part_files(&path)
-                        .into_iter()
-                        .map(|f| format!("{}/{f}", input.parts))
-                        .collect::<Vec<_>>()
-                } else {
-                    vec![input.parts.clone()]
-                };
+                if !path.is_dir() {
+                    return Err(format!(
+                        "{}: parts must name a directory; PSD/PSB import was removed; export each layer as an untrimmed canvas-sized PNG named for its part",
+                        input.parts
+                    ));
+                }
+                let inputs = autorig::part_files(&path)
+                    .map_err(|e| format!("parts '{}': {e}", input.parts))?;
+                files.push(path);
                 let mut captured = BTreeMap::new();
-                for file in inputs {
+                for name in inputs {
+                    let file = format!("{}/{name}", input.parts);
                     let path = crate::cook::source_path::checked(root, &file)
                         .map_err(|e| format!("parts '{file}': {e}"))?;
                     let bytes = std::fs::read(&path).map_err(|e| format!("{file}: {e}"))?;
