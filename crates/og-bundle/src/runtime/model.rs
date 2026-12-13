@@ -408,8 +408,17 @@ pub struct CookedModel {
     /// Its shape facts in model space ([`crate::format::ShapeRow`]): none
     /// for a model without triangles, or a blob of a cook before them.
     pub shape: Option<ShapeRow>,
-    /// Its leaves' crown ([`CookedModel::mesh_foliage`]'s), once fitted.
-    pub(crate) crown: std::sync::OnceLock<og_render_data::crown::Crown>,
+    pub(crate) crown: std::sync::OnceLock<Canopy>,
+}
+
+/// Shared by all levels. Owned upload can move a single-level primitive's
+/// buffers before a sibling's coarser levels are requested.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Canopy {
+    crown: og_render_data::crown::Crown,
+    center: Vec3,
+    top: f32,
+    albedo: Vec3,
 }
 
 /// A model's octahedral impostor ([`crate::format::ImpostorRow`]): drawn
@@ -1269,7 +1278,7 @@ impl CookedModel {
     /// as the full mesh does.
     fn level_foliage(&self, i: usize, l: usize) -> Option<og_render_data::meshlet::MeshFoliage> {
         let mut f = self.mesh_foliage(i)?;
-        let rows = f.vertices.clone();
+        let rows = f.vertices;
         f.vertices = self.primitives[i]
             .lod_sources(l)
             .into_iter()
@@ -1289,30 +1298,7 @@ impl CookedModel {
         }))
     }
 
-    /// The crown its leaf cards' full meshes fill about the canopy centre
-    /// ([`og_render_data::crown::Crown::of`]), fitted the first time it is
-    /// asked for.
-    fn crown(&self) -> og_render_data::crown::Crown {
-        *self.crown.get_or_init(|| {
-            let cards: Vec<_> = self
-                .primitives
-                .iter()
-                .flat_map(CookedPrimitive::leaf_cards)
-                .collect();
-            og_render_data::crown::Crown::of(self.canopy_center(), &cards)
-        })
-    }
-
-    /// Primitive `i`'s foliage for [`SceneResources::set_mesh_foliage`] on
-    /// its mesh, `None` without: its vertices' pivots and anchors and what
-    /// the model's foliage shares, so its bark and leaves bend as one tree
-    /// (every foliage primitive in one space, the model's: its top is the
-    /// highest their full meshes reach, its canopy centre the centre of the box
-    /// of the leaf cards' anchors, of every anchor without leaf cards), the
-    /// crown its leaf cards fill, and the year its material's leaves
-    /// follow.
-    pub fn mesh_foliage(&self, i: usize) -> Option<og_render_data::meshlet::MeshFoliage> {
-        let (vertices, leaves, _) = self.primitives.get(i)?.foliage.as_ref()?;
+    fn fit_canopy(&self) -> Canopy {
         let foliage = || {
             self.primitives
                 .iter()
@@ -1331,15 +1317,40 @@ impl CookedModel {
         // its material covers of its cards.
         let mut area = 0.0f32;
         let mut albedo = Vec3::ZERO;
+        let mut cards = Vec::new();
         for (p, f) in foliage().filter(|(_, f)| f.1) {
-            let own: f32 = p
-                .leaf_cards()
+            let first = cards.len();
+            cards.extend(p.leaf_cards());
+            let own: f32 = cards[first..]
+                .iter()
+                .copied()
                 .map(|(t, covered)| card_area(&t) * covered)
                 .sum();
             area += own;
             albedo += own * f.2.albedo;
         }
-        let crown = self.crown();
+        Canopy {
+            crown: og_render_data::crown::Crown::of(center, &cards),
+            center,
+            top,
+            albedo: if area > 0.0 {
+                albedo / area
+            } else {
+                Vec3::ZERO
+            },
+        }
+    }
+
+    /// Primitive `i`'s pivots and anchors, its material's season and the
+    /// shared canopy that makes bark and leaves bend and shade as one tree.
+    pub fn mesh_foliage(&self, i: usize) -> Option<og_render_data::meshlet::MeshFoliage> {
+        let (vertices, leaves, _) = self.primitives.get(i)?.foliage.as_ref()?;
+        let Canopy {
+            crown,
+            center,
+            top,
+            albedo,
+        } = *self.crown.get_or_init(|| self.fit_canopy());
         Some(og_render_data::meshlet::MeshFoliage {
             vertices: vertices.clone(),
             top,
@@ -1348,11 +1359,7 @@ impl CookedModel {
             crown: crown.half_extents,
             extinction: crown.extinction,
             crown_reach: crown.reach,
-            albedo: if area > 0.0 {
-                albedo / area
-            } else {
-                Vec3::ZERO
-            },
+            albedo,
             level_scales: self.primitives[i]
                 .lods
                 .iter()

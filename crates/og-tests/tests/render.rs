@@ -1,8 +1,63 @@
-//! The standard material's reflected schema against the IDL.
+//! Render scene resource contracts.
 
 use og_core::reflect::Reflect;
 use og_render::StandardMaterial;
 use std::path::PathBuf;
+
+#[test]
+fn owned_plant_upload_preserves_the_canopy_for_later_lods() {
+    use og_tests::stage::assets;
+    let root = assets::cook(
+        "mixed-lods",
+        [(
+            "content/birch.ts".into(),
+            assets::asset("plants/birch.ts").unwrap().into_owned(),
+        )],
+    )
+    .unwrap();
+    let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
+    let mut model = bundle.load_model("base/birch").unwrap();
+    let textures = model
+        .textures
+        .iter()
+        .map(|t| {
+            bundle
+                .load_texture(&t.id)
+                .unwrap()
+                .to_texture_source(None)
+                .unwrap()
+        })
+        .collect();
+    // Keep the leaves at full detail while the wood has a second level.
+    let leaves = model
+        .primitives
+        .iter()
+        .position(|p| p.foliage.as_ref().is_some_and(|f| f.1))
+        .unwrap();
+    let wood = model
+        .primitives
+        .iter()
+        .position(|p| p.foliage.as_ref().is_some_and(|f| !f.1))
+        .unwrap();
+    let p = &mut model.primitives[leaves];
+    p.lods.truncate(1);
+    p.indices.truncate(p.lods[0].count);
+    let p = &mut model.primitives[wood];
+    if p.lods.len() == 1 {
+        p.lods.push(p.lods[0]);
+    }
+    let mut scene = og_render::RenderScene::new();
+    let mut cache = og_cook::runtime::GeometryCache::default();
+    let (_, meshes) = model.add_to_cached_owned(&mut scene, textures, Some(&mut cache));
+    assert!(model.primitives[leaves].indices.is_empty());
+    let levels = model.add_lod_levels_cached(&mut scene, &meshes, &mut cache);
+    let full = scene.mesh_foliage(meshes[leaves]).unwrap();
+    let coarse = scene.mesh_foliage(levels[wood][0].0).unwrap();
+    assert_eq!(coarse.top, full.top);
+    assert_eq!(coarse.canopy_center, full.canopy_center);
+    assert_eq!(coarse.crown, full.crown);
+    assert_eq!(coarse.albedo, full.albedo);
+}
 
 /// The reflected schema is the IDL's `render.StandardMaterialDesc`: every
 /// IDL field exists under the same three.js name with the same default.
