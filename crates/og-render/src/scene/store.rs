@@ -202,6 +202,7 @@ impl RenderScene {
             terrain_edits: Vec::new(),
             effects: SceneEffects {
                 particles: Vec::new(),
+                particle_surfaces: Default::default(),
                 particle_history: Default::default(),
                 hosted_particles: Vec::new(),
                 particle_layers: Vec::new(),

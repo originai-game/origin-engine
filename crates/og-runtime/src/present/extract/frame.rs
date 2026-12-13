@@ -137,6 +137,7 @@ fn begin(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Begun {
     scene.look.range_limit = Default::default();
     scene.objects.joint_palettes.clear();
     scene.objects.skinned_instances.clear();
+    rs.fx.surface_instances.clear();
     scene.objects.crowds.clear();
     scene.objects.deformed_vertices.clear();
     scene.objects.previous_deformed_vertices.clear();
@@ -402,6 +403,7 @@ fn effects(
     super::fx::settings(world, rs);
     super::fx::components(world, rs, h, tick);
     crate::present::vfx::extract(world, rs, h, tick, true);
+    super::fx::particle_surfaces(world, rs);
     rs.fx.reclaim_trail_styles();
     rs.scene.effects.particle_history = rs.particle_history.clone();
     // Cloth meshes are instances too: keyed for per-object motion.

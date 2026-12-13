@@ -354,6 +354,10 @@ pub(crate) fn posed_model(
                         }
                     }
                 }
+                if rs.draw.fx.particle_surface.is_some() {
+                    fx.surface_instances
+                        .insert((entity, p), scene.objects.skinned_instances.len());
+                }
                 scene.objects.skinned_instances.push(inst);
             }
             None => {

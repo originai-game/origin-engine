@@ -116,6 +116,7 @@ pub(crate) const MESH_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBu
 };
 
 struct PointsTable {
+    samples: Option<crate::particles::MeshSamples>,
     shape: EmitterShape,
     field: Option<crate::particles::VectorField>,
     table: Vec<[f32; 4]>,
@@ -179,6 +180,7 @@ pub(crate) struct InternalSystem {
 pub(crate) enum EmitterKey {
     Scene(usize),
     Internal(u64),
+    Surface(u64, usize, u64),
 }
 
 impl std::fmt::Display for EmitterKey {
@@ -186,6 +188,7 @@ impl std::fmt::Display for EmitterKey {
         match self {
             EmitterKey::Scene(i) => write!(f, "emitter {i}"),
             EmitterKey::Internal(id) => write!(f, "internal emitter {id:#x}"),
+            EmitterKey::Surface(id, mesh, _) => write!(f, "system {id:#x} surface {mesh}"),
         }
     }
 }

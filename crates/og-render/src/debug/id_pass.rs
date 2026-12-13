@@ -320,58 +320,8 @@ pub fn render_ids_from(
         let Some(data) = (id != 0 && shown).then(|| scene.mesh(inst.mesh)).flatten() else {
             continue;
         };
-        let baked = inst
-            .baked
-            .and_then(|b| {
-                Some(
-                    scene
-                        .objects
-                        .baked_clips
-                        .get(b.clip as usize)?
-                        .palette(b.frame),
-                )
-            })
-            .map(crate::JointPalette::from);
-        let palette = match inst.baked {
-            Some(_) => baked.as_ref(),
-            None => scene.objects.joint_palettes.get(inst.palette as usize),
-        };
-        let skin = scene.skin(inst.mesh);
-        let morphs = scene
-            .morphs()
-            .get(inst.mesh.index())
-            .and_then(Option::as_ref);
-        let has_morphs = morphs.is_some() && inst.morph_weights.iter().any(|&w| w != 0.0);
-        let deformed = inst
-            .deformed
-            .and_then(|idx| scene.objects.deformed_vertices.get(idx as usize));
-        let positions = data
-            .vertices
-            .iter()
-            .enumerate()
-            .map(|(k, v)| {
-                let mut p = deformed
-                    .and_then(|d| d.positions.get(k).copied())
-                    .unwrap_or_else(|| Vec3::from(v.position));
-                if has_morphs
-                    && deformed.is_none()
-                    && let Some(m) = morphs
-                {
-                    for (t_idx, &w) in inst.morph_weights.iter().enumerate() {
-                        if w != 0.0
-                            && let Some(delta) = m.positions.get(t_idx).and_then(|d| d.get(k))
-                        {
-                            p += *delta * w;
-                        }
-                    }
-                }
-                let posed = match (palette, skin) {
-                    (Some(palette), Some(skin)) => pose(p, k, palette, skin),
-                    _ => p,
-                };
-                inst.transform.transform_point3(posed)
-            })
-            .collect();
+        let vertex = crate::mesh::skin::world_vertex(scene, inst, data);
+        let positions = (0..data.vertices.len()).map(vertex).collect();
         let ground = alpha
             .material_cut(scene, inst.material, &mut tests)
             .map(|k| {
@@ -760,23 +710,6 @@ fn terrain_mesh(
         }
     }
     Some((positions, locals, indices))
-}
-
-fn pose(p: Vec3, k: usize, palette: &crate::JointPalette, skin: &crate::SkinData) -> Vec3 {
-    let (Some(joints), Some(weights)) = (skin.joints.get(k), skin.weights.get(k)) else {
-        return p;
-    };
-    let total: f32 = weights.iter().sum();
-    if total <= 0.0 {
-        return p;
-    }
-    let mut out = Vec3::ZERO;
-    for (j, w) in joints.iter().zip(weights) {
-        if let Some(m) = palette.matrices.get(*j as usize) {
-            out += m.transform_point3(p) * (*w / total);
-        }
-    }
-    out
 }
 
 fn frustum(m: Mat4) -> [Vec4; 6] {

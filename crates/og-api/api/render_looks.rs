@@ -712,6 +712,15 @@ pub struct Decal {
 /// ParticleSystem.startTick's default: never written. A looping emitter emits as if started at tick 0; a one-shot (`looping false`) emits nothing until its startTick is written, so a burst spawned in `start` waits for its first use. Write it back to re-arm a one-shot without firing it.
 pub const PARTICLES_ARMED: u32 = 4294967295;
 
+/// Add to a ParticleSystem or Vfx to emit its mesh-shaped layers from an animated Model's drawn surface. Samples follow skinning, morphs and cloth. A missing or hidden primitive uses the emitter's authored mesh. Tick-simulated ParticleEvent systems always use the authored mesh, independent of rendering.
+#[og::component]
+pub struct ParticleSurface {
+    /// Entity with the animated Model. Zero uses this entity.
+    pub source: Entity,
+    /// Zero-based skinned primitive in the model asset.
+    pub primitive: u32,
+}
+
 /// Emits particles from an og.load.emitter asset at the entity's MatrixWorld. The renderer simulates them from (seed, startTick, the tick), so they are deterministic and replay, and they never feed back into the simulation; with og.TimeGroup they run at the group's scale, read as the frame is drawn. An emitter's `collision` line bounces them off the drawn depth or the scene's colliders. An emitter with an `events` line is simulated in the tick once the game names og.ParticleEvent, so gameplay reads the particles shown, and snapshots carry them. The emitter's `look` says what its colours are: a medium's (smoke, dust, steam: the default) and a mesh's surface are lit by the scene, an emissive look's are the light it gives off (fire, sparks, magic); every look but multiply and subtract is composited in depth order with the other blended surfaces.
 #[og::component]
 pub struct ParticleSystem {

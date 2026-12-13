@@ -53,55 +53,73 @@ impl ParticleState {
 /// [`EmitterShape::Mesh`] (the same table on both paths, and what a host
 /// passes [`CpuParticles::advance`] as `points`): two entries a point.
 pub fn mesh_points(mesh: &MeshData) -> Vec<[f32; 4]> {
-    let tris: Vec<[Vec3; 3]> = mesh
-        .indices
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .filter_map(|t| {
-            let v = |i: u32| {
-                mesh.vertices
-                    .get(i as usize)
-                    .map(|v| Vec3::from(v.position))
-            };
-            Some([v(t[0])?, v(t[1])?, v(t[2])?])
-        })
-        .collect();
-    let areas: Vec<f32> = tris
-        .iter()
-        .map(|[a, b, c]| (*b - *a).cross(*c - *a).length() * 0.5)
-        .collect();
-    let total: f32 = areas.iter().sum();
-    let mut out = Vec::with_capacity(MESH_SAMPLE_POINTS * 2);
-    if tris.is_empty() || total <= 0.0 {
-        for _ in 0..MESH_SAMPLE_POINTS {
-            out.push([0.0; 4]);
-            out.push([0.0, 1.0, 0.0, 0.0]);
-        }
-        return out;
-    }
-    let mut cdf = Vec::with_capacity(areas.len());
-    let mut acc = 0.0;
-    for a in &areas {
-        acc += a / total;
-        cdf.push(acc);
-    }
-    for i in 0..MESH_SAMPLE_POINTS as u32 {
-        let r = |s: u32| rand(0x6d65_7368, i, s);
-        let pick = r(0);
-        let t = cdf.partition_point(|&c| c < pick).min(tris.len() - 1);
-        let [a, b, c] = tris[t];
-        let (mut u, mut v) = (r(1), r(2));
-        if u + v > 1.0 {
-            u = 1.0 - u;
-            v = 1.0 - v;
-        }
-        let p = a + (b - a) * u + (c - a) * v;
-        let n = (b - a).cross(c - a).normalize_or(Vec3::Y);
-        out.push(p.extend(1.0).to_array());
-        out.push(n.extend(0.0).to_array());
-    }
+    let mut out = vec![[0.0; 4]; MESH_SAMPLE_POINTS * 2];
+    MeshSamples::new(mesh).write(&mut out, |k| Vec3::from(mesh.vertices[k].position));
     out
+}
+
+/// Bind-pose area samples stay on the same triangles as the mesh animates.
+pub struct MeshSamples(Vec<([usize; 3], f32, f32)>);
+
+impl MeshSamples {
+    pub fn new(mesh: &MeshData) -> Self {
+        let tris: Vec<_> = mesh
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|t| t.map(|k| k as usize))
+            .filter(|t| t.iter().all(|&k| k < mesh.vertices.len()))
+            .collect();
+        let areas: Vec<f32> = tris
+            .iter()
+            .map(|t| {
+                let [a, b, c] = t.map(|k| Vec3::from(mesh.vertices[k].position));
+                (b - a).cross(c - a).length() * 0.5
+            })
+            .collect();
+        let total: f32 = areas.iter().sum();
+        let mut out = Vec::with_capacity(MESH_SAMPLE_POINTS);
+        if tris.is_empty() || total <= 0.0 {
+            return Self(out);
+        }
+        let mut cdf = Vec::with_capacity(areas.len());
+        let mut acc = 0.0;
+        for a in &areas {
+            acc += a / total;
+            cdf.push(acc);
+        }
+        for i in 0..MESH_SAMPLE_POINTS as u32 {
+            let r = |s: u32| rand(0x6d65_7368, i, s);
+            let pick = r(0);
+            let t = cdf.partition_point(|&c| c < pick).min(tris.len() - 1);
+            let (mut u, mut v) = (r(1), r(2));
+            if u + v > 1.0 {
+                u = 1.0 - u;
+                v = 1.0 - v;
+            }
+            out.push((tris[t], u, v));
+        }
+        Self(out)
+    }
+
+    pub fn write(&self, out: &mut [[f32; 4]], vertex: impl Fn(usize) -> Vec3) -> f32 {
+        let mut radius_sq = 0.0_f32;
+        for (i, pair) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            let Some(&(indices, u, v)) = self.0.get(i) else {
+                pair[0] = [0.0; 4];
+                pair[1] = [0.0, 1.0, 0.0, 0.0];
+                continue;
+            };
+            let [a, b, c] = indices.map(&vertex);
+            let p = a + (b - a) * u + (c - a) * v;
+            let n = (b - a).cross(c - a).normalize_or(Vec3::Y);
+            pair[0] = p.extend(1.0).to_array();
+            pair[1] = n.extend(0.0).to_array();
+            radius_sq = radius_sq.max(p.length_squared());
+        }
+        radius_sq.sqrt()
+    }
 }
 
 /// A unit vector within `angle` radians of `axis` (uniform over the cap).

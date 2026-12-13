@@ -16,6 +16,7 @@ fn ensure_points(
     key: EmitterKey,
     e: &ParticleEmitter,
     frame: u64,
+    surface: Option<(&crate::SkinnedInstance, &crate::MeshData, Mat4)>,
 ) -> Result<(usize, f32, Option<u32>), RenderError> {
     let fresh = match points.get(&key) {
         Some(t) => t.shape != e.shape || t.field != e.field,
@@ -28,6 +29,7 @@ fn ensure_points(
             pool.points_ranges.release(offset, old.table.len() as u32);
         }
         let mesh = match e.shape {
+            _ if surface.is_some() => None,
             EmitterShape::Mesh { mesh } => Some(scene.mesh(mesh).ok_or_else(|| {
                 RenderError::InvalidHandle(format!("{key}: mesh {}", mesh.index()))
             })?),
@@ -39,7 +41,12 @@ fn ensure_points(
                 .map(|v| Vec3::from(v.position).length())
                 .fold(0.0_f32, f32::max)
         });
-        let mut table = crate::particles::shape_points(&e.shape, mesh);
+        let samples = surface.map(|(_, data, _)| crate::particles::MeshSamples::new(data));
+        let mut table = if samples.is_some() {
+            vec![[0.0; 4]; crate::particles::MESH_SAMPLE_POINTS * 2]
+        } else {
+            crate::particles::shape_points(&e.shape, mesh)
+        };
         let shape_len = table.len();
         if let Some(crate::particles::VectorField::Grid { vectors, .. }) = &e.field {
             table.extend(vectors.iter().map(|v| v.extend(0.0).to_array()));
@@ -54,12 +61,15 @@ fn ensure_points(
                 pool.points_shadow.resize(end, [0.0; 4]);
             }
             pool.points_shadow[offset as usize..end].copy_from_slice(&table);
-            pool.points_dirty = true;
+            if !table.is_empty() {
+                pool.points_dirty.push(offset as usize..end);
+            }
             Some(offset)
         };
         points.insert(
             key,
             PointsTable {
+                samples,
                 shape: e.shape,
                 field: e.field.clone(),
                 table,
@@ -71,6 +81,17 @@ fn ensure_points(
         );
     }
     let pt = points.get_mut(&key).expect("inserted above");
+    if let (Some((inst, data, local)), Some(samples)) = (surface, &pt.samples) {
+        let vertex = crate::mesh::skin::world_vertex(scene, inst, data);
+        let positions = &mut pt.table[..pt.shape_len];
+        pt.shape_radius = samples.write(positions, |k| local.transform_point3(vertex(k)));
+        if let Some(start) = pt.pool_offset.map(|v| v as usize) {
+            pool.points_shadow[start..start + pt.shape_len].copy_from_slice(positions);
+            if !fresh {
+                pool.points_dirty.push(start..start + pt.shape_len);
+            }
+        }
+    }
     pt.seen = frame;
     Ok((pt.shape_len, pt.shape_radius, pt.pool_offset))
 }
@@ -262,8 +283,41 @@ impl ParticleRenderer {
                     t.index()
                 )));
             }
-            let (shape_len, shape_radius, points_base) =
-                ensure_points(&mut self.points, &mut self.pool, scene, key, e, self.frame)?;
+            // Only the sample table is instance-specific. Switching the source
+            // must not restart particles already alive in the system.
+            let surface = if matches!(key, EmitterKey::Scene(_))
+                && matches!(e.shape, EmitterShape::Mesh { .. })
+                && !hosted_by_id.contains_key(&sys.id)
+            {
+                scene
+                    .effects
+                    .particle_surfaces
+                    .get(&sys.id)
+                    .and_then(|&i| scene.objects.skinned_instances.get(i))
+                    .and_then(|inst| {
+                        let data = scene.mesh(inst.mesh)?;
+                        let transform = match e.space {
+                            SimulationSpace::Local => sys.transform * sys.drawn,
+                            SimulationSpace::World => sys.transform,
+                        };
+                        (transform.determinant() != 0.0).then(|| (inst, data, transform.inverse()))
+                    })
+            } else {
+                None
+            };
+            let point_key = surface.map_or(key, |(inst, _, _)| {
+                let i = inst.mesh.index();
+                EmitterKey::Surface(sys.id, i, scene.mesh_revisions()[i])
+            });
+            let (shape_len, shape_radius, points_base) = ensure_points(
+                &mut self.points,
+                &mut self.pool,
+                scene,
+                point_key,
+                e,
+                self.frame,
+                surface,
+            )?;
             let mut points_fit = points_base.is_some();
             let points_base = points_base.unwrap_or_default();
             let grid_base = points_base + shape_len as u32;
@@ -332,6 +386,7 @@ impl ParticleRenderer {
                         EmitterKey::Scene(c_idx),
                         ce,
                         self.frame,
+                        None,
                     )?;
                     points_fit &= c_pbase.is_some();
                     let c_pbase = c_pbase.unwrap_or_default();
@@ -474,7 +529,7 @@ impl ParticleRenderer {
             if let Some((layer, array)) = sprite
                 && !use_gpu
             {
-                let pt = &self.points[&key];
+                let pt = &self.points[&point_key];
                 plan_cpu_sprites(
                     scene,
                     sys,
@@ -590,7 +645,7 @@ impl ParticleRenderer {
                     &mut out,
                 )?;
             } else {
-                let pt = &self.points[&key];
+                let pt = &self.points[&point_key];
                 plan_cpu_system(
                     CpuSystemCtx {
                         scene,
@@ -656,7 +711,7 @@ impl ParticleRenderer {
         // Retire unused internal emitter point tables so transient internal
         // systems do not leak Mega-Pool points ranges.
         self.points.retain(|key, pt| {
-            let keep = !matches!(key, EmitterKey::Internal(_)) || pt.seen == frame;
+            let keep = matches!(key, EmitterKey::Scene(_)) || pt.seen == frame;
             if !keep && let Some(offset) = pt.pool_offset {
                 pool.points_ranges.release(offset, pt.table.len() as u32);
             }

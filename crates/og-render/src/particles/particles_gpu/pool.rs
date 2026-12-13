@@ -144,7 +144,7 @@ pub(super) struct ParticlePool {
     pub(super) points: wgpu::Buffer,
     pub(super) points_gen: u64,
     pub(super) points_shadow: Vec<[f32; 4]>,
-    pub(super) points_dirty: bool,
+    pub(super) points_dirty: Vec<std::ops::Range<usize>>,
 
     pub(super) counter_ranges: Ranges,
     pub(super) sub_counters: wgpu::Buffer,
@@ -212,7 +212,7 @@ impl ParticlePool {
             points: make_buffer(device, "particle points pool", 16 * 64, storage_ro),
             points_gen: 1,
             points_shadow: Vec::new(),
-            points_dirty: false,
+            points_dirty: Vec::new(),
             counter_ranges: Ranges::default(),
             sub_counters: make_buffer(device, "particle sub counters", 4 * 64, storage_rw),
             sub_counters_gen: 1,
@@ -284,7 +284,7 @@ impl ParticlePool {
         self.points_ranges.clear();
         self.counter_ranges.clear();
         self.points_shadow.clear();
-        self.points_dirty = false;
+        self.points_dirty.clear();
         let mut cache = self.cache.lock().expect("particle sim cache");
         cache.pending = PendingCopies::default();
         cache.committed = false;
@@ -387,7 +387,7 @@ impl ParticlePool {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) -> Result<(), RenderError> {
-        if !self.points_dirty || self.points_shadow.is_empty() {
+        if self.points_dirty.is_empty() {
             return Ok(());
         }
         let bytes: &[u8] = bytemuck::cast_slice(&self.points_shadow);
@@ -399,9 +399,19 @@ impl ParticlePool {
                 wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             );
             self.points_gen += 1;
+            crate::traffic::write_buffer(queue, &self.points, 0, bytes);
+        } else {
+            // A moving surface must not re-upload unrelated static vector fields.
+            for range in &self.points_dirty {
+                crate::traffic::write_buffer(
+                    queue,
+                    &self.points,
+                    range.start as u64 * 16,
+                    bytemuck::cast_slice(&self.points_shadow[range.clone()]),
+                );
+            }
         }
-        crate::traffic::write_buffer(queue, &self.points, 0, bytes);
-        self.points_dirty = false;
+        self.points_dirty.clear();
         Ok(())
     }
 

@@ -159,6 +159,8 @@ pub struct SceneWorld {
 pub struct SceneEffects {
     /// Running particle systems (state is kept by their id).
     pub particles: Vec<ParticleSystem>,
+    /// System id to this frame's skinned instance for visual mesh births.
+    pub particle_surfaces: og_core::IdMap<u64, usize>,
     /// Each running system's ticks by its id, as each tick ended
     /// ([`crate::ParticleHistory`]): the ticks a system has not been drawn
     /// at step as they were. A system absent here steps by the frame's

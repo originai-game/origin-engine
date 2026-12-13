@@ -787,3 +787,131 @@ pub(crate) fn build_previous(
     out.extend_from_slice(previous_slots);
     Some((out, moved || weights_moved))
 }
+
+fn pose(p: Vec3, k: usize, palette: &crate::JointPalette, skin: &crate::SkinData) -> Vec3 {
+    let (Some(joints), Some(weights)) = (skin.joints.get(k), skin.weights.get(k)) else {
+        return p;
+    };
+    let total: f32 = weights.iter().sum();
+    if total <= 0.0 {
+        return p;
+    }
+    let mut out = Vec3::ZERO;
+    for (j, w) in joints.iter().zip(weights) {
+        if let Some(m) = palette.matrices.get(*j as usize) {
+            out += m.transform_point3(p) * (*w / total);
+        }
+    }
+    out
+}
+
+/// CPU mirror of the drawn surface for picking and particle births.
+pub(crate) fn world_vertex<'a>(
+    scene: &'a crate::RenderScene,
+    inst: &'a SkinnedInstance,
+    data: &'a crate::MeshData,
+) -> impl Fn(usize) -> Vec3 + 'a {
+    let baked = inst
+        .baked
+        .and_then(|b| {
+            Some(
+                scene
+                    .objects
+                    .baked_clips
+                    .get(b.clip as usize)?
+                    .palette(b.frame),
+            )
+        })
+        .map(crate::JointPalette::from);
+    let skin = scene.skin(inst.mesh);
+    let morphs = scene
+        .morphs()
+        .get(inst.mesh.index())
+        .and_then(Option::as_ref);
+    let has_morphs = morphs.is_some() && inst.morph_weights.iter().any(|&w| w != 0.0);
+    let deformed = inst
+        .deformed
+        .and_then(|idx| scene.objects.deformed_vertices.get(idx as usize));
+    move |k: usize| {
+        let v = &data.vertices[k];
+        let palette = match inst.baked {
+            Some(_) => baked.as_ref(),
+            None => scene.objects.joint_palettes.get(inst.palette as usize),
+        };
+        let mut p = deformed
+            .and_then(|d| d.positions.get(k).copied())
+            .unwrap_or_else(|| Vec3::from(v.position));
+        if has_morphs
+            && deformed.is_none()
+            && let Some(m) = morphs
+        {
+            for (t_idx, &w) in inst.morph_weights.iter().enumerate() {
+                if w != 0.0
+                    && let Some(delta) = m.positions.get(t_idx).and_then(|d| d.get(k))
+                {
+                    p += *delta * w;
+                }
+            }
+        }
+        let posed = match (palette, skin) {
+            (Some(palette), Some(skin)) => pose(p, k, palette, skin),
+            _ => p,
+        };
+        inst.transform.transform_point3(posed)
+    }
+}
+
+#[test]
+fn surface_births_follow_each_instances_morph_and_joint_before_world_transform() {
+    use crate::particles::{MESH_SAMPLE_POINTS, MeshSamples};
+    let mut scene = crate::RenderScene::new();
+    let mesh = scene.add_skinned_mesh(
+        crate::MeshData {
+            vertices: [Vec3::ZERO, Vec3::X, Vec3::Y]
+                .map(|p| crate::Vertex {
+                    position: p.to_array(),
+                    ..Default::default()
+                })
+                .to_vec(),
+            indices: vec![0, 1, 2],
+        },
+        SkinData {
+            joints: vec![[0; 4]; 3],
+            weights: vec![[1., 0., 0., 0.]; 3],
+        },
+    );
+    scene.set_morph_targets(
+        mesh,
+        MorphTargets {
+            positions: vec![vec![Vec3::Z; 3]],
+            normals: None,
+        },
+    );
+    let material = scene.add_material(crate::Material::default());
+    scene.objects.joint_palettes = vec![
+        JointPalette::from(vec![Mat4::IDENTITY]),
+        JointPalette::from(vec![Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)]),
+    ];
+    let data = scene.mesh(mesh).unwrap();
+    let samples = MeshSamples::new(data);
+    let mut first = vec![[0.; 4]; MESH_SAMPLE_POINTS * 2];
+    let a = SkinnedInstance::new(mesh, material, Mat4::IDENTITY, 0);
+    samples.write(&mut first, world_vertex(&scene, &a, data));
+    assert_eq!(first, crate::mesh_points(data));
+    let mut b = SkinnedInstance::new(mesh, material, Mat4::from_translation(Vec3::X * 4.), 1);
+    b.morph_weights[0] = 0.5;
+    let mut second = first.clone();
+    samples.write(&mut second, world_vertex(&scene, &b, data));
+    for (p, q) in first
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(second.as_chunks::<2>().0)
+    {
+        assert!(
+            Vec3::from_array([q[0][0], q[0][1], q[0][2]])
+                .abs_diff_eq(Vec3::new(4.5, p[0][1], -p[0][0]), 1e-5)
+        );
+        assert!(Vec3::from_array([q[1][0], q[1][1], q[1][2]]).abs_diff_eq(Vec3::X, 1e-5));
+    }
+}

@@ -51,6 +51,7 @@ pub(crate) struct FxLayouts {
     pub light_mask_2d: Option<Layout>,
     pub decal: Option<Layout>,
     pub particles: Option<Layout>,
+    pub particle_surface: Option<Layout>,
     pub trail: Option<Layout>,
     pub beam: Option<Layout>,
     pub effect_mesh: Option<Layout>,
@@ -80,6 +81,7 @@ impl FxLayouts {
             light_mask_2d: get("og.LightMask2D"),
             decal: get("og.Decal"),
             particles: get("og.ParticleSystem"),
+            particle_surface: get("og.ParticleSurface"),
             trail: get("og.Trail"),
             beam: get("og.Beam"),
             effect_mesh: get("og.EffectMesh"),
@@ -295,6 +297,7 @@ pub(crate) struct FxState {
     /// and presentation generation it was copied at
     /// (`crate::present::interpolate::InterpState::generation`).
     pub hosted_drawn: IdMap<u64, ((u64, u64), Arc<og_render::CpuParticles>)>,
+    pub surface_instances: BTreeMap<(u64, usize), usize>,
 }
 
 /// Where a display frame draws an emitter on `e` whose tick transform is
@@ -595,6 +598,37 @@ pub(super) fn beam_end(world: &World, h: &mut Hierarchy, target: u64, end: Vec3)
         0 => Some(end),
         t if world.is_alive(Entity::from_bits(t)) => Some(h.world_of(t).w_axis.truncate()),
         _ => None,
+    }
+}
+
+/// Resolve after both standalone and layered emitters have been extracted.
+pub(crate) fn particle_surfaces(world: &World, rs: &mut RenderState) {
+    let surfaces = &mut rs.scene.effects.particle_surfaces;
+    surfaces.clear();
+    let Some(layout) = &rs.draw.fx.particle_surface else {
+        return;
+    };
+    if rs.fx.surface_instances.is_empty() || rs.ids.particles.is_empty() {
+        return;
+    }
+    let rows = crate::present::extract::column_rows(world, layout);
+    if rows.is_empty() {
+        return;
+    }
+    let source = Slot::of(layout, "source");
+    let primitive = Slot::of(layout, "primitive");
+    let mut targets = IdMap::new();
+    for (entity, row) in rows.iter() {
+        let model = row.uint(&source).filter(|&e| e != 0).unwrap_or(entity);
+        let part = row.uint(&primitive).unwrap_or(0) as usize;
+        if let Some(&instance) = rs.fx.surface_instances.get(&(model, part)) {
+            targets.insert(entity, instance);
+        }
+    }
+    for &(index, entity) in &rs.ids.particles {
+        if let Some(&instance) = targets.get(&entity) {
+            surfaces.insert(rs.scene.effects.particles[index as usize].id, instance);
+        }
     }
 }
 
