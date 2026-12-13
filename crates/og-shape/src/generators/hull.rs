@@ -23,14 +23,12 @@ use crate::math::DVec3;
 use crate::math::predicates::{orient2d, orient3d};
 use crate::mesh::Solid;
 
-use crate::generators::solids::GenError;
-
 /// The convex hull of `points`, as a closed solid. Refuses points that
 /// are not finite, and points that all lie in one plane (a hull with no
 /// volume), saying which.
-pub fn convex_hull(points: &[DVec3]) -> Result<Solid, GenError> {
+pub fn convex_hull(points: &[DVec3]) -> Result<Solid, &'static str> {
     if points.iter().any(|p| !p.is_finite()) {
-        return Err(GenError::NotFinite("hull points"));
+        return Err("hull points must be finite");
     }
     // In order of position, each once (−0 and 0 are one point).
     let mut pts: Vec<DVec3> = points
@@ -81,17 +79,16 @@ pub fn convex_hull(points: &[DVec3]) -> Result<Solid, GenError> {
     for (u, v) in s.real_edges() {
         s.tag_edge(u, v, &["hull"]);
     }
-    s.canonicalize()
-        .map_err(|_| GenError::NotFinite("hull points"))?;
+    s.canonicalize().map_err(|_| "hull points must be finite")?;
     Ok(s)
 }
 
 /// The hull's triangles over `pts` (in order of position, each once),
 /// counter-clockwise seen from outside.
-fn faces_of(pts: &[DVec3]) -> Result<Vec<[usize; 3]>, GenError> {
-    let flat = || GenError::Invalid("a hull needs points that are not all in one plane".into());
+fn faces_of(pts: &[DVec3]) -> Result<Vec<[usize; 3]>, &'static str> {
+    let flat = "a hull needs points that are not all in one plane";
     if pts.len() < 4 {
-        return Err(flat());
+        return Err(flat);
     }
     // The first tetrahedron: the first point, the next that differs, the
     // next off their line, the next off their plane.
@@ -99,10 +96,10 @@ fn faces_of(pts: &[DVec3]) -> Result<Vec<[usize; 3]>, GenError> {
     let b = 1;
     let c = (2..pts.len())
         .find(|&i| !collinear(pts[a], pts[b], pts[i]))
-        .ok_or_else(flat)?;
+        .ok_or(flat)?;
     let d = (2..pts.len())
         .find(|&i| i != c && orient3d(pts[a], pts[b], pts[c], pts[i]) != Ordering::Equal)
-        .ok_or_else(flat)?;
+        .ok_or(flat)?;
     // A face is counter-clockwise seen from outside: the rest of the hull
     // is below it, which `orient3d` calls `Greater`.
     let (a, b, c) = if orient3d(pts[a], pts[b], pts[c], pts[d]) == Ordering::Greater {
@@ -147,7 +144,7 @@ fn faces_of(pts: &[DVec3]) -> Result<Vec<[usize; 3]>, GenError> {
 
 /// Per triangle, its surface: triangles in one plane across an edge share
 /// one (the least triangle index among them).
-fn surfaces(pts: &[DVec3], faces: &[[usize; 3]]) -> Result<Vec<usize>, GenError> {
+fn surfaces(pts: &[DVec3], faces: &[[usize; 3]]) -> Result<Vec<usize>, &'static str> {
     let twin: BTreeMap<(usize, usize), usize> = faces
         .iter()
         .enumerate()
@@ -165,7 +162,7 @@ fn surfaces(pts: &[DVec3], faces: &[[usize; 3]]) -> Result<Vec<usize>, GenError>
         for k in 0..3 {
             let (u, v, w) = (f[k], f[(k + 1) % 3], f[(k + 2) % 3]);
             let Some(&o) = twin.get(&(v, u)) else {
-                return Err(GenError::Invalid("the hull did not close".into()));
+                return Err("the hull did not close");
             };
             let far = faces[o].iter().copied().find(|&x| x != u && x != v);
             let coplanar =

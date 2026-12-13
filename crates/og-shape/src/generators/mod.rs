@@ -12,13 +12,12 @@
 //! [`Mesh`] into a renderer geometry (og-runtime's `geometry.rs`), the cook
 //! into a model (`type model`).
 //!
-//! The named generators (sand3d's) return a
-//! [`crate::mesh::Solid`]: [`solids`], [`paths`], [`loft`], [`body`],
-//! [`wire`] and [`parts`]; [`path3`] flattens a path given as pieces.
+//! Offline named generators return a [`crate::mesh::Solid`].
 //!
 //! uvs follow og-render's convention: v runs down the image (glTF's), so
 //! where three.js writes `v` this crate writes `1 - v`.
 
+#[cfg(feature = "authoring")]
 pub mod body;
 pub mod building;
 pub mod earcut;
@@ -27,27 +26,37 @@ pub mod frames;
 mod grammar;
 pub mod hull;
 pub mod lathe;
+#[cfg(feature = "authoring")]
 pub mod layout;
+#[cfg(feature = "authoring")]
 pub mod loft;
 pub mod merge;
+#[cfg(feature = "authoring")]
 pub mod parts;
+#[cfg(feature = "authoring")]
 pub mod path2;
+#[cfg(feature = "authoring")]
 pub mod path3;
+#[cfg(feature = "authoring")]
 pub mod paths;
 pub mod plant;
 pub mod polyhedron;
 pub mod rock;
 pub mod shape;
 pub mod skeleton;
+#[cfg(feature = "authoring")]
 pub mod solids;
+#[cfg(feature = "authoring")]
 pub mod spline;
 pub mod sweep;
+#[cfg(feature = "authoring")]
 pub mod wire;
 
 pub use extrude::{Extrude, extrude};
 pub use frames::{Frame, frenet_frames};
 pub use lathe::{Lathe, lathe};
 pub use merge::{Mirror, Part, merge};
+#[cfg(feature = "authoring")]
 pub use path2::{Path2, Shape};
 pub use plant::{
     Bark, BarkPattern, Canopy, Crown, CrownShape, CrownStats, Flowers, Growth, Kind, LeafKind,

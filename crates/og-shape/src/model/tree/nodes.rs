@@ -261,7 +261,8 @@ impl Model {
     pub fn wrap(&mut self, name: &str, ids: &[Id]) -> Result<Id, ModelError> {
         self.check_name(name)?;
         let points = self.points(ids)?;
-        let hull = crate::generators::hull::convex_hull(&points)?;
+        let hull = crate::generators::hull::convex_hull(&points)
+            .map_err(|msg| crate::generators::solids::GenError::Invalid(msg.into()))?;
         self.add(name, hull)
     }
 

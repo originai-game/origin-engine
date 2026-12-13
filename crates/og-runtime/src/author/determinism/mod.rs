@@ -15,7 +15,7 @@
 //! - [`text_layout_hash`]: Parley shaping, line breaking and script fallback;
 //! - [`ai_hash`]: `og-ai` grid A*, `FlowField`, `NavMesh` pathing & 300-tick ORCA crowd;
 //! - [`worldgen_hash`]: `og-worldgen` terrain + `Step::Volumes` cave + `og.WorldSemantics`;
-//! - [`shape_hash`]: `og-shape` `ModelProgram` + SDF blend + `ConstraintGraph`;
+//! - [`shape_hash`]: runtime rock geometry, including its vertex attributes;
 //! - [`story_hash`]: `og-story` Yarn 3 `when:` + saliency + save/restore consistency.
 //!
 //! `dump_determinism` returns hex digests without losing u64 bits through JSON,

@@ -35,8 +35,8 @@ use og_core::math::double;
 
 use crate::boolean::csg::{CsgOp, csg};
 use crate::boolean::fracture::{self, BOUNDS, Plane, box_uv};
-use crate::edit::tessellate_mesh;
 use crate::generators::{Mesh, Placement};
+use crate::tessellate::tessellate_mesh;
 
 /// What [`rock`] makes. Sizes are metres; shares are of the rock's size.
 #[derive(Clone, Debug, PartialEq)]

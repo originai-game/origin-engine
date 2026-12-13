@@ -1,9 +1,5 @@
 //! Linear tessellation: every triangle split into four at its edges'
-//! midpoints, `levels` times, so the shape stays exactly where it was
-//! (unlike [`super::subdivide`], whose Catmull–Clark rule rounds a cage
-//! into a cushion). It is what a flat-faced solid needs before
-//! [`super::displace`]: more vertices on the same facets, so the noise has
-//! points to move while the facets' planes and edges stay put.
+//! midpoints, `levels` times, so the shape stays exactly where it was.
 //!
 //! The arithmetic is midpoints (`(a + b) / 2`) only: the same on every host.
 
@@ -11,22 +7,23 @@ use std::collections::BTreeMap;
 
 use crate::generators::Mesh;
 use crate::math::DVec3;
-use crate::mesh::{Solid, edge_key};
-
-use super::EditError;
+use crate::mesh::edge_key;
+#[cfg(feature = "authoring")]
+use crate::{edit::EditError, mesh::Solid};
 
 /// The most levels [`tessellate`] takes: each makes four times the triangles.
+#[cfg(feature = "authoring")]
 pub const MAX_TESSELLATE: u32 = 6;
 
 /// A triangle of a split: its corners, its parent and, per corner, the pair
 /// of the parent's corners it lies midway between.
-pub type Split = ([u32; 3], usize, [(u8, u8); 3]);
+type Split = ([u32; 3], usize, [(u8, u8); 3]);
 
 /// One level of the split over `triangles` (of `vertices` vertices): per new
 /// vertex the edge whose midpoint it is (numbered after the old ones, in
 /// order of first use), and per new triangle its parent and its corners,
 /// each a pair of the parent's corners (equal for a parent corner).
-pub fn split4(triangles: &[[u32; 3]], vertices: u32) -> (Vec<(u32, u32)>, Vec<Split>) {
+fn split4(triangles: &[[u32; 3]], vertices: u32) -> (Vec<(u32, u32)>, Vec<Split>) {
     let mut mids: BTreeMap<(u32, u32), u32> = BTreeMap::new();
     let mut edges = Vec::new();
     let mut out = Vec::with_capacity(triangles.len() * 4);
@@ -51,6 +48,7 @@ pub fn split4(triangles: &[[u32; 3]], vertices: u32) -> (Vec<(u32, u32)>, Vec<Sp
 
 /// The solid split `levels` times (0 is one), faces, surfaces, corner UVs and
 /// colours carried, each named edge's names on both its halves.
+#[cfg(feature = "authoring")]
 pub fn tessellate(s: &Solid, levels: u32) -> Result<Solid, EditError> {
     if crate::mesh::rides(s) {
         let mut out = tessellate(&crate::mesh::bare(s), levels)?;
@@ -110,7 +108,7 @@ pub fn tessellate(s: &Solid, levels: u32) -> Result<Solid, EditError> {
     Ok(cur)
 }
 
-/// [`tessellate`] for a [`Mesh`]: each attribute of a midpoint the average
+/// Split a [`Mesh`]: each attribute of a midpoint the average
 /// of its edge's ends (normals renormalised).
 pub fn tessellate_mesh(m: &Mesh, levels: u32) -> Mesh {
     let mut cur = m.clone();

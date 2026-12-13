@@ -1,6 +1,6 @@
 //! Procedural generation determinism domains: `worldgen` (`og-worldgen` terrain,
 //! `Step::Volumes` cave, and persisted `og.WorldSemantics`) and `shape`
-//! (`og-shape` `ModelProgram`).
+//! (`og-shape` runtime rock geometry).
 //!
 //! Avoids `HashMap`, platform `libm`, and target pointer-width assumptions so
 //! Native and WASM targets produce bit-identical 64-bit FNV-1a digests.
@@ -280,64 +280,15 @@ pub fn worldgen_hash() -> u64 {
     h.finish()
 }
 
-/// Deterministic `og-shape` `ModelProgram` vertex/index digest.
+/// Hash the runtime generator's cuts, tessellation and displaced surface.
+/// Offline program replay is checked by og-shape's native and WASI tests.
 pub fn shape_hash() -> u64 {
-    use og_shape::model::program;
+    use og_shape::generators::{Rock, rock};
 
+    let mesh = rock(&Rock::default()).expect("generate rock");
     let mut h = StableHasher::new();
-
-    // 1. ModelProgram replay + posed mesh vertex/index digest.
-    let mut session = program::Session::new("determinism_cabinet");
-    let body: serde_json::Value = serde_json::from_str(
-        &session
-            .apply(r#"{"op":"box","name":"body","width":120,"depth":80,"height":100}"#)
-            .expect("box"),
-    )
-    .expect("json");
-    session
-        .apply(r#"{"op":"fillet","id":0,"radius":5,"edges":"side"}"#)
-        .expect("fillet");
-    let top: serde_json::Value = serde_json::from_str(
-        &session
-            .apply(r#"{"op":"face","id":0,"name":"+Z"}"#)
-            .expect("face"),
-    )
-    .expect("json");
-    let cap: serde_json::Value = serde_json::from_str(
-        &session
-            .apply(&format!(
-                r#"{{"op":"cylinder","name":"cap","radius":22,"height":18,"on":{top}}}"#
-            ))
-            .expect("cylinder"),
-    )
-    .expect("json");
-    session
-        .apply(&format!(
-            r#"{{"op":"joint","child":{cap},"parent":{body},"name":"hatch","on":{top},"axis":"+X","range":[0,1.2]}}"#
-        ))
-        .expect("joint");
-    session
-        .apply(r#"{"op":"pose","joint":"hatch","value":0.75}"#)
-        .expect("pose");
-
-    let recorded = session.program();
-    let replayed = program::run(&recorded).expect("replay model program");
-    let built = replayed.build().expect("build model");
-    let scene = built.scene();
-    h.write_u32(scene.parts.len() as u32);
-    for part in &scene.parts {
-        h.write_str(&part.name);
-        h.write_u32(part.solid.positions.len() as u32);
-        for p in &part.solid.positions {
-            put_f64(&mut h, &[p.x, p.y, p.z]);
-        }
-        h.write_u32(part.solid.triangles.len() as u32);
-        for tri in &part.solid.triangles {
-            for &idx in tri {
-                h.write_u32(idx);
-            }
-        }
+    for word in mesh.bits() {
+        h.write_u32(word);
     }
-
     h.finish()
 }

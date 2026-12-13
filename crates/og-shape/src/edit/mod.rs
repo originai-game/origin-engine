@@ -35,7 +35,7 @@ mod pocket;
 mod seat;
 mod shell;
 mod split;
-mod tessellate;
+pub use crate::tessellate::{MAX_TESSELLATE, tessellate};
 pub use dent::*;
 pub use displace::{Displace, MAX_OCTAVES, Noise, displace, displace_report};
 pub use hole::*;
@@ -44,7 +44,6 @@ pub use pocket::*;
 pub use seat::*;
 pub use shell::*;
 pub use split::*;
-pub use tessellate::{MAX_TESSELLATE, split4, tessellate, tessellate_mesh};
 
 /// Why an edit could not be honoured.
 #[derive(Clone, Debug, PartialEq)]
