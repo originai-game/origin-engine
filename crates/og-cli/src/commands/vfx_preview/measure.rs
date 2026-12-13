@@ -131,6 +131,7 @@ pub(super) fn bounds(
     bundle: &Path,
     effects: &[Effect],
     timing: &[Timing],
+    motion: &[[f32; 6]],
 ) -> Result<Vec<Option<Measured>>, String> {
     let mut out: Vec<Option<Measured>> = vec![None; effects.len()];
     // The half side each effect was last measured with.
@@ -149,8 +150,9 @@ pub(super) fn bounds(
             let mut t = 0.5;
             for &i in chunk {
                 commands.push(format!("{t:.3}:play:{}", effects[i].id));
-                for (k, f) in SAMPLES.iter().enumerate() {
-                    let at = t + (f * timing[i].show).max(1.0 / TICK);
+                let tm = &timing[i];
+                for (k, dt) in tm.samples(SAMPLES, tm.show).into_iter().enumerate() {
+                    let at = t + dt;
                     for (v, name) in views.iter().zip(["f", "t"]) {
                         commands.push(format!("{at:.3}:{v}"));
                         commands.push(format!("{at:.3}:screenshot:m{i}-{name}{k}.png"));
@@ -177,13 +179,27 @@ pub(super) fn bounds(
                         }
                     }
                 }
-                let busy = SAMPLES.get(busy).copied().unwrap_or(1.0);
+                let tm = &timing[i];
+                let busy = tm
+                    .samples(SAMPLES, tm.show)
+                    .get(busy)
+                    .map_or(1.0, |dt| dt / tm.show);
                 let reach = metres(seen[0].pixels(0.0), seen[1].pixels(0.0), half);
                 let core = metres(seen[0].pixels(CORE_TRIM), seen[1].pixels(CORE_TRIM), half);
                 halves[i] = half;
                 match reach.zip(core) {
                     None => out[i] = None,
-                    Some(((b, edge), (core, _))) => {
+                    Some(((mut b, edge), (mut core, _))) => {
+                        // A horizontal sweep can be edge-on to the front camera.
+                        // The overhead view measures its footprint, not its height.
+                        if seen[0].pixels(0.0).is_none() && !motion.is_empty() {
+                            let poses = motion.iter().take((tm.show * TICK).ceil() as usize + 1);
+                            let heights = poses.map(|p| f64::from(p[1]));
+                            b.min[1] = heights.clone().fold(f64::INFINITY, f64::min);
+                            b.max[1] = heights.fold(f64::NEG_INFINITY, f64::max);
+                            core.min[1] = b.min[1];
+                            core.max[1] = b.max[1];
+                        }
                         let widest = half * 2.0 > MEASURE_HALF_MAX;
                         out[i] = Some(Measured {
                             reach: Bounds {
@@ -250,8 +266,9 @@ fn depth(
                 let lift = out[i].map_or(0.0, |m| m.lift());
                 commands.push(format!("{t:.3}:lift:{lift:.4}"));
                 commands.push(format!("{t:.3}:play:{}", effects[i].id));
-                for (k, f) in SAMPLES.iter().enumerate() {
-                    let at = t + (f * timing[i].show).max(1.0 / TICK);
+                let tm = &timing[i];
+                for (k, dt) in tm.samples(SAMPLES, tm.show).into_iter().enumerate() {
+                    let at = t + dt;
                     commands.push(format!("{at:.3}:screenshot:m{i}-{k}.png"));
                 }
                 t += timing[i].show;
@@ -308,8 +325,9 @@ fn marks(
             let mut t = 0.5;
             for &i in chunk {
                 commands.push(format!("{t:.3}:play:{}", effects[i].id));
-                for (k, f) in SAMPLES.iter().enumerate() {
-                    let at = t + (f * timing[i].show).max(1.0 / TICK);
+                let tm = &timing[i];
+                for (k, dt) in tm.samples(SAMPLES, tm.show).into_iter().enumerate() {
+                    let at = t + dt;
                     commands.push(format!("{at:.3}:screenshot:m{i}-{k}.png"));
                 }
                 t += timing[i].show;

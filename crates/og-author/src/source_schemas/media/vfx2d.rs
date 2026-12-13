@@ -10,8 +10,9 @@ pub struct Vfx2d {
     pub recipe: Recipe,
     #[schemars(range(min = 0), extend("x-og-unit" = "s"))]
     pub duration: Option<f32>,
+    /// Up to 15 custom events. The automatic `impact` uses the remaining slot.
     #[serde(default)]
-    #[schemars(length(max = 16))]
+    #[schemars(length(max = 15))]
     pub events: Vec<Event>,
 }
 
@@ -227,3 +228,15 @@ pub enum StreakMode {
 }
 
 schema!(Vfx2d);
+
+#[test]
+fn custom_events_reserve_one_slot_for_impact() {
+    let recipe = |count| {
+        serde_json::json!({
+            "recipe": {"layers": [{"type": "burst"}]},
+            "events": (0..count).map(|i| serde_json::json!({"name": format!("e{i}"), "time": 0})).collect::<Vec<_>>()
+        })
+    };
+    assert!(Vfx2d::schema().decode(recipe(15)).is_ok());
+    assert!(Vfx2d::schema().decode(recipe(16)).is_err());
+}

@@ -1,4 +1,5 @@
 //! `og preview vfx <content-id>... [--project DIR] [--out DIR] [--size WxH]
+//! [--params '{"power":0.5}'] [--seed 42]
 //! [--stage dusk|day] [--quality low|medium|high] [--no-cost | --cost-only | --together] [--keep] [--json]`: what an effect looks like, how big
 //! it is and what it costs, without writing a scene for it.
 //!
@@ -6,7 +7,7 @@
 //! alone at the origin of a dark stage (`vfx_preview/stage.ts`, run inside
 //! the project so its cooked assets load as in the game), in four steps:
 //!
-//! 1. **timing**, one run without a renderer: its length, whether it
+//! 1. **timing**, from the cooked timeline: its length, whether it
 //!    loops, its elements and the time of its `impact`;
 //! 2. **bounds**, measured, not declared: the effect is drawn alone over
 //!    black from far in front and from far above at [`SAMPLES`] moments,
@@ -76,9 +77,13 @@ use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
 use crate::output_error::OgCliError;
 use crate::project::{self, Project};
 use image::RgbaImage;
+use og_anim::cooked::BundleAnim;
+use og_cook::runtime::Bundle;
+use og_cook::vfx::{IMPACT, VfxParam};
 use og_core::reflect::source::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -87,6 +92,16 @@ use std::path::{Path, PathBuf};
 pub struct PreviewVfxReq {
     /// One or more VFX content IDs or `content/*.ts` file paths.
     pub effects: Vec<String>,
+    /// Named file.vfx overrides as JSON, e.g. '{"power":0.5}'. Each selected effect must declare these names; other params use authored defaults.
+    #[serde(default)]
+    pub params: BTreeMap<String, f32>,
+    /// Fixed file.vfx instance seed, 1..4294967295 (default 1), shared by all passes.
+    #[serde(default)]
+    #[schemars(range(min = 1))]
+    pub seed: Option<u32>,
+    /// JSON file of 60 Hz samples [x,y,z,axisX,axisY,axisZ], relative to the spawn position. The axis points across the trail; zero faces the camera.
+    #[serde(default)]
+    pub motion: Option<String>,
     /// Output directory for JSON records and contact sheets.
     #[serde(default)]
     pub out: Option<String>,
@@ -117,7 +132,7 @@ pub struct PreviewVfxReq {
     /// Skip GPU cost timing pass.
     #[serde(default)]
     pub no_cost: bool,
-    /// Run GPU cost timing pass only.
+    /// Time an earlier preview with the same content, params, seed, size, quality and stage context.
     #[serde(default)]
     pub cost_only: bool,
     /// Place all 3D effects together on one grid.
@@ -176,6 +191,25 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
         .to_string_lossy()
         .into_owned();
     let cost = !req.no_cost;
+    let motion = if let Some(file) = req.motion {
+        let bytes = std::fs::read(ctx.resolve_caller_path(&file))
+            .map_err(|e| format!("--motion {file}: {e}"))?;
+        let poses: Vec<[f32; 6]> = serde_json::from_slice(&bytes).map_err(|e| {
+            format!("--motion {file}: expected 60 Hz [x,y,z,axisX,axisY,axisZ] samples: {e}")
+        })?;
+        if poses.len() < 2 || !poses.iter().flatten().all(|v| v.is_finite()) {
+            return Err("--motion needs at least two finite poses".into());
+        }
+        poses
+    } else {
+        Vec::new()
+    };
+    if req.seed == Some(0) {
+        return Err("--seed must be nonzero: 0 generates a different seed per entity".into());
+    }
+    if req.params.len() > og_cook::vfx::MAX_PARAMS || req.params.values().any(|v| !v.is_finite()) {
+        return Err("--params expects up to four finite numbers by parameter name".into());
+    }
     let look = req.look.unwrap_or_default();
     if req.effects.is_empty()
         || (req.cost_only && !cost)
@@ -224,6 +258,9 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
         .map(|o| ctx.resolve_caller_path(o).to_string_lossy().into_owned());
     Ok(Args {
         effects: req.effects,
+        params: req.params,
+        seed: req.seed,
+        motion,
         project: root,
         out,
         size,
@@ -247,10 +284,7 @@ use measure::bounds;
 
 const STAGE: &str = include_str!("vfx_preview/stage.ts");
 const TICK: f64 = 60.0;
-/// Seconds between two effects' starts in the timing run: an effect's
-/// events are looked for this long.
-const SLOT: f64 = 4.0;
-/// Seconds a looping effect is shown.
+/// Minimum seconds a looping effect is shown.
 const LOOP_SHOW: f64 = 2.0;
 /// Where in an effect's shown time its six shots are taken.
 const FRACTIONS: [f64; 6] = [0.04, 0.15, 0.3, 0.5, 0.7, 0.9];
@@ -299,6 +333,9 @@ const SPACING: f64 = 4.0;
 
 struct Args {
     effects: Vec<String>,
+    params: BTreeMap<String, f32>,
+    seed: Option<u32>,
+    motion: Vec<[f32; 6]>,
     project: String,
     out: Option<String>,
     size: (u32, u32),
@@ -335,7 +372,7 @@ struct Effect {
     pixel: bool,
 }
 
-/// When an effect plays, from the timing run.
+/// When an effect plays, from its cooked timeline.
 #[derive(Clone)]
 struct Timing {
     duration: f64,
@@ -401,6 +438,7 @@ struct Stage<'a> {
     /// Leave each run's outputs in the scratch directory.
     keep: bool,
     context: Value,
+    variants: BTreeMap<String, Value>,
 }
 
 impl Stage<'_> {
@@ -416,24 +454,20 @@ impl Stage<'_> {
     fn bundle(
         &self,
         dim: &str,
-        pixel: &[&str],
         size: (u32, u32),
         antialias: &str,
     ) -> Result<project::NativeBundle, String> {
         let entry = self.scratch.join(format!("main-{antialias}.ts"));
         let text = STAGE
             .replace("__DIM__", dim)
-            .replace("__VFX2D__", &json!(pixel).to_string())
-            .replace(
-                "__PIVOTS__",
-                &pixel_pivots(self.project, pixel)?.to_string(),
-            )
+            .replace("__VARIANTS__", &json!(self.variants).to_string())
             .replace("__W__", &size.0.to_string())
             .replace("__H__", &size.1.to_string())
             .replace(
                 "__CONTEXT__",
                 &if antialias == "off" {
-                    json!({})
+                    // Measure in isolation, but follow the same local path as the shot.
+                    json!({"motion": self.context["motion"]})
                 } else {
                     self.context.clone()
                 }
@@ -503,28 +537,6 @@ impl Stage<'_> {
     }
 }
 
-/// Each checked pixel effect's sheet pivot (a fraction from the bottom left),
-/// so the stage centres the frame rather than the pivot: an effect that
-/// stands on the ground has its pivot near the frame's foot.
-fn pixel_pivots(project: &Project, ids: &[&str]) -> Result<serde_json::Value, String> {
-    use og_anim::cooked::BundleAnim;
-    let mut out = serde_json::Map::new();
-    if ids.is_empty() {
-        return Ok(out.into());
-    }
-    let bundle = og_cook::runtime::Bundle::open(&project.root.join(&project.out))
-        .map_err(|e| e.to_string())?;
-    for id in ids {
-        let sheet = bundle.load_flipbook(id).map_err(|e| e.to_string())?;
-        let frame = sheet
-            .frames
-            .first()
-            .ok_or_else(|| format!("{id}: empty effect sheet"))?;
-        out.insert(id.to_string(), json!(frame.pivot));
-    }
-    Ok(serde_json::Value::Object(out))
-}
-
 /// The canonical content id or checked declaration path an argument names.
 fn asset_id(
     root: &Path,
@@ -562,57 +574,100 @@ fn asset_id(
     })
 }
 
-/// Step 1: every effect's timing from one run without a renderer.
-fn timings(stage: &Stage, bundle: &Path, effects: &[Effect]) -> Result<Vec<Timing>, String> {
-    let mut commands = Vec::new();
-    let mut t = 0.5;
-    for e in effects {
-        commands.push(format!("{t:.3}:play:{}", e.id));
-        t += SLOT;
+fn ordered_params(
+    id: &str,
+    declared: &[VfxParam],
+    overrides: &BTreeMap<String, f32>,
+) -> Result<Vec<f32>, String> {
+    for name in overrides.keys() {
+        if !declared.iter().any(|p| &p.name == name) {
+            return Err(format!(
+                "{id}: unknown --params name `{name}`; declared: {}",
+                declared
+                    .iter()
+                    .map(|p| p.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
     }
-    commands.push(format!("{t:.3}:clear"));
-    let (summary, _) = stage.run(bundle, (64, 64), commands, t + 0.2, &["--no-render"])?;
-    let facts = &summary["facts"];
-    let none = Vec::new();
-    let starts = facts["starts"].as_array().unwrap_or(&none);
-    let log = facts["log"].as_array().unwrap_or(&none);
-    effects
+    Ok(declared
         .iter()
-        .map(|e| {
-            let s = starts
-                .iter()
-                .find(|s| s["path"] == e.id.as_str())
-                .ok_or_else(|| format!("{}: never started", e.id))?;
-            let start = s["tick"].as_f64().unwrap_or(0.0);
-            let duration = s["duration"].as_f64().unwrap_or(0.0);
-            let looping = s["loop"] == true;
-            let impact = log
-                .iter()
-                .filter(|l| l["name"] == "impact")
-                .filter_map(|l| l["tick"].as_f64())
-                .find(|&t| t >= start && t <= start + SLOT * TICK)
-                // Read the tick after it was sent.
-                .map(|t| ((t - start - 1.0) / TICK).max(0.0));
-            Ok(Timing {
-                duration,
-                looping,
-                impact,
-                show: if looping {
-                    LOOP_SHOW
-                } else {
-                    duration.clamp(0.2, SLOT - 0.1)
-                },
-                elements: s["elements"]
-                    .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|v| v.as_str().map(str::to_string))
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-            })
-        })
-        .collect()
+        .map(|p| overrides.get(&p.name).copied().unwrap_or(p.default))
+        .collect())
+}
+
+impl Timing {
+    fn new(duration: f32, looping: bool, impact: Option<f32>, elements: Vec<String>) -> Self {
+        let duration = f64::from(duration);
+        Self {
+            duration,
+            looping,
+            impact: impact.map(f64::from),
+            elements,
+            show: duration.max(if looping { LOOP_SHOW } else { 0.2 }),
+        }
+    }
+
+    /// Include the impact in both measuring views and the contact sheet.
+    fn samples<const N: usize>(&self, fractions: [f64; N], span: f64) -> [f64; N] {
+        let mut times = fractions.map(|f| (f * span).max(1.0 / TICK));
+        if let Some(impact) = self.impact {
+            let at = (impact + 2.0 / TICK).min(self.show - 1.0 / TICK);
+            if let Some(nearest) = times
+                .iter_mut()
+                .min_by(|a, b| (**a - at).abs().total_cmp(&(**b - at).abs()))
+            {
+                *nearest = at;
+            }
+            times.sort_by(f64::total_cmp);
+        }
+        times
+    }
+}
+
+/// Read each timeline independently: no fixed observation window or scene events.
+fn timeline(bundle: &Bundle, effect: &Effect, a: &Args) -> Result<(Timing, Value), (u8, String)> {
+    let id = &effect.id;
+    if effect.pixel {
+        let sheet = bundle.load_flipbook(id).map_err(|e| (1, e.to_string()))?;
+        let clip = sheet
+            .clips
+            .first()
+            .ok_or_else(|| (1, format!("{id}: missing effect clip")))?;
+        let frame = sheet
+            .frames
+            .first()
+            .ok_or_else(|| (1, format!("{id}: empty effect sheet")))?;
+        let impact = clip
+            .events
+            .iter()
+            .find(|(_, name)| name == IMPACT)
+            .map(|(i, _)| clip.durations[..*i as usize].iter().sum());
+        let timing = Timing::new(
+            clip.duration(),
+            clip.mode != og_anim::FlipMode::Once,
+            impact,
+            vec!["flipbook".into()],
+        );
+        return Ok((timing, json!({"pivot": frame.pivot})));
+    }
+    let bytes = bundle.read(id).map_err(|e| (1, e.to_string()))?;
+    let vfx = bundle.vfx(id, &bytes).map_err(|e| (1, e.to_string()))?;
+    let params = ordered_params(id, &vfx.params, &a.params).map_err(|e| (2, e))?;
+    let impact = vfx.events.iter().find(|e| e.name == IMPACT).map(|e| e.time);
+    let values = vfx.values(&params);
+    let elements = vfx
+        .elements
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| vfx.plays(*i, &values))
+        .map(|(_, e)| e.kind.name().to_string())
+        .collect();
+    Ok((
+        Timing::new(vfx.duration, vfx.looping, impact, elements),
+        json!({"params":params,"seed":a.seed.unwrap_or(1)}),
+    ))
 }
 
 /// Writes a sheet, packed as small as PNG allows: it is written once and
@@ -683,7 +738,7 @@ struct Shots {
     /// The engine's warnings of the run that name the effect.
     warnings: Vec<String>,
     /// Seconds from the effect's start to each frame.
-    times: Vec<f64>,
+    times: [f64; FRACTIONS.len()],
 }
 
 /// Step 3: the six shots of each effect, tiled into its sheet under `out`.
@@ -715,20 +770,7 @@ fn shots(
                 }
                 _ => tm.show,
             };
-            let mut times: Vec<f64> = FRACTIONS.iter().map(|f| f * span).collect();
-            if let Some(impact) = tm.impact {
-                // The shot nearest the impact is taken two ticks after it, when
-                // what it started shows.
-                let j = (0..times.len())
-                    .min_by(|&a, &b| {
-                        (times[a] - impact)
-                            .abs()
-                            .total_cmp(&(times[b] - impact).abs())
-                    })
-                    .unwrap_or(0);
-                times[j] = impact + 2.0 / TICK;
-                times.sort_by(f64::total_cmp);
-            }
+            let times = tm.samples(FRACTIONS, span);
             let lift = if stage.context["enabled"] == true {
                 0.0
             } else {
@@ -741,9 +783,6 @@ fn shots(
             ));
             commands.push(format!("{:.3}:lift:{lift:.4}", t + 0.1));
             commands.push(format!("{start:.3}:play:{}", effects[i].id));
-            for dt in &mut times {
-                *dt = dt.max(1.0 / TICK);
-            }
             for (n, dt) in times.iter().enumerate() {
                 let at = start + dt;
                 commands.push(format!("{at:.3}:screenshot:s{i}-{n}.png"));
@@ -770,7 +809,9 @@ fn shots(
                 .filter(|w| w.contains(&quoted))
                 .map(|w| w.to_string())
                 .collect();
-            warnings.dedup();
+            if timing[i].elements.is_empty() {
+                warnings.push("No elements active for these parameters".into());
+            }
             let mut sheet = RgbaImage::new(size.0 * 3, size.1 * 2);
             let (mut draws, mut particles) = (0, 0);
             for n in 0..FRACTIONS.len() as u32 {
@@ -787,10 +828,20 @@ fn shots(
                     .and_then(|b| serde_json::from_slice(&b).ok())
                     .ok_or_else(|| format!("{}: no render dump", dump.display()))?;
                 draws = draws.max(dump["draws"].as_u64().unwrap_or(0));
+                if let Some(limits) = dump["vfx"]["limited"].as_array() {
+                    for limit in limits.iter().filter(|l| l["asset"] == effects[i].id) {
+                        warnings.push(format!(
+                            "{}: particle share {}",
+                            limit["limit"], limit["share"]
+                        ));
+                    }
+                }
                 let p = &dump["particles"];
                 particles = particles
                     .max(p["capacity"].as_u64().unwrap_or(0) + p["cpu"].as_u64().unwrap_or(0));
             }
+            warnings.sort();
+            warnings.dedup();
             let path = out.join(format!("{}.png", effects[i].id));
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)
@@ -1088,6 +1139,7 @@ fn together(
         "effects": effects.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
         "spacing": SPACING,
         "context": stage.context,
+        "variants": stage.variants,
         "renderer": summary["renderer"],
         "size": format!("{}x{}", size.0, size.1),
         "shownSeconds": round3(show),
@@ -1117,6 +1169,41 @@ fn core_of(record: &Value) -> Option<Bounds> {
         max: v("max")?,
         clipped: false,
     })
+}
+
+/// Key each record on its own cooked dependency closure, not unrelated effects
+/// that happened to be previewed in the same batch.
+fn content_key(index: &mut og_cook::cook::assets::Index, id: &str, context: &[String]) -> String {
+    use og_core::hash::{hash_bytes, hash_words};
+    index.roots = context.iter().cloned().collect();
+    index.roots.insert(id.to_owned());
+    let reachable = index.reachable();
+    let hashes: BTreeMap<_, _> = index
+        .assets
+        .iter()
+        .filter(|asset| reachable.contains(&asset.id))
+        .map(|asset| (&asset.id, &asset.hash))
+        .collect();
+    let digest = hash_words(
+        hashes
+            .into_iter()
+            .flat_map(|(key, hash)| [hash_bytes(key.as_bytes()), hash_bytes(hash.as_bytes())]),
+    );
+    format!("{digest:016x}")
+}
+
+fn matches_preview(
+    record: &Value,
+    effect: &Effect,
+    context: &Value,
+    variant: &Value,
+    content: &str,
+) -> bool {
+    record["effect"] == effect.id
+        && record["type"] == if effect.pixel { "vfx2d" } else { "vfx" }
+        && record["context"] == *context
+        && record["variant"] == *variant
+        && record["contentHash"] == content
 }
 
 fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
@@ -1152,6 +1239,13 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         return Err((2, "preview `type vfx` and `type vfx2d` effects in separate calls: one stage is 3D, the other 2D".into()));
     }
     let dim = if pixel.is_empty() { "3d" } else { "2d" };
+    if dim == "2d" && (!a.params.is_empty() || a.seed.is_some() || !a.motion.is_empty()) {
+        return Err((
+            2,
+            "--params, --motion and --seed require file.vfx; file.vfx2d is baked at cook time"
+                .into(),
+        ));
+    }
     if dim == "2d"
         && (a.project_look
             || !a.look.is_empty()
@@ -1200,8 +1294,17 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         "og preview vfx: cooking {} selected root(s) and their dependencies",
         roots.len()
     );
+    let context_roots = roots[effects.len()..].to_vec();
     let report = crate::cook::cook_roots(&p.root, roots).map_err(fail)?;
     eprintln!("og preview vfx: {}", crate::cook::summary(&report));
+    let cooked = Bundle::open(&p.root.join("cooked")).map_err(|e| fail(e.to_string()))?;
+    let mut timing = Vec::new();
+    let mut variants = BTreeMap::new();
+    for e in &effects {
+        let (tm, variant) = timeline(&cooked, e, a)?;
+        timing.push(tm);
+        variants.insert(e.id.clone(), variant);
+    }
     let scratch = p.work_dir().join("vfx-preview");
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).map_err(|e| fail(format!("{}: {e}", scratch.display())))?;
@@ -1219,7 +1322,8 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
     let context = json!({
         "enabled": !look.is_empty() || !a.scene.is_empty() || a.camera.is_some() || a.position != [0.0; 3],
         "look": look, "scene": a.scene, "position": a.position, "camera": a.camera,
-        "stage": a.stage,
+        "motion": a.motion,
+        "stage": a.stage, "size": a.size, "quality": a.quality, "engine": p.engine,
     });
     let stage = Stage {
         project: &p,
@@ -1229,8 +1333,9 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         quality: &a.quality,
         keep: a.keep,
         context,
+        variants,
     };
-    let show = stage.bundle(dim, &pixel, a.size, "tier").map_err(fail)?;
+    let show = stage.bundle(dim, a.size, "tier").map_err(fail)?;
     if a.together {
         if dim == "2d" {
             return Err((
@@ -1238,7 +1343,6 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
                 "--together places 3D effects (type vfx) on a grid".into(),
             ));
         }
-        let timing = timings(&stage, &show, &effects).map_err(fail)?;
         let record = together(&stage, &show, a.size, &effects, &timing, &out).map_err(fail)?;
         let path = out.join("together.json");
         std::fs::write(
@@ -1280,6 +1384,7 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         );
         return Ok((vec![record], human));
     }
+    let mut assets = og_cook::cook::assets::Index::read(&p.root).map_err(fail)?;
     let mut records: Vec<Value> = Vec::new();
     if a.cost_only {
         for e in &effects {
@@ -1288,18 +1393,28 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
                 .ok()
                 .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
                 .ok_or_else(|| fail(format!("{}: --cost-only reads an earlier preview's record; run `og preview vfx {} --no-cost` with the same --out first", path.display(), e.id)))?;
-            if record["context"] != stage.context {
-                return Err((2, "--cost-only requires the same look, scene, position and camera as the recorded preview".into()));
+            if !matches_preview(
+                &record,
+                e,
+                &stage.context,
+                &stage.variants[&e.id],
+                &content_key(&mut assets, &e.id, &context_roots),
+            ) {
+                return Err((
+                    2,
+                    format!(
+                        "{}: --cost-only requires matching content, params, seed, size, quality and stage context; rerun with --no-cost first",
+                        path.display()
+                    ),
+                ));
             }
             records.push(record);
         }
     } else {
-        eprintln!("og preview vfx: measuring effect timing");
-        let timing = timings(&stage, &show, &effects).map_err(fail)?;
         eprintln!("og preview vfx: measuring bounds");
         let boxes = if dim == "3d" {
-            let measure = stage.bundle(dim, &pixel, a.size, "off").map_err(fail)?;
-            bounds(&stage, &measure, &effects, &timing).map_err(fail)?
+            let measure = stage.bundle(dim, a.size, "off").map_err(fail)?;
+            bounds(&stage, &measure, &effects, &timing, &a.motion).map_err(fail)?
         } else {
             vec![None; effects.len()]
         };
@@ -1320,6 +1435,8 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
             records.push(json!({
                 "effect": e.id,
                 "type": if e.pixel { "vfx2d" } else { "vfx" },
+                "variant": stage.variants[&e.id],
+                "contentHash": content_key(&mut assets, &e.id, &context_roots),
                 "sheet": s.sheet,
                 "durationSeconds": round3(tm.duration),
                 "loop": tm.looping,
@@ -1339,17 +1456,10 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         }
     }
     if a.cost {
-        for (e, record) in effects.iter().zip(&mut records) {
-            let timing = Timing {
-                duration: record["durationSeconds"].as_f64().unwrap_or(0.0),
-                looping: record["loop"] == true,
-                impact: record["impactSeconds"].as_f64(),
-                show: record["shownSeconds"].as_f64().unwrap_or(LOOP_SHOW),
-                elements: Vec::new(),
-            };
+        for ((e, tm), record) in effects.iter().zip(&timing).zip(&mut records) {
             let lift = record["raised"].as_f64().unwrap_or(0.0);
             record["cost"] =
-                cost(&stage, &show, a.size, e, &timing, core_of(record), lift).map_err(fail)?;
+                cost(&stage, &show, a.size, e, tm, core_of(record), lift).map_err(fail)?;
         }
     }
     for (e, record) in effects.iter().zip(&records) {
@@ -1433,4 +1543,98 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         let _ = writeln!(human, "  sheet {}", r["sheet"].as_str().unwrap_or_default());
     }
     Ok((records, human))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn late_impacts_are_measured_and_shown_before_clear() {
+        for looping in [false, true] {
+            let tm = Timing::new(6.0, looping, Some(5.0), vec![]);
+            assert_eq!(tm.show, 6.0);
+            let at = 5.0 + 2.0 / TICK;
+            assert!(tm.samples(SAMPLES, tm.show).contains(&at));
+            assert!(tm.samples(FRACTIONS, tm.show).contains(&at));
+        }
+        let end = Timing::new(1.0, false, Some(1.0), vec![]);
+        assert!(
+            end.samples(FRACTIONS, end.show)
+                .iter()
+                .all(|&t| t < end.show)
+        );
+    }
+
+    #[test]
+    fn overrides_follow_asset_order_and_keep_unset_defaults() {
+        let params = [
+            VfxParam {
+                name: "size".into(),
+                default: 2.0,
+            },
+            VfxParam {
+                name: "active".into(),
+                default: 1.0,
+            },
+        ];
+        let overrides = BTreeMap::from([("active".into(), 0.0)]);
+        assert_eq!(
+            ordered_params("fx", &params, &overrides).unwrap(),
+            [2.0, 0.0]
+        );
+        assert!(ordered_params("fx", &params[..1], &overrides).is_err());
+    }
+
+    #[test]
+    fn content_key_tracks_referenced_assets_but_not_other_batch_members() {
+        use og_cook::cook::assets::{Asset, Index};
+        let asset = |id: &str| Asset {
+            id: id.to_owned(),
+            source: String::new(),
+            kind: String::new(),
+            file: String::new(),
+            group: None,
+            bytes: 0,
+            hash: "first".into(),
+            perceptual: None,
+            refs: Default::default(),
+        };
+        let mut index = Index {
+            assets: vec![asset("hit"), asset("sparks"), asset("smoke")],
+            ..Index::default()
+        };
+        index.assets[0].refs.insert("sparks".into());
+        let original = content_key(&mut index, "hit", &[]);
+        index.assets[2].hash = "second".into();
+        assert_eq!(original, content_key(&mut index, "hit", &[]));
+        index.assets[1].hash = "second".into();
+        assert_ne!(original, content_key(&mut index, "hit", &[]));
+    }
+
+    #[test]
+    fn cost_only_rejects_stale_or_different_variants() {
+        let effect = Effect {
+            id: "base/hit".into(),
+            pixel: false,
+        };
+        let context = json!({"quality":"high","size":[960,540]});
+        let variant = json!({"params":[0.5],"seed":42});
+        let record = json!({"effect":effect.id,"type":"vfx","context":context,"variant":variant,"contentHash":"abc"});
+        let accepts = |r: &Value| matches_preview(r, &effect, &context, &variant, "abc");
+        assert!(accepts(&record));
+        for path in [
+            "/variant/params/0",
+            "/variant/seed",
+            "/context/quality",
+            "/context/size",
+            "/contentHash",
+            "/effect",
+            "/variant",
+        ] {
+            let mut stale = record.clone();
+            *stale.pointer_mut(path).unwrap() = Value::Null;
+            assert!(!accepts(&stale), "{path}");
+        }
+    }
 }

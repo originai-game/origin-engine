@@ -143,6 +143,20 @@ pub(crate) fn collect_facts(
         return Ok(facts_from_effect(&id, &ef));
     }
     if let Ok(sheet) = bundle.load_flipbook(&id) {
+        // The cooked sheet format is shared with ordinary file.flipbook assets.
+        let checked =
+            og_cook::cook::source_project::Project::open(project).map_err(|e| e.to_string())?;
+        let index = og_cook::cook::source_index::Index::open(project, &checked)
+            .map_err(|e| e.to_string())?;
+        if index
+            .entries
+            .get(&id)
+            .is_none_or(|entry| entry.factory != "vfx2d")
+        {
+            return Err(format!(
+                "`{id}` is a flipbook, not a checked file.vfx2d effect"
+            ));
+        }
         let duration = sheet
             .clips
             .first()
@@ -218,7 +232,7 @@ fn inspect_emitter_blob(
     if emitter_id.contains("#emitter-") {
         push_unique(derived_inline_assets, emitter_id);
     }
-    if !seen.insert(emitter_id.to_string()) {
+    if seen.contains(emitter_id) {
         return;
     }
     let Ok(bytes) = bundle.read(emitter_id) else {
@@ -227,6 +241,8 @@ fn inspect_emitter_blob(
     let Ok(em) = bundle.emitter(emitter_id, &bytes) else {
         return;
     };
+    // Guard only the current recursion path: every instance owns its slots.
+    seen.insert(emitter_id.to_string());
     let data = &em.data;
     *slot_budget += u64::from(data.max_particles);
     if let Some(src) = data.color_source {
@@ -245,21 +261,16 @@ fn inspect_emitter_blob(
         push_unique(ui_unsupported, label);
     }
 
-    // Collect referenced effect materials and sub-emitters from resource table.
-    let mut sub_ids: Vec<String> = Vec::new();
+    // Materials are resources, but child instances are per sub-emitter binding.
     for res in &em.resources {
-        match res {
-            Resource::Effect(ef_id) => {
-                inspect_effect_blob(
-                    bundle,
-                    ef_id,
-                    color_sources,
-                    hook_shaders,
-                    derived_inline_assets,
-                );
-            }
-            Resource::Emitter(sub_id) => sub_ids.push(sub_id.clone()),
-            _ => {}
+        if let Resource::Effect(ef_id) = res {
+            inspect_effect_blob(
+                bundle,
+                ef_id,
+                color_sources,
+                hook_shaders,
+                derived_inline_assets,
+            );
         }
     }
 
@@ -283,12 +294,9 @@ fn inspect_emitter_blob(
                 push_unique(cpu_reasons, "lifeSubEmitterComplexRateOrBursts");
             }
         }
-    }
-
-    for sub_id in sub_ids {
         inspect_emitter_blob(
             bundle,
-            &sub_id,
+            sub_id,
             seen,
             slot_budget,
             cpu_reasons,
@@ -300,6 +308,7 @@ fn inspect_emitter_blob(
             false,
         );
     }
+    seen.remove(emitter_id);
 }
 
 fn facts_from_vfx(bundle: &Bundle, id: &str, vfx: &Vfx) -> VfxFacts {
@@ -591,6 +600,22 @@ mod tests {
              });\n",
         );
         write(
+            "content/fx/shared.ts",
+            "import {file} from '@origingame/engine/author';\nexport default file.particles({maxParticles:256,rate:20,lifetime:[0.5,0.5]});\n",
+        );
+        write(
+            "content/fx/twice.ts",
+            "import {file,ref} from '@origingame/engine/author';\nexport default file.vfx({duration:1,elements:[{node:{kind:'emitter',asset:ref('base/fx/shared')}},{node:{kind:'emitter',asset:ref('base/fx/shared')}}]});\n",
+        );
+        write(
+            "content/fx/pixel.ts",
+            "import {file} from '@origingame/engine/author';\nexport default file.vfx2d({recipe:{w:16,h:16,frames:4,layers:[{type:'burst'}]}});\n",
+        );
+        write(
+            "content/fx/sprite.ts",
+            "import {file,ref} from '@origingame/engine/author';\nexport default file.flipbook({texture:ref('base/fx/pixel#sheet'),conform:{kind:'off'},grid:{size:[16,16]},clips:[{name:'pose',frames:['0'],fps:4}]});\n",
+        );
+        write(
             "content/fx/combo.ts",
             "import {file,ref} from '@origingame/engine/author';\n\
              export default file.vfx({\n\
@@ -629,6 +654,21 @@ mod tests {
         );
 
         let vfx = collect_facts(&root, "content/fx/combo.ts", false).unwrap();
+        assert_eq!(
+            collect_facts(&root, "base/fx/twice", true)
+                .unwrap()
+                .particle_slot_budget,
+            512
+        );
+        assert_eq!(
+            collect_facts(&root, "base/fx/pixel", true).unwrap().kind,
+            "vfx2d"
+        );
+        assert!(
+            collect_facts(&root, "base/fx/sprite", true)
+                .unwrap_err()
+                .contains("not a checked file.vfx2d")
+        );
         assert_eq!(vfx.id, "base/fx/combo");
         assert_eq!(vfx.kind, "vfx");
         assert_eq!(vfx.duration, Some(2.0));

@@ -16,7 +16,7 @@
 //   play:<asset id> the effect at the origin, replacing the last
 //   add:x:z:<asset id>  another effect at (x, 0, z), keeping the others
 //   clear           despawns them
-import { og, defineSystem } from "@origingame/engine";
+import { defineSystem, og } from "@origingame/engine";
 import type { Entity, GraphicsQuality, World } from "@origingame/engine";
 
 function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
@@ -24,15 +24,13 @@ function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   return r.value;
 }
 const DIM: string = "__DIM__";
-const VFX2D: string[] = __VFX2D__;
-const PIVOTS: Record<string, [number, number]> = __PIVOTS__;
+const VARIANTS: Record<string, { params?: number[]; seed?: number; pivot?: [number, number] }> = __VARIANTS__;
 const QUALITY: string = "__QUALITY__";
-const CONTEXT: { stage?: string; enabled?: boolean; look?: string; scene?: string; position?: number[]; camera?: number[] } = __CONTEXT__;
+const CONTEXT: { motion: [number, number, number, number, number, number][]; stage?: string; enabled?: boolean; look?: string; scene?: string; position?: number[]; camera?: number[] | null; size?: number[]; quality?: string; engine?: string | null } = __CONTEXT__;
 const VIEW_HEIGHT = __H__;
 const VIEW_WIDTH = __W__;
 const shown: Entity[] = [];
-const log: { name: string; tick: number }[] = [];
-const starts: { path: string; tick: number; duration: number; loop: boolean; elements: string[] }[] = [];
+const moving = new Map<Entity, { start: number; x: number; y: number; z: number }>();
 let lift = 0;
 let ground: Entity | null = null;
 let moon: Entity | null = null;
@@ -114,12 +112,13 @@ function view(world: World, a: number[]): void {
 }
 
 function clear(world: World): void {
+  moving.clear();
   for (const e of shown.splice(0)) world.despawn(e);
 }
 
 function play(world: World, path: string): void {
   clear(world);
-  if (VFX2D.includes(path)) {
+  if (DIM === "2d") {
     const info = must(og.load.flipbook(world, path));
     const clip = info.clips[0]!;
     // Whole screen pixels per art pixel, the frame filling at most 80% of
@@ -127,31 +126,46 @@ function play(world: World, path: string): void {
     const k = Math.max(1, Math.floor(Math.min((0.8 * VIEW_HEIGHT) / info.frameHeight, (0.8 * VIEW_WIDTH) / info.frameWidth)));
     const m = 10 / VIEW_HEIGHT;
     // The frame centred in the view: the entity stands at the pivot.
-    const [px, py] = PIVOTS[path] ?? [0.5, 0.5];
+    const [px, py] = VARIANTS[path]!.pivot!;
     const w = info.frameWidth * k * m, h = info.frameHeight * k * m;
     const e = must(world.spawn({ position: { x: (px - 0.5) * w, y: (py - 0.5) * h, z: 0 } }));
     must(world.insert(e, og.Sprite, { texture: info.texture, width: w, height: h }));
     must(world.insert(e, og.Flipbook, { sheet: info.sheet, clip: clip.clip }));
     shown.push(e);
-    starts.push({ path, tick: world.tick, duration: clip.duration, loop: clip.mode !== "once", elements: ["flipbook"] });
     return;
   }
-  const asset = must(og.load.vfx(world, path));
-  const info = must(og.vfx.info(world, asset));
-  const at = CONTEXT.position ?? [0, 0, 0];
-  shown.push(must(og.vfx.spawn(world, { asset, position: { x: at[0]!, y: at[1]! + lift, z: at[2]! } })));
-  starts.push({ path, tick: world.tick, duration: info.duration, loop: info.loop, elements: info.elements });
+  spawn(world, path, 0, lift, 0);
 }
+
+function spawn(world: World, path: string, x: number, y: number, z: number): void {
+  const asset = must(og.load.vfx(world, path));
+  const variant = VARIANTS[path]!;
+  const at = CONTEXT.position ?? [0, 0, 0];
+  const base = { x: at[0]! + x, y: at[1]! + y, z: at[2]! + z };
+  const first = CONTEXT.motion[0];
+  const e = must(og.vfx.spawn(world, { asset, params: variant.params!, seed: variant.seed!, ...(first ? pose(base, first) : { position: base }) }));
+  shown.push(e);
+  if (first) moving.set(e, { ...base, start: world.tick });
+}
+
+function pose(base: { x: number; y: number; z: number }, [x, y, z, ax, ay, az]: typeof CONTEXT.motion[number]) {
+  return { position: { x: base.x + x, y: base.y + y, z: base.z + z }, trailAxis: { x: ax, y: ay, z: az } };
+}
+
+const move = defineSystem("PreviewMotion", { writes: [og.Transform, og.Vfx] }, (_q, _time, world) => {
+  for (const [e, base] of moving) {
+    const sample = CONTEXT.motion[world.tick - base.start];
+    if (!sample || !world.alive(e)) continue;
+    const { position, trailAxis } = pose(base, sample);
+    must(world.set(e, og.Transform, { position }));
+    must(world.set(e, og.Vfx, { trailAxis }));
+  }
+});
 
 export default og.game({
   tick: 60,
   seed: 1,
-  systems: [
-    defineSystem("Watch", { reads: [og.VfxEvent, og.FlipbookEvent], writes: [] }, (_q, _t, world) => {
-      for (const e of world.events(og.VfxEvent)) log.push({ name: e.name, tick: world.tick });
-      for (const e of world.events(og.FlipbookEvent)) log.push({ name: e.name, tick: world.tick });
-    }),
-  ],
+  systems: CONTEXT.motion.length ? [move] : [],
   start: (world) => {
     if (QUALITY !== "") must(og.render.applyQuality(world, QUALITY as GraphicsQuality));
     stage(world, "show");
@@ -166,12 +180,7 @@ export default og.game({
       lift = Number(args[0]);
     },
     play: (world, args) => play(world, args.map(String).join(":")),
-    add: (world, args) => {
-      const asset = must(og.load.vfx(world, args.slice(2).map(String).join(":")));
-      const at = CONTEXT.position ?? [0, 0, 0];
-      shown.push(must(og.vfx.spawn(world, { asset, position: { x: Number(args[0]) + at[0]!, y: at[1]!, z: Number(args[1]) + at[2]! } })));
-    },
+    add: (world, args) => spawn(world, args.slice(2).map(String).join(":"), Number(args[0]), 0, Number(args[1])),
     clear: (world) => clear(world),
   },
-  facts: () => ({ starts, log }),
 });
