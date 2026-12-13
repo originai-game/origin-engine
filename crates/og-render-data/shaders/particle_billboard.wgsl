@@ -15,7 +15,6 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
     mix(emitter.crop.x, emitter.crop.z, q.x) - 0.5,
     0.5 - mix(emitter.crop.w, emitter.crop.y, q.y),
   );
-  let corner = c - emitter.pivot.xy;
   o.oit_key = oit_key4(p.pos_age, vec3<f32>(f32(vi / 3u), p.misc.x, 0.0));
   let age = d.age;
   let t = clamp(age / max(p.vel_life.w, 1e-6), 0.0, 1.0);
@@ -38,9 +37,12 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
   let v2 = vec2<f32>(dot(vel, right), dot(vel, up));
   let speed = length(v2);
   let align = particle_align();
-  // What of a pixel's width a streak covers: 1 for one a pixel wide or
-  // more (below).
+  // A subpixel quad can fall between sample centres. Widen its footprint
+  // in target pixels and preserve its integrated coverage, not its peak.
+  let pixel = view_height * res_scale / view.screen.y;
   var coverage = 1.0;
+  var profile_scale = 1.0;
+  var diameter = max(size.x, size.y);
   var centered_offset = vec3<f32>(0.0);
   if (align == 1u && speed > 1e-4) {
     let axis = v2 / speed;
@@ -51,11 +53,12 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
     // pixel wide at the share of it it covers (Persson's phone-wire
     // anti-aliasing, 2011): thinner than that it would fall between the
     // pixel centres and flicker in and out along its length.
-    let pixel = view_height / (view.screen.y / res_scale);
     let width = max(size.x, pixel);
-    coverage = size.x / width;
-    offset = along * (corner.y * len) + across * (corner.x * width);
-    centered_offset = along * (c.y * len) + across * (c.x * width);
+    let height = max(len, pixel);
+    profile_scale = size.x / width;
+    coverage = profile_scale * (len / height);
+    offset = along * (c.y * height - emitter.pivot.y * len) + across * (c.x * width - emitter.pivot.x * size.x);
+    centered_offset = along * (c.y * height) + across * (c.x * width);
   } else {
     if (align >= 2u) {
       let b = particle_basis(align, center);
@@ -65,17 +68,21 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
     let rot = particle_rotation(p.misc, age, p.vel_life.w, t);
     let cs = cos(rot);
     let sn = sin(rot);
-    // The height as a share of the width: exactly 1 for a square one.
-    let aspect = size.y / max(size.x, 1e-6);
-    let cy = corner.y * aspect;
-    offset = (right * (corner.x * cs - cy * sn) + up * (corner.x * sn + cy * cs)) * size.x;
-    let ccy = c.y * aspect;
-    centered_offset = (right * (c.x * cs - ccy * sn) + up * (c.x * sn + ccy * cs)) * size.x;
+    // A radial profile reaches zero at its edge. Give it a sample on
+    // either side of the centre even when it straddles four pixels.
+    let footprint = max(size, vec2<f32>(2.0 * pixel));
+    diameter = max(footprint.x, footprint.y);
+    let ratio = size / footprint;
+    coverage = ratio.x * ratio.y;
+    let x = right * cs + up * sn;
+    let y = up * cs - right * sn;
+    centered_offset = x * (c.x * footprint.x) + y * (c.y * footprint.y);
+    offset = centered_offset - x * (emitter.pivot.x * size.x) - y * (emitter.pivot.y * size.y);
   }
   let world = center + offset;
   o.clip = frame.view_proj * vec4<f32>(world, 1.0);
   // Centred on the quad whatever its pivot or rotation.
-  o.facing = vec2<f32>(dot(centered_offset, view.cam_right.xyz), dot(centered_offset, view.cam_up.xyz)) / max(max(size.x, size.y), 1e-6);
+  o.facing = vec2<f32>(dot(centered_offset, view.cam_right.xyz), dot(centered_offset, view.cam_up.xyz)) / max(diameter, 1e-6);
   // The sprite sheet frame.
   let columns = max(emitter.sheet.x, 1.0);
   let rows = max(emitter.sheet.y, 1.0);
@@ -105,7 +112,7 @@ fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
   // along it: a drop crossing the exposure at its speed is as bright all
   // along its streak, its ends rounded over its own width, which is under
   // a pixel (the dot's fall-off along it drew a short dash).
-  o.local = c * coverage;
+  o.local = c * profile_scale;
   o.shape_uv = vec2<f32>(c.x + 0.5, 0.5 - c.y);
   particle_effect(&o, t, p.misc.w);
   o.color = color_curve(t, p.misc.w) * emitter.color;
