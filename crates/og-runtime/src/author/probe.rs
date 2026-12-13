@@ -453,15 +453,20 @@ pub(crate) fn register_render_dump(probe: &mut Probe, engine: u32) {
                 "thinning": (f64::from(c.thinning) * 1000.0).round() / 1000.0,
             });
             let sum = |f: fn(&og_render::particles::ParticleCount) -> Option<u64>| {
+                // A backend can report frame totals without per-system counts.
+                if counts.is_empty() && st.frame.particle_systems != 0 {
+                    return None;
+                }
                 counts.iter().map(f).sum::<Option<u64>>()
             };
+            let alive = sum(|c| c.alive.map(u64::from));
             #[cfg_attr(feature = "publish", allow(unused_mut))]
             let mut particles = json!({
                 "systems": st.frame.particle_systems,
                 "capacity": st.frame.particle_capacity,
                 "cpu": st.frame.particles_cpu,
-                "alive": sum(|c| c.alive.map(u64::from)),
-                "aliveLag": counts.iter().filter(|c| c.alive.is_some()).map(|c| c.alive_lag).max(),
+                "alive": alive,
+                "aliveLag": alive.and_then(|_| counts.iter().map(|c| c.alive_lag).max()),
                 "spawned": sum(|c| c.spawned),
                 "gpuSpills": st.frame.particle_gpu_spills,
                 "depthCollisionFallbacks": st.frame.particle_depth_collision_fallbacks,

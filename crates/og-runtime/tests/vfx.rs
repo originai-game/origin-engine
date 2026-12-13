@@ -300,17 +300,21 @@ fn a_spawned_effect_sends_its_events_draws_its_elements_and_ends() {
         .find(|o| o.kind == "json")
         .map(|o| serde_json::from_str(&o.data).unwrap())
         .expect("a render dump");
+    // The recorder reports slots but has no per-system simulation data.
+    let mut particles = json!({
+        "systems": 1, "capacity": 64, "cpu": 0, "gpuSpills": 0, "depthCollisionFallbacks": 0,
+        "alive": null, "aliveLag": null, "spawned": null
+    });
+    if !cfg!(feature = "publish") {
+        particles["list"] = json!([]);
+    }
     assert_eq!(
         (
             &dump["draws"],
             &dump["transparentDraws"],
             &dump["particles"]
         ),
-        (
-            &json!(5),
-            &json!(1),
-            &json!({ "systems": 1, "capacity": 64, "cpu": 0, "gpuSpills": 0, "depthCollisionFallbacks": 0 })
-        ),
+        (&json!(5), &json!(1), &particles),
         "{dump}"
     );
     og_world_restore(engine, snap.clone(), None).unwrap();
