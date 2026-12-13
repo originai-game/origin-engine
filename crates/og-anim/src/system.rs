@@ -1924,6 +1924,7 @@ fn run(
                 skeleton,
                 ..
             } = w;
+            asset.apply_node_constraints(&mut pose.nodes);
             asset.model_matrices_into(&pose.nodes, &mut output.nodes);
             asset.palette_from_model(skeleton.skin, &output.nodes, &mut output.palette);
         }

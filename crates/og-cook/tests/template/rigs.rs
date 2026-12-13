@@ -1,5 +1,54 @@
 use super::*;
 
+#[test]
+fn node_constraints_follow_remapped_dependencies_without_clips() {
+    use og_anim::cooked::BundleAnim;
+    use og_core::glam::{Quat, Vec3};
+    let root = crate::temp::TempDir::new("node-constraints");
+    crate::init_project(&root);
+    let path = root.join("assets/test.gltf");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let scene = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[2,3,4,5]}],"nodes":[
+        {"name":"a","extensions":{"VRMC_node_constraint":{"specVersion":"1.0","constraint":{"aim":{"source":1,"aimAxis":"NegativeX"}}}}},
+        {"translation":[1,0,0]},
+        {"name":"b","children":[1],"rotation":[0,0,0.70710678,0.70710678],"extensions":{"VRMC_node_constraint":{"specVersion":"1.0","constraint":{"rotation":{"source":3,"weight":0.25}}}}},
+        {"name":"c","rotation":[0.70710678,0,0,0.70710678]},
+        {"name":"d","children":[0],"extensions":{"VRMC_node_constraint":{"specVersion":"1.0","constraint":{"roll":{"source":5,"rollAxis":"X"}}}}},
+        {"name":"e"}] }"#;
+    std::fs::write(&path, scene).unwrap();
+    crate::declare_import(&root, "test", "model", "assets/test.gltf");
+    let options = CookOptions::default();
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&root.join("cooked")).unwrap();
+    let s = bundle.load_animation("base/test").unwrap().skeleton;
+    let i = |name| s.node(name).unwrap() as usize;
+    let mut pose = s.rest_pose();
+    pose[i("c")].rotation *= Quat::from_rotation_y(2.0);
+    let twist = Quat::from_rotation_x(0.8);
+    pose[i("e")].rotation = Quat::from_rotation_z(1.2) * twist;
+    s.apply_node_constraints(&mut pose);
+    let expected = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2) * Quat::from_rotation_y(0.5);
+    assert!(pose[i("b")].rotation.angle_between(expected) < 0.001);
+    assert!(pose[i("d")].rotation.angle_between(twist) < 0.001);
+    let aim = twist * pose[i("a")].rotation * -Vec3::X;
+    assert!(aim.distance(expected * Vec3::X) < 0.0001, "{aim:?}");
+
+    for (from, to, reason) in [
+        ("NegativeX", "X", "aimAxis"),
+        ("0.25", "1.2", "weight"),
+        ("\"source\":3", "\"source\":6", "source node"),
+        ("\"source\":3", "\"source\":0", "circular dependency"),
+    ] {
+        std::fs::write(&path, scene.replace(from, to)).unwrap();
+        let errors = match cook_project(&root, &options) {
+            Ok(report) => format!("{:?}", report.errors()),
+            Err(e) => e.to_string(),
+        };
+        assert!(errors.contains(reason), "{errors}");
+    }
+}
+
 /// Checked maps survive native loading and feed the actual retarget/skin
 /// pipeline, including imported helpers and invalidation of its warm outputs.
 #[test]

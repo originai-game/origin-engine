@@ -41,6 +41,8 @@ pub struct Skin {
 pub struct SkeletonAsset {
     pub nodes: Vec<SkeletonNode>,
     pub skins: Vec<Skin>,
+    /// VRM rotation drivers in evaluation order, independent of skin membership.
+    pub constraints: Vec<og_bundle::format::NodeConstraintRow>,
     /// The nodes hidden at rest (glTF `KHR_node_visibility` `visible:
     /// false`), ascending; every other node is visible at rest. A
     /// visibility channel sets a node's flag; a hidden node's primitives,
@@ -59,6 +61,16 @@ impl SkeletonAsset {
                     "skeleton node {i} '{}': its parent {} does not precede it",
                     n.name, n.parent
                 )));
+            }
+        }
+        for c in &self.constraints {
+            use og_bundle::format::node_constraint::{AIM, ROLL, ROTATION};
+            if c.node == c.source
+                || c.node.max(c.source) as usize >= self.nodes.len()
+                || !(0.0..=1.0).contains(&c.weight)
+                || !matches!((c.kind, c.axis), (ROTATION, 0) | (ROLL, 1..=3) | (AIM, -3..=-1 | 1..=3))
+            {
+                return Err(invalid(format!("invalid node constraint {c:?}")));
             }
         }
         for (s, skin) in self.skins.iter().enumerate() {

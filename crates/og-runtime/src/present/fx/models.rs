@@ -605,6 +605,7 @@ fn baked_clip(
             let t = seconds * k as f32 / (count - 1) as f32;
             og_anim::sample(&skel, c, b, t, og_anim::NONE, &mut pose);
         }
+        skel.apply_node_constraints(&mut pose.nodes);
         skel.palette(skin, &pose.nodes, &mut palette);
         frames.extend_from_slice(&palette);
     }

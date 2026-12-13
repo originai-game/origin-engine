@@ -147,6 +147,25 @@ row!(
     }
 );
 
+/// VRMC_node_constraint 1.0 operations.
+pub mod node_constraint {
+    pub const ROTATION: u32 = 0;
+    pub const ROLL: u32 = 1;
+    pub const AIM: u32 = 2;
+}
+
+row!(
+    /// One node's rotation driver, in dependency order. Indices are into `nodes`.
+    NodeConstraintRow, "og.AnimNodeConstraint" {
+        node: u32,
+        source: u32,
+        kind: u32,
+        /// Signed X/Y/Z = ±1/2/3 for aim, positive for roll, zero for rotation.
+        axis: i32,
+        weight: f32,
+    }
+);
+
 row!(
     /// A glTF skin: a range of `joints` (and of `inverse_binds`, 16 floats each).
     SkinRow, "og.AnimSkin" {
@@ -286,6 +305,7 @@ impl BlobKind for Animation {
         vec![
             AnimMeta::schema(),
             NodeRow::schema(),
+            NodeConstraintRow::schema(),
             SkinRow::schema(),
             ClipRow::schema(),
             ChannelRow::schema(),

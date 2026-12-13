@@ -38,6 +38,7 @@ mod machine;
 #[cfg(feature = "motion")]
 pub mod motion;
 mod named_params;
+mod node_constraints;
 mod pose;
 mod retarget;
 mod rig2d;

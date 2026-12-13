@@ -95,6 +95,7 @@ impl CookedAnimation {
         }
         let mut skeleton = crate::SkeletonAsset {
             hidden,
+            constraints: table::<NodeConstraintRow>(blob, "constraints")?,
             ..Default::default()
         };
         for n in &nodes {

@@ -165,6 +165,7 @@ pub(crate) fn palette(
                 .performance
                 .apply(sys, target, map, &root, &mut pose.nodes);
         }
+        target.apply_node_constraints(&mut pose.nodes);
         return matrices(
             target,
             a.skin,
@@ -289,6 +290,7 @@ pub(crate) fn palette(
             dt,
         ),
     );
+    target.apply_node_constraints(&mut pose.nodes);
     let model = target.model_space(&pose.nodes);
     s.drawn_lean = map.node("hips").zip(map.node("head")).map(|(hips, head)| {
         lean_of(model[head as usize].translation - model[hips as usize].translation)
@@ -431,6 +433,7 @@ pub(crate) fn fallback(
         agent
             .performance
             .apply(sys, &asset, &map, &root, &mut nodes);
+        asset.apply_node_constraints(&mut nodes);
         if let Some((palette, node_mats)) =
             matrices(&asset, a.skin, &nodes, &asset.model_space(&nodes))
         {

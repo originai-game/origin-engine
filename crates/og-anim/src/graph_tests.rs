@@ -41,6 +41,7 @@ fn make_chain_skeleton(scale: f32) -> SkeletonAsset {
         }],
         hidden: Vec::new(),
         morph_names: Vec::new(),
+        constraints: Vec::new(),
     }
 }
 
@@ -703,6 +704,53 @@ fn foot_lock_two_pass_shared_pelvis_drop_ankle_height_and_normal_tilt() {
         left_up.x > 0.2,
         "left foot should align to slope normal, got up={left_up:?}"
     );
+}
+
+#[test]
+fn node_constraints_drive_both_sockets_and_skin_after_ik() {
+    use og_bundle::format::{NodeConstraintRow, node_constraint::AIM};
+    let (mut world, anim) = new_world();
+    let mut asset = make_chain_skeleton(1.0);
+    asset.constraints.push(NodeConstraintRow {
+        node: 2,
+        source: 0,
+        kind: AIM,
+        axis: 1,
+        weight: 1.0,
+    });
+    anim.add_skeleton(1, asset).unwrap();
+    let e = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: 1,
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+    world
+        .spawn((IkChain {
+            skeleton: e.to_bits(),
+            tip: 2,
+            bones: 2,
+            target: Vec3::new(1.0, 1.0, 0.0),
+            target_rotation: Quat::IDENTITY,
+            rotation_weight: 1.0,
+            weight: 1.0,
+            space: IK_MODEL,
+            ..Default::default()
+        },))
+        .unwrap();
+    world.step().unwrap();
+    let out = anim.output(e).unwrap();
+    let tip = out.nodes[2];
+    assert!(tip.w_axis.x > 0.9);
+    assert!(
+        tip.transform_vector3(Vec3::X)
+            .distance(-tip.w_axis.truncate().normalize())
+            < 0.0001
+    );
+    assert_eq!(out.palette[2], tip);
 }
 
 #[test]

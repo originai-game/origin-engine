@@ -26,6 +26,7 @@ use og_blob::BlobWriter;
 use std::path::Path;
 
 mod authored;
+mod constraints;
 pub use authored::AuthoredClip;
 
 /// Per-vertex deltas of one morph target.
@@ -341,6 +342,10 @@ pub(crate) fn humanoid(
 pub fn wanted(src: &GltfSource) -> bool {
     src.doc.skins().next().is_some()
         || src.doc.animations().next().is_some()
+        || src
+            .doc
+            .nodes()
+            .any(|n| n.extension_value(constraints::EXTENSION).is_some())
         || src
             .doc
             .meshes()
@@ -941,6 +946,13 @@ fn cook_with(
     let mut strings = Strings(Vec::new());
     let order = model::node_order(doc, &mut |s| strings.add(s))?;
     let new_index = &order.new_index;
+    let constraints = constraints::read(doc, &order)?;
+    if !constraints.is_empty() {
+        notes.push(format!(
+            "{} VRMC_node_constraint drivers",
+            constraints.len()
+        ));
+    }
 
     // Skins.
     let mut skins = Vec::new();
@@ -1364,6 +1376,7 @@ fn cook_with(
     w.table("meta", &[meta], row_hash::<AnimMeta>())
         .table("nodes", &order.rows, row_hash::<NodeRow>())
         .table("hidden", &hidden, 0)
+        .table("constraints", &constraints, row_hash::<NodeConstraintRow>())
         .table("skins", &skins, row_hash::<SkinRow>())
         .table("joints", &joints, 0)
         .table("inverse_binds", &inverse_binds, 0)
