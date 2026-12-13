@@ -63,10 +63,8 @@ pub struct Template {
     pub height: f32,
     /// What its `-l` and `-r` parts are, for the art contract.
     pub sides: &'static str,
-    /// The bones its clips scale (a creature's body squashing, a front
-    /// view's thigh foreshortened as the knee lifts): the rigid parts
-    /// below them keep their shape.
-    pub scaled: &'static [&'static str],
+    /// Keep rigid parts at the root's scale instead of the parent's.
+    pub rigid_at_root_scale: bool,
     /// Rigid parts kept at their drawn angle to the root whatever turns
     /// the bones above them (a front view's feet stay flat on the ground
     /// as the knees bend, instead of swinging their heels inwards).
@@ -345,7 +343,7 @@ pub const HUMANOID_SIDE: Template = Template {
     ],
     height: 2.0,
     sides: "`-l` is the far side (drawn behind the body), `-r` the near side; the character faces right",
-    scaled: &[],
+    rigid_at_root_scale: false,
     level: &[],
 };
 
@@ -360,7 +358,7 @@ pub const HUMANOID_FRONT: Template = Template {
     ],
     height: 2.0,
     sides: "`-l` is the part on the image's left, `-r` on its right; the character faces the viewer",
-    scaled: &["leg-upper-l", "leg-upper-r"],
+    rigid_at_root_scale: false,
     level: &["foot-l", "foot-r"],
 };
 
@@ -538,7 +536,7 @@ pub const QUADRUPED: Template = Template {
     ],
     height: 1.2,
     sides: "`-l` is the far side (drawn behind the body), `-r` the near side; the animal faces right",
-    scaled: &[],
+    rigid_at_root_scale: false,
     level: &[],
 };
 
@@ -616,7 +614,7 @@ pub const CREATURE: Template = Template {
     legs: &[],
     height: 1.0,
     sides: "`-l` is the part on the image's left, `-r` on its right; limbs are numbered from the front (`limb-1`)",
-    scaled: &["body"],
+    rigid_at_root_scale: true,
     level: &[],
 };
 

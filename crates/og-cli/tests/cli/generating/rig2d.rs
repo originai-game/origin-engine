@@ -68,16 +68,18 @@ fn rig2d_cooks_native_fields_imports_and_captured_parts() {
         "content/imported.ts",
         "import {file,input,ref} from '@origingame/engine/author';export default file.rig2d({dragonbones:input.text('sources/skeleton.json'),atlas:input.text('sources/atlas.json'),texture:ref('base/atlas'),unit:11});",
     );
+    let animated = include_str!("../../../../../tests/fixtures/rig2d/content/creature.ts");
     for module in ["", "modules/north/"] {
         std::fs::create_dir_all(root.join(format!("{module}sources/parts"))).unwrap();
         image::RgbaImage::from_pixel(9, 13, image::Rgba([127, 83, 211, 255]))
             .save(root.join(format!("{module}sources/parts/body.png")))
             .unwrap();
-        write(
-            &format!("{module}content/creature.ts"),
-            "import {file} from '@origingame/engine/author';export default file.rig2d({parts:'sources/parts',template:'creature',pivots:{body:[3,5]},unit:13,filter:'nearest'});",
-        );
     }
+    write("content/creature.ts", animated);
+    write(
+        "modules/north/content/creature.ts",
+        "import {file} from '@origingame/engine/author';export default file.rig2d({parts:'sources/parts',template:'creature',pivots:{body:[3,5]},unit:13,filter:'nearest'});",
+    );
     let cook = || {
         og().args(["cook", ".", "--json"])
             .current_dir(&root)
@@ -121,7 +123,20 @@ fn rig2d_cooks_native_fields_imports_and_captured_parts() {
     );
     let creature = bundle.load_rig2d("base/creature").unwrap();
     assert_eq!(creature.texture, "base/creature#atlas");
-    assert!(!creature.clips.is_empty());
+    assert!(
+        bundle
+            .load_rig2d("north/creature")
+            .unwrap()
+            .clips
+            .is_empty()
+    );
+    assert_eq!(creature.clips.len(), 1);
+    let jump = &creature.clips[0];
+    assert_eq!(jump.name, "jump");
+    assert!(!jump.looping);
+    assert_eq!(creature.bones[jump.bones[0].bone].name, "body");
+    assert_eq!(jump.bones[0].translate[2].value, [0., 6.]);
+    assert_eq!(jump.events, [(0.625, "land".into())]);
     assert_eq!(
         bundle.load_texture(&creature.texture).unwrap().meta.width,
         creature.size[0]
@@ -159,6 +174,21 @@ fn rig2d_cooks_native_fields_imports_and_captured_parts() {
     );
     assert_eq!(changed.read("north/creature").unwrap().to_vec(), north);
     assert_ne!(changed.load_rig2d("base/creature").unwrap(), creature);
+    for invalid in [
+        animated.replace("bone: \"body\"", "bone: \"missing\""),
+        animated.replace("duration: 0.75", "duration: 0"),
+    ] {
+        assert_ne!(invalid, animated);
+        write("content/creature.ts", &invalid);
+        let out = cook();
+        assert!(!out.status.success(), "accepted {invalid}");
+        assert!(
+            text(&out).contains("content/creature.ts:"),
+            "{}",
+            text(&out)
+        );
+    }
+    write("content/creature.ts", animated);
     for invalid in [
         authored.replace("\"parent\":\"root\"", "\"parent\":\"tip\""),
         authored.replace("base/atlas", "base/hero"),

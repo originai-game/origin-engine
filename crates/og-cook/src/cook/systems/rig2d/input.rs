@@ -92,7 +92,14 @@ impl Prepared {
                     files.push(path);
                     captured.insert(file, bytes);
                 }
-                let (rig, image, made) = autorig::build(id, &input, &captured)?;
+                let (mut rig, image, made) = autorig::build(id, &input, &captured)?;
+                rig.clips = clips(
+                    input.clips,
+                    &rig.bones,
+                    &rig.slots,
+                    &rig.attachments,
+                    &rig.iks,
+                )?;
                 notes.extend(made);
                 atlas = Some(image);
                 (rig, input.conform)
@@ -110,9 +117,12 @@ impl Prepared {
     }
 }
 
-fn index(names: &[String], name: &str, kind: &str) -> Result<usize, String> {
+fn index<'a>(
+    mut names: impl Iterator<Item = &'a String>,
+    name: &str,
+    kind: &str,
+) -> Result<usize, String> {
     names
-        .iter()
         .position(|s| s == name)
         .ok_or_else(|| format!("no {kind} '{name}'"))
 }
@@ -129,11 +139,10 @@ fn armature(input: a::Armature, children: &[String]) -> Result<Armature2d, Strin
         .map(|s| s.name.clone())
         .collect::<Vec<_>>();
     let attachments = input.attachments.keys().cloned().collect::<Vec<_>>();
-    let iks = input.iks.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
-    let bone = |n: &str| index(&bones, n, "bone");
-    let slot = |n: &str| index(&slots, n, "slot");
-    let attachment = |n: &str| index(&attachments, n, "attachment");
-    Ok(Armature2d {
+    let bone = |n: &str| index(bones.iter(), n, "bone");
+    let slot = |n: &str| index(slots.iter(), n, "slot");
+    let attachment = |n: &str| index(attachments.iter(), n, "attachment");
+    let mut arm = Armature2d {
         name: String::new(),
         bones: input
             .bones
@@ -242,7 +251,7 @@ fn armature(input: a::Armature, children: &[String]) -> Result<Armature2d, Strin
                     } => (
                         slot,
                         AttachmentKind::Child {
-                            armature: index(children, &armature, "armature")?,
+                            armature: index(children.iter(), &armature, "armature")?,
                             clip,
                             at: at.unwrap_or([0.0; 2]),
                             rotation: rotation.unwrap_or(0.0),
@@ -316,106 +325,7 @@ fn armature(input: a::Armature, children: &[String]) -> Result<Armature2d, Strin
                 })
             })
             .collect::<Result<_, String>>()?,
-        clips: input
-            .clips
-            .into_iter()
-            .map(|c| {
-                let mut events = c
-                    .events
-                    .into_iter()
-                    .map(|k| (k.time, k.value))
-                    .collect::<Vec<_>>();
-                og_core::sort::sort_by(&mut events, |a, b| a.0.total_cmp(&b.0));
-                Ok(Clip2d {
-                    name: c.name,
-                    duration: c.duration,
-                    looping: c.looping.unwrap_or(true),
-                    bones: c
-                        .bones
-                        .into_iter()
-                        .map(|t| {
-                            Ok(BoneTimeline {
-                                bone: bone(&t.bone)?,
-                                rotate: keys(t.rotate, |r| {
-                                    Ok(Rotation {
-                                        degrees: r.degrees,
-                                        turn: match r.turn {
-                                            None | Some(a::Turn::Shorter) => Turn::Shorter,
-                                            Some(a::Turn::Clockwise { turns }) => {
-                                                Turn::Clockwise(turns)
-                                            }
-                                            Some(a::Turn::Counterclockwise { turns }) => {
-                                                Turn::Counterclockwise(turns)
-                                            }
-                                        },
-                                    })
-                                })?,
-                                skew: keys(t.skew, Ok)?,
-                                translate: keys(t.translate, Ok)?,
-                                scale: keys(t.scale, Ok)?,
-                            })
-                        })
-                        .collect::<Result<_, String>>()?,
-                    slots: c
-                        .slots
-                        .into_iter()
-                        .map(|t| {
-                            Ok(SlotTimeline {
-                                slot: slot(&t.slot)?,
-                                attachment: t
-                                    .attachment
-                                    .into_iter()
-                                    .map(|k| {
-                                        Ok((
-                                            k.time,
-                                            k.value.as_deref().map(attachment).transpose()?,
-                                        ))
-                                    })
-                                    .collect::<Result<_, String>>()?,
-                                color: keys(t.color, Ok)?,
-                                offset: keys(t.offset, Ok)?,
-                            })
-                        })
-                        .collect::<Result<_, String>>()?,
-                    deforms: c
-                        .deforms
-                        .into_iter()
-                        .map(|(n, k)| {
-                            Ok(DeformTimeline {
-                                attachment: attachment(&n)?,
-                                keys: keys(k, Ok)?,
-                            })
-                        })
-                        .collect::<Result<_, String>>()?,
-                    order: c
-                        .order
-                        .into_iter()
-                        .map(|k| {
-                            Ok((
-                                k.time,
-                                k.value.iter().map(|n| slot(n)).collect::<Result<_, _>>()?,
-                            ))
-                        })
-                        .collect::<Result<_, String>>()?,
-                    iks: c
-                        .iks
-                        .into_iter()
-                        .map(|(n, k)| {
-                            Ok(IkTimeline {
-                                ik: index(&iks, &n, "IK")?,
-                                keys: keys(k, |v| {
-                                    Ok(IkKey {
-                                        weight: v.weight,
-                                        counterclockwise: v.counterclockwise,
-                                    })
-                                })?,
-                            })
-                        })
-                        .collect::<Result<_, String>>()?,
-                    events,
-                })
-            })
-            .collect::<Result<_, String>>()?,
+        clips: Vec::new(),
         skins: input
             .skins
             .into_iter()
@@ -434,7 +344,123 @@ fn armature(input: a::Armature, children: &[String]) -> Result<Armature2d, Strin
                 })
             })
             .collect::<Result<_, String>>()?,
-    })
+    };
+    arm.clips = clips(
+        input.clips,
+        &arm.bones,
+        &arm.slots,
+        &arm.attachments,
+        &arm.iks,
+    )?;
+    Ok(arm)
+}
+
+fn clips(
+    input: Vec<a::Clip>,
+    bones: &[Bone2d],
+    slots: &[Slot2d],
+    attachments: &[Attachment2d],
+    iks: &[Ik2d],
+) -> Result<Vec<Clip2d>, String> {
+    let bone = |n: &str| index(bones.iter().map(|b| &b.name), n, "bone");
+    let slot = |n: &str| index(slots.iter().map(|s| &s.name), n, "slot");
+    let attachment = |n: &str| index(attachments.iter().map(|a| &a.name), n, "attachment");
+    input
+        .into_iter()
+        .map(|c| {
+            let mut events = c
+                .events
+                .into_iter()
+                .map(|k| (k.time, k.value))
+                .collect::<Vec<_>>();
+            og_core::sort::sort_by(&mut events, |a, b| a.0.total_cmp(&b.0));
+            Ok(Clip2d {
+                name: c.name,
+                duration: c.duration,
+                looping: c.looping.unwrap_or(true),
+                bones: c
+                    .bones
+                    .into_iter()
+                    .map(|t| {
+                        Ok(BoneTimeline {
+                            bone: bone(&t.bone)?,
+                            rotate: keys(t.rotate, |r| {
+                                Ok(Rotation {
+                                    degrees: r.degrees,
+                                    turn: match r.turn {
+                                        None | Some(a::Turn::Shorter) => Turn::Shorter,
+                                        Some(a::Turn::Clockwise { turns }) => {
+                                            Turn::Clockwise(turns)
+                                        }
+                                        Some(a::Turn::Counterclockwise { turns }) => {
+                                            Turn::Counterclockwise(turns)
+                                        }
+                                    },
+                                })
+                            })?,
+                            skew: keys(t.skew, Ok)?,
+                            translate: keys(t.translate, Ok)?,
+                            scale: keys(t.scale, Ok)?,
+                        })
+                    })
+                    .collect::<Result<_, String>>()?,
+                slots: c
+                    .slots
+                    .into_iter()
+                    .map(|t| {
+                        Ok(SlotTimeline {
+                            slot: slot(&t.slot)?,
+                            attachment: t
+                                .attachment
+                                .into_iter()
+                                .map(|k| {
+                                    Ok((k.time, k.value.as_deref().map(attachment).transpose()?))
+                                })
+                                .collect::<Result<_, String>>()?,
+                            color: keys(t.color, Ok)?,
+                            offset: keys(t.offset, Ok)?,
+                        })
+                    })
+                    .collect::<Result<_, String>>()?,
+                deforms: c
+                    .deforms
+                    .into_iter()
+                    .map(|(n, k)| {
+                        Ok(DeformTimeline {
+                            attachment: attachment(&n)?,
+                            keys: keys(k, Ok)?,
+                        })
+                    })
+                    .collect::<Result<_, String>>()?,
+                order: c
+                    .order
+                    .into_iter()
+                    .map(|k| {
+                        Ok((
+                            k.time,
+                            k.value.iter().map(|n| slot(n)).collect::<Result<_, _>>()?,
+                        ))
+                    })
+                    .collect::<Result<_, String>>()?,
+                iks: c
+                    .iks
+                    .into_iter()
+                    .map(|(n, k)| {
+                        Ok(IkTimeline {
+                            ik: index(iks.iter().map(|ik| &ik.name), &n, "IK")?,
+                            keys: keys(k, |v| {
+                                Ok(IkKey {
+                                    weight: v.weight,
+                                    counterclockwise: v.counterclockwise,
+                                })
+                            })?,
+                        })
+                    })
+                    .collect::<Result<_, String>>()?,
+                events,
+            })
+        })
+        .collect()
 }
 
 fn influences(

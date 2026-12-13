@@ -1,19 +1,13 @@
 //! Layered-art rigging from explicit, captured PSD/PSB or PNG parts.
-//! The art contract supplies part names and layouts;
-//! this mechanism keeps its atlas, joints and clip construction native.
+//! Templates supply the skeleton and atlas, not motion.
 use super::texture::Image;
 use crate::cook::source_schemas::media::{clips::Filter, rig2d::Parts};
 use og_anim::{Rig2dAsset, SheetFilter};
 use std::collections::BTreeMap;
 
 mod atlas;
-mod clips;
-mod creature;
-mod front;
 mod mesh;
 mod parts;
-mod quadruped;
-mod side;
 mod skeleton;
 mod template;
 #[cfg(test)]
@@ -63,19 +57,11 @@ pub(crate) fn build(
         Some(Filter::Nearest) => SheetFilter::Nearest,
         _ => SheetFilter::Linear,
     };
-    let measure = clips::measure(&rig, template.legs, art.drawn_height());
-    rig.clips = match template.name {
-        "humanoid-side" => side::clips(&rig, &measure),
-        "humanoid-front" => front::clips(&rig, &measure),
-        "quadruped" => quadruped::clips(&rig, &measure),
-        _ => creature::clips(&rig, &measure),
-    };
     notes.push(format!(
-        "auto-rigged {} as {}: {} parts, {} clips, a {}x{} atlas",
+        "auto-rigged {} as {}: {} parts, a {}x{} atlas",
         art.label,
         template.name,
         art.parts.len(),
-        rig.clips.len(),
         packed.image.width,
         packed.image.height
     ));

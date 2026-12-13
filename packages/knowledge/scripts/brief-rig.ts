@@ -1,8 +1,9 @@
 // ------------------------------------------------------- the auto-rig's parts
 
 /**
- * The auto-rig's templates: a `type rig2d` with `parts`
- * (a layered PSD or a folder of PNGs) and one of these is rigged by the cook.
+ * file.rig2d({ parts, template, clips }) builds a skeleton and atlas from
+ * a layered PSD or PNG folder. Templates supply no animations. Put the
+ * clips your game plays beside `parts` using the same keys as `rig.clips`.
  */
 export const RIG_TEMPLATES = ["humanoid-side", "humanoid-front", "quadruped", "creature"] as const;
 export type RigTemplate = (typeof RIG_TEMPLATES)[number];

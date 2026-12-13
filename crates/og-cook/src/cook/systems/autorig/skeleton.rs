@@ -408,23 +408,11 @@ pub fn rig(
             mix: [0.5, 0.0, 0.0, 0.0],
         });
     }
-    // A bone the clips scale (a creature's body squashing, a thigh
-    // foreshortened) would scale the rigid parts below it too: each keeps
-    // the root's axes (unit length, square), so an eye stays round and a
-    // foot keeps its shape.
-    let below = |mut n: usize| {
-        while let Some(p) = nodes[n].parent {
-            if template.scaled.contains(&nodes[p].spec.name) {
-                return true;
-            }
-            n = p;
-        }
-        false
-    };
-    // A level part also keeps its drawn angle to the root.
+    // A creature's rigid features keep their shape. Level parts (front
+    // view feet) also keep their drawn angle to the root.
     for (i, n) in nodes.iter().enumerate() {
         let level = template.level.contains(&n.spec.name);
-        if n.spec.shape == Shape::Rigid && (below(i) || level) {
+        if n.spec.shape == Shape::Rigid && (template.rigid_at_root_scale || level) {
             transforms.push(TransformConstraint2d {
                 name: format!("rigid-{}", n.spec.name),
                 bones: vec![first_bone[i]],

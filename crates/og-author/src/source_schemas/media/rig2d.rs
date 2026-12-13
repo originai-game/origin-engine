@@ -41,6 +41,11 @@ pub struct Parts {
     pub template: String,
     #[serde(default)]
     pub pivots: BTreeMap<String, [f32; 2]>,
+    /// No preset motion. Supply the clips you play here, as in rig.clips.
+    /// Each part names its bone, slot and attachment; chains continue with
+    /// -2, -3, etc. Move root for the whole rig or ik-foot-l for a left foot.
+    #[serde(default)]
+    pub clips: Vec<Clip>,
     pub filter: Option<Filter>,
     #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "px/m"))]
     pub unit: Option<f32>,
