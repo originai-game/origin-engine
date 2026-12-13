@@ -1,6 +1,7 @@
 import { file, ref } from '@origingame/engine/author';
 
 export default file.particles({
+  "look": { "kind": "medium", "phase": 0.18 },
   "angularVelocity": [
     -20,
     20
@@ -95,7 +96,7 @@ export default file.particles({
       2.4000000953674316
     ]
   ],
-  "softDistance": 0.30000001192092896,
+  "softDistance": 0.16,
   "speed": [
     0.800000011920929,
     2

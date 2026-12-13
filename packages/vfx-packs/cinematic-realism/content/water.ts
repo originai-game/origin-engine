@@ -9,12 +9,12 @@ export default file.effect({
         0
       ],
       [
-        0.10000000149011612,
-        0.30000001192092896
+        0.08,
+        0.52
       ],
       [
-        0.4000000059604645,
-        0.15000000596046448
+        0.4,
+        0.22
       ],
       [
         1,
@@ -23,8 +23,10 @@ export default file.effect({
     ]
   },
   "look": {
-    "kind": "medium"
+    "kind": "emissive",
+    "opacity": 0.8,
+    "exposureWeight": 0.8
   },
   "doubleSided": true,
-  "softDepth": 0.019999999552965164
+  "softDepth": 0.005
 });
