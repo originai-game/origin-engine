@@ -80,6 +80,7 @@ pub(crate) struct VfxFacts {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(crate) struct ElementFact {
+    index: usize,
     kind: &'static str,
     at: f32,
     life: f32,
@@ -433,9 +434,11 @@ fn facts_from_vfx(bundle: &Bundle, id: &str, vfx: &Vfx) -> VfxFacts {
         elements: vfx
             .elements
             .iter()
-            .map(|e| {
+            .enumerate()
+            .map(|(index, e)| {
                 let name = |i: usize| vfx.params[i].name.clone();
                 ElementFact {
+                    index,
                     kind: e.kind.name(),
                     at: e.at,
                     life: e.life,
@@ -557,8 +560,12 @@ fn format_human(f: &VfxFacts) -> String {
     for e in &f.events {
         let _ = writeln!(out, "  event {} at {}s", e.name, e.time);
     }
-    for (i, e) in f.elements.iter().enumerate() {
-        let _ = write!(out, "  [{i}] {} at {}s, life {}s", e.kind, e.at, e.life);
+    for e in &f.elements {
+        let _ = write!(
+            out,
+            "  [{}] {} at {}s, life {}s",
+            e.index, e.kind, e.at, e.life
+        );
         for (key, value) in [
             ("when", &e.when),
             ("amount", &e.amount),

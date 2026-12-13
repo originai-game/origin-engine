@@ -24,7 +24,7 @@ function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   return r.value;
 }
 const DIM: string = "__DIM__";
-const VARIANTS: Record<string, { params?: number[]; seed?: number; releaseTicks?: number; pivot?: [number, number] }> = __VARIANTS__;
+const VARIANTS: Record<string, { layers?: number[]; params?: number[]; seed?: number; releaseTicks?: number; pivot?: [number, number] }> = __VARIANTS__;
 const QUALITY: string = "__QUALITY__";
 const CONTEXT: { motion: [number, number, number, number, number, number][]; sockets: boolean; stage?: string; enabled?: boolean; look?: string; scene?: string; position?: number[]; camera?: number[] | null; size?: number[]; quality?: string; engine?: string | null } = __CONTEXT__;
 const VIEW_HEIGHT = __H__;
@@ -41,6 +41,8 @@ function stage(world: World, mode: string): void {
   const rs = must(world.resource(og.RenderSettings));
   const show = mode === "show";
   if (show && contextReady) return;
+  // A fading layer must not brighten the neutral stage or change the next layer's exposure.
+  if (!show || (!CONTEXT.look && !CONTEXT.scene)) rs.autoExposure = false;
   // Grain changes every tick: over black it would measure the whole frame
   // as the effect. The show bundle keeps the project's authored grain.
   if (!show) must(world.resource(og.PostEffects)).filmGrain = 0;
@@ -138,8 +140,9 @@ function play(world: World, path: string): void {
 }
 
 function spawn(world: World, path: string, x: number, y: number, z: number): void {
-  const asset = must(og.load.vfx(world, path));
+  const original = must(og.load.vfx(world, path));
   const variant = VARIANTS[path]!;
+  const asset = variant.layers ? must(og.vfx.select(world, original, variant.layers)) : original;
   const at = CONTEXT.position ?? [0, 0, 0];
   const base = { x: at[0]! + x, y: at[1]! + y, z: at[2]! + z };
   const first = CONTEXT.motion[0];

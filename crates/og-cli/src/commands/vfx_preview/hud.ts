@@ -2,7 +2,7 @@
 import { og, type ParticleEmitter, type VfxAsset } from "@origingame/engine";
 import { createSignal, Effect, mount } from "@origingame/engine/ui";
 
-const variants: Record<string, { emitter: boolean; params?: Record<string, number>; seed: number }> = __VARIANTS__;
+const variants: Record<string, { emitter: boolean; layers?: number[]; params?: Record<string, number>; seed: number }> = __VARIANTS__;
 const context: { unit: number } = __CONTEXT__;
 const shown = createSignal<{ effect: ParticleEmitter | VfxAsset; params?: Record<string, number>; seed: number } | null>(null);
 
@@ -32,7 +32,12 @@ export default og.game({
     play(world, args) {
       const id = args.map(String).join(":");
       const variant = variants[id]!;
-      const effect = variant.emitter ? must(og.load.emitter(world, id)) : must(og.load.vfx(world, id));
+      if (variant.emitter) {
+        shown.set({ ...variant, effect: must(og.load.emitter(world, id)) });
+        return;
+      }
+      const original = must(og.load.vfx(world, id));
+      const effect = variant.layers ? must(og.vfx.select(world, original, variant.layers)) : original;
       shown.set({ ...variant, effect });
     },
   },

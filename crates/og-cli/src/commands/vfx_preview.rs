@@ -1,6 +1,6 @@
 //! `og preview vfx <content-id>... [--project DIR] [--out DIR] [--size WxH]
 //! [--params '{"power":0.5}'] [--seed 42] [--release SECONDS]
-//! [--hud [--unit PX]]
+//! [--hud [--unit PX]] [--layers 0,2-4] [--ticks 1,8-14,30]
 //! [--stage dusk|day] [--quality low|medium|high] [--no-cost | --cost-only | --together] [--keep] [--json]`: what an effect looks like, how big
 //! it is and what it costs, without writing a scene for it.
 //!
@@ -36,14 +36,15 @@
 //!    an effect with a `decal` that drew nothing over black (a bullet
 //!    hole, a skid mark) is measured once more from above on a ground lit
 //!    from straight overhead: its box is flat, what it left there;
-//! 3. **shots**: six frames in time order (`frameSeconds`), the impact
-//!    frame among them, spread over the time it is shown, or for an effect
+//! 3. **shots**: `--ticks` in time order (`frameTicks`, `frameSeconds`), or
+//!    six frames by default, expanding to fit distinct event beats. The
+//!    automatic samples cover the time it is shown, or for an effect
 //!    that leaves a mark (a `decal`) over the time it drew anything else
 //!    over black and a quarter more, so the last shows what is left, the
 //!    camera placed so the measured core fills the view (an effect that
 //!    draws nothing measurable gets the default view) and an effect
 //!    anchored at its centre raised to stand whole on the ground, each with the
-//!    render dump's draw calls and particle slots, tiled 3 x 2 into
+//!    render dump's draw calls and particle slots, tiled row-major into
 //!    `<out>/<effect>.png`, and the engine's warnings in that run that
 //!    quote the effect's id;
 //! 4. **cost**, one short traced run per effect: the 90th percentile of its
@@ -101,6 +102,12 @@ use std::path::{Path, PathBuf};
 pub struct PreviewVfxReq {
     /// One or more VFX content IDs or `content/*.ts` file paths.
     pub effects: Vec<String>,
+    /// Spawn-relative 60 Hz ticks in ascending order, e.g. 12 or 1,8-14,30. Up to 60 frames, row-major. Defaults to six frames, expanding for more distinct event ticks. Includes each reachable event's first occurrence.
+    #[serde(default)]
+    pub ticks: Option<String>,
+    /// Isolate zero-based file.vfx element indices from inspect vfx, e.g. 0,2-4. Keeps authored order, seed and when switches.
+    #[serde(default)]
+    pub layers: Option<String>,
     /// Preview file.vfx or file.particles on a full-screen HUD Effect instead of a world stage. No bounds or GPU cost pass.
     #[serde(default)]
     pub hud: bool,
@@ -284,6 +291,27 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
             .ok_or_else(|| format!("--size {v}: <width>x<height>"))?,
         None => (960, 540),
     };
+    let ticks = req
+        .ticks
+        .as_deref()
+        .map(|s| indices(s, "--ticks", 60))
+        .transpose()?;
+    let layers = req
+        .layers
+        .as_deref()
+        .map(|s| indices(s, "--layers", og_cook::vfx::MAX_ELEMENTS))
+        .transpose()?;
+    if let Some(frames) = &ticks {
+        if req.together {
+            return Err("--ticks requires individual previews, omit --together".into());
+        }
+        let (cols, rows) = grid(frames.len());
+        if u64::from(size.0) * u64::from(size.1) > 64 * 1024 * 1024 / u64::from(cols * rows) {
+            return Err(
+                "--ticks sheet exceeds 64 megapixels; reduce --size or split the range".into(),
+            );
+        }
+    }
     let quality = match req.quality.as_deref() {
         None => String::new(),
         Some(v @ ("low" | "medium" | "high")) => v.to_owned(),
@@ -316,6 +344,8 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
         .map(|o| ctx.resolve_caller_path(o).to_string_lossy().into_owned());
     Ok(Args {
         effects: req.effects,
+        ticks,
+        layers,
         hud_unit,
         params: req.params,
         seed: req.seed,
@@ -394,6 +424,8 @@ const SPACING: f64 = 4.0;
 
 struct Args {
     effects: Vec<String>,
+    ticks: Option<Vec<u32>>,
+    layers: Option<Vec<u32>>,
     hud_unit: Option<f32>,
     params: BTreeMap<String, f32>,
     seed: Option<u32>,
@@ -416,6 +448,29 @@ struct Args {
     scene: String,
     position: [f64; 3],
     camera: Option<[f64; 7]>,
+}
+
+fn indices(text: &str, flag: &str, limit: usize) -> Result<Vec<u32>, String> {
+    let invalid = || format!("{flag}: expected up to {limit} increasing indices, e.g. 1,3-5");
+    let mut result = Vec::new();
+    for part in text.split(',') {
+        let (a, b) = part.split_once('-').unwrap_or((part, part));
+        let start = a.parse::<u32>().map_err(|_| invalid())?;
+        let end = b.parse::<u32>().map_err(|_| invalid())?;
+        if start > end
+            || result.last().is_some_and(|&last| last >= start)
+            || (end - start) as usize >= limit - result.len()
+        {
+            return Err(invalid());
+        }
+        result.extend(start..=end);
+    }
+    Ok(result)
+}
+
+fn grid(n: usize) -> (u32, u32) {
+    let cols = (n as f64).sqrt().ceil() as u32;
+    (cols, (n as u32).div_ceil(cols))
 }
 
 fn release_ticks(seconds: f64) -> Result<u32, String> {
@@ -457,6 +512,9 @@ struct Timing {
     /// Seconds it is shown and timed.
     show: f64,
     elements: Vec<String>,
+    layers: Vec<Value>,
+    beats: Vec<u32>,
+    ticks: Option<Vec<u32>>,
 }
 
 /// What an effect was measured to cover: the box everything it drew
@@ -693,6 +751,9 @@ impl Timing {
             release: None,
             impact: impact.map(f64::from),
             elements,
+            layers: Vec::new(),
+            beats: Vec::new(),
+            ticks: None,
             show: duration.max(if looping { LOOP_SHOW } else { 0.2 }),
         }
     }
@@ -705,16 +766,63 @@ impl Timing {
         let release = at.min(stop);
         self.release = Some((release, stop));
         self.show = (stop + tail).max(release + 0.2);
-        self.impact = self.impact.and_then(|impact| {
-            let cue = (impact * TICK).round() / TICK;
-            if let Some((_, end)) = fx.sustain_ticks(rate) {
-                let outro = end as f64 / TICK;
-                if cue >= outro {
-                    return (!fx.early_release(at, rate)).then_some(at + (cue - outro));
-                }
+    }
+
+    fn events(&mut self, fx: &Vfx, release: Option<u32>) {
+        let rate = TICK as f32;
+        let len = fx.length_ticks(rate);
+        let first = |time: f32| {
+            let tick = ((f64::from(time) * TICK).round() as u64).min(len);
+            let tick = if fx.looping { tick % len } else { tick };
+            if let Some((begin, end)) = fx.sustain_ticks(rate)
+                && tick >= end
+            {
+                let at = u64::from(release?);
+                return (at >= begin).then_some(at + (tick - end));
             }
-            (cue < at).then_some(cue)
-        });
+            release
+                .is_none_or(|at| tick < u64::from(at))
+                .then_some(tick)
+        };
+        self.impact = fx
+            .events
+            .iter()
+            .find(|e| e.name == IMPACT)
+            .and_then(|e| first(e.time))
+            .map(|tick| tick as f64 / TICK);
+        self.beats = fx
+            .events
+            .iter()
+            .filter_map(|e| first(e.time))
+            .map(|t| t as u32)
+            .collect();
+        self.beats.sort_unstable();
+        self.beats.dedup();
+    }
+
+    fn sheet_ticks(&self, span: f64) -> Vec<u32> {
+        if let Some(ticks) = &self.ticks {
+            return ticks.clone();
+        }
+        let mut free = self
+            .samples(FRACTIONS, span)
+            .map(|s| (s * TICK).round() as u32)
+            .to_vec();
+        let mut result = Vec::new();
+        for &beat in &self.beats {
+            // Reserve a different tile for each beat, even on consecutive ticks.
+            if let Some((i, _)) = free
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, t)| t.abs_diff(beat))
+            {
+                free.remove(i);
+            }
+            result.push(beat);
+        }
+        result.extend(free);
+        result.sort_unstable();
+        result
     }
 
     /// Include the impact in both measuring views and the contact sheet.
@@ -814,17 +922,30 @@ fn timeline(bundle: &Bundle, effect: &Effect, a: &Args) -> Result<(Timing, Value
         return Ok((timing, json!({"emitter":true,"seed":a.seed.unwrap_or(1)})));
     }
     let vfx = bundle.vfx(id, &bytes).map_err(|e| (1, e.to_string()))?;
+    if let Some(last) = a.layers.as_ref().and_then(|v| v.last())
+        && *last as usize >= vfx.elements.len()
+    {
+        return Err((
+            2,
+            format!(
+                "{id}: --layers index {last} out of range for {} elements",
+                vfx.elements.len()
+            ),
+        ));
+    }
     let params = ordered_params(id, &vfx.params, &a.params).map_err(|e| (2, e))?;
-    let impact = vfx.events.iter().find(|e| e.name == IMPACT).map(|e| e.time);
     let values = vfx.values(&params);
     let mut elements = Vec::new();
     let mut tail = 0.0_f32;
-    for (_, e) in vfx
-        .elements
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| vfx.plays(*i, &values))
-    {
+    let mut layers = Vec::new();
+    for (i, e) in vfx.elements.iter().enumerate() {
+        let selected = a.layers.as_ref().is_none_or(|v| v.contains(&(i as u32)));
+        let enabled = vfx.plays(i, &values);
+        layers.push(json!({"index": i, "kind": e.kind.name(), "selected": selected, "enabled": enabled,
+            "at": e.at, "life": e.life, "amount": vfx.amount(i, &values), "stretch": vfx.stretch(i, &values)}));
+        if !selected || !enabled {
+            continue;
+        }
         elements.push(e.kind.name().to_string());
         if a.release_ticks.is_some() {
             tail = tail.max(match &e.kind {
@@ -836,8 +957,13 @@ fn timeline(bundle: &Bundle, effect: &Effect, a: &Args) -> Result<(Timing, Value
             });
         }
     }
-    let mut timing = Timing::new(vfx.duration, vfx.looping, impact, elements);
+    let mut timing = Timing::new(vfx.duration, vfx.looping, None, elements);
+    timing.events(&vfx, a.release_ticks);
+    timing.layers = layers;
     let mut variant = json!({"params":params,"seed":a.seed.unwrap_or(1)});
+    if let Some(layers) = &a.layers {
+        variant["layers"] = json!(layers);
+    }
     if let Some(ticks) = a.release_ticks {
         variant["releaseTicks"] = json!(ticks);
         timing.released(&vfx, ticks, f64::from(tail));
@@ -905,18 +1031,18 @@ fn view_command(b: Option<Bounds>, lift: f64) -> String {
     )
 }
 
-/// What the six shots of one effect gave.
+/// What the shots of one effect gave.
 struct Shots {
     sheet: PathBuf,
     draws: u64,
     particles: u64,
     /// The engine's warnings of the run that name the effect.
     warnings: Vec<String>,
-    /// Seconds from the effect's start to each frame.
-    times: [f64; FRACTIONS.len()],
+    /// Ticks from the effect's start to each frame.
+    ticks: Vec<u32>,
 }
 
-/// Step 3: the six shots of each effect, tiled into its sheet under `out`.
+/// Step 3: the shots of each effect, tiled into its sheet under `out`.
 fn shots(
     stage: &Stage,
     bundle: &Path,
@@ -939,7 +1065,8 @@ fn shots(
         let mut taken = Vec::new();
         for &i in chunk {
             let tm = &timing[i];
-            let start = t + 0.2;
+            // Round the origin once, so every offset lands on its requested probe tick.
+            let start = ((t + 0.2) * TICK).round() / TICK;
             // An effect that leaves a mark lasts as long as the mark: its
             // shots are spread over the time it drew anything else and a
             // quarter more, so the last shows what is left.
@@ -949,7 +1076,7 @@ fn shots(
                 }
                 _ => tm.show,
             };
-            let times = tm.samples(FRACTIONS, span);
+            let ticks = tm.sheet_ticks(span);
             if !hud {
                 let lift = if stage.context["enabled"] == true {
                     0.0
@@ -964,18 +1091,20 @@ fn shots(
                 commands.push(format!("{:.3}:lift:{lift:.4}", t + 0.1));
             }
             commands.push(format!("{start:.3}:play:{}", effects[i].id));
-            for (n, dt) in times.iter().enumerate() {
-                let at = start + dt;
+            for (n, &tick) in ticks.iter().enumerate() {
+                let at = start + f64::from(tick) / TICK;
                 commands.push(format!("{at:.3}:screenshot:s{i}-{n}.png"));
                 if !hud {
                     commands.push(format!("{at:.3}:dump_render:s{i}-{n}.json"));
                 }
             }
-            t = start + tm.show;
+            t = start
+                + tm.show
+                    .max((f64::from(*ticks.last().unwrap()) + 1.0) / TICK);
             if !hud {
                 commands.push(format!("{t:.3}:clear"));
             }
-            taken.push(times);
+            taken.push(ticks);
         }
         let (summary, dir) = stage.run(bundle, size, commands, t + 0.3, &[])?;
         // "WARN tick N: <text>", the run's log; each effect keeps the
@@ -987,7 +1116,7 @@ fn shots(
             .filter_map(Value::as_str)
             .map(|l| l.split_once(": ").map_or(l, |(_, text)| text))
             .collect();
-        for (&i, times) in chunk.iter().zip(taken) {
+        for (&i, ticks) in chunk.iter().zip(taken) {
             let quoted = format!("'{}'", effects[i].id);
             let mut warnings: Vec<String> = logged
                 .iter()
@@ -997,15 +1126,16 @@ fn shots(
             if timing[i].elements.is_empty() {
                 warnings.push("No elements active for these parameters".into());
             }
-            let mut sheet = RgbaImage::new(size.0 * 3, size.1 * 2);
+            let (cols, rows) = grid(ticks.len());
+            let mut sheet = RgbaImage::new(size.0 * cols, size.1 * rows);
             let (mut draws, mut particles) = (0, 0);
-            for n in 0..FRACTIONS.len() as u32 {
+            for n in 0..ticks.len() as u32 {
                 let frame = open(&dir.join(format!("s{i}-{n}.png")))?;
                 image::imageops::overlay(
                     &mut sheet,
                     &frame,
-                    i64::from((n % 3) * size.0),
-                    i64::from((n / 3) * size.1),
+                    i64::from((n % cols) * size.0),
+                    i64::from((n / cols) * size.1),
                 );
                 if hud {
                     continue;
@@ -1041,7 +1171,7 @@ fn shots(
                 draws,
                 particles,
                 warnings,
-                times,
+                ticks,
             });
         }
         stage.done(&dir);
@@ -1427,6 +1557,13 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
         .map(|e| asset_id(&p.root, e, &index, a.hud_unit.is_some()))
         .collect::<Result<_, _>>()
         .map_err(|e| (if a.hud_unit.is_some() { 2 } else { 1 }, e))?;
+    if a.layers.is_some() && effects.iter().any(|e| e.factory != "vfx") {
+        return Err((
+            2,
+            "--layers requires file.vfx; baked sheets and standalone emitters have no composition"
+                .into(),
+        ));
+    }
     if !a.params.is_empty() && effects.iter().any(|e| e.factory == "particles") {
         return Err((
             2,
@@ -1517,7 +1654,7 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
     std::fs::write(scratch.join("project.ts"), format!(
         "import {{ defineProject }} from '@origingame/engine/author';\nexport default defineProject({{name:'VFX preview',id:'vfx-preview',entry:'entry.ts',create:{{form:'{dim}'}}}});\n"
     )).map_err(|e| fail(e.to_string()))?;
-    let context = if let Some(unit) = a.hud_unit {
+    let mut context = if let Some(unit) = a.hud_unit {
         json!({"hud":true, "unit":unit, "size":a.size, "engine":p.engine})
     } else {
         json!({
@@ -1528,6 +1665,9 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
             "stage": a.stage, "size": a.size, "quality": a.quality, "engine": p.engine,
         })
     };
+    if let Some(ticks) = &a.ticks {
+        context["ticks"] = json!(ticks);
+    }
     let mut stage = Stage {
         project: &p,
         package: &package,
@@ -1543,7 +1683,7 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
     let mut code = og_cook::cook::CodeGraph::default();
     let hud = if a.hud_unit.is_some() {
         for e in &effects {
-            stage.variants.insert(e.id.clone(), json!({"emitter":e.factory == "particles", "params":a.params, "seed":a.seed.unwrap_or(1)}));
+            stage.variants.insert(e.id.clone(), json!({"emitter":e.factory == "particles", "params":a.params, "seed":a.seed.unwrap_or(1), "layers":a.layers}));
         }
         let bundle = stage.bundle(dim, a.size, "tier").map_err(fail)?;
         code =
@@ -1557,7 +1697,20 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
     let cooked = Bundle::open(&p.root.join("cooked")).map_err(|e| fail(e.to_string()))?;
     let mut timing = Vec::new();
     for e in &effects {
-        let (tm, variant) = timeline(&cooked, e, a)?;
+        let (mut tm, variant) = timeline(&cooked, e, a)?;
+        if let Some(ticks) = &a.ticks {
+            if f64::from(*ticks.last().unwrap()) > (tm.show * TICK).ceil() {
+                return Err((
+                    2,
+                    format!(
+                        "{}: --ticks exceeds the preview window of {:.0} ticks",
+                        e.id,
+                        (tm.show * TICK).ceil()
+                    ),
+                ));
+            }
+            tm.ticks = Some(ticks.clone());
+        }
         timing.push(tm);
         stage.variants.entry(e.id.clone()).or_insert(variant);
     }
@@ -1672,7 +1825,10 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
                 "impactSeconds": tm.impact.map(round3),
                 "releaseSeconds": tm.release.map(|r| round3(r.0)),
                 "shownSeconds": round3(tm.show),
-                "frameSeconds": s.times.iter().copied().map(round3).collect::<Vec<_>>(),
+                "frameSeconds": s.ticks.iter().map(|&t| round3(f64::from(t) / TICK)).collect::<Vec<_>>(),
+                "frameTicks": s.ticks,
+                "columns": grid(s.ticks.len()).0,
+                "layers": tm.layers,
                 "elements": tm.elements,
                 "bounds": bounds,
                 "core": core,
@@ -1787,6 +1943,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn preview_indices_keep_the_requested_frames_in_playback_order() {
+        assert_eq!(indices("0,2-4,9", "--ticks", 5).unwrap(), [0, 2, 3, 4, 9]);
+        assert_eq!(grid(1), (1, 1));
+        assert_eq!(grid(6), (3, 2));
+        for bad in ["", "-1", "4-3", "1-2,2", "1,0", "0-4294967295", "1-5,6"] {
+            assert!(indices(bad, "--ticks", 5).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn hud_has_its_own_scale_and_rejects_world_options_even_at_defaults() {
         let mut req: PreviewVfxReq =
             serde_json::from_value(json!({"effects":["base/hit"],"hud":true})).unwrap();
@@ -1815,17 +1981,32 @@ mod tests {
     }
 
     #[test]
+    fn sheet_reserves_neighboring_beats_but_never_changes_explicit_ticks() {
+        let mut tm = Timing::new(1.8, false, None, vec![]);
+        tm.beats = vec![18, 19];
+        let frames = tm.sheet_ticks(tm.show);
+        assert_eq!(frames.len(), 6);
+        assert!(frames.windows(2).any(|pair| pair == [18, 19]));
+        tm.ticks = Some(vec![12]);
+        assert_eq!(tm.sheet_ticks(tm.show), [12]);
+    }
+
+    #[test]
     fn release_shows_hold_outro_and_decay_in_both_passes() {
         let mut fx = Vfx {
             duration: 1.5,
             looping: false,
             sustain: Some([0.304, 1.0]),
-            events: vec![],
+            events: vec![og_cook::vfx::VfxEventKey {
+                name: IMPACT.into(),
+                time: 1.25,
+            }],
             elements: vec![],
             params: vec![],
         };
         let preview = |fx: &Vfx, ticks| {
-            let mut tm = Timing::new(fx.duration, fx.looping, Some(1.25), vec![]);
+            let mut tm = Timing::new(fx.duration, fx.looping, None, vec![]);
+            tm.events(fx, Some(ticks));
             tm.released(fx, ticks, 0.75);
             tm
         };
