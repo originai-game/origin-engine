@@ -501,9 +501,9 @@ impl Tree {
                             }
                             self.paint = true;
                         }
-                        // An `<Effect>`'s effect, seed, delay, restart key
+                        // An `<Effect>`'s effect, params, seed, delay, restart key
                         // and px a unit (`effect`).
-                        "effect" | "seed" | "delay" | "restart" | "unit"
+                        "effect" | "params" | "seed" | "delay" | "restart" | "unit"
                             if self.els[e as usize].effect.is_some() =>
                         {
                             self.set_effect(e, name, value);

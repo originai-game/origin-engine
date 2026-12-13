@@ -1027,6 +1027,8 @@ impl Tree {
     pub fn set_time(&mut self, t: f64, reduced_motion: bool) {
         self.time = t;
         self.motion.set_reduced_motion(reduced_motion);
+        // Purely decorative effects stop requesting frames while reduced.
+        self.paint |= self.effects.reduced != reduced_motion;
         self.effects.reduced = reduced_motion;
     }
 

@@ -20,11 +20,12 @@ import { createSignal } from "../src/ui/signals.ts";
 import { UiReactor } from "../src/ui/reactive.ts";
 import { hot } from "../src/ui/hot.ts";
 
-const SOURCE = `import { View, Text, Show, Switch, Match } from "@origingame/engine/ui";
+const SOURCE = `import { View, Text, Effect, Show, Switch, Match } from "@origingame/engine/ui";
 export function Hud(props: { hp: number; on: boolean; press: (e: unknown) => void; root?: { description: string } }) {
   return (
     <View {...props.root} class="p-4 bg-surface" onPress={props.press} onLayout={props.press}>
       <Text class="text-fg">HP {props.hp}</Text>
+      <Effect params={[1, 0, 0.5, props.hp]} />
       <Show when={props.on}><Text>on</Text></Show>
       <Switch fallback={<Text>low</Text>}>
         <Match when={props.hp > 3}><Text class="text-ok">high</Text></Match>
@@ -121,18 +122,22 @@ test("a TSX component's ops, its updates and its events", async () => {
     expect(first).toContainEqual({ op: "listen", id: 2, event: "press", on: true });
     expect(first).toContainEqual({ op: "createText", id: 4, text: "HP " });
     expect(first).toContainEqual({ op: "createText", id: 5, text: "3" });
+    const effect = first.find(op => op.op === "create" && op.tag === "effect");
+    if (effect?.op !== "create") throw new Error("missing Effect");
+    expect(first).toContainEqual({ op: "setProp", id: effect.id, name: "params", value: "1,0,0.5,3" });
     expect(first.at(-1)).toEqual({ op: "insert", parent: 0, child: 1, before: 0xffffffff });
     // The mount is one grid cell over the surface: a component's root is stretched to it.
     expect(first).toContainEqual({ op: "setClass", id: 1, text: "absolute inset-0 grid grid-cols-1 grid-rows-1" });
     expect(first.some((op) => op.op === "createText" && op.text === "on")).toBe(false);
     expect(first.filter(op => op.op === "createText").map(op => op.text).filter(text => text === "low" || text === "high")).toEqual(["low"]);
 
-    // A changed signal sends only its text; the branch shows when `on` does.
+    // A changed signal updates text and effect params; the branch shows when `on` does.
     hp.set(4);
     on.set(true);
     renderers.get(worldId)!.flush();
     const second = batches[1]!;
     expect(second).toContainEqual({ op: "setText", id: 5, text: "4" });
+    expect(second).toContainEqual({ op: "setProp", id: effect.id, name: "params", value: "1,0,0.5,4" });
     // The Switch's case changes with hp: "high" is made, with its class, and "low" goes.
     expect(second.filter(op => op.op === "createText").map(op => op.text).sort()).toEqual(["high", "on"]);
     expect(second).toContainEqual({ op: "setClass", id: expect.any(Number), text: "text-ok" });

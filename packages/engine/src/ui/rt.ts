@@ -55,7 +55,7 @@ export const HOST_PROPS: ReadonlySet<string> = new Set([
   "value", "placeholder", "type", "inputMode", "autoComplete", "secret",
   "multiline", "rows", "maxLength", "readOnly",
   // Vector, path, effect, text & icon
-  "closed", "fit", "d", "fillRule", "effect", "seed", "delay", "restart", "unit",
+  "closed", "fit", "d", "fillRule", "effect", "params", "seed", "delay", "restart", "unit",
   "ruby", "revealChars", "charFx", "glyph", "glyphFallback", "name", "spotlight",
   // Audio, haptics & motion juice cues
   "sound", "exitSound", "haptic", "cue", "cueKey", "trauma",
@@ -470,6 +470,9 @@ export function prop(node: UiNode, name: string, value: unknown): void {
   if (name === "material") { ui.setMaterial(node, value as UiMaterialBinding | undefined); return; }
   if (name === "points") { ui.setPoints(node, (value ?? []) as readonly number[]); return; }
   if (name === "viewBox") { ui.setViewBox(node, value as readonly number[] | undefined); return; }
+  if (name === "params" && value != null && (!Array.isArray(value) || value.length > 4 || value.some(n => !Number.isFinite(n)))) {
+    throw new Error("og.ui: Effect params needs at most four finite numbers");
+  }
   if (name === "onAction") {
     // Input actions where focus is: their names as one prop, one listener.
     const actions = (value ?? {}) as Record<string, ((e: UiEvent) => void) | undefined>;
@@ -484,7 +487,7 @@ export function prop(node: UiNode, name: string, value: unknown): void {
 
 const UNSET = Symbol("unset");
 
-const ARRAY_HOST_PROPS = new Set(["points", "viewBox", "lift", "worldSize", "worldNormal", "lod"]);
+const ARRAY_HOST_PROPS = new Set(["points", "viewBox", "params", "lift", "worldSize", "worldNormal", "lod"]);
 
 function propEqual(name: string, a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;

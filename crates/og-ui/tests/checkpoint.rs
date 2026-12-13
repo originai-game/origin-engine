@@ -773,6 +773,103 @@ fn effect_plays_a_composed_effects_elements_and_what_it_cues() {
 }
 
 #[test]
+fn effect_params_select_draws_and_cues_on_each_play() {
+    use og_bundle::vfx::Vfx;
+    use og_ui::tree::{EffectPart, EffectSource, EffectSprite};
+    let vfx = Vfx::from_compact_json(
+        r#"{
+            "duration": 1,
+            "params": [{"name":"on"},{"name":"size","default":1},{"name":"shake"},{"name":"gain"}],
+            "events": [{"time":0.25,"name":"impact"}],
+            "elements": [
+                {"when":"on","amount":"size","life":1,"node":{"kind":"glow","size":10}},
+                {"when":"on","amount":"size","life":1,"node":{"kind":"flipbook","asset":"fx/star","size":10}},
+                {"when":"on","amount":"shake","at":0.25,"node":{"kind":"shake","trauma":0.5}},
+                {"when":"on","amount":"gain","at":0.25,"node":{"kind":"sound","asset":"fx/hit"}}
+            ]
+        }"#,
+    )
+    .unwrap();
+    let source = EffectSource {
+        vfx: std::sync::Arc::new(vfx),
+        parts: vec![
+            EffectPart::None,
+            EffectPart::Sprite(EffectSprite {
+                texture: 3,
+                frames: vec![([0.0, 0.0, 1.0, 1.0], 1.0)],
+                looped: false,
+                aspect: 1.0,
+            }),
+            EffectPart::None,
+            EffectPart::Sound(7),
+        ],
+    };
+    let mut tree = pack_tree();
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::Effect);
+    b.class(1, "size-0 text-white");
+    b.prop(1, "params", "1,2,0.5,0.75");
+    b.prop(1, "effect", "7");
+    b.listen(1, UiEventKind::Cue);
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+    tree.resolve_effects(&|_| Some(source.clone()));
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    let mut frame = |tree: &mut Tree, tick, reduced| {
+        tree.set_tick(tick, 60);
+        tree.set_time(tick as f64 / 60.0, reduced);
+        tree.present(&mut fonts, &mut atlas, &icons);
+    };
+    let set = |tree: &mut Tree, name: &str, value: &str| {
+        let mut b = Batch::default();
+        b.prop(1, name, value);
+        tree.apply(b.ops()).unwrap();
+    };
+    frame(&mut tree, 0, false);
+    assert_eq!(tree.drawn.quads.len(), 2);
+    assert_eq!(tree.drawn.quads[0].rect[2], 8.0, "glow core");
+    assert_eq!(tree.drawn.quads[1].rect[3], 20.0, "flipbook");
+    set(&mut tree, "params", "1,2.0,0.5,0.75");
+    frame(&mut tree, 15, false);
+    assert_eq!(
+        tree.take_shakes(),
+        vec![0.25],
+        "equal values did not restart"
+    );
+    assert_eq!(tree.take_sounds()[0].volume, 0.75);
+    let _ = tree.take_events();
+
+    set(&mut tree, "params", "");
+    frame(&mut tree, 16, false);
+    assert!(tree.drawn.quads.is_empty(), "defaults disable both draws");
+    frame(&mut tree, 31, false);
+    assert!(tree.take_sounds().is_empty());
+    assert!(tree.take_shakes().is_empty());
+    let _ = tree.take_events();
+    set(&mut tree, "params", "1");
+    frame(&mut tree, 32, false);
+    assert_eq!(tree.drawn.quads[1].rect[3], 10.0, "default size");
+
+    set(&mut tree, "params", "1,2,0.5,0.75");
+    frame(&mut tree, 33, false);
+    set(&mut tree, "restart", "again");
+    frame(&mut tree, 40, true);
+    frame(&mut tree, 48, true);
+    assert!(tree.take_sounds().is_empty(), "restart reset the clock");
+    frame(&mut tree, 55, true);
+    assert!(tree.drawn.quads.is_empty());
+    assert!(tree.take_shakes().is_empty());
+    assert_eq!(tree.take_sounds()[0].volume, 0.75);
+    assert!(
+        tree.take_events()
+            .iter()
+            .any(|e| e.event == UiEventKind::Cue && &*e.key == "impact")
+    );
+}
+
+#[test]
 fn flying_node_leaves_its_anchor_for_a_named_node_and_arrives_once() {
     let mut tree = pack_tree();
     let mut fonts = face();
@@ -1209,6 +1306,13 @@ fn pack_effect_slots_follow_states_and_live_pack_replacement() {
         particles(&tree),
         0,
         "reduced motion suppresses pack particles too"
+    );
+    tree.set_time(1.0, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(
+        particles(&tree),
+        5,
+        "leaving reduced motion resumes drawing"
     );
 }
 

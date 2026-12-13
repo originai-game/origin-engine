@@ -15,8 +15,9 @@
 //! emitter shape is the node's box (its x and y half extents are the
 //! box's); any other shape is born at its element's place. It starts when
 //! the node first paints (`delay` seconds later when given) and starts
-//! again when `restart` changes; its randomness is `seed` and the tick it
-//! started, so a replay draws the same.
+//! again when `restart`, `seed` or the effective `params` change;
+//! its randomness is `seed` and the tick it started, so a replay draws
+//! the same.
 //!
 //! What plays: its emitters (shape, emission, motion and look over life,
 //! as a box of its size in the node's ink times its colour, a disc with
@@ -35,7 +36,7 @@
 use super::Tree;
 use super::input::Play;
 use super::ops::{Event, EventBit, Fired};
-use og_bundle::vfx::{Vfx, VfxCue, VfxDrawKind, VfxElement, VfxInstance, VfxKind};
+use og_bundle::vfx::{MAX_PARAMS, Vfx, VfxCue, VfxDrawKind, VfxElement, VfxInstance, VfxKind};
 use og_core::glam::{Mat4, Vec3};
 use og_core::math;
 use og_draw::paint::{IMAGE_FILL, Paint, PaintBlend, PaintKind, PaintQuad};
@@ -237,6 +238,10 @@ pub(crate) struct Effect {
     handle: f64,
     /// Explicit effect prop; absence follows the pack, zero suppresses it.
     given: Option<f64>,
+    /// Overrides in declaration order, NaN for an asset default.
+    overrides: [f32; MAX_PARAMS],
+    /// Values resolved against the current source for both step and paint.
+    params: [f32; MAX_PARAMS],
     /// `seed`.
     seed: u32,
     /// `delay`: seconds from the node's first paint (or its restart) to
@@ -295,6 +300,8 @@ impl Default for Effect {
         Effect {
             handle: f64::NAN,
             given: None,
+            overrides: [f32::NAN; MAX_PARAMS],
+            params: [0.0; MAX_PARAMS],
             seed: 0,
             delay: 0.0,
             restart: 0,
@@ -318,7 +325,7 @@ fn key(text: &str) -> u64 {
 }
 
 impl Effect {
-    /// A prop of the node (`effect`, `seed`, `delay`, `restart`, `unit`):
+    /// A prop of the node (`effect`, `params`, `seed`, `delay`, `restart`, `unit`):
     /// whether `name` is one. `effect` is the handle's number (empty or 0:
     /// none); a new one, like a new `restart`, starts it again from
     /// nothing.
@@ -326,6 +333,20 @@ impl Effect {
         match name {
             "effect" => {
                 self.given = value.trim().parse::<f64>().ok();
+            }
+            "params" => {
+                // TS arrays arrive comma-separated. Keep missing slots in place.
+                self.overrides.fill(f32::NAN);
+                for (slot, raw) in self.overrides.iter_mut().zip(value.split(',')) {
+                    *slot = raw.trim().parse().unwrap_or(f32::NAN);
+                }
+                if let Some(source) = &self.source {
+                    let params = source.vfx.values(&self.overrides);
+                    if params != self.params {
+                        self.params = params;
+                        self.again();
+                    }
+                }
             }
             "seed" => {
                 let seed = value.trim().parse::<f64>().unwrap_or(0.0) as u32;
@@ -423,7 +444,7 @@ impl Effect {
         // The start is part of the seed: each play differs, and a replay's
         // are the same.
         let seed = *seed ^ (start as u32).wrapping_mul(0x9e37_79b9);
-        let params = vfx.values(&[]);
+        let params = self.params;
         let seconds = |ticks: u64| ticks as f64 / f64::from(rate);
         if *stepped != Some(tick) {
             let from = stepped.filter(|s| *s >= start).map_or(0, |s| s - start + 1);
@@ -557,7 +578,6 @@ impl Effect {
             return;
         };
         let rate = tps.max(1) as f32;
-        let params = vfx.values(&[]);
         let quad = |rect: [f32; 4], color: [f32; 4], blend: PaintBlend| PaintQuad {
             rect,
             clip,
@@ -619,7 +639,7 @@ impl Effect {
                 let t = tick.saturating_sub(born) as f32 / rate;
                 let Some(uv) = sprite.frame(t) else { continue };
                 let m = el.local_at(t);
-                let h = size * vfx.amount(i, &params) * self.unit;
+                let h = size * vfx.amount(i, &self.params) * self.unit;
                 let w = h * sprite.aspect;
                 let (x, y) = (
                     at[0] + m.w_axis.x * self.unit,
@@ -870,6 +890,7 @@ impl Tree {
             };
             if let Some(found) = p.wants().and_then(effects) {
                 undrawn.extend(found.undrawn_all());
+                p.params = found.vfx.values(&p.overrides);
                 p.source = Some(found);
                 self.paint = true;
             }
@@ -968,7 +989,16 @@ impl Tree {
         let centre = [rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0];
         let mut cues = Cues::default();
         let live = p.step(clock.tick, clock.tps, centre, [rect[2], rect[3]], &mut cues);
-        if !clock.reduced {
+        if clock.reduced {
+            // Keep ticking for later sounds and events, not decoration alone.
+            clock.live |= live
+                && p.source.as_ref().is_some_and(|s| {
+                    (hears && !s.vfx.events.is_empty())
+                        || s.parts
+                            .iter()
+                            .any(|part| matches!(part, EffectPart::Sound(_)))
+                });
+        } else {
             clock.live |= live;
             clock.shakes.append(&mut cues.shakes);
             p.paint(&mut self.drawn, ink, clip, xf, clock.tps, centre);
