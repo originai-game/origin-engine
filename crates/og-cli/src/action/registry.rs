@@ -355,26 +355,12 @@ static PROCESS_PLACE_ACTION: TypedAction<model::actions::ProcessPlaceAction> =
     TypedAction::new(model::actions::ProcessPlaceAction);
 static PROCESS_COLLIDE_ACTION: TypedAction<model::actions::ProcessCollideAction> =
     TypedAction::new(model::actions::ProcessCollideAction);
-static BAKE_MATERIALS_ACTION: TypedAction<materials::BakeMaterialsAction> =
-    TypedAction::new(materials::BakeMaterialsAction);
 static BAKE_TEXTURES_ACTION: TypedAction<model::actions::BakeTexturesAction> =
     TypedAction::new(model::actions::BakeTexturesAction);
 static BAKE_LIGHTMAPS_ACTION: TypedAction<bake_lightmaps::BakeLightmapsAction> =
     TypedAction::new(bake_lightmaps::BakeLightmapsAction);
 static BAKE_PROBES_ACTION: TypedAction<bake_probes::BakeProbesAction> =
     TypedAction::new(bake_probes::BakeProbesAction);
-static BAKE_PROJ_INIT_ACTION: TypedAction<bake_projection::BakeProjInitAction> =
-    TypedAction::new(bake_projection::BakeProjInitAction);
-static BAKE_PROJ_PLAN_ACTION: TypedAction<bake_projection::BakeProjPlanAction> =
-    TypedAction::new(bake_projection::BakeProjPlanAction);
-static BAKE_PROJ_PREPARE_ACTION: TypedAction<bake_projection::BakeProjPrepareAction> =
-    TypedAction::new(bake_projection::BakeProjPrepareAction);
-static BAKE_PROJ_PROJECT_ACTION: TypedAction<bake_projection::BakeProjProjectAction> =
-    TypedAction::new(bake_projection::BakeProjProjectAction);
-static BAKE_PROJ_HOLES_ACTION: TypedAction<bake_projection::BakeProjHolesAction> =
-    TypedAction::new(bake_projection::BakeProjHolesAction);
-static BAKE_PROJ_EXPORT_ACTION: TypedAction<bake_projection::BakeProjExportAction> =
-    TypedAction::new(bake_projection::BakeProjExportAction);
 static EXPORT_MODEL_ACTION: TypedAction<export::ExportModelAction> =
     TypedAction::new(export::ExportModelAction);
 static EXPORT_SFX_ACTION: TypedAction<sfx::ExportSfxAction> =
@@ -454,16 +440,9 @@ pub fn all_actions() -> Vec<&'static dyn ErasedAction> {
         &PROCESS_UNWRAP_ACTION,
         &PROCESS_PLACE_ACTION,
         &PROCESS_COLLIDE_ACTION,
-        &BAKE_MATERIALS_ACTION,
         &BAKE_TEXTURES_ACTION,
         &BAKE_LIGHTMAPS_ACTION,
         &BAKE_PROBES_ACTION,
-        &BAKE_PROJ_INIT_ACTION,
-        &BAKE_PROJ_PLAN_ACTION,
-        &BAKE_PROJ_PREPARE_ACTION,
-        &BAKE_PROJ_PROJECT_ACTION,
-        &BAKE_PROJ_HOLES_ACTION,
-        &BAKE_PROJ_EXPORT_ACTION,
         &EXPORT_MODEL_ACTION,
         &EXPORT_SFX_ACTION,
         &UPGRADE_ACTION,

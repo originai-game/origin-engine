@@ -1,4 +1,4 @@
-//! `og bake projection <step> --run <dir>`: a level's one texture painted
+//! `og-projection <step> --run <dir>`: a level's one texture painted
 //! from views an image model paints (og-bake's `projection`, after trompe).
 //!
 //! The caller owns the model: for each view it runs `prepare`, sends the
@@ -18,9 +18,6 @@
 //! texture.png         padded; textured.glb after export
 //! ```
 
-use crate::action::subprocess::stamp_ok;
-use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
-use crate::output_error::OgCliError;
 use glam::{Mat4, Vec2, Vec3};
 use og_bake::projection::composite::{ViewMasks, finish};
 use og_bake::projection::plan::{PlanOptions, hole_candidates, plan};
@@ -29,35 +26,100 @@ use og_bake::projection::{
     silhouette, unpainted_pixels,
 };
 use og_bake::{PackSettings, UnwrapMesh, unwrap};
-use og_core::reflect::source::schemars::{self, JsonSchema};
-use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::time::Instant;
 
+const HELP: &str = "Usage: og-projection <step> --run DIR [--threads N] [--json]
+  init LEVEL.glb [--size N] [--view-size N] [--ratio R]  (resets paint)
+  plan [--views N] [--spacing M] [--aerial N] [--roofs N] [--seed N]
+  prepare --view K
+  project --view K --image PAINTED.png
+  rebuild [--order 0,1,...]  rebuild caches after an engine upgrade, replaying saved composites in paint order
+  holes [--max N]
+  export [--out FILE.glb] [--padding N]
+For each zero-based view, paint views/K/state.png externally before project.";
+
+fn main() -> ExitCode {
+    let argv: Vec<_> = std::env::args().skip(1).collect();
+    if argv.iter().any(|s| s == "--help" || s == "-h") {
+        println!("{HELP}");
+        return ExitCode::SUCCESS;
+    }
+    let json = argv.iter().any(|s| s == "--json");
+    match run(argv.into_iter().filter(|s| s != "--json")) {
+        Ok(mut value) => {
+            if json {
+                value["ok"] = json!(true);
+            }
+            println!("{value}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            if json {
+                println!("{}", json!({"ok": false, "error": error}));
+            } else {
+                eprintln!("og-projection: {error}");
+            }
+            ExitCode::FAILURE
+        }
+    }
+}
+
+type Step = fn(&Path, &Args) -> Result<Value, String>;
+
+fn run(mut argv: impl Iterator<Item = String>) -> Result<Value, String> {
+    let step = argv.next().ok_or(HELP)?;
+    let (execute, options): (Step, &[&str]) = match step.as_str() {
+        "init" => (init, &["size", "view-size", "ratio"]),
+        "plan" => (plan_step, &["views", "spacing", "aerial", "roofs", "seed"]),
+        "prepare" => (prepare_step, &["view"]),
+        "project" => (project_step, &["view", "image"]),
+        "rebuild" => (rebuild, &["order"]),
+        "holes" => (holes_step, &["max"]),
+        "export" => (export_step, &["out", "padding"]),
+        _ => return Err(format!("unknown step: {step}\n{HELP}")),
+    };
+    let mut args = Args::default();
+    while let Some(arg) = argv.next() {
+        let Some(flag) = arg.strip_prefix("--") else {
+            if step != "init" || args.level.is_some() {
+                return Err(format!("unexpected argument: {arg}"));
+            }
+            args.level = Some(arg);
+            continue;
+        };
+        let (name, inline) = flag
+            .split_once('=')
+            .map_or((flag, None), |(k, v)| (k, Some(v)));
+        if !matches!(name, "run" | "threads") && !options.contains(&name) {
+            return Err(format!("unknown option for {step}: --{name}"));
+        }
+        let value = inline
+            .map(str::to_owned)
+            .or_else(|| argv.next())
+            .filter(|v| !v.is_empty() && !v.starts_with("--"))
+            .ok_or_else(|| format!("--{name} requires a value"))?;
+        if args.flags.insert(name.to_owned(), value).is_some() {
+            return Err(format!("duplicate option: --{name}"));
+        }
+    }
+    let dir = std::path::absolute(args.get("run").ok_or("--run DIR is required")?)
+        .map_err(|e| e.to_string())?;
+    execute(&dir, &args)
+}
+
+#[derive(Default)]
 struct Args {
-    positional: Vec<String>,
-    flags: Vec<(String, String)>,
+    level: Option<String>,
+    flags: BTreeMap<String, String>,
 }
 
 impl Args {
-    fn new() -> Self {
-        Self {
-            positional: Vec::new(),
-            flags: Vec::new(),
-        }
-    }
-    fn push_opt<T: ToString>(&mut self, name: &str, val: Option<T>) {
-        if let Some(v) = val {
-            self.flags.push((name.to_owned(), v.to_string()));
-        }
-    }
     fn get(&self, name: &str) -> Option<&str> {
-        self.flags
-            .iter()
-            .rev()
-            .find(|f| f.0 == name)
-            .map(|f| f.1.as_str())
+        self.flags.get(name).map(String::as_str)
     }
     fn num<T: std::str::FromStr>(&self, name: &str, default: T) -> Result<T, String> {
         match self.get(name) {
@@ -66,242 +128,6 @@ impl Args {
                 .parse()
                 .map_err(|_| format!("--{name}: not a number: {v}")),
         }
-    }
-}
-
-fn finish_step(res: Result<Value, String>) -> Result<ActionOutput<Value>, OgCliError> {
-    let val = res.map_err(|e| OgCliError::new("CLI_BAKE_ERROR", e))?;
-    let human = val.to_string();
-    Ok(ActionOutput::new(stamp_ok(val, true)).with_human(human))
-}
-
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BakeProjInitReq {
-    pub level: String,
-    pub run: String,
-    #[serde(default)]
-    pub threads: Option<usize>,
-    #[serde(default)]
-    pub size: Option<u32>,
-    #[serde(default)]
-    pub view_size: Option<u32>,
-    #[serde(default)]
-    pub ratio: Option<f32>,
-}
-
-pub struct BakeProjInitAction;
-impl Action for BakeProjInitAction {
-    type Req = BakeProjInitReq;
-    type Resp = Value;
-    const NAME: &'static str = "bake.projection.init";
-    const CLI_PATH: &'static str = "bake projection init";
-    const SUMMARY: &'static str = "Initialize a projection texture bake run";
-    const SCOPE: Scope = Scope::Author;
-    const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
-        field: "level",
-        required: true,
-        variadic: false,
-    }];
-    fn run(
-        &self,
-        ctx: &ProjectCtx,
-        req: BakeProjInitReq,
-    ) -> Result<ActionOutput<Value>, OgCliError> {
-        let dir = ctx.resolve_caller_path(&req.run);
-        let mut a = Args::new();
-        a.positional.push(
-            ctx.resolve_caller_path(&req.level)
-                .to_string_lossy()
-                .into_owned(),
-        );
-        a.push_opt("threads", req.threads);
-        a.push_opt("size", req.size);
-        a.push_opt("view-size", req.view_size);
-        a.push_opt("ratio", req.ratio);
-        finish_step(init(&dir, &a))
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BakeProjPlanReq {
-    pub run: String,
-    #[serde(default)]
-    pub threads: Option<usize>,
-    #[serde(default)]
-    pub views: Option<usize>,
-    #[serde(default)]
-    pub spacing: Option<f32>,
-    #[serde(default)]
-    pub aerial: Option<usize>,
-    #[serde(default)]
-    pub roofs: Option<usize>,
-    #[serde(default)]
-    pub seed: Option<u64>,
-}
-
-pub struct BakeProjPlanAction;
-impl Action for BakeProjPlanAction {
-    type Req = BakeProjPlanReq;
-    type Resp = Value;
-    const NAME: &'static str = "bake.projection.plan";
-    const CLI_PATH: &'static str = "bake projection plan";
-    const SUMMARY: &'static str = "Plan projection bake camera views";
-    const SCOPE: Scope = Scope::Author;
-    fn run(
-        &self,
-        ctx: &ProjectCtx,
-        req: BakeProjPlanReq,
-    ) -> Result<ActionOutput<Value>, OgCliError> {
-        let dir = ctx.resolve_caller_path(&req.run);
-        let mut a = Args::new();
-        a.push_opt("threads", req.threads);
-        a.push_opt("views", req.views);
-        a.push_opt("spacing", req.spacing);
-        a.push_opt("aerial", req.aerial);
-        a.push_opt("roofs", req.roofs);
-        a.push_opt("seed", req.seed);
-        finish_step(plan_step(&dir, &a))
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BakeProjPrepareReq {
-    pub run: String,
-    #[serde(default)]
-    pub threads: Option<usize>,
-    pub view: usize,
-}
-
-pub struct BakeProjPrepareAction;
-impl Action for BakeProjPrepareAction {
-    type Req = BakeProjPrepareReq;
-    type Resp = Value;
-    const NAME: &'static str = "bake.projection.prepare";
-    const CLI_PATH: &'static str = "bake projection prepare";
-    const SUMMARY: &'static str = "Prepare a projection view guide render";
-    const SCOPE: Scope = Scope::Author;
-    fn run(
-        &self,
-        ctx: &ProjectCtx,
-        req: BakeProjPrepareReq,
-    ) -> Result<ActionOutput<Value>, OgCliError> {
-        let dir = ctx.resolve_caller_path(&req.run);
-        let mut a = Args::new();
-        a.push_opt("threads", req.threads);
-        a.push_opt("view", Some(req.view));
-        finish_step(prepare_step(&dir, &a))
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BakeProjProjectReq {
-    pub run: String,
-    #[serde(default)]
-    pub threads: Option<usize>,
-    pub view: usize,
-    pub image: String,
-}
-
-pub struct BakeProjProjectAction;
-impl Action for BakeProjProjectAction {
-    type Req = BakeProjProjectReq;
-    type Resp = Value;
-    const NAME: &'static str = "bake.projection.project";
-    const CLI_PATH: &'static str = "bake projection project";
-    const SUMMARY: &'static str = "Project an authored image into the bake atlas";
-    const SCOPE: Scope = Scope::Author;
-    fn run(
-        &self,
-        ctx: &ProjectCtx,
-        req: BakeProjProjectReq,
-    ) -> Result<ActionOutput<Value>, OgCliError> {
-        let dir = ctx.resolve_caller_path(&req.run);
-        let mut a = Args::new();
-        a.push_opt("threads", req.threads);
-        a.push_opt("view", Some(req.view));
-        a.push_opt(
-            "image",
-            Some(
-                ctx.resolve_caller_path(&req.image)
-                    .to_string_lossy()
-                    .into_owned(),
-            ),
-        );
-        finish_step(project_step(&dir, &a))
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BakeProjHolesReq {
-    pub run: String,
-    #[serde(default)]
-    pub threads: Option<usize>,
-    #[serde(default)]
-    pub max: Option<usize>,
-}
-
-pub struct BakeProjHolesAction;
-impl Action for BakeProjHolesAction {
-    type Req = BakeProjHolesReq;
-    type Resp = Value;
-    const NAME: &'static str = "bake.projection.holes";
-    const CLI_PATH: &'static str = "bake projection holes";
-    const SUMMARY: &'static str = "Find remaining unpainted projection texels";
-    const SCOPE: Scope = Scope::Author;
-    fn run(
-        &self,
-        ctx: &ProjectCtx,
-        req: BakeProjHolesReq,
-    ) -> Result<ActionOutput<Value>, OgCliError> {
-        let dir = ctx.resolve_caller_path(&req.run);
-        let mut a = Args::new();
-        a.push_opt("threads", req.threads);
-        a.push_opt("max", req.max);
-        finish_step(holes_step(&dir, &a))
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BakeProjExportReq {
-    pub run: String,
-    #[serde(default)]
-    pub threads: Option<usize>,
-    #[serde(default)]
-    pub out: Option<String>,
-    #[serde(default)]
-    pub padding: Option<u32>,
-}
-
-pub struct BakeProjExportAction;
-impl Action for BakeProjExportAction {
-    type Req = BakeProjExportReq;
-    type Resp = Value;
-    const NAME: &'static str = "bake.projection.export";
-    const CLI_PATH: &'static str = "bake projection export";
-    const SUMMARY: &'static str = "Export the finished projection atlas and mesh";
-    const SCOPE: Scope = Scope::Author;
-    fn run(
-        &self,
-        ctx: &ProjectCtx,
-        req: BakeProjExportReq,
-    ) -> Result<ActionOutput<Value>, OgCliError> {
-        let dir = ctx.resolve_caller_path(&req.run);
-        let mut a = Args::new();
-        a.push_opt("threads", req.threads);
-        a.push_opt(
-            "out",
-            req.out
-                .as_deref()
-                .map(|o| ctx.resolve_caller_path(o).to_string_lossy().into_owned()),
-        );
-        a.push_opt("padding", req.padding);
-        finish_step(export_step(&dir, &a))
     }
 }
 
@@ -525,7 +351,7 @@ pub fn level_glb(level: &Level) -> Vec<u8> {
         primitives.push(json!({"attributes": attributes, "indices": indices, "material": l}));
     }
     let doc = json!({
-        "asset": {"version": "2.0", "generator": "og bake projection"},
+        "asset": {"version": "2.0", "generator": "og-projection"},
         "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": "level"}],
         "meshes": [{"name": "level", "primitives": primitives}],
         "materials": level.labels.iter().map(|l| json!({"name": l})).collect::<Vec<_>>(),
@@ -578,7 +404,7 @@ fn write_json(p: &Path, v: &Value) -> Result<(), String> {
 
 fn open_run(dir: &Path, a: &Args) -> Result<Run, String> {
     let r = read_json(&dir.join("run.json"))
-        .map_err(|e| format!("{e} (run `og bake projection init` first)"))?;
+        .map_err(|e| format!("{e} (run `og-projection init` first)"))?;
     Ok(Run {
         dir: dir.to_path_buf(),
         size: r["size"].as_u64().unwrap_or(4096) as u32,
@@ -593,21 +419,23 @@ impl Run {
         match load_level(&self.dir.join("level.glb"))? {
             (level, true) => Ok(level),
             (_, false) => {
-                Err("the run's level.glb has no uvs: run `og bake projection init` again".into())
+                Err("the run's level.glb has no uvs: run `og-projection init` again".into())
             }
         }
     }
     fn texels(&self) -> Result<Texels, String> {
         let f = std::fs::File::open(self.dir.join("texels.bin"))
             .map_err(|e| format!("texels.bin: {e}"))?;
-        Texels::read(&mut std::io::BufReader::new(f)).map_err(|e| format!("texels.bin: {e}"))
+        Texels::read(&mut std::io::BufReader::new(f))
+            .map_err(|e| format!("texels.bin: {e} (see og-projection rebuild --help)"))
     }
     fn paint(&self, texels: &Texels) -> Result<Paint, String> {
         match std::fs::File::open(self.dir.join("paint.bin")) {
             Ok(f) => {
                 Paint::read(&mut std::io::BufReader::new(f)).map_err(|e| format!("paint.bin: {e}"))
             }
-            Err(_) => Ok(Paint::new(texels)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Paint::new(texels)),
+            Err(e) => Err(format!("paint.bin: {e}")),
         }
     }
     fn save_paint(&self, p: &Paint) -> Result<(), String> {
@@ -619,7 +447,7 @@ impl Run {
     }
     fn views(&self) -> Result<Vec<Value>, String> {
         Ok(read_json(&self.dir.join("plan.json"))
-            .map_err(|e| format!("{e} (run `og bake projection plan` first)"))?["views"]
+            .map_err(|e| format!("{e} (run `og-projection plan` first)"))?["views"]
             .as_array()
             .cloned()
             .unwrap_or_default())
@@ -686,7 +514,7 @@ fn save_mask(path: &Path, size: u32, m: &[u8]) -> Result<(), String> {
 // ---- steps -------------------------------------------------------------------
 
 fn init(dir: &Path, a: &Args) -> Result<Value, String> {
-    let src = a.positional.first().ok_or("init <level.glb>")?;
+    let src = a.level.as_deref().ok_or("init <level.glb>")?;
     let size: u32 = a.num("size", 4096)?;
     let view_size: u32 = a.num("view-size", 1024)?;
     let ratio: f32 = a.num("ratio", 0.4)?;
@@ -829,7 +657,9 @@ fn project_step(dir: &Path, a: &Args) -> Result<Value, String> {
     let r = open_run(dir, a)?;
     let t0 = Instant::now();
     let (k, spec, vdir) = r.view(a)?;
-    let painted_path = PathBuf::from(a.get("image").ok_or("--image <painted.png> is required")?);
+    let painted_path =
+        std::path::absolute(a.get("image").ok_or("--image <painted.png> is required")?)
+            .map_err(|e| e.to_string())?;
     let s = r.view_size;
     let painted = read_rgba(&painted_path, s)?;
     let state = read_rgba(&vdir.join("state.png"), s)
@@ -869,6 +699,47 @@ fn project_step(dir: &Path, a: &Args) -> Result<Value, String> {
     });
     write_json(&vdir.join("project.json"), &out)?;
     Ok(out)
+}
+
+// A run records each composite, but not the order of project calls. Never
+// guess it from filenames or timestamps, or discard paint on a missing view.
+fn rebuild(dir: &Path, a: &Args) -> Result<Value, String> {
+    let r = open_run(dir, a)?;
+    let order = a.get("order");
+    if order.is_none() && dir.join("paint.bin").exists() {
+        return Err("supply --order with the painted view indices in projection order".into());
+    }
+    let level = r.level()?;
+    let texels = Texels::rasterise(&level, r.size, r.threads);
+    let mut paint = Paint::new(&texels);
+    if let Some(order) = order {
+        let views = r.views()?;
+        for index in order.split(',') {
+            let k: usize = index
+                .parse()
+                .map_err(|_| format!("invalid view: {index}"))?;
+            let spec = spec_from(views.get(k).ok_or_else(|| format!("no view {k}"))?)?;
+            let image = read_rgba(&dir.join(format!("views/{k}/comp.png")), r.view_size)?;
+            let g = GBuffer::cast(&level, spec, r.view_size, r.threads);
+            project(
+                &texels,
+                &mut paint,
+                &g,
+                &silhouette(&g),
+                &image,
+                r.ratio,
+                r.threads,
+            );
+        }
+    }
+    let tmp = dir.join("texels.bin.tmp");
+    let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+    texels.write(&mut file).map_err(|e| e.to_string())?;
+    if order.is_some() {
+        r.save_paint(&paint)?;
+    }
+    std::fs::rename(tmp, dir.join("texels.bin")).map_err(|e| e.to_string())?;
+    Ok(json!({"step":"rebuild", "coverage":paint.coverage()}))
 }
 
 fn holes_step(dir: &Path, a: &Args) -> Result<Value, String> {

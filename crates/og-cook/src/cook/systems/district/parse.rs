@@ -243,7 +243,7 @@ pub(crate) struct Material {
     pub generate: Option<String>,
     pub facade: bool,
     /// How many metres of height the source image's darkest to lightest
-    /// span, for the normal map `og bake materials` derives (0: none;
+    /// span, for the normal map `og-materials` derives (0: none;
     /// below 0, the lighter is lower, as pale mortar between bricks).
     pub relief: f64,
     /// Metres beyond which the source image's brightness trends are

@@ -1,4 +1,4 @@
-//! Projection texturing (`og bake projection`): a level's one texture painted
+//! Projection texturing (`og-projection`): a level's one texture painted
 //! from views an image model paints, after trompe (Patch, Apache-2.0,
 //! github.com/Patch-gg/trompe), on the CPU.
 //!
