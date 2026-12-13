@@ -118,9 +118,8 @@ fn mesh_measures(mesh: &Mesh, d: &MeasureDesc) -> Result<String, Failure> {
     Ok(object(&fields))
 }
 
-/// The prop facts of a scene (see the module doc), `look` against
-/// `contract` when there is one.
-pub fn facts(scene: &Scene, contract: Option<&crate::style_check::Contract>) -> Value {
+/// Kernel bounds (mm, +Z up) and counts for the scene shown by preview.
+pub(super) fn geometry(scene: &Scene) -> ([f64; 3], [f64; 3], usize, usize) {
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     let (mut triangles, mut vertices) = (0usize, 0usize);
     for p in &scene.parts {
@@ -133,6 +132,13 @@ pub fn facts(scene: &Scene, contract: Option<&crate::style_check::Contract>) -> 
             }
         }
     }
+    (lo, hi, triangles, vertices)
+}
+
+/// The prop facts of a scene (see the module doc), `look` against
+/// `contract` when there is one.
+pub fn facts(scene: &Scene, contract: Option<&crate::style_check::Contract>) -> Value {
+    let (lo, hi, triangles, vertices) = geometry(scene);
     // Kernel millimetres, +Z up, to the GLB's metres, +Y up.
     let d = |k: usize| {
         if hi[k] >= lo[k] {
@@ -357,11 +363,26 @@ pub fn project_of(a: &Args, input: &super::Input) -> Result<Option<PathBuf>, Fai
 
 /// The command line.
 pub fn run(a: &Args) -> Result<String, Failure> {
-    let mut known = vec!["--intersections", "--posed", "--uvs", "--axes", "--project"];
+    let mut known = vec![
+        "--intersections",
+        "--posed",
+        "--uvs",
+        "--axes",
+        "--project",
+        "--round-trip",
+    ];
     known.extend(IMPORT_OPTIONS);
     a.only(&known)?;
     let input = a.input()?;
-    let source = load_uvs(&Local, &input, &a.import()?, a.switch("--uvs"))?;
+    let import = a.import()?;
+    let uvs = a.switch("--uvs");
+    let (source, comparison) = match (&input, a.value(&["--round-trip"])?) {
+        (super::Input::Path(path), Some(output)) => {
+            let (source, digest) = super::round_trip::read(path, &import, uvs)?;
+            (source, Some((digest, Path::new(output))))
+        }
+        _ => (load_uvs(&Local, &input, &import, uvs)?, None),
+    };
     // At the pose: the kernel's report alone (its bounds are the pose's;
     // the prop facts are the model at rest).
     if a.switch("--posed") {
@@ -384,7 +405,11 @@ pub fn run(a: &Args) -> Result<String, Failure> {
         None => (None, None),
     };
     let facts = super::preview::with_scene(&source, None, &[], |scene| {
-        Ok(facts(scene, contract.as_ref()))
+        let mut report = facts(scene, contract.as_ref());
+        if let Some((digest, output)) = comparison {
+            report["roundTrip"] = super::round_trip::compare(scene, digest, output)?;
+        }
+        Ok(report)
     })?;
     let mut v: Value = serde_json::from_str(&report).map_err(failed)?;
     if let (Value::Object(o), Value::Object(f)) = (&mut v, facts) {

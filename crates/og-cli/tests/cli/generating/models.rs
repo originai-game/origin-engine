@@ -1,5 +1,83 @@
 use super::*;
 
+#[test]
+fn inspect_model_round_trip_measures_the_supplied_glb() {
+    use og_interop::ModelFiles;
+    use serde_json::json;
+
+    let root = TempDir::new("og-model-round-trip");
+    let program = r#"{"name":"sample","ops":[
+        {"op":"uvs"},
+        {"op":"box","name":"body","width":1000,"depth":500,"height":250},
+        {"op":"box","name":"lid","width":200,"depth":300,"height":20}
+    ]}"#;
+    std::fs::write(root.join("source.json"), program).unwrap();
+    let export = |text: &str| {
+        let glb = og_shape::model::program::run(text).unwrap().glb().unwrap();
+        std::fs::write(root.join("export.glb"), &glb).unwrap();
+        format!("fnv1a64:{:016x}", og_core::hash::hash_bytes(&glb))
+    };
+    let inspect = |args: &[&str]| {
+        og().current_dir(&root)
+            .args(["inspect", "model", "source.json", "--json"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let plain = inspect(&[]);
+    assert!(plain.status.success(), "{}", text(&plain));
+    assert!(terminal_json(&plain).get("roundTrip").is_none());
+
+    let compare = || {
+        let out = inspect(&["--round-trip", "export.glb"]);
+        assert!(out.status.success(), "{}", text(&out));
+        terminal_json(&out)["roundTrip"].take()
+    };
+    let id = export(program);
+    let first = compare();
+    assert_eq!(
+        first["source"]["digest"],
+        format!(
+            "fnv1a64:{:016x}",
+            og_core::hash::hash_bytes(program.as_bytes())
+        )
+    );
+    assert_eq!(first["output"]["digest"], id);
+    assert_eq!(first["missingPartNames"], json!([]));
+    assert_eq!(first["output"]["triangles"], first["source"]["triangles"]);
+    assert_eq!(first["output"]["partsWithUvs"], 2);
+    assert!(first["output"]["parts"]["body"]["material"].is_string());
+    let bounds = &first["output"]["boundsMetres"];
+    for (i, size) in [1.0, 0.25, 0.5].into_iter().enumerate() {
+        let span = bounds["max"][i].as_f64().unwrap() - bounds["min"][i].as_f64().unwrap();
+        assert!((span - size).abs() < 1e-6, "{bounds}");
+    }
+
+    // Replace the same path, with no UVs and one part missing.
+    let replacement = export(
+        r#"{"name":"other","ops":[
+        {"op":"box","name":"body","width":500,"depth":500,"height":500}
+    ]}"#,
+    );
+    let second = compare();
+    assert_eq!(second["source"], first["source"]);
+    assert_eq!(second["output"]["digest"], replacement);
+    assert_ne!(second["output"]["digest"], first["output"]["digest"]);
+    assert_eq!(second["output"]["triangles"], 12);
+    assert_eq!(second["output"]["partsWithUvs"], 0);
+    assert_eq!(second["missingPartNames"], json!(["lid"]));
+    assert_eq!(second["changedPartSummaries"], json!(["body"]));
+
+    std::fs::write(root.join("export.glb"), program).unwrap();
+    let invalid = inspect(&["--round-trip", "export.glb"]);
+    assert!(!invalid.status.success());
+    assert!(
+        text(&invalid).contains("expected a binary GLB"),
+        "{}",
+        text(&invalid)
+    );
+}
+
 /// Typed source attributes cross the public cook/load boundary, including
 /// a mirrored merge's tangent handedness and vertex colours without a map.
 #[test]

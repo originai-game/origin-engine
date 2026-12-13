@@ -12,6 +12,7 @@ use crate::ktx2;
 use og_blob::BlobWriter;
 
 mod spread;
+pub mod svg;
 
 pub use crate::cook::conform_core::Image;
 
@@ -19,36 +20,7 @@ pub use crate::cook::conform_core::Image;
 /// KTX2 (Basis or RGBA8, `KTXorientation` and `KTXswizzle` honoured).
 pub fn decode(bytes: &[u8]) -> Result<Image, String> {
     if std::str::from_utf8(bytes).is_ok_and(|text| text.contains("<svg")) {
-        // `currentColor` is white, the tint, as in a cooked vector: a
-        // single-colour SVG is a mask its draw colours.
-        let options = resvg::usvg::Options {
-            style_sheet: Some("svg { color: white }".into()),
-            ..Default::default()
-        };
-        let tree =
-            resvg::usvg::Tree::from_data(bytes, &options).map_err(|e| format!("SVG: {e}"))?;
-        let size = tree.size().to_int_size();
-        let mut pixmap = resvg::tiny_skia::Pixmap::new(size.width(), size.height())
-            .ok_or("SVG: image dimensions exceed the rasterizer's limits")?;
-        resvg::render(
-            &tree,
-            resvg::tiny_skia::Transform::identity(),
-            &mut pixmap.as_mut(),
-        );
-        // tiny-skia is premultiplied; texture encoding takes straight RGBA.
-        let rgba = pixmap
-            .pixels()
-            .iter()
-            .flat_map(|pixel| {
-                let p = pixel.demultiply();
-                [p.red(), p.green(), p.blue(), p.alpha()]
-            })
-            .collect();
-        return Ok(Image {
-            width: size.width(),
-            height: size.height(),
-            rgba,
-        });
+        return svg::decode(bytes);
     }
     if bytes.starts_with(&ktx2::IDENTIFIER) {
         return super::ktx2_source::decode_image(bytes);

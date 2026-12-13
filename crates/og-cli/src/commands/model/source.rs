@@ -219,11 +219,6 @@ pub fn load_uvs(
         Input::None => Err(Failure::Usage(
             "no input: give a program or a mesh file".into(),
         )),
-        Input::Path(p) if is_mesh(p) && uvs => Err(Failure::Usage(
-            "uvs asks a program's parts for UVs; a mesh keeps its own, or `unwrap` makes them"
-                .into(),
-        )),
-        Input::Path(p) if is_mesh(p) => mesh_file(files, p, d).map(Source::Mesh),
         Input::Path(p) if extension(p) == "ts" => match program_of(files, p)? {
             Some((mut program, read)) => {
                 if uvs {
@@ -245,14 +240,31 @@ pub fn load_uvs(
                 p.display()
             ))),
         },
-        Input::Path(p) => {
-            let bytes = files.read(p)?;
-            let text = String::from_utf8(bytes)
-                .map_err(|_| Failure::Failed(format!("{}: not UTF-8 text", p.display())))?;
-            let dir = p.parent().map(Path::to_path_buf).unwrap_or_default();
-            program(files, &text, &p.display().to_string(), &dir, uvs).map(Source::Program)
-        }
+        Input::Path(p) => file_bytes(files, p, files.read(p)?, d, uvs),
     }
+}
+
+/// A standalone program or mesh from the exact bytes inspected.
+pub(super) fn file_bytes(
+    files: &dyn Files,
+    p: &Path,
+    bytes: Vec<u8>,
+    d: &Import,
+    uvs: bool,
+) -> Result<Source, Failure> {
+    if is_mesh(p) {
+        if uvs {
+            return Err(Failure::Usage(
+                "uvs asks a program's parts for UVs; a mesh keeps its own, or `unwrap` makes them"
+                    .into(),
+            ));
+        }
+        return mesh_bytes(files, p, bytes, d).map(Source::Mesh);
+    }
+    let text = String::from_utf8(bytes)
+        .map_err(|_| Failure::Failed(format!("{}: not UTF-8 text", p.display())))?;
+    let dir = p.parent().unwrap_or(Path::new(""));
+    program(files, &text, &p.display().to_string(), dir, uvs).map(Source::Program)
 }
 
 /// Reads an input that must be a mesh file.

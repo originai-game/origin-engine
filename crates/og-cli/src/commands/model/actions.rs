@@ -27,8 +27,11 @@ fn push_opt<T: ToString>(argv: &mut Vec<String>, flag: &str, val: Option<T>) {
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct InspectModelReq {
-    /// Model program or mesh file (`.glb`, `.gltf`, `.obj`, `.fbx`).
+    /// Model program (checked `.ts` or kernel JSON) or mesh (`.glb`, `.gltf`).
     pub input: String,
+    /// Re-import an exported .glb and compare file digests, geometry, bounds (metres, +Y up), materials, UVs and part names. For views use `og preview model export.glb --views front,left,top --out views/`.
+    #[serde(default)]
+    pub round_trip: Option<String>,
     /// Measure posed skeleton/morph state.
     #[serde(default)]
     pub posed: bool,
@@ -69,7 +72,7 @@ impl Action for InspectModelAction {
 
     const NAME: &'static str = "inspect.model";
     const CLI_PATH: &'static str = "inspect model";
-    const SUMMARY: &'static str = "Measure a model and compare requested views";
+    const SUMMARY: &'static str = "Measure a model and compare views or an exported GLB";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "input",
@@ -86,6 +89,13 @@ impl Action for InspectModelAction {
         push_flag(&mut argv, "--posed", req.posed);
         push_flag(&mut argv, "--axes", req.axes);
         let has_compare = !req.compare.is_empty();
+        if req.round_trip.is_some() && (has_compare || req.posed) {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "--round-trip compares rest geometry; use --compare or --posed separately",
+            ));
+        }
+        push_resolved(&mut argv, ctx, "--round-trip", req.round_trip.as_deref());
         for c in &req.compare {
             let resolved = if let Some((k, p)) = c.split_once('=') {
                 format!("{k}={}", resolve_str(ctx, p))
@@ -120,7 +130,7 @@ impl Action for InspectModelAction {
 pub struct PreviewModelReq {
     /// Model program or mesh file.
     pub input: String,
-    /// Output PNG path.
+    /// Output PNG path, or a directory for named views.
     pub out: String,
     /// Comma-separated view names or count.
     #[serde(default)]
