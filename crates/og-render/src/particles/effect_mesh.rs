@@ -394,8 +394,12 @@ impl EffectMeshRenderer {
         frame: &EffectMeshFrame,
         samples: u32,
         shaders: &[crate::MaterialShader],
+        oit_only: bool,
     ) {
         for b in &frame.batches {
+            if oit_only && b.in_oit() {
+                continue;
+            }
             let key = (b.blend, samples, b.double_sided, b.hook);
             if !self.pipelines.contains_key(&key) {
                 self.make_pipeline(device, layout, key, shaders);

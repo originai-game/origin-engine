@@ -166,6 +166,7 @@ impl Renderer {
             &particle_frame,
             self.samples,
             scene.shaders(),
+            oit_order_free,
         );
         if self.marking.attached() {
             self.particles.gpu.ensure_pipelines(
@@ -173,6 +174,7 @@ impl Renderer {
                 &particle_frame,
                 self.marking.samples(self.samples),
                 scene.shaders(),
+                main_oit_capable,
             );
         }
         let arrays = &self.cache.texture_arrays;
