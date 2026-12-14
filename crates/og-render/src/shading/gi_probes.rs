@@ -772,6 +772,12 @@ impl GiProbes {
         self.trace_desc = None;
     }
 
+    /// Mesh, terrain and texture revisions are local to one scene.
+    pub fn reset_scene(&mut self) {
+        self.scene = GiScene::default();
+        self.restart();
+    }
+
     /// Turns the probes off: the lit passes stop reading them.
     pub fn disable(&mut self) {
         self.trace_desc = None;

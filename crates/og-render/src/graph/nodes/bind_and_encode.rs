@@ -449,9 +449,13 @@ impl Renderer {
             self.views.stale = true;
         }
         if self.runs(FramePass::Probes) {
-            for &(slot_idx, _) in &prep.probe_frame.due {
-                self.probes.slots[slot_idx].captured =
-                    (!retry).then_some((scene.frame.tick, prep.probe_frame.sky_light));
+            for &(slot_idx, i) in &prep.probe_frame.due {
+                let probe = prep.probe_frame.active[i].0;
+                self.probes.slots[slot_idx].captured = (!retry).then_some((
+                    scene.frame.tick,
+                    prep.probe_frame.sky_light,
+                    probe.capture_view(scene),
+                ));
             }
         }
         self.submit_frame(SubmitFrameInputs {

@@ -272,10 +272,18 @@ pub(crate) fn instance_hash(
 ) -> u64 {
     let (mesh, material) = (inst.mesh.index(), inst.material.index());
     hash_words(
-        bytemuck::cast_slice::<_, u32>(std::slice::from_ref(t))
+        // shadow.wgsl reads look_layer and look_hidden, not a hit flash,
+        // tint, outline, sightlines or whether this caster receives shadows.
+        bytemuck::cast_slice::<_, u32>(&t.columns)
             .iter()
             .copied()
-            .chain([inst.sway.to_bits(), mesh as u32, material as u32])
+            .chain([
+                t.meta_bits & 0xffff,
+                (t.fx_packed >> 16) & 511,
+                inst.sway.to_bits(),
+                mesh as u32,
+                material as u32,
+            ])
             .chain(bytemuck::cast_slice::<_, u32>(&revisions).iter().copied()),
     )
 }

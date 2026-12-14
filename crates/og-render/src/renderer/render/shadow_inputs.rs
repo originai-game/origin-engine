@@ -48,7 +48,7 @@ impl Renderer {
     ) -> PrepareShadowInputsOutputs {
         // The static shadow cache's split (shadow_cache.rs): which batches
         // stood still long enough to stay in the cached shadow layers.
-        let shadow_split = {
+        let (shadow_split, hashes, info) = {
             let wind = |w: Option<&crate::Wind>| w.is_some_and(|w| w.strength != 0.0);
             let swaying = wind(scene.atmosphere.wind.as_ref())
                 || wind(self.history.previous_wind.as_ref().map(|w| &w.0));
@@ -92,12 +92,59 @@ impl Renderer {
                         || moves(b),
                 })
                 .collect();
-            self.shadows.shadow_cache.split(
+            let split = self.shadows.shadow_cache.split(
                 scene.objects.instances.len(),
                 &info,
                 &submission[..sorted as usize],
                 hashes,
                 spheres,
+            );
+            (split, hashes, info)
+        };
+        // Both depth maps draw the same kinds of casters. Spheres cull
+        // them, but cannot identify a rotation or a mesh replaced in place.
+        let map_key = |view: Mat4, frustum: &Frustum| {
+            let mut inside = vec![false; spheres.len()];
+            for b in info.iter().filter(|b| b.cast) {
+                inside[b.first as usize..(b.first + b.count) as usize].fill(true);
+            }
+            frustum.test_spheres(&mut inside, spheres);
+            let moving = info.iter().any(|b| {
+                b.cast
+                    && b.always_dynamic
+                    && inside[b.first as usize..(b.first + b.count) as usize].contains(&true)
+            });
+            let casters = hashes
+                .iter()
+                .zip(inside)
+                .filter_map(|(&hash, visible)| visible.then_some(hash));
+            let terrains = scene
+                .world
+                .terrains
+                .iter()
+                .filter(|t| t.cast_shadows)
+                .flat_map(|t| {
+                    let i = t.terrain.index();
+                    [i as u64, scene.terrain_revision(i)]
+                        .into_iter()
+                        .chain(t.transform.to_cols_array().map(|x| u64::from(x.to_bits())))
+                });
+            let projection =
+                shadow_cache::view_key(&view.to_cols_array_2d(), [0.0; 4], scene.frame.origin, 0);
+            og_core::hash::hash_words(
+                [
+                    scene.id(),
+                    projection,
+                    scene.world.terrains.len() as u64,
+                    if moving {
+                        scene.frame.render_time_s().to_bits()
+                    } else {
+                        0
+                    },
+                ]
+                .into_iter()
+                .chain(terrains)
+                .chain(casters),
             )
         };
         // The weather occlusion map (weather.rs `shelter_view`), in its
@@ -109,24 +156,9 @@ impl Renderer {
             .as_ref()
             .filter(|_| self.shadows.atlas.shelter)
             .and_then(|w| {
-                let (view_proj, cell) =
-                    weather::shelter_view(w, camera.position, scene.frame.origin)?;
+                let view_proj = weather::shelter_view(w, camera.position, scene.frame.origin)?;
                 let frustum = Frustum::from_view_proj(view_proj);
-                let mut inside = vec![false; spheres.len()];
-                for b in batches.iter().filter(|b| b.cast) {
-                    inside[b.first as usize..(b.first + b.count) as usize].fill(true);
-                }
-                frustum.test_spheres(&mut inside, spheres);
-                let key = weather::shelter_key(
-                    w,
-                    cell,
-                    spheres
-                        .iter()
-                        .zip(&inside)
-                        .filter(|(_, i)| **i)
-                        .map(|(s, _)| *s),
-                    scene.world.terrains.len(),
-                );
+                let key = map_key(view_proj, &frustum);
                 Some((
                     view_proj,
                     frustum,
@@ -147,20 +179,7 @@ impl Renderer {
             .map(|(g, maps)| {
                 let view_proj = ground_heights::ground_view(&g);
                 let frustum = Frustum::from_view_proj(view_proj);
-                let mut inside = vec![false; spheres.len()];
-                for b in batches.iter().filter(|b| b.cast) {
-                    inside[b.first as usize..(b.first + b.count) as usize].fill(true);
-                }
-                frustum.test_spheres(&mut inside, spheres);
-                let key = ground_heights::ground_key(
-                    &g,
-                    spheres
-                        .iter()
-                        .zip(&inside)
-                        .filter(|(_, i)| **i)
-                        .map(|(s, _)| *s),
-                    scene.world.terrains.len(),
-                );
+                let key = map_key(view_proj, &frustum);
                 (view_proj, frustum, key, maps.key != Some(key))
             });
         let ground_redraw = ground.as_ref().is_some_and(|s| s.3);

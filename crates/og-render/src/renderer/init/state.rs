@@ -244,7 +244,7 @@ impl Lights {
             ibl,
             reflections,
             environment: None,
-            environment_unbaked: false,
+            baked_environment: None,
             decal_buffers,
             decal_records: Vec::new(),
             decal_spheres: Vec::new(),

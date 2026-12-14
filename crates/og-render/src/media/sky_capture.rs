@@ -22,6 +22,7 @@
 //! Clouds use the current clear sky's ambient, not the previous capture,
 //! so their lighting does not feed back into itself.
 
+use crate::atmosphere::AtmosphereGpu;
 use crate::frame::FrameUniform;
 use crate::ibl::{IblGenerator, ProbeFilter};
 use crate::reflection_atlas::AtlasLayers;
@@ -84,6 +85,72 @@ pub(crate) fn step(k: Option<usize>, mips: u32, levels: u32) -> Step {
     }
 }
 
+/// How far a continuous value of the sky may drift from the captured one
+/// before the sky is captured again: a thousandth of itself for a light,
+/// a thousandth of a radian (0.06 degrees, under a quarter of the sun's
+/// disc) for a direction. The sun and the moon move every tick and the
+/// light they give with them; compared bit for bit, every frame of a
+/// moving day captured and filtered the whole sky again. Measured against
+/// the captured sky, never the last frame's, so drift cannot add up.
+const DRIFT: f32 = 1e-3;
+
+/// What the live sky last captured: the atmosphere its faces read and
+/// where its eye stood (in the bands [`SkyCapture::write`] takes).
+#[derive(Clone, Copy)]
+struct Captured {
+    atmosphere: AtmosphereGpu,
+    place: [u32; 8],
+}
+
+/// `now` with each continuous value [`DRIFT`] allows put back to
+/// `captured`'s while every value of its group lies within it; all else,
+/// switches, packed words and the clouds' flash included, as it is.
+fn settled(captured: &AtmosphereGpu, now: &AtmosphereGpu) -> AtmosphereGpu {
+    fn hold(now: &mut [f32], captured: &[f32], within: impl Fn(f32, f32) -> f32) {
+        // NaN is never within: the comparison after fails.
+        if now
+            .iter()
+            .zip(captured)
+            .all(|(&n, &c)| (n - c).abs() <= within(n, c))
+        {
+            now.copy_from_slice(captured);
+        }
+    }
+    let light = |n: f32, c: f32| DRIFT * n.abs().max(c.abs());
+    let unit = |_: f32, _: f32| DRIFT;
+    let mut a = *now;
+    // Towards the sun and the moon (unit vectors), and the light each
+    // gives above the air (`ProceduralSky::gpu`).
+    hold(&mut a.sky[0][..3], &captured.sky[0][..3], unit);
+    hold(&mut a.sky[3][..3], &captured.sky[3][..3], unit);
+    hold(&mut a.sky[1][..3], &captured.sky[1][..3], light);
+    hold(&mut a.sky[4][..3], &captured.sky[4][..3], light);
+    // The clear sky's light in the clouds' block (atmosphere.rs): overhead,
+    // then the three horizontal rows with what lies under the horizon in
+    // their w. Row 0's w is the altitude, held exact.
+    let row = crate::clouds::CLEAR_SKY_ROW;
+    hold(&mut a.clouds[row][..3], &captured.clouds[row][..3], light);
+    for r in row + 1..row + 4 {
+        hold(&mut a.clouds[r], &captured.clouds[r], light);
+    }
+    // The clouds' shadow's run per metre of rise (clouds/shadow.rs): a
+    // thousandth moves it 2 m under a deck 2 km up, a tenth of the bake's
+    // step. Its side and strength are held exact.
+    let shadow = crate::clouds::SHADOW_ROW;
+    hold(
+        &mut a.clouds[shadow][..2],
+        &captured.clouds[shadow][..2],
+        unit,
+    );
+    // The height fog's base: a shift its falloff turns into a thousandth
+    // of its density at most (fog_column.wgsl `fog_depth`).
+    let falloff = captured.fog_height[1].max(1e-4);
+    hold(&mut a.fog_height[..1], &captured.fog_height[..1], |_, _| {
+        DRIFT / falloff
+    });
+    a
+}
+
 /// The live sky's capture, filters and schedule.
 pub(crate) struct SkyCapture {
     /// The faces' pipeline (`fs_sky_look`, the whole sky with its clouds'
@@ -104,8 +171,9 @@ pub(crate) struct SkyCapture {
     /// The next step (`None`: all at once, the next frame); a cell, as the
     /// frame's passes record with the renderer shared.
     next: std::cell::Cell<Option<usize>>,
-    /// A clear sky depends on its atmosphere and viewer, not the clock.
-    clear_key: std::cell::RefCell<Vec<u8>>,
+    /// A clear sky depends on its atmosphere and viewer, not the clock:
+    /// those of the last capture.
+    captured: std::cell::RefCell<Option<Captured>>,
     /// Clock seconds of the last captured live sky snapshot (skips redundant
     /// cloud captures while paused).
     last_seconds: std::cell::Cell<f32>,
@@ -228,7 +296,7 @@ impl SkyCapture {
             uniforms,
             stride,
             next: std::cell::Cell::new(None),
-            clear_key: std::cell::RefCell::new(Vec::new()),
+            captured: std::cell::RefCell::new(None),
             last_seconds: std::cell::Cell::new(f32::NAN),
             complete: std::cell::Cell::new(false),
             active: std::cell::Cell::new(true),
@@ -291,10 +359,14 @@ impl SkyCapture {
         let aurora_on = atmosphere.aurora[0][1] > 0.5;
         let seconds = atmosphere.time[0];
         atmosphere.time = [0.0; 4];
+        // The lit surfaces' weather and the weather occlusion map that
+        // follows the camera: no face reads them (sky.wgsl, frame.wgsl).
+        atmosphere.weather = [[0.0; 4]; 4];
+        atmosphere.shelter = [[0.0; 4]; 5];
         if clouds_on {
             crate::clouds::still(&mut atmosphere.clouds);
         }
-        let mut key = bytemuck::bytes_of(&atmosphere).to_vec();
+        let mut place = [0u32; 8];
         if clouds_on {
             let wx =
                 ((f64::from(base.view_pos[0]) + f64::from(base.origin[0])) / 250.0).floor() as i64;
@@ -302,13 +374,11 @@ impl SkyCapture {
                 ((f64::from(base.view_pos[1]) + f64::from(base.origin[1])) / 10.0).floor() as i64;
             let wz =
                 ((f64::from(base.view_pos[2]) + f64::from(base.origin[2])) / 250.0).floor() as i64;
-            key.extend_from_slice(&wx.to_le_bytes());
-            key.extend_from_slice(&wy.to_le_bytes());
-            key.extend_from_slice(&wz.to_le_bytes());
+            place[..6].copy_from_slice(bytemuck::cast_slice(&[wx, wy, wz]));
         } else if base.env_dome[0][3] > 0.0 {
             // A ground-projected map is looked up from where the eye is.
-            key.extend_from_slice(bytemuck::bytes_of(&base.view_pos));
-            key.extend_from_slice(bytemuck::bytes_of(&base.origin));
+            place[..4].copy_from_slice(bytemuck::cast_slice(&base.view_pos));
+            place[4..].copy_from_slice(bytemuck::cast_slice(&base.origin));
         } else {
             // A clear sky reads the eye's height alone: the physical sky's
             // altitude and the height fog's in 10 m bands, the depth the
@@ -320,9 +390,13 @@ impl SkyCapture {
             };
             let y =
                 ((f64::from(base.view_pos[1]) + f64::from(base.origin[1])) / band).floor() as i64;
-            key.extend_from_slice(&y.to_le_bytes());
+            place[..2].copy_from_slice(bytemuck::cast_slice(&[y]));
         }
-        let changed = *self.clear_key.borrow() != key;
+        let changed = self.captured.borrow().as_ref().is_none_or(|c| {
+            c.place != place
+                || bytemuck::bytes_of(&settled(&c.atmosphere, &atmosphere))
+                    != bytemuck::bytes_of(&c.atmosphere)
+        });
         // NaN after a restart: due.
         let since = seconds - self.last_seconds.get();
         let cloud_due = clouds_on && (since.is_nan() || since >= CLOUD_REFRESH_SECONDS);
@@ -337,7 +411,9 @@ impl SkyCapture {
         if !self.active.get() {
             return;
         }
-        *self.clear_key.borrow_mut() = key;
+        // The reference is what this capture's faces draw, never a frame
+        // that only drifted, so drift is measured from what the cube holds.
+        *self.captured.borrow_mut() = Some(Captured { atmosphere, place });
         self.last_seconds.set(seconds);
         let frames = crate::probes::face_frames(camera, camera.position, camera.far);
         let mut bytes = vec![0u8; (self.stride * 6) as usize];
@@ -413,5 +489,81 @@ impl SkyCapture {
         }
         self.next
             .set(Some(self.next.get().map_or(0, |k| (k + 1) % STEPS)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AtmosphereGpu, settled};
+
+    fn same(captured: &AtmosphereGpu, now: &AtmosphereGpu) -> bool {
+        bytemuck::bytes_of(&settled(captured, now)) == bytemuck::bytes_of(captured)
+    }
+
+    /// A moonlit night under fog: the sun below the horizon, the moon up.
+    fn night() -> AtmosphereGpu {
+        let mut a: AtmosphereGpu = bytemuck::Zeroable::zeroed();
+        a.fog_color = [0.5, 0.5, 0.5, 1.0];
+        a.fog_height = [2.5, 0.35, 0.05, 1.0];
+        a.sky[0] = [0.0, -0.6, 0.8, 1.0];
+        a.sky[1] = [20.0, 19.0, 18.0, 0.0047];
+        a.sky[3] = [0.0, 0.6, -0.8, 0.0045];
+        a.sky[4] = [2e-5, 2e-5, 2.2e-5, 0.5];
+        let row = crate::clouds::CLEAR_SKY_ROW;
+        a.clouds[row] = [3e-4, 3.5e-4, 5e-4, 0.0];
+        a
+    }
+
+    #[test]
+    fn the_bodies_drifting_a_tick_keep_the_capture() {
+        let captured = night();
+        let mut now = captured;
+        now.sky[0][1] += 4e-4;
+        now.sky[3][1] -= 4e-4;
+        now.sky[4][0] *= 1.0005;
+        now.clouds[crate::clouds::CLEAR_SKY_ROW][2] *= 0.9995;
+        now.fog_height[0] += 0.001;
+        assert!(same(&captured, &now));
+        // Drift that adds up past the bound, measured from the capture.
+        now.sky[0][1] += 8e-4;
+        assert!(!same(&captured, &now));
+    }
+
+    #[test]
+    fn faint_light_is_held_to_its_own_share() {
+        let captured = night();
+        // Moonlight doubling is a tiny absolute step, and a new sky.
+        let mut now = captured;
+        now.sky[4][0] *= 2.0;
+        assert!(!same(&captured, &now));
+        // So is the clear sky's faint light lit from nothing.
+        let mut now = captured;
+        now.clouds[crate::clouds::CLEAR_SKY_ROW + 2][3] = 1e-7;
+        assert!(!same(&captured, &now));
+    }
+
+    #[test]
+    fn switches_packed_words_and_flashes_are_exact() {
+        let captured = night();
+        let edits: [fn(&mut AtmosphereGpu); 6] = [
+            |a| a.fog_color[3] = 0.0,                            // fog off
+            |a| a.fog_height[2] += 1e-6,                         // its density
+            |a| a.sky[1][3] += 1e-7,                             // the sun's disc
+            |a| a.sky[4][3] += 1e-4,                             // the moon's phase
+            |a| a.clouds[2] = [3.0, 3.0, 3.0, 1.0],              // a flash
+            |a| a.clouds[crate::clouds::CLEAR_SKY_ROW][3] = 1.0, // altitude
+        ];
+        for edit in edits {
+            let mut now = captured;
+            edit(&mut now);
+            assert!(!same(&captured, &now));
+        }
+        // Day to night in one step.
+        let mut now = captured;
+        now.sky[0] = [0.0, 0.6, -0.8, 1.0];
+        assert!(!same(&captured, &now));
+        let mut now = captured;
+        now.sky[0][0] = f32::NAN;
+        assert!(!same(&captured, &now));
     }
 }

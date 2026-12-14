@@ -225,9 +225,21 @@ fn resample(v: &ProbeVolume, grid: &Grid) -> Vec<[f32; 4]> {
     out
 }
 
-/// What the baked regions were written from: each volume's box, counts
-/// and probes, and where.
-type BakedKey = Vec<(Vec3, Vec3, [u32; 3], usize, usize)>;
+struct BakedRegion {
+    entry: Entry,
+    volume: ProbeVolume,
+    dirty: bool,
+}
+
+impl BakedRegion {
+    fn matches(&self, entry: Entry, v: &ProbeVolume) -> bool {
+        self.entry == entry
+            && self.volume.min == v.min
+            && self.volume.max == v.max
+            && self.volume.counts == v.counts
+            && Arc::ptr_eq(&self.volume.probes, &v.probes)
+    }
+}
 
 /// The field on the GPU: its buffer and moments atlas, the baked regions
 /// drawn and the header last written.
@@ -239,10 +251,7 @@ pub(crate) struct Field {
     /// Frame binding 4.
     pub moments: MomentAtlas,
     /// The baked regions this frame draws, each with its volume.
-    baked: Vec<(Entry, ProbeVolume)>,
-    baked_key: BakedKey,
-    /// Their probes are to be written ([`Field::write_baked`]).
-    baked_due: bool,
+    baked: Vec<BakedRegion>,
     written: Vec<[f32; 4]>,
 }
 
@@ -267,8 +276,6 @@ impl Field {
             capacity: FIRST_CAPACITY,
             moments: MomentAtlas::new(device, compute),
             baked: Vec::new(),
-            baked_key: Vec::new(),
-            baked_due: false,
             written: Vec::new(),
         }
     }
@@ -300,8 +307,7 @@ impl Field {
     /// live ones, laid out from [`HEADER`]. Answers the vec4 the live
     /// probes start at.
     pub fn plan_baked(&mut self, volumes: &[ProbeVolume], relit: &[IrradianceRegion]) -> usize {
-        self.baked.clear();
-        let mut key = Vec::new();
+        let mut count = 0;
         let mut at = HEADER;
         let room = REGIONS.saturating_sub(relit.len());
         let unlit = volumes.iter().filter(|v| {
@@ -310,7 +316,7 @@ impl Field {
                 .any(|r| r.min.abs_diff_eq(v.min, 1e-3) && r.max.abs_diff_eq(v.max, 1e-3))
         });
         for v in unlit {
-            if self.baked.len() == room {
+            if count == room {
                 break;
             }
             let Some(grid) = baked_grid(v) else { continue };
@@ -321,21 +327,28 @@ impl Field {
                 region: true,
                 bounce: 1.0,
             };
-            self.baked.push((entry, v.clone()));
-            key.push((v.min, v.max, v.counts, Arc::as_ptr(&v.probes) as usize, at));
+            let new = || BakedRegion {
+                entry,
+                volume: v.clone(),
+                dirty: true,
+            };
+            if let Some(held) = self.baked.get_mut(count) {
+                if !held.matches(entry, v) {
+                    *held = new();
+                }
+            } else {
+                self.baked.push(new());
+            }
+            count += 1;
             at += RECORD * grid.probes();
         }
-        if key != self.baked_key {
-            self.baked_key = key;
-            self.baked_due = true;
-        }
+        self.baked.truncate(count);
         at
     }
 
     /// Makes the buffer hold `vec4s` and the atlas `tiles` live probes;
-    /// true when either was made again (the probes start again, the baked
-    /// ones are written again and every group binding them is to be made
-    /// again).
+    /// true when either was made again. The live probes restart in both
+    /// cases; only a new buffer needs the baked probes again.
     pub fn ensure(
         &mut self,
         device: &wgpu::Device,
@@ -343,15 +356,15 @@ impl Field {
         vec4s: usize,
         tiles: usize,
     ) -> bool {
-        let mut made = self.moments.fit(device, tiles);
+        let made = self.moments.fit(device, tiles);
         if vec4s > self.capacity {
             self.capacity = vec4s.next_power_of_two();
             self.buffer = Self::made(device, queue, self.capacity);
-            made = true;
-        }
-        if made {
             self.written.clear();
-            self.baked_due = true;
+            for region in &mut self.baked {
+                region.dirty = true;
+            }
+            return true;
         }
         made
     }
@@ -359,11 +372,10 @@ impl Field {
     /// Writes the baked regions' probes planned by [`Field::plan_baked`]
     /// when they changed or the buffer was made again.
     pub fn write_baked(&mut self, queue: &wgpu::Queue) {
-        if !std::mem::take(&mut self.baked_due) {
-            return;
-        }
-        for (e, v) in &self.baked {
-            let probes = resample(v, &e.grid);
+        for region in self.baked.iter_mut().filter(|r| r.dirty) {
+            let e = region.entry;
+            let probes = resample(&region.volume, &e.grid);
+            region.dirty = false;
             crate::traffic::write_buffer(
                 queue,
                 &self.buffer,
@@ -379,7 +391,7 @@ impl Field {
         let entries: Vec<Entry> = self
             .baked
             .iter()
-            .map(|(e, _)| *e)
+            .map(|r| r.entry)
             .chain(live.iter().copied())
             .collect();
         let rows = header(&entries);

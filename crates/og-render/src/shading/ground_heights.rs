@@ -65,7 +65,7 @@ pub(crate) struct GroundMaps {
     bake_group: wgpu::BindGroup,
     /// The sky pipeline's group 2 over the clouds it was last made with.
     group: Mutex<Option<(wgpu::TextureView, wgpu::BindGroup)>>,
-    /// What the heights were last drawn from (`ground_key`; `None`: not
+    /// What the heights were last drawn from (`None`: not
     /// drawn yet).
     pub(crate) key: Option<u64>,
 }
@@ -338,18 +338,4 @@ pub(crate) fn ground_view(g: &crate::GroundProjection) -> Mat4 {
         Vec4::W + Vec4::Z,
     );
     reverse * proj * view
-}
-
-/// What the map was drawn from: the dome's ground and the casters standing
-/// in its volume (their bounding spheres) and the terrains. The map is
-/// drawn again only when this changes.
-pub(crate) fn ground_key(
-    g: &crate::GroundProjection,
-    spheres: impl Iterator<Item = (Vec3, f32)>,
-    terrains: usize,
-) -> u64 {
-    let bits = |v: f32| u64::from(v.to_bits());
-    let ground = [g.center.x, g.center.y, g.center.z, ground_half(g)].map(bits);
-    let spheres = spheres.flat_map(|(c, r)| [c.x, c.y, c.z, r].map(bits));
-    og_core::hash::hash_words(ground.into_iter().chain([terrains as u64]).chain(spheres))
 }

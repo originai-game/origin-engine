@@ -80,6 +80,7 @@ impl Renderer {
             reflection_atlas::ReflectionAtlas::new(&self.device, probes, size);
         self.probes.forget_layers();
         self.sky.sky_capture = None;
+        self.lights.baked_environment = None;
         self.lights.environment = None;
     }
 
@@ -195,13 +196,20 @@ impl Renderer {
         // Ensure cloud noise fields exist and match the current `Clouds.seed`
         // (submitted before the frame's commands in draw_frame.rs); rebuild
         // the sky bind group the first frame full textures are allocated.
-        if let Some(c) = &scene.atmosphere.clouds
-            && self
+        if let Some(c) = &scene.atmosphere.clouds {
+            if self
                 .sky
                 .cloud_noise
                 .ensure(&self.device, &self.queue, c.seed)
-        {
-            self.lights.environment = None;
+            {
+                self.lights.environment = None;
+            }
+            // The seed changes the sampled textures, not the atmosphere rows.
+            if !self.sky.cloud_noise.drawn()
+                && let Some(capture) = &mut self.sky.sky_capture
+            {
+                capture.restart();
+            }
         }
         // The clouds' shadow on the world (clouds/shadow.rs): planned every
         // frame, baked when the layer or the sun moved it; the first frame
@@ -254,7 +262,8 @@ impl Renderer {
                 self.lights.environment = None;
             }
         }
-        if !self.lights.environment_unbaked
+        let dirty = self.lights.baked_environment != Some(key);
+        if !dirty
             && self
                 .lights
                 .environment
@@ -266,8 +275,7 @@ impl Renderer {
         // The bake's pipelines may not be ready: the frame groups are made
         // over the cubes as they are, and a later frame bakes them
         // (gpu/deferred.rs).
-        let baking = self.lights.ibl.ready();
-        self.lights.environment_unbaked = !baking;
+        let baking = dirty && self.lights.ibl.ready();
         let view = |i: usize| {
             &self.cache.environment_maps[i]
                 .as_ref()
@@ -306,8 +314,11 @@ impl Renderer {
         }
         // The environment's layer and harmonics are the sky without its
         // clouds again: the live sky captures it whole the next frame.
-        if let Some(c) = &mut self.sky.sky_capture {
-            c.restart();
+        if baking {
+            self.lights.baked_environment = Some(key);
+            if let Some(c) = &mut self.sky.sky_capture {
+                c.restart();
+            }
         }
         let ibl = self.lights.ibl.views();
         let group = self.frame_group(

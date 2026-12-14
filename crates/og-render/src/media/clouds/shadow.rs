@@ -87,8 +87,35 @@ pub(crate) struct CloudShadow {
 #[derive(Clone, Copy, PartialEq)]
 enum Rows {
     Whole,
-    /// The `k`th band.
-    Band(u32),
+    /// Keep the cursor across changes. Resetting it to zero on every
+    /// change starves the other bands under a continuously moving sun.
+    Band {
+        next: u32,
+        remaining: u32,
+    },
+}
+
+impl Rows {
+    fn refresh(pending: Option<Self>) -> Self {
+        let next = match pending {
+            Some(Self::Band { next, .. }) => next,
+            _ => 0,
+        };
+        Self::Band {
+            next,
+            remaining: BAKE_BANDS,
+        }
+    }
+
+    fn advance(self) -> Option<Self> {
+        match self {
+            Self::Band { next, remaining } if remaining > 1 => Some(Self::Band {
+                next: (next + 1) % BAKE_BANDS,
+                remaining: remaining - 1,
+            }),
+            _ => None,
+        }
+    }
 }
 
 struct BakePass {
@@ -228,7 +255,7 @@ impl CloudShadow {
             // Maps of nothing (or of another seed) are baked whole at once;
             // maps that hold the last step, in bands.
             self.pending = Some(if self.drawn {
-                Rows::Band(0)
+                Rows::refresh(self.pending)
             } else {
                 Rows::Whole
             });
@@ -236,7 +263,7 @@ impl CloudShadow {
         if let Some(rows) = self.pending {
             let first = match rows {
                 Rows::Whole => 0,
-                Rows::Band(k) => k * SIDE / BAKE_BANDS,
+                Rows::Band { next, .. } => next * SIDE / BAKE_BANDS,
             };
             let uniform = [bake.ray, [first as f32, 0.0, 0.0, 0.0]];
             crate::traffic::write_buffer(queue, &pass.uniform, 0, bytemuck::cast_slice(&uniform));
@@ -261,7 +288,7 @@ impl CloudShadow {
     /// Whether the cloud shadow map has a pending bake band this frame.
     #[inline]
     pub(crate) fn is_pending(&self) -> bool {
-        self.pending.is_some() && self.pass.is_some()
+        self.rows.is_some() && self.pending.is_some()
     }
 
     /// Records the bake [`CloudShadow::update`] planned: nothing without one.
@@ -279,14 +306,11 @@ impl CloudShadow {
         if pass.pipeline.ready().is_none() || !self.bounds.ready() || !noise.drawn() {
             return;
         }
-        let (height, done) = match rows {
-            Rows::Whole => (SIDE, true),
-            Rows::Band(k) => (SIDE / BAKE_BANDS, k + 1 == BAKE_BANDS),
+        let height = match rows {
+            Rows::Whole => SIDE,
+            Rows::Band { .. } => SIDE / BAKE_BANDS,
         };
-        self.pending = match rows {
-            Rows::Band(k) if !done => Some(Rows::Band(k + 1)),
-            _ => None,
-        };
+        self.pending = rows.advance();
         self.drawn = true;
         if pass
             .group_cache
@@ -343,7 +367,8 @@ impl CloudShadow {
         compute.set_bind_group(1, group, &[]);
         compute.dispatch_workgroups(SIDE / 8, height / 8, SHADOWS);
         drop(compute);
-        if done {
+        // Rebuild bounds on every sweep, including the final partial one.
+        if self.pending.is_none() || matches!(self.pending, Some(Rows::Band { next: 0, .. })) {
             self.bounds.encode(encoder);
         }
     }
@@ -541,4 +566,18 @@ pub(crate) fn bake_source() -> String {
         wgsl!("clouds_cirrus.wgsl"),
         wgsl!("cloud_shadow_bake.wgsl")
     )
+}
+
+#[test]
+fn moving_light_visits_every_band_and_settles_after_one_sweep() {
+    let mut pending = None;
+    for i in 0..BAKE_BANDS + 5 {
+        let rows = Rows::refresh(pending);
+        assert!(matches!(rows, Rows::Band { next, .. } if next == i % BAKE_BANDS));
+        pending = rows.advance();
+    }
+    for _ in 1..BAKE_BANDS {
+        pending = pending.expect("an older band remains").advance();
+    }
+    assert!(pending.is_none());
 }

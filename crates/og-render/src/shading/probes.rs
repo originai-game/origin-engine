@@ -169,13 +169,38 @@ pub(crate) fn face_camera(base: &Camera, at: Vec3, face: u32, far: f32) -> Camer
     }
 }
 
+/// Realtime probes follow their authored interval. A cached room instead
+/// depends on its face cameras and the box that culls scattered copies.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum CaptureView {
+    Realtime,
+    Room {
+        position: Vec3,
+        size: Vec3,
+        far: f32,
+    },
+}
+
+impl ReflectionProbe {
+    pub(crate) fn capture_view(&self, scene: &crate::RenderScene) -> CaptureView {
+        match self.mode {
+            ProbeMode::Realtime => CaptureView::Realtime,
+            ProbeMode::Baked => CaptureView::Room {
+                position: self.position + scene.frame.origin,
+                size: self.size,
+                far: scene.frame.camera.far,
+            },
+        }
+    }
+}
+
 /// One probe's cube and what draws and filters it.
 pub(crate) struct ProbeSlot {
     pub id: u64,
     pub size: u32,
     samples: u32,
-    /// Tick and incident sky luminance when the faces were drawn.
-    pub captured: Option<(u64, Option<f32>)>,
+    /// Tick, incident sky luminance and view when the faces were drawn.
+    pub captured: Option<(u64, Option<f32>, CaptureView)>,
     /// The atlas layer its last capture was filtered into.
     pub layer: Option<u32>,
     /// The six faces as drawn (one level): each one's view, the MSAA
@@ -363,7 +388,11 @@ pub(crate) struct Probes {
     /// Per probe layer of the atlas (layer 1 first): the probe that holds
     /// it, and the map copied into it for a probe that brings its bake.
     owners: Vec<Option<u64>>,
-    maps: Vec<Option<(u64, usize)>>,
+    maps: Vec<Option<(usize, u64)>>,
+    written: Option<(
+        wgpu::Buffer,
+        [[f32; 4]; crate::reflection_atlas::REFLECT_ROWS],
+    )>,
 }
 
 impl Probes {
@@ -481,9 +510,10 @@ impl Probes {
                 // A baked map: copied into its layer when the layer holds
                 // anything else.
                 let held = &mut self.maps[layer as usize - 1];
-                if *held != Some((p.id, h.index())) {
+                let source = (h.index(), scene.environment_map_revisions()[h.index()]);
+                if *held != Some(source) {
                     ibl.copy_map(device, queue, view, &atlas.layers, layer);
-                    *held = Some((p.id, h.index()));
+                    *held = Some(source);
                 }
                 frame.active.push((*p, None));
                 table.push((*p, layer));
@@ -508,11 +538,17 @@ impl Probes {
                 }
             };
             let s = &mut self.slots[slot];
+            if !(p.mode == ProbeMode::Baked && p.defer_capture)
+                && let Some((_, _, view)) = s.captured
+                && view != p.capture_view(scene)
+            {
+                s.captured = None;
+            }
             // A daylight cube overwhelms night-adapted materials. Let the live
             // environment stand in while refreshing the nearest stale room first.
             let stale = s
                 .captured
-                .is_some_and(|(_, old)| p.stale(old, frame.sky_light));
+                .is_some_and(|(_, old, ..)| p.stale(old, frame.sky_light));
             if !stale && s.captured.is_some() && s.layer == Some(layer) {
                 table.push((*p, layer));
             }
@@ -520,7 +556,7 @@ impl Probes {
                 || match (p.mode, s.captured) {
                     (_, None) => true,
                     (ProbeMode::Baked, Some(_)) => stale && !refreshing,
-                    (ProbeMode::Realtime, Some((at, _))) => {
+                    (ProbeMode::Realtime, Some((at, ..))) => {
                         tick.saturating_sub(at) >= p.interval as u64 || tick < at
                     }
                 };
@@ -531,12 +567,20 @@ impl Probes {
             }
             frame.active.push((*p, Some(slot)));
         }
-        crate::traffic::write_buffer(
-            queue,
-            probe_buffer,
-            (crate::reflection_atlas::REFLECT_AT * 16) as u64,
-            bytemuck::cast_slice(&crate::reflection_atlas::probe_table(&table)),
-        );
+        let rows = crate::reflection_atlas::probe_table(&table);
+        if self
+            .written
+            .as_ref()
+            .is_none_or(|(buffer, old)| buffer != probe_buffer || old != &rows)
+        {
+            crate::traffic::write_buffer(
+                queue,
+                probe_buffer,
+                (crate::reflection_atlas::REFLECT_AT * 16) as u64,
+                bytemuck::cast_slice(&rows),
+            );
+            self.written = Some((probe_buffer.clone(), rows));
+        }
         // Face targets only for the sizes a capture needs now or will again
         // soon: a baked probe's (up to 71 MB at 1024²) go after its capture.
         let sizes = face_target_sizes(&frame);

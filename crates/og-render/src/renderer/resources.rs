@@ -664,10 +664,9 @@ pub(crate) struct Lights {
         wgpu::BindGroup,
         Vec<wgpu::BindGroup>,
     )>,
-    /// Whether `environment`'s groups bind cubes not baked yet: its bake's
-    /// pipelines are not ready (gpu/deferred.rs), and a later frame bakes
-    /// them.
-    pub(crate) environment_unbaked: bool,
+    /// Contents of the reflection atlas's environment layer, independent
+    /// of the frame groups (which also bind shadows, SSR and the field).
+    pub(crate) baked_environment: Option<EnvironmentKey>,
     /// The frame's decal records and their clusters (`fx.rs`), and the CPU
     /// vectors they are packed in, kept between frames.
     pub(crate) decal_buffers: crate::decals::DecalBuffers,
@@ -735,7 +734,7 @@ pub(crate) struct Shadows {
     /// What the cache keys each sorted instance on, kept across frames.
     pub(crate) shadow_hashes: shadow_cache::InstanceHashes,
     /// What the weather occlusion map in its atlas layer was last drawn
-    /// from (`weather::shelter_key`; `None`: not drawn since the atlas was
+    /// from (`shadow_inputs.rs`; `None`: not drawn since the atlas was
     /// made).
     pub(crate) shelter_key: Option<u64>,
     /// The local lights' shadow views this frame (clusters.rs

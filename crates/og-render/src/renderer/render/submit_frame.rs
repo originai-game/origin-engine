@@ -31,7 +31,7 @@ pub(super) struct SubmitFrameInputs<'a> {
     /// whether every instance was the one before's ([`instances::Sorted::still`]).
     pub sorted: (u64, bool),
     /// The shelter map's and the ground height map's keys this frame
-    /// (`weather::shelter_key`, `ground_heights::ground_key`), each with
+    /// (`shadow_inputs.rs`), each with
     /// whether the frame draws it again.
     pub shelter: Option<(u64, bool)>,
     pub ground: Option<(u64, bool)>,

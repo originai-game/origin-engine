@@ -9,8 +9,8 @@ use super::*;
 pub(super) enum Casting {
     /// Every caster: a cascade's or a local light's view.
     Every,
-    /// What stands still for its map's key (weather::shelter_key,
-    /// ground_heights::ground_key): no skinned casters, no scattered copies
+    /// What stands still for its map's key (shadow_inputs.rs):
+    /// no skinned casters, no scattered copies
     /// (grass must not keep the ground under it dry). The weather
     /// occlusion map and the ground's height map.
     Still,

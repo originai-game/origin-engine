@@ -209,6 +209,11 @@ impl Renderer {
             self.history.previous_wind = None;
             self.instances.previous_sway.clear();
             self.shadows.shadow_cache = Default::default();
+            self.shadows.shadow_hashes = Default::default();
+            self.probes.forget_layers();
+            if let Some(gi) = &mut self.gi_probes {
+                gi.reset_scene();
+            }
             self.particles.gpu.reset_scene();
             self.strips.clear_hooked();
             self.oit.clear_hooked();

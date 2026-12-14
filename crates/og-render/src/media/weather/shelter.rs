@@ -2,7 +2,7 @@
 
 use super::SurfaceWeather;
 use crate::fields::window;
-use glam::{DVec2, IVec2, Vec3};
+use glam::{DVec2, Vec3};
 
 /// How far above and below the camera the shelter map reaches, in metres
 /// along the fall.
@@ -32,12 +32,8 @@ pub(crate) fn drip_edge_texels(side: f32, texels: f32) -> f32 {
 /// camera crosses a cell. `None` without shelter. Its depth is what the
 /// shadow pass writes for a directional cascade (clip z), and a surface is
 /// sheltered where something nearer the sky along the fall was drawn.
-/// Returns the view projection and the cell.
-pub(crate) fn shelter_view(
-    w: &SurfaceWeather,
-    camera: Vec3,
-    origin: Vec3,
-) -> Option<(glam::Mat4, IVec2)> {
+/// Returns the view projection.
+pub(crate) fn shelter_view(w: &SurfaceWeather, camera: Vec3, origin: Vec3) -> Option<glam::Mat4> {
     if w.shelter <= 0.0 {
         return None;
     }
@@ -55,29 +51,5 @@ pub(crate) fn shelter_view(
     let h = side * 0.5;
     let proj =
         glam::camera::rh::proj::directx::orthographic(-h, h, -h, h, 0.0, 2.0 * SHELTER_REACH);
-    Some((proj * view, at))
-}
-
-/// What the shelter map was drawn from: its cell, its fall and side, and
-/// the casters inside its volume (their bounding spheres, hashed). The map
-/// is drawn again only when this changes: the camera crosses a cell, the
-/// weather turns, or geometry under the map moves, appears or goes (a
-/// static shadow cache, when the shadows have one, is where this should
-/// later live with theirs).
-pub(crate) fn shelter_key(
-    w: &SurfaceWeather,
-    cell: IVec2,
-    spheres: impl Iterator<Item = (Vec3, f32)>,
-    terrains: usize,
-) -> u64 {
-    let bits = |v: f32| u64::from(v.to_bits());
-    let weather = [w.fall.x, w.fall.y, w.fall.z, w.shelter].map(bits);
-    let spheres = spheres.flat_map(|(c, r)| [c.x, c.y, c.z, r].map(bits));
-    og_core::hash::hash_words(
-        [cell.x as u64, cell.y as u64]
-            .into_iter()
-            .chain(weather)
-            .chain([terrains as u64])
-            .chain(spheres),
-    )
+    Some(proj * view)
 }
