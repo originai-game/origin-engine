@@ -124,6 +124,9 @@ pub struct PreviewVfxReq {
     /// Named file.vfx overrides as JSON, e.g. '{"power":0.5}'. Each selected effect must declare these names; other params use authored defaults.
     #[serde(default)]
     pub params: BTreeMap<String, f32>,
+    /// With --live, watch a JSON object of named file.vfx parameters instead of --params. World effects replay in place without a cook. Write {} to restore defaults.
+    #[serde(default)]
+    pub params_file: Option<String>,
     /// Fixed file.vfx or HUD Effect seed, 1..4294967295 (default 1), shared by all passes.
     #[serde(default)]
     #[schemars(range(min = 1))]
@@ -311,6 +314,9 @@ fn preview_motion(bytes: &[u8]) -> Result<(Vec<[f32; 6]>, bool), String> {
 }
 
 fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
+    if req.params_file.is_some() && (req.live.is_none() || !req.params.is_empty()) {
+        return Err("--params-file requires --live and replaces --params".into());
+    }
     if let Some(port) = req.live {
         if !ctx.stream_to_stdout || ctx.fields.is_some() {
             return Err("--live requires a standalone CLI process without --fields".into());
@@ -419,6 +425,7 @@ fn args_from_req(ctx: &ProjectCtx, req: PreviewVfxReq) -> Result<Args, String> {
         layers,
         hud_unit,
         params: req.params,
+        params_file: req.params_file.map(|file| ctx.resolve_caller_path(&file)),
         seed: req.seed,
         release_ticks: req.release.map(release_ticks).transpose()?,
         motion,
@@ -501,6 +508,7 @@ struct Args {
     layers: Option<Vec<u32>>,
     hud_unit: Option<f32>,
     params: BTreeMap<String, f32>,
+    params_file: Option<PathBuf>,
     seed: Option<u32>,
     release_ticks: Option<u32>,
     motion: Vec<[f32; 6]>,
@@ -586,7 +594,7 @@ struct Timing {
     show: f64,
     elements: Vec<String>,
     layers: Vec<Value>,
-    beats: Vec<u32>,
+    beats: Vec<(u32, String)>,
     ticks: Option<Vec<u32>>,
 }
 
@@ -870,11 +878,16 @@ impl Timing {
         self.beats = fx
             .events
             .iter()
-            .filter_map(|e| first(e.time))
-            .map(|t| t as u32)
+            .filter_map(|e| Some((first(e.time)? as u32, e.name.clone())))
             .collect();
-        self.beats.sort_unstable();
-        self.beats.dedup();
+        self.beats.sort_by_key(|e| e.0);
+    }
+
+    fn event_ticks(&self) -> Vec<Value> {
+        self.beats
+            .iter()
+            .map(|(tick, name)| json!({"tick":tick,"name":name}))
+            .collect()
     }
 
     fn sheet_ticks(&self, span: f64) -> Vec<u32> {
@@ -886,7 +899,10 @@ impl Timing {
             .map(|s| (s * TICK).round() as u32)
             .to_vec();
         let mut result = Vec::new();
-        for &beat in &self.beats {
+        for &(beat, _) in &self.beats {
+            if result.last() == Some(&beat) {
+                continue;
+            }
             // Reserve a different tile for each beat, even on consecutive ticks.
             if let Some((i, _)) = free
                 .iter()
@@ -961,8 +977,13 @@ fn emitter_tail(bundle: &Bundle, id: &str, depth: u32) -> Result<f32, og_cook::r
 }
 
 /// Read each timeline independently: no fixed observation window or scene events.
-fn timeline(bundle: &Bundle, effect: &Effect, a: &Args) -> Result<(Timing, Value), (u8, String)> {
-    let (mut tm, variant) = read_timeline(bundle, effect, a)?;
+fn timeline(
+    bundle: &Bundle,
+    effect: &Effect,
+    a: &Args,
+    params: &BTreeMap<String, f32>,
+) -> Result<(Timing, Value), (u8, String)> {
+    let (mut tm, variant) = read_timeline(bundle, effect, a, params)?;
     if let Some(ticks) = &a.ticks {
         let limit = (tm.show * TICK).ceil();
         if f64::from(*ticks.last().unwrap()) > limit {
@@ -983,6 +1004,7 @@ fn read_timeline(
     bundle: &Bundle,
     effect: &Effect,
     a: &Args,
+    params: &BTreeMap<String, f32>,
 ) -> Result<(Timing, Value), (u8, String)> {
     let id = &effect.id;
     if effect.factory == "vfx2d" {
@@ -1000,12 +1022,19 @@ fn read_timeline(
             .iter()
             .find(|(_, name)| name == IMPACT)
             .map(|(i, _)| clip.durations[..*i as usize].iter().sum());
-        let timing = Timing::new(
+        let mut timing = Timing::new(
             clip.duration(),
             clip.mode != og_anim::FlipMode::Once,
             impact,
             vec!["flipbook".into()],
         );
+        for (i, name) in &clip.events {
+            let seconds: f32 = clip.durations[..*i as usize].iter().sum();
+            timing
+                .beats
+                .push(((f64::from(seconds) * TICK).round() as u32, name.clone()));
+        }
+        timing.beats.sort_by_key(|e| e.0);
         return Ok((timing, json!({"pivot": frame.pivot})));
     }
     let bytes = bundle.read(id).map_err(|e| (1, e.to_string()))?;
@@ -1032,7 +1061,7 @@ fn read_timeline(
             ),
         ));
     }
-    let params = ordered_params(id, &vfx.params, &a.params).map_err(|e| (2, e))?;
+    let params = ordered_params(id, &vfx.params, params).map_err(|e| (2, e))?;
     let values = vfx.values(&params);
     let mut elements = Vec::new();
     let mut tail = 0.0_f32;
@@ -1763,6 +1792,9 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
                 .into(),
         ));
     }
+    if a.params_file.is_some() && effects.iter().any(|e| e.factory != "vfx") {
+        return Err((2, "--params-file requires file.vfx".into()));
+    }
     if !a.params.is_empty() && effects.iter().any(|e| e.factory == "particles") {
         return Err((
             2,
@@ -1898,15 +1930,20 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
     };
     let watched = a
         .live
-        .map(|_| live::sources(&p.root))
+        .map(|_| live::sources(&p.root, a.params_file.as_deref()))
         .transpose()
         .map_err(fail)?;
-    let report = crate::cook::cook_roots(&p.root, roots.clone(), code.clone()).map_err(fail)?;
+    let mut report = crate::cook::cook_roots(&p.root, roots.clone(), code.clone()).map_err(fail)?;
     eprintln!("og preview vfx: {}", crate::cook::summary(&report));
-    let cooked = Bundle::open(&p.root.join("cooked")).map_err(|e| fail(e.to_string()))?;
+    let mut cooked = Bundle::open(&p.root.join("cooked")).map_err(|e| fail(e.to_string()))?;
+    let overrides = || match &a.params_file {
+        Some(path) => live::params(path),
+        None => Ok(a.params.clone()),
+    };
+    let params = overrides().map_err(fail)?;
     let mut timing = Vec::new();
     for e in &effects {
-        let (tm, variant) = timeline(&cooked, e, a)?;
+        let (tm, variant) = timeline(&cooked, e, a, &params)?;
         timing.push(tm);
         stage.variants.entry(e.id.clone()).or_insert(variant);
     }
@@ -1916,47 +1953,72 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
     };
     if let (Some(port), Some(seen)) = (a.live, watched) {
         let effect = &effects[0];
-        let plan =
-            |tm: &Timing, variant: &Value, cooked: &Bundle, report: &og_cook::cook::Report| {
-                let mut setup = vec![];
-                if a.hud_unit.is_none() && dim == "3d" {
-                    setup.push(
-                        view_command(None, 0.)
-                            .split(':')
-                            .map(str::to_owned)
-                            .collect::<Vec<_>>(),
-                    );
-                }
-                let play = if a.hud_unit.is_some() {
-                    json!(["play", effect.id])
-                } else {
-                    json!(["variant", effect.id, variant.to_string()])
-                };
-                let duration = (tm.show * TICK).ceil() as u64;
-                // A partial cook retains unrelated outputs in the project manifest.
-                let selected: std::collections::BTreeSet<_> = report
-                    .assets
-                    .iter()
-                    .flat_map(|asset| asset.outputs.iter().map(|output| &output.id))
-                    .collect();
-                let hash = og_core::hash::hash_words(
-                    cooked
-                        .manifest()
-                        .outputs()
-                        .filter(|o| selected.contains(&o.id))
-                        .flat_map(|o| [og_core::hash::hash_bytes(o.id.as_bytes()), o.hash]),
+        let plan = |tm: &Timing,
+                    variant: &Value,
+                    cooked: &Bundle,
+                    report: &og_cook::cook::Report| {
+            let mut setup = vec![];
+            if a.hud_unit.is_none() && dim == "3d" {
+                setup.push(
+                    view_command(None, 0.)
+                        .split(':')
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>(),
                 );
-                json!({"setup":setup, "repeat":play, "clear":["clear"], "duration":duration,
-                "size":a.size, "ticks":a.ticks, "out":out, "contentHash":format!("{hash:016x}")})
+            }
+            let play = if a.hud_unit.is_some() {
+                json!(["hudVariant", effect.id, variant.to_string()])
+            } else {
+                json!(["variant", effect.id, variant.to_string()])
             };
-        let initial = plan(&timing[0], &stage.variants[&effect.id], &cooked, &report);
-        drop(cooked);
-        let result = live::run(&stage, &show, port, seen, initial, || {
-            let report = crate::cook::cook_roots(&p.root, roots.clone(), code.clone())?;
-            let cooked = Bundle::open(&p.root.join("cooked")).map_err(|e| e.to_string())?;
-            let (tm, variant) = timeline(&cooked, effect, a).map_err(|(_, e)| e)?;
-            Ok(plan(&tm, &variant, &cooked, &report))
-        });
+            let duration = (tm.show * TICK).ceil() as u64;
+            // A partial cook retains unrelated outputs in the project manifest.
+            let selected: std::collections::BTreeSet<_> = report
+                .assets
+                .iter()
+                .flat_map(|asset| asset.outputs.iter().map(|output| &output.id))
+                .collect();
+            let hash = og_core::hash::hash_words(
+                cooked
+                    .manifest()
+                    .outputs()
+                    .filter(|o| selected.contains(&o.id))
+                    .flat_map(|o| [og_core::hash::hash_bytes(o.id.as_bytes()), o.hash]),
+            );
+            json!({"setup":setup, "repeat":play, "clear":["clear"], "duration":duration,
+                "size":a.size, "ticks":a.ticks, "events":tm.event_ticks(), "out":out, "contentHash":format!("{hash:016x}")})
+        };
+        let mut variant = stage.variants[&effect.id].clone();
+        if a.hud_unit.is_some() {
+            variant["params"] = json!(params);
+        }
+        let initial = plan(&timing[0], &variant, &cooked, &report);
+        let mut dirty = false;
+        let result = live::run(
+            &stage,
+            &show,
+            port,
+            seen,
+            initial,
+            a.params_file.as_deref(),
+            |recook| {
+                dirty |= recook;
+                if dirty {
+                    let updated = crate::cook::cook_roots(&p.root, roots.clone(), code.clone())?;
+                    cooked = Bundle::open(&p.root.join("cooked")).map_err(|e| e.to_string())?;
+                    report = updated;
+                    dirty = false;
+                }
+                let params = overrides()?;
+                let (tm, mut variant) =
+                    timeline(&cooked, effect, a, &params).map_err(|(_, e)| e)?;
+                if a.hud_unit.is_some() {
+                    variant = stage.variants[&effect.id].clone();
+                    variant["params"] = json!(params);
+                }
+                Ok(plan(&tm, &variant, &cooked, &report))
+            },
+        );
         stage.done(&scratch);
         return result
             .map(|()| (vec![], "Live preview closed".into()))
@@ -2067,6 +2129,7 @@ fn go_typed(a: &Args) -> Result<(Vec<Value>, String), (u8, String)> {
                 "durationSeconds": round3(tm.duration),
                 "loop": tm.looping,
                 "impactSeconds": tm.impact.map(round3),
+                "events": tm.event_ticks(),
                 "releaseSeconds": tm.release.map(|r| round3(r.0)),
                 "shownSeconds": round3(tm.show),
                 "frameSeconds": s.ticks.iter().map(|&t| round3(f64::from(t) / TICK)).collect::<Vec<_>>(),
@@ -2326,7 +2389,12 @@ mod tests {
     #[test]
     fn sheet_reserves_neighboring_beats_but_never_changes_explicit_ticks() {
         let mut tm = Timing::new(1.8, false, None, vec![]);
-        tm.beats = vec![18, 19];
+        tm.beats = vec![
+            (18, "flash".into()),
+            (18, "sound".into()),
+            (19, "bloom".into()),
+        ];
+        assert_eq!(tm.event_ticks()[2], json!({"tick":19,"name":"bloom"}));
         let frames = tm.sheet_ticks(tm.show);
         assert_eq!(frames.len(), 6);
         assert!(frames.windows(2).any(|pair| pair == [18, 19]));

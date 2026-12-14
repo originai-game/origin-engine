@@ -7,20 +7,41 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-type Sources = Vec<(PathBuf, SystemTime)>;
+pub(super) struct Sources {
+    files: Vec<(PathBuf, SystemTime)>,
+    params: Option<SystemTime>,
+}
 
-pub(super) fn sources(root: &Path) -> Result<Sources, String> {
-    og_cook::cook::source_project::files(root)
+pub(super) fn params(path: &Path) -> Result<std::collections::BTreeMap<String, f32>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let params: std::collections::BTreeMap<String, f32> =
+        serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    if params.values().any(|v| !v.is_finite()) {
+        return Err("--params-file requires finite values".into());
+    }
+    Ok(params)
+}
+
+pub(super) fn sources(root: &Path, params: Option<&Path>) -> Result<Sources, String> {
+    let files = og_cook::cook::source_project::files(root)
         .map_err(|e| e.to_string())?
         .into_iter()
-        .filter(|p| !p.starts_with(root.join("src")) && !p.starts_with(root.join("server")))
+        .filter(|p| {
+            Some(p.as_path()) != params
+                && !p.starts_with(root.join("src"))
+                && !p.starts_with(root.join("server"))
+        })
         .map(|p| {
             p.metadata()
                 .and_then(|m| m.modified())
                 .map(|t| (p, t))
                 .map_err(|e| e.to_string())
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+    Ok(Sources {
+        files,
+        params: params.and_then(|p| p.metadata().ok()?.modified().ok()),
+    })
 }
 
 pub(super) fn run(
@@ -29,7 +50,8 @@ pub(super) fn run(
     port: u16,
     mut seen: Sources,
     initial: Value,
-    mut rebuild: impl FnMut() -> Result<Value, String>,
+    params: Option<&Path>,
+    mut rebuild: impl FnMut(bool) -> Result<Value, String>,
 ) -> Result<(), String> {
     let root = &stage.project.root;
     let mut host = project::bun(stage.package, "src/node/live-preview.ts")
@@ -55,19 +77,20 @@ pub(super) fn run(
             if let Some(status) = host.try_wait()? {
                 return Ok(status);
             }
-            std::thread::sleep(Duration::from_millis(120));
-            let now = match sources(root) {
+            std::thread::sleep(Duration::from_millis(60));
+            let now = match sources(root, params) {
                 Ok(files) => files,
                 Err(error) => {
                     eprintln!("og preview vfx: {error}");
                     continue;
                 }
             };
-            if now == seen {
+            let recook = now.files != seen.files;
+            if !recook && now.params == seen.params {
                 continue;
             }
             seen = now;
-            match rebuild() {
+            match rebuild(recook) {
                 Ok(plan) if plan != current => {
                     writeln!(input, "{plan}")?;
                     current = plan;

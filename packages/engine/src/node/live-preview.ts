@@ -1,5 +1,5 @@
-// A single native host for successive cooked previews. Each revision owns a
-// fresh world: loaded sheets, emitters and GPU trails must not cross edits.
+// New cooked assets need a clean world. Parameter edits only respawn the
+// instance, keeping the camera, probe connection and compiled GPU pipelines.
 import { createInterface } from "node:readline";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,48 +9,64 @@ import { run } from "./run.ts";
 type Command = [string, ...string[]];
 type Plan = {
   size: [number, number]; setup: Command[]; repeat: Command; clear: Command; duration: number;
-  out: string; ticks: number[] | null; contentHash: string;
+  out: string; ticks: number[] | null; contentHash: string; events: { name: string; tick: number }[];
 };
 let active: AbortController | undefined;
 let previous = Promise.resolve();
 let revision = 0;
+let current: Plan | undefined;
 native().og_node_resident(true);
 for await (const line of createInterface({ input: process.stdin })) {
+  const next: Plan = JSON.parse(line);
+  const warm = next.repeat[0] === "variant" && current?.contentHash === next.contentHash;
+  current = next;
+  if (warm) continue;
   active?.abort();
   await previous;
-  const plan: Plan = JSON.parse(line);
   active = new AbortController();
   const { signal } = active;
-  revision++;
-  const interval = plan.duration + 12;
-  const identity = { revision, contentHash: plan.contentHash };
-  const dir = join(plan.out, `live-${process.pid}-${revision}`);
-  if (plan.ticks) mkdirSync(dir, { recursive: true });
+  let plan: Plan | undefined;
+  let start = 0;
+  let ready = false;
+  let dir = "";
   let last = -1;
-  previous = run([...process.argv.slice(2), "--size", plan.size.join("x")], {
+  previous = run([...process.argv.slice(2), "--size", next.size.join("x")], {
     stdout: process.stderr, stderr: process.stderr,
   }, {
     signal,
-    beforeFrame(engine, tick) {
-      if (last === tick) return;
-      last = tick;
+    beforeFrame(engine, worldTick) {
+      if (last === worldTick && plan === current) return;
+      last = worldTick;
+      if (plan !== current) {
+        plan = current!;
+        start = worldTick;
+        ready = false;
+        revision++;
+        dir = join(plan.out, `live-${process.pid}-${revision}`);
+        if (plan.ticks) mkdirSync(dir, { recursive: true });
+      }
+      if (!plan) return;
+      const tick = worldTick - start;
+      const interval = plan.duration + 12;
       function issue([action, ...args]: Command) {
         const result = engine.command(action, args);
         if (!result.ok) throw new Error(`${action}: ${result.reason}`);
       }
-      if (tick === 0) plan.setup.forEach(issue);
+      if (worldTick === 0) plan.setup.forEach(issue);
       if (tick % interval === 0) issue(plan.repeat);
       if (plan.ticks?.includes(tick)) {
-        const frame = engine.probe.capture(...plan.size) as { png: string } | null;
-        if (!frame?.png) throw new Error(`capture failed at tick ${tick}`);
+        const frame = engine.probe.capture(...plan.size) as { png: string; tick: number } | null;
+        if (!frame?.png || frame.tick !== worldTick) throw new Error(`capture at ${worldTick} returned tick ${frame?.tick}`);
         const png = join(dir, `${tick}.png`);
         writeFileSync(png, Uint8Array.from(atob(frame.png), c => c.charCodeAt(0)));
-        console.log(JSON.stringify({ event: "frame", ...identity, tick, png }));
+        console.log(JSON.stringify({ event: "frame", revision, contentHash: plan.contentHash, tick, worldTick, png }));
       }
       if (tick % interval === plan.duration) issue(plan.clear);
     },
-    ready(port, renderer) {
-      console.log(JSON.stringify({ event: "ready", ...identity, port, renderer, interval }));
+    onRendered(port, renderer) {
+      if (ready || !plan) return;
+      ready = true;
+      console.log(JSON.stringify({ event: "ready", revision, contentHash: plan.contentHash, port, renderer, interval: plan.duration + 12, startTick: start, events: plan.events }));
     },
   }).then(code => { if (!signal.aborted) process.exit(code); }).catch(error => {
     console.error(error);
