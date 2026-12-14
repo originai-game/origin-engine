@@ -328,12 +328,16 @@ fn fs_sky_look(in: SkyOut) -> @location(0) vec4<f32> {
   let dir = pixel_ray(in.ndc);
   // Derivatives in uniform control flow before any per-pixel branch.
   let pixel_angle = max(max(length(dpdxFine(dir)), length(dpdyFine(dir))), 1e-7);
-  let clouds = clouds_over(dir, in.pos.xy, in.ndc, false, 1e9).layer;
+  // Cube faces can share a target. Keep jitter and light shafts in face
+  // coordinates regardless of the viewport's offset within that target.
+  let face_pixel = (in.ndc * vec2<f32>(1.0, -1.0) + 1.0) / abs(dpdxFine(in.ndc.x));
+  let pixel = select(in.pos.xy, face_pixel, frame.drawn.z == 1u);
+  let clouds = clouds_over(dir, pixel, in.ndc, false, 1e9).layer;
   var bg = vec3<f32>(0.0);
   if (frame.sky_sun_dir.w < 0.5) {
     bg = sky_background_behind(dir);
   } else if (clouds.a > 1e-4) {
-    bg = sky_procedural_behind(dir, in.pos.xy, pixel_angle);
+    bg = sky_procedural_behind(dir, pixel, pixel_angle);
   }
   return sky_clouds_stored(clouds, bg, dir);
 }

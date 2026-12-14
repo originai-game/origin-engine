@@ -240,7 +240,7 @@ impl ProbeSlot {
             1,
             1,
             HDR_FORMAT,
-            attach | wgpu::TextureUsages::COPY_SRC,
+            attach | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
         );
         let depth = texture(
             device,
@@ -356,6 +356,8 @@ pub(crate) struct Probes {
     pub uniforms: Option<(wgpu::Buffer, u64)>,
     /// The due faces' depth and copy, by face size (`face_target_sizes`).
     pub targets: Vec<FaceTargets>,
+    /// Shared across small captures: six cloud marches in one GPU pass.
+    pub sky_tiles: Option<[wgpu::TextureView; 2]>,
     /// Reusable particle and line camera buffers/bind groups for due faces.
     pub face_cameras: std::sync::Mutex<Vec<FaceCameraCache>>,
     /// Per probe layer of the atlas (layer 1 first): the probe that holds
@@ -390,7 +392,7 @@ impl Probes {
                     + t.copy.as_ref().map_or(0, view_bytes)
             })
             .sum();
-        slots + targets
+        slots + targets + self.sky_tiles.iter().flatten().map(view_bytes).sum::<u64>()
     }
 
     /// Lets every slot and layer go: the atlas was made again, and each
@@ -539,6 +541,46 @@ impl Probes {
         // soon: a baked probe's (up to 71 MB at 1024²) go after its capture.
         let sizes = face_target_sizes(&frame);
         self.targets.retain(|t| sizes.contains(&t.size));
+        // Large faces already fill the GPU and benefit from early depth
+        // rejection. MSAA faces cannot load a single-sample background.
+        let side = sizes
+            .iter()
+            .copied()
+            .filter(|&n| n <= crate::sky_capture::CAPTURE_SIZE)
+            .max();
+        if let Some(n) = side.filter(|_| samples == 1 && scene.atmosphere.clouds.is_some()) {
+            if self
+                .sky_tiles
+                .as_ref()
+                .is_none_or(|t| t[0].texture().width() < n * 3)
+            {
+                self.sky_tiles = Some([HDR_FORMAT, DEPTH_FORMAT].map(|format| {
+                    let mut usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
+                    if format == HDR_FORMAT {
+                        usage |= wgpu::TextureUsages::COPY_SRC;
+                    }
+                    device
+                        .create_texture(&wgpu::TextureDescriptor {
+                            label: Some("probe sky tiles"),
+                            size: wgpu::Extent3d {
+                                width: n * 3,
+                                height: n * 2,
+                                depth_or_array_layers: 1,
+                            },
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: wgpu::TextureDimension::D2,
+                            format,
+                            usage,
+                            view_formats: &[],
+                            texture_binding_view_dimension: None,
+                        })
+                        .create_view(&Default::default())
+                }));
+            }
+        } else {
+            self.sky_tiles = None;
+        }
         let slots = 6 * frame.due.len();
         let stride = (std::mem::size_of::<FrameUniform>() as u64)
             .next_multiple_of(device.limits().min_uniform_buffer_offset_alignment as u64);

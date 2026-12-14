@@ -85,6 +85,66 @@ impl Renderer {
         };
         for (d, &(slot, _)) in probe_frame.due.iter().enumerate() {
             let s = &self.probes.slots[slot];
+            let tiles = self
+                .probes
+                .sky_tiles
+                .as_ref()
+                .zip(sky)
+                .filter(|(t, _)| s.size * 3 <= t[0].texture().width());
+            if let Some(([color, depth], pipeline)) = tiles {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("probe skies"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: color,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(clear),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: depth,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR),
+                            store: wgpu::StoreOp::Discard,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    ..Default::default()
+                });
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(1, sky_group, &[]);
+                let n = s.size;
+                for i in 0..6u32 {
+                    let (x, y) = (i % 3 * n, i / 3 * n);
+                    pass.set_viewport(x as f32, y as f32, n as f32, n as f32, 0., 1.);
+                    pass.set_scissor_rect(x, y, n, n);
+                    pass.set_bind_group(0, &face_groups[6 * d + i as usize], &[]);
+                    pass.draw(0..3, 0..1);
+                    stats.draw_calls += 1;
+                }
+                drop(pass);
+                for i in 0..6u32 {
+                    let mut src = color.texture().as_image_copy();
+                    src.origin = wgpu::Origin3d {
+                        x: i % 3 * n,
+                        y: i / 3 * n,
+                        z: 0,
+                    };
+                    let mut dst = s.capture.as_image_copy();
+                    dst.origin.z = i;
+                    encoder.copy_texture_to_texture(
+                        src,
+                        dst,
+                        wgpu::Extent3d {
+                            width: n,
+                            height: n,
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                }
+            }
             // The faces' depth and copy (probes.rs `FaceTargets`),
             // and the water drawn through them.
             let targets = face_depth.then(|| self.probes.targets_of(slot));
@@ -154,7 +214,7 @@ impl Renderer {
                                 depth_slice: None,
                                 resolve_target,
                                 ops: wgpu::Operations {
-                                    load: if first {
+                                    load: if first && tiles.is_none() {
                                         wgpu::LoadOp::Clear(clear)
                                     } else {
                                         wgpu::LoadOp::Load
@@ -243,7 +303,7 @@ impl Renderer {
                     pass.set_bind_group(2, fx_group, &[]);
                 }
                 stats.draw_calls += n;
-                if let Some(sky) = sky {
+                if let Some(sky) = sky.filter(|_| tiles.is_none()) {
                     pass.set_pipeline(sky);
                     pass.set_bind_group(1, sky_group, &[]);
                     pass.draw(0..3, 0..1);
