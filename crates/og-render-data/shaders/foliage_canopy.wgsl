@@ -32,10 +32,16 @@ fn meshlet_crown_path(q: vec3<f32>, d: vec3<f32>, h: vec3<f32>) -> vec2f {
   let qb = dot(q, e);
   let qc = dot(q, q) - 1.0;
   let disc = qb * qb - qa * qc;
-  if (disc <= 0.0) { return vec2f(0.0); }
-  let root = sqrt(disc);
+  let root = sqrt(max(disc, 0.0));
   let far = max(root - qb, 0.0) / qa;
-  return vec2f(min(far, 2.0 * root / qa), far);
+  return vec2f(min(far, 2.0 * root / qa), select(0.0, far, disc > 0.0));
+}
+
+// Keep the six ring angles constant at the call sites. All seven rays
+// use the same ellipsoid, so the GPU can share its reciprocal axes.
+fn crown_ring(q: vec3f, h: vec3f, basis: mat3x3f, a: f32, extinction: f32) -> f32 {
+  let d = basis[2] * 0.643 + (basis[0] * cos(a) + basis[1] * sin(a)) * 0.766;
+  return 0.125 / (1.0 + extinction * meshlet_crown_path(q, d, h).x);
 }
 
 // The least reach a crown's outline states and the step between two
@@ -88,18 +94,15 @@ fn meshlet_crown(p: vec3<f32>, axis: vec3<f32>, sun: vec3<f32>, h0: vec4<f32>, h
   let way = from_centre / h4.xyz;
   let h = h4.xyz * crown_reach(outline, way.y / max(length(way), 1e-6));
   let q = from_centre / h;
-  var seen = 0.0;
-  for (var k = 0u; k < 7u; k++) {
-    // The axis, then six at 50 degrees from it.
-    var d = z;
-    var w = 0.25;
-    if (k > 0u) {
-      let a = f32(k) * 1.0471976;
-      d = z * 0.643 + (x * cos(a) + y * sin(a)) * 0.766;
-      w = 0.125;
-    }
-    seen += w / (1.0 + h4.w * meshlet_crown_path(q, d, h).x);
-  }
+  let basis = mat3x3f(x, y, z);
+  const step = 1.0471976f;
+  var seen = 0.25 / (1.0 + h4.w * meshlet_crown_path(q, z, h).x);
+  seen += crown_ring(q, h, basis, step, h4.w);
+  seen += crown_ring(q, h, basis, 2.0 * step, h4.w);
+  seen += crown_ring(q, h, basis, 3.0 * step, h4.w);
+  seen += crown_ring(q, h, basis, 4.0 * step, h4.w);
+  seen += crown_ring(q, h, basis, 5.0 * step, h4.w);
+  seen += crown_ring(q, h, basis, 6.0 * step, h4.w);
   let sun_path = meshlet_crown_path(q, sun, h);
   return vec3<f32>(1.0 - seen, 1.0 - 1.0 / (1.0 + h4.w * sun_path.x), sun_path.y);
 }

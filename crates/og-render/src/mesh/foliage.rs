@@ -26,6 +26,20 @@ pub const WIND_WGSL: &str = wgsl!("wind_common.wgsl");
 /// The simulated wind field's lean the trunk bends by (after [`WIND_WGSL`]).
 pub const WIND_LEAN_WGSL: &str = wgsl!("wind_lean.wgsl");
 
+/// Immutable attachment phases, shared by both drawn states and every
+/// instance. Same signed centimetre grid as foliage_sway.wgsl sway_seed.
+pub(crate) fn attachment_seeds(v: &FoliageVertex) -> [f32; 2] {
+    [v.branch, v.leaf].map(|[x, y, z, _]| {
+        let [x, y, z] = [x, y, z].map(|v| (v * 100.0 + 0.5).floor() as i32 as u32);
+        og_core::hash::unit24(og_core::hash::pcg(
+            x.wrapping_mul(73_856_093)
+                ^ y.wrapping_mul(19_349_663)
+                ^ z.wrapping_mul(83_492_791)
+                ^ 0x5a7f1e3,
+        ))
+    })
+}
+
 /// Both drawn states, shared by meshlets and conventional instancing.
 pub(crate) fn foliage_winds(
     scene: &crate::RenderScene,

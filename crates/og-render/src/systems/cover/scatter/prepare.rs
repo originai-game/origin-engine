@@ -1,6 +1,65 @@
 use super::*;
+use crate::renderer::GpuMesh;
+
+// All levels of this part use one box, including both sides of a fade.
+// Each rotation's chord is bounded by radius × angle; outer rotations
+// preserve the inner displacement. See foliage_sway.wgsl and FoliageBounds.
+fn rest_bounds<'a>(
+    levels: impl Iterator<Item = &'a GpuMesh>,
+    top: f32,
+    seasonal: bool,
+) -> Option<[[f32; 4]; 2]> {
+    let mut lo = Vec3::splat(f32::INFINITY);
+    let mut hi = -lo;
+    let mut travel = 0.0f32;
+    let t = ((top - 0.5) / 4.5).clamp(0., 1.);
+    // Stem wobble adds at most hypot(0.06, 0.09) to the unit response.
+    let stem = 1.11 * (1.0 - 0.76 * t * t * (3.0 - 2.0 * t));
+    for mesh in levels {
+        let f = mesh.foliage.as_ref()?;
+        let (c, mut e) = f.rest?;
+        let b = f.deformation;
+        // Every level reads the first mesh's season. Growth may draw
+        // any point along the segment from vertex to anchor.
+        let growth = if seasonal { b.leaf_radius } else { 0.0 };
+        e += Vec3::splat(growth);
+        lo = lo.min(c - e);
+        hi = hi.max(c + e);
+        travel = travel.max(
+            (b.root_radius + growth) * stem
+                + (b.branch_radius + growth) * 0.41 * b.flexibility
+                + b.leaf_radius * 0.18 * b.flutter,
+        );
+    }
+    Some([
+        ((hi + lo) * 0.5).extend(1.).to_array(),
+        ((hi - lo) * 0.5).extend(travel).to_array(),
+    ])
+}
 
 impl ScatterRenderer {
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn start_placement(
+        &mut self,
+        device: &wgpu::Device,
+        scene: &crate::RenderScene,
+        layout: &wgpu::BindGroupLayout,
+    ) {
+        if let Some(place) = &mut self.place
+            && scene.world.scatters.iter().any(|d| {
+                d.instances.is_none()
+                    && d.with.is_none()
+                    && scene
+                        .world
+                        .terrains
+                        .get(d.terrain)
+                        .is_some_and(|t| t.visible && d.scatter.usable(t.layers.len()))
+            })
+        {
+            place.start(device, layout);
+        }
+    }
+
     /// Brings terrain data `data`'s chunks to its `revision`: after edits in
     /// place, those whose ground an edit changed go and the others keep
     /// their copies (and take the tiles the GPU holds next); after it was
@@ -142,7 +201,15 @@ impl ScatterRenderer {
             crate::traffic::write_buffer(queue, buffer, 0, bytemuck::cast_slice(&transforms));
         }
         for pass in [ScatterPass::Lit, ScatterPass::Prepass, ScatterPass::Shadow] {
-            self.pipeline(device, None, Side::Double, pass, true, false, false);
+            self.pipeline(
+                device,
+                None,
+                Side::Double,
+                pass,
+                true,
+                MeshStream::Plain,
+                false,
+            );
         }
         out
     }
@@ -150,20 +217,20 @@ impl ScatterRenderer {
     /// Builds the chunks this frame needs and answers what to draw.
     /// `side_of` answers a material's side and whether it is an opaque occluder
     /// (`None`: not of this scene);
-    /// `mesh_bounds` a mesh's radius about its origin, its top above it
-    /// and its index count (`None`: no geometry).
+    /// `mesh` the uploaded geometry (`None`: no indices).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare(
+    pub(crate) fn prepare<'a>(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &crate::RenderScene,
+        probes: &crate::probes::ProbeFrame,
         camera: Vec3,
         (view_proj, height, lod_bias): (Mat4, u32, f32),
         prev_view_proj: Mat4,
         (lean_cap, trample): (f32, [f32; 4]),
         side_of: impl Fn(usize) -> Option<(Side, bool)>,
-        mesh_bounds: impl Fn(usize) -> Option<(f32, f32, u32)>,
+        mesh: impl Fn(usize) -> Option<&'a GpuMesh>,
         shader_of: impl Fn(usize) -> Option<usize>,
         hooks_of: impl Fn(usize) -> String,
         (card_inputs, cpu_cards): (&[CardInput], &[crate::skin::SkinnedInstanceGpu]),
@@ -286,6 +353,7 @@ impl ScatterRenderer {
             self.stood.clear();
             return ScatterBatches {
                 scatters: batches,
+                probes: Vec::new(),
                 impostors,
                 cards,
             };
@@ -309,7 +377,10 @@ impl ScatterRenderer {
         let mut tops = vec![0.0f32; placing.len()];
         let mut radii = vec![0.0f32; placing.len()];
         for (d, &slot) in scene.world.scatters.iter().zip(&slots) {
-            if let Some((radius, top, _)) = mesh_bounds(d.mesh.index()) {
+            if let Some(g) = mesh(d.mesh.index()) {
+                let (radius, top) = g
+                    .bounds
+                    .map_or((1.0, 1.0), |(c, e)| (c.length() + e.length(), c.y + e.y));
                 tops[slot] = tops[slot].max(top);
                 radii[slot] = radii[slot].max(radius);
             }
@@ -341,9 +412,10 @@ impl ScatterRenderer {
             let Some((side, occluder)) = side_of(d.material.index()) else {
                 continue;
             };
-            let Some((_, _, index_count)) = mesh_bounds(d.mesh.index()) else {
+            let Some(base_mesh) = mesh(d.mesh.index()) else {
                 continue;
             };
+            let index_count = base_mesh.index_count;
             let mesh_r = radii[slots[si]];
             let mesh_top = tops[slots[si]];
             let owner = &scene.world.scatters[ScatterDraw::placed_by(&scene.world.scatters, si)];
@@ -742,7 +814,15 @@ impl ScatterRenderer {
                 gpu.impostor(i, card_from, light, self.samples > 1);
                 if d.with.is_none() {
                     for pass in [ScatterPass::Lit, ScatterPass::Prepass, ScatterPass::Shadow] {
-                        self.pipeline(device, None, Side::Double, pass, true, false, false);
+                        self.pipeline(
+                            device,
+                            None,
+                            Side::Double,
+                            pass,
+                            true,
+                            MeshStream::Plain,
+                            false,
+                        );
                     }
                 }
             }
@@ -787,24 +867,31 @@ impl ScatterRenderer {
                 );
                 self.hooked.insert(sh, (module, declared, shadow));
             }
-            for pass in [ScatterPass::Lit, ScatterPass::Prepass, ScatterPass::Shadow] {
-                self.pipeline(device, shader, side, pass, false, foliage, opaque_shadow);
-            }
             // Its coarser levels, as far as they follow one another: each
             // one's mesh, index count and error.
             let mut lods = [None; crate::scatter_cull::SCATTER_LEVELS - 1];
             let mut previous = 0.0;
             for (to, l) in lods.iter_mut().zip(d.lods) {
                 let Some((m, error)) = l else { break };
-                let Some((_, _, indices)) = mesh_bounds(m.index()) else {
+                let Some(level) = mesh(m.index()) else {
                     break;
                 };
                 // A copy has one level cut. Finish the first fade before
                 // starting the next, even for nearly equal cooked errors.
                 let error = error.max(previous * (1.0 + crate::scatter_cull::LOD_FADE));
-                *to = Some((m.index(), indices, error));
+                *to = Some((m.index(), level.index_count, error));
                 previous = error;
             }
+            let rest = if foliage && shader.is_none() {
+                let levels = std::iter::once(base_mesh)
+                    .chain(lods.iter().flatten().filter_map(|l| mesh(l.0)));
+                rest_bounds(levels, mesh_top, gpu.foliage[1][1] > 0.).unwrap_or_default()
+            } else if shader.is_none() {
+                // No branch or leaf pivots: the mesh only rotates about its root.
+                [[0., 0., 0., -1.], [0.; 4]]
+            } else {
+                [[0.; 4]; 2]
+            };
             // A scatter of several levels, of a card or thinned by a map
             // lists its copies for the passes off the camera too — only when
             // shadows, reflections, probes or secondary views can draw it.
@@ -820,6 +907,22 @@ impl ScatterRenderer {
             let needs_off_camera = cast_shadows || has_other_views;
             let off_camera = needs_off_camera
                 && (lods[0].is_some() || impostor.is_some() || s.density_map.is_some());
+            // A batch drawing whole chunks in any pass needs the original
+            // 64-byte stream. Only fully listed trees can use the root cache.
+            let stream = if !foliage {
+                MeshStream::Plain
+            } else if sway > 0.0
+                && off_camera
+                && self.cull.is_some()
+                && keys.iter().all(|k| self.chunks[k].slot.is_some())
+            {
+                MeshStream::Rooted
+            } else {
+                MeshStream::Foliage
+            };
+            for pass in [ScatterPass::Lit, ScatterPass::Prepass, ScatterPass::Shadow] {
+                self.pipeline(device, shader, side, pass, false, stream, opaque_shadow);
+            }
             let mut culled = Vec::with_capacity(keys.len());
             let to_terrain = frame.inverse();
             keys.retain(|k| {
@@ -855,12 +958,15 @@ impl ScatterRenderer {
                     }
                 }
                 cull_items.push(crate::scatter_cull::CullItem {
+                    probe: None,
+                    bounds: center.extend(bound_r),
                     id: d.id,
                     first_part: d.with.is_none(),
                     cell: (slots[si], k.chunk),
                     slot,
                     to_terrain,
                     offset: at,
+                    root_motion: (stream == MeshStream::Rooted).then_some(gpu.moved),
                     extent,
                     copies: c.placed.as_ref().map_or(c.count, |p| {
                         p.copies.load(std::sync::atomic::Ordering::Relaxed)
@@ -869,6 +975,7 @@ impl ScatterRenderer {
                     index_count,
                     radius: mesh_r,
                     sphere: impostor.map_or([0.; 4], |i| i.center.extend(i.radius).to_array()),
+                    rest,
                     moves: sway,
                     distance: reach_m,
                     root: [gpu.fade[0], mesh_top, wind_row[2], recovery],
@@ -877,6 +984,13 @@ impl ScatterRenderer {
                     card_from,
                     card: impostor.is_some() && d.with.is_none(),
                     off_camera,
+                    cascades: if sun.cast_shadows && off_camera && rest[0][3] > 0.0 {
+                        cascades
+                            .min(scene.frame.quality.shadow_cascades)
+                            .min(crate::MAX_CASCADES)
+                    } else {
+                        0
+                    },
                     reach: {
                         let to = center - camera;
                         let flat = to.x.hypot(to.z);
@@ -913,7 +1027,7 @@ impl ScatterRenderer {
                 impostor: impostor
                     .filter(|_| d.with.is_none())
                     .map(|i| i.material.index()),
-                foliage,
+                stream,
             });
         }
         let frame = self.frame;
@@ -952,14 +1066,37 @@ impl ScatterRenderer {
             planned.clear();
         }
         // Where each culled chunk draws from, in the order planned.
+        let mut cubes = Vec::new();
         if let Some(cull) = &mut self.cull {
+            let count = cull_items.len();
+            if count > 0 && lod_bias > 0.0 && focal > 0.0 {
+                // All six 90-degree faces share one projection scale. Keep
+                // camera reach and density, but evaluate the same pixel error
+                // at the probe, independently of the driver's distance.
+                for &(_, i) in &probes.due {
+                    let p = probes.active[i].0;
+                    let ratio = 0.5 * p.face_size() as f32 / focal;
+                    for j in 0..count {
+                        let mut item = cull_items[j];
+                        item.probe = Some(p.position.extend(ratio));
+                        item.off_camera = false;
+                        item.cascades = 0;
+                        item.card_from *= ratio;
+                        cull_items.push(item);
+                    }
+                }
+            }
             let places = cull.prepare(device, queue, &cull_items, lod);
+            if count > 0 {
+                cubes.extend(places[count..].chunks_exact(count).map(<[_]>::to_vec));
+            }
             for (b, items) in batches.iter_mut().zip(planned) {
                 b.culled = items.into_iter().map(|i| i.map(|i| places[i])).collect();
             }
         }
         ScatterBatches {
             scatters: batches,
+            probes: cubes,
             impostors,
             cards,
         }

@@ -238,19 +238,25 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let blade_width = b.width * GRASS_WIDTH_RANGE * grass.shape.y;
   // Width perpendicular to the projected stem, not the upright root.
   // A bent leaf can be grazing even when its root faces the eye.
-  let lateral = safe_normalize(cross(tangent, view), vec3f(0.0));
+  // When the stem points into the eye the projected axis can turn by
+  // half a circle in one gust. A foreshortened row cannot resolve a
+  // highlight either, so let its footprint vanish instead of normalizing
+  // an arbitrarily short cross product.
+  let axis = safe_normalize(tangent, vec3f(0.0, 1.0, 0.0));
+  let lateral = cross(axis, safe_normalize(view, vec3f(0.0)));
+  let span = abs(dot(across, lateral)) * inverseSqrt(max(0.16, dot(lateral, lateral)));
   // A moving highlight needs a centre sample between the two curved edges.
-  let projected = blade_width * leaf_taper * leaf_scale * abs(dot(across, lateral));
+  let projected = blade_width * leaf_taper * leaf_scale * span;
   out.resolved = smoothstep(0.65, 4.0, projected / max(per_pixel, 1e-6));
   // Use raster width, including LOD widening. At a pointed endpoint the
   // width is always zero; sample a third of a row back so interpolation
   // doesn't dull the whole last triangle on a well-resolved blade.
   let sample_t = min(t, 1.0 - 1.0 / (3.0 * f32(rows)));
   let sample_width = root_width * widen * leaf_scale * mix(1.0, grass.style.x, pow(sample_t, 1.4));
-  let pixels = sample_width * abs(dot(across, lateral)) / max(per_pixel, 1e-6);
+  let pixels = sample_width * span / max(per_pixel, 1e-6);
   out.uncovered = select(smoothstep(0.5, 1.0, t) * max(1.0 - pixels, 0.0), 0.0, strip || has_tex);
   out.normal = normalize(normal + across * side * 2.0 * 0.577 * taper * out.resolved);
-  out.tangent = safe_normalize(tangent, vec3f(0.0, 1.0, 0.0));
+  out.tangent = axis;
   out.world = b.root + point + across * side * width;
   return out;
 }

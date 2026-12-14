@@ -85,14 +85,13 @@ impl ScatterRenderer {
         side: Side,
         pass: ScatterPass,
         impostor: bool,
-        foliage: bool,
+        stream: MeshStream,
         opaque_shadow: bool,
     ) {
-        let foliage = foliage && !impostor;
         let opaque_shadow = opaque_shadow && !impostor && pass == ScatterPass::Shadow;
         let kind = pass as u8
             + if impostor { IMPOSTOR_KIND } else { 0 }
-            + if foliage { FOLIAGE_KIND } else { 0 }
+            + stream as u8
             + if opaque_shadow { OPAQUE_SHADOW_KIND } else { 0 };
         let key = if impostor {
             (None, Side::Double, kind)
@@ -111,7 +110,7 @@ impl ScatterRenderer {
                     &self.shadow_layout,
                     shader.map_or(&self.shadow_module, |sh| &self.hooked[&sh].2),
                     side,
-                    foliage,
+                    stream,
                     opaque_shadow,
                 )
             };
@@ -122,10 +121,15 @@ impl ScatterRenderer {
             Some(sh) => (self.hooked[&sh].0.clone(), self.hooked[&sh].1),
             None => (self.lit_module.clone(), self.declared),
         };
-        let (vs, fs, buffers, cull) = match (impostor, foliage) {
+        let (vs, fs, buffers, cull) = match (impostor, stream) {
             (true, _) => ("vs_impostor", "fs_impostor", IMPOSTOR_BUFFERS, None),
-            (false, false) => ("vs", "fs", MESH_BUFFERS, crate::cull_mode(side)),
-            (false, true) => ("vs_foliage", "fs", FOLIAGE_BUFFERS, crate::cull_mode(side)),
+            (false, MeshStream::Plain) => ("vs", "fs", MESH_BUFFERS, crate::cull_mode(side)),
+            (false, MeshStream::Foliage) => {
+                ("vs_foliage", "fs", FOLIAGE_BUFFERS, crate::cull_mode(side))
+            }
+            (false, MeshStream::Rooted) => {
+                ("vs_rooted", "fs", ROOTED_BUFFERS, crate::cull_mode(side))
+            }
         };
         let d = LitDesc {
             label: match (impostor, pass) {
@@ -209,12 +213,15 @@ impl ScatterRenderer {
         layout: &wgpu::PipelineLayout,
         module: &wgpu::ShaderModule,
         side: Side,
-        foliage: bool,
+        stream: MeshStream,
         opaque: bool,
     ) -> wgpu::RenderPipeline {
-        let (buffers, vs) = match foliage {
-            true => (FOLIAGE_BUFFERS, "vs_shadow_foliage"),
-            false => (MESH_BUFFERS, "vs_shadow"),
+        let (buffers, vs) = match stream {
+            MeshStream::Foliage => (FOLIAGE_BUFFERS, "vs_shadow_foliage"),
+            // The bandwidth-bound cascades are cheaper hashing the pivots
+            // themselves than fetching the camera's fourth stream.
+            MeshStream::Rooted => (&ROOTED_BUFFERS[..3], "vs_shadow_rooted"),
+            MeshStream::Plain => (MESH_BUFFERS, "vs_shadow"),
         };
         let fs = if opaque {
             "fs_shadow_opaque"
@@ -317,6 +324,26 @@ const FOLIAGE_BUFFERS: &[Option<wgpu::VertexBufferLayout<'static>>] = &[
     Some(crate::VERTEX_LAYOUT),
     Some(crate::INSTANCE_LAYOUT),
     Some(crate::FOLIAGE_LAYOUT),
+];
+const ROOTED_BUFFERS: &[Option<wgpu::VertexBufferLayout<'static>>] = &[
+    // Scatter derives its tangent from derivatives. Bind the attachment
+    // phases instead at location 15, keeping the shared vertex stride.
+    Some(wgpu::VertexBufferLayout {
+        attributes: crate::VERTEX_LAYOUT.attributes.split_at(4).0,
+        ..crate::VERTEX_LAYOUT
+    }),
+    Some(wgpu::VertexBufferLayout {
+        array_stride: 2 * crate::INSTANCE_STRIDE,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &wgpu::vertex_attr_array![4 => Float32x3, 5 => Float32x3, 6 => Float32x3, 7 => Float32x3, 8 => Uint32x4,
+            11 => Float32x4, 12 => Float32x4, 13 => Float32x4, 14 => Float32x4],
+    }),
+    Some(crate::FOLIAGE_LAYOUT),
+    Some(wgpu::VertexBufferLayout {
+        array_stride: 8,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &wgpu::vertex_attr_array![15 => Float32x2],
+    }),
 ];
 const IMPOSTOR_BUFFERS: &[Option<wgpu::VertexBufferLayout<'static>>] =
     &[Some(crate::INSTANCE_LAYOUT)];

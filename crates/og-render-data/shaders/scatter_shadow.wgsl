@@ -24,18 +24,23 @@ fn scatter_caster_hook(in: ScatterShadowOut, front: bool) -> Hook {
 
 @vertex
 fn vs_shadow(v: ScatterVertex, i: ScatterInstance) -> ScatterShadowOut {
-  return scatter_shadow_vertex(v, scatter_placed(i), SCATTER_RIGID, false);
+  return scatter_shadow_vertex(v, scatter_placed(i), SCATTER_RIGID, false, false, FoliageRoot());
 }
 
 // A foliage mesh's copy (pipelines.rs FOLIAGE_KIND), its leaves grown and
 // bent as the lit pass draws them (scatter.wgsl scatter_vertex).
 @vertex
 fn vs_shadow_foliage(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage) -> ScatterShadowOut {
-  return scatter_shadow_vertex(v, scatter_placed(i), f, true);
+  return scatter_shadow_vertex(v, scatter_placed(i), f, true, false, FoliageRoot());
 }
 
-fn scatter_shadow_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, foliage: bool) -> ScatterShadowOut {
-  let size = scatter_scale(i.m3);
+@vertex
+fn vs_shadow_rooted(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, roots: ScatterRoots) -> ScatterShadowOut {
+  return scatter_shadow_vertex(v, scatter_placed(i), f, true, true, FoliageRoot(roots.branch, roots.trunk));
+}
+
+fn scatter_shadow_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, foliage: bool, rooted: bool, root: FoliageRoot) -> ScatterShadowOut {
+  let size = select(scatter_scale(i.m3), 1.0, rooted);
   let model = scatter_shrunk(instance_matrix(i.m0, i.m1, i.m2, i.m3), size);
   var o: ScatterShadowOut;
   var rest = v.position;
@@ -44,17 +49,18 @@ fn scatter_shadow_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage
     rest = meshlet_grown(rest, f.leaf, leaf.leaf.kept);
     o.season = meshlet_leaf_color(scatter.foliage[2], scatter.foliage[3], leaf);
   }
-  let sway = scatter_offset(rest, f, model, foliage_wind_unpack(shadow_pass.foliage_wind), false, i.look.xy);
+  let seeds = vec2f(sway_seed(f.branch.xyz), sway_seed(f.leaf.xyz));
+  let sway = scatter_bend(rest, v.normal, f, model, foliage_wind_unpack(shadow_pass.foliage_wind), false, i.look.xy, rooted, root, seeds);
   let world = model * vec4<f32>(rest, 1.0) + vec4<f32>(sway.offset, 0.0);
   o.fade = scatter_near(i);
   o.keep = scatter_keep(i);
   o.world = world.xyz;
   o.uv = v.uv;
   o.local = rest;
-  o.normal = normalize((model * vec4f(sway.turn * v.normal, 0.0)).xyz);
+  o.normal = normalize((model * vec4f(sway.normal, 0.0)).xyz);
   o.color = v.color;
   o.world += vertex_offset(scatter_caster_hook(o, true), shader_params());
-  o.color = vec4f(v.color.rgb * scatter_copy_tint(i.m3), v.color.a);
+  o.color = vec4f(v.color.rgb * scatter_mesh_tint(i, rooted), v.color.a);
   o.clip = select(SCATTER_GONE, mul_point(shadow_pass.view_proj, vec4f(o.world, 1.0)), size > 0.0 && o.fade > 0.0);
   return o;
 }

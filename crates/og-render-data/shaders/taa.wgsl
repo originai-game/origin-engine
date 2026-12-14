@@ -133,7 +133,8 @@ fn same_surface(a: f32, b: f32) -> bool {
 // Moving geometry carries the previous depth of its own surface alongside
 // its velocity. Reject each unrelated bilinear history tap and renormalise,
 // rather than filtering background into the object's silhouette first.
-fn surface_history(uv: vec2<f32>, expected: f32, fallback: vec4<f32>) -> vec4<f32> {
+struct SurfaceHistory { color: vec4f, weight: f32 };
+fn surface_history(uv: vec2<f32>, expected: f32, fallback: vec4<f32>) -> SurfaceHistory {
   let size = vec2<i32>(textureDimensions(history));
   let p = uv * vec2<f32>(size) - 0.5;
   let base = vec2<i32>(floor(p));
@@ -152,8 +153,8 @@ fn surface_history(uv: vec2<f32>, expected: f32, fallback: vec4<f32>) -> vec4<f3
       }
     }
   }
-  if (weight > 1e-5) { return sum / weight; }
-  return fallback;
+  if (weight > 1e-5) { return SurfaceHistory(sum / weight, weight); }
+  return SurfaceHistory(fallback, 0.0);
 }
 
 // Blackman-Harris spatial window weight for squared distance `d2` (in scene
@@ -233,6 +234,7 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   var a_hi = -1e9;
   var motion_at = at;
   var closest_depth = center_depth;
+  var farthest_depth = center_depth;
   var spatial = vec4<f32>(0.0);
   var spatial_w = 0.0;
   var footprint = vec4f(0.0);
@@ -258,6 +260,7 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
         closest_depth = d;
         motion_at = q;
       }
+      farthest_depth = min(farthest_depth, d);
       // Same-surface Blackman-Harris weight for disocclusion reconstruction.
       let delta = vec2<f32>(q) + 0.5 - bh_center;
       let surface_w = select(0.0, 1.0, same_surface(d, center_depth));
@@ -279,13 +282,21 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
 
   // A jitter sample sees either a needle or the sky through it. Where
   // both share the footprint, reconstruct coverage across layers on a
-  // history miss. Retain half the raw sample for temporal supersampling
-  // when history survives. Never mix different tonemap layers or SMAA frames.
-  let leaf_edge = !smaa && taa.still.y > 0.5 && a_lo == a_hi && footprint.w > spatial_w &&
+  // history miss. The 5% tolerance for reprojecting a surface can fit a
+  // whole tuft. Detect layers a few scene pixels apart in depth instead.
+  // Never mix different tonemap layers or SMAA frames.
+  let mean = m1 * (1.0 / 9.0);
+  let sigma = sqrt(max(m2 * (1.0 / 9.0) - mean * mean, vec3<f32>(0.0)));
+  let spread = closest_depth - farthest_depth;
+  let leaf_edge = !smaa && taa.still.y > 0.5 && a_lo == a_hi &&
+    spread > max(closest_depth * 3.0 * inv_size.y, DEPTH_ROUNDOFF) &&
     textureLoad(view_depth_tex, motion_at, 0).g < 0.0 && prepass_matches_hw(motion_at, closest_depth);
   if (leaf_edge) {
-    fallback = vec4f(untonemap_ycocg(footprint.xyz / footprint.w), cur4.a);
-    cur = mix(cur, fallback.rgb, 0.5);
+    // A lone dark gap or bright tip can own the centre of the jittered
+    // kernel. Bound its contribution by the same neighbourhood moments
+    // used for history. A continuous edge has support on both sides.
+    let covered = clamp(footprint.xyz / footprint.w, mean - sigma, mean + sigma);
+    fallback = vec4f(untonemap_ycocg(covered), cur4.a);
   }
 
   // Motion: camera reprojection through depth, or prepass velocity where the
@@ -306,8 +317,8 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   // unjittered centre. Otherwise a static sloping floor can reject valid
   // history every few jitter phases and leave dotted edges and seams.
   let sample_uv = (vec2<f32>(at) + 0.5 - jitter) * inv_size;
-  let previous_sample = sample_uv - motion;
-  let check_visibility = !smaa && !own_motion && depth_valid;
+  var previous_sample = sample_uv - motion;
+  var check_visibility = !smaa && !own_motion && depth_valid;
   var expected = select(reprojected.z, closest_depth, taa.still.x > 0.5 && !upscale);
   if (any(motion_at != at)) {
     let foreground = camera_reprojection(motion_at, size, closest_depth);
@@ -318,7 +329,7 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
       fg_own = any(abs(v - fg_motion) * out_size > vec2<f32>(0.5));
       fg_motion = v;
     }
-    if (upscale || fg_own || any(abs(fg_motion - motion) * out_size > vec2<f32>(0.25))) {
+    if (leaf_edge || upscale || fg_own || any(abs(fg_motion - motion) * out_size > vec2<f32>(0.25))) {
       motion = fg_motion;
       own_motion = fg_own;
       own_motion_at = motion_at;
@@ -329,6 +340,16 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
       // space even while the camera moves forward.
       expected = max(expected, foreground.z);
     }
+  }
+  // A gap can hit soil at the centre while the nearest blade supplies
+  // the history lookup. Test that blade's drawn previous position,
+  // including subpixel wind, rather than rejecting it against the soil.
+  // Faster motion already checks each history tap in surface_history.
+  if (leaf_edge && depth_valid) {
+    previous_sample = sample_uv - motion;
+    expected = textureLoad(motion_depth, motion_at, 0).r;
+    if (expected < 0.0) { return fallback; }
+    check_visibility = !own_motion;
   }
   if (check_visibility && was_occluded(previous_sample, expected)) {
     // A straight edge can occupy at most half the neighbours. Beyond
@@ -343,6 +364,7 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   }
 
   var hist4: vec4<f32>;
+  var history_weight = 1.0;
   let motion_px = abs(motion) * out_size;
   if (all(motion_px < vec2<f32>(1e-3))) {
     hist4 = textureLoad(history, px, 0);
@@ -352,7 +374,9 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
       return fallback;
     }
     if (own_motion && depth_valid) {
-      hist4 = surface_history(prev_uv, textureLoad(motion_depth, own_motion_at, 0).r, fallback);
+      let taps = surface_history(prev_uv, textureLoad(motion_depth, own_motion_at, 0).r, fallback);
+      hist4 = taps.color;
+      history_weight = taps.weight;
     } else {
       // Repeated bilinear reprojection diffuses thin geometry during a
       // subpixel pan (the fractional-pan TAAU contract).
@@ -360,7 +384,8 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
     }
   }
   // (SMAA's two frames are the display's, after the tone curve: no scale between them.)
-  if (!smaa) { hist4 = history_now(hist4); }
+  // A rejected footprint already uses this frame's pre-exposed fallback.
+  if (!smaa && history_weight > 0.0) { hist4 = history_now(hist4); }
 
   // Under TAAU a sample counts as much as it is near this pixel's centre
   // (a Gaussian of about half an output pixel).
@@ -368,8 +393,6 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   // Variance-guided YCoCg clipping box intersected with min/max bounds:
   // tighter (gamma = 1.0) under motion to suppress ghosting, slightly wider
   // (gamma = 1.25) when still to preserve subpixel detail.
-  let mean = m1 * (1.0 / 9.0);
-  let sigma = sqrt(max(m2 * (1.0 / 9.0) - mean * mean, vec3<f32>(0.0)));
   let speed = length(motion_px);
   let gamma = select(mix(1.25, 0.95, clamp(speed * 0.25, 0.0, 1.0)), 0.95, own_motion);
   let box_min = max(lo, mean - gamma * sigma);
@@ -399,10 +422,22 @@ fn resolve(in: VsOut, smaa: bool) -> vec4<f32> {
   let gone = clamp((to_ycocg(hist4.rgb).x - top) / max(top, 1e-4) - 1.0, 0.0, 1.0);
 
   if (smaa) { return mix(cur4, vec4<f32>(hist, hist_a), 0.5 * (1.0 - gone)); }
+  var current_weight = taa.params.x;
+  if (leaf_edge) {
+    // In a two-tone 3x3 footprint a line of three is sqrt(2) deviations
+    // from the mean, a lone tip sqrt(8). Keep the line's raw sample when
+    // history agrees, but retain coverage across gaps to distant layers.
+    let y = tonemap_ycocg(cur).x;
+    let error = max(abs(y - mean.x), abs(y - hist_tm.x)) / max(sigma.x, 1e-5);
+    let support = history_weight * (1.0 - smoothstep(sqrt(2.0), 2.0, error))
+      * (1.0 - smoothstep(0.05, 0.20, spread / closest_depth));
+    cur = mix(cur, fallback.rgb, 0.5 * (1.0 - support));
+    current_weight = mix(current_weight, 1.0, 0.15 * support * smoothstep(0.5, 2.0, speed));
+  }
   let reactive_size = vec2<i32>(textureDimensions(reactive_tex));
   let mask = textureLoad(reactive_tex, min(at, reactive_size - 1), 0).rg;
   let react = reactivity(mask, max(dot(cur, LUMA), 0.0));
-  let a = mix(1.0 - (1.0 - taa.params.x * near) * (1.0 - react), 1.0, gone);
+  let a = mix(1.0 - (1.0 - current_weight * near) * (1.0 - react), 1.0, gone);
   // Compressed-luma anti-flicker weights (Tardif): preserve HDR specular
   // energy while keeping bright subpixel flicker bounded to 2:1, on the
   // pre-exposed luma.

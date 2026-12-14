@@ -4,6 +4,8 @@
 
 use super::*;
 
+type DepthScatter<'a> = (&'a dyn Fn(Vec3, f32) -> bool, scatter::ScatterView);
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum DepthLayer {
     Full,
@@ -59,7 +61,10 @@ impl<'f> DrawCtx<'f> {
             vertices: g.vertex_slice(false),
             indices: &g.indices,
             count: g.index_count,
-            foliage: g.foliage.as_ref().map(|f| f.vertices.slice(..)),
+            foliage: g.foliage.as_ref().map(|f| {
+                let split = std::mem::size_of_val(&f.source.vertices[..]) as u64;
+                (f.vertices.slice(..split), f.vertices.slice(split..))
+            }),
         })
     }
 
@@ -442,7 +447,7 @@ impl<'f> DrawCtx<'f> {
         list: &DrawList,
         skinned: &[Batch],
         frustum: &Frustum,
-        scatter: Option<&dyn Fn(Vec3, f32) -> bool>,
+        scatter: Option<DepthScatter<'_>>,
     ) -> u32 {
         let &DrawCtx {
             r,
@@ -569,7 +574,7 @@ impl<'f> DrawCtx<'f> {
             )
             .0;
         }
-        if let Some(keep) = scatter {
+        if let Some((keep, view)) = scatter {
             draws += r
                 .world
                 .scatter
@@ -583,7 +588,7 @@ impl<'f> DrawCtx<'f> {
                         |m| self.scatter_mesh(m),
                         keep,
                         Some(groups.1),
-                        false,
+                        view,
                         false,
                         None,
                         self.card_source(None),

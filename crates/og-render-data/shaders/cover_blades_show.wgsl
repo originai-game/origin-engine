@@ -73,7 +73,7 @@ struct GrassBlocks {
 // Per drawn chunk (the draws' `grass_starts`): where each level's blades
 // start in its part of the list. Then, from GRASS_CHUNKS, per slice: its
 // blades of each level, then (after `place`) where they go in its chunk's
-// part.
+// part (xyz) and the total to pose (w).
 @group(0) @binding(6) var<storage, read_write> starts: array<vec4<u32>>;
 // Per chunk and level (4 a chunk) an indexed indirect draw (index count,
 // instances, first index, base vertex, first instance).
@@ -184,7 +184,7 @@ fn place(@builtin(global_invocation_id) id: vec3<u32>) {
   starts[c] = vec4<u32>(run, 0u);
   for (var s = 0u; s < slices; s++) {
     let n = starts[first + s].xyz;
-    starts[first + s] = vec4<u32>(run, 0u);
+    starts[first + s] = vec4<u32>(run, n.x + n.y + n.z);
     run += n;
   }
   // lod_indices: two rows of side shoot then seven of main leaf, first
@@ -203,6 +203,11 @@ fn place(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 var<workgroup> lane_marked: array<u32, 64>;
+// The thin, distant slices otherwise pay for a whole wave of wind and
+// trample samples whenever even one lane has a survivor. Queue only the
+// survivors, in pool order: 10 bits within the slice, 2 level, 10 rank
+// within that level. Neither index can exceed GRASS_SHOW_SLICE - 1.
+var<workgroup> survivors: array<u32, GRASS_SHOW_SLICE>;
 
 @compute @workgroup_size(64)
 fn list(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
@@ -213,40 +218,48 @@ fn list(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index
   if (owner != 0u) { word = blocks.words[block]; }
   lane_marked[lane] = grass_marked(word);
   workgroupBarrier();
-  if (owner != 0u) {
+  if (word != 0xffffffffu) {
     var before = 0u;
     for (var i = 0u; i < lane; i++) { before += lane_marked[i]; }
-    let start = starts[GRASS_CHUNKS + w];
-    var at = array<u32, 3>(start.x + (before & 0x3ffu), start.y + ((before >> 10u) & 0x3ffu), start.z + (before >> 20u));
-    let record = grass_records[owner - 1u];
+    var rank = vec3u(before & 0x3ffu, (before >> 10u) & 0x3ffu, before >> 20u);
+    var next = rank.x + rank.y + rank.z;
     for (var k = 0u; k < GRASS_SHOW_BLOCK; k++) {
       let level = (word >> (2u * k)) & 3u;
       if (level != GRASS_NO_LEVEL) {
-        let index = block * GRASS_SHOW_BLOCK + k;
-//#if !VERTEX_STORAGE
-        grass_list_blade(at[level], index);
-//#else
-        let offset = grass_list_offset(at[level], record.w);
-        grass_list[offset] = index;
-        if (at[level] < record.w) {
-          let corner = bitcast<vec2f>(record.yz);
-          var b = grass_unpack(grass_blade_word(index), corner, grass.heights.z, grass.heights.x, grass.heights.y);
-          b.root = (grass.model * vec4f(b.root, 1.0)).xyz;
-          let pose = grass_pose(b, level);
-          grass_list[offset + 1u] = pose.coverage;
-          grass_list[offset + 2u] = bitcast<u32>(pose.height.x);
-          grass_list[offset + 3u] = bitcast<u32>(pose.height.y);
-          grass_list[offset + 4u] = bitcast<u32>(pose.bend.x);
-          grass_list[offset + 5u] = bitcast<u32>(pose.bend.y);
-          grass_list[offset + 6u] = bitcast<u32>(pose.previous_bend.x);
-          grass_list[offset + 7u] = bitcast<u32>(pose.previous_bend.y);
-          let tone = pose.tones;
-          let bits = vec3u(round(tone * vec3f(1023.0, 1023.0, 511.0) + vec3f(1024.0, 0.0, 512.0)));
-          grass_list[offset + 8u] = bits.x | (bits.y << 11u) | (bits.z << 21u);
-        }
-//#endif
-        at[level] += 1u;
+        survivors[next] = (lane * GRASS_SHOW_BLOCK + k) | (level << 10u) | (rank[level] << 12u);
+        rank[level] += 1u;
+        next++;
       }
     }
+  }
+  workgroupBarrier();
+  if (owner == 0u) { return; }
+  let start = starts[GRASS_CHUNKS + w];
+  let record = grass_records[owner - 1u];
+  for (var i = lane; i < start.w; i += 64u) {
+    let entry = survivors[i];
+    let index = w * GRASS_SHOW_SLICE + (entry & 0x3ffu);
+    let level = (entry >> 10u) & 3u;
+    let at = start[level] + (entry >> 12u);
+//#if !VERTEX_STORAGE
+    grass_list_blade(at, index);
+//#else
+    let offset = grass_list_offset(at, record.w);
+    grass_list[offset] = index;
+    if (at >= record.w) { continue; }
+    let corner = bitcast<vec2f>(record.yz);
+    var b = grass_unpack(grass_blade_word(index), corner, grass.heights.z, grass.heights.x, grass.heights.y);
+    b.root = (grass.model * vec4f(b.root, 1.0)).xyz;
+    let pose = grass_pose(b, level);
+    grass_list[offset + 1u] = pose.coverage;
+    grass_list[offset + 2u] = bitcast<u32>(pose.height.x);
+    grass_list[offset + 3u] = bitcast<u32>(pose.height.y);
+    grass_list[offset + 4u] = bitcast<u32>(pose.bend.x);
+    grass_list[offset + 5u] = bitcast<u32>(pose.bend.y);
+    grass_list[offset + 6u] = bitcast<u32>(pose.previous_bend.x);
+    grass_list[offset + 7u] = bitcast<u32>(pose.previous_bend.y);
+    let bits = vec3u(round(pose.tones * vec3f(1023.0, 1023.0, 511.0) + vec3f(1024.0, 0.0, 512.0)));
+    grass_list[offset + 8u] = bits.x | (bits.y << 11u) | (bits.z << 21u);
+//#endif
   }
 }

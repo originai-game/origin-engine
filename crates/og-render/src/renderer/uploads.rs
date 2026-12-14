@@ -228,12 +228,16 @@ impl Renderer {
                 .is_none_or(|f| !std::sync::Arc::ptr_eq(&f.source, source))
             {
                 let data = &scene.meshes()[i];
+                // Separate streams keep the 32-byte attachment fetch aligned.
+                let mut stream = Vec::<[f32; 2]>::with_capacity(source.vertices.len() * 5);
+                stream.extend_from_slice(bytemuck::cast_slice(&source.vertices));
+                stream.extend(source.vertices.iter().map(crate::foliage::attachment_seeds));
                 let vertices = crate::buffer_init(
                     &self.device,
                     &self.queue,
                     &wgpu::util::BufferInitDescriptor {
                         label: Some("foliage vertices"),
-                        contents: bytemuck::cast_slice(&source.vertices),
+                        contents: bytemuck::cast_slice(&stream),
                         usage: wgpu::BufferUsages::VERTEX,
                     },
                 );

@@ -623,13 +623,21 @@ const FOLIAGE_KIND: u8 = 16;
 /// `base_color_tex` sampling for opaque trunks, rocks and boulders.
 const OPAQUE_SHADOW_KIND: u8 = 32;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MeshStream {
+    Plain = 0,
+    Foliage = FOLIAGE_KIND as isize,
+    // Culled mesh records carry both drawn states of the root.
+    Rooted = 64,
+}
+
 /// A scattered mesh's buffers as a draw binds them: its vertices, indices
 /// and index count, and its foliage stream when it has foliage.
 pub(crate) struct ScatterMesh<'a> {
     pub vertices: wgpu::BufferSlice<'a>,
     pub indices: &'a wgpu::Buffer,
     pub count: u32,
-    pub foliage: Option<wgpu::BufferSlice<'a>>,
+    pub foliage: Option<(wgpu::BufferSlice<'a>, wgpu::BufferSlice<'a>)>,
 }
 
 /// What a scatter's chunks were built from, the same for all of them: its
@@ -773,8 +781,7 @@ pub(crate) struct ScatterBatch {
     /// The impostor's material: the chunks' copies past the impostor
     /// distance draw as it.
     impostor: Option<usize>,
-    /// Its mesh has foliage: it draws with the [`FOLIAGE_KIND`] pipelines.
-    foliage: bool,
+    stream: MeshStream,
 }
 
 /// The vertices of an impostor's card: four strips up its height, two
@@ -810,6 +817,8 @@ pub(crate) struct ImpostorBatch {
 #[derive(Default)]
 pub(crate) struct ScatterBatches {
     pub scatters: Vec<ScatterBatch>,
+    /// Each due cube's lists, indexed by the original cull item.
+    probes: Vec<Vec<crate::scatter_cull::Culled>>,
     pub impostors: Vec<ImpostorBatch>,
     pub cards: Vec<CardBatch>,
 }
@@ -821,6 +830,13 @@ impl ScatterBatches {
             || self.impostors.iter().any(|b| b.cast_shadows)
             || self.cards.iter().any(|b| b.input.cast_shadows)
     }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ScatterView {
+    Camera,
+    Other,
+    Probe(usize),
 }
 
 /// Which pass a scatter draws into.

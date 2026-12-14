@@ -3,10 +3,7 @@ use crate::gpu::bundle::Encode;
 
 impl ScatterBatch {
     fn pipeline_key(&self, pass: ScatterPass) -> (Option<usize>, Side, u8) {
-        let mut kind = pass as u8;
-        if self.foliage {
-            kind += FOLIAGE_KIND;
-        }
+        let mut kind = pass as u8 + self.stream as u8;
         if pass == ScatterPass::Shadow && self.opaque_shadow {
             kind += OPAQUE_SHADOW_KIND;
         }
@@ -17,8 +14,7 @@ impl ScatterBatch {
 impl ScatterRenderer {
     /// Queue the camera's variants together before a waiting pass serialises
     /// their compilation. Only the current batches, not the whole cache.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn start_passes(&self, all: &ScatterBatches, prepass: bool) {
+    pub(crate) fn start_passes(&self, all: &ScatterBatches, prepass: bool, secondary: bool) {
         let shared = crate::post::shares_prepass_depth(prepass, self.samples);
         let start = |(shader, side, kind): (Option<usize>, Side, u8)| {
             if prepass
@@ -30,16 +26,22 @@ impl ScatterRenderer {
             }
             let lit = (shader, side, kind);
             let over = (shader, side, kind + EQUAL_KIND);
-            let pipeline = if shared {
-                self.pipelines.get(&over)
-            } else {
-                None
-            };
-            if let Some(p) = pipeline.or_else(|| self.pipelines.get(&lit)) {
+            let twin = self.pipelines.get(&over).filter(|_| shared);
+            if let Some(p) = twin {
+                p.start(self.features);
+            }
+            if (twin.is_none() || secondary)
+                && let Some(p) = self.pipelines.get(&lit)
+            {
                 p.start(self.features);
             }
         };
-        if !all.impostors.is_empty() || all.scatters.iter().any(|b| b.impostor.is_some()) {
+        // The first web cull can clear the batches while the GPU places
+        // the roots. Its card passes are already known at that point.
+        if cfg!(target_arch = "wasm32")
+            || !all.impostors.is_empty()
+            || all.scatters.iter().any(|b| b.impostor.is_some())
+        {
             start((None, Side::Double, IMPOSTOR_KIND));
         }
         for batch in &all.scatters {
@@ -197,17 +199,17 @@ impl ScatterRenderer {
             ScatterPass::Shadow,
             all,
             (material_group, mesh, visible),
-            (None, false, false, None),
+            (None, ScatterView::Other, false, None),
             cards,
-            (&keep, !still),
+            (&keep, !still, cascade.filter(|_| !still)),
         )
     }
 
     /// Draws `batches` into a pass (groups 0 and, for the lit passes, the
     /// frame bound by the caller): the chunks whose bounds `visible` keeps,
-    /// with their copies' impostors, then the model impostors; `camera`:
-    /// the main camera's pass, which draws what the GPU cull kept for it
-    /// (any other draws the cull's second set, where a chunk has one);
+    /// with their copies' impostors, then the model impostors. The camera
+    /// and each due cube draw their own lists, other views the second set
+    /// where a chunk has one.
     /// `prepass_depth`: the lit pass goes on in the prepass's own depth
     /// (`post::shares_prepass_depth`), whose copies it tests for equality
     /// ([`EQUAL_KIND`]); `card_depth`: then the scatter group over its view
@@ -224,7 +226,7 @@ impl ScatterRenderer {
         mesh: impl Fn(usize) -> Option<ScatterMesh<'a>>,
         visible: impl Fn(Vec3, f32) -> bool,
         fx_group: Option<&wgpu::BindGroup>,
-        camera: bool,
+        view: ScatterView,
         prepass_depth: bool,
         card_depth: Option<&wgpu::BindGroup>,
         cards: CardSource<'_>,
@@ -234,9 +236,9 @@ impl ScatterRenderer {
             kind,
             all,
             (material_group, mesh, visible),
-            (fx_group, camera, prepass_depth, card_depth),
+            (fx_group, view, prepass_depth, card_depth),
             cards,
-            (&|_| true, true),
+            (&|_| true, true, None),
         )
     }
 
@@ -253,14 +255,14 @@ impl ScatterRenderer {
             impl Fn(usize) -> Option<ScatterMesh<'a>>,
             impl Fn(Vec3, f32) -> bool,
         ),
-        (fx_group, camera, prepass_depth, card_depth): (
+        (fx_group, view, prepass_depth, card_depth): (
             Option<&wgpu::BindGroup>,
-            bool,
+            ScatterView,
             bool,
             Option<&wgpu::BindGroup>,
         ),
         cards: CardSource<'_>,
-        (keep, cards_too): (&dyn Fn(&ScatterBatch) -> bool, bool),
+        (keep, cards_too, cascade): (&dyn Fn(&ScatterBatch) -> bool, bool, Option<u32>),
     ) -> (u32, u32) {
         let pipeline = |key: &(Option<usize>, Side, u8)| match kind {
             ScatterPass::Shadow => self.shadow_pipelines.get(key),
@@ -269,12 +271,18 @@ impl ScatterRenderer {
         // The main camera's prepass and lit pass draw the copies the GPU
         // cull kept for it; the other passes those it listed for them.
         use crate::scatter_cull::CullSet;
-        let set = match camera && kind != ScatterPass::Shadow {
+        let camera = matches!(view, ScatterView::Camera);
+        let probe = match view {
+            ScatterView::Probe(d) => all.probes.get(d),
+            _ => None,
+        };
+        let set = match camera || probe.is_some() {
             true => CullSet::Camera,
             false => CullSet::OffCamera,
         };
         let culled_of = |b: &ScatterBatch, n: usize| {
             let at = b.culled.get(n).copied().flatten()?;
+            let at = probe.map_or(at, |rows| rows[at.item as usize]);
             self.cull.as_ref().filter(|_| at.has(set)).map(|c| (c, at))
         };
         let (mut draws, mut copies) = (0, 0);
@@ -290,18 +298,20 @@ impl ScatterRenderer {
         let bind_rest = |pass: &mut E, group, offset| bind_with(pass, &self.group, group, offset);
         // The cards over the prepass's own depth take its surface, through
         // their twin and the group with its view depth.
-        let impostor_key = (None, Side::Double, kind as u8 + IMPOSTOR_KIND);
-        let kept = (kind == ScatterPass::Lit && camera && prepass_depth)
-            .then_some(card_depth)
-            .flatten()
-            .zip(pipeline(&(
-                impostor_key.0,
-                impostor_key.1,
-                impostor_key.2 + EQUAL_KIND,
-            )));
-        let (impostor_pipeline, impostor_group) = match kept {
-            Some((g, p)) => (Some(p), g),
-            None => (pipeline(&impostor_key), &self.group),
+        let impostor = std::cell::OnceCell::new();
+        let card = || {
+            *impostor.get_or_init(|| {
+                let key = kind as u8 + IMPOSTOR_KIND;
+                if kind == ScatterPass::Lit
+                    && camera
+                    && prepass_depth
+                    && let Some(g) = card_depth
+                    && let Some(p) = pipeline(&(None, Side::Double, key + EQUAL_KIND))
+                {
+                    return Some((p, g));
+                }
+                pipeline(&(None, Side::Double, key)).map(|p| (p, &self.group))
+            })
         };
         for b in &all.scatters {
             if (kind == ScatterPass::Shadow && !b.cast_shadows) || !keep(b) {
@@ -341,8 +351,8 @@ impl ScatterRenderer {
                     continue;
                 };
                 // A foliage batch's pipeline reads each level's own stream.
-                let foliage = foliage.filter(|_| b.foliage);
-                if b.foliage && foliage.is_none() {
+                let foliage = foliage.filter(|_| b.stream != MeshStream::Plain);
+                if b.stream != MeshStream::Plain && foliage.is_none() {
                     continue;
                 }
                 let mut mesh_bound = false;
@@ -366,17 +376,19 @@ impl ScatterRenderer {
                     }
                     if !mesh_bound {
                         pass.set_vertex_buffer(0, vertices);
-                        if let Some(f) = foliage {
+                        if let Some((f, seeds)) = foliage {
                             pass.set_vertex_buffer(2, f);
+                            if b.stream == MeshStream::Rooted && kind != ScatterPass::Shadow {
+                                pass.set_vertex_buffer(3, seeds);
+                            }
                         }
                         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
                         mesh_bound = true;
                     }
                     match culled {
                         Some((cull, at)) => {
-                            let from = at.level_offset(set, l as u32);
+                            let (from, args, offset) = cull.level_args(&at, set, l as u32, cascade);
                             pass.set_vertex_buffer(1, cull.list(&at).slice(from..));
-                            let (args, offset) = cull.level_args(&at, set, l as u32);
                             pass.draw_indexed_indirect(args, offset);
                         }
                         None => {
@@ -400,7 +412,7 @@ impl ScatterRenderer {
             // The same chunks' far copies as the impostor: the cull lists
             // them apart, and the vertex stages split each copy between
             // the two by its distance.
-            let (Some(m), Some(ip)) = (b.impostor, impostor_pipeline) else {
+            let Some(m) = b.impostor else {
                 continue;
             };
             let Some(group) = material_group(m) else {
@@ -420,6 +432,9 @@ impl ScatterRenderer {
                     continue;
                 }
                 if !bound {
+                    let Some((ip, impostor_group)) = card() else {
+                        break;
+                    };
                     pass.set_pipeline(ip);
                     bind_with(pass, impostor_group, group, b.offset);
                     bound = true;
@@ -444,9 +459,7 @@ impl ScatterRenderer {
             }
         }
         // The model impostors, an instanced card per batch.
-        if let (Some(ip), Some((buffer, _)), true) =
-            (impostor_pipeline, &self.impostor_instances, cards_too)
-        {
+        if cards_too && let Some((buffer, _)) = &self.impostor_instances {
             for b in &all.impostors {
                 if kind == ScatterPass::Shadow && !b.cast_shadows {
                     continue;
@@ -457,6 +470,9 @@ impl ScatterRenderer {
                 if !visible(b.center, b.radius) {
                     continue;
                 }
+                let Some((ip, impostor_group)) = card() else {
+                    break;
+                };
                 pass.set_pipeline(ip);
                 bind_with(pass, impostor_group, group, b.offset);
                 let stride = std::mem::size_of::<crate::instances::GpuTransform>() as u64;

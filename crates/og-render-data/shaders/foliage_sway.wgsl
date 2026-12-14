@@ -86,8 +86,11 @@ struct FoliagePose {
 const FOLIAGE_REST = FoliagePose(vec3f(0.0), mat3x3f(vec3f(1,0,0), vec3f(0,1,0), vec3f(0,0,1)));
 
 fn foliage_turn(axis: vec3f, angle: f32) -> mat3x3f {
-  let c = cos(angle);
-  let s = axis * sin(angle);
+  return foliage_rotation(axis, cos(angle), sin(angle));
+}
+
+fn foliage_rotation(axis: vec3f, c: f32, sine: f32) -> mat3x3f {
+  let s = axis * sine;
   let t = axis * (1.0 - c);
   return mat3x3f(vec3f(c, s.z, -s.y) + t * axis.x,
                  vec3f(-s.z, c, s.x) + t * axis.y,
@@ -111,8 +114,20 @@ const SWAY_TRUNK_STIFFNESS: f32 = 0.5;
 // wind.gust_top.y, the model's top). `lean_xz` is the tree's lean at its
 // root (world x, z, its sway included): wind_lean.wgsl.
 fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageWind, lean_xz: vec2f) -> FoliagePose {
+  let seeds = vec2f(sway_seed(f0.xyz), sway_seed(f1.xyz));
+  return foliage_bend(p, f0, f1, wind.field.time.x, wind.gust_top.y, foliage_root(model, wind, lean_xz), seeds, FOLIAGE_REST.turn);
+}
+
+// Shared by every vertex on a tree, including its different material parts.
+// The scatter cull writes these two rows directly into the instance stream.
+struct FoliageRoot {
+  branch: vec4f, // direction xz, seed, strength (zero at rest)
+  trunk: vec4f,  // axis xz, tip bend, current scatter scale
+};
+
+fn foliage_root(model: mat4x4f, wind: FoliageWind, lean_xz: vec2f) -> FoliageRoot {
   let lean = length(lean_xz);
-  if (lean <= 1e-6 || wind.gust_top.y <= 0.0 || p.y <= 0.0) { return FOLIAGE_REST; }
+  if (lean <= 1e-6 || wind.gust_top.y <= 0.0) { return FoliageRoot(); }
   let time = wind.field.time.x;
   let seed = sway_seed(model[3].xyz + wind.origin.xyz);
   // A woody stem resists the load more than its twigs. Use the source
@@ -125,40 +140,61 @@ fn foliage_offset(p: vec3f, f0: vec4f, f1: vec4f, model: mat4x4f, wind: FoliageW
   let b = model[1].xyz;
   let c = model[2].xyz;
   let det = dot(a, cross(b, c));
-  if (abs(det) <= 1e-12) { return FOLIAGE_REST; }
+  if (abs(det) <= 1e-12) { return FoliageRoot(); }
   let d = vec3f(lean_xz.x, 0.0, lean_xz.y) / lean;
   let inverse_d = vec3f(dot(cross(b, c), d), dot(cross(c, a), d), dot(cross(a, b), d)) / det;
   let horizontal = vec3f(inverse_d.x, 0.0, inverse_d.z);
-  if (dot(horizontal, horizontal) <= 1e-12) { return FOLIAGE_REST; }
+  if (dot(horizontal, horizontal) <= 1e-12) { return FoliageRoot(); }
   let direction = normalize(horizontal);
-  let axis = cross(vec3f(0.0, 1.0, 0.0), direction);
   // The trunk's tip share (`sway_stem`) is the world's; only its
   // direction is carried into model space.
   let tip_w = vec3f(tip.x, 0.0, tip.y);
   let tip_m = vec3f(dot(cross(b, c), tip_w), dot(cross(c, a), tip_w), dot(cross(a, b), tip_w)) / det;
   let tip_h = vec3f(tip_m.x, 0.0, tip_m.z);
   let bend = select(0.0, length(tip), dot(tip_h, tip_h) > 1e-12);
+  var root = FoliageRoot(vec4f(direction.xz, seed, lean), vec4f(0.0));
+  if (bend > 1e-6) {
+    let axis = cross(vec3f(0.0, 1.0, 0.0), normalize(tip_h));
+    root.trunk = vec4f(axis.xz, bend, 0.0);
+  }
+  return root;
+}
+
+// Rotate the supplied frame along with the position. Scatter only needs
+// one normal, so its other two columns can be eliminated at compile time.
+fn foliage_bend(p: vec3f, f0: vec4f, f1: vec4f, time: f32, top: f32, root: FoliageRoot, seeds: vec2f, basis: mat3x3f) -> FoliagePose {
+  let lean = root.branch.w;
+  if (lean == 0.0 || p.y <= 0.0) { return FoliagePose(vec3f(0.0), basis); }
+  let seed = root.branch.z;
+  let direction = vec3f(root.branch.x, 0.0, root.branch.y);
+  let axis = cross(vec3f(0.0, 1.0, 0.0), direction);
   // Vertically stacked pivots share the passing gust, not their natural
   // oscillation. Turning the wind must not reset the branch or leaf phase.
-  let branch_phase = 2.0 * PI * (seed + sway_seed(f0.xyz));
-  // Leaves on one bough share a pulse, with a smaller local flutter.
-  let leaf_seed = sway_seed(f1.xyz);
-  let leaf_phase = 2.0 * PI * leaf_seed + branch_phase;
-  let leaf_axis = normalize(direction + vec3f(0.0, 0.6, 0.0));
-  let wave = 0.7 * sin(time * wind_periodic(4.6) + branch_phase)
-           + 0.3 * sin(time * wind_periodic(mix(6.0, 9.0, leaf_seed)) + leaf_phase);
-  let leaf = foliage_turn(leaf_axis, atan(0.18 * lean * f1.w) * wave);
+  let branch_phase = 2.0 * PI * (seed + seeds.x);
   let branch = foliage_turn(axis, sway_branch(lean, f0.w, branch_phase, time));
-  var moved = f1.xyz + leaf * (p - f1.xyz);
+  var moved = p;
+  var turn = basis;
+  if (f1.w > 0.0) {
+    let leaf_seed = seeds.y;
+    let leaf_phase = 2.0 * PI * leaf_seed + branch_phase;
+    let leaf_axis = normalize(direction + vec3f(0.0, 0.6, 0.0));
+    // Leaves on one bough share a pulse, with a smaller local flutter.
+    let wave = 0.7 * sin(time * wind_periodic(4.6) + branch_phase)
+             + 0.3 * sin(time * wind_periodic(mix(6.0, 9.0, leaf_seed)) + leaf_phase);
+    let leaf = foliage_turn(leaf_axis, atan(0.18 * lean * f1.w) * wave);
+    moved = f1.xyz + leaf * (p - f1.xyz);
+    turn = leaf * turn;
+  }
   moved = f0.xyz + branch * (moved - f0.xyz);
-  var turn = branch * leaf;
-  if (bend > 1e-6) {
-    // Bend the trunk along its height, but carry an entire bough with
-    // its joint. Using each moved vertex's height shears broad crowns.
+  turn = branch * turn;
+  if (root.trunk.z > 0.0) {
+    // Carry the entire bough with its joint to avoid shearing the crown.
     let joint = select(p.y, f0.y, any(f0.xyz != vec3f(0.0)));
-    let height = clamp(joint / wind.gust_top.y, 0.0, 1.0);
-    let trunk_axis = cross(vec3f(0.0, 1.0, 0.0), normalize(tip_h));
-    let trunk = foliage_turn(trunk_axis, atan(bend * height));
+    let height = clamp(joint / top, 0.0, 1.0);
+    let trunk_axis = vec3f(root.trunk.x, 0.0, root.trunk.y);
+    let slope = root.trunk.z * height;
+    let cosine = inverseSqrt(1.0 + slope * slope);
+    let trunk = foliage_rotation(trunk_axis, cosine, slope * cosine);
     moved = trunk * moved;
     turn = trunk * turn;
   }

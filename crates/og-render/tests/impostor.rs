@@ -108,9 +108,43 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
         );
     }
 
-    // One spatial cell, one more copy than a workgroup can compact.
     scene.world.scatters.pop();
     let short = scene.world.instance_sets[0].instances[0];
+    let tall = scene.world.instance_sets[0].instances[1];
+    // The tall copy's sphere spans the right edge in both views. At z=4
+    // its 0.25 m half-width and depth put the last corner at x=4.5.
+    assert!(scene.set_mesh_foliage(
+        mesh,
+        Some(og_render::meshlet::MeshFoliage {
+            vertices: vec![Default::default(); shapes::cuboid(Vec3::ONE).vertices.len()],
+            top: 0.5,
+            ..Default::default()
+        })
+    ));
+    scene.world.instance_sets[0] = InstanceSet {
+        origin: [0.; 3],
+        instances: vec![tall],
+    }
+    .into();
+    for (x, visible) in [(4.4, 1), (4.6, 0), (4.4, 1)] {
+        scene.world.scatters[0]
+            .instances
+            .as_mut()
+            .unwrap()
+            .transform = Mat4::from_translation(Vec3::X * (x - 1.));
+        let mut stats = renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+        renderer.finish_stats(&mut stats);
+        let drawn = renderer.scatter_counts().unwrap().scatters[0].1;
+        assert_eq!(drawn.levels, [visible, 0, 0]);
+    }
+    scene.world.scatters[0]
+        .instances
+        .as_mut()
+        .unwrap()
+        .transform = Mat4::IDENTITY;
+    assert!(scene.set_mesh_foliage(mesh, None));
+
+    // One spatial cell, one more copy than a workgroup can compact.
     scene.world.instance_sets[0] = InstanceSet {
         origin: [0.; 3],
         instances: vec![short; 1025],
@@ -121,6 +155,23 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
     renderer.finish_stats(&mut stats);
     let drawn = renderer.scatter_counts().unwrap().scatters[0].1;
     assert_eq!((drawn.copies, drawn.cards), (1025, 1025));
+
+    // A trunk rotates around its root. Wind cannot push its root-centred
+    // sphere across the right plane, even with the chunk's maximum sway.
+    scene.world.scatters[0].scatter.sway = 1.;
+    scene.atmosphere.wind = Some(og_render::Wind {
+        strength: 1.,
+        ..Default::default()
+    });
+    scene.frame.camera.position.z = 2.;
+    for (x, visible) in [(-1.6, 1025), (-2., 0)] {
+        scene.frame.camera.position.x = x;
+        scene.frame.camera.target.x = x;
+        let mut stats = renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+        renderer.finish_stats(&mut stats);
+        let drawn = renderer.scatter_counts().unwrap().scatters[0].1;
+        assert_eq!(drawn.levels, [visible, 0, 0], "x={x}");
+    }
 }
 
 #[test]

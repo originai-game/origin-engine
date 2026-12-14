@@ -59,17 +59,23 @@ override SCATTER_PREPASS: bool = false;
 
 @vertex
 fn vs(v: ScatterVertex, i: ScatterInstance) -> ScatterOut {
-  return scatter_vertex(v, scatter_placed(i), SCATTER_RIGID, false);
+  return scatter_vertex(v, scatter_placed(i), SCATTER_RIGID, false, false, ScatterRoots(), vec2f(0.0));
 }
 
 // A foliage mesh's copy (pipelines.rs FOLIAGE_KIND).
 @vertex
 fn vs_foliage(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage) -> ScatterOut {
-  return scatter_vertex(v, scatter_placed(i), f, true);
+  return scatter_vertex(v, scatter_placed(i), f, true, false, ScatterRoots(), vec2f(0.0));
 }
 
-fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, foliage: bool) -> ScatterOut {
-  let size = scatter_scale(i.m3);
+@vertex
+fn vs_rooted(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, roots: ScatterRoots, @location(15) seeds: vec2f) -> ScatterOut {
+  return scatter_vertex(v, scatter_placed(i), f, true, true, roots, seeds);
+}
+
+fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, foliage: bool, rooted: bool, roots: ScatterRoots, seeds: vec2f) -> ScatterOut {
+  // Rooted matrices already include the cull's distance fade.
+  let size = select(scatter_scale(i.m3), 1.0, rooted);
   let model = scatter_shrunk(instance_matrix(i.m0, i.m1, i.m2, i.m3), size);
   var o: ScatterOut;
   o.fade = scatter_near(i);
@@ -82,9 +88,10 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
     leaf = scatter_leaf(f, model);
     rest = meshlet_grown(rest, f.leaf, leaf.leaf.kept);
   }
-  let sway = scatter_offset(rest, f, model, foliage_wind_unpack(frame.foliage_wind[0]), false, i.look.xy);
+  // Both drawn states use the same attachment, even on moving terrain.
+  let sway = scatter_bend(rest, v.normal, f, model, foliage_wind_unpack(frame.foliage_wind[0]), false, i.look.xy, rooted, FoliageRoot(roots.branch, roots.trunk), seeds);
   var world = model * vec4<f32>(rest, 1.0) + vec4<f32>(sway.offset, 0.0);
-  let normal = sway.turn * v.normal;
+  let normal = sway.normal;
   o.normal = normalize((model * vec4<f32>(normal, 0.0)).xyz);
   // Its autumn colour, which the fragment puts in place of its own, and
   // the light its crown hides (meshlet.wgsl vs_meshlet).
@@ -114,16 +121,16 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   o.world = world.xyz;
   o.local = rest;
   o.uv = v.uv;
-  o.color = vec4<f32>(v.color.rgb * scatter_copy_tint(i.m3), v.color.a);
+  o.color = vec4<f32>(v.color.rgb * scatter_mesh_tint(i, rooted), v.color.a);
   if (!SCATTER_PREPASS) { return o; }
   // The camera and the wind move the copies on screen: where the vertex
   // was swayed to the previous frame.
   var prev_model = model;
   prev_model[3] -= vec4f(scatter.moved.xyz, 0.0);
-  let prev_sway = scatter_offset(rest, f, prev_model, foliage_wind_unpack(frame.foliage_wind[1]), true, vec2u(0u));
+  let prev_sway = scatter_bend(rest, v.normal, f, prev_model, foliage_wind_unpack(frame.foliage_wind[1]), true, vec2u(0u), rooted, FoliageRoot(roots.prev_branch, roots.prev_trunk), seeds);
   o.cur_clip = mul_point(scatter.view_proj, world);
   h.world = (model * vec4<f32>(rest, 1.0)).xyz + prev_sway.offset - scatter.moved.xyz;
-  h.normal = normalize((prev_model * vec4f(prev_sway.turn * v.normal, 0.0)).xyz);
+  h.normal = normalize((prev_model * vec4f(prev_sway.normal, 0.0)).xyz);
   h.time = frame.time.w;
   h.wind = frame.foliage_wind[1][0];
   let previous = h.world + vertex_offset(h, previous_shader_params());

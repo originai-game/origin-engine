@@ -64,7 +64,7 @@ struct ScatterInstance {
   @location(5) m1: vec3<f32>,
   @location(6) m2: vec3<f32>,
   @location(7) m3: vec3<f32>,
-  // Its look: xy the culled copy's current lean, zw its crossfade weights
+  // Its look: xy current lean (rooted meshes: tone), zw crossfade weights
   // (bitcast f32 from scatter_cull.wgsl); a model impostor's carries how
   // much of it is hidden (instance.wgsl look_hidden).
   @location(8) look: vec4<u32>,
@@ -77,6 +77,28 @@ struct ScatterFoliage {
   @location(9) branch: vec4<f32>,
   @location(10) leaf: vec4<f32>,
 };
+
+struct ScatterRoots {
+  @location(11) branch: vec4f,
+  @location(12) trunk: vec4f,
+  @location(13) prev_branch: vec4f,
+  @location(14) prev_trunk: vec4f,
+};
+
+struct ScatterPose {
+  offset: vec3f,
+  normal: vec3f,
+};
+
+fn scatter_bend(local: vec3f, normal: vec3f, f: ScatterFoliage, model: mat4x4f, wind: FoliageWind, previous: bool, cached: vec2u, rooted: bool, root: FoliageRoot, seeds: vec2f) -> ScatterPose {
+  if (!rooted) {
+    let pose = scatter_offset(local, f, model, wind, previous, cached);
+    return ScatterPose(pose.offset, pose.turn * normal);
+  }
+  let basis = mat3x3f(normal, vec3f(0.0), vec3f(0.0));
+  let pose = foliage_bend(local, f.branch, f.leaf, wind.field.time.x, scatter.wind_shape.y, root, seeds, basis);
+  return ScatterPose((model * vec4f(pose.offset, 0.0)).xyz, pose.turn[0]);
+}
 
 const SCATTER_RIGID = ScatterFoliage(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(0.0));
 
@@ -158,10 +180,17 @@ const SCATTER_GONE = vec4<f32>(2.0, 2.0, 2.0, 1.0);
 // reads as trees, not one green.
 fn scatter_copy_tint(base: vec3<f32>) -> vec3<f32> {
   if (scatter.tint.x == 0.0 && scatter.tint.y == 0.0) { return vec3<f32>(1.0); }
-  let at = base.xz + scatter.wind_shape.zw;
-  let h = hash_lowbias(bitcast<u32>(at.x) ^ hash_lowbias(bitcast<u32>(at.y) ^ 0x68e31da4u));
-  let light = hash_to_unit(h) * 2.0 - 1.0;
-  let warm = hash_to_unit(hash_lowbias(h)) * 2.0 - 1.0;
+  return scatter_tint(scatter_tone(base.xz + scatter.wind_shape.zw));
+}
+
+fn scatter_mesh_tint(i: ScatterInstance, rooted: bool) -> vec3f {
+  if (!rooted) { return scatter_copy_tint(i.m3); }
+  return scatter_tint(bitcast<vec2f>(i.look.xy));
+}
+
+fn scatter_tint(tone: vec2f) -> vec3f {
+  let light = tone.x;
+  let warm = tone.y;
   let toward = select(vec3<f32>(0.8, 0.97, 1.3), vec3<f32>(1.2, 1.05, 0.62), warm > 0.0);
   let hue = mix(vec3<f32>(1.0), toward, abs(warm) * scatter.tint.y);
   return hue / dot(hue, vec3<f32>(0.2126, 0.7152, 0.0722)) * (1.0 + light * scatter.tint.x);

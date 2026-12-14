@@ -72,7 +72,7 @@ fn grass_color(r: GrassRef, t: f32, far: f32, resolved: f32) -> vec3<f32> {
   let core = 1.0 - smoothstep(0.0, 0.7, dot(b.away, b.away));
   let clump = core * (0.85 * (b.clump - 0.5) - 0.32 * (1.0 - t));
   let shade = 1.0 + v * (clump + 0.1 * resolved * (b.seed - 0.5)) * (1.0 - far);
-  let profile = mix(pow(t, 0.7), 0.6, mix(0.45 * (1.0 - resolved), 1.0, far));
+  let profile = mix(pow(t, 0.7), 0.6, far);
   var c = mix(grass.base_color.rgb, grass.tip_color.rgb, profile) * shade;
   c *= 1.0 + r.tones.x * mix(1.4, 1.0, far);
   // The year: the sward cures from the leaves' turn and lies dormant over
@@ -102,7 +102,7 @@ fn grass_far(root: vec3f) -> f32 {
 // A subpixel tuft presents a distribution of leaf normals. Use its mean
 // for both the screen-space effects and the light, even on a long draw range.
 fn grass_normal(normal: vec3f, front: bool, resolved: f32, far: f32) -> vec3f {
-  let mean = mix(0.9 * (1.0 - resolved), 1.0, far);
+  let mean = mix(0.94 * (1.0 - resolved), 1.0, far);
   let up = vec3f(0.0, 1.0, 0.0);
   return safe_normalize(mix(normalize(normal) * select(-1.0, 1.0, front), up, mean), up);
 }
@@ -149,7 +149,10 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   o.resolved = v.resolved;
   // The stems visible through a subpixel tip contribute their mean
   // height, weighted by the blade's 1 - t^1.4 taper, to colour and light.
-  let sample_t = mix(v.t, 0.35, v.uncovered);
+  // Filter the height once, before evaluating the pale dry tip, pigment
+  // and wind band. A subpixel tip crossing a darker stem otherwise flashes
+  // straw even when its specular lobe is already broad.
+  let sample_t = mix(0.48, mix(v.t, 0.35, v.uncovered), mix(0.26, 1.0, v.resolved));
   // Sheltered troughs and exposed tips share the stem's simulated lay.
   // At the handoff keep only the positive sheen the ground carries.
   let band = clamp(r.tones.z * (0.8 + 1.6 * sample_t), -0.28, 0.48);
@@ -159,7 +162,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   // canopy. Filter self-shadow and ambient occlusion together.
   let top = mix(r.blade.canopy * grass.shape.x, grass.canopy.y, o.far);
   let above = mix(max(v.world.y - r.blade.root.y, 0.0), top * 0.35, v.uncovered);
-  let depth = top - mix(top * 0.55, above, 0.28 + 0.72 * v.resolved);
+  let depth = top - mix(top * 0.55, above, 0.16 + 0.84 * v.resolved);
   o.optical_depth = grass.canopy.x * depth;
   o.shading = vec3<f32>(grass_occlusion(o.optical_depth), grass_sheen(v.t, v.resolved), v.t);
   o.local = v.world - r.blade.root;
@@ -338,7 +341,16 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
       if (cascade_index(p) >= grass.rows.w) { through *= canopy; }
       shadow = cloud_shadow(p) * through;
     } else {
-      shadow = light_visibility(SUN_LIGHT, p, n, ShadowReceiver(true, in.clip.xy)) * canopy;
+      // A single contact ray can black out a moving subpixel tip. Average
+      // four bilinear taps over its neighbourhood (a 3x3 tent), collapsing
+      // to the original sample on resolved leaves. Keep the cascades sharp.
+      let d = vec2f(0.5 * (1.0 - in.resolved));
+      let pixel = in.clip.xy;
+      let contact = 0.25 * (contact_visibility(0.0, true, pixel + d)
+        + contact_visibility(0.0, true, pixel - d)
+        + contact_visibility(0.0, true, pixel + vec2f(d.x, -d.y))
+        + contact_visibility(0.0, true, pixel + vec2f(-d.x, d.y)));
+      shadow = contact * sun_visibility(p, n, true) * canopy;
     }
   }
   // The sun under the frame's material style (lighting.wgsl style_sun), as
@@ -361,7 +373,7 @@ fn grass_lit(in: GrassOut, front: bool, tex_rgb: vec3<f32>, out_a: f32) -> vec4<
       let along = dot(h, axis);
       let power = 3.0 + 18.0 * in.resolved * (1.0 - s.roughness);
       let fibre = pow(max(1.0 - along * along, 0.0), power);
-      let glint = s.f0 * fibre * smoothstep(0.0, 0.4, dot(n, v));
+      let glint = s.f0 * mix(0.25, fibre, in.resolved) * smoothstep(0.0, 0.4, dot(n, v));
       let ribbon = (kd * s.albedo / PI + glint) * n_dot_l;
       direct = mix(brdf(s, n, v, l), ribbon, sheen * (1.0 - in.far));
       // The mean normal faces up even when individual leaves face away.
@@ -405,7 +417,11 @@ fn fs_prepass(in: GrassPrepassIn, @builtin(front_facing) front: bool) -> GrassPr
   let wet = wet_decal_gloss(in.clip.xy, in.world, n, vec3<f32>(0.0, 1.0, 0.0), roughness);
   o.gbuffer = vec4<f32>(oct_encode(wet.xyz), (cur - prev) * vec2<f32>(0.5, -0.5));
   o.motion_depth = in.prev_clip.z / max(in.prev_clip.w, 1e-6);
-  o.depth = vec4<f32>(dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz), reflectivity_bits(wet.w, 0.0), 0.0, 1.0);
+  // Like material.wgsl's prepass_material, mark foliage without changing
+  // the low 24 bits. TAA reconstructs coverage across depth layers when
+  // a jitter sample alternates between a moving blade and the ground.
+  let leaf = reflectivity_bits(wet.w, 0.0) - 16777216.0;
+  o.depth = vec4<f32>(dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz), leaf, 0.0, 1.0);
   // No line of its own; a clump with the ground (id 0), so a line filter
   // draws no blade against it.
   o.outline = outline_bytes(vec3<f32>(0.0), 0.0, 0u, true);

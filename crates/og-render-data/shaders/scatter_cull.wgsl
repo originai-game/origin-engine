@@ -36,8 +36,9 @@ struct CullView {
   camera: vec4<f32>,            // xyz: the camera (frame coordinates)
   sizes: vec4<u32>,             // x, y: the pyramid's base (the frame's pixels), z: its levels (0: no occlusion)
   lod: vec4<f32>,               // metres per metre of error: x camera, y second set; z extra range for a receding mesh
-  wind: WindField,
+  wind: array<FoliageWind, 2>,
   trample: vec4f,
+  cascades: array<array<vec4f, 12>, 4>, // receiver volumes swept towards the sun
 };
 
 // scatter_cull.rs ItemGpu: one chunk.
@@ -49,10 +50,11 @@ struct CullItem {
   extent: vec4<f32>,        // xy: the terrain's size (its space), zw: the second and third levels' errors (m, at a copy's scale of 1)
   bins: vec4<u32>,          // x: the places each region holds, y: the mesh's levels (1 to 3), z: 1 with a card region, w: the sets (1: the main camera's only)
   bands: vec4<u32>,         // x: the first level the main camera's set has a region for, y: how many it has (0: no copy draws its mesh), zw: the second set's
-  source: vec4<u32>,        // x: first vector in `copies`; y: mesh history (0 none, 1 initialise, 2 retain)
-  offset: vec4<f32>,        // xyz: where the copies, placed about the terrain, stand in the frame
+  source: vec4<u32>,        // x: first vector in `copies`; y: mesh history (0 none, 1 initialise, 2 retain); z: split cascades; w: mesh stride in transforms
+  offset: vec4<f32>,        // xyz: terrain offset, w: cube/camera focal ratio (0 for camera)
   root: vec4f,              // fade start, top, sway, recovery
   sphere: vec4f,            // baked model centre and radius (0 without an impostor)
+  rest: array<vec4f, 2>,    // centre, kind (1 foliage box, -1 root rotation, 0 unknown); half extent, travel per unit lean
 };
 
 // scatter_cull.rs ITEM_SLOT: a chunk's row, one per workgroup.
@@ -64,7 +66,7 @@ struct CullRow {
 // The dispatch's chunks, a workgroup each.
 @group(0) @binding(1) var<storage, read> items: array<CullRow>;
 @group(0) @binding(2) var<storage, read_write> list: array<vec4<f32>>;
-// Per chunk two sets of 20 words (CULL_SET_WORDS): three indexed indirect
+// Per chunk two general sets and four cascade sets of 20 words (CULL_SET_WORDS): three indexed indirect
 // draws, one per level (index count, instances, first index, base vertex,
 // first instance), then a plain one, the card's (vertices, instances,
 // first vertex, first instance), then a pad holding the chunk's copies.
@@ -84,6 +86,7 @@ struct CullRow {
 const CULL_LANES: u32 = 128u;
 const CULL_PER_LANE: u32 = 8u;
 const CULL_SET_WORDS: u32 = 20u;
+const CULL_SETS: u32 = 6u;
 // How far past a level's switch its finer level still draws, crossfading
 // into it, as a share of the switch's distance (scatter_cull.rs
 // LOD_FADE): the card's crossfade is the last tenth before it.
@@ -120,6 +123,8 @@ struct CullRegions {
   fade: vec2<f32>,
   lean: vec2f,
   near: f32,
+  roots: array<FoliageRoot, 2>,
+  tone: vec2f,
 };
 
 // Clamp the last mesh share between the original approach fade and a
@@ -130,6 +135,8 @@ struct CullRegions {
 fn cull_near(k: u32, d: f32, far: f32) -> f32 {
   if (far <= 0.0) { return 1.0; }
   let approach = 1.0 - smoothstep(0.9 * far, far, d);
+  // A cube's six faces share a list, never the camera's history word.
+  if (item.source.y == 0u) { return approach; }
   let index = item.source.x + k * 4u + 3u;
   let last = copies[index].z;
   var near = approach;
@@ -153,7 +160,11 @@ fn cull_regions(k: u32) -> CullRegions {
   let flat = at.xz - view.camera.xz;
   let d2 = dot(flat, flat);
   let d = sqrt(d2);
-  let near = cull_near(k, d, item.shape.w * scale);
+  let cube = item.offset.w > 0.0;
+  // Cube rows carry the probe eye in place of the camera's part box.
+  let delta = abs(at - item.rest[0].xyz);
+  let depth = select(d, max(delta.x, max(delta.y, delta.z)), cube);
+  let near = cull_near(k, depth, item.shape.w * scale);
   if (d2 > item.shape.z * item.shape.z) { return none; }
   if (item.item.w == 1u) {
     let local = (item.to_terrain * vec4<f32>(at, 1.0)).xyz;
@@ -177,13 +188,13 @@ fn cull_regions(k: u32) -> CullRegions {
       var level = 0u;
       var switch_at = 0.0;
       for (var l = 1u; l < item.bins.y; l++) {
-        let at_l = item.extent[l + 1u] * scale * view.lod[s];
-        if (d > at_l) { level = l; switch_at = at_l; }
+        let at_l = item.extent[l + 1u] * scale * view.lod[s] * select(1.0, item.offset.w, cube);
+        if (depth > at_l) { level = l; switch_at = at_l; }
       }
       let held = clamp(level, first, first + count - 1u);
       sets[s] |= 1u << (held - first);
       // Within the band past its switch, the finer level too.
-      let t = (d - switch_at) / max(CULL_LOD_FADE * switch_at, 1e-6);
+      let t = (depth - switch_at) / max(CULL_LOD_FADE * switch_at, 1e-6);
       if (held == level && level > first && t < 1.0) {
         sets[s] |= 1u << (level - 1u - first);
         fade[s] = max(smoothstep(0.0, 1.0, t), 1e-3);
@@ -199,24 +210,83 @@ fn cull_regions(k: u32) -> CullRegions {
   let gram = transpose(axes) * axes;
   let sums = abs(gram[0]) + abs(gram[1]) + abs(gram[2]);
   let stretch = sqrt(max(sums.x, max(sums.y, sums.z)));
-  var r = item.shape.x * stretch + item.shape.y;
+  var r = item.shape.x * stretch;
   if (item.sphere.w > 0.0) {
     let shrink = max(size, 1e-4);
     centre += axes * item.sphere.xyz * shrink;
-    r = item.sphere.w * stretch * shrink + item.shape.y;
+    r = item.sphere.w * stretch * shrink;
   }
-  if (cull_outside(centre, r) || cull_occluded(centre, r)) { sets.x = 0u; }
   var lean = vec2f(0.0);
+  var margin = item.shape.y;
   // Cards clamp their scale for invertibility. Leave that tiny tail to
   // the vertex path rather than changing the height tested for trample.
   if (any(sets != vec2u(0u)) && item.root.z > 0.0 && size >= 1e-4) {
-    lean = scatter_lean(at, item.root.y * length(up * size), item.root.z, item.root.w, view.wind, view.trample, false);
+    lean = scatter_lean(at, item.root.y * length(up * size), item.root.z, item.root.w, view.wind[0].field, view.trample, false);
+    if (card == 0u && item.rest[0].w < 0.0) {
+      margin = min(margin, 1.11 * length(item.sphere.xyz) * length(lean) * stretch * size);
+    }
   }
-  return CullRegions(sets, fade, lean, near);
+  r += margin;
+  if (!cube && (cull_outside(centre, r) || cull_occluded(centre, r))) { sets.x = 0u; }
+  // The camera's two passes share this list. Project the part's box onto
+  // each plane in model space, including its actual wind and trample.
+  // Keep the card (it represents every part). The upper nibbles of y
+  // carry the off-camera mesh levels for each cascade independently.
+  let meshes = (1u << item.bands.y) - 1u;
+  let casters = sets.y & ((1u << item.bands.w) - 1u);
+  if (!cube && item.rest[0].w > 0.0) {
+    let c = at + axes * item.rest[0].xyz * size;
+    let margin = item.rest[1].w * length(lean);
+    for (var v = 0u; v <= item.source.z; v++) {
+      if (select(casters, sets.x & meshes, v == 0u) == 0u) { continue; }
+      var keep = true;
+      if (size >= 1e-4) {
+        for (var p = 0u; p < select(12u, 6u, v == 0u); p++) {
+          var plane: vec4f;
+          if (v == 0u) { plane = view.planes[p]; }
+          else { plane = view.cascades[v - 1u][p]; }
+          let n = transpose(axes) * plane.xyz;
+          let reach = size * (dot(abs(n), item.rest[1].xyz) + length(n) * margin);
+          if (!plane_keeps(plane, c, reach + 0.001)) { keep = false; break; }
+        }
+      }
+      if (v == 0u) {
+        if (!keep) { sets.x &= ~meshes; }
+      } else if (keep) {
+        sets.y |= casters << (4u * v);
+      }
+    }
+  }
+  var roots: array<FoliageRoot, 2>;
+  var tone: vec2f;
+  if (item.source.w == 2u && near > 0.0 && any(sets != vec2u(0u))) {
+    tone = scatter_tone(at.xz - item.offset.xz);
+    let moved = vec3f(item.to_terrain[0].w, item.to_terrain[1].w, item.to_terrain[2].w);
+    let tall = item.root.y * length(up * size);
+    for (var frame = 0u; frame < 2u; frame++) {
+      let base = select(at, at - moved, frame == 1u);
+      var wind = view.wind[frame];
+      wind.gust_top.y = item.root.y;
+      var tilt = lean;
+      if (frame == 1u || size < 1e-4) {
+        tilt = scatter_lean(base, tall, item.root.z, item.root.w, wind.field, view.trample, frame == 1u);
+      }
+      let model = mat4x4f(vec4f(axes[0] * size, 0.0), vec4f(up * size, 0.0), vec4f(axes[2] * size, 0.0), vec4f(base, 1.0));
+      roots[frame] = foliage_root(model, wind, tilt);
+    }
+    // All mesh passes use the same terrain-relative fade as this cull.
+    roots[0].trunk.w = size;
+  }
+  return CullRegions(sets, fade, lean, near, roots, tone);
 }
 
-// Per lane, the copies it lists in each region of the two sets.
-var<workgroup> lane_counts: array<array<vec4<u32>, 2>, CULL_LANES>;
+// Per lane, the copies it lists in each region of the active sets.
+var<workgroup> lane_counts: array<array<vec4<u32>, CULL_SETS>, CULL_LANES>;
+
+fn set_mask(bits: vec2u, s: u32) -> u32 {
+  if (s == 0u) { return bits.x; }
+  return (bits.y >> (4u * (s - 1u))) & 15u;
+}
 
 fn cull_count(mask: u32) -> vec4<u32> {
   return (vec4<u32>(mask) >> vec4<u32>(0u, 1u, 2u, 3u)) & vec4<u32>(1u);
@@ -233,7 +303,10 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
   var kept: array<vec2<u32>, CULL_PER_LANE>;
   var faded: array<vec2<f32>, CULL_PER_LANE>;
   var looks: array<vec4f, CULL_PER_LANE>;
-  var mine: array<vec4<u32>, 2>;
+  var tones: array<vec2f, CULL_PER_LANE>;
+  var roots: array<array<FoliageRoot, 2>, CULL_PER_LANE>;
+  let sets = item.bins.w + item.source.z;
+  var mine: array<vec4<u32>, CULL_SETS>;
   // Spread sparse buckets across lanes without changing source order.
   let stride = (n + CULL_LANES - 1u) / CULL_LANES;
   let start = lane * stride;
@@ -243,8 +316,11 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
     kept[j] = c.sets;
     faded[j] = c.fade;
     looks[j] = vec4f(c.lean, 0.0, 1.0 + c.near);
-    mine[0] += cull_count(kept[j].x);
-    mine[1] += cull_count(kept[j].y);
+    tones[j] = c.tone;
+    roots[j] = c.roots;
+    for (var s = 0u; s < sets; s++) {
+      mine[s] += cull_count(set_mask(c.sets, s));
+    }
   }
   lane_counts[lane] = mine;
   workgroupBarrier();
@@ -253,33 +329,48 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
     // Explicitly reset every iteration: Chrome retained an implicit
     // initializer's previous addend when lane < step, corrupting offsets
     // in the list even though the last lane's total stayed correct.
-    var add = array<vec4<u32>, 2>(vec4<u32>(0u), vec4<u32>(0u));
+    var add = array<vec4u, CULL_SETS>();
     if (lane >= step) { add = lane_counts[lane - step]; }
     workgroupBarrier();
-    lane_counts[lane][0] += add[0];
-    lane_counts[lane][1] += add[1];
+    for (var s = 0u; s < sets; s++) { lane_counts[lane][s] += add[s]; }
     workgroupBarrier();
   }
-  // The regions before the set's own: the main camera's set's.
+  // The cascades reuse the second set's levels and cuts, not its cards.
   var before = 0u;
-  for (var s = 0u; s < item.bins.w; s++) {
-    let levels = item.bands[s * 2u + 1u];
-    let regions = levels + item.bins.z;
+  for (var s = 0u; s < sets; s++) {
+    let band = min(s, 1u);
+    let levels = item.bands[band * 2u + 1u];
+    let regions = levels + select(0u, item.bins.z, s < 2u);
     var at = lane_counts[lane][s] - mine[s];
     for (var j = 0u; j < length_here; j++) {
       let k = start + j;
-      let t = faded[j][s];
+      let t = faded[j][band];
+      let mask = set_mask(kept[j], s);
       // The finer of a crossfade's two levels: its lowest region.
-      let finer = firstTrailingBit(kept[j][s]);
+      let finer = firstTrailingBit(mask);
       for (var r = 0u; r < regions; r++) {
-        if ((kept[j][s] & (1u << r)) == 0u) { continue; }
-        let to = item.item.x + (before + r) * item.bins.x + at[r];
-        for (var c = 0u; c < 3u; c++) {
-          list[to * 4u + c] = cull_copy(k, c);
+        if ((mask & (1u << r)) == 0u) { continue; }
+        let step = select(1u, item.source.w, r < levels);
+        let to = item.item.x + (before + r * item.source.w) * item.bins.x + at[r] * step;
+        if (step == 2u) {
+          list[to * 4u + 4u] = roots[j][0].branch;
+          list[to * 4u + 5u] = roots[j][0].trunk;
+          list[to * 4u + 6u] = roots[j][1].branch;
+          list[to * 4u + 7u] = roots[j][1].trunk;
         }
+        // Fold the fade into the three packed axes once per mesh copy.
+        // The final three scalars are translation; cards scale independently.
+        let scale = select(1.0, roots[j][0].trunk.w, step == 2u);
+        list[to * 4u] = cull_copy(k, 0u) * scale;
+        list[to * 4u + 1u] = cull_copy(k, 1u) * scale;
+        let last = cull_copy(k, 2u);
+        list[to * 4u + 2u] = vec4f(last.x * scale, last.yzw);
         // Signed level cut in z; the mesh share in w is identical in
         // both sets and on the card (scatter_common.wgsl scatter_near).
         var look = looks[j];
+        // Only the rooted mesh already carries its bend. Cards in the
+        // same transition still need the lean in these two words.
+        if (step == 2u) { look = vec4f(tones[j], look.zw); }
         if (t > 0.0 && r < levels) {
           look.z = select(1.0 - t, -t, r == finer);
         }
@@ -287,17 +378,18 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
         at[r] += 1u;
       }
     }
-    before += regions;
+    before += regions + levels * (item.source.w - 1u);
   }
   if (lane == CULL_LANES - 1u) {
     let counts = vec3<u32>(item.mesh.x, item.mesh.z, item.mesh.w);
-    for (var s = 0u; s < 2u; s++) {
+    for (var s = 0u; s < sets; s++) {
       let total = lane_counts[lane][s];
-      let row = item.item.z * 2u * CULL_SET_WORDS + s * CULL_SET_WORDS;
-      let first = item.bands[s * 2u];
-      let count = item.bands[s * 2u + 1u];
+      let row = (item.item.z * CULL_SETS + s) * CULL_SET_WORDS;
+      let band = min(s, 1u);
+      let first = item.bands[band * 2u];
+      let count = item.bands[band * 2u + 1u];
       for (var l = 0u; l < 3u; l++) {
-        let listed = l >= first && l < first + count && s < item.bins.w;
+        let listed = l >= first && l < first + count;
         draws[row + l * 5u] = counts[l];
         draws[row + l * 5u + 1u] = select(0u, total[min(max(l, first) - first, 3u)], listed);
         draws[row + l * 5u + 2u] = 0u;
