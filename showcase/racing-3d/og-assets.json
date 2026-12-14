@@ -31,6 +31,12 @@
       "visibility": "public"
     },
     {
+      "path": "assets/models/alpine-spruce.glb",
+      "sha256": "2670c3fb0e77f9fa977dc84669ebe5fcd235f132db24d089fb9001f23fe457f4",
+      "size": 30346044,
+      "visibility": "public"
+    },
+    {
       "path": "assets/models/coupe-car.glb",
       "sha256": "f2a03c8d715dc942892c2052a7d0c976dde1c9e7211f4f1213fac091ceda9916",
       "size": 2158272,

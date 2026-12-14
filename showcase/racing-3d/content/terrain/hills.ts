@@ -10,9 +10,17 @@ export default file.terrain({
     size: { x: 160, y: 160 }, columns: 129, rows: 129, seed: 7,
     noise: { minHeight: 0, maxHeight: 6, octaves: 3, frequency: 1.5, gain: 0.4 },
     stages: [
-      { kind: "materials", rules: [
-        { layer: 0, bands: [{ input: "height", min: -1000, max: 3.5, fade: 1.5 }] },
-        { layer: 1, bands: [{ input: "height", min: 3.5, max: 1000, fade: 1.5 }] },
+      { kind: "materials", breakup: { wavelength: 16, octaves: 4 }, rules: [
+        { layer: 0, bands: [{ input: "height", max: 4.6, fade: 2, breakup: 1.2 }] },
+        { layer: 1, weight: 0.48, bands: [{ input: "noise", min: 0.32, fade: 0.36 }] },
+        { layer: 1, bands: [
+          { input: "height", min: 5, fade: 2.2, breakup: 1.2 },
+          { input: "slope", min: 6, fade: 5, breakup: 3 },
+        ] },
+      ] },
+      { kind: "edit", edits: [
+        { kind: "paint", layer: 1, strength: 0.54, falloff: 2.4,
+          area: { kind: "path", width: 11, points: [{ x: 0, y: -46 }, { x: 0, y: -6 }] } },
       ] },
     ],
   },
@@ -20,7 +28,7 @@ export default file.terrain({
     {
       albedo: tex("grass-diff"),
       normal: tex("grass-nor"),
-      color: [0.58, 0.72, 0.45],
+      color: [0.21, 0.51, 0.37],
       roughness: 0.92,
       tile: 7,
       antiTiling: 0.65,
@@ -30,7 +38,7 @@ export default file.terrain({
     {
       albedo: tex("gravel-diff"),
       normal: tex("gravel-nor"),
-      color: [0.76, 0.72, 0.66],
+      color: [0.34, 0.63, 0.89],
       roughness: 0.94,
       tile: 6,
       antiTiling: 0.6,

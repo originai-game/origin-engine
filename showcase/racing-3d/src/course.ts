@@ -4,7 +4,7 @@
 // camera and the debug view follow (og.path), the four gates (sensors) that
 // time a lap (the start and finish, then three checkpoints), a tunnel round
 // the scene's echo and a reflection probe at the start.
-import { Path, defineComponent, defineResource, defineSystem, f32, og, u32, type Entity, type Quaternion, type Vector3, type World } from "@origingame/engine";
+import { Path, defineComponent, defineResource, defineSystem, f32, og, u32, vec3, type Entity, type Quaternion, type Vector3, type World } from "@origingame/engine";
 import { groundAt } from "./hills.ts";
 import { must, named } from "./must.ts";
 
@@ -66,6 +66,16 @@ export function layCourse(world: World): Entity {
   const post = must(og.render.standardMaterial(world, { color: { r: 0.85, g: 0.85, b: 0.82 }, roughness: 0.6 }));
   const finish = must(og.render.standardMaterial(world, { color: { r: 0.95, g: 0.95, b: 0.95 }, emissive: { r: 0.6, g: 0.6, b: 0.6 } }));
   const check = must(og.render.standardMaterial(world, { color: { r: 1, g: 0.6, b: 0.1 }, emissive: { r: 0.8, g: 0.4, b: 0.05 } }));
+  // The racing line floats above the centre of the road. Sink supports into
+  // the lowest ground along their own footprint, keeping their tops level.
+  function footing(pose: ReturnType<typeof along>, x: number, halfDepth: number): number {
+    let bottom = 0;
+    for (let z = -halfDepth; z <= halfDepth; z++) {
+      const p = vec3.add(pose.position, vec3.applyQuaternion({ x, y: 0, z }, pose.quaternion));
+      bottom = Math.min(bottom, groundAt(world, p.x, p.z) - p.y - 0.2);
+    }
+    return bottom;
+  }
   for (let i = 0; i < GATES; i++) {
     const at = along(world, (i / GATES) * course.length);
     const gate = must(world.spawn({ name: `gate-${i}`, parent: root, position: { x: at.position.x, y: at.position.y + 2, z: at.position.z }, quaternion: at.quaternion }));
@@ -73,7 +83,8 @@ export function layCourse(world: World): Entity {
     must(world.insert(gate, og.Collider, { shape: "box", size: { x: 16, y: 6, z: 1.5 }, sensor: true }));
     must(world.insert(gate, Gate, { index: i }));
     for (const side of [-1, 1]) {
-      const p = must(world.spawn({ name: `gate-${i}/post-${side < 0 ? "l" : "r"}`, parent: gate, position: { x: side * 8, y: 0.5, z: 0 }, scale: { x: 0.3, y: 5, z: 0.3 } }));
+      const bottom = footing(at, side * 8, 0) - 2;
+      const p = must(world.spawn({ name: `gate-${i}/post-${side < 0 ? "l" : "r"}`, parent: gate, position: { x: side * 8, y: (3 + bottom) / 2, z: 0 }, scale: { x: 0.3, y: 3 - bottom, z: 0.3 } }));
       must(world.insert(p, og.Mesh, { geometry: box, material: post, castShadow: true }));
     }
     const banner = must(world.spawn({ name: `gate-${i}/banner`, parent: gate, position: { x: 0, y: 3.2, z: 0 }, scale: { x: 16.3, y: 0.7, z: 0.15 } }));
@@ -85,8 +96,10 @@ export function layCourse(world: World): Entity {
   const bore = along(world, mouth.t * course.length);
   const stone = must(og.render.standardMaterial(world, { color: { r: 0.42, g: 0.4, b: 0.37 }, roughness: 0.95 }));
   const tunnel = must(world.spawn({ name: "tunnel", parent: root, position: bore.position, quaternion: bore.quaternion }));
-  for (const [part, x, y, w, h] of [["wall-l", 5.2, 2.2, 0.6, 4.4], ["wall-r", -5.2, 2.2, 0.6, 4.4], ["roof", 0, 4.6, 11, 0.5]] as const) {
-    const piece = must(world.spawn({ name: `tunnel/${part}`, parent: tunnel, position: { x, y, z: 0 }, scale: { x: w, y: h, z: 14 } }));
+  for (const [part, x, w] of [["wall-l", 5.2, 0.6], ["wall-r", -5.2, 0.6], ["roof", 0, 11]] as const) {
+    const bottom = part === "roof" ? 4.35 : footing(bore, x, 7);
+    const top = part === "roof" ? 4.85 : 4.4;
+    const piece = must(world.spawn({ name: `tunnel/${part}`, parent: tunnel, position: { x, y: (bottom + top) / 2, z: 0 }, scale: { x: w, y: top - bottom, z: 14 } }));
     must(world.insert(piece, og.Mesh, { geometry: box, material: stone, castShadow: true }));
     must(world.insert(piece, og.RigidBody, { kind: "fixed" }));
     must(world.insert(piece, og.Collider, { shape: "box", size: { x: 1, y: 1, z: 1 } }));

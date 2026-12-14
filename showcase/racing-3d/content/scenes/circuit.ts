@@ -1,4 +1,5 @@
 import { file, ref } from "@origingame/engine/author";
+import { circuit } from "../../lib/circuit.ts";
 
 // The Ridgeline circuit over the hills, the scene the game boots into: its
 // racing line as a plan over the ground (src/course.ts lays the road and the
@@ -11,7 +12,7 @@ export default file.scene({
     "racing-line": {
       kind: "catmullRom",
       closed: true,
-      points: [[0, 0, -40], [0, 0, -12], [-14, 0, 12], [-44, 0, 24], [-62, 0, 2], [-56, 0, -34], [-32, 0, -58], [-9, 0, -60]],
+      points: circuit,
     },
   },
   streams: {

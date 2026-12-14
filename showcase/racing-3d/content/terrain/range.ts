@@ -5,41 +5,44 @@ const square = (r: number) => ({
   points: [{ x: -r, y: -r }, { x: r, y: -r }, { x: r, y: r }, { x: -r, y: r }],
 });
 
-// A single range at 4 m per sample. The near ridges retain their relief at
-// a lower scale, with the full-height rock faces rising behind them.
+// Cut a valley through the ridges before erosion so gullies drain down
+// through the foothills. Only the lip under the circuit stays flat.
 export default file.terrain({
   collision: false,
   castShadows: false,
   generate: {
-    size: { x: 512, y: 512 }, columns: 129, rows: 129, seed: 31,
+    size: { x: 640, y: 640 }, columns: 385, rows: 385, seed: 31,
     noise: {
-      minHeight: 4, maxHeight: 64, frequency: 5.5, octaves: 4, gain: 0.48,
-      warp: 0.32, mask: { kind: "ridge", strength: 0.8 },
+      minHeight: 2, maxHeight: 62, frequency: 4.2, octaves: 6, gain: 0.49,
+      warp: 0.24, mask: { kind: "ridge", strength: 0.68 },
     },
     stages: [
-      { kind: "thermal", talus: 48, iterations: 2 },
       { kind: "edit", edits: [
-        { kind: "flatten", area: square(116), height: 0, strength: 0.68, falloff: 76 },
-        // Tuck the inner lip below the entire 160 m track tile, corners included.
-        { kind: "flatten", area: square(84), height: -4, falloff: 32 },
+        { kind: "flatten", area: { kind: "circle", centre: { x: -18, y: -15 }, radius: 105 }, height: 0, strength: 0.78, falloff: 146 },
+        { kind: "flatten", area: square(81), height: -3, falloff: 48 },
+      ] },
+      { kind: "erosion", steps: 48, erosion: 0.004, deposition: 0.5, diffusion: 0.01 },
+      { kind: "thermal", talus: 42, iterations: 5 },
+      { kind: "edit", edits: [
         { kind: "hole", area: square(64) },
       ] },
-      { kind: "materials", rules: [
-        { layer: 0, bands: [{ input: "height", max: 14, fade: 8, breakup: 5 }] },
-        { layer: 1, bands: [{ input: "height", min: 22, fade: 8, breakup: 5 }] },
+      { kind: "materials", breakup: { wavelength: 24, octaves: 4 }, rules: [
+        { layer: 0, bands: [{ input: "height", max: 12, fade: 15, breakup: 8 }] },
+        { layer: 1, bands: [{ input: "height", min: 26, fade: 15, breakup: 8 }] },
+        { layer: 1, weight: 2, bands: [{ input: "slope", min: 42, fade: 16, breakup: 6 }] },
         // Snow collects on high shoulders, leaving the steep ribs exposed.
-        { layer: 2, weight: 8, bands: [
-          { input: "height", min: 44, fade: 5, breakup: 6 },
-          { input: "slope", max: 38, fade: 14 },
+        { layer: 2, weight: 6, bands: [
+          { input: "height", min: 43, fade: 9, breakup: 7 },
+          { input: "slope", max: 28, fade: 17, breakup: 8 },
         ] },
       ] },
     ],
   },
   layers: [
-    { albedo: ref("base/textures/grass-diff"), color: [0.23, 0.43, 0.46], roughness: 0.95, tile: 16 },
+    { albedo: ref("base/textures/grass-diff"), color: [0.17, 0.38, 0.34], roughness: 0.95, tile: 16, macroTint: 0.6 },
     {
       albedo: ref("base/textures/gravel-diff"), normal: ref("base/textures/gravel-nor"),
-      color: [0.48, 0.62, 0.78], roughness: 0.94, tile: 22, macroTint: 0.4,
+      color: [0.23, 0.52, 0.94], roughness: 0.94, tile: 18, macroTint: 0.55, triplanar: true,
     },
     { color: [0.79, 0.87, 0.98], roughness: 0.84 },
   ],
