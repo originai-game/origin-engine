@@ -51,8 +51,12 @@ pub(crate) fn bindless_lit_source(standard: &str, pcss: bool) -> String {
          var<private> bindless_tex0: vec4<u32>;\n\
          var<private> bindless_tex1: vec4<u32>;"
     );
-    let hooks: [(&'static str, &str); 14] = [
+    let hooks: [(&'static str, &str); 15] = [
         ("bindless_material_bindings", &material_bindings),
+        (
+            "bindless_prepass_inputs",
+            "  bindless_inputs(in.uv, in.world_pos, in.local_pos, in.normal, in.mat_id);",
+        ),
         (
             "bindless_stochastic_var",
             "var<private> stochastic_lookup: StochasticLookup;",
@@ -115,13 +119,19 @@ pub(crate) fn bindless_lit_source(standard: &str, pcss: bool) -> String {
     format!("enable wgpu_binding_array;\n{body}{PBR_BINDLESS_WGSL}")
 }
 
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+enum Pass {
+    Lit { effects: bool, pull: bool },
+    Prepass,
+}
+
 /// Shared bindless material table, texture binding array, instance material ID
 /// buffer, and lazily built `(Faces, effects)` opaque lit pipelines.
 pub(crate) struct BindlessTable {
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
     module: crate::deferred::Module,
-    pipelines: HashMap<(Faces, bool, bool), Variants<Deferred<wgpu::RenderPipeline>>>,
+    pipelines: HashMap<(Faces, Pass), Variants<Deferred<wgpu::RenderPipeline>>>,
     vertices: Option<wgpu::Buffer>,
     materials_buf: wgpu::Buffer,
     instance_mats_buf: wgpu::Buffer,
@@ -243,7 +253,13 @@ impl BindlessTable {
         features: Features,
     ) -> Option<&wgpu::RenderPipeline> {
         self.pipelines
-            .get(&(faces, effects, pull))
+            .get(&(faces, Pass::Lit { effects, pull }))
+            .and_then(|v| v.get(features))
+    }
+
+    pub fn prepass(&self, faces: Faces, features: Features) -> Option<&wgpu::RenderPipeline> {
+        self.pipelines
+            .get(&(faces, Pass::Prepass))
             .and_then(|v| v.get(features))
     }
 
@@ -386,6 +402,7 @@ impl BindlessTable {
         materials: &[crate::GpuMaterial],
         samples: u32,
         features: Features,
+        prepass: bool,
     ) {
         let declared = self.module.declared & !Features::EFFECTS;
         for b in batches {
@@ -400,16 +417,28 @@ impl BindlessTable {
             {
                 continue;
             }
-            for pull in [false, true] {
-                if pull && self.vertices.is_none() {
-                    continue;
-                }
-                let key = (b.faces, b.effects, pull);
+            let effects = b.effects;
+            let pooled = self.vertices.is_some();
+            for pass in [
+                Some(Pass::Lit {
+                    effects,
+                    pull: false,
+                }),
+                pooled.then_some(Pass::Lit {
+                    effects,
+                    pull: true,
+                }),
+                (pooled && prepass).then_some(Pass::Prepass),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                let key = (b.faces, pass);
                 if let Some(v) = self.pipelines.get(&key) {
                     v.start(features);
                     continue;
                 }
-                let (faces, effects, pull) = key;
+                let faces = b.faces;
                 let device = device.clone();
                 let layout = self.pipeline_layout.clone();
                 let module = self.module.clone();
@@ -419,6 +448,22 @@ impl BindlessTable {
                     let module = module.clone();
                     Deferred::anywhere(move || {
                         let mut constants = f.constants(declared);
+                        let Pass::Lit { effects, pull } = pass else {
+                            constants.push(("ANALYTIC", 1.0));
+                            let mut desc = crate::prepass_pipeline_desc(
+                                (&layout, &layout),
+                                module.get(),
+                                faces,
+                                false,
+                                false,
+                                None,
+                                None,
+                                &constants,
+                            );
+                            desc.vertex_entry = "vs_scene_prepass".into();
+                            desc.vertex_buffers[0] = None;
+                            return desc.compile_sync(&device);
+                        };
                         constants.push(("EFFECTS", effects as u32 as f64));
                         constants.push(("ANALYTIC", 1.0));
                         constants.push(("DISCARD", 0.0));

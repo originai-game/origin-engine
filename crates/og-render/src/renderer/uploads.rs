@@ -54,7 +54,9 @@ impl Renderer {
             &wgpu::util::BufferInitDescriptor {
                 label: Some("positions"),
                 contents: if bytes.is_empty() { &[0u8; 16] } else { bytes },
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                usage: wgpu::BufferUsages::VERTEX
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
             },
         )
     }
@@ -111,6 +113,7 @@ impl Renderer {
             vertices,
             positions,
             pooled: None,
+            pooled_positions: None,
             full,
             has_positions: full,
             compact,
@@ -169,6 +172,7 @@ impl Renderer {
             vertices,
             positions,
             pooled: None,
+            pooled_positions: None,
             indices,
             index_count: count as u32,
             full: true,
@@ -421,13 +425,14 @@ impl Renderer {
             // A pooled mesh is written where the pool holds it, for its
             // draws and the meshlet passes at once.
             let (at, held) = gpu.pooled.unwrap_or((0, gpu.vertices.size()));
+            let (pos_at, pos_held) = gpu.pooled_positions.unwrap_or((0, gpu.positions.size()));
             if !vb.is_empty()
                 && vb.len() as u64 == held
-                && pb.len() as u64 == gpu.positions.size()
+                && pb.len() as u64 == pos_held
                 && ib.len() as u64 == gpu.indices.size()
             {
                 crate::traffic::write_buffer(&self.queue, &gpu.vertices, at, vb);
-                crate::traffic::write_buffer(&self.queue, &gpu.positions, 0, pb);
+                crate::traffic::write_buffer(&self.queue, &gpu.positions, pos_at, pb);
                 crate::traffic::write_buffer(&self.queue, &gpu.indices, 0, ib);
                 let bounds = mesh
                     .bounds()

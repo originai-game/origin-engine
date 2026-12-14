@@ -309,8 +309,8 @@ fn scatter(@builtin(global_invocation_id) gid: vec3<u32>,
     atomicStore(&args[draw], b.index_count);
     let kept = scan[at + b.first + b.count] - start;
     atomicStore(&args[draw + 1u], kept);
-    if (params.counts.z != 0u && passes[pass_at(wid.y)].info.x == MAIN) {
-      let word = atomicLoad(&args[params.counts.z + bi]);
+    if (params.counts.z != 0u) {
+      let word = atomicLoad(&args[params.counts.z + g * params.counts.y + bi]);
       if (word != 0u) { atomicStore(&args[word], kept); }
     }
     atomicStore(&args[draw + 2u], 0u);

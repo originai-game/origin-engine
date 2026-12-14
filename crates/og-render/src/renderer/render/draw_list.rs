@@ -15,6 +15,30 @@ pub(super) struct Bound {
 }
 
 impl Bound {
+    /// A pooled run must be contiguous in both the list and the pass's
+    /// indirect table. Only lit pipelines specialize on material effects.
+    pub(super) fn scene_run(
+        ranges: &[(u32, u32, u32)],
+        batches: &[Batch],
+        at: u64,
+        offset: impl Fn(u32) -> Option<u64>,
+        lit: bool,
+    ) -> u32 {
+        let first = &batches[ranges[0].0 as usize];
+        let mut run = 1;
+        for &(id, _, _) in &ranges[1..] {
+            let next = &batches[id as usize];
+            if next.faces != first.faces
+                || (lit && next.effects != first.effects)
+                || offset(id) != Some(at + u64::from(run) * 20)
+            {
+                break;
+            }
+            run += 1;
+        }
+        run
+    }
+
     /// Whether `key` is not what `slot` holds, which then holds it.
     pub(super) fn set<K: PartialEq>(slot: &mut Option<K>, key: K) -> bool {
         let changed = slot.as_ref() != Some(&key);
@@ -90,7 +114,7 @@ impl Renderer {
         let mdi = pass_wide && self.info.caps.contains(Caps::MULTI_DRAW_INDIRECT_COUNT);
         let bindless = self.lit.bindless.as_ref().filter(|_| lit && pass_wide);
         let scene_offset = |id| match (list.indirect, culled_gpu) {
-            (Some(g), Some(gc)) if mdi && lit => gc.scene_offset(g, id),
+            (Some(g), Some(gc)) if mdi => gc.scene_offset(g, id),
             _ => None,
         };
         let can_bindless = |batch: &Batch, physical: bool, lightmapped: bool| -> bool {
@@ -295,16 +319,10 @@ impl Renderer {
                 if Bound::set(&mut bound.indices, usize::MAX) {
                     pass.set_index_buffer(pool.indices.slice(..), wgpu::IndexFormat::Uint32);
                 }
-                let mut run = 1;
-                for &(id, _, _) in &list.ranges[idx + 1..] {
-                    let next = &batches[id as usize];
-                    if (next.faces, next.effects) != (batch.faces, batch.effects)
-                        || scene_offset(id) != Some(at + u64::from(run) * 20)
-                    {
-                        break;
-                    }
-                    run += 1;
+                if !lit && Bound::set(&mut bound.vertices, (usize::MAX, false, true)) {
+                    pass.set_vertex_buffer(0, pool.positions.slice(..));
                 }
+                let run = Bound::scene_run(&list.ranges[idx..], batches, at, scene_offset, lit);
                 pass.multi_draw_indexed_indirect(
                     &culled_gpu.expect("planned scene draw").args,
                     at,
@@ -396,7 +414,7 @@ impl Renderer {
                     } else {
                         let next_surface =
                             next.simulated && self.cache.meshes[next.mesh].surface.is_some();
-                        let next_dissolve = next.dissolve || next_surface;
+                        let next_dissolve = next.shadow_cut() || next_surface;
                         let next_pos_only = next.shader.is_none() && !next.array && !next_dissolve;
                         let next_key = (
                             (next.faces, false, next_dissolve),

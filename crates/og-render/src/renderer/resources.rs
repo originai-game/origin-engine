@@ -110,6 +110,9 @@ pub(crate) struct GpuMesh {
     /// Tightly-packed `[f32; 3]` position stream (12 B/vertex) for lean shadow
     /// and occluder depth passes; 16-byte placeholder when compact or simulated.
     pub(crate) positions: wgpu::Buffer,
+    /// Offset and length in the static scene's position stream. Clustered
+    /// meshes pool full vertices only.
+    pub(crate) pooled_positions: Option<(u64, u64)>,
     /// Where in `vertices` the mesh is, (byte offset, bytes), when
     /// `vertices` is a shared pool (clustered or static geometry).
     /// None: `vertices` is its own.
@@ -175,7 +178,10 @@ impl GpuMesh {
     pub(crate) fn position_slice(&self, compact: bool) -> wgpu::BufferSlice<'_> {
         match &self.compact {
             Some((buffer, _)) if compact => buffer.slice(..),
-            _ => self.positions.slice(..),
+            _ => match self.pooled_positions {
+                Some((at, bytes)) => self.positions.slice(at..at + bytes),
+                None => self.positions.slice(..),
+            },
         }
     }
 

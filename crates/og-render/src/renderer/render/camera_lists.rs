@@ -174,7 +174,9 @@ impl Renderer {
                     .is_some()
         };
         sort_opaque_ranges(&mut main_list.ranges, batches, can_bindless);
-        if let (Some(bt), Some(pool)) = (bindless, &self.cache.scene_pool) {
+        if let (Some(bt), Some(pool), Some(g)) =
+            (bindless, &self.cache.scene_pool, main_list.indirect)
+        {
             for &(id, _, _) in &main_list.ranges {
                 let b = &batches[id as usize];
                 if !can_bindless(b) {
@@ -187,7 +189,7 @@ impl Renderer {
                         .pipeline(b.faces, b.effects, true, self.frame_features)
                         .is_some()
                 {
-                    vis.scene_draws.push((id, first));
+                    vis.scene_draws.push((g, id, first));
                 }
             }
         }

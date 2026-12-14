@@ -185,6 +185,7 @@ impl Renderer {
                 &self.cache.materials,
                 self.samples,
                 self.frame_features,
+                prepass,
             );
         }
         // The instances fading in whose first frame is still to come.

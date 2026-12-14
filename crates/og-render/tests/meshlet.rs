@@ -15,12 +15,16 @@ fn replacing_a_static_mesh_splits_the_indirect_run() {
             width: 128,
             height: 128,
             indirect_per_draw,
+            shadow_cascades: 1,
             antialias: og_render::Antialias::Off,
             ..Default::default()
         })
         .unwrap();
         let mut scene = RenderScene::new();
         scene.lighting.light.cast_shadows = false;
+        // Isolate the caster submission from screen-space contact passes.
+        scene.frame.quality.contact_shadows = false;
+        scene.look.post.outline = Some(og_render::Outline::default());
         scene.frame.camera.position = Vec3::Z * 3.0;
         scene.frame.camera.target = Vec3::ZERO;
         let mut triangle = MeshData::default();
@@ -43,11 +47,13 @@ fn replacing_a_static_mesh_splits_the_indirect_run() {
             );
             meshes.push(mesh);
         }
-        let draw = |r: &mut Renderer, s: &RenderScene| {
-            r.render(s, &RenderTarget::Offscreen).unwrap().draw_calls
-        };
+        let draw =
+            |r: &mut Renderer, s: &RenderScene| r.render(s, &RenderTarget::Offscreen).unwrap();
         draw(&mut r, &scene);
         let before = draw(&mut r, &scene);
+        scene.lighting.light.cast_shadows = true;
+        let shadow = draw(&mut r, &scene);
+        scene.lighting.light.cast_shadows = false;
         triangle.indices.reverse();
         assert!(scene.set_mesh(meshes[4], triangle));
         let after = draw(&mut r, &scene);
@@ -60,8 +66,18 @@ fn replacing_a_static_mesh_splits_the_indirect_run() {
                     | Caps::MULTI_DRAW_INDIRECT_COUNT
                     | Caps::INDIRECT_FIRST_INSTANCE,
             );
-        // One pooled draw becomes a prefix, the replacement and a suffix.
-        assert_eq!(after, before + if pooled { 2 } else { 0 });
+        assert_eq!(before.prepass_draws, if pooled { 1 } else { 10 });
+        assert_eq!(shadow.shadow_passes, 1);
+        assert_eq!(
+            shadow.draw_calls - before.draw_calls,
+            if pooled { 1 } else { 10 }
+        );
+        // Both camera passes split into a prefix, the replacement and a suffix.
+        assert_eq!(after.prepass_draws, if pooled { 3 } else { 10 });
+        assert_eq!(
+            after.draw_calls,
+            before.draw_calls + if pooled { 4 } else { 0 }
+        );
     }
 }
 

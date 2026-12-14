@@ -105,7 +105,7 @@ impl GpuCulling {
         meshes: &[GpuMesh],
         materials: &[GpuMaterial],
         passes: &[CullPass],
-        scene_draws: &[(u32, u32)],
+        scene_draws: &[(u32, u32, u32)],
         view_proj: Mat4,
         (width, height): (u32, u32),
         frame: u64,
@@ -185,16 +185,17 @@ impl GpuCulling {
         // visible last frame).
         let blocks = n.div_ceil(self.workgroup);
         let args_words = CountLayout::words(p, b);
-        // Leave the original rows untouched for depth, shadows, meshlet
+        // Leave the original rows untouched for occluders, meshlet
         // culling and readback. Scatter fills both counts from the same scan.
         self.scene_args.clear();
-        let tail = u64::from(b) + 5 * scene_draws.len() as u64;
+        let lookup = p * b as usize;
+        let tail = lookup as u64 + 5 * scene_draws.len() as u64;
         if scene_draws.len() > 1 && (args_words + tail) * 4 <= self.max_binding {
-            self.scene_args.resize(b as usize, 0);
-            for &(id, first_index) in scene_draws {
+            self.scene_args.resize(lookup, 0);
+            for &(g, id, first_index) in scene_draws {
                 let batch = &batches[id as usize];
                 let count_word = args_words as u32 + self.scene_args.len() as u32 + 1;
-                self.scene_args[id as usize] = count_word;
+                self.scene_args[(g * b + id) as usize] = count_word;
                 self.scene_args.extend([
                     meshes[batch.mesh].index_count,
                     0,

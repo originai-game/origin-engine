@@ -5,6 +5,7 @@ use crate::GpuMesh;
 
 pub(crate) struct ScenePool {
     pub vertices: wgpu::Buffer,
+    pub positions: wgpu::Buffer,
     pub indices: wgpu::Buffer,
     first: Vec<Option<u32>>,
 }
@@ -46,6 +47,7 @@ impl ScenePool {
                 && !b.reveal
                 && m.revision == 0
                 && m.full
+                && m.has_positions
                 && m.index_count != 0
                 && m.surface.is_none()
                 && scene.mesh_clusters_all()[b.mesh].is_none()
@@ -103,6 +105,16 @@ impl ScenePool {
             bytes,
             storage_usage() | wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC,
         );
+        // Keep the same vertex numbers for the lean shadow pipeline without
+        // fetching the lit vertex's other 52 bytes or duplicating positions.
+        let positions = buffer(
+            device,
+            "scene positions",
+            bytes / 64 * 12,
+            wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
+        );
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("scene vertices"),
         });
@@ -115,6 +127,12 @@ impl ScenePool {
                     .map(|x| x + (to / 64) as u32),
             );
             encoder.copy_buffer_to_buffer(&m.vertices, from, &vertices, to, size);
+            let pos = to / 64 * 12;
+            let len = size / 64 * 12;
+            let pos_from = m.pooled_positions.map_or(0, |(at, _)| at);
+            encoder.copy_buffer_to_buffer(&m.positions, pos_from, &positions, pos, len);
+            m.positions = positions.clone();
+            m.pooled_positions = Some((pos, len));
             m.vertices = vertices.clone();
             m.pooled = Some((to, size));
         }
@@ -130,6 +148,7 @@ impl ScenePool {
         );
         *pool = Some(Self {
             vertices,
+            positions,
             indices,
             first,
         });

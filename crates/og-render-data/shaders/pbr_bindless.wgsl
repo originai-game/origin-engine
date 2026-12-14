@@ -33,11 +33,41 @@ fn vs_bindless(v: VertexIn, i: InstanceIn, k: InstanceFxIn, @builtin(instance_in
 
 @group(1) @binding(4) var<storage, read> scene_vertices: array<vec4f>;
 
+fn scene_vertex(index: u32) -> VertexIn {
+  let at = index * 4u;
+  return unpack_vertex(scene_vertices[at], scene_vertices[at + 1u], scene_vertices[at + 2u], scene_vertices[at + 3u]);
+}
+
 @vertex
 fn vs_scene(@builtin(vertex_index) index: u32, i: InstanceIn, k: InstanceFxIn, @builtin(instance_index) inst: u32) -> VertexOut {
-  let at = index * 4u;
-  let v = unpack_vertex(scene_vertices[at], scene_vertices[at + 1u], scene_vertices[at + 2u], scene_vertices[at + 3u]);
-  return bindless_vertex(v, i, k, inst);
+  return bindless_vertex(scene_vertex(index), i, k, inst);
+}
+
+@vertex
+fn vs_scene_prepass(@builtin(vertex_index) index: u32, i: InstanceIn, prev: PrevIn, k: InstanceFxIn, @builtin(instance_index) inst: u32) -> PrepassOut {
+  var p = prepass_vertex(instance_matrix(i.m0, i.m1, i.m2, i.m3), instance_matrix(prev.p0, prev.p1, prev.p2, prev.p3), scene_vertex(index));
+  p.object = outline_object(i.m0, i.m1, i.m2, i.m3, k.look);
+  p.mat_id = bindless_instance_materials[inst];
+  return p;
+}
+
+fn bindless_inputs(uv: vec2f, world: vec3f, local: vec3f, normal: vec3f, id: u32) {
+  // Compute all derivatives in guaranteed uniform control flow before
+  // indexing the per-instance material record (`ANALYTIC = true`).
+  analytic_uv = vec4<f32>(dpdxFine(uv), dpdyFine(uv));
+  analytic_dx = dpdxFine(world);
+  analytic_dy = dpdyFine(world);
+  analytic_local_dx = dpdxFine(local);
+  analytic_local_dy = dpdyFine(local);
+  // The vertex normal's change (pbr_fs.wgsl normal_dx: the forward path's
+  // dpdxFine of the same normalized normal).
+  let n_vertex = normalize(normal);
+  analytic_dnx = dpdxFine(n_vertex);
+  analytic_dny = dpdyFine(n_vertex);
+  let bm = bindless_materials[id];
+  material = bm.factors;
+  bindless_tex0 = bm.tex0;
+  bindless_tex1 = bm.tex1;
 }
 
 @fragment
@@ -45,22 +75,7 @@ fn fs_bindless(
   in: VertexOut,
   @builtin(front_facing) front_facing: bool,
 ) -> @location(0) vec4<f32> {
-  // Compute all derivatives in guaranteed uniform control flow before
-  // indexing the per-instance material record (`ANALYTIC = true`).
-  analytic_uv = vec4<f32>(dpdxFine(in.uv), dpdyFine(in.uv));
-  analytic_dx = dpdxFine(in.world_pos);
-  analytic_dy = dpdyFine(in.world_pos);
-  analytic_local_dx = dpdxFine(in.local_pos);
-  analytic_local_dy = dpdyFine(in.local_pos);
-  // The vertex normal's change (pbr_fs.wgsl normal_dx: the forward path's
-  // dpdxFine of the same normalized normal).
-  let n_vertex = normalize(in.normal);
-  analytic_dnx = dpdxFine(n_vertex);
-  analytic_dny = dpdyFine(n_vertex);
-  let bm = bindless_materials[in.mat_id];
-  material = bm.factors;
-  bindless_tex0 = bm.tex0;
-  bindless_tex1 = bm.tex1;
+  bindless_inputs(in.uv, in.world_pos, in.local_pos, in.normal, in.mat_id);
   hook_front = select(-1.0, 1.0, front_facing);
   return lit_fragment(in);
 }

@@ -1212,7 +1212,8 @@ fn mesh_upload_bytes(gpu: &GpuMesh) -> u64 {
         None => 0,
     };
     let positions = if gpu.has_positions {
-        gpu.positions.size()
+        gpu.pooled_positions
+            .map_or_else(|| gpu.positions.size(), |(_, bytes)| bytes)
     } else {
         0
     };

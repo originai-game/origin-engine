@@ -1,4 +1,3 @@
-//#if !BINDLESS
 // The depth-normal prepass's fragment shader, after pbr_fs.wgsl.
 
 struct PrepassTargets {
@@ -15,6 +14,9 @@ struct PrepassTargets {
 //#if !ARRAY_MAPS
 @fragment
 fn fs_prepass(in: PrepassOut, @builtin(front_facing) front_facing: bool) -> PrepassTargets {
+//#if BINDLESS
+//#hook bindless_prepass_inputs
+//#endif
   hook_front = select(-1.0, 1.0, front_facing);
   return prepass_targets(in);
 }
@@ -39,6 +41,7 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
   hook.front = hook_front;
   hook.wind = frame.foliage_wind[0][0];
   let params = shader_params();
+//#if !BINDLESS
   if (DISCARD) {
     var base_sample = vec4<f32>(1.0);
     if ((mode & 64u) != 0u) {
@@ -60,6 +63,7 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
       discard;
     }
   }
+//#endif
   let face = material_face(hook_front);
   let n_vertex = normalize(in.normal);
   let geo_n = normalize(n_vertex * face);
@@ -73,8 +77,10 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
       let gx = analytic_grad(UV_NORMAL, uv, analytic_uv.xy);
       let gy = analytic_grad(UV_NORMAL, uv, analytic_uv.zw);
       normal_sample = normal_texel(normal_uv, gx, gy);
+//#if !BINDLESS
     } else {
       normal_sample = normal_texel(normal_uv, dpdxFine(normal_uv), dpdyFine(normal_uv));
+//#endif
     }
     var map = normal_sample.xyz * 2.0 - 1.0;
     if (material.flags.x > 2.5) {
@@ -112,15 +118,15 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
     var roughness_factor = material.mr.y;
     if ((mode & 1024u) != 0u) {
       // One texture in both slots (a packed ORM map): one read for both.
-      let orm = material_sample(metalness_tex, UV_METALNESS, uv, 1u);
+      let orm = sample_metalness_map(uv);
       metalness_factor *= orm.b;
       roughness_factor *= orm.g;
     } else {
       if ((mode & 128u) != 0u && metalness_factor > 0.0) {
-        metalness_factor *= material_sample(metalness_tex, UV_METALNESS, uv, 1u).b;
+        metalness_factor *= sample_metalness_map(uv).b;
       }
       if ((mode & 256u) != 0u) {
-        roughness_factor *= material_sample(roughness_tex, UV_METALNESS, uv, 2u).g;
+        roughness_factor *= sample_roughness_map(uv).g;
       }
     }
     var metalness = clamp(surface_metalness(hook, params, metalness_factor), 0.0, 1.0);
@@ -140,8 +146,10 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
       let standing = select(WEATHER_STANDS, WEATHER_MOVES, (in.object & 256u) != 0u);
       let grad = analytic_weather_grad(dpx, dpy, standing);
       g = weather_gloss_grad(wet.w, metalness, wet.xyz, geo_n, in.world_pos, weather_cavity(ao_map(uv)), material.uv[3].w, standing, grad.x, grad.y);
+//#if !BINDLESS
     } else {
       g = weather_gloss(wet.w, metalness, wet.xyz, geo_n, in.world_pos, weather_cavity(ao_map(uv)), material.uv[3].w, select(WEATHER_STANDS, WEATHER_MOVES, (in.object & 256u) != 0u));
+//#endif
     }
     var out_n = g.n;
     // The lit pass's specular antialiasing (pbr_fs.wgsl normal_dx): the
@@ -175,4 +183,3 @@ fn prepass_targets(in: PrepassOut) -> PrepassTargets {
   o.outline = outline_bytes(material.outline.rgb, width, in.object & 255u, false);
   return o;
 }
-//#endif

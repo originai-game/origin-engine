@@ -212,8 +212,35 @@ impl Renderer {
                 _ => false,
             };
             let mut bound = Bound::default();
-            for &(b, first, count) in &main_list.ranges {
+            let mut submissions = 0;
+            let mut idx = 0;
+            while idx < main_list.ranges.len() {
+                let ranges = &main_list.ranges[idx..];
+                let (b, first, count) = ranges[0];
                 let batch = &batches[b as usize];
+                if pass_wide
+                    && let (Some(g), Some(gc)) = (main_list.indirect, culled_gpu)
+                    && let Some(at) = gc.scene_offset(g, b)
+                    && let Some(bt) = &self.lit.bindless
+                    && let Some(pipe) = bt.prepass(batch.faces, self.frame_features)
+                {
+                    p.set_pipeline(pipe);
+                    current = None;
+                    if Bound::set(&mut bound.material, (usize::MAX, false, false)) {
+                        p.set_bind_group(1, bt.bind_group().expect("planned scene draw"), &[]);
+                    }
+                    if Bound::set(&mut bound.indices, usize::MAX) {
+                        let pool = self.cache.scene_pool.as_ref().expect("planned scene draw");
+                        p.set_index_buffer(pool.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    }
+                    let run =
+                        Bound::scene_run(ranges, batches, at, |id| gc.scene_offset(g, id), false);
+                    p.multi_draw_indexed_indirect(&gc.args, at, run);
+                    submissions += 1;
+                    idx += run as usize;
+                    continue;
+                }
+                idx += 1;
                 let key = (
                     batch.faces,
                     batch.shader,
@@ -230,6 +257,7 @@ impl Renderer {
                     p.set_pipeline(pipe);
                     current = Some(key);
                 }
+                submissions += 1;
                 if Bound::set(&mut bound.material, (batch.material, false, batch.array)) {
                     let m = &self.cache.materials[batch.material];
                     p.set_bind_group(1, m.array.as_ref().unwrap_or(&m.bind_group), &[]);
@@ -258,7 +286,7 @@ impl Renderer {
                     _ => p.draw_indexed(0..mesh.index_count, 0, 0..count),
                 }
             }
-            main_list.ranges.len() as u32
+            submissions
         });
         part!("prepass: meshlets");
         if let Some(m) = self

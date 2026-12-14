@@ -535,8 +535,8 @@ pub(crate) struct GpuCulling {
     batches: wgpu::Buffer,
     scan: wgpu::Buffer,
     pub args: wgpu::Buffer,
-    /// Optional tail of `args`: batch to instance-count word, then the
-    /// camera's pooled indexed draws in sorted order. Not read back.
+    /// Optional tail of `args`: (pass, batch) to instance-count word,
+    /// then pooled indexed draws in submission order. Not read back.
     scene_args: Vec<u32>,
     groups: Option<[wgpu::BindGroup; 2]>,
     pyramid: Option<Pyramid>,
@@ -681,11 +681,10 @@ impl GpuCulling {
     }
 
     pub fn scene_offset(&self, g: u32, batch: u32) -> Option<u64> {
-        // FrameVisibility registers the camera first.
-        if g != 0 || self.scene_args.is_empty() {
+        if self.scene_args.is_empty() {
             return None;
         }
-        let word = self.scene_args[batch as usize];
+        let word = self.scene_args[(g * self.b + batch) as usize];
         (word != 0).then(|| u64::from(word - 1) * 4)
     }
 

@@ -183,6 +183,9 @@ fn retro_clip(clip: vec4<f32>) -> vec4<f32> {
 
 struct PrepassOut {
   @builtin(position) clip: vec4<f32>,
+//#if BINDLESS
+//#hook bindless_vertex_out
+//#endif
 //#if ARRAY_MAPS
 //#hook array_prepass_out
 //#endif

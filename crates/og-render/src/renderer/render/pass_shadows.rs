@@ -127,6 +127,36 @@ impl<'a> Casters<'a> {
         list
     }
 
+    /// Only position-only casters share bindings. Plan each list separately:
+    /// the cached layer and its overlay share a cull pass but never a draw.
+    fn pool_casters(&self, r: &Renderer, vis: &mut FrameVisibility, list: &mut DrawList) {
+        let (Some(pool), Some(g)) = (&r.cache.scene_pool, list.indirect) else {
+            return;
+        };
+        let batches = self.seen.batches;
+        let first = |b: &Batch| {
+            if b.compact
+                || b.foliage
+                || b.simulated
+                || b.array
+                || b.shader.is_some()
+                || b.shadow_cut()
+            {
+                return None;
+            }
+            pool.first_index(b.mesh, &r.cache.meshes[b.mesh])
+        };
+        list.ranges.sort_by_key(|&(id, _, _)| {
+            let b = &batches[id as usize];
+            first(b).map(|_| b.faces)
+        });
+        for &(id, _, _) in &list.ranges {
+            if let Some(at) = first(&batches[id as usize]) {
+                vis.scene_draws.push((g, id, at));
+            }
+        }
+    }
+
     fn is_dynamic(&self, b: &Batch) -> bool {
         self.dynamic.contains(b.first, b.count)
     }
@@ -302,7 +332,11 @@ impl<'a> Casters<'a> {
                 ),
                 (false, false) => (DrawList::default(), DrawList::default()),
             };
-            ([static_list, dynamic_list], view)
+            let mut lists = [static_list, dynamic_list];
+            for list in &mut lists {
+                self.pool_casters(r, &mut cull.vis, list);
+            }
+            (lists, view)
         } else {
             let mut list = |keep: &dyn Fn(&Batch) -> bool, wanted: bool| {
                 if !wanted {
@@ -702,7 +736,9 @@ fn map_casters(
                 s.0,
                 r.info.shadow_map_size,
             );
-            casters.caster_list(g, &s.1, view, &|_| true)
+            let mut list = casters.caster_list(g, &s.1, view, &|_| true);
+            casters.pool_casters(r, &mut cull.vis, &mut list);
+            list
         } else {
             r.cull(
                 casters.seen.batches,

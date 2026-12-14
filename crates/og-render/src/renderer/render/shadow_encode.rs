@@ -194,7 +194,7 @@ impl DrawCtx<'_> {
                         &r.shadows.shadow_bind_group,
                         &[(slot as u64 * SHADOW_SLOT_STRIDE) as u32],
                     );
-                    r.frame_draw_list(DrawListInputs {
+                    stats.draw_calls += r.frame_draw_list(DrawListInputs {
                         pass: d,
                         list,
                         lit: false,
@@ -206,7 +206,6 @@ impl DrawCtx<'_> {
                         fx_lean_of: &|fx: &wgpu::BindGroup| self.fx_lean_of(fx),
                         oit: None,
                     });
-                    stats.draw_calls += list.ranges.len() as u32;
                     if static_rest {
                         draw_static_rest(d, stats);
                     }
