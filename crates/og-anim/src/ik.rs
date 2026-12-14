@@ -12,6 +12,20 @@ use crate::xform::{Trs, nlerp, rotation_arc, unit};
 use og_core::glam::{Quat, Vec3};
 use og_core::math::{atan2, sin_cos};
 
+/// Carry the bend plane to the new reach axis. Projecting the old thigh
+/// directly onto that axis turns a sideways ankle adjustment into knee roll.
+pub(crate) fn bend_hint([root, middle, tip]: [Vec3; 3], reach: Vec3) -> Vec3 {
+    let axis = (tip - root).normalize_or_zero();
+    let upper = middle - root;
+    let bend = upper - axis * upper.dot(axis);
+    if bend.length_squared() <= 1e-10 * upper.length_squared() {
+        // A straight chain has no plane. Preserve the existing solver fallback.
+        upper
+    } else {
+        rotation_arc(axis, reach) * bend
+    }
+}
+
 /// What a solve did.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct IkResult {
@@ -216,6 +230,7 @@ pub fn two_bone_with_scratch(
     let reachable = dist <= reach_max && dist >= reach_min;
     let eps = (reach_max * 1e-5).min(l1.min(l2) * 0.5);
     let d = dist.clamp(reach_min + eps, reach_max - eps);
+    let hint = pole.map_or_else(|| bend_hint([a, b, c], to_target), |p| p - a);
     if let Some(hinge) =
         limit_at(limits, 1).filter(|l| l.swing == 0.0 && l.axis.length_squared() > 0.0)
     {
@@ -273,7 +288,6 @@ pub fn two_bone_with_scratch(
         let mut rotation = unit(rotation_arc(root_rot * vector(theta), to_target) * root_rot);
         // Roll the whole solution about the target to follow the pole,
         // without changing the selected hinge angle or its reachable length.
-        let hint = pole.map_or(b - a, |p| p - a);
         let hint = hint - dir * hint.dot(dir);
         let knee = rotation * upper;
         let knee = knee - dir * knee.dot(dir);
@@ -296,8 +310,6 @@ pub fn two_bone_with_scratch(
             reachable: error <= eps,
         };
     }
-    // The bend direction: towards the pole, else the current knee.
-    let hint = pole.map_or(b - a, |p| p - a);
     let mut bend = hint - dir * hint.dot(dir);
     if bend.length_squared() < 1e-12 {
         let any = if dir.x.abs() < 0.9 { Vec3::X } else { Vec3::Y };

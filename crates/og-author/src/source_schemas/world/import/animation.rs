@@ -14,6 +14,9 @@ input!(Animation {
     #[schemars(extend("x-og-ref-kinds" = ["model"]))]
     libraries: Vec<ContentRef>,
     foot_ik: Option<bool>,
+    /// Override footIk by retargeted library clip name. Use false for swimming or suspended poses whose feet can pass below the origin.
+    #[serde(default)]
+    foot_ik_by_clip: std::collections::BTreeMap<String, bool>,
     #[serde(default)]
     mirrors: Vec<Mirror>,
     compress: Option<bool>,

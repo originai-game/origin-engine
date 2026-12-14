@@ -167,10 +167,11 @@ fn mirror_clip(
         (0..3).all(|i| {
             let [a, b] = LEG.map(|l| map.nodes[l + i]);
             a != NONE && b != NONE && pairs[a as usize] == b && rot[a as usize]
-        }) && (0..3).any(|i| {
-            let [a, b] = LEG.map(|l| rest[map.nodes[l + i] as usize].translation);
-            a.distance(reflect(b)) > 1e-5
-        })
+        }) && (map.foot_height.is_some_and(|[a, b]| (a - b).abs() > 1e-5)
+            || (0..3).any(|i| {
+                let [a, b] = LEG.map(|l| rest[map.nodes[l + i] as usize].translation);
+                a.distance(reflect(b)) > 1e-5
+            }))
     });
     let mut samples: Vec<[Vec<f32>; 3]> = vec![Default::default(); n];
     for i in 0..clip.frames {
@@ -207,6 +208,7 @@ fn mirror_clip(
                 let mut goal = rest[foot].translation
                     + reflect(ms[other].translation - rest[other].translation);
                 let height = foot_y(&rest, map, side);
+                goal.y = height + (ms[other].translation.y - foot_y(&rest, map, 1 - side));
                 let toe = map.nodes[l + 3];
                 if toe != NONE && height > 0. {
                     let toe = toe as usize;
@@ -224,9 +226,8 @@ fn mirror_clip(
                 // A fore/aft offset in the receiving bind can put the FK
                 // knee on the wrong side of the hip-to-ankle line. Reflect
                 // the solved knee's bend, independent of that offset.
-                let [hip, knee, ankle] = chain.map(|j| ms[pairs[j] as usize].translation);
-                let axis = (ankle - hip).normalize_or_zero();
-                let hint = reflect(knee - hip - axis * axis.dot(knee - hip));
+                let mirrored = chain.map(|j| reflect(ms[pairs[j] as usize].translation));
+                let hint = crate::ik::bend_hint(mirrored, goal - mt[chain[0]].translation);
                 solve_leg(skeleton, &mut pose, &mut mt, chain, goal, rotation, hint);
             }
         }
@@ -308,13 +309,19 @@ impl FootPlants {
         let rest = model(skeleton, &skeleton.rest_pose());
         let ankle = rest[foot as usize];
         let mut offsets = [Vec3::ZERO; 2];
+        let mut shoe = None;
         if let Some(side) = LEG.iter().position(|&l| map.nodes[l + 2] == foot) {
             let depth = foot_y(&rest, map, side).max(0.);
             let toe = map.nodes[LEG[side] + 3];
             let ball = if toe == NONE {
                 Vec3::ZERO
             } else {
-                rest[toe as usize].translation - ankle.translation
+                let toe = toe as usize;
+                let ball = rest[toe].translation - ankle.translation;
+                if depth > 0. {
+                    shoe = Some((toe, depth, ball, toe_tip(skeleton, &rest, toe)));
+                }
+                ball
             };
             offsets = [Vec3::ZERO, ball].map(|p| ankle.rotation.conjugate() * p.with_y(-depth));
         }
@@ -323,7 +330,15 @@ impl FootPlants {
                 let t = (i as f32 / clip.rate).min(clip.duration);
                 let mut pose = Pose::rest(skeleton);
                 sample(skeleton, clip, &binding, t, NONE, &mut pose);
-                let at = model(skeleton, &pose.nodes)[foot as usize];
+                let joints = model(skeleton, &pose.nodes);
+                let at = joints[foot as usize];
+                // Use the same rolling heel and articulated toe as retargeting.
+                // The lock still tracks fixed material points for velocity.
+                if let Some((toe, depth, ball, tip)) = shoe {
+                    let turn = at.rotation * ankle.rotation.conjugate();
+                    let bend = joints[toe].rotation * rest[toe].rotation.conjugate();
+                    return sole_depths(depth, ball, tip, turn, bend).map(|d| at.translation.y - d);
+                }
                 offsets.map(|offset| (at.translation + at.rotation * offset).y)
             })
             .collect();
@@ -449,17 +464,22 @@ fn toe_tip(skeleton: &SkeletonAsset, rest: &[Trs], toe: usize) -> Vec3 {
         })
 }
 
-/// Height of the ankle when the lowest of the heel, ball or toe tip
-/// touches the floor. The skeleton has no vertices: approximate the heel
-/// by a disk of radius half the ankle height. The toe can bend separately.
 fn sole_height(height: f32, ball: Vec3, tip: Vec3, foot: Quat, toe: Quat) -> f32 {
+    let [heel, front] = sole_depths(height, ball, tip, foot, toe);
+    heel.max(front)
+}
+
+/// Depth below the ankle at the heel and forefoot (ball or toe tip).
+/// The skeleton has no vertices: approximate the heel
+/// by a disk of radius half the ankle height. The toe can bend separately.
+fn sole_depths(height: f32, ball: Vec3, tip: Vec3, foot: Quat, toe: Quat) -> [f32; 2] {
     let up = foot.conjugate() * Vec3::Y;
     let heel = height * (up.y + 0.5 * up.with_y(0.).length());
     let at_ball = (foot * ball).y;
     let depth = (height + ball.y).max(0.);
     let under_ball = at_ball - up.y * depth;
     let under_tip = at_ball + (toe * tip.with_y(-depth)).y;
-    heel.max(-under_ball).max(-under_tip)
+    [heel, -under_ball.min(under_tip)]
 }
 
 /// Interpolating a fast swing into a stationary key carries the ankle
@@ -732,6 +752,7 @@ pub struct PreparedRetarget {
     face: Quat,
     k: f32,
     correction: [Quat; HUMAN_BONE_COUNT],
+    source_tips: [Vec3; 2],
     toe_tips: [Vec3; 2],
     legs: Vec<usize>,
     moves_hips: bool,
@@ -953,13 +974,14 @@ impl PreparedRetarget {
             });
             visibility.push(i);
         }
-        let toe_tips = LEG.map(|l| {
-            let toe = target_map.nodes[l + 3];
-            if toe == NONE {
-                return Vec3::ZERO;
-            }
-            toe_tip(target, &t_rest, toe as usize)
-        });
+        let tips = |skeleton: &SkeletonAsset, map: &HumanoidMap, rest: &[Trs]| {
+            LEG.map(|l| match map.nodes[l + 3] {
+                NONE => Vec3::ZERO,
+                toe => toe_tip(skeleton, rest, toe as usize),
+            })
+        };
+        let source_tips = tips(source, source_map, &s_rest);
+        let toe_tips = tips(target, target_map, &t_rest);
         Ok(PreparedRetarget {
             source_nodes: source.nodes.len(),
             target_nodes: target.nodes.len(),
@@ -974,6 +996,7 @@ impl PreparedRetarget {
             face,
             k,
             correction,
+            source_tips,
             toe_tips,
             legs,
             moves_hips,
@@ -1125,9 +1148,23 @@ impl PreparedRetarget {
                     } else {
                         turn
                     };
-                    goal.y = goal
-                        .y
-                        .max(sole_height(base.y, ball, self.toe_tips[side], turn, bend));
+                    let support = sole_height(base.y, ball, self.toe_tips[side], turn, bend);
+                    // Transfer clearance, not the ankle lift needed to roll
+                    // over a differently proportioned source shoe.
+                    let source_toe = source_map.nodes[l + 3];
+                    if source_toe != NONE && from.y > 0. {
+                        let st = source_toe as usize;
+                        let depth = sole_height(
+                            from.y,
+                            s_rest[st].translation - s_rest[sf].translation,
+                            self.source_tips[side],
+                            ms[sf].rotation * s_rest[sf].rotation.conjugate(),
+                            ms[st].rotation * s_rest[st].rotation.conjugate(),
+                        );
+                        goal.y = support + (at.y - depth).max(0.) * k;
+                    } else {
+                        goal.y = goal.y.max(support);
+                    }
                 }
                 goals[side] = goal;
             }
@@ -1156,7 +1193,9 @@ impl PreparedRetarget {
             }
             for &l in &self.legs {
                 let chain = [l, l + 1, l + 2].map(|b| target_map.nodes[b] as usize);
-                let hint = mt[chain[1]].translation - mt[chain[0]].translation;
+                let source_leg =
+                    [l, l + 1, l + 2].map(|b| ms[source_map.nodes[b] as usize].translation);
+                let hint = crate::ik::bend_hint(source_leg, goal(l) - mt[chain[0]].translation);
                 solve_leg(
                     target,
                     &mut pt,

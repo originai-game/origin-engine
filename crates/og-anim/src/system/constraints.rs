@@ -94,7 +94,8 @@ pub(super) fn prepare_foot_lock(
     // Five millimetres per 60 Hz tick is drift; faster travel is a step.
     // Compare the same material point on both poses, never two minima.
     let travel = [0, 1].map(|i| points[i].distance(previous[i]));
-    let support = |i: usize| tracked && total > 0. && on[i] >= total * 0.5 && travel[i] <= dt * 0.3;
+    let contact = on.map(|weight| total > 0. && weight >= total * 0.5);
+    let support = |i: usize| tracked && contact[i] && travel[i] <= dt * 0.3;
     let pivot = match old {
         Lock::Held(_, i) if support(i) || fl.always_ground => Some(i),
         _ if support(1) && (!support(0) || travel[1] < travel[0]) => Some(1),
@@ -211,7 +212,7 @@ pub(super) fn prepare_foot_lock(
         }
         _ => 0.0,
     };
-    fl.planted = pivot.is_some();
+    fl.planted = contact[0] || contact[1];
     fl.locked = matches!(lock, Lock::Held(..));
     Ok(PreparedFootLock {
         entity,

@@ -169,6 +169,49 @@ fn mirrored_ik_keeps_a_low_stride_on_an_asymmetric_leg() {
 }
 
 #[test]
+fn wider_bind_stance_preserves_the_source_knee_plane() {
+    let source = skeleton();
+    let mut target = source.clone();
+    target.nodes[5].rest.translation.x = 0.08;
+    target.nodes[6].rest.translation.x = 0.08;
+    let map = HumanoidMap::detect(&source);
+    let crouch = clip(
+        "crouch",
+        1.,
+        &[],
+        vec![
+            (
+                4,
+                "thigh.L",
+                ChannelPath::Rotation,
+                4,
+                Box::new(|_| quat_from_axis_angle(Vec3::X, -0.4).to_array().to_vec()),
+            ),
+            (
+                5,
+                "shin.L",
+                ChannelPath::Rotation,
+                4,
+                Box::new(|_| quat_from_axis_angle(Vec3::X, 0.8).to_array().to_vec()),
+            ),
+        ],
+    );
+    let result = retarget(
+        &source,
+        &map,
+        &target,
+        &map,
+        &crouch,
+        &RetargetOptions::default(),
+    )
+    .unwrap();
+    let pose = at(&target, &result.clip, 0.5);
+    let [hip, knee, ankle] = [4, 5, 6].map(|i| pose[i].translation);
+    let bend = knee - (hip + ankle) * 0.5;
+    assert!(bend.z > 0.15 && bend.x.abs() < 0.001, "{bend:?}");
+}
+
+#[test]
 fn foot_ik_finishes_horizontal_travel_before_the_heel_lands() {
     let s = skeleton();
     let map = HumanoidMap::detect(&s);
@@ -229,6 +272,67 @@ fn foot_ik_keeps_the_ball_above_ground_when_the_ankle_turns() {
     let sole = |p: Vec<Trs>| (p[13].translation - p[6].rotation * Vec3::Y * 0.04).y;
     assert!(sole(pose(false)) < -0.04);
     assert!(sole(pose(true)).abs() < 1e-4);
+}
+
+#[test]
+fn a_bent_toe_can_support_the_foot_after_the_ball_lifts() {
+    let mut s = skeleton();
+    for (name, parent, y, z) in [("toe.L", 6, -0.1, 0.16), ("tip.L", 13, 0., 0.08)] {
+        s.nodes.push(SkeletonNode {
+            name: name.into(),
+            parent,
+            rest: Trs::new(Vec3::new(0., y, z), Quat::IDENTITY, Vec3::ONE),
+            mesh: NONE,
+        });
+    }
+    // A 30 degree toe bend lowers the tip by 4 cm. The ankle rises
+    // by exactly that much, then by another 2 cm on lift-off.
+    let c = clip(
+        "roll",
+        1.,
+        &[],
+        vec![
+            (
+                1,
+                "hips",
+                ChannelPath::Translation,
+                3,
+                Box::new(|t| vec![0., 1. + 0.08 * t.min(0.5) + 0.04 * (t - 0.5).max(0.), 0.]),
+            ),
+            (
+                13,
+                "toe.L",
+                ChannelPath::Rotation,
+                4,
+                Box::new(|t| {
+                    quat_from_axis_angle(Vec3::X, t.min(0.5) * std::f32::consts::FRAC_PI_3)
+                        .to_array()
+                        .to_vec()
+                }),
+            ),
+        ],
+    );
+    let plants = FootPlants::new(&s, &c, 6);
+    assert!(plants.planted_at(&c, 0.));
+    assert!(plants.planted_at(&c, 0.5));
+    assert!(!plants.planted_at(&c, 0.95));
+
+    // A shorter toe needs less ankle lift for the same roll.
+    let mut short = s.clone();
+    short.nodes[14].rest.translation.z = 0.04;
+    let out = retarget(
+        &s,
+        &HumanoidMap::detect(&s),
+        &short,
+        &HumanoidMap::detect(&short),
+        &c,
+        &RetargetOptions::default(),
+    )
+    .unwrap();
+    for (t, clearance) in [(0.5, 0.), (1., 0.02)] {
+        let tip = at(&short, &out.clip, t)[14].translation;
+        assert!((tip.y - clearance).abs() < 0.001, "{t}: {tip:?}");
+    }
 }
 
 #[test]
@@ -299,12 +403,16 @@ fn low_stride_stays_free_but_a_turn_locks_the_ball_not_the_ankle() {
         world.step().unwrap();
         let root = world.get::<Transform>(e).unwrap().position;
         assert!(root.distance(travel(tick as f32 / 60.)) < 0.001);
-        let locked = world.get::<FootLock>(f).unwrap().locked;
+        let foot = world.get::<FootLock>(f).unwrap();
+        assert!(
+            foot.planted,
+            "the clip keeps the sole low throughout the stride"
+        );
         if tick <= 12 {
-            assert!(!locked);
+            assert!(!foot.locked);
         }
         if tick >= 15 {
-            assert!(locked);
+            assert!(foot.locked);
             let pose = anim.output(e).unwrap();
             let toe = root + pose.nodes[13].w_axis.truncate();
             assert!(toe.distance(*anchor.get_or_insert(toe)) < 0.0001);

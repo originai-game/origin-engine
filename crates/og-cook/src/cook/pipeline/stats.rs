@@ -188,6 +188,51 @@ fn kind_name(k: u32) -> &'static str {
     }
 }
 
+/// For in-place locomotion the controller must cancel the low toes' velocity.
+/// Report signed model-space motion, not a gait classification: even a swim
+/// clip has a lowest toe, and a root-motion walk can have stationary feet.
+fn low_toe_motion(skeleton: &og_anim::SkeletonAsset, clips: &[og_anim::ClipAsset]) -> Value {
+    const BAND: f32 = 0.035;
+    let map = og_anim::HumanoidMap::detect(skeleton);
+    let (Some(left), Some(right)) = (map.node("leftToes"), map.node("rightToes")) else {
+        return Value::Null;
+    };
+    let mut rows = Vec::new();
+    let mut matrices = Vec::new();
+    for clip in clips.iter().filter(|c| c.duration > 0.) {
+        let binding = og_anim::bind(skeleton, clip);
+        let mut pose = og_anim::Pose::rest(skeleton);
+        let mut lowest = [f32::MAX; 2];
+        let samples: Vec<_> = (0..clip.frames)
+            .map(|i| {
+                let t = (i as f32 / clip.rate).min(clip.duration);
+                og_anim::sample(skeleton, clip, &binding, t, og_anim::NONE, &mut pose);
+                skeleton.model_matrices_into(&pose.nodes, &mut matrices);
+                let toes = [left, right].map(|node| matrices[node as usize].w_axis.truncate());
+                for side in 0..2 {
+                    lowest[side] = lowest[side].min(toes[side].y);
+                }
+                (t, toes)
+            })
+            .collect();
+        let mut speeds = Vec::new();
+        for ((t0, a), (t1, b)) in samples.iter().zip(samples.iter().skip(1)) {
+            for side in 0..2 {
+                if t1 > t0 && a[side].y.max(b[side].y) <= lowest[side] + BAND {
+                    speeds.push((b[side].z - a[side].z) / (t1 - t0));
+                }
+            }
+        }
+        speeds.sort_unstable_by(f32::total_cmp);
+        let quartiles = [1, 2, 3].map(|q| speeds.get(speeds.len() * q / 4).copied());
+        rows.push(
+            json!({"clip": clip.name, "seconds": clip.duration, "intervals": speeds.len(),
+            "velocityZMetresPerSecond": quartiles}),
+        );
+    }
+    json!({"withinMetresOfEachMinimum": BAND, "percentiles": [25,50,75], "clips": rows})
+}
+
 /// Count distinct LOD 0 positions within each primitive. A shared point can
 /// have many texture coordinates without needing a hard shading edge.
 fn shading_stats(model: &crate::runtime::CookedModel) -> Value {
@@ -316,6 +361,7 @@ fn asset_stats(bundle: &Bundle, outputs: &[(String, String, u64)]) -> Value {
                     "nodes": a.skeleton.nodes.len(),
                     "skins": a.skeleton.skins.len(),
                     "clips": a.clips.iter().map(|c| c.name.clone()).collect::<Vec<_>>(),
+                    "lowToeMotion": low_toe_motion(&a.skeleton, &a.clips),
                     "morphTargets": a.morphs.len(),
                 });
             }),

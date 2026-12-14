@@ -144,6 +144,31 @@ fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
         assert!(draft.contains(r#""hips":"mixamorig:Hips""#));
         assert!(draft.contains(r#""leftToes":null"#));
         assert!(draft.contains(r#""footHeight":[0.0625,0.1875]"#));
+        // The library walk carries its own root displacement. Counting that
+        // displacement again as controller speed would slide the planted foot.
+        let stats = og_cook::cook::stats::cook_report_json(
+            &report,
+            &root.join("cooked"),
+            &Default::default(),
+        );
+        let library = stats["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|asset| asset["source"] == "base/anims/humanoid-clips")
+            .unwrap();
+        let walk = library["animation"]["lowToeMotion"]["clips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["clip"] == "walk")
+            .unwrap();
+        assert_eq!(walk["seconds"], 1.0);
+        assert!(walk["intervals"].as_u64().unwrap() >= 20);
+        assert!(
+            walk["velocityZMetresPerSecond"][1].as_f64().unwrap().abs() < 0.02,
+            "{walk}"
+        );
         let bundle = Bundle::open(&root.join("cooked")).unwrap();
         let index = og_cook::cook::assets::Index::read(&root).unwrap();
         let plan = index.publish_plan(bundle.manifest());
@@ -213,6 +238,64 @@ fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
         bundle.read("base/models/strider").unwrap().to_vec(),
         "skin preparation did not include its rig dependency"
     );
+    let model = "content/models/strider.ts";
+    let import = std::fs::read_to_string(root.join(model)).unwrap();
+    let before = bundle.load_animation("base/models/strider").unwrap();
+    write(
+        model,
+        &import.replace("libraries:", "footIkByClip:{walk:false},mirrors:[{clip:'walk',name:'walkMirror'},{clip:'run',name:'runMirror'}],libraries:"),
+    );
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let after = Bundle::open(&root.join("cooked"))
+        .unwrap()
+        .load_animation("base/models/strider")
+        .unwrap();
+    assert_ne!(before.clip("walk").unwrap(), after.clip("walk").unwrap());
+    assert_eq!(before.clip("run").unwrap(), after.clip("run").unwrap());
+    let map = changed.map(&after.skeleton).unwrap();
+    for (name, expected) in [
+        (
+            "walkMirror",
+            og_anim::mirror(&after.skeleton, after.clip("walk").unwrap()),
+        ),
+        (
+            "runMirror",
+            og_anim::mirror_with_foot_ik(&after.skeleton, after.clip("run").unwrap(), &map),
+        ),
+    ] {
+        let pose = |clip: &og_anim::ClipAsset, time| {
+            let s = &after.skeleton;
+            let mut p = og_anim::Pose::rest(s);
+            og_anim::sample(
+                s,
+                clip,
+                &og_anim::bind(s, clip),
+                time,
+                og_anim::NONE,
+                &mut p,
+            );
+            s.model_space(&p.nodes)
+        };
+        let expected = expected.unwrap();
+        for frame in 0..expected.frames {
+            let t = frame as f32 / expected.rate;
+            let actual = pose(after.clip(name).unwrap(), t);
+            for (a, b) in actual.iter().zip(pose(&expected, t)) {
+                assert!(
+                    a.translation.distance(b.translation) < 1e-4,
+                    "{name} differs from runtime mirroring at {t}"
+                );
+            }
+        }
+    }
+    write(
+        model,
+        &import.replace("libraries:", "footIkByClip:{missing:false},libraries:"),
+    );
+    let report = cook_project(&root, &options).unwrap();
+    assert!(format!("{:?}", report.errors()).contains("footIkByClip: 'missing'"));
+    write(model, &import);
     for (from, to, expected) in [
         ("'mixamo'", "'unknown'", "scheme"),
         ("leftToes:null", "tail:null", "tail"),
