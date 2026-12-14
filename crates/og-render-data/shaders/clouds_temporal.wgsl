@@ -103,7 +103,9 @@ fn clouds_low_texel(ndc: vec2<f32>, pos: vec2<f32>, texel: vec2<f32>, temporal_d
       if (near.y > d.y) { d = near; }
     }
   }
-  let res = clouds_over(d, pos, ndc, temporal_dither, max_dist);
+  // A cut has no history to integrate the dither. Use the centred, finer
+  // march instead, as for the strip that closes the horizon.
+  let res = clouds_over(d, select(vec2<f32>(-1.0), pos, temporal_dither), ndc, temporal_dither, max_dist);
   // Kept exposed, as the HDR target is (frame.wgsl `exposed`): a night's clouds, a thousandth of a noon's, held raw
   // in a half float kept a few steps of it, and the resolve's history blended and clamped them into blocks.
   return CloudsOut(
@@ -193,6 +195,8 @@ fn clouds_resolve_draw(in: SkyOut) -> CloudsOut {
   // 3x3 valid-neighbour min/max, variance moments, and nearest valid cloud depth.
   var lo = fresh;
   var hi = fresh;
+  var light_lo = vec3<f32>(1e9);
+  var light_hi = vec3<f32>(0.0);
   var m1 = vec4<f32>(0.0);
   var m2 = vec4<f32>(0.0);
   var count = 0.0;
@@ -205,6 +209,14 @@ fn clouds_resolve_draw(in: SkyOut) -> CloudsOut {
     if (n.r >= 0.0) {
       lo = min(lo, n);
       hi = max(hi, n);
+      // A clear neighbour admits black in premultiplied RGB, even for
+      // opaque history. Bound the cloud's own light too, or its outline
+      // holds the previous night's light through sunrise.
+      if (n.a < 0.99) {
+        let light = n.rgb / (1.0 - n.a);
+        light_lo = min(light_lo, light);
+        light_hi = max(light_hi, light);
+      }
       m1 += n;
       m2 += n * n;
       count += 1.0;
@@ -288,7 +300,11 @@ fn clouds_resolve_draw(in: SkyOut) -> CloudsOut {
       if (clouds_temporal.mode.z < 0.5) { history = clouds_history_tent(uv); }
       // The history holds the frame before's exposure; the march this frame's.
       history = vec4<f32>(exposed(unexposed_before(history.rgb)), history.a);
-      let seen = clamp(history, clamp_lo, clamp_hi);
+      var seen = clamp(history, clamp_lo, clamp_hi);
+      if (light_lo.x <= light_hi.x) {
+        let opacity = 1.0 - seen.a;
+        seen = vec4<f32>(clamp(seen.rgb, light_lo * opacity, light_hi * opacity), seen.a);
+      }
       let seen_d = clamp(hist_d.x, d_lo, d_hi);
       let marched = all((at & vec2<i32>(1)) == vec2<i32>(clouds_temporal.size.zw));
       let marches = 1.0 + floor(clouds_temporal.mode.z / 4.0);

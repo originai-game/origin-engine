@@ -17,9 +17,9 @@
 // It writes two exposures: r the adapted one, which the next frame adapts
 // from and is stored by; b the one the frame is shown with, and g what is
 // left of that over the frame's pre-exposure (fullscreen.wgsl
-// `exposure_from`). The two differ in a frame far brighter than the eye is
-// adapted to (`shown`). And in a the inverse of this frame's pre-exposure,
-// for the next frame to read this frame's images by. World snapshots keep
+// `exposure_from`). The two differ when the eye is far from adapted to
+// the frame. Alpha holds the inverse pre-exposure so the next frame
+// can read this frame's images. World snapshots keep
 // the texel.
 // Prepended by fullscreen.wgsl.
 struct Adapt {
@@ -61,6 +61,11 @@ fn adapted(goal: f32, prev: f32) -> f32 {
 // How many stops over its key a frame is shown at most.
 const GLARE_ROOM: f32 = 1.5;
 
+// Keep the image within three stops of the daylight key even while
+// adapting. The night key already accounts for part of that deficit.
+// Limit only the display, not the eye's EV or its rate of travel.
+const DARK_ROOM: f32 = 3.0;
+
 // The exposure a frame of mean luminance `avg` (log2) is shown with, the eye
 // adapted to `ev`. The adaptation above is the slow one (the pupil, the
 // pigments): it takes seconds, and a single bright frame hardly moves it.
@@ -98,6 +103,8 @@ fn fs_adapt(in: VsOut) -> @location(0) vec4<f32> {
     let excess = max(avg - adapting_log(exp2(ev)), 0.0);
     let held = max(finite_or(before.r - before.b - adapt.speed.x / 0.16, 0.0), 0.0);
     show = min(show, ev - min(excess, held));
+    let room = DARK_ROOM + log2(metered_key(avg) / metered_key(0.0));
+    if (goal > ev + room) { show = goal - room; }
   }
   return vec4<f32>(ev, finite_or(show - pre, 0.0), finite_or(show, ev), finite_or(stored.y, 1.0));
 }

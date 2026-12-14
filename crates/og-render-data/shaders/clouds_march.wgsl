@@ -305,10 +305,11 @@ fn cloud_bounded(layer: u32, at: vec3<f32>) -> bool {
 
 // The march's stride through clear air `t` metres out: `grow` of the
 // distance, longer still past CLOUD_FAR (where the air takes the clouds'
-// detail and a stride is a sliver of a pixel's height), within `least` and
-// `most`.
+// detail and a stride is a sliver of a pixel's height). Ramp up to the
+// usual minimum over the first two strides: a wisp there fills the view.
 fn cloud_stride(t: f32, grow: f32, least: f32, most: f32) -> f32 {
-  return min(max(t * grow * (1.0 + t / CLOUD_FAR), least), most);
+  let floor_step = min(least, 0.2 * least + 0.4 * t);
+  return min(max(t * grow * (1.0 + t / CLOUD_FAR), floor_step), most);
 }
 
 // How far out the march's strides grow faster than the distance
@@ -370,6 +371,7 @@ struct CloudRay {
   ortho: vec2<f32>,
   jitter: f32,
   light_jitter: f32,
+  centred: bool,
   spread: vec2<f32>,
 };
 
@@ -411,10 +413,11 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
   // Scale base step, coarse stride cap, and light-march step to the layer's
   // tallest clouds, so thin sheets are never stepped clean over at grazing
   // aerial angles.
-  let least = active_thick / (0.6 * steps);
+  let least = active_thick * grow / 0.6;
   // Parallel rays never widen with distance. Keep enough samples across
   // a thin layer even when the orthographic eye is far above it.
-  let max_stride = max(active_thick * select(0.45, 0.08, ray.spread.y > 0.0), least);
+  let cap = select(0.45, 0.08, ray.spread.y > 0.0);
+  let max_stride = max(active_thick * select(cap, 0.04, ray.centred), least);
   let mapped = frame.clouds[CLOUD_MARCH].x > 0.5;
   var last = end;
   var first = start;
@@ -425,11 +428,15 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
     first = band.x;
     last = band.y;
   }
-  var t = first + cloud_stride(first, grow, least, max_stride) * ray.jitter;
-  var dt = least;
+  // The eye can be just inside a wisp. Starting a whole coarse stride
+  // out skips it for a different subset of rays every frame.
+  let inside = first == 0.0;
+  let initial = cloud_stride(first, grow, least, max_stride);
+  var t = first + initial * select(ray.jitter, 0.5 / f32(CLOUD_FINE), inside);
   var dt0 = cloud_stride(t, grow, least, max_stride) / f32(CLOUD_FINE);
-  var fine = 0u;
-  var strode = true;
+  var dt = dt0;
+  var fine = select(0u, CLOUD_FINE, inside);
+  var strode = !inside;
   var lengthened = false;
   var recross = 0.0;
   var transmittance = 1.0;
@@ -455,7 +462,7 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
     let sample_h = select(base, top_h, k % 2u == 1u);
     sun_at[k] = cloud_sun(up * (radius + sample_h), sample_h, lit.to_light, lit.light, lit.physical);
   }
-  for (var i = 0u; i < u32(steps) * 8u; i++) {
+  for (var i = 0u; i < u32(steps) * select(8u, 16u, ray.centred); i++) {
     if (t >= last) { break; }
     let p = o + d * t;
     let h = cloud_height_at(ray.viewer, d, t, p, radius);
@@ -725,7 +732,7 @@ fn clouds_march(d: vec3<f32>, pixel: vec2<f32>, ortho: vec3<f32>, temporal_dithe
     jitter = 0.5;
     light_jitter = 0.5;
   }
-  let ray = CloudRay(d, o, viewer, ortho.xz, jitter, light_jitter, spread);
+  let ray = CloudRay(d, o, viewer, ortho.xz, jitter, light_jitter, pixel.x < 0.0, spread);
 
   // The spans: (start, end, what: 0 and 1 the volumetric layers, 2 the high
   // sheet, 3 the rain), in the order the ray meets them.

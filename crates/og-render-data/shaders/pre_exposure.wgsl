@@ -9,8 +9,10 @@
 // exposure this frame's incident meter (exposure_incident.wgsl) would ask
 // for alone by more than FLASH_ROOM, so a light that was not there a frame
 // ago (a lightning stroke over a night adapted to starlight) is stored
-// within the target's range and not cut off at its top. Without a frame
-// before, it is the incident meter's, less FIRST_ROOM: what the eye looks
+// within the target's range and not cut off at its top. On a sudden drop
+// in light, store at least as much as on the first frame to keep the dark
+// detail above half-float underflow. Without a frame before, it is the
+// incident meter's, less FIRST_ROOM: what the eye looks
 // at may be lit by more than reaches the eye (lamps in a dark hall).
 struct PreExposure {
   mode: vec4<f32>,   // x: 1 under auto exposure, y: the manual EV, z: 1 when `adapted` holds the frame before's, w: under a manual exposure the inverse of the frame before's scale (0: none)
@@ -42,7 +44,7 @@ fn fs_pre_exposure(in: VsOut) -> @location(0) vec4<f32> {
     ev = seen - FIRST_ROOM;
     if (pre.mode.z > 0.5) {
       let before = textureLoad(adapted, vec2<i32>(0), 0);
-      ev = min(finite_or(before.r, ev), seen + FLASH_ROOM);
+      ev = clamp(finite_or(before.r, ev), seen - FIRST_ROOM, seen + FLASH_ROOM);
       inverse_before = finite_or(before.a, 0.0);
     }
   }
