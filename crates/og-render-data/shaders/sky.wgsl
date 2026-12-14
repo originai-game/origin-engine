@@ -324,17 +324,15 @@ fn sky_clouds_stored(clouds: vec4<f32>, background: vec3<f32>, dir: vec3<f32>) -
   let stored = sky_stored(clouds.rgb);
   return vec4<f32>(stored.rgb + clouds.a * sky_held(background), sky_stored_alpha(mix(1.0, sky_tone_fraction(), clouds.a)));
 }
-@fragment
-fn fs_sky_look(in: SkyOut) -> @location(0) vec4<f32> {
-  if (frame.light_color.w > 0.5) { return debug_unsupported(in.pos.xy); }
-  let dir = pixel_ray(in.ndc);
-  // Derivatives in uniform control flow before any per-pixel branch.
-  let pixel_angle = max(max(length(dpdxFine(dir)), length(dpdyFine(dir))), 1e-7);
+fn sky_pixel(in: SkyOut) -> vec2<f32> {
   // Cube faces can share a target. Keep jitter and light shafts in face
   // coordinates regardless of the viewport's offset within that target.
   let face_pixel = (in.ndc * vec2<f32>(1.0, -1.0) + 1.0) / abs(dpdxFine(in.ndc.x));
-  let pixel = select(in.pos.xy, face_pixel, frame.drawn.z == 1u);
-  let clouds = clouds_over(dir, pixel, in.ndc, false, 1e9).layer;
+  return select(in.pos.xy, face_pixel, frame.drawn.z == 1u);
+}
+// Keep the march out of the clear entry's call graph entirely.
+fn sky_look(dir: vec3<f32>, pixel: vec2<f32>, clouds: vec4<f32>) -> vec4<f32> {
+  let pixel_angle = max(max(length(dpdxFine(dir)), length(dpdyFine(dir))), 1e-7);
   var bg = vec3<f32>(0.0);
   if (frame.sky_sun_dir.w < 0.5) {
     bg = sky_background_behind(dir);
@@ -344,17 +342,20 @@ fn fs_sky_look(in: SkyOut) -> @location(0) vec4<f32> {
   return sky_clouds_stored(clouds, bg, dir);
 }
 @fragment
+fn fs_sky_clear(in: SkyOut) -> @location(0) vec4<f32> {
+  if (frame.light_color.w > 0.5) { return debug_unsupported(in.pos.xy); }
+  return sky_look(pixel_ray(in.ndc), sky_pixel(in), vec4<f32>(0.0, 0.0, 0.0, 1.0));
+}
+@fragment
+fn fs_sky_look(in: SkyOut) -> @location(0) vec4<f32> {
+  if (frame.light_color.w > 0.5) { return debug_unsupported(in.pos.xy); }
+  let dir = pixel_ray(in.ndc);
+  let pixel = sky_pixel(in);
+  return sky_look(dir, pixel, clouds_over(dir, pixel, in.ndc, false, 1e9).layer);
+}
+@fragment
 fn fs_sky_look_low(in: SkyOut) -> @location(0) vec4<f32> {
   if (frame.light_color.w > 0.5) { return debug_unsupported(in.pos.xy); }
   let dir = pixel_ray(in.ndc);
-  // Derivatives in uniform control flow before any per-pixel branch.
-  let pixel_angle = max(max(length(dpdxFine(dir)), length(dpdyFine(dir))), 1e-7);
-  let clouds = clouds_low_layer(dir, in.ndc);
-  var bg = vec3<f32>(0.0);
-  if (frame.sky_sun_dir.w < 0.5) {
-    bg = sky_background_behind(dir);
-  } else if (clouds.a > 1e-4) {
-    bg = sky_procedural_behind(dir, in.pos.xy, pixel_angle);
-  }
-  return sky_clouds_stored(clouds, bg, dir);
+  return sky_look(dir, in.pos.xy, clouds_low_layer(dir, in.ndc));
 }

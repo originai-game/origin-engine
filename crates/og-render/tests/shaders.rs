@@ -306,10 +306,10 @@ fn a_mechanisms_shader_code_is_written_once() {
                 "2.0 * g * cos",
             ],
         ),
+        (&["sky.wgsl"], &["fn sky_look(", "fn sky_clouds_stored("]),
         (
             &["sky_look.wgsl"],
             &[
-                "fn sky_look(",
                 "fn moon_at(",
                 "fn clear_sky_light(",
                 "fn cloud_deck(",

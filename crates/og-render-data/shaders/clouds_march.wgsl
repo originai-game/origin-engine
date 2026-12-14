@@ -418,6 +418,10 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
   // a thin layer even when the orthographic eye is far above it.
   let cap = select(0.45, 0.08, ray.spread.y > 0.0);
   let max_stride = max(active_thick * select(cap, 0.04, ray.centred), least);
+  // In the distance a grazing ray can span two footprints while crossing
+  // at most a hundredth of the layer vertically. Parallel rays never widen.
+  let grazing = active_thick * 0.01 / max(abs(d.y), 0.08);
+  let widen = select(0.0, 2.0 * ray.spread.x, ray.centred);
   let mapped = frame.clouds[CLOUD_MARCH].x > 0.5;
   var last = end;
   var first = start;
@@ -467,8 +471,8 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
     let p = o + d * t;
     let h = cloud_height_at(ray.viewer, d, t, p, radius);
     let at = cloud_field_at(layer, ray, p, h);
+    let stride = cloud_stride(t, grow, least, max(max_stride, min(grazing, t * widen)));
     if (fine == 0u) {
-      let stride = cloud_stride(t, grow, least, max_stride);
       // Across the air the bounds say no cloud stands in, whole strides
       // at once (so a pixel's samples keep their dither), and at least the
       // one stride from a sample the bounds hold no cloud at, without its
@@ -500,7 +504,7 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
         continue;
       }
     }
-    dt0 = cloud_stride(t, grow, least, max_stride) / f32(CLOUD_FINE);
+    dt0 = stride / f32(CLOUD_FINE);
     let near_w = smoothstep(0.25, 0.70, transmittance);
     // The map between its texels by a cubic while a texel of it spans four
     // of the march's (beyond, its bilinear kinks are under a texel).
@@ -585,7 +589,7 @@ fn cloud_layer_march(layer: u32, ray: CloudRay, start: f32, end: f32, lit: Cloud
       dt = dt0 * (1.0 + 2.5 * (1.0 - transmittance));
     } else {
       if (t >= recross) {
-        let clear = min(cloud_clear(col, cloud.z), cloud_stride(t, grow, least, max_stride));
+        let clear = min(cloud_clear(col, cloud.z), stride);
         let fine_step = dt0 * (1.0 + 2.5 * (1.0 - transmittance));
         lengthened = clear > fine_step * 1.2;
         dt = max(fine_step, clear);
