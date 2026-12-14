@@ -437,14 +437,18 @@ struct ImpCoverage {
   a2: vec2<f32>,
 };
 
+// Shade the same half-pixel area that supplies coverage. Filtering the
+// light over a wider area flattens the highlights across separate tufts.
+fn imp_surface_level() -> f32 {
+  return max(imp_level - 0.5, 0.0);
+}
+
 fn imp_coverage(uv01: vec4<f32>, uv2: vec2<f32>, frames: vec3<u32>, weights: vec3<f32>) -> ImpCoverage {
   var o: ImpCoverage;
   o.a0 = imp_atlas(frames.x, uv01.xy);
   o.a1 = imp_atlas(frames.y, uv01.zw);
   o.a2 = imp_atlas(frames.z, uv2);
-  // Resolve coverage over half a pixel's area per sample. The subsequent
-  // bilinear and view filters otherwise close gaps between nearby leaves.
-  let level = max(imp_level - 0.5, 0.0);
+  let level = imp_surface_level();
   let c = vec3<f32>(
     textureSampleLevel(base_color_tex, material_sampler, o.a0, level).a * imp_inside(uv01.xy),
     textureSampleLevel(base_color_tex, material_sampler, o.a1, level).a * imp_inside(uv01.zw),

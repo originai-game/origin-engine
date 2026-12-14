@@ -91,7 +91,7 @@ struct ImpSurface {
 
 // One frame's normal (its basis turned into the model's space) and depth.
 fn imp_normal(f: u32, at: vec2<f32>) -> vec4<f32> {
-  let s = textureSampleLevel(normal_tex, material_sampler, at, imp_level);
+  let s = textureSampleLevel(normal_tex, material_sampler, at, imp_surface_level());
   let d = imp_frame_dir(f);
   let r = imp_right(d);
   let u = cross(d, r);
@@ -132,9 +132,10 @@ fn imp_surface(in: ImpostorOut) -> ImpSurface {
 fn imp_surface_of(in: ImpostorOut, c: ImpCoverage, world: vec3<f32>) -> ImpSurface {
   let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
   let total = max(c.wa.x + c.wa.y + c.wa.z, 1e-5);
-  let rgb = textureSampleLevel(base_color_tex, material_sampler, c.a0, imp_level).rgb * c.wa.x
-    + textureSampleLevel(base_color_tex, material_sampler, c.a1, imp_level).rgb * c.wa.y
-    + textureSampleLevel(base_color_tex, material_sampler, c.a2, imp_level).rgb * c.wa.z;
+  let level = imp_surface_level();
+  let rgb = textureSampleLevel(base_color_tex, material_sampler, c.a0, level).rgb * c.wa.x
+    + textureSampleLevel(base_color_tex, material_sampler, c.a1, level).rgb * c.wa.y
+    + textureSampleLevel(base_color_tex, material_sampler, c.a2, level).rgb * c.wa.z;
   let nd = imp_normal(in.frames.x, c.a0) * c.wa.x
     + imp_normal(in.frames.y, c.a1) * c.wa.y
     + imp_normal(in.frames.z, c.a2) * c.wa.z;
@@ -185,9 +186,10 @@ fn imp_material(c: ImpCoverage) -> vec4<f32> {
     return vec4<f32>(material.mr.y, 0.0, material.mr.x, 1.0);
   }
   let total = max(c.wa.x + c.wa.y + c.wa.z, 1e-5);
-  let m = textureSampleLevel(roughness_tex, material_sampler, c.a0, imp_level) * c.wa.x
-    + textureSampleLevel(roughness_tex, material_sampler, c.a1, imp_level) * c.wa.y
-    + textureSampleLevel(roughness_tex, material_sampler, c.a2, imp_level) * c.wa.z;
+  let level = imp_surface_level();
+  let m = textureSampleLevel(roughness_tex, material_sampler, c.a0, level) * c.wa.x
+    + textureSampleLevel(roughness_tex, material_sampler, c.a1, level) * c.wa.y
+    + textureSampleLevel(roughness_tex, material_sampler, c.a2, level) * c.wa.z;
   return m / total;
 }
 
@@ -249,14 +251,8 @@ fn imp_frame_shadow(x: vec3<f32>, l: vec3<f32>, f: u32) -> f32 {
 // the hemisphere about it, whose mean cosine to the light is (1 + n·l) / 4
 // and to its far side (1 - n·l) / 4 (a leaf's transmission,
 // foliage_bsdf.wgsl). The mean's length `agree` is the share's: 1 for one
-// normal, a half for a hemisphere's. Its two parts take different shadows
-// (fs_impostor): what the faces reflect, and what passes through them.
-struct ImpDirect {
-  reflected: vec3<f32>,
-  transmitted: vec3<f32>,
-}
-
-fn imp_direct(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, agree: f32) -> ImpDirect {
+// normal, a half for a hemisphere's.
+fn imp_direct(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, agree: f32) -> vec3<f32> {
   let c = dot(n, l);
   let w = (1.0 - agree) * (1.0 + sqrt(max(1.0 - c * c, 0.0)));
   let kd = vec3<f32>(1.0 - s.metallic);
@@ -271,10 +267,9 @@ fn imp_direct(s: Surface, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, agree: f32) 
   let full = brdf(opaque, n, v, l);
   let diff_one = k * max(c, 0.0) / PI;
   let spec = max(full - diff_one, vec3<f32>(0.0));
-  var d: ImpDirect;
-  d.reflected = mix(k * imp_facing(agree * c, w) / PI + spec, full, one);
-  d.transmitted = mix(k * through * imp_facing(-agree * c, w), foliage_transmission(s.albedo, kd, s.translucency, n, v, l), one);
-  return d;
+  let reflected = mix(k * imp_facing(agree * c, w) / PI + spec, full, one);
+  let transmitted = mix(k * through * imp_facing(-agree * c, w), foliage_transmission(s.albedo, kd, s.translucency, n, v, l), one);
+  return reflected + transmitted;
 }
 
 // The mean of max(x, 0) over x spread evenly `w` either side of `mu`.
@@ -436,11 +431,8 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   if (n_dot_l > 0.0 || surface.agree < 1.0 || s.translucency > 0.0) { shadow = outside * own * mat.w; }
   // The crown optical depth (x sky, y sun) matches the mesh it hands off from.
   let crown = imp_crown(in, surface.world, n, l);
-  let card = imp_direct(s, n, v, l, surface.agree);
-  // Attenuate transmitted sunlight by the crown's own optical depth and self-shadow
-  // so shaded sides of dense shrubs/trees do not glow unnaturally yellow-green.
-  let trans_occ = mix(1.0 - crown.y, own, 0.35);
-  let sunlit = card.reflected * shadow + card.transmitted * outside * mat.w * trans_occ;
+  shadow = crown_sun(shadow, crown.y);
+  let sunlit = imp_direct(s, n, v, l, surface.agree) * shadow;
   // The sun under the frame's material style (lighting.wgsl style_sun_of), as
   // the model the card stands for, unless its material is unstyled (mode 8).
   // Toon draws the bands alone, without the light through the leaves.

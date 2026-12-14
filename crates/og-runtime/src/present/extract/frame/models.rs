@@ -503,6 +503,17 @@ pub(super) fn models(
                 && l.impostor_level() == Some(level)
                 && !posed.contains(&e)
             {
+                // Prefer the seasonal part on mixed models. Evergreens still
+                // need the crown that shades their mesh levels.
+                let mut leaves = parts.iter().filter_map(|&(mesh, material, _)| {
+                    let f = rs.scene.mesh_foliage(mesh)?;
+                    Some(((mesh, material), f))
+                });
+                let foliage = leaves
+                    .clone()
+                    .find(|(_, f)| f.season.season > 0.0)
+                    .or_else(|| leaves.find(|(_, f)| f.leaves && f.extinction > 0.0))
+                    .map(|(part, _)| part);
                 rs.scene.objects.impostors.push(og_render::ImpostorDraw {
                     impostor,
                     transform: m,
@@ -511,11 +522,7 @@ pub(super) fn models(
                     top: rs.sway.tops.get(&asset).copied().unwrap_or(0.0),
                     reveal: look.fx.reveal,
                     fade_out: look.fx.fade_out,
-                    foliage: parts.iter().map(|p| (p.0, p.1)).find(|&(m, _)| {
-                        rs.scene
-                            .mesh_foliage(m)
-                            .is_some_and(|f| f.season.season > 0.0)
-                    }),
+                    foliage,
                 });
                 continue;
             }

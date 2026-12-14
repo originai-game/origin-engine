@@ -150,10 +150,9 @@ pub struct ImpostorDraw {
     /// `dither_cut`), or fading in.
     pub reveal: f32,
     pub fade_out: bool,
-    /// The model's part (mesh and material) whose leaves follow the year
-    /// ([`crate::RenderScene::set_mesh_foliage`]: their season, shift and
-    /// autumn colours; the material's colour): the card's leaf texels turn
-    /// and drop as those leaves do nearer. `None` draws the card as baked.
+    /// The leaf part whose crown shades the card, including evergreens.
+    /// Its season and material also let seasonal leaves turn and drop as
+    /// they do nearer. `None` draws the card as baked.
     pub foliage: Option<(MeshHandle, MaterialHandle)>,
 }
 
