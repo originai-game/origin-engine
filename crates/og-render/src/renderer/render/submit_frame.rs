@@ -132,6 +132,9 @@ impl Renderer {
         let skipped = crate::deferred::skipped_now() > 0;
         if skipped {
             self.shadows.shadow_cache.forget_layers();
+            // The meter may have seen a partial scene, or the adapt pass
+            // never wrote its slot. Meter the next complete frame afresh.
+            self.post.forget_exposure();
         }
         // The shelter and ground height maps hold what they were drawn
         // from once the frame that drew them is submitted, and nothing
