@@ -178,7 +178,7 @@ pub struct WaterPoint {
     pub normal: Vector3,
 }
 
-/// The highest water volume enclosing the world point, between its surface and depth below it: its entity, surface height, submerged depth, motion and slope. Null above, below or outside all volumes. Inside a system reads og.Water, its form (og.Sea, og.Lake, og.River, og.TerrainWater), og.Transform and, for an og.Sea blowing with it, og.Wind.
+/// The highest water volume enclosing the world point, between its surface and depth below it: its entity, surface height, submerged depth, motion and slope. Null above, below or outside all volumes. Inside a system reads og.Water, its form (og.Sea, og.Lake, og.River, og.TerrainWater), og.Transform and, for a sea driven by world wind, both og.Wind and og.Weather.
 #[og::aliases(
     "is underwater, water depth, in water, swimming, water current, flow velocity, wave normal, water at point"
 )]
@@ -194,6 +194,7 @@ pub fn water(
 }
 
 /// The water's surface at a point (world y), as it is drawn: an og.Water's level, with its og.Sea's waves or its og.River's course at this tick, plus the waves bodies raised on an og.WaterSurface or og.WaterLine (at `x`; `z` ignored) as the last step left them. For boats that bob and spray that starts on the surface.
+/// For a sea driven by world wind, declare read access to both og.Wind and og.Weather.
 #[og::returns("Refused for an entity without water; outside the water, its rest level.")]
 pub fn waterHeight(
     /// The world.
