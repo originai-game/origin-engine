@@ -73,14 +73,11 @@ export function startOutpost(world: World): void {
   // Optical lens flare from the outpost floodlight & radar beacon.
   Object.assign(must(world.resource(og.LensFlare)), {
     enabled: true,
-    intensity: 0.16,
+    intensity: 0.035,
     ghosts: 3,
     ghostSpacing: 0.3,
-    ghostThreshold: 3.5,
     haloRadius: 0.3,
     haloThickness: 0.08,
-    haloThreshold: 3.5,
-    chromaticAberration: 0.004,
     starburst: true,
     sun: 0.4,
     lights: 0.35,
@@ -113,16 +110,11 @@ export function startOutpost(world: World): void {
   const rim = must(world.spawn({ position: rimAt, quaternion: og.transform.lookAt(rimAt, { x: 0, y: 1, z: 0 }) }));
   must(world.insert(rim, og.RectLight, { width: 12, height: 1, color: { r: 0.48, g: 0.88, b: 1 }, intensity: 0.001 }));
 
-  // Snow-covered Arctic basin terrain slab + reinforced concrete landing pad.
-  const snowMat = must(og.render.standardMaterial(world, { color: { r: 0.72, g: 0.79, b: 0.88 }, roughness: 0.86 }));
-  const ground = must(world.spawn({ name: "arctic-ground", position: { x: 0, y: -0.25, z: 0 } }));
-  must(world.insert(ground, og.Mesh, {
-    geometry: must(og.render.boxGeometry(world, { width: 160, height: 0.5, depth: 160 })),
-    material: snowMat,
-    receiveShadow: true,
-    castShadow: false,
-  }));
-  must(world.insert(ground, og.Collider, { shape: "box", size: { x: 160, y: 0.5, z: 160 } }));
+  // The same heightfield carries the snow, the river bed and collision.
+  const ridge = must(og.terrain.load(world, "base/terrain/fjord"));
+  const ground = must(world.spawn({ name: "fjord" }));
+  must(world.insert(ground, og.Terrain, { data: ridge.data }));
+  must(world.insert(ground, og.Collider, { shape: "heightfield", mesh: ridge.geometry }));
 
   const padMat = must(og.render.standardMaterial(world, { color: { r: 0.22, g: 0.26, b: 0.31 }, roughness: 0.44, metalness: 0.32 }));
   const pad = must(world.spawn({ name: "landing-pad", position: { x: 0, y: 0.03, z: 2.0 } }));
@@ -132,9 +124,6 @@ export function startOutpost(world: World): void {
     receiveShadow: true,
     castShadow: false,
   }));
-
-  const ridge = must(og.terrain.load(world, "base/terrain/fjord"));
-  must(world.insert(must(world.spawn({ name: "fjord" })), og.Terrain, { data: ridge.data }));
 
   // Procedural fortified command bunker with PersistentId + warm RectLight bay floodlight + IrradianceRegion.
   const bunkerModel = must(og.load.gltf(world, "base/models/bunker"));
@@ -219,15 +208,15 @@ export function startOutpost(world: World): void {
   // Winding arctic meltwater River along a spline path + volumetric FogVolume mist.
   const riverPath = must(og.path.create(world, {
     points: [
-      { x: -28, y: 0.06, z: 12 },
-      { x: -12, y: 0.06, z: 10.5 },
-      { x: 4, y: 0.06, z: 11.8 },
-      { x: 24, y: 0.06, z: 10.2 },
+      { x: -29, y: -0.14, z: 12 },
+      { x: -12, y: -0.14, z: 10.5 },
+      { x: 4, y: -0.14, z: 11.8 },
+      { x: 25, y: -0.14, z: 10.2 },
     ],
   }));
   const river = must(world.spawn({ name: "arctic-river" }));
-  must(world.insert(river, og.Water, {}));
-  must(world.insert(river, og.River, { path: riverPath, width: 4.5, speed: 1.4, mist: 0.65 }));
+  must(world.insert(river, og.Water, { medium: "glacial", foamAmount: 0.32 }));
+  must(world.insert(river, og.River, { path: riverPath, width: 5.5, speed: 1.4, mist: 0.65 }));
 
   // A low mist lying on the river: the cameras stand clear of it and look over it.
   const fogVol = must(world.spawn({ name: "river-fog", position: { x: 0, y: 0.7, z: 11.2 }, scale: { x: 34, y: 1.4, z: 5.0 } }));
