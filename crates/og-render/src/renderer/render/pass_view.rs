@@ -101,6 +101,7 @@ impl Renderer {
                 "view depth",
                 pre,
                 false,
+                super::draw_ctx::DepthLayer::Full,
                 (&view_groups[i].0, &view_groups[i].1),
                 &view_lists[i],
                 &view_skinned[i],

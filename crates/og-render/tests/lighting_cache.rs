@@ -74,3 +74,45 @@ fn incident_light_and_depth_follow_their_own_inputs() {
     assert!(draw(&scene)[0]);
     assert!(!draw(&scene)[0]);
 }
+
+#[test]
+#[ignore = "requires GPU"]
+fn realtime_faces_restore_the_background_without_redrawing_it() {
+    let mut renderer = Renderer::new_blocking(&RenderDesc {
+        width: 128,
+        height: 128,
+        ..Default::default()
+    })
+    .expect("renderer");
+    let mut scene = RenderScene::new();
+    scene.frame.quality.msaa_samples = 1;
+    scene.lighting.light.cast_shadows = false;
+    scene.look.post.ao = None;
+    let mut probe = ReflectionProbe::new(1, Vec3::ZERO, Vec3::splat(12.));
+    probe.mode = og_render::ProbeMode::Realtime;
+    probe.interval = 1;
+    probe.resolution = 64;
+    scene.lighting.reflection_probes.push(probe);
+    let wall = scene.add_mesh(shapes::cuboid(Vec3::new(0.2, 5., 5.)));
+    let material = scene.add_material(Material::default());
+    scene.add_instance(wall, material, Mat4::from_translation(Vec3::X * 4.));
+    let mut draw = |scene: &mut RenderScene| {
+        scene.frame.tick += 1;
+        renderer
+            .render(scene, &RenderTarget::Offscreen)
+            .expect("capture")
+            .draw_calls
+    };
+    draw(&mut scene);
+    let held = draw(&mut scene);
+    scene.lighting.environment.sky.sun_light *= 0.05;
+    let changed = draw(&mut scene);
+    assert!(
+        changed >= held + 6,
+        "all six sky tiles must refresh together"
+    );
+    assert!(draw(&mut scene) + 6 <= changed);
+    scene.objects.instances[0].transform = Mat4::from_translation(Vec3::Z * 4.);
+    let moving = draw(&mut scene);
+    assert!(moving > held, "the wall must leave the cached draws");
+}

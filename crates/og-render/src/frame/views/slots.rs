@@ -61,7 +61,12 @@ pub(crate) struct DepthPrepass {
 
 impl DepthPrepass {
     /// The attachments of a camera of `size` (`label`: whose they are).
-    pub fn new(device: &wgpu::Device, (w, h): (u32, u32), label: &str) -> DepthPrepass {
+    pub fn new(
+        device: &wgpu::Device,
+        (w, h): (u32, u32),
+        label: &str,
+        copy: wgpu::TextureUsages,
+    ) -> DepthPrepass {
         let make = |what: &str, format, usage| {
             device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -85,10 +90,10 @@ impl DepthPrepass {
         let bind = wgpu::TextureUsages::TEXTURE_BINDING;
         DepthPrepass {
             gbuffer: make("normals", crate::post::GBUFFER_FORMAT, attach),
-            lindepth: make("depth", crate::post::LINDEPTH_FORMAT, attach | bind),
+            lindepth: make("depth", crate::post::LINDEPTH_FORMAT, attach | bind | copy),
             outline: make("outline", crate::post::OUTLINE_FORMAT, attach),
             motion_depth: make("motion depth", crate::post::MOTION_DEPTH_FORMAT, attach),
-            depth: make("depth buffer", crate::DEPTH_FORMAT, attach),
+            depth: make("depth buffer", crate::DEPTH_FORMAT, attach | copy),
         }
     }
 }
@@ -207,7 +212,8 @@ fn textures(
     let hdr = make("view hdr", crate::HDR_FORMAT, 1, attach | bind);
     let msaa = (samples > 1).then(|| make("view hdr (msaa)", crate::HDR_FORMAT, samples, attach));
     let depth = make("view depth", crate::DEPTH_FORMAT, samples, attach);
-    let prepass = depth_drawn.then(|| DepthPrepass::new(device, (w, h), "view"));
+    let prepass = depth_drawn
+        .then(|| DepthPrepass::new(device, (w, h), "view", wgpu::TextureUsages::empty()));
     (hdr, msaa, depth, prepass)
 }
 

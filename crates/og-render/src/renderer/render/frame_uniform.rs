@@ -412,8 +412,15 @@ impl Renderer {
                 .map(|f| Frustum::from_view_proj(f.view_proj)),
         );
         clusters::write_face_lights(&self.queue, &self.lights.light_tables, &face_lights);
+        if self.sky.cloud_shadow.is_pending()
+            || self.sky.sky_capture.as_ref().is_some_and(|s| s.active())
+        {
+            self.probes.sky_epoch = self.probes.sky_epoch.wrapping_add(1);
+        }
         self.probes.write(
             &self.queue,
+            scene,
+            self.sky.sky_lut.baked_altitude_km(),
             &uniform,
             probe_faces,
             &probe_positions,

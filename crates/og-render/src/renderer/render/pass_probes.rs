@@ -5,7 +5,15 @@
 //! and their transparent meshes back to front from the probe. Its bind
 //! step makes each face's particle and line groups.
 
+use super::draw_ctx::DepthLayer;
 use super::*;
+
+#[derive(Default)]
+struct StaticDraws {
+    key: u64,
+    rigid: DrawList,
+    moving: DrawList,
+}
 
 pub(super) struct ProbesPlan<'f> {
     pub(super) scene: &'f RenderScene,
@@ -18,6 +26,7 @@ pub(super) struct ProbesPlan<'f> {
     pub(super) face_groups: &'f [wgpu::BindGroup],
     pub(super) fx_group: &'f wgpu::BindGroup,
     pub(super) probe_lists: &'f [DrawList],
+    backgrounds: &'f [StaticDraws],
     pub(super) probe_skinned: &'f [Vec<Batch>],
     pub(super) terrain_indices: Option<&'f wgpu::Buffer>,
     pub(super) terrain_draws: &'f [terrain::TerrainDraw],
@@ -49,6 +58,7 @@ impl Renderer {
             face_groups,
             fx_group,
             probe_lists,
+            backgrounds,
             probe_skinned,
             terrain_indices,
             terrain_draws,
@@ -92,39 +102,46 @@ impl Renderer {
                 .zip(sky)
                 .filter(|(t, _)| s.size * 3 <= t[0].texture().width());
             if let Some(([color, depth], pipeline)) = tiles {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("probe skies"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: color,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(clear),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: depth,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR),
-                            store: wgpu::StoreOp::Discard,
-                        }),
-                        stencil_ops: None,
-                    }),
-                    ..Default::default()
-                });
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(1, sky_group, &[]);
                 let n = s.size;
-                for i in 0..6u32 {
-                    let (x, y) = (i % 3 * n, i / 3 * n);
-                    pass.set_viewport(x as f32, y as f32, n as f32, n as f32, 0., 1.);
-                    pass.set_scissor_rect(x, y, n, n);
-                    pass.set_bind_group(0, &face_groups[6 * d + i as usize], &[]);
-                    pass.draw(0..3, 0..1);
-                    stats.draw_calls += 1;
+                let mut last = self.probes.tile_key.lock().unwrap();
+                let key = (scene.lighting.environment_map.is_none()
+                    && matches!(scene.lighting.background(), Background::Procedural))
+                .then(|| og_core::hash::hash_words([self.probes.sky_keys[d], n as u64]));
+                if key.is_none() || key != *last {
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("probe skies"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: color,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(clear),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                            view: depth,
+                            depth_ops: Some(wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR),
+                                store: wgpu::StoreOp::Discard,
+                            }),
+                            stencil_ops: None,
+                        }),
+                        ..Default::default()
+                    });
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(1, sky_group, &[]);
+                    for i in 0..6u32 {
+                        let (x, y) = (i % 3 * n, i / 3 * n);
+                        pass.set_viewport(x as f32, y as f32, n as f32, n as f32, 0., 1.);
+                        pass.set_scissor_rect(x, y, n, n);
+                        pass.set_bind_group(0, &face_groups[6 * d + i as usize], &[]);
+                        pass.draw(0..3, 0..1);
+                        stats.draw_calls += 1;
+                    }
+                    drop(pass);
+                    *last = key;
                 }
-                drop(pass);
                 for i in 0..6u32 {
                     let mut src = color.texture().as_image_copy();
                     src.origin = wgpu::Origin3d {
@@ -148,6 +165,7 @@ impl Renderer {
             // The faces' depth and copy (probes.rs `FaceTargets`),
             // and the water drawn through them.
             let targets = face_depth.then(|| self.probes.targets_of(slot));
+            let mut saved = s.backgrounds.lock().unwrap();
             for (face, cam) in probe_faces[d].iter().enumerate() {
                 let k = 6 * d + face;
                 let frustum = Frustum::from_view_proj(cam.view_proj);
@@ -168,18 +186,155 @@ impl Renderer {
                 // that needs neither.
                 let pre = targets.filter(|_| split || particle_frame.probe_depth(&frustum));
                 let shared = pre.filter(|_| post::shares_prepass_depth(true, self.samples));
+                let bg = &backgrounds[k];
+                let mut list = &probe_lists[k];
+                let mut color_loaded = false;
+                // Reuse radiance only with fixed lighting, and only a prefix so
+                // coplanar opaque draws still win in submission order.
+                let cache = &mut saved[face];
+                let light = self.probes.light_keys[d].filter(|_| {
+                    (tiles.is_some() || matches!(scene.lighting.background(), Background::Color(_)))
+                        && bg
+                            .rigid
+                            .ranges
+                            .iter()
+                            .zip(&list.ranges)
+                            .all(|(a, b)| a == b)
+                });
+                let can_cache = !bg.rigid.ranges.is_empty()
+                    && bg.rigid.ranges.iter().all(|&(i, _, _)| {
+                        let b = &batches[i as usize];
+                        if pre.is_some() {
+                            self.prepass_pipeline_of(b, false).is_some()
+                        } else {
+                            light.is_some()
+                                && b.lean
+                                && self.lit_pipeline_of(b, false, false).is_some()
+                        }
+                    });
+                let key = og_core::hash::hash_words([
+                    scene.id(),
+                    bg.key,
+                    if pre.is_some() {
+                        0
+                    } else {
+                        light.unwrap_or_default()
+                    },
+                    clear.r.to_bits(),
+                    clear.g.to_bits(),
+                    clear.b.to_bits(),
+                ]);
+                let format = if pre.is_some() {
+                    post::LINDEPTH_FORMAT
+                } else {
+                    crate::HDR_FORMAT
+                };
+                let refresh = can_cache
+                    && cache
+                        .as_ref()
+                        .is_none_or(|b| b.key != key || b.image.texture().format() != format);
+                if refresh {
+                    if cache
+                        .as_ref()
+                        .is_none_or(|b| b.image.texture().format() != format)
+                    {
+                        *cache = Some(probes::BackgroundFace::new(
+                            &self.device,
+                            s.size,
+                            format,
+                            key,
+                        ));
+                    }
+                    cache.as_mut().unwrap().key = key;
+                }
+                let cached = cache.as_ref().filter(|_| can_cache);
                 if let Some(t) = pre {
+                    if let Some(b) = cached {
+                        if refresh {
+                            let target = views::DepthPrepass {
+                                gbuffer: t.prepass.gbuffer.clone(),
+                                outline: t.prepass.outline.clone(),
+                                motion_depth: t.prepass.motion_depth.clone(),
+                                lindepth: b.image.clone(),
+                                depth: b.depth.clone(),
+                            };
+                            stats.draw_calls += ctx.depth_prepass(
+                                encoder,
+                                "reflection probe face depth",
+                                &target,
+                                true,
+                                DepthLayer::Static,
+                                (&face_groups[k], fx_group),
+                                &bg.rigid,
+                                &[],
+                                &frustum,
+                                None,
+                            );
+                        }
+                        b.restore(encoder, t.prepass.lindepth.texture(), 0, &t.prepass.depth);
+                    }
                     stats.draw_calls += ctx.depth_prepass(
                         encoder,
                         "reflection probe face depth",
                         &t.prepass,
                         shared.is_some(),
+                        if cached.is_some() {
+                            DepthLayer::Overlay
+                        } else {
+                            DepthLayer::Full
+                        },
                         (&face_groups[k], fx_group),
-                        &probe_lists[k],
+                        cached.map_or(list, |_| &bg.moving),
                         &probe_skinned[k],
                         &frustum,
                         Some(&scattered),
                     );
+                } else if let Some(b) = cached {
+                    if refresh {
+                        if tiles.is_some() {
+                            let mut src = s.capture.as_image_copy();
+                            src.origin.z = face as u32;
+                            encoder.copy_texture_to_texture(
+                                src,
+                                b.image.texture().as_image_copy(),
+                                b.image.texture().size(),
+                            );
+                        }
+                        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                            label: Some("reflection probe face"),
+                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                                view: &b.image,
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: wgpu::Operations {
+                                    load: if tiles.is_some() {
+                                        wgpu::LoadOp::Load
+                                    } else {
+                                        wgpu::LoadOp::Clear(clear)
+                                    },
+                                    store: wgpu::StoreOp::Store,
+                                },
+                            })],
+                            depth_stencil_attachment: Some(
+                                wgpu::RenderPassDepthStencilAttachment {
+                                    view: &b.depth,
+                                    depth_ops: Some(wgpu::Operations {
+                                        load: wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR),
+                                        store: wgpu::StoreOp::Store,
+                                    }),
+                                    stencil_ops: None,
+                                },
+                            ),
+                            ..Default::default()
+                        });
+                        pass.set_bind_group(0, &face_groups[k], &[]);
+                        pass.set_bind_group(2, fx_group, &[]);
+                        ctx.draw_list(&mut pass, &bg.rigid, true, &mut None, None, Some(fx_group));
+                        stats.draw_calls += bg.rigid.ranges.len() as u32;
+                    }
+                    b.restore(encoder, &s.capture, face as u32, &s.depth);
+                    list = &bg.moving;
+                    color_loaded = true;
                 }
                 // Its 3D fluids' depth, thickness and smoothing.
                 if let (Some(f), Some(t), Some(fluid3d)) =
@@ -217,7 +372,7 @@ impl Renderer {
                                 depth_slice: None,
                                 resolve_target,
                                 ops: wgpu::Operations {
-                                    load: if first && tiles.is_none() {
+                                    load: if first && tiles.is_none() && !color_loaded {
                                         wgpu::LoadOp::Clear(clear)
                                     } else {
                                         wgpu::LoadOp::Load
@@ -233,7 +388,7 @@ impl Renderer {
                                 wgpu::RenderPassDepthStencilAttachment {
                                     view: shared.map_or(&s.depth, |t| &t.prepass.depth),
                                     depth_ops: Some(wgpu::Operations {
-                                        load: if first && shared.is_none() {
+                                        load: if first && shared.is_none() && !color_loaded {
                                             wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR)
                                         } else {
                                             wgpu::LoadOp::Load
@@ -256,7 +411,6 @@ impl Renderer {
                 let mut pass = begin(encoder, true);
                 pass.set_bind_group(0, &face_groups[k], &[]);
                 pass.set_bind_group(2, fx_group, &[]);
-                let list = &probe_lists[k];
                 ctx.draw_list(&mut pass, list, true, &mut None, None, Some(fx_group));
                 stats.draw_calls += list.ranges.len() as u32;
                 stats.draw_calls += self.draw_meshlets(&mut pass, batches, meshlet_views[k]);
@@ -446,6 +600,7 @@ pub(super) struct ProbesPass;
 /// uniforms.
 #[derive(Default)]
 pub(super) struct ProbesFrame {
+    backgrounds: Vec<StaticDraws>,
     pub lists: Vec<DrawList>,
     pub blended: Vec<DrawList>,
     pub views: Vec<u32>,
@@ -457,6 +612,7 @@ pub(super) struct ProbesFrame {
 /// cameras and their probes, whether a face draws a depth prepass, the
 /// meshlet batches and each face's billboards.
 pub(super) struct ProbesIn<'a> {
+    pub dynamic: &'a [bool],
     pub cull: &'a mut FrameCulling,
     pub seen: CullFrame<'a>,
     pub probe_faces: &'a [[frame::CameraFrame; 6]],
@@ -515,6 +671,7 @@ impl Pass for ProbesPass {
         r: &mut Renderer,
         ProbesIn {
             cull,
+            dynamic,
             seen,
             probe_faces,
             active_probes,
@@ -530,6 +687,7 @@ impl Pass for ProbesPass {
         // Reflection probes: each due capture's faces culled, their
         // transparent meshes sorted back to front from the probe (probes.rs).
         let mut lists: Vec<DrawList> = Vec::new();
+        let mut backgrounds = Vec::new();
         let mut blended: Vec<DrawList> = Vec::new();
         let mut views: Vec<u32> = Vec::new();
         for (d, cams) in probe_faces.iter().enumerate() {
@@ -568,6 +726,49 @@ impl Pass for ProbesPass {
                     )
                     .0,
                 );
+                let mut bg = StaticDraws::default();
+                if probe.mode == probes::ProbeMode::Realtime
+                    && r.samples == 1
+                    && probe.face_size() <= crate::sky_capture::CAPTURE_SIZE
+                {
+                    bg.key = shadow_cache::view_key(
+                        &f.view_proj.to_cols_array_2d(),
+                        [0.; 4],
+                        eye,
+                        probe.face_size(),
+                    );
+                    for &(i, first, count) in &lists.last().unwrap().ranges {
+                        let b = &batches[i as usize];
+                        let m = &r.cache.materials[b.material];
+                        if dynamic[i as usize]
+                            || !m.occluder
+                            || b.reveal
+                            || b.foliage
+                            || b.reach.is_none()
+                            || b.shader.is_some()
+                            || b.simulated
+                        {
+                            bg.moving.ranges.push((i, first, count));
+                            continue;
+                        }
+                        let records = &cull.transforms[first as usize..(first + count) as usize];
+                        let transforms = shadow_cache::hash_words(
+                            bytemuck::cast_slice::<_, u32>(records).iter().copied(),
+                        );
+                        bg.key = og_core::hash::hash_words([
+                            bg.key,
+                            b.mesh as u64,
+                            r.cache.meshes[b.mesh].revision,
+                            b.material as u64,
+                            m.revision,
+                            b.faces.mirrored as u64,
+                            b.compact as u64,
+                            transforms,
+                        ]);
+                        bg.rigid.ranges.push((i, first, count));
+                    }
+                }
+                backgrounds.push(bg);
                 blended.push(
                     r.sort_transparent(
                         batches,
@@ -588,6 +789,7 @@ impl Pass for ProbesPass {
         }
         ProbesFrame {
             lists,
+            backgrounds,
             blended,
             views,
             ..Default::default()
@@ -596,6 +798,12 @@ impl Pass for ProbesPass {
 
     /// The faces' lists after the uploaded records' move.
     fn upload(_: &mut Renderer, frame: &mut ProbesFrame, moved: ListsMoved) {
+        moved.apply(
+            frame
+                .backgrounds
+                .iter_mut()
+                .flat_map(|b| [&mut b.rigid, &mut b.moving]),
+        );
         moved.apply(frame.lists.iter_mut().chain(frame.blended.iter_mut()));
     }
 
@@ -725,6 +933,7 @@ impl Pass for ProbesPass {
             face_groups,
             fx_group,
             probe_lists: &frame.lists,
+            backgrounds: &frame.backgrounds,
             probe_skinned,
             terrain_indices: r.world.terrain.get().and_then(|x| x.index_buffer()),
             terrain_draws,

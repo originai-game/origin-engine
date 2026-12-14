@@ -196,6 +196,7 @@ impl ReflectionProbe {
 
 /// One probe's cube and what draws and filters it.
 pub(crate) struct ProbeSlot {
+    pub backgrounds: std::sync::Mutex<[Option<BackgroundFace>; 6]>,
     pub id: u64,
     pub size: u32,
     samples: u32,
@@ -214,6 +215,57 @@ pub(crate) struct ProbeSlot {
     /// Its radiance cube and its filtering into its atlas layer.
     pub filter: (wgpu::Texture, crate::ibl::ProbeFilter),
     _textures: Vec<wgpu::Texture>,
+}
+
+/// The rigid draws alone. Never draw a moving object into either attachment:
+/// each capture starts from a copy, including when the last mover left.
+pub(crate) struct BackgroundFace {
+    pub key: u64,
+    pub image: wgpu::TextureView,
+    pub depth: wgpu::TextureView,
+}
+
+impl BackgroundFace {
+    pub fn new(device: &wgpu::Device, size: u32, format: wgpu::TextureFormat, key: u64) -> Self {
+        let make = |format| {
+            texture(
+                device,
+                "probe static face",
+                size,
+                1,
+                1,
+                1,
+                format,
+                wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::COPY_SRC
+                    | wgpu::TextureUsages::COPY_DST,
+            )
+            .create_view(&Default::default())
+        };
+        Self {
+            key,
+            image: make(format),
+            depth: make(DEPTH_FORMAT),
+        }
+    }
+
+    pub fn restore(
+        &self,
+        encoder: &mut crate::Encoder,
+        image: &wgpu::Texture,
+        layer: u32,
+        depth: &wgpu::TextureView,
+    ) {
+        let mut dst = image.as_image_copy();
+        dst.origin.z = layer;
+        let size = self.depth.texture().size();
+        encoder.copy_texture_to_texture(self.image.texture().as_image_copy(), dst, size);
+        encoder.copy_texture_to_texture(
+            self.depth.texture().as_image_copy(),
+            depth.texture().as_image_copy(),
+            size,
+        );
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -275,7 +327,12 @@ impl ProbeSlot {
             1,
             samples,
             DEPTH_FORMAT,
-            wgpu::TextureUsages::RENDER_ATTACHMENT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT
+                | if samples == 1 {
+                    wgpu::TextureUsages::COPY_DST
+                } else {
+                    wgpu::TextureUsages::empty()
+                },
         );
         let msaa = (samples > 1).then(|| {
             texture(
@@ -315,6 +372,7 @@ impl ProbeSlot {
         let mut textures = vec![depth];
         textures.extend(msaa);
         ProbeSlot {
+            backgrounds: Default::default(),
             id,
             size,
             samples,
@@ -383,6 +441,11 @@ pub(crate) struct Probes {
     pub targets: Vec<FaceTargets>,
     /// Shared across small captures: six cloud marches in one GPU pass.
     pub sky_tiles: Option<[wgpu::TextureView; 2]>,
+    pub tile_key: std::sync::Mutex<Option<u64>>,
+    pub sky_keys: Vec<u64>,
+    pub sky_epoch: u64,
+    pub sky_params: u64,
+    pub light_keys: Vec<Option<u64>>,
     /// Reusable particle and line camera buffers/bind groups for due faces.
     pub face_cameras: std::sync::Mutex<Vec<FaceCameraCache>>,
     /// Per probe layer of the atlas (layer 1 first): the probe that holds
@@ -404,6 +467,13 @@ impl Probes {
             .iter()
             .map(|s| {
                 texture_bytes(&s.capture)
+                    + s.backgrounds
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .flatten()
+                        .map(|b| view_bytes(&b.image) + view_bytes(&b.depth))
+                        .sum::<u64>()
                     + texture_bytes(&s.filter.0)
                     + s.msaa.as_ref().map_or(0, view_bytes)
                     + view_bytes(&s.depth)
@@ -592,12 +662,17 @@ impl Probes {
             .copied()
             .filter(|&n| n <= crate::sky_capture::CAPTURE_SIZE)
             .max();
-        if let Some(n) = side.filter(|_| samples == 1 && scene.atmosphere.clouds.is_some()) {
+        if let Some(n) = side.filter(|_| {
+            samples == 1
+                && (scene.atmosphere.clouds.is_some()
+                    || matches!(scene.lighting.background(), crate::Background::Procedural))
+        }) {
             if self
                 .sky_tiles
                 .as_ref()
                 .is_none_or(|t| t[0].texture().width() < n * 3)
             {
+                self.tile_key = Default::default();
                 self.sky_tiles = Some([HDR_FORMAT, DEPTH_FORMAT].map(|format| {
                     let mut usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
                     if format == HDR_FORMAT {
@@ -665,6 +740,7 @@ impl Probes {
                             device,
                             (size, size),
                             "probe face",
+                            wgpu::TextureUsages::COPY_DST,
                         ),
                         copy: None,
                     });
@@ -712,9 +788,12 @@ impl Probes {
     /// position and forward), drawn with their light lists (`lights`, the
     /// faces' in order: clusters.rs `FaceLights`) and without caustics or
     /// stylisation.
+    #[allow(clippy::too_many_arguments)]
     pub fn write(
-        &self,
+        &mut self,
         queue: &wgpu::Queue,
+        scene: &crate::RenderScene,
+        lut_altitude: f32,
         base: &FrameUniform,
         faces: &[[crate::frame::CameraFrame; 6]],
         positions: &[Vec3],
@@ -726,10 +805,59 @@ impl Probes {
         let stride = *stride as usize;
         let count = 6 * faces.len();
         let mut bytes = vec![0u8; stride * count];
+        self.sky_keys.clear();
+        self.light_keys.clear();
         let size = std::mem::size_of::<FrameUniform>();
         for (d, cams) in faces.iter().enumerate() {
             for (face, f) in cams.iter().enumerate() {
                 let mut u = face_uniform(base, f, positions[d]);
+                if face == 0 {
+                    // All six directions are fixed. The face uniform already includes
+                    // the probe-relative cloud phases, flash and aurora motion.
+                    let mut key = u;
+                    key.atmosphere.time = [0.; 4];
+                    key.drawn[0] = 0;
+                    key.drawn[3] = 0;
+                    let hash = |v: &FrameUniform| {
+                        crate::shadow_cache::hash_words(
+                            bytemuck::cast_slice::<_, u32>(std::slice::from_ref(v))
+                                .iter()
+                                .copied(),
+                        )
+                    };
+                    // These resources can change independently of the face uniform.
+                    let fixed_light = u.light_dir[3] == 0.
+                        && u.far_shadow[2] == 0.
+                        && scene.lighting.lights.is_empty()
+                        && scene.lighting.live_regions.is_empty()
+                        && scene.lighting.baked.volumes.is_empty()
+                        && scene.lighting.baked.meshes.is_empty()
+                        && scene.lighting.environment_map.is_none()
+                        && scene.effects.decals.is_empty()
+                        && scene.atmosphere.surface_weather.is_none()
+                        && scene.atmosphere.clouds.is_none()
+                        && scene.atmosphere.aurora.is_none()
+                        && scene.look.fog_of_war.is_none()
+                        && scene.look.post.ao.is_none();
+                    key.cascade_view_proj = bytemuck::Zeroable::zeroed();
+                    key.cascade_bias = bytemuck::Zeroable::zeroed();
+                    key.cascade_anchor = [0.; 4];
+                    key.far_view_proj = [[0.; 4]; 4];
+                    key.far_shadow = [0.; 4];
+                    key.foliage_wind = bytemuck::Zeroable::zeroed();
+                    if scene.atmosphere.clouds.is_none() {
+                        key.shadow[3] = 0.;
+                    }
+                    let sky = og_core::hash::hash_words([
+                        scene.id(),
+                        hash(&key),
+                        self.sky_epoch,
+                        self.sky_params,
+                        lut_altitude.to_bits() as u64,
+                    ]);
+                    self.sky_keys.push(sky);
+                    self.light_keys.push(fixed_light.then_some(sky));
+                }
                 u.cluster = lights.cluster[6 * d + face];
                 let k = 6 * d + face;
                 bytes[k * stride..k * stride + size].copy_from_slice(bytemuck::bytes_of(&u));

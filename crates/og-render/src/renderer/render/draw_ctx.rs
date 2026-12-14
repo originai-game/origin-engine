@@ -4,6 +4,13 @@
 
 use super::*;
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum DepthLayer {
+    Full,
+    Static,
+    Overlay,
+}
+
 /// A frame's shared drawing state, made once the frame's bind groups are
 /// made and lent to every pass it encodes.
 #[derive(Clone, Copy)]
@@ -430,6 +437,7 @@ impl<'f> DrawCtx<'f> {
         label: &str,
         pre: &views::DepthPrepass,
         keep_depth: bool,
+        layer: DepthLayer,
         groups: (&wgpu::BindGroup, &wgpu::BindGroup),
         list: &DrawList,
         skinned: &[Batch],
@@ -451,12 +459,16 @@ impl<'f> DrawCtx<'f> {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: clear,
-                        g: 0.0,
-                        b: 0.0,
-                        a: 0.0,
-                    }),
+                    load: if layer == DepthLayer::Overlay && store == wgpu::StoreOp::Store {
+                        wgpu::LoadOp::Load
+                    } else {
+                        wgpu::LoadOp::Clear(wgpu::Color {
+                            r: clear,
+                            g: 0.0,
+                            b: 0.0,
+                            a: 0.0,
+                        })
+                    },
                     store,
                 },
             })
@@ -472,7 +484,11 @@ impl<'f> DrawCtx<'f> {
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &pre.depth,
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR),
+                    load: if layer == DepthLayer::Overlay {
+                        wgpu::LoadOp::Load
+                    } else {
+                        wgpu::LoadOp::Clear(frame::projection::DEPTH_CLEAR)
+                    },
                     store: if keep_depth {
                         wgpu::StoreOp::Store
                     } else {
@@ -528,6 +544,9 @@ impl<'f> DrawCtx<'f> {
                 None => pass.draw_indexed(0..mesh.index_count, 0, 0..count),
             }
             draws += 1;
+        }
+        if layer == DepthLayer::Static {
+            return draws;
         }
         let opaque: Vec<Batch> = skinned
             .iter()

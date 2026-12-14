@@ -136,7 +136,7 @@ impl Renderer {
             })
     }
 
-    pub(crate) fn write_sky_params(&self, scene: &RenderScene) {
+    pub(crate) fn write_sky_params(&mut self, scene: &RenderScene) {
         let map = self.drawn_environment(scene).map(|(m, blend)| SkyMap {
             rotation: m.rotation,
             scale: m.background_intensity.max(0.0),
@@ -155,6 +155,14 @@ impl Renderer {
             },
         });
         let mut params = SkyParams::new(&scene.lighting.environment, map);
+        if !scene.lighting.reflection_probes.is_empty() {
+            // The LUT tick is ignored on cube faces (sky.wgsl).
+            self.probes.sky_params = crate::shadow_cache::hash_words(
+                bytemuck::cast_slice::<_, u32>(std::slice::from_ref(&params))
+                    .iter()
+                    .copied(),
+            );
+        }
         params.lut = [
             self.sky.sky_lut.baked_altitude_km(),
             scene.frame.tick as f32,

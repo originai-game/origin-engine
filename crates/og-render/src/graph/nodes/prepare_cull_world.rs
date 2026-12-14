@@ -125,6 +125,7 @@ impl Renderer {
             self,
             ProbesIn {
                 cull: &mut frame_cull,
+                dynamic: &shadow_inputs.shadow_split.dynamic,
                 seen,
                 probe_faces: &prep.probe_faces,
                 active_probes: &prep.active_probes,
