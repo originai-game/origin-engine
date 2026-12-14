@@ -869,6 +869,7 @@ impl Renderer {
             marking: crate::post::reactive::Marking::None,
             capturing: false,
             uploads_whole: false,
+            restoring_slots: 0,
             prepass: PrepassState::new(),
             world: WorldRenderers::new(sims, ground, crowd_indirect),
             gi_probes: None,

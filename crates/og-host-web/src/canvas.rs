@@ -107,6 +107,7 @@ impl CanvasBackend {
             if let Some(readback) = &mut self.readback {
                 readback.pending = None;
                 readback.failed = None;
+                readback.shown = false;
             }
         }
         let Some(why) = self.renderer.lost() else {
@@ -263,6 +264,7 @@ impl RenderBackend for CanvasBackend {
         } else {
             RenderTarget::Surface
         };
+        let previous = self.renderer.history().0;
         match self.renderer.render(scene, &target) {
             Ok(s) => {
                 self.stats = s;
@@ -271,6 +273,10 @@ impl RenderBackend for CanvasBackend {
             Err(og_render::RenderError::DeviceLost(_))
             | Err(og_render::RenderError::SurfaceOccluded) => return Ok(()),
             Err(e) => return Err(e.to_string()),
+        }
+        // A pipeline or upload warmup did not produce an image to read back.
+        if self.renderer.history().0 == previous {
+            return Ok(());
         }
         self.drawn += 1;
         if let Some(readback) = &mut self.readback {

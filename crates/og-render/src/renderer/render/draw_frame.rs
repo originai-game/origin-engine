@@ -92,6 +92,20 @@ impl Renderer {
         self.sync(scene)?;
         stages.end("sync");
 
+        // Keep the per-frame upload budget, but don't draw the recovered
+        // world into the surface or its temporal histories with stand-ins.
+        if self.restoring_slots != 0 {
+            let slots = self.restoring_slots.min(self.cache.texture_revisions.len());
+            if self.cache.texture_revisions[..slots].contains(&DEFERRED_REVISION) {
+                if let Some(gc) = self.visibility.gpu_cull.as_mut() {
+                    gc.dropped();
+                }
+                crate::deferred::skip();
+                return Ok(FrameStats::default());
+            }
+            self.restoring_slots = 0;
+        }
+
         let mut frames = PassFrames::default();
         let mut plans = FramePlans::default();
 

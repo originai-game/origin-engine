@@ -591,6 +591,8 @@ pub struct Renderer {
     /// ([`set_upload_budget`]), so a capture never shows a stand-in that a
     /// later frame replaces.
     uploads_whole: bool,
+    /// Texture slots inherited from the lost device, excluding later streaming.
+    restoring_slots: usize,
     /// The depth prepass's pipelines: the standard and the lean ones by key,
     /// and stylise's object pass.
     prepass: renderer::PrepassState,

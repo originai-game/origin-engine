@@ -343,7 +343,12 @@ impl Renderer {
                 } else {
                     0
                 };
-                let (gpu, revision) = if over(uploaded, bytes, textured) {
+                // Let the replacement loop service inherited slots first.
+                // A stream of new uploads must not starve device recovery.
+                let streaming = self.restoring_slots != 0 && index >= self.restoring_slots;
+                let (gpu, revision) = if over(uploaded, bytes, textured)
+                    || (streaming && upload_budget > 0 && bytes > 0)
+                {
                     (self.stand_in(source), DEFERRED_REVISION)
                 } else {
                     uploaded += bytes;
@@ -370,7 +375,13 @@ impl Renderer {
         let mut replaced: Vec<usize> = (0..self.cache.textures.len())
             .filter(|&i| self.cache.texture_revisions[i] != scene.texture_revisions()[i])
             .collect();
+        if self.restoring_slots != 0 && upload_budget > 0 {
+            replaced.sort_by_key(|&i| self.cache.texture_revisions[i] != DEFERRED_REVISION);
+        }
         replaced.retain(|&i| {
+            if self.restoring_slots != 0 && upload_budget > 0 {
+                return true;
+            }
             let Some([x, y, w, h]) =
                 scene.texture_updated_region(i, self.cache.texture_revisions[i])
             else {

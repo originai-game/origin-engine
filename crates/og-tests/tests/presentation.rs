@@ -70,6 +70,40 @@ fn a_renderer_made_again_after_a_lost_device_draws_the_same_frame() {
     );
 }
 
+#[test]
+#[ignore = "requires GPU"]
+fn recovery_uploads_in_slices_before_presenting_and_new_streams_cannot_starve_it() {
+    let mut scene = RenderScene::new();
+    let texture = |size| og_render::TextureData {
+        width: size,
+        height: size,
+        rgba: vec![255; (size * size * 4) as usize],
+        mips: og_render::Mips::None,
+        ..Default::default()
+    };
+    let first = scene.add_texture(texture(4));
+    let last = scene.add_texture(texture(2048));
+    let target = RenderTarget::Offscreen;
+    let mut renderer = Renderer::new_blocking(&registry::default_desc()).unwrap();
+    renderer.render(&scene, &target).unwrap();
+    renderer.lose_device();
+    let mut next = renderer.recreate_blocking().unwrap();
+    scene.frame.display = true;
+    next.render(&scene, &target).unwrap();
+    assert!(next.texture_uploaded(&scene, first));
+    assert!(!next.texture_uploaded(&scene, last));
+    assert_eq!(next.history().0, 0);
+    assert_ne!(og_render::frame_skipped(), 0);
+
+    let streamed = scene.add_texture(texture(4));
+    next.render(&scene, &target).unwrap();
+    assert!(next.texture_uploaded(&scene, last));
+    assert!(!next.texture_uploaded(&scene, streamed));
+    assert_eq!(next.history().0, 1);
+    next.render(&scene, &target).unwrap();
+    assert!(next.texture_uploaded(&scene, streamed));
+}
+
 /// Reference lighting starts from the captured scene, not the last shot's
 /// probes, and neither a capture nor a checkpoint changes display history.
 #[test]

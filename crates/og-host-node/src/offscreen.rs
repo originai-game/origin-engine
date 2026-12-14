@@ -115,7 +115,9 @@ impl RenderBackend for OffscreenBackend {
         }
         self.draw(scene)?;
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-        if let Some(frames) = self.frames.as_mut() {
+        if let Some(frames) = self.frames.as_mut()
+            && self.renderer.history().0 != 0
+        {
             let presented = frames.present(&self.renderer);
             let actions = frames.take_accessibility_actions();
             let session = frames.accessibility_session();

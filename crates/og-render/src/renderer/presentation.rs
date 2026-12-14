@@ -117,6 +117,7 @@ pub struct Successor {
     render_scale: f32,
     clock: Option<fn() -> f64>,
     keep_frame: bool,
+    texture_slots: usize,
 }
 
 impl Successor {
@@ -148,6 +149,7 @@ impl Successor {
         // otherwise exhaust a default debug thread's stack while polling init.
         if let Ok(renderer) = &mut result {
             renderer.render_scale = self.render_scale;
+            renderer.restoring_slots = self.texture_slots;
             renderer.set_clock(self.clock);
             if self.keep_frame {
                 let _ = renderer.set_keep_frame(true);
@@ -254,6 +256,7 @@ impl Renderer {
             render_scale: self.render_scale,
             clock: self.clock,
             keep_frame: self.keep_frame,
+            texture_slots: self.cache.textures.len().max(self.restoring_slots),
         }
     }
 
