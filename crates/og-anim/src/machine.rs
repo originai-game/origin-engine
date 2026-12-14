@@ -115,6 +115,18 @@ impl LayerState {
             if t.exit.is_some_and(|x| left_phase.total() < x as f64) {
                 continue;
             }
+            // Reversing a live A → B blend must not jump to 100% B or
+            // restart A. Keep both clocks and use the return fade's rate.
+            if !from_source && t.to == prev && cur != prev && t.fade > 0.0 && !t.inertialize {
+                std::mem::swap(&mut ls.state, &mut ls.prev);
+                std::mem::swap(&mut ls.phase, &mut ls.prev_phase);
+                ls.fade = (1.0 - ls.fade / ls.fade_duration) * t.fade;
+                ls.fade_duration = t.fade;
+                ls.guard = t.interrupt;
+                ls.inertialize = false;
+                ls.time = 0.0;
+                return true;
+            }
             let carried = match (layer.states[left].sync, layer.states[t.to].sync) {
                 // Between two states of one group the fraction carries over.
                 (Some(a), Some(b)) if a == b => left_phase.frac,

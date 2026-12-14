@@ -22,6 +22,46 @@ use og_ecs::{Entity, World};
 use std::collections::BTreeSet;
 use support::walk::{WALKERS, build};
 
+#[test]
+fn reversing_a_crossfade_keeps_the_current_weights_and_phases() {
+    let mut world = World::new(&Default::default()).unwrap();
+    let anim = install(&mut world).unwrap();
+    support::register(&anim);
+    let mut graph = support::graph_definition()
+        .build(&support::resolve)
+        .unwrap();
+    graph.layers[0].transitions[0].interrupt = Interrupt::Any;
+    graph.layers[0].transitions[1].conditions.clear();
+    graph.layers[0].transitions[1].exit = Some(0.045);
+    anim.add_graph(21, graph).unwrap();
+    let mut player = AnimationGraph::new(21);
+    player.set_param(0, 1.5);
+    let e = world
+        .spawn((
+            Transform::default(),
+            Skeleton {
+                asset: support::SKELETON,
+                ..Default::default()
+            },
+            player,
+        ))
+        .unwrap();
+    for _ in 0..3 {
+        world.step().unwrap();
+    }
+    assert_eq!(world.get::<AnimationGraph>(e).unwrap().state, 1);
+    world.step().unwrap();
+    assert_eq!(world.get::<AnimationGraph>(e).unwrap().state, 0);
+    // Both clips are four ticks in. Walk peaked at 3/15, then lost
+    // one tick of the 18-tick return fade.
+    let t = core::f32::consts::PI * 4. / 60.;
+    let idle = 1. - 0.01 * og_core::math::sin(t);
+    let walk = 1. + 0.03 * og_core::math::cos(4. * t);
+    let expected = idle + (walk - idle) * (3. / 15. - 1. / 18.);
+    let y = anim.output(e).unwrap().nodes[1].w_axis.y;
+    assert!((y - expected).abs() < 1e-5, "expected {expected}, got {y}");
+}
+
 struct Run {
     hashes: Vec<(u64, u64)>,
     snapshot_1800: Vec<u8>,
