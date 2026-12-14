@@ -17,8 +17,8 @@
 //! distance and the density map alone, for shadows and planar reflections
 //! (coarser, [`OFF_CAMERA_COARSER`]). A due cube shares a separate list
 //! across its six faces at their own projection scale.
-//! Dynamic foliage meshes further compact that set per sun cascade;
-//! cards and local lights still draw the original second set.
+//! Sun cascades select foliage levels and whole-tree cards by their own
+//! world texel size. Local lights still draw the original second set.
 //!
 //! The chunks' copies live in the pool's pages ([`ChunkPool`]), a slot a
 //! chunk, so the frame's chunks are culled in a dispatch per page of the
@@ -172,6 +172,7 @@ struct ViewGpu {
     lod: [f32; 4],
     wind: [crate::foliage::FoliageWind; 2],
     trample: [f32; 4],
+    shadow_error: [f32; crate::frame::CASCADES],
     cascades: [[[f32; 4]; 12]; crate::frame::CASCADES],
 }
 
@@ -336,13 +337,24 @@ impl CullItem {
     }
 }
 
-/// Which of a culled chunk's two sets a pass draws.
+/// Which of a culled chunk's sets a pass draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CullSet {
     /// The main camera's: what its view and the depth pyramid keep.
-    Camera = 0,
+    Camera,
     /// The passes off the camera: every copy the scatter draws.
-    OffCamera = 1,
+    OffCamera,
+    Cascade(u32),
+}
+
+impl CullSet {
+    fn index(self) -> u32 {
+        match self {
+            Self::Camera => 0,
+            Self::OffCamera => 1,
+            Self::Cascade(i) => 2 + i,
+        }
+    }
 }
 
 /// Where a culled chunk draws from: its first place in the list, and how
@@ -360,6 +372,7 @@ pub(crate) struct Culled {
     stride: u32,
     /// Each set's regions (the second's empty when it lists none).
     bands: [Band; 2],
+    shadow: Band,
     sets: u32,
     cascades: u32,
 }
@@ -367,43 +380,57 @@ pub(crate) struct Culled {
 impl Culled {
     /// Whether it lists `set` (the camera's always).
     pub fn has(&self, set: CullSet) -> bool {
-        (set as u32) < self.sets
+        set.index() < self.sets + self.cascades
+    }
+    fn band(&self, set: CullSet) -> Band {
+        match set {
+            CullSet::Cascade(_) => self.shadow,
+            _ => self.bands[set.index() as usize],
+        }
     }
     /// Whether `set` has a region for the mesh's `level`, and one for the
     /// card: a draw of any other would draw nothing.
     pub fn lists_level(&self, set: CullSet, level: u32) -> bool {
-        let b = self.bands[set as usize];
+        let b = self.band(set);
         level >= b.first && level < b.first + b.count
     }
     pub fn lists_card(&self, set: CullSet) -> bool {
-        self.bands[set as usize].card
+        self.band(set).card
     }
     fn region_offset(&self, set: CullSet, region: u32) -> u64 {
         let before = match set {
             CullSet::Camera => 0,
             CullSet::OffCamera => self.bands[0].regions(self.stride),
+            CullSet::Cascade(i) => {
+                self.bands[0].regions(self.stride)
+                    + self.bands[1].regions(self.stride)
+                    + i * self.shadow.regions(self.stride)
+            }
         };
         u64::from(self.first + (before + region * self.stride) * self.places) * COPY_BYTES
     }
     /// The byte offset in the list of `set`'s copies that draw the mesh's
     /// `level` ([`Self::lists_level`]), and of those that draw the card.
     fn level_offset(&self, set: CullSet, level: u32) -> u64 {
-        self.region_offset(set, level - self.bands[set as usize].first)
+        self.region_offset(set, level - self.band(set).first)
     }
     pub fn card_offset(&self, set: CullSet) -> u64 {
-        self.region_offset(set, self.bands[set as usize].count)
+        self.region_offset(set, self.band(set).count)
     }
     /// The byte offsets in the draws buffer of `set`'s indexed draw of
     /// `level` and of its plain (card) draw.
     fn level_draw(&self, set: CullSet, level: u32) -> u64 {
-        (u64::from(self.item) * DRAW_WORDS + set as u64 * SET_WORDS + u64::from(level) * 5) * 4
+        (u64::from(self.item) * DRAW_WORDS
+            + u64::from(set.index()) * SET_WORDS
+            + u64::from(level) * 5)
+            * 4
     }
     fn card_draw(&self, set: CullSet) -> u64 {
         self.level_draw(set, 0) + 60
     }
     /// Its draw's slot among the per-draw args (`per_draw`): four a set.
     fn slot(&self, set: CullSet, draw: u32) -> usize {
-        self.item as usize * 8 + set as usize * 4 + draw as usize
+        self.item as usize * 8 + set.index() as usize * 4 + draw as usize
     }
 }
 
@@ -448,6 +475,7 @@ pub(crate) struct ScatterCull {
     pages: Vec<(wgpu::Buffer, u64)>,
     /// This frame's level distances ([`lod_distances`]), as planned with.
     lod: [f32; 2],
+    shadow_texels: f32,
     pub draws: wgpu::Buffer,
     no_pyramid: wgpu::TextureView,
     white: wgpu::TextureView,
@@ -489,7 +517,7 @@ struct CountOwner {
 }
 
 /// GPU lists before pass-specific chunk rejection. Split cascades list
-/// meshes only; cards and unsplit views use the shared off-camera list.
+/// their own meshes and cards; unsplit views use the off-camera list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScatterDrawn {
@@ -895,6 +923,7 @@ impl ScatterCull {
             item_cap: 64,
             pages: Vec::new(),
             lod: [0.0; 2],
+            shadow_texels: 0.0,
             draws: make(
                 "scatter cull draws",
                 DRAW_WORDS * 4 * 64,
@@ -1094,18 +1123,26 @@ impl ScatterCull {
             );
         }
         self.lod = lod_distances(view_proj, height, bias, pixels);
+        self.shadow_texels = if bias > 0.0 { pixels / bias } else { 0.0 };
         let bands: Vec<[Band; 2]> = items.iter().map(|i| i.bands(self.lod)).collect();
         // WebKit needs an individual buffer and copy per indirect draw.
         // Retain its shared off-camera list rather than multiplying those.
         let split = self.per_draw.is_none();
         let cascades = |k: usize| if split { items[k].cascades } else { 0 };
+        // The fitted light boxes arrive at encode time. A camera band can
+        // exclude a mesh level (or the card) that the light needs.
+        let shadow = |k: usize| Band {
+            first: 0,
+            count: items[k].levels(),
+            card: items[k].card,
+        };
         let stride = |k: usize| 1 + u32::from(items[k].root_motion.is_some());
         let span = |k: usize| {
             let step = stride(k);
             items[k].places()
                 * (bands[k][0].regions(step)
                     + bands[k][1].regions(step)
-                    + cascades(k) * bands[k][1].count * step)
+                    + cascades(k) * shadow(k).regions(step))
         };
         let limit = page_copies(&device.limits());
         let (placed, used) = paginate((0..items.len()).map(|k| u64::from(span(k))), limit);
@@ -1169,7 +1206,7 @@ impl ScatterCull {
                 bins: [
                     i.places(),
                     i.levels(),
-                    u32::from(bands[k][0].card),
+                    u32::from(bands[k][0].card) | (u32::from(i.card) << 1),
                     i.sets(),
                 ],
                 bands: [
@@ -1199,6 +1236,7 @@ impl ScatterCull {
                 places: i.places(),
                 stride: stride(k),
                 bands: bands[k],
+                shadow: shadow(k),
                 sets: i.sets(),
                 cascades: cascades(k),
             };
@@ -1246,9 +1284,14 @@ impl ScatterCull {
                 view.pyramid.map_or(0, |p| p.1),
                 0,
             ],
-            lod: [self.lod[0], self.lod[1], CARD_HOLD, 0.0],
+            lod: [self.lod[0], self.lod[1], CARD_HOLD, OFF_CAMERA_COARSER],
             wind: view.wind.0,
             trample: view.trample.0,
+            shadow_error: std::array::from_fn(|i| {
+                view.cascades
+                    .get(i)
+                    .map_or(0.0, |c| c.normal_offset * self.shadow_texels)
+            }),
             cascades: std::array::from_fn(|i| {
                 let mut planes = [[0.; 4]; 12];
                 if let Some(c) = view.cascades.get(i) {
@@ -1435,25 +1478,10 @@ impl ScatterCull {
         self.counts.poll();
     }
 
-    /// Instance offset, indirect buffer and argument offset. Each split
-    /// cascade follows the off-camera set with the same levels but no card.
-    pub fn level_args(
-        &self,
-        at: &Culled,
-        set: CullSet,
-        level: u32,
-        cascade: Option<u32>,
-    ) -> (u64, &wgpu::Buffer, u64) {
+    /// Instance offset, indirect buffer and argument offset.
+    pub fn level_args(&self, at: &Culled, set: CullSet, level: u32) -> (u64, &wgpu::Buffer, u64) {
         let from = at.level_offset(set, level);
         let args = at.level_draw(set, level);
-        if let Some(i) = cascade.filter(|&i| i < at.cascades) {
-            let skip = at.bands[1].regions(at.stride) + i * at.bands[1].count * at.stride;
-            return (
-                from + u64::from(skip * at.places) * COPY_BYTES,
-                &self.draws,
-                args + u64::from(1 + i) * SET_WORDS * 4,
-            );
-        }
         match &self.per_draw {
             Some(own) => (from, own.get(at.slot(set, level)), 0),
             None => (from, &self.draws, args),

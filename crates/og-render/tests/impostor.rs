@@ -77,6 +77,21 @@ fn a_short_tree_and_a_tall_tree_in_one_chunk_switch_independently() {
     assert_eq!(drawn.indices, [36, 0, 0]);
     assert_eq!((drawn.card_vertices, drawn.triangles), (10, 20));
 
+    // Both copies fit inside the first split. Its ~15 mm texels keep
+    // the tall tree fine and the short tree on its coarser mesh, even
+    // though the camera already draws that tree as a card. The last
+    // split (~210 mm) needs just one mesh and one whole-tree card.
+    scene.world.scatters[0].lods[0] = Some((mesh, 0.08 * pixels));
+    let mut stats = renderer.render(&scene, &RenderTarget::Offscreen).unwrap();
+    renderer.finish_stats(&mut stats);
+    let lists = renderer.scatter_counts().unwrap().scatters[0].1;
+    let near = lists.cascades[0].unwrap();
+    let far = lists.cascades[2].unwrap();
+    assert_eq!((near.levels, near.cards), ([1, 1, 0], 0));
+    assert_eq!((far.levels, far.card_vertices), ([0, 1, 0], 10));
+    assert_eq!((near.kept, far.kept), (2, 2));
+    scene.world.scatters[0].lods[0] = None;
+
     // Same source, different placement. Its short tree stays beyond the
     // retreat band, even while the first tree holds its mesh at z=5.
     let mut other = scene.world.scatters[0];

@@ -984,7 +984,12 @@ impl ScatterRenderer {
                     card_from,
                     card: impostor.is_some() && d.with.is_none(),
                     off_camera,
-                    cascades: if sun.cast_shadows && off_camera && rest[0][3] > 0.0 {
+                    // A whole-tree shadow card replaces every part, even a
+                    // trunk with no foliage bounds to tighten its mesh list.
+                    cascades: if sun.cast_shadows
+                        && off_camera
+                        && (rest[0][3] > 0.0 || impostor.is_some())
+                    {
                         cascades
                             .min(scene.frame.quality.shadow_cascades)
                             .min(crate::MAX_CASCADES)

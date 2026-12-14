@@ -283,7 +283,14 @@ impl ScatterRenderer {
         let culled_of = |b: &ScatterBatch, n: usize| {
             let at = b.culled.get(n).copied().flatten()?;
             let at = probe.map_or(at, |rows| rows[at.item as usize]);
-            self.cull.as_ref().filter(|_| at.has(set)).map(|c| (c, at))
+            let set = cascade
+                .map(CullSet::Cascade)
+                .filter(|&s| at.has(s))
+                .unwrap_or(set);
+            self.cull
+                .as_ref()
+                .filter(|_| at.has(set))
+                .map(|c| (c, at, set))
         };
         let (mut draws, mut copies) = (0, 0);
         let bind_with = |pass: &mut E, scatter: &wgpu::BindGroup, group, offset| {
@@ -363,7 +370,7 @@ impl ScatterRenderer {
                     let Some(buffer) = &c.buffer else { continue };
                     let culled = culled_of(b, n);
                     let drawn = match culled {
-                        Some((_, at)) => at.lists_level(set, l as u32),
+                        Some((_, at, set)) => at.lists_level(set, l as u32),
                         None => l == 0,
                     };
                     if !drawn || !visible(c.center + b.at, c.radius + b.sway) {
@@ -386,8 +393,8 @@ impl ScatterRenderer {
                         mesh_bound = true;
                     }
                     match culled {
-                        Some((cull, at)) => {
-                            let (from, args, offset) = cull.level_args(&at, set, l as u32, cascade);
+                        Some((cull, at, set)) => {
+                            let (from, args, offset) = cull.level_args(&at, set, l as u32);
                             pass.set_vertex_buffer(1, cull.list(&at).slice(from..));
                             pass.draw_indexed_indirect(args, offset);
                         }
@@ -428,7 +435,7 @@ impl ScatterRenderer {
                     continue;
                 }
                 let culled = culled_of(b, n);
-                if culled.is_some_and(|(_, at)| !at.lists_card(set)) {
+                if culled.is_some_and(|(_, at, set)| !at.lists_card(set)) {
                     continue;
                 }
                 if !bound {
@@ -440,7 +447,7 @@ impl ScatterRenderer {
                     bound = true;
                 }
                 match culled {
-                    Some((cull, at)) => {
+                    Some((cull, at, set)) => {
                         pass.set_vertex_buffer(0, cull.list(&at).slice(at.card_offset(set)..));
                         let (args, offset) = cull.card_args(&at, set);
                         pass.draw_indirect(args, offset);
