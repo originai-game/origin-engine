@@ -509,6 +509,8 @@ impl Probe {
                 snapshots: VecDeque::new(),
                 next_snapshot: 1,
                 sweeping: None,
+                #[cfg(not(feature = "publish"))]
+                strip: None,
                 viewing: None,
             },
             clock: state::Clock {
@@ -540,6 +542,12 @@ impl Probe {
 
     /// The renderer: frames for `capture`, `sweep`, `screenshot`, and `pick`.
     pub fn set_capture(&mut self, capture: Box<dyn Capture>) {
+        self.saves.sweeping = None;
+        self.saves.viewing = None;
+        #[cfg(not(feature = "publish"))]
+        {
+            self.saves.strip = None;
+        }
         self.host.capture = Some(capture);
     }
 

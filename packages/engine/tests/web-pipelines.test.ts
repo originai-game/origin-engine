@@ -178,6 +178,8 @@ test("a failed GPU cannot supply review frames or transfer pending captures to i
   compiler.renderError = new Error("invalid pipeline");
   probes.retry();
   probes.serve('{"method":"marks","id":2}', false);
+  probes.serve('{"method":"capture_strip","id":5}', false);
+  probes.serve('{"method":"capture_views","id":6}', false);
   probes.serve('{"method":"hash","id":3}', false);
   device();
   probes.serve('{"method":"sweep","id":4}', false);
@@ -186,8 +188,33 @@ test("a failed GPU cannot supply review frames or transfer pending captures to i
   expect(call).toHaveBeenCalledTimes(3);
   expect(replies).toMatchObject([
     { id: 1, error: { message: "invalid pipeline" } }, { id: 2, error: { message: "invalid pipeline" } },
+    { id: 5, error: { message: "invalid pipeline" } }, { id: 6, error: { message: "invalid pipeline" } },
     { result: null }, { id: 4, error: { message: "WebGPU device lost or replaced during capture" } },
   ]);
+});
+
+test("filmstrips may step between readbacks; a camera series must stay on the same tick", () => {
+  const replies: unknown[] = [];
+  const world = { tick: 7 };
+  let stripCalls = 0;
+  const probes = new ProbeRequests({
+    engine: () => ({ world }) as unknown as Engine,
+    call: (frame) => {
+      if (JSON.parse(frame).method === "capture_strip") {
+        if (++stripCalls === 2) world.tick += 2;
+        if (stripCalls === 3) return '{"result":{"tiles":[]}}';
+      }
+      return '{"result":null}';
+    },
+    rendering: () => true, crash: () => {}, schedule: () => {},
+  }, (message) => replies.push(JSON.parse(String(message.frame))));
+  device();
+  probes.serve('{"method":"capture_views","id":2}', false);
+  probes.serve('{"method":"capture_strip","id":1}', false);
+  expect(probes.waiting).toBe(2);
+  probes.retry();
+  probes.retry();
+  expect(replies).toMatchObject([{ id: 2, error: { code: -32603 } }, { result: { tiles: [] } }]);
 });
 
 test("scripted waits reject stalled counters, device changes and teardown during frame pacing", async () => {

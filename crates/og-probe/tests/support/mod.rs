@@ -175,7 +175,8 @@ impl Capture for ReadbackCapture {
         if let Some(i) = self.0.iter().position(|(size, _)| *size == (width, height)) {
             return Some(self.0.remove(i).1);
         }
-        let frame = FakeCapture.capture(world, width, height)?;
+        let mut frame = FakeCapture.capture(world, width, height)?;
+        frame.png = og_probe::frame::Rgba::filled(frame.width, frame.height, [0, 0, 0, 255]).png();
         self.0.push(((width, height), frame));
         None
     }

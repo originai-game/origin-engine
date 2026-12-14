@@ -22,6 +22,12 @@ const MAX_QUERY_LIMIT: usize = 1024;
 /// Maximum frames in a single `capture_strip` call.
 const MAX_STRIP_FRAMES: u32 = 64;
 
+pub(super) struct StripJob {
+    params: CaptureStripParams,
+    waiting_at: u64,
+    frames: Vec<(u64, crate::frame::Rgba)>,
+}
+
 impl Probe {
     /// Paginated, filtered ECS query.
     ///
@@ -305,27 +311,37 @@ impl Probe {
         let height = params.height.unwrap_or(0).min(MAX_CAPTURE_EDGE);
         let debug_view: DebugView = params.debug_view;
 
-        let mut frames: Vec<(u64, crate::frame::Rgba)> = Vec::with_capacity(count as usize);
-        for i in 0..count {
-            if i > 0 && every > 0 {
-                self.advance(world, every)?;
-            }
+        // A deferred readback resumes at the current tile. Only a completed
+        // tile may advance the simulation to the next sample.
+        let mut frames = match self.saves.strip.take() {
+            Some(job) if job.params == *params && job.waiting_at == world.time().tick => job.frames,
+            _ => Vec::with_capacity(count as usize),
+        };
+        loop {
             let captured = self
                 .host
                 .capture
                 .as_mut()
                 .and_then(|c| c.capture_with_debug(world, width, height, debug_view));
             let Some(frame) = captured else {
+                if self.host.capture.as_ref().is_some_and(|c| c.deferred()) {
+                    self.saves.strip = Some(StripJob {
+                        params: params.clone(),
+                        waiting_at: world.time().tick,
+                        frames,
+                    });
+                }
                 return Ok(None);
             };
-            let rgba = crate::frame::decode_png(&frame.png).unwrap_or_else(|_| {
-                crate::frame::Rgba::filled(
-                    frame.width.max(1),
-                    frame.height.max(1),
-                    [24, 24, 28, 255],
-                )
-            });
+            let rgba = crate::frame::decode_png(&frame.png)
+                .map_err(|e| Error::new(ErrorKind::Invalid, format!("capture_strip: {e}")))?;
             frames.push((world.time().tick, rgba));
+            if frames.len() == count as usize {
+                break;
+            }
+            if every > 0 {
+                self.advance(world, every)?;
+            }
         }
 
         let tile_w = frames.iter().map(|(_, r)| r.width).max().unwrap_or(1);

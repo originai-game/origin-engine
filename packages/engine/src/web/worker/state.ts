@@ -172,19 +172,16 @@ export class EngineTrace {
   }
 }
 
-/**
- * A `capture`, `marks` or `sweep` answered null: on the web the readback finishes on
- * a later call, and a sweep goes on from the frames it has each time it is
- * asked again. (A sweep refused outright, an unknown entity, answers null
- * too: it is asked again until its budget runs out.)
- */
+const captures = new Set(["capture", "marks", "sweep", "capture_views", "capture_strip"]);
+
+/** On the web a null capture may still be waiting for a GPU readback. */
 function isPendingCapture(frame: string, answer: string): boolean {
   // Every null result is written `"result":null` (the probe's compact JSON);
   // a frame's answer is megabytes of base64 not worth parsing to learn it is not null.
   if (!answer.includes('"result":null')) return false;
   try {
     const request = JSON.parse(frame) as { method?: string };
-    if (request.method !== "capture" && request.method !== "marks" && request.method !== "sweep") return false;
+    if (!request.method || !captures.has(request.method)) return false;
     const response = JSON.parse(answer) as { result?: unknown; error?: unknown };
     return response.error === undefined && response.result === null;
   } catch {
@@ -199,11 +196,13 @@ function isPendingCapture(frame: string, answer: string): boolean {
  */
 const CAPTURE_MS = 20_000;
 
-/** How long a request may wait for its readbacks: a `sweep` 250 ms more for each value (at most 64). */
+/** Allow another 250 ms per image for a series. */
 function waitOf(frame: string): number {
   try {
-    const request = JSON.parse(frame) as { method?: string; params?: { values?: unknown[] } };
+    const request = JSON.parse(frame) as { method?: string; params?: { values?: unknown[]; views?: unknown[]; count?: number } };
     if (request.method === "sweep") return 250 * (request.params?.values?.length ?? 0) + CAPTURE_MS;
+    if (request.method === "capture_views") return 250 * (request.params?.views?.length ?? 0) + CAPTURE_MS;
+    if (request.method === "capture_strip") return 250 * Math.min(64, request.params?.count ?? 0) + CAPTURE_MS;
   } catch {
     /* not a sweep */
   }
@@ -271,7 +270,7 @@ export class ProbeRequests {
     if (device?.renderError) {
       let method: string | undefined;
       try { method = JSON.parse(frame)?.method; } catch { /* The RPC handler reports malformed requests. */ }
-      if (method === "capture" || method === "marks" || method === "sweep") return this.refuse(frame, device.renderError.message, viaRing);
+      if (method && captures.has(method)) return this.refuse(frame, device.renderError.message, viaRing);
     }
     let out: string;
     try {
@@ -323,6 +322,9 @@ export class ProbeRequests {
         continue;
       }
       const out = this.#run.call(r.frame);
+      // A strip advances to its next tile inside the call. Reject unrelated
+      // advances between retries, including a second client's play command.
+      if (r.tick !== null && engine.world.tick !== r.tick && JSON.parse(r.frame).method === "capture_strip") r.tick = engine.world.tick;
       if (!isPendingCapture(r.frame, out)) {
         this.#retries.splice(i, 1);
         this.#answer(out, r.viaRing);

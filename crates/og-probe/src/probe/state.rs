@@ -146,6 +146,8 @@ pub(crate) struct Saves {
     pub(super) snapshots: VecDeque<(String, Fork)>,
     pub(super) next_snapshot: u64,
     pub(super) sweeping: Option<SweepJob>,
+    #[cfg(not(feature = "publish"))]
+    pub(super) strip: Option<facts::StripJob>,
     /// A `capture_views` whose frames land on later calls (the web): its
     /// views' key, its tick, the frames it has and the polls so far.
     pub(super) viewing: Option<(String, u64, Vec<Value>, u32)>,
