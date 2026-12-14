@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { bundleHash } from "./bundle-hash.ts";
+import { og } from "../index.ts";
 import { pathToFileURL } from "node:url";
 import { beginBundle, createEngine, fixedClock, type GameToken } from "../runtime.ts";
 import { emptyDocument, localPlatform, memoryPersistence } from "../platform-local.ts";
@@ -13,7 +14,7 @@ import { readProject } from "./project.ts";
 import { GameplayTrace, type Gameplay } from "./gameplay.ts";
 import type { Field, Frame, KeyStep, Policy, Scenario, Trial, Variant } from "../critic/experiment.ts";
 
-const plan: Pick<Scenario, "store" | "track" | "captureTicks"> & {
+const plan: Pick<Scenario, "store" | "track" | "captureTicks" | "captureSize"> & {
   visual: boolean; tuning: Field[];
   gameplay: Gameplay | null;
   prefix: string; commands: string; variants: Variant[]; policies: Policy[]; reads: string[];
@@ -28,16 +29,18 @@ loadNativeHost();
 beginBundle();
 const game = (await import(pathToFileURL(entry).href)).default as GameToken;
 const project = readProject(root)?.startup;
-const created = createEngine(game, { root, seed, ...(project === undefined ? {} : { project }) });
+const visualRun = !!(plan.captureSize || plan.captureTicks || plan.visual);
+const created = createEngine(game, { root, seed, deferStart: visualRun, ...(project === undefined ? {} : { project }) });
 if (!created.ok) throw new Error(created.reason);
 const engine = created.value;
 const landmarks = new Set<number>(JSON.parse(process.argv[5] ?? "[]"));
 const frames: Frame[] = [];
+const [width, height] = plan.captureSize ?? [960, 540];
 let tier = "none";
 if (landmarks.size) {
   native().og_node_frame_kind(engine.id, "scripted");
   native().og_node_capture_only(engine.id, true);
-  const renderer = attachRenderer(engine.id, 960, 540);
+  const renderer = attachRenderer(engine.id, width, height);
   if (!renderer.ok) throw new Error(renderer.reason);
   tier = renderer.value;
   if (tier === "none" || tier === "vulkan-cpu") throw new Error("visual experiment requires a hardware renderer");
@@ -45,6 +48,13 @@ if (landmarks.size) {
 const platform = localPlatform(memoryPersistence(plan.store ? { ...emptyDocument(), store: plan.store } : null));
 engine.attachPlatform(platform);
 engine.setClock(fixedClock(engine, PLAYTEST_CLOCK));
+if (visualRun) {
+  // Screen projections are observable even in the simulation-only control.
+  // Give both runs the same surface before GameDesc.start and the anchor.
+  og.ui.previewViewport(engine.world, { ...og.ui.viewport(engine.world), width, height });
+  const started = engine.advance(0);
+  if (!started.ok) throw new Error(started.reason);
+}
 const tick = () => engine.probe.tick() as number;
 
 function call(method: string, params: unknown = {}) {
@@ -142,8 +152,11 @@ function simulate(policy: Policy, variant: Variant, hashes: string[], replay: bo
       }
       if (!replay) hashes.push(hash);
       if (landmarks.has(t)) {
-        const shot = engine.probe.capture(960, 540) as { png: string } | null;
-        if (!shot?.png || engine.hash() !== hash) throw new Error(`invalid frame at ${t}`);
+        const shot = engine.probe.capture(width, height);
+        if (!shot?.png || shot.tick !== tick() || shot.width !== width || shot.height !== height) {
+          throw new Error(`expected ${width}x${height} at world tick ${tick()}, got ${shot?.width}x${shot?.height} at ${shot?.tick}`);
+        }
+        if (engine.hash() !== hash) throw new Error(`capture changed simulation at world tick ${tick()}`);
         frames.push({ tick: t, hash, tier, png: shot.png });
       }
       // The ring stamps a completed step with its starting tick, not the
@@ -216,6 +229,15 @@ function fresh(i: number, ticks: number[] = []) {
   return JSON.parse(child.stdout) as { anchor: unknown; result: ReturnType<typeof simulate>; hashes: string[]; frames: Frame[] };
 }
 
+function firstMismatch(a: unknown, b: unknown, path: string): string | undefined {
+  if (a === b) return;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return path;
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const mismatch = firstMismatch(Reflect.get(a, key), Reflect.get(b, key), `${path}.${key}`);
+    if (mismatch) return mismatch;
+  }
+}
+
 function experiment() {
   const cases = plan.policies.flatMap(policy => plan.variants.map(variant => ({ policy, variant, hashes: [] as string[] })));
   if (!reachAnchor()) return cases.map(() => ({ status: "unreached", tick: tick(), error: "anchor event not reached" }));
@@ -271,11 +293,10 @@ function experiment() {
         ticks = [...new Set([Math.max(0, onset - 12), onset, follow, metrics.elapsedTicks])];
       }
       const visual = fresh(i, ticks);
-      if (visual.frames.length !== ticks.length || ticks.some(t => !visual.frames.some(f => f.tick === t && f.hash === visual.hashes[t])) ||
-          JSON.stringify(visual.anchor) !== JSON.stringify(expectedAnchor) ||
-          JSON.stringify(visual.hashes) !== JSON.stringify(cases[i]!.hashes) ||
-          JSON.stringify(visual.result) !== JSON.stringify(expected)) {
-        return { status: "diverged", anchor, error: "error" in visual.result ? visual.result.error : "visual replay differs from simulation" };
+      const mismatch = firstMismatch(visual.anchor, expectedAnchor, "anchor") ??
+        firstMismatch(visual.hashes, cases[i]!.hashes, "hashes") ?? firstMismatch(visual.result, expected, "result");
+      if (mismatch || visual.frames.length !== ticks.length || ticks.some(t => !visual.frames.some(f => f.tick === t && f.hash === visual.hashes[t]))) {
+        return { status: "diverged", anchor, error: "error" in visual.result ? visual.result.error : `visual replay differs from simulation at ${mismatch ?? "frames"}` };
       }
       captures = visual.frames;
     }
@@ -290,7 +311,7 @@ function experiment() {
     if (t < 0) return row;
     const variants = [control.variant, variant].map(v => ({ ...v, decision: v.decision && v.decision.tick < t ? v.decision : null }));
     // Reproduction starts before the prefix, so it needs the original store, never a branch's writes.
-    const repro = { ...plan, seeds: [seed], variants, policies: [{ ...policy, inputs: policy.inputs.filter(s => s.tick < t) }],
+    const repro = { ...plan, ...(visualRun ? { captureSize: [width, height] } : {}), seeds: [seed], variants, policies: [{ ...policy, inputs: policy.inputs.filter(s => s.tick < t) }],
       maxTicks: t, waitUntil: null, gameplay: null, visual: false, captureTicks: undefined, reads: [], jobs: 1 };
     return { ...row, firstDifference: { tick: anchor.tick + t, control: control.hashes[t], candidate: hashes[t], repro } };
   });

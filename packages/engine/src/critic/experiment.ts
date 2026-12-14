@@ -27,6 +27,7 @@ export type Scenario = {
   visual?: boolean;
   /** Explicit branch-relative hardware frames, replacing automatic landmarks. */
   captureTicks?: number[] | undefined;
+  captureSize?: [number, number];
   /** In-memory platform keys and revisions. Pass {} to collect a fresh store. */
   store?: LocalDocument["store"];
   /** Numeric facts.* or probe paths sampled before and after each step. */

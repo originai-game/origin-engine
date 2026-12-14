@@ -119,6 +119,9 @@ pub struct ExperimentReq {
     /// Request specific branch-relative hardware replay frames instead of automatic landmarks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub capture_ticks: Option<Vec<u32>>,
+    /// Hardware replay [width, height] in pixels, default [960, 540]. Use the same viewport for every candidate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capture_size: Option<[u32; 2]>,
     /// Initial in-memory platform store, including revisions. Supply {} to collect a new store.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub store: Option<BTreeMap<String, StoreEntry>>,
@@ -321,6 +324,19 @@ fn run_experiment(
     };
     let cap = og_api::consts::PLAYTEST_MAX_TICKS;
     let limit = req.max_ticks.unwrap_or(60);
+    if let Some([w, h]) = req.capture_size {
+        // The replay child returns base64 RGBA PNGs over one 64 MiB pipe.
+        let count = req.capture_ticks.as_ref().map_or(4, Vec::len) as u64;
+        if !(1..=8192).contains(&w)
+            || !(1..=8192).contains(&h)
+            || u64::from(w) * u64::from(h) * count > 11_000_000
+        {
+            return Err(OgCliError::new(
+                "CLI_INVALID_ARGS",
+                "captureSize requires sides in 1..8192 and at most 11 million pixels across the replay; request fewer captureTicks",
+            ));
+        }
+    }
     if let Some(ticks) = &req.capture_ticks
         && (ticks.is_empty()
             || ticks.len() > 16

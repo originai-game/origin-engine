@@ -43,7 +43,7 @@ export default og.game({systems:[sim], resources:[Score],
     og.platform.storeGet(w,'level');
     og.input.defineAction(w,{name:'add', bindings:[{control:'Space'}]});
   },
-  facts(w){const score=w.resource(Score); return {n:score.ok ? score.value.n : 0};}
+  facts(w){const score=w.resource(Score); return {n:score.ok ? score.value.n : 0, width:og.ui.viewport(w).width};}
 });"#,
     );
     let run = |plan: &Value, ok: bool| {
@@ -109,7 +109,12 @@ export default og.game({systems:[sim], resources:[Score],
     plan["store"] = pulse["store"].clone();
     plan["variants"] = json!([{"name":"idle"}]);
     plan["noCheck"] = json!(true);
+    plan["captureSize"] = json!([540, 960]);
     let next = run(&plan, true);
+    assert_eq!(
+        next["variants"][0]["seeds"][0]["numeric"]["facts.width"],
+        540.0
+    );
     assert_eq!(
         next["variants"][0]["seeds"][0]["evidence"]["execution"],
         "snapshot"
@@ -118,6 +123,9 @@ export default og.game({systems:[sim], resources:[Score],
     plan["captureTicks"] = json!([0, 2]);
     let refused = run(&plan, false);
     assert_eq!(refused["variants"][0]["seeds"][0]["status"], "invalid");
+    plan["captureSize"] = json!([0, 540]);
+    assert!(run(&plan, false).to_string().contains("captureSize"));
+    plan["captureSize"] = json!([540, 960]);
     plan["captureTicks"] = json!([5]);
     assert!(run(&plan, false).to_string().contains("captureTicks"));
 }
