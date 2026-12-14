@@ -16,6 +16,7 @@ mod rig2d;
 mod scenes;
 mod source_commands;
 mod source_edits;
+mod sprite_stack;
 mod terrain;
 mod texture_arrays;
 mod tilemaps;

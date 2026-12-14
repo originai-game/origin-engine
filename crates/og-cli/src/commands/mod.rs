@@ -40,6 +40,7 @@ pub(super) mod serve;
 pub(super) mod serve_relay;
 pub(super) mod sfx;
 pub(super) mod sprite;
+pub(super) mod sprite_stack;
 pub(super) mod svg;
 pub(super) mod test;
 pub(super) mod ui;
