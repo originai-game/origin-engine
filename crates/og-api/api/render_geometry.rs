@@ -1,5 +1,38 @@
 #![og::part(render)]
 
+/// Horizontal slices of one part, packed without gutters in equal cells from the top left, across then down, lowest slice first.
+#[og::desc]
+pub struct SpriteStackGeometryDesc {
+    /// Whole atlas width in pixels, a multiple of cellWidth.
+    pub width: u32,
+    /// Whole atlas height in pixels, a multiple of cellHeight.
+    pub height: u32,
+    /// RGBA8, rows from the top, sRGB. Zero alpha leaves a hole; any other alpha fills a solid pixel.
+    pub rgba: Uint8Array,
+    /// Pixels along local +X (right) in each slice.
+    pub cellWidth: u32,
+    /// Pixels along local +Z (down the image) in each slice.
+    pub cellHeight: u32,
+    /// Number of slices along +Y. Omit to use all cells, or leave trailing cells unused.
+    pub layers: Option<u32>,
+    /// Width and depth of a pixel in world units.
+    #[og::default(1)]
+    pub pixelSize: f32,
+    /// Thickness of a slice in world units. Defaults to pixelSize.
+    pub layerHeight: Option<f32>,
+}
+
+/// Build a sprite stack once as a closed, flat-shaded surface with its origin at the bottom centre of the cell. Put each part on an og.Mesh with its own Transform and a white standardMaterial: vertex colours supply the artwork, with ordinary depth testing, lights and shadows. Share the geometry between instances. For pixel-2d, aim an orthographic Camera at the XZ plane from above and orbit about Y; use DirectionalLight or PointLight. Free with og.render.destroyGeometry.
+#[og::aliases("sprite stacking, slice atlas, voxel sprite, pixel-2d")]
+#[og::returns("Refused for invalid dimensions, byte count, layer count or scale, an empty stack, more than 16,777,216 pixels in the selected layers or more than 262,144 exposed rectangles after merging adjacent faces of the same colour.")]
+pub fn spriteStackGeometry(
+    /// The world whose renderer owns the geometry.
+    world: World,
+    /// One part's atlas and scale.
+    desc: SpriteStackGeometryDesc,
+) -> Result<Geometry> {
+}
+
 /// Geometry from attribute arrays, as three.js BufferGeometry with its attributes set: one item per vertex in each array, triangles three indices each (or, with no indices, every three vertices).
 /// Missing normals are computed, as three.js computeVertexNormals (area-weighted: shared vertices shade smooth, an unindexed geometry flat), split at creases sharper than `crease`; missing tangents are generated when a normal map needs them. An unindexed geometry whose vertex count is not a multiple of three has no triangles: it draws nothing as an og.Mesh and is a vertex set for og.Lines and og.Points.
 #[og::desc]

@@ -122,6 +122,16 @@ macro_rules! __og_host_bindings_present {
                     desc.as_deref(),
                 ))
             }
+            fn og_render_sprite_stack_geometry(
+                &self,
+                world: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_render_sprite_stack_geometry(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
             fn og_render_buffer_geometry(
                 &self,
                 world: u32,

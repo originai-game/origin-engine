@@ -10,3 +10,4 @@ pub mod scene;
 #[cfg(feature = "authoring")]
 pub mod skin;
 mod tessellate;
+pub mod voxel;

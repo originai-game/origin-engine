@@ -2,6 +2,13 @@
 
 use super::*;
 
+mod sprite_stack;
+
+pub fn og_render_sprite_stack_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
+    let d = wire::decode(desc, "desc")?;
+    make(world, sprite_stack::mesh(d)?, false, false)
+}
+
 // ── geometry ────────────────────────────────────────────────────────────────
 
 /// Adds a made geometry: drawn, its BVH built, and (`physics`) a Collider.mesh.

@@ -52,6 +52,35 @@ function must<T>(r: { ok: true; value: T } | { ok: false; reason: string }): T {
   return r.value;
 }
 
+test("sprite stacks keep atlas holes, row order and part transforms in their drawn surface", () => {
+  const engine = must(createEngine(og.game({})));
+  const w = engine.world;
+  const rgba = new Uint8Array(6 * 4 * 4);
+  // Four 3×2 cells. The first two touch vertically, the third is offset, the last is padding.
+  for (const i of [0, 3, 20, 15]) rgba.set([120, 40, 10, 1], 4 * i);
+  rgba[4] = 255; // Red but fully transparent.
+  const atlas = { width: 6, height: 4, cellWidth: 3, cellHeight: 2, layers: 3, rgba, pixelSize: 2, layerHeight: 0.5 };
+  const geometry = must(og.render.spriteStackGeometry(w, atlas));
+  const info = must(og.render.geometryInfo(w, geometry));
+  expect(info.min).toEqual({ x: -3, y: 0, z: -2 });
+  expect(info.max).toEqual({ x: 3, y: 1.5, z: 2 });
+  expect(info.triangles).toBe(24);
+  const material = must(og.render.standardMaterial(w, {}));
+  const part = must(w.spawn({ position: { x: 5, y: 0, z: 0 } }));
+  must(w.insert(part, og.Mesh, { geometry, material }));
+  const top = (x: number, z: number) => must(og.render.raycast(w, { origin: { x, y: 5, z }, direction: { x: 0, y: -1, z: 0 } }, { first: true }))[0];
+  expect(top(3, -1)?.point.y).toBe(1);
+  expect(top(5, -1)).toBeUndefined();
+  expect(top(7, 1)?.point.y).toBe(1.5);
+  must(w.set(part, og.Transform, { position: { x: 1, y: 0, z: 0 } }));
+  expect(top(7, 1)).toBeUndefined();
+  expect(top(3, 1)?.normal.y).toBe(1);
+  for (const change of [{ cellWidth: 4 }, { layers: 5 }, { layerHeight: 0 }, { rgba: rgba.slice(4) }, { rgba: new Uint8Array(rgba.length) }]) {
+    expect(og.render.spriteStackGeometry(w, { ...atlas, ...change }).ok).toBeFalse();
+  }
+  engine.destroy();
+});
+
 /** Renders a game for `ticks` and captures it. */
 function frameOf(game: unknown, ticks = 1): Image {
   const engine = start(game);
