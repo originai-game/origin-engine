@@ -388,50 +388,60 @@ pub fn og_audio_create_sound(world: u32, desc: Option<&[u8]>) -> Result<u64, Str
     })()
 }
 
-fn synth_render(d: wire::SfxDesc) -> Result<Vec<f32>, String> {
-    use og_audio::synth::{Layer, Sample, Variation, Wave, preset_layers, render_layers_f32};
+fn synth_layers(
+    desc: &[u8],
+) -> Result<(Vec<og_audio::synth::Layer>, og_audio::synth::Variation), String> {
+    use og_audio::synth::{Layer, Sample, Variation, Wave};
+    let d: wire::SfxDesc = wire::decode(Some(desc), "desc")?;
+    let seed = d.seed.unwrap_or(1);
+    let pitch = d.pitch.unwrap_or(1.0);
+    let duration = d.duration.unwrap_or(1.0);
+    let volume = d.volume.unwrap_or(1.0);
+    let vary = d.vary.unwrap_or_default();
     for (name, val) in [
-        ("pitch", d.pitch),
-        ("duration", d.duration),
-        ("volume", d.volume),
-        ("vary", d.vary),
+        ("pitch", pitch),
+        ("duration", duration),
+        ("volume", volume),
+        ("vary", vary),
     ] {
         if !val.is_finite() {
             return Err(format!("desc.{name} must be finite"));
         }
     }
-    let layers: Vec<Layer> = if !d.layers.is_empty() {
-        let mut out = Vec::with_capacity(d.layers.len());
-        for (i, l) in d.layers.into_iter().enumerate() {
-            let nums = [
-                l.freq,
-                l.freq_end,
-                l.slide,
-                l.arp_at,
-                l.arp,
-                l.vib_depth,
-                l.vib_rate,
-                l.attack,
-                l.sustain,
-                l.decay,
-                l.sustain_level,
-                l.release,
-                l.punch,
-                l.duty,
-                l.lowpass,
-                l.lp_slide,
-                l.q,
-                l.highpass,
-                l.fm_freq,
-                l.fm_index,
-                l.drive,
-                l.gain,
-                l.delay,
-            ];
-            if nums.iter().any(|x| !x.is_finite()) {
-                return Err(format!("desc.layers[{i}] contains a non-finite parameter"));
-            }
-            let sample = l.sample.map(|s| {
+    if d.layers.is_empty() {
+        return Err("desc.layers requires at least one layer".into());
+    }
+    let mut layers = Vec::with_capacity(d.layers.len());
+    for (i, l) in d.layers.into_iter().enumerate() {
+        let nums = [
+            l.freq,
+            l.freq_end,
+            l.slide,
+            l.arp_at,
+            l.arp,
+            l.vib_depth,
+            l.vib_rate,
+            l.attack,
+            l.sustain,
+            l.decay,
+            l.sustain_level,
+            l.release,
+            l.punch,
+            l.duty,
+            l.lowpass,
+            l.lp_slide,
+            l.q,
+            l.highpass,
+            l.fm_freq,
+            l.fm_index,
+            l.drive,
+            l.gain,
+            l.delay,
+        ];
+        if nums.iter().any(|x| !x.is_finite()) {
+            return Err(format!("desc.layers[{i}] contains a non-finite parameter"));
+        }
+        let sample = l.sample.map(|s| {
                 if s.samples.is_empty() || s.samples.iter().any(|v| !v.is_finite() || v.abs() > 1.0)
                     || !(8000..=192000).contains(&s.rate) || !s.reference.is_finite() || s.reference <= 0.0
                     || l.fm_index != 0.0 || l.fm_freq != 0.0 {
@@ -439,94 +449,76 @@ fn synth_render(d: wire::SfxDesc) -> Result<Vec<f32>, String> {
                 }
                 Ok(Sample { samples: s.samples, rate: s.rate, reference: f64::from(s.reference), looping: s.r#loop }.into())
             }).transpose()?;
-            out.push(Layer {
-                wave: match l.wave {
-                    wire::SfxWave::Square => Wave::Square,
-                    wire::SfxWave::Saw => Wave::Saw,
-                    wire::SfxWave::Sine => Wave::Sine,
-                    wire::SfxWave::Triangle => Wave::Triangle,
-                    wire::SfxWave::Noise => Wave::Noise,
-                },
-                // Unset: the oscillators' 440, and white for noise.
-                freq: match l.wave {
-                    _ if l.freq > 0.0 => f64::from(l.freq),
-                    wire::SfxWave::Noise if sample.is_none() => og_audio::synth::WHITE_NOISE_FREQ,
-                    _ => og_audio::synth::L.freq,
-                },
-                sample,
-                freq_end: (l.freq_end > 0.0).then(|| f64::from(l.freq_end)),
-                slide: f64::from(l.slide),
-                arp_at: f64::from(l.arp_at),
-                arp: f64::from(l.arp),
-                vib_depth: f64::from(l.vib_depth),
-                vib_rate: f64::from(l.vib_rate),
-                attack: f64::from(l.attack).max(0.0),
-                sustain: f64::from(l.sustain).max(0.0),
-                decay: f64::from(l.decay).max(0.0),
-                sustain_level: f64::from(l.sustain_level).clamp(0.0, 1.0),
-                release: f64::from(l.release).max(0.0),
-                punch: f64::from(l.punch).clamp(0.0, 1.0),
-                duty: f64::from(l.duty).clamp(0.01, 0.99),
-                lowpass: f64::from(l.lowpass).max(0.0),
-                lp_slide: f64::from(l.lp_slide),
-                q: f64::from(l.q).max(0.0),
-                highpass: f64::from(l.highpass).max(0.0),
-                fm_freq: f64::from(l.fm_freq).max(0.0),
-                fm_index: f64::from(l.fm_index).max(0.0),
-                drive: f64::from(l.drive).max(0.0),
-                gain: f64::from(l.gain).max(0.0),
-                delay: f64::from(l.delay).max(0.0),
-            });
-        }
-        out
-    } else if !d.preset.is_empty() {
-        preset_layers(&d.preset).ok_or_else(|| {
-            let names: Vec<&str> = og_audio::synth::PRESETS.iter().map(|(n, _)| *n).collect();
-            format!(
-                "unknown sfx preset {:?}; available presets: {}",
-                d.preset,
-                names.join(", ")
-            )
-        })?
-    } else {
-        return Err("desc requires either a built-in preset or at least one layer".into());
-    };
-    let vary = f64::from(d.vary).clamp(0.0, 1.0);
-    let mut pitch = f64::from(d.pitch).clamp(0.1, 10.0);
-    let mut length = f64::from(d.duration).clamp(0.05, 20.0);
+        layers.push(Layer {
+            wave: match l.wave {
+                wire::SfxWave::Square => Wave::Square,
+                wire::SfxWave::Saw => Wave::Saw,
+                wire::SfxWave::Sine => Wave::Sine,
+                wire::SfxWave::Triangle => Wave::Triangle,
+                wire::SfxWave::Noise => Wave::Noise,
+            },
+            // Unset: the oscillators' 440, and white for noise.
+            freq: match l.wave {
+                _ if l.freq > 0.0 => l.freq,
+                wire::SfxWave::Noise if sample.is_none() => og_audio::synth::WHITE_NOISE_FREQ,
+                _ => og_audio::synth::L.freq,
+            },
+            sample,
+            freq_end: (l.freq_end > 0.0).then_some(l.freq_end),
+            slide: l.slide,
+            arp_at: l.arp_at,
+            arp: l.arp,
+            vib_depth: l.vib_depth,
+            vib_rate: l.vib_rate,
+            attack: l.attack.max(0.0),
+            sustain: l.sustain.max(0.0),
+            decay: l.decay.max(0.0),
+            sustain_level: l.sustain_level.clamp(0.0, 1.0),
+            release: l.release.max(0.0),
+            punch: l.punch.clamp(0.0, 1.0),
+            duty: l.duty.clamp(0.01, 0.99),
+            lowpass: l.lowpass.max(0.0),
+            lp_slide: l.lp_slide,
+            q: l.q.max(0.0),
+            highpass: l.highpass.max(0.0),
+            fm_freq: l.fm_freq.max(0.0),
+            fm_index: l.fm_index.max(0.0),
+            drive: l.drive.max(0.0),
+            gain: l.gain.max(0.0),
+            delay: l.delay.max(0.0),
+        });
+    }
+    let vary = f64::from(vary).clamp(0.0, 1.0);
+    let mut pitch = f64::from(pitch).clamp(0.1, 10.0);
+    let mut length = f64::from(duration).clamp(0.05, 20.0);
     if vary > 0.0 {
-        let mut r = Rng::new(d.seed ^ 0x51a3_c0de);
+        let mut r = Rng::new(seed ^ 0x51a3_c0de);
         pitch *= 1.0 + r.range(-vary, vary) * 0.25;
         length *= 1.0 + r.range(-vary, vary) * 0.25;
     }
     let v = Variation {
-        seed: d.seed,
+        seed,
         pitch,
         length,
-        volume: f64::from(d.volume).clamp(0.0, 4.0),
+        volume: f64::from(volume).clamp(0.0, 4.0),
         ..Variation::default()
     };
-    Ok(render_layers_f32(&layers, v))
+    Ok((layers, v))
 }
 
-pub fn og_audio_synth(desc: Option<&[u8]>) -> Result<wire::SfxSamples, String> {
-    let d: wire::SfxDesc = wire::decode(desc, "desc")?;
-    let samples = synth_render(d)?;
+pub fn og_audio_synth(desc: &[u8]) -> Result<wire::SfxSamples, String> {
+    let (layers, variation) = synth_layers(desc)?;
     Ok(wire::SfxSamples {
-        samples,
+        samples: og_audio::synth::render_layers_f32(&layers, variation),
         rate: og_audio::synth::RATE,
         channels: 1,
     })
 }
 
-pub fn og_audio_create_synth_sound(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
+pub fn og_audio_create_synth_sound(world: u32, desc: &[u8]) -> Result<u64, String> {
     let eng = engine(world)?;
-    let d: wire::SfxDesc = wire::decode(desc, "desc")?;
-    let samples = synth_render(d)?;
-    let pcm: Vec<i16> = samples
-        .into_iter()
-        .map(|x| (f64::from(x).clamp(-1.0, 1.0) * 32767.0).round() as i16)
-        .collect();
+    let (layers, variation) = synth_layers(desc)?;
+    let pcm = og_audio::synth::render_layers(&layers, variation);
     register_pcm_sound(
         &eng,
         "og.audio.createSynthSound",

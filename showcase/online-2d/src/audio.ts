@@ -42,12 +42,12 @@ export function startAudio(world: World): void {
   const hiss = must(world.spawn({ name: "rain-hiss", bare: true }));
   must(world.insert(hiss, og.AudioSource, { sound: rain, bus: "sfx", volume: 0, loop: true }));
   og.audio.defineCues(world, {
-    step: { preset: "footstep", volume: 0.3, vary: 0.3 },
-    hoe: { preset: "hit", volume: 0.45, pitch: 0.6 },
-    pour: { preset: "whoosh", volume: 0.4, pitch: 0.8 },
-    harvest: { preset: "pickup", volume: 0.5 },
-    sow: { preset: "click", volume: 0.4 },
-    dawn: { preset: "levelup", volume: 0.4, pitch: 0.75 },
+    step: { layers: [{ wave: "noise", attack: 0.001, sustain: 0, decay: 0.05, lowpass: 2200, highpass: 300, gain: 0.45 }], volume: 0.3, vary: 0.3 },
+    hoe: { layers: [{ wave: "noise", attack: 0.0005, sustain: 0.02, decay: 0.12, punch: 0.6, lowpass: 6000, lpSlide: -4, gain: 0.32 }, { wave: "sine", freq: 180, slide: -2, sustain: 0.02, decay: 0.12, punch: 0.5, gain: 0.36 }], volume: 0.45, pitch: 0.6 },
+    pour: { layers: [{ wave: "noise", attack: 0.15, sustain: 0.05, decay: 0.25, lowpass: 900, lpSlide: 2.5, highpass: 250, gain: 0.5 }], volume: 0.4, pitch: 0.8 },
+    harvest: { layers: [{ freq: 660, slide: 2.5, sustain: 0.03, decay: 0.09, duty: 0.3, gain: 0.35 }], volume: 0.5 },
+    sow: { layers: [{ wave: "triangle", freq: 1800, attack: 0.0005, sustain: 0, decay: 0.025, gain: 0.35 }], volume: 0.4 },
+    dawn: { layers: [{ freq: 523.25, sustain: 0.08, decay: 0.05, duty: 0.3, gain: 0.25 }, { freq: 659.25, sustain: 0.08, decay: 0.05, duty: 0.3, delay: 0.12, gain: 0.25 }, { freq: 783.99, sustain: 0.2, decay: 0.3, duty: 0.3, vibDepth: 0.01, vibRate: 6, delay: 0.24, gain: 0.3 }], volume: 0.4, pitch: 0.75 },
   });
 }
 

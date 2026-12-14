@@ -4,21 +4,19 @@
 //! `<id>#1` onward ([`crate::runtime::take_id`]), each from its own [`Variation::take`].
 
 use super::{ActionKey, CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, stamp};
-use crate::cook::source_schemas::procedural::{SampleInput, SfxInput, SfxPreset, SynthLayer};
+use crate::cook::source_schemas::procedural::{SampleInput, SfxInput, SynthLayer};
 use crate::format::{self, *};
 use crate::qoa;
 use og_blob::BlobWriter;
 
 use og_audio::synth::{
-    L, Layer, MAX_DURATION, MAX_SPREAD, RATE, Variation, WHITE_NOISE_FREQ, Wave, preset_layers,
-    render_layers,
+    L, Layer, MAX_DURATION, MAX_SPREAD, RATE, Variation, WHITE_NOISE_FREQ, Wave, render_layers,
 };
 
 use crate::runtime::{SOUND_TAKES, take_id};
 
 #[derive(Clone)]
 struct SfxDesc {
-    label: String,
     layers: Vec<Layer>,
     variation: Variation,
 }
@@ -136,26 +134,6 @@ fn description(
     input: SfxInput,
     resolve: &mut dyn FnMut(&str) -> Result<super::audio::Pcm, String>,
 ) -> Result<(SfxDesc, u32), String> {
-    let preset = input.preset.map(|preset| match preset {
-        SfxPreset::Coin => "coin",
-        SfxPreset::Pickup => "pickup",
-        SfxPreset::Powerup => "powerup",
-        SfxPreset::Jump => "jump",
-        SfxPreset::Land => "land",
-        SfxPreset::Footstep => "footstep",
-        SfxPreset::Hit => "hit",
-        SfxPreset::Hurt => "hurt",
-        SfxPreset::Explosion => "explosion",
-        SfxPreset::Laser => "laser",
-        SfxPreset::Whoosh => "whoosh",
-        SfxPreset::Door => "door",
-        SfxPreset::Death => "death",
-        SfxPreset::Click => "click",
-        SfxPreset::Select => "select",
-        SfxPreset::Back => "back",
-        SfxPreset::Error => "error",
-        SfxPreset::Levelup => "levelup",
-    });
     let defaults = Variation::default();
     let variation = Variation {
         seed: input.seed.unwrap_or(defaults.seed),
@@ -174,22 +152,13 @@ fn description(
     if !(0.0..=MAX_SPREAD).contains(&variation.spread) {
         return Err(format!("spread is {}: 0 to {MAX_SPREAD}", variation.spread));
     }
-    let mut all_layers = match preset {
-        Some(name) => preset_layers(name).ok_or_else(|| format!("no sound preset '{name}'"))?,
-        None => Vec::new(),
-    };
-    let extra = input.layers.unwrap_or_default();
-    let label = match (preset, extra.len()) {
-        (Some(name), 0) => format!("preset {name}"),
-        (Some(name), n) => format!("preset {name} + {n} layer(s)"),
-        (None, 0) => return Err("file.sfx needs a preset or at least one layer".into()),
-        (None, n) => format!("synth ({n} layer(s))"),
-    };
-    for input in extra {
-        all_layers.push(layer(input, resolve)?);
-    }
+    let layers = input
+        .layers
+        .into_iter()
+        .map(|l| layer(l, resolve))
+        .collect::<Result<Vec<_>, _>>()?;
     let len_scale = variation.length.clamp(0.1, 10.0);
-    let max_end = all_layers
+    let max_end = layers
         .iter()
         .map(|l| (l.delay + l.attack + l.sustain + l.decay + l.release) * len_scale)
         .fold(0.0, f64::max);
@@ -198,14 +167,7 @@ fn description(
             "synthesised sound is {max_end:.2} s, above the {MAX_DURATION:.0} s limit"
         ));
     }
-    Ok((
-        SfxDesc {
-            label,
-            layers: all_layers,
-            variation,
-        },
-        variants,
-    ))
+    Ok((SfxDesc { layers, variation }, variants))
 }
 
 /// Render the first take before QOA encoding, without an owning module for file samples.
@@ -226,13 +188,13 @@ fn cook_desc(desc: &SfxDesc, stamp: u64) -> Result<(Vec<u8>, String), CookError>
         frames,
         ..SoundMeta::default()
     };
-    let label = &desc.label;
     let take = match desc.variation.take {
         0 => String::new(),
         n => format!(", take {n}"),
     };
     let note = format!(
-        "{label} (seed {}{take}), {:.2} s synthesised to QOA",
+        "synth ({} layer(s)) (seed {}{take}), {:.2} s synthesised to QOA",
+        desc.layers.len(),
         desc.variation.seed,
         f64::from(frames) / f64::from(RATE)
     );

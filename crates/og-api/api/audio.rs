@@ -968,145 +968,147 @@ pub struct SfxLayerDesc {
     #[og::min(0)]
     #[og::max(48000)]
     #[og::unit(hz)]
-    pub freq: f32,
+    pub freq: f64,
     /// Optional target end frequency overriding slide when > 0 (0: use slide).
     #[og::min(0)]
     #[og::max(48000)]
     #[og::unit(hz)]
-    pub freqEnd: f32,
+    pub freqEnd: f64,
     /// Pitch slide in octaves per second.
     #[og::min(-24)]
     #[og::max(24)]
-    pub slide: f32,
+    pub slide: f64,
     /// Seconds in when the frequency multiplies by arp (0: never).
     #[og::min(0)]
     #[og::max(30)]
     #[og::unit(s)]
-    pub arpAt: f32,
+    pub arpAt: f64,
     /// Frequency multiplier applied at arpAt.
     #[og::min(0)]
     #[og::max(16)]
-    pub arp: f32,
+    pub arp: f64,
     /// Vibrato depth in octaves.
     #[og::min(0)]
     #[og::max(4)]
-    pub vibDepth: f32,
+    pub vibDepth: f64,
     /// Vibrato modulation rate.
     #[og::min(0)]
     #[og::max(100)]
     #[og::unit(hz)]
-    pub vibRate: f32,
+    pub vibRate: f64,
     /// Attack ramp duration.
     #[og::default(0.002)]
     #[og::min(0)]
     #[og::max(30)]
     #[og::unit(s)]
-    pub attack: f32,
+    pub attack: f64,
     /// Sustain duration.
     #[og::default(0.05)]
     #[og::min(0)]
     #[og::max(30)]
     #[og::unit(s)]
-    pub sustain: f32,
+    pub sustain: f64,
     /// Decay duration.
     #[og::default(0.15)]
     #[og::min(0)]
     #[og::max(30)]
     #[og::unit(s)]
-    pub decay: f32,
+    pub decay: f64,
     /// Envelope sustain level (1 keeps attack-sustain-decay; below 1 enables ADSR decay to sustainLevel).
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
-    pub sustainLevel: f32,
+    pub sustainLevel: f64,
     /// Release tail duration after sustain.
     #[og::min(0)]
     #[og::max(30)]
     #[og::unit(s)]
-    pub release: f32,
+    pub release: f64,
     /// Smoothed initial punch boost over sustain.
     #[og::min(0)]
     #[og::max(2)]
-    pub punch: f32,
+    pub punch: f64,
     /// Square pulse duty cycle.
     #[og::default(0.5)]
     #[og::min(0.02)]
     #[og::max(0.98)]
     #[og::unit(ratio)]
-    pub duty: f32,
+    pub duty: f64,
     /// Low-pass filter cutoff (0: off).
     #[og::min(0)]
     #[og::max(20000)]
     #[og::unit(hz)]
-    pub lowpass: f32,
+    pub lowpass: f64,
     /// Low-pass cutoff slide in octaves per second.
     #[og::min(-24)]
     #[og::max(24)]
-    pub lpSlide: f32,
+    pub lpSlide: f64,
     /// Low-pass resonance Q (> 0 uses a Cytomic 2-pole SVF; 0 uses one-pole).
     #[og::min(0)]
     #[og::max(20)]
-    pub q: f32,
+    pub q: f64,
     /// High-pass filter cutoff (0: off).
     #[og::min(0)]
     #[og::max(20000)]
     #[og::unit(hz)]
-    pub highpass: f32,
+    pub highpass: f64,
     /// FM modulator frequency (0: off).
     #[og::min(0)]
     #[og::max(20000)]
     #[og::unit(hz)]
-    pub fmFreq: f32,
+    pub fmFreq: f64,
     /// FM modulation index in radians (0: off).
     #[og::min(0)]
     #[og::max(32)]
-    pub fmIndex: f32,
+    pub fmIndex: f64,
     /// Soft-clip saturation drive (> 0 enables tanh waveshaping).
     #[og::min(0)]
     #[og::max(32)]
-    pub drive: f32,
+    pub drive: f64,
     /// Layer output gain.
     #[og::default(0.5)]
     #[og::min(0)]
     #[og::max(4)]
-    pub gain: f32,
+    pub gain: f64,
     /// Start delay from time 0.
     #[og::min(0)]
     #[og::max(30)]
     #[og::unit(s)]
-    pub delay: f32,
+    pub delay: f64,
 }
 
-/// Procedural sound effect synthesis specification: name a built-in `preset` (coin, pickup, powerup, jump, land, footstep, hit, hurt, explosion, laser, whoosh, door, death, click, select, back, error, levelup) or supply custom `layers` (or both; `layers` takes precedence when non-empty). Deterministic on every host.
-#[og::desc]
+/// Deterministic sound effect mixed from one or more oscillator or sample layers.
 pub struct SfxDesc {
-    /// Built-in preset name; ignored when `layers` is non-empty.
-    pub preset: String,
-    /// Custom oscillator layers to mix.
+    /// Layers to mix, in order.
     pub layers: List<SfxLayerDesc>,
     /// Deterministic RNG seed for noise and variation.
     #[og::default(1)]
+    #[og::optional]
     pub seed: u32,
     /// Global pitch multiplier.
     #[og::default(1)]
     #[og::min(0.1)]
     #[og::max(10)]
+    #[og::optional]
     pub pitch: f32,
     /// Global envelope duration multiplier.
     #[og::default(1)]
     #[og::min(0.05)]
     #[og::max(20)]
+    #[og::optional]
     pub duration: f32,
     /// Global output volume multiplier.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(4)]
+    #[og::optional]
     pub volume: f32,
     /// Randomised per-seed pitch/duration jitter share.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
+    #[og::optional]
     pub vary: f32,
 }
 
@@ -1124,10 +1126,10 @@ pub struct SfxSamples {
 /// Synthesise a deterministic procedural sound effect into a Float32Array (48 kHz mono PCM), without mutating world state.
 #[og::aliases("procedural sound, sfx synthesizer, generate audio, chiptune, sound effect")]
 #[og::returns(
-    "Refused when neither a known preset nor any layer is provided, or when a parameter is not finite."
+    "Refused when no layer is provided, or when a parameter is not finite."
 )]
 pub fn synth(
-    /// The preset or custom oscillator layers and variation settings.
+    /// The layers and variation settings.
     desc: SfxDesc,
 ) -> Result<SfxSamples> {
 }
@@ -1137,7 +1139,7 @@ pub fn synth(
 pub fn createSynthSound(
     /// The world that owns the sound.
     world: World,
-    /// The preset or custom oscillator layers and variation settings.
+    /// The layers and variation settings.
     desc: SfxDesc,
 ) -> Result<Sound> {
 }

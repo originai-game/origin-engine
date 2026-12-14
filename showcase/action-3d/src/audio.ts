@@ -25,8 +25,8 @@ function source(world: World, name: string, desc: Partial<AudioSource>, at?: { x
 export function startAudio(world: World): void {
   og.audio.defineCues(world, {
     parry: { layers: [{ wave: "triangle", freq: 1760, freqEnd: 1320, attack: 0.001, sustain: 0.02, decay: 0.5, gain: 0.35 }, { wave: "sine", freq: 2637, attack: 0.001, decay: 0.35, gain: 0.2 }] },
-    combo: { preset: "hit", pitch: 1.4, volume: 0.5 },
-    flask: { preset: "powerup", pitch: 0.7, volume: 0.6 },
+    combo: { layers: [{ wave: "noise", attack: 0.0005, sustain: 0.02, decay: 0.12, punch: 0.6, lowpass: 6000, lpSlide: -4, gain: 0.32 }, { wave: "sine", freq: 180, slide: -2, sustain: 0.02, decay: 0.12, punch: 0.5, gain: 0.36 }], pitch: 1.4, volume: 0.5 },
+    flask: { layers: [{ freq: 330, slide: 2.2, vibDepth: 0.04, vibRate: 18, arpAt: 0.18, arp: 1.5, sustain: 0.25, decay: 0.25, duty: 0.4, gain: 0.3 }], pitch: 0.7, volume: 0.6 },
   });
 
   const music = source(world, "music", { sound: load(world, "music-combat"), bus: "music", volume: 0.32, fade: 2 });

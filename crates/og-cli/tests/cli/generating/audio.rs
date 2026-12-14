@@ -155,13 +155,13 @@ fn generated_pcm_cooks_as_an_authored_sound() {
 
     // Distinct canonical IDs let the authored declaration and listening WAV
     // coexist while describing the same sound.
-    let preset_source = r#"import { file } from '@origingame/engine/author';
-export default file.sfx({ preset: 'laser', seed: 23, pitch: 1.17, length: 0.6, volume: 0.65 });"#;
+    let zap_source = r#"import { file } from '@origingame/engine/author';
+export default file.sfx({ layers: [{freq:1500,slide:-5,sustain:0.04,decay:0.16,duty:0.2,gain:0.3}], seed: 23, pitch: 1.17, length: 0.6, volume: 0.65 });"#;
     let apply_req = serde_json::json!({
         "ops": [{
             "op": "write",
-            "path": "content/preset.ts",
-            "content": preset_source
+            "path": "content/zap.ts",
+            "content": zap_source
         }]
     });
     let applied = og()
@@ -174,9 +174,10 @@ export default file.sfx({ preset: 'laser', seed: 23, pitch: 1.17, length: 0.6, v
         .args([
             "export",
             "sfx",
-            "laser",
+            "--layers",
+            r#"{"freq":1500,"slide":-5,"sustain":0.04,"decay":0.16,"duty":0.2,"gain":0.3}"#,
             "--out",
-            "assets/listening-preset.wav",
+            "assets/listening-zap.wav",
             "--seed",
             "23",
             "--pitch",
@@ -190,13 +191,13 @@ export default file.sfx({ preset: 'laser', seed: 23, pitch: 1.17, length: 0.6, v
         .output()
         .unwrap();
     assert!(generated.status.success(), "{}", text(&generated));
-    std::fs::write(root.join("content/recording.ts"), "import {file} from '@origingame/engine/author';export default file.import({kind:'sound',source:'assets/listening-preset.wav'});").unwrap();
+    std::fs::write(root.join("content/recording.ts"), "import {file} from '@origingame/engine/author';export default file.import({kind:'sound',source:'assets/listening-zap.wav'});").unwrap();
     let out = cook();
     assert!(out.status.success(), "{}", text(&out));
     let bundle = og_cook::runtime::Bundle::open(&root.join("cooked")).unwrap();
     assert_eq!(
         bundle
-            .load_sound("base/preset")
+            .load_sound("base/zap")
             .unwrap()
             .decode()
             .unwrap()
@@ -210,7 +211,9 @@ export default file.sfx({ preset: 'laser', seed: 23, pitch: 1.17, length: 0.6, v
     );
 
     for (source, message) in [
-        ("{}", "needs a preset or at least one layer"),
+        ("{}", "layers"),
+        ("{layers:[]}", "layers"),
+        ("{preset:'coin',layers:[{}]}", "preset"),
         ("{layers:[{sustain:31}]}", "above the 30 s limit"),
         (
             "{layers:[{sample:{kind:'pcm',samples:[0],rate:8000},fmIndex:1}]}",

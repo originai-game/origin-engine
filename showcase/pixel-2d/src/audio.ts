@@ -35,14 +35,14 @@ export function startAudio(world: World): void {
   must(world.insert(player, og.AudioSource, { sound: music, bus: "music", volume: 0.55, loop: true, loopEnd: 16 * BEAT }));
   must(world.insert(player, og.Music, { bpm: BPM, beatsPerBar: 4, start: must(world.resource(og.Time)).elapsed }));
   og.audio.defineCues(world, {
-    jump: { preset: "jump", volume: 0.5 },
-    land: { preset: "land", volume: 0.6 },
-    step: { preset: "footstep", volume: 0.35, vary: 0.3 },
-    slash: { preset: "whoosh", volume: 0.6 },
-    hit: { preset: "hit" },
-    hurt: { preset: "hurt" },
-    ember: { preset: "coin", volume: 0.6 },
-    crumble: { preset: "explosion", volume: 0.5 },
+    jump: { layers: [{ freq: 280, slide: 3.5, sustain: 0.05, decay: 0.12, duty: 0.35, lowpass: 5000, gain: 0.35 }], volume: 0.5 },
+    land: { layers: [{ wave: "sine", freq: 120, slide: -3, sustain: 0.01, decay: 0.12, gain: 0.6 }, { wave: "noise", sustain: 0, decay: 0.06, lowpass: 900, gain: 0.25 }], volume: 0.6 },
+    step: { layers: [{ wave: "noise", attack: 0.001, sustain: 0, decay: 0.05, lowpass: 2200, highpass: 300, gain: 0.45 }], volume: 0.35, vary: 0.3 },
+    slash: { layers: [{ wave: "noise", attack: 0.15, sustain: 0.05, decay: 0.25, lowpass: 900, lpSlide: 2.5, highpass: 250, gain: 0.5 }], volume: 0.6 },
+    hit: { layers: [{ wave: "noise", attack: 0.0005, sustain: 0.02, decay: 0.12, punch: 0.6, lowpass: 6000, lpSlide: -4, gain: 0.32 }, { wave: "sine", freq: 180, slide: -2, sustain: 0.02, decay: 0.12, punch: 0.5, gain: 0.36 }] },
+    hurt: { layers: [{ wave: "saw", freq: 440, slide: -2.8, sustain: 0.06, decay: 0.2, punch: 0.3, lowpass: 3500, gain: 0.35 }] },
+    ember: { layers: [{ freq: 988, arpAt: 0.06, arp: 1.335, sustain: 0.05, decay: 0.22, punch: 0.4, duty: 0.25, gain: 0.35 }], volume: 0.6 },
+    crumble: { layers: [{ wave: "noise", attack: 0.002, sustain: 0.1, decay: 0.9, punch: 0.5, lowpass: 2500, lpSlide: -2, gain: 0.45 }, { wave: "sine", freq: 70, slide: -1, sustain: 0.1, decay: 0.5, gain: 0.4 }], volume: 0.5 },
   });
 }
 

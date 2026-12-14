@@ -4,8 +4,8 @@ import { checkedProject, readLook } from "./brief-look.ts";
 // The audio counterpart of artBrief: from a game's music
 // style, mood and genre (project.ts's create choices, or the platform's
 // creation form) and its premise, the request for each music cue and each
-// sound effect the game needs, plus the procedural presets `og cook`
-// synthesises instead (`file.sfx`), so a game is never silent
+// sound effect the game needs, plus standalone `file.sfx` declarations
+// for the brief's placeholders, so a game is never silent
 // while its generated audio is pending. Pure and deterministic; a public
 // contract beside artBrief.
 
@@ -13,9 +13,30 @@ import { checkedProject, readLook } from "./brief-look.ts";
 export const MUSIC_STYLES = ["chiptune", "orchestral", "electronic", "ambient", "folk", "rock"] as const;
 export type MusicStyle = (typeof MUSIC_STYLES)[number];
 
-/** og cook's procedural sound presets (og-cook's `sfx::PRESETS`, held equal by the knowledge tests). */
+/** Placeholder IDs in the platform brief. Only their layers reach the engine. */
 export const SFX_PRESETS = ["coin", "pickup", "powerup", "jump", "land", "footstep", "hit", "hurt", "explosion", "laser", "whoosh", "door", "death", "click", "select", "back", "error", "levelup"] as const;
 export type SfxPreset = (typeof SFX_PRESETS)[number];
+
+const LAYERS = {
+  coin: [{ freq: 988, arpAt: 0.06, arp: 1.335, sustain: 0.05, decay: 0.22, punch: 0.4, duty: 0.25, gain: 0.35 }],
+  pickup: [{ freq: 660, slide: 2.5, sustain: 0.03, decay: 0.09, duty: 0.3, gain: 0.35 }],
+  powerup: [{ freq: 330, slide: 2.2, vibDepth: 0.04, vibRate: 18, arpAt: 0.18, arp: 1.5, sustain: 0.25, decay: 0.25, duty: 0.4, gain: 0.3 }],
+  jump: [{ freq: 280, slide: 3.5, sustain: 0.05, decay: 0.12, duty: 0.35, lowpass: 5000, gain: 0.35 }],
+  land: [{ wave: "sine", freq: 120, slide: -3, sustain: 0.01, decay: 0.12, gain: 0.6 }, { wave: "noise", sustain: 0, decay: 0.06, lowpass: 900, gain: 0.25 }],
+  footstep: [{ wave: "noise", attack: 0.001, sustain: 0, decay: 0.05, lowpass: 2200, highpass: 300, gain: 0.45 }],
+  hit: [{ wave: "noise", attack: 0.0005, sustain: 0.02, decay: 0.12, punch: 0.6, lowpass: 6000, lpSlide: -4, gain: 0.32 }, { wave: "sine", freq: 180, slide: -2, sustain: 0.02, decay: 0.12, punch: 0.5, gain: 0.36 }],
+  hurt: [{ wave: "saw", freq: 440, slide: -2.8, sustain: 0.06, decay: 0.2, punch: 0.3, lowpass: 3500, gain: 0.35 }],
+  explosion: [{ wave: "noise", attack: 0.002, sustain: 0.1, decay: 0.9, punch: 0.5, lowpass: 2500, lpSlide: -2, gain: 0.45 }, { wave: "sine", freq: 70, slide: -1, sustain: 0.1, decay: 0.5, gain: 0.4 }],
+  laser: [{ freq: 1500, slide: -5, sustain: 0.04, decay: 0.16, duty: 0.2, gain: 0.3 }],
+  whoosh: [{ wave: "noise", attack: 0.15, sustain: 0.05, decay: 0.25, lowpass: 900, lpSlide: 2.5, highpass: 250, gain: 0.5 }],
+  door: [{ wave: "saw", freq: 95, slide: 0.6, vibDepth: 0.08, vibRate: 11, attack: 0.05, sustain: 0.25, decay: 0.15, lowpass: 900, gain: 0.3 }, { wave: "sine", freq: 90, slide: -2, sustain: 0.02, decay: 0.15, delay: 0.42, gain: 0.6 }],
+  death: [{ freq: 520, slide: -1.6, vibDepth: 0.05, vibRate: 9, sustain: 0.4, decay: 0.5, duty: 0.4, lowpass: 3000, gain: 0.3 }],
+  click: [{ wave: "triangle", freq: 1800, attack: 0.0005, sustain: 0, decay: 0.025, gain: 0.35 }],
+  select: [{ wave: "triangle", freq: 880, arpAt: 0.05, arp: 1.5, sustain: 0.05, decay: 0.08, gain: 0.35 }],
+  back: [{ wave: "triangle", freq: 880, arpAt: 0.05, arp: 0.75, sustain: 0.05, decay: 0.08, gain: 0.35 }],
+  error: [{ freq: 150, sustain: 0.08, decay: 0.03, duty: 0.5, lowpass: 1800, gain: 0.3 }, { freq: 150, sustain: 0.08, decay: 0.05, duty: 0.5, lowpass: 1800, delay: 0.14, gain: 0.3 }],
+  levelup: [{ freq: 523.25, sustain: 0.08, decay: 0.05, duty: 0.3, gain: 0.25 }, { freq: 659.25, sustain: 0.08, decay: 0.05, duty: 0.3, delay: 0.12, gain: 0.25 }, { freq: 783.99, sustain: 0.2, decay: 0.3, duty: 0.3, vibDepth: 0.01, vibRate: 6, delay: 0.24, gain: 0.3 }],
+} as const satisfies Record<SfxPreset, readonly unknown[]>;
 
 /** What a cue is for: when the game plays it. */
 export type MusicRole = "title" | "explore" | "action" | "boss" | "calm" | "victory" | "defeat" | "stinger";
@@ -338,7 +359,7 @@ export function audioBrief(input: AudioBriefInput): AudioBrief {
       const volume = bus === "ui" ? (id === "ui-hover" ? 0.3 : 0.6) : 1;
       presets.push({
         id, preset, seed, pitch, length, volume, file: `content/audio/${id}.ts`,
-        ts: `import { file } from "@origingame/engine/author";\n\nexport default file.sfx(${JSON.stringify({ preset, seed, pitch, length, volume }, null, 2)});\n`,
+        ts: `import { file } from "@origingame/engine/author";\n\nexport default file.sfx(${JSON.stringify({ layers: LAYERS[preset], seed, pitch, length, volume }, null, 2)});\n`,
       });
     }
     return { id, event: what, prompt: lines.join("\n"), seconds, bus, variants, preset: presetId, file: `audio/${id}.wav`, format: SFX_FORMAT };

@@ -30,7 +30,7 @@ export function startSound(world: World): void {
   if (!snap.ok) throw new Error(snap.reason);
   world.insert(snap.value, og.AudioSnapshot, { active: false, fade: 0.6, volume: [1, 0.55, 0.8, 1, 1.1], lowpass: [0, 1400] });
 
-  const page = og.audio.createSynthSound(world, { preset: "whoosh", seed: 5, pitch: 1.6, duration: 0.35, volume: 0.6 });
+  const page = og.audio.createSynthSound(world, { layers: [{ wave: "noise", attack: 0.15, sustain: 0.05, decay: 0.25, lowpass: 900, lpSlide: 2.5, highpass: 250, gain: 0.5 }], seed: 5, pitch: 1.6, duration: 0.35, volume: 0.6 });
   if (!page.ok) throw new Error(page.reason);
   const desk = world.spawn({ name: "page-turn", position: { x: 0, y: 0.95, z: -0.55 } });
   if (!desk.ok) throw new Error(desk.reason);

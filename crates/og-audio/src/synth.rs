@@ -1,5 +1,5 @@
 //! Deterministic procedural sound effects synthesizer (shared by `og-cook`'s
-//! `type sfx` pipeline and `og-runtime`'s `og.audio.synth` /
+//! `file.sfx` pipeline and `og-runtime`'s `og.audio.synth` /
 //! `og.audio.createSynthSound` APIs).
 //!
 //! Each layer is an oscillator (`sine`, `square`, `saw`, `triangle`, `noise`)
@@ -13,9 +13,6 @@
 use og_core::hash::splitmix64_next;
 use og_core::math::double;
 use std::f64::consts::{LN_2, LOG2_E, PI, TAU};
-
-mod presets;
-pub use presets::{PRESETS, preset_layers};
 
 /// Default synthesis sample rate (Hz).
 pub const RATE: u32 = 48_000;
@@ -121,8 +118,8 @@ pub const L: Layer = Layer {
     delay: 0.0,
 };
 
-/// Full-rate white noise marker frequency: the built-in presets' and an
-/// authored noise layer's with no `freq` (stays well above Nyquist across
+/// Full-rate white noise marker frequency for a noise layer with no
+/// `freq` (stays well above Nyquist across
 /// typical pitch scales, eliminating the 1 kHz cliff).
 pub const WHITE_NOISE_FREQ: f64 = 48_000.0;
 

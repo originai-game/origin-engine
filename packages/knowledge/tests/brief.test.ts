@@ -102,7 +102,13 @@ export default defineProject({ name:"Brief", look: {$ogRef: "base/looks/brief"},
   });
   expect(unfiltered.cues).toEqual(audio.cues);
   expect(unfiltered.sfx).toEqual(audio.sfx);
-  for (const preset of audio.presets) {
+  expect(unfiltered.presets).toEqual(audio.presets);
+  // Together these genres exercise every placeholder recipe through the cook.
+  const declarations = new Map(audio.presets.map(p => [p.id, p]));
+  for (const genre of ["action-platformer", "shooter"]) {
+    for (const p of audioBrief({ music: "ambient", mood: "cold", genre }).presets) declarations.set(p.id, p);
+  }
+  for (const preset of declarations.values()) {
     expect(preset.file).toBe(`content/audio/${preset.id}.ts`);
     mkdirSync(join(dir, "content/audio"), { recursive: true });
     writeFileSync(join(dir, preset.file), preset.ts);
@@ -116,7 +122,7 @@ export default defineProject({ name:"Brief", look: {$ogRef: "base/looks/brief"},
     stdout: new TextDecoder().decode(indexed.stdout),
     stderr: new TextDecoder().decode(indexed.stderr),
   });
-  for (const preset of audio.presets) {
+  for (const preset of declarations.values()) {
     expect(assets.find((a) => a.id === `base/audio/${preset.id}`)?.kind).toBe("sound");
   }
   // Entry, helper, transitive look and raw palette edits must all invalidate

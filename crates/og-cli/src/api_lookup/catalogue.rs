@@ -180,14 +180,6 @@ pub fn entries(root: &Path, idl: &[Entry]) -> Result<Vec<Entry>, String> {
             &data,
         )?);
     }
-    for (name, description) in og_audio::synth::PRESETS {
-        out.push(data_entry(
-            "sfx",
-            name,
-            description,
-            &json!({"preset": name, "description": description}),
-        )?);
-    }
     let counter = r#"import { Text, createSignal } from "@origingame/engine/ui";
 import { Button } from "@origingame/engine/ui/controls";
 

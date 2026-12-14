@@ -203,8 +203,7 @@ fn list_value(ix: &SearchIndex, kind: Option<&str>) -> Value {
 
 fn group(kind: &str) -> String {
     match kind {
-        "commands" | "creation" => kind.to_string(),
-        "vfx" | "sfx" | "ui" => kind.to_string(),
+        "commands" | "creation" | "vfx" | "ui" => kind.to_string(),
         "class" => "classes".to_string(),
         _ => format!("{kind}s"),
     }
@@ -256,7 +255,7 @@ pub fn load_index(path: &Path) -> std::io::Result<SearchIndex> {
 }
 
 /// The entry kinds `og api find --kind` takes.
-pub const KINDS: [&str; 23] = [
+pub const KINDS: [&str; 22] = [
     "module",
     "fn",
     "record",
@@ -277,7 +276,6 @@ pub const KINDS: [&str; 23] = [
     "vfx",
     "animation",
     "font",
-    "sfx",
     "commands",
     "creation",
 ];

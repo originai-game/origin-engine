@@ -768,17 +768,12 @@ macro_rules! __og_host_bindings_present {
                     desc.as_deref(),
                 ))
             }
-            fn og_audio_synth(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
-                $crate::host_impl::answer::<Self, _>($crate::og_audio_synth(desc.as_deref()))
+            fn og_audio_synth(&self, desc: Self::Bytes) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_audio_synth(&desc))
             }
-            fn og_audio_create_synth_sound(
-                &self,
-                world: u32,
-                desc: Option<Self::Bytes>,
-            ) -> Self::Bytes {
+            fn og_audio_create_synth_sound(&self, world: u32, desc: Self::Bytes) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_audio_create_synth_sound(
-                    world,
-                    desc.as_deref(),
+                    world, &desc,
                 ))
             }
             fn og_audio_create_stream(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {

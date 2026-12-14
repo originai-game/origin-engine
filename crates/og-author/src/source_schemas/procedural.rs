@@ -148,11 +148,9 @@ impl EffectTextureInput {
 pub struct Pcm(#[schemars(range(min = -1, max = 1))] pub f32);
 
 input! {
-    /// Procedural sound: optional preset plus explicit oscillator/sample layers.
-    /// At least one preset/layer and maximum rendered duration are domain checks.
+    /// Procedural sound: mix one or more oscillator or sample layers.
     #[schemars(extend("x-og-output-kind" = "sound", "x-og-aliases" = "procedural sound effect, sfxr, jsfxr, synthesised sound, coin sound, jump sound, game sfx"))]
     SfxInput {
-        preset: Option<SfxPreset>,
         seed: Option<u32>,
         pitch: Option<f64>,
         length: Option<f64>,
@@ -164,29 +162,10 @@ input! {
         /// How far a seeded sound and each take differ from the declared one, as a multiple of the usual amounts (frequency and filter cutoffs 6%, slide 20%, decay 15%, duty 20%, layer gain 10%). 0 leaves only the noise different.
         #[schemars(range(min = 0, max = 4))]
         spread: Option<f64>,
-        layers: Option<Vec<SynthLayer>>,
+        #[schemars(length(min = 1))]
+        layers: Vec<SynthLayer>,
     }
 }
-words!(SfxPreset {
-    Coin,
-    Pickup,
-    Powerup,
-    Jump,
-    Land,
-    Footstep,
-    Hit,
-    Hurt,
-    Explosion,
-    Laser,
-    Whoosh,
-    Door,
-    Death,
-    Click,
-    Select,
-    Back,
-    Error,
-    Levelup
-});
 words!(Wave {
     Sine,
     Square,

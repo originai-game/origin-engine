@@ -115,7 +115,7 @@ fn delivery_packs_partition_loadable_assets_and_keep_partial_cooks_scoped() {
     for region in ["north", "expansion"] {
         write(
             &format!("content/{region}/cell.ts"),
-            "import {file} from '@origingame/engine/author';export default file.sfx({preset:'click',seed:17});",
+            "import {file} from '@origingame/engine/author';export default file.sfx({layers:[{wave:'triangle',freq:1800,attack:0.0005,sustain:0,decay:0.025,gain:0.35}],seed:17});",
         );
         write(
             &format!("content/{region}/room.ts"),
