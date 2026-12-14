@@ -4,6 +4,21 @@
 // instead of searching the frames again, and writes no depth.
 @group(2) @binding(5) var imp_view_depth: texture_storage_2d<rg32float, read>;
 
+// Before the atlas march: even the nearest surface imp_owned accepts
+// cannot win against a closer foreground pixel. Project the transformed
+// shell on the view axis (also valid for shear), including this pixel's sway.
+@fragment
+fn fs_impostor_behind_prepass(in: ImpostorOut) -> ImpostorPrepass {
+  imp_set_level(in.uv01.xy);
+  let axis = frame.view_forward.xyz;
+  let axes = imp_inverse_transpose(mat3x3f(in.m0, in.m1, in.m2));
+  let reach = length(transpose(axes) * axis) * scatter.impostor.w * IMP_SHELL;
+  let centre = in.centre + (in.world - in.rest);
+  let near = dot(centre - frame.view_pos.xyz, axis) - reach;
+  let depth = textureLoad(imp_view_depth, vec2i(in.clip.xy)).x;
+  return imp_prepass(in, !is_sky_depth(depth) && depth + 0.01 < near);
+}
+
 // The card's colour where the prepass kept the surface it stands for: that
 // point rebuilt from the view depth along the pixel's ray, and the pixel
 // kept where the card owns it (imp_owned, which the prepass asked of the

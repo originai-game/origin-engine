@@ -353,6 +353,7 @@ impl ScatterRenderer {
             self.stood.clear();
             return ScatterBatches {
                 scatters: batches,
+                split_depth: false,
                 probes: Vec::new(),
                 impostors,
                 cards,
@@ -1092,6 +1093,7 @@ impl ScatterRenderer {
                 }
             }
             let places = cull.prepare(device, queue, &cull_items, lod);
+            cull.split_depth &= self.samples == 1 && self.card_depth.is_some();
             if count > 0 {
                 cubes.extend(places[count..].chunks_exact(count).map(<[_]>::to_vec));
             }
@@ -1100,6 +1102,7 @@ impl ScatterRenderer {
             }
         }
         ScatterBatches {
+            split_depth: self.cull.as_ref().is_some_and(|c| c.split_depth),
             scatters: batches,
             probes: cubes,
             impostors,

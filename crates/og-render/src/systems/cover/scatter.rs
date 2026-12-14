@@ -817,6 +817,7 @@ pub(crate) struct ImpostorBatch {
 #[derive(Default)]
 pub(crate) struct ScatterBatches {
     pub scatters: Vec<ScatterBatch>,
+    pub split_depth: bool,
     /// Each due cube's lists, indexed by the original cull item.
     probes: Vec<Vec<crate::scatter_cull::Culled>>,
     pub impostors: Vec<ImpostorBatch>,
@@ -835,6 +836,8 @@ impl ScatterBatches {
 #[derive(Clone, Copy)]
 pub(crate) enum ScatterView {
     Camera,
+    Foreground,
+    Background,
     Other,
     Probe(usize),
 }
@@ -938,7 +941,7 @@ pub(crate) struct ScatterRenderer {
     card_quad: wgpu::Buffer,
     card_instances: Option<(wgpu::Buffer, u64)>,
     /// The GPU cull (with compute), whose pool holds the chunks' copies.
-    cull: Option<crate::scatter_cull::ScatterCull>,
+    pub(crate) cull: Option<crate::scatter_cull::ScatterCull>,
     /// The GPU placement (with compute) and this frame's placed chunks, in
     /// the order of their jobs.
     place: Option<crate::cover_place::CoverPlace>,

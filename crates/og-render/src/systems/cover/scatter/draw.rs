@@ -271,7 +271,9 @@ impl ScatterRenderer {
         // The main camera's prepass and lit pass draw the copies the GPU
         // cull kept for it; the other passes those it listed for them.
         use crate::scatter_cull::CullSet;
-        let camera = matches!(view, ScatterView::Camera);
+        let foreground = matches!(view, ScatterView::Foreground);
+        let background = matches!(view, ScatterView::Background);
+        let camera = foreground || background || matches!(view, ScatterView::Camera);
         let probe = match view {
             ScatterView::Probe(d) => all.probes.get(d),
             _ => None,
@@ -309,7 +311,7 @@ impl ScatterRenderer {
         let card = || {
             *impostor.get_or_init(|| {
                 let key = kind as u8 + IMPOSTOR_KIND;
-                if kind == ScatterPass::Lit
+                if (kind == ScatterPass::Lit || background)
                     && camera
                     && prepass_depth
                     && let Some(g) = card_depth
@@ -340,6 +342,9 @@ impl ScatterRenderer {
             // the chunks' lists (a chunk drawn whole draws the mesh).
             let levels = std::iter::once(Some(b.mesh)).chain(b.lods).map_while(|m| m);
             for (l, m) in levels.enumerate() {
+                if background && l != 2 {
+                    continue;
+                }
                 let group = match l.checked_sub(1).and_then(|k| b.lod_materials[k]) {
                     Some(material) => match material_group(material) {
                         Some(g) => g,
@@ -369,6 +374,14 @@ impl ScatterRenderer {
                     };
                     let Some(buffer) = &c.buffer else { continue };
                     let culled = culled_of(b, n);
+                    // Only chunks wholly in the coarsest mesh band are
+                    // deferred. Near chunks occlude cards with all levels.
+                    if l == 2 && (foreground || background) {
+                        let far = culled.is_some_and(|(_, at, set)| !at.lists_level(set, 1));
+                        if far != background {
+                            continue;
+                        }
+                    }
                     let drawn = match culled {
                         Some((_, at, set)) => at.lists_level(set, l as u32),
                         None => l == 0,
@@ -419,6 +432,9 @@ impl ScatterRenderer {
             // The same chunks' far copies as the impostor: the cull lists
             // them apart, and the vertex stages split each copy between
             // the two by its distance.
+            if foreground {
+                continue;
+            }
             let Some(m) = b.impostor else {
                 continue;
             };
@@ -464,6 +480,9 @@ impl ScatterRenderer {
                 }
                 draws += 1;
             }
+        }
+        if foreground {
+            return (draws, copies);
         }
         // The model impostors, an instanced card per batch.
         if cards_too && let Some((buffer, _)) = &self.impostor_instances {

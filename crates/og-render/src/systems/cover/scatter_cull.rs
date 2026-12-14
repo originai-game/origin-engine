@@ -157,6 +157,7 @@ pub(crate) fn source() -> String {
         wgsl!("scatter_cull.wgsl"),
         wgsl!("cull_plane.wgsl"),
         wgsl!("cull_hiz.wgsl"),
+        wgsl!("scatter_behind.wgsl"),
     ]
     .concat()
 }
@@ -455,6 +456,8 @@ pub(crate) struct CullView<'a> {
 }
 
 pub(crate) struct ScatterCull {
+    pub split_depth: bool,
+    front: Option<Front>,
     /// Compiled on the compile workers (deferred.rs) from its creation.
     pipeline: crate::deferred::Deferred<wgpu::ComputePipeline>,
     shared_layout: wgpu::BindGroupLayout,
@@ -811,6 +814,13 @@ fn texture_1x1(
         .create_view(&Default::default())
 }
 
+struct Front {
+    snapshot: wgpu::TextureView,
+    reduce: wgpu::ComputePipeline,
+    compact: wgpu::ComputePipeline,
+    groups: Vec<wgpu::BindGroup>,
+}
+
 impl ScatterCull {
     pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue, per_draw: bool) -> ScatterCull {
         let cs = wgpu::ShaderStages::COMPUTE;
@@ -913,6 +923,8 @@ impl ScatterCull {
         let uniform = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
         ScatterCull {
             pipeline,
+            split_depth: false,
+            front: None,
             view: make(
                 "scatter cull view",
                 std::mem::size_of::<ViewGpu>() as u64,
@@ -1076,6 +1088,14 @@ impl ScatterCull {
         self.frame.clear();
         self.dispatches.clear();
         let camera = &items[..items.partition_point(|i| i.probe.is_none())];
+        self.split_depth = self.per_draw.is_none()
+            && view_proj.row(3).truncate().is_normalized()
+            && camera
+                .iter()
+                .filter(|i| i.card && i.rest[0][3] > 0.)
+                .map(|i| i.copies as u64)
+                .sum::<u64>()
+                >= 128;
         self.owners.clear();
         // Restart all parts together if one was just streamed in.
         let mut reset = HashSet::new();
@@ -1254,6 +1274,56 @@ impl ScatterCull {
         out
     }
 
+    /// Snapshot this frame's foreground and compact the remaining camera lists.
+    pub(crate) fn foreground(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut crate::Encoder,
+        depth: &wgpu::TextureView,
+    ) -> &wgpu::TextureView {
+        let front = self.front.as_ref().unwrap();
+        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("scatter foreground"),
+            layout: &front.reduce.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&front.snapshot),
+                },
+            ],
+        });
+        let size = front.snapshot.texture().size();
+        let mut p = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("scatter foreground"),
+            timestamp_writes: None,
+        });
+        p.set_pipeline(&front.reduce);
+        p.set_bind_group(0, &bg, &[]);
+        p.dispatch_workgroups(size.width.div_ceil(32), size.height.div_ceil(32), 1);
+        p.set_pipeline(&front.compact);
+        for (d, g) in self.dispatches.iter().zip(&front.groups) {
+            p.set_bind_group(0, g, &[]);
+            p.dispatch_workgroups(d.count, 1, 1);
+        }
+        drop(p);
+        for r in &self.counts.slots {
+            if r.unmapped && r.copied.as_ref().map(|x| x.0) == self.counted {
+                encoder.copy_buffer_to_buffer(
+                    &self.draws,
+                    0,
+                    &r.buffer,
+                    0,
+                    self.owners.len() as u64 * DRAW_WORDS * 4,
+                );
+            }
+        }
+        &front.snapshot
+    }
+
     /// Culls this frame's chunks, as [`Self::prepare`] planned them, into
     /// the list and the draws.
     pub(crate) fn encode<'t>(
@@ -1305,6 +1375,66 @@ impl ScatterCull {
         crate::traffic::write_buffer(queue, &self.view, 0, bytemuck::bytes_of(&gpu));
         self.map_groups.begin_frame();
         self.shared_groups.begin_frame();
+        if self.split_depth {
+            let size = wgpu::Extent3d {
+                width: gpu.sizes[0],
+                height: gpu.sizes[1],
+                depth_or_array_layers: 1,
+            };
+            let snapshot = || {
+                device
+                    .create_texture(&wgpu::TextureDescriptor {
+                        label: Some("scatter foreground"),
+                        size,
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rg32Float,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING
+                            | wgpu::TextureUsages::STORAGE_BINDING,
+                        view_formats: &[],
+                        texture_binding_view_dimension: None,
+                    })
+                    .create_view(&Default::default())
+            };
+            let front = self.front.get_or_insert_with(|| {
+                let make = |name, src: String, layout| {
+                    let module = crate::gpu::shader_module(
+                        device,
+                        wgpu::ShaderModuleDescriptor {
+                            label: Some(name),
+                            source: wgpu::ShaderSource::Wgsl(src.into()),
+                        },
+                    );
+                    crate::traffic::create_compute_pipeline(
+                        device,
+                        &wgpu::ComputePipelineDescriptor {
+                            label: Some(name),
+                            layout,
+                            module: &module,
+                            entry_point: Some(name),
+                            compilation_options: Default::default(),
+                            cache: crate::pipeline_cache::of(device).as_ref(),
+                        },
+                    )
+                };
+                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("scatter behind"),
+                    bind_group_layouts: &[Some(&self.shared_layout)],
+                    immediate_size: 0,
+                });
+                Front {
+                    snapshot: snapshot(),
+                    reduce: make("snapshot_front", wgsl!("scatter_front.wgsl").into(), None),
+                    compact: make("behind", source(), Some(&layout)),
+                    groups: Vec::new(),
+                }
+            });
+            if front.snapshot.texture().size() != size {
+                front.snapshot = snapshot();
+            }
+            front.groups.clear();
+        }
         let pyramid_view = view.pyramid.map_or(&self.no_pyramid, |p| p.0);
         let shared_layout = &self.shared_layout;
         let view_buf = &self.view;
@@ -1319,58 +1449,64 @@ impl ScatterCull {
         let mut map_bgs: Vec<wgpu::BindGroup> = Vec::with_capacity(self.dispatches.len());
         for d in &self.dispatches {
             let page_buf = &pages[d.list as usize].0;
-            let shared_key = (
-                items_buf.clone(),
-                d.first,
-                d.count,
-                page_buf.clone(),
-                draws_buf.clone(),
-                pyramid_view.clone(),
-            );
-            let sg = self
-                .shared_groups
-                .get_or_insert_with(shared_key, || {
-                    device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("scatter cull"),
-                        layout: shared_layout,
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: view_buf.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                    buffer: items_buf,
-                                    offset: u64::from(d.first) * ITEM_SLOT,
-                                    size: wgpu::BufferSize::new(u64::from(d.count) * ITEM_SLOT),
-                                }),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 2,
-                                resource: page_buf.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 3,
-                                resource: draws_buf.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 4,
-                                resource: wgpu::BindingResource::TextureView(pyramid_view),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 5,
-                                resource: wgpu::BindingResource::TextureView(view.wind.1),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 6,
-                                resource: wgpu::BindingResource::TextureView(view.trample.1),
-                            },
-                        ],
+            let mut bind = |pyramid_view: &wgpu::TextureView| {
+                let shared_key = (
+                    items_buf.clone(),
+                    d.first,
+                    d.count,
+                    page_buf.clone(),
+                    draws_buf.clone(),
+                    pyramid_view.clone(),
+                );
+                self.shared_groups
+                    .get_or_insert_with(shared_key, || {
+                        device.create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("scatter cull"),
+                            layout: shared_layout,
+                            entries: &[
+                                wgpu::BindGroupEntry {
+                                    binding: 0,
+                                    resource: view_buf.as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 1,
+                                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                        buffer: items_buf,
+                                        offset: u64::from(d.first) * ITEM_SLOT,
+                                        size: wgpu::BufferSize::new(u64::from(d.count) * ITEM_SLOT),
+                                    }),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 2,
+                                    resource: page_buf.as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 3,
+                                    resource: draws_buf.as_entire_binding(),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 4,
+                                    resource: wgpu::BindingResource::TextureView(pyramid_view),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 5,
+                                    resource: wgpu::BindingResource::TextureView(view.wind.1),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 6,
+                                    resource: wgpu::BindingResource::TextureView(view.trample.1),
+                                },
+                            ],
+                        })
                     })
-                })
-                .clone();
-            shared_bgs.push(sg);
+                    .clone()
+            };
+            shared_bgs.push(bind(pyramid_view));
+            if self.split_depth
+                && let Some(front) = &mut self.front
+            {
+                front.groups.push(bind(&front.snapshot));
+            }
             let mview = d.map.and_then(textures).unwrap_or(white);
             let mg = self
                 .map_groups

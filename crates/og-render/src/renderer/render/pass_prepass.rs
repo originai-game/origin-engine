@@ -61,7 +61,10 @@ impl Renderer {
         // with LoadOp::Load, so attachments must be stored while serial is on.
         let serial = super::settings::gpu_serial(self.frame_index);
         let stored = |name| {
-            if serial || self.graph.used_after(FramePass::Prepass, name) {
+            if serial
+                || scatter_batches.split_depth
+                || self.graph.used_after(FramePass::Prepass, name)
+            {
                 wgpu::StoreOp::Store
             } else {
                 wgpu::StoreOp::Discard
@@ -331,12 +334,48 @@ impl Renderer {
                 |m| ctx.scatter_mesh(m),
                 |c, r| view_frustum.intersects_sphere(c, r),
                 Some(fx_group),
-                scatter::ScatterView::Camera,
+                if scatter_batches.split_depth {
+                    scatter::ScatterView::Foreground
+                } else {
+                    scatter::ScatterView::Camera
+                },
                 false,
                 None,
                 cards,
             ));
             stats.prepass_draws += n;
+            if scatter_batches.split_depth {
+                drop(p);
+                let snapshot = x.cull.as_ref().unwrap().foreground(
+                    &self.device,
+                    encoder,
+                    self.graph.view(GraphTarget::LinDepth),
+                );
+                let depth = x.card_depth_group(&self.device, snapshot);
+                p = begin(
+                    encoder,
+                    false,
+                    if serial {
+                        "prepass: background"
+                    } else {
+                        "prepass"
+                    },
+                );
+                let (n, _) = bundled!("prepass: background", |p| x.draw(
+                    p,
+                    scatter::ScatterPass::Prepass,
+                    scatter_batches,
+                    |m| ctx.scatter_material(m),
+                    |m| ctx.scatter_mesh(m),
+                    |c, r| view_frustum.intersects_sphere(c, r),
+                    Some(fx_group),
+                    scatter::ScatterView::Background,
+                    true,
+                    depth.as_ref(),
+                    cards,
+                ));
+                stats.prepass_draws += n;
+            }
         }
         part!("prepass: grass");
         if let Some(x) = self.world.grass.get() {
@@ -472,6 +511,14 @@ impl Pass for PrepassPass {
         plan: Option<PrepassPlan<'f>>,
     ) -> Option<PrepassPlan<'f>> {
         plan
+    }
+
+    fn needs(plan: &PrepassPlan<'_>) -> Caps {
+        if plan.scatter_batches.split_depth {
+            Caps::COMPUTE
+        } else {
+            Caps::NONE
+        }
     }
 
     fn encode<'f>(

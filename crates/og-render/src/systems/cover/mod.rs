@@ -50,6 +50,10 @@ pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     );
     // Built only with Caps::RG32_STORAGE (wgsl_rules.rs `compat`).
     add(
+        "scatter (prepass depth) foreground",
+        wgsl!("scatter_front.wgsl").into(),
+    );
+    add(
         "scatter (prepass depth)",
         crate::scatter_lit_source(&crate::hooks::default_hooks(), true),
     );

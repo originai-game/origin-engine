@@ -494,11 +494,18 @@ struct ImpostorPrepass {
 @fragment
 fn fs_impostor_prepass(in: ImpostorOut) -> ImpostorPrepass {
   imp_set_level(in.uv01.xy);
-  let surface = imp_surface(in);
-  let leaf = imp_leaf(in, surface);
-  if (imp_cut(surface.coverage.alpha, in.clip.xy, frame.drawn.w) || dither_cut(in.fade, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, frame.drawn.w) || !imp_owned(in, surface.world, 0.0).owned) {
-    discard;
+  return imp_prepass(in, false);
+}
+
+fn imp_prepass(in: ImpostorOut, behind: bool) -> ImpostorPrepass {
+  var surface: ImpSurface;
+  var cut = behind || dither_cut(in.fade, in.clip.xy, frame.drawn.w);
+  if (!cut) {
+    surface = imp_surface(in);
+    let leaf = imp_leaf(in, surface);
+    cut = imp_cut(surface.coverage.alpha, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, frame.drawn.w) || !imp_owned(in, surface.world, 0.0).owned;
   }
+  if (cut) { discard; }
   let v = toward_eye(surface.world);
   var n = surface.normal;
   if (dot(n, v) < 0.0) { n = normalize(n - v * dot(n, v) * 1.01); }

@@ -154,6 +154,14 @@ impl ScatterRenderer {
         // at its sphere's front, for LessEqual, and takes the surface the
         // prepass found (impostor.wgsl `fs_impostor_kept`).
         let twin = match (pass, impostor, &self.card_depth) {
+            (ScatterPass::Prepass, true, Some((_, layout))) if self.samples == 1 => Some((
+                LitDesc {
+                    fs: "fs_impostor_behind",
+                    ..d.clone()
+                },
+                layout,
+                wgpu::CompareFunction::Greater,
+            )),
             _ if pass != ScatterPass::Lit || self.samples != 1 => None,
             (_, false, _) => Some((
                 LitDesc {
