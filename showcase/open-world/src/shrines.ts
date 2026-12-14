@@ -36,7 +36,7 @@ export function startShrines(world: World): void {
   const rows = og.table.rows(world, SHRINES);
   if (!rows.ok) throw new Error(rows.reason);
   const monolith = og.load.gltf(world, "base/models/wayshrine");
-  const orb = og.render.sphereGeometry(world, { radius: 0.32 });
+  const orb = og.render.sphereGeometry(world, { radius: 0.18 });
   for (const [i, row] of rows.value.entries()) {
     const data = og.table.get(world, row, Wayshrine);
     if (!data.ok) continue;
@@ -50,7 +50,7 @@ export function startShrines(world: World): void {
     if (beacon.ok) world.insert(beacon.value, og.PointLight, { color: { r: 0.25, g: 0.92, b: 0.82 }, intensity: LAMP_INTENSITY, distance: 18 });
     // The flame the relic lights, folded to nothing until then.
     const lit = world.spawn({ name: `shrine-${i}/flame`, parent: shrine.value, position: { x: 0, y: 3.7, z: 0 }, scale: { x: 0.001, y: 0.001, z: 0.001 } });
-    const glow = og.render.standardMaterial(world, { color: flame, emissive: flame, emissiveIntensity: 6, roughness: 0.4 });
+    const glow = og.render.standardMaterial(world, { color: flame, emissive: flame, emissiveIntensity: 0.85, roughness: 0.4 });
     if (lit.ok && orb.ok && glow.ok) world.insert(lit.value, og.Mesh, { geometry: orb.value, material: glow.value });
     // A ring of the flame's light thrown on the ground round the steps once the shrine burns (a decal projected straight down).
     const ring = world.spawn({ name: `shrine-${i}/ring`, parent: shrine.value, position: { x: 0, y: 1, z: 0 }, quaternion: og.transform.fromAxisAngle({ x: 1, y: 0, z: 0 }, -Math.PI / 2), scale: { x: 7, y: 7, z: 3 } });
@@ -60,6 +60,7 @@ export function startShrines(world: World): void {
     if (steps.ok) world.insert(steps.value, og.CoverClearing, { size: { x: 2.3, y: 3, z: 2.3 } });
     world.insert(shrine.value, og.Collider, { shape: "sphere", radius: WARD_RADIUS, sensor: true, layers: SENSE_LAYER, mask: 2 });
     world.insert(shrine.value, og.Interactable, { holdTicks: KINDLE_HOLD, disabled: true });
+    world.insert(shrine.value, og.WindMotor, { kind: "omni", radius: 1, bandWidth: 5, strength: 0 });
     world.insert(shrine.value, Shrine, { row, index: i, beacon: beacon.ok ? beacon.value : (0 as Entity), flame: lit.ok ? lit.value : (0 as Entity) });
   }
   const exp = world.resource(Expedition);
@@ -119,7 +120,7 @@ export const ShrineKindling = defineSystem(
   "ShrineKindling",
   {
     reads: [og.Interacted, Satchel],
-    writes: [Shrine, Expedition, ShrineKindled, og.Container, og.ItemStack, og.PointLight, og.Transform, og.Decal],
+    writes: [Shrine, Expedition, ShrineKindled, og.Container, og.ItemStack, og.PointLight, og.Transform, og.Decal, og.WindMotor],
     after: ["og.interact"],
   },
   (_q, _time, world) => {
@@ -135,6 +136,11 @@ export const ShrineKindling = defineSystem(
       og.assert.always(spent.ok, "a wayshrine is kindled only with its own relic", { index: shrine.value.index });
       if (!spent.ok) continue;
       lightShrine(world, used.target);
+      // Only a new kindling rolls a wave through the meadow, never a restored shrine.
+      const wave = og.tween.to(world, { entity: used.target, component: og.WindMotor, field: "radius", to: 16, duration: 1.6, ease: "none" });
+      if (!wave.ok) throw new Error(wave.reason);
+      const fade = og.tween.fromTo(world, { entity: used.target, component: og.WindMotor, field: "strength", from: 22, to: 0, duration: 1.6, ease: "power2.in" });
+      if (!fade.ok) throw new Error(fade.reason);
       exp.value.kindledCount += 1;
       og.assert.always(exp.value.kindledCount <= exp.value.discoveredCount, "only a discovered wayshrine is kindled");
       world.emit(ShrineKindled, { shrine: used.target, index: shrine.value.index });
@@ -157,7 +163,7 @@ export function lightShrine(world: World, entity: Entity): void {
   const ring = world.find(`shrine-${shrine.value.index}/ring`);
   if (ring !== null) {
     world.set(ring, og.Decal, { visible: true });
-    og.tween.to(world, { entity: ring, component: og.Decal, field: "opacity", to: 0.65, duration: 1.5, ease: "power2.out" });
+    og.tween.to(world, { entity: ring, component: og.Decal, field: "opacity", to: 0.1, duration: 1.5, ease: "power2.out" });
   }
   og.tween.to(world, { entity: shrine.value.flame, field: "position.y", to: 4.1, duration: 1.6, ease: "power1.inOut", delay: 0.9, repeat: -1, yoyo: true });
 }

@@ -46,9 +46,14 @@ describe("the wayshrines", () => {
         "2.7:expect:state:relics==0",
         "2.8:expect:state:liveShot==shrine",
         "2.8:get:Grove:grove.json",
+        "3:expect:entity:shrine-0:og.WindMotor.radius>1",
+        "3:expect:entity:shrine-0:og.WindMotor.radius<8",
+        "3.6:expect:entity:shrine-0:og.WindMotor.radius>8",
         "3.6:screenshot:kindled.png",
         "3.6:dump_drawn:kindled-drawn.json",
-        "3.7:quit",
+        "4.3:expect:entity:shrine-0:og.WindMotor.strength==0",
+        "5.6:expect:state:liveShot==orbit",
+        "5.7:quit",
       ].join(";"),
     });
 

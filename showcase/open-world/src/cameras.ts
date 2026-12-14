@@ -6,7 +6,7 @@ import { ShrineKindled } from "./shrines.ts";
 const KINDLE_SHOT = 2.4;
 
 /** The shots og.CameraBrain picks between: the explorer's orbit, the glide chase and the kindling close-up, and the close-up's clock. */
-export const Shots = defineResource("Shots", { orbit: Entity(), glide: Entity(), shrine: Entity(), shrineTicks: u32(0), kindleShots: u32(0) });
+export const Shots = defineResource("Shots", { orbit: Entity(), glide: Entity(), shrine: Entity(), subject: Entity(), shrineTicks: u32(0), kindleShots: u32(0) });
 
 /**
  * The explorer's camera rig: its og.OrbitCamera and an og.FollowCamera chase each pose a virtual camera,
@@ -52,11 +52,13 @@ export const CameraDirector = defineSystem(
     const s = shots.value;
     world.set(s.glide, og.VirtualCamera, { enabled: ex.value.gliding });
     for (const kindled of world.events(ShrineKindled)) {
+      if (s.subject && s.subject !== kindled.shrine) world.remove(s.subject, og.FramingCamera);
+      s.subject = kindled.shrine;
       // Rise from the steps to the flame, swinging a quarter round the shrine.
       world.insert(kindled.shrine, og.FramingCamera, {
         height: 4.2,
         centre: { x: 0, y: 2.2, z: 0 },
-        beats: [0, 0.55, 0.5, 0.6, 200, 6, KINDLE_SHOT, 0.45, 0.5, 0.45, 250, 22],
+        beats: [0, 0.55, 0.5, 0.6, 200, -6, KINDLE_SHOT, 0.45, 0.5, 0.45, 250, -22],
         vcam: s.shrine,
       });
       brain.value.solo = s.shrine;
