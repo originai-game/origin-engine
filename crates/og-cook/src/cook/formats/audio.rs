@@ -20,6 +20,7 @@
 //! to exactly the samples of the whole file.
 
 mod generate;
+pub use super::sfx::preview_sfx;
 pub use generate::Pcm as PcmInput;
 pub(crate) use generate::{derived, into_pcm};
 

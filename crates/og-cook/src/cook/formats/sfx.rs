@@ -208,6 +208,14 @@ fn description(
     ))
 }
 
+/// Render the first take before QOA encoding, without an owning module for file samples.
+pub fn preview_sfx(input: SfxInput) -> Result<Vec<i16>, String> {
+    let (desc, _) = description(input, &mut |_| {
+        Err("preview requires inline PCM; use file.sfx for sample.source".into())
+    })?;
+    Ok(render_layers(&desc.layers, desc.variation))
+}
+
 fn cook_desc(desc: &SfxDesc, stamp: u64) -> Result<(Vec<u8>, String), CookError> {
     let samples = render_layers(&desc.layers, desc.variation);
     let qoa = qoa::encode(&samples, 1, RATE).map_err(CookError)?;

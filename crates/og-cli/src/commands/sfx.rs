@@ -1,21 +1,26 @@
-//! `og export sfx`: render a procedural sound preset as a WAV.
+//! `og export sfx`: audition file.sfx layers or a named preset as a WAV.
 
 use crate::action::subprocess::stamp_ok;
 use crate::action::{Action, ActionOutput, PositionalArg, ProjectCtx, Scope};
 use crate::output_error::OgCliError;
-use og_audio::synth::{RATE, Variation, preset_layers, render_layers};
+use og_audio::synth::RATE;
+use og_cook::cook::audio::preview_sfx;
+use og_cook::cook::source_schemas::procedural::{SfxInput, SynthLayer};
 use og_core::reflect::source::schemars::{self, JsonSchema};
 use serde::Deserialize;
 use serde_json::Value;
 use std::path::Path;
 
-const USAGE: &str = "usage: og export sfx <preset> -o <file.wav> [--seed N] [--pitch P] [--length L] [--volume V] [--json]";
+const USAGE: &str = "usage: og export sfx [preset] [--layers '{\"wave\":\"sine\",\"freq\":440}'] --out <file.wav> [--seed N] [--pitch P] [--length L] [--volume V] [--json]";
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ExportSfxReq {
-    /// Procedural sound preset name (see `og api list --kind sfx`).
-    pub preset: String,
+    /// Optional preset before the authored layers (see `og api list --kind sfx`).
+    pub preset: Option<String>,
+    /// Repeat --layers with one file.sfx JSON object per layer, or pass a layers array via --input. Samples use inline PCM only.
+    #[schemars(with = "Option<Vec<SynthLayer>>")]
+    pub layers: Option<Vec<Value>>,
     /// Output `.wav` file path.
     pub out: String,
     /// Deterministic RNG seed.
@@ -32,6 +37,22 @@ pub struct ExportSfxReq {
     pub volume: Option<f64>,
 }
 
+impl ExportSfxReq {
+    fn preview(&self) -> Result<Vec<i16>, String> {
+        let input = SfxInput::schema()
+            .decode(serde_json::json!({
+                "preset": self.preset,
+                "layers": self.layers,
+                "seed": self.seed,
+                "pitch": self.pitch,
+                "length": self.length,
+                "volume": self.volume,
+            }))
+            .map_err(|e| e.to_string())?;
+        preview_sfx(input)
+    }
+}
+
 pub struct ExportSfxAction;
 
 impl Action for ExportSfxAction {
@@ -40,53 +61,26 @@ impl Action for ExportSfxAction {
 
     const NAME: &'static str = "export.sfx";
     const CLI_PATH: &'static str = "export sfx";
-    const SUMMARY: &'static str = "Synthesize a procedural sound to WAV";
+    const SUMMARY: &'static str = "Preview file.sfx layers or a preset as WAV";
     const SCOPE: Scope = Scope::Author;
     const POSITIONALS: &'static [PositionalArg] = &[PositionalArg {
         field: "preset",
-        required: true,
+        required: false,
         variadic: false,
     }];
 
     fn run(&self, ctx: &ProjectCtx, req: ExportSfxReq) -> Result<ActionOutput<Value>, OgCliError> {
         let invalid = |msg: String| OgCliError::new("CLI_INVALID_ARGS", msg);
-        let layers = preset_layers(&req.preset).ok_or_else(|| {
-            invalid(format!(
-                "no preset '{}'; use og api list --kind sfx. {USAGE}",
-                req.preset
-            ))
-        })?;
-        let mut v = Variation::default();
-        if let Some(seed) = req.seed {
-            v.seed = seed;
-        }
-        if let Some(pitch) = req.pitch {
-            if !pitch.is_finite() {
-                return Err(invalid("--pitch takes a finite number".into()));
-            }
-            v.pitch = pitch;
-        }
-        if let Some(length) = req.length {
-            if !length.is_finite() {
-                return Err(invalid("--length takes a finite number".into()));
-            }
-            v.length = length;
-        }
-        if let Some(volume) = req.volume {
-            if !volume.is_finite() || volume < 0.0 {
-                return Err(invalid(
-                    "--volume must be a finite nonnegative number".into(),
-                ));
-            }
-            v.volume = volume;
-        }
         let path = ctx.resolve_caller_path(&req.out);
         if !req.out.ends_with(".wav") {
             return Err(invalid(format!(
                 "--out must name a .wav; author `file.sfx(...)` TypeScript declarations directly via `og apply`. {USAGE}"
             )));
         }
-        let wav = og_audio::sink::wav_i16(render_layers(&layers, v).into_iter(), 1, RATE);
+        let samples = req
+            .preview()
+            .map_err(|e| invalid(format!("{e}. {USAGE}")))?;
+        let wav = og_audio::sink::wav_i16(samples.into_iter(), 1, RATE);
         write(&path, &wav).map_err(|e| OgCliError::new("CLI_IO_ERROR", e))?;
         let bytes = wav.len();
         let payload = serde_json::json!({
@@ -105,4 +99,49 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use og_audio::synth::{
+        L, Layer, PRESETS, Variation, WHITE_NOISE_FREQ, Wave, preset_layers, render_layers,
+    };
+    use serde_json::json;
+
+    #[test]
+    fn preview_preserves_named_sounds_and_accepts_layers_alone() {
+        for &(name, _) in PRESETS {
+            let req: ExportSfxReq = serde_json::from_value(json!({
+                "preset": name, "seed": 42, "out": "preview.wav"
+            }))
+            .unwrap();
+            let variation = Variation {
+                seed: 42,
+                ..Variation::default()
+            };
+            assert_eq!(
+                req.preview().unwrap(),
+                render_layers(&preset_layers(name).unwrap(), variation)
+            );
+        }
+        let mut req: ExportSfxReq = serde_json::from_value(json!({
+            "layers": [{"wave":"noise", "lowpass":800}], "out":"preview.wav"
+        }))
+        .unwrap();
+        let noise = Layer {
+            wave: Wave::Noise,
+            freq: WHITE_NOISE_FREQ,
+            lowpass: 800.0,
+            ..L
+        };
+        assert_eq!(
+            req.preview().unwrap(),
+            render_layers(&[noise], Variation::default())
+        );
+        req.layers = Some(vec![json!({"delay": -1})]);
+        assert!(req.preview().is_err());
+        req.layers = Some(vec![]);
+        assert!(req.preview().is_err());
+    }
 }
