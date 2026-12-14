@@ -268,6 +268,7 @@ impl WaterRenderer {
                 tick: scene.frame.tick,
                 dt: 1.0 / scene.frame.tick_rate.max(1.0),
             },
+            &self.pipelines,
         );
         let foam = self.prepare_foam(device, queue, bodies, frame, &quality);
         self.foam_steps = foam.steps as u32;
@@ -361,6 +362,10 @@ impl WaterRenderer {
                     )
                 })
                 .clone();
+            if stir_view.is_some() && body.disturbance > 0.0 {
+                self.disturbance
+                    .bind_surface(i, body, &group, prepared.shape.as_ref(), &self.quad);
+            }
             if let Some(shape) = prepared.shape.clone() {
                 draws.push(WaterDraw {
                     body: i,
@@ -468,7 +473,7 @@ impl WaterRenderer {
     ) -> Option<std::ops::Range<u32>> {
         let q0 = encoder.used();
         self.waves.encode(encoder);
-        self.disturbance.encode(encoder);
+        self.disturbance.encode(encoder, &self.pipelines);
         self.foam.encode(encoder);
         if let Some(c) = &mut self.caustics {
             c.encode(encoder);
@@ -478,7 +483,7 @@ impl WaterRenderer {
 }
 
 /// Whether `body` is drawn as the clipmap (a sea, a rectangular lake).
-fn clip_drawn(body: &WaterBody) -> bool {
+pub(super) fn clip_drawn(body: &WaterBody) -> bool {
     match &body.form {
         WaterForm::Sea(_) => true,
         WaterForm::Lake(l) => matches!(l.outline, LakeOutline::Rect(_)),

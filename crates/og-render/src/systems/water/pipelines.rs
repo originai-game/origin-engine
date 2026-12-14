@@ -42,6 +42,8 @@ fn surface_parts() -> String {
         wgsl!("water_glitter.wgsl"),
         wgsl!("water_window.wgsl"),
         wgsl!("water_surface.wgsl"),
+        wgsl!("wind_motor.wgsl"),
+        wgsl!("water_stress.wgsl"),
         wgsl!("water_curtain.wgsl"),
         wgsl!("water_mist.wgsl"),
         wgsl!("water_waterline.wgsl"),
@@ -87,6 +89,8 @@ pub(crate) struct WaterPipelines {
     /// The prepass's (clip, mesh): one sample, the prepass's four targets,
     /// tested against its depth and writing none.
     pub prepass: Deferred<[wgpu::RenderPipeline; 2]>,
+    pub stress: Deferred<wgpu::RenderPipeline>,
+    pub stress_layout: wgpu::BindGroupLayout,
     /// The falls' curtains (culled back faces) and mist (instanced), and
     /// the waterline (a full-screen triangle, untested): premultiplied over
     /// the frame, writing no depth.
@@ -152,6 +156,54 @@ impl WaterPipelines {
                     .map(|g| prepass_pipeline(&device, &pl, module.module(), g))
             })
         };
+        let stress_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("water wind"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 63,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let stress = {
+            let (device, module) = (device.clone(), module.clone());
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("water wind"),
+                bind_group_layouts: &[Some(&stress_layout), Some(layout)],
+                immediate_size: 0,
+            });
+            Deferred::anywhere(move || {
+                let module = module.module();
+                crate::traffic::create_render_pipeline(
+                    &device,
+                    &wgpu::RenderPipelineDescriptor {
+                        label: Some("water wind"),
+                        layout: Some(&layout),
+                        vertex: wgpu::VertexState {
+                            module,
+                            entry_point: Some("vs_stress"),
+                            compilation_options: Default::default(),
+                            buffers: Geometry::Mesh.buffers(),
+                        },
+                        primitive: Default::default(),
+                        depth_stencil: None,
+                        multisample: Default::default(),
+                        fragment: Some(wgpu::FragmentState {
+                            module,
+                            entry_point: Some("fs_stress"),
+                            compilation_options: Default::default(),
+                            targets: &[Some(wgpu::TextureFormat::Rg16Float.into())],
+                        }),
+                        multiview_mask: None,
+                        cache: crate::pipeline_cache::of(&device).as_ref(),
+                    },
+                )
+            })
+        };
         let over = |label: &'static str,
                     vs: &'static str,
                     fs: &'static str,
@@ -184,6 +236,8 @@ impl WaterPipelines {
             clip: lit("water", Geometry::Clip),
             mesh: lit("water mesh", Geometry::Mesh),
             prepass,
+            stress,
+            stress_layout,
             curtain: over(
                 "water curtain",
                 "vs_curtain",

@@ -181,7 +181,10 @@ fn stir_at(p: vec2<f32>) -> vec4<f32> {
     + textureSampleLevel(disturbance, water_clamp, vec2<f32>(lo.x, hi.y), 0.0)
     + textureSampleLevel(disturbance, water_clamp, vec2<f32>(hi.x, lo.y), 0.0)
     + textureSampleLevel(disturbance, water_clamp, hi, 0.0);
-  return value * (0.25 * smoothstep(0.0, 0.1, edge) * water.body.foam_color.w);
+  // The FFT continues through land. Never lift a dry part of the clipmap.
+  let shore = shore_at(p);
+  let wet = smoothstep(0.0, 0.5, min(shore.depth, shore.distance));
+  return value * (0.25 * smoothstep(0.0, 0.1, edge) * wet * water.body.foam_color.w);
 }
 
 // og.WaterSurface's height at the body's local point (x, z), bilinear; 0 without its heights or off them.
@@ -489,7 +492,10 @@ fn water_shade(in: WaterOut) -> WaterShade {
   // gale's sea breaks white against a rock, a brisk river laps a thin broken line, a pond none.
   let agitation = water.body.agitation.x;
   let band = 0.03 + 0.5 * agitation;
-  let contact = (1.0 - smoothstep(0.0, band, depth_under + 0.5 * edge_rate)) * agitation * agitation;
+  // Contact breaks in patches. A thin film at the bank cannot support a
+  // solid white ribbon, even where the foam field carries old froth in.
+  let patches = smoothstep(0.35, 0.85, value_noise2((in.rest + frame.origin.xz) * 1.7, 43));
+  let contact = (1.0 - smoothstep(0.0, band, depth_under + 0.5 * edge_rate)) * agitation * agitation * patches;
   var src: FoamSources;
   src.jacobian = ws.jacobian;
   src.surf = ws.surf;
@@ -498,8 +504,9 @@ fn water_shade(in: WaterOut) -> WaterShade {
   src.stir = stir.w;
   src.contact = contact;
   var foam_s = foam_at(in.rest, pw.footprint, src);
-  foam_s.cover *= water.body.absorption.w;
-  foam_s.lace *= water.body.absorption.w;
+  let amount = water.body.absorption.w * smoothstep(0.0, 0.16, depth_under);
+  foam_s.cover *= amount;
+  foam_s.lace *= amount;
   let f = foam_look(in.rest, flow, pw.footprint, foam_s);
   let foam_c = foam_light(f, n, l, sun_e, sky_e);
   // The light it passes falls as the layer thickens (1 - e^-4t, at least a film's), so thin foam shows the water.

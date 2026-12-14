@@ -1,89 +1,109 @@
-//! The local wind stress on the wet part of a disturbance grid. Only the
-//! rectangle touched by motors travels to `press`, in the FFT's scratch
-//! space: two pairs for its first cell and size, then (pressure, speed)
-//! pairs in row order. Even the full square fits at two pairs per vec4.
+//! Wind pressure before the first wake step. Cull by bounds here; the
+//! surface shader samples the actual height and shore at each wet cell.
 
-use super::super::extent::rest_height;
+use super::super::{draw::Shape, extent::surface, prepare::clip_drawn};
 use super::{CELL, DisturbFrame, History};
 use crate::fields::window;
-use glam::{IVec2, Vec2, Vec3, Vec3Swizzles};
+use glam::{IVec2, Vec3Swizzles};
 
-pub(super) fn raster(
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct WindStress {
+    phase: [f32; 4],
+    motors: [[f32; 4]; 3 * crate::wind_field::MAX_MOTORS],
+}
+
+pub(super) fn pack(
     frame: &DisturbFrame<'_>,
     history: History,
     target: IVec2,
     side: u32,
     seconds: f64,
-) -> Vec<[f32; 2]> {
+) -> Option<WindStress> {
     let centre = window::corner_from(target, f64::from(CELL), frame.origin.xz().as_dvec2());
-    let first = centre - Vec2::splat((side - 1) as f32 * 0.5 * CELL);
-    let (mut lo, mut hi) = (IVec2::splat(side as i32), IVec2::ZERO);
-    for m in frame.motors {
-        if !(m.radius > 0.0 && m.strength != 0.0 && m.strength.is_finite()) {
-            continue;
-        }
-        let p = m.position.xz() - first;
-        let a = ((p - m.radius) / CELL).ceil().as_ivec2().max(IVec2::ZERO);
-        let b = ((p + m.radius) / CELL)
-            .ceil()
-            .as_ivec2()
-            .min(IVec2::splat(side as i32));
-        if a.cmplt(b).all() {
-            lo = lo.min(a);
-            hi = hi.max(b);
-        }
+    let half = side as f32 * CELL * 0.5;
+    let mut nearby = frame
+        .motors
+        .iter()
+        .filter(|m| {
+            m.strength.is_finite()
+                && m.strength != 0.0
+                && m.radius > 0.0
+                && (m.position.xz() - centre).abs().max_element() < half + m.radius
+                && frame.bodies.iter().enumerate().any(|(i, b)| {
+                    if History::of(i, b) != history || b.disturbance <= 0.0 {
+                        return false;
+                    }
+                    let (_, at, lo, hi) = surface(b);
+                    let p = m.position.xz();
+                    let flat = b.heights.is_none() && clip_drawn(b);
+                    let dy = if flat { m.position.y - at.y } else { 0.0 };
+                    p.distance_squared(p.clamp(lo, hi)) + dy * dy < m.radius * m.radius
+                })
+        })
+        .collect::<Vec<_>>();
+    if nearby.is_empty() {
+        return None;
     }
-    if !lo.cmplt(hi).all() {
-        return Vec::new();
+    nearby.sort_by(|a, b| {
+        a.position
+            .distance_squared(frame.camera.position)
+            .total_cmp(&b.position.distance_squared(frame.camera.position))
+    });
+    let mut motors = [[0.0; 4]; 3 * crate::wind_field::MAX_MOTORS];
+    let count = nearby.len().min(crate::wind_field::MAX_MOTORS);
+    for (rows, m) in motors.chunks_exact_mut(3).zip(nearby) {
+        rows[0] = m.position.extend(m.kind as u8 as f32).to_array();
+        rows[1] = m.direction.extend(m.radius).to_array();
+        rows[2] = [m.strength, m.band_width, 0.0, 0.0];
     }
-    let size = hi - lo;
-    let mut data = Vec::new();
-    // Short travelling pressure ripples (about 3 m), carried along the
-    // signed wind. Anchor their phase in world cells across view rebases.
-    let phase = (seconds * 4.5).rem_euclid(std::f64::consts::TAU) as f32;
-    for z in lo.y..hi.y {
-        for x in lo.x..hi.x {
-            let cell = IVec2::new(x, z);
-            let p = first + cell.as_vec2() * CELL;
-            let Some(y) = frame.bodies.iter().enumerate().find_map(|(i, b)| {
-                (History::of(i, b) == history)
-                    .then(|| rest_height(b, p))
-                    .flatten()
-            }) else {
-                continue;
-            };
-            let point = Vec3::new(p.x, y, p.y);
-            let air = frame
-                .motors
-                .iter()
-                .fold(Vec3::ZERO, |v, m| v + m.at(point, Vec3::Y));
-            let speed = air.length();
-            if !speed.is_finite() || speed < 0.01 {
-                continue;
-            }
-            if data.is_empty() {
-                data.resize(2 + (size.x * size.y) as usize, [0.0; 2]);
-                data[0] = lo.as_vec2().to_array();
-                data[1] = size.as_vec2().to_array();
-            }
-            let pos = (target + cell - IVec2::splat(side as i32 / 2)).as_vec2() * CELL;
-            let chop = Vec3::new(
-                (2.1 * pos.x - phase.copysign(air.x)).sin(),
-                1.0 + 0.4 * (1.5 * (pos.x + pos.y) - phase).sin(),
-                (2.1 * pos.y - phase.copysign(air.z)).sin(),
-            );
-            let pressure = air.dot(chop) * (speed.min(20.0) / speed);
-            data[2 + ((z - lo.y) * size.x + x - lo.x) as usize] = [pressure, speed.min(20.0)];
-        }
+    // 2.1 and 1.5 rad/m share a period of 2π/0.3 metres.
+    let tau = std::f64::consts::TAU;
+    let offset = |v: i32| ((f64::from(v) - 0.5) * f64::from(CELL)).rem_euclid(tau / 0.3) as f32;
+    Some(WindStress {
+        phase: [
+            offset(target.x),
+            offset(target.y),
+            (seconds * 4.5).rem_euclid(tau) as f32,
+            count as f32,
+        ],
+        motors,
+    })
+}
+
+pub(super) fn raster(
+    encoder: &mut crate::Encoder,
+    view: &wgpu::TextureView,
+    pipeline: &wgpu::RenderPipeline,
+    wind: &wgpu::BindGroup,
+    bodies: &[(wgpu::BindGroup, Shape)],
+) {
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("water wind"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        ..Default::default()
+    });
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, wind, &[]);
+    for (group, shape) in bodies {
+        pass.set_bind_group(1, group, &[]);
+        shape.draw(&mut pass);
     }
-    data
 }
 
 #[test]
 fn wind_stress_tracks_the_motor_only_where_it_reaches_water() {
     use super::super::WaterBody;
     use crate::{Camera, WindMotor, WindMotorKind};
-
+    use glam::Vec3;
     let bodies = [WaterBody::default()];
     let camera = Camera::default();
     let sample = |motors: &[WindMotor]| {
@@ -96,7 +116,7 @@ fn wind_stress_tracks_the_motor_only_where_it_reaches_water() {
             tick: 0,
             dt: 1.0 / 60.0,
         };
-        raster(&frame, History::Slot(0), IVec2::ZERO, frame.side, 0.0)
+        pack(&frame, History::Slot(0), IVec2::ZERO, frame.side, 0.0)
     };
     let motor = WindMotor {
         kind: WindMotorKind::Directional,
@@ -106,31 +126,25 @@ fn wind_stress_tracks_the_motor_only_where_it_reaches_water() {
         strength: 12.0,
         ..Default::default()
     };
-    let data = sample(&[motor]);
-    assert_eq!(data[..2], [[28.0, 28.0], [8.0, 8.0]]);
-    assert_eq!(data[2 + 4 * 8 + 4][1], 12.0);
-    assert!(data[2 + 4 * 8 + 5][0] > 0.0);
     let moved = |delta| WindMotor {
         position: motor.position + delta,
         ..motor
     };
-    let edge = sample(&[moved(Vec3::X * 7.5)]);
-    assert_eq!(edge[0], [43.0, 28.0]);
-    assert_eq!(edge[2 + 4 * 8 + 4][1], 12.0);
-    assert_eq!(edge[2 + 4 * 8 + 5], [0.0; 2]); // dry bank at x = 8.25
-    assert!(sample(&[moved(Vec3::X * 11.0)]).is_empty());
-    assert!(sample(&[moved(Vec3::Y * motor.radius)]).is_empty());
-    assert!(
-        sample(&[
-            motor,
-            WindMotor {
-                strength: -motor.strength,
-                ..motor
-            }
-        ])
-        .is_empty()
-    );
-    assert!(sample(&[]).is_empty());
+    assert_eq!(sample(&[motor]).unwrap().motors[0], [0.25, 0.0, 0.25, 1.0]);
+    assert_eq!(sample(&[moved(Vec3::X * 7.5)]).unwrap().motors[0][0], 7.75);
+    assert!(sample(&[moved(Vec3::X * 11.0)]).is_none());
+    assert!(sample(&[moved(Vec3::Y * motor.radius)]).is_none());
+    let pair = sample(&[
+        motor,
+        WindMotor {
+            strength: -motor.strength,
+            ..motor
+        },
+    ])
+    .unwrap();
+    assert_eq!(pair.phase[3], 2.0);
+    assert_eq!(pair.motors[2][0], -pair.motors[5][0]);
+    assert!(sample(&[]).is_none());
 }
 
 #[test]

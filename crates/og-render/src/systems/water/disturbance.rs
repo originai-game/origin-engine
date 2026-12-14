@@ -27,6 +27,8 @@
 //! step. Without compute (the GL tier) there is none.
 
 use super::body::{WaterBody, WaterCut, WaterWakes};
+use super::draw::Shape;
+use super::pipelines::WaterPipelines;
 use crate::Camera;
 use crate::fields::window;
 use glam::{DVec2, IVec2, Vec2, Vec3, Vec3Swizzles};
@@ -174,6 +176,7 @@ impl Disturbance {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         frame: &DisturbFrame<'_>,
+        pipelines: &WaterPipelines,
     ) -> Vec<Stir> {
         if !self.compute || frame.side == 0 || frame.bodies.is_empty() {
             self.grids.clear();
@@ -224,9 +227,9 @@ impl Disturbance {
             let target = window::camera_cell(world(focus) + origin, f64::from(CELL));
             let tick = wakes.ticks.last().expect("nonempty history").0;
             let stress = if frame.motors.is_empty() || previous == Some((wakes.epoch, tick)) {
-                Vec::new()
+                None
             } else {
-                stress::raster(
+                stress::pack(
                     frame,
                     history,
                     target,
@@ -234,14 +237,14 @@ impl Disturbance {
                     tick as f64 * f64::from(wakes.dt),
                 )
             };
-            if !nearby && stress.is_empty() {
+            if !nearby && stress.is_none() {
                 continue;
             }
             let grid = self
                 .grids
                 .entry(history)
-                .or_insert_with(|| Grid::new(device, kernels));
-            if !grid.update(queue, wakes, target, centre, origin, &stress) {
+                .or_insert_with(|| Grid::new(device, kernels, &pipelines.stress_layout));
+            if !grid.update(queue, wakes, target, centre, origin, stress.as_ref()) {
                 continue;
             }
             active.push(Stir {
@@ -256,12 +259,43 @@ impl Disturbance {
         active
     }
 
+    /// Reuse the body's surface bindings, drawing a plane rather than the
+    /// view-dependent clipmap for a sea or rectangular lake.
+    pub(super) fn bind_surface(
+        &mut self,
+        i: usize,
+        body: &WaterBody,
+        group: &wgpu::BindGroup,
+        shape: Option<&Shape>,
+        quad: &(wgpu::Buffer, wgpu::Buffer),
+    ) {
+        let Some(p) = self
+            .grids
+            .get_mut(&History::of(i, body))
+            .and_then(|g| g.pending.as_mut())
+            .filter(|p| p.wind)
+        else {
+            return;
+        };
+        let shape = match shape {
+            Some(s @ Shape::Mesh { .. }) => s.clone(),
+            _ if super::prepare::clip_drawn(body) => Shape::Mesh {
+                vertices: quad.0.clone(),
+                indices: quad.1.clone(),
+                count: 6,
+                base: 0,
+            },
+            _ => return,
+        };
+        p.surfaces.push((group.clone(), shape));
+    }
+
     /// Records the steps [`Disturbance::prepare`] planned, before any pass
     /// that draws the water or steps the foam: nothing without them.
-    pub fn encode(&mut self, encoder: &mut crate::Encoder) {
+    pub fn encode(&mut self, encoder: &mut crate::Encoder, pipelines: &WaterPipelines) {
         if let Some(kernels) = &self.kernels {
             for grid in self.grids.values_mut() {
-                grid.encode(encoder, kernels);
+                grid.encode(encoder, kernels, pipelines);
             }
         }
     }
@@ -392,6 +426,8 @@ fn cuts_gpu(before: Option<&[WaterCut]>, now: &[WaterCut], at: Vec2, dt: f32) ->
 
 /// What [`Grid::encode`] records of a frame [`Grid::update`] planned.
 struct Pending {
+    wind: bool,
+    surfaces: Vec<(wgpu::BindGroup, Shape)>,
     /// Both states are set calm first.
     calm: bool,
     /// The ticks stepped, each from its own slot of the uniform.
@@ -400,6 +436,7 @@ struct Pending {
 
 struct Kernels {
     side: u32,
+    stress: wgpu::TextureView,
     layout: wgpu::BindGroupLayout,
     pipelines: crate::deferred::Deferred<[wgpu::ComputePipeline; 6]>,
 }
@@ -413,6 +450,7 @@ struct Grid {
     view: wgpu::TextureView,
     uniform: wgpu::Buffer,
     cuts: wgpu::Buffer,
+    wind_group: wgpu::BindGroup,
     spectrum: wgpu::Buffer,
     /// The wakes' epoch and the last tick stepped.
     at: Option<(u64, u64)>,
@@ -469,6 +507,14 @@ fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             entry(3, storage(true)),
             entry(4, storage(false)),
             entry(5, store(OUT_FORMAT)),
+            entry(
+                6,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
         ],
     })
 }
@@ -508,7 +554,27 @@ impl Kernels {
             p.start_at(crate::deferred::Priority::Background);
             p
         };
+        // Grids run serially: each raster is consumed before the next one.
+        let stress = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("water wind"),
+                size: wgpu::Extent3d {
+                    width: side,
+                    height: side,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rg16Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+            .create_view(&Default::default());
         Self {
+            stress,
             side,
             layout,
             pipelines,
@@ -517,7 +583,7 @@ impl Kernels {
 }
 
 impl Grid {
-    fn new(device: &wgpu::Device, kernels: &Kernels) -> Grid {
+    fn new(device: &wgpu::Device, kernels: &Kernels, wind_layout: &wgpu::BindGroupLayout) -> Grid {
         let side = kernels.side;
         let texture = |format| {
             device.create_texture(&wgpu::TextureDescriptor {
@@ -544,10 +610,25 @@ impl Grid {
             &wgpu::BufferDescriptor {
                 label: Some("water disturbance spectrum"),
                 size: 16 * u64::from(side * side),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::UNIFORM,
                 mapped_at_creation: false,
             },
         );
+        // The FFT scratch is free until the first rows pass.
+        let wind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("water wind"),
+            layout: wind_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 63,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &spectrum,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(std::mem::size_of::<stress::WindStress>() as u64),
+                }),
+            }],
+        });
         let uniform = crate::traffic::create_buffer(
             device,
             &wgpu::BufferDescriptor {
@@ -600,6 +681,10 @@ impl Grid {
                         binding: 5,
                         resource: tex(&view),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: tex(&kernels.stress),
+                    },
                 ],
             })
         };
@@ -609,6 +694,7 @@ impl Grid {
             view,
             uniform,
             cuts,
+            wind_group,
             spectrum,
             at: None,
             cell: None,
@@ -638,19 +724,19 @@ impl Grid {
         target: IVec2,
         at: Vec2,
         origin: DVec2,
-        stress: &[[f32; 2]],
+        stress: Option<&stress::WindStress>,
     ) -> bool {
         let mut ticks = plan(self.at, wakes);
         if ticks.reset {
             self.cleared = false;
-            if !stress.is_empty()
+            if stress.is_some()
                 && let Some((_, cuts)) = wakes.ticks.last()
             {
                 ticks.steps.push((None, cuts));
             }
         }
         self.at = wakes.ticks.last().map(|(t, _)| (wakes.epoch, *t));
-        self.quiet = if stress.is_empty() {
+        self.quiet = if stress.is_none() {
             unstirred(self.quiet, &ticks.steps, wakes.dt)
         } else {
             0.0
@@ -711,14 +797,11 @@ impl Grid {
             };
             // Only the present motor positions are known. Apply their impulse
             // once, before rows overwrites the spectrum with the first FFT.
-            if k == 0 && !stress.is_empty() {
+            if k == 0
+                && let Some(stress) = stress
+            {
                 p.size[0] = (dt * ticks.steps.len() as f32).min(0.1);
-                crate::traffic::write_buffer(
-                    queue,
-                    &self.spectrum,
-                    0,
-                    bytemuck::cast_slice(stress),
-                );
+                crate::traffic::write_buffer(queue, &self.spectrum, 0, bytemuck::bytes_of(stress));
             }
             params.extend_from_slice(bytemuck::bytes_of(&p));
             params.resize(params.len().next_multiple_of(SLOT as usize), 0);
@@ -730,6 +813,8 @@ impl Grid {
             crate::traffic::write_buffer(queue, &self.cuts, 0, bytemuck::cast_slice(&cuts));
         }
         self.pending = Some(Pending {
+            wind: stress.is_some(),
+            surfaces: Vec::new(),
             calm,
             steps: ticks.steps.len(),
         });
@@ -737,10 +822,24 @@ impl Grid {
     }
 
     /// Records the steps [`Grid::update`] planned: nothing without them.
-    fn encode(&mut self, encoder: &mut crate::Encoder, kernels: &Kernels) {
+    fn encode(
+        &mut self,
+        encoder: &mut crate::Encoder,
+        kernels: &Kernels,
+        pipelines: &WaterPipelines,
+    ) {
         let Some(planned) = self.pending.take() else {
             return;
         };
+        if planned.wind {
+            stress::raster(
+                encoder,
+                &kernels.stress,
+                pipelines.stress.wait(),
+                &self.wind_group,
+                &planned.surfaces,
+            );
+        }
         let groups = self.side.div_ceil(8);
         let compose = (planned.steps as u64 * SLOT) as u32;
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {

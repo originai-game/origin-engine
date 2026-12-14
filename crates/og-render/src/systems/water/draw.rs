@@ -37,7 +37,7 @@ impl Shape {
     }
 
     /// Draws it into `pass` (its pipeline and group set).
-    fn draw(&self, pass: &mut wgpu::RenderPass) -> u32 {
+    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass) -> u32 {
         match self {
             Shape::Clip { indices, ranges } => {
                 pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);

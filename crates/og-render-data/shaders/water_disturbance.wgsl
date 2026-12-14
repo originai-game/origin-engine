@@ -98,13 +98,11 @@ fn inside(i: vec2<i32>) -> f32 {
   return smoothstep(0.0, max(params.foam.y, 1e-3), d);
 }
 
-// Before the first FFT, spectrum holds the wet cells' local wind stress
-// (stress.rs). A pair per cell, zero outside the motors' rectangle.
-fn stress_at(i: vec2i, size: vec2i) -> vec2f {
-  if (any(i < vec2i(0)) || any(i >= size)) { return vec2f(0.0); }
-  let j = u32(i.y * size.x + i.x);
-  let pair = spectrum[1u + j / 2u];
-  return select(pair.xy, pair.zw, (j & 1u) != 0u);
+// Pressure and speed rasterized over the wet surface before the first step.
+@group(0) @binding(6) var stress: texture_2d<f32>;
+fn stress_at(i: vec2i) -> vec2f {
+  if (any(i < vec2i(0)) || any(i >= vec2i(i32(N)))) { return vec2f(0.0); }
+  return textureLoad(stress, i, 0).xy;
 }
 
 @compute @workgroup_size(8, 8)
@@ -132,13 +130,11 @@ fn press(@builtin(global_invocation_id) id: vec3<u32>) {
   s.y += 0.25 * impact;
   s.z += 0.6 * smoothstep(0.5, 6.0, -impact);
   if (params.size.x > 0.0) {
-    let j = i - vec2i(spectrum[0].xy);
-    let size = vec2i(spectrum[0].zw);
-    let wind = stress_at(j, size);
+    let wind = stress_at(i);
     // Difference the pressure so sustained downwash never pumps the mean
     // water level. Wind adds no hull dent: its crests stay visible.
-    let near = stress_at(j + vec2i(1, 0), size).x + stress_at(j - vec2i(1, 0), size).x
-             + stress_at(j + vec2i(0, 1), size).x + stress_at(j - vec2i(0, 1), size).x;
+    let near = stress_at(i + vec2i(1, 0)).x + stress_at(i - vec2i(1, 0)).x
+             + stress_at(i + vec2i(0, 1)).x + stress_at(i - vec2i(0, 1)).x;
     s.y += params.size.x * (wind.x - 0.25 * near);
     s.z += params.size.x * 2.0 * smoothstep(3.0, 14.0, wind.y);
   }
