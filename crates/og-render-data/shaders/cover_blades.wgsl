@@ -143,7 +143,9 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Grass
   o.far = grass_far(r.blade.root);
   let world_xz = r.blade.root.xz + grass.wind[0].time.zw;
   o.resolved = v.resolved;
-  o.color = grass_color(r.blade, v.t, o.far, v.resolved, world_xz) * grass_gust_sheen(grass.wind[0], world_xz, GRASS_GUST_SHEEN);
+  let wind = grass.wind[0];
+  let gust = wind.dir.w * wind_gust_share(wind, world_xz);
+  o.color = grass_color(r.blade, v.t, o.far, v.resolved, world_xz) * (1.0 + meadow_sheen(wind.dir.z, gust));
   // A narrow strip samples several stems at different depths in the
   // canopy. Filter self-shadow and ambient occlusion together.
   let top = mix(r.blade.canopy * grass.shape.x, grass.canopy.y, o.far);

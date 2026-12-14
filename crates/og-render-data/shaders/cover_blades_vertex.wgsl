@@ -149,11 +149,12 @@ struct GrassVertex {
 
 fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let b = r.blade;
-  let height = select(r.height.x, r.height.y, eye.previous);
+  var height = select(r.height.x, r.height.y, eye.previous);
   let root_width = r.width;
-  let rows = grass.rows[r.lod];
   let plane = r.local / GRASS_PLANE_STRIDE;
-  let local = r.local % GRASS_PLANE_STRIDE;
+  let shoot = (r.local % GRASS_PLANE_STRIDE) >= 16u;
+  let rows = select(grass.rows[r.lod], 2u, shoot);
+  let local = r.local % 16u;
   let has_tex = grass.style.z > 0.5;
   // An untextured LOD 2 strip is a multi-blade quad: full width, cut in fs.
   let strip = r.lod == 2u && !has_tex;
@@ -170,6 +171,12 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let yaw = b.facing * 2.0 * PI;
   let face0 = vec2<f32>(sin(yaw), cos(yaw));
   var face = select(face0, vec2<f32>(-face0.y, face0.x), plane == 1u);
+  // Turn the ribbon about its stem, keeping the foot and both crossed
+  // planes together. Authored cards and the distant cutout stay planar.
+  if (!has_tex && !strip) {
+    let twist = (b.seed - 0.5) * t * (1.0 - t * 0.35);
+    face = normalize(face + vec2f(-face.y, face.x) * twist);
+  }
   let facing_eye = dot(face, to_eye);
   let edge_on = 1.0 - abs(facing_eye);
   // Turn only the ribbon edges toward the camera. The physical centreline
@@ -184,7 +191,19 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   // snow_weight).
   let own_droop = grass.shape.z * grass_random(b, 0x7c2u) * (0.5 + 0.5 * height / max(grass.shape.x, 1e-3));
   let droop = mix(own_droop, max(own_droop, 0.55 + 0.45 * grass_random(b, 0x5a1u)), grass.limits.w);
-  let bend = select(r.bend, r.previous_bend, eye.previous);
+  var bend = select(r.bend, r.previous_bend, eye.previous);
+  var growth = 1.0;
+  if (shoot) {
+    // As the nearest band thins, its remaining roots fan out. The two
+    // leaves share wind and trampling but part along the root's own axis.
+    // Use this eye's distance so the transition contributes to velocity.
+    let start = grass.lod.x + grass.lod.z * 0.5;
+    let end = grass.lod.y - grass.lod.z * 0.5;
+    let d = length(view);
+    growth = smoothstep(start, start + grass.lod.z, d) * (1.0 - smoothstep(end - grass.lod.z, end, d));
+    height *= growth * (0.62 + 0.28 * b.clump);
+    bend = clamp(bend + flutter_dir.xz * select(-0.33, 0.33, b.seed > 0.5), vec2f(-1.0), vec2f(1.0));
+  }
   let curve = grass_curve(height, bend, droop);
   let wind = grass.wind[u32(eye.previous)];
   let flutter = flutter_dir * (0.17 * height * sway_leaf(wind.dir.z * grass.motion.x, grass.shape.w, b.seed * 37.0, wind.time.x));
@@ -197,7 +216,7 @@ fn grass_vertex(r: GrassRef, eye: GrassEye) -> GrassVertex {
   let per_pixel = (eye.view_proj * vec4<f32>(b.root, 1.0)).w * eye.pixel;
   let widen = max(1.0, grass.limits.y * per_pixel / max(root_width, 1e-6));
   let taper = select(mix(1.0, grass.style.x, pow(t, 1.4)), 1.0, strip || has_tex);
-  let width = root_width * widen * taper;
+  let width = root_width * widen * taper * select(1.0, 0.72 * growth, shoot);
   // Rounded normals: each edge's normal tilts out by about 30 degrees, so
   // the flat strip shades as a curved leaf (fading with taper at pointed tips).
   let normal = safe_normalize(cross(across, tangent), vec3f(face.x, 0.0, face.y));

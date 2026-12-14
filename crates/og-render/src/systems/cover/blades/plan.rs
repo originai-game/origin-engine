@@ -164,11 +164,10 @@ pub fn chunks(g: &Grass, density: f32, distance: f32, v: &PlanView) -> Vec<Chunk
         for cx in lo.x as u32..hi.x as u32 {
             let a = Vec2::new(cx as f32, cz as f32) * layout.chunk;
             let b = (a + layout.chunk).min(v.size);
-            let (near, far) = if v.orthographic {
-                (0.0, 0.0)
+            let near = if v.orthographic {
+                0.0
             } else {
-                let far = (eye - a).abs().max((eye - b).abs()).length() * along;
-                ((eye.clamp(a, b) - eye).length() * along, far)
+                (eye.clamp(a, b) - eye).length() * along
             };
             if !v.orthographic && near >= distance {
                 continue;
@@ -178,6 +177,13 @@ pub fn chunks(g: &Grass, density: f32, distance: f32, v: &PlanView) -> Vec<Chunk
                 Vec3::new(a.x - half.x, v.range.0, a.y - half.y),
                 Vec3::new(b.x - half.x, v.range.1 + tall, b.y - half.y),
             );
+            // grass_kept uses 3D distance. A camera above the chunk can
+            // see a higher LOD number than its horizontal span suggests.
+            let far = if v.orthographic {
+                0.0
+            } else {
+                (v.camera - lo).abs().max((v.camera - hi).abs()).length()
+            };
             out.push(ChunkView {
                 at: [cx, cz],
                 near,

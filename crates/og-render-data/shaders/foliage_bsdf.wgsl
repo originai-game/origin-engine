@@ -22,6 +22,12 @@ fn meadow_far(distance_m: f32, reach: f32) -> f32 {
   return smoothstep(0.45, 0.92, distance_m / max(reach, 1e-3));
 }
 
+// The same passing gust exposes pale undersides on the ribbons and
+// on the unresolved meadow. Steady wind changes only the lay.
+fn meadow_sheen(strength: f32, gust: f32) -> f32 {
+  return 1.5 * strength * max(gust, 0.0);
+}
+
 fn meadow_sun(optical_depth: f32, elevation: f32, far: f32) -> f32 {
   return mix(exp(-optical_depth / max(elevation, 0.08)), 0.85, far);
 }

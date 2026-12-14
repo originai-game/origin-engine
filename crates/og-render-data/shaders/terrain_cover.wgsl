@@ -15,8 +15,8 @@ struct TerrainCover {
   light: vec2<f32>,
   // The sunlight its blades and leaves let through to the eye, for the sun's own.
   through: vec3<f32>,
-  // Local slope of resolved crown relief, in world xz.
-  crown_slope: vec2<f32>,
+  // Local slope of the meadow and crown relief, in world xz.
+  slope: vec2<f32>,
   // Fraction of this floor represented by blades, and their premultiplied sky visibility.
   blades: vec2<f32>,
 };
@@ -67,8 +67,8 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
   // reach: its mean colour in its patches' tones (the field's), with the
   // grain of its tufts while a pixel resolves it.
   let low = cover_ground_seen(dist, c);
-  let grain = grad_noise2(at / 0.7, 0x9a3u) * (1.0 - smoothstep(0.3, 1.5, footprint));
-  o.albedo = mix(ground, c.ground.rgb * (1.0 + 0.22 * grain), low);
+  let grain = grad_noise2_deriv(at / 0.7, 0x9a3u) * (1.0 - smoothstep(0.3, 1.5, footprint));
+  o.albedo = mix(ground, c.ground.rgb * (1.0 + 0.22 * grain.x), low);
   // The blades shade their own floor; a closed tree canopy admits diffuse
   // skylight plus canopy-bounced indirect light (~42% under full closure),
   // never crushing the floor by single-leaf albedo (~9%).
@@ -85,6 +85,18 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
     let sky = clamp(c.root_sky / blades, 1e-4, 1.0);
     let depth = (inverseSqrt(sky) - 1.0) / 0.75;
     let handoff = meadow_far(dist, cover_view.info.z);
+    if (handoff > 0.0) {
+      // Beyond the ribbons, tuft relief is fixed in world space. Only
+      // the lay and the exposed pale tips travel with the same gusts as
+      // the blades. Filter the short wave before a pixel spans it.
+      let wind = foliage_wind_unpack(frame.foliage_wind[0]).field;
+      let wave = 1.0 - smoothstep(0.12, 0.4, footprint / WIND_WAVELENGTH);
+      let gust = wind.dir.w * wind_gust_share(wind, at) * wave;
+      let lay = wind.dir.xy * wind.dir.z * (1.0 + gust);
+      let weight = blades * handoff;
+      o.slope = weight * (0.075 * grain.yz + 0.32 * lay);
+      o.albedo += c.ground.rgb * (weight * meadow_sheen(wind.dir.z, gust));
+    }
     o.light.x -= blades * (1.0 - meadow_sun(depth, l.y, handoff));
     o.blades = vec2f(blades, blades * mix(sky, 0.8, handoff));
   }
@@ -115,7 +127,7 @@ fn terrain_cover(albedo: vec3<f32>, p: vec3<f32>, n: vec3<f32>, footprint: f32) 
     let mask = clamp(seen + relief.x * 3.0 * min(seen, gap), 0.0, 1.0);
     let hidden = mix(seen, mask, resolved) * far;
     o.blades *= 1.0 - hidden;
-    o.crown_slope = relief.yz * (0.5 * c.crown_aspect * resolved * hidden);
+    o.slope = mix(o.slope, relief.yz * (0.5 * c.crown_aspect * resolved), hidden);
     let crowns = 1.0 + 0.3 * relief.x * resolved;
     let stands = grad_noise2(at / 41.0, 0x5b1u) * (1.0 - smoothstep(41.0, 160.0, footprint));
     let tone = c.canopy.rgb * crowns * (1.0 + 0.18 * stands) * vec3<f32>(1.0 + 0.08 * stands, 1.0, 1.0 - 0.1 * stands);

@@ -140,23 +140,19 @@ pub(crate) fn show_source(vertex_storage: bool) -> String {
     .concat()
 }
 
-/// Uncrossed (indices 0..42) and crossed (indices 42..126) 7-row quad strips:
-/// a prefix of `6 * r` (uncrossed) or `12 * r` (crossed) indices draws a strip
-/// of `r` rows (1..=7). Plane 1 uses local vertices offset by 32
-/// (`cover_blades_common.wgsl` `GRASS_PLANE_STRIDE`).
+/// Each run starts with the middle tuft's shorter leaf, followed by the
+/// ordinary strip. Other draws skip that prefix (cover_blades_show `place`).
 pub(super) fn lod_indices() -> Vec<u32> {
-    const PLANE_STRIDE: u32 = 32;
-    let max_rows = LOD_ROWS[0];
-    let mut out = Vec::with_capacity((max_rows * 18) as usize);
-    for r in 0..max_rows {
-        let (l, rt) = (2 * r, 2 * r + 1);
-        out.extend_from_slice(&[l, rt, l + 2, rt, rt + 2, l + 2]);
-    }
-    for r in 0..max_rows {
-        let (l, rt) = (2 * r, 2 * r + 1);
-        out.extend_from_slice(&[l, rt, l + 2, rt, rt + 2, l + 2]);
-        let (l2, rt2) = (PLANE_STRIDE + l, PLANE_STRIDE + rt);
-        out.extend_from_slice(&[l2, rt2, l2 + 2, rt2, rt2 + 2, l2 + 2]);
+    let mut out = Vec::new();
+    for planes in 1..=2 {
+        for (offset, rows) in [(16, 2), (0, LOD_ROWS[0])] {
+            for row in 0..rows {
+                for plane in 0..planes {
+                    let l = plane * 32 + offset + 2 * row;
+                    out.extend_from_slice(&[l, l + 1, l + 2, l + 1, l + 3, l + 2]);
+                }
+            }
+        }
     }
     out
 }

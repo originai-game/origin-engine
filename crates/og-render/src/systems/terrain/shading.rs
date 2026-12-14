@@ -149,6 +149,7 @@ pub(crate) fn terrain_lit_source(vertex_storage: bool) -> String {
             crate::FRAME_WGSL,
             &SHADING.text(),
             crate::wind::WIND_COMMON_WGSL,
+            wgsl!("foliage_sway.wgsl"),
             crate::trample::READ_WGSL,
             TERRAIN_WGSL,
             TERRAIN_LAYERS_WGSL,

@@ -137,7 +137,7 @@ fn fs(in: TerrainOut) -> @location(0) vec4<f32> {
 // the height field leaves it before the horizon map (1 for the ground,
 // `stamp_sky` for a stamp's own faces).
 fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, cover: TerrainCover, normal: vec3<f32>, roughness: f32, n_geo: vec3<f32>, n_shadow: vec3<f32>, height: f32, open: f32) -> vec4<f32> {
-  var n = normalize(normal - vec3<f32>(cover.crown_slope.x, 0.0, cover.crown_slope.y) * max(normal.y, 0.0));
+  var n = normalize(normal - vec3<f32>(cover.slope.x, 0.0, cover.slope.y) * max(normal.y, 0.0));
   var s: Surface;
   s.albedo = cover.albedo;
   s.metallic = 0.0;

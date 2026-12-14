@@ -187,14 +187,16 @@ fn place(@builtin(global_invocation_id) id: vec3<u32>) {
     starts[first + s] = vec4<u32>(run, 0u);
     run += n;
   }
-  // Uncrossed: 7-row quad strip at index 0 (6 indices per row).
-  // Crossed: 7-row crossed pair at index 42 (12 indices per row).
+  // lod_indices: two rows of side shoot then seven of main leaf, first
+  // single-sided, then crossed. Authored cards carry their own silhouettes.
   let crossed = show.counts.y != 0u;
+  let row_indices = select(6u, 12u, crossed);
   for (var l = 0u; l < 3u; l++) {
     let draw = c * 4u + l;
-    draws_out[draw * 5u] = select(6u, 12u, crossed) * grass.rows[l];
+    let shoot = select(0u, 2u, l == 1u && grass.style.z < 0.5);
+    draws_out[draw * 5u] = row_indices * (grass.rows[l] + shoot);
     draws_out[draw * 5u + 1u] = shown[l];
-    draws_out[draw * 5u + 2u] = select(0u, 42u, crossed);
+    draws_out[draw * 5u + 2u] = select(0u, 54u, crossed) + row_indices * (2u - shoot);
     draws_out[draw * 5u + 3u] = draw * GRASS_LOD_STRIDE;
     draws_out[draw * 5u + 4u] = 0u;
   }

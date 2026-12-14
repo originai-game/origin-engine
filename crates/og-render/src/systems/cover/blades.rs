@@ -26,8 +26,8 @@
 //! the blades there that stand in the view (or throw their shadow into
 //! it) and that it keeps, each by its own distance (the
 //! survivors widen to keep the ground covered) at its level of detail
-//! (strips of 7 and 3 rows, then from the quality's strip distance quads
-//! each standing for four blades, dithered over a 4 m band at each
+//! (a tapered ribbon, a tuft with a shorter side shoot, then from the
+//! quality's strip distance quads standing for four blades, dithered over a 4 m band at each
 //! boundary): an indexed indirect draw per chunk and level, of the blades
 //! it shows and no other. The vertex stage reads a blade through the list
 //! and bends it in og.Wind's simulated field (foliage_sway.wgsl

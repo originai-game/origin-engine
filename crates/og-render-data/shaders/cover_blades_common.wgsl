@@ -27,8 +27,6 @@ const GRASS_WIDTH_RANGE: f32 = 4.0;
 const GRASS_LOD_STRIDE: u32 = 64u;
 // Local vertex offset of the second orthogonal plane in a crossed blade.
 const GRASS_PLANE_STRIDE: u32 = 32u;
-// How much a gust brightens the blades it presses down.
-const GRASS_GUST_SHEEN: f32 = 1.5;
 
 // The clump (a Voronoi cell of side `size`) at point `p` of the terrain's
 // space: x its tint, y another value of it (its height and dryness), both
@@ -54,12 +52,6 @@ fn grass_clump(p: vec2<f32>, size: f32, seed: u32) -> vec4<f32> {
     }
   }
   return vec4<f32>(hash_to_unit(pcg(id ^ 0x5bd1e995u)), hash_to_unit(pcg(id ^ 0x1b873593u)), (q - centre) * size);
-}
-
-// The same travelling gust that drives the stems turns up their pale
-// undersides. Steady wind has no moving bands.
-fn grass_gust_sheen(w: WindField, at: vec2<f32>, amount: f32) -> f32 {
-  return 1.0 + amount * w.dir.z * w.dir.w * max(wind_gust_share(w, at), 0.0);
 }
 
 // How cured the ground's grass is at world point `at` (0 green, 1 straw),
