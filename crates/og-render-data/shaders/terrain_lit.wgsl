@@ -66,7 +66,7 @@ fn ground_look(first: Resident, s: vec2<f32>, p: vec3<f32>, point: TerrainPoint,
     look = terrain_look(p, n, ground_rule(n, point.control), ground_lay(n), n_face, lift, dpx, dpy);
   }
   if (far.share > 0.0) {
-    let relief = macro_relief(macro_at(p + frame.origin.xyz, n), n, footprint, terrain.far.x);
+    let relief = macro_relief(macro_at(p + frame.origin.xyz, n), n, footprint, terrain.far.x, toward_eye(p));
     look.albedo = mix(look.albedo, far.albedo * relief.shade, far.share);
     look.normal = normalize(mix(look.normal, normalize(n + relief.bend), far.share));
     look.roughness = mix(look.roughness, far.roughness, far.share);

@@ -273,7 +273,7 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, rule: Rule, lay: Lay, face: vec3
       relief_share += terrain.layers[l].macro_color.w * w[k];
     }
   }
-  let relief = macro_relief(mat, n_geo, footprint, relief_share);
+  let relief = macro_relief(mat, n_geo, footprint, relief_share, toward_eye(p));
   return TerrainLook(
     albedo * relief.shade,
     normalize(normalize(normal) + relief.bend),

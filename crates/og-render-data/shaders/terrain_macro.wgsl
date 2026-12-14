@@ -145,7 +145,8 @@ struct MacroRelief {
 
 // The ridged octaves' slope (xy, along the plane's axes) and their mean
 // ridge (z), over a plane's coordinates `at`.
-fn relief_plane(at: vec2<f32>, footprint: f32) -> vec3<f32> {
+fn relief_plane(at: vec2<f32>, footprint: f32, parallax: vec2<f32>) -> vec3<f32> {
+  var height = 0.0;
   var slope = vec2<f32>(0.0);
   var ridge = 0.0;
   var seen_sum = 0.0;
@@ -154,13 +155,17 @@ fn relief_plane(at: vec2<f32>, footprint: f32) -> vec3<f32> {
   for (var j = 0u; j < octaves; j++) {
     let seen = octave_seen(period, footprint);
     if (seen > 0.0) {
-      let v = octave_noise(at, period, j, vec2<f32>(f32(j) * 17.13, f32(j) * 5.71));
+      // Project fine rock onto the coarser ridges along the eye ray.
+      // The first octave stays anchored to the measured mountain.
+      let v = octave_noise(at + height * parallax, period, j, vec2<f32>(f32(j) * 17.13, f32(j) * 5.71));
       // Ridged: spurs where the noise is at its middle, gullies at its
       // ends. A height of a tenth of the period, so every octave adds as
       // much slope.
       let side = select(-1.0, 1.0, v.x >= 0.5);
       slope += seen * 0.2 * -side * v.yz;
-      ridge += seen * (1.0 - abs(2.0 * v.x - 1.0));
+      let crest = 1.0 - abs(2.0 * v.x - 1.0);
+      ridge += seen * crest;
+      height += seen * (crest - 0.5) * (0.1 * period);
       seen_sum += seen;
     }
     period *= 0.5;
@@ -171,22 +176,25 @@ fn relief_plane(at: vec2<f32>, footprint: f32) -> vec3<f32> {
 
 // At `at` (macro_at) on ground of normal `n`, a pixel spanning `footprint`
 // metres, the layers' blended macro relief `m`.
-fn macro_relief(at: MacroAt, n: vec3<f32>, footprint: f32, m: f32) -> MacroRelief {
+fn macro_relief(at: MacroAt, n: vec3<f32>, footprint: f32, m: f32, eye: vec3<f32>) -> MacroRelief {
   var o = MacroRelief(vec3<f32>(0.0), 1.0);
   let steep = 1.0 - clamp(abs(n.y), 0.0, 1.0);
   let k = clamp(m, 0.0, 1.0) * smoothstep(0.03, 0.3, steep);
   if (k <= 0.0 || terrain.quality.y < 0.5) { return o; }
+  // Bound the tangent offset at grazing angles to avoid stretching the skyline.
+  let facing = dot(eye, n);
+  let ray = (eye - n * facing) * (k / (1.0 + abs(facing)));
   var bend = vec3<f32>(0.0);
   var ridge = 0.0;
   if (at.side_w < 1.0) {
-    let r = relief_plane(at.top, footprint);
+    let r = relief_plane(at.top, footprint, ray.xz);
     bend += vec3<f32>(-r.x, 0.0, -r.y) * (1.0 - at.side_w);
     ridge += r.z * (1.0 - at.side_w);
   }
   // Across a cliff's face at half the strength: the face's own layers
   // carry its rock near the eye, and the full relief read as melted clay.
   if (at.side_w > 0.0) {
-    let r = relief_plane(at.side, footprint);
+    let r = relief_plane(at.side, footprint, select(ray.xy, ray.zy, at.axis == 1u) * 0.5);
     let b = select(vec3<f32>(-r.x, -r.y, 0.0), vec3<f32>(0.0, -r.y, -r.x), at.axis == 1u);
     bend += b * (0.5 * at.side_w);
     ridge += (0.5 + 0.5 * (r.z - 0.5)) * at.side_w;
