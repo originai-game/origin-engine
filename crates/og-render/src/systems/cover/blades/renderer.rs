@@ -8,11 +8,13 @@ const SHADING: crate::Shading = crate::Shading::lit().weather().effects(2).decal
 
 const BLADE_BUF_DECL: &str = "@group(1) @binding(1) var<storage, read> grass_blades: array<vec4<u32>>;\nfn grass_blade_word(i: u32) -> vec4<u32> { return grass_blades[i]; }";
 
-const LIST_BUF_DECL: &str = "@group(1) @binding(7) var<storage, read> grass_list: array<u32>;\nfn grass_listed(i: u32) -> u32 { return grass_list[i]; }";
+const LIST_BUF_DECL: &str =
+    "@group(1) @binding(7) var<storage, read> grass_list: array<GrassPose>;";
 
 const SHOW_BLADE_BUF_DECL: &str = "@group(0) @binding(1) var<storage, read> grass_blades: array<vec4<u32>>;\nfn grass_blade_word(i: u32) -> vec4<u32> { return grass_blades[i]; }";
 
-const SHOW_LIST_BUF_DECL: &str = "@group(0) @binding(8) var<storage, read_write> grass_list: array<u32>;\nfn grass_list_blade(i: u32, blade: u32) { grass_list[i] = blade; }";
+const SHOW_LIST_BUF_DECL: &str =
+    "@group(0) @binding(8) var<storage, read_write> grass_list: array<GrassPose>;";
 
 const FILL_BUF_DECL: &str = "@group(0) @binding(5) var<storage, read_write> pool: array<vec4<u32>>;\nfn grass_store_blade(i: u32, words: vec4<u32>) { pool[i] = words; }";
 
@@ -20,6 +22,7 @@ fn grass_blade_wgsl(vertex_storage: bool) -> String {
     use og_gpu::shader_composer::{ShaderComposeRequest, ShaderDefines, compose};
     let base = concat!(
         wgsl!("cover_blades_view.wgsl"),
+        wgsl!("cover_blades_pose.wgsl"),
         wgsl!("cover_blades_vertex.wgsl")
     );
     compose(&ShaderComposeRequest {
@@ -127,8 +130,12 @@ pub(crate) fn show_source(vertex_storage: bool) -> String {
     [
         crate::LIBRARY_WGSL,
         crate::wind::WIND_COMMON_WGSL,
+        crate::wind::WIND_LEAN_WGSL,
+        crate::trample::READ_WGSL,
+        crate::foliage::WGSL,
         crate::ground::GRASS_COMMON_WGSL,
         wgsl!("cover_blades_view.wgsl"),
+        wgsl!("cover_blades_pose.wgsl"),
         &show,
     ]
     .concat()
@@ -214,6 +221,11 @@ impl GrassRenderer {
                 },
             )
         };
+        let lean = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
         let show_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("grass show"),
             entries: &[
@@ -226,6 +238,8 @@ impl GrassRenderer {
                 entry(6, cs, buffer(rw)),
                 entry(7, cs, buffer(rw)),
                 entry(8, cs, show_list),
+                entry(9, cs, lean),
+                entry(10, cs, lean),
             ],
         });
         let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -313,11 +327,6 @@ impl GrassRenderer {
                 crate::gpu::data_texture::data_entry(1, vs, true),
                 crate::gpu::data_texture::data_entry(7, vs, true),
             )
-        };
-        let lean = wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: false },
-            view_dimension: wgpu::TextureViewDimension::D2,
-            multisampled: false,
         };
         let draw_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("grass"),

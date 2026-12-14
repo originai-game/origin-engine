@@ -242,6 +242,17 @@ impl Renderer {
                             view_proj: cam.jittered_view_proj,
                             planes: view_frustum.planes(),
                             camera: camera.position,
+                            wind: (
+                                crate::foliage::foliage_winds(
+                                    scene,
+                                    self.history.previous_wind,
+                                    self.world.wind_field.grids(),
+                                )
+                                .1[0]
+                                    .field,
+                                &self.world.wind_field.lean_view,
+                            ),
+                            trample: (self.world.trample.grid(), &self.world.trample.view),
                             size: (self.width, self.height),
                             pyramid: self
                                 .visibility

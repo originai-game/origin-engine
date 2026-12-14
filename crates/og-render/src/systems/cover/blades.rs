@@ -302,6 +302,8 @@ pub const PAGE: u32 = 4096;
 /// the whole field evenly (its survivors widen) rather than dropping the
 /// far chunks.
 pub const POOL_BLADES: u32 = 1 << 22;
+/// Storage list stride (`cover_blades_pose.wgsl` GrassPose).
+pub(crate) const POSE_BYTES: u64 = 32;
 /// The most chunks a field holds, and so draws in a frame
 /// (cover_blades_vertex.wgsl `grass_records`).
 pub const MAX_CHUNKS: u32 = 2048;

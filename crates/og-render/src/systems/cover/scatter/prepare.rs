@@ -842,6 +842,7 @@ impl ScatterRenderer {
                         radius: mesh_r,
                         moves: sway,
                         distance: reach_m,
+                        root: [gpu.fade[0], mesh_top, wind_row[2], recovery],
                         density_map: s.density_map,
                         levels: lods.map(|l| l.map(|(_, indices, error)| (indices, error))),
                         card_from: impostor.map_or(0.0, |_| effective_impostor_distance),

@@ -103,8 +103,13 @@ impl Renderer {
                 )
             }))
         };
+        let limits = device.limits();
         let grass_vertex_storage = info.caps.contains(Caps::VERTEX_STORAGE)
-            && device.limits().max_storage_buffers_per_shader_stage >= 6;
+            && limits.max_storage_buffers_per_shader_stage >= 6
+            && limits
+                .max_storage_buffer_binding_size
+                .min(limits.max_buffer_size)
+                >= u64::from(blades::POOL_BLADES) * blades::POSE_BYTES;
         let grass = {
             let fx_layout = fx_layout.clone();
             OnDemand::new(Box::new(move || {

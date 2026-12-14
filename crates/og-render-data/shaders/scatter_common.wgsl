@@ -64,8 +64,8 @@ struct ScatterInstance {
   @location(5) m1: vec3<f32>,
   @location(6) m2: vec3<f32>,
   @location(7) m3: vec3<f32>,
-  // Its look (pbr.wgsl InstanceFxIn): zero for a copy (zw carries bitcast f32
-  // crossfade weights from scatter_cull.wgsl); a model impostor's carries how
+  // Its look: xy the culled copy's current lean, zw its crossfade weights
+  // (bitcast f32 from scatter_cull.wgsl); a model impostor's carries how
   // much of it is hidden (instance.wgsl look_hidden).
   @location(8) look: vec4<u32>,
 };
@@ -112,14 +112,6 @@ fn scatter_leaf(f: ScatterFoliage, model: mat4x4<f32>) -> MeshletLeaf {
   return meshlet_leaf(scatter.foliage[1], f.leaf, model, scatter_origin(), scatter.leaf_year);
 }
 
-// How much of a copy standing at `at` shows: 1 inside the fade, 0 past the distance.
-fn scatter_fade(at: vec3<f32>) -> f32 {
-  let d = length(at.xz - scatter.camera.xz);
-  if (d > scatter.camera.w) { return 0.0; }
-  if (scatter.camera.w <= scatter.fade.x) { return 1.0; }
-  return 1.0 - smoothstep(scatter.fade.x, scatter.camera.w, d);
-}
-
 // How much of a copy standing at `at` draws as its mesh: 1 nearer than
 // the last tenth before the impostor distance, 0 past it (0 distance:
 // always 1). The impostor draws the rest (impostor.wgsl).
@@ -152,13 +144,6 @@ fn scatter_cut(near: f32, keep: vec2<f32>, pixel: vec2<f32>, turn: u32) -> bool 
 // A clip position outside the view: the copy's triangles are culled.
 const SCATTER_GONE = vec4<f32>(2.0, 2.0, 2.0, 1.0);
 
-// A hash in [0, 1) of the copy standing at `base` (by its own place, the
-// same wherever the frame's origin and its terrain are: scatter_origin).
-fn scatter_copy_unit(base: vec3<f32>) -> f32 {
-  let at = base.xz + scatter.wind_shape.zw;
-  return hash_to_unit(hash_lowbias(bitcast<u32>(at.x) ^ hash_lowbias(bitcast<u32>(at.y))));
-}
-
 // The tone the copy standing at `base` multiplies its colour by, the same
 // for its mesh and its card: lighter or darker by up to scatter.tint.x and
 // warmer (towards yellow) or cooler (towards blue) by up to tint.y, at its
@@ -181,27 +166,12 @@ fn scatter_copy_tint(base: vec3<f32>) -> vec3<f32> {
 // shrinks smoothly (cover_blades.wgsl's blades thin and shrink the same way). No
 // pixel is dithered, so TAA sees no grain.
 fn scatter_scale(at: vec3<f32>) -> f32 {
-  let f = scatter_fade(at);
-  if (f >= 1.0) { return 1.0; }
-  return clamp(2.0 * f - scatter_copy_unit(at), 0.0, 1.0);
+  return scatter_size(length(at.xz - scatter.camera.xz), scatter.fade.x, scatter.camera.w, at.xz + scatter.wind_shape.zw);
 }
 
 // `model` scaled by `s` about its origin (the copy's root).
 fn scatter_shrunk(model: mat4x4<f32>, s: f32) -> mat4x4<f32> {
   return mat4x4<f32>(model[0] * s, model[1] * s, model[2] * s, model[3]);
-}
-
-// The copy standing at `base` with uniform scale `scale` leans by, now or
-// as last drawn (`previous`): the lean of the wind field at its root
-// (wind_common.wgsl wind_lean: the field every tier shares, or og.Wind's
-// analytic lean without it) times the scatter's sway; a trampled copy
-// parts away from what pressed it.
-fn scatter_lean(base: vec3<f32>, scale: f32, wind: WindField, previous: bool) -> vec2<f32> {
-  let lean4 = wind_lean(scatter_wind_tex, wind, base.xz);
-  // Trampled (G3): parted away from the pusher, as the grass is.
-  let tall = scatter.wind_shape.y * scale;
-  let tr = vegetation_trample(scatter_trample_tex, scatter.trample, base, tall, scatter.wind.w, previous);
-  return select(lean4.xy, lean4.zw, previous) * scatter.wind.z * (1.0 - clamp(tr.z, 0.0, 1.0)) + tr.xy * 1.2;
 }
 
 // How the wind moves a foliage mesh's vertex at `local` (its stream `f`)
@@ -210,14 +180,20 @@ fn scatter_lean(base: vec3<f32>, scale: f32, wind: WindField, previous: bool) ->
 // frame's og.Wind): as the meshlet path bends a model's tree (foliage_sway.wgsl
 // `foliage_offset`: its leaf about its anchor, its branch about its pivot,
 // the trunk about its root) by the copy's lean (`scatter_lean`).
-fn scatter_offset(local: vec3<f32>, f: ScatterFoliage, model: mat4x4<f32>, wind: FoliageWind, previous: bool) -> FoliagePose {
+fn scatter_offset(local: vec3<f32>, f: ScatterFoliage, model: mat4x4<f32>, wind: FoliageWind, previous: bool, cached: vec2u) -> FoliagePose {
   let top = scatter.wind_shape.y;
   if (scatter.wind.z <= 0.0 || top <= 0.0) {
     return FOLIAGE_REST;
   }
   var w = wind;
   w.gust_top.y = top;
-  let pose = foliage_offset(local, f.branch, f.leaf, model, w, scatter_lean(model[3].xyz, length(model[1].xyz), w.field, previous));
+  // Whole chunks have zero look words. A calm root can safely take the
+  // same fallback. Model impostors use the words for their own look.
+  var lean = bitcast<vec2f>(cached);
+  if (all(cached == vec2u(0u))) {
+    lean = scatter_lean(model[3].xyz, top * length(model[1].xyz), scatter.wind.z, scatter.wind.w, w.field, scatter.trample, previous);
+  }
+  let pose = foliage_offset(local, f.branch, f.leaf, model, w, lean);
   // Copies and cards add a world displacement, but turn their normals
   // before the instance transform.
   return FoliagePose((model * vec4f(pose.offset, 0.0)).xyz, pose.turn);

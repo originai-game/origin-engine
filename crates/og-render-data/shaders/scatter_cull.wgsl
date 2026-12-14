@@ -36,6 +36,8 @@ struct CullView {
   camera: vec4<f32>,            // xyz: the camera (frame coordinates)
   sizes: vec4<u32>,             // x, y: the pyramid's base (the frame's pixels), z: its levels (0: no occlusion)
   lod: vec4<f32>,               // metres of distance per metre of a level's error past which it draws: x for the main camera, y for the second set
+  wind: WindField,
+  trample: vec4f,
 };
 
 // scatter_cull.rs ItemGpu: one chunk.
@@ -49,6 +51,7 @@ struct CullItem {
   bands: vec4<u32>,         // x: the first level the main camera's set has a region for, y: how many it has (0: no copy draws its mesh), zw: the second set's
   source: vec4<u32>,        // x: the chunk's first vector in its page of the pool (`copies`)
   offset: vec4<f32>,        // xyz: where the copies, placed about the terrain, stand in the frame
+  root: vec4f,              // fade start, top, sway, recovery
 };
 
 // scatter_cull.rs ITEM_SLOT: a chunk's row, one per workgroup.
@@ -66,6 +69,8 @@ struct CullRow {
 // first vertex, first instance), then a pad holding the chunk's copies.
 @group(0) @binding(3) var<storage, read_write> draws: array<u32>;
 @group(0) @binding(4) var pyramid: texture_2d<f32>;
+@group(0) @binding(5) var scatter_wind_tex: texture_2d<f32>;
+@group(0) @binding(6) var scatter_trample_tex: texture_2d<f32>;
 // A page of the pool the chunks' copies live in (scatter_cull.rs
 // ChunkPool): each chunk's copies (instances.rs GpuTransform, four vectors
 // each) from its `source`, a placed chunk's count after them.
@@ -112,6 +117,7 @@ fn cull_occluded(c: vec3<f32>, r: f32) -> bool {
 struct CullRegions {
   sets: vec2<u32>,
   fade: vec2<f32>,
+  lean: vec2f,
 };
 
 fn cull_regions(k: u32) -> CullRegions {
@@ -133,11 +139,13 @@ fn cull_regions(k: u32) -> CullRegions {
   // Its mesh nearer than the impostor distance, its card from where the
   // crossfade starts (scatter_common.wgsl scatter_near).
   let d = sqrt(d2);
+  let size = scatter_size(d, item.root.x, item.shape.z, at.xz - item.offset.xz);
+  if (size <= 0.0) { return none; }
   let far = item.shape.w;
   let card = select(0u, 1u, item.bins.z == 1u && far > 0.0 && d > 0.9 * far);
   var sets = vec2<u32>(0u);
   var fade = vec2<f32>(0.0);
-  for (var s = 0u; s < 2u; s++) {
+  for (var s = 0u; s < item.bins.w; s++) {
     // The set's regions: the levels the chunk's copies can draw, as the
     // CPU bounded them (scatter_cull.rs band), then the card's.
     let first = item.bands[s * 2u];
@@ -162,8 +170,14 @@ fn cull_regions(k: u32) -> CullRegions {
   }
   let r = item.shape.x * scale + item.shape.y;
   if (cull_outside(at, r) || cull_occluded(at, r)) { sets.x = 0u; }
-  if (item.bins.w < 2u) { sets.y = 0u; }
-  return CullRegions(sets, fade);
+  var lean = vec2f(0.0);
+  // Cards clamp their scale for invertibility. Leave that tiny tail to
+  // the vertex path rather than changing the height tested for trample.
+  if (any(sets != vec2u(0u)) && item.root.z > 0.0 && size >= 1e-4) {
+    let up = vec3f(v0.w, cull_copy(k, 1u).xy) * size;
+    lean = scatter_lean(at, item.root.y * length(up), item.root.z, item.root.w, view.wind, view.trample, false);
+  }
+  return CullRegions(sets, fade, lean);
 }
 
 // Per lane, the copies it lists in each region of the two sets.
@@ -183,6 +197,7 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
   }
   var kept: array<vec2<u32>, CULL_PER_LANE>;
   var faded: array<vec2<f32>, CULL_PER_LANE>;
+  var leans: array<vec2f, CULL_PER_LANE>;
   var mine: array<vec4<u32>, 2>;
   for (var j = 0u; j < CULL_PER_LANE; j++) {
     let k = lane * CULL_PER_LANE + j;
@@ -192,6 +207,7 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
       let c = cull_regions(k);
       kept[j] = c.sets;
       faded[j] = c.fade;
+      leans[j] = c.lean;
     }
     mine[0] += cull_count(kept[j].x);
     mine[1] += cull_count(kept[j].y);
@@ -230,9 +246,7 @@ fn cull(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) chunk
         // Its look: the share of the dither its level keeps
         // (scatter_common.wgsl scatter_cut); whole outside a crossfade
         // and in the card's region.
-        var look = cull_copy(k, 3u);
-        look.z = 0.0;
-        look.w = 0.0;
+        var look = vec4f(leans[j], 0.0, 0.0);
         if (t > 0.0 && r < levels) {
           if (r == finer) { look.w = t; } else { look.z = 1.0 - t; }
         }

@@ -364,7 +364,7 @@ impl GrassRenderer {
         let list = if self.vertex_storage {
             Pool::Buffer(make(
                 "grass list",
-                u64::from(blades) * 4,
+                u64::from(blades) * super::POSE_BYTES,
                 wgpu::BufferUsages::STORAGE,
             ))
         } else {
@@ -451,6 +451,8 @@ impl GrassRenderer {
                 starts.as_entire_binding(),
                 args.as_entire_binding(),
                 list.binding(),
+                wgpu::BindingResource::TextureView(&self.wind_field),
+                wgpu::BindingResource::TextureView(&self.trample),
             ],
         );
         let blade_tex = blade_tex.clone();

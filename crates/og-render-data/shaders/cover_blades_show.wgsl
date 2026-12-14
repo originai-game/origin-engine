@@ -81,6 +81,8 @@ fn grass_list_blade(i: u32, blade: u32) { textureStore(grass_list, data_at(i), v
 //#else
 //#hook grass_list_write
 //#endif
+@group(0) @binding(9) var grass_wind_tex: texture_2d<f32>;
+@group(0) @binding(10) var grass_trample_tex: texture_2d<f32>;
 
 // The drawn chunk slice `w`'s page holds blades of, plus 1 (0: none).
 fn grass_owner(w: u32) -> u32 {
@@ -145,7 +147,10 @@ fn mark(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index
       var b = grass_unpack(grass_blade_word(i), corner, grass.heights.z, grass.heights.x, grass.heights.y);
       b.root = (grass.model * vec4<f32>(b.root, 1.0)).xyz;
       let kept = grass_kept(b);
-      if (b.rank < kept.share / grass_stands_for(kept.lod) && grass_seen(b, kept.lod)) {
+      let keep = kept.share / grass_stands_for(kept.lod);
+      // Trample can only shorten a blade. Below the vertex cutoff it
+      // cannot contribute to either the camera or a shadow.
+      if (b.rank < keep && grass_height(b, kept.d, keep) >= 0.01 && grass_seen(b, kept.lod)) {
         word ^= (GRASS_NO_LEVEL ^ kept.lod) << (2u * k);
         marked[kept.lod] += 1u;
       }
@@ -205,11 +210,19 @@ fn list(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index
     for (var i = 0u; i < lane; i++) { before += lane_marked[i]; }
     let start = starts[GRASS_CHUNKS + w];
     var at = array<u32, 3>(start.x + (before & 0x3ffu), start.y + ((before >> 10u) & 0x3ffu), start.z + (before >> 20u));
-    let chunk = grass_records[owner - 1u].x;
+    let record = grass_records[owner - 1u];
     for (var k = 0u; k < GRASS_SHOW_BLOCK; k++) {
       let level = (word >> (2u * k)) & 3u;
       if (level != GRASS_NO_LEVEL) {
-        grass_list_blade(chunk + at[level], block * GRASS_SHOW_BLOCK + k);
+        let index = block * GRASS_SHOW_BLOCK + k;
+//#if !VERTEX_STORAGE
+        grass_list_blade(record.x + at[level], index);
+//#else
+        let corner = bitcast<vec2f>(record.yz);
+        var b = grass_unpack(grass_blade_word(index), corner, grass.heights.z, grass.heights.x, grass.heights.y);
+        b.root = (grass.model * vec4f(b.root, 1.0)).xyz;
+        grass_list[record.x + at[level]] = grass_pose(index, b, level);
+//#endif
         at[level] += 1u;
       }
     }

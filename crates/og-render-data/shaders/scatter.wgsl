@@ -81,7 +81,7 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
     leaf = scatter_leaf(f, model);
     rest = meshlet_grown(rest, f.leaf, leaf.leaf.kept);
   }
-  let sway = scatter_offset(rest, f, model, foliage_wind_unpack(frame.foliage_wind[0]), false);
+  let sway = scatter_offset(rest, f, model, foliage_wind_unpack(frame.foliage_wind[0]), false, i.look.xy);
   var world = model * vec4<f32>(rest, 1.0) + vec4<f32>(sway.offset, 0.0);
   let normal = sway.turn * v.normal;
   o.normal = normalize((model * vec4<f32>(normal, 0.0)).xyz);
@@ -118,7 +118,7 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   // was swayed to the previous frame.
   var prev_model = model;
   prev_model[3] -= vec4f(scatter.moved.xyz, 0.0);
-  let prev_sway = scatter_offset(rest, f, prev_model, foliage_wind_unpack(frame.foliage_wind[1]), true);
+  let prev_sway = scatter_offset(rest, f, prev_model, foliage_wind_unpack(frame.foliage_wind[1]), true, vec2u(0u));
   o.cur_clip = mul_point(scatter.view_proj, world);
   h.world = (model * vec4<f32>(rest, 1.0)).xyz + prev_sway.offset - scatter.moved.xyz;
   h.normal = normalize((prev_model * vec4f(prev_sway.turn * v.normal, 0.0)).xyz);
@@ -196,6 +196,20 @@ fn fs_equal(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) 
   return scatter_lit(in, h, base, 1.0, dpdxFine(in.world), dpdyFine(in.world), dpdxFine(in.local), dpdyFine(in.local), dpdxFine(in.uv), dpdyFine(in.uv));
 }
 
+// Prepass reflectivity and colour read the same authored maps. Missing
+// maps contribute unity without sampling the fallback textures.
+fn scatter_mr(h: Hook, params: Params) -> vec2f {
+  let mode = u32(material.flags.w);
+  var mr = material.mr.xy;
+  if ((mode & 128u) != 0u && mr.x > 0.0) {
+    mr.x *= textureSampleBias(metalness_tex, material_sampler, material_uv(UV_METALNESS, h.uv), texture_lod_bias()).b;
+  }
+  if ((mode & 256u) != 0u) {
+    mr.y *= textureSampleBias(roughness_tex, material_sampler, material_uv(UV_METALNESS, h.uv), texture_lod_bias()).g;
+  }
+  return vec2f(clamp(surface_metalness(h, params, mr.x), 0.0, 1.0), clamp(surface_roughness(h, params, mr.y), 0.04, 1.0));
+}
+
 // A kept fragment's colour with alpha `out_a`; `dpx`..`duy` its world,
 // local and uv derivatives, taken where control flow was uniform.
 fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f32>, dpy: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>, dux: vec2<f32>, duy: vec2<f32>) -> vec4<f32> {
@@ -215,17 +229,10 @@ fn scatter_lit(in: ScatterOut, h: Hook, base: vec4<f32>, out_a: f32, dpx: vec3<f
     if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return vec4<f32>(base.rgb, out_a); }
     return vec4<f32>(apply_fog(base.rgb + emissive, in.world), out_a);
   }
-  var metalness_factor = material.mr.x;
-  if ((mode & 128u) != 0u && metalness_factor > 0.0) {
-    metalness_factor *= textureSampleBias(metalness_tex, material_sampler, material_uv(UV_METALNESS, in.uv), texture_lod_bias()).b;
-  }
-  var roughness_factor = material.mr.y;
-  if ((mode & 256u) != 0u) {
-    roughness_factor *= textureSampleBias(roughness_tex, material_sampler, material_uv(UV_METALNESS, in.uv), texture_lod_bias()).g;
-  }
+  let mr = scatter_mr(h, params);
   var s: Surface;
-  s.metallic = clamp(surface_metalness(h, params, metalness_factor), 0.0, 1.0);
-  s.roughness = clamp(surface_roughness(h, params, roughness_factor), 0.04, 1.0);
+  s.metallic = mr.x;
+  s.roughness = mr.y;
   s.albedo = base.rgb;
   s.f0 = mix(vec3<f32>(0.04), s.albedo, s.metallic);
   // A leaf lets the sun through (brdf's foliage_transmission), as pbr_fs.wgsl.
@@ -315,9 +322,8 @@ struct ScatterPrepass {
 fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> ScatterPrepass {
   let h = scatter_hook(in, front);
   let params = shader_params();
-  let base = scatter_alpha(h, in.season, texture_lod_bias());
   let flat_n = normalize(cross(dpdxFine(in.world), dpdyFine(in.world)));
-  if ((material.emissive.w >= 0.0 && base.a < material.emissive.w) || scatter_cut(in.fade, in.keep, in.clip.xy, frame.drawn.w)) {
+  if ((material.emissive.w >= 0.0 && scatter_alpha(h, in.season, texture_lod_bias()).a < material.emissive.w) || scatter_cut(in.fade, in.keep, in.clip.xy, frame.drawn.w)) {
     discard;
   }
   var n = normalize(in.normal);
@@ -332,19 +338,18 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> ScatterPrep
   o.motion_depth = in.prev_clip.z / max(in.prev_clip.w, 1e-6);
   // The reflectivity screen-space reflections read, as the lit pass shades
   // the copy (none unlit).
-  var metalness = clamp(surface_metalness(h, params, material.mr.x * textureSampleBias(metalness_tex, material_sampler, material_uv(UV_METALNESS, in.uv), texture_lod_bias()).b), 0.0, 1.0);
-  var roughness = clamp(surface_roughness(h, params, material.mr.y * textureSampleBias(roughness_tex, material_sampler, material_uv(UV_METALNESS, in.uv), texture_lod_bias()).g), 0.04, 1.0);
+  var reflectivity = 0.0;
   // Wet copies and the puddles on them as the lit pass shades them
   // (weather_surface.wgsl weather_gloss), so reflections see them.
   let unlit = (u32(material.flags.w) & 2u) != 0u;
   if (!unlit) {
-    let wet = wet_decal_gloss(in.clip.xy, in.world, n, geo_n, roughness);
-    let g = weather_gloss(wet.w, metalness, wet.xyz, geo_n, in.world, scatter_cavity(in.uv), material.uv[3].w, WEATHER_STANDS);
-    roughness = specular_aa(g.s.roughness, dpdxFine(geo_n), dpdyFine(geo_n));
-    metalness = g.s.metallic;
+    let mr = scatter_mr(h, params);
+    let wet = wet_decal_gloss(in.clip.xy, in.world, n, geo_n, mr.y);
+    let g = weather_gloss(wet.w, mr.x, wet.xyz, geo_n, in.world, scatter_cavity(in.uv), material.uv[3].w, WEATHER_STANDS);
+    let roughness = specular_aa(g.s.roughness, dpdxFine(geo_n), dpdyFine(geo_n));
+    reflectivity = reflectivity_bits(roughness, g.s.metallic);
     o.gbuffer = vec4<f32>(oct_encode(g.n), (cur - prev) * vec2<f32>(0.5, -0.5));
   }
-  let reflectivity = select(reflectivity_bits(roughness, metalness), 0.0, unlit);
   o.depth = vec4<f32>(dot(in.world - frame.view_pos.xyz, frame.view_forward.xyz), reflectivity, 0.0, 1.0);
   // The material's outline (the style's, material.rs), as a clump: round
   // the copy, never between its leaves; an unstyled material's (mode bit

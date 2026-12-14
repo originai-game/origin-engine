@@ -70,21 +70,6 @@ fn grass_card(uv: vec3<f32>) -> vec4<f32> {
   return textureSampleLevel(grass_blade_tex, grass_blade_sampler, vec2<f32>(u, uv.y), level);
 }
 
-// How much wider a blade draws where `falloff` of them are kept, up to `widest`.
-fn grass_coverage(falloff: f32, widest: f32) -> f32 {
-  return min(1.0 / sqrt(max(falloff, 1.0 / (widest * widest))), widest);
-}
-
-// How much a blade whose rank over its spot's share is `rank` stands
-// where `keep` of the shares are kept: blades about to be dropped shrink
-// to nothing first, over a band below the threshold that closes as every
-// one is kept, so the field thins without popping.
-fn grass_emerge(rank: f32, keep: f32) -> f32 {
-  let band = min(0.2 * keep, 1.0 - keep);
-  if (band <= 1e-6) { return 1.0; }
-  return smoothstep(0.0, 1.0, (keep - rank) / band);
-}
-
 struct GrassRef {
   blade: GrassBlade,  // its root in the frame
   lod: u32,
@@ -104,42 +89,22 @@ fn grass_ref(vertex_index: u32, instance_index: u32) -> GrassRef {
   r.lod = min(level, 2u);
   r.local = vertex_index % GRASS_LOD_STRIDE;
   let corner = vec2<f32>(bitcast<f32>(record.y), bitcast<f32>(record.z));
-  let listed = grass_listed(record.x + grass_starts[chunk][level] + instance_index);
+  let index = record.x + grass_starts[chunk][level] + instance_index;
+//#if !VERTEX_STORAGE
+  let listed = grass_listed(index);
+//#else
+  let pose = grass_list[index];
+  let listed = pose.index;
+//#endif
   var b = grass_unpack(grass_blade_word(listed), corner, grass.heights.z, grass.heights.x, grass.heights.y);
   b.root = (grass.model * vec4<f32>(b.root, 1.0)).xyz;
-  // The list holds the blades the view keeps at this level and no other
-  // (cover_blades_show.wgsl), so neither is tested again here.
-  let kept = grass_kept(b);
-  let d = kept.d;
-  let strip = grass_stands_for(r.lod);
-  let keep = kept.share / strip;
-  // Over the last fade the survivors also shorten, so the field's edge
-  // sinks into the ground's colour rather than ending on a line.
-  let edge = grass.lod.w * grass.lod_density.w;
-  let tall = b.height * grass.shape.x * grass_emerge(b.rank, keep)
-    * (1.0 - 0.6 * clamp((d - edge) / max(grass.lod.w - edge, 1e-4), 0.0, 1.0));
-  r.width = b.width * GRASS_WIDTH_RANGE * grass.shape.y * grass_coverage(keep * strip, grass.limits.x) * strip;
-  // The lean at rest: along the blade's face by a share of `lean`, and
-  // out from its clump's centre by `clump lean` (more at its rim).
-  let face = vec2<f32>(sin(b.facing * 2.0 * PI), cos(b.facing * 2.0 * PI));
-  let out = (grass.model * vec4<f32>(b.away.x, 0.0, b.away.y, 0.0)).xz;
-  let out_len = length(out);
-  let away = select(vec2<f32>(0.0), out / max(out_len, 1e-6) * min(out_len, 1.0), out_len > 1e-4);
-  let rest = face * grass.motion.w * (0.3 + 0.7 * grass_random(b, 0x6cu)) + away * grass.canopy.z;
-  // The wind field's lean at the root, now and as last drawn (wind_field.rs),
-  // the stem's sway (foliage_sway.wgsl sway_stem).
-  let lean = wind_lean(grass_wind_tex, grass.wind[0], b.root.xz).xy * grass.motion.x;
-  let previous = wind_lean(grass_wind_tex, grass.wind[1], b.root.xz).zw * grass.motion.x;
-  // Trampled (G3): pressed away from the pusher and down, swaying less,
-  // recovering over the field's `recovery`.
-  let tr = vegetation_trample(grass_trample_tex, grass.trample, b.root, tall, grass.motion.z, false);
-  let prev = vegetation_trample(grass_trample_tex, grass.trample, b.root, tall, grass.motion.z, true);
-  let crushed = clamp(vec2f(tr.z, prev.z), vec2f(0.0), vec2f(1.0));
-  let free = 1.0 - crushed;
-  // Stems in a tuft move together; individual tips still flutter independently.
-  r.bend = clamp((rest + sway_stem(lean, b.clump, grass.motion.y, grass.wind[0].time.x)) * free.x + tr.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
-  r.previous_bend = clamp((rest + sway_stem(previous, b.clump, grass.motion.y, grass.wind[1].time.x)) * free.y + prev.xy, vec2<f32>(-1.0), vec2<f32>(1.0));
-  r.height = tall * (1.0 - 0.65 * crushed);
+//#if !VERTEX_STORAGE
+  let pose = grass_pose(listed, b, r.lod);
+//#endif
+  r.width = pose.width;
+  r.bend = pose.bend;
+  r.previous_bend = pose.previous_bend;
+  r.height = pose.height;
   r.shown = r.height.x >= 0.01;
   r.blade = b;
   return r;

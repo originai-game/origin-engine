@@ -75,6 +75,7 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         }
         FramePass::Scatter => {
             g.add_pass(key, PassKind::Compute)
+                .read_buf(GraphBuffer::WindField, BufferAccess::StorageRead)
                 .read_buf(GraphBuffer::TerrainCorners, BufferAccess::StorageRead)
                 .read_buf(GraphBuffer::CoverField, BufferAccess::StorageRead)
                 .write_buf(GraphBuffer::ScatterDraw, BufferAccess::StorageWrite);

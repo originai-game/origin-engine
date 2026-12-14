@@ -44,7 +44,7 @@ fn scatter_shadow_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage
     rest = meshlet_grown(rest, f.leaf, leaf.leaf.kept);
     o.season = meshlet_leaf_color(scatter.foliage[2], scatter.foliage[3], leaf);
   }
-  let sway = scatter_offset(rest, f, model, foliage_wind_unpack(shadow_pass.foliage_wind), false);
+  let sway = scatter_offset(rest, f, model, foliage_wind_unpack(shadow_pass.foliage_wind), false, i.look.xy);
   let world = model * vec4<f32>(rest, 1.0) + vec4<f32>(sway.offset, 0.0);
   o.fade = scatter_near(i.m3);
   o.keep = bitcast<vec2<f32>>(i.look.zw);

@@ -406,6 +406,10 @@ fn imp_hidden(i: ScatterInstance) -> f32 {
   return scatter_near(i.m3);
 }
 
+fn imp_lean(i: ScatterInstance) -> vec2u {
+  return select(vec2u(0u), i.look.xy, scatter.impostor_grid.y > 0.0);
+}
+
 // The card's size over the distance fade (scatter_scale; a model impostor's 1).
 fn imp_scale(at: vec3<f32>) -> f32 {
   if (scatter.impostor_grid.y <= 0.0) { return 1.0; }

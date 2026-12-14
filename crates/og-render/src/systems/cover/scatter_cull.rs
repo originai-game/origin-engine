@@ -136,13 +136,17 @@ fn paginate(spans: impl Iterator<Item = u64>, limit: u64) -> (Vec<(u32, u32)>, V
 }
 
 pub(crate) fn source() -> String {
-    format!(
-        "{}{}{}{}",
+    [
         crate::LIBRARY_WGSL,
+        crate::wind::WIND_COMMON_WGSL,
+        crate::wind::WIND_LEAN_WGSL,
+        crate::trample::READ_WGSL,
+        wgsl!("scatter_root.wgsl"),
         wgsl!("scatter_cull.wgsl"),
         wgsl!("cull_plane.wgsl"),
-        wgsl!("cull_hiz.wgsl")
-    )
+        wgsl!("cull_hiz.wgsl"),
+    ]
+    .concat()
 }
 
 /// `CullView` in scatter_cull.wgsl.
@@ -154,6 +158,8 @@ struct ViewGpu {
     camera: [f32; 4],
     sizes: [u32; 4],
     lod: [f32; 4],
+    wind: crate::wind::WindFieldGpu,
+    trample: [f32; 4],
 }
 
 /// `CullItem` in scatter_cull.wgsl.
@@ -169,6 +175,7 @@ pub(crate) struct ItemGpu {
     bands: [u32; 4],
     source: [u32; 4],
     offset: [f32; 4],
+    root: [f32; 4],
 }
 
 /// One chunk to cull this frame, as the scatter renderer plans it.
@@ -196,6 +203,8 @@ pub(crate) struct CullItem {
     pub radius: f32,
     pub moves: f32,
     pub distance: f32,
+    /// Fade start, top, sway and trample recovery, as drawn.
+    pub root: [f32; 4],
     pub density_map: Option<crate::TextureHandle>,
     /// The mesh's coarser levels, in order: each one's index count and
     /// its error in metres at a copy's scale of 1.
@@ -366,6 +375,8 @@ pub(crate) struct CullView<'a> {
     /// The frame's pixels.
     pub size: (u32, u32),
     pub pyramid: Option<(&'a wgpu::TextureView, u32)>,
+    pub wind: (crate::wind::WindFieldGpu, &'a wgpu::TextureView),
+    pub trample: ([f32; 4], &'a wgpu::TextureView),
     /// The renderer's frame, which its counts are read back as.
     pub frame: u64,
     /// Whether the frame's counts were asked for
@@ -706,6 +717,11 @@ impl ScatterCull {
             min_binding_size: None,
         };
         let rw = wgpu::BufferBindingType::Storage { read_only: false };
+        let field = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
         let shared_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("scatter cull"),
             entries: &[
@@ -720,14 +736,9 @@ impl ScatterCull {
                 ),
                 entry(2, buffer(rw, false)),
                 entry(3, buffer(rw, false)),
-                entry(
-                    4,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                ),
+                entry(4, field),
+                entry(5, field),
+                entry(6, field),
             ],
         });
         let chunk_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1025,6 +1036,7 @@ impl ScatterCull {
                 ],
                 source: [(i.slot.offset() / 16) as u32, 0, 0, 0],
                 offset: i.offset.extend(0.0).to_array(),
+                root: i.root,
             };
             let at = row_of[k] as usize * ITEM_SLOT as usize;
             rows[at..at + std::mem::size_of::<ItemGpu>()].copy_from_slice(bytemuck::bytes_of(&gpu));
@@ -1074,6 +1086,8 @@ impl ScatterCull {
                 0,
             ],
             lod: [self.lod[0], self.lod[1], 0.0, 0.0],
+            wind: view.wind.0,
+            trample: view.trample.0,
         };
         crate::traffic::write_buffer(queue, &self.view, 0, bytemuck::bytes_of(&gpu));
         self.map_groups.begin_frame();
@@ -1130,6 +1144,14 @@ impl ScatterCull {
                             wgpu::BindGroupEntry {
                                 binding: 4,
                                 resource: wgpu::BindingResource::TextureView(pyramid_view),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 5,
+                                resource: wgpu::BindingResource::TextureView(view.wind.1),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 6,
+                                resource: wgpu::BindingResource::TextureView(view.trample.1),
                             },
                         ],
                     })
