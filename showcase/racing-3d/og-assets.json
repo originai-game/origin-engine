@@ -89,12 +89,6 @@
       "sha256": "c2b966f661783d3a9ea31ca4da50ead88134c20bee50ddd7bda618322d71a46b",
       "size": 1942165,
       "visibility": "public"
-    },
-    {
-      "path": "assets/vfx/cinematic-realism/textures/dust.png",
-      "sha256": "2c4283a7e381e1ac458c9a5d5beefdc3033bc2fde8b8241bc741bdf36397d4f9",
-      "size": 713735,
-      "visibility": "public"
     }
   ]
 }

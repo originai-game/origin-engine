@@ -82,12 +82,12 @@ export default file.particles({
   "sheet": {
     "blend": true,
     "columns": 16,
-    "frames": 64,
+    "directions": 4,
     "mode": {
       "kind": "life",
       "cycles": 1
     },
-    "rows": 4
+    "rows": 16
   },
   "size": [
     0.95,
