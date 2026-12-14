@@ -454,12 +454,16 @@ words!(ScatterShape {
     Box,
     Sphere,
     Capsule,
+    Capsules,
     Cylinder,
     Cone
 });
 input! {
-    /// A primitive at each copy, scaled with it (og.Collider's fields).
+    /// A shape at each copy, scaled with it (og.Collider's fields).
     ScatterCollider {
+        /// `capsules` uses the target model's first geometry (3D): put
+        /// extras.ogCapsules on that glTF primitive, one local-metre
+        /// [ax, ay, az, bx, by, bz, radius] per segment.
         shape: ScatterShape,
         #[schemars(extend("x-og-unit" = "m"))]
         size: Option<[f32; 3]>,

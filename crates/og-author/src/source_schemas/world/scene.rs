@@ -78,7 +78,7 @@ pub struct EntityInput {
     pub name: String,
     #[schemars(extend("x-og-ref-kinds" = ["model"]))]
     pub model: Option<ContentRef>,
-    #[schemars(extend("x-og-ref-kinds" = ["scene"]))]
+    #[schemars(extend("x-og-ref-kinds" = ["scene", "scatter", "buildings"]))]
     pub scene: Option<ContentRef>,
     #[schemars(extend("x-og-ref-kinds" = ["prefab"]))]
     pub prefab: Option<ContentRef>,

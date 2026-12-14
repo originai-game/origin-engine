@@ -76,6 +76,18 @@ pub struct Node {
 }
 
 impl Node {
+    /// Resolve after prefab overrides so navigation and the scene loader
+    /// both use the final model's first geometry, including scatter kinds.
+    pub(crate) fn capsule_model(&self) -> Option<&str> {
+        self.model.as_deref().or_else(|| {
+            self.components
+                .get("og.CoverModel")?
+                .get("model")?
+                .get("$ogRef")?
+                .as_str()
+        })
+    }
+
     pub fn find_mut(&mut self, path: &str) -> Option<&mut Node> {
         if path.is_empty() {
             return Some(self);

@@ -7,7 +7,10 @@ use crate::cook::{formats::geometry, source_content::Graph, source_schemas::worl
 use crate::format::{self, Area, BlobKind};
 use og_blob::BlobWriter;
 use og_core::glam::{Mat4, Quat, Vec3};
+use og_render_data::instances::{Instance, InstanceSet};
 use std::collections::{BTreeMap, BTreeSet};
+
+type Models<'a> = dyn Fn(&str) -> Result<&'a super::model::GltfSource, String> + 'a;
 
 pub(crate) struct Prepared {
     input: input::NavmeshInput,
@@ -77,7 +80,7 @@ pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookErro
             let mut notes = Vec::new();
             // A collider's instance set (`<asset>#instances`): the scene
             // asset's own.
-            let sets = |id: &str| -> Result<og_render_data::instances::InstanceSet, String> {
+            let sets = |id: &str| -> Result<InstanceSet, String> {
                 let asset = id
                     .strip_suffix(&format!("#{}", crate::cook::formats::scene::INSTANCES))
                     .ok_or_else(|| format!("'{id}' is not an instance set"))?;
@@ -85,21 +88,27 @@ pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookErro
                     .get(asset)
                     .and_then(|d| d.instances.as_ref())
                     .ok_or_else(|| format!("instance set '{id}' has not been made"))?;
-                og_render_data::instances::InstanceSet::decode(bytes)
+                InstanceSet::decode(bytes)
             };
-            let models = |id: &str, _: Option<&str>| {
+            let models = |id: &str| {
                 let source = sources
                     .iter()
                     .find(|s| s.rel == id)
                     .ok_or_else(|| format!("model '{id}' has not been imported"))?;
-                let gltf = source
+                source
                     .gltf
                     .as_ref()
-                    .ok_or_else(|| format!("model '{id}' has no checked mesh"))?;
-                super::model::operand_geometry(gltf, None)
+                    .ok_or_else(|| format!("model '{id}' has no checked mesh"))
             };
             if let Some(scene) = &input.scene {
                 let asset = &graph.outputs[&scene.id].asset;
+                let clearance = input
+                    .agents
+                    .iter()
+                    .map(|a| a.height.unwrap_or(1.8))
+                    .reduce(f32::min)
+                    .unwrap_or(1.8)
+                    .max(input.cell_height.unwrap_or(0.1));
                 let mut pending = vec![(asset.clone(), Mat4::IDENTITY, Vec::new())];
                 let mut flatten = prefab::Flattener::new(&documents, &schemas);
                 while let Some((asset, matrix, mut chain)) = pending.pop() {
@@ -112,6 +121,7 @@ pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookErro
                         .ok_or_else(|| format!("scene '{asset}' has not been captured"))?;
                     let nodes = flatten.scene(&asset, doc).map_err(|e| e.0)?;
                     let mut out = Baked {
+                        clearance,
                         triangles: &mut triangles,
                         doors: &mut doors,
                         door_names: &mut door_names,
@@ -184,16 +194,43 @@ fn rotation(value: Option<[f32; 4]>) -> Result<Quat, String> {
 fn model_triangles(
     id: &str,
     matrix: Mat4,
-    models: &geometry::Models<'_>,
+    models: &Models<'_>,
     out: &mut Vec<[Vec3; 3]>,
 ) -> Result<(), String> {
-    let mesh = models(id, None)?;
+    let mesh = super::model::operand_geometry(models(id)?, None)?;
     out.extend(
         mesh.indices.as_chunks::<3>().0.iter().map(|t| {
             t.map(|i| matrix.transform_point3(Vec3::from_array(mesh.positions[i as usize])))
         }),
     );
     Ok(())
+}
+
+/// The scene loader binds a Geometry to the first part in default-scene
+/// depth-first order. Its collider is primitive-local, not node-transformed.
+fn capsule_rows(id: &str, models: &Models<'_>) -> Result<Vec<[f32; 7]>, String> {
+    let src = models(id)?;
+    let scene = src.doc.default_scene().or_else(|| src.doc.scenes().next());
+    let mut stack: Vec<_> = scene.iter().flat_map(|s| s.nodes()).collect();
+    stack.reverse();
+    while let Some(node) = stack.pop() {
+        if let Some(mesh) = node.mesh()
+            && let Some(p) = mesh
+                .primitives()
+                .find(|p| p.mode() == gltf::mesh::Mode::Triangles)
+        {
+            let prim = &src.json["meshes"][mesh.index()]["primitives"][p.index()];
+            let rows = prim["extras"]
+                .get("ogCapsules")
+                .ok_or_else(|| format!("model '{id}': first geometry needs extras.ogCapsules"))?;
+            return serde_json::from_value(rows.clone())
+                .map_err(|e| format!("model '{id}': ogCapsules: {e}"));
+        }
+        let start = stack.len();
+        stack.extend(node.children());
+        stack[start..].reverse();
+    }
+    Err(format!("model '{id}' has no geometry for ogCapsules"))
 }
 
 fn numbers<const N: usize>(
@@ -211,10 +248,30 @@ fn numbers<const N: usize>(
 
 /// What a scene's entities give a bake.
 struct Baked<'a> {
+    clearance: f32,
     triangles: &'a mut Vec<[Vec3; 3]>,
     doors: &'a mut Vec<(u32, og_ai::nav::Link)>,
     door_names: &'a mut BTreeMap<u32, String>,
     notes: &'a mut Vec<String>,
+}
+
+impl Baked<'_> {
+    // Recast rasterises surfaces, not volumes. A hollow box could leave
+    // walkable floor inside a wide trunk or add a floor on top of a branch.
+    // Downward faces leave no headroom inside, even for the shortest agent.
+    fn obstacle(&mut self, lo: Vec3, hi: Vec3) {
+        let layers = ((hi.y - lo.y) / self.clearance)
+            .ceil()
+            .clamp(1., u16::MAX as f32) as u32;
+        for i in 0..=layers {
+            let y = lo.y + (hi.y - lo.y) * (i as f32 / layers as f32);
+            let a = Vec3::new(lo.x, y, lo.z);
+            let b = Vec3::new(hi.x, y, lo.z);
+            let c = Vec3::new(hi.x, y, hi.z);
+            let d = Vec3::new(lo.x, y, hi.z);
+            self.triangles.extend([[a, b, c], [a, c, d]]);
+        }
+    }
 }
 
 /// The asset a component's reference field names.
@@ -225,15 +282,16 @@ fn reference(v: Option<&serde_json::Value>) -> Option<&str> {
 }
 
 /// Every entity's drawn model and solid collider, placed: a box, sphere,
-/// capsule or cylinder as its box; a trimesh or convex shape as its mesh;
+/// capsule or cylinder as its box; a capsule chain instead of its drawn
+/// model as one world box per segment; a trimesh or convex shape as its mesh;
 /// a collider over an instance set at each instance of its kind; and each
 /// og.Door with a link a door link across its leaf, which the leaf's own
 /// box seals.
 fn scene_triangles(
     nodes: &[prefab::Node],
     parent: Mat4,
-    models: &geometry::Models<'_>,
-    sets: &dyn Fn(&str) -> Result<og_render_data::instances::InstanceSet, String>,
+    models: &Models<'_>,
+    sets: &dyn Fn(&str) -> Result<InstanceSet, String>,
     out: &mut Baked<'_>,
 ) -> Result<Vec<(String, Mat4)>, String> {
     let mut scenes = Vec::new();
@@ -254,13 +312,21 @@ fn scene_triangles(
         if let Some(scene) = &e.subscene {
             scenes.push((scene.clone(), m));
         }
+        let collider = e.components.get("og.Collider");
+        let shape = collider
+            .and_then(|c| c.get("shape"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("box");
         if let Some(model) = &e.model
             && !dynamic
+            && shape != "capsules"
         {
             model_triangles(model, m, models, out.triangles)?;
         }
-        if let Some(c) = e.components.get("og.Collider")
+        if let Some(c) = collider
             && !dynamic
+            && c.get("sensor").and_then(serde_json::Value::as_bool) != Some(true)
+            && c.get("enabled").and_then(serde_json::Value::as_bool) != Some(false)
         {
             let scalar = |key: &str, default| {
                 c.get(key)
@@ -268,10 +334,22 @@ fn scene_triangles(
                     .map_or(default, |v| v as f32)
             };
             let offset = vector(numbers(Some(c), "offset"), Vec3::ZERO);
-            let shape = c
-                .get("shape")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("box");
+            let copies = |place: &mut dyn FnMut(Vec3, Option<&Instance>)| -> Result<(), String> {
+                if let Some(id) = reference(c.get("instances")) {
+                    let set = sets(id)?;
+                    let kind = c
+                        .get("instanceKind")
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or(0);
+                    let origin = og_core::glam::DVec3::from_array(set.origin).as_vec3();
+                    for i in set.instances.iter().filter(|i| u64::from(i.kind) == kind) {
+                        place(origin, Some(i));
+                    }
+                } else {
+                    place(Vec3::ZERO, None);
+                }
+                Ok(())
+            };
             let half = match shape {
                 "box" => Some(vector(numbers(Some(c), "size"), Vec3::ONE) * 0.5),
                 "sphere" => Some(Vec3::splat(scalar("radius", 0.5))),
@@ -282,6 +360,41 @@ fn scene_triangles(
                         scalar("height", 1.0) * 0.5 + if shape == "capsule" { r } else { 0.0 },
                         r,
                     ))
+                }
+                "capsules" => {
+                    let mesh = reference(c.get("mesh"))
+                        .or_else(|| e.capsule_model())
+                        .ok_or_else(|| {
+                            format!(
+                                "entity '{}': capsules needs a model with extras.ogCapsules",
+                                e.name
+                            )
+                        })?;
+                    let rows = capsule_rows(mesh, models)?;
+                    let local = rotation(numbers(Some(c), "quaternion"))?;
+                    // As PhysicsSystem::collider_bounds: scale endpoints before
+                    // the local turn, inflate each by the largest axis, and
+                    // never join a high branch's bounds to the trunk's.
+                    let (scale, turn, at) = m.to_scale_rotation_translation();
+                    copies(&mut |origin, instance| {
+                        let (s, q, p) = match instance {
+                            Some(i) => (
+                                scale * i.scale(),
+                                turn * i.rotation(),
+                                at + turn * (scale * (origin + Vec3::from_array(i.position))),
+                            ),
+                            None => (scale, turn, at),
+                        };
+                        let center = p + q * (offset * s);
+                        let point = |v: Vec3| center + (q * local) * (s * v);
+                        for &[x, y, z, u, v, w, r] in &rows {
+                            let a = point(Vec3::new(x, y, z));
+                            let b = point(Vec3::new(u, v, w));
+                            let radius = Vec3::splat(r * s.abs().max_element());
+                            out.obstacle(a.min(b) - radius, a.max(b) + radius);
+                        }
+                    })?;
+                    None
                 }
                 "trimesh" | "convex" => {
                     match reference(c.get("mesh")) {
@@ -303,28 +416,12 @@ fn scene_triangles(
             };
             if let Some(half) = half {
                 let shape = og_ai::nav::bake::box_triangles(offset, half);
-                let places: Vec<Mat4> = match reference(c.get("instances")) {
-                    Some(id) => {
-                        let set = sets(id)?;
-                        let kind = c
-                            .get("instanceKind")
-                            .and_then(serde_json::Value::as_u64)
-                            .unwrap_or(0);
-                        let o = Mat4::from_translation(
-                            og_core::glam::DVec3::from_array(set.origin).as_vec3(),
-                        );
-                        set.instances
-                            .iter()
-                            .filter(|i| u64::from(i.kind) == kind)
-                            .map(|i| m * o * i.transform())
-                            .collect()
-                    }
-                    None => vec![m],
-                };
-                for p in places {
+                copies(&mut |origin, instance| {
+                    let p =
+                        instance.map_or(m, |i| m * Mat4::from_translation(origin) * i.transform());
                     out.triangles
                         .extend(shape.iter().map(|t| t.map(|v| p.transform_point3(v))));
-                }
+                })?;
             }
         }
         if let Some(d) = e.components.get("og.Door") {

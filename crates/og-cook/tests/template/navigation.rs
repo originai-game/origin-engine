@@ -164,6 +164,114 @@ fn typed_navigation_bakes_captured_geometry_and_preserves_profiles_and_links() {
     assert!(!report.ok(), "old navigation author entry was accepted");
 }
 
+#[test]
+fn scene_and_scatter_capsules_block_trunks_not_canopies() {
+    use og_ai::nav::cooked::BundleNav;
+    use og_core::glam::Vec3;
+    let root = crate::temp::TempDir::new("nav-capsules");
+    crate::init_project(&root);
+    crate::declare_import(&root, "tree", "model", "assets/tree.gltf");
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    // The visual canopy alone would seal the ground under it.
+    let canopy = [
+        [-3., 1., -3.],
+        [-3., 1., 3.],
+        [3., 1., 3.],
+        [-3., 1., -3.],
+        [3., 1., 3.],
+        [3., 1., -3.],
+    ];
+    std::fs::write(
+        root.join("assets/tree.bin"),
+        canopy
+            .into_iter()
+            .flatten()
+            .flat_map(f32::to_le_bytes)
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    let mut model = serde_json::json!({
+        "asset":{"version":"2.0"}, "scene":0, "scenes":[{"nodes":[0]}],
+        "nodes":[{"children":[1]},{"mesh":0}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"extras":{"ogCapsules":[
+            [0,0.4,0,0,1.3,0,0.4], [0,4,0,3,4,0,0.2], [-2,1,0,-2,4,0,0.3]
+        ]}}]}],
+        "buffers":[{"uri":"tree.bin","byteLength":72}],
+        "bufferViews":[{"buffer":0,"byteLength":72}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":6,"type":"VEC3","min":[-3,1,-3],"max":[3,1,3]}]
+    });
+    std::fs::write(root.join("assets/tree.gltf"), model.to_string()).unwrap();
+    let write = |file: &str, declaration: &str| {
+        std::fs::write(root.join(format!("content/{file}.ts")), format!(
+            "import {{file,ref}} from '@origingame/engine/author';export default file.{declaration};"
+        )).unwrap();
+    };
+    write("grove", "scatter({kinds:[
+        {target:{kind:'model',asset:ref('base/tree')}},
+        {target:{kind:'model',asset:ref('base/tree')},role:'collide',collider:{shape:'capsules',offset:[1,0,0]}}
+    ],points:[{kind:0,positions:[-4,0,0]},
+        {kind:1,positions:[2,0,0],quaternions:[0,1,0,0],scales:[2,1,1]}]})");
+    write("stand", "scene({entities:[
+        {name:'tree',model:ref('base/tree'),components:{'og.Transform':{position:[-5,0,0]},'og.Collider':{shape:'capsules'}}},
+        {name:'copies',scene:ref('base/grove'),components:{'og.Transform':{position:[5,0,0]}}}
+    ]})");
+    write(
+        "navigation",
+        "navmesh({scene:ref('base/stand'),boxes:[{center:[0,-0.1,0],size:[22,0.2,12]}],cellSize:0.1})",
+    );
+    let options = CookOptions {
+        schemas: og_cook::cook::engine_schemas(),
+        ..Default::default()
+    };
+    let report = cook_project(&root, &options).unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let b = Bundle::open(&root.join("cooked")).unwrap();
+    let tree = b.load_model("base/tree").unwrap();
+    let bytes = tree.primitives[0].collider.as_deref().unwrap();
+    let collider = og_physics_data::trimesh::unbake(bytes).unwrap();
+    assert_eq!(collider.capsules().unwrap().shapes().len(), 3);
+    for id in ["base/stand", "base/grove"] {
+        let scene = b.load_scene(id).unwrap();
+        let c = scene
+            .bindings
+            .values()
+            .find_map(|b| b.get("og.Collider"))
+            .unwrap();
+        assert_eq!(c["mesh"]["$ogRef"], "base/tree");
+        if id == "base/grove" {
+            assert_eq!(c["instances"]["$ogRef"], "base/grove#instances");
+        }
+    }
+    let bytes = b.read("base/navigation").unwrap();
+    let (meta, tiles) = b.navmesh("base/navigation", &bytes).unwrap();
+    let mesh = og_ai::nav::NavMesh::from_tiles(meta, tiles).unwrap();
+    let ground = |x| {
+        let p = Vec3::new(x, 0., 0.);
+        mesh.nearest(p, Vec3::splat(0.3))
+            .is_some_and(|(_, q)| p.distance(q) < 0.3)
+    };
+    assert!(!ground(-5.), "ordinary trunk");
+    assert!(!ground(-7.), "low hanging segment");
+    assert!(ground(-3.), "ground under the branch and visual canopy");
+    assert!(
+        !ground(5.),
+        "instanced trunk at parent + point + rotated scaled offset"
+    );
+    assert!(ground(7.), "the copy's unoffset origin");
+    assert!(!ground(9.), "rotated and scaled low segment");
+    assert!(
+        ground(2.),
+        "below the high branch and at the draw-only kind's offset"
+    );
+
+    // A later primitive cannot supply the first Geometry's collider.
+    let prims = model["meshes"][0]["primitives"].as_array_mut().unwrap();
+    prims.insert(0, serde_json::json!({"attributes":{"POSITION":0}}));
+    std::fs::write(root.join("assets/tree.gltf"), model.to_string()).unwrap();
+    let err = cook_project(&root, &options).expect_err("missing first geometry capsules");
+    assert!(err.to_string().contains("extras.ogCapsules"), "{err}");
+}
+
 /// A door link whose end finds no walkable floor for the agent is cooked
 /// and said as a cook warning naming its door; one wholly outside the
 /// bake's bounds is a note only.

@@ -900,6 +900,7 @@ pub(crate) fn collider(c: &ScatterCollider) -> serde_json::Value {
         ScatterShape::Box => "box",
         ScatterShape::Sphere => "sphere",
         ScatterShape::Capsule => "capsule",
+        ScatterShape::Capsules => "capsules",
         ScatterShape::Cylinder => "cylinder",
         ScatterShape::Cone => "cone",
     };

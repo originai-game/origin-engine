@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NavmeshInput {
-    #[schemars(extend("x-og-ref-kinds" = ["scene"]))]
+    #[schemars(extend("x-og-ref-kinds" = ["scene", "scatter", "buildings"]))]
     pub scene: Option<ContentRef>,
     /// Ordered profiles; unnamed profile is the default, otherwise the first.
     #[serde(default)]

@@ -307,6 +307,13 @@ pub fn cook(
             });
         }
         let mut components = node.components.clone();
+        if let Some(c) = components.get_mut("og.Collider")
+            && c.get("shape").and_then(Value::as_str) == Some("capsules")
+            && !c.contains_key("mesh")
+            && let Some(model) = node.capsule_model()
+        {
+            c.insert("mesh".into(), serde_json::json!({"$ogRef": model}));
+        }
         if let Some(flag) = node.static_model {
             if instance == NONE {
                 return Err(CookError(format!(
