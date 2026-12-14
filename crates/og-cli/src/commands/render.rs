@@ -348,6 +348,7 @@ impl Action for RenderAction {
         let seed_str = req.seed.map(|s| s.to_string());
         let base = |extra: &[String]| -> Command {
             let mut c = project::bun(&package, "src/node/render.ts");
+            project::attach_preloaded(&mut c, &p);
             c.arg("--entry").arg(&bundle);
             if p.manifest {
                 c.arg("--root").arg(&p.root);

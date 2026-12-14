@@ -427,6 +427,7 @@ impl Action for RunAction {
             Some(prof) => profiled(&package, prof),
             None => project::bun(&package, "src/node/run.ts"),
         };
+        project::attach_preloaded(&mut cmd, &p);
         cmd.arg("--entry").arg(&bundle).args(&forward);
         if p.manifest {
             cmd.arg("--root").arg(&p.root);
