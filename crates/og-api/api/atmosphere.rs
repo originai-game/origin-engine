@@ -1306,13 +1306,20 @@ pub struct WindMotor {
     #[og::unit(m)]
     #[og::tunable]
     pub radius: f32,
-    /// Its push at its centre, as a wind speed: vegetation leans by 0.05 of its height per m/s of it, as in og.Wind.
+    /// Peak wind speed. Negative reverses the push: inward for omni, clockwise for vortex. Move the entity for a wake in the vegetation field.
     #[og::default(10)]
-    #[og::min(0)]
+    #[og::min(-100)]
     #[og::max(100)]
     #[og::unit(mps)]
     #[og::tunable]
     pub strength: f32,
+    /// Width of the outer shell to push, capped at radius. Peak halfway through the shell, zero on both edges. Grow radius for a travelling shock wave. Zero keeps the full ball with quadratic falloff.
+    #[og::default(0)]
+    #[og::min(0)]
+    #[og::max(200)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub bandWidth: f32,
 }
 
 /// The DayNight clock at the current tick, in hours from 0 to 24 (its start when the cycle is off): start plus og.Time.elapsed times speed, in f64, so it compares exactly with an hour a game keeps in a JavaScript number. For lamps that light at dusk and shops that close at night. Inside a system, declare og.DayNight among its reads: undeclared, the read is refused, logged once, and answers NaN.

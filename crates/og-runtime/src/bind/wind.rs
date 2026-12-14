@@ -116,6 +116,7 @@ fn motor(v: &record::WindMotor, position: Vec3, forward: Vec3) -> Motor {
         direction: forward,
         radius: v.radius,
         strength: v.strength,
+        band_width: v.band_width,
         kind: kind_of(v.kind),
     }
 }

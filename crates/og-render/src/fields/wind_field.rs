@@ -34,9 +34,10 @@ use glam::{DVec2, IVec2, Vec3};
 /// wind_field.wgsl, after wind_common.wgsl.
 pub(crate) fn source() -> String {
     format!(
-        "{}{}{}",
+        "{}{}{}{}",
         crate::LIBRARY_WGSL,
         crate::wind::WIND_COMMON_WGSL,
+        wgsl!("wind_motor.wgsl"),
         wgsl!("wind_field.wgsl")
     )
 }
@@ -63,7 +64,7 @@ pub const SETTLE_TICKS: u64 = 180;
 /// What a cell leans by per m/s without og.Wind (motors in still air).
 const CALM_LEAN: f32 = crate::Wind::LEAN_PER_MPS;
 /// One step's uniform, padded to the dynamic offset's alignment.
-const SLOT: u64 = 768;
+const SLOT: u64 = (std::mem::size_of::<SimGpu>() as u64).next_multiple_of(256);
 
 /// The most a cell of the field leans (wind_field.wgsl WIND_MAX_LEAN).
 pub const MAX_LEAN: f32 = 1.5;
@@ -103,7 +104,7 @@ struct SimGpu {
     wind: crate::wind::WindFieldGpu,
     drive: [f32; 4],
     step: [f32; 4],
-    motors: [[f32; 4]; 2 * MAX_MOTORS],
+    motors: [[f32; 4]; 3 * MAX_MOTORS],
 }
 
 /// The field's grid as the tiers read it (`WindField.grid`, `grid_outer`):
@@ -647,7 +648,7 @@ impl WindFieldSim {
 
 /// The scene's motors nearest the eye (world `eye`), at most
 /// [`MAX_MOTORS`], as wind_field.wgsl's rows (absolute x, z), and how many.
-fn motors_gpu(scene: &crate::RenderScene, eye: glam::DVec3) -> ([[f32; 4]; 2 * MAX_MOTORS], usize) {
+fn motors_gpu(scene: &crate::RenderScene, eye: glam::DVec3) -> ([[f32; 4]; 3 * MAX_MOTORS], usize) {
     let origin = scene.frame.origin.as_dvec3();
     let mut near: Vec<&WindMotor> = scene
         .atmosphere
@@ -657,18 +658,63 @@ fn motors_gpu(scene: &crate::RenderScene, eye: glam::DVec3) -> ([[f32; 4]; 2 * M
         .collect();
     let d = |m: &WindMotor| (m.position.as_dvec3() + origin - eye).length_squared();
     near.sort_by(|a, b| d(a).total_cmp(&d(b)));
-    let mut rows = [[0.0; 4]; 2 * MAX_MOTORS];
-    let n = near.len().min(MAX_MOTORS);
-    for (i, m) in near.iter().take(n).enumerate() {
+    let mut rows = [[0.0; 4]; 3 * MAX_MOTORS];
+    let mut n = 0;
+    for m in near {
         let at = m.position.as_dvec3() + origin;
-        let dir = glam::Vec2::new(m.direction.x, m.direction.z).normalize_or(glam::Vec2::X);
+        let dy = ground_delta(scene, m.position).unwrap_or(-at.y as f32);
+        if dy.abs() >= m.radius {
+            continue;
+        }
         let kind = match m.kind {
             WindMotorKind::Omni => 0.0,
             WindMotorKind::Directional => 1.0,
             WindMotorKind::Vortex => 2.0,
         };
-        rows[2 * i] = [at.x as f32, at.z as f32, m.radius, m.strength];
-        rows[2 * i + 1] = [dir.x, dir.y, kind, 0.0];
+        rows[3 * n] = [at.x as f32, at.z as f32, m.radius, m.strength];
+        rows[3 * n + 1] = m.direction.extend(kind).to_array();
+        rows[3 * n + 2] = [dy, m.band_width, 0.0, 0.0];
+        n += 1;
+        if n == MAX_MOTORS {
+            break;
+        }
     }
     (rows, n)
+}
+
+// The field is horizontal. Sample the nearest resident surface once per
+// motor, not per cell, so moving uphill doesn't weaken a ground-level gust.
+fn ground_delta(scene: &crate::RenderScene, position: Vec3) -> Option<f32> {
+    use crate::ground::{Ground, TerrainSource, TileGround};
+    scene
+        .world
+        .terrains
+        .iter()
+        .filter_map(|terrain| {
+            let source = scene.terrain_sources().0.get(terrain.terrain.index())?;
+            let layout = source.layout().ok()?;
+            let local = terrain.transform.inverse().transform_point3(position);
+            let p = glam::Vec2::new(local.x, local.z);
+            if (p.abs() * 2.0).cmpgt(layout.size).any() {
+                return None;
+            }
+            let tiles;
+            let ground: &dyn Ground = match source {
+                TerrainSource::Data(data, ..) => data,
+                TerrainSource::Stream {
+                    tiles: resident, ..
+                } => {
+                    tiles = TileGround {
+                        layout,
+                        tiles: resident,
+                    };
+                    &tiles
+                }
+            };
+            if ground.hole(p)? {
+                return None;
+            }
+            Some((ground.height(p)? - local.y) * terrain.transform.y_axis.y)
+        })
+        .min_by(|a, b| a.abs().total_cmp(&b.abs()))
 }

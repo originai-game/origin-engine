@@ -29,9 +29,9 @@ struct Sim {
   // Solve: x step (s), z motor count. Present: x interpolation fraction,
   // y 1 with a previously presented field. w: cells a side.
   step: vec4<f32>,
-  // Per motor two rows: (x, z absolute, radius, strength m/s) and
-  // (direction x, z, kind: 0 omni, 1 directional, 2 vortex, 0).
-  motors: array<vec4<f32>, 32>,
+  // Three rows: absolute xz, radius and speed; direction and kind;
+  // ground height relative to the motor, shell width and padding.
+  motors: array<vec4<f32>, 48>,
 };
 
 @group(0) @binding(0) var<uniform> sim: Sim;
@@ -129,28 +129,16 @@ fn curl_noise(at: vec2<f32>) -> vec2<f32> {
   return vec2<f32>(ny, -nx) / (2.0 * e);
 }
 
-// The motors' push at world point `at` (m/s): each within its radius,
-// fading to its edge as (1 - d / r)²; omni outward, directional along its
-// direction, vortex around it (counter-clockwise seen from above).
+// Horizontal velocity on the local ground plane below each motor.
 fn motor_velocity(at: vec2<f32>) -> vec2<f32> {
   var u = vec2<f32>(0.0);
   let count = u32(sim.step.z);
   for (var i = 0u; i < count; i++) {
-    let a = sim.motors[2u * i];
-    let b = sim.motors[2u * i + 1u];
+    let a = sim.motors[3u * i];
+    let b = sim.motors[3u * i + 1u];
+    let c = sim.motors[3u * i + 2u];
     let d = at - a.xy;
-    let r = max(a.z, 1e-3);
-    let dist = length(d);
-    if (dist >= r) { continue; }
-    let fall = (1.0 - dist / r) * (1.0 - dist / r);
-    let out = select(vec2<f32>(0.0), d / dist, dist > 1e-4);
-    var dir = out;
-    if (b.z > 1.5) {
-      dir = vec2<f32>(out.y, -out.x);
-    } else if (b.z > 0.5) {
-      dir = b.xy;
-    }
-    u += dir * a.w * fall;
+    u += motor_push(vec3f(d.x, c.x, d.y), vec3f(0, 1, 0), b.xyz, b.w, a.z, a.w, c.y).xz;
   }
   return u;
 }

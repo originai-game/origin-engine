@@ -29,22 +29,29 @@ pub struct Motor {
     pub direction: Vec3,
     /// How far it reaches (m); its push fades to nothing at its edge.
     pub radius: f32,
-    /// Its push at its centre (m/s).
+    /// Signed peak push (m/s).
     pub strength: f32,
+    /// Thickness of the driven shell (m), zero for a filled ball.
+    pub band_width: f32,
     pub kind: MotorKind,
 }
 
 impl Motor {
     /// Its push at `p` (m/s), a vortex turning about `axis`: within its
-    /// radius, fading to its edge as `(1 - d / r)²`.
+    /// radius. Keep the falloff in sync with wind_motor.wgsl.
     pub fn at(&self, p: Vec3, axis: Vec3) -> Vec3 {
-        let r = self.radius.max(1e-3);
+        let r = self.radius;
         let d = p - self.position;
         let dist = d.length();
         if dist >= r || !self.strength.is_finite() {
             return Vec3::ZERO;
         }
-        let fall = (1.0 - dist / r) * (1.0 - dist / r);
+        let fall = if self.band_width > 0.0 {
+            let t = ((r - dist) / self.band_width.min(r)).min(1.0);
+            4.0 * t * (1.0 - t)
+        } else {
+            (1.0 - dist / r) * (1.0 - dist / r)
+        };
         let out = if dist > 1e-4 { d / dist } else { Vec3::ZERO };
         let dir = match self.kind {
             MotorKind::Omni => out,
@@ -53,6 +60,30 @@ impl Motor {
         };
         dir * (self.strength * fall)
     }
+}
+
+#[test]
+fn signed_shell_tracks_its_radius_in_three_dimensions() {
+    let mut motor = Motor {
+        kind: MotorKind::Vortex,
+        radius: 6.0,
+        band_width: 2.0,
+        strength: -10.0,
+        ..Motor::default()
+    };
+    let p = Vec3::new(3.0, 4.0, 0.0);
+    assert_eq!(motor.at(p, Vec3::Y), Vec3::Z * 6.0);
+    assert_eq!(motor.at(Vec3::X * 5.0, Vec3::Z), -Vec3::Y * 10.0);
+    motor.radius = 7.0;
+    assert_eq!(motor.at(p, Vec3::Y), Vec3::ZERO);
+    assert_eq!(motor.at(Vec3::X * 7.0, Vec3::Y), Vec3::ZERO);
+    motor.band_width = 0.0;
+    motor.kind = MotorKind::Omni;
+    assert_eq!(motor.at(Vec3::X * 3.5, Vec3::Y), -Vec3::X * 2.5);
+    motor.radius = 0.0;
+    motor.kind = MotorKind::Directional;
+    motor.direction = Vec3::X;
+    assert_eq!(motor.at(Vec3::ZERO, Vec3::Y), Vec3::ZERO);
 }
 
 /// The air of a world this tick. Still by default.
